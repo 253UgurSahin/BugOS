@@ -148,6 +148,12 @@ def dnd(on: bool) -> str:
     return "meldingen"
 
 
+def dnd_fullscreen(on: bool) -> str:
+    set_game_mode(False)
+    set_switch(page("meldingen").storen, on)
+    return "meldingen"
+
+
 def power_mode(on: bool) -> str:
     set_game_mode(on)
     page("energie").profielen["performance"].click()
@@ -246,6 +252,7 @@ SCENARIOS = {
     "gpu-clock-power-limit": gpu_clock,
     "display-night-light-game-mode": night_light,
     "notifications-dnd-game-mode": dnd,
+    "notifications-fullscreen-dnd": dnd_fullscreen,
     "power-mode-game-mode": power_mode,
     "power-screen-off-game-mode": screen_off,
     "power-sleep-game-mode": sleep,

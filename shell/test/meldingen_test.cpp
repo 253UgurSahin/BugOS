@@ -521,6 +521,57 @@ int main(int argc, char *argv[])
           QStringLiteral("Instellingen > Meldingen leert nieuwe apps kennen (Seen), één keer, geen verborgen of BugOS (%1)")
               .arg(kw.trimmed()));
 
+    // ------------------------------------------------------------------- quiet during games and movies (fullscreen)
+    // The shell's QML sets fullscreen from the taskbar's detection. WhenFullscreen is true unless set to false.
+    QFile::remove(T + QStringLiteral("/config/plasmanotifyrc"));
+    int fullscreenSignals = 0;
+    QObject::connect(&meldingen, &Meldingen::fullscreenChanged, [&]() { ++fullscreenSignals; });
+    meldingen.setFullscreen(true);
+    meldingen.setFullscreen(true);
+    klopt(meldingen.fullscreen() && fullscreenSignals == 1 && meldingen.fullscreenQuiet(),
+          "fullscreen: the property changes once; without a choice Quiet during games and movies is on (WhenFullscreen)");
+    const uint inGame = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna: gg"), QString(), {});
+    const uint urgentInGame = notify(QStringLiteral("App"), QString(), QStringLiteral("Battery low"), QString(),
+                                     {{QStringLiteral("urgency"), QVariant::fromValue(uchar(2))}});
+    const uint dndAppInGame = notify(QStringLiteral("Dnd"), QString(), QStringLiteral("Allowed"), QString(),
+                                     {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.Dnd")}});
+    const uint clipInGame = notify(QStringLiteral("Captures"), QString(), QStringLiteral("Clip saved"), QString(),
+                                   {{QStringLiteral("category"), QStringLiteral("x-bugos.capture")}});
+    const uint callInGame = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna calls"), QString(), callHints);
+    klopt(kaartje(meldingen, inGame).isEmpty() && !kaartje(meldingen, inGame, true).isEmpty(),
+          "fullscreen: no popup for an ordinary notification, it is in the notification center");
+    klopt(!kaartje(meldingen, urgentInGame).isEmpty() && !kaartje(meldingen, dndAppInGame).isEmpty()
+              && !kaartje(meldingen, clipInGame).isEmpty(),
+          "fullscreen: the do not disturb rules apply: urgent, an app allowed in do not disturb and 'Clip saved' show");
+    klopt(kaartje(meldingen, callInGame).isEmpty(),
+          "fullscreen: an incoming call is quiet without game mode's 'Let calls through'");
+    // Game mode on (do not disturb with BugOSAllowCalls) over the fullscreen game: the same rule set, calls show.
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\nBugOSAllowCalls=true\n");
+    const uint callGameMode = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Bram calls"), QString(), callHints);
+    const uint msgGameMode = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Bram: hi"), QString(), {});
+    klopt(!kaartje(meldingen, callGameMode).isEmpty() && kaartje(meldingen, msgGameMode).isEmpty(),
+          "fullscreen and game mode: an incoming call shows, a message waits (one rule set)");
+    // The game ends: one card says how many came in (game mode's do not disturb is off by then too).
+    QFile::remove(T + QStringLiteral("/config/plasmanotifyrc"));
+    meldingen.setFullscreen(false);
+    const QVariantMap afterGame = kaartje(meldingen, laatsteId(meldingen));
+    klopt(!meldingen.fullscreen() && afterGame.value(QStringLiteral("kop")).toString() == QLatin1String("Meldingen stonden even stil")
+              && afterGame.value(QStringLiteral("tekst")).toString().contains(QLatin1String("3 meldingen")),
+          QStringLiteral("fullscreen over: one card 'N notifications came in' (%1)")
+              .arg(afterGame.value(QStringLiteral("tekst")).toString()));
+    const uint afterGameNote = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Back"), QString(), {});
+    klopt(!kaartje(meldingen, afterGameNote).isEmpty(), "fullscreen over: popups show again");
+    // Quiet during games and movies off (Settings writes WhenFullscreen=false): a fullscreen window changes nothing.
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nWhenFullscreen=false\n");
+    meldingen.setFullscreen(true);
+    const uint movieOff = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Movie night"), QString(), {});
+    klopt(!meldingen.fullscreenQuiet() && !kaartje(meldingen, movieOff).isEmpty(),
+          "fullscreen with Quiet during games and movies off: popups show as usual");
+    meldingen.setFullscreen(false);
+    klopt(kaartje(meldingen, laatsteId(meldingen)).value(QStringLiteral("kop")).toString() != QLatin1String("Meldingen stonden even stil"),
+          "fullscreen with the setting off: no 'came in' card afterwards");
+    QFile::remove(T + QStringLiteral("/config/plasmanotifyrc"));
+
     // ----------------------------------------------------------------------------------- even stil (Inhibit)
     const QDBusMessage koek = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Inhibit"),
                                    {QStringLiteral("org.example.App"), QStringLiteral("Scherm delen"), QVariantMap()});

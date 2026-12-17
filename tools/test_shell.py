@@ -249,6 +249,17 @@ class NepMeldingen(QObject):
         self.eigen.append((kop, tekst, icoon))
         return 99
 
+    # Written by Shell.qml: a fullscreen window is active (Quiet during games and movies, shell/src/meldingen.h).
+    fullscreenChanged = Signal()
+    _fullscreen = False
+
+    def _set_fullscreen(self, on):
+        if bool(on) != self._fullscreen:
+            self._fullscreen = bool(on)
+            self.fullscreenChanged.emit()
+
+    fullscreen = Property(bool, lambda self: self._fullscreen, _set_fullscreen, notify=fullscreenChanged)
+
 
 class NepSchermkeuze(QObject):
     """De C++-kant van Win+P (shell/src/schermkeuze.h): alleen de twee seinen naar de QML."""
@@ -1376,11 +1387,15 @@ klopt(abs(QColor(p_("balkKleur")).alphaF() - 0.85) < 0.01 and laatste(schil.verv
 # away completely, and when the game is no longer the active window it comes back with its room and input region.
 schil.ruimtes.clear()
 schil.invoeren.clear()
+klopt(meldingen.property("fullscreen") is False, "fullscreen: no fullscreen window, the notification service knows")
 paneel.setProperty("volScherm", True)
 wacht(50)
 klopt(not paneel.isVisible(), "fullscreen: the taskbar's window goes away while a fullscreen game is active")
+klopt(meldingen.property("fullscreen") is True,
+      "fullscreen: the notification service is told (Quiet during games and movies holds popups back)")
 paneel.setProperty("volScherm", False)
 wacht(50)
+klopt(meldingen.property("fullscreen") is False, "fullscreen: and told again when the game is no longer in front")
 klopt(paneel.isVisible() and laatste(schil.ruimtes) == ("paneel", 56) and laatste(schil.invoeren) == ("paneel", []),
       f"fullscreen: and comes back, with its room and input region sent again "
       f"({paneel.isVisible()}, {laatste(schil.ruimtes)}, {laatste(schil.invoeren)})")

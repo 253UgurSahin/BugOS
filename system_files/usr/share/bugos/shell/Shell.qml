@@ -9,7 +9,8 @@
 //                 en de signalen startmenu() (Meta-toets) en bureaublad()
 //   meldingen     lijst (de kaartjes), sluit(id), actie(id, sleutel): de meldingendienst org.freedesktop.Notifications
 //                 (ook de meldingen van Flatpak-apps via het meldingenportaal); stil en stilDoor (even stil: een app
-//                 deelt je scherm), eigenMelding(kop, tekst, icoon)
+//                 deelt je scherm), eigenMelding(kop, tekst, icoon); fullscreen (written here: a fullscreen
+//                 window is active, for Quiet during games and movies)
 //   instellingen  lees(naam), bewaar(naam, tekst), veranderd(naam), achtergrondBeeld(donker, zwart), bureaubladMap
 //   systeemvak    een lijst (titel, icoon, status, uitleg, heeftMenu) met activeer/menu/menuKlik/contextMenu/...
 //   osd           icoon, tekst, waarde (-1: alleen tekst), maximum en het sein getoond(): volume, helderheid, ...
@@ -737,6 +738,23 @@ Houder {
             objectName: hoofd ? "paneel" : "paneel-extra"
             Component.onCompleted: if (hoofd) root.hoofdPaneel = this
         }
+    }
+    // A fullscreen window is active on one of the screens (a bar's volScherm, from Takenlijst.qml fullscreenActive:
+    // only a real, visible window with a size counts, never a nameless or zero-size leftover). The notification service
+    // then holds popups back while "Quiet during games and movies" is on (meldingen.fullscreen, shell/src/meldingen.h).
+    readonly property bool fullscreenActive: {
+        const n = panelen ? panelen.count : 0
+        for (let i = 0; i < n; i++) {
+            const p = panelen.objectAt(i)
+            if (p && p.volScherm === true)
+                return true
+        }
+        return false
+    }
+    Binding {
+        target: meldingen
+        property: "fullscreen"
+        value: root.fullscreenActive
     }
 
     // ------------------------------------------------------------------------------------- los menu

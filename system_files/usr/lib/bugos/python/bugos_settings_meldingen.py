@@ -57,9 +57,13 @@ class MeldingenPagina(Blad):
         # Game mode turns Do not disturb on (bugos_settings_dependencies).
         self.deps = deps.Notes(self)
         self.deps.attach("notifications-dnd-game-mode", self.storen_rij)
+        # The BugOS shell holds popups back while a fullscreen window is active (shell/src/meldingen.cpp). Do not
+        # disturb (also game mode's) already keeps everything quiet: then this row does nothing.
         self.games = schuifje(True, lambda aan: self.zet(bi.zet_stil_bij_games, aan))
-        g.voeg(Rij("spel", t("Stil tijdens games en films", "Quiet during games and movies"),
-                   t("Als iets het hele scherm vult", "When something fills the whole screen"), self.games))
+        self.games_rij = Rij("spel", t("Stil tijdens games en films", "Quiet during games and movies"),
+                             t("Als iets het hele scherm vult", "When something fills the whole screen"), self.games)
+        g.voeg(self.games_rij)
+        self.deps.attach("notifications-fullscreen-dnd", self.games_rij)
         self.geluidje = schuifje(True, lambda aan: self.zet(bi.zet_meldingsgeluid, aan))
         g.voeg(Rij("geluid", t("Geluidje bij een melding", "Sound with a notification"), "", self.geluidje))
         g2 = self.kaart()

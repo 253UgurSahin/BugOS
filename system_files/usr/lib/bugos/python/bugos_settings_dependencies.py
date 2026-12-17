@@ -27,6 +27,9 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
   * Game mode (bugos-game-mode, docs/GAME_MODE.md): sets the power profile to performance, turns Do not disturb on,
     holds a KWin Night Light inhibit, an org.freedesktop.ScreenSaver and PowerManagement inhibit and a logind
     sleep:idle block (so no screen off, no sleep and no automatic lock), and makes the system updates wait.
+  * Do not disturb and Quiet during games and movies: the shell's notification service (shell/src/meldingen.cpp) holds
+    every popup back while do not disturb is on ([DoNotDisturb] Until, also game mode's); WhenFullscreen only adds
+    the time a fullscreen window is active, under the same rules, so with do not disturb on it changes nothing.
   * Captures 'When: In game mode': the replay buffer runs only while game mode is on (bugos_captures.should_replay).
   * Performance overlay: visible while game mode is on; the shortcut shows it at any time.
   * HDR in games (PROTON_ENABLE_WAYLAND): Proton only gets HDR from a screen that has HDR on (Display).
@@ -97,6 +100,14 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: t("{link} staat op {power_percent}: de kaart haalt deze klok misschien niet.",
                     "{link} is at {power_percent}: the card may not reach this clock."),
         ("clock_raised", "power_below_default", "power_percent")),
+    # -------------------------------------------------------------------------------------- notifications ---
+    Dependency(
+        "notifications-fullscreen-dnd", "meldingen", "quiet-during-games-and-movies", "meldingen", "do-not-disturb",
+        ("Niet storen", "Do not disturb"),
+        "Do not disturb is on (also from game mode): popups are quiet everywhere, fullscreen or not",
+        lambda f: f["dnd"],
+        lambda f: t("{link} staat aan: meldingen zijn overal stil.", "{link} is on: notifications are quiet everywhere."),
+        ("dnd",), disables=True),
     # ---------------------------------------------------------------------------------- game mode wins ---
     _game_mode_entry(
         "display-night-light-game-mode", "scherm", "night-light", "Night light on while game mode is on",

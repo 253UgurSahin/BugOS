@@ -17,6 +17,11 @@
 //    Captures (bugos-captures) is the exception: its replay buffer is a screencast that runs for hours, so its Inhibit
 //    is ignored (MeldingRegels::ignoreInhibit). An Inhibit without app id is asked about: lifted when Captures' replay
 //    buffer runs now, or starts within a few seconds (its StateChanged signal; see vraagCaptures).
+//  - Quiet during games and movies (Settings > Notifications; plasmanotifyrc [DoNotDisturb] WhenFullscreen, default
+//    true, as in Plasma): while a fullscreen window is active (fullscreen, set by the shell's QML from the taskbar's
+//    own fullscreen detection), popups wait in the notification center under the same rules as do not disturb: urgent
+//    ones, apps allowed in do not disturb and the allow-list still show. When the window is gone, one card says how
+//    many came in, as after a screen share.
 //  - Dezelfde kaartjes voor het meldingenportaal van Flatpak-apps (PortaalMeldingen) en voor de schil zelf
 //    (eigenMelding). Hun knoppen gaan niet als D-Bus-sein naar notify-send-apps, maar terug naar wie het kaartje
 //    maakte (het sein andereActie).
@@ -50,6 +55,9 @@ class Meldingen : public QObject, protected QDBusContext
     // geen ander programma je meldingen (geschiedenis) uitlezen.)
     Q_PROPERTY(bool stil READ stil NOTIFY stilVeranderd)
     Q_PROPERTY(QString stilDoor READ stilDoor NOTIFY stilVeranderd)
+    // A fullscreen window (a game, a video) is active on one of the screens. Written by the shell's QML (Shell.qml,
+    // from Takenlijst.qml fullscreenActive: only a real, visible window with a size counts). Not on D-Bus either.
+    Q_PROPERTY(bool fullscreen READ fullscreen WRITE setFullscreen NOTIFY fullscreenChanged)
 public:
     // Van wie een kaartje komt: een gewone app (D-Bus, notify-send), het meldingenportaal (Flatpak), of de schil zelf.
     enum class Bron { Fdo, Portaal, Schil };
@@ -78,6 +86,10 @@ public:
     int ongelezen() const { return m_ongelezen; }
     bool stil() const { return !m_tegenhouders.isEmpty(); }
     QString stilDoor() const;
+    bool fullscreen() const { return m_fullscreen; }
+    void setFullscreen(bool on);
+    // Popups are held for a fullscreen window right now: one is active and "Quiet during games and movies" is on.
+    bool fullscreenQuiet() const;
 
     // Een kaartje tonen (en/of bewaren) volgens de regels; geeft zijn nummer. vervang: het nummer van een kaartje dat
     // nog in beeld is en dat door dit kaartje vervangen wordt (zelfde nummer); anders komt er een nieuw nummer.
@@ -124,6 +136,7 @@ Q_SIGNALS:
     void lijstVeranderd();
     void geschiedenisVeranderd();
     void stilVeranderd();
+    void fullscreenChanged();
     // Een knop (of het kaartje zelf: "default") op een kaartje van het portaal of de schil.
     void andereActie(uint id, const QString &sleutel);
 
@@ -142,6 +155,8 @@ private:
     void bewaarInGeschiedenis(const QVariantMap &kaartje);
     void registreerApp(const QString &appId);
     void stilVoorbij(const QList<uint> &koekjes);
+    void reportMissed();   // quiet is over (no Inhibit, no fullscreen quiet): one card with how many came in
+    bool fullscreenQuiet(const QList<KdeBestand::Inhoud> &lagen) const;
     void vraagCaptures();   // Inhibits without app id: is it Captures' replay buffer?
     Bron bronVan(uint id) const;
 
@@ -155,6 +170,7 @@ private:
     QElapsedTimer m_klok;                      // monotonic, for Tegenhouder::sinds
     uint m_laatsteKoekje = 0;
     int m_gemist = 0;                          // kaartjes die er niet kwamen omdat het even stil was
+    bool m_fullscreen = false;                 // a fullscreen window is active (from the QML)
     QDBusServiceWatcher *m_wachter;
     QSet<QString> m_bekendeApps;               // al aangemeld bij Instellingen (Seen), deze sessie
 };
