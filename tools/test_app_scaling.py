@@ -31,7 +31,7 @@ PYLIB = ROOT / "system_files/usr/lib/bugos/python"
 sys.path.insert(0, str(PYLIB))
 TMP = Path(tempfile.mkdtemp(prefix="bugos-app-scaling-"))
 BIN, KDE, LOG = TMP / "bin", TMP / "kde", TMP / "log"
-for d in (BIN, KDE, TMP / "home/.config", TMP / "prefix/drive_c"):
+for d in (BIN, KDE, TMP / "home/.config", TMP / "home/.local/share/bugos/windows/drive_c"):
     d.mkdir(parents=True)
 LOG.write_text("")
 
@@ -48,7 +48,7 @@ fake("gdbus", f'echo "gdbus $*" >>"{LOG}"')
 fake("wine", f'echo "wine $* WINEPREFIX=$WINEPREFIX" >>"{LOG}"; [ "$2" = /S ] && cp "$WINEPREFIX/drive_c/bugos-scaling.reg" "{TMP}/applied.reg"; exit 0')
 fake("logger", "exit 0")
 os.environ.update(PATH=f"{BIN}:{os.environ['PATH']}", HOME=str(TMP / "home"), XDG_CONFIG_HOME=str(TMP / "home/.config"),
-                  WINEPREFIX=str(TMP / "prefix"), BUGOS_WINE=str(BIN / "wine"), LC_ALL="en_US.UTF-8",
+                  WINEPREFIX=str(TMP / "home/.local/share/bugos/windows"), BUGOS_WINE=str(BIN / "wine"), LC_ALL="en_US.UTF-8",
                   LANG="en_US.UTF-8", LANGUAGE="")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -97,7 +97,7 @@ check(json.loads((TMP / "home/.config/bugos/app-scaling.json").read_text())["win
       "saved in ~/.config/bugos/app-scaling.json")
 check(not sc.set_wine_dpi(300) and sc.load()["wine_dpi"] == 150, "an unknown size is refused")
 
-(TMP / "prefix/system.reg").write_text(
+(TMP / "home/.local/share/bugos/windows/system.reg").write_text(
     'WINE REGISTRY Version 2\n\n'
     '[Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\Notepad++] 1700000000\n'
     '"DisplayIcon"="C:\\\\Program Files\\\\Notepad++\\\\notepad++.exe,0"\n'
@@ -107,7 +107,7 @@ check(not sc.set_wine_dpi(300) and sc.load()["wine_dpi"] == 150, "an unknown siz
 check(sc.exe_for("Notepad++") == "notepad++.exe" and sc.exe_for("NoIcon") is None,
       "the .exe of a program: from DisplayIcon (without ',0'); none without one")
 LOG.write_text("")
-check(sc.apply_wine() and any("wine regedit /S C:\\bugos-scaling.reg" in r and f"WINEPREFIX={TMP / 'prefix'}" in r
+check(sc.apply_wine() and any("wine regedit /S C:\\bugos-scaling.reg" in r and f"WINEPREFIX={TMP / 'home/.local/share/bugos/windows'}" in r
                               for r in log_lines()),
       "a Windows folder: one 'wine regedit /S' in the BugOS Windows folder")
 check('"LogPixels"=dword:00000090' in (TMP / "applied.reg").read_bytes().decode(), "150 % fixed: LogPixels 144")
