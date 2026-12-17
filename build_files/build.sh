@@ -134,6 +134,19 @@ if [[ " ${PAKKETTEN[*]} " == *" wine "* ]]; then
         echo "newest (the release repo had no stable Wine: '$WINE_STABIEL')" >/usr/share/bugos/wine-release
     fi
 fi
+# OpenRGB: Fedora's own app. The base image carries ublue-os's akmods COPR, which has a package with the same name
+# (0.0.git, a kernel module for an old Fedora) that dnf would take, and its akmod fails to build (build of
+# 2026-12-17). So the version from Fedora's repos is named exactly; the COPR's version never matches it.
+for i in "${!PAKKETTEN[@]}"; do
+    [ "${PAKKETTEN[$i]}" = openrgb ] || continue
+    if ! OPENRGB_FEDORA="$(dnf5 repoquery -q --repo=fedora --repo=updates --latest-limit=1 --arch=x86_64 \
+        --qf '%{version}-%{release}\n' openrgb)" || [ -z "${OPENRGB_FEDORA%%$'\n'*}" ]; then
+        echo "ERROR: OpenRGB is not in Fedora's repos ('fedora', 'updates'). Stopping the build." >&2
+        exit 1
+    fi
+    PAKKETTEN[i]="openrgb-${OPENRGB_FEDORA%%$'\n'*}"
+    echo "OpenRGB: Fedora's ${PAKKETTEN[i]}"
+done
 if [ "${#PAKKETTEN[@]}" -gt 0 ]; then
     dnf5 install -y --skip-unavailable "${PAKKETTEN[@]}"
 fi
