@@ -978,16 +978,16 @@ def launch_rdp(args: list[str], timeout: float | None = None) -> int:
     shown = [a if not a.startswith("/p:") else "/p:***" for a in args]
     log(f"rdp: {os.path.basename(program)} {' '.join(shown)}")
     try:
+        given = None
         if major >= 3:
             proc = subprocess.Popen([program, "/args-from:stdin"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.PIPE, text=True)
-            proc.stdin.write("\n".join(args) + "\n")
-            proc.stdin.close()
+            given = "\n".join(args) + "\n"   # through communicate(): it copes with a FreeRDP that exits early
         else:
             proc = subprocess.Popen([program, *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.PIPE, text=True)
         try:
-            _out, err = proc.communicate(timeout=timeout)
+            _out, err = proc.communicate(input=given, timeout=timeout)
         except subprocess.TimeoutExpired:
             proc.kill()
             _out, err = proc.communicate()
