@@ -178,14 +178,100 @@ ok(tr.snapshot()["step"] == "apps", "steps never go back (a stray 'Pulling' line
 ok(up.size_bytes("1.5", "GiB") == int(1.5 * 1024 ** 3) and up.size_bytes("52,4", "MB") == 52_400_000
       and up.size_bytes("12", "bytes") == 12, "sizes: GiB, a decimal comma, bytes")
 
+# ======================================== inside a big layer (no output for minutes) ===
+# The piped output says nothing between '[15/17] Fetching layer ... (1.0 GB)' and its '... done'. The bar must still
+# move: by rpm-ostree's transaction signals when they come, else by the network bytes that came in.
+class Rx:
+    def __init__(self, n: int = 5_000_000_000):
+        self.n = n
+
+    def __call__(self) -> int:
+        return self.n
+
+
+rx = Rx()
+os.environ["BUGOS_UPDATE_PROGRESS_LOG"] = str(TMP / "journal.log")
+big = up.Tracker(now=Clock(), rx=rx)
+big.feed(SAMPLE_PIPE.split("[15/17]")[0] + "[15/17] Fetching layer sha256:4be0c7f1a22 (84.1 MB)...")
+big.feed("")
+before = big.snapshot()["percent"]
+ok(not big.tick(), "big layer: no network bytes yet -> the bar does not move")
+moved = []
+for got in (10_000_000, 42_050_000, 80_000_000, 200_000_000):
+    rx.n = 5_000_000_000 + got
+    big.tick()
+    moved.append(round(big.snapshot()["percent"], 2))
+ok(moved == sorted(moved) and moved[0] > before and big.snapshot()["fraction"] == up.NET_CAP,
+   f"big layer: the network bytes move the bar while rpm-ostree prints nothing, never past 99% of the layer ({before} -> {moved})")
+rx.n -= 1_000_000_000
+ok(not big.tick() and big.snapshot()["fraction"] == up.NET_CAP, "big layer: a counter that goes back (interface reset) never moves the bar back")
+big.feed(" done\n")
+s_done = big.snapshot()
+ok(s_done["layers_done"] == 16 and s_done["fraction"] == 0.0, "big layer: '... done' finishes it as before")
+
+sig = up.Tracker(now=Clock(), rx=Rx())
+sig.feed("ostree chunk layers needed: 1 (1.0 GB)\n[0/1] Fetching layer sha256:1c3fa7d2e9b (1.0 GB)...")
+sig.feed("")
+sig.signal("PercentProgress", ["Fetching layer sha256:1c3fa7d2e9b", 40])
+ok(abs(sig.snapshot()["percent"] - 40.0) < 0.01, f"transaction signal: PercentProgress moves the bar inside the layer ({sig.snapshot()['percent']})")
+sig.rx.n += 900_000_000
+ok(not sig.tick() and abs(sig.snapshot()["percent"] - 40.0) < 0.01,
+   "transaction signal: once rpm-ostree says how far, the network estimate stays out")
+sig.signal("PercentProgress", ["Fetching layer", 30])
+ok(abs(sig.snapshot()["percent"] - 40.0) < 0.01, "transaction signal: a lower percentage never moves the bar back")
+sig.signal("PercentProgress", ["nonsense"])
+sig.signal("DownloadProgress", [1, 2, 3])
+ok(abs(sig.snapshot()["percent"] - 40.0) < 0.01, "transaction signal: odd arguments are ignored")
+ostree = up.Tracker(now=Clock())
+ostree.signal("DownloadProgress", [[0, 12], [2, 0], [0, 0, 0], [0, 0], [0, 0], [300, 1200], [48_000_000, 4_000_000]])
+d_ostree = up.describe(ostree.snapshot())
+ok(ostree.snapshot()["step"] == "download" and ostree.snapshot()["percent"] == 25.0 and d_ostree["detail"] == "48 MB downloaded",
+   f"transaction signal: a plain ostree pull counts its objects and bytes ({d_ostree})")
+ostree.signal("Message", ["Checking out tree a1b2c3"])
+journal = (TMP / "journal.log").read_text()
+ok("progress inside a layer comes from: net" in journal and "comes from: dbus" in journal
+   and "rpm-ostree Message: Checking out tree a1b2c3" in journal and "stage check -> download" in journal,
+   "journal: the stages, where the progress comes from and rpm-ostree's messages are logged, not shown")
+
+# track() on a real pipe: rpm-ostree is silent for a while inside a layer; the file is still written and moves.
+import threading as _threading  # noqa: E402
+
+pipe_state = TMP / "run" / "pipe-progress.json"
+read_end, write_end = os.pipe()
+pipe_rx = Rx(1_000)
+results: list = []
+
+
+def feeder() -> None:
+    os.write(write_end, b"ostree chunk layers needed: 1 (100 MB)\n[0/1] Fetching layer sha256:abcdef123456 (100 MB)...")
+    for got in (20_000_000, 50_000_000):
+        time.sleep(1.2)
+        pipe_rx.n = 1_000 + got
+        time.sleep(0.8)
+        st_now = up.read_state(pipe_state)
+        results.append(st_now["percent"] if st_now else None)
+    os.write(write_end, b" done\nStaging deployment... done\n")
+    os.close(write_end)
+
+
+up.start(pipe_state, os.getpid())
+feeding = _threading.Thread(target=feeder)
+feeding.start()
+with os.fdopen(read_end, "rb", buffering=0) as rd:
+    up.track(pipe_state, "system", src=rd, dst=io.BytesIO(), rx=pipe_rx, signals=False)
+feeding.join()
+ok(len(results) == 2 and results[0] is not None and results[1] is not None and 15 <= results[0] < results[1] <= 51
+   and up.read_state(pipe_state)["layers_done"] == 1,
+   f"track: while rpm-ostree prints nothing, the file is still written and the bar moves ({results})")
+
 # ========================================================= plain words ===
 d = up.describe({"step": "download", "bytes_total": 1_200_000_000, "bytes_done": 412_000_000, "layers_total": 17,
                  "layers_done": 5, "percent": 34.3, "started": 1000.0, "eta": 260}, now=1130.0)
-ok(d["title"] == "Downloading the new BugOS…" and d["detail"] == "412 MB of 1.2 GB · part 6 of 17"
+ok(d["title"] == "Downloading…" and d["detail"] == "412 MB of 1.2 GB"
       and d["time"] == "Running for 2 min · about 4 min left" and d["percent"] == 34.3 and d["step"] == "Step 1 of 4",
       f"in plain words: what it does, how much, how long ({d})")
 d = up.describe({"step": "install", "started": 1000.0, "eta": None, "percent": 100}, now=1030.0)
-ok(d["percent"] is None and d["time"] == "Running for less than a minute" and "next start" in d["title"],
+ok(d["percent"] is None and d["time"] == "Running for less than a minute" and d["title"] == "Installing…",
       f"setting up: a busy bar (we cannot tell how far), no time left ({d})")
 ok("almost done" in up.describe({"step": "download", "started": 10, "eta": 20, "percent": 99}, now=100)["time"],
       "almost done: no 'about less than a minute left'")
