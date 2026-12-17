@@ -250,7 +250,8 @@ klopt([(g.sleutel, _nav.delen(g.sleutel)) for g in mod.GROEPEN if len(g.paginas)
           ("geluid-groep", ["geluid", "meldingen"]),
           ("beeld", ["scherm", "uiterlijk", "taakbalk"]),
           ("account", ["inloggen", "tijd", "privacy", "privacydetails", "app-permissions", "firewall"]),
-          ("apps", ["mijnapps", "programmas", "spelen", "console-mode", "captures", "graphics-card"]),
+          ("apps", ["mijnapps", "programmas", "windows-apps", "spelen", "console-mode", "captures",
+                    "graphics-card"]),
           ("systeem", ["updates", "updatedetails", "opstarten", "over", "troubleshoot", "geavanceerd"])],
       "sub-pages: every section with several pages has them as sub-pages (Taskbar and Update details too)")
 venster.ga_naar("printers")

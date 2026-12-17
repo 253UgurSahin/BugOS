@@ -298,6 +298,29 @@ Write down what you see; a photo of the screen helps when something is wrong.
 - [ ] At the end you get a BugOS window with **Restart now**, in the language you chose
 - [ ] A PC with a Windows drive that uses **BitLocker**: BugOS warns you before installing, and Enter means "Stop"
 
+**Windows apps in a virtual machine** (Beta; virtualization on in the firmware, your own Windows 11 **Pro** .iso)
+- [ ] Settings > Apps and gaming > **Windows apps** is there, with Beta. With SVM/VT-x off in the firmware the page is
+      gone and `journalctl -t bugos-settings` says why
+- [ ] **Set up** with your .iso (note its language): no password asked, a percentage while the disc image is copied,
+      then "Installing Windows". **Show screen** shows Windows booting from the disc without "Press any key" stopping
+      it, and the install asks nothing. Note how long it took until the page said **Stopped**, and whether a
+      notification came. `virsh -c qemu:///system list --all` works without sudo
+- [ ] `ls /var/lib/libvirt/images` has only `bugos-windows.qcow2` left (the .iso and the answer disc are gone)
+- [ ] **Start**, then **Windows desktop**: you are signed in with the account you chose, in your language, with the
+      right time. Clipboard and sound work; `\\tsclient\home` shows your Home folder
+- [ ] **Find apps** lists the programs in Windows' Start menu with their icons; the ticked ones appear in BugOS's Start
+      with an icon, and each opens in its own window (no Windows desktop around it), grouped in the taskbar. Two apps at
+      once: both stay open
+- [ ] A Windows app from Start while Windows is off: one notification, then the app's window (note how long)
+- [ ] Double-click an Office or Adobe installer (`OfficeSetup.exe`): the window says it needs Windows, **Run in
+      Windows** runs it in the VM, and the installed program lands in Start. An installer that fails with Wine offers
+      **Run in Windows** in its error. Note any SmartScreen question in Windows
+- [ ] Memory and Processors change while stopped and Windows sees them; **Stop** shuts Windows down cleanly
+- [ ] **Remove virtual machine**: `virsh list --all` is empty, the Windows apps are gone from Start and My apps, the
+      taskbar still works
+- [ ] On a PC updated from an image without libvirt (not a fresh install): Set up works too (`/var/lib/libvirt` made
+      by tmpfiles)
+
 **Graphics card tuning and upscaling** (an AMD RDNA 3 or RDNA 4 card; the owner's RX 9070 XT is the reference)
 - [ ] Settings > Apps and gaming > **Graphics card** opens without a password and shows the card name and driver. An
       Intel PC, or Nvidia on nouveau, shows no Performance tuning section at all.

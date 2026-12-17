@@ -1,0 +1,217 @@
+#!/usr/bin/python3
+"""bugos-windows-vm: Windows apps in a Windows virtual machine (Settings > Apps and gaming > Windows apps).
+
+    bugos-windows-vm status [--json]   the VM's state (phase, running or not, RAM, processors, disk)
+    bugos-windows-vm supported         exit 0 when this PC can run it (hardware virtualization and the programs);
+                                       otherwise prints why
+    bugos-windows-vm ready             exit 0 when the VM is set up
+    bugos-windows-vm setup             the background setup the page starts (reads setup-request.json)
+    bugos-windows-vm start | stop [--force] | delete
+    bugos-windows-vm run <app>         a Start menu entry: open a Windows app as its own window
+    bugos-windows-vm run-file <file>   run a .exe or .msi of this PC in Windows (the install window), then add the
+                                       new apps to Start
+    bugos-windows-vm desktop           the whole Windows desktop in a window
+    bugos-windows-vm scan [--add]      list the apps in Windows' Start menu (--add: give them all a Start entry)
+    bugos-windows-vm screen            the VM's own screen (virt-viewer), to watch the install
+    bugos-windows-vm needs-windows <file>
+                                       exit 0 when the file is on the list of programs that need Windows itself
+
+The logic is in /usr/lib/bugos/python/bugos_windows_vm.py; diagnostics: journalctl -t bugos-windows-vm.
+"""
+
+import json
+import os
+import queue
+import shutil
+import subprocess
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+sys.path.insert(0, os.environ.get("BUGOS_PYLIB", "/usr/lib/bugos/python"))
+
+import bugos_windows_vm as vm  # noqa: E402
+from bugos_base import t  # noqa: E402
+
+USAGE = __doc__.split("The logic")[0]
+
+
+def has_screen() -> bool:
+    return bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
+
+
+def notify(title: str, body: str = "") -> None:
+    """One quiet notification (starting Windows takes a while; an action you started that failed)."""
+    if not has_screen() or not shutil.which("notify-send"):
+        return
+    try:
+        subprocess.run(["notify-send", "-a", t("Windows-apps", "Windows apps"), "-i", "bugos-exe", title, body],
+                       timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def cmd_status(args: list[str]) -> int:
+    st = vm.status()
+    if "--json" in args:
+        print(json.dumps(asdict(st)))
+    else:
+        print(f"phase {st.phase}, state {st.state}, {st.memory_mib} MiB, {st.vcpus} processors, "
+              f"disk {st.disk_used}/{st.disk_capacity} bytes, {len(st.apps)} apps")
+    return 0
+
+
+def cmd_run(slug: str) -> int:
+    def report(step: str) -> None:
+        if step == "starting":
+            notify(t("Windows wordt gestart…", "Starting Windows…"))
+
+    code = vm.run_app(slug, report)
+    if code == 3:
+        notify(t("Kan Windows niet starten.", "Couldn't start Windows."),
+               t("Open Instellingen > Apps en gamen > Windows-apps.",
+                 "Open Settings > Apps and gaming > Windows apps."))
+    return 0 if code in (0, 124) else 1
+
+
+def cmd_run_file(path: Path) -> int:
+    """The calm install window (bugos_install_window), the same one bugos-exe uses: Starting Windows, Running
+    "<name>" in Windows, Adding to Start, then Done with what was added."""
+    if not path.is_file():
+        print(f"no such file: {path}", file=sys.stderr)
+        return 2
+    if not vm.ready():
+        vm.log("run-file: the Windows VM is not set up")
+        return 3
+    if not has_screen():
+        code, added = vm.run_file(path)
+        print("\n".join(a["name"] for a in added))
+        return 0 if code in (0, 124) else 1
+
+    from bugos_install_window import InstallWindow
+    from bugos_ui import maak_app
+    from PySide6.QtCore import QThread, QTimer
+
+    app = maak_app("bugos-windows", "bugos-windows", sys.argv[:1])
+    window = InstallWindow(t("Uitvoeren in Windows", "Run in Windows"))
+    messages: queue.Queue = queue.Queue()
+    result: dict = {}
+    name = path.name
+
+    def report(step: str) -> None:
+        messages.put(step)
+
+    class Worker(QThread):
+        def run(self) -> None:  # noqa: D102
+            result["out"] = vm.run_file(path, report)
+
+    def stage_for(step: str) -> None:
+        if step == "starting":
+            window.stage(1, t("Windows starten", "Starting Windows"))
+        elif step == "running":
+            window.stage(2, t("\"{}\" in Windows", "\"{}\" in Windows").format(name))
+            window.set_note(t("Het venster opent zo. Sluit het als je klaar bent.",
+                              "Its window opens in a moment. Close it when you're done."))
+        elif step == "scanning":
+            window.set_note("")
+            window.stage(3, t("Toevoegen aan Start", "Adding to Start"))
+
+    def poll() -> None:
+        while not messages.empty():
+            stage_for(messages.get_nowait())
+
+    def finished() -> None:
+        poll()
+        timer.stop()
+        code, added = result.get("out", (1, []))
+        if code == 3:
+            window.fail(t("Kan Windows niet starten", "Couldn't start Windows"),
+                        t("Open Instellingen > Apps en gamen > Windows-apps.",
+                          "Open Settings > Apps and gaming > Windows apps."))
+        elif added:
+            window.finish(t("\"{}\" is klaar", "\"{}\" is done").format(name),
+                          t("Toegevoegd aan Start: {}.", "Added to Start: {}.").format(
+                              ", ".join(a["name"] for a in added)))
+        else:
+            window.finish(t("\"{}\" is klaar", "\"{}\" is done").format(name),
+                          t("Er is niets nieuws aan Start toegevoegd.", "Nothing new was added to Start."))
+
+    window.answered.connect(lambda _a: app.quit())
+    window.stage(1, t("Windows starten", "Starting Windows"))
+    window.show()
+    timer = QTimer()
+    timer.timeout.connect(poll)
+    timer.start(300)
+    worker = Worker()
+    worker.finished.connect(finished)
+    worker.start()
+    app.exec()
+    worker.wait()
+    code, _added = result.get("out", (1, []))
+    return 0 if code in (0, 124) else 1
+
+
+def cmd_scan(args: list[str]) -> int:
+    found = vm.scan()
+    if found is None:
+        return 1
+    vm.remember_known(found)
+    if "--add" in args:
+        vm.add_apps(found)
+    for a in found:
+        print(f"{a['name']}\t{a['path']}")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if not argv:
+        print(USAGE, file=sys.stderr)
+        return 2
+    cmd, args = argv[0], argv[1:]
+    if cmd == "status":
+        return cmd_status(args)
+    if cmd == "supported":
+        why = vm.unsupported_reason()
+        if why:
+            print(why)
+        return 1 if why else 0
+    if cmd == "ready":
+        return 0 if vm.ready() else 1
+    if cmd == "setup":
+        ok = vm.run_setup()
+        if ok:
+            notify(t("Windows is klaar", "Windows is ready"),
+                   t("Voeg apps toe in Instellingen > Apps en gamen > Windows-apps.",
+                     "Add apps in Settings > Apps and gaming > Windows apps."))
+        elif vm.read_state().get("phase") == "failed":
+            notify(t("Windows instellen is mislukt", "Windows setup failed"),
+                   t("Zie Instellingen > Apps en gamen > Windows-apps.",
+                     "See Settings > Apps and gaming > Windows apps."))
+        return 0 if ok else 1
+    if cmd == "start":
+        return 0 if vm.start_vm() else 1
+    if cmd == "stop":
+        return 0 if (vm.force_stop_vm() if "--force" in args else vm.shutdown_vm()) else 1
+    if cmd == "delete":
+        return 0 if vm.delete_vm() else 1
+    if cmd == "run" and len(args) == 1:
+        return cmd_run(args[0])
+    if cmd == "run-file" and len(args) == 1:
+        return cmd_run_file(Path(args[0]))
+    if cmd == "desktop":
+        code = vm.run_desktop()
+        if code == 3:
+            notify(t("Kan Windows niet starten.", "Couldn't start Windows."))
+        return 0 if code in (0, 124) else 1
+    if cmd == "scan":
+        return cmd_scan(args)
+    if cmd == "screen":
+        return 0 if vm.show_screen() else 1
+    if cmd == "needs-windows" and len(args) == 1:
+        return 0 if vm.needs_windows(args[0]) else 1
+    print(USAGE, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

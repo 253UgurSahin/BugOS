@@ -19,7 +19,8 @@ Two ways to drive it:
         stage <1|2|3> <label>                     the stage, the bar moves on
         note <text>                               a second, quieter line under the stage ('' clears it)
         done <heading> <detail> [<open label>]    -> open | done
-        error <heading> <detail>                  -> done
+        error <heading> <detail> [<action label>] -> action | done  (action: the extra button, e.g. 'Run in
+                                                     Windows' when the Windows VM is set up)
         quit                                      close the window
 
 Closing the window while it works only minimises it: the work goes on, and it comes back at the end.
@@ -157,11 +158,15 @@ class InstallWindow(QWidget):
         self.primary.setDefault(True)
         self.primary.setFocus()
 
-    def fail(self, heading: str, detail: str = "") -> None:
+    def fail(self, heading: str, detail: str = "", action: str = "") -> None:
+        """An error in one line; with an action label, that button next to Close (answer 'action')."""
         self.mode = "error"
         self._end(heading, detail, "uitroep", "rood")
-        self.primary.setText(t("Sluiten", "Close"))
+        self.primary.setText(action or t("Sluiten", "Close"))
         self.primary.show()
+        if action:
+            self.secondary.setText(t("Sluiten", "Close"))
+            self.secondary.show()
         self.primary.setDefault(True)
         self.primary.setFocus()
 
@@ -201,6 +206,8 @@ class InstallWindow(QWidget):
             self._answer("install checked" if not self.check.isHidden() and self.check.isChecked() else "install")
         elif self.mode == "done" and not self.secondary.isHidden():
             self._answer("open")
+        elif self.mode == "error" and not self.secondary.isHidden():
+            self._answer("action")
         else:
             self._answer("done")
 
@@ -290,7 +297,7 @@ class StdinDriver(QObject):
             w.show()
         elif cmd == "error":
             self.waiting = True
-            w.fail(args[0], args[1])
+            w.fail(args[0], args[1], args[2])
             w.show()
         elif cmd == "quit":
             self.app.exit(0)

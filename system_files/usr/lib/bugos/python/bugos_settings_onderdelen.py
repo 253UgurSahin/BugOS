@@ -404,6 +404,7 @@ BETA_PAGES = frozenset({
     "firewall",          # Account and privacy > Firewall
     "app-permissions",   # Account and privacy > App permissions (Flatpak permission store and overrides)
     "troubleshoot",      # Updates and system > Troubleshoot
+    "windows-apps",      # Apps and gaming > Windows apps (Windows in a virtual machine)
 })
 BETA_ROWS = frozenset({
     "inloggen/fingerprint",          # fprintd; lock screen, sudo and password prompts take the finger

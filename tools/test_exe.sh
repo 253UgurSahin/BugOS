@@ -35,6 +35,8 @@ export BUGOS_UMU_RUN="$TMP/bin/umu-run"
 # check the plain dialogs (also what happens on a computer without a screen).
 export BUGOS_PYLIB="$ROOT/system_files/usr/lib/bugos/python"
 export BUGOS_INSTALL_WINDOW="$TMP/bin/geen-venster"
+# The Windows VM (bugos-windows-vm) is absent until its tests at the end: in the image the real one is installed.
+export BUGOS_WINDOWS_VM="$TMP/bin/bugos-windows-vm"
 draai() { HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" LANG=nl_NL.UTF-8 bash "$TMP/exe" "$1" >/dev/null 2>&1; echo $?; }
 
 RAAR="$TMP/spel\\nieuw.exe"   # een echte backslash in de naam
@@ -774,7 +776,7 @@ printf "%s\n" "$regel" >>"'"$TMP"'/venster"
 case "$regel" in
 confirm*) cat "'"$TMP"'/venster-keuze" 2>/dev/null || echo install ;;
 done*) cat "'"$TMP"'/venster-einde" 2>/dev/null || echo done ;;
-error*) echo done ;;
+error*) cat "'"$TMP"'/venster-fout" 2>/dev/null || echo done ;;
 quit) exit 0 ;;
 esac
 done'
@@ -852,6 +854,42 @@ touch "$TMP/geen-starters"
 code="$(WINE_CODE=5 vdraai --install "$TMP/BugTool-setup.exe")"
 klopt '[ "$code" = 1 ] && grep -q "^error.\"BugTool-setup.exe\" was not installed.A Microsoft component may be missing" "$TMP/venster" && [ ! -s "$TMP/dialogen" ] && grep -q "installer BugTool-setup.exe failed (code 5" "$VLOG"' \
     "Install window: a failed install is one short line in the window, the details in the log ($code)"
+
+# Windows apps in a virtual machine: with the VM set up, a failed install offers "Run in Windows" in its error, and a
+# program that needs Windows itself (needs-windows.txt) is offered the VM before Wine. A fake bugos-windows-vm: ready
+# when file "vm-klaar" exists, Photoshop needs Windows, run-file is noted.
+nep bugos-windows-vm 'case "$1" in
+ready) [ -f "'"$TMP"'/vm-klaar" ] ;;
+needs-windows) case "$2" in *Photoshop*) exit 0 ;; esac; exit 1 ;;
+run-file) echo "$*" >>"'"$TMP"'/vm-run" ;;
+*) exit 2 ;;
+esac'
+touch "$TMP/vm-klaar"
+vopnieuw
+rm -f "$TMP/vm-run"
+touch "$TMP/geen-starters"
+echo action >"$TMP/venster-fout"
+code="$(WINE_CODE=5 vdraai --install "$TMP/BugTool-setup.exe")"
+klopt 'grep -q "^error.\"BugTool-setup.exe\" was not installed.It doesn.t work with Wine. You can run it in your Windows virtual machine..Run in Windows$" "$TMP/venster" && [ "$(cat "$TMP/vm-run" 2>/dev/null)" = "run-file $TMP/BugTool-setup.exe" ]' \
+    "Windows VM: a failed install offers Run in Windows, and that runs it in the VM ($code)"
+vopnieuw
+rm -f "$TMP/vm-run" "$TMP/venster-fout" "$TMP/geen-starters"
+printf 'MZ\0\0 nothing known' >"$TMP/Photoshop_Setup.exe"
+code="$(vdraai "$TMP/Photoshop_Setup.exe")"
+klopt 'grep -q "^confirm.\"Photoshop_Setup.exe\" needs Windows.It runs in your Windows virtual machine, in its own window..Run in Windows.Try with Wine$" "$TMP/venster" && [ "$(cat "$TMP/vm-run" 2>/dev/null)" = "run-file $TMP/Photoshop_Setup.exe" ] && ! grep -q Photoshop "$TMP/wine-gestart" 2>/dev/null' \
+    "Windows VM: a program that needs Windows is offered the VM first, and runs there, not in Wine ($code)"
+vopnieuw
+rm -f "$TMP/vm-run"
+echo custom >"$TMP/venster-keuze"
+code="$(vdraai "$TMP/Photoshop_Setup.exe")"
+klopt '[ ! -e "$TMP/vm-run" ] && grep -q "Photoshop_Setup.exe" "$TMP/wine-gestart" 2>/dev/null' \
+    "Windows VM: Try with Wine goes on with Wine ($code)"
+vopnieuw
+rm -f "$TMP/vm-run" "$TMP/vm-klaar"
+code="$(vdraai "$TMP/Photoshop_Setup.exe")"
+klopt '! grep -q "needs Windows" "$TMP/venster" 2>/dev/null && [ ! -e "$TMP/vm-run" ]' \
+    "Windows VM: not set up, so no Windows question ($code)"
+rm -f "$TMP/bin/bugos-windows-vm" "$TMP/Photoshop_Setup.exe"
 
 vopnieuw
 touch "$TMP/draait"

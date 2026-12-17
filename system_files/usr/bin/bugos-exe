@@ -457,6 +457,35 @@ print(app["adres"])' "$SLEUTEL" 2>/dev/null)" || ADRES=""
     fi
 fi
 
+# --- Windows apps in a virtual machine (bugos-windows-vm; Settings > Apps and gaming > Windows apps) ---
+# When the Windows VM is set up, a program that needs Windows itself (needs-windows.txt: Office with activation, Adobe,
+# ...) is offered to run there first, and an installer that fails in Wine gets "Run in Windows" in its error. The VM
+# then runs it as a RemoteApp window and adds its new apps to Start (bugos-windows-vm run-file, its own calm window).
+# BUGOS_WINDOWS_VM: only for tools/test_exe.sh.
+WINDOWS_VM="${BUGOS_WINDOWS_VM:-bugos-windows-vm}"
+vm_ready() { command -v "$WINDOWS_VM" >/dev/null 2>&1 && "$WINDOWS_VM" ready >/dev/null 2>&1; }
+run_in_vm() {
+    journal "$NAAM runs in the Windows virtual machine"
+    replace_run "$WINDOWS_VM" run-file "$BESTAND"
+}
+if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && command -v "$WINDOWS_VM" >/dev/null 2>&1 &&
+    "$WINDOWS_VM" needs-windows "$NAAM" >/dev/null 2>&1 && vm_ready && iw_open; then
+    iw title "$(t "Windows-programma" "Windows program")"
+    KEUZE="$(iw_ask confirm "$(t "\"$TOON\" heeft Windows nodig" "\"$TOON\" needs Windows")" \
+        "$(t "Het draait in je virtuele Windows-machine, in een eigen venster." \
+            "It runs in your Windows virtual machine, in its own window.")" \
+        "$(t "Uitvoeren in Windows" "Run in Windows")" "$(t "Proberen met Wine" "Try with Wine")")" || KEUZE=cancel
+    case "$KEUZE" in
+    install) run_in_vm ;;
+    custom) log "needs Windows, but the user chose Wine" ;;
+    *)
+        log "cancelled at the Windows VM question"
+        exit 0
+        ;;
+    esac
+    iw_close
+fi
+
 # Microsoft Office (365, 2019 en nieuwer) werkt niet goed met Wine: installeren, activeren en inloggen lopen vast.
 # Dan de echte Office van Microsoft aanbieden, in de browser, als apps in het startmenu (bugos-windows). Zelfde
 # herkenning als bugos_windows.is_office_installatie.
@@ -1140,6 +1169,15 @@ fi
 if [ "$CODE" -ne 0 ] && [ -n "$IW_PID" ]; then
     journal "installer $NAAM failed (code $CODE after ${DUUR}s)"
     wine_settle
+    if vm_ready; then
+        # The Windows VM is set up: offer it right in the error.
+        KEUZE="$(iw_ask error "$(t "\"$TOON\" is niet geïnstalleerd" "\"$TOON\" was not installed")" \
+            "$(t "Het werkt niet met Wine. Je kunt het uitvoeren in je virtuele Windows-machine." \
+                "It doesn't work with Wine. You can run it in your Windows virtual machine.")" \
+            "$(t "Uitvoeren in Windows" "Run in Windows")")"
+        [ "$KEUZE" != action ] || run_in_vm
+        exit 1
+    fi
     iw_ask error "$(t "\"$TOON\" is niet geïnstalleerd" "\"$TOON\" was not installed")" \
         "$(t "Mogelijk mist er een onderdeel van Microsoft. Voeg het toe in Windows-programma's." \
             "A Microsoft component may be missing. Add it in Windows programs.")" >/dev/null
@@ -1153,6 +1191,15 @@ if [ "$CODE" -ne 0 ] && [ "$DUUR" -lt 10 ]; then
             "\"$TOON\" did not start.\n\nIs it a game? Then BugOS can try it with Proton, the game layer of Steam. The first time, BugOS downloads it (about 1 GB).\n\nTry with Proton?")"; then
             start_game
         fi
+    fi
+    # The Windows VM is set up: offer that instead of the components (one question, not two).
+    if vm_ready; then
+        if vraag "$(t \
+            "\"$TOON\" startte niet met Wine.\n\nWil je het uitvoeren in je virtuele Windows-machine?" \
+            "\"$TOON\" did not start with Wine.\n\nDo you want to run it in your Windows virtual machine?")"; then
+            run_in_vm
+        fi
+        exit 1
     fi
     if vraag "$(t \
         "Helaas, \"$TOON\" werkt niet op BugOS (nog niet).\n\nVaak mist er een onderdeel van Microsoft, zoals Visual C++ of .NET. Wil je dat toevoegen in Windows-programma's en het daarna opnieuw proberen?\n\nTip: kijk ook in de BugOS Winkel of er een versie voor BugOS is. Je computer is niet kapot, er is niks veranderd." \

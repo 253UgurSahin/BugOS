@@ -127,6 +127,12 @@
     "nl": "Standaard-apps"
    }
   },
+  "windows-apps": {
+   "title": {
+    "en": "Windows apps",
+    "nl": "Windows-apps"
+   }
+  },
   "spelen": {
    "title": {
     "en": "Gaming and coding",
@@ -2621,6 +2627,119 @@
    "section": {
     "en": "Click … to choose another program",
     "nl": "Klik op … om een ander programma te kiezen"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "windows-virtual-machine",
+   "kind": "row",
+   "title": {
+    "en": "Windows virtual machine",
+    "nl": "Windows virtuele machine"
+   },
+   "description": {
+    "en": "Running",
+    "nl": "Actief"
+   },
+   "keywords": "set up start stop instellen starten stoppen iso"
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "memory",
+   "kind": "row",
+   "title": {
+    "en": "Memory",
+    "nl": "Geheugen"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "processors",
+   "kind": "row",
+   "title": {
+    "en": "Processors",
+    "nl": "Processors"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "disk",
+   "kind": "row",
+   "title": {
+    "en": "Disk",
+    "nl": "Schijf"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "share-home-folder",
+   "kind": "row",
+   "title": {
+    "en": "Share Home folder",
+    "nl": "Thuismap delen"
+   },
+   "description": {
+    "en": "Windows apps see your Home folder",
+    "nl": "Windows-apps zien je Thuismap"
+   },
+   "keywords": "files bestanden tsclient drive"
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "windows-desktop",
+   "kind": "row",
+   "title": {
+    "en": "Windows desktop",
+    "nl": "Windows-bureaublad"
+   },
+   "description": {
+    "en": "All of Windows in a window",
+    "nl": "Heel Windows in een venster"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "section-apps",
+   "kind": "section",
+   "title": {
+    "en": "Apps",
+    "nl": "Apps"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "find-apps",
+   "kind": "action",
+   "title": {
+    "en": "Find apps",
+    "nl": "Apps zoeken"
+   },
+   "keywords": "start menu startmenu scan zoeken"
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "add-app",
+   "kind": "action",
+   "title": {
+    "en": "Add app",
+    "nl": "App toevoegen"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "remove-virtual-machine",
+   "kind": "row",
+   "title": {
+    "en": "Remove virtual machine",
+    "nl": "Virtuele machine verwijderen"
+   },
+   "description": {
+    "en": "Deletes Windows, its disk and its apps from Start",
+    "nl": "Verwijdert Windows, de schijf en de apps uit Start"
+   },
+   "section": {
+    "en": "Apps",
+    "nl": "Apps"
    }
   },
   {

@@ -536,7 +536,8 @@ def fake_exec(dialog) -> int:
 bugos_shell.VraagDialoog.exec = fake_exec
 
 window = mod.Instellingen("start")
-check(window.nav.delen("apps") == ["mijnapps", "programmas", "spelen", "console-mode", "captures", "graphics-card"],
+check(window.nav.delen("apps") == ["mijnapps", "programmas", "windows-apps", "spelen", "console-mode", "captures",
+                                    "graphics-card"],
       f"sidebar: Console mode is a sub-page of Apps and gaming, right after Gaming ({window.nav.delen('apps')})")
 window.ga_naar("console-mode")
 settle()
@@ -586,7 +587,7 @@ check(page.card.isHidden() and page.status_row.titel.text() == "Install Steam to
 plain = mod.Instellingen("start")
 settle()
 check("console-mode" not in plain.paginas and "console-mode" not in plain.nav.delen("apps")
-      and plain.nav.delen("apps") == ["mijnapps", "programmas", "spelen", "captures", "graphics-card"],
+      and plain.nav.delen("apps") == ["mijnapps", "programmas", "windows-apps", "spelen", "captures", "graphics-card"],
       f"no Steam: no Console mode sub-page under Apps and gaming ({plain.nav.delen('apps')})")
 check(not [c for c in plain.search_candidates() if c.page == "console-mode"],
       "no Steam: search finds neither the page nor its settings")

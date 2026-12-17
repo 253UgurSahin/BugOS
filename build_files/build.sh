@@ -564,6 +564,15 @@ systemctl --global enable bugos-memory-log.timer
 # Console mode: finish a session switch at every sign-in, and say on the desktop when Console mode could not start.
 systemctl --global enable bugos-console-login.service bugos-console-desktop.service
 
+# Windows apps in a virtual machine (bugos-windows-vm): libvirt's modular daemons start on their sockets, so nothing
+# runs until the VM is used. Only the sockets that exist (a base without libvirt skips them).
+for unit in virtqemud.socket virtnetworkd.socket virtstoraged.socket virtnodedevd.socket virtsecretd.socket \
+    virtnwfilterd.socket virtinterfaced.socket virtproxyd.socket virtlogd.socket virtlockd.socket; do
+    if [ -f "/usr/lib/systemd/system/$unit" ]; then
+        systemctl enable "$unit"
+    fi
+done
+
 # Firewall: Fedora Workstation's default zone allows SSH, but BugOS ships no running SSH server. Close it in the
 # shipped zone itself, so Settings > Firewall shows the closed port as the default and Restore defaults keeps it
 # closed. A zone the user changed in /etc/firewalld/zones keeps its own rules. tools/test_image.sh checks this.
