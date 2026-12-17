@@ -144,12 +144,33 @@ check(fan.points == [(0, 0)] * 5 and fan.temp_range == (25, 100) and fan.speed_r
 check(gpu.parse_fan_curve("") is None and gpu.parse_zero_rpm(ZERO_RPM) is True
       and gpu.parse_zero_rpm(ZERO_RPM.replace("\n1\n", "\n0\n")) is False and gpu.parse_zero_rpm("") is None,
       "fan_zero_rpm_enable: on/off; missing files: None")
+ZERO_RPM_STOP = """FAN_ZERO_RPM_STOP_TEMPERATURE:
+50
+OD_RANGE:
+ZERO_RPM_STOP_TEMPERATURE: 50 110
+"""
+check(gpu.parse_zero_rpm_stop(ZERO_RPM_STOP) == 50 and gpu.parse_zero_rpm_stop("") is None,
+      "fan_zero_rpm_stop_temperature: the stop temperature; missing file: None")
+
+
+def lact_percent(ratio: float) -> int:
+    """LACT 0.10's into_pmfw_curve: '(ratio * 100.0) as u8' in f32 (truncates)."""
+    import struct
+
+    def f32(x):
+        return struct.unpack("f", struct.pack("f", x))[0]
+    return int(f32(f32(ratio) * f32(100.0)))
+
+
+wrong = [s for s in range(101) if lact_percent(gpu.lact_ratio(s)) != s]
+check(wrong == [] and lact_percent(round(53 / 100, 2)) == 52,
+      f"fan speeds survive LACT's f32 truncation (0.53 used to land on 52 %) ({wrong})")
 
 
 # ======================================================================================= fake /sys ===
 
 def fake_card(root: Path, i: int, vendor: str, device: str, driver: str, *, gc=None, od: str = "",
-              fan_curve: str = "", zero_rpm: str = "", power=(213, 334, 304, 304), pwm: bool = False,
+              fan_curve: str = "", zero_rpm: str = "", zero_rpm_stop: str = "", power=(213, 334, 304, 304), pwm: bool = False,
               vram_gb: int = 16) -> str:
     slot = f"0000:0{i + 3}:00.0"
     dev = root / "devices" / "pci0000:00" / slot
@@ -174,6 +195,8 @@ def fake_card(root: Path, i: int, vendor: str, device: str, driver: str, *, gc=N
             (dev / "gpu_od" / "fan_ctrl" / "fan_curve").write_text(fan_curve)
         if zero_rpm:
             (dev / "gpu_od" / "fan_ctrl" / "fan_zero_rpm_enable").write_text(zero_rpm)
+        if zero_rpm_stop:
+            (dev / "gpu_od" / "fan_ctrl" / "fan_zero_rpm_stop_temperature").write_text(zero_rpm_stop)
     hw = dev / "hwmon" / "hwmon3"
     hw.mkdir(parents=True)
     if power:
@@ -203,7 +226,8 @@ AMD, INTEL = "0x1002", "0x8086"
 plain = fake_sys("rdna4-plain")
 SLOT = fake_card(plain, 0, AMD, "0x7550", "amdgpu", gc=(12, 0, 1))
 tuned_sys = fake_sys("rdna4-od", "0xfff7ffff")
-fake_card(tuned_sys, 0, AMD, "0x7550", "amdgpu", gc=(12, 0, 1), od=OD_RDNA4, fan_curve=FAN_CURVE, zero_rpm=ZERO_RPM)
+fake_card(tuned_sys, 0, AMD, "0x7550", "amdgpu", gc=(12, 0, 1), od=OD_RDNA4, fan_curve=FAN_CURVE, zero_rpm=ZERO_RPM,
+          zero_rpm_stop=ZERO_RPM_STOP)
 rdna2 = fake_sys("rdna2")
 fake_card(rdna2, 0, AMD, "0x73bf", "amdgpu", gc=(10, 3, 0), od=OD_RDNA2, pwm=True)
 intel = fake_sys("intel")
@@ -229,6 +253,12 @@ check(c.fan == "pmfw" and c.zero_rpm is True and c.overdrive and gpu.overdrive_o
       "RDNA 4 with overdrive: fan curve (firmware), zero RPM, GPU clock offset, voltage offset, max memory clock")
 check(gpu.fan_now(c) == (61, 1200) and gpu.default_curve(c) == list(gpu.DEFAULT_CURVE),
       "the fan line follows the curve's sensor (junction 61 °C); an unset curve starts from BugOS' default")
+full = [[40, 100], [55, 100], [65, 100], [75, 100], [85, 100]]
+note = gpu.zero_rpm_note(c, {"fan_curve": full})
+check(c.zero_rpm_stop == 50 and "below 50 °C" in note and "below 50 °C" in gpu.describe(c, {"fan_curve": full})
+      and gpu.zero_rpm_note(c, {"fan_curve": full, "zero_rpm": False}) == ""
+      and gpu.zero_rpm_note(c, {"zero_rpm": True}) == "",
+      f"curve + zero RPM (firmware default on): the journal says the fans stay stopped below 50 °C ({note})")
 c2 = cards_on(rdna2)[0]
 check(c2.fan == "pwm" and "max_core_clock" in gpu.ranges(c2) and "clock_offset" not in gpu.ranges(c2)
       and "voltage_offset" not in gpu.ranges(c2), "RDNA 2: software fan curve (pwm1), max GPU clock (OD_SCLK)")
@@ -391,6 +421,39 @@ journal = (state / "journal").read_text()
 check(f"apply {SLOT} (1002:7550): power_cap 280W (range 213-334, default 304)" in journal
       and journal.rstrip().endswith("confirmed"), f"journal: the apply line and 'confirmed' ({journal!r})")
 check(not any("lactd" in x for x in calls()), "lactd already answers: not started again")
+check("sysfs readback" in journal and "MISMATCH: " in journal and "firmware fan curve is [[0, 0]" in journal,
+      "apply: the fan curve is read back from sysfs; one LACT did not write shows as a MISMATCH warning")
+lactd.close()
+
+
+class FakeLactdWrites(FakeLactd):
+    """A lactd that writes the curve and zero RPM to the fake sysfs, as LACT does on a PMFW card."""
+
+    def answer(self, req: dict):
+        if req["command"] == "set_gpu_config":
+            cfg = req["args"]["config"]
+            fan_ctrl = tuned_sys / "devices" / "pci0000:00" / SLOT / "gpu_od" / "fan_ctrl"
+            curve = (cfg.get("fan_control_settings") or {}).get("curve") or {}
+            if cfg.get("fan_control_enabled") and curve:
+                lines = [f"{i}: {t}C {lact_percent(r)}%" for i, (t, r) in enumerate(curve.items())]
+                (fan_ctrl / "fan_curve").write_text(FAN_CURVE.replace(
+                    "0: 0C 0%\n1: 0C 0%\n2: 0C 0%\n3: 0C 0%\n4: 0C 0%\n", "\n".join(lines) + "\n"))
+            zero = (cfg.get("pmfw_options") or {}).get("zero_rpm")
+            if zero is not None:
+                (fan_ctrl / "fan_zero_rpm_enable").write_text(ZERO_RPM.replace("\n1\n", f"\n{int(zero)}\n"))
+        return super().answer(req)
+
+
+lactd = FakeLactdWrites(TMP / "lactd.sock", IDENT)
+state = TMP / "state-readback"
+values = {"fan_curve": [[40, 53], [55, 59], [65, 70], [75, 80], [85, 100]], "zero_rpm": False}
+r = run_helper(state, "apply", SLOT, stdin=json.dumps(values) + "\nkeep\n")
+journal = (state / "journal").read_text()
+check(r.stdout.split() == ["PENDING", "KEPT"] and "sysfs readback" in journal and "MISMATCH" not in journal
+      and '"zero_rpm": false' in journal,
+      f"apply: curve (53 % and 59 % too) and zero RPM off read back as asked, no mismatch ({journal!r})")
+fan_ctrl = tuned_sys / "devices" / "pci0000:00" / SLOT / "gpu_od" / "fan_ctrl"
+(fan_ctrl / "fan_curve").write_text(FAN_CURVE)
 lactd.close()
 
 # Out of range: exit 3, no request at all.
@@ -467,6 +530,12 @@ check(json.loads((state / "state.json").read_text())["cards"] == {} and "systemc
 check((hw / "power1_cap").read_text().strip() == "304000000"
       and (tuned_sys / "devices" / "pci0000:00" / SLOT / "pp_od_clk_voltage").read_text() == "c\n",
       "reset: the driver defaults written to sysfs too (power1_cap_default; 'r' then 'c' to the overdrive table)")
+fan_ctrl = tuned_sys / "devices" / "pci0000:00" / SLOT / "gpu_od" / "fan_ctrl"
+check((fan_ctrl / "fan_zero_rpm_enable").read_text() == "c\n"
+      and (fan_ctrl / "fan_zero_rpm_stop_temperature").read_text() == "c\n",
+      "reset: zero RPM and its stop temperature back to the firmware default ('r', 'c'; LACT never resets them)")
+(fan_ctrl / "fan_zero_rpm_enable").write_text(ZERO_RPM)
+(fan_ctrl / "fan_zero_rpm_stop_temperature").write_text(ZERO_RPM_STOP)
 (tuned_sys / "devices" / "pci0000:00" / SLOT / "pp_od_clk_voltage").write_text(OD_RDNA4)
 (tuned_sys / "devices" / "pci0000:00" / SLOT / "gpu_od" / "fan_ctrl" / "fan_curve").write_text(FAN_CURVE)
 lactd.close()
