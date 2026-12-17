@@ -606,6 +606,21 @@ Houder {
         regels.push({ tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => opdracht.start(["gio", "trash", pad]) })
         toonMenu(scherm, x, y, regels, r => r.doe())
     }
+    // Right click on one of several selected icons on the desktop (Bureaublad.qml): open them all, show them in Files,
+    // or move them all to the trash, like Windows.
+    function bureaubladMenuMeer(scherm, x, y, paden) {
+        const lijst = (paden || []).filter(p => typeof p === "string" && p.indexOf("/") === 0)
+        if (lijst.length === 0)
+            return
+        const eerste = lijst[0]
+        toonMenu(scherm, x, y, [
+            { tekst: tr("Openen", "Open"), icoon: "document-open", doe: () => lijst.forEach(p => openBestand(p)) },
+            { tekst: tr("Tonen in Bestanden", "Show in Files"), icoon: "folder-open",
+              doe: () => opdracht.start(["bugos-files", eerste.substring(0, eerste.lastIndexOf("/"))]) },
+            { scheiding: true },
+            { tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => opdracht.start(["gio", "trash"].concat(lijst)) }
+        ], r => r.doe())
+    }
     // Dubbelklik op het bureaublad: een starter start de app, de rest opent met de standaard-app.
     function openBestand(pad) {
         startData([pad.endsWith(".desktop") ? "--start" : "--open", pad])

@@ -997,6 +997,96 @@ wacht(100)
 klopt(indeling().get("Setup.exe") == [5, 1] and not sleep_beeld.property("visible"),
       f"met de muis slepen en loslaten: het pictogram staat op zijn nieuwe plek ({indeling().get('Setup.exe')})")
 
+# Selecting like Windows ("kan niks op bureaublad slepen met muis voor selectie"): drag on an empty part of the desktop
+# draws a rectangle in the accent colour that selects the icons it touches; Ctrl or Shift adds to what was selected, Esc
+# cancels, a click on an empty part clears it, and dragging one of several selected icons moves them all.
+def selectie() -> list:
+    w = bb.findChild(QObject, "bureaubladPictogrammen").property("selectie")
+    return sorted(w.toVariant() if hasattr(w, "toVariant") else w)
+
+
+def wie_op(k: int, r: int) -> str:
+    return next((n for n, p in indeling().items() if p == [k, r]), "")
+
+
+def band(van, naar, mods=Qt.KeyboardModifier.NoModifier, los=True) -> None:
+    QTest.mousePress(bb, Qt.MouseButton.LeftButton, mods, QPoint(*van))
+    for i in range(1, 9):
+        QTest.mouseMove(bb, QPoint(van[0] + (naar[0] - van[0]) * i // 8, van[1] + (naar[1] - van[1]) * i // 8))
+        wacht(10)
+    if los:
+        QTest.mouseRelease(bb, Qt.MouseButton.LeftButton, mods, QPoint(*naar))
+        wacht(50)
+
+
+_rechthoek = bb.findChild(QObject, "bureaubladSelectie")
+_kol0 = sorted(n for n, p in indeling().items() if p[0] == 0)
+band((110, 4), (30, 12 + 104 + 30), los=False)
+klopt(_rechthoek is not None and _rechthoek.property("visible") and selectie() == _kol0
+      and QColor(_rechthoek.property("accent")).name() == "#de2f3e",
+      f"desktop: dragging on an empty spot draws a rectangle in the accent colour and selects the icons it touches "
+      f"({selectie()}, {_kol0})")
+if FOTO:
+    bb.grabWindow().scaled(960, 600).save(f"{FOTO}/bureaublad-selectie.png")
+QTest.mouseRelease(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(30, 146))
+wacht(50)
+klopt(not _rechthoek.property("visible") and selectie() == _kol0,
+      f"desktop: let go and the rectangle goes; the icons stay selected (no click that clears them) ({selectie()})")
+_setup = midden(*indeling()["Setup.exe"])
+band((_setup[0] + 52, _setup[1] - 54), (_setup[0], _setup[1]), mods=Qt.KeyboardModifier.ControlModifier)
+klopt(selectie() == sorted(_kol0 + ["Setup.exe"]), f"desktop: with Ctrl a new rectangle adds to the selection ({selectie()})")
+bb.requestActivate()
+band((_setup[0] + 52, _setup[1] + 54), (20, 20), los=False)
+klopt(len(selectie()) == 3, f"desktop: a rectangle over everything selects everything ({selectie()})")
+QTest.keyClick(bb, Qt.Key.Key_Escape)
+wacht(50)
+klopt(not _rechthoek.property("visible") and selectie() == [],
+      f"desktop: Esc while dragging cancels the rectangle; what was selected before (nothing: no Ctrl) is back "
+      f"({selectie()})")
+QTest.mouseRelease(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(20, 20))
+wacht(50)
+klopt(selectie() == [] and not _rechthoek.property("visible"), "desktop: and the rest of that drag does nothing")
+QTest.keyClick(bb, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+wacht(50)
+klopt(len(selectie()) == 3, f"desktop: Ctrl+A selects every icon ({selectie()})")
+QTest.mouseClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(110, 500))
+wacht(50)
+klopt(selectie() == [], f"desktop: a click on an empty spot clears the selection ({selectie()})")
+QTest.mouseClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(*midden(*indeling()["Setup.exe"])))
+_boods = midden(*indeling()["Boodschappen.txt"])
+QTest.mouseClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, QPoint(*_boods))
+wacht(50)
+klopt(selectie() == ["Boodschappen.txt", "Setup.exe"], f"desktop: Ctrl+click adds an icon ({selectie()})")
+# Drag one of the two selected icons a row down: both move a row down, keeping their places.
+_voor = {n: indeling()[n] for n in ("Boodschappen.txt", "Setup.exe")}
+_van = midden(*_voor["Setup.exe"])
+_naar = (_van[0], _van[1] + 104)
+QTest.mousePress(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(*_van))
+for i in range(1, 11):
+    QTest.mouseMove(bb, QPoint(_van[0], _van[1] + (_naar[1] - _van[1]) * i // 10))
+    wacht(10)
+_aantal = bb.findChild(QObject, "bureaubladSleepAantal")
+klopt(_aantal is not None and _aantal.property("visible"), "desktop: dragging two icons shows the number on the icon")
+QTest.mouseRelease(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(*_naar))
+wacht(100)
+_na = {n: indeling()[n] for n in ("Boodschappen.txt", "Setup.exe")}
+klopt(all(_na[n] == [_voor[n][0], _voor[n][1] + 1] for n in _na) and plekken_bestand().get("Setup.exe") == _na["Setup.exe"],
+      f"desktop: dragging one of several selected icons moves them all, and their places are saved ({_voor} -> {_na})")
+# Right click on one of them: the menu for both (Open, Show in Files, Delete).
+QTest.mouseClick(bb, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, QPoint(*midden(*_na["Setup.exe"])))
+wacht()
+teksten = [r.get("tekst", "") for r in los.property("platteRegels").toVariant()]
+klopt(teksten[0] in ("Openen", "Open") and teksten[-1] in ("Weggooien", "Delete") and len(teksten) == 4,
+      f"desktop: right click on one of several selected icons: one menu for all of them ({teksten})")
+opdracht.gestart.clear()
+roep(los, "kies", len(teksten) - 1)
+wacht()
+klopt(opdracht.gestart == [["gio", "trash", str(BUREAUBLAD / "Boodschappen.txt"), str(BUREAUBLAD / "Setup.exe")]]
+      or opdracht.gestart == [["gio", "trash", str(BUREAUBLAD / "Setup.exe"), str(BUREAUBLAD / "Boodschappen.txt")]],
+      f"desktop: Delete moves every selected icon to the trash at once ({opdracht.gestart})")
+QTest.mouseClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(110, 500))
+wacht(50)
+
 # Iets uit Bestanden hierheen slepen: kopiëren naar de bureaubladmap, en neerzetten waar je losliet.
 opdracht.uitgevoerd.clear()
 x, y = midden(4, 3)
