@@ -1,0 +1,571 @@
+"""Family behind Settings > Account and privacy > Family: screen time for children's accounts and Family-safe DNS.
+
+Like Microsoft Family Safety and macOS Screen Time, for an administrator who manages standard (child) accounts on
+this PC. Pure Python without Qt: the root helper (/usr/libexec/bugos-family-root) and its timer import it too.
+
+State (root-owned, /var/lib/bugos/family):
+  policy.json        {"format": 1, "children": {"<user>": {"enabled": true, "days": "<spec>"}}}, 0644. A child is an
+                     account listed here. <spec> is one entry per weekday, Monday first, e.g.
+                     "mo=120@0700-2100,tu=-@0000-2400,..." : the daily limit in minutes ('-' = no limit) and the
+                     allowed hours (HHMM-HHMM, 0000-2400 = all day).
+  usage/<user>.json  today's screen time: {"date", "seconds", "last", "warned", "locked"}, 0640 root:wheel (only
+                     administrators read it; no browsing history, nothing but the seconds).
+
+Enforcement (bugos-family.timer runs `bugos-family-root tick` every minute, and once at boot before the display
+manager): the seconds a child has an active, unlocked session (logind) count toward today; 5 and 1 minutes before
+the limit or the end of the allowed hours a notification goes into the child's session; at 0 the sessions lock
+(loginctl lock-session), and a session unlocked again after that ends (loginctl terminate-user). Sign-in outside the
+allowed hours, or after today's limit, is refused by pam_time (the display manager's and login's PAM stacks read
+/etc/security/bugos-family-time.conf, which the tick rewrites from the policy).
+
+Family-safe DNS (per PC): a systemd-resolved drop-in (/etc/systemd/resolved.conf.d/60-bugos-family-dns.conf) that
+sends every lookup (Domains=~.) to a family filter resolver over DNS-over-TLS. Changes go through the root helper
+(polkit org.bugos.family.*, an administrator's password). Every step is one line in the journal
+(journalctl -t bugos-family).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from pathlib import Path
+
+STATE_DIR = Path(os.environ.get("BUGOS_FAMILY_DIR", "/var/lib/bugos/family"))
+TIME_CONF = Path(os.environ.get("BUGOS_FAMILY_TIME_CONF", "/etc/security/bugos-family-time.conf"))
+RESOLVED_DROPIN = Path(os.environ.get("BUGOS_FAMILY_RESOLVED", "/etc/systemd/resolved.conf.d/60-bugos-family-dns.conf"))
+RESOLVED_RUN = Path(os.environ.get("BUGOS_FAMILY_RESOLVED_RUN", "/run/systemd/resolve"))
+HELPER = "/usr/libexec/bugos-family-root"
+SAMPLE = bool(os.environ.get("BUGOS_INSTELLINGEN_VOORBEELD"))
+
+DAYS = ("mo", "tu", "we", "th", "fr", "sa", "su")          # datetime.weekday() order
+PAM_DAYS = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")      # pam_time's day names
+FULL_DAY = 1440
+WARN_AT = (5, 1)            # minutes before the end: a notification
+GAP = 150                   # seconds: a longer gap between two ticks (suspend, the timer stopped) does not count
+USER_NAME = re.compile(r"^[a-z_][a-z0-9._-]{0,31}$")
+DAY_SPEC = re.compile(r"^(mo|tu|we|th|fr|sa|su)=(-|\d{1,4})@(\d{4})-(\d{4})$")
+
+
+# ------------------------------------------------------------------------------------------------ journal ---
+
+def log(line: str, warning: bool = False) -> None:
+    """One line for the journal (journalctl -t bugos-family). BUGOS_FAMILY_LOG: also to this file (tests)."""
+    path = os.environ.get("BUGOS_FAMILY_LOG")
+    if path:
+        try:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+    try:
+        import syslog
+        syslog.openlog("bugos-family", 0, syslog.LOG_USER)
+        syslog.syslog(syslog.LOG_WARNING if warning else syslog.LOG_INFO, line)
+    except Exception:  # noqa: BLE001  logging never stops anything
+        pass
+
+
+def run(*cmd: str, timeout: int = 20) -> tuple[int, str, str]:
+    """(exit code, stdout, stderr) in the C locale; (127, '', '') when the program is missing."""
+    if not shutil.which(cmd[0]):
+        return 127, "", ""
+    env = {**os.environ, "LC_ALL": "C.UTF-8"}
+    env.pop("LANGUAGE", None)
+    try:
+        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout, env=env, errors="replace",
+                           stdin=subprocess.DEVNULL)
+        return r.returncode, r.stdout or "", r.stderr or ""
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, "", str(e)
+
+
+# ------------------------------------------------------------------------------------------------ policy ---
+
+@dataclass
+class Day:
+    limit: int | None = None     # minutes of screen time; None: no limit
+    start: int = 0               # allowed from (minutes after midnight)
+    end: int = FULL_DAY          # allowed until
+
+    @property
+    def all_day(self) -> bool:
+        return self.start == 0 and self.end == FULL_DAY
+
+
+@dataclass
+class Child:
+    user: str
+    enabled: bool = True         # screen time limits on (time is counted either way)
+    days: list[Day] = field(default_factory=lambda: [Day() for _ in DAYS])
+
+    def today(self, now: datetime) -> Day:
+        return self.days[now.weekday()]
+
+
+def valid_user(name: str) -> bool:
+    return bool(USER_NAME.match(name or "")) and name != "root"
+
+
+def _hhmm(minutes: int) -> str:
+    return f"{minutes // 60:02d}{minutes % 60:02d}"
+
+
+def _minutes(hhmm: str) -> int | None:
+    h, m = int(hhmm[:2]), int(hhmm[2:])
+    if m > 59 or h > 24 or (h == 24 and m):
+        return None
+    return h * 60 + m
+
+
+def format_days(days: list[Day]) -> str:
+    """[Day] (Monday first) -> 'mo=120@0700-2100,tu=-@0000-2400,...'."""
+    return ",".join(f"{d}={'-' if x.limit is None else x.limit}@{_hhmm(x.start)}-{_hhmm(x.end)}"
+                    for d, x in zip(DAYS, days))
+
+
+def parse_days(spec: str) -> list[Day] | None:
+    """The other way round; None when anything is off (every weekday once, limits 0-1440, start before end)."""
+    parts = (spec or "").split(",")
+    if len(parts) != len(DAYS):
+        return None
+    found: dict[str, Day] = {}
+    for part in parts:
+        m = DAY_SPEC.match(part)
+        if not m or m.group(1) in found:
+            return None
+        limit = None if m.group(2) == "-" else int(m.group(2))
+        start, end = _minutes(m.group(3)), _minutes(m.group(4))
+        if start is None or end is None or start >= end or (limit is not None and not 0 <= limit <= FULL_DAY):
+            return None
+        found[m.group(1)] = Day(limit, start, end)
+    return [found[d] for d in DAYS]
+
+
+def load_policy(path: Path | None = None) -> dict[str, Child]:
+    """The children and their screen time settings ({} when there are none, or the file cannot be read)."""
+    if SAMPLE:
+        return {u: Child(u, c.enabled, [Day(d.limit, d.start, d.end) for d in c.days])
+                for u, c in _sample()["children"].items()}
+    p = path or STATE_DIR / "policy.json"
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for user, entry in (data.get("children") or {}).items() if isinstance(data, dict) else []:
+        if not valid_user(user) or not isinstance(entry, dict):
+            continue
+        days = parse_days(str(entry.get("days", ""))) or [Day() for _ in DAYS]
+        out[user] = Child(user, bool(entry.get("enabled", True)), days)
+    return out
+
+
+def policy_text(children: dict[str, Child]) -> str:
+    return json.dumps({"format": 1, "children": {u: {"enabled": c.enabled, "days": format_days(c.days)}
+                                                 for u, c in sorted(children.items())}}, indent=1) + "\n"
+
+
+# ------------------------------------------------------------------------------------------------ usage ---
+
+def usage_path(user: str) -> Path:
+    return STATE_DIR / "usage" / f"{user}.json"
+
+
+def read_usage(user: str, today: date | None = None) -> dict:
+    """Today's record for a child: {'date', 'seconds', 'last', 'warned', 'locked'} (a new day starts at 0)."""
+    today = today or date.today()
+    fresh = {"date": today.isoformat(), "seconds": 0, "last": 0, "warned": [], "locked": False}
+    if SAMPLE:
+        return {**fresh, "seconds": _sample()["usage"].get(user, 0)}
+    try:
+        data = json.loads(usage_path(user).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return fresh
+    if not isinstance(data, dict) or data.get("date") != today.isoformat():
+        return {**fresh, "last": int(data.get("last", 0)) if isinstance(data, dict) else 0}
+    return {**fresh, **{k: data[k] for k in fresh if k in data}}
+
+
+def today_seconds(user: str) -> int:
+    try:
+        return max(0, int(read_usage(user)["seconds"]))
+    except (TypeError, ValueError):
+        return 0
+
+
+def remaining(day: Day, used: int, now: datetime) -> int | None:
+    """Seconds of screen time left now: the daily limit or the end of the allowed hours, whichever comes first.
+    0 outside the allowed hours; None when neither applies."""
+    second = now.hour * 3600 + now.minute * 60 + now.second
+    if not day.start * 60 <= second < day.end * 60:
+        return 0
+    left = []
+    if day.end < FULL_DAY:
+        left.append(day.end * 60 - second)
+    if day.limit is not None:
+        left.append(max(0, day.limit * 60 - used))
+    return min(left) if left else None
+
+
+def duration_text(seconds: int) -> tuple[int, int]:
+    """(hours, minutes) of a number of seconds, for '1 h 20 min'."""
+    minutes = max(0, int(seconds)) // 60
+    return minutes // 60, minutes % 60
+
+
+# ------------------------------------------------------------------------------------------------ pam_time ---
+
+def time_conf_text(children: dict[str, Child], reached: dict[str, int]) -> str:
+    """/etc/security/bugos-family-time.conf for pam_time: per child with limits on, the allowed hours of each weekday,
+    and a day whose limit is reached ({user: weekday}) refused for the rest of that day."""
+    lines = ["# BugOS Family (Settings > Account and privacy > Family): when children may sign in.",
+             "# Written by /usr/libexec/bugos-family-root every minute from /var/lib/bugos/family/policy.json;",
+             "# changes here do not last. Format: see time.conf(5)."]
+    for user, child in sorted(children.items()):
+        if not child.enabled or not valid_user(user):
+            continue
+        if not all(d.all_day for d in child.days):
+            times = "|".join(f"{PAM_DAYS[i]}{_hhmm(d.start)}-{_hhmm(d.end)}" for i, d in enumerate(child.days))
+            lines.append(f"*;*;{user};{times}")
+        if user in reached:
+            lines.append(f"*;*;{user};!{PAM_DAYS[reached[user]]}0000-2400")
+    return "\n".join(lines) + "\n"
+
+
+# ------------------------------------------------------------------------------------------------ DNS ---
+
+@dataclass(frozen=True)
+class Provider:
+    key: str
+    name: str
+    tls_name: str               # the name its DNS-over-TLS certificate carries
+    addresses: tuple[str, ...]  # IPv4 and IPv6
+
+
+# Family filter resolvers that block adult content and malware, with DNS-over-TLS. (Quad9 blocks malware only, so it is
+# not a family filter and not offered here.) Also in /usr/share/bugos/privacy/connections.json ("family-dns").
+PROVIDERS: dict[str, Provider] = {
+    "cloudflare": Provider("cloudflare", "Cloudflare for Families", "family.cloudflare-dns.com",
+                           ("1.1.1.3", "1.0.0.3", "2606:4700:4700::1113", "2606:4700:4700::1003")),
+    "adguard": Provider("adguard", "AdGuard DNS Family", "family.adguard-dns.com",
+                        ("94.140.14.15", "94.140.15.16", "2a10:50c0::bad1:ff", "2a10:50c0::bad2:ff")),
+    "cleanbrowsing": Provider("cleanbrowsing", "CleanBrowsing Family", "family-filter-dns.cleanbrowsing.org",
+                              ("185.228.168.168", "185.228.169.168", "2a0d:2a00:1::", "2a0d:2a00:2::")),
+}
+
+
+def resolved_text(key: str) -> str:
+    """The resolved drop-in for a provider. Domains=~. makes these servers the route for every name (a link's own
+    DNS only answers its own search domains, such as the router's 'lan'). DNSOverTLS=opportunistic: TLS to the
+    filter resolver, and a local name on the router's DNS (which has no TLS) still resolves."""
+    p = PROVIDERS[key]
+    servers = " ".join(f"{a}#{p.tls_name}" for a in p.addresses)
+    return ("# BugOS Family-safe DNS (Settings > Account and privacy > Family): " + p.name + ".\n"
+            "# Written by /usr/libexec/bugos-family-root; turning it off in Settings deletes this file.\n"
+            "[Resolve]\n"
+            f"DNS={servers}\n"
+            "DNSOverTLS=opportunistic\n"
+            "Domains=~.\n")
+
+
+def dns_provider(path: Path | None = None) -> str:
+    """'off' or the key of the provider the resolved drop-in names."""
+    if SAMPLE:
+        return _sample()["dns"]
+    try:
+        text = (path or RESOLVED_DROPIN).read_text(encoding="utf-8")
+    except OSError:
+        return "off"
+    for line in text.splitlines():
+        if line.strip().startswith("DNS="):
+            for p in PROVIDERS.values():
+                if f"#{p.tls_name}" in line:
+                    return p.key
+    return "off"
+
+
+def dns_available() -> bool:
+    """Is systemd-resolved this PC's resolver (Fedora's default)? Without it the drop-in would do nothing."""
+    if SAMPLE:
+        return True
+    return (RESOLVED_RUN / "stub-resolv.conf").exists() or (RESOLVED_RUN / "resolv.conf").exists()
+
+
+def _nmcli_fields(text: str) -> list[list[str]]:
+    """nmcli -t lines -> fields ('\\:' is a ':' in a value)."""
+    out = []
+    for line in text.splitlines():
+        fields, cur, i = [], "", 0
+        while i < len(line):
+            if line[i] == "\\" and i + 1 < len(line):
+                cur += line[i + 1]
+                i += 2
+                continue
+            if line[i] == ":":
+                fields.append(cur)
+                cur = ""
+            else:
+                cur += line[i]
+            i += 1
+        fields.append(cur)
+        out.append(fields)
+    return out
+
+
+def routes_all_dns(kind: str, values: dict[str, str]) -> bool:
+    """Does a NetworkManager connection claim every name for its own DNS servers? A '~.' routing domain, a negative
+    DNS priority (exclusive), or a VPN that carries the default route. systemd-resolved then asks those servers as
+    well, so the filter may not apply. A plain manual DNS server does not: the drop-in's '~.' wins over it."""
+    for v in ("4", "6"):
+        if "~." in values.get(f"ipv{v}.dns-search", "").replace(" ", ",").split(","):
+            return True
+        try:
+            if int(values.get(f"ipv{v}.dns-priority", "0") or 0) < 0:
+                return True
+        except ValueError:
+            pass
+    return kind in ("vpn", "wireguard") and values.get("ipv4.never-default", "no") != "yes"
+
+
+DNS_FIELDS = ("ipv4.dns-search", "ipv4.dns-priority", "ipv6.dns-search", "ipv6.dns-priority", "ipv4.never-default")
+
+
+def dns_bypass() -> str:
+    """The name of an active connection that routes every name to its own DNS servers ('' when none)."""
+    if SAMPLE:
+        return _sample().get("bypass", "")
+    code, out, _err = run("nmcli", "-t", "-f", "NAME,UUID,TYPE", "connection", "show", "--active", timeout=10)
+    if code != 0:
+        return ""
+    for fields in _nmcli_fields(out):
+        if len(fields) != 3 or fields[2] == "loopback":
+            continue
+        name, uuid, kind = fields
+        c, values, _e = run("nmcli", "-t", "-f", ",".join(DNS_FIELDS), "connection", "show", uuid, timeout=10)
+        if c != 0:
+            continue
+        found = {}
+        for f in _nmcli_fields(values):
+            if len(f) >= 2:
+                found[f[0]] = ":".join(f[1:])
+        if routes_all_dns(kind, found):
+            return name
+    return ""
+
+
+# ------------------------------------------------------------------------------------------------ changes ---
+
+def _helper(*args: str, timeout: int = 180) -> str:
+    """'ok', 'cancelled' (the password dialog was closed) or 'failed'."""
+    code, out, err = run("pkexec", HELPER, *args, timeout=timeout)
+    log(f"{' '.join(args[:2])}: helper exit {code}", warning=code not in (0, 126))
+    if out.strip() or err.strip():
+        log(f"{args[0]}: {' '.join((out + ' ' + err).split())[-400:]}")
+    return "ok" if code == 0 else "cancelled" if code == 126 else "failed"
+
+
+def set_child(child: Child) -> str:
+    """Make an account a child (standard users only) or change its screen time."""
+    if not valid_user(child.user) or parse_days(format_days(child.days)) is None:
+        return "failed"
+    if SAMPLE:
+        _sample()["children"][child.user] = Child(child.user, child.enabled, list(child.days))
+        return "ok"
+    return _helper("set-policy", child.user, "on" if child.enabled else "off", format_days(child.days))
+
+
+def remove_child(user: str) -> str:
+    """No longer a child: the limits go, the account stays."""
+    if not valid_user(user):
+        return "failed"
+    if SAMPLE:
+        _sample()["children"].pop(user, None)
+        return "ok"
+    return _helper("remove-child", user)
+
+
+def set_dns(key: str) -> str:
+    """Family-safe DNS on with a provider, or 'off'."""
+    if key != "off" and key not in PROVIDERS:
+        return "failed"
+    if SAMPLE:
+        _sample()["dns"] = key
+        return "ok"
+    return _helper("set-dns", key, timeout=120)
+
+
+# ------------------------------------------------------------------------------------------------ the tick ---
+# Root only (bugos-family.timer); every outside call goes through run(), so the test puts fakes on PATH.
+
+def sessions(user: str) -> list[dict[str, str]]:
+    """The user's logind sessions with their Id, Active, LockedHint, Class and State."""
+    code, out, _err = run("loginctl", "show-user", user, "-p", "Sessions", "--value", timeout=10)
+    if code != 0:
+        return []
+    found = []
+    for sid in out.split():
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", sid):
+            continue
+        c, props, _e = run("loginctl", "show-session", sid, "-p", "Id", "-p", "Active", "-p", "LockedHint",
+                           "-p", "Class", "-p", "State", timeout=10)
+        if c != 0:
+            continue
+        info = dict(line.split("=", 1) for line in props.splitlines() if "=" in line)
+        info.setdefault("Id", sid)
+        found.append(info)
+    return found
+
+
+def in_use(info: dict[str, str]) -> bool:
+    """A session that counts as screen time: a user session in the foreground, not locked."""
+    return info.get("Class") == "user" and info.get("Active") == "yes" and info.get("LockedHint") != "yes" \
+        and info.get("State", "active") in ("active", "online")
+
+
+def user_language(user: str) -> str:
+    """The child's language for notifications: AccountsService's Language=, else the system's LANG."""
+    for path, key in ((Path(os.environ.get("BUGOS_FAMILY_ACCOUNTS", "/var/lib/AccountsService/users")) / user,
+                       "Language="), (Path(os.environ.get("BUGOS_FAMILY_LOCALE", "/etc/locale.conf")), "LANG=")):
+        try:
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if line.startswith(key) and line[len(key):].strip():
+                    return line[len(key):].strip().strip('"').split(".")[0].split("_")[0].split(":")[0].lower()
+        except OSError:
+            continue
+    return "en"
+
+
+def notify(user: str, uid: int, title: str, body: str) -> bool:
+    """A notification in the child's session (as that user, on their session bus)."""
+    bus = f"/run/user/{uid}"
+    code, _out, err = run("runuser", "-u", user, "--", "env", f"DBUS_SESSION_BUS_ADDRESS=unix:path={bus}/bus",
+                          f"XDG_RUNTIME_DIR={bus}", "notify-send", "--app-name=BugOS", "--urgency=critical",
+                          "--icon=preferences-system-time", title, body, timeout=15)
+    if code != 0:
+        log(f"notify {user}: exit {code} {' '.join(err.split())[-200:]}", warning=True)
+    return code == 0
+
+
+def _texts(language: str, minutes: int) -> tuple[str, str]:
+    """(title, body) of a warning, in the child's language."""
+    import bugos_base
+    saved = bugos_base.TAAL, bugos_base._CATALOGUS
+    try:
+        bugos_base.TAAL = language
+        bugos_base._CATALOGUS = bugos_base._catalogus(language)
+        t = bugos_base.t
+        if minutes <= 0:
+            return (t("De schermtijd is op", "Screen time is up"),
+                    t("De computer gaat op slot. Tot morgen!", "The computer locks now. See you tomorrow!"))
+        if minutes == 1:
+            return (t("Nog 1 minuut schermtijd", "1 minute of screen time left"),
+                    t("Sla je werk op.", "Save your work."))
+        return (t("Nog {n} minuten schermtijd", "{n} minutes of screen time left").format(n=minutes),
+                t("Sla je werk op. Daarna gaat de computer op slot.", "Save your work. The computer locks after that."))
+    finally:
+        bugos_base.TAAL, bugos_base._CATALOGUS = saved
+
+
+def _write(path: Path, text: str, mode: int = 0o644, group: str = "") -> bool:
+    """Write a file atomically when its content changed. True when it changed."""
+    try:
+        if path.read_text(encoding="utf-8") == text:
+            return False
+    except OSError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.new")
+    tmp.write_text(text, encoding="utf-8")
+    os.chmod(tmp, mode)
+    if group:
+        try:
+            import grp
+            os.chown(tmp, 0, grp.getgrnam(group).gr_gid)
+        except (KeyError, OSError):
+            pass
+    os.replace(tmp, path)
+    return True
+
+
+def tick(now: datetime | None = None, uid_of=None) -> int:
+    """One round: count screen time, warn, lock or end sessions past the limit, rewrite pam_time's file."""
+    now = now or datetime.now()
+    stamp = int(now.timestamp())
+    if uid_of is None:
+        import pwd
+
+        def uid_of(name: str) -> int | None:
+            try:
+                return pwd.getpwnam(name).pw_uid
+            except KeyError:
+                return None
+    children = load_policy()
+    reached: dict[str, int] = {}
+    for user, child in children.items():
+        uid = uid_of(user)
+        if uid is None:
+            continue
+        usage = read_usage(user, now.date())
+        found = sessions(user)
+        active = [s for s in found if in_use(s)]
+        gap = stamp - int(usage.get("last") or 0)
+        if active and 0 < gap <= GAP:
+            usage["seconds"] = int(usage["seconds"]) + gap
+        usage["last"] = stamp
+        day = child.today(now)
+        if child.enabled and day.limit is not None and usage["seconds"] >= day.limit * 60:
+            reached[user] = now.weekday()
+        left = remaining(day, int(usage["seconds"]), now) if child.enabled else None
+        if left is None or left > WARN_AT[0] * 60:
+            usage["warned"], usage["locked"] = [], False
+        elif active:
+            language = user_language(user)
+            if left <= 0:
+                if not usage["locked"]:
+                    notify(user, uid, *_texts(language, 0))
+                    for s in active:
+                        run("loginctl", "lock-session", s["Id"], timeout=10)
+                    usage["locked"] = True
+                    log(f"tick {user}: screen time is up, locked {len(active)} session(s)")
+                else:
+                    code = run("loginctl", "terminate-user", user, timeout=20)[0]
+                    log(f"tick {user}: unlocked after the limit, ended the sessions (exit {code})", warning=code != 0)
+            else:
+                for minutes in WARN_AT:
+                    if left <= minutes * 60 and minutes not in usage["warned"]:
+                        usage["warned"] = sorted(set(usage["warned"]) | {m for m in WARN_AT if m >= minutes})
+                        notify(user, uid, *_texts(language, max(1, -(-left // 60))))
+                        log(f"tick {user}: {left // 60} min left, warned")
+                        break
+        try:
+            _write(usage_path(user), json.dumps(usage) + "\n", 0o640, "wheel")
+        except OSError as e:
+            log(f"tick {user}: could not save the screen time: {e}", warning=True)
+    try:
+        if _write(TIME_CONF, time_conf_text(children, reached)):
+            log(f"tick: sign-in hours updated ({len(children)} child account(s), {len(reached)} at today's limit)")
+    except OSError as e:
+        log(f"tick: could not write {TIME_CONF}: {e}", warning=True)
+        return 1
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------ sample ---
+# BUGOS_INSTELLINGEN_VOORBEELD=1 (screenshots, tests): 'Homework' (the sample's standard account) is a child with
+# 2 hours on school days and 3 at the weekend, from 7:00 to 21:00, and used 1 h 25 min today.
+
+def _sample() -> dict:
+    import bugos_config as _c
+    school = Day(120, 7 * 60, 21 * 60)
+    weekend = Day(180, 8 * 60, 21 * 60 + 30)
+    return _c._VB.setdefault("family", {
+        "children": {"huiswerk": Child("huiswerk", True, [school] * 5 + [weekend] * 2)},
+        "usage": {"huiswerk": 85 * 60},
+        "dns": "off",
+        "bypass": "",
+    })

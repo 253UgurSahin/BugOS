@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""Test of Settings > Accessibility (page key 'zien'): the KDE/KWin backends in bugos_config_zien for the Windows 11
+level rows, and the page itself. The commands (kreadconfig6, kwriteconfig6, gdbus, busctl, wpctl, kwin_wayland,
+flatpak) are faked inside Python with a small KDE config store, so nothing on the computer changes.
+
+What we check:
+  - Animation effects: off writes AnimationDurationFactor=0 and keeps your own speed; on puts it back (or the system
+    default), and KWin reconfigures;
+  - Pointer colour: White is Breeze Light (only offered when the image has it), Black resets to BugOS's pointer;
+  - Colour filters: KWin's colorblindnesscorrection with the right Mode, Grayscale only from KWin 6.3, nothing without
+    the effect; Off unloads it; Invert colours runs KWin's Invert shortcut and enables the effect first;
+  - Flash the screen for alerts: kaccessrc [Bell] VisibleBell and KWin's systembell effect;
+  - Mono audio: WirePlumber's node.features.audio.mono, saved; hidden when this WirePlumber does not have it;
+  - Bounce keys and mouse keys: kaccessrc Keyboard/BounceKeys and Mouse/MouseKeys;
+  - On-screen keyboard: KWin's input method (Plasma Keyboard, else Maliit) and its VirtualKeyboard D-Bus property;
+  - Live captions: installed or not (flatpak info);
+  - the page: every row, rows hidden (and logged) for what the image cannot do, an empty card hidden with its heading,
+    and the screen reader's Windows key + Ctrl + Enter (bugos-panel).
+
+Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_accessibility.py
+"""
+
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+ROOT = Path(__file__).resolve().parent.parent
+PY = ROOT / "system_files/usr/lib/bugos/python"
+TMP = Path(tempfile.mkdtemp(prefix="bugos-accessibility-test-"))
+os.environ.pop("BUGOS_INSTELLINGEN_VOORBEELD", None)
+os.environ.update(HOME=str(TMP / "home"), XDG_CONFIG_HOME=str(TMP / "home/.config"), LANGUAGE="en",
+                  LC_ALL="en_US.UTF-8", BUGOS_SETTINGS_LOG=str(TMP / "journal.log"))
+sys.path.insert(0, str(PY))
+sys.dont_write_bytecode = True
+
+failures = 0
+
+
+def check(ok: bool, text: str) -> None:
+    global failures
+    print(("OK    " if ok else "FAIL  ") + text)
+    if not ok:
+        failures += 1
+
+
+import bugos_config as bi  # noqa: E402
+import bugos_config_zien as bz  # noqa: E402
+
+# ----------------------------------------------------------------------------------------- fake commands ---
+STORE: dict[tuple[str, str, str], str] = {}     # the user's own KDE files
+SYSTEM: dict[tuple[str, str, str], str] = {("kdeglobals", "KDE", "AnimationDurationFactor"): "0.85"}   # /etc/xdg
+CALLS: list[tuple[str, ...]] = []
+FAKE = {"wpctl": "node.features.audio.mono\nnode.restore-default-targets\n", "mono": "false",
+        "kwin": "kwin 6.4.5", "vk": True, "flatpak": 1}
+
+
+def _arg(cmd: list[str], flag: str) -> str:
+    return cmd[cmd.index(flag) + 1]
+
+
+def fake_draai(*cmd: str, invoer: str | None = None, timeout: int = 15) -> tuple[int, str]:
+    CALLS.append(cmd)
+    c = list(cmd)
+    own_only = False
+    if c[0] == "env":
+        own_only = True
+        c = c[2:]
+    if c[0] == "kreadconfig6":
+        k = (_arg(c, "--file"), _arg(c, "--group"), _arg(c, "--key"))
+        default = _arg(c, "--default")
+        return 0, STORE.get(k, default if own_only else SYSTEM.get(k, default)) + "\n"
+    if c[0] == "kwriteconfig6":
+        k = (_arg(c, "--file"), _arg(c, "--group"), _arg(c, "--key"))
+        if "--delete" in c:
+            STORE.pop(k, None)
+        else:
+            STORE[k] = c[-1]
+        return 0, ""
+    if c[0] == "wpctl":
+        if c[1:] == ["settings"]:
+            return 0, FAKE["wpctl"]
+        if "--save" in c:
+            FAKE["mono"] = c[-1]
+            return 0, ""
+        return 0, f"Value: {FAKE['mono']}\n"
+    if c[0] == "kwin_wayland":
+        return 0, FAKE["kwin"] + "\n"
+    if c[0] == "busctl":
+        if "get-property" in c:
+            return 0, '{"type":"b","data":%s}\n' % ("true" if FAKE["vk"] else "false")
+        return 0, ""
+    if c[0] == "flatpak":
+        return FAKE["flatpak"], ""
+    return 0, ""
+
+
+def kde_lees(bestand, groep, sleutel, standaard=""):
+    return fake_draai("kreadconfig6", "--file", bestand, "--group", groep, "--key", sleutel, "--default",
+                      standaard)[1].strip()
+
+
+bi.draai = fake_draai
+bi.kde_lees = kde_lees
+bz.shutil.which = lambda name: f"/usr/bin/{name}"
+
+
+def calls_of(name: str) -> list[tuple[str, ...]]:
+    return [c for c in CALLS if c[0] == name]
+
+
+def gdbus_methods() -> list[str]:
+    return [c[c.index("--method") + 1] + ("(" + c[-1] + ")" if "Effects" in c[c.index("--method") + 1] else "")
+            for c in calls_of("gdbus")]
+
+
+# ------------------------------------------------------------------------------------------ animations ---
+STORE[("kdeglobals", "KDE", "AnimationDurationFactor")] = "0.5"
+check(bz.animaties(), "Animations: on with a speed of 0.5")
+CALLS.clear()
+bz.zet_animaties(False)
+saved = TMP / "home/.config/bugos/animaties-voor"
+check(STORE[("kdeglobals", "KDE", "AnimationDurationFactor")] == "0" and not bz.animaties()
+      and saved.read_text() == "0.5" and "org.kde.KWin.reconfigure" in gdbus_methods(),
+      "Animations off: AnimationDurationFactor=0, your own 0.5 kept, KWin reconfigures")
+bz.zet_animaties(True)
+check(STORE[("kdeglobals", "KDE", "AnimationDurationFactor")] == "0.5" and not saved.exists(),
+      "Animations on: your own speed back")
+STORE.pop(("kdeglobals", "KDE", "AnimationDurationFactor"))
+bz.zet_animaties(False)
+check(not saved.exists() and STORE[("kdeglobals", "KDE", "AnimationDurationFactor")] == "0",
+      "Animations off without an own speed: nothing to keep")
+bz.zet_animaties(True)
+check(("kdeglobals", "KDE", "AnimationDurationFactor") not in STORE and bz.animaties(),
+      "Animations on: back to the system default (BugOS's 0.85 in /etc/xdg)")
+
+# ------------------------------------------------------------------------------------------- the pointer ---
+icons = TMP / "icons"
+os.environ["BUGOS_ICONS"] = str(icons)
+check(not bz.kan_aanwijzer_kleur(), "Pointer colour: not offered without Breeze Light")
+(icons / "Breeze_Light/cursors").mkdir(parents=True)
+check(bz.kan_aanwijzer_kleur() and bz.aanwijzer_kleur() == "zwart", "Pointer colour: offered with Breeze Light, Black")
+CALLS.clear()
+bz.zet_aanwijzer_kleur("wit")
+check(STORE[("kcminputrc", "Mouse", "cursorTheme")] == "Breeze_Light" and bz.aanwijzer_kleur() == "wit"
+      and any("org.kde.KGlobalSettings.notifyChange" in c for c in calls_of("gdbus")),
+      "Pointer colour White: Breeze Light, and running apps are told")
+bz.zet_aanwijzer_kleur("zwart")
+check(("kcminputrc", "Mouse", "cursorTheme") not in STORE and bz.aanwijzer_kleur() == "zwart",
+      "Pointer colour Black: back to BugOS's pointer from /etc/xdg")
+
+# ---------------------------------------------------------------------------------------- colour filters ---
+effects = TMP / "effects"
+effects.mkdir()
+os.environ["BUGOS_KWIN_EFFECTS"] = str(effects)
+check(bz.kleurfilters() == [] and bz.kleurfilter() == "uit", "Colour filters: none without KWin's effect")
+(effects / "colorblindnesscorrection.so").touch()
+check(bz.kleurfilters() == ["grijs", "protanopie", "deuteranopie", "tritanopie"],
+      "Colour filters: Grayscale and the three colour blindness modes on KWin 6.4")
+FAKE["kwin"] = "kwin 6.2.5"
+check(bz.kleurfilters() == ["protanopie", "deuteranopie", "tritanopie"], "Colour filters: no Grayscale before KWin 6.3")
+FAKE["kwin"] = "kwin 6.4.5"
+for name, mode in (("deuteranopie", "1"), ("grijs", "3"), ("protanopie", "0"), ("tritanopie", "2")):
+    CALLS.clear()
+    bz.zet_kleurfilter(name)
+    check(STORE[("kwinrc", "Plugins", "colorblindnesscorrectionEnabled")] == "true"
+          and STORE[("kwinrc", "Effect-colorblindnesscorrection", "Mode")] == mode and bz.kleurfilter() == name
+          and "org.kde.kwin.Effects.loadEffect(colorblindnesscorrection)" in gdbus_methods()
+          and "org.kde.kwin.Effects.reconfigureEffect(colorblindnesscorrection)" in gdbus_methods(),
+          f"Colour filter {name}: the effect on with Mode={mode}, loaded and reconfigured")
+CALLS.clear()
+bz.zet_kleurfilter("uit")
+check(STORE[("kwinrc", "Plugins", "colorblindnesscorrectionEnabled")] == "false" and bz.kleurfilter() == "uit"
+      and "org.kde.kwin.Effects.unloadEffect(colorblindnesscorrection)" in gdbus_methods(),
+      "Colour filter Off: the effect off and unloaded")
+
+check(not bz.kwin_effect("invert"), "Invert colours: not offered without KWin's invert effect")
+(effects / "invert.so").touch()
+STORE[("kwinrc", "Plugins", "invertEnabled")] = "false"
+CALLS.clear()
+ok = bz.kleuren_omkeren()
+check(ok and bz.kwin_effect("invert") and STORE[("kwinrc", "Plugins", "invertEnabled")] == "true"
+      and any(c[-1] == "Invert" and "invokeShortcut" in " ".join(c) for c in calls_of("gdbus")),
+      "Invert colours: the effect enabled first, then KWin's Invert shortcut (Windows key + Ctrl + I)")
+
+# -------------------------------------------------------------------------------------- flash and mono ---
+check(not bz.kan_flits(), "Flash the screen: not offered without KWin's systembell effect")
+(effects / "systembell.so").touch()
+CALLS.clear()
+bz.zet_flits(True)
+check(bz.kan_flits() and bz.flits() and STORE[("kwinrc", "Plugins", "systembellEnabled")] == "true"
+      and "org.kde.kwin.Effects.loadEffect(systembell)" in gdbus_methods(),
+      "Flash the screen on: kaccessrc VisibleBell, the systembell effect on and loaded")
+bz.zet_flits(False)
+check(not bz.flits() and STORE[("kaccessrc", "Bell", "VisibleBell")] == "false", "Flash the screen off")
+
+check(bz.kan_mono() and not bz.mono(), "Mono audio: offered when WirePlumber has the setting, off")
+check(bz.zet_mono(True) and bz.mono() and any("--save" in c for c in calls_of("wpctl")),
+      "Mono audio on: wpctl settings --save node.features.audio.mono true")
+FAKE["wpctl"] = "node.restore-default-targets\n"
+check(not bz.kan_mono(), "Mono audio: not offered when this WirePlumber does not have the setting")
+
+# ------------------------------------------------------------------------------------- keys and keyboard ---
+for name, (group, key) in (("stuitertoetsen", ("Keyboard", "BounceKeys")), ("muistoetsen", ("Mouse", "MouseKeys"))):
+    bz.zet_toetshulp(name, True)
+    on = STORE.get(("kaccessrc", group, key)) == "true" and bz.toetshulp(name)
+    bz.zet_toetshulp(name, False)
+    check(on and STORE.get(("kaccessrc", group, key)) == "false" and not bz.toetshulp(name),
+          f"{name}: kaccessrc [{group}] {key}")
+
+apps = TMP / "applications"
+apps.mkdir()
+os.environ["BUGOS_APPLICATIONS"] = str(apps)
+check(bz.schermtoetsenbord_bestand() == "" and bz.zet_schermtoetsenbord(True) is False,
+      "On-screen keyboard: not offered (and never turned on) without Plasma Keyboard or Maliit")
+(apps / "com.github.maliit.keyboard.desktop").touch()
+check(bz.schermtoetsenbord_bestand().endswith("com.github.maliit.keyboard.desktop"), "On-screen keyboard: Maliit")
+(apps / "org.kde.plasma.keyboard.desktop").touch()
+CALLS.clear()
+ok = bz.zet_schermtoetsenbord(True)
+check(ok and STORE[("kwinrc", "Wayland", "InputMethod")].endswith("org.kde.plasma.keyboard.desktop")
+      and STORE[("kwinrc", "Wayland", "VirtualKeyboardEnabled")] == "true"
+      and any("set-property" in c and c[-1] == "true" for c in calls_of("busctl")),
+      "On-screen keyboard on: Plasma Keyboard is KWin's input method, enabled over D-Bus")
+FAKE["vk"] = False
+check(not bz.schermtoetsenbord(), "On-screen keyboard: KWin's VirtualKeyboard 'enabled' is the state")
+
+check(not bz.live_captions(), "Live captions: not installed (flatpak info fails)")
+FAKE["flatpak"] = 0
+check(bz.live_captions() and calls_of("flatpak")[-1][-1] == "net.sapples.LiveCaptions",
+      "Live captions: installed (flatpak info net.sapples.LiveCaptions)")
+
+# ----------------------------------------------------------------------------- Windows key + Ctrl + Enter ---
+panel = (ROOT / "system_files/usr/bin/bugos-panel").read_text(encoding="utf-8")
+check('"schermlezer|org.kde.screenreader.desktop|_launch|Meta+Alt+S|Meta+Alt+S,Meta+Ctrl+Return"' in panel,
+      "Screen reader: bugos-panel adds Windows key + Ctrl + Enter to KDE's Meta+Alt+S")
+
+# ------------------------------------------------------------------------------------------------ the page ---
+os.environ["BUGOS_INSTELLINGEN_VOORBEELD"] = "1"
+bi.VOORBEELD = True
+loader = importlib.machinery.SourceFileLoader("bugos_settings_app", str(ROOT / "system_files/usr/bin/bugos-settings"))
+spec_ = importlib.util.spec_from_loader("bugos_settings_app", loader)
+mod = importlib.util.module_from_spec(spec_)
+sys.modules["bugos_settings_app"] = mod
+loader.exec_module(mod)
+
+from PySide6.QtCore import QThreadPool  # noqa: E402
+
+from bugos_ui import Rij  # noqa: E402
+
+app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
+win = mod.Instellingen("start")
+win.resize(1120, 900)
+win.show()
+
+
+def settle() -> None:
+    for _ in range(6):
+        QThreadPool.globalInstance().waitForDone(5000)
+        app.processEvents()
+
+
+win.ga_naar("zien")
+settle()
+page = win.paginas["zien"]
+
+
+def shown() -> list[str]:
+    return [r.titel.text() for r in page.findChildren(Rij) if r.isVisibleTo(page)]
+
+
+titles = shown()
+want = ["Big letters", "Animation effects", "Big mouse pointer", "Pointer colour", "Bring the whole screen closer",
+        "Colour filter", "Invert colours", "Mono audio", "Flash the screen for alerts", "Live captions",
+        "Sticky keys", "Slow keys", "Bounce keys", "Mouse keys", "On-screen keyboard", "Screen reader"]
+check(all(w in titles for w in want), f"page: every row in the preview ({[w for w in want if w not in titles]})")
+check(mod.GROEP_VAN["zien"].naam() == "Accessibility" and page.titel_en == "Accessibility",
+      "page: Settings > Accessibility (the page key stays 'zien')")
+check(page.captions_knop.text() == "Get it in the Store", "Live captions: 'Get it in the Store' when not installed")
+page.zet_filter("deuteranopie")
+settle()
+check(bi._VB["kleurfilter"] == "deuteranopie" and page.filter_knop.text().startswith("Red-green (green weak"),
+      "page: choosing a colour filter saves it and shows its name")
+check("Windows key + Ctrl + Enter" in page.lezer_rij.uitleg.text(), "page: the screen reader names its shortcut")
+
+# What this image cannot do is hidden, and logged; a card with nothing left goes with its heading.
+state = (False, False, True, False, False, False, False, True, False, "zwart", [], "uit", False, False, False, False,
+         False, False, False, False, False, "", False)
+page.toon(state)
+settle()
+titles = shown()
+gone = ["Screen reader", "Pointer colour", "Colour filter", "Invert colours", "Mono audio", "Flash the screen for alerts",
+        "Live captions", "On-screen keyboard"]
+check(not any(g in titles for g in gone) and "Big letters" in titles and "Sticky keys" in titles,
+      f"page: rows the image cannot do are not shown ({[g for g in gone if g in titles]})")
+check(not page.filter_kaart.isVisibleTo(page) and not page.filter_kop.isVisibleTo(page)
+      and not page.horen_kaart.isVisibleTo(page) and not page.horen_kop.isVisibleTo(page),
+      "page: the Colour filters and Hearing cards go with their headings when nothing is left")
+journal = (TMP / "journal.log").read_text(encoding="utf-8") if (TMP / "journal.log").exists() else ""
+check(all(f"{g} hidden:" in journal for g in gone) and "Text cursor thickness hidden:" in journal,
+      "page: each hidden row is logged to the journal, and why")
+
+print()
+print("All accessibility checks passed." if not failures else f"{failures} check(s) FAILED.")
+sys.exit(1 if failures else 0)

@@ -502,6 +502,9 @@ systemctl enable bugos-boot-menu.service
 # Graphics card tuning: the boot guard resets tuning after an unclean shutdown (it runs before lactd); lactd itself is
 # off until something is tuned; the session shows the guard's notice once per boot.
 systemctl enable bugos-gpu-guard.service
+# Family: children's screen time (counted every minute, and once at boot before the sign-in screen); does nothing
+# while no account is a child (Settings > Account and privacy > Family).
+systemctl enable bugos-family.service bugos-family.timer
 systemctl disable lactd.service
 systemctl --global enable bugos-gpu-notice.service
 if [ -f /usr/lib/systemd/user/grub-boot-success.timer ]; then

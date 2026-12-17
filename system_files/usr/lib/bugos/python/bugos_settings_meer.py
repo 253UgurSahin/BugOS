@@ -392,6 +392,9 @@ def connection_text(sleutel: str) -> tuple[str, str]:
                           t("Alleen als je een Microsoft 365-app opent", "Only when you open a Microsoft 365 app")),
         "radio": (t("Radiozenders", "Radio stations"),
                   t("Alleen als je zenders zoekt in Muziek", "Only when you search for stations in Music")),
+        "family-dns": (t("Gezinsveilige DNS", "Family-safe DNS"),
+                       t("Elke DNS-opzoeking, alleen als Gezinsveilige DNS aan staat (de gekozen dienst)",
+                         "Every DNS lookup, only when Family-safe DNS is on (the chosen service)")),
         "fsr4": (t("FSR 4-upgrade", "FSR 4 upgrade"),
                  t("Proton haalt het bestand van AMD als de schakelaar aan staat",
                    "Proton downloads AMD's file when the switch is on")),
@@ -407,7 +410,7 @@ def connection_text(sleutel: str) -> tuple[str, str]:
 
 CONNECTION_ICONS = {"updates": "verversen", "apps": "apps", "firmware": "videokaart", "time": "klok", "connectivity": "wifi",
                     "location": "punaise", "direct-apps": "download", "android": "telefoon", "developer": "code",
-                    "cloud-backup": "wolk", "microsoft-365": "document", "radio": "radio", "fsr4": "videokaart",
+                    "cloud-backup": "wolk", "microsoft-365": "document", "radio": "radio", "family-dns": "gezin", "fsr4": "videokaart",
                     "dlss": "videokaart", "mods": "spel", "firefox": "wereld"}
 
 

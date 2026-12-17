@@ -14,7 +14,7 @@ How a page uses it:
     self.deps.update(zero_rpm=True, fan_custom=True)                  # what the page knows; re-checked at once
 
 A condition reads facts: what the page itself knows (update(), the facts each entry lists in `needs`) and a few shared
-ones that any page can read cheaply (READERS: game mode, dark, true black, Start in Console mode). The shared ones are
+ones that any page can read cheaply (READERS: game mode, dark, true black, Start in Console mode, light mode). The shared ones are
 read again on every refresh, and a file watcher on ~/.config/bugos refreshes every open page when game mode or true
 black changes elsewhere (the quick menu, the Start menu). The link opens the other setting the way search does
 (Instellingen.ga_naar_instelling: the page, scrolled to the row, a short flash).
@@ -32,7 +32,13 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
   * HDR in games (PROTON_ENABLE_WAYLAND): Proton only gets HDR from a screen that has HDR on (Display).
   * True black: only in dark (bugos-theme BugOSBlack); the new desktop's taskbar is then solid #000000 whatever its
     background choice (Paneel.qml glas).
+  * Light mode (bugos-light-mode) sets kdeglobals AnimationDurationFactor to 0 and restores the old value when it
+    goes off, so Accessibility's Animation effects does nothing while it is on.
   * Start in Console mode signs in without a password (60-bugos-console.conf), and Sign-in options counts it as such.
+  * Family-safe DNS (a resolved drop-in with Domains=~.): systemd-resolved sends a name to the scopes with the best
+    route. '~.' beats a link that is only the default route, so a plain manual DNS server on a connection does not get
+    around the filter; a connection with its own '~.' (set by hand, by a negative DNS priority, or by NetworkManager
+    for a full-tunnel VPN) ties with it, and then both are asked.
 """
 
 from __future__ import annotations
@@ -181,6 +187,22 @@ DEPENDENCIES: list[Dependency] = [
         "Start in Console mode is on (it signs in without a password at every start)",
         lambda f: f["console_autostart"],
         lambda f: t("Aan door {link}.", "On because of {link}."), ("console_autostart",)),
+    # ------------------------------------------------------------------------------------- accessibility ---
+    Dependency(
+        "accessibility-animations-light-mode", "zien", "animation-effects", "spelen", "light-mode",
+        ("Lichte stand", "Light mode"),
+        "Light mode is on (it sets the animation speed to 0 and puts the old speed back when it goes off)",
+        lambda f: f["light_mode"],
+        lambda f: t("Uit zolang {link} aan staat.", "Off while {link} is on."), ("light_mode",), disables=True),
+    # -------------------------------------------------------------------------------------------- family ---
+    Dependency(
+        "family-dns-connection", "family", "family-safe-dns", "wifi", "wi-fi", ("Wifi en internet", "Wi-Fi and internet"),
+        "Family-safe DNS is on while an active connection routes every name to its own DNS servers (a '~.' routing "
+        "domain, a negative DNS priority or a full-tunnel VPN): systemd-resolved then asks those servers too",
+        lambda f: f["family_dns"] != "off" and bool(f["dns_bypass"]),
+        lambda f: t("{dns_bypass} gebruikt eigen DNS-servers voor alles: daar filtert dit misschien niet ({link}).",
+                    "{dns_bypass} uses its own DNS servers for everything: the filter may not apply there ({link})."),
+        ("family_dns", "dns_bypass")),
 ]
 BY_KEY = {d.key: d for d in DEPENDENCIES}
 
@@ -235,11 +257,20 @@ def read_console_autostart() -> bool:
                if line.strip().startswith("User=") and "=" in line)
 
 
+def read_light_mode() -> bool:
+    """Light mode is on while bugos-light-mode's marker exists (~/.config/bugos/lichte-stand)."""
+    import bugos_config as bi
+    if bi.VOORBEELD:
+        return bool(bi._VB.get("light_mode", False))
+    return (config_dir() / "lichte-stand").exists()
+
+
 READERS: dict[str, Callable[[], object]] = {
     "game_mode": read_game_mode,
     "dark": read_dark,
     "true_black": read_true_black,
     "console_autostart": read_console_autostart,
+    "light_mode": read_light_mode,
 }
 
 

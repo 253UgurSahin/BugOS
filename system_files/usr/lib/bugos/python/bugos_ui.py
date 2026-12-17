@@ -1269,6 +1269,7 @@ LIJN = {
     "muis": '<rect x="7" y="3.5" width="10" height="17" rx="5"/><path d="M12 3.5v5M7 10.5h10"/>',
     "bel": '<path d="M6.5 16.5v-5.5a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
     "persoon": '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>',
+    "gezin": '<circle cx="9" cy="8" r="3.3"/><path d="M2.8 19.5a6.2 6.2 0 0 1 12.4 0"/><circle cx="16.8" cy="9.6" r="2.5"/><path d="M15.6 14.1a4.9 4.9 0 0 1 5.6 4.9"/>',
     "toetsenbord": '<rect x="2.5" y="6.5" width="19" height="11" rx="2"/><path d="M6 10h.01M9.5 10h.01M13 10h.01'
                    'M16.5 10h.01M6 13.5h.01M9.5 13.5h3.5M16.5 13.5h.01"/>',
     "letter": '<path d="M5 19 12 4.5 19 19M7.6 13.5h8.8"/>',

@@ -235,6 +235,10 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_privacy_connections.py
       - name: Test the Firewall page (firewalld parsing, default vs added, listeners, the root helper, Restore defaults)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_firewall.py
+      - name: Test Family (screen time spec, pam_time, Family-safe DNS, the root helper and its tick, the page; fakes)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_family.py
+      - name: Test Accessibility (animations, pointer colour, colour filters, mono audio, flash, keys, on-screen keyboard)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_accessibility.py
       - name: Test Power (power mode backend, battery health, charge limit over UPower; fake sysfs and busctl)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_power.py
       - name: Test the sleep log hook (failed, shallow and draining sleeps; fake sysfs)

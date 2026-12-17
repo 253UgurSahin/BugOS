@@ -73,7 +73,7 @@ declare -A SNELTOETS_CODE=(
     [Ctrl+F7]=83886134 [Meta+F7]=285212726 [Ctrl+F9]=83886136 [Meta+F9]=285212728
     [Ctrl+F10]=83886137 [Meta+F10]=285212729 ["Launch (C)"]=16777390 [Ctrl+F12]=83886139
     [Meta+Up]=285212691 [Meta+Down]=285212693 [Meta+PgUp]=285212694 [Meta+Backspace]=285212675
-    [Meta+R]=268435538 [Meta+S]=268435539
+    [Meta+R]=268435538 [Meta+S]=268435539 [Meta+Alt+S]=402653267 [Meta+Ctrl+Return]=352321540
 )
 
 # De regels, in deze volgorde: een toets moet vrij zijn voordat een latere regel hem neemt (eerst gaan Win+pijl
@@ -97,6 +97,7 @@ SNELTOETS_REGELS=(
     "maximaliseren|kwin|Window Maximize|Meta+PgUp|Meta+Up,Meta+PgUp"
     "terugzetten|kwin|Window Restore|Meta+Backspace|Meta+Down,Meta+Backspace"
     "startmenu-zoeken|plasmashell|activate application launcher|Meta,Alt+F1|Meta,Alt+F1,Meta+R,Meta+S"
+    "schermlezer|org.kde.screenreader.desktop|_launch|Meta+Alt+S|Meta+Alt+S,Meta+Ctrl+Return"
 )
 SNELTOETSEN_KLAAR="$BUGOS_CONFIG/paneel-sneltoetsen-klaar"
 

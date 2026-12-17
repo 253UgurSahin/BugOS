@@ -103,6 +103,7 @@ SNELTOETSEN = [
     ("film", ("Clip bewaren", "Save a clip"), "Win + Alt + G"),
     ("film", ("Opnemen starten of stoppen", "Start or stop recording"), "Win + Alt + R"),
     ("schermen", ("Ander venster", "Other window"), "Alt + Tab"),
+    ("geluid", ("Schermlezer aan of uit", "Screen reader on or off"), "Win + Ctrl + Enter"),
 ]
 
 

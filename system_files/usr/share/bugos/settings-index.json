@@ -75,8 +75,8 @@
   },
   "zien": {
    "title": {
-    "en": "Easier to see",
-    "nl": "Makkelijker zien"
+    "en": "Accessibility",
+    "nl": "Toegankelijkheid"
    }
   },
   "tijd": {
@@ -89,6 +89,12 @@
    "title": {
     "en": "Login and password",
     "nl": "Inloggen en wachtwoord"
+   }
+  },
+  "family": {
+   "title": {
+    "en": "Family",
+    "nl": "Gezin"
    }
   },
   "privacy": {
@@ -1454,6 +1460,19 @@
   },
   {
    "page": "toetsenbord",
+   "anchor": "screen-reader-on-or-off",
+   "kind": "row",
+   "title": {
+    "en": "Screen reader on or off",
+    "nl": "Schermlezer aan of uit"
+   },
+   "section": {
+    "en": "Shortcuts (Win = the Windows key)",
+    "nl": "Sneltoetsen (Win = de Windows-toets)"
+   }
+  },
+  {
+   "page": "toetsenbord",
    "anchor": "keyboard-shortcuts",
    "kind": "row",
    "title": {
@@ -1537,6 +1556,15 @@
   },
   {
    "page": "zien",
+   "anchor": "section-vision",
+   "kind": "section",
+   "title": {
+    "en": "Vision",
+    "nl": "Zien"
+   }
+  },
+  {
+   "page": "zien",
    "anchor": "big-letters",
    "kind": "row",
    "title": {
@@ -1546,7 +1574,29 @@
    "description": {
     "en": "In menus, buttons and windows",
     "nl": "In menu's, knoppen en vensters"
+   },
+   "section": {
+    "en": "Vision",
+    "nl": "Zien"
    }
+  },
+  {
+   "page": "zien",
+   "anchor": "animation-effects",
+   "kind": "row",
+   "title": {
+    "en": "Animation effects",
+    "nl": "Animatie-effecten"
+   },
+   "description": {
+    "en": "Windows and menus fade and slide",
+    "nl": "Vensters en menu's vervagen en schuiven"
+   },
+   "section": {
+    "en": "Vision",
+    "nl": "Zien"
+   },
+   "keywords": "reduce motion minder beweging animaties"
   },
   {
    "page": "zien",
@@ -1559,6 +1609,23 @@
    "description": {
     "en": "Twice as big",
     "nl": "Twee keer zo groot"
+   },
+   "section": {
+    "en": "Vision",
+    "nl": "Zien"
+   }
+  },
+  {
+   "page": "zien",
+   "anchor": "pointer-colour",
+   "kind": "row",
+   "title": {
+    "en": "Pointer colour",
+    "nl": "Kleur van de aanwijzer"
+   },
+   "section": {
+    "en": "Vision",
+    "nl": "Zien"
    }
   },
   {
@@ -1572,6 +1639,10 @@
    "description": {
     "en": "It grows for a moment so you can find it",
     "nl": "Dan wordt hij even groot, zodat je hem terugvindt"
+   },
+   "section": {
+    "en": "Vision",
+    "nl": "Zien"
    }
   },
   {
@@ -1599,6 +1670,112 @@
     "en": "Magnifier",
     "nl": "Vergrootglas"
    }
+  },
+  {
+   "page": "zien",
+   "anchor": "section-colour-filters",
+   "kind": "section",
+   "title": {
+    "en": "Colour filters",
+    "nl": "Kleurfilters"
+   }
+  },
+  {
+   "page": "zien",
+   "anchor": "colour-filter",
+   "kind": "row",
+   "title": {
+    "en": "Colour filter",
+    "nl": "Kleurfilter"
+   },
+   "description": {
+    "en": "Tell colours apart more easily, or make everything grey",
+    "nl": "Kleuren makkelijker uit elkaar houden, of alles grijs"
+   },
+   "section": {
+    "en": "Colour filters",
+    "nl": "Kleurfilters"
+   },
+   "keywords": "color filter kleurenblind colorblind grayscale grijswaarden"
+  },
+  {
+   "page": "zien",
+   "anchor": "invert-colours",
+   "kind": "row",
+   "title": {
+    "en": "Invert colours",
+    "nl": "Kleuren omkeren"
+   },
+   "description": {
+    "en": "Or press Windows key + Ctrl + I",
+    "nl": "Of druk op Windows-toets + Ctrl + I"
+   },
+   "section": {
+    "en": "Colour filters",
+    "nl": "Kleurfilters"
+   }
+  },
+  {
+   "page": "zien",
+   "anchor": "section-hearing",
+   "kind": "section",
+   "title": {
+    "en": "Hearing",
+    "nl": "Horen"
+   }
+  },
+  {
+   "page": "zien",
+   "anchor": "mono-audio",
+   "kind": "row",
+   "title": {
+    "en": "Mono audio",
+    "nl": "Mono-audio"
+   },
+   "description": {
+    "en": "Left and right together on every speaker",
+    "nl": "Links en rechts samen op elke luidspreker"
+   },
+   "section": {
+    "en": "Hearing",
+    "nl": "Horen"
+   },
+   "keywords": "mono geluid één kanaal one channel"
+  },
+  {
+   "page": "zien",
+   "anchor": "flash-the-screen-for-alerts",
+   "kind": "row",
+   "title": {
+    "en": "Flash the screen for alerts",
+    "nl": "Scherm laten flitsen bij waarschuwingen"
+   },
+   "description": {
+    "en": "Instead of only a sound",
+    "nl": "In plaats van alleen een geluid"
+   },
+   "section": {
+    "en": "Hearing",
+    "nl": "Horen"
+   }
+  },
+  {
+   "page": "zien",
+   "anchor": "live-captions",
+   "kind": "row",
+   "title": {
+    "en": "Live captions",
+    "nl": "Live ondertiteling"
+   },
+   "description": {
+    "en": "Captions for everything you hear (English)",
+    "nl": "Ondertitels bij alles wat je hoort (Engels)"
+   },
+   "section": {
+    "en": "Hearing",
+    "nl": "Horen"
+   },
+   "keywords": "ondertitels subtitles captions"
   },
   {
    "page": "zien",
@@ -1645,6 +1822,57 @@
   },
   {
    "page": "zien",
+   "anchor": "bounce-keys",
+   "kind": "row",
+   "title": {
+    "en": "Bounce keys",
+    "nl": "Stuitertoetsen"
+   },
+   "description": {
+    "en": "A key pressed twice quickly counts once",
+    "nl": "Een toets die snel twee keer wordt ingedrukt, telt één keer"
+   },
+   "section": {
+    "en": "Keyboard and reading aloud",
+    "nl": "Toetsenbord en voorlezen"
+   }
+  },
+  {
+   "page": "zien",
+   "anchor": "mouse-keys",
+   "kind": "row",
+   "title": {
+    "en": "Mouse keys",
+    "nl": "Muistoetsen"
+   },
+   "description": {
+    "en": "Move the pointer with the numeric keypad",
+    "nl": "De aanwijzer bewegen met het numerieke toetsenblok"
+   },
+   "section": {
+    "en": "Keyboard and reading aloud",
+    "nl": "Toetsenbord en voorlezen"
+   }
+  },
+  {
+   "page": "zien",
+   "anchor": "on-screen-keyboard",
+   "kind": "row",
+   "title": {
+    "en": "On-screen keyboard",
+    "nl": "Schermtoetsenbord"
+   },
+   "description": {
+    "en": "Shows when you type in a text field",
+    "nl": "Verschijnt als je in een tekstveld typt"
+   },
+   "section": {
+    "en": "Keyboard and reading aloud",
+    "nl": "Toetsenbord en voorlezen"
+   }
+  },
+  {
+   "page": "zien",
    "anchor": "screen-reader",
    "kind": "row",
    "title": {
@@ -1652,13 +1880,14 @@
     "nl": "Schermlezer"
    },
    "description": {
-    "en": "Reads aloud what is on the screen",
-    "nl": "Leest voor wat op het scherm staat"
+    "en": "Reads aloud what is on the screen · Windows key + Ctrl + Enter",
+    "nl": "Leest voor wat op het scherm staat · Windows-toets + Ctrl + Enter"
    },
    "section": {
     "en": "Keyboard and reading aloud",
     "nl": "Toetsenbord en voorlezen"
-   }
+   },
+   "keywords": "narrator verteller orca"
   },
   {
    "page": "tijd",
@@ -1820,6 +2049,76 @@
     "en": "Other people",
     "nl": "Andere mensen"
    }
+  },
+  {
+   "page": "family",
+   "anchor": "section-your-family",
+   "kind": "section",
+   "title": {
+    "en": "Your family",
+    "nl": "Je gezin"
+   }
+  },
+  {
+   "page": "family",
+   "anchor": "add-a-child",
+   "kind": "row",
+   "title": {
+    "en": "Add a child",
+    "nl": "Een kind toevoegen"
+   },
+   "description": {
+    "en": "A standard account with screen time",
+    "nl": "Een standaardaccount met schermtijd"
+   },
+   "section": {
+    "en": "Your family",
+    "nl": "Je gezin"
+   }
+  },
+  {
+   "page": "family",
+   "anchor": "add-an-existing-account",
+   "kind": "row",
+   "title": {
+    "en": "Add an existing account",
+    "nl": "Een bestaand account toevoegen"
+   },
+   "description": {
+    "en": "A standard account on this PC",
+    "nl": "Een standaardaccount op deze pc"
+   },
+   "section": {
+    "en": "Your family",
+    "nl": "Je gezin"
+   }
+  },
+  {
+   "page": "family",
+   "anchor": "section-content-filter",
+   "kind": "section",
+   "title": {
+    "en": "Content filter",
+    "nl": "Inhoudsfilter"
+   }
+  },
+  {
+   "page": "family",
+   "anchor": "family-safe-dns",
+   "kind": "row",
+   "title": {
+    "en": "Family-safe DNS",
+    "nl": "Gezinsveilige DNS"
+   },
+   "description": {
+    "en": "Blocks adult and malicious websites on this PC",
+    "nl": "Blokkeert websites voor volwassenen en malware op deze pc"
+   },
+   "section": {
+    "en": "Content filter",
+    "nl": "Inhoudsfilter"
+   },
+   "keywords": "webfilter web filter content filter inhoudsfilter dns cloudflare adguard"
   },
   {
    "page": "privacy",
@@ -2201,6 +2500,19 @@
    "title": {
     "en": "Radio stations",
     "nl": "Radiozenders"
+   },
+   "section": {
+    "en": "Connections BugOS makes",
+    "nl": "Verbindingen die BugOS maakt"
+   }
+  },
+  {
+   "page": "privacydetails",
+   "anchor": "family-safe-dns",
+   "kind": "row",
+   "title": {
+    "en": "Family-safe DNS",
+    "nl": "Gezinsveilige DNS"
    },
    "section": {
     "en": "Connections BugOS makes",

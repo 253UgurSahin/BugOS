@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>BugOS</vendor>
+  <!-- Settings > Account and privacy > Family through /usr/libexec/bugos-family-root. Every action names its first
+       argument (exec.argv1), so pkexec picks the right one. Always an administrator's password: a child must not be
+       able to change its own screen time. The 'tick' runs as root from bugos-family.timer, not through pkexec. -->
+  <action id="org.bugos.family.set-policy">
+    <description>Change screen time for a child account</description>
+    <description xml:lang="nl">Schermtijd van een kinderaccount wijzigen</description>
+    <message>Enter an administrator's password to change screen time</message>
+    <message xml:lang="nl">Typ het wachtwoord van een beheerder om de schermtijd te wijzigen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-family-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">set-policy</annotate>
+  </action>
+  <action id="org.bugos.family.remove-child">
+    <description>Remove an account from your family</description>
+    <description xml:lang="nl">Een account uit je gezin halen</description>
+    <message>Enter an administrator's password to remove an account from your family</message>
+    <message xml:lang="nl">Typ het wachtwoord van een beheerder om een account uit je gezin te halen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-family-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remove-child</annotate>
+  </action>
+  <action id="org.bugos.family.set-dns">
+    <description>Change Family-safe DNS</description>
+    <description xml:lang="nl">Gezinsveilige DNS wijzigen</description>
+    <message>Enter an administrator's password to change Family-safe DNS</message>
+    <message xml:lang="nl">Typ het wachtwoord van een beheerder om gezinsveilige DNS te wijzigen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-family-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">set-dns</annotate>
+  </action>
+</policyconfig>

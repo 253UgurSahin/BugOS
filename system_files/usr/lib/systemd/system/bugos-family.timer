@@ -1,0 +1,11 @@
+# BugOS Family: screen time is counted every minute (bugos-family.service).
+[Unit]
+Description=Count screen time for child accounts every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
