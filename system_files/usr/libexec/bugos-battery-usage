@@ -1,0 +1,16 @@
+#!/usr/bin/python3
+"""bugos-battery-usage sample - note which apps used the battery since the last run (bugos-battery-usage.timer).
+
+Silent and quick: on a computer without a system battery it stops at once; on AC it only keeps its counters. The
+estimate behind Settings > Power > Battery usage; see bugos_battery_usage.py. Data: ~/.local/share/bugos/battery-usage.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_battery_usage  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(bugos_battery_usage.main(sys.argv[1:]))

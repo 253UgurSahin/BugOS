@@ -215,7 +215,8 @@ check(len(res) >= 2 and res[0].kind == "page" and res[0].page == "energie"
       "ranking: the page (Power) right above its own setting (Charge limit)")
 res = results("battery")
 kinds = [(c.kind, c.page, c.anchor) for c in res]
-check(kinds[:2] == [("page", "energie", ""), ("setting", "energie", "battery")],
+# (Battery usage is a page of its own whose title starts with the word too: pages come before settings.)
+check(kinds[:3] == [("page", "energie", ""), ("page", "battery-usage", ""), ("setting", "energie", "battery")],
       f"ranking: a title that starts with the word first, its page above it ({kinds[:3]})")
 check(len(results("a")) <= ss.MAX_RESULTS, f"ranking: at most {ss.MAX_RESULTS} results")
 res = results("gpu")

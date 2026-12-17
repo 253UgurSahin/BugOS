@@ -403,10 +403,14 @@ BETA_PAGES = frozenset({
     "graphics-card",     # Apps and gaming > Graphics card (FSR 4 / DLSS upgrade, performance tuning)
     "firewall",          # Account and privacy > Firewall
     "troubleshoot",      # Updates and system > Troubleshoot
+    "headset",           # Devices > Headset (HeadsetControl)
+    "lighting",          # Devices > Lighting (OpenRGB)
+    "battery-usage",     # Power > Battery usage (the estimate of bugos_battery_usage)
 })
 BETA_ROWS = frozenset({
     "energie/battery-health",
     "energie/charge-limit",
+    "energie/battery-usage",         # the row that opens Power > Battery usage
     "muis/dpi",                      # gaming mouse (ratbagd)
     "muis/polling-rate",
     "muis/profile",

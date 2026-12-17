@@ -247,6 +247,32 @@ def console_autostart(on: bool) -> str:
     return "inloggen"
 
 
+def lighting_page():
+    p = page("lighting")
+    set_switch(p.master, True)
+    return p
+
+
+def lighting_off(on: bool) -> str:
+    set_switch(page("lighting").master, not on)
+    return "lighting"
+
+
+def lighting_accent(on: bool) -> str:
+    p = lighting_page()
+    p.effect.knoppen["static"].click()
+    set_switch(p.accent, on)
+    return "lighting"
+
+
+def lighting_effect(on: bool) -> str:
+    p = lighting_page()
+    set_switch(p.accent, False)
+    p.effect.knoppen["spectrum" if on else "static"].click()
+    settle()
+    return "lighting"
+
+
 SCENARIOS = {
     "gpu-fan-curve-zero-rpm": gpu_curve,
     "gpu-clock-power-limit": gpu_clock,
@@ -264,6 +290,9 @@ SCENARIOS = {
     "appearance-true-black-dark": true_black,
     "taskbar-background-true-black": taskbar_background,
     "taskbar-all-apps-view": all_apps,
+    "lighting-off": lighting_off,
+    "lighting-colour-accent": lighting_accent,
+    "lighting-colour-effect": lighting_effect,
     "keyboard-repeat": key_repeat,
     "signin-autologin-console": console_autostart,
 }

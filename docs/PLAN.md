@@ -213,13 +213,32 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
   (`tools/test_taskbar.py`, `tools/test_shell.py`); check on a real PC, see TESTING.md
 - [ ] **Console mode (beta) on the owner's PC** (gaming phase 2; built and tested with fake programs only: `tools/test_console_mode.sh`, `tools/test_console_settings.py`): 20 round trips between the desktop and Console mode without a loop, colours right on the desktop after leaving with HDR on, suspend and resume inside the session, Flatpak Steam's Switch to Desktop and power menu, and an Nvidia PC (beta). See TESTING.md
 - [ ] **Sharp and quick on a 5120x2160 screen** (same day): boot screen at the screen's own resolution (no blurry logo that jumps), sign-in screen, lock screen and the taskbar's icons sharp at 125 % and 150 %. See TESTING.md
+- [ ] **Quiet during games and movies works in the BugOS shell** (2026-12-17): the shell's notification server now
+  honours Plasma's `WhenFullscreen`, using the taskbar's fullscreen detection (a fullscreen window that is visible and
+  has a size): popups wait in the notification centre, critical ones and (with game mode's Let calls through) calls
+  still show, and one summary card follows. Tested outside KWin (`shell/test/meldingen_test.cpp`, `tools/test_shell.py`);
+  check in a real game, see TESTING.md
+- [ ] **Headset controls (beta)** (2026-12-17): Settings > Devices > Headset through HeadsetControl (battery, sidetone,
+  chat mix, turn off automatically, equalizer preset, lights), only the controls the headset has; `headsetcontrol` and
+  its udev rules are in the image. Tested with a fake headsetcontrol (`tools/test_headset.py`); check with a real
+  headset, see TESTING.md
+- [ ] **Lighting (beta)** (2026-12-17): Settings > Devices > Lighting like Windows 11 Dynamic Lighting, through
+  OpenRGB's SDK server (`bugos-openrgb.service`, a user service on 127.0.0.1, off until you turn Lighting on): on/off,
+  brightness, effect, colour or the accent colour, and a switch per device. `openrgb` and `openrgb-udev-rules` are in
+  the image. Tested with a fake SDK server (`tools/test_lighting.py`); check on the owner's K95 and Basilisk, see
+  TESTING.md
+- [ ] **Battery usage per app (beta)** (2026-12-17): Settings > Power > Battery usage on laptops, last 24 hours or 7
+  days, an estimate from a 5-minute sampler (`bugos-battery-usage.timer`: CPU time and GPU time per app, shared over
+  the battery's drain). Tested with fake /sys, /proc and cgroups (`tools/test_battery_usage.py`); check on a laptop,
+  see TESTING.md
 
 ### Beta until proven on real hardware
 Settings shows a small "Beta" pill next to what is not yet proven on real hardware. The list is data in
 `bugos_settings_onderdelen.py` (`BETA_PAGES` for a page title, `BETA_ROWS` for a row or card heading as
 `page/anchor`); when the owner confirms a feature works, delete its line there.
-- Pages: Console mode, Captures, Graphics card (FSR 4 / DLSS upgrade, performance tuning), Firewall, Troubleshoot.
-- Rows: Power > Battery health and Charge limit; Mouse > DPI, Polling rate, Profile, Buttons and DPI stages (gaming
+- Pages: Console mode, Captures, Graphics card (FSR 4 / DLSS upgrade, performance tuning), Firewall, Troubleshoot,
+  Headset, Lighting, Battery usage.
+- Rows: Power > Battery health, Charge limit and Battery usage; Mouse > DPI, Polling rate, Profile, Buttons and DPI stages (gaming
   mouse); Gaming and coding > Performance overlay, Let calls through and While you play (game mode 2.0), HDR in games,
   and the Ready for anti-cheat? card.
 

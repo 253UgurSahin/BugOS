@@ -1,0 +1,9 @@
+[Unit]
+Description=BugOS: note which apps used the battery in the last five minutes
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/bugos-battery-usage sample
+# A few milliseconds every five minutes, never in the way of what you are doing.
+Nice=19
+IOSchedulingClass=idle

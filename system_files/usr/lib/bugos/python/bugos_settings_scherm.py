@@ -12,7 +12,7 @@ import bugos_settings_power as bsp
 import bugos_ui
 from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, px,
                       schermmaat, sectie, t)
-from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, KiesDialoog, Kolommen, Regelaar, dichtstbij,
+from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, KiesDialoog, Kolommen, Regelaar, beta_row, dichtstbij,
                                        log_hidden, op_achtergrond, schuifje, tegelijk)
 from bugos_settings_systeem import Schakelaars
 from bugos_settings_taakbalk import VOORBEELD_STAND, samenvatting, taakbalk_stand
@@ -1116,6 +1116,13 @@ class EnergiePagina(Blad):
         g.voeg(self.deksel_rij)
         # Battery health, Charge limit and the sleep line (bugos_settings_power).
         self.power = bsp.PowerRows(self, self.batterij_kaart, g)
+        # Battery usage: its own sub-page (bugos_settings_battery_usage), only on a laptop.
+        self.usage_row = beta_row(Rij("grafiek", t("Batterijgebruik", "Battery usage"),
+                                      t("Welke apps de batterij gebruiken", "Which apps use the battery"), klikbaar=True),
+                                  "energie", "battery-usage")
+        self.usage_row.geklikt.connect(lambda: self.venster.ga_naar("battery-usage"))
+        self.batterij_kaart.voeg(self.usage_row)
+        self.usage_row.hide()
 
     def ververs(self) -> None:
         op_achtergrond(self, lambda: tegelijk(bi.batterij, bi.energieprofiel, bi.scherm_uit_na, bi.slaap_na,
@@ -1137,6 +1144,7 @@ class EnergiePagina(Blad):
         self.aanuit.zet(aanuit if aanuit in (bi.KNOP_VRAGEN, bi.KNOP_SLAPEN, bi.KNOP_UIT) else bi.KNOP_VRAGEN)
         self.deksel.zet(deksel if deksel in (bi.KNOP_SLAPEN, bi.KNOP_SCHERM_UIT, bi.KNOP_NIETS) else bi.KNOP_SLAPEN)
         self.deksel_rij.setVisible(bat is not None)
+        self.usage_row.setVisible(bat is not None)
         # Een laptop heeft aparte tijden aan de lader en op de accu; we veranderen alleen die van nu (U454).
         uitleg = t("Even met de muis bewegen en het is terug", "Move the mouse and it is back")
         if bat is not None:

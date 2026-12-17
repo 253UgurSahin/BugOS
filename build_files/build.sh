@@ -526,6 +526,9 @@ systemctl --global enable bugos-update-doosjes.timer
 # Every user: every five minutes a look at where the memory in use goes; only when it is unusual (a leak outside the
 # programs, or almost none left) a warning in the journal, which can still be read after a restart.
 systemctl --global enable bugos-memory-log.timer
+# Laptops: every five minutes a note of which apps used the battery (Settings > Power > Battery usage, an estimate).
+# The timer has a condition on a battery's energy_now, so a desktop never runs it.
+systemctl --global enable bugos-battery-usage.timer
 # Console mode: finish a session switch at every sign-in, and say on the desktop when Console mode could not start.
 systemctl --global enable bugos-console-login.service bugos-console-desktop.service
 

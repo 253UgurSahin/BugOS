@@ -37,6 +37,12 @@
     "nl": "Energie"
    }
   },
+  "battery-usage": {
+   "title": {
+    "en": "Battery usage",
+    "nl": "Batterijgebruik"
+   }
+  },
   "uiterlijk": {
    "title": {
     "en": "Appearance",
@@ -71,6 +77,18 @@
    "title": {
     "en": "Keyboard shortcuts",
     "nl": "Sneltoetsen"
+   }
+  },
+  "headset": {
+   "title": {
+    "en": "Headset",
+    "nl": "Headset"
+   }
+  },
+  "lighting": {
+   "title": {
+    "en": "Lighting",
+    "nl": "Verlichting"
    }
   },
   "zien": {
@@ -654,6 +672,19 @@
   },
   {
    "page": "energie",
+   "anchor": "battery-usage",
+   "kind": "row",
+   "title": {
+    "en": "Battery usage",
+    "nl": "Batterijgebruik"
+   },
+   "description": {
+    "en": "Which apps use the battery",
+    "nl": "Welke apps de batterij gebruiken"
+   }
+  },
+  {
+   "page": "energie",
    "anchor": "section-power-mode",
    "kind": "section",
    "title": {
@@ -747,6 +778,24 @@
    "section": {
     "en": "Screen off and sleep",
     "nl": "Scherm uit en slapen"
+   }
+  },
+  {
+   "page": "battery-usage",
+   "anchor": "period",
+   "kind": "row",
+   "title": {
+    "en": "Period",
+    "nl": "Periode"
+   }
+  },
+  {
+   "page": "battery-usage",
+   "anchor": "section-estimated-use-per-app",
+   "kind": "section",
+   "title": {
+    "en": "Estimated use per app",
+    "nl": "Geschat gebruik per app"
    }
   },
   {
@@ -1533,6 +1582,137 @@
    "title": {
     "en": "Apps",
     "nl": "Apps"
+   }
+  },
+  {
+   "page": "headset",
+   "anchor": "sidetone",
+   "kind": "row",
+   "title": {
+    "en": "Sidetone",
+    "nl": "Meeluisteren"
+   },
+   "description": {
+    "en": "Hear your own voice in the headset",
+    "nl": "Je eigen stem in de headset horen"
+   },
+   "keywords": "mic monitoring microfoon terughoren hear yourself"
+  },
+  {
+   "page": "headset",
+   "anchor": "chat-mix",
+   "kind": "row",
+   "title": {
+    "en": "Chat mix",
+    "nl": "Chatmix"
+   },
+   "description": {
+    "en": "The dial on the headset, game to chat",
+    "nl": "De knop op de headset, tussen game en chat"
+   }
+  },
+  {
+   "page": "headset",
+   "anchor": "turn-off-automatically",
+   "kind": "row",
+   "title": {
+    "en": "Turn off automatically",
+    "nl": "Automatisch uit"
+   },
+   "description": {
+    "en": "When you have not used it for a while",
+    "nl": "Als je hem een tijd niet gebruikt"
+   },
+   "keywords": "inactive time sleep timer auto-off battery saver"
+  },
+  {
+   "page": "headset",
+   "anchor": "equalizer",
+   "kind": "row",
+   "title": {
+    "en": "Equalizer",
+    "nl": "Equalizer"
+   },
+   "description": {
+    "en": "A preset of the headset itself",
+    "nl": "Een voorinstelling van de headset zelf"
+   }
+  },
+  {
+   "page": "headset",
+   "anchor": "lights",
+   "kind": "row",
+   "title": {
+    "en": "Lights",
+    "nl": "Verlichting"
+   },
+   "description": {
+    "en": "The lights on the headset",
+    "nl": "De lampjes op de headset"
+   }
+  },
+  {
+   "page": "lighting",
+   "anchor": "lighting-on-my-devices",
+   "kind": "row",
+   "title": {
+    "en": "Lighting on my devices",
+    "nl": "Verlichting op mijn apparaten"
+   },
+   "description": {
+    "en": "Off: each device keeps its own lighting",
+    "nl": "Uit: elk apparaat houdt zijn eigen verlichting"
+   }
+  },
+  {
+   "page": "lighting",
+   "anchor": "brightness",
+   "kind": "row",
+   "title": {
+    "en": "Brightness",
+    "nl": "Helderheid"
+   }
+  },
+  {
+   "page": "lighting",
+   "anchor": "effect",
+   "kind": "row",
+   "title": {
+    "en": "Effect",
+    "nl": "Effect"
+   },
+   "keywords": "mode modus rainbow regenboog breathing static"
+  },
+  {
+   "page": "lighting",
+   "anchor": "match-my-accent-colour",
+   "kind": "row",
+   "title": {
+    "en": "Match my accent colour",
+    "nl": "Mijn accentkleur gebruiken"
+   },
+   "description": {
+    "en": "The same colour as BugOS",
+    "nl": "Dezelfde kleur als BugOS"
+   },
+   "keywords": "accent color accentkleur theme thema"
+  },
+  {
+   "page": "lighting",
+   "anchor": "colour",
+   "kind": "row",
+   "title": {
+    "en": "Colour",
+    "nl": "Kleur"
+   }
+  },
+  {
+   "page": "lighting",
+   "anchor": "section-devices",
+   "kind": "section",
+   "title": {
+    "en": "Devices",
+    "nl": "Apparaten"
    }
   },
   {

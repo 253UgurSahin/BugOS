@@ -10,7 +10,8 @@ onderdeel 'Meer instellingen (voor gevorderden)'.
 Gebruik:  bugos-settings [pagina] [--setting <anchor>]   (anchor: a setting of settings-index.json, e.g. zero-rpm)
           pagina = start | wifi | bluetooth | printers | geluid | scherm | energie | uiterlijk | taakbalk | meldingen
                    | muis | zien | tijd | inloggen | privacy | privacydetails | mijnapps | programmas | spelen
-                   | captures | graphics-card | updates | over | troubleshoot
+                   | captures | graphics-card | updates | over | troubleshoot | headset | lighting
+                   | battery-usage
 
 Hier staan de startpagina en het venster; de andere pagina's staan in /usr/lib/bugos/python/bugos_settings_*.py.
 
@@ -47,6 +48,9 @@ from bugos_settings_captures import CapturesPage  # noqa: E402
 from bugos_settings_firewall import FirewallPage  # noqa: E402
 from bugos_settings_console import ConsoleModePage, switch_entry  # noqa: E402
 from bugos_settings_gpu import GraphicsCardPage  # noqa: E402
+from bugos_settings_battery_usage import BatteryUsagePage  # noqa: E402
+from bugos_settings_headset import HeadsetPage  # noqa: E402
+from bugos_settings_lighting import LightingPage  # noqa: E402
 # Geïnstalleerde apps: dezelfde lijst en hetzelfde verwijderen als 'Mijn apps' in de Winkel (bugos_apps).
 from bugos_settings_apps import AppsPagina  # noqa: E402
 from bugos_settings_meldingen import MeldingenPagina, PrintersPagina, ProgrammasPagina  # noqa: E402
@@ -415,8 +419,8 @@ class StartPagina(Blad):
         return ic if not ic.isNull() else group_icon(c.group)
 
 PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PrintersPagina, GeluidPagina, SchermPagina,
-                             EnergiePagina, UiterlijkPagina, TaakbalkPagina, MeldingenPagina, MuisPagina,
-                             ToetsenbordPagina, ShortcutsPage, ZienPagina, TijdPagina, InloggenPagina, PrivacyPagina,
+                             EnergiePagina, BatteryUsagePage, UiterlijkPagina, TaakbalkPagina, MeldingenPagina,
+                             MuisPagina, ToetsenbordPagina, ShortcutsPage, HeadsetPage, LightingPage, ZienPagina, TijdPagina, InloggenPagina, PrivacyPagina,
                              PrivacyDetailsPage, FirewallPage, AppsPagina, ProgrammasPagina, SpelenPagina,
                              ConsoleModePage, CapturesPage, GraphicsCardPage, UpdatesPagina, UpdateDetailsPage,
                              OpstartenPagina, OverPagina, TroubleshootPage, AdvancedPage]
@@ -448,17 +452,22 @@ GROEPEN: list[Indeling] = [
              "Klik op een netwerk om te verbinden.", "Click a network to connect.", [WifiPagina]),
     # Keyboard and its shortcuts with the other devices (like Windows' Bluetooth & devices; KDE has them under Input
     # Devices), not with the account.
+    # Headset and Lighting are only there when such a device is plugged in (their shown()).
     Indeling("apparaten", BluetoothPagina.icoon, "Apparaten", "Devices",
-             "Bluetooth, printers en scanners, muis, toetsenbord en sneltoetsen.",
-             "Bluetooth, printers and scanners, mouse, keyboard and shortcuts.",
-             [BluetoothPagina, PrintersPagina, MuisPagina, ToetsenbordPagina, ShortcutsPage]),
+             "Bluetooth, printers en scanners, muis, toetsenbord, sneltoetsen, headset en verlichting.",
+             "Bluetooth, printers and scanners, mouse, keyboard, shortcuts, headset and lighting.",
+             [BluetoothPagina, PrintersPagina, MuisPagina, ToetsenbordPagina, ShortcutsPage, HeadsetPage,
+              LightingPage]),
     Indeling("geluid-groep", GeluidPagina.icoon, "Geluid en meldingen", "Sound and notifications",
              "Volume, luidsprekers, niet storen.", "Volume, speakers, do not disturb.", [GeluidPagina, MeldingenPagina]),
     Indeling("beeld", SchermPagina.icoon, "Scherm en uiterlijk", "Display and appearance",
              "Helderheid, grootte, licht of donker, achtergrond en taakbalk.",
              "Brightness, size, light or dark, background and taskbar.", [SchermPagina, UiterlijkPagina, TaakbalkPagina]),
-    Indeling("energie", EnergiePagina.icoon, "Energie", "Power",
-             "Energiestand, batterij en slaapstand.", "Power mode, battery and sleep.", [EnergiePagina]),
+    # Battery usage only on a computer with a system battery (BatteryUsagePage.shown). The section has its own key:
+    # with two pages, "energie" would name the section and no longer open the Power page itself.
+    Indeling("energie-groep", EnergiePagina.icoon, "Energie", "Power",
+             "Energiestand, batterij en slaapstand.", "Power mode, battery and sleep.",
+             [EnergiePagina, BatteryUsagePage]),
     Indeling("account", InloggenPagina.icoon, "Account en privacy", "Account and privacy",
              "Je naam en wachtwoord, klok en taal, privacy en beveiliging.",
              "Your name and password, clock and language, privacy and security.",
