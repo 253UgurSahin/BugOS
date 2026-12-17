@@ -4,12 +4,12 @@ onderdelen (keuzes, schuifbalken, menu's), Blad (een pagina) en de dialogen om i
 
 from __future__ import annotations
 
-from bugos_ui import (K, Knop, Pagina, Schuif, StreepKnop, Venster, Zoekveld, kde_instelling, label, lijn_icoon, ronde_knop,
-                      px, schaal_css, schermmaat, t, zoeksleutel)
+from bugos_ui import (K, Chip, Knop, Pagina, Schuif, StreepKnop, Venster, Zoekveld, kde_instelling, label, lijn_icoon,
+                      ronde_knop, px, schaal_css, schermmaat, t, zoeksleutel)
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLayout, QLineEdit, QListWidget,
-    QListWidgetItem, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget,
+    QAbstractItemView, QBoxLayout, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLayout, QLineEdit,
+    QListWidget, QListWidgetItem, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget,
 )
 
 
@@ -390,6 +390,113 @@ def meer_knop(items_maker) -> QPushButton:
 
 TOON_KDE_KNOP = False
 
+
+# ================================================================== Beta ===
+# New features carry a Beta label until they are proven on real hardware (CLAUDE.md, product standard). The label is
+# data: a page key in BETA_PAGES puts it next to the page title, a 'page/anchor' in BETA_ROWS next to that row's title
+# (the anchor as in settings-index.json: the English title as 'charge-limit'; 'section-…' for a card heading). When
+# the owner confirms a feature works on real hardware, delete its line here; nothing else changes. docs/PLAN.md lists
+# what is in these two sets.
+BETA_PAGES = frozenset({
+    "console-mode",      # Apps and gaming > Console mode
+    "captures",          # Apps and gaming > Captures
+    "graphics-card",     # Apps and gaming > Graphics card (FSR 4 / DLSS upgrade, performance tuning)
+    "firewall",          # Account and privacy > Firewall
+    "troubleshoot",      # Updates and system > Troubleshoot
+})
+BETA_ROWS = frozenset({
+    "energie/battery-health",
+    "energie/charge-limit",
+    "muis/dpi",                      # gaming mouse (ratbagd)
+    "muis/polling-rate",
+    "muis/profile",
+    "muis/buttons",
+    "muis/dpi-stages",
+    "spelen/performance-overlay",
+    "spelen/let-calls-through",      # game mode 2.0
+    "spelen/while-you-play",         # game mode 2.0
+    "spelen/hdr-in-games",
+    "spelen/section-ready-for-anti-cheat",
+})
+
+
+class BetaBadge(Chip):
+    """The small 'Beta' pill next to a page title, a row title or a card heading. Theme-aware like every Chip."""
+
+    def __init__(self):
+        super().__init__(t("Bèta", "Beta"), "accent")
+        self.setObjectName("beta")
+        self.setAccessibleName(t("Bèta", "Beta"))
+
+    def thema_veranderd(self) -> None:
+        self.setStyleSheet(f"background:{K['accent_zacht']};color:{K['accent_gekozen']};border-radius:8px;"
+                           f"padding:1px 7px;font-size:{px(11)}px;font-weight:600;")
+
+
+def is_beta(page: str, anchor: str = "") -> bool:
+    """Is this page (anchor ''), or this row or heading on it, still Beta?"""
+    return page in BETA_PAGES if not anchor else f"{page}/{anchor}" in BETA_ROWS
+
+
+def beta_row(rij, page: str, anchor: str):
+    """Put the Beta badge next to a row's title when BETA_ROWS lists it. Returns the row (g.voeg(beta_row(...)))."""
+    if is_beta(page, anchor) and getattr(rij, "badge", None) is None:
+        rij.add_badge(BetaBadge())
+    return rij
+
+
+def beta_next_to(w: QWidget, page: str, anchor: str = "") -> QWidget | None:
+    """Put the Beta badge after a label in its own layout (a page title, a card heading) when listed. The label moves
+    into a small row with the badge after it; its text, role and place in the page stay the same."""
+    lay = w.parentWidget().layout() if w.parentWidget() is not None else None
+    if not is_beta(page, anchor) or lay is None or lay.indexOf(w) < 0:
+        return None
+    if not isinstance(lay, QBoxLayout):
+        return None
+    i = lay.indexOf(w)
+    lay.removeWidget(w)
+    row = QWidget()
+    row.setObjectName("beta_rij")
+    h = QHBoxLayout(row)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.setSpacing(px(10))
+    h.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
+    badge = BetaBadge()
+    h.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
+    h.addStretch(1)
+    lay.insertWidget(i, row)
+    return badge
+
+
+# ======================================================= hidden settings ===
+# A setting this computer's hardware or driver does not support is not shown at all (CLAUDE.md): no greyed-out row and
+# no 'Not supported' line. Why it is hidden goes to the journal once per Settings process (journalctl -t
+# bugos-settings). BUGOS_SETTINGS_LOG: also to this file (tests).
+_hidden_logged: set[str] = set()
+
+
+def log_hidden(what: str, why: str) -> None:
+    """'<what> hidden: <why>' to the journal, once per process for the same what and why. Logging never fails."""
+    key = f"{what}\n{why}"
+    if key in _hidden_logged:
+        return
+    _hidden_logged.add(key)
+    line = f"{what} hidden: {why}"
+    import os
+    extra = os.environ.get("BUGOS_SETTINGS_LOG")
+    if extra:
+        try:
+            with open(extra, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+    try:
+        import syslog
+        syslog.openlog("bugos-settings", 0, syslog.LOG_USER)
+        syslog.syslog(syslog.LOG_INFO, line)
+    except Exception:  # noqa: BLE001  logging must never break Settings
+        pass
+
 PAGINA_MARGE, PAGINA_MARGE_SMAL = 40, 20   # links en rechts van een pagina; smal: onder SMAL_VANAF px breed
 SMAL_VANAF = 480
 
@@ -421,6 +528,8 @@ class Blad(Pagina):
     def __init__(self, venster: Venster, uitgesteld: bool = False):
         super().__init__(self.naam(), t(self.uitleg_nl, self.uitleg_en) if self.uitleg_nl else "")
         self.venster = venster
+        # Beta next to the title while the page is in BETA_PAGES.
+        self.beta_label = beta_next_to(self.titel, self.sleutel) if self.titel is not None else None
         if uitgesteld:
             self.melding_zwevend()   # de melding kan er al zijn (tweede_start zegt bijv. 'De update is nog bezig')
             self._bouw_stand = "wacht"

@@ -407,9 +407,10 @@ klopt(not pp.check.isChecked() and "kon niet" in pp.melding.tekst.text(),
 bi._VB.update(connectivity_check=None, secure_boot="unsupported", device_encryption="unknown", updates_signed="unknown")
 pp.ververs()
 wacht()
-klopt(pp.net_kaart.isHidden() and pp.net_kop.isHidden() and _chip(pp.secure_rij) == "Niet ondersteund"
+klopt(pp.net_kaart.isHidden() and pp.net_kop.isHidden() and pp.secure_rij.isHidden()
       and pp.versleuteld_rij.isHidden() and pp.updates_rij.isHidden(),
-      "no connectivity check, legacy BIOS, unknown disk, not an image: card hidden, 'Not supported', rows hidden")
+      "no connectivity check, legacy BIOS, unknown disk, not an image: card and rows hidden (no 'Not supported' "
+      "line for Secure Boot)")
 bi._VB.update(connectivity_check=True, secure_boot="on", device_encryption="off", updates_signed="signed")
 pp.verbindingen_rij.geklikt.emit()
 wacht()

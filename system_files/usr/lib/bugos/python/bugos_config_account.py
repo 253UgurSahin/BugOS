@@ -220,6 +220,44 @@ def zet_taal(code: str) -> bool:
     return goed
 
 
+def language_pending_file() -> Path:
+    """Where a language change waits for the next sign-in: in the runtime directory, which logind empties when you
+    sign out, so the notice can never outlive the session it belongs to."""
+    run = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return Path(run) / "bugos" / "language-pending"
+
+
+def set_language_pending(code: str, session: str) -> None:
+    """After zet_taal(code): remember that this session still runs in 'session' (the language it started with), so
+    Settings keeps saying 'Sign out to apply' until you sign out, also after closing and opening it again. Choosing
+    the session's own language again clears it."""
+    if _c.VOORBEELD:
+        _VB_ACCOUNT["taal_wacht"] = "" if code == session else code
+        return
+    path = language_pending_file()
+    try:
+        if code == session:
+            path.unlink(missing_ok=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(code + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def language_pending(configured: str, session: str) -> bool:
+    """Is 'configured' (taal()) a language chosen in this session that only applies after signing out? 'session' is
+    the language this session runs in (bugos_base.TAAL)."""
+    if configured == session:
+        return False
+    if _c.VOORBEELD:
+        return _VB_ACCOUNT.get("taal_wacht") == configured
+    try:
+        return language_pending_file().read_text(encoding="utf-8").strip() == configured
+    except OSError:
+        return False
+
+
 # De notatie van datum en tijd: 14:58 of 2:58 PM, 11-11-2026 of 11/11/2026, de week begint op maandag of zondag.
 # (code, nl, en). Alle zijn er als glibc-locale in BugOS (glibc-all-langpacks).
 REGIOS = [("nl_NL", "Nederland", "Netherlands"), ("nl_BE", "België (Nederlands)", "Belgium (Dutch)"),

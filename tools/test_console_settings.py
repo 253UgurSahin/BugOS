@@ -492,7 +492,8 @@ check(not page.hdr_switch.isChecked() and page.hdr_row.isVisibleTo(page),
       "page: HDR is offered for the HDR display, and off by default")
 check(not page.autostart_switch.isChecked(), "page: Start in Console mode is off by default")
 chips = [c.text() for c in page.findChildren(bugos_ui.Chip)]
-check(chips.count("Beta") == 2, f"page: Console mode and HDR carry a Beta chip ({chips})")
+check(chips == ["Beta"] and page.beta_label is not None and page.beta_label.text() == "Beta",
+      f"page: one Beta badge, next to the page title (BETA_PAGES), not one per row ({chips})")
 check(page.switch_button.text() == "Switch now" and page.console_row.uitleg.text()
       == "Steam full screen, for controllers and TVs", "page: 'Console mode · Steam full screen, for controllers "
       "and TVs' with Switch now")

@@ -151,6 +151,7 @@ class Rij(QFrame):
             bugos_ui.zet_label_icoon(self.pijl, lijn_icoon("rechts", "tekst3", 16, gekozen=None), 16)
             lay.addWidget(self.pijl, 0, Qt.AlignmentFlag.AlignVCenter)
         self._gestapeld = False
+        self.badge = None   # a small label after the title (Settings: Beta), see add_badge
         # True: what is on the right always goes under the text, also on a wide page. For wide choices (five long
         # labels) that would otherwise squeeze the explanation into a narrow column of many short lines.
         self.always_below = False
@@ -170,7 +171,25 @@ class Rij(QFrame):
         """Hoe breed de titel op één regel is. Gemeten met de letter zelf, dus hetzelfde of hij nu afbreekt of niet
         (anders springt de regel heen en weer)."""
         self.titel.ensurePolished()
-        return self.titel.fontMetrics().horizontalAdvance(self.titel.text()) + 2
+        breed = self.titel.fontMetrics().horizontalAdvance(self.titel.text()) + 2
+        if getattr(self, "badge", None) is not None and not self.badge.isHidden():
+            breed += self.badge.sizeHint().width() + 8   # the badge shares the title's line
+        return breed
+
+    def add_badge(self, badge: QWidget) -> QWidget:
+        """A small label right after the title, on the same line (Settings puts 'Beta' there)."""
+        blok = self.layout().itemAt(1).layout()
+        i = blok.indexOf(self.titel)
+        blok.removeWidget(self.titel)
+        regel = QHBoxLayout()
+        regel.setContentsMargins(0, 0, 0, 0)
+        regel.setSpacing(8)
+        regel.addWidget(self.titel, 0, Qt.AlignmentFlag.AlignVCenter)
+        regel.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        regel.addStretch(1)
+        blok.insertLayout(max(i, 0), regel)
+        self.badge = badge
+        return badge
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         """Zo smal kan de regel: het schuifje, de knoppen of de keuzes kunnen onder de tekst, en een lange titel

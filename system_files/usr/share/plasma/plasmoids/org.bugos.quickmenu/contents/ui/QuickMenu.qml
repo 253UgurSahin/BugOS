@@ -89,10 +89,15 @@ Rectangle {
     // A list from the status (JSON: a real list; from C++/Python: a QVariantList); anything else is empty.
     function alsLijst(x) { return x && typeof x !== "string" && typeof x.length === "number" ? Array.from(x) : [] }
     function isVerborgen(wat) { return pinned.indexOf(wat) < 0 }
-    // A standard button is always there (grey with the reason when this computer lacks it); an added button only
-    // when the computer supports it.
-    function canShow(wat) { return defaultTiles.indexOf(wat) >= 0 || available(wat) }
-    readonly property var largeShown: pinned.filter(w => largeTiles.indexOf(w) >= 0)
+    // A button this computer cannot use is not shown at all (no grey tile with a reason: the product standard in
+    // CLAUDE.md). Wi-Fi without a Wi-Fi card shows as Ethernet while the internet comes over a cable. Until the status
+    // is there, the standard buttons keep their place.
+    function canShow(wat) {
+        if (leeg)
+            return defaultTiles.indexOf(wat) >= 0
+        return available(wat) || (wat === "wifi" && status.internet === "kabel")
+    }
+    readonly property var largeShown: pinned.filter(w => largeTiles.indexOf(w) >= 0 && canShow(w))
     readonly property var roundShown: pinned.filter(w => largeTiles.indexOf(w) < 0 && canShow(w))
     readonly property var addable: defaultTiles.concat(extraTiles).filter(w => isVerborgen(w) && canShow(w))
 

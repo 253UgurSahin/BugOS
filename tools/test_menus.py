@@ -262,19 +262,14 @@ for stijl in ("Basic", "Fusion"):
     wacht(80)
     klopt(_geopend == ["meldingen"] and not _zet,
           f"[{stijl}] A-02: right-clicking 'Do not disturb' opens Notifications (open {_geopend}, zet {_zet})")
-    # A-02: de pijltjes van een grijze wifi- en bluetooth-tegel werken toch.
-    _geopend.clear()
-    klik(_qv, _q.findChild(QQuickItem, "pijl-wifi"))
-    klik(_qv, _q.findChild(QQuickItem, "pijl-bluetooth"))
-    klopt(_geopend == ["wifi", "bluetooth"] and not _zet,
-          f"[{stijl}] A-02: de pijltjes van grijze wifi- en bluetooth-tegels openen hun pagina ({_geopend})")
-    # A-02: een grijze tegel zegt waarom; een gewone tegel niet.
-    _w = _q.findChild(QQuickItem, "waarom-wifi")
-    _b = _q.findChild(QQuickItem, "waarom-bluetooth")
-    _d = _q.findChild(QQuickItem, "waarom-donker")
-    klopt(_w is not None and _w.isVisible() and _w.property("text") == "Geen wifi" and _b.isVisible()
-          and not _d.isVisible() and "geen wifi" in _q.findChild(QQuickItem, "tegel-wifi").property("waarom"),
-          f"[{stijl}] A-02: grijze tegels zeggen waarom ('Geen wifi', 'Deze computer heeft geen wifi')")
+    # Product standard (2026-12, replaces A-02's grey tiles with a reason): what this computer does not have is not
+    # shown at all. No Wi-Fi card and no Bluetooth: no Wi-Fi tile and no Bluetooth tile; the other buttons stay.
+    klopt(not _q.findChild(QQuickItem, "tegel-wifi").isVisible()
+          and not _q.findChild(QQuickItem, "tegel-bluetooth").isVisible()
+          and not _q.findChild(QQuickItem, "largeTiles").isVisible()
+          and _q.findChild(QQuickItem, "tegel-donker").isVisible()
+          and not _q.findChild(QQuickItem, "waarom-donker").isVisible(),
+          f"[{stijl}] no Wi-Fi and no Bluetooth in this computer: those tiles are hidden, not grey with a reason")
     # No Wi-Fi but internet over a cable (the VM, 2026-12-11): the tile says Ethernet, connected, and a click opens
     # the network settings instead of switching anything.
     _q.setProperty("status", {"wifi": None, "bluetooth": None, "spel": False, "donker": False, "volume": 40,

@@ -916,15 +916,28 @@ def page_part(tmp: Path, bc) -> None:  # noqa: PLR0915
     bi._VB["captures_state"] = {"running": False, "info": {"ok": True, "codecs": ["h264_software"], "portal": True}}
     page.ververs()
     settle()
-    check(not page.replay_switch.isEnabled() and page.replay_row.uitleg.text() == "Not supported on this graphics card."
-          and page.mic_switch.isEnabled() and not page.status_card.isVisibleTo(page),
-          "page: without a hardware encoder the replay switch is off with 'Not supported on this graphics card.'")
+    check(page.replay_row.isVisibleTo(page) and bc.load_settings()["replay"],
+          "page: without a hardware encoder but replay still on from before: the section stays, to turn it off")
+    page.save(replay=False)
+    page.ververs()
+    settle()
+    check(not page.replay_row.isVisibleTo(page) and not page.replay_section.heading.isVisibleTo(page)
+          and page.mic_switch.isEnabled() and page.video_section.isVisibleTo(page)
+          and not page.status_card.isVisibleTo(page),
+          "page: without a hardware encoder there is no Background recording section (no 'Not supported' line)")
     bi._VB["captures_state"] = {"running": False, "info": {"ok": True, "codecs": [], "portal": True}}
     page.ververs()
     settle()
-    check(page.status_card.isVisibleTo(page) and not page.mic_switch.isEnabled()
-          and page.status_row.titel.text() == "Captures need a graphics card with video encoding.",
-          "page: nothing can encode: one line, every control off")
+    check(not page.status_card.isVisibleTo(page) and not page.audio_section.isVisibleTo(page)
+          and not page.video_section.isVisibleTo(page) and not page.keys_section.isVisibleTo(page)
+          and not page.replay_section.isVisibleTo(page) and page.folder_row.isVisibleTo(page),
+          "page: nothing can encode: only the captures folder stays, no line about the graphics card")
+    bi._VB["captures_state"] = {"running": False, "info": {"ok": True, "codecs": ["h264"], "portal": True}}
+    page.ververs()
+    settle()
+    check(page.replay_section.isVisibleTo(page) and page.audio_section.isVisibleTo(page),
+          "page: an encoder again: the sections come back")
+    check(page.beta_label is not None and page.beta_label.isVisibleTo(page), "page: 'Beta' next to the title")
     texts = " ".join(w.text() for w in page.findChildren(sc.QWidget) if hasattr(w, "text") and callable(w.text)
                      and isinstance(w.text(), str))
     check(not any(x in texts for x in ("gpu-screen-recorder", "DP-1", "Mbit", "MB", "pipewire", "portal", "-replay")),

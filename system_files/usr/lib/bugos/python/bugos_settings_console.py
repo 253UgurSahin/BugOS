@@ -17,7 +17,7 @@ import time
 import bugos_config as bi
 import bugos_console as bc
 from bugos_settings_onderdelen import Blad, Keuzes, op_achtergrond, schuifje
-from bugos_ui import LIJN, Chip, Knop, Rij, lijn_icoon, start, t, zet_label_icoon
+from bugos_ui import LIJN, Knop, Rij, lijn_icoon, start, t, zet_label_icoon
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QWidget
 
@@ -42,10 +42,6 @@ def switch_failed_text(why: str = "") -> str:
     """'Couldn't switch to Console mode.', with the backend's one line when it said why (exit 3)."""
     text = t("Kan niet overschakelen naar Consolemodus.", "Couldn't switch to Console mode.")
     return f"{text} {why}" if why else text
-
-
-def beta_chip() -> Chip:
-    return Chip(t("Bèta", "Beta"), "accent")
 
 
 # ------------------------------------------------------------------------------------------ the dialogs ---
@@ -125,18 +121,13 @@ class ConsoleModePage(Blad):
         self.status_card.voeg(self.status_row)
         self.status_card.hide()
 
+        # Beta: one badge next to the page title (BETA_PAGES in bugos_settings_onderdelen), not one per row.
         self.card = self.kaart()
-        right = QWidget()
-        lay = QHBoxLayout(right)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
-        lay.addWidget(beta_chip())
         self.switch_button = Knop(t("Nu overschakelen", "Switch now"), "hoofd")
         self.switch_button.clicked.connect(self.ask_switch)
-        lay.addWidget(self.switch_button)
         self.console_row = Rij(CONSOLE_ICON, t("Consolemodus", "Console mode"),
                                t("Steam op het hele scherm, voor controllers en tv's",
-                                 "Steam full screen, for controllers and TVs"), right)
+                                 "Steam full screen, for controllers and TVs"), self.switch_button)
         self.card.voeg(self.console_row)
         self.nvidia_row = Rij("uitroep", t("Kan haperen op Nvidia", "May stutter on Nvidia"))
         self.card.voeg(self.nvidia_row)
@@ -148,15 +139,9 @@ class ConsoleModePage(Blad):
         self.display_row = Rij("schermen", t("Scherm", "Display"), "", self.display_holder)
         self.card.voeg(self.display_row)
 
-        hdr_right = QWidget()
-        lay = QHBoxLayout(hdr_right)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
-        lay.addWidget(beta_chip())
         self.hdr_switch = schuifje(False, self.set_hdr)
         self.hdr_switch.setAccessibleName("HDR")
-        lay.addWidget(self.hdr_switch)
-        self.hdr_row = Rij("zon", "HDR", t("Games en Steam in HDR", "Games and Steam in HDR"), hdr_right)
+        self.hdr_row = Rij("zon", "HDR", t("Games en Steam in HDR", "Games and Steam in HDR"), self.hdr_switch)
         self.card.voeg(self.hdr_row)
 
         self.autostart_switch = schuifje(False, self.set_autostart)

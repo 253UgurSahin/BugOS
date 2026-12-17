@@ -1077,6 +1077,15 @@
   },
   {
    "page": "muis",
+   "anchor": "dpi",
+   "kind": "row",
+   "title": {
+    "en": "DPI",
+    "nl": "DPI"
+   }
+  },
+  {
+   "page": "muis",
    "anchor": "polling-rate",
    "kind": "row",
    "title": {

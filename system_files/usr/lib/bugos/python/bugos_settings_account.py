@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 
 import bugos_config as bi
-from bugos_ui import TAAL, K, Knop, Rij, label, leeg_groep, ronde_pixmap, t, vraag_ja, vraag_tekst
+from bugos_ui import TAAL, Banner, K, Knop, Rij, label, leeg_groep, ronde_pixmap, t, vraag_ja, vraag_tekst
 from bugos_settings_onderdelen import (
     Blad, Doorloop, Keuzes, KiesDialoog, WachtwoordDialoog, dichtstbij, meer_knop, op_achtergrond, schuifje,
     tegelijk,
@@ -178,6 +178,8 @@ class TijdPagina(Blad):
         taal_knop.clicked.connect(self.kies_taal)
         self.taal_rij = Rij("praten", t("Taal van BugOS", "Language of BugOS"), "", taal_knop)
         g2.voeg(self.taal_rij)
+        self.taal_kaart = g2
+        self.taal_banner = None   # 'Sign out to apply the new language', made when needed (show_language_notice)
         # Hoe je de datum en de tijd schrijft (12 of 24 uur, de eerste dag van de week): los van de taal.
         regio_knop = Knop(t("Andere notatie…", "Other format…"), "gewoon")
         regio_knop.clicked.connect(self.kies_regio)
@@ -353,6 +355,24 @@ class TijdPagina(Blad):
         self.zelf_rij.setVisible(not tijd.auto)
         self.zone_rij.zet_uitleg(bi.mooie_zone(tijd.zone, TAAL == "nl"))
         self.taal_rij.zet_uitleg(next((n for c, _l, n in bi.TALEN if c == code), code))
+        self.show_language_notice(bi.language_pending(code, TAAL))
+
+    def show_language_notice(self, shown: bool) -> None:
+        """Like Windows: after a language change, one line above the Language card with Sign out now, until you sign
+        out (bi.language_pending survives closing Settings). No popup."""
+        if not shown:
+            if self.taal_banner is not None:
+                self.taal_banner.hide()
+            return
+        if self.taal_banner is None:
+            self.taal_banner = Banner(t("Meld je af om de nieuwe taal te gebruiken.",
+                                        "Sign out to apply the new language."), "info")
+            self.taal_afmelden = Knop(t("Nu afmelden", "Sign out now"), "hoofd")
+            # The same sign-out as the Start menu (bugos-start-data --aan-uit uitloggen: KDE's LogoutPrompt).
+            self.taal_afmelden.clicked.connect(lambda _c=False: bi.afmelden())
+            self.taal_banner.layout().addWidget(self.taal_afmelden, 0, Qt.AlignmentFlag.AlignVCenter)
+            self.lay.insertWidget(self.lay.indexOf(self.taal_kaart), self.taal_banner)
+        self.taal_banner.show()
 
     def zet_auto(self, aan: bool) -> None:
         # Ook als het niet lukte (bijv. Annuleren bij het wachtwoord) opnieuw lezen: dan springt het schuifje terug.
@@ -432,9 +452,9 @@ class TijdPagina(Blad):
 
         def klaar(ok) -> None:
             if ok:
-                self.melding.toon(t("Klaar. Meld je af en weer aan, dan is alles in die taal.",
-                                    "Done. Log out and back in, and everything is in that language."), "goed",
-                                  t("Nu afmelden", "Log out now"), bi.afmelden, seconden=0)
+                # The notice above the Language card says what to do, and stays until you sign out.
+                bi.set_language_pending(code, TAAL)
+                self.show_language_notice(code != TAAL)
             else:
                 self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
             self.ververs()

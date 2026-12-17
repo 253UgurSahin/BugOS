@@ -477,8 +477,8 @@ klopt(wifi.kabel.isHidden(), "kabel-regel: zonder netwerkpoort geen regel")
 wifi.toon((True, [], False, False))
 klopt(wifi.kabel.isHidden() and wifi.lijst.isHidden(), "kabel-regel: de oude vorm (True/False) werkt nog (U111)")
 wifi.toon((True, [], ("verbonden", "enp0s1"), False))
-klopt(not wifi.kabel.isHidden() and "geen wifi" in wifi.hoofd.uitleg.text().lower(),
-      "kabel-regel: zonder wifi in de computer staat de kabel er wel")
+klopt(not wifi.kabel.isHidden() and wifi.hoofd.isHidden(),
+      "cable row: without Wi-Fi in the computer the cable row stays and the Wi-Fi row is hidden")
 wifi.ververs()
 wacht()
 

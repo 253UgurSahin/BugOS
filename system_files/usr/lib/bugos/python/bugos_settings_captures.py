@@ -15,7 +15,7 @@ import subprocess
 
 import bugos_captures as bc
 import bugos_config as bi
-from bugos_settings_onderdelen import Blad, Keuzes, op_achtergrond, schuifje
+from bugos_settings_onderdelen import Blad, Keuzes, log_hidden, op_achtergrond, schuifje
 from bugos_ui import LIJN, Groep, Knop, Rij, lijn_icoon, sectie, start, t, zet_label_icoon
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
@@ -111,6 +111,7 @@ class CapturesPage(Blad):
 
         # Record what happened (instant replay), under Windows 10's name for it.
         replay = self.section(t("Opnemen op de achtergrond", "Background recording"))
+        self.replay_section = replay
         self.replay_switch = schuifje(False, self.set_replay)
         self.replay_row = Rij("opnemen", t("Opnemen wat er gebeurde", "Record what happened"),
                               t("Bewaar de laatste momenten met {k}.", "Save the last moments with {k}.").format(
@@ -135,6 +136,7 @@ class CapturesPage(Blad):
 
         # Audio.
         audio = self.section(t("Opgenomen geluid", "Recorded audio"))
+        self.audio_section = audio
         self.audio_switch = schuifje(True, lambda on: self.change(audio=on))
         audio.voeg(Rij("geluid", t("Geluid van games en apps", "Game and app audio"), "", self.audio_switch))
         self.mic_switch = schuifje(False, lambda on: self.change(mic=on))
@@ -142,6 +144,7 @@ class CapturesPage(Blad):
 
         # Video.
         video = self.section(t("Opgenomen video", "Recorded video"))
+        self.video_section = video
         self.fps = Keuzes([(f, f"{f} fps") for f in bc.FPS])
         self.fps.gekozen.connect(lambda v: self.change(fps=v))
         video.voeg(Rij("film", t("Framesnelheid", "Frame rate"), "", self.fps))
@@ -172,6 +175,7 @@ class CapturesPage(Blad):
         # The keys as the description (not a chip on the right): on a half screen a long title and a chip never fit.
         # The same names as Settings > Keyboard and the bugos-captures.desktop actions (KDE's shortcut settings).
         keys = self.section(t("Sneltoetsen", "Keyboard shortcuts"))
+        self.keys_section = keys
         self.save_key_row = Rij("toetsenbord", t("Clip bewaren", "Save a clip"), SHORTCUT_SAVE)
         keys.voeg(self.save_key_row)
         self.record_key_row = Rij("toetsenbord", t("Opnemen starten of stoppen", "Start or stop recording"),
@@ -187,11 +191,18 @@ class CapturesPage(Blad):
         return t("Videocodec, opslag van de replay", "Video codec, replay storage")
 
     def section(self, title: str) -> Groep:
-        self.lay.addWidget(sectie(title, wrap=True))
+        heading = sectie(title, wrap=True)
+        self.lay.addWidget(heading)
         g = Groep()
         g.lay.setContentsMargins(4, 4, 4, 4)
+        g.heading = heading   # hidden together with its card (show_status)
         self.lay.addWidget(g)
         return g
+
+    @staticmethod
+    def show_section(g: Groep, shown: bool) -> None:
+        g.setVisible(shown)
+        g.heading.setVisible(shown)
 
     # ---------------------------------------------------------------------------------------------- reading ---
 
@@ -251,29 +262,34 @@ class CapturesPage(Blad):
         self.show_status()
 
     def show_status(self) -> None:
-        """One line at the top when something is wrong; controls off when Captures cannot work at all."""
+        """One line at the top when something went wrong; controls off when Captures cannot work at all. What this
+        computer's graphics card cannot encode is not shown (no 'Not supported' line): without a hardware encoder
+        there is no Background recording section, without any encoder only the captures folder stays."""
         info, state = self.info, self.state
         code = ""
         usable = True
-        replay_ok = True
+        record_ok = replay_ok = True
         if not self.installed:
             code, usable = "unavailable", False
         elif info is not None and info.ok and not info.record_supported:
-            code, usable = "no-encoder", False
+            record_ok = replay_ok = False
+            log_hidden("Captures > recording", "no encoder for this graphics card (gpu-screen-recorder --info)")
         elif info is not None and info.ok and not info.replay_supported:
             replay_ok = False
+            log_hidden("Captures > Record what happened", "no hardware encoder or no screen capture portal "
+                                                          "(gpu-screen-recorder --info)")
         elif self.settings["replay"] and state.get("error") in ("crashed", "no-space", "denied", "failed",
                                                                  "unsupported"):
             code = state["error"]
         self.status_card.setVisible(bool(code))
         if code:
             self.status_row.titel.setText(problem_text(code))
+        # (Still on from before, e.g. another graphics card: the section stays so you can turn it off.)
+        self.show_section(self.replay_section, replay_ok or bool(self.settings["replay"]))
+        for g in (self.audio_section, self.video_section, self.keys_section):
+            self.show_section(g, record_ok)
         for w in self.controls:
             w.setEnabled(usable and not self.busy)
-        self.replay_switch.setEnabled(usable and replay_ok and not self.busy)
-        self.replay_row.zet_uitleg(
-            t("Bewaar de laatste momenten met {k}.", "Save the last moments with {k}.").format(k=SHORTCUT_SAVE)
-            if replay_ok else problem_text("unsupported"))
 
     # ---------------------------------------------------------------------------------------------- changing ---
 

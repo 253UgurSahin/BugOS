@@ -8,7 +8,8 @@ import bugos_config as bi
 import bugos_gear as gear
 from bugos_ui import (K, Banner, Groep, Knop, Rij, label, leeg_groep, lijn_icoon, schermmaat, schuifbaar, sectie,
                       sectie_met_knop, t, vraag_tekst)
-from bugos_settings_onderdelen import Blad, Doorloop, Keuzes, meer_knop, op_achtergrond, schuifje, tegelijk
+from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, log_hidden, meer_knop, op_achtergrond, schuifje,
+                                       tegelijk)
 from PySide6.QtCore import ClassInfo, QEventLoop, QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QStackedWidget,
@@ -707,12 +708,14 @@ class WifiPagina(Blad):
         aan, netwerken, kabel, wifi = uitkomst
         self.schakel.zet_stil(aan)
         self.toon_kabel(kabel)
-        # Zonder wifi in de computer: dat zeggen, en geen schakelaar of lijst die niets doen (U111).
-        # Het kopje 'Netwerken in de buurt' hoort erbij: een kopje zonder iets eronder is verwarrend (B-21).
-        for w in (self.schakel, self.buurt_kop, self.zoek_knop, self.lijst, self.ander, self.school, self.opgeslagen):
+        # No Wi-Fi in this computer: no Wi-Fi row, switch or list at all (U111; the product standard: hidden, not a
+        # 'has no Wi-Fi' line), like Windows 11 on a desktop. 'Networks nearby' goes with it (B-21); the cable row
+        # stays.
+        for w in (self.hoofd, self.schakel, self.buurt_kop, self.zoek_knop, self.lijst, self.ander, self.school,
+                  self.opgeslagen):
             w.setVisible(wifi)
         if not wifi:
-            self.hoofd.zet_uitleg(t("Deze computer heeft geen wifi", "This computer has no Wi-Fi"))
+            log_hidden("Wi-Fi", "no Wi-Fi adapter in this computer (nmcli)")
             return
         nu = next((n for n in netwerken if n.verbonden), None)
         self.hoofd.zet_uitleg(t(f"Verbonden met {nu.naam}", f"Connected to {nu.naam}") if nu else
@@ -1701,6 +1704,7 @@ class BluetoothPagina(Blad):
 
     def bouw(self) -> None:
         g = self.kaart()
+        self.hoofd_kaart = g
         self.schakel = schuifje(True, self.zet_bt)
         self.hoofd = Rij("bluetooth", "Bluetooth", "", self.schakel)
         g.voeg(self.hoofd)
@@ -1740,12 +1744,12 @@ class BluetoothPagina(Blad):
         aan, apparaten, *rest = uitkomst
         heeft = rest[0] if rest else True
         hard = bool(rest[1]) if len(rest) > 1 else False
-        # Geen bluetooth in de computer: dat zeggen, geen schakelaar en knop die niets doen (U157).
-        # Ook het kopje 'Jouw apparaten': anders stond het leeg boven niets (B-21).
-        for w in (self.schakel, self.apparaten_kop, self.nieuw, self.lijst):
+        # No Bluetooth in this computer: no Bluetooth row, switch or Pair button at all (U157; the product standard:
+        # hidden, not a 'has no Bluetooth' line). 'Your devices' goes with it (B-21); Other devices stays.
+        for w in (self.hoofd_kaart, self.schakel, self.apparaten_kop, self.nieuw, self.lijst):
             w.setVisible(heeft)
         if not heeft:
-            self.hoofd.zet_uitleg(t("Deze computer heeft geen bluetooth", "This computer has no Bluetooth"))
+            log_hidden("Bluetooth", "no Bluetooth adapter in this computer")
             return
         self.schakel.zet_stil(aan)
         verbonden = sum(1 for a in apparaten if a.verbonden)

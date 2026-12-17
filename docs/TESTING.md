@@ -292,7 +292,7 @@ Write down what you see; a photo of the screen helps when something is wrong.
 
 **Graphics card tuning and upscaling** (an AMD RDNA 3 or RDNA 4 card; the owner's RX 9070 XT is the reference)
 - [ ] Settings > Apps and gaming > **Graphics card** opens without a password and shows the card name and driver. An
-      Intel PC, or Nvidia on nouveau, shows only "Tuning isn't available for this graphics card."
+      Intel PC, or Nvidia on nouveau, shows no Performance tuning section at all.
 - [ ] **FSR 4 upgrade** on, **Restart Steam**: a game with FSR 3.1 (for example Cyberpunk 2077) under GE-Proton offers
       FSR 4; `PROTON_FSR4_INDICATOR=1` in the game's launch options shows the watermark. Off removes
       `~/.config/environment.d/80-bugos-upscaling.conf`
@@ -329,7 +329,7 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
       seconds and `nvidia-smi --query-gpu=temperature.gpu,fan.speed --format=csv` follows the curve. **Automatic** gives
       the fans back to the driver (the fans may stop at idle again)
 - [ ] A laptop with Intel or AMD graphics and an Nvidia card: the page opens on the Nvidia card and the chooser shows
-      both; the integrated graphics shows "Tuning isn't available for this graphics card." Power limit and Fan are
+      both; the integrated graphics has no Performance tuning section. Power limit and Fan are
       usually hidden on laptops (NVML reports none); note which rows appear
 - [ ] Driver older than 520 (if one is at hand): no Fan row, the rest works
 - [ ] Unclean shutdown with Nvidia tuning on: the same reset, notification and Help line as on AMD; after a driver

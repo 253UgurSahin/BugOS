@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import bugos_config as bi
 from bugos_ui import TAAL, Chip, Knop, Rij, kde_instelling, label, leeg_groep, px, t, vraag_ja
-from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, op_achtergrond, schuifje, tegelijk
+from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, log_hidden, op_achtergrond, schuifje, tegelijk
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QLineEdit
@@ -300,9 +300,12 @@ class PrivacyPagina(Blad):
         self.updates_rij.setVisible(signed in ("signed", "unverified"))
         self._set_chip(self.updates_rij, t("Ondertekend door BugOS", "Signed by BugOS") if signed == "signed" else
                        t("Niet geverifieerd", "Not verified"), signed == "signed")
-        self.secure_rij.setVisible(secure != "unknown")
-        self._set_chip(self.secure_rij, {"on": t("Aan", "On"), "off": t("Uit", "Off")}.get(
-            secure, t("Niet ondersteund", "Not supported")), secure == "on")
+        # Legacy BIOS or UEFI without Secure Boot: no row (bugos_config_meer.secure_boot logs the raw state).
+        self.secure_rij.setVisible(secure in ("on", "off"))
+        if secure == "unsupported":
+            log_hidden("Privacy and security > Secure Boot", "the firmware has no Secure Boot (legacy BIOS or no "
+                                                             "SecureBoot EFI variable)")
+        self._set_chip(self.secure_rij, t("Aan", "On") if secure == "on" else t("Uit", "Off"), secure == "on")
         self.versleuteld_rij.setVisible(versleuteld != "unknown")
         self._set_chip(self.versleuteld_rij, t("Aan", "On") if versleuteld == "on" else t("Uit", "Off"),
                        versleuteld == "on")

@@ -523,6 +523,7 @@ class Instellingen(Venster):
         self._kde_modules: list | None = None   # the KDE modules for search, read once (load_kde_modules)
         self._candidates: list | None = None
         self._jump: search.Jump | None = None
+        self._search_opens_start = False   # zoeken() itself opens Home for the results: not leaving search mode
         self.pagina_gekozen.connect(lambda _s: self._bezocht())
         # Klik je op het onderdeel dat al open is, dan kijkt de pagina opnieuw (B-07).
         self.nav.opnieuw_gekozen.connect(lambda _rij: self.ga_naar(self.huidige()))
@@ -559,6 +560,10 @@ class Instellingen(Venster):
     def _kies(self, rij: int) -> None:
         """A row of the sidebar opens: first build the page, then show it, with the sub-pages of its section."""
         sleutel = self.nav.sleutel(rij)
+        if not getattr(self, "_search_opens_start", False):
+            # Any other way to a page (a sidebar click, also on Home itself, Back, a link, a search result) leaves
+            # search mode, like Windows 11: the field is empty and Home is Home again, not the results.
+            self.leave_search()
         delen = self.nav.delen(sleutel)
         if delen:
             # A section itself is never the open page (only type-ahead in the sidebar can land on it): its first
@@ -637,8 +642,17 @@ class Instellingen(Venster):
 
     def zoeken(self, tekst: str) -> None:
         if tekst and self.huidige() != "start":
-            self.ga_naar("start")
+            self._search_opens_start = True
+            try:
+                self.ga_naar("start")
+            finally:
+                self._search_opens_start = False
         self.paginas["start"].zoek(tekst)
+
+    def leave_search(self) -> None:
+        """Empty the search field; Home shows Home again (zoeken('') through textChanged)."""
+        if self.zoekveld.text():
+            self.zoekveld.clear()
 
     # ---------------------------------------------------------------------------------------------- search ---
 
@@ -692,7 +706,10 @@ class Instellingen(Venster):
             self.open_result(resultaten[0][1])
 
     def open_result(self, c) -> None:
+        """Open a search result. Opening one leaves search mode (the field empties), like Windows 11; going to a page
+        does that in _kies, a KDE module (no page of its own) here."""
         if c.kind == "module":
+            self.leave_search()
             self.open_kde_module(c)
         elif c.kind == "setting":
             self.ga_naar_instelling(c.page, c.anchor)

@@ -595,9 +595,8 @@ venster.ga_naar("wifi")
 wacht()
 _wp = venster.paginas["wifi"]
 _wp.toon((True, [], False, False))
-klopt(_wp.lijst.isHidden() and _wp.schakel.isHidden() and "geen wifi" in _wp.hoofd.uitleg.text().lower()
-      if hasattr(_wp.hoofd, "uitleg") else _wp.lijst.isHidden(),
-      "U111: Wifi-pagina zonder wifi in de computer: 'Deze computer heeft geen wifi', geen schakelaar of lijst")
+klopt(_wp.lijst.isHidden() and _wp.schakel.isHidden() and _wp.hoofd.isHidden(),
+      "U111: the Wi-Fi page without Wi-Fi in the computer: no Wi-Fi row, switch or list (hidden, no 'no Wi-Fi' line)")
 _wp.toon((True, [], False, True))
 klopt(not _wp.lijst.isHidden() and not _wp.ander.isHidden(), "U109: met wifi: de lijst en 'Ander netwerk…' staan er")
 _oud_verbind = bi.verbind
@@ -703,7 +702,8 @@ venster.ga_naar("bluetooth")
 wacht()
 _btp = venster.paginas["bluetooth"]
 _btp.toon((False, [], False))
-klopt(_btp.schakel.isHidden() and _btp.nieuw.isHidden(), "U157: Bluetooth-pagina zonder bluetooth: 'heeft geen bluetooth', geen knoppen")
+klopt(_btp.schakel.isHidden() and _btp.nieuw.isHidden() and _btp.hoofd_kaart.isHidden(),
+      "U157: the Bluetooth page without Bluetooth: no Bluetooth row, switch or Pair button (hidden)")
 _btp.toon((False, [], True))
 # U165: met de vliegtuigstand uit (hci0 weg, de rfkill-schakelaar niet): wel bluetooth, en weer aan te zetten.
 _rf = TMP / "sys-u165"
