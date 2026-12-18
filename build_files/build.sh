@@ -581,6 +581,9 @@ systemctl --global enable bugos-memory-log.timer
 systemctl --global enable bugos-battery-usage.timer
 # Console mode: finish a session switch at every sign-in, and say on the desktop when Console mode could not start.
 systemctl --global enable bugos-console-login.service bugos-console-desktop.service
+# Add my other games to Steam: bring Steam's non-Steam shortcuts up to date at sign-in, and start the games the Steam
+# Flatpak asks for (both do nothing while the switch in Settings > Console mode is off).
+systemctl --global enable bugos-steam-shortcuts.service bugos-steam-games.path
 # Phone Link and Nearby sharing: KDE Connect's daemon (kdeconnectd) with BugOS's agent, only while one of them is on
 # (the unit's condition, ~/.config/bugos/phone-link.on; Settings writes it). style.sh routes KDE Connect's D-Bus
 # activation through this unit, so nothing else can start the daemon while both are off.

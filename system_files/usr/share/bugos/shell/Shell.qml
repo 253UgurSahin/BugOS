@@ -15,6 +15,8 @@
 //   systeemvak    een lijst (titel, icoon, status, uitleg, heeftMenu) met activeer/menu/menuKlik/contextMenu/...
 //   osd           icoon, tekst, waarde (-1: alleen tekst), maximum en het sein getoond(): volume, helderheid, ...
 //   schermkeuze   de seinen tonen() en verbergen(): Win+P (SchermKeuze.qml)
+//   gamepads      the controller overlay's input (shell/src/gamepads.h): enabled, holdMode, grab(on), the signals
+//                 guide(), navigate(direction), accept() and back(), steamOwns(pid, appId), endProcess(pid)
 //
 // Per scherm een taakbalk en een bureaublad (Instantiator over root.schermen: de schermen, gespiegelde maar één keer). De menu's gaan open op het
 // scherm waar je klikte (menuScherm); de Meta-toets opent het startmenu op het hoofdscherm.
@@ -376,6 +378,8 @@ Houder {
                 root.contrast = root.leesContrast()
             else if (naam === "remember-recent")
                 root.startData([], "gegevens")   // the Privacy switch changed: read onthoud_recent again
+            else if (naam === "controller-overlay")
+                root.controllerSettings = root.readControllerSettings()
         }
     }
 
@@ -476,7 +480,7 @@ Houder {
     // screen from Qt.application.screens. With ===, the Windows key opened Start on 'another' screen than the Start
     // button's, so a click on Start reopened it instead of closing it, and the button never showed it was open.
     function zelfdeScherm(a, b) { return !!a && !!b && a.name === b.name }
-    property string open: ""        // "start", "snel", "kalender", "meldingen", "schermkeuze", "menu" of ""
+    property string open: ""        // "start", "snel", "kalender", "meldingen", "schermkeuze", "controller", "menu" of ""
     property var menuScherm: hoofdScherm
     function toon(wat, scherm) {
         const zelfde = open === wat && (!scherm || zelfdeScherm(scherm, menuScherm))
@@ -493,6 +497,8 @@ Houder {
             startData(["--snel"], "snel")   // ook voor 'niet storen' in het meldingencentrum
         } else if (wat === "schermkeuze") {
             schermKeuzeVenster.openen()      // de schermen opnieuw lezen, de focus op wat nu geldt
+        } else if (wat === "controller") {
+            startData(["--snel"], "snel")    // volume, brightness, game mode and battery as they are now
         }
         // The clock opens the notifications above the calendar (like Windows 11): they count as seen.
         if (wat === "meldingen" || wat === "kalender")
@@ -1164,6 +1170,57 @@ Houder {
 
     // ------------------------------------------------------------------------------------- Win+P: de schermkeuze
     property SchermKeuze schermKeuzeVenster: SchermKeuze { r: root }
+
+    // ------------------------------------------------------------------------------------- the controller overlay
+    // The Guide button of a controller opens it over a game (ControllerOverlay.qml). Settings > Devices > Controllers
+    // writes ~/.config/bugos/controller-overlay: {"on": true, "hold": false}; off closes every controller.
+    readonly property bool hasGamepads: typeof gamepads !== "undefined" && gamepads !== null
+    property var controllerSettings: readControllerSettings()
+    function readControllerSettings() {
+        try {
+            const d = JSON.parse(instellingen.lees("controller-overlay") || "{}")
+            return { on: d.on !== false, hold: d.hold === true }
+        } catch (e) {
+            return { on: true, hold: false }
+        }
+    }
+    Binding {
+        target: root.hasGamepads ? gamepads : null
+        property: "enabled"
+        value: root.controllerSettings.on
+    }
+    Binding {
+        target: root.hasGamepads ? gamepads : null
+        property: "holdMode"
+        value: root.controllerSettings.hold
+    }
+    Connections {
+        target: root.hasGamepads ? gamepads : null
+        ignoreUnknownSignals: true
+        function onGuide() { root.controllerGuide() }
+    }
+    // The Guide button: open the overlay, or close it again. Not while Steam or a game Steam started is in front:
+    // there the Guide button is Steam's (its own overlay; Settings shows this as 'controllers-overlay-steam').
+    function controllerGuide() {
+        if (open === "controller") {
+            sluitAlles()
+            return
+        }
+        if (!controllerSettings.on)
+            return
+        const w = frontWindow
+        if (w && hasGamepads && gamepads.steamOwns(w.pid, w.appId)) {
+            console.info("BugOS-schil: Guide button left to Steam:", w.appId)
+            return
+        }
+        controllerOverlay.openen(w)
+        toon("controller", hoofdScherm)
+    }
+    // The window in front ({ appId, pid, title }; Takenlijst.qml activeWindow), null without one.
+    property var frontWindow: hoofdPaneel ? hoofdPaneel.activeWindow : null
+    function closeWindow(info) { return hoofdPaneel ? hoofdPaneel.closeWindow(info) : false }
+    function windowOpen(info) { return hoofdPaneel ? hoofdPaneel.hasWindow(info) : false }
+    property ControllerOverlay controllerOverlay: ControllerOverlay { r: root }
 
     // ------------------------------------------------------------------------------------- volume, helderheid (OSD)
     property LaagVenster osdVenster: LaagVenster {

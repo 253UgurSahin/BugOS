@@ -1,0 +1,13 @@
+# Add my other games to Steam (Settings > Apps and gaming > Console mode): at sign-in, before Steam can start, make
+# Steam's list of BugOS shortcuts match the games installed now (bugos-steam-shortcuts login). Quick and quiet when the
+# switch is off and BugOS has nothing in Steam.
+[Unit]
+Description=Add my other games to Steam
+PartOf=graphical-session-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/bugos-steam-shortcuts login
+
+[Install]
+WantedBy=graphical-session-pre.target

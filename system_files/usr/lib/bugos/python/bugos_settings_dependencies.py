@@ -54,6 +54,9 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
     route. '~.' beats a link that is only the default route, so a plain manual DNS server on a connection does not get
     around the filter; a connection with its own '~.' (set by hand, by a negative DNS priority, or by NetworkManager
     for a full-tunnel VPN) ties with it, and then both are asked.
+  * The controller overlay (bugos-shell, gamepads.cpp): it never opens while a Steam game or Steam itself is the
+    active window (Steam's own overlay has the Guide button there), and Console mode is its own session without the
+    BugOS shell, where only Steam answers the Guide button. Off, the Guide button choice (press or hold) does nothing.
   * Phone Link and Nearby sharing (KDE Connect, TCP/UDP 1714-1764): the rule "Phone Link" only goes on non-public
     zones (bugos-firewall-root phone-link), so on a public network, or with that rule removed, nothing reaches it.
 """
@@ -319,6 +322,23 @@ DEPENDENCIES: list[Dependency] = [
         "Start in Console mode is on (it signs in without a password at every start)",
         lambda f: f["console_autostart"],
         lambda f: t("Aan door {link}.", "On because of {link}."), ("console_autostart",)),
+    # ----------------------------------------------------------------------------------------- controllers ---
+    Dependency(
+        "controllers-overlay-steam", "controllers", "controller-overlay", "console-mode", "console-mode",
+        ("Consolemodus", "Console mode"),
+        "the controller overlay is on and Steam is installed: in Console mode and in games Steam started, Steam's own "
+        "overlay answers the Guide button and the BugOS overlay does not open",
+        lambda f: f["overlay_on"] and f["steam_installed"],
+        lambda f: t("In {link} en in games uit Steam opent Steam zijn eigen overlay.",
+                    "In {link} and in games from Steam, Steam's own overlay opens instead."),
+        ("overlay_on", "steam_installed")),
+    Dependency(
+        "controllers-guide-overlay-off", "controllers", "guide-button", "controllers", "controller-overlay",
+        ("Controller-overlay", "Controller overlay"),
+        "the controller overlay is off (how the Guide button opens it does nothing)",
+        lambda f: not f["overlay_on"],
+        lambda f: t("Zet {link} aan om dit te gebruiken.", "Turn on {link} to use this."), ("overlay_on",),
+        disables=True),
     # ------------------------------------------------------------------------------------- accessibility ---
     Dependency(
         "accessibility-animations-light-mode", "zien", "animation-effects", "spelen", "light-mode",

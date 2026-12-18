@@ -238,3 +238,13 @@ if [ -x "$AT" ]; then
 else
     echo "(no appstarts-test next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
 fi
+
+# The controller overlay's input (shell/test/gamepads_test.cpp): the Guide button by press or hold, the D-pad, stick,
+# A and B, Steam's games, Close game, and controllers that come and go, on fake evdev devices (FIFOs). No D-Bus needed.
+GT="$(dirname "$BIN")/gamepads-test"
+if [ -x "$GT" ]; then
+    echo "--- the controller overlay's input (gamepads-test)"
+    QT_QPA_PLATFORM=offscreen "$GT" || exit 1
+else
+    echo "(no gamepads-test next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
+fi

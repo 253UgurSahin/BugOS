@@ -22,6 +22,7 @@ add_executable(bugos-shell
     src/systeemvak.cpp
     src/osd.cpp
     src/appstarts.cpp
+    src/gamepads.cpp
 )
 target_link_libraries(bugos-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
 
@@ -67,4 +68,7 @@ if(BUGOS_TESTS)
     # Recently used apps: which systemd units are app starts, and the UnitNew signal from a stand-in user manager.
     add_executable(appstarts-test test/appstarts_test.cpp src/appstarts.cpp)
     target_link_libraries(appstarts-test PRIVATE Qt6::Core Qt6::DBus)
+    # The controller overlay's input: Guide by press or hold, directions, A and B, Steam's games, from fake devices.
+    add_executable(gamepads-test test/gamepads_test.cpp src/gamepads.cpp)
+    target_link_libraries(gamepads-test PRIVATE Qt6::Core)
 endif()

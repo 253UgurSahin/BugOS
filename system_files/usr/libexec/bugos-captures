@@ -10,6 +10,8 @@ screencast). Interface org.bugos.Captures1 on /org/bugos/Captures:
 
   SaveReplay() -> s          save the replay buffer (SIGUSR1); 'off', 'gamemode', 'battery', ... when it is not on
   ToggleRecording() -> s     'started' / 'stopped': SIGRTMIN inside the replay session, else a plain recording
+  TakeScreenshot() -> s      the screen with the active window (Spectacle in the background) to the Captures folder;
+                             'saved', 'busy', 'unavailable' or 'failed' (the controller overlay's Screenshot)
   StartReplay() -> s         start the buffer now (Settings, when you turn it on: the chooser appears in context);
                              'ok', 'denied', 'timeout', 'failed', 'unsupported', 'unavailable', 'no-space'
   StopReplay() -> s, ChooseScreen() -> s (forget the restore token, ask again), Reload() -> s (settings changed)
@@ -61,6 +63,8 @@ SLEEP_CAP_MS = 1500      # before sleep: let go of the delay lock once the recor
 CANCELLED = 60          # gpu-screen-recorder's exit code when the screen chooser was cancelled or denied
 # How long a start may wait for the screen chooser (and PipeWire) before the recorder is killed.
 CHOOSER_SECONDS = float(os.environ.get("BUGOS_CAPTURES_CHOOSER", "90"))
+SPECTACLE = os.environ.get("BUGOS_SPECTACLE", "spectacle")
+SCREENSHOT_SECONDS = 20
 NEGOTIATED = "pipewire negotiation finished"
 
 XML = """
@@ -68,6 +72,7 @@ XML = """
   <interface name="org.bugos.Captures1">
     <method name="SaveReplay"><arg type="s" name="result" direction="out"/></method>
     <method name="ToggleRecording"><arg type="s" name="result" direction="out"/></method>
+    <method name="TakeScreenshot"><arg type="s" name="result" direction="out"/></method>
     <method name="StartReplay"><arg type="s" name="result" direction="out"/></method>
     <method name="StopReplay"><arg type="s" name="result" direction="out"/></method>
     <method name="ChooseScreen"><arg type="s" name="result" direction="out"/></method>
@@ -228,6 +233,7 @@ class Captures:
         self.sleep_asking = False
         self.system: Gio.DBusConnection | None = None
         self.notes: dict[int, tuple[str, str]] = {}   # notification id -> (path, kind)
+        self.shooting = False        # a screenshot is being taken (TakeScreenshot)
         # The recording that ended last, for 'Recording saved 4:12': (its file or None inside the replay session,
         # start, end). The save hook calls back later (after its thumbnail), when the recorder may already be gone.
         self.last_record: tuple[str | None, float, float] | None = None
@@ -294,7 +300,8 @@ class Captures:
 
     def idle_check(self) -> None:
         """Stop after a minute with nothing to do: no child, nothing waiting, and replay off (so nothing to watch)."""
-        busy = self.child is not None or self.pending or self.notes or bc.replay_mode(self.settings) != "off"
+        busy = (self.child is not None or self.pending or self.notes or self.shooting
+                or bc.replay_mode(self.settings) != "off")
         if busy and self.idle_timer:
             GLib.source_remove(self.idle_timer)
             self.idle_timer = 0
@@ -864,6 +871,63 @@ class Captures:
             self.notify_problem(err)
             return err
         self.pending.append((invocation, "record"))
+        return None
+
+    def m_TakeScreenshot(self, invocation) -> str | None:  # noqa: N802
+        """Spectacle in the background (no window, no notification of its own) writes the file; 'Screenshot saved'
+        then comes from here, with the picture, Open and Show in folder, like a saved clip."""
+        tool = shutil.which(SPECTACLE)
+        if not tool:
+            say("no screenshot: spectacle is not installed", warning=True)
+            return "unavailable"
+        if self.shooting:
+            return "busy"
+        folder = bc.captures_folder(self.settings)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            say(f"no screenshot: cannot make {folder}: {e}", warning=True)
+            self.notify(t("Opnamen", "Captures"), t("Kan geen schermafbeelding maken.", "Couldn't take a screenshot."),
+                        [])
+            return "failed"
+        path = bc.new_screenshot_path(folder)
+        argv = [tool, "--background", "--nonotify", "--fullscreen", "--output", str(path)]
+        try:
+            proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
+        except GLib.Error as e:
+            say(f"cannot start {tool}: {e.message}", warning=True)
+            return "failed"
+        self.shooting = True
+        say(f"screenshot: {' '.join(argv)}")
+        timer = GLib.timeout_add_seconds(SCREENSHOT_SECONDS, lambda: (proc.force_exit(), False)[1])
+
+        def done(p, res):
+            GLib.source_remove(timer)
+            self.shooting = False
+            try:
+                p.wait_finish(res)
+            except GLib.Error:
+                pass
+            ok = p.get_if_exited() and p.get_exit_status() == 0 and path.is_file() and path.stat().st_size > 0
+            if not ok:
+                say(f"screenshot failed (exit {p.get_exit_status() if p.get_if_exited() else 'killed'})", warning=True)
+                self.notify(t("Opnamen", "Captures"),
+                            t("Kan geen schermafbeelding maken.", "Couldn't take a screenshot."), [])
+                invocation.return_value(GLib.Variant("(s)", ("failed",)))
+                self.idle_check()
+                return
+            say(f"saved screenshot: {path} ({path.stat().st_size} bytes)")
+            self.conn.emit_signal(None, bc.OBJECT_PATH, bc.INTERFACE, "Saved",
+                                  GLib.Variant("(ss)", (str(path), "screenshot")))
+            self.notify(t("Schermafbeelding bewaard", "Screenshot saved"), path.name,
+                        ["default", t("Openen", "Open"), "open", t("Openen", "Open"),
+                         "open-folder", t("In map tonen", "Show in folder")], image=str(path), path=str(path),
+                        kind="screenshot")
+            invocation.return_value(GLib.Variant("(s)", ("saved",)))
+            self.idle_check()
+
+        proc.wait_async(None, done)
+        self.idle_check()
         return None
 
     def m_SavedFromHook(self, _invocation, path: str, kind: str, thumbnail: str) -> bool:  # noqa: N802

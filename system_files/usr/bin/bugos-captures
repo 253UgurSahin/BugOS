@@ -3,6 +3,7 @@
 
   bugos-captures replay    save the last moments (instant replay, 'Record what happened')
   bugos-captures record    start or stop a recording
+  bugos-captures screenshot  a screenshot to the Captures folder (the controller overlay's Screenshot)
   bugos-captures status    the service's state, for a terminal
   bugos-captures           open Settings > Apps and gaming > Captures
 
@@ -20,7 +21,7 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 import bugos_captures as bc  # noqa: E402
 from bugos_base import t  # noqa: E402
 
-METHODS = {"replay": "SaveReplay", "record": "ToggleRecording"}
+METHODS = {"replay": "SaveReplay", "record": "ToggleRecording", "screenshot": "TakeScreenshot"}
 
 
 def gdbus(*args: str, timeout: int = 300) -> subprocess.CompletedProcess:

@@ -324,6 +324,14 @@ bool Schil::laag(QWindow *venster, const QString &soortMetRand, int marge)
         l->setMargins(QMargins(marge, marge, 0, 0));
         l->setExclusiveZone(-1);
         l->setKeyboardInteractivity(W::KeyboardInteractivityNone);
+    } else if (soort == QLatin1String("overlay")) {
+        // The controller overlay (ControllerOverlay.qml): the overlay layer, so it is above a fullscreen game, on the
+        // left like the Xbox Game Bar's guide, and with the keyboard while it is open (Esc and the arrows work too).
+        l->setLayer(W::LayerOverlay);
+        l->setAnchors(W::Anchors(W::AnchorLeft));
+        l->setMargins(QMargins(marge, 0, 0, 0));
+        l->setExclusiveZone(-1);
+        l->setKeyboardInteractivity(W::KeyboardInteractivityExclusive);
     } else if (soort == QLatin1String("vangnet")) {
         l->setLayer(W::LayerTop);
         l->setAnchors(W::Anchors(W::AnchorTop | W::AnchorBottom | W::AnchorLeft | W::AnchorRight));

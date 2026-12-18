@@ -8,6 +8,7 @@
 //   bugos-shell --stop-na <ms>    na zoveel milliseconden stoppen (de rooktest in CI)
 
 #include "appstarts.h"
+#include "gamepads.h"
 #include "instellingen.h"
 #include "meldingen.h"
 #include "opdracht.h"
@@ -184,6 +185,8 @@ int main(int argc, char *argv[])
     SchermKeuze schermKeuze;
     // Every app that starts, by any route (Start, the taskbar, Files, Flatpak): "Recently used" in Start.
     AppStarts appStarts(QDBusConnection::sessionBus());
+    // Game controllers for the controller overlay (the Guide button); the QML turns it on with the setting.
+    Gamepads gamepads;
     schil.zetInstellingen(&instellingen);   // setWallpaper bewaart de achtergrond zoals Instellingen
     if (!opties.isSet(geenDbus)) {
         // De andere namen van Plasma (het meldingenportaal van Flatpak-apps en de schermkeuze van Win+P) pas als de
@@ -218,6 +221,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("osd"), &osd);
     engine.rootContext()->setContextProperty(QStringLiteral("schermkeuze"), &schermKeuze);
     engine.rootContext()->setContextProperty(QStringLiteral("appStarts"), &appStarts);
+    engine.rootContext()->setContextProperty(QStringLiteral("gamepads"), &gamepads);
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      []() { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.load(QUrl::fromLocalFile(opties.value(qmlOptie)));

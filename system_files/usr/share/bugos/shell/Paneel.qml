@@ -144,6 +144,11 @@ LaagVenster {
     // window that looks fullscreen (an uninstalled Windows program, 2026-12) can never keep the bar away.
     property bool volScherm: takenlijst.item ? takenlijst.item.fullscreenActive === true : false
     property bool volSchermStaat: takenlijst.item ? takenlijst.item.fullscreenState === true : false
+    // The window in front, and closing it (the controller overlay; Takenlijst.qml activeWindow). Without a task list
+    // (a test) there is none.
+    readonly property var activeWindow: takenlijst.item ? takenlijst.item.activeWindow : null
+    function hasWindow(info) { return takenlijst.item ? takenlijst.item.hasWindow(info) : false }
+    function closeWindow(info) { return takenlijst.item ? takenlijst.item.closeWindow(info) : false }
     readonly property bool stapOpzij: volScherm && !gevraagd
     property bool _getoond: false     // set once Component.onCompleted showed the bar (LaagVenster: meteen)
     onStapOpzijChanged: {

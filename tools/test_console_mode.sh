@@ -59,6 +59,7 @@ exit 0'
 fake gdbus 'echo "$*" >>"'"$TMP"'/gdbus.log"; [ -e "'"$TMP"'/signout-works" ] && rm -f "'"$TMP"'/session-state"; exit 0'
 fake bugos-vraag 'echo "$1|$2" >>"'"$TMP"'/vraag.log"; exit 0'
 fake steam 'echo "$*" >>"'"$TMP"'/steam.log"'
+fake steam-shortcuts 'echo "$*" >>"'"$TMP"'/steam-shortcuts.log"'
 
 export HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home/.config" XDG_STATE_HOME="$TMP/home/.local/state" \
     XDG_DATA_HOME="$TMP/home/.local/share" XDG_RUNTIME_DIR="$TMP/run" LANG=en_US.UTF-8 LANGUAGE=en LC_ALL= \
@@ -70,7 +71,7 @@ export HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home/.config" XDG_STATE_HOME="$TMP
     BUGOS_CONSOLE_DRM_RESET="$SF/usr/share/bugos/console/drm-reset.py" BUGOS_DRI="$TMP/dri" \
     BUGOS_FLATPAK_SYSTEM_DIR="$TMP/flatpak" BUGOS_STEAM_RPM="$TMP/no-steam" BUGOS_SYS="$TMP/sys" \
     BUGOS_CONSOLE_GRACE=2 BUGOS_CONSOLE_PREVIOUS_WAIT=2 BUGOS_CONSOLE_END_WAIT=1 BUGOS_CONSOLE_STEAM_WAIT=3 \
-    BUGOS_CONSOLE_SIGNOUT_WAIT=2 BUGOS_CONSOLE_STEP=1 PATH="$TMP/bin:$PATH"
+    BUGOS_CONSOLE_SIGNOUT_WAIT=2 BUGOS_CONSOLE_STEP=1 BUGOS_STEAM_SHORTCUTS="$TMP/bin/steam-shortcuts" PATH="$TMP/bin:$PATH"
 fake gamescope 'exit 0'
 fake os-session-select 'echo "$*" >>"'"$TMP"'/os-session-select.log"'
 STATE="$XDG_STATE_HOME/bugos-console"
@@ -426,6 +427,8 @@ reset_logs
 GAMESCOPE_WAYLAND_DISPLAY=gamescope-0 bash "$CONSOLE" client
 klopt 'grep -qx "run --env=PATH=$SHARED/bin:/app/bin:/app/utils/bin:/usr/bin --filesystem=xdg-run/bugos-console/shared --filesystem=xdg-run/gamescope-0 com.valvesoftware.Steam -gamepadui -steamos3 -steampal -steamdeck" "$TMP/flatpak.log"' \
     "client: flatpak run with only the shared subfolder, its shim folder first on Steam's own PATH, and the console flags"
+klopt 'grep -qx "login" "$TMP/steam-shortcuts.log"' \
+    "client: Add my other games to Steam brings the non-Steam shortcuts up to date before Steam starts"
 klopt '[ -x "$SHARED/bin/steamos-session-select" ] && [ -x "$SHARED/bin/dbus-send" ] && [ "$(ls "$SHARED/bin" | wc -l)" = 2 ]' \
     "client: exactly the two shims are in the shared folder, executable"
 klopt '! grep -q -e "--filesystem=xdg-run/bugos-console " -e "--filesystem=xdg-run/bugos-console:" "$TMP/flatpak.log"' \
