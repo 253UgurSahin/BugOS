@@ -315,7 +315,67 @@ def nearby_firewall(on: bool) -> str:
     return "nearby"
 
 
+def game_choice(key: str, what: str, value: str) -> None:
+    """Gaming > Recent games: a game's Options menu, as a person picks from it."""
+    p = page("spelen")
+    menu = p.game_menu(key)
+    action = next(a for a in menu.actions() if a.data() == f"{what}:{value}")
+    action.trigger()
+    settle()
+
+
+GAME = "steam:1091420"   # a game of the preview's Recent games
+
+
+def display_hdr_game(on: bool) -> str:
+    game_choice(GAME, "hdr", "on" if on else "default")
+    page("scherm")
+    return "scherm"
+
+
+def hdr_games_game_off(on: bool) -> str:
+    game_choice(GAME, "hdr", "off" if on else "default")
+    return "spelen"
+
+
+def game_hdr_proton(on: bool) -> str:
+    set_switch(page("spelen").hdr_games_switch, False)
+    game_choice(GAME, "hdr", "on" if on else "default")
+    return "spelen"
+
+
+def games_auto(on: bool) -> str:
+    set_switch(page("spelen").games_auto, not on)
+    return "spelen"
+
+
+def priority_dnd(on: bool) -> str:
+    set_switch(page("meldingen").storen, not on)
+    return "meldingen"
+
+
+def dnd_priority(on: bool) -> str:
+    set_game_mode(False)
+    p = page("meldingen")
+    set_switch(p.calls, True)
+    set_switch(p.storen, on)
+    return "meldingen"
+
+
+def calls_game_mode(on: bool) -> str:
+    set_game_mode(on)
+    page("meldingen")
+    return "meldingen"
+
+
 SCENARIOS = {
+    "display-hdr-game-profiles": display_hdr_game,
+    "gaming-hdr-games-game-off": hdr_games_game_off,
+    "gaming-game-hdr-proton": game_hdr_proton,
+    "gaming-recent-games-auto": games_auto,
+    "notifications-priority-dnd": priority_dnd,
+    "notifications-dnd-priority": dnd_priority,
+    "notifications-calls-game-mode": calls_game_mode,
     "gpu-fan-curve-zero-rpm": gpu_curve,
     "gpu-clock-power-limit": gpu_clock,
     "display-night-light-game-mode": night_light,

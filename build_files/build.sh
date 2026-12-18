@@ -585,6 +585,8 @@ systemctl --global enable bugos-console-login.service bugos-console-desktop.serv
 # (the unit's condition, ~/.config/bugos/phone-link.on; Settings writes it). style.sh routes KDE Connect's D-Bus
 # activation through this unit, so nothing else can start the daemon while both are off.
 systemctl --global enable bugos-phone-link.service
+# Game mode and HDR per game: watches for games starting and ending (Settings > Apps and gaming > Gaming).
+systemctl --global enable bugos-game-watch.service
 
 # Windows apps in a virtual machine (bugos-windows-vm): libvirt's modular daemons start on their sockets, so nothing
 # runs until the VM is used. Only the sockets that exist (a base without libvirt skips them).

@@ -9,7 +9,7 @@ is `bugos-game-mode aan|uit|wissel|status`. This page is for the people who work
 |---|---|---|
 | Full power | power profile `performance` (power-profiles-daemon / tuned-ppd) | the profile from before, unless someone else still plays |
 | Notifications quiet | Do not disturb (`plasmanotifyrc [DoNotDisturb] Until`) | your own Do not disturb as it was |
-| ...but calls get through (a setting, on by default) | `[DoNotDisturb] BugOSAllowCalls=true`: the BugOS shell shows a notification with the category `call.incoming` | the key is removed |
+| ...but calls get through (a setting, on by default) | `[DoNotDisturb] BugOSAllowCalls=true` (or `false` with Let calls through off): the BugOS shell shows a notification with the category `call.incoming` | the key is removed |
 | Performance overlay in games | MangoHud, see [Performance overlay](#performance-overlay) | hidden |
 | Updates and backups wait | see [Pauses](#pauses) | exactly what was paused starts again |
 | File indexing waits | Baloo suspended over D-Bus (`org.kde.baloo /scheduler suspend`), only when its `state` property (read with `org.freedesktop.DBus.Properties.Get`; `state` is a property, not a method) says it is not suspended yet | resumed, unless you had suspended it yourself; a state that cannot be read is left alone |
@@ -82,15 +82,17 @@ critical ones (`urgency` 2, or portal priority `urgent`), and apps that may show
 category `call.incoming` (the `category` hint of org.freedesktop.Notifications, or the `category` of the notification
 portal version 2).
 
-- It applies only while `[DoNotDisturb] BugOSAllowCalls=true`, which game mode sets, and never while notifications
-  are held back for screen sharing.
+- While game mode is on, `[DoNotDisturb] BugOSAllowCalls` (true or false, from Let calls through) decides. Without
+  game mode, Settings > Notifications > Priority notifications > Incoming calls (`BugOSPriorityCalls`, on by default)
+  decides. Never while notifications are held back for screen sharing.
 - It is a setting: "Let calls through" under Game mode in Settings, `bugos-game-mode calls aan|uit|status`. It is on
   by default; turning it off writes `~/.config/bugos/game-mode-no-calls`. Changing it while game mode is on applies
   at once.
 - A missed or ended call, or a chat message, stays quiet.
-- Discord: as far as we know, the desktop app sends calls without a category, so they cannot be told apart from
-  messages. Its own ringing window and sound still work. If a Discord version sends `call.incoming`, or critical
-  urgency, its calls show.
+- Discord sends its calls without a category. The shell counts a notification from Discord (desktop entry
+  `com.discordapp.Discord` or `discord`, or the app name Discord) whose title or text says it is calling as
+  `call.incoming` (`MeldingRegels::effectiveCategory`); its chat messages stay quiet. Reminders from KDE's calendar
+  (`kalendarac`) count as `alarm.ringing` and follow Priority notifications > Reminders.
 
 ## GameMode (Feral)
 
@@ -141,6 +143,20 @@ Settings > Apps and gaming > Gaming and coding (`SpelenPagina` in `bugos_setting
 in `bugos_game_settings.py`):
 
 - **Game mode** and **Let calls through**: switches for `bugos-game-mode` and `bugos-game-mode calls`.
+- **Turn on with games** (beta): `bugos-game-watch.service`, a user service (`/usr/libexec/bugos-game-watch`, logic in
+  `bugos_game_profiles.py`), turns game mode on when a game starts and off about 8 seconds after it ends. A game is
+  what the launchers mark: SteamAppId/SteamGameId (not Steam's own runtimes and Proton) and Steam's
+  `app-steam-app<id>-<n>.scope`, Heroic's HEROIC_APP_NAME, Lutris' LUTRIS_GAME_UUID, umu-run's GAMEID, and every
+  client of gamemoded. It wakes on the user manager's UnitNew/UnitRemoved and gamemoded's GameRegistered, and
+  otherwise looks at `/proc` every 3 s while a launcher runs and every 30 s when not. Game mode you turned on yourself
+  is left alone; turning it off during a game keeps it off for that game. Decisions go to the journal
+  (`journalctl --user -u bugos-game-watch`).
+- **Recent games** (beta): the last 8 games from `~/.config/bugos/game-profiles.json`, each with Options: Game mode
+  Automatic (follows Turn on with games), Always on or Off, and HDR Default, On or Off (only with an HDR screen).
+  HDR On or Off is applied through `bugos_display_hdr` (kscreen-doctor hdrAndWcg, as Display) when the game starts
+  and put back when it ends, unless you changed HDR yourself meanwhile; not in Console mode, where gamescope decides.
+  What the service changed is in `~/.config/bugos/game-session.json`, so it is put back after a crash or at the next
+  sign-in.
 - **Performance overlay** (Off, FPS, Basic, Detailed, Custom), **Position** and **Keyboard shortcut**: see
   [Performance overlay](#performance-overlay).
 - **While you play**: what game mode holds off. With game mode on, it also lists what waits right now, read from

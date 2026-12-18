@@ -62,6 +62,7 @@ DYNAMIC_SECTIONS = {
     ("troubleshoot", "Problems"),
     ("battery-usage", "Estimated use per app"),
     ("lighting", "Devices"),
+    ("spelen", "Recent games"),
 }
 # Buttons that only make sense next to what they act on: not a search result of their own.
 GENERIC_BUTTONS = {"Details", "Apply", "Reset", "Copy details", "Search again", "Try again", "Cancel", "OK", "Close"}

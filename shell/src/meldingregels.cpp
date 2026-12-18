@@ -77,8 +77,9 @@ const Icoon ICONEN[] = {
 
 // The do not disturb allow-list (see passesDoNotDisturb). Add a category here, never a second mechanism.
 enum class Pass {
-    WhenCallsAllowed,   // [DoNotDisturb] BugOSAllowCalls=true (game mode), and not while the screen is shared
-    Always,             // a BugOS notice that reveals nothing private: also while the screen is shared
+    WhenCallsAllowed,      // callsAllowed() (game mode's BugOSAllowCalls, else BugOSPriorityCalls), not while shared
+    WhenRemindersAllowed,  // BugOSPriorityReminders (on by default), not while the screen is shared
+    Always,                // a BugOS notice that reveals nothing private: also while the screen is shared
 };
 struct Doorlaat {
     const char *category;
@@ -86,8 +87,23 @@ struct Doorlaat {
 };
 const Doorlaat DND_ALLOW[] = {
     {"call.incoming", Pass::WhenCallsAllowed},
+    {"alarm.ringing", Pass::WhenRemindersAllowed},
     {"x-bugos.capture", Pass::Always},
 };
+
+// Apps that ring with an ordinary notification (no 'call.incoming' category): their desktop entry, and the app name
+// they give. Discord from Flathub is com.discordapp.Discord; the distribution packages are discord, discord-canary
+// and discord-ptb.
+const char *const CALL_APPS[] = {"com.discordapp.Discord", "com.discordapp.DiscordCanary", "discord", "discord-canary",
+                                 "discord-ptb"};
+const char *const CALL_APP_NAMES[] = {"discord", "discord canary", "discord ptb"};
+// What such an app's ringing call says, in its title or text (lower case). Discord: "Incoming Call", "<name> is
+// calling you", "<name> started a call."; also Dutch.
+const char *const CALL_WORDS[] = {"incoming call", "incoming video call", "is calling", "calling you", "started a call",
+                                  "inkomend gesprek", "inkomende oproep", "belt je", "belt jou", "is aan het bellen",
+                                  "startte een gesprek"};
+// Calendar reminder services (x-kde-appname) whose reminders carry no category.
+const char *const REMINDER_SERVICES[] = {"kalendarac", "korgac"};
 
 const Dienst *zoekDienst(const QString &dienst, const QString &appNaam)
 {
@@ -157,7 +173,53 @@ bool isIncomingCall(const QString &category)
 
 bool callsAllowed(const QList<KdeBestand::Inhoud> &lagen)
 {
-    return alsWaar(KdeBestand::waarde(lagen, QStringLiteral("DoNotDisturb"), QStringLiteral("BugOSAllowCalls")), false);
+    const QString gameMode = KdeBestand::waarde(lagen, QStringLiteral("DoNotDisturb"), QStringLiteral("BugOSAllowCalls"));
+    if (!gameMode.trimmed().isEmpty())
+        return alsWaar(gameMode, false);
+    return alsWaar(KdeBestand::waarde(lagen, QStringLiteral("DoNotDisturb"), QStringLiteral("BugOSPriorityCalls")), true);
+}
+
+bool remindersAllowed(const QList<KdeBestand::Inhoud> &lagen)
+{
+    return alsWaar(KdeBestand::waarde(lagen, QStringLiteral("DoNotDisturb"), QStringLiteral("BugOSPriorityReminders")),
+                   true);
+}
+
+bool isCallApp(const QString &appId, const QString &appName)
+{
+    const QString id = KdeBestand::kaleId(appId);
+    for (const char *app : CALL_APPS) {
+        if (id.compare(QLatin1String(app), Qt::CaseInsensitive) == 0)
+            return true;
+    }
+    const QString naam = appName.trimmed().toLower();
+    for (const char *name : CALL_APP_NAMES) {
+        if (naam == QLatin1String(name))
+            return true;
+    }
+    return false;
+}
+
+QString effectiveCategory(const QString &category, const QString &appId, const QString &dienst, const QString &appName,
+                          const QString &summary, const QString &body)
+{
+    const QString c = category.trimmed();
+    if (!c.isEmpty() && c != QLatin1String("im") && c != QLatin1String("im.received"))
+        return c;
+    if (isCallApp(appId, appName)) {
+        const QString tekst = (summary + QLatin1Char('\n') + body).toLower();
+        for (const char *word : CALL_WORDS) {
+            if (tekst.contains(QLatin1String(word)))
+                return QStringLiteral("call.incoming");
+        }
+    }
+    if (c.isEmpty()) {
+        for (const char *service : REMINDER_SERVICES) {
+            if (dienst == QLatin1String(service))
+                return QStringLiteral("alarm.ringing");
+        }
+    }
+    return c;
 }
 
 bool quietWhenFullscreen(const QList<KdeBestand::Inhoud> &lagen)
@@ -178,6 +240,8 @@ bool passesDoNotDisturb(const QString &category, const QList<KdeBestand::Inhoud>
             return true;
         case Pass::WhenCallsAllowed:
             return !screenShared && callsAllowed(lagen);
+        case Pass::WhenRemindersAllowed:
+            return !screenShared && remindersAllowed(lagen);
         }
     }
     return false;

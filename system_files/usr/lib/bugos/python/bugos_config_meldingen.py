@@ -478,6 +478,66 @@ def zet_app_meldingen(app: str, aan: bool) -> bool:
     return _c.kde_schrijf("plasmanotifyrc", ["Applications", app], "ShowPopups", None if aan else "false")
 
 
+# ---------------------------------------------------------------- priority notifications ---
+# What still shows while do not disturb is on, as Windows' "Set priority notifications": calls, reminders and chosen
+# apps. The BugOS shell reads these (shell/src/meldingregels.cpp): [DoNotDisturb] BugOSPriorityCalls and
+# BugOSPriorityReminders (both on unless set to false, Windows' defaults), and per app Plasma's own
+# [Applications][<app>] ShowPopupsInDndMode=true. While game mode is on, its 'Let calls through' (BugOSAllowCalls)
+# decides about calls instead.
+
+def priority_calls() -> bool:
+    if _c.VOORBEELD:
+        return bool(_c._VB.get("priority_calls", True))
+    return _c.kde_lees("plasmanotifyrc", "DoNotDisturb", "BugOSPriorityCalls", "true") != "false"
+
+
+def set_priority_calls(on: bool) -> bool:
+    if _c.VOORBEELD:
+        _c._VB["priority_calls"] = on
+        return True
+    return _c.kde_schrijf("plasmanotifyrc", "DoNotDisturb", "BugOSPriorityCalls", None if on else "false")
+
+
+def priority_reminders() -> bool:
+    if _c.VOORBEELD:
+        return bool(_c._VB.get("priority_reminders", True))
+    return _c.kde_lees("plasmanotifyrc", "DoNotDisturb", "BugOSPriorityReminders", "true") != "false"
+
+
+def set_priority_reminders(on: bool) -> bool:
+    if _c.VOORBEELD:
+        _c._VB["priority_reminders"] = on
+        return True
+    return _c.kde_schrijf("plasmanotifyrc", "DoNotDisturb", "BugOSPriorityReminders", None if on else "false")
+
+
+def priority_apps(apps: list[tuple[str, str, bool]] | None = None) -> list[tuple[str, str]]:
+    """[(app, name)] of the apps that may show while do not disturb is on, of the apps that ever sent a notification
+    (app_meldingen)."""
+    if _c.VOORBEELD:
+        chosen = _c._VB.setdefault("priority_apps", ["org.telegram.desktop"])
+        return [(a, n) for a, n, _on in (apps if apps is not None else app_meldingen()) if a in chosen]
+    out = []
+    for app, name, _on in apps if apps is not None else app_meldingen():
+        if _c.kde_lees_groepen("plasmanotifyrc", ["Applications", app], "ShowPopupsInDndMode", "false") == "true":
+            out.append((app, name))
+    return out
+
+
+def set_priority_app(app: str, on: bool) -> bool:
+    """Let this app's popups through do not disturb (Plasma's ShowPopupsInDndMode), or not."""
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", app) or app.startswith(("bugos", "org.bugos")):
+        return False
+    if _c.VOORBEELD:
+        chosen = _c._VB.setdefault("priority_apps", ["org.telegram.desktop"])
+        if on and app not in chosen:
+            chosen.append(app)
+        elif not on and app in chosen:
+            chosen.remove(app)
+        return True
+    return _c.kde_schrijf("plasmanotifyrc", ["Applications", app], "ShowPopupsInDndMode", "true" if on else None)
+
+
 # ================================================================ printers ===
 # Alles gaat via de gewone CUPS-programma's (lpstat, lpadmin, lpoptions, cancel). Wie in de groep wheel zit, is voor
 # CUPS beheerder over de eigen socket (cups-files.conf: SystemGroup sys root wheel, PeerCred on): zonder wachtwoord.

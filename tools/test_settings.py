@@ -999,6 +999,75 @@ finally:
     os.environ.pop("BUGOS_SCHIL", None)
     bi.VOORBEELD = _vb_tb
 
+# Priority notifications (Notifications page, like Windows' "Set priority notifications"): calls (Discord's too) and
+# reminders on by default, and apps you choose, each saved where the shell reads it.
+import bugos_settings_meldingen as _sm  # noqa: E402
+
+def _settle_chain() -> None:
+    """Background work whose answer starts more background work: wait for all of it."""
+    for _ in range(4):
+        _klaar_werk()
+
+
+venster.ga_naar("meldingen")
+_settle_chain()
+_mp = venster.paginas["meldingen"]
+klopt(_mp.calls.isChecked() and _mp.reminders.isChecked() and _mp.calls_row.titel.text() == "Inkomende gesprekken"
+      and "Discord" in _mp.calls_row.uitleg.text(),
+      "priority: calls (Discord too) and reminders are on by default")
+klopt(list(_mp.priority_app_rows) == ["org.telegram.desktop"],
+      f"priority: the chosen apps are listed ({list(_mp.priority_app_rows)})")
+_mp.calls.click()
+_settle_chain()
+klopt(bi._VB.get("priority_calls") is False, "priority: calls off is saved")
+_mp.calls.click()
+_settle_chain()
+
+
+class _KiesApp:
+    def __init__(self, _ouder, _titel, items, *_a, **_k):
+        _KiesApp.items = items
+        self.gekozen = items[0][0] if items else None
+
+    def exec(self) -> bool:
+        return True
+
+
+_old_choose = _sm.KiesDialoog
+_sm.KiesDialoog = _KiesApp
+_mp.add_app_button.click()
+_settle_chain()
+_sm.KiesDialoog = _old_choose
+klopt([a for a, _n in _KiesApp.items] == ["firefox", "org.mozilla.thunderbird"]
+      and set(_mp.priority_app_rows) == {"org.telegram.desktop", "firefox"},
+      "priority: 'Add apps' offers only apps not in the list yet, and adds the chosen one")
+_row, _line = _mp.priority_app_rows["firefox"]
+_row.rechts.click()
+_settle_chain()
+klopt(set(_mp.priority_app_rows) == {"org.telegram.desktop"} and bi._VB["priority_apps"] == ["org.telegram.desktop"],
+      "priority: 'Remove' takes an app off again")
+# Outside the preview: the keys the shell reads (plasmanotifyrc), through kwriteconfig6.
+_old_pr = (bi.VOORBEELD, bi.draai, bi.kde_lees_groepen)
+_written: list = []
+bi.VOORBEELD = False
+bi.draai = lambda *cmd, **kw: (_written.append(cmd), (0, ""))[1]
+bi.kde_lees_groepen = lambda f, groups, key, default="": \
+    "true" if (f, groups[-1], key) == ("plasmanotifyrc", "com.discordapp.Discord", "ShowPopupsInDndMode") else default
+try:
+    bi.set_priority_calls(False)
+    bi.set_priority_reminders(True)
+    bi.set_priority_app("com.discordapp.Discord", True)
+    _chosen = bi.priority_apps([("com.discordapp.Discord", "Discord", True), ("firefox", "Firefox", True)])
+    _refused = bi.set_priority_app("--delete", True)
+finally:
+    bi.VOORBEELD, bi.draai, bi.kde_lees_groepen = _old_pr
+klopt(any(c[-3:] == ("BugOSPriorityCalls", "--notify", "false") for c in _written)
+      and any("BugOSPriorityReminders" in c and "--delete" in c for c in _written)
+      and any(c[-3:] == ("ShowPopupsInDndMode", "--notify", "true") and "com.discordapp.Discord" in c
+              for c in _written)
+      and _chosen == [("com.discordapp.Discord", "Discord")] and not _refused,
+      f"priority: [DoNotDisturb] BugOSPriorityCalls/Reminders and ShowPopupsInDndMode per app ({_written[:3]})")
+
 from bugos_settings_onderdelen import tegelijk as _tegelijk  # noqa: E402
 
 _begin01 = _tijd.perf_counter()

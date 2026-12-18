@@ -439,11 +439,72 @@ int main(int argc, char *argv[])
     const uint nietDnd = notify(QStringLiteral("Ander"), QString(), QStringLiteral("Mag niet"), QString(), {});
     klopt(!kaartje(meldingen, dnd).isEmpty() && kaartje(meldingen, nietDnd).isEmpty(),
           "niet storen: geen kaartjes, behalve van een app die het mag (ShowPopupsInDndMode, /etc/xdg)");
-    // Game mode: do not disturb lets an incoming call through (BugOSAllowCalls), and only an incoming call.
+    // Priority notifications (Settings > Notifications): incoming calls show through do not disturb by default
+    // (BugOSPriorityCalls, Windows' "Show incoming calls"); turned off, they are quiet too.
     const QVariantMap callHints{{QStringLiteral("category"), QStringLiteral("call.incoming")}};
     const uint callWithoutGameMode = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna calls"), QString(), callHints);
-    klopt(kaartje(meldingen, callWithoutGameMode).isEmpty(),
-          "do not disturb (not from game mode): an incoming call is quiet too, as before");
+    klopt(!kaartje(meldingen, callWithoutGameMode).isEmpty(),
+          "do not disturb: an incoming call shows (priority notifications: calls are on by default)");
+    meldingen.trekIn(callWithoutGameMode);
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\nBugOSPriorityCalls=false\n");
+    const uint callPriorityOff = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna calls"), QString(), callHints);
+    klopt(kaartje(meldingen, callPriorityOff).isEmpty(),
+          "do not disturb with priority calls off (BugOSPriorityCalls=false): an incoming call is quiet");
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\nBugOSAllowCalls=false\n");
+    const uint callGameModeOff = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna calls"), QString(), callHints);
+    klopt(kaartje(meldingen, callGameModeOff).isEmpty(),
+          "game mode with 'Let calls through' off (BugOSAllowCalls=false): its choice wins over the priority default");
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\n");
+
+    // Discord: its ringing call is an ordinary notification (no category). From Discord (desktop entry, the app name,
+    // or the portal) and saying it rings, it counts as an incoming call; a Discord message does not, and another
+    // app's text about a call does not either.
+    const uint discordCall = notify(QStringLiteral("Discord"), QString(), QStringLiteral("Anna"), QStringLiteral("Incoming Call"),
+                                    {{QStringLiteral("desktop-entry"), QStringLiteral("com.discordapp.Discord")}});
+    const uint discordByName = notify(QStringLiteral("Discord"), QString(), QStringLiteral("Bram is calling you"), QString(), {});
+    const uint discordMessage = notify(QStringLiteral("Discord"), QString(), QStringLiteral("Anna"), QStringLiteral("gg wp"),
+                                       {{QStringLiteral("desktop-entry"), QStringLiteral("com.discordapp.Discord")}});
+    const uint otherCallText = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Incoming call"), QString(), {});
+    klopt(!kaartje(meldingen, discordCall).isEmpty() && !kaartje(meldingen, discordByName).isEmpty(),
+          "do not disturb: Discord's ringing call shows (desktop entry com.discordapp.Discord, or the name Discord)");
+    klopt(kaartje(meldingen, discordMessage).isEmpty() && kaartje(meldingen, otherCallText).isEmpty(),
+          "do not disturb: a Discord message, and another app's text about a call, stay quiet");
+    meldingen.trekIn(discordCall);
+    meldingen.trekIn(discordByName);
+    roep(appBus, PORTAAL, PORTAAL_PAD, PORTAAL_IF, QStringLiteral("AddNotification"),
+         {QStringLiteral("com.discordapp.Discord"), QStringLiteral("ring"),
+          QVariantMap{{QStringLiteral("title"), QStringLiteral("Incoming Call")},
+                      {QStringLiteral("body"), QStringLiteral("Cas")}}});
+    klopt(kaartje(meldingen, laatsteId(meldingen)).value(QStringLiteral("kop")).toString() == QLatin1String("Incoming Call"),
+          "do not disturb: Discord's ringing call through the portal (Flatpak) shows too");
+    meldingen.trekIn(laatsteId(meldingen));
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\nBugOSPriorityCalls=false\n");
+    const uint discordOff = notify(QStringLiteral("Discord"), QString(), QStringLiteral("Anna"), QStringLiteral("Incoming Call"),
+                                   {{QStringLiteral("desktop-entry"), QStringLiteral("com.discordapp.Discord")}});
+    klopt(kaartje(meldingen, discordOff).isEmpty(), "priority calls off: Discord's ringing call is quiet too");
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"),
+            "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\nBugOSAllowCalls=true\nBugOSPriorityCalls=false\n");
+    const uint discordGameMode = notify(QStringLiteral("Discord"), QString(), QStringLiteral("Anna"), QStringLiteral("Incoming Call"),
+                                        {{QStringLiteral("desktop-entry"), QStringLiteral("discord")}});
+    klopt(!kaartje(meldingen, discordGameMode).isEmpty(),
+          "game mode's 'Let calls through' (BugOSAllowCalls=true) lets Discord's call through, whatever the priority list");
+    meldingen.trekIn(discordGameMode);
+
+    // Reminders: 'alarm.ringing', and KDE's calendar reminder service without a category, show by default.
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\n");
+    const uint reminder = notify(QStringLiteral("Calendar"), QString(), QStringLiteral("Dentist"), QString(),
+                                 {{QStringLiteral("category"), QStringLiteral("alarm.ringing")}});
+    const uint kdeReminder = notify(QStringLiteral("Reminders"), QString(), QStringLiteral("Meeting"), QString(),
+                                    {{QStringLiteral("x-kde-appname"), QStringLiteral("kalendarac")}});
+    klopt(!kaartje(meldingen, reminder).isEmpty() && !kaartje(meldingen, kdeReminder).isEmpty(),
+          "do not disturb: reminders show (priority notifications: reminders are on by default)");
+    meldingen.trekIn(reminder);
+    meldingen.trekIn(kdeReminder);
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\nBugOSPriorityReminders=false\n");
+    const uint reminderOff = notify(QStringLiteral("Calendar"), QString(), QStringLiteral("Dentist"), QString(),
+                                    {{QStringLiteral("category"), QStringLiteral("alarm.ringing")}});
+    klopt(kaartje(meldingen, reminderOff).isEmpty(), "priority reminders off (BugOSPriorityReminders=false): quiet");
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\n");
     // Captures: "Clip saved" (category x-bugos.capture) is on the same allow-list and always shows.
     const QVariantMap captureHints{{QStringLiteral("category"), QStringLiteral("x-bugos.capture")},
                                    {QStringLiteral("desktop-entry"), QStringLiteral("bugos-captures")},
@@ -537,6 +598,8 @@ int main(int argc, char *argv[])
                                      {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.Dnd")}});
     const uint clipInGame = notify(QStringLiteral("Captures"), QString(), QStringLiteral("Clip saved"), QString(),
                                    {{QStringLiteral("category"), QStringLiteral("x-bugos.capture")}});
+    // Priority notifications > Incoming calls off: a call waits like the rest (on, it would show: the same rule set).
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nBugOSPriorityCalls=false\n");
     const uint callInGame = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna calls"), QString(), callHints);
     klopt(kaartje(meldingen, inGame).isEmpty() && !kaartje(meldingen, inGame, true).isEmpty(),
           "fullscreen: no popup for an ordinary notification, it is in the notification center");
@@ -544,7 +607,7 @@ int main(int argc, char *argv[])
               && !kaartje(meldingen, clipInGame).isEmpty(),
           "fullscreen: the do not disturb rules apply: urgent, an app allowed in do not disturb and 'Clip saved' show");
     klopt(kaartje(meldingen, callInGame).isEmpty(),
-          "fullscreen: an incoming call is quiet without game mode's 'Let calls through'");
+          "fullscreen: an incoming call is quiet with priority calls off and no game mode");
     // Game mode on (do not disturb with BugOSAllowCalls) over the fullscreen game: the same rule set, calls show.
     schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\nBugOSAllowCalls=true\n");
     const uint callGameMode = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Bram calls"), QString(), callHints);

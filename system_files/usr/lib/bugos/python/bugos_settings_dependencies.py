@@ -35,6 +35,13 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
   * Captures 'When: In game mode': the replay buffer runs only while game mode is on (bugos_captures.should_replay).
   * Performance overlay: visible while game mode is on; the shortcut shows it at any time.
   * HDR in games (PROTON_ENABLE_WAYLAND): Proton only gets HDR from a screen that has HDR on (Display).
+  * HDR per game (Recent games, bugos-game-watch): a game set to HDR On or Off switches Display's HDR (kscreen-doctor
+    hdrAndWcg) when it starts and puts it back when it ends; HDR Off means no HDR for that game whatever HDR in games
+    says, and HDR On still needs HDR in games for a Proton game to send HDR.
+  * Turn on with games: off, a game set to Automatic does not turn game mode on (only Always on does).
+  * Priority notifications (bugos-shell, meldingregels.cpp): calls ([DoNotDisturb] BugOSPriorityCalls, Discord's
+    call notifications included), reminders (BugOSPriorityReminders) and chosen apps (Plasma's ShowPopupsInDndMode)
+    still show while do not disturb is on. While game mode is on, its own BugOSAllowCalls decides about calls.
   * True black: only in dark (bugos-theme BugOSBlack); the new desktop's taskbar is then solid #000000 whatever its
     background choice (Paneel.qml glas).
   * Light mode (bugos-light-mode) sets kdeglobals AnimationDurationFactor to 0 and restores the old value when it
@@ -121,6 +128,29 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: f["dnd"],
         lambda f: t("{link} staat aan: meldingen zijn overal stil.", "{link} is on: notifications are quiet everywhere."),
         ("dnd",), disables=True),
+    # Priority notifications (the shell's do not disturb allow-list, meldingregels.cpp) only matter while do not
+    # disturb is on; while it is on, they still show.
+    Dependency(
+        "notifications-priority-dnd", "meldingen", "section-priority-notifications", "meldingen", "do-not-disturb",
+        ("Niet storen", "Do not disturb"),
+        "Do not disturb is off (every notification shows; the priority list is what still shows while it is on)",
+        lambda f: not f["dnd"],
+        lambda f: t("Geldt als {link} aan staat.", "Applies while {link} is on."), ("dnd",)),
+    Dependency(
+        "notifications-dnd-priority", "meldingen", "do-not-disturb", "meldingen", "section-priority-notifications",
+        ("Prioriteitsmeldingen", "Priority notifications"),
+        "Do not disturb is on and calls, reminders or chosen apps still get through",
+        lambda f: f["dnd"] and f["priority_any"],
+        lambda f: t("{link} komen nog door.", "{link} still show."), ("dnd", "priority_any")),
+    # Game mode writes [DoNotDisturb] BugOSAllowCalls from its own 'Let calls through' while it is on; the shell reads
+    # that key before BugOSPriorityCalls.
+    Dependency(
+        "notifications-calls-game-mode", "meldingen", "incoming-calls", "spelen", "let-calls-through",
+        ("Gesprekken komen door", "Let calls through"),
+        "game mode is on (its own 'Let calls through' decides about calls until it is off)",
+        lambda f: f["game_mode"],
+        lambda f: t("Terwijl game-modus aan staat, beslist {link}.", "While game mode is on, {link} decides."),
+        ("game_mode",)),
     # ---------------------------------------------------------------------------------- game mode wins ---
     _game_mode_entry(
         "display-night-light-game-mode", "scherm", "night-light", "Night light on while game mode is on",
@@ -169,6 +199,39 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: f["hdr_games_offered"] and not f["display_hdr"],
         lambda f: t("Werkt alleen als {link} aan staat bij Scherm.", "Only works while {link} is on in Display."),
         ("hdr_games_offered", "display_hdr")),
+    # A game's own HDR setting (Recent games, bugos-game-watch) switches the screens' HDR while it runs, through the
+    # same kscreen-doctor steps as Display; Proton only outputs HDR with HDR in games (PROTON_ENABLE_WAYLAND) on.
+    Dependency(
+        "display-hdr-game-profiles", "scherm", "hdr", "spelen", "section-recent-games", ("Recente games", "Recent games"),
+        "a game in Recent games has HDR set to On or Off of its own (it switches HDR here while it runs)",
+        lambda f: f["game_hdr_on"] + f["game_hdr_off"] > 0,
+        lambda f: t("Verandert terwijl een game met een eigen HDR-instelling draait ({link}).",
+                    "Changes while a game with its own HDR setting runs ({link})."),
+        ("game_hdr_on", "game_hdr_off")),
+    Dependency(
+        "gaming-hdr-games-game-off", "spelen", "hdr-in-games", "spelen", "section-recent-games",
+        ("Recente games", "Recent games"),
+        "a game in Recent games has HDR set to Off (HDR is off on the screen while it runs)",
+        lambda f: f["hdr_games_offered"] and f["game_hdr_off"] > 0,
+        lambda f: t("Uit voor games met HDR op Uit in {link}.", "Off for games set to HDR Off in {link}."),
+        ("hdr_games_offered", "game_hdr_off")),
+    Dependency(
+        "gaming-game-hdr-proton", "spelen", "section-recent-games", "spelen", "hdr-in-games",
+        ("HDR voor games", "HDR in games"),
+        "a game has HDR set to On while HDR in games is off (Proton then sends no HDR, even on an HDR screen)",
+        lambda f: f["game_hdr_on"] > 0 and f["hdr_games_offered"] and not f["hdr_games"],
+        lambda f: t("Windows-games gebruiken alleen HDR als {link} aan staat.",
+                    "Windows games only use HDR while {link} is on."),
+        ("game_hdr_on", "hdr_games_offered", "hdr_games")),
+    # 'Automatic' follows 'Turn on with games': off, only games set to Always on turn game mode on.
+    Dependency(
+        "gaming-recent-games-auto", "spelen", "section-recent-games", "spelen", "turn-on-with-games",
+        ("Aan met games", "Turn on with games"),
+        "Turn on with games is off (games set to Automatic leave game mode alone)",
+        lambda f: not f["games_auto"],
+        lambda f: t("{link} staat uit: alleen games op Altijd aan zetten game-modus aan.",
+                    "{link} is off: only games set to Always on turn on game mode."),
+        ("games_auto",)),
     # ----------------------------------------------------------------------------------- appearance, bar ---
     Dependency(
         "appearance-theme-contrast", "uiterlijk", "section-theme", "contrast", "section-contrast-theme",
@@ -343,7 +406,31 @@ def read_light_mode() -> bool:
     return (config_dir() / "lichte-stand").exists()
 
 
+def _game_profiles() -> dict:
+    import bugos_game_profiles
+    return bugos_game_profiles.load()
+
+
+def read_game_hdr_on() -> int:
+    """How many games in Recent games have HDR set to On of their own (~/.config/bugos/game-profiles.json)."""
+    import bugos_game_profiles
+    return bugos_game_profiles.hdr_overrides(_game_profiles())["on"]
+
+
+def read_game_hdr_off() -> int:
+    import bugos_game_profiles
+    return bugos_game_profiles.hdr_overrides(_game_profiles())["off"]
+
+
+def read_games_auto() -> bool:
+    """'Turn on with games' (Gaming): on unless turned off."""
+    return bool(_game_profiles().get("auto", True))
+
+
 READERS: dict[str, Callable[[], object]] = {
+    "game_hdr_on": read_game_hdr_on,
+    "game_hdr_off": read_game_hdr_off,
+    "games_auto": read_games_auto,
     "game_mode": read_game_mode,
     "dark": read_dark,
     "true_black": read_true_black,

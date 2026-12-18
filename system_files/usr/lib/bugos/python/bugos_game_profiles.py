@@ -1,0 +1,669 @@
+"""Game profiles: game mode and HDR per game, and finding the games that run now. No Qt, no GLib: unit-tested in
+tools/test_game_profiles.py with a fake /proc and a fake kscreen-doctor.
+
+Used by two programs:
+
+- /usr/libexec/bugos-game-watch (bugos-game-watch.service, a user service): sees a game start and end, turns game
+  mode on and off for it (bugos-game-mode aan|uit) and switches HDR for a game that has its own HDR setting.
+- Settings > Apps and gaming > Gaming (bugos_settings_systeem.SpelenPagina): 'Turn on with games' and the 'Recent
+  games' list, where each game has Game mode (Automatic, Always on, Off) and HDR (Default, On, Off).
+
+How a game is found (the variables the launchers put in a game's environment; checked against their sources,
+2026-12):
+
+- Steam: every process of a game has SteamAppId (or SteamGameId, also for a non-Steam shortcut). Its name is in the
+  library's steamapps/appmanifest_<id>.acf. Steam's own tools (the Steam Linux Runtime, Proton, the Steamworks
+  redistributables) carry their own id while they run; those are not games (STEAM_TOOLS). Newer Steam clients also run
+  a game in a systemd scope of its own, app-steam-app<id>-<n>.scope: that unit appearing wakes the watcher at once.
+- Heroic (src/backend/launcher.ts, setupWrapperEnvVars): HEROIC_APP_NAME and HEROIC_APP_SOURCE.
+- Lutris (lutris/game.py): GAME_NAME, with LUTRIS_GAME_UUID for the launch.
+- umu-launcher (umu-run): GAMEID, unless it is the generic 'umu-0'.
+- Feral's gamemoded: a client that registers (GameRegistered on com.feralinteractive.GameMode) counts as a game too.
+
+Only processes of this account are read (/proc/<pid>/environ of our own uid), each once while it lives.
+
+Files (all in ~/.config/bugos):
+  game-profiles.json   {"auto": true, "games": {"steam:394360": {"name", "source", "last", "game_mode", "hdr"}}}
+  game-session.json    what the watcher changed for the games that run now (game mode, the screens' HDR before), so
+                       a restart of the watcher, or the next sign-in, can put it back.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import bugos_config as _c
+
+GAME_MODE_CHOICES = ("auto", "on", "off")
+HDR_CHOICES = ("default", "on", "off")
+RECENT = 8                 # games in the Recent games list
+KEEP = 40                  # games remembered at most (the oldest without a choice of their own go first)
+# Seconds a game may be gone before it counts as ended (a launcher that restarts the game). Tests: BUGOS_GAME_GRACE.
+ENDING_GRACE = float(os.environ.get("BUGOS_GAME_GRACE", "8"))
+
+# Steam app ids that are tools, not games: Steam Linux Runtime 1.0/2.0/3.0, Steamworks Common Redistributables and
+# the Proton versions (Experimental, Hotfix, 5.0 to 10.0).
+STEAM_TOOLS = frozenset({
+    "1070560", "1391110", "1628350", "228980", "1493710", "2180100", "1245040", "1420170", "1580130", "1887720",
+    "2348590", "2805730", "3658110", "961940", "1054830", "1113280", "858280", "930400", "996510",
+})
+# Programs that start games: while one runs, the watcher looks a little more often.
+LAUNCHERS = frozenset({"steam", "steamwebhelper", "heroic", "lutris", "legendary", "umu-run", "gogdl", "nile"})
+# Wrappers around a game: never its name (a Steam shortcut has no manifest, so its name comes from its program).
+WRAPPERS = frozenset({
+    "reaper", "pressure-vessel", "pv-adverb", "pv-bwrap", "srt-bwrap", "bwrap", "steam-launch-wr", "steam-runtime-l",
+    "python3", "python", "sh", "bash", "wine", "wine64", "wineserver", "wine-preloader", "wine64-preloader",
+    "proton", "umu-run", "gamemoderun", "gamescope", "mangohud", "explorer.exe", "services.exe", "winedevice.exe",
+    "plugplay.exe", "svchost.exe", "rpcss.exe", "tabtip.exe", "conhost.exe", "start.exe", "steam.exe",
+    "steamwebhelper", "steamerrorrepo", "steam", "fossilize_repla", "xdg-dbus-proxy",
+})
+
+
+def config_dir() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos"
+
+
+def profiles_file() -> Path:
+    return config_dir() / "game-profiles.json"
+
+
+def session_file() -> Path:
+    return config_dir() / "game-session.json"
+
+
+def log(line: str) -> None:
+    """One line for the journal (the watcher's stderr: journalctl --user -u bugos-game-watch). BUGOS_GAMES_LOG: also to
+    this file (tests)."""
+    print(line, file=sys.stderr, flush=True)
+    extra = os.environ.get("BUGOS_GAMES_LOG")
+    if extra:
+        try:
+            with open(extra, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+
+
+# ------------------------------------------------------------------------------------------------- profiles ---
+
+def _preview_profiles() -> dict:
+    """Preview mode (BUGOS_INSTELLINGEN_VOORBEELD): three games, as Settings shows them on a gaming PC."""
+    now = time.time()
+    return _c._VB.setdefault("game_profiles", {"auto": True, "games": {
+        "steam:394360": {"name": "Hearts of Iron IV", "source": "steam", "last": now - 3600,
+                         "game_mode": "auto", "hdr": "default"},
+        "steam:1091420": {"name": "Cyberpunk 2077", "source": "steam", "last": now - 86400,
+                          "game_mode": "on", "hdr": "default"},
+        "steam:1086940": {"name": "Baldur's Gate 3", "source": "steam", "last": now - 3 * 86400,
+                          "game_mode": "auto", "hdr": "default"},
+    }})
+
+
+def _clean(data) -> dict:
+    """A profiles document as we can use it: odd values become the defaults, odd entries go."""
+    out = {"auto": True, "games": {}}
+    if not isinstance(data, dict):
+        return out
+    out["auto"] = data.get("auto", True) is not False
+    games = data.get("games")
+    if isinstance(games, dict):
+        for key, g in games.items():
+            if not isinstance(key, str) or not valid_key(key) or not isinstance(g, dict):
+                continue
+            last = g.get("last")
+            out["games"][key] = {
+                "name": str(g.get("name") or key)[:120],
+                "source": str(g.get("source") or key.split(":", 1)[0])[:20],
+                "last": float(last) if isinstance(last, (int, float)) and not isinstance(last, bool) else 0.0,
+                "game_mode": g.get("game_mode") if g.get("game_mode") in GAME_MODE_CHOICES else "auto",
+                "hdr": g.get("hdr") if g.get("hdr") in HDR_CHOICES else "default",
+            }
+    return out
+
+
+_KEY = re.compile(r"(steam|heroic|lutris|umu|app):[^\s/]{1,200}")
+
+
+def valid_key(key: str) -> bool:
+    return bool(_KEY.fullmatch(key))
+
+
+def load(path: Path | None = None) -> dict:
+    if _c.VOORBEELD and path is None:
+        return _clean(_preview_profiles())
+    try:
+        data = json.loads((path or profiles_file()).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    return _clean(data)
+
+
+def save(data: dict, path: Path | None = None) -> bool:
+    data = _clean(data)
+    games = data["games"]
+    if len(games) > KEEP:
+        # The oldest go first, but a game with a choice of its own is kept as long as there is room.
+        order = sorted(games, key=lambda k: (games[k]["game_mode"] != "auto" or games[k]["hdr"] != "default",
+                                             games[k]["last"]))
+        for key in order[:len(games) - KEEP]:
+            del games[key]
+    if _c.VOORBEELD and path is None:
+        _c._VB["game_profiles"] = data
+        return True
+    path = path or profiles_file()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".new")
+        tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        return False
+    return True
+
+
+def profile(data: dict, key: str) -> dict:
+    """The choices for one game (the defaults for a game we do not know yet)."""
+    g = data.get("games", {}).get(key) or {}
+    return {"game_mode": g.get("game_mode", "auto"), "hdr": g.get("hdr", "default")}
+
+
+def set_choice(key: str, game_mode: str | None = None, hdr: str | None = None, path: Path | None = None) -> bool:
+    """Settings: a game's own choice. True when it is saved."""
+    if not valid_key(key) or (game_mode is not None and game_mode not in GAME_MODE_CHOICES) or \
+            (hdr is not None and hdr not in HDR_CHOICES):
+        return False
+    data = load(path)
+    g = data["games"].get(key)
+    if g is None:
+        return False
+    if game_mode is not None:
+        g["game_mode"] = game_mode
+    if hdr is not None:
+        g["hdr"] = hdr
+    return save(data, path)
+
+
+def set_auto(on: bool, path: Path | None = None) -> bool:
+    """Settings: 'Turn on with games'."""
+    data = load(path)
+    data["auto"] = bool(on)
+    return save(data, path)
+
+
+def remember(key: str, name: str, source: str, when: float, path: Path | None = None) -> dict:
+    """The watcher: this game was just played (keeps its choices)."""
+    data = load(path)
+    g = data["games"].setdefault(key, {"game_mode": "auto", "hdr": "default"})
+    g.update(name=name or g.get("name") or key, source=source, last=when)
+    save(data, path)
+    return data
+
+
+def recent(data: dict, n: int = RECENT) -> list[tuple[str, dict]]:
+    games = data.get("games", {})
+    return sorted(games.items(), key=lambda kv: -kv[1].get("last", 0))[:n]
+
+
+def hdr_overrides(data: dict) -> dict[str, int]:
+    """How many games have HDR set to On and to Off of their own (Settings' dependency lines)."""
+    counts = {"on": 0, "off": 0}
+    for g in data.get("games", {}).values():
+        if g.get("hdr") in counts:
+            counts[g["hdr"]] += 1
+    return counts
+
+
+def wants_game_mode(data: dict, key: str) -> bool:
+    """Should this game turn game mode on? Always on: yes; Off: no; Automatic: when 'Turn on with games' is on."""
+    choice = profile(data, key)["game_mode"]
+    return choice == "on" or (choice == "auto" and data.get("auto", True))
+
+
+# --------------------------------------------------------------------------------------------- finding games ---
+
+@dataclass
+class Game:
+    key: str
+    name: str
+    source: str
+    pids: set[int] = field(default_factory=set)
+
+
+def _digits(value: str | None) -> str:
+    value = (value or "").strip()
+    return value if value.isdigit() and value.strip("0") else ""
+
+
+def game_from_env(env: dict[str, str]) -> tuple[str, str, str] | None:
+    """(key, source, name or '') of the game this environment belongs to, or None for a program that is no game."""
+    app = _digits(env.get("SteamAppId"))
+    if app and len(app) > 10:
+        app = ""        # a shortcut's 64-bit id in SteamAppId: use SteamGameId below
+    app = app or _digits(env.get("SteamGameId"))
+    if app:
+        if app in STEAM_TOOLS:
+            return None
+        return f"steam:{app}", "steam", ""
+    heroic = (env.get("HEROIC_APP_NAME") or "").strip()
+    if heroic:
+        store = (env.get("HEROIC_APP_SOURCE") or env.get("HEROIC_APP_RUNNER") or "heroic").strip()
+        return f"heroic:{_slug(store)}:{_slug(heroic)}", "heroic", ""
+    if env.get("LUTRIS_GAME_UUID") and (env.get("GAME_NAME") or "").strip():
+        name = env["GAME_NAME"].strip()
+        return f"lutris:{_slug(name)}", "lutris", name
+    umu = (env.get("GAMEID") or "").strip()
+    if umu and umu.lower() not in ("0", "umu-0", "none", "default"):
+        return f"umu:{_slug(umu)}", "umu", ""
+    return None
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", text.strip())[:80].strip("-") or "game"
+
+
+def read_environ(path: Path) -> dict[str, str] | None:
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    env: dict[str, str] = {}
+    for item in raw.split(b"\0"):
+        key, eq, value = item.partition(b"=")
+        if eq and key in (b"SteamAppId", b"SteamGameId", b"HEROIC_APP_NAME", b"HEROIC_APP_SOURCE",
+                          b"HEROIC_APP_RUNNER", b"LUTRIS_GAME_UUID", b"GAME_NAME", b"GAMEID"):
+            env[key.decode("ascii")] = value.decode("utf-8", "replace")
+    return env
+
+
+def _comm(proc: Path, pid: int) -> str:
+    try:
+        return (proc / str(pid) / "comm").read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+
+
+class Scanner:
+    """The games that run now, from /proc. Each process is read once while it lives (its environment and name),
+    except that a young process is read again on the next two scans: one that was caught between fork and exec still
+    had its parent's environment."""
+
+    RECHECK = 2
+
+    def __init__(self, proc: Path | None = None, uid: int | None = None):
+        self.proc = proc or Path(os.environ.get("BUGOS_PROC", "/proc"))
+        self.uid = os.getuid() if uid is None else uid
+        self.cache: dict[int, tuple[tuple[str, str, str] | None, str, int]] = {}
+
+    def look(self, pid: int) -> tuple[tuple[str, str, str] | None, str]:
+        base = self.proc / str(pid)
+        try:
+            if base.stat().st_uid != self.uid:
+                return None, ""
+        except OSError:
+            return None, ""
+        env = read_environ(base / "environ")
+        return (game_from_env(env) if env else None), _comm(self.proc, pid)
+
+    def scan(self, extra_pids: set[int] | None = None) -> tuple[dict[str, Game], bool]:
+        """({key: Game}, a launcher runs). extra_pids: gamemoded's clients (a game even without a launcher's
+        variables)."""
+        try:
+            pids = {int(p.name) for p in self.proc.iterdir() if p.name.isdigit()}
+        except OSError:
+            return {}, False
+        for gone in set(self.cache) - pids:
+            del self.cache[gone]
+        games: dict[str, Game] = {}
+        launcher = False
+        for pid in sorted(pids):
+            cached = self.cache.get(pid)
+            if cached is None or (cached[0] is None and cached[2] < self.RECHECK):
+                found, comm = self.look(pid)
+                self.cache[pid] = (found, comm, cached[2] + 1 if cached else 0)
+            found, comm, _seen = self.cache[pid]
+            if comm in LAUNCHERS:
+                launcher = True
+            if found is None and extra_pids and pid in extra_pids and comm:
+                found = (f"app:{_slug(comm)}", "app", comm)
+            if found is None:
+                continue
+            key, source, name = found
+            g = games.setdefault(key, Game(key, name, source))
+            g.pids.add(pid)
+            if not g.name and comm and comm.lower() not in WRAPPERS:
+                g.name = comm[:-4] if comm.lower().endswith(".exe") else comm
+        return games, launcher
+
+
+# -------------------------------------------------------------------------------------------- Steam names ---
+
+def steam_roots() -> list[Path]:
+    """Where Steam keeps its libraries: the Flatpak (how BugOS installs it) and a native Steam."""
+    home = Path.home()
+    data = Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share")
+    return [home / ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+            home / ".var/app/com.valvesoftware.Steam/data/Steam", data / "Steam", home / ".steam/steam"]
+
+
+def steam_libraries(roots: list[Path] | None = None) -> list[Path]:
+    """Every steamapps folder: the roots, and the extra libraries in libraryfolders.vdf ("path" lines)."""
+    found: list[Path] = []
+    for root in roots if roots is not None else steam_roots():
+        apps = root / "steamapps"
+        if apps.is_dir() and apps not in found:
+            found.append(apps)
+        try:
+            text = (apps / "libraryfolders.vdf").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for m in re.finditer(r'"path"\s+"([^"]+)"', text):
+            lib = Path(m.group(1).replace("\\\\", "\\")) / "steamapps"
+            if lib.is_dir() and lib not in found:
+                found.append(lib)
+    return found
+
+
+def steam_name(appid: str, roots: list[Path] | None = None) -> str:
+    """The game's name from its appmanifest ('' when we cannot find it)."""
+    if not appid.isdigit():
+        return ""
+    for lib in steam_libraries(roots):
+        try:
+            text = (lib / f"appmanifest_{appid}.acf").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        m = re.search(r'^\s*"name"\s+"([^"]*)"', text, re.M)
+        if m and m.group(1).strip():
+            return m.group(1).strip()
+    return ""
+
+
+_STEAM_UNIT = re.compile(r"app-steam-app(\d+)-[^/]*\.scope")
+
+
+def steam_unit_app(unit: str) -> str:
+    """'app-steam-app394360-1234.scope' -> '394360' ('' for any other unit)."""
+    m = _STEAM_UNIT.fullmatch(unit or "")
+    return m.group(1) if m else ""
+
+
+def display_name(game: Game, roots: list[Path] | None = None, known: str = "") -> str:
+    """The name a person knows: Steam's own (its manifest), else the name we remembered before ('known'), else what
+    the launcher or the program says."""
+    if game.source == "steam":
+        name = steam_name(game.key.split(":", 1)[1], roots)
+        if name:
+            return name
+    if known and known != game.key:
+        return known
+    if game.name:
+        return game.name
+    return game.key.split(":")[-1]
+
+
+# ----------------------------------------------------------------------------------------------- HDR ---
+
+def hdr_switch(want_on: bool, hdr_mod=None) -> tuple[dict[str, bool] | None, str]:
+    """Turn HDR on or off on every screen that can do HDR and is on, through the same backend as Settings > Display
+    (bugos_display_hdr: kscreen-doctor, HDR together with wide colour gamut). ({screen: how it was} for the screens we
+    changed, or None when it failed; a reason for the journal)."""
+    if hdr_mod is None:
+        import bugos_display_hdr as hdr_mod
+    screens = hdr_mod.read()
+    if screens is None:
+        return None, "kscreen-doctor did not answer"
+    targets = [s for s in screens.values() if s.enabled and s.hdr_capable]
+    if not targets:
+        return {}, "no screen with HDR"
+    change = [s for s in targets if s.hdr_on != want_on]
+    if not change:
+        return {}, "already " + ("on" if want_on else "off")
+    result = hdr_mod.apply([hdr_mod.hdr_step(s.name, want_on) for s in change])
+    if not result.ok:
+        return None, f"kscreen-doctor: {result.reason}"
+    return {s.name: s.hdr_on for s in change}, "switched " + ", ".join(s.name for s in change)
+
+
+def hdr_restore(before: dict[str, bool], set_to: bool, hdr_mod=None) -> str:
+    """Put the screens back as they were before a game, unless someone changed them meanwhile (then it stays)."""
+    if not before:
+        return "nothing to restore"
+    if hdr_mod is None:
+        import bugos_display_hdr as hdr_mod
+    screens = hdr_mod.read()
+    if screens is None:
+        return "kscreen-doctor did not answer"
+    steps, kept = [], []
+    for name, was in before.items():
+        s = screens.get(name)
+        if s is None or not s.hdr_capable:
+            continue
+        if s.hdr_on != set_to:
+            kept.append(name)     # changed by hand while the game ran: that wins
+        elif s.hdr_on != was:
+            steps.append(hdr_mod.hdr_step(name, was))
+    if not steps:
+        return "nothing to restore" + (f" ({', '.join(kept)} changed meanwhile)" if kept else "")
+    result = hdr_mod.apply(steps)
+    return ("restored " if result.ok else f"restore failed ({result.reason}) ") + " ".join(steps)
+
+
+# ------------------------------------------------------------------------------------------- the decisions ---
+
+class Engine:
+    """What the watcher does when games come and go. Everything it touches is injected, so the tests can run it.
+
+    Game mode: a game that wants it (wants_game_mode) turns it on when it starts, unless it is on already (then it is
+    yours and stays yours). When the last game that wants it ends, the watcher turns off what it turned on. Turned
+    off by hand while a game runs: it stays off for that game.
+    HDR: a game with its own HDR setting (On or Off) switches the screens when it starts; when it ends they go back.
+    """
+
+    def __init__(self, game_mode_on, set_game_mode, hdr_switch_fn=hdr_switch, hdr_restore_fn=hdr_restore,
+                 clock=time.monotonic, wall=time.time, profiles: Path | None = None, session: Path | None = None,
+                 roots: list[Path] | None = None, hdr_allowed=lambda: True):
+        self.game_mode_on = game_mode_on
+        self.set_game_mode = set_game_mode
+        self.hdr_switch_fn = hdr_switch_fn
+        self.hdr_restore_fn = hdr_restore_fn
+        self.clock = clock
+        self.wall = wall
+        self.profiles = profiles
+        self.session = session or session_file()
+        self.roots = roots
+        self.hdr_allowed = hdr_allowed
+        self.running: dict[str, Game] = {}
+        self.missing_since: dict[str, float] = {}
+        self.names: dict[str, str] = {}
+        self.declined: set[str] = set()
+        self.choices: dict[str, dict] = {}                   # each running game's choices, as last applied
+        s = self.read_session()
+        self.ours: str | None = s.get("game_mode_by")        # the game that turned game mode on
+        self.hdr_by: str | None = s.get("hdr_by")             # the game whose HDR setting holds the screens
+        self.hdr_set: bool = bool(s.get("hdr_set"))
+        self.hdr_before: dict[str, bool] = s.get("hdr_before") or {}
+
+    # -- the session file: what we changed, for a restart of the watcher ---------------------------------------
+    def read_session(self) -> dict:
+        try:
+            data = json.loads(self.session.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        before = data.get("hdr_before")
+        data["hdr_before"] = {str(k): bool(v) for k, v in before.items()} if isinstance(before, dict) else {}
+        return data
+
+    def write_session(self) -> None:
+        data = {"game_mode_by": self.ours, "hdr_by": self.hdr_by, "hdr_set": self.hdr_set,
+                "hdr_before": self.hdr_before}
+        try:
+            if not self.ours and not self.hdr_by:
+                self.session.unlink(missing_ok=True)
+                return
+            self.session.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.session.with_name(self.session.name + ".new")
+            tmp.write_text(json.dumps(data) + "\n", encoding="utf-8")
+            tmp.replace(self.session)
+        except OSError as e:
+            log(f"cannot write {self.session}: {e}")
+
+    def name(self, key: str) -> str:
+        return self.names.get(key, key)
+
+    # -- the steps ---------------------------------------------------------------------------------------------
+    def start(self) -> None:
+        """At start-up: a previous watcher (or session) left something on for games that no longer run."""
+        if self.ours or self.hdr_by:
+            log(f"left over from before: game mode by {self.ours}, HDR by {self.hdr_by}; restored if no game runs")
+
+    def update(self, games: dict[str, Game]) -> None:
+        now = self.clock()
+        self.check_user()
+        for key, game in games.items():
+            self.missing_since.pop(key, None)
+            if key not in self.running:
+                self.running[key] = game
+                self.started(game)
+            else:
+                self.running[key].pids = game.pids
+        for key in list(self.running):
+            if key in games:
+                continue
+            since = self.missing_since.setdefault(key, now)
+            if now - since >= ENDING_GRACE:
+                del self.running[key]
+                self.missing_since.pop(key, None)
+                self.ended(key)
+        # Left over from a previous watcher, for a game that no longer runs.
+        if self.ours and self.ours not in self.running and not self.missing_since.get(self.ours):
+            self.ended(self.ours, leftover=True)
+        if self.hdr_by and self.hdr_by not in self.running and self.hdr_by != self.ours \
+                and not self.missing_since.get(self.hdr_by):
+            self.end_hdr(self.hdr_by)
+
+    def check_user(self) -> None:
+        """Game mode turned off by hand while our game runs: that is the user's choice for this game now."""
+        if self.ours and self.ours in self.running and not self.game_mode_on():
+            log(f"game mode turned off by hand while {self.name(self.ours)} runs: it stays off for this game")
+            self.declined.update(self.running)
+            self.ours = None
+            self.write_session()
+
+    def started(self, game: Game) -> None:
+        known = (load(self.profiles)["games"].get(game.key) or {}).get("name", "")
+        name = display_name(game, self.roots, known)
+        self.names[game.key] = name
+        data = remember(game.key, name, game.source, self.wall(), self.profiles)
+        choice = profile(data, game.key)
+        self.choices[game.key] = choice
+        log(f"game started: {name} ({game.key}, pids {sorted(game.pids)[:5]}); game mode {choice['game_mode']}, "
+            f"HDR {choice['hdr']}, Turn on with games {'on' if data['auto'] else 'off'}")
+        self.apply_game_mode(game.key, data)
+        self.apply_hdr(game.key, choice["hdr"])
+
+    def apply_game_mode(self, key: str, data: dict) -> None:
+        if key in self.declined:
+            return
+        if not wants_game_mode(data, key):
+            log(f"{self.name(key)}: game mode not turned on (its choice: {profile(data, key)['game_mode']}, "
+                f"Turn on with games {'on' if data['auto'] else 'off'})")
+            return
+        if self.game_mode_on():
+            log(f"{self.name(key)}: game mode is on already" + (f" (for {self.name(self.ours)})" if self.ours else
+                                                                 " (turned on by you: it stays on afterwards)"))
+            return
+        if self.set_game_mode(True):
+            self.ours = key
+            self.write_session()
+            log(f"{self.name(key)}: game mode turned on")
+        else:
+            log(f"{self.name(key)}: could not turn game mode on")
+
+    def apply_hdr(self, key: str, choice: str) -> None:
+        if choice not in ("on", "off"):
+            return
+        if not self.hdr_allowed():
+            log(f"{self.name(key)}: HDR {choice} not applied (not a desktop session with KWin)")
+            return
+        if self.hdr_by and self.hdr_by != key:
+            log(f"{self.name(key)}: HDR {choice} not applied: {self.name(self.hdr_by)} set HDR first")
+            return
+        want = choice == "on"
+        before, reason = self.hdr_switch_fn(want)
+        log(f"{self.name(key)}: HDR {choice}: {reason}")
+        if before is None or (not before and not (self.hdr_by == key and self.hdr_before)):
+            return      # failed, or nothing changed (and nothing of ours from before a restart to keep)
+        self.hdr_by = key
+        self.hdr_set = want
+        self.hdr_before = {**before, **{k: v for k, v in self.hdr_before.items() if k not in before}}
+        self.write_session()
+
+    def ended(self, key: str, leftover: bool = False) -> None:
+        name = self.name(key)
+        if not leftover:
+            log(f"game ended: {name} ({key})")
+        self.declined.discard(key)
+        if self.ours == key:
+            data = load(self.profiles)
+            heir = next((k for k in self.running if wants_game_mode(data, k) and k not in self.declined), None)
+            if heir:
+                self.ours = heir
+                log(f"game mode stays on for {self.name(heir)}")
+            else:
+                self.ours = None
+                if self.game_mode_on():
+                    ok = self.set_game_mode(False)
+                    log(f"{name}: game mode turned off" if ok else f"{name}: could not turn game mode off")
+            self.write_session()
+        if self.hdr_by == key:
+            self.end_hdr(key)
+        if not self.running:
+            self.declined.clear()
+
+    def end_hdr(self, key: str) -> None:
+        log(f"{self.name(key)}: HDR back as before: {self.hdr_restore_fn(self.hdr_before, self.hdr_set)}")
+        self.hdr_by = None
+        self.hdr_before = {}
+        self.write_session()
+
+    def profiles_changed(self) -> None:
+        """A choice changed in Settings while games run: apply it now. Only what changed for a running game counts
+        (the file also changes when a game starts and is remembered)."""
+        data = load(self.profiles)
+        for key in list(self.running):
+            choice = profile(data, key)
+            was = self.choices.get(key, choice)
+            self.choices[key] = choice
+            if choice["game_mode"] != was["game_mode"]:
+                log(f"{self.name(key)}: game mode choice is now {choice['game_mode']}")
+                self.declined.discard(key)
+                if self.ours == key and not wants_game_mode(data, key):
+                    heir = next((k for k in self.running if k != key and wants_game_mode(data, k)), None)
+                    self.ours = heir
+                    if heir is None and self.game_mode_on():
+                        self.set_game_mode(False)
+                        log(f"{self.name(key)}: game mode turned off")
+                    self.write_session()
+                elif not self.ours and wants_game_mode(data, key):
+                    self.apply_game_mode(key, data)
+            if choice["hdr"] != was["hdr"]:
+                if self.hdr_by == key:
+                    self.end_hdr(key)
+                if not self.hdr_by:
+                    self.apply_hdr(key, choice["hdr"])
+
+    def stop(self) -> None:
+        """The watcher stops (sign-out): put the screens back; game mode is put back by the next start."""
+        if self.hdr_by:
+            self.end_hdr(self.hdr_by)
+
+    def busy(self) -> bool:
+        return bool(self.running or self.missing_since)

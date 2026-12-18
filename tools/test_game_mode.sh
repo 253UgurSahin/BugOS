@@ -295,7 +295,7 @@ klopt '[ $? -ne 124 ]' "game mode 2.0: 'uit' while the helper's ExecStopPost run
 unset NEP_STOP_POST
 klopt '[ "$(unit_state bugos-game-mode-helper.service)" = inactive ] && [ ! -e "$PAUSED" ] && [ "$(unit_state bugos-updatecheck.timer)" = active ]' \
     "game mode 2.0: 'uit' stops the helper and everything is back"
-klopt '[ ! -e "$TMP/key-BugOSAllowCalls" ]' "game mode 2.0: after 'uit', do not disturb no longer lets calls through"
+klopt '[ ! -e "$TMP/key-BugOSAllowCalls" ]' "game mode 2.0: after 'uit', the key is gone and Priority notifications decide about calls again"
 # The setting 'Let calls through during game mode' (Settings > Apps and gaming): on by default, 'calls uit' keeps
 # calls quiet too, and changing it while game mode is on applies at once.
 calls_status() { HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" bash "$TMP/spelmodus" calls status 2>/dev/null; }
@@ -305,12 +305,14 @@ klopt '[ "$(calls_status)" = uit ] && [ ! -e "$TMP/key-BugOSAllowCalls" ]' \
     "calls setting: 'calls uit' while game mode is off only saves the setting"
 begin
 run_gm aan
-klopt '[ ! -e "$TMP/key-BugOSAllowCalls" ]' "calls setting off: game mode 'aan' does not let calls through"
+klopt '[ "$(cat "$TMP/key-BugOSAllowCalls" 2>/dev/null)" = false ]' \
+    "calls setting off: game mode 'aan' keeps calls quiet (BugOSAllowCalls=false, over the priority list)"
 run_gm calls aan
 klopt '[ "$(calls_status)" = aan ] && [ "$(cat "$TMP/key-BugOSAllowCalls" 2>/dev/null)" = true ]' \
     "calls setting: turned on while game mode is on, calls get through at once"
 run_gm calls uit
-klopt '[ ! -e "$TMP/key-BugOSAllowCalls" ]' "calls setting: turned off while game mode is on, calls are quiet at once"
+klopt '[ "$(cat "$TMP/key-BugOSAllowCalls" 2>/dev/null)" = false ]' \
+    "calls setting: turned off while game mode is on, calls are quiet at once"
 run_gm calls aan
 echo inactive >"$SD/bugos-game-mode-helper.service"
 run_gm uit

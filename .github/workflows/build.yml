@@ -181,6 +181,10 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_vraag.py
       - name: Game-modus testen (twee keer aan, dan uit zet alles terug; met nep-programma's)
         run: bash tools/test_game_mode.sh
+      - name: Test game mode and HDR per game (game detection on a fake /proc, the watcher on a private D-Bus, fake kscreen-doctor)
+        run: |
+          sudo apt-get install -y -qq dbus python3-gi >/dev/null
+          python3 tools/test_game_profiles.py
       - name: Test gaming extras (bugos-scope flags, the game mode helper on its own D-Bus, Steam Big Picture entry)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_gaming.py
       - name: Test Console mode (switching, one-shot sign-in, Flatpak Steam bridge, fallback, update pause; fake programs)

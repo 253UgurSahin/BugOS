@@ -1,0 +1,186 @@
+#!/usr/bin/python3
+"""bugos-game-watch - game mode and HDR per game (bugos-game-watch.service, a user service).
+
+Sees a game start and end, the way the launchers mark their games (bugos_game_profiles: SteamAppId/SteamGameId,
+Heroic, Lutris, umu-run, and gamemoded's clients), and then:
+
+- turns game mode on when a game starts and off when it ends (bugos-game-mode aan|uit), per the game's choice in
+  Settings > Apps and gaming > Gaming > Recent games (Automatic, Always on, Off) and 'Turn on with games';
+- switches HDR for a game with its own HDR setting (On, Off) through kscreen-doctor, and puts it back afterwards.
+
+It does not poll hard. It wakes up when the systemd user manager starts or stops an app's scope (UnitNew/UnitRemoved:
+newer Steam clients run a game in app-steam-app<id>-<n>.scope, the Flatpaks and launchers in scopes of their own),
+when gamemoded registers a game, and when the profiles file changes. Between those it looks at /proc every
+BUSY_SECONDS while a launcher or a game runs, and every IDLE_SECONDS otherwise; each process is read only once.
+Every decision goes to the journal: journalctl --user -u bugos-game-watch. Only Gio/GLib, no Qt.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import gi  # noqa: E402
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+import bugos_game_profiles as gp  # noqa: E402
+
+BUSY_SECONDS = float(os.environ.get("BUGOS_GAME_WATCH_BUSY", "3"))
+IDLE_SECONDS = float(os.environ.get("BUGOS_GAME_WATCH_IDLE", "30"))
+GAME_MODE = os.environ.get("BUGOS_GAME_MODE_CMD", "bugos-game-mode")
+SYSTEMD = ("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager")
+GAMEMODE = ("com.feralinteractive.GameMode", "/com/feralinteractive/GameMode", "com.feralinteractive.GameMode")
+
+
+def game_mode_on() -> bool:
+    return (gp.config_dir() / "spelmodus-aan").exists()
+
+
+def set_game_mode(on: bool) -> bool:
+    try:
+        r = subprocess.run([GAME_MODE, "aan" if on else "uit"], stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, timeout=90, check=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        gp.log(f"{GAME_MODE}: {e}")
+        return False
+    if r.returncode:
+        gp.log(f"{GAME_MODE} {'aan' if on else 'uit'}: exit {r.returncode} {(r.stderr or '').strip()[:200]}")
+    return game_mode_on() == on
+
+
+def hdr_allowed() -> bool:
+    """Only in the desktop session (KWin): Console mode runs gamescope, which does HDR itself."""
+    env = os.environ
+    return not env.get("GAMESCOPE_WAYLAND_DISPLAY") and env.get("XDG_CURRENT_DESKTOP", "").lower() != "gamescope"
+
+
+class Watcher:
+    def __init__(self, bus, loop):
+        self.bus = bus
+        self.loop = loop
+        self.scanner = gp.Scanner()
+        self.engine = gp.Engine(game_mode_on, set_game_mode, hdr_allowed=hdr_allowed)
+        self.gamemode_pids: set[int] = set()
+        self.timer = 0
+        self.soon = 0
+        self.launcher = False
+        self.monitor = None
+
+    def start(self) -> None:
+        self.engine.start()
+        self.subscribe()
+        self.watch_profiles()
+        self.scan()
+
+    def subscribe(self) -> None:
+        # The user manager only sends UnitNew/UnitRemoved to a client that asked (Subscribe).
+        try:
+            self.bus.call_sync(SYSTEMD[0], SYSTEMD[1], SYSTEMD[2], "Subscribe", None, None,
+                               Gio.DBusCallFlags.NONE, 5000, None)
+        except GLib.Error as e:
+            gp.log(f"no unit signals from the user manager ({e.message}): /proc only")
+        for member in ("UnitNew", "UnitRemoved"):
+            self.bus.signal_subscribe(SYSTEMD[0], SYSTEMD[2], member, SYSTEMD[1], None, Gio.DBusSignalFlags.NONE,
+                                      self.on_unit)
+        for member in ("GameRegistered", "GameUnregistered"):
+            self.bus.signal_subscribe(None, GAMEMODE[2], member, GAMEMODE[1], None, Gio.DBusSignalFlags.NONE,
+                                      self.on_gamemode)
+
+    def on_unit(self, _conn, _sender, _path, _iface, member, params) -> None:
+        unit = params.unpack()[0] if params is not None else ""
+        if not unit.startswith("app-") or not unit.endswith(".scope"):
+            return
+        app = gp.steam_unit_app(unit)
+        if app:
+            gp.log(f"{member}: {unit} (Steam app {app})")
+        self.scan_soon()
+
+    def on_gamemode(self, _conn, _sender, _path, _iface, member, params) -> None:
+        try:
+            pid = int(params.unpack()[0])
+        except (TypeError, ValueError, IndexError):
+            return
+        if member == "GameRegistered":
+            self.gamemode_pids.add(pid)
+        else:
+            self.gamemode_pids.discard(pid)
+        gp.log(f"gamemoded: {member} pid {pid}")
+        self.scan_soon()
+
+    def watch_profiles(self) -> None:
+        path = gp.profiles_file()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.monitor = Gio.File.new_for_path(str(path)).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+            self.monitor.connect("changed", self.on_profiles)
+        except GLib.Error as e:
+            gp.log(f"cannot watch {path}: {e.message}")
+
+    def on_profiles(self, _monitor, _file, _other, event) -> None:
+        if event in (Gio.FileMonitorEvent.CHANGES_DONE_HINT, Gio.FileMonitorEvent.CREATED,
+                     Gio.FileMonitorEvent.MOVED_IN, Gio.FileMonitorEvent.RENAMED):
+            if self.engine.running:
+                self.engine.profiles_changed()
+
+    def scan_soon(self) -> None:
+        # A new scope's process may still be starting: look now and once more a moment later.
+        if self.soon:
+            return
+
+        def go():
+            self.soon = 0
+            self.scan()
+            return False
+        self.soon = GLib.timeout_add(400, go)
+        GLib.timeout_add(1800, lambda: (self.scan(), False)[1])
+
+    def scan(self) -> bool:
+        games, self.launcher = self.scanner.scan(self.gamemode_pids)
+        self.engine.update(games)
+        self.schedule()
+        return False
+
+    def schedule(self) -> None:
+        if self.timer:
+            GLib.source_remove(self.timer)
+        busy = self.launcher or self.engine.busy() or bool(self.gamemode_pids)
+        seconds = BUSY_SECONDS if busy else IDLE_SECONDS
+        self.timer = GLib.timeout_add(int(seconds * 1000), self.tick)
+
+    def tick(self) -> bool:
+        self.timer = 0
+        self.scan()
+        return False
+
+    def shutdown(self) -> bool:
+        gp.log("stopping")
+        self.engine.stop()
+        self.loop.quit()
+        return False
+
+
+def main() -> int:
+    loop = GLib.MainLoop()
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    except GLib.Error as e:
+        print(f"bugos-game-watch: no session bus: {e.message}", file=sys.stderr)
+        return 1
+    watcher = Watcher(bus, loop)
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, watcher.shutdown)
+    GLib.idle_add(lambda: (watcher.start(), False)[1])
+    gp.log(f"watching for games (every {BUSY_SECONDS:g} s while a launcher runs, {IDLE_SECONDS:g} s otherwise)")
+    loop.run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
