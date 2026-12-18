@@ -152,7 +152,8 @@ if [ -x /usr/bin/sddm ]; then
         "fingerprint: fprintd and pam_fprintd, authselect with-fingerprint (sudo, password prompts)"
     klopt 'grep -q pam_fprintd /etc/pam.d/system-auth && ! grep -q pam_fprintd /etc/pam.d/password-auth' \
         "fingerprint: in system-auth, not in password-auth (the login screen)"
-    klopt 'f=$(ls /etc/pam.d/kde-fingerprint /usr/lib/pam.d/kde-fingerprint 2>/dev/null | head -1); [ -n "$f" ] && grep -q pam_fprintd "$f"' \
+    # Fedora's own file reaches pam_fprintd through fingerprint-auth (auth substack fingerprint-auth); BugOS's names it.
+    klopt 'f=$(ls /etc/pam.d/kde-fingerprint /usr/lib/pam.d/kde-fingerprint 2>/dev/null | head -1); [ -n "$f" ] && { grep -q pam_fprintd "$f" || { grep -Eq "^[[:space:]]*auth[[:space:]]+(include|substack)[[:space:]]+fingerprint-auth" "$f" && grep -q pam_fprintd /etc/pam.d/fingerprint-auth; }; }' \
         "fingerprint: the lock screen has its kde-fingerprint PAM service"
     klopt 'k=$(ls /etc/pam.d/kde /usr/lib/pam.d/kde 2>/dev/null | head -1); [ -z "$k" ] || ! grep -Eq "(include|substack)[[:space:]]+system-auth" "$k"' \
         "fingerprint: the lock screen's password field never waits for the reader (kde uses password-auth)"

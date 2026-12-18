@@ -952,7 +952,9 @@ def _idx(naam):
 # C-01: het menu op een tegel en op het lege vlak, zoals in de Verkenner van Windows.
 _punt = venster.lijst.visualRect(_idx("brief.txt")).center()
 _m = venster.maak_menu(_punt)
-klopt(_teksten(_m) == ["Openen", "Openen met", "Inpakken als zip", "Inpakken als…", "Knippen", "Kopiëren",
+import bugos_phone_link as _pl_c01  # noqa: E402  (Share only where KDE Connect is installed, as in the image)
+_delen = ["Delen"] if _pl_c01.available() else []
+klopt(_teksten(_m) == ["Openen", "Openen met", "Inpakken als zip", "Inpakken als…", *_delen, "Knippen", "Kopiëren",
                        "Pad kopiëren", "Verplaatsen naar", "Kopiëren naar",
                        "Naam wijzigen", "Vastmaken aan Start", "Weggooien", "Eigenschappen"]
       and venster.gekozen() == [_c / "brief.txt"],
