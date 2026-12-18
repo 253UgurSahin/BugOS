@@ -1575,6 +1575,26 @@ klopt("Geavanceerde instellingen" in _over_teksten or "Advanced settings" in _ov
       "Over deze computer heeft de enige weg naar alle KDE-instellingen")
 _v2.close()
 
+# Went back to an older version, with the newer one still below it as the rollback entry (2026-12-18: 12.16 booted on
+# top, 12.17 below). Settings said "Restart required, BugOS 2026.12.17" and hid 'Update now'; a restart kept 12.16.
+_oud_versies = (bi.VOORBEELD, _sys.bestaat, _sys.draai)
+_deploys = {"deployments": [{"booted": True, "version": "2026.12.16", "timestamp": 1765890472},
+                            {"booted": False, "version": "2026.12.17", "timestamp": 1765996567}]}
+bi.VOORBEELD, _sys.bestaat = False, (lambda naam: True)
+_sys.draai = lambda *cmd, **kw: (0, json.dumps(_deploys))
+klopt(_sys.versies() == (None, None),
+      f"went back: the newer rollback entry is not 'waiting for a restart' ({_sys.versies()!r})")
+_deploys["deployments"].insert(0, {"booted": False, "staged": True, "version": "2026.12.18", "timestamp": 1766046800})
+klopt(_sys.versies() == ("2026.12.18", None),
+      f"went back, then updated: the update on top waits for a restart ({_sys.versies()!r})")
+_deploys["deployments"] = [{"booted": False, "version": "2026.12.18", "timestamp": 1766046800},
+                           {"booted": True, "version": "2026.12.17", "timestamp": 1765996567}]
+klopt(_sys.versies() == ("2026.12.18", None), f"normal update: waits for a restart ({_sys.versies()!r})")
+_deploys["deployments"] = [{"booted": True, "version": "2026.12.18", "timestamp": 1766046800},
+                           {"booted": False, "version": "2026.12.17", "timestamp": 1765996567}]
+klopt(_sys.versies() == (None, "2026.12.17"), f"updated: the previous version to go back to ({_sys.versies()!r})")
+bi.VOORBEELD, _sys.bestaat, _sys.draai = _oud_versies
+
 shutil.rmtree(TMP, ignore_errors=True)
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

@@ -100,7 +100,10 @@ def versies() -> tuple[str | None, str | None]:
     if nu is None:
         return None, None
     tijd = nu.get("timestamp") or 0
-    nieuw = next((d.get("version") for d in deploys if not d.get("booted") and (d.get("timestamp") or 0) > tijd), None)
+    # Only the deployment on top starts next time. A newer one further down is the version you went back from (the
+    # rollback entry): it does not wait for a restart, and 'Update now' must stay available (as 'bugos-updates zoek').
+    top = deploys[0]
+    nieuw = top.get("version") if not top.get("booted") and (top.get("timestamp") or 0) > tijd else None
     vorige = next((d.get("version") for d in deploys if not d.get("booted") and (d.get("timestamp") or 0) < tijd), None)
     return nieuw, vorige
 
