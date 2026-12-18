@@ -187,6 +187,10 @@ jobs:
         run: bash tools/test_console_mode.sh
       - name: Test Console mode in Settings (sub-page, hidden states, confirm dialog, gamescope environment file)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_console_settings.py
+      - name: Test Add my other games to Steam (shortcuts.vdf, the game sources, the launch bridge)
+        run: python3 tools/test_steam_shortcuts.py
+      - name: Test Controllers (Settings > Devices, evdev, battery, vibration)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_controllers.py
       - name: Lichte stand testen (uit zet je eigen instellingen terug; met nep-programma's)
         run: bash tools/test_light_mode.sh
       - name: Licht/donker testen (snel zichtbaar, laatste keuze wint; met nep-programma's)

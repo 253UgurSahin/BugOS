@@ -220,7 +220,10 @@ _GSR_NAME = re.compile(r"^(Replay|Video)_(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d
 
 def base_name(kind: str, when: datetime) -> str:
     """'Clip 2026-12-15 14-03-22' (instant replay) or 'Recording 2026-12-15 14-03-22' (Win+Alt+R)."""
-    word = t("Clip", "Clip") if kind == "replay" else t("Opname", "Recording")
+    if kind == "screenshot":
+        word = t("Schermafbeelding", "Screenshot")
+    else:
+        word = t("Clip", "Clip") if kind == "replay" else t("Opname", "Recording")
     return f"{word} {when:%Y-%m-%d %H-%M-%S}"
 
 
@@ -237,6 +240,12 @@ def free_name(folder: Path, stem: str, suffix: str = ".mp4", keep: Path | None =
 def new_recording_path(folder: Path, now: datetime | None = None) -> Path:
     """The output file of a plain recording (Win+Alt+R while instant replay is off)."""
     return free_name(folder, base_name("regular", now or datetime.now()))
+
+
+def new_screenshot_path(folder: Path, now: datetime | None = None) -> Path:
+    """A screenshot from the controller overlay: 'Screenshot 2026-12-15 14-03-22.png', next to the clips (as the Xbox
+    Game Bar keeps both in Captures)."""
+    return free_name(folder, base_name("screenshot", now or datetime.now()), ".png")
 
 
 def final_name(path: Path, kind: str) -> Path:

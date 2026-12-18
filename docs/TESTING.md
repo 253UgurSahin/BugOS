@@ -457,6 +457,45 @@ an Android phone with the KDE Connect app on the same Wi-Fi, and a second PC wit
 - [ ] An Nvidia PC (beta): the page says "May stutter on Nvidia"; write down whether Console mode starts and how smooth
       it is
 
+**Add my other games to Steam (beta)** (Settings > Apps and gaming > Console mode; Steam signed in at least once;
+some games in Heroic, Lutris, a Flatpak game such as SuperTuxKart, and a Windows game installed with BugOS)
+- [ ] Close Steam, turn on **Add my other games to Steam**: the line says "N games in Steam". Start Steam: the games are
+      in the library under Non-Steam, with their covers where Heroic or Lutris had them. Your own non-Steam shortcuts
+      are still there, unchanged and in the same order
+- [ ] With Steam open, turn it on (or install a game): the line says "added when Steam closes"; quit Steam, sign out and
+      in (or switch to Console mode): the games are there
+- [ ] Flatpak Steam: start each kind of game from Steam on the desktop and in Console mode (a Heroic game, a Lutris
+      game, a Flatpak game, a BugOS Windows game). Each starts; `journalctl --user -u bugos-steam-games` has a line per
+      start. A game BugOS did not add cannot be started through the folder (`ls /run/user/$UID/bugos-games/requests`
+      stays empty)
+- [ ] Turn it off with Steam closed: BugOS's shortcuts are gone, yours are still there;
+      `~/.local/share/flatpak/overrides/com.valvesoftware.Steam` no longer has the bugos-games line
+- [ ] Uninstall a game in Heroic, sign out and in: its Steam shortcut is gone
+
+**Controllers (beta)** (Settings > Devices > Controllers; try what you have: an Xbox controller over USB and over
+Bluetooth, a DualSense or DualShock 4, a Switch Pro Controller, an 8BitDo pad; write down which worked)
+- [ ] With no controller connected the page says "No controllers connected", with **Pair a controller** (opens
+      Bluetooth). Plug in a controller: within 5 seconds it is listed with USB and, where the driver reports it, its
+      battery; a Bluetooth controller shows "Bluetooth · battery N%" and, switched off, "Not connected"
+- [ ] With Steam running, the list does not show the controller twice (Steam Input's virtual pad is hidden;
+      `journalctl -t bugos-controllers` says so)
+- [ ] **Test**: every button, the D-pad, both sticks and both triggers light up in the drawing; **Vibrate** rumbles the
+      controller (Xbox, DualSense, DualShock 4); a pad without rumble has no Vibrate button. Unplug it while the test is
+      open: "The controller is no longer connected."
+- [ ] **Controller overlay** on, Guide button **Press**: in a game (not from Steam, e.g. a Heroic or Lutris game, and on
+      the desktop) the Xbox, PS or Home button opens the overlay on the left, above a fullscreen game. The D-pad and
+      left stick move, left and right change Volume (and Brightness on a laptop), A chooses, B or Guide closes. The game
+      does not react while the overlay is open, and gets the controller back at once when it closes (note which
+      controllers the game still sees through hidraw, e.g. a DualSense in a Proton game)
+- [ ] In the overlay: **Save clip** with Record what happened on saves a clip ("Clip saved"); **Screenshot** puts a PNG
+      in Videos > Captures without the overlay in it; **Game mode** switches it; **Close game** asks for A again, then
+      the game closes (a game that ignores it is ended after 5 seconds)
+- [ ] Guide button **Hold**: a short press does nothing, holding it about half a second opens the overlay. Guide plus
+      another button (Steam's chords) never opens it
+- [ ] With a Steam game (or a non-Steam game started from Steam) in front, the Guide button opens Steam's overlay and
+      not BugOS's; in Console mode only Steam's. Turn **Controller overlay** off: the Guide button does nothing in
+      BugOS, and **Guide button** is disabled with "Turn on Controller overlay to use this."
+
 **Gaming mouse and device batteries** (a mouse that `ratbagctl list` shows, and a wireless headset or controller)
 - [ ] Settings > Devices > **Mouse and touchpad**: the mouse's card has DPI, Polling rate and (with more than one
       profile) Profile; Buttons and DPI stages open their dialogs. Change DPI: the mouse changes within a second, and

@@ -198,7 +198,12 @@ Row {
         model: dodgeWindows
         delegate: QtObject {
             required property var model
+            required property int index
             readonly property var geometry: model.Geometry
+            // Who the window is (the controller overlay: is Steam in front, and Close game).
+            readonly property string appId: String(model.AppId || "")
+            readonly property int pid: Number(model.AppPid || 0)
+            readonly property string title: String(model.display || "")
             readonly property bool away: model.IsLauncher === true || model.IsMinimized === true || model.IsHidden === true
             readonly property bool active: model.IsActive === true
             readonly property bool fullScreen: model.IsFullScreen === true
@@ -272,6 +277,39 @@ Row {
         return null
     }
     readonly property bool fullscreenActive: fullscreenWindow !== null
+
+    // ------------------------------------------------------------------------------------- the active window
+    // For the controller overlay (ControllerOverlay.qml): the window in front when the Guide button was pressed (is it
+    // Steam or a game Steam started, then Steam's own overlay is in charge), and Close game on that window later. The
+    // window is found again by its app and process, since the overlay takes the focus while it is open.
+    readonly property var activeWindow: {
+        if (dodgeTick < 0)
+            return null
+        for (let i = 0; i < dodgeList.count; i++) {
+            const w = dodgeList.objectAt(i)
+            if (w && w.active && !w.away && w.real)
+                return { appId: w.appId, pid: w.pid, title: w.title }
+        }
+        return null
+    }
+    function findWindow(info) {
+        if (!info)
+            return null
+        for (let i = 0; i < dodgeList.count; i++) {
+            const w = dodgeList.objectAt(i)
+            if (w && w.pid === info.pid && w.appId === info.appId && w.real)
+                return w
+        }
+        return null
+    }
+    function hasWindow(info) { return findWindow(info) !== null }
+    function closeWindow(info) {
+        const w = findWindow(info)
+        if (!w)
+            return false
+        dodgeWindows.requestClose(dodgeWindows.makeModelIndex(w.index))
+        return true
+    }
     readonly property bool fullscreenState: fullscreenWindow !== null && fullscreenWindow.fullScreen
 
     // ------------------------------------------------------------------------------------- drag to reorder

@@ -212,6 +212,11 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     gsr.write_text(f"#!{sys.executable}\n" + FAKE_GSR)
     thumbnailer = tmp / "bin/ffmpegthumbnailer"
     thumbnailer.write_text(f"#!{sys.executable}\n" + FAKE_THUMBNAILER)
+    # A fake Spectacle: writes a small PNG where --output says (with spectacle.fail: fails like a refused capture).
+    (tmp / "bin/spectacle").write_text(f"#!{sys.executable}\n" + "import os, sys\n"
+                                       f"if os.path.exists('{tmp}/spectacle.fail'): sys.exit(1)\n"
+                                       "open(sys.argv[sys.argv.index('--output') + 1], 'wb').write(b'\\x89PNG fake')\n"
+                                       f"open('{tmp}/spectacle.log', 'a').write(' '.join(sys.argv[1:]) + '\\n')\n")
     for name in ("xdg-open", "notify-send", "bugos-settings"):
         (tmp / "bin" / name).write_text(f"#!/bin/sh\necho \"{name} $*\" >> '{tmp}/spawned.log'\n")
     for p in (tmp / "bin").iterdir():
@@ -632,6 +637,26 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
           and re.fullmatch(r"0:0[1-3]", last_note().get("body", "")) and wait(lambda: prop("Recording") is False),
           f"Win+Alt+R again: SIGINT, the file is kept and 'Recording saved' with its length, although the recorder "
           f"was gone before its hook called back ({last_note().get('body')})")
+
+    # ---- a screenshot (the controller overlay's Screenshot): Spectacle in the background, into the Captures folder
+    notes_before, signals_before = len(notes), len(saved_signals)
+    answer = call("TakeScreenshot")
+    shots = sorted(folder.glob("Screenshot *.png"))
+    spectacle_args = (tmp / "spectacle.log").read_text() if (tmp / "spectacle.log").exists() else ""
+    check(answer == "saved" and len(shots) == 1 and re.fullmatch(r"Screenshot \d{4}-\d\d-\d\d \d\d-\d\d-\d\d\.png",
+                                                                 shots[0].name)
+          and spectacle_args.startswith("--background --nonotify --fullscreen --output"),
+          f"TakeScreenshot: Spectacle quietly in the background, 'Screenshot <date>.png' in Captures ({answer}, "
+          f"{[p.name for p in shots]})")
+    check(wait(lambda: len(notes) > notes_before and len(saved_signals) > signals_before)
+          and last_note().get("title") == "Screenshot saved" and saved_signals[-1] == (str(shots[0]) if shots else "",
+                                                                                        "screenshot"),
+          "TakeScreenshot: 'Screenshot saved' and the Saved signal")
+    (tmp / "spectacle.fail").touch()
+    notes_before = len(notes)
+    check(call("TakeScreenshot") == "failed" and wait(lambda: len(notes) > notes_before)
+          and last_note().get("body") == "Couldn't take a screenshot.", "TakeScreenshot: a failed capture is one line")
+    (tmp / "spectacle.fail").unlink()
 
     # ---- the command line tool (Win+Alt+G and Win+Alt+R run it)
     cli = subprocess.run([sys.executable, str(CLI), "replay"], env=env, capture_output=True, text=True, timeout=30)

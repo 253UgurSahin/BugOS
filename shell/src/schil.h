@@ -53,6 +53,7 @@ public:
     //   menu        een los menu (rechtermuisknop), op een plek die plaats() zet
     //   uitleg      de uitleg bij een knop die je aanwijst (tooltip), op een plek die plaats() zet, zonder toetsenbord
     //   preview     window previews above a taskbar button, at the place plaats() sets: takes the mouse, not the keyboard
+    //   overlay     the controller overlay: on the left, above everything (a fullscreen game too), with the keyboard
     // Zonder layer-shell (een test, of X11) doet dit niets: dan zijn het gewone vensters.
     // With a taskbar at the top (Settings > Taskbar > Place), soort ends in "-boven" for the bar itself and for the
     // menus that hang from it (paneel-boven, links-boven, rechts-boven, midden-boven).

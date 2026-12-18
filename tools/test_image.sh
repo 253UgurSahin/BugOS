@@ -801,6 +801,13 @@ klopt 'command -v kscreen-doctor >/dev/null && command -v kwriteconfig6 >/dev/nu
 klopt 'grep -q "^Exec=.*plasma_waitforname org.kde.KSplash" /usr/share/dbus-1/services/org.kde.KSplash.service && grep -q "Theme=org.bugos.desktop" /etc/xdg/ksplashrc' \
     "schil: het BugOS-opstartscherm krijgt 'desktop' van bugos-shell (org.kde.KSplash via plasma_waitforname)"
 klopt '[ -f /usr/share/bugos/shell/SchermKeuze.qml ] && [ -f /usr/share/bugos/shell/schermkeuze.js ]' "schil: de schermkeuze (Win+P) staat erin"
+# The controller overlay (Guide button): its QML, and the joystick nodes are the signed-in user's through systemd's
+# uaccess rule (no rule of BugOS's own); steam-devices covers Steam's own controllers.
+klopt '[ -f /usr/share/bugos/shell/ControllerOverlay.qml ] && grep -q "ID_INPUT_JOYSTICK" /usr/lib/udev/rules.d/70-uaccess.rules' \
+    "shell: the controller overlay is there, and joysticks get uaccess"
+# Add my other games to Steam: the backend, and its sign-in service and launch path unit for every user.
+klopt '[ -x /usr/libexec/bugos-steam-shortcuts ] && [ "$(systemctl --global is-enabled bugos-steam-shortcuts.service 2>/dev/null)" = enabled ] && [ "$(systemctl --global is-enabled bugos-steam-games.path 2>/dev/null)" = enabled ]' \
+    "Console mode: Add my other games to Steam has its backend, sign-in service and launch path unit"
 # Window previews on the taskbar (WindowPreview.qml, LiveThumbnail.qml): KWin only streams a window to bugos-shell when
 # its .desktop file lists the screencast protocol; the live picture needs kpipewire's QML module and libtaskmanager's
 # ScreencastingRequest. Without them the previews still work, with the app icon in place of the live picture.

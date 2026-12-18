@@ -243,6 +243,24 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
   days, an estimate from a 5-minute sampler (`bugos-battery-usage.timer`: CPU time and GPU time per app, shared over
   the battery's drain). Tested with fake /sys, /proc and cgroups (`tools/test_battery_usage.py`); check on a laptop,
   see TESTING.md
+- [ ] **Non-Steam games in Console mode (beta)** (gaming 3): Settings > Apps and gaming > Console mode > "Add my other
+  games to Steam" writes Heroic (Epic, GOG, Amazon, sideloaded), Lutris, Flatpak games and BugOS's Windows games as
+  non-Steam shortcuts into every Steam account's `shortcuts.vdf` (`bugos_steam_shortcuts.py`, a tested binary VDF
+  reader and writer), only while Steam is closed, with local artwork only and your own shortcuts left as they are.
+  Flatpak Steam starts them through a request folder a user path unit hands to the host (`bugos-steam-games.path`), so
+  Steam never gets `org.freedesktop.Flatpak`. Tested with fake folders and a fake Steam (`tools/test_steam_shortcuts.py`);
+  check with the owner's Steam, see TESTING.md
+- [ ] **Controllers (beta)** (gaming 3): Settings > Devices > Controllers lists connected and paired controllers with
+  their battery (evdev, BlueZ, UPower; Steam Input's virtual pads hidden), a button and stick test, Vibrate where the
+  pad has force feedback, and Pair a controller (`bugos_controllers.py`, `tools/test_controllers.py`). Not shown on a
+  PC without input devices or a gamepad driver. Check with real controllers, see TESTING.md
+- [ ] **Controller overlay (beta)** (gaming 3): the Guide button (press, or hold in Settings) opens a BugOS overlay over
+  a game, like the Xbox Game Bar's guide: the time and battery, Volume, Brightness where supported, Save clip,
+  Screenshot (`TakeScreenshot` in bugos-captures), Game mode and Close game, moved with the D-pad, A and B. The shell
+  reads the controllers through evdev (`shell/src/gamepads.cpp`; joystick nodes are the user's through systemd's
+  uaccess rules) and takes them with EVIOCGRAB only while the overlay is open. Never with Steam or a Steam game in
+  front, never in Console mode (registered as `controllers-overlay-steam`). Tested with fake devices
+  (`shell/test/gamepads_test.cpp`, `tools/test_shell.py`); check on the owner's PC, see TESTING.md
 
 ### Beta until proven on real hardware
 Settings shows a small "Beta" pill next to what is not yet proven on real hardware. The list is data in
@@ -250,12 +268,15 @@ Settings shows a small "Beta" pill next to what is not yet proven on real hardwa
 `page/anchor`); when the owner confirms a feature works, delete its line there.
 - Pages: Console mode, Captures, Graphics card (FSR 4 / DLSS upgrade, performance tuning), Firewall, App permissions,
   Family, Troubleshoot, Windows apps (Windows in a virtual machine), Headset, Lighting, Battery usage,
-  Mobile devices (Phone Link), Nearby sharing, Contrast themes.
+  Mobile devices (Phone Link), Nearby sharing, Contrast themes, Controllers (with the controller overlay).
 - Rows: Login and password > Fingerprint; Power > Battery health, Charge limit and Battery usage; Mouse > DPI, Polling rate, Profile, Buttons and DPI stages (gaming
   mouse); Gaming and coding > Performance overlay, Let calls through and While you play (game mode 2.0), HDR in games,
   and the Ready for anti-cheat? card; Accessibility > Animation effects, Pointer colour, Colour filter, Invert colours,
   Mono audio, Flash the screen for alerts, Live captions, Bounce keys, Mouse keys and On-screen keyboard; Mobile devices > Use as a remote; Display > Fix scaling for apps and
-  Windows programs (also High DPI scaling in a Windows program's Advanced options).
+  Windows programs (also High DPI scaling in a Windows program's Advanced options); Console mode > Add my other games
+  to Steam.
+- A row on a page that is Beta itself shows no badge of its own while the page title has one; it gets its own once the
+  page is proven (Mobile devices > Use as a remote, Console mode > Add my other games to Steam).
 
 A setting the hardware or driver does not support is not shown at all; why goes to the journal once
 (`journalctl -t bugos-settings`, "<setting> hidden: <reason>").

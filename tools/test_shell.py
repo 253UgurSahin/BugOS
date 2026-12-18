@@ -455,6 +455,67 @@ class FakeAppStarts(QObject):
     started = Signal(str)
 
 
+class FakeGamepads(QObject):
+    """bugos-shell's Gamepads (shell/src/gamepads.cpp, tested in shell/test/gamepads_test.cpp with fake evdev
+    devices): the controllers' Guide button, D-pad, A and B as signals, and what the overlay asks of it."""
+    guide = Signal()
+    navigate = Signal(str)
+    accept = Signal()
+    back = Signal()
+    enabledChanged = Signal()
+    holdModeChanged = Signal()
+    grabbedChanged = Signal()
+    lastChanged = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._enabled, self._hold, self._grabbed, self._battery = False, False, False, -1
+        self.grabs: list[bool] = []
+        self.ended: list[int] = []
+
+    def _get_enabled(self):
+        return self._enabled
+
+    def _set_enabled(self, on):
+        if on != self._enabled:
+            self._enabled = on
+            self.enabledChanged.emit()
+
+    def _get_hold(self):
+        return self._hold
+
+    def _set_hold(self, on):
+        if on != self._hold:
+            self._hold = on
+            self.holdModeChanged.emit()
+
+    enabled = Property(bool, _get_enabled, _set_enabled, notify=enabledChanged)
+    holdMode = Property(bool, _get_hold, _set_hold, notify=holdModeChanged)
+    grabbed = Property(bool, lambda self: self._grabbed, notify=grabbedChanged)
+    lastBattery = Property(int, lambda self: self._battery, notify=lastChanged)
+    lastName = Property(str, lambda self: "Xbox Wireless Controller", notify=lastChanged)
+    available = Property(bool, lambda self: True, constant=True)
+
+    def set_battery(self, value):
+        self._battery = value
+        self.lastChanged.emit()
+
+    @Slot(bool)
+    def grab(self, on):
+        self.grabs.append(bool(on))
+        self._grabbed = bool(on)
+        self.grabbedChanged.emit()
+
+    @Slot(int, str, result=bool)
+    def steamOwns(self, pid, app_id):  # noqa: N802
+        return app_id.lower() == "steam" or app_id.lower().startswith("steam_app_") or pid == 777
+
+    @Slot(int, result=bool)
+    def endProcess(self, pid):  # noqa: N802
+        self.ended.append(int(pid))
+        return True
+
+
 app = QGuiApplication(sys.argv)
 if os.environ.get("BUGOS_SHELL_DONKER") == "1":
     # Schermafbeeldingen in donker: de schil volgt het palet van het systeem (SystemPalette in Shell.qml).
@@ -484,6 +545,8 @@ ctx.setContextProperty("osd", osd)
 ctx.setContextProperty("schermkeuze", schermkeuze)
 app_starts = FakeAppStarts()
 ctx.setContextProperty("appStarts", app_starts)
+gamepads = FakeGamepads()
+ctx.setContextProperty("gamepads", gamepads)
 fout_meldingen: list[str] = []
 engine.warnings.connect(lambda ws: fout_meldingen.extend(w.toString() for w in ws))
 engine.load(QUrl.fromLocalFile(str(SHELL / "Shell.qml")))
@@ -2270,6 +2333,162 @@ klopt(not root.property("zwart") and root.property("achtergrondBeeld") == str(do
       and kleur(paneel.color()) != zwart_wit,
       f"true black off: the dark Dot and the usual taskbar come back at once ({root.property('achtergrondBeeld')})")
 meldingen.zet([])
+
+# ------------------------------------------------------------------------------- the controller overlay (beta)
+from PySide6.QtCore import QEvent  # noqa: E402
+
+ov = venster("controllerOverlay")
+
+
+def ov_row(key):
+    return item_met_naam(ov.contentItem(), "overlayRow-" + key)
+
+
+def ov_rows():
+    keys = []
+
+    def walk(item):
+        for c in item.childItems():
+            if c.objectName().startswith("overlayRow-") and c.isVisible():
+                keys.append(c.objectName()[len("overlayRow-"):])
+            walk(c)
+    walk(ov.contentItem())
+    return keys
+
+
+def ov_key(key):
+    app.sendEvent(ov.findChild(QObject, "overlayKeys"), QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier))
+    wacht(50)
+
+
+def ov_ran(*argv):
+    return any(a[:len(argv)] == list(argv) for a, _k in opdracht.uitgevoerd)
+
+
+klopt(ov is not None and not ov.isVisible() and ("overlay", 24) in schil.lagen and gamepads.enabled
+      and not gamepads.holdMode, "controller overlay: its own layer (above games), hidden; the controllers are read, "
+                                 "press to open (the default)")
+root.sluitAlles()
+wacht(50)
+opdracht.uitgevoerd.clear()
+gamepads.guide.emit()
+wacht(150)
+klopt(ov.isVisible() and root.property("open") == "controller" and gamepads.grabbed and gamepads.grabs[-1] is True
+      and ov_ran("bugos-start-data", "--snel"),
+      "Guide: the overlay opens over the game, takes the controllers and reads volume and game mode")
+klopt(ov_rows() == ["volume", "clip", "screenshot", "gamemode"],
+      f"overlay: Volume, Save clip, Screenshot, Game mode; no Brightness without a display that has one, no Close game "
+      f"without a game ({ov_rows()})")
+klopt(ov_row("volume").property("chosen"), "overlay: Volume is chosen first")
+if FOTO:
+    ov.grabWindow().save(f"{FOTO}/controller-overlay.png")
+opdracht.uitgevoerd.clear()
+gamepads.navigate.emit("right")
+wacht(50)
+klopt(ov_ran("bugos-start-data", "--zet", "volume", "45"), "D-pad right: volume up 5 (bugos-start-data --zet)")
+for _ in range(3):
+    gamepads.navigate.emit("down")
+wacht(50)
+klopt(ov_row("gamemode").property("chosen"), "D-pad down: down the rows")
+gamepads.accept.emit()
+wacht(50)
+klopt(ov_ran("bugos-start-data", "--zet", "spel", "aan") and ov.isVisible(), "A on Game mode: turns it on, stays open")
+gamepads.navigate.emit("down")
+wacht(50)
+klopt(ov_row("volume").property("chosen"), "down from the last row: back to the first")
+gamepads.back.emit()
+wacht(50)
+klopt(not ov.isVisible() and not gamepads.grabbed, "B: closed, the controllers go back to the game")
+opdracht.uitgevoerd.clear()
+gamepads.navigate.emit("right")
+gamepads.accept.emit()
+wacht(50)
+klopt(not ov_ran("bugos-start-data", "--zet"), "closed: the D-pad and A are the game's, not the overlay's")
+
+# Save clip and Screenshot (bugos-captures; the screenshot after the overlay is gone).
+gamepads.guide.emit()
+wacht(100)
+gamepads.navigate.emit("down")
+gamepads.accept.emit()
+wacht(50)
+klopt(ov_ran("bugos-captures", "replay") and not ov.isVisible(), "Save clip: bugos-captures replay, and closed")
+gamepads.guide.emit()
+wacht(100)
+gamepads.navigate.emit("down")
+gamepads.navigate.emit("down")
+opdracht.uitgevoerd.clear()
+gamepads.accept.emit()
+wacht(100)
+klopt(not ov.isVisible() and not ov_ran("bugos-captures", "screenshot"), "Screenshot: the overlay closes first")
+wacht(500)
+klopt(ov_ran("bugos-captures", "screenshot"), "Screenshot: then bugos-captures screenshot, without the overlay in it")
+
+# Brightness where the display has one; the battery of the PC and the controller.
+SNEL["helderheid"], SNEL["batterij"] = 70, 81
+gamepads.set_battery(55)
+gamepads.guide.emit()
+wacht(150)
+battery = item_met_naam(ov.contentItem(), "overlayBattery")
+klopt(ov_rows()[:2] == ["volume", "brightness"] and battery is not None and battery.property("text") == "PC 81%  ·  Controller 55%",
+      f"overlay: Brightness when the display has one; the battery of the PC and the controller "
+      f"({ov_rows()}, {battery.property('text') if battery else None})")
+ov_key(Qt.Key.Key_Escape)
+klopt(not ov.isVisible(), "Esc closes it too")
+del SNEL["helderheid"], SNEL["batterij"]
+
+# Steam in front: its own overlay is in charge.
+root.setProperty("frontWindow", {"appId": "steam_app_1158310", "pid": 4100, "title": "Hearts of Iron IV"})
+gamepads.guide.emit()
+wacht(100)
+klopt(not ov.isVisible(), "Steam's game in front: the Guide button is Steam's (its overlay)")
+root.setProperty("frontWindow", {"appId": "hoi4", "pid": 777, "title": "Hearts of Iron IV"})
+gamepads.guide.emit()
+wacht(100)
+klopt(not ov.isVisible(), "a non-Steam game started from Steam: Steam's overlay too")
+
+# Close game: a game in front; A once asks, A again closes it.
+root.setProperty("frontWindow", {"appId": "org.libretro.RetroArch", "pid": 4242, "title": "RetroArch"})
+gamepads.guide.emit()
+wacht(150)
+klopt(ov.isVisible() and ov_rows()[-1] == "close", f"a game in front: Close game is the last row ({ov_rows()})")
+gamepads.navigate.emit("up")
+gamepads.accept.emit()
+wacht(50)
+texts = []
+
+
+def collect(item):
+    for c in item.childItems():
+        if c.property("text"):
+            texts.append(c.property("text"))
+        collect(c)
+
+
+collect(ov_row("close"))
+klopt(ov.isVisible() and "Press A again to close" in texts, f"Close game: A once asks again ({texts})")
+gamepads.accept.emit()
+wacht(50)
+klopt(not ov.isVisible() and not gamepads.grabbed, "Close game: A again closes the overlay and the game's window")
+ov_key(Qt.Key.Key_Escape)
+
+# The Guide button again closes it; Settings turns it off or to a long press at once.
+gamepads.guide.emit()
+wacht(100)
+gamepads.guide.emit()
+wacht(100)
+klopt(not ov.isVisible(), "Guide while it is open: closed")
+(TMP / "config" / "bugos" / "controller-overlay").write_text('{"on": false, "hold": true}\n')
+instellingen.veranderd.emit("controller-overlay")
+wacht(50)
+gamepads.guide.emit()
+wacht(100)
+klopt(not gamepads.enabled and gamepads.holdMode and not ov.isVisible(),
+      "Settings: overlay off: no controller read and the Guide button does nothing; Hold is passed on")
+(TMP / "config" / "bugos" / "controller-overlay").write_text('{"on": true, "hold": false}\n')
+instellingen.veranderd.emit("controller-overlay")
+wacht(50)
+klopt(gamepads.enabled and not gamepads.holdMode, "Settings: on again, press")
+root.setProperty("frontWindow", None)
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
