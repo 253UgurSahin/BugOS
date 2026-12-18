@@ -78,6 +78,9 @@ ZELFDE_MAG = {
     # Sample devices of Lighting, Phone Link and Nearby sharing: product and device names.
     "Corsair K95 RGB PLATINUM XT", "Razer Basilisk V3 X HyperSpeed", "Studio PC", "Pixel 8",
     "Adobe Photoshop 2025",   # a sample program in Windows apps
+    # Sample controllers and games (Devices > Controllers, Gaming > Recent games): product and game names.
+    "Xbox Wireless Controller", "Baldur's Gate 3", "Cyberpunk 2077", "Hearts of Iron IV",
+    "In games",   # Controllers: a card heading that is the same in Dutch
     # Namen die het systeem zelf geeft (PipeWire, BlueZ): die vertaalt BugOS niet, ook niet in de voorbeeldstand.
     "Bugie's headphones", "Built-in speakers", "TV (HDMI)",
     # Toetscombinaties (Instellingen > Toetsenbord): die heten in elke taal hetzelfde.
@@ -904,7 +907,7 @@ if _resultaat is not None:
     verwerk()
     klopt(w.huidige() == "printers" and _nav.sleutel(_nav.currentRow()) == "printers"
           and _nav.zichtbare_delen() == ["bluetooth", "telefoon", "printers", "muis", "toetsenbord", "shortcuts",
-                                     "headset", "lighting"],
+                                     "controllers", "headset", "lighting"],
           f"B-13: the search result opens Devices > Printers in the sidebar ({w.huidige()}, {_nav.zichtbare_delen()})")
 w.zoekveld.setText("")
 verwerk()

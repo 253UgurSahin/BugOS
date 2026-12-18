@@ -632,6 +632,7 @@ out["phones"] = sorted(page.phone_rows)
 out["rows"] = sorted(rows)
 out["head"] = rows["head"].uitleg.text() if rows else ""
 out["beta"] = [w.text() for w in rows["remote"].findChildren(QLabel)] if "remote" in rows else []
+out["page_beta"] = so.is_beta(page.sleutel) and so.is_beta(page.sleutel, "use-as-a-remote")
 rows["clipboard"].rechts.click(); settle()
 out["clipboard_off"] = pl._sample_device("a1b2c3d4_phone")["enabled"].get("kdeconnect_clipboard")
 page.switch.click(); settle()
@@ -689,7 +690,10 @@ check(out.get("phones") == ["a1b2c3d4_phone"] and out.get("head") == "Connected 
       f"Mobile devices: the paired phone with its state ({out.get('phones')}, {out.get('head')!r})")
 check(out.get("rows") == ["clipboard", "files", "head", "notifications", "remote", "ring", "send"],
       f"Mobile devices: notifications, clipboard, remote, send, browse and ring rows ({out.get('rows')})")
-check("Beta" in out.get("beta", []), f"Mobile devices: Use as a remote carries Beta ({out.get('beta')})")
+# While the whole page is Beta its title carries the one badge; the row gets its own once the page is proven
+# (beta_row). Either way, Use as a remote is marked Beta.
+check("Beta" in out.get("beta", []) or out.get("page_beta") is True,
+      f"Mobile devices: Use as a remote carries Beta, on the row or the page title ({out.get('beta')}, {out.get('page_beta')})")
 check(out.get("clipboard_off") is False, "Mobile devices: the Shared clipboard switch turns the plugin off")
 check(out.get("phone_link_after_off") is False and out.get("phones_after_off") is False,
       "Mobile devices: Phone Link off hides the phones")
