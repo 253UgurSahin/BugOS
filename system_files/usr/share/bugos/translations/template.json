@@ -799,6 +799,8 @@
   "Couldn't open the files on {n}. Allow access on your phone.": "",
   "Couldn't open the folder.": "",
   "Couldn't reach the virtualization service.": "",
+  "Couldn't read the Windows password": "",
+  "Couldn't read the Windows password.": "",
   "Couldn't read the list": "",
   "Couldn't read your finger. Try again.": "",
   "Couldn't remove the fingerprint.": "",
