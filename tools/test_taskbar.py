@@ -27,7 +27,9 @@ real mouse events. What it checks:
     and the card follows when a window goes away; a pinned app without windows gets a text tooltip, no preview;
     pressing a button puts the preview away;
   - live thumbnails: without the PipeWire QML module (as here) the card shows the app icon and the task list still
-    works; with a stand-in org.kde.pipewire and ScreencastingRequest the live picture asks KWin for the window's uuid.
+    works; with a stand-in org.kde.pipewire and ScreencastingRequest the live picture asks KWin for the window's uuid,
+    one stream per window that stops when its card, the preview or a menu takes it away; when KWin gives no stream for
+    three windows (and never one before) the live pictures switch off and the journal says why, once.
 
 Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_taskbar.py
         (with BUGOS_SHELL_FOTO=<folder>: also pictures of the window preview)
@@ -45,8 +47,8 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (  # noqa: E402
-    Q_ARG, Property, QAbstractItemModel, QEnum, QEvent, QMetaObject, QModelIndex, QObject, QPointF, QRect, QRectF, Qt, QUrl, Signal,
-    Slot,
+    Q_ARG, Property, QAbstractItemModel, QCoreApplication, QEnum, QEvent, QMetaObject, QModelIndex, QObject, QPointF,
+    QRect, QRectF, Qt, QUrl, Signal, Slot, qInstallMessageHandler,
 )
 from PySide6.QtGui import QColor, QGuiApplication, QMouseEvent  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression, qmlRegisterType  # noqa: E402
@@ -529,27 +531,43 @@ class TasksModel(QAbstractItemModel):
 
 
 class ScreencastingRequest(QObject):
-    """Stand-in for libtaskmanager's ScreencastingRequest: a window uuid in, a PipeWire node id out."""
+    """Stand-in for libtaskmanager's ScreencastingRequest: a window uuid in, a PipeWire node id out.
+
+    As the real one, a request with a uuid holds KWin's stream of that window until the uuid changes or the request is
+    destroyed: open_streams lists the streams that are running now (request key -> uuid). kwin_streams False: KWin
+    gives no node id (the protocol was not offered to the shell, or PipeWire is not running)."""
 
     uuidChanged = Signal()
     nodeIdChanged = Signal()
     asked: list[str] = []
+    open_streams: dict[int, str] = {}
+    kwin_streams = True
+    _made = 0
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._uuid = ""
+        self._node = 0
+        ScreencastingRequest._made += 1
+        key = self._key = ScreencastingRequest._made
+        self.destroyed.connect(lambda *_: ScreencastingRequest.open_streams.pop(key, None))
 
     def _set_uuid(self, value):
         if value == self._uuid:
             return
         self._uuid = value
+        ScreencastingRequest.open_streams.pop(self._key, None)
+        self._node = 0
         if value:
             ScreencastingRequest.asked.append(value)
+            if ScreencastingRequest.kwin_streams:
+                ScreencastingRequest.open_streams[self._key] = value
+                self._node = 40 + len(value)
         self.uuidChanged.emit()
         self.nodeIdChanged.emit()
 
     uuid = Property(str, lambda s: s._uuid, _set_uuid, notify=uuidChanged)
-    nodeId = Property(int, lambda s: 40 + len(s._uuid) if s._uuid else 0, notify=nodeIdChanged)
+    nodeId = Property(int, lambda s: s._node, notify=nodeIdChanged)
 
 
 class VirtualDesktopInfo(QObject):
@@ -913,6 +931,12 @@ check(prop(win, "startPins")[-1] == "browser.desktop:false" and model.calls[-1] 
 preview = win.findChild(QQuickWindow, "windowPreview")
 
 
+def flush_deletes() -> None:
+    """Run the deleteLater()s: a destroyed card takes its ScreencastingRequest (and the stream) with it."""
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
+
+
 def walk(item):
     yield item
     for child in item.childItems():
@@ -1172,17 +1196,83 @@ check(_app == "browser" and titles() == ["Inbox - Browser"],
       f"({_app!r}, {titles()})")
 if os.environ.get("BUGOS_SHELL_FOTO"):
     preview.grabWindow().save(os.path.join(os.environ["BUGOS_SHELL_FOTO"], "window-preview-live.png"))
+check(list(ScreencastingRequest.open_streams.values()) == [uuid] and prop(preview, "streamsWork") is True,
+      f"one stream, for that window, while its card is on screen ({ScreencastingRequest.open_streams})")
 leave(win)
 wait(400)
+flush_deletes()
 cards_view = next(i for i in walk(preview.contentItem()) if i.objectName() == "previewCards")
-check(not preview.isVisible() and cards_view.property("count") == 0,
-      "the preview closed: the live pictures (and their streams) are gone")
+check(not preview.isVisible() and cards_view.property("count") == 0 and not ScreencastingRequest.open_streams,
+      f"the preview closed: the live pictures and their streams are gone ({ScreencastingRequest.open_streams})")
+# One stream per window, stopped as soon as its card goes away; a menu that opens takes the preview and its streams.
+drafts = model.add_window("browser", BROWSER, title="Drafts - Browser")
+wait(100)
+hover(row_of("browser"))
+wait(700)
+check(sorted(ScreencastingRequest.open_streams.values()) == sorted([uuid, drafts]) and len(titles()) == 2,
+      f"two windows: two cards, each with the stream of its own window ({ScreencastingRequest.open_streams}, "
+      f"{titles()})")
+model.remove_child(row_of("browser"), 1)
+wait(100)
+flush_deletes()
+check(list(ScreencastingRequest.open_streams.values()) == [uuid] and titles() == ["Inbox - Browser"],
+      f"a window closes: its stream stops, the other card keeps its own ({ScreencastingRequest.open_streams})")
+fake_root = preview.property("r")
+fake_root.setProperty("open", "start")
+wait(50)
+flush_deletes()
+check(not preview.isVisible() and prop(preview, "shown") is None and not ScreencastingRequest.open_streams,
+      f"a menu opens: the preview goes away and its streams stop ({ScreencastingRequest.open_streams})")
+fake_root.setProperty("open", "")
+leave(win)
+wait(400)
+
 # The right-click menu of that window's button starts with the app's name, not the window title (BugOS's apps put only
 # the document in the title: the title bar shows the app icon).
 click(row_of("Inbox - Browser"), Qt.MouseButton.RightButton)
 _menus = prop(win, "menus")
 _head = [r.get("tekst", "") for r in _menus[-1]["rows"]][:1] if _menus else []
 check(_head == ["browser"], f"the menu of a window with a document title starts with the app's name ({_head})")
+
+# KWin gives no stream (the screencast protocol is not offered to bugos-shell, PipeWire is not running). Once a stream
+# worked this session, a window without one never switches the live pictures off.
+journal: list[str] = []
+_previous_handler = qInstallMessageHandler(lambda _kind, _ctx, text: journal.append(text))
+ScreencastingRequest.kwin_streams = False
+preview.setProperty("streamTimeout", 150)
+model.add_window("editor", "applications:editor.desktop", title="Notes - Editor")
+wait(100)
+hover(row_of("Notes - Editor"))
+wait(700)
+check(preview.isVisible() and prop(preview, "streamMisses") == 0 and prop(preview, "liveThumbnails") is True,
+      "no stream for one window after streams worked before: the live pictures stay on")
+check(len(named(preview, "previewBigIcon")) == 1, "a window without a stream shows the app icon large")
+leave(win)
+wait(400)
+# Never a stream this session: a minimized window does not count, three other windows without one switch them off.
+preview.setProperty("streamsWork", False)
+model.add_window("editor", "applications:editor.desktop", title="Old - Editor", minimized=True)
+model.add_window("editor", "applications:editor.desktop", title="Todo - Editor")
+wait(100)
+hover(row_of("editor"))
+wait(700)
+check(preview.isVisible() and len(titles()) == 3 and prop(preview, "streamMisses") == 2
+      and prop(preview, "liveThumbnails") is True and not [m for m in journal if "live window thumbnails" in m],
+      f"two windows without a stream (and a minimized one): still asking, nothing logged yet "
+      f"(misses {prop(preview, 'streamMisses')}, {titles()})")
+model.add_window("editor", "applications:editor.desktop", title="Plan - Editor")
+wait(400)
+flush_deletes()
+logged = [m for m in journal if "live window thumbnails" in m]
+check(prop(preview, "liveThumbnails") is False and len(logged) == 1 and "zkde_screencast_unstable_v1" in logged[0],
+      f"a third window without a stream: live pictures off, the reason logged once ({logged})")
+check(len(titles()) == 4 and len(named(preview, "previewBigIcon")) == 4 and not ScreencastingRequest.open_streams
+      and all(i.property("item") is None for i in named(preview, "liveThumbnail")),
+      f"the cards keep their titles and show the app icon, nothing is asked of KWin any more ({titles()})")
+qInstallMessageHandler(_previous_handler)
+ScreencastingRequest.kwin_streams = True
+leave(win)
+wait(400)
 
 # ------------------------------------------------------------------------------------- bringing an app to the front
 # A third scene where the stand-in behaves like KWin (live): activating raises and focuses a window, minimizing hides

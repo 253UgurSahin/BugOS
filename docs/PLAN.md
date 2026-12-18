@@ -208,10 +208,13 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
 - [x] Desktop photos from the real screen: the website's hero, start menu, quick menu, Settings and Store images are screenshots of a real BugOS install in a VM (2880x1800 at 200%). `tools/website/og.py` makes og.png and the README banner from the site itself.
 - [ ] Try BugOS Switch on a real Windows PC (steps 3 and 4 on a spare PC first)
 - [ ] **Start-up menu hidden on a real PC** (2026-12-13, after the owner saw the GRUB menu at every start): no menu; Shift or Esc while starting shows it, with an older BugOS and Windows on a second disk in it; after pulling the plug before signing in, the next start shows the menu by itself; Settings > Updates > "Show the start-up menu" on and off. See TESTING.md
-- [ ] **Window previews on the taskbar** (2026-12-13, "ik krijg ook geen preview als ik erover hover"): hover an open
-  app: a card per window with a live picture, click to switch, close button and middle click to close (KWin streams
-  the window over PipeWire; without kpipewire the card shows the app icon). Built and tested outside KWin
-  (`tools/test_taskbar.py`, `tools/test_shell.py`); check on a real PC, see TESTING.md
+- [ ] **Window previews on the taskbar (beta)** (2026-12-13, "ik krijg ook geen preview als ik erover hover"): hover an
+  open app: a card per window with a live picture, click to switch, close button and middle click to close (KWin
+  streams each window over PipeWire through `zkde_screencast_unstable_v1`, kpipewire's `PipeWireSourceItem` and
+  libtaskmanager's `ScreencastingRequest`, as Plasma's task manager; a stream lives only while its card is on screen).
+  Without kpipewire, or when KWin starts no stream for three windows, the cards show the app icon and the journal says
+  why once. Built and tested outside KWin with stand-ins for the stream (`tools/test_taskbar.py`,
+  `tools/test_shell.py`); check on a real PC, see TESTING.md
 - [ ] **Console mode (beta) on the owner's PC** (gaming phase 2; built and tested with fake programs only: `tools/test_console_mode.sh`, `tools/test_console_settings.py`): 20 round trips between the desktop and Console mode without a loop, colours right on the desktop after leaving with HDR on, suspend and resume inside the session, Flatpak Steam's Switch to Desktop and power menu, and an Nvidia PC (beta). See TESTING.md
 - [ ] **Phone Link and Nearby sharing (beta) with a real phone and a second PC** (2026-12-17; built and tested
   against a fake kdeconnectd only: `tools/test_phone_link.py`): pair an Android phone, its notifications, files both
@@ -256,6 +259,7 @@ Settings shows a small "Beta" pill next to what is not yet proven on real hardwa
   and the Ready for anti-cheat? card; Accessibility > Animation effects, Pointer colour, Colour filter, Invert colours,
   Mono audio, Flash the screen for alerts, Live captions, Bounce keys, Mouse keys and On-screen keyboard; Mobile devices > Use as a remote; Display > Fix scaling for apps and
   Windows programs (also High DPI scaling in a Windows program's Advanced options).
+- Shell (no Settings page or row to carry the pill, so the label lives here): the taskbar's live window previews.
 
 A setting the hardware or driver does not support is not shown at all; why goes to the journal once
 (`journalctl -t bugos-settings`, "<setting> hidden: <reason>").

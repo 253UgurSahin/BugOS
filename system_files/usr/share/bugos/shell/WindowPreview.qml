@@ -10,10 +10,11 @@
 // preview: { appName, icon, windows: [{ key, uuid, title, row, child, minimized, active, excluded }] }.
 // owner: the task list that asked; it gets windowAction(action, row, child) and previewClosed().
 //
-// The live picture (LiveThumbnail.qml) comes from KWin over PipeWire. It is in a file of its own, loaded by a Loader:
-// without the PipeWire QML module (kpipewire) or KWin's screencast protocol only that file fails, and the card shows
-// the app icon large instead. The shell itself must always load. The app icon (AppIcon.qml, Kirigami) is loaded the
-// same way.
+// The live picture (LiveThumbnail.qml) comes from KWin over PipeWire, one stream per card, only while the card is on
+// screen. It is in a file of its own, loaded by a Loader: without the PipeWire QML module (kpipewire) only that file
+// fails, and the card shows the app icon large instead; without KWin's screencast protocol no stream comes, and after
+// three windows the cards stop asking. The shell itself must always load. The app icon (AppIcon.qml, Kirigami) is
+// loaded the same way.
 import QtQuick
 import QtQuick.Window
 
@@ -35,8 +36,30 @@ LaagVenster {
     property var shown: null        // what is on screen: { preview, x, screen, source, owner }
     property var pending: null      // what comes after openDelay
     readonly property bool cardHovered: cardHover.hovered
-    // Live pictures: off for good once LiveThumbnail.qml could not be loaded (no kpipewire, no ScreencastingRequest).
+    // Live pictures: off for good once LiveThumbnail.qml could not be loaded (no kpipewire, no ScreencastingRequest),
+    // or once KWin gave no stream for three windows in a row and never one before (the screencast protocol is not
+    // offered to bugos-shell, or PipeWire is not running). Either way the cards keep the app icon and the journal
+    // says why, once.
     property bool liveThumbnails: true
+    property int streamTimeout: 3000
+    property bool streamsWork: false   // KWin streamed a window at least once this session: never give up after that
+    property int streamMisses: 0
+    function streamStarted() {
+        streamsWork = true
+        streamMisses = 0
+    }
+    function streamMissing(minimized) {
+        // A minimized window may legitimately have nothing to stream: it does not count.
+        if (streamsWork || minimized || !liveThumbnails)
+            return
+        streamMisses++
+        if (streamMisses >= 3) {
+            liveThumbnails = false
+            console.warn("BugOS shell: no live window thumbnails: KWin started no screencast stream for "
+                         + streamMisses + " windows (zkde_screencast_unstable_v1 not offered to bugos-shell, "
+                         + "or PipeWire not running); the previews show the app icon")
+        }
+    }
     property bool appIcons: true    // the same for AppIcon.qml (no Kirigami)
     function iconFailed(status) {
         if (status === Loader.Error && appIcons) {
@@ -77,6 +100,16 @@ LaagVenster {
         }
         show(Object.assign({}, shown, { preview: info, x: x }))
     }
+    // A menu opens (Start, the quick menu, a context menu): the card and its streams go away. Shell.qml's sluitAlles()
+    // already does this; this also covers any other way 'open' is set.
+    Connections {
+        target: preview.r !== undefined ? preview.r : null
+        ignoreUnknownSignals: true
+        function onOpenChanged() {
+            if (preview.r.open !== "" && (preview.shown !== null || preview.pending !== null))
+                preview.hide()
+        }
+    }
     function hide() {
         openTimer.stop()
         closeTimer.stop()
@@ -96,6 +129,9 @@ LaagVenster {
             place(what)
         } else {
             windowList.clear()
+            // A ListView drops its delegates at its next layout, and a hidden window lays out nothing: do it now, so
+            // the cards (and their streams) go with the preview, not when the next one opens.
+            cards.forceLayout()
         }
         shown = what
         if (what === null) {
@@ -356,10 +392,17 @@ LaagVenster {
                         id: thumbLoader
                         objectName: "liveThumbnail"
                         anchors.fill: parent
-                        active: preview.liveThumbnails && windowCard.uuid !== "" && !windowCard.excluded
+                        // Only while the card is on screen: a hidden preview streams nothing.
+                        active: preview.liveThumbnails && preview.visible && windowCard.uuid !== ""
+                                && !windowCard.excluded
                         asynchronous: true
                         source: "LiveThumbnail.qml"
-                        onLoaded: item.uuid = Qt.binding(() => windowCard.uuid)
+                        onLoaded: {
+                            item.streamTimeout = preview.streamTimeout
+                            item.streamStarted.connect(preview.streamStarted)
+                            item.streamMissing.connect(() => preview.streamMissing(windowCard.minimized))
+                            item.uuid = Qt.binding(() => windowCard.uuid)
+                        }
                         onStatusChanged: {
                             if (status === Loader.Error && preview.liveThumbnails) {
                                 preview.liveThumbnails = false
