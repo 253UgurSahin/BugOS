@@ -705,6 +705,14 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 - [ ] A Flatpak app (Firefox: open a downloaded file; Flatseal or another app's "Open with") shows the same BugOS chooser through the portal; with the BugOS portal stopped, KDE's chooser appears instead
 - [ ] Orca reads the chooser's title, every app in the list and the Always / Just once buttons
 
+**Firewall: high ports closed by default** (Settings > Privacy and security > Firewall)
+- [ ] `firewall-cmd --zone=FedoraWorkstation --list-ports` shows no `1025-65535`; `--list-services` shows `bugos-steam`; Settings > Firewall lists "Steam (local network)" under the default rules
+- [ ] Online games (HOI4, a Proton game with multiplayer), Steam downloads, Discord voice and the browser work as before
+- [ ] Steam Remote Play to another device on your network, and Steam's "Local network game transfers" from another PC, still work
+- [ ] Phone Link and Nearby sharing still find your phone (their own rule)
+- [ ] An app that listens for connections (e.g. a game server) shows as Blocked under Apps listening for connections; Allow lets it in
+- [ ] A zone you changed yourself before this update (in /etc/firewalld/zones) keeps your own rules
+
 ## Downloading BugOS Switch (for Windows)
 
 - Go to **Actions**, then **Windows-overstap**, pick the latest green run and download **BugOS-Switch** at the bottom.

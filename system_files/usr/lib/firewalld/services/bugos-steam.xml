@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BugOS: Steam on the local network. In the shipped FedoraWorkstation zone (build_files/build.sh), which no longer
+     opens every port from 1025 up. Ports from Valve's support article on Steam's network ports. -->
+<service>
+  <short>Steam (local network)</short>
+  <description>Steam Remote Play, and game downloads from another PC on this network.</description>
+  <port protocol="udp" port="27031-27036"/>
+  <port protocol="tcp" port="27036-27037"/>
+  <port protocol="tcp" port="27040"/>
+</service>

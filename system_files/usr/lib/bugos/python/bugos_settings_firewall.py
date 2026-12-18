@@ -124,6 +124,8 @@ def rule_title(r: fw.Rule) -> str:
         return text.format(lo=lo, hi=hi, proto=proto.upper())
     if r.kind == "service" and r.value == "bugos-phone-link":
         return t("Telefoonkoppeling", "Phone Link")   # BugOS's own rule (bugos_phone_link), in the UI language
+    if r.kind == "service" and r.value == "bugos-steam":
+        return t("Steam (lokaal netwerk)", "Steam (local network)")   # BugOS's own default rule (build.sh)
     return r.name or r.value
 
 

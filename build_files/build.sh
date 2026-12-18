@@ -603,9 +603,24 @@ done
 # Firewall: Fedora Workstation's default zone allows SSH, but BugOS ships no running SSH server. Close it in the
 # shipped zone itself, so Settings > Firewall shows the closed port as the default and Restore defaults keeps it
 # closed. A zone the user changed in /etc/firewalld/zones keeps its own rules. tools/test_image.sh checks this.
-sed -i '/<service name="ssh"\/>/d' /usr/lib/firewalld/zones/FedoraWorkstation.xml
-if grep -q '<service name="ssh"/>' /usr/lib/firewalld/zones/FedoraWorkstation.xml; then
+# Fedora Workstation's zone also opens every port from 1025 to 65535 (TCP and UDP). BugOS closes them, like Windows
+# and macOS: an app that wants incoming connections gets them through Settings > Firewall (Apps listening for
+# connections), Phone Link adds its own rule (bugos-phone-link), and Steam on the local network (Remote Play, game
+# downloads from another PC) keeps its ports through the bugos-steam service. Replies to connections this PC makes
+# are not affected (firewalld is stateful), so online games, browsers and downloads work as before.
+ZONE=/usr/lib/firewalld/zones/FedoraWorkstation.xml
+sed -i '/<service name="ssh"\/>/d' "$ZONE"
+sed -i '/<port [^>]*port="1025-65535"[^>]*\/>/d' "$ZONE"
+if ! grep -q '<service name="bugos-steam"/>' "$ZONE"; then
+    sed -i 's|</zone>|  <service name="bugos-steam"/>\n</zone>|' "$ZONE"
+fi
+if grep -q '<service name="ssh"/>' "$ZONE"; then
     echo "FedoraWorkstation zone still allows ssh" >&2
+    exit 1
+fi
+if grep -q 'port="1025-65535"' "$ZONE" || ! grep -q '<service name="bugos-steam"/>' "$ZONE" ||
+    [ ! -f /usr/lib/firewalld/services/bugos-steam.xml ]; then
+    echo "FedoraWorkstation zone: ports 1025-65535 still open or the bugos-steam service is missing" >&2
     exit 1
 fi
 

@@ -708,8 +708,9 @@ r = subprocess.run([sys.executable, "-c", SAMPLE_SCRIPT, str(ROOT)], capture_out
 out = {line.split(" ", 1)[0]: line.split(" ", 1)[1] for line in r.stdout.splitlines() if " " in line}
 check("('Home', 'Wi-Fi')" in out.get("NET", ""), f"sample: the Wi-Fi connection Home ({out.get('NET')})")
 check("('kdeconnect', 'Remove')" in out.get("RULES", "") and "('samba-client', 'Default')" in out.get("RULES", "")
-      and "('1025-65535/tcp', 'Default')" in out.get("RULES", ""),
-      f"sample: Fedora Workstation's default rules and KDE Connect added ({out.get('RULES')})")
+      and "('bugos-steam', 'Default')" in out.get("RULES", "") and "1025-65535" not in out.get("RULES", ""),
+      f"sample: BugOS's default rules (Steam on the local network, no open 1025-65535) and KDE Connect added "
+      f"({out.get('RULES')})")
 check(out.get("SSHROW") == "False" and "ssh" not in out.get("RULES", ""),
       f"sample: SSH is closed, as in the image's zone ({out.get('SSHROW')})")
 _expected = ("('Steam', 'allowed')", "('Phone Link', 'allowed')", "('Print service', 'local')",

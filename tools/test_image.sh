@@ -398,6 +398,8 @@ klopt 'command -v firewall-cmd >/dev/null && command -v ss >/dev/null && command
     "Firewall: firewall-cmd, ss and nmcli are installed"
 klopt '[ -f /usr/lib/firewalld/zones/FedoraWorkstation.xml ] && ! grep -q "<service name=\"ssh\"/>" /usr/lib/firewalld/zones/FedoraWorkstation.xml' \
     "Firewall: the shipped FedoraWorkstation zone does not allow SSH (build.sh)"
+klopt '! grep -q "port=\"1025-65535\"" /usr/lib/firewalld/zones/FedoraWorkstation.xml && grep -q "<service name=\"bugos-steam\"/>" /usr/lib/firewalld/zones/FedoraWorkstation.xml && firewall-offline-cmd --info-service=bugos-steam >/dev/null' \
+    "Firewall: ports 1025-65535 are closed by default; Steam on the local network keeps its ports (build.sh)"
 # pkexec resolves the program's path (realpath) before it looks for a polkit action: an exec.path that is a symlink
 # (/usr/bin/cancel -> cancel.cups, /usr/bin/cupsenable -> cupsaccept) never matches, and pkexec falls back to the
 # generic "run as the super user" prompt.

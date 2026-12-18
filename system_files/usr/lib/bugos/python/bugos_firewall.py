@@ -512,16 +512,18 @@ def restore_defaults() -> str:
 # ------------------------------------------------------------------------------------------------ sample ---
 # BUGOS_INSTELLINGEN_VOORBEELD=1 (screenshots, tests): Fedora Workstation on the Wi-Fi network "Home", its default
 # rules plus KDE Connect added, and a few apps listening (Steam, KDE Connect, printing on this computer only, network
-# discovery, NetworkManager's DHCP client on a port the zone blocks). As in the image, the zone has no SSH (build.sh).
+# discovery, NetworkManager's DHCP client on a port the zone blocks). As in the image, the zone has no SSH and no
+# open range 1025-65535, and lets Steam in on the local network (build.sh).
 
 # firewalld's own files, for sample mode on a computer without firewalld (CI, a developer's machine).
 SAMPLE_ZONES = {"FedoraWorkstation": {"short": "Fedora Workstation", "target": "default",
-                                      "services": ["dhcpv6-client", "samba-client"],
-                                      "ports": ["1025-65535/udp", "1025-65535/tcp"]}}
+                                      "services": ["dhcpv6-client", "samba-client", "bugos-steam"],
+                                      "ports": []}}
 SAMPLE_SERVICES = {"ssh": ("SSH", ["22/tcp"], []), "dhcpv6-client": ("DHCPv6 Client", ["546/udp"], []),
                    "samba-client": ("Samba Client", ["138/udp"], ["netbios-ns"]),
                    "netbios-ns": ("NetBIOS NS", ["137/udp"], []),
-                   "kdeconnect": ("KDE Connect", ["1714-1764/tcp", "1714-1764/udp"], [])}
+                   "kdeconnect": ("KDE Connect", ["1714-1764/tcp", "1714-1764/udp"], []),
+                   "bugos-steam": ("Steam (local network)", ["27031-27036/udp", "27036-27037/tcp", "27040/tcp"], [])}
 
 
 def _sample() -> dict:
@@ -556,8 +558,7 @@ def _sample_status() -> Status:
     lst = [Listener(**x) for x in s["listeners"]]
     if not _c._VB.setdefault("firewall", True):
         return Status("stopped", listeners=lst)
-    info = {"target": ["default"], "services": ["dhcpv6-client", "samba-client"],
-            "ports": ["1025-65535/udp", "1025-65535/tcp"]}
+    info = {"target": ["default"], "services": ["dhcpv6-client", "samba-client", "bugos-steam"], "ports": []}
     for kind, value in s["added"]:
         info["services" if kind == "service" else "ports"].append(value)
     zone = zone_from_info("FedoraWorkstation", info)
