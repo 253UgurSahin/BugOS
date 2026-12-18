@@ -136,6 +136,7 @@ klopt '[ "$(systemctl is-enabled bugos-boot-menu.service 2>/dev/null)" = enabled
 klopt '[ ! -e /usr/lib/systemd/user/grub-boot-success.timer ] || [ "$(systemctl --global is-enabled grub-boot-success.timer 2>/dev/null)" = enabled ]' \
     "service: grub-boot-success.timer is enabled for every user"
 klopt 'command -v grub2-editenv >/dev/null' "start-up menu: grub2-editenv is in the image"
+klopt 'command -v secret-tool >/dev/null' "Windows apps: secret-tool is in the image (the Windows password goes to KWallet)"
 # Het inlogscherm: het BugOS-inlogscherm (SDDM met het thema 'bugos') is de standaard, Plasma Login de reserve
 # (bugos-inlogscherm, docs/STANDALONE.md).
 if [ -x /usr/bin/sddm ]; then
