@@ -639,6 +639,14 @@ cmd_cleanup() {
     fi
 }
 
+# Add my other games to Steam (bugos-steam-shortcuts): Steam is closed at this point, so its list of non-Steam
+# shortcuts can be brought up to date before it starts. Does nothing while that switch is off.
+update_shortcuts() {
+    local tool="${BUGOS_STEAM_SHORTCUTS:-/usr/libexec/bugos-steam-shortcuts}"
+    [ -x "$tool" ] || return 0
+    timeout 30 "$tool" login >/dev/null 2>&1 || log "client: updating the non-Steam shortcuts failed"
+}
+
 cmd_client() {
     need_runtime
     local kind
@@ -655,6 +663,7 @@ cmd_client() {
             done
             steam_running && flatpak kill "$STEAM_ID" >/dev/null 2>&1
         fi
+        update_shortcuts
         # 'session' made the shared folder before gamescope started; Steam is not running yet, so nothing in the
         # sandbox can have put a symlink in it. bin/ is made new here all the same (mkdir fails on anything there).
         [ -d "$SHARED" ] && [ ! -L "$SHARED" ] || fresh_shared
@@ -672,6 +681,7 @@ cmd_client() {
         exec flatpak "${args[@]}" "$STEAM_ID" "${STEAM_ARGS[@]}"
         ;;
     rpm)
+        update_shortcuts
         log "client: $STEAM_RPM ${STEAM_ARGS[*]}"
         exec "$STEAM_RPM" "${STEAM_ARGS[@]}"
         ;;

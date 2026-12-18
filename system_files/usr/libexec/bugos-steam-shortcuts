@@ -1,0 +1,106 @@
+#!/usr/bin/python3
+"""bugos-steam-shortcuts - Add my other games to Steam (Settings > Apps and gaming > Console mode, beta).
+
+  bugos-steam-shortcuts on | off     the Settings switch (prints one JSON object: ok, count, waiting, reason)
+  bugos-steam-shortcuts sync         make Steam's list of BugOS shortcuts match the games of now (not while Steam runs)
+  bugos-steam-shortcuts login        at sign-in (bugos-steam-shortcuts.service) and before Console mode starts Steam:
+                                     a sync when the switch is on or BugOS still has shortcuts to take out
+  bugos-steam-shortcuts status       one JSON object for Settings: on, count, pending, steam
+  bugos-steam-shortcuts bridge       the Steam Flatpak asked for a game (bugos-steam-games.path): start it on the host
+  bugos-steam-shortcuts run ID REQ   start BugOS's game with this app id and write done/REQ when it ends
+
+What and why: bugos_steam_shortcuts. Everything goes to the journal: journalctl -t bugos-steam-shortcuts.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from dataclasses import asdict
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_steam_shortcuts as ss  # noqa: E402
+
+
+def bridge() -> int:
+    if not ss.is_on():
+        ss.log("bridge: a request while the switch is off; ignored")
+    for request, appid in ss.take_requests():
+        game = ss.game_for(appid) if ss.is_on() else None
+        if game is None:
+            ss.log(f"bridge: request {request} for app id {appid}, which is not a BugOS shortcut", warning=True)
+            ss.mark_done(request)
+            continue
+        ss.log(f"bridge: starting {game['name']} for Steam (request {request})")
+        me = os.path.abspath(sys.argv[0])
+        cmd = [me, "run", str(appid), request]
+        started = False
+        if shutil.which("systemd-run"):
+            r = subprocess.run(["systemd-run", "--user", "--collect", "--quiet", f"--unit=bugos-steam-game-{request}",
+                                "--", *cmd], capture_output=True, text=True, check=False)
+            started = r.returncode == 0
+            if not started:
+                ss.log(f"bridge: systemd-run failed: {r.stderr.strip()}", warning=True)
+        if not started:
+            subprocess.Popen(cmd, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+    return 0
+
+
+def run(appid: str, request: str) -> int:
+    game = ss.game_for(int(appid)) if appid.isdigit() else None
+    code = 1
+    try:
+        if game is None:
+            ss.log(f"run: app id {appid} is not a BugOS shortcut", warning=True)
+            return 1
+        cwd = game.get("start_dir") or None
+        if cwd and not os.path.isdir(cwd):
+            cwd = None
+        try:
+            code = subprocess.run(game["command"], cwd=cwd, check=False).returncode
+        except OSError as e:
+            ss.log(f"run: {game['name']}: {e}", warning=True)
+            return 1
+        ss.log(f"run: {game['name']} ended ({code})")
+        return code
+    finally:
+        try:
+            ss.mark_done(request)
+        except OSError as e:
+            ss.log(f"run: cannot tell Steam the game ended: {e}", warning=True)
+
+
+def main(argv: list[str]) -> int:
+    what = argv[1] if len(argv) > 1 else ""
+    if what in ("on", "off"):
+        print(json.dumps(asdict(ss.set_enabled(what == "on"))))
+        return 0
+    if what == "sync":
+        r = ss.sync()
+        print(json.dumps(asdict(r)))
+        return 0 if r.ok else 1
+    if what == "login":
+        try:
+            ss.bridge_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+        except OSError:
+            pass
+        if ss.is_on() or ss.load_state().files:
+            ss.sync()
+        return 0
+    if what == "status":
+        print(json.dumps(ss.status()))
+        return 0
+    if what == "bridge":
+        return bridge()
+    if what == "run" and len(argv) == 4:
+        return run(argv[2], argv[3])
+    print(__doc__.strip(), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

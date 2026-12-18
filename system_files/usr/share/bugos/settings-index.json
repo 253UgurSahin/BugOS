@@ -85,6 +85,12 @@
     "nl": "Sneltoetsen"
    }
   },
+  "controllers": {
+   "title": {
+    "en": "Controllers",
+    "nl": "Controllers"
+   }
+  },
   "headset": {
    "title": {
     "en": "Headset",
@@ -1823,6 +1829,77 @@
     "en": "Apps",
     "nl": "Apps"
    }
+  },
+  {
+   "page": "controllers",
+   "anchor": "section-your-controllers",
+   "kind": "section",
+   "title": {
+    "en": "Your controllers",
+    "nl": "Je controllers"
+   }
+  },
+  {
+   "page": "controllers",
+   "anchor": "pair-a-controller",
+   "kind": "row",
+   "title": {
+    "en": "Pair a controller",
+    "nl": "Een controller koppelen"
+   },
+   "description": {
+    "en": "Over Bluetooth",
+    "nl": "Via Bluetooth"
+   },
+   "section": {
+    "en": "Your controllers",
+    "nl": "Je controllers"
+   }
+  },
+  {
+   "page": "controllers",
+   "anchor": "section-in-games",
+   "kind": "section",
+   "title": {
+    "en": "In games",
+    "nl": "In games"
+   }
+  },
+  {
+   "page": "controllers",
+   "anchor": "controller-overlay",
+   "kind": "row",
+   "title": {
+    "en": "Controller overlay",
+    "nl": "Controller-overlay"
+   },
+   "description": {
+    "en": "Volume, captures and game mode over a game",
+    "nl": "Volume, opnamen en game-modus boven een game"
+   },
+   "section": {
+    "en": "In games",
+    "nl": "In games"
+   },
+   "keywords": "game bar guide button xbox button home button ps button menu overlay"
+  },
+  {
+   "page": "controllers",
+   "anchor": "guide-button",
+   "kind": "row",
+   "title": {
+    "en": "Guide button",
+    "nl": "Guide-knop"
+   },
+   "description": {
+    "en": "The Xbox, PS or Home button opens the overlay",
+    "nl": "De Xbox-, PS- of Home-knop opent de overlay"
+   },
+   "section": {
+    "en": "In games",
+    "nl": "In games"
+   },
+   "keywords": "long press hold"
   },
   {
    "page": "headset",
@@ -3890,6 +3967,19 @@
    "description": {
     "en": "For a PC connected to a TV",
     "nl": "Voor een pc die op een tv is aangesloten"
+   }
+  },
+  {
+   "page": "console-mode",
+   "anchor": "add-my-other-games-to-steam",
+   "kind": "row",
+   "title": {
+    "en": "Add my other games to Steam",
+    "nl": "Mijn andere games aan Steam toevoegen"
+   },
+   "description": {
+    "en": "Heroic, Lutris, Flatpak and Windows games in your Steam library",
+    "nl": "Heroic-, Lutris-, Flatpak- en Windows-games in je Steam-bibliotheek"
    }
   },
   {

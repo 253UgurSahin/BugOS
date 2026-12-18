@@ -1,0 +1,7 @@
+# Start the game a shortcut of the Steam Flatpak asked for (bugos-steam-shortcuts bridge; see bugos-steam-games.path).
+[Unit]
+Description=Start a game for the Steam Flatpak
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/bugos-steam-shortcuts bridge

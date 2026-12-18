@@ -16,7 +16,8 @@ import time
 
 import bugos_config as bi
 import bugos_console as bc
-from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, op_achtergrond, schuifje
+import bugos_steam_shortcuts as ss
+from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, beta_row, log_hidden, op_achtergrond, schuifje
 from bugos_ui import LIJN, Knop, Rij, lijn_icoon, start, t, zet_label_icoon
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QWidget
@@ -49,6 +50,37 @@ def size_text(width: int, height: int, native: bool) -> str:
     if native:
         return t("{b} × {h} (aanbevolen)", "{b} × {h} (recommended)").format(b=width, h=height)
     return f"{width} × {height}"
+
+
+# ---------------------------------------------------------------------------- Add my other games to Steam ---
+
+def shortcuts_status() -> dict:
+    """bugos_steam_shortcuts.status(), or the sample's (preview: nothing on the computer is read or changed)."""
+    if bi.VOORBEELD:
+        return dict(bi._VB.setdefault("steam_shortcuts", {"on": False, "count": 7, "pending": False, "steam": True}))
+    return ss.status()
+
+
+def shortcuts_set(on: bool) -> ss.Result:
+    if bi.VOORBEELD:
+        sample = bi._VB.setdefault("steam_shortcuts", {"on": False, "count": 7, "pending": False, "steam": True})
+        if bi._VB.get("steam_shortcuts_fail"):
+            return ss.Result(False, reason="failed")
+        sample["on"] = on
+        return ss.Result(True, sample["count"] if on else 0)
+    return ss.set_enabled(on)
+
+
+def shortcuts_text(status: dict) -> str:
+    """The line under 'Add my other games to Steam'."""
+    if not status.get("on"):
+        return t("Heroic-, Lutris-, Flatpak- en Windows-games in je Steam-bibliotheek",
+                 "Heroic, Lutris, Flatpak and Windows games in your Steam library")
+    n = int(status.get("count") or 0)
+    games = t("1 game", "1 game") if n == 1 else t("{n} games", "{n} games").format(n=n)
+    if status.get("pending"):
+        return t("{games} · toegevoegd als Steam sluit", "{games} · added when Steam closes").format(games=games)
+    return t("{games} in Steam", "{games} in Steam").format(games=games)
 
 
 # ------------------------------------------------------------------------------------------ the dialogs ---
@@ -162,6 +194,14 @@ class ConsoleModePage(Blad):
                                  self.autostart_switch)
         self.card.voeg(self.autostart_row)
 
+        # Add my other games to Steam: non-Steam shortcuts (bugos_steam_shortcuts), so Console mode lists them too.
+        self.shortcuts_switch = schuifje(False, self.set_shortcuts)
+        self.shortcuts_row = beta_row(Rij("spel", t("Mijn andere games aan Steam toevoegen", "Add my other games to Steam"),
+                                          shortcuts_text({}), self.shortcuts_switch),
+                                      self.sleutel, "add-my-other-games-to-steam")
+        self.shortcuts_busy = False
+        self.card.voeg(self.shortcuts_row)
+
         # Details: what does not work, one line each (an expander, like Advanced on Captures).
         self.details_row = Rij("info", t("Details", "Details"), self.details_summary(), klikbaar=True, pijl=True)
         self.details_row.setProperty("uitklapbaar", True)
@@ -205,6 +245,36 @@ class ConsoleModePage(Blad):
 
     def ververs(self) -> None:
         op_achtergrond(self, bc.read_state, self.show_state)
+        if not self.shortcuts_busy:
+            op_achtergrond(self, shortcuts_status, self.show_shortcuts)
+
+    def show_shortcuts(self, status) -> None:
+        if not isinstance(status, dict):
+            status = {}
+        # Steam has no account on this PC yet: nothing to add the games to.
+        shown = bool(status.get("steam"))
+        self.shortcuts_row.setVisible(shown)
+        if not shown:
+            log_hidden("Console mode > Add my other games to Steam", "Steam has no signed-in account on this PC yet")
+            return
+        self.shortcuts_switch.zet_stil(bool(status.get("on")))
+        self.shortcuts_row.zet_uitleg(shortcuts_text(status))
+
+    def set_shortcuts(self, on: bool) -> None:
+        self.shortcuts_busy = True
+        self.shortcuts_switch.setEnabled(False)
+        op_achtergrond(self, lambda: shortcuts_set(on), lambda r: self.after_shortcuts(on, r))
+
+    def after_shortcuts(self, on: bool, result) -> None:
+        self.shortcuts_busy = False
+        self.shortcuts_switch.setEnabled(True)
+        if result is None or not result.ok:
+            ss.log(f"Settings: turning {'on' if on else 'off'} did not fully work ({getattr(result, 'reason', '')})",
+                   warning=True)
+            self.melding.toon(t("Kan je games niet aan Steam toevoegen.", "Couldn't add your games to Steam.") if on
+                              else t("Kan je games niet uit Steam halen.", "Couldn't remove your games from Steam."),
+                              "fout")
+        op_achtergrond(self, shortcuts_status, self.show_shortcuts)
 
     def show_state(self, state) -> None:
         if state is None:

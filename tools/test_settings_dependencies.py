@@ -315,6 +315,17 @@ def nearby_firewall(on: bool) -> str:
     return "nearby"
 
 
+def controller_overlay_off(on: bool) -> str:
+    """The Controller overlay switch on Controllers, as a person flips it (off makes the Guide button row wait)."""
+    set_switch(page("controllers").overlay_switch, not on)
+    return "controllers"
+
+
+def controller_overlay_steam(on: bool) -> str:
+    """Steam installed (the sample's Flatpak) and the overlay on: Steam's own overlay wins in Console mode."""
+    return controller_overlay_off(not on)
+
+
 SCENARIOS = {
     "gpu-fan-curve-zero-rpm": gpu_curve,
     "gpu-clock-power-limit": gpu_clock,
@@ -343,6 +354,8 @@ SCENARIOS = {
     "accessibility-animations-light-mode": light_mode,
     "phone-link-firewall": phone_link_firewall,
     "nearby-sharing-firewall": nearby_firewall,
+    "controllers-overlay-steam": controller_overlay_steam,
+    "controllers-guide-overlay-off": controller_overlay_off,
 }
 check(set(SCENARIOS) == set(keys), f"every registry entry has a scenario here (missing: {sorted(set(keys) - set(SCENARIOS))}, "
                                    f"unknown: {sorted(set(SCENARIOS) - set(keys))})")

@@ -407,6 +407,7 @@ BETA_PAGES = frozenset({
     "troubleshoot",      # Updates and system > Troubleshoot
     "windows-apps",      # Apps and gaming > Windows apps (Windows in a virtual machine)
     "headset",           # Devices > Headset (HeadsetControl)
+    "controllers",       # Devices > Controllers (test view, vibration, the controller overlay)
     "lighting",          # Devices > Lighting (OpenRGB)
     "battery-usage",     # Power > Battery usage (the estimate of bugos_battery_usage)
     "telefoon",          # Devices > Mobile devices (Phone Link, KDE Connect)
@@ -441,6 +442,7 @@ BETA_ROWS = frozenset({
     "telefoon/use-as-a-remote",      # KDE Connect's remote input needs the remote desktop portal on Wayland
     "scherm/fix-scaling-for-apps",   # Advanced scaling (XwaylandClientsScale)
     "scherm/windows-programs",       # Wine text size, and High DPI scaling per Windows program (Apps)
+    "console-mode/add-my-other-games-to-steam",   # non-Steam shortcuts for Heroic, Lutris, Flatpak and Windows games
 })
 
 
@@ -463,8 +465,9 @@ def is_beta(page: str, anchor: str = "") -> bool:
 
 
 def beta_row(rij, page: str, anchor: str):
-    """Put the Beta badge next to a row's title when BETA_ROWS lists it. Returns the row (g.voeg(beta_row(...)))."""
-    if is_beta(page, anchor) and getattr(rij, "badge", None) is None:
+    """Put the Beta badge next to a row's title when BETA_ROWS lists it. Returns the row (g.voeg(beta_row(...))).
+    While the whole page is Beta its title carries the one badge; the row gets its own once the page is proven."""
+    if is_beta(page, anchor) and not is_beta(page) and getattr(rij, "badge", None) is None:
         rij.add_badge(BetaBadge())
     return rij
 

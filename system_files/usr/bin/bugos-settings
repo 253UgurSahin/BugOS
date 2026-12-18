@@ -11,7 +11,7 @@ Gebruik:  bugos-settings [pagina] [--setting <anchor>]   (anchor: a setting of s
           pagina = start | wifi | bluetooth | telefoon | nearby | printers | geluid | scherm | energie | uiterlijk | taakbalk | meldingen
                    | muis | zien | tijd | inloggen | privacy | privacydetails | app-permissions | mijnapps | programmas | spelen
                    | windows-apps | captures | graphics-card | updates | over | troubleshoot | headset | lighting
-                   | battery-usage
+                   | battery-usage | controllers
 
 Hier staan de startpagina en het venster; de andere pagina's staan in /usr/lib/bugos/python/bugos_settings_*.py.
 
@@ -53,6 +53,7 @@ from bugos_settings_gpu import GraphicsCardPage  # noqa: E402
 from bugos_settings_windows_vm import WindowsAppsPage  # noqa: E402
 from bugos_settings_battery_usage import BatteryUsagePage  # noqa: E402
 from bugos_settings_headset import HeadsetPage  # noqa: E402
+from bugos_settings_controllers import ControllersPage  # noqa: E402
 from bugos_settings_lighting import LightingPage  # noqa: E402
 # Geïnstalleerde apps: dezelfde lijst en hetzelfde verwijderen als 'Mijn apps' in de Winkel (bugos_apps).
 from bugos_settings_apps import AppsPagina  # noqa: E402
@@ -425,7 +426,8 @@ class StartPagina(Blad):
 
 PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PhoneLinkPage, PrintersPagina, GeluidPagina, SchermPagina,
                              EnergiePagina, BatteryUsagePage, UiterlijkPagina, TaakbalkPagina, MeldingenPagina,
-                             MuisPagina, ToetsenbordPagina, ShortcutsPage, HeadsetPage, LightingPage, ZienPagina, ContrastPage,
+                             MuisPagina, ToetsenbordPagina, ShortcutsPage, ControllersPage, HeadsetPage, LightingPage, ZienPagina,
+                             ContrastPage,
                              TijdPagina, InloggenPagina, FamilyPage, PrivacyPagina, PrivacyDetailsPage,
                              AppPermissionsPage, FirewallPage, AppsPagina, ProgrammasPagina, WindowsAppsPage,
                              SpelenPagina, ConsoleModePage, CapturesPage, GraphicsCardPage, UpdatesPagina,
@@ -461,10 +463,12 @@ GROEPEN: list[Indeling] = [
     # Devices), not with the account.
     # Headset and Lighting are only there when such a device is plugged in (their shown()).
     Indeling("apparaten", BluetoothPagina.icoon, "Apparaten", "Devices",
-             "Bluetooth, je telefoon, printers en scanners, muis, toetsenbord, sneltoetsen, headset en verlichting.",
-             "Bluetooth, your phone, printers and scanners, mouse, keyboard, shortcuts, headset and lighting.",
-             [BluetoothPagina, PhoneLinkPage, PrintersPagina, MuisPagina, ToetsenbordPagina, ShortcutsPage, HeadsetPage,
-              LightingPage]),
+             "Bluetooth, je telefoon, printers en scanners, muis, toetsenbord, sneltoetsen, controllers, headset en "
+             "verlichting.",
+             "Bluetooth, your phone, printers and scanners, mouse, keyboard, shortcuts, controllers, headset and "
+             "lighting.",
+             [BluetoothPagina, PhoneLinkPage, PrintersPagina, MuisPagina, ToetsenbordPagina, ShortcutsPage,
+              ControllersPage, HeadsetPage, LightingPage]),
     Indeling("geluid-groep", GeluidPagina.icoon, "Geluid en meldingen", "Sound and notifications",
              "Volume, luidsprekers, niet storen.", "Volume, speakers, do not disturb.", [GeluidPagina, MeldingenPagina]),
     Indeling("beeld", SchermPagina.icoon, "Scherm en uiterlijk", "Display and appearance",

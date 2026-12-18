@@ -52,6 +52,7 @@ SKIP_TITLES = {
     "1 document is waiting",
     "No headset found",
     "No battery use in this period",
+    "No controllers connected",
 }
 # Sections that list what this computer has right now (rules, listening apps, problems found): their heading is a
 # setting, the rows under it are not. (page, English heading)

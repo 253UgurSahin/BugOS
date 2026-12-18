@@ -36,7 +36,8 @@ sys.path.insert(0, str(SYSTEM / "usr" / "lib" / "bugos" / "python"))
 TMP = Path(tempfile.mkdtemp(prefix="bugos-console-test-"))
 assert TMP.is_dir() and str(TMP) not in ("", "/")
 os.environ.update(BUGOS_INSTELLINGEN_VOORBEELD="1", LC_ALL="en_US.UTF-8", HOME=str(TMP),
-                  XDG_CONFIG_HOME=str(TMP / "config"), BUGOS_CONSOLE_LOG=str(TMP / "journal.log"))
+                  XDG_CONFIG_HOME=str(TMP / "config"), BUGOS_CONSOLE_LOG=str(TMP / "journal.log"),
+                  BUGOS_SETTINGS_LOG=str(TMP / "settings.log"))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 for name in ("LANGUAGE", "BUGOS_VB_SCHERMEN"):
     os.environ.pop(name, None)
@@ -622,6 +623,35 @@ check(page.display_choices is not None and list(page.display_choices.knoppen) ==
       and page.display_row.uitleg.text() == "" and page.resolution_row.uitleg.text() == "5120 × 2160 (recommended)",
       "two displays: a choice between DP-1 and HDMI-A-1, the primary one chosen")
 os.environ.pop("BUGOS_VB_SCHERMEN")
+
+# Add my other games to Steam (bugos_steam_shortcuts; its own tests: tools/test_steam_shortcuts.py).
+row = page.shortcuts_row
+check(row.isVisibleTo(page) and row.titel.text() == "Add my other games to Steam" and not page.shortcuts_switch.isChecked()
+      and row.uitleg.text() == "Heroic, Lutris, Flatpak and Windows games in your Steam library",
+      "games in Steam: off by default, one line on what it adds")
+page.shortcuts_switch.click()
+settle()
+check(page.shortcuts_switch.isChecked() and row.uitleg.text() == "7 games in Steam" and page.shortcuts_switch.isEnabled(),
+      f"games in Steam: on, with the count ({row.uitleg.text()!r})")
+bi._VB["steam_shortcuts"].update(pending=True, count=1)
+page.ververs()
+settle()
+check(row.uitleg.text() == "1 game · added when Steam closes", f"games in Steam: waits while Steam runs ({row.uitleg.text()!r})")
+bi._VB["steam_shortcuts_fail"] = True
+page.shortcuts_switch.click()
+settle()
+check(page.shortcuts_switch.isChecked() and not page.melding.isHidden()
+      and page.melding.tekst.text() == "Couldn't remove your games from Steam.",
+      "games in Steam: a failed change is one short message, and the switch shows what is true")
+bi._VB.pop("steam_shortcuts_fail")
+bi._VB["steam_shortcuts"].update(steam=False)
+page.ververs()
+settle()
+check(row.isHidden() and "Console mode > Add my other games to Steam hidden: Steam has no signed-in account"
+      in (TMP / "settings.log").read_text(encoding="utf-8"), "games in Steam: no Steam account: no row, why logged")
+bi._VB.pop("steam_shortcuts")
+page.ververs()
+settle()
 
 # The confirm dialog.
 d = sc.switch_dialog(None)

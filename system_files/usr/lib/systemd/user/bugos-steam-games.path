@@ -1,0 +1,15 @@
+# Add my other games to Steam, with the Steam Flatpak: a shortcut in Steam writes the game's app id to
+# $XDG_RUNTIME_DIR/bugos-games/requests (the only folder BugOS shares with the Flatpak) and waits; this starts
+# bugos-steam-games.service, which starts that game on the host (only a game BugOS itself added to Steam).
+[Unit]
+Description=Game requests from the Steam Flatpak
+ConditionPathExists=%h/.config/bugos/steam-shortcuts.on
+
+[Path]
+DirectoryNotEmpty=%t/bugos-games/requests
+MakeDirectory=yes
+DirectoryMode=0700
+Unit=bugos-steam-games.service
+
+[Install]
+WantedBy=graphical-session.target
