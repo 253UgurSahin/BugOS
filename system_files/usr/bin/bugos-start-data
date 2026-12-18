@@ -1873,6 +1873,8 @@ def main(args: list[str]) -> int:
             "uitloggen": ("qdbus6", "org.kde.LogoutPrompt", "/LogoutPrompt", "promptLogout"),
             "herstarten": ("qdbus6", "org.kde.LogoutPrompt", "/LogoutPrompt", "promptReboot"),
             "uitzetten": ("qdbus6", "org.kde.LogoutPrompt", "/LogoutPrompt", "promptShutDown"),
+            # Alt+F4 on the desktop: every choice at once (Sleep, Restart, Shut down, Sign out).
+            "kiezen": ("qdbus6", "org.kde.LogoutPrompt", "/LogoutPrompt", "promptAll"),
             "slot": ("loginctl", "lock-session"),
         }
         if args[1] in acties:

@@ -504,6 +504,12 @@ Houder {
         if (wat === "meldingen" || wat === "kalender")
             meldingen.allesGelezen()
     }
+    // Alt+F4 on the desktop or the taskbar: the shut-down choice (Plasma's own screen with Sleep, Restart, Shut down
+    // and Sign out), like the "Shut down Windows" box.
+    function aanUitKeuze() {
+        sluitAlles()
+        startData(["--aan-uit", "kiezen"])
+    }
     function sluitAlles() {
         uitlegBij("", 0, null, null)
         windowPreview.hide()
@@ -705,6 +711,7 @@ Houder {
             r: root
             screen: modelData
             hoofd: modelData === root.hoofdScherm
+            onCloseRequested: root.aanUitKeuze()
         }
     }
 
@@ -751,6 +758,7 @@ Houder {
             screen: modelData
             hoofd: modelData === root.hoofdScherm
             objectName: hoofd ? "paneel" : "paneel-extra"
+            onCloseRequested: root.aanUitKeuze()
             Component.onCompleted: if (hoofd) root.hoofdPaneel = this
         }
     }
@@ -779,11 +787,13 @@ Houder {
         onderRand: root.paneelBoven ? 0 : root.paneelRuimte + 8
         bovenRand: root.paneelBoven ? root.paneelRuimte + 8 : 0
         onDicht: if (root.open === "menu") root.open = ""
+        onCloseRequested: root.sluitAlles()
     }
 
     // ------------------------------------------------------------------------------------- startmenu
     property LaagVenster startVenster: LaagVenster {
         objectName: "startVenster"
+        onCloseRequested: root.sluitAlles()
         openAnimation: true
         openOrigin: root.taakbalkStijl.uitlijning === "links" ? (root.paneelBoven ? Item.TopLeft : Item.BottomLeft)
                                                               : (root.paneelBoven ? Item.Top : Item.Bottom)
@@ -827,6 +837,7 @@ Houder {
     // ------------------------------------------------------------------------------------- snelmenu
     property LaagVenster snelVenster: LaagVenster {
         objectName: "snelVenster"
+        onCloseRequested: root.sluitAlles()
         openAnimation: true
         openOrigin: root.paneelBoven ? Item.TopRight : Item.BottomRight
         soort: "rechts" + root.randSoort
@@ -861,6 +872,7 @@ Houder {
     // ------------------------------------------------------------------------------------- kalender
     property LaagVenster kalenderVenster: LaagVenster {
         objectName: "kalenderVenster"
+        onCloseRequested: root.sluitAlles()
         openAnimation: true
         openOrigin: root.paneelBoven ? Item.TopRight : Item.BottomRight
         soort: "rechts" + root.randSoort
@@ -934,6 +946,7 @@ Houder {
     // ------------------------------------------------------------------------------------- meldingencentrum
     property LaagVenster meldingenCentrum: LaagVenster {
         objectName: "meldingenCentrum"
+        onCloseRequested: root.sluitAlles()
         openAnimation: true
         openOrigin: root.paneelBoven ? Item.TopRight : Item.BottomRight
         soort: "rechts" + root.randSoort
@@ -1169,7 +1182,7 @@ Houder {
     property WindowPreview windowPreview: WindowPreview { r: root }
 
     // ------------------------------------------------------------------------------------- Win+P: de schermkeuze
-    property SchermKeuze schermKeuzeVenster: SchermKeuze { r: root }
+    property SchermKeuze schermKeuzeVenster: SchermKeuze { r: root; onCloseRequested: root.sluitAlles() }
 
     // ------------------------------------------------------------------------------------- the controller overlay
     // The Guide button of a controller opens it over a game (ControllerOverlay.qml). Settings > Devices > Controllers
@@ -1220,7 +1233,7 @@ Houder {
     property var frontWindow: hoofdPaneel ? hoofdPaneel.activeWindow : null
     function closeWindow(info) { return hoofdPaneel ? hoofdPaneel.closeWindow(info) : false }
     function windowOpen(info) { return hoofdPaneel ? hoofdPaneel.hasWindow(info) : false }
-    property ControllerOverlay controllerOverlay: ControllerOverlay { r: root }
+    property ControllerOverlay controllerOverlay: ControllerOverlay { r: root; onCloseRequested: root.sluitAlles() }
 
     // ------------------------------------------------------------------------------------- volume, helderheid (OSD)
     property LaagVenster osdVenster: LaagVenster {

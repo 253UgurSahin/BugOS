@@ -2490,6 +2490,27 @@ wacht(50)
 klopt(gamepads.enabled and not gamepads.holdMode, "Settings: on again, press")
 root.setProperty("frontWindow", None)
 
+# Alt+F4 on the desktop (2026-12-18): KWin closes the active layer surface, and LayerShellQt then closes the window.
+# The desktop went black and the taskbar stopped working. Now the shell windows stay, and the desktop and the taskbar
+# open the shut-down choice, like Alt+F4 on the Windows desktop; an open menu just closes.
+_bb_f4, _pn_f4, _start_f4 = venster("bureaublad"), venster("paneel"), venster("startVenster")
+for _naam_f4, _w_f4 in (("desktop", _bb_f4), ("taskbar", _pn_f4)):
+    opdracht.uitgevoerd.clear()
+    _w_f4.close()
+    wacht()
+    klopt(_w_f4.isVisible() and (["bugos-start-data", "--aan-uit", "kiezen"], "") in opdracht.uitgevoerd,
+          f"Alt+F4 on the {_naam_f4}: it stays, and the shut-down choice opens ({opdracht.uitgevoerd})")
+root.setProperty("open", "start")
+wacht()
+opdracht.uitgevoerd.clear()
+_start_f4.close()
+wacht()
+klopt(not _start_f4.isVisible() and root.property("open") == "" and _bb_f4.isVisible() and _pn_f4.isVisible()
+      and not opdracht.uitgevoerd, "Alt+F4 in the start menu: the menu closes, nothing else")
+_start_data_f4 = (ROOT / "system_files/usr/bin/bugos-start-data").read_text()
+klopt('"kiezen": ("qdbus6", "org.kde.LogoutPrompt", "/LogoutPrompt", "promptAll")' in _start_data_f4,
+      "bugos-start-data --aan-uit kiezen: Plasma's shut-down screen with every choice")
+
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
 sys.stdout.flush()

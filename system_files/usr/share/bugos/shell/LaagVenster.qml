@@ -41,6 +41,16 @@ Window {
         NumberAnimation { target: venster.contentItem; property: "scale"; from: 0.96; to: 1; duration: 160; easing.type: Easing.OutCubic }
     }
 
+    // The compositor asks to close a shell window: Alt+F4 while the desktop, the taskbar or a menu has the keyboard
+    // (KWin sends the layer surface 'closed'). A shell window is never closed that way: the desktop went black and the
+    // taskbar stopped working. closeRequested() lets the shell answer instead: the desktop and the taskbar open the
+    // shut-down choice (as Alt+F4 on the Windows desktop), a menu closes.
+    signal closeRequested()
+    onClosing: (close) => {
+        close.accepted = false
+        venster.closeRequested()
+    }
+
     Component.onCompleted: {
         schil.laag(venster, soort, marge)
         _geplaatst = true
