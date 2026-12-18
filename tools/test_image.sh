@@ -127,6 +127,8 @@ for u in flatpak-system-update.timer uupd.timer rpm-ostree-countme.timer; do
 done
 klopt '[ "$(systemctl --global is-enabled bugos-updatecheck.timer 2>/dev/null)" = enabled ]' "dienst: bugos-updatecheck.timer staat aan voor elke gebruiker"
 klopt '[ "$(systemctl --global is-enabled bugos-memory-log.timer 2>/dev/null)" = enabled ]' "service: bugos-memory-log.timer is on for every user"
+klopt '[ "$(systemctl --global is-enabled bugos-game-watch.service 2>/dev/null)" = enabled ] && [ -x /usr/libexec/bugos-game-watch ]' \
+    "service: bugos-game-watch.service (game mode and HDR per game) is on for every user"
 # The start-up menu (GRUB) is hidden (bugos-boot-menu), and a start is marked good two minutes after signing in
 # (grub-boot-success.timer): without that mark, Fedora's menu_auto_hide shows the menu at every start.
 klopt '[ "$(systemctl is-enabled bugos-boot-menu.service 2>/dev/null)" = enabled ] && [ -x /usr/libexec/bugos-boot-menu ]' \
@@ -575,7 +577,7 @@ done
 if [ -d "$REPO/tools" ]; then
     T="$(mktemp -d)"
     cp -a "$REPO/." "$T/"
-    for t in qml-test test_files test_task_manager test_settings test_start_data test_help test_backup test_logout test_edges test_os_settings test_os_apps test_menus test_quickmenu test_store_direct; do
+    for t in qml-test test_files test_task_manager test_settings test_start_data test_help test_backup test_logout test_edges test_os_settings test_os_apps test_menus test_quickmenu test_store_direct test_game_profiles; do
         if (cd "$T" && timeout 300 python3 "tools/$t.py" >"$T/$t.log" 2>&1); then ok "repo-test: $t"; else
             fout "repo-test: $t ($(grep -E '^(FOUT|FAIL)|Error' "$T/$t.log" | head -3 | tr '\n' ' '))"
             grep -qE '^(FOUT|FAIL)|Error' "$T/$t.log" || tail -n 15 "$T/$t.log" | sed 's/^/      | /'

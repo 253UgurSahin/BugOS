@@ -578,6 +578,8 @@ class SchermPagina(Blad):
                              "Brighter highlights and richer colours in games, videos and photos that support it."),
                            self.hdr_switch)
         self.beeld_kaart.voeg(self.hdr_row)
+        # A game with its own HDR setting (Gaming > Recent games) switches this while it runs.
+        self.deps.attach("display-hdr-game-profiles", self.hdr_row)
         self.sdr_slider = Regelaar(hdr.nits_to_percent(hdr.SDR_DEFAULT_NITS))
         self.sdr_slider.veranderd.connect(self.set_sdr)
         self.sdr_row = Rij("foto", t("Helderheid van gewone beelden", "SDR content brightness"),

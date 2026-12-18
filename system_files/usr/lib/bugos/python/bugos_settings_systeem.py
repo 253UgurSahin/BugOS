@@ -16,18 +16,19 @@ from pathlib import Path
 import bugos_anticheat as ac
 import bugos_config as bi
 import bugos_display_hdr as hdr
+import bugos_game_profiles as gp
 import bugos_game_settings as gs
 import bugos_hdr_games as hg
 import bugos_settings_dependencies as deps
 import bugos_update_details as ud
 import bugos_update_progress as up
 from bugos_ui import K, Chip, Groep, Kaart, Knop, Rij, bestaat, draai, label, lijn, sectie, start, t, vraag_ja
-from bugos_settings_onderdelen import (Blad, Keuzes, Sein, beta_next_to, beta_row, op_achtergrond, schuifje,
-                                       tegelijk)
+from bugos_settings_onderdelen import (Blad, Keuzes, Sein, beta_next_to, beta_row, log_hidden, op_achtergrond,
+                                       schuifje, tegelijk)
 from bugos_settings_updates import VOORBEELD_NOTES, ChangesList, UpdateProgress, current_notes
 from PySide6.QtCore import QProcess, Qt, QTimer
-from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtGui import QActionGroup, QPixmap
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget
 
 
 # ============================================================== toestand ===
@@ -1050,7 +1051,8 @@ class SpelenPagina(Schakelaars, Blad):
                    "cheat gamescope fsr opschalen upscaling launch options startopties big picture bellen gesprek "
                    "calls discord nachtlicht night light updates pauzeren pause "
                    "performance overlay prestatie-overlay overlay mangohud frametime frame time cpu gpu temperatuur "
-                   "temperature framerate")
+                   "temperature framerate automatisch per game profiel recente games automatic per game profile "
+                   "recent games")
 
     # Rows of the anti-cheat check: icon and chip colour per state.
     STATE_ICON = {ac.OK: "vink", ac.BAD: "uitroep", ac.WARN: "uitroep", ac.UNKNOWN: "info"}
@@ -1071,6 +1073,13 @@ class SpelenPagina(Schakelaars, Blad):
                   "Heavy effects off, so an older computer stays fast."))):
             g.voeg(Rij(ic, t(nl, en), t(unl, uen), self.schakel(script)))
             if script == "bugos-game-mode":
+                # Game mode with games (bugos-game-watch): on when a game starts, off when it ends; per game in
+                # Recent games below.
+                self.games_auto = schuifje(True, self.set_games_auto)
+                self.games_auto_row = Rij("spel", t("Aan met games", "Turn on with games"),
+                                          t("Aan als een game start, uit als hij stopt.",
+                                            "On when a game starts, off when it ends."), self.games_auto)
+                g.voeg(beta_row(self.games_auto_row, "spelen", "turn-on-with-games"))
                 self.build_overlay(g)
                 # Game mode 2.0 (docs/GAME_MODE.md): calls through Do not disturb is a setting of its own.
                 g.voeg(beta_row(Rij("telefoon", t("Gesprekken komen door", "Let calls through"),
@@ -1089,9 +1098,108 @@ class SpelenPagina(Schakelaars, Blad):
                 g.voeg(self.console_row)
                 from bugos_settings_console import ConsoleModePage
                 self.console_row.setVisible(ConsoleModePage.shown())   # only with Steam installed
+        self.build_games()
         self.build_hdr_games()
         self.build_scope()
         self.build_anticheat()
+
+    # ------------------------------------------------------------------------------------------ recent games ---
+
+    GAME_MODE_LABELS = {"auto": ("Automatisch", "Automatic"), "on": ("Altijd aan", "Always on"), "off": ("Uit", "Off")}
+    HDR_LABELS = {"default": ("Standaard", "Default"), "on": ("Aan", "On"), "off": ("Uit", "Off")}
+
+    def build_games(self) -> None:
+        """'Recent games': the games bugos-game-watch saw, each with Game mode (Automatic, Always on, Off) and, with an
+        HDR screen, HDR (Default, On, Off). Like Steam Deck's per-game profiles; the choices are in a menu per game.
+        Hidden until a game was played."""
+        self.games_title = sectie(t("Recente games", "Recent games"), wrap=True)
+        self.lay.addWidget(self.games_title)
+        beta_next_to(self.games_title, "spelen", "section-recent-games")
+        self.games_card = Groep()
+        self.games_card.lay.setContentsMargins(4, 4, 4, 4)
+        self.lay.addWidget(self.games_card)
+        # 'Turn on with games' off, and HDR On without HDR in games: a line at the top of the card.
+        self.deps.attach("gaming-recent-games-auto", layout=self.games_card.lay, index=0)
+        self.deps.attach("gaming-game-hdr-proton", layout=self.games_card.lay, index=1)
+        self.game_rows: dict[str, tuple[Rij, Knop]] = {}
+        self.game_menus: dict[str, QMenu] = {}
+        self.games_data: dict = {"auto": True, "games": {}}
+        self.hdr_present = False
+        for w in (self.games_title, self.games_card):
+            w.hide()
+
+    def game_summary(self, choice: dict) -> str:
+        text = t("Game-modus: {0}", "Game mode: {0}").format(t(*self.GAME_MODE_LABELS[choice["game_mode"]]))
+        if self.hdr_present:
+            text += " · " + t("HDR: {0}", "HDR: {0}").format(t(*self.HDR_LABELS[choice["hdr"]]))
+        return text
+
+    def show_games(self, data) -> None:
+        data = data if isinstance(data, dict) else {"auto": True, "games": {}}
+        self.games_data = data
+        self.games_auto.zet_stil(bool(data.get("auto", True)))
+        games = gp.recent(data)
+        for row, _button in self.game_rows.values():
+            self.games_card.lay.removeWidget(row)
+            row.deleteLater()
+        # The separators of the old rows go too; the dependency lines at the top stay.
+        for i in reversed(range(self.games_card.lay.count())):
+            w = self.games_card.lay.itemAt(i).widget()
+            if w is not None and w.objectName() == "lijn":
+                self.games_card.lay.removeWidget(w)
+                w.deleteLater()
+        self.game_rows = {}
+        self.game_menus = {}
+        for key, entry in games:
+            choice = gp.profile(data, key)
+            button = Knop(t("Opties", "Options"), "gewoon")
+            button.setAccessibleName(t("Opties voor {0}", "Options for {0}").format(entry["name"]))
+            button.clicked.connect(lambda _c=False, k=key, b=button: self.open_game_menu(k, b))
+            row = Rij("spel", entry["name"], self.game_summary(choice), button)
+            self.games_card.voeg(row)
+            self.game_rows[key] = (row, button)
+        for w in (self.games_title, self.games_card):
+            w.setVisible(bool(games))
+        self.deps.update()   # the shared facts (games_auto, game_hdr_on, game_hdr_off) are read again
+
+    def game_menu(self, key: str) -> QMenu:
+        """The choices of one game: Game mode, and HDR when a screen can do HDR."""
+        menu = QMenu(self)
+        choice = gp.profile(self.games_data, key)
+        sections = [("game_mode", t("Game-modus", "Game mode"), gp.GAME_MODE_CHOICES, self.GAME_MODE_LABELS)]
+        if self.hdr_present:
+            sections.append(("hdr", t("HDR", "HDR"), gp.HDR_CHOICES, self.HDR_LABELS))
+        for what, title, values, labels in sections:
+            menu.addSection(title)
+            group = QActionGroup(menu)
+            group.setExclusive(True)
+            for value in values:
+                action = menu.addAction(t(*labels[value]))
+                action.setCheckable(True)
+                action.setChecked(choice[what] == value)
+                action.setData(f"{what}:{value}")
+                group.addAction(action)
+                action.triggered.connect(lambda _c=False, w=what, v=value: self.set_game_choice(key, w, v))
+        self.game_menus[key] = menu
+        return menu
+
+    def open_game_menu(self, key: str, button) -> None:
+        menu = self.game_menu(key)
+        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+
+    def set_game_choice(self, key: str, what: str, value: str) -> None:
+        kwargs = {what: value}
+        op_achtergrond(self, lambda: gp.set_choice(key, **kwargs), lambda ok: self.after_game_choice(ok))
+
+    def after_game_choice(self, ok) -> None:
+        if not ok:
+            self.melding.toon(t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout")
+        if bi.VOORBEELD:
+            deps.shared_changed()   # the preview has no file for the watcher on ~/.config/bugos
+        op_achtergrond(self, gp.load, self.show_games)
+
+    def set_games_auto(self, on: bool) -> None:
+        op_achtergrond(self, lambda: gp.set_auto(on), lambda ok: self.after_game_choice(ok))
 
     # ------------------------------------------------------------------------------------ performance overlay ---
 
@@ -1292,6 +1400,8 @@ class SpelenPagina(Schakelaars, Blad):
         self.hdr_games_card.voeg(beta_row(self.hdr_games_row, "spelen", "hdr-in-games"))
         # Games only get HDR from a screen with HDR on: the row says so, with a link to Display > HDR.
         self.hdr_off_line = self.deps.attach("gaming-hdr-games-display", self.hdr_games_row)
+        # A game set to HDR Off in Recent games turns HDR off while it runs.
+        self.deps.attach("gaming-hdr-games-game-off", self.hdr_games_row)
         for w in (self.hdr_games_title, self.hdr_games_card):
             w.hide()
 
@@ -1302,8 +1412,17 @@ class SpelenPagina(Schakelaars, Blad):
         self.hdr_games_card.setVisible(offered)
         self.hdr_games_switch.zet_stil(on)
         self.hdr_games_switch.setEnabled(True)
-        self.deps.update(hdr_games_offered=bool(offered),
+        self.deps.update(hdr_games_offered=bool(offered), hdr_games=bool(on),
                          display_hdr=any(s.hdr_on for s in (screens or {}).values()))
+        # HDR per game (Recent games) only with a screen that can do HDR; otherwise it is not offered at all.
+        present = hdr.hdr_screen_present(screens)
+        if not present:
+            log_hidden("Gaming > Recent games > HDR", "no screen that is on can do HDR (kscreen-doctor -j)"
+                       if screens is not None else "the screens could not be read (kscreen-doctor)")
+        if present != self.hdr_present:
+            self.hdr_present = present
+            for key, (row, _button) in self.game_rows.items():
+                row.zet_uitleg(self.game_summary(gp.profile(self.games_data, key)))
 
     def set_hdr_games(self, on: bool) -> None:
         self.hdr_games_switch.setEnabled(False)
@@ -1383,6 +1502,7 @@ class SpelenPagina(Schakelaars, Blad):
 
     def ververs(self) -> None:
         self.ververs_schakels()
+        op_achtergrond(self, gp.load, self.show_games)
         op_achtergrond(self, lambda: (hdr.read(), hg.status()), self.show_hdr_games)
         op_achtergrond(self, gs.paused_now, self.show_paused)
         op_achtergrond(self, overlay_status, self.show_overlay)

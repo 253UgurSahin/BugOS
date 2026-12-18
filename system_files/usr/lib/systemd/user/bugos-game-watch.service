@@ -1,0 +1,18 @@
+# Game mode and HDR per game: turns game mode on when a game starts and off when it ends, and switches HDR for a game
+# with its own HDR setting (Settings > Apps and gaming > Gaming > Recent games). See /usr/libexec/bugos-game-watch.
+# Journal: journalctl --user -u bugos-game-watch
+[Unit]
+Description=BugOS: game mode and HDR per game
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/bugos-game-watch
+Restart=on-failure
+RestartSec=10
+Slice=background.slice
+Nice=10
+
+[Install]
+WantedBy=graphical-session.target

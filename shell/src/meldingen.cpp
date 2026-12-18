@@ -168,7 +168,9 @@ uint Meldingen::Notify(const QString &app_name, uint replaces_id, const QString 
     }
     k.standaard = actions.contains(QStringLiteral("default"));
     k.dringend = hints.value(QStringLiteral("urgency")).toUInt() == 2;
-    k.category = hints.value(QStringLiteral("category")).toString().left(100);
+    // Discord's ringing call (no category of its own) counts as an incoming call, a calendar reminder as a reminder.
+    k.category = MeldingRegels::effectiveCategory(hints.value(QStringLiteral("category")).toString().left(100), k.appId,
+                                                  k.dienst, app_name, summary, body);
     // 'transient': een melding die alleen nu telt (bijv. volume); die bewaren we niet.
     k.vluchtig = hints.value(QStringLiteral("transient")).toBool();
     k.ms = expire_timeout;

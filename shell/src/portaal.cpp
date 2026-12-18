@@ -155,7 +155,9 @@ void PortaalMeldingen::AddNotification(const QString &app_id, const QString &id,
 
     // urgent: blijft staan tot je hem wegklikt, ook bij 'niet storen'. low en high tonen we gewoon.
     k.dringend = n.value(QStringLiteral("priority")).toString() == QLatin1String("urgent");
-    k.category = n.value(QStringLiteral("category")).toString().left(100);
+    // Discord from Flathub can also notify through the portal: its ringing call counts as an incoming call.
+    k.category = MeldingRegels::effectiveCategory(n.value(QStringLiteral("category")).toString().left(100), appId,
+                                                  QString(), app.naam, k.kop, n.value(QStringLiteral("body")).toString());
     // display-hint (versie 2): transient = niet bewaren, tray = alleen in het meldingencentrum, persistent = blijft
     // staan (geen tijd), net zo lang als de app hem niet intrekt.
     k.vluchtig = hints.contains(QStringLiteral("transient"));

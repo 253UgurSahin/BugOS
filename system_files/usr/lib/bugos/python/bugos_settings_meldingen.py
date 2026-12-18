@@ -9,8 +9,9 @@ import bugos_config as bi
 import bugos_settings_dependencies as deps
 from bugos_ui import (TAAL, Banner, Chip, Groep, Knop, Rij, label, leeg_groep, px, schermmaat, sectie, sectie_met_knop,
                       start, t, vraag_ja, vraag_tekst)
-from bugos_settings_onderdelen import (Blad, KiesDialoog, Keuzes, Sein, meer_knop, menu_bij, op_achtergrond, schuifje,
-                                       tegelijk)
+from bugos_widgets import lijn
+from bugos_settings_onderdelen import (Blad, KiesDialoog, Keuzes, Sein, beta_next_to, meer_knop, menu_bij,
+                                       op_achtergrond, schuifje, tegelijk)
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
@@ -43,8 +44,9 @@ class MeldingenPagina(Blad):
     titel_nl, titel_en = "Meldingen", "Notifications"
     uitleg_nl = "De berichtjes rechtsonder in beeld, en wanneer ze stil moeten zijn."
     uitleg_en = "The little messages in the corner, and when they should keep quiet."
-    zoekwoorden = ("meldingen notificaties berichtjes pop-up popup niet storen stil geluid games films "
-                   "notifications notification popups do not disturb dnd quiet silent sounds games movies")
+    zoekwoorden = ("meldingen notificaties berichtjes pop-up popup niet storen stil geluid games films prioriteit "
+                   "gesprekken bellen herinneringen discord notifications notification popups do not disturb dnd quiet "
+                   "silent sounds games movies priority calls reminders")
 
     def bouw(self) -> None:
         g = self.kaart()
@@ -70,6 +72,7 @@ class MeldingenPagina(Blad):
         proef = Knop(t("Proefmelding", "Test notification"), "gewoon", "lijn:bel")
         proef.clicked.connect(lambda _c=False: self.proef())
         g2.voeg(Rij("bel", t("Zo ziet een melding eruit", "See what a notification looks like"), "", proef))
+        self.build_priority()
         # Per app aan of uit (zoals Windows op dezelfde pagina); alleen apps die al eens een melding gaven.
         self.apps_kop = sectie(t("Meldingen van apps", "Notifications from apps"), wrap=True)
         self.lay.addWidget(self.apps_kop)
@@ -80,6 +83,88 @@ class MeldingenPagina(Blad):
         self.app_schuifjes: dict[str, object] = {}
         for w in (self.apps_kop, self.apps_uitleg, self.apps):
             w.hide()
+
+    # ------------------------------------------------------------------------------ priority notifications ---
+
+    def build_priority(self) -> None:
+        """What still shows while do not disturb is on, as Windows' 'Set priority notifications': calls (Discord's
+        too), reminders and apps you choose. The shell reads it (meldingregels.cpp); see bi.priority_calls."""
+        self.priority_title = sectie(t("Prioriteitsmeldingen", "Priority notifications"), wrap=True)
+        self.lay.addWidget(self.priority_title)
+        beta_next_to(self.priority_title, self.sleutel, "section-priority-notifications")
+        self.priority = self.kaart()
+        # Only while do not disturb is on (bugos_settings_dependencies): a line at the top of the card.
+        self.deps.attach("notifications-priority-dnd", layout=self.priority.lay, index=0)
+        self.deps.attach("notifications-dnd-priority", self.storen_rij)
+        self.calls = schuifje(True, lambda on: self.set_priority(bi.set_priority_calls, on))
+        self.calls_row = Rij("telefoon", t("Inkomende gesprekken", "Incoming calls"),
+                             t("Ook gesprekken in Discord", "Including calls in Discord"), self.calls)
+        self.priority.voeg(self.calls_row)
+        self.deps.attach("notifications-calls-game-mode", self.calls_row)
+        self.reminders = schuifje(True, lambda on: self.set_priority(bi.set_priority_reminders, on))
+        self.reminders_row = Rij("klok", t("Herinneringen", "Reminders"), t("Uit je agenda", "From your calendar"),
+                                 self.reminders)
+        self.priority.voeg(self.reminders_row)
+        self.priority_app_rows: dict[str, tuple] = {}
+        add = Knop(t("Apps toevoegen", "Add apps"), "gewoon", "lijn:plus")
+        add.clicked.connect(lambda _c=False: self.add_priority_app())
+        self.add_app_button = add
+        self.add_app_row = Rij("apps", t("Apps", "Apps"), t("Hun meldingen komen door", "Their notifications show"),
+                               add)
+        self.priority.voeg(self.add_app_row)
+        self.known_apps: list = []
+        self.chosen_apps: list = []
+
+    def priority_facts(self) -> None:
+        self.deps.update(priority_any=self.calls.isChecked() or self.reminders.isChecked() or bool(self.chosen_apps))
+
+    def set_priority(self, work, on: bool) -> None:
+        self.priority_facts()
+        op_achtergrond(self, lambda: work(on), lambda ok: ok or self.melding.toon(
+            t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout"))
+
+    def show_priority_apps(self, chosen) -> None:
+        self.chosen_apps = list(chosen or [])
+        for row, line in self.priority_app_rows.values():
+            for w in (row, line):
+                self.priority.lay.removeWidget(w)
+                w.deleteLater()
+        self.priority_app_rows = {}
+        index = self.priority.lay.indexOf(self.add_app_row)
+        for app, name in self.chosen_apps:
+            remove = Knop(t("Verwijderen", "Remove"), "gewoon")
+            remove.setAccessibleName(t("{0} verwijderen", "Remove {0}").format(name))
+            remove.clicked.connect(lambda _c=False, a=app: self.remove_priority_app(a))
+            row = Rij("bel", name, "", remove)
+            line = lijn()
+            self.priority.lay.insertWidget(index, line)
+            self.priority.lay.insertWidget(index + 1, row)
+            index += 2
+            self.priority_app_rows[app] = (row, line)
+        self.priority.lijnen_bijwerken()
+        others = [a for a in self.known_apps if a[0] not in {c[0] for c in self.chosen_apps}]
+        self.add_app_button.setEnabled(bool(others))
+        self.priority_facts()
+
+    def add_priority_app(self) -> None:
+        chosen = {a for a, _n in self.chosen_apps}
+        items = [(app, name) for app, name, _on in self.known_apps if app not in chosen]
+        if not items:
+            return
+        d = KiesDialoog(self, t("Welke app?", "Which app?"), items, None)
+        if not d.exec() or d.gekozen is None:
+            return
+        self.change_priority_app(d.gekozen, True)
+
+    def remove_priority_app(self, app: str) -> None:
+        self.change_priority_app(app, False)
+
+    def change_priority_app(self, app: str, on: bool) -> None:
+        def done(ok) -> None:
+            if not ok:
+                self.melding.toon(t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout")
+            op_achtergrond(self, lambda: bi.priority_apps(self.known_apps), self.show_priority_apps)
+        op_achtergrond(self, lambda: bi.set_priority_app(app, on), done)
 
     def proef(self) -> None:
         """Een proefmelding. Klik je op het tandwiel erop, dan kom je hier terug (op deze pagina van BugOS), niet in
@@ -117,7 +202,8 @@ class MeldingenPagina(Blad):
 
     def ververs(self) -> None:
         op_achtergrond(self, lambda: tegelijk(bi.niet_storen, bi.stil_bij_games, bi.meldingsgeluid,
-                                              lambda: bi.app_meldingen(TAAL)), self.toon)
+                                              lambda: bi.app_meldingen(TAAL), bi.priority_calls,
+                                              bi.priority_reminders), self.toon)
 
     def toon(self, uitkomst) -> None:
         if not uitkomst:
@@ -126,6 +212,11 @@ class MeldingenPagina(Blad):
             schuif.zet_stil(bool(aan))
         self.deps.update(dnd=bool(uitkomst[0]))
         apps = uitkomst[3] or []
+        if len(uitkomst) > 5:
+            self.calls.zet_stil(bool(uitkomst[4]))
+            self.reminders.zet_stil(bool(uitkomst[5]))
+        self.known_apps = list(apps)
+        op_achtergrond(self, lambda: bi.priority_apps(apps), self.show_priority_apps)
         leeg_groep(self.apps)
         self.app_schuifjes = {}
         for app, naam, aan in apps:

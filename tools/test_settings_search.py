@@ -385,8 +385,10 @@ settle()
 sp = win.paginas["spelen"]
 badges = [b.text() for b in sp.findChildren(so.BetaBadge)]
 check(sp.beta_label is None and sp.overlay_row.badge is not None and sp.hdr_games_row.badge is not None
-      and sp.paused_row.badge is not None and len(badges) == 5 and set(badges) == {so.t("Bèta", "Beta")},
-      f"beta: Gaming and coding: Performance overlay, Let calls through, While you play, HDR in games and the "
+      and sp.paused_row.badge is not None and sp.games_auto_row.badge is not None and len(badges) == 7
+      and set(badges) == {so.t("Bèta", "Beta")},
+      f"beta: Gaming and coding: Turn on with games, Recent games, Performance overlay, Let calls through, While you "
+      f"play, HDR in games and the "
       f"anti-cheat card carry Beta, the page title not ({len(badges)})")
 gp = win.paginas["graphics-card"]
 check(gp.beta_label is not None and gp.beta_label.isVisibleTo(gp)

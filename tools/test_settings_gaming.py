@@ -884,6 +884,62 @@ with Real():
     check(sys_mod.overlay_status() is None, "Overlay: an answer that is not a level counts as unreadable")
 os.environ["PATH"] = old_path
 
+# ------------------------------------------------------------------------- game mode and HDR per game (Recent games)
+import bugos_game_profiles as gp  # noqa: E402
+import bugos_settings_onderdelen as _parts  # noqa: E402
+
+window.ga_naar("spelen")
+games.ververs()
+settle()
+rows = games.game_rows
+check(games.games_card.isVisibleTo(games) and list(rows) == ["steam:394360", "steam:1091420", "steam:1086940"]
+      and rows["steam:394360"][0].titel.text() == "Hearts of Iron IV",
+      "Recent games: the games played, last played first")
+check(games.games_auto.isChecked() and games.games_auto_row.badge is not None,
+      "Recent games: 'Turn on with games' is on by default, with a Beta label")
+check(rows["steam:1091420"][0].uitleg.text() == "Game mode: Always on · HDR: Default",
+      f"Recent games: a game's choices in one line ({rows['steam:1091420'][0].uitleg.text()!r})")
+menu = games.game_menu("steam:394360")
+values = [a.data() for a in menu.actions() if a.data()]
+check(values == ["game_mode:auto", "game_mode:on", "game_mode:off", "hdr:default", "hdr:on", "hdr:off"]
+      and [a.data() for a in menu.actions() if a.isChecked()] == ["game_mode:auto", "hdr:default"],
+      "Recent games: Options has Game mode (Automatic, Always on, Off) and HDR (Default, On, Off), the current checked")
+next(a for a in menu.actions() if a.data() == "hdr:on").trigger()
+settle()
+check(gp.profile(gp.load(), "steam:394360")["hdr"] == "on"
+      and games.game_rows["steam:394360"][0].uitleg.text() == "Game mode: Automatic · HDR: On",
+      "Recent games: choosing HDR On saves it and the row says so")
+next(a for a in games.game_menu("steam:394360").actions() if a.data() == "game_mode:off").trigger()
+settle()
+check(gp.profile(gp.load(), "steam:394360") == {"game_mode": "off", "hdr": "on"},
+      "Recent games: choosing game mode Off saves it")
+games.games_auto.click()
+settle()
+check(gp.load()["auto"] is False and games.deps.lines["gaming-recent-games-auto"].isVisibleTo(games),
+      "Recent games: 'Turn on with games' off is saved, and the list says only Always on turns game mode on")
+games.games_auto.click()
+settle()
+# A computer without an HDR screen: no HDR choice per game at all, and the journal says why.
+log_file = TMP / "settings-hidden.log"
+os.environ["BUGOS_SETTINGS_LOG"] = str(log_file)
+_parts._hidden_logged.clear()
+games.show_hdr_games(({"HDMI-A-1": hdr.ScreenColor("HDMI-A-1", True, False, False, None, False, None)}, False))
+settle()
+check(not games.hdr_present and "HDR" not in games.game_rows["steam:394360"][0].uitleg.text()
+      and not any((a.data() or "").startswith("hdr:") for a in games.game_menu("steam:394360").actions()),
+      "Recent games: without an HDR screen, HDR is not offered per game")
+check("Gaming > Recent games > HDR hidden: no screen that is on can do HDR" in log_file.read_text(),
+      "Recent games: why HDR per game is hidden goes to the journal")
+os.environ.pop("BUGOS_SETTINGS_LOG", None)
+games.ververs()
+settle()
+bi._VB["game_profiles"] = {"auto": True, "games": {}}
+games.ververs()
+settle()
+check(not games.games_card.isVisibleTo(games) and not games.games_title.isVisibleTo(games),
+      "Recent games: nothing played yet: the section is not there")
+bi._VB.pop("game_profiles", None)
+
 window.close()
 print()
 print("All OK" if not failures else f"{failures} FAILED")

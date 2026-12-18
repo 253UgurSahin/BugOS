@@ -34,13 +34,29 @@ bool alsWaar(const QString &waarde, bool standaard);
 // An incoming call: the category 'call.incoming' (the hint "category" of org.freedesktop.Notifications, or the
 // "category" of the notification portal, version 2). Only that one: a missed or ended call is an ordinary notification.
 bool isIncomingCall(const QString &category);
-// Do not disturb lets incoming calls through: [DoNotDisturb] BugOSAllowCalls=true in plasmanotifyrc. Game mode
-// (bugos-game-mode) sets it while it is on, so a call from a friend still shows while you play.
+// Do not disturb lets incoming calls through. While game mode is on, bugos-game-mode writes [DoNotDisturb]
+// BugOSAllowCalls (true or false, from its 'Let calls through') and that decides; otherwise the priority setting
+// [DoNotDisturb] BugOSPriorityCalls of Settings > Notifications > Priority notifications does (on unless false, as
+// Windows' "Show incoming calls").
 bool callsAllowed(const QList<KdeBestand::Inhoud> &lagen);
+// Priority notifications: reminders ('alarm.ringing') show while do not disturb is on, unless [DoNotDisturb]
+// BugOSPriorityReminders=false.
+bool remindersAllowed(const QList<KdeBestand::Inhoud> &lagen);
+
+// Apps whose call notifications carry no category: Discord (Flatpak com.discordapp.Discord, and the discord package
+// names) sends an ordinary notification for a ringing call. appId: the desktop entry (without .desktop); appName: the
+// name the notification gave ("Discord"), for a client that sends no desktop entry.
+bool isCallApp(const QString &appId, const QString &appName);
+// The category this notification counts as: its own, or 'call.incoming' for a call app's ringing call (its title or
+// text says so), or 'alarm.ringing' for a calendar reminder service (KDE's kalendarac and korgac). dienst:
+// x-kde-appname.
+QString effectiveCategory(const QString &category, const QString &appId, const QString &dienst, const QString &appName,
+                          const QString &summary, const QString &body);
 
 // The do not disturb allow-list: one table of categories that may show a popup while do not disturb (or game mode) is
-// on. 'call.incoming' only when calls are allowed and nobody is sharing the screen; 'x-bugos.capture' ("Clip saved",
-// from Settings > Apps and gaming > Captures) always, like the Game Bar's toast in a game.
+// on. 'call.incoming' only when calls are allowed and nobody is sharing the screen; 'alarm.ringing' when reminders are
+// allowed, also not while the screen is shared; 'x-bugos.capture' ("Clip saved", from Settings > Apps and gaming >
+// Captures) always, like the Game Bar's toast in a game.
 bool passesDoNotDisturb(const QString &category, const QList<KdeBestand::Inhoud> &lagen, bool screenShared);
 
 // "Quiet during games and movies" (Settings > Notifications): [DoNotDisturb] WhenFullscreen in plasmanotifyrc, true

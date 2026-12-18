@@ -150,6 +150,40 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
         options into a game in Steam: it starts in gamescope at the screen's size
   - [ ] Settings > Gaming and coding > HDR in games > **Restart Steam**: in Task Manager, Steam shows as its own app,
         not under Settings; closing Settings leaves Steam running
+  - [ ] **Game mode with games (beta)**, the owner's PC (Steam from the Store, Hearts of Iron IV with Proton):
+        `systemctl --user status bugos-game-watch` is active. Game mode off; start the game from Steam: within a few
+        seconds game mode turns on (the "Game mode is on" display message), quit the game: about 10 seconds later it
+        turns off. `journalctl --user -u bugos-game-watch` has "game started: Hearts of Iron IV (steam:394360 ...)",
+        "game mode turned on", "game ended" and "game mode turned off". Note how many seconds the start took
+  - [ ] The game is in Settings > Gaming and coding > **Recent games** with its Steam name. Options > Game mode
+        **Off**: start the game, game mode stays off. **Always on** with **Turn on with games** off: it turns on.
+        Back to Automatic
+  - [ ] Turn game mode on yourself, start and quit the game: game mode stays on. Start the game (game mode goes on),
+        turn game mode off in the quick menu: it stays off until you quit; the next start turns it on again
+  - [ ] Two Steam games or a game and its launcher (Paradox Launcher, then HOI4): game mode stays on from the
+        launcher into the game and goes off once, after the last one
+  - [ ] **HDR per game**, 5120x2160 OLED with HDR **off** in Display: Recent games > Hearts of Iron IV > Options > HDR
+        **On**. Start the game: the screen switches to HDR before the game's window shows (Settings > Display > HDR is
+        on while it runs, `journalctl -t bugos-display` has an `applied` line), the game looks right at 125 %.
+        Quit: HDR is off again. Note whether the switch came too late for the game (it then starts in SDR)
+  - [ ] HDR on in Display, a game set to HDR **Off**: off while it runs, on again afterwards. Turn HDR back on by hand
+        while the game runs: after quitting it stays on (your change wins)
+  - [ ] Display > HDR says "Changes while a game with its own HDR setting runs (Recent games)" and HDR in games says
+        "Off for games set to HDR Off in Recent games"; with HDR in games off and a game on HDR On, Recent games says
+        Windows games only use HDR with HDR in games on. Each link opens the other setting
+  - [ ] A screen without HDR (a second SDR monitor only): Recent games has no HDR choice, and `journalctl -t
+        bugos-settings` says "Gaming > Recent games > HDR hidden"
+  - [ ] Console mode (Steam full screen) with a game: game mode follows the game there too; HDR is left to gamescope
+        (the journal says "not a desktop session with KWin")
+- [ ] **Priority notifications (beta)**, Settings > Notifications: Incoming calls and Reminders on, Apps lists the
+      chosen apps. Do not disturb on, game mode off: a Discord call (Discord from the Store, a friend rings you in a DM
+      while Discord is in the background) shows its notification; a Discord chat message stays quiet. Incoming calls
+      off: the call waits too. With game mode on and **Let calls through** off, the Discord call stays quiet even with
+      Incoming calls on (the Calls row says game mode decides); with Let calls through on it rings over a fullscreen
+      game. Add an app under Apps (for example Telegram): its messages show during Do not disturb; Remove: they wait
+      again. `notify-send --category=alarm.ringing Reminder Test` shows during Do not disturb while Reminders is on.
+      If Discord's call does not show: `dbus-monitor "interface='org.freedesktop.Notifications'"` while it rings, and
+      note its app name, desktop-entry hint, title and body
 - [ ] Run `bugos-updates status` in the terminal
 - [ ] Open **Settings** and search for "wifi"
 - [ ] Open **Troubleshoot** (Start menu, Win+X, or Settings > Updates and system > Troubleshoot) and mute the sound:
@@ -216,7 +250,7 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
 - [ ] Rather have the KDE menu? Settings → Display and appearance → Appearance → Taskbar and Start: turn the BugOS start menu off and on again
 - [ ] The taskbar and desktop are **locked**: right-click an empty spot on the desktop, the taskbar, the start button, the clock and the quick menu. Nowhere "Enter Edit Mode", "Add Widgets…" or "Configure…". The desktop menu ends with "Display settings" and "Change background", the clock's with "Adjust date and time" and "Notification settings", the quick menu's with "Wi-Fi and internet", "Sound settings" and "Open Settings"; each opens the right page in Settings
 - [ ] Everyday things still work while it is locked: right-click a running app on the taskbar → "Pin to Task Manager", drag the pinned apps into another order, unpin one; drag a file from Files onto the desktop, move it, rename it (F2); right-click an image → "Set as Wallpaper"; click the clock (the calendar opens and closes again)
-- [ ] **Quiet during games and movies** (Settings > Sound and notifications > Notifications, on by default): play a game in fullscreen (or F11 on a video) and send `notify-send Test` from another terminal: no popup; it is in the notification centre. `notify-send -u critical Test` still shows. Leave fullscreen: one card "Notifications were paused" with the number missed. With game mode on and **Let calls through** on, a call from Discord/Vesktop rings in fullscreen; with game mode off it waits. With a second screen: a fullscreen video on one screen quiets popups everywhere
+- [ ] **Quiet during games and movies** (Settings > Sound and notifications > Notifications, on by default): play a game in fullscreen (or F11 on a video) and send `notify-send Test` from another terminal: no popup; it is in the notification centre. `notify-send -u critical Test` still shows. Leave fullscreen: one card "Notifications were paused" with the number missed. With game mode on and **Let calls through** on, a call from Discord rings in fullscreen; with game mode off it follows Notifications > Priority notifications > Incoming calls. With a second screen: a fullscreen video on one screen quiets popups everywhere
 - [ ] **Taskbar: never stuck away** (the owner's PC, Settings → Taskbar → Hide automatically: Smart): install a small Windows program (Notepad++), start it, then uninstall it from My apps. Afterwards the bar comes back at the bottom edge and with the Windows key, every time. Start a game in fullscreen (a Steam game, or F11 in a video): the bar is gone; the Windows key brings Start and the bar; click back into the game and the bar goes away again; Alt+Tab to another window and the bar is back. Repeat with the setting on Never and Always
 - [ ] **Taskbar: drag to reorder** (the BugOS desktop): press a pinned app and drag it left or right. It follows the mouse and the other icons slide aside smoothly; let go and it stays there. Sign out and in: the order is kept (`~/.config/bugos/taakbalk`). Drag an open app that is not pinned between pinned ones: it stays there until you close it. A click that moves the mouse only a few pixels still opens the app (no accidental moves); right-click and middle-click (new window) work as before
 - [ ] **Taskbar: window previews (beta)** (the BugOS desktop): open two Files windows and one Firefox window. Hover Files on the taskbar: after a short moment a card appears above it with both windows side by side, each with its title, the Files icon and a live picture that moves (play a video in Firefox and hover Firefox: the picture plays along). Move to Firefox while the card is open: its card comes at once. Move up onto the card: it stays open; move away from the button and the card: it closes after a moment

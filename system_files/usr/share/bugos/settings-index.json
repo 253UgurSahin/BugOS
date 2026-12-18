@@ -1302,6 +1302,66 @@
   },
   {
    "page": "meldingen",
+   "anchor": "section-priority-notifications",
+   "kind": "section",
+   "title": {
+    "en": "Priority notifications",
+    "nl": "Prioriteitsmeldingen"
+   }
+  },
+  {
+   "page": "meldingen",
+   "anchor": "incoming-calls",
+   "kind": "row",
+   "title": {
+    "en": "Incoming calls",
+    "nl": "Inkomende gesprekken"
+   },
+   "description": {
+    "en": "Including calls in Discord",
+    "nl": "Ook gesprekken in Discord"
+   },
+   "section": {
+    "en": "Priority notifications",
+    "nl": "Prioriteitsmeldingen"
+   }
+  },
+  {
+   "page": "meldingen",
+   "anchor": "reminders",
+   "kind": "row",
+   "title": {
+    "en": "Reminders",
+    "nl": "Herinneringen"
+   },
+   "description": {
+    "en": "From your calendar",
+    "nl": "Uit je agenda"
+   },
+   "section": {
+    "en": "Priority notifications",
+    "nl": "Prioriteitsmeldingen"
+   }
+  },
+  {
+   "page": "meldingen",
+   "anchor": "apps",
+   "kind": "row",
+   "title": {
+    "en": "Apps",
+    "nl": "Apps"
+   },
+   "description": {
+    "en": "Their notifications show",
+    "nl": "Hun meldingen komen door"
+   },
+   "section": {
+    "en": "Priority notifications",
+    "nl": "Prioriteitsmeldingen"
+   }
+  },
+  {
+   "page": "meldingen",
    "anchor": "section-notifications-from-apps",
    "kind": "section",
    "title": {
@@ -3514,6 +3574,23 @@
   },
   {
    "page": "spelen",
+   "anchor": "turn-on-with-games",
+   "kind": "row",
+   "title": {
+    "en": "Turn on with games",
+    "nl": "Aan met games"
+   },
+   "description": {
+    "en": "On when a game starts, off when it ends.",
+    "nl": "Aan als een game start, uit als hij stopt."
+   },
+   "section": {
+    "en": "Play and work",
+    "nl": "Spelen en werken"
+   }
+  },
+  {
+   "page": "spelen",
    "anchor": "performance-overlay",
    "kind": "row",
    "title": {
@@ -3642,6 +3719,15 @@
    "section": {
     "en": "Play and work",
     "nl": "Spelen en werken"
+   }
+  },
+  {
+   "page": "spelen",
+   "anchor": "section-recent-games",
+   "kind": "section",
+   "title": {
+    "en": "Recent games",
+    "nl": "Recente games"
    }
   },
   {

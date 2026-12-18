@@ -19,8 +19,9 @@
 #     off, and the screen does not blank or go to sleep. A small user service holds all of that
 #     (bugos-game-mode-helper.service, see docs/GAME_MODE.md): it starts with 'aan' and stops with 'uit', and when it
 #     stops for any reason (also a crash or logging out) everything comes back exactly as it was.
-#   • Do not disturb lets calls through (a notification with the category 'call.incoming'), and urgent ones as before.
-#     That is a setting ('calls', on unless you turned it off: the file game-mode-no-calls).
+#   • Do not disturb lets calls through (a notification with the category 'call.incoming', or Discord's ringing call),
+#     and urgent ones as before. That is a setting ('calls', on unless you turned it off: the file
+#     game-mode-no-calls); while game mode is on it decides instead of Priority notifications > Incoming calls.
 # Uit zet alles terug zoals het was (ook niet storen: stond dat al aan, dan blijft het aan).
 #
 # Internal commands (for the systemd units, not for people):
@@ -457,13 +458,16 @@ helper_start() {
         systemctl --user start --no-block "$HELPER" 2>/dev/null
 }
 
-# Do not disturb, but calls get through (the BugOS shell reads this key, see shell/src/meldingen.cpp).
+# Do not disturb, and whether calls get through while game mode is on (the BugOS shell reads this key, see
+# shell/src/meldingregels.cpp). While game mode is on the key is always there, true or false, so game mode's own
+# 'Let calls through' decides; 'clear' removes it when game mode goes off, and then Settings > Notifications >
+# Priority notifications (BugOSPriorityCalls) decides again.
 calls_allowed() {
-    if [ "$1" = yes ]; then
-        kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key BugOSAllowCalls true 2>/dev/null
-    else
-        kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key BugOSAllowCalls --delete 2>/dev/null
-    fi
+    case "$1" in
+    yes) kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key BugOSAllowCalls true 2>/dev/null ;;
+    no) kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key BugOSAllowCalls false 2>/dev/null ;;
+    clear) kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key BugOSAllowCalls --delete 2>/dev/null ;;
+    esac
 }
 
 # The setting 'Let calls through during game mode'. Changing it while game mode is on applies at once.
@@ -565,7 +569,7 @@ uit() {
             fi
         fi
     fi
-    calls_allowed no
+    calls_allowed clear
     rm -f "$ENVFILE" "$MARKER" "$STOREN_MARKER" "$STOREN_MARKER.tot"
     # The helper gives back Night Light and sleep, and its ExecStopPost brings back what it paused. Then once more
     # here ourselves: also when the helper was not running (the session ended), nothing stays paused.

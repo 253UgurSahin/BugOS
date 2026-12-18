@@ -427,6 +427,9 @@ BETA_ROWS = frozenset({
     "spelen/let-calls-through",      # game mode 2.0
     "spelen/while-you-play",         # game mode 2.0
     "spelen/hdr-in-games",
+    "spelen/turn-on-with-games",     # bugos-game-watch: game mode with games
+    "spelen/section-recent-games",   # game mode and HDR per game
+    "meldingen/section-priority-notifications",   # calls (Discord too), reminders and apps through Do not disturb
     "spelen/section-ready-for-anti-cheat",
     "zien/animation-effects",        # Accessibility (Windows 11 level)
     "zien/pointer-colour",
