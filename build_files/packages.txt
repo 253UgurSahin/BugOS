@@ -29,6 +29,8 @@ swtpm-tools
 xorriso
 # xfreerdp: each Windows app as its own window (RemoteApp/RAIL), the clipboard and the Home folder.
 freerdp
+# secret-tool (libsecret): the Windows password in the user's keyring (KWallet's Secret Service), not in a file.
+libsecret
 # 'Show screen' while Windows installs (the VM's own SPICE screen).
 virt-viewer
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Test of Windows apps in a virtual machine (bugos_windows_vm, bugos-windows-vm, Settings > Windows apps), with fakes
-for virsh, virt-install, virt-xml, xorriso and xfreerdp: no real VM, nothing downloaded, nothing changed on this PC.
+for virsh, virt-install, virt-xml, xorriso, xfreerdp and secret-tool: no real VM, nothing downloaded, nothing changed
+on this PC.
 
   - the parsers of virsh's output, the disc image check (label, language, ARM), the account and product key checks;
   - the answer file (well-formed XML, the account escaped, Remote Desktop and RemoteApp on, shutdown at the end);
@@ -11,7 +12,10 @@ for virsh, virt-install, virt-xml, xorriso and xfreerdp: no real VM, nothing dow
     install that stopped early, and a disc that never booted, end as failed;
   - running an app and a file of this PC: the VM starts, FreeRDP gets its arguments on stdin (the password never on a
     command line), Find apps adds the new apps (not Windows' own, not uninstallers) with a Start menu entry;
-  - remove an app, delete the VM; needs-windows.txt; the bugos-windows-vm command;
+  - the password: in the Secret Service (a fake secret-tool), never in config.json and never in argv; an older
+    config.json with the password moves it there once; without a Secret Service it stays in config.json (0600) and
+    the journal says why; no password at all: no VM start, no FreeRDP (exit 4);
+  - remove an app, delete the VM (and its password); needs-windows.txt; the bugos-windows-vm command;
   - the Settings page: hidden (and why in the journal) without /dev/kvm, shown with Beta in sample mode, its states;
     the setup dialog's checks; the install window's error with an action button.
 
@@ -153,12 +157,54 @@ for x in lines:
             open(x.split(",", 1)[1] + "/apps.json", "w", encoding="utf-8").write(open(src, encoding="utf-8").read())
 ''')
 
+# secret-tool: a Secret Service in a JSON file. Notes argv; FAKE_SECRET_DOWN=1 is a session without one (a locked
+# wallet the user did not open, or no session bus).
+fake("secret-tool", r'''
+import json, os, sys
+a = sys.argv[1:]
+open(os.environ["FAKE_SECRET_LOG"], "a").write(json.dumps(a) + "\n")
+if os.environ.get("FAKE_SECRET_DOWN") == "1":
+    print("secret-tool: Cannot autolaunch D-Bus without X11 $DISPLAY", file=sys.stderr)
+    sys.exit(1)
+path = os.environ["FAKE_SECRETS"]
+items = json.load(open(path)) if os.path.exists(path) else []
+def attrs(rest):
+    return dict(zip(rest[0::2], rest[1::2]))
+def matches(item, want):
+    return all(item["attrs"].get(k) == v for k, v in want.items())
+if a[0] == "store":
+    label = [x for x in a[1:] if x.startswith("--label=")][0].split("=", 1)[1]
+    want = attrs([x for x in a[1:] if not x.startswith("--label=")])
+    secret = sys.stdin.read()
+    items = [i for i in items if i["attrs"] != want] + [{"label": label, "attrs": want, "secret": secret}]
+elif a[0] == "lookup":
+    hit = [i for i in items if matches(i, attrs(a[1:]))]
+    if not hit:
+        sys.exit(1)
+    sys.stdout.write(hit[-1]["secret"])
+    sys.exit(0)
+elif a[0] == "clear":
+    items = [i for i in items if not matches(i, attrs(a[1:]))]
+json.dump(items, open(path, "w"))
+''')
+SECRETS, SECRET_LOG = TMP / "secrets.json", TMP / "secret-tool.log"
+
+
+def secrets() -> list[dict]:
+    return json.loads(SECRETS.read_text()) if SECRETS.exists() else []
+
+
+def secret_argv() -> str:
+    return SECRET_LOG.read_text() if SECRET_LOG.exists() else ""
+
+
 LOG = TMP / "rdp.log"
 os.environ.update(
     FAKE_VIRSH_STATE=str(STATE), FAKE_POOL=str(POOLDIR), FAKE_LOG=str(LOG), PATH=f"{BIN}:{os.environ['PATH']}",
     HOME=str(TMP / "home"), XDG_CONFIG_HOME=str(TMP / "config"), XDG_DATA_HOME=str(TMP / "data"),
     XDG_CACHE_HOME=str(TMP / "cache"), BUGOS_KVM_DEVICE=str(TMP / "kvm"), BUGOS_ISO_TOOL=str(BIN / "xorriso"),
     BUGOS_WINVM_LOG=str(TMP / "journal"), BUGOS_SETTINGS_LOG=str(TMP / "settings-journal"), BUGOS_WINVM_SETTLE="0",
+    FAKE_SECRETS=str(SECRETS), FAKE_SECRET_LOG=str(SECRET_LOG), FAKE_SECRET_DOWN="0",
     BUGOS_INSTELLINGEN_VOORBEELD="1", LANG="en_US.UTF-8", LC_ALL="en_US.UTF-8", LANGUAGE="",
     BUGOS_NEEDS_WINDOWS=str(ROOT / "system_files/usr/share/bugos/needs-windows.txt"))
 (TMP / "home").mkdir()
@@ -275,8 +321,12 @@ vm.watch_install = lambda poll_s=15.0: watched.append(1) or True
 reset_libvirt()
 vm.write_setup_request(str(ISO), "Bugie", "geheim&1", 8, 4, 80, "")
 cfg_mode = stat.S_IMODE(os.stat(vm.config_file()).st_mode)
-check(cfg_mode == 0o600 and vm.read_config()["password"] == "geheim&1" and vm.read_state()["phase"] == "copying",
-      "setup request: the account is kept for FreeRDP in a file only you can read (0600)")
+check(cfg_mode == 0o600 and vm.read_config()["user"] == "Bugie" and "password" not in vm.read_config()
+      and "geheim" not in vm.config_file().read_text() and vm.read_state()["phase"] == "copying",
+      "setup request: the account name in config.json (0600), the password not")
+check(secrets() == [{"label": vm.SECRET_LABEL, "attrs": {"application": "bugos-windows-vm", "user": "Bugie"},
+                     "secret": "geheim&1"}] and vm.account() == ("Bugie", "geheim&1"),
+      "setup request: the password is in the Secret Service (application, user), read back exactly")
 ok = vm.run_setup()
 lv = libvirt()
 calls = [c[0] for c in lv["calls"]]
@@ -292,6 +342,8 @@ check(lv["domain"]["state"] == "running" and lv["domain"]["mem_kib"] == 8192 * 1
       "setup: the VM is defined and started, a key pressed for the disc, installing")
 check("password" not in json.dumps(lv["virt_install"]) and "geheim" not in json.dumps(lv["calls"]),
       "setup: the password is never on a command line of virsh or virt-install")
+check("geheim" not in secret_argv() and '"lookup"' in secret_argv(),
+      "setup: the answer file got the password from the Secret Service; never in secret-tool's argv")
 
 st = vm.status()
 check(st.phase == "installing" and st.state == "running" and st.memory_mib == 8192 and st.vcpus == 4,
@@ -343,6 +395,8 @@ reset_libvirt(pool=True, pool_running=True, net_active=True,
               domain={"state": "shut off", "mem_kib": 8388608, "vcpus": 4, "disks": ["sda"]},
               vols={vm.DISK_VOL: {"capacity": "80G", "allocation": 25 * 1024 ** 3}})
 vm.write_state("ready")
+# An older BugOS kept the password in config.json: the first run moves it to the Secret Service.
+SECRETS.unlink()
 vm.write_config({"user": "Bugie", "password": "geheim&1", "share_home": True, "apps": [], "known": []})
 check(vm.ready(), "ready: set up, supported and defined")
 SCAN = TMP / "scan.json"
@@ -379,6 +433,15 @@ check("Exec=bugos-windows-vm run adobe-photoshop-2025" in text and "StartupWMCla
       and vm.icon_path("adobe-photoshop-2025").read_bytes().startswith(b"\x89PNG"),
       "Start menu entry: runs the app, its window class, its icon from Windows")
 check(r"C:\Windows\System32\notepad.exe" in vm.read_config()["known"], "Find apps: every path seen is remembered")
+check("password" not in vm.read_config() and "geheim" not in vm.config_file().read_text()
+      and [i["secret"] for i in secrets()] == ["geheim&1"]
+      and stat.S_IMODE(os.stat(vm.config_file()).st_mode) == 0o600
+      and vm.read_config()["user"] == "Bugie" and vm.read_config()["known"]
+      and "moved from config.json to the Secret Service" in (TMP / "journal").read_text(),
+      "migration: a password in config.json moves to the Secret Service once, and out of the file (still 0600)")
+n_stores = secret_argv().count('"store"')
+vm.account()
+check(secret_argv().count('"store"') == n_stores, "migration: only once (then it is read from the Secret Service)")
 
 LOG.write_text("")
 check(vm.run_app("adobe-photoshop-2025") == 0, "run an app: FreeRDP ends fine")
@@ -410,6 +473,37 @@ check(vm.set_resources(12, 6) and json.loads(LOG.read_text().splitlines()[-1])["
       == ["--memory", "memory=12288,currentMemory=12288", "--vcpus", "6,sockets=1,cores=6,threads=1"],
       "change memory and processors with virt-xml (one socket)")
 
+# No Secret Service (a locked wallet the user did not open, or no session bus): the password stays in config.json.
+os.environ["FAKE_SECRET_DOWN"] = "1"
+(TMP / "journal").write_text("")
+stored = vm.save_account("Bugie", "anders!2")
+check(not stored and vm.read_config()["password"] == "anders!2" and vm.read_config()["user"] == "Bugie"
+      and stat.S_IMODE(os.stat(vm.config_file()).st_mode) == 0o600 and vm.read_config()["apps"],
+      "no Secret Service: the password stays in config.json (0600), the rest of the config kept")
+check("the Secret Service did not take it" in (TMP / "journal").read_text() and "Cannot autolaunch" in
+      (TMP / "journal").read_text() and "anders" not in (TMP / "journal").read_text(),
+      "no Secret Service: the journal says why (never the password)")
+LOG.write_text("")
+check(vm.account() == ("Bugie", "anders!2") and vm.run_app("adobe-photoshop-2025") == 0
+      and "/p:anders!2" in json.loads(LOG.read_text().splitlines()[0])["stdin"],
+      "no Secret Service: Windows apps still run with the password from config.json")
+os.environ["FAKE_SECRET_DOWN"] = "0"
+check(vm.account() == ("Bugie", "anders!2") and "password" not in vm.read_config()
+      and [i["secret"] for i in secrets()] == ["anders!2"],
+      "Secret Service back: the password moves there and out of config.json")
+check("anders" not in secret_argv() and "geheim" not in secret_argv(), "secret-tool: the password never in argv")
+
+# No password at all (the wallet stayed locked): the VM is not started and FreeRDP not run.
+SECRETS.write_text("[]")
+s = libvirt()
+s["domain"]["state"] = "shut off"
+STATE.write_text(json.dumps(s))
+LOG.write_text("")
+check(vm.run_app("adobe-photoshop-2025") == 4 and LOG.read_text() == "" and libvirt()["domain"]["state"] == "shut off"
+      and vm.run_desktop() == 4 and vm.run_file(installer) == (4, []),
+      "no password: exit 4, the VM not started, no FreeRDP")
+vm.save_account("Bugie", "geheim&1")
+
 # A VM that does not start: run_program says 3, no FreeRDP.
 s = libvirt()
 s["domain"]["state"] = "shut off"
@@ -429,8 +523,8 @@ check(vm.needs_windows("OfficeSetup.exe") and vm.needs_windows("Photoshop_Set-Up
 
 # Delete.
 check(vm.delete_vm() and libvirt()["domain"] is None and not vm.apps() and not vm.config_file().exists()
-      and not list(vm.applications_dir().glob("bugos-winvm-*.desktop")),
-      "delete: the VM, its storage, the config and every Start entry are gone")
+      and not list(vm.applications_dir().glob("bugos-winvm-*.desktop")) and secrets() == [],
+      "delete: the VM, its storage, the config, the password and every Start entry are gone")
 check(vm.status().phase == "none", "after delete: not set up")
 
 # ----------------------------------------------------------------------------------- the command ---

@@ -55,6 +55,7 @@ def error_text(code: str) -> str:
         "install": t("Windows Setup stopte voordat het klaar was.", "Windows Setup stopped before it finished."),
         "boot": t("De schijfkopie startte niet.", "The disc image didn't start."),
         "timeout": t("Windows Setup duurt te lang.", "Windows Setup is taking too long."),
+        "account": t("Kan het Windows-wachtwoord niet lezen.", "Couldn't read the Windows password."),
         "exists": t("Er bestaat al een virtuele machine met deze naam.",
                     "A virtual machine with this name already exists."),
     }.get(code, t("Windows instellen is mislukt.", "Setting up Windows failed."))

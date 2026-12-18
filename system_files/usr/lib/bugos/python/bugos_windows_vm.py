@@ -18,9 +18,13 @@ windows on the desktop, the way WinApps and winboat do:
   - A .exe that fails in Wine, or that is known to need Windows (needs-windows.txt), can be run in the VM from the
     install window (bugos-exe -> 'bugos-windows-vm run-file').
 
+The Windows account's password is kept in the user's Secret Service (org.freedesktop.secrets: KWallet on Plasma),
+through secret-tool with the password on stdin. Only when that is not reachable (no session bus, a locked wallet the
+user did not open) does it stay in config.json (0600); it moves to the Secret Service the next time it is read.
+
 The page is Settings > Apps and gaming > Windows apps (bugos_settings_windows_vm); the command is
 /usr/bin/bugos-windows-vm. Diagnostics go to the journal (journalctl -t bugos-windows-vm), never on screen.
-Tested with fake virsh, virt-install and xfreerdp in tools/test_windows_vm.py.
+Tested with fake virsh, virt-install, xfreerdp and secret-tool in tools/test_windows_vm.py.
 """
 
 from __future__ import annotations
@@ -80,11 +84,18 @@ VIRSH = os.environ.get("BUGOS_VIRSH", "virsh")
 VIRT_INSTALL = os.environ.get("BUGOS_VIRT_INSTALL", "virt-install")
 VIRT_XML = os.environ.get("BUGOS_VIRT_XML", "virt-xml")
 VIRT_VIEWER = os.environ.get("BUGOS_VIRT_VIEWER", "virt-viewer")
+SECRET_TOOL = os.environ.get("BUGOS_SECRET_TOOL", "secret-tool")
 NEEDS_WINDOWS = Path(os.environ.get("BUGOS_NEEDS_WINDOWS", "/usr/share/bugos/needs-windows.txt"))
 FREERDP_NAMES = ("xfreerdp3", "xfreerdp")   # RemoteApp (RAIL) needs the X11 client; it runs under XWayland
 ISO_TOOLS = (("xorriso", ["-as", "mkisofs"]), ("genisoimage", []), ("mkisofs", []))
 
 LOG_TAG = "bugos-windows-vm"
+
+# The Secret Service item of the Windows password: these attributes find it, the label names it in KWalletManager.
+SECRET_APP = "bugos-windows-vm"
+SECRET_LABEL = "Windows apps (BugOS)"
+# A locked wallet asks the user to open it; give them time before falling back.
+SECRET_TIMEOUT_S = 120
 
 
 def log(line: str) -> None:
@@ -187,7 +198,7 @@ def supported() -> bool:
 # ---------------------------------------------------------------------------------------- configuration ---
 
 def _write_private(path: Path, text: str) -> None:
-    """Write a file only the user can read (it holds the Windows password), atomically."""
+    """Write a file only the user can read (it can hold the Windows password), atomically."""
     path.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(path.parent, 0o700)
     tmp = path.with_name(path.name + ".tmp")
@@ -199,7 +210,8 @@ def _write_private(path: Path, text: str) -> None:
 
 
 def read_config() -> dict:
-    """{'user', 'password', 'share_home', 'apps': [...], 'known': [...]}; {} when there is none."""
+    """{'user', 'share_home', 'apps': [...], 'known': [...]}; {} when there is none. 'password' only when the
+    Secret Service could not take it (see account())."""
     try:
         data = json.loads(config_file().read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
@@ -216,6 +228,92 @@ def update_config(**changes) -> dict:
     data.update(changes)
     write_config(data)
     return data
+
+
+# ------------------------------------------------------------------------------------------ the password ---
+
+def _secret(args: list[str], stdin: str | None = None) -> tuple[int, str, str]:
+    """(exit code, stdout, stderr) of secret-tool; 127 when it is not there or does not answer. The password only
+    ever goes over stdin and comes back on stdout, never in argv."""
+    tool = shutil.which(SECRET_TOOL)
+    if not tool:
+        return 127, "", f"{SECRET_TOOL} is not installed"
+    try:
+        p = subprocess.run([tool, *args], input=stdin, capture_output=True, text=True, timeout=SECRET_TIMEOUT_S,
+                           stdin=None if stdin is not None else subprocess.DEVNULL)
+        return p.returncode, p.stdout, p.stderr
+    except subprocess.TimeoutExpired:
+        return 127, "", f"no answer within {SECRET_TIMEOUT_S} s"
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, "", str(e)
+
+
+def _why(err: str, code: int) -> str:
+    return (err or "").strip().splitlines()[-1][:200] if (err or "").strip() else f"exit {code}"
+
+
+def secret_store(user: str, password: str) -> bool:
+    """Put the Windows password in the Secret Service (it replaces an item with the same attributes)."""
+    code, _o, err = _secret(["store", f"--label={SECRET_LABEL}", "application", SECRET_APP, "user", user],
+                            stdin=password)
+    if code != 0:
+        log(f"password: the Secret Service did not take it ({_why(err, code)}); it stays in config.json (0600)")
+    return code == 0
+
+
+def secret_lookup(user: str) -> str | None:
+    """The Windows password from the Secret Service: '' when it has none, None when it could not be asked."""
+    code, out, err = _secret(["lookup", "application", SECRET_APP, "user", user])
+    if code == 0:
+        return out   # secret-tool adds no newline when its output is not a terminal
+    if code == 1 and not err.strip():
+        return ""    # no such item
+    log(f"password: could not read it from the Secret Service ({_why(err, code)})")
+    return None
+
+
+def secret_clear() -> None:
+    """Remove every Windows password BugOS put in the Secret Service."""
+    code, _o, err = _secret(["clear", "application", SECRET_APP])
+    if code != 0 and (code != 1 or err.strip()):   # 1 without a message: nothing to remove
+        log(f"password: could not remove it from the Secret Service ({_why(err, code)})")
+
+
+def save_account(user: str, password: str) -> bool:
+    """Keep the Windows account: the name in config.json, the password in the Secret Service, or in config.json
+    (0600) when that is not reachable. True when the password is in the Secret Service."""
+    secret_clear()   # an item of an earlier account name
+    stored = secret_store(user, password)
+    data = read_config()
+    data.update(user=user, share_home=data.get("share_home", True))
+    if stored:
+        data.pop("password", None)
+    else:
+        data["password"] = password
+    write_config(data)
+    return stored
+
+
+def account() -> tuple[str, str]:
+    """(user, password) of the Windows account. A password still in config.json (an older BugOS, or the Secret
+    Service was not reachable when it was saved) moves to the Secret Service now, and out of the file."""
+    cfg = read_config()
+    user, plain = cfg.get("user", ""), cfg.get("password", "")
+    if plain:
+        if user and secret_store(user, plain):
+            cfg = read_config()
+            if cfg.get("password") == plain:
+                cfg.pop("password")
+                write_config(cfg)
+            log("password: moved from config.json to the Secret Service")
+        return user, plain
+    if not user:
+        return "", ""
+    password = secret_lookup(user)
+    if password == "":
+        log("password: the Secret Service gave no Windows password for this account (none, or the wallet stayed "
+            "locked)")
+    return user, password or ""
 
 
 def read_state() -> dict:
@@ -719,9 +817,9 @@ def setup_request_file() -> Path:
 
 def write_setup_request(iso: str, user: str, password: str, memory_gib: int, vcpus: int, disk_gb: int,
                         product_key: str = "") -> None:
-    """What the setup dialog chose. The account goes into config.json (FreeRDP needs it later); the rest is the
-    request the background setup (bugos-windows-vm setup) reads."""
-    update_config(user=user, password=password, share_home=read_config().get("share_home", True))
+    """What the setup dialog chose. The account is kept for FreeRDP (save_account: the password in the Secret
+    Service); the rest is the request the background setup (bugos-windows-vm setup) reads."""
+    save_account(user, password)
     _write_private(setup_request_file(), json.dumps({
         "iso": str(iso), "memory_gib": int(memory_gib), "vcpus": int(vcpus), "disk_gb": int(disk_gb),
         "product_key": product_key.strip().upper()}))
@@ -736,7 +834,7 @@ def run_setup() -> bool:
     except (OSError, ValueError):
         write_state("failed", error="request")
         return False
-    cfg = read_config()
+    user, password = account()
     iso = Path(req.get("iso", ""))
 
     def fail(code: str, why: str) -> bool:
@@ -747,8 +845,8 @@ def run_setup() -> bool:
     problem = check_iso(iso)
     if problem:
         return fail("iso", f"{iso}: {problem}")
-    if not valid_user(cfg.get("user", "")) or not cfg.get("password"):
-        return fail("account", "no valid Windows account in the config")
+    if not valid_user(user) or not password:
+        return fail("account", "no valid Windows account, or its password could not be read")
     if defined():
         return fail("exists", f"a VM named {VM_NAME} exists already")
     need = iso.stat().st_size + SPACE_NEEDED_GB * 1000 ** 3
@@ -771,7 +869,7 @@ def run_setup() -> bool:
         return fail("copy", why)
 
     language = iso_language(iso_label(iso))
-    xml = autounattend(cfg["user"], cfg["password"], language, req.get("product_key", ""))
+    xml = autounattend(user, password, language, req.get("product_key", ""))
     cache_dir().mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="bugos-unattend-", dir=cache_dir()) as d:
         disc = Path(d) / "unattend.iso"
@@ -860,6 +958,7 @@ def delete_vm() -> bool:
         virsh("vol-delete", "--pool", POOL, vol)
     for app in apps():
         remove_app(app["slug"], update_menu=False)
+    secret_clear()
     for f in (config_file(), state_file(), setup_request_file()):
         try:
             f.unlink()
@@ -1027,11 +1126,6 @@ def ensure_running(report=None, timeout: float = 180.0) -> str:
     return ip
 
 
-def _account() -> tuple[str, str]:
-    cfg = read_config()
-    return cfg.get("user", ""), cfg.get("password", "")
-
-
 def _home_drive() -> list[tuple[str, str]]:
     return [("home", str(Path.home()))] if read_config().get("share_home", True) else []
 
@@ -1039,11 +1133,14 @@ def _home_drive() -> list[tuple[str, str]]:
 def run_program(program: str, program_args: str = "", name: str = "", wm_class: str = "",
                 drives: list[tuple[str, str]] | None = None, report=None, timeout: float | None = None) -> int:
     """Start the VM when needed and open one program as a RemoteApp window; waits until its windows close.
-    Exit codes: 0 fine, 3 the VM is not there or did not start, else FreeRDP's own."""
+    Exit codes: 0 fine, 3 the VM is not there or did not start, 4 no Windows password (the wallet stayed locked),
+    else FreeRDP's own."""
+    user, password = account()
+    if not password:
+        return 4
     ip = ensure_running(report)
     if not ip:
         return 3
-    user, password = _account()
     found = freerdp()
     major = found[1] if found else 3
     args = rdp_args(major, ip, user, password, program=program, program_args=program_args, name=name,
@@ -1061,10 +1158,12 @@ def run_program(program: str, program_args: str = "", name: str = "", wm_class: 
 
 def run_desktop() -> int:
     """The whole Windows desktop in a window (for settings, updates and installing from inside Windows)."""
+    user, password = account()
+    if not password:
+        return 4
     ip = ensure_running()
     if not ip:
         return 3
-    user, password = _account()
     found = freerdp()
     args = rdp_args(found[1] if found else 3, ip, user, password, name="Windows", wm_class="bugos-winvm-desktop",
                     drives=_home_drive())
@@ -1103,7 +1202,7 @@ def run_file(path: Path, report=None) -> tuple[int, list[dict]]:
     before = {a["path"].lower() for a in apps()} | {k.lower() for k in read_config().get("known", [])}
     code = run_program(program, args, name=path.stem, wm_class="bugos-winvm-installer",
                        drives=[(FILE_SHARE, str(path.parent))], report=report)
-    if code == 3:
+    if code in (3, 4):
         return code, []
     if report:
         report("scanning")

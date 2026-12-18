@@ -51,6 +51,11 @@ def notify(title: str, body: str = "") -> None:
         pass
 
 
+def no_password_text() -> str:
+    """Exit 4 of run_program: the Secret Service gave no Windows password (the wallet stayed locked)."""
+    return t("Kan het Windows-wachtwoord niet lezen.", "Couldn't read the Windows password.")
+
+
 def cmd_status(args: list[str]) -> int:
     st = vm.status()
     if "--json" in args:
@@ -71,6 +76,8 @@ def cmd_run(slug: str) -> int:
         notify(t("Kan Windows niet starten.", "Couldn't start Windows."),
                t("Open Instellingen > Apps en gamen > Windows-apps.",
                  "Open Settings > Apps and gaming > Windows apps."))
+    elif code == 4:
+        notify(no_password_text())
     return 0 if code in (0, 124) else 1
 
 
@@ -128,6 +135,8 @@ def cmd_run_file(path: Path) -> int:
             window.fail(t("Kan Windows niet starten", "Couldn't start Windows"),
                         t("Open Instellingen > Apps en gamen > Windows-apps.",
                           "Open Settings > Apps and gaming > Windows apps."))
+        elif code == 4:
+            window.fail(t("Kan het Windows-wachtwoord niet lezen", "Couldn't read the Windows password"))
         elif added:
             window.finish(t("\"{}\" is klaar", "\"{}\" is done").format(name),
                           t("Toegevoegd aan Start: {}.", "Added to Start: {}.").format(
@@ -202,6 +211,8 @@ def main(argv: list[str]) -> int:
         code = vm.run_desktop()
         if code == 3:
             notify(t("Kan Windows niet starten.", "Couldn't start Windows."))
+        elif code == 4:
+            notify(no_password_text())
         return 0 if code in (0, 124) else 1
     if cmd == "scan":
         return cmd_scan(args)
