@@ -88,6 +88,9 @@ klopt '[ "$(zoek npp.8.7.1.Installer.x64.exe)" = "de Teksteditor|bugos-tekstedit
 klopt '[ -z "$(zoek happynpp.exe)" ] && [ -z "$(zoek spel.exe)" ]' "D-04: 'npp.' alleen aan het begin van de naam (niet in happynpp.exe)"
 klopt '[ "$(zoek AcroRdrDC2400120615_nl_NL.exe)" = "de PDF-lezer|bugos-pdf|the PDF reader" ] && [ "$(zoek FoxitPDFReader20241_L10N_Setup_Prom.exe)" = "de PDF-lezer|bugos-pdf|the PDF reader" ] && [ "$(zoek SumatraPDF-3.5.2-64-install.exe)" = "de PDF-lezer|bugos-pdf|the PDF reader" ]' \
     "Acrobat Reader, Foxit en SumatraPDF: BugOS heeft al een PDF-lezer"
+# The first word that matches wins: Microsoft Teams' installer has 'steam' in its name and TeamSpeak's has 'teams'.
+klopt '[ "$(zoek MSTeamsSetup.exe)" = "Microsoft Teams (web)|com.github.IsmaelMartinez.teams_for_linux" ] && [ "$(zoek SteamSetup.exe)" = "Steam|com.valvesoftware.Steam" ] && [ "$(zoek TeamSpeak3-Client-win64-3.6.2.exe)" = "TeamSpeak|com.teamspeak.TeamSpeak" ] && [ "$(zoek ShareX-17.0.0-setup.exe)" = "Flameshot|org.flameshot.Flameshot" ] && [ "$(zoek Battle.net-Setup.exe)" = "Lutris|net.lutris.Lutris" ] && [ "$(zoek rufus-4.6.exe)" = "Impression|io.gitlab.adhami3310.Impression" ]' \
+    "Teams is not Steam, TeamSpeak is not Teams; ShareX, Battle.net and Rufus get their Store app"
 
 # D-04: staat de BugOS-versie al op de computer (de Teksteditor voor Notepad++), dan meteen die openen, niet de Winkel.
 mkdir -p "$TMP/thuis/.local/share/applications"

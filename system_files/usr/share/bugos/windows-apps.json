@@ -28,7 +28,7 @@
         {"windows": "Clipchamp / Adobe Premiere", "id": "org.kde.kdenlive", "naam": "Kdenlive",
          "nl": "Video's bewerken met een tijdlijn, titels en effecten.",
          "en": "Edit videos with a timeline, titles and effects."},
-        {"windows": "iTunes / MusicBee / foobar2000", "id": "org.strawberrymusicplayer.strawberry", "naam": "Strawberry",
+        {"windows": "iTunes / MusicBee", "id": "org.strawberrymusicplayer.strawberry", "naam": "Strawberry",
          "nl": "Een grote muziekverzameling, afspeellijsten, en muziek van cd's op je computer zetten.",
          "en": "A big music library, playlists, and copying music from CDs to your computer."},
         {"windows": "Mp3tag", "id": "org.kde.kid3", "naam": "Kid3",

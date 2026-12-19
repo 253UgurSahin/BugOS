@@ -12,8 +12,8 @@ Wat we nagaan:
   - Mijn apps (bugos_alle_apps): een website als app staat erbij en is te verwijderen;
   - de pagina AI in de Winkel: bovenaan de websites (Installeren, of Verwijderen en Openen), daaronder de AI-apps;
   - the Google page of the Store: Google's web apps (and Gemini, also on the AI page) as rows with Install, or Remove
-    and Open, like Microsoft 365; below them Chrome and Earth Pro as cards; the Store search finds web apps
-    ('gmail', 'drive', 'docs', 'youtube');
+    and Open, like Microsoft 365; below them Chrome, Android Studio and Earth Pro as cards; the Store search finds
+    web apps ('gmail', 'drive', 'docs', 'youtube');
   - op een scherm van 1280 x 800 bij 75, 100, 125 en 150 %, in het Nederlands en het Engels: geen onderwerp van de
     Winkel (en ook 'Mijn apps' niet) schuift opzij, nergens is tekst afgeknipt of een knop te smal (de regels van
     T-FIT in tools/test_native_layout.py, dat de Winkel alleen bij 'Aanbevolen' in het Engels bekijkt).
@@ -29,6 +29,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import string
 import subprocess
 import sys
@@ -303,6 +304,79 @@ klopt("org.mozilla.firefox" in _ids and {"muziek", "aanbevolen"} <= set(_vlc["ca
       "store.json: wat andere tests verwachten (Firefox; VLC bij Muziek en Aanbevolen; Steam bij Gamen; ZapZap; "
       "'Calculator'; Firefox, LibreOffice, VLC in die volgorde; Amberol en Skanpage juist niet: die zijn daar het "
       "voorbeeld van een app van buiten de selectie)")
+
+# ================================================================ real apps instead of web versions ===
+# The owner (2026-12): 'real downloads instead of web versions'. A website in a wrapper is only in the Store for a
+# service that has no real Linux app, and then its entry says so ('web': true, 'Web app' on its card).
+# Web wrappers on Flathub (checked 2026-12-19) -> why they may be in the Store. A wrapper not listed here, or listed
+# without 'web': true, fails: say why there is no real app first.
+WEB_WRAPPERS = {
+    "com.github.IsmaelMartinez.teams_for_linux": "Microsoft Teams: Microsoft stopped Teams for Linux in 2022",
+    "com.rtosta.zapzap": "WhatsApp: there is no WhatsApp app for Linux",
+    "com.ktechpit.whatsie": "WhatsApp: there is no WhatsApp app for Linux (ZapZap is the one in the Store)",
+}
+# Wrappers of a service that has a real Linux app: never in the Store, the real app is.
+WRAPPER_OF_NATIVE = {
+    "io.github.spacingbat3.webcord": "com.discordapp.Discord",
+    "com.github.vladimiry.ElectronMail": "me.proton.Mail",
+}
+# A service word in the name or id of a web entry -> the real Linux app of that service in store.json.
+NATIVE_SERVICES = {
+    "spotify": "com.spotify.Client", "discord": "com.discordapp.Discord", "slack": "com.slack.Slack",
+    "zoom": "us.zoom.Zoom", "telegram": "org.telegram.desktop", "signal": "org.signal.Signal",
+    "obsidian": "md.obsidian.Obsidian", "dropbox": "com.dropbox.Client", "proton": "me.proton.Mail",
+    "bitwarden": "com.bitwarden.desktop", "steam": "com.valvesoftware.Steam", "viber": "com.viber.Viber",
+    "element": "im.riot.Riot", "teamspeak": "com.teamspeak.TeamSpeak", "plex": "tv.plex.PlexDesktop",
+    "chatgpt": "com.openai.ChatGPT", "claude": "com.anthropic.Claude", "perplexity": "ai.perplexity.Perplexity",
+}
+# Web apps (webapps.json) kept next to the real app, with the reason. Nothing else may be.
+WEB_KEPT = {
+    "chatgpt": "AI on the web is the owner's list of AI services (2026-11); ChatGPT Desktop for Linux is a preview",
+    "claude": "AI on the web is the owner's list of AI services (2026-11); Claude Desktop is beta (no Cowork yet)",
+    "perplexity": "AI on the web is the owner's list of AI services (2026-11); the desktop app is right below it",
+}
+_by_id_ = {a["id"]: a for a in APPS}
+_web_store = [a for a in APPS if a.get("web")]
+_wrap_fout = ([(a["id"], "web, but not a known wrapper of a service without a Linux app") for a in _web_store
+               if a["id"] not in WEB_WRAPPERS]
+              + [(i, "wrapper without 'web': true") for i in WEB_WRAPPERS if i in _ids and not _by_id_[i].get("web")])
+klopt(not _wrap_fout and {a["id"] for a in _web_store} == {"com.github.IsmaelMartinez.teams_for_linux",
+                                                          "com.rtosta.zapzap"}
+      and all(a.get("web") is True for a in _web_store),
+      f"store.json: a web wrapper only for a service without a real Linux app (Teams, WhatsApp), marked 'web' "
+      f"({_wrap_fout})")
+_native_fout = [(i, n) for i, n in WRAPPER_OF_NATIVE.items() if i in _ids or n not in _ids]
+_ruw_web = json.loads((DATA / "webapps.json").read_text(encoding="utf-8"))["apps"]
+for _naam, _sleutel, _eigen in ([(a["naam"], a["id"], a["id"]) for a in _web_store]
+                                + [(w["naam"], w["sleutel"], None) for w in _ruw_web]):
+    _woorden = set(re.findall(r"[a-z0-9]+", f"{_naam} {_sleutel}".lower()))
+    for _woord, _echt in NATIVE_SERVICES.items():
+        if _woord in _woorden and _echt in _ids and _echt != _eigen and _sleutel not in WEB_KEPT:
+            _native_fout.append((_sleutel, _echt))
+klopt(not _native_fout and set(WEB_KEPT) <= {w["sleutel"] for w in _ruw_web}
+      and all(NATIVE_SERVICES[k] in _ids for k in WEB_KEPT),
+      f"store.json and webapps.json: no web version of a service whose real Linux app is in the Store (only the "
+      f"AI websites the owner listed) ({_native_fout})")
+_namen = [a["naam"].casefold() for a in APPS]
+_dubbel_naam = sorted({n for n in _namen if _namen.count(n) > 1})
+_dubbel_kl = sorted({i for i in _ids if [x.lower() for x in _ids].count(i.lower()) > 1})
+klopt(not _dubbel_naam and not _dubbel_kl,
+      f"store.json: no two apps with the same name, and no id twice in other letter case ({_dubbel_naam}, "
+      f"{_dubbel_kl})")
+# Apps people know from Windows (the owner, 2026-12): the big names are in the Store, each in its own topic.
+_WINDOWS_FAVOURITES = {
+    "com.spotify.Client": "muziek", "com.discordapp.Discord": "praten", "com.valvesoftware.Steam": "gamen",
+    "org.telegram.desktop": "praten", "us.zoom.Zoom": "praten", "com.slack.Slack": "praten",
+    "com.visualstudio.code": "programmeren", "com.obsproject.Studio": "foto", "org.videolan.VLC": "muziek",
+    "org.gimp.GIMP": "foto", "org.blender.Blender": "foto", "fr.handbrake.ghb": "foto",
+    "org.libreoffice.LibreOffice": "kantoor", "org.mozilla.thunderbird": "internet",
+    "com.bitwarden.desktop": "handig", "org.qbittorrent.qBittorrent": "internet", "io.github.peazip.PeaZip": "handig",
+    "com.google.Chrome": "internet", "com.microsoft.Edge": "internet", "com.heroicgameslauncher.hgl": "gamen",
+    "info.mumble.Mumble": "praten", "com.teamspeak.TeamSpeak": "praten", "org.flameshot.Flameshot": "foto",
+    "com.ultimaker.cura": "handig", "com.google.AndroidStudio": "programmeren", "com.unity.UnityHub": "programmeren",
+}
+_fav_fout = [(i, c) for i, c in _WINDOWS_FAVOURITES.items() if i not in _ids or c not in _by_id_[i]["cat"]]
+klopt(not _fav_fout, f"store.json: the apps people know from Windows are there, in their topic ({_fav_fout})")
 
 # ======================================================================= Mods and Discord (wave 2) ===
 import bugos_store_direct  # noqa: E402
@@ -695,11 +769,11 @@ klopt(w.kop.text() == "Google" and [r.titel.text() for r in web_rijen()] == [a["
       and all([b.text() for b in r.acties] == ["Installeren"] for r in web_rijen())
       and _koppen == ["Apps van Google op het web", "Apps van Google voor op je computer"],
       f"Google page: Google's web apps (and Gemini) as rows with Install, under a heading ({_koppen})")
-klopt(sorted(_google_ids) == ["com.google.Chrome", "com.google.EarthPro"]
+klopt(sorted(_google_ids) == ["com.google.AndroidStudio", "com.google.Chrome", "com.google.EarthPro"]
       and [k.app["id"] for k in w.kaarten] == _google_ids and all(type(k) is winkel.AppKaart for k in w.kaarten)
       and len(w.lokaal_kaarten) == 1 and _plek_houder == (0, 0, 1, w.kolommen) and _eerste is not None
       and _eerste[0] == 1,
-      f"Google page: below the web apps Chrome and Earth Pro as normal cards, from the row under them "
+      f"Google page: below the web apps Chrome, Android Studio and Earth Pro as normal cards, from the row under them "
       f"({[k.app['id'] for k in w.kaarten]}, {_plek_houder}, {_eerste})")
 _gmail = next(a for a in WEB_GOOGLE if a["sleutel"] == "gmail")
 google_rij("gmail").acties[0].click()
@@ -793,7 +867,7 @@ for _taal in TALEN:
         _verwacht = f"AI {len(WEB_AI)} websites, {len(_ai_ids)} kaarten"
         _google = next((r for r in _regels if r.startswith("GOOGLE ")), "")
         _zoek = next((r for r in _regels if r.startswith("SEARCH ")), "")
-        klopt(_google.startswith(f"GOOGLE {len(WEB_GOOGLE)} websites, 2 cards")
+        klopt(_google.startswith(f"GOOGLE {len(WEB_GOOGLE)} websites, 3 cards")
               and _zoek == f"SEARCH {len([a for a in WEB if winkel.past_web(a, 'google')])} websites",
               f"{int(float(_schaal) * 100)} %, {_taal[:2]}: the Google page is complete, and search shows web apps "
               f"({_google[7:] or '-'}; {_zoek[7:] or '-'})")

@@ -3,6 +3,8 @@
 # Opmaak: woord-in-bestandsnaam|Naam voor de gebruiker|Flathub-ID[|Engelse naam]  (^woord: de naam moet ermee beginnen)
 # De Engelse naam is alleen nodig als de naam een Nederlands woord bevat ("de Teksteditor"); zonder
 # vierde veld is de naam in elke taal dezelfde.
+# Microsoft Teams' installer (MSTeamsSetup.exe) has 'steam' in its name: it goes before Steam.
+msteams|Microsoft Teams (web)|com.github.IsmaelMartinez.teams_for_linux
 steam|Steam|com.valvesoftware.Steam
 discord|Discord|com.discordapp.Discord
 spotify|Spotify|com.spotify.Client
@@ -10,6 +12,7 @@ chrome|Google Chrome|com.google.Chrome
 firefox|Firefox|org.mozilla.firefox
 vlc|VLC|org.videolan.VLC
 zoom|Zoom|us.zoom.Zoom
+teamspeak|TeamSpeak|com.teamspeak.TeamSpeak
 teams|Microsoft Teams (web)|com.github.IsmaelMartinez.teams_for_linux
 office|LibreOffice|org.libreoffice.LibreOffice
 winword|LibreOffice|org.libreoffice.LibreOffice
@@ -55,3 +58,55 @@ kdenlive|Kdenlive|org.kde.kdenlive
 handbrake|HandBrake|fr.handbrake.ghb
 keepass|KeePassXC|org.keepassxc.KeePassXC
 qbittorrent|qBittorrent|org.qbittorrent.qBittorrent
+# More installers people download on Windows (2026-12). Same rule: the name of the file from the maker's website,
+# e.g. SlackSetup.exe, Bitwarden-Installer-2024.12.0.exe, ShareX-17.0.0-setup.exe, rufus-4.6.exe.
+slacksetup|Slack|com.slack.Slack
+bitwarden|Bitwarden|com.bitwarden.desktop
+dropbox|Dropbox|com.dropbox.Client
+microsoftedge|Microsoft Edge|com.microsoft.Edge
+^opera|Opera|com.opera.Opera
+^vivaldi|Vivaldi|com.vivaldi.Vivaldi
+^obsidian|Obsidian|md.obsidian.Obsidian
+anydesk|AnyDesk|com.anydesk.Anydesk
+rustdesk|RustDesk|com.rustdesk.RustDesk
+teamviewer|RustDesk|com.rustdesk.RustDesk
+mumble|Mumble|info.mumble.Mumble
+vibersetup|Viber|com.viber.Viber
+^itch-setup|itch|io.itch.itch
+protonvpn|Proton VPN|com.protonvpn.www
+battle.net|Lutris|net.lutris.Lutris
+eaappinstaller|Lutris|net.lutris.Lutris
+ubisoftconnect|Lutris|net.lutris.Lutris
+minecraftinstaller|Minecraft Launcher|com.mojang.Minecraft
+prismlauncher|Prism Launcher|org.prismlauncher.PrismLauncher
+retroarch|RetroArch|org.libretro.RetroArch
+pcsx2|PCSX2|net.pcsx2.PCSX2
+moonlightsetup|Moonlight|com.moonlight_stream.Moonlight
+parsec|Parsec|com.parsecgaming.parsec
+sharex|Flameshot|org.flameshot.Flameshot
+greenshot|Flameshot|org.flameshot.Flameshot
+flameshot|Flameshot|org.flameshot.Flameshot
+^everything-|FSearch|io.github.cboxdoerfer.FSearch
+^cpu-z|CPU-X|io.github.thetumultuousunicornofdarkness.cpu-x
+^rufus|Impression|io.gitlab.adhami3310.Impression
+balenaetcher|Impression|io.gitlab.adhami3310.Impression
+mp3tag|Kid3|org.kde.kid3
+foobar2000|fooyin|org.fooyin.fooyin
+winamp|Audacious|org.atheme.audacious
+flstudio|LMMS|io.lmms.LMMS
+desktopeditors|ONLYOFFICE|org.onlyoffice.desktopeditors
+postman|Postman|com.getpostman.Postman
+unityhub|Unity Hub|com.unity.UnityHub
+android-studio|Android Studio|com.google.AndroidStudio
+^godot|Godot|org.godotengine.Godot
+calibre|calibre|com.calibre_ebook.calibre
+^zotero|Zotero|org.zotero.Zotero
+^anki-|Anki|net.ankiweb.Anki
+darktable|darktable|org.darktable.Darktable
+shotcut|Shotcut|org.shotcut.Shotcut
+^kodi|Kodi|tv.kodi.Kodi
+filezilla|FileZilla|org.filezillaproject.Filezilla
+prusaslicer|PrusaSlicer|com.prusa3d.PrusaSlicer
+bambu_studio|Bambu Studio|com.bambulab.BambuStudio
+ultimaker-cura|UltiMaker Cura|com.ultimaker.cura
+^draw.io|draw.io|com.jgraph.drawio.desktop
