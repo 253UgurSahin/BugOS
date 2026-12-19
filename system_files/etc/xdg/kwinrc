@@ -89,6 +89,11 @@ overviewEnabled=false
 # BugOS's own overview (/usr/share/kwin-wayland/effects/bugos_overview) instead of KDE's: Meta+W (KDE's 'Overview'
 # shortcut), Meta+Tab and four fingers up show all windows side by side, with search.
 bugos_overviewEnabled=true
+#
+# BugOS Snap Assist (/usr/share/kwin-wayland/effects/bugos_snapassist): snap a window to a half or a quarter and the
+# free part of the screen shows the other windows to put next to it, like Windows 11. Settings > Multitasking > Show
+# snap suggestions writes this key in ~/.config/kwinrc.
+bugos_snapassistEnabled=true
 windowviewEnabled=false
 tileseditorEnabled=false
 #

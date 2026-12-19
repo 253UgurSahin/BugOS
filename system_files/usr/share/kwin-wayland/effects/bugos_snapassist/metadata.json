@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "BugOS"
+            }
+        ],
+        "Category": "Window Management",
+        "Description": "After you snap a window, pick another window for the free part of the screen",
+        "Description[nl]": "Na het vastklikken van een venster kies je een ander venster voor het vrije deel van het scherm",
+        "EnabledByDefault": true,
+        "Icon": "preferences-system-windows-effect-overview",
+        "Id": "bugos_snapassist",
+        "License": "PolyForm-Noncommercial-1.0.0",
+        "Name": "BugOS Snap Assist",
+        "Name[nl]": "BugOS-vastklikhulp"
+    },
+    "X-KDE-Ordering": 60,
+    "X-Plasma-API": "declarativescript"
+}

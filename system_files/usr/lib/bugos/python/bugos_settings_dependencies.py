@@ -57,6 +57,9 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
   * The controller overlay (bugos-shell, gamepads.cpp): it never opens while a Steam game or Steam itself is the
     active window (Steam's own overlay has the Guide button there), and Console mode is its own session without the
     BugOS shell, where only Steam answers the Guide button. Off, the Guide button choice (press or hold) does nothing.
+  * Snap windows and Show snap suggestions (Multitasking): the Snap Assist effect (bugos_snapassist) reads KWin's
+    Options.electricBorderTiling, the same kwinrc [Windows] ElectricBorderTiling that Snap windows writes, and does
+    not show while it is off, whether the window was dragged or snapped with Meta+arrow.
   * Phone Link and Nearby sharing (KDE Connect, TCP/UDP 1714-1764): the rule "Phone Link" only goes on non-public
     zones (bugos-firewall-root phone-link), so on a public network, or with that rule removed, nothing reaches it.
 """
@@ -355,6 +358,14 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: t("{dns_bypass} gebruikt eigen DNS-servers voor alles: daar filtert dit misschien niet ({link}).",
                     "{dns_bypass} uses its own DNS servers for everything: the filter may not apply there ({link})."),
         ("family_dns", "dns_bypass")),
+    # ------------------------------------------------------------------------------------------ multitasking ---
+    Dependency(
+        "multitasking-snap-suggestions-snap-windows", "multitasking", "show-snap-suggestions", "multitasking",
+        "snap-windows", ("Vensters vastklikken", "Snap windows"),
+        "Snap windows is off (KWin's ElectricBorderTiling): Snap Assist never shows, not even after Meta+arrow",
+        lambda f: not f["snap_windows"],
+        lambda f: t("Zet {link} aan om dit te gebruiken.", "Turn on {link} to use this."), ("snap_windows",),
+        disables=True),
 ]
 BY_KEY = {d.key: d for d in DEPENDENCIES}
 

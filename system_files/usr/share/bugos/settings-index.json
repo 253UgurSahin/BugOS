@@ -217,6 +217,12 @@
     "nl": "Dichtbij delen"
    }
   },
+  "multitasking": {
+   "title": {
+    "en": "Multitasking",
+    "nl": "Multitasken"
+   }
+  },
   "opstarten": {
    "title": {
     "en": "Startup apps",
@@ -4785,6 +4791,34 @@
     "en": "My devices",
     "nl": "Mijn apparaten"
    }
+  },
+  {
+   "page": "multitasking",
+   "anchor": "snap-windows",
+   "kind": "row",
+   "title": {
+    "en": "Snap windows",
+    "nl": "Vensters vastklikken"
+   },
+   "description": {
+    "en": "Drag a window to a screen edge or corner",
+    "nl": "Sleep een venster naar een rand of hoek van het scherm"
+   },
+   "keywords": "drag edge corner rand hoek slepen half quarter helft kwart tiling"
+  },
+  {
+   "page": "multitasking",
+   "anchor": "show-snap-suggestions",
+   "kind": "row",
+   "title": {
+    "en": "Show snap suggestions",
+    "nl": "Suggesties tonen bij vastklikken"
+   },
+   "description": {
+    "en": "When I snap a window, suggest what I can snap next to it",
+    "nl": "Als ik een venster vastklik, voorstellen wat ernaast kan"
+   },
+   "keywords": "snap assist suggesties voorstellen naast elkaar other windows"
   },
   {
    "page": "opstarten",

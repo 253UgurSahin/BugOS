@@ -256,7 +256,7 @@ klopt([(g.sleutel, _nav.delen(g.sleutel)) for g in mod.GROEPEN if len(g.paginas)
           ("zien-groep", ["zien", "contrast"]),
           ("apps", ["mijnapps", "programmas", "windows-apps", "spelen", "console-mode", "captures",
                     "graphics-card"]),
-          ("systeem", ["updates", "updatedetails", "nearby", "opstarten", "over", "troubleshoot", "geavanceerd"])],
+          ("systeem", ["updates", "updatedetails", "nearby", "multitasking", "opstarten", "over", "troubleshoot", "geavanceerd"])],
       "sub-pages: every section with several pages has them as sub-pages (Taskbar and Update details too)")
 venster.ga_naar("printers")
 app.processEvents()

@@ -129,8 +129,12 @@ def test_kwinrc() -> dict[str, dict[str, str]]:
     namen = {k[:-len("Enabled")] for k in plug if k.endswith("Enabled")}
     klopt(all(k.endswith("Enabled") for k in plug), "kwinrc: elke sleutel in [Plugins] eindigt op Enabled")
     klopt(all(v in ("true", "false") for v in plug.values()), "kwinrc: [Plugins] alleen true of false")
-    eigen = {"bugos_overview"} if (SYSTEM / "usr/share/kwin-wayland/effects/bugos_overview/metadata.json").is_file() else set()
-    klopt(namen <= EFFECTEN | eigen, f"kwinrc: alleen effecten die KWin 6.8 heeft, of BugOS's own overview (onbekend: {sorted(namen - EFFECTEN - eigen)})")
+    # BugOS's own QML effects: the overview and Snap Assist.
+    eigen = {n for n in ("bugos_overview", "bugos_snapassist")
+             if (SYSTEM / "usr/share/kwin-wayland/effects" / n / "metadata.json").is_file()}
+    klopt(namen <= EFFECTEN | eigen, f"kwinrc: alleen effecten die KWin 6.8 heeft, of BugOS's own effects (onbekend: {sorted(namen - EFFECTEN - eigen)})")
+    klopt(plug.get("bugos_snapassistEnabled") == "true" and "bugos_snapassist" in eigen,
+          "kwinrc: BugOS Snap Assist is on by default (Settings > Multitasking > Show snap suggestions)")
     uit = {n for n in namen if plug[n + "Enabled"] == "false"}
     aan = {n for n in namen if plug[n + "Enabled"] == "true"}
     klopt(MOET_UIT <= uit, f"kwinrc: uit: Overzicht, Vensters presenteren, tegel-editor, vliegende vensters, "

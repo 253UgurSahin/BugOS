@@ -11,7 +11,7 @@ Gebruik:  bugos-settings [pagina] [--setting <anchor>]   (anchor: a setting of s
           pagina = start | wifi | bluetooth | telefoon | nearby | printers | geluid | scherm | energie | uiterlijk | taakbalk | meldingen
                    | muis | zien | tijd | inloggen | privacy | privacydetails | app-permissions | mijnapps | programmas | spelen
                    | windows-apps | captures | graphics-card | updates | over | troubleshoot | headset | lighting
-                   | battery-usage | controllers
+                   | battery-usage | controllers | multitasking
 
 Hier staan de startpagina en het venster; de andere pagina's staan in /usr/lib/bugos/python/bugos_settings_*.py.
 
@@ -58,6 +58,7 @@ from bugos_settings_lighting import LightingPage  # noqa: E402
 # Geïnstalleerde apps: dezelfde lijst en hetzelfde verwijderen als 'Mijn apps' in de Winkel (bugos_apps).
 from bugos_settings_apps import AppsPagina  # noqa: E402
 from bugos_settings_meldingen import MeldingenPagina, PrintersPagina, ProgrammasPagina  # noqa: E402
+from bugos_settings_multitasking import MultitaskingPage  # noqa: E402
 from bugos_settings_meer import OpstartenPagina, PrivacyDetailsPage, PrivacyPagina, ToetsenbordPagina  # noqa: E402
 from bugos_settings_permissions import AppPermissionsPage  # noqa: E402
 from bugos_settings_netwerk import BluetoothPagina, WifiPagina  # noqa: E402
@@ -431,7 +432,7 @@ PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PhoneLink
                              TijdPagina, InloggenPagina, FamilyPage, PrivacyPagina, PrivacyDetailsPage,
                              AppPermissionsPage, FirewallPage, AppsPagina, ProgrammasPagina, WindowsAppsPage,
                              SpelenPagina, ConsoleModePage, CapturesPage, GraphicsCardPage, UpdatesPagina,
-                             UpdateDetailsPage, NearbySharingPage,
+                             UpdateDetailsPage, NearbySharingPage, MultitaskingPage,
                              OpstartenPagina, OverPagina, TroubleshootPage, AdvancedPage]
 OUDE_NAMEN = {"schakelaars": "updates"}
 
@@ -494,12 +495,12 @@ GROEPEN: list[Indeling] = [
               GraphicsCardPage]),
     # Opstart-apps hier en niet bij Apps. Advanced (all KDE settings) is the last sub-page here.
     Indeling("systeem", UpdatesPagina.icoon, "Updates en systeem", "Updates and system",
-             "Updates, terug naar de vorige versie, dichtbij delen, opstart-apps, over deze computer, probleemoplossing,"
-             " geavanceerd.",
-             "Updates, back to the previous version, nearby sharing, startup apps, about this computer, troubleshoot,"
-             " advanced.",
-             [UpdatesPagina, UpdateDetailsPage, NearbySharingPage, OpstartenPagina, OverPagina, TroubleshootPage,
-              AdvancedPage]),
+             "Updates, terug naar de vorige versie, dichtbij delen, multitasken, opstart-apps, over deze computer,"
+             " probleemoplossing, geavanceerd.",
+             "Updates, back to the previous version, nearby sharing, multitasking, startup apps, about this computer,"
+             " troubleshoot, advanced.",
+             [UpdatesPagina, UpdateDetailsPage, NearbySharingPage, MultitaskingPage, OpstartenPagina, OverPagina,
+              TroubleshootPage, AdvancedPage]),
 ]
 GROEP_VAN = {k.sleutel: g for g in GROEPEN for k in g.paginas}
 

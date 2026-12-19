@@ -308,6 +308,13 @@ KWin's public formats (an Aurorae theme and a window switcher package); everythi
   closes one; Escape (after clearing the search) or a click next to the windows closes the overview. Windows that keep
   out of Alt+Tab are not shown. Test: `tools/test_overview.py`, with stand-ins for KWin's types (same names and shape
   as KWin Plasma/6.5).
+- **Snap Assist** (Beta): a KWin effect written in QML (`/usr/share/kwin-wayland/effects/bugos_snapassist`), on by
+  default (`[Plugins] bugos_snapassistEnabled=true`). After a window goes into a quick tile (KWin's
+  `quickTileModeChanged`: a drag to an edge or corner, or Meta+arrow), the free part of that screen's quick tile layout
+  shows a card per other window; the chosen one goes into the free tile with `Tile.manage()`. It covers the screens with
+  the wallpaper and every window drawn live in place, so nothing jumps, and it stays away while a fullscreen window is
+  on any screen. Settings > Updates and system > Multitasking turns it off (and Snap windows, KWin's
+  `ElectricBorderTiling`). Test: `tools/test_snap_assist.py`, with stand-ins for KWin's types (KWin 6.8).
 - **Not yet tested on a real computer**: all three inside a real KWin session (the tests use stand-ins and a drawing of the
   Aurorae layout). If the title bar looks wrong, Settings > Updates and system > Advanced > Window Decorations brings
   back Breeze; for Alt+Tab, Advanced > Task Switcher; for the overview, Advanced > Desktop Effects (turn Overview back

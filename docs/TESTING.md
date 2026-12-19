@@ -705,6 +705,17 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 - [ ] A Flatpak app (Firefox: open a downloaded file; Flatseal or another app's "Open with") shows the same BugOS chooser through the portal; with the BugOS portal stopped, KDE's chooser appears instead
 - [ ] Orca reads the chooser's title, every app in the list and the Always / Just once buttons
 
+**Snap Assist** (Beta; Settings > Updates and system > Multitasking; best on a big screen and with two screens)
+- [ ] Open Files, Firefox and a terminal. Drag Files to the left edge: when you let go, the right half shows a card for Firefox and the terminal with live pictures, Firefox (the one you used last) first and outlined. Click the terminal: it fills the right half and gets the keyboard
+- [ ] Meta+Left on a window does the same as dragging; arrow keys move the outline, Enter picks, Escape closes it and the snapped window still has the keyboard (type in it at once)
+- [ ] Drag a window to the top-left corner: the bottom-left quarter suggests windows first; pick one, then the whole right half suggests the rest; with every part full nothing shows
+- [ ] A minimized window in the list comes back in the free half when you pick it; a window from the second screen moves to this screen's free half
+- [ ] Click outside the cards: the assist goes; a click on another window also makes that window active (it then needs a second click to use, by design)
+- [ ] A game or video in fullscreen on the other screen: snapping a window on this screen shows no assist and the game keeps running smoothly; also nothing while the overview (Meta+W) is open
+- [ ] With only one window open, snapping it shows nothing; with Snap windows off, dragging to an edge does nothing and Meta+Left shows no assist; Show snap suggestions is then disabled with "Turn on Snap windows to use this."
+- [ ] Show snap suggestions off: snapping works, no assist, at once (no sign-out); on again: it is back at once
+- [ ] The taskbar and the snapped window look the same while the assist shows (no jump, no flicker when it opens or closes); light, dark and true black look right
+
 **Firewall: high ports closed by default** (Settings > Privacy and security > Firewall)
 - [ ] `firewall-cmd --zone=FedoraWorkstation --list-ports` shows no `1025-65535`; `--list-services` shows `bugos-steam`; Settings > Firewall lists "Steam (local network)" under the default rules
 - [ ] Online games (HOI4, a Proton game with multiplayer), Steam downloads, Discord voice and the browser work as before

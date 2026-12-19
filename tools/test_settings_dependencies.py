@@ -379,6 +379,12 @@ def controller_overlay_steam(on: bool) -> str:
     return controller_overlay_off(not on)
 
 
+def snap_windows_off(on: bool) -> str:
+    """Snap windows off on Multitasking: Show snap suggestions waits."""
+    set_switch(page("multitasking").snap, not on)
+    return "multitasking"
+
+
 SCENARIOS = {
     "display-hdr-game-profiles": display_hdr_game,
     "gaming-hdr-games-game-off": hdr_games_game_off,
@@ -416,6 +422,7 @@ SCENARIOS = {
     "nearby-sharing-firewall": nearby_firewall,
     "controllers-overlay-steam": controller_overlay_steam,
     "controllers-guide-overlay-off": controller_overlay_off,
+    "multitasking-snap-suggestions-snap-windows": snap_windows_off,
 }
 check(set(SCENARIOS) == set(keys), f"every registry entry has a scenario here (missing: {sorted(set(keys) - set(SCENARIOS))}, "
                                    f"unknown: {sorted(set(SCENARIOS) - set(keys))})")

@@ -446,6 +446,7 @@ BETA_ROWS = frozenset({
     "scherm/fix-scaling-for-apps",   # Advanced scaling (XwaylandClientsScale)
     "scherm/windows-programs",       # Wine text size, and High DPI scaling per Windows program (Apps)
     "console-mode/add-my-other-games-to-steam",   # non-Steam shortcuts for Heroic, Lutris, Flatpak and Windows games
+    "multitasking/show-snap-suggestions",          # Snap Assist (the KWin effect bugos_snapassist)
 })
 
 

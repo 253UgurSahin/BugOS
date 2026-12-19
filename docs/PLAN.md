@@ -109,7 +109,7 @@ The most important idea: **BugOS can't break.**
 | First start | `bugos-first-boot` | Sets up Flathub for the Store, and the apps in `standaard-apps.txt` as normal Flatpak apps (so you can remove them). Since 2026-12 that list is empty: photos, PDFs, text and sums open in BugOS's own apps. No internet yet? It tries again later (every 5 minutes, and a timer). An app you removed yourself never comes back by itself. |
 | Move apps | `bugos-verhuis-apps` | At sign-in, once: moves the old Firefox profile (`~/.mozilla/firefox`) and Steam folder with your games (`~/.local/share/Steam`) to the Firefox and Steam apps, so an update to Flatpak loses nothing. Instant (same disk), a link stays at the old place, and it never merges with or overwrites what the new app already has. |
 | Translations | `translations/*.json` | Any language can be added without writing code (see [TRANSLATING.md](TRANSLATING.md)). |
-| Style | `look-and-feel`, `color-schemes`, `bugos_ui.py` | Taskbar at the bottom, BugOS colors for light and dark, the fonts, the logo, the "Stip" background, the boot, sign-in and lock screens, and pinned favorites in the start menu. All BugOS apps use the same design (`bugos_ui.py`). See [BRAND.md](BRAND.md). The window title bars: BugOS's own KWin decoration (`org.bugos.decoration`, see [STANDALONE.md](STANDALONE.md): one 38 px bar in the window colour, four round corners, BugOS line icons as buttons, red behind close; on the left the app's icon and then the title, like Windows 11; a 1 px line under the bar for other apps only, none for BugOS's apps, whose own header row continues the window surface; BugOS's apps leave their own name out of the title (`Documents`, not `Documents - Files`). The older Aurorae themes, listed as "BugOS classic", and Breeze are the fallbacks). Alt+Tab: BugOS's own window switcher with a card per window. Overview: BugOS's own (all windows side by side with search; Meta+W, Meta+Tab, four fingers up). |
+| Style | `look-and-feel`, `color-schemes`, `bugos_ui.py` | Taskbar at the bottom, BugOS colors for light and dark, the fonts, the logo, the "Stip" background, the boot, sign-in and lock screens, and pinned favorites in the start menu. All BugOS apps use the same design (`bugos_ui.py`). See [BRAND.md](BRAND.md). The window title bars: BugOS's own KWin decoration (`org.bugos.decoration`, see [STANDALONE.md](STANDALONE.md): one 38 px bar in the window colour, four round corners, BugOS line icons as buttons, red behind close; on the left the app's icon and then the title, like Windows 11; a 1 px line under the bar for other apps only, none for BugOS's apps, whose own header row continues the window surface; BugOS's apps leave their own name out of the title (`Documents`, not `Documents - Files`). The older Aurorae themes, listed as "BugOS classic", and Breeze are the fallbacks). Alt+Tab: BugOS's own window switcher with a card per window. Overview: BugOS's own (all windows side by side with search; Meta+W, Meta+Tab, four fingers up). Snap Assist (beta): snap a window to a half or a quarter and the free part shows the other windows to snap next to it, like Windows 11 (a KWin effect, Settings > Updates and system > Multitasking). |
 
 ### For Windows (`windows-switch/`)
 
@@ -282,6 +282,18 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
   call (desktop entry `com.discordapp.Discord` or `discord`, or the app name, with a call in its title or text) as
   `call.incoming`; while game mode is on its own Let calls through decides. Tested in `shell/test/meldingen_test.cpp`;
   check with a real Discord call, see TESTING.md
+- [ ] **Snap Assist (beta)** (2026-12-19, "als je een venster een kant van het scherm geeft wil ik dat je de overige
+  secties venster keuze krijgt"): snap a window to a half (drag to an edge, or Meta+Left/Right) or a quarter (a corner)
+  and the free part of that screen shows a card with a live picture of every other window of this desktop (minimized
+  ones too, most recently used first); click one, or arrows and Enter, and KWin puts it in the free tile
+  (`Tile.manage`, what Meta+arrow does); a quarter layout then fills one part after another. Escape, a click outside
+  the cards, another window becoming active or a window going fullscreen dismisses it; it never shows over a
+  fullscreen window, for a window that is not active or just opened, or right after a desktop or screen change. A KWin
+  effect in QML (`/usr/share/kwin-wayland/effects/bugos_snapassist`, `[Plugins] bugos_snapassistEnabled=true` in
+  `/etc/xdg/kwinrc`), because only KWin knows quick tiles and can grab the keyboard without a window. Settings >
+  Updates and system > **Multitasking** (new page, where Windows 11 has it): Snap windows (KWin's
+  `ElectricBorderTiling`) and Show snap suggestions (beta), which is disabled with a line while Snap windows is off.
+  Tested with stand-ins for KWin's types (`tools/test_snap_assist.py`); check in a real session, see TESTING.md
 
 ### Beta until proven on real hardware
 Settings shows a small "Beta" pill next to what is not yet proven on real hardware. The list is data in
@@ -296,7 +308,7 @@ Settings shows a small "Beta" pill next to what is not yet proven on real hardwa
   Notifications > the Priority notifications card; Accessibility > Animation effects, Pointer colour, Colour filter, Invert colours,
   Mono audio, Flash the screen for alerts, Live captions, Bounce keys, Mouse keys and On-screen keyboard; Mobile devices > Use as a remote; Display > Fix scaling for apps and
   Windows programs (also High DPI scaling in a Windows program's Advanced options); Console mode > Add my other games
-  to Steam.
+  to Steam; Multitasking > Show snap suggestions (Snap Assist).
 - Shell (no Settings page or row to carry the pill, so the label lives here): the taskbar's live window previews.
 - A row on a page that is Beta itself shows no badge of its own while the page title has one; it gets its own once the
   page is proven (Mobile devices > Use as a remote, Console mode > Add my other games to Steam).
