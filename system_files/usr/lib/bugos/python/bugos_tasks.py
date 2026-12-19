@@ -1190,7 +1190,7 @@ def services(user: bool = False) -> list[Service]:
 
 
 def service_running(dienst: Service) -> bool:
-    return dienst.active in ("active", "activating", "reloading", "deactivating")
+    return dienst.active in ("active", "activating", "reloading", "refreshing", "deactivating")
 
 
 def service_state_text(dienst: Service) -> str:
@@ -1203,6 +1203,8 @@ def service_state_text(dienst: Service) -> str:
         return t("Stopt…", "Stopping…")
     if dienst.active == "active":
         return t("Klaar", "Done") if dienst.sub == "exited" else t("Draait", "Running")
+    if dienst.active in ("reloading", "refreshing"):   # still running while it reloads its configuration
+        return t("Draait", "Running")
     return t("Gestopt", "Stopped")
 
 

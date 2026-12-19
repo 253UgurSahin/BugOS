@@ -795,6 +795,10 @@ klopt(_s_json["sshd.service"].active == "inactive" and _s_json["sshd.service"].e
       and bt.service_state_text(_s_json["NetworkManager.service"]) in ("Draait", "Running")
       and bt.service_startup_text(_s_json["sshd.service"]) in ("Handmatig", "Manual"),
       "Services: state and startup type in plain words")
+klopt(all(bt.service_state_text(bt.Service("x.service", "", "loaded", a, "running")) in ("Draait", "Running")
+          and bt.service_running(bt.Service("x.service", "", "loaded", a, "running"))
+          for a in ("reloading", "refreshing")),
+      "Services: a service that is reloading its configuration shows Running, not Stopped")
 klopt(bt.service_command(_s_json["syncthing.service"], "restart") == [str(_nep), "--user", "restart", "--",
                                                                       "syncthing.service"]
       and bt.service_command(_s_json["NetworkManager.service"], "stop") == [str(_nep), "stop", "--",
