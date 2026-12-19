@@ -739,7 +739,14 @@ user = "--user" in a
 if os.environ.get("NEP_PLAIN") and "--output=json" in a:
     sys.exit(1)
 if a and a[-2:-1] == ["--"]:
-    sys.exit(3 if a[-1] == "broken.service" else 0)
+    if a[-1] == "locked.service":
+        sys.stderr.write("Failed to stop locked.service: Access denied\\n")
+        sys.exit(1)
+    if a[-1] == "broken.service":
+        sys.stderr.write("Job for broken.service failed because the control process exited with error code.\\n"
+                         "See \\"systemctl status broken.service\\" and \\"journalctl -xeu broken.service\\" for details.\\n")
+        sys.exit(3)
+    sys.exit(0)
 units = ([{{"unit": "pipewire.service", "load": "loaded", "active": "active", "sub": "running", "description": "Sound"}},
           {{"unit": "syncthing.service", "load": "loaded", "active": "inactive", "sub": "dead",
            "description": "Syncthing"}}] if user else
@@ -823,6 +830,16 @@ klopt(_ok1[0] and not _ok2[0] and not _ok3[0]
       and _log.read_text().splitlines() == ["restart -- NetworkManager.service", "start -- broken.service"],
       f"Services: Start/Stop/Restart runs systemctl and reports failure; a protected one is not even tried "
       f"({_log.read_text().splitlines()})")
+_logged = []
+_bt_journal = bt.journal
+bt.journal = _logged.append
+_ok4 = bt.service_action(bt.Service("locked.service", "", "loaded", "active", "running"), "stop")
+_ok2 = bt.service_action(_s_json["broken.service"], "start")
+bt.journal = _bt_journal
+klopt(_ok2[1] in ("Starten lukte niet.", "Couldn't start the service.") and _ok4 == (False, "")
+      and any("broken.service" in x and "journalctl" in x for x in _logged),
+      f"Services: a failure says one short line (systemctl's text goes to the journal); a cancelled password says "
+      f"nothing ({_ok2}, {_ok4}, {_logged})")
 
 # 8. het venster (zonder scherm)
 lader = importlib.machinery.SourceFileLoader("taakbeheer", str(ROOT / "system_files" / "usr" / "bin" /
