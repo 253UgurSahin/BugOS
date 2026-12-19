@@ -6,7 +6,8 @@ search_aliases).
      file; nothing in it repeats a name -> app pair of windows-apps.json (that list is read too, not copied); no name
      is the same as a BugOS app's own name; every name ends up with at least one app;
   B. bugos_store_aliases.find: Word, Excel, PowerPoint, Photoshop, Paint, Notepad (and Dutch 'Kladblok'), iTunes,
-     Outlook, Teams, Edge, Premiere, Illustrator, WinRAR, 7-Zip, Media Player, Snipping Tool find what they should,
+     Outlook, Teams, Edge, Premiere, Illustrator, WinRAR, 7-Zip, Media Player, Snipping Tool, foobar2000, ShareX, Visio,
+     Publisher, FL Studio, Battle.net, GOG Galaxy, WhatsApp, Lightroom find what they should,
      BugOS's own apps first; short and unrelated searches find nothing; the chip in English and Dutch;
   C. the Store (offscreen, a fake flatpak): searching 'word' shows the rows with an 'Instead of Word' chip above the
      cards and does not repeat them as cards; Install there goes through the queue and becomes Open; 'notepad' opens
@@ -145,6 +146,15 @@ EXPECT = {
     "7-Zip": ["bugos-uitpakken"],
     "Media Player": ["bugos-videos", "bugos-muziek", "org.videolan.VLC"],
     "Snipping Tool": ["bugos-knip"],
+    "foobar2000": ["org.fooyin.fooyin", "org.strawberrymusicplayer.strawberry"],
+    "ShareX": ["org.flameshot.Flameshot"],
+    "Visio": ["com.jgraph.drawio.desktop"],
+    "Publisher": ["net.scribus.Scribus"],
+    "FL Studio": ["io.lmms.LMMS"],
+    "Battle.net": ["net.lutris.Lutris"],
+    "GOG Galaxy": ["com.heroicgameslauncher.hgl"],
+    "WhatsApp": ["com.rtosta.zapzap"],
+    "Lightroom": ["org.darktable.Darktable", "com.rawtherapee.RawTherapee"],
 }
 for q, want in EXPECT.items():
     got = ids(q)

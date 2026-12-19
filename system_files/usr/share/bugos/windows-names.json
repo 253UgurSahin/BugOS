@@ -38,6 +38,26 @@
          "nl": "Zit in BugOS. Microsoft Edge voor Linux staat ook in de Winkel.",
          "en": "Part of BugOS. Microsoft Edge for Linux is in the Store too."},
         {"name": "Premiere", "search": ["Adobe Premiere", "Premiere Pro", "Movie Maker", "Windows Movie Maker", "Final Cut Pro", "iMovie"], "apps": ["org.shotcut.Shotcut"]},
-        {"name": "Illustrator", "search": ["Adobe Illustrator"], "apps": []}
+        {"name": "Illustrator", "search": ["Adobe Illustrator"], "apps": []},
+        {"name": "foobar2000", "search": ["foobar"], "apps": ["org.fooyin.fooyin", "org.strawberrymusicplayer.strawberry"]},
+        {"name": "Winamp", "search": ["AIMP"], "apps": ["org.atheme.audacious"]},
+        {"name": "ShareX", "search": ["Greenshot", "Lightshot"], "apps": ["org.flameshot.Flameshot"]},
+        {"name": "FL Studio", "search": ["FruityLoops", "Ableton Live"], "apps": ["io.lmms.LMMS"]},
+        {"name": "Audition", "search": ["Adobe Audition"], "apps": ["org.audacityteam.Audacity"]},
+        {"name": "Publisher", "search": ["Microsoft Publisher", "InDesign", "Adobe InDesign"], "apps": ["net.scribus.Scribus"]},
+        {"name": "Visio", "search": ["Microsoft Visio", "Lucidchart"], "apps": ["com.jgraph.drawio.desktop"]},
+        {"name": "Quicken", "search": ["Microsoft Money"], "apps": ["org.gnucash.GnuCash"]},
+        {"name": "Lightroom", "search": ["Adobe Lightroom", "Capture One"], "apps": ["com.rawtherapee.RawTherapee"]},
+        {"name": "DaVinci Resolve", "search": ["Vegas Pro", "Sony Vegas", "CapCut"], "apps": ["org.kde.kdenlive", "org.shotcut.Shotcut"]},
+        {"name": "AutoCAD", "search": ["SolidWorks", "Fusion 360", "SketchUp"], "apps": ["org.freecad.FreeCAD"]},
+        {"name": "Evernote", "apps": ["net.cozic.joplin_desktop"]},
+        {"name": "Notion", "apps": ["md.obsidian.Obsidian", "net.cozic.joplin_desktop"]},
+        {"name": "WinSCP", "apps": ["org.filezillaproject.Filezilla"]},
+        {"name": "4K Video Downloader", "search": ["JDownloader", "yt-dlp"], "apps": ["org.nickvision.tubeconverter"]},
+        {"name": "TeamViewer", "apps": ["com.anydesk.Anydesk"]},
+        {"name": "WhatsApp", "search": ["WhatsApp Desktop"], "apps": ["com.rtosta.zapzap"]},
+        {"name": "Epic Games Launcher", "search": ["Epic Games", "GOG Galaxy", "Amazon Games"], "apps": ["com.heroicgameslauncher.hgl"]},
+        {"name": "Battle.net", "search": ["Blizzard", "EA app", "Origin", "Ubisoft Connect", "Uplay"], "apps": ["net.lutris.Lutris", "com.usebottles.bottles"]},
+        {"name": "PS Remote Play", "search": ["PlayStation Remote Play"], "apps": ["io.github.streetpea.Chiaki4deck"]}
     ]
 }

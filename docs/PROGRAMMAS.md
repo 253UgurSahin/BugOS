@@ -178,14 +178,20 @@ on the website itself. "Install" writes the starter, "Remove" deletes it (your a
 - **Google** (sidebar, right after Microsoft 365, built 2026-12-14): a short line on what it is, then "Google apps on
   the web" as rows with Install, or Remove and Open: Gmail, Google Drive, Docs, Sheets, Slides, Calendar, Meet, Maps,
   Photos, Keep, Translate, YouTube, YouTube Music, and Google Gemini (which stays on the AI page too). Below that
-  "Google apps for your computer": every app in `store.json` whose id starts with `com.google.` (Chrome, Earth Pro)
-  as normal cards.
+  "Google apps for your computer": every app in `store.json` whose id starts with `com.google.` (Chrome, Android
+  Studio, Earth Pro) as normal cards.
 - The AI and Google web apps come from `system_files/usr/share/bugos/webapps.json` (`bugos_webapps`): `groep` is the
   page, the optional `ook` lists extra pages (Gemini: `"groep": "ai", "ook": ["google"]`). Addresses are plain https
   paths (`bugos_webapps.ADRES`); each icon is an own BugOS tile from `web_tegel()` in `tools/icons/apps.py` (a colour
   and one or two letters, never the company's logo; regenerate with `python3 tools/icons/make.py --alleen apps`).
 - **Store search** finds web apps too ("gmail", "drive", "docs", "youtube"): they show as rows above the cards, with
   the same buttons. The `woorden` of a web app are the search words of its starter in the start menu (`Keywords=`).
+- **Real apps first** (2026-12): the Store offers the real Linux app of a service, not its website. A Flathub app
+  that is only a website in a wrapper (Portal for Teams, ZapZap for WhatsApp) is there only for a service without a
+  Linux app; it has `"web": true` in `store.json`, and its card and page say "Web app (website in its own window)".
+  The AI websites stay next to the desktop apps of ChatGPT, Claude and Perplexity (the owner's list of AI services).
+  `tools/test_store_catalogus.py` keeps the list of known wrappers and of services with a real app, and fails on a
+  web version of a service whose real app is in the Store.
 - Tested by `tools/test_store_catalogus.py`.
 
 ## De vragen en meldingen: een BugOS-venster

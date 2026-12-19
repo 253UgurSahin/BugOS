@@ -999,6 +999,10 @@ class AppKaart(Kaart):
         blok.addStretch(1)
         blok.addLayout(kop_rij)
         blok.addWidget(EenRegel(tekst(app)))
+        # A website in its own window (store.json 'web': a wrapper such as ZapZap for WhatsApp): said on the card,
+        # in the same words as the web apps of Microsoft 365 and AI on the web (web_uitleg).
+        if app.get("web"):
+            blok.addWidget(EenRegel(web_app_tekst(), "klein"))
         # An app straight from its maker (or built in): one more small line that says where it comes from.
         self.bron: EenRegel | None = None
         if direct.is_direct(app) or direct.is_builtin(app):
@@ -1339,10 +1343,15 @@ def app_qicon(icoon_) -> QIcon:
     return QIcon.fromTheme(icoon_, QIcon.fromTheme("application-x-executable"))
 
 
+def web_app_tekst() -> str:
+    """What a web app is, in one label: also on the card of a Store app that is a website in a wrapper ('web')."""
+    return t("Web-app (website in een eigen venster)", "Web app (website in its own window)")
+
+
 def web_uitleg(uitleg_: str) -> str:
     """Honest about what it is: a website in its own window, not a program on your computer (the owner, 2026-12:
     'label web apps honestly'). In front of the line of a web app (AI on the web, Microsoft 365)."""
-    return t("Web-app (website in een eigen venster) · ", "Web app (website in its own window) · ") + uitleg_
+    return web_app_tekst() + " · " + uitleg_
 
 
 class AppRij(Rij):
@@ -2142,6 +2151,12 @@ class AppPagina(QWidget):
                                    "Downloaded from {} (not from Flathub): the Store gets it straight from its "
                                    "maker and checks for a new version every time it opens.").format(
                                        pick["direct"].get("vendor", "")), "info")
+            self.lay.addWidget(self.veilig)
+        elif soort == "bugos" and (pick or {}).get("web"):
+            self.veilig = Banner(t("Web-app: de website in een eigen venster, niet van de dienst zelf. BugOS heeft hem "
+                                   "uitgekozen en hij wordt bijgewerkt met de rest.",
+                                   "Web app: the website in its own window, not made by the service itself. BugOS "
+                                   "picked it, and it is updated with everything else."), "info")
             self.lay.addWidget(self.veilig)
         elif soort == "bugos":
             self.veilig = Banner(t("Deze app heeft BugOS uitgekozen: bekend, veilig, en hij wordt bijgewerkt met de "
@@ -5601,7 +5616,7 @@ class Winkel(Venster):
         """The Google page (the owner, 2026-12: 'a Google tab in the Store'). In the style of Microsoft 365: a short
         card on what it is, then Google's web apps as rows (webapps.json, groep 'google', and Gemini from the AI
         page through 'ook'), each with Install, or Remove and Open. Below that Google's desktop apps from store.json
-        (Chrome, Earth Pro: every app id that starts with com.google.) as normal cards.
+        (Chrome, Android Studio, Earth Pro: every app id that starts with com.google.) as normal cards.
 
         Built like pagina_ai: the text and the rows in one holder on row 0, the cards from row 1."""
         houder, lay = self.web_houder()
