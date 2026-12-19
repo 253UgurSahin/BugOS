@@ -400,6 +400,29 @@ from PySide6.QtCore import QThreadPool  # noqa: E402
 app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
 venster = mod.Instellingen("start")
 
+# Start's 'Update ready' card: only a newer version on top waits for a restart. After 'Go back' the older version is on
+# top; Start said 'Update ready, restart to use the new version' while a restart went back to the old one.
+
+
+def _klaar_met(deployments):
+    oud = (bi.VOORBEELD, mod.subprocess.run, mod.shutil.which)
+    bi.VOORBEELD = False
+    mod.shutil.which = lambda naam, *a, **k: "/usr/bin/" + naam
+    mod.subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps({"deployments": deployments}), "")
+    try:
+        return mod.update_klaar()
+    finally:
+        bi.VOORBEELD, mod.subprocess.run, mod.shutil.which = oud
+
+
+_nu_dep = {"booted": True, "timestamp": 2000}
+klopt(_klaar_met([{"booted": False, "timestamp": 3000}, _nu_dep]) is True,
+      "Start: a newer version on top waits for a restart -> 'Update ready'")
+klopt(_klaar_met([{"booted": False, "timestamp": 1000}, _nu_dep]) is False,
+      "Start: after 'Go back' (an older version on top) -> no 'Update ready'")
+klopt(_klaar_met([_nu_dep, {"booted": False, "timestamp": 3000}]) is False,
+      "Start: the version you went back from, below the running one -> no 'Update ready'")
+
 
 def wacht() -> None:
     for _ in range(5):
