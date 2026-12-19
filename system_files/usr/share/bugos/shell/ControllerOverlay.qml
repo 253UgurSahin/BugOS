@@ -122,7 +122,7 @@ LaagVenster {
         const s = Object.assign({}, r.snelStatus || {})
         s[what] = shown
         r.snelStatus = s
-        r.startData(["--zet", what, value], "snel")
+        r.snelZet(what, value)
     }
     // Close game: ask the window to close (like its close button); if it is still there after a few seconds, end its
     // process (only one of this user's: gamepads.endProcess).

@@ -392,6 +392,12 @@ shell = (ROOT / "system_files/usr/share/bugos/shell/Shell.qml").read_text(encodi
 check("root.fullRepresentationItem.reset()" in main and "snelMenu.reset()" in shell
       and "if (!snelMenu.back()) root.sluitAlles()" in shell,
       "glue: Plasma and the shell reopen the menu on its buttons; Escape in the shell goes back one step first")
+# A read of the quick settings from before a change must not undo the change's answer (test_shell runs the shell's
+# version); Plasma's glue reads and changes through the same two guarded functions.
+check("zetKlaarBijLezen !== root.zetKlaar" in main and 'voerUit("bugos-start-data --snel")' not in main
+      and "onZet: (wat, waarde) => root.snelZet(wat, waarde)" in main
+      and '"--snel"], "snel")' not in shell and '"--zet"' not in shell.replace('startData(["--zet", wat', ""),
+      "glue: Plasma and the shell drop a quick-settings read that started before a change was answered")
 _taakbalk = (ROOT / "system_files/usr/lib/bugos/python/bugos_settings_taakbalk.py").read_text(encoding="utf-8")
 _card = _taakbalk[_taakbalk.index('("snelmenu", ("Snelmenu", "Quick menu"),'):][:400]
 check("not possible yet" not in _card and "add, remove or move" in _card,
