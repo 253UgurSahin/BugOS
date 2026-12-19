@@ -1056,6 +1056,27 @@ _up.klaar_met("nu", 1, "error: Writing objects: No space left on device\n")
 klopt("vol" in _up.melding.tekst.text() and "online" not in _up.melding.tekst.text(),
       f"U411: updaten met een volle computer: dat wordt gezegd ({_up.melding.tekst.text()!r})")
 
+# Turning 'Automatic updates' off and then cancelling the password: the switch jumps back on, and the sentence at the
+# top follows it (it kept saying 'You choose when' under a switch that was on, until the page was opened again).
+_oud_sv = _sys.status_van
+_sys.status_van = lambda script, *voor: script == "bugos-updates" and not voor   # still automatic
+QThreadPool.globalInstance().waitForDone(5000)
+for _ in range(5):
+    app.processEvents()
+_oud_nieuw = (_up.nieuw, _up.gevonden)
+_up.nieuw = _up.gevonden = None
+_up.auto.setChecked(False)   # the click (updates() is replaced here; the sentence follows the switch)
+_zin_uit = _up.held_zin.text()
+_up.klaar_met("hand", 126, "")
+QThreadPool.globalInstance().waitForDone(5000)
+for _ in range(5):
+    app.processEvents()
+klopt(_up.auto.isChecked() and _up.held_zin.text() != _zin_uit and "vanzelf" in _up.held_zin.text(),
+      f"Updates: password cancelled -> the switch is back on and the sentence at the top says so ({_up.held_zin.text()!r})")
+_sys.status_van = _oud_sv
+_up.nieuw, _up.gevonden = _oud_nieuw
+_up.zet_held()
+
 # B-01: 'Nu updaten' lukt niet omdat de updateserver deze versie niet kent (de VM: een image met de tag 'lokaal'):
 # niet 'Ben je online?' zeggen, want het internet werkt. Wel 'niet online' als dat echt zo is.
 _reg = ("error: Upgrading: Preparing import: Fetching manifest: failed to invoke method OpenImage: unable to retrieve "
