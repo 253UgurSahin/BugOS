@@ -1404,6 +1404,8 @@ _det.vul(None)
 klopt([r.titel.text() for r in _det.versies.findChildren(_Rij) if not r.isHidden()][-1:] == ["Niet te zien"]
       and _det.pakketten.isHidden() and _det.gezocht.uitleg.text() == "Nog niet bekend",
       "update details: rpm-ostree and rpm do not answer -> said, no empty lists")
+klopt(_det.veranderd.isHidden() and _det.veranderd_kop.isHidden(),
+      "update details: rpm-ostree does not answer -> no 'No packages changed' card (that is not known)")
 import bugos_update_details as _ud  # noqa: E402
 _det.vul(_ud.gather(lambda cmd, timeout=0: (0, _json.dumps({"deployments": [
     {"booted": True, "timestamp": 2000, "version": "2026.12.12", "requested-packages": ["htop"], "packages": ["htop"]}]}))
@@ -1412,6 +1414,8 @@ settle()
 klopt(any(r.titel.text() == "Toegevoegd" and r.uitleg.text() == "htop" for r in _det.veranderd.findChildren(_Rij))
       and _det.pakket_kop.text() == "Systeempakketten (1)" and _det.apps.isHidden(),
       "update details: a package added on this computer is listed; no Flatpak -> no app list")
+klopt(not _det.veranderd.isHidden() and not _det.veranderd_kop.isHidden(),
+      "update details: rpm-ostree answers again -> the Changed on this computer card is back")
 venster.ga_naar("updates")
 os.environ.pop("BUGOS_UPDATE_PROGRESS", None)
 os.environ.pop("XDG_STATE_HOME", None)

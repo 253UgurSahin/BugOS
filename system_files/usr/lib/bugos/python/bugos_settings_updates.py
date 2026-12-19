@@ -250,7 +250,7 @@ class UpdateDetailsPage(Blad):
 
     def vul(self, info) -> None:
         if not isinstance(info, dict):
-            info = {"deployments": [], "history": {}, "changed": {}, "packages": [], "apps": []}
+            info = {"deployments": [], "history": {}, "changed": {}, "packages": [], "apps": [], "status_ok": False}
         self.info = info
         self.laden.hide()
         # Versions: one row per version, its role as the title.
@@ -288,13 +288,18 @@ class UpdateDetailsPage(Blad):
             if w is not None:
                 w.deleteLater()
         changed = info.get("changed") or {}
+        # Without an answer from rpm-ostree nothing is known about changed packages: no card, rather than claiming
+        # that nothing changed.
+        known = info.get("status_ok", True) is not False
+        self.veranderd.setVisible(known)
+        self.veranderd_kop.setVisible(known)
         for key, (nl, en) in (("added", ("Toegevoegd", "Added")), ("removed", ("Weggehaald", "Removed")),
                               ("replaced", ("Vervangen", "Replaced"))):
             if changed.get(key):
                 r = Rij("doos", t(nl, en), ", ".join(changed[key]))
                 r.uitleg.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 self.veranderd.voeg(r)
-        if not changed:
+        if known and not changed:
             self.veranderd.voeg(Rij("vink", t("Geen pakketten veranderd", "No packages changed"),
                                     t("BugOS is precies zoals hij gebouwd is: niets erbij gezet, weggehaald of vervangen.",
                                       "BugOS is exactly as it was built: nothing added, removed or replaced.")))
