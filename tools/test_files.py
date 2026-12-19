@@ -31,6 +31,14 @@ b = importlib.util.module_from_spec(spec)
 sys.modules["bestanden"] = b  # nodig voor @dataclass
 lader.exec_module(b)
 import bugos_drives as sch  # noqa: E402  (schijven herkennen en beheren)
+# The System drive level (Users, Programs, System) points at folders of the test, not at /home and Flatpak's apps.
+import bugos_files_drive as _drv  # noqa: E402
+
+_DRV_USERS = TMP / "Gebruikers-test"
+_DRV_PROGRAMS = TMP / "flatpak" / "app"
+(_DRV_USERS / "bugie").mkdir(parents=True)
+(_DRV_PROGRAMS / "org.example.App").mkdir(parents=True)
+_drv.USERS_DIR, _drv.PROGRAMS_DIR = _DRV_USERS, _DRV_PROGRAMS
 
 fouten = 0
 
@@ -778,8 +786,8 @@ klopt("systeem" in _z and _z["systeem"].text() == "Systeemschijf" and bool(_z["s
 klopt([venster.bak_lijst.item(i).text() for i in range(venster.bak_lijst.count())] == ["Opslag", "Prullenbak"],
       "zijbalk: Opslag and Prullenbak at the bottom")
 venster.zijbalk_klik(_z["systeem"])
-klopt(venster.huidig == Path("/") and [it.data(Qt.ItemDataRole.UserRole) for it in venster.zijbalk.selectedItems()]
-      == ["systeem"], "zijbalk: the system drive opens the top of the computer, and lights up there")
+klopt(venster.in_drive and [it.data(Qt.ItemDataRole.UserRole) for it in venster.zijbalk.selectedItems()]
+      == ["systeem"], "zijbalk: the system drive opens its top level (Users, Programs, System), and lights up there")
 venster.onder_klik(venster.bak_lijst.item(0))
 klopt(venster.in_computer and [it.text() for it in venster.bak_lijst.selectedItems()] == ["Opslag"],
       "zijbalk: Opslag at the bottom opens the storage page and lights up")
@@ -1267,7 +1275,7 @@ _sys = [x for x in venster.computer.widget().findChildren(b.SchijfRij) if x.prop
 klopt(len(_sys) == 1 and _sys[0].meer is None and _sys[0].balk is not None,
       "This computer: BugOS itself is the first drive (like C: in Windows), with a usage bar")
 _sys[0].geklikt.emit()
-klopt(venster.huidig == Path("/") and not venster.in_computer, "This computer: clicking the system drive opens /")
+klopt(venster.in_drive and not venster.in_computer, "This computer: clicking the system drive opens its top level")
 venster.open_computer()
 from PySide6.QtWidgets import QLabel  # noqa: E402
 
@@ -1383,7 +1391,6 @@ def _cel(naam: str, kolom: int) -> str:
     return "?"
 
 
-from bugos_files_plekken import PAD_ROL  # noqa: E402
 
 klopt(_cel("groot.bin", 1) == "300 kB" and _cel("map", 1) == "" and _cel("map", 2) == "Bestandsmap"
       and _cel("klein.txt", 3) != "", f"list view: size in BugOS units, no size for a folder, folders are "
@@ -2160,7 +2167,6 @@ import warnings as _warn_mv  # noqa: E402
 
 import bugos_base as _base_mv  # noqa: E402
 import bugos_drives as _drives_mv  # noqa: E402
-import bugos_files_bewerken as _bew_mv  # noqa: E402
 import bugos_files_move as _mv  # noqa: E402
 from bugos_files_onderdelen import DROP_ROL  # noqa: E402
 from PySide6.QtCore import QMimeData as _QMDmv, QPoint as _QPmv, QPointF as _QPFmv, QUrl as _QUmv  # noqa: E402
@@ -2567,6 +2573,166 @@ venster.klus = None
 venster.melding.hide()
 venster.hide()
 _sh.rmtree(_w, ignore_errors=True)
+
+# ---------------------------------------------------------------------------------------------------------------
+# System drive, like C: in Windows (Beta, bugos_files_drive): Users, Programs and System, a view in Files only.
+from PySide6.QtTest import QTest as _QTdrv  # noqa: E402
+import bugos_files_navigeren as _nav_drv  # noqa: E402
+from PySide6.QtWidgets import QLabel as _QLdrv, QPushButton as _QPBdrv  # noqa: E402
+
+venster.resize(1400, 800)   # room for the whole path (a narrower window shortens it with '…', U272)
+venster.show()
+_drv_item = next(venster.zijbalk.item(i) for i in range(venster.zijbalk.count())
+                 if venster.zijbalk.item(i).data(Qt.ItemDataRole.UserRole) == "systeem")
+venster.zijbalk_klik(_drv_item)
+_settle(40)
+
+
+def _drive_rows() -> list[tuple[str, str]]:
+    m = venster.lijst.model()
+    return [(m.index(i, 0).data(), m.index(i, 0).data(b.PAD_ROL)) for i in range(m.rowCount())]
+
+
+def _crumbs() -> list[str]:
+    uit = []
+    for i in range(venster.pad_lay.count()):
+        w = venster.pad_lay.itemAt(i).widget()
+        if isinstance(w, _QPBdrv):
+            uit.append(w.accessibleName())
+    return uit
+
+
+def _beta_visible() -> bool:
+    ws = [venster.pad_lay.itemAt(i).widget() for i in range(venster.pad_lay.count())]
+    return any(isinstance(w, _QLdrv) and w.objectName() == "beta" and w.isVisible() for w in ws)
+
+
+klopt(venster.in_drive and venster.lijst.model() is venster.drive_model
+      and _drive_rows() == [("Gebruikers", str(_DRV_USERS)), ("Programma's", str(_DRV_PROGRAMS)), ("Systeem", "/")],
+      f"System drive: Users, Programs and System, each the real folder behind it ({_drive_rows()})")
+klopt(venster.stapel.currentWidget() is venster.lijst and venster.weergave() is venster.lijst
+      and venster.status.text().startswith("3 ") and venster.vrij.text().endswith("vrij")
+      and venster.zoek.isHidden() and not venster.weergave_keuze.isVisible(),
+      f"System drive: three tiles, the free space, no search or view buttons ({venster.status.text()!r}, "
+      f"{venster.vrij.text()!r})")
+klopt(_crumbs() == ["Systeemschijf"] and venster.plek_naam() == "Systeemschijf"
+      and venster.windowTitle() == "Systeemschijf" and _beta_visible(),
+      f"System drive: the path and the window title say System drive, with Beta after the path ({_crumbs()})")
+klopt(all(venster.drive_model.item(i).data(Qt.ItemDataRole.AccessibleTextRole) == venster.drive_model.item(i).text()
+          for i in range(venster.drive_model.rowCount())),
+      "System drive: a screen reader hears each folder's name")
+# Nothing that changes the drive's own folders: Delete, Rename, Copy, Cut and Paste do nothing here.
+_drv_vraag: list = []
+_drv_echt_vraag = venster.vraag_tekst
+venster.vraag_tekst = lambda *a, **k: _drv_vraag.append(a)
+venster.lijst.setCurrentIndex(venster.drive_model.index(0, 0))
+_settle(5)
+QApplication.clipboard().clear()
+venster.weggooien()
+venster.hernoem()
+venster.kopieer()
+venster.nieuwe_map()
+_settle(5)
+klopt(_DRV_USERS.is_dir() and not _drv_vraag and not (QApplication.clipboard().mimeData() and QApplication.clipboard().mimeData().hasUrls())
+      and venster.plak_knop.isHidden(),
+      "System drive: Delete, Rename, Copy and New folder do nothing to Users (a view of the drive)")
+venster.vraag_tekst = _drv_echt_vraag
+_m_drv = venster.maak_menu(venster.lijst.visualRect(venster.drive_model.index(0, 0)).center())
+_m_drv_leeg = venster.maak_menu(None)
+klopt("Openen" in _teksten(_m_drv) and "Pad kopiëren" in _teksten(_m_drv) and "Weggooien" not in _teksten(_m_drv)
+      and "Naam wijzigen" not in _teksten(_m_drv) and _teksten(_m_drv_leeg) == ["Vernieuwen"],
+      f"System drive: right-click has Open and Copy as path, no Delete or Rename; the empty area only Refresh "
+      f"({_teksten(_m_drv)}, {_teksten(_m_drv_leeg)})")
+# Dropping on the level itself does nothing; the crumb 'System drive' is no drop target.
+_drv_file = thuis / "drv-drop.txt"
+_drv_file.write_text("x")
+_mv_drv, _dr_drv = _drag(venster.lijst.viewport(), _QPmv(5, venster.lijst.viewport().height() - 5), _mime(_drv_file))
+_settle(10)
+klopt(not _mv_drv.isAccepted() and not _dr_drv.isAccepted() and _drv_file.exists() and venster.klus is None
+      and not any(venster.pad_lay.itemAt(i).widget().acceptDrops() for i in range(venster.pad_lay.count())
+                  if isinstance(venster.pad_lay.itemAt(i).widget(), _QPBdrv)),
+      f"System drive: dropping on the level itself does nothing, and its crumb is no drop target "
+      f"({_mv_drv.isAccepted()}, {_dr_drv.isAccepted()}, {venster.klus})")
+# Enter on System opens the real root, with every Linux folder.
+venster.lijst.setCurrentIndex(venster.drive_model.index(2, 0))
+venster.lijst.setFocus()
+_QTdrv.keyClick(venster.lijst, Qt.Key.Key_Return)
+_settle(80)
+_shown = set()
+_ri = venster.weergave().rootIndex()
+for _i in range(venster.sorteer.rowCount(_ri)):
+    _shown.add(Path(venster.sorteer.index(_i, 0, _ri).data(b.PAD_ROL)).name)
+klopt(venster.huidig == Path("/") and venster.in_folder and {"usr", "etc"} <= _shown
+      and _crumbs() == ["Systeemschijf", "Systeem"] and venster.windowTitle() == "Systeem" and not _beta_visible(),
+      f"System drive: Enter on System opens the real root ({sorted(_shown)[:6]}, {_crumbs()}, {venster.windowTitle()!r})")
+klopt([(n, str(p)) for n, p in _nav_drv.kruimel_delen(Path("/usr/share"), None, drive=True)]
+      == [("Systeemschijf", "::systeemschijf"), ("Systeem", "/"), ("usr", "/usr"), ("share", "/usr/share")]
+      and [n for n, _p in _nav_drv.kruimel_delen(_DRV_USERS / "bugie", None, drive=True)]
+      == ["Systeemschijf", "Gebruikers", "bugie"]
+      and [n for n, _p in _nav_drv.kruimel_delen(_DRV_PROGRAMS / "org.example.App", None, drive=True)]
+      == ["Systeemschijf", "Programma's", "org.example.App"]
+      and [n for n, _p in _nav_drv.kruimel_delen(Path("/usr/share"), None)] == ["Computer", "usr", "share"],
+      "System drive: the path reads System drive / System / usr / share, Users and Programs by their own name; "
+      "the file chooser keeps Computer")
+# Typing a real path still works, and shows that path.
+venster.start_path_edit()
+venster.pad_invoer.setText("/usr/share")
+venster.finish_path_edit()
+_settle(40)
+klopt(venster.huidig == Path("/usr/share") and _crumbs() == ["Systeemschijf", "Systeem", "usr", "share"],
+      f"System drive: typing /usr/share opens it, the path reads System drive / System / usr / share ({_crumbs()})")
+# Up: /usr/share -> /usr -> System (/) -> System drive, which is the top. Back and Forward cross the level too.
+venster.omhoog()
+_up1 = venster.huidig
+venster.omhoog()
+_up2 = venster.huidig, venster.in_drive
+venster.omhoog()
+_up3 = venster.in_drive
+venster.omhoog()
+klopt(_up1 == Path("/usr") and _up2 == (Path("/"), False) and _up3 and venster.in_drive
+      and venster.plek_naam() == "Systeemschijf",
+      f"System drive: Up goes /usr/share > usr > System > System drive, and stops there ({_up1}, {_up2}, {_up3})")
+venster.terug()
+_bk = venster.huidig, venster.in_drive
+venster.vooruit()
+klopt(_bk == (Path("/"), False) and venster.in_drive, f"System drive: Back and Forward cross the level ({_bk})")
+# Typing a path on the level itself: the field starts empty; a relative path counts from the root.
+venster.start_path_edit()
+_typed = venster.pad_invoer.text()
+venster.pad_invoer.setText("usr")
+venster.finish_path_edit()
+_settle(20)
+klopt(_typed == "" and venster.huidig == Path("/usr"),
+      f"System drive: the address field starts empty there, 'usr' opens /usr ({_typed!r}, {venster.huidig})")
+# Users and Programs: Up from their top goes back to System drive.
+venster.ga_naar(_DRV_USERS / "bugie")
+_settle(20)
+_users_crumbs = _crumbs()
+venster.omhoog()
+_users_up = venster.huidig
+venster.omhoog()
+klopt(_users_crumbs == ["Systeemschijf", "Gebruikers", "bugie"] and _users_up == _DRV_USERS and venster.in_drive,
+      f"System drive: Users / bugie, Up to Users, Up to System drive ({_users_crumbs}, {_users_up})")
+# A folder of this level that is not there is left out (and noted in the journal, not on screen).
+_drv.PROGRAMS_DIR = TMP / "geen-flatpak"
+venster.ververs()
+_settle(10)
+klopt([n for n, _p in _drive_rows()] == ["Gebruikers", "Systeem"] and venster.melding.isHidden(),
+      f"System drive: without Flatpak apps for everyone, no Programs folder and no message ({_drive_rows()})")
+_drv.PROGRAMS_DIR = _DRV_PROGRAMS
+# Elsewhere nothing changed: Home still reads Home, and the trash still has no path.
+venster.ga_naar(docs)
+_settle(20)
+klopt(_crumbs()[0] == "Thuis" and not _beta_visible() and not venster.in_drive,
+      f"System drive: Home and its folders keep their own path ({_crumbs()})")
+# A narrow window shortens the path with '…'; when that stands for the root, a screen reader hears '/'.
+venster.resize(940, 560)
+venster.ga_naar(Path("/usr/share/doc"))
+_settle(40)
+_narrow = _crumbs()
+klopt(_narrow[0] == "Systeemschijf" and _narrow[-1] == "doc" and "" not in _narrow,
+      f"System drive: a shortened path still has a name for each piece ({_narrow})")
+venster.hide()
 
 venster.close()
 import shutil  # noqa: E402

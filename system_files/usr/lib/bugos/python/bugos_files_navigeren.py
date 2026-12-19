@@ -19,6 +19,8 @@ from bugos_files_onderdelen import EXTRA_ROL
 from bugos_files_plekken import (HERKOMST_ROL, INFO_ROL, PAD_ROL, eigen_ruimte, plek_namen, plekken, schijf_van, thuis,
                                  vastgezet, zet_vast, zit_in)
 from bugos_files_acties import prullenbak_inhoud
+from bugos_files_drive import (DRIVE, beta_chip, drive_crumbs, drive_folders, drive_name, drive_parent, drive_title,
+                               is_drive)
 from PySide6.QtCore import QEvent, QModelIndex, QRectF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QFontMetrics, QPainter, QPen, QStandardItem
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
@@ -30,17 +32,22 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePol
 # het inkorten (U272) en de namen voor de schermlezer (U281) overal hetzelfde werken. Dit stond eerst in bouw_pad zelf;
 # het is precies zo hierheen verhuisd, zonder iets aan het gedrag van Bestanden te veranderen.
 
-def kruimel_delen(huidig: Path, hier) -> list[tuple[str, Path]]:
+def kruimel_delen(huidig: Path, hier, drive: bool = False) -> list[tuple[str, Path]]:
     """De stukjes van het pad naar 'huidig': (naam, map) van links naar rechts.
 
     Van waar tellen we? Een open schijf ('hier', een bugos_drives.Schijf, of None), anders Thuis als de map daarin
-    ligt, anders de hele computer. Meer dan vijf stukjes: de middelste worden één '…' (die opent de map ervoor)."""
+    ligt, anders de hele computer. Meer dan vijf stukjes: de middelste worden één '…' (die opent de map ervoor).
+    drive=True (Files): the rest of the system drive starts at 'System drive' and its folder there ('System drive /
+    System / usr', 'System drive / Users'), see bugos_files_drive. The file chooser keeps 'Computer'."""
     delen: list[tuple[str, Path]] = []
     wortel_naam, wortel = t("Computer", "Computer"), Path("/")
     if hier:
         wortel_naam, wortel = hier.naam, Path(hier.wortel)
     if wortel == Path("/") and (huidig == thuis() or zit_in(huidig, thuis())):
         wortel_naam, wortel = t("Thuis", "Home"), thuis()
+    if drive and wortel == Path("/"):
+        delen = drive_crumbs(huidig)
+        wortel_naam, wortel = delen.pop()
     delen.append((wortel_naam, wortel))
     try:
         rest = huidig.resolve().relative_to(wortel.resolve()).parts
@@ -112,7 +119,7 @@ def vul_kruimels(vak: QFrame, lay: QHBoxLayout, delen: list[tuple[str, Path]], g
         if zichtbaar != naam:
             k.setToolTip(platte_tip(naam))
         # Een schermlezer hoort de hele naam, ook als hij ingekort is; '…' zegt welke map hij opent (U281).
-        k.setAccessibleName(doel.name if naam == "…" else naam)
+        k.setAccessibleName((doel.name or str(doel)) if naam == "…" else naam)   # the root has no name: '/'
         if naam == "…":
             k.setToolTip(platte_tip(str(doel)))
         k.setObjectName("kruimel")
@@ -281,7 +288,7 @@ def vul_balk_kruimels(lay: QHBoxLayout, delen: list[tuple[str, Path]], ga_naar, 
         if zichtbaar != naam:
             k.setToolTip(platte_tip(naam))
         # A screen reader hears the whole name, also when it is shortened; '…' says which folder it opens (U281).
-        k.setAccessibleName(doel.name if naam == "…" else naam)
+        k.setAccessibleName((doel.name or str(doel)) if naam == "…" else naam)   # the root has no name: '/'
         if naam == "…":
             k.setToolTip(platte_tip(str(doel)))
         k.setProperty("laatste", "true" if laatste else "false")
@@ -311,7 +318,7 @@ class Navigeren:
             return
         self._zijbalk_sleutels = sleutels
         # Stond je in een schijf die nu dicht is of eruit is gehaald? Dan terug naar Thuis.
-        weg = None if self.in_prullenbak or self.in_computer else schijf_van(self.huidig, oud)
+        weg = None if not self.in_folder else schijf_van(self.huidig, oud)
         if weg and not any(x.wortel == weg.wortel for x in lijst):
             nog_er = any(x.apparaat == weg.apparaat for x in lijst)
             self.ga_naar(thuis(), geschiedenis=False)
@@ -346,6 +353,12 @@ class Navigeren:
         elif not self.in_prullenbak:
             self.bouw_pad()
 
+    @property
+    def in_folder(self) -> bool:
+        """Is a real folder open (not the trash, Storage or the System drive level)? Only there you can paste, make a
+        new folder, search or drop into the open folder itself."""
+        return not (self.in_prullenbak or self.in_computer or getattr(self, "in_drive", False))
+
     def markeer_zijbalk(self) -> None:
         self.zijbalk.clearSelection()
         self.bak_lijst.clearSelection()
@@ -354,6 +367,9 @@ class Navigeren:
             return
         if self.in_computer:
             self.bak_lijst.kies("computer")
+            return
+        if self.in_drive:
+            self.zijbalk.kies("systeem")
             return
         beste, lengte = "", -1
         for sleutel, _n, _i, pad in plekken():
@@ -385,7 +401,7 @@ class Navigeren:
         elif sleutel == "computer":
             self.open_computer()
         elif sleutel == "systeem":
-            self.ga_naar(Path("/"))   # the whole system drive, from the top (like C: in Windows)
+            self.open_drive()   # the top of the system drive: Users, Programs, System (like C: in Windows)
         elif sleutel.startswith("schijf:"):
             gevonden = self.schijf(sleutel[7:])
             if gevonden:
@@ -430,6 +446,9 @@ class Navigeren:
 
     # -------------------------------------------------------- navigeren
     def ga_naar(self, pad: Path, geschiedenis: bool = True) -> None:
+        if is_drive(pad):   # the System drive level: not a folder on disk (bugos_files_drive)
+            self.open_drive(geschiedenis)
+            return
         pad = Path(pad)
         try:
             is_map = pad.is_dir()
@@ -451,13 +470,13 @@ class Navigeren:
             self.melding.toon(t(f"In '{pad.name or pad}' mag je niet kijken.", f"You may not look in '{pad.name or pad}'."),
                               "let_op")
             return
-        andere_plek = self.in_prullenbak or self.in_computer or pad != self.huidig
+        andere_plek = not self.in_folder or pad != self.huidig
         if geschiedenis and andere_plek:
             self.terug_lijst.append(self.plek_nu())
             self.vooruit_lijst.clear()
         if andere_plek:
             self.wis_melding()   # (C-04) verversen (F5) in dezelfde map laat de melding wel staan
-        self.in_prullenbak = self.in_computer = False
+        self.in_prullenbak = self.in_computer = self.in_drive = False
         self.huidig = pad
         self.zoek.blockSignals(True)
         self.zoek.clear()
@@ -488,7 +507,39 @@ class Navigeren:
         """Waar zijn we? (voor de terug- en vooruitknop)"""
         if self.in_prullenbak:
             return Path("::prullenbak")
+        if self.in_drive:
+            return DRIVE
         return Path("::computer") if self.in_computer else self.huidig
+
+    def open_drive(self, geschiedenis: bool = True) -> None:
+        """The top of the system drive, like C: in Windows: Users, Programs and System (the real root). Only a view
+        in Files: each tile is the real folder behind it (bugos_files_drive). Tiles, like the trash."""
+        if geschiedenis and not self.in_drive:
+            self.terug_lijst.append(self.plek_nu())
+            self.vooruit_lijst.clear()
+        if not self.in_drive:
+            self.wis_melding()   # (C-04)
+        self.in_prullenbak = self.in_computer = False
+        self.in_drive = True
+        self.drive_model.clear()
+        for f in drive_folders():
+            it = QStandardItem(f.name)
+            it.setData(str(f.path), PAD_ROL)
+            it.setData(f.name, Qt.ItemDataRole.AccessibleTextRole)
+            it.setToolTip(platte_tip(str(f.path)))
+            it.setEditable(False)
+            it.setDragEnabled(False)   # a view of the drive: nothing to drag away from here
+            self.drive_model.appendRow(it)
+        if self.lijst.model() is not self.drive_model:
+            self.lijst.setModel(self.drive_model)
+            self.lijst.selectionModel().selectionChanged.connect(lambda *_: self.ververs_staat())
+        else:
+            self.lijst.selectionModel().clear()
+        self.lijst.setRootIndex(QModelIndex())
+        self.lijst.scrollToTop()
+        self.bouw_pad()
+        self.markeer_zijbalk()
+        self.ververs_staat()
 
     def open_prullenbak(self, geschiedenis: bool = True) -> None:
         if geschiedenis and not self.in_prullenbak:
@@ -496,7 +547,7 @@ class Navigeren:
             self.vooruit_lijst.clear()
         if not self.in_prullenbak:
             self.wis_melding()   # (C-04)
-        self.in_prullenbak, self.in_computer = True, False
+        self.in_prullenbak, self.in_computer, self.in_drive = True, False, False
         self.bak_model.clear()
         for bestand, info, herkomst in prullenbak_inhoud():
             # De echte naam (zoals Dolphin), niet die in de prullenbak ('Foto (2).jpg', of ingekort) (U086).
@@ -535,11 +586,16 @@ class Navigeren:
         elif str(doel) == "::computer":
             self.open_computer(geschiedenis=False)
         else:
-            self.ga_naar(doel, geschiedenis=False)
+            self.ga_naar(doel, geschiedenis=False)   # a folder, or the System drive level
 
     def omhoog(self) -> None:
-        if not self.in_prullenbak and not self.in_computer and self.huidig.parent != self.huidig:
-            self.ga_naar(self.huidig.parent)
+        """Alt+Up: the piece of the path before this one. From the top of System, Users or Programs that is the
+        System drive level; the level itself is the top."""
+        if not self.in_folder:
+            return
+        boven = drive_parent(self.huidig)
+        if boven != self.huidig:
+            self.ga_naar(boven)
 
     def plek_naam(self) -> str:
         """De naam die bovenin staat: het laatste stukje van het pad, of (zonder pad) de naam in de balk.
@@ -564,11 +620,15 @@ class Navigeren:
             return t("Prullenbak", "Trash")
         if self.in_computer:
             return t("Opslag", "Storage")
+        if self.in_drive:
+            return drive_name()
         naam = next((n for _s, n, _i, pad in plekken() if pad == self.huidig), None)
         if naam is None:
             hier = schijf_van(self.huidig, self.lijst_schijven)
             if hier is not None and Path(hier.wortel) == self.huidig:
                 naam = hier.naam
+        if naam is None and self.huidig != thuis():
+            naam = drive_title(self.huidig)   # 'System' for /, 'Users' for /var/home
         return naam or self.huidig.name or "/"
 
     def wis_melding(self) -> None:
@@ -583,10 +643,11 @@ class Navigeren:
     # ------------------------------------------------------ typing a path
     def start_path_edit(self) -> None:
         """Ctrl+L, Alt+D or a click next to the folder names: the path becomes a text field with the whole path,
-        selected, like the address bar of the Windows Explorer. Not in the trash or Storage (they have no path)."""
+        selected, like the address bar of the Windows Explorer. Not in the trash or Storage (they have no path); on the
+        System drive level the field starts empty (it is not a folder on disk)."""
         if self.in_prullenbak or self.in_computer:
             return
-        self.pad_invoer.setText(str(self.huidig))
+        self.pad_invoer.setText("" if self.in_drive else str(self.huidig))
         self.pad_vak.hide()
         self.pad_invoer.show()
         self.pad_invoer.setFocus(Qt.FocusReason.ShortcutFocusReason)
@@ -614,7 +675,7 @@ class Navigeren:
             tekst = QUrl(tekst).toLocalFile() or tekst
         pad = Path(os.path.expanduser(tekst))
         if not pad.is_absolute():
-            pad = self.huidig / pad
+            pad = (Path("/") if self.in_drive else self.huidig) / pad
         try:
             is_map, is_bestand = pad.is_dir(), pad.exists()
         except OSError:
@@ -661,13 +722,14 @@ class Navigeren:
             w = self.pad_lay.takeAt(0).widget()
             if w:
                 w.deleteLater()
-        in_map = not self.in_prullenbak and not self.in_computer
-        bewerken = in_map and not self.pad_invoer.isHidden()   # typing a path: the folder names stay away
-        if not in_map:
+        in_map = self.in_folder
+        met_pad = in_map or self.in_drive   # the System drive level has a path too: 'System drive'
+        bewerken = met_pad and not self.pad_invoer.isHidden()   # typing a path: the folder names stay away
+        if not met_pad:
             self.pad_invoer.hide()
-        self.pad_vak.setVisible(in_map and not bewerken)
-        self.titel.setVisible(not in_map)
-        self.zoek.setVisible(in_map)
+        self.pad_vak.setVisible(met_pad and not bewerken)
+        self.titel.setVisible(not met_pad)
+        self.zoek.setVisible(in_map)   # (search filters the open folder; the drive level has three folders)
         self.ververs_plak()
         self.leeg_knop.setVisible(self.in_prullenbak)
         # In the columns: the folder you clicked into (kolom_map), otherwise the folder that is open.
@@ -677,7 +739,7 @@ class Navigeren:
         self.uitwerp_knop.setVisible(bool(hier and hier.los))
         self.terug_knop.setEnabled(bool(self.terug_lijst))
         self.vooruit_knop.setEnabled(bool(self.vooruit_lijst))
-        if not in_map:
+        if not met_pad:
             # Geen pad hier (Prullenbak, Deze computer): de naam staat dan in de balk zelf,
             # op de plek van het pad, zodat je altijd bovenin ziet waar je bent.
             titel = t("Prullenbak", "Trash") if self.in_prullenbak else t("Opslag", "Storage")
@@ -693,5 +755,16 @@ class Navigeren:
         # precies hetzelfde pad bouwt. De breedte onthouden we hier: pad_passend bouwt het pad alleen opnieuw als die
         # verandert.
         self._pad_breedte = self.titlebar.left_zone.width()
-        vul_balk_kruimels(self.pad_lay, kruimel_delen(toon, hier), self.ga_naar, self.pad_ruimte())
+        delen = [(drive_name(), DRIVE)] if self.in_drive else kruimel_delen(toon, hier, drive=True)
+        ruimte = self.pad_ruimte()
+        chip = None
+        if self.in_drive:
+            # Beta while the System drive level is new: a pill after its name (only there, so a long path below it
+            # keeps all its room).
+            chip = beta_chip()
+            ruimte = max(ruimte - chip.sizeHint().width() - px(8), px(40))
+        vul_balk_kruimels(self.pad_lay, delen, self.ga_naar, ruimte)
+        if chip is not None:
+            self.pad_lay.insertSpacing(self.pad_lay.count() - 1, px(8))
+            self.pad_lay.insertWidget(self.pad_lay.count() - 1, chip, 0, Qt.AlignmentFlag.AlignVCenter)
         self.crumbs_as_targets()   # drop files on a piece of the path, like Windows (bugos_files_move)

@@ -26,6 +26,7 @@ from bugos_files_acties import (  # noqa: I001
     terugzetten, vrije_naam, zelfde_schijf,
 )
 from bugos_files_move import progress_text
+from bugos_files_drive import drive_title
 from PySide6.QtCore import QEvent, QMimeData, QMimeDatabase, QModelIndex, QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication, QMenu
@@ -205,6 +206,20 @@ class Bewerken:
             m.addSeparator()
             actie("prullenbak", t("Prullenbak leegmaken", "Empty trash"), self.leegmaken,
                   self.bak_model.rowCount() > 0)
+        elif self.in_drive:
+            # The System drive level (Users, Programs, System): open, the terminal there, the path, pin, properties.
+            # Nothing that changes these folders: they are the drive's own.
+            if gekozen:
+                actie("openen", t("Openen", "Open"), self.openen)
+                if len(gekozen) == 1:
+                    self.terminal_actie(actie, gekozen[0])
+                    actie("kopieer", t("Pad kopiëren", "Copy as path"), lambda g=list(gekozen): self.kopieer_pad(g))
+                    if self.kan_vast(gekozen[0]):
+                        self.snel_actie(actie, gekozen[0])
+                    m.addSeparator()
+                    actie("meer", t("Eigenschappen", "Properties"), self.eigenschappen)
+            else:
+                actie("herhaal", t("Vernieuwen", "Refresh"), self.ververs).setShortcut(QKeySequence("F5"))
         elif gekozen:
             actie("openen", t("Openen", "Open"), self.openen)
             if len(gekozen) == 1 and gekozen[0].is_dir():
@@ -427,7 +442,7 @@ class Bewerken:
             from datetime import datetime
             wanneer = datetime.fromtimestamp(st.st_mtime).strftime("%d-%m-%Y %H:%M")
             regels.append(t(f"Gewijzigd: {wanneer}", f"Modified: {wanneer}"))
-        d = VraagDialoog(self, pad.name, "\n".join(regels), t("Sluiten", "Close"))
+        d = VraagDialoog(self, pad.name or drive_title(pad) or str(pad), "\n".join(regels), t("Sluiten", "Close"))
         d.nee.hide()   # alleen kijken: één knop
         d.exec()
         self.focus_terug()
@@ -445,7 +460,7 @@ class Bewerken:
     # ------------------------------------------- kopiëren en plakken
     def _naar_klembord(self, knip: bool) -> None:
         paden = self.gekozen()
-        if not paden or self.in_prullenbak:
+        if not paden or not self.in_folder:
             return
         data = QMimeData()
         data.setUrls([QUrl.fromLocalFile(str(p)) for p in paden])
@@ -482,7 +497,7 @@ class Bewerken:
                                                     for u in data.urls()))
 
     def plak(self) -> None:
-        if self.in_prullenbak or self.in_computer or not self.klembord_heeft_bestanden():
+        if not self.in_folder or not self.klembord_heeft_bestanden():
             return
         if self.klus and self.klus.isRunning():
             # Niet stil niets doen (U521).
@@ -560,7 +575,9 @@ class Bewerken:
             e.setDropAction(Qt.DropAction.CopyAction)
             e.accept()
             return True
-        doelmap, tile = self.huidig, None
+        # The System drive level is no folder to drop in: only its tiles are (Users, Programs, System), each the real
+        # folder behind it, with the same rules as any folder (you may not write there, so normally not).
+        doelmap, tile = (None if self.in_drive else self.huidig), None
         view = next((v for v in (self.lijst, self.details) if waar is v.viewport()), None)
         if view is not None:
             index = view.indexAt(e.position().toPoint())
@@ -654,7 +671,7 @@ class Bewerken:
     # ------------------------------------------- naam, map, weggooien
     def hernoem(self) -> None:
         paden = self.gekozen()
-        if len(paden) != 1 or self.in_prullenbak:
+        if len(paden) != 1 or not self.in_folder:
             return
         oud = paden[0]
         verborgen_ext = not oud.is_dir() and toon_naam(oud.name, False) != oud.name
@@ -695,7 +712,7 @@ class Bewerken:
             self.melding.toon(t(f"Naam wijzigen lukte niet: {reden}.", f"Rename failed: {reden}."), "fout")
 
     def nieuwe_map(self) -> None:
-        if self.in_prullenbak or self.in_computer:
+        if not self.in_folder:
             return
         naam = self.vraag_tekst(t("Nieuwe map", "New folder"), t("Naam van de map:", "Folder name:"),
                                 t("Nieuwe map", "New folder"), ok=t("Maken", "Make"))
@@ -718,7 +735,7 @@ class Bewerken:
         tekstbestand' al gekozen (zonder .txt), zodat je meteen een eigen naam typt; Annuleren maakt niets. Typ je
         geen soort, dan komt er .txt achter (de tegel laat .txt niet zien). Bestaat de naam al, dan '(2)' erachter:
         nooit een bestaand bestand leegmaken."""
-        if self.in_prullenbak or self.in_computer:
+        if not self.in_folder:
             return
         standaard = t("Nieuw tekstbestand", "New text file")
         naam = self.vraag_tekst(t("Nieuw tekstbestand", "New text file"), t("Naam van het bestand:", "File name:"),
@@ -743,7 +760,7 @@ class Bewerken:
                               "fout")
 
     def weggooien(self) -> None:
-        if self.in_prullenbak:
+        if not self.in_folder:   # the trash has Empty; the System drive level is a view of the drive
             return
         # Wat al weg is (twee keer snel op Delete), niet nog eens: anders leek het 'op een andere schijf' (U337).
         paden = [p for p in self.gekozen() if os.path.lexists(p)]

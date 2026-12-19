@@ -332,10 +332,15 @@ def lees_opdracht(args: list[str]) -> tuple[Path, list[str], bool] | None:
     return map_, paden, args[0] == "--eigenschappen"
 
 
+def _in_map(venster) -> bool:
+    """Does the window show a folder (not the trash, Storage or the System drive level)?"""
+    return not any(getattr(venster, k, False) for k in ("in_prullenbak", "in_computer", "in_drive"))
+
+
 def laat_map_zien(venster, map_: str) -> bool:
     """Laat dit venster nu precies deze map zien? (Niet de Prullenbak of Deze computer.) Met samefile: op Fedora
     Atomic is /home een snelkoppeling naar /var/home, en de ene app schrijft het zo, de andere zo."""
-    if getattr(venster, "in_prullenbak", False) or getattr(venster, "in_computer", False):
+    if not _in_map(venster):
         return False
     huidig = str(getattr(venster, "huidig", "") or "")
     if not huidig:
@@ -380,7 +385,7 @@ def kies_in_venster(venster, paden: list[str], eigenschappen: bool = False) -> N
     def probeer(over: int) -> None:
         if getattr(venster, "_bugos_kies_ronde", 0) != ronde:
             return   # er kwam een nieuwere vraag: die gaat voor
-        if venster.in_prullenbak or venster.in_computer or str(venster.huidig) != begin_map:
+        if not _in_map(venster) or str(venster.huidig) != begin_map:
             return   # de gebruiker ging intussen ergens anders heen: daar niets kiezen
         map_ = Path(venster.huidig)
         gevonden, weg, klaar = [], [], 0
@@ -459,7 +464,7 @@ def staat(venster) -> dict:
 
     modaal = QApplication.activeModalWidget()
     melding = getattr(venster, "melding", None)
-    in_map = not getattr(venster, "in_prullenbak", False) and not getattr(venster, "in_computer", False)
+    in_map = _in_map(venster)
     return {
         "pid": os.getpid(),
         "map": str(venster.huidig) if in_map else "",

@@ -16,7 +16,8 @@ from bugos_ui import (ActieBalk, K, Knop, Melding, Venster, Zijbalk, label, lijn
 from bugos_titlebar import BarButton, TitleLabel, TitleSearch
 from bugos_files_navigeren import TitleCrumb
 from bugos_drives import Schijf, mooie_maat
-from bugos_files_plekken import PAD_ROL, bijzondere_mappen, schijf_van, thuis, vrije_ruimte, zit_in
+from bugos_files_plekken import PAD_ROL, bijzondere_mappen, eigen_ruimte, schijf_van, thuis, vrije_ruimte, zit_in
+from bugos_files_drive import drive_icons
 from bugos_files_acties import Klus
 from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden, teken_map
 from bugos_files_onderdelen import RechtsKlik, ZijbalkTekenaar, stijl
@@ -133,6 +134,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         self.laatst_weg: list[tuple[Path, Path]] = []
         self.last_job = None   # the last move or copy, for Undo (bugos_files_move)
         self.in_computer = False                 # de pagina 'Deze computer' staat open
+        self.in_drive = False                    # the System drive level (Users, Programs, System) is open
         self.lijst_schijven: list[Schijf] = []   # USB-sticks en andere schijven
         self.bezig: set[str] = set()             # schijven die nu open of dicht gaan
         self.ruimte: dict[str, int] | None = None  # hoe groot Afbeeldingen, Video's, ... zijn (geteld)
@@ -259,6 +261,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         self.sorteer.setDynamicSortFilter(True)
         self.sorteer.sort(0)
         self.bak_model = QStandardItemModel(self)
+        self.drive_model = QStandardItemModel(self)   # the System drive level (Navigeren.open_drive)
 
         self.voorbeelden = Voorbeelden()
         self.lijst = QListView()
@@ -277,7 +280,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         self.lijst.viewport().installEventFilter(self)
         self.lijst.setMouseTracking(True)
         self.lijst.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        self.lijst.setItemDelegate(TegelTekenaar(self.voorbeelden, bijzondere_mappen()))
+        # Users and Programs carry their sign on the folder, like Documents (bugos_files_drive).
+        self.lijst.setItemDelegate(TegelTekenaar(self.voorbeelden, {**drive_icons(), **bijzondere_mappen()}))
         # Het menu onder de rechtermuisknop: met de muis bij het loslaten (RechtsKlik, C-01), met het toetsenbord
         # (de Menu-toets) via Qt's eigen contextmenu-sein.
         self.lijst.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -421,7 +425,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
 
     def nieuw_venster(self) -> None:
         """Ctrl+N: another Files window on the same folder, like Windows."""
-        if not start("bugos-files", str(self.huidig if not self.in_prullenbak and not self.in_computer else thuis())):
+        if not start("bugos-files", str(self.huidig if self.in_folder else thuis())):
             self.melding.toon(t("Een nieuw venster openen lukte niet.", "Could not open a new window."), "fout")
 
     def showEvent(self, e) -> None:  # noqa: N802
@@ -431,7 +435,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
     # ----------------------------------------------------------- inhoud
     def ververs_staat(self) -> None:
         # Tiles or columns: only in a folder (the trash and This computer have their own view).
-        self.weergave_keuze.setVisible(not self.in_prullenbak and not self.in_computer)
+        self.weergave_keuze.setVisible(self.in_folder)
         self.zoom_follow_view()
         if self.in_computer:
             # Vroeger stond hier 'Niets aangesloten' direct onder de titel: dat las als 'deze computer heeft niets'
@@ -477,7 +481,10 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         if gekozen:
             delen.append(t(f"{gekozen} gekozen", f"{gekozen} selected"))
         self.vrij.setText("")
-        if not self.in_prullenbak:
+        if self.in_drive:
+            vrij = mooie_maat(eigen_ruimte()[1])   # the same number as the sidebar's tip on System drive
+            self.vrij.setText(t(f"Nog {vrij} vrij", f"{vrij} free"))
+        elif not self.in_prullenbak:
             hier = schijf_van(self.huidig, self.lijst_schijven)
             vrij = mooie_maat(hier.vrij) if hier and hier.vrij is not None else vrije_ruimte(self.huidig)
             if vrij:
@@ -486,6 +493,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         self.leeg_knop.setEnabled(aantal > 0)
         if self.in_prullenbak:
             knoppen = {"terugzetten"}
+        elif self.in_drive:
+            knoppen = {"openen"}   # a view of the drive: these folders are not copied, renamed or deleted from here
         else:
             knoppen = {"openen", "kopieer", "knip", "weg"} | ({"naam"} if gekozen == 1 else set())
         self.keuzebalk.toon(gekozen, knoppen)
@@ -580,7 +589,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         return super().eventFilter(ding, e)
 
     def ververs_plak(self) -> None:
-        zichtbaar = not self.in_prullenbak and not self.in_computer and self.klembord_heeft_bestanden()
+        zichtbaar = self.in_folder and self.klembord_heeft_bestanden()
         if zichtbaar != (not self.plak_knop.isHidden()):
             self.plak_knop.setVisible(zichtbaar)
             self.pas_knoppen()   # een knop erbij of eraf: opnieuw kijken welke woorden passen (C-03)
@@ -600,6 +609,9 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
     def ververs(self) -> None:
         if self.in_prullenbak:
             self.open_prullenbak(geschiedenis=False)
+            return
+        if self.in_drive:
+            self.open_drive(geschiedenis=False)
             return
         self.voorbeelden.vergeet()
         self.ga_naar(self.huidig, geschiedenis=False)
@@ -637,7 +649,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
     def weergave(self):
         """The view that shows the folder now: the list or the columns (when chosen, in a folder) or the tiles (also
         always in the trash)."""
-        if not self.in_prullenbak and not self.in_computer:
+        if self.in_folder:
             modus = getattr(self, "modus", "tegels")
             if modus == "kolommen":
                 return self.kolommen
@@ -689,7 +701,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         return [Path(p) for p in dict.fromkeys(paden)]
 
     def selecteer(self, pad: Path) -> None:
-        if self.in_prullenbak or self.in_computer:
+        if not self.in_folder:
             return
         # A delayed choice (after New folder / New text file) must not land in a folder you went to meanwhile.
         if not zit_in(pad, self.huidig) or pad == self.huidig:
