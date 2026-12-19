@@ -211,7 +211,7 @@ class Schijven:
         # Zelf niet meer 'in' de schijf staan; bij wissen in geen enkel stuk van die schijf (ook niet in een ander
         # stuk dan waarop je klikte).
         plekken_ = [s.wortel for s in [x, *self.lijst_schijven] if s.wortel and (s is x or s.apparaat in sleutels)]
-        if not self.in_prullenbak and not self.in_computer and any(zit_in(self.huidig, Path(p)) for p in plekken_):
+        if self.in_folder and any(zit_in(self.huidig, Path(p)) for p in plekken_):
             self.ga_naar(thuis())
         self.bezig.update(sleutels)
         self.melding.toon(bezig, seconden=0)
@@ -706,7 +706,7 @@ class Schijven:
         if not shutil.which("udisksctl"):
             self.melding.toon(t("Veilig verwijderen kan hier niet.", "Safe removal is not available here."), "fout")
             return
-        if not self.in_prullenbak and not self.in_computer and any(
+        if self.in_folder and any(
                 x.wortel and zit_in(self.huidig, Path(x.wortel)) for x in delen):
             self.ga_naar(thuis())  # zelf niet meer 'in' de stick staan
         self.bezig.add(station)

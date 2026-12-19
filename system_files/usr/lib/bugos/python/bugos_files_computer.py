@@ -28,11 +28,12 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from bugos_ui import K, Knop, label, lijn, lijn_icoon, lijn_pixmap, platte_tip, px, sectie, sectie_met_knop, start, t
+from bugos_ui import K, Knop, label, lijn, lijn_icoon, lijn_pixmap, platte_tip, px, sectie_met_knop, start, t
 from bugos_desktop import app_info, mooie_naam
 from bugos_drives import koppelingen, mooie_maat
 from bugos_files_plekken import Afgebroken, RUIMTE_SOORTEN, eigen_ruimte, plekken, tel_map, thuis, voorbeeld_ruimte
 from bugos_files_acties import prullenbak, prullenbak_inhoud
+from bugos_files_drive import DRIVE
 from bugos_files_onderdelen import RuimteBalk, SchijfRij, stip_icoon
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QTransform
@@ -742,7 +743,8 @@ class Computer:
         lay.addStretch(1)
 
     def systeem_rij(self, totaal: int, vrij: int) -> SchijfRij:
-        """The drive BugOS itself is on (what Windows calls C:). A click opens the whole computer, from the top."""
+        """The drive BugOS itself is on (what Windows calls C:). A click opens it from the top: Users, Programs and
+        System (bugos_files_drive)."""
         uitleg = t(f"{mooie_maat(vrij)} vrij van {mooie_maat(totaal)}", f"{mooie_maat(vrij)} free of {mooie_maat(totaal)}")
         gebruikt = 1 - vrij / totaal if totaal else None
         rij = SchijfRij("systeemschijf", t("BugOS (systeemschijf)", "BugOS (system drive)"), uitleg, gebruikt,
@@ -750,7 +752,7 @@ class Computer:
         rij.setProperty("systeem", "true")
         rij.setToolTip(t("De schijf waar BugOS, je apps en je eigen bestanden op staan",
                          "The drive with BugOS, your apps and your own files"))
-        rij.geklikt.connect(lambda: self.ga_naar(Path("/")))
+        rij.geklikt.connect(lambda: self.ga_naar(DRIVE))
         return rij
 
     # ------------------------------------------------- wat de meeste ruimte inneemt
