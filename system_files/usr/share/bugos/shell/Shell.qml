@@ -445,6 +445,12 @@ Houder {
     Connections {
         target: opdracht
         function onKlaar(sleutel, code, uitvoer) {
+            if (sleutel === "snelzet") {   // a change answered (also when it failed): see snelLezen
+                root.snelZetBezig = Math.max(0, root.snelZetBezig - 1)
+                root.snelZetKlaar++
+            } else if (sleutel.startsWith("snel:")
+                       && (root.snelZetBezig > 0 || Number(sleutel.slice(5)) !== root.snelZetKlaar))
+                return   // read before a change was done: it would show the state from before that change
             if (code !== 0 || uitvoer === "")
                 return
             try {
@@ -453,7 +459,7 @@ Houder {
                     root.appsTel++
                     root.rememberPendingLaunchers()
                 }
-                else if (sleutel === "snel") {
+                else if (sleutel === "snelzet" || sleutel.startsWith("snel:")) {
                     root.snelStatus = JSON.parse(uitvoer)
                     // Wat het snelmenu weet, weten de icoontjes op de taakbalk dan ook meteen.
                     const t = Object.assign({}, root.trayStatus)
@@ -468,6 +474,17 @@ Houder {
         }
     }
     function startData(args, sleutel) { opdracht.voerUit(["bugos-start-data"].concat(args), sleutel || "") }
+    // The quick settings: read them (--snel) and change one (--zet, which answers with the new state). A read that
+    // started before a change was answered can come back after that answer with the state from before the change:
+    // the tile flipped back for up to 5 seconds, and a second click undid the change. So a read carries how many
+    // changes were answered when it started, and is dropped while a change runs or when one was answered since.
+    property int snelZetBezig: 0
+    property int snelZetKlaar: 0
+    function snelLezen() { startData(["--snel"], "snel:" + snelZetKlaar) }
+    function snelZet(wat, waarde) {
+        snelZetBezig++
+        startData(["--zet", wat, String(waarde)], "snelzet")
+    }
 
     Component.onCompleted: {
         volgSchermen(schermenNu)
@@ -494,11 +511,11 @@ Houder {
             readRecentApps()   // what is on disk now: the list is never older than the file
             startMenu.terugNaarBegin()
         } else if (wat === "snel" || wat === "meldingen" || wat === "kalender") {
-            startData(["--snel"], "snel")   // ook voor 'niet storen' in het meldingencentrum
+            snelLezen()   // ook voor 'niet storen' in het meldingencentrum
         } else if (wat === "schermkeuze") {
             schermKeuzeVenster.openen()      // de schermen opnieuw lezen, de focus op wat nu geldt
         } else if (wat === "controller") {
-            startData(["--snel"], "snel")    // volume, brightness, game mode and battery as they are now
+            snelLezen()    // volume, brightness, game mode and battery as they are now
         }
         // The clock opens the notifications above the calendar (like Windows 11): they count as seen.
         if (wat === "meldingen" || wat === "kalender")
@@ -689,7 +706,7 @@ Houder {
     }
     Timer {   // het snelmenu bijwerken zolang het open is (zoals in Plasma)
         interval: 5000; repeat: true; running: root.open === "snel"
-        onTriggered: root.startData(["--snel"], "snel")
+        onTriggered: root.snelLezen()
     }
     Timer {   // de icoontjes op de taakbalk (internet, volume, batterij): af en toe, en meteen bij het begin
         id: trayKlok
@@ -858,7 +875,7 @@ Houder {
             nederlands: root.nederlands
             radius: 12
             border.color: root.o.rand
-            onZet: (wat, waarde) => root.startData(["--zet", wat, waarde], "snel")
+            onZet: (wat, waarde) => root.snelZet(wat, waarde)
             onKlaar: root.sluitAlles()
             onOpen: wat => {
                 root.instelling(wat === "instellingen" ? "start" : wat)
@@ -1024,7 +1041,7 @@ Houder {
                             Behavior on x { NumberAnimation { duration: 120 } }
                         }
                         MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: nietStoren.geklikt() }
-                        onGeklikt: root.startData(["--zet", "niet_storen", aan ? "uit" : "aan"], "snel")
+                        onGeklikt: root.snelZet("niet_storen", aan ? "uit" : "aan")
                     }
                 }
                 // Even stil (een app deelt je scherm, xdg-desktop-portal-kde vroeg Inhibit): zeg dat, anders lijkt het

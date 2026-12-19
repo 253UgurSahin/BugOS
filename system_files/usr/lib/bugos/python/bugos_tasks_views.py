@@ -1076,12 +1076,13 @@ class AdvancedPages:
         melding.toon(t(f"{naam}: even geduld…", f"{naam}: one moment…"), seconden=0)
 
         def klaar(uitkomst) -> None:
-            ok, fout = uitkomst if isinstance(uitkomst, tuple) else (False, str(uitkomst))
+            ok, fout = uitkomst if isinstance(uitkomst, tuple) else (False, t("Dat lukte niet.", "That did not work."))
             if ok:
                 melding.toon(t(f"{naam}: klaar.", f"{naam}: done."), "goed", seconden=5)
+            elif fout:   # (nothing when you cancelled the password: that was your choice)
+                melding.toon(f"{naam}: {fout}", "fout", seconden=12)
             else:
-                melding.toon(t(f"Dat lukte niet: {fout}", f"That did not work: {fout}") if fout
-                             else t("Dat lukte niet.", "That did not work."), "fout", seconden=12)
+                melding.hide()
             QTimer.singleShot(300, self.laad_diensten)
 
         self.op_achtergrond(lambda: bt.service_action(d, actie), klaar)

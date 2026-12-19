@@ -27,6 +27,17 @@ PlasmoidItem {
         engine: "executable"
         connectedSources: []
         onNewData: (bron, data) => {
+            if (bron.indexOf("bugos-start-data --zet ") === 0) {   // a change answered (also when it failed)
+                root.zetBezig = Math.max(0, root.zetBezig - 1)
+                root.zetKlaar++
+            } else if (bron === root.lezen) {
+                const oud = root.zetBezig > 0 || root.zetKlaarBijLezen !== root.zetKlaar
+                root.zetKlaarBijLezen = -1
+                if (oud) {   // read before a change was done: it would show the state from before that change
+                    disconnectSource(bron)
+                    return
+                }
+            }
             if (bron.indexOf("bugos-start-data") === 0 && data["exit code"] === 0 && data["stdout"]) {
                 try { root.status = JSON.parse(data["stdout"]) } catch (e) { console.warn("BugOS snelmenu:", e) }
             }
@@ -34,6 +45,24 @@ PlasmoidItem {
         }
     }
     function voerUit(cmd) { opdracht.connectSource(cmd) }
+    // Read the quick settings, and change one (--zet answers with the new state). A read that started before a change
+    // was answered can come back after that answer with the state from before the change (the tile flipped back for
+    // up to 5 seconds, and a second click undid it): such a read is dropped. One read runs at a time (same source).
+    readonly property string lezen: "bugos-start-data --snel"
+    property int zetBezig: 0
+    property int zetKlaar: 0
+    property int zetKlaarBijLezen: -1
+    function snelLezen() {
+        if (zetKlaarBijLezen < 0)
+            zetKlaarBijLezen = zetKlaar
+        voerUit(lezen)
+    }
+    function snelZet(wat, waarde) {
+        const cmd = "bugos-start-data --zet " + aanhalen(wat) + " " + aanhalen(waarde)
+        if (opdracht.connectedSources.indexOf(cmd) < 0)   // the same change still running: no second answer comes
+            zetBezig++
+        voerUit(cmd)
+    }
     // De opdracht gaat via een shell: zet elke waarde tussen enkele aanhalingstekens (zoals het startmenu).
     function aanhalen(tekst) { return "'" + String(tekst).replace(/'/g, "'\\''") + "'" }
 
@@ -58,15 +87,15 @@ PlasmoidItem {
         }
     ]
 
-    Component.onCompleted: voerUit("bugos-start-data --snel")
+    Component.onCompleted: snelLezen()
     // Closed: the next time it opens on the buttons again (not in edit mode or in a list).
     onExpandedChanged: {
         if (expanded)
-            voerUit("bugos-start-data --snel")
+            snelLezen()
         else if (root.fullRepresentationItem && root.fullRepresentationItem.reset)
             root.fullRepresentationItem.reset()
     }
-    Timer { interval: 5000; repeat: true; running: root.expanded; onTriggered: root.voerUit("bugos-start-data --snel") }
+    Timer { interval: 5000; repeat: true; running: root.expanded; onTriggered: root.snelLezen() }
 
     compactRepresentation: MouseArea {
         id: knop
@@ -119,7 +148,7 @@ PlasmoidItem {
             // Wit op een rode (aan) tegel, anders gewoon de tekstkleur (zoals overal).
             color: wit ? "white" : Kirigami.Theme.textColor
         }
-        onZet: (wat, waarde) => root.voerUit("bugos-start-data --zet " + root.aanhalen(wat) + " " + root.aanhalen(waarde))
+        onZet: (wat, waarde) => root.snelZet(wat, waarde)
         onKlaar: root.expanded = false
         onOpen: wat => {
             // "instellingen" = de startpagina van BugOS Instellingen, anders één pagina (wifi, geluid, ...).

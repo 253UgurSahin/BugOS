@@ -384,7 +384,7 @@ def support_text(info: dict, version: str = "", updates: str = "") -> str:
                           ("replaced", ("Vervangen pakketten", "Replaced packages"))):
         if changed.get(key):
             lines.append(f"{t(nl, en)}: " + ", ".join(changed[key]))
-    if not changed:
+    if not changed and info.get("status_ok", True) is not False:   # unknown without an answer from rpm-ostree
         lines.append(t("Veranderde pakketten: geen", "Changed packages: none"))
     lines.append(t(f"Systeempakketten: {len(info.get('packages', []))}", f"System packages: {len(info.get('packages', []))}"))
     lines.append(f"Linux: {platform.release()}")

@@ -88,6 +88,7 @@ class NepOpdracht(QObject):
         self.schermen_code = 0
         self.schermen_wacht = False
         self.zet_uitvoer = "Enabling output 1\n"
+        self.snelzet_wacht = False   # True: the test answers a quick-settings change (--zet) itself
 
     def geef_schermen(self):
         self.klaar.emit("schermkeuze-lees", self.schermen_code, self.schermen_json)
@@ -98,7 +99,7 @@ class NepOpdracht(QObject):
         self.uitgevoerd.append((argv, sleutel))
         if sleutel == "gegevens":
             QTimer.singleShot(0, lambda: self.klaar.emit(sleutel, 0, json.dumps(self.gegevens or GEGEVENS)))
-        elif sleutel == "snel":
+        elif sleutel.startswith("snel:") or (sleutel == "snelzet" and not self.snelzet_wacht):
             QTimer.singleShot(0, lambda: self.klaar.emit(sleutel, 0, json.dumps(SNEL)))
         elif sleutel == "schermkeuze-lees" and not self.schermen_wacht:
             QTimer.singleShot(0, self.geef_schermen)
@@ -663,10 +664,33 @@ opdracht.uitgevoerd.clear()
 snel.zet.emit("donker", "aan")
 snel.open.emit("instellingen")
 wacht()
-klopt((["bugos-start-data", "--zet", "donker", "aan"], "snel") in opdracht.uitgevoerd
+klopt((["bugos-start-data", "--zet", "donker", "aan"], "snelzet") in opdracht.uitgevoerd
       and (["bugos-start-data", "--start", "instelling:start"], "") in opdracht.uitgevoerd,
       f"snelmenu: zetten en Instellingen openen ({opdracht.uitgevoerd})")
 klopt(not snel_v.isVisible(), "na 'Instellingen openen' gaat het snelmenu dicht")
+
+# A read of the quick settings that started before a change, but comes back after the change's answer, does not put
+# the old state back (the tile flipped back for up to 5 seconds, and a second click undid the change).
+wacht()
+_k = waarde("snelZetKlaar")
+_oud_snel = json.dumps(dict(SNEL, bluetooth=False, volume=11))
+opdracht.snelzet_wacht = True
+snel.zet.emit("bluetooth", "aan")
+wacht()
+opdracht.klaar.emit(f"snel:{_k}", 0, _oud_snel)   # a read that was already running: dropped while the change runs
+wacht()
+_tijdens = waarde("snelStatus").get("volume")
+opdracht.klaar.emit("snelzet", 0, json.dumps(dict(SNEL, bluetooth=True)))
+wacht()
+opdracht.klaar.emit(f"snel:{_k}", 0, _oud_snel)   # the same read, after the answer
+wacht()
+_na = (waarde("snelStatus").get("bluetooth"), waarde("snelStatus").get("volume"))
+opdracht.klaar.emit(f"snel:{_k + 1}", 0, json.dumps(dict(SNEL, bluetooth=True, volume=55)))   # a read after it
+wacht()
+opdracht.snelzet_wacht = False
+klopt(_tijdens != 11 and _na == (True, SNEL["volume"]) and waarde("snelStatus").get("volume") == 55
+      and waarde("snelZetBezig") == 0,
+      f"quick settings: a read from before a change does not undo it; a later read is shown ({_tijdens}, {_na})")
 
 # Kalender, en een klik naast het menu sluit het
 QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "kalender"), Q_ARG("QVariant", None))
@@ -1285,7 +1309,7 @@ klopt(meldingen.acties == [(21, "open")] and len(meldingen.property("geschiedeni
 opdracht.uitgevoerd.clear()
 centrum.findChild(QObject, "nietStorenKnop").geklikt.emit()
 wacht()
-klopt((["bugos-start-data", "--zet", "niet_storen", "aan"], "snel") in opdracht.uitgevoerd, "niet storen aanzetten vanuit het centrum")
+klopt((["bugos-start-data", "--zet", "niet_storen", "aan"], "snelzet") in opdracht.uitgevoerd, "niet storen aanzetten vanuit het centrum")
 centrum.findChild(QObject, "allesWissen").geklikt.emit()
 wacht()
 klopt(len(meldingen.property("geschiedenis")) == 0, "Alles wissen")

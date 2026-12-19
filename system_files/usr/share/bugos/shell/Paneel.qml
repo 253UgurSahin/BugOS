@@ -589,7 +589,7 @@ LaagVenster {
                                 return
                             const nieuw = Math.max(0, Math.min(100, v + (event.angleDelta.y > 0 ? 5 : -5)))
                             paneel.r.trayStatus = Object.assign({}, paneel.status, { volume: nieuw })
-                            paneel.r.startData(["--zet", "volume", String(nieuw)], "snel")
+                            paneel.r.snelZet("volume", nieuw)
                         }
                     }
                     readonly property string internetIcoon: {

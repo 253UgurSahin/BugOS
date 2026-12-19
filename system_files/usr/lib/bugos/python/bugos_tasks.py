@@ -1190,7 +1190,7 @@ def services(user: bool = False) -> list[Service]:
 
 
 def service_running(dienst: Service) -> bool:
-    return dienst.active in ("active", "activating", "reloading", "deactivating")
+    return dienst.active in ("active", "activating", "reloading", "refreshing", "deactivating")
 
 
 def service_state_text(dienst: Service) -> str:
@@ -1203,6 +1203,8 @@ def service_state_text(dienst: Service) -> str:
         return t("Stopt…", "Stopping…")
     if dienst.active == "active":
         return t("Klaar", "Done") if dienst.sub == "exited" else t("Draait", "Running")
+    if dienst.active in ("reloading", "refreshing"):   # still running while it reloads its configuration
+        return t("Draait", "Running")
     return t("Gestopt", "Stopped")
 
 
@@ -1227,9 +1229,26 @@ def service_command(dienst: Service, actie: str) -> list[str]:
     return [systemctl(), *(["--user"] if dienst.user else []), actie, "--", dienst.name]
 
 
+# What systemctl says when the administrator password was not given (Cancel in the password window, or polkit
+# refused): the person chose that, so Task Manager says nothing about it.
+AUTH_REFUSED = re.compile(r"access denied|interactive authentication required|authentication (is )?required|"
+                          r"not authorized|authorization .*(failed|denied)|dismissed", re.IGNORECASE)
+
+
+def journal(line: str) -> None:
+    """One line for the journal (journalctl -t bugos-task-manager). Tests replace this function."""
+    try:
+        import syslog
+        syslog.openlog("bugos-task-manager", 0, syslog.LOG_USER)
+        syslog.syslog(syslog.LOG_NOTICE, line)
+    except OSError:
+        pass
+
+
 def service_action(dienst: Service, actie: str) -> tuple[bool, str]:
-    """Run Start, Stop or Restart and wait for it (up to a minute: systemctl waits for the service). (ok, the error
-    text from systemctl). Runs on a background thread in the window."""
+    """Run Start, Stop or Restart and wait for it (up to a minute: systemctl waits for the service). (ok, a short
+    message for the window): '' when the password was not given (the person cancelled). What systemctl said goes to
+    the journal, not on screen. Runs on a background thread in the window."""
     try:
         opdracht = service_command(dienst, actie)
     except (ValueError, PermissionError):
@@ -1237,8 +1256,19 @@ def service_action(dienst: Service, actie: str) -> tuple[bool, str]:
     try:
         r = subprocess.run(opdracht, capture_output=True, text=True, timeout=90)
     except (OSError, subprocess.SubprocessError) as e:
-        return False, str(e)
-    return r.returncode == 0, (r.stderr or r.stdout or "").strip()
+        journal(f"{actie} {dienst.name}: {e}")
+        code, uit = 1, ""
+    else:
+        code, uit = r.returncode, (r.stderr or r.stdout or "").strip()
+    if code == 0:
+        return True, ""
+    if uit:
+        journal(f"{actie} {dienst.name} failed ({code}): {' '.join(uit.split())}")
+    if AUTH_REFUSED.search(uit):
+        return False, ""
+    return False, {"start": t("Starten lukte niet.", "Couldn't start the service."),
+                   "stop": t("Stoppen lukte niet.", "Couldn't stop the service."),
+                   "restart": t("Opnieuw starten lukte niet.", "Couldn't restart the service.")}[actie]
 
 
 # ================================================================ maten ===

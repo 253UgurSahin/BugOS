@@ -470,6 +470,11 @@ ok(text.startswith("BugOS 2026.12.12\nUpdates: automatic") and "Waiting for a re
       and "System packages: 3" in text and "com.visualstudio.code 1.106 (user)" in text
       and "Last checked for updates: " in text and "pinned" in text,
       "Copy details: versions with image and digest, history, changed packages, apps")
+_unknown = ud.support_text(ud.gather(lambda c, timeout=0: (1, "")))
+ok("Changed packages: none" not in _unknown and "Changed packages: none" in ud.support_text(
+    ud.gather(lambda c, timeout=0: (0, json.dumps({"deployments": [{"booted": True, "version": "1"}]}))
+              if c[:2] == ["rpm-ostree", "status"] else (1, ""))),
+   "Copy details: without an answer from rpm-ostree it does not claim that no packages changed")
 ok(ud.nice_when(None) == "" and ud.nice_when(time.time() - 60).startswith(("today at", "yesterday at"))
       and ud.nice_date(1_800_000_000) == "15 Jan 2027", f"dates: today/yesterday, or the day ({ud.nice_date(1_800_000_000)})")
 

@@ -647,6 +647,17 @@ class UpdatesPagina(Schakelaars, Blad):
 
     auto_onbekend = False   # 'Updates vanzelf' nog niet gelezen
 
+    def zet_auto(self, aan) -> None:
+        """Show how 'Automatic updates' really is (read back on opening, after a cancelled password, or after a
+        rollback turned it off). zet_stil sends no signal, so the sentence at the top and the game-mode note are set
+        here too; they kept saying the opposite of the switch."""
+        try:
+            self.auto.zet_stil(aan is True)
+            self.zet_held()
+            self.deps.update(auto_updates=aan is True)
+        except RuntimeError:
+            pass   # Settings is already closed
+
     def ververs(self) -> None:
         super().ververs()
         if self.auto is not None:
@@ -660,8 +671,7 @@ class UpdatesPagina(Schakelaars, Blad):
 
         def klaar(aan) -> None:
             if self.auto_onbekend and aan is not None and not getattr(self, "bezig_keuze", False):
-                self.auto.zet_stil(aan is True)
-                self.deps.update(auto_updates=aan is True)
+                self.zet_auto(aan)
             self.auto_onbekend = False
             if not getattr(self, "bezig_keuze", False):
                 self.auto.setEnabled(True)
@@ -902,7 +912,7 @@ class UpdatesPagina(Schakelaars, Blad):
     def klaar_met(self, wat: str, code: int, uit: str) -> None:
         if wat in ("auto", "hand"):
             # Lees opnieuw wat er echt staat: zei je 'Annuleren' bij het wachtwoord, dan springt de schakelaar terug.
-            op_achtergrond(self, lambda: status_van("bugos-updates"), lambda aan: self.auto.zet_stil(aan is True))
+            op_achtergrond(self, lambda: status_van("bugos-updates"), self.zet_auto)
             if code != 0 and code not in (126, 127):
                 # bugos-updates zegt zelf waarom (bijv. 'kon niet bewaard worden'), in jouw taal (U422).
                 regels = [r.strip() for r in uit.splitlines() if r.strip()]
@@ -976,9 +986,9 @@ class UpdatesPagina(Schakelaars, Blad):
                         self.melding.toon(tekst, "let_op", seconden=0)
                     else:
                         self.melding.toon(tekst, "let_op", t("Nu opnieuw opstarten", "Restart now"), herstart, seconden=0)
-                    op_achtergrond(self, lambda: status_van("bugos-updates"), lambda aan: self.auto.zet_stil(aan is True))
+                    op_achtergrond(self, lambda: status_van("bugos-updates"), self.zet_auto)
                     return
-                op_achtergrond(self, lambda: status_van("bugos-updates"), lambda aan: self.auto.zet_stil(aan is True))
+                op_achtergrond(self, lambda: status_van("bugos-updates"), self.zet_auto)
                 if "bugos-blijft" in uit:
                     # Je draait de oude versie al: geen 'Nu opnieuw opstarten' nodig (U393).
                     self.melding.toon(tekst, "goed", seconden=0)

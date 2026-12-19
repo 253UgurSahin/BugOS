@@ -129,8 +129,14 @@ def update_klaar() -> bool | None:
         versies = json.loads(uit).get("deployments") or []
     except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
         return None
-    # The first deployment is the one the next start uses: is it not the one running now, a new version waits.
-    return bool(versies) and versies[0].get("booted") is False
+    # The first deployment is the one the next start uses. A new version waits only when that one is not running now
+    # and is newer than the one that is: after 'Go back' an older version is on top, and a restart goes back to it,
+    # not to an update (the same rule as the Updates page and bugos-updates zoek).
+    nu = next((d for d in versies if isinstance(d, dict) and d.get("booted")), None)
+    if not versies or nu is None or not isinstance(versies[0], dict):
+        return False
+    top = versies[0]
+    return top.get("booted") is False and (top.get("timestamp") or 0) > (nu.get("timestamp") or 0)
 
 
 def dagen_sinds_backup() -> int | None:

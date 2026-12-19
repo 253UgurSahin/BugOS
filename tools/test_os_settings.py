@@ -400,6 +400,29 @@ from PySide6.QtCore import QThreadPool  # noqa: E402
 app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
 venster = mod.Instellingen("start")
 
+# Start's 'Update ready' card: only a newer version on top waits for a restart. After 'Go back' the older version is on
+# top; Start said 'Update ready, restart to use the new version' while a restart went back to the old one.
+
+
+def _klaar_met(deployments):
+    oud = (bi.VOORBEELD, mod.subprocess.run, mod.shutil.which)
+    bi.VOORBEELD = False
+    mod.shutil.which = lambda naam, *a, **k: "/usr/bin/" + naam
+    mod.subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps({"deployments": deployments}), "")
+    try:
+        return mod.update_klaar()
+    finally:
+        bi.VOORBEELD, mod.subprocess.run, mod.shutil.which = oud
+
+
+_nu_dep = {"booted": True, "timestamp": 2000}
+klopt(_klaar_met([{"booted": False, "timestamp": 3000}, _nu_dep]) is True,
+      "Start: a newer version on top waits for a restart -> 'Update ready'")
+klopt(_klaar_met([{"booted": False, "timestamp": 1000}, _nu_dep]) is False,
+      "Start: after 'Go back' (an older version on top) -> no 'Update ready'")
+klopt(_klaar_met([_nu_dep, {"booted": False, "timestamp": 3000}]) is False,
+      "Start: the version you went back from, below the running one -> no 'Update ready'")
+
 
 def wacht() -> None:
     for _ in range(5):
@@ -1056,6 +1079,27 @@ _up.klaar_met("nu", 1, "error: Writing objects: No space left on device\n")
 klopt("vol" in _up.melding.tekst.text() and "online" not in _up.melding.tekst.text(),
       f"U411: updaten met een volle computer: dat wordt gezegd ({_up.melding.tekst.text()!r})")
 
+# Turning 'Automatic updates' off and then cancelling the password: the switch jumps back on, and the sentence at the
+# top follows it (it kept saying 'You choose when' under a switch that was on, until the page was opened again).
+_oud_sv = _sys.status_van
+_sys.status_van = lambda script, *voor: script == "bugos-updates" and not voor   # still automatic
+QThreadPool.globalInstance().waitForDone(5000)
+for _ in range(5):
+    app.processEvents()
+_oud_nieuw = (_up.nieuw, _up.gevonden)
+_up.nieuw = _up.gevonden = None
+_up.auto.setChecked(False)   # the click (updates() is replaced here; the sentence follows the switch)
+_zin_uit = _up.held_zin.text()
+_up.klaar_met("hand", 126, "")
+QThreadPool.globalInstance().waitForDone(5000)
+for _ in range(5):
+    app.processEvents()
+klopt(_up.auto.isChecked() and _up.held_zin.text() != _zin_uit and "vanzelf" in _up.held_zin.text(),
+      f"Updates: password cancelled -> the switch is back on and the sentence at the top says so ({_up.held_zin.text()!r})")
+_sys.status_van = _oud_sv
+_up.nieuw, _up.gevonden = _oud_nieuw
+_up.zet_held()
+
 # B-01: 'Nu updaten' lukt niet omdat de updateserver deze versie niet kent (de VM: een image met de tag 'lokaal'):
 # niet 'Ben je online?' zeggen, want het internet werkt. Wel 'niet online' als dat echt zo is.
 _reg = ("error: Upgrading: Preparing import: Fetching manifest: failed to invoke method OpenImage: unable to retrieve "
@@ -1360,6 +1404,8 @@ _det.vul(None)
 klopt([r.titel.text() for r in _det.versies.findChildren(_Rij) if not r.isHidden()][-1:] == ["Niet te zien"]
       and _det.pakketten.isHidden() and _det.gezocht.uitleg.text() == "Nog niet bekend",
       "update details: rpm-ostree and rpm do not answer -> said, no empty lists")
+klopt(_det.veranderd.isHidden() and _det.veranderd_kop.isHidden(),
+      "update details: rpm-ostree does not answer -> no 'No packages changed' card (that is not known)")
 import bugos_update_details as _ud  # noqa: E402
 _det.vul(_ud.gather(lambda cmd, timeout=0: (0, _json.dumps({"deployments": [
     {"booted": True, "timestamp": 2000, "version": "2026.12.12", "requested-packages": ["htop"], "packages": ["htop"]}]}))
@@ -1368,6 +1414,8 @@ settle()
 klopt(any(r.titel.text() == "Toegevoegd" and r.uitleg.text() == "htop" for r in _det.veranderd.findChildren(_Rij))
       and _det.pakket_kop.text() == "Systeempakketten (1)" and _det.apps.isHidden(),
       "update details: a package added on this computer is listed; no Flatpak -> no app list")
+klopt(not _det.veranderd.isHidden() and not _det.veranderd_kop.isHidden(),
+      "update details: rpm-ostree answers again -> the Changed on this computer card is back")
 venster.ga_naar("updates")
 os.environ.pop("BUGOS_UPDATE_PROGRESS", None)
 os.environ.pop("XDG_STATE_HOME", None)
