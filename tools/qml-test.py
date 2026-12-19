@@ -280,7 +280,8 @@ def main() -> int:
         aangehaald = js.evaluate(f"aanhalen({json.dumps(lastig)})").toString()
         terug = subprocess.run(["bash", "-c", "printf %s " + aangehaald], capture_output=True, text=True).stdout
         klopt(terug == lastig, "snelmenu: een waarde met ' ; $( ) ` komt precies zo aan (er wordt niets uitgevoerd)")
-        klopt("root.aanhalen(wat)" in bron and "root.aanhalen(waarde)" in bron,
+        klopt(re.search(r"(root\.)?aanhalen\(wat\)", bron) is not None
+              and re.search(r"(root\.)?aanhalen\(waarde\)", bron) is not None,
               "snelmenu: --zet en bugos-settings gebruiken de aanhalingstekens")
 
     # main.qml van het startmenu: de nieuwe opdrachten met aanhalingstekens, en welke antwoorden nieuwe gegevens zijn.
