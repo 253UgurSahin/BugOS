@@ -1,0 +1,13 @@
+#!/usr/bin/python3 -I
+"""bugos-download-watch: a notification when an app's installer finishes downloading into your Downloads folder,
+with Install (bugos-download-app). Started by bugos-download-watch.service; see bugos_download_watch.py.
+"""
+
+import sys
+
+sys.path.insert(0, "/usr/lib/bugos/python")
+
+import bugos_download_watch  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(bugos_download_watch.main())

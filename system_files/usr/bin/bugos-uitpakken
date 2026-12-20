@@ -790,6 +790,22 @@ class Uitpakken(QWidget):
                            "Die worden niet uitgepakt.",
                            f"Note: {len(overgeslagen)} file(s) in this archive point outside the folder. "
                            "They will not be extracted."), "let_op", blijf=True)
+        QTimer.singleShot(0, self._program_offer)
+
+    def _program_offer(self) -> None:
+        """An archive that holds a Linux program (not a known app: that was offered before this window opened):
+        offer to install it in Start (Beta, bugos_download_window). Extract only keeps this window; Cancel closes it."""
+        import bugos_download_apps as dl
+        import bugos_download_window as dw
+        archief = self.archief
+        if (archief is None or self.modus != "kijken" or dw.already_offered() or dl.kind(archief) != "archive"
+                or dl.recognise(archief) is not None or getattr(self, "_offer", None) is not None):
+            return
+        if not dl.looks_like_program((i.naam, i.map, i.uitvoerbaar) for i in self.items):
+            return
+        self._offer = dw.DownloadWindow(archief, None, "extract", parent=self)
+        self._offer.finished.connect(lambda keuze: self.close() if keuze in ("done", "cancel") else None)
+        self._offer.show()
 
     def _lezen_mislukt(self, fout: up.Fout) -> None:
         self.bezig_stop.show()
@@ -1427,8 +1443,34 @@ class QLocaleTekst:
         return self.locale.toString(d, self.locale.dateTimeFormat(self.locale.FormatType.ShortFormat))
 
 
+def download_offer(args: list[str]):
+    """(path, app) when the one archive opened (a double-click, the browser's Open) is the download of an app the
+    Store has, such as code-stable-x64-1797643138.tar.gz: then BugOS offers to install it first (Beta)."""
+    if len(args) != 1 or args[0].startswith("-"):
+        return None
+    import bugos_download_window as dw
+    pad = Path(args[0]).absolute()
+    app = dw.offer_for(pad)
+    return (pad, app) if app is not None else None
+
+
 def main() -> int:
     app = maak_app("bugos-uitpakken", "bugos-uitpakken.desktop", sys.argv)
+    aanbod = download_offer(sys.argv[1:])
+    if aanbod is not None:
+        import bugos_download_window as dw
+        keuze = {"waarde": "cancel"}
+
+        def gekozen(waarde: str) -> None:
+            keuze["waarde"] = waarde
+            app.quit()
+
+        offer = dw.DownloadWindow(aanbod[0], aanbod[1], "extract")
+        offer.finished.connect(gekozen)
+        uitvoeren(app, offer)
+        if keuze["waarde"] != "fallback":
+            return 0
+        os.environ[dw.OFFERED] = "1"   # Extract only: the archive as always, without asking again
     venster = Uitpakken(sys.argv[1:])
     return uitvoeren(app, venster)
 

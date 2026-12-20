@@ -84,6 +84,24 @@ TOON="${NAAM//\\/\\\\}"
 TOON="${TOON//</‹}"
 TOON="${TOON//>/›}"
 
+# Downloaded apps (Beta): a known app's download (code_1.96.2-1734607745_amd64.deb is Visual Studio Code, see
+# /usr/share/bugos/linux-downloads.txt) is offered from the Store first, in the same window as an archive of it.
+# Exit 0: handled there (installed from the Store, or Cancel); 10: install this file anyway, so no second Store
+# question; anything else (not a known app, no screen): on as before. Before the lock: the Store install can take
+# minutes, and must not block another package meanwhile.
+DOWNLOAD_APP="${BUGOS_DOWNLOAD_APP:-/usr/libexec/bugos-download-app}"
+SKIP_STORE_SEARCH=0
+if [ "${BUGOS_DOWNLOAD_OFFERED:-}" = 1 ]; then
+    SKIP_STORE_SEARCH=1
+elif [ -x "$DOWNLOAD_APP" ]; then
+    offer=0
+    "$DOWNLOAD_APP" --ask "$BESTAND" || offer=$?
+    case "$offer" in
+    0) exit 0 ;;
+    10) SKIP_STORE_SEARCH=1 ;;
+    esac
+fi
+
 # Eén installatie tegelijk per doosje. VM-test 2026-11-16: een dubbelklik die even duurde, en daarna nog eens op
 # 'Openen', gaf twee keer de vraag "Wil je hello installeren?" en had twee keer tegelijk hetzelfde doosje gemaakt.
 # Een slotmap met ons procesnummer erin (mkdir is in één keer: wie hem maakt, heeft het slot). Geen flock: dat slot
@@ -123,7 +141,8 @@ winkel_app() {
     done < <(LC_ALL=C flatpak search --columns=name,application "$1" 2>/dev/null)
     return 1
 }
-GEVONDEN="$(winkel_app "$NAAM")"
+GEVONDEN=""
+[ "$SKIP_STORE_SEARCH" = 1 ] || GEVONDEN="$(winkel_app "$NAAM")"
 if [ -n "$GEVONDEN" ]; then
     if vraag "$(t \
         "\"$TOON\" staat ook in de BugOS Winkel. Dat is veiliger en wordt bijgewerkt met de rest.\n\nWil je het uit de Winkel halen?" \

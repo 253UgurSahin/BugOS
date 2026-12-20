@@ -1,0 +1,20 @@
+#!/usr/bin/python3 -I
+"""bugos-download-app: offer to install a downloaded app from the Store instead of only extracting it (Beta).
+
+    bugos-download-app <file>         the window (the downloads notification's Install); "Extract only" and the like
+                                      go on with the file type's own program
+    bugos-download-app --ask <file>   for bugos-package: exit 0 handled, 10 go on with the file, 11 not a known app,
+                                      3 no screen
+
+See bugos_download_window.py. "python3 -I": nothing from PYTHONPATH or ~/.local, like bugos-vraag.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_download_window  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(bugos_download_window.main(sys.argv))

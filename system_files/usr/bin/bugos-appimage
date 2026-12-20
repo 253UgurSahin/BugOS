@@ -210,6 +210,21 @@ def venster(pad: Path) -> int:
             self.close()
 
     app = QApplication.instance() or maak_app("bugos-appimage", "bugos-appimage", sys.argv)
+    # A known app's AppImage (Obsidian-1.7.7.AppImage): offer it from the Store first, with updates (Beta).
+    import bugos_download_window as dw
+    bekend = dw.offer_for(pad)
+    if bekend is not None:
+        keuze = {"waarde": "cancel"}
+
+        def gekozen(waarde: str) -> None:
+            keuze["waarde"] = waarde
+            app.quit()
+
+        offer = dw.DownloadWindow(pad, bekend, "appimage")
+        offer.finished.connect(gekozen)
+        uitvoeren(app, offer)
+        if keuze["waarde"] != "fallback":
+            return 0
     w = Venster()
     QTimer.singleShot(0, w.hoofd.setFocus)
     return uitvoeren(app, w)

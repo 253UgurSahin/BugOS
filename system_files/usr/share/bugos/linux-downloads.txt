@@ -1,0 +1,120 @@
+# Linux downloads of apps that are in the BugOS Store (store.json).
+#
+# When you open one of these files (an archive, .deb, .rpm or AppImage from the app's website), or one finishes
+# downloading into your Downloads folder, BugOS offers to install the app from the Store instead: it then gets
+# updates with everything else. See bugos_download_apps.py.
+#
+# Format:  file-name pattern|Name|Store id[|English name]
+#   - The pattern is a shell glob (* ? [..]) on the whole file name, without case. The first line that matches wins,
+#     so a specific pattern goes before a general one.
+#   - The Store id must be an app in store.json (tools/test_download_apps.py checks every line).
+#   - The fourth field is only needed when the name holds a Dutch word; brand names are the same in every language.
+# Real names from the download pages are in the comments, so a pattern can be checked against them.
+
+# Visual Studio Code: code-stable-x64-1797643138.tar.gz, code_1.96.2-1734607745_amd64.deb,
+# code-1.96.2-1734607808.el8.x86_64.rpm. Not the Insiders build (code-insider-*): the Store has the stable one.
+code-stable-*|Visual Studio Code|com.visualstudio.code
+code_[0-9]*.deb|Visual Studio Code|com.visualstudio.code
+code-[0-9]*.rpm|Visual Studio Code|com.visualstudio.code
+vscode-linux-*|Visual Studio Code|com.visualstudio.code
+# VSCodium: VSCodium-linux-x64-1.96.2.24355.tar.gz, codium_1.96.2.24355_amd64.deb, codium-1.96.2.24355-el8.x86_64.rpm,
+# VSCodium-1.96.2.24355.glibc2.29-x86_64.AppImage
+vscodium-*|VSCodium|com.vscodium.codium
+codium_*.deb|VSCodium|com.vscodium.codium
+codium-*.rpm|VSCodium|com.vscodium.codium
+# Zed: zed-linux-x86_64.tar.gz
+zed-linux-*|Zed|dev.zed.Zed
+# Sublime Text: sublime_text_build_4180_x64.tar.xz, sublime-text_build-4180_amd64.deb, sublime-text-4180-1.x86_64.rpm
+sublime_text_build_*|Sublime Text|com.sublimehq.SublimeText
+sublime-text_build-*|Sublime Text|com.sublimehq.SublimeText
+sublime-text-[0-9]*.rpm|Sublime Text|com.sublimehq.SublimeText
+# JetBrains: ideaIC-2024.3.1.1.tar.gz, pycharm-community-2024.3.1.1.tar.gz, WebStorm-2024.3.1.1.tar.gz.
+# (The paid editions, ideaIU-* and pycharm-professional-*, are not in the Store.)
+ideaic-*|IntelliJ IDEA|com.jetbrains.IntelliJ-IDEA-Community
+pycharm-community-*|PyCharm|com.jetbrains.PyCharm-Community
+webstorm-*|WebStorm|com.jetbrains.WebStorm
+# Android Studio: android-studio-2024.2.1.12-linux.tar.gz
+android-studio-*linux*|Android Studio|com.google.AndroidStudio
+# Postman: postman-linux-x64.tar.gz, Postman-linux-x64-11.23.3.tar.gz
+postman-linux-*|Postman|com.getpostman.Postman
+# DBeaver: dbeaver-ce-24.3.1-linux.gtk.x86_64.tar.gz, dbeaver-ce_24.3.1_amd64.deb, dbeaver-ce-24.3.1-stable.x86_64.rpm
+dbeaver-ce[-_]*|DBeaver|io.dbeaver.DBeaverCommunity
+# Godot: Godot_v4.3-stable_linux.x86_64.zip, Godot_v4.3-stable_mono_linux_x86_64.zip
+godot_v*linux*|Godot|org.godotengine.Godot
+# Unity Hub: UnityHub.AppImage, unityhub_amd64.deb
+unityhub*|Unity Hub|com.unity.UnityHub
+# Blender: blender-4.3.2-linux-x64.tar.xz
+blender-*linux*|Blender|org.blender.Blender
+# LM Studio: LM-Studio-0.3.5-2-x64.AppImage, LM-Studio-0.3.16-8-x64.deb
+lm-studio-*|LM Studio|ai.lmstudio.lm-studio
+lmstudio-*|LM Studio|ai.lmstudio.lm-studio
+# Claude Desktop (the Store installs it from Anthropic's own package source): claude-desktop_1.0.0_amd64.deb
+claude-desktop_*.deb|Claude Desktop|com.anthropic.Claude
+claude-desktop-*.rpm|Claude Desktop|com.anthropic.Claude
+# ChatGPT Desktop (from OpenAI's package source): chatgpt-1.2025.1-1.x86_64.rpm
+chatgpt-[0-9]*.rpm|ChatGPT Desktop|com.openai.ChatGPT
+chatgpt_[0-9]*.deb|ChatGPT Desktop|com.openai.ChatGPT
+
+# Browsers. Firefox: firefox-133.0.3.tar.bz2, firefox-134.0.tar.xz; Thunderbird: thunderbird-128.5.2esr.tar.bz2
+firefox-[0-9]*.tar.*|Firefox|org.mozilla.firefox
+thunderbird-[0-9]*.tar.*|Thunderbird|org.mozilla.thunderbird
+# Google Chrome: google-chrome-stable_current_amd64.deb, google-chrome-stable_current_x86_64.rpm
+google-chrome-stable[-_]*|Google Chrome|com.google.Chrome
+# Microsoft Edge: microsoft-edge-stable_131.0.2903.112-1_amd64.deb, microsoft-edge-stable-131.0.2903.112-1.x86_64.rpm
+microsoft-edge-stable[-_]*|Microsoft Edge|com.microsoft.Edge
+# Brave: brave-browser_1.73.101_amd64.deb, brave-browser-1.73.101-1.x86_64.rpm, brave-browser-1.73.101-linux-amd64.zip
+brave-browser[-_]*|Brave|com.brave.Browser
+# Opera: opera-stable_115.0.5322.77_amd64.deb, opera-stable-115.0.5322.77-linux-release-x64.rpm
+opera-stable[-_]*|Opera|com.opera.Opera
+# Vivaldi: vivaldi-stable_7.0.3495.27-1_amd64.deb, vivaldi-stable-7.0.3495.27-1.x86_64.rpm
+vivaldi-stable[-_]*|Vivaldi|com.vivaldi.Vivaldi
+# Zen: zen.linux-x86_64.tar.xz, zen-x86_64.AppImage; Waterfox: waterfox-6.5.2.tar.bz2
+zen.linux-*|Zen Browser|app.zen_browser.zen
+zen-x86_64.appimage|Zen Browser|app.zen_browser.zen
+waterfox-[0-9]*|Waterfox|net.waterfox.waterfox
+
+# Chat and calls. Discord: discord-0.0.76.tar.gz, discord-0.0.76.deb (also the PTB and Canary builds)
+discord-*|Discord|com.discordapp.Discord
+# Vesktop: vesktop-1.5.4.tar.gz, Vesktop-1.5.4.AppImage, vesktop_1.5.4_amd64.deb
+vesktop[-_]*|Vesktop|dev.vencord.Vesktop
+# Telegram: tsetup.5.9.0.tar.xz
+tsetup.*|Telegram|org.telegram.desktop
+telegram-desktop*|Telegram|org.telegram.desktop
+# Signal: signal-desktop_7.37.0_amd64.deb
+signal-desktop[-_]*|Signal|org.signal.Signal
+# Slack: slack-desktop-4.41.105-amd64.deb, slack-4.41.105-0.1.el8.x86_64.rpm
+slack-desktop-*|Slack|com.slack.Slack
+slack-[0-9]*.rpm|Slack|com.slack.Slack
+# Zoom: zoom_amd64.deb, zoom_x86_64.rpm, zoom_x86_64.tar.xz
+zoom_*|Zoom|us.zoom.Zoom
+# Microsoft Teams for Linux: teams-for-linux_1.12.5_amd64.deb, teams-for-linux-1.12.5.x86_64.rpm
+teams-for-linux*|Microsoft Teams (web)|com.github.IsmaelMartinez.teams_for_linux
+
+# Music. Spotify: spotify-client_1.2.50.335.g2c8bcc31_amd64.deb
+spotify-client_*|Spotify|com.spotify.Client
+
+# Notes and passwords. Obsidian: Obsidian-1.7.7.AppImage, obsidian_1.7.7_amd64.deb, obsidian-1.7.7.tar.gz
+obsidian[-_]*|Obsidian|md.obsidian.Obsidian
+# Joplin: Joplin-3.1.24.AppImage, joplin_3.1.24_amd64.deb
+joplin[-_]*|Joplin|net.cozic.joplin_desktop
+# Bitwarden: Bitwarden-2024.12.0-x86_64.AppImage, Bitwarden-2024.12.0-amd64.deb, Bitwarden-2024.12.0-x86_64.rpm
+bitwarden[-_]*|Bitwarden|com.bitwarden.desktop
+# KeePassXC: KeePassXC-2.7.9-x86_64.AppImage
+keepassxc-*|KeePassXC|org.keepassxc.KeePassXC
+# Ente Auth: ente-auth-v4.1.6-x86_64.AppImage
+ente-auth-*|Ente Auth|io.ente.auth
+
+# Games. Steam: steam_latest.deb, steam.deb
+steam.deb|Steam|com.valvesoftware.Steam
+steam_*.deb|Steam|com.valvesoftware.Steam
+steam-launcher*|Steam|com.valvesoftware.Steam
+# Heroic: Heroic-2.15.2.AppImage, heroic_2.15.2_amd64.deb, heroic-2.15.2.x86_64.rpm, Heroic-2.15.2-linux-x64.tar.xz
+heroic[-_]*|Heroic|com.heroicgameslauncher.hgl
+# Minecraft: Minecraft.tar.gz, Minecraft.deb (the launcher from minecraft.net)
+minecraft.tar.gz|Minecraft Launcher|com.mojang.Minecraft
+minecraft.deb|Minecraft Launcher|com.mojang.Minecraft
+minecraft-launcher*|Minecraft Launcher|com.mojang.Minecraft
+# Prism Launcher: PrismLauncher-Linux-x86_64.AppImage, PrismLauncher-Linux-Qt6-Portable-9.1.tar.gz
+prismlauncher-*|Prism Launcher|org.prismlauncher.PrismLauncher
+# Modrinth App: Modrinth App_0.9.0_amd64.AppImage, Modrinth App_0.9.0_amd64.deb
+modrinth app_*|Modrinth App|com.modrinth.ModrinthApp
