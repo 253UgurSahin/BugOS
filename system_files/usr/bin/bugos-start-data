@@ -85,7 +85,7 @@ CATEGORIE = [
     ("AudioVideo", "Muziek en film", "Music and film"),
     ("Game", "Games", "Games"),
     ("Education", "Leren", "Learning"),
-    ("Development", "Programmeren", "Coding"),
+    ("Development", "Ontwikkelaarstools", "Developer tools"),
     ("Settings", "Instellingen", "Settings"),
     ("System", "Systeem", "System"),
     ("Utility", "Hulpmiddelen", "Utilities"),
