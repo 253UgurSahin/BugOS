@@ -102,9 +102,11 @@ check(pm_many.width() <= 100 and pm_many.height() <= 100,
 check(0 <= hot.x() < pm_many.width() and 0 <= hot.y() < pm_many.height(), "the pointer holds the picture on the icon")
 img = pm_many.toImage()
 accent = QColor(drag.K["accent"])
-corner = img.pixelColor(pm_many.width() - 12, 12)
-check(abs(corner.red() - accent.red()) < 40 and abs(corner.green() - accent.green()) < 40 and corner.alpha() > 200,
-      "forty items: a badge in the accent colour at the top right")
+# Count accent pixels in the top right corner (not one pixel: the number's white text can sit on any of them).
+_accent_px = sum(1 for x in range(pm_many.width() - 30, pm_many.width()) for y in range(0, 24)
+                 if (c := img.pixelColor(x, y)).alpha() > 200 and abs(c.red() - accent.red()) < 40
+                 and abs(c.green() - accent.green()) < 40 and abs(c.blue() - accent.blue()) < 40)
+check(_accent_px > 150, f"forty items: a badge in the accent colour at the top right ({_accent_px} px)")
 corner_one = pm_one.toImage().pixelColor(pm_one.width() - 3, 3)
 check(corner_one.alpha() < 40, "one item: no badge")
 check(drag.badge_text(41) == "41" and drag.badge_text(250) == "99+", "the badge says the number, at most 99+")
