@@ -273,6 +273,15 @@ bool Schil::laag(QWindow *venster, const QString &soortMetRand, int marge)
         l->setExclusiveZone(0);
         // Het startmenu moet je kunnen intypen (zoeken), ook als het met de Meta-toets openging.
         l->setKeyboardInteractivity(W::KeyboardInteractivityExclusive);
+    } else if (soort == QLatin1String("bij")) {
+        // The quick menu, the calendar and the notification centre above a tray that sits next to the apps on a dock
+        // (Settings > Taskbar > Clock and quick menu): anchored on the left, at the x the QML gives (vanLinks).
+        l->setLayer(W::LayerTop);
+        l->setAnchors(W::Anchors(rand | W::AnchorLeft));
+        const int links = qMax(0, venster->property("vanLinks").toInt());
+        l->setMargins(boven ? QMargins(links, marge, 0, 0) : QMargins(links, 0, 0, marge));
+        l->setExclusiveZone(0);
+        l->setKeyboardInteractivity(W::KeyboardInteractivityExclusive);
     } else if (soort == QLatin1String("midden")) {
         // The start menu above a centred taskbar: in the middle, like the Start button it belongs to.
         l->setLayer(W::LayerTop);

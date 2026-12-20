@@ -44,6 +44,8 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
     still show while do not disturb is on. While game mode is on, its own BugOSAllowCalls decides about calls.
   * True black: only in dark (bugos-theme BugOSBlack); the new desktop's taskbar is then solid #000000 whatever its
     background choice (Paneel.qml glas).
+  * Clock and quick menu (taakbalkstijl 'tray'): only a dock has a separate corner piece (Paneel.qml trayBijApps); a
+    fixed or floating bar is the whole width and always ends with the clock.
   * Light mode (bugos-light-mode) sets kdeglobals AnimationDurationFactor to 0 and restores the old value when it
     goes off, so Accessibility's Animation effects does nothing while it is on.
   * Contrast themes (bugos-theme contrast): the BugOSContrast* colour scheme replaces light or dark, true black and
@@ -273,6 +275,11 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: f["below_pinned"] != "all",
         lambda f: t("Werkt als {link} op Alle apps staat.", "Works when {link} is set to All apps."),
         ("below_pinned",), disables=True),
+    Dependency(
+        "taskbar-tray-dock", "taakbalk", "section-clock-and-quick-menu", "taakbalk", "section-style", ("Dock", "Dock"),
+        "the taskbar style is not Dock (a fixed or floating bar is the whole width: the clock is always at the end)",
+        lambda f: f["taskbar_style"] != "dock",
+        lambda f: t("Werkt met de stijl {link}.", "Works with the {link} style."), ("taskbar_style",), disables=True),
     # ------------------------------------------------------------------------------------------- lighting ---
     Dependency(
         "lighting-off", "lighting", "brightness", "lighting", "lighting-on-my-devices",

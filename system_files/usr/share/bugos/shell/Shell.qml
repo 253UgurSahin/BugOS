@@ -234,7 +234,8 @@ Houder {
         achtergrond: ["translucent", "opaque"],
         klok: ["tijd-datum", "tijd", "seconden"],
         groeperen: ["samen", "los"],
-        schermen: ["elk", "hoofd"]
+        schermen: ["elk", "hoofd"],
+        tray: ["corner", "with-apps"]
     } }
     function leesKeuzes(stijl) {
         const uit = {}
@@ -497,6 +498,25 @@ Houder {
     // screen from Qt.application.screens. With ===, the Windows key opened Start on 'another' screen than the Start
     // button's, so a click on Start reopened it instead of closing it, and the button never showed it was open.
     function zelfdeScherm(a, b) { return !!a && !!b && a.name === b.name }
+    // A dock with the tray next to the apps (Settings > Taskbar > Clock and quick menu): every bar (Paneel.qml) says
+    // where its tray ends, per screen. The quick menu, the calendar and the notification centre then open with their
+    // right edge there, above the tray, instead of in the corner. -1 (or no bar on that screen): the corner.
+    property var trayEinden: ({})
+    function zetTrayEind(scherm, eind) {
+        if (!scherm)
+            return
+        const nieuw = Object.assign({}, trayEinden)
+        nieuw[scherm.name] = eind
+        trayEinden = nieuw
+    }
+    readonly property int trayEind: menuScherm && typeof trayEinden[menuScherm.name] === "number"
+                                    ? trayEinden[menuScherm.name] : -1
+    readonly property string trayMenuSoort: (trayEind >= 0 ? "bij" : "rechts") + randSoort
+    // The left edge of a menu of this width above the tray: its right edge at the tray's end, never off the screen.
+    function trayMenuLinks(breed) {
+        const scherm = menuScherm ? menuScherm.width : 1280
+        return Math.max(8, Math.min(scherm - breed - 8, trayEind - breed))
+    }
     property string open: ""        // "start", "snel", "kalender", "meldingen", "schermkeuze", "controller", "menu" of ""
     property var menuScherm: hoofdScherm
     function toon(wat, scherm) {
@@ -857,7 +877,8 @@ Houder {
         onCloseRequested: root.sluitAlles()
         openAnimation: true
         openOrigin: root.paneelBoven ? Item.TopRight : Item.BottomRight
-        soort: "rechts" + root.randSoort
+        soort: root.trayMenuSoort
+        vanLinks: root.trayMenuLinks(width)
         marge: root.menuMarge
         screen: root.menuScherm
         width: Math.round(snelMenu.implicitWidth)
@@ -892,7 +913,8 @@ Houder {
         onCloseRequested: root.sluitAlles()
         openAnimation: true
         openOrigin: root.paneelBoven ? Item.TopRight : Item.BottomRight
-        soort: "rechts" + root.randSoort
+        soort: root.trayMenuSoort
+        vanLinks: root.trayMenuLinks(width)
         marge: root.menuMarge
         screen: root.menuScherm
         width: 380
@@ -966,7 +988,8 @@ Houder {
         onCloseRequested: root.sluitAlles()
         openAnimation: true
         openOrigin: root.paneelBoven ? Item.TopRight : Item.BottomRight
-        soort: "rechts" + root.randSoort
+        soort: root.trayMenuSoort
+        vanLinks: root.trayMenuLinks(width)
         // Opened from the clock: above the calendar, as in Windows 11 (the bar has no separate bell).
         readonly property bool opKalender: root.open === "kalender"
         readonly property int kalenderRuimte: opKalender ? root.kalenderVenster.height + 12 : 0

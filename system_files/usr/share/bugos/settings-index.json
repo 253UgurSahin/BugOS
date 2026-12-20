@@ -1110,6 +1110,15 @@
   },
   {
    "page": "taakbalk",
+   "anchor": "section-clock-and-quick-menu",
+   "kind": "section",
+   "title": {
+    "en": "Clock and quick menu",
+    "nl": "Klok en snelmenu"
+   }
+  },
+  {
+   "page": "taakbalk",
    "anchor": "section-size",
    "kind": "section",
    "title": {

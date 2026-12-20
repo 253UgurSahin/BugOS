@@ -46,6 +46,7 @@ public:
     //   paneel      onderaan, over de hele breedte, met gereserveerde ruimte (hoogte = exclusieve zone)
     //   links/rechts een menu boven de taakbalk, links of rechts (marge = afstand tot de rand en de taakbalk)
     //   midden      the start menu above a centred taskbar, in the middle (marge = distance to the taskbar)
+    //   bij         a menu above a tray next to the apps on a dock: its left edge at the window's vanLinks property
     //   melding     rechtsonder, boven alles, zonder toetsenbord
     //   osd         onderaan in het midden, boven alles (volume, helderheid), zonder toetsenbord
     //   achtergrond de onderste laag, over het hele scherm

@@ -1355,6 +1355,7 @@ TAAKBALK_KEUZES: dict[str, tuple[str, ...]] = {
     "klok": ("tijd-datum", "tijd", "seconden"),
     "groeperen": ("samen", "los"),
     "schermen": ("elk", "hoofd"),
+    "tray": ("corner", "with-apps"),   # dock only: the quick menu and clock in the corner, or next to the apps
 }
 
 

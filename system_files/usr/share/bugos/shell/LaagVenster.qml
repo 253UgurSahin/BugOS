@@ -9,12 +9,15 @@ Window {
     // taskbar at the top the bar and its menus end in "-boven"
     property string soort: "paneel"
     property int marge: 0
+    // "bij": the window's left edge, in pixels from the left of the screen (the quick menu above a tray that sits next to
+    // the apps on a dock). Schil::laag reads it as the property vanLinks.
+    property int vanLinks: 0
     // Meteen tonen (paneel, achtergrond) of pas als het nodig is (menu's, meldingen).
     property bool meteen: false
     readonly property bool lagen: schil.heeftLagen()
 
     color: "transparent"
-    flags: Qt.FramelessWindowHint | (/^(links|rechts)(-boven)?$/.test(soort) || soort === "melding"
+    flags: Qt.FramelessWindowHint | (/^(links|rechts|bij)(-boven)?$/.test(soort) || soort === "melding"
                                      ? Qt.WindowStaysOnTopHint : 0)
     visible: false
 
@@ -24,6 +27,7 @@ Window {
     onSoortChanged: if (_geplaatst) schil.laag(venster, soort, marge)
     // The distance to the taskbar changes with its style and with hiding (Settings > Taskbar): the same.
     onMargeChanged: if (_geplaatst) schil.laag(venster, soort, marge)
+    onVanLinksChanged: if (_geplaatst && soort.indexOf("bij") === 0) schil.laag(venster, soort, marge)
 
     // Menus and pop-ups fade in and grow a little from the edge they open on (opacity and scale, 160 ms, OutCubic),
     // like Windows 11. The window itself appears at once; only what is drawn in it moves, so it never lags behind.

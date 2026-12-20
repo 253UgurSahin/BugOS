@@ -17,7 +17,7 @@ import os
 import bugos_config as bi
 import bugos_settings_dependencies as deps
 from bugos_ui import K, Kaart, Rij, Segment, draai, label, px, ring_zichtbaar, sectie, t
-from bugos_settings_onderdelen import Blad, Kolommen, op_achtergrond
+from bugos_settings_onderdelen import Blad, Kolommen, beta_next_to, op_achtergrond
 from bugos_settings_systeem import Schakelaars
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
@@ -43,6 +43,10 @@ OPTIES = [
     ("uitlijning", ("Start en je apps", "Start and your apps"),
      ("Links zoals Windows 10, in het midden zoals Windows 11.", "Left like Windows 10, centred like Windows 11."),
      [("midden", "In het midden", "Centred"), ("links", "Links", "Left")]),
+    ("tray", ("Klok en snelmenu", "Clock and quick menu"),
+     ("In de hoek, of in het midden samen met Start en je apps.",
+      "In the corner, or together with Start and your apps."),
+     [("corner", "In de hoek", "In the corner"), ("with-apps", "Bij je apps", "With your apps")]),
     ("grootte", ("Grootte", "Size"),
      ("Klein past meer op je scherm; groot is makkelijker te raken.", "Small leaves more room; large is easier to hit."),
      [("normaal", "Normaal", "Normal"), ("klein", "Klein", "Small"), ("groot", "Groot", "Large")]),
@@ -101,7 +105,7 @@ START_OPTIONS = [
 # (bugos_settings_dependencies, 'taskbar-all-apps-view').
 ALL_APPS_VIEW_TEXT = START_OPTIONS[1][2]
 # Choices that only the new desktop (bugos-shell) has, and the ones Plasma has.
-ALLEEN_SCHIL = {"uitlijning"}
+ALLEEN_SCHIL = {"uitlijning", "tray"}
 VAN_PLASMA = {"plek", "verbergen", "namen", "zoeken", "achtergrond", "klok", "groeperen"}
 # What the classic desktop (Plasma) cannot do: a bar on every screen. And what bugos-shell cannot: a bar on the left.
 # Those values are left out of the card there.
@@ -155,6 +159,7 @@ def taakbalk_stand() -> dict[str, str]:
         stand = lees_stand(uit) if code == 0 else {}
     eigen = bi.taakbalkstijl()
     stand["uitlijning"] = eigen["uitlijning"]
+    stand["tray"] = eigen["tray"]
     if "grootte" not in stand:
         stand["grootte"] = eigen["grootte"]
     stand.update(bi.start_menu_style())
@@ -170,9 +175,9 @@ def zet_taakbalk(sleutel: str, waarde: str) -> bool:
     if schil():
         return bi.zet_taakbalkstijl(**{sleutel: waarde})
     ok = True
-    if sleutel in ("grootte", "uitlijning"):
+    if sleutel in ("grootte", "uitlijning", "tray"):
         ok = bi.zet_taakbalkstijl(**{sleutel: waarde})
-    if sleutel == "uitlijning":
+    if sleutel in ALLEEN_SCHIL:
         return ok
     if bi.VOORBEELD:
         VOORBEELD_STAND[sleutel] = waarde
@@ -256,7 +261,8 @@ class OptieKaart(Kaart):
 
     def __init__(self, titel: str, uitleg: str, opties: list[tuple[str, str, str]]):
         super().__init__(marge=18, ruimte=8)
-        self.lay.addWidget(label(titel, "kop3", wrap=False))
+        self.kop = label(titel, "kop3", wrap=False)
+        self.lay.addWidget(self.kop)
         self.uitleg = label(uitleg, "klein")
         self.lay.addWidget(self.uitleg)
         self.waarden = [o[0] for o in opties]
@@ -323,6 +329,8 @@ class TaakbalkPagina(Schakelaars, Blad):
                 kaart.segment.gekozen.connect(lambda i, s=sleutel, k=kaart: self.kies(s, k.waarden[i]))
             self.kaarten[sleutel] = kaart
             self.raster.voeg(kaart)
+            if sleutel == "tray":
+                beta_next_to(kaart.kop, "taakbalk", "section-clock-and-quick-menu")
         self.lay.addWidget(self.raster)
         # Start (only the new desktop): what it shows below Pinned, and how All apps looks. Grid only matters with
         # All apps, so it is greyed out with the other two.
@@ -342,7 +350,8 @@ class TaakbalkPagina(Schakelaars, Blad):
         # its background; List or Grid is only about All apps.
         self.deps = deps.Notes(self)
         self.deps.facts["shell_taskbar"] = eigen or bi.VOORBEELD
-        for key, card in (("taskbar-background-true-black", "achtergrond"), ("taskbar-all-apps-view", "all_apps_view")):
+        for key, card in (("taskbar-background-true-black", "achtergrond"), ("taskbar-all-apps-view", "all_apps_view"),
+                          ("taskbar-tray-dock", "tray")):
             kaart = self.kaarten.get(card)
             if kaart is not None and kaart.segment is not None:
                 self.deps.attach(key, layout=kaart.lay, index=2, blocks=[kaart.segment])
@@ -356,6 +365,7 @@ class TaakbalkPagina(Schakelaars, Blad):
         else:
             eigen_stijl = bi.taakbalkstijl()
             self.toon_stand({"grootte": eigen_stijl["grootte"], "uitlijning": eigen_stijl["uitlijning"],
+                             "tray": eigen_stijl["tray"],
                              **bi.start_menu_style()})
         # The BugOS start menu and quick menu on the classic taskbar (bugos-panel puts them on Plasma's bar). The new
         # desktop always has them: there 'BugOS start menu: off' would only confuse.
@@ -384,6 +394,8 @@ class TaakbalkPagina(Schakelaars, Blad):
             self.stijl_groep.setExclusive(True)
         for sleutel, kaart in self.kaarten.items():
             kaart.zet(stand.get(sleutel))
+        if getattr(self, "deps", None) is not None and stand.get("stijl") in self.stijlen:
+            self.deps.update(taskbar_style=stand["stijl"])
         if "below_pinned" in self.kaarten:
             default = bi.START_MENU_CHOICES["below_pinned"][0]
             self.toon_start_weergave(stand.get("below_pinned", default) == "all")
@@ -403,6 +415,8 @@ class TaakbalkPagina(Schakelaars, Blad):
         self.deps.refresh()
 
     def kies(self, sleutel: str, waarde: str) -> None:
+        if sleutel == "stijl":
+            self.deps.update(taskbar_style=waarde)   # Clock and quick menu only works with the dock
         def klaar(ok) -> None:
             if ok:
                 self.melding.toon(t("Klaar.", "Done."), "goed")

@@ -29,6 +29,10 @@
 //                both open Start, ready to type.
 //   namen, groeperen   go to the task list (window titles next to the icons; one button per window).
 //   grootte, uitlijning   the height of the bar, and Start with the apps in the middle or on the left.
+//   tray         dock only: corner (the default: the quick menu and clock as a small piece in the corner) or with-apps
+//                (one piece: Start, the apps, a thin line, then the tray, quick menu and clock; centred together).
+//                The quick menu, the calendar and the notification centre then open above the end of that piece
+//                (Shell.qml trayEind), not in the corner.
 import QtQuick
 import QtQuick.Window
 
@@ -47,6 +51,9 @@ LaagVenster {
     readonly property var stijl: r.taakbalkStijl
     readonly property bool vast: stijl.stijl === "vast"
     readonly property bool dock: stijl.stijl === "dock"
+    // A dock with the tray next to the apps (Settings > Taskbar > Clock and quick menu): one piece, centred as a whole.
+    readonly property bool trayBijApps: dock && stijl.tray === "with-apps"
+    readonly property int trayAfstand: 13          // between the apps and the tray: room with a thin line in the middle
     readonly property bool boven: r.paneelBoven
     readonly property int marge: r.paneelMarge
     readonly property int balkHoogte: r.paneelHoogte
@@ -92,6 +99,8 @@ LaagVenster {
             return [Qt.rect(0, balkY, width, balkHoogte)]
         if (!dock)
             return [Qt.rect(marge, balkY, width - 2 * marge, balkHoogte)]
+        if (trayBijApps)
+            return [Qt.rect(links.x - dockRand, balkY, rechts.x + rechts.width - links.x + 2 * dockRand, balkHoogte)]
         const eind = width - marge
         return [Qt.rect(links.x - dockRand, balkY, links.width + 2 * dockRand, balkHoogte),
                 Qt.rect(rechts.x - dockRand, balkY, eind - rechts.x + dockRand, balkHoogte)]
@@ -199,6 +208,7 @@ LaagVenster {
     onHeightChanged: geefDoor()
     Component.onCompleted: {
         geefDoor()
+        r.zetTrayEind(screen, trayEind)
         if (!tonen)
             wegKlok.restart()
         // After LaagVenster showed the bar (the order of the two onCompleted handlers is not fixed).
@@ -224,6 +234,11 @@ LaagVenster {
 
     // x (vanaf links van het scherm) van een plek op de taakbalk: voor menu's.
     function plekVan(item, x) { return item.mapToItem(null, x, 0).x }
+    // Where the tray ends on this screen when it sits next to the apps: the quick menu, the calendar and the notification
+    // centre open with their right edge there (Shell.qml trayEind). -1: in the corner, as usual.
+    readonly property int trayEind: trayBijApps ? rechts.x + rechts.width : -1
+    onTrayEindChanged: r.zetTrayEind(screen, trayEind)
+    onScreenChanged: r.zetTrayEind(screen, trayEind)
     // y for an app's own tray menu: just above the bar, or just below a bar at the top.
     function vakY() { return boven ? r.paneelRuimte : (screen ? screen.height : 800) - r.paneelRuimte }
     // De uitleg bij een knop die je aanwijst (boven de taakbalk, in het midden van de knop).
@@ -329,7 +344,11 @@ LaagVenster {
                 // the bar (a floating bar or a dock starts a margin from the edge).
                 readonly property int begin: paneel.vast ? 8 : paneel.marge + (paneel.dock ? paneel.dockRand : 8)
                 // Where it must end: before the buttons on the right.
-                readonly property int eind: rechts.x - (paneel.dock ? 2 * paneel.dockRand + 8 : 8)
+                readonly property int eind: paneel.trayBijApps
+                    ? paneel.width - paneel.marge - paneel.dockRand - paneel.trayAfstand - rechts.width
+                    : rechts.x - (paneel.dock ? 2 * paneel.dockRand + 8 : 8)
+                // With the tray next to the apps, Start, the apps and the tray are centred together.
+                readonly property int samenBreed: width + (paneel.trayBijApps ? paneel.trayAfstand + rechts.width : 0)
                 // Start and the search in front of the apps; the apps get the rest of the room (Takenlijst maxWidth:
                 // narrower buttons first, then "more apps").
                 readonly property int voorTaken: startKnop.width + spacing
@@ -337,7 +356,7 @@ LaagVenster {
                 readonly property int takenRuimte: Math.max(0, eind - begin - voorTaken)
                 // Centred on the screen (exactly, like the design's equal side columns); only pushed left when it would
                 // run into the buttons on the right.
-                x: paneel.midden ? Math.max(begin, Math.min(Math.round((paneel.width - width) / 2), eind - width))
+                x: paneel.midden ? Math.max(begin, Math.min(Math.round((paneel.width - samenBreed) / 2), eind - width))
                                  : begin
                 y: paneel.balkY + Math.round((paneel.balkHoogte - height) / 2)
                 spacing: 4
@@ -482,12 +501,24 @@ LaagVenster {
                 }
             }
 
+            // The thin line between the apps and the tray when they share one piece of the dock.
+            Rectangle {
+                objectName: "trayLijn"
+                visible: paneel.trayBijApps
+                width: 1
+                height: Math.round(paneel.balkHoogte * 0.5)
+                x: links.x + links.width + Math.floor(paneel.trayAfstand / 2)
+                y: paneel.balkY + Math.round((paneel.balkHoogte - height) / 2)
+                color: paneel.randKleur
+            }
+
             // ------------------------------------------------------------------------- rechts
             Row {
                 id: rechts
                 objectName: "rechts"
-                // At the right end of the bar (a dock: its own small piece in the corner).
-                x: paneel.width - width - (paneel.vast ? 0 : paneel.marge + (paneel.dock ? paneel.dockRand : 4))
+                // At the right end of the bar (a dock: its own small piece in the corner, or right after the apps).
+                x: paneel.trayBijApps ? links.x + links.width + paneel.trayAfstand
+                   : paneel.width - width - (paneel.vast ? 0 : paneel.marge + (paneel.dock ? paneel.dockRand : 4))
                 y: paneel.balkY
                 height: paneel.balkHoogte
                 spacing: 4

@@ -246,6 +246,13 @@ def all_apps(on: bool) -> str:
     return "taakbalk"
 
 
+def tray_dock(on: bool) -> str:
+    p = page("taakbalk")
+    p.stijlen["vast" if on else "dock"].click()
+    settle()
+    return "taakbalk"
+
+
 def key_repeat(on: bool) -> str:
     set_switch(page("toetsenbord").herhalen, not on)
     return "toetsenbord"
@@ -411,6 +418,7 @@ SCENARIOS = {
     "appearance-true-black-contrast": contrast_theme,
     "taskbar-background-true-black": taskbar_background,
     "taskbar-all-apps-view": all_apps,
+    "taskbar-tray-dock": tray_dock,
     "lighting-off": lighting_off,
     "lighting-colour-accent": lighting_accent,
     "lighting-colour-effect": lighting_effect,

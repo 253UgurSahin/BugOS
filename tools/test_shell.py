@@ -1461,7 +1461,7 @@ breed = paneel.width()
 taakbalk()
 klopt(waarde("taakbalkStijl") == {"stijl": "vast", "plek": "bottom", "grootte": "normaal", "uitlijning": "midden",
                                   "verbergen": "none", "namen": "icoon", "zoeken": "uit", "achtergrond": "translucent",
-                                  "klok": "tijd-datum", "groeperen": "samen", "schermen": "elk"},
+                                  "klok": "tijd-datum", "groeperen": "samen", "schermen": "elk", "tray": "corner"},
       f"taskbar: without a choice the bar is fixed at the bottom, never hides, no search on it ({waarde('taakbalkStijl')})")
 klopt(paneel.height() == 56 and laatste(schil.ruimtes) == ("paneel", 56) and laatste(schil.invoeren) == ("paneel", [])
       and p_("vlakken") is not None and len(p_("vlakken")) == 1,
@@ -1572,6 +1572,37 @@ taakbalk(stijl="dock", uitlijning="links")
 wacht(300)
 _v = p_("vlakken")
 klopt(abs(_v[0].x() - 8) < 0.5, f"dock on the left: it starts a margin from the edge ({_v[0].x()})")
+# Settings > Taskbar > Clock and quick menu: With your apps. One piece of the dock (Start, the apps, a line, the tray,
+# the quick menu and the clock), centred as a whole; the quick menu and the calendar open above its end, not in the
+# corner (layer kind "bij", left edge vanLinks).
+taakbalk(stijl="dock", tray="with-apps")
+wacht(300)
+_v = p_("vlakken")
+_eind = p_("trayEind")
+klopt(len(_v) == 1 and abs(_v[0].x() + _v[0].width() / 2 - breed / 2) <= 1 and _v[0].width() < breed / 2
+      and paneel.findChild(QObject, "trayLijn").property("visible") is True
+      and abs(_v[0].x() + _v[0].width() - 6 - _eind) <= 1 and root.property("trayEind") == _eind
+      and len(laatste(schil.invoeren)[1]) == 1,
+      f"dock with the clock next to the apps: one centred piece that ends with the tray ({[(r.x(), r.width()) for r in _v]}, "
+      f"{_eind})")
+for _wat, _v_naam in (("snel", "snelVenster"), ("kalender", "kalenderVenster")):
+    roep(root, "toon", _wat, None)
+    wacht(50)
+    _w = venster(_v_naam)
+    klopt(_w.property("soort") == "bij" and _w.property("vanLinks") == max(8, _eind - _w.width()),
+          f"dock with the clock next to the apps: {_wat} opens with its right edge at the end of the tray "
+          f"({_w.property('soort')}, {_w.property('vanLinks')}, {_eind - _w.width()})")
+    roep(root, "sluitAlles")
+taakbalk(stijl="dock", tray="with-apps", uitlijning="links")
+wacht(300)
+_v = p_("vlakken")
+klopt(len(_v) == 1 and abs(_v[0].x() - 8) < 0.5, f"dock on the left with the clock next to the apps: one piece from the "
+      f"left margin ({_v[0].x()})")
+taakbalk(stijl="vast", tray="with-apps")
+wacht(300)
+klopt(len(p_("vlakken")) == 1 and p_("trayEind") == -1 and root.property("trayMenuSoort") == "rechts"
+      and paneel.findChild(QObject, "trayLijn").property("visible") is False,
+      "a fixed bar ignores Clock and quick menu: the clock stays at the end, the menus in the corner")
 # Moving a floating bar or a dock to the top re-anchors its window (schil.laag sets the zone to the window's height,
 # shadow included: 80); the bar must send its real room (64) again after that, though nothing else changed.
 for _stijl in ("zwevend", "dock"):
