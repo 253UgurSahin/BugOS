@@ -646,11 +646,15 @@ w.activateWindow()
 QTest.qWaitForWindowActive(w, 2000)
 _rijen = {w.lijst.sleutel(i): i for i in range(w.lijst.count())}
 # Step 10 design: the sidebar is Explore, Games, Windows programs, Android apps, AI apps, Microsoft 365, My apps.
-# Drivers (2026-12) comes after Microsoft 365; Google (2026-12) right after Microsoft 365.
+# Drivers (2026-12) comes after Microsoft 365; Google (2026-12) right after Microsoft 365; Developer tools (2026-12)
+# after Google.
 klopt([w.lijst.sleutel(i) for i in range(w.lijst.count()) if not w.lijst.item(i).isHidden()]
-      == ["aanbevolen", "gamen", "_windows", "_android", "ai", "_m365", "_google", "_drivers", "_mijn"]
-      and w.lijst.item(_rijen["ai"]).text() == "AI-apps",
-      "Store: the sidebar follows the step 10 design, with 'AI-apps', and 'Google' right after Microsoft 365")
+      == ["aanbevolen", "gamen", "_windows", "_android", "ai", "_m365", "_google", "programmeren", "_drivers", "_mijn"]
+      and w.lijst.item(_rijen["ai"]).text() == "AI-apps"
+      and w.lijst.item(_rijen["programmeren"]).text() == "Ontwikkelaarstools"
+      and [w.lijst.sleutel(i) for i in range(w.lijst.count())].count("programmeren") == 1,
+      "Store: the sidebar follows the step 10 design, with 'AI-apps', 'Google' right after Microsoft 365, and the "
+      "'Ontwikkelaarstools' tab after Google (one row, also reached from its tile on Explore)")
 
 
 def web_rijen() -> list:

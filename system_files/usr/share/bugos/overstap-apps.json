@@ -95,7 +95,7 @@
         {"windows": "^(Windows Terminal|PowerShell \\d|Cmder|ConEmu|MobaXterm|Tabby|Hyper \\d)", "soort": "ingebouwd", "naam": "Terminal",
          "nl": "Niet nodig: Terminal zit al in BugOS, met tabbladen, zoeken en kopiëren/plakken met Ctrl+C en Ctrl+V.",
          "en": "Not needed: Terminal is already in BugOS, with tabs, search and copy/paste with Ctrl+C and Ctrl+V."},
-        {"windows": "^Git$|^Git version|^Python \\d|^PuTTY|^OpenSSH", "soort": "ingebouwd", "naam": "BugOS",
+        {"windows": "^Git$|^Git version|^Git LFS|^Python \\d|^Node\\.js|^GitHub CLI|^CMake|^PuTTY|^OpenSSH", "soort": "ingebouwd", "naam": "BugOS",
          "nl": "Zit al in BugOS (in de terminal).", "en": "Already in BugOS (in the terminal)."},
         {"windows": "^Docker Desktop", "soort": "winkel", "id": "io.podman_desktop.PodmanDesktop", "naam": "Podman Desktop",
          "nl": "BugOS heeft Podman, dat werkt net als docker. Podman Desktop is het venster erbij.",

@@ -335,6 +335,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_store_direct.py
       - name: Test the Store's install sources offline (every catalogue is read, entries are valid, the release check classifies answers)
         run: python3 tools/test_store_sources.py
+      - name: Test the developer tools (VS Code terminal on the host, packages, npm prefix, the Store's Developer tools tab; with fake flatpak)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_dev_tools.py
       # Release check against the real services: every Flathub id exists and is not end-of-life, every direct app
       # resolves (apt/rpm-md signatures, JSON API, GitHub asset with digest) and its download answers, every Windows
       # program has its installer. Warn only: a network hiccup must not stop the build, but a broken source is visible.

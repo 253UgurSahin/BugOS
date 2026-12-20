@@ -4110,6 +4110,7 @@
   "{} is installed. You can find it in the start menu.": "",
   "{} is not (or no longer) available from Flathub.": "",
   "{} is opening. If Android was not running yet, that takes a moment (about half a minute).": "",
+  "{} is part of BugOS itself and is updated with BugOS; it cannot be removed separately.": "",
   "{} is queued for repair.": "",
   "{} is repaired.": "",
   "{} is up to date, and so are the drivers.": "",

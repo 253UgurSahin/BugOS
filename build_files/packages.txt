@@ -66,6 +66,24 @@ fprintd-pam
 podman-docker
 distrobox
 git
+# Developer tools out of the box (the Store's 'Developer tools' tab shows them as part of BugOS). VS Code and VSCodium
+# (Flathub) reach them through a host shell in their terminal (bugos_vscode_host). Language toolchains such as Go,
+# Rust or .NET stay per user (rustup and the like), or in a Distrobox.
+# Node.js 24 (the current LTS). In Fedora 44 the name 'nodejs' is Node.js 22; the -bin packages put node and npm on
+# PATH (/usr/bin/node, /usr/bin/npm).
+nodejs24
+nodejs24-bin
+nodejs24-npm
+nodejs24-npm-bin
+python3-pip
+# C and C++: compilers, make and CMake (also what npm and pip need to build native modules).
+gcc
+gcc-c++
+make
+cmake
+# GitHub CLI (gh) and Git LFS (large files in a Git repository).
+gh
+git-lfs
 
 # --- Eigen BugOS-programma's hebben dit nodig ---
 jq

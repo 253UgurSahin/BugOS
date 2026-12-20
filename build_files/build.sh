@@ -584,6 +584,9 @@ systemctl --global enable bugos-console-login.service bugos-console-desktop.serv
 # Add my other games to Steam: bring Steam's non-Steam shortcuts up to date at sign-in, and start the games the Steam
 # Flatpak asks for (both do nothing while the switch in Settings > Console mode is off).
 systemctl --global enable bugos-steam-shortcuts.service bugos-steam-games.path
+# Developer tools: the integrated terminal of VS Code or VSCodium (Flatpak) opens a host shell, where git, node,
+# python3, gcc and gh are. Once per account, for an app that is already installed (the Store does it at install).
+systemctl --global enable bugos-vscode-host.service
 # Phone Link and Nearby sharing: KDE Connect's daemon (kdeconnectd) with BugOS's agent, only while one of them is on
 # (the unit's condition, ~/.config/bugos/phone-link.on; Settings writes it). style.sh routes KDE Connect's D-Bus
 # activation through this unit, so nothing else can start the daemon while both are off.

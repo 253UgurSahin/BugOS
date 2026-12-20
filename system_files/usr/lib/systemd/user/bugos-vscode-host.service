@@ -1,0 +1,14 @@
+# VS Code and VSCodium (Flatpak) with the developer tools of BugOS: at sign-in, once per account, the integrated
+# terminal of an installed one opens a shell on the host (bugos_vscode_host). Only missing settings are added. The
+# Store does the same right after it installs one of them.
+[Unit]
+Description=Set up the VS Code terminal for the developer tools
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/bugos-vscode-host login
+
+[Install]
+WantedBy=graphical-session.target

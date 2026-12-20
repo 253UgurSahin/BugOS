@@ -41,6 +41,7 @@ from bugos_settings_onderdelen import Doorloop, op_achtergrond  # noqa: E402
 import bugos_alle_apps as alle  # noqa: E402
 import bugos_games_compat as games_compat  # noqa: E402
 import bugos_store_direct as direct  # noqa: E402
+import bugos_vscode_host as vscode_host  # noqa: E402
 import bugos_store_request as store_request  # noqa: E402
 from bugos_ui import px  # noqa: E402
 from PySide6.QtCore import QEvent, QPointF, QProcess, QProcessEnvironment, QRectF, QSize, Qt, QTimer  # noqa: E402
@@ -2137,13 +2138,18 @@ class AppPagina(QWidget):
                                    "BugOS has not tested this app. It comes from Flathub, the big app shop for Linux. "
                                    "Only install it if you trust the maker."), "let_op")
             self.lay.addWidget(self.veilig)
-        elif soort == "bugos" and direct.is_builtin(pick):
+        elif soort == "bugos" and direct.is_builtin(pick) and pick["builtin"].get("command") == "java":
             self.veilig = Banner(t("Java zit in BugOS zelf en wordt bijgewerkt met BugOS; het kan niet los verwijderd "
                                    "worden. Een .jar-programma (zoals een Minecraft-launcher) start je met een "
                                    "dubbelklik.",
                                    "Java is part of BugOS itself and is updated with BugOS; it cannot be removed "
                                    "separately. Start a .jar program (like a Minecraft launcher) with a "
                                    "double-click."), "goed")
+            self.lay.addWidget(self.veilig)
+        elif soort == "bugos" and direct.is_builtin(pick):
+            self.veilig = Banner(t("{} zit in BugOS zelf en wordt bijgewerkt met BugOS; het kan niet los verwijderd "
+                                   "worden.", "{} is part of BugOS itself and is updated with BugOS; it cannot be "
+                                   "removed separately.").format(app_naam(pick)), "goed")
             self.lay.addWidget(self.veilig)
         elif soort == "bugos" and direct.is_direct(pick):
             self.veilig = Banner(t("Gedownload van {} (niet van Flathub): de Winkel haalt hem rechtstreeks bij de maker "
@@ -2171,10 +2177,12 @@ class AppPagina(QWidget):
         self.grootte_rij: QWidget | None = None
         if entry is not None:
             self.maak_feiten(entry)
-        elif pick is not None and direct.is_direct(pick) and isinstance(pick["direct"].get("about"), dict):
+        elif pick is not None and (direct.is_direct(pick) or direct.is_builtin(pick)) \
+                and isinstance((pick.get("direct") or pick.get("builtin")).get("about"), dict):
             over = Kaart(marge=20, ruimte=8)
             over.lay.addWidget(label(t("Over deze app", "About this app"), "kop3"))
-            over.lay.addWidget(label(pick["direct"]["about"].get("nl" if TAAL == "nl" else "en", "")))
+            over.lay.addWidget(label((pick.get("direct") or pick.get("builtin"))["about"].get(
+                "nl" if TAAL == "nl" else "en", "")))
             self.lay.addWidget(over)
         # Java: which version is built in, other versions per user, and which one starts a .jar (JavaDeel).
         self.java: JavaDeel | None = None
@@ -3117,6 +3125,8 @@ class Winkel(Venster):
         self.lijst.voeg_toe("lijn:document", "Microsoft 365", "_m365")
         # Google (the owner, 2026-12): Gmail, Drive, Docs, YouTube ... as web apps, and Chrome and Earth Pro.
         self.lijst.voeg_toe("lijn:wereld", "Google", "_google")
+        # Developer tools (the owner, 2026-12): its own tab, like Games; also a tile on Explore.
+        onderwerp("programmeren")
         self.lijst.voeg_toe("lijn:videokaart", t("Stuurprogramma's", "Drivers"), "_drivers")
         # 'Mijn apps' altijd: alle apps op de computer (2026-11, wens van de eigenaar): de Flatpaks, wat je verder
         # installeerde (AppImage, Windows, Android, Microsoft 365) en wat bij BugOS hoort (zonder Verwijderen).
@@ -3126,7 +3136,7 @@ class Winkel(Venster):
         self.tegel_soorten = sorted((c for c in self.cat["categorieen"] if c["id"] not in ("aanbevolen", "ai")),
                                     key=lambda c: voorop.index(c["id"]) if c["id"] in voorop else len(voorop))
         for c in self.tegel_soorten:
-            if c["id"] != "gamen":
+            if c["id"] not in ("gamen", "programmeren"):
                 self.lijst.voeg_toe(c["icoon"], c["nl" if TAAL == "nl" else "en"], c["id"]).setHidden(True)
         # The Downloads list of the install queue: hidden in the list, reached through the button at the bottom of
         # the sidebar ('Installing 2 apps'), like the subject tiles reach their hidden rows.
@@ -4078,6 +4088,9 @@ class Winkel(Venster):
             self.pagina_ai()
         else:
             apps = [a for a in self.cat["apps"] if cat_id in a["cat"]]
+            # A subject's 'first' list (store.json) leads its page in that order; the rest follow in catalogue order.
+            first = next((c.get("first", []) for c in self.cat["categorieen"] if c["id"] == cat_id), [])
+            apps.sort(key=lambda a: first.index(a["id"]) if a["id"] in first else len(first))
             if cat_id == "gamen":
                 # Games: the launchers and games first, then a 'Mods' group (mod-managers), like a store section.
                 mods = [a for a in apps if "mods" in a["cat"]]
@@ -5318,6 +5331,8 @@ class Winkel(Venster):
         gelukt = code == 0 or (gestopt and app_id in self.flatpaks)   # stopped too late: it is in, and works
         if gelukt:
             self.mijn_apps_erbij()
+            # VS Code or VSCodium: its terminal opens a host shell, with BugOS's developer tools (bugos_vscode_host).
+            vscode_host.store_installed(app_id)
             self.meld(t(f"{naam} is geïnstalleerd. Je vindt het in het startmenu.",
                         f"{naam} is installed. You can find it in the start menu."), "goed", app_id)
         elif gestopt:

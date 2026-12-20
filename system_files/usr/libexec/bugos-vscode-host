@@ -1,0 +1,32 @@
+#!/usr/bin/python3
+"""bugos-vscode-host - the integrated terminal of VS Code and VSCodium (Flatpak) opens a shell on the host, where the
+developer tools of BugOS are.
+
+  bugos-vscode-host login        at sign-in (bugos-vscode-host.service): once per account, for each installed app
+  bugos-vscode-host app <id>     set it up for this app now (com.visualstudio.code or com.vscodium.codium)
+
+Only missing keys are added to the app's settings.json; a file that is not plain JSON is left alone. What and why:
+bugos_vscode_host. Everything goes to the journal: journalctl -t bugos-vscode-host.
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_vscode_host as vh  # noqa: E402
+
+
+def main(argv: list[str]) -> int:
+    if argv[:1] == ["login"]:
+        vh.login()
+        return 0
+    if len(argv) == 2 and argv[0] == "app" and argv[1] in vh.APPS:
+        return 0 if vh.store_installed(argv[1]) != "error" else 1
+    print(__doc__.strip(), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

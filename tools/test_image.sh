@@ -137,6 +137,13 @@ klopt '[ ! -e /usr/lib/systemd/user/grub-boot-success.timer ] || [ "$(systemctl 
     "service: grub-boot-success.timer is enabled for every user"
 klopt 'command -v grub2-editenv >/dev/null' "start-up menu: grub2-editenv is in the image"
 klopt 'command -v secret-tool >/dev/null' "Windows apps: secret-tool is in the image (the Windows password goes to KWallet)"
+# Developer tools (packages.txt, the Store's 'Developer tools' tab): each command really on PATH, Node.js at least 24.
+klopt '(for c in git node npm python3 pip3 gcc g++ make cmake gh git-lfs; do command -v $c >/dev/null || exit 1; done)' \
+    "developer tools: git, node, npm, python3, pip3, gcc, g++, make, cmake, gh and git-lfs are in the image"
+klopt '[ "$(node -p "process.versions.node.split(\".\")[0]" 2>/dev/null)" -ge 24 ] 2>/dev/null' \
+    "developer tools: Node.js is the LTS from packages.txt (24 or newer)"
+klopt '[ -x /usr/libexec/bugos-vscode-host ] && [ "$(systemctl --global is-enabled bugos-vscode-host.service 2>/dev/null)" = enabled ]' \
+    "developer tools: bugos-vscode-host.service (VS Code terminal on the host) is on for every user"
 # Het inlogscherm: het BugOS-inlogscherm (SDDM met het thema 'bugos') is de standaard, Plasma Login de reserve
 # (bugos-inlogscherm, docs/STANDALONE.md).
 if [ -x /usr/bin/sddm ]; then

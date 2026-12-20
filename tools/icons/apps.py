@@ -576,6 +576,16 @@ DIRECT = {
     "bugos-direct-java": web_tegel("#C0504D", "#8E2F2C", "J"),
     # r2modman (Thunderstore mod manager): blue, R2.
     "bugos-direct-r2modman": web_tegel("#3B7DD8", "#24569C", "R2", grootte=19),
+    # Developer tools built into BugOS (the Store's 'Developer tools' tab). Git: orange, Git.
+    "bugos-direct-git": web_tegel("#E8663D", "#B8441F", "Git", grootte=17),
+    # Node.js: green, JS.
+    "bugos-direct-node": web_tegel("#5FA04E", "#3B7A2E", "JS", grootte=19),
+    # Python: blue, Py.
+    "bugos-direct-python": web_tegel("#3E7CB8", "#25568A", "Py", grootte=19),
+    # C/C++ build tools: violet, C++.
+    "bugos-direct-cpp": web_tegel("#7A62C9", "#523D9E", "C++", grootte=15),
+    # GitHub CLI: graphite, gh.
+    "bugos-direct-gh": web_tegel("#4A5260", "#2B313B", "gh", grootte=21),
 }
 
 # Bij de andere eigen tegels: maak() hierboven schrijft alles uit EIGEN. (Hier toegevoegd in plaats van in EIGEN
