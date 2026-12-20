@@ -17,7 +17,7 @@ from bugos_titlebar import BarButton, TitleLabel, TitleSearch
 from bugos_files_navigeren import TitleCrumb
 from bugos_drives import Schijf, mooie_maat
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, eigen_ruimte, schijf_van, thuis, vrije_ruimte, zit_in
-from bugos_files_drive import drive_icons
+from bugos_files_drive import DRIVE, drive_icons, is_drive_level
 from bugos_files_acties import Klus
 from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden, teken_map
 from bugos_files_onderdelen import RechtsKlik, ZijbalkTekenaar, stijl
@@ -135,6 +135,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         self.last_job = None   # the last move or copy, for Undo (bugos_files_move)
         self.in_computer = False                 # de pagina 'Deze computer' staat open
         self.in_drive = False                    # the System drive level (Users, Programs, System) is open
+        self.drive_level = DRIVE                 # which: System drive, or a level of Programs (bugos_files_programs)
+        self.drive_apps = {}                     # tile path -> the app behind it (Store apps, System apps)
         self.lijst_schijven: list[Schijf] = []   # USB-sticks en andere schijven
         self.bezig: set[str] = set()             # schijven die nu open of dicht gaan
         self.ruimte: dict[str, int] | None = None  # hoe groot Afbeeldingen, Video's, ... zijn (geteld)
@@ -462,6 +464,9 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
                 soort = "bak"
                 ic, kop, sub = "prullenbak", t("De prullenbak is leeg", "The trash is empty"), \
                     t("Wat je weggooit, komt eerst hier. Je kunt het terugzetten.", "What you delete comes here first. You can restore it.")
+            elif self.in_drive:
+                soort = "drive"   # a level of Programs with nothing in it: no folder to drop in or make things in
+                ic, kop, sub = "map", t("Deze map is leeg", "This folder is empty"), ""
             elif self.sorteer.zoek:
                 soort = "zoek"
                 ic, kop, sub = "zoek", t("Niks gevonden", "Nothing found"), \
@@ -469,10 +474,11 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
             else:
                 ic, kop, sub = "map", t("Deze map is leeg", "This folder is empty"), \
                     t("Sleep er iets naartoe, of maak een nieuwe map.", "Drag something here, or make a new folder.")
-            self.leeg_beeld.setPixmap(leeg_plaatje(ic, soort == "map", self.devicePixelRatioF()))
+            self.leeg_beeld.setPixmap(leeg_plaatje(ic, soort in ("map", "drive"), self.devicePixelRatioF()))
             self.leeg_nieuw.setVisible(soort == "map" and os.access(self.huidig, os.W_OK))
             self.leeg_kop.setText(kop)
             self.leeg_sub.setText(sub)
+            self.leeg_sub.setVisible(bool(sub))
             self.stapel.setCurrentWidget(self.leeg)
         else:
             self.stapel.setCurrentWidget(self.weergave())
@@ -611,7 +617,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
             self.open_prullenbak(geschiedenis=False)
             return
         if self.in_drive:
-            self.open_drive(geschiedenis=False)
+            self.open_drive(geschiedenis=False, level=self.drive_level)
             return
         self.voorbeelden.vergeet()
         self.ga_naar(self.huidig, geschiedenis=False)
@@ -746,6 +752,13 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
             self.melding.toon(t("Zet het eerst terug om het te openen.", "Restore it first to open it."))
             return
         for pad in paden[:10]:
+            if is_drive_level(pad):   # Programs and its levels (bugos_files_programs)
+                self.ga_naar(pad)
+                return
+            app = self.drive_app(pad)
+            if app is not None:   # an app of Store apps or System apps: its real folder
+                self.open_location(app)
+                return
             if pad.is_dir():
                 self.ga_naar(pad)
                 return

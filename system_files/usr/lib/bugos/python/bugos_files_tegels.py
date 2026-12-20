@@ -16,12 +16,14 @@ import bugos_ui
 from bugos_drives import mooie_maat
 from bugos_ui import K, lijn_pixmap, px, t, zoeksleutel
 from bugos_files_plekken import AFBEELDING, ODF, PAD_ROL, SOORTEN, plek_namen, systeem_map, thuis, toon_naam
+from bugos_files_drive import system_locked, system_note
+from bugos_files_programs import APP_ICON_ROL, TEKEN_ROL
 from PySide6.QtCore import (
     QCollator, QLocale, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool, QTimer, QUrl,
     Signal,
 )
 from PySide6.QtGui import (
-    QColor, QFont, QFontMetrics, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+    QColor, QFont, QFontMetrics, QIcon, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
 )
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate
 
@@ -317,6 +319,43 @@ def teken_map(p: QPainter, r: QRectF, teken: str = "") -> None:
         p.drawPixmap(QRectF(voor_r.center().x() - m / 2, voor_r.center().y() - m / 2 + h * 0.02, m, m), pm, QRectF())
 
 
+def teken_slot(p: QPainter, folder: QRectF) -> None:
+    """A small lock on the bottom right of a folder you can not change (System: usr, etc, ...), drawn like the line
+    icons: a round badge on the surface colour with a thin edge, the lock in the second text colour."""
+    d = max(9.0, folder.height() * 0.46)
+    badge = QRectF(folder.right() - d * 0.8, folder.bottom() - d * 0.8, d, d)
+    p.save()
+    p.setPen(QPen(QColor(K["rand_sterk"]), 1))
+    p.setBrush(QColor(K["vlak"]))
+    p.drawEllipse(badge)
+    m = d * 0.66
+    dpr = p.device().devicePixelRatioF() if p.device() else 1.0
+    pm = lijn_pixmap("slot", QColor(K["tekst2"]), max(8, int(m * dpr)), 2.2)
+    p.drawPixmap(QRectF(badge.center().x() - m / 2, badge.center().y() - m / 2, m, m), pm, QRectF(pm.rect()))
+    p.restore()
+
+
+def teken_app(p: QPainter, r: QRectF, icoon: QIcon) -> None:
+    """An app's own icon in the square r (Programs > Store apps, System apps); without one, the apps line icon on a
+    soft tile."""
+    dpr = p.device().devicePixelRatioF() if p.device() else 1.0
+    if icoon is not None and not icoon.isNull():
+        pm = icoon.pixmap(QSize(int(r.width() * dpr), int(r.height() * dpr)))
+        if not pm.isNull():
+            maat = pm.size().scaled(QSize(int(r.width() * dpr), int(r.height() * dpr)),
+                                    Qt.AspectRatioMode.KeepAspectRatio)
+            doel = QRectF(0, 0, maat.width() / dpr, maat.height() / dpr)
+            doel.moveCenter(r.center())
+            p.drawPixmap(doel, pm, QRectF(pm.rect()))
+            return
+    vak = QPainterPath()
+    vak.addRoundedRect(r, r.width() * 0.22, r.width() * 0.22)
+    p.fillPath(vak, QColor(K["accent_zacht"]))
+    m = r.width() * 0.5
+    pm = lijn_pixmap("apps", QColor(K["accent"]), max(8, int(m * dpr)), 2.0)
+    p.drawPixmap(QRectF(r.center().x() - m / 2, r.center().y() - m / 2, m, m), pm, QRectF(pm.rect()))
+
+
 def teken_papier(p: QPainter, r: QRectF, ext: str) -> None:
     """Een papiertje met een gekleurd labeltje (PDF, DOCX, ...)."""
     kleur, soort = SOORTEN.get(ext, ("#8A8F9A", "tekst"))
@@ -483,13 +522,22 @@ class TegelTekenaar(QStyledItemDelegate):
             vak = QPainterPath()
             vak.addRoundedRect(r, 10, 10)
             p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
-        is_map = os.path.isdir(pad)
+        app_icoon = index.data(APP_ICON_ROL)
+        is_app = isinstance(app_icoon, QIcon)
+        # A level of Programs (bugos_files_programs) is no folder on disk, but it is one on screen.
+        is_map = not is_app and (pad.startswith("::") or os.path.isdir(pad))
         rand = self._rand(z)
         plek = QRectF(r.left() + rand, r.top() + 10, r.width() - 2 * rand, self.BEELD_HOOGTE * z)
-        if is_map:
+        if is_app:
+            vak = QRectF(0, 0, 60 * z, 60 * z)
+            vak.moveCenter(plek.center())
+            teken_app(p, vak, app_icoon)
+        elif is_map:
             m = QRectF(0, 0, 84 * z, 66 * z)
             m.moveCenter(plek.center())
-            teken_map(p, m, self.bijzonder.get(pad, ""))
+            teken_map(p, m, index.data(TEKEN_ROL) or self.bijzonder.get(pad, ""))
+            if system_locked(pad):
+                teken_slot(p, m)
         else:
             voorbeeld = self.voorbeelden.pixmap(pad)
             if voorbeeld is not None and not voorbeeld.isNull():
@@ -517,19 +565,31 @@ class TegelTekenaar(QStyledItemDelegate):
                 papier.moveCenter(plek.center())
                 teken_papier(p, papier, Path(pad).suffix.lower().lstrip("."))
         naam = self.namen.get(pad) if is_map else None
+        if is_app:
+            naam = index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name
         naam = naam or toon_naam(index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name, is_map)
+        notitie = system_note(pad) if is_map else ""   # a folder in System: what it is for, under its name
         f = QFont(optie.font)
         f.setPixelSize(px(13))
         if gekozen:
             f.setWeight(QFont.Weight.DemiBold)
         p.setFont(f)
         fm = QFontMetrics(f)
-        regels = twee_regels(fm, naam, int(r.width() - 16))
+        breed = int(r.width() - 16)
+        regels = [fm.elidedText(naam, Qt.TextElideMode.ElideMiddle, breed)] if notitie else twee_regels(fm, naam, breed)
         p.setPen(QColor(K["tekst"]))
         y = plek.bottom() + 10
         for regel in regels:
             p.drawText(QRectF(r.left() + 8, y, r.width() - 16, fm.height()), Qt.AlignmentFlag.AlignHCenter, regel)
             y += fm.height()
+        if notitie:
+            f2 = QFont(optie.font)
+            f2.setPixelSize(px(12))
+            p.setFont(f2)
+            fm2 = QFontMetrics(f2)
+            p.setPen(QColor(K["tekst2"]))
+            p.drawText(QRectF(r.left() + 8, y, r.width() - 16, fm2.height()), Qt.AlignmentFlag.AlignHCenter,
+                       fm2.elidedText(notitie, Qt.TextElideMode.ElideRight, breed))
         p.restore()
 
 
@@ -577,7 +637,9 @@ class Sorteerder(QSortFilterProxyModel):
             if kolom == 1:
                 return "" if bron.isDir(idx) else mooie_maat(bron.size(idx))
             if kolom == 2:
-                return t("Bestandsmap", "File folder") if bron.isDir(idx) else bron.type(idx)
+                if bron.isDir(idx):   # a folder in System says what it is for (usr: Programs and libraries)
+                    return system_note(bron.filePath(idx)) or t("Bestandsmap", "File folder")
+                return bron.type(idx)
             if kolom == 3:
                 tijd = bron.lastModified(idx)
                 if not tijd.isValid():

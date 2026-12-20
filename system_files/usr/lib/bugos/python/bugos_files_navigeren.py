@@ -19,8 +19,9 @@ from bugos_files_onderdelen import EXTRA_ROL
 from bugos_files_plekken import (HERKOMST_ROL, INFO_ROL, PAD_ROL, eigen_ruimte, plek_namen, plekken, schijf_van, thuis,
                                  vastgezet, zet_vast, zit_in)
 from bugos_files_acties import prullenbak_inhoud
-from bugos_files_drive import (DRIVE, beta_chip, drive_crumbs, drive_folders, drive_name, drive_parent, drive_title,
-                               is_drive)
+from bugos_files_drive import (DRIVE, beta_chip, drive_anchor, drive_folders, drive_name, drive_parent, drive_title,
+                               is_drive, is_drive_level)
+import bugos_files_programs as programs
 from PySide6.QtCore import QEvent, QModelIndex, QRectF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QFontMetrics, QPainter, QPen, QStandardItem
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
@@ -32,23 +33,29 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePol
 # het inkorten (U272) en de namen voor de schermlezer (U281) overal hetzelfde werken. Dit stond eerst in bouw_pad zelf;
 # het is precies zo hierheen verhuisd, zonder iets aan het gedrag van Bestanden te veranderen.
 
-def kruimel_delen(huidig: Path, hier, drive: bool = False) -> list[tuple[str, Path]]:
+def kruimel_delen(huidig: Path, hier, drive: bool = False, kort: bool = True) -> list[tuple[str, Path]]:
     """De stukjes van het pad naar 'huidig': (naam, map) van links naar rechts.
 
     Van waar tellen we? Een open schijf ('hier', een bugos_drives.Schijf, of None), anders Thuis als de map daarin
     ligt, anders de hele computer. Meer dan vijf stukjes: de middelste worden één '…' (die opent de map ervoor).
     drive=True (Files): the rest of the system drive starts at 'System drive' and its folder there ('System drive /
-    System / usr', 'System drive / Users'), see bugos_files_drive. The file chooser keeps 'Computer'."""
+    System / usr', 'System drive / Users'), see bugos_files_drive. A place in Programs reads from there, also in Home
+    (a Steam game: 'System drive / Programs / Games / Portal 2'). The file chooser keeps 'Computer'.
+    kort=False: every piece, never '…' (Up uses that: one piece back)."""
     delen: list[tuple[str, Path]] = []
     wortel_naam, wortel = t("Computer", "Computer"), Path("/")
+    doel = None   # where the first piece of the rest goes when it is not the folder itself (a level of Programs)
     if hier:
         wortel_naam, wortel = hier.naam, Path(hier.wortel)
     if wortel == Path("/") and (huidig == thuis() or zit_in(huidig, thuis())):
         wortel_naam, wortel = t("Thuis", "Home"), thuis()
-    if drive and wortel == Path("/"):
-        delen = drive_crumbs(huidig)
-        wortel_naam, wortel = delen.pop()
-    delen.append((wortel_naam, wortel))
+    if drive and not hier:
+        anker = drive_anchor(huidig, programs_only=wortel != Path("/"))
+        if anker is not None:
+            stukken, wortel = anker
+            delen = list(stukken[:-1])
+            wortel_naam, doel = stukken[-1]
+    delen.append((wortel_naam, doel or wortel))
     try:
         rest = huidig.resolve().relative_to(wortel.resolve()).parts
     except ValueError:
@@ -58,7 +65,7 @@ def kruimel_delen(huidig: Path, hier, drive: bool = False) -> list[tuple[str, Pa
     for deel in rest:
         p = p / deel
         delen.append((namen.get(str(p), deel), p))
-    if len(delen) > 5:
+    if kort and len(delen) > 5:
         delen = delen[:1] + [("…", delen[-4][1])] + delen[-3:]
     return delen
 
@@ -288,9 +295,11 @@ def vul_balk_kruimels(lay: QHBoxLayout, delen: list[tuple[str, Path]], ga_naar, 
         if zichtbaar != naam:
             k.setToolTip(platte_tip(naam))
         # A screen reader hears the whole name, also when it is shortened; '…' says which folder it opens (U281).
-        k.setAccessibleName((doel.name or str(doel)) if naam == "…" else naam)   # the root has no name: '/'
+        # The root has no name ('/'); a level of the System drive says its own ('Store apps').
+        verborgen = (drive_name() if is_drive(doel) else programs.level_name(doel)) or doel.name or str(doel)
+        k.setAccessibleName(verborgen if naam == "…" else naam)
         if naam == "…":
-            k.setToolTip(platte_tip(str(doel)))
+            k.setToolTip(platte_tip(verborgen if is_drive_level(doel) else str(doel)))
         k.setProperty("laatste", "true" if laatste else "false")
         k.setProperty("pad", str(doel))   # the folder it opens: Files also drops dragged files there
         k.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -446,8 +455,8 @@ class Navigeren:
 
     # -------------------------------------------------------- navigeren
     def ga_naar(self, pad: Path, geschiedenis: bool = True) -> None:
-        if is_drive(pad):   # the System drive level: not a folder on disk (bugos_files_drive)
-            self.open_drive(geschiedenis)
+        if is_drive_level(pad):   # System drive or a level of Programs: not a folder on disk (bugos_files_drive)
+            self.open_drive(geschiedenis, Path(str(pad)))
             return
         pad = Path(pad)
         try:
@@ -508,25 +517,44 @@ class Navigeren:
         if self.in_prullenbak:
             return Path("::prullenbak")
         if self.in_drive:
-            return DRIVE
+            return self.drive_level
         return Path("::computer") if self.in_computer else self.huidig
 
-    def open_drive(self, geschiedenis: bool = True) -> None:
+    def open_drive(self, geschiedenis: bool = True, level: Path = DRIVE) -> None:
         """The top of the system drive, like C: in Windows: Users, Programs and System (the real root). Only a view
-        in Files: each tile is the real folder behind it (bugos_files_drive). Tiles, like the trash."""
-        if geschiedenis and not self.in_drive:
+        in Files: each tile is the real folder behind it (bugos_files_drive). Tiles, like the trash.
+
+        level: a level of Programs instead (Store apps, System apps, Games, Windows programs; bugos_files_programs),
+        read again on every visit. Apps show their own name and icon; their tile opens the app's real folder."""
+        level = Path(str(level))
+        if not is_drive_level(level):
+            level = DRIVE
+        anders = not self.in_drive or str(self.drive_level) != str(level)
+        if geschiedenis and anders:
             self.terug_lijst.append(self.plek_nu())
             self.vooruit_lijst.clear()
-        if not self.in_drive:
+        if anders:
             self.wis_melding()   # (C-04)
         self.in_prullenbak = self.in_computer = False
         self.in_drive = True
+        self.drive_level = level
         self.drive_model.clear()
-        for f in drive_folders():
+        self.drive_apps = {}
+        if is_drive(level):
+            rijen = [programs.ProgramItem(f.key, f.name, f.path, sign=f.icon) for f in drive_folders()]
+        else:
+            programs.forget()   # the path at the top reads the places again too
+            rijen = programs.level_items(level, fresh=True)
+        for f in rijen:
             it = QStandardItem(f.name)
-            it.setData(str(f.path), PAD_ROL)
+            it.setData(str(f.tile), PAD_ROL)
             it.setData(f.name, Qt.ItemDataRole.AccessibleTextRole)
-            it.setToolTip(platte_tip(str(f.path)))
+            it.setData(f.sign, programs.TEKEN_ROL)
+            if f.is_app:
+                it.setData(programs.app_icon(f), programs.APP_ICON_ROL)
+                self.drive_apps[str(f.tile)] = f
+            if not is_drive_level(f.path):
+                it.setToolTip(platte_tip(str(f.path)))
             it.setEditable(False)
             it.setDragEnabled(False)   # a view of the drive: nothing to drag away from here
             self.drive_model.appendRow(it)
@@ -540,6 +568,25 @@ class Navigeren:
         self.bouw_pad()
         self.markeer_zijbalk()
         self.ververs_staat()
+
+    def drive_app(self, pad) -> "programs.ProgramItem | None":
+        """The app behind this tile of Store apps or System apps (None for a folder)."""
+        if not self.in_drive:
+            return None
+        return getattr(self, "drive_apps", {}).get(str(pad))
+
+    def open_program(self, app) -> None:
+        """'Open app': start it, like the start menu."""
+        if not programs.launch(app):
+            self.melding.toon(t("Deze app openen lukte niet.", "Could not open this app."), "fout")
+
+    def open_location(self, app) -> None:
+        """'Open file location' (and a double-click): the app's real folder; for a system app with its program
+        chosen, like Windows."""
+        self.ga_naar(app.path)
+        if app.select is not None and self.in_folder and self.huidig == app.path:
+            for wacht in (300, 1200):   # the folder may still be loading (/usr/bin is big)
+                QTimer.singleShot(wacht, lambda p=app.select: self.selecteer(p))
 
     def open_prullenbak(self, geschiedenis: bool = True) -> None:
         if geschiedenis and not self.in_prullenbak:
@@ -589,12 +636,18 @@ class Navigeren:
             self.ga_naar(doel, geschiedenis=False)   # a folder, or the System drive level
 
     def omhoog(self) -> None:
-        """Alt+Up: the piece of the path before this one. From the top of System, Users or Programs that is the
-        System drive level; the level itself is the top."""
+        """Alt+Up: the piece of the path before this one, as the path at the top shows it. From the top of System or
+        Users that is the System drive level, from an app's folder its level in Programs (Store apps), from Store
+        apps Programs; System drive itself is the top."""
+        if self.in_drive:
+            if not is_drive(self.drive_level):
+                self.ga_naar(programs.level_parent(self.drive_level))
+            return
         if not self.in_folder:
             return
-        boven = drive_parent(self.huidig)
-        if boven != self.huidig:
+        delen = kruimel_delen(self.huidig, schijf_van(self.huidig, self.lijst_schijven), drive=True, kort=False)
+        boven = delen[-2][1] if len(delen) > 1 else drive_parent(self.huidig)
+        if str(boven) != str(self.huidig):
             self.ga_naar(boven)
 
     def plek_naam(self) -> str:
@@ -621,7 +674,7 @@ class Navigeren:
         if self.in_computer:
             return t("Opslag", "Storage")
         if self.in_drive:
-            return drive_name()
+            return programs.level_name(self.drive_level) or drive_name()
         naam = next((n for _s, n, _i, pad in plekken() if pad == self.huidig), None)
         if naam is None:
             hier = schijf_van(self.huidig, self.lijst_schijven)
@@ -755,12 +808,12 @@ class Navigeren:
         # precies hetzelfde pad bouwt. De breedte onthouden we hier: pad_passend bouwt het pad alleen opnieuw als die
         # verandert.
         self._pad_breedte = self.titlebar.left_zone.width()
-        delen = [(drive_name(), DRIVE)] if self.in_drive else kruimel_delen(toon, hier, drive=True)
+        delen = programs.level_crumbs(self.drive_level) if self.in_drive else kruimel_delen(toon, hier, drive=True)
         ruimte = self.pad_ruimte()
         chip = None
         if self.in_drive:
-            # Beta while the System drive level is new: a pill after its name (only there, so a long path below it
-            # keeps all its room).
+            # Beta while the System drive level is new: a pill after the path on it and on the levels of Programs
+            # (only there, so a long path below them keeps all its room).
             chip = beta_chip()
             ruimte = max(ruimte - chip.sizeHint().width() - px(8), px(40))
         vul_balk_kruimels(self.pad_lay, delen, self.ga_naar, ruimte)

@@ -16,7 +16,8 @@ from pathlib import Path
 
 from bugos_drives import mooie_maat
 from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, plek_namen, toon_naam
-from bugos_files_tegels import Voorbeelden, teken_map, teken_papier
+from bugos_files_drive import system_locked
+from bugos_files_tegels import Voorbeelden, teken_map, teken_papier, teken_slot
 from bugos_ui import K, label, lijn_pixmap, px, schaal_css, t
 from PySide6.QtCore import (
     QLocale,
@@ -235,7 +236,10 @@ class RijTekenaar(QStyledItemDelegate):
         z = self.zoom
         icoon = QRectF(r.left() + 8, r.center().y() - 9 * z, 20 * z, 18 * z)
         if is_map:
-            teken_map(p, QRectF(icoon.left(), icoon.top() + 1.5 * z, 20 * z, 15.5 * z))
+            folder = QRectF(icoon.left(), icoon.top() + 1.5 * z, 20 * z, 15.5 * z)
+            teken_map(p, folder)
+            if system_locked(pad):
+                teken_slot(p, folder)
         else:
             voorbeeld = self.voorbeelden.pixmap(pad) if Path(pad).suffix.lower() in AFBEELDING else None
             if voorbeeld is not None and not voorbeeld.isNull():

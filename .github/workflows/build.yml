@@ -119,6 +119,8 @@ jobs:
 
       - name: Bestanden testen (veilig weggooien, terugzetten, kopiëren)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_files.py
+      - name: "Test Files: Programs on the System drive (Store apps, System apps, Games, Windows programs) and System"
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_files_programs.py
       # De BugOS-bestandskiezer en zijn portal voor apps uit de Winkel, op een eigen D-Bus (dbus-run-session). Met de
       # Python van het systeem (/usr/bin/python3): daar hoort python3-gi (Gio) bij, net als bij de GTK-stap hierboven.
       - name: Bestandskiezer testen (BugOS-kiezer en zijn portal, op een eigen D-Bus)
