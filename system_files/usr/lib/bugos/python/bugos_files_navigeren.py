@@ -21,6 +21,8 @@ from bugos_files_plekken import (HERKOMST_ROL, INFO_ROL, PAD_ROL, eigen_ruimte, 
 from bugos_files_acties import prullenbak_inhoud
 from bugos_files_drive import (DRIVE, beta_chip, drive_crumbs, drive_folders, drive_name, drive_parent, drive_title,
                                is_drive)
+import bugos_files_appdata as appdata
+from bugos_files_appdata import APPDATA, appdata_folder_of, appdata_name, appdata_parent, appdata_title, is_appdata
 from PySide6.QtCore import QEvent, QModelIndex, QRectF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QFontMetrics, QPainter, QPen, QStandardItem
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
@@ -38,7 +40,8 @@ def kruimel_delen(huidig: Path, hier, drive: bool = False) -> list[tuple[str, Pa
     Van waar tellen we? Een open schijf ('hier', een bugos_drives.Schijf, of None), anders Thuis als de map daarin
     ligt, anders de hele computer. Meer dan vijf stukjes: de middelste worden één '…' (die opent de map ervoor).
     drive=True (Files): the rest of the system drive starts at 'System drive' and its folder there ('System drive /
-    System / usr', 'System drive / Users'), see bugos_files_drive. The file chooser keeps 'Computer'."""
+    System / usr', 'System drive / Users'), see bugos_files_drive, and ~/.config reads 'Home / App data / Settings'
+    (bugos_files_appdata). The file chooser keeps 'Computer' and the real names."""
     delen: list[tuple[str, Path]] = []
     wortel_naam, wortel = t("Computer", "Computer"), Path("/")
     if hier:
@@ -48,6 +51,11 @@ def kruimel_delen(huidig: Path, hier, drive: bool = False) -> list[tuple[str, Pa
     if drive and wortel == Path("/"):
         delen = drive_crumbs(huidig)
         wortel_naam, wortel = delen.pop()
+    if drive and wortel == thuis():
+        f = appdata_folder_of(huidig)
+        if f is not None:
+            delen = [(wortel_naam, wortel), (appdata_name(), APPDATA)]
+            wortel_naam, wortel = f.name, f.path
     delen.append((wortel_naam, wortel))
     try:
         rest = huidig.resolve().relative_to(wortel.resolve()).parts
@@ -369,7 +377,7 @@ class Navigeren:
             self.bak_lijst.kies("computer")
             return
         if self.in_drive:
-            self.zijbalk.kies("systeem")
+            self.zijbalk.kies("plek:thuis" if is_appdata(self.level) else "systeem")
             return
         beste, lengte = "", -1
         for sleutel, _n, _i, pad in plekken():
@@ -449,6 +457,9 @@ class Navigeren:
         if is_drive(pad):   # the System drive level: not a folder on disk (bugos_files_drive)
             self.open_drive(geschiedenis)
             return
+        if is_appdata(pad):   # App data in the home folder: not a folder on disk either (bugos_files_appdata)
+            self.open_appdata(geschiedenis)
+            return
         pad = Path(pad)
         try:
             is_map = pad.is_dir()
@@ -508,19 +519,20 @@ class Navigeren:
         if self.in_prullenbak:
             return Path("::prullenbak")
         if self.in_drive:
-            return DRIVE
+            return self.level   # System drive or App data
         return Path("::computer") if self.in_computer else self.huidig
 
     def open_drive(self, geschiedenis: bool = True) -> None:
         """The top of the system drive, like C: in Windows: Users, Programs and System (the real root). Only a view
         in Files: each tile is the real folder behind it (bugos_files_drive). Tiles, like the trash."""
-        if geschiedenis and not self.in_drive:
+        elders = not (self.in_drive and is_drive(self.level))   # not on this level yet (App data is a level too)
+        if geschiedenis and elders:
             self.terug_lijst.append(self.plek_nu())
             self.vooruit_lijst.clear()
-        if not self.in_drive:
+        if elders:
             self.wis_melding()   # (C-04)
         self.in_prullenbak = self.in_computer = False
-        self.in_drive = True
+        self.in_drive, self.level = True, DRIVE
         self.drive_model.clear()
         for f in drive_folders():
             it = QStandardItem(f.name)
@@ -529,6 +541,38 @@ class Navigeren:
             it.setToolTip(platte_tip(str(f.path)))
             it.setEditable(False)
             it.setDragEnabled(False)   # a view of the drive: nothing to drag away from here
+            self.drive_model.appendRow(it)
+        if self.lijst.model() is not self.drive_model:
+            self.lijst.setModel(self.drive_model)
+            self.lijst.selectionModel().selectionChanged.connect(lambda *_: self.ververs_staat())
+        else:
+            self.lijst.selectionModel().clear()
+        self.lijst.setRootIndex(QModelIndex())
+        self.lijst.scrollToTop()
+        self.bouw_pad()
+        self.markeer_zijbalk()
+        self.ververs_staat()
+
+    def open_appdata(self, geschiedenis: bool = True) -> None:
+        """App data, the folder in your home folder with Settings, Data, Cache and Flatpak apps: the hidden folders
+        where apps keep their things (bugos_files_appdata). A level like System drive: each tile is the real folder
+        behind it, and the same rules hold (open it; nothing to copy, rename or delete here)."""
+        elders = not (self.in_drive and is_appdata(self.level))
+        if geschiedenis and elders:
+            self.terug_lijst.append(self.plek_nu())
+            self.vooruit_lijst.clear()
+        if elders:
+            self.wis_melding()   # (C-04)
+        self.in_prullenbak = self.in_computer = False
+        self.in_drive, self.level = True, APPDATA
+        self.drive_model.clear()
+        for f in appdata.appdata_folders():
+            it = QStandardItem(f.name)
+            it.setData(str(f.path), PAD_ROL)
+            it.setData(f.name, Qt.ItemDataRole.AccessibleTextRole)
+            it.setToolTip(platte_tip(str(f.path)))
+            it.setEditable(False)
+            it.setDragEnabled(False)
             self.drive_model.appendRow(it)
         if self.lijst.model() is not self.drive_model:
             self.lijst.setModel(self.drive_model)
@@ -590,10 +634,14 @@ class Navigeren:
 
     def omhoog(self) -> None:
         """Alt+Up: the piece of the path before this one. From the top of System, Users or Programs that is the
-        System drive level; the level itself is the top."""
+        System drive level; the level itself is the top. Up from ~/.config (Settings) is App data, and from App data
+        your home folder."""
+        if self.in_drive and is_appdata(self.level):
+            self.ga_naar(thuis())
+            return
         if not self.in_folder:
             return
-        boven = drive_parent(self.huidig)
+        boven = appdata_parent(self.huidig) or drive_parent(self.huidig)
         if boven != self.huidig:
             self.ga_naar(boven)
 
@@ -621,14 +669,14 @@ class Navigeren:
         if self.in_computer:
             return t("Opslag", "Storage")
         if self.in_drive:
-            return drive_name()
+            return appdata_name() if is_appdata(self.level) else drive_name()
         naam = next((n for _s, n, _i, pad in plekken() if pad == self.huidig), None)
         if naam is None:
             hier = schijf_van(self.huidig, self.lijst_schijven)
             if hier is not None and Path(hier.wortel) == self.huidig:
                 naam = hier.naam
         if naam is None and self.huidig != thuis():
-            naam = drive_title(self.huidig)   # 'System' for /, 'Users' for /var/home
+            naam = appdata_title(self.huidig) or drive_title(self.huidig)   # 'Settings', 'System', 'Users'
         return naam or self.huidig.name or "/"
 
     def wis_melding(self) -> None:
@@ -666,18 +714,35 @@ class Navigeren:
 
     def finish_path_edit(self) -> None:
         """Enter in the path field: go to that folder (~ is your home folder). A file: its folder, with the file
-        chosen. Something that does not exist: say so, and leave the text so you can fix it."""
+        chosen. A Windows path (C:\\Users, %APPDATA%, shell:downloads) goes to the same place on BugOS
+        (bugos_files_windows_paths). Something that does not exist: say so, and leave the text so you can fix it."""
+        from bugos_files_windows_paths import TRASH, UNKNOWN, windows_target
         tekst = self.pad_invoer.text().strip()
         if not tekst:
             self.cancel_path_edit()
             return
+        doel = windows_target(tekst)
+        if doel is not None and not doel.is_absolute() and doel != UNKNOWN:
+            # A level of Files (System drive, App data, ...) or the trash: no folder on disk.
+            self.pad_invoer.hide()
+            if doel == TRASH:
+                self.open_prullenbak()
+            else:
+                self.ga_naar(doel)
+            self.bouw_pad()
+            self.weergave().setFocus()
+            return
         if tekst.startswith("file://"):
             tekst = QUrl(tekst).toLocalFile() or tekst
-        pad = Path(os.path.expanduser(tekst))
-        if not pad.is_absolute():
-            pad = (Path("/") if self.in_drive else self.huidig) / pad
+        if doel is not None:
+            pad = doel   # (an unknown %NAME% or shell:name is no path: it does not exist, below)
+        else:
+            pad = Path(os.path.expanduser(tekst))
+        if not pad.is_absolute() and doel is None:
+            basis = (thuis() if is_appdata(self.level) else Path("/")) if self.in_drive else self.huidig
+            pad = basis / pad
         try:
-            is_map, is_bestand = pad.is_dir(), pad.exists()
+            is_map, is_bestand = pad.is_absolute() and pad.is_dir(), pad.is_absolute() and pad.exists()
         except OSError:
             is_map = is_bestand = False
         if not is_bestand:
@@ -755,13 +820,18 @@ class Navigeren:
         # precies hetzelfde pad bouwt. De breedte onthouden we hier: pad_passend bouwt het pad alleen opnieuw als die
         # verandert.
         self._pad_breedte = self.titlebar.left_zone.width()
-        delen = [(drive_name(), DRIVE)] if self.in_drive else kruimel_delen(toon, hier, drive=True)
+        if self.in_drive and is_appdata(self.level):
+            delen = [(t("Thuis", "Home"), thuis()), (appdata_name(), APPDATA)]
+        elif self.in_drive:
+            delen = [(drive_name(), DRIVE)]
+        else:
+            delen = kruimel_delen(toon, hier, drive=True)
         ruimte = self.pad_ruimte()
         chip = None
         if self.in_drive:
-            # Beta while the System drive level is new: a pill after its name (only there, so a long path below it
-            # keeps all its room).
-            chip = beta_chip()
+            # Beta while the System drive level and App data are new: a pill after the name (only on the level, so a
+            # long path below it keeps all its room).
+            chip = appdata.beta_chip() if is_appdata(self.level) else beta_chip()
             ruimte = max(ruimte - chip.sizeHint().width() - px(8), px(40))
         vul_balk_kruimels(self.pad_lay, delen, self.ga_naar, ruimte)
         if chip is not None:

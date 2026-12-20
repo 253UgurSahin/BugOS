@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 
 from bugos_files_plekken import AFBEELDING, PAD_ROL, plek_namen, toon_naam
+from bugos_files_appdata import is_appdata
 from bugos_files_kolommen import teken_blaadje
 from bugos_files_tegels import Voorbeelden, is_drop_target, paint_drop_target, teken_map
 from bugos_ui import K, px, schaal_css, t
@@ -89,7 +90,7 @@ class DetailTekenaar(QStyledItemDelegate):
         fm = QFontMetrics(f)
         pad = index.data(PAD_ROL) or ""
         if index.column() == NAAM:
-            is_map = os.path.isdir(pad)
+            is_map = os.path.isdir(pad) or is_appdata(pad)
             z = self.zoom
             im = self.icoon_maat()
             icoon = QRectF(cel.left() + 12, cel.center().y() - im.height() / 2, im.width(), im.height())

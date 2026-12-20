@@ -27,6 +27,7 @@ from bugos_files_acties import (  # noqa: I001
 )
 from bugos_files_move import progress_text
 from bugos_files_drive import drive_title
+from bugos_files_appdata import is_appdata
 from PySide6.QtCore import QEvent, QMimeData, QMimeDatabase, QModelIndex, QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication, QMenu
@@ -201,7 +202,10 @@ class Bewerken:
             gekozen = []
             if sel is not None:
                 sel.clearSelection()   # rechts op het lege vlak: het menu gaat over de map, niet over de keuze
-        if self.in_prullenbak:
+        if index.isValid() and not gekozen and is_appdata(index.data(PAD_ROL)):
+            # App data in the home folder (bugos_files_appdata): only open it, it is no folder on disk.
+            actie("openen", t("Openen", "Open"), lambda i=index: self.openen(i))
+        elif self.in_prullenbak:
             actie("terug", t("Zet terug", "Restore"), self.zet_terug, bool(gekozen))
             m.addSeparator()
             actie("prullenbak", t("Prullenbak leegmaken", "Empty trash"), self.leegmaken,

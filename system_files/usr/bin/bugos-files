@@ -20,6 +20,7 @@ Gebruik:  bugos-files [map of bestand]
           bugos-files --kies <pad>...     (de map van het eerste pad, met deze dingen gekozen: 'Toon in map')
           bugos-files --eigenschappen <pad>  (hetzelfde, en meteen Eigenschappen)
           bugos-files --dbus              (de dienst org.freedesktop.FileManager1; D-Bus start die zelf)
+          bugos-files 'C:\\Users'          (a Windows path, %APPDATA% or shell:downloads: bugos_files_windows_paths)
 """
 
 from __future__ import annotations
@@ -57,13 +58,17 @@ from bugos_files_onderdelen import RuimteBalk, SchijfRij, Zoekbalk, stijl, stip_
 from bugos_files_bewerken import laat_klembord_los, zet_op_klembord  # noqa: E402,F401
 from bugos_files_venster import Bestanden  # noqa: E402
 from bugos_files_dbus import kies_in_venster, lees_opdracht, luister_venster  # noqa: E402
+from bugos_files_windows_paths import TRASH, UNKNOWN, windows_target  # noqa: E402
 from PySide6.QtCore import QUrl  # noqa: E402
 
 
 def start_pad(args: list[str]) -> tuple[Path | None, Path | None]:
     """Map om te openen (en eventueel een bestand om te kiezen) uit de opdrachtregel."""
     for a in args:
-        pad = Path(QUrl(a).toLocalFile()) if a.startswith("file:") else Path(a).expanduser()
+        doel = _windows(a)
+        if doel is not None and not doel.is_absolute():
+            continue   # a level of Files or the trash: start_level
+        pad = Path(QUrl(a).toLocalFile()) if a.startswith("file:") else doel or Path(a).expanduser()
         # 'bugos-files Documents' vanuit een terminal: maak er een volledig pad van (anders werkt zoeken niet).
         # abspath en niet resolve: een snelkoppeling naar een map blijft gewoon zo heten.
         pad = Path(os.path.abspath(pad))
@@ -72,6 +77,23 @@ def start_pad(args: list[str]) -> tuple[Path | None, Path | None]:
         if pad.exists():
             return pad.parent, pad
     return None, None
+
+
+def _windows(arg: str) -> Path | None:
+    """A Windows path on the command line (bugos-files 'C:\\Users'), or None for anything else."""
+    if arg.startswith(("-", "file:", "computer:")):
+        return None
+    return windows_target(arg)
+
+
+def start_level(args: list[str]) -> Path | None:
+    """A level of Files to open from the command line ('C:\\' is System drive, '%USERPROFILE%\\AppData' is App
+    data, shell:RecycleBinFolder the trash), or None."""
+    for a in args:
+        doel = _windows(a)
+        if doel is not None and not doel.is_absolute() and doel != UNKNOWN:
+            return doel
+    return None
 
 
 def main() -> int:
@@ -91,6 +113,11 @@ def main() -> int:
         venster = Bestanden(start, kies_een)
         if any(a.startswith("computer:") for a in sys.argv[1:]):  # bugos-files computer:/
             venster.open_computer(geschiedenis=False)
+        level = start_level(sys.argv[1:])
+        if level == TRASH:
+            venster.open_prullenbak(geschiedenis=False)
+        elif level is not None:
+            venster.ga_naar(level, geschiedenis=False)   # System drive or App data
     # Elk venster luistert naar de dienst: vraagt een app later 'Toon in map' voor de map die dit venster laat zien,
     # dan komt dit venster naar voren in plaats van een tweede (zoals de Verkenner van Windows).
     luister_venster(venster, token)

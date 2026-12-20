@@ -16,6 +16,7 @@ from pathlib import Path
 
 from bugos_drives import mooie_maat
 from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, plek_namen, toon_naam
+from bugos_files_appdata import is_appdata
 from bugos_files_tegels import Voorbeelden, teken_map, teken_papier
 from bugos_ui import K, label, lijn_pixmap, px, schaal_css, t
 from PySide6.QtCore import (
@@ -224,7 +225,7 @@ class RijTekenaar(QStyledItemDelegate):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         r = QRectF(optie.rect).adjusted(2, 1, -2, -1)
         pad = index.data(PAD_ROL) or ""
-        is_map = os.path.isdir(pad)
+        is_map = os.path.isdir(pad) or is_appdata(pad)
         op_pad = is_map and bool(self.pad_nu) and (self.pad_nu + "/").startswith(pad.rstrip("/") + "/")
         gekozen = bool(optie.state & QStyle.StateFlag.State_Selected) or op_pad
         boven = bool(optie.state & QStyle.StateFlag.State_MouseOver)
@@ -314,7 +315,7 @@ class Kolommen(QColumnView):
         pad = index.data(PAD_ROL) or ""
         self.tekenaar.pad_nu = pad
         self._ververs_kolommen()
-        if pad:
+        if pad and not is_appdata(pad):   # App data is opened as its own level (double-click), not here
             self.map_gekozen.emit(pad if os.path.isdir(pad) else os.path.dirname(pad))
 
     def createColumn(self, index: QModelIndex):  # noqa: N802

@@ -17,7 +17,8 @@ from bugos_titlebar import BarButton, TitleLabel, TitleSearch
 from bugos_files_navigeren import TitleCrumb
 from bugos_drives import Schijf, mooie_maat
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, eigen_ruimte, schijf_van, thuis, vrije_ruimte, zit_in
-from bugos_files_drive import drive_icons
+from bugos_files_drive import DRIVE, drive_icons
+from bugos_files_appdata import AppDataProxy, is_appdata
 from bugos_files_acties import Klus
 from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden, teken_map
 from bugos_files_onderdelen import RechtsKlik, ZijbalkTekenaar, stijl
@@ -134,7 +135,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         self.laatst_weg: list[tuple[Path, Path]] = []
         self.last_job = None   # the last move or copy, for Undo (bugos_files_move)
         self.in_computer = False                 # de pagina 'Deze computer' staat open
-        self.in_drive = False                    # the System drive level (Users, Programs, System) is open
+        self.in_drive = False                    # a level of Files is open: System drive or App data (self.level)
+        self.level = DRIVE                       # which one (DRIVE or bugos_files_appdata.APPDATA)
         self.lijst_schijven: list[Schijf] = []   # USB-sticks en andere schijven
         self.bezig: set[str] = set()             # schijven die nu open of dicht gaan
         self.ruimte: dict[str, int] | None = None  # hoe groot Afbeeldingen, Video's, ... zijn (geteld)
@@ -252,7 +254,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         rechts.addWidget(self.melding)
 
         # het model: de echte bestanden op de schijf
-        self.model = QFileSystemModel(self)
+        # (with one extra folder in the home folder: App data, see bugos_files_appdata)
+        self.model = AppDataProxy(QFileSystemModel(self), self)
         self.model.setReadOnly(True)
         self.verborgen = False
         self.model.setFilter(QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot)
@@ -611,7 +614,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
             self.open_prullenbak(geschiedenis=False)
             return
         if self.in_drive:
-            self.open_drive(geschiedenis=False)
+            self.ga_naar(self.level, geschiedenis=False)   # System drive or App data, filled again
             return
         self.voorbeelden.vergeet()
         self.ga_naar(self.huidig, geschiedenis=False)
@@ -691,6 +694,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         # Alleen de eerste kolom, en elk pad één keer: Ctrl+A kiest ook naam/grootte/soort/datum, en dan kwam elk
         # bestand er vier keer in (vier kopieën, 'niet gelukt' na weggooien) (U506).
         paden = [i.data(PAD_ROL) for i in sel.selectedIndexes() if i.column() == 0 and i.data(PAD_ROL)]
+        # App data in the home folder is no folder on disk: it is opened, never copied, renamed or deleted.
+        paden = [p for p in paden if not is_appdata(p)]
         if self.weergave() is self.kolommen:
             # Qt keeps the folders on the way chosen too (they are the path to the last column): only what is chosen
             # in the column of the current row counts, like the Finder. Otherwise Delete would take the folders along.
@@ -741,6 +746,9 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
             return False
 
     def openen(self, index=None) -> None:
+        if index is not None and is_appdata(index.data(PAD_ROL)):
+            self.ga_naar(Path(index.data(PAD_ROL)))   # App data in the home folder (bugos_files_appdata)
+            return
         paden = [Path(index.data(PAD_ROL))] if index is not None and index.data(PAD_ROL) else self.gekozen()
         if self.in_prullenbak:
             self.melding.toon(t("Zet het eerst terug om het te openen.", "Restore it first to open it."))

@@ -16,6 +16,7 @@ import bugos_ui
 from bugos_drives import mooie_maat
 from bugos_ui import K, lijn_pixmap, px, t, zoeksleutel
 from bugos_files_plekken import AFBEELDING, ODF, PAD_ROL, SOORTEN, plek_namen, systeem_map, thuis, toon_naam
+from bugos_files_appdata import AppDataProxy, is_appdata
 from PySide6.QtCore import (
     QCollator, QLocale, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool, QTimer, QUrl,
     Signal,
@@ -483,7 +484,7 @@ class TegelTekenaar(QStyledItemDelegate):
             vak = QPainterPath()
             vak.addRoundedRect(r, 10, 10)
             p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
-        is_map = os.path.isdir(pad)
+        is_map = os.path.isdir(pad) or is_appdata(pad)   # App data in the home folder is a folder too
         rand = self._rand(z)
         plek = QRectF(r.left() + rand, r.top() + 10, r.width() - 2 * rand, self.BEELD_HOOGTE * z)
         if is_map:
@@ -628,6 +629,12 @@ class Sorteerder(QSortFilterProxyModel):
 
     def lessThan(self, a: QModelIndex, b: QModelIndex) -> bool:  # noqa: N802
         bron = self.sourceModel()
+        if type(bron) is AppDataProxy:
+            # Files' model with App data in the home folder (bugos_files_appdata): compare on the QFileSystemModel
+            # itself, unless one of the two is App data.
+            fa, fb = bron.split(a), bron.split(b)
+            if fa is not None and fb is not None:
+                a, b, bron = fa, fb, bron.files
         map_a, map_b = bron.isDir(a), bron.isDir(b)
         if map_a != map_b:
             return map_a
