@@ -110,3 +110,37 @@ prusaslicer|PrusaSlicer|com.prusa3d.PrusaSlicer
 bambu_studio|Bambu Studio|com.bambulab.BambuStudio
 ultimaker-cura|UltiMaker Cura|com.ultimaker.cura
 ^draw.io|draw.io|com.jgraph.drawio.desktop
+# Store additions (2026-12): installer names of well-known Windows apps.
+^idman|JDownloader|org.jdownloader.JDownloader
+jdownloader|JDownloader|org.jdownloader.JDownloader
+ccleaner|BleachBit|org.bleachbit.BleachBit
+bleachbit|BleachBit|org.bleachbit.BleachBit
+mpc-hc|mpv|io.mpv.Mpv
+potplayer|SMPlayer|info.smplayer.SMPlayer
+^smplayer|SMPlayer|info.smplayer.SMPlayer
+^reaper|REAPER|fm.reaper.Reaper
+bitwig|Bitwig Studio|com.bitwig.BitwigStudio
+^mixxx|Mixxx|org.mixxx.Mixxx
+virtualdj|Mixxx|org.mixxx.Mixxx
+githubdesktop|Desktop Plus|org.desktop_plus.desktop-plus
+^eclipse-inst|Eclipse IDE|org.eclipse.Java
+^insomnia|Insomnia|rest.insomnia.Insomnia
+termius|Termius|com.termius.Termius
+webstorm|WebStorm|com.jetbrains.WebStorm
+^logseq|Logseq|com.logseq.Logseq
+todoist|Todoist|com.todoist.Todoist
+mailspring|Mailspring|com.getmailspring.Mailspring
+waterfox|Waterfox|net.waterfox.waterfox
+^transmission|Transmission|com.transmissionbt.Transmission
+^openshot|OpenShot|org.openshot.OpenShot
+avidemux|Avidemux|org.avidemux.Avidemux
+mkvtoolnix|MKVToolNix|org.bunkus.mkvtoolnix-gui
+masterpdfeditor|Master PDF Editor|net.code_industry.MasterPDFEditor
+^cryptomator|Cryptomator|org.cryptomator.Cryptomator
+^ente-auth|Ente Auth|io.ente.auth
+^sweethome3d|Sweet Home 3D|com.sweethome3d.Sweethome3d
+^sunshine|Sunshine|dev.lizardbyte.app.Sunshine
+scummvm|ScummVM|org.scummvm.ScummVM
+dosbox|DOSBox Staging|io.github.dosbox-staging
+openrct2|OpenRCT2|io.openrct2.OpenRCT2
+gpt4all|GPT4All|io.gpt4all.gpt4all
