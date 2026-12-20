@@ -586,7 +586,20 @@ if GPG:
     check(code_of(lambda: d.resolve(APT_APP)) == "signature", "apt: a Release.gpg made by another key is refused")
     del ROUTES["/apt/dists/stable/Release.gpg"]
     check(code_of(lambda: d.resolve(APT_APP)) == "unresolved", "apt: a Release without Release.gpg is not used")
+    # An InRelease whose signature does not hold next to a good Release + Release.gpg (Anthropic, December 2026).
+    ROUTES["/apt/dists/stable/Release.gpg"] = gpg("--local-user", "BugOS Test Vendor <vendor@example.invalid>",
+                                                  "--detach-sign", data=_release_text)
+    ROUTES["/apt/dists/stable/InRelease"] = _signed.replace(b"Suite: stable", b"Suite: stablE", 1)
+    check(_signed != ROUTES["/apt/dists/stable/InRelease"] and d.resolve(APT_APP)["version"] == "1.2.0",
+          "apt: an InRelease with a bad signature -> the detached Release.gpg pair, checked against the pinned key")
+    ROUTES["/apt/dists/stable/Release.gpg"] = gpg("--local-user", "Someone Else <other@example.invalid>",
+                                                  "--detach-sign", data=_release_text)
+    check(code_of(lambda: d.resolve(APT_APP)) == "signature",
+          "apt: a bad InRelease and a Release.gpg made by another key are refused")
+    del ROUTES["/apt/dists/stable/Release.gpg"]
     del ROUTES["/apt/dists/stable/Release"]
+    check(code_of(lambda: d.resolve(APT_APP)) == "signature",
+          "apt: a bad InRelease without a detached pair keeps its signature error")
     ROUTES["/apt/dists/stable/InRelease"] = _signed
 
     # ---- apt: install, the desktop entry, and a damaged download

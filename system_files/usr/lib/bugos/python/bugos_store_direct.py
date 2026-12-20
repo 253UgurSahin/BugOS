@@ -720,15 +720,27 @@ def _safe_rel(path: str) -> PurePosixPath | None:
 
 def _signed_release(basis: str, ring: bytes, fingerprint: str) -> bytes:
     """The verified text of an apt repository's Release file, read the way apt reads it: InRelease (clear-signed)
-    first, and when the repository has none (HTTP 404), Release with its detached Release.gpg. Anthropic's Claude
-    Desktop repository only publishes the second pair."""
+    first, and when the repository has none (HTTP 404), Release with its detached Release.gpg. When InRelease is
+    there but its signature does not hold, the detached pair is tried too (checked against the same pinned key, so
+    nothing weaker is accepted); without that pair the InRelease error stands. Anthropic's Claude Desktop repository
+    served an InRelease with a bad signature next to a good Release + Release.gpg (December 2026)."""
     try:
         inrelease = fetch(f"{basis}/InRelease", MAX_SMALL)
     except DirectError as e:
         if e.code != "unresolved" or "HTTP 404" not in e.detail:
             raise
     else:
-        return gpgv_verify(ring, inrelease, fingerprint=fingerprint)
+        try:
+            return gpgv_verify(ring, inrelease, fingerprint=fingerprint)
+        except DirectError as e:
+            if e.code != "signature":
+                raise
+            try:
+                release = fetch(f"{basis}/Release", MAX_SMALL)
+                signature = fetch(f"{basis}/Release.gpg", MAX_SMALL)
+            except DirectError:
+                raise e from None
+            return gpgv_verify(ring, release, signature, fingerprint=fingerprint)
     release = fetch(f"{basis}/Release", MAX_SMALL)
     signature = fetch(f"{basis}/Release.gpg", MAX_SMALL)
     return gpgv_verify(ring, release, signature, fingerprint=fingerprint)
