@@ -54,8 +54,10 @@ def _paint_item(p: QPainter, r: QRectF, index) -> None:
 
 
 def drag_pixmap(rows: list, dpr: float = 1.0) -> tuple[QPixmap, QPoint]:
-    """The picture for a drag of these rows, and where the pointer holds it."""
+    """The picture for a drag of these rows, and where the pointer holds it (nothing to drag: an empty picture)."""
     count = len(rows)
+    if not count:
+        return QPixmap(), QPoint()
     behind = min(STACK, count - 1)
     badge = 22 if count > 1 else 0
     w = ICON + behind * STEP + badge // 2 + 2

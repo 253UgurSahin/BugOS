@@ -13,6 +13,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -55,11 +56,15 @@ for i in range(40):
 model = QFileSystemModel()
 model.setFilter(QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot)
 root = model.setRootPath(str(folder))
-for _ in range(200):
+# QFileSystemModel reads the folder in its own thread: wait for it (up to 20 s on a busy machine).
+_deadline = time.monotonic() + 20
+while model.rowCount(root) < 41 and time.monotonic() < _deadline:
     app.processEvents()
-    if model.rowCount(root) >= 41:
-        break
+    time.sleep(0.02)
 check(model.rowCount(root) == 41, f"the test folder is loaded ({model.rowCount(root)} items)")
+if model.rowCount(root) < 41:
+    print(f"\n{passes} passed, {failures + 1} failed (the folder did not load).")
+    sys.exit(1)
 
 
 def select_all(view) -> None:
