@@ -39,6 +39,10 @@ _DRV_PROGRAMS = TMP / "flatpak" / "app"
 (_DRV_USERS / "bugie").mkdir(parents=True)
 (_DRV_PROGRAMS / "org.example.App").mkdir(parents=True)
 _drv.USERS_DIR, _drv.PROGRAMS_DIR = _DRV_USERS, _DRV_PROGRAMS
+# Programs shows Store apps (the Flatpak folder above) and nothing of this computer's own apps (test_files_programs.py
+# tests the rest of Programs).
+import bugos_files_programs as _prg  # noqa: E402
+_prg.SYSTEM_APPS_DIR = TMP / "geen-apps"
 
 fouten = 0
 
@@ -2608,8 +2612,8 @@ def _beta_visible() -> bool:
 
 
 klopt(venster.in_drive and venster.lijst.model() is venster.drive_model
-      and _drive_rows() == [("Gebruikers", str(_DRV_USERS)), ("Programma's", str(_DRV_PROGRAMS)), ("Systeem", "/")],
-      f"System drive: Users, Programs and System, each the real folder behind it ({_drive_rows()})")
+      and _drive_rows() == [("Gebruikers", str(_DRV_USERS)), ("Programma's", "::programs"), ("Systeem", "/")],
+      f"System drive: Users, Programs and System, each the real folder (Programs: its own level) ({_drive_rows()})")
 klopt(venster.stapel.currentWidget() is venster.lijst and venster.weergave() is venster.lijst
       and venster.status.text().startswith("3 ") and venster.vrij.text().endswith("vrij")
       and venster.zoek.isHidden() and not venster.weergave_keuze.isVisible(),
@@ -2670,7 +2674,7 @@ klopt([(n, str(p)) for n, p in _nav_drv.kruimel_delen(Path("/usr/share"), None, 
       and [n for n, _p in _nav_drv.kruimel_delen(_DRV_USERS / "bugie", None, drive=True)]
       == ["Systeemschijf", "Gebruikers", "bugie"]
       and [n for n, _p in _nav_drv.kruimel_delen(_DRV_PROGRAMS / "org.example.App", None, drive=True)]
-      == ["Systeemschijf", "Programma's", "org.example.App"]
+      == ["Systeemschijf", "Programma's", "Winkel-apps", "org.example.App"]
       and [n for n, _p in _nav_drv.kruimel_delen(Path("/usr/share"), None)] == ["Computer", "usr", "share"],
       "System drive: the path reads System drive / System / usr / share, Users and Programs by their own name; "
       "the file chooser keeps Computer")

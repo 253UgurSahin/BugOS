@@ -26,7 +26,7 @@ from bugos_files_acties import (  # noqa: I001
     terugzetten, vrije_naam, zelfde_schijf,
 )
 from bugos_files_move import progress_text
-from bugos_files_drive import drive_title
+from bugos_files_drive import drive_title, is_drive_level
 from bugos_files_appdata import is_appdata
 from PySide6.QtCore import QEvent, QMimeData, QMimeDatabase, QModelIndex, QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import QKeySequence
@@ -211,11 +211,20 @@ class Bewerken:
             actie("prullenbak", t("Prullenbak leegmaken", "Empty trash"), self.leegmaken,
                   self.bak_model.rowCount() > 0)
         elif self.in_drive:
-            # The System drive level (Users, Programs, System): open, the terminal there, the path, pin, properties.
-            # Nothing that changes these folders: they are the drive's own.
-            if gekozen:
+            # The System drive level (Users, Programs, System) and the levels of Programs: open, the terminal there,
+            # the path, pin, properties. Nothing that changes these folders: they are the drive's own. An app (Store
+            # apps, System apps): Open app and Open file location, like the Start menu of Windows.
+            app = self.drive_app(gekozen[0]) if len(gekozen) == 1 else None
+            if app is not None:
+                actie("openen", t("App openen", "Open app"), lambda a=app: self.open_program(a))
+                actie("map_open", t("Bestandslocatie openen", "Open file location"),
+                      lambda a=app: self.open_location(a))
+                m.addSeparator()
+                actie("kopieer", t("Pad kopiëren", "Copy as path"),
+                      lambda g=[app.select or app.path]: self.kopieer_pad(g))
+            elif gekozen:
                 actie("openen", t("Openen", "Open"), self.openen)
-                if len(gekozen) == 1:
+                if len(gekozen) == 1 and not is_drive_level(gekozen[0]):
                     self.terminal_actie(actie, gekozen[0])
                     actie("kopieer", t("Pad kopiëren", "Copy as path"), lambda g=list(gekozen): self.kopieer_pad(g))
                     if self.kan_vast(gekozen[0]):

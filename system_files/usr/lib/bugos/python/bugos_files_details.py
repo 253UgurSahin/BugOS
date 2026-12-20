@@ -15,7 +15,8 @@ from pathlib import Path
 from bugos_files_plekken import AFBEELDING, PAD_ROL, plek_namen, toon_naam
 from bugos_files_appdata import is_appdata
 from bugos_files_kolommen import teken_blaadje
-from bugos_files_tegels import Voorbeelden, is_drop_target, paint_drop_target, teken_map
+from bugos_files_drive import system_locked
+from bugos_files_tegels import Voorbeelden, is_drop_target, paint_drop_target, teken_map, teken_slot
 from bugos_ui import K, px, schaal_css, t
 from PySide6.QtCore import QModelIndex, QRectF, QSize, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath
@@ -95,7 +96,10 @@ class DetailTekenaar(QStyledItemDelegate):
             im = self.icoon_maat()
             icoon = QRectF(cel.left() + 12, cel.center().y() - im.height() / 2, im.width(), im.height())
             if is_map:
-                teken_map(p, QRectF(icoon.left(), icoon.top() + 1.5 * z, im.width(), 15.5 * z))
+                folder = QRectF(icoon.left(), icoon.top() + 1.5 * z, im.width(), 15.5 * z)
+                teken_map(p, folder)
+                if system_locked(pad):
+                    teken_slot(p, folder)
             else:
                 # Photos always; zoomed in, also the first page of a PDF or a frame of a video, like Windows.
                 ext = Path(pad).suffix.lower()

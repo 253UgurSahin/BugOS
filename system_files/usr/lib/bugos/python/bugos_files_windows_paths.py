@@ -8,7 +8,7 @@ to the matching place on BugOS (typed in the address bar, or on the command line
   C:\\Users\\<you>\\...                  your home folder; Desktop, Documents, ... are your own folders there
   C:\\Users\\<you>\\AppData             App data (bugos_files_appdata): Roaming is Settings, Local is Data and
                                        Local\\Temp is Cache
-  C:\\Program Files, C:\\ProgramData    Programs on the System drive
+  C:\\Program Files, C:\\ProgramData    Programs on the System drive (its level of apps, bugos_files_programs)
   C:\\Windows                           System (/)
   %USERPROFILE% %APPDATA% %TEMP% ...   as Windows expands them (see _VARIABLES), then as above
   shell:downloads shell:startup ...    the folders of _SHELL

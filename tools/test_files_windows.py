@@ -49,6 +49,7 @@ import bugos_files_drive as drv  # noqa: E402
 import bugos_files_appdata as ad  # noqa: E402
 import bugos_files_windows_paths as wp  # noqa: E402
 import bugos_files_navigeren as nav  # noqa: E402
+import bugos_files_programs as progs  # noqa: E402
 
 drv.USERS_DIR, drv.PROGRAMS_DIR = USERS, PROGRAMS
 
@@ -79,14 +80,14 @@ cases = {
     "C:\\Users\\bugie\\AppData\\Roaming\\discord": CONFIG / "discord",
     "C:\\Users\\bugie\\AppData\\Local": DATA, "C:\\Users\\bugie\\AppData\\Local\\Temp": CACHE,
     "C:\\Users\\anna": R(USERS) / "anna", "C:\\Users\\Public": R(USERS),
-    "C:\\Program Files": R(PROGRAMS), "C:\\Program Files (x86)\\": R(PROGRAMS), "c:\\programdata": R(PROGRAMS),
-    "C:\\Program Files\\org.example.game": R(PROGRAMS) / "org.example.Game",
+    "C:\\Program Files": progs.PROGRAMS, "C:\\Program Files (x86)\\": progs.PROGRAMS,
+    "c:\\programdata": progs.PROGRAMS,
     "C:\\Windows": Path("/"), "C:\\WINDOWS\\": Path("/"),
     # variables
     "%USERPROFILE%": HOME, "%userprofile%\\": HOME, "%HOMEPATH%": HOME, "%HOMEDRIVE%%HOMEPATH%": HOME, "~": HOME,
     "%APPDATA%": CONFIG, "%AppData%\\discord": CONFIG / "discord", "%APPDATA%/discord/": CONFIG / "discord",
     "%LOCALAPPDATA%": DATA, "%LOCALAPPDATA%\\Steam": DATA / "Steam", "%TEMP%": CACHE, "%tmp%\\mesa": CACHE / "mesa",
-    "%PROGRAMFILES%": R(PROGRAMS), "%ProgramFiles(x86)%": R(PROGRAMS), "%PROGRAMDATA%": R(PROGRAMS),
+    "%PROGRAMFILES%": progs.PROGRAMS, "%ProgramFiles(x86)%": progs.PROGRAMS, "%PROGRAMDATA%": progs.PROGRAMS,
     "%WINDIR%": Path("/"), "%SystemRoot%": Path("/"), "%PUBLIC%": R(USERS), "%SYSTEMDRIVE%": drv.DRIVE,
     "C:\\Users\\%USERNAME%\\Downloads": HOME / "Downloads",
     # shell: folders
@@ -101,16 +102,19 @@ cases = {
 wrong = {text: target(text) for text, want in cases.items() if target(text) != want}
 check(not wrong, f"Windows paths: {len(cases)} paths lead to the right place, any case, \\ or /, with or without a "
                  f"trailing \\ ({wrong})")
-unknown = ["%FOO%", "%NOSUCHVAR%\\x", "shell:sendto", "shell:SendTo", "shell:nonsense", "shell:::{20D04FE0}"]
+unknown = ["%FOO%", "%NOSUCHVAR%\\x", "shell:sendto", "shell:SendTo", "shell:nonsense", "shell:::{20D04FE0}",
+           "C:\\Program Files\\org.example.Game"]
 check(all(target(x) == wp.UNKNOWN for x in unknown),
-      f"Windows paths: an unknown %NAME% or shell: name has no place ({[(x, target(x)) for x in unknown]})")
+      f"Windows paths: an unknown %NAME% or shell: name has no place, and Programs has no folders by name "
+      f"({[(x, target(x)) for x in unknown]})")
 ordinary = ["/usr/share", "Documents", "~/Downloads", "D:\\Games", "notes.txt", "file:///tmp", "C", "50%", "a%b"]
 check(all(target(x) is None for x in ordinary),
       f"Windows paths: anything else is no Windows path and works as before ({[(x, target(x)) for x in ordinary]})")
-drv.PROGRAMS_DIR = TMP / "no-flatpak"
+drv.PROGRAMS_DIR, real_apps = TMP / "no-flatpak", progs.SYSTEM_APPS_DIR
+progs.SYSTEM_APPS_DIR = TMP / "no-applications"
 check(target("C:\\Program Files") == wp.UNKNOWN and target("%PROGRAMFILES%") == wp.UNKNOWN,
       "Windows paths: without Programs on the System drive, Program Files has no place")
-drv.PROGRAMS_DIR = PROGRAMS
+drv.PROGRAMS_DIR, progs.SYSTEM_APPS_DIR = PROGRAMS, real_apps
 
 # ------------------------------------------------------------------------------- App data: the folders
 names = [(f.key, f.name, f.path) for f in ad.appdata_folders()]
@@ -225,7 +229,7 @@ check([a.text() for a in menu.actions() if a.text()] == ["Open"],
 venster.openen(idx)
 settle(30)
 level = rows()
-check(venster.in_drive and ad.is_appdata(venster.level) and venster.lijst.model() is venster.drive_model
+check(venster.in_drive and ad.is_appdata(venster.drive_level) and venster.lijst.model() is venster.drive_model
       and level == [("Cache", str(R(CACHE))), ("Data", str(R(DATA))), ("Flatpak apps", str(R(FLATPAK))),
                     ("Settings", str(R(CONFIG)))],
       f"App data: opens with Cache, Data, Flatpak apps and Settings ({level})")
@@ -252,21 +256,21 @@ check([n for n, _p in nav.kruimel_delen(CONFIG / "discord", None)] == ["Home", "
 venster.omhoog()
 up1 = venster.huidig
 venster.omhoog()
-up2 = venster.in_drive and ad.is_appdata(venster.level)
+up2 = venster.in_drive and ad.is_appdata(venster.drive_level)
 venster.omhoog()
 check(up1 == CONFIG and up2 and venster.huidig == HOME and not venster.in_drive,
       f"App data: Up goes discord > Settings > App data > Home ({up1}, {up2}, {venster.huidig})")
 venster.terug()
-back = venster.in_drive and ad.is_appdata(venster.level)
+back = venster.in_drive and ad.is_appdata(venster.drive_level)
 venster.terug()
 check(back and venster.huidig == CONFIG, "App data: Back crosses the level")
 venster.vooruit()
 venster.zijbalk_klik(next(venster.zijbalk.item(i) for i in range(venster.zijbalk.count())
                           if venster.zijbalk.item(i).data(Qt.ItemDataRole.UserRole) == "systeem"))
 settle(20)
-on_drive = venster.in_drive and drv.is_drive(venster.level)
+on_drive = venster.in_drive and drv.is_drive(venster.drive_level)
 venster.terug()
-check(on_drive and ad.is_appdata(venster.level) and venster.in_drive,
+check(on_drive and ad.is_appdata(venster.drive_level) and venster.in_drive,
       "App data: System drive from App data is a step of its own in the history")
 shutil.rmtree(HOME / ".var")
 venster.ververs()
@@ -287,17 +291,19 @@ check(venster.huidig == HOME and venster.weergave() is venster.lijst,
 
 # ------------------------------------------------------------------------------- Windows paths in the address bar
 bar = [
-    ("C:\\", lambda: venster.in_drive and drv.is_drive(venster.level) and crumbs() == ["System drive"]),
-    ("c:", lambda: venster.in_drive and drv.is_drive(venster.level)),
+    ("C:\\", lambda: venster.in_drive and drv.is_drive(venster.drive_level) and crumbs() == ["System drive"]),
+    ("c:", lambda: venster.in_drive and drv.is_drive(venster.drive_level)),
     ("C:\\Users", lambda: venster.huidig == R(USERS) and crumbs() == ["System drive", "Users"]),
     ("C:\\Users\\bugie\\", lambda: venster.huidig == HOME and crumbs() == ["Home"]),
-    ("C:\\Program Files", lambda: venster.huidig == R(PROGRAMS) and crumbs() == ["System drive", "Programs"]),
+    ("C:\\Program Files", lambda: venster.in_drive and venster.drive_level == progs.PROGRAMS
+     and crumbs() == ["System drive", "Programs"]),
+    ("%ProgramFiles%", lambda: venster.in_drive and venster.drive_level == progs.PROGRAMS),
     ("C:\\Windows", lambda: venster.huidig == Path("/") and crumbs() == ["System drive", "System"]),
     ("%APPDATA%", lambda: venster.huidig == R(CONFIG) and crumbs() == ["Home", "App data", "Settings"]),
     ("%appdata%\\discord", lambda: crumbs() == ["Home", "App data", "Settings", "discord"]),
     ("%LOCALAPPDATA%", lambda: venster.huidig == R(DATA) and crumbs() == ["Home", "App data", "Data"]),
     ("%TEMP%", lambda: venster.huidig == R(CACHE) and crumbs() == ["Home", "App data", "Cache"]),
-    ("%USERPROFILE%\\AppData", lambda: venster.in_drive and ad.is_appdata(venster.level)),
+    ("%USERPROFILE%\\AppData", lambda: venster.in_drive and ad.is_appdata(venster.drive_level)),
     ("shell:downloads", lambda: venster.huidig == HOME / "Downloads"),
     ("shell:startup", lambda: venster.huidig == CONFIG / "autostart"),
     ("shell:RecycleBinFolder", lambda: venster.in_prullenbak),
@@ -311,6 +317,15 @@ for text, ok in bar:
     if not (ok() and venster.pad_invoer.isHidden()):
         bad.append((text, str(venster.huidig), crumbs()))
 check(not bad, f"Address bar: {len(bar)} Windows paths go to the right place ({bad})")
+type_path("C:\\Program Files")
+venster.omhoog()
+settle(10)
+up_programs = venster.in_drive and drv.is_drive(venster.drive_level)
+type_path("%APPDATA%\\discord")
+venster.omhoog()
+venster.omhoog()
+check(up_programs and venster.in_drive and ad.is_appdata(venster.drive_level),
+      "Address bar: Up from Program Files goes to System drive, from %APPDATA%\\discord through Settings to App data")
 venster.ga_naar(HOME / "Downloads")
 settle(10)
 type_path(str(HOME / "Desktop"))
@@ -332,8 +347,9 @@ check(b.start_pad(["C:\\Users"]) == (R(USERS), None) and b.start_pad(["%APPDATA%
       "Command line: bugos-files 'C:\\Users' and '%APPDATA%\\discord' open those folders, a file still opens its folder")
 check(b.start_level(["C:\\"]) == drv.DRIVE and b.start_level(["%USERPROFILE%\\AppData"]) == ad.APPDATA
       and b.start_level(["shell:RecycleBinFolder"]) == wp.TRASH and b.start_level([str(HOME)]) is None
+      and b.start_level(["C:\\Program Files"]) == progs.PROGRAMS
       and b.start_pad(["C:\\"]) == (None, None),
-      "Command line: C:\\, AppData and the recycle bin open the System drive, App data and the trash")
+      "Command line: C:\\, AppData, Program Files and the recycle bin open the System drive, App data, Programs and the trash")
 
 venster.close()
 shutil.rmtree(TMP, ignore_errors=True)

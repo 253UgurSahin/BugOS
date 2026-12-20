@@ -26,7 +26,7 @@ from bugos_files_acties import (
 )
 from bugos_files_onderdelen import DROP_ROL
 from bugos_files_plekken import plekken, thuis, vastgezet, zit_in
-from bugos_files_drive import is_drive
+from bugos_files_drive import is_drive_level
 from bugos_files_appdata import is_appdata
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import QCheckBox
@@ -391,8 +391,8 @@ class MoveCopy:
         from PySide6.QtWidgets import QPushButton
         for i in range(self.pad_lay.count()):
             w = self.pad_lay.itemAt(i).widget()
-            # Not 'System drive' (the first piece above Users, Programs and System) or 'App data': no folders on disk.
-            if isinstance(w, QPushButton) and w.property("pad") and not is_drive(w.property("pad")) \
+            # Not 'System drive', a level of Programs (Store apps) or App data: they are no folders on disk.
+            if isinstance(w, QPushButton) and w.property("pad") and not is_drive_level(w.property("pad")) \
                     and not is_appdata(w.property("pad")):
                 w.setAcceptDrops(True)
                 w.installEventFilter(self)
