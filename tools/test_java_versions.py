@@ -254,7 +254,10 @@ check(code_of(lambda: d.java_install(17)) == "format" and not (JAVA_ROOT / "17")
       "archive: a download without bin/java is not a Java")
 
 # ======================================================================== 5. install, update, remove ===
-publish(17, "17.0.13+11", jre("17.0.13+11"))
+# The archive's own sha256: a gzip header holds the time it was made, so two archives made a second apart differ (this
+# compared with the first publish's sum and failed now and then in CI).
+_archive17 = jre("17.0.13+11")
+publish(17, "17.0.13+11", _archive17)
 _steps: list[tuple] = []
 _state = d.java_install(17, lambda p, s, n: _steps.append((p, s, n)))
 _java17 = JAVA_ROOT / "17" / "bin" / "java"
@@ -264,7 +267,7 @@ _notice = JAVA_ROOT / "17" / "legal" / "java.base" / "NOTICE"
 _parts = {"java runs": _java17.is_file() and os.access(_java17, os.X_OK), "binary": d.java_binary(17) == _java17,
           "no setuid": not any(m & (stat.S_ISUID | stat.S_ISGID) for m in _modes),
           "notice": _notice.is_file() and _notice.read_text() == "notice\n",
-          "version": _state.get("version"), "sha256": d.java_installed_state(17).get("sha256") == _info["sha256"],
+          "version": _state.get("version"), "sha256": d.java_installed_state(17).get("sha256") == hashlib.sha256(_archive17).hexdigest(),
           "installed": sorted(d.java_installed()), "leftovers": leftovers()}
 check(_parts["java runs"] and _parts["binary"] and _parts["no setuid"] and _parts["notice"]
       and _parts["version"] == "17.0.13+11" and _parts["sha256"] and _parts["installed"] == [17]
