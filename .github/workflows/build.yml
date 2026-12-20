@@ -313,6 +313,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_android.py
       - name: Programma's van buiten de Winkel testen (AppImage, Windows-programma's, onderdelen van Microsoft, Microsoft 365)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_programmas.py
+      - name: Test downloaded apps (a known app's download installs from the Store, program archives in Start, the downloads watcher)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_download_apps.py
       - name: Test Windows installs (installer type, unattended switches, Proton or Wine, silent uninstall, clean-up)
         run: python3 tools/test_wine_install.py
       - name: Test the install window (driven like bugos-exe, and the uninstall window of bugos-windows)

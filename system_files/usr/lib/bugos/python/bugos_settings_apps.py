@@ -70,6 +70,14 @@ def andere_apps() -> list[dict]:
     except OSError:
         pass
     try:
+        import bugos_download_apps
+        for a in bugos_download_apps.installed():
+            uit.append({"id": f"download:{a['id']}", "naam": a["name"], "soort": "download", "sleutel": a["id"],
+                        "icoon": a["icon"], "pad": str(a["folder"]),
+                        "uitleg": t("Linux-programma van een website", "Linux program from a website")})
+    except OSError:
+        pass
+    try:
         import bugos_windows
         for p in bugos_windows.programmas():
             uit.append({"id": f"windows:{p['sleutel']}", "naam": p["naam"], "soort": "windows",
@@ -91,7 +99,7 @@ def andere_apps() -> list[dict]:
 def app_icoon(app: dict):
     """Het pictogram: van de Winkel, van de AppImage zelf, of het Windows-teken."""
     from PySide6.QtGui import QIcon, QPixmap
-    if app.get("soort") == "appimage":
+    if app.get("soort") in ("appimage", "download"):
         icoon = app.get("icoon") or ""
         if icoon.startswith("/") and Path(icoon).is_file():
             return QIcon(QPixmap(icoon)) if not icoon.endswith(".svg") else QIcon(icoon)
@@ -339,7 +347,7 @@ class AppsPagina(Blad):
         """Verwijderen? Dezelfde vraag als in de Winkel (met het vinkje voor de bestanden van de app)."""
         if self.bezig is not None:
             return
-        if app.get("soort") in ("appimage", "windows", "windows-vm"):
+        if app.get("soort") in ("appimage", "download", "windows", "windows-vm"):
             self.vraag_ander(app)
             return
         met_gegevens = bugos_apps.vraag_verwijderen(self, app["naam"])
@@ -376,14 +384,18 @@ class AppsPagina(Blad):
             self.melding.toon(t("{} is uit Start gehaald.", "{} was removed from Start.").format(app["naam"]), "goed")
             self.ververs()
             return
-        if app["soort"] == "appimage":
+        if app["soort"] in ("appimage", "download"):
             if not vraag_ja(self, t(f"{app['naam']} verwijderen?", f"Remove {app['naam']}?"),
                             t("Het programma gaat van de computer en uit je startmenu.",
                               "The program is removed from the computer and your start menu."),
                             t("Verwijderen", "Remove"), enter_is_nee=True):
                 return
-            import bugos_appimage
-            gelukt = bugos_appimage.verwijder(app["sleutel"])
+            if app["soort"] == "download":
+                import bugos_download_apps
+                gelukt = bugos_download_apps.remove(app["sleutel"])
+            else:
+                import bugos_appimage
+                gelukt = bugos_appimage.verwijder(app["sleutel"])
             self.melding.toon(t(f"{app['naam']} is verwijderd.", f"{app['naam']} has been removed.") if gelukt else
                               t("Verwijderen lukte niet.", "Removing did not work."), "goed" if gelukt else "fout")
             self.ververs()

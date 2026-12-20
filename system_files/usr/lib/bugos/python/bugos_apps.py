@@ -266,6 +266,23 @@ def appimage_processes(path: str | Path) -> list[int]:
     return uit
 
 
+def folder_processes(folder: str | Path) -> list[int]:
+    """The processes of a program installed from a downloaded archive: their program is inside its folder."""
+    root = os.path.realpath(folder) + "/"
+    proc = Path(os.environ.get("BUGOS_PROC", "/proc"))
+    uit = []
+    for pid, argv, _env in _own_processes():
+        if pid == os.getpid():
+            continue
+        try:
+            exe = os.path.realpath(os.readlink(proc / str(pid) / "exe"))
+        except OSError:
+            exe = ""
+        if exe.startswith(root) or (argv and os.path.realpath(argv[0]).startswith(root)):
+            uit.append(pid)
+    return uit
+
+
 def terminate(app: dict) -> str:
     """Terminate: stop the app and everything it started, now. 'stopped', 'not_running' or 'failed'.
 
@@ -284,9 +301,9 @@ def terminate(app: dict) -> str:
             return "not_running"
         log(f"flatpak kill {app_id} failed: {uit.strip()[-300:]}")
         return "failed"
-    if soort == "appimage":
+    if soort in ("appimage", "download"):
         pad = app.get("pad")
-        pids = appimage_processes(pad) if pad else []
+        pids = (appimage_processes(pad) if soort == "appimage" else folder_processes(pad)) if pad else []
         if not pids:
             return "not_running"
         import signal
@@ -295,7 +312,7 @@ def terminate(app: dict) -> str:
                 os.kill(pid, signal.SIGTERM)
             except OSError:
                 pass
-        log(f"terminated AppImage {app.get('sleutel', '')}, {len(pids)} processes")
+        log(f"terminated {soort} {app.get('sleutel', '')}, {len(pids)} processes")
         return "stopped"
     if soort == "windows":
         import bugos_windows

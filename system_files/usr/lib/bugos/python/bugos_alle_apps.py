@@ -5,6 +5,7 @@ BugOS zelf hoort (Bestanden, Instellingen, de Terminal, ...) staat er ook, maar 
 
 Soorten (app['soort']):
   appimage  een Linux-programma van een website, geïnstalleerd met bugos-appimage   -> verwijderbaar
+  download  a Linux program from a downloaded archive (bugos_download_apps)          -> removable
   windows   een Windows-programma (Wine, bugos-windows)                            -> verwijderbaar (eigen verwijderprogramma)
   android   een Android-app (Waydroid, bugos-android)                               -> verwijderbaar
   m365      Word, Excel, Teams ... van Microsoft 365 in je startmenu (web-apps)     -> verwijderbaar (uit het startmenu)
@@ -181,6 +182,19 @@ def appimage_apps() -> list[dict]:
         return []
 
 
+def downloaded_apps() -> list[dict]:
+    """Programs installed from a downloaded archive (bugos-download-app): removing one deletes its folder and its
+    starter."""
+    try:
+        import bugos_download_apps
+        return [{"id": f"download:{a['id']}", "naam": a["name"], "soort": "download", "icoon": a["icon"],
+                 "uitleg": t("Linux-programma van een website", "Linux program from a website"),
+                 "verwijderbaar": True, "pad": str(a["starter"]), "sleutel": a["id"]}
+                for a in bugos_download_apps.installed()]
+    except (ImportError, OSError):
+        return []
+
+
 def windows_apps() -> list[dict]:
     """De Windows-programma's (wine uninstaller --list). Kan een paar seconden duren: niet in het venster zelf."""
     try:
@@ -267,7 +281,8 @@ def web_apps() -> list[dict]:
 
 def lokale_apps(met_windows: bool = True) -> list[dict]:
     """Alles behalve de Flatpaks: eerst wat je zelf installeerde (op soort), dan wat bij BugOS hoort."""
-    eigen = m365_apps() + web_apps() + appimage_apps() + (windows_apps() if met_windows else []) + android_apps()
+    eigen = (m365_apps() + web_apps() + appimage_apps() + downloaded_apps() + (windows_apps() if met_windows else [])
+             + android_apps())
     return eigen + systeem_apps()
 
 
@@ -295,6 +310,9 @@ def verwijder(app: dict) -> bool | None:
     if soort == "appimage":
         import bugos_appimage
         return bugos_appimage.verwijder(sleutel)
+    if soort == "download":
+        import bugos_download_apps
+        return bugos_download_apps.remove(sleutel)
     if soort == "m365":
         if not sleutel.startswith(M365_VOORVOEGSEL) or "/" in sleutel:
             return False

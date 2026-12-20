@@ -1,0 +1,18 @@
+# Downloaded apps (Beta): when the installer of a known app (linux-downloads.txt) finishes downloading into your
+# Downloads folder, one notification with Install, which installs the app from the Store. See
+# /usr/lib/bugos/python/bugos_download_watch.py. Journal: journalctl --user -u bugos-download-watch
+[Unit]
+Description=BugOS: offer to install downloaded apps
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/bugos-download-watch
+Restart=on-failure
+RestartSec=30
+Slice=background.slice
+Nice=10
+
+[Install]
+WantedBy=graphical-session.target

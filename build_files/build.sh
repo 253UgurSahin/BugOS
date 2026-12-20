@@ -593,6 +593,9 @@ systemctl --global enable bugos-vscode-host.service
 systemctl --global enable bugos-phone-link.service
 # Game mode and HDR per game: watches for games starting and ending (Settings > Apps and gaming > Gaming).
 systemctl --global enable bugos-game-watch.service
+# Downloaded apps (Beta): when an app's installer finishes downloading into Downloads, a notification offers the app
+# from the Store (bugos-download-watch: inotify on the XDG Downloads folder, which a .path unit cannot resolve).
+systemctl --global enable bugos-download-watch.service
 
 # Windows apps in a virtual machine (bugos-windows-vm): libvirt's modular daemons start on their sockets, so nothing
 # runs until the VM is used. Only the sockets that exist (a base without libvirt skips them).
