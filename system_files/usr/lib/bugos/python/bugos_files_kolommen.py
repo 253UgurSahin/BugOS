@@ -323,7 +323,13 @@ class Kolommen(QColumnView):
             self.map_gekozen.emit(pad if os.path.isdir(pad) else os.path.dirname(pad))
 
     def createColumn(self, index: QModelIndex):  # noqa: N802
-        kolom = super().createColumn(index)
+        # QColumnView::createColumn, with a list that drags with the Files picture (bugos_files_drag).
+        from bugos_files_drag import DragList
+        kolom = DragList(self.viewport())
+        self.initializeColumn(kolom)
+        kolom.setRootIndex(index)
+        if self.model() is not None and self.model().canFetchMore(index):
+            self.model().fetchMore(index)
         kolom.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         kolom.customContextMenuRequested.connect(
             lambda punt, k=kolom: self.menu_gevraagd.emit(k.viewport().mapTo(self.viewport(), punt)))

@@ -123,6 +123,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_files_programs.py
       - name: Test Files for Windows users (App data, Windows paths in the address bar)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_files_windows.py
+      - name: "Test Files: dragging shows one icon and a count"
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_files_drag.py
       # De BugOS-bestandskiezer en zijn portal voor apps uit de Winkel, op een eigen D-Bus (dbus-run-session). Met de
       # Python van het systeem (/usr/bin/python3): daar hoort python3-gi (Gio) bij, net als bij de GTK-stap hierboven.
       - name: Bestandskiezer testen (BugOS-kiezer en zijn portal, op een eigen D-Bus)

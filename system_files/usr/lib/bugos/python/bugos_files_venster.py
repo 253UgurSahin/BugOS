@@ -14,6 +14,7 @@ from pathlib import Path
 
 from bugos_ui import (ActieBalk, K, Knop, Melding, Venster, Zijbalk, label, lijn_pixmap, px, start, t)
 from bugos_titlebar import BarButton, TitleLabel, TitleSearch
+from bugos_files_drag import DragList
 from bugos_files_navigeren import TitleCrumb
 from bugos_drives import Schijf, mooie_maat
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, eigen_ruimte, schijf_van, thuis, vrije_ruimte, zit_in
@@ -269,7 +270,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         self.drive_model = QStandardItemModel(self)   # the System drive level (Navigeren.open_drive)
 
         self.voorbeelden = Voorbeelden()
-        self.lijst = QListView()
+        self.lijst = DragList()   # drags with one icon and a count (bugos_files_drag)
         self.lijst.setAccessibleName(t("Bestanden en mappen", "Files and folders"))
         self.lijst.setObjectName("tegels")
         self.lijst.setViewMode(QListView.ViewMode.IconMode)

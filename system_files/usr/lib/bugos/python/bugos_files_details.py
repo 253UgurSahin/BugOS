@@ -141,6 +141,11 @@ class Details(QTreeView):
 
     sorteer_gevraagd = Signal(str)
 
+    def startDrag(self, supported) -> None:  # noqa: N802
+        # One icon and the number of items, not a picture of every selected row (bugos_files_drag).
+        from bugos_files_drag import start_drag
+        start_drag(self, supported)
+
     def __init__(self, voorbeelden: Voorbeelden | None = None) -> None:
         super().__init__()
         self.setObjectName("details")
