@@ -554,6 +554,13 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 - [ ] Sign out and in, and restart: the lighting comes back by itself. Turn Lighting off: the service stops and the
       devices keep the last colour (their own firmware takes over after a power cycle)
 - [ ] The root `openrgb.service` stays disabled (`systemctl is-enabled openrgb` says disabled)
+- [ ] Memory and motherboard buses (SMBus): with Lighting off, `ls -l /dev/i2c-*` and `getfacl /dev/i2c-N` show the
+      chipset's SMBus (`i2cdetect -l`: "SMBus I801" or "SMBus PIIX4") as `crw-------` root with no user ACL, while a
+      graphics card's buses (`ddcutil detect`) keep your user ACL and monitor brightness still works; `/dev/port` has
+      no user ACL. Turn Lighting on: an administrator's password is asked once, the SMBus gets your user ACL and RGB
+      memory or motherboard lighting shows up in the list; after a restart it is still there. Cancel the password:
+      USB devices still light and `journalctl --user -t bugos-lighting` says memory and motherboard need it. Turn
+      Lighting off: no password, and the SMBus is root's only again (`getfacl`)
 
 **Store: Vesktop and mods**
 - [ ] Search "discord": Discord first, then Vesktop. Vesktop installs, and screen sharing with audio shares only the

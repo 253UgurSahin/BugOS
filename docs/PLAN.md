@@ -240,7 +240,9 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
 - [ ] **Lighting (beta)** (2026-12-17): Settings > Devices > Lighting like Windows 11 Dynamic Lighting, through
   OpenRGB's SDK server (`bugos-openrgb.service`, a user service on 127.0.0.1, off until you turn Lighting on): on/off,
   brightness, effect, colour or the accent colour, and a switch per device. `openrgb` and `openrgb-udev-rules` are in
-  the image. Tested with a fake SDK server (`tools/test_lighting.py`); check on the owner's K95 and Basilisk, see
+  the image; `61-bugos-smbus.rules` keeps the memory and motherboard buses (SMBus) and `/dev/port` root's, and turning
+  Lighting on gives the SMBus to the person at the computer after an administrator's password
+  (`bugos-lighting-root smbus-on`, `/etc/bugos/lighting-smbus`). Tested with a fake SDK server (`tools/test_lighting.py`); check on the owner's K95 and Basilisk, see
   TESTING.md
 - [ ] **Battery usage per app (beta)** (2026-12-17): Settings > Power > Battery usage on laptops, last 24 hours or 7
   days, an estimate from a 5-minute sampler (`bugos-battery-usage.timer`: CPU time and GPU time per app, shared over

@@ -6,7 +6,8 @@ After=graphical-session.target
 [Service]
 Type=simple
 # Only on this computer (127.0.0.1): no other device on the network can change your lighting. openrgb-udev-rules gives
-# the person at the computer the USB devices and the I2C buses, so it runs as you, not as root.
+# the person at the computer the USB devices, so it runs as you, not as root. The memory and motherboard buses (SMBus)
+# are yours only while Lighting is on, after an administrator's password (61-bugos-smbus.rules, bugos-lighting-root).
 ExecStart=/usr/bin/openrgb --server --server-host 127.0.0.1 --server-port 6742
 # Your saved effect, colour and brightness on every device once the server has looked at them (at most 30 s).
 ExecStartPost=-/usr/bin/bugos-lighting apply

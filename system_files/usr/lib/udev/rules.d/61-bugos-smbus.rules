@@ -1,0 +1,20 @@
+# Memory and motherboard buses (SMBus) are root's unless Lighting is on.
+#
+# OpenRGB's 60-openrgb.rules (openrgb-udev-rules) gives the person at the computer every /dev/i2c-* and /dev/port
+# (uaccess), also while Lighting is off: any program they run could then write the memory modules' SPD chips or poke
+# raw I/O ports. These rules run after it and before uaccess is applied (73-seat-late.rules):
+#   - a graphics card's I2C buses (PCI class VGA 0x030000 or display 0x038000) are left alone: 60-bugos-ddc.rules
+#     gives them out for an external monitor's brightness (DDC/CI);
+#   - every other I2C bus (the chipset's SMBus with the memory and motherboard RGB, touchpad and sensor buses) is
+#     root's only (0600, no uaccess), unless Lighting is on: /usr/libexec/bugos-lighting-root smbus-on marks that in
+#     /etc/bugos/lighting-smbus (after an administrator's password) and smbus-off takes it away again;
+#   - /dev/port never goes to the person at the computer (raw I/O port access equals root).
+KERNEL=="port", SUBSYSTEM=="mem", TAG-="uaccess"
+
+SUBSYSTEM!="i2c-dev", GOTO="bugos_smbus_end"
+KERNEL!="i2c-[0-9]*", GOTO="bugos_smbus_end"
+ATTRS{class}=="0x030000", GOTO="bugos_smbus_end"
+ATTRS{class}=="0x038000", GOTO="bugos_smbus_end"
+TEST=="/etc/bugos/lighting-smbus", TAG+="uaccess", GOTO="bugos_smbus_end"
+TAG-="uaccess", MODE="0600"
+LABEL="bugos_smbus_end"

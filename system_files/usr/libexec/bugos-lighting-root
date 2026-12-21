@@ -1,0 +1,108 @@
+#!/usr/bin/python3
+"""Settings > Devices > Lighting, as root: only through pkexec (polkit org.bugos.lighting.*).
+
+  bugos-lighting-root smbus-on    Memory and motherboard lighting: the I2C buses that are not a graphics card's (the
+                                  chipset's SMBus with the memory modules and the motherboard RGB) go to the person at
+                                  the computer while Lighting is on, also after a restart. An administrator's password
+                                  (polkit auth_admin_keep): a program with these buses can write the memory modules'
+                                  SPD chips.
+  bugos-lighting-root smbus-off   Back to root only. No password (it only takes access away); every ACL left on those
+                                  buses is removed.
+
+The mark is /etc/bugos/lighting-smbus, read by /usr/lib/udev/rules.d/61-bugos-smbus.rules; both steps re-apply the
+I2C rules (udevadm trigger) so it takes effect at once. A graphics card's buses (monitor brightness) are never
+touched. Each step is one line in the journal (journalctl -t bugos-lighting).
+"""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+# The shared module, next to this file in the repository (tests) and in the image (/usr/lib/bugos/python).
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "bugos" / "python"))
+os.environ.pop("BUGOS_INSTELLINGEN_VOORBEELD", None)   # always the real devices, never sample data
+import bugos_lighting as bl  # noqa: E402
+
+# Test hooks (pkexec clears the environment, so these only work for a test run as a normal user).
+FLAG = Path(os.environ.get("BUGOS_SMBUS_FLAG", bl.SMBUS_FLAG_PATH))
+SYS = Path(os.environ.get("BUGOS_SYS", "/sys"))
+DEV = Path(os.environ.get("BUGOS_DEV", "/dev"))
+UDEVADM = os.environ.get("BUGOS_UDEVADM", "udevadm")
+GPU_CLASSES = ("0x030000", "0x038000")   # as in 60-bugos-ddc.rules and 61-bugos-smbus.rules
+
+
+def who() -> str:
+    return f"uid {os.environ.get('PKEXEC_UID', '?')}"
+
+
+def graphics_bus(name: str) -> bool:
+    """True when the bus hangs below a graphics card (a parent with PCI class VGA or display), like ATTRS{class}."""
+    p = (SYS / "class" / "i2c-dev" / name / "device").resolve()
+    top = SYS.resolve()
+    while p != top and p != p.parent:
+        try:
+            if (p / "class").read_text().strip() in GPU_CLASSES:
+                return True
+        except OSError:
+            pass
+        p = p.parent
+    return False
+
+
+def other_buses() -> list[str]:
+    try:
+        names = sorted(x.name for x in (SYS / "class" / "i2c-dev").iterdir())
+    except OSError:
+        return []
+    return [n for n in names if n.startswith("i2c-") and not graphics_bus(n)]
+
+
+def reapply() -> None:
+    for args in (["trigger", "--action=change", "--subsystem-match=i2c-dev"], ["settle", "--timeout=10"]):
+        try:
+            p = subprocess.run([UDEVADM, *args], capture_output=True, text=True, timeout=30)
+            if p.returncode != 0:
+                bl.log(f"smbus: udevadm {args[0]}: exit {p.returncode}: {p.stderr.strip()[:200]}")
+        except (OSError, subprocess.SubprocessError) as e:
+            bl.log(f"smbus: udevadm {args[0]}: {e}")
+
+
+def smbus_on() -> int:
+    FLAG.parent.mkdir(parents=True, exist_ok=True)
+    FLAG.write_text(f"Lighting on ({who()})\n", encoding="utf-8")
+    reapply()
+    bl.log(f"smbus-on: memory and motherboard buses {', '.join(other_buses()) or '(none)'} go to the person at the "
+           f"computer while Lighting is on ({who()})")
+    return 0
+
+
+def smbus_off() -> int:
+    try:
+        FLAG.unlink()
+    except FileNotFoundError:
+        pass
+    reapply()
+    # udev no longer tags these buses, so logind leaves the ACL it gave them: remove it here.
+    for name in other_buses():
+        node = DEV / name
+        try:
+            os.removexattr(node, "system.posix_acl_access", follow_symlinks=False)
+        except OSError:
+            pass   # no ACL (ENODATA), or no such node
+        bl.log(f"smbus-off: access removed from {name}")
+    bl.log(f"smbus-off: memory and motherboard buses are root's only again ({who()})")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if argv == ["smbus-on"]:
+        return smbus_on()
+    if argv == ["smbus-off"]:
+        return smbus_off()
+    print("usage: bugos-lighting-root smbus-on|smbus-off", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

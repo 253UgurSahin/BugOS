@@ -195,7 +195,7 @@ listed.
 | `bugos-desktop-gaming` | game watch, Steam helpers, Captures (`gpu-screen-recorder`), LACT drop-in and `bugos-gpu-*` | `gamemode`, `mangohud`, `gamescope`; Recommends `lact-headless`, RPM Fusion `ffmpeg` |
 | `bugos-desktop-windows` | `bugos-exe`, `bugos-windows-vm`, `umu-run`, `50-bugos-libvirt.rules` | `wine`, `wine-mono`, `winetricks`, libvirt set |
 | `bugos-desktop-android` | `bugos-android*` | `waydroid` |
-| `bugos-desktop-devices` | headset, lighting, DDC (`60-bugos-ddc.rules`, `modules-load.d`) | `headsetcontrol`, `openrgb`, `ddcutil` |
+| `bugos-desktop-devices` | headset, lighting (`61-bugos-smbus.rules`, `bugos-lighting-root`, `org.bugos.lighting.policy`), DDC (`60-bugos-ddc.rules`, `modules-load.d`) | `headsetcontrol`, `openrgb`, `ddcutil` |
 
 `bugos-desktop` Recommends the four extras, so a plain `dnf install bugos-desktop` gives the full experience and
 `--setopt=install_weak_deps=False` gives the core.

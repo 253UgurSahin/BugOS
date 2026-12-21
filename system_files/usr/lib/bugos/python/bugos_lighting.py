@@ -3,8 +3,12 @@
 OpenRGB (Fedora packages 'openrgb' and 'openrgb-udev-rules') knows the lighting of keyboards, mice, headsets, graphics
 cards, memory and motherboards. It runs as the user's own service in server mode (bugos-openrgb.service, only on
 127.0.0.1) once you turn Lighting on, and BugOS talks to it with its network SDK (the small binary protocol below,
-protocol version 3). Its udev rules give the person at the computer the USB devices and the I2C buses (memory and
-motherboard lighting); i2c-dev itself is already loaded for monitor brightness (modules-load.d/bugos-ddc.conf).
+protocol version 3). Its udev rules give the person at the computer the USB devices. The I2C buses of memory and
+motherboard lighting (the chipset's SMBus) stay root's (61-bugos-smbus.rules) until Lighting is turned on: then
+/usr/libexec/bugos-lighting-root smbus-on, after an administrator's password, gives them to the person at the
+computer (also after a restart), and turning Lighting off takes them back. Without that password USB devices still
+work, and the journal says why memory and motherboard lighting do not. i2c-dev itself is already loaded for monitor
+brightness (modules-load.d/bugos-ddc.conf).
 
 What you choose is kept in ~/.config/bugos/lighting.json:
   enabled     Lighting on: the service runs and BugOS sets your devices; off: BugOS leaves them alone (they keep the
@@ -43,6 +47,10 @@ PORT = 6742
 CLIENT_NAME = "BugOS Settings"
 PROTOCOL = 3                       # the highest SDK protocol this client speaks (brightness per mode)
 SERVICE = "bugos-openrgb.service"
+# Memory and motherboard buses (SMBus) for the person at the computer: the mark 61-bugos-smbus.rules reads, and the
+# root helper that sets it.
+SMBUS_FLAG_PATH = "/etc/bugos/lighting-smbus"
+LIGHTING_ROOT = "/usr/libexec/bugos-lighting-root"
 
 # Packet ids of the OpenRGB SDK (NetworkProtocol.h).
 REQUEST_CONTROLLER_COUNT = 0
@@ -494,10 +502,34 @@ def service_active() -> bool:
         return False
 
 
+def smbus_flag() -> Path:
+    return Path(os.environ.get("BUGOS_SMBUS_FLAG", SMBUS_FLAG_PATH))
+
+
+def smbus_access(on: bool) -> bool:
+    """Give the memory and motherboard buses (SMBus) to the person at the computer, or take them back, through the
+    root helper (on asks for an administrator's password). True when it is so afterwards."""
+    if on == smbus_flag().exists():
+        return True
+    args = ["pkexec", LIGHTING_ROOT, "smbus-on" if on else "smbus-off"]
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log(f"{' '.join(args)}: {e}")
+        return False
+    if p.returncode != 0:
+        log(f"{' '.join(args)}: exit {p.returncode}: {p.stderr.strip()[:300]}")
+    return p.returncode == 0
+
+
 def set_service(on: bool) -> bool:
-    """Start the OpenRGB server for this account (and at every sign-in), or stop it."""
+    """Start the OpenRGB server for this account (and at every sign-in), or stop it. On: first the memory and
+    motherboard buses (an administrator's password); without them USB devices still work. Off: they go back to root."""
     if bi.VOORBEELD:
         return True
+    if on and not smbus_access(True):
+        log("memory and motherboard lighting needs the administrator password (SMBus); only USB and graphics card "
+            "lighting is set")
     args = ["systemctl", "--user", "enable" if on else "disable", "--now", SERVICE]
     try:
         p = subprocess.run(args, capture_output=True, text=True, timeout=30)
@@ -506,6 +538,8 @@ def set_service(on: bool) -> bool:
         return False
     if p.returncode != 0:
         log(f"{' '.join(args)}: exit {p.returncode}: {p.stderr.strip()[:300]}")
+    if not on:
+        smbus_access(False)
     return p.returncode == 0
 
 
@@ -604,6 +638,9 @@ def main(argv: list[str]) -> int:
         cfg = load()
         if not cfg.get("enabled"):
             return 0
+        if not smbus_flag().exists():
+            log("memory and motherboard lighting is off: their buses (SMBus) are root's until Lighting is turned on "
+                "again in Settings (administrator password)")
         found = devices(wait=30.0)
         if found is not None:
             remember_count(len(found))
