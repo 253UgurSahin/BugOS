@@ -66,6 +66,14 @@ id="$($N --method org.freedesktop.Notifications.Notify test 0 "" Kop Tekst "[]" 
 klopt "[ \"\$id\" -ge 1 ]" "meldingen: Notify geeft een nummer ($id)"
 id2="$($N --method org.freedesktop.Notifications.Notify test "$id" "" Kop2 Tekst "[]" "{}" 5000 | sed -n "s/.*uint32 \([0-9]*\).*/\1/p")"
 klopt "[ \"\$id2\" = \"\$id\" ]" "meldingen: replaces_id vervangt dezelfde melding"
+# An app that gives a pipe as its icon: the shell must not wait for a writer (that froze taskbar, Start and
+# notifications). Afterwards a writer opens the pipe once, so a shell that did wait can go on with the other checks.
+mkfifo "$TMP/pipe-icon.png"
+$N --method org.freedesktop.Notifications.Notify test 0 "$TMP/pipe-icon.png" Pipe Text "[]" "{}" 3000 >/dev/null 2>&1 &
+sleep 1
+klopt "timeout 3 $N --method org.freedesktop.Notifications.GetServerInformation >/dev/null" \
+    "notifications: an icon path to a pipe does not freeze the shell"
+timeout 1 bash -c "exec 3>\"$TMP/pipe-icon.png\"" 2>/dev/null
 $N --method org.freedesktop.Notifications.CloseNotification "$id" >/dev/null
 
 # --- Meldingen van Flatpak-apps (Firefox) via het meldingenportaal. kde-portals.conf stuurt ze naar plasmanotify; zonder

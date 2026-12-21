@@ -41,16 +41,19 @@
 // image://icon/<naam of pad>: een pictogram uit het thema (QIcon::fromTheme), of een bestand.
 // image://icon/bestand:<pad>: het pictogram van een bestand op het bureaublad (een starter: zijn eigen Icon=,
 // een map: een map, anders het pictogram van de soort bestand).
-static QIcon bestandIcoon(const QString &pad)
+static QIcon bestandIcoon(const QString &pad, const QSize &maat)
 {
     const QFileInfo info(pad);
     if (info.isDir())
         return QIcon::fromTheme(QStringLiteral("folder"));
-    if (pad.endsWith(QLatin1String(".desktop"))) {
+    // Only a regular file is read (a pipe named *.desktop would make QSettings wait for a writer).
+    if (pad.endsWith(QLatin1String(".desktop")) && info.isFile() && info.size() <= Plaatjes::MAX_BYTES) {
         QSettings starter(pad, QSettings::IniFormat);
         const QString naam = starter.value(QStringLiteral("Desktop Entry/Icon")).toString();
+        if (naam.startsWith(QLatin1Char('/')))
+            return QIcon(QPixmap::fromImage(Plaatjes::fromPath(naam, maat)));
         if (!naam.isEmpty())
-            return naam.startsWith(QLatin1Char('/')) ? QIcon(naam) : QIcon::fromTheme(naam);
+            return QIcon::fromTheme(naam);
     }
     static QMimeDatabase soorten;
     const QMimeType soort = soorten.mimeTypeForFile(info);
@@ -126,10 +129,14 @@ public:
         }
         QIcon ic;
         if (id.startsWith(QLatin1String("bestand:")))
-            ic = bestandIcoon(id.mid(8));
-        else if (id.startsWith(QLatin1Char('/')) && QFileInfo::exists(id))
-            ic = QIcon(id);
-        else
+            ic = bestandIcoon(id.mid(8), QSize(b, h));
+        else if (id.startsWith(QLatin1Char('/'))) {
+            // A path from an app: only a regular file is read (Plaatjes::fromPath). Never QIcon(path) or
+            // QIcon::fromTheme(path): both open whatever is there, and a pipe makes the whole shell wait.
+            const QImage bestand = Plaatjes::fromPath(id, QSize(b, h));
+            ic = bestand.isNull() ? QIcon::fromTheme(QStringLiteral("application-x-executable"))
+                                  : QIcon(QPixmap::fromImage(bestand));
+        } else
             ic = QIcon::fromTheme(id, QIcon::fromTheme(QStringLiteral("application-x-executable")));
         // Qt Quick already asks for device pixels (sourceSize times the screen's scale: 20 for 16 at 125 %). QIcon's
         // pixmap(size) would multiply by the scale once more (25 px), and Qt Quick then shrinks that back to 20: soft

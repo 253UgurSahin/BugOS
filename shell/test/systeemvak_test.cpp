@@ -12,13 +12,17 @@
 #include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QGuiApplication>
+#include <QTemporaryDir>
 #include <QThread>
 #include <QtEndian>
 
 #include <cstdio>
 #include <functional>
+#include <sys/stat.h>
 
 static int fouten = 0;
 static void klopt(bool goed, const char *wat)
@@ -46,6 +50,7 @@ class NepItem : public QObject
     Q_PROPERTY(QString Status READ status)
     Q_PROPERTY(QString Category READ category)
     Q_PROPERTY(QString IconName READ iconName)
+    Q_PROPERTY(QString IconThemePath READ iconThemePath)
     Q_PROPERTY(VakPixmaps IconPixmap READ iconPixmap)
     Q_PROPERTY(bool ItemIsMenu READ itemIsMenu)
     Q_PROPERTY(QDBusObjectPath Menu READ menu)
@@ -53,6 +58,7 @@ class NepItem : public QObject
 public:
     QString titel = QStringLiteral("Nep-app");
     QString naam = QStringLiteral("steam");
+    QString themaPad;
     VakPixmaps pixmaps;
     QString menuPad = QStringLiteral("/MenuBar");
     QString tipTekst = QStringLiteral("Draait");
@@ -63,6 +69,7 @@ public:
     QString status() const { return QStringLiteral("Active"); }
     QString category() const { return QStringLiteral("ApplicationStatus"); }
     QString iconName() const { return naam; }
+    QString iconThemePath() const { return themaPad; }
     VakPixmaps iconPixmap() const { return pixmaps; }
     bool itemIsMenu() const { return false; }
     QDBusObjectPath menu() const { return QDBusObjectPath(menuPad); }
@@ -209,6 +216,44 @@ int main(int argc, char *argv[])
                                            QStringLiteral("NewToolTip")));
     klopt(wacht([&] { return rol(0, Systeemvak::UitlegRol).toString() == QLatin1String("Nieuwe titel\n3 nieuwe berichten\nTom & Jerry"); }),
           "NewToolTip: de uitleg zonder opmaak (<b>, <br/>, &amp;)");
+
+    // IconThemePath: the app's own icon folder. Only the usual places in it are looked at, it is never walked: "/" as
+    // the folder made the shell walk the whole disk on the GUI thread (taskbar, Start and notifications froze).
+    QTemporaryDir themaMap;
+    const auto bestand = [&](const QString &pad) {
+        QDir().mkpath(QFileInfo(themaMap.filePath(pad)).path());
+        QFile f(themaMap.filePath(pad));
+        return f.open(QIODevice::WriteOnly) && f.write("x") == 1;
+    };
+    bestand(QStringLiteral("hicolor/22x22/apps/bugos-test.png"));
+    bestand(QStringLiteral("bugos-flat.svg"));
+    bestand(QStringLiteral("deep/a/b/c/d/bugos-deep.png"));
+    mkfifo(QFile::encodeName(themaMap.filePath(QStringLiteral("bugos-pipe.png"))).constData(), 0600);
+    const auto nieuwIcoon = [&](const QString &naam, const QString &map) {
+        const QString was = rol(0, Systeemvak::IcoonRol).toString();
+        item1.naam = naam;
+        item1.themaPad = map;
+        appBus.send(QDBusMessage::createSignal(QStringLiteral("/StatusNotifierItem"), QStringLiteral("org.kde.StatusNotifierItem"),
+                                               QStringLiteral("NewIcon")));
+        wacht([&] { return rol(0, Systeemvak::IcoonRol).toString() != was; });
+        return rol(0, Systeemvak::IcoonRol).toString();
+    };
+    klopt(nieuwIcoon(QStringLiteral("bugos-test"), themaMap.path())
+              == QLatin1String("image://icon/") + themaMap.filePath(QStringLiteral("hicolor/22x22/apps/bugos-test.png")),
+          "IconThemePath: an icon in <folder>/hicolor/<size>/apps is found");
+    klopt(nieuwIcoon(QStringLiteral("bugos-flat"), themaMap.path())
+              == QLatin1String("image://icon/") + themaMap.filePath(QStringLiteral("bugos-flat.svg")),
+          "IconThemePath: an icon directly in the folder is found");
+    klopt(nieuwIcoon(QStringLiteral("bugos-deep"), themaMap.path()) == QLatin1String("image://icon/bugos-deep"),
+          "IconThemePath: the folder is not walked (an icon deep inside is not looked for)");
+    klopt(nieuwIcoon(QStringLiteral("bugos-pipe"), themaMap.path()) == QLatin1String("image://icon/bugos-pipe"),
+          "IconThemePath: a pipe with the icon's name is not used");
+    QElapsedTimer heleSchijf;
+    heleSchijf.start();
+    klopt(nieuwIcoon(QStringLiteral("bugos-nowhere"), QStringLiteral("/")) == QLatin1String("image://icon/bugos-nowhere")
+              && heleSchijf.elapsed() < 2000,
+          "IconThemePath \"/\": answered at once, the disk is not walked");
+    nieuwIcoon(QStringLiteral("steam"), QString());
 
     // An app that changes its pixel icon often (a badge, a progress ring): only its current picture is kept, not every
     // picture it ever sent.

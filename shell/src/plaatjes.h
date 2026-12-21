@@ -31,4 +31,8 @@ QImage uitBytes(const QByteArray &bytes);
 // Een open bestand (file descriptor) lezen, vanaf het begin, hoogstens MAX_BYTES. Het bestand blijft open (de
 // aanroeper is er eigenaar van). Lukt het niet: lege bytes.
 QByteArray uitBestand(int fd);
+// An icon from an absolute path that an app gave (a notification's app_icon or image-path, a tray icon's IconName, a
+// menu's icon-name), at most 'size'. Only a regular file of at most MAX_BYTES is read: a pipe, socket or device as the
+// icon would make the shell wait or read forever. Empty when it cannot be read as a picture.
+QImage fromPath(const QString &path, const QSize &size);
 }
