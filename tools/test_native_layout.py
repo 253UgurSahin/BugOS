@@ -1055,9 +1055,9 @@ if isinstance(_plaatjes, inst.Doorloop) and _pl:
               f"D05: {_breed} px breed: de plaatjes staan op {_regels} regel(s) en niets steekt rechts uit")
     _plaatjes.setGeometry(_plek)
 # The theme pictures: at most 264 px; with little room they share the line (their minimum never won).
-klopt(all(k.maximumWidth() == px(264) for k in _ui.thema.values()) and _ui.thema_auto.maximumWidth() == px(264)
-      and not _ui.thema_auto.isEnabled(),
-      "D05: the theme pictures are not wider than 264 px; Automatic is shown but not a choice yet")
+klopt(all(k.maximumWidth() == px(264) for k in _ui.thema.values()) and len(_ui.thema) == 2
+      and not hasattr(_ui, "thema_auto"),
+      "D05: the theme pictures are not wider than 264 px; only Light and Dark, no greyed-out 'coming later' tile")
 
 # T-ALIGN: op elke pagina beginnen de kaarten (en keuzekaarten) links op dezelfde lijn als de titel. Kaarten naast
 # elkaar (Energie: drie profielen) tellen per regel: de linkse moet op de lijn staan (D06: 9 px ingesprongen).

@@ -17,7 +17,7 @@ from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, KiesDialoog, Kolo
 from bugos_settings_systeem import Schakelaars
 from bugos_settings_taakbalk import VOORBEELD_STAND, samenvatting, taakbalk_stand
 from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
                                QWidget)
 import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
@@ -1259,25 +1259,7 @@ class ThemaPlaatje(QPushButton):
         r = QRectF(self.rect()).adjusted(4, 4, -4, -4)
         # Dark is shown the way it is now: with true black when that is on.
         licht, donker = bugos_ui.KLEUREN["licht"], bugos_ui.thema_kleuren(True, bugos_ui.ZWART_AAN)
-        if self.soort == "automatisch":
-            self._scherm(p, r, licht)
-            schuin = QPainterPath()
-            schuin.moveTo(r.right(), r.top())
-            schuin.lineTo(r.right(), r.bottom())
-            schuin.lineTo(r.left() + r.width() * 0.25, r.bottom())
-            schuin.closeSubpath()
-            p.save()
-            p.setClipPath(schuin)
-            self._scherm(p, r, donker)
-            p.restore()
-        else:
-            self._scherm(p, r, donker if self.soort == "donker" else licht)
-        if not self.isEnabled():   # (automatic: not a choice yet) faded, so it does not look clickable
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(bugos_ui.K["vlak"]))
-            p.setOpacity(0.45)
-            p.drawRoundedRect(r, 8, 8)
-            p.setOpacity(1)
+        self._scherm(p, r, donker if self.soort == "donker" else licht)
         if self.isChecked() or (self.isEnabled() and (self.underMouse() or bugos_ui.ring_zichtbaar(self))):
             pen = QPen(QColor(bugos_ui.K["accent"] if self.isChecked() else bugos_ui.K["rand_sterk"]), 2)
             if bugos_ui.ring_zichtbaar(self) and not self.isChecked():
@@ -1311,30 +1293,19 @@ class UiterlijkPagina(Schakelaars, Blad):
     kde = "kcm_colors"
 
     def bouw(self) -> None:
-        # Theme (step 7): three pictures, the chosen one with a red outline. Automatic (dark after sunset) has nothing
-        # behind it yet: shown, but faded and not clickable.
+        # Theme (step 7): two pictures, the chosen one with a red outline.
         thema_kaart = kaart_met_kop(t("Thema", "Theme"))
         rij = QHBoxLayout()
         rij.setSpacing(14)
         groep = QButtonGroup(self)
         self.thema: dict[bool, ThemaPlaatje] = {}
-        for soort, naam, uitleg in (("licht", t("Licht", "Light"), ""), ("donker", t("Donker", "Dark"), ""),
-                                    ("automatisch", t("Automatisch", "Automatic"),
-                                     t("donker na zonsondergang, komt later", "dark after sunset, coming later"))):
+        for soort, naam in (("licht", t("Licht", "Light")), ("donker", t("Donker", "Dark"))):
             kolom = QVBoxLayout()
             kolom.setSpacing(8)
             plaatje = ThemaPlaatje(soort, naam)
             kolom.addWidget(plaatje)
-            onder = label(naam, "klein", wrap=False)
-            if uitleg:
-                onder = label(f"{naam} · {uitleg}", "klein")
-            kolom.addWidget(onder)
+            kolom.addWidget(label(naam, "klein", wrap=False))
             rij.addLayout(kolom, 1)
-            if soort == "automatisch":
-                plaatje.setEnabled(False)
-                plaatje.setCursor(Qt.CursorShape.ArrowCursor)
-                self.thema_auto = plaatje
-                continue
             donker = soort == "donker"
             plaatje.clicked.connect(lambda _c=False, d=donker: self.zet_thema(d))
             groep.addButton(plaatje)
