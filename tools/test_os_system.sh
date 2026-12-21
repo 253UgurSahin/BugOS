@@ -372,10 +372,14 @@ nep nmcli 'echo full'
 # om een wachtwoord vragen). Eerst --user zonder flathub voor de gebruiker: dat mislukte altijd.
 nep flatpak 'echo "$*" >>"'"$TMP"'/flatpak-args"; case "$1" in info) exit 1;; remotes) echo flathub;; esac; exit 0'
 nep distrobox 'exit 0'
+nep bugos-vscode-host 'echo "$*" >>"'"$TMP"'/vscode-host-args"'
+rm -f "$TMP/vscode-host-args"
 rm -f "$TMP/flatpak-args" "$TMP/thuis/.config/bugos/ontwikkelaar-aan"
-draai bugos-developer aan
+BUGOS_VSCODE_HOST="$TMP/bin/bugos-vscode-host" draai bugos-developer aan
 klopt '[ $code -eq 0 ] && grep -qx "install --system -y flathub com.visualstudio.code" "$TMP/flatpak-args" && ! grep -q -- "--user" "$TMP/flatpak-args"' \
     "ontwikkelaar: VS Code systeembreed van Flathub, zoals de Winkel (geen --noninteractive, geen --user)"
+klopt 'grep -qx "app com.visualstudio.code" "$TMP/vscode-host-args"' \
+    "developer mode: VS Code's terminal gets the host shell right away, as after an install from the Store"
 # Geen flathub op het systeem (bugos-first-boot nog niet klaar): dan de bron voor de gebruiker erbij, en voor jou alleen.
 nep flatpak 'echo "$*" >>"'"$TMP"'/flatpak-args"; case "$1" in info|remotes) exit 1;; esac; exit 0'
 rm -f "$TMP/flatpak-args" "$TMP/thuis/.config/bugos/ontwikkelaar-aan"

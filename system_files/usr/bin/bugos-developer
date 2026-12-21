@@ -20,6 +20,8 @@ FEDORA_VERSIE="$(sed -n 's/^VERSION_ID=//p' /etc/os-release 2>/dev/null | tr -d 
 DOOS_BEELD="registry.fedoraproject.org/fedora-toolbox:${FEDORA_VERSIE:-44}"
 DEV_PAKKETTEN="git gcc gcc-c++ make cmake python3 python3-pip nodejs npm rust cargo golang jq"
 VSCODE=com.visualstudio.code
+# Its terminal opens a shell on the host with BugOS's developer tools, as after an install from the Store.
+VSCODE_HOST="${BUGOS_VSCODE_HOST:-/usr/libexec/bugos-vscode-host}"
 FLATHUB_URL=https://dl.flathub.org/repo/flathub.flatpakrepo
 # Wat flatpak, distrobox en podman zeiden, blijft bewaard (ook als het lukte): dan kun jij (of wie je helpt) lezen
 # wat er misging. Eerst ging het in een tijdelijk bestand dat meteen weer weg was.
@@ -137,7 +139,11 @@ aan() {
 
     # Lukt een stap niet, dan zeggen we dat eerlijk en blijft de modus uit (geen "AAN" zonder dat het werkt).
     MISLUKT=""
-    vscode || MISLUKT=vscode
+    if vscode; then
+        "$VSCODE_HOST" app "$VSCODE" >>"$LOGBOEK" 2>&1 9>&- || true
+    else
+        MISLUKT=vscode
+    fi
 
     systemctl --user enable --now podman.socket >/dev/null 2>&1 9>&-
 
