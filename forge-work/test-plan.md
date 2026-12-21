@@ -1,6 +1,6 @@
 # Test plan: BugOS
 
-Build: 21fa304  Date: 2026-12-21  Profile: static (website) + bootc OS image (shell, Settings, apps)  PWA: no
+Build: 4ea7dcc  Date: 2026-12-21  Profile: static (website) + bootc OS image (shell, Settings, apps)  PWA: no
 Runs against: http://localhost:8080, the website as `python3 -m http.server 8080 --directory website` serves it from this folder; the OS parts in their own test harnesses (offscreen Qt, a private D-Bus session with fakes for kglobalaccel, KWin and polkit). scope.py: exit 0
 Served: python3 -m http.server 8080 on http://localhost:8080, from this folder (website/), branch ccr-868b04ff-9pisl5 (theirs: main); no service worker
 
@@ -47,6 +47,9 @@ Level: 4 (Thorough)
 | L-05 | Questions in any app | leak | 20 questions | dialogs deleted | unit | fail B017, fixed, pass |
 | L-06 | Store, many app pages | leak | 200 screenshots | at most 32 kept | unit | fail B018, fixed, pass |
 | L-07 | Settings dialogs | leak | 100 openings | dialogs deleted | unit | fail B019, fixed, pass |
+| L-09 | Taskbar, a long session | leak | open and close 300 windows | only open windows remembered | unit | fail B020, fixed, pass |
+| L-10 | System tray, an app that redraws its icon | leak | 5 new pictures, then the app stops | old pictures freed | unit (C++) | fail B021, fixed, pass |
+| L-11 | Shell under AddressSanitizer, LeakSanitizer and UBSan | leak | all C++ tests, and the shell driven for 240 s (notifications, tray, launcher, OSD, Win+P) | no leak, no undefined behaviour | manual | pass (one test read past a string, fixed: 0c3ddaa) |
 | L-08 | Game watch, Task Manager window, Files, polkit agent | leak | 600 to 9000 cycles each | flat | manual (scratch harness) | pass |
 | C-01 | the whole CI list | regression | 137 commands of build.yml | all pass | unit | pass, except where this machine lacks QtPdf or Plymouth's tools (below) |
 
@@ -58,15 +61,15 @@ auto: `e2e` (a Playwright spec), `unit` (the repo's own test scripts) or `manual
 - test_edges, test_accessible_names, test_design_rules, test_teksteditor, test_print and test_pdf: this machine has no QtPdf; CI runs them.
 - test_plymouth: needs Plymouth's tools; CI runs it.
 - Memory on Python 3.14 (Fedora 44): measured on 3.12 with PySide6 6.12; one 3.12-only growth (interned /proc paths) is flat on 3.13 and later.
-- The shell's C++ under AddressSanitizer and valgrind: the run is still going; its result is added when it ends.
+- The shell with real KWin windows, LayerShellQt, PipeWire thumbnails and GPU textures: the test model and Qt 6.12 offscreen stood in (Fedora ships Qt 6.10).
 - Notifications: whether the shell's popups follow "Big letters" and "Mute notification sounds" was not traced.
 - above level 4: every route in every state, hostile input on every field, two tabs at once, time zones and summer time, each spec run three times.
 
 ## Result
 
-Cases: 27 run, 27 passed after the fixes (19 failed first), 0 skipped.
-Bugs (the counts `../forge-check/bugs.py` prints): 0 critical, 1 high, 11 medium, 7 low;
-0 open, 19 fixed, 0 wontfix.
+Cases: 30 run, 30 passed after the fixes (21 failed first), 0 skipped.
+Bugs (the counts `../forge-check/bugs.py` prints): 0 critical, 1 high, 13 medium, 7 low;
+0 open, 21 fixed, 0 wontfix.
 `python3 ../forge-check/bugs.py forge-work/bugs.md`: exit 0.
 The walk, round r2: 3 routes, 18 pages; findings left: 0 high, 0 medium, 0 low.
 Slowest page: S01-home at 390 px, LCP 276 ms; budget: the default; speed measured on the static files as served.

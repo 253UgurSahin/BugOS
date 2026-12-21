@@ -152,6 +152,22 @@ actual: about 20 widgets kept per opening (673 to 2723)
 evidence: tools/test_settings.py
 fixed in: bfda36e
 
+## B020 [medium] [fixed] The taskbar remembers every window it ever saw
+case: L-09   screen: taskbar, a long session   build: 9886c70   browser: bugos-shell, Qt 6.12 offscreen, test model
+steps: open and close 300 windows
+expected: only the open windows are remembered
+actual: seenWindows kept 313 ids with 13 windows open, and grew for as long as the shell ran
+evidence: tools/test_taskbar.py
+fixed in: 6d7e06e
+
+## B021 [medium] [fixed] The tray keeps every old picture an app sends for its icon
+case: L-10   screen: system tray, an app that draws its own icon   build: 9886c70   browser: bugos-shell, Qt 6.12 offscreen
+steps: let a tray app send new icon pixels many times, then stop it
+expected: only the current picture is kept, and it is freed when the app goes
+actual: every picture stayed until a 400-entry cap (about 6.4 MB with 64 px icons)
+evidence: shell/test/systeemvak_test.cpp
+fixed in: 7bc47cc
+
 ## To check
 - test_native_layout "T-FIT 1.25" failed once with 4 tests running at the same time (Task Manager's status text measured while it refreshed); it passes on its own and in CI (one test at a time).
 - Files drag image: a generic folder or paper drawing, not the item's own icon or thumbnail (cosmetic).
