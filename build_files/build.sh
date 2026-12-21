@@ -581,6 +581,19 @@ systemctl --global enable bugos-memory-log.timer
 systemctl --global enable bugos-battery-usage.timer
 # Console mode: finish a session switch at every sign-in, and say on the desktop when Console mode could not start.
 systemctl --global enable bugos-console-login.service bugos-console-desktop.service
+# Console mode: SDDM's automatic sign-in uses a session switch's one-shot up as root (bugos-console-root
+# autologin-used), so an account that masks its own login unit cannot keep the computer signing in to it after every
+# sign-out. Optional: the sign-in never fails because of it.
+autologin_pam=/etc/pam.d/sddm-autologin
+if [ ! -f "$autologin_pam" ] && [ -f /usr/lib/pam.d/sddm-autologin ]; then
+    cp /usr/lib/pam.d/sddm-autologin "$autologin_pam"
+fi
+if [ -f "$autologin_pam" ]; then
+    grep -q 'bugos-console-root autologin-used' "$autologin_pam" ||
+        echo 'session    optional     pam_exec.so quiet /usr/libexec/bugos-console-root autologin-used' >>"$autologin_pam"
+else
+    echo "WARNING: Console mode: no sddm-autologin PAM service; a session switch is only used up by the user's own unit"
+fi
 # Add my other games to Steam: bring Steam's non-Steam shortcuts up to date at sign-in, and start the games the Steam
 # Flatpak asks for (both do nothing while the switch in Settings > Console mode is off).
 systemctl --global enable bugos-steam-shortcuts.service bugos-steam-games.path
