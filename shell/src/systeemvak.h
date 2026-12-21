@@ -57,6 +57,8 @@ public:
     VakPictogrammen();
     QImage requestImage(const QString &id, QSize *maat, const QSize &gevraagd) override;
     static QString bewaar(const QImage &beeld);   // geeft de sleutel
+    // Free a picture that is no longer shown (an "image://vak/<key>" URL; anything else is ignored).
+    static void vergeet(const QString &url);
 private:
     static QHash<QString, QImage> &opslag();
 };

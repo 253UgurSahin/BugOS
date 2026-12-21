@@ -145,6 +145,12 @@ QString VakPictogrammen::bewaar(const QImage &beeld)
     return sleutel;
 }
 
+void VakPictogrammen::vergeet(const QString &url)
+{
+    if (url.startsWith(QLatin1String("image://vak/")))
+        opslag().remove(url.mid(12));
+}
+
 QImage VakPictogrammen::requestImage(const QString &id, QSize *maat, const QSize &gevraagd)
 {
     QImage beeld = opslag().value(id);
@@ -255,6 +261,7 @@ void Systeemvak::eraf(const QString &sleutel)
     if (rij < 0)
         return;
     beginRemoveRows(QModelIndex(), rij, rij);
+    VakPictogrammen::vergeet(m_items.at(rij).icoon);
     m_items.removeAt(rij);
     endRemoveRows();
     Q_EMIT aantalVeranderd();
@@ -345,7 +352,11 @@ void Systeemvak::verwerk(const QString &sleutel, const QVariantMap &e)
     QString icoon;
     if (it.status == QLatin1String("NeedsAttention"))
         icoon = icoonVoor(e, true);
+    const QString vorig = it.icoon;
     it.icoon = icoon.isEmpty() ? icoonVoor(e, false) : icoon;
+    // Every update of a pixel icon is a new picture: free the one it replaces, else they piled up.
+    if (vorig != it.icoon)
+        VakPictogrammen::vergeet(vorig);
     VakTooltip tip;
     const QVariant t = e.value(QStringLiteral("ToolTip"));
     if (t.canConvert<QDBusArgument>())

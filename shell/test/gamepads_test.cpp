@@ -146,7 +146,7 @@ int main(int argc, char *argv[])
               && Gamepads::steamAppId(QStringLiteral("com.valvesoftware.Steam"))
               && !Gamepads::steamAppId(QStringLiteral("org.libretro.RetroArch")),
           QStringLiteral("Steam: its own windows and its games' window classes"));
-    check(Gamepads::steamEnvironment(QByteArray("HOME=/h\0SteamGameId=1158310\0", 30))
+    check(Gamepads::steamEnvironment(QByteArray("HOME=/h\0SteamGameId=1158310\0", 28))
               && Gamepads::steamEnvironment(QByteArray("LD_PRELOAD=/x/gameoverlayrenderer.so\0", 37))
               && !Gamepads::steamEnvironment(QByteArray("SteamAppId=0\0HOME=/h\0", 21))
               && !Gamepads::steamEnvironment(QByteArray("HOME=/h\0", 8)),

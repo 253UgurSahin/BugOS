@@ -1159,6 +1159,26 @@ check(_opened_elsewhere == ["applications:inkscape.desktop"] and prop(win, "open
       and "inkscape" in model.names(),
       f"a window that opens on another desktop counts once; switching to that desktop does not count it again "
       f"({_opened_elsewhere}, {prop(win, 'opened')})")
+# The shell runs for days and windows open and close all day: the task list only remembers the windows that are
+# open, so its list of seen windows does not grow with every window that was ever opened.
+_every = model.all_windows
+win.setProperty("opened", [])
+for _i in range(300):
+    _every.append_window(model._window(f"Dialog {_i}", "applications:krita.desktop", app="krita"))
+    _every.remove_row(len(_every.rows) - 1)
+wait(100)
+_seen = prop(task_list, "seenWindows") or {}
+_open_ids = {str(i) for r in _every.rows for i in r["WinIdList"]}
+check(len(prop(win, "opened")) == 300 and set(_seen) <= _open_ids,
+      f"300 windows opened and closed: each reported once, and only the open windows stay remembered "
+      f"({len(prop(win, 'opened'))} reported, {len(_seen)} remembered, {len(_open_ids)} open)")
+win.setProperty("opened", [])
+_every.beginResetModel()
+_every.endResetModel()
+wait(100)
+check(prop(win, "opened") == [] and set(prop(task_list, "seenWindows") or {}) == _open_ids,
+      f"after forgetting closed windows, a reset of the model of every window still reports nothing again "
+      f"({prop(win, 'opened')})")
 
 serious = [w for w in warnings if "image://" not in w and "LiveThumbnail.qml" not in w]
 check(not serious, f"no QML warnings ({serious[:3]})")
