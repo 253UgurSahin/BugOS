@@ -135,8 +135,12 @@ and show its apps as normal windows, the way WinApps and winboat do. **Settings 
   socket with N cores (`host-passthrough`), a SATA disk and discs and an `e1000e` network card (Windows has drivers for
   those on its disc; virtio would need a separate driver disc), libvirt's NAT network `default`. The setup runs as a
   systemd user unit (`bugos-windows-vm-setup`), so it goes on when Settings closes, and ends with one notification.
-- **No root at use time:** `/usr/share/polkit-1/rules.d/50-bugos-libvirt.rules` lets an administrator (group `wheel`)
-  in the active local session use libvirt (`org.libvirt.unix.manage`) without a password; no group change is needed.
+- **No root at use time:** managing the system libvirt equals root, so
+  `/usr/share/polkit-1/rules.d/50-bugos-libvirt.rules` asks an administrator (group `wheel`) in the active local session
+  for their password (`org.libvirt.unix.manage`, `auth_admin_keep`); no group change is needed. polkit keeps that per
+  process, so every change runs on one virsh connection: the setup asks three times (disks, virt-install, define and
+  start), starting, stopping or deleting Windows once. The page, Start and the app windows read the VM's state on
+  libvirt's read-only socket, without a password.
   libvirt's daemons start on their sockets (`build.sh`); `tmpfiles.d/bugos-libvirt.conf` makes libvirt's folders under
   `/var` on a PC that got libvirt with an update.
 - **Apps as windows:** **Find apps** runs a small PowerShell script in Windows through RemoteApp (from a folder shared
