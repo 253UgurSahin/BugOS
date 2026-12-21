@@ -9,7 +9,7 @@ import bugos_gear as gear
 import bugos_settings_dependencies as deps
 from bugos_ui import Groep, Knop, Rij, bestaat, label, px, schermmaat, sectie, start, t
 from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, Regelaar, beta_row, log_hidden, menu_bij, op_achtergrond,
-                                       schuifje, tegelijk)
+                                       schuifje, tegelijk, run_dialog)
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QScrollArea, QSlider, QVBoxLayout, QWidget
 
@@ -598,11 +598,11 @@ class MuisPagina(Blad):
 
     def open_knoppen(self, m: gear.Mouse, p: gear.Profile) -> None:
         d = ButtonsDialog(self.window(), p, lambda b, action, value: self.kies_knop(m, p, b, action, value))
-        d.exec()
+        run_dialog(d)
 
     def open_stappen(self, m: gear.Mouse, p: gear.Profile) -> None:
         d = StagesDialog(self.window(), p)
-        if d.exec() != QDialog.DialogCode.Accepted:
+        if run_dialog(d) != QDialog.DialogCode.Accepted:
             return
         nieuw = d.nieuw()
         for s, dpi in nieuw:

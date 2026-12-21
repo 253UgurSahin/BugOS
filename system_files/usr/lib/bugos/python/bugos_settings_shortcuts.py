@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import bugos_shortcuts as sc
 from bugos_ui import Chip, Groep, Knop, Rij, Zoekveld, label, px, sectie, t, vraag_ja, zoeksleutel
-from bugos_settings_onderdelen import Blad, meer_knop, op_achtergrond
+from bugos_settings_onderdelen import Blad, meer_knop, op_achtergrond, run_dialog
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
@@ -274,7 +274,7 @@ class ShortcutsPage(Blad):
         d = KeyCaptureDialog(self.window(), s.name, s.keys)
         sc.block(True)
         try:
-            gekozen = d.exec() == QDialog.DialogCode.Accepted
+            gekozen = run_dialog(d) == QDialog.DialogCode.Accepted
         finally:
             sc.block(False)
         return d.key if gekozen and d.key else None

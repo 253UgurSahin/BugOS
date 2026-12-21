@@ -18,6 +18,7 @@ import bugos_config as bi
 import bugos_console as bc
 import bugos_steam_shortcuts as ss
 from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, beta_row, log_hidden, op_achtergrond, schuifje
+from bugos_settings_onderdelen import run_dialog
 from bugos_ui import LIJN, Knop, Rij, lijn_icoon, start, t, zet_label_icoon
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QWidget
@@ -95,7 +96,7 @@ def switch_dialog(parent):
 
 
 def confirm_switch(parent) -> bool:
-    return switch_dialog(parent).exec() == QDialog.DialogCode.Accepted
+    return run_dialog(switch_dialog(parent)) == QDialog.DialogCode.Accepted
 
 
 def autostart_dialog(parent):
@@ -347,7 +348,7 @@ class ConsoleModePage(Blad):
         if self.busy:
             return
         dialog = self.resolution_dialog()
-        if dialog is None or not dialog.exec() or not dialog.gekozen:
+        if dialog is None or not run_dialog(dialog) or not dialog.gekozen:
             return
         self.set_resolution(tuple(dialog.gekozen))
 
@@ -364,7 +365,7 @@ class ConsoleModePage(Blad):
     def set_autostart(self, on: bool) -> None:
         state = self.state
         if on and not bi.VOORBEELD and not (state and state.passwordless) \
-                and autostart_dialog(self.window()).exec() != QDialog.DialogCode.Accepted:
+                and run_dialog(autostart_dialog(self.window())) != QDialog.DialogCode.Accepted:
             self.autostart_switch.zet_stil(False)
             return
         self.set_busy(True)
@@ -445,7 +446,7 @@ def switch_entry(argv: list[str]) -> int:
         store = reason == bc.NO_STEAM
         d = notice_dialog(None, t("Consolemodus", "Console mode"), reason_text(reason),
                           t("Winkel", "Store") if store else "")
-        if d.exec() == QDialog.DialogCode.Accepted and store and not bi.VOORBEELD:
+        if run_dialog(d) == QDialog.DialogCode.Accepted and store and not bi.VOORBEELD:
             start("bugos-store", bc.STORE_STEAM)
         return 0
     if not confirm_switch(None):

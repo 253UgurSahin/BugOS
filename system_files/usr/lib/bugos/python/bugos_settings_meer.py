@@ -10,6 +10,7 @@ import bugos_config as bi
 import bugos_settings_dependencies as deps
 from bugos_ui import TAAL, Chip, Knop, Rij, label, leeg_groep, name_clear_button, px, t, vraag_ja
 from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, log_hidden, op_achtergrond, schuifje, tegelijk
+from bugos_settings_onderdelen import run_dialog
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QLineEdit
@@ -156,7 +157,7 @@ class OpstartenPagina(Blad):
         keuzes = [(i, n) for i, n in apps if i not in al_ids]
         d = KiesDialoog(self, t("Welke app moet vanzelf starten?", "Which app should start by itself?"), keuzes,
                         zoek_hint=t("Zoek een app", "Search for an app"))
-        if d.exec() != KiesDialoog.DialogCode.Accepted or not d.gekozen:
+        if run_dialog(d) != KiesDialoog.DialogCode.Accepted or not d.gekozen:
             return
         gekozen = d.gekozen
         naam = dict(keuzes).get(gekozen, gekozen)

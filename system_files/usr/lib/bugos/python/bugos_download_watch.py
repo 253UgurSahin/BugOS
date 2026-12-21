@@ -145,6 +145,7 @@ class Watcher:
         if key in self.seen:
             return False
         self.seen.append(key)
+        del self.seen[:-KEEP]   # it runs all session: no more in memory than on disk
         self._save()
         if self.installed(app.id) is not None:
             log(f"{path.name}: {app.id} is installed already, no notification")

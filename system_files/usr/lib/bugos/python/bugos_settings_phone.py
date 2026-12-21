@@ -13,6 +13,7 @@ from __future__ import annotations
 import bugos_phone_link as pl
 import bugos_settings_dependencies as deps
 from bugos_settings_onderdelen import Blad, Keuzes, beta_row, log_hidden, meer_knop, op_achtergrond, schuifje
+from bugos_settings_onderdelen import run_dialog
 from bugos_ui import LIJN, Groep, Knop, Rij, label, leeg_groep, sectie, start, t, vraag_ja, vraag_tekst
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
@@ -217,7 +218,7 @@ class PhoneLinkPage(Blad):
         op_achtergrond(self, lambda: pl.unpair(d.id), lambda _ok: self.ververs())
 
     def add_phone(self) -> None:
-        PairDialog(self, phones=True, this_name=self.state.get("name", "")).exec()
+        run_dialog(PairDialog(self, phones=True, this_name=self.state.get("name", "")))
         self.ververs()
 
     def send_files(self, d) -> None:
@@ -399,7 +400,7 @@ class NearbySharingPage(Blad):
         op_achtergrond(self, lambda: pl.unpair(d.id), lambda _ok: self.ververs())
 
     def add_device(self) -> None:
-        PairDialog(self, phones=False, this_name=self.state.get("name", "")).exec()
+        run_dialog(PairDialog(self, phones=False, this_name=self.state.get("name", "")))
         self.ververs()
 
 

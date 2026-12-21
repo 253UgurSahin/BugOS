@@ -549,6 +549,20 @@ wt.due()
 wt3.due()
 check(len(notes) == 1, "no notification for other files, or for an app that is installed already")
 
+# The watcher runs all session: what it remembers stays at KEEP files, in memory as on disk.
+many = TMP / "many-downloads"
+many.mkdir()
+wt4 = watch.Watcher(many, notifier=lambda a, p: None, state=TMP / "many-state", clock=lambda: clock[0],
+                    installed=lambda app_id: None)
+for i in range(watch.KEEP + 200):
+    (many / f"discord-0.0.{i}.deb").write_bytes(b"x")
+    wt4.event(f"discord-0.0.{i}.deb")
+clock[0] += 5
+wt4.due()
+check(len(wt4.seen) <= watch.KEEP and len((TMP / "many-state").read_text().splitlines()) <= watch.KEEP,
+      f"the watcher remembers at most {watch.KEEP} notified files, also in memory ({len(wt4.seen)})")
+shutil.rmtree(many)
+
 # Real inotify: a browser writes name.part and renames it when it is done.
 real_notes: list[str] = []
 stop = threading.Event()

@@ -266,6 +266,7 @@ PLAATJE_BREED, PLAATJE_HOOG = 320, 200   # zo groot staat een schermafbeelding o
 # ook file:// bij, zodat hij zonder internet kan.
 PLAATJE_SCHEMAS: tuple[str, ...] = ("https://",)
 PLAATJE_MAX_BYTES = 4 * 1024 * 1024   # groter is geen schermafbeelding: niet verder lezen
+SCREENSHOTS_KEPT = 32   # screenshots kept in memory for going back (the last eight apps); older ones load again
 KORT_UITLEG = 420   # tekens: zoveel van de beschrijving staat er eerst, de rest achter 'Lees meer'
 
 
@@ -3686,6 +3687,7 @@ class Winkel(Venster):
         """Een schermafbeelding ophalen voor een app-pagina (C-13). Eén keer per Winkel: wat al binnen is (of
         mislukte) staat in self._plaatjes. Een pagina die intussen weg is, krijgt niets meer."""
         if adres in self._plaatjes:
+            self._plaatjes[adres] = self._plaatjes.pop(adres)   # used again: it goes last in line to be dropped
             pagina.zet_plaatje(adres, self._plaatjes[adres])
             return
         self._plaatje_wacht.setdefault(adres, []).append(pagina)
@@ -3710,6 +3712,8 @@ class Winkel(Venster):
         finally:
             antwoord.deleteLater()
         self._plaatjes[adres] = beeld if not beeld.isNull() else None
+        while len(self._plaatjes) > SCREENSHOTS_KEPT:   # a Store open for hours does not keep every app it showed
+            del self._plaatjes[next(iter(self._plaatjes))]
         for pagina in self._plaatje_wacht.pop(adres, []):
             if pagina is self.pagina:   # alleen de pagina die nu open is (een oude kan al weg zijn)
                 pagina.zet_plaatje(adres, self._plaatjes[adres])

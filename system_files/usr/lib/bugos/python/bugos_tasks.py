@@ -635,11 +635,23 @@ class AppHistory:
     is open. Kept in memory only."""
 
     def __init__(self):
-        self.per_app: dict[str, dict[tuple[int, int], tuple[int, int]]] = {}
+        self.per_app: dict[str, dict[tuple[int, int], tuple[int, int]]] = {}   # running processes, one by one
+        self.ended: dict[str, tuple[int, int]] = {}    # processes that ended: their ticks and disk bytes, added up
         self.namen: dict[str, tuple[str, str]] = {}
 
     def update(self, taken: list[Taak], lijst: list[Proces]) -> list[HistoryRow]:
         per_pid = {p.pid: p for p in lijst}
+        # A process that is gone moves into its program's total, so a program that starts a helper every second
+        # does not make this grow for as long as Task Manager is open.
+        alive = {(p.pid, p.start) for p in lijst}
+        for sleutel, boek in self.per_app.items():
+            gone = [k for k in boek if k not in alive]
+            if gone:
+                ticks, disk = self.ended.get(sleutel, (0, 0))
+                for k in gone:
+                    used = boek.pop(k)
+                    ticks, disk = ticks + used[0], disk + used[1]
+                self.ended[sleutel] = (ticks, disk)
         actief = set()
         for taak in taken:
             if taak.soort != "app":
@@ -654,8 +666,9 @@ class AppHistory:
         rijen = []
         for sleutel, boek in self.per_app.items():
             naam, icoon = self.namen[sleutel]
-            rijen.append(HistoryRow(sleutel, naam, icoon, sum(t for t, _ in boek.values()) / CLK_TCK,
-                                    sum(io for _, io in boek.values()), sleutel in actief))
+            ended_ticks, ended_io = self.ended.get(sleutel, (0, 0))
+            rijen.append(HistoryRow(sleutel, naam, icoon, (ended_ticks + sum(t for t, _ in boek.values())) / CLK_TCK,
+                                    ended_io + sum(io for _, io in boek.values()), sleutel in actief))
         return rijen
 
 

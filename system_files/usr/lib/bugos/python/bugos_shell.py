@@ -860,7 +860,10 @@ def vraag_ja(ouder: QWidget | None, titel_tekst: str, tekst: str, ja: str, nee: 
     nee: standaard 'Annuleren'. enter_is_nee=True: Enter doet het veilige (niets), voor iets dat je niet ongedaan
     kunt maken."""
     d = VraagDialoog(ouder, titel_tekst, tekst, ja, nee, enter_is_nee=enter_is_nee)
-    return d.exec() == QDialog.DialogCode.Accepted
+    try:
+        return d.exec() == QDialog.DialogCode.Accepted
+    finally:
+        d.deleteLater()   # with a parent it would stay in memory for as long as that window is open
 
 
 def vraag_tekst(ouder: QWidget | None, titel_tekst: str, vraag: str, tekst: str = "", ok: str = "",
@@ -876,6 +879,9 @@ def vraag_tekst(ouder: QWidget | None, titel_tekst: str, vraag: str, tekst: str 
             d.veld.setSelection(0, kies_tot)
         else:
             d.veld.selectAll()
-    if d.exec() != QDialog.DialogCode.Accepted or d.veld is None:
-        return None
-    return d.veld.text()
+    try:
+        if d.exec() != QDialog.DialogCode.Accepted or d.veld is None:
+            return None
+        return d.veld.text()
+    finally:
+        d.deleteLater()   # with a parent it would stay in memory for as long as that window is open

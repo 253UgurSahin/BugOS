@@ -35,6 +35,17 @@ class Klusje(QRunnable):
             pass
 
 
+def run_dialog(dialog: QDialog) -> int:
+    """exec() a dialog made for one question, and delete it once the caller is done with it (when control is back
+    in the event loop). A closed dialog with a parent otherwise stays in memory, hidden, for as long as Settings is
+    open: one more for every time it was opened."""
+    try:
+        return dialog.exec()
+    finally:
+        if isinstance(dialog, QObject):   # (tests hand in plain stand-ins)
+            dialog.deleteLater()
+
+
 def op_achtergrond(ouder: QObject, werk, klaar) -> None:
     """Doe iets traags (wifi zoeken, bluetooth vragen) zonder dat het venster vastloopt."""
     sein = Sein(ouder)

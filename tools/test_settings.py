@@ -413,6 +413,32 @@ app.processEvents()
 bugos_shell.VraagDialoog.exec = _echt_exec
 klopt("org.videolan.VLC" not in apps_p.knoppen and "VLC is verwijderd." in apps_p.melding.tekst.text(),
       f"apps-pagina: Verwijderen haalt de app weg en zegt dat het gelukt is ({apps_p.melding.tekst.text()!r})")
+# A question goes when it is answered: a window that stays open for hours does not keep every question it asked.
+from PySide6.QtCore import QCoreApplication, QEvent  # noqa: E402
+QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+_questions_before = len(venster.findChildren(bugos_shell.VraagDialoog))
+bugos_shell.VraagDialoog.exec = lambda self: bugos_shell.QDialog.DialogCode.Accepted
+_answers = [(bugos_shell.vraag_ja(apps_p, "Remove?", "x", "Remove"), bugos_shell.vraag_tekst(apps_p, "Name", "x", "a"))
+            for _ in range(20)]
+bugos_shell.VraagDialoog.exec = _echt_exec
+QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+_questions_after = len(venster.findChildren(bugos_shell.VraagDialoog))
+klopt(_answers[-1] == (True, "a") and _questions_after == _questions_before,
+      f"questions (yes/no, a name) are deleted once answered ({_questions_after - _questions_before} kept after 40)")
+# The same for the dialogs of the pages (an app's Permissions and Advanced options here): opened twenty times, none
+# of them stays behind in the window.
+_QDialog = bugos_shell.QDialog
+_echt_dialog_exec = _QDialog.exec
+_dialogs_before = len(venster.findChildren(_QDialog))
+_QDialog.exec = lambda self: _QDialog.DialogCode.Rejected
+for _ in range(10):
+    apps_p.permissions_dialog(apps_p.apps[0])
+    apps_p.options_dialog(apps_p.apps[0])
+_QDialog.exec = _echt_dialog_exec
+QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+_dialogs_after = len(venster.findChildren(_QDialog))
+klopt(_dialogs_after == _dialogs_before,
+      f"Settings: a closed dialog does not stay in the window ({_dialogs_after - _dialogs_before} kept after 20)")
 printers_p = venster.paginas["printers"]
 klopt(len(printers_p.lijst.findChildren(mod.Rij)) == 2 and "wacht" in printers_p.wacht_rij.titel.text(),
       "printers-pagina: twee printers en de wachtrij")
@@ -594,6 +620,15 @@ _wacht(600)
 _start = venster.paginas["start"]
 _uiterlijk = venster.paginas["uiterlijk"]
 _icoon = bugos_ui.lijn_icoon("vink", "tekst", 20)
+# A page that rebuilds its rows (every refresh) asks for the same icons again: that must not keep a new painter in
+# memory each time, for as long as the window is open.
+_painters = len(bugos_ui._LIJN_TEKENAARS)
+for _ in range(500):
+    _again = bugos_ui.lijn_icoon("vink", "tekst", 20)
+    bugos_ui.lijn_icoon("vink", bugos_ui.QColor("#123456"), 18, gekozen=None)
+klopt(len(bugos_ui._LIJN_TEKENAARS) - _painters <= 1 and not _again.pixmap(20, 20).isNull(),
+      f"line icons: asking for the same icon again keeps no extra painter in memory "
+      f"({len(bugos_ui._LIJN_TEKENAARS) - _painters} added for 1000 icons)")
 _licht_icoon = _donkerste_lijn(_icoon)
 _kdeglobals("BugOSDark")
 _wacht(1200)

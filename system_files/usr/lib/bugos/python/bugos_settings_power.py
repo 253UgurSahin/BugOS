@@ -18,7 +18,7 @@ import bugos_config as bi
 import bugos_power as power
 import bugos_sleep as sleep
 from bugos_base import TAAL
-from bugos_settings_onderdelen import beta_row, log_hidden, op_achtergrond, schuifje
+from bugos_settings_onderdelen import beta_row, log_hidden, op_achtergrond, schuifje, run_dialog
 from bugos_ui import Groep, Knop, Rij, label, px, schermmaat, t
 from PySide6.QtCore import QDateTime, QLocale, Qt
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
@@ -286,8 +286,8 @@ class PowerRows:
     def open_health(self) -> None:
         if self.data.health is not None:
             self.dialog = HealthDialog(self.page, self.data.health)
-            self.dialog.exec()
+            run_dialog(self.dialog)
 
     def open_sleep(self) -> None:
         self.dialog = SleepDialog(self.page, self.data.state, self.data.history)
-        self.dialog.exec()
+        run_dialog(self.dialog)

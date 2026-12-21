@@ -13,7 +13,7 @@ import bugos_ui
 from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, px,
                       schermmaat, sectie, t)
 from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, KiesDialoog, Kolommen, Regelaar, beta_row, dichtstbij,
-                                       log_hidden, op_achtergrond, schuifje, tegelijk)
+                                       log_hidden, op_achtergrond, schuifje, tegelijk, run_dialog)
 from bugos_settings_systeem import Schakelaars
 from bugos_settings_taakbalk import VOORBEELD_STAND, samenvatting, taakbalk_stand
 from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QTimer
@@ -840,7 +840,7 @@ class SchermPagina(Blad):
         items = [((b, h), t("{b} × {h} (aanbevolen)", "{b} × {h} (recommended)").format(b=b, h=h) if beste
                   else f"{b} × {h}") for b, h, beste in bi.resoluties(s)]
         d = KiesDialoog(self, t("Kies een resolutie", "Choose a resolution"), items, huidig=nu)
-        if d.exec() and d.gekozen and tuple(d.gekozen) != nu:
+        if run_dialog(d) and d.gekozen and tuple(d.gekozen) != nu:
             b, h = d.gekozen
             self.verander(bi.stappen_stand(s.naam, bi.stand_voor(s, b, h)))
 
@@ -915,7 +915,7 @@ class SchermPagina(Blad):
             return
         if undo:
             self.melding.hide()
-            if HoudenDialoog(self).exec() != QDialog.DialogCode.Accepted:
+            if run_dialog(HoudenDialoog(self)) != QDialog.DialogCode.Accepted:
                 def undo_done(r2) -> None:
                     if r2 is not None and r2.ok:
                         self.melding.toon(t("HDR staat weer uit.", "HDR is off again."), "goed")
@@ -994,7 +994,7 @@ class SchermPagina(Blad):
 
     def vraag_houden(self, w, vangnet) -> None:
         self.melding.hide()
-        houden = HoudenDialoog(self).exec() == QDialog.DialogCode.Accepted
+        houden = run_dialog(HoudenDialoog(self)) == QDialog.DialogCode.Accepted
         if houden:
             def gehouden(ok) -> None:
                 if ok:

@@ -19,7 +19,7 @@ import bugos_gpu as gpu
 import bugos_settings_dependencies as deps
 import bugos_steam_env as steam
 import bugos_upscaling as up
-from bugos_settings_onderdelen import Blad, Keuzes, log_hidden, op_achtergrond, schuifje
+from bugos_settings_onderdelen import Blad, Keuzes, log_hidden, op_achtergrond, schuifje, run_dialog
 from bugos_ui import Groep, Knop, Rij, kleur, label, lijn_icoon, px, sectie, t, vraag_ja, zet_label_icoon
 from PySide6.QtCore import QPointF, QProcess, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
@@ -725,7 +725,7 @@ class GraphicsCardPage(Blad):
             return
         values = self.current_values()
         if bi.VOORBEELD:
-            if KeepDialog(self.window()).exec() == QDialog.DialogCode.Accepted:
+            if run_dialog(KeepDialog(self.window())) == QDialog.DialogCode.Accepted:
                 tuned = dict(bi._VB.get("gpu_tuned", {}))
                 tuned[self.card.slot] = values
                 bi._VB["gpu_tuned"] = {k: v for k, v in tuned.items() if v}

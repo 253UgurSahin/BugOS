@@ -9,7 +9,7 @@ import bugos_gear as gear
 from bugos_ui import (K, Banner, Groep, Knop, Rij, label, leeg_groep, lijn_icoon, schermmaat, schuifbaar, sectie,
                       sectie_met_knop, t, vraag_tekst)
 from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, log_hidden, meer_knop, op_achtergrond, schuifje,
-                                       tegelijk)
+                                       tegelijk, run_dialog)
 from PySide6.QtCore import ClassInfo, QEventLoop, QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QStackedWidget,
@@ -870,7 +870,7 @@ class WifiPagina(Blad):
         d.setLabelText(t("Wat is de naam van het netwerk?", "What is the name of the network?"))
         d.setOkButtonText(t("Verder", "Next"))
         d.setCancelButtonText(t("Annuleren", "Cancel"))
-        if not d.exec() or not d.textValue().strip():
+        if not run_dialog(d) or not d.textValue().strip():
             return
         naam = d.textValue().strip()
         w = QInputDialog(self)
@@ -880,7 +880,7 @@ class WifiPagina(Blad):
         w.setTextEchoMode(QLineEdit.EchoMode.Password)
         w.setOkButtonText(t("Verbinden", "Connect"))
         w.setCancelButtonText(t("Annuleren", "Cancel"))
-        if not w.exec():
+        if not run_dialog(w):
             return
         wachtwoord = w.textValue()
         self.melding.toon(t(f"Verbinden met {naam}…", f"Connecting to {naam}…"), seconden=50)   # (U518)

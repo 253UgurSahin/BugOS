@@ -12,8 +12,7 @@ import bugos_settings_dependencies as deps
 from bugos_ui import TAAL, Banner, K, Knop, Rij, label, leeg_groep, ronde_pixmap, t, vraag_ja, vraag_tekst
 from bugos_settings_onderdelen import (
     Blad, Doorloop, Keuzes, KiesDialoog, WachtwoordDialoog, dichtstbij, meer_knop, op_achtergrond, schuifje,
-    tegelijk,
-)
+    tegelijk, run_dialog)
 from PySide6.QtCore import QDate, QDateTime, QLocale, Qt, QTime, QTimer
 from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
@@ -222,7 +221,7 @@ class TijdPagina(Blad):
         items.sort(key=lambda x: x[1].casefold())
         d = KiesDialoog(self, t("Hoe schrijf je de datum en de tijd?", "How do you write the date and time?"), items,
                         huidig, t("Zoek een land", "Search a country"))
-        if not d.exec() or d.gekozen in (None, huidig):
+        if not run_dialog(d) or d.gekozen in (None, huidig):
             return
         code = d.gekozen
 
@@ -324,7 +323,7 @@ class TijdPagina(Blad):
             return
         d = KiesDialoog(self, t("Welk toetsenbord?", "Which keyboard?"), items, None,
                         t("Zoek, bijvoorbeeld Belgisch of AZERTY", "Search, for example Belgian or AZERTY"))
-        if not d.exec() or d.gekozen is None:
+        if not run_dialog(d) or d.gekozen is None:
             return
         self.zet_toetsenborden(self.toetsenbord_lijst + [d.gekozen])
 
@@ -393,7 +392,7 @@ class TijdPagina(Blad):
 
     def klok_zetten(self) -> None:
         d = KlokDialoog(self)
-        if not d.exec():
+        if not run_dialog(d):
             return
         wanneer = d.wanneer
         self.melding.toon(t("Klok wordt gezet… BugOS vraagt je wachtwoord.",
@@ -428,7 +427,7 @@ class TijdPagina(Blad):
                         [(z, bi.mooie_zone(z, nl)) for z in zones], huidig,
                         t("Zoek een stad, bijvoorbeeld Amsterdam", "Search a city, for example London"),
                         zoekwoorden=bi.zone_zoekwoorden)
-        if not d.exec() or d.gekozen == huidig:
+        if not run_dialog(d) or d.gekozen == huidig:
             return
         zone = d.gekozen
         self.melding.toon(t("Tijdzone wordt gezet… BugOS vraagt misschien je wachtwoord.",
@@ -447,7 +446,7 @@ class TijdPagina(Blad):
     def kies_taal(self) -> None:
         huidig = bi.taal()
         d = KiesDialoog(self, t("Welke taal?", "Which language?"), [(c, n) for c, _l, n in bi.TALEN], huidig)
-        if not d.exec() or d.gekozen == huidig:
+        if not run_dialog(d) or d.gekozen == huidig:
             return
         code = d.gekozen
 
@@ -850,7 +849,7 @@ class InloggenPagina(Blad):
         # daar het wachtwoord van een beheerder moeten typen; dan gaat het zoals in een terminal (passwd).
         eigen = self.gebruiker is not None and not self.gebruiker.beheerder
         d = WachtwoordDialoog(self, huidig=eigen)
-        if not d.exec():
+        if not run_dialog(d):
             return
         nieuw, huidig = d.wachtwoord, d.huidig_wachtwoord
         if eigen:
@@ -911,7 +910,7 @@ class InloggenPagina(Blad):
 
     def iemand_toevoegen(self, volledig: str = "", inlog: str = "") -> None:
         d = PersoonDialoog(self, volledig, inlog)
-        if not d.exec():
+        if not run_dialog(d):
             return
         vol, naam, ww, beheerder = d.volledige_naam, d.inlognaam, d.wachtwoord, d.beheerder
         d.wis()
@@ -994,7 +993,7 @@ class InloggenPagina(Blad):
     def nieuw_wachtwoord_voor(self, p: bi.Persoon) -> None:
         naam = p.volledige_naam
         d = WachtwoordVoorDialoog(self, naam, self.gebruiker is None or self.gebruiker.beheerder)
-        if not d.exec():
+        if not run_dialog(d):
             return
         nieuw = d.wachtwoord
         d.een.setText("")
