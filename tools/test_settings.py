@@ -594,6 +594,15 @@ _wacht(600)
 _start = venster.paginas["start"]
 _uiterlijk = venster.paginas["uiterlijk"]
 _icoon = bugos_ui.lijn_icoon("vink", "tekst", 20)
+# A page that rebuilds its rows (every refresh) asks for the same icons again: that must not keep a new painter in
+# memory each time, for as long as the window is open.
+_painters = len(bugos_ui._LIJN_TEKENAARS)
+for _ in range(500):
+    _again = bugos_ui.lijn_icoon("vink", "tekst", 20)
+    bugos_ui.lijn_icoon("vink", bugos_ui.QColor("#123456"), 18, gekozen=None)
+klopt(len(bugos_ui._LIJN_TEKENAARS) - _painters <= 1 and not _again.pixmap(20, 20).isNull(),
+      f"line icons: asking for the same icon again keeps no extra painter in memory "
+      f"({len(bugos_ui._LIJN_TEKENAARS) - _painters} added for 1000 icons)")
 _licht_icoon = _donkerste_lijn(_icoon)
 _kdeglobals("BugOSDark")
 _wacht(1200)

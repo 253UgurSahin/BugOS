@@ -1550,7 +1550,21 @@ def lijn_icoon(naam: str, kleur_: str | QColor = "tekst2", maat: int = 20,
     Het icoon tekent zichzelf bij elke keer tekenen in de kleur van dat moment (licht of donker), zie
     _LijnTekenaar. maat is de gewone maat; Qt vraagt zelf om grotere plaatjes bij een hogere schaal."""
     del maat   # alleen nog voor de leesbaarheid van de aanroepen: de tekenaar kan elke maat aan
-    return QIcon(_LijnTekenaar(naam, kleur_, gekozen))
+    # One painter per icon and colour, shared by every QIcon that asks for it: a page that rebuilds its rows on each
+    # refresh would otherwise add a painter to _LIJN_TEKENAARS every time, for as long as the window is open.
+    sleutel = (naam, _kleur_sleutel(kleur_), _kleur_sleutel(gekozen))
+    ic = _LIJN_ICONEN.get(sleutel)
+    if ic is None:
+        ic = _LIJN_ICONEN[sleutel] = QIcon(_LijnTekenaar(naam, kleur_, gekozen))
+    return QIcon(ic)
+
+
+_LIJN_ICONEN: dict[tuple, QIcon] = {}
+
+
+def _kleur_sleutel(kleur_: str | QColor | None) -> object:
+    """A colour as a dictionary key: a name from K stays a name (looked up when drawn), a fixed colour its value."""
+    return kleur_ if kleur_ is None or isinstance(kleur_, str) else ("rgba", QColor(kleur_).rgba())
 
 
 def icoon(naam: str) -> QIcon:
