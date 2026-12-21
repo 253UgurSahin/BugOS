@@ -734,6 +734,7 @@ class Transfers:
         self.next = 1
 
     def new(self, desktop_entry: str, capabilities: int, hints: dict) -> str:
+        self.prune()   # the agent runs all session: finished jobs go even when the picker never asks
         path = f"/org/kde/JobViewServer/JobView_{self.next}"
         self.next += 1
         self.jobs[path] = {"id": path.rsplit("_", 1)[1], "ours": desktop_entry in KDECONNECT_ENTRIES,
@@ -781,11 +782,15 @@ class Transfers:
 
     def summary(self, now: float | None = None) -> list[dict]:
         """KDE Connect's jobs (finished ones for a minute), newest first, for the picker."""
+        self.prune(now)
+        out = [dict(j) for j in self.jobs.values() if j["ours"]]
+        return sorted(out, key=lambda j: -j["started"])
+
+    def prune(self, now: float | None = None) -> None:
+        """Forget the jobs that finished more than a minute ago."""
         now = time.time() if now is None else now
         for path in [p for p, j in self.jobs.items() if j["done"] and now - j["ended"] > 60]:
             self.jobs.pop(path, None)
-        out = [dict(j) for j in self.jobs.values() if j["ours"]]
-        return sorted(out, key=lambda j: -j["started"])
 
     def cancellable(self, job_id: str) -> str | None:
         """The view path of a running job of ours with this id."""

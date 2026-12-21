@@ -185,6 +185,20 @@ check(jobs[send.rsplit("_", 1)[1]]["code"] == 1 and jobs[send.rsplit("_", 1)[1]]
       and tr.cancellable(send.rsplit("_", 1)[1]) is None,
       "transfers: ended (cancelled, done) stay a minute; another app's job is forgotten")
 check(tr.summary(time.time() + 61) == [], "transfers: finished ones go after a minute")
+# The agent runs all session; when nobody opens the Share picker (it asks for the summary), finished transfers still
+# go: one photo every ten seconds for a day keeps only the last minute's.
+tr2 = pl.Transfers()
+_clock = [1_000_000.0]
+_real_time = pl.time.time
+pl.time.time = lambda: _clock[0]
+try:
+    for _i in range(8640):
+        _job = tr2.new("org.kde.kdeconnect.daemon", 1, {"title": "Receiving"})
+        tr2.terminate(_job, 0, "")
+        _clock[0] += 10
+finally:
+    pl.time.time = _real_time
+check(len(tr2.jobs) <= 10, f"transfers: finished ones go after a minute without the picker asking ({len(tr2.jobs)} kept)")
 
 print("== on and off (systemctl, the firewall rule)")
 check(pl.firewall(True) == "ok" and calls()[-1] == f"pkexec {HELPER} phone-link on", "firewall: pkexec helper on")
