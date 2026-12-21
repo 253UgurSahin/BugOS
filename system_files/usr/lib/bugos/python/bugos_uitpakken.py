@@ -104,12 +104,15 @@ def veilige_naam(naam: str) -> PurePosixPath | None:
     """Een naam uit een archief als veilig, relatief pad, of None als hij buiten de map zou komen.
 
     Windows-programma's zetten soms '\\' in een zip: dat wordt '/'. '/etc/passwd' en 'C:/x' worden None, net als
-    alles met '..' erin (zoals Windows 'Alles uitpakken' ook doet)."""
+    alles met '..' erin (zoals Windows 'Alles uitpakken' ook doet). Names with control characters are None too."""
     naam = naam.replace("\\", "/")
     if not naam or naam.startswith("/") or (len(naam) > 1 and naam[1] == ":"):
         return None
     delen = [d for d in naam.split("/") if d not in ("", ".")]
-    if not delen or any(d == ".." for d in delen) or any("\0" in d for d in delen):
+    if not delen or any(d == ".." for d in delen):
+        return None
+    # No control characters (a new line, NUL, escape): they could add lines to a starter made from this name.
+    if any(ord(c) < 0x20 or c == "\x7f" for c in naam):
         return None
     return PurePosixPath(*delen)
 

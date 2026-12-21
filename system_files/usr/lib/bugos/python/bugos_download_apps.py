@@ -230,6 +230,10 @@ def _clean(text: str, n: int = 200) -> str:
     return re.sub(r"[\x00-\x1f\x7f]", " ", str(text)).strip()[:n]
 
 
+def _control_chars(text: str) -> bool:
+    return re.search(r"[\x00-\x1f\x7f]", text) is not None
+
+
 def slug(text: str) -> str:
     """A safe name for folders and files: lower case letters, digits and dashes."""
     s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
@@ -473,6 +477,13 @@ def install_archive(archive: str | os.PathLike, progress=None, stop=None) -> dic
     icon = find_icon(tmp, desktop, hint, program)
     rel_program = program.relative_to(tmp)
     rel_icon = icon.relative_to(tmp) if icon is not None else None
+    # Exec, Path and Icon of the starter come from names in the archive: a control character (a new line) there
+    # could add lines to it. No starter for such a program; the generic icon for such an icon.
+    if _control_chars(str(base / app_slug / rel_program)):
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise InstallError("no-program", archive.name)
+    if rel_icon is not None and _control_chars(str(base / app_slug / rel_icon)):
+        rel_icon = None
     old = base / f".old-{app_slug}-{os.getpid()}"
     try:
         if folder.exists():

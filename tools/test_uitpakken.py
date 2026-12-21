@@ -232,6 +232,10 @@ klopt(up.stam("Foto's.tar.gz") == "Foto's" and up.stam("boek.zip") == "boek" and
       "rapport.pdf" and up.stam("LEESMIJ") == "LEESMIJ" and up.stam(".zip") == ".zip", "de naam zonder .zip/.tar.gz")
 klopt(up.is_archief("a.ZIP") and up.is_archief("b.tar.zst") and up.is_archief("c.7z") and not up.is_archief("d.txt"),
       "herkent archieven aan de naam")
+klopt(up.veilige_naam("a\nMimeType=x") is None and up.veilige_naam("a\tb") is None
+      and up.veilige_naam("a\x7fb") is None and up.veilige_naam("a\x1b[31m") is None
+      and str(up.veilige_naam("lees mij.txt")) == "lees mij.txt",
+      "a name with a new line or another control character is refused")
 klopt(up.veilige_naam("../x") is None and up.veilige_naam("/etc/passwd") is None and up.veilige_naam("C:/x") is None
       and up.veilige_naam("a/../../x") is None and str(up.veilige_naam("a\\b.txt")) == "a/b.txt"
       and str(up.veilige_naam("./a//b/")) == "a/b", "gevaarlijke namen worden geweigerd, '\\' wordt '/'")

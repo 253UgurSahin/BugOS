@@ -230,6 +230,53 @@ check(why == "no-program" and not (HOME / ".local/share/bugos/apps/notes").exist
       and not list((HOME / ".local/share/bugos/apps").glob(".new-*")),
       "an archive without a program is not installed, and leaves nothing behind")
 
+# A new line in a name inside the archive never adds lines to the starter (such as MimeType=x-scheme-handler/https).
+KEYS = {"[Desktop Entry]", "Type", "Name", "Comment", "Exec", "Path", "Icon", "Categories", "Terminal",
+        "StartupWMClass", "X-BugOS-Downloaded"}
+
+
+def starter_keys(app_id: str) -> set[str]:
+    p = HOME / f".local/share/applications/bugos-downloaded-{app_id}.desktop"
+    return {line.split("=", 1)[0] for line in p.read_text().splitlines()} if p.is_file() else set()
+
+
+evil = make_tar(DL / "evil-1.0.tar.gz", {
+    "evil-1.0/bin\nMimeType=x-scheme-handler/https;\nX=/evil": (ELF, 0o755),
+    "evil-1.0/resources\nMimeType=x-scheme-handler/https;\n/evil.png": (PNG, 0o644)})
+try:
+    dl.install_archive(evil)
+except dl.InstallError:
+    pass
+check(starter_keys("evil") <= KEYS, f"a new line in a file name in the archive adds no lines to the starter "
+      f"({starter_keys('evil')})")
+# And if such a name got past the extraction anyway: no starter with it.
+evil2 = make_tar(DL / "evil2-1.0.tar.gz", {"evil2-1.0/evil2": (ELF, 0o755), "evil2-1.0/evil2.png": (PNG, 0o644)})
+_find_program, _find_icon = dl.find_program, dl.find_icon
+
+
+def _renamed(p: Path) -> Path:
+    q = p.parent / (p.name + "\nNoDisplay=true")
+    os.rename(p, q)
+    return q
+
+
+dl.find_program = lambda root, hint: (lambda r: (_renamed(r[0]), r[1]) if r[0] is not None else r)(
+    _find_program(root, hint))
+why = ""
+try:
+    dl.install_archive(evil2)
+except dl.InstallError as e:
+    why = e.why
+dl.find_program = _find_program
+check(why == "no-program" and starter_keys("evil2") <= KEYS,
+      f"a program whose path holds a new line gets no starter ({why!r}, {starter_keys('evil2')})")
+dl.find_icon = lambda *a: (lambda i: _renamed(i) if i is not None else None)(_find_icon(*a))
+dl.install_archive(evil2)
+dl.find_icon = _find_icon
+check(starter_keys("evil2") <= KEYS and "Icon=application-x-executable" in
+      (HOME / ".local/share/applications/bugos-downloaded-evil2.desktop").read_text(),
+      f"an icon whose path holds a new line: the generic icon ({starter_keys('evil2')})")
+
 # A newer download replaces the older one.
 tool2 = make_tar(DL / "mytool-1.1-linux-x64.tar.gz", {"mytool-1.1/mytool": (ELF + b"new", 0o755)})
 dl.install_archive(tool2)
