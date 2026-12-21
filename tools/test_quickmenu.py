@@ -402,6 +402,9 @@ _taakbalk = (ROOT / "system_files/usr/lib/bugos/python/bugos_settings_taakbalk.p
 _card = _taakbalk[_taakbalk.index('("snelmenu", ("Snelmenu", "Quick menu"),'):][:400]
 check("not possible yet" not in _card and "add, remove or move" in _card,
       f"Settings > Taskbar: the Quick menu card no longer says choosing buttons is not possible ({_card[40:200]!r})")
+_dock = _taakbalk[_taakbalk.index('"dock": ('):].split("\n")[0]
+check("clock" not in _dock and "klok" not in _dock,
+      f"Settings > Taskbar: the Dock caption does not say where the clock is; 'Clock and quick menu' decides ({_dock!r})")
 
 print()
 print("All good." if not errors else f"{errors} error(s).")

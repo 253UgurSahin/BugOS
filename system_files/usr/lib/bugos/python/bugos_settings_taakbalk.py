@@ -119,7 +119,7 @@ PLEK_SCHIL = ("Onderaan of bovenaan je scherm.", "At the bottom or at the top of
 # The style pictures, in the order of OPTIES (the default first).
 _STIJL_UITLEG = {"vast": ("over de hele breedte, aan de rand", "across the whole width, at the edge"),
                  "zwevend": ("los van de rand, van glas", "off the edge, made of glass"),
-                 "dock": ("alleen zo breed als je apps, klok in de hoek", "only as wide as your apps, clock in the corner")}
+                 "dock": ("alleen zo breed als je apps", "only as wide as your apps")}
 STIJLEN = [(waarde, (nl, en), _STIJL_UITLEG[waarde]) for waarde, nl, en in OPTIES[0][3]]
 
 
