@@ -108,6 +108,11 @@ SNELTOETSEN = [
 ]
 
 
+def sneltoetsen() -> list[tuple[str, tuple[str, str], str]]:
+    """SNELTOETSEN as this desktop has them: without Win + V where there is no clipboard history."""
+    return [s for s in SNELTOETSEN if s[2] != "Win + V" or klembordgeschiedenis_hier()]
+
+
 # ================================================================ opstarten ===
 
 @dataclass
@@ -385,6 +390,23 @@ def klembord_bewaren() -> bool:
     if _c.VOORBEELD:
         return _c._VB.setdefault("klembord_bewaren", True)
     return _c.kde_lees("klipperrc", "General", "KeepClipboardContents", "true").lower() != "false"
+
+
+_KLEMBORD_GELOGD = False
+
+
+def klembordgeschiedenis_hier() -> bool:
+    """Is there a clipboard history (Win + V) on this desktop? Klipper lives only in plasmashell's tray, so the BugOS
+    shell (BUGOS_SCHIL=1) has none: its Clipboard card and the Win + V shortcut are not shown (the journal says why).
+    The example mode shows everything."""
+    global _KLEMBORD_GELOGD
+    if os.environ.get("BUGOS_SCHIL") != "1" or _c.VOORBEELD:
+        return True
+    if not _KLEMBORD_GELOGD:
+        _KLEMBORD_GELOGD = True
+        privacy_journal("clipboard history hidden: Klipper runs only in plasmashell, and bugos-shell has no clipboard "
+                        "history of its own")
+    return False
 
 
 def zet_klembord_bewaren(aan: bool) -> bool:

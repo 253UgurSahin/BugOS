@@ -195,6 +195,17 @@ klopt(KDE[("klipperrc", "General", "KeepClipboardContents")] == "false" and not 
 OPDRACHTEN.clear()
 bm.wis_klembord()
 klopt(any("clearClipboardHistory" in " ".join(c) for c in OPDRACHTEN), "klembord wissen via Klipper")
+# Klipper only runs in plasmashell: the BugOS shell has no clipboard history, so no Win + V and no Clipboard card.
+klopt(bm.klembordgeschiedenis_hier() and any(s[2] == "Win + V" for s in bm.sneltoetsen()),
+      "clipboard history: there on the Plasma desktop, Win + V listed")
+os.environ["BUGOS_SCHIL"] = "1"
+_privacy_log = THUIS / "privacy-clipboard.log"
+os.environ["BUGOS_PRIVACY_LOG"] = str(_privacy_log)
+klopt(not bm.klembordgeschiedenis_hier() and not any(s[2] == "Win + V" for s in bm.sneltoetsen())
+      and len(bm.sneltoetsen()) == len(bm.SNELTOETSEN) - 1
+      and "clipboard history hidden" in _privacy_log.read_text(encoding="utf-8"),
+      "clipboard history: not in the BugOS shell (no Win + V in the list), and the journal says why")
+del os.environ["BUGOS_SCHIL"], os.environ["BUGOS_PRIVACY_LOG"]
 import shutil  # noqa: E402
 _which = shutil.which
 shutil.which = lambda p: None if p == "firewall-cmd" else _which(p)
@@ -353,7 +364,7 @@ wacht()
 klopt(bi._VB["typen"].get("herhalen") is False and not tp.wachten.isEnabled() and not tp.snelheid_rij.isEnabled()
       and tp.deps.lines["keyboard-repeat"].isVisibleTo(tp),
       "key repeat off: delay and speed disabled, with a line that says why")
-klopt(len([r for r in tp.findChildren(mod.Rij) if r.findChild(sm_.Chip)]) == len(bi.SNELTOETSEN),
+klopt(len([r for r in tp.findChildren(mod.Rij) if r.findChild(sm_.Chip)]) == len(bi.sneltoetsen()),
       "het lijstje sneltoetsen staat erop")
 venster.ga_naar("opstarten")
 wacht()

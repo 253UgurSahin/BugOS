@@ -62,7 +62,7 @@ class ToetsenbordPagina(Blad):
                      "straight away"), self.numlock))
 
         g2 = self.kaart(t("Sneltoetsen (Win = de Windows-toets)", "Shortcuts (Win = the Windows key)"))
-        for icoon, (nl, en), toetsen in bi.SNELTOETSEN:
+        for icoon, (nl, en), toetsen in bi.sneltoetsen():
             chip = Chip(toetsen, "grijs")
             chip.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
             rij = Rij(icoon, t(nl, en), "", chip, hoogte=48)
@@ -240,15 +240,17 @@ class PrivacyPagina(Blad):
                    t("Alleen de lijsten, ook Onlangs gebruikt in Start", "Only the lists, Recently used in Start too"),
                    wis))
 
-        g2 = self.kaart(t("Klembord", "Clipboard"))
+        # Clipboard history is Klipper's, which only runs in plasmashell: not shown in the BugOS shell.
         self.klembord = schuifje(True, lambda aan: self.zet(bi.zet_klembord_bewaren, aan))
-        g2.voeg(Rij("plak", t("Bewaren na opnieuw opstarten", "Keep after restarting"),
-                    t("Win + V laat zien wat je eerder kopieerde", "Win + V shows what you copied earlier"),
-                    self.klembord))
-        wis2 = Knop(t("Wissen", "Clear"), "gewoon")
-        wis2.clicked.connect(lambda: self.doe(bi.wis_klembord, t("Gewist. Het klembord is leeg.",
-                                                                 "Cleared. The clipboard is empty.")))
-        g2.voeg(Rij("gum", t("Klembordgeschiedenis wissen", "Clear clipboard history"), "", wis2))
+        if bi.klembordgeschiedenis_hier():
+            g2 = self.kaart(t("Klembord", "Clipboard"))
+            g2.voeg(Rij("plak", t("Bewaren na opnieuw opstarten", "Keep after restarting"),
+                        t("Win + V laat zien wat je eerder kopieerde", "Win + V shows what you copied earlier"),
+                        self.klembord))
+            wis2 = Knop(t("Wissen", "Clear"), "gewoon")
+            wis2.clicked.connect(lambda: self.doe(bi.wis_klembord, t("Gewist. Het klembord is leeg.",
+                                                                     "Cleared. The clipboard is empty.")))
+            g2.voeg(Rij("gum", t("Klembordgeschiedenis wissen", "Clear clipboard history"), "", wis2))
 
         # Network: NetworkManager's connectivity check (hidden when it has none).
         self.net_kaart = self.kaart(t("Netwerk", "Network"))
