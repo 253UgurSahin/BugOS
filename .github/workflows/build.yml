@@ -48,7 +48,7 @@ jobs:
       # DejaVu the apps measured differently than on BugOS (2026-12-09: the path in Files, U272, failed only here).
       BUGOS_LETTERS: ${{ github.workspace }}/system_files/usr/share/fonts/bugos
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Shell-scripts nakijken (shellcheck)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
@@ -432,7 +432,7 @@ jobs:
     runs-on: ubuntu-24.04
     container: registry.fedoraproject.org/fedora:44
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build and test the title bar
         run: |
           dnf5 install -y --setopt=install_weak_deps=False cmake gcc-c++ extra-cmake-modules qt6-qtbase-devel \
@@ -446,7 +446,7 @@ jobs:
             system_files/usr/share/color-schemes /tmp/deco-shots
       - name: Keep the screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: title-bar-screenshots
           path: /tmp/deco-shots
@@ -473,7 +473,7 @@ jobs:
             base: ghcr.io/ublue-os/kinoite-nvidia:44
     steps:
       # All commits (without file contents: blob:none), for the list of what is new since the previous BugOS.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           filter: blob:none

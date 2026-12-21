@@ -267,14 +267,14 @@ _mist = sorted(_nu - _sjabloon)
 klopt(not _mist, "vertalingen: template.json is bij (draai anders: python3 tools/collect-translations.py)"
       + (f"; mist {len(_mist)}: {_mist[:2]}" if _mist else ""))
 
-# X002: elke actie van buiten GitHub staat op een vaste commit (een label als @v2 kan verschuiven)
+# X002: every action, GitHub's own (actions/*) included, is pinned to a full commit (a tag like @v4 can move)
 los = []
 for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
     for nr, regel in enumerate(wf.read_text(encoding="utf-8").splitlines(), 1):
         m = re.search(r"uses:\s*([^@\s]+)@(\S+)", regel)
-        if m and not m.group(1).startswith("actions/") and not re.fullmatch(r"[0-9a-f]{40}", m.group(2)):
+        if m and not re.fullmatch(r"[0-9a-f]{40}", m.group(2)):
             los.append(f"{wf.name}:{nr} {m.group(1)}@{m.group(2)}")
-klopt(not los, "workflows: elke actie van buiten GitHub staat op een vaste commit" + (f"; los: {los}" if los else ""))
+klopt(not los, "workflows: every action is pinned to a full commit SHA" + (f"; by tag: {los}" if los else ""))
 
 # 2026-11-17: in build.yml stond een stapnaam met "versie 2: instellingen" zonder aanhalingstekens. Dan is het hele
 # bestand ongeldige YAML: GitHub weigerde de bouw (ook met de hand), en elke push gaf een 'mislukte' ronde zonder jobs.

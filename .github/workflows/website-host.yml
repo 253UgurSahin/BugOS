@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Site bouwen en controleren dat de repo bijgewerkt is
         run: |
@@ -39,7 +39,7 @@ jobs:
           git diff --exit-code website/ || { echo "Draai: python3 tools/website/build.py en zet het resultaat in de repo"; exit 1; }
 
       - name: Zip voor handmatig uploaden
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bugos-website
           path: website/
