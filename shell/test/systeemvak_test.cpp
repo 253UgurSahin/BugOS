@@ -228,6 +228,42 @@ int main(int argc, char *argv[])
     klopt(pixelIcons.size() == 6 && pixelIcons.removeDuplicates() == 0 && bewaard(pixelIcons.last()) && oudeBewaard == 0,
           "NewIcon with new pixels: the new picture is shown and the previous ones are freed");
 
+    // A tray icon whose size does not match its pixels: 32768 x 32768 overflows a 32-bit width * height * 4 to 0, so
+    // 16 bytes looked big enough and the copy read far past them (the shell crashed, and again after each restart,
+    // because the app stays registered). Such an entry is skipped and the valid 16 x 16 entry is used.
+    NepItem item3;
+    item3.titel = QStringLiteral("Bad size");
+    item3.naam.clear();
+    item3.menuPad = QStringLiteral("/");
+    VakPixmap overflow;
+    overflow.breedte = overflow.hoogte = 32768;
+    overflow.pixels = QByteArray(16, '\xff');
+    VakPixmap tooWide;
+    tooWide.breedte = 4096;
+    tooWide.hoogte = 1;
+    tooWide.pixels = QByteArray(4096 * 4, '\xff');
+    item3.pixmaps << p << overflow;
+    item3.moveToThread(&appDraad);
+    appBus.registerObject(QStringLiteral("/org/ayatana/NotificationItem/badsize"), &item3, export_);
+    klopt(meld(QStringLiteral("/org/ayatana/NotificationItem/badsize")), "app 3 (impossible icon size) registers");
+    wacht([&] { return vak.rowCount() == 3 && !rol(2, Systeemvak::IcoonRol).toString().isEmpty(); });
+    const QString icoon3 = vak.rowCount() == 3 ? rol(2, Systeemvak::IcoonRol).toString() : QString();
+    QSize maat3;
+    const QImage beeld3 = icoon3.startsWith(QLatin1String("image://vak/"))
+                              ? pictogrammen.requestImage(icoon3.mid(12), &maat3, QSize()) : QImage();
+    klopt(maat3 == QSize(16, 16) && beeld3.pixel(3, 3) == 0xFFDE2F3E,
+          "tray icon with an impossible picture size: that entry is skipped, the valid one is shown");
+    // A picture larger than the size cap (here 4096 x 1, with all its pixels) is not used either.
+    item3.pixmaps = {tooWide, p};
+    appBus.send(QDBusMessage::createSignal(QStringLiteral("/org/ayatana/NotificationItem/badsize"),
+                                           QStringLiteral("org.kde.StatusNotifierItem"), QStringLiteral("NewIcon")));
+    wacht([&] { return rol(2, Systeemvak::IcoonRol).toString() != icoon3; });
+    const QString icoon3b = rol(2, Systeemvak::IcoonRol).toString();
+    QSize maat3b;
+    if (icoon3b.startsWith(QLatin1String("image://vak/")))
+        pictogrammen.requestImage(icoon3b.mid(12), &maat3b, QSize());
+    klopt(maat3b == QSize(16, 16), "tray icon with a picture over the size cap: that entry is skipped");
+
     // De verbinding gaat pas echt dicht als niemand hem meer vasthoudt (ook appBus hier niet).
     appBus = QDBusConnection(QStringLiteral("niets"));
     QDBusConnection::disconnectFromBus(QStringLiteral("nep-app"));
