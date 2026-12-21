@@ -210,10 +210,29 @@ int main(int argc, char *argv[])
     klopt(wacht([&] { return rol(0, Systeemvak::UitlegRol).toString() == QLatin1String("Nieuwe titel\n3 nieuwe berichten\nTom & Jerry"); }),
           "NewToolTip: de uitleg zonder opmaak (<b>, <br/>, &amp;)");
 
+    // An app that changes its pixel icon often (a badge, a progress ring): only its current picture is kept, not every
+    // picture it ever sent.
+    QStringList pixelIcons{rol(1, Systeemvak::IcoonRol).toString()};
+    for (int i = 0; i < 5; ++i) {
+        appBus.send(QDBusMessage::createSignal(QStringLiteral("/org/ayatana/NotificationItem/pixels"),
+                                               QStringLiteral("org.kde.StatusNotifierItem"), QStringLiteral("NewIcon")));
+        wacht([&] { return rol(1, Systeemvak::IcoonRol).toString() != pixelIcons.last(); });
+        pixelIcons << rol(1, Systeemvak::IcoonRol).toString();
+    }
+    const auto bewaard = [&](const QString &url) {
+        return !pictogrammen.requestImage(url.mid(12), nullptr, QSize()).isNull();
+    };
+    int oudeBewaard = 0;
+    for (int i = 0; i + 1 < pixelIcons.size(); ++i)
+        oudeBewaard += bewaard(pixelIcons.at(i)) ? 1 : 0;
+    klopt(pixelIcons.size() == 6 && pixelIcons.removeDuplicates() == 0 && bewaard(pixelIcons.last()) && oudeBewaard == 0,
+          "NewIcon with new pixels: the new picture is shown and the previous ones are freed");
+
     // De verbinding gaat pas echt dicht als niemand hem meer vasthoudt (ook appBus hier niet).
     appBus = QDBusConnection(QStringLiteral("niets"));
     QDBusConnection::disconnectFromBus(QStringLiteral("nep-app"));
     klopt(wacht([&] { return vak.rowCount() == 0; }), "de apps stoppen: hun pictogrammen gaan weg");
+    klopt(!bewaard(pixelIcons.last()), "an app that stops: its pixel icon is freed too");
 
     appDraad.quit();
     appDraad.wait();
