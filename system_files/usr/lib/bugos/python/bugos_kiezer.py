@@ -811,6 +811,9 @@ class KiesVenster(QDialog):
 
     def _pad_van(self, tekst: str) -> Path:
         """Wat je typte als pad: '~/Documenten', '/run/media/...', 'Werk/2026' (vanaf de open map) of file:///..."""
+        if self.o.naam_van_app and self.o.naam and tekst == self.o.naam:
+            # The name the app suggested, untouched: a plain name in the open folder (no ~, no file://).
+            return self.huidig / Path(tekst).name
         if tekst.startswith("file://"):
             tekst = QUrl(tekst).toLocalFile() or tekst
         p = Path(os.path.expanduser(tekst))

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import shlex
 import sys
 import tempfile
@@ -36,7 +37,7 @@ PAD = "/org/freedesktop/portal/desktop"
 VERZOEK = "org.freedesktop.impl.portal.Request"
 PRINT = "org.freedesktop.impl.portal.Print"
 PREPARED_SECONDS = 3600          # a PreparePrint answer waits this long for its Print
-FIRST_TOKEN = 0x40000000         # our tokens; KDE's (from the safety net) are remembered separately
+FIRST_TOKEN = 0x40000000         # bit set in all our (random) tokens; KDE's (the safety net) are remembered apart
 MAX_FOUTEN = 2          # how often our window may fail; after that KDE for the rest of the session
 ZONDER_TIJDSLIMIET = GLib.MAXINT
 
@@ -112,12 +113,19 @@ class PrintJob:
     def start(self) -> None:
         token = int(self.options.get("token", 0) or 0)
         if self.method == "Print" and token:
-            if token in self.dienst.kde_tokens or token not in self.dienst.prepared:
+            prepared = self.dienst.prepared.get(token)
+            if token in self.dienst.kde_tokens or prepared is None:
+                self.dienst.kde_tokens.discard(token)
                 self.to_kde()                    # prepared by KDE (the safety net), or unknown: KDE knows
                 return
-            choice, _setup, _when = self.dienst.prepared.pop(token)
-            self.print_it(choice)
-            return
+            if prepared[3] == self.app_id:
+                del self.dienst.prepared[token]
+                self.print_it(prepared[0])
+                return
+            # A token another app prepared: never print with its settings without a window. This app gets the
+            # window like any Print without a token; the token stays valid for the app that made it.
+            print(f"bugos-portal: print token from another app used by '{self.app_id}'; showing the window",
+                  file=sys.stderr)
         if bpr.kde_wanted() or self.dienst.print_failures >= MAX_FOUTEN:
             self.to_kde()
             return
@@ -153,7 +161,7 @@ class PrintJob:
             self.answer(print_variant(bpr.CANCELLED))
             return
         if self.method == "PreparePrint":
-            token = self.dienst.new_token(choice, self.page_setup)
+            token = self.dienst.new_token(choice, self.page_setup, self.app_id)
             self.answer(print_variant(bpr.OK, choice, self.page_setup, token))
         else:
             self.print_it(choice)
@@ -258,18 +266,20 @@ class Dienst:
         self.conn = conn
         self.klussen: set = set()
         self.print_failures = 0
-        self.prepared: dict[int, tuple[bpr.Choice, dict, float]] = {}
+        self.prepared: dict[int, tuple[bpr.Choice, dict, float, str]] = {}   # token -> (..., app_id)
         self.kde_tokens: set[int] = set()
-        self.next_token = FIRST_TOKEN
         conn.register_object(PAD, INFO.lookup_interface(PRINT), self._print, None, None)
 
-    def new_token(self, choice: bpr.Choice, page_setup: dict) -> int:
+    def new_token(self, choice: bpr.Choice, page_setup: dict, app_id: str) -> int:
         now = time.monotonic()
         for token in [k for k, v in self.prepared.items() if now - v[2] > PREPARED_SECONDS]:
             del self.prepared[token]
-        self.next_token += 1
-        self.prepared[self.next_token] = (choice, page_setup, now)
-        return self.next_token
+        # Random, so another app cannot guess a pending one; odd, so never 0; never one in use.
+        token = FIRST_TOKEN | secrets.randbits(30) | 1
+        while token in self.prepared or token in self.kde_tokens:
+            token = FIRST_TOKEN | secrets.randbits(30) | 1
+        self.prepared[token] = (choice, page_setup, now, app_id)
+        return token
 
     def _print(self, _conn, _sender, _path, _iface, method, params, invocation) -> None:
         if method not in ("PreparePrint", "Print"):

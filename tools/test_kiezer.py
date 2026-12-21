@@ -871,6 +871,29 @@ v.ja.click()
 klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"][1].get("uris") == [f"file://{DOWN}/kopie"],
       f"SaveFile: de naam zoals getypt (geen extensie erbij voor apps via de portal) ({uit})")
 
+# 3c. The app's suggested name is only a name: never a path outside the folder you see, never a ~ that expands
+for voorstel, verwacht in (("~/.config/autostart/x.desktop", "x.desktop"),
+                           ("../../.config/autostart/y.desktop", "y.desktop"),
+                           (str(THUIS / ".config/autostart/z.desktop"), "z.desktop"),
+                           ("~", "~")):
+    h, uit = roep("SaveFile", "Opslaan", dict(basis, current_name=GLib.Variant("s", voorstel)))
+    wacht_tot(lambda: venster() is not None)
+    v = venster()
+    naam_nu = v.naam.text()
+    v.ja.click()
+    klopt(naam_nu == verwacht and wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"][0] == 0
+          and uit["antwoord"][1].get("uris") == [f"file://{DOCS}/{verwacht}"],
+          f"SaveFile: suggested name {voorstel!r} becomes {verwacht!r} in the folder shown ({naam_nu!r}, {uit})")
+    if "antwoord" not in uit:
+        v.reject()
+        wacht_tot(lambda: venster() is None)
+h, uit = roep("SaveFile", "Opslaan", dict(basis, current_name=GLib.Variant("s", "..")))
+wacht_tot(lambda: venster() is not None)
+v = venster()
+klopt(v.naam.text() == "" and v.huidig == DOCS, f"SaveFile: suggested name '..' is dropped ({v.naam.text()!r})")
+v.reject()
+klopt(wacht_tot(lambda: "antwoord" in uit) and uit["antwoord"][0] == 1, f"SaveFile '..': cancelled ({uit})")
+
 # 4. De app trekt de vraag in: Request.Close
 h, uit = roep("OpenFile", "Sluiten", {})
 wacht_tot(lambda: venster() is not None)

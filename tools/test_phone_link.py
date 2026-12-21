@@ -365,6 +365,7 @@ if which == "kdeconnectd":
     owner = "org.kde.kdeconnect"
 else:
     conn.register_object("/org/freedesktop/Notifications", INFO["org.freedesktop.Notifications"], method, get, None)
+    conn.register_object("/test", INFO["test.Control"], method, get, None)   # Action: a click, from the owner
     conn.signal_subscribe(None, "org.kde.JobViewV3", "cancelRequested", None, None, 0, on_cancel)
     owner = "org.freedesktop.Notifications"
 Gio.bus_own_name_on_connection(conn, owner, 0, None, None)
@@ -544,9 +545,14 @@ else:
     check(args[:1] == ["Phone Link"] and args[3:5] == ["File received", "My photo.jpg from Pixel"]
           and args[5] == ["default", "Open", "open", "Open", "folder", "Open folder"],
           f"received: 'File received · My photo.jpg from Pixel' from Phone Link, with Open, Open folder ({args[:6]})")
+    control("Action", "us", "7", "default")   # emitted by another program on the bus (the fake kdeconnectd)
     control("Action", "us", "7", "folder")
+    time.sleep(1)
+    check(f"xdg-open {got}" not in calls() and f"bugos-files --kies {got}" not in calls(),
+          "received: an 'action clicked' signal from a program other than the notification server is ignored")
+    busctl("call", "org.freedesktop.Notifications", "/test", "test.Control", "Action", "us", "7", "folder")
     check(wait_for(lambda: f"bugos-files --kies {got}" in calls()), "received: Open folder shows it in Files")
-    control("Action", "us", "7", "default")
+    busctl("call", "org.freedesktop.Notifications", "/test", "test.Control", "Action", "us", "7", "default")
     check(wait_for(lambda: f"xdg-open {got}" in calls()), "received: a click opens the file")
     control("Received", "ss", "pixel_1", "https://example.org/")
     time.sleep(0.5)
