@@ -49,7 +49,7 @@ Level: 4 (Thorough)
 | L-07 | Settings dialogs | leak | 100 openings | dialogs deleted | unit | fail B019, fixed, pass |
 | L-09 | Taskbar, a long session | leak | open and close 300 windows | only open windows remembered | unit | fail B020, fixed, pass |
 | L-10 | System tray, an app that redraws its icon | leak | 5 new pictures, then the app stops | old pictures freed | unit (C++) | fail B021, fixed, pass |
-| L-11 | Shell under AddressSanitizer, LeakSanitizer and UBSan | leak | all C++ tests, and the shell driven for 240 s (notifications, tray, launcher, OSD, Win+P) | no leak, no undefined behaviour | manual | pass (one test read past a string, fixed: c89e3bc) |
+| L-11 | Shell under AddressSanitizer, LeakSanitizer and UBSan | leak | all C++ tests, and the shell driven for 240 s (notifications, tray, launcher, OSD, Win+P) | no leak, no undefined behaviour | manual | pass (one test read past a string, fixed: 0c3ddaa) |
 | L-08 | Game watch, Task Manager window, Files, polkit agent | leak | 600 to 9000 cycles each | flat | manual (scratch harness) | pass |
 | C-01 | the whole CI list | regression | 137 commands of build.yml | all pass | unit | pass, except where this machine lacks QtPdf or Plymouth's tools (below) |
 
