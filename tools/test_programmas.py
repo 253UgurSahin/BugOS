@@ -82,32 +82,13 @@ def laad(naam: str, pad: Path):
 # ============================================================================================= AppImage
 import bugos_appimage as ai  # noqa: E402
 
-# Een echte kleine AppImage: een C-programma dat '--appimage-extract' doet zoals de runtime van AppImage, en anders
-# opschrijft hoe hij gestart werd. Met 'AI' en type 2 op plek 8 (de kernel kijkt daar niet naar).
+# A real small AppImage: a C program that only writes down how it was started (any run at all, '--appimage-extract'
+# included, shows up in the log), with 'AI' and type 2 at offset 8 (the kernel does not look there) and a squashfs
+# with the .desktop file and the icon appended after the ELF part, as in an AppImage of type 2.
 C_BRON = r'''
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 int main(int argc, char **argv) {
-    if (argc >= 3 && strcmp(argv[1], "--appimage-extract") == 0) {
-        mkdir("squashfs-root", 0755);
-        if (strcmp(argv[2], "*.desktop") == 0) {
-            FILE *f = fopen("squashfs-root/org.voorbeeld.Tekenen.desktop", "w");
-            fputs("[Desktop Entry]\nType=Application\nName=Tekenen Pro\nName[nl]=Tekenen Pro NL\n"
-                  "Comment=Teken iets\nExec=AppRun %F\nIcon=tekenen\nCategories=Graphics;$(rm -rf);\n"
-                  "StartupWMClass=tekenen-pro\n", f);
-            fclose(f);
-        } else if (strcmp(argv[2], ".DirIcon") == 0) {
-            symlink("tekenen.png", "squashfs-root/.DirIcon");
-        } else if (strcmp(argv[2], "tekenen.png") == 0) {
-            FILE *f = fopen("squashfs-root/tekenen.png", "wb");
-            fwrite("\x89PNG\r\n\x1a\n0000", 1, 12, f);
-            fclose(f);
-        }
-        return 0;
-    }
     const char *l = getenv("NEP_LOG");
     FILE *f = l ? fopen(l, "a") : NULL;
     if (f) {
@@ -124,14 +105,26 @@ int main(int argc, char **argv) {
 
 def maak_appimage(pad: Path) -> bool:
     cc = shutil.which("cc") or shutil.which("gcc")
-    if not cc:
+    if not cc or not shutil.which("mksquashfs") or not shutil.which("unsquashfs"):
         return False
     (TMP / "ai.c").write_text(C_BRON)
     if subprocess.run([cc, "-O0", "-o", str(pad), str(TMP / "ai.c")], capture_output=True).returncode != 0:
         return False
+    wortel = TMP / "appdir"
+    wortel.mkdir()
+    (wortel / "org.voorbeeld.Tekenen.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Tekenen Pro\nName[nl]=Tekenen Pro NL\n"
+        "Comment=Teken iets\nExec=AppRun %F\nIcon=tekenen\nCategories=Graphics;$(rm -rf);\n"
+        "StartupWMClass=tekenen-pro\n")
+    (wortel / "tekenen.png").write_bytes(b"\x89PNG\r\n\x1a\n0000")
+    (wortel / ".DirIcon").symlink_to("tekenen.png")
+    (wortel / "AppRun").write_text("#!/bin/sh\n")
+    if subprocess.run(["mksquashfs", str(wortel), str(TMP / "app.squashfs"), "-noappend", "-all-root", "-quiet"],
+                      capture_output=True).returncode != 0:
+        return False
     data = bytearray(pad.read_bytes())
     data[8:11] = b"AI\x02"
-    pad.write_bytes(bytes(data))
+    pad.write_bytes(bytes(data) + (TMP / "app.squashfs").read_bytes())
     pad.chmod(0o755)
     return True
 
@@ -155,6 +148,18 @@ klopt(ai.lees_info(nep_ai)["naam"] == "nep" and ai.lees_info(TMP / "Krita-5.2.6-
       "zonder iets uit het programma: de naam uit de bestandsnaam (Krita-5.2.6-x86_64 wordt Krita)")
 
 if echt:
+    gedownload = TMP / "Tekenen-1.0.AppImage"
+    shutil.copy2(bron, gedownload)
+    gedownload.chmod(0o644)   # as after a download: not executable yet
+    LOG.unlink(missing_ok=True)
+    info0 = ai.lees_info(gedownload)
+    klopt(info0["naam"] == "Tekenen Pro" and info0["klasse"] == "tekenen-pro" and info0["icoon"] is not None
+          and info0["icoon"].read_bytes().startswith(b"\x89PNG"),
+          f"reading name, window class and icon from inside the AppImage, while it is not executable ({info0})")
+    klopt("appimage gestart" not in log() and not os.access(gedownload, os.X_OK),
+          f"reading its name and icon does not run the AppImage or make it executable ({log()!r})")
+    if info0.get("tijdelijk"):
+        shutil.rmtree(info0["tijdelijk"], ignore_errors=True)
     download = THUIS / "Downloads" / "Tekenen-2.1-x86_64.AppImage"
     shutil.copy2(bron, download)
     os.environ["LANG"] = "nl_NL.UTF-8"
@@ -189,7 +194,7 @@ if echt:
     ai.LIBFUSE2 = [str(bron)]
     klopt("APPIMAGE_EXTRACT_AND_RUN" not in ai.omgeving(), "met FUSE 2: gewoon starten")
 else:
-    print("(geen C-compiler: de test met een echte AppImage is overgeslagen)")
+    print("(no C compiler or squashfs-tools: the test with a real AppImage was skipped)")
 
 klopt(ai.installeer(elf) == (False, "geen-appimage"), "installeren van iets dat geen AppImage is: nee")
 klopt(not ai.verwijder("../../etc") and not ai.verwijder("bestaat-niet"), "verwijderen: alleen een veilige, bekende naam")
@@ -239,10 +244,14 @@ if echt:
     shutil.copy2(bron, tweede)
     tweede.chmod(0o644)   # zoals na een download: nog niet uitvoerbaar
 
+    LOG.unlink(missing_ok=True)
+
     def stap_appimage(w):
         balk(w, "AppImage", ("Programma installeren", "Install program"))
         klopt(w.soort == "appimage" and "Tekenen Pro NL" in w.titel.text() and w.derde.isVisible(),
               f"venster: AppImage herkend, de naam uit het programma ({w.titel.text()!r})")
+        klopt("appimage gestart" not in log() and not os.access(tweede, os.X_OK),
+              f"window: before you choose, the AppImage has not run and is not made executable ({log()!r})")
         w.hoofd.click()
         klopt(w.geinstalleerd is not None and w.melding.soort == "goed" and "startmenu" in w.melding.tekst.text()
               and w.hoofd.text() == "Openen", f"venster: Installeren, en dan 'staat in je startmenu' ({w.melding.tekst.text()!r})")
@@ -423,6 +432,8 @@ mime = (ROOT / "system_files/etc/xdg/kde-mimeapps.list").read_text()
 klopt("application/vnd.appimage=bugos-appimage.desktop" in mime and "application/x-makeself=bugos-appimage.desktop" in mime,
       "dubbelklik op een AppImage of .run: bugos-appimage")
 klopt("fuse-libs" in (ROOT / "build_files/packages.txt").read_text().split(), "FUSE 2 zit in het image (fuse-libs)")
+klopt("squashfs-tools" in (ROOT / "build_files/packages.txt").read_text().split(),
+      "unsquashfs is in the image (squashfs-tools): an AppImage's name and icon are read without running it")
 for naam in ("bugos-appimage", "bugos-windows", "bugos-webapp"):
     klopt(os.access(BIN / naam, os.X_OK), f"{naam} is uitvoerbaar")
 

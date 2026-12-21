@@ -7,8 +7,8 @@ in het startmenu met zijn eigen naam en pictogram, en je haalt het weer weg in I
 - Het programma komt in ~/.local/share/bugos/appimages/<id>.AppImage (uit je home verplaatst, van een USB-stick
   gekopieerd), het pictogram in .../icons/, de starter in ~/.local/share/applications/bugos-appimage-<id>.desktop
   met X-BugOS-AppImage=<pad>.
-- Naam, pictogram en categorie komen uit het programma zelf ('--appimage-extract', de standaard van AppImage, zonder
-  FUSE). Een nieuwere versie van hetzelfde programma vervangt de oude.
+- Name, icon and category come from the program itself: read from its embedded squashfs with unsquashfs, without
+  running it or making it executable. Een nieuwere versie van hetzelfde programma vervangt de oude.
 - FUSE 2 (libfuse.so.2) ontbreekt? Dan start BugOS het met APPIMAGE_EXTRACT_AND_RUN=1 (trager, maar het werkt).
 """
 
@@ -17,6 +17,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
@@ -108,12 +109,42 @@ def _lees_desktop(pad: Path) -> dict[str, str]:
     return waarden
 
 
-def _uitpakken(appimage: Path, map_: Path, patroon: str) -> None:
-    """Eén patroon uit de AppImage halen (in map_/squashfs-root). Draait de AppImage zelf, maar alleen het uitpakdeel
-    (de standaard runtime van AppImage); zonder FUSE."""
+def squashfs_offset(appimage: Path) -> int | None:
+    """Where the squashfs starts in an AppImage of type 2: right after the ELF runtime, at
+    e_shoff + e_shentsize * e_shnum (the rule of the AppImage specification). None when it is not there."""
     try:
-        subprocess.run([str(appimage), "--appimage-extract", patroon], cwd=map_, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=120, env={**os.environ, "APPIMAGE_EXTRACT_AND_RUN": ""})
+        with open(appimage, "rb") as f:
+            kop = f.read(64)
+            if len(kop) < 52 or kop[:4] != b"\x7fELF" or kop[4] not in (1, 2) or kop[5] not in (1, 2):
+                return None
+            orde = "<" if kop[5] == 1 else ">"
+            if kop[4] == 2:   # 64-bit
+                if len(kop) < 64:
+                    return None
+                (shoff,) = struct.unpack_from(orde + "Q", kop, 0x28)
+                shentsize, shnum = struct.unpack_from(orde + "HH", kop, 0x3A)
+            else:   # 32-bit
+                (shoff,) = struct.unpack_from(orde + "I", kop, 0x20)
+                shentsize, shnum = struct.unpack_from(orde + "HH", kop, 0x2E)
+            offset = shoff + shentsize * shnum
+            f.seek(offset)
+            if f.read(4) != b"hsqs":
+                return None
+            return offset
+    except (OSError, struct.error, ValueError):
+        return None
+
+
+def _uitpakken(appimage: Path, offset: int, map_: Path, patroon: str) -> None:
+    """Extract one pattern from the AppImage's squashfs into map_/squashfs-root with unsquashfs. Never runs the
+    AppImage itself."""
+    unsquashfs = shutil.which("unsquashfs")
+    if not unsquashfs:
+        return
+    try:
+        subprocess.run([unsquashfs, "-no-xattrs", "-f", "-o", str(offset), "-d", str(map_ / "squashfs-root"),
+                        str(appimage), patroon], cwd=map_, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=120)
     except (OSError, subprocess.SubprocessError):
         pass
 
@@ -124,11 +155,13 @@ def lees_info(appimage: Path) -> dict:
     naam_bestand = re.split(r"[-_ ]v?\d", appimage.stem, maxsplit=1)[0] or appimage.stem
     info = {"naam": _schoon(naam_bestand.replace("_", " ").replace("-", " ").strip(), 80) or "Programma",
             "uitleg": "", "categorie": "", "klasse": "", "icoon": None, "id": slug(naam_bestand), "tijdelijk": None}
-    if not os.access(appimage, os.X_OK):
+    # Read without running it: only the squashfs inside, and only when unsquashfs is there.
+    offset = squashfs_offset(appimage)
+    if offset is None or not shutil.which("unsquashfs"):
         return info
     tijdelijk = Path(tempfile.mkdtemp(prefix="bugos-appimage-"))
     info["tijdelijk"] = tijdelijk
-    _uitpakken(appimage, tijdelijk, "*.desktop")
+    _uitpakken(appimage, offset, tijdelijk, "*.desktop")
     wortel = tijdelijk / "squashfs-root"
     desktops = sorted(wortel.glob("*.desktop")) if wortel.is_dir() else []
     if desktops:
@@ -142,12 +175,12 @@ def lees_info(appimage: Path) -> dict:
         info["klasse"] = re.sub(r"[^A-Za-z0-9._-]", "", d.get("StartupWMClass", ""))[:100]
         info["id"] = slug(desktops[0].stem)
     # Het pictogram: .DirIcon (vaak een verwijzing naar een .png of .svg in de wortel; die dan ook halen).
-    _uitpakken(appimage, tijdelijk, ".DirIcon")
+    _uitpakken(appimage, offset, tijdelijk, ".DirIcon")
     icoon = wortel / ".DirIcon"
     if icoon.is_symlink():
         doel = os.readlink(icoon)
         if "/" not in doel and not doel.startswith("."):
-            _uitpakken(appimage, tijdelijk, doel)
+            _uitpakken(appimage, offset, tijdelijk, doel)
             icoon = wortel / doel
     if icoon.is_file() and not icoon.is_symlink() and icoon.stat().st_size < 5_000_000:
         info["icoon"] = icoon
