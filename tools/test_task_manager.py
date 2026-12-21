@@ -518,6 +518,20 @@ try:
     proc2(11, "Isolated Web Co", FF2, ppid=10, tijd=100, threads=20, nice=5, io=(0, 0))
     proc2(12, "Web Content", FF2, ppid=11, tijd=50, threads=10, io=(0, 0))
     proc2(13, "Socket Process", FF2, ppid=10, tijd=5, threads=4, io=(0, 0))
+    # A program that starts a short helper every second (an editor running git, a browser's utility processes):
+    # App history keeps adding up what they used, but does not keep every process that ever ran in memory.
+    _hist = bt.AppHistory()
+    _editor = bt.Taak("app:editor", "Editor", "", "app", "app-editor.scope", pids=[])
+    _main = bt.Proces(500, "editor", 1, 100, 0, True, "", start=50, io_read=1000, io_write=0)
+    for _i in range(3000):
+        _helper = bt.Proces(10_000 + _i, "git", 500, 2, 0, True, "", start=60 + _i, io_read=10, io_write=5)
+        _editor.pids = [500, _helper.pid]
+        _hrows = _hist.update([_editor], [_main, _helper])
+    _kept = sum(len(b) for b in _hist.per_app.values())
+    klopt(_kept <= 10 and abs(_hrows[0].cpu_time - (100 + 3000 * 2) / bt.CLK_TCK) < 1e-9
+          and _hrows[0].disk_total == 1000 + 3000 * 15,
+          f"App history: processes that ended are added up per program, not kept one by one ({_kept} kept "
+          f"after 3000 helpers; {_hrows[0].cpu_time:.2f} s, {_hrows[0].disk_total} bytes)")
 
     # Graphics cards: amdgpu tells load and video memory; Intel tells nothing (left out, not 0 %); a connector is
     # not a card.
