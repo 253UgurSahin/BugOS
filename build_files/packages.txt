@@ -15,7 +15,7 @@ kdialog
 # --- Windows apps in a virtual machine (beta; Settings > Apps and gaming > Windows apps, bugos-windows-vm) ---
 # For Windows programs that do not work with Wine or Proton: a real Windows (the user's own disc image; BugOS never
 # downloads or ships Windows) in a KVM virtual machine, its apps as RemoteApp windows through FreeRDP, like WinApps.
-# The system libvirt with its NAT network; 50-bugos-libvirt.rules lets an administrator use it without a password.
+# The system libvirt with its NAT network; 50-bugos-libvirt.rules: an administrator uses it with their password.
 qemu-kvm
 libvirt-daemon-kvm
 libvirt-daemon-config-network
@@ -45,8 +45,9 @@ gamescope
 # lights over USB or a 2.4 GHz dongle. Its udev rules (70-headsets.rules) let the person at the computer use them.
 headsetcontrol
 # RGB lighting (Settings > Devices > Lighting, bugos_lighting): the OpenRGB server, run as the user's own service
-# (bugos-openrgb.service, off until you turn Lighting on). Its udev rules give the seat's user the RGB USB devices and
-# the I2C buses (memory, motherboard); i2c-dev is already loaded by modules-load.d/bugos-ddc.conf. Brings Qt 5 along.
+# (bugos-openrgb.service, off until you turn Lighting on). Its udev rules give the seat's user the RGB USB devices;
+# 61-bugos-smbus.rules keeps the memory and motherboard buses (SMBus) and /dev/port root's until Lighting is on
+# (bugos-lighting-root). i2c-dev is already loaded by modules-load.d/bugos-ddc.conf. Brings Qt 5 along.
 openrgb
 openrgb-udev-rules
 

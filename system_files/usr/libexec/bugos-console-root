@@ -10,6 +10,11 @@
 #   bugos-console-root boot                      before SDDM starts (sddm.service ExecStartPre, root only): a one-shot
 #                                                left from before (power cut, restart during a switch) is cleared, so
 #                                                SDDM never signs in without a password because of it
+#   bugos-console-root autologin-used            when SDDM opens an automatic sign-in (pam_exec in sddm-autologin, root
+#                                                only; build.sh): the one-shot is used up as root, whatever the user's
+#                                                own units do. A switch to the desktop is used once; one to Console mode
+#                                                may sign in twice (bugos-console retries a failed start once,
+#                                                MAX_FAILURES), then it is cleared
 #
 # Files in /etc/sddm.conf.d (SDDM reads them in name order; a later file wins per key):
 #   50-bugos-login.conf     passwordless sign-in (bugos-login), Session=plasma
@@ -26,6 +31,9 @@
 #    Relogin=false in the same file, and every write clamps times in the future to now.
 set -euo pipefail
 umask 022
+# pam_exec passes only the PAM environment.
+[ -n "${PATH:-}" ] || PATH=/usr/bin:/usr/sbin
+export PATH
 
 CONF_DIR="${BUGOS_SDDM_CONF_DIR:-/etc/sddm.conf.d}"
 SESSIONS="${BUGOS_WAYLAND_SESSIONS:-/usr/share/wayland-sessions}"
@@ -34,6 +42,7 @@ LOGIN_DEFS="${BUGOS_LOGIN_DEFS:-/etc/login.defs}"
 ONESHOT="$CONF_DIR/zz-bugos-session.conf"
 AUTOSTART="$CONF_DIR/60-bugos-console.conf"
 CONSOLE_SESSION=zz-bugos-console.desktop
+USED_ONCE="# BugOS: signed in once with this switch"
 
 log() {
     logger -t bugos-console -- "$*" 2>/dev/null || true
@@ -90,6 +99,25 @@ if [ "${1:-}" = boot ]; then
         left="$(sed -n 's/^Session=//p' "$ONESHOT" | head -1)"
         clear_oneshot
         log "root: a session switch to ${left:-?} was still pending when SDDM started; cleared"
+    fi
+    exit 0
+fi
+
+# SDDM opened an automatic sign-in (pam_exec, as root). Not through pkexec; only when a session opens.
+if [ "${1:-}" = autologin-used ]; then
+    [ -z "${PKEXEC_UID:-}" ] || die 2 "autologin-used: only for SDDM's sign-in (PAM)."
+    [ "${PAM_TYPE:-}" = open_session ] || exit 0
+    if [ -f "$ONESHOT" ] && grep -qx "Relogin=true" "$ONESHOT"; then
+        target="$(sed -n 's/^Session=//p' "$ONESHOT" | head -1)"
+        if [ "$target" = "$CONSOLE_SESSION" ] && ! grep -qx "$USED_ONCE" "$ONESHOT"; then
+            write_conf "$ONESHOT" "$(cat "$ONESHOT")
+$USED_ONCE
+"
+            log "root: SDDM signed ${PAM_USER:-?} in to $target; one retry left"
+        else
+            clear_oneshot
+            log "root: SDDM signed ${PAM_USER:-?} in to ${target:-?}; one-shot used up"
+        fi
     fi
     exit 0
 fi
@@ -189,7 +217,7 @@ autostart:off)
     echo off
     ;;
 *)
-    echo "Usage: bugos-console-root session console|desktop [NAME]|clear | autostart on|off | boot" >&2
+    echo "Usage: bugos-console-root session console|desktop [NAME]|clear | autostart on|off | boot | autologin-used" >&2
     exit 2
     ;;
 esac

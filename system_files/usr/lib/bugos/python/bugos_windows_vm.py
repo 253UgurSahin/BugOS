@@ -10,8 +10,10 @@ windows on the desktop, the way WinApps and winboat do:
     answer file turns on Remote Desktop and RemoteApp and shuts Windows down; that shutdown is the sign that the
     install is done (reconcile()).
   - The VM is a system VM (qemu:///system) on libvirt's NAT network 'default', so the host reaches it by its address.
-    BugOS's polkit rule (50-bugos-libvirt.rules) lets an administrator (group wheel) in the active local session
-    manage libvirt without a password; nothing here runs as root.
+    Reading its state goes over libvirt's read-only socket (no password). Every change asks for an administrator's
+    password (polkit auth_admin_keep, 50-bugos-libvirt.rules). polkit keeps that per process, so each change runs on
+    one virsh connection (virsh_batch): the setup asks three times, starting or stopping Windows once; nothing here
+    runs as root.
   - Apps: each Windows app gets a Start menu entry (bugos-winvm-<slug>.desktop) that runs 'bugos-windows-vm run
     <slug>': the VM starts when it is off, then FreeRDP opens the app as a seamless RemoteApp window (/app, RAIL).
     'Find apps' runs a small PowerShell script in the VM that lists the Start menu shortcuts of Windows.
@@ -30,15 +32,18 @@ Tested with fake virsh, virt-install, xfreerdp and secret-tool in tools/test_win
 from __future__ import annotations
 
 import base64
+import fcntl
 import fnmatch
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -333,13 +338,37 @@ def write_state(phase: str, **extra) -> dict:
 
 # ---------------------------------------------------------------------------------------------- libvirt ---
 
-def virsh(*args: str, timeout: int = 60) -> tuple[int, str, str]:
-    """(exit code, stdout, stderr) of virsh against the system libvirt. Never raises."""
+def _run_virsh(argv: list[str], timeout: int) -> tuple[int, str, str]:
     try:
-        p = subprocess.run([VIRSH, "-c", URI, *args], capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run([VIRSH, *argv], capture_output=True, text=True, timeout=timeout)
         return p.returncode, p.stdout, p.stderr
     except (OSError, subprocess.SubprocessError) as e:
         return 127, "", str(e)
+
+
+def virsh(*args: str, timeout: int = 300) -> tuple[int, str, str]:
+    """(exit code, stdout, stderr) of one change on the system libvirt (asks for the administrator password). The
+    timeout leaves room to type it. Never raises."""
+    return _run_virsh(["-c", URI, *args], timeout)
+
+
+def virsh_ro(*args: str, timeout: int = 60) -> tuple[int, str, str]:
+    """virsh on libvirt's read-only socket: every local account may read, so polling never asks for a password."""
+    return _run_virsh(["-r", "-c", URI, *args], timeout)
+
+
+def batch_line(commands: list[tuple[str, ...]]) -> str:
+    """Several virsh commands as one argument: 'a x ; b y' (virsh quotes like a shell)."""
+    return " ; ".join(" ".join(shlex.quote(str(a)) for a in c) for c in commands)
+
+
+def virsh_batch(commands: list[tuple[str, ...]], timeout: int = 600) -> tuple[int, str, str]:
+    """Several changes on one connection, so the administrator password is asked once (polkit keeps it per process).
+    virsh goes on after a command that fails and exits with the last one's code: callers check the outcome with
+    read-only queries."""
+    if not commands:
+        return 0, "", ""
+    return _run_virsh(["-c", URI, batch_line(commands)], timeout)
 
 
 def parse_domstate(text: str) -> str:
@@ -390,22 +419,26 @@ def parse_domifaddr(text: str) -> str:
 
 
 def defined() -> bool:
-    return virsh("dominfo", VM_NAME)[0] == 0
+    return virsh_ro("dominfo", VM_NAME)[0] == 0
 
 
 def domstate() -> str:
-    code, out, _ = virsh("domstate", VM_NAME)
+    code, out, _ = virsh_ro("domstate", VM_NAME)
     return parse_domstate(out) if code == 0 else "none"
 
 
-def disk_usage() -> tuple[int, int]:
-    code, out, _ = virsh("vol-info", "--pool", POOL, DISK_VOL, "--bytes")
+def vol_usage(vol: str) -> tuple[int, int]:
+    code, out, _ = virsh_ro("vol-info", "--pool", POOL, vol, "--bytes", timeout=20)
     return parse_vol_info(out) if code == 0 else (0, 0)
+
+
+def disk_usage() -> tuple[int, int]:
+    return vol_usage(DISK_VOL)
 
 
 def address() -> str:
     for source in ("lease", "arp"):
-        code, out, _ = virsh("domifaddr", VM_NAME, "--source", source)
+        code, out, _ = virsh_ro("domifaddr", VM_NAME, "--source", source)
         ip = parse_domifaddr(out) if code == 0 else ""
         if ip:
             return ip
@@ -456,7 +489,7 @@ def status() -> Status:
     out = Status(phase=phase, state=state, percent=int(st.get("percent", 0) or 0), error=str(st.get("error", "")),
                  apps=apps())
     if is_defined:
-        code, info, _ = virsh("dominfo", VM_NAME)
+        code, info, _ = virsh_ro("dominfo", VM_NAME)
         if code == 0:
             d = parse_dominfo(info)
             out.memory_mib, out.vcpus = d["memory_mib"], d["vcpus"]
@@ -481,7 +514,16 @@ def reconcile(state: str) -> str:
     since = float(st.get("since", 0) or 0)
     if state == "stopped":
         if used >= INSTALLED_MIN_BYTES:
-            return "ready" if finish_install() else "failed"
+            # Settings and the setup both watch the install: only one takes the discs out (one password prompt).
+            config_dir().mkdir(parents=True, exist_ok=True)
+            with open(config_dir() / "finish.lock", "w") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError:
+                    return "installing"
+                if read_state().get("phase") == "ready":
+                    return "ready"
+                return "ready" if finish_install() else "failed"
         log(f"install: the VM stopped with only {used} bytes on its disk")
         write_state("failed", error="install")
         return "failed"
@@ -497,13 +539,11 @@ def reconcile(state: str) -> str:
 
 
 def finish_install() -> bool:
-    """Take the two install discs out of the VM and delete their copies; the VM is ready."""
-    for target in (ISO_TARGET, UNATTEND_TARGET):
-        code, _o, err = virsh("detach-disk", VM_NAME, target, "--config")
-        if code != 0:
-            log(f"finish: detach {target}: {err.strip()}")
-    for vol in (ISO_VOL, UNATTEND_VOL):
-        virsh("vol-delete", "--pool", POOL, vol)
+    """Take the two install discs out of the VM and delete their copies (one connection); the VM is ready."""
+    code, _o, err = virsh_batch([("detach-disk", VM_NAME, t, "--config") for t in (ISO_TARGET, UNATTEND_TARGET)]
+                                + [("vol-delete", "--pool", POOL, v) for v in (ISO_VOL, UNATTEND_VOL)])
+    if code != 0 or err.strip():
+        log(f"finish: {err.strip()}")
     write_state("ready", finished=time.time())
     log("install: Windows is ready")
     return True
@@ -721,34 +761,31 @@ def make_unattend_iso(xml: str, out: Path) -> bool:
 
 # ----------------------------------------------------------------------------------------------- setup ---
 
-def ensure_pool() -> str:
-    """libvirt's 'default' storage pool, defined and running ('' or an error line for the journal)."""
-    code, out, _ = virsh("pool-info", POOL)
+def pool_running() -> bool:
+    code, out, _ = virsh_ro("pool-info", POOL)
+    return code == 0 and re.search(r"state:\s*running", out, re.I) is not None
+
+
+def pool_commands() -> list[tuple[str, ...]]:
+    """What makes libvirt's 'default' storage pool defined and running."""
+    code, out, _ = virsh_ro("pool-info", POOL)
+    cmds: list[tuple[str, ...]] = []
     if code != 0:
-        for args in (("pool-define-as", POOL, "dir", "--target", POOL_DIR), ("pool-build", POOL),
-                     ("pool-autostart", POOL)):
-            code, _o, err = virsh(*args)
-            if code != 0 and args[0] != "pool-build":
-                return f"{args[0]}: {err.strip()}"
+        cmds += [("pool-define-as", POOL, "dir", "--target", POOL_DIR), ("pool-build", POOL), ("pool-autostart", POOL)]
         out = ""
     if "running" not in out.lower():
-        code, _o, err = virsh("pool-start", POOL)
-        if code != 0 and "already active" not in err.lower():
-            return f"pool-start: {err.strip()}"
-    return ""
+        cmds.append(("pool-start", POOL))
+    return cmds
 
 
-def ensure_network() -> str:
-    """libvirt's NAT network 'default' (libvirt-daemon-config-network), active and starting with the PC."""
-    code, out, err = virsh("net-info", NETWORK)
-    if code != 0:
-        return f"net-info: {err.strip()}"
-    if not re.search(r"active:\s*yes", out, re.I):
-        code, _o, err = virsh("net-start", NETWORK)
-        if code != 0 and "already active" not in err.lower():
-            return f"net-start: {err.strip()}"
-    virsh("net-autostart", NETWORK)
-    return ""
+def network_active() -> bool:
+    code, out, _ = virsh_ro("net-info", NETWORK)
+    return code == 0 and re.search(r"active:\s*yes", out, re.I) is not None
+
+
+def network_commands() -> list[tuple[str, ...]]:
+    """What makes libvirt's NAT network 'default' (libvirt-daemon-config-network) active and start with the PC."""
+    return ([] if network_active() else [("net-start", NETWORK)]) + [("net-autostart", NETWORK)]
 
 
 def pool_free_bytes() -> int:
@@ -764,7 +801,8 @@ def pool_free_bytes() -> int:
 
 def install_command(memory_mib: int, vcpus: int) -> list[str]:
     """virt-install for a Windows 11 VM from the two discs: UEFI with Secure Boot, a TPM 2.0 (swtpm), SATA and e1000e
-    (Windows has drivers for them on the disc; virtio would need an extra driver disc), NAT, SPICE for 'Show screen'.
+    (Windows has drivers for them on the disc; virtio would need an extra driver disc), NAT, SPICE for 'Show screen'
+    on no port: virt-viewer reaches it through libvirt, so no other program on this PC can open the VM's screen.
     --import: no two-phase install, so a reboot inside Setup is a normal reboot."""
     return [
         VIRT_INSTALL, "--connect", URI, "--name", VM_NAME, "--osinfo", "win11",
@@ -777,38 +815,42 @@ def install_command(memory_mib: int, vcpus: int) -> list[str]:
         "--disk", f"vol={POOL}/{ISO_VOL},device=cdrom,bus=sata,target.dev={ISO_TARGET},boot.order=2",
         "--disk", f"vol={POOL}/{UNATTEND_VOL},device=cdrom,bus=sata,target.dev={UNATTEND_TARGET}",
         "--network", f"network={NETWORK},model=e1000e",
-        "--graphics", "spice", "--sound", "ich9",
+        "--graphics", "spice,listen=none", "--sound", "ich9",
         "--import", "--noautoconsole",
     ]
 
 
-def _upload(vol: str, source: Path, report) -> str:
-    """Copy a file into a new volume of the pool, reporting the percent copied ('' or an error line)."""
+def upload_commands(vol: str, source: Path) -> list[tuple[str, ...]]:
+    """Copy a file into a new volume of the pool."""
     size = source.stat().st_size
-    code, _o, err = virsh("vol-create-as", POOL, vol, str(size), "--format", "raw", "--allocation", "0")
-    if code != 0:
-        return f"vol-create-as {vol}: {err.strip()}"
-    try:
-        proc = subprocess.Popen([VIRSH, "-c", URI, "vol-upload", "--pool", POOL, vol, str(source)],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    except OSError as e:
-        return f"vol-upload: {e}"
-    while proc.poll() is None:
-        time.sleep(2)
-        c, out, _e = virsh("vol-info", "--pool", POOL, vol, "--bytes", timeout=20)
-        if c == 0 and size:
-            report(min(99, parse_vol_info(out)[1] * 100 // size))
-    err = proc.stderr.read() if proc.stderr else ""
-    return "" if proc.returncode == 0 else f"vol-upload {vol}: {err.strip()}"
+    return [("vol-create-as", POOL, vol, str(size), "--format", "raw", "--allocation", "0"),
+            ("vol-upload", "--pool", POOL, vol, str(source))]
 
 
-def send_boot_keys(seconds: int = 20) -> None:
+def run_copy_batch(commands: list[tuple[str, ...]], vol: str, size: int, report) -> tuple[int, str]:
+    """Run the setup's first connection (pool, network, disk and the two discs) and report the percent of the disc
+    image copied so far, read on the read-only socket. (exit code, stderr)."""
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as errors:   # a file: a full pipe would stall virsh
+        try:
+            proc = subprocess.Popen([VIRSH, "-c", URI, batch_line(commands)], stdout=subprocess.DEVNULL,
+                                    stderr=errors, text=True)
+        except OSError as e:
+            return 127, str(e)
+        while proc.poll() is None:
+            time.sleep(2)
+            allocation = vol_usage(vol)[1]
+            if allocation and size:
+                report(min(99, allocation * 100 // size))
+        errors.seek(0)
+        return proc.returncode, errors.read()
+
+
+def boot_key_commands(seconds: int = 20) -> list[tuple[str, ...]]:
     """Windows discs on UEFI wait five seconds for 'Press any key to boot from CD or DVD' and then give up: press a
-    key now and then while the firmware starts (only on the first start, when the disk is still empty)."""
-    end = time.time() + seconds
-    while time.time() < end:
-        virsh("send-key", VM_NAME, "KEY_ENTER", timeout=5)
-        time.sleep(1)
+    key about once a second while the firmware starts (only on the first start, when the disk is still empty).
+    'event --timeout 1' is virsh's own one-second wait, so the keys go on the connection that started the VM."""
+    wait = ("event", "--domain", VM_NAME, "--event", "reboot", "--timeout", "1")
+    return [c for _ in range(seconds) for c in (("send-key", VM_NAME, "KEY_ENTER"), wait)]
 
 
 def setup_request_file() -> Path:
@@ -852,22 +894,11 @@ def run_setup() -> bool:
     need = iso.stat().st_size + SPACE_NEEDED_GB * 1000 ** 3
     if pool_free_bytes() < need:
         return fail("space", f"{pool_free_bytes()} bytes free, {need} needed")
-    for step in (ensure_network, ensure_pool):
-        why = step()
-        if why:
-            return fail("libvirt", why)
+    code, _o, err = virsh_ro("net-info", NETWORK)
+    if code != 0:
+        return fail("libvirt", f"net-info: {err.strip()}")
 
     write_state("copying", percent=0)
-    for vol in (DISK_VOL, ISO_VOL, UNATTEND_VOL):   # leftovers of a setup that stopped half-way
-        virsh("vol-delete", "--pool", POOL, vol)
-    code, _o, err = virsh("vol-create-as", POOL, DISK_VOL, f"{int(req.get('disk_gb', DEFAULT_DISK_GB))}G",
-                          "--format", "qcow2")
-    if code != 0:
-        return fail("libvirt", f"vol-create-as {DISK_VOL}: {err.strip()}")
-    why = _upload(ISO_VOL, iso, lambda pct: write_state("copying", percent=pct))
-    if why:
-        return fail("copy", why)
-
     language = iso_language(iso_label(iso))
     xml = autounattend(user, password, language, req.get("product_key", ""))
     cache_dir().mkdir(parents=True, exist_ok=True)
@@ -875,21 +906,41 @@ def run_setup() -> bool:
         disc = Path(d) / "unattend.iso"
         if not make_unattend_iso(xml, disc):
             return fail("tools", "could not make the answer disc")
-        why = _upload(UNATTEND_VOL, disc, lambda _pct: None)
-        if why:
-            return fail("copy", why)
+        # One connection (one password) for the network, the pool, the disk and the two discs. Leftovers of a
+        # setup that stopped half-way go first.
+        cmds = network_commands() + pool_commands()
+        cmds += [("vol-delete", "--pool", POOL, v) for v in (DISK_VOL, ISO_VOL, UNATTEND_VOL)]
+        cmds.append(("vol-create-as", POOL, DISK_VOL, f"{int(req.get('disk_gb', DEFAULT_DISK_GB))}G",
+                     "--format", "qcow2"))
+        cmds += upload_commands(ISO_VOL, iso) + upload_commands(UNATTEND_VOL, disc)
+        code, err = run_copy_batch(cmds, ISO_VOL, iso.stat().st_size, lambda pct: write_state("copying", percent=pct))
+    if err.strip():
+        log(f"setup: {err.strip()[-800:]}")
+    if not network_active() or not pool_running():
+        return fail("libvirt", "the network or the storage pool did not start")
+    if not vol_usage(DISK_VOL)[0]:
+        return fail("libvirt", f"vol-create-as {DISK_VOL} did not make the disk")
+    if "upload" in err.lower() or not vol_usage(ISO_VOL)[1] or not vol_usage(UNATTEND_VOL)[1]:
+        return fail("copy", f"the discs were not copied (exit {code})")
     log(f"setup: disc {iso.name} (label {iso_label(iso)!r}, language {language}), "
         f"{req.get('memory_gib')} GiB, {req.get('vcpus')} processors, {req.get('disk_gb')} GB disk")
 
-    cmd = install_command(int(req.get("memory_gib", 8)) * 1024, int(req.get("vcpus", 4)))
+    # virt-install writes the VM's definition; one more connection defines and starts it and presses the keys
+    # the disc waits for (a second password prompt there would come after the disc gave up).
+    cmd = install_command(int(req.get("memory_gib", 8)) * 1024, int(req.get("vcpus", 4))) + ["--print-xml"]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     except (OSError, subprocess.SubprocessError) as e:
         return fail("libvirt", f"virt-install: {e}")
-    if p.returncode != 0:
+    if p.returncode != 0 or "<domain" not in p.stdout:
         return fail("libvirt", f"virt-install exited {p.returncode}: {p.stderr.strip()[-500:]}")
+    with tempfile.TemporaryDirectory(prefix="bugos-define-", dir=cache_dir()) as d:
+        definition = Path(d) / f"{VM_NAME}.xml"
+        definition.write_text(p.stdout, encoding="utf-8")
+        code, _o, err = virsh_batch([("define", str(definition)), ("start", VM_NAME)] + boot_key_commands())
+    if not defined() or domstate() != "running":
+        return fail("libvirt", f"define and start: {err.strip()[-500:]}")
     write_state("installing", since=time.time())
-    send_boot_keys()
     try:
         setup_request_file().unlink()
     except OSError:
@@ -917,8 +968,41 @@ def cancel_setup() -> None:
 
 # ------------------------------------------------------------------------------------- start, stop, change ---
 
+# The VM's screen without a port: only libvirt (virt-viewer --attach) reaches it.
+LOCAL_SCREEN_XML = "<graphics type='spice'><listen type='none'/></graphics>"
+
+
+def screen_on_network(domain_xml: str) -> bool:
+    """True when a SPICE or VNC screen of the domain listens on a TCP port (a VM made by an older BugOS, with libvirt's
+    default listen address). A screen is local only when every listen it has is 'none' or a socket."""
+    try:
+        root = ET.fromstring(domain_xml)
+    except ET.ParseError:
+        return False
+    for g in root.iter("graphics"):
+        if g.get("type") not in ("spice", "vnc"):
+            continue
+        listens = g.findall("listen")
+        if not listens or any(x.get("type") not in ("none", "socket") for x in listens):
+            return True
+    return False
+
+
 def start_vm() -> bool:
-    code, _o, err = virsh("start", VM_NAME)
+    """Start the VM. A VM whose screen still listens on a TCP port gets its screen on no port first, on the same
+    connection (it takes effect with this start)."""
+    code, out, _ = virsh_ro("dumpxml", "--inactive", VM_NAME)
+    with tempfile.TemporaryDirectory(prefix="bugos-screen-") as d:
+        cmds: list[tuple[str, ...]] = []
+        if code == 0 and screen_on_network(out):
+            screen = Path(d) / "graphics.xml"
+            screen.write_text(LOCAL_SCREEN_XML, encoding="utf-8")
+            cmds.append(("update-device", VM_NAME, str(screen), "--config"))
+            log("start: the VM's screen moves off the network (listen none)")
+        cmds.append(("start", VM_NAME))
+        code, _o, err = virsh_batch(cmds)
+    if cmds[0][0] == "update-device" and "update" in err.lower():
+        log(f"start: screen: {err.strip()}")
     if code != 0 and "already active" not in err.lower():
         log(f"start: {err.strip()}")
         return False
@@ -943,19 +1027,20 @@ def force_stop_vm() -> bool:
 
 
 def delete_vm() -> bool:
-    """Delete the VM, its disk, its TPM and firmware variables, and every Start menu entry of its apps."""
+    """Delete the VM, its disk, its TPM and firmware variables (one connection), and every Start menu entry of its
+    apps."""
+    cmds: list[tuple[str, ...]] = []
     if domstate() in ("running", "paused", "stopping"):
-        virsh("destroy", VM_NAME)
+        cmds.append(("destroy", VM_NAME))
+    was_defined = defined()
+    if was_defined:
+        cmds.append(("undefine", VM_NAME, "--nvram", "--tpm", "--remove-all-storage"))
+    cmds += [("vol-delete", "--pool", POOL, vol) for vol in (DISK_VOL, ISO_VOL, UNATTEND_VOL)]
+    _code, _o, err = virsh_batch(cmds)
     ok = True
-    if defined():
-        code, _o, err = virsh("undefine", VM_NAME, "--nvram", "--tpm", "--remove-all-storage")
-        if code != 0 and "--tpm" in err:   # an older libvirt without --tpm
-            code, _o, err = virsh("undefine", VM_NAME, "--nvram", "--remove-all-storage")
-        if code != 0:
-            log(f"undefine: {err.strip()}")
-            ok = False
-    for vol in (DISK_VOL, ISO_VOL, UNATTEND_VOL):
-        virsh("vol-delete", "--pool", POOL, vol)
+    if was_defined and defined():
+        log(f"undefine: {err.strip()}")
+        ok = False
     for app in apps():
         remove_app(app["slug"], update_menu=False)
     secret_clear()
@@ -1171,9 +1256,10 @@ def run_desktop() -> int:
 
 
 def show_screen() -> bool:
-    """The VM's own screen (SPICE) in virt-viewer: to watch or help the install."""
+    """The VM's own screen (SPICE) in virt-viewer: to watch or help the install. --attach: through libvirt, as the
+    screen listens on no port."""
     try:
-        subprocess.Popen([VIRT_VIEWER, "--connect", URI, "--wait", VM_NAME], start_new_session=True,
+        subprocess.Popen([VIRT_VIEWER, "--attach", "--connect", URI, "--wait", VM_NAME], start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True
     except OSError as e:

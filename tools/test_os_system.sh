@@ -1262,6 +1262,21 @@ klopt '[ "$code" -eq 0 ] && grep -qx 1 "$IS/sddm-var/bugos-starts"' \
 echo 'rommel' >"$IS/sddm-var/bugos-starts"
 inlog controle
 klopt '[ "$code" -eq 0 ] && grep -qx 1 "$IS/sddm-var/bugos-starts"' "inlogscherm: een kapotte teller begint gewoon opnieuw"
+# The counter is in SDDM's own folder, which the sddm account owns: root never writes through a link it planted there
+# (a counter that is a link to /etc/shadow), and a FIFO there does not stop SDDM from starting.
+echo "root:secret" >"$IS/shadow"
+rm -f "$IS/sddm-var/bugos-starts"; ln -s "$IS/shadow" "$IS/sddm-var/bugos-starts"
+inlog controle
+klopt '[ "$code" -eq 0 ] && grep -qx "root:secret" "$IS/shadow" && [ ! -L "$IS/sddm-var/bugos-starts" ] && grep -qx 1 "$IS/sddm-var/bugos-starts"' \
+    "login screen: a counter that is a link (planted by the sddm account) is replaced, never written through"
+rm -f "$IS/sddm-var/bugos-starts"; mkfifo "$IS/sddm-var/bugos-starts"
+BUGOS_SYSTEMD_MAP="$IS/systemd" BUGOS_PLASMA_DIENST="$IS/plasmalogin.service" BUGOS_INLOG_KEUZE="$IS/etc-bugos/inlogscherm" \
+    BUGOS_INLOG_TELLER="$IS/sddm-var/bugos-starts" BUGOS_SDDM_STAAT="$IS/sddm-var/state.conf" \
+    timeout 10 bash "$TMP/bugos-inlogscherm" controle >/dev/null 2>&1
+code=$?
+klopt '[ "$code" -eq 0 ] && [ -f "$IS/sddm-var/bugos-starts" ] && [ ! -p "$IS/sddm-var/bugos-starts" ]' \
+    "login screen: a counter that is a FIFO does not hang SDDM's start ($code); it becomes a plain file"
+rm -f "$IS/sddm-var/bugos-starts"; echo 1 >"$IS/sddm-var/bugos-starts"
 echo 3 >"$IS/sddm-var/bugos-starts"; rm -f "$IS/sddm-var/state.conf"
 rm -f "$IS/plasmalogin.service"
 inlog controle

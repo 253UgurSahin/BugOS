@@ -208,6 +208,8 @@ eigen BugOS-thema. Eerst als proef, sinds 2026-12-07 de standaard, met vangnette
      `bugos-inlogscherm controle` (ExecStartPre van SDDM) nee, en doet vangnet 2 de rest. Inloggen zet de teller
      (`/var/lib/sddm/bugos-starts`) op nul: via `pam_exec` in `/etc/pam.d/sddm` en `sddm-autologin` (style.sh), en ook
      als SDDM zijn `state.conf` bijwerkt. Zonder Plasma Login als reserve zegt `controle` nooit nee.
+     The sddm account owns `/var/lib/sddm`, so `controle` (root) removes a counter that is a link or a FIFO and
+     writes it with `dd oflag=nofollow,nonblock`: it never writes through a link the sddm account put there.
   4. Kun je niet inloggen terwijl SDDM wel draait: Ctrl+Alt+F3, inloggen, `sudo bugos-inlogscherm plasma`.
 - **Zelf kiezen**: `sudo bugos-inlogscherm plasma` (het oude scherm) of `sudo bugos-inlogscherm sddm` (weer het
   BugOS-scherm), daarna opnieuw opstarten. De keuze voor het oude scherm staat in `/etc/bugos/inlogscherm` en blijft

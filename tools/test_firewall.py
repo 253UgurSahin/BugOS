@@ -423,6 +423,30 @@ check(helper.main(["remove-rule", "FedoraWorkstation", "service", "kdeconnect"])
 check(helper.main(["remove-rule", "FedoraWorkstation", "port", "27036/tcp"]) == 0
       and "27036/tcp" not in state()["runtime"]["FedoraWorkstation"]["ports"], "helper: remove-rule for an added port")
 
+# listeners (no password): only the caller's own processes and system services are named; another account's
+# process is a bare port, as ss shows it to a normal user.
+PROC = TMP / "proc"
+for _pid, _uid in ((4120, 1000), (77, 1001), (2210, 1000), (900, 0), (905, 70), (1500, 61200)):
+    (PROC / str(_pid)).mkdir(parents=True, exist_ok=True)
+    (PROC / str(_pid) / "status").write_text(f"Name:\tx\nUid:\t{_uid}\t{_uid}\t{_uid}\t{_uid}\n")
+    (PROC / str(_pid) / "cgroup").write_text(f"0::/system.slice/unit{_pid}.service\n")
+helper.PROC = PROC
+_ss = SS + 'tcp   LISTEN 0      128          0.0.0.0:2222       0.0.0.0:*    users:(("sshd",pid=900,fd=3))\n' \
+    + 'udp   UNCONN 0      0            0.0.0.0:9999       0.0.0.0:*    users:(("dyn",pid=1500,fd=3))\n'
+set_state(base_state(ss=_ss))
+os.environ["PKEXEC_UID"] = "1000"
+_buf = io.StringIO()
+with redirect_stdout(_buf):
+    _code = helper.main(["listeners"])
+_got = {(x["proto"], x["port"]): x for x in json.loads(_buf.getvalue() or "[]")}
+check(_code == 0 and _got[("tcp", 27036)]["process"] == "steam" and _got[("tcp", 27036)]["pid"] == 4120
+      and _got[("tcp", 2222)]["process"] == "sshd" and _got[("udp", 9999)]["process"] == "dyn",
+      "helper listeners: the caller's own apps and system services (also a dynamic service user) are named")
+check(("tcp", 8080) in _got and _got[("tcp", 8080)]["process"] == "" and _got[("tcp", 8080)]["pid"] == 0
+      and _got[("tcp", 8080)]["unit"] == "" and "python3" not in _buf.getvalue(),
+      "helper listeners: another account's process is not named (its port only, as ss shows a normal user)")
+os.environ.pop("PKEXEC_UID")
+
 # Phone Link: its own service (bugos-phone-link, 1714-1764 TCP and UDP) in the zones of trusted networks only.
 set_state(base_state())
 _st = state()
@@ -463,9 +487,39 @@ check(helper.main(["phone-link", "on"]) == 1, "helper: phone-link without its se
 (LIB / "services/bugos-phone-link.off").rename(LIB / "services/bugos-phone-link.xml")
 pol = (ROOT / "system_files/usr/share/polkit-1/actions/org.bugos.firewall.policy").read_text()
 _m = re.search(r'(?s)<action id="org\.bugos\.firewall\.phone-link">.*?</action>', pol)
-check(bool(_m) and "<allow_active>yes</allow_active>" in _m.group(0)
+check(bool(_m) and "<allow_active>auth_admin_keep</allow_active>" in _m.group(0)
       and '<annotate key="org.freedesktop.policykit.exec.argv1">phone-link</annotate>' in _m.group(0),
-      "polkit: phone-link is its own action, allowed for the person at the computer without a password")
+      "polkit: phone-link is its own action; by default it asks for an administrator's password")
+_rules = ROOT / "system_files/usr/share/polkit-1/rules.d/50-bugos-firewall.rules"
+
+
+def polkit_rule(action: str, groups: list[str], local: bool = True, active: bool = True) -> str:
+    """The rule's answer for one subject ('' when it gives none), in node when it is there, else from its text."""
+    import shutil as _sh
+    import subprocess as _sp
+    if not _rules.exists():
+        return ""
+    if not _sh.which("node"):
+        text = _rules.read_text()
+        ok = (f'"{action}"' in text and "subject.isInGroup(\"wheel\")" in text and "subject.local" in text
+              and "subject.active" in text)
+        return "yes" if ok and "wheel" in groups and local and active else ""
+    js = ("const rules=[];const polkit={Result:{YES:'yes',NO:'no',AUTH_ADMIN:'auth_admin',"
+          "AUTH_ADMIN_KEEP:'auth_admin_keep'},addRule:f=>rules.push(f)};"
+          + _rules.read_text()
+          + f";const s={{local:{str(local).lower()},active:{str(active).lower()},"
+          f"isInGroup:g=>{json.dumps(groups)}.includes(g)}};"
+          f"let r='';for(const f of rules){{const x=f({{id:{json.dumps(action)}}},s);if(x){{r=x;break;}}}}"
+          "process.stdout.write(r);")
+    return _sp.run(["node", "-e", js], capture_output=True, text=True).stdout
+
+
+check(polkit_rule("org.bugos.firewall.phone-link", ["wheel"]) == "yes"
+      and polkit_rule("org.bugos.firewall.phone-link", ["users"]) == ""
+      and polkit_rule("org.bugos.firewall.phone-link", ["wheel"], active=False) == ""
+      and polkit_rule("org.bugos.firewall.remove-rule", ["wheel"]) == "",
+      "polkit: an administrator at the computer turns Phone Link's rule on or off without a password; another "
+      "account types an administrator's password; nothing else is let through")
 
 # Restore defaults: firewalld stopped, the default zone changed, FedoraWorkstation and trusted changed, a zone and a
 # policy of the user's own, direct.xml; the Android bridge is in trusted; a connection uses the custom zone.
@@ -531,7 +585,7 @@ check(helper.main(["restore-defaults"]) == 1 and "firewalld is not running, stop
 (BIN / "systemctl").chmod(0o755)
 set_state(base_state(ss="tcp LISTEN 0 128 [::]:22 [::]:* users:((\"sshd\",pid=900,fd=3))\n"))
 _unit_of = fw.unit_of
-helper.fw.unit_of = lambda pid: "sshd.service" if pid == 900 else ""
+helper.fw.unit_of = lambda pid, *_: "sshd.service" if pid == 900 else ""
 out = io.StringIO()
 with redirect_stdout(out):
     code = helper.main(["listeners"])

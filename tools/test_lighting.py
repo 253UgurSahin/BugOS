@@ -310,6 +310,171 @@ check(not bl.present() and "no openrgb" in (TMP / "lighting.log").read_text(), "
 os.environ["PATH"] = path
 bi.VOORBEELD = True
 
+# ===================================================================== memory and motherboard buses (SMBus) ===
+# OpenRGB's own 60-openrgb.rules gives the person at the computer every /dev/i2c-* and /dev/port (uaccess), also
+# while Lighting is off: a program could write the memory modules' SPD chips. 61-bugos-smbus.rules takes that back:
+# only a graphics card's buses (monitor brightness) stay; the others only while Lighting is on; /dev/port never.
+RULES = ROOT / "system_files/usr/lib/udev/rules.d/61-bugos-smbus.rules"
+OPENRGB_RULES = 'KERNEL=="i2c-[0-99]*", TAG+="uaccess"\nKERNEL=="port", TAG+="uaccess"\n'
+
+
+def udev(rule_texts: list[str], dev: dict, flag_exists: bool) -> dict:
+    """A small udev for these rules: ==, !=, KERNEL globs, ATTRS{class} over the parents, TEST, TAG+= and TAG-=,
+    MODE=, GOTO and LABEL. Returns {'tags': set, 'mode': str|None}."""
+    import fnmatch
+    import re as _re
+    out = {"tags": set(), "mode": None}
+    for text in rule_texts:
+        lines = [x.strip() for x in text.splitlines() if x.strip() and not x.strip().startswith("#")]
+        goto = None
+        for line in lines:
+            pairs = _re.findall(r'([A-Z]+(?:\{[^}]*\})?)\s*(==|!=|\+=|-=|:=|=)\s*"([^"]*)"', line)
+            if goto:
+                if pairs and pairs[0][0] == "LABEL" and pairs[0][2] == goto:
+                    goto = None
+                continue
+            ok = True
+            for key, op, val in pairs:
+                if op not in ("==", "!="):
+                    continue
+                if key == "SUBSYSTEM":
+                    hit = dev["subsystem"] == val
+                elif key == "KERNEL":
+                    hit = fnmatch.fnmatch(dev["kernel"], val.replace("[0-99]", "[0-9]"))
+                elif key == "ATTRS{class}":
+                    hit = val in dev.get("parent_classes", [])
+                elif key == "TEST":
+                    hit = flag_exists and val == "/etc/bugos/lighting-smbus"
+                elif key == "ACTION":
+                    hit = True
+                else:
+                    raise ValueError(f"the test's udev does not know {key}")
+                ok = ok and (hit if op == "==" else not hit)
+            if not ok:
+                continue
+            for key, op, val in pairs:
+                if key == "TAG" and op == "+=":
+                    out["tags"].add(val)
+                elif key == "TAG" and op == "-=":
+                    out["tags"].discard(val)
+                elif key == "MODE" and op in ("=", ":="):
+                    out["mode"] = val
+                elif key == "GOTO":
+                    goto = val
+    return out
+
+
+check(RULES.exists() and "60-openrgb.rules" < RULES.name < "70-uaccess.rules",
+      "udev: 61-bugos-smbus.rules runs after OpenRGB's rules and before uaccess is applied (73-seat-late)")
+rules_text = RULES.read_text() if RULES.exists() else ""
+ddc_text = (ROOT / "system_files/usr/lib/udev/rules.d/60-bugos-ddc.rules").read_text()
+order = [ddc_text, OPENRGB_RULES, rules_text]
+smbus = {"subsystem": "i2c-dev", "kernel": "i2c-0", "parent_classes": ["0x0c0500"]}
+gpu = {"subsystem": "i2c-dev", "kernel": "i2c-5", "parent_classes": ["0x030000"]}
+touchpad = {"subsystem": "i2c-dev", "kernel": "i2c-1", "parent_classes": []}
+port_dev = {"subsystem": "mem", "kernel": "port"}
+off = {name: udev(order, d, False) for name, d in (("smbus", smbus), ("gpu", gpu), ("touchpad", touchpad),
+                                                  ("port", port_dev))}
+check("uaccess" not in off["smbus"]["tags"] and off["smbus"]["mode"] == "0600"
+      and "uaccess" not in off["touchpad"]["tags"],
+      "udev, Lighting off: the SMBus (memory, motherboard) and other non-graphics I2C buses are root's only")
+check("uaccess" in off["gpu"]["tags"], "udev: a graphics card's I2C bus stays with the person at the computer "
+      "(monitor brightness over DDC/CI)")
+check("uaccess" not in off["port"]["tags"], "udev: /dev/port (raw I/O ports) never goes to the person at the computer")
+on = {name: udev(order, d, True) for name, d in (("smbus", smbus), ("gpu", gpu), ("port", port_dev))}
+check("uaccess" in on["smbus"]["tags"] and "uaccess" in on["gpu"]["tags"] and "uaccess" not in on["port"]["tags"],
+      "udev, Lighting on (/etc/bugos/lighting-smbus): the SMBus buses go to the person at the computer; /dev/port not")
+
+# The root helper: a fake sysfs (an SMBus on the chipset, a graphics card's DisplayPort bus), fake /dev, fake udevadm.
+HELPER = ROOT / "system_files/usr/libexec/bugos-lighting-root"
+SYS = TMP / "helper-sys"
+devices_dir = SYS / "devices" / "pci0000:00"
+(devices_dir / "0000:00:1f.4" / "i2c-0").mkdir(parents=True)
+(devices_dir / "0000:00:1f.4" / "class").write_text("0x0c0500\n")
+(devices_dir / "0000:01:00.0" / "drm" / "card1" / "card1-DP-1" / "i2c-5").mkdir(parents=True)
+(devices_dir / "0000:01:00.0" / "class").write_text("0x030000\n")
+for name, target in (("i2c-0", devices_dir / "0000:00:1f.4" / "i2c-0"),
+                     ("i2c-5", devices_dir / "0000:01:00.0" / "drm" / "card1" / "card1-DP-1" / "i2c-5")):
+    (SYS / "class" / "i2c-dev" / name).mkdir(parents=True)
+    (SYS / "class" / "i2c-dev" / name / "device").symlink_to(target)
+DEV = TMP / "helper-dev"
+DEV.mkdir()
+for name in ("i2c-0", "i2c-5"):
+    (DEV / name).write_text("")
+FLAG = TMP / "helper-etc" / "bugos" / "lighting-smbus"
+UDEV_LOG = TMP / "udevadm.log"
+(TMP / "helper-bin").mkdir()
+fake_udevadm = TMP / "helper-bin" / "udevadm"
+fake_udevadm.write_text(f"#!/bin/sh\necho \"$*\" >>'{UDEV_LOG}'\n")
+fake_udevadm.chmod(0o755)
+henv = dict(os.environ, BUGOS_SYS=str(SYS), BUGOS_DEV=str(DEV), BUGOS_SMBUS_FLAG=str(FLAG),
+            BUGOS_UDEVADM=str(fake_udevadm), BUGOS_LIGHTING_LOG=str(TMP / "helper.log"), PKEXEC_UID="1000")
+
+
+def helper(*args: str) -> int:
+    import subprocess as sp
+    return sp.run([sys.executable, str(HELPER), *args], env=henv, capture_output=True, text=True).returncode
+
+
+check(HELPER.exists() and helper("smbus-on") == 0 and FLAG.exists()
+      and "trigger --action=change --subsystem-match=i2c-dev" in UDEV_LOG.read_text()
+      and "settle" in UDEV_LOG.read_text(), "helper smbus-on: marks Lighting on for udev and re-applies the I2C rules")
+UDEV_LOG.write_text("")
+check(helper("smbus-off") == 0 and not FLAG.exists()
+      and "trigger --action=change --subsystem-match=i2c-dev" in UDEV_LOG.read_text(),
+      "helper smbus-off: the mark goes and the rules are applied again")
+helper_log = (TMP / "helper.log").read_text() if (TMP / "helper.log").exists() else ""
+check("access removed from i2c-0" in helper_log and "i2c-5" not in helper_log.split("access removed", 1)[-1],
+      "helper smbus-off: every ACL on the SMBus bus is removed, the graphics card's bus is left alone")
+check(helper("smbus-on", "extra") == 2 and helper("anything") == 2 and helper() == 2,
+      "helper: anything else is refused (exit 2)")
+policy = (ROOT / "system_files/usr/share/polkit-1/actions/org.bugos.lighting.policy")
+ptext = policy.read_text() if policy.exists() else ""
+import xml.etree.ElementTree as ET  # noqa: E402
+acts = {a.get("id"): a for a in ET.fromstring(ptext).iter("action")} if ptext else {}
+
+
+def default(action: str, key: str) -> str:
+    a = acts.get(action)
+    return a.find(f"defaults/{key}").text if a is not None else ""
+
+
+check(default("org.bugos.lighting.smbus-on", "allow_active") == "auth_admin_keep"
+      and default("org.bugos.lighting.smbus-on", "allow_any") == "auth_admin"
+      and default("org.bugos.lighting.smbus-off", "allow_active") == "yes"
+      and all(a.find("annotate[@key='org.freedesktop.policykit.exec.path']").text
+              == "/usr/libexec/bugos-lighting-root" for a in acts.values()),
+      "polkit: giving the SMBus asks for an administrator's password; taking it back does not")
+
+# Lighting on and off: the SMBus step around the service (fake pkexec and systemctl).
+CALLS = TMP / "calls.log"
+for name, code in (("pkexec", "${FAKE_PKEXEC_EXIT:-0}"), ("systemctl", "0")):
+    f = bindir / name
+    f.write_text(f'#!/bin/sh\necho "{name} $*" >>"{CALLS}"\nexit {code}\n')
+    f.chmod(0o755)
+os.environ.update(PATH=f"{bindir}:{path}", BUGOS_SMBUS_FLAG=str(TMP / "flag-absent"))
+bi.VOORBEELD = False
+CALLS.write_text("")
+check(bl.set_service(True) and CALLS.read_text().splitlines()
+      == ["pkexec /usr/libexec/bugos-lighting-root smbus-on", "systemctl --user enable --now bugos-openrgb.service"],
+      "Lighting on: first the SMBus (administrator password), then the OpenRGB service")
+CALLS.write_text("")
+os.environ["FAKE_PKEXEC_EXIT"] = "126"
+check(bl.set_service(True) and "systemctl --user enable --now bugos-openrgb.service" in CALLS.read_text()
+      and "memory and motherboard lighting needs the administrator password" in (TMP / "lighting.log").read_text(),
+      "Lighting on, password cancelled: USB devices still light; the journal says memory and motherboard need it")
+os.environ.pop("FAKE_PKEXEC_EXIT")
+(TMP / "flag-present").write_text("")
+os.environ["BUGOS_SMBUS_FLAG"] = str(TMP / "flag-present")
+CALLS.write_text("")
+check(bl.set_service(True) and "pkexec" not in CALLS.read_text(), "Lighting on with the SMBus already given: no password")
+CALLS.write_text("")
+check(bl.set_service(False) and CALLS.read_text().splitlines()
+      == ["systemctl --user disable --now bugos-openrgb.service", "pkexec /usr/libexec/bugos-lighting-root smbus-off"],
+      "Lighting off: the service stops, then the SMBus goes back to root")
+bi.VOORBEELD = True
+os.environ["PATH"] = path
+
 # ================================================================================================== the page ===
 loader = importlib.machinery.SourceFileLoader("instellingen", str(ROOT / "system_files/usr/bin/bugos-settings"))
 spec = importlib.util.spec_from_loader("instellingen", loader)

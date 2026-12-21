@@ -61,78 +61,130 @@ def fake(name: str, body: str) -> Path:
 
 
 # A fake virsh: the state of one libvirt (pool, network, volumes, one domain) in a JSON file; every call is noted.
-fake("virsh", r'''
-import json, os, shutil, sys
+# Like the real one it takes one command, or several in one string ("a x ; b y", one connection), and -r for a
+# read-only connection that refuses every change. Every process is noted in "procs" (read-only or not, its commands).
+fake("virsh", r"""
+import json, os, re, shlex, shutil, sys
 STATE, POOLDIR = os.environ["FAKE_VIRSH_STATE"], os.environ["FAKE_POOL"]
 s = json.load(open(STATE))
 a = sys.argv[1:]
+ro = False
+if a[:1] == ["-r"]:
+    ro, a = True, a[1:]
 if a[:2] == ["-c", "qemu:///system"]:
     a = a[2:]
-s["calls"].append(a)
-d = s.get("domain")
-def save(code=0, out=""):
-    json.dump(s, open(STATE, "w"))
-    if out:
-        print(out)
-    sys.exit(code)
-def err(text):
-    json.dump(s, open(STATE, "w"))
-    print("error: " + text, file=sys.stderr)
-    sys.exit(1)
-cmd = a[0]
-if cmd == "dominfo":
-    if not d: err("failed to get domain")
-    save(0, f"Name: bugos-windows\nState: {d['state']}\nCPU(s): {d['vcpus']}\nMax memory: {d['mem_kib']} KiB\n")
-if cmd == "domstate":
-    if not d: err("failed to get domain")
-    save(0, d["state"] + "\n")
-if cmd == "domifaddr":
-    if not d or d["state"] != "running": save(0, "")
-    save(0, " Name MAC address Protocol Address\n----\n vnet0 52:54:00:aa:bb:cc ipv4 127.0.0.1/24\n")
-if cmd == "pool-info":
-    if not s["pool"]: err("pool not found")
-    save(0, "Name: default\nState: " + ("running" if s["pool_running"] else "inactive"))
-if cmd == "pool-define-as": s["pool"] = True; save()
-if cmd in ("pool-build", "pool-autostart", "net-autostart", "send-key", "resume"): save()
-if cmd == "pool-start": s["pool_running"] = True; save()
-if cmd == "net-info": save(0, "Name: default\nActive: " + ("yes" if s["net_active"] else "no"))
-if cmd == "net-start": s["net_active"] = True; save()
-if cmd == "vol-create-as":
-    s["vols"][a[2]] = {"capacity": a[3], "allocation": 0}; save()
-if cmd == "vol-upload":
-    name, src = a[3], a[4]
-    shutil.copy(src, os.path.join(POOLDIR, name))
-    s["vols"][name]["allocation"] = os.path.getsize(src); save()
-if cmd == "vol-info":
-    v = s["vols"].get(a[3])
-    if v is None: err("no volume")
-    save(0, f"Name: {a[3]}\nType: file\nCapacity: {v['capacity']} bytes\nAllocation: {v['allocation']} bytes")
-if cmd == "vol-delete":
-    if s["vols"].pop(a[3], None) is None: err("no volume")
-    save()
-if cmd == "start":
-    if d["state"] == "running": err("Domain is already active")
-    d["state"] = "running"; save()
-if cmd in ("shutdown", "destroy"): d["state"] = "shut off"; save()
-if cmd == "detach-disk":
-    d["disks"].remove(a[2]); save()
-if cmd == "undefine":
-    if "--remove-all-storage" in a:
-        s["vols"] = {}
-    s["domain"] = None; save()
-err("unknown command " + cmd)
-''')
+if len(a) == 1 and (";" in a[0] or " " in a[0]):
+    cmds, cur = [], []
+    for tok in shlex.split(a[0]):
+        if tok == ";":
+            cmds.append(cur); cur = []
+        else:
+            cur.append(tok)
+    cmds.append(cur)
+else:
+    cmds = [a]
+s.setdefault("procs", []).append({"ro": ro, "cmds": cmds})
+WRITES = {"pool-define-as", "pool-build", "pool-autostart", "pool-start", "net-start", "net-autostart",
+          "vol-create-as", "vol-upload", "vol-delete", "define", "start", "shutdown", "destroy", "resume",
+          "send-key", "detach-disk", "undefine", "update-device"}
+def run(a):
+    s["calls"].append(a)
+    d = s.get("domain")
+    cmd = a[0]
+    if ro and cmd in WRITES:
+        return 1, "", "operation forbidden: read only access prevents " + cmd
+    if cmd == "dominfo":
+        if not d: return 1, "", "failed to get domain"
+        return 0, f"Name: bugos-windows\nState: {d['state']}\nCPU(s): {d['vcpus']}\nMax memory: {d['mem_kib']} KiB\n", ""
+    if cmd == "domstate":
+        if not d: return 1, "", "failed to get domain"
+        return 0, d["state"] + "\n", ""
+    if cmd == "domifaddr":
+        if not d or d["state"] != "running": return 0, "", ""
+        return 0, " Name MAC address Protocol Address\n----\n vnet0 52:54:00:aa:bb:cc ipv4 127.0.0.1/24\n", ""
+    if cmd == "pool-info":
+        if not s["pool"]: return 1, "", "pool not found"
+        return 0, "Name: default\nState: " + ("running" if s["pool_running"] else "inactive"), ""
+    if cmd == "pool-define-as": s["pool"] = True; return 0, "", ""
+    if cmd in ("pool-build", "pool-autostart", "net-autostart", "send-key", "resume", "event"): return 0, "", ""
+    if cmd == "pool-start": s["pool_running"] = True; return 0, "", ""
+    if cmd == "net-info": return 0, "Name: default\nActive: " + ("yes" if s["net_active"] else "no"), ""
+    if cmd == "net-start": s["net_active"] = True; return 0, "", ""
+    if cmd == "vol-create-as":
+        s["vols"][a[2]] = {"capacity": a[3], "allocation": 0}; return 0, "", ""
+    if cmd == "vol-upload":
+        name, src = a[3], a[4]
+        shutil.copy(src, os.path.join(POOLDIR, name))
+        s["vols"][name]["allocation"] = os.path.getsize(src); return 0, "", ""
+    if cmd == "vol-info":
+        v = s["vols"].get(a[3])
+        if v is None: return 1, "", "no volume"
+        return 0, f"Name: {a[3]}\nType: file\nCapacity: {v['capacity']} bytes\nAllocation: {v['allocation']} bytes", ""
+    if cmd == "vol-delete":
+        if s["vols"].pop(a[3], None) is None: return 1, "", "no volume"
+        return 0, "", ""
+    if cmd == "define":
+        x = open(a[1]).read()
+        s["defined_xml"] = x
+        s["domain"] = {"state": "shut off", "mem_kib": int(re.search(r"<memory[^>]*>(\d+)<", x).group(1)),
+                       "vcpus": int(re.search(r"<vcpu[^>]*>(\d+)<", x).group(1)),
+                       "disks": re.findall(r"<target dev='(\w+)'", x),
+                       "graphics": re.search(r"<graphics.*</graphics>|<graphics[^>]*/>", x).group(0)}
+        return 0, "", ""
+    if cmd == "dumpxml":
+        if not d: return 1, "", "failed to get domain"
+        return 0, ("<domain type='kvm'><name>bugos-windows</name><devices>"
+                   + d.get("graphics", "<graphics type='spice' autoport='yes'><listen type='address'/></graphics>")
+                   + "</devices></domain>"), ""
+    if cmd == "update-device":
+        if "--config" not in a: return 1, "", "only --config in this fake"
+        d["graphics"] = open(a[2]).read().strip(); return 0, "", ""
+    if cmd == "start":
+        if d["state"] == "running": return 1, "", "Domain is already active"
+        d["state"] = "running"; return 0, "", ""
+    if cmd in ("shutdown", "destroy"):
+        if not d: return 1, "", "failed to get domain"
+        d["state"] = "shut off"; return 0, "", ""
+    if cmd == "detach-disk":
+        d["disks"].remove(a[2]); return 0, "", ""
+    if cmd == "undefine":
+        if not d: return 1, "", "failed to get domain"
+        if "--remove-all-storage" in a:
+            s["vols"] = {}
+        s["domain"] = None; return 0, "", ""
+    return 1, "", "unknown command " + cmd
+code = 0
+for c in cmds:
+    code, out, err = run(c)
+    if out: print(out)
+    if err: print("error: " + err, file=sys.stderr)
+json.dump(s, open(STATE, "w"))
+sys.exit(code)
+""")
 
-# virt-install: notes its arguments and defines a running domain with two cdroms.
-fake("virt-install", r'''
+# virt-install: notes its arguments; with --print-xml it prints the domain (what the setup defines), else it defines
+# a running domain with two cdroms.
+fake("virt-install", r"""
 import json, os, sys
 STATE = os.environ["FAKE_VIRSH_STATE"]
 s = json.load(open(STATE))
 a = sys.argv[1:]
 s["virt_install"] = a
 mem = int(a[a.index("--memory") + 1]); cpus = int(a[a.index("--vcpus") + 1].split(",")[0])
-s["domain"] = {"state": "running", "mem_kib": mem * 1024, "vcpus": cpus, "disks": ["sda", "sdb", "sdc"]}
+if "--print-xml" in a:
+    print(f"<domain type='kvm'><name>bugos-windows</name><memory unit='KiB'>{mem * 1024}</memory>"
+          f"<vcpu placement='static'>{cpus}</vcpu><devices>"
+          + "".join(f"<disk><target dev='{t}' bus='sata'/></disk>" for t in ("sda", "sdb", "sdc"))
+          + ("<graphics type='spice'><listen type='none'/></graphics>" if "spice,listen=none" in a
+             else "<graphics type='spice' autoport='yes'><listen type='address'/></graphics>")
+          + "</devices></domain>")
+else:
+    s["domain"] = {"state": "running", "mem_kib": mem * 1024, "vcpus": cpus, "disks": ["sda", "sdb", "sdc"]}
 json.dump(s, open(STATE, "w"))
+""")
+fake("virt-viewer", r'''
+import json, os, sys
+open(os.environ["FAKE_LOG"], "a").write(json.dumps({"virt-viewer": sys.argv[1:]}) + "\n")
 ''')
 fake("virt-xml", r'''
 import json, os, sys
@@ -221,6 +273,32 @@ def libvirt() -> dict:
     return json.loads(STATE.read_text())
 
 
+def _wait_for_log(word: str) -> bool:
+    import time
+    for _ in range(50):
+        if LOG.exists() and word in LOG.read_text():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def connections() -> list[dict]:
+    """The libvirt connections made since the last forget_connections(): {'ro': read-only, 'cmds': [...]}. A
+    read-write one asks for the administrator password (polkit auth_admin_keep, which polkit keeps per process)."""
+    return libvirt().get("procs", [])
+
+
+def forget_connections() -> None:
+    s = libvirt()
+    s["procs"] = []
+    STATE.write_text(json.dumps(s))
+
+
+def write_connections() -> list[list[str]]:
+    """The commands of every read-write connection, one list of command names per connection."""
+    return [[c[0] for c in p["cmds"]] for p in connections() if not p["ro"]]
+
+
 reset_libvirt()
 import bugos_windows_vm as vm  # noqa: E402
 
@@ -236,6 +314,11 @@ check(vm.parse_domifaddr(" Name       MAC address          Protocol     Address\
                          "fe80::1/64\n vnet3 52:54:00:12:34:56 ipv4 192.168.122.47/24\n") == "192.168.122.47"
       and vm.parse_domifaddr("") == "", "parse: virsh domifaddr, the IPv4 address")
 
+
+# ------------------------------------------------------------------------------------- the polkit rule ---
+rules = (ROOT / "system_files/usr/share/polkit-1/rules.d/50-bugos-libvirt.rules").read_text()
+check("polkit.Result.AUTH_ADMIN_KEEP" in rules and "Result.YES" not in rules and '"org.libvirt.unix.manage"' in rules,
+      "polkit: an administrator manages the system libvirt with their password (kept a few minutes), never without")
 
 # ------------------------------------------------------------------------------------- the disc image ---
 def make_iso(path: Path, label: str) -> Path:
@@ -287,6 +370,8 @@ check("--connect qemu:///system" in joined and "--import" in cmd and "secure-boo
       and f"vol=default/{vm.ISO_VOL},device=cdrom" in joined and f"vol=default/{vm.UNATTEND_VOL},device=cdrom" in joined
       and "4,sockets=1,cores=4,threads=1" in cmd and "host-passthrough" in cmd,
       "virt-install: UEFI with Secure Boot, TPM 2.0, SATA disk and discs, e1000e, one socket, --import")
+check(cmd[cmd.index("--graphics") + 1] == "spice,listen=none",
+      "virt-install: the VM's screen listens on no port (only through libvirt, for the VM window)")
 a3 = vm.rdp_args(3, "10.0.0.5", "Bug", "pw", program=r"C:\Office\WINWORD.EXE", name="Word", wm_class="bugos-winvm-word",
                  drives=[("home", "/home/bug")])
 check(a3[:3] == ["/v:10.0.0.5", "/u:Bug", "/p:pw"] and "/cert:ignore" in a3
@@ -314,8 +399,6 @@ check(vm.memory_choices(65536) == [4, 6, 8, 12, 16, 24, 32] and vm.default_memor
 # --------------------------------------------------------------------------------------------- setup ---
 vm.POOL_DIR = str(POOLDIR)
 vm.SPACE_NEEDED_GB = 0
-boot_keys = []
-vm.send_boot_keys = lambda seconds=20: boot_keys.append(seconds)
 watched = []
 vm.watch_install = lambda poll_s=15.0: watched.append(1) or True
 reset_libvirt()
@@ -337,23 +420,40 @@ check(lv["vols"].get(vm.DISK_VOL, {}).get("capacity") == "80G" and (POOLDIR / vm
 copied = (POOLDIR / vm.UNATTEND_VOL).read_text()
 check("<Name>Bugie</Name>" in copied and "geheim&amp;1" in copied and "<UILanguage>nl-NL</UILanguage>" in copied,
       "setup: the answer disc has the account and the disc's language")
-check(lv["domain"]["state"] == "running" and lv["domain"]["mem_kib"] == 8192 * 1024 and boot_keys and watched
+check(lv["domain"]["state"] == "running" and lv["domain"]["mem_kib"] == 8192 * 1024 and watched
       and vm.read_state()["phase"] == "installing" and not vm.setup_request_file().exists(),
       "setup: the VM is defined and started, a key pressed for the disc, installing")
 check("password" not in json.dumps(lv["virt_install"]) and "geheim" not in json.dumps(lv["calls"]),
       "setup: the password is never on a command line of virsh or virt-install")
+writes = write_connections()
+check(len(writes) == 2 and "--print-xml" in lv["virt_install"],
+      f"setup: two read-write libvirt connections plus virt-install, so the password is asked at most three times "
+      f"({writes})")
+check("<listen type='none'/>" in lv["domain"]["graphics"], "setup: the VM is defined with its screen on no port")
+starts = [w for w in writes if "start" in w]
+check(len(starts) == 1 and starts[0][:2] == ["define", "start"] and starts[0].count("send-key") >= 10
+      and starts[0].index("send-key") > starts[0].index("start"),
+      "setup: the connection that defines and starts the VM also presses the keys for the disc (no second password "
+      "while the disc waits)")
 check("geheim" not in secret_argv() and '"lookup"' in secret_argv(),
       "setup: the answer file got the password from the Secret Service; never in secret-tool's argv")
 
+forget_connections()
 st = vm.status()
 check(st.phase == "installing" and st.state == "running" and st.memory_mib == 8192 and st.vcpus == 4,
       "status: installing, running, 8 GB, 4 processors")
+check(connections() and all(p["ro"] for p in connections()) and vm.address() == "127.0.0.1"
+      and all(p["ro"] for p in connections()),
+      "status and the address: read-only connections only (never a password prompt while the page or Start polls)")
 s = libvirt()
 s["domain"]["state"] = "shut off"
 s["vols"][vm.DISK_VOL]["allocation"] = 21 * 1024 ** 3
 STATE.write_text(json.dumps(s))
+forget_connections()
 st = vm.status()
 lv = libvirt()
+check(write_connections() == [["detach-disk", "detach-disk", "vol-delete", "vol-delete"]],
+      f"install done: the discs are taken out on one read-write connection ({write_connections()})")
 check(st.phase == "ready" and st.state == "stopped" and lv["domain"]["disks"] == ["sda"]
       and vm.ISO_VOL not in lv["vols"] and vm.UNATTEND_VOL not in lv["vols"] and st.disk_used == 21 * 1024 ** 3,
       "install done (stopped, Windows on its disk): the discs are taken out and deleted, the VM is ready")
@@ -504,6 +604,27 @@ check(vm.run_app("adobe-photoshop-2025") == 4 and LOG.read_text() == "" and libv
       "no password: exit 4, the VM not started, no FreeRDP")
 vm.save_account("Bugie", "geheim&1")
 
+# A VM made by an older BugOS has its screen on a TCP port: the next start moves it off the network on the same
+# connection (no extra password); a VM that is already right is only started.
+s = libvirt()
+s["domain"].update(state="shut off", graphics="<graphics type='spice' autoport='yes'><listen type='address'/></graphics>")
+STATE.write_text(json.dumps(s))
+forget_connections()
+check(vm.start_vm() and write_connections() == [["update-device", "start"]]
+      and libvirt()["domain"]["graphics"] == "<graphics type='spice'><listen type='none'/></graphics>"
+      and libvirt()["domain"]["state"] == "running",
+      f"an older VM: its screen is taken off the network when it starts, on one connection ({write_connections()})")
+s = libvirt()
+s["domain"]["state"] = "shut off"
+STATE.write_text(json.dumps(s))
+forget_connections()
+check(vm.start_vm() and write_connections() == [["start"]], "a VM with its screen on no port: only started")
+LOG.write_text("")
+check(vm.show_screen() and _wait_for_log("virt-viewer")
+      and json.loads(LOG.read_text().splitlines()[0])["virt-viewer"][:4] == ["--attach", "--connect", "qemu:///system",
+                                                                            "--wait"],
+      "Show screen: virt-viewer attaches through libvirt (the screen has no port)")
+
 # A VM that does not start: run_program says 3, no FreeRDP.
 s = libvirt()
 s["domain"]["state"] = "shut off"
@@ -522,6 +643,12 @@ check(vm.needs_windows("OfficeSetup.exe") and vm.needs_windows("Photoshop_Set-Up
       and not vm.needs_windows("Steam.exe"), "needs-windows.txt: Office, Adobe, Autodesk yes; Notepad++ and Steam no")
 
 # Delete.
+forget_connections()
+s = libvirt()
+s["domain"]["state"] = "running"
+STATE.write_text(json.dumps(s))
+check(vm.delete_vm() and write_connections() == [["destroy", "undefine", "vol-delete", "vol-delete", "vol-delete"]],
+      f"delete: one read-write connection for the VM and its storage ({write_connections()})")
 check(vm.delete_vm() and libvirt()["domain"] is None and not vm.apps() and not vm.config_file().exists()
       and not list(vm.applications_dir().glob("bugos-winvm-*.desktop")) and secrets() == [],
       "delete: the VM, its storage, the config, the password and every Start entry are gone")

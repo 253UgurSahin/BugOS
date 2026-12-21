@@ -104,7 +104,7 @@ Optional features (each page already hides itself when its backend is missing, t
 | Enabled units | `build.sh` step 6: `systemctl enable` and `systemctl --global enable` of about 20 units | image presets | A `bugos-session.target` for user units; system units ship disabled and are enabled by the feature that needs them (as `lactd` already is) |
 | First boot | `bugos-first-boot.*` (default Flatpaks), `bugos-user-check`, `bugos-taal-standaard`, `bugos-hide-system-drives` | a fresh install of BugOS | Not shipped; Welcome in the BugOS session offers the apps |
 | Firewall | `build.sh` removes `ssh` from `FedoraWorkstation.xml`; `bugos-firewall-root` reads `/usr/etc` | owns the zone, ostree layout | Zone left alone. `bugos-firewall-root` falls back to `/usr/lib/firewalld` *(verify)* |
-| Polkit rules | `50-bugos-drives.rules`, `50-bugos-libvirt.rules` (no password for admins) | BugOS's security policy | Drives rule in the core package (needed by Files); libvirt rule only in the Windows-VM subpackage |
+| Polkit rules | `50-bugos-drives.rules`, `50-bugos-libvirt.rules` (admins with their password, kept a few minutes) | BugOS's security policy | Drives rule in the core package (needed by Files); libvirt rule only in the Windows-VM subpackage |
 | `.rpm` / `.deb` double-click | `bugos-package` (Distrobox "boxes", because `/usr` is read-only) | immutable `/usr` | `.rpm` goes to PackageKit `InstallFiles`; `.deb` keeps the box |
 | Build-time data | Store icons, `games-compat.json.gz`, vendor keys, Android icons, `changes.json` (`build.sh`, `system.sh`) | fetched while the image is built | Built in CI and shipped as data in the RPM (or fetched on first use, as already supported) |
 
@@ -195,7 +195,7 @@ listed.
 | `bugos-desktop-gaming` | game watch, Steam helpers, Captures (`gpu-screen-recorder`), LACT drop-in and `bugos-gpu-*` | `gamemode`, `mangohud`, `gamescope`; Recommends `lact-headless`, RPM Fusion `ffmpeg` |
 | `bugos-desktop-windows` | `bugos-exe`, `bugos-windows-vm`, `umu-run`, `50-bugos-libvirt.rules` | `wine`, `wine-mono`, `winetricks`, libvirt set |
 | `bugos-desktop-android` | `bugos-android*` | `waydroid` |
-| `bugos-desktop-devices` | headset, lighting, DDC (`60-bugos-ddc.rules`, `modules-load.d`) | `headsetcontrol`, `openrgb`, `ddcutil` |
+| `bugos-desktop-devices` | headset, lighting (`61-bugos-smbus.rules`, `bugos-lighting-root`, `org.bugos.lighting.policy`), DDC (`60-bugos-ddc.rules`, `modules-load.d`) | `headsetcontrol`, `openrgb`, `ddcutil` |
 
 `bugos-desktop` Recommends the four extras, so a plain `dnf install bugos-desktop` gives the full experience and
 `--setopt=install_weak_deps=False` gives the core.

@@ -131,14 +131,20 @@ and show its apps as normal windows, the way WinApps and winboat do. **Settings 
   8 GB) is how BugOS knows the install is done: the two discs are detached and deleted and the page says Stopped. A VM
   that stopped with almost nothing on its disk, or that has nothing on its disk ten minutes after the start (the disc
   did not boot), ends as **failed** with one line and **Try again**; **Show screen** (virt-viewer, SPICE) shows the
-  VM's own screen while it installs. Windows' UEFI disc waits five seconds for "Press any key to boot from CD": BugOS
-  presses Enter through `virsh send-key` for the first 20 seconds.
+  VM's own screen while it installs. That screen listens on no port (`--graphics spice,listen=none`); virt-viewer
+  attaches through libvirt (`--attach`), so no other program on the PC can open it. A VM made by an older BugOS gets
+  its screen off the network at its next start (`virsh update-device --config`, on the start's own connection). Windows' UEFI disc waits five seconds for "Press any key to boot from CD": BugOS
+  presses Enter through `virsh send-key` for the first 20 seconds, on the connection that started the VM.
 - **The VM** (`virt-install --import`): `qemu:///system`, UEFI with Secure Boot (OVMF) and a TPM 2.0 (swtpm), one
   socket with N cores (`host-passthrough`), a SATA disk and discs and an `e1000e` network card (Windows has drivers for
   those on its disc; virtio would need a separate driver disc), libvirt's NAT network `default`. The setup runs as a
   systemd user unit (`bugos-windows-vm-setup`), so it goes on when Settings closes, and ends with one notification.
-- **No root at use time:** `/usr/share/polkit-1/rules.d/50-bugos-libvirt.rules` lets an administrator (group `wheel`)
-  in the active local session use libvirt (`org.libvirt.unix.manage`) without a password; no group change is needed.
+- **No root at use time:** managing the system libvirt equals root, so
+  `/usr/share/polkit-1/rules.d/50-bugos-libvirt.rules` asks an administrator (group `wheel`) in the active local session
+  for their password (`org.libvirt.unix.manage`, `auth_admin_keep`); no group change is needed. polkit keeps that per
+  process, so every change runs on one virsh connection: the setup asks three times (disks, virt-install, define and
+  start), starting, stopping or deleting Windows once. The page, Start and the app windows read the VM's state on
+  libvirt's read-only socket, without a password.
   libvirt's daemons start on their sockets (`build.sh`); `tmpfiles.d/bugos-libvirt.conf` makes libvirt's folders under
   `/var` on a PC that got libvirt with an update.
 - **Apps as windows:** **Find apps** runs a small PowerShell script in Windows through RemoteApp (from a folder shared

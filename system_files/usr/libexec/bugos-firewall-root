@@ -3,7 +3,10 @@
 
   bugos-firewall-root listeners                       Read only: every listening TCP and UDP socket (ss -tulpnH) with
                                                       its process, systemd unit and the unit's description, as JSON.
-                                                      polkit lets the active session run it without a password.
+                                                      polkit lets the active session run it without a password, so
+                                                      only the caller's own processes and system services (an owner
+                                                      outside the regular accounts' range) are named; another
+                                                      account's socket is its port only, as ss shows it to anyone.
   bugos-firewall-root remove-rule ZONE service NAME   Remove an added service or port from the zone, permanently and
   bugos-firewall-root remove-rule ZONE port P[-Q]/PROTO   now. Refused (exit 3) for a rule of the shipped zone file:
                                                       those come back with Restore defaults only.
@@ -11,8 +14,10 @@
                                                       shipped service 'bugos-phone-link' (TCP and UDP 1714-1764) to
                                                       the non-public zones that exist (Fedora Workstation, home,
                                                       work, internal), off removes it from every zone. Permanent and
-                                                      now. polkit lets the active session do this without a password:
-                                                      it only ever opens that one fixed rule, never on a public zone.
+                                                      now. It only ever opens that one fixed rule, never on a public
+                                                      zone: an administrator at the computer needs no password
+                                                      (rules.d/50-bugos-firewall.rules), another account types an
+                                                      administrator's password.
   bugos-firewall-root restore-defaults                Restore defaults: firewalld on, the image's default zone, every
                                                       zone and policy in /etc/firewalld back to how firewalld ships it
                                                       (zones and policies BugOS did not ship are deleted, direct.xml
@@ -39,6 +44,9 @@ import bugos_firewall as fw  # noqa: E402
 FIREWALLD_ETC = Path("/etc/firewalld")
 USR_ETC = Path("/usr/etc/firewalld/firewalld.conf")   # the image's own /etc (ostree keeps it in /usr/etc)
 BACKUP = Path("/var/lib/bugos/firewall")
+PROC = Path("/proc")
+# Regular accounts (login.defs UID_MIN and UID_MAX on Fedora); below and above are system services (and DynamicUser).
+REGULAR_UIDS = range(1000, 60001)
 
 
 def log(line: str, warning: bool = False) -> None:
@@ -54,15 +62,42 @@ def cmd(*args: str, timeout: int = 60) -> int:
     return code
 
 
+def owner_uid(pid: int) -> int | None:
+    """The real uid of a process (/proc/<pid>/status), None when it is gone or unreadable."""
+    try:
+        for line in (PROC / str(pid) / "status").read_text().splitlines():
+            if line.startswith("Uid:"):
+                return int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def may_name(pid: int, caller: int | None) -> bool:
+    """A process is named for the caller when it is theirs or a system service's (pkexec gives PKEXEC_UID; without
+    it the caller is root itself and sees every process)."""
+    if caller is None:
+        return True
+    uid = owner_uid(pid)
+    return uid is not None and (uid == caller or uid not in REGULAR_UIDS)
+
+
 def listeners() -> int:
     code, out, _err = fw.run("ss", "-tulpnH", timeout=15)
     if code != 0:
         log(f"listeners: ss exit {code}", warning=True)
         return 1
     found = fw.parse_ss(out)
+    try:
+        caller = int(os.environ["PKEXEC_UID"])
+    except (KeyError, ValueError):
+        caller = None
     descriptions: dict[str, str] = {}
     for x in found:
-        x.unit = fw.unit_of(x.pid)
+        if x.pid and not may_name(x.pid, caller):
+            x.process, x.pid = "", 0   # another account's app: its port only
+            continue
+        x.unit = fw.unit_of(x.pid, PROC)
         if x.unit.endswith(".service") and not x.unit.startswith("app-"):
             if x.unit not in descriptions:
                 _c, desc, _e = fw.run("systemctl", "show", "-p", "Description", "--value", x.unit, timeout=10)

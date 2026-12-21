@@ -203,6 +203,29 @@ klopt '[ $? = 0 ] && grep -qx "Relogin=false" "$ONESHOT"' "boot: nothing pending
 PKEXEC_UID="$(id -u)" bash "$HELPER" session clear >/dev/null 2>&1
 klopt 'grep -qx "Relogin=false" "$ONESHOT" && ! grep -q "^User=" "$ONESHOT" && ! grep -q "^Session=" "$ONESHOT"' \
     "clear: the file stays with Relogin=false (SDDM keeps a removed key in memory)"
+# SDDM's automatic sign-in uses a one-shot up as root (pam_exec in sddm-autologin), whatever the user's own units do:
+# an account that masks bugos-console-login.service must not get signed in again after every sign-out.
+autologin_used() { (unset PKEXEC_UID SUDO_USER; PAM_TYPE=open_session PAM_USER="$ME" bash "$HELPER" autologin-used >/dev/null 2>&1); }
+klopt 'grep -Eq "^[^#]*pam_exec\.so.*/usr/libexec/bugos-console-root autologin-used" "$ROOT/build_files/build.sh"' \
+    "autologin-used: build.sh puts the hook in SDDM's automatic sign-in (sddm-autologin, pam_exec)"
+PKEXEC_UID="$(id -u)" bash "$HELPER" session desktop >/dev/null 2>&1
+autologin_used
+klopt 'grep -qx "Relogin=false" "$ONESHOT" && ! grep -q "^User=" "$ONESHOT"' \
+    "autologin-used: a switch to the desktop is used up as root when SDDM signs in with it"
+PKEXEC_UID="$(id -u)" bash "$HELPER" session console >/dev/null 2>&1
+autologin_used
+klopt 'grep -qx "Relogin=true" "$ONESHOT" && grep -qx "User=$ME" "$ONESHOT"' \
+    "autologin-used: a switch to Console mode keeps one retry (a failed start signs in to Console mode once more)"
+autologin_used
+klopt 'grep -qx "Relogin=false" "$ONESHOT" && ! grep -q "^User=" "$ONESHOT"' \
+    "autologin-used: ... and is used up as root at its second sign-in, so it never signs in after every sign-out"
+PKEXEC_UID="$(id -u)" bash "$HELPER" session console >/dev/null 2>&1
+PKEXEC_UID="$(id -u)" bash "$HELPER" autologin-used >/dev/null 2>&1
+rc=$?
+(unset PKEXEC_UID SUDO_USER; PAM_TYPE=close_session bash "$HELPER" autologin-used >/dev/null 2>&1)
+klopt '[ "$rc" = 2 ] && grep -qx "Relogin=true" "$ONESHOT" && ! grep -q "signed in once" "$ONESHOT"' \
+    "autologin-used: not through pkexec ($rc), and only when a session opens"
+PKEXEC_UID="$(id -u)" bash "$HELPER" session clear >/dev/null 2>&1
 echo plasma >"$TMP/screen"
 PKEXEC_UID="$(id -u)" bash "$HELPER" session console >/dev/null 2>&1
 rc=$?

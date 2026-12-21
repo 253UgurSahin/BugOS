@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>BugOS</vendor>
+  <!-- Settings > Devices > Lighting through /usr/libexec/bugos-lighting-root. Every action names its first argument
+       (exec.argv1), so pkexec picks the right one whatever order polkit lists them in. -->
+  <!-- Memory and motherboard lighting: the SMBus goes to the person at the computer while Lighting is on. A program
+       with it can write the memory modules' SPD chips, so it takes an administrator's password. -->
+  <action id="org.bugos.lighting.smbus-on">
+    <description>Control memory and motherboard lighting</description>
+    <description xml:lang="nl">Verlichting van geheugen en moederbord bedienen</description>
+    <message>Enter an administrator's password to control memory and motherboard lighting</message>
+    <message xml:lang="nl">Typ het wachtwoord van een beheerder om de verlichting van geheugen en moederbord te bedienen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-lighting-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">smbus-on</annotate>
+  </action>
+  <!-- Lighting off: the SMBus goes back to root. It only takes access away, so no password in the active session. -->
+  <action id="org.bugos.lighting.smbus-off">
+    <description>Stop controlling memory and motherboard lighting</description>
+    <description xml:lang="nl">Verlichting van geheugen en moederbord niet meer bedienen</description>
+    <message>Authentication is required to stop controlling memory and motherboard lighting</message>
+    <message xml:lang="nl">Verificatie is nodig om de verlichting van geheugen en moederbord niet meer te bedienen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-lighting-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">smbus-off</annotate>
+  </action>
+</policyconfig>

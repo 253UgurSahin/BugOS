@@ -1,10 +1,12 @@
 // BugOS: Windows apps in a virtual machine (Settings > Apps and gaming > Windows apps, bugos-windows-vm).
-// An administrator (group wheel) in the active local session may manage the system libvirt (qemu:///system) without
-// a password, so starting Windows from Start never asks for one. Other accounts keep libvirt's default: the
-// administrator password. No group change is needed (on an image-based system /etc/group is per machine).
+// Managing the system libvirt (qemu:///system) equals root, so an administrator (group wheel) in the active local
+// session types their password, and polkit keeps it for a few minutes (auth_admin_keep, per process: the app runs
+// each change on one connection). Reading the VM's state goes over libvirt's read-only socket, without a password.
+// Other accounts keep libvirt's default. No group change is needed (on an image-based system /etc/group is per
+// machine).
 polkit.addRule(function (action, subject) {
     if (action.id == "org.libvirt.unix.manage" &&
         subject.local && subject.active && subject.isInGroup("wheel")) {
-        return polkit.Result.YES;
+        return polkit.Result.AUTH_ADMIN_KEEP;
     }
 });

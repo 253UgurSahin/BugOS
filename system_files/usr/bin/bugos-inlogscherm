@@ -25,6 +25,7 @@ THEMA="${BUGOS_SDDM_THEMA:-/usr/share/sddm/themes/bugos}"
 PLASMA_DIENST="${BUGOS_PLASMA_DIENST:-/usr/lib/systemd/system/plasmalogin.service}"
 KEUZE="${BUGOS_INLOG_KEUZE:-/etc/bugos/inlogscherm}"
 # In de map van SDDM: daar mogen zowel systemd (controle) als SDDM zelf (gelukt, via PAM) schrijven, ook met SELinux.
+# The sddm account owns that folder, so 'controle' (root) never follows a link or opens a FIFO there (teller_schrijven).
 TELLER="${BUGOS_INLOG_TELLER:-/var/lib/sddm/bugos-starts}"
 STAAT="${BUGOS_SDDM_STAAT:-/var/lib/sddm/state.conf}"
 OUDE_PROEF="${BUGOS_INLOG_OUDE_PROEF:-/var/lib/bugos/inlogscherm-sddm}"
@@ -114,6 +115,11 @@ controle() {
     fi
     # Geen map voor de teller (SDDM is anders ingericht): dan niet tellen.
     [ -d "${TELLER%/*}" ] || exit 0
+    # Anything but a plain file there (a link or a FIFO the sddm account made) is removed, not read or followed.
+    if [ -L "$TELLER" ] || { [ -e "$TELLER" ] && [ ! -f "$TELLER" ]; }; then
+        echo "bugos-inlogscherm: $TELLER was not a plain file; removed" >&2
+        rm -f "$TELLER"
+    fi
     local n
     n="$(head -c 16 "$TELLER" 2>/dev/null | tr -d '[:space:]')"
     case "$n" in
@@ -128,8 +134,14 @@ controle() {
         echo "bugos-inlogscherm: SDDM startte $n keer zonder dat iemand inlogde; terug naar Plasma Login" >&2
         exit 1
     fi
-    echo $((n + 1)) >"$TELLER" 2>/dev/null || true
+    teller_schrijven $((n + 1))
     exit 0
+}
+
+# Write the counter without following a link and without waiting on a FIFO (O_NOFOLLOW, O_NONBLOCK): the folder is
+# the sddm account's, which could put one there between the check above and this write.
+teller_schrijven() {
+    printf '%s\n' "$1" | dd of="$TELLER" oflag=nofollow,nonblock status=none 2>/dev/null || true
 }
 
 # Iemand is ingelogd via SDDM (pam_exec in /etc/pam.d/sddm en sddm-autologin): het inlogscherm werkt.

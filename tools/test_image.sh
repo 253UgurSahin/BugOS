@@ -283,6 +283,8 @@ klopt 'command -v headsetcontrol >/dev/null && [ -f /usr/lib/udev/rules.d/70-hea
     "Headset: headsetcontrol and its udev rules"
 klopt 'command -v openrgb >/dev/null && [ -f /usr/lib/udev/rules.d/60-openrgb.rules ] && [ -x /usr/bin/bugos-lighting ] && grep -q -- "--server-host 127.0.0.1" /usr/lib/systemd/user/bugos-openrgb.service' \
     "Lighting: openrgb, its udev rules, bugos-lighting and the user service (only on 127.0.0.1)"
+klopt '[ -f /usr/lib/udev/rules.d/61-bugos-smbus.rules ] && [ -x /usr/libexec/bugos-lighting-root ] && grep -q "<action id=\"org.bugos.lighting.smbus-on\">" /usr/share/polkit-1/actions/org.bugos.lighting.policy && [ ! -e /etc/bugos/lighting-smbus ]' \
+    "Lighting: the memory and motherboard buses (SMBus) are root's until Lighting is turned on (61-bugos-smbus.rules, bugos-lighting-root)"
 klopt '! rpm -q akmod-openrgb >/dev/null 2>&1 && rpm -q --qf "%{version}" openrgb | grep -qv "^0\.0\.git"' \
     "Lighting: OpenRGB is Fedora's app, not the kernel-module package of the akmods COPR"
 klopt '[ "$(systemctl --global is-enabled bugos-openrgb.service 2>/dev/null)" != enabled ] && ! systemctl is-enabled openrgb.service >/dev/null 2>&1' \
@@ -366,6 +368,8 @@ for u in bugos-console-login.service bugos-console-desktop.service; do
 done
 klopt 'grep -q "<action id=\"org.bugos.console.session\">" /usr/share/polkit-1/actions/org.bugos.console.policy && grep -q "<action id=\"org.bugos.console.autostart\">" /usr/share/polkit-1/actions/org.bugos.console.policy' \
     "Console mode: polkit actions org.bugos.console.session and org.bugos.console.autostart"
+klopt 'grep -Eq "^session[[:space:]]+optional[[:space:]]+pam_exec\.so quiet /usr/libexec/bugos-console-root autologin-used" /etc/pam.d/sddm-autologin' \
+    "Console mode: SDDM's automatic sign-in uses a session switch up as root (pam_exec in sddm-autologin)"
 klopt '[ -f /usr/share/bugos/console/drm-reset.py ] && [ -f /usr/share/bugos/console/shim/steamos-session-select ] && [ -f /usr/share/bugos/console/shim/dbus-send ]' \
     "Console mode: the display reset and the two Flatpak shims"
 klopt 'HOME=/tmp /usr/libexec/bugos-console status --json | jq -e "(.available | type) == \"boolean\" and (.autostart | type) == \"boolean\" and (.reason | type) == \"string\" and (.switching | type) == \"boolean\"" >/dev/null' \
