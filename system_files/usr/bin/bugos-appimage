@@ -11,7 +11,6 @@
 De logica staat in /usr/lib/bugos/python/bugos_appimage.py.
 """
 
-import os
 import shutil
 import subprocess
 import sys
@@ -106,11 +105,8 @@ def venster(pad: Path) -> int:
         def vul(self) -> None:
             self.derde.setVisible(self.soort == "appimage" and bool(shutil.which("bugos-quarantaine")))
             if self.soort == "appimage":
-                # Naam en pictogram uit het programma zelf, als dat kan zonder het te veranderen (uitvoerbaar).
-                # (Uitvoerbaar maken mag: dat doet installeren ook. Op een USB-stick kan het soms niet; dan de naam
-                # uit de bestandsnaam.)
-                if not os.access(self.pad, os.X_OK):
-                    ai.maak_uitvoerbaar(self.pad)
+                # Name and icon read from inside the file, without running it or making it executable: that only
+                # happens once you choose Install or Just open. Without unsquashfs: the file name and a generic icon.
                 info = ai.lees_info(self.pad)
                 naam = info["naam"]
                 if info.get("icoon"):

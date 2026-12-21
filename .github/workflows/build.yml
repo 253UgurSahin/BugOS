@@ -314,7 +314,10 @@ jobs:
       - name: Android-apps testen (klaarzetten, een .apk installeren, F-Droid, verwijderen; met een nep-Waydroid)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_android.py
       - name: Programma's van buiten de Winkel testen (AppImage, Windows-programma's, onderdelen van Microsoft, Microsoft 365)
-        run: QT_QPA_PLATFORM=offscreen python3 tools/test_programmas.py
+        run: |
+          # squashfs-tools: build a real small AppImage and read its name and icon without running it, as on BugOS.
+          sudo apt-get install -y -qq squashfs-tools >/dev/null
+          QT_QPA_PLATFORM=offscreen python3 tools/test_programmas.py
       - name: Test downloaded apps (a known app's download installs from the Store, program archives in Start, the downloads watcher)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_download_apps.py
       - name: Test Windows installs (installer type, unattended switches, Proton or Wine, silent uninstall, clean-up)

@@ -391,6 +391,20 @@ d.extract_tar(io.BytesIO(tar_bytes([
 _s = d.inspect_package(_script_root, {})
 check(_s["program"] == _script_root / "usr/lib/scriptapp/scriptapp" and _s["args"] == ["--flag", "%F"],
       f"deb: a start script with fixed /usr/lib paths is replaced by the program it starts ({_s['program']})")
+# A link target that only leaves the folder through links made earlier (jre/s -> ".", then jre/esc ->
+# "s/s/s/../../../..") is skipped; a vendor link like legal/x/LICENSE -> ../java.base/LICENSE still works.
+_esc_root = TMP / "unpacked-esc"
+_ew = d.extract_tar(io.BytesIO(tar_bytes([
+    ("./jre/s", "l", ".", 0o777),
+    ("./jre/esc", "l", "s/s/s/../../../..", 0o777),
+    ("./jre/abs", "l", "/jre/s/s/../../..", 0o777),
+    ("./legal/java.base/LICENSE", "f", b"gpl", 0o644),
+    ("./legal/java.desktop/LICENSE", "l", "../java.base/LICENSE", 0o777)], "")), _esc_root)
+_outside = [str(p.relative_to(_esc_root)) for p in _esc_root.rglob("*") if p.is_symlink()
+            and os.path.commonpath([os.path.realpath(_esc_root), os.path.realpath(p)]) != os.path.realpath(_esc_root)]
+check(not _outside and (_esc_root / "legal/java.desktop/LICENSE").read_bytes() == b"gpl",
+      f"tar: a link through links made earlier never leads outside; a vendor '../' link inside still works "
+      f"(outside: {_outside}, skipped: {_ew.skipped})")
 _gz_root = TMP / "unpacked-gz"
 _debgz = TMP / "gz.deb"
 _debgz.write_bytes(deb_bytes("1.0", "gz"))

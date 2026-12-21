@@ -1091,16 +1091,26 @@ class _Writer:
         if doel is None or not target or "\x00" in target:
             self.skipped.append(name)
             return
+        doel.parent.mkdir(parents=True, exist_ok=True)
+        ouder = os.path.realpath(doel.parent)
         if target.startswith("/"):
             # /usr/bin/app -> /opt/App/app: inside our folder that is root/opt/App/app.
-            echt = os.path.normpath(os.path.join(self.root, target.lstrip("/")))
-            target = os.path.relpath(echt, doel.parent)
-        else:
-            echt = os.path.normpath(os.path.join(doel.parent, target))
-        if os.path.commonpath([os.path.normpath(self.root), echt]) != os.path.normpath(self.root):
+            echt = os.path.normpath(os.path.join(self.real_root, target.lstrip("/")))
+            target = os.path.relpath(echt, ouder)
+        # Checked against the real tree, not as text: '..' only at the start (after a name, a link written earlier
+        # or later could make it mean something else), and no more of them than the link's real folder lies deep
+        # inside root. A name further on that is a link is itself checked the same way, so it stays inside too.
+        delen = [p for p in target.split("/") if p not in ("", ".")]
+        omhoog = 0
+        while omhoog < len(delen) and delen[omhoog] == "..":
+            omhoog += 1
+        if os.path.commonpath([self.real_root, ouder]) != self.real_root:
             self.skipped.append(name)
             return
-        doel.parent.mkdir(parents=True, exist_ok=True)
+        diepte = 0 if ouder == self.real_root else len(PurePosixPath(os.path.relpath(ouder, self.real_root)).parts)
+        if ".." in delen[omhoog:] or omhoog > diepte:
+            self.skipped.append(name)
+            return
         if doel.is_dir() and not doel.is_symlink():
             self.skipped.append(name)
             return
@@ -1371,7 +1381,10 @@ def _in_root(root: Path, pad: str | Path, hops: int = 10) -> Path | None:
             doel = os.readlink(p)
             p = Path(os.path.normpath(root / doel.lstrip("/") if doel.startswith("/") else p.parent / doel))
             continue
-        return p if p.exists() else None
+        echt = os.path.realpath(root)
+        if not p.exists() or os.path.commonpath([echt, os.path.realpath(p)]) != echt:
+            return None   # not there, or a folder on the way leads outside root
+        return p
     return None
 
 

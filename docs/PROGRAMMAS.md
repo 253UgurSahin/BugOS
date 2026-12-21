@@ -13,7 +13,9 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
 
 - Een geïnstalleerde AppImage staat in `~/.local/share/bugos/appimages/`. Uit je home wordt hij verplaatst, van een
   USB-stick gekopieerd. Een nieuwere versie van hetzelfde programma vervangt de oude.
-- Naam, pictogram en vensterklasse komen uit het programma zelf (`--appimage-extract`, zonder FUSE).
+- Name, icon and window class are read from the AppImage's own squashfs with `unsquashfs` (`squashfs-tools`, in the
+  image), without running the file or making it executable. That only happens once you choose **Install** or
+  **Just open**. Without `unsquashfs`, the window shows the file name and a generic icon.
 - Zonder FUSE 2 (`libfuse.so.2`) start BugOS hem uitgepakt (`APPIMAGE_EXTRACT_AND_RUN=1`). `fuse-libs` zit in het image.
 - Weghalen: **Instellingen > Mijn apps** (daar staan ze tussen de andere apps), of `bugos-appimage verwijder <id>`.
 
