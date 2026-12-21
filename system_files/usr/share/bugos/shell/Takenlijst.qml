@@ -132,6 +132,21 @@ Row {
         if (isNew && reportWindows)
             appOpened(launcher)
     }
+    // Forget the windows that closed, so seenWindows holds only open windows and does not grow for as long as the
+    // shell runs. Called later (Qt.callLater) after a row goes: a model reset removes every row and makes it again in
+    // one go, and those windows stay seen.
+    function forgetClosedWindows() {
+        const open = {}
+        for (let i = 0; i < everyWindow.count; i++) {
+            const row = everyWindow.objectAt(i)
+            for (const id of (row ? row.winIds : []))
+                open[String(id)] = true
+        }
+        for (const key of Object.keys(seenWindows)) {
+            if (!open[key])
+                delete seenWindows[key]
+        }
+    }
 
     TaskManager.TasksModel {
         id: taken
@@ -164,6 +179,7 @@ Row {
         filterByActivity: false
     }
     Instantiator {
+        id: everyWindow
         model: allWindows
         delegate: QtObject {
             required property var model
@@ -173,6 +189,7 @@ Row {
             onLauncherUrlChanged: lijst.noteWindows(launcherUrl, winIds)
             Component.onCompleted: lijst.noteWindows(launcherUrl, winIds)
         }
+        onObjectRemoved: Qt.callLater(lijst.forgetClosedWindows)
     }
 
     // ------------------------------------------------------------------------------------- smart hiding
