@@ -115,6 +115,41 @@ with tarfile.open(A / "kwaad.tar", "w") as tf:
     ti.size = 1
     tf.addfile(ti, io.BytesIO(b"x"))
 (TMP / "buiten_via").mkdir()
+# A symlink whose target only leaves the folder once the links it goes through exist (a -> r1/r2/../geheim.txt,
+# then r1 -> . and r2 -> .), and a hard link that then copies through it. And a link that legitimately uses '..'.
+(TMP / "geheim.txt").write_text("secret")
+with tarfile.open(A / "kwaad_link.tar", "w") as tf:
+    ti = tarfile.TarInfo("a")
+    ti.size = 3
+    tf.addfile(ti, io.BytesIO(b"hoi"))
+    for naam, naar in (("a", "r1/r2/../geheim.txt"), ("r1", "."), ("r2", ".")):
+        ti = tarfile.TarInfo(naam)
+        ti.type = tarfile.SYMTYPE
+        ti.linkname = naar
+        tf.addfile(ti)
+    ti = tarfile.TarInfo("h")
+    ti.type = tarfile.LNKTYPE
+    ti.linkname = "a"
+    tf.addfile(ti)
+    ti = tarfile.TarInfo("lib/cli.js")
+    ti.size = 2
+    tf.addfile(ti, io.BytesIO(b"js"))
+    ti = tarfile.TarInfo("bin/cli")
+    ti.type = tarfile.SYMTYPE
+    ti.linkname = "../lib/cli.js"
+    tf.addfile(ti)
+    # A file that a symlink then replaces: a hard link to that name must not copy through the symlink.
+    ti = tarfile.TarInfo("b")
+    ti.size = 2
+    tf.addfile(ti, io.BytesIO(b"bb"))
+    ti = tarfile.TarInfo("b")
+    ti.type = tarfile.SYMTYPE
+    ti.linkname = "lib/cli.js"
+    tf.addfile(ti)
+    ti = tarfile.TarInfo("hb")
+    ti.type = tarfile.LNKTYPE
+    ti.linkname = "b"
+    tf.addfile(ti)
 # Losse ingepakte bestanden.
 import bz2 as _bz2  # noqa: E402
 import gzip as _gzip  # noqa: E402
@@ -282,6 +317,17 @@ def logica(soort: str) -> None:
     klopt(b.get("map/a.txt") == "hoi" and b.get("map/hard") == "hoi" and "map/hardbuiten" not in b
           and "map/sym" not in b and "map/apparaat" not in b and not any((TMP / "buiten_via").iterdir()),
           f"tar: harde link binnen wel, links naar buiten en apparaten niet ({sorted(b)})")
+    d = nieuwe_map()
+    r = up.uitpakken(A / "kwaad_link.tar", d)
+    b = bestanden_in(d)
+    buiten = [str(p.relative_to(d)) for p in d.rglob("*")
+              if p.is_symlink() and not up._binnen(d, Path(os.path.realpath(p)))]
+    klopt(not buiten and "secret" not in b.values(),
+          f"tar: a link through links made later never leads outside, a hard link never copies from outside ({b})")
+    klopt(b.get("bin/cli") == "-> ../lib/cli.js" and (d / "bin" / "cli").read_text() == "js",
+          f"tar: a link with '..' that stays inside still works ({b.get('bin/cli')})")
+    klopt("hb" not in b and "hb" in r.overgeslagen,
+          f"tar: a hard link only to a file the extraction wrote, never through a symlink ({r.overgeslagen})")
 
     # Losse .gz/.xz/.bz2.
     for naam, inhoud in (("rapport.txt.gz", "rapport\n"), ("rapport.txt.xz", "rapport xz\n"),

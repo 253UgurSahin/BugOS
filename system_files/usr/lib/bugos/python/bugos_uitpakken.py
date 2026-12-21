@@ -512,6 +512,24 @@ def _binnen(doel: Path, pad: Path) -> bool:
         return False
 
 
+def _link_binnen(doel: Path, map_: Path, naar: str) -> bool:
+    """Whether a symlink in map_ to naar stays inside doel, whatever links the archive makes later: relative, '..'
+    only at the start (never after a name, which a later link could turn into something else), and no more of them
+    than map_ (its real folder) lies deep inside doel. A name further on that becomes a link later is itself checked
+    the same way, so the link can never lead outside."""
+    if not naar or naar.startswith("/") or "\0" in naar or not _binnen(doel, map_):
+        return False
+    delen = [d for d in naar.split("/") if d not in ("", ".")]
+    omhoog = 0
+    while omhoog < len(delen) and delen[omhoog] == "..":
+        omhoog += 1
+    if ".." in delen[omhoog:]:
+        return False
+    echt_doel, echte_map = os.path.realpath(doel), os.path.realpath(map_)
+    diepte = 0 if echte_map == echt_doel else len(PurePosixPath(os.path.relpath(echte_map, echt_doel)).parts)
+    return omhoog <= diepte
+
+
 def botsingen(items: list[Item], doel: Path, strip: int = 0, kies: set[str] | None = None) -> list[str]:
     """Welke bestanden er in de map al staan (en dus vervangen zouden worden)."""
     uit = []
@@ -571,6 +589,7 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
     res = Resultaat(overgeslagen=[], bestond=[])
     gedaan = 0
     gemaakt: dict[str, Path] = {}     # naam in het archief -> waar hij nu staat (voor harde links)
+    eigen: set[tuple[int, int]] = set()   # (device, inode) of the regular files this extraction wrote
     tijden: list[tuple[Path, float]] = []
     lezer = _open(archief, wachtwoord)
     try:
@@ -627,8 +646,7 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                 raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
             if it.link:
                 # Een symbolische link: alleen als hij binnen de map blijft (en relatief is).
-                naar = doelpad.parent / it.link
-                if it.link.startswith("/") or not _binnen(doel, naar):
+                if not _link_binnen(doel, doelpad.parent, it.link):
                     res.overgeslagen.append(it.naam)
                 else:
                     if bestaat:
@@ -638,16 +656,22 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                 lezer.sla_over()
                 continue
             if it.harde_link:
+                # Only to a regular file this extraction wrote itself, never through a symlink.
                 bron = gemaakt.get(it.harde_link.rstrip("/"))
-                if bron is None or not bron.is_file():
+                try:
+                    st = os.stat(bron, follow_symlinks=False) if bron is not None else None
+                except OSError:
+                    st = None
+                if st is None or not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) not in eigen:
                     res.overgeslagen.append(it.naam)
                     lezer.sla_over()
                     continue
                 if bestaat:
                     _weg(doelpad)
-                shutil.copy2(bron, doelpad)
+                shutil.copy2(bron, doelpad, follow_symlinks=False)
                 res.bestanden += 1
                 gemaakt[it.naam] = doelpad
+                _onthoud(eigen, doelpad)
                 lezer.sla_over()
                 continue
             # Een gewoon bestand: eerst ernaast schrijven, dan in één keer op zijn plek (nooit een half bestand).
@@ -681,6 +705,7 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
             if it.tijd is not None:
                 tijden.append((doelpad, it.tijd))
             gemaakt[it.naam] = doelpad
+            _onthoud(eigen, doelpad)
             res.bestanden += 1
     finally:
         lezer.sluit()
@@ -690,6 +715,14 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
         except (OSError, OverflowError, ValueError):
             pass
     return res
+
+
+def _onthoud(eigen: set[tuple[int, int]], pad: Path) -> None:
+    try:
+        st = os.stat(pad, follow_symlinks=False)
+    except OSError:
+        return
+    eigen.add((st.st_dev, st.st_ino))
 
 
 def _weg(pad: Path) -> None:
