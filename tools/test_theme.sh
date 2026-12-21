@@ -166,14 +166,21 @@ rustig
 klopt '[ "$(schema)" = BugOSDark ] && [ "$(cat "$K/kdeglobals.KDE.widgetStyle")" = kvantum-dark ] && [ "$(profiel)" = BugOSDark.profile ]' \
     "inloggen en tegelijk Donker in Welkom: kleuren, stijl en Terminal staan alle drie op donker"
 
-# ---- 5a. Games on a second drive out of the box: Steam may use /run/media and /var/mnt and the host root read-only
-# (its 'Add drive' window needs /run/host/root since the steamrt64 client); once, not at every sign-in.
+# ---- 5a. Games on a second drive out of the box: Steam, Heroic and Lutris may use /run/media and /var/mnt; once, not
+# at every sign-in. Steam does not get the host root (it would see every file and every socket under /run); a sign-in
+# that gave it before (marker games-1) takes it back. A Flatpak too old to know host-root still gets the drives.
 nep flatpak 'echo "$*" >>"'"$TMP"'/fp-games"'
-rm -f "$TMP/fp-games" "$TMP/thuis/.config/bugos/games-1"
+rm -f "$TMP/fp-games" "$TMP/thuis/.config/bugos/games-1" "$TMP/thuis/.config/bugos/games-2"
+touch "$TMP/thuis/.config/bugos/games-1"
 draai inloggen
 draai inloggen
-klopt 'grep -qx "override --user --filesystem=host-root:ro --filesystem=/run/media --filesystem=/var/mnt com.valvesoftware.Steam" "$TMP/fp-games" && [ "$(grep -c "com.valvesoftware.Steam" "$TMP/fp-games")" = 1 ] && grep -q "override --user --filesystem=/run/media --filesystem=/var/mnt net.lutris.Lutris" "$TMP/fp-games" && ! grep -q "host-root.*Lutris\|host-root.*heroic" "$TMP/fp-games"' \
-    "games: Steam gets the drives and host-root read-only (Add drive works), Heroic and Lutris the drives; only once"
+klopt 'grep -qx "override --user --nofilesystem=host-root --filesystem=/run/media --filesystem=/var/mnt com.valvesoftware.Steam" "$TMP/fp-games" && [ "$(grep -c "com.valvesoftware.Steam" "$TMP/fp-games")" = 1 ] && grep -q "override --user --filesystem=/run/media --filesystem=/var/mnt net.lutris.Lutris" "$TMP/fp-games" && ! grep -q -- "--filesystem=host-root" "$TMP/fp-games"' \
+    "games: Steam gets the drives and loses host-root, Heroic and Lutris get the drives; only once"
+nep flatpak 'echo "$*" >>"'"$TMP"'/fp-games"; case "$*" in *host-root*) exit 1;; esac; exit 0'
+rm -f "$TMP/fp-games" "$TMP/thuis/.config/bugos/games-2"
+draai inloggen
+klopt 'grep -qx "override --user --filesystem=/run/media --filesystem=/var/mnt com.valvesoftware.Steam" "$TMP/fp-games" && [ -f "$TMP/thuis/.config/bugos/games-2" ]' \
+    "games: a Flatpak without host-root still gives Steam the drives"
 nep flatpak 'exit 0'
 
 # ---- 5b. True black (OLED): remembered, applied at once in dark, every part follows, and off again ------------------

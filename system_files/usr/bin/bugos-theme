@@ -221,22 +221,24 @@ flatpak_toegang() {
 }
 
 # Games on a second drive, out of the box: the game launchers (Flatpak) may use the drives BugOS opens (/run/media for
-# a drive you open, /var/mnt for one that opens at startup). Steam also gets the host's root read-only
-# (host-root:ro): its 'Add drive' window refuses EVERY folder without it since the steamrt64 client (it checks the
-# folder against /run/host/root; Valve issue steam-for-linux#13889, Flathub com.valvesoftware.Steam#1592). The
-# owner's second drive got "This is not a supported location for a Steam library folder" (2026-12-13). Read-only:
-# Steam can look, not change. Overrides work before the app is installed too. Once per version of this list (the
-# marker): a later version can take host-root back when Valve fixes it (--nofilesystem=host-root).
+# a drive you open, /var/mnt for one that opens at startup). Version 1 of this list (2026-12-13) also gave Steam the
+# host's root read-only, because its 'Add drive' window refused every folder without it (steam-for-linux#13889).
+# That let anything in Steam's sandbox read all your files and reach the sockets under /run, the session bus too.
+# Valve fixed the check in the Steam client (November 2026), and a library you already added stays reachable through
+# /run/media and /var/mnt, so version 2 takes host-root back. A Flatpak older than 1.17 does not know host-root at
+# all: then only the drives. Once per version of this list (the marker).
 game_toegang() {
     command -v flatpak >/dev/null 2>&1 || return 0
-    [ -f "$BUGOS_CONFIG/games-1" ] && return 0
-    flatpak override --user --filesystem=host-root:ro --filesystem=/run/media --filesystem=/var/mnt \
-        com.valvesoftware.Steam 2>/dev/null || return 0
+    [ -f "$BUGOS_CONFIG/games-2" ] && return 0
+    flatpak override --user --nofilesystem=host-root --filesystem=/run/media --filesystem=/var/mnt \
+        com.valvesoftware.Steam 2>/dev/null ||
+        flatpak override --user --filesystem=/run/media --filesystem=/var/mnt com.valvesoftware.Steam 2>/dev/null ||
+        return 0
     local app
     for app in com.heroicgameslauncher.hgl net.lutris.Lutris; do
         flatpak override --user --filesystem=/run/media --filesystem=/var/mnt "$app" 2>/dev/null
     done
-    mkdir -p "$BUGOS_CONFIG" && touch "$BUGOS_CONFIG/games-1"
+    mkdir -p "$BUGOS_CONFIG" && touch "$BUGOS_CONFIG/games-2"
 }
 
 # Terminal (Konsole): het BugOS-profiel dat bij licht/donker past, behalve als
