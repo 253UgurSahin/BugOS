@@ -1034,7 +1034,7 @@ Rectangle {
                 sourceComponent: menu.icoonTekenaar
                 onLoaded: { item.naam = Qt.binding(() => tegel.app.icoon); menu.lijnIcoon(item) }
                 scale: tegel.pressed ? 0.92 : 1.0
-                Behavior on scale { NumberAnimation { duration: 90 } }
+                Behavior on scale { NumberAnimation { duration: Math.round(90 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
             }
             Label {
                 text: tegel.app.naam

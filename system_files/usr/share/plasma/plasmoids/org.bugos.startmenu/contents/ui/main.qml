@@ -150,7 +150,7 @@ PlasmoidItem {
                 radius: height / 2
                 color: Kirigami.Theme.textColor
                 opacity: zoekKnop.containsMouse || root.expanded ? 0.14 : 0.08
-                Behavior on opacity { NumberAnimation { duration: 120 } }
+                Behavior on opacity { NumberAnimation { duration: Math.round(120 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
             }
             Rectangle {
                 anchors.fill: parent

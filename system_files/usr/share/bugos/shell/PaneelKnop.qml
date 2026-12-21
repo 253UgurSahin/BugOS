@@ -37,13 +37,13 @@ Item {
         color: knop.actief || muis.pressed ? knop.vol : (muis.containsMouse ? knop.zweef : "transparent")
         border.width: knop.activeFocus ? 2 : 0
         border.color: knop.o ? knop.o.accent : "red"
-        Behavior on color { ColorAnimation { duration: 90 } }
+        Behavior on color { ColorAnimation { duration: Math.round(90 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
         // What the button shows (an icon, the clock): pressing shrinks it a little, as in Windows 11.
         Item {
             id: contentArea
             anchors.fill: parent
             scale: muis.pressed ? 0.92 : 1
-            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: Math.round(120 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)); easing.type: Easing.OutCubic } }
         }
     }
     MouseArea {

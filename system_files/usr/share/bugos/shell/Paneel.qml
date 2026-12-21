@@ -139,7 +139,7 @@ LaagVenster {
     Timer { id: wegKlok; interval: paneel.verbergWacht; onTriggered: if (!paneel.tonen) paneel.weg = true }
     // 0: on screen, 1: away. The whole bar moves out over the edge; the strip at the edge stays.
     property real schuif: weg ? 1 : 0
-    Behavior on schuif { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+    Behavior on schuif { NumberAnimation { duration: Math.round(220 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)); easing.type: Easing.OutCubic } }
     readonly property int strook: 2   // the strip at the edge that brings a hidden bar back
 
     // ------------------------------------------------------------------------- a fullscreen window
@@ -360,7 +360,7 @@ LaagVenster {
                                  : begin
                 y: paneel.balkY + Math.round((paneel.balkHoogte - height) / 2)
                 spacing: 4
-                Behavior on x { enabled: paneel.visible; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                Behavior on x { enabled: paneel.visible; NumberAnimation { duration: Math.round(150 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)); easing.type: Easing.OutCubic } }
 
                 PaneelKnop {
                     id: startKnop

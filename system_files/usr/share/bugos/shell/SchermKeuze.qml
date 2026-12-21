@@ -294,7 +294,7 @@ LaagVenster {
         border.width: tegel.heeftFocus ? 2 : 1
         border.color: tegel.heeftFocus ? keuze.o.accent
                     : (nu ? keuze.o.accentLijn : (keuze.r.donker ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.06)))
-        Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on color { ColorAnimation { duration: Math.round(120 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
         Accessible.role: Accessible.Button
         Accessible.name: t.kop + ". " + t.uitleg
         Accessible.checkable: true

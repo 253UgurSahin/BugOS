@@ -41,8 +41,8 @@ Window {
     }
     ParallelAnimation {
         id: openAnim
-        NumberAnimation { target: venster.contentItem; property: "opacity"; from: 0; to: 1; duration: 160; easing.type: Easing.OutCubic }
-        NumberAnimation { target: venster.contentItem; property: "scale"; from: 0.96; to: 1; duration: 160; easing.type: Easing.OutCubic }
+        NumberAnimation { target: venster.contentItem; property: "opacity"; from: 0; to: 1; duration: Math.round(160 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)); easing.type: Easing.OutCubic }
+        NumberAnimation { target: venster.contentItem; property: "scale"; from: 0.96; to: 1; duration: Math.round(160 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)); easing.type: Easing.OutCubic }
     }
 
     // The compositor asks to close a shell window: Alt+F4 while the desktop, the taskbar or a menu has the keyboard

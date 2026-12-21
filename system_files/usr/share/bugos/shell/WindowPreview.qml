@@ -262,7 +262,7 @@ LaagVenster {
                 property: "opacity"
                 from: 0.3
                 to: 1
-                duration: 150
+                duration: Math.round(150 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1))
                 easing.type: Easing.OutCubic
             }
 
@@ -280,7 +280,7 @@ LaagVenster {
                 radius: preview.r ? preview.r.o.rKnop - 2 : 6
                 color: windowHover.hovered ? (preview.r ? preview.r.o.knopHover : "#E8E4E4")
                      : active ? (preview.r ? preview.r.o.knop : "#F1EEEE") : "transparent"
-                Behavior on color { ColorAnimation { duration: 90 } }
+                Behavior on color { ColorAnimation { duration: Math.round(90 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
                 Accessible.role: Accessible.Button
                 Accessible.name: title
                 Accessible.onPressAction: preview.act("activate", index)
@@ -336,7 +336,7 @@ LaagVenster {
                         height: width
                         radius: preview.r ? preview.r.o.rKnop - 4 : 4
                         opacity: windowHover.hovered ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 90 } }
+                        Behavior on opacity { NumberAnimation { duration: Math.round(90 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
                         color: closeArea.containsMouse ? (preview.r ? preview.r.o.accent : "#DE2F3E") : "transparent"
                         Accessible.role: Accessible.Button
                         Accessible.name: preview.r ? preview.r.tr("Venster sluiten", "Close window") : "Close window"

@@ -1061,7 +1061,7 @@ Houder {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 14; height: 14; radius: 7
                             color: "white"
-                            Behavior on x { NumberAnimation { duration: 120 } }
+                            Behavior on x { NumberAnimation { duration: Math.round(120 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
                         }
                         MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: nietStoren.geklikt() }
                         onGeklikt: root.snelZet("niet_storen", aan ? "uit" : "aan")
@@ -1378,8 +1378,8 @@ Houder {
                     }
                     ParallelAnimation {
                         id: slideIn
-                        NumberAnimation { target: slide; property: "x"; from: 48; to: 0; duration: 200; easing.type: Easing.OutCubic }
-                        NumberAnimation { target: card; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
+                        NumberAnimation { target: slide; property: "x"; from: 48; to: 0; duration: Math.round(200 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)); easing.type: Easing.OutCubic }
+                        NumberAnimation { target: card; property: "opacity"; from: 0; to: 1; duration: Math.round(200 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)); easing.type: Easing.OutCubic }
                     }
                 }
             }

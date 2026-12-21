@@ -84,7 +84,7 @@ Row {
     spacing: 4
 
     // Shared timing for the small taskbar animations: fast and soft, like Windows 11.
-    readonly property int animDuration: 150
+    readonly property int animDuration: Math.round(150 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1))
 
     // The app's name (AppName: Name= of its .desktop file, found by the window's app id), not the window title. A
     // single window is a row of its own whose display is its title ('notes.txt'); BugOS's own apps no longer put
@@ -608,7 +608,7 @@ Row {
                 // Keyboard focus: the 2 px ring of PaneelKnop.
                 border.width: knop.activeFocus ? 2 : 0
                 border.color: lijst.focusKleur
-                Behavior on color { ColorAnimation { duration: 90 } }
+                Behavior on color { ColorAnimation { duration: Math.round(90 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
             }
             // The icon's place, and 4 px under it the state, as one column in the middle of the button.
             Item {
@@ -628,7 +628,7 @@ Row {
                     roundToIconSize: false
                     // Pressing shrinks the icon a little, as in Windows 11; it springs back on release.
                     scale: knop.pressed && !knop.dragging && lijst.dragIndex < 0 ? 0.86 : 1
-                    Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation { duration: Math.round(120 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)); easing.type: Easing.OutCubic } }
                 }
             }
             Text {
@@ -656,8 +656,8 @@ Row {
                 height: 3
                 radius: knop.model.IsActive ? 2 : 1.5
                 color: knop.model.IsActive ? lijst.actiefKleur : lijst.openKleur
-                Behavior on width { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                Behavior on color { ColorAnimation { duration: 120 } }
+                Behavior on width { NumberAnimation { duration: Math.round(120 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)); easing.type: Easing.OutCubic } }
+                Behavior on color { ColorAnimation { duration: Math.round(120 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
             }
         }
     }

@@ -1185,7 +1185,7 @@ Rectangle {
                 color: snel.tekst
                 border.width: schuif.activeFocus ? 2 : 0
                 border.color: snel.rood
-                Behavior on width { NumberAnimation { duration: 90 } }
+                Behavior on width { NumberAnimation { duration: Math.round(90 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
             }
         }
         // The arrow (›) after the volume slider; the other rows keep the same room, so the sliders line up.
@@ -1221,7 +1221,7 @@ Rectangle {
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         scale: pressed ? 0.94 : 1.0
-        Behavior on scale { NumberAnimation { duration: 90 } }
+        Behavior on scale { NumberAnimation { duration: Math.round(90 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
         background: Rectangle {
             radius: width / 2
             color: mk.groot ? (mk.hovered ? snel.o.accentHover : snel.rood)
@@ -1371,7 +1371,7 @@ Rectangle {
                  : (knop.hovered || pijl.hovered || vak.dragging ? snel.o.knopHover : snel.o.knop)
             border.width: vak.dragging ? 1 : 0
             border.color: snel.o.randSterk
-            Behavior on color { ColorAnimation { duration: 120 } }
+            Behavior on color { ColorAnimation { duration: Math.round(120 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
         }
 
         AbstractButton {
@@ -1400,7 +1400,7 @@ Rectangle {
             // A round button has no arrow: press and hold (touch) opens its settings page instead.
             onPressAndHold: if (!vak.groot && vak.extra !== "" && !snel.bewerken) snel.open(vak.extra)
             scale: pressed && !snel.bewerken ? 0.96 : 1.0
-            Behavior on scale { NumberAnimation { duration: 90 } }
+            Behavior on scale { NumberAnimation { duration: Math.round(90 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
             // Edit mode: drag the button to another place. On the button itself, so it can take the press over from
             // the button once the pointer really moves.
             DragHandler {
