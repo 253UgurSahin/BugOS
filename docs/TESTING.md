@@ -414,9 +414,13 @@ the card, the driver from `cat /sys/module/nvidia/version` and whether it is a d
 an Android phone with the KDE Connect app on the same Wi-Fi, and a second PC with BugOS or KDE Connect)
 - [ ] Both pages are there; with both off, `pgrep kdeconnectd` finds nothing and `busctl --user call
       org.kde.kdeconnect /modules/kdeconnect org.kde.kdeconnect.daemon announcedName` fails (no activation)
-- [ ] **Phone Link** on: no password prompt; `systemctl --user status bugos-phone-link` is active with the agent;
+- [ ] **Phone Link** on as an administrator: no password prompt (as a standard account: an administrator's password
+      is asked, `pkcheck --action-id org.bugos.firewall.phone-link --process $$` says so); `systemctl --user status bugos-phone-link` is active with the agent;
       `firewall-cmd --zone=FedoraWorkstation --list-services` lists `bugos-phone-link`, `--zone=public` does not;
       Settings > Firewall shows the rule as "Phone Link" and kdeconnectd as "Phone Link"
+- [ ] Settings > Firewall > Apps listening for connections, with a second account signed in that runs a listening
+      app (`python3 -m http.server`): that app shows as its port only, without its name; your own apps and system
+      services keep their names
 - [ ] **Add a phone**: the phone shows up, Pair, the same code on both screens, accept on the phone; the phone's card
       shows "Connected · NN% battery"
 - [ ] A notification on the phone (a message) shows in BugOS's notification center from "Phone Link"

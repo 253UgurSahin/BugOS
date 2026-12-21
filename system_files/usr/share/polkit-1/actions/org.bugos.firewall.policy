@@ -5,7 +5,8 @@
   <vendor>BugOS</vendor>
   <!-- Settings > Account and privacy > Firewall through /usr/libexec/bugos-firewall-root. Every action names its
        first argument (exec.argv1), so pkexec picks the right one whatever order polkit lists them in. -->
-  <!-- Read only: which process and service listens on each port, for the active session without a password. -->
+  <!-- Read only: which process and service listens on each port, for the active session without a password (the
+       caller's own processes and system services only; another account's socket is its port only). -->
   <action id="org.bugos.firewall.listeners">
     <description>See which apps listen for network connections</description>
     <description xml:lang="nl">Zien welke apps luisteren naar netwerkverbindingen</description>
@@ -20,17 +21,18 @@
     <annotate key="org.freedesktop.policykit.exec.argv1">listeners</annotate>
   </action>
   <!-- Phone Link and Nearby sharing turned on or off in Settings: adds or removes the one rule BugOS ships for KDE
-       Connect (service bugos-phone-link, TCP and UDP 1714-1764) on the non-public zones only. No password for the
-       active session, as turning on Phone Link in Windows asks none; the helper never opens anything else. -->
+       Connect (service bugos-phone-link, TCP and UDP 1714-1764) on the non-public zones only; the helper never opens
+       anything else. An administrator (group wheel) at the computer needs no password, as turning on Phone Link in
+       Windows asks none (rules.d/50-bugos-firewall.rules); another account types an administrator's password. -->
   <action id="org.bugos.firewall.phone-link">
     <description>Allow Phone Link through the firewall</description>
     <description xml:lang="nl">Telefoonkoppeling toestaan in de firewall</description>
     <message>Authentication is required to allow Phone Link through the firewall</message>
     <message xml:lang="nl">Verificatie is nodig om Telefoonkoppeling toe te staan in de firewall</message>
     <defaults>
-      <allow_any>no</allow_any>
-      <allow_inactive>no</allow_inactive>
-      <allow_active>yes</allow_active>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-firewall-root</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">phone-link</annotate>
