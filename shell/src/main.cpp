@@ -10,6 +10,7 @@
 #include "appstarts.h"
 #include "gamepads.h"
 #include "instellingen.h"
+#include "kdeglobaal.h"
 #include "meldingen.h"
 #include "opdracht.h"
 #include "osd.h"
@@ -179,6 +180,7 @@ int main(int argc, char *argv[])
     Meldingen meldingen;
     Schil schil;
     Instellingen instellingen;
+    KdeGlobaal kdeGlobaal;   // SingleClick and AnimationDurationFactor from kdeglobals, live
     Osd osd;
     Systeemvak systeemvak(QDBusConnection::sessionBus());
     PortaalMeldingen portaal(&meldingen);
@@ -217,6 +219,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("meldingen"), &meldingen);
     engine.rootContext()->setContextProperty(QStringLiteral("schil"), &schil);
     engine.rootContext()->setContextProperty(QStringLiteral("instellingen"), &instellingen);
+    engine.rootContext()->setContextProperty(QStringLiteral("kdeGlobaal"), &kdeGlobaal);
     engine.rootContext()->setContextProperty(QStringLiteral("systeemvak"), &systeemvak);
     engine.rootContext()->setContextProperty(QStringLiteral("osd"), &osd);
     engine.rootContext()->setContextProperty(QStringLiteral("schermkeuze"), &schermKeuze);

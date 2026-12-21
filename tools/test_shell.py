@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import os
 import sys
 import tempfile
@@ -456,6 +457,26 @@ class FakeAppStarts(QObject):
     started = Signal(str)
 
 
+class FakeKdeGlobaal(QObject):
+    """bugos-shell's KdeGlobaal (shell/src/kdeglobaal.cpp, tested in shell/test/kdeglobaal_test.cpp): kdeglobals
+    [KDE] SingleClick and AnimationDurationFactor."""
+    veranderd = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._enkel, self._factor = False, 1.0
+
+    def zet(self, enkel: bool | None = None, factor: float | None = None) -> None:
+        if enkel is not None:
+            self._enkel = enkel
+        if factor is not None:
+            self._factor = factor
+        self.veranderd.emit()
+
+    enkeleKlik = Property(bool, lambda self: self._enkel, notify=veranderd)
+    animatieFactor = Property(float, lambda self: self._factor, notify=veranderd)
+
+
 class FakeGamepads(QObject):
     """bugos-shell's Gamepads (shell/src/gamepads.cpp, tested in shell/test/gamepads_test.cpp with fake evdev
     devices): the controllers' Guide button, D-pad, A and B as signals, and what the overlay asks of it."""
@@ -548,6 +569,8 @@ app_starts = FakeAppStarts()
 ctx.setContextProperty("appStarts", app_starts)
 gamepads = FakeGamepads()
 ctx.setContextProperty("gamepads", gamepads)
+kde_globaal = FakeKdeGlobaal()
+ctx.setContextProperty("kdeGlobaal", kde_globaal)
 fout_meldingen: list[str] = []
 engine.warnings.connect(lambda ws: fout_meldingen.extend(w.toString() for w in ws))
 engine.load(QUrl.fromLocalFile(str(SHELL / "Shell.qml")))
@@ -1150,6 +1173,41 @@ klopt(len(selectie()) == 3, f"desktop: Ctrl+A selects every icon ({selectie()})"
 QTest.mouseClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(110, 500))
 wacht(50)
 klopt(selectie() == [], f"desktop: a click on an empty spot clears the selection ({selectie()})")
+# Settings > Accessibility > Animation effects off (kdeglobals AnimationDurationFactor=0, also Light mode): the shell's
+# own fades and slides take no time; KWin does the same for its effects.
+# The menus' and desktop's opening fade (LaagVenster.qml openAnim) as the probe.
+_lijsten = [o for o in bb.findChildren(QObject) if "NumberAnimation" in o.metaObject().className()]
+_normaal = [o.property("duration") for o in _lijsten]
+kde_globaal.zet(factor=0.0)
+wacht(20)
+_uit = [o.property("duration") for o in _lijsten]
+kde_globaal.zet(factor=1.0)
+_qml_tekst = "\n".join(f.read_text(encoding="utf-8") for f in (ROOT / "system_files/usr/share/bugos/shell").glob("*.qml"))
+_vast = [r for r in _qml_tekst.splitlines() if re.search(r"\bduration:\s*\d+\s*[;}]", r)]
+klopt(_lijsten and all(d == 160 for d in _normaal) and all(d == 0 for d in _uit) and not _vast,
+      f"Animation effects off: the menus' opening fade takes 0 ms, and no shell animation has a fixed length "
+      f"({_normaal} -> {_uit}, fixed: {_vast[:3]})")
+# Settings > Accessibility > Mouse, "Double-click to open" off (kdeglobals SingleClick): one click opens, as in Files.
+opdracht.uitgevoerd.clear()
+_setup = QPoint(*midden(*indeling()["Setup.exe"]))
+QTest.mouseClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, _setup)
+wacht(50)
+_dubbel_stand = list(opdracht.uitgevoerd)
+kde_globaal.zet(enkel=True)
+QTest.mouseClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, _setup)
+wacht(50)
+_enkel_stand = list(opdracht.uitgevoerd)
+opdracht.uitgevoerd.clear()
+QTest.mouseDClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, _setup)
+wacht(50)
+_enkel_dubbel = [o for o in opdracht.uitgevoerd if "Setup.exe" in " ".join(o[0])]
+kde_globaal.zet(enkel=False)
+klopt(not any("Setup.exe" in " ".join(o[0]) for o in _dubbel_stand)
+      and any("Setup.exe" in " ".join(o[0]) for o in _enkel_stand) and len(_enkel_dubbel) == 1,
+      f"desktop: one click only selects; with 'Double-click to open' off one click opens it, and a double click opens "
+      f"it once ({_dubbel_stand}, {_enkel_stand}, {_enkel_dubbel})")
+QTest.mouseClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(110, 500))
+wacht(50)
 QTest.mouseClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(*midden(*indeling()["Setup.exe"])))
 _boods = midden(*indeling()["Boodschappen.txt"])
 QTest.mouseClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, QPoint(*_boods))

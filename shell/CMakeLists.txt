@@ -23,6 +23,7 @@ add_executable(bugos-shell
     src/osd.cpp
     src/appstarts.cpp
     src/gamepads.cpp
+    src/kdeglobaal.cpp
 )
 target_link_libraries(bugos-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
 
@@ -71,4 +72,7 @@ if(BUGOS_TESTS)
     # The controller overlay's input: Guide by press or hold, directions, A and B, Steam's games, from fake devices.
     add_executable(gamepads-test test/gamepads_test.cpp src/gamepads.cpp)
     target_link_libraries(gamepads-test PRIVATE Qt6::Core)
+    # Settings the shell follows from kdeglobals: one click to open, and the length of animations (0 = none).
+    add_executable(kdeglobaal-test test/kdeglobaal_test.cpp src/kdeglobaal.cpp src/kdebestand.cpp)
+    target_link_libraries(kdeglobaal-test PRIVATE Qt6::Core)
 endif()

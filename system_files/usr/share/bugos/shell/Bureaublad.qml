@@ -21,6 +21,8 @@ LaagVenster {
     id: bureaublad
     property var r
     property bool hoofd: false
+    // Settings > Accessibility > Mouse: "Double-click to open" off (kdeglobals SingleClick, read live by the shell).
+    readonly property bool enkeleKlik: typeof kdeGlobaal !== "undefined" && kdeGlobaal.enkeleKlik
     objectName: hoofd ? "bureaublad" : "bureaublad-extra"
     soort: "achtergrond"
     meteen: true
@@ -622,10 +624,17 @@ LaagVenster {
                         // Ctrl toggles this one; a plain click on one of several selected selects only it.
                         if (mouse.modifiers & Qt.ControlModifier)
                             bureaublad.kies(pictogram.fileName, Qt.ControlModifier)
-                        else if (!(mouse.modifiers & Qt.ShiftModifier))
+                        else if (!(mouse.modifiers & Qt.ShiftModifier)) {
                             bureaublad.kies(pictogram.fileName, Qt.NoModifier)
+                            // Settings > Accessibility > Mouse, "Double-click to open" off: one click opens, as in Files.
+                            if (bureaublad.enkeleKlik)
+                                bureaublad.r.openBestand(pictogram.filePath)
+                        }
                     }
-                    onDoubleClicked: bureaublad.r.openBestand(pictogram.filePath)
+                    onDoubleClicked: {
+                        if (!bureaublad.enkeleKlik)
+                            bureaublad.r.openBestand(pictogram.filePath)
+                    }
                 }
             }
         }
