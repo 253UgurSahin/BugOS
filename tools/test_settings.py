@@ -413,6 +413,18 @@ app.processEvents()
 bugos_shell.VraagDialoog.exec = _echt_exec
 klopt("org.videolan.VLC" not in apps_p.knoppen and "VLC is verwijderd." in apps_p.melding.tekst.text(),
       f"apps-pagina: Verwijderen haalt de app weg en zegt dat het gelukt is ({apps_p.melding.tekst.text()!r})")
+# A question goes when it is answered: a window that stays open for hours does not keep every question it asked.
+from PySide6.QtCore import QCoreApplication, QEvent  # noqa: E402
+QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+_questions_before = len(venster.findChildren(bugos_shell.VraagDialoog))
+bugos_shell.VraagDialoog.exec = lambda self: bugos_shell.QDialog.DialogCode.Accepted
+_answers = [(bugos_shell.vraag_ja(apps_p, "Remove?", "x", "Remove"), bugos_shell.vraag_tekst(apps_p, "Name", "x", "a"))
+            for _ in range(20)]
+bugos_shell.VraagDialoog.exec = _echt_exec
+QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+_questions_after = len(venster.findChildren(bugos_shell.VraagDialoog))
+klopt(_answers[-1] == (True, "a") and _questions_after == _questions_before,
+      f"questions (yes/no, a name) are deleted once answered ({_questions_after - _questions_before} kept after 40)")
 printers_p = venster.paginas["printers"]
 klopt(len(printers_p.lijst.findChildren(mod.Rij)) == 2 and "wacht" in printers_p.wacht_rij.titel.text(),
       "printers-pagina: twee printers en de wachtrij")
