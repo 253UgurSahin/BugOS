@@ -162,7 +162,18 @@ def main() -> int:
             notes[note_id] = str(file)
         pl.log(f"received a file from {path.split('/')[4] if path and path.count('/') >= 4 else '?'}")
 
-    def action(note_id, key) -> None:
+    def from_notifications(sender) -> bool:
+        """Only the notification server says a notification was clicked; any program on the bus can send the signal."""
+        try:
+            return bool(sender) and str(sender) == str(bus.get_name_owner(NOTIFICATIONS))
+        except dbus.DBusException:
+            return False
+
+    def action(note_id, key, sender=None) -> None:
+        if not from_notifications(sender):
+            pl.log(f"agent: ignored a notification action from {sender} (not the notification server)",
+                   warning=True)
+            return
         file = notes.get(int(note_id))
         if file is None:
             return
@@ -214,9 +225,11 @@ def main() -> int:
                             bus_name=pl.SERVICE)
     bus.add_signal_receiver(later_sync, signal_name="NameOwnerChanged", dbus_interface="org.freedesktop.DBus",
                             arg0=pl.SERVICE)
-    bus.add_signal_receiver(action, signal_name="ActionInvoked", dbus_interface=NOTIFICATIONS)
-    bus.add_signal_receiver(lambda note_id, _reason: notes.pop(int(note_id), None),
-                            signal_name="NotificationClosed", dbus_interface=NOTIFICATIONS)
+    bus.add_signal_receiver(action, signal_name="ActionInvoked", dbus_interface=NOTIFICATIONS,
+                            sender_keyword="sender")
+    bus.add_signal_receiver(lambda note_id, _reason, sender=None: from_notifications(sender)
+                            and notes.pop(int(note_id), None),
+                            signal_name="NotificationClosed", dbus_interface=NOTIFICATIONS, sender_keyword="sender")
     later_sync()
     pairing_requests()
     pl.log("agent: running")
