@@ -43,6 +43,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -800,7 +801,8 @@ def pool_free_bytes() -> int:
 
 def install_command(memory_mib: int, vcpus: int) -> list[str]:
     """virt-install for a Windows 11 VM from the two discs: UEFI with Secure Boot, a TPM 2.0 (swtpm), SATA and e1000e
-    (Windows has drivers for them on the disc; virtio would need an extra driver disc), NAT, SPICE for 'Show screen'.
+    (Windows has drivers for them on the disc; virtio would need an extra driver disc), NAT, SPICE for 'Show screen'
+    on no port: virt-viewer reaches it through libvirt, so no other program on this PC can open the VM's screen.
     --import: no two-phase install, so a reboot inside Setup is a normal reboot."""
     return [
         VIRT_INSTALL, "--connect", URI, "--name", VM_NAME, "--osinfo", "win11",
@@ -813,7 +815,7 @@ def install_command(memory_mib: int, vcpus: int) -> list[str]:
         "--disk", f"vol={POOL}/{ISO_VOL},device=cdrom,bus=sata,target.dev={ISO_TARGET},boot.order=2",
         "--disk", f"vol={POOL}/{UNATTEND_VOL},device=cdrom,bus=sata,target.dev={UNATTEND_TARGET}",
         "--network", f"network={NETWORK},model=e1000e",
-        "--graphics", "spice", "--sound", "ich9",
+        "--graphics", "spice,listen=none", "--sound", "ich9",
         "--import", "--noautoconsole",
     ]
 
@@ -966,8 +968,41 @@ def cancel_setup() -> None:
 
 # ------------------------------------------------------------------------------------- start, stop, change ---
 
+# The VM's screen without a port: only libvirt (virt-viewer --attach) reaches it.
+LOCAL_SCREEN_XML = "<graphics type='spice'><listen type='none'/></graphics>"
+
+
+def screen_on_network(domain_xml: str) -> bool:
+    """True when a SPICE or VNC screen of the domain listens on a TCP port (a VM made by an older BugOS, with libvirt's
+    default listen address). A screen is local only when every listen it has is 'none' or a socket."""
+    try:
+        root = ET.fromstring(domain_xml)
+    except ET.ParseError:
+        return False
+    for g in root.iter("graphics"):
+        if g.get("type") not in ("spice", "vnc"):
+            continue
+        listens = g.findall("listen")
+        if not listens or any(x.get("type") not in ("none", "socket") for x in listens):
+            return True
+    return False
+
+
 def start_vm() -> bool:
-    code, _o, err = virsh("start", VM_NAME)
+    """Start the VM. A VM whose screen still listens on a TCP port gets its screen on no port first, on the same
+    connection (it takes effect with this start)."""
+    code, out, _ = virsh_ro("dumpxml", "--inactive", VM_NAME)
+    with tempfile.TemporaryDirectory(prefix="bugos-screen-") as d:
+        cmds: list[tuple[str, ...]] = []
+        if code == 0 and screen_on_network(out):
+            screen = Path(d) / "graphics.xml"
+            screen.write_text(LOCAL_SCREEN_XML, encoding="utf-8")
+            cmds.append(("update-device", VM_NAME, str(screen), "--config"))
+            log("start: the VM's screen moves off the network (listen none)")
+        cmds.append(("start", VM_NAME))
+        code, _o, err = virsh_batch(cmds)
+    if cmds[0][0] == "update-device" and "update" in err.lower():
+        log(f"start: screen: {err.strip()}")
     if code != 0 and "already active" not in err.lower():
         log(f"start: {err.strip()}")
         return False
@@ -1221,9 +1256,10 @@ def run_desktop() -> int:
 
 
 def show_screen() -> bool:
-    """The VM's own screen (SPICE) in virt-viewer: to watch or help the install."""
+    """The VM's own screen (SPICE) in virt-viewer: to watch or help the install. --attach: through libvirt, as the
+    screen listens on no port."""
     try:
-        subprocess.Popen([VIRT_VIEWER, "--connect", URI, "--wait", VM_NAME], start_new_session=True,
+        subprocess.Popen([VIRT_VIEWER, "--attach", "--connect", URI, "--wait", VM_NAME], start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True
     except OSError as e:

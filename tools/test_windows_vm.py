@@ -86,7 +86,7 @@ else:
 s.setdefault("procs", []).append({"ro": ro, "cmds": cmds})
 WRITES = {"pool-define-as", "pool-build", "pool-autostart", "pool-start", "net-start", "net-autostart",
           "vol-create-as", "vol-upload", "vol-delete", "define", "start", "shutdown", "destroy", "resume",
-          "send-key", "detach-disk", "undefine"}
+          "send-key", "detach-disk", "undefine", "update-device"}
 def run(a):
     s["calls"].append(a)
     d = s.get("domain")
@@ -128,8 +128,17 @@ def run(a):
         s["defined_xml"] = x
         s["domain"] = {"state": "shut off", "mem_kib": int(re.search(r"<memory[^>]*>(\d+)<", x).group(1)),
                        "vcpus": int(re.search(r"<vcpu[^>]*>(\d+)<", x).group(1)),
-                       "disks": re.findall(r"<target dev='(\w+)'", x)}
+                       "disks": re.findall(r"<target dev='(\w+)'", x),
+                       "graphics": re.search(r"<graphics.*</graphics>|<graphics[^>]*/>", x).group(0)}
         return 0, "", ""
+    if cmd == "dumpxml":
+        if not d: return 1, "", "failed to get domain"
+        return 0, ("<domain type='kvm'><name>bugos-windows</name><devices>"
+                   + d.get("graphics", "<graphics type='spice' autoport='yes'><listen type='address'/></graphics>")
+                   + "</devices></domain>"), ""
+    if cmd == "update-device":
+        if "--config" not in a: return 1, "", "only --config in this fake"
+        d["graphics"] = open(a[2]).read().strip(); return 0, "", ""
     if cmd == "start":
         if d["state"] == "running": return 1, "", "Domain is already active"
         d["state"] = "running"; return 0, "", ""
@@ -166,11 +175,17 @@ if "--print-xml" in a:
     print(f"<domain type='kvm'><name>bugos-windows</name><memory unit='KiB'>{mem * 1024}</memory>"
           f"<vcpu placement='static'>{cpus}</vcpu><devices>"
           + "".join(f"<disk><target dev='{t}' bus='sata'/></disk>" for t in ("sda", "sdb", "sdc"))
+          + ("<graphics type='spice'><listen type='none'/></graphics>" if "spice,listen=none" in a
+             else "<graphics type='spice' autoport='yes'><listen type='address'/></graphics>")
           + "</devices></domain>")
 else:
     s["domain"] = {"state": "running", "mem_kib": mem * 1024, "vcpus": cpus, "disks": ["sda", "sdb", "sdc"]}
 json.dump(s, open(STATE, "w"))
 """)
+fake("virt-viewer", r'''
+import json, os, sys
+open(os.environ["FAKE_LOG"], "a").write(json.dumps({"virt-viewer": sys.argv[1:]}) + "\n")
+''')
 fake("virt-xml", r'''
 import json, os, sys
 open(os.environ["FAKE_LOG"], "a").write(json.dumps({"virt-xml": sys.argv[1:]}) + "\n")
@@ -256,6 +271,15 @@ def reset_libvirt(**extra) -> None:
 
 def libvirt() -> dict:
     return json.loads(STATE.read_text())
+
+
+def _wait_for_log(word: str) -> bool:
+    import time
+    for _ in range(50):
+        if LOG.exists() and word in LOG.read_text():
+            return True
+        time.sleep(0.1)
+    return False
 
 
 def connections() -> list[dict]:
@@ -346,6 +370,8 @@ check("--connect qemu:///system" in joined and "--import" in cmd and "secure-boo
       and f"vol=default/{vm.ISO_VOL},device=cdrom" in joined and f"vol=default/{vm.UNATTEND_VOL},device=cdrom" in joined
       and "4,sockets=1,cores=4,threads=1" in cmd and "host-passthrough" in cmd,
       "virt-install: UEFI with Secure Boot, TPM 2.0, SATA disk and discs, e1000e, one socket, --import")
+check(cmd[cmd.index("--graphics") + 1] == "spice,listen=none",
+      "virt-install: the VM's screen listens on no port (only through libvirt, for the VM window)")
 a3 = vm.rdp_args(3, "10.0.0.5", "Bug", "pw", program=r"C:\Office\WINWORD.EXE", name="Word", wm_class="bugos-winvm-word",
                  drives=[("home", "/home/bug")])
 check(a3[:3] == ["/v:10.0.0.5", "/u:Bug", "/p:pw"] and "/cert:ignore" in a3
@@ -403,6 +429,7 @@ writes = write_connections()
 check(len(writes) == 2 and "--print-xml" in lv["virt_install"],
       f"setup: two read-write libvirt connections plus virt-install, so the password is asked at most three times "
       f"({writes})")
+check("<listen type='none'/>" in lv["domain"]["graphics"], "setup: the VM is defined with its screen on no port")
 starts = [w for w in writes if "start" in w]
 check(len(starts) == 1 and starts[0][:2] == ["define", "start"] and starts[0].count("send-key") >= 10
       and starts[0].index("send-key") > starts[0].index("start"),
@@ -576,6 +603,27 @@ check(vm.run_app("adobe-photoshop-2025") == 4 and LOG.read_text() == "" and libv
       and vm.run_desktop() == 4 and vm.run_file(installer) == (4, []),
       "no password: exit 4, the VM not started, no FreeRDP")
 vm.save_account("Bugie", "geheim&1")
+
+# A VM made by an older BugOS has its screen on a TCP port: the next start moves it off the network on the same
+# connection (no extra password); a VM that is already right is only started.
+s = libvirt()
+s["domain"].update(state="shut off", graphics="<graphics type='spice' autoport='yes'><listen type='address'/></graphics>")
+STATE.write_text(json.dumps(s))
+forget_connections()
+check(vm.start_vm() and write_connections() == [["update-device", "start"]]
+      and libvirt()["domain"]["graphics"] == "<graphics type='spice'><listen type='none'/></graphics>"
+      and libvirt()["domain"]["state"] == "running",
+      f"an older VM: its screen is taken off the network when it starts, on one connection ({write_connections()})")
+s = libvirt()
+s["domain"]["state"] = "shut off"
+STATE.write_text(json.dumps(s))
+forget_connections()
+check(vm.start_vm() and write_connections() == [["start"]], "a VM with its screen on no port: only started")
+LOG.write_text("")
+check(vm.show_screen() and _wait_for_log("virt-viewer")
+      and json.loads(LOG.read_text().splitlines()[0])["virt-viewer"][:4] == ["--attach", "--connect", "qemu:///system",
+                                                                            "--wait"],
+      "Show screen: virt-viewer attaches through libvirt (the screen has no port)")
 
 # A VM that does not start: run_program says 3, no FreeRDP.
 s = libvirt()
