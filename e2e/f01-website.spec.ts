@@ -8,6 +8,9 @@ const BASE_URL = process.env.FORGE_BASE_URL || 'http://localhost:8080';
 test.use({ baseURL: BASE_URL });
 
 const ASSETS = ['script', 'stylesheet', 'image', 'font'];
+// The light/dark switch is named by its visible word: "Dark" while light shows, "Light" while dark shows
+// (its title, "Light or dark", is the description).
+const THEME_BUTTON = /^(Dark|Light)$/;
 let problems: string[] = [];
 
 test.beforeEach(async ({ page }) => {
@@ -102,7 +105,7 @@ test('F01-E1 every link inside the page goes to a part that exists', async ({ pa
 test('F01-E2 the light/dark button switches, swaps the screenshots and is remembered after a reload', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
-  const button = page.getByRole('button', { name: 'Light or dark' });
+  const button = page.getByRole('button', { name: THEME_BUTTON });
   await button.click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   const src = await page.locator('img[data-donker]').first().getAttribute('src');
@@ -137,11 +140,11 @@ test('F01-E4 keyboard only: Tab reaches the menu, the theme button works with En
     await page.keyboard.press('Tab');
     seen.push(await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null;
-      return el ? (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40) : '';
+      return el ? (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '').trim().slice(0, 40) : '';
     }));
   }
   expect(seen).toContain('Light or dark');
-  await page.getByRole('button', { name: 'Light or dark' }).focus();
+  await page.getByRole('button', { name: THEME_BUTTON }).focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   const question = page.locator('summary').first();
@@ -196,7 +199,7 @@ test('F01-N1 storage blocked (private window, cookies off): the page and the the
   const page = await context.newPage();
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Light or dark' }).click();
+  await page.getByRole('button', { name: THEME_BUTTON }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', /dark|light/);
   await context.close();
 });
@@ -206,7 +209,8 @@ test('F01-N3 the Content-Security-Policy blocks a script that is not ours (X003)
   const policy = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
   expect(policy).toContain("default-src 'none'");
   expect(policy).not.toContain('unsafe-eval');
-  expect(policy).toMatch(/script-src 'sha256-[^']+' 'sha256-[^']+';/);
+  // Only hashes: one per inline script of the page, nothing else.
+  expect(policy).toMatch(/script-src (?:'sha256-[^']+' ?)+;/);
   // A script someone slips into the page must not run; the browser reports the block, which is expected here.
   problems = [];
   const ran = await page.evaluate(() => new Promise<boolean>((done) => {
