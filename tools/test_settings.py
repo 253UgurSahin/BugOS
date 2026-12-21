@@ -425,6 +425,20 @@ QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 _questions_after = len(venster.findChildren(bugos_shell.VraagDialoog))
 klopt(_answers[-1] == (True, "a") and _questions_after == _questions_before,
       f"questions (yes/no, a name) are deleted once answered ({_questions_after - _questions_before} kept after 40)")
+# The same for the dialogs of the pages (an app's Permissions and Advanced options here): opened twenty times, none
+# of them stays behind in the window.
+_QDialog = bugos_shell.QDialog
+_echt_dialog_exec = _QDialog.exec
+_dialogs_before = len(venster.findChildren(_QDialog))
+_QDialog.exec = lambda self: _QDialog.DialogCode.Rejected
+for _ in range(10):
+    apps_p.permissions_dialog(apps_p.apps[0])
+    apps_p.options_dialog(apps_p.apps[0])
+_QDialog.exec = _echt_dialog_exec
+QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+_dialogs_after = len(venster.findChildren(_QDialog))
+klopt(_dialogs_after == _dialogs_before,
+      f"Settings: a closed dialog does not stay in the window ({_dialogs_after - _dialogs_before} kept after 20)")
 printers_p = venster.paginas["printers"]
 klopt(len(printers_p.lijst.findChildren(mod.Rij)) == 2 and "wacht" in printers_p.wacht_rij.titel.text(),
       "printers-pagina: twee printers en de wachtrij")

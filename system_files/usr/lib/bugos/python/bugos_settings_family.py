@@ -16,8 +16,7 @@ import bugos_family as fam
 import bugos_settings_dependencies as deps
 from bugos_settings_account import PersoonDialoog, _foto_icoon, reden_tekst
 from bugos_settings_onderdelen import (
-    Blad, KiesDialoog, log_hidden, menu_bij, meer_knop, op_achtergrond, schuifje,
-)
+    Blad, KiesDialoog, log_hidden, menu_bij, meer_knop, op_achtergrond, schuifje, run_dialog)
 from bugos_ui import Groep, Knop, Rij, label, leeg_groep, px, schermmaat, t, vraag_ja
 from PySide6.QtCore import Qt, QTime, QTimer
 from PySide6.QtWidgets import QDialog, QGridLayout, QHBoxLayout, QTimeEdit, QVBoxLayout, QWidget
@@ -312,7 +311,7 @@ class FamilyPage(Blad):
             return
         name = self._name(user)
         d = ScreenTimeDialog(self.window(), name, child)
-        if d.exec() != QDialog.DialogCode.Accepted:
+        if run_dialog(d) != QDialog.DialogCode.Accepted:
             return
         self.save_child(d.result_child(), t("Schermtijd van {name} opgeslagen.",
                                             "Screen time for {name} saved.").format(name=name))
@@ -334,7 +333,7 @@ class FamilyPage(Blad):
             return
         d = KiesDialoog(self, t("Een bestaand account toevoegen", "Add an existing account"),
                         [(p.naam, p.volledige_naam) for p in people])
-        if not d.exec() or d.gekozen is None:
+        if not run_dialog(d) or d.gekozen is None:
             return
         user = d.gekozen
         self.save_child(fam.Child(user), t("{name} hoort nu bij je gezin.", "{name} is now in your family.")
@@ -342,7 +341,7 @@ class FamilyPage(Blad):
 
     def add_child(self, full: str = "", login: str = "") -> None:
         d = PersoonDialoog(self, full, login, child=True)
-        if not d.exec():
+        if not run_dialog(d):
             return
         full, login, password = d.volledige_naam, d.inlognaam, d.wachtwoord
         d.wis()

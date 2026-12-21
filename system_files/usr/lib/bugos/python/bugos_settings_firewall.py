@@ -17,7 +17,7 @@ from pathlib import Path
 import bugos_config as bi
 import bugos_firewall as fw
 from bugos_base import TAAL
-from bugos_settings_onderdelen import Blad, op_achtergrond, schuifje
+from bugos_settings_onderdelen import Blad, op_achtergrond, schuifje, run_dialog
 from bugos_settings_power import ListDialog, when
 from bugos_ui import Chip, Knop, Rij, leeg_groep, t, vraag_ja
 from PySide6.QtCore import Qt
@@ -376,5 +376,5 @@ class FirewallPage(Blad):
 
     def details(self) -> None:
         def show(lines) -> None:
-            ActivityDialog(self, lines or []).exec()
+            run_dialog(ActivityDialog(self, lines or []))
         op_achtergrond(self, fw.recent_activity, show)

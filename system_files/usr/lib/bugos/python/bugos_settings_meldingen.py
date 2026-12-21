@@ -11,7 +11,7 @@ from bugos_ui import (TAAL, Banner, Chip, Groep, Knop, Rij, label, leeg_groep, p
                       start, t, vraag_ja, vraag_tekst)
 from bugos_widgets import lijn
 from bugos_settings_onderdelen import (Blad, KiesDialoog, Keuzes, Sein, beta_next_to, meer_knop, menu_bij,
-                                       op_achtergrond, schuifje, tegelijk)
+                                       op_achtergrond, schuifje, tegelijk, run_dialog)
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
@@ -152,7 +152,7 @@ class MeldingenPagina(Blad):
         if not items:
             return
         d = KiesDialoog(self, t("Welke app?", "Which app?"), items, None)
-        if not d.exec() or d.gekozen is None:
+        if not run_dialog(d) or d.gekozen is None:
             return
         self.change_priority_app(d.gekozen, True)
 
@@ -783,7 +783,7 @@ class PrinterToevoegen(QDialog):
                             t("Typ merk en model, bijvoorbeeld LaserJet 1020", "Type brand and model, for example LaserJet 1020"))
             if alles and hint and d.zoekveld is not None:
                 d.zoekveld.setText(" ".join(bi.model_woorden(hint)[:2]))
-            if d.exec() != QDialog.DialogCode.Accepted or not d.gekozen:
+            if run_dialog(d) != QDialog.DialogCode.Accepted or not d.gekozen:
                 self.toon_status(t(*GEEN_SOFTWARE), "info")
                 return
             if d.gekozen == "__alle__":
@@ -961,7 +961,7 @@ class PrintersPagina(Blad):
 
     def toevoegen(self) -> None:
         d = PrinterToevoegen(self, self.beheerder)
-        d.exec()
+        run_dialog(d)
         if d.toegevoegd:
             wachtrij, naam = d.toegevoegd
             self.melding.toon(t("{naam} is toegevoegd.", "{naam} has been added.").format(naam=naam), "goed",
@@ -971,7 +971,7 @@ class PrintersPagina(Blad):
 
     def instellingen(self, p: bi.Printer) -> None:
         d = PrinterInstellingen(self, p, self.beheerder)
-        d.exec()
+        run_dialog(d)
         if d.uitkomst == "verwijder":
             self.verwijder(p)
         elif d.uitkomst == "ok":

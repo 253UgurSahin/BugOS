@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import bugos_fingerprint as fp
 from bugos_ui import Knop, Rij, label, px, t, vraag_ja
-from bugos_settings_onderdelen import beta_row, log_hidden, op_achtergrond
+from bugos_settings_onderdelen import beta_row, log_hidden, op_achtergrond, run_dialog
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
@@ -78,7 +78,7 @@ class FingerprintSection:
             return
         d = FingerprintDialog(self.page, self.state["device"], finger, self.state.get("stages", 0),
                               self.state.get("scan", "press"))
-        d.exec()
+        run_dialog(d)
         self.refresh()
 
     def remove(self, finger: str) -> None:

@@ -13,7 +13,7 @@ from pathlib import Path
 import bugos_apps
 import bugos_config as bi
 from bugos_ui import TAAL, Groep, Knop, Rij, label, leeg_groep, px, start, t, vraag_ja
-from bugos_settings_onderdelen import Blad, Keuzes, beta_row, log_hidden, meer_knop, op_achtergrond
+from bugos_settings_onderdelen import Blad, Keuzes, beta_row, log_hidden, meer_knop, op_achtergrond, run_dialog
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
 
@@ -290,7 +290,7 @@ class AppsPagina(Blad):
     def permissions_dialog(self, app: dict) -> None:
         """An app's permissions: the switches of Privacy and security > App permissions, for this app only."""
         from bugos_settings_permissions import AppPermissionsDialog
-        AppPermissionsDialog(self, app["id"], app["naam"]).exec()
+        run_dialog(AppPermissionsDialog(self, app["id"], app["naam"]))
 
     # ------------------------------------------------------------------------------------- advanced options ---
 
@@ -307,7 +307,7 @@ class AppsPagina(Blad):
     def options_dialog(self, app: dict) -> None:
         """Show Advanced options; run what you chose."""
         d = AppOptionsDialog(self, app)
-        if d.exec() == QDialog.DialogCode.Accepted and d.choice:
+        if run_dialog(d) == QDialog.DialogCode.Accepted and d.choice:
             self.run_option(app, d.choice)
 
     def run_option(self, app: dict, choice: str) -> None:

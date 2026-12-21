@@ -17,7 +17,7 @@ from __future__ import annotations
 import bugos_config as bi
 import bugos_report as report
 import bugos_troubleshoot as ts
-from bugos_settings_onderdelen import Blad, op_achtergrond, schuifje
+from bugos_settings_onderdelen import Blad, op_achtergrond, schuifje, run_dialog
 from bugos_ui import Groep, Knop, Rij, label, leeg_groep, lijn_icoon, px, sectie, start, t
 from PySide6.QtCore import QSize, QTimer
 from PySide6.QtWidgets import QApplication, QBoxLayout, QDialog, QHBoxLayout, QLayout, QVBoxLayout, QWidget
@@ -290,7 +290,7 @@ class TroubleshootPage(Blad):
         """The Save report dialog: (include apps, include system logs as an administrator), or None for Cancel."""
         d = ReportDialog(self, report.can_read_system_journal())
         try:
-            if d.exec() != QDialog.DialogCode.Accepted:
+            if run_dialog(d) != QDialog.DialogCode.Accepted:
                 return None
             return d.apps.isChecked(), d.logs.isChecked() and d.logs_row.isVisibleTo(d)
         finally:

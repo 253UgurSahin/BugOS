@@ -23,6 +23,7 @@ from pathlib import Path
 import bugos_config as bi
 import bugos_windows_vm as vm
 from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, log_hidden, meer_knop, op_achtergrond, schuifje
+from bugos_settings_onderdelen import run_dialog
 from bugos_ui import K, LIJN, Knop, Rij, label, leeg_groep, px, start, t, vraag_ja
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QIcon, QPixmap
@@ -528,7 +529,7 @@ class WindowsAppsPage(Blad):
 
     def set_up(self, again: bool = False) -> None:
         d = SetupDialog(self.window())
-        if d.exec() != QDialog.DialogCode.Accepted:
+        if run_dialog(d) != QDialog.DialogCode.Accepted:
             return
         if bi.VOORBEELD:
             return
@@ -597,7 +598,7 @@ class WindowsAppsPage(Blad):
             return
         items = [(g, f"{g} GB") for g in vm.memory_choices()]
         d = KiesDialoog(self, t("Geheugen", "Memory"), items, huidig=st.memory_mib // 1024)
-        if d.exec() and d.gekozen and d.gekozen != st.memory_mib // 1024:
+        if run_dialog(d) and d.gekozen and d.gekozen != st.memory_mib // 1024:
             self.run("resources", lambda: vm.set_resources(d.gekozen, st.vcpus),
                      t("Kan het geheugen niet veranderen.", "Couldn't change the memory."))
 
@@ -607,7 +608,7 @@ class WindowsAppsPage(Blad):
             return
         items = [(c, str(c)) for c in vm.cpu_choices()]
         d = KiesDialoog(self, t("Processors", "Processors"), items, huidig=st.vcpus)
-        if d.exec() and d.gekozen and d.gekozen != st.vcpus:
+        if run_dialog(d) and d.gekozen and d.gekozen != st.vcpus:
             self.run("resources", lambda: vm.set_resources(st.memory_mib // 1024, d.gekozen),
                      t("Kan de processors niet veranderen.", "Couldn't change the processors."))
 
@@ -635,7 +636,7 @@ class WindowsAppsPage(Blad):
             self.melding.toon(t("Geen nieuwe apps gevonden.", "No new apps found."), "info")
             return
         d = FoundAppsDialog(self.window(), new)
-        if d.exec() != QDialog.DialogCode.Accepted or bi.VOORBEELD:
+        if run_dialog(d) != QDialog.DialogCode.Accepted or bi.VOORBEELD:
             return
         added = vm.add_apps(d.chosen())
         if added:
@@ -646,7 +647,7 @@ class WindowsAppsPage(Blad):
 
     def add_app(self) -> None:
         d = AddAppDialog(self.window())
-        if d.exec() != QDialog.DialogCode.Accepted or bi.VOORBEELD:
+        if run_dialog(d) != QDialog.DialogCode.Accepted or bi.VOORBEELD:
             return
         if vm.add_app_by_path(d.name.text(), d.path.text()) is None:
             self.melding.toon(t("Deze app staat al in Start.", "This app is already in Start."), "info")
