@@ -343,7 +343,8 @@ else:
     fds = Gio.UnixFDList.new()
     idx = fds.append(fd)
     opts = {"token": GLib.Variant("u", token)} if token else {}
-    v, _ = conn.call_with_unix_fd_list_sync(NAME, PATH, IFACE, "Print", GLib.Variant("(osssha{sv})", (handle, "org.app", "", title, idx, opts)),
+    app = os.environ.get("CLIENT_APP", "org.app")
+    v, _ = conn.call_with_unix_fd_list_sync(NAME, PATH, IFACE, "Print", GLib.Variant("(osssha{sv})", (handle, app, "", title, idx, opts)),
         GLib.VariantType("(ua{sv})"), 0, 60000, fds, None)
     print(json.dumps({"code": v.unpack()[0]}))
 """, encoding="utf-8")
@@ -361,9 +362,9 @@ else:
     kde = subprocess.Popen([GI_PY, str(FAKE_KDE)], env=env)
     time.sleep(1.5)
 
-    def client(*args: str) -> dict:
-        out = subprocess.run([GI_PY, str(CLIENT), *args], env=env, capture_output=True, text=True, timeout=60,
-                             check=False)
+    def client(*args: str, app: str = "org.app") -> dict:
+        out = subprocess.run([GI_PY, str(CLIENT), *args], env={**env, "CLIENT_APP": app}, capture_output=True,
+                             text=True, timeout=60, check=False)
         try:
             return json.loads(out.stdout.strip().splitlines()[-1])
         except (ValueError, IndexError):
@@ -380,6 +381,19 @@ else:
           and res["settings"].get("n-copies") == "2" and res.get("page-setup", {}).get("MarginTop") == 12.0
           and logged.get("copies") == 2 and logged.get("title") == "Brief",
           f"PreparePrint: our window; the app gets settings, page setup (its margins) and our token ({r})")
+    # Another app that guesses (or knows) the token gets no printout with the first app's settings: our window
+    # comes up for it, and the token stays good for the app that made it.
+    (TMP / "mode").write_text("cancel")
+    windows = len((TMP / "print.log").read_text().splitlines())
+    r = client("print", "Brief", str(token), str(doc), app="org.other")
+    klopt(r.get("code") == 1 and not (TMP / "lp.args").exists()
+          and len((TMP / "print.log").read_text().splitlines()) == windows + 1,
+          f"Print with another app's token: our window, nothing printed ({r})")
+    (TMP / "mode").write_text("print")
+    r2 = client("prepare", "Brief")
+    token2 = r2.get("res", {}).get("token", 0)
+    klopt(token2 and token2 != token and token2 != token + 1 and token2 % 2 == 1,
+          f"PreparePrint: tokens are random, not counted up ({token:#x}, {token2:#x})")
     r = client("print", "Brief", str(token), str(doc))
     args = (TMP / "lp.args").read_text().split("\n") if (TMP / "lp.args").exists() else []
     klopt(r.get("code") == 0 and args[:5] == ["-d", "HP_LaserJet", "-n", "2", "-o"]
