@@ -1,12 +1,14 @@
 #include "plaatjes.h"
 
 #include <QBuffer>
+#include <QFile>
 #include <QHash>
 #include <QImageReader>
 #include <QList>
 #include <QMutex>
 
 #include <cerrno>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -114,6 +116,43 @@ QByteArray uitBestand(int fd)
     }
     uit.truncate(qsizetype(gelezen));
     return uit;
+}
+
+QImage fromPath(const QString &path, const QSize &size)
+{
+    if (!path.startsWith(QLatin1Char('/')) || size.isEmpty())
+        return QImage();
+    // Look before opening: opening a pipe for reading waits for a writer (on the GUI thread the whole shell stops),
+    // and opening a device can have side effects. stat follows symlinks, so a link to a pipe is caught as well.
+    const QByteArray naam = QFile::encodeName(path);
+    struct stat info {};
+    if (stat(naam.constData(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0 || info.st_size > MAX_BYTES)
+        return QImage();
+    // O_NONBLOCK: if the path is swapped for a pipe after the check, open still returns at once, and uitBestand checks
+    // the open file itself (fstat) before it reads.
+    const int fd = ::open(naam.constData(), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    if (fd < 0)
+        return QImage();
+    QByteArray bytes = uitBestand(fd);
+    ::close(fd);
+    if (bytes.isEmpty())
+        return QImage();
+    QBuffer buffer(&bytes);
+    if (!buffer.open(QIODevice::ReadOnly))
+        return QImage();
+    QImageReader lezer(&buffer);
+    // As QIcon does: an SVG is drawn at the size asked for, a larger picture is scaled down, a smaller one is kept.
+    const QSize maat = lezer.size();
+    if (maat.isValid()) {
+        if (maat.width() > 8192 || maat.height() > 8192)
+            return QImage();
+        if (lezer.format().startsWith("svg") || maat.width() > size.width() || maat.height() > size.height())
+            lezer.setScaledSize(maat.scaled(size, Qt::KeepAspectRatio));
+    }
+    QImage beeld = lezer.read();
+    if (!beeld.isNull() && (beeld.width() > size.width() || beeld.height() > size.height()))
+        beeld = beeld.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    return beeld;
 }
 
 } // namespace Plaatjes

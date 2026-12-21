@@ -8,7 +8,7 @@
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
 #include <QDateTime>
-#include <QDirIterator>
+#include <QDir>
 #include <QFileInfo>
 #include <QTextDocument>
 #include <QTextDocumentFragment>
@@ -21,6 +21,7 @@ const QString ITEM = QStringLiteral("org.kde.StatusNotifierItem");
 const QString MENU = QStringLiteral("com.canonical.dbusmenu");
 const QString EIGENSCHAPPEN = QStringLiteral("org.freedesktop.DBus.Properties");
 constexpr int MENU_WACHT_MS = 1500;   // een app die niet antwoordt, houdt de schil hooguit zo lang op
+constexpr int MAX_PIXMAP_SIDE = 1024;   // a tray icon picture larger than this per side is not used
 
 // 'dienst/pad' of alleen een dienst (dan het standaardpad).
 void splits(const QString &sleutel, QString &dienst, QString &pad)
@@ -42,6 +43,36 @@ QString zonderSneltoets(QString label)
     label.remove(QLatin1Char('_'));
     label.replace(QStringLiteral("\x01"), QStringLiteral("_"));
     return label;
+}
+
+// An icon in an app's own icon folder (IconThemePath), looked up only in the usual places: directly in the folder, or
+// in a theme layout (<folder>[/hicolor]/<size>/<context>/<name>), with a fixed, small number of checks. The folder
+// comes from the app and is never walked: "/" would walk the whole disk on the GUI thread. Only a regular file counts.
+QString iconInThemePath(const QString &folder, const QString &name)
+{
+    if (name.contains(QLatin1Char('/')) || name.startsWith(QLatin1Char('.')))
+        return QString();
+    const QDir dir(folder);
+    static const QStringList suffixes{QStringLiteral(".svg"), QStringLiteral(".png")};
+    QStringList candidates;
+    for (const QString &suffix : suffixes)
+        candidates << name + suffix;
+    static const QStringList themes{QString(), QStringLiteral("hicolor/")};
+    static const QStringList sizes{QStringLiteral("scalable"), QStringLiteral("32x32"), QStringLiteral("24x24"),
+                                   QStringLiteral("22x22"), QStringLiteral("48x48"), QStringLiteral("16x16"),
+                                   QStringLiteral("64x64"), QStringLiteral("128x128"), QStringLiteral("256x256")};
+    static const QStringList contexts{QStringLiteral("apps"), QStringLiteral("status"), QStringLiteral("panel")};
+    for (const QString &theme : themes)
+        for (const QString &size : sizes)
+            for (const QString &context : contexts)
+                for (const QString &suffix : suffixes)
+                    candidates << theme + size + QLatin1Char('/') + context + QLatin1Char('/') + name + suffix;
+    for (const QString &candidate : std::as_const(candidates)) {
+        const QFileInfo info(dir.filePath(candidate));
+        if (info.isFile())
+            return info.filePath();
+    }
+    return QString();
 }
 } // namespace
 
@@ -298,11 +329,10 @@ QString Systeemvak::icoonVoor(const QVariantMap &e, bool aandacht) const
             return QStringLiteral("image://icon/") + naam;
         // Een eigen map met pictogrammen van de app (IconThemePath): daar eerst zoeken.
         const QString map = e.value(QStringLiteral("IconThemePath")).toString();
-        if (!map.isEmpty() && QFileInfo(map).isDir()) {
-            QDirIterator zoek(map, {naam + QStringLiteral(".png"), naam + QStringLiteral(".svg")}, QDir::Files,
-                              QDirIterator::Subdirectories);
-            if (zoek.hasNext())
-                return QStringLiteral("image://icon/") + zoek.next();
+        if (map.startsWith(QLatin1Char('/')) && QFileInfo(map).isDir()) {
+            const QString gevonden = iconInThemePath(map, naam);
+            if (!gevonden.isEmpty())
+                return QStringLiteral("image://icon/") + gevonden;
         }
         return QStringLiteral("image://icon/") + naam;
     }
@@ -313,7 +343,10 @@ QString Systeemvak::icoonVoor(const QVariantMap &e, bool aandacht) const
     // Het beste formaat: het kleinste dat minstens 32 px is, anders het grootste.
     const VakPixmap *beste = nullptr;
     for (const VakPixmap &p : std::as_const(lijst)) {
-        if (p.breedte <= 0 || p.hoogte <= 0 || p.pixels.size() < p.breedte * p.hoogte * 4)
+        // The size comes from the app: compute the byte count in 64 bits (32768 x 32768 x 4 overflows an int to 0),
+        // and skip a picture larger than a tray icon can ever need.
+        if (p.breedte <= 0 || p.hoogte <= 0 || p.breedte > MAX_PIXMAP_SIDE || p.hoogte > MAX_PIXMAP_SIDE
+            || qint64(p.pixels.size()) < qint64(p.breedte) * p.hoogte * 4)
             continue;
         if (!beste)
             beste = &p;
@@ -325,6 +358,8 @@ QString Systeemvak::icoonVoor(const QVariantMap &e, bool aandacht) const
     if (!beste)
         return aandacht ? QString() : QStringLiteral("image://icon/application-x-executable");
     QImage beeld(beste->breedte, beste->hoogte, QImage::Format_ARGB32);
+    if (beeld.isNull())
+        return aandacht ? QString() : QStringLiteral("image://icon/application-x-executable");
     const auto *bron = reinterpret_cast<const quint32 *>(beste->pixels.constData());
     for (int y = 0; y < beste->hoogte; ++y) {
         auto *regel = reinterpret_cast<quint32 *>(beeld.scanLine(y));

@@ -29,11 +29,17 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
+#include <QImageReader>
 #include <QLocale>
 #include <QTemporaryDir>
+#include <QThread>
 
+#include <atomic>
 #include <cstdio>
+#include <fcntl.h>
 #include <functional>
+#include <sys/stat.h>
+#include <thread>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -751,6 +757,68 @@ int main(int argc, char *argv[])
     meldingen.actie(gewoon, QStringLiteral("open"));
     klopt(wacht([&]() { return luister.fdoActies.contains(qMakePair(gewoon, QStringLiteral("open"))); }),
           "een knop van een notify-send-app gaat nog steeds als ActionInvoked naar die app");
+
+    // Icons from an absolute path that an app gives (a notification's app_icon or image-path, a tray icon's IconName,
+    // a menu's icon-name) are loaded on the GUI thread. A pipe as the icon made the shell wait for a writer forever:
+    // taskbar, Start and notifications froze. Only a regular file of a sane size is read.
+    {
+        QTemporaryDir map;
+        const QString pijp = map.filePath(QStringLiteral("icon.png"));
+        const QString link = map.filePath(QStringLiteral("link.png"));
+        mkfifo(QFile::encodeName(pijp).constData(), 0600);
+        QFile::link(pijp, link);
+        // Loads 'pad'; if that still waits after 2 s, a writer opens and closes the pipe so the test can go on.
+        const auto blijftHangen = [&](const QString &pad, QImage &uit) {
+            std::atomic<bool> klaar{false}, losgemaakt{false};
+            std::thread wachter([&]() {
+                QElapsedTimer t;
+                t.start();
+                while (!klaar && t.elapsed() < 2000)
+                    QThread::msleep(10);
+                while (!klaar) {
+                    losgemaakt = true;
+                    const int fd = ::open(QFile::encodeName(pijp).constData(), O_WRONLY | O_NONBLOCK);
+                    if (fd >= 0)
+                        ::close(fd);
+                    QThread::msleep(10);
+                }
+            });
+            uit = Plaatjes::fromPath(pad, QSize(32, 32));
+            klaar = true;
+            wachter.join();
+            return bool(losgemaakt);
+        };
+        QImage uit;
+        klopt(!blijftHangen(pijp, uit) && uit.isNull(), "icon path to a pipe: not read, the shell does not wait");
+        klopt(!blijftHangen(link, uit) && uit.isNull(), "icon path to a symlink to a pipe: not read either");
+        klopt(Plaatjes::fromPath(QStringLiteral("/"), QSize(32, 32)).isNull(), "icon path to a folder: no icon");
+        klopt(Plaatjes::fromPath(QStringLiteral("/dev/zero"), QSize(32, 32)).isNull(), "icon path to a device: no icon");
+        QFile groot(map.filePath(QStringLiteral("big.png")));
+        groot.open(QIODevice::WriteOnly);
+        groot.resize(Plaatjes::MAX_BYTES + 1);
+        groot.close();
+        klopt(Plaatjes::fromPath(groot.fileName(), QSize(32, 32)).isNull(), "icon file over the size limit: not read");
+        QImage rood(64, 64, QImage::Format_ARGB32);
+        rood.fill(0xFFDE2F3E);
+        const QString goed = map.filePath(QStringLiteral("ok.png"));
+        rood.save(goed);
+        const QImage gelezen = Plaatjes::fromPath(goed, QSize(32, 32));
+        klopt(gelezen.size() == QSize(32, 32) && gelezen.pixel(5, 5) == 0xFFDE2F3E,
+              "icon path to a regular PNG: loaded at the size asked for");
+        const QString svg = map.filePath(QStringLiteral("ok.svg"));
+        QFile svgBestand(svg);
+        svgBestand.open(QIODevice::WriteOnly);
+        svgBestand.write("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\">"
+                         "<rect width=\"16\" height=\"16\" fill=\"#DE2F3E\"/></svg>");
+        svgBestand.close();
+        if (QImageReader::supportedImageFormats().contains("svg")) {
+            const QImage vector = Plaatjes::fromPath(svg, QSize(48, 48));
+            klopt(vector.size() == QSize(48, 48) && vector.pixel(40, 40) == 0xFFDE2F3E,
+                  "icon path to a regular SVG: drawn at the size asked for");
+        } else {
+            std::printf("(no SVG image plugin in this Qt: the SVG icon check is skipped)\n");
+        }
+    }
 
     std::printf("%d fout(en).\n", fouten);
     return fouten == 0 ? 0 : 1;
