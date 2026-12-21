@@ -954,6 +954,29 @@ klopt(w.pagina.lees_meer.isVisibleTo(w.pagina) and _kort.endswith("…") and len
       "C-13: een lange beschrijving eerst ingekort, 'Lees meer' laat de rest zien")
 winkel.PLAATJE_SCHEMAS = ("https://",)
 w.terug()
+# Screenshots of the apps you looked at are kept for going back, but not every one for as long as the Store is open.
+
+
+class _FakeReply:
+    def __init__(self, data: bytes):
+        self.data = data
+
+    def error(self):
+        from PySide6.QtNetwork import QNetworkReply
+        return QNetworkReply.NetworkError.NoError
+
+    def read(self, _n: int) -> bytes:
+        return self.data
+
+    def deleteLater(self) -> None:  # noqa: N802
+        pass
+
+
+_png_bytes = _png.read_bytes()
+for _i in range(200):
+    w._plaatje_binnen(f"https://x/shot-{_i}.png", _FakeReply(_png_bytes))
+klopt(len(w._plaatjes) <= 40 and "https://x/shot-199.png" in w._plaatjes,
+      f"screenshots: only the most recent ones stay in memory ({len(w._plaatjes)} kept after 200)")
 # C-14: bij dezelfde naam staat de app van een nagegane maker eerst, en de maker staat onder de naam.
 _drie = [{"id": f"org.v{i}.Reken", "naam": "Rekenmachine", "naam_nl": "", "kort": "", "kort_nl": "", "woorden": "",
           "maker": m, "echt": e} for i, (m, e) in enumerate((("", False), ("Iemand", False), ("GNOME", True)))]
