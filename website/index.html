@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ezLhV05LGlo+tVvw+bpS+jxjrRTYSEvfjlFq97ruqnE=' 'sha256-iy1cLarjEgitCqYD6WzrV4mj9uWvEIsZgHonX8t1ozo=' 'sha256-OcLk6QrwGUh/gIEG6ATmhe627dEc5sBRF3dM4DahdeA='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ezLhV05LGlo+tVvw+bpS+jxjrRTYSEvfjlFq97ruqnE=' 'sha256-7oSUt8AieOgawEq38As5NyofQz0oMh8FCpSnq6KwfFc=' 'sha256-OcLk6QrwGUh/gIEG6ATmhe627dEc5sBRF3dM4DahdeA='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>BugOS</title>
 <meta name="description" content="BugOS is a free operating system that can't break, keeps itself up to date and collects nothing about you. Made for Bugie, and just as nice for gamers and developers.">
@@ -447,7 +447,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
 /* taal */
 .rond.taal { font: 600 13px/1 var(--f-code); letter-spacing: .04em; text-decoration: none; }
 .talen { display: inline-flex; gap: 6px; align-items: center; }
-.talen a { text-decoration: underline; text-underline-offset: 3px; }
+.talen a { text-decoration: underline; text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 24px; }
 .talen [aria-current] { text-decoration: none; color: var(--inkt); font-weight: 600; }
 
 /* download */
@@ -781,7 +781,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
         <a href="#weten">Requirements</a>
       </nav>
       <div class="acties">
-        <a class="rond taal" href="nl.html" hreflang="nl" lang="nl" aria-label="Nederlands" title="Nederlands">NL</a>
+        <a class="rond taal" href="nl.html" hreflang="nl" lang="nl" aria-label="NL, Nederlands" title="Nederlands">NL</a>
         <button class="rond woord" id="thema" type="button" title="Light or dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></svg><span class="naar-donker">Dark</span><span class="naar-licht">Light</span></button>
         <button class="rond woord" id="menuknop" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg>Menu</button>
         <a class="knop knop-rood" href="#download">Download</a>
@@ -1426,6 +1426,12 @@ html[data-motion="paused"] [data-depth=""]:hover {
   mk.addEventListener("click", function () {
     var open = nav.classList.toggle("open");
     mk.setAttribute("aria-expanded", open ? "true" : "false");
+    // The menu sits before its button in the page: move the focus into it, or Tab would skip it.
+    if (open) { var first = nav.querySelector("a"); if (first) first.focus(); }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || !nav.classList.contains("open")) return;
+    nav.classList.remove("open"); mk.setAttribute("aria-expanded", "false"); mk.focus();
   });
   nav.addEventListener("click", function (e) {
     if (e.target.tagName === "A") { nav.classList.remove("open"); mk.setAttribute("aria-expanded", "false"); }

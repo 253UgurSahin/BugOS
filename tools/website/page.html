@@ -445,7 +445,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
 /* taal */
 .rond.taal { font: 600 13px/1 var(--f-code); letter-spacing: .04em; text-decoration: none; }
 .talen { display: inline-flex; gap: 6px; align-items: center; }
-.talen a { text-decoration: underline; text-underline-offset: 3px; }
+.talen a { text-decoration: underline; text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 24px; }
 .talen [aria-current] { text-decoration: none; color: var(--inkt); font-weight: 600; }
 
 /* download */
@@ -522,7 +522,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
         <a href="#weten">Requirements</a>
       </nav>
       <div class="acties">
-        <a class="rond taal" href="{{ANDER_PAD}}" hreflang="{{ANDER_TAAL}}" lang="{{ANDER_TAAL}}" aria-label="{{ANDER_NAAM}}" title="{{ANDER_NAAM}}">{{ANDER_KORT}}</a>
+        <a class="rond taal" href="{{ANDER_PAD}}" hreflang="{{ANDER_TAAL}}" lang="{{ANDER_TAAL}}" aria-label="{{ANDER_KORT}}, {{ANDER_NAAM}}" title="{{ANDER_NAAM}}">{{ANDER_KORT}}</a>
         <button class="rond woord" id="thema" type="button" title="Light or dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></svg><span class="naar-donker">Dark</span><span class="naar-licht">Light</span></button>
         <button class="rond woord" id="menuknop" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg>Menu</button>
         <a class="knop knop-rood" href="#download">Download</a>
@@ -1128,6 +1128,12 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
   mk.addEventListener("click", function () {
     var open = nav.classList.toggle("open");
     mk.setAttribute("aria-expanded", open ? "true" : "false");
+    // The menu sits before its button in the page: move the focus into it, or Tab would skip it.
+    if (open) { var first = nav.querySelector("a"); if (first) first.focus(); }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || !nav.classList.contains("open")) return;
+    nav.classList.remove("open"); mk.setAttribute("aria-expanded", "false"); mk.focus();
   });
   nav.addEventListener("click", function (e) {
     if (e.target.tagName === "A") { nav.classList.remove("open"); mk.setAttribute("aria-expanded", "false"); }
