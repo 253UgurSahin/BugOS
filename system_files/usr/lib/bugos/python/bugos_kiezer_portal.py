@@ -118,6 +118,13 @@ def _pad(opties, sleutel: str) -> Path | None:
     return Path(tekst) if tekst.startswith("/") else None
 
 
+def _alleen_naam(tekst: str) -> str:
+    """A name the app suggests is only a name: '~/.config/autostart/x.desktop' -> 'x.desktop'. Otherwise a user who
+    just presses Save would write outside the folder shown."""
+    naam = Path(tekst).name
+    return "" if naam in (".", "..") else naam
+
+
 def _filter(n: str, pp) -> object:
     from bugos_kiezer import Filter
     return Filter(str(n), tuple((int(s), str(p)) for s, p in pp))
@@ -141,12 +148,13 @@ def lees_opdracht(methode: str, app_id: str, titel: str, opties):
     v = _waarde(opties, "accept_label", "s")
     o.knop = v.get_string() if v is not None else ""
     v = _waarde(opties, "current_name", "s")
-    o.naam = v.get_string() if v is not None and methode == "SaveFile" else ""
+    o.naam = _alleen_naam(v.get_string()) if v is not None and methode == "SaveFile" else ""
     o.map_ = _pad(opties, "current_folder")
     huidig = _pad(opties, "current_file") if methode == "SaveFile" else None
     if huidig is not None:                    # opslaan van een bestaand bestand: zijn map en zijn naam
         o.map_ = o.map_ or huidig.parent
-        o.naam = o.naam or huidig.name
+        o.naam = o.naam or _alleen_naam(huidig.name)
+    o.naam_van_app = bool(o.naam)
     o.map_vast = o.map_ is not None           # wat de app zelf vraagt, gaat voor wat wij onthielden
     if methode != "SaveFiles":
         v = _waarde(opties, "filters", "a(sa(us))")
