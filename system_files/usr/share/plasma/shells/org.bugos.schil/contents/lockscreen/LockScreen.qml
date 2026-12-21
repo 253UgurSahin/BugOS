@@ -287,7 +287,7 @@ Item {
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 200 } }
         Text {
-            text: Qt.formatTime(root.nu, "HH:mm")
+            text: Qt.formatTime(root.nu, Qt.locale().timeFormat(Locale.ShortFormat))   // 14:05 or 2:05 PM (Formats)
             color: "white"
             font.pixelSize: Math.round(96 * root.schaal)
             font.weight: Font.Light

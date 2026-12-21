@@ -704,6 +704,12 @@ LaagVenster {
                     readonly property string stand: paneel.stijl.klok
                     // "wo 9 dec." in Dutch (CLDR's abbreviated month has a full stop, Qt leaves it off), "Wed 9 Dec" in
                     // English.
+                    // 14:05 or 2:05 PM: the short time format of the system (Settings > Formats sets LC_TIME); with
+                    // seconds, ":ss" after the minutes in that same format.
+                    function tijdTekst(d, seconden) {
+                        const vorm = Qt.locale().timeFormat(Locale.ShortFormat)
+                        return Qt.formatTime(d, seconden ? vorm.replace("mm", "mm:ss") : vorm)
+                    }
                     function korteDatum(d) {
                         const l = Qt.locale()
                         let maand = l.monthName(d.getMonth(), Locale.ShortFormat)
@@ -719,7 +725,7 @@ LaagVenster {
                         Column {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 2   // line height about 1.3 at 12 px
-                            Text { id: tijd; objectName: "klokTijd"; anchors.right: parent.right; text: Qt.formatTime(klok.nu, klok.stand === "seconden" ? "HH:mm:ss" : "HH:mm"); color: paneel.r.o.tekst; font.pixelSize: Math.round(12 * paneel.r.schaal); font.weight: Font.Medium }
+                            Text { id: tijd; objectName: "klokTijd"; anchors.right: parent.right; text: klok.tijdTekst(klok.nu, klok.stand === "seconden"); color: paneel.r.o.tekst; font.pixelSize: Math.round(12 * paneel.r.schaal); font.weight: Font.Medium }
                             Text { id: datum; objectName: "klokDatum"; visible: klok.stand !== "tijd"; anchors.right: parent.right; text: klok.korteDatum(klok.nu); color: paneel.r.o.tekst2; font.pixelSize: Math.round(12 * paneel.r.schaal) }
                         }
                         // New notifications: their number on a small red badge.

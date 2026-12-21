@@ -1749,6 +1749,16 @@ _en = QQmlExpression(_klok_ctx, _klok, "korteDatum(new Date(2026, 11, 9))").eval
 QLocale.setDefault(QLocale.c())
 klopt(_nl == "wo 9 dec." and _nl_mei == "za 9 mei" and _en == "Wed 9 Dec",
       f"clock: a short date in the language of the system ({_nl!r}, {_nl_mei!r}, {_en!r})")
+# Settings > Formats: 14:05 or 2:05 PM "like the clock on the taskbar". The time follows the time format of the system.
+_uur = {}
+for _taal in ("nl_NL", "en_US"):
+    QLocale.setDefault(QLocale(_taal))
+    _uur[_taal] = [QQmlExpression(_klok_ctx, _klok, f"tijdTekst(new Date(2026, 11, 9, 14, 5, 7), {s})").evaluate()[0]
+                   for s in ("false", "true")]
+QLocale.setDefault(QLocale.c())
+klopt(_uur["nl_NL"] == ["14:05", "14:05:07"] and _uur["en_US"][0].startswith("2:05") and "PM" in _uur["en_US"][0]
+      and _uur["en_US"][1].startswith("2:05:07") and "PM" in _uur["en_US"][1],
+      f"clock: 24 or 12 hours as the time format of the system says, with or without seconds ({_uur})")
 
 # Screens: a new array with the same screens (a screen changed its resolution or scale, a game changed the mode) keeps
 # every bar and desktop, with their state; another taskbar setting does not remake the bars either.
