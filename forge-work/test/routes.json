@@ -1,0 +1,5 @@
+[
+  { "name": "S01-home", "path": "/", "as": null },
+  { "name": "S02-home-nl", "path": "/nl.html", "as": null },
+  { "name": "S03-not-found", "path": "/404.html", "as": null }
+]
