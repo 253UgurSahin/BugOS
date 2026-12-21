@@ -115,6 +115,7 @@ class NepOpdracht(QObject):
 
 class NepSchil(QObject):
     startmenu = Signal()
+    snelleLijst = Signal()  # noqa: N815 (the C++ signal's name)
     bureaublad = Signal(bool)
 
     def __init__(self):
@@ -1002,6 +1003,17 @@ opdracht.uitgevoerd.clear()
 roep(los, "kies", 8)
 wacht()
 klopt((["bugos-start-data", "--aan-uit", "herstarten"], "") in opdracht.uitgevoerd, "Win+X: Opnieuw opstarten")
+
+# Win+X itself (kglobalaccel -> schil.snelleLijst): the same menu opens, and a second press closes it.
+wacht(300)
+schil.snelleLijst.emit()
+wacht()
+teksten = [r.get("tekst", "") for r in los.property("platteRegels").toVariant()]
+klopt(los.isVisible() and root.property("open") == "menu" and teksten[:1] in (["Taakbeheer"], ["Task Manager"]),
+      f"Win+X opens the Start button's quick link menu ({teksten[:2]})")
+schil.snelleLijst.emit()
+wacht()
+klopt(root.property("open") != "menu", "Win+X pressed again closes the quick link menu")
 
 # Het bureaublad: je bestanden als pictogrammen, met een menu
 bb = venster("bureaublad")

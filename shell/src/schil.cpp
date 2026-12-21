@@ -55,6 +55,10 @@ const QString KGLOBALACCEL = QStringLiteral("org.kde.kglobalaccel");
 // Dezelfde namen als Plasma (shellcorona.cpp): een eigen keuze in Systeeminstellingen > Sneltoetsen geldt zo ook hier.
 const QStringList STARTMENU_ACTIE{QStringLiteral("plasmashell"), QStringLiteral("activate application launcher"),
                                   QStringLiteral("plasmashell"), QStringLiteral("Activate Application Launcher")};
+// Win+X: the quick link menu of the Start button. Plasma has no such action, so the name is BugOS's own, in the same
+// component (its signal arrives on the same path as the Start menu's).
+const QStringList SNELLE_LIJST_ACTIE{QStringLiteral("plasmashell"), QStringLiteral("bugos quick link menu"),
+                                     QStringLiteral("plasmashell"), QStringLiteral("Quick Link Menu")};
 // kglobalaccel: SetShortcutFlag (kglobalaccel_interface): SetPresent = 2, NoAutoloading = 4, IsDefault = 8
 // (nagegaan in de VM: vlag 8 zet de standaardtoets, 1 is geen geldige vlag).
 constexpr uint IS_DEFAULT = 8;   // KGlobalAccel::SetShortcutFlag: SetPresent=2, NoAutoloading=4, IsDefault=8 (1 bestaat niet)
@@ -81,26 +85,28 @@ void Schil::sneltoetsenAanmelden()
     bus.connect(KGLOBALACCEL, QStringLiteral("/component/plasmashell"), QStringLiteral("org.kde.kglobalaccel.Component"),
                 QStringLiteral("globalShortcutPressed"), this, SLOT(sneltoetsIngedrukt(QString, QString, qlonglong)));
     auto aanmelden = [bus]() mutable {
-        // Alleen de Meta-toets (Qt::Key_Meta, zoals kglobalaccel hem bij 'alleen Meta' meldt), en Alt+F1.
-        const QList<Sneltoets> toetsen{Sneltoets{{int(Qt::Key_Meta), 0, 0, 0}},
-                                       Sneltoets{{(Qt::ALT | Qt::Key_F1).toCombined(), 0, 0, 0}}};
         auto bericht = [](const QString &methode) {
             return QDBusMessage::createMethodCall(KGLOBALACCEL, QStringLiteral("/kglobalaccel"),
                                                   QStringLiteral("org.kde.KGlobalAccel"), methode);
         };
-        QDBusMessage registreer = bericht(QStringLiteral("doRegister"));
-        registreer << STARTMENU_ACTIE;
-        // Zoals KGlobalAccel::setDefaultShortcut en daarna setShortcut (met 'autoloading'): eerst de standaard, dan
-        // actief maken. Had je zelf iets anders gekozen, dan houdt kglobalaccel dat (het antwoord is wat er nu geldt).
-        QDBusMessage standaard = bericht(QStringLiteral("setShortcutKeys"));
-        standaard << STARTMENU_ACTIE << QVariant::fromValue(toetsen) << IS_DEFAULT;
-        QDBusMessage actief = bericht(QStringLiteral("setShortcutKeys"));
-        actief << STARTMENU_ACTIE << QVariant::fromValue(toetsen) << SET_PRESENT;
-        // Op volgorde (D-Bus houdt die vast), zonder te wachten: kglobalaccel zit in KWin, en die mag de schil nooit
-        // laten hangen.
-        bus.asyncCall(registreer);
-        bus.asyncCall(standaard);
-        bus.asyncCall(actief);
+        // Like KGlobalAccel::setDefaultShortcut and then setShortcut (with autoloading): first the default, then make it
+        // active. A key you chose yourself is kept by kglobalaccel (the answer is what holds now). In order (D-Bus keeps
+        // it), without waiting: kglobalaccel lives in KWin, which must never make the shell hang.
+        auto meld = [&](const QStringList &actie, const QList<Sneltoets> &toetsen) {
+            QDBusMessage registreer = bericht(QStringLiteral("doRegister"));
+            registreer << actie;
+            QDBusMessage standaard = bericht(QStringLiteral("setShortcutKeys"));
+            standaard << actie << QVariant::fromValue(toetsen) << IS_DEFAULT;
+            QDBusMessage actief = bericht(QStringLiteral("setShortcutKeys"));
+            actief << actie << QVariant::fromValue(toetsen) << SET_PRESENT;
+            bus.asyncCall(registreer);
+            bus.asyncCall(standaard);
+            bus.asyncCall(actief);
+        };
+        // Alleen de Meta-toets (Qt::Key_Meta, zoals kglobalaccel hem bij 'alleen Meta' meldt), en Alt+F1.
+        meld(STARTMENU_ACTIE, {Sneltoets{{int(Qt::Key_Meta), 0, 0, 0}},
+                               Sneltoets{{(Qt::ALT | Qt::Key_F1).toCombined(), 0, 0, 0}}});
+        meld(SNELLE_LIJST_ACTIE, {Sneltoets{{(Qt::META | Qt::Key_X).toCombined(), 0, 0, 0}}});
     };
     auto *wachter = new QDBusServiceWatcher(KGLOBALACCEL, bus, QDBusServiceWatcher::WatchForRegistration, this);
     connect(wachter, &QDBusServiceWatcher::serviceRegistered, this, aanmelden);
@@ -113,6 +119,8 @@ void Schil::sneltoetsIngedrukt(const QString &onderdeel, const QString &actie, q
     Q_UNUSED(tijd)
     if (onderdeel == STARTMENU_ACTIE.at(0) && actie == STARTMENU_ACTIE.at(1))
         Q_EMIT startmenu();
+    else if (onderdeel == SNELLE_LIJST_ACTIE.at(0) && actie == SNELLE_LIJST_ACTIE.at(1))
+        Q_EMIT snelleLijst();
 }
 
 QString Schil::hoofdSchermNaam() const

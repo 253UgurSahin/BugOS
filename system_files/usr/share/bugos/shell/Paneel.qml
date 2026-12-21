@@ -234,6 +234,8 @@ LaagVenster {
 
     // x (vanaf links van het scherm) van een plek op de taakbalk: voor menu's.
     function plekVan(item, x) { return item.mapToItem(null, x, 0).x }
+    // Where the Start button sits on this bar (for Win+X, which opens its menu there).
+    function startKnopPlek() { return plekVan(startKnop, 0) }
     // Where the tray ends on this screen when it sits next to the apps: the quick menu, the calendar and the notification
     // centre open with their right edge there (Shell.qml trayEind). -1: in the corner, as usual.
     readonly property int trayEind: trayBijApps ? rechts.x + rechts.width : -1

@@ -701,6 +701,15 @@ Houder {
     Connections {
         target: schil
         function onStartmenu() { root.toon("start", root.hoofdScherm) }
+        // Win+X: the Start button's right-click menu on the main screen; pressed again, it closes.
+        function onSnelleLijst() {
+            if (root.open === "menu") {
+                root.sluitAlles()
+                return
+            }
+            const p = root.paneelOp(root.hoofdScherm)
+            root.startKnopMenu(root.hoofdScherm, p ? p.startKnopPlek() : 0)
+        }
         function onBureaublad(tonen) { root.bureaubladGetoond = tonen }
     }
     // De taakbalk van het hoofdscherm tekende zijn eerste beeld (Paneel.qml): dan mag het opstartscherm (KSplash) weg.

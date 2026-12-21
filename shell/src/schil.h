@@ -98,6 +98,7 @@ public Q_SLOTS:
 
 Q_SIGNALS:
     void startmenu();             // het startmenu openen of sluiten
+    void snelleLijst();           // Win+X: open or close the Start button's quick link menu
     void bureaublad(bool tonen);  // 'Bureaublad tonen'
     void hoofdSchermVeranderd();
     void bureaubladNaam();        // org.kde.plasmashell is nu van ons: wij zijn het bureaublad van deze sessie

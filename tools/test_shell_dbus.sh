@@ -187,6 +187,10 @@ if [ -x "$NEP" ]; then
         "Windows-toets: de schil meldt de sneltoets van Plasma aan bij kglobalaccel"
     klopt "grep -q \"aanroep setShortcutKeys .*\[16777250,0,0,0 150994992,0,0,0\] 2\$\" \"\$S/nep\"" \
         "Windows-toets: met alleen de Meta-toets en Alt+F1 (actief: SetPresent)"
+    klopt "grep -q \"aanroep doRegister plasmashell|bugos quick link menu|plasmashell|Quick Link Menu\" \"\$S/nep\"" \
+        "Win+X: the shell registers the quick link menu with kglobalaccel"
+    klopt "grep -q \"aanroep setShortcutKeys plasmashell|bugos quick link menu.*\[268435544,0,0,0\] 2\$\" \"\$S/nep\"" \
+        "Win+X: with Meta+X (active: SetPresent)"
     ingedrukt="$(sed -n "s/^ingedrukt //p" "$S/nep")"
     na="$(awk -v t="$ingedrukt" "\$1 > t { n++ } END { print n + 0 }" "$S/gegevens" 2>/dev/null)"
     klopt "[ -n \"\$ingedrukt\" ] && [ \"\$na\" -ge 1 ]" "Windows-toets: ingedrukt, dan gaat het startmenu open (het vraagt zijn gegevens: $na keer)"
