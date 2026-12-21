@@ -61,7 +61,7 @@ def disabled_text(reason: str) -> str:
         "switch": t("Uitgezet met een schakelaar of toets op de computer",
                     "Turned off with a switch or key on the computer"),
         "blocked": t("Geblokkeerd: dit USB-apparaat mag niet werken", "Blocked: this USB device is not allowed"),
-        "screen_off": t("Aangesloten, maar uitgezet bij Instellingen > Beeldscherm",
+        "screen_off": t("Aangesloten, maar uitgezet bij Instellingen > Scherm",
                         "Connected, but turned off in Settings > Display"),
     }.get(reason, t("Uitgezet", "Turned off"))
 
