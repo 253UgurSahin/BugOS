@@ -187,6 +187,20 @@ def uitpak_doel(archief: Path, items: list[Item], map_: Path | None = None) -> t
     return vrije_naam(plek / stam(archief)), 0
 
 
+def make_target(archief: Path, items: list[Item], map_: Path | None = None) -> tuple[Path, int]:
+    """uitpak_doel(), with that folder made: always a new one, also when another window just took the same name."""
+    for _ in range(100):
+        doel, strip = uitpak_doel(archief, items, map_)
+        try:
+            doel.mkdir()
+            return doel, strip
+        except FileExistsError:
+            continue
+        except OSError as e:
+            raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
+    raise Fout("schrijven", str(doel))
+
+
 def totale_grootte(items: Iterable[Item]) -> int:
     return sum(it.grootte for it in items if not it.map)
 
@@ -937,7 +951,7 @@ def stamp(path: Path) -> list[int]:
 
 def remove_written(folder: Path, written: dict[str, list[int]]) -> bool:
     """Remove from this folder what an extraction wrote there, and nothing else: a file that changed since, or that came
-    from somewhere else, stays, with the folder it is in. True when the folder itself is gone too."""
+    from somewhere else, stays, with the folder it is in. False when there is something like that."""
     for name, was in reversed(list(written.items())):
         path = folder / name
         try:
@@ -949,8 +963,8 @@ def remove_written(folder: Path, written: dict[str, list[int]]) -> bool:
             pass
     try:
         folder.rmdir()
-    except OSError:
-        return False
+    except OSError as e:
+        return e.errno not in (errno.ENOTEMPTY, errno.EEXIST)
     return True
 
 

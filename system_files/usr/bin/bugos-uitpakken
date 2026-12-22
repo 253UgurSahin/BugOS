@@ -391,6 +391,7 @@ class Uitpakken(QWidget):
         self.klus: Klus | None = None
         self.totaal = 0
         self.na_klus = None           # wat er na het uitpakken gebeurt
+        self.kept = ""                # the new folder that stays although it went wrong: something else is in it
         self.modus = "kijken"         # of 'uitpakken'/'inpakken': het venster sluit als het klaar is
         self.last_format = "zip"      # what PackDialog chose last time (for the next time in this window)
         self._melding_klok = QTimer(self, singleShot=True, interval=9000, timeout=lambda: self.melding(""))
@@ -952,12 +953,8 @@ class Uitpakken(QWidget):
 
     # --------------------------------------------------------------------------------------------- uitpakken
     def alles_uitpakken(self, map_: Path | None = None) -> None:
-        if not self._kan_uitpakken():
-            return
-        doel, strip = up.uitpak_doel(self.archief, self.items, map_)
-        if not self._wachtwoord_vooraf(None):
-            return
-        self._uitpakken(doel, None, strip, True, toon=doel)
+        if self._kan_uitpakken() and self._wachtwoord_vooraf(None):
+            self._uitpakken(map_ or self.archief.parent, None, 0, True)
 
     def uitpakken_naar(self) -> None:
         if not self._kan_uitpakken():
@@ -993,17 +990,33 @@ class Uitpakken(QWidget):
         eerste = doel / PurePosixPath(namen[0]).parts[strip] if len(PurePosixPath(namen[0]).parts) > strip else doel
         self._uitpakken(doel, set(namen), strip, vervang, toon=eerste)
 
-    def _uitpakken(self, doel: Path, kies: set[str] | None, strip: int, vervang: bool, toon: Path) -> None:
-        archief = self.archief
+    def _uitpakken(self, doel: Path, kies: set[str] | None, strip: int, vervang: bool, toon: Path | None = None) -> None:
+        """kies None: everything, into a new folder in doel."""
+        archief, items = self.archief, self.items
         ww = self.wachtwoord
         totaal = up.totale_grootte(i for i in self.items if kies is None or up._gekozen(i.naam, kies))
         self._toon_bezig(t(f"'{archief.name}' uitpakken…", f"Extracting '{archief.name}'…"), totaal)
 
         def doe(k: Klus):
-            return up.uitpakken(archief, doel, ww, kies=kies, strip=strip, vervang=vervang, voortgang=k.meld,
-                                stop=lambda: k.gestopt)
+            if kies is not None:
+                return up.uitpakken(archief, doel, ww, kies=kies, strip=strip, vervang=vervang, voortgang=k.meld,
+                                    stop=lambda: k.gestopt)
+            # The new folder is made here, after the question for the password: so it is of this extraction alone.
+            nieuw, diepte = up.make_target(archief, items, doel)
+            written: dict[str, list[int]] = {}
+            try:
+                res = up.uitpakken(archief, nieuw, ww, strip=diepte, voortgang=k.meld, stop=lambda: k.gestopt,
+                                   written=written)
+            except BaseException:
+                # Wat half klaar is weer weg. Not what somebody put in it or changed in the meantime.
+                if not up.remove_written(nieuw, written):
+                    self.kept = nieuw.name
+                raise
+            self.na_klus = (nieuw, None, diepte, True, nieuw)
+            return res
 
         self.na_klus = (doel, kies, strip, vervang, toon)
+        self.kept = ""
         self._start_klus(doe, self._uitgepakt, self._uitpakken_mislukt)
 
     def _uitgepakt(self, res: up.Resultaat) -> None:
@@ -1035,20 +1048,20 @@ class Uitpakken(QWidget):
                 QTimer.singleShot(0, lambda: self._uitpakken(doel, kies, strip, vervang, toon))
                 return
             fout = up.Fout("stop")
-        # Wat half klaar is weer weg, als het een nieuwe map was (bij 'Alles uitpakken').
-        if kies is None and doel.is_dir() and not doel.is_symlink():
-            shutil.rmtree(doel, ignore_errors=True)
+        gestopt = fout.soort == "stop"
+        tekst = fout.uitleg(self.archief.name if self.archief else "")
+        if self.kept:
+            tekst += " " + t("'{folder}' is blijven staan, want er staan andere bestanden in.",
+                             "'{folder}' was kept, because it has other files in it.").format(folder=self.kept)
         if self.modus == "uitpakken":
-            if fout.soort == "stop":
+            if gestopt and not self.kept:
                 self.close()
                 return
-            self.wachtrij_fout = fout.uitleg(self.archief.name if self.archief else "")
-            self.melding(self.wachtrij_fout, "fout", blijf=True)
-            self._toon_klaar_scherm()
+            self.melding(tekst, "info" if gestopt else "fout", blijf=True)
+            self._toon_klaar_scherm(t("Gestopt", "Stopped") if gestopt else "")
             return
         self.stapel.setCurrentWidget(self.lijst_rand if self.items else self.leeg)
-        self.melding(fout.uitleg(self.archief.name if self.archief else ""),
-                     "info" if fout.soort == "stop" else "fout", blijf=fout.soort != "stop")
+        self.melding(tekst, "info" if gestopt else "fout", blijf=bool(self.kept) or not gestopt)
 
     # --------------------------------------------------------------------------------------------- openen en slepen
     def _naar_tijdelijk(self, namen: list[str], plat: bool) -> list[Path]:
@@ -1203,9 +1216,9 @@ class Uitpakken(QWidget):
             start("bugos-files", str(self.uitgepakt[-1]))
         self.close()
 
-    def _toon_klaar_scherm(self) -> None:
+    def _toon_klaar_scherm(self, kop: str = "") -> None:
         """Iets ging mis bij --uitpakken/--inpakken: laat de melding staan met een knop om te sluiten."""
-        self.bezig_kop.setText(t("Dat lukte niet", "That did not work"))
+        self.bezig_kop.setText(kop or t("Dat lukte niet", "That did not work"))
         self.balkje.setRange(0, 1)
         self.balkje.setValue(0)
         self.bezig_naam.setText("")

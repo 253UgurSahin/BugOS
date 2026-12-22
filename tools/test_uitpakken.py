@@ -1048,7 +1048,71 @@ QTest.qWait(30)
 w.stop_klus()
 w.wacht_op_klus()
 klopt(wacht(lambda: w.klus is None) and not (TMP / "groot").exists() and w.stapel.currentWidget() is w.lijst_rand
-      and "Gestopt" in w.banner.tekst.text(), "stoppen: de halve map is weer weg")
+      and w.banner.tekst.text() == "Gestopt.", "stoppen: de halve map is weer weg")
+
+
+# B127: the new folder is there from the start, so you may already work in it. Stop, or damage near the end of the archive, removes what
+# came out of the archive and never your own work.
+def with_own_work(zip_: Path, then=lambda: None) -> Path:
+    """Extract all. As soon as file 3 comes out: put a file of your own in the new folder, change one that is ready, and do 'then'."""
+    w.open_pad(str(zip_))
+    wacht(lambda: w.klus is None and w.stapel.currentWidget() is w.lijst_rand)
+    folder, meld = zip_.with_suffix(""), rk.Klus.meld
+
+    def meanwhile(klus, gedaan, naam):
+        if naam.endswith("/3.bin") and not (folder / "my notes.txt").exists():
+            (folder / "my notes.txt").write_text("typed while it was extracting")
+            (folder / "1.bin").write_text("changed by me")
+            then()
+        meld(klus, gedaan, naam)
+    rk.Klus.meld = meanwhile
+    w.k_alles.click()
+    w.wacht_op_klus()
+    rk.Klus.meld = meld
+    return folder
+
+
+COURSE = TMP / "course.zip"
+with zipfile.ZipFile(COURSE, "w", zipfile.ZIP_STORED) as z:
+    for i in range(10):
+        z.writestr(f"course/{i}.bin", os.urandom(300_000))
+    waar = z.getinfo("course/8.bin").header_offset
+with open(COURSE, "r+b") as f:
+    f.seek(waar + 5000)
+    f.write(b"damaged" * 10)
+for wat, zip_, dan, waarom in (
+        ("Stop", GROOT_ZIP, lambda: w.klus.stop(), "Gestopt."),
+        ("a damaged archive", COURSE, lambda: None, "'course.zip' is kapot of niet helemaal gedownload. Download het nog eens.")):
+    map_ = with_own_work(zip_, dan)
+    klopt(bestanden_in(map_) == {"1.bin": "changed by me", "my notes.txt": "typed while it was extracting"}
+          and w.banner.tekst.text() == f"{waarom} '{map_.name}' is blijven staan, want er staan andere bestanden in.",
+          f"{wat}: your own work in the new folder stays, the rest goes away, and the window says so ({bestanden_in(map_)}, "
+          f"{w.banner.tekst.text()!r})")
+if HEEFT_ZIP:
+    # While one window asks for the password, another one extracts the same archive. A wrong password and Cancel in the first one never
+    # touch the folder of the other one.
+    P = TMP / "two windows"
+    P.mkdir()
+    shutil.copy(A / "geheim.zip", P / "geheim.zip")
+    ander = rk.Uitpakken([str(P / "geheim.zip")])
+    w.open_pad(str(P / "geheim.zip"))
+    wacht(lambda: w.klus is None and ander.klus is None and bool(w.items) and bool(ander.items))
+
+    def meanwhile_there(*_a, **_k):
+        rk.vraag_tekst = nep_vraag_tekst
+        ander.alles_uitpakken()
+        ander.wacht_op_klus()
+        (P / "boek" / "a.txt").write_text("changed after extracting")
+        return "fout"
+    rk.vraag_tekst = meanwhile_there
+    vragen.clear()
+    antwoorden[:] = ["geheim", None]
+    w.alles_uitpakken()
+    wacht(lambda: len(vragen) == 2 and w.klus is None)
+    klopt(sorted(p_.name for p_ in P.iterdir()) == ["boek", "geheim.zip"] and w.banner.tekst.text() == "Gestopt."
+          and (P / "boek/a.txt").read_text() == "changed after extracting" and (P / "boek/hoofdstuk/b.txt").is_file(),
+          f"two windows: Cancel at the password leaves the folder of the other window alone ({bestanden_in(P)})")
+    ander.close()
 w.close()
 
 # Vanuit Bestanden: --uitpakken (meteen, in een nieuwe map naast het archief) en --inpakken.
@@ -1072,6 +1136,25 @@ klopt(wacht(lambda: w3.bezig_stop.text() == "Sluiten") and w3.isVisible() and "k
 bar_checks(w3, "--uitpakken", 14)
 w3.bezig_stop.click()
 klopt(wacht(lambda: not w3.isVisible()) and not gestart, "'Sluiten'")
+# B127: Stop with work of your own in the new folder: this window says so too, before it closes.
+meld = rk.Klus.meld
+
+
+def stop_with_own_work(klus, gedaan, naam):
+    (TMP / "course" / "my notes.txt").write_text("typed while it was extracting")
+    klus.stop()
+    meld(klus, gedaan, naam)
+
+
+shutil.rmtree(TMP / "course")
+rk.Klus.meld = stop_with_own_work
+w3 = rk.Uitpakken(["--uitpakken", str(COURSE)])
+w3.show()
+klopt(wacht(lambda: w3.bezig_stop.text() == "Sluiten") and w3.isVisible() and w3.bezig_kop.text() == "Gestopt"
+      and w3.banner.tekst.text() == "Gestopt. 'course' is blijven staan, want er staan andere bestanden in."
+      and list(bestanden_in(TMP / "course")) == ["my notes.txt"], f"--uitpakken: it says that the folder stays ({w3.banner.tekst.text()!r})")
+rk.Klus.meld = meld
+w3.close()
 
 gestart.clear()
 (B / "map").mkdir()
