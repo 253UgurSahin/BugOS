@@ -779,11 +779,16 @@ class Navigeren:
         chosen. A Windows path (C:\\Users, %APPDATA%, shell:downloads) goes to the same place on BugOS
         (bugos_files_windows_paths). Something that does not exist: say so, and leave the text so you can fix it."""
         from bugos_files_windows_paths import TRASH, UNKNOWN, windows_target
-        tekst = self.pad_invoer.text().strip()
+        tekst = self.pad_invoer.text()
+        if tekst.strip().startswith("file://"):
+            tekst = QUrl(tekst.strip()).toLocalFile() or tekst
+        basis = self.huidig if not self.in_drive else thuis() if is_appdata(self.drive_level) else Path("/")
+        if not os.path.lexists(basis / os.path.expanduser(tekst)):   # (a name can begin or end with a space)
+            tekst = tekst.strip()
         if not tekst:
             self.cancel_path_edit()
             return
-        doel = windows_target(tekst)
+        doel = windows_target(tekst, basis)
         if doel is not None and not doel.is_absolute() and doel != UNKNOWN:
             # A level of Files (System drive, App data, ...) or the trash: no folder on disk.
             self.pad_invoer.hide()
@@ -794,15 +799,10 @@ class Navigeren:
             self.bouw_pad()
             self.weergave().setFocus()
             return
-        if tekst.startswith("file://"):
-            tekst = QUrl(tekst).toLocalFile() or tekst
         if doel is not None:
             pad = doel   # (an unknown %NAME% or shell:name is no path: it does not exist, below)
         else:
-            pad = Path(os.path.expanduser(tekst))
-        if not pad.is_absolute() and doel is None:
-            basis = (thuis() if is_appdata(self.drive_level) else Path("/")) if self.in_drive else self.huidig
-            pad = basis / pad
+            pad = basis / os.path.expanduser(tekst)
         try:
             is_map, is_bestand = pad.is_absolute() and pad.is_dir(), pad.is_absolute() and pad.exists()
         except OSError:

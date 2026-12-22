@@ -345,6 +345,44 @@ venster.cancel_path_edit()
 check(b.start_pad(["C:\\Users"]) == (R(USERS), None) and b.start_pad(["%APPDATA%\\discord"]) == (CONFIG / "discord", None)
       and b.start_pad([str(HOME / "notes.txt")]) == (HOME, HOME / "notes.txt"),
       "Command line: bugos-files 'C:\\Users' and '%APPDATA%\\discord' open those folders, a file still opens its folder")
+# B100: a downloaded folder can have %20 in its name, twice: that is not a %VARIABLE%. The folder that is there wins, also by
+# its name alone, in the open folder (address bar) or in the folder of the terminal.
+odd = [HOME / "Downloads" / n for n in ("My%20Holiday%20Photos", "%TEMP%", "50% off %", " spaces ", '"quotes"')]
+for folder in odd:
+    (folder / "in it").mkdir(parents=True)
+opened = {}
+for folder in odd:
+    venster.ga_naar(HOME)
+    type_path(str(folder))
+    whole = venster.huidig
+    venster.ga_naar(folder.parent)
+    type_path(folder.name)
+    opened[folder.name] = (whole == folder, venster.huidig == (CACHE if folder.name == "%TEMP%" else folder),
+                           b.start_pad([str(folder)]) == (folder, None), b.start_level([str(folder)]))
+    if folder.name.startswith("My"):
+        type_path("file://" + str(folder).replace("%", "%25"))
+        opened["as a link"] = (venster.huidig == folder, True, True, None)
+        folder.rename(HOME / "My Holiday Photos")
+        type_path("file://" + str(HOME) + "/My%20Holiday%20Photos")
+        opened["a link with two spaces"] = (venster.huidig == HOME / "My Holiday Photos", True, True, None)
+        (HOME / "My Holiday Photos").rename(folder)
+check(all(v == (True, True, True, None) for v in opened.values()),
+      f"B100: a folder with two percent signs, spaces or quotes in its name opens by its path and by its name ({opened})")
+venster.ga_naar(HOME)
+type_path("~/Downloads/My%20Holiday%20Photos/in it")
+in_home = venster.huidig
+was = os.getcwd()
+os.chdir(HOME / "Downloads")
+named = b.start_pad(["My%20Holiday%20Photos"])
+os.chdir(was)
+type_path(str(HOME / "Downloads" / "Not%20There%20"))
+check(in_home == odd[0] / "in it" and named == (odd[0], None) and venster.huidig == in_home
+      and "does not exist" in venster.melding.tekst.text(),
+      f"B100: ... with ~, in a terminal, and one that is not there still says so ({in_home}, {named})")
+venster.cancel_path_edit()
+for folder in odd:
+    shutil.rmtree(folder)
+venster.ga_naar(HOME)
 check(b.start_level(["C:\\"]) == drv.DRIVE and b.start_level(["%USERPROFILE%\\AppData"]) == ad.APPDATA
       and b.start_level(["shell:RecycleBinFolder"]) == wp.TRASH and b.start_level([str(HOME)]) is None
       and b.start_level(["C:\\Program Files"]) == progs.PROGRAMS

@@ -210,10 +210,19 @@ def _unquote(tekst: str) -> str:
     return tekst
 
 
-def windows_target(tekst: str) -> Path | None:
+def windows_target(tekst: str, base: Path | None = None) -> Path | None:
     """Where this typed Windows path leads: a real folder (or file), a level of Files (DRIVE, APPDATA), TRASH, or
     UNKNOWN for a %VARIABLE% or shell: name Files does not know. None when the text is no Windows path: then it is
-    an ordinary path and Files treats it as it always did."""
+    an ordinary path and Files treats it as it always did. Something that is there under exactly this name is an ordinary
+    path too: there is no variable in 'My%20Holiday%20Photos'. base: the folder a name without a path is in (without it
+    the working directory)."""
+    if tekst.startswith(("/", "~/")) and os.path.lexists(os.path.expanduser(tekst)):
+        return None
+    doel = _target(tekst)
+    return None if doel == UNKNOWN and os.path.lexists(os.path.join(base or "", tekst)) else doel
+
+
+def _target(tekst: str) -> Path | None:
     tekst = _unquote(tekst)
     if tekst[:6].casefold() == "shell:":
         naam, _sep, rest = tekst[6:].replace("\\", "/").partition("/")
