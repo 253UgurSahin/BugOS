@@ -91,6 +91,7 @@ Item {
         if (veld.text === "" || wachten.running)
             return
         kijk.aan = false
+        melding = ""   // wrong again: then it comes back, to be seen and read once more
         authenticator.respond(veld.text)
     }
 
@@ -449,6 +450,7 @@ Item {
                 color: "#16171C"
                 font.pixelSize: Math.round(17 * root.schaal)
                 clip: true
+                activeFocusOnTab: true
                 enabled: !wachten.running
                 Accessible.name: root.tr("Wachtwoord", "Password")
                 Accessible.role: Accessible.EditableText
@@ -476,9 +478,17 @@ Item {
                 anchors.rightMargin: 4
                 width: 38; height: 38; radius: 19
                 color: kijkMuis.containsMouse ? "#EAE6E6" : "transparent"
+                border.width: activeFocus ? 2 : 0
+                border.color: root.accent
+                activeFocusOnTab: true
+                Keys.onSpacePressed: aan = !aan
+                Keys.onReturnPressed: root.probeer()
+                Keys.onEnterPressed: root.probeer()
                 Accessible.role: Accessible.CheckBox
                 Accessible.name: root.tr("Wachtwoord tonen", "Show password")
                 Accessible.checked: aan
+                Accessible.onPressAction: aan = !aan
+                Accessible.onToggleAction: aan = !aan
                 Icon { anchors.centerIn: parent; width: 20; height: 20; name: kijk.aan ? "eyeOff" : "eye"; color: "#5D6270" }
                 MouseArea {
                     id: kijkMuis
@@ -500,6 +510,7 @@ Item {
                 Behavior on color { ColorAnimation { duration: 150 } }
                 Accessible.role: Accessible.Button
                 Accessible.name: root.tr("Ontgrendelen", "Unlock")
+                Accessible.onPressAction: root.probeer()
                 Icon { anchors.centerIn: parent; width: 20; height: 20; name: "next"; lineWidth: 2.4 }
                 MouseArea { id: gaanMuis; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.probeer() }
             }
@@ -558,6 +569,7 @@ Item {
             font.pixelSize: Math.round(15 * root.schaal)
             textFormat: Text.PlainText
             Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
         }
     }
 

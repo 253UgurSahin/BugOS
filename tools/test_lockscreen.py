@@ -180,6 +180,36 @@ klopt(veld.property("displayText") == "f" and veld.property("activeFocus"),
 click(kind("kijkKnop"))
 klopt(veld.property("displayText") == "●", "eye icon again: hidden again")
 
+# The same without a mouse and for a screen reader (B224): Tab goes to the eye and back to the field, space presses it.
+from PySide6.QtGui import QAccessible, QAccessibleActionInterface  # noqa: E402
+
+
+def accessible(item):
+    return QAccessible.queryAccessibleInterface(item)
+
+
+def press(item) -> None:
+    """What a screen reader does with a button."""
+    accessible(item).actionInterface().doAction(QAccessibleActionInterface.pressAction())
+    wacht(50)
+
+
+_eye, _seen = kind("kijkKnop"), []
+QTest.keyClick(view, Qt.Key.Key_Tab)
+for _ in range(2):
+    QTest.keyClick(view, Qt.Key.Key_Space)
+    wacht(50)
+    _seen.append((_eye.property("activeFocus"), veld.property("displayText"), accessible(_eye).state().checked))
+QTest.keyClick(view, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
+klopt(_seen == [(True, "f", 1), (True, "●", 0)] and veld.property("activeFocus") and veld.property("text") == "f",
+      f"the keyboard: Tab goes to the eye, space shows and hides the password, Shift+Tab goes back ({_seen})")
+_seen = []
+for _ in range(2):
+    press(_eye)
+    _seen.append((veld.property("displayText"), accessible(_eye).state().checkable, accessible(_eye).state().checked))
+klopt(_seen == [("f", 1, 1), ("●", 1, 0)], f"a screen reader can press the eye, and hears what it is now ({_seen})")
+veld.forceActiveFocus()
+
 # Fout wachtwoord
 for t in "out":
     QTest.keyClick(view, t)
@@ -188,12 +218,23 @@ wacht(300)
 melding = kind("melding").property("text")
 klopt(auth.antwoorden == ["fout"] and veld.property("text") == "" and ("klopt niet" in melding or "not right" in melding),
       f"fout wachtwoord: naar de authenticator, het veld leeg, en een melding ({auth.antwoorden}, {melding!r})")
+klopt(accessible(kind("melding")).text(QAccessible.Text.Name) == melding,
+      f"a screen reader gets that message as well ({accessible(kind('melding')).text(QAccessible.Text.Name)!r})")
 klopt(not veld.property("enabled"), "na een fout wachtwoord even wachten (zoals KDE)")
 if FOTO:
     view.grabWindow().scaled(960, 600).save(f"{FOTO}/vergrendeld-fout.png")
 gestart_voor = auth.gestart
 wacht(3300)
 klopt(veld.property("enabled") and auth.gestart == gestart_voor + 1, "na het wachten: opnieuw beginnen")
+# Wrong again: the old message goes away with Enter, so the new one is seen, and read by a screen reader.
+_told = []
+kind("melding").textChanged.connect(lambda *_: _told.append(kind("melding").property("text")))
+QTest.keyClick(view, "x")
+press(kind("ontgrendelKnop"))
+klopt(auth.antwoorden == ["fout", "x"] and _told == ["", melding],
+      f"a screen reader can press Unlock; wrong again: the message comes once more ({auth.antwoorden}, {_told})")
+kind("melding").textChanged.disconnect()
+wacht(3300)
 
 # Caps Lock: the most common reason for "That password is not right" (B209).
 kde_keyboard.press_caps_lock()
@@ -279,8 +320,6 @@ knop = kind("zonderWachtwoordKnop")
 klopt(knop.property("visible") and not gestopt, "ontgrendeld zonder wachtwoord: eerst de knop 'Ontgrendelen'")
 # That button works without a mouse as well: it has the keyboard, and a screen reader can press it (B199). A letter, Escape or
 # a click next to it does not take the keyboard away from it.
-from PySide6.QtGui import QAccessible, QAccessibleActionInterface  # noqa: E402
-
 _focus = [knop.property("activeFocus")]
 for _key in (Qt.Key.Key_A, Qt.Key.Key_Escape):
     QTest.keyClick(view, _key)
@@ -298,8 +337,7 @@ for _name, _key in (("Enter", Qt.Key.Key_Return), ("Enter on the number pad", Qt
     wacht(50)
     _opened[_name] = gestopt == [True]
 gestopt.clear()
-QAccessible.queryAccessibleInterface(knop).actionInterface().doAction(QAccessibleActionInterface.pressAction())
-wacht(50)
+press(knop)
 _opened["a screen reader"] = gestopt == [True]
 gestopt.clear()
 klopt(all(_opened.values()), f"Enter, space and a screen reader unlock ({_opened})")

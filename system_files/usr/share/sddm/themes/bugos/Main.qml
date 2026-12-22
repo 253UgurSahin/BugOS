@@ -497,9 +497,17 @@ Rectangle {
                 anchors.rightMargin: 2
                 width: 32; height: 32; radius: 16
                 color: kijkMuis.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
+                border.width: activeFocus ? 2 : 0
+                border.color: "white"
+                activeFocusOnTab: true
+                Keys.onSpacePressed: aan = !aan
+                Keys.onReturnPressed: root.inloggen()
+                Keys.onEnterPressed: root.inloggen()
                 Accessible.role: Accessible.CheckBox
                 Accessible.name: root.tr("Wachtwoord tonen", "Show password")
                 Accessible.checked: aan
+                Accessible.onPressAction: aan = !aan
+                Accessible.onToggleAction: aan = !aan
                 Icoon { anchors.centerIn: parent; width: 18; height: 18; naam: kijk.aan ? "oogDicht" : "oog"; kleur: Qt.rgba(1, 1, 1, 0.7) }
                 MouseArea {
                     id: kijkMuis
@@ -522,6 +530,7 @@ Rectangle {
                 Behavior on color { ColorAnimation { duration: 150 } }
                 Accessible.role: Accessible.Button
                 Accessible.name: root.tr("Inloggen", "Sign in")
+                Accessible.onPressAction: root.inloggen()
                 Icoon { anchors.centerIn: parent; width: 16; height: 16; naam: "volgende"; dikte: 2.4 }
                 MouseArea { id: gaanMuis; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.inloggen() }
             }
@@ -554,6 +563,7 @@ Rectangle {
             font.pixelSize: 13
             textFormat: Text.PlainText
             Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
         }
 
         // Meer mensen op deze computer: hun foto's; klik om te wisselen (of pijltje omhoog en omlaag).
@@ -582,6 +592,7 @@ Rectangle {
                     Accessible.role: Accessible.Button
                     Accessible.name: realName || name
                     Accessible.selected: gekozen
+                    Accessible.onPressAction: root.kiesGebruiker(index)
                     Rectangle {
                         anchors.fill: parent
                         radius: 24
@@ -681,6 +692,7 @@ Rectangle {
                     Accessible.role: Accessible.ListItem
                     Accessible.name: name
                     Accessible.selected: gekozen
+                    Accessible.onPressAction: root.kiesSessie(index)
                     Icoon {
                         id: rijIcoon
                         anchors.left: parent.left

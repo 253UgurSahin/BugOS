@@ -32,7 +32,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import (  # noqa: E402
     Property, QAbstractListModel, QDate, QDateTime, QLocale, QModelIndex, QObject, QPoint, Qt, QRectF, QTime, QUrl, Signal, Slot,
 )
-from PySide6.QtGui import QGuiApplication  # noqa: E402
+from PySide6.QtGui import QAccessible, QAccessibleActionInterface, QGuiApplication  # noqa: E402
 from PySide6.QtQuick import QQuickView  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
@@ -226,6 +226,16 @@ def kind(naam: str):
     return zoek(root, naam)
 
 
+def accessible(item):
+    return QAccessible.queryAccessibleInterface(item)
+
+
+def press(item) -> None:
+    """What a screen reader does with a button."""
+    accessible(item).actionInterface().doAction(QAccessibleActionInterface.pressAction())
+    wacht()
+
+
 wacht(300)
 klopt(kind("naam").property("text") == "Jan", f"de laatste gebruiker staat klaar ({kind('naam').property('text')!r})")
 if FOTO:
@@ -257,6 +267,8 @@ wacht()
 melding = kind("melding").property("text")
 klopt(("klopt niet" in melding or "not right" in melding) and kind("wachtwoord").property("text") == "",
       f"fout wachtwoord: een melding en het veld leeg ({melding!r})")
+klopt(accessible(kind("melding")).text(QAccessible.Text.Name) == melding,
+      f"a screen reader gets that message as well ({accessible(kind('melding')).text(QAccessible.Text.Name)!r})")
 
 
 def refused(*said: tuple[str, bool]) -> str:
@@ -355,6 +367,23 @@ klopt(kind("wachtwoord").property("displayText") == "abc" and kind("wachtwoord")
       "het oogje: het wachtwoord is te zien, en je typt gewoon verder")
 if FOTO:
     view.grabWindow().scaled(960, 600).save(f"{FOTO}/inlogscherm-oog.png")
+# The same without a mouse and for a screen reader (B224): Tab goes to the eye and back to the field, space presses it.
+_eye, _seen = kind("kijkKnop"), []
+QTest.keyClick(view, Qt.Key.Key_Tab)
+for _ in range(2):
+    QTest.keyClick(view, Qt.Key.Key_Space)
+    wacht()
+    _seen.append((_eye.property("activeFocus"), kind("wachtwoord").property("displayText"), accessible(_eye).state().checked))
+QTest.keyClick(view, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
+klopt(_seen == [(True, "●●●", 0), (True, "abc", 1)] and kind("wachtwoord").property("activeFocus")
+      and kind("wachtwoord").property("text") == "abc",
+      f"the keyboard: Tab goes to the eye, space hides and shows the password, Shift+Tab goes back ({_seen})")
+_seen = []
+for _ in range(2):
+    press(_eye)
+    _seen.append((kind("wachtwoord").property("displayText"), accessible(_eye).state().checked))
+klopt(_seen == [("●●●", 0), ("abc", 1)], f"a screen reader can press the eye, and hears what it is now ({_seen})")
+kind("wachtwoord").forceActiveFocus()
 QTest.keyClick(view, Qt.Key.Key_Down)
 wacht()
 klopt(not kind("kijkKnop").property("aan") and kind("wachtwoord").property("text") == "",
@@ -364,6 +393,17 @@ klopt(not kind("kijkKnop").property("aan") and kind("wachtwoord").property("text
 klik(view, kind("gebruiker-1"))
 klopt(kind("naam").property("text") == "Jan" and kind("wachtwoord").property("activeFocus"),
       "klik op een foto: die gebruiker is gekozen, en je typt meteen je wachtwoord")
+sddm.pogingen.clear()
+press(kind("gebruiker-0"))
+_who = kind("naam").property("text")
+press(kind("sessieKnop"))
+press(kind("sessie-0"))
+QTest.keyClick(view, "y")
+press(kind("inlogKnop"))
+klopt(_who == "Bugie Lieveheer" and sddm.pogingen == [("bugie", "y", 0)],
+      f"a screen reader can choose who signs in, choose the desktop and press Sign in ({_who!r}, {sddm.pogingen})")
+sddm.loginFailed.emit()
+klik(view, kind("gebruiker-1"))
 
 # Aan/uit: ronde knoppen met alleen een pictogram; de naam als uitleg bij aanwijzen
 uit = kind("knop-uit")
