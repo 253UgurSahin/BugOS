@@ -468,12 +468,33 @@ klopt(_g.staat == "goed" and round(_g.temperatuur) == 40 and _g.uren == 10000 an
       f"a SATA drive in good health from udisks: healthy, 40 °C, 10000 hours ({_g.regel})")
 _g2 = dk.gezondheid_udisks({**_ata, "SmartNumBadSectors": 8}, {})
 _g3 = dk.gezondheid_udisks({**_ata, "SmartFailing": True}, {})
-_g4 = dk.gezondheid_udisks({}, dk.gdbus_waarden("({'SmartUpdated': <uint64 1>, 'SmartCriticalWarning': <@as []>, "
-                                                "'SmartPercentageUsed': <byte 0x5f>, 'SmartTemperature': <uint16 310>},)"))
 klopt(_g2.staat == "let_op" and _g3.staat == "slecht" and _g3.uitleg and dk.Gezondheid().woord == "Unknown",
       "bad sectors: warning; failing: failing, with what to do")
-klopt(_g4.staat in ("goed", "let_op") and _g4.temperatuur is not None,
-      f"an NVMe drive from udisks ({_g4.staat}, {_g4.regel})")
+
+
+# B098: how much of its life an NVMe drive has used is not a property in udisks 2.11 (what the test asked for before does
+# not exist). It is in the answer of SmartGetAttributes, as a byte that gdbus prints as <byte 0x5f>.
+def _nvme_worn(percent: int) -> dk.Gezondheid:
+    """The health of the system drive, from what udisks 2.11 answers for a drive that has used this much of its life."""
+    answers = {"Properties.Get": "(<objectpath '/org/freedesktop/UDisks2/drives/Samsung'>,)",
+               "UDisks2.NVMe.Controller": "({'State': <'live'>, 'ControllerID': <uint16 1>, 'SmartUpdated': <uint64 1798000000>, "
+                                          "'SmartCriticalWarning': <@as []>, 'SmartPowerOnHours': <uint64 21000>, "
+                                          "'SmartTemperature': <uint16 310>},)",
+               "SmartGetAttributes": f"({{'avail_spare': <byte 0x64>, 'spare_thresh': <byte 0x0a>, 'percent_used': "
+                                     f"<byte 0x{percent:02x}>, 'temp_sensors': <[uint16 315, 320]>}},)"}
+    was, dk._gdbus = dk._gdbus, lambda *a: next((v for k, v in answers.items() for x in a if x.endswith(k)), "")
+    try:
+        return dk.lees_gezondheid(next(s for s in dk.stations() if s.soort == "nvme"))
+    finally:
+        dk._gdbus = was
+
+
+schrijf(BIN / "gdbus", "#!/bin/sh\n")   # it only has to be there: the answers are above
+(BIN / "gdbus").chmod(0o755)
+_g4 = {p: _nvme_worn(p) for p in (3, 95, 130)}
+klopt([(g.staat, g.versleten) for g in _g4.values()] == [("goed", 3), ("let_op", 95), ("let_op", 130)]
+      and round(_g4[95].temperatuur) == 37 and _g4[95].uren == 21000 and "95% worn" in _g4[95].regel and _g4[95].uitleg,
+      f"B098: a worn NVMe drive gets a warning ({[g.regel for g in _g4.values()]})")
 _s = dk.gezondheid_smartctl({"smart_status": {"passed": True}, "temperature": {"current": 35},
                              "power_on_time": {"hours": 1200},
                              "nvme_smart_health_information_log": {"percentage_used": 3, "critical_warning": 0}})

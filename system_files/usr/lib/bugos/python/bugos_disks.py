@@ -551,7 +551,7 @@ class Gezondheid:
 
 def gdbus_waarden(tekst: str) -> dict:
     """The properties from 'gdbus call ... GetAll' output: "({'SmartTemperature': <312.5>, 'SmartFailing': <false>,
-    'SmartPowerOnSeconds': <uint64 3600>, 'SmartCriticalWarning': <@as []>},)" -> {name: value}."""
+    'SmartPowerOnSeconds': <uint64 3600>, 'SmartCriticalWarning': <@as []>},)" -> {name: value}. A byte is <byte 0x61>."""
     uit: dict = {}
     for naam, waarde in re.findall(r"'(\w+)': <(?:@\w+ )?(?:u?int\d+ |double |byte )?([^<>]*?)>", tekst):
         w = waarde.strip()
@@ -559,6 +559,8 @@ def gdbus_waarden(tekst: str) -> dict:
             uit[naam] = w == "true"
         elif re.fullmatch(r"-?\d+", w):
             uit[naam] = int(w)
+        elif re.fullmatch(r"0x[0-9a-fA-F]+", w):
+            uit[naam] = int(w, 16)
         elif re.fullmatch(r"-?\d+\.\d*(e[-+]?\d+)?", w):
             uit[naam] = float(w)
         elif w.startswith("["):
@@ -569,14 +571,15 @@ def gdbus_waarden(tekst: str) -> dict:
 
 
 def gezondheid_udisks(ata: dict, nvme: dict) -> Gezondheid:
-    """The health from udisks: Drive.Ata (SATA) or NVMe.Controller (NVMe) properties."""
+    """The health from udisks: Drive.Ata (SATA) or NVMe.Controller (NVMe) properties, for NVMe with the answer of
+    SmartGetAttributes: how much of its life is used is only in there (percent_used; it can go over 100)."""
     g = Gezondheid()
     if nvme.get("SmartUpdated") or "SmartCriticalWarning" in nvme:
         waarschuwing = nvme.get("SmartCriticalWarning") or []
         kelvin = nvme.get("SmartTemperature")
         g.temperatuur = kelvin - 273.15 if isinstance(kelvin, (int, float)) and kelvin > 0 else None
         g.uren = nvme.get("SmartPowerOnHours") if isinstance(nvme.get("SmartPowerOnHours"), int) else None
-        versleten = nvme.get("SmartPercentageUsed")
+        versleten = nvme.get("percent_used")
         g.versleten = versleten if isinstance(versleten, int) else None
         if waarschuwing:
             g.staat = "slecht"
@@ -650,8 +653,12 @@ def lees_gezondheid(s: Station) -> Gezondheid:
         return Gezondheid()
     ata = gdbus_waarden(_gdbus("--object-path", m.group(1), "--method", "org.freedesktop.DBus.Properties.GetAll",
                                "org.freedesktop.UDisks2.Drive.Ata"))
-    nvme = gdbus_waarden(_gdbus("--object-path", m.group(1), "--method", "org.freedesktop.DBus.Properties.GetAll",
-                                "org.freedesktop.UDisks2.NVMe.Controller")) if s.soort == "nvme" else {}
+    nvme: dict = {}
+    if s.soort == "nvme":
+        controller = "org.freedesktop.UDisks2.NVMe.Controller"
+        nvme = {**gdbus_waarden(_gdbus("--object-path", m.group(1), "--method", f"{controller}.SmartGetAttributes", "{}")),
+                **gdbus_waarden(_gdbus("--object-path", m.group(1), "--method", "org.freedesktop.DBus.Properties.GetAll",
+                                       controller))}
     return gezondheid_udisks(ata, nvme)
 
 
