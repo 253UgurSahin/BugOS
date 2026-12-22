@@ -3,13 +3,15 @@
 
   A. When Files asks first: a second app for a type that arrived after BugOS started keeping track, and no default you
      picked yourself (~/.config/mimeapps.list). Not for the apps that were already there, not after a choice, not for
-     the kinds of file BugOS opens itself (.exe, .deb ...).
+     the kinds of file BugOS opens itself (.exe, .deb ...). And when no app opens it at all: a Word document on a new
+     BugOS (B176).
   B. What a choice does: Always writes the default (xdg-mime default, faked), Just once does not; the app starts with
      'gio launch <its .desktop file> <file>' (faked); 'Look for an app in the Store' searches for the extension.
   C. The window: the default first ('Keep using this app'), new apps marked and first among the others, More apps,
-     Set default mode (Settings), names for a screen reader.
+     Set default mode (Settings), names for a screen reader; without any app the way to the Store, no empty list.
   D. Where it is used: Files (the first open, and Open with > Choose another app), Settings > Default apps, the
      AppChooser portal (tools/test_kiezer.py tests it on its own D-Bus).
+  E. /etc/xdg/mimeapps.list: no Archives for documents that are a zip file inside (Word, Excel, EPUB ...).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_open_with.py
 """
@@ -53,11 +55,11 @@ def check(ok: bool, text: str) -> None:
         failures += 1
 
 
-def install(desktop_id: str, name: str, mimes: list[str], old: bool = False) -> None:
+def install(desktop_id: str, name: str, mimes: list[str], old: bool = False, hidden: bool = False) -> None:
     """An app with a .desktop file, and the mimeinfo.cache update-desktop-database would write."""
     path = APPS / desktop_id
     path.write_text(f"[Desktop Entry]\nType=Application\nName={name}\nExec=true %f\nIcon=text-x-generic\n"
-                    f"MimeType={';'.join(mimes)};\n")
+                    f"MimeType={';'.join(mimes)};\n" + ("NoDisplay=true\n" if hidden else ""))
     if old:
         os.utime(path, (time.time() - 86400, time.time() - 86400))
     cache: dict[str, list[str]] = {}
@@ -102,6 +104,18 @@ check(not ow.needs_prompt("application/x-ms-dos-executable") and not ow.needs_pr
 check(ow.new_apps(EPUB, ["org.example.Reader.desktop", "org.example.Books.desktop", "org.example.Pages.desktop"])
       == {"org.example.Pages.desktop"}, "new: only the app that came after the last choice")
 
+# B176: a new BugOS has no office app. A Word document is a zip file inside, so a double-click showed its parts in Archives.
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+install("org.example.Archives.desktop", "Archives", ["application/zip"], old=True)
+install("org.example.Fonts.desktop", "Fonts", ["font/ttf"], old=True, hidden=True)
+install("org.example.Plain.desktop", "Plain", ["text/plain"], old=True)
+asks = {m: ow.needs_prompt(m) for m in (DOCX, "application/msword", "application/vnd.ms-excel.sheet.macroEnabled.12")}
+check(all(asks.values()), f"B176: no app opens a Word or Excel document: Files asks (Archives is no app for it) ({asks})")
+check(not ow.needs_prompt("font/ttf") and not ow.needs_prompt("text/calendar"),
+      "B176: not when a hidden app opens it (the font viewer), or an app for the type it is a form of (text)")
+install("org.example.Office.desktop", "Office", [DOCX])
+check(not ow.needs_prompt(DOCX), "B176: with an office app from the Store it just opens")
+
 # --- B. What a choice does -------------------------------------------------------------------------------------
 LOG.write_text("")
 doc = HOME / "Documents" / "Boek.epub"
@@ -123,9 +137,12 @@ check(ow.launch("org.example.Books.desktop", str(doc))
 check(not ow.launch("org.example.Missing.desktop", str(doc)), "an app without a .desktop file: does not start")
 check(ow.set_always(EPUB, "org.example.Books.desktop") and f"xdg-mime default org.example.Books.desktop {EPUB}" in log(),
       "Always: xdg-mime default (mimeapps.list, for KDE, GTK and the portals)")
-check(ow.store_query(EPUB, str(doc)) == "epub" and ow.store_query("application/vnd.oasis.opendocument.text") ==
-      "oasis.opendocument.text" and ow.store_query("text/x-python") == "python",
+check(ow.store_query(EPUB, str(doc)) == "epub" and ow.store_query("application/vnd.comicbook+zip") == "comicbook"
+      and ow.store_query("text/x-python") == "python",
       "the Store searches for the extension, else the type's own name")
+asks = [ow.store_query(DOCX, "/x/Letter.docx"), ow.store_query("application/vnd.ms-excel", "/x/Budget.xls"),
+        ow.store_query("application/vnd.oasis.opendocument.text"), ow.store_query("application/vnd.apple.pages", "/x/a.pages")]
+check(asks == ["office"] * 4, f"B176: for a document it searches for 'office': the Store finds no app by 'docx' ({asks})")
 LOG.write_text("")
 ow.open_store(EPUB, str(doc))
 check(wait_for(lambda: "bugos-store --zoek epub" in log()), "Look for an app in the Store: bugos-store --zoek epub")
@@ -133,7 +150,7 @@ check(wait_for(lambda: "bugos-store --zoek epub" in log()), "Look for an app in 
 # --- C. The window -----------------------------------------------------------------------------------------------
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QAccessible  # noqa: E402
-from PySide6.QtWidgets import QDialog  # noqa: E402
+from PySide6.QtWidgets import QDialog, QLabel, QPushButton  # noqa: E402
 
 import bugos_ui  # noqa: E402
 
@@ -164,6 +181,34 @@ check(d2.once is None and d2.always.text() == "Set default" and d2.windowTitle()
       "Settings: 'Select a default app for …' with one button, Set default")
 d3 = ow.ChooserDialog(None, "application/x-ms-dos-executable", apps, "", set(), "x.exe", allow_always=False)
 check(d3.always.isHidden() and not d3.once.isHidden(), "what BugOS opens itself: Just once only, no Always")
+
+# B176: not one app for this type. An empty list says nothing; the way on is the Store.
+d4 = ow.ChooserDialog(None, DOCX, [], "", set(), "Letter.docx")
+d4.show()
+seen = [b.text() for b in d4.findChildren(QPushButton) if b.isVisible()]
+says = [x.text() for x in d4.findChildren(QLabel) if x.isVisible()]
+check(not d4.lijst.isVisible() and sorted(seen) == ["Cancel", "Look for an app in the Store", "More apps"]
+      and "No app on this computer opens this type of file." in says, f"B176: no app: no empty list, the Store is the way on ({seen}, {says})")
+got = []
+d4.klaar.connect(got.append)
+main = next((b for b in d4.findChildren(QPushButton) if b.isVisible() and b.isDefault()), None)
+if main is not None:
+    main.click()
+check(got == [("store",)], f"B176: Enter goes to the Store ({got})")
+d5 = ow.ChooserDialog(None, DOCX, [], "", set(), "Letter.docx")
+d5.show()
+d5.more.click()
+seen = [b.text() for b in d5.findChildren(QPushButton) if b.isVisible()]
+says = [x.text() for x in d5.findChildren(QLabel) if x.isVisible()]
+check(d5.lijst.isVisible() and d5.ids == ["org.example.Books.desktop", "org.example.Paint.desktop"]
+      and sorted(seen) == ["Always", "Cancel", "Just once", "Look for an app in the Store"] and len(says) == 2,
+      f"B176: More apps: the list with every app, Just once and Always ({seen}, {says})")
+app.processEvents()
+early = d5.chosen(), d5.once.isEnabled(), d5.always.isEnabled()
+d5.lijst.setCurrentRow(1)
+check(early == (None, False, False) and d5.once.isEnabled() and d5.once.isDefault(),
+      f"B176: no app is chosen for you there: the buttons wait until you pick one ({early})")
+d5.reject()
 
 # choose(): the whole flow, as Files uses it.
 LOG.write_text("")
@@ -198,6 +243,25 @@ conf = (ROOT / "system_files/etc/xdg-desktop-portal/kde-portals.conf").read_text
 check("org.freedesktop.impl.portal.AppChooser=bugos;kde;" in conf, "Store apps: the AppChooser portal is BugOS's")
 workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
 check("tools/test_open_with.py" in workflow, "CI runs this test")
+
+# --- E. No Archives for documents (B176) --------------------------------------------------------------------------
+# KDE and the portal take the app for the type a document is a form of, zip, when no other app opens it. These are the
+# documents with zip as their direct parent in shared-mime-info 2.4; a .docm or .xlsm follows its .docx or .xlsx.
+OOXML = "application/vnd.openxmlformats-officedocument."
+DOCUMENTS = [OOXML + x for x in (
+    "wordprocessingml.document", "wordprocessingml.template", "spreadsheetml.sheet", "spreadsheetml.template",
+    "presentationml.presentation", "presentationml.template", "presentationml.slideshow", "presentationml.slide")]
+DOCUMENTS += [f"application/vnd.ms-visio.{a}.{b}main+xml" for a in ("drawing", "stencil", "template") for b in ("", "macroEnabled.")]
+DOCUMENTS += ["application/vnd.apple.pages", "application/vnd.apple.numbers", "application/vnd.apple.keynote", EPUB,
+              "application/oxps", "application/vnd.ms-xpsdocument"]
+part, removed = "", {}
+for line in (ROOT / "system_files/etc/xdg/mimeapps.list").read_text(encoding="utf-8").splitlines():
+    if line.startswith("["):
+        part = line
+    elif part == "[Removed Associations]" and "=" in line:
+        removed[line.split("=")[0]] = set(filter(None, line.split("=")[1].split(";")))
+missing = [m for m in DOCUMENTS if not {"bugos-uitpakken.desktop", "org.kde.ark.desktop"} <= removed.get(m, set())]
+check(not missing, f"B176: Word, Excel, PowerPoint, Visio, Pages, EPUB and XPS never open in Archives or Ark ({len(missing)} missing)")
 
 shutil.rmtree(TMP, ignore_errors=True)
 print()

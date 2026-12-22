@@ -11,3 +11,25 @@ inode/directory=bugos-files.desktop;
 # het portaal, niet als gio of een app zelf 'een bestandsbeheerder' zoekt. Dolphin zelf blijft gewoon werken.
 # 'Toon in map' loopt via D-Bus (org.freedesktop.FileManager1): ook dat is BugOS Bestanden (bugos_files_dbus.py).
 inode/directory=org.kde.dolphin.desktop;
+# Documents that are a zip file inside: never in Archives or Ark, which only show the parts (B176). Without an app of its own
+# KDE and the portal took the one for zip. Now they ask which app to use. A .docm or .xlsm follows its .docx or .xlsx.
+application/vnd.openxmlformats-officedocument.wordprocessingml.document=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.openxmlformats-officedocument.wordprocessingml.template=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.openxmlformats-officedocument.spreadsheetml.template=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.openxmlformats-officedocument.presentationml.presentation=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.openxmlformats-officedocument.presentationml.template=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.openxmlformats-officedocument.presentationml.slideshow=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.openxmlformats-officedocument.presentationml.slide=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.ms-visio.drawing.main+xml=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.ms-visio.drawing.macroEnabled.main+xml=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.ms-visio.stencil.main+xml=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.ms-visio.stencil.macroEnabled.main+xml=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.ms-visio.template.main+xml=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.ms-visio.template.macroEnabled.main+xml=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.apple.pages=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.apple.numbers=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.apple.keynote=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/epub+zip=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/oxps=bugos-uitpakken.desktop;org.kde.ark.desktop;
+application/vnd.ms-xpsdocument=bugos-uitpakken.desktop;org.kde.ark.desktop;

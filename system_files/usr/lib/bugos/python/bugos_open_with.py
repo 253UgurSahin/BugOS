@@ -2,14 +2,16 @@
 
 One window for three places:
   * Files: the first time you open a kind of file after a new app that opens it was installed (and you never picked a
-    default for it yourself), and from the right-click menu 'Open with > Choose another app'.
+    default for it yourself), a kind of file that no app opens, and from the right-click menu 'Open with > Choose
+    another app'.
   * Settings > Apps > Default apps: picking the app for a kind of file ('Set default').
   * Apps from the Store (Flatpak) that open a file or link through xdg-desktop-portal: the AppChooser portal
     (bugos_kiezer_portal, kde-portals.conf AppChooser=bugos;kde;).
 
 The window lists the apps for the file's MIME type (the default first, as 'Keep using this app'), 'More apps' (every
 app that opens files), 'Look for an app in the Store', and 'Always' / 'Just once'. 'Always' writes the default to
-~/.config/mimeapps.list (xdg-mime default), the file the KDE, GTK and portal defaults all read.
+~/.config/mimeapps.list (xdg-mime default), the file the KDE, GTK and portal defaults all read. Without any app for the
+type there is no list, and the Store is the main button.
 
 'A new app was installed' (no Qt): ~/.config/bugos/open-with-seen.json keeps, per MIME type, the apps BugOS has seen
 for it, and since when it keeps track. A type seen for the first time counts the apps whose .desktop file is newer
@@ -30,6 +32,9 @@ import bugos_config as bi
 from bugos_base import TAAL, t
 
 DESKTOP_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*\.desktop$")
+# What an office app opens: the Store knows no app by 'docx' or 'xls', but it does by 'office'.
+OFFICE_RE = re.compile(r"^application/(msword|vnd\.(openxmlformats-officedocument|oasis\.opendocument|visio|"
+                       r"ms-(word|excel|powerpoint|visio|publisher|works)|apple\.(pages|numbers|keynote)))")
 
 
 def log(message: str) -> None:
@@ -97,6 +102,22 @@ def handlers(mime: str) -> list[tuple[str, str]]:
     return bi.apps_voor_soort(mime, TAAL) if mime else []
 
 
+def has_app(mime: str) -> bool:
+    """Does any app open this type, also a hidden one (the font viewer, bugos-jar) or one for a type it is a form of
+    (text)? Zip does not count: a Word document is a zip file inside, and Archives would only show its parts (B176)."""
+    from PySide6.QtCore import QMimeDatabase
+    empty = ("application/zip", "application/octet-stream")
+    types = [mime] + [x for x in QMimeDatabase().mimeTypeForName(mime).allAncestors() if x not in empty]
+    for folder in bi.app_mappen():
+        try:
+            cache = bi.lees_mimeinfo((folder / "mimeinfo.cache").read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+        if any(desktop_path(a) for x in types for a in cache.get(x, [])):
+            return True
+    return False
+
+
 def user_default(mime: str) -> str:
     """The default you picked yourself (~/.config/mimeapps.list, [Default Applications]), or ''. The system's own
     defaults (/etc/xdg) do not count: those were never a choice."""
@@ -135,10 +156,14 @@ def new_apps(mime: str, ids: list[str], data: dict | None = None) -> set[str]:
 
 def needs_prompt(mime: str) -> bool:
     """Ask 'How do you want to open this file?' before opening: a second app for this type arrived after BugOS started
-    keeping track, and you never picked a default for it yourself. Otherwise remember the apps of now, quietly."""
+    keeping track, or no app opens it, and you never picked a default for it yourself. Otherwise remember the apps of
+    now, quietly."""
     if not mime or not bi.mag_soort_zetten(mime) or user_default(mime):
         return False
     ids = [a for a, _n in handlers(mime)]
+    if not ids and not has_app(mime):
+        log(f"{mime}: no app opens this: asking")
+        return True
     data = load_seen()
     new = new_apps(mime, ids, data)
     if len(ids) >= 2 and new:
@@ -183,6 +208,8 @@ def launch(desktop_id: str, path: str) -> bool:
 
 def store_query(mime: str, path: str = "") -> str:
     """What to search the Store for: the file's extension ('epub'), else the last part of the type."""
+    if OFFICE_RE.match(mime):
+        return "office"
     ext = Path(path).suffix.lstrip(".").lower() if path else ""
     if ext and re.match(r"^[a-z0-9]{1,8}$", ext):
         return ext
@@ -260,15 +287,19 @@ class ChooserDialog(QDialog):
         room = schermmaat((0, 9999))[0][1] - 260
         self.lijst.setMinimumHeight(max(140, min(px(44) * max(len(apps) + 2, 3), room)))
         self.lijst.itemDoubleClicked.connect(lambda _it: self.choose(self.mode == "default"))
-        self.lijst.currentItemChanged.connect(lambda *_a: self._update())
+        self.lijst.itemSelectionChanged.connect(self._update)
         lay.addWidget(self.lijst, 1)
+        self.nothing = label(t("Geen app op deze computer opent dit soort bestanden.",
+                               "No app on this computer opens this type of file."))
+        lay.addWidget(self.nothing)
         links = QHBoxLayout()
         self.more = QPushButton(t("Meer apps", "More apps"))
         self.more.setObjectName("tekstlink")
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.clicked.connect(self.more_apps)
         links.addWidget(self.more)
-        self.store = QPushButton(t("Een app zoeken in de Winkel", "Look for an app in the Store"))
+        to_store = t("Een app zoeken in de Winkel", "Look for an app in the Store")
+        self.store = QPushButton(to_store)
         self.store.setObjectName("tekstlink")
         self.store.setCursor(Qt.CursorShape.PointingHandCursor)
         self.store.clicked.connect(self.to_store)
@@ -289,14 +320,29 @@ class ChooserDialog(QDialog):
             buttons.addWidget(self.once)
             self.always = Knop(t("Altijd", "Always"), "hoofd")
         self.always.clicked.connect(lambda: self.choose(True))
-        self.always.setVisible(allow_always)
         buttons.addWidget(self.always)
+        self.get_app = Knop(to_store, "hoofd")
+        self.get_app.clicked.connect(self.to_store)
+        buttons.addWidget(self.get_app)
         lay.addLayout(buttons)
+        self.allow_always = allow_always
+        self._with_list(bool(apps))
         first = next((i for i in range(self.lijst.count()) if self.lijst.item(i).data(Qt.ItemDataRole.UserRole)), None)
         if first is not None:
             self.lijst.setCurrentRow(first)
         self._update()
-        self.lijst.setFocus()
+
+    def _with_list(self, on: bool) -> None:
+        """The list and its buttons. Without an app for this type: one line and the way to the Store, until 'More apps'."""
+        for w in (self.lijst, self.once, self.store):
+            if w is not None:
+                w.setVisible(on)
+        self.always.setVisible(on and self.allow_always)
+        for w in (self.nothing, self.get_app):
+            w.setVisible(not on)
+        main = (self.once or self.always) if on else self.get_app   # Enter: the same as a double-click in the list
+        main.setDefault(True)
+        (self.lijst if on else main).setFocus()
 
     def _header(self, text: str) -> None:
         it = QListWidgetItem(text)
@@ -325,7 +371,8 @@ class ChooserDialog(QDialog):
                 b.setEnabled(on)
 
     def chosen(self) -> str | None:
-        it = self.lijst.currentItem()
+        # Not currentItem(): Qt makes the first row that as soon as the list gets the focus, without showing it.
+        it = next(iter(self.lijst.selectedItems()), None)
         return it.data(Qt.ItemDataRole.UserRole) if it is not None else None
 
     def more_apps(self) -> None:
@@ -336,7 +383,7 @@ class ChooserDialog(QDialog):
             for a, n in extra:
                 self._add(a, n)
         self.more.hide()
-        self.lijst.setFocus()
+        self._with_list(True)
 
     def choose(self, always: bool) -> None:
         app = self.chosen()

@@ -544,6 +544,17 @@ for m in application/vnd.flatpak.ref application/vnd.flatpak.repo application/vn
     klopt '[ "$standaard" = bugos-store.desktop ]' "openen met: $m opent de BugOS Winkel, ook met de mappen van een Plasma-sessie (${standaard:-niets})"
 done
 
+# 5d. A Word document is a zip file inside. Without an office app KDE and the portal then take the app for zip, and Archives
+#     shows its parts (B176). The list in /etc/xdg/mimeapps.list must have every such document that this image knows.
+documents="$(awk '$2 == "application/zip" && $1 ~ /openxmlformats|ms-visio|apple\.(pages|numbers|keynote)|epub|oxps|xpsdocument/ {print $1}' \
+    /usr/share/mime/subclasses | sort -u)"
+in_archives=""
+for m in $documents; do
+    grep -qF "$m=bugos-uitpakken.desktop;org.kde.ark.desktop;" /etc/xdg/mimeapps.list || in_archives="$in_archives $m"
+done
+klopt '[ "$(echo "$documents" | wc -w)" -gt 10 ] && [ -z "$in_archives" ]' \
+    "open with: Word, Excel, PowerPoint, EPUB and other documents do not open in Archives${in_archives:+ (these do:$in_archives)}"
+
 # 6. Alles laadt met de Qt, KDE en Python van het beeld zelf
 HOME="$(mktemp -d)"
 export QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 HOME
