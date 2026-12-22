@@ -31,6 +31,8 @@ HELPER = "/usr/libexec/bugos-firewall-root"
 # Interfaces BugOS itself binds to a zone: the Android bridge sits in 'trusted' (bugos-android-root). They are no
 # network connection of the user, and Restore defaults puts them back.
 BUGOS_INTERFACES = {"waydroid0": "trusted"}
+# Nor are the inner networks that libvirt, docker and podman make for virtual machines and containers.
+INNER_INTERFACE = re.compile(r"virbr|vnet\d|veth|docker\d|podman\d|br-[0-9a-f]{12}$")
 SAMPLE = bool(os.environ.get("BUGOS_INSTELLINGEN_VOORBEELD"))
 
 ZONE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_+-]{0,63}$")
@@ -426,7 +428,7 @@ def connections(active: dict[str, list[str]], default_zone: str) -> list[Connect
     zone_of = {iface: z for z, ifaces in active.items() for iface in ifaces}
     found = []
     for name, kind, device in parse_nmcli_active(out):
-        if kind == "loopback" or device in BUGOS_INTERFACES or device == "lo":
+        if kind == "loopback" or device in BUGOS_INTERFACES or device == "lo" or INNER_INTERFACE.match(device):
             continue
         found.append(Connection(name, kind, device, zone_of.get(device, default_zone)))
     return found

@@ -50,8 +50,10 @@ def reach_text(state: str) -> str:
 
 def kind_of(kind: str) -> tuple[str, str]:
     """(name, line icon) of a NetworkManager connection type."""
+    vpn, mobile = (t("VPN", "VPN"), "slot"), (t("Mobiel netwerk", "Mobile network"), "telefoon")
     return {"802-11-wireless": (t("Wifi", "Wi-Fi"), "wifi"), "802-3-ethernet": (t("Ethernet", "Ethernet"), "kabel"),
-            "vpn": (t("VPN", "VPN"), "slot"), "wireguard": (t("VPN", "VPN"), "slot")}.get(kind, (kind, "wereld"))
+            "gsm": mobile, "cdma": mobile, "bluetooth": (t("Bluetooth", "Bluetooth"), "bluetooth"),
+            "vpn": vpn, "wireguard": vpn, "tun": vpn}.get(kind, (t("Netwerk", "Network"), "wereld"))
 
 
 ORDER = {"allowed": 0, "blocked": 1, "local": 2}

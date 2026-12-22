@@ -330,6 +330,15 @@ check(st.on and st.default_zone == "FedoraWorkstation" and fws is not None and f
 check([(c.name, c.zone) for c in st.connections] == [("Home: 5G", "FedoraWorkstation"), ("Wired", "public")],
       f"each NetworkManager connection with its zone; loopback and the Android bridge left out "
       f"({[(c.name, c.zone) for c in st.connections]})")
+# B308: no internal words of NetworkManager ("bridge", "tun") and no networks of virtual machines and containers.
+_kinds = ("KPN:gsm:cdc-wdm0\nPixel:bluetooth:AA\\:BB\nOffice:vpn:enp3s0\ntailscale0:tun:tailscale0\nbr0:bridge:br0\n"
+          "Lab:vlan:enp3s0.5\nvirbr0:bridge:virbr0\nvnet3:tun:vnet3\ndocker0:bridge:docker0\npodman1:bridge:podman1\n"
+          "br-0a1b2c3d4e5f:bridge:br-0a1b2c3d4e5f\nveth1:veth:veth1\n")
+set_state(base_state(nmcli=_kinds))
+_connections = fw.status().connections
+check([c.name for c in _connections] == ["KPN", "Pixel", "Office", "tailscale0", "br0", "Lab"],
+      f"B308: the networks of virtual machines and containers are not yours ({[c.name for c in _connections]})")
+set_state(base_state())
 check(rules[("service", "ssh")].default and rules[("service", "samba-client")].default
       and rules[("port", "1025-65535/tcp")].default and not rules[("service", "kdeconnect")].default
       and not rules[("port", "27036/tcp")].default,
@@ -691,6 +700,9 @@ check(page.switch.isChecked() and page.switch.isVisible() and page.default_row.i
 check([(r.titel.text(), r.uitleg.text(), r.rechts.text()) for r in page.network_rows]
       == [("Home: 5G", "Wi-Fi", "Fedora Workstation"), ("Wired", "Ethernet", "Public")],
       "on: each connection with its kind and zone")
+_words = {k: sf.kind_of(k)[0] for k in ("gsm", "cdma", "bluetooth", "vpn", "wireguard", "tun", "bridge", "vlan", "bond")}
+check(list(_words.values()) == ["Mobile network"] * 2 + ["Bluetooth"] + ["VPN"] * 3 + ["Network"] * 3,
+      f"B308: every kind of connection has an ordinary word ({_words})")
 rows = page.rule_rows
 kde = rows[("FedoraWorkstation", "service", "kdeconnect")]
 ssh = rows[("FedoraWorkstation", "service", "ssh")]
