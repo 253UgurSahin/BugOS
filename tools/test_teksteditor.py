@@ -939,6 +939,44 @@ for _side in (w4.vergelijker, w4.vergelijker.links, w4.vergelijker.rechts):
           f"undo and redo do work there, wherever the focus is ({type(_side).__name__}: {_undone!r}, {_b4.tekst()!r})")
 w4.stop_vergelijken()
 klopt(_changing(_b4) == list(_editing) and any("dupliceren" in x[0] for x in w4.opdrachten()), "after comparing they are back")
+
+# B440: a file you open, a new tab, or the compared tab that goes away: the compare view does not stay over the text.
+_b4.setPlainText(_start)
+_b4.document().setModified(False)
+(proj / "derde.txt").write_text("het derde bestand\n")
+
+
+def _text_in_front(tab) -> bool:
+    return (w4.stapel.currentWidget() is tab and tab.isVisible() and w4.tabs.isVisible() and tab.hasFocus()
+            and not w4.vergelijker.isVisible() and not w4.vergelijk_naam.isVisible() and w4.vergelijker.blad is None)
+
+
+w4.vergelijk(proj / "oud.txt")
+w4.tweede_start([str(proj / "derde.txt")])                          # a double click on another file in Files
+_third = w4.stapel.currentWidget()
+klopt(_third.naam() == "derde.txt" and _text_in_front(_third), "while comparing, a file from Files: its text is on screen")
+w4.tabs.setCurrentIndex(w4.bladen().index(_b4))
+w4.vergelijk(proj / "oud.txt")
+w4.tweede_start([str(_b4.pad)])
+klopt(_text_in_front(_b4), "the file that is being compared, opened from Files: its text too")
+w4.vergelijk(proj / "oud.txt")
+w4._palet_gekozen(_b4)
+klopt(_text_in_front(_b4), "chosen with Go to file: also")
+w4.vergelijk(proj / "oud.txt")
+_new = w4.nieuw()
+klopt(_text_in_front(_new), "a new tab: also")
+w4.sluit_blad(_new)
+w4.tabs.setCurrentIndex(w4.bladen().index(_b4))
+w4.vergelijk(proj / "oud.txt")
+_open = w4.bladen()
+QTest.keyClick(ed.QApplication.focusWidget(), _K.Key_W, _ctrl)
+klopt(w4.bladen() == _open and _text_in_front(_b4), "Ctrl+W closes the tab you see: the one of the comparison")
+w4.tabs.setCurrentIndex(w4.bladen().index(_third))
+w4.vergelijk(proj / "oud.txt")
+w4.sluit_blad(_third)
+w4.vergelijker.neem_over(0)
+klopt(_third not in w4.bladen() and _text_in_front(w4.blad()), "the compared tab goes away: the comparison stops")
+w4.tabs.setCurrentIndex(w4.bladen().index(_b4))
 for b in w4.bladen():
     b.document().setModified(False)
 w4.close()

@@ -1571,8 +1571,7 @@ class Teksteditor(QWidget):
                                            ("Ctrl+P",))
         self._actie(bestand, "map", t("Tonen in Bestanden", "Show in Files"), self.toon_in_bestanden)
         bestand.addSeparator()
-        self._actie(bestand, "kruis", t("Tabblad sluiten", "Close tab"), lambda: self.sluit_tab(self.tabs.currentIndex()),
-                    ("Ctrl+W", "Ctrl+F4"))
+        self._actie(bestand, "kruis", t("Tabblad sluiten", "Close tab"), self.close_shown_tab, ("Ctrl+W", "Ctrl+F4"))
         self._actie(bestand, None, t("Venster sluiten", "Close window"), self.close, ("Ctrl+Shift+W",))
         self._actie(bestand, None, t("Afsluiten", "Exit"), lambda: keeper().quit_all())
 
@@ -1914,6 +1913,8 @@ class Teksteditor(QWidget):
         if not isinstance(blad, Blad):
             return
         self.stapel.setCurrentWidget(blad)
+        if blad is not self.vergelijker.blad:
+            self.stop_vergelijken()                # (its view would stay over this tab)
         self._titel_bij()
         self._status_bij(blad)
         self._banner_bij()
@@ -1996,7 +1997,7 @@ class Teksteditor(QWidget):
     def open_bestand(self, pad: Path, melden: bool = True) -> Blad | None:
         al = self._al_open(pad)
         if al is not None:
-            self.tabs.setCurrentIndex(self.bladen().index(al))
+            self.show_tab(al)
             return al
         if not pad.exists():
             if not pad.parent.is_dir():
@@ -2239,6 +2240,8 @@ class Teksteditor(QWidget):
             self.wachter.removePath(str(pad))
 
     def _weg(self, blad: Blad) -> None:
+        if blad is self.vergelijker.blad:
+            self.stop_vergelijken()
         i = self.bladen().index(blad)
         if not any(b is not blad and b.pad == blad.pad for b in self.bladen()):
             self._vergeet(blad.pad)
@@ -2261,6 +2264,18 @@ class Teksteditor(QWidget):
     def sluit_tab(self, i: int) -> None:
         if 0 <= i < self.tabs.count():
             self.sluit_blad(self.tabs.tabData(i))
+
+    def close_shown_tab(self) -> None:
+        """Ctrl+W: the tab you see. While comparing that is the one of the comparison; the file stays open behind it."""
+        if self.inhoud.currentWidget() is self.vergelijker:
+            self.stop_vergelijken()
+        else:
+            self.sluit_tab(self.tabs.currentIndex())
+
+    def show_tab(self, blad: Blad) -> None:
+        """This tab in front, with its text (not behind the compare view)."""
+        self.tabs.setCurrentIndex(self.bladen().index(blad))
+        self.stop_vergelijken()
 
     def closeEvent(self, e) -> None:  # noqa: N802
         """Closing the window never asks (like Notepad): every tab, saved or not, is kept in the session and comes
@@ -2929,7 +2944,7 @@ class Teksteditor(QWidget):
 
     def _palet_gekozen(self, waarde) -> None:
         if isinstance(waarde, Blad) and waarde in self.bladen():
-            self.tabs.setCurrentIndex(self.bladen().index(waarde))
+            self.show_tab(waarde)
         elif isinstance(waarde, Path):
             self.open_bestand(waarde)
         elif callable(waarde):
