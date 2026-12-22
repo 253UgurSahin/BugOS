@@ -18,7 +18,7 @@ import bugos_config as bi
 import bugos_report as report
 import bugos_troubleshoot as ts
 from bugos_settings_onderdelen import Blad, op_achtergrond, schuifje, run_dialog
-from bugos_ui import Groep, Knop, Rij, label, leeg_groep, lijn_icoon, px, sectie, start, t
+from bugos_ui import Groep, Knop, Rij, label, leeg_groep, lijn_icoon, px, sectie, start, t, vraag_ja
 from PySide6.QtCore import QSize, QTimer
 from PySide6.QtWidgets import QApplication, QBoxLayout, QDialog, QHBoxLayout, QLayout, QVBoxLayout, QWidget
 
@@ -149,6 +149,7 @@ class TroubleshootPage(Blad):
         self.laatste: list[ts.Uitslag] = []
         self.bezig = False
         self.fixes = 0                   # fixes running now (no new check meanwhile)
+        self.missed = False              # a check that was left out for that
         self.report_busy = False
         self.knoppen: dict[str, list] = {}
 
@@ -184,8 +185,9 @@ class TroubleshootPage(Blad):
 
     def ververs(self) -> None:
         if self.bezig or self.fixes:
+            self.missed = self.fixes > 0
             return
-        self.bezig = True
+        self.bezig, self.missed = True, False
         self.opnieuw.setEnabled(False)
         self.status_row.titel.setText(t("Controleren…", "Checking…"))
         self.status_row.zet_icoon("handig")
@@ -239,16 +241,30 @@ class TroubleshootPage(Blad):
 
     def repareer(self, knop: Knop, fix, instelling: str = "") -> None:
         """Run a fix in the background ('Working…'), say what it did, then check again. A fix that belongs to another
-        page opens that page in this window."""
+        page opens that page in this window; one that has to ask first gives a Question."""
         if instelling and self.open_instelling(instelling):
             return
         if bi.VOORBEELD:
             return
+        tekst = knop.text()
         knop.setEnabled(False)
         knop.setText(t("Bezig…", "Working…"))
         self.fixes += 1
 
+        def ask(question: ts.Question) -> None:
+            yes = vraag_ja(self, question.title, question.text, question.yes, enter_is_nee=True)
+            self.fixes -= 1              # until here: no new rows while you read the question
+            knop.setText(tekst)
+            knop.setEnabled(True)
+            if yes:
+                self.repareer(knop, question.run)
+            elif self.missed:
+                self.ververs()
+
         def klaar(uitkomst) -> None:
+            if isinstance(uitkomst, ts.Question):
+                ask(uitkomst)
+                return
             self.fixes -= 1
             if isinstance(uitkomst, ts.FixFailed) and uitkomst:
                 self.melding.toon(str(uitkomst), "fout")   # what went wrong is already in the journal

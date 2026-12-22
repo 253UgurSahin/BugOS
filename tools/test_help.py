@@ -420,6 +420,64 @@ klopt("49 GB vrij" in u13.tekst and bugos_drives.mooie_maat(49_300_000_000) == "
 klopt(u13b.stand == ts.LET_OP and [a[1] for a in u13b.acties] == [ts.free_up_space],
       f"storage: low on space offers Free up space ({u13b.acties})")
 ts.shutil.disk_usage = _oud_du
+# B287: Free up space asks first, with what goes for good; it counts only what is really gone, and says so when not
+# everything went. A drive that is open in a folder in the Trash (rclone, a NAS) is never emptied with it (B119).
+import bugos_files_acties as fa  # noqa: E402
+
+_trash = TMP / ".local/share/Trash"
+(_trash / "info").mkdir(parents=True)
+(_trash / "files").mkdir()
+
+
+def _trashed(name: str, days: float, size: int, folder: bool = False) -> Path:
+    item = _trash / "files" / name
+    if folder:
+        item.mkdir()
+    (item / "one.bin" if folder else item).write_bytes(b"x" * size)
+    (_trash / "info" / f"{name}.trashinfo").write_text(
+        f"[Trash Info]\nPath=/home/me/{name}\nDeletionDate={time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(time.time() - days * 86400))}\n")
+    return item
+
+
+nep({})
+_no_old = ts.free_up_space()
+_wedding, _stuck, _drive = (_trashed("Wedding", 45, 300_000, True), _trashed("stuck", 40, 5_000_000, True),
+                            _trashed("with a drive", 40, 7_000_000, True))
+_letter, _fresh = _trashed("letter.odt", 31, 100_000), _trashed("yesterday.odt", 1, 9_000)
+_ask = ts.free_up_space()
+klopt((_no_old.title, _no_old.text) == ("Free up space?", "This deletes unused app parts and temporary files.")
+      and (_ask.title, _ask.text, _ask.yes) == ("Free up space?", "This deletes unused app parts, temporary files, and files "
+                                                "that have been in the Trash for more than 30 days (12 MB).", "Free up space")
+      and _wedding.exists() and not gedaan,
+      f"B287 storage: first a question that names what goes, with its size; nothing is gone yet ({_ask}; {_no_old})")
+_delete_tree, _places = fa.delete_tree, fa.open_places
+fa.open_places = lambda: [os.path.realpath(_drive)]
+
+
+def _delete(folder: Path, places=None) -> None:
+    if folder.name == "stuck":
+        raise PermissionError(13, "Permission denied", str(folder))
+    _delete_tree(folder, places)
+
+
+fa.delete_tree = _delete
+ts.shutil.disk_usage = lambda p: namedtuple("du", "total used free")(120 * 1000**3, 0, 5 * 1000**3)   # only what we count
+_said = _ask.run()
+fa.delete_tree, fa.open_places = _delete_tree, _places
+klopt(not _wedding.exists() and not _letter.exists() and not (_trash / "info/letter.odt.trashinfo").exists()
+      and _fresh.exists() and _stuck.exists() and (_drive / "one.bin").exists()
+      and (_trash / "info/stuck.trashinfo").exists(),
+      "B287 storage: what was in the Trash for more than 30 days is gone; not what is newer, nor a folder with an open drive")
+klopt(isinstance(_said, ts.FixFailed) and _said == "Freed 400 kB. Some files in the Trash couldn't be deleted.",
+      f"B287 storage: only what is really gone is counted, and what stayed is told ({_said!r})")
+for _x in ("stuck", "with a drive"):
+    ts.shutil.rmtree(_trash / "files" / _x)
+    (_trash / "info" / f"{_x}.trashinfo").unlink()
+_trashed("old.odt", 60, 20_000)
+_said = ts.free_up_space().run()
+klopt(not isinstance(_said, ts.FixFailed) and _said == "Freed 20 kB", f"B287 storage: everything went: 'Freed 20 kB' ({_said!r})")
+ts.shutil.disk_usage = _oud_du
+echt()
 _bron = (PY / "bugos_troubleshoot.py").read_text()
 klopt('start("bugos-files"' in _bron, "U291 storage: 'Show what takes up space' opens BugOS Files (not Dolphin)")
 klopt('start("bugos-settings", "wifi")' in (ROOT / "system_files/usr/bin/bugos-welcome").read_text()
@@ -678,6 +736,24 @@ wacht(lambda: not page.bezig)
 eerste_knop().click()
 klopt(wacht(lambda: page.melding.isVisible() and page.melding.tekst.text() == "Freed 3 GB")
       and page.melding.property("soort") == "goed", "page: a fix that worked: its sentence in the success style")
+wacht(lambda: not page.bezig and not page.fixes, 5)
+# B287: a fix that asks first: No runs nothing and gives the button back, Yes runs it.
+page.melding.hide()
+_asked, _answer, _run = [], [False], []
+st.vraag_ja = lambda _parent, *a, **kw: (_asked.append((*a, kw)), _answer[0])[1]
+ts.CONTROLES = [lambda: ts.Uitslag("Storage", ts.LET_OP, "Low on space", acties=[("Free up space", lambda: ts.Question(
+    "Free up space?", "What goes.", "Free up space", lambda: _run.append(1) or "Freed 3 GB"))])]
+page.ververs()
+wacht(lambda: not page.bezig)
+eerste_knop().click()
+wacht(lambda: _asked and not page.fixes, 5)
+klopt(_asked == [("Free up space?", "What goes.", "Free up space", {"enter_is_nee": True})] and not _run
+      and eerste_knop().isEnabled() and eerste_knop().text() == "Free up space" and page.melding.isHidden(),
+      f"B287 page: it asks (Enter is Cancel); Cancel does nothing, and the button is back ({_asked}, {_run})")
+_answer[0] = True
+eerste_knop().click()
+klopt(wacht(lambda: page.melding.isVisible() and page.melding.tekst.text() == "Freed 3 GB") and _run == [1],
+      f"B287 page: yes runs it, once ({_run})")
 wacht(lambda: not page.bezig and not page.fixes, 5)
 echt()
 

@@ -69,10 +69,21 @@ class FixFailed(str):
 
 
 @dataclass
+class Question:
+    """What a fix returns when it has to ask first: the page asks (the button is `yes`), and then runs `run`."""
+
+    title: str
+    text: str
+    yes: str
+    run: Callable[[], object]
+
+
+@dataclass
 class Uitslag:
     """One troubleshooter's result. tekst: the short state ("Muted"). repareer/repareer_tekst: the one fix. acties:
     more actions [(label, callable)]. instelling: a Settings page key (with ':<arg>') the fix opens inside Settings.
-    A fix may return a short sentence for a toast ("Freed 3.2 GB"), or a FixFailed one when it did not work."""
+    A fix may return a short sentence for a toast ("Freed 3.2 GB"), a FixFailed one when it did not work, or a
+    Question."""
 
     naam: str
     stand: str
@@ -502,11 +513,18 @@ def _map_grootte(pad: Path) -> int:
     return totaal
 
 
-def empty_old_trash(dagen: int = 30, nu: float | None = None) -> tuple[int, int]:
-    """Delete what has been in the Trash longer than `dagen` days (its .trashinfo DeletionDate). (items, bytes)."""
+def _size(item: Path) -> int:
+    """What a file or folder takes; 0 when it is not there."""
+    if item.is_dir() and not item.is_symlink():
+        return _map_grootte(item)
+    return item.lstat().st_size if os.path.lexists(item) else 0
+
+
+def old_trash(dagen: int = 30, nu: float | None = None) -> list[tuple[Path, Path]]:
+    """(the item, its .trashinfo) of what has been in the Trash longer than `dagen` days (by its DeletionDate)."""
     nu = time.time() if nu is None else nu
     bak = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "Trash"
-    items = grootte = 0
+    uit = []
     for info in sorted((bak / "info").glob("*.trashinfo")):
         try:
             datum = next((r.split("=", 1)[1].strip() for r in info.read_text(errors="replace").splitlines()
@@ -514,36 +532,62 @@ def empty_old_trash(dagen: int = 30, nu: float | None = None) -> tuple[int, int]
             wanneer = time.mktime(time.strptime(datum[:19], "%Y-%m-%dT%H:%M:%S"))
         except (OSError, ValueError, StopIteration):
             continue
-        if nu - wanneer < dagen * 86400:
-            continue
-        doel = bak / "files" / info.name[: -len(".trashinfo")]
+        if nu - wanneer >= dagen * 86400:
+            uit.append((bak / "files" / info.name[: -len(".trashinfo")], info))
+    return uit
+
+
+def empty_old_trash() -> tuple[int, int, int]:
+    """Delete old_trash() for good, as Files does it (never what is on a drive that is open in a folder). (items gone,
+    bytes that are really gone, items that could not be deleted)."""
+    from bugos_files_acties import delete_tree, open_places
+    items = freed = failed = 0
+    places = open_places()
+    for item, info in old_trash():
+        size = _size(item)
         try:
-            if doel.is_dir() and not doel.is_symlink():
-                grootte += _map_grootte(doel)
-                shutil.rmtree(doel)
-            elif doel.exists() or doel.is_symlink():
-                grootte += doel.lstat().st_size
-                doel.unlink()
-            info.unlink()
+            if item.is_dir() and not item.is_symlink():
+                delete_tree(item, places)
+            else:
+                item.unlink(missing_ok=True)
+            info.unlink(missing_ok=True)
             items += 1
         except OSError as e:
+            failed += 1
             log(f"storage: could not delete a trash item: {e}", warning=True)
-    return items, grootte
+        freed += max(0, size - _size(item))
+    return items, freed, failed
 
 
-def free_up_space() -> str:
-    """Free up space: Trash items older than 30 days, unused Flatpak runtimes (yours, and the system's through
-    flatpak's own polkit), the thumbnail cache. Returns 'Freed 3.2 GB'."""
+def free_up_space() -> Question:
+    """Free up space: first the question, because what is in the Trash goes for good."""
+    from bugos_drives import mooie_maat
+    old = [item for item, _info in old_trash()]
+    if old:
+        text = t("Dit verwijdert ongebruikte app-onderdelen, tijdelijke bestanden en bestanden die langer dan 30 dagen in "
+                 "de prullenbak liggen ({}).",
+                 "This deletes unused app parts, temporary files, and files that have been in the Trash for more than "
+                 "30 days ({}).").format(mooie_maat(sum(_size(item) for item in old)))
+    else:
+        text = t("Dit verwijdert ongebruikte app-onderdelen en tijdelijke bestanden.",
+                 "This deletes unused app parts and temporary files.")
+    return Question(t("Ruimte vrijmaken?", "Free up space?"), text, t("Ruimte vrijmaken", "Free up space"), _free_up)
+
+
+def _free_up() -> str:
+    """Trash items older than 30 days, unused Flatpak runtimes (yours, and the system's through flatpak's own polkit),
+    the thumbnail cache. Returns 'Freed 3.2 GB'."""
     from bugos_drives import mooie_maat
     try:
         voor = shutil.disk_usage(str(Path.home())).free
     except OSError:
         voor = 0
-    items, bak = empty_old_trash()
+    items, bak, failed = empty_old_trash()
     duimnagels = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "thumbnails"
-    duim = _map_grootte(duimnagels) if duimnagels.is_dir() else 0
+    duim = _size(duimnagels)
     if duim:
         shutil.rmtree(duimnagels, ignore_errors=True)
+        duim -= _size(duimnagels)
     flatpak = []
     if bestaat("flatpak"):
         for waar in ("--user", "--system"):
@@ -554,9 +598,13 @@ def free_up_space() -> str:
     except OSError:
         na = voor
     vrij = max(0, na - voor, bak + duim)
-    log(f"storage: freed {vrij} bytes (trash: {items} items, {bak} bytes; thumbnails {duim} bytes; "
-        f"flatpak unused: {'; '.join(flatpak)})")
-    return t("{} vrijgemaakt", "Freed {}").format(mooie_maat(vrij))
+    log(f"storage: freed {vrij} bytes (trash: {items} items, {bak} bytes, {failed} not deleted; "
+        f"thumbnails {duim} bytes; flatpak unused: {'; '.join(flatpak)})")
+    gelukt = t("{} vrijgemaakt", "Freed {}").format(mooie_maat(vrij))
+    if failed:
+        rest = t("Niet alles in de prullenbak kon worden verwijderd.", "Some files in the Trash couldn't be deleted.")
+        return FixFailed(f"{gelukt}. {rest}" if vrij else rest)
+    return gelukt
 
 
 # ---------------------------------------------------------------------------------------------- updates ---
