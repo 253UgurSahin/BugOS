@@ -91,7 +91,7 @@ BEWUST = {
     "bugos_files_tegels.py": ({"#8A8F9A"}, "file-type colour"),
     "bugos_kiezer_onderdelen.py": ({"#8A8F9A"}, "file-type colour"),
     "bugos_files_plekken.py": ({"#14965A", "#D3263A"}, "the colour of a drive that is healthy or failing"),
-    "bugos_pdf_edit.py": ({"#111111", "#1B2A5E", "#3A3000", "#D9B526", "#FFF1A8"},
+    "bugos_pdf_edit.py": ({"#1B2A5E", "#3A3000", "#D9B526", "#FFF1A8"},
                           "ink and sticky notes on the PDF page itself"),
     "bugos_settings_taakbalk.py": ({"#141518", "#2B1F26"}, "the little picture of the taskbar"),
     "bugos_tasks_kit.py": ({"#14995A", "#2C8FC4", "#57B6E0", "#6E63E6", "#8E86F0", "#C98A12"},

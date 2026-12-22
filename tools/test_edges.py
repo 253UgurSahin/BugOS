@@ -296,8 +296,12 @@ with tempfile.TemporaryDirectory() as _d:
 _dbus_test = (ROOT / "tools" / "test_shell_dbus.sh").read_text(encoding="utf-8")
 _on_own_bus = re.findall(r"^ *(?:\w+=\w+ )*dbus-run-session -- (?:bash -c '\n(?:.*\n)*? *'|[^\n']*?)( \|\| exit 1)?\n(.*)",
                          _dbus_test, re.M)
-_result_lost = [n for n, (stops, after) in enumerate(_on_own_bus, 1)
-                if not stops and after.strip() != '[ "${PIPESTATUS[0]}" -eq 0 ] || exit 1']
+# (a block in the background, "& NAME=$!", is asked for its result further on, with 'wait "$NAME"; result=$?')
+_asked = {n for n, r in re.findall(r'wait "\$(\w+)"; (\w+)=\$\?', _dbus_test) if f'"${r}" -eq 0 ] || exit 1' in _dbus_test}
+_background = [m[1] if m else "" for m in (re.search(r"& (\w+)=\$!$", b) for b in
+               re.findall(r"^ *(?:\w+=\w+ )*dbus-run-session -- .*$", _dbus_test, re.M))]
+_result_lost = [n for n, ((stops, after), name) in enumerate(zip(_on_own_bus, _background), 1)
+                if not stops and name not in _asked and after.strip() != '[ "${PIPESTATUS[0]}" -eq 0 ] || exit 1']
 klopt(len(_on_own_bus) == len(re.findall(r"^[^#\n]*dbus-run-session -- ", _dbus_test, re.M)) >= 6 and not _result_lost,
       f"B394: test_shell_dbus.sh stops at a failure in each of its {len(_on_own_bus)} blocks on a bus of their own"
       + (f"; not in block {_result_lost}" if _result_lost else ""))

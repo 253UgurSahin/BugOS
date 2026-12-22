@@ -1293,8 +1293,10 @@ w.resize(1180, 800)
 w.show()
 _sleutels = {w.lijst.sleutel(i): i for i in range(w.lijst.count())}
 w.lijst.setCurrentRow(_sleutels["_android"])
-wacht(lambda: False, 0.2)
 beheer = w.android()
+# (the page fills itself in the background: wait for the cards, not for a fixed time, a busy computer takes longer)
+wacht(lambda: beheer.rijen and any(b.text() == "Android klaarzetten" and b.isVisibleTo(w)
+                                   for k in w.lokaal_kaarten for b in k.findChildren(winkel.Knop)), 20)
 
 
 def knoppen() -> list[str]:

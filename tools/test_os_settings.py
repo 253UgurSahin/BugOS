@@ -640,7 +640,7 @@ _setters = [(bi.zet_niet_storen, True), (bi.zet_stil_bij_games, False), (bi.zet_
             (bi.zet_aanuit_knop, bi.KNOP_UIT), (bi.zet_deksel, bi.KNOP_NIETS), (bi.zet_slot_na, 5), (bi.zet_slot_na, 0),
             (bi.zet_slot_na_slapen, False), (bi.zet_dubbelklik, False), (bi.zet_grote_tekst, True), (bi.zet_grote_aanwijzer, True),
             (bi.zet_schud_aanwijzer, False), (bi.zet_toetshulp, "plaktoetsen", True), (bi.zet_animaties, False),
-            (bi.zet_aanwijzer_kleur, "wit"), (bi.zet_kleurfilter, "grijs"), (bi.zet_flits, True), (bi.zet_schermtoetsenbord, True),
+            (bi.zet_aanwijzer_kleur, "wit"), (bi.zet_kleurfilter, "grijs"), (bi.zet_flits, True), (bi.zet_schermtoetsenbord, "always"),
             (bi.zet_onthoud_recent, False), (_mt.set_snap_windows, False), (_mt.set_snap_assist, False)]
 _answers = {f"{f.__name__}{tuple(a)}": [_kde(f, *a, disk=d)[0] for d in ("works", "full", "locked")] for f, *a in _setters}
 _wrong = {k: v for k, v in _answers.items() if v != [True, False, False]}
