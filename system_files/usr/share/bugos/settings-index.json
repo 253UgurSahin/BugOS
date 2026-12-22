@@ -5,241 +5,281 @@
    "title": {
     "en": "Wi-Fi and internet",
     "nl": "Wifi en internet"
-   }
+   },
+   "keywords": "wifi wlan internet netwerk draadloos wachtwoord kabel ethernet verbinding wifi wi-fi wlan internet network wireless password cable ethernet connection"
   },
   "bluetooth": {
    "title": {
     "en": "Bluetooth",
     "nl": "Bluetooth"
-   }
+   },
+   "keywords": "bluetooth koptelefoon oortjes muis toetsenbord telefoon koppelen draadloos bluetooth headphones earbuds mouse keyboard phone pair pairing wireless batterij accu andere apparaten headset controller gamepad battery of mouse headset controller other devices"
   },
   "telefoon": {
    "title": {
     "en": "Mobile devices",
     "nl": "Mobiele apparaten"
-   }
+   },
+   "keywords": "phone link telefoon telefoonkoppeling mobiel mobile devices android iphone kde connect kdeconnect koppelen pair meldingen notifications sms klembord clipboard bestanden files batterij battery afstandsbediening remote presenter bellen ring find my phone"
   },
   "printers": {
    "title": {
     "en": "Printers and scanning",
     "nl": "Printers en scannen"
-   }
+   },
+   "keywords": "printer printen afdrukken scanner scanners scannen wachtrij testpagina inkt papier printers printing print scanner scanners scanning scan skanpage queue test page ink paper"
   },
   "geluid": {
    "title": {
     "en": "Sound",
     "nl": "Geluid"
-   }
+   },
+   "keywords": "geluid volume luidspreker speaker koptelefoon hdmi tv stil dempen microfoon sound audio volume speaker speakers headphones hdmi tv mute silent microphone mic"
   },
   "scherm": {
    "title": {
     "en": "Display",
     "nl": "Scherm"
-   }
+   },
+   "keywords": "scherm beeldscherm monitor helderheid nachtlicht nachtlampje groot groter klein schaal tekst resolutie verversing hz draaien kantelen staand tweede scherm tv beamer projector uitbreiden dupliceren hoofdscherm hdr sdr helderheid vrr adaptieve synchronisatie freesync g-sync gsync variabele verversing oled display screen monitor brightness night light night color blue light size bigger smaller scale scaling text resolution refresh rate rotate rotation portrait second screen tv projector extend duplicate mirror main screen high dynamic range sdr brightness vrr variable refresh rate adaptive sync freesync g-sync gsync oled"
   },
   "energie": {
    "title": {
     "en": "Power",
     "nl": "Energie"
-   }
+   },
+   "keywords": "energie batterij accu stroom zuinig snel prestaties slaapstand opladen energiestand batterijconditie laadlimiet power battery energy saver performance sleep suspend charging lid screen off power mode efficiency battery health charge limit"
   },
   "battery-usage": {
    "title": {
     "en": "Battery usage",
     "nl": "Batterijgebruik"
-   }
+   },
+   "keywords": "batterijgebruik batterij accu gebruik per app verbruik leeg energie apps welke app trekt battery usage battery use per app drain power consumption apps estimated"
   },
   "uiterlijk": {
    "title": {
     "en": "Appearance",
     "nl": "Uiterlijk"
-   }
+   },
+   "keywords": "uiterlijk licht donker thema kleur achtergrond bureaublad foto wallpaper taakbalk startmenu snelmenu alle apps onlangs gebruikt all apps recently used appearance light dark theme dark mode color colour background desktop wallpaper picture taskbar start menu quick menu"
   },
   "taakbalk": {
    "title": {
     "en": "Taskbar",
     "nl": "Taakbalk"
-   }
+   },
+   "keywords": "taakbalk balk zwevend vast dock verbergen klok seconden zoeken startmenu snelmenu vastzetten alle apps onlangs gebruikt lijst raster taskbar bar floating fixed dock auto hide clock seconds search start menu quick menu pin panel all apps recently used recent list grid"
   },
   "meldingen": {
    "title": {
     "en": "Notifications",
     "nl": "Meldingen"
-   }
+   },
+   "keywords": "meldingen notificaties berichtjes pop-up popup niet storen stil geluid games films prioriteit gesprekken bellen herinneringen discord notifications notification popups do not disturb dnd quiet silent sounds games movies priority calls reminders"
   },
   "muis": {
    "title": {
     "en": "Mouse and touchpad",
     "nl": "Muis en touchpad"
-   }
+   },
+   "keywords": "dubbelklikken dubbelklik muis touchpad aanwijzer cursor snelheid linkshandig scrollen scrollrichting tikken klikken dubbelklik mouse touchpad trackpad pointer cursor speed left-handed left handed scrolling scroll direction natural scrolling tap click double click gaming mouse gamingmuis dpi cpi polling rate report rate hz knoppen buttons profiel profile macro batterij battery logitech razer steelseries g hub synapse piper"
   },
   "toetsenbord": {
    "title": {
     "en": "Keyboard",
     "nl": "Toetsenbord"
-   }
+   },
+   "keywords": "toetsenbord toets toetsen ingedrukt houden herhalen herhaling vertraging snelheid typen numlock num lock cijferblok cijfers sneltoetsen sneltoets windows-toets win toetscombinatie keyboard key keys hold repeat repeat delay repeat rate typing numlock number pad shortcuts shortcut hotkeys windows key"
   },
   "shortcuts": {
    "title": {
     "en": "Keyboard shortcuts",
     "nl": "Sneltoetsen"
-   }
+   },
+   "keywords": "sneltoets sneltoetsen toetscombinatie toetscombinaties sneltoets veranderen sneltoets wijzigen standaard terugzetten windows-toets win keyboard shortcuts shortcut hotkey hotkeys key combination change shortcut reset shortcut global shortcuts windows key kglobalaccel kcm_keys"
   },
   "controllers": {
    "title": {
     "en": "Controllers",
     "nl": "Controllers"
-   }
+   },
+   "keywords": "controller controllers gamepad game controller joystick xbox playstation dualsense dualshock switch pro joy-con 8bitdo steam controller testen test knoppen sticks trillen vibration rumble force feedback batterij battery overlay guide home knop game bar koppelen pair bluetooth"
   },
   "headset": {
    "title": {
     "en": "Headset",
     "nl": "Headset"
-   }
+   },
+   "keywords": "headset koptelefoon hoofdtelefoon gaming headset sidetone meeluisteren eigen stem batterij accu chatmix chat mix game equalizer eq voorinstelling preset verlichting lampjes leds lights automatisch uit auto off slaap headsetcontrol steelseries arctis logitech corsair hyperx razer"
   },
   "lighting": {
    "title": {
     "en": "Lighting",
     "nl": "Verlichting"
-   }
+   },
+   "keywords": "verlichting rgb led leds lampjes licht kleur kleuren effect ademen regenboog spectrum helderheid toetsenbord muis dynamic lighting dynamische verlichting openrgb lighting colour color brightness breathing rainbow accent corsair razer logitech steelseries asus aura mystic light"
   },
   "zien": {
    "title": {
     "en": "Accessibility",
     "nl": "Toegankelijkheid"
-   }
+   },
+   "keywords": "lettergrootte tekstgrootte vergroten zien ogen bril slecht groot grote letters tekst lettertype muisaanwijzer cursor vergrootglas inzoomen zoom toegankelijkheid plaktoetsen langzame toetsen stuitertoetsen schermlezer voorlezen animaties beweging kleurenblind kleurfilter grijs omkeren mono geluid flitsen ondertiteling schermtoetsenbord muistoetsen easier to see accessibility eyes vision big large text letters font size mouse pointer cursor magnifier zoom sticky keys slow keys bounce keys filter keys screen reader narrator read aloud orca animations reduce motion visual effects colour color filters colorblind grayscale invert mono audio flash live captions subtitles on-screen keyboard mouse keys hearing interaction"
   },
   "contrast": {
    "title": {
     "en": "Contrast themes",
     "nl": "Contrastthema's"
-   }
+   },
+   "keywords": "contrast hoog contrast contrastthema kleurenschema water woestijn schemer nachthemel slechtziend high contrast contrast themes colour scheme color aquatic desert dusk night sky low vision"
   },
   "tijd": {
    "title": {
     "en": "Time and language",
     "nl": "Tijd en taal"
-   }
+   },
+   "keywords": "tijd klok datum tijdzone zomertijd wintertijd taal nederlands engels language land time clock date time zone timezone daylight saving language english dutch region notatie datum tijd 12 24 uur am pm eerste dag week maandag zondag regio land formaat format region country first day week monday sunday keyboard toetsenbord toetsenbordindeling indeling azerty qwerty qwertz layout keyboard layout accenten accents"
   },
   "inloggen": {
    "title": {
     "en": "Login and password",
     "nl": "Inloggen en wachtwoord"
-   }
+   },
+   "keywords": "inloggen aanmelden wachtwoord account gebruiker naam beheerder op slot vergrendelen automatisch inloggen zonder wachtwoord login log in sign in password account user name administrator admin lock screen lock automatic login mensen persoon toevoegen verwijderen kind kinderen gezin gast foto profielfoto plaatje people person add remove family guest picture photo avatar account type standard vingerafdruk vinger aanmeldopties fingerprint finger reader sign-in options windows hello touch id"
   },
   "family": {
    "title": {
     "en": "Family",
     "nl": "Gezin"
-   }
+   },
+   "keywords": "gezin kind kinderen ouderlijk toezicht schermtijd tijdslimiet speeltijd bedtijd uren inloggen filter webfilter inhoudsfilter dns veilig volwassen blokkeren family child children kids parental controls screen time time limit bedtime hours family safety content filter web filter safe dns adult block cloudflare adguard cleanbrowsing"
   },
   "privacy": {
    "title": {
     "en": "Privacy and security",
     "nl": "Privacy en beveiliging"
-   }
+   },
+   "keywords": "privacy beveiliging veiligheid geschiedenis recent recente bestanden onthouden wissen vergeten klembord kopiëren plakken windows-toets v firewall beveiligen verbindingen poorten telemetrie diagnostische gegevens versleuteling apparaatversleuteling secure boot beveiligd opstarten connectiviteit internetcontrole ondertekend privacy security history recent files remember clear forget clipboard copy paste firewall ports telemetry diagnostics diagnostic data encryption device encryption bitlocker luks secure boot connectivity connectivity check captive portal signed updates connections"
   },
   "privacydetails": {
    "title": {
     "en": "Privacy details",
     "nl": "Privacydetails"
-   }
+   },
+   "keywords": "privacydetails verbindingen servers telemetrie wat stuurt bugos netwerkverkeer privacy details connections servers hosts telemetry what does bugos send network traffic"
   },
   "app-permissions": {
    "title": {
     "en": "App permissions",
     "nl": "App-machtigingen"
-   }
+   },
+   "keywords": "app-machtigingen machtigingen toestemming camera webcam microfoon locatie meldingen achtergrond schermafbeelding bestanden flatpak sandbox privacy app permissions permission access camera webcam microphone mic location notifications background apps screenshots screen capture files home folder flatpak sandbox portal privacy"
   },
   "firewall": {
    "title": {
     "en": "Firewall",
     "nl": "Firewall"
-   }
+   },
+   "keywords": "firewall firewalld zone poorten poort inkomend binnenkomend verbindingen toestaan blokkeren luisteren standaardinstellingen herstellen regels netwerkprofiel firewall firewalld zone ports port incoming connections allow block listening apps restore defaults rules network profile allow an app through firewall"
   },
   "mijnapps": {
    "title": {
     "en": "My apps",
     "nl": "Mijn apps"
-   }
+   },
+   "keywords": "apps app programma's programma geïnstalleerd geinstalleerd verwijderen weghalen deïnstalleren installeren winkel mijn apps firefox steam installed apps programs remove uninstall delete store my apps android apk waydroid fdroid appimage windows wine exe office microsoft 365"
   },
   "programmas": {
    "title": {
     "en": "Default apps",
     "nl": "Standaard-apps"
-   }
+   },
+   "keywords": "standaardapps standaardprogramma standaard programma app browser internet e-mail mail foto's muziek video pdf openen met bestandstype default programs apps applications browser web email mail photos music video pdf open with file type"
   },
   "windows-apps": {
    "title": {
     "en": "Windows apps",
     "nl": "Windows-apps"
-   }
+   },
+   "keywords": "windows apps virtual machine virtuele machine vm kvm qemu libvirt winapps winboat remoteapp rdp remote desktop office microsoft 365 word excel adobe photoshop autocad iso schijfkopie disc image windows 11 windows 10 parallels hyper-v"
   },
   "spelen": {
    "title": {
     "en": "Gaming and coding",
     "nl": "Gamen en programmeren"
-   }
+   },
+   "keywords": "game spel spelen gamen modus fps fps-teller steam ontwikkelaar ontwikkelaarsmodus programmeren code vs code containers lichte stand oude computer traag snel game mode gaming games fps counter developer developer mode coding programming vscode containers docker podman distrobox light mode old computer slow fast hdr proton wayland anti-cheat anticheat easy anti-cheat battleye secure boot tpm iommu lockdown fortnite valsspelen cheat gamescope fsr opschalen upscaling launch options startopties big picture bellen gesprek calls discord nachtlicht night light updates pauzeren pause performance overlay prestatie-overlay overlay mangohud frametime frame time cpu gpu temperatuur temperature framerate automatisch per game profiel recente games automatic per game profile recent games"
   },
   "console-mode": {
    "title": {
     "en": "Console mode",
     "nl": "Consolemodus"
-   }
+   },
+   "keywords": "console mode console consolemodus gamescope steam gamepadui big picture tv television controller gamepad couch htpc living room game mode session sessie bank woonkamer televisie start in console steamos bazzite"
   },
   "captures": {
    "title": {
     "en": "Captures",
     "nl": "Opnamen"
-   }
+   },
+   "keywords": "captures capture game clip clips instant replay record what happened background recording recording screen recording record screen game bar shadowplay relive opnamen opname opnemen schermopname clip bewaren achtergrond video videos gpu-screen-recorder"
   },
   "graphics-card": {
    "title": {
     "en": "Graphics card",
     "nl": "Videokaart"
-   }
+   },
+   "keywords": "videokaart grafische kaart gpu graphics card radeon amd overklokken onderklokken undervolt ventilator ventilatorcurve fan curve fan speed power limit vermogen tdp afterburner adrenalin tuning afstellen clock kloksnelheid voltage spanning overclock fsr fsr4 fidelityfx upscaling opschalen dlss super resolution"
   },
   "updates": {
    "title": {
     "en": "Updates",
     "nl": "Updates"
-   }
+   },
+   "keywords": "update bijwerken versie terug vorige versie taakbeheer back-up hulp opstartmenu opstarten updates update upgrade version roll back rollback previous version task manager backup help start-up menu startup menu boot menu grub dual boot windows"
   },
   "updatedetails": {
    "title": {
     "en": "Update details",
     "nl": "Updatedetails"
-   }
+   },
+   "keywords": "updatedetails versies pakketten rpm flatpak laatst gezocht laatst bijgewerkt image digest update details versions deployments packages rpm flatpak last check last update image digest layered overrides rpm-ostree bootc advanced"
   },
   "nearby": {
    "title": {
     "en": "Nearby sharing",
     "nl": "Dichtbij delen"
-   }
+   },
+   "keywords": "nearby sharing dichtbij delen in de buurt share airdrop quick share bestanden versturen ontvangen send receive files computers pc kde connect kdeconnect zichtbaar discoverable naam"
   },
   "multitasking": {
    "title": {
     "en": "Multitasking",
     "nl": "Multitasken"
-   }
+   },
+   "keywords": "multitasken multitasking vastklikken snap snappen snap assist snap layouts uitlijnen vensters naast elkaar helft kwart scherm splitsen rand hoek tegels tiling quick tile split screen side by side half quarter edge corner windows"
   },
   "opstarten": {
    "title": {
     "en": "Startup apps",
     "nl": "Opstart-apps"
-   }
+   },
+   "keywords": "opstarten opstart-apps opstartapps opstart automatisch starten vanzelf starten inloggen autostart trage start sneller opstarten startup startup apps autostart start automatically login slow boot"
   },
   "over": {
    "title": {
     "en": "About this computer",
     "nl": "Over deze computer"
-   }
+   },
+   "keywords": "opslag schijfruimte schijf ruimte computernaam naam van deze computer over versie processor geheugen naam computer systeem info about about this computer version processor cpu memory ram name computer system info information"
   },
   "troubleshoot": {
    "title": {
     "en": "Troubleshoot",
     "nl": "Probleemoplossing"
-   }
+   },
+   "keywords": "probleemoplossing problemen oplossen troubleshoot troubleshooter fix repair repareren herstellen er werkt iets niet something is not working help hulp geluid sound hdmi displayport bluetooth audio headset printer afdrukwachtrij print queue opslag storage ruimte vrijmaken free up space opstarten startup trage start slow boot crash crashes apps wazig blurry scaling schaal rapport report system report systeemrapport logboek logs diagnostics diagnose"
   }
  },
  "settings": [
