@@ -224,6 +224,50 @@ klopt(_u22 == (True, "") and len(_n22.aanroepen) == 1 and _n22.aanroepen[0][:2] 
       and _n22.aanroepen[0][2][0].startswith("$6$") and _n22.aanroepen[0][2][1] == "" and not _o22,
       f"22: nieuw wachtwoord voor iemand anders: één SetPassword met een hash, geen opdracht ({_n22.aanroepen[:1]})")
 
+# ===================================== calls that wait for a password window (B136) ===
+# The real functions down to QtDBus; only the bus is a stand-in, which writes down how long each call may take. When
+# Settings gives up earlier than the password window, it says "That did not work" and the change still happens.
+
+import PySide6.QtDBus as qdbus  # noqa: E402
+
+
+class RecordingBus:
+    limits: list = []     # (method, milliseconds)
+
+    @staticmethod
+    def systemBus():      # noqa: N802
+        return RecordingBus()
+
+    def _answer(self, message, ms):
+        RecordingBus.limits.append((message.member(), ms))
+        reply = message.createReply()
+        if message.member() == "CreateUser":
+            reply.setArguments([qdbus.QDBusObjectPath("/org/freedesktop/Accounts/User1503")])
+        return reply
+
+    def call(self, message, _mode, ms):
+        return self._answer(message, ms)
+
+    def asyncCall(self, message, ms):      # noqa: N802
+        reply = self._answer(message, ms)
+        return type("Pending", (), {"isFinished": lambda self: True, "reply": lambda self: reply})()
+
+
+_real_connection, _oud_nb136, _oud_weg136 = qdbus.QDBusConnection, ca.naam_bestaat, ca._laatst_weg
+qdbus.QDBusConnection, ca.naam_bestaat, ca._laatst_weg = RecordingBus, lambda n: False, None
+bi.VOORBEELD = False
+try:
+    _u136 = [bi.zet_wachtwoord("Brand-new-secret-2"), bi.zet_wachtwoord_van(1502, "Brand-new-secret-2"),
+             bi.zet_soort(_gast, True, _alle), bi.maak_persoon("ida", "Ida", False, "Brand-new-secret-2")]
+finally:
+    qdbus.QDBusConnection, ca.naam_bestaat, ca._laatst_weg = _real_connection, _oud_nb136, _oud_weg136
+    bi.VOORBEELD = True
+_l136 = [(m, ms) for m, ms in RecordingBus.limits if m != "Get"]     # (Get only looks whether the account is there)
+klopt([m for m, _ms in _l136] == ["SetPassword", "SetPassword", "SetAccountType", "CreateUser", "SetPassword"]
+      and all(ms >= 600_000 for _m, ms in _l136) and all(u[0] for u in _u136),
+      f"B136: your own password, someone else's, the account type and a new person all wait 10 minutes for the "
+      f"password window ({_l136})")
+
 # ====================================================================== iemand toevoegen (stap 3) ===
 
 _gast_bestaat = lambda n: n == "gast"  # noqa: E731

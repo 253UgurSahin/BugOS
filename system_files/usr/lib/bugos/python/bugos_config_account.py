@@ -521,20 +521,12 @@ def zet_eigen_wachtwoord(huidig: str, nieuw: str, timeout: int = 60) -> tuple[bo
     return False, "simpel" if "BAD PASSWORD" in alles else "fout"
 
 
-def _accounts_dbus(methode: str, *args: str, timeout: int = 60) -> tuple[bool, str]:
-    """AccountsService rechtstreeks over D-Bus (in dit proces), met de wachtwoordvraag van KDE erbij."""
-    try:
-        from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
-    except ImportError:
-        return False, "dbus"
-    bericht = QDBusMessage.createMethodCall("org.freedesktop.Accounts", f"/org/freedesktop/Accounts/User{os.getuid()}",
-                                            "org.freedesktop.Accounts.User", methode)
-    bericht.setArguments(list(args))
-    bericht.setInteractiveAuthorizationAllowed(True)
-    antwoord = QDBusConnection.systemBus().call(bericht, QDBus.CallMode.Block, timeout * 1000)
-    if antwoord.type() == QDBusMessage.MessageType.ErrorMessage:
-        return False, antwoord.errorMessage()
-    return True, ""
+def _accounts_dbus(methode: str, *args: str) -> tuple[bool, str]:
+    """AccountsService for your own account: accounts_roep, so with the same ten minutes for the password window. With
+    less, Settings said "That did not work" while the window was still open, and your answer then changed the password
+    after all (B136)."""
+    ok, fout, _ = _c.accounts_roep(_user_pad(os.getuid()), "org.freedesktop.Accounts.User", methode, *args)
+    return ok, fout
 
 
 def zet_auto_inloggen(aan: bool, naam: str) -> bool:
