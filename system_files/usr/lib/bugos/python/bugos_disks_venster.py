@@ -13,7 +13,9 @@ import shutil
 import threading
 
 import bugos_disks as bd
-from bugos_drives import LINUX_FS, MAX_NAAM, Schijf, mooie_maat, niet_automatisch, udisks_reden, zet_automatisch
+from bugos_drives import (
+    LINUX_FS, MAX_NAAM, Schijf, is_closed, mooie_maat, niet_automatisch, udisks_reden, zet_automatisch,
+)
 from bugos_files_schijven import EIGEN_HULP, kan_eigen_maken
 from bugos_ui import (
     K, LIJN, TINTEN, Chip, Kaart, Knop, Melding, TitleBar, label, lijn_icoon, pagina, px, ronde_knop, schuifbaar, start,
@@ -511,8 +513,9 @@ class Schijven(QWidget):
     # ------------------------------------------------------------------ running commands
     def draai(self, stappen: list, klaar) -> None:
         """Run commands one after the other without freezing the window. A step can also be a check (a function
-        without arguments): False stops the row there, like a command that fails. klaar(ok, output)."""
-        rij = [x if callable(x) else list(x) for x in stappen]
+        without arguments): False stops the row there, like a command that fails. Or both, (command, check): if the
+        command fails, the check says whether that matters. klaar(ok, output)."""
+        rij = list(stappen)
         uitvoer: list[str] = []
 
         def volgende(ok: bool = True) -> None:
@@ -530,6 +533,7 @@ class Schijven(QWidget):
                     goed = False
                 volgende(goed)
                 return
+            stap, enough = stap if isinstance(stap, tuple) else (stap, lambda: False)
             proces = QProcess(self)
             gedaan: list[bool] = []
 
@@ -540,13 +544,13 @@ class Schijven(QWidget):
                 uitvoer.append(bytes(proces.readAllStandardOutput()).decode(errors="ignore")
                                + bytes(proces.readAllStandardError()).decode(errors="ignore"))
                 proces.deleteLater()
-                volgende(code == 0 and status == QProcess.ExitStatus.NormalExit)
+                volgende((code == 0 and status == QProcess.ExitStatus.NormalExit) or enough())
 
             def fout(soort) -> None:
                 if soort == QProcess.ProcessError.FailedToStart and not gedaan:
                     gedaan.append(True)
                     proces.deleteLater()
-                    volgende(False)
+                    volgende(enough())
 
             proces.finished.connect(af)
             proces.errorOccurred.connect(fout)
@@ -705,7 +709,9 @@ class Schijven(QWidget):
     def uitwerpen(self, s: bd.Station) -> None:
         if not s.los or s.systeem or not self._nog_dezelfde(s):
             return
-        self.klus(bd.uitwerp_stappen(s), t(f"'{s.naam}' veilig verwijderen…", f"Safely removing '{s.naam}'…"),
+        *stappen, uit = bd.uitwerp_stappen(s)
+        self.klus([*stappen, (uit, lambda: is_closed(s.pad))],
+                  t(f"'{s.naam}' veilig verwijderen…", f"Safely removing '{s.naam}'…"),
                   t(f"Je kunt '{s.naam}' er nu veilig uithalen.", f"You can now safely remove '{s.naam}'."),
                   t(f"'{s.naam}' is nog bezig. Sluit wat erop openstaat en probeer het opnieuw.",
                     f"'{s.naam}' is still busy. Close what is open on it and try again."))

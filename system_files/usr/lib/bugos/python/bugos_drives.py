@@ -919,6 +919,14 @@ def uitwerp_stappen(lijst: list[Schijf], station: str) -> tuple[list[list[str]],
     return stappen, ["udisksctl", "power-off", "-b", station]
 
 
+def is_closed(station: str) -> bool:
+    """Is nothing on this drive open any more, also not a part that Files does not show? Then it can go out, also when it
+    cannot be switched off: a card in a built-in reader has no USB device for that. No answer from lsblk is a 'no'."""
+    drives = lees_lsblk()
+    return not isinstance(drives, NoAnswer) and not any(
+        _plekken_van(a) for st in drives if (st.get("path") or f"/dev/{st.get('name')}") == station for a in _alle(st))
+
+
 def eerste_deel(station: str) -> str:
     """Het eerste stuk van een schijf: /dev/sdb -> /dev/sdb1, /dev/nvme1n1 -> /dev/nvme1n1p1."""
     return f"{station}p1" if station[-1:].isdigit() else f"{station}1"

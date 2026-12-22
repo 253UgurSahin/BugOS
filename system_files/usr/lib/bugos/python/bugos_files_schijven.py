@@ -16,7 +16,7 @@ from bugos_ui import lijn_icoon, platte_tip, start, t
 from bugos_drives import (
     ESP_TYPES, LINUX_BOOT_TYPES, LINUX_FS, LINUX_SYSTEM_TYPES, MAX_NAAM, VERBORGEN_FS, VERBORGEN_TYPES, WINDOWS_TYPES,
     Schijf, _alle, _identiteit, _is_boot_deel, _plekken_van, dicht_stappen, efi_computer, fstab_noemt, fstab_sleutels,
-    hernoem_stappen, klaarmaak_stappen, leegmaak_stappen, lees_lsblk, linux_teken, mooie_maat, op_media_plek,
+    hernoem_stappen, is_closed, klaarmaak_stappen, leegmaak_stappen, lees_lsblk, linux_teken, mooie_maat, op_media_plek,
     openen_stappen, opstart_partuuids, oude_thuismappen, repareer_stappen, same_drive, schijven, stations_in_gebruik,
     systeem_plek, udisks_reden, uitwerp_stappen, windows_teken,
 )
@@ -753,7 +753,13 @@ class Schijven:
                 self.melding.toon(t(f"'{naam}' is nog bezig. Sluit wat erop openstaat en probeer het opnieuw.",
                                     f"'{naam}' is still busy. Close what is open on it and try again."), "fout")
 
-        self.draai(stappen, klaar, laatste)
+        def switch_off(closed: bool, output: str) -> None:
+            if closed:
+                self.draai([laatste], lambda off, output: klaar(off or is_closed(station), output))
+            else:
+                klaar(False, output)
+
+        self.draai(stappen, switch_off)
 
 
 # ===================================================== een interne schijf wissen ===

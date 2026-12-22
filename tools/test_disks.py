@@ -781,6 +781,41 @@ klopt(all(_u[k][:2] == (0, []) for k in ("full, delete", "full, format", "empty,
       and "Delete those first" in _u["full, delete"][2] and _u["empty, delete"][0] == 1
       and any("sdf2" in r and "Partition.Delete" in r for r in _u["empty, delete"][1]),
       f"B074: asked anyway: nothing is deleted or formatted, only an empty one is deleted ({_u})")
+# B095: a card in a built-in reader has no USB device that can be switched off. Once nothing on it is open, it can go out;
+# while something on it is still open it cannot, also when that is a part that Files does not show.
+
+
+def met_kaart(plek=None, start_plek=None) -> list:
+    """The owner's drives and a camera card, with its photos and its (hidden) start-up part open here."""
+    return eigenaar(extra=[schijf("mmcblk1", [
+        deel("mmcblk1p1", "exfat", plek, 63 * 10**9, BASIC, label="CAMERA", start=MiB // S),
+        deel("mmcblk1p2", "vfat", start_plek, 10**8, EFI)], 64 * 10**9, tran=None, los=True)])
+
+
+def haal_eruit(venster_, doe, start_plek=None) -> tuple[bool, bool, str]:
+    """Safely remove the card; its start-up part stays open here. Returns (can go out, still busy, the whole message)."""
+    zet_lsblk(met_kaart(MEDIA / "CAMERA", start_plek))
+    NA_DICHT.write_text(json.dumps({"blockdevices": met_kaart(None, start_plek)}))
+    (venster_.vul if venster_ is venster else venster_.vul_zijbalk)()
+    doe()
+    wacht_tot(lambda: not venster_.bezig, 10)
+    tekst = venster_.melding.tekst.text()
+    return "You can now safely remove" in tekst, "still busy" in tekst, tekst
+
+
+(MEDIA / "CAMERA").mkdir()
+_echt_udisksctl = (BIN / "udisksctl").read_text()
+schrijf(BIN / "udisksctl", _echt_udisksctl.replace("exit 0\n", '[ "$1" = power-off ] && echo "Error powering off drive: '
+        'GDBus.Error:org.freedesktop.UDisks2.Error.Failed: No usb device" >&2 && exit 1\nexit 0\n'))
+
+
+def _uit_disks() -> None:
+    venster.uitwerpen(next(s for s in venster.lijst if s.pad == "/dev/mmcblk1"))
+
+
+_u = {plek: haal_eruit(venster, _uit_disks, plek) for plek in (None, "/mnt/start")}
+klopt(_u[None][:2] == (True, False) and _u["/mnt/start"][:2] == (False, True),
+      f"B095: Disks: a card that cannot be switched off can go out once it is closed, not before ({_u})")
 dv.EIGEN_HULP, dv.vraag_ja, dv.vraag_tekst = _echt_hulp, _echt_ja, _echt_tekst
 (BIN / "pkexec").unlink()
 zet_lsblk(eigenaar())
@@ -797,6 +832,12 @@ lader.exec_module(bf)
 zet_lsblk(eigenaar())
 files = bf.Bestanden()
 files.show()
+_u = {plek: haal_eruit(files, lambda: files.uitwerpen("/dev/mmcblk1"), plek) for plek in (None, "/mnt/start")}
+klopt(_u[None][:2] == (True, False) and _u["/mnt/start"][:2] == (False, True),
+      f"B095: Files: the same card, the same answer ({_u})")
+schrijf(BIN / "udisksctl", _echt_udisksctl)
+NA_DICHT.write_text(json.dumps({"blockdevices": eigenaar(oud_open=None)}))
+zet_lsblk(eigenaar())
 files.vul_zijbalk()
 _x = next((x for x in files.lijst_schijven if x.apparaat == "/dev/sda3"), None)
 klopt(_x is not None and _x.naam == "Second drive (old system)", "Files: 'Second drive (old system)' in the sidebar")
