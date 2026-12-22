@@ -10,6 +10,7 @@ Alles twee keer: met libarchive (zoals op BugOS) en met alleen Python (BUGOS_GEE
 from __future__ import annotations
 
 import ctypes
+import errno
 import importlib.machinery
 import importlib.util
 import io
@@ -150,6 +151,16 @@ with tarfile.open(A / "kwaad_link.tar", "w") as tf:
     ti.type = tarfile.LNKTYPE
     ti.linkname = "b"
     tf.addfile(ti)
+# An ordinary release: its files, a link 'current' to the newest one, and a hard link (B077).
+with tarfile.open(A / "release.tar.gz", "w:gz") as tf:
+    for naam, inhoud in (("tool-2.1/run", b"#!"), ("notes.txt", b"new notes")):
+        ti = tarfile.TarInfo(naam)
+        ti.size = len(inhoud)
+        tf.addfile(ti, io.BytesIO(inhoud))
+    for naam, soort_, naar in (("current", tarfile.SYMTYPE, "tool-2.1"), ("second", tarfile.LNKTYPE, "notes.txt")):
+        ti = tarfile.TarInfo(naam)
+        ti.type, ti.linkname = soort_, naar
+        tf.addfile(ti)
 # Losse ingepakte bestanden.
 import bz2 as _bz2  # noqa: E402
 import gzip as _gzip  # noqa: E402
@@ -307,6 +318,34 @@ def logica(soort: str) -> None:
           "vooraf zien wat er al staat")
     up.uitpakken(A / "boek.zip", d, kies={"boek/hoofdstuk/b.txt"}, plat=True)
     klopt((d / "b.txt").read_text() == "tweede\n", "vervangen")
+
+    # B077: a folder of the user is never thrown away for a file, a link or a hard link with the same name.
+    items = up.lijst(A / "release.tar.gz")
+    for namen, weg in ((("current", "second"), ["current", "second"]), (("notes.txt",), ["notes.txt", "second"])):
+        d = nieuwe_map()
+        for naam in namen:
+            (d / naam).mkdir()
+            (d / naam / "thesis.odt").write_text("three years of work")
+        klopt(up.botsingen(items, d) == [], f"a folder is no file to replace, so nothing is asked about it ({up.botsingen(items, d)})")
+        r = up.uitpakken(A / "release.tar.gz", d)
+        klopt(all((d / n / "thesis.odt").is_file() and not (d / n).is_symlink() for n in namen) and (d / "tool-2.1/run").is_file(),
+              f"the folder {' and '.join(namen)} stays, the rest is extracted ({sorted(bestanden_in(d))})")
+        klopt(r.overgeslagen == weg, f"and what was not extracted is reported ({r.overgeslagen})")
+    # A file of the user makes way for a link only when the link is really there.
+    d = nieuwe_map()
+    (d / "current").write_text("my own file")
+    klopt(up.botsingen(items, d) == ["current"], "a file with the name of a link: that is asked")
+    echte_symlink, os.symlink = os.symlink, lambda *_a, **_k: (_ for _ in ()).throw(PermissionError(errno.EPERM, "no links here"))
+    try:
+        up.uitpakken(A / "release.tar.gz", d)
+    except (up.Fout, OSError):
+        pass
+    finally:
+        os.symlink = echte_symlink
+    klopt((d / "current").is_file() and (d / "current").read_text() == "my own file" and not list(d.glob(".bugos-uitpak*")),
+          "a drive without links: the file with that name stays, and nothing half-done")
+    up.uitpakken(A / "release.tar.gz", d)
+    klopt((d / "current").is_symlink() and (d / "second").read_text() == "new notes", "with links: replaced, as you chose")
 
     # Zip slip: nooit buiten de map.
     d = nieuwe_map()
@@ -510,7 +549,8 @@ def nep_vraag_tekst(_ouder, _titel, vraag, *_a, **_k):
 
 rk.vraag_tekst = nep_vraag_tekst
 ja_nee: list[bool] = []
-rk.vraag_ja = lambda *_a, **_k: ja_nee.pop(0) if ja_nee else False
+ja_nee_tekst: list[str] = []
+rk.vraag_ja = lambda _o, _kop, tekst, *_a, **_k: ja_nee_tekst.append(tekst) or (ja_nee.pop(0) if ja_nee else False)
 gekozen_map: list[str] = []
 
 
@@ -648,6 +688,28 @@ ja_nee.append(True)
 w.k_kies.click()
 w.wacht_op_klus()
 klopt((deel / "a.txt").read_text() == "hallo\n", "'Vervangen'")
+klopt(ja_nee_tekst[-1] == "Er staan al 2 bestanden met dezelfde naam in die map. Vervangen?", f"the question ({ja_nee_tekst[-1]!r})")
+
+# B077: 'Extract selected' into a folder that holds a folder with the name of a link: nothing is asked, the folder stays, and the window
+# names it.
+w.open_pad(str(A / "release.tar.gz"))
+wacht(lambda: w.stapel.currentWidget() is w.lijst_rand)
+docs = TMP / "docs"
+(docs / "current").mkdir(parents=True)
+(docs / "current" / "thesis.odt").write_text("three years of work")
+w.lijst.clearSelection()
+zoek_knoop(w, "current").setSelected(True)
+zoek_knoop(w, "notes.txt").setSelected(True)
+gekozen_map.append(str(docs))
+ja_nee_tekst.clear()
+w.k_kies.click()
+w.wacht_op_klus()
+klopt((docs / "current" / "thesis.odt").is_file() and (docs / "notes.txt").read_text() == "new notes" and not ja_nee_tekst,
+      f"extract selected: the folder 'current' stays, without a question about replacing a file ({ja_nee_tekst})")
+klopt(w.banner.tekst.text() == "Klaar: 1 bestand uitgepakt naar 'docs'. 'current' is overgeslagen: er staat al een map met die naam.",
+      f"and the window says which one was skipped, and why ({w.banner.tekst.text()!r})")
+w.open_pad(str(W / "boek.zip"))
+wacht(lambda: w.stapel.currentWidget() is w.lijst_rand)
 
 # Dubbelklik op een bestand: openen (uitgepakt in een tijdelijke map).
 geopend.clear()

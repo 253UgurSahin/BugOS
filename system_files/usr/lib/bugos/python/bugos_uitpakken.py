@@ -26,7 +26,7 @@ import time
 import zipfile
 import zlib
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from bugos_base import t
@@ -81,6 +81,30 @@ class Resultaat:
     mappen: int = 0
     overgeslagen: list[str] | None = None   # onveilig of niet te maken (apparaten, links naar buiten)
     bestond: list[str] | None = None        # stond er al, niet vervangen
+    reasons: dict[str, str] = field(default_factory=dict)   # name in overgeslagen -> why, when it is not about safety
+
+    def skip(self, name: str, reason: str = "") -> None:
+        """Leave this one out, with the reason in words for the user ('' = not safe, or not a normal file)."""
+        self.overgeslagen.append(name)
+        if reason:
+            self.reasons[name] = reason
+
+
+def skipped_text(res: Resultaat) -> str:
+    """What was left out and why, in one sentence for the user ('' = nothing)."""
+    names = res.overgeslagen or []
+    if not names:
+        return ""
+    unsafe = t("niet veilig of geen gewoon bestand", "not safe or not a normal file")
+    why = [res.reasons.get(n, unsafe) for n in names]
+    if len(names) == 1:
+        return t("'{name}' is overgeslagen: {why}.", "'{name}' was skipped: {why}.").format(name=names[0], why=why[0])
+    if len(set(why)) == 1:
+        return t("{n} overgeslagen: {why}.", "{n} skipped: {why}.").format(n=len(names), why=why[0])
+    parts = [f"'{n}' ({w})" for n, w in list(zip(names, why))[:3]]
+    if len(names) > 3:
+        parts.append(t("en nog {n}", "and {n} more").format(n=len(names) - 3))
+    return t("{n} overgeslagen: {list}.", "{n} skipped: {list}.").format(n=len(names), list=", ".join(parts))
 
 
 # ===================================================================================================== namen
@@ -533,8 +557,14 @@ def _link_binnen(doel: Path, map_: Path, naar: str) -> bool:
     return omhoog <= diepte
 
 
+def _is_folder(path: Path) -> bool:
+    """A folder itself, not a link to one."""
+    return path.is_dir() and not path.is_symlink()
+
+
 def botsingen(items: list[Item], doel: Path, strip: int = 0, kies: set[str] | None = None) -> list[str]:
-    """Welke bestanden er in de map al staan (en dus vervangen zouden worden)."""
+    """Welke bestanden er in de map al staan (en dus vervangen zouden worden). Not a folder with that name: it always
+    stays (see uitpakken)."""
     uit = []
     for it in items:
         if it.map or not _gekozen(it.naam, kies):
@@ -542,7 +572,8 @@ def botsingen(items: list[Item], doel: Path, strip: int = 0, kies: set[str] | No
         p = veilige_naam(it.naam)
         if p is None or len(p.parts) <= strip:
             continue
-        if (doel / PurePosixPath(*p.parts[strip:])).exists():
+        there = doel / PurePosixPath(*p.parts[strip:])
+        if os.path.lexists(there) and not _is_folder(there):
             uit.append(it.naam)
     return uit
 
@@ -580,7 +611,8 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
     kies: alleen deze namen (en wat in deze mappen zit). strip: zoveel mappen van boven eraf. vervang: een bestand
     dat er al staat vervangen (anders overslaan). voortgang(gedaan_bytes, naam). stop(): True = ophouden (Fout 'stop').
     plat: alles los in doel, zonder de mappen eromheen (een bestand dat je naar buiten sleept).
-    Nooit buiten doel: zulke namen en links worden overgeslagen (in resultaat.overgeslagen)."""
+    Nooit buiten doel: zulke namen en links worden overgeslagen (in resultaat.overgeslagen).
+    A folder that is already there is never replaced by a file or a link, also not with vervang (B077)."""
     archief = Path(pad)
     doel = Path(doel)
     try:
@@ -638,6 +670,10 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                 res.overgeslagen.append(it.naam)      # een apparaat of pijp: niet nodig, niet veilig
                 lezer.sla_over()
                 continue
+            if _is_folder(doelpad):
+                res.skip(it.naam, t("er staat al een map met die naam", "a folder with that name is already there"))
+                lezer.sla_over()
+                continue
             bestaat = doelpad.exists() or doelpad.is_symlink()
             if bestaat and not vervang:
                 res.bestond.append(it.naam)
@@ -652,9 +688,7 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                 if not _link_binnen(doel, doelpad.parent, it.link):
                     res.overgeslagen.append(it.naam)
                 else:
-                    if bestaat:
-                        _weg(doelpad)
-                    os.symlink(it.link, doelpad)
+                    _in_one_step(lambda temp, to=it.link: os.symlink(to, temp), doelpad)
                     res.bestanden += 1
                 lezer.sla_over()
                 continue
@@ -669,9 +703,7 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                     res.overgeslagen.append(it.naam)
                     lezer.sla_over()
                     continue
-                if bestaat:
-                    _weg(doelpad)
-                shutil.copy2(bron, doelpad, follow_symlinks=False)
+                _in_one_step(lambda temp, source=bron: shutil.copy2(source, temp, follow_symlinks=False), doelpad)
                 res.bestanden += 1
                 gemaakt[it.naam] = doelpad
                 _onthoud(eigen, doelpad)
@@ -692,10 +724,6 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                         if stop is not None and stop():
                             raise Fout("stop")
                 os.chmod(tijdelijk, 0o755 if it.uitvoerbaar else 0o644)
-                if bestaat and doelpad.is_dir() and not doelpad.is_symlink():
-                    res.overgeslagen.append(it.naam)   # een map met die naam: niet weggooien
-                    os.unlink(tijdelijk)
-                    continue
                 os.replace(tijdelijk, doelpad)
             except BaseException as e:
                 try:
@@ -728,11 +756,17 @@ def _onthoud(eigen: set[tuple[int, int]], pad: Path) -> None:
     eigen.add((st.st_dev, st.st_ino))
 
 
-def _weg(pad: Path) -> None:
-    if pad.is_dir() and not pad.is_symlink():
-        shutil.rmtree(pad)
-    else:
-        pad.unlink()
+def _in_one_step(make: Callable[[Path], object], path: Path) -> None:
+    """Make a link or a copy under a hidden name and then give it its real name in one step. When it cannot be made (a
+    drive without links, a full disk) the file that was there is still there. A folder is never replaced: the rename
+    refuses that."""
+    temp = path.with_name(f".bugos-uitpak-{os.getpid()}-{os.urandom(4).hex()}")
+    try:
+        make(temp)
+        os.replace(temp, path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
 
 
 # ===================================================================================================== inpakken

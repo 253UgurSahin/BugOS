@@ -939,9 +939,11 @@ class Uitpakken(QWidget):
         botst = up.botsingen(self.items, doel, strip, set(namen))
         if botst:
             n = len(botst)
-            vervang = vraag_ja(self, t("Vervangen?", "Replace?"),
-                               t(f"Er staan al {n} bestand(en) met dezelfde naam in die map. Vervangen?",
-                                 f"{n} file(s) with the same name are already in that folder. Replace them?"),
+            tekst = (t("'{name}' staat al in die map. Vervangen?", "'{name}' is already in that folder. Replace it?").format(
+                         name=PurePosixPath(botst[0]).name) if n == 1 else
+                     t("Er staan al {n} bestanden met dezelfde naam in die map. Vervangen?",
+                       "{n} files with the same names are already in that folder. Replace them?").format(n=n))
+            vervang = vraag_ja(self, t("Vervangen?", "Replace?"), tekst,
                                t("Vervangen", "Replace"), t("Overslaan", "Skip"), enter_is_nee=True)
         if not self._wachtwoord_vooraf(namen):
             return
@@ -968,13 +970,16 @@ class Uitpakken(QWidget):
             self._volgende_uit_rij()
             return
         self.stapel.setCurrentWidget(self.lijst_rand)
-        delen = [t(f"Klaar: {res.bestanden} bestand(en) uitgepakt naar '{doel.name or doel}'.",
-                   f"Done: {res.bestanden} file(s) extracted to '{doel.name or doel}'.")]
+        naar = doel.name or str(doel)
+        delen = [t("Klaar: 1 bestand uitgepakt naar '{folder}'.", "Done: 1 file extracted to '{folder}'.").format(folder=naar)
+                 if res.bestanden == 1 else
+                 t("Klaar: {n} bestanden uitgepakt naar '{folder}'.", "Done: {n} files extracted to '{folder}'.").format(
+                     n=res.bestanden, folder=naar)]
         if res.overgeslagen:
-            delen.append(t(f"{len(res.overgeslagen)} overgeslagen (niet veilig of geen gewoon bestand).",
-                           f"{len(res.overgeslagen)} skipped (not safe or not a normal file)."))
+            delen.append(up.skipped_text(res))
         if res.bestond:
-            delen.append(t(f"{len(res.bestond)} stonden er al.", f"{len(res.bestond)} were already there."))
+            delen.append(t("1 bestand stond er al.", "1 file was already there.") if len(res.bestond) == 1 else
+                         t("{n} bestanden stonden er al.", "{n} files were already there.").format(n=len(res.bestond)))
         self.melding(" ".join(delen), "let_op" if res.overgeslagen else "goed")
         start("bugos-files", str(toon))     # laten zien wat er uitgepakt is (zoals Windows)
 
