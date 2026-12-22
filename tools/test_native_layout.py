@@ -186,16 +186,7 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
         lus.exec()
         QApplication.processEvents()
 
-    def kijk(app_naam: str, staat: str, venster: QWidget, hoofdknop_in_beeld: bool = False) -> None:
-        wacht()
-        if teksten:
-            gezien = set()
-            for w in venster.findChildren(QWidget):
-                if w.isVisible() and isinstance(w, (QLabel, QAbstractButton)) and w.text().strip():
-                    gezien.add(" ".join(w.text().split()))
-            for x in sorted(gezien):
-                print(f"TEKST {app_naam} {staat} {x}", flush=True)
-            return
+    def problems(app_naam: str, venster: QWidget, hoofdknop_in_beeld: bool) -> list[str]:
         scherm = venster.screen() or QApplication.primaryScreen()
         hoog = scherm.geometry().height() - TAAKBALK_ECHT - TITELBALK_ECHT
         breed = scherm.geometry().width()
@@ -225,6 +216,22 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
                     fout.append(f"tekst afgeknipt {w.text()[:40]!r}")
             elif isinstance(w, QPushButton) and w.text() and w.sizeHint().width() > w.width() + 1:
                 fout.append(f"knop te smal {w.text()[:40]!r} {w.width()}<{w.sizeHint().width()}")
+        return fout
+
+    def kijk(app_naam: str, staat: str, venster: QWidget, hoofdknop_in_beeld: bool = False) -> None:
+        wacht()
+        if teksten:
+            gezien = set()
+            for w in venster.findChildren(QWidget):
+                if w.isVisible() and isinstance(w, (QLabel, QAbstractButton)) and w.text().strip():
+                    gezien.add(" ".join(w.text().split()))
+            for x in sorted(gezien):
+                print(f"TEKST {app_naam} {staat} {x}", flush=True)
+            return
+        fout = problems(app_naam, venster, hoofdknop_in_beeld)
+        if fout:   # new numbers just came in: the text is there, its room follows a few ms later. Only what stays counts.
+            wacht()
+            fout = problems(app_naam, venster, hoofdknop_in_beeld)
         for f in fout:
             meldingen.append(f"PAS {app_naam} {staat} {f}")
 
