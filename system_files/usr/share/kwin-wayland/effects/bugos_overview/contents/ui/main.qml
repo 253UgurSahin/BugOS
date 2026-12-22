@@ -143,7 +143,9 @@ KWin.SceneEffect {
         readonly property int pillHeight: Math.round(28 * textScale)     // the title under a preview
         readonly property int labelHeight: pillHeight + 10
         property int selected: -1
+        property var marked: null        // the window at 'selected': its number changes when others come or go before it
         property var places: []
+        property var pointer: null       // where the mouse was last
         opacity: 0
         Component.onCompleted: opacity = 1
         Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
@@ -159,31 +161,47 @@ KWin.SceneEffect {
             KWin.Workspace.activeWindow = window;
             close();
         }
+        function windowAt(i) {
+            const card = cards.itemAt(i);
+            return card ? card.window : null;
+        }
+        onSelectedChanged: marked = windowAt(selected)
+        // Is there a preview at this number? The taskbar and the wallpaper are in KWin's list too, but keep out of sight.
+        function shown(i) {
+            return places[i] !== undefined && places[i].row >= 0;
+        }
         function relayout() {
             const sizes = [];
             for (let i = 0; i < cards.count; i++) {
-                const card = cards.itemAt(i);
-                sizes.push(card && card.window && !card.window.skipSwitcher
-                           ? { w: card.window.width, h: card.window.height } : null);
+                const window = windowAt(i);
+                sizes.push(window && !window.skipSwitcher ? { w: window.width, h: window.height } : null);
             }
             places = effect.arrange(sizes, area.width, area.height, gap, labelHeight);
-            if (selected >= cards.count) {
-                selected = cards.count - 1;
+            const windows = sizes.map((size, i) => windowAt(i));
+            if (selected < 0 || windows.indexOf(null) >= 0) {
+                return;                  // nothing marked, or not every preview is there yet
             }
+            let now = windows.indexOf(marked);
+            if (now < 0) {               // it is gone: the next one, or the last
+                const seen = windows.map((window, i) => shown(i));
+                now = seen.indexOf(true, selected) >= 0 ? seen.indexOf(true, selected) : seen.lastIndexOf(true);
+            }
+            selected = now;
+            marked = windowAt(now);
         }
         // The next shown window (step 1) or the previous one (step -1), going round.
         function step(direction) {
             const n = cards.count;
             for (let k = 1; k <= n; k++) {
                 const i = ((selected < 0 ? (direction > 0 ? -1 : 0) : selected) + direction * k + n * k) % n;
-                if (places[i] && places[i].row >= 0) {
+                if (shown(i)) {
                     selected = i;
                     return;
                 }
             }
         }
         // Up or down a row: the window in that row whose middle is closest.
-        function moveRow(step) {
+        function moveRow(direction) {
             if (cards.count === 0) {
                 return;
             }
@@ -192,7 +210,7 @@ KWin.SceneEffect {
                 return;
             }
             const here = places[selected];
-            const row = here.row + step;
+            const row = here.row + direction;
             let best = -1;
             let distance = 1e9;
             places.forEach((p, i) => {
@@ -204,6 +222,16 @@ KWin.SceneEffect {
             });
             if (best >= 0) {
                 selected = best;
+            }
+        }
+
+        // The mouse marks the window it moves to, not one that comes under it when the previews move (a search).
+        function follow(area, index) {
+            const place = area.mapToItem(null, area.mouseX, area.mouseY);
+            const moved = pointer !== null && (place.x !== pointer.x || place.y !== pointer.y);
+            pointer = place;
+            if (moved) {
+                selected = index;
             }
         }
 
@@ -363,7 +391,7 @@ KWin.SceneEffect {
                     height: place.h + view.labelHeight
                     Component.onCompleted: {
                         view.relayout();
-                        if (window.active && view.selected < 0) {
+                        if (window.active && !window.skipSwitcher && view.selected < 0) {
                             view.selected = index;
                         }
                     }
@@ -394,7 +422,8 @@ KWin.SceneEffect {
                         Accessible.role: Accessible.Button
                         Accessible.name: card.window.caption
                         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                        onEntered: view.selected = card.index
+                        onEntered: view.follow(mouse, card.index)
+                        onPositionChanged: () => view.follow(mouse, card.index)
                         onClicked: event => {
                             if (event.button === Qt.MiddleButton) {
                                 if (card.window.closeable) {
@@ -473,7 +502,7 @@ KWin.SceneEffect {
 
             Text {
                 anchors.centerIn: parent
-                visible: cards.count === 0
+                visible: !view.places.some((place, i) => view.shown(i))
                 text: search.text.length > 0 ? effect.tr("Geen venster gevonden", "No window found")
                                              : effect.tr("Geen open vensters", "No open windows")
                 color: "#FFFFFF"

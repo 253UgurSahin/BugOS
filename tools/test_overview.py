@@ -655,7 +655,85 @@ check(wait(lambda: view_window() is not None and "No open windows" in visible_te
 fire(down)
 check(closed(), "four fingers down closes it")
 
-# 6. The layout itself: one window keeps its own size; many windows fill rows without growing.
+# 6. As on a real computer: KWin's list also has the taskbar and the wallpaper, which keep out of Alt+Tab (B215).
+def shell_windows(active: bool = False) -> list[FakeWindow]:
+    return [FakeWindow("", "", 1280, 56, closeable=False, skip=True),
+            FakeWindow("", "", 1280, 800, closeable=False, skip=True, active=active)]
+
+
+def marked() -> str | None:
+    """The caption of the window with the mark, None when no window you can see has it."""
+    card = next((c for c in cards() if c.property("index") == selected() and c.isVisible()), None)
+    return card.property("window").property("caption") if card else None
+
+
+def open_with(windows: list[FakeWindow]) -> QQuickWindow:
+    if effect.property("visible"):
+        fire(down)
+        closed()
+    WINDOWS.set(windows)
+    return open_overview()
+
+
+open_with(shell_windows())
+check(wait(lambda: "No open windows" in visible_texts()), "only the taskbar and the wallpaper: 'No open windows' too")
+seen = {}
+for key in (Qt.Key_Down, Qt.Key_Up, Qt.Key_Right, Qt.Key_Left):
+    win = open_with(shell_windows() + [FakeWindow(f"Window {n}", "files", 900, 600, minimized=True) for n in range(3)])
+    before, said = marked(), len(warnings)
+    QTest.keyClick(win, key)
+    QTest.qWait(50)
+    seen[Qt.Key(key).name] = (before, marked(), [w.split("main.qml:")[-1] for w in warnings[said:]])
+check(seen == {"Key_Down": (None, "Window 0", []), "Key_Up": (None, "Window 0", []), "Key_Right": (None, "Window 0", []),
+               "Key_Left": (None, "Window 2", [])} and "No open windows" not in visible_texts(),
+      f"every window is minimized: each arrow key marks one ({seen})")
+
+# The mark belongs to a window, not to a row of the list: others come and go before it.
+three = [FakeWindow(t, "files", 900, 600, active=t == "Letters") for t in ("Files", "Letters", "Settings")]
+win = open_with(shell_windows() + three)
+seen = [marked()]
+type_text(win, "set")
+wait(lambda: len(cards()) == 1)
+seen.append(marked())
+for _ in range(3):
+    QTest.keyClick(win, Qt.Key_Backspace)
+wait(lambda: len(cards()) == 5)
+seen.append(marked())
+QTest.keyClick(win, Qt.Key_Return)
+closed()
+seen.append(LOG.activated[-1].property("caption"))
+check(seen == ["Letters", "Settings", "Settings", "Settings"], f"after a search is erased the same window has the mark, and Enter goes there ({seen})")
+win = open_with(three + shell_windows())
+seen = [marked()]
+three[0].closeWindow()
+QTest.qWait(50)
+seen.append(marked())
+QTest.keyClick(win, Qt.Key_Right)
+seen.append(marked())
+three[2].closeWindow()
+QTest.qWait(50)
+seen.append(marked())
+check(seen == ["Letters", "Letters", "Settings", "Letters"], f"another window closes: the mark stays; the marked one closes: it goes to the next ({seen})")
+# The mouse rests on the second window that is found, and moves only afterwards.
+win = open_with([FakeWindow(t, "files", 900, 600, active=t == "Other") for t in ("Set A", "Set B", "Other")])
+for y in (460, 461):
+    QTest.mouseMove(win, QPoint(1000, y))
+    QTest.qWait(50)
+type_text(win, "set")
+wait(lambda: len(cards()) == 2)
+QTest.qWait(100)
+seen = [marked()]
+QTest.mouseMove(win, QPoint(1000, 464))
+QTest.qWait(50)
+seen.append(marked())
+check(seen == ["Set A", "Set B"], f"a search marks the first window it finds, not the one that comes under a mouse that rests ({seen})")
+open_with(shell_windows(active=True) + [FakeWindow("Files", "files", 900, 600)])
+check(marked() is None and selected() == -1, f"opened from the desktop: no window has the mark ({selected()})")
+fire(down)
+closed()
+WINDOWS.set([])
+
+# 7. The layout itself: one window keeps its own size; many windows fill rows without growing.
 expr = QQmlExpression(engine.rootContext(), effect,
                       "JSON.stringify([arrange([{w: 800, h: 600}], 1200, 700, 28, 38),"
                       " arrange(Array(12).fill({w: 1600, h: 1000}), 1200, 700, 28, 38)])")
@@ -665,7 +743,7 @@ check(abs(one[0]["w"] - 800) < 1 and abs(one[0]["h"] - 600) < 1, f"one small win
 check(len({r["row"] for r in many}) >= 3 and all(r["x"] >= 0 and r["x"] + r["w"] <= 1200.5 for r in many),
       f"12 big windows: in rows across the screen ({len({r['row'] for r in many})} rows)")
 
-# 6. True black (OLED): the wallpaper is dimmed with pure black, so a black wallpaper stays #000000. Otherwise the
+# 8. True black (OLED): the wallpaper is dimmed with pure black, so a black wallpaper stays #000000. Otherwise the
 #    usual tint, exactly as before. (Kirigami.Theme is read when the overview opens.)
 for black, expected in ((False, "#0b0c10"), (True, "#000000")):
     THEME["black"] = black
@@ -679,7 +757,7 @@ for black, expected in ((False, "#0b0c10"), (True, "#000000")):
 THEME["black"] = False
 
 
-# 7. Big letters (Settings > Accessibility): the words grow along, as on Alt+Tab (B206).
+# 9. Big letters (Settings > Accessibility): the words grow along, as on Alt+Tab (B206).
 def letters(points: float) -> dict[str, int]:
     """{text: letter size} of what the overview shows with this letter size."""
     font = app.font()
