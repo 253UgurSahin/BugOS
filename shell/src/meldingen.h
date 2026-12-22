@@ -76,6 +76,7 @@ public:
         QString kop;              // gewone tekst (geen opmaak)
         QString tekst;            // al veilige opmaak (MeldingRegels::veiligeOpmaak of alsOpmaak)
         QVariantList knoppen;     // [{sleutel, tekst}]
+        QString program;          // a click starts this program of BugOS instead of going back to the sender
         bool standaard = false;   // klikken op het kaartje zelf doet iets (sleutel "default")
         bool dringend = false;    // blijft staan tot je hem wegklikt, ook bij 'niet storen'
         bool vluchtig = false;    // niet bewaren in het meldingencentrum

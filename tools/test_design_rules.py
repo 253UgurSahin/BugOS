@@ -57,6 +57,7 @@ APPS = [
     ("switch", "bugos-switch", [], "app"), ("quarantine", "bugos-quarantaine", [], "app"),
     ("windows", "bugos-windows", [], "app"), ("android", "bugos-android", [], "app"),
     ("print", "bugos-print", ["--preview"], "dialog"), ("app-stopped", "bugos-app-stopped", ["--preview"], "dialog"),
+    ("network-sign-in", "bugos-network-sign-in", ["--preview"], "dialog"),
     ("question", "libexec:bugos-vraag", ["vraag", "Do you want to install this program? It comes from the internet."],
      "dialog"),
     ("snipping-tool", "bugos-knip", [], "dialog"),   # offscreen it cannot take a picture: its error question opens

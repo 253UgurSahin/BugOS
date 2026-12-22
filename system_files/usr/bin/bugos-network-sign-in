@@ -1,0 +1,53 @@
+#!/usr/bin/python3
+"""BugOS 'Network sign-in' - the web page of a network that wants you to sign in first (a hotel, a train, guest Wi-Fi).
+
+It works before there is a browser on the computer: without that page you are not online, and without internet there is no
+browser to download. Welcome, Troubleshoot and the notification of such a network (bugos-shell) open it.
+
+    bugos-network-sign-in              open the window (when it is open already, it comes to the front)
+    bugos-network-sign-in --preview    the window without a web page, to see what it looks like
+
+The window (bugos_network_sign_in) has a process of its own, because Chromium, Qt's web view, ends its whole program when
+it cannot start: no graphics, no sandbox. Then the page opens in the default browser.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import syslog
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+from bugos_base import draai, start  # noqa: E402
+
+FEDORA = "http://fedoraproject.org/static/hotspot.txt"   # what NetworkManager checks with, when it does not tell
+
+
+def check_address() -> str:
+    """The address NetworkManager checks the connection with: a network with a sign-in page answers with that page. Only
+    http, because the network cannot answer for an https address."""
+    code, out = draai("busctl", "--json=short", "get-property", "org.freedesktop.NetworkManager",
+                      "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", "ConnectivityCheckUri",
+                      timeout=5)
+    try:
+        address = str(json.loads(out)["data"]) if code == 0 else ""
+    except (ValueError, KeyError, TypeError):
+        address = ""
+    return address if address.startswith("http://") else FEDORA
+
+
+def main(args: list[str]) -> int:
+    if "--window" in args or "--preview" in args:
+        import bugos_network_sign_in
+        return bugos_network_sign_in.run(check_address(), preview="--preview" in args)
+    code = subprocess.run([sys.executable, os.path.abspath(__file__), "--window"], check=False).returncode
+    if code != 0:
+        syslog.syslog(syslog.LOG_WARNING, f"the window ended with {code}: the page opens in the default browser")
+        start("xdg-open", check_address())
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

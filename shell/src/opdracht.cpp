@@ -43,15 +43,20 @@ void Opdracht::open(const QStringList &argv, const QString &appId)
 {
     if (argv.isEmpty())
         return;
-    Activation::withToken(appId, [argv](const QString &token) {
-        QProcess program;
-        program.setProgram(argv.first());
-        program.setArguments(argv.mid(1));
-        if (!token.isEmpty()) {
-            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-            env.insert(QStringLiteral("XDG_ACTIVATION_TOKEN"), token);
-            program.setProcessEnvironment(env);
-        }
-        program.startDetached();
-    });
+    Activation::withToken(appId, [argv](const QString &token) { startWith(argv, token); });
+}
+
+bool Opdracht::startWith(const QStringList &argv, const QString &token)
+{
+    if (argv.isEmpty())
+        return false;
+    QProcess program;
+    program.setProgram(argv.first());
+    program.setArguments(argv.mid(1));
+    if (!token.isEmpty()) {
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("XDG_ACTIVATION_TOKEN"), token);
+        program.setProcessEnvironment(env);
+    }
+    return program.startDetached();
 }

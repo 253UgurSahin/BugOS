@@ -109,7 +109,7 @@ def controle_internet() -> Uitslag:
         return Uitslag(naam, OK, t("Verbonden", "Connected"))
     if stand == "portal":
         return Uitslag(naam, LET_OP, t("Aanmelden bij het netwerk vereist", "Network sign-in required"),
-                       lambda: start("xdg-open", "http://neverssl.com"), t("Browser openen", "Open browser"))
+                       lambda: start("bugos-network-sign-in"), t("Aanmelden", "Sign in"))
     if stand == "limited":
         return Uitslag(naam, PROBLEEM, t("Geen internettoegang", "No internet access"),
                        herstart_netwerk, t("Opnieuw verbinden", "Reconnect"))

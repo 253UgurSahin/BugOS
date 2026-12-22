@@ -850,6 +850,13 @@ welkom.draai = _oud_draai
 _inet.toon(False, True, False, "portal", "ASW Guest")
 klopt(not _inet.inloggen.isHidden() and _inet.kies.isHidden() and "ASW Guest" in _inet.kop.text(),
       f"W-01: portal: 'Inlogpagina openen' in plaats van 'Wifi kiezen' ({_inet.kop.text()!r})")
+_started_page: list = []
+_real_start = welkom.start
+welkom.start = lambda *a: _started_page.append(a)
+_inet.inloggen.click()
+welkom.start = _real_start
+klopt(_started_page == [("bugos-network-sign-in",)],
+      f"B288 Welcome: 'Open sign-in page' opens BugOS's own window: there is no browser yet ({_started_page})")
 _inet.toon(False, True, False, "limited", "ASW Guest")
 klopt(_inet.inloggen.isHidden() and not _inet.kies.isHidden() and _inet.status.soort == "let_op"
       and "ASW Guest" in _inet.kop.text(), f"W-01: limited: verbonden maar zonder internet ({_inet.kop.text()!r})")

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Network sign-in
+Name[nl]=Aanmelden bij netwerk
+Comment=Opens the sign-in page of a hotel, train or guest network
+Comment[nl]=Opent de aanmeldpagina van een hotel-, trein- of gastnetwerk
+Exec=bugos-network-sign-in
+Icon=network-wireless
+NoDisplay=true
+Categories=Network;Qt;
+StartupWMClass=bugos-network-sign-in

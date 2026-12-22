@@ -3,6 +3,7 @@
 #include "activation.h"
 #include "meldingregels.h"
 #include "notificationsound.h"
+#include "opdracht.h"
 
 #include <QDBusConnection>
 #include <QDBusArgument>
@@ -235,6 +236,11 @@ uint Meldingen::Notify(const QString &app_name, uint replaces_id, const QString 
         k.knoppen.append(QVariantMap{{QStringLiteral("sleutel"), actions.at(i)}, {QStringLiteral("tekst"), actions.at(i + 1)}});
     }
     k.standaard = actions.contains(QStringLiteral("default"));
+    // The network has a sign-in page (a hotel, a train). KDE's "Log in" opens it in the default browser, and BugOS has no
+    // browser until you choose one: BugOS's own window for that page does not need one (B288).
+    if (k.dienst == QLatin1String("networkmanagement")
+        && hints.value(QStringLiteral("x-kde-eventId")).toString() == QLatin1String("CaptivePortal"))
+        k.program = QStringLiteral("bugos-network-sign-in");
     k.dringend = hints.value(QStringLiteral("urgency")).toUInt() == 2;
     // Discord's ringing call (no category of its own) counts as an incoming call, a calendar reminder as a reminder.
     k.category = MeldingRegels::effectiveCategory(hints.value(QStringLiteral("category")).toString().left(100), k.appId,
@@ -287,6 +293,7 @@ uint Meldingen::plaats(const Kaart &k, uint vervang, Bron bron)
         {QStringLiteral("kop"), k.kop},
         {QStringLiteral("tekst"), k.tekst},
         {QStringLiteral("knoppen"), k.knoppen},
+        {QStringLiteral("program"), k.program},
         {QStringLiteral("standaard"), k.standaard},
         {QStringLiteral("dringend"), k.dringend},
         {QStringLiteral("tijd"), QDateTime::currentDateTime().toString(QStringLiteral("HH:mm"))},
@@ -398,12 +405,15 @@ void Meldingen::actie(uint id, const QString &sleutel)
     m_clicked.insert(id);
     const QString s = sleutel.isEmpty() ? QStringLiteral("default") : sleutel;
     const Bron bron = bronVan(id);
-    Activation::withToken(veldVan(id, QStringLiteral("appId")), [self = QPointer<Meldingen>(this), id, s, bron](const QString &token) {
+    const QString program = veldVan(id, QStringLiteral("program"));
+    Activation::withToken(veldVan(id, QStringLiteral("appId")), [self = QPointer<Meldingen>(this), id, s, bron, program](const QString &token) {
         if (!self)
             return;
         self->m_clicked.remove(id);
         // The token, then the click, and only then closed: an app may stop listening once its card is closed.
-        if (bron == Bron::Fdo) {
+        if (!program.isEmpty() && Opdracht::startWith({program}, token)) {
+            // The sender only hears that its card is closed. If the program did not start: the click goes to the sender.
+        } else if (bron == Bron::Fdo) {
             if (!token.isEmpty())
                 Q_EMIT self->ActivationToken(id, token);
             Q_EMIT self->ActionInvoked(id, s);

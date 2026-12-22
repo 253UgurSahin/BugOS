@@ -175,6 +175,10 @@ klopt("cable" in u.tekst, f"U174 internet: no Wi-Fi in the computer: check the n
 antwoorden[("nmcli", "-t", "-f", "CONNECTIVITY", "general")] = (0, "portal\n")
 u = ts.controle_internet()
 klopt(u.stand == ts.LET_OP and u.tekst == "Network sign-in required", f"internet: captive portal ({u.tekst})")
+gedaan.clear()
+u.repareer()
+klopt(u.repareer_tekst == "Sign in" and gedaan == [("start", "bugos-network-sign-in")],
+      f"B288 internet: Sign in opens BugOS's own window for the page, a browser is not needed ({u.repareer_tekst}, {gedaan})")
 nep({})
 ts.herstart_netwerk()
 klopt(gedaan and gedaan[-1][0] == "nm-online" and int(gedaan[-1][-1]) <= 10,

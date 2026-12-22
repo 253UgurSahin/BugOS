@@ -5,6 +5,8 @@ Apps halen dit uit bugos_ui (from bugos_ui import Venster, Pagina, Rij ...); dit
 
 from __future__ import annotations
 
+import sys
+
 from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAccessible, QColor, QIcon
 from PySide6.QtWidgets import (
@@ -322,7 +324,10 @@ def _schermlezer(_soort: str, ding):
     return None
 
 
-QAccessible.installFactory(_schermlezer)
+# Not in a program with Qt's web view (Network sign-in): Qt asks the factories about the web page itself too, and PySide
+# crashes when it makes a Python object of that. Such a program has no rows and cards of BugOS in its window.
+if "PySide6.QtWebEngineCore" not in sys.modules:
+    QAccessible.installFactory(_schermlezer)
 
 
 class Melding(QFrame):

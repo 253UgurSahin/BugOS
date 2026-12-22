@@ -43,9 +43,8 @@ def check(condition: bool, what: str) -> None:
 
 
 # Hosts in BugOS code that are not a connection BugOS makes by itself: links a person clicks (a website button in the
-# Store, Help's "Open browser" on a Wi-Fi sign-in page, a web page shown in a browser), and XML/SVG namespaces.
+# Store, a web page shown in a browser), and XML/SVG namespaces.
 USER_OPENED = {
-    "neverssl.com": "Help and Welcome: 'Open browser' on a Wi-Fi with a sign-in page",
     "apps.gnome.org": "Store: an app's website button",
     "gitlab.gnome.org": "Store: an app's website button",
     "musescore.org": "Store: an app's website button",

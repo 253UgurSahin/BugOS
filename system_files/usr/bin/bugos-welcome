@@ -271,7 +271,8 @@ class Internet(Pagina):
         self.kies.clicked.connect(lambda: start("bugos-settings", "wifi"))   # de eenvoudige wifi-pagina van BugOS (U334)
         # Gastwifi, hotel, trein: eerst inloggen op een webpagina (NetworkManager zegt dan 'portal').
         self.inloggen = Knop(t("Inlogpagina openen", "Open sign-in page"), "hoofd", "lijn:wereld", groot=True)
-        self.inloggen.clicked.connect(lambda: start("xdg-open", "http://neverssl.com"))
+        # In BugOS's own window: there is no browser yet, and without internet there will not be one (B288).
+        self.inloggen.clicked.connect(lambda: start("bugos-network-sign-in"))
         self.inloggen.hide()
         self.opnieuw = Knop(t("Opnieuw kijken", "Check again"), "stil", "lijn:verversen")
         self.opnieuw.clicked.connect(lambda: self.ververs(nu_kijken=True))

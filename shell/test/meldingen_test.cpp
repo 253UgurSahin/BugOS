@@ -807,6 +807,51 @@ int main(int argc, char *argv[])
     klopt(wacht([&]() { return luister.fdoActies.contains(qMakePair(gewoon, QStringLiteral("open"))); }),
           "een knop van een notify-send-app gaat nog steeds als ActionInvoked naar die app");
 
+    // The network wants you to sign in on a web page first (a hotel). KDE's "Log in" opens the page in the default browser,
+    // and BugOS has none until you choose one: the button opens BugOS's own window for the page (B288).
+    {
+        QTemporaryDir bin;
+        const QByteArray path = qgetenv("PATH");
+        const QString started = bin.filePath(QStringLiteral("started"));
+        const QVariantMap portal{{QStringLiteral("x-kde-appname"), QStringLiteral("networkmanagement")},
+                                 {QStringLiteral("x-kde-eventId"), QStringLiteral("CaptivePortal")}};
+        qputenv("PATH", QFile::encodeName(bin.path()));
+        // Without the window's program (it did not come with this version): as before, the click goes to KDE.
+        luister.fdoActies.clear();
+        const uint without = notify(QStringLiteral("Network Management"), QString(), QStringLiteral("Sign in"), QString(), portal);
+        meldingen.actie(without, QStringLiteral("1"));
+        klopt(wacht([&]() { return luister.fdoActies.contains(qMakePair(without, QStringLiteral("1"))); }),
+              "sign-in page: without bugos-network-sign-in the button still goes to KDE");
+        schrijf(bin.filePath(QStringLiteral("bugos-network-sign-in")),
+                "#!/bin/sh\necho \"${XDG_ACTIVATION_TOKEN-none}\" > " + started.toUtf8() + "\n");
+        QFile::setPermissions(bin.filePath(QStringLiteral("bugos-network-sign-in")),
+                              QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        Activation::setSource([](const QString &, Activation::Answer then) { then(QStringLiteral("kwin-9")); });
+        luister.fdoActies.clear();
+        luister.volgorde.clear();
+        const uint hotel = notify(QStringLiteral("Network Management"), QString(), QStringLiteral("Sign in"), QString(), portal);
+        meldingen.actie(hotel, QStringLiteral("1"));
+        const auto token = [&]() {
+            QFile f(started);
+            return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()).trimmed() : QStringLiteral("(not started)");
+        };
+        wacht([&]() { return token() == QLatin1String("kwin-9"); });
+        even(200);
+        klopt(token() == QLatin1String("kwin-9") && luister.fdoActies.isEmpty()
+                  && luister.volgorde == QStringList{QStringLiteral("closed %1").arg(hotel)},
+              QStringLiteral("sign-in page: the button of KDE's notification opens bugos-network-sign-in, with a start token (%1; %2)")
+                  .arg(token(), luister.volgorde.join(QStringLiteral(", "))));
+        // Another notification of the same KDE service keeps its own button.
+        const uint other = notify(QStringLiteral("Network Management"), QString(), QStringLiteral("Failed"), QString(),
+                                  {{QStringLiteral("x-kde-appname"), QStringLiteral("networkmanagement")},
+                                   {QStringLiteral("x-kde-eventId"), QStringLiteral("FailedToActivateConnection")}});
+        meldingen.actie(other, QStringLiteral("1"));
+        klopt(wacht([&]() { return luister.fdoActies.contains(qMakePair(other, QStringLiteral("1"))); }),
+              "another notification of the network service: its button still goes to KDE");
+        Activation::setSource({});
+        qputenv("PATH", path);
+    }
+
     // A click on a notification brings the app a start token: without one KWin leaves its open window behind the others
     // (B191). The token first, then the click, and only then 'closed': an app may stop listening after that.
     {

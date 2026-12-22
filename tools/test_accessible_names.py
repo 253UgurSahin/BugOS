@@ -46,6 +46,7 @@ APPS = [
     ("switch", "bugos-switch", []), ("quarantine", "bugos-quarantaine", []), ("windows", "bugos-windows", []),
     ("android", "bugos-android", []), ("print", "bugos-print", ["--preview"]),
     ("app-stopped", "bugos-app-stopped", ["--preview"]),
+    ("network-sign-in", "bugos-network-sign-in", ["--preview"]),
     ("question", "libexec:bugos-vraag", ["vraag", "Do you want to install this program? It comes from the internet."]),
     ("file-chooser", "kiezer", []), ("open-with", "open-with", []),
 ]

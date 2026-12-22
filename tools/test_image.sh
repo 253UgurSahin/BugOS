@@ -837,6 +837,16 @@ if [ -f "$REPO/tools/test_vraag.py" ]; then
         grep -qE '^FOUT|Error' "${TMPDIR:-/tmp}/test_vraag.log" || tail -n 15 "${TMPDIR:-/tmp}/test_vraag.log" | sed 's/^/      | /'
     fi
 fi
+# The sign-in page of a hotel network opens in BugOS's own window, also before there is a browser: a small web server plays
+# the hotel. --web: Qt's web view has to be in the image (without it the button would open the page in the text editor).
+if [ -f "$REPO/tools/test_network_sign_in.py" ]; then
+    if (cd "$REPO" && timeout 300 python3 tools/test_network_sign_in.py --web >"${TMPDIR:-/tmp}/test_network_sign_in.log" 2>&1); then ok "repo-test: test_network_sign_in --web"; else
+        fout "repo-test: test_network_sign_in --web ($(grep -E '^FAIL|Error' "${TMPDIR:-/tmp}/test_network_sign_in.log" | head -3 | tr '\n' ' '))"
+        grep -qE '^FAIL' "${TMPDIR:-/tmp}/test_network_sign_in.log" || tail -n 15 "${TMPDIR:-/tmp}/test_network_sign_in.log" | sed 's/^/      | /'
+    fi
+fi
+klopt 'grep -qx "\[Event/CaptivePortal\]" /usr/share/knotifications6/networkmanagement.notifyrc && strings -a -el /usr/lib64/libKF6Notifications.so.6 | grep -qx x-kde-eventId' \
+    "network sign-in: KDE's notification still says CaptivePortal (bugos-shell opens the window for its button)"
 # --- [schil] De eigen schil neemt KDE-namen over (shell/: meldingenportaal, Win+P, achtergrond, opstartscherm). --------
 # bugos-shell rekent op deze afspraken met KDE- en Fedora-pakketten. Verandert er een (een nieuwe Plasma, een pakket
 # eruit), dan zie je het hier en niet pas als meldingen van Firefox weer stil verdwijnen.

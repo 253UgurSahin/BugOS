@@ -14,6 +14,8 @@
 # /usr/share/knotifications6/networkmanagement.notifyrc). Bewust AAN gelaten: CaptivePortal ('Log in' bij hotel- en
 # treinwifi: die knop heb je echt nodig), FailedToActivateConnection, FailedToGetSecrets, DeviceFailed en de andere
 # Failed...-meldingen, MissingVpnPlugin. Die gaan pas uit als BugOS ze zelf in eigen woorden meldt.
+# The button of CaptivePortal opens BugOS's own window for the page (bugos-network-sign-in; the shell does that, see
+# shell/src/meldingen.cpp): KDE's own way needs a browser, and BugOS has none until you choose one.
 [Event/ConnectionActivated]
 Action=None
 

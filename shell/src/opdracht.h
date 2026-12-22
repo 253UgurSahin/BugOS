@@ -18,6 +18,8 @@ public:
     // Like start, for something that opens a window for the user: with a start token (Activation), so a window that is
     // already open comes to the front. appId: the name of the program's .desktop file, or empty.
     Q_INVOKABLE void open(const QStringList &argv, const QString &appId = QString());
+    // The same with a token that is already there (Meldingen::actie). False when the program could not be started.
+    static bool startWith(const QStringList &argv, const QString &token);
 
 Q_SIGNALS:
     void klaar(const QString &sleutel, int code, const QString &uitvoer);
