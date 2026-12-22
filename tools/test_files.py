@@ -146,6 +146,7 @@ def _andere_schijf(a, c):
 
 os.rename = _andere_schijf
 import bugos_files_acties as _ac0  # noqa: E402
+_ac = _ac0
 
 _echt_hv0 = _ac0.hernoem_veilig
 _ac0.hernoem_veilig = lambda a, c: (_andere_schijf(a, c), c)[1] if not _keer else _echt_hv0(a, c)   # (U384: renameat2)
@@ -317,8 +318,70 @@ klopt(mislukt == 1 and [x[0].name for x in b.prullenbak_inhoud()] == ["vast"],
       "prullenbak legen: wat niet weg kan, telt als mislukt en blijft zichtbaar; de rest is weg")
 b.prullenbak_legen()
 
+# B119: a cloud or network drive is open in a folder in your home folder (rclone, sshfs, a NAS). Deleting that folder may
+# not delete what is on the drive: not to the trash (Empty trash would walk into it), and never crossing over.
+_cloud = docs / "My cloud" / "OneDrive"
+_proc_dir = TMP / "proc-b119"
+(_proc_dir / "self").mkdir(parents=True)
+
+
+def _open_drive(*places: Path) -> None:
+    """The kernel's list of what is open where, with a cloud drive on these places (a space is written as \\040)."""
+    (_proc_dir / "self" / "mountinfo").write_text("22 1 0:21 / / rw - btrfs /dev/sda3 rw\n" + "".join(
+        f"90 22 0:77 / {os.path.realpath(p).replace(' ', chr(92) + '040')} rw - fuse.rclone OneDrive: rw\n" for p in places))
+
+
+def _fill_cloud() -> None:
+    (_cloud / "Photos").mkdir(parents=True, exist_ok=True)
+    (_cloud / "Photos" / "wedding.jpg").write_text("photo")
+    (_cloud.parent / "readme.txt").write_text("my cloud drives")
+
+
+_before_proc = os.environ.get("BUGOS_PROC")
+os.environ["BUGOS_PROC"] = str(_proc_dir)
+_said = {}
+_fill_cloud()
+_open_drive(_cloud)
+try:
+    b.naar_prullenbak(_cloud.parent)
+    _said["trash"] = "in the trash"
+except OSError as e:
+    _said["trash"] = e.strerror
+klopt((_cloud / "Photos" / "wedding.jpg").exists() and "een schijf open" in _said["trash"],
+      f"B119: a folder with an open cloud drive in it does not go to the trash, with the reason ({_said})")
+_fill_cloud()
+_open_drive()   # an older BugOS (or another program) put it in the trash
+_in_bak, _info = b.naar_prullenbak(_cloud.parent)
+_open_drive(_in_bak / "OneDrive")
+(docs / "gewoon.txt").write_text("x")
+b.naar_prullenbak(docs / "gewoon.txt")
+_not = b.prullenbak_legen()
+klopt(_not == 1 and [x[0].name for x in b.prullenbak_inhoud()] == ["My cloud"]
+      and (_in_bak / "OneDrive" / "Photos" / "wedding.jpg").exists() and (_in_bak / "readme.txt").exists(),
+      f"B119: Empty trash leaves a folder with an open drive in it completely alone, and empties the rest ({_not})")
+_open_drive()
+b.prullenbak_legen()
+for _what in (_cloud.parent, _cloud):   # 'Really delete?' on another drive: the folder around it, and the drive's own folder
+    _fill_cloud()
+    _open_drive(_cloud)
+    _wg = _ac.Weggooien([_what])
+    _wg.klaar.connect(lambda n, f, w=_what.name: _said.update({w: (n, f)}))
+    _wg.run()
+    klopt((_cloud / "Photos" / "wedding.jpg").exists() and _said.get(_what.name, (1, ""))[0] == 0
+          and "een schijf open" in _said[_what.name][1],
+          f"B119: deleting '{_what.name}' for good stops too ({_said.get(_what.name)})")
+_moved, _behind = _move_far(_cloud.parent, lambda: None)
+klopt((_cloud / "Photos" / "wedding.jpg").exists() and not (_cloud.parent / "readme.txt").exists()
+      and [n for _p, n, _r in _behind] == ["My cloud/OneDrive"] and (_moved / "OneDrive" / "Photos" / "wedding.jpg").exists(),
+      f"B119: moved to another drive: the files on the cloud drive are copied, not deleted ({_behind})")
+if _before_proc is None:
+    del os.environ["BUGOS_PROC"]
+else:
+    os.environ["BUGOS_PROC"] = _before_proc
+_sh.rmtree(_cloud.parent)
+_sh.rmtree(_moved)
+
 # U244: prullenbak legen en 'echt weggooien' halen ook de bewaarde voorbeeldjes weg (daar staat de naam in).
-import bugos_files_acties as _ac  # noqa: E402
 import bugos_files_tegels as _tg  # noqa: E402
 
 _cache = Path(os.environ.get("XDG_CACHE_HOME", TMP / "thuis" / ".cache")) / "thumbnails"
@@ -2740,6 +2803,28 @@ klopt((_far / "report.odt").read_text() == "version 2, longer" and (_w / "far" /
       f"B076: undo of a move says what stayed because it changed ({venster.melding.tekst.text()!r})")
 _sh.rmtree(_far)
 _sh.rmtree(_w / "far")
+# B119: Delete on the folder where a cloud drive is open: no 'Really delete?' about something that cannot go, only why.
+import bugos_files_bewerken as _bew119  # noqa: E402
+
+(_w / "OneDrive").mkdir()
+(_w / "OneDrive" / "wedding.jpg").write_text("photo")
+venster.ga_naar(_w)
+_settle(40)
+venster.selecteer(_w / "OneDrive")
+_settle(10)
+_open_drive(_w / "OneDrive")
+os.environ["BUGOS_PROC"] = str(_proc_dir)
+_asked.clear()
+venster.vraag_ja = lambda *a, **k: (_asked.append(a[0]), True)[1]
+_real_same119, _bew119.zelfde_schijf = _bew119.zelfde_schijf, lambda a, b_: False
+venster.weggooien()
+_wait_job()
+venster.vraag_ja, _bew119.zelfde_schijf = _old_ja_mv, _real_same119
+del os.environ["BUGOS_PROC"]
+klopt(not _asked and (_w / "OneDrive" / "wedding.jpg").exists() and "een schijf open" in venster.melding.tekst.text(),
+      f"B119: Delete on an open cloud drive's own folder: nothing deleted, no question, the reason ({_asked}, "
+      f"{venster.melding.tekst.text()!r})")
+_sh.rmtree(_w / "OneDrive")
 
 # 5. Right-click > Move to / Copy to: recent and common places, and 'Choose a folder…' (the BugOS folder chooser).
 _settle(40)

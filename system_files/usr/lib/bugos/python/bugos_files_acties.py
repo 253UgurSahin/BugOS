@@ -23,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 from bugos_ui import t
+from bugos_drives import koppelingen
 from bugos_files_plekken import thuis, zit_in
 from PySide6.QtCore import QThread, QUrl, Signal
 
@@ -99,11 +100,39 @@ def _prullenbak_naam(stam: str, ext: str, achter: str) -> str:
     return f"{stam}{achter}{ext}"
 
 
+def drives_inside(folder: Path, places: list[str] | None = None) -> list[Path]:
+    """Where other drives are open in this folder, or on the folder itself: a cloud or network drive (rclone, sshfs, a
+    NAS), a second drive. From the kernel's own list, so no drive has to answer; a btrfs subvolume is an ordinary folder
+    and does not count. places: that list (open_places), read once for many folders."""
+    if os.path.islink(folder):
+        return []
+    real = os.path.join(os.path.realpath(folder.parent), folder.name)
+    return [folder / place[len(real) + 1:] for place in (open_places() if places is None else places)
+            if place == real or place.startswith(real + "/")]
+
+
+def open_places() -> list[str]:
+    return [k.plek for k in koppelingen()]
+
+
+def drive_inside_reason() -> str:
+    return t("er is een schijf open in deze map", "a drive is open in this folder")
+
+
+def delete_tree(folder: Path, places: list[str] | None = None) -> None:
+    """Delete a folder for good, unless a drive is open in it: then the files on that drive would be deleted with it."""
+    if drives_inside(folder, places):
+        raise OSError(errno.EBUSY, drive_inside_reason(), str(folder))
+    shutil.rmtree(folder)
+
+
 def naar_prullenbak(pad: Path) -> tuple[Path, Path]:
     """Zet iets in de prullenbak (volgens de freedesktop-afspraak, dus ook KDE ziet het).
 
     Geeft (plek in de prullenbak, .trashinfo-bestand) terug, zodat het terug kan.
     """
+    if drives_inside(pad):   # the drive would move into the trash with it, and Empty trash would delete what is on it
+        raise OSError(errno.EBUSY, drive_inside_reason(), str(pad))
     bak = prullenbak()
     (bak / "files").mkdir(parents=True, exist_ok=True)
     (bak / "info").mkdir(parents=True, exist_ok=True)
@@ -221,11 +250,12 @@ def prullenbak_legen() -> int:
     zichtbaar in de prullenbak (en neemt niet stiekem ruimte in)."""
     bak = prullenbak()
     mislukt = 0
+    places = open_places()
 
     def weg(p: Path) -> bool:
         try:
             if p.is_dir() and not p.is_symlink():
-                shutil.rmtree(p)
+                delete_tree(p, places)
             else:
                 p.unlink(missing_ok=True)
             return True
@@ -237,7 +267,7 @@ def prullenbak_legen() -> int:
         for info in (bak / "info").glob("*.trashinfo"):
             ding = bak / "files" / info.name[: -len(".trashinfo")]
             herkomst = lees_herkomst(info)
-            if herkomst is not None:
+            if herkomst is not None and not drives_inside(ding, places):
                 if voorbeelden is None:
                     voorbeelden = voorbeeld_namen()
                 vergeet_voorbeelden(herkomst, ding, voorbeelden)
@@ -604,9 +634,12 @@ def _being_written(path: Path) -> bool:
 def _delete_original(source: Path, seen: dict, keep: set[Path]) -> list[tuple[Path, str]]:
     """The last step of a move to another drive: delete the original, and only what is still what was copied (seen, from
     _versions). A file that arrived in the meantime, was saved again or is still being written stays: deleting it would
-    lose work that is not in the copy. So does what could not go along (keep), and a folder that is not empty.
+    lose work that is not in the copy. So does what could not go along (keep), a folder that is not empty, and what is
+    on another drive that is open in this folder: a cloud drive keeps its files.
     Returns (file, why it stayed), without what is in 'keep'."""
     busy: set[Path] = set()
+    drives = drives_inside(source)
+    keep = keep.union(drives)
 
     def delete(p: Path) -> None:
         if seen.get(p) != _version(p):
@@ -634,8 +667,9 @@ def _delete_original(source: Path, seen: dict, keep: set[Path]) -> list[tuple[Pa
         _remove_empty(source)
     else:
         delete(source)
-    return [(p, t("nog open in een ander programma", "still open in another program") if p in busy else
-             t("veranderd tijdens het verplaatsen", "changed while it was moved")) for p in left()]
+    return [(p, drive_inside_reason()) for p in drives] + [
+        (p, t("nog open in een ander programma", "still open in another program") if p in busy else
+         t("veranderd tijdens het verplaatsen", "changed while it was moved")) for p in left()]
 
 
 def _remove_empty(folder: Path) -> None:
@@ -725,7 +759,7 @@ def tree_size(path: Path, stop=None) -> int:
 
 def _delete_for_good(path: Path) -> None:
     if is_real_dir(path):
-        shutil.rmtree(path)
+        delete_tree(path)
     else:
         path.unlink()
 
@@ -1081,10 +1115,13 @@ class Weggooien(QThread):
         weg, fout = 0, ""
         voorbeelden = voorbeeld_namen()   # één keer lezen (U269)
         for p in self.paden:
+            if drives_inside(p):
+                fout = drive_inside_reason()
+                continue
             vergeet_voorbeelden(p, bestaand=voorbeelden)   # (U244)
             try:
                 if p.is_dir() and not p.is_symlink():
-                    shutil.rmtree(p)
+                    delete_tree(p)
                 else:
                     p.unlink()
                 weg += 1

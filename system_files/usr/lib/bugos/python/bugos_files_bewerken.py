@@ -22,8 +22,8 @@ from bugos_files_plekken import INFO_ROL, PAD_ROL, VERBERG_EXT, is_vast, plekken
 from bugos_uitpakken import is_archief
 from bugos_files_pin import display_name, is_pinned, on_taskbar, pin_id, pin_to_start, taskbar_app_id, taskbar_command
 from bugos_files_acties import (  # noqa: I001
-    NAAM_FOUTEN, RECHTEN_FOUTEN, SKIP, JobRecord, Klus, Weggooien, achter_uitleg, naar_prullenbak, op_losse_schijf, prullenbak_legen,
-    terugzetten, vrije_naam, zelfde_schijf,
+    NAAM_FOUTEN, RECHTEN_FOUTEN, SKIP, JobRecord, Klus, Weggooien, achter_uitleg, drives_inside, naar_prullenbak,
+    open_places, op_losse_schijf, prullenbak_legen, terugzetten, vrije_naam, zelfde_schijf,
 )
 from bugos_files_move import progress_text
 from bugos_files_drive import drive_title, is_drive_level
@@ -779,7 +779,9 @@ class Bewerken:
         paden = [p for p in self.gekozen() if os.path.lexists(p)]
         if not paden:
             return
-        ver = [p for p in paden if not zelfde_schijf(p, thuis())]
+        # A folder with another drive open in it is not deleted (naar_prullenbak says why): no question about that one.
+        places = open_places()
+        ver = [p for p in paden if not zelfde_schijf(p, thuis()) and not drives_inside(p, places)]
         if ver and self.klus and self.klus.isRunning():
             # Eerst kijken, dan pas vragen: anders zeg je 'Ja' en gebeurt er niets (U119).
             self.melding.toon(t("Even wachten: er loopt nog iets (kopiëren of weggooien).",
@@ -891,9 +893,9 @@ class Bewerken:
                 self.vul_computer()
             if mislukt:
                 self.melding.toon(t(f"{mislukt} {'ding kon' if mislukt == 1 else 'dingen konden'} niet weg. "
-                                    "Ze staan nog in de prullenbak.",
+                                    f"{'Het staat' if mislukt == 1 else 'Ze staan'} nog in de prullenbak.",
                                     f"{mislukt} {'item' if mislukt == 1 else 'items'} could not be deleted. "
-                                    "They are still in the trash."), "fout")
+                                    f"{'It is' if mislukt == 1 else 'They are'} still in the trash."), "fout")
             else:
                 self.melding.toon(t("De prullenbak is leeg.", "The trash is empty."), "goed")
 
