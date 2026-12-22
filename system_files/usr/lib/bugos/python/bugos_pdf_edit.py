@@ -987,6 +987,22 @@ def _fill_in(writer, values: dict) -> None:
     form.pop("/XFA", None)            # the same form a second time, with the old answers: Adobe programs show that one
 
 
+def _own_contents(writer, numbers) -> None:
+    """Pages can share what is on them (the same sheet three times). The ones that we draw on get their own copy, or the
+    drawing would be on all of them."""
+    from pypdf.generic import IndirectObject, NameObject
+    shared: dict[int, int] = {}
+    for page in writer.pages:
+        ref = page.raw_get("/Contents") if "/Contents" in page else None
+        if isinstance(ref, IndirectObject):
+            shared[ref.idnum] = shared.get(ref.idnum, 0) + 1
+    for nr in numbers:
+        page = writer.pages[nr]
+        ref = page.raw_get("/Contents") if "/Contents" in page else None
+        if isinstance(ref, IndirectObject) and shared[ref.idnum] > 1 and (contents := page.get_contents()) is not None:
+            page[NameObject("/Contents")] = writer._add_object(contents)
+
+
 def save(src, dst, *, values: dict | None = None, marks: list[Mark] | None = None, fields: list[Field] | None = None,
          flatten: bool = False, password: str = "") -> None:
     """Write src (a path or a Source) with the changes to dst (dst may be the same file: it is replaced only when
@@ -1059,6 +1075,7 @@ def save(src, dst, *, values: dict | None = None, marks: list[Mark] | None = Non
                     paint_mark(p, m)
 
         overlay = PdfReader(io.BytesIO(_overlay(to_paint, draw)))
+        _own_contents(writer, to_paint)
         for i, (nr, box) in enumerate(to_paint.items()):
             writer.pages[nr].merge_transformed_page(overlay.pages[i], Transformation(box.overlay_matrix()))
 

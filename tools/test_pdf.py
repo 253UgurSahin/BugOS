@@ -1463,6 +1463,15 @@ pe.save(FORM2, FILLED, values={"name": "x"}, fields=pe.read_fields(FORM2))
 _list = box_looks(FILLED, "list")[0]
 _marked = [c for y in range(8, 312) if (c := QColor(_list[2].pixelColor(900, y))).blue() > c.red() + 40]
 klopt(60 < len(_marked) < 180, f"B492: a list in which two lines are chosen: both are marked ({len(_marked)} rows of points)")
+
+# B491: the same sheet three times: the pages share what is on them.
+for _same in ("stream", "list"):
+    maak_pdf(FORM2, [["Overeenkomst"]] * 3, same=_same)
+    pe.save(FORM2, FILLED, marks=[pe.Mark(1, "text", 200, 400, 200, 30, text="Getekend")])
+    _af.load(str(FILLED))
+    _says = [_af.getAllText(i).text().split() for i in range(3)]
+    klopt(_says == [["Overeenkomst"], ["Overeenkomst", "Getekend"], ["Overeenkomst"]],
+          f"B491: pages that share their contents (one {_same}): only the page that you signed is signed ({_says})")
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 wf.close()
