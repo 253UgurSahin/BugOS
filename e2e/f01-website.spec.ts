@@ -126,8 +126,9 @@ test('F01-E2 the light/dark button switches, swaps the screenshots and is rememb
   const button = page.getByRole('button', { name: THEME_BUTTON });
   await button.click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  const src = await page.locator('img[data-donker]').first().getAttribute('src');
-  expect(src).toContain('dark');
+  const picture = page.locator('picture img').first();
+  await picture.scrollIntoViewIfNeeded();
+  await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.currentSrc)).toContain('dark');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expectAccessible(page);

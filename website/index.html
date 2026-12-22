@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ezLhV05LGlo+tVvw+bpS+jxjrRTYSEvfjlFq97ruqnE=' 'sha256-7oSUt8AieOgawEq38As5NyofQz0oMh8FCpSnq6KwfFc=' 'sha256-OcLk6QrwGUh/gIEG6ATmhe627dEc5sBRF3dM4DahdeA='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ezLhV05LGlo+tVvw+bpS+jxjrRTYSEvfjlFq97ruqnE=' 'sha256-zSDBE6xa61GxYSjEIji4/+G9TTxlmlKTfqxnyt+yAeI=' 'sha256-OcLk6QrwGUh/gIEG6ATmhe627dEc5sBRF3dM4DahdeA='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>BugOS</title>
 <meta name="description" content="BugOS is a free operating system that can't break, keeps itself up to date and collects nothing about you. Made for Bugie, and just as nice for gamers and developers.">
@@ -79,6 +79,7 @@ html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; scroll-padding-t
 body { margin: 0; background: var(--bg); color: var(--inkt); font: 400 18px/1.6 var(--f-tekst); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; overflow-x: clip; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 60; background: var(--nacht); }
 img { max-width: 100%; height: auto; display: block; }
+picture { display: contents; }
 a { color: inherit; }
 ::selection { background: var(--rood); color: #fff; }
 h1, h2, h3 { font-family: var(--f-display); font-weight: 650; letter-spacing: -0.03em; line-height: 1.02; margin: 0; text-wrap: balance; }
@@ -879,7 +880,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
       <li class="rv" style="--d:.24s"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.4-7.5-10a4.3 4.3 0 0 1 7.5-2.9 4.3 4.3 0 0 1 7.5 2.9c0 5.6-7.5 10-7.5 10z"/></svg></span><h3>Nothing disappears</h3><p>BugOS never just throws something away. Not during a backup or an update either.</p></li>
     </ul>
     <figure class="foto-groot rv">
-      <div class="venster"><img loading="lazy" data-licht="assets/welcome-light.webp" data-donker="assets/welcome-dark.webp" src="assets/welcome-light.webp" width="2200" height="1360" alt="BugOS Welcome, step 3 of 6: Light or dark? Two big cards to choose from."></div>
+      <div class="venster"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/welcome-dark.webp"><img loading="lazy" src="assets/welcome-light.webp" width="2200" height="1360" alt="BugOS Welcome, step 3 of 6: Light or dark? Two big cards to choose from."></picture></div>
       <figcaption class="onderschrift">BugOS Welcome: turning it on for the first time, step by step.</figcaption>
     </figure>
   </div>
@@ -898,22 +899,22 @@ html[data-motion="paused"] [data-depth=""]:hover {
         <li class="moment">
           <time datetime="08:30">08:30</time>
           <h3>The computer is ready.</h3><p>You turn on the computer. The updates were already done last night, quietly in the background. You don't notice a thing.</p><span class="wie">Automatic updates</span>
-          <figure><div class="venster"><img loading="lazy" data-licht="assets/power-light-crop.webp" data-donker="assets/power-dark-crop.webp" src="assets/power-light-crop.webp" width="1760" height="1100" alt="Settings, Updates: the 'Automatic updates' switch is on."></div></figure>
+          <figure><div class="venster"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/power-dark-crop.webp"><img loading="lazy" src="assets/power-light-crop.webp" width="1760" height="1100" alt="Settings, Updates: the 'Automatic updates' switch is on."></picture></div></figure>
         </li>
         <li class="moment">
           <time datetime="10:15">10:15</time>
           <h3>The printer is acting up.</h3><p>Open Troubleshoot in Settings. It checks Wi-Fi, sound, printing and more, with a fix next to each problem.</p><span class="wie">Help in one click</span>
-          <figure><div class="venster"><img loading="lazy" data-licht="assets/help-light-crop.webp" data-donker="assets/help-dark-crop.webp" src="assets/help-light-crop.webp" width="1760" height="1120" alt="Troubleshoot in Settings: No problems found, with every troubleshooter (internet, Wi-Fi, Bluetooth, sound, printer, storage, updates and more) and its state."></div></figure>
+          <figure><div class="venster"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/help-dark-crop.webp"><img loading="lazy" src="assets/help-light-crop.webp" width="1760" height="1120" alt="Troubleshoot in Settings: No problems found, with every troubleshooter (internet, Wi-Fi, Bluetooth, sound, printer, storage, updates and more) and its state."></picture></div></figure>
         </li>
         <li class="moment">
           <time datetime="11:30">11:30</time>
           <h3>The holiday photos.</h3><p>In Files, your photos, documents and downloads each have their own place, just like in Windows. You see a small preview of every file right away. Click something, and the bottom shows what you can do with it.</p><span class="wie">The file manager</span>
-          <figure><div class="venster"><img loading="lazy" data-licht="assets/explorer-light.webp" data-donker="assets/explorer-dark.webp" src="assets/explorer-light.webp" width="2240" height="1480" alt="Files, the BugOS file manager: the folder Holiday by the sea in Pictures, with a preview of each of the six photos."></div></figure>
+          <figure><div class="venster"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/explorer-dark.webp"><img loading="lazy" src="assets/explorer-light.webp" width="2240" height="1480" alt="Files, the BugOS file manager: the folder Holiday by the sea in Pictures, with a preview of each of the six photos."></picture></div></figure>
         </li>
         <li class="moment">
           <time datetime="13:00">13:00</time>
           <h3>Getting an app.</h3><p>The BugOS Store has 60+ well-known, safe apps, and finds every other app on Flathub too. One click on Install and you're done. Don't need it any more? Every app can be removed again in My apps.</p><span class="wie">The BugOS Store</span>
-          <figure><div class="venster"><img loading="lazy" data-licht="assets/store-light.webp" data-donker="assets/store-dark.webp" src="assets/store-light.webp" width="2360" height="1600" alt="The BugOS Store with recommended apps: Firefox, LibreOffice, VLC and Steam are installed, Spotify has an Install button."></div></figure>
+          <figure><div class="venster"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/store-dark.webp"><img loading="lazy" src="assets/store-light.webp" width="2360" height="1600" alt="The BugOS Store with recommended apps: Firefox, LibreOffice, VLC and Steam are installed, Spotify has an Install button."></picture></div></figure>
         </li>
         <li class="moment smal-beeld">
           <time datetime="16:30">16:30</time>
@@ -983,64 +984,64 @@ html[data-motion="paused"] [data-depth=""]:hover {
         </ul>
       </div>
       <div class="app-stapel" data-depth="stack" data-depth-stack-gap="80" role="img" aria-label="Four of BugOS's own apps, stacked like windows: the PDF reader in front, then Music, the Text editor and Photos.">
-        <div class="paneel"><img data-licht="assets/pdf-light.webp" data-donker="assets/pdf-dark.webp" src="assets/pdf-light.webp" width="2200" height="1640" alt=""></div>
-        <div class="paneel"><img data-licht="assets/music-light.webp" data-donker="assets/music-dark.webp" src="assets/music-light.webp" width="2160" height="1440" alt=""></div>
-        <div class="paneel"><img data-licht="assets/text-light.webp" data-donker="assets/text-dark.webp" src="assets/text-light.webp" width="1960" height="1400" alt=""></div>
-        <div class="paneel"><img data-licht="assets/photos-light.webp" data-donker="assets/photos-dark.webp" src="assets/photos-light.webp" width="2200" height="1520" alt=""></div>
+        <div class="paneel"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/pdf-dark.webp"><img loading="lazy" src="assets/pdf-light.webp" width="2200" height="1640" alt=""></picture></div>
+        <div class="paneel"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/music-dark.webp"><img loading="lazy" src="assets/music-light.webp" width="2160" height="1440" alt=""></picture></div>
+        <div class="paneel"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/text-dark.webp"><img loading="lazy" src="assets/text-light.webp" width="1960" height="1400" alt=""></picture></div>
+        <div class="paneel"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/photos-dark.webp"><img loading="lazy" src="assets/photos-light.webp" width="2200" height="1520" alt=""></picture></div>
       </div>
     </div>
     <ul class="app-raster">
       <li class="rv">
         <div class="app-kaart" data-depth="tilt">
-          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/photos-light.webp" data-donker="assets/photos-dark.webp" src="assets/photos-light.webp" width="2200" height="1520" alt="Photos: the picture Dunes, with the other holiday photos in a row below it."></div>
+          <div class="app-beeld" data-depth-layer="2"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/photos-dark.webp"><img loading="lazy" src="assets/photos-light.webp" width="2200" height="1520" alt="Photos: the picture Dunes, with the other holiday photos in a row below it."></picture></div>
           <div class="app-tekst" data-depth-layer="1"><h3>Photos</h3><p>Look through your pictures, crop them, turn them and compare two side by side.</p></div>
         </div>
       </li>
       <li class="rv" style="--d:.08s">
         <div class="app-kaart" data-depth="tilt">
-          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/music-light.webp" data-donker="assets/music-dark.webp" src="assets/music-light.webp" width="2160" height="1440" alt="Music: three albums with their covers, and the play buttons at the bottom."></div>
+          <div class="app-beeld" data-depth-layer="2"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/music-dark.webp"><img loading="lazy" src="assets/music-light.webp" width="2160" height="1440" alt="Music: three albums with their covers, and the play buttons at the bottom."></picture></div>
           <div class="app-tekst" data-depth-layer="1"><h3>Music</h3><p>Your songs, albums and playlists, and radio stations from the internet.</p></div>
         </div>
       </li>
       <li class="rv" style="--d:.16s">
         <div class="app-kaart" data-depth="tilt">
-          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/videos-light.webp" data-donker="assets/videos-dark.webp" src="assets/videos-light.webp" width="2240" height="1440" alt="Videos: three holiday videos as big pictures, each with its length."></div>
+          <div class="app-beeld" data-depth-layer="2"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/videos-dark.webp"><img loading="lazy" src="assets/videos-light.webp" width="2240" height="1440" alt="Videos: three holiday videos as big pictures, each with its length."></picture></div>
           <div class="app-tekst" data-depth-layer="1"><h3>Videos</h3><p>Your videos as big pictures. Click one and it plays, with a playlist if you like.</p></div>
         </div>
       </li>
       <li class="rv">
         <div class="app-kaart" data-depth="tilt">
-          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/pdf-light.webp" data-donker="assets/pdf-dark.webp" src="assets/pdf-light.webp" width="2200" height="1640" alt="PDF reader: a two-page energy bill, with the pages on the left."></div>
+          <div class="app-beeld" data-depth-layer="2"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/pdf-dark.webp"><img loading="lazy" src="assets/pdf-light.webp" width="2200" height="1640" alt="PDF reader: a two-page energy bill, with the pages on the left."></picture></div>
           <div class="app-tekst" data-depth-layer="1"><h3>PDF reader</h3><p>Read a letter, fill in a form, sign it, add a note and print it.</p></div>
         </div>
       </li>
       <li class="rv" style="--d:.08s">
         <div class="app-kaart" data-depth="tilt">
-          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/text-light.webp" data-donker="assets/text-dark.webp" src="assets/text-light.webp" width="1960" height="1400" alt="Text editor: a weekend plan in one tab and a small Python program in the other."></div>
+          <div class="app-beeld" data-depth-layer="2"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/text-dark.webp"><img loading="lazy" src="assets/text-light.webp" width="1960" height="1400" alt="Text editor: a weekend plan in one tab and a small Python program in the other."></picture></div>
           <div class="app-tekst" data-depth-layer="1"><h3>Text editor</h3><p>Notes and lists for everyone, and a real code editor when you program.</p></div>
         </div>
       </li>
       <li class="rv" style="--d:.16s">
         <div class="app-kaart" data-depth="tilt">
-          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/archives-light.webp" data-donker="assets/archives-dark.webp" src="assets/archives-light.webp" width="1640" height="1200" alt="Archives: the seven files in Holiday photos.zip, with an Extract all button."></div>
+          <div class="app-beeld" data-depth-layer="2"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/archives-dark.webp"><img loading="lazy" src="assets/archives-light.webp" width="1640" height="1200" alt="Archives: the seven files in Holiday photos.zip, with an Extract all button."></picture></div>
           <div class="app-tekst" data-depth-layer="1"><h3>Archives</h3><p>Open zip, 7z, rar and tar files, or pack your own, with a password if you want.</p></div>
         </div>
       </li>
       <li class="rv">
         <div class="app-kaart" data-depth="tilt">
-          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/calculator-light.webp" data-donker="assets/calculator-dark.webp" src="assets/calculator-light.webp" width="680" height="1120" alt="Calculator: big keys, with Standard and Scientific at the top."></div>
+          <div class="app-beeld" data-depth-layer="2"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/calculator-dark.webp"><img loading="lazy" src="assets/calculator-light.webp" width="680" height="1120" alt="Calculator: big keys, with Standard and Scientific at the top."></picture></div>
           <div class="app-tekst" data-depth-layer="1"><h3>Calculator</h3><p>Big keys for everyday sums, a scientific mode and a list of what you did.</p></div>
         </div>
       </li>
       <li class="rv" style="--d:.08s">
         <div class="app-kaart" data-depth="tilt">
-          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/tasks-light.webp" data-donker="assets/tasks-dark.webp" src="assets/tasks-light.webp" width="2160" height="1440" alt="Task Manager: everything is running smoothly, with Firefox, LibreOffice Writer, Spotify, Steam and Files open."></div>
+          <div class="app-beeld" data-depth-layer="2"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tasks-dark.webp"><img loading="lazy" src="assets/tasks-light.webp" width="2160" height="1440" alt="Task Manager: everything is running smoothly, with Firefox, LibreOffice Writer, Spotify, Steam and Files open."></picture></div>
           <div class="app-tekst" data-depth-layer="1"><h3>Task Manager</h3><p>Ctrl+Shift+Esc, just like in Windows. See what's busy and close a program that's stuck.</p></div>
         </div>
       </li>
       <li class="rv" style="--d:.16s">
         <div class="app-kaart" data-depth="tilt">
-          <div class="app-beeld" data-depth-layer="2"><img loading="lazy" data-licht="assets/chars-light.webp" data-donker="assets/chars-dark.webp" src="assets/chars-light.webp" width="1840" height="1240" alt="Special characters: the popular characters, with the euro sign chosen and a Copy button."></div>
+          <div class="app-beeld" data-depth-layer="2"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/chars-dark.webp"><img loading="lazy" src="assets/chars-light.webp" width="1840" height="1240" alt="Special characters: the popular characters, with the euro sign chosen and a Copy button."></picture></div>
           <div class="app-tekst" data-depth-layer="1"><h3>Special characters</h3><p>€, é, → or a smiley: find it, click it and paste it where you type.</p></div>
         </div>
       </li>
@@ -1065,8 +1066,8 @@ html[data-motion="paused"] [data-depth=""]:hover {
       </ul>
     </div>
     <div class="venster-paar" data-depth="scene" data-depth-drift="0">
-      <figure class="laag-a" data-depth-layer="-1"><img loading="lazy" data-licht="assets/print-light.webp" data-donker="assets/print-dark.webp" src="assets/print-light.webp" width="960" height="934" alt="The BugOS print window: the printer Bugie's HP LaserJet, 1 copy, all pages, A4, portrait, and a red Print button."></figure>
-      <figure class="laag-b" data-depth-layer="2"><img loading="lazy" data-licht="assets/stopped-light.webp" data-donker="assets/stopped-dark.webp" src="assets/stopped-light.webp" width="920" height="488" alt="Photo Editor stopped working: a short explanation in plain words, with Close and Reopen buttons."></figure>
+      <figure class="laag-a" data-depth-layer="-1"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/print-dark.webp"><img loading="lazy" src="assets/print-light.webp" width="960" height="934" alt="The BugOS print window: the printer Bugie's HP LaserJet, 1 copy, all pages, A4, portrait, and a red Print button."></picture></figure>
+      <figure class="laag-b" data-depth-layer="2"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/stopped-dark.webp"><img loading="lazy" src="assets/stopped-light.webp" width="920" height="488" alt="Photo Editor stopped working: a short explanation in plain words, with Close and Reopen buttons."></picture></figure>
     </div>
   </div>
 </section>
@@ -1082,7 +1083,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
       <li class="tegel groot rv">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span>
         <h3>One-button backup</h3><p>Plug in a USB drive, press the button and your documents, photos, music and videos are safe. Nothing is ever thrown away.</p>
-        <div class="beeld"><img loading="lazy" data-licht="assets/backup-light.webp" data-donker="assets/backup-dark.webp" src="assets/backup-light.webp" width="1560" height="1440" alt="Backup: choose what goes along (documents, pictures, music, videos, desktop, downloads) and a USB stick, then press Make backup."></div>
+        <div class="beeld"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/backup-dark.webp"><img loading="lazy" src="assets/backup-light.webp" width="1560" height="1440" alt="Backup: choose what goes along (documents, pictures, music, videos, desktop, downloads) and a USB stick, then press Make backup."></picture></div>
       </li>
       <li class="tegel half nacht beeld-midden rv" style="--d:.08s">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.4-4.4"/></svg></span>
@@ -1104,12 +1105,12 @@ html[data-motion="paused"] [data-depth=""]:hover {
       <li class="tegel half rv">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg></span>
         <h3>Files from Windows</h3><p>Bring your documents, photos, bookmarks and even your wallpaper along from your old computer.</p>
-        <div class="beeld"><img loading="lazy" data-licht="assets/switch-light.webp" data-donker="assets/switch-dark.webp" src="assets/switch-light.webp" width="1560" height="1400" alt="Your files from Windows: documents, bookmarks and wallpaper, put back from the USB stick with one button."></div>
+        <div class="beeld"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/switch-dark.webp"><img loading="lazy" src="assets/switch-light.webp" width="1560" height="1400" alt="Your files from Windows: documents, bookmarks and wallpaper, put back from the USB stick with one button."></picture></div>
       </li>
       <li class="tegel groot rv" style="--d:.08s">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span>
         <h3>Settings in plain words</h3><p>Everything in one place, in everyday words. The switches you use most are right at the top.</p>
-        <div class="beeld"><img loading="lazy" data-licht="assets/settings-light.webp" data-donker="assets/settings-dark.webp" src="assets/settings-light.webp" width="2240" height="1640" alt="Settings: ten groups in the sidebar, switches for night light and dark, a volume slider and a list of all settings with a short explanation each."></div>
+        <div class="beeld"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/settings-dark.webp"><img loading="lazy" src="assets/settings-light.webp" width="2240" height="1640" alt="Settings: ten groups in the sidebar, switches for night light and dark, a volume slider and a list of all settings with a short explanation each."></picture></div>
       </li>
       <li class="tegel klein rv">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.3 2.5 3.5 5.3 3.5 8.5s-1.2 6-3.5 8.5c-2.3-2.5-3.5-5.3-3.5-8.5s1.2-6 3.5-8.5z"/></svg></span>
@@ -1403,17 +1404,16 @@ html[data-motion="paused"] [data-depth=""]:hover {
     if (t) return t === "dark";
     return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
   }
+  // The browser picks the light or the dark pictures by itself (<source media>), so it never downloads both. Only a choice
+  // made with the button counts more. Without internet the pictures stay as they are: the others may not be here yet.
   function beelden() {
-    var d = isDonker();
-    document.querySelectorAll("img[data-licht]").forEach(function (img) {
-      var nieuw = d ? img.getAttribute("data-donker") : img.getAttribute("data-licht");
-      if (img.getAttribute("src") !== nieuw) img.setAttribute("src", nieuw);
+    if (navigator.onLine === false) return;
+    var t = root.getAttribute("data-theme");
+    document.querySelectorAll("picture > source").forEach(function (s) {
+      s.media = t === "dark" ? "all" : t === "light" ? "not all" : "(prefers-color-scheme: dark)";
     });
   }
-  if (window.matchMedia) {
-    var mq = window.matchMedia("(prefers-color-scheme: dark)");
-    if (mq.addEventListener) mq.addEventListener("change", beelden);
-  }
+  window.addEventListener("online", beelden);
   new MutationObserver(beelden).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
   document.getElementById("thema").addEventListener("click", function () {
     var nieuw = isDonker() ? "light" : "dark";
@@ -1444,7 +1444,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
     var s = document.createElement("div"); s.className = "scherm";
     var f = m.querySelector("figure").cloneNode(true);
     f.querySelectorAll("[role=img]").forEach(function (n) { n.removeAttribute("role"); n.removeAttribute("aria-label"); n.removeAttribute("tabindex"); });
-    f.querySelectorAll("img").forEach(function (i) { i.alt = ""; i.removeAttribute("loading"); });
+    f.querySelectorAll("img").forEach(function (i) { i.alt = ""; });
     s.appendChild(f); podium.appendChild(s); schermen.push(s);
   });
   verloop.classList.add("actief");
