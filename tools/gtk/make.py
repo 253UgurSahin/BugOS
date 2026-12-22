@@ -41,10 +41,14 @@ UIT = REPO / "system_files" / "usr" / "share" / "bugos" / "gtk"
 KNOP = MATEN["knop"]
 SPOOR = MATEN["schuif_spoor"]
 BOL = MATEN["schuif_knop"]
-# (the start of a filled slider and switch, what lies on the accent colour). KDE gives GTK programs no colour for either, so they are
-# fixed: coral and white. A contrast theme has no coral, and white is lost on a light accent (B618). There it is the accent from
-# begin to end, with the colour of the window on it: every contrast theme shows its accent on that with at least 7:1.
-ON_ACCENT = {"": (ROOD_VERLOOP[0], "#FFFFFF"), "-contrast": ("@theme_button_decoration_focus_breeze", "@theme_bg_color_breeze")}
+ACCENT = "@theme_button_decoration_focus_breeze"
+# (the start of a filled slider and switch, what lies on the accent colour, the accent colour under text). KDE gives GTK programs no
+# colour for these, so they are fixed: coral, white, and an accent that is no lighter than the one of BugOS Light, or you do not
+# read the white text on it (4.5:1; in BugOS's own apps a main button is darker in dark too). A contrast theme has no coral, and
+# white is lost on a light accent (B618). There it is the accent from begin to end, with the colour of the window on it: every
+# contrast theme shows its accent on that with at least 7:1.
+ON_ACCENT = {"": (ROOD_VERLOOP[0], "#FFFFFF", f"oklab(from {ACCENT} min(l, 0.59) a b)"),
+             "-contrast": (ACCENT, "@theme_bg_color_breeze", ACCENT)}
 
 KOP = f"""/* BugOS-laag voor GTK {{versie}}. Gemaakt door tools/gtk/make.py: niet met de hand aanpassen.
  *
@@ -64,12 +68,12 @@ KOP = f"""/* BugOS-laag voor GTK {{versie}}. Gemaakt door tools/gtk/make.py: nie
 
 
 def head(version: str, kind: str) -> str:
-    start, on_accent = ON_ACCENT[kind]
+    start, on_accent, _under_text = ON_ACCENT[kind]
     return KOP.format(versie=version, start=start, on_accent=on_accent)
 
 
 def verloop() -> str:
-    return f"linear-gradient(to right, @bugos_koraal, @theme_button_decoration_focus_breeze)"
+    return f"linear-gradient(to right, @bugos_koraal, {ACCENT})"
 
 
 # The knob of a switch that is on: white, with an edge that you see on the accent. In light and dark that edge is white too.
@@ -147,14 +151,15 @@ def gtk4(kind: str) -> str:
     return head("4.0", kind) + f"""
 /* Accentkleur van GNOME-apps (libadwaita). KDE geeft via de portal de zachte selectiekleur
  * door (lichtroze); libadwaita maakt daar grijsblauw van. Hier: het echte BugOS-rood, uit het
- * kleurenschema (licht en donker), met witte tekst erop (in a contrast theme: the colour of the window). */
-@define-color accent_bg_color @theme_button_decoration_focus_breeze;
+ * kleurenschema (licht en donker), met witte tekst erop (in a contrast theme: the colour of the window).
+ * libadwaita makes --accent-color, for links and other text in the accent colour, from the first one: darker in light, lighter
+ * in dark, so that you read it. Programs with an old libadwaita (before 1.6) only know the names with @. */
+@define-color accent_bg_color {ACCENT};
 @define-color accent_fg_color @bugos_on_accent;
-@define-color accent_color @theme_button_decoration_focus_breeze;
+@define-color accent_color {ACCENT};
 :root {{
-  --accent-bg-color: @theme_button_decoration_focus_breeze;
+  --accent-bg-color: {ON_ACCENT[kind][2]};
   --accent-fg-color: @bugos_on_accent;
-  --accent-color: @theme_button_decoration_focus_breeze;
 }}
 
 /* Hoeken: knoppen en velden {KNOP} px. Ronde (.circular) en pil-knoppen (.pill) blijven rond. */

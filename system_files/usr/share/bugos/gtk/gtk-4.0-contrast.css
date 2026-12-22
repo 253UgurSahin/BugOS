@@ -15,14 +15,15 @@
 
 /* Accentkleur van GNOME-apps (libadwaita). KDE geeft via de portal de zachte selectiekleur
  * door (lichtroze); libadwaita maakt daar grijsblauw van. Hier: het echte BugOS-rood, uit het
- * kleurenschema (licht en donker), met witte tekst erop (in a contrast theme: the colour of the window). */
+ * kleurenschema (licht en donker), met witte tekst erop (in a contrast theme: the colour of the window).
+ * libadwaita makes --accent-color, for links and other text in the accent colour, from the first one: darker in light, lighter
+ * in dark, so that you read it. Programs with an old libadwaita (before 1.6) only know the names with @. */
 @define-color accent_bg_color @theme_button_decoration_focus_breeze;
 @define-color accent_fg_color @bugos_on_accent;
 @define-color accent_color @theme_button_decoration_focus_breeze;
 :root {
   --accent-bg-color: @theme_button_decoration_focus_breeze;
   --accent-fg-color: @bugos_on_accent;
-  --accent-color: @theme_button_decoration_focus_breeze;
 }
 
 /* Hoeken: knoppen en velden 8 px. Ronde (.circular) en pil-knoppen (.pill) blijven rond. */

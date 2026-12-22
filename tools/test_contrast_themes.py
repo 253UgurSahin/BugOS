@@ -529,6 +529,31 @@ gtk_spec = importlib.util.spec_from_file_location("gtk_preview", ROOT / "tools/g
 gtk_preview = importlib.util.module_from_spec(gtk_spec)
 gtk_spec.loader.exec_module(gtk_preview)
 GTK_LAYERS = SYSTEM / "usr/share/bugos/gtk"
+# What GNOME (libadwaita) shows text in the accent colour on: a window and a card. It makes a readable form of the accent for that
+# itself, with --standalone-color-oklab.
+GNOME = {"light": (("#FAFAFB", "#FFFFFF"), "min(l, 0.5) a b"), "dark": (("#222226", "#333337"), "max(l, 0.85) a b")}
+
+
+def oklab_from(colour: str, how: str) -> str:
+    """CSS oklab(from <colour> min(l, 0.5) a b), or with max: the same colour, not lighter or not darker than that."""
+    least, limit = re.fullmatch(r"(min|max)\(l, ([\d.]+)\) a b", how).groups()
+    r, g, b = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+    x, y, z = ((r * n + g * o + b * q) ** (1 / 3) for n, o, q in (
+        (0.4122214708, 0.5363325363, 0.0514459929), (0.2119034982, 0.6806995451, 0.1073969566), (0.0883024619, 0.2817188376, 0.6299787005)))
+    light = {"min": min, "max": max}[least](0.2104542553 * x + 0.7936177850 * y - 0.0040720468 * z, float(limit))
+    a, b = 1.9779984951 * x - 2.4285922050 * y + 0.4505937099 * z, 0.0259040371 * x + 0.7827717662 * y - 0.8086757660 * z
+    x, y, z = ((light + n * a + o * b) ** 3 for n, o in (
+        (0.3963377774, 0.2158037573), (-0.1055613458, -0.0638541728), (-0.0894841775, -1.2914855480)))
+    rgb_ = (4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z, -1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z,
+            -0.0041960863 * x - 0.7034186147 * y + 1.7076147010 * z)
+    return "#" + "".join(f"{round(255 * (12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055)):02X}"
+                         for v in (min(1, max(0, w)) for w in rgb_))
+
+
+_seen = {("#EA3B4B", "min(l, 0.59) a b"): "#DF2E42", ("#DE2F3E", "min(l, 0.5) a b"): "#BE0023", ("#EA3B4B", "max(l, 0.85) a b"): "#FF8C90",
+         ("#A6A6FF", "max(l, 0.85) a b"): "#C2C3FF", ("#DE2F3E", "min(l, 0.59) a b"): "#DE2F3E"}
+check(all(oklab_from(*k) == v for k, v in _seen.items()), "a colour made from the accent is calculated here as GTK 4.22 shows it "
+      f"({[oklab_from(*k) for k in _seen]})")
 
 for name, (_style, scheme) in KDE_STYLES.items():
     contrast = name in bugos_ui.CONTRAST_THEMES
@@ -540,13 +565,21 @@ for name, (_style, scheme) in KDE_STYLES.items():
         names = dict(re.findall(r"@define-color (\w+) ([^;]+);", css + gtk_preview.colors_css(SYSTEM / f"usr/share/color-schemes/{scheme}.colors")))
 
         def shown(colour: str) -> str:
+            changed = re.fullmatch(r"oklab\(from (@\w+) (.*)\)", colour)
+            if changed:
+                return oklab_from(shown(changed[1]), changed[2])
             return shown(names[colour[1:]]) if colour.startswith("@") else colour.upper()
 
         accent = shown("@theme_button_decoration_focus_breeze")
         if version == "4.0":
-            texts = {shown("@accent_fg_color"), shown(re.search(r"--accent-fg-color: ([^;]+);", css)[1])}
-            worst = min(ratio(c, accent) for c in texts)
-            check(worst >= (7 if contrast else 3), f"{name}: you read the text on a main button of a GNOME program ({worst:.1f}:1)")
+            root = {k: shown(v) for k, v in re.findall(r"--accent-(\S+): ([^;]+);", re.search(r":root \{(.*?)\}", css, re.S)[1])}
+            on_button = ratio(root["fg-color"], root["bg-color"])
+            check(on_button >= (7 if contrast else 4.5) and shown("@accent_fg_color") == root["fg-color"],
+                  f"{name}: you read the text on a main button of a GNOME program ({on_button:.1f}:1)")
+            places, readable = GNOME["dark" if (bugos_ui.contrast_is_dark(name) if contrast else name != "light") else "light"]
+            text = root.get("color") or oklab_from(root["bg-color"], readable)
+            low = min(ratio(text, place) for place in places)
+            check(low >= (7 if contrast else 4.5), f"{name}: you read a link of a GNOME program ({text}, {low:.1f}:1)")
         rules = re.findall(r"switch(?::checked)?(?: >)? slider \{([^}]*)\}", css)      # the last one is that of a switch that is on
         knob = max(ratio(shown(c), accent) for c in re.findall(r"#[0-9A-Fa-f]{6}|@\w+", rules[-1]))
         check(knob >= 3, f"{name}, GTK {version[0]}: you see the knob of a switch that is on ({knob:.1f}:1)")
