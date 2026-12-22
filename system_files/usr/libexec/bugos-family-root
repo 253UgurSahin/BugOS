@@ -10,7 +10,8 @@ administrator's password); `tick` from bugos-family.service (the timer, every mi
   bugos-family-root set-dns PROVIDER|off          Family-safe DNS: the systemd-resolved drop-in with that family
                                                   filter (cloudflare, adguard, cleanbrowsing), or none; resolved
                                                   reloads and its cache is flushed.
-  bugos-family-root tick                          Count screen time, warn, lock, rewrite the sign-in hours.
+  bugos-family-root tick                          Drop children whose account is gone, count screen time, warn, lock,
+                                                  rewrite the sign-in hours.
 
 Every argument is checked before anything runs (exit 2). Every step is one line in the journal
 (journalctl -t bugos-family).
@@ -76,10 +77,7 @@ def standard_person(user: str) -> str:
     return ""
 
 
-def save(children: dict) -> None:
-    fam._write(fam.STATE_DIR / "policy.json", fam.policy_text(children), 0o644)
-
-
+@fam.locked()
 def set_policy(user: str, enabled: bool, days: list) -> int:
     why = standard_person(user)
     if why:
@@ -88,23 +86,19 @@ def set_policy(user: str, enabled: bool, days: list) -> int:
     children = fam.load_policy()
     new = user not in children
     children[user] = fam.Child(user, enabled, days)
-    save(children)
+    fam.save_policy(children)
     log(f"set-policy {user}: {'added as a child' if new else 'screen time changed'}, limits "
         f"{'on' if enabled else 'off'} ({who()})")
     return fam.tick()
 
 
+@fam.locked()
 def remove_child(user: str) -> int:
     children = fam.load_policy()
     if user not in children:
         log(f"remove-child {user}: not a child account")
         return 0
-    del children[user]
-    save(children)
-    try:
-        fam.usage_path(user).unlink()
-    except OSError:
-        pass
+    fam.leave_family(children, user)
     log(f"remove-child {user}: no longer a child account ({who()})")
     return fam.tick()
 
@@ -138,7 +132,8 @@ def main(argv: list[str]) -> int:
         print("bugos-family-root: run through pkexec", file=sys.stderr)
         return 2
     if argv == ["tick"]:
-        return fam.tick()
+        with fam.locked():
+            return fam.tick()
     if len(argv) == 4 and argv[0] == "set-policy":
         _a, user, on, spec = argv
         days = fam.parse_days(spec)

@@ -5,7 +5,9 @@ this PC. Pure Python without Qt: the root helper (/usr/libexec/bugos-family-root
 
 State (root-owned, /var/lib/bugos/family):
   policy.json        {"format": 1, "children": {"<user>": {"enabled": true, "days": "<spec>"}}}, 0644. A child is an
-                     account listed here. <spec> is one entry per weekday, Monday first, e.g.
+                     account listed here; one that does not exist any more is dropped by the next round
+                     (bugos-account-cleanup starts one as soon as an account is removed). <spec> is one entry per
+                     weekday, Monday first, e.g.
                      "mo=120@0700-2100,tu=-@0000-2400,..." : the daily limit in minutes ('-' = no limit) and the
                      allowed hours (HHMM-HHMM, 0000-2400 = all day).
   usage/<user>.json  today's screen time: {"date", "seconds", "last", "warned", "locked"}, 0640 root:wheel (only
@@ -27,11 +29,13 @@ sends every lookup (Domains=~.) to a family filter resolver over DNS-over-TLS. C
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
 import shutil
 import subprocess
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -525,8 +529,33 @@ def _write(path: Path, text: str, mode: int = 0o644, group: str = "") -> bool:
     return True
 
 
+@contextmanager
+def locked():
+    """One at a time: the timer's round, a change from Settings and a removed account can come at the same moment, and
+    each of them reads, changes and writes policy.json. A file of root's own (0600): whoever can open it can hold it."""
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    fd = os.open(STATE_DIR / ".lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def save_policy(children: dict[str, Child]) -> None:
+    _write(STATE_DIR / "policy.json", policy_text(children), 0o644)
+
+
+def leave_family(children: dict[str, Child], user: str) -> None:
+    """No longer a child: its limits and its screen time go."""
+    del children[user]
+    save_policy(children)
+    usage_path(user).unlink(missing_ok=True)
+
+
 def tick(now: datetime | None = None, uid_of=None) -> int:
-    """One round: count screen time, warn, lock or end sessions past the limit, rewrite pam_time's file."""
+    """One round (with locked()): drop children whose account is gone, count screen time, warn, lock or end sessions past
+    the limit, rewrite pam_time's file."""
     now = now or datetime.now()
     stamp = int(now.timestamp())
     if uid_of is None:
@@ -538,11 +567,13 @@ def tick(now: datetime | None = None, uid_of=None) -> int:
             except KeyError:
                 return None
     children = load_policy()
+    for user in list(children):
+        if uid_of(user) is None:
+            leave_family(children, user)
+            log(f"tick {user}: no longer a child account (no such account)")
     reached: dict[str, int] = {}
     for user, child in children.items():
         uid = uid_of(user)
-        if uid is None:
-            continue
         usage = read_usage(user, now.date())
         found = sessions(user)
         hint_only = any(s.get("LockedHint") == "yes" for s in found) and not lock_screen_runs(uid)

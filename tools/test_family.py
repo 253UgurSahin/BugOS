@@ -16,6 +16,7 @@ What we check:
     logind's hint, which a child may set), a gap (suspend) does not; notifications at 5
     and 1 minutes in the child's language; at the limit the sessions lock, unlocked again they end; past the limit and
     outside the hours sign-in is refused (pam_time file); a new day starts at 0; limits off only count;
+  - a child whose account is gone leaves Family (tick, bugos-account-cleanup), and the page never shows it;
   - the page (preview data): today's screen time per child, Screen time saves through the backend, Add an existing
     account, Remove from family, Family-safe DNS with the dependency line for a connection with its own DNS, and the
     backend's pkexec calls outside preview.
@@ -481,6 +482,49 @@ check(not calls("runuser") and not any(c[1] in ("lock-session", "terminate-user"
       "tick: limits off: time is counted, nothing is locked or refused")
 check(fam.user_language("ben") == "en", "tick: notifications in English when the language is unknown")
 
+# B141: an account can be removed in Settings, on KDE's Users page and in a terminal. A child whose account is gone leaves
+# Family with its limits, so a new account with that login name starts without them.
+everyone = {u: fam.Child(u, True, [fam.Day(30, 7 * 60, 19 * 60)] * 7) for u in ("anna", "gone")}
+policy_file.write_text(fam.policy_text(everyone))
+fam.usage_path("gone").write_text('{"date": "2026-12-17", "seconds": 60}')
+LOG.write_text("")
+tick_at(datetime(2026, 12, 17, 22, 2, 0))
+check(set(fam.load_policy()) == {"anna"} and not fam.usage_path("gone").exists()
+      and "gone" not in Path(os.environ["BUGOS_FAMILY_TIME_CONF"]).read_text()
+      and "gone: no longer a child account (no such account)" in LOG.read_text(),
+      f"tick: a child whose account is gone leaves Family, with its limits and screen time ({sorted(fam.load_policy())})")
+# Not only with the next minute: bugos-account-cleanup runs when /etc/passwd changes. 'nobody' has an account everywhere.
+import subprocess  # noqa: E402
+CLEANUP = ROOT / "system_files/usr/libexec/bugos-account-cleanup"
+policy_file.write_text(fam.policy_text({u: fam.Child(u) for u in ("nobody", "gone-person")}))
+done = subprocess.run([sys.executable, str(CLEANUP)], capture_output=True, text=True, timeout=60,
+                      env={**os.environ, "BUGOS_FPRINT_DIR": str(TMP / "no-fingerprints")})
+check(done.returncode == 0 and set(fam.load_policy()) == {"nobody"},
+      f"removed account: out of Family at once (exit {done.returncode}, {sorted(fam.load_policy())}) {done.stderr[-300:]}")
+unit = (ROOT / "system_files/usr/lib/systemd/system/bugos-account-cleanup.service").read_text().splitlines()
+check("ConditionPathExists=|/var/lib/bugos/family/policy.json" in unit
+      and "ConditionDirectoryNotEmpty=|/var/lib/fprint" in unit,
+      "removed account: the cleanup also runs when there are children but no fingerprints")
+# The timer's round, a change from Settings and a removed account can come at the same moment: one after the other, on a
+# lock that only root can open (a child that could open it could stop the clock with it).
+import threading  # noqa: E402
+if hasattr(fam, "locked"):
+    policy_file.write_text(fam.policy_text({"anna": fam.Child("anna"), "ben": fam.Child("ben")}))
+    fam.tick = lambda *a, **k: 0   # (the real one looks 'anna' up on this computer)
+    waiting = threading.Thread(target=helper.main, args=(["remove-child", "ben"],))
+    with fam.locked():
+        waiting.start()
+        waiting.join(0.5)
+        waited = waiting.is_alive() and "ben" in fam.load_policy()
+    waiting.join(10)
+    fam.tick = real_tick
+    check(waited and set(fam.load_policy()) == {"anna"}, "helper: waits for a round that is busy, then does its work")
+    check([oct(p.stat().st_mode & 0o777) for p in (TMP / "var/family").glob(".lock*")] == ["0o600"],
+          "helper: only root can take that lock")
+else:
+    check(False, "helper: one change of policy.json at a time")
+policy_file.write_text(fam.policy_text(fam_policy))
+
 # ------------------------------------------------------------------------------------------------- outside preview ---
 reset_calls()
 set_state(pkexec_exit=0)
@@ -578,6 +622,13 @@ bugos_settings_family.vraag_ja = lambda *a, **k: True
 page.remove("gast")
 settle()
 check("gast" not in fam.load_policy() and "gast" not in page.child_rows, "Remove from family: the limits go")
+
+# B141: the page never shows someone who is gone, also in the moment before the cleanup ran.
+fam._sample()["children"]["gone"] = fam.Child("gone")
+page.ververs()
+settle()
+check(set(page.child_rows) == {"huiswerk"}, f"page: no row for a child whose account is gone ({sorted(page.child_rows)})")
+del fam._sample()["children"]["gone"]
 
 # Family-safe DNS, and the line for a connection with its own DNS.
 page.set_dns("cloudflare")

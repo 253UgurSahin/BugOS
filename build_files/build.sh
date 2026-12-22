@@ -552,7 +552,8 @@ systemctl enable bugos-gpu-guard.service
 # Family: children's screen time (counted every minute, and once at boot before the sign-in screen); does nothing
 # while no account is a child (Settings > Account and privacy > Family).
 systemctl enable bugos-family.service bugos-family.timer
-# A removed account's fingerprints go with it, however it was removed (fprintd keeps them under the login name).
+# A removed account's fingerprints and screen time limits go with it, however it was removed (both are kept under the
+# login name).
 systemctl enable bugos-account-cleanup.path bugos-account-cleanup.service
 systemctl disable lactd.service
 systemctl --global enable bugos-gpu-notice.service
