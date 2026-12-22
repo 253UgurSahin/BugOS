@@ -119,14 +119,17 @@ def _make_fields(fields: list[dict], objs: dict, nieuw, pag_ids: list, annots: d
 def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[tuple[str, int]] | None = None,
              link_naar: int | None = None, web_link: str = "", formulier: bool = False, wachtwoord: str = "",
              ingepakt: bool = False, liggend: bool = False, fields: list[dict] | None = None,
-             rotate: int = 0) -> None:
+             rotate: int = 0, notes: list[dict] | None = None) -> None:
     """paginas: per pagina de regels tekst. hoofdstukken: (titel, pagina vanaf 0). link_naar: een link op pagina 1
     naar die pagina ('Ga naar ...'). web_link: een link naar een website op pagina 1. ingepakt: de inhoud van de
     pagina's met Flate ingepakt.
 
     fields: a real form to fill in (see _make_fields): text (one line or more), check boxes, a choice list, radio
     buttons and a signature field, with a dotted name ('address.street') for a field inside a group.
-    rotate: /Rotate on every page (0, 90, 180 or 270)."""
+    rotate: /Rotate on every page (0, 90, 180 or 270).
+    notes: what somebody put on a page with another program, each {"kind": "Stamp" | "Ink" | "Highlight" | "Text",
+    "page": 0, "rect": (x0, y0, x1, y1), "rgb": (r, g, b) from 0 to 1, "text": what it says}. It looks like a box in that
+    colour."""
     b, h = (842, 595) if liggend else (595, 842)
     objs: dict[int, bytes] = {}
     n_pag = len(paginas)
@@ -160,6 +163,16 @@ def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[
         objs[veld_id] = (f"<< /Type /Annot /Subtype /Widget /FT /Tx /T (naam) /Rect [72 500 300 520] "
                          f"/P {pag_ids[0][0]} 0 R /F 4 >>").encode()
         annots.setdefault(0, []).append(veld_id)
+    for note in notes or []:
+        (x0, y0, x1, y1), rgb = note["rect"], " ".join(str(c) for c in note["rgb"])
+        look, nid = nieuw(), nieuw()
+        draw = f"{rgb} rg 0 0 {x1 - x0} {y1 - y0} re f"
+        objs[look] = (f"<< /Type /XObject /Subtype /Form /BBox [0 0 {x1 - x0} {y1 - y0}] /Length {len(draw)} >>\nstream\n"
+                      f"{draw}\nendstream").encode()
+        says = f" /Contents {_pdf_string(note['text'])}" if note.get("text") else ""
+        objs[nid] = (f"<< /Type /Annot /Subtype /{note['kind']} /Rect [{x0} {y0} {x1} {y1}] /F 4{says} "
+                     f"/AP << /N {look} 0 R >> >>").encode("latin-1")
+        annots.setdefault(note.get("page", 0), []).append(nid)
     field_ids: list[int] = []
     if fields:
         field_ids = _make_fields(fields, objs, nieuw, pag_ids, annots)

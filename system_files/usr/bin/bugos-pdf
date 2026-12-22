@@ -19,6 +19,7 @@ import itertools
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
@@ -27,6 +28,7 @@ import bugos_pdf as pd  # noqa: E402
 import bugos_pdf_edit as pe  # noqa: E402
 import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
+from bugos_base import platte_tip  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_titlebar import DETAIL_LINE, TitleBar, TitleTabBar  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, KeuzeKaart, Knop, button_text, label, lijn_icoon, maak_app,  # noqa: E402
@@ -35,7 +37,8 @@ from PySide6.QtCore import (QBuffer, QEvent, QFileSystemWatcher, QIODevice, QLoc
                             QPoint, QPointF, QRect, QRectF, QSize, QSizeF, QStandardPaths, Qt, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence,  # noqa: E402
                            QPainter, QPalette, QPen, QPixmap)
-from PySide6.QtPdf import QPdfBookmarkModel, QPdfDocument, QPdfLinkModel, QPdfSearchModel  # noqa: E402
+from PySide6.QtPdf import (QPdfBookmarkModel, QPdfDocument, QPdfDocumentRenderOptions, QPdfLinkModel,  # noqa: E402
+                           QPdfPageRenderer, QPdfSearchModel)
 from PySide6.QtPdfWidgets import QPdfView  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,  # noqa: E402
                                QFrame, QGraphicsDropShadowEffect, QGridLayout, QHBoxLayout, QLineEdit, QListWidget,
@@ -51,6 +54,10 @@ DUIM = 110          # breedte van de plaatjes van de pagina's in de zijbalk
 DUIM_RAND = 7       # room around a page in its picture, for the red line (chosen) and the red dot (still open)
 PIL_TEKST = "#EDEEF1"  # text and icons on the dark floating pill (page and zoom), in both themes
 HANDTEKENING = CONFIG / "pdf-handtekening.json"   # your drawn signature (mode 600), if you chose to keep it
+# Draw a page with what others put on it: notes, stamps, highlights, pen strokes. Qt leaves that out unless you ask for it.
+# (It never draws form fields: pe.paint_field does that.)
+WITH_NOTES = QPdfDocumentRenderOptions()
+WITH_NOTES.setRenderFlags(QPdfDocumentRenderOptions.RenderFlag.Annotations)
 
 
 def appnaam() -> str:
@@ -120,6 +127,11 @@ class Beeld(QPdfView):
         self._plek: tuple[int, float] | None = None
         self._in_resize = False
         self.verticalScrollBar().valueChanged.connect(self._onthoud_plek)
+        # The pages are drawn by an object of Qt's view, in a thread of its own; every picture that it sends goes on the screen.
+        self._drawer = self.findChild(QPdfPageRenderer)
+        self._drawn: dict[int, QSize] = {}   # each page that was drawn, and how big
+        if self._drawer is not None:
+            self._drawer.pageRendered.connect(self._page_drawn)
         self.blad: Blad | None = None        # filling in and signing: the state lives in the Blad
         self._sleep: dict | None = None     # dragging a mark (move or resize)
         self._kader: tuple[int, QPointF, QPointF] | None = None   # dragging a highlight on a page without text
@@ -293,10 +305,40 @@ class Beeld(QPdfView):
     def vergeet(self) -> None:
         """Een ander (of opnieuw geladen) document: wat we over de pagina's wisten, klopt niet meer."""
         self._plek = None
+        self._drawn.clear()
         self._links.clear()
         self._tekens.clear()
         self.gekozen = None
         self.gekozen_pagina = -1
+
+    # --------------------------------------------------------------------------------------------- what others put on it
+    def _page_drawn(self, page: int, size: QSize, _picture, options: QPdfDocumentRenderOptions, _id: int) -> None:
+        """A page came in without what others put on it (Qt's view never asks for that). Ask for it again with those things;
+        that picture takes the place of the first."""
+        place = self.vakken().get(page)
+        if place is None:
+            return
+        now = place.size() * self.devicePixelRatioF()
+        if abs(now.width() - size.width()) > 2:
+            # Of before the last zoom step. The view would keep it and stretch it, so ask for one that fits.
+            self._drawer.requestPage(page, now, options)
+        elif not options.renderFlags() & QPdfDocumentRenderOptions.RenderFlag.Annotations:
+            self._drawn[page] = size
+            self.draw_notes([page])
+
+    def draw_notes(self, pages=None) -> None:
+        """These pages (or all that were drawn) with what others put on them, if there is anything."""
+        notes = self.blad.notes if self.blad is not None else {}
+        for page in list(self._drawn) if pages is None else pages:
+            if notes is None or page in notes:
+                self._drawer.requestPage(page, self._drawn[page], WITH_NOTES)
+
+    def note_at(self, pos: QPointF) -> str:
+        """What the note under the mouse says, or ''."""
+        plek = self.op_pagina(pos)
+        if plek is None or self.blad is None or not self.blad.notes:
+            return ""
+        return next((text for rect, text in self.blad.notes.get(plek[0], []) if QRectF(*rect).contains(plek[1])), "")
 
     # --------------------------------------------------------------------------------------------- tekst kiezen
     def tekens(self, pagina: int) -> tuple[str, list]:
@@ -409,7 +451,8 @@ class Beeld(QPdfView):
             self.viewport().setToolTip(link[0].toString() if link[0].isValid() else "")
         elif self.op_pagina(e.position()) is not None:
             self.viewport().setCursor(Qt.CursorShape.IBeamCursor)
-            self.viewport().setToolTip("")
+            note = self.note_at(e.position())
+            self.viewport().setToolTip(platte_tip(note) if note else "")
         else:
             self.viewport().unsetCursor()
             self.viewport().setToolTip("")
@@ -1099,6 +1142,7 @@ class Blad(QWidget):
     """Eén geopende PDF (een tabblad): links de zijbalk, rechts de pagina's."""
 
     pagina_veranderd = Signal()
+    notes_found = Signal(object, object)   # which look, and what pe.others_notes() says
 
     def __init__(self, lezer: "PdfLezer", pad: Path):
         super().__init__()
@@ -1109,6 +1153,9 @@ class Blad(QWidget):
         self.bron: pe.Source | None = None   # the PDF as it was opened: saving starts from here
         self.outdated = False                # another PDF is on the disk now, but there are answers in this one
         self._kept: QBuffer | None = None    # the pages come from here, and not from the file any more
+        self.notes: dict | None = {}         # what others put on the pages (pe.others_notes); None: cannot be looked up
+        self._look: object = None
+        self.notes_found.connect(self._notes_in)
         # Filling in and signing (see 'invullen' below): nothing changes in the file until you save.
         self.velden: list[pe.Field] = []
         self.waarden: dict[str, str | bool] = {}
@@ -1351,7 +1398,7 @@ class Blad(QWidget):
             return
         dpr = self.devicePixelRatioF()
         vak = self._duim_vak(pt)
-        img = self.doc.render(r, (vak.size() * dpr).toSize())
+        img = self.doc.render(r, (vak.size() * dpr).toSize(), WITH_NOTES)
         if img.isNull():
             return
         img.setDevicePixelRatio(dpr)
@@ -1414,6 +1461,7 @@ class Blad(QWidget):
         if self.bewerken:
             self.bron.keep()
         self.set_outdated(False)
+        self._look_for_notes()
         self.formulier = pd.heeft_formulier(self.pad)
         self.velden = pe.read_fields(self.bron, self.wachtwoord) if self.formulier and pe.available() else []
         self.wis_bewerkingen()
@@ -1438,6 +1486,32 @@ class Blad(QWidget):
             return t(f"'{naam}' is geen PDF-bestand.", f"'{naam}' is not a PDF file.")
         return t(f"'{naam}' kan niet geopend worden: het bestand is misschien kapot of niet helemaal gedownload.",
                  f"'{naam}' cannot be opened: the file may be damaged or not fully downloaded.")
+
+    def _look_for_notes(self) -> None:
+        """Did others put something on the pages? The pages show at once; this takes a thread, and those pages are then drawn
+        again."""
+        self.notes = {}
+        self._look = look = object()
+        pad, wachtwoord = self.pad, self.wachtwoord
+
+        def work() -> None:
+            try:
+                bron = pe.Source(pad)       # its own: the other one is read in the window
+                found = pe.others_notes(bron, wachtwoord)
+                bron.close()
+            except OSError:
+                found = {}
+            try:
+                self.notes_found.emit(look, found)
+            except RuntimeError:            # the tab was closed in the meantime
+                pass
+
+        threading.Thread(target=work, daemon=True, name="bugos-pdf-notes").start()
+
+    def _notes_in(self, look: object, found: dict | None) -> None:
+        if look is self._look:              # (and not of before the PDF was loaded again)
+            self.notes = found
+            self.beeld.draw_notes()
 
     def sluit_bron(self) -> None:
         if self.bron is not None:
@@ -2706,7 +2780,7 @@ class PdfLezer(QWidget):
                          "bezig")
             QApplication.processEvents()
             pt = b.doc.pagePointSize(pagina)
-            img = b.doc.render(pagina, (pt * dpi / 72).toSize())
+            img = b.doc.render(pagina, (pt * dpi / 72).toSize(), WITH_NOTES)
             vak = p.viewport()
             maat = img.size().scaled(vak.size(), Qt.AspectRatioMode.KeepAspectRatio)
             doel = QRect(vak.x() + (vak.width() - maat.width()) // 2, vak.y() + (vak.height() - maat.height()) // 2,

@@ -1077,6 +1077,77 @@ for _memory in (True, False):                 # False: a big PDF, that is not re
     pe.Source.IN_MEMORY = _kept
 for _b in list(wf.bladen()):
     _b.wis_bewerkingen()
+    wf.sluit_blad(_b)
+
+# B485: what somebody else put on the pages (a stamp, pen strokes, a highlight, a note) is there too: on the screen, in the list of
+# pages and on paper. (Qt's view leaves it out.)
+SHARED = D / "contract.pdf"
+RED, BLUE, GREEN = (0.9, 0.05, 0.1), (0.05, 0.1, 0.9), (0.1, 0.8, 0.2)
+maak_pdf(SHARED, [["Contract"], ["Bijlage"], ["Handtekening"]], fields=[VELDEN[0]], notes=[
+    {"kind": "Stamp", "rect": (100, 500, 300, 600), "rgb": RED, "text": "Akkoord"},
+    {"kind": "Ink", "rect": (100, 300, 300, 400), "rgb": BLUE},
+    {"kind": "Text", "rect": (400, 300, 440, 340), "rgb": GREEN, "text": "Graag <b>vóór</b> vrijdag\nterugsturen"},
+    {"kind": "Highlight", "page": 2, "rect": (100, 500, 300, 600), "rgb": RED}])
+
+
+def is_colour(c: QColor, rgb: tuple) -> bool:
+    return all(abs(a - b * 255) < 30 for a, b in zip((c.red(), c.green(), c.blue()), rgb))
+
+
+def on_screen(blad, pagina: int, x: float, y: float) -> QColor:
+    return QColor(blad.beeld.viewport().grab().toImage().pixelColor(punt_op(blad, pagina, x, y).toPoint()))
+
+
+klopt(wf.open_pad(str(SHARED)), "B485: a PDF with things from others on it")
+bs = wf.blad()
+wf.zet_zoom("pagina")
+klopt(wacht(lambda: is_colour(on_screen(bs, 0, 200, 292), RED)) and is_colour(on_screen(bs, 0, 200, 492), BLUE),
+      f"B485: the stamp and the pen strokes are on the page ({on_screen(bs, 0, 200, 292).name()}, "
+      f"{on_screen(bs, 0, 200, 492).name()})")
+_c = on_screen(bs, 0, 300, 132)
+klopt(_c.blue() > _c.red() + 10 and _c.lightness() > 200, f"B485: the box to fill in is as it was ({_c.name()})")
+for _step in range(3):
+    wf.zoom_stap(True)
+klopt(wacht(lambda: is_colour(on_screen(bs, 0, 200, 292), RED)), "B485: and after a few zoom steps")
+wf.zet_zoom("pagina")
+QTest.qWait(100)
+bs.beeld.ga_naar(2)
+wacht(lambda: bs.pagina() == 2)
+klopt(wacht(lambda: is_colour(on_screen(bs, 2, 200, 292), RED)), "B485: the highlight on page 3")
+bs.beeld.ga_naar(0)
+wacht(lambda: bs.pagina() == 0)
+wacht(lambda: 0 in bs._duim_basis)
+_small, _where = bs._duim_basis[0]
+_s = _where.width() / 595 * _small.devicePixelRatio()
+_c = QColor(_small.toImage().pixelColor(round(_where.left() * _small.devicePixelRatio() + 200 * _s),
+                                        round(_where.top() * _small.devicePixelRatio() + 292 * _s)))
+klopt(is_colour(_c, RED), f"B485: the stamp is in the small picture of the page ({_c.name()})")
+pr = QPrinter(QPrinter.PrinterMode.HighResolution)
+pr.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+pr.setOutputFileName(str(TMP / "contract-print.pdf"))
+klopt(wf.druk_af(bs, pr, [0]), "B485: print it")
+_af.load(str(TMP / "contract-print.pdf"))
+_paper = _af.render(0, _af.pagePointSize(0).toSize())
+_c = [QColor(_paper.pixelColor(round(200 / 595 * _paper.width()), round(y / 842 * _paper.height()))) for y in (292, 492)]
+klopt(is_colour(_c[0], RED) and is_colour(_c[1], BLUE), f"B485: they are on the paper ({[x.name() for x in _c]})")
+muis(bs.beeld.viewport(), QEvent.Type.MouseMove, punt_op(bs, 0, 420, 520), Qt.MouseButton.NoButton)
+_tip = bs.beeld.viewport().toolTip()
+klopt("Graag &lt;b&gt;vóór&lt;/b&gt; vrijdag<br>terugsturen" in _tip,
+      f"B485: point at a note: what it says, and never as markup ({_tip!r})")
+muis(bs.beeld.viewport(), QEvent.Type.MouseMove, punt_op(bs, 0, 420, 600), Qt.MouseButton.NoButton)
+klopt(bs.beeld.viewport().toolTip() == "", "B485: and next to it nothing")
+
+# A PDF without such things is drawn once per page, as before: it does not get slower.
+wf.open_pad(str(D / "tab1.pdf"))
+_times: list[bool] = []
+_drawer = wf.blad().beeld.findChild(rk.QPdfPageRenderer)
+_drawer.pageRendered.connect(lambda _p, _s, _i, o, _n: _times.append(bool(o.renderFlags())))
+wf.zet_zoom(0.9)
+wacht(lambda: bool(_times))
+QTest.qWait(300)
+klopt(_times and not any(_times), f"B485: a PDF without them is not drawn a second time ({_times})")
+for _b in list(wf.bladen()):
+    wf.sluit_blad(_b)
 wf.close()
 
 print()

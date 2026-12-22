@@ -3,6 +3,7 @@
   available()                     is pypdf there (the part that reads and writes form fields)?
   Source                          the PDF as it was opened, also when the file is moved, replaced or deleted meanwhile
   read_fields(src, password)      the form fields: what kind, where on which page, what is filled in
+  others_notes(src, password)     the pages on which others put something: a stamp, a note, a highlight, pen strokes
   Mark                            something put on a page: a signature, a text, a note, a highlight, a tick
   paint_mark(), paint_field()     draw them with a QPainter: on the screen and in the saved PDF, the same drawing
   save(src, dst, ...)             write the PDF: the fields filled in, the marks laid onto the pages; or everything
@@ -36,6 +37,8 @@ FF_PUSHBUTTON = 1 << 16
 FF_COMBO = 1 << 17
 FF_EDIT = 1 << 18
 FF_COMB = 1 << 24
+# Flags of an annotation (12.5.3): it is there, but not to be seen.
+HIDDEN = 1 << 1 | 1 << 5
 
 MARK_KINDS = ("signature", "text", "note", "highlight", "tick")
 INK = "#1B2A5E"           # signature and text on the page: dark blue-black ink, like a pen
@@ -196,6 +199,33 @@ class PageBox:
         if self.rotate == 270:
             return 0, -1, 1, 0, cl, cb + self.height
         return 1, 0, 0, 1, cl, cb
+
+
+# ===================================================================================================== from others
+
+def others_notes(src, password: str = "") -> dict[int, list[tuple[tuple[float, float, float, float], str]]] | None:
+    """What others put on the pages with their own program: stamps, notes, highlights, pen strokes. Only the pages that have
+    any, each with the places where there is something to read (on the page as you see it) and what it says. None: this
+    PDF cannot be looked into, so there can be something on every page."""
+    found: dict[int, list] = {}
+    try:
+        for nr, page in enumerate(_open(src, password).pages):
+            annots = page.get("/Annots")
+            for ref in (annots.get_object() if annots is not None else None) or []:
+                try:
+                    a = ref.get_object()
+                    kind = str(a.get("/Subtype", ""))
+                    if kind in ("/Link", "/Widget", "/Popup") or int(a.get("/F", 0) or 0) & HIDDEN:
+                        continue
+                    says = found.setdefault(nr, [])
+                    text = str(a.get("/Contents") or "").strip()
+                    if text and kind != "/FreeText":        # (that one stands on the page already)
+                        says.append((PageBox.of(page).rect_to_view(a["/Rect"]), text.replace("\r\n", "\n").replace("\r", "\n")))
+                except Exception:   # noqa: BLE001 - one strange thing on a page: Qt may be able to draw it
+                    found.setdefault(nr, [])
+    except Exception:   # noqa: BLE001 - a broken or strange PDF
+        return None
+    return found
 
 
 # ===================================================================================================== form fields
