@@ -1008,14 +1008,14 @@ Rectangle {
         property bool pijlVoor: false
         signal geklikt()
         implicitHeight: 26
-        implicitWidth: rij.implicitWidth + 20
+        implicitWidth: rij.implicitWidth
         hoverEnabled: true
         onClicked: geklikt()
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         Accessible.name: tekst
         background: Rectangle {
-            radius: menu.o.rKnop
+            radius: height / 2
             color: pil.hovered || pil.activeFocus ? menu.zweef : menu.vlak
             border.width: pil.activeFocus ? 2 : 0   // ook met het toetsenbord goed te zien (U135)
             border.color: menu.rood
@@ -1023,7 +1023,8 @@ Rectangle {
         contentItem: Row {
             id: rij
             spacing: 5
-            leftPadding: 10
+            leftPadding: 12
+            rightPadding: 12
             Label { visible: pil.pijlVoor; text: pil.pijl; textFormat: Text.PlainText; color: menu.tekst2; font.pixelSize: Math.round(14 * menu.schaal); anchors.verticalCenter: parent.verticalCenter }
             Label { text: pil.tekst; textFormat: Text.PlainText; color: menu.tekst; font.pixelSize: Math.round(12 * menu.schaal); font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
             Label { visible: !pil.pijlVoor; text: pil.pijl; textFormat: Text.PlainText; color: menu.tekst2; font.pixelSize: Math.round(14 * menu.schaal); anchors.verticalCenter: parent.verticalCenter }

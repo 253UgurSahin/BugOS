@@ -401,6 +401,14 @@ klopt(560 <= _hoog <= 680 and _kopje is not None and _kopje.height() <= _beg.hei
       and _beg.property("contentY") == _beg.property("originY"),
       f"A-05: het startmenu is ruim (maar past op 1280x800) en Pinned en Recommended staan in beeld zonder scrollen "
       f"(menu {_hoog}, Pinned + Recommended {_kopje.height() if _kopje else 0:.0f} in {_beg.height():.0f})")
+# B662: "All apps ›" is a pill (docs/BRAND.md), with its words in the middle. There was twice as much room on the right.
+_pill = _s2.findChild(QQuickItem, "alleAppsKnop")
+_words = [i for i in _pill.property("contentItem").childItems() if i.isVisible() and i.property("text")]
+_left = _words[0].mapToItem(_pill, QPointF(0, 0)).x()
+_right = _pill.width() - _words[-1].mapToItem(_pill, QPointF(_words[-1].width(), 0)).x()
+klopt(abs(_left - _right) <= 1 and _pill.property("background").property("radius") == _pill.height() / 2,
+      f"B662: 'All apps' is in the middle of its button, and the button is a pill (room {_left:.0f} and {_right:.0f}, corner "
+      f"{_pill.property('background').property('radius')} of {_pill.height():.0f})")
 # A-05: een keer gescrold? Bij het openen weer bovenaan.
 _beg.setProperty("contentY", _beg.property("originY") + 300)
 QMetaObject.invokeMethod(_s2, "terugNaarBegin")
