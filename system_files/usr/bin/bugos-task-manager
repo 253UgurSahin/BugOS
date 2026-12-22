@@ -84,6 +84,9 @@ def write_settings(data: dict) -> None:
 # ================================================================= venster ===
 
 class Taakbeheer(AdvancedPages, Venster):
+    CLOSE_SECONDS = 6   # so long a program gets to close, before we say that it is still open ...
+    END_SECONDS = 3     # ... and a process to end
+
     def __init__(self):
         super().__init__(t("Taakbeheer", "Task Manager"), maat=(1120, 760), minimum=(900, 560), tabs=True,
                          titlebar=True)
@@ -985,38 +988,62 @@ class Taakbeheer(AdvancedPages, Venster):
         draad.klaar.connect(lambda uitkomst: (self.draden.remove(draad), klaar(uitkomst)))
         draad.start()
 
+    def processes_of(self, sleutel: str) -> list[tuple[int, int]]:
+        """The processes of a program at the last measurement: (number, start time), because a number alone can be
+        another program's a moment later."""
+        return [(r.pid, r.start) for r in (self.laatste or {}).get("processen", []) if r.taak == sleutel]
+
+    def when_gone(self, processes: list[tuple[int, int]], seconds: float, done) -> None:
+        """Look at these processes until they are gone, at most so many seconds; then done(those that still run)."""
+        end = time.monotonic() + seconds
+        clock = QTimer(self)
+
+        def look() -> None:
+            left = bt.leeft(processes)
+            if left and time.monotonic() < end:
+                return
+            clock.stop()
+            clock.deleteLater()
+            done(left)
+
+        clock.timeout.connect(look)
+        clock.start(300)
+
     def sluiten(self, taak: bt.Taak) -> None:
         """Netjes sluiten: de vensters dicht, zoals op het kruisje klikken (het programma kan nog vragen
         of je wilt opslaan). Achtergrondtaken krijgen een vriendelijk stopverzoek."""
-        sleutel, naam, pids, app = taak.sleutel, taak.naam, list(taak.pids), taak.soort == "app"
+        sleutel, naam, app = taak.sleutel, taak.naam, taak.soort == "app"
         if taak.beschermd or not taak.eigen:
             return   # hoort bij BugOS of is niet van jou: zo'n regel kun je niet eens kiezen, maar zeker is zeker
         if self.draad.voorbeeld:
             # Voorbeeldstand (foto's): de nummers 101, 102 ... zijn op deze computer echte processen. Niets sturen,
             # ook KWin niets vragen; alleen laten zien hoe het eruitziet (X1, review 11).
-            self.programmas.melding.toon(t(f"{naam} is gesloten.", f"{naam} is closed."), "goed", seconden=5)
+            self.melding_hier().toon(t(f"{naam} is gesloten.", f"{naam} is closed."), "goed", seconden=5)
             return
+        processes = self.processes_of(sleutel)
 
         def werk() -> bool:
+            pids = [pid for pid, _start in bt.leeft(processes)]
             if app and self.sluit_vensters(pids):
                 return True
             bt.stop(pids)
             return False
 
         def klaar(vensters) -> None:
-            self.programmas.melding.toon(t(f"{naam} wordt gesloten…", f"Closing {naam}…") if vensters is True
-                                         else t(f"{naam} wordt gestopt…", f"Stopping {naam}…"), seconden=6)
-            QTimer.singleShot(6000, lambda: self.nog_open(sleutel, naam, pids))
+            self.melding_hier().toon(t(f"{naam} wordt gesloten…", f"Closing {naam}…") if vensters is True
+                                     else t(f"{naam} wordt gestopt…", f"Stopping {naam}…"), seconden=6)
+            self.when_gone(processes, self.CLOSE_SECONDS, lambda left: self.nog_open(sleutel, naam, left))
 
-        self.programmas.melding.toon(t(f"{naam} wordt gesloten…", f"Closing {naam}…"), seconden=6)
+        self.melding_hier().toon(t(f"{naam} wordt gesloten…", f"Closing {naam}…"), seconden=6)
         self.op_achtergrond(werk, klaar)
 
-    def nog_open(self, sleutel: str, naam: str, pids: list[int]) -> None:
-        if not bt.leeft(pids):
-            self.programmas.melding.toon(t(f"{naam} is gesloten.", f"{naam} is closed."), "goed", seconden=5)
+    def nog_open(self, sleutel: str, naam: str, left: list[tuple[int, int]]) -> None:
+        """Hoe het afliep, op de pagina waar je nu bent (melding_hier). left: the processes that still run."""
+        if not left:
+            self.melding_hier().toon(t(f"{naam} is gesloten.", f"{naam} is closed."), "goed", seconden=5)
             return
         # De knop werkt alleen een minuut: daarna kan een procesnummer al van een ander programma zijn.
-        self.programmas.melding.toon(
+        self.melding_hier().toon(
             t(f"{naam} is nog open. Vraagt het iets, bijvoorbeeld of je wilt opslaan? Kijk dan even in dat "
               "venster. Reageert het niet? Sluit het dan geforceerd.",
               f"{naam} is still open. Is it asking something, for example whether to save? Then look at that "
@@ -1026,23 +1053,24 @@ class Taakbeheer(AdvancedPages, Venster):
 
     def forceren_sleutel(self, sleutel: str, naam: str) -> None:
         """Pas op het moment van klikken kijken welke processen er nu bij dit programma horen."""
-        taak = self.taak_van(sleutel)
+        taak = next((x for x in (self.laatste or {}).get("taken", []) if x.sleutel == sleutel), None)
         if taak is None:
-            self.programmas.melding.toon(t(f"{naam} is al gesloten.", f"{naam} is already closed."), "goed", seconden=5)
+            self.melding_hier().toon(t(f"{naam} is al gesloten.", f"{naam} is already closed."), "goed", seconden=5)
             return
         self.forceren(taak)
 
     def forceren(self, taak: bt.Taak) -> None:
         if taak.beschermd:
             return
-        naam, pids, eenheid = taak.naam, list(taak.pids), taak.eenheid if taak.soort == "app" else ""
+        naam, eenheid = taak.naam, taak.eenheid if taak.soort == "app" else ""
         if self.draad.voorbeeld:   # (X1)
-            self.programmas.melding.toon(t(f"{naam} is geforceerd gesloten.", f"{naam} was force closed."), "goed",
-                                         seconden=5)
+            self.melding_hier().toon(t(f"{naam} is geforceerd gesloten.", f"{naam} was force closed."), "goed",
+                                     seconden=5)
             return
+        processes = self.processes_of(taak.sleutel)
 
         def werk() -> None:
-            bt.stop(pids, hard=True)
+            bt.stop([pid for pid, _start in bt.leeft(processes)], hard=True)
             if eenheid and shutil.which("systemctl"):
                 try:
                     subprocess.run(["systemctl", "--user", "kill", "--signal=SIGKILL", eenheid],
@@ -1050,8 +1078,17 @@ class Taakbeheer(AdvancedPages, Venster):
                 except (OSError, subprocess.SubprocessError):
                     pass
 
-        self.op_achtergrond(werk, lambda _: self.programmas.melding.toon(
-            t(f"{naam} is geforceerd gesloten.", f"{naam} was force closed."), "goed", seconden=5))
+        self.melding_hier().toon(t(f"{naam} wordt gesloten…", f"Closing {naam}…"), seconden=6)
+        self.op_achtergrond(werk, lambda _: self.when_gone(processes, self.END_SECONDS, lambda left: self.forced(
+            left, t(f"{naam} is geforceerd gesloten.", f"{naam} was force closed."))))
+
+    def forced(self, left: list[tuple[int, int]], gone: str) -> None:
+        """How it went after a forced end: 'gone' only when it is (a process that waits for a broken disk stays)."""
+        if left:
+            self.melding_hier().toon(t("Beëindigen lukte niet. Probeer het opnieuw.",
+                                       "Ending did not work. Try again."), "fout")
+        else:
+            self.melding_hier().toon(gone, "goed", seconden=5)
 
     # ------------------------------------------------- Details: beëindigen
     def beeindig_gekozen(self, hard: bool = False) -> None:
@@ -1075,26 +1112,27 @@ class Taakbeheer(AdvancedPages, Venster):
             return
         self.beeindig_regel(regel, hard)
 
-    def beeindig_regel(self, regel, hard: bool = False, melding=None) -> None:
-        """Stuur het verzoek (op de achtergrond) en zeg in gewone woorden hoe het ging. Ook hier nog eens de regels:
-        nooit iets dat bij BugOS hoort of niet van jou is (ook niet via KWin), en geforceerd pas na Beëindigen.
-        melding: where to tell how it went (the Processes page has its own; Details by default)."""
-        naam, melding = regel.naam, melding or self.details.melding
+    def beeindig_regel(self, regel, hard: bool = False) -> None:
+        """Stuur het verzoek (op de achtergrond) en zeg in gewone woorden hoe het ging, op de pagina waar je dan bent
+        (melding_hier). Ook hier nog eens de regels: nooit iets dat bij BugOS hoort of niet van jou is (ook niet via
+        KWin), en geforceerd pas na Beëindigen."""
+        naam = regel.naam
         if regel.beschermd:
-            melding.toon(t("{naam} hoort bij BugOS of is niet van jou: dat kun je hier niet beëindigen.",
-                           "{naam} is part of BugOS or not yours: you cannot end it here.").replace("{naam}", naam),
-                         "fout")
+            self.melding_hier().toon(
+                t("{naam} hoort bij BugOS of is niet van jou: dat kun je hier niet beëindigen.",
+                  "{naam} is part of BugOS or not yours: you cannot end it here.").replace("{naam}", naam), "fout")
             return
         if hard and not self.mag_forceren(regel):
             return   # (de knop is dan al grijs; dit vangt een andere weg naar hier af)
         if self.draad.voorbeeld:   # voorbeeldstand: niets sturen (X1), wel laten zien hoe het verder gaat
             if not hard:
                 self._al_beeindigd.add((regel.pid, regel.start))
-            melding.toon((t("{naam} is geforceerd beëindigd.", "{naam} was forced to end.") if hard
-                          else t("{naam} is beëindigd.", "{naam} has ended.")).replace("{naam}", naam), "goed",
-                         seconden=5)
+            self.melding_hier().toon(
+                (t("{naam} is geforceerd beëindigd.", "{naam} was forced to end.") if hard
+                 else t("{naam} is beëindigd.", "{naam} has ended.")).replace("{naam}", naam), "goed", seconden=5)
             return
         netjes = regel.app and not hard
+        process = [(regel.pid, regel.start)]
 
         def werk() -> str:
             if netjes and self.sluit_vensters([regel.pid]):
@@ -1102,16 +1140,17 @@ class Taakbeheer(AdvancedPages, Venster):
             return bt.beeindig(regel, hard)
 
         def klaar(uitkomst) -> None:
+            melding = self.melding_hier()
             if uitkomst in ("klaar", "venster") and not hard:
                 # Het stopverzoek is verstuurd: reageert het niet, dan mag nu Geforceerd beëindigen.
                 self._al_beeindigd.add((regel.pid, regel.start))
                 if self.gekozen_regel() is not None:
                     self.kies_regel(verschuif=False)
             if uitkomst in ("klaar", "venster") and hard:
-                melding.toon(t("{naam} is geforceerd beëindigd.", "{naam} was forced to end.").replace("{naam}", naam),
-                             "goed", seconden=5)
+                self.when_gone(process, self.END_SECONDS, lambda left: self.forced(left, t(
+                    "{naam} is geforceerd beëindigd.", "{naam} was forced to end.").replace("{naam}", naam)))
             elif uitkomst in ("klaar", "venster"):
-                QTimer.singleShot(3000, lambda: self.nog_bezig(regel, uitkomst == "venster", melding))
+                self.when_gone(process, self.END_SECONDS, lambda _: self.nog_bezig(regel, uitkomst == "venster"))
             elif uitkomst == "weg":
                 melding.toon(t("{naam} draait al niet meer.", "{naam} is no longer running.").replace("{naam}", naam),
                              "goed", seconden=5)
@@ -1121,11 +1160,11 @@ class Taakbeheer(AdvancedPages, Venster):
                 melding.toon(t("Beëindigen lukte niet. Probeer het opnieuw.", "Ending did not work. Try again."),
                              "fout")
 
-        melding.toon(t("{naam} wordt beëindigd…", "Ending {naam}…").replace("{naam}", naam), seconden=6)
+        self.melding_hier().toon(t("{naam} wordt beëindigd…", "Ending {naam}…").replace("{naam}", naam), seconden=6)
         self.op_achtergrond(werk, klaar)
 
-    def nog_bezig(self, regel, venster: bool, melding=None) -> None:
-        naam, melding = regel.naam, melding or self.details.melding
+    def nog_bezig(self, regel, venster: bool) -> None:
+        naam, melding = regel.naam, self.melding_hier()
         if not bt.zelfde_proces(regel.pid, regel.start):
             melding.toon(t("{naam} is beëindigd.", "{naam} has ended.").replace("{naam}", naam), "goed", seconden=5)
             return
@@ -1139,7 +1178,7 @@ class Taakbeheer(AdvancedPages, Venster):
                       "{naam} is still running. Not responding? Then force it to end.")
         # De knop kijkt bij het klikken opnieuw of het nog precies hetzelfde proces is (bt.beeindig doet dat).
         melding.toon(tekst.replace("{naam}", naam), "let_op", knop=t("Geforceerd beëindigen", "Force end"),
-                     actie=lambda: self.beeindig_regel(regel, hard=True, melding=melding), seconden=60)
+                     actie=lambda: self.beeindig_regel(regel, hard=True), seconden=60)
 
     @staticmethod
     def sluit_vensters(pids: list[int]) -> bool:

@@ -694,9 +694,8 @@ class AdvancedPages:
         return next((r for r in regels.values() if r.ppid not in regels), next(iter(regels.values()), None))
 
     def melding_hier(self):
-        """The message bar of the page you are looking at."""
-        pagina = self.paginas.get(self.huidige())
-        return getattr(pagina, "melding", None) or self.details.melding
+        """The message bar of the page you are looking at (now: ask again for a message that comes later)."""
+        return self.paginas[self.huidige()].melding
 
     # ------------------------------------------------------------ actions
     def beeindig_keuze(self) -> None:
@@ -716,9 +715,6 @@ class AdvancedPages:
                 t("Beëindigen", "End"), enter_is_nee=True):
             return
         self.sluiten(taak)
-        melding = self.melding_hier()
-        if melding is not self.programmas.melding:
-            melding.toon(t(f"{taak.naam} wordt gesloten…", f"Closing {taak.naam}…"), seconden=6)
 
     def beeindig_proces(self, regel: bt.ProcesRegel) -> None:
         if regel.beschermd:
@@ -727,7 +723,7 @@ class AdvancedPages:
                         t("Werk dat niet is opgeslagen, kan verloren gaan.", "Work that is not saved may be lost."),
                         t("Beëindigen", "End"), enter_is_nee=True):
             return
-        self.beeindig_regel(regel, melding=self.melding_hier())
+        self.beeindig_regel(regel)
 
     def beeindig_boom(self, taak: bt.Taak | None, hoofd: bt.ProcesRegel | None) -> None:
         """End a process and everything it started (for a program: all its processes and what they started)."""

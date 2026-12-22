@@ -1396,7 +1396,17 @@ def _vraag_exec(self):
 bugos_shell.VraagDialoog.exec = _vraag_exec
 _beeindigd: list = []
 _echt_beeindig = tm.bt.beeindig
-tm.bt.beeindig = lambda regel, hard=False: (_beeindigd.append((regel.pid, hard)), "klaar")[1]
+
+
+def _nep_beeindig(regel, hard=False) -> str:
+    """A process does not listen to the request; a forced end always works: then it is gone from /proc (B541)."""
+    _beeindigd.append((regel.pid, hard))
+    if hard:
+        _sh.rmtree(PROC / str(regel.pid), ignore_errors=True)
+    return "klaar"
+
+
+tm.bt.beeindig = _nep_beeindig
 kies_pid(101)
 tv.beeindig_gekozen()
 klopt(len(_vragen) == 1 and _vragen[0].kop.text() == "Isolated Web Co beëindigen?" and _vragen[0].standaard == "Annuleren"
@@ -1439,7 +1449,7 @@ _beeindigd.clear()
 tv.details.melding.knop.click()   # 101 kreeg al Beëindigen: dan mag geforceerd, meteen (KILL)
 klopt(wacht_tot(lambda: _beeindigd == [(101, True)], 5),
       f"Details: de knop in die melding beëindigt geforceerd (Beëindigen was al geprobeerd) ({_beeindigd})")
-_sh.rmtree(PROC / "101")
+_sh.rmtree(PROC / "101", ignore_errors=True)
 tv.nog_bezig(_r101, False)
 klopt("is beëindigd" in tv.details.melding.tekst.text(), "Details: is het weg, dan 'is beëindigd'")
 # Wat bij BugOS hoort of niet van jou is, beëindigt beeindig_regel nooit (ook niet als iets anders hem aanroept): er
@@ -1585,7 +1595,7 @@ _ff_taak = next(x for x in _vm["taken"] if x.naam == "Firefox")
 tv2.sluiten(_ff_taak)
 tv2.forceren(_ff_taak)
 verwerk(100)
-klopt(not _signalen and not _kwin and "geforceerd gesloten" in tv2.programmas.melding.tekst.text(),
+klopt(not _signalen and not _kwin and "geforceerd gesloten" in tv2.details.melding.tekst.text(),
       f"X1: voorbeeldstand: Beëindigen, Sluiten en Geforceerd sluiten sturen niets en vragen KWin niets ({_signalen}, {_kwin})")
 tv2.stop_meten()
 tv2.close()

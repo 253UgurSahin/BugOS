@@ -25,7 +25,7 @@ from bugos_tasks_kit import (
     PAGE_WIDTH, PAGE_MARGINS, HeroCard, StatCard, TmCard, clip_corners, meter_kleur, tabular_figures,
     draw_graph, whole_percent,
 )
-from bugos_ui import K, Knop, Schuif, label, px, t
+from bugos_ui import K, Knop, Melding, Schuif, label, px, t
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath
 from PySide6.QtWidgets import (
@@ -720,6 +720,8 @@ class PerformanceView(QWidget):
         # Back to the simple cards (only shown in the simple view; the window decides).
         self.terug = Knop(t("Terug naar het overzicht", "Back to the overview"), "stil", "lijn:terug")
         hoofd.addWidget(self.terug, 0, Qt.AlignmentFlag.AlignLeft)
+        self.melding = Melding()   # how an 'End task' went, when you came here meanwhile
+        hoofd.addWidget(self.melding)
         rij = QHBoxLayout()
         rij.setSpacing(px(20))
         hoofd.addLayout(rij, 1)

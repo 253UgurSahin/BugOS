@@ -44,10 +44,10 @@ GEBRUIKER = f"/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service"  
 
 
 def proces(pid: int, naam: str, groep: str, tijd: int = 10, rss: int = 1000, pss_kb: int = 0, kernel: bool = False,
-           ppid: int = 1) -> None:
+           ppid: int = 1, start: int = 100) -> None:
     vlaggen = 0x00200000 if kernel else 0x00400100
     velden = ["S", str(ppid), "0", "0", "0", "-1", str(vlaggen), "0", "0", "0", "0", str(tijd), "0", "0", "0",
-              "20", "0", "1", "0", "100", "1000000", str(rss)] + ["0"] * 10
+              "20", "0", "1", "0", str(start), "1000000", str(rss)] + ["0"] * 10
     schrijf(PROC / str(pid) / "stat", f"{pid} ({naam}) " + " ".join(velden) + "\n")
     schrijf(PROC / str(pid) / "cgroup", f"0::{groep}\n")
     if pss_kb:
@@ -302,7 +302,8 @@ _sh17.rmtree(PROC / "871")
 klopt("w.closeWindow()" in bt.sluit_script([100, 101]) and "[100, 101]" in bt.sluit_script([101, 100]),
       "sluiten: KWin-scriptje sluit de vensters van precies deze programma's")
 klopt(bt.stop([999999999]) == 0, "stoppen: een proces dat niet bestaat geeft geen fout")
-klopt(bt.leeft([100, 999999]) == [100], "nog open: kijkt in /proc")
+klopt(bt.leeft([(100, 100), (150, 7), (999999, 1)]) == [(100, 100)],
+      "nog open: kijkt in /proc, naar nummer en starttijd (B541: a number can be another program's by now)")
 
 # 7. opstarten
 # The programs of the entries below are there: an entry without its program is no startup app (B280).
@@ -962,11 +963,11 @@ try:
     while venster.draden and _tijd.monotonic() - begin < 10:
         app.processEvents()
         _tijd.sleep(0.02)
-    klopt(not venster.draden and "wordt gesloten" in venster.programmas.melding.tekst.text(),
-          "sluiten: daarna de melding 'wordt gesloten'")
+    klopt(not venster.draden and "wordt gesloten" in venster.opstart_pagina.melding.tekst.text(),
+          "sluiten: daarna de melding 'wordt gesloten', op de pagina waar je bent")
     # 'Geforceerd sluiten' kijkt pas bij het klikken welke processen er nu bij horen.
     venster.forceren_sleutel("bestaat-niet-meer", "Weg")
-    klopt("al gesloten" in venster.programmas.melding.tekst.text() and not _gestopt,
+    klopt("al gesloten" in venster.opstart_pagina.melding.tekst.text() and not _gestopt,
           "geforceerd sluiten: programma is intussen weg, dan wordt er niets gestopt")
     venster.forceren_sleutel(firefox_sleutel, "Firefox webbrowser")
     while venster.draden and _tijd.monotonic() - begin < 20:
@@ -1174,6 +1175,75 @@ try:
         klopt(not _gestuurd_w and len(_vragen) == 1, "End process tree (window): never on a part of BugOS")
     finally:
         bt._signaal, _tv.vraag_ja = _echt_signaal_w, _echt_vraag
+
+    # B541: ending a program tells how it went on the page you are looking at (also when you went to another page
+    # meanwhile), looks again a few seconds later, and offers Force close there. The process numbers are those of the
+    # fake /proc; nothing is sent.
+    def _balk() -> tuple[str, str]:
+        """What the message bar of the page you are on says: (text, button)."""
+        b = venster.melding_hier()
+        return ("", "") if b.isHidden() else (b.tekst.text(), "" if b.knop.isHidden() else b.knop.text())
+
+    def _zegt(woord: str, tot: float = 4.0) -> bool:
+        _eind = _tijd.monotonic() + tot
+        while woord not in _balk()[0] and _tijd.monotonic() < _eind:
+            app.processEvents()
+            _tijd.sleep(0.02)
+        return woord in _balk()[0]
+
+    def _firefox(start: int = 100) -> None:
+        for pid, naam, ouder in ((100, "firefox", 1), (101, "Isolated Web Co", 100)):
+            proces(pid, naam, FIREFOX, tijd=100, pss_kb=100_000, ppid=ouder, start=start)
+
+    _oud_541 = (tb.Taakbeheer.sluit_vensters, tb.bt.stop, venster.CLOSE_SECONDS, venster.END_SECONDS)
+    tb.Taakbeheer.sluit_vensters = staticmethod(lambda pids: True)
+    _gestopt.clear()
+    tb.bt.stop = lambda pids, hard=False: _gestopt.append((sorted(pids), hard)) or len(pids)
+    venster.CLOSE_SECONDS = venster.END_SECONDS = 0.5
+    try:
+        _zonder = [k for k, p in venster.paginas.items() if not hasattr(p, "melding")]
+        klopt(not _zonder, f"B541: every page has a message bar ({_zonder})")
+        venster.ga_naar("processes")
+        venster.beeindig_taak(_ff_taak)
+        klopt(_zegt("nog open") and _balk()[1] == "Geforceerd sluiten",
+              f"B541: End task on Processes: a program that stays open is named there, with Force close ({_balk()})")
+        for _pagina in ("performance", "history"):
+            venster.ga_naar("processes")
+            venster.beeindig_taak(_ff_taak)
+            venster.ga_naar(_pagina)
+            klopt(_zegt("nog open") and _balk()[1] == "Geforceerd sluiten" and venster.melding_hier().isVisible(),
+                  f"B541: ... and on the page that you went to meanwhile: {_pagina} ({_balk()})")
+        # Force close: the program that is there now, whichever list is on the screen.
+        venster.melding_hier().knop.click()
+        klopt(_zegt("lukte niet") and _gestopt == [([100, 101], True)],
+              f"B541: Force close stops exactly its processes, and does not say that it worked while they run "
+              f"({_balk()}, {_gestopt})")
+        tb.bt.stop = lambda pids, hard=False: [shutil.rmtree(PROC / str(p), ignore_errors=True) for p in pids]
+        venster.forceren(_ff_taak)
+        klopt(_zegt("geforceerd gesloten"), f"B541: once it is gone: 'was force closed' ({_balk()})")
+        # The same numbers, given to other programs meanwhile: Firefox itself is gone.
+        _firefox()
+        tb.bt.stop = lambda pids, hard=False: _gestopt.append((sorted(pids), hard)) or len(pids)
+        _gestopt.clear()
+        venster.sluiten(_ff_taak)
+        _firefox(start=900)
+        klopt(_zegt("is gesloten"), f"B541: a number that another program got is not the old program ({_balk()})")
+        venster.forceren(_ff_taak)
+        _wacht()
+        klopt(_gestopt in ([], [([], True)]), f"B541: Force close never touches that other program ({_gestopt})")
+        # A program without a row on the Overview (a background task while that list is hidden) is not 'closed'.
+        _firefox()
+        _discord = next(x for x in m["taken"] if x.naam == "Discord")
+        _rij = venster.rijen.pop(_discord.sleutel)
+        _gestopt.clear()
+        venster.forceren_sleutel(_discord.sleutel, "Discord")
+        _wacht()
+        venster.rijen[_discord.sleutel] = _rij
+        klopt(_gestopt == [([250], True)], f"B541: Force close finds a program that has no row right now ({_gestopt})")
+    finally:
+        tb.Taakbeheer.sluit_vensters, tb.bt.stop, venster.CLOSE_SECONDS, venster.END_SECONDS = _oud_541
+        _firefox()
+        venster.ga_naar("processes")
 
     # Set priority, Open file location, Go to details, Properties.
     _renice_w: list = []

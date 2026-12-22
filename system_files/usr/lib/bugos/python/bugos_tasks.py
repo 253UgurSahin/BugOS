@@ -962,8 +962,9 @@ def stop(pids: list[int], hard: bool = False) -> int:
     return gelukt
 
 
-def leeft(pids: list[int]) -> list[int]:
-    return [pid for pid in pids if (proc() / str(pid)).exists()]
+def leeft(processen: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Which of these processes (number, start time) still run."""
+    return [(pid, start) for pid, start in processen if zelfde_proces(pid, start)]
 
 
 def sluit_script(pids: list[int]) -> str:
