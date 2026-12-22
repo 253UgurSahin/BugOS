@@ -36,6 +36,10 @@ _RENAME_NOREPLACE = 1
 def hernoem_veilig(van: Path, naar: Path) -> Path:
     """Hernoem zonder ooit iets te overschrijven, ook als er intussen iets met die naam kwam (een tweede venster dat
     een bestand met dezelfde naam verplaatst, een download): dan een vrije naam (U384). Geeft de echte nieuwe plek."""
+    return _although_read_only(van, lambda: _hernoem_veilig(van, naar))
+
+
+def _hernoem_veilig(van: Path, naar: Path) -> Path:
     for _ in range(50):
         try:
             libc = ctypes.CDLL(None, use_errno=True)
@@ -59,6 +63,55 @@ def hernoem_veilig(van: Path, naar: Path) -> Path:
         os.rename(van, naar)
         return naar
     raise OSError(errno.EEXIST, os.strerror(errno.EEXIST), str(naar))
+
+
+def _although_read_only(folder: Path, rename) -> Path:
+    """Move a folder of yours, also when it is read-only (it came from a CD, or from an archive): Linux only allows that
+    when you may write in it. It keeps its rights. rename() gives the new place."""
+    try:
+        return rename()
+    except PermissionError:
+        rights = _may_write(folder)
+        if rights is None:
+            raise
+    try:
+        new = rename()
+    except OSError:
+        os.chmod(folder, rights)
+        raise
+    os.chmod(new, rights)
+    return new
+
+
+def _may_write(path: Path, files: bool = False) -> int | None:
+    """Give yourself the right to change a folder of yours (files: or a file) that is read-only. Returns the rights it
+    had, or None when nothing changed: you already may, or it is not yours."""
+    try:
+        st = os.lstat(path)
+        need = 0o700 if stat.S_ISDIR(st.st_mode) else 0o600 if files and stat.S_ISREG(st.st_mode) else 0
+        if st.st_mode & need == need or st.st_uid != os.geteuid():
+            return None
+        os.chmod(path, stat.S_IMODE(st.st_mode) | need)
+    except OSError:
+        return None
+    return stat.S_IMODE(st.st_mode)
+
+
+def _may_write_all(top: Path, files: bool = False) -> bool:
+    """The same for everything in a folder. True: something changed."""
+    changed = _may_write(top, files) is not None
+    for root, dirs, names in os.walk(top):   # from the top down: only then can we look into the next folder
+        for name in dirs + (names if files else []):
+            changed = _may_write(Path(root) / name, files) is not None or changed
+    return changed
+
+
+def _on_read_only_drive(path: Path) -> bool:
+    """Is this on a CD, a DVD, an ISO file? Everything there is read-only, but not because somebody wanted that."""
+    try:
+        return bool(os.statvfs(path).f_flag & os.ST_RDONLY)
+    except OSError:
+        return False
 
 
 def vrije_naam(doel: Path) -> Path:
@@ -123,7 +176,12 @@ def delete_tree(folder: Path, places: list[str] | None = None) -> None:
     """Delete a folder for good, unless a drive is open in it: then the files on that drive would be deleted with it."""
     if drives_inside(folder, places):
         raise OSError(errno.EBUSY, drive_inside_reason(), str(folder))
-    shutil.rmtree(folder)
+    try:
+        shutil.rmtree(folder)
+    except PermissionError:
+        if not _may_write_all(folder):   # a folder of yours in it is read-only (it came from a CD, or from an archive)
+            raise
+        shutil.rmtree(folder)
 
 
 def naar_prullenbak(pad: Path) -> tuple[Path, Path]:
@@ -158,7 +216,7 @@ def naar_prullenbak(pad: Path) -> tuple[Path, Path]:
             f.write(f"DeletionDate={datetime.now().strftime('%Y-%m-%dT%H:%M:%S')}\n")
         doel = bak / "files" / naam
         try:
-            os.rename(pad, doel)
+            _although_read_only(pad, lambda: os.rename(pad, doel) or doel)
         except OSError:
             info.unlink(missing_ok=True)
             raise
@@ -180,7 +238,12 @@ def terugzetten(bestand: Path, info: Path) -> Path:
     herkomst = lees_herkomst(info) or (thuis() / bestand.name)
     doel = vrije_naam(herkomst)
     doel.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(bestand), str(doel))
+    try:
+        doel = hernoem_veilig(bestand, doel)
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+        shutil.move(str(bestand), str(doel))
     info.unlink(missing_ok=True)
     return doel
 
@@ -610,6 +673,8 @@ def kopieer_een(bron: Path, doelmap: Path, verplaats: bool, achter: list | None 
                                bron, tijdelijk, achter)
         else:
             _kopieer_bestand(bron, tijdelijk, stop) if stop else _kopieer_bestand(bron, tijdelijk)
+        if _on_read_only_drive(bron):   # a copy from a CD is yours: you may change it, and delete it
+            _may_write_all(tijdelijk, files=True)
         if stop and stop():
             raise Gestopt()   # Stoppen tijdens het laatste bestand: dan ook niets afmaken (en bij verplaatsen niets weg) (U115)
         doel = hernoem_veilig(tijdelijk, doel)   # nooit over iets heen dat intussen die naam kreeg (U384)
@@ -686,6 +751,16 @@ def _delete_original(source: Path, seen: dict, keep: set[Path], copy: Path) -> l
     drives = drives_inside(source)
     keep = keep.union(drives)
 
+    def remove(p: Path) -> None:
+        """A file, or a folder that is empty. Is the folder it is in read-only, though it is yours and has to go too?
+        Then you may."""
+        for again in (False, True):
+            try:
+                return p.rmdir() if is_real_dir(p) else p.unlink(missing_ok=True)
+            except PermissionError:
+                if again or p == source or _may_write(p.parent) is None:
+                    raise
+
     def delete(p: Path) -> None:
         version = _version(p)
         if seen.get(p) != version:
@@ -696,7 +771,13 @@ def _delete_original(source: Path, seen: dict, keep: set[Path], copy: Path) -> l
         elif _being_written(p):
             why[p] = t("nog open in een ander programma", "still open in another program")
         else:
-            p.unlink(missing_ok=True)
+            remove(p)
+
+    def remove_empty(folder: Path) -> None:
+        try:
+            remove(folder)
+        except OSError:
+            pass   # not empty, or not allowed: it stays
 
     def left() -> list[Path]:
         if not is_real_dir(source):
@@ -712,25 +793,19 @@ def _delete_original(source: Path, seen: dict, keep: set[Path], copy: Path) -> l
                 if not is_real_dir(p):
                     delete(p)
                 elif p in seen:
-                    _remove_empty(p)
-        _remove_empty(source)
+                    remove_empty(p)
+        remove_empty(source)
     else:
         delete(source)
     return [(p, drive_inside_reason()) for p in drives] + [
         (p, why.get(p) or t("veranderd tijdens het verplaatsen", "changed while it was moved")) for p in left()]
 
 
-def _remove_empty(folder: Path) -> None:
-    try:
-        folder.rmdir()
-    except OSError:
-        pass   # not empty, or not allowed: it stays
-
-
 def ruim_op(pad: Path) -> None:
     """Haal een halve kopie weg (stil: er was al een fout)."""
     try:
         if pad.is_dir() and not pad.is_symlink():
+            _may_write_all(pad)   # copied from a CD: its folders are read-only
             shutil.rmtree(pad, ignore_errors=True)
         else:
             pad.unlink(missing_ok=True)

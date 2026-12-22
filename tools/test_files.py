@@ -310,6 +310,102 @@ klopt(sorted(p.name for p in _odd.iterdir()) == ["agent.sock", "private", "secre
 _builtins.open, os.scandir, os.access = _real_calls
 _sh.rmtree(_odd)
 
+# B087: a CD, a DVD or an ISO file opens with folders that you may only look into (0500) and files that you may only read.
+# The copy stayed like that: you could not put anything in it, Delete said 'Permission denied', and with such a folder
+# in it the trash could never be emptied.
+import stat as _stat  # noqa: E402
+import types as _types  # noqa: E402
+
+
+def _read_only(folder: Path) -> Path:
+    (folder / "Lesson 1").mkdir(parents=True)
+    for p in (folder / "readme.txt", folder / "Lesson 1" / "a.pdf"):
+        p.write_text("x")
+        p.chmod(0o400)
+    (folder / "Lesson 1").chmod(0o500)
+    folder.chmod(0o500)
+    return folder
+
+
+def _rights(folder: Path) -> dict[str, str]:
+    return {str(p.relative_to(folder)): f"{_stat.S_IMODE(os.lstat(p).st_mode):o}" for p in (folder, *folder.rglob("*"))}
+
+
+_kept = {".": "500", "Lesson 1": "500", "readme.txt": "400", "Lesson 1/a.pdf": "400"}
+_cd = _read_only(TMP / "cd" / "Course")
+_real_statvfs = os.statvfs
+os.statvfs = lambda p: _types.SimpleNamespace(f_flag=os.ST_RDONLY) if str(p).startswith(str(_cd)) else _real_statvfs(p)
+_from_cd, _file_from_cd = b.kopieer_een(_cd, doel, verplaats=False), b.kopieer_een(_cd / "readme.txt", doel, verplaats=False)
+os.statvfs = _real_statvfs
+klopt(_rights(_from_cd) == {".": "700", "Lesson 1": "700", "readme.txt": "600", "Lesson 1/a.pdf": "600"}
+      and _rights(_file_from_cd) == {".": "600"},
+      f"B087: a copy from a CD: you may change it ({_rights(_from_cd)}, {_rights(_file_from_cd)})")
+_from_disk = b.kopieer_een(_cd, doel, verplaats=False)
+klopt(_rights(_from_disk) == _kept, f"B087: a copy from an ordinary drive keeps its rights ({_rights(_from_disk)})")
+for _p in (_from_cd, _from_disk):
+    _ac0.delete_tree(_p)
+_file_from_cd.unlink()
+
+
+def _with_read_only_folders(home: Path) -> dict:
+    """Everything that takes a folder away from its place, with a folder of yours that is read-only."""
+    os.environ["XDG_DATA_HOME"] = str(home / "data")
+    said: dict = {}
+
+    def attempt(what: str, do) -> None:
+        course = _read_only(home / what / "Course")
+        try:
+            said[what] = do(course)
+        except OSError as e:
+            said[what] = e.strerror
+
+    def trash_and_back(course: Path):
+        back = _ac0.terugzetten(*_ac0.naar_prullenbak(course))
+        return back == course and _rights(back) == _kept and not _ac0.prullenbak_inhoud()
+
+    def move(course: Path, far: bool = False):
+        (home / "there" / course.parent.name).mkdir(parents=True)
+        behind: list = []
+        if far:
+            _ac0.hernoem_veilig = lambda a, c: _other_drive(course, a, c)
+        try:
+            new = _ac0.kopieer_een(course, home / "there" / course.parent.name, True, behind)
+        finally:
+            _ac0.hernoem_veilig = _echt_hv0
+        return _rights(new) == _kept and not course.exists() and not behind
+
+    attempt("delete and put back", trash_and_back)
+    attempt("move", move)
+    attempt("move to another drive", lambda course: move(course, far=True))
+    attempt("delete for good", lambda course: _ac0._delete_for_good(course) is None and not course.exists())
+    attempt("clean up a half copy", lambda course: _ac0.ruim_op(course) is None and not course.exists())
+    attempt("empty the trash", lambda course: bool(_ac0.naar_prullenbak(course.parent)) and _ac0.prullenbak_legen() == 0
+            and not list((home / "data" / "Trash" / "files").iterdir()))
+    return said
+
+
+def _other_drive(source: Path, a: Path, c: Path) -> Path:
+    if a == source:
+        raise OSError(18, "Invalid cross-device link")
+    return _echt_hv0(a, c)
+
+
+_mine, _data_home = TMP / "mine", os.environ["XDG_DATA_HOME"]
+_mine.mkdir()
+if os.getuid() == 0:   # root may do everything: do this as somebody for whom the rights count
+    TMP.chmod(0o711)
+    os.chown(_mine, 54321, 54321)
+    os.seteuid(54321)
+try:
+    _said = _with_read_only_folders(_mine)
+finally:
+    if os.getuid() == 0:
+        os.seteuid(0)
+        TMP.chmod(0o700)
+    os.environ["XDG_DATA_HOME"] = _data_home
+klopt(len(_said) == 6 and all(v is True for v in _said.values()),
+      f"B087: a folder of yours that is read-only can be deleted, put back, moved and removed for good ({_said})")
+
 # 7. prullenbak legen
 b.prullenbak_legen()
 klopt(b.prullenbak_inhoud() == [], "prullenbak legen: leeg")
