@@ -96,30 +96,50 @@ elif a and a[0] == "permissions":
 elif a and a[0] == "permission-set":
     t, o, app, vals = a[1], a[2], a[3], a[4:]
     s["store"] = [r for r in s["store"] if not (r[0] == t and r[1] == o and r[2] == app)] + [[t, o, app, vals]]
+elif a[:1] == ["info"] and a[2] not in s["meta"]:
+    sys.exit(1)
 elif a[:2] == ["info", "--show-metadata"]:
-    if a[2] not in s["meta"]:
-        sys.exit(1)
     sys.stdout.write(s["meta"][a[2]])
-elif a[:2] == ["override", "--user"]:
+elif a[:2] in (["override", "--user"], ["info", "--show-permissions"]):
     import configparser, os
     app = a[-1]
     d = Path(os.environ["XDG_DATA_HOME"]) / "flatpak" / "overrides"
     d.mkdir(parents=True, exist_ok=True)
-    cp = configparser.ConfigParser(interpolation=None)
-    cp.optionxform = str
-    cp.read(d / app)
-    if not cp.has_section("Context"):
-        cp.add_section("Context")
-    fs = [x for x in cp.get("Context", "filesystems", fallback="").split(";") if x]
-    for opt in a[2:-1]:
-        if opt.startswith("--nofilesystem="):
-            v = "!" + opt.split("=", 1)[1]
-            if v not in fs:
-                fs.append(v)
-    cp.set("Context", "filesystems", ";".join(fs) + ";")
-    with (d / app).open("w") as f:
-        cp.write(f, space_around_delimiters=False)
-state_path.write_text(json.dumps(s))
+
+    def keyfile(text):
+        cp = configparser.ConfigParser(interpolation=None)
+        cp.optionxform = str
+        cp.read_string(text)
+        if not cp.has_section("Context"):
+            cp.add_section("Context")
+        return cp
+
+    def add(cp, key, entries):   # as Flatpak does: one entry per name, the last one counts
+        old = [x for x in cp.get("Context", key, fallback="").split(";") if x]
+        for e in entries:
+            old = [x for x in old if x.lstrip("!").split(":")[0] != e.lstrip("!").split(":")[0]] + [e]
+        cp.set("Context", key, ";".join(old) + ";")
+
+    path = d / app
+    if a[0] == "override":
+        cp = keyfile(path.read_text() if path.exists() else "")
+        add(cp, "filesystems", [("!" if o.startswith("--no") else "") + o.split("=", 1)[1] for o in a[2:-1]])
+        with path.open("w") as f:
+            cp.write(f, space_around_delimiters=False)
+    else:                        # the metadata, the override for every app, the one for this app; what is refused goes
+        cp = keyfile(s["meta"][app])
+        for p in (d / "global", path):
+            over = keyfile(p.read_text() if p.exists() else "")
+            for key, value in over["Context"].items():
+                add(cp, key, [x for x in value.split(";") if x])
+            for policy in [x for x in over.sections() if x.endswith("Policy")]:
+                cp.read_dict({{policy: dict(over[policy])}})
+        for key, value in cp["Context"].items():
+            cp.set("Context", key, ";".join(x for x in value.split(";") if x and x[0] != "!") + ";")
+        cp.remove_section("Application")
+        cp.write(sys.stdout, space_around_delimiters=False)
+if a and a[0] == "permission-set":   # only then: the page asks about more than one app at a time
+    state_path.write_text(json.dumps(s))
 """)
 (BIN / "flatpak").chmod(0o755)
 os.environ["PATH"] = f"{BIN}:{os.environ['PATH']}"
@@ -193,6 +213,55 @@ check(perms.set_allowed("camera", "not an id", True) is False and perms.set_allo
       "a wrong app id or permission is refused before flatpak runs")
 perms.set_allowed("camera", "us.zoom.Zoom", True, st)
 perms.set_allowed("files", "org.gimp.GIMP", True, st)
+
+# B281: the page says what the app really gets, also with overrides of another tool (Flatseal, 'flatpak override').
+full = json.loads(STATE.read_text())
+context = "[Application]\nname=x\n\n[Context]\n"
+STATE.write_text(json.dumps({**full, "apps": {**full["apps"], "org.example.Editor": "Editor", "org.example.Monitor": "Monitor",
+                                              "org.example.Reader": "Reader"},
+                             "meta": {**META, "org.example.Editor": context + "filesystems=home;\nsockets=pulseaudio;\n",
+                                      "org.example.Monitor": context + "filesystems=host-os:ro;host-etc:ro;\n",
+                                      "org.example.Reader": context + "sockets=wayland;\n"}}))
+overrides = override.parent
+
+
+def files_of(app_id: str) -> str:
+    """What the page says about the files of this app: 'not listed', 'off', or the names."""
+    now = perms.read_state()
+    if app_id not in now.apps_for("files"):
+        return "not listed"
+    return " ".join(now.files[app_id]) if now.allowed("files", app_id) else "off"
+
+
+check(files_of("org.example.Monitor") == "not listed" and files_of("org.example.Reader") == "not listed",
+      "B281 an app that only sees the programs of BugOS (host-os), or asks for nothing, is not in the list")
+(overrides / "org.example.Reader").write_text("[Context]\nfilesystems=home;\n")
+(overrides / "org.example.Editor").write_text("[Context]\nfilesystems=!home;host:ro;\nsockets=!pulseaudio;\n")
+(overrides / "org.telegram.desktop").write_text("[Session Bus Policy]\norg.freedesktop.Notifications=none\n")
+check([files_of("org.example.Reader"), files_of("org.example.Editor")] == ["home", "host"],
+      f"B281 more access by an override: on, with what it is ({files_of('org.example.Reader')}, {files_of('org.example.Editor')})")
+direct = perms.read_state().direct
+check(not {("microphone", "org.example.Editor"), ("notifications", "org.telegram.desktop")} & direct
+      and {("microphone", "us.zoom.Zoom"), ("microphone", "org.telegram.desktop")} <= direct,
+      "B281 'can also do this directly' not for what an override took away")
+(overrides / "org.telegram.desktop").unlink()
+for app_id in ("org.example.Reader", "org.example.Editor"):
+    now = perms.read_state()
+    off = perms.set_allowed("files", app_id, False, now) and files_of(app_id) == "off"
+    check(off and perms.set_allowed("files", app_id, True, perms.read_state()) and files_of(app_id) not in ("off", "not listed"),
+          f"B281 {app_id}: off is off, and on is on again ({files_of(app_id)})")
+(overrides / "global").write_text("[Context]\nfilesystems=!home;!host;\n")                 # off for all apps
+for gone in ("org.example.Reader", "org.example.Editor", "us.zoom.Zoom", "org.gimp.GIMP"):
+    (overrides / gone).unlink(missing_ok=True)
+check([files_of(i) for i in ("org.example.Editor", "us.zoom.Zoom", "org.gimp.GIMP")] == ["off"] * 3
+      and files_of("org.example.Reader") == files_of("org.telegram.desktop") == "not listed",
+      "B281 an override for all apps takes it away: off for the apps that ask, the others stay out of the list")
+check(perms.set_allowed("files", "org.gimp.GIMP", True, perms.read_state()) and files_of("org.gimp.GIMP") == "host"
+      and "filesystems=host:ro;" in (overrides / "org.gimp.GIMP").read_text() and files_of("us.zoom.Zoom") == "off",
+      "B281 on for one app: it gets what it asks for (still read-only), the others stay off")
+for name in ("global", "org.gimp.GIMP"):
+    (overrides / name).unlink()
+STATE.write_text(json.dumps(full))
 
 # ============================================================================================== C. the page ===
 import importlib.machinery  # noqa: E402

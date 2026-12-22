@@ -9,10 +9,14 @@ and other tools (Flatseal, GNOME Settings) read and write.
     bus, the xdg-permission-store service). This module reads and writes it with the flatpak CLI, which talks to that
     same D-Bus service: 'flatpak permissions <table>' and 'flatpak permission-set <table> <id> <app> <values>'. An app
     shows up under a permission once it has asked (the portal then stored the answer), as in Windows and GNOME.
-  * Files outside the app are not a portal permission but part of the sandbox: the filesystems the app's metadata
-    grants (home, host). Turning it off adds a user override ('flatpak override --user --nofilesystem=home', the file
+  * Files outside the app are not a portal permission but part of the sandbox: the filesystems the app gets (home,
+    host). Flatpak itself says which ('flatpak info --show-permissions'): what the app's metadata asks for, with the
+    overrides for all apps and for this one, whoever made them (this page, Flatseal, 'flatpak override').
+    Turning it off adds a user override ('flatpak override --user --nofilesystem=home', the file
     ~/.local/share/flatpak/overrides/<app>); turning it on again removes only those '!home' entries from that file,
-    so other overrides stay. The app sees the change the next time it starts.
+    so other overrides stay. Is it then still off (refused for all apps, or the app does not ask for it itself and got
+    it from an override before), then this app gets an override that gives it. The app sees the change the next time
+    it starts.
 
 What each switch really controls (honest, because a switch that does not do what it says is worse than none):
   camera         devices/camera: the Camera portal (PipeWire) gives or refuses the camera. An app with direct device
@@ -31,7 +35,7 @@ What each switch really controls (honest, because a switch that does not do what
                  when you sign in.
   files          the home/host filesystem grants, as above.
 
-'direct' is read from the app's own metadata ('flatpak info --show-metadata'); the UI says it in one line on that app.
+'direct' is read from what the app gets ('flatpak info --show-permissions'); the UI says it in one line on that app.
 No Qt here: tools/test_app_permissions.py runs it against a fake flatpak.
 """
 
@@ -41,15 +45,17 @@ import configparser
 import os
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from bugos_base import t
+from bugos_desktop import schrijf_veilig
 
 APP_ID = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$")
 # Filesystems that reach your files outside the app. xdg-download and the like are left alone: they are narrow, and
-# apps use them for what you asked (saving a download).
-BROAD = ("home", "host", "host-os", "host-etc")
+# apps use them for what you asked (saving a download). host-os and host-etc are BugOS's own files, not yours.
+BROAD = ("home", "host")
 
 
 def preview() -> bool:
@@ -96,8 +102,8 @@ BY_KEY = {p.key: p for p in PERMISSIONS}
 class State:
     apps: dict[str, str] = field(default_factory=dict)                    # app id -> name
     store: dict[tuple[str, str], list[str]] = field(default_factory=dict)  # (permission key, app) -> stored values
-    files: dict[str, list[str]] = field(default_factory=dict)              # app -> broad filesystems in its metadata
-    blocked: dict[str, list[str]] = field(default_factory=dict)            # app -> those its user override negates
+    files: dict[str, list[str]] = field(default_factory=dict)              # app -> broad filesystems: what it gets,
+    blocked: dict[str, list[str]] = field(default_factory=dict)            # ... or what it was refused (also here then)
     direct: set[tuple[str, str]] = field(default_factory=set)              # (permission key, app): bypasses portal
 
     def apps_for(self, key: str) -> list[str]:
@@ -195,23 +201,29 @@ def _override(app: str) -> configparser.ConfigParser:
         return _keyfile("")
 
 
-def _direct(meta: configparser.ConfigParser) -> set[str]:
-    """The permissions this app can use without the portal, from its own metadata."""
+def _direct(gets: configparser.ConfigParser) -> set[str]:
+    """The permissions this app can use without the portal, from what it gets (_access)."""
     out = set()
-    if "all" in _list(meta, "Context", "devices"):
+    if "all" in _list(gets, "Context", "devices"):
         out.add("camera")
-    if "pulseaudio" in _list(meta, "Context", "sockets"):
+    if "pulseaudio" in _list(gets, "Context", "sockets"):
         out.add("microphone")
-    if meta.has_option("Session Bus Policy", "org.freedesktop.Notifications"):
+    if gets.get("Session Bus Policy", "org.freedesktop.Notifications", fallback="none") != "none":
         out.add("notifications")
-    if meta.has_option("System Bus Policy", "org.freedesktop.GeoClue2"):
+    if gets.get("System Bus Policy", "org.freedesktop.GeoClue2", fallback="none") != "none":
         out.add("location")
     return out
 
 
+def _access(app: str) -> tuple[configparser.ConfigParser, configparser.ConfigParser] | None:
+    """(what the app asks for, what it gets): its own metadata, and Flatpak's answer with every override in it."""
+    asks, gets = (_run("info", what, app) for what in ("--show-metadata", "--show-permissions"))
+    return (_keyfile(asks[1]), _keyfile(gets[1])) if asks[0] == gets[0] == 0 else None
+
+
 def read_state(only: str | None = None) -> State:
-    """Everything the page shows, read at once (on a worker thread: a few flatpak calls). only: one app (the per-app
-    view), so only its metadata is read."""
+    """Everything the page shows, read at once (on a worker thread: a few flatpak calls, and two for each app). only:
+    one app (the per-app view)."""
     if preview():
         return _preview_state()
     state = State(apps=installed_apps())
@@ -226,18 +238,20 @@ def read_state(only: str | None = None) -> State:
             key = tables.get((tbl, obj))
             if key:
                 state.store[(key, app)] = values
-    for app in state.apps:
-        code, out = _run("info", "--show-metadata", app)
-        if code != 0:
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        answers = dict(zip(state.apps, pool.map(_access, state.apps)))
+    for app, answer in answers.items():
+        if answer is None:
             continue
-        meta = _keyfile(out)
-        broad = _broad(_list(meta, "Context", "filesystems"))
-        if broad:
-            state.files[app] = broad
-            negated = [e[1:].split(":", 1)[0] for e in _list(_override(app), "Context", "filesystems")
-                       if e.startswith("!")]
-            state.blocked[app] = [f for f in broad if f in negated]
-        state.direct |= {(k, app) for k in _direct(meta)}
+        asks, gets = answer
+        now = _broad(_list(gets, "Context", "filesystems"))
+        # Off: the app asks for them itself, or they were refused for this app (the switch here, or another tool).
+        refused = _broad([e[1:] for e in _list(_override(app), "Context", "filesystems") if e.startswith("!")])
+        files = now or _broad(_list(asks, "Context", "filesystems")) or refused
+        if files:
+            state.files[app] = files
+            state.blocked[app] = [] if now else list(files)
+        state.direct |= {(k, app) for k in _direct(gets)}
     return state
 
 
@@ -259,7 +273,7 @@ def set_allowed(key: str, app: str, allowed: bool, state: State | None = None) -
 
 
 def _set_files(app: str, allowed: bool, state: State | None) -> bool:
-    broad = (state.files.get(app) if state else None) or list(BROAD[:2])
+    broad = (state.files.get(app) if state else None) or list(BROAD)
     if not allowed:
         code, _out = _run("override", "--user", *[f"--nofilesystem={f}" for f in broad], app)
         if code == 0 and state is not None:
@@ -287,9 +301,17 @@ def _set_files(app: str, allowed: bool, state: State | None) -> bool:
         out.append(line)
     try:
         if lines:
-            path.write_text("\n".join(out) + "\n", encoding="utf-8")
+            schrijf_veilig(path, "\n".join(out) + "\n")
     except OSError:
         return False
+    answer = _access(app)
+    if answer is None:
+        return False
+    asks, gets = answer
+    if not _broad(_list(gets, "Context", "filesystems")):   # still off: this app needs an override of its own
+        grant = [e for e in _list(asks, "Context", "filesystems") if _broad([e])] or broad
+        if _run("override", "--user", *[f"--filesystem={e}" for e in grant], app)[0] != 0:
+            return False
     if state is not None:
         state.blocked[app] = []
     return True
