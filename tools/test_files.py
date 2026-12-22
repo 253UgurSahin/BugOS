@@ -2473,6 +2473,44 @@ _back = sorted(str(p.relative_to(_w / "Fotos")) for p in (_w / "Fotos").rglob("*
 klopt(_back == ["Diep", "Diep/d.jpg", "a.jpg", "b.jpg"] and (_w / "Fotos" / "a.jpg").read_text() == "new a"
       and sorted(p.name for p in (_w / "Dest" / "Fotos").iterdir()) == ["Diep", "a.jpg", "c.jpg"],
       f"undo: a merged folder comes back as it was, the folder that was there keeps its own files ({_back})")
+# B075: 'the same for the next' is only for the same question. Merge says 'Nothing is deleted'; the same answer for a file
+# is Replace, and on a USB stick that deletes the old file for good.
+for _p in ("Dest", "Src"):
+    _ac_clash.ruim_op(_w / _p)
+    (_w / _p).mkdir()
+for _name in ("Album", "Trips"):
+    for _p in ("Src", "Dest"):
+        (_w / _p / _name).mkdir()
+for _name in ("budget.ods", "notes.txt", "plan.txt"):
+    (_w / "Src" / _name).write_text("new")
+    (_w / "Dest" / _name).write_text("old")
+(_w / "Src" / "Taxes").mkdir()
+(_w / "Dest" / "Taxes").write_text("a file")
+_src = [_w / "Src" / n for n in ("Album", "budget.ods", "Taxes", "notes.txt", "Trips", "plan.txt")]
+_answers.clear()
+venster.ask_clash = _answer(_REPL, True)
+_choices = venster.ask_clashes(_src, _w / "Dest", False)
+klopt(_answers == [("Album", 1), ("budget.ods", 2), ("Taxes", 0)] and _choices == dict.fromkeys(_src, _REPL),
+      f"B075: clash: 'the same for the next' asks once for folders, once for files and once for a folder against a file, "
+      f"and counts only those ({_answers})")
+_answers.clear()
+
+
+def _merge_but_skip_files(source, there, rest):
+    _answers.append((source.name, rest))
+    return (_REPL if source.is_dir() else _SKIP), True
+
+
+venster.ask_clash = _merge_but_skip_files
+venster.send_to(_src, _w / "Dest", False)
+_wait_job()
+klopt([(_w / "Dest" / n).read_text() for n in ("budget.ods", "notes.txt", "plan.txt")] == ["old"] * 3
+      and [a[0] for a in _answers] == ["Album", "budget.ods", "Taxes"],
+      f"B075: clash: Merge for all folders and Skip for all files: the files that were there stay ({_answers})")
+venster.ask_clash = _answer(_SKIP, False)
+_answers.clear()
+venster.ask_clashes(_src, _w / "Dest", False)
+klopt([a[0] for a in _answers] == [p.name for p in _src], "B075: clash: without the check box every one is asked")
 venster.ask_clash = _old_ask
 
 # 4. Undo (Ctrl+Z and the button in the message) for a move and a copy.

@@ -152,18 +152,27 @@ def _about(path: Path) -> str:
     return t(f"{mooie_maat(st.st_size)}, gewijzigd {when}", f"{mooie_maat(st.st_size)}, modified {when}")
 
 
+def clash_kind(source: Path, there: Path) -> str:
+    """Which question a name clash asks: "merge" (two folders: nothing is deleted), "replace" (two files: the old one
+    goes) or "mixed" (a folder and a file: only skip or keep both). An answer only holds for its own question."""
+    if is_real_dir(source) and is_real_dir(there):
+        return "merge"
+    return "replace" if same_kind(source, there) else "mixed"
+
+
 class ClashDialog(VraagDialoog):
     """The same name is already in the target folder: Replace (a folder: Merge), Skip, or Keep both, with a check
-    box 'do the same for the next N'. The shared BugOS question (VraagDialoog) with a third button.
+    box 'do the same for the next N' (the clashes with the same question, see clash_kind). The shared BugOS question
+    (VraagDialoog) with a third button.
 
     Enter keeps both: that never loses anything. Closing the question (Esc, the cross) cancels the whole job.
     After exec(): choice is REPLACE, SKIP, KEEP_BOTH or None (cancelled); for_all.isChecked() for the rest."""
 
     def __init__(self, parent, source: Path, there: Path, rest: int = 0):
-        folders = is_real_dir(source) and is_real_dir(there)
-        can_replace = same_kind(source, there)
+        question = clash_kind(source, there)
+        can_replace = question != "mixed"
         where = there.parent.name or str(there.parent)
-        if folders:
+        if question == "merge":
             title = t("Deze map staat er al", "This folder is already there")
             text = t(f"Er staat al een map '{there.name}' in '{where}'.\n\nSamenvoegen: alles uit deze map komt erbij "
                      "in de map die er al staat. Bestanden met dezelfde naam blijven allebei bewaard, met (2) achter "
@@ -237,17 +246,17 @@ class MoveCopy:
         """Before a job starts, in the window (not in the job's thread): which sources have a name that is taken in
         'folder', and what the user wants for each. A dict source -> choice; None when the user cancelled."""
         choices: dict[Path, str] = {}
-        for_all: str | None = None
+        for_all: dict[str, str] = {}   # 'the same for the rest', per question: Merge is never an answer about a file
         clashes = find_clashes(sources, folder, move)
+        kinds = [clash_kind(source, there) for source, there in clashes]
         for i, (source, there) in enumerate(clashes):
-            if for_all is None:
-                choice, same_for_rest = self.ask_clash(source, there, len(clashes) - i - 1)
+            choice = for_all.get(kinds[i])
+            if choice is None:
+                choice, same_for_rest = self.ask_clash(source, there, kinds[i + 1:].count(kinds[i]))
                 if choice is None:
                     return None
                 if same_for_rest:
-                    for_all = choice
-            else:
-                choice = for_all
+                    for_all[kinds[i]] = choice
             choices[source] = choice
         return choices
 
