@@ -7,6 +7,7 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_fotos.py
 from __future__ import annotations
 
 import contextlib
+import functools
 import importlib.machinery
 import importlib.util
 import os
@@ -43,13 +44,28 @@ def klopt(voorwaarde: bool, wat: str) -> None:
         fouten += 1
 
 
+import bugos_files_tegels as tiles  # noqa: E402
 import bugos_fotos as fo  # noqa: E402
-from PySide6.QtCore import QPoint, QPointF, QSize, Qt  # noqa: E402
+from PySide6.QtCore import QLocale, QPoint, QPointF, QSize, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QColorSpace, QImage, QImageReader, QPainter, QTransform  # noqa: E402
 
 # ------------------------------------------------------------------------------------------------ de map
-klopt(sorted(["IMG 10.jpg", "img 2.JPG", "IMG 1.jpg", "b.png", "A.png"], key=lambda n: fo.natuurlijke_sleutel(Path(n)))
+klopt([p.name for p in fo.by_name([Path(n) for n in ("IMG 10.jpg", "img 2.JPG", "IMG 1.jpg", "b.png", "A.png")])]
       == ["A.png", "b.png", "IMG 1.jpg", "img 2.JPG", "IMG 10.jpg"], "volgorde zoals Bestanden: 2 voor 10, A/a gelijk")
+# B525: Photos goes through a folder in the order in which Files shows it, by the rules of your language.
+_names = ["Beach 2.png", "Beach 10.png", "Élodie.png", "Évian.png", "Anna.png", "Zoo.png", "Özil.png", "Oslo.png", "_plan.png",
+          "(1).png", "a b.png", "ab.png", "①1 plan.png"]
+_language = QLocale()
+_orders = []
+for _which in ("en_US", "nl_NL", "sv_SE"):
+    QLocale.setDefault(QLocale(_which))
+    _files = sorted(_names, key=functools.cmp_to_key(tiles.Sorteerder().collator.compare))
+    _photos = [p.name for p in fo.by_name(map(Path, _names))]
+    _orders.append(_photos)
+    klopt(_photos == _files, f"B525: the same order as in Files ({_which}: {_photos})")
+QLocale.setDefault(_language)
+klopt([o.index("Özil.png") < o.index("Zoo.png") for o in _orders] == [True, True, False],
+      "B525: Ö comes with the O, and in Swedish after the Z")
 klopt(fo.na_weghalen([Path("a"), Path("b"), Path("c")], 1) == 1 and fo.na_weghalen([Path("a"), Path("b")], 1) == 0
       and fo.na_weghalen([Path("a")], 0) == -1, "na weggooien: de volgende, aan het eind de vorige, anders niets")
 klopt(fo.passend(4000, 3000, 800, 600) == 0.2 and fo.passend(400, 300, 800, 600) == 1.0
@@ -908,6 +924,19 @@ klopt(_turned.size() == QSize(200, 300) and _cut.size() == QSize(100, 80) and _t
       and _turned.pixelColor(50, 50).red() == _cut.pixelColor(50, 50).red() == 200,
       f"B502: what you save keeps the wide colours ({_turned.size()}, {_turned.colorSpace().description()}; {_cut.size()}, "
       f"{_cut.colorSpace().description()})")
+
+# B516: a digit like ① in a name (Python calls it a digit, but it is no number).
+CIRCLE = TMP / "cirkel"
+CIRCLE.mkdir()
+for _n in ("strand.jpg", "①1 plan.jpg", "kamer 5²3.jpg"):
+    (CIRCLE / _n).write_bytes(jpeg())
+try:
+    w.open_pad(str(CIRCLE / "strand.jpg"))
+    _error = ""
+except ValueError as e:
+    _error = str(e)
+klopt(w.pad == CIRCLE / "strand.jpg" and w.beeld.pix is not None and len(w.lijst) == 3,
+      f"B516: a photo opens, also next to a file with ① in its name ({_error or [p.name for p in w.lijst]})")
 
 # One word for it in all of BugOS: 'trash', as in Files.
 _source = (ROOT / "system_files/usr/bin/bugos-fotos").read_text()

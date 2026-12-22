@@ -1,5 +1,5 @@
 """De logica achter Foto's (bugos-fotos): welke foto's er in een map staan, in welke volgorde, en een foto draaien
-zonder hem slechter te maken. Zonder Qt, zodat het te testen is.
+zonder hem slechter te maken. Without windows, so that it can be tested.
 
 Draaien van een JPEG: een JPEG opnieuw opslaan maakt hem (een beetje) slechter en kost de gegevens van de camera
 (datum, plaats). Daarom zet Foto's alleen het 'zo staat hij'-getal (EXIF Orientation) anders: de foto zelf blijft
@@ -12,6 +12,7 @@ import os
 import re
 import stat
 import struct
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,13 +27,16 @@ TIFF = {".tif", ".tiff"}
 
 # ===================================================================================================== de map
 
-def _natuurlijk(naam: str) -> list:
-    """Zoals Verkenner sorteert: 'foto 2' voor 'foto 10', hoofdletters tellen niet."""
-    return [(0, int(d), "") if d.isdigit() else (1, 0, d) for d in re.split(r"(\d+)", naam.casefold()) if d]
-
-
-def natuurlijke_sleutel(pad: Path) -> tuple:
-    return (_natuurlijk(pad.name), pad.name)
+def by_name(paths: Iterable[Path]) -> list[Path]:
+    """In the order in which Files shows them (bugos_files_tegels.Sorteerder): by the rules of your language, so É comes with
+    the E, and 'photo 2' before 'photo 10'."""
+    from PySide6.QtCore import QCollator, QLocale, Qt
+    order = QCollator()
+    if order.locale().language() == QLocale.Language.C:   # no language set: Qt would put 10 before 2
+        order.setLocale(QLocale(QLocale.Language.English))
+    order.setNumericMode(True)
+    order.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+    return sorted(sorted(paths), key=lambda p: order.sortKey(p.name))
 
 
 def is_foto(pad: Path, extensies: set[str] | None = None) -> bool:
@@ -57,7 +61,7 @@ def fotos_in_map(map_: Path, extensies: set[str] | None = None) -> list[Path]:
         p = Path(e.path)
         if is_foto(p, extensies):
             uit.append(p)
-    return sorted(uit, key=natuurlijke_sleutel)
+    return by_name(uit)
 
 
 def plek_in(lijst: list[Path], pad: Path) -> int:
