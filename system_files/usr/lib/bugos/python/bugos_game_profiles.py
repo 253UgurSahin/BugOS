@@ -9,15 +9,19 @@ Used by two programs:
   games' list, where each game has Game mode (Automatic, Always on, Off) and HDR (Default, On, Off).
 
 How a game is found (the variables the launchers put in a game's environment; checked against their sources,
-2026-12):
+2026-12). The launcher itself goes before Steam's variables: umu-run gives the games of every launcher a Steam id too.
 
+- Heroic (src/backend/launcher.ts, setupWrapperEnvVars): HEROIC_APP_NAME and HEROIC_APP_SOURCE. Its title is in
+  Heroic's own lists.
+- Lutris (lutris/game.py): GAME_NAME, with LUTRIS_GAME_UUID for the launch.
+- umu-launcher (umu-run): GAMEID, unless it is the generic 'umu-0'. A Windows game that BugOS starts itself (bugos-exe)
+  has no id of its own ('umu-default'): there WINEPREFIX tells which one it is, the folder in ~/Games named after it.
 - Steam: every process of a game has SteamAppId (or SteamGameId, also for a non-Steam shortcut). Its name is in the
   library's steamapps/appmanifest_<id>.acf. Steam's own tools (the Steam Linux Runtime, Proton, the Steamworks
   redistributables) carry their own id while they run; those are not games (STEAM_TOOLS). Newer Steam clients also run
   a game in a systemd scope of its own, app-steam-app<id>-<n>.scope: that unit appearing wakes the watcher at once.
-- Heroic (src/backend/launcher.ts, setupWrapperEnvVars): HEROIC_APP_NAME and HEROIC_APP_SOURCE.
-- Lutris (lutris/game.py): GAME_NAME, with LUTRIS_GAME_UUID for the launch.
-- umu-launcher (umu-run): GAMEID, unless it is the generic 'umu-0'.
+  A shortcut that BugOS added to Steam (bugos_steam_shortcuts) is the same game as outside Steam: one entry, one set
+  of choices.
 - Feral's gamemoded: a client that registers (GameRegistered on com.feralinteractive.GameMode) counts as a game too.
 
 Only processes of this account are read (/proc/<pid>/environ of our own uid), each once while it lives.
@@ -55,13 +59,14 @@ STEAM_TOOLS = frozenset({
 })
 # Programs that start games: while one runs, the watcher looks a little more often.
 LAUNCHERS = frozenset({"steam", "steamwebhelper", "heroic", "lutris", "legendary", "umu-run", "gogdl", "nile"})
-# Wrappers around a game: never its name (a Steam shortcut has no manifest, so its name comes from its program).
-WRAPPERS = frozenset({
+# Programs around a game: never its name (without a title from the launcher, a game's name comes from its program).
+HELPERS = LAUNCHERS | frozenset({
     "reaper", "pressure-vessel", "pv-adverb", "pv-bwrap", "srt-bwrap", "bwrap", "steam-launch-wr", "steam-runtime-l",
     "python3", "python", "sh", "bash", "wine", "wine64", "wineserver", "wine-preloader", "wine64-preloader",
     "proton", "umu-run", "gamemoderun", "gamescope", "mangohud", "explorer.exe", "services.exe", "winedevice.exe",
     "plugplay.exe", "svchost.exe", "rpcss.exe", "tabtip.exe", "conhost.exe", "start.exe", "steam.exe",
-    "steamwebhelper", "steamerrorrepo", "steam", "fossilize_repla", "xdg-dbus-proxy",
+    "steamwebhelper", "steamerrorrepo", "steam", "fossilize_repla", "xdg-dbus-proxy", "gamescopereaper", "flatpak",
+    "bugos-exe", "bugos-scope", "timeout", "sleep", "env",
 })
 
 
@@ -230,9 +235,10 @@ def wants_game_mode(data: dict, key: str) -> bool:
 @dataclass
 class Game:
     key: str
-    name: str
+    name: str                    # its program's ('' while only helpers run)
     source: str
     pids: set[int] = field(default_factory=set)
+    title: str = ""              # what the launcher says about it, when it does
 
 
 def _digits(value: str | None) -> str:
@@ -240,26 +246,65 @@ def _digits(value: str | None) -> str:
     return value if value.isdigit() and value.strip("0") else ""
 
 
+# How Heroic names a store in its links (and bugos_steam_shortcuts in its keys), and in a game's environment.
+HEROIC_STORES = {"legendary": "epic", "gog": "gog", "nile": "amazon", "sideload": "sideload"}
+
+
 def game_from_env(env: dict[str, str]) -> tuple[str, str, str] | None:
-    """(key, source, name or '') of the game this environment belongs to, or None for a program that is no game."""
+    """(key, source, title or '') of the game this environment belongs to, or None for a program that is no game."""
+    heroic = (env.get("HEROIC_APP_NAME") or "").strip()
+    if heroic:
+        store = (env.get("HEROIC_APP_SOURCE") or env.get("HEROIC_APP_RUNNER") or "heroic").strip()
+        return f"heroic:{_slug(HEROIC_STORES.get(store, store))}:{_slug(heroic)}", "heroic", ""
+    if env.get("LUTRIS_GAME_UUID") and (env.get("GAME_NAME") or "").strip():
+        name = env["GAME_NAME"].strip()
+        return f"lutris:{_slug(name)}", "lutris", name
+    umu = (env.get("GAMEID") or "").strip()
+    if umu and umu.lower() not in ("0", "umu-0", "none", "default", "umu-default"):
+        return f"umu:{_slug(umu)}", "umu", ""
+    folder = _windows_game(env.get("WINEPREFIX") or "") if umu == "umu-default" else ""
+    if folder:
+        return f"umu:{_slug(folder)}", "umu", folder
     app = _digits(env.get("SteamAppId"))
     if app and len(app) > 10:
         app = ""        # a shortcut's 64-bit id in SteamAppId: use SteamGameId below
     app = app or _digits(env.get("SteamGameId"))
     if app:
-        if app in STEAM_TOOLS:
-            return None
-        return f"steam:{app}", "steam", ""
-    heroic = (env.get("HEROIC_APP_NAME") or "").strip()
-    if heroic:
-        store = (env.get("HEROIC_APP_SOURCE") or env.get("HEROIC_APP_RUNNER") or "heroic").strip()
-        return f"heroic:{_slug(store)}:{_slug(heroic)}", "heroic", ""
-    if env.get("LUTRIS_GAME_UUID") and (env.get("GAME_NAME") or "").strip():
-        name = env["GAME_NAME"].strip()
-        return f"lutris:{_slug(name)}", "lutris", name
-    umu = (env.get("GAMEID") or "").strip()
-    if umu and umu.lower() not in ("0", "umu-0", "none", "default"):
-        return f"umu:{_slug(umu)}", "umu", ""
+        return None if app in STEAM_TOOLS else shortcut_game(app) or (f"steam:{app}", "steam", "")
+    return ("umu:umu-default", "umu", "") if umu == "umu-default" else None
+
+
+def _windows_game(prefix: str) -> str:
+    """The folder in ~/Games that BugOS made for a Windows game (bugos-exe: one per game, with its name)."""
+    games = Path(os.environ.get("BUGOS_GAMES_DIR") or Path.home() / "Games")
+    try:
+        folder = Path(prefix).resolve()
+        return folder.name if prefix and folder.parent == games.resolve() else ""
+    except (OSError, RuntimeError):
+        return ""
+
+
+def _shortcut(app: str) -> int:
+    """The app id of a non-Steam shortcut (SteamGameId has it in the top half), or 0 for a game of Steam itself."""
+    number = int(app) >> 32 or int(app)
+    return number if number >= 2**31 else 0
+
+
+def shortcut_game(app: str) -> tuple[str, str, str] | None:
+    """The game behind a shortcut that BugOS added to Steam: (its key outside Steam, source, title). None when Steam
+    is the only place where it is known: a game of Steam itself, a shortcut of your own, a Flatpak game."""
+    if not _shortcut(app):
+        return None
+    import bugos_steam_shortcuts as ss
+    game = ss.load_state().games.get(str(_shortcut(app)), {})
+    source, _, rest = str(game.get("key") or "").partition(":")
+    title = str(game.get("name") or "")
+    if source == "heroic":
+        runner, _, heroic = rest.partition(":")
+        return f"heroic:{HEROIC_STORES.get(runner, runner)}:{_slug(heroic)}", "heroic", title
+    if source in ("lutris", "windows") and title:
+        source = "umu" if source == "windows" else source
+        return f"{source}:{_slug(title)}", source, title
     return None
 
 
@@ -276,7 +321,7 @@ def read_environ(path: Path) -> dict[str, str] | None:
     for item in raw.split(b"\0"):
         key, eq, value = item.partition(b"=")
         if eq and key in (b"SteamAppId", b"SteamGameId", b"HEROIC_APP_NAME", b"HEROIC_APP_SOURCE",
-                          b"HEROIC_APP_RUNNER", b"LUTRIS_GAME_UUID", b"GAME_NAME", b"GAMEID"):
+                          b"HEROIC_APP_RUNNER", b"LUTRIS_GAME_UUID", b"GAME_NAME", b"GAMEID", b"WINEPREFIX"):
             env[key.decode("ascii")] = value.decode("utf-8", "replace")
     return env
 
@@ -333,11 +378,13 @@ class Scanner:
                 found = (f"app:{_slug(comm)}", "app", comm)
             if found is None:
                 continue
-            key, source, name = found
-            g = games.setdefault(key, Game(key, name, source))
+            key, source, title = found
+            g = games.setdefault(key, Game(key, "", source))
+            g.title = g.title or title
             g.pids.add(pid)
-            if not g.name and comm and comm.lower() not in WRAPPERS:
-                g.name = comm[:-4] if comm.lower().endswith(".exe") else comm
+            if not g.name and comm and comm.lower() not in HELPERS:
+                # Without .exe, also when the kernel cut the name off (it keeps 15 characters).
+                g.name = re.sub(r"(?i)\.exe$" if len(comm) < 15 else r"(?i)\.(e(xe?)?)?$", "", comm)
         return games, launcher
 
 
@@ -393,18 +440,37 @@ def steam_unit_app(unit: str) -> str:
     return m.group(1) if m else ""
 
 
+def _number(key: str) -> str:
+    """What is left when a game has no name at all: the launcher's id for it."""
+    return key.split(":")[-1]
+
+
+def launcher_title(key: str, roots: list[Path] | None = None) -> str:
+    """The game's title in the lists of its launcher: Steam (its games and its non-Steam shortcuts) and Heroic."""
+    source, number = key.split(":")[0], _number(key)
+    if source == "steam" and not (number.isdigit() and _shortcut(number)):
+        return steam_name(number, roots)
+    if source not in ("steam", "heroic"):
+        return ""
+    import bugos_steam_shortcuts as ss
+    try:
+        if source == "steam":
+            return ss.shortcut_name(_shortcut(number))
+        return next((g.name for g in ss.heroic_games() if _slug(g.key.split(":", 2)[2]) == number), "")
+    except Exception as e:  # noqa: BLE001  odd files of another program never stop the watcher
+        log(f"no title for {key}: {e}")
+        return ""
+
+
 def display_name(game: Game, roots: list[Path] | None = None, known: str = "") -> str:
-    """The name a person knows: Steam's own (its manifest), else the name we remembered before ('known'), else what
-    the launcher or the program says."""
-    if game.source == "steam":
-        name = steam_name(game.key.split(":", 1)[1], roots)
-        if name:
-            return name
-    if known and known != game.key:
+    """The name a person knows: the launcher's title for it, else the name we remembered before ('known'), else that
+    of its program. Not the name of a helper, which an earlier version could remember."""
+    title, number = launcher_title(game.key, roots) or game.title, _number(game.key)
+    if title:
+        return title
+    if known and known not in (game.key, number) and known not in HELPERS:
         return known
-    if game.name:
-        return game.name
-    return game.key.split(":")[-1]
+    return game.name or number
 
 
 # ----------------------------------------------------------------------------------------------- HDR ---
@@ -523,6 +589,25 @@ class Engine:
         """At start-up: a previous watcher (or session) left something on for games that no longer run."""
         if self.ours or self.hdr_by:
             log(f"left over from before: game mode by {self.ours}, HDR by {self.hdr_by}; restored if no game runs")
+        self.mend_names()
+
+    def mend_names(self) -> None:
+        """What an earlier version remembered under the name of a helper ('legendary', 'sleep', 'timeout') gets the
+        game's title. Without one it goes, unless you made a choice for it: it is back the next time you play it."""
+        data = load(self.profiles)
+        games = data["games"]
+        wrong = [k for k, g in games.items() if g["name"] in HELPERS]
+        for key in wrong:
+            old = games.pop(key)
+            number = _number(key)
+            now = shortcut_game(number) if old["source"] == "steam" and number.isdigit() else None
+            game = Game((now or [key])[0], "", now[1] if now else old["source"], title=now[2] if now else "")
+            name = display_name(game, self.roots)
+            if game.key not in games and (name != number or old["game_mode"] != "auto" or old["hdr"] != "default"):
+                games[game.key] = {**old, "name": name, "source": game.source}
+            log(f"{key} was remembered as {old['name']}: now {name}")
+        if wrong:
+            save(data, self.profiles)
 
     def update(self, games: dict[str, Game]) -> None:
         now = self.clock()
@@ -534,6 +619,10 @@ class Engine:
                 self.started(game)
             else:
                 self.running[key].pids = game.pids
+                if game.name and self.name(key) == _number(key) != game.name:   # until now only helpers ran
+                    self.names[key] = game.name
+                    remember(key, game.name, game.source, self.wall(), self.profiles)
+                    log(f"{key} is {game.name}")
         for key in list(self.running):
             if key in games:
                 continue

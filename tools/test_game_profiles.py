@@ -3,7 +3,8 @@
 
 1. Finding games: the launchers' variables (Steam, Heroic, Lutris, umu-run), Steam's tools that are no game, a fake
    /proc (only this account's processes, each read once, a process caught before exec read again, gamemoded's
-   clients), Steam's library names and the app-steam-app<id>-<n>.scope units.
+   clients), Steam's library names and the app-steam-app<id>-<n>.scope units. One game is one entry with the title of
+   its launcher (Heroic, a Windows game BugOS started, a game BugOS added to Steam), never the name of a helper.
 2. The profiles file: odd content, choices, 'Turn on with games', the recent list and the limit.
 3. The decisions (Engine) with a fake game mode and the real bugos_display_hdr on a fake kscreen-doctor: game mode on
    when a game starts and off after it ends, left alone when you turned it on, off for good when you turn it off
@@ -35,10 +36,12 @@ TMP = Path(tempfile.mkdtemp(prefix="bugos-game-profiles-test-"))
 os.environ.pop("BUGOS_INSTELLINGEN_VOORBEELD", None)
 os.environ.update(HOME=str(TMP / "home"), XDG_CONFIG_HOME=str(TMP / "home" / ".config"),
                   XDG_DATA_HOME=str(TMP / "home" / ".local" / "share"), BUGOS_GAMES_LOG=str(TMP / "games.log"),
+                  XDG_STATE_HOME=str(TMP / "home" / ".local" / "state"),
                   BUGOS_DISPLAY_LOG=str(TMP / "display.log"))
 
 import bugos_display_hdr as hdr  # noqa: E402
 import bugos_game_profiles as gp  # noqa: E402
+import bugos_steam_shortcuts as ss  # noqa: E402
 
 failures = 0
 
@@ -142,6 +145,71 @@ check(gp.steam_name("394360") == "Hearts of Iron IV" and gp.steam_name("1091420"
 check(gp.steam_unit_app("app-steam-app394360-12345.scope") == "394360" and gp.steam_unit_app("app-steam-1.scope") == ""
       and gp.steam_unit_app("app-flatpak-com.valvesoftware.Steam-9.scope") == "",
       "units: app-steam-app<id>-<n>.scope names the game")
+
+# One game, one entry, with its own title. The variables are what the launchers set: Heroic (launcher.ts), umu-run
+# (umu_run.py: the game itself also gets a Steam id, made from GAMEID), and the shortcuts that BugOS adds to Steam.
+EPIC = {"HEROIC_APP_NAME": "Calluna", "HEROIC_APP_RUNNER": "legendary", "HEROIC_APP_SOURCE": "epic",
+        "GAMEID": "umu-870780"}
+GOG = {"HEROIC_APP_NAME": "1207664643", "HEROIC_APP_RUNNER": "gog", "HEROIC_APP_SOURCE": "gog", "GAMEID": "umu-0"}
+FROM_UMU = {"SteamAppId": "870780", "SteamGameId": "870780"}
+check(gp.game_from_env({**EPIC, **FROM_UMU}) == gp.game_from_env(EPIC) == ("heroic:epic:Calluna", "heroic", ""),
+      "Heroic: a game that umu-run gives a Steam id as well is still that one game")
+LUTRIS = {"GAME_NAME": "Control", "LUTRIS_GAME_UUID": "abc", "GAMEID": "umu-870780"}
+check(gp.game_from_env({**LUTRIS, **FROM_UMU}) == gp.game_from_env(LUTRIS) == ("lutris:Control", "lutris", "Control"),
+      "Lutris: the same")
+check(gp.game_from_env({"GAMEID": "umu-870780", **FROM_UMU}) == ("umu:umu-870780", "umu", ""), "umu-run: the same")
+
+
+def windows(folder: Path) -> dict[str, str]:
+    """A Windows game that bugos-exe starts: every game has the same GAMEID and a folder of its own."""
+    return {"GAMEID": "umu-default", "WINEPREFIX": str(folder)}
+
+
+GAMES = Path(os.environ["HOME"]) / "Games"
+QUEST = GAMES / "Hollow Quest"
+check(gp.game_from_env(windows(QUEST)) == ("umu:Hollow-Quest", "umu", "Hollow Quest")
+      and gp.game_from_env({**windows(QUEST), "SteamAppId": "default", "SteamGameId": "default"})
+      == gp.game_from_env(windows(QUEST)) != gp.game_from_env(windows(GAMES / "Star Fall")),
+      "Windows games that BugOS starts: each its own entry, named after its folder")
+check(gp.game_from_env(windows(TMP / "elsewhere")) == gp.game_from_env({"GAMEID": "umu-default"})
+      == ("umu:umu-default", "umu", ""), "umu-run without a GAMEID: a game, with the name of its program")
+
+
+def in_steam(appid: int) -> dict[str, str]:
+    """What Steam gives a non-Steam shortcut: SteamGameId is its app id in the top half."""
+    return {"SteamAppId": "0", "SteamGameId": str((appid << 32) | 0x02000000)}
+
+
+heroic = Path(os.environ["XDG_CONFIG_HOME"]) / "heroic"
+for f, content in ((heroic / "legendaryConfig/legendary/installed.json",
+                    {"Calluna": {"title": "Control", "install_path": "/games/Control", "is_dlc": False}}),
+                   (heroic / "gog_store/installed.json",
+                    {"installed": [{"appName": "1207664643", "install_path": "/games/The Witcher 3", "is_dlc": False}]}),
+                   (heroic / "store_cache/gog_library.json",
+                    {"games": [{"app_name": "1207664643", "title": "The Witcher 3: Wild Hunt"}]}),
+                   (Path(os.environ["XDG_STATE_HOME"]) / "bugos/steam-shortcuts.json", {"games": {
+                       str(0x80000001): {"key": "heroic:legendary:Calluna", "name": "Control", "command": ["true"]},
+                       str(0x80000002): {"key": f"windows:{QUEST}/drive_c/q.exe", "name": "Hollow Quest", "command": ["true"]},
+                       str(0x80000003): {"key": "flatpak:org.supertuxproject.SuperTux", "name": "SuperTux",
+                                         "command": ["true"]},
+                       str(0x80000004): {"key": "lutris:12", "name": "Diablo II", "command": ["true"]}}})):
+    f.parent.mkdir(parents=True)
+    f.write_text(json.dumps(content))
+account = flat.parent / "userdata/123/config"
+account.mkdir(parents=True)
+(account / "shortcuts.vdf").write_bytes(ss.dumps({"shortcuts": {
+    "0": {"appid": ss.signed32(0x90000000), "AppName": "Doom II", "Exe": '"/usr/bin/chocolate-doom"'},
+    "1": {"appid": ss.signed32(0x80000003), "AppName": "SuperTux", "Exe": '"/bin/sh"'}}}))
+check(gp.game_from_env(in_steam(0x80000001)) == ("heroic:epic:Calluna", "heroic", "Control")
+      and gp.game_from_env(in_steam(0x80000002)) == ("umu:Hollow-Quest", "umu", "Hollow Quest")
+      and gp.game_from_env(in_steam(0x80000004)) == ("lutris:Diablo-II", "lutris", "Diablo II"),
+      "a game BugOS added to Steam is the same game as outside Steam, with its title")
+TUX, OWN = (gp.game_from_env(in_steam(n))[0] for n in (0x80000003, 0x90000000))
+check(TUX == f"steam:{(0x80000003 << 32) | 0x02000000}" and OWN == f"steam:{(0x90000000 << 32) | 0x02000000}"
+      and gp.launcher_title(TUX) == "SuperTux" and gp.launcher_title(OWN) == "Doom II"
+      and gp.launcher_title("steam:394360", [flat.parent]) == "Hearts of Iron IV"
+      and gp.launcher_title(gp.game_from_env(in_steam(0xA0000000))[0]) == "",
+      "a Flatpak game that BugOS added and a shortcut of your own: the name they have in Steam")
 
 # ------------------------------------------------------------------------------------------ 2. profiles file ---
 PROFILES = gp.profiles_file()
@@ -273,6 +341,52 @@ e = engine(gm, clock)
 e.update({HOI.key: HOI})
 end(e, clock)
 check(gm.on and gm.calls == [], "game mode turned on by you: a game leaves it on, also after it ends")
+
+
+def names() -> dict[str, str]:
+    return {k: g["name"] for k, g in gp.load()["games"].items() if k != HOI.key}
+
+
+# The names in Recent games, with the processes in the order in which they appear.
+clock, scanner = Clock(), gp.Scanner(PROC)
+e = engine(GameMode(), clock)
+proc(100, "legendary", EPIC)
+proc(110, "gogdl", GOG)
+proc(120, "timeout", windows(QUEST))
+proc(130, "sh", in_steam(0x80000003))
+proc(131, "sleep", in_steam(0x80000003))
+proc(135, "chocolate-doom", in_steam(0x90000000))
+proc(140, "legendary", {**EPIC, "HEROIC_APP_NAME": "Unknown1"})
+e.update(scanner.scan()[0])
+proc(101, "Control_DX12.ex", {**EPIC, **FROM_UMU})
+proc(111, "witcher3.exe", GOG)
+proc(121, "q.exe", windows(QUEST))
+proc(132, "sleep", in_steam(0x80000001))         # the same Control, started in Steam
+proc(141, "Cyberpunk2077.e", {**EPIC, "HEROIC_APP_NAME": "Unknown1"})   # the kernel keeps 15 characters
+e.update(scanner.scan()[0])
+check(names() == {"heroic:epic:Calluna": "Control", "heroic:gog:1207664643": "The Witcher 3: Wild Hunt",
+                  "umu:Hollow-Quest": "Hollow Quest", TUX: "SuperTux", OWN: "Doom II",
+                  "heroic:epic:Unknown1": "Cyberpunk2077"},
+      f"Recent games: one entry per game, with its title; without one, its program and not a helper ({names()})")
+for pid in (100, 101, 110, 111, 120, 121, 130, 131, 132, 135, 140, 141):
+    gone(pid)
+end(e, clock)
+# Names that an earlier version remembered: a helper of the launcher.
+data = gp.load()
+data["games"] = {"heroic:epic:Calluna": {"name": "legendary", "game_mode": "on", "last": 5.0},
+                 f"steam:{(0x80000002 << 32) | 0x02000000}": {"name": "sleep", "hdr": "on", "last": 4.0},
+                 "umu:umu-default": {"name": "timeout", "last": 3.0}, "heroic:epic:Old": {"name": "legendary", "last": 2.0},
+                 "steam:77": {"name": "Reaper", "last": 1.0}}
+gp.save(data)
+engine(GameMode(), Clock()).start()
+now = gp.load()["games"]
+check({k: g["name"] for k, g in now.items()} == {"heroic:epic:Calluna": "Control", "umu:Hollow-Quest": "Hollow Quest",
+                                                 "steam:77": "Reaper"}
+      and now["heroic:epic:Calluna"]["game_mode"] == "on" and now["umu:Hollow-Quest"]["hdr"] == "on",
+      f"Recent games: a helper's name from before gets the game's title and keeps your choices; without a title it "
+      f"goes ({ {k: g['name'] for k, g in now.items()} })")
+gp.save({"auto": True, "games": {}})
+gp.remember(HOI.key, "Hearts of Iron IV", "steam", 100.0)
 
 gm, clock = GameMode(), Clock()
 e = engine(gm, clock)

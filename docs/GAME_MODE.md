@@ -150,11 +150,13 @@ in `bugos_game_settings.py`):
 - **Turn on with games** (beta): `bugos-game-watch.service`, a user service (`/usr/libexec/bugos-game-watch`, logic in
   `bugos_game_profiles.py`), turns game mode on when a game starts and off about 8 seconds after it ends. A game is
   what the launchers mark: SteamAppId/SteamGameId (not Steam's own runtimes and Proton) and Steam's
-  `app-steam-app<id>-<n>.scope`, Heroic's HEROIC_APP_NAME, Lutris' LUTRIS_GAME_UUID, umu-run's GAMEID, and every
-  client of gamemoded. It wakes on the user manager's UnitNew/UnitRemoved and gamemoded's GameRegistered, and
-  otherwise looks at `/proc` every 3 s while a launcher runs and every 30 s when not. Game mode you turned on yourself
-  is left alone; turning it off during a game keeps it off for that game. Decisions go to the journal
-  (`journalctl --user -u bugos-game-watch`).
+  `app-steam-app<id>-<n>.scope`, Heroic's HEROIC_APP_NAME, Lutris' LUTRIS_GAME_UUID, umu-run's GAMEID (for a Windows
+  game that BugOS starts itself: its folder in `~/Games`), and every client of gamemoded. One game is one entry, also
+  when BugOS added it to Steam, with the title from the launcher's own lists; only without one does it get the name of
+  its program, never that of a helper such as `legendary`. It wakes on the user manager's UnitNew/UnitRemoved and
+  gamemoded's GameRegistered, and otherwise looks at `/proc` every 3 s while a launcher runs and every 30 s when not.
+  Game mode you turned on yourself is left alone; turning it off during a game keeps it off for that game. Decisions
+  go to the journal (`journalctl --user -u bugos-game-watch`).
 - **Recent games** (beta): the last 8 games from `~/.config/bugos/game-profiles.json`, each with Options: Game mode
   Automatic (follows Turn on with games), Always on or Off, and HDR Default, On or Off (only with an HDR screen).
   HDR On or Off is applied through `bugos_display_hdr` (kscreen-doctor hdrAndWcg, as Display) when the game starts

@@ -840,6 +840,20 @@ def _read_vdf(path: Path) -> dict:
     return loads(data) if data else {"shortcuts": {}}
 
 
+def shortcut_name(appid: int) -> str:
+    """The name of a non-Steam shortcut, BugOS's or the user's own ('' when no account on this PC has it)."""
+    for steam in steam_installs():
+        for config in account_dirs(steam):
+            try:
+                names = [e.get("AppName") or e.get("appname") for e in entries(_read_vdf(config / "shortcuts.vdf"))
+                         if entry_appid(e) == appid]
+            except (OSError, VdfError):
+                continue
+            if names and names[0]:
+                return str(names[0])
+    return ""
+
+
 def _backup_once(path: Path) -> None:
     backup = path.with_name(path.name + ".bugos-backup")
     if path.exists() and not backup.exists():
