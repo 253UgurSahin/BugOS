@@ -364,12 +364,21 @@ class _Lezer:
     def __init__(self, pad: Path, wachtwoord: str | None):
         self.lib = libarchive()
         self.pad = pad
+        self.wachtwoord = wachtwoord
+        self.entry = ctypes.c_void_p()
+        self.raw = False
+        self.maybe_tar = True      # until the first item
+        self._open()
+
+    def _open(self) -> None:
+        pad, wachtwoord = self.pad, self.wachtwoord
         self.a = self.lib.archive_read_new()
         self.lib.archive_read_support_filter_all(self.a)
         if _is_los(pad):
             # Een los 'rapport.pdf.gz': alleen tar (een 'x.gz' kan een tar zijn) of het ene bestand zelf. Met alle
             # soorten aan zou libarchive gewone tekst ('hallo') voor een mtree-lijst kunnen aanzien.
-            self.lib.archive_read_support_format_tar(self.a)
+            if self.maybe_tar:
+                self.lib.archive_read_support_format_tar(self.a)
             self.lib.archive_read_support_format_raw(self.a)
         else:
             self.lib.archive_read_support_format_all(self.a)
@@ -381,8 +390,6 @@ class _Lezer:
             if not os.path.exists(pad):
                 raise Fout("kapot", "weg")
             raise Fout("onbekend", fout)
-        self.entry = ctypes.c_void_p()
-        self.raw = False
 
     def fout(self) -> str:
         f = self.lib.archive_error_string(self.a)
@@ -390,6 +397,12 @@ class _Lezer:
 
     def volgende(self) -> Item | None:
         r = self.lib.archive_read_next_header(self.a, ctypes.byref(self.entry))
+        first, self.maybe_tar = self.maybe_tar, False
+        if r == ARCHIVE_EOF and first and _is_los(self.pad):
+            # A file that begins with zeros, such as an image of a drive (B237): a tar would end there.
+            self.sluit()
+            self._open()
+            r = self.lib.archive_read_next_header(self.a, ctypes.byref(self.entry))
         if r == ARCHIVE_EOF:
             return None
         if r < ARCHIVE_WARN:
@@ -721,11 +734,20 @@ class _PyLos:
         pass
 
 
+def _holds_tar(pad: Path) -> bool:
+    """Is there a tar with something in it? (Zeros at the start are an empty one: B237.)"""
+    try:
+        with tarfile.open(pad) as tar:
+            return tar.next() is not None
+    except (OSError, EOFError, tarfile.TarError, lzma.LZMAError, zlib.error):
+        return False
+
+
 def _open(pad: Path, wachtwoord: str | None):
     if libarchive() is not None:
         return _SevenLezer(pad, wachtwoord) if seven_zip() and _locked_seven(pad) else _Lezer(pad, wachtwoord)
     if _is_los(pad) and any(str(pad).lower().endswith(e) for e in _PyLos.OPENERS) and os.path.isfile(pad) \
-            and not tarfile.is_tarfile(pad):
+            and not _holds_tar(pad):
         return _PyLos(pad)
     return _PyLezer(pad, wachtwoord)
 

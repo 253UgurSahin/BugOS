@@ -13,9 +13,11 @@ import base64
 import contextlib
 import ctypes
 import errno
+import gzip
 import importlib.machinery
 import importlib.util
 import io
+import lzma
 import os
 import resource
 import shutil
@@ -225,6 +227,10 @@ with tarfile.open(A / "release.tar.gz", "w:gz") as tf:
         ti = tarfile.TarInfo(naam)
         ti.type, ti.linkname = soort_, naar
         tf.addfile(ti)
+# B237: an image of a drive begins with zeros, and to a tar those are its end.
+IMAGE = b"\0" * 5000 + b"partition" + b"\0" * 5000
+(A / "stick.img.gz").write_bytes(gzip.compress(IMAGE))
+(A / "stick.img.xz").write_bytes(lzma.compress(IMAGE))
 # B088: a starter that calls itself Invoice.pdf. Executable, it would run its command at a double-click without a question; as
 # a file, a hard link or a link (to a file that comes later, or to one that is already there).
 STARTER = b"[Desktop Entry]\nType=Application\nName=Invoice.pdf\nIcon=application-pdf\nExec=touch /tmp/ran\n"
@@ -454,6 +460,15 @@ def nieuwe_map() -> Path:
     return Path(tempfile.mkdtemp(dir=TMP))
 
 
+def soort_fout(doe) -> str:
+    """Which up.Fout this gives ('' = none)."""
+    try:
+        doe()
+    except up.Fout as e_:
+        return e_.soort
+    return ""
+
+
 # ------------------------------------------------------------------------------------------------ namen
 klopt(up.stam("Foto's.tar.gz") == "Foto's" and up.stam("boek.zip") == "boek" and up.stam("rapport.pdf.gz") ==
       "rapport.pdf" and up.stam("LEESMIJ") == "LEESMIJ" and up.stam(".zip") == ".zip", "de naam zonder .zip/.tar.gz")
@@ -673,6 +688,10 @@ def logica(soort: str) -> None:
         klopt([i.naam for i in items] == ["rapport.txt"] and bestanden_in(d) == {"rapport.txt": inhoud}
               and doel.name == "rapport.txt", f"los {naam}: één bestand 'rapport.txt'")
     klopt([i.naam for i in up.lijst(A / "vermomd.gz")] == ["binnen/a.txt"], "een tar die .gz heet: toch een tar")
+    for naam in ("stick.img.gz", "stick.img.xz"):
+        d = nieuwe_map()
+        wat = soort_fout(lambda: (up.lijst(A / naam), up.uitpakken(A / naam, d))) or [p.name for p in d.iterdir() if p.read_bytes() == IMAGE]
+        klopt(wat == ["stick.img"], f"B237: {naam}: an image of a drive ({wat})")
 
     # Kapot of geen archief: een fout die je begrijpt.
     for naam, verwacht in (("half.zip", ("kapot",)), ("geen.zip", ("onbekend", "kapot")),
@@ -854,15 +873,6 @@ if HEEFT_7Z and up.libarchive() is not None:
     klopt(doel.name == "vak" and bestanden_in(doel) == {"fotos": "/", "fotos/een.txt": "een", "fotos/twee.txt": "twee",
                                                          "lees mij.txt": "lees"}, "7z uitpakken")
 
-
-
-def soort_fout(doe) -> str:
-    """Which up.Fout this gives ('' = none)."""
-    try:
-        doe()
-    except up.Fout as e_:
-        return e_.soort
-    return ""
 
 
 def locked_7z(who: str) -> None:
