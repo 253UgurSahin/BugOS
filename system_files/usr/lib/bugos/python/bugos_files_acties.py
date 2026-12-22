@@ -871,6 +871,7 @@ class Klus(QThread):
         self.skipped = 0       # skipped after a name clash (the user chose Skip)
         self.placed: list[tuple[Path, Path]] = []    # for Undo: (where it was, where it is now)
         self.trashed: list[tuple[Path, Path]] = []   # for Undo: what Replace put in the trash (file, info)
+        self._ours: dict[str, list[Path]] = {}       # what this job put in the folder, per name (see _is_ours)
         # Progress in bytes: only what is really copied (a move on the same drive is a rename, it takes no time).
         self.step = (0, max(1, len(bronnen)))   # (index, count) of the item being done now
         self.bytes_done = 0
@@ -916,14 +917,24 @@ class Klus(QThread):
             _COUNTER.on_bytes = None
             laat_los(vast)
 
+    def _is_ours(self, there: Path) -> bool:
+        """Did this same job put 'there' in place? Then a second file with that name, from another folder, may not
+        replace it: Replace was about the old one, and what was moved a moment ago would be lost. A USB stick sees
+        Tax.pdf and tax.pdf as one file, so the file itself counts, not how its name is written."""
+        return any(same_item(ours, there) for ours in self._ours.get(there.name.casefold(), ()))
+
     def _do_one(self, source: Path, stop) -> Path | None:
         """One source, the way the user chose for a name clash."""
-        if self.choices.get(source) == REPLACE:
-            return replace_one(source, self.doelmap, self.verplaats, self.achter, self.wegschrijven.emit, stop,
-                               self.placed, self.trashed)
-        target = kopieer_een(source, self.doelmap, self.verplaats, self.achter, self.wegschrijven.emit, stop=stop)
-        if target is not None and target != source:
-            self.placed.append((source, target))
+        # A folder onto a folder is merged, and merging keeps both of every name: that may go on.
+        if self.choices.get(source) == REPLACE and (is_real_dir(source) or not self._is_ours(self.doelmap / source.name)):
+            target = replace_one(source, self.doelmap, self.verplaats, self.achter, self.wegschrijven.emit, stop,
+                                 self.placed, self.trashed)
+        else:
+            target = kopieer_een(source, self.doelmap, self.verplaats, self.achter, self.wegschrijven.emit, stop=stop)
+            if target is not None and target != source:
+                self.placed.append((source, target))
+        if target is not None:
+            self._ours.setdefault(target.name.casefold(), []).append(target)
         return target
 
     def _kopieer_alles(self) -> None:

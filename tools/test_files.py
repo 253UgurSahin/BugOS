@@ -2588,6 +2588,27 @@ _ac_clash.naar_prullenbak = _real_ptb
 klopt((_w / "Dest" / "y.txt").read_text() == "new y" and (_w / "y.txt").exists()
       and not list((_w / "Dest").glob(".*bugos*")),
       "clash: Replace on a drive without a trash: the new one in place, nothing hidden left behind")
+# B091: two files with the same name from two folders (search results), and Replace for both: the second one replaced the
+# first one, which this same job had just put there. On a stick the first was gone for good. Now both are kept.
+_two: dict = {}
+for _where, _ptb in (("stick", _no_trash_here), ("computer", _real_ptb)):
+    _to = _w / f"To {_where}"
+    for _year in ("2025", "2026"):
+        (_w / _year).mkdir(exist_ok=True)
+        (_w / _year / "tax.pdf").write_text(_year)
+        (_w / _year / "Taxes").mkdir(exist_ok=True)
+        (_w / _year / "Taxes" / f"{_year}.txt").write_text(_year)
+    (_to / "Taxes").mkdir(parents=True)
+    (_to / "tax.pdf").write_text("old")
+    _ac_clash.naar_prullenbak = _ptb
+    venster.ask_clash = _answer(_REPL, True)
+    venster.send_to([_w / y / n for y in ("2025", "2026") for n in ("tax.pdf", "Taxes")], _to, True)
+    _wait_job()
+    _two[_where] = {str(p.relative_to(_to)): p.read_text() for p in sorted(_to.rglob("*")) if p.is_file()}
+_ac_clash.naar_prullenbak = _real_ptb
+klopt(all(v == {"Taxes/2025.txt": "2025", "Taxes/2026.txt": "2026", "tax (2).pdf": "2026", "tax.pdf": "2025"}
+          for v in _two.values()),
+      f"B091: Replace never replaces what the same job has just put there: both are kept, and folders are still merged ({_two})")
 # Merge a folder: what is not there goes in, a file with the same name is kept both, the source folder is gone.
 (_w / "Fotos" / "Diep").mkdir(parents=True)
 (_w / "Fotos" / "a.jpg").write_text("new a")
