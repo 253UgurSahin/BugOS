@@ -104,6 +104,9 @@ xdg-user-dirs
 # unsquashfs: bugos-appimage reads an AppImage's name and icon from its squashfs without running it.
 # Kinoite usually has it already; named here so a slimmer base can never drop it.
 squashfs-tools
+# 7z: Archives reads a 7z with a password through it (libarchive cannot open those).
+# Kinoite usually has it already; named here so a slimmer base can never drop it.
+7zip
 # Quarantine's activity log (bugos-quarantaine): strace shows what an app tries and what the box blocked.
 strace
 python3-pyside6

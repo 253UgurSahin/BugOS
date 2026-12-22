@@ -8,6 +8,7 @@
 Lezen gaat met libarchive (in de basis van Fedora: Ark, rpm-ostree en flatpak gebruiken het ook), via ctypes. Is die
 er niet, dan kan Python zelf nog zip en tar (BUGOS_GEEN_LIBARCHIVE=1 zet dat aan voor de tests).
 Writing a 7z or a zip with a password also goes through libarchive; zip, tar.gz and tar.xz Python can do on its own.
+A 7z with a password libarchive cannot read: 7-Zip itself (7z) does that.
 """
 from __future__ import annotations
 
@@ -18,8 +19,11 @@ import errno
 import gzip
 import lzma
 import os
+import re
+import select
 import shutil
 import stat
+import subprocess
 import tarfile
 import tempfile
 import time
@@ -41,7 +45,7 @@ BLOK = 256 * 1024
 
 class Fout(Exception):
     """soort: 'wachtwoord' (nodig of fout), 'kapot', 'ruimte', 'onbekend' (geen archief), 'stop' (je stopte),
-    'schrijven' (de map kan niet beschreven worden)."""
+    'schrijven' (de map kan niet beschreven worden), 'slot' (BugOS cannot open it, not even with the right password)."""
 
     def __init__(self, soort: str, detail: str = ""):
         super().__init__(f"{soort}: {detail}")
@@ -52,6 +56,8 @@ class Fout(Exception):
         naam = f"'{naam}'" if naam else t("Het archief", "The archive")
         return {
             "wachtwoord": t(f"{naam} is beveiligd met een wachtwoord.", f"{naam} is protected with a password."),
+            "slot": t("{name} heeft een wachtwoord. Dit soort archief kan BugOS met een wachtwoord niet openen.",
+                      "{name} has a password. BugOS can't open this type of archive with a password.").format(name=naam),
             "kapot": t(f"{naam} is kapot of niet helemaal gedownload. Download het nog eens.",
                        f"{naam} is damaged or not fully downloaded. Download it again."),
             "ruimte": t("Er is niet genoeg ruimte op de schijf. Maak ruimte vrij, of kies een andere plek.",
@@ -332,7 +338,7 @@ class _Lezer:
         if r < ARCHIVE_WARN:
             fout = self.fout()
             if "passphrase" in fout.lower() or "encrypt" in fout.lower():
-                raise Fout("wachtwoord", fout)
+                raise Fout("wachtwoord" if can_unlock(self.pad) else "slot", fout)
             raise Fout("kapot" if r != ARCHIVE_FATAL or self.lib.archive_format(self.a) else "onbekend", fout)
         e = self.entry
         lib = self.lib
@@ -366,7 +372,7 @@ class _Lezer:
             if n < 0:
                 fout = self.fout()
                 if item.versleuteld or "passphrase" in fout.lower() or "decrypt" in fout.lower():
-                    raise Fout("wachtwoord", fout)
+                    raise Fout("wachtwoord" if can_unlock(self.pad) else "slot", fout)
                 raise Fout("kapot", fout)
             yield buf.raw[:n]
 
@@ -377,6 +383,150 @@ class _Lezer:
         if self.a:
             self.lib.archive_read_free(self.a)
             self.a = None
+
+
+# ===================================================================================================== 7-Zip
+
+SEVEN_MAGIC = b"7z\xbc\xaf\x27\x1c"
+
+
+def seven_zip() -> str | None:
+    """7-Zip's own program. It is only needed for a 7z with a password: libarchive cannot open that."""
+    return shutil.which("7z")
+
+
+def _is_seven(pad: Path) -> bool:
+    try:
+        with open(pad, "rb") as f:
+            return f.read(len(SEVEN_MAGIC)) == SEVEN_MAGIC
+    except OSError:
+        return False
+
+
+def can_unlock(pad: Path) -> bool:
+    """Can this archive be opened by somebody who knows its password?"""
+    return not _is_seven(pad) or seven_zip() is not None
+
+
+def _locked_seven(pad: Path) -> bool:
+    """A 7z with a password on its files, or on their names too."""
+    if not _is_seven(pad):
+        return False
+    lezer = _Lezer(pad, None)
+    try:
+        while (it := lezer.volgende()) is not None:
+            if it.versleuteld:
+                return True
+    except Fout as e:
+        return e.soort in ("wachtwoord", "slot")
+    finally:
+        lezer.sluit()
+    return False
+
+
+class _SevenLezer:
+    """A 7z with a password, read by 7-Zip. It gives a list with the size and checksum of every file, and then writes
+    all files after each other to a pipe. Here they are cut apart again, so uitpakken() still decides on the names and
+    the places. The password goes in through a pipe too: on the command line every program could read it."""
+
+    ENV = {"LC_ALL": "C.UTF-8"}
+
+    def __init__(self, pad: Path, wachtwoord: str | None):
+        self.pad = os.path.abspath(pad)
+        self.wachtwoord = f"{wachtwoord or ''}\n".encode()
+        self.raw = False
+        self.proc: subprocess.Popen | None = None
+        self.voorbij = 0          # bytes of files that were passed over: still to be read from the pipe
+        self.i = -1
+        try:
+            r = subprocess.run(self._cmd("l", "-slt", "-ba"), input=self.wachtwoord, capture_output=True, check=False,
+                               env={**os.environ, **self.ENV}, start_new_session=True)
+        except OSError as e:
+            raise Fout("onbekend", str(e)) from None
+        lijst_ = r.stdout.decode("utf-8", "replace")
+        if r.returncode not in (0, 1) or "Path = " not in lijst_:      # 1 is a warning
+            raise Fout("wachtwoord" if not wachtwoord or b"Wrong password" in r.stderr else "kapot",
+                       r.stderr.decode("utf-8", "replace").strip())
+        # It asked for the password before the first name, and gave the names: then the password is right.
+        self.goed = "Enter password" in lijst_.partition("Path = ")[0]
+        self.lijst: list[tuple[Item, int, bool]] = []      # with the checksum, and whether it is a normal file or a folder
+        velden: list[dict[str, str]] = []
+        for regel in lijst_.split("\n"):
+            sleutel, is_, waarde = regel.partition(" = ")
+            if is_ and sleutel == "Path":
+                velden.append({})
+            if is_ and velden:
+                velden[-1].setdefault(sleutel, waarde.rstrip("\r"))
+        for v in velden:
+            rechten = v.get("Attributes", "").split()
+            unix = next((r_ for r_ in rechten if re.fullmatch(r"[a-z-][rwxsStT-]{9}", r_)), "")
+            is_map = unix.startswith("d") if unix else "D" in "".join(rechten[:1])
+            try:
+                tijd = time.mktime(time.strptime(v.get("Modified", "")[:19], "%Y-%m-%d %H:%M:%S"))
+            except (ValueError, OverflowError):
+                tijd = None
+            grootte, crc = v.get("Size", ""), v.get("CRC", "")
+            self.lijst.append((
+                Item(naam=v["Path"].rstrip("/"), map=is_map, grootte=int(grootte) if grootte.isdecimal() else 0, tijd=tijd,
+                     versleuteld=v.get("Encrypted") == "+", uitvoerbaar="x" in unix[1:] and not is_map),
+                int(crc, 16) if re.fullmatch(r"[0-9A-F]{8}", crc) else -1, unix[:1] in ("", "-", "d")))
+
+    def _cmd(self, *wat: str) -> list[str]:
+        # -spd: a '*' in the file name is a letter. -scc: the list and the password are UTF-8.
+        return [seven_zip() or "7z", *wat, "-bd", "-spd", "-sccUTF-8", "--", self.pad]
+
+    def volgende(self) -> Item | None:
+        self.i += 1
+        return self.lijst[self.i][0] if self.i < len(self.lijst) else None
+
+    def soort_ok(self) -> bool:
+        return self.lijst[self.i][2]
+
+    def _fout(self, item: Item) -> Fout:
+        return Fout("wachtwoord" if item.versleuteld and not self.goed else "kapot", f"7z: {item.naam}")
+
+    def _uit_pijp(self, item: Item, n: int) -> bytes:
+        """The next bytes, at most n. b'' = nothing yet: then Stop can do its work first."""
+        wacht = select.poll()
+        wacht.register(self.proc.stdout, select.POLLIN)
+        if not wacht.poll(200):
+            return b""
+        blok = os.read(self.proc.stdout.fileno(), min(BLOK, n))
+        if not blok:
+            raise self._fout(item)      # the pipe is closed before everything came out
+        return blok
+
+    def lees_blokken(self, item: Item):
+        if self.proc is None:
+            self.proc = subprocess.Popen(self._cmd("x", "-so"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
+                                         stderr=subprocess.DEVNULL, env={**os.environ, **self.ENV}, start_new_session=True)
+            try:
+                self.proc.stdin.write(self.wachtwoord)
+                self.proc.stdin.close()
+            except OSError:
+                pass       # it stopped already: then nothing comes out of the pipe either
+        while self.voorbij:
+            self.voorbij -= len(self._uit_pijp(item, self.voorbij))
+            yield b""
+        nog, crc = item.grootte, 0
+        while nog:
+            blok = self._uit_pijp(item, nog)
+            nog -= len(blok)
+            crc = zlib.crc32(blok, crc)
+            yield blok
+        if item.grootte and crc != self.lijst[self.i][1]:
+            raise self._fout(item)
+        self.goed = self.goed or (item.versleuteld and item.grootte > 0)
+
+    def sla_over(self) -> None:
+        self.voorbij += self.lijst[self.i][0].grootte
+
+    def sluit(self) -> None:
+        if self.proc is not None:
+            self.proc.kill()
+            self.proc.stdout.close()
+            self.proc.wait()
+            self.proc = None
 
 
 # ===================================================================================================== Python (reserve)
@@ -514,7 +664,7 @@ class _PyLos:
 
 def _open(pad: Path, wachtwoord: str | None):
     if libarchive() is not None:
-        return _Lezer(pad, wachtwoord)
+        return _SevenLezer(pad, wachtwoord) if seven_zip() and _locked_seven(pad) else _Lezer(pad, wachtwoord)
     if _is_los(pad) and any(str(pad).lower().endswith(e) for e in _PyLos.OPENERS) and os.path.isfile(pad) \
             and not tarfile.is_tarfile(pad):
         return _PyLos(pad)

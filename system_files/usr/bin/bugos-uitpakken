@@ -941,6 +941,9 @@ class Uitpakken(QWidget):
         nodig = [i for i in self.items if i.versleuteld and (namen is None or up._gekozen(i.naam, set(namen)))]
         if not nodig:
             return True
+        if not up.can_unlock(self.archief):       # no question that has no right answer
+            self.melding(up.Fout("slot").uitleg(self.archief.name), "fout", blijf=True)
+            return False
         ww = self.vraag_wachtwoord(False)
         if ww is None:
             return False

@@ -9,6 +9,7 @@ Alles twee keer: met libarchive (zoals op BugOS) en met alleen Python (BUGOS_GEE
 """
 from __future__ import annotations
 
+import base64
 import ctypes
 import errno
 import importlib.machinery
@@ -247,6 +248,54 @@ def maak_7z(pad: Path) -> bool:
 
 
 HEEFT_7Z = maak_7z(A / "vak.7z")
+
+# B081: two 7z files with a password ('geheim'), made with 7-Zip: 'boek' with four files in it. In the second one the names are
+# protected too.
+(A / "secret.7z").write_bytes(base64.b64decode(
+    "N3q8ryccAATpFpS96QAAAAAAAAAiAAAAAAAAAMIkl3GjwSsTkP9F2b/T9xmzrS7QGawnqWQJ4/3x+Mho+/n344kTKR4Qyu2nCOCGnBxOwi4AAIEz"
+    "B64P0QDUPKCKabDjxAD69FhUvgEjbQXIqtrLqUgRoe+jrkTP3uBoKzfYJXbhoqLOh+dotkXrRyy1S55W1rKHdzYBY5mWY0OBbcl1LmfR8lJErWq/"
+    "DzUyf/MqMDeWRT5bPQnoDyQ88Utvd+ALH+qkK/lPbEIBKqBUDDGGF/aPkuKcwtVhsBw36HFT4df2r3X8IVZDR0y1y3nKCkSmhUU8q2GC2ZJx0OJ7"
+    "OulO8Y2Zd5sZqe4AABcGMAEJgLkABwsBAAEjAwEBBV0AEAAADIFWCgHtDQwqAAA="))
+(A / "secret-names.7z").write_bytes(base64.b64decode(
+    "N3q8ryccAAQ/lcqh8AAAAAAAAAA+AAAAAAAAAPO62V91UKB25mcuY0DwhlEscRTM+OSS4lK/DDR4jKm9EOHGrfbTEkmYFY6PCBXUKzBpNNELEVQX"
+    "/4BmwKkNHvMC6R9prgPnlEd7a/zR2kEv7aVutS2RkXbpTHjMHYQnqv7q0M+OI+CT6L14tZryKs2KoVQlhySy66RTH2pRg342iZmJLshj2pKHw0Rs"
+    "E3LqLLnVYloLRj6BDT36GjKP5AFwsoA08d0M1ZQ8hy/y+ba7sYOCSe0G1yfUuGDgGjwojIJkWZJaPfBLe2o2c+EEtuPTslYqL04zHKK7mWOEe5o2"
+    "JB/uWl/A2T63cv+WSVPD6+jlWQEXBjABCYDAAAcLAQACJAbxBwESUw8MYr6wA70D0E7zGnQGTZoDIwMBAQVdABAAAAEADIC4gVYKAfKToMQAAA=="))
+BOEK_7Z = {"boek": "/", "boek/a.txt": "hallo\n", "boek/hoofdstuk": "/", "boek/hoofdstuk/b.txt": "tweede\n", "boek/leeg.txt": "",
+           "boek/script.sh": "#!/bin/sh\necho hoi\n"}
+# A stand-in for the 7z program, for a computer without it: its answers for these two files, as 7-Zip 26.06 gave them. With a wrong
+# password it writes as many bytes, but nonsense (as the real one does with files that were stored without compression).
+SEVEN = TMP / "seven"
+SEVEN.mkdir()
+(SEVEN / "7z").write_text(f"""#!{sys.executable}
+import sys, time
+open({str(SEVEN / "log")!r}, "a").write(repr(sys.argv) + "\\n")
+name = sys.argv[-1]
+right = sys.stdin.readline() == "geheim\\n"
+if sys.argv[1] == "l":
+    if "names" in name:
+        print("\\nEnter password (will not be echoed):")
+        if not right:
+            sys.stderr.write("ERROR: Cannot open encrypted archive. Wrong password?")
+            sys.exit(2)
+    for path, size, attributes, crc in (("boek", 0, "D drwxr-xr-x", ""), ("boek/hoofdstuk", 0, "D drwxr-xr-x", ""),
+                                        ("boek/leeg.txt", 0, "A -rw-r--r--", ""), ("boek/a.txt", 6, "A -rw-r--r--", "C3BA96E0"),
+                                        ("boek/hoofdstuk/b.txt", 7, "A -rw-r--r--", "79C7FC33"),
+                                        ("boek/script.sh", 19, "A -rwxr-xr-x", "D3B2A526")):
+        print(f"Path = {{path}}\\nSize = {{size}}\\nPacked Size = 0\\nModified = 2026-01-02 03:04:05.0000000\\nAttributes = "
+              f"{{attributes}}\\nCRC = {{crc}}\\nEncrypted = {{'+' if size else '-'}}\\nMethod = \\nBlock = \\n")
+    sys.exit(0)
+data = b"hallo\\ntweede\\n#!/bin/sh\\necho hoi\\n"
+if "damaged" in name:
+    data = data[:8] + b"?" + data[9:]
+if "slow" in name:
+    sys.stdout.buffer.write(data[:6])
+    sys.stdout.buffer.flush()
+    time.sleep(60)
+sys.stdout.buffer.write(data if right else b"?" * len(data))
+sys.exit(0 if right else 2)
+""")
+(SEVEN / "7z").chmod(0o755)
 
 
 def bestanden_in(d: Path) -> dict[str, str]:
@@ -536,6 +585,68 @@ if HEEFT_7Z and up.libarchive() is not None:
     up.uitpakken(A / "vak.7z", doel, strip=strip)
     klopt(doel.name == "vak" and bestanden_in(doel) == {"fotos": "/", "fotos/een.txt": "een", "fotos/twee.txt": "twee",
                                                          "lees mij.txt": "lees"}, "7z uitpakken")
+
+
+
+def soort_fout(doe) -> str:
+    """Which up.Fout this gives ('' = none)."""
+    try:
+        doe()
+    except up.Fout as e_:
+        return e_.soort
+    return ""
+
+
+def locked_7z(who: str) -> None:
+    """B081: libarchive cannot open a 7z with a password. 7-Zip itself does it, with the password through a pipe."""
+    for name in ("secret.7z", "secret-names.7z"):
+        hidden = "names" in name
+        if hidden:
+            klopt([soort_fout(lambda ww_=ww_: up.lijst(A / name, ww_)) for ww_ in (None, "fout")] == ["wachtwoord"] * 2,
+                  f"{who}, {name}: without the right password not even the names")
+        items_ = up.lijst(A / name, "geheim" if hidden else None)
+        klopt({i.naam for i in items_} == set(BOEK_7Z) and up.heeft_wachtwoord(items_)
+              and up.totale_grootte(items_) == 32 and all(i.tijd for i in items_), f"{who}, {name}: the list ({items_})")
+        d_ = nieuwe_map()
+        klopt([soort_fout(lambda ww_=ww_: up.uitpakken(A / name, d_, ww_)) for ww_ in (None, "fout")] == ["wachtwoord"] * 2
+              and not [p_ for p_ in d_.rglob("*") if p_.is_file() and p_.stat().st_size],
+              f"{who}, {name}: a wrong password is a wrong password, and leaves no nonsense behind ({bestanden_in(d_)})")
+        steps: list[int] = []
+        d_ = nieuwe_map()
+        r_ = up.uitpakken(A / name, d_, "geheim", voortgang=lambda n_, _naam: steps.append(n_))
+        klopt(bestanden_in(d_) == BOEK_7Z and r_.bestanden == 4 and not r_.overgeslagen,
+              f"{who}, {name}: extracted with the right one ({bestanden_in(d_)})")
+        klopt(os.access(d_ / "boek/script.sh", os.X_OK) and not (d_ / "boek/a.txt").stat().st_mode & 0o111
+              and sorted(set(steps) - {0}) == [6, 13, 32],
+              f"{who}, {name}: a script stays a program, and the progress counts ({steps})")
+        d_ = nieuwe_map()
+        up.uitpakken(A / name, d_, "geheim", kies={"boek/hoofdstuk/b.txt"}, plat=True)
+        klopt(bestanden_in(d_) == {"b.txt": "tweede\n"}, f"{who}, {name}: one file out of it")
+
+
+if up.libarchive() is not None:
+    klopt(up.seven_zip() is None or shutil.which("7z") is not None, "7-Zip: only when it is there")
+    if shutil.which("7z"):
+        locked_7z("7-Zip")
+    echt_pad = os.environ["PATH"]
+    os.environ["PATH"] = f"{SEVEN}:{echt_pad}"
+    locked_7z("stand-in")
+    log = (SEVEN / "log").read_text()
+    klopt("secret.7z" in log and "geheim" not in log and "fout" not in log, "the password is never on the command line")
+    shutil.copy(A / "secret.7z", A / "damaged.7z")
+    klopt(soort_fout(lambda: up.uitpakken(A / "damaged.7z", nieuwe_map(), "geheim")) == "kapot",
+          "a damaged file after a good one: damaged, not 'wrong password'")
+    shutil.copy(A / "secret.7z", A / "slow.7z")
+    begin = time.monotonic()
+    klopt(soort_fout(lambda: up.uitpakken(A / "slow.7z", nieuwe_map(), "geheim", stop=lambda: time.monotonic() - begin > 0.5))
+          == "stop" and time.monotonic() - begin < 20, "Stop while 7-Zip is busy: it stops at once")
+    os.environ["PATH"] = echt_pad
+    # Without 7-Zip: say that this cannot be opened, and never that the password is wrong.
+    echte_seven, up.seven_zip = up.seven_zip, lambda: None
+    klopt(soort_fout(lambda: up.uitpakken(A / "secret.7z", nieuwe_map(), "geheim")) == "slot"
+          and soort_fout(lambda: up.lijst(A / "secret-names.7z", "geheim")) == "slot" and not up.can_unlock(A / "secret.7z")
+          and up.can_unlock(A / "boek.zip"), "no 7-Zip: not a wrong password, but a kind that cannot be opened")
+    up.seven_zip = echte_seven
 
 os.environ["BUGOS_GEEN_LIBARCHIVE"] = "1"
 up._LIB = False
@@ -846,6 +957,38 @@ if HEEFT_ZIP:
     w.k_alles.click()
     w.wacht_op_klus()
     klopt(set(W.iterdir()) == voor and w.stapel.currentWidget() is w.lijst_rand, "wachtwoord geannuleerd: niets gemaakt")
+
+# B081: a 7z with a password. The right one works; and without 7-Zip there is no question that has no right answer.
+if up.libarchive() is not None:
+    for name in ("secret.7z", "secret-names.7z"):
+        shutil.copy(A / name, W / name)
+        hidden = "names" in name
+        os.environ["PATH"] = f"{SEVEN}:{echt_pad}"
+        vragen.clear()
+        antwoorden[:] = ["fout", "geheim"]
+        w.open_pad(str(W / name))
+        klopt(wacht(lambda: w.klus is None and w.stapel.currentWidget() is w.lijst_rand) and len(vragen) == (2 if hidden else 0),
+              f"{name}: open ({vragen})")
+        voor = set(W.iterdir())
+        w.k_alles.click()
+        wacht(lambda: w.klus is None and "Klaar" in w.banner.tekst.text(), 5000)
+        nieuw = [m_ for m_ in set(W.iterdir()) - voor if m_.is_dir()]
+        klopt(len(nieuw) == 1 and (nieuw[0] / "hoofdstuk/b.txt").read_text() == "tweede\n" and len(vragen) == 2
+              and "klopt niet" in vragen[1], f"{name}: a wrong password, then the right one ({nieuw}, {vragen})")
+        os.environ["PATH"] = echt_pad
+        echte_seven, up.seven_zip = up.seven_zip, lambda: None
+        vragen.clear()
+        antwoorden[:] = ["geheim"] * 5
+        voor = set(W.iterdir())
+        w.open_pad(str(W / name))
+        wacht(lambda: w.klus is None, 3000)
+        w.k_alles.click()
+        w.wacht_op_klus()
+        klopt(not vragen and set(W.iterdir()) == voor and w.banner.tekst.text() ==
+              f"'{name}' heeft een wachtwoord. Dit soort archief kan BugOS met een wachtwoord niet openen.",
+              f"{name} without 7-Zip: no question, but why it does not open ({vragen}, {w.banner.tekst.text()!r})")
+        up.seven_zip = echte_seven
+        antwoorden.clear()
 
 # Gevaarlijk archief: een waarschuwing, en alleen het veilige deel.
 shutil.copy(A / "kwaad.zip", W / "kwaad.zip")

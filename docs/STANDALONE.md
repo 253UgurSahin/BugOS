@@ -414,7 +414,8 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   bestanden. **Alles uitpakken** zet alles in een nieuwe map naast het archief (geen `boek/boek` als alles al in één
   map zit) en laat die map in Bestanden zien. Een deel kiezen en uitpakken, een bestand openen met een dubbelklik, of
   bestanden naar buiten slepen. Wachtwoord (vraagt opnieuw als het fout is), stoppen (niets half achtergelaten). Leest
-  met libarchive (via ctypes; zit in de basis van Fedora), met Python zelf als reserve voor zip en tar. Veilig: namen
+  met libarchive (via ctypes; zit in de basis van Fedora), met Python zelf als reserve voor zip en tar. A 7z with a
+  password is read by 7-Zip itself (`7z`, the password through a pipe). Veilig: namen
   met `../` of `/etc/...`, links naar buiten en apparaten worden overgeslagen (zip slip). Bestanden heeft in het menu
   van de rechtermuisknop **Alles uitpakken** (op een archief) en **Inpakken als zip** (op alles). It also makes 7z
   and tar archives, so Ark is no longer installed or in the Store.

@@ -49,6 +49,7 @@ Classes:
 | Notifications, drive notifier, Wi-Fi agent | python3-dbus, PyGObject | `python3-dbus`, `python3-gobject-base` | b |
 | Password window (`bugos-wachtwoord --zelftest`) | Polkit typelibs | `polkit-libs`, `python3-gobject-base` | b |
 | PDF reader | pypdf, poppler | `python3-pypdf`, `poppler-utils` | b |
+| Archives (a 7z with a password) | 7-Zip | `7zip` | b |
 | Thumbnails in Files | ffmpegthumbnailer, KDE image plugins | `ffmpegthumbnailer`, `kf6-kimageformats` | b |
 | `notify-send` (fallback paths) | libnotify | `libnotify` | b |
 | Phone Link, Nearby sharing (`bugos-phone-link.service`) | KDE Connect daemon, SFTP mounts | `kdeconnectd`, `kde-connect`, `fuse-sshfs` | b |
