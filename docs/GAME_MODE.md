@@ -162,7 +162,7 @@ in `bugos_game_settings.py`):
   HDR On or Off is applied through `bugos_display_hdr` (kscreen-doctor hdrAndWcg, as Display) when the game starts
   and put back when it ends, unless you changed HDR yourself meanwhile; not in Console mode, where gamescope decides.
   What the service changed is in `~/.config/bugos/game-session.json`, so it is put back after a crash or at the next
-  sign-in.
+  sign-in, and a monitor that is off when the game ends (known by KWin's own name for it) once it is connected again.
 - **Performance overlay** (Off, FPS, Basic, Detailed, Custom), **Position** and **Keyboard shortcut**: see
   [Performance overlay](#performance-overlay).
 - **While you play**: what game mode holds off. With game mode on, it also lists what waits right now, read from

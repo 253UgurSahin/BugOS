@@ -477,8 +477,8 @@ def display_name(game: Game, roots: list[Path] | None = None, known: str = "") -
 
 def hdr_switch(want_on: bool, hdr_mod=None) -> tuple[dict[str, bool] | None, str]:
     """Turn HDR on or off on every screen that can do HDR and is on, through the same backend as Settings > Display
-    (bugos_display_hdr: kscreen-doctor, HDR together with wide colour gamut). ({screen: how it was} for the screens we
-    changed, or None when it failed; a reason for the journal)."""
+    (bugos_display_hdr: kscreen-doctor, HDR together with wide colour gamut). ({monitor: how it was} for the ones we
+    changed, by KWin's own name for the monitor or else its connector, or None when it failed; a reason for the journal)."""
     if hdr_mod is None:
         import bugos_display_hdr as hdr_mod
     screens = hdr_mod.read()
@@ -493,34 +493,56 @@ def hdr_switch(want_on: bool, hdr_mod=None) -> tuple[dict[str, bool] | None, str
     result = hdr_mod.apply([hdr_mod.hdr_step(s.name, want_on) for s in change])
     if not result.ok:
         return None, f"kscreen-doctor: {result.reason}"
-    return {s.name: s.hdr_on for s in change}, "switched " + ", ".join(s.name for s in change)
+    monitors = _monitors()
+    return {monitors.get(s.name, s.name): s.hdr_on for s in change}, "switched " + ", ".join(s.name for s in change)
 
 
-def hdr_restore(before: dict[str, bool], set_to: bool, hdr_mod=None) -> str:
-    """Put the screens back as they were before a game, unless someone changed them meanwhile (then it stays)."""
+def _monitors() -> dict[str, str]:
+    """{connector: KWin's own name for the monitor on it}, as far as it gives one."""
+    import bugos_display_revert
+    return dict(line.split(".")[1:] for line in bugos_display_revert.monitor_lines())
+
+
+def _plugged_in() -> set[str]:
+    """The connectors with a monitor, by the kernel: nothing has to be started for it."""
+    import bugos_display_revert
+    return bugos_display_revert._connected()
+
+
+def hdr_restore(before: dict[str, bool], hdr_mod=None) -> tuple[dict[str, bool], str]:
+    """Put the monitors back as they were before a game (as hdr_switch gave them). (The ones that could not go back now,
+    such as a television that is off; a line for the journal)."""
     if not before:
-        return "nothing to restore"
+        return {}, "nothing to restore"
     if hdr_mod is None:
         import bugos_display_hdr as hdr_mod
     screens = hdr_mod.read()
     if screens is None:
-        return "kscreen-doctor did not answer"
-    steps, kept = [], []
-    for name, was in before.items():
-        s = screens.get(name)
-        if s is None or not s.hdr_capable:
-            continue
-        if s.hdr_on != set_to:
-            kept.append(name)     # changed by hand while the game ran: that wins
-        elif s.hdr_on != was:
-            steps.append(hdr_mod.hdr_step(name, was))
-    if not steps:
-        return "nothing to restore" + (f" ({', '.join(kept)} changed meanwhile)" if kept else "")
+        return before, "kscreen-doctor did not answer"
+    connector = {monitor: name for name, monitor in _monitors().items()}
+    steps, changed, left = [], [], {}
+    for monitor, was in before.items():
+        s = screens.get(connector.get(monitor, monitor))
+        if s is None:
+            left[monitor] = was
+        elif s.hdr_capable and s.hdr_on == was:
+            changed.append(s.name)     # by hand, while the game ran
+        elif s.hdr_capable:
+            steps.append(hdr_mod.hdr_step(s.name, was))
     result = hdr_mod.apply(steps)
-    return ("restored " if result.ok else f"restore failed ({result.reason}) ") + " ".join(steps)
+    if not result.ok:
+        return before, f"restore failed ({result.reason}) {' '.join(steps)}"
+    return left, (f"restored {' '.join(steps)}" if steps else "nothing to restore") + \
+        (f" ({', '.join(changed)} changed meanwhile)" if changed else "") + \
+        (f" ({', '.join(left)} not there: once it is back)" if left else "")
 
 
 # ------------------------------------------------------------------------------------------- the decisions ---
+
+# Seconds until a monitor that could not be put back is tried again: longer and longer, a television can stay off for days.
+# As soon as something is plugged in or out it starts again.
+HDR_FIRST, HDR_LAST = 30.0, 600.0
+
 
 class Engine:
     """What the watcher does when games come and go. Everything it touches is injected, so the tests can run it.
@@ -529,6 +551,7 @@ class Engine:
     yours and stays yours). When the last game that wants it ends, the watcher turns off what it turned on. Turned
     off by hand while a game runs: it stays off for that game.
     HDR: a game with its own HDR setting (On or Off) switches the screens when it starts; when it ends they go back.
+    A screen that is off by then goes back once it is there again, also after the next sign-in.
     """
 
     def __init__(self, game_mode_on, set_game_mode, hdr_switch_fn=hdr_switch, hdr_restore_fn=hdr_restore,
@@ -552,8 +575,10 @@ class Engine:
         s = self.read_session()
         self.ours: str | None = s.get("game_mode_by")        # the game that turned game mode on
         self.hdr_by: str | None = s.get("hdr_by")             # the game whose HDR setting holds the screens
-        self.hdr_set: bool = bool(s.get("hdr_set"))
         self.hdr_before: dict[str, bool] = s.get("hdr_before") or {}
+        self.hdr_pause, self.hdr_next = HDR_FIRST, 0.0       # the next try to put them back, when that did not work
+        self.hdr_plugs: set[str] | None = None
+        self.hdr_said = ""
 
     # -- the session file: what we changed, for a restart of the watcher ---------------------------------------
     def read_session(self) -> dict:
@@ -568,8 +593,7 @@ class Engine:
         return data
 
     def write_session(self) -> None:
-        data = {"game_mode_by": self.ours, "hdr_by": self.hdr_by, "hdr_set": self.hdr_set,
-                "hdr_before": self.hdr_before}
+        data = {"game_mode_by": self.ours, "hdr_by": self.hdr_by, "hdr_before": self.hdr_before}
         try:
             if not self.ours and not self.hdr_by:
                 self.session.unlink(missing_ok=True)
@@ -631,12 +655,15 @@ class Engine:
                 del self.running[key]
                 self.missing_since.pop(key, None)
                 self.ended(key)
-        # Left over from a previous watcher, for a game that no longer runs.
+        # Left over from a previous watcher, or from a screen that was off, for a game that no longer runs.
         if self.ours and self.ours not in self.running and not self.missing_since.get(self.ours):
             self.ended(self.ours, leftover=True)
         if self.hdr_by and self.hdr_by not in self.running and self.hdr_by != self.ours \
                 and not self.missing_since.get(self.hdr_by):
-            self.end_hdr(self.hdr_by)
+            if _plugged_in() != self.hdr_plugs:
+                self.end_hdr(self.hdr_by)
+            elif now >= self.hdr_next:
+                self.end_hdr(self.hdr_by, min(self.hdr_pause * 2, HDR_LAST))
 
     def check_user(self) -> None:
         """Game mode turned off by hand while our game runs: that is the user's choice for this game now."""
@@ -682,17 +709,16 @@ class Engine:
         if not self.hdr_allowed():
             log(f"{self.name(key)}: HDR {choice} not applied (not a desktop session with KWin)")
             return
-        if self.hdr_by and self.hdr_by != key:
+        if self.hdr_by and self.hdr_by != key and self.hdr_by in self.running:
             log(f"{self.name(key)}: HDR {choice} not applied: {self.name(self.hdr_by)} set HDR first")
             return
         want = choice == "on"
         before, reason = self.hdr_switch_fn(want)
         log(f"{self.name(key)}: HDR {choice}: {reason}")
-        if before is None or (not before and not (self.hdr_by == key and self.hdr_before)):
-            return      # failed, or nothing changed (and nothing of ours from before a restart to keep)
+        if before is None or (not before and not self.hdr_before):
+            return      # failed, or nothing changed (and nothing of ours, from before a restart or another game, to keep)
         self.hdr_by = key
-        self.hdr_set = want
-        self.hdr_before = {**before, **{k: v for k, v in self.hdr_before.items() if k not in before}}
+        self.hdr_before = {**before, **self.hdr_before}
         self.write_session()
 
     def ended(self, key: str, leftover: bool = False) -> None:
@@ -717,10 +743,15 @@ class Engine:
         if not self.running:
             self.declined.clear()
 
-    def end_hdr(self, key: str) -> None:
-        log(f"{self.name(key)}: HDR back as before: {self.hdr_restore_fn(self.hdr_before, self.hdr_set)}")
-        self.hdr_by = None
-        self.hdr_before = {}
+    def end_hdr(self, key: str, pause: float = HDR_FIRST) -> None:
+        """The screens go back as they were. What cannot now stays in the session file, and update() tries it again."""
+        left, said = self.hdr_restore_fn(self.hdr_before) if self.hdr_allowed() else \
+            (self.hdr_before, "not a desktop session with KWin")
+        if said != self.hdr_said:
+            log(f"{self.name(key)}: HDR back as before: {said}")
+        self.hdr_said = said if left else ""
+        self.hdr_by, self.hdr_before = key if left else None, left
+        self.hdr_plugs, self.hdr_pause, self.hdr_next = _plugged_in(), pause, self.clock() + pause
         self.write_session()
 
     def profiles_changed(self) -> None:
@@ -746,8 +777,7 @@ class Engine:
             if choice["hdr"] != was["hdr"]:
                 if self.hdr_by == key:
                     self.end_hdr(key)
-                if not self.hdr_by:
-                    self.apply_hdr(key, choice["hdr"])
+                self.apply_hdr(key, choice["hdr"])
 
     def stop(self) -> None:
         """The watcher stops (sign-out): put the screens back; game mode is put back by the next start."""

@@ -39,6 +39,7 @@ os.environ.update(HOME=str(TMP / "home"), XDG_CONFIG_HOME=str(TMP / "home" / ".c
                   XDG_STATE_HOME=str(TMP / "home" / ".local" / "state"),
                   BUGOS_DISPLAY_LOG=str(TMP / "display.log"))
 
+import bugos_config as bi  # noqa: E402
 import bugos_display_hdr as hdr  # noqa: E402
 import bugos_game_profiles as gp  # noqa: E402
 import bugos_steam_shortcuts as ss  # noqa: E402
@@ -257,11 +258,19 @@ class FakeKscreen:
                          "sdr-brightness": 200},
                         {"name": "HDMI-A-1", "connected": True, "enabled": True}]
         self.steps: list[str] = []
+        self.answers, self.reads = True, 0
+        self.monitors: dict[str, str] = {}
 
     def __call__(self, *cmd, timeout=0):
         if cmd[0] != "kscreen-doctor":
             return 127, ""
+        if not self.answers:
+            return 124, ""
+        if cmd[1:] == ("-o",):
+            return 0, "".join(f"\x1b[01;32mOutput: \x1b[0;0m{n} {name} {uuid}\n"
+                              for n, (name, uuid) in enumerate(self.monitors.items(), 1))
         if cmd[1:] == ("-j",):
+            self.reads += 1
             return 0, json.dumps({"outputs": self.outputs})
         for step in cmd[1:]:
             self.steps.append(step)
@@ -465,6 +474,97 @@ e = engine(GameMode(), Clock())
 e.update({HOI.key: HOI})
 check(ks_sdr.steps == [] and e.hdr_by is None, "HDR: a screen without HDR is left alone")
 hdr.RUN = ks
+
+# B369: the screen is off (or kscreen-doctor does not answer) as the game ends: it goes back when it is there again.
+def plug(name: str, there: bool) -> None:
+    """What the kernel says about a connector (/sys/class/drm)."""
+    status = TMP / "sys" / "class" / "drm" / f"card1-{name}" / "status"
+    status.parent.mkdir(parents=True, exist_ok=True)
+    status.write_text("connected\n" if there else "disconnected\n")
+    for o in ks.outputs:
+        if o["name"] == name:
+            o["connected"] = there
+
+
+def leftover(how: str):
+    """HOI turned HDR on; it ends while the screen cannot be put back."""
+    ks.outputs[0].update(hdr=False, wcg=False)
+    ks.steps.clear()
+    clock = Clock()
+    e = engine(GameMode(), clock)
+    e.update({HOI.key: HOI})
+    if how == "screen off":
+        plug("DP-1", False)
+    else:
+        ks.answers = False
+    return e, clock
+
+
+def back() -> None:
+    plug("DP-1", True)
+    ks.answers = True
+
+
+def games_log() -> list[str]:
+    return Path(os.environ["BUGOS_GAMES_LOG"]).read_text().splitlines()
+
+
+os.environ["BUGOS_SYS"] = str(TMP / "sys")
+back()
+seen = {}
+for how, later in (("screen off", 3), ("no answer", 31)):
+    e, clock = leftover(how)
+    end(e, clock)
+    kept = SESSION.exists()
+    back()
+    clock.now += later
+    e.update({})
+    seen[how] = (kept, ks.hdr_on(), SESSION.exists())
+check(set(seen.values()) == {(True, False, False)},
+      f"HDR On: the screen is off as the game ends: it goes back once the screen is there again ({seen})")
+e, clock = leftover("no answer")
+e.stop()
+back()
+e = engine(GameMode(), Clock())
+e.start()
+e.update({})
+check(not ks.hdr_on() and not SESSION.exists(), "HDR On: signing out while the screen cannot be put back: the next sign-in does it")
+e, clock = leftover("screen off")
+end(e, clock)
+ks.reads, lines = 0, len(games_log())
+for _ in range(1200):
+    clock.now += 3
+    e.update({})
+check(1 <= ks.reads <= 12 and len(games_log()) == lines,
+      f"HDR On: a screen that stays off: kscreen-doctor is asked a few times an hour, without a line in the journal each time "
+      f"({ks.reads} times, {len(games_log()) - lines} lines)")
+back()
+gp.remember(CP.key, "Cyberpunk 2077", "steam", 1.0)
+gp.set_choice(CP.key, hdr="on")
+e.update({CP.key: CP})
+during = (ks.hdr_on(), e.hdr_by)
+end(e, clock)
+check(during == (True, CP.key) and not ks.hdr_on() and not SESSION.exists(),
+      f"HDR On: another game with HDR starts before that: HDR is its own now, and goes back when it ends ({during})")
+gp.set_choice(CP.key, hdr="default")
+
+# The screen is known by KWin's own name for the monitor: it can come back on another connector, with another one in its place.
+real_run, bi.draai = bi.draai, ks
+ks.monitors.update({"DP-1": "11111111-aaaa", "HDMI-A-1": "22222222-bbbb"})
+e, clock = leftover("screen off")
+end(e, clock)
+ks.monitors.update({"DP-1": "33333333-cccc", "HDMI-A-1": "11111111-aaaa"})
+ks.outputs[0].update(hdr=True, wcg=True)                    # another HDR monitor, with HDR on by your own choice
+ks.outputs[1].update(hdr=True, wcg=True)                    # the one of the game
+back()
+plug("HDMI-A-1", True)
+clock.now += 3
+e.update({})
+check(ks.hdr_on() and not ks.outputs[1]["hdr"] and not SESSION.exists(),
+      f"HDR On: the screen comes back on another connector: that one goes back, not the monitor that is in its place ({ks.steps})")
+bi.draai = real_run
+ks.outputs[0].update(hdr=False, wcg=False)
+del ks.outputs[1]["hdr"], ks.outputs[1]["wcg"]
 
 # A restart of the watcher: what the previous one turned on for a game that no longer runs goes back.
 gm, clock = GameMode(), Clock()
