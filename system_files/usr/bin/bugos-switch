@@ -773,7 +773,7 @@ def venster() -> int:
             # Welke Winkel-apps er al zijn (Flatpak): die krijgen 'Openen' in plaats van 'In de Winkel'.
             try:
                 import bugos_apps
-                al = set(bugos_apps.flatpak_lijst())
+                al = set(bugos_apps.flatpak_lijst() or {})
             except Exception:  # noqa: BLE001  geen flatpak: dan gewoon alles als 'In de Winkel'
                 al = set()
             lijst, rest = ot.suggesties(programmas, geinstalleerd=al)

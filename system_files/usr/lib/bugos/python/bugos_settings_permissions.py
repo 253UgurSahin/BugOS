@@ -11,7 +11,7 @@ import bugos_app_permissions as perms
 from bugos_ui import Knop, Rij, label, leeg_groep, px, t
 from bugos_settings_onderdelen import Blad, log_hidden, op_achtergrond, schuifje
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 try:
     from bugos_ui import LIJN
@@ -42,6 +42,17 @@ def app_icon(app_id: str):
         return bugos_apps.app_icoon(app_id)
     except (ImportError, OSError):
         return "apps"
+
+
+def small_line(text: str) -> QLabel:
+    """The one line in a card without apps."""
+    line = label(text, "klein")
+    line.setContentsMargins(px(14), px(10), px(12), px(10))
+    return line
+
+
+def unread_line() -> QLabel:
+    return small_line(t("De lijst kon niet worden gelezen", "Couldn't read the list"))
 
 
 class PermissionSwitches:
@@ -118,7 +129,10 @@ class AppPermissionsPage(Blad):
         op_achtergrond(self, perms.read_state, self.toon)
 
     def toon(self, state) -> None:
-        if not isinstance(state, perms.State):
+        if not isinstance(state, perms.State):   # flatpak gave an error: what is on screen stays
+            for card in self.cards.values() if self.switches.state is None else ():
+                leeg_groep(card)
+                card.voeg(unread_line())
             return
         self.switches.state = state
         self.switches.switches = {}
@@ -127,9 +141,7 @@ class AppPermissionsPage(Blad):
             leeg_groep(card)
             apps = state.apps_for(p.key)
             if not apps:
-                empty = label(t("Nog geen apps hebben hierom gevraagd.", "No apps have asked for this yet."), "klein")
-                empty.setContentsMargins(px(14), px(10), px(12), px(10))
-                card.voeg(empty)
+                card.voeg(small_line(t("Nog geen apps hebben hierom gevraagd.", "No apps have asked for this yet.")))
                 continue
             for app in apps:
                 card.voeg(self.switches.row(p.key, app, state.apps[app], app_icon(app)))
@@ -177,16 +189,17 @@ class AppPermissionsDialog(QDialog):
 
     def show_state(self, state) -> None:
         if not isinstance(state, perms.State):
+            if self.switches.state is None:
+                leeg_groep(self.group)
+                self.group.voeg(unread_line())
             return
         self.switches.state = state
         self.switches.switches = {}
         leeg_groep(self.group)
         shown = state.permissions_of(self.app_id)
         if not shown:
-            empty = label(t("Deze app heeft nog nergens om gevraagd.", "This app hasn't asked for anything yet."),
-                          "klein")
-            empty.setContentsMargins(px(14), px(10), px(12), px(10))
-            self.group.voeg(empty)
+            self.group.voeg(small_line(t("Deze app heeft nog nergens om gevraagd.",
+                                         "This app hasn't asked for anything yet.")))
             return
         for p in shown:
             self.group.voeg(self.switches.row(p.key, self.app_id, p.name(), p.icon))

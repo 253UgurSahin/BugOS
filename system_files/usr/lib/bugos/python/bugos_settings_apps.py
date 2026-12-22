@@ -32,8 +32,11 @@ def lees_apps() -> list[dict]:
 
     Draait op de achtergrond (flatpak list duurt soms een seconde). De naam en uitleg komen uit de catalogus van de
     Winkel als de app daarin staat (dan heet hij net zo als in de Winkel, in jouw taal), anders de naam die flatpak
-    geeft."""
+    geeft. When flatpak gives an error, the first one is a line that says so ('soort': 'unread')."""
     info = dict(VOORBEELD_APPS) if bi.VOORBEELD else bugos_apps.flatpak_lijst()
+    if info is None:
+        return [{"id": "", "naam": t("De lijst kon niet worden gelezen", "Couldn't read the list"),
+                 "uitleg": t("Apps uit de Winkel", "Apps from the Store"), "soort": "unread"}] + andere_apps()
     try:
         catalogus = bugos_apps.lees_catalogus()["apps"]
     except (OSError, ValueError, KeyError):
@@ -254,8 +257,9 @@ class AppsPagina(Blad):
             op_achtergrond(self, lees_apps, self.toon)
 
     def toon(self, apps) -> None:
-        if apps is None:   # lezen mislukte helemaal: de oude lijst laten staan
-            return
+        unread = bool(apps) and apps[0]["soort"] == "unread"
+        if apps is None or (unread and any(a["soort"] == "flatpak" for a in self.apps)):
+            return   # lezen mislukte: de oude lijst laten staan
         leeg_groep(self.lijst)
         self.knoppen = {}
         self.apps = list(apps)
@@ -266,6 +270,9 @@ class AppsPagina(Blad):
                                   "Apps you install from the Store appear here.")))
             return
         for app in apps:
+            if app["soort"] == "unread":
+                self.lijst.voeg(Rij("kruis", app["naam"], app["uitleg"]))
+                continue
             weg = Knop(t("Verwijderen", "Remove"), "stil")
             weg.setAccessibleDescription(app["naam"])   # 'Verwijderen' van welke app? (zoals in de Winkel, U482)
             weg.clicked.connect(lambda _c=False, a=app: self.vraag(a))

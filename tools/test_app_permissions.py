@@ -86,6 +86,8 @@ with log.open("a") as f:
     f.write(" ".join(a) + "\\n")
 if s.get("fail") and a and a[0] in ("permission-set", "override"):
     sys.stderr.write("error: fake failure\\n"); sys.exit(1)
+if a[:1] == [s.get("broken")]:   # a damaged file in one of Flatpak's folders, or no answer from the permission store
+    sys.stderr.write("error: While opening repository repo: Key file does not have group 'core'\\n"); sys.exit(1)
 if a[:3] == ["list", "--app", "--columns=application,name"]:
     for i, n in s["apps"].items():
         print(f"{{i}}\\t{{n}}")
@@ -327,6 +329,39 @@ settle()
 check(page.melding.isVisible() and "Couldn't change this." in page.melding.tekst.text()
       and not page.switches.switches[("background", "org.telegram.desktop")].isChecked(),
       "a change that fails: a short message, and the switch shows the real state again")
+
+
+# B298: an error of flatpak is not "no apps": the page keeps what it showed, or says that it could not read the list.
+def broken(what: str) -> None:
+    STATE.write_text(json.dumps(json.loads(STATE.read_text()) | {"broken": what}))
+
+
+def said(widget) -> set[str]:
+    return {lab.text() for lab in widget.findChildren(QLabel) if lab.isVisibleTo(widget) and lab.text()}
+
+
+for what in ("list", "permissions"):
+    broken(what)
+    page.ververs()
+    settle()
+    check([r.titel.text() for r in rows("camera")] == ["Firefox", "Zoom"],
+          f"B298 'flatpak {what}' gives an error: the page keeps the apps that it showed")
+    win2 = mod.Instellingen("app-permissions")
+    settle()
+    first = win2.paginas["app-permissions"]
+    seen = [said(card) for card in first.cards.values()]
+    check(seen == [{"Couldn't read the list"}] * len(perms.PERMISSIONS),
+          f"B298 'flatpak {what}' gives an error the first time: each card says so, not that there are no apps ({seen[0]})")
+    d3 = sp.AppPermissionsDialog(win, "us.zoom.Zoom", "Zoom")
+    settle()
+    check(said(d3.group) == {"Couldn't read the list"}, f"B298 the dialog of one app says it too ({said(d3.group)})")
+    d3.close()
+    broken("")
+    first.ververs()
+    settle()
+    check("Zoom" in said(first.cards["camera"]) and "Couldn't read the list" not in said(first.cards["camera"]),
+          "B298 when flatpak answers again the apps are there")
+    win2.close()
 privacy = win.paginas["privacy"]
 win.ga_naar("privacy")
 settle()

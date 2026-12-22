@@ -3076,8 +3076,9 @@ class Winkel(Venster):
         self.systeem = systeem_apps(self.cat["apps"])
         # One 'flatpak list' for both: which apps are installed, and their names and where they came from. This used
         # to be two flatpak calls in a row (the ids, then names and origins), both before the window could show.
-        self.flatpak_info: dict[str, dict] = flatpak_lijst()
-        self.flatpaks = set(self.flatpak_info)
+        self.flatpak_info: dict[str, dict] = {}
+        self.flatpaks: set[str] = set()
+        self.ververs_geinstalleerd()
         # Apps straight from their maker (bugos_store_direct) and Java (built in): by id. direct_installed: the
         # direct apps that are on this computer; direct_status: id -> 'update' (a newer version) or 'unresolved'
         # (the download cannot be found: the card offers the vendor's download page instead).
@@ -3982,8 +3983,10 @@ class Winkel(Venster):
                 "maker": "", "icoon": "", "echt": False, "echt_site": "", "oars": None, "woorden": "", "site": ""}
 
     def ververs_geinstalleerd(self) -> None:
-        self.flatpak_info = flatpak_lijst()   # (one flatpak call, as in __init__)
-        self.flatpaks = set(self.flatpak_info)
+        info = flatpak_lijst()   # (one flatpak call)
+        self.list_unread = info is None   # flatpak gave an error: what was known stays, and My apps says it (B298)
+        if info is not None:
+            self.flatpak_info, self.flatpaks = info, set(info)
 
     def zet_pagina(self, pagina: AppPagina, app_id: str) -> None:
         oud = self.pagina_scroll.takeWidget()
@@ -4190,6 +4193,8 @@ class Winkel(Venster):
             # How something went ('VLC is installed', 'Removing Chess did not work') stays when the list is drawn again,
             # but not after a new search or another topic (C-12).
             self.melding.zet("")
+            if self.list_unread and cat_id == "_mijn" and not zoek:
+                self.melding.zet(t("De lijst kon niet worden gelezen", "Couldn't read the list"), "fout")
         self.melding_weg = False
         if self.kaarten and self.passende_kolommen() < self.kolommen:
             # A card in this subject is wider than the ones before (a long name): fewer columns, nothing sticks out.
@@ -4949,7 +4954,7 @@ class Winkel(Venster):
             return
         pick = next((a for a in self.cat["apps"] if a["id"].lower() == app_id.lower()), None)
         app = pick if pick is not None else \
-            {"id": app_id, "naam": flatpak_lijst().get(app_id, {}).get("naam") or self.naam_van(app_id)}
+            {"id": app_id, "naam": (flatpak_lijst() or {}).get(app_id, {}).get("naam") or self.naam_van(app_id)}
         self.requested_ids.add(app_id.lower())
         self.enqueue(app, "reinstall", args, app_naam(app))
         self.show_queue()

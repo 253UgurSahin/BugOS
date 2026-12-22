@@ -61,8 +61,9 @@ def lees_catalogus(pad: Path | None = None) -> dict:
     return json.loads((pad or CATALOGUS).read_text(encoding="utf-8"))
 
 
-def flatpak_lijst() -> dict[str, dict]:
+def flatpak_lijst() -> dict[str, dict] | None:
     """Elke geïnstalleerde Flatpak-app: id -> {'naam': naam, 'bron': waar hij vandaan kwam (meestal 'flathub')}.
+    None: flatpak gave an error (a damaged file after a full disk, say), which is not the same as no apps.
 
     Zo kan 'Mijn apps' ook apps laten zien die niet uit de BugOS-selectie komen. Alleen apps (--app), geen
     onderdelen (runtimes): die verwijder je niet zelf, 'flatpak uninstall --unused' ruimt ze op."""
@@ -71,7 +72,10 @@ def flatpak_lijst() -> dict[str, dict]:
                 for i in filter(None, os.environ["BUGOS_GEINSTALLEERD"].split(","))}
     if not bestaat("flatpak"):
         return {}
-    _, uit = draai("flatpak", "list", "--app", "--columns=application,name,origin", timeout=20)
+    code, uit = draai("flatpak", "list", "--app", "--columns=application,name,origin", timeout=20)
+    if code != 0:
+        log(f"flatpak list: exit {code}: {uit.strip()}")
+        return None
     lijst = {}
     for regel in uit.splitlines():
         delen = [d.strip() for d in regel.split("\t")]

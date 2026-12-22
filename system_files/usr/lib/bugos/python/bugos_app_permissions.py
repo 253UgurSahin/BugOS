@@ -135,10 +135,17 @@ def _run(*args: str, timeout: int = 15) -> tuple[int, str]:
         return 127, str(e)
 
 
+def _read(*args: str) -> str:
+    """What flatpak lists. Its error is not an empty list: then the page cannot say which apps there are."""
+    code, out = _run(*args)
+    if code != 0:
+        raise OSError(f"flatpak {args[0]}: exit {code}")
+    return out
+
+
 def installed_apps() -> dict[str, str]:
-    code, out = _run("list", "--app", "--columns=application,name")
     apps = {}
-    for line in out.splitlines() if code == 0 else []:
+    for line in _read("list", "--app", "--columns=application,name").splitlines():
         parts = [p.strip() for p in line.split("\t")]
         if parts and APP_ID.match(parts[0]):
             apps[parts[0]] = parts[1] if len(parts) > 1 and parts[1] else parts[0].rsplit(".", 1)[-1]
@@ -231,10 +238,7 @@ def read_state(only: str | None = None) -> State:
         state.apps = {a: n for a, n in state.apps.items() if a == only}
     tables = {(p.table, p.object): p.key for p in PERMISSIONS if p.table}
     for table in sorted({p.table for p in PERMISSIONS if p.table}):
-        code, out = _run("permissions", table)
-        if code != 0:
-            continue
-        for tbl, obj, app, values in parse_permissions(out):
+        for tbl, obj, app, values in parse_permissions(_read("permissions", table)):
             key = tables.get((tbl, obj))
             if key:
                 state.store[(key, app)] = values

@@ -51,6 +51,10 @@ TRASH.mkdir()
 echo "flatpak $*" >> "{LOG}"
 case "$1" in
   list)
+    if [ -n "$FLATPAK_BROKEN" ]; then
+        echo "error: While opening repository repo: opening repo: Key file does not have group 'core'" >&2
+        exit 1
+    fi
     if [ "$3" = --columns=application,name,origin ]; then
         printf 'org.videolan.VLC\\tVLC\\tflathub\\norg.example.Mine\\tMine\\tflathub-beta\\norg.gimp.GIMP\\tGIMP\\tflathub\\n'
     else
@@ -212,6 +216,20 @@ w.reinstall_request("org.not.Installed")
 klopt(len(w.queue) == _n and not any(c.startswith("flatpak install") for c in calls())
       and "isn't installed" in w.melding.tekst.text(),
       f"store: a bad or unknown id is never repaired ({w.melding.tekst.text()})")
+# B298: an error of flatpak is not "no apps": the Store keeps what it knew, and says it on My apps.
+os.environ["FLATPAK_BROKEN"] = "1"
+w.ververs_geinstalleerd()
+_kept = set(w.flatpaks)
+w2 = winkel.Winkel(CAT)
+w2.lijst.kies("_mijn")
+wacht(lambda: False, 100)
+_new = (w2.flatpaks, w2.melding.isVisibleTo(w2), w2.melding.tekst.text())
+os.environ.pop("FLATPAK_BROKEN")
+w2.ververs_geinstalleerd()
+klopt(_kept == {"org.videolan.VLC", "org.example.Mine", "org.gimp.GIMP"} == w2.flatpaks
+      and _new == (set(), True, "Couldn't read the list"),
+      f"B298 store: flatpak gives an error: your apps stay, and a new window says it ({_kept}, {_new}, {w2.flatpaks})")
+w2.hide()
 w.hide()
 
 # ================================================================================================ Settings page ===
@@ -280,6 +298,35 @@ klopt(_gestart == [("bugos-store", "--reinstall", "org.videolan.VLC")] and page.
 bugos_apps.start = lambda *a: False
 page.run_option(vlc, "repair")
 klopt(page.melding.tekst.text() == "Couldn't repair VLC.", "repair: the Store does not start: \"Couldn't repair VLC.\"")
+
+# B298: flatpak gives an error (a damaged file after a full disk or a power cut): that is not "No apps yet". Apps from
+# elsewhere are still listed; a list that is on screen stays.
+_elsewhere = {"id": "appimage:x", "naam": "Drawing", "uitleg": "AppImage", "soort": "appimage", "sleutel": "x", "pad": "/x"}
+sa.andere_apps = lambda: [dict(_elsewhere)]
+
+
+def my_apps() -> list[tuple[str, str]]:
+    QThreadPool.globalInstance().waitForDone(5000)
+    app.processEvents()
+    rows = [page.lijst.lay.itemAt(i).widget() for i in range(page.lijst.lay.count())]
+    return [(r.titel.text(), r.uitleg.text()) for r in rows if isinstance(r, bugos_ui.Rij)]
+
+
+page.toon([])
+os.environ["FLATPAK_BROKEN"] = "1"
+page.ververs()
+_seen = [my_apps()]
+os.environ.pop("FLATPAK_BROKEN")
+page.ververs()
+_seen.append([title for title, _text in my_apps()])
+os.environ["FLATPAK_BROKEN"] = "1"
+page.ververs()
+_seen.append([title for title, _text in my_apps()])
+os.environ.pop("FLATPAK_BROKEN")
+klopt(_seen[0] == [("Couldn't read the list", "Apps from the Store"), ("Drawing", "AppImage")],
+      f"B298 my apps: flatpak gives an error the first time: it says so, and lists the other apps ({_seen[0]})")
+klopt(_seen[1] == _seen[2] and {"VLC", "GIMP", "Mine", "Drawing"} <= set(_seen[1]),
+      f"B298 my apps: it reads the list again, and keeps it when flatpak gives an error later ({_seen[1:]})")
 
 # Troubleshoot > Apps > Repair opens the options of that app, also before the list was read.
 _open: list = []
