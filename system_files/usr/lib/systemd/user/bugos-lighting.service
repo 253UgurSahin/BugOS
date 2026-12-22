@@ -1,0 +1,12 @@
+[Unit]
+Description=BugOS Lighting: your saved lighting on every RGB device (Settings > Devices > Lighting)
+Documentation=file:///usr/lib/bugos/python/bugos_lighting.py
+# Part of the OpenRGB server, which brings it (Wants=) and takes it along when it stops.
+BindsTo=bugos-openrgb.service
+After=bugos-openrgb.service
+
+[Service]
+Type=simple
+# Sets the lighting when the server has found the devices and each time its list changes; waits on its socket in between.
+ExecStart=/usr/bin/bugos-lighting watch
+Nice=10

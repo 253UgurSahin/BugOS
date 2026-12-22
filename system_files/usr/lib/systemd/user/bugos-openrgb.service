@@ -2,6 +2,8 @@
 Description=BugOS Lighting: OpenRGB server for your RGB devices (Settings > Devices > Lighting)
 Documentation=file:///usr/lib/bugos/python/bugos_lighting.py
 After=graphical-session.target
+# Your saved effect, colour and brightness on every device, once the server has found them.
+Wants=bugos-lighting.service
 
 [Service]
 Type=simple
@@ -9,8 +11,6 @@ Type=simple
 # the person at the computer the USB devices, so it runs as you, not as root. The memory and motherboard buses (SMBus)
 # are yours only while Lighting is on, after an administrator's password (61-bugos-smbus.rules, bugos-lighting-root).
 ExecStart=/usr/bin/openrgb --server --server-host 127.0.0.1 --server-port 6742
-# Your saved effect, colour and brightness on every device once the server has looked at them (at most 30 s).
-ExecStartPost=-/usr/bin/bugos-lighting apply
 Restart=on-failure
 RestartSec=10
 Nice=10

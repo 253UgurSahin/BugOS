@@ -297,8 +297,8 @@ klopt 'desktop-file-validate /usr/share/applications/bugos-captures.desktop' "Ca
 # Devices: gaming headsets (HeadsetControl) and RGB lighting (OpenRGB as the user's own service, off by default).
 klopt 'command -v headsetcontrol >/dev/null && [ -f /usr/lib/udev/rules.d/70-headsets.rules ]' \
     "Headset: headsetcontrol and its udev rules"
-klopt 'command -v openrgb >/dev/null && [ -f /usr/lib/udev/rules.d/60-openrgb.rules ] && [ -x /usr/bin/bugos-lighting ] && grep -q -- "--server-host 127.0.0.1" /usr/lib/systemd/user/bugos-openrgb.service' \
-    "Lighting: openrgb, its udev rules, bugos-lighting and the user service (only on 127.0.0.1)"
+klopt 'command -v openrgb >/dev/null && [ -f /usr/lib/udev/rules.d/60-openrgb.rules ] && [ -x /usr/bin/bugos-lighting ] && grep -q -- "--server-host 127.0.0.1" /usr/lib/systemd/user/bugos-openrgb.service && [ -f /usr/lib/systemd/user/bugos-lighting.service ]' \
+    "Lighting: openrgb, its udev rules, bugos-lighting and the user services (the server only on 127.0.0.1)"
 klopt '[ -f /usr/lib/udev/rules.d/61-bugos-smbus.rules ] && [ -x /usr/libexec/bugos-lighting-root ] && grep -q "<action id=\"org.bugos.lighting.smbus-on\">" /usr/share/polkit-1/actions/org.bugos.lighting.policy && [ ! -e /etc/bugos/lighting-smbus ]' \
     "Lighting: the memory and motherboard buses (SMBus) are root's until Lighting is turned on (61-bugos-smbus.rules, bugos-lighting-root)"
 klopt '! rpm -q akmod-openrgb >/dev/null 2>&1 && rpm -q --qf "%{version}" openrgb | grep -qv "^0\.0\.git"' \

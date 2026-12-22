@@ -18,7 +18,10 @@ What you choose is kept in ~/.config/bugos/lighting.json:
   brightness  0-100
   devices     {device key: false} for a device you turned off here (left alone)
 
-'bugos-lighting apply' sets the saved choice on every device (ExecStartPost of the service, so it holds after a restart).
+OpenRGB answers before it has looked for the devices: its first list is empty or half, and it only tells that the list
+changed (DEVICE_LIST_UPDATED). So bugos-lighting.service ('bugos-lighting watch') runs beside the server: it sets the
+saved choice once the list has settled, and again each time it changes; in between it waits on the socket.
+'bugos-lighting apply' does it once.
 
 A device has its own modes. The effect is mapped onto them: Static on 'Static' (or 'Direct' with every LED the same
 colour), Breathing on 'Breathing', Spectrum on 'Spectrum Cycle' / 'Rainbow' and the like, Off on 'Off' (or all LEDs
@@ -47,6 +50,8 @@ PORT = 6742
 CLIENT_NAME = "BugOS Settings"
 PROTOCOL = 3                       # the highest SDK protocol this client speaks (brightness per mode)
 SERVICE = "bugos-openrgb.service"
+SETTLE_QUIET = 2.0                 # the server's list of devices is complete after this many seconds without a change
+SETTLE_LIMIT = 15.0                # ... and is taken as it is after this many in all
 # Memory and motherboard buses (SMBus) for the person at the computer: the mark 61-bugos-smbus.rules reads, and the
 # root helper that sets it.
 SMBUS_FLAG_PATH = "/etc/bugos/lighting-smbus"
@@ -57,6 +62,7 @@ REQUEST_CONTROLLER_COUNT = 0
 REQUEST_CONTROLLER_DATA = 1
 REQUEST_PROTOCOL_VERSION = 40
 SET_CLIENT_NAME = 50
+DEVICE_LIST_UPDATED = 100          # from the server, at any time
 UPDATELEDS = 1050
 SETCUSTOMMODE = 1100
 UPDATEMODE = 1101
@@ -279,6 +285,8 @@ class Client:
 
     def __init__(self, host: str = HOST, port_: int | None = None, timeout: float = 3.0):
         self.sock = socket.create_connection((host, port_ or port()), timeout=timeout)
+        self.changes = self.listed = 0             # how often the list changed, and at which change it was last read
+        self.changed_at = time.monotonic()
         self.version = self._negotiate()
         self._send(SET_CLIENT_NAME, CLIENT_NAME.encode() + b"\0")
 
@@ -306,15 +314,34 @@ class Client:
             buf += chunk
         return buf
 
+    def _message(self) -> tuple[int, bytes]:
+        magic, _dev, pid, size = struct.unpack("<4sIII", self._recv_exact(16))
+        if magic != b"ORGB":
+            raise ConnectionError("not an OpenRGB server")
+        payload = self._recv_exact(size) if size else b""
+        if pid == DEVICE_LIST_UPDATED:
+            self.changes += 1
+            self.changed_at = time.monotonic()
+        return pid, payload
+
     def _reply(self, packet: int) -> bytes:
-        """The next reply with this packet id (the server also sends DEVICE_LIST_UPDATED (100) at any time)."""
+        """The next reply with this packet id (DEVICE_LIST_UPDATED may come in between)."""
         while True:
-            magic, _dev, pid, size = struct.unpack("<4sIII", self._recv_exact(16))
-            if magic != b"ORGB":
-                raise ConnectionError("not an OpenRGB server")
-            payload = self._recv_exact(size) if size else b""
+            pid, payload = self._message()
             if pid == packet:
                 return payload
+
+    def _listen(self, seconds: float | None) -> None:
+        """Wait on the socket for a message that was not asked for, at most this long (None: for ever)."""
+        old = self.sock.gettimeout()
+        self.sock.settimeout(seconds)
+        try:
+            self.sock.recv(1, socket.MSG_PEEK)
+        except TimeoutError:
+            return
+        finally:
+            self.sock.settimeout(old)
+        self._message()
 
     def _negotiate(self) -> int:
         """The protocol both sides speak. A server too old to answer (protocol 0) stays silent: then 0."""
@@ -329,7 +356,28 @@ class Client:
             self.sock.settimeout(old)
         return min(PROTOCOL, server)
 
+    def settled(self) -> list[Controller]:
+        """The devices once the server has looked for them: no change for SETTLE_QUIET seconds and not an empty list, or
+        what there is after SETTLE_LIMIT."""
+        end = time.monotonic() + SETTLE_LIMIT
+        while True:
+            now, quiet = time.monotonic(), min(end, self.changed_at + SETTLE_QUIET)
+            if now < quiet:
+                self._listen(quiet - now)
+                continue
+            found = self.controllers()
+            if now >= end or (found and self.changes == self.listed):
+                return found
+            if self.changes == self.listed:
+                self._listen(end - now)
+
+    def wait_change(self) -> None:
+        """Until the list is another one than was read last. ConnectionError when the server is gone."""
+        while self.changes == self.listed:
+            self._listen(None)
+
     def controllers(self) -> list[Controller]:
+        self.listed = self.changes
         self._send(REQUEST_CONTROLLER_COUNT)
         (count,) = struct.unpack("<I", self._reply(REQUEST_CONTROLLER_COUNT)[:4])
         out = []
@@ -543,53 +591,69 @@ def set_service(on: bool) -> bool:
     return p.returncode == 0
 
 
-def devices(wait: float = 0.0) -> list[Controller] | None:
-    """The RGB devices OpenRGB found, or None when its server does not answer (yet). wait: keep trying this long
-    (the server needs a few seconds after it starts to look at every bus)."""
-    if bi.VOORBEELD:
-        return list(bi._VB.get("lighting_devices", SAMPLE_DEVICES))
+def connect(wait: float = 0.0) -> Client | None:
+    """A connection to the server, or None when it does not answer. wait: keep trying this long (it is just started)."""
     end = time.monotonic() + wait
     while True:
         try:
-            with Client() as client:
-                return client.controllers()
-        except (OSError, ConnectionError, struct.error) as e:
+            return Client()
+        except (OSError, struct.error) as e:
             if time.monotonic() >= end:
                 log(f"OpenRGB server on {HOST}:{port()} does not answer: {e}")
                 return None
         time.sleep(0.5)
 
 
-def apply(cfg: dict | None = None, wait: float = 0.0) -> tuple[int, int]:
-    """Set the saved choice on every device that is on here. Returns (devices set, devices that failed)."""
+def devices(wait: float = 0.0, settled: bool = False) -> list[Controller] | None:
+    """The RGB devices OpenRGB found, or None when its server does not answer (yet). wait: keep trying this long.
+    settled: only when it has looked for them (a few seconds after it started), otherwise what it has now."""
+    if bi.VOORBEELD:
+        return list(bi._VB.get("lighting_devices", SAMPLE_DEVICES))
+    client = connect(wait)
+    if client is None:
+        return None
+    with client:
+        try:
+            return client.settled() if settled else client.controllers()
+        except (OSError, struct.error) as e:
+            log(f"OpenRGB server on {HOST}:{port()} stopped answering: {e}")
+            return None
+
+
+def set_all(client: Client, found: list[Controller], cfg: dict) -> tuple[int, int]:
+    """Set the choice on each of these devices that is on here. Returns (devices set, devices that failed)."""
+    color = rgb(effective_color(cfg))
+    done = failed = 0
+    for c in found:
+        if not cfg["devices"].get(c.key, True):
+            continue
+        try:
+            used = set_effect(client, c, cfg["effect"], color, int(cfg["brightness"]))
+            log(f"{c.name}: {cfg['effect']} through mode {used}")
+            done += 1
+        except (OSError, ValueError) as e:
+            log(f"{c.name}: could not set {cfg['effect']}: {e}")
+            failed += 1
+    return done, failed
+
+
+def apply(cfg: dict | None = None) -> tuple[int, int]:
+    """Set the choice on every device that is there now. Returns (devices set, devices that failed)."""
     cfg = cfg or load()
     if not cfg.get("enabled"):
         return 0, 0
-    color = rgb(effective_color(cfg))
     if bi.VOORBEELD:
         bi._VB.setdefault("lighting_applied", []).append(dict(cfg))
         return len([d for d in SAMPLE_DEVICES if cfg["devices"].get(d.key, True)]), 0
-    done = failed = 0
-    end = time.monotonic() + wait
-    while True:
+    client = connect()
+    if client is None:
+        return 0, 1
+    with client:
         try:
-            with Client() as client:
-                for c in client.controllers():
-                    if not cfg["devices"].get(c.key, True):
-                        continue
-                    try:
-                        used = set_effect(client, c, cfg["effect"], color, int(cfg["brightness"]))
-                        log(f"{c.name}: {cfg['effect']} through mode {used}")
-                        done += 1
-                    except (OSError, ValueError) as e:
-                        log(f"{c.name}: could not set {cfg['effect']}: {e}")
-                        failed += 1
-            return done, failed
-        except (OSError, ConnectionError, struct.error) as e:
-            if time.monotonic() >= end:
-                log(f"apply: OpenRGB server does not answer: {e}")
-                return done, failed + 1
-        time.sleep(0.5)
+            return set_all(client, client.controllers(), cfg)
+        except (OSError, struct.error) as e:
+            log(f"apply: the OpenRGB server stopped answering: {e}")
+            return 0, 1
 
 
 def present() -> bool:
@@ -634,19 +698,33 @@ def remember_count(n: int) -> None:
 
 
 def main(argv: list[str]) -> int:
-    if argv[:1] == ["apply"]:
-        cfg = load()
-        if not cfg.get("enabled"):
-            return 0
-        if not smbus_flag().exists():
-            log("memory and motherboard lighting is off: their buses (SMBus) are root's until Lighting is turned on "
-                "again in Settings (administrator password)")
-        found = devices(wait=30.0)
-        if found is not None:
-            remember_count(len(found))
-        done, failed = apply(cfg, wait=5.0)
-        log(f"apply: {done} device(s) set, {failed} failed")
-        return 1 if failed else 0
-    import sys
-    print("usage: bugos-lighting apply", file=sys.stderr)
-    return 2
+    if argv not in (["apply"], ["watch"]):
+        import sys
+        print("usage: bugos-lighting apply|watch", file=sys.stderr)
+        return 2
+    watch, tries = argv == ["watch"], 0
+    if not load().get("enabled"):
+        return 0
+    if not smbus_flag().exists():
+        log("memory and motherboard lighting is off: their buses (SMBus) are root's until Lighting is turned on "
+            "again in Settings (administrator password)")
+    while tries < 5 and (client := connect(wait=2.0 if tries else 30.0)) is not None:
+        with client:
+            try:
+                while True:
+                    found = client.settled()
+                    remember_count(len(found))
+                    cfg = load()
+                    if not cfg.get("enabled"):
+                        return 0
+                    done, failed = set_all(client, found, cfg)
+                    log(f"{argv[0]}: {done} device(s) set, {failed} failed")
+                    if not watch:
+                        return 1 if failed else 0
+                    tries = 0
+                    if load() == cfg:   # else it was changed in Settings in the meantime: once more
+                        client.wait_change()
+            except (OSError, struct.error) as e:
+                log(f"{argv[0]}: the OpenRGB server stopped answering: {e}")
+                tries += 1
+    return 0 if watch else 1   # watch: the server is gone, and systemd takes this service along

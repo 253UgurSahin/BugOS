@@ -10,6 +10,9 @@
   static, breathing, spectrum and off, brightness through the mode or by dimming the colour, the fallbacks that go
   to the journal, a device turned off here (nothing sent), the accent colour (kdeglobals), Lighting off (nothing).
 - 'bugos-lighting apply' (main) and the device count cache; no server: honest failure; present() by USB id.
+- A server that is still looking for its devices, as the real one is right after it starts: an empty list first, then one
+  device after another, each with DEVICE_LIST_UPDATED. apply, the page and 'bugos-lighting watch' (bugos-lighting.service)
+  wait for them; watch sets the lighting again when the list changes later, and ends with the server.
 - The page in preview: devices with a switch each, a change saves and applies, Lighting off disables the rest with a
   line, Beta.
 
@@ -28,6 +31,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -117,8 +121,10 @@ class FakeServer:
     """OpenRGB's SDK server, enough of it: protocol version, client name, controller count and data, and the three
     packets that change a device (recorded, decoded by the test)."""
 
-    def __init__(self, version: int = 4):
+    def __init__(self, version: int = 4, devices: list[dict] | None = None):
         self.version = version
+        self.devices = DEVICES if devices is None else devices
+        self.clients: list[socket.socket] = []
         self.sock = socket.socket()
         self.sock.bind(("127.0.0.1", 0))
         self.sock.listen(4)
@@ -134,7 +140,29 @@ class FakeServer:
                 conn, _ = self.sock.accept()
             except OSError:
                 return
+            self.clients.append(conn)
             threading.Thread(target=self.client, args=(conn,), daemon=True).start()
+
+    def finds(self, devices: list[dict]) -> None:
+        """The search found something: the list is this now, and every client hears that it changed."""
+        self.devices = devices
+        for conn in list(self.clients):
+            try:
+                conn.sendall(struct.pack("<4sIII", b"ORGB", 0, 100, 0))
+            except OSError:
+                pass   # this one left
+
+    def stop(self) -> None:
+        self.sock.shutdown(socket.SHUT_RDWR)
+        self.sock.close()
+        self.hang_up()
+
+    def hang_up(self) -> None:
+        for conn in list(self.clients):
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
     @staticmethod
     def recv(conn, n):
@@ -162,10 +190,10 @@ class FakeServer:
                 elif pid == 50:
                     self.names.append(payload.rstrip(b"\0").decode())
                 elif pid == 0:
-                    conn.sendall(struct.pack("<4sIII", b"ORGB", 0, 0, 4) + struct.pack("<I", len(DEVICES)))
+                    conn.sendall(struct.pack("<4sIII", b"ORGB", 0, 0, 4) + struct.pack("<I", len(self.devices)))
                 elif pid == 1:
                     asked = struct.unpack("<I", payload)[0] if payload else 0
-                    data = encode_device(DEVICES[dev], asked)
+                    data = encode_device(self.devices[dev], asked)
                     conn.sendall(struct.pack("<4sIII", b"ORGB", dev, 1, len(data)) + data)
                 else:
                     self.packets.append((dev, pid, payload))
@@ -173,7 +201,6 @@ class FakeServer:
             conn.close()
 
     def take(self) -> list[tuple[int, int, bytes]]:
-        import time
         time.sleep(0.2)
         got, self.packets = self.packets, []
         return got
@@ -277,6 +304,84 @@ bl.save(dict(cfg, effect="static", color="#FFFFFF", brightness=100))
 check(bl.main(["apply"]) == 0 and bl.cached_count() == 3 and len(by_device(server.take())) == 3,
       "bugos-lighting apply: every device, and the count is cached for the page list")
 check(json.loads(bl.config_path().read_text())["color"] == "#FFFFFF", "the choice is saved in ~/.config/bugos/lighting.json")
+
+
+# ============================================================== a server that is still looking for its devices ===
+def searching(*steps: tuple[float, int]) -> FakeServer:
+    """A server that has just started: nothing in its list, and after each number of seconds it has found this many."""
+    srv = FakeServer(devices=[])
+    os.environ["BUGOS_OPENRGB_PORT"] = str(srv.port)
+
+    def search() -> None:
+        for seconds, n in steps:
+            time.sleep(seconds)
+            srv.finds(DEVICES[:n])
+
+    threading.Thread(target=search, daemon=True).start()
+    return srv
+
+
+slow = searching((0.4, 1), (0.6, 2), (0.7, 3))
+code = bl.main(["apply"])
+check(code == 0 and sorted(by_device(slow.take())) == [0, 1, 2] and bl.cached_count() == 3,
+      "apply, while the server is still looking (0, 1, 2 and then 3 devices): every device has the lighting")
+slow.stop()
+slow = searching((3.0, 3))
+got = bl.devices(wait=20.0, settled=True)
+check([d.name for d in got or []] == [d["name"] for d in DEVICES],
+      f"devices, after a start in which nothing is found for three seconds: the whole list ({[d.name for d in got or []]})")
+slow.stop()
+
+# bugos-lighting.service: the lighting is set once the devices are there, and again when the list changes later.
+slow = searching((0.3, 1))
+ended: list[int] = []
+used: list[float] = []
+
+
+def watching() -> None:
+    began = time.thread_time()
+    ended.append(bl.main(["watch"]))
+    used.append(time.thread_time() - began)
+
+
+threading.Thread(target=watching, daemon=True).start()
+time.sleep(3.2)
+first = by_device(slow.take())
+bl.save(dict(cfg, effect="static", color="#0000FF", brightness=100))
+slow.finds(DEVICES)
+time.sleep(2.6)
+later = by_device(slow.take())
+check(sorted(first) == [0] and first[0][0][1]["colors"] == [0xFFFFFF],
+      f"watch: the lighting is set once the first device is found ({first})")
+check(sorted(later) == [0, 1, 2] and later[0][0][1]["colors"] == [0xFF0000] and bl.cached_count() == 3,
+      f"watch: a device that is found later has the lighting too, the one that is saved then ({sorted(later)})")
+quiet = by_device(slow.take())
+slow.hang_up()                # the connection breaks, the server goes on: connect again
+time.sleep(2.8)
+again = by_device(slow.take())
+check(sorted(again) == [0, 1, 2] and not ended, f"watch: a broken connection is made again ({sorted(again)} {ended})")
+slow.stop()
+deadline = time.monotonic() + 8
+while not used and time.monotonic() < deadline:
+    time.sleep(0.05)
+check(quiet == {} and ended == [0] and used and used[0] < 0.5,
+      f"watch: nothing is sent again without a change, and it ends with the server ({quiet} {ended} {used})")
+bl.save(dict(cfg, effect="static", color="#FFFFFF", brightness=100))
+
+UNITS = ROOT / "system_files/usr/lib/systemd/user"
+srv_unit = (UNITS / "bugos-openrgb.service").read_text()
+own_unit = (UNITS / "bugos-lighting.service").read_text() if (UNITS / "bugos-lighting.service").exists() else ""
+check("\nWants=bugos-lighting.service\n" in srv_unit and "ExecStartPost=" not in srv_unit
+      and "\nExecStart=/usr/bin/bugos-lighting watch\n" in own_unit
+      and "\nBindsTo=bugos-openrgb.service\n" in own_unit and "\nAfter=bugos-openrgb.service\n" in own_unit
+      and "[Install]" not in own_unit,
+      "units: the server brings bugos-lighting.service, which runs as long as the server does; a start does not wait")
+if shutil.which("systemd-analyze") and own_unit:
+    import subprocess
+    v = subprocess.run(["systemd-analyze", "verify", "--user", "--man=no", str(UNITS / "bugos-openrgb.service"),
+                        str(UNITS / "bugos-lighting.service")], capture_output=True, text=True)
+    bad = [x for x in (v.stdout + v.stderr).splitlines() if "bugos-" in x and "is not executable" not in x]
+    check(not bad, f"systemd-analyze verify: both units read cleanly ({bad})")
 
 dead = socket.socket()
 dead.bind(("127.0.0.1", 0))
@@ -540,6 +645,24 @@ page.effect.knoppen["spectrum"].click()
 settle()
 check(notes.lines["lighting-colour-effect"].isVisibleTo(page) and not page.accent_row.titel.isEnabled(),
       "page: Spectrum: no colour, so the colour and the accent colour are disabled")
+
+# The real page while the server is still looking: the list completes itself, also right after Lighting is turned on.
+def names() -> list[str]:
+    return [r.titel.text() for r in page.devices_card.findChildren(Rij) if r.objectName() == "lighting_device"]
+
+
+bi.VOORBEELD = False
+bl.save(dict(cfg, effect="static", color="#FFFFFF", brightness=100))
+slow = searching((0.5, 1), (0.7, 3))
+page.ververs()
+settle()
+deadline = time.monotonic() + 8
+while len(names()) < 3 and time.monotonic() < deadline:
+    settle(1)
+check(len(names()) == 3 and page.devices_card.isVisibleTo(page),
+      f"page, opened while the server is still looking: every device is in the list in the end ({names()})")
+slow.stop()
+bi.VOORBEELD = True
 
 win.close()
 shutil.rmtree(TMP, ignore_errors=True)

@@ -563,8 +563,9 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 - [ ] Static, Breathing, Spectrum and Off on both devices; Brightness dims them; a device switched off in the list
       keeps its own lighting; **Match my accent colour** follows Settings > Appearance > accent colour (the next time
       you change the lighting). `journalctl --user -t bugos-lighting` says which device fell back to a static colour
-- [ ] Sign out and in, and restart: the lighting comes back by itself. Turn Lighting off: the service stops and the
-      devices keep the last colour (their own firmware takes over after a power cycle)
+- [ ] Sign out and in, and restart: the lighting comes back by itself on **every** device, also memory and motherboard
+      (`journalctl --user -t bugos-lighting` names them; `bugos-lighting.service` stays active). Turn Lighting off: both
+      services stop and the devices keep the last colour (their own firmware takes over after a power cycle)
 - [ ] The root `openrgb.service` stays disabled (`systemctl is-enabled openrgb` says disabled)
 - [ ] Memory and motherboard buses (SMBus): with Lighting off, `ls -l /dev/i2c-*` and `getfacl /dev/i2c-N` show the
       chipset's SMBus (`i2cdetect -l`: "SMBus I801" or "SMBus PIIX4") as `crw-------` root with no user ACL, while a

@@ -2,7 +2,8 @@
 
 The switch at the top starts or stops the OpenRGB server (the user's own bugos-openrgb.service). With it on: brightness,
 an effect (static colour, breathing, spectrum, off), the colour or the accent colour, and a switch per device that BugOS
-should leave alone. Every change is saved and set on the devices at once; the service sets it again at every sign-in.
+should leave alone. Every change is saved and set on the devices at once; bugos-lighting.service sets it again at every
+sign-in.
 
 The page is only there when OpenRGB is installed and an RGB device is plugged in (bugos_lighting.present). Settings that
 affect each other say so (bugos_settings_dependencies): Lighting off disables the rest, the accent colour and the
@@ -120,7 +121,17 @@ class LightingPage(Blad):
         self.cfg = bl.load()
         self.show_cfg()
         if self.cfg["enabled"]:
-            op_achtergrond(self, lambda: bl.devices(wait=2.0), self.show_devices)
+            op_achtergrond(self, lambda: bl.devices(wait=2.0), self.show_first)
+
+    def show_first(self, found) -> None:
+        """What the server has now; when it only just started, the rest follows."""
+        self.show_devices(found)
+        if found is not None:
+            op_achtergrond(self, lambda: bl.devices(settled=True), self.show_rest)
+
+    def show_rest(self, found) -> None:
+        if found is not None and [c.key for c in found] != [c.key for c in self.devices or []]:
+            self.show_devices(found)
 
     def show_devices(self, found) -> None:
         self.devices = found
@@ -152,8 +163,8 @@ class LightingPage(Blad):
                 return "service"
             if not on:
                 return []
-            # The service sets the saved lighting itself once it is up (ExecStartPost); here only the list.
-            found = bl.devices(wait=20.0)
+            # bugos-lighting.service sets the saved lighting once the devices are found; here only the list.
+            found = bl.devices(wait=20.0, settled=True)
             return found if found is not None else "server"
 
         def done(result) -> None:

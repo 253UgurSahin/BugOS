@@ -1,8 +1,9 @@
 #!/usr/bin/python3
-"""bugos-lighting apply - set your saved lighting (Settings > Devices > Lighting) on every RGB device.
+"""bugos-lighting apply|watch - set your saved lighting (Settings > Devices > Lighting) on every RGB device.
 
-Run by bugos-openrgb.service once the OpenRGB server is up (ExecStartPost), so the lighting you chose comes back after
-every sign-in. Does nothing while Lighting is off. Diagnostics: journalctl --user -t bugos-lighting. See bugos_lighting.py.
+watch is bugos-lighting.service, beside the OpenRGB server: it sets the lighting once the server has found the devices, so
+it comes back after every sign-in, and again when its list of devices changes. apply does it once. Both do nothing while
+Lighting is off. Diagnostics: journalctl --user -t bugos-lighting. See bugos_lighting.py.
 """
 
 import os

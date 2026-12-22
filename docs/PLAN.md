@@ -239,7 +239,8 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
   headset, see TESTING.md
 - [ ] **Lighting (beta)** (2026-12-17): Settings > Devices > Lighting like Windows 11 Dynamic Lighting, through
   OpenRGB's SDK server (`bugos-openrgb.service`, a user service on 127.0.0.1, off until you turn Lighting on): on/off,
-  brightness, effect, colour or the accent colour, and a switch per device. `openrgb` and `openrgb-udev-rules` are in
+  brightness, effect, colour or the accent colour, and a switch per device. `bugos-lighting.service` runs beside it and
+  sets your lighting once the server has found the devices, and again when its list changes. `openrgb` and `openrgb-udev-rules` are in
   the image; `61-bugos-smbus.rules` keeps the memory and motherboard buses (SMBus) and `/dev/port` root's, and turning
   Lighting on gives the SMBus to the person at the computer after an administrator's password
   (`bugos-lighting-root smbus-on`, `/etc/bugos/lighting-smbus`). Tested with a fake SDK server (`tools/test_lighting.py`); check on the owner's K95 and Basilisk, see
