@@ -97,7 +97,7 @@ public Q_SLOTS:
     }
     Q_SCRIPTABLE void SecondaryActivate(int, int) { s_heard << QStringLiteral("SecondaryActivate"); }
     Q_SCRIPTABLE void ContextMenu(int, int) { s_heard << QStringLiteral("ContextMenu"); }
-    Q_SCRIPTABLE void Scroll(int, const QString &) {}
+    Q_SCRIPTABLE void Scroll(int delta, const QString &direction) { s_heard << QStringLiteral("Scroll %1 %2").arg(delta).arg(direction); }
 };
 
 class NepMenu : public QObject
@@ -337,6 +337,15 @@ int main(int argc, char *argv[])
     klopt(wacht([&] { return menu1.geklikt == QList<int>{3}; }), "een klik in het menu gaat naar de app (Event clicked)");
     klopt(vak.activeer(0, 10, 10) && wacht([&] { return item1.geactiveerd == 1; }), "klikken op het pictogram: Activate");
     klopt(s_heard == QStringList({QStringLiteral("menu 3"), QStringLiteral("Activate")}), "without a start token the app is not given one");
+
+    // B659: an app that divides by 120 (a notch of a mouse wheel, as the panel of KDE sends it) did nothing with a 1.
+    s_heard.clear();
+    vak.scroll(0, 1);
+    vak.scroll(0, -2);
+    klopt(wacht([&] { return s_heard.size() == 2; })
+              && s_heard == QStringList{QStringLiteral("Scroll 120 vertical"), QStringLiteral("Scroll -240 vertical")},
+          "scrolling over the icon: the app gets 120 for every notch of the wheel");
+    s_heard.clear();
 
     // A click that opens a window of the app comes with a start token, before the click itself: without one KWin leaves an
     // open window behind the others (B191). KWin's answer comes later, also when the list of icons changed meanwhile.

@@ -514,7 +514,7 @@ void Systeemvak::scroll(int rij, int stappen)
         return;
     const Item &it = m_items.at(rij);
     QDBusMessage m = QDBusMessage::createMethodCall(it.dienst, it.pad, ITEM, QStringLiteral("Scroll"));
-    m << stappen << QStringLiteral("vertical");
+    m << stappen * 120 << QStringLiteral("vertical");   // 120 for each notch, as the panel of KDE sends it
     m_bus.call(m, QDBus::NoBlock);
 }
 

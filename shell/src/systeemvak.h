@@ -84,7 +84,7 @@ public:
     // Vanuit de QML. x, y: waar op het scherm (sommige apps zetten hun eigen venster daar).
     Q_INVOKABLE bool activeer(int rij, int x, int y);        // false: deze app wil alleen zijn menu
     Q_INVOKABLE void secundair(int rij, int x, int y);       // middelste knop
-    Q_INVOKABLE void scroll(int rij, int stappen);
+    Q_INVOKABLE void scroll(int rij, int stappen);           // stappen: notches of the wheel
     // The menu of an app, by its key (SleutelRol): while a menu is open, its icon can get another place in the row.
     Q_INVOKABLE void askMenu(const QString &sleutel);        // the answer is menuReady; the shell never waits for an app
     Q_INVOKABLE void contextMenu(const QString &sleutel, int x, int y);   // de app tekent zijn eigen menu
