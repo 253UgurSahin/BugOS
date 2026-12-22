@@ -38,10 +38,10 @@ from bugos_base import log_error, note_text  # noqa: E402
 from bugos_fotos import schrijf_veilig  # noqa: E402
 from bugos_ui import (K, StreepKnop, TitleBar, kleur, lijn_icoon, luister, maak_app, platte_tip, px, t,  # noqa: E402
                       thread_run)
-from PySide6.QtCore import (QBuffer, QEventLoop, QIODevice, QMimeData, QObject, QPointF, QRect, QRectF,  # noqa: E402
-                            QSize, Qt, QThread, QTimer, QUrl, Signal, Slot)
-from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QImage, QKeySequence, QPainter,  # noqa: E402
-                           QPainterPath, QPen, QPolygonF, QShortcut)
+from PySide6.QtCore import (QBuffer, QByteArray, QEventLoop, QIODevice, QMetaType, QMimeData, QObject,  # noqa: E402
+                            QPointF, QRect, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal, Slot)
+from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QImage, QImageWriter,  # noqa: E402
+                           QKeySequence, QPainter, QPainterPath, QPen, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,  # noqa: E402
                                QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -1232,7 +1232,7 @@ class Bewerker(QWidget):
         self.setStyleSheet(bewerker_stijl())
         self.pad: Path | None = None
         self.unsaved = False       # what you see is not in a file: saving did not work
-        self.copied: QMimeData | None = None      # by the last stroke, or as the new snip (copy_picture)
+        self.copied: Copied | None = None      # by the last stroke, or as the new snip (copy_picture)
         self.doek = Doek(self)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -1375,7 +1375,7 @@ class Bewerker(QWidget):
             e.ignore()
             return
         if self.copied is not None and QApplication.clipboard().mimeData() is self.copied:
-            copy_picture(self.doek.samengevoegd())
+            copy_picture(self.copied.beeld)
         super().closeEvent(e)
         # It is not opened again, and its picture goes now (see Knipper.af).
         self.copied = None
@@ -1508,13 +1508,52 @@ def ikoonknop(icoon: str, uitleg: str, doe) -> QPushButton:
     return k
 
 
-def copy_picture(beeld: QImage, stays: bool = True) -> QMimeData:
+def picture_bytes(beeld: QImage, kind: str) -> bytes:
+    """A picture as a file of this kind ("png", "jpg"). OSError: that did not work. The last PNG is remembered: the file and
+    the clipboard want the same one, and of a 4K screen it is 0.4 s of work (B657)."""
+    key = beeld.cacheKey()
+    if kind == "png" and ACTIEF.get("png", (None,))[0] == key:
+        return ACTIEF["png"][1]
+    data = QBuffer()
+    data.open(QIODevice.OpenModeFlag.WriteOnly)
+    if not beeld.save(data, kind):
+        raise OSError(f"cannot make a {kind or 'picture'}")
+    made = bytes(data.data())
+    if kind == "png":
+        ACTIEF["png"] = (key, made)
+    return made
+
+
+class Copied(QMimeData):
+    """A snip on the clipboard, in every kind that Qt can write. The desktop reads the PNG right after each copy, to have it
+    when this program ends. With setImageData Qt would make that one again for each who asks."""
+
+    def __init__(self, beeld: QImage):
+        super().__init__()
+        self.beeld = beeld
+
+    def formats(self) -> list[str]:
+        kinds = [bytes(kind.data()).decode() for kind in QImageWriter.supportedImageFormats()]
+        return ["image/png", *(f"image/{kind}" for kind in kinds if kind != "png"), *super().formats()]
+
+    def retrieveData(self, name: str, kind: QMetaType) -> object:  # noqa: N802
+        if name == "application/x-qt-image":      # (only this program itself asks that)
+            return self.beeld
+        if not name.startswith("image/"):
+            return super().retrieveData(name, kind)
+        try:
+            return QByteArray(picture_bytes(self.beeld, name.removeprefix("image/")))
+        except OSError:
+            log_error(f"cannot give the snip as {name}")
+            return None
+
+
+def copy_picture(beeld: QImage, stays: bool = True) -> Copied:
     """A snip on the clipboard. After this program ends the desktop puts it back: the BugOS shell always, but Klipper (the
     classic desktop) only a picture with this mark, as KDE's own screenshots have; else it puts back an older text (B656).
     stays: False for each stroke in the editor. Klipper puts every marked one in its list, so twenty strokes would push
     out all the rest; closing the editor marks the last one."""
-    data = QMimeData()
-    data.setImageData(beeld)
+    data = Copied(beeld)
     if stays:
         data.setData("x-kde-force-image-copy", b"")
     QApplication.clipboard().setMimeData(data)
@@ -1525,18 +1564,15 @@ def write_picture(beeld: QImage, pad: Path) -> None:
     """Write a picture; the format follows the name (.png, .jpg). OSError: it did not work, and then a picture that was
     there is still whole and there is no half one (B512). First in memory: Qt also says that it saved a picture when its
     last bytes did not fit on the disk."""
-    data = QBuffer()
-    data.open(QIODevice.OpenModeFlag.WriteOnly)
-    if not beeld.save(data, pad.suffix[1:]):
-        raise OSError(f"cannot make a {pad.suffix or 'picture'}")
+    data = picture_bytes(beeld, pad.suffix[1:].lower())
     real = Path(os.path.realpath(pad))      # (a shortcut stays a shortcut)
     if real.exists():
-        schrijf_veilig(real, bytes(data.data()))
+        schrijf_veilig(real, data)
         return
     file = open(real, "xb")
     try:
         with file:
-            file.write(bytes(data.data()))
+            file.write(data)
     except OSError:
         real.unlink(missing_ok=True)
         raise

@@ -85,7 +85,7 @@ lader.exec_module(knip)
 import gc  # noqa: E402
 
 import shiboken6  # noqa: E402
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer  # noqa: E402
+from PySide6.QtCore import QBuffer, QIODevice, QPoint, QPointF, QRect, QRectF, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFrame, QMenu, QPushButton  # noqa: E402
@@ -1062,6 +1062,52 @@ _bw.close()
 klopt(_states == [(True, [True, True])] and QApplication.clipboard().text() == "from another program",
       f"B656: Copy in the editor adds the mark at once {_states}, and closing it leaves what you copied elsewhere alone "
       f"({QApplication.clipboard().text()!r})")
+
+# ------------------------------------------------------------------------------------------- one PNG for both (B657)
+# The BugOS shell reads every copy at once, as a PNG, to have it when this program ends.
+_made: list[str] = []
+_real_save = QImage.save
+
+
+def counted_save(picture: QImage, *where) -> bool:
+    _made.append(where[1])
+    return _real_save(picture, *where)
+
+
+def desktop_reads(kind: str = "png") -> bytes:
+    """What another program gets on Wayland: of a copy that has a QImage Qt makes the picture itself, again each time."""
+    mime = QApplication.clipboard().mimeData()
+    if not mime.hasImage():
+        return bytes(mime.data(f"image/{kind}").data()) if mime.hasFormat(f"image/{kind}") else b""
+    data = QBuffer()
+    data.open(QIODevice.OpenModeFlag.WriteOnly)
+    QImage(mime.imageData()).save(data, kind)
+    return bytes(data.data())
+
+
+_drawn = _m / "Schermafbeelding een.png"
+_bw = knip.bewerk(_drawn)
+QImage.save = counted_save
+stroke(_bw, 30)
+wacht(600)
+_read = [desktop_reads(), desktop_reads()]     # the shell, and a program that pastes
+_bw.close()
+_read.append(desktop_reads())
+QImage.save = _real_save
+klopt(_made == ["png"] and _read == [_drawn.read_bytes()] * 3,
+      f"B657: a stroke in the editor makes one PNG, for the file and for everyone who reads the clipboard, also after the "
+      f"editor closed ({_made}, {[len(x) for x in _read]} and {_drawn.stat().st_size} bytes)")
+_others = [QImage.fromData(desktop_reads(kind)) for kind in ("bmp", "jpeg", "tiff")]
+klopt([x.size().toTuple() for x in _others] == [(200, 150)] * 3 and red_lines(_others[0], 30) == [True]
+      and QApplication.clipboard().mimeData().hasFormat(KEEP),
+      f"B657: ... a program that wants another kind (a Windows program: a bitmap) still gets it, and the mark of B656 is there "
+      f"{[x.size().toTuple() for x in _others]}")
+_logged: list[str] = []
+_real_log, knip.log_error = knip.log_error, _logged.append
+knip.copy_picture(QImage())
+klopt(desktop_reads() == b"" and _logged == ["cannot give the snip as image/png"],
+      f"B657: ... and a picture that cannot be made gives nothing, with a line in the journal {_logged}")
+knip.log_error = _real_log
 
 # ------------------------------------------------------------------------------------------- how long it stays
 
