@@ -903,11 +903,11 @@ def wait(until, seconds=10):
 """
 
 
-def own_process(body: str, seconds: int = 60) -> tuple[int, str]:
-    """(exit code, output) of this piece of test; the exit code is -1 when it took too long."""
+def own_process(body: str, seconds: int = 60, **extra: str) -> tuple[int, str]:
+    """(exit code, output) of this piece of test; the exit code is -1 when it took too long. extra: for its environment."""
     home = Path(tempfile.mkdtemp(prefix="own-", dir=TMP))
     env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
-           "XDG_CACHE_HOME": str(home / ".cache")}
+           "XDG_CACHE_HOME": str(home / ".cache"), **extra}
     try:
         r = subprocess.run([sys.executable, "-c", OWN + body], env=env, capture_output=True, text=True, timeout=seconds)
     except subprocess.TimeoutExpired:
@@ -1186,6 +1186,58 @@ os._exit(0)
 """)
 klopt((_code, _out) == (0, "True 25 True 250"),
       f"B565: a long search shows the songs as they are found, and goes on where it stopped ({_code}, {_out})")
+
+# B581: at 150% a cover was made for 100% and then enlarged, so it was blurred, and the note of an album without a cover was
+# far from its middle. Here a cover has black and white lines, each one pixel of the screen wide.
+_code, _out = own_process("""
+from PySide6.QtCore import QBuffer, QEvent, QIODevice
+from PySide6.QtGui import QImage
+from PySide6.QtWidgets import QApplication
+
+def sharp(picture, x, y):
+    row = [picture.pixelColor(x + i, y).lightness() for i in range(20)]
+    return max(row) - min(row) > 150
+
+wide = rk.HOES * 3 // 2
+striped = QImage(wide, wide, QImage.Format.Format_RGB32)
+for x in range(wide):
+    for y in range(wide):
+        striped.setPixel(x, y, 0xFFFFFFFF if x % 2 else 0xFF000000)
+buffer = QBuffer()
+buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+striped.save(buffer, "PNG")
+mm.mp3(MUSIC / "1.mp3", 100, {"TIT2": "One", "TPE1": "A", "TALB": "A"}, buffer.data().data())
+mm.wav(MUSIC / "2.wav", 10, {"TIT2": "Two", "TPE1": "B", "TALB": "B"})
+w = rk.Muziek([])
+w.resize(900, 600)
+w.show()
+w.toon("albums")
+wait(lambda: w.zoeker is None and w.v_albums.count() == 2 and str(MUSIC / "1.mp3") in w.hoezen and not w._reading)
+page = w.v_albums.viewport().grab().toImage()
+print(w.devicePixelRatioF(), end=" ")
+for i in range(2):
+    r = w.v_albums.visualItemRect(w.v_albums.item(i))
+    left, top = int(1.5 * (r.x() + (r.width() - rk.HOES) // 2)), int(1.5 * (r.y() + 4))
+    if i == 0:
+        print("sharp" if sharp(page, left + wide // 2, top + wide // 2) else "blurred", end=" ")
+        continue
+    ground = page.pixelColor(left + 20, top + 20)
+    ink = [(x, y) for x in range(6, wide - 6) for y in range(6, wide - 6) if page.pixelColor(left + x, top + y) != ground]
+    off = [(min(n) + max(n)) / 2 - wide / 2 for n in zip(*ink)]
+    print("note in the middle" if ink and max(map(abs, off)) < 5 else f"note off by {off}", end=" ")
+w.open_album(0)
+w.speel_lijst(w.m_detail.rijen, 0)
+print([(p.width(), p.devicePixelRatio()) for p in (w.n_hoes.pixmap(), w.d_hoes.pixmap())],
+      sharp(w.d_hoes.pixmap().toImage(), 90, 90), end=" ")
+made, real = [], rk.cover_picture
+rk.cover_picture = lambda *a: made.append(real(*a)) or made[-1]
+w.devicePixelRatioF = lambda: 2.0       # the window goes to another screen
+QApplication.sendEvent(w, QEvent(QEvent.Type.DevicePixelRatioChange))
+print([(p.width(), p.devicePixelRatio()) for p in made], flush=True)
+os._exit(0)
+""", QT_SCALE_FACTOR="1.5")
+klopt((_code, _out) == (0, "1.5 sharp note in the middle [(72, 1.5), (228, 1.5)] True [(96, 2.0), (304, 2.0)]"),
+      f"B581: the covers are made for the scale of the screen ({_code}, {_out})")
 
 # Zonder muziek: uitleg en een knop naar de map Muziek.
 shutil.rmtree(MUZIEK)

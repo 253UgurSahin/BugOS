@@ -17,6 +17,7 @@ Jip-en-Janneke:
 """
 from __future__ import annotations
 
+import math
 import os
 import sys
 import time
@@ -33,9 +34,10 @@ import bugos_mpris  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Segment, TitleBar, button_text, label, lijn_icoon,  # noqa: E402
                       maak_app, name_clear_button, platte_tip, ring_zichtbaar, ronde_knop, sectie, start, t, uitvoeren,
                       vraag_ja, vraag_tekst)
-from PySide6.QtCore import (QAbstractTableModel, QEvent, QLocale, QModelIndex, QPoint, QRect, QRectF, QSize,  # noqa: E402
-                            QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
-from PySide6.QtGui import QAction, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPixmap  # noqa: E402
+from PySide6.QtCore import (QAbstractTableModel, QBuffer, QEvent, QIODevice, QLocale, QModelIndex, QPoint,  # noqa: E402
+                            QRect, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
+from PySide6.QtGui import (QAction, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath,  # noqa: E402
+                           QPixmap, QPixmapCache)
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer  # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView,  # noqa: E402
                                QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton,
@@ -70,41 +72,50 @@ def index_pad() -> Path:
     return basis / "bugos" / "muziek-index.json"
 
 
-def leeg_hoesje(maat: int, icon: str = "muziek") -> QPixmap:
-    """Een album zonder plaatje: een vlak met een muzieknootje (or another line icon, such as the radio)."""
-    pm = QPixmap(maat, maat)
-    pm.fill(Qt.GlobalColor.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(K["knop"]))
-    p.drawRoundedRect(0, 0, maat, maat, maat * 0.08, maat * 0.08)
-    noot = lijn_icoon(icon, "tekst3", maat // 3, gekozen=None).pixmap(maat // 3, maat // 3)
-    p.drawPixmap((maat - noot.width()) // 2, (maat - noot.height()) // 2, noot)
-    p.end()
-    return pm
-
-
-def rond_hoesje(data: bytes | None, maat: int) -> QImage | None:
-    """Het plaatje uit een muziekbestand, vierkant bijgesneden met ronde hoekjes. (A QImage: it is made outside the thread
-    of the window, where a QPixmap may not be.)"""
-    if not data:
-        return None
+def small_cover(data: bytes | None, maat: int) -> bytes | None:
+    """The cover from a song, as a square of at most this size and as a small file: the covers of all albums stay in memory.
+    (With a QImage: it is made outside the thread of the window, where a QPixmap may not be.)"""
     bron = QImage()
-    if not bron.loadFromData(data):
+    if not data or not bron.loadFromData(data):
         return None
+    maat = min(maat, bron.width(), bron.height())
     bron = bron.scaled(maat, maat, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                        Qt.TransformationMode.SmoothTransformation)
-    pm = QImage(maat, maat, QImage.Format.Format_ARGB32_Premultiplied)
+    bron = bron.copy((bron.width() - maat) // 2, (bron.height() - maat) // 2, maat, maat)
+    uit = QBuffer()
+    uit.open(QIODevice.OpenModeFlag.WriteOnly)
+    if bron.hasAlphaChannel():
+        bron.save(uit, "PNG")
+    else:
+        bron.save(uit, "JPG", 92)
+    return uit.data().data()
+
+
+def cover_picture(song: str, cover: bytes | None, maat: int, dpr: float, icon: str = "muziek") -> QPixmap:
+    """The cover of this song (from small_cover) with round corners, made for the scale of the screen; without a cover a square
+    with a note, or another line icon. Qt's picture cache keeps the last ones (Muziek.__init__ sets how much)."""
+    key = f"cover {maat} {dpr} " + (song if cover else f"{icon} {K['knop']} {K['tekst3']}")
+    pm = QPixmapCache.find(key)
+    if pm is not None:
+        return pm
+    px = round(maat * dpr)
+    pm = QPixmap(px, px)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    from PySide6.QtGui import QPainterPath
-    pad = QPainterPath()
-    pad.addRoundedRect(0, 0, maat, maat, maat * 0.08, maat * 0.08)
-    p.setClipPath(pad)
-    p.drawImage((maat - bron.width()) // 2, (maat - bron.height()) // 2, bron)
+    vorm = QPainterPath()
+    vorm.addRoundedRect(0, 0, px, px, px * 0.08, px * 0.08)
+    if cover:
+        p.setClipPath(vorm)
+        p.drawImage(0, 0, QImage.fromData(cover).scaled(px, px, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                                        Qt.TransformationMode.SmoothTransformation))
+    else:
+        p.fillPath(vorm, QColor(K["knop"]))
+        noot = lijn_icoon(icon, "tekst3", maat // 3, gekozen=None).pixmap(QSize(px // 3, px // 3), 1.0)
+        p.drawPixmap((px - noot.width()) // 2, (px - noot.height()) // 2, noot)
     p.end()
+    pm.setDevicePixelRatio(dpr)
+    QPixmapCache.insert(key, pm)
     return pm
 
 
@@ -134,6 +145,10 @@ class AlbumTekenaar(QStyledItemDelegate):
 
     speel = Signal(int)
 
+    def __init__(self, covers: dict[str, bytes | None], ouder=None):
+        super().__init__(ouder)
+        self.covers = covers
+
     def sizeHint(self, _opt, _index) -> QSize:  # noqa: N802 (Qt name)
         return QSize(HOES + 18, HOES + 62)
 
@@ -149,9 +164,9 @@ class AlbumTekenaar(QStyledItemDelegate):
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         hoes = self._hoes_vak(opt.rect)
-        ic = index.data(Qt.ItemDataRole.DecorationRole)
-        if isinstance(ic, QIcon):
-            p.drawPixmap(hoes, ic.pixmap(HOES, HOES))
+        song = index.data(DATA + 1)
+        p.drawPixmap(hoes, cover_picture(song, self.covers.get(song), HOES,
+                                         p.device().devicePixelRatioF() if p.device() else 1.0))
         onder = bool(opt.state & QStyle.StateFlag.State_MouseOver)
         gekozen = bool(opt.state & QStyle.StateFlag.State_Selected)
         if gekozen or opt.state & QStyle.StateFlag.State_HasFocus and gekozen:
@@ -365,7 +380,8 @@ class Muziek(QWidget):
         self.kop_sub: dict[str, QLabel] = {}     # the small count next to a page title
         self.album_volgorde = 1                  # 0 recent, 1 A–Z, 2 artist
         self.reader = sp.Reader(self)            # for what has to come from the drives with your music (B566)
-        self.hoezen: dict[str, QPixmap | None] = {}   # pad van het eerste nummer -> plaatje (None: geen)
+        self.hoezen: dict[str, bytes | None] = {}   # pad van het eerste nummer -> plaatje (small_cover; None: geen)
+        QPixmapCache.setCacheLimit(max(QPixmapCache.cacheLimit(), 64 * 1024))      # KB: a few screens full of covers
         self._hoes_rij: dict[str, list[str]] = {}     # per folder: the albums (their first song) that wait for their cover
         self._reading: set[str] = set()          # the covers that are being read, and the folders of _hoes_rij that are busy
         self._art = ("", "")                     # the song of the picture for the quick menu, and the file of that picture
@@ -622,7 +638,7 @@ class Muziek(QWidget):
         self.v_albums.setMouseTracking(True)
         self.v_albums.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.v_albums.setViewportMargins(14, 0, 0, 0)
-        self.album_tekenaar = AlbumTekenaar(self.v_albums)
+        self.album_tekenaar = AlbumTekenaar(self.hoezen, self.v_albums)
         self.album_tekenaar.speel.connect(self.speel_album)
         self.v_albums.setItemDelegate(self.album_tekenaar)
         self.v_albums.itemActivated.connect(lambda it: self.open_album(it.data(DATA)))
@@ -990,7 +1006,6 @@ class Muziek(QWidget):
 
     def vul_albums(self) -> None:
         self.v_albums.clear()
-        leeg = QIcon(leeg_hoesje(HOES))
         self._hoes_rij.clear()
         for i, a in enumerate(self.albums):
             it = QListWidgetItem(f"{a.toon_naam}\n{a.toon_artiest}")
@@ -998,9 +1013,8 @@ class Muziek(QWidget):
             it.setToolTip(platte_tip(f"{a.toon_naam} — {a.toon_artiest}"))
             it.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
             sleutel = a.nummers[0].pad
-            pm = self.hoezen.get(sleutel, False)
-            it.setIcon(QIcon(pm) if pm else leeg)
-            if pm is False:
+            it.setData(DATA + 1, sleutel)       # what AlbumTekenaar draws
+            if sleutel not in self.hoezen:
                 self._hoes_rij.setdefault(self._folder_of(sleutel), []).append(sleutel)
             self.v_albums.addItem(it)
         for folder in self._hoes_rij:
@@ -1018,32 +1032,46 @@ class Muziek(QWidget):
         while self._hoes_rij.get(folder) and folder not in self._reading:
             pad = self._hoes_rij[folder].pop(0)
             if pad not in self.hoezen:
-                self._reading.add(folder)
-                self.reader.ask(lambda: rond_hoesje(mz.hoes(pad), HOES), lambda image: self._cover_read(pad, image, folder))
+                self._read_cover(pad, folder)
 
-    def _cover_read(self, pad: str, image: QImage | None, asked: str) -> None:
-        """This cover is read: show it where it is wanted. asked: the entry in _reading, a folder or this song."""
+    def _read_cover(self, pad: str, asked: str, patience: float = 0.0) -> None:
+        """asked: the entry in _reading, a folder or this song. The cover is large enough for a screen at 200%, or at the scale
+        of this one."""
+        self._reading.add(asked)
+        maat = HOES * max(2, math.ceil(self.devicePixelRatioF()))
+        self.reader.ask(lambda: small_cover(mz.hoes(pad), maat), lambda cover: self._cover_read(pad, cover, asked), patience)
+
+    def _cover_read(self, pad: str, cover: bytes | None, asked: str) -> None:
+        """This cover is read: show it where it is wanted."""
         self._reading.discard(asked)
-        self.hoezen[pad] = QPixmap.fromImage(image) if image else None
-        if image:
+        self.hoezen[pad] = cover
+        if cover:
             for i, a in enumerate(self.albums):
                 if a.nummers[0].pad == pad and (it := self.v_albums.item(i)) is not None:
-                    it.setIcon(QIcon(self.hoezen[pad]))
-            if self.radio is None and pad == getattr(self, "_nu_pad", None):
-                self.n_hoes.setPixmap(self.hoes_van(pad, 48))
-            if self.m_detail.rijen and pad == self.m_detail.rijen[0].pad:
-                self.d_hoes.setPixmap(self.hoes_van(pad, HOES))
+                    self.v_albums.viewport().update(self.v_albums.visualItemRect(it))
+            if pad == getattr(self, "_nu_pad", None) or self.m_detail.rijen and pad == self.m_detail.rijen[0].pad:
+                self._show_covers()
         self._next_cover(asked)
 
-    def hoes_van(self, pad: str, maat: int) -> QPixmap:
-        """The cover of this song; an empty one until its drive answers (_cover_read shows it then)."""
-        if pad not in self.hoezen and pad not in self._reading:
-            self._reading.add(pad)
-            self.reader.ask(lambda: rond_hoesje(mz.hoes(pad), HOES), lambda image: self._cover_read(pad, image, pad), PATIENCE)
-        pm = self.hoezen.get(pad)
-        if not pm:
-            return leeg_hoesje(maat)
-        return pm.scaled(maat, maat, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    def _show_covers(self) -> None:
+        """The covers of the song that plays and of the page of an album, for the scale of the screen."""
+        dpr = self.devicePixelRatioF()
+        pad = getattr(self, "_nu_pad", None)
+        self.n_hoes.setPixmap(cover_picture("", None, 48, dpr, "radio") if self.radio is not None
+                              else cover_picture(pad or "", self.hoes_van(pad), 48, dpr))
+        eerste = self.m_detail.rijen[0].pad if self.m_detail.rijen else None
+        self.d_hoes.setPixmap(cover_picture(eerste or "", self.hoes_van(eerste), HOES, dpr))
+
+    def event(self, e) -> bool:
+        if e.type() == QEvent.Type.DevicePixelRatioChange:      # another scale, or a screen with another scale
+            self._show_covers()
+        return super().event(e)
+
+    def hoes_van(self, pad: str | None) -> bytes | None:
+        """The cover of this song; None until its drive answers (_cover_read shows it then)."""
+        if pad and pad not in self.hoezen and pad not in self._reading:
+            self._read_cover(pad, pad, PATIENCE)
+        return self.hoezen.get(pad)
 
     def vul_artiesten(self) -> None:
         self.v_artiesten.clear()
@@ -1205,9 +1233,9 @@ class Muziek(QWidget):
         self.d_sub.setText(" · ".join(delen))
         for k in (self.d_speel, self.d_shuffle, self.d_wachtrij, self.d_lijst):
             k.setEnabled(bool(nummers))
-        self.d_hoes.setPixmap(self.hoes_van(nummers[0].pad, HOES) if nummers else leeg_hoesje(HOES))
         self.m_detail.positions = self.detail_soort == "lijst"
         self.m_detail.zet(nummers)
+        self._show_covers()
         self.m_detail.zet_huidig(self.wachtrij.huidig)
 
     # --------------------------------------------------------------------------------------------- bibliotheek
@@ -1389,7 +1417,6 @@ class Muziek(QWidget):
                                                                                      if st.country else ""))
             self._kort_nu()
             self.n_titel.setToolTip(platte_tip(st.name))
-            self.n_hoes.setPixmap(leeg_hoesje(48, "radio"))
             self.setWindowTitle(st.name)   # the station alone: the app icon in the title bar says it is Music
         elif pad is None:
             # Er speelt niets: geen lege plek, maar een hoesje met een noot en wat je kunt doen.
@@ -1397,7 +1424,6 @@ class Muziek(QWidget):
                                 t("Dubbelklik op een nummer", "Double-click a song"))
             self._kort_nu()
             self.n_titel.setToolTip("")
-            self.n_hoes.setPixmap(leeg_hoesje(48))
             self.setWindowTitle(appnaam())
             self.tijdbalk.leeg()
         else:
@@ -1405,8 +1431,8 @@ class Muziek(QWidget):
             self._nu_teksten = (n.toon_titel, f"{n.toon_artiest} · {n.toon_album}" if n.album else n.toon_artiest)
             self._kort_nu()
             self.n_titel.setToolTip(platte_tip(n.toon_titel))
-            self.n_hoes.setPixmap(self.hoes_van(pad, 48))
             self.setWindowTitle(n.toon_titel)   # the song alone: the app icon in the title bar says it is Music
+        self._show_covers()
         if self.stapel.currentWidget() is self.p_wachtrij:
             self.vul_wachtrij()
         self._knoppen_bij()
