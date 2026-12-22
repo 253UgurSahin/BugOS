@@ -56,10 +56,10 @@ remotes = json.loads(conf.read_text()) if conf.exists() else {{}}
 def save():
     conf.parent.mkdir(parents=True, exist_ok=True)
     conf.write_text(json.dumps(remotes))
-def vraag(state, naam, default, typ="string", examples=None):
+def vraag(state, naam, default, typ="string", examples=None, verplicht=False):
     print(json.dumps({{"State": state, "Option": {{"Name": naam, "Default": default, "DefaultStr": str(default).lower()
                       if isinstance(default, bool) else str(default), "Type": typ, "Examples": examples or [],
-                      "Required": False}}, "Error": "", "Result": ""}}, indent=1))
+                      "Required": verplicht}}, "Error": "", "Result": ""}}, indent=1))
 def klaar():
     print(json.dumps({{"State": "", "Option": None, "Error": "", "Result": ""}}))
 def pad(spec):
@@ -71,13 +71,21 @@ if cmd == "config" and args[1] == "create":
     naam, soort = args[2], args[3]
     remotes[naam] = {{"type": soort, "opties": [a for a in args[4:] if "=" in a]}}
     save()
-    vraag("*oauth-islocal,teamdrive,," if soort == "drive" else "*oauth-islocal,choose_type,,", "config_is_local",
-          True, "bool")
+    if soort == "drive":   # rclone 1.76 (Fedora 44): first this, 'no' being its default
+        vraag("client_id_warning", "config_shared_client_id", False, "bool")
+    else:
+        vraag("*oauth-islocal,choose_type,,", "config_is_local", True, "bool")
 elif cmd == "config" and args[1] == "update":
     naam = args[2]
     state, result = args[args.index("--state") + 1], args[args.index("--result") + 1]
     if naam not in remotes:
         print("ERROR: no such remote", file=sys.stderr); sys.exit(1)
+    if state == "client_id_warning":
+        if result == "true":
+            vraag("*oauth-islocal,teamdrive,oauth,", "config_is_local", True, "bool")
+        else:   # your own Google client id: nothing BugOS can answer
+            vraag("client_id_set", "client_id", "", "string", verplicht=True)
+        sys.exit(0)
     if state.startswith("*oauth-islocal"):
         if result != "true":
             vraag("*oauth-authorize,,", "config_token", "", "string"); sys.exit(0)
@@ -181,6 +189,10 @@ klopt(_cmd[3] == "copy" and "sync" not in _cmd and "--exclude" in _cmd and "*.pa
 _terug = dict(bc.restore_commands(od, "woonkamer-pc", ["DOCUMENTS"]))["DOCUMENTS"]
 klopt("--ignore-existing" in _terug and _terug[4].endswith("BugOS-backup/woonkamer-pc/Documents"),
       "restore: never overwrites a file on your computer")
+klopt("OneDrive" in bc.explain('oauth2: "deleted_client" "The OAuth client was deleted."', gd)
+      and "opnieuw aan" not in bc.explain("couldn't fetch token: invalid_client", gd)
+      and "opnieuw aan" in bc.explain("couldn't fetch token: invalid_client", od),
+      "error in plain words: Google no longer accepts rclone's key (signing in again would not help)")
 klopt(bc.provider() is None and bc.chosen_folders({}) == ["DOCUMENTS", "PICTURES", "DESKTOP"],
       "not set up yet; Documents, Pictures and Desktop go along by default")
 klopt(bc.run_without_window() == 0 and not WOLK.joinpath("bugos-onedrive").exists(),
@@ -197,11 +209,21 @@ klopt(_tweede == "bezig", "one backup at a time (a second one is told it is busy
 echt = os.environ.get("BUGOS_TEST_RCLONE") or shutil.which("rclone")
 if echt:
     _conf = TMP / "echt.conf"
-    _uit = subprocess.run([echt, "--config", str(_conf), "config", "create", "bugos-gdrive", "drive", "scope=drive.file",
-                           "--non-interactive"], capture_output=True, text=True, timeout=60).stdout
-    _vraag = bc.read_question(_uit)
-    klopt(_vraag is not None and _vraag["Option"]["Name"] == "config_is_local"
-          and bc.answer_for(_vraag["Option"]) == "true", f"real rclone: first sign-in question understood ({echt})")
+    # B023: rclone 1.76 asks more for Google Drive than 'use a web browser?', and only the real one showed it. So follow
+    # BugOS' own answers, for every cloud it offers, up to the step that opens the browser.
+    for _p in bc.PROVIDERS.values():
+        _opdracht, _gezien, _naam = bc.sign_in_start(_p), [], ""
+        for _ in range(8):
+            _opdracht[0:3] = [echt, "--config", str(_conf)]
+            _vraag = bc.read_question(subprocess.run(_opdracht, capture_output=True, text=True, timeout=60).stdout) or {}
+            _optie = _vraag.get("Option") or {}
+            _naam, _antwoord = _optie.get("Name", ""), bc.answer_for(_optie) if _optie else None
+            _gezien.append(f"{_naam}={_antwoord}")
+            if _naam in ("", "config_is_local") or _antwoord is None:
+                break
+            _opdracht = bc.sign_in_next(_p, _vraag["State"], _antwoord)
+        klopt(_naam == "config_is_local" and _antwoord == "true",
+              f"real rclone, {_p.name}: BugOS' answers lead to the sign-in in the browser ({', '.join(_gezien)}; {echt})")
     _bron = TMP / "echt-bron"
     (_bron / "sub").mkdir(parents=True)
     (_bron / "sub" / "a.txt").write_text("hallo")

@@ -149,7 +149,8 @@ def rclone(*args: str) -> list[str]:
 # rclone asks its questions as JSON when it runs with --non-interactive: {"State": ..., "Option": {...}, "Error": ...}.
 # BugOS answers them itself (the browser sign-in, OneDrive's 'which drive', Google's 'shared drive?'), one step at a
 # time, until State is empty: then the remote is ready. The step that answers 'use a web browser' opens the browser
-# and waits until you have signed in.
+# and waits until you have signed in. tools/test_cloud_backup.py follows these answers with the real rclone too, when
+# there is one (in the image).
 
 def sign_in_start(p: Provider) -> list[str]:
     return rclone("config", "create", p.remote, p.kind, *p.options, "--non-interactive")
@@ -179,6 +180,10 @@ def answer_for(option: dict) -> str | None:
     naam = option.get("Name", "")
     if naam == "config_is_local":
         return "true"            # yes: this computer has a browser
+    if naam == "config_shared_client_id":
+        # rclone 1.76 (Fedora 44): "the shared Google Drive client_id is being retired ... continue anyway?", 'no' being
+        # its default. 'No' asks for a Google client id of your own, which nobody has: signing in then got stuck (B023).
+        return "true"
     if naam == "config_change_team_drive":
         return "false"           # your own Drive, not a shared one
     standaard = option.get("DefaultStr")
@@ -333,6 +338,12 @@ def explain(uitvoer: str, p: Provider | None = None) -> str:
     if "quota" in laag or "storage limit" in laag or "insufficient storage" in laag or "storagequotaexceeded" in laag:
         return t(f"Je {naam} is vol. Maak ruimte in {naam}, of kies minder mappen.",
                  f"Your {naam} is full. Make room in {naam}, or choose fewer folders.")
+    if p is not None and p.kind == "drive" and re.search(r"\b(deleted|disabled|invalid)_client\b", laag):
+        # Google stopped the key rclone shares with everyone (announced for 2026): signing in again does not help.
+        return t("Google laat BugOS niet meer bij Google Drive. Je bestanden in Google Drive blijven staan. Werk BugOS "
+                 "bij, of kies OneDrive of een USB-schijf.",
+                 "Google no longer lets BugOS use Google Drive. Your files in Google Drive stay there. Update BugOS, "
+                 "or choose OneDrive or a USB drive.")
     if "invalid_grant" in laag or "token expired" in laag or "unauthenticated" in laag \
             or re.search(r"\b(401|unauthorized)\b", laag) or "couldn't fetch token" in laag or "empty token" in laag:
         return t(f"BugOS mag niet meer bij je {naam}. Meld je opnieuw aan (Afmelden, daarna opnieuw kiezen).",
