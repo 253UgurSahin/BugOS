@@ -875,7 +875,7 @@ class Taakbeheer(AdvancedPages, Venster):
         try:
             schijf = shutil.disk_usage(Path.home())
             self.ringen["opslag"].zet(t(f"{bt.maat(schijf.free)} vrij", f"{bt.maat(schijf.free)} free"),
-                                      schijf.used / schijf.total if schijf.total else 0)
+                                      1 - schijf.free / schijf.total if schijf.total else 0)   # as Files does
         except OSError:
             self.ringen["opslag"].zet("–", 0)
         internet = m["binnen"] + m["buiten"]

@@ -2008,6 +2008,14 @@ try:
     klopt(abs(_ring_p - _ring_o) < 0.002 and _ring_p < 0.5,
           f"Processes: the Internet ring is as full as the Overview's, not full on first sight ({_ring_p:.2f}, "
           f"{_ring_o:.2f})")
+    # B668: the drive keeps a part for itself (5 % on ext4, more on a btrfs drive that is almost full). The ring counts
+    # it as taken, as Files does: "0 B free" is a full ring.
+    _real_usage = shutil.disk_usage
+    shutil.disk_usage = lambda _p: _types.SimpleNamespace(total=1000 * 10**9, used=900 * 10**9, free=0)
+    venster.nieuwe_meting(dict(m))
+    _full = venster.ringen["opslag"].ring.deel
+    shutil.disk_usage = _real_usage
+    klopt(_full == 1, f"Overview: the Storage ring is full when nothing is free ({_full:.2f})")
     # 5: no Status column; the state is the second line under the name, like 'Part of BugOS' on the Overview.
     _plasma_sub = venster.boom_model.taken[_plasma.sleutel][0].data(_kit.SUB_ROLE) or ""
     klopt(venster.boom_model.columnCount() == 4 and ("Hoort bij BugOS" in _plasma_sub or "Niet van jou" in _plasma_sub),
