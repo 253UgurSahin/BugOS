@@ -20,7 +20,8 @@ import bugos_accessible
 import bugos_teksteditor as te
 import bugos_ui
 from bugos_ui import K, label, lijn_icoon, t
-from PySide6.QtCore import QDateTime, QLocale, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import (QDateTime, QLocale, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, QStringListModel, Qt,
+                            Signal)
 from PySide6.QtGui import (QColor, QFont, QPainter, QPen, QTextBlockFormat, QTextCharFormat, QTextCursor)
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QTextEdit, QVBoxLayout, QWidget
 
@@ -56,6 +57,28 @@ def spoken(lines: list[str]) -> str:
     text = " ".join(" ".join(lines[:20]).split())
     text = text if len(text) <= 200 else text[:199] + "…"
     return text.rstrip(".") or t("lege regel", "blank line")
+
+
+EXACT = "application/x-bugos-text"
+
+
+def for_clipboard(text: str) -> QMimeData:
+    """This text as it is. (Qt itself makes ordinary spaces of the no-break spaces in what you copy, B458.) What other
+    programs cannot have goes along in a format of our own, so that nothing is lost when you move text in the editor."""
+    # An object that Qt makes. With one of Python still on the clipboard when the program ends, Qt can clean it up after
+    # Python has gone: a crash.
+    model = QStringListModel([""])
+    data = model.mimeData([model.index(0)])
+    data.clear()
+    data.setText(te.DAMAGED.sub("\ufffd", text))
+    if te.NOT_IN_A_SHEET.search(text):
+        data.setData(EXACT, text.encode("utf-8", "surrogateescape"))
+    return data
+
+
+def exact_text(data: QMimeData) -> str:
+    """The text in that format of our own, or nothing."""
+    return bytes(data.data(EXACT)).decode("utf-8", "surrogateescape")
 
 
 def _tint(sleutel: str, alfa: int) -> QColor:
@@ -122,12 +145,15 @@ class Vak(QTextEdit):
         c = QTextCursor(doc.findBlockByNumber(top))
         last = doc.findBlockByNumber(len(old) - end - 1)
         c.setPosition(last.position() + last.length() - 1, QTextCursor.MoveMode.KeepAnchor)
-        c.insertText("\n".join(lines[top:len(lines) - end]))
+        c.insertText(te.to_show("\n".join(lines[top:len(lines) - end])))
         if old == [""]:
             self.setTextCursor(QTextCursor(doc))           # (at the top: it went along to the end)
         else:
             self._blok_vak(doc.lastBlock())                # (Qt lays out the rest later; the scroll bar is too short then)
         self.setViewportMargins(self.nummer_breedte(), 0, 0, 0)
+
+    def createMimeDataFromSelection(self) -> QMimeData:  # noqa: N802
+        return for_clipboard(self.textCursor().selectedText().replace("\u2029", "\n"))
 
     def on_screen(self) -> range:
         """The numbers of the lines that are on screen."""
@@ -400,7 +426,7 @@ class Vergelijker(QWidget):
             side.zet([""], set(), lambda _nr: [])
 
     def rechts_regels(self) -> list[str]:
-        regels = self.blad.toPlainText().split("\n") if self.blad is not None else []
+        regels = self.blad.tekst().split("\n") if self.blad is not None else []
         if regels and regels[-1] == "" and len(regels) > 1:
             regels.pop()
         return regels
@@ -443,6 +469,7 @@ class Vergelijker(QWidget):
         v = self.lijst[i]
         doc = self.blad.document()
         nieuw = self.links_regels[v.links[0]:v.links[1]]
+        text = self.blad.to_sheet("\n".join(nieuw))
         c = QTextCursor(doc)
         c.beginEditBlock()
         if v.rechts[1] > v.rechts[0]:
@@ -452,7 +479,7 @@ class Vergelijker(QWidget):
             c.setPosition(begin.position())
             c.setPosition(eind.position() + eind.length() - 1, QTextCursor.MoveMode.KeepAnchor)
             if nieuw:
-                c.insertText("\n".join(nieuw))
+                c.insertText(text)
             else:
                 # Only on the right: the lines go, with their line break.
                 if eind.next().isValid():
@@ -466,11 +493,10 @@ class Vergelijker(QWidget):
             blok = doc.findBlockByNumber(v.rechts[0])
             if blok.isValid() and v.rechts[0] < len(self.rechts_regels()):
                 c.setPosition(blok.position())
-                c.insertText("\n".join(nieuw) + "\n")
+                c.insertText(text + "\n")
             else:
                 c.movePosition(QTextCursor.MoveOperation.End)
-                tekst = doc.toPlainText()
-                c.insertText(("" if tekst.endswith("\n") or not tekst else "\n") + "\n".join(nieuw))
+                c.insertText(("" if c.atBlockStart() else "\n") + text)
         c.endEditBlock()                       # (the text changed: bij compares again)
 
     def ga_naar(self, i: int) -> None:

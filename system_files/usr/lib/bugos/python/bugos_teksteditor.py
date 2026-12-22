@@ -25,7 +25,7 @@ import signal
 import stat
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
@@ -179,17 +179,25 @@ def naar_lf(tekst: str) -> str:
 
 
 # What a sheet of Qt cannot hold: U+2029 ends a line there, U+FDD0 and U+FDD1 a frame, and a damaged byte is no character.
-_NOT_IN_A_SHEET = re.compile("[\u2029\ufdd0\ufdd1\udc80-\udcff]")
+NOT_IN_A_SHEET = re.compile("[\u2029\ufdd0\ufdd1\udc80-\udcff]")
+DAMAGED = re.compile("[\udc80-\udcff]")
 
 
-def stand_ins(text: str, known: dict[str, str]) -> dict[str, str]:
+def stand_ins(text: str, known: dict[str, str], sheet: Callable[[], str] = str) -> dict[str, str]:
     """{character of the file: what stands for it in the sheet}, for the ones above that are in this text, and the ones known
-    already. What stands for them has no meaning of its own (U+FDD2 and on) and is not in the text, so what comes out of the
-    sheet is exactly what went in (B443)."""
-    new = set() if text.isascii() else set(_NOT_IN_A_SHEET.findall(text)).difference(known)
-    free = (c for c in map(chr, (*range(0xFDD2, 0xFDF0), *range(0xE000, 0xF900)))
-            if c not in text and c not in known.values())
+    already. What stands for them has no meaning of its own (U+FDD2 and on) and is not in the text or elsewhere in the sheet,
+    so what comes out of the sheet is exactly what went in (B443)."""
+    new = set() if text.isascii() else set(NOT_IN_A_SHEET.findall(text)).difference(known)
+    if not new:
+        return known
+    taken = {*known.values(), *text, *sheet()}
+    free = (c for c in map(chr, (*range(0xFDD2, 0xFDF0), *range(0xE000, 0xF900))) if c not in taken)
     return {**known, **dict(zip(sorted(new), free))}
+
+
+def to_show(text: str) -> str:
+    """Text to look at only: � for each character that a sheet cannot hold."""
+    return NOT_IN_A_SHEET.sub("\ufffd", text)
 
 
 def digest(data: bytes) -> str:
@@ -449,7 +457,10 @@ def zoek_patroon(wat: str, hoofdletters: bool = False, heel_woord: bool = False,
     """The pattern to search with, or None for an empty search. Raises re.error for a pattern that is not valid."""
     if not wat:
         return None
-    kern = wat if patroon else re.escape(wat)
+    if patroon:
+        kern = wat
+    else:                             # What you see: a no-break space is a space too, and � is a damaged character.
+        kern = re.escape(wat).replace("\\ ", "[ \u00a0\u202f]").replace("\ufffd", "[\ufffd\udc80-\udcff]")
     if heel_woord:
         kern = rf"(?<!\w)(?:{kern})(?!\w)"
     try:

@@ -291,7 +291,7 @@ class Blad(QPlainTextEdit):
             if p < 0 or doc.characterAt(p) not in "()[]{}":
                 continue
             if tekst is None:
-                tekst = te.as_positions(self.toPlainText())
+                tekst = te.as_positions(self.tekst())
             ander = bc.zoek_paar(tekst, p)
             opmaak = QTextCharFormat()
             kleur = QColor(K["tekst"])
@@ -755,10 +755,25 @@ class Blad(QPlainTextEdit):
     def tekst(self) -> str:
         """De tekst precies zoals hij is. (toPlainText maakt van een harde spatie een gewone: dat zou je bestand
         ongemerkt veranderen.)"""
-        ruw = self.document().toRawText().replace("\u2029", "\n").replace("\ufdd0", "").replace("\ufdd1", "")
+        return self.from_sheet(self.document().toRawText())
+
+    def from_sheet(self, raw: str) -> str:
+        """The real text of a piece of this sheet."""
+        raw = raw.replace("\u2029", "\n").replace("\ufdd0", "").replace("\ufdd1", "")
         for char, stand_in in self._stand_ins.items():
-            ruw = ruw.replace(stand_in, char)
-        return ruw
+            raw = raw.replace(stand_in, char)
+        return raw
+
+    def createMimeDataFromSelection(self):  # noqa: N802
+        return tv.for_clipboard(self.from_sheet(self.textCursor().selectedText()))
+
+    def insertFromMimeData(self, data) -> None:  # noqa: N802
+        text = "" if self.isReadOnly() else tv.exact_text(data)
+        if text:
+            self.insertPlainText(self.to_sheet(text))
+            self.ensureCursorVisible()
+        else:
+            super().insertFromMimeData(data)
 
     def is_damaged(self) -> bool:
         """Are there bytes in this text that are no character? (te.herken keeps them.)"""
@@ -768,7 +783,7 @@ class Blad(QPlainTextEdit):
 
     def to_sheet(self, text: str) -> str:
         """Text for this sheet, with something else in the place of what Qt cannot hold; tekst() puts that back (B443)."""
-        self._stand_ins = te.stand_ins(text, self._stand_ins)
+        self._stand_ins = te.stand_ins(text, self._stand_ins, self.document().toRawText)
         for char, stand_in in self._stand_ins.items():
             text = text.replace(char, stand_in)
         return text
@@ -2483,9 +2498,9 @@ class Teksteditor(QWidget):
         if self.inhoud.currentWidget() is self.vergelijker:
             return
         blad = self.blad()
-        keus = blad.textCursor().selectedText()
-        if keus and " " not in keus and " " not in keus:
-            self.zoekbalk.veld.setText(keus)
+        keus = blad.from_sheet(blad.textCursor().selectedText())
+        if keus and " " not in keus and "\n" not in keus:
+            self.zoekbalk.veld.setText(te.DAMAGED.sub("\ufffd", keus))
         self.zoekbalk.toon(vervangen)
         (self.zoekbalk.door if vervangen and self.zoekbalk.veld.text() else self.zoekbalk.veld).setFocus()
         self.zoekbalk.veld.selectAll()
@@ -2523,7 +2538,7 @@ class Teksteditor(QWidget):
     def _treffers(self, blad: Blad, most: int | None = None) -> tuple[re.Pattern | None, str, list, list]:
         """(pattern, text, matches in the Python text, the same matches as Qt positions): all, or only the first so many."""
         pat, _fout = self._patroon()
-        tekst = blad.toPlainText()
+        tekst = blad.tekst()
         with self._time_limit(tekst):
             spans = te.treffers(pat, tekst, most)
         self._slow = None
@@ -2557,7 +2572,7 @@ class Teksteditor(QWidget):
             return False
         blad = self.blad()
         pat, _fout = self._patroon()
-        tekst = blad.toPlainText()
+        tekst = blad.tekst()
         c = blad.textCursor()
         if vanaf is None:
             vanaf = c.selectionStart() if achteruit else c.selectionEnd()
@@ -2669,7 +2684,7 @@ class Teksteditor(QWidget):
             return
         c = blad.textCursor()
         pat, _fout = self._patroon()
-        tekst = blad.toPlainText()
+        tekst = blad.tekst()
         plek = te.python_pos(tekst, c.selectionStart()), te.python_pos(tekst, c.selectionEnd())
         door = None
         try:
@@ -2683,7 +2698,7 @@ class Teksteditor(QWidget):
             self._too_slow(blad, pat)
             return
         if door is not None:
-            c.insertText(door)
+            c.insertText(blad.to_sheet(door))
         self.zoek()
 
     def vervang_alles(self) -> int:
@@ -2710,7 +2725,7 @@ class Teksteditor(QWidget):
         for (a, b), door in zip(reversed(plekken), reversed(nieuw)):   # from the end, so the places stay right
             w.setPosition(a)
             w.setPosition(b, QTextCursor.MoveMode.KeepAnchor)
-            w.insertText(door)
+            w.insertText(blad.to_sheet(door))
         w.endEditBlock()
         self._markeer(blad)
         aantal = len(spans)
@@ -2742,7 +2757,7 @@ class Teksteditor(QWidget):
                 if blad is None:
                     n = te.count_in_file(pad, pat, patroon)
                 else:
-                    tekst = blad.toPlainText()
+                    tekst = blad.tekst()
                     with te.time_limit(tekst, patroon):
                         n = len(te.treffers(pat, tekst))
             except te.TooSlow:
@@ -2784,14 +2799,14 @@ class Teksteditor(QWidget):
                 if blad is not None:
                     if blad.isReadOnly():
                         continue
-                    tekst = blad.toPlainText()
+                    tekst = blad.tekst()
                     with te.time_limit(tekst, patroon):
                         nieuw, n = te.vervang_in_tekst(pat, tekst, door, patroon)
                     if n:
                         c = QTextCursor(blad.document())
                         c.beginEditBlock()
                         c.select(QTextCursor.SelectionType.Document)
-                        c.insertText(nieuw)
+                        c.insertText(blad.to_sheet(nieuw))
                         c.endEditBlock()
                 elif te.file_id(pad) in written:
                     continue

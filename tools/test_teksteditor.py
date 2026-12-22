@@ -271,6 +271,10 @@ klopt(te.treffers(te.zoek_patroon("a.c"), "abc a.c") == [(4, 7)], "find: without
 klopt(te.treffers(te.zoek_patroon(r"\d+", patroon=True), "a 12 b 345") == [(2, 4), (7, 10)], "find: .* is a pattern")
 klopt(te.treffers(te.zoek_patroon("x*", patroon=True), "abc") == [], "find: empty matches do not count")
 klopt(te.zoek_patroon("") is None and te.treffers(None, "abc") == [], "find: nothing to find")
+_price = "10\u00a0000 10\u202f000 10 000 10000 a\\ b a\\\u00a0b"
+klopt([te.treffers(te.zoek_patroon(*x), _price) for x in (("10 000",), ("10\u00a0000",), ("a\\ b",), ("10 000", False, False, True))]
+      == [[(0, 6), (7, 13), (14, 20)], [(0, 6)], [(27, 31), (32, 36)], [(14, 20)]],
+      "find: a space finds a no-break space too, because you see the same (B458); a no-break space and a pattern only find themselves")
 try:
     te.zoek_patroon("(", patroon=True)
     klopt(False, "find: an invalid pattern raises re.error")
@@ -862,6 +866,99 @@ s1.opslaan(_td)
 klopt(_td.pad.read_bytes() == _names * 3 + "einde \néén 😀!".encode() and _bar() == (False, False),
       f"the damaged character taken out: the line is gone ({_bar()})")
 s1.sluit_blad(_td)
+
+# B458: no-break spaces, a damaged byte and U+2028 stay what they are, also when you copy, replace or compare. (Qt gives you the
+# text with ordinary spaces and new lines in their place.)
+_price = "prijs: 10\u00a0000\u202f€ voor foo\nregel\u2028twee\u2029drie \udcff foo\nfoo eind\n"
+_prices = _team / "prices"
+_prices.mkdir()
+for _name in ("open.txt", "disk.txt", "copy.txt"):
+    (_prices / _name).write_bytes(_price.encode("utf-8", "surrogateescape"))
+_wp = ed.Teksteditor([str(_prices / "open.txt")])
+_wp.show()
+_wp.zet_map(_prices)
+_tp = _wp.blad()
+_clip = QGuiApplication.clipboard()
+_tp.selectAll()
+_tp.copy()
+klopt(_clip.text() == _price.replace("\udcff", "\ufffd"), f"copy: the text as it is, � for a damaged character ({_clip.text()!r})")
+_clip.clear()
+_tp.cut()
+klopt(_clip.text() == _price.replace("\udcff", "\ufffd") and _tp.tekst() == "", "and cut")
+_tp.paste()
+klopt(_tp.tekst() == _price, f"paste in the editor itself: everything is back as it was ({_tp.tekst()!r})")
+_tn = _wp.nieuw()
+_tn.paste()
+_tn.setReadOnly(True)
+_tn.paste()
+klopt(_tn.tekst() == _price, f"in another tab too, and not where you may not write ({_tn.tekst()!r})")
+_tn.document().setModified(False)
+_wp.sluit_blad(_tn)
+_tp.undo()
+_tp.undo()
+klopt(_tp.tekst() == _price and not _tp.document().isModified(), f"and undo of that ({_tp.tekst()!r})")
+_clip.setText("een\u00a0ander\u2029programma")
+_tp.paste()
+klopt("een\u00a0ander\nprogramma" in _tp.tekst(), f"from another program: a paragraph is a line, as before ({_tp.tekst()!r})")
+_tp.undo()
+_end = subprocess.run([sys.executable, "-c", "from PySide6.QtWidgets import QApplication; import bugos_teksteditor_vergelijk as tv;"
+                       "app = QApplication(['t']); app.clipboard().setMimeData(tv.for_clipboard('x'))"],
+                      env={**os.environ, "PYTHONPATH": os.environ["BUGOS_PYTHON"]}, capture_output=True, text=True)
+klopt(_end.returncode == 0, f"a program that stops with this on the clipboard stops as usual ({_end.returncode} {_end.stderr[-300:]})")
+_tp.moveCursor(QTextCursor.MoveOperation.Start)
+_wp.zoek_open(True)
+_bar_ = _wp.zoekbalk
+for _what, _at in (("\u00a0", "\u00a0"), ("10 000", "10\u00a0"), ("000 €", "000\u202f"), ("\u2028", "\u2028"), ("\ufffd", "\udcff")):
+    _bar_.veld.setText(_what)
+    _found = _bar_.teller.text(), _tp.textCursor().selectionStart()
+    klopt(_found == ("1 van 1", _price.index(_at)), f"find {_what!r}: there it is ({_found})")
+_wp.zoek_dicht()
+_bar_.veld.clear()
+_wp.zoek_open(True)
+klopt(_bar_.veld.text() == "\ufffd" and _bar_.teller.text() == "1 van 1",
+      f"Ctrl+F with a damaged character selected finds it ({_bar_.veld.text()!r}, {_bar_.teller.text()})")
+_bar_.veld.setText("foo")
+_bar_.door.setText("bar")
+klopt(_wp.vervang_alles() == 3 and _tp.tekst() == _price.replace("foo", "bar"), f"replace all: only what you asked ({_tp.tekst()!r})")
+_tp.undo()
+_bar_.patroon.setChecked(True)
+_bar_.veld.setText(r"(\S\s)foo")
+_bar_.door.setText(r"\1bar")
+_tp.setTextCursor(QTextCursor(_tp.document()))
+_wp.zoek()
+_wp.zoek()
+_wp.vervang_een()
+klopt(_tp.tekst() == _price.replace("\udcff foo", "\udcff bar"), f"replace one, with a damaged character in the part that stays ({_tp.tekst()!r})")
+_tp.undo()
+klopt(_wp.vervang_alles() == 2 and _tp.tekst() == _price.replace(" foo", " bar"), f"and replace all ({_tp.tekst()!r})")
+_tp.undo()
+_bar_.patroon.setChecked(False)
+_with_bar = _price.replace("foo", "bar")
+for _what, _by, _times, _want in (("foo", "bar", 9, _with_bar), ("10 000", "9 000", 3, _with_bar.replace("10\u00a0000", "9 000"))):
+    _bar_.veld.setText(_what)
+    _bar_.door.setText(_by)
+    _n, _disk = _wp.vervang_in_map(), te.lees(_prices / "disk.txt").tekst
+    klopt(_n == _times and _tp.tekst() == _disk == _want,
+          f"replace {_what!r} in the folder: the open tab gets the same as a file on the disk ({_n}, {_tp.tekst()!r}, {_disk!r})")
+_wp.vergelijk(_prices / "disk.txt")
+klopt(_wp.verschil_label.text() == "Geen verschillen" and _wp.vergelijker.links.blockCount() == _wp.vergelijker.rechts.blockCount() == 3,
+      f"compare: with an exact copy no differences, and the lines have their numbers ({_wp.verschil_label.text()}, "
+      f"{_wp.vergelijker.links.blockCount()})")
+_wp.stop_vergelijken()
+(_prices / "copy.txt").write_bytes(_price.encode("utf-8", "surrogateescape"))
+_wp.vergelijk(_prices / "copy.txt")
+_wp.vergelijker.links.selectAll()
+_wp.vergelijker.links.copy()
+klopt("10\u00a0000\u202f€" in _clip.text(), f"compare: copy from a side gives the text as it is too ({_clip.text()!r})")
+for _ in range(9):
+    if _wp.vergelijker.lijst:
+        _wp.vergelijker.neem_over(0)
+klopt(_wp.verschil_label.text() == "Geen verschillen", f"compare: everything taken over, nothing is left ({_wp.verschil_label.text()})")
+_wp.stop_vergelijken()
+_wp.opslaan(_tp)
+klopt((_prices / "open.txt").read_bytes() == (_prices / "copy.txt").read_bytes(),
+      f"and it is the same file, byte for byte ({(_prices / 'open.txt').read_bytes()!r})")
+_wp.close()
 ed.vraag_ja = _real_ask
 _asked.clear()
 _td = s1.open_bestand(_team / "d.txt")
