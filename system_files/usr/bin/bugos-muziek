@@ -1247,6 +1247,8 @@ class Muziek(QWidget):
             self.stop()
             self._toon_nu(None)
             return
+        if spelen:
+            self._herstel_positie = 0      # the place of last time is for the song that is ready at the start only (B538)
         self.speler.setSource(QUrl.fromLocalFile(pad))
         if spelen:
             self.speler.play()

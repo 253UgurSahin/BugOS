@@ -828,6 +828,29 @@ os._exit(0)
 klopt((_code, _out) == (0, "library True playlist True cover True queue True library True"),
       f"B548: a song whose name is not UTF-8: the library, the queue and playlists are kept with it ({_code}, {_out})")
 
+# B538: Music goes on where you were, but only with that song. A song you open from Files started at that place too.
+_code, _out = own_process("""
+mm.wav(MUSIC / "book.wav", 30, {"TIT2": "Audio book"})
+mm.wav(MORE / "song.wav", 30, {"TIT2": "Another song"})
+rk.CONFIG.mkdir(parents=True)
+saved = {"positie": 20000, "wachtrij": {"items": [str(MUSIC / "book.wav")], "volgorde": [0], "pos": 0}}
+def start(*args, then=None):
+    mz.bewaar_json(rk.INSTELLINGEN, saved)
+    w = rk.Muziek([str(a) for a in args])
+    if then:
+        then(w)
+    wait(lambda: w.speler.position() > 0)
+    at = w.speler.position()
+    w.speler.stop()
+    wait(lambda: w.zoeker is None)
+    return "end" if at >= 20000 else "start" if at < 5000 else at
+print(start(), start(MORE / "song.wav"), start(MUSIC / "book.wav"),
+      start(then=lambda w: w.speel_lijst([w.nummer(str(MORE / "song.wav"))])), flush=True)
+os._exit(0)
+""")
+klopt((_code, _out) == (0, "end start start start"),
+      f"B538: a song from Files, or another one you choose, starts at its beginning ({_code}, {_out})")
+
 # Zonder muziek: uitleg en een knop naar de map Muziek.
 shutil.rmtree(MUZIEK)
 v3 = rk.Muziek([])
