@@ -840,6 +840,25 @@ def logica(soort: str) -> None:
             klopt(leden["boek/script.sh"].mode & 0o100 and leden["boek/hoofdstuk"].isdir(),
                   "tar keeps a script runnable and folders as folders")
     if met_lib:
+        # B238: libarchive writes the data of a 7z to a file of its own first. In /tmp that is memory (on BugOS), so a big folder failed.
+        places, names, env = set(), sorted(p.name for p in d.iterdir()), os.environ.get("TMPDIR")
+
+        def look(_n: int, _naam: str) -> None:
+            for nr in os.listdir("/proc/self/fd"):
+                with contextlib.suppress(OSError):
+                    pad = os.readlink(f"/proc/self/fd/{nr}")
+                    if pad.endswith(" (deleted)"):
+                        places.add(os.path.dirname(pad))
+
+        (d / "boek/film.mkv").write_bytes(os.urandom(3 << 20))      # (a small one stays in its buffer until the end)
+        up.inpakken([d / "boek"], d / "place.7z", voortgang=look, fmt="7z")
+        klopt(places == {"/var/tmp"} and os.environ.get("TMPDIR") == env, f"B238: a 7z in the making is on the drive, not in memory ({places})")
+        real, up.shutil.disk_usage = up.shutil.disk_usage, lambda pad: shutil._ntuple_diskusage(9, 9, 0 if str(pad) == "/var/tmp" else 9**9)
+        places.clear()
+        up.inpakken([d / "boek"], d / "place2.7z", voortgang=look, fmt="7z")
+        up.shutil.disk_usage = real
+        klopt(places == {str(d)} and sorted(p.name for p in d.iterdir() if "place" not in p.name) == names,
+              f"B238: no room there: on the drive where the 7z goes ({places})")
         doel = d / "geheim-nieuw.zip"
         up.inpakken([d / "boek"], doel, password="Gëheim 7")
         klopt(all(i.versleuteld for i in up.lijst(doel) if not i.map), "a zip with a password: every file locked")

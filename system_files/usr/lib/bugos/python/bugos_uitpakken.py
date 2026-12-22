@@ -1280,7 +1280,8 @@ def inpakken(bronnen: list[str | os.PathLike], doel: str | os.PathLike,
     try:
         _old_rests(doel.parent, os.stat(tijdelijk).st_mtime)
         if fmt == "7z" or password:
-            aantal = _pack_libarchive(inhoud, tijdelijk, fmt, password, voortgang, stop)
+            with _room_for_7z(doel.parent, inpak_grootte(bronnen)) if fmt == "7z" else contextlib.nullcontext():
+                aantal = _pack_libarchive(inhoud, tijdelijk, fmt, password, voortgang, stop)
         elif fmt.startswith("tar."):
             aantal = _pack_tar(inhoud, tijdelijk, fmt, voortgang, stop)
         else:
@@ -1394,6 +1395,26 @@ def _write_lib() -> ctypes.CDLL | None:
             ok = False
         lib._bugos_write_ok = ok
     return lib if ok else None
+
+
+@contextlib.contextmanager
+def _room_for_7z(folder: Path, size: int):
+    """libarchive writes the data of a 7z to a file of its own first, in $TMPDIR or /tmp. On BugOS /tmp is memory, too small
+    for a big folder (B238). So: on the system drive, or when that has no room, next to the 7z."""
+    room = {}
+    for place in ("/var/tmp", str(folder)):
+        with contextlib.suppress(OSError):
+            if os.access(place, os.W_OK):
+                room[place] = shutil.disk_usage(place).free
+    old = os.environ.get("TMPDIR")
+    if room and old in (None, "", "/tmp"):
+        os.environ["TMPDIR"] = "/var/tmp" if room.get("/var/tmp", 0) > size else max(room, key=room.get)
+    try:
+        yield
+    finally:
+        os.environ.pop("TMPDIR", None)
+        if old is not None:
+            os.environ["TMPDIR"] = old
 
 
 def _pack_libarchive(inhoud, tijdelijk: str, fmt: str, password: str | None, voortgang, stop) -> int:
