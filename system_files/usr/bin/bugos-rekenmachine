@@ -120,12 +120,14 @@ class Toets(QAbstractButton):
     soort: 'cijfer' (light), 'bewerking' (dark: ÷ × − +), 'is' (the red =), 'functie' (a ring: ± % ⌫),
     'wis' (C, red letters in a ring) or 'wetenschap' (sin, cos ...)."""
 
+    SMALL, LOWEST = 40, 16      # the smallest that it normally gets, and how low it can get on a screen without room
+
     def __init__(self, tekst: str, soort: str):
         super().__init__()
         self.setText(tekst)
         self.soort = soort
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setMinimumSize(bugos_ui.px(40), bugos_ui.px(40))
+        self.setMinimumSize(bugos_ui.px(self.SMALL), bugos_ui.px(self.SMALL))
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
 
     def sizeHint(self) -> QSize:  # noqa: N802 (Qt name)
@@ -197,7 +199,7 @@ class Toets(QAbstractButton):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(vak.adjusted(1, 1, -1, -1), hoek, hoek)
         f = QFont(self.font())
-        f.setPixelSize(bugos_ui.px(maat))
+        f.setPixelSize(max(1, min(bugos_ui.px(maat), round(vak.height() * 0.8))))
         f.setWeight(gewicht)
         p.setFont(f)
         p.setPen(inkt)
@@ -469,11 +471,11 @@ class Rekenmachine(QWidget):
         toetsen.addLayout(rooster, 4)
         lay.addLayout(toetsen, 5)
 
-        self.thema_veranderd()
         self.zet_wetenschappelijk(self.inst["wetenschappelijk"], bewaar=False)
+        self.thema_veranderd()
+        self.resize(bugos_ui.px(580 if self.inst["wetenschappelijk"] else 360), bugos_ui.px(620))
         self.zet_graden(self.inst["graden"], bewaar=False)
         self.zet_geschiedenis(self.inst["strook"], bewaar=False)
-        self.resize(bugos_ui.px(580 if self.inst["wetenschappelijk"] else 360), bugos_ui.px(620))
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFocus()                      # the keyboard belongs to the sum, not to the menu button
         self.bij()
@@ -510,7 +512,7 @@ class Rekenmachine(QWidget):
             actie(meer, tekst, toets, lambda c=code: self.druk(c))
         m.addSeparator()
         self.a_strook = actie(m, t("Rekenstrook tonen", "Show the strip"), "Ctrl+H",
-                              lambda: self.zet_geschiedenis(not self.inst["strook"]))
+                              lambda: self.zet_geschiedenis(not self.strook.isVisibleTo(self)))
         self.a_strook.setCheckable(True)
         self.a_wis_strook = actie(m, t("Rekenstrook wissen", "Clear the strip"), "", self.wis_geschiedenis)
         m.addSeparator()
@@ -548,14 +550,44 @@ class Rekenmachine(QWidget):
         if hasattr(self, "groot"):
             self.groot._pas()
         if hasattr(self, "titlebar"):
-            self.fit_title_bar()
+            self.fit_width()
 
-    def fit_title_bar(self) -> None:
-        """Never narrower than the title bar needs: the segment ('Wetenschap' in Dutch, large letters) stays whole.
-        The window's own minimum of 300 px wins over the bar's in its layout, so set the larger of the two here."""
+    # B471: no key over another, on every screen and with large letters.
+    def fit_width(self) -> None:
+        """Never narrower than the keys and the title bar need: the segment ('Wetenschap' in Dutch, large letters) stays
+        whole. The window's own minimum wins over the one of its layout, so set the largest here."""
         self.titlebar.ensurePolished()
         self.soort.ensurePolished()
-        self.setMinimumWidth(max(bugos_ui.px(300), self.titlebar.minimumSizeHint().width()))
+        self.layout().activate()
+        width = max(bugos_ui.px(300), self.titlebar.minimumSizeHint().width(), self.layout().totalMinimumSize().width())
+        self.setMinimumWidth(bugos_ui.schermmaat((width, 0), scherm=self.screen())[0][0])
+
+    def _heights(self) -> tuple[int, int]:
+        """(How high the window must be for the strip with keys of a normal size, how high the rest of it is.)"""
+        self.layout().activate()
+        rest = self.layout().totalMinimumSize().height() - 5 * self.knoppen["7"].minimumHeight()
+        if self.strook.isVisibleTo(self):
+            rest -= self.strook.minimumHeight()
+        return rest + 5 * bugos_ui.px(Toets.SMALL) + self.strook.minimumHeight(), rest
+
+    def fit_height(self) -> None:
+        """The strip goes when the window is too low for it, and comes back when there is room. Lower still (a small
+        screen with a large scale or large letters), the keys get lower."""
+        needs, rest = self._heights()
+        show = self.inst["strook"] and self.height() >= needs
+        self.a_strook.setChecked(show)
+        self.a_strook.setEnabled(show or bugos_ui.schermmaat((0, needs), scherm=self.screen())[0][1] == needs)
+        if show != self.strook.isVisibleTo(self):
+            self.strook.setVisible(show)
+            self.bij()
+        low = max(bugos_ui.px(Toets.LOWEST), min(bugos_ui.px(Toets.SMALL), (self.height() - rest) // 5))
+        if low != self.knoppen["7"].minimumHeight():
+            for k in self.knoppen.values():
+                k.setMinimumHeight(low)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.fit_height()
 
     # --------------------------------------------------------------------------------------------- standen
     def zet_wetenschappelijk(self, aan: bool, bewaar: bool = True) -> None:
@@ -565,12 +597,14 @@ class Rekenmachine(QWidget):
         self.graden.setVisible(bool(aan))
         self.soort.zet(1 if aan else 0)
         self.setWindowTitle(t("Rekenmachine", "Calculator"))
+        self.fit_width()
         if bewaar:
             bewaar_instellingen(self.inst)
             if aan and self.width() < bugos_ui.px(520):
                 self.resize(bugos_ui.px(580), max(self.height(), bugos_ui.px(620)))
             elif not aan and self.width() > bugos_ui.px(440):
                 self.resize(bugos_ui.px(360), self.height())
+            bugos_ui.pas_in_scherm(self)
 
     def zet_graden(self, aan: bool, bewaar: bool = True) -> None:
         self.inst["graden"] = bool(aan)
@@ -581,10 +615,11 @@ class Rekenmachine(QWidget):
 
     def zet_geschiedenis(self, aan: bool, bewaar: bool = True) -> None:
         self.inst["strook"] = bool(aan)
-        self.strook.setVisible(bool(aan))
-        self.a_strook.setChecked(bool(aan))
         if bewaar:
             bewaar_instellingen(self.inst)
+            if aan:
+                self.resize(self.width(), max(self.height(), self._heights()[0]))
+        self.fit_height()
         self.bij()
 
     # --------------------------------------------------------------------------------------------- rekenen
@@ -739,7 +774,7 @@ class Rekenmachine(QWidget):
     def bij(self) -> None:
         """Show the state. While typing: the sum on the small line and the answer already in grey below it.
         After =: the sum has gone into the strip and the answer stands firm, with a red = in front."""
-        strook = self.inst["strook"]
+        strook = self.strook.isVisibleTo(self)
         if self.fout:
             self.boven_regel.setText(self.vorige_som)
             self.groot.zet(self.fout)
@@ -812,7 +847,7 @@ class Rekenmachine(QWidget):
             code = {Qt.Key.Key_H: "hist", Qt.Key.Key_M: "MS", Qt.Key.Key_P: "M+", Qt.Key.Key_Q: "M-",
                     Qt.Key.Key_R: "MR", Qt.Key.Key_L: "MC"}.get(sleutel)
             if code == "hist":
-                self.zet_geschiedenis(not self.inst["strook"])
+                self.a_strook.trigger()
             elif code:
                 self._druk_zichtbaar(code)
             else:

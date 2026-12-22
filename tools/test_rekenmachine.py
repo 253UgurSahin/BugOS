@@ -208,7 +208,7 @@ spec = importlib.util.spec_from_loader("rekenmachine", lader)
 rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QSize, Qt  # noqa: E402
 from PySide6.QtGui import QAccessible  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -516,6 +516,74 @@ QTest.keyClick(w, Qt.Key.Key_Escape)
 toetsen("s")
 klopt(w.groot.text() == "0", "standard: 's' does nothing (no sin)")
 w.close()
+
+# B471: no key ever lies over another, however small the screen is and however large the scale and the letters are. In a
+# window that is too low for the strip with earlier sums, the strip goes, and comes back when there is room again.
+from PySide6.QtCore import QRect  # noqa: E402
+
+
+def key_faults(v) -> list[tuple[str, str]]:
+    keys = [(n, QRect(k.mapTo(v, QPoint(0, 0)), k.size())) for n, k in v.knoppen.items() if k.isVisible()]
+    top = v.groot.mapTo(v, QPoint(0, v.groot.height())).y()
+    return ([(a, b) for i, (a, ra) in enumerate(keys) for b, rb in keys[i + 1:] if ra.intersects(rb)]
+            + [(a, "outside") for a, ra in keys if not v.rect().contains(ra) or ra.top() < top]
+            + [(a, "tiny") for a, ra in keys if min(ra.width(), ra.height()) < 20])
+
+
+_real_free, _real_scale = rk.bugos_ui.vrije_ruimte, rk.bugos_ui.SCHAAL
+_bad, _strips, _sizes = [], [], []
+for _name, _width, _height, _scale in (
+        ("Full HD at 100 %", 1920, 1032, 1), ("Full HD at 150 %", 1280, 672, 1), ("the same, large letters", 1280, 672, 1.2),
+        ("the smallest of Settings, largest letters", 1024, 652, 1.5), ("Full HD at 200 %", 960, 492, 1), ("the same, largest letters", 960, 492, 1.5)):
+    rk.bugos_ui.vrije_ruimte = lambda screen=None, size=(_width, _height): QRect(0, 0, *size)
+    rk.bugos_ui.SCHAAL = _scale
+    for _science in (False, True):
+        rk.bewaar_instellingen({**rk.STANDAARD, "wetenschappelijk": not _science})
+        v = rk.Rekenmachine()
+        rk.bugos_ui.pas_in_scherm(v)
+        v.show()
+        QTest.qWait(20)
+        _sizes.append((v.width() / _scale, v.height() / _scale))
+        v.soort.knoppen[int(_science)].click()
+        QTest.qWait(20)
+        _strips.append(v.strook.isVisible())
+        for _what, _size in (("", v.size()), ("lowest", QSize(v.width(), 1)), ("narrowest", QSize(1, v.height())), ("smallest", QSize(1, 1))):
+            v.resize(_size)
+            QTest.qWait(20)
+            if key_faults(v) or v.width() > _width or v.height() > _height:
+                _bad.append((_name, "scientific" if _science else "standard", _what, v.width(), v.height(), key_faults(v)[:2]))
+        v.close()
+klopt(not _bad, f"every key stays whole and free, on every screen ({len(_bad)} not: {_bad[:4]})")
+klopt(_strips == [True] * 4 + [False] * 8, f"the strip is there when it has room ({_strips})")
+klopt(_sizes[:6] == [(580, 620), (360, 620)] * 2 + [(580, 632 / 1.2), (360, 632 / 1.2)], f"the window opens at its usual size, or as high as the screen ({_sizes[:6]})")
+
+rk.bugos_ui.vrije_ruimte, rk.bugos_ui.SCHAAL = lambda screen=None: QRect(0, 0, 1280, 672), 1
+rk.bewaar_instellingen(rk.STANDAARD)
+v = rk.Rekenmachine()
+v.show()
+QTest.keyClicks(v, "2+2")
+QTest.keyClick(v, Qt.Key.Key_Return)
+_low = []
+for _height in (620, 500, 620):
+    v.resize(v.width(), _height)
+    QTest.qWait(20)
+    _low.append((v.strook.isVisible(), v.a_strook.isChecked(), v.boven_regel.text(), rk.lees_instellingen()["strook"]))
+klopt(_low == [(True, True, "", True), (False, False, "2 + 2", True), (True, True, "", True)],
+      f"a low window: no strip, so the sum stands above the answer; higher again: the strip is back ({_low})")
+v.resize(v.width(), 500)
+QTest.qWait(20)
+QTest.keyClick(v, Qt.Key.Key_H, Qt.KeyboardModifier.ControlModifier)
+QTest.qWait(20)
+klopt(v.strook.isVisible() and v.height() > 500 and not key_faults(v), f"Ctrl+H in a low window: it grows to show the strip ({v.height()})")
+rk.bugos_ui.vrije_ruimte = lambda screen=None: QRect(0, 0, 960, 492)
+v.setMinimumHeight(300)
+v.resize(v.width(), 450)
+QTest.qWait(20)
+QTest.keyClick(v, Qt.Key.Key_H, Qt.KeyboardModifier.ControlModifier)
+klopt(not v.strook.isVisible() and not v.a_strook.isEnabled() and rk.lees_instellingen()["strook"] and v.height() == 450,
+      "a screen without room for the strip: it cannot be chosen, and your setting stays")
+v.close()
+rk.bugos_ui.vrije_ruimte, rk.bugos_ui.SCHAAL = _real_free, _real_scale
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
