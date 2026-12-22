@@ -91,10 +91,26 @@ LaagVenster {
         lees()
     }
     // Win+P terwijl de keuze al open is: de volgende tegel, zoals in Windows.
-    function volgende() {
+    function volgende() { goTo((gekozen + 1) % tegels.length) }
+    // With the keyboard: to this tile, or to "More display settings" below them.
+    function goTo(i) {
         verschoven = true
-        gekozen = (gekozen + 1) % tegels.length
+        if (i < 0 || i >= tegels.length) {
+            meer.forceActiveFocus(Qt.TabFocusReason)
+            return
+        }
+        gekozen = i
+        meer.focus = false
+        placeFocus()
     }
+    // The marked tile has the keyboard, so a screen reader says which one it is. Nothing to choose (one screen, or they are
+    // not read yet): the panel itself, with the reason.
+    function placeFocus() {
+        if (!meer.focus)
+            (kan ? tegelRij.itemAt(gekozen) : toetsen).forceActiveFocus(Qt.TabFocusReason)
+    }
+    onGekozenChanged: placeFocus()
+    onKanChanged: placeFocus()
     function lees() {
         if (bezig)
             return
@@ -162,42 +178,52 @@ LaagVenster {
     onVisibleChanged: {
         if (visible) {
             requestActivate()
-            toetsen.forceActiveFocus()
+            meer.focus = false
+            placeFocus()
         }
     }
 
     Rectangle {
+        id: toetsen
+        objectName: "schermKeuzeToetsen"
         anchors.fill: parent
         radius: 12
         color: keuze.o.surface
         border.color: keuze.o.rand
+        focus: true
+        Accessible.role: Accessible.Grouping
+        Accessible.name: keuze.tr("Projecteren", "Project") + ". " + keuze.uitleg
 
-        // De toetsen: pijltjes en Tab gaan langs de tegels, Enter of spatie kiest, 1 tot 4 kiest meteen, Esc sluit.
-        Item {
-            id: toetsen
-            objectName: "schermKeuzeToetsen"
-            anchors.fill: parent
-            focus: true
-            Keys.onPressed: event => {
-                const k = event.key
-                if (k === Qt.Key_Right || k === Qt.Key_Tab || k === Qt.Key_P)
-                    keuze.volgende()
-                else if (k === Qt.Key_Left || k === Qt.Key_Backtab) {
-                    keuze.verschoven = true
-                    keuze.gekozen = (keuze.gekozen + keuze.tegels.length - 1) % keuze.tegels.length
-                } else if (k === Qt.Key_Down || k === Qt.Key_Up) {
-                    keuze.verschoven = true
-                    keuze.gekozen = (keuze.gekozen + 2) % keuze.tegels.length   // twee rijen van twee
-                } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space)
-                    keuze.kies(keuze.gekozen)
-                else if (k >= Qt.Key_1 && k <= Qt.Key_4)
-                    keuze.kies(k - Qt.Key_1)
-                else if (k === Qt.Key_Escape)
-                    keuze.r.sluitAlles()
-                else
-                    return
-                event.accepted = true
-            }
+        // The keys, also those of the tile that has the keyboard: the arrows and Tab go along the tiles and "More display
+        // settings", Enter or space chooses, 1 to 4 chooses at once, Escape closes.
+        Keys.onPressed: event => {
+            const k = event.key
+            const at = keuze.gekozen
+            const last = keuze.tegels.length - 1
+            const nothing = keuze.gelezen && !keuze.kan
+            if (k === Qt.Key_Right || k === Qt.Key_P)
+                keuze.volgende()
+            else if (k === Qt.Key_Left)
+                keuze.goTo((at + last) % keuze.tegels.length)
+            else if (nothing && (k === Qt.Key_Tab || k === Qt.Key_Backtab || k === Qt.Key_Down))
+                keuze.goTo(-1)
+            else if (k === Qt.Key_Tab)
+                keuze.goTo(meer.focus ? 0 : at + 1)
+            else if (k === Qt.Key_Backtab)
+                keuze.goTo(meer.focus ? last : at - 1)
+            else if (k === Qt.Key_Down)
+                keuze.goTo(meer.focus ? at % 2 : at + 2)           // two rows of two
+            else if (k === Qt.Key_Up)
+                keuze.goTo(meer.focus ? at % 2 + 2 : at - 2)
+            else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space)
+                keuze.kies(at)
+            else if (k >= Qt.Key_1 && k <= Qt.Key_4)
+                keuze.kies(k - Qt.Key_1)
+            else if (k === Qt.Key_Escape)
+                keuze.r.sluitAlles()
+            else
+                return
+            event.accepted = true
         }
 
         ColumnLayout {
@@ -234,6 +260,7 @@ LaagVenster {
                 rowSpacing: 8
                 columnSpacing: 8
                 Repeater {
+                    id: tegelRij
                     model: keuze.tegels.length
                     delegate: Tegel {
                         required property int index
@@ -248,6 +275,7 @@ LaagVenster {
 
             // In KDE: 'Configure displays in more detail' (KDE Systeeminstellingen). Hier: Instellingen > Scherm.
             PaneelKnop {
+                id: meer
                 objectName: "schermKeuzeMeer"
                 Layout.fillWidth: true
                 naam: keuze.tr("Meer instellingen voor je schermen", "More display settings")
@@ -285,7 +313,7 @@ LaagVenster {
         readonly property var t: keuze.tegels[nummer]
         readonly property bool nu: keuze.huidig === t.sleutel             // zo staat het nu
         // Geen focusrand als er niets te kiezen is (één scherm): een rand op een grijze tegel leek een knop die het deed.
-        readonly property bool heeftFocus: keuze.kan && keuze.gekozen === nummer && keuze.visible
+        readonly property bool heeftFocus: keuze.kan && keuze.gekozen === nummer && keuze.visible && !meer.focus
         objectName: "schermTegel-" + t.sleutel
         implicitHeight: Math.round(112 * keuze.r.schaal)
         radius: 10
@@ -296,6 +324,7 @@ LaagVenster {
                     : (nu ? keuze.o.accentLijn : (keuze.r.donker ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.06)))
         Behavior on color { ColorAnimation { duration: Math.round(120 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
         Accessible.role: Accessible.Button
+        Accessible.focusable: keuze.kan
         Accessible.name: t.kop + ". " + t.uitleg
         Accessible.checkable: true
         Accessible.checked: nu

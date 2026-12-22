@@ -2990,6 +2990,38 @@ wacht(50)
 klopt(skv.isVisible() and skv.property("gekozen") == 3, f"Win+P nog een keer: de volgende tegel ({skv.property('gekozen')})")
 toets(Qt.Key.Key_Left)
 klopt(skv.property("gekozen") == 2, "Win+P: pijltje links gaat terug")
+
+
+def walk_project(*keys):
+    """Win+P with the keyboard: what it is on after each key (a screen reader says the name of that)."""
+    stops = []
+    for key in keys:
+        QTest.keyClick(skv, key)
+        wacht(30)
+        item = skv.activeFocusItem()
+        stops.append((item.objectName().replace("schermTegel-", "") if item is not None else "", acc_name(item)))
+    return stops
+
+
+# "More display settings" could only be reached with a mouse, and a screen reader said nothing about the marked tile (B220).
+_tab, _back, _down, _up = Qt.Key.Key_Tab, Qt.Key.Key_Backtab, Qt.Key.Key_Down, Qt.Key.Key_Up
+_stops = walk_project(_tab, _tab, _tab, _tab, _tab, _back, _back, _back, _back, _back)
+klopt([a for a, _b in _stops] == ["tweede", "schermKeuzeMeer", "eerste", "kopie", "uitbreiden",
+                                   "kopie", "eerste", "schermKeuzeMeer", "tweede", "uitbreiden"],
+      f"Win+P: Tab goes along the four choices and 'More display settings', and round again ({[a for a, _b in _stops]})")
+klopt(all(tegel_tekst(a, "kop") in b if a != "schermKeuzeMeer" else b in ("More display settings", "Meer instellingen voor je schermen")
+          for a, b in _stops), f"Win+P: a screen reader says what the keyboard is on ({_stops[:4]})")
+_stops = [a for a, _b in walk_project(_down, _up, _up, _up, _down)]
+klopt(_stops == ["schermKeuzeMeer", "uitbreiden", "eerste", "schermKeuzeMeer", "eerste"],
+      f"Win+P: the arrows go up and down through the two rows and 'More display settings' below them ({_stops})")
+walk_project(_up)
+klopt(skv.activeFocusItem().objectName() == "schermKeuzeMeer"
+      and not any(tegel(k).property("heeftFocus") for k in ("eerste", "kopie", "uitbreiden", "tweede")),
+      "Win+P: on 'More display settings' no choice looks marked")
+schermkeuze.tonen.emit()                         # Win+P again: back to the choices
+wacht(50)
+klopt(skv.activeFocusItem() == tegel("kopie") and skv.property("gekozen") == 1, "Win+P again on 'More display settings': the next choice")
+walk_project(Qt.Key.Key_Right)
 # 1: alleen scherm 1 (blind te doen als de tv uit staat).
 opdracht.uitgevoerd.clear()
 toets(Qt.Key.Key_1)
@@ -3034,6 +3066,10 @@ uitleg = skv.findChild(QObject, "schermKeuzeUitleg").property("text")
 klopt(not skv.property("kan") and ("één scherm" in uitleg or "one screen" in uitleg), f"Win+P met één scherm: zeggen wat er is ({uitleg})")
 if FOTO:
     skv.grabWindow().save(f"{FOTO}/schermkeuze-een-scherm.png")
+_here = acc_name(skv.activeFocusItem())
+_stops = walk_project(_down, _tab)
+klopt(uitleg in _here and [a for a, _b in _stops] == ["schermKeuzeMeer"] * 2,
+      f"Win+P with one screen: a screen reader says why there is nothing to choose, and the keyboard goes to 'More display settings' ({_here!r}, {_stops})")
 toets(Qt.Key.Key_4)
 klopt(zet_stappen() == [], "Win+P met één scherm: een tegel kiezen doet niets")
 # kscreen-doctor is er niet (of geeft niets): geen tegels, wel uitleg.
