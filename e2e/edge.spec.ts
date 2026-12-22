@@ -388,7 +388,8 @@ test.describe('F01 screen reader labels', () => {
         expect(controls.length).toBeGreaterThan(0);
         for (const control of controls) {
           const { role, name } = await roleAndName(control);
-          const shown = (await control.innerText().catch(() => '')).trim().replace(/\s+/g, ' ');
+          // (Without soft hyphens: nobody sees those, and Playwright leaves them out of the name.)
+          const shown = (await control.innerText().catch(() => '')).replace(/\u00ad/g, '').trim().replace(/\s+/g, ' ');
           if (!name.trim()) problems.push(`${role} with no name: ${(await control.evaluate((e) => e.outerHTML)).slice(0, 80)}`);
           // WCAG 2.5.3 Label in Name: what you see is part of what a screen reader or voice control hears.
           if (shown && /\p{L}/u.test(shown) && !name.toLowerCase().includes(shown.toLowerCase())) {
