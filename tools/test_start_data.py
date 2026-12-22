@@ -806,6 +806,27 @@ klopt(_code == 1 and uit.get("kop") == "Could not delete" and str(uit.get("tekst
 uit = json.loads(draai("--naar-prullenbak", str(_bb / "old.txt"), str(_bb / "was-gone.txt"), env_extra=_en) or "[]")
 klopt(uit == {} and not (_bb / "old.txt").exists() and (TMP / "data" / "Trash" / "files" / "old.txt").exists(),
       f"B205: delete puts it in the trash; what is gone already is not an error ({str(uit)[:200]})")
+# What gio refuses: a folder that came from a CD (read-only), and a desktop on another drive without a trash.
+(_bb / "From a CD").mkdir()
+(_bb / "From a CD" / "photo.jpg").write_text("x")
+(_bb / "From a CD").chmod(0o555)
+(_bb / "far.txt").write_text("x")
+(TMP / "far").mkdir()
+(TMP / "far" / "sitecustomize.py").write_text("""import errno, os
+real = os.rename
+def rename(a, b, **k):
+    if os.path.basename(str(a)) == "far.txt":
+        raise OSError(errno.EXDEV, os.strerror(errno.EXDEV), str(a), None, str(b))
+    return real(a, b, **k)
+os.rename = rename
+""")
+uit = json.loads(draai("--naar-prullenbak", str(_bb / "From a CD"), str(_bb / "far.txt"),
+                       env_extra=dict(_en, PYTHONPATH=f"{TMP / 'far'}:{_en['PYTHONPATH']}")) or "{}")
+klopt(not (_bb / "From a CD").exists() and (TMP / "data" / "Trash" / "files" / "From a CD" / "photo.jpg").exists(),
+      f"B205: a read-only folder, from a CD, can be deleted from the desktop too ({uit})")
+klopt((uit.get("kop"), uit.get("tekst")) == ("Could not delete", "'far.txt' did not work: something went wrong.")
+      and (_bb / "far.txt").exists(), f"B205: a desktop on another drive without a trash: it says so, and nothing is lost ({uit})")
+(_bb / "far.txt").unlink()
 _code, uit = _full_drive("--vastzetten", "tr.desktop")
 _code2, uit2 = _full_drive("--losmaken", json.loads(_favb.read_text())[0])
 klopt((uit.get("kop"), uit2.get("kop")) == ("Could not pin to Start", "Could not unpin from Start") and uit.get("apps") and uit2.get("apps"),
