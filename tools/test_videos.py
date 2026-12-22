@@ -136,6 +136,11 @@ VTT = ("WEBVTT\n\nNOTE zomaar\n\n00:01.000 --> 00:02.500 line:0 position:10%\n<v
 regels = vd.lees_ondertitels(VTT)
 klopt([(r.begin, r.eind, r.tekst) for r in regels] == [(1000, 2500, "Een"), (2000, 4000, "Twee")],
       "WebVTT: tijden zonder uren, instellingen achter de tijd, namen van sprekers weg")
+# B571: WebVTT (YouTube, most web sites) writes > & and a hard space as &gt; &amp; &nbsp;. SRT is plain text.
+_esc = "00:01.000 --> 00:02.000\n&nbsp;<c>&gt;&gt; Tom &amp;</c> Jerry&hellip; &lt;i&gt;\n&nbsp;\n"
+_seen = [[r.tekst for r in vd.lees_ondertitels(kind + _esc)] for kind in ("WEBVTT - by YouTube\n\n", "1\n")]
+klopt(_seen == [[">> Tom & Jerry… <i>"], ["&nbsp;&gt;&gt; Tom &amp; Jerry&hellip; &lt;i&gt;\n&nbsp;"]],
+      f"B571: the signs in subtitles from the web ({_seen})")
 o = vd.Ondertitel(regels)
 klopt((o.op(500), o.op(1500), o.op(2200), o.op(3000), o.op(4000), o.op(9999)) == ("", "Een", "Een\nTwee", "Twee", "", ""),
       "de tekst op elk moment, ook twee tegelijk")

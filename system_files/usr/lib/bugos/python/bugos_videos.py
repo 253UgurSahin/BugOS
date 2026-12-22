@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import bisect
 import hashlib
+import html
 import json
 import os
 import re
@@ -236,6 +237,7 @@ def lees_ondertitels(tekst: str) -> list[Regel]:
     """SRT en WebVTT (ze lijken genoeg op elkaar): blokken met 'begin --> eind' en daaronder de tekst. Opmaak
     (<i>, {\\an8}) gaat eruit; het beeld laat platte tekst zien."""
     uit: list[Regel] = []
+    plain = html.unescape if tekst.lstrip("\ufeff").startswith("WEBVTT") else str     # there, > is written as &gt; (B571)
     regels = tekst.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     i = 0
     while i < len(regels):
@@ -254,7 +256,7 @@ def lees_ondertitels(tekst: str) -> list[Regel]:
             stuk.pop()
         if begin is None or eind is None or eind <= begin:
             continue
-        schoon = "\n".join(s for s in (_TAG.sub("", r).strip() for r in stuk) if s)
+        schoon = "\n".join(s for s in (plain(_TAG.sub("", r)).strip() for r in stuk) if s)
         if schoon:
             uit.append(Regel(begin, eind, schoon))
     uit.sort(key=lambda r: r.begin)
