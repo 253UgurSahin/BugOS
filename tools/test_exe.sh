@@ -158,6 +158,73 @@ draai "$TMP/spel.exe" >/dev/null
 klopt '[ ! -e "$TMP/wineboot-twee" ] && [ "$(ls -d "$TMP"/thuis/.local/share/bugos/windows-onaf-* | wc -l)" = 1 ]' \
     "Windows-map compleet: blijft staan, niet opnieuw klaarzetten"
 
+# B062: a second Windows program that is opened while BugOS still prepares the Windows folder waits for the first run.
+# It used to move that half-made folder away, and then neither of them started. The fake wineboot is slow like the real
+# one, and fails when its folder is gone.
+SLOW_WINEBOOT='echo begin >>"'"$TMP"'/wineboot-keren"
+mkdir -p "$WINEPREFIX/drive_c/windows/system32" "$WINEPREFIX/drive_c/windows/syswow64"
+sleep "$(cat "'"$TMP"'/wineboot-duur")"
+cd "$WINEPREFIX/drive_c/windows" && touch system32/kernel32.dll syswow64/kernel32.dll "$WINEPREFIX/system.reg"'
+nep wineboot "$SLOW_WINEBOOT"
+nep wine 'echo "$*" >>"'"$TMP"'/wine-gestart"; exit 0'
+touch "$TMP/tweede.exe"
+WINFOLDERS="$TMP/thuis/.local/share/bugos"
+set_aside() { find "$WINFOLDERS" -maxdepth 1 -name 'windows-onaf-*' 2>/dev/null | wc -l; }
+preparing() { for _ in $(seq 50); do [ -s "$TMP/wineboot-keren" ] && return 0; sleep 0.1; done; return 1; }
+stop_first() { { kill -9 -- "$1"; wait "$EERSTE"; } 2>/dev/null; }
+new_computer() { rm -rf "$TMP/thuis/.local" "$TMP/wineboot-keren" "$TMP/wine-gestart"; : >"$TMP/dialogen"; echo "$1" >"$TMP/wineboot-duur"; }
+new_computer 2
+(draai "$TMP/spel.exe" >"$TMP/eerste-code") &
+EERSTE=$!
+preparing
+code="$(DISPLAY=:0 draai "$TMP/tweede.exe")"
+wait "$EERSTE"
+klopt '[ "$code" = 0 ] && [ "$(cat "$TMP/eerste-code")" = 0 ] && [ "$(set_aside)" = 0 ] && [ "$(wc -l <"$TMP/wineboot-keren")" = 1 ] && grep -q "spel.exe" "$TMP/wine-gestart" && grep -q "tweede.exe" "$TMP/wine-gestart"' \
+    "B062: a second program during the first preparation waits for it, and both start ($(cat "$TMP/eerste-code"), $code)"
+klopt '[ "$(grep -cx "bezig" "$TMP/dialogen")" = 1 ] && ! grep -qx "fout" "$TMP/dialogen"' \
+    "B062: the second start shows the same busy window while it waits, and no error"
+# A first run that is killed with everything it started leaves no lock behind: the next start makes the folder again.
+new_computer 30
+HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" setsid bash "$TMP/exe" "$TMP/spel.exe" >/dev/null 2>&1 &
+EERSTE=$!
+preparing
+stop_first "-$EERSTE"
+echo 0 >"$TMP/wineboot-duur"
+code="$(draai "$TMP/tweede.exe")"
+klopt '[ "$code" = 0 ] && [ "$(set_aside)" = 1 ] && [ -f "$WINFOLDERS/windows/system.reg" ] && grep -q "tweede.exe" "$TMP/wine-gestart"' \
+    "B062: a first run that was killed does not block the next start; its half-made folder is set aside ($code)"
+# Only BugOS's part is killed and Wine goes on: the folder is still being made, so the next start waits for it.
+new_computer 2
+HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" setsid bash "$TMP/exe" "$TMP/spel.exe" >/dev/null 2>&1 &
+EERSTE=$!
+preparing
+stop_first "$EERSTE"
+code="$(draai "$TMP/tweede.exe")"
+klopt '[ "$code" = 0 ] && [ "$(set_aside)" = 0 ] && [ "$(wc -l <"$TMP/wineboot-keren")" = 1 ]' \
+    "B062: a first run that was killed while Wine goes on: the next start waits and uses that folder ($code)"
+# A first run that hangs: the second one stops waiting after a while, says so, and leaves the folder alone.
+new_computer 30
+HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" setsid bash "$TMP/exe" "$TMP/spel.exe" >/dev/null 2>&1 &
+EERSTE=$!
+preparing
+sed -i.goed 's/--timeout 600 /--timeout 1 /' "$TMP/exe"
+code="$(draai "$TMP/tweede.exe")"
+mv "$TMP/exe.goed" "$TMP/exe"
+klopt '[ "$code" = 1 ] && grep -qx "fout" "$TMP/dialogen" && grep -q "Klaarzetten voor Windows" "$TMP/dialogen" && [ "$(set_aside)" = 0 ] && [ -d "$WINFOLDERS/windows/drive_c" ] && [ "$(wc -l <"$TMP/wineboot-keren")" = 1 ]' \
+    "B062: a first run that hangs does not block for ever, and its folder is left alone ($code)"
+stop_first "-$EERSTE"
+# Wine that only prepares with a screen: also then the folder is ready (and free for the next run) only when Wine's
+# background service is gone. It writes system.reg at its end, and without that file the folder counts as half made.
+new_computer 0
+nep wineboot 'echo "boot ${DISPLAY-none}" >>"'"$TMP"'/wine-stappen"; [ -n "${DISPLAY-}" ] || exit 1
+mkdir -p "$WINEPREFIX/drive_c/windows/system32" "$WINEPREFIX/drive_c/windows/syswow64"; touch "$WINEPREFIX"/drive_c/windows/sys{tem32,wow64}/kernel32.dll'
+nep wineserver 'echo "server $1" >>"'"$TMP"'/wine-stappen"; [ "$1" != -w ] || [ ! -d "$WINEPREFIX" ] || touch "$WINEPREFIX/system.reg"'
+code="$(DISPLAY=:0 draai "$TMP/spel.exe")"
+klopt '[ "$code" = 0 ] && [ "$(head -4 "$TMP/wine-stappen" | tr "\n" ,)" = "boot none,server -k,boot :0,server -w," ]' \
+    "B062: prepared at the second try (with a screen): BugOS waits until Wine wrote its registry ($code)"
+nep wineserver 'exit 0'
+rm -rf "$TMP/thuis/.local"
+
 # D-02: mislukt het klaarzetten, dan alleen "vol" zeggen als de schijf echt (bijna) vol is.
 nep wineboot 'exit 1'
 nep df 'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"; echo "/dev/sda3 100000000 20000000 80000000 20% /var"'
