@@ -1126,7 +1126,8 @@ class EnergiePagina(Blad):
             self.profielen[profiel] = kaart
             self.profiel_rij.voeg(kaart)
         self.lay.addWidget(self.profiel_rij)
-        # Settings that game mode overrides (bugos_settings_dependencies): the power mode, screen off and sleep.
+        # What decides instead of these rows (bugos_settings_dependencies): game mode, Keep awake, and Sleep when it comes
+        # before Screen off.
         self.deps = deps.Notes(self)
         self.deps.attach("power-mode-game-mode", layout=self.lay)
         g = self.kaart(t("Scherm uit en slapen", "Screen off and sleep"))
@@ -1144,10 +1145,12 @@ class EnergiePagina(Blad):
                              t("Zuinig; alles staat er weer zodra je een toets indrukt",
                                "Saves power; everything is back as soon as you press a key"), self.slaap)
         g.voeg(self.slaap_rij)
-        self.deps.attach("power-screen-off-game-mode", self.scherm_rij)
-        self.deps.attach("power-sleep-game-mode", self.slaap_rij)
+        for key in ("power-screen-off-game-mode", "power-screen-off-keep-awake", "power-screen-off-sleep"):
+            self.deps.attach(key, self.scherm_rij)
+        for key in ("power-sleep-game-mode", "power-sleep-keep-awake"):
+            self.deps.attach(key, self.slaap_rij)
         self.scherm_uit.gekozen.connect(lambda s: self.deps.update(screen_off=s))
-        self.slaap.gekozen.connect(lambda s: self.deps.update(sleep=s))
+        self.slaap.gekozen.connect(lambda s: self.deps.update(sleep=s, sleep_time=time_text(s)))
         self.aanuit = Keuzes([(bi.KNOP_VRAGEN, t("Vragen", "Ask")), (bi.KNOP_SLAPEN, t("Slapen", "Sleep")),
                               (bi.KNOP_UIT, t("Uitzetten", "Shut down"))])
         self.aanuit.gekozen.connect(lambda w: self.save_setting(lambda: bi.zet_aanuit_knop(w)))
@@ -1231,7 +1234,7 @@ class EnergiePagina(Blad):
             log_hidden("Power > Power mode", "no power profiles service (power-profiles-daemon or tuned-ppd)")
         if profiel in self.profielen:
             self.profielen[profiel].setChecked(True)
-        self.deps.update(power_mode=profiel, screen_off=scherm_uit, sleep=slaap)
+        self.deps.update(power_mode=profiel, screen_off=scherm_uit, sleep=slaap, sleep_time=time_text(slaap))
 
     def zet_profiel(self, profiel: str) -> None:
         # Daarna opnieuw lezen: lukte het niet, dan staat de keuze weer op wat echt aan staat (U156).

@@ -1430,7 +1430,7 @@ def set_power_mode(profile: str) -> bool:
 
 # Keep awake: a user service that holds an inhibitor until you turn it off (it survives the menu closing).
 # kde-inhibit asks PowerDevil and the screen locker (no sleep, no screen off, no lock); without it, logind.
-KEEP_AWAKE_UNIT = "bugos-keep-awake"
+KEEP_AWAKE_UNIT = qt.KEEP_AWAKE_UNIT
 
 
 def _user_systemd() -> bool:

@@ -29,6 +29,7 @@ PY = ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"
 INDEX = ROOT / "system_files" / "usr" / "share" / "bugos" / "settings-index.json"
 sys.path.insert(0, str(PY))
 TMP = Path(tempfile.mkdtemp(prefix="bugos-settings-deps-test-"))
+(TMP / "run" / "systemd").mkdir(parents=True)   # as in a real session, before the first transient unit
 os.environ.update(BUGOS_INSTELLINGEN_VOORBEELD="1", LC_ALL="en_US.UTF-8", LANG="en_US.UTF-8", LANGUAGE="",
                   HOME=str(TMP), XDG_CONFIG_HOME=str(TMP / "config"), BUGOS_SYS=str(TMP / "sys"), BUGOS_MEERDERE="1",
                   XDG_RUNTIME_DIR=str(TMP / "run"))
@@ -189,6 +190,48 @@ def lock(on: bool) -> str:
     page("inloggen").slot.knoppen[15].click()
     settle()
     return "inloggen"
+
+
+def keep_awake(on: bool) -> None:
+    """Keep awake: a button of the quick menu, so nothing in Settings switches it."""
+    bi._VB["keep_awake"] = on
+    deps.shared_changed()
+    settle()
+
+
+def screen_off_awake(on: bool) -> str:
+    set_game_mode(False)
+    keep_awake(on)
+    page("energie").scherm_uit.knoppen[600].click()
+    settle()
+    return "energie"
+
+
+def sleep_awake(on: bool) -> str:
+    set_game_mode(False)
+    keep_awake(on)
+    page("energie").slaap.knoppen[1800].click()
+    settle()
+    return "energie"
+
+
+def lock_awake(on: bool) -> str:
+    set_game_mode(False)
+    keep_awake(on)
+    page("inloggen").slot.knoppen[15].click()
+    settle()
+    return "inloggen"
+
+
+def screen_off_sleep(on: bool) -> str:
+    """Screen off after 30 minutes, Sleep after 10 (on: the computer sleeps before the screen goes off) or 60."""
+    set_game_mode(False)
+    keep_awake(False)
+    p = page("energie")
+    p.scherm_uit.knoppen[1800].click()
+    p.slaap.knoppen[600 if on else 3600].click()
+    settle()
+    return "energie"
 
 
 def updates(on: bool) -> str:
@@ -441,6 +484,10 @@ SCENARIOS = {
     "power-screen-off-game-mode": screen_off,
     "power-sleep-game-mode": sleep,
     "signin-lock-game-mode": lock,
+    "power-screen-off-keep-awake": screen_off_awake,
+    "power-sleep-keep-awake": sleep_awake,
+    "signin-lock-keep-awake": lock_awake,
+    "power-screen-off-sleep": screen_off_sleep,
     "updates-game-mode": updates,
     "captures-when-game-mode": captures,
     "gaming-overlay-game-mode": overlay,
@@ -533,6 +580,40 @@ for name, scenario in (("power-screen-off-game-mode", screen_off), ("power-sleep
         check(p.deps.lines[name].isVisibleTo(p) is on,
               f"{name}: read again with {'a time' if on else 'Never'}: {'the line' if on else 'no line'} about game mode")
 
+# B270: Sleep turns the screen off too. When it comes first, Screen off says so; not when Sleep itself does not happen (Never,
+# game mode, Keep awake). And a row has one line at a time.
+set_game_mode(False)
+power, signin = page("energie"), page("inloggen")
+
+
+def notes_of(p, row) -> list[str]:
+    return [line.plain for line in p.deps.lines.values() if row.isAncestorOf(line) and line.isVisibleTo(p)]
+
+
+for screen_time_s, sleep_s, text in ((1800, 600, "Sleep comes first, after 10 min."), (0, 600, "Sleep comes first, after 10 min."),
+                                     (0, 3600, "Sleep comes first, after 1 h."), (600, 600, ""), (300, 600, ""), (1800, 0, ""), (0, 0, "")):
+    page("energie").scherm_uit.knoppen[screen_time_s].click()
+    page("energie").slaap.knoppen[sleep_s].click()
+    settle()
+    for how in ("chosen", "read again"):
+        got = notes_of(power, power.scherm_rij)
+        check(got == ([text] if text else []), f"Power: Screen off {screen_time_s // 60} min, Sleep {sleep_s // 60} min (0: Never), {how}: {got}")
+        power.ververs()
+        settle()
+page("energie").scherm_uit.knoppen[1800].click()
+power.slaap.knoppen[600].click()
+page("inloggen").slot.knoppen[15].click()
+for game, awake, text in ((True, False, "Paused while Game mode is on."), (True, True, "Paused while Game mode is on."),
+                          (False, True, "Paused while Keep awake is on in the quick menu.")):
+    set_game_mode(game)
+    keep_awake(awake)
+    page("inloggen")
+    page("energie")
+    got = [notes_of(power, power.scherm_rij), notes_of(power, power.slaap_rij), notes_of(signin, signin.slot_rij)]
+    check(got == [[text]] * 3, f"game mode {game}, Keep awake {awake}: one and the same line on Screen off, Sleep and the lock ({got})")
+set_game_mode(False)
+keep_awake(False)
+
 # Screen time and Console mode: both lines say the time that bugos-family-root really gives, and there is no line on a
 # computer without Console mode.
 import bugos_family  # noqa: E402
@@ -607,6 +688,23 @@ try:
     on = deps.read_console_autostart()
     conf.write_text("[Autologin]\nUser=someone-else\n")
     check(on and not deps.read_console_autostart(), "Start in Console mode: read from SDDM's file, for this account only")
+    # Keep awake runs as a transient unit of the user's systemd, which keeps its file in the runtime folder while it runs. An open
+    # page follows it, also when this is the first such unit of the session (then the folder is new).
+    p = page("energie")
+    p.deps.update(screen_off=600, sleep=1800, sleep_time="30 min")
+    row = p.deps.lines["power-screen-off-keep-awake"]
+    unit = TMP / "run" / "systemd" / "transient" / "bugos-keep-awake.service"
+    seen = []
+    for turn in range(2):
+        for there in (True, False):
+            unit.parent.mkdir(exist_ok=True)
+            unit.write_text("") if there else unit.unlink()
+            for _ in range(60):
+                if row.isVisibleTo(p) is there:
+                    break
+                QTest.qWait(50)
+            seen.append((deps.read_keep_awake(), row.isVisibleTo(p)))
+    check(seen == [(True, True), (False, False)] * 2, f"Keep awake: read from systemd's file of the running unit; an open page follows it ({seen})")
 finally:
     bi.VOORBEELD = True
 

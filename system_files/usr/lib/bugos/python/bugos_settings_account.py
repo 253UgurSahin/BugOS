@@ -724,10 +724,11 @@ class InloggenPagina(Blad):
                             t("Daarna is je wachtwoord nodig", "Your password is needed after that"), self.slot)
         g2.voeg(self.slot_rij)
         # Settings that affect these (bugos_settings_dependencies): Start in Console mode signs in without a password;
-        # game mode keeps the screen from locking.
+        # game mode and Keep awake keep the screen from locking.
         self.deps = deps.Notes(self)
         self.deps.attach("signin-autologin-console", self.auto_rij)
         self.deps.attach("signin-lock-game-mode", self.slot_rij)
+        self.deps.attach("signin-lock-keep-awake", self.slot_rij)
         self.slot.gekozen.connect(lambda m: self.deps.update(lock=m))
         self.slot_slaap = schuifje(True, lambda aan: self.save_setting(lambda: bi.zet_slot_na_slapen(aan)))
         g2.voeg(Rij("maan", t("Wachtwoord vragen na de slaapstand", "Ask for the password after sleep"), "",

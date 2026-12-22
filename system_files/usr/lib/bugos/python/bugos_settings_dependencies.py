@@ -14,11 +14,11 @@ How a page uses it:
     self.deps.update(zero_rpm=True, fan_custom=True)                  # what the page knows; re-checked at once
 
 A condition reads facts: what the page itself knows (update(), the facts each entry lists in `needs`) and a few shared
-ones that any page can read cheaply (READERS: game mode, dark, true black, contrast theme, Start in Console mode, light
-mode, screen time limits). The shared ones are read again on every refresh, and a file watcher on ~/.config/bugos
-refreshes every open page when game mode or true black changes elsewhere (the quick menu, the Start menu). The link
-opens the other setting the way search does (Instellingen.ga_naar_instelling: the page, scrolled to the row, a short
-flash).
+ones that any page can read cheaply (READERS: game mode, Keep awake, dark, true black, contrast theme, Start in Console
+mode, light mode, screen time limits). The shared ones are read again on every refresh, and a file watcher (_Hub)
+refreshes every open page when game mode, Keep awake or true black changes elsewhere (the quick menu, the Start menu).
+The link opens the other setting the way search does (Instellingen.ga_naar_instelling: the page, scrolled to the row,
+a short flash).
 
 What each pair does in the backend, so the line is honest (checked 2026-12):
   * Zero RPM and the fan curve (RDNA 3/4): amdgpu's firmware applies fan_zero_rpm_enable on top of the OD fan curve
@@ -31,6 +31,11 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
     holds a KWin Night Light inhibit, an org.freedesktop.ScreenSaver and PowerManagement inhibit and a logind idle
     block (so no screen off, no sleep and no lock by itself), and makes the system updates wait. Closing the laptop and the
     power button still do what Power says, so those two rows have no line.
+  * Keep awake (quick menu, bugos-start-data): a user service that holds kde-inhibit --power --screenSaver, so no screen
+    off, no sleep and no lock by itself. systemd keeps the file of a running transient unit in $XDG_RUNTIME_DIR/systemd/
+    transient, and that file is what a page looks at. With game mode on as well a row only names game mode.
+  * Sleep and Screen off: two timers of PowerDevil, side by side. A computer that sleeps turns its screen off, so with
+    the shorter time for Sleep the screen goes off then, also with Screen off on Never.
   * Do not disturb and Quiet during games and movies: the shell's notification service (shell/src/meldingen.cpp) holds
     every popup back while do not disturb is on ([DoNotDisturb] Until, also game mode's); WhenFullscreen only adds
     the time a fullscreen window is active, under the same rules, so with do not disturb on it changes nothing.
@@ -112,6 +117,14 @@ def _game_mode_entry(key: str, page: str, anchor: str, condition: str, when, tex
 
 def _paused(_f) -> str:
     return t("Gepauzeerd zolang {link} aan staat.", "Paused while {link} is on.")
+
+
+def _keep_awake_entry(key: str, page: str, anchor: str, condition: str, fact: str) -> Dependency:
+    return Dependency(key, page, anchor, "taakbalk", "section-quick-menu", ("Wakker houden", "Keep awake"),
+                      condition + " while Keep awake is on in the quick menu (and game mode off, which does the same)",
+                      lambda f: f["keep_awake"] and not f["game_mode"] and bool(f[fact]),
+                      lambda f: t("Gepauzeerd zolang {link} in het snelmenu aan staat.",
+                                  "Paused while {link} is on in the quick menu."), ("keep_awake", "game_mode", fact))
 
 
 DEPENDENCIES: list[Dependency] = [
@@ -201,6 +214,20 @@ DEPENDENCIES: list[Dependency] = [
         "signin-lock-game-mode", "inloggen", "lock-by-itself-when-you-step-away",
         "an automatic lock time while game mode is on (the screen saver inhibit stops it)",
         lambda f: f["game_mode"] and bool(f["lock"]), _paused, ("lock",)),
+    # ------------------------------------------------------------------------------- Keep awake, and Sleep first ---
+    _keep_awake_entry("power-screen-off-keep-awake", "energie", "screen-off-when-you-do-nothing", "a screen-off time",
+                      "screen_off"),
+    _keep_awake_entry("power-sleep-keep-awake", "energie", "sleep-when-you-do-nothing", "a sleep time", "sleep"),
+    _keep_awake_entry("signin-lock-keep-awake", "inloggen", "lock-by-itself-when-you-step-away",
+                      "an automatic lock time", "lock"),
+    Dependency(
+        "power-screen-off-sleep", "energie", "screen-off-when-you-do-nothing", "energie", "sleep-when-you-do-nothing",
+        ("Slaapstand", "Sleep"),
+        "the computer sleeps before the screen would go off (or Screen off is Never), and nothing pauses Sleep",
+        lambda f: bool(f["sleep"]) and (not f["screen_off"] or f["screen_off"] > f["sleep"])
+        and not f["game_mode"] and not f["keep_awake"],
+        lambda f: t("{link} komt eerst, na {sleep_time}.", "{link} comes first, after {sleep_time}."),
+        ("screen_off", "sleep", "sleep_time", "game_mode", "keep_awake")),
     _game_mode_entry(
         "updates-game-mode", "updates", "updates-happen-by-themselves",
         "automatic updates while game mode is on (they wait until it is off, at most 12 hours)",
@@ -427,6 +454,20 @@ def read_game_mode() -> bool:
     return (config_dir() / "spelmodus-aan").exists()
 
 
+def _transient_units() -> Path:
+    """Where the user's systemd keeps the files of units that a program started (systemd.unit(5), the load path)."""
+    return Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "systemd" / "transient"
+
+
+def read_keep_awake() -> bool:
+    """Keep awake (quick menu) is on: its service runs. Its file is there exactly that long."""
+    import bugos_config as bi
+    if bi.VOORBEELD:
+        return bool(bi._VB.get("keep_awake", False))
+    import bugos_quick_tiles
+    return (_transient_units() / f"{bugos_quick_tiles.KEEP_AWAKE_UNIT}.service").exists()
+
+
 def read_dark() -> bool:
     import bugos_ui
     return bool(bugos_ui.DONKER)
@@ -507,6 +548,7 @@ READERS: dict[str, Callable[[], object]] = {
     "game_hdr_off": read_game_hdr_off,
     "games_auto": read_games_auto,
     "game_mode": read_game_mode,
+    "keep_awake": read_keep_awake,
     "dark": read_dark,
     "true_black": read_true_black,
     "contrast": read_contrast,
@@ -528,7 +570,7 @@ _hub = None
 
 
 class _Hub(QObject):
-    """Tells every page that a shared fact may have changed (a file in ~/.config/bugos came or went)."""
+    """Tells every page that a shared fact may have changed: a file in ~/.config/bugos came or went, or Keep awake did."""
 
     changed = Signal()
 
@@ -539,10 +581,24 @@ class _Hub(QObject):
         self.timer.setSingleShot(True)
         self.timer.setInterval(150)
         self.timer.timeout.connect(self.changed)
-        folder = config_dir()
-        if folder.is_dir():
-            self.watcher.addPath(str(folder))
-        self.watcher.directoryChanged.connect(lambda _p: self.timer.start())
+        self.keep_awake = read_keep_awake()
+        self.watch(config_dir(), _transient_units().parent, _transient_units())
+        self.watcher.directoryChanged.connect(self.folder_changed)
+
+    def watch(self, *folders: Path) -> None:
+        for folder in folders:
+            if str(folder) not in self.watcher.directories() and folder.is_dir():
+                self.watcher.addPath(str(folder))
+
+    def folder_changed(self, path: str) -> None:
+        if path == str(config_dir()):
+            self.timer.start()
+            return
+        # systemd's folder: every app that starts is a unit there. Only Keep awake matters.
+        self.watch(_transient_units())
+        before, self.keep_awake = self.keep_awake, read_keep_awake()
+        if self.keep_awake != before:
+            self.timer.start()
 
 
 def hub() -> _Hub:

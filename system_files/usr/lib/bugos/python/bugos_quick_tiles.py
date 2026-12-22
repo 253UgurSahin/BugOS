@@ -33,6 +33,8 @@ ALL_TILES = DEFAULT_TILES + EXTRA_TILES
 
 # Power mode and Energy saver: the same backend and the same modes as Settings > Power (bugos_power).
 from bugos_power import POWER_MODES, power_mode, set_power_mode  # noqa: E402,F401
+# Keep awake: the user service that holds the computer awake while it is on (bugos-start-data starts and stops it).
+KEEP_AWAKE_UNIT = "bugos-keep-awake"
 PROJECT_MODES = ("pc", "duplicate", "extend", "second")
 ACCESSIBILITY = ("magnifier", "large_text", "large_pointer", "sticky_keys", "screen_reader")
 
