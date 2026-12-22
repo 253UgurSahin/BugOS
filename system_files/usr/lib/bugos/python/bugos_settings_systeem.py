@@ -688,13 +688,15 @@ class UpdatesPagina(Schakelaars, Blad):
             if not bi.VOORBEELD:   # (pictures and tests: no question to a real update server)
                 self.kijk_lopend()
                 self.zoek()
-        if self.auto is None or not self.auto_onbekend:
+        if self.auto is None or bi.VOORBEELD:
             return
 
         def klaar(aan) -> None:
-            first, self.auto_onbekend = self.auto_onbekend, False
+            # Every time the page opens: another administrator or a terminal can have changed it (B286). A change of your
+            # own that is being saved reads it back itself.
+            self.auto_onbekend = False
             busy = getattr(self, "bezig_keuze", False)
-            if first and aan is not None and not busy:
+            if aan is not None and not busy:
                 self.zet_auto(aan)
             else:
                 self.zet_held()

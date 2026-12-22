@@ -981,6 +981,18 @@ try:
         _tijd.sleep(0.05)
     klopt(_upd01.auto.isEnabled() and _upd01.auto.isChecked() and not _gui01,
           "P01: 'Updates vanzelf' leest zijn stand op de achtergrond")
+    # B286: changed somewhere else (a terminal, another administrator): right again when you come back to the page, but
+    # not in the middle of a change of your own.
+    _read286 = []
+    for _busy, _says in ((True, "uit"), (False, "uit"), (False, "aan")):
+        (_nep01 / "bugos-updates").write_text(f"#!/bin/sh\necho {_says}\n")
+        _upd01.bezig_keuze = _busy
+        _v01.ga_naar("over")
+        _v01.ga_naar("updates")
+        _klaar_werk()
+        _read286.append((_upd01.auto.isChecked(), _upd01.auto.isEnabled()))
+    klopt(_read286 == [(True, True), (False, True), (True, True)] and not _gui01,
+          f"B286: Updates reads 'Updates vanzelf' again every time you open the page ({_read286})")
     _v01.ga_naar("over")
     klopt(not _gui01 and any(k == "Naam van deze computer" for k, _w in _v01.paginas["over"].info),
           f"P01: Over deze computer: de naam van de computer zonder een programma te starten ({_gui01})")
