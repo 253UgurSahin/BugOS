@@ -1000,6 +1000,41 @@ check(r.returncode == 0 and lactd.commands()[-2:] == ["set_gpu_config", "confirm
       f"Nvidia reset: LACT's defaults, state cleared, lactd disabled ({lactd.commands()} {calls()})")
 lactd.close()
 
+
+# B158: LACT refuses, or does not run. Nvidia has no driver files to write, so the card keeps its values until a restart.
+class RefusingLactd(FakeLactdNvidia):
+    def answer(self, req: dict):
+        if req["command"] == "set_gpu_config":
+            return RuntimeError("NVML: Insufficient Permissions")
+        return super().answer(req)
+
+
+def reset_refused(target: str, kept: dict, lact: bool = True, karg: str = "rhgb quiet") -> tuple:
+    """(exit code, the word it said, the cards that stay tuned, lactd disabled) of a reset that LACT does not do."""
+    (state / "state.json").write_text(json.dumps({"cards": kept}))
+    (TMP / "cmdline").write_text(f"BOOT_IMAGE=/vmlinuz root=UUID=x {karg}\n")
+    CALLS.unlink(missing_ok=True)
+    lactd = RefusingLactd(TMP / "lactd.sock", {NV_IDENT: RTX4070}) if lact else None
+    r = run_nv(state, "reset", target)
+    if lactd is not None:
+        lactd.close()
+    (TMP / "cmdline").write_text("BOOT_IMAGE=/vmlinuz root=UUID=x rhgb quiet\n")
+    return (r.returncode, r.stdout.strip(), sorted(json.loads((state / "state.json").read_text())["cards"]),
+            "systemctl disable --now lactd.service" in calls())
+
+
+refused = [reset_refused(NV_SLOT, {NV_SLOT: good_nv}), reset_refused("all", {NV_SLOT: good_nv}),
+           reset_refused(NV_SLOT, {NV_SLOT: good_nv}, lact=False)]
+check(refused == [(4, "RESTART", [], True)] * 3,
+      f"Nvidia reset that LACT refuses, or without LACT: only after a restart, and not tuned again then ({refused})")
+refused = [reset_refused(NV_SLOT, {NV_SLOT: good_nv}, lact=False, karg="bugos.gpu=default"), reset_refused("all", {})]
+check(refused == [(0, "DONE", [], True)] * 2,
+      f"Nvidia reset of a card that has no values now (bugos.gpu=default, or nothing tuned): just done ({refused})")
+refused = reset_refused(NV_SLOT, {NV_SLOT: good_nv, SLOT: {"power_cap": 280}})
+(state / "state.json").write_text(json.dumps({"cards": {}}))
+check(refused == (1, "", sorted([SLOT, NV_SLOT]), False),
+      f"Nvidia reset that LACT refuses while it goes on for another card: not done, and Settings shows that ({refused})")
+
 # The probe in the other cases.
 state2 = TMP / "nv-state-escape"
 CALLS.unlink(missing_ok=True)
@@ -1228,6 +1263,12 @@ with Real():
     (TMP / "state-page" / "state.json").write_text(tuned_before)
     page.ververs()
     settle()
+    page.after_reset(4)
+    settle()
+    check(page.melding.isVisibleTo(page) and page.melding.tekst.text() == "The graphics card resets after a restart."
+          and page.melding.knop.text() == "Restart now",
+          f"page: a reset that LACT did not do is only there after a restart ({page.melding.tekst.text()!r})")
+    page.melding.hide()
 
     # The helper reverts by itself while "Keep these settings?" is still open (its 15 s start first): the question
     # closes with it, nothing touches the finished process, and the page says Reverted.

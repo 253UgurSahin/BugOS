@@ -443,13 +443,14 @@ klopt("Graphics card tuning: custom" in _report and '0000:03:00.0: {"power_cap":
       "graphics card: the text report has the values, the reset and the kernel taint")
 # B150: a repair that asks for the administrator and did not work says so (here: the password window was closed).
 _said = {}
-for _code in (126, 0):
+for _code in (126, 4, 0):
     nep({("lpstat", "-r"): (1, "scheduler is not running\n"), ("pkexec", "*"): (_code, "Request dismissed" if _code else "")})
     JOURNAL.unlink(missing_ok=True)
     _said[_code] = [ts.controle_printer().repareer(), _g2.repareer()]
     _said[f"journal {_code}"] = journal().count(f"exit {_code}")
 echt()
 klopt(all(isinstance(x, ts.FixFailed) for x in _said[126])
+      and _said.pop(4)[1:] == ["The graphics card resets after a restart."] and _said.pop("journal 4") == 2
       and _said == {126: ["Couldn't start the print service.", "Couldn't reset the settings."], "journal 126": 2,
                     0: [None, None], "journal 0": 2},
       f"Start service and Reset to default: a failure is told, and the exit code is in the journal ({_said})")

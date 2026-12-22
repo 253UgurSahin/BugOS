@@ -805,11 +805,13 @@ def check_sleep() -> Uitslag:
 
 # -------------------------------------------------------------------------------------- graphics card ---
 
-def gpu_reset_all() -> FixFailed | None:
+def gpu_reset_all() -> str | None:
     """Graphics card tuning back to the driver defaults (bugos-gpu-root asks for the password through polkit)."""
     import bugos_gpu
     code, uit = draai("pkexec", bugos_gpu.HELPER, "reset", "all", timeout=300)
     log(f"graphics card: reset all: exit {code} {' '.join(uit.split())[-300:]}", warning=code != 0)
+    if code == 4:   # Nvidia, and LACT did not do it
+        return t("De videokaart wordt teruggezet na opnieuw opstarten.", "The graphics card resets after a restart.")
     return FixFailed(t("Kon de instellingen niet terugzetten.", "Couldn't reset the settings.")) if code != 0 else None
 
 

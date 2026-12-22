@@ -822,7 +822,12 @@ class GraphicsCardPage(Blad):
         op_achtergrond(self, lambda: self.run_helper("reset", slot), self.after_reset)
 
     def after_reset(self, code) -> None:
-        if code not in (0, 126, 127):
+        from bugos_settings_systeem import herstart
+        if code == 4:   # Nvidia, and LACT did not do it: the card has its values until a restart
+            self.melding.toon(t("De videokaart wordt teruggezet na opnieuw opstarten.",
+                                "The graphics card resets after a restart."), "let_op",
+                              t("Nu opnieuw opstarten", "Restart now"), herstart, seconden=0)
+        elif code not in (0, 126, 127):
             self.melding.toon(t("Kon de instellingen niet terugzetten.", "Couldn't reset the settings."), "fout")
         elif code == 0:
             self.melding.hide()
