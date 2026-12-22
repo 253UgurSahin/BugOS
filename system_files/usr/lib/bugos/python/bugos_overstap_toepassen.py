@@ -415,16 +415,17 @@ def _tekst(x, lengte: int = 200) -> str:
     return "".join(c for c in x if c.isprintable())[:lengte].strip()
 
 
-def binnen_stick(bron: Path, relatief) -> Path | None:
-    """Een pad uit bugos-switch.json (relatief aan de map BugOS-Switch), maar alleen als het echt binnen die map
-    blijft: '../../etc/passwd' of een absoluut pad wijzen we af."""
-    tekst = _tekst(relatief, 400)
+def binnen_stick(bron: Path, relatief, exact: bool = False) -> Path | None:
+    """A path from bugos-switch.json (relative to the folder BugOS-Switch), only when it really stays inside that
+    folder: not '../../etc/passwd' or an absolute path. exact: the path as it is in the file, also with characters
+    that are not printable (a no-break space, the joiners in an emoji), for a folder that the user named."""
+    tekst = _tekst(relatief, 400) if not exact else relatief if isinstance(relatief, str) else ""
     if not tekst or tekst.startswith(("/", "\\")) or ":" in tekst:
         return None
     pad = bron / tekst.replace("\\", "/")
     try:
         echt, basis = pad.resolve(), bron.resolve()
-    except OSError:
+    except (OSError, ValueError):   # (ValueError: characters that no path can have)
         return None
     if echt != basis and basis not in echt.parents:
         return None

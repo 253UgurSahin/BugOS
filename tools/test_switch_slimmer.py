@@ -3,7 +3,8 @@
 
 Wat we testen, met een nep-thuismap in een tijdelijke map en nep-programma's (aan je eigen computer verandert niets):
   - het overzicht noemt de nieuwe onderdelen: andere mappen, lettertypen, e-mail (Thunderbird en Outlook);
-  - extra mappen komen in je Thuismap (en een rare naam van de stick, zoals '.config' of '../x', telt niet);
+  - extra folders go to your home folder under their own name, also one with a no-break space or an emoji in it;
+    '.config' never becomes a hidden folder there, and a folder that is not on the stick is named afterwards;
   - lettertypen in ~/.local/share/fonts/Van Windows, zonder iets te overschrijven;
   - Thunderbird: het profiel zonder wachtwoorden, cookies en ImapMail; Windows-paden uit prefs.js; een nieuw
     profiles.ini met dat profiel als standaard (Thunderbird nog niet geïnstalleerd: 'installeer hem in de Winkel');
@@ -135,8 +136,8 @@ I = ot.info(S)
 delen = [o.sleutel for o in ot.onderdelen(S)]
 klopt({"bestanden", "extra", "lettertypen", "mail"} <= set(delen),
       f"overzicht: andere mappen, lettertypen en e-mail staan erin ({delen})")
-klopt([n for n, _p in ob.extra_mappen(S, I)] == ["Foto's 2019"],
-      "extra mappen: een verborgen naam (.config) en een pad buiten de stick tellen niet")
+klopt([n for n, _p in ob.extra_mappen(S, I)] == ["Foto's 2019", "config"],
+      "extra folders: a hidden name (.config) loses its dot, a path outside the stick does not count")
 uitleg = {o.sleutel: o.uitleg for o in ot.onderdelen(S)}
 klopt("Thunderbird" in uitleg["mail"] and "Outlook" in uitleg["mail"] and "wachtwoord" in uitleg["mail"],
       "overzicht: e-mail noemt Thunderbird (zonder wachtwoorden) en Outlook")
@@ -220,6 +221,46 @@ _nieuw = [a["pad"] for a in lb.ACTIEF.data["acties"] if a["soort"] == "bestand"]
 klopt(str(THUIS / "Foto's 2019" / "Vakantie" / "strand.txt") in _nieuw
       and str(THUIS / "Documents" / "brief.txt") not in _nieuw,
       "logboek: het nieuwe bestand staat erin, je eigen brief (al op BugOS) niet")
+
+# B067: a folder on Windows can have any name. It goes to your home folder under exactly that name; only a name that
+# would be hidden there loses its dot (programs read their settings in ~/.config), and too long a name is cut.
+FAMILY = "Family \U0001F468\u200D\U0001F469\u200D\U0001F467"
+LONG = "\u5199\u771f" * 60   # 120 characters, 360 bytes: more than a file system on Linux takes
+ODD = {"Photos\u00a02019": "Photos\u00a02019", FAMILY: FAMILY, "\u5199\u771f\u30002019": "\u5199\u771f\u30002019",
+       ".ssh": "ssh", ".config": "config", LONG: LONG[:85]}
+
+
+def names_stick() -> Path:
+    s = TMP / "names" / "BugOS-Switch"
+    shutil.rmtree(s, ignore_errors=True)
+    extra = [{"naam": n, "map": f"Extra/{n}" if n != LONG else "Extra/long", "van": f"D:\\{n}"} for n in ODD]
+    for e in extra:
+        (s / e["map"]).mkdir(parents=True)
+        (s / e["map"] / "file.txt").write_text(e["naam"])
+    extra += [{"naam": "Lost folder", "map": "Extra/Lost folder", "van": "D:\\Lost folder"},
+              {"naam": "\0\ud800"}, "junk"]
+    (s / "bugos-switch.json").write_text(json.dumps({"versie": 2, "computer": "PC", "extra": extra}), encoding="utf-8")
+    return s
+
+
+NAMES = names_stick()
+klopt([n for n, _p in ob.extra_mappen(NAMES, ot.info(NAMES))] == list(ODD.values()),
+      f"B067: every extra folder on the stick counts, whatever its name ({ob.extra_mappen(NAMES, ot.info(NAMES))})")
+(THUIS / ".config" / "file.txt").unlink(missing_ok=True)
+for _t, cmd in bo.stappen(NAMES, False, True):
+    subprocess.run(cmd, capture_output=True)
+    bo.na_rsync(cmd)
+klopt(all((THUIS / home / "file.txt").is_file() and (THUIS / home / "file.txt").read_text() == name
+          for name, home in ODD.items()), "B067: each one is in the home folder, under its own name")
+klopt(not (THUIS / ".ssh").exists() and not (THUIS / ".config" / "file.txt").exists(),
+      "B067: nothing from the stick lands in a hidden folder of your home folder")
+klopt({str(THUIS / home / "file.txt") for home in ODD.values()}
+      <= {a["pad"] for a in lb.ACTIEF.data["acties"] if a["soort"] == "bestand"},
+      "B067: undo knows the files in those folders")
+for home in ODD.values():
+    shutil.rmtree(THUIS / home, ignore_errors=True)
+lb.ACTIEF.data["acties"] = [a for a in lb.ACTIEF.data["acties"] if not a["pad"].startswith(
+    tuple(str(THUIS / home) for home in ODD.values()))]
 
 u = ob.zet_lettertypen(S, I)
 klopt((ob.lettertypen_map() / "MijnLetter.ttf").is_file() and u[0].soort == ot.GOED and "fc-cache" in log(),
@@ -335,7 +376,7 @@ klopt("mail:goed:Je Thunderbird van Windows" in _teksten and "Taal en notatie" i
 # ================================================================================= het venster ===
 import bugos_ui  # noqa: E402
 from PySide6.QtCore import QElapsedTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 app = QApplication.instance() or bugos_ui.maak_app("bugos-test", "bugos-test", ["test"])
 bugos_ui.maak_app = lambda *a, **k: app
@@ -358,6 +399,41 @@ w.show()
 app.processEvents()
 klopt(not w.terug.isVisibleTo(w), "venster: zonder logboek geen 'Alles terugdraaien'")
 w.close()
+
+
+def lines(widget) -> list[str]:
+    return [x.text() for x in widget.findChildren(QLabel) if x.text().strip()]
+
+
+def transfer(s: Path, only: set[str] | None = None):
+    """The window with this stick, after a transfer of everything, or of these parts only."""
+    os.environ["BUGOS_SCHIJVEN"] = str(s.parent)
+    bo.venster()
+    w = _gevangen[-1]
+    w.show()
+    app.processEvents()
+    for part, switch in w.schakelaars.items():
+        switch.setChecked(only is None or part in only)
+    w.begin()
+    wacht(lambda: not w.bezig() and w.samenvatting.isVisibleTo(w))
+    return w
+
+
+NAMES = names_stick()
+w = transfer(NAMES)
+_l = " | ".join(lines(w.samenvatting))
+klopt("Lost folder staat niet op de schijf" in _l and (THUIS / FAMILY / "file.txt").is_file() and w.af,
+      f"B067: window: an extra folder that is not on the stick is named in the summary ({_l})")
+w.close()
+shutil.rmtree(NAMES / "Extra")
+w = transfer(NAMES)
+_l = " | ".join(lines(w.samenvatting)) if w.samenvatting.isVisibleTo(w) else w.melding.tekst.text()
+klopt("Er is niets om over te zetten" in _l, f"B067: window: none of them on the stick: nothing to transfer ({_l})")
+w.close()
+for home in ODD.values():
+    shutil.rmtree(THUIS / home, ignore_errors=True)
+lb.pad().unlink(missing_ok=True)
+os.environ["BUGOS_SCHIJVEN"] = str(TMP / "geen-schijven")
 
 # Een logboek met één bestand: dan staat het blok er, en de knop werkt.
 _los = THUIS / "Documents" / "van-windows.txt"

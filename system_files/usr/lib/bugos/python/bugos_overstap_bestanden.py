@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import subprocess
+import unicodedata
 from pathlib import Path
 
 import bugos_config as bi
@@ -38,28 +39,46 @@ FLATPAK_THUNDERBIRDS = (FLATPAK_THUNDERBIRD, "org.mozilla.thunderbird_esr", "org
 THUNDERBIRD_NIET = frozenset({"ImapMail"})
 
 
-def _naam_goed(naam: str) -> bool:
-    """Een mapnaam van de stick die we in je Thuismap mogen gebruiken: geen pad, geen verborgen map (.config!),
-    niets raars. De naam komt van een andere computer, dus we zijn voorzichtig."""
-    return (bool(naam) and len(naam) <= 120 and naam.isprintable() and "/" not in naam and "\\" not in naam
-            and not naam.startswith(".") and naam not in ("..",) and naam.strip() == naam)
-
-
 # ============================================================== extra mappen ===
 
+def _home_name(name: str) -> str:
+    """The name of an extra folder in your home folder: the one it had on Windows, whatever is in it (a no-break space,
+    a family emoji). The stick comes from another computer, so it is never a path, and never a hidden folder: the
+    programs here read their settings in .config. A name can be 255 bytes long."""
+    name = "".join("_" if c in "/\\" or unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") else c for c in name)
+    name = name.lstrip(".").encode()[:255].decode(errors="ignore")
+    return name if name.strip() else t("Map", "Folder")
+
+
+def _extra_folder(bron: Path, entry) -> Path | None:
+    """The folder on the stick of one entry in 'extra', or None when it is not there."""
+    folder = ot.binnen_stick(bron, ot._dict(entry).get("map"), exact=True)
+    try:
+        return folder if folder is not None and folder.is_dir() else None
+    except (OSError, ValueError):
+        return None
+
+
 def extra_mappen(bron: Path, i: dict) -> list[tuple[str, Path]]:
-    """[(naam, map op de stick)] van de extra mappen die echt op de stick staan."""
+    """[(name in your home folder, folder on the stick)] of the extra folders that are on the stick."""
     uit = []
-    for e in ot._lijst(i.get("extra")):
-        e = ot._dict(e)
-        naam = ot._tekst(e.get("naam"), 120)
-        pad = ot.binnen_stick(bron, e.get("map"))
-        try:
-            if _naam_goed(naam) and pad is not None and pad.is_dir():
-                uit.append((naam, pad))
-        except OSError:
-            continue
+    for entry in ot._lijst(i.get("extra")):
+        folder = _extra_folder(bron, entry)
+        if folder is not None:
+            name = ot._dict(entry).get("naam")
+            uit.append((_home_name(name if isinstance(name, str) and name else folder.name), folder))
     return uit
+
+
+def extra_missing(bron: Path, i: dict) -> list[ot.Uitslag]:
+    """The extra folders that Windows wrote down and that are not on the stick: say which ones."""
+    missing = [ot._dict(e) for e in ot._lijst(i.get("extra")) if _extra_folder(bron, e) is None]
+    names = [n for n in (ot._tekst(e.get("naam"), 80) for e in missing) if n]
+    if not names:
+        return []
+    return [ot.Uitslag("extra", NIET, (t("{m} staan niet op de schijf.", "{m} are not on the drive.") if len(names) != 1
+                                       else t("{m} staat niet op de schijf.", "{m} is not on the drive.")).format(
+                                           m=ot._kort(names)))]
 
 
 def extra_doel(naam: str) -> Path:

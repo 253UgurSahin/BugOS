@@ -806,6 +806,8 @@ def venster() -> int:
                 alles.append(ot.Uitslag("extra", ot.GOED, t("Ze staan in je Thuismap: {m}.",
                                                             "They are in your Home folder: {m}.").format(
                                             m=ot._kort([n for n, _p in extra]))))
+            if "extra" in self.keuze or "extra" not in self.schakelaars:
+                alles += ob.extra_missing(self.bron, info(self.bron))
             alles += uitslagen
             # De samenvatting ook in het logboek (om later terug te lezen); deze ronde is klaar.
             if lb.ACTIEF is not None:

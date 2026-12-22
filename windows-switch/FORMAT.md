@@ -69,7 +69,9 @@ Rules:
 - Paths in the JSON are relative to the `BugOS-Switch` folder (except `extra[].van`: where it was on Windows, only
   to show the user).
 - `extra`: folders the user added on top of the six. Never a whole drive, a Windows or program folder, or a folder
-  that is (or contains) one that already goes along. BugOS puts each in the home folder under its `naam`.
+  that is (or contains) one that already goes along. BugOS puts each in the home folder under its `naam`, whatever
+  characters are in it; only a dot in front goes, because that would hide the folder on Linux (`.config` becomes
+  `config`). One that is not on the drive is named in the summary.
 - `lettertypen`: only `.ttf/.otf/.ttc/.otc` from `%LOCALAPPDATA%\Microsoft\Windows\Fonts` (fonts the user
   installed). The fonts of Windows itself are Microsoft's and stay home.
 - `thunderbird_profiel`: like the Firefox profile, never passwords (`logins.json`, `key4.db` ...) or cookies.
