@@ -159,7 +159,9 @@ effects = TMP / "effects"
 effects.mkdir()
 os.environ["BUGOS_KWIN_EFFECTS"] = str(effects)
 check(bz.kleurfilters() == [] and bz.kleurfilter() == "uit", "Colour filters: none without KWin's effect")
-(effects / "colorblindnesscorrection.so").touch()
+# KWin 6 has its effects built in, with one file about each of them (/usr/share/kwin/builtin-effects/<name>.json). There is
+# no plugin file for them: looking for that hid these settings on every BugOS computer (B417).
+(effects / "colorblindnesscorrection.json").touch()
 check(bz.kleurfilters() == ["grijs", "protanopie", "deuteranopie", "tritanopie"],
       "Colour filters: Grayscale and the three colour blindness modes on KWin 6.4")
 FAKE["kwin"] = "kwin 6.2.5"
@@ -180,7 +182,7 @@ check(STORE[("kwinrc", "Plugins", "colorblindnesscorrectionEnabled")] == "false"
       "Colour filter Off: the effect off and unloaded")
 
 check(not bz.kwin_effect("invert"), "Invert colours: not offered without KWin's invert effect")
-(effects / "invert.so").touch()
+(effects / "invert.json").touch()
 STORE[("kwinrc", "Plugins", "invertEnabled")] = "false"
 CALLS.clear()
 ok = bz.kleuren_omkeren()
@@ -188,9 +190,17 @@ check(ok and bz.kwin_effect("invert") and STORE[("kwinrc", "Plugins", "invertEna
       and any(c[-1] == "Invert" and "invokeShortcut" in " ".join(c) for c in calls_of("gdbus")),
       "Invert colours: the effect enabled first, then KWin's Invert shortcut (Windows key + Ctrl + I)")
 
+(effects / "plugin.so").touch()
+(effects / "script").mkdir()
+check(bz.kwin_effect("plugin") and bz.kwin_effect("script") and not bz.kwin_effect("other"),
+      "effects: a plugin and a script of KWin count as well, and only when they are there")
+del os.environ["BUGOS_KWIN_EFFECTS"]
+check("/usr/share/kwin/builtin-effects" in bz.EFFECT_DIRS, "effects: BugOS looks where KWin 6 says which effects are built in")
+os.environ["BUGOS_KWIN_EFFECTS"] = str(effects)
+
 # -------------------------------------------------------------------------------------- flash and mono ---
 check(not bz.kan_flits(), "Flash the screen: not offered without KWin's systembell effect")
-(effects / "systembell.so").touch()
+(effects / "systembell.json").touch()
 CALLS.clear()
 bz.zet_flits(True)
 check(bz.kan_flits() and bz.flits() and STORE[("kwinrc", "Plugins", "systembellEnabled")] == "true"

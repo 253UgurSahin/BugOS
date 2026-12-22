@@ -925,6 +925,10 @@ while read -r sleutel; do
         onbekend="$onbekend $sleutel"
 done < <(sed -n '/^\[Plugins\]/,/^\[/p' /etc/xdg/kwinrc | grep -o '^[a-z]*Enabled' | sed 's/Enabled$//')
 klopt '[ -z "$onbekend" ]' "kwin: alle effecten uit kwinrc bestaan in deze KWin${onbekend:+ (onbekend:$onbekend)}"
+# Settings > Accessibility only shows a setting when this KWin has the effect for it. When Settings looks in the wrong place,
+# the settings are gone without a word (B417).
+klopt 'PYTHONPATH=/usr/lib/bugos/python python3 -c "import sys, bugos_config as bi; sys.exit(not all(map(bi.kwin_effect, (\"colorblindnesscorrection\", \"invert\", \"systembell\"))))"' \
+    "kwin: Settings finds the effects for colour filters, inverted colours and a flash for alerts"
 uit=""
 for e in overview windowview tileseditor windowaperture; do
     [ "$(XDG_CONFIG_HOME="$leeg" kreadconfig6 --file kwinrc --group Plugins --key "${e}Enabled" 2>/dev/null)" = false ] || uit="$uit $e"

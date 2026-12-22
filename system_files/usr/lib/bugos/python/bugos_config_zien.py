@@ -348,21 +348,19 @@ def zet_aanwijzer_kleur(kleur: str) -> bool:
     return saved
 
 
-# ---- KWin effects (colour filters, invert, the visual bell): a built-in effect is a plugin in kwin/effects/plugins.
+# ---- KWin effects (colour filters, invert, the visual bell). KWin 6 has them built in; all there is to find is a file about
+#      each of them in builtin-effects (B417). An effect can also be a script (a folder) or a plugin (a .so file).
 
-EFFECT_DIRS = ("/usr/lib64/qt6/plugins/kwin/effects/plugins", "/usr/lib/qt6/plugins/kwin/effects/plugins",
-               "/usr/lib/x86_64-linux-gnu/qt6/plugins/kwin/effects/plugins")
+EFFECT_DIRS = ("/usr/share/kwin/builtin-effects", "/usr/share/kwin/effects", "/usr/lib64/qt6/plugins/kwin/effects/plugins",
+               "/usr/lib/qt6/plugins/kwin/effects/plugins", "/usr/lib/x86_64-linux-gnu/qt6/plugins/kwin/effects/plugins")
 
 
 def kwin_effect(naam: str) -> bool:
-    """Does this KWin have the effect (a plugin, or a scripted effect in /usr/share/kwin/effects)?"""
+    """Does this KWin have the effect (built in, a script or a plugin)?"""
     if _c.VOORBEELD:
         return True
     extra = os.environ.get("BUGOS_KWIN_EFFECTS")
-    dirs = [extra] if extra else list(EFFECT_DIRS)
-    if any((Path(d) / f"{naam}.so").is_file() for d in dirs):
-        return True
-    return not extra and (Path("/usr/share/kwin/effects") / naam).is_dir()
+    return any((Path(d) / n).exists() for d in ([extra] if extra else EFFECT_DIRS) for n in (f"{naam}.json", naam, f"{naam}.so"))
 
 
 def kwin_versie() -> tuple[int, int]:
