@@ -32,7 +32,7 @@ import time
 import zipfile
 import zlib
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
 from bugos_base import t, visible_name
@@ -876,6 +876,44 @@ def _write_error(e: OSError) -> Fout:
     return Fout({errno.ENOSPC: "ruimte", errno.EFBIG: "groot"}.get(e.errno, "schrijven"), str(e))
 
 
+def _chosen(archief: Path, wachtwoord: str | None, kies: set[str] | None, stop: Callable[[], bool] | None):
+    """(reader, item) for everything in kies. A hard link is another name of a file, and only the first name has the content.
+    When that one is not chosen, the archive is read again and the file comes out under the name that is (B239)."""
+    alone: dict[str, list[Item]] = {}
+    for again in (False, True):
+        if again and not alone:
+            return
+        lezer = _open(archief, wachtwoord)
+        try:
+            while True:
+                if stop is not None and stop():
+                    raise Fout("stop")
+                it = lezer.volgende()
+                if it is None:
+                    break
+                if again:
+                    links = alone.pop("/".join(_parts(it.naam)), [])
+                    if links:
+                        yield lezer, replace(it, naam=links[0].naam)
+                        for link in links[1:]:
+                            yield lezer, replace(link, harde_link=links[0].naam)
+                    else:
+                        lezer.sla_over()
+                elif not _gekozen(it.naam, kies):
+                    lezer.sla_over()
+                elif it.harde_link and not _gekozen(it.harde_link, kies):
+                    alone.setdefault("/".join(_parts(it.harde_link)), []).append(it)
+                    lezer.sla_over()
+                else:
+                    yield lezer, it
+            if again:
+                for links in alone.values():      # another name of something that is not in this archive
+                    for link in links:
+                        yield lezer, link
+        finally:
+            lezer.sluit()
+
+
 def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str | None = None,
               kies: set[str] | None = None, strip: int = 0, vervang: bool = True,
               voortgang: Callable[[int, str], None] | None = None,
@@ -929,17 +967,9 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                     made(p)
         return ""
 
-    lezer = _open(archief, wachtwoord)
+    items = _chosen(archief, wachtwoord, kies, stop)
     try:
-        while True:
-            if stop is not None and stop():
-                raise Fout("stop")
-            it = lezer.volgende()
-            if it is None:
-                break
-            if not _gekozen(it.naam, kies):
-                lezer.sla_over()
-                continue
+        for lezer, it in items:
             p = veilige_naam(it.naam)
             if p is None:
                 if not _is_top(it):
@@ -1060,7 +1090,7 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
             _onthoud(eigen, doelpad)
             res.bestanden += 1
     finally:
-        lezer.sluit()
+        items.close()
         for link, name in starters:      # now that what they point to is there
             try:
                 st = os.stat(link)

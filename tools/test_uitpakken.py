@@ -227,6 +227,12 @@ with tarfile.open(A / "release.tar.gz", "w:gz") as tf:
         ti = tarfile.TarInfo(naam)
         ti.type, ti.linkname = soort_, naar
         tf.addfile(ti)
+# B239: one file with three names, and a name of a file that is not in the archive.
+with tarfile.open(A / "names.tar.gz", "w:gz") as tf:
+    for naam, naar in (("a/one.txt", ""), ("a/two.txt", "a/one.txt"), ("a/three.txt", "./a/one.txt"), ("a/lost.txt", "b/gone.txt")):
+        ti = tarfile.TarInfo(naam)
+        ti.type, ti.linkname, ti.size = (tarfile.LNKTYPE, naar, 0) if naar else (tarfile.REGTYPE, "", 5)
+        tf.addfile(ti, io.BytesIO(b"hello"))
 # B237: an image of a drive begins with zeros, and to a tar those are its end.
 IMAGE = b"\0" * 5000 + b"partition" + b"\0" * 5000
 (A / "stick.img.gz").write_bytes(gzip.compress(IMAGE))
@@ -692,6 +698,14 @@ def logica(soort: str) -> None:
         d = nieuwe_map()
         wat = soort_fout(lambda: (up.lijst(A / naam), up.uitpakken(A / naam, d))) or [p.name for p in d.iterdir() if p.read_bytes() == IMAGE]
         klopt(wat == ["stick.img"], f"B237: {naam}: an image of a drive ({wat})")
+
+    # B239: only another name of a file is chosen (a hard link): the file comes out, under the name you chose.
+    for kies_, verwacht in (({"a/two.txt"}, {"two.txt": "hello"}), ({"a/two.txt", "a/three.txt"}, {"two.txt": "hello", "three.txt": "hello"}),
+                            ({"a/one.txt", "a/two.txt"}, {"one.txt": "hello", "two.txt": "hello"}), ({"a/lost.txt"}, {})):
+        d = nieuwe_map()
+        r = up.uitpakken(A / "names.tar.gz", d, kies=kies_, plat=True)
+        klopt(bestanden_in(d) == verwacht and r.bestanden == len(verwacht) and r.overgeslagen == sorted(kies_ - {f"a/{n}" for n in verwacht}),
+              f"B239: another name of a file on its own: {sorted(kies_)} -> {bestanden_in(d)} ({r})")
 
     # Kapot of geen archief: een fout die je begrijpt.
     for naam, verwacht in (("half.zip", ("kapot",)), ("geen.zip", ("onbekend", "kapot")),
