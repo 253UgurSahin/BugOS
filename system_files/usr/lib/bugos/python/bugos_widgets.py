@@ -7,8 +7,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Property, QEasingCurve, QEvent, QObject, QPointF, QPropertyAnimation, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import Property, QEasingCurve, QEvent, QObject, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QAccessible, QAccessibleAnnouncementEvent, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+)
 from PySide6.QtWidgets import (
     QAbstractButton, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
@@ -323,6 +325,15 @@ class Chip(QLabel):
                            f"font-size:{bugos_ui.px(12)}px;font-weight:600;")
 
 
+def announce(widget: QWidget, text: str) -> None:
+    """Let the screen reader say a message that appears by itself, like the result of a button. (Qt on Linux does pass this
+    event on, and not an Alert: B405.) After the running code: the message is on the screen by then, or it is not and nobody
+    has to hear it, and a change of the focus does not cut it off."""
+    if text:
+        QTimer.singleShot(0, widget, lambda: widget.isVisible() and QAccessible.updateAccessibility(
+            QAccessibleAnnouncementEvent(widget, text)))
+
+
 class Banner(QFrame):
     """Een meldingsbalk: info, goed, let_op of fout."""
 
@@ -335,7 +346,7 @@ class Banner(QFrame):
         self.tekst = label("")
         lay.addWidget(self.teken, 0, Qt.AlignmentFlag.AlignTop)
         lay.addWidget(self.tekst, 1)
-        self.zet(tekst, soort)
+        self.zet(tekst, soort, say=False)   # (a text that is there from the start belongs to the page)
 
     def _kleuren(self) -> None:
         """Kleuren en teken bij self.soort (ook opnieuw bij een wissel van licht/donker)."""
@@ -355,20 +366,17 @@ class Banner(QFrame):
         # Alleen de kleuren: de tekst blijft, en de schermlezer hoeft het niet nog eens te zeggen.
         self._kleuren()
 
-    def zet(self, tekst: str, soort: str = "info") -> None:
+    def zet(self, tekst: str, soort: str = "info", say: bool = True) -> None:
         self.soort = soort
         self._kleuren()
         tekst = visible_name(tekst)   # it can have a file name in it (B128)
+        # De schermlezer zegt het ook ('VLC is verwijderd', 'lukte niet'): anders bleef Orca stil (U482). Not again when a
+        # page only refreshes, and not each step of something that is busy.
+        if say and soort != "bezig" and not (self.isVisible() and tekst == self.tekst.text()):
+            announce(self, tekst)
         self.tekst.setText(tekst)
         self.setVisible(bool(tekst))
-        # De schermlezer zegt het ook ('VLC is verwijderd', 'lukte niet'): anders bleef Orca stil (U482).
         self.setAccessibleName(tekst)
-        if tekst and soort != "bezig":
-            try:
-                from PySide6.QtGui import QAccessible, QAccessibleEvent
-                QAccessible.updateAccessibility(QAccessibleEvent(self.tekst, QAccessible.Event.Alert))
-            except (ImportError, AttributeError, RuntimeError):
-                pass
 
 
 class Schuif(GeenDubbel, QAbstractButton):

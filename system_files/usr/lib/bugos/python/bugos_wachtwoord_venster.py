@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 # Eerst bugos_ui: die laadt onderaan zelf bugos_shell (anders een kringetje bij het laden).
-from bugos_ui import TITELBALK, K, IcoonChip, Knop, label, lijn_icoon, px, schermmaat, vrije_ruimte
+from bugos_ui import TITELBALK, K, IcoonChip, Knop, announce, label, lijn_icoon, px, schermmaat, vrije_ruimte
 from bugos_base import kwin_script, t
 from bugos_shell import als_dialoog
 from bugos_wachtwoord import Account, caps_lock_aan, is_wachtwoordvraag
@@ -606,12 +606,7 @@ class WachtwoordVenster(QDialog):
         self._error_timer.stop()
         if tekst and soort == "fout":
             self._error_timer.start(self.ERROR_MS)
-            # De schermlezer zegt het ook ('Dat wachtwoord klopt niet'), zoals Banner.zet (U482).
-            try:
-                from PySide6.QtGui import QAccessible, QAccessibleEvent
-                QAccessible.updateAccessibility(QAccessibleEvent(self.regel, QAccessible.Event.Alert))
-            except (ImportError, AttributeError, RuntimeError):
-                pass
+            announce(self.regel, tekst)   # De schermlezer zegt het ook ('Dat wachtwoord klopt niet'), zoals Banner.zet (U482).
 
     def _melding_tonen(self) -> None:
         tekst, soort = self._melding

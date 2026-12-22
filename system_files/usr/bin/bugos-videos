@@ -31,7 +31,7 @@ import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_videos as vd  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
-from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, label, lijn_icoon, maak_app, start, t,  # noqa: E402
+from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, announce, label, lijn_icoon, maak_app, start, t,  # noqa: E402
                       uitvoeren)
 from PySide6.QtCore import (QDateTime, QEasingCurve, QEvent, QLocale, QObject, QPoint, QPointF,  # noqa: E402
                             QPropertyAnimation, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl,
@@ -2165,6 +2165,7 @@ class Videos(QWidget):
         if self.speelt_pagina():
             if tekst:
                 self.osd_toon(tekst, 3000)
+                announce(self.osd, tekst)
             return
         self.o_banner.zet(tekst, soort)
         self.o_banner.setVisible(bool(tekst))

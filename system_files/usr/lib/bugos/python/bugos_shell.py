@@ -18,7 +18,7 @@ import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app s
 from bugos_base import visible_name
 from bugos_pages import Zijbalk, Zoekveld, logo_icoon, sectie
 from bugos_ui import LIJN, lijn_icoon, schermmaat, t
-from bugos_widgets import Groep, Knop, Segment, label
+from bugos_widgets import Groep, Knop, Segment, announce, label
 
 
 # ================================================================== schil ===
@@ -360,6 +360,7 @@ class Melding(QFrame):
         self.knop.setVisible(bool(knop))
         self.actie = actie
         self.show()
+        announce(self, self.tekst.text())
         if seconden:
             self.klok.start(seconden * 1000)
         else:

@@ -364,14 +364,13 @@ class TijdPagina(Blad):
                 self.taal_banner.hide()
             return
         if self.taal_banner is None:
-            self.taal_banner = Banner(t("Meld je af om de nieuwe taal te gebruiken.",
-                                        "Sign out to apply the new language."), "info")
+            self.taal_banner = Banner()
             self.taal_afmelden = Knop(t("Nu afmelden", "Sign out now"), "hoofd")
             # The same sign-out as the Start menu (bugos-start-data --aan-uit uitloggen: KDE's LogoutPrompt).
             self.taal_afmelden.clicked.connect(lambda _c=False: bi.afmelden())
             self.taal_banner.layout().addWidget(self.taal_afmelden, 0, Qt.AlignmentFlag.AlignVCenter)
             self.lay.insertWidget(self.lay.indexOf(self.taal_kaart), self.taal_banner)
-        self.taal_banner.show()
+        self.taal_banner.zet(t("Meld je af om de nieuwe taal te gebruiken.", "Sign out to apply the new language."), "info")
 
     def zet_auto(self, aan: bool) -> None:
         # Ook als het niet lukte (bijv. Annuleren bij het wachtwoord) opnieuw lezen: dan springt het schuifje terug.

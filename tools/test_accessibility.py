@@ -15,7 +15,8 @@ What we check:
   - On-screen keyboard: KWin's input method (Plasma Keyboard, else Maliit) and its VirtualKeyboard D-Bus property;
   - Live captions: installed or not (flatpak info);
   - the page: every row, rows hidden (and logged) for what the image cannot do, an empty card hidden with its heading,
-    and the screen reader's Windows key + Ctrl + Enter (bugos-panel).
+    and the screen reader's Windows key + Ctrl + Enter (bugos-panel);
+  - messages that appear on their own (toasts, banners, the password window) are said by the screen reader.
 
 Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_accessibility.py
 """
@@ -363,6 +364,97 @@ check(not page.filter_kaart.isVisibleTo(page) and not page.filter_kop.isVisibleT
 journal = (TMP / "journal.log").read_text(encoding="utf-8") if (TMP / "journal.log").exists() else ""
 check(all(f"{g} hidden:" in journal for g in gone) and "Text cursor thickness hidden:" in journal,
       "page: each hidden row is logged to the journal, and why")
+
+# --------------------------------------------------------------- what the screen reader says by itself (B405) ---
+# Qt on Linux passes an Announcement on to the screen reader, and drops an Alert (checked with Orca in the image).
+import bugos_rustig  # noqa: E402
+import bugos_wachtwoord_venster as password  # noqa: E402
+import bugos_widgets  # noqa: E402
+from bugos_ui import Banner  # noqa: E402
+from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent  # noqa: E402
+from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget  # noqa: E402
+
+said: list[str] = []
+
+
+def heard(event) -> None:
+    if isinstance(event, QAccessibleAnnouncementEvent):
+        said.append(event.message())
+
+
+real_update, QAccessible.updateAccessibility = QAccessible.updateAccessibility, heard
+
+
+def says(action, *expected: str) -> tuple[bool, str]:
+    said.clear()
+    action()
+    settle()
+    return said == list(expected), f"({said})"
+
+
+ok, why = says(lambda: page.melding.toon("That did not work.", "fout"), "That did not work.")
+check(ok, f"screen reader: says a toast {why}")
+ok, why = says(lambda: page.melding.toon("That did not work.", "fout"), "That did not work.")
+check(ok, f"screen reader: says the same toast again when it comes again {why}")
+box = QStackedWidget()
+first, second, edge = QWidget(), QWidget(), QWidget()
+for place in (first, second):
+    box.addWidget(place)
+    QVBoxLayout(place)
+QVBoxLayout(edge)
+banner, other, framed = Banner(), Banner(), Banner("", "info")
+first.layout().addWidget(banner)
+second.layout().addWidget(other)
+edge.layout().addWidget(framed)
+first.layout().addWidget(edge)
+edge.hide()
+box.resize(600, 300)
+box.show()
+settle()
+ok, why = says(lambda: banner.zet("The disk is full.", "fout"), "The disk is full.")
+check(ok, f"screen reader: says a banner {why}")
+ok, why = says(lambda: banner.zet("The disk is full.", "fout"))
+check(ok, f"screen reader: a page that shows its banner again after a refresh does not repeat it {why}")
+ok, why = says(lambda: (banner.zet(""), settle(), banner.zet("The disk is full.", "fout")), "The disk is full.")
+check(ok, f"screen reader: a banner that was gone and comes back is said again {why}")
+ok, why = says(lambda: [banner.zet(f"Copying… {n} %", "bezig") for n in (1, 2, 3)])
+check(ok, f"screen reader: progress is not said {why}")
+ok, why = says(lambda: other.zet("Installed.", "goed"))
+check(ok, f"screen reader: a banner on a page that is not open is not said {why}")
+ok, why = says(lambda: (framed.zet("Saved.", "goed"), edge.show()), "Saved.")
+check(ok, f"screen reader: a banner in a frame that is shown after it (Photos, Music, PDF) is said {why}")
+ok, why = says(lambda: first.layout().addWidget(Banner("Tested by BugOS.", "info")))
+check(ok, f"screen reader: a text that belongs to a page (Store) is not said when the page opens {why}")
+toast = bugos_rustig.Toast(box)
+ok, why = says(lambda: toast.toon("Copied."), "Copied.")
+check(ok, f"screen reader: says the label of the Snipping Tool and Characters {why}")
+box.hide()
+ask = password.voorbeeld_venster()
+ask.show()
+settle()
+win.ga_naar("tijd")
+settle()
+clock = win.paginas["tijd"]
+ok, why = says(lambda: clock.show_language_notice(True), "Sign out to apply the new language.")
+check(ok, f"screen reader: after you choose another language, says that you have to sign out {why}")
+ok, why = says(lambda: clock.show_language_notice(True))
+check(ok, f"screen reader: and does not repeat it when the page reads again {why}")
+ok, why = says(ask.fout_wachtwoord)
+check(len(said) == 1 and said[0] == ask.regel.text() != "", f"screen reader: the password window says that the password is wrong {why}")
+ask.hide()
+from bugos_settings_shortcuts import KeyCaptureDialog  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+keys = KeyCaptureDialog(win, "Lock", [])
+keys.show()
+settle()
+ok, why = says(lambda: QTest.keyClick(keys, Qt.Key.Key_J, Qt.KeyboardModifier.ControlModifier), "Ctrl+J")
+check(ok, f"screen reader: 'Change shortcut' says which keys it has recorded {why}")
+ok, why = says(lambda: QTest.keyClick(keys, Qt.Key.Key_E), "E needs Ctrl, Alt or Win")
+check(ok, f"screen reader: and why it did not take a key {why}")
+keys.reject()
+QAccessible.updateAccessibility = real_update
 
 print()
 print("All accessibility checks passed." if not failures else f"{failures} check(s) FAILED.")

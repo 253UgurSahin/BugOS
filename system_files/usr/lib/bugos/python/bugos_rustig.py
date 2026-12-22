@@ -13,7 +13,7 @@ from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 
 import bugos_ui  # DONKER through the module: maak_app sets it only when the app starts
-from bugos_ui import K, label, lijn_icoon, px
+from bugos_ui import K, announce, label, lijn_icoon, px
 
 
 def lijn_kleur() -> str:
@@ -176,6 +176,7 @@ class Toast(QFrame):
         self.plaats()
         self.show()
         self.raise_()
+        announce(self, tekst)
         self.klok.start(int(seconden * 1000))
 
     def plaats(self) -> None:

@@ -11,7 +11,7 @@ bugos_shortcuts (kglobalaccel over D-Bus).
 from __future__ import annotations
 
 import bugos_shortcuts as sc
-from bugos_ui import Chip, Groep, Knop, Rij, Zoekveld, label, px, sectie, t, vraag_ja, zoeksleutel
+from bugos_ui import Chip, Groep, Knop, Rij, Zoekveld, announce, label, px, sectie, t, vraag_ja, zoeksleutel
 from bugos_settings_onderdelen import Blad, meer_knop, op_achtergrond, run_dialog
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeySequence
@@ -137,6 +137,7 @@ class KeyCaptureDialog(QDialog):
             self.zet(new)
         else:
             self.nu.setText(t("{key} kan alleen met Ctrl, Alt of Win", "{key} needs Ctrl, Alt or Win").format(key=key_text(new)))
+            announce(self, self.nu.text())
 
     def keyReleaseEvent(self, e) -> None:  # noqa: N802
         if self._alleen_meta and Qt.Key(e.key()) in (Qt.Key.Key_Meta, Qt.Key.Key_Super_L, Qt.Key.Key_Super_R):
@@ -150,6 +151,7 @@ class KeyCaptureDialog(QDialog):
         self.toon()
         self.nu.setText(self.now)
         self.bewaar.setEnabled(True)
+        announce(self, self.toetsen.text())
 
     def toon(self) -> None:
         self.toetsen.setText(key_text(self.key) if self.key else t("Geen sneltoets", "No shortcut") if self.key == 0 else

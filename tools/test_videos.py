@@ -400,6 +400,12 @@ klopt(v.k_snelheid.isVisibleTo(v.s_onder) and v.k_snelheid.text() == "1×", "nor
 oud_vol = v.volume.waarde
 toets(v, Qt.Key.Key_Down)
 klopt(v.volume.waarde == oud_vol - 5 and v.osd.text() == f"Volume {oud_vol - 5}%", "↓: zachter, en dat staat op het beeld")
+said = []   # B405: what the screen reader has to say
+real_announce, rk.announce = getattr(rk, "announce", None), lambda widget, text: said.append((widget is v.osd, text))
+v.melding("There is no video in there.", "let_op")
+klopt(v.osd.text() == "There is no video in there." and said == [(True, "There is no video in there.")],
+      f"a message on the picture is said by the screen reader as well ({said})")
+rk.announce = real_announce
 v.doek.wiel.emit(1)
 klopt(v.volume.waarde == oud_vol, "muiswiel omhoog: harder")
 v.doek.wiel.emit(-1)
