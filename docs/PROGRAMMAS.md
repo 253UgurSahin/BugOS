@@ -393,9 +393,15 @@ as before. What changed (December 2026) is what happens after you let go of the 
   notification centre, where a click still sends `ActionInvoked`, and sends `NotificationClosed` when it leaves the
   centre; once the sender has stopped, a click does nothing (the card just goes). So bugos-knip stays, invisibly, while
   it owns the clipboard or its card can still be clicked (until it is used or closed), at most an hour after its last
-  window closed (an editor opened later from the card starts that hour again); then it closes its own cards (no dead
-  card is left behind) and stops. It also stays while a snip is still to come (`snip_in`): 'New' in 3 or 10 seconds
-  hides the editor until then. Without a notification service it just copies and saves, silently.
+  window closed (an editor opened later from the card, or the next snip, starts that hour again); then it closes its own
+  cards (no dead card is left behind) and stops. It also stays while a snip is still to come (`snip_in`): 'New' in 3 or
+  10 seconds hides the editor until then. Without a notification service it just copies and saves, silently.
+- **One program for all screenshots** (`second_start`). Every other start (the keys, the quick menu, `--over N`,
+  `--bewerk PATH`) asks the program that runs. While the screen is frozen, or the photo is being taken, Print Screen
+  makes no second one: it only brings the frozen screen back to the front. While 'New' in 10 seconds waits, the photo is
+  now, for the editor that waited. A start does it by itself, and is the one that is asked from then on, when the
+  program that runs is in another session, has another text size (`one_program`), has a question open that keeps its other
+  windows from working, is just ending, or does not answer within two seconds (`bugos_ui.luister` and `al_open`).
 - Tested: `tools/test_knip.py` (the toolbar and its place, drawing at 200 %, Esc, Done with a fake notifier, the click,
   `--bewerk`, the lifetime, and with `dbus-daemon` the real D-Bus notifier against a fake service on a private bus) and
   `tools/test_shell.py` (the picture on the card).

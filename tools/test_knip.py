@@ -81,10 +81,13 @@ spec = importlib.util.spec_from_loader("knip", lader)
 knip = importlib.util.module_from_spec(spec)
 lader.exec_module(knip)
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt  # noqa: E402
+import gc  # noqa: E402
+
+import shiboken6  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QFrame, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFrame, QMenu, QPushButton  # noqa: E402
 
 app = knip.maak_app("bugos-knip", "bugos-knip", ["test"])
 scherm = QGuiApplication.primaryScreen()
@@ -606,7 +609,7 @@ wacht(600)    # its last change is saved and copied after 0.4 s
 bw.close()
 
 # ------------------------------------------------------------------------------------------- the whole flow
-from PySide6.QtCore import QObject, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, Signal  # noqa: E402
 
 
 class FakeNotifier(QObject):
@@ -1007,6 +1010,160 @@ _quits.clear()
 _lt.check()
 klopt(_quits == [True], "B534: ... and with nothing to come any more the program can stop")
 
+# One program for all screenshots: what it keeps has to stay right when it makes the next one (B511).
+_lt = knip.Lifetime(app)
+_lt.clipboard = FakeClipboard(True)
+_lt.cap.setTimerType(Qt.TimerType.PreciseTimer)
+knip.ACTIEF["lifetime"] = _lt
+_lt.check()
+wacht(300)
+_before = _lt.cap.remainingTime()
+kp = new_snip()
+_while_open = _lt.cap.isActive()
+drag(kp.lagen[0], (100, 100), (200, 150))
+QTest.keyClick(kp.lagen[0], Qt.Key.Key_Return)
+wacht(30)
+klopt(_before <= _lt.CAP_MS - 250 and not _while_open and _lt.cap.remainingTime() >= _lt.CAP_MS - 200,
+      f"B511: the hour starts anew with the next snip, or that one would go too soon ({_before} -> {_lt.cap.remainingTime()})")
+_lt.cap.stop()
+_bw = knip.bewerk(_file)
+_bw.close()
+wacht(30)
+klopt(_bw not in knip.BEWERKERS and not shiboken6.isValid(_bw), "B511: a closed editor is gone")
+
+
+def memory() -> int:
+    """What this program has in memory now, in MB."""
+    return int(Path("/proc/self/statm").read_text().split()[1]) * os.sysconf("SC_PAGESIZE") // 2 ** 20
+
+
+gc.disable()        # as when Python does not come to its cleaning up for a while
+for _n in range(8):
+    kp = new_snip()
+    drag(kp.lagen[0], (100, 100), (200, 150))
+    QTest.keyClick(kp.lagen[0], Qt.Key.Key_Escape)
+    knip.bewerk(_source).close()
+    wacht(30)
+    if _n == 1:
+        _before = memory()
+_grown = memory() - _before
+gc.enable()
+klopt(_grown < 30, f"B511: the pictures (10 MB each here) go at once with the frozen screen and the editor: six more times is "
+                   f"{_grown} MB more")
+kp = new_snip()
+kp.lagen[0].close()
+klopt("knipper" not in knip.ACTIEF and not kp.lagen, "B510: Alt+F4 on the frozen screen stops it, as Esc: the next one can come")
+_menu = QMenu()
+_menu.addAction("Over 3 seconden")
+_menu.popup(QPoint(20, 20))
+kp = new_snip()
+klopt(not _menu.isVisible() and QApplication.activePopupWidget() is None,
+      "B511: an open menu of its own is on the photo and then closes (it would get the first click on the frozen screen)")
+
+# The same key again (what bugos_ui.luister calls).
+class Shown(QObject):
+    """How many times a window came on the screen anew."""
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.times = 0
+        window.installEventFilter(self)
+
+    def eventFilter(self, _window, e) -> bool:  # noqa: N802
+        self.times += e.type() == QEvent.Type.Show
+        return False
+
+
+_plans, _photo = [], kn.vang_alles
+kn.vang_alles = lambda pad, *a: _plans.append(pad) or _photo(pad, *a)
+_shown = Shown(kp.lagen[0])
+klopt(knip.second_start([], "a token") and "soon" not in knip.ACTIEF and os.environ.get("XDG_ACTIVATION_TOKEN") == "a token"
+      and kp.lagen[0].isVisible() and not _shown.times, "B510: Print Screen while the screen is frozen: nothing happens")
+os.environ.pop("XDG_ACTIVATION_TOKEN")
+_front = QFrame()
+_front.show()
+_front.activateWindow()
+wacht(30)
+_was = QApplication.activeWindow() is _front and knip.second_start([], "")
+wacht(30)
+klopt(_was and _shown.times == 1 and QApplication.activeWindow() is kp.lagen[0],
+      f"B510: ... behind another window (Alt+Tab): it comes to the front, as a new window ({_was}, {_shown.times})")
+drag(kp.lagen[0], (100, 100), (200, 150))
+_seen: list = []
+
+
+def again_with_a_dialog() -> None:
+    """Print Screen while a dialog of the frozen screen or an editor is open (this runs in the loop of that dialog)."""
+    dialog = QApplication.activeModalWidget()
+    _seen.append((dialog.__class__.__name__, knip.second_start([], ""), "soon" in knip.ACTIEF,
+                  [laag.isVisible() for laag in kp.lagen], dialog.isVisible()))
+    dialog.close()
+
+
+QTimer.singleShot(200, again_with_a_dialog)
+QTest.keyClick(kp.lagen[0], Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
+klopt(_seen == [("KiesVenster", True, False, [False], True)] and kp.lagen[0].isVisible(),
+      f"B510: ... while you choose where to save it: that stays in front, no frozen screen over it ({_seen})")
+QTest.keyClick(kp.lagen[0], Qt.Key.Key_Escape)
+wacht(30)
+_seen.clear()
+_bw = knip.bewerk(_file)
+QTimer.singleShot(200, again_with_a_dialog)
+knip.bugos_ui.vraag_ja(_bw, "Weg?", "Uitleg.", "Ja", "Nee")
+klopt([x[:3] for x in _seen] == [("VraagDialoog", False, False)],
+      f"B511: ... while an editor asks something: this program could not take a click there, so the new start does it ({_seen})")
+_seen.clear()
+
+
+def snip_with_a_chooser() -> None:
+    """The same while an editor asks where to save. Through the windows (windowHandle): Qt drops what a dialog blocks."""
+    dialog = QApplication.activeModalWidget()
+    taken = knip.second_start([], "")
+    wacht(300)
+    kp = knip.ACTIEF.get("knipper")
+    if kp is not None:
+        glass = kp.lagen[0].windowHandle()
+        QTest.mousePress(glass, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(100, 100))
+        QTest.mouseMove(glass, QPoint(160, 130))
+        QTest.mouseMove(glass, QPoint(200, 150))
+        QTest.mouseRelease(glass, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(200, 150))
+        _seen.append((taken, kp.sel is not None))
+        QTest.keyClick(glass, Qt.Key.Key_Escape)
+        _seen.append("knipper" in knip.ACTIEF)
+    dialog.close()
+
+
+QTimer.singleShot(200, snip_with_a_chooser)
+_bw.opslaan_als()
+klopt(_seen == [(True, True), False] and len(_plans) == 1,
+      f"B511: ... while an editor asks where to save: that does not block the frozen screen ({_seen})")
+_plans.clear()
+_shown = Shown(_bw)
+_front.activateWindow()
+wacht(30)
+_was = QApplication.activeWindow() is _front and knip.second_start(["--bewerk", str(_file)], "")
+wacht(30)
+klopt(_was and editors() == [_bw] and _shown.times == 1 and QApplication.activeWindow() is _bw,
+      f"B511: --bewerk PATH that is open already: that editor comes to the front ({_was}, {_shown.times})")
+_bw.showMinimized()
+_front.activateWindow()
+wacht(30)
+klopt(knip.second_start(["--bewerk", str(_file)], "") and editors() == [_bw] and not _bw.isMinimized(),
+      "B511: ... also when it was minimized")
+_front.close()
+_bw.close()
+klopt(not _plans, f"B510: ... and no photo was taken for any of these ({_plans})")
+kn.vang_alles = _photo
+_quits.clear()
+_lt.stop()
+klopt(_quits and not knip.second_start([], "") and "soon" not in knip.ACTIEF,
+      "B511: a program that is ending does not take a new snip: the new start does it")
+_name = knip.one_program()
+_scale = knip.bugos_ui.letter_schaal
+knip.bugos_ui.letter_schaal = lambda font: _scale(font) * 1.25
+klopt(_name != knip.one_program(), f"B511: another text size: a new program, that one starts with it ({knip.one_program()})")
+knip.bugos_ui.letter_schaal = _scale
+
 # --------------------------------------------------------------------- the real D-Bus notifier against a fake service
 # On the private session bus of this test (when dbus-daemon is there): a fake org.freedesktop.Notifications (as strict
 # about types as the BugOS shell, which also uses QtDBus) answers Notify and clicks 'Edit' itself.
@@ -1070,6 +1227,195 @@ if BUS_PID:
     klopt({"close": 5} in _lines, "D-Bus: CloseNotification reaches the service (as uint)")
 else:
     print("SKIP  D-Bus round trip: no dbus-daemon here")
+
+# ------------------------------------------------------------------ one program for all screenshots (B510, B511)
+# Real programs, started as the keys and the quick menu do, without a screen. Each one writes what it shows in <pid>.json,
+# and does what stands in <pid>.do. Its cards stay in the notification centre, and the stand-in for Spectacle counts the
+# photos.
+DRIVER = '''
+import importlib.machinery, importlib.util, json, os, sys
+from pathlib import Path
+loader = importlib.machinery.SourceFileLoader("knip", sys.argv[1])
+knip = importlib.util.module_from_spec(importlib.util.spec_from_loader("knip", loader))
+loader.exec_module(knip)
+from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+me, make = Path(sys.argv[2]) / str(os.getpid()), knip.maak_app
+
+
+class Cards(QObject):
+    action_invoked, closed, number = Signal(int, str), Signal(int, int), 0
+
+    def notify(self, *card):
+        self.number += 1
+        return self.number
+
+
+def look():
+    seen = [w for w in QApplication.topLevelWidgets() if w.isVisible()]
+    state = {"frozen": len([w for w in seen if isinstance(w, knip.Laag)]),
+             "editors": [str(w.pad) for w in seen if isinstance(w, knip.Bewerker)]}
+    me.with_suffix(".tmp").write_text(json.dumps(state))
+    me.with_suffix(".tmp").rename(me.with_suffix(".json"))
+    if me.with_suffix(".do").exists():
+        what = me.with_suffix(".do").read_text()
+        me.with_suffix(".do").unlink()
+        exec(what, globals())
+
+
+def app(*args, **options):
+    made = make(*args, **options)
+    made.clock = QTimer(made)
+    made.clock.timeout.connect(look)
+    made.clock.start(30)
+    return made
+
+
+knip.maak_app, knip.DesktopNotifier = app, Cards
+sys.exit(knip.main(["bugos-knip", *sys.argv[3:]]))
+'''
+ESC = "QTest.keyClick(knip.ACTIEF['knipper'].lagen[0], Qt.Key.Key_Escape)"
+ENTER = ("k = knip.ACTIEF['knipper']; k.kies_stuk(k.lagen[0], QRectF(10, 10, 120, 90)); "
+         "QTest.keyClick(k.lagen[0], Qt.Key.Key_Return)")
+
+
+class Start:
+    """One start of the Snipping tool, in a program of its own."""
+
+    all: list["Start"] = []
+
+    def __init__(self, *args: str, session: str = "wayland-1", folder: Path = TMP):
+        self.p = subprocess.Popen([sys.executable, "-W", "ignore", "-c", DRIVER, str(ROOT / "system_files/usr/bin/bugos-knip"),
+                                   str(_run), *args], cwd=folder, env={**_env, "WAYLAND_DISPLAY": session},
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        Start.all.append(self)
+
+    def shows(self) -> dict:
+        try:
+            return json.loads((_run / f"{self.p.pid}.json").read_text()) if self.p.poll() is None else {}
+        except (OSError, ValueError):
+            return {}
+
+    def do(self, what: str) -> None:
+        (_run / "do.tmp").write_text(what)
+        (_run / "do.tmp").rename(_run / f"{self.p.pid}.do")
+
+    def frozen(self) -> int:
+        return self.shows().get("frozen", 0)
+
+
+def alive() -> list[Start]:
+    return [x for x in Start.all if x.p.poll() is None]
+
+
+def photos() -> int:
+    return len((_run / "photos").read_text().split())
+
+
+def until(true, seconds: float = 30) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not true():
+        time.sleep(.05)
+    return bool(true())
+
+
+def now() -> tuple:
+    """(photos so far, frozen screens, programs)"""
+    return photos(), sum(x.frozen() for x in alive()), len(alive())
+
+
+import json  # noqa: E402
+import time  # noqa: E402
+
+_run = TMP / "run"
+_run.mkdir(mode=0o700)
+(_run / "photos").touch()
+nep_foto(1.0).save(str(_run / "screen.png"))
+(TMP / "bin").mkdir()
+(TMP / "bin" / "spectacle").write_text(f"""#!/bin/sh
+echo photo >> {_run}/photos
+[ -e {_run}/slow ] && sleep 4
+for last; do :; done
+cp {_run}/screen.png "$last"
+""")
+(TMP / "bin" / "spectacle").chmod(0o755)
+_env = {k_: v_ for k_, v_ in os.environ.items() if k_ not in ("BUGOS_KNIP_BRON", "BUGOS_MEERDERE")}
+_env.update(PATH=f"{TMP / 'bin'}:{os.environ['PATH']}", XDG_RUNTIME_DIR=str(_run))
+try:
+    _one = Start()
+    until(lambda: _one.frozen())
+    _again = Start()
+    until(lambda: _again.p.poll() is not None or _again.frozen())
+    klopt(now() == (1, 1, 1) and _one.frozen() == 1,
+          f"B510: Print Screen again while the screen is frozen: no second photo, no second frozen screen {now()}")
+    _one.do(ESC)
+    klopt(until(lambda: not alive(), 10), "B510: ... and one Esc is enough: nothing of it is left")
+
+    _one = Start()
+    _count = len(list(_m.glob("*.png")))
+    for _n in range(3):
+        until(lambda: _one.frozen())
+        _one.do(ENTER)
+        until(lambda _n=_n: len(list(_m.glob("*.png"))) == _count + _n + 1 and not _one.frozen())
+        if _n < 2:
+            _next = Start()
+            until(lambda: _next.p.poll() is not None or _next.frozen())
+    klopt(len(list(_m.glob("*.png"))) == _count + 3 and now() == (4, 0, 1) and _one in alive(),
+          f"B511: three snips one after the other: one program, the first one {now()}")
+    Start("--over", "1")
+    _early = until(lambda: len(alive()) == 1) and photos()
+    until(lambda: _one.frozen())
+    klopt(_early == 4 and now() == (5, 1, 1) and _one.frozen() == 1,
+          f"B511: --over 1 (the quick menu) goes to that program too, and waits its second ({_early}, {now()})")
+    _one.do(ESC)
+    until(lambda: not _one.frozen())
+    shutil.copy(_run / "screen.png", TMP / "thuis" / "old one.png")
+    Start("--bewerk", "old one.png", folder=TMP / "thuis")
+    until(lambda: _one.shows().get("editors"))
+    klopt(_one.shows().get("editors") == [str(TMP / "thuis" / "old one.png")] and until(lambda: len(alive()) == 1),
+          f"B511: --bewerk PATH too, also with the name as you type it in that folder ({_one.shows()})")
+    _one.do("knip.BEWERKERS[-1].nieuw_knipsel(60)")
+    until(lambda: not _one.shows().get("editors"))
+    Start()
+    until(lambda: sum(x.frozen() for x in alive()))
+    if _one.frozen():
+        _one.do(ENTER)
+    until(lambda: _one.shows().get("editors") and len(alive()) == 1, 10)
+    klopt(len(_one.shows().get("editors", [])) == 1 and "old one" not in str(_one.shows()) and now() == (6, 0, 1),
+          f"B511: Print Screen while New > In 60 seconds waits: the photo is now, for the editor that waited ({_one.shows()}, {now()})")
+
+    (_run / "slow").touch()
+    _first = Start()
+    until(lambda: photos() == 7)
+    _again = Start()
+    until(lambda: _again.p.poll() is not None or photos() > 7, 15)
+    (_run / "slow").unlink()
+    until(lambda: _one.frozen(), 15)
+    time.sleep(.5)
+    klopt(now() == (7, 1, 1), f"B510: Print Screen again while the photo is being taken (4 seconds here): one photo {now()}")
+    if _one.frozen():
+        _one.do(ESC)
+        until(lambda: not _one.frozen())
+
+    os.kill(_one.p.pid, signal.SIGSTOP)
+    _new = Start()
+    until(lambda: _new.frozen())
+    os.kill(_one.p.pid, signal.SIGCONT)
+    time.sleep(1.5)
+    klopt(_new.frozen() == 1 and now() == (8, 1, 2),
+          f"B511: the program that runs hangs: the key works all the same, and later there is no second one {now()}")
+    _again = Start()
+    until(lambda: _again.p.poll() is not None or _again.frozen())
+    klopt(now() == (8, 1, 2), f"B511: ... and from now on the new one is asked {now()}")
+    _other = Start(session="wayland-2")
+    until(lambda: _other.frozen())
+    klopt(_other.frozen() == 1 and _new.frozen() == 1 and now() == (9, 2, 3),
+          f"B511: in a second session of the same person, the screen of that session is frozen {now()}")
+finally:
+    for _x in alive():
+        _x.p.kill()
+        _x.p.wait()
 
 # ------------------------------------------------------------------------------------- the pills in every theme
 import bugos_ui  # noqa: E402

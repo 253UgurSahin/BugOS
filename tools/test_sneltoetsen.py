@@ -607,18 +607,17 @@ KNIP_TEKST = lees(KNIP)
 # In de code (niet in de uitleg, die vertelt wat het vroeger deed): geen start("spectacle", ...) en geen "--region".
 klopt(not re.search(r"start\(\s*[\"']spectacle", KNIP_TEKST) and not re.search(r"[\"']--region[\"']", KNIP_TEKST),
       "C1: bugos-knip opent nooit meer KDE's eigen schermafbeelding (spectacle --region)")
-klopt(KNIP_TEKST.count("geen_foto(bewerker)") == 2, "C1: allebei de keren dat de foto niet lukt, de BugOS-vraag")
 
 os.environ.update(BUGOS_PYTHON=str(ROOT / "system_files/usr/lib/bugos/python"), LANGUAGE="nl", LC_ALL="nl_NL.UTF-8")
 sys.path.insert(0, str(ROOT / "system_files/usr/lib/bugos/python"))
 _lader = importlib.machinery.SourceFileLoader("knip", str(KNIP))
 knip = importlib.util.module_from_spec(importlib.util.spec_from_loader("knip", _lader))
 _lader.exec_module(knip)
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = knip.maak_app("bugos-knip", "bugos-knip", ["test"])
 _vragen: list[tuple] = []
-_gestart: list[tuple] = []
 _gestopt: list[bool] = []
 _antwoord = [False]
 
@@ -630,32 +629,37 @@ def _nep_vraag(ouder, titel, tekst, ja, nee="", enter_is_nee=False):
 
 _echte_vraag = knip.bugos_ui.vraag_ja
 knip.bugos_ui.vraag_ja = _nep_vraag
-knip.start = lambda *a: _gestart.append(a) or True
 app.quit = lambda: _gestopt.append(True)
-os.environ["BUGOS_KNIP_BRON"] = str(Path(tempfile.gettempdir()) / "bestaat-niet-sneltoetsen.png")
 _vraag_zelf: tuple = ()
 try:
-    knip.knippen(None)
-    klopt(len(_vragen) == 1 and _vragen[0][0] is None and _vragen[0][1] == "Schermafbeelding lukte niet"
-          and _vragen[0][3:] == ("Opnieuw proberen", "Sluiten") and not _gestart and _gestopt,
-          f"C2: lukt de foto niet: de BugOS-vraag; 'Sluiten' stopt het Knipprogramma ({_vragen[:1]}, {_gestart})")
+    # The two ways it can fail: there is no photo, and what there is is not a picture (empty, or half written).
+    for _bron, _hoe in ((KNIP, "no picture"), (Path(tempfile.gettempdir()) / "bestaat-niet-sneltoetsen.png", "no photo")):
+        os.environ["BUGOS_KNIP_BRON"] = str(_bron)
+        _vragen.clear()
+        _gestopt.clear()
+        knip.knippen(None)
+        klopt(len(_vragen) == 1 and _vragen[0][0] is None and _vragen[0][1] == "Schermafbeelding lukte niet"
+              and _vragen[0][3:] == ("Opnieuw proberen", "Sluiten") and _gestopt and "soon" not in knip.ACTIEF,
+              f"C2: the photo did not work ({_hoe}): our own question; 'Close' stops the program ({_vragen[:1]})")
     _vraag_zelf = _vragen[0][1:] if _vragen else ()
     _vragen.clear()
     _gestopt.clear()
     _antwoord[0] = True
     knip.knippen(None)
-    klopt(_gestart == [("bugos-knip",)] and _gestopt and len(_vragen) == 1,
-          f"C3: 'Opnieuw proberen' start een nieuw Knipprogramma, en dit stopt ({_gestart})")
+    _antwoord[0] = False
+    klopt(len(_vragen) == 1 and not _gestopt, "C3: 'Try again': the program stays")
+    QTest.qWait(700)        # (the question has to be gone from the screen first)
+    klopt(len(_vragen) == 2 and _gestopt, f"C3: ... and takes a new photo ({len(_vragen)} questions, the second got 'Close')")
     # Via 'Nieuw' in de bewerker (er is al een knipsel): de bewerker komt terug, met de vraag erop; opnieuw = 'Nieuw'.
     _vragen.clear()
-    _gestart.clear()
     _gestopt.clear()
+    _antwoord[0] = True
     bw = knip.Bewerker()
     bw.pad = Path(tempfile.gettempdir()) / "vorig-knipsel.png"
     _nieuw: list[int] = []
     bw.nieuw_knipsel = lambda sec: _nieuw.append(sec)
     knip.knippen(bw)
-    klopt(bw.isVisible() and _vragen and _vragen[0][0] is bw and _nieuw == [0] and not _gestart and not _gestopt,
+    klopt(bw.isVisible() and _vragen and _vragen[0][0] is bw and _nieuw == [0] and not _gestopt,
           f"C4: na 'Nieuw' in de bewerker: het vorige knipsel komt terug, en opnieuw proberen gaat als 'Nieuw' ({_nieuw})")
     _antwoord[0] = False
     _nieuw.clear()

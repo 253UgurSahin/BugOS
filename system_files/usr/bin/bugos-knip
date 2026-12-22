@@ -17,12 +17,14 @@ the same drawing tools plus an eraser, four colours, undo/redo and 'Save as…' 
 label at the bottom. Its changes go to the clipboard and to the same file by themselves.
 
 The process stays (invisibly) as long as it owns the clipboard (on Wayland the snip would vanish with it) or its
-notification can still be clicked, at most an hour (Lifetime). The logic without windows is in bugos_knip.py.
+notification can still be clicked, at most an hour (Lifetime). It is one program for all screenshots: another start asks
+the one that runs (second_start). The logic without windows is in bugos_knip.py.
 """
 from __future__ import annotations
 
 import math
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -34,9 +36,10 @@ import bugos_rustig as rustig  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_base import log_error, note_text  # noqa: E402
 from bugos_fotos import schrijf_veilig  # noqa: E402
-from bugos_ui import K, StreepKnop, TitleBar, kleur, lijn_icoon, maak_app, platte_tip, px, start, t  # noqa: E402
-from PySide6.QtCore import (QBuffer, QIODevice, QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl,  # noqa: E402
-                            Signal, Slot)
+from bugos_ui import (K, StreepKnop, TitleBar, kleur, lijn_icoon, luister, maak_app, platte_tip, px, t,  # noqa: E402
+                      thread_run)
+from PySide6.QtCore import (QBuffer, QEventLoop, QIODevice, QObject, QPointF, QRect, QRectF, QSize, Qt,  # noqa: E402
+                            QThread, QTimer, QUrl, Signal, Slot)
 from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QImage, QKeySequence, QPainter,  # noqa: E402
                            QPainterPath, QPen, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,  # noqa: E402
@@ -765,6 +768,12 @@ class Laag(QWidget):
         if not self.knipper.key(e):
             super().keyPressEvent(e)
 
+    def closeEvent(self, e) -> None:  # noqa: N802
+        """Alt+F4: stop, as Esc. (Only this layer would close, and the next Print Screen would wait for a frozen screen
+        that nobody sees.)"""
+        super().closeEvent(e)
+        self.knipper.stop()
+
 
 def handle_points(r: QRectF) -> dict[str, QPointF]:
     """The eight handles of a selection: corners and the middles of the sides."""
@@ -826,6 +835,9 @@ class Knipper(StrokeModel):
             self.lagen[0].balk = Balk(self, self.lagen[0])
 
     def toon(self) -> None:
+        if QApplication.activeWindow() not in self.lagen:
+            for laag in self.lagen:
+                laag.hide()     # open behind another window (Alt+Tab): KWin only lets a new window come to the front
         for laag in self.lagen:
             laag.showFullScreen()
         for laag in self.lagen:
@@ -1064,8 +1076,12 @@ class Knipper(StrokeModel):
         self.af(None)
 
     def af(self, beeld: QImage | None, actie: str = "done", pad: Path | None = None) -> None:
+        # The pictures go now. This program stays, and Python would keep them until it cleans up: 65 MB for a 4K screen,
+        # with every snip.
+        self.foto = QImage()
         for laag in self.lagen:
             laag.hide()
+            laag.deel = QImage()
             laag.deleteLater()
         self.lagen = []
         klaar, self.klaar = self.klaar, None
@@ -1331,6 +1347,11 @@ class Bewerker(QWidget):
             e.ignore()
             return
         super().closeEvent(e)
+        # It is not opened again, and its picture goes now (see Knipper.af).
+        self.doek.zet_beeld(QImage(), 1.0)
+        if self in BEWERKERS:
+            BEWERKERS.remove(self)
+        self.deleteLater()
 
     # ---------------------------------------------------------------- het knipsel
     def zet_knipsel(self, beeld: QImage, dpr: float) -> None:
@@ -1661,6 +1682,7 @@ class Lifetime:
 
     def __init__(self, app: QApplication):
         self.app = app
+        self.stopping = False        # a start that asks something now has to go on by itself (second_start)
         app.setQuitOnLastWindowClosed(False)
         self.clipboard = app.clipboard()
         self.cap = QTimer()
@@ -1679,7 +1701,7 @@ class Lifetime:
     def in_use(self) -> bool:
         """The screen is frozen, a snip is still to come (New > In 3 seconds hides the editor until then: B534), or a
         window is open."""
-        return "knipper" in ACTIEF or "soon" in ACTIEF or self.windows_open()
+        return "soon" in ACTIEF or snipping() or self.windows_open()
 
     def needed(self) -> bool:
         """Still something to keep: the clipboard, or a notification that can be clicked."""
@@ -1700,7 +1722,7 @@ class Lifetime:
             if not self.cap.isActive():
                 self.cap.start()
             return
-        self.app.quit()
+        self.stop()
 
     def expire(self) -> None:
         if self.in_use():
@@ -1708,6 +1730,10 @@ class Lifetime:
         n = ACTIEF.get("notices")
         if n is not None:
             n.close_all()
+        self.stop()
+
+    def stop(self) -> None:
+        self.stopping = True
         self.app.quit()
 
 
@@ -1725,10 +1751,16 @@ def notices() -> Notices:
 
 # ======================================================================================================= het geheel
 
-# One at a time: the frozen screen that is open now ("knipper") and the snip that is still to come ("soon": its timer and
-# the editor that waits for it, or None). And the lifetime and the notices.
+# One at a time: the snip that is still to come ("soon": its timer and the editor that waits for it, or None), and the one
+# that is being made (snipping). And the lifetime and the notices.
 ACTIEF: dict[str, object] = {}
-BEWERKERS: list[Bewerker] = []   # the editor windows of this process (kept here so Python does not delete them)
+BEWERKERS: list[Bewerker] = []   # the open editor windows of this process (kept here so Python does not delete them)
+
+
+def snipping() -> bool:
+    """A snip is being made: the photo is being taken ("photo"), that did not work and we ask whether to try again
+    ("question"), or the screen is frozen ("knipper")."""
+    return any(what in ACTIEF for what in ("photo", "question", "knipper"))
 
 
 def bewerk(pad: Path) -> Bewerker | None:
@@ -1737,8 +1769,7 @@ def bewerk(pad: Path) -> Bewerker | None:
     pad = Path(pad)
     for bw in BEWERKERS:
         if bw.pad == pad and bw.isVisible():
-            bw.raise_()
-            bw.activateWindow()
+            toon_bewerker(bw)
             return bw
     bw = Bewerker()
     if not bw.open_file(pad):
@@ -1751,6 +1782,9 @@ def bewerk(pad: Path) -> Bewerker | None:
 
 
 def toon_bewerker(bw: Bewerker) -> None:
+    if bw is not QApplication.activeWindow():
+        bw.hide()       # (as in Knipper.toon)
+        bw.setWindowState(bw.windowState() & ~Qt.WindowState.WindowMinimized)
     bugos_ui.pas_in_scherm(bw)
     bw.show()
     bw.raise_()
@@ -1779,7 +1813,17 @@ def snip_in(ms: int, bewerker: Bewerker | None = None) -> None:
 def snip_now() -> None:
     timer, bewerker = ACTIEF.pop("soon")
     timer.deleteLater()
-    knippen(bewerker)
+    if snipping() or blocked():
+        snip_in(350, bewerker)      # first the snip that is being made, or the question of another editor
+    else:
+        knippen(bewerker)
+
+
+def blocked() -> bool:
+    """A question of an editor is open ('Replace?'): until it is answered, no other window of this program gets a key or a
+    click, so no frozen screen either."""
+    dialog = QApplication.activeModalWidget()
+    return dialog is not None and dialog.windowModality() == Qt.WindowModality.ApplicationModal
 
 
 def geen_foto(bewerker: Bewerker | None) -> None:
@@ -1791,24 +1835,51 @@ def geen_foto(bewerker: Bewerker | None) -> None:
     - Did you come from 'New' in the editor (there is a snip already), then that editor comes back first: the previous
       snip stays (as when you stop after 'New', see klaar() in knippen) and the question sits on top. Trying again
       then works like the 'New' button.
-    - Otherwise 'Try again' starts a new Snipping Tool and this program stops. Do not start again here: once the
-      question closes no window is open, and then this program stops (Lifetime: Qt reports 'last window closed' for a
-      dialog too, checked with Qt 6.12)."""
+    - Otherwise 'Try again' takes a new photo as soon as the question is gone from the screen."""
     if bewerker is not None:
         bewerker.show()
-    opnieuw = bugos_ui.vraag_ja(
-        bewerker, t("Schermafbeelding lukte niet", "Screenshot did not work"),
-        t("Het Knipprogramma kon geen foto van je scherm maken. Probeer het nog een keer. Lukt het steeds niet? Start "
-          "je computer dan opnieuw op.",
-          "The Snipping Tool could not take a picture of your screen. Try again. Does it keep failing? Then restart "
-          "your computer."),
-        t("Opnieuw proberen", "Try again"), t("Sluiten", "Close"))
+    ACTIEF["question"] = True       # (Qt says 'last window closed' for a question too: Lifetime has to wait for the answer)
+    try:
+        opnieuw = bugos_ui.vraag_ja(
+            bewerker, t("Schermafbeelding lukte niet", "Screenshot did not work"),
+            t("Het Knipprogramma kon geen foto van je scherm maken. Probeer het nog een keer. Lukt het steeds niet? Start "
+              "je computer dan opnieuw op.",
+              "The Snipping Tool could not take a picture of your screen. Try again. Does it keep failing? Then restart "
+              "your computer."),
+            t("Opnieuw proberen", "Try again"), t("Sluiten", "Close"))
+    finally:
+        del ACTIEF["question"]
     if opnieuw and bewerker is not None:
         bewerker.nieuw_knipsel(0)
     elif opnieuw:
-        start("bugos-knip")
-    if bewerker is None:
-        QApplication.instance().quit()
+        snip_in(350)
+    lifetime().check()
+
+
+class Photo(QThread):
+    """The picture of all screens (kn.vang_alles), next to the program: it has to answer when the key is pressed again."""
+
+    def __init__(self):
+        super().__init__()
+        self.image = QImage()       # empty: it did not work
+
+    @thread_run
+    def run(self) -> None:
+        folder = kn.werkmap()
+        try:
+            if kn.vang_alles(folder / "scherm.png"):
+                self.image = QImage(str(folder / "scherm.png"))
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def take_photo() -> QImage:
+    photo, wait = Photo(), QEventLoop()
+    photo.finished.connect(wait.quit)
+    photo.start()
+    wait.exec()
+    photo.wait()
+    return photo.image
 
 
 def knippen(bewerker: Bewerker | None) -> None:
@@ -1819,20 +1890,15 @@ def knippen(bewerker: Bewerker | None) -> None:
       notification; no editor (the notification opens it);
     - 'edit': the editor with the snip (it copies and saves it itself);
     - 'saved' (Save as…): clipboard and the notification for the file you chose."""
-    werk = kn.werkmap()
-    foto_pad = werk / "scherm.png"
-    if not kn.vang_alles(foto_pad):
-        # Zonder foto: een BugOS-vraag (opnieuw proberen of sluiten), niet KDE's eigen schermafbeelding.
-        geen_foto(bewerker)
-        return
-    foto = QImage(str(foto_pad))
+    ACTIEF["photo"] = True
+    lifetime().check()      # (its hour starts anew once this snip is made)
     try:
-        foto_pad.unlink()
-        werk.rmdir()
-    except OSError:
-        pass
+        foto = take_photo()
+    finally:
+        del ACTIEF["photo"]
     if foto.isNull():
-        # Een bestand dat geen plaatje is (leeg of half geschreven): net zo.
+        # Zonder foto (of met een bestand dat geen plaatje is): een BugOS-vraag (opnieuw proberen of sluiten), niet KDE's
+        # eigen schermafbeelding.
         geen_foto(bewerker)
         return
 
@@ -1869,19 +1935,56 @@ def knippen(bewerker: Bewerker | None) -> None:
     knipper.toon()
 
 
+def asked(args: list[str]) -> bool:
+    """What the command line asks (without the name of the program): --bewerk PATH, --over SECONDS, or a snip now. False:
+    nothing to do, that picture cannot be opened."""
+    if len(args) >= 2 and args[0] == "--bewerk":
+        return bewerk(Path(args[1])) is not None
+    seconden = min(60, int(args[1])) if len(args) >= 2 and args[0] == "--over" and args[1].isdigit() else 0
+    snip_in(seconden * 1000)
+    return True
+
+
+def second_start(args: list[str], token: str) -> bool:
+    """Another start of the Snipping tool asks this one: Print Screen again, the quick menu. False: that start has to go on
+    by itself (bugos_ui.luister)."""
+    os.environ["XDG_ACTIVATION_TOKEN"] = token      # Qt uses it for the next window that comes to the front (Wayland)
+    if snipping() and args[:1] != ["--bewerk"]:
+        # One snip at a time (B510): the frozen screen comes to the front, or what stands in its place: the question that
+        # it did not work, or the chooser of 'Save as…'. While the photo is being taken there is nothing to show yet.
+        knipper = ACTIEF.get("knipper")
+        dialog = None if "photo" in ACTIEF else QApplication.activeModalWidget()
+        if knipper is not None and (dialog is None or any(laag.isVisible() for laag in knipper.lagen)):
+            knipper.toon()
+        elif dialog is not None:
+            bugos_ui._naar_voren(dialog, token)
+        return True
+    if lifetime().stopping or blocked():
+        return False
+    asked(args)
+    return True
+
+
+def one_program() -> str:
+    """The name under which another start finds this one (maak_app): one program per session, because a second session of
+    the same person has its own screens. And one per text size: a program takes that when it starts."""
+    session = os.path.basename(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY") or "")
+    return f"bugos-knip-{session}-{bugos_ui.letter_schaal(QApplication.font())}"
+
+
 def main(args: list[str]) -> int:
-    seconden = 0
-    if len(args) >= 3 and args[1] == "--over" and args[2].isdigit():
-        seconden = min(60, int(args[2]))
-    app = maak_app("bugos-knip", "bugos-knip", args[:1])
+    if len(args) >= 3 and args[1] == "--bewerk":
+        # The whole name: the program that runs is in another folder than the terminal where you typed this.
+        args = [*args[:2], os.path.abspath(os.path.expanduser(args[2]))]
+    app = maak_app("bugos-knip", "bugos-knip", args, een_keer=one_program)
     app.setWindowIcon(QIcon.fromTheme("bugos-knip"))
     lifetime()
-    if len(args) >= 3 and args[1] == "--bewerk":
-        pad = Path(args[2]).expanduser()
-        QTimer.singleShot(0, lambda: bewerk(pad) or lifetime().check())
-    else:
-        snip_in(seconden * 1000)
+    if not asked(args[1:]):
+        return 0
+    luister(str(app.property("bugos_een_keer")), app, on_start=second_start)
     code = app.exec()
+    if (server := getattr(app, "_een_server", None)) is not None:
+        server.close()      # a start from now on goes on by itself, at once (as in bugos_ui.uitvoeren)
     ACTIEF.clear()
     return code
 

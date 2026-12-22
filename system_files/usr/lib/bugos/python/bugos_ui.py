@@ -22,7 +22,7 @@ from __future__ import annotations
 import contextlib
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt
@@ -748,9 +748,12 @@ def _begin_luisteren(naam: str, ouder):
     return server
 
 
-def luister(naam: str, venster: QWidget) -> None:
+def luister(naam: str, venster: QObject, on_start: Callable[[list[str], str], bool] | None = None) -> None:
     """Een tweede start van dit programma brengt dit venster naar voren (en geeft de opdracht door aan
-    venster.tweede_start(args), als het venster dat kent) (U208)."""
+    venster.tweede_start(args), als het venster dat kent) (U208).
+    on_start(args, token): for a program without one main window (the Snipping tool, with the app as 'venster'). It takes
+    over what the other start asks, or says False: then that one goes on by itself and is the one from now on (B511).
+    Quickly: the other start waits for the answer."""
     if os.environ.get("BUGOS_MEERDERE"):
         return
     server = _VROEG.pop(naam, None) or _begin_luisteren(naam, venster)
@@ -778,6 +781,16 @@ def luister(naam: str, venster: QWidget) -> None:
                 bericht = {"args": bericht}
             if not isinstance(bericht, dict):
                 bericht = {}
+            if on_start is not None:
+                if sok.waitForDisconnected(0):
+                    return   # we were too busy to answer in time, so the other start has done it itself
+                if on_start([str(a) for a in bericht.get("args") or []], str(bericht.get("token") or "")):
+                    sok.write(b"ok")
+                    sok.flush()
+                else:
+                    server.close()   # (first: that takes the name away, and the other start takes it now)
+                    sok.disconnectFromServer()
+                return
             # Answer first, then work, and not in here: a large file or a message takes longer than the second start
             # waits, and by the end of it this socket can be gone (B431).
             sok.write(b"ok")
@@ -1144,25 +1157,27 @@ def app_identity(desktop_file: str) -> tuple[str, str, str]:
     return desktop_id, entry.get("Icon", desktop_id), t(entry.get("Name[nl]", name), name) if name else ""
 
 
-def maak_app(naam: str, bureaublad_bestand: str, args: Sequence[str], een_keer: bool = False,
+def maak_app(naam: str, bureaublad_bestand: str, args: Sequence[str], een_keer: bool | Callable[[], str] = False,
              never_two: bool = False, files: bool = False) -> QApplication:
     """Maak de QApplication met de BugOS-stijl (licht of donker, vanzelf).
-    een_keer: is het programma al open, dan komt dat venster naar voren en stopt deze start (U208).
+    een_keer: is het programma al open, dan komt dat venster naar voren en stopt deze start (U208). A function: it gives
+    the name to look for, for a program that is not one for the whole account (the Snipping tool: one per session, B511).
     never_two: with een_keer, also when that window is too busy to answer; files: it opens files (see al_open)."""
     global DONKER, SCHAAL
     app = QApplication(list(args))
     if een_keer:
-        app.setProperty("bugos_een_keer", naam)
-        with _start_slot(naam):
-            if al_open(naam, list(args)[1:], never_two, files):
+        one = een_keer() if callable(een_keer) else naam
+        app.setProperty("bugos_een_keer", one)
+        with _start_slot(one):
+            if al_open(one, list(args)[1:], never_two, files):
                 raise SystemExit(0)
             # Meteen luisteren, nog vóór het venster gebouwd is: een tweede start in die tijd (dubbelklik op het
             # snelmenu) opende anders een tweede venster (U388). Wat dan binnenkomt, wordt afgehandeld zodra het
             # venster er is (de tweede start wacht tot 2 s op 'ok').
             if not os.environ.get("BUGOS_MEERDERE"):
-                vroeg = _begin_luisteren(naam, app)
+                vroeg = _begin_luisteren(one, app)
                 if vroeg is not None:
-                    _VROEG[naam] = vroeg
+                    _VROEG[one] = vroeg
     app.setApplicationName(naam)
     # The app's own icon, from its .desktop file: the title bar (the icon on the left), the taskbar and Alt+Tab show
     # the same tile as the start menu. Never setApplicationDisplayName: Qt would then add " — <name>" to every window

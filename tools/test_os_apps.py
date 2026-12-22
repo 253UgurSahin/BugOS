@@ -1855,6 +1855,30 @@ klopt(_said == "" and _first.gekregen == [["second.txt"]],
       f"B431: two starts at the same moment: one program, with both files ({_said!r}, {_first.gekregen})")
 _first._een_server.close()
 _first.deleteLater()
+# B511: a program without one main window (the Snipping tool) answers itself. What it says no to, the other start does by
+# itself: at once, and under the same name from then on.
+_got511: list = []
+
+
+def _ask511(args: list[str]) -> bytes | None:
+    """What another start hears: b'ok', b'' (the connection is closed), or None: nothing, and it would wait two seconds."""
+    import socket
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect(bugos_ui._een_naam("test-b511"))
+        s.sendall(_js388.dumps({"args": args, "token": "tok-9"}).encode() + b"\n")
+        s.setblocking(False)
+        wacht(lambda: False, 300)
+        try:
+            return s.recv(10)
+        except BlockingIOError:
+            return None
+
+
+bugos_ui.luister("test-b511", app, on_start=lambda args, token: _got511.append((args, token)) or args != ["no"])
+_said = _ask511(["--over", "3"]), _ask511(["no"])
+klopt(_said == (b"ok", b"") and _got511 == [(["--over", "3"], "tok-9"), (["no"], "tok-9")]
+      and not os.path.exists(bugos_ui._een_naam("test-b511")),
+      f"B511: a program that answers itself: taken over, or no, and then the name is free at once ({_said}, {_got511})")
 klopt("server.close()" in (ROOT / "system_files/usr/lib/bugos/python/bugos_ui.py").read_text().split("def uitvoeren")[1],
       "U220: na het sluiten luistert het programma niet meer (een start dan geeft een nieuw venster)")
 # U221: weer openen terwijl het venster wacht om na een klus dicht te gaan: dan blijft het open.
