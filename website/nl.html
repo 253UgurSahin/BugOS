@@ -482,6 +482,8 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
 .optie:hover { border-color: #35363D; }
 .optie.hoofd { border-color: rgba(240,68,82,.45); background: linear-gradient(180deg, rgba(240,68,82,.1), rgba(16,16,20,.82) 60%); }
 .optie .ic { width: 52px; height: 52px; }
+/* the texts, buttons and small lines of the three cards stand on the same lines, however long each text is */
+@media (min-width: 961px) { @supports (grid-template-rows: subgrid) { .opties > .optie { grid-row: span 5; grid-template-rows: subgrid; } } }
 .optie h3 { font-size: 23px; }
 .optie p { color: var(--nacht-tekst2); font-size: 16.5px; }
 .optie .knop { justify-self: start; }
@@ -1195,7 +1197,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
     <p class="let-op rv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>BugOS is nog in ontwikkeling (versie 0.5). Installeer het eerst op een reservecomputer. Heb je alleen deze? Start BugOS dan vanaf de USB-stick en kijk rond: daarmee verandert er niets aan je computer.</span></p>
     <div class="knoppen stap-uit rv">
       <a class="knop knop-rood" href="https://github.com/253UgurSahin/BugOS/releases/latest/download/BugOS-Switch.zip">Download BugOS Switch</a>
-      <span>Gratis, voor Windows 10 en 11. Pak het uit en dubbelklik op "BugOS Switch".</span>
+      <span>Gratis, voor Windows 10 en 11. Open het op die computer, niet op je telefoon: kies "Alles uitpakken" en dubbelklik op "Start BugOS Switch".</span>
     </div>
     <figure class="win-figuur rv">
       <figcaption class="voorbeeld">Dit is een voorbeeld. BugOS Switch kijkt naar je eigen computer als je het daar opent.</figcaption>
@@ -1351,7 +1353,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
         <h3>Nog op Windows?</h3>
         <p>BugOS Switch controleert je computer, kiest de juiste versie, neemt je bestanden mee en maakt de USB-stick voor je. Meer heb je niet nodig.</p>
         <a class="knop knop-rood" href="https://github.com/253UgurSahin/BugOS/releases/latest/download/BugOS-Switch.zip">Download BugOS Switch</a>
-        <small>Gratis, voor Windows 10 en 11</small>
+        <small>Gratis, voor Windows 10 en 11. Kies "Alles uitpakken" en dubbelklik op "Start BugOS Switch".</small>
       </div>
       <div class="optie rv" style="--d:.08s">
         <img class="ic" src="assets/bugos-icon.svg" alt="">
