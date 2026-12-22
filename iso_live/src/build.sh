@@ -338,10 +338,11 @@ mkdir -p /tmp/bugos_logs
 lang en_US.UTF-8
 keyboard --vckeymap=us --xlayouts='us'
 
+# The disk is erased before BugOS is copied to it, so this screen cannot promise that nothing was changed (B185).
 %onerror
 tail -n 60 /tmp/anaconda.log | run0 --user=liveuser --setenv=WAYLAND_DISPLAY=wayland-0 --setenv=DISPLAY=:0 \\
     yad --timeout=0 --text-info --no-buttons --width=680 --height=560 \\
-    --title=BugOS --text="Installing BugOS did not work. If this happened before copying started, nothing on your computer was changed. Take a photo of this screen and report it at github.com/253UgurSahin/BugOS/issues\nThat page is public: check the photo for your name, your computer's name or other personal details first.\n\nHet installeren van BugOS is niet gelukt. Gebeurde dit voordat het kopiëren begon, dan is er niets aan je computer veranderd. Maak een foto van dit scherm en meld het op github.com/253UgurSahin/BugOS/issues\nDie pagina is openbaar: kijk eerst of je naam, de naam van je computer of andere persoonlijke gegevens op de foto staan."
+    --title=BugOS --text="Installing BugOS did not work. If you had already pressed Install, the disk may be erased or changed. Take a photo of this screen and report it at github.com/253UgurSahin/BugOS/issues\nThat page is public: check the photo for your name, your computer's name or other personal details first.\n\nHet installeren van BugOS is niet gelukt. Had je al op Installeren gedrukt, dan kan de schijf gewist of veranderd zijn. Maak een foto van dit scherm en meld het op github.com/253UgurSahin/BugOS/issues\nDie pagina is openbaar: kijk eerst of je naam, de naam van je computer of andere persoonlijke gegevens op de foto staan."
 %end
 
 # BugOS installeren: van internet (gewone stick) of van de stick zelf (offline stick), zie stap 1.

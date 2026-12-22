@@ -753,6 +753,28 @@ def post_merkteken(map_: Path) -> Path:
     return script
 
 
+def test_error_screen() -> None:
+    """B185: the screen after an installation that failed (%onerror in the kickstart), as Anaconda runs it. Anaconda divides
+    and erases the disk first ("Preparing the disk") and copies BugOS after that, so the screen may not say that nothing
+    changed as long as the copying had not started."""
+    bouw = bron("build.sh").replace("\r\n", "\n")
+    begin = bouw.index("%onerror\n")
+    stuk = bouw[begin:bouw.index("%end", begin)].split("\n", 1)[1]
+    script = subprocess.run(["bash", "-c", "cat <<EOF\n" + stuk + "EOF\n"], capture_output=True, text=True, check=True).stdout
+    map_ = TMP / "error-screen"
+    map_.mkdir()
+    for naam, inhoud in (("run0", 'while [ "${1#-}" != "$1" ]; do shift; done; exec "$@"'),
+                         ("yad", 'for a; do case "$a" in --text=*) printf %s "${a#--text=}" ;; esac; done; cat >/dev/null')):
+        (map_ / naam).write_text("#!/bin/bash\n" + inhoud + "\n", encoding="utf-8")
+        (map_ / naam).chmod(0o755)
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env={**os.environ, "PATH": f"{map_}:{os.environ['PATH']}"})
+    engels, _, nederlands = r.stdout.partition("Het installeren van BugOS")
+    klopt("nothing on your computer" not in engels and "niets aan je computer" not in nederlands,
+          "B185: the error screen does not say that nothing was changed: the disk is erased before the copying starts")
+    klopt("the disk may be erased" in engels and "kan de schijf gewist" in nederlands,
+          f"B185: it says that the disk may be erased, in English and in Dutch ({engels[:110]!r}, {nederlands[:120]!r})")
+
+
 def test_geenschijf() -> None:
     """31. Welke schijven telt bugos-live geenschijf, en ziet het Intel RAID (met een nep-/sys)?"""
     sys.path.insert(0, str(PY))
@@ -1752,6 +1774,7 @@ def main() -> int:
     test_tijdzone()
     test_voortgang()
     test_install()
+    test_error_screen()
     test_klok()
     test_live()
     test_geenschijf()
