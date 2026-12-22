@@ -18,6 +18,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import ClassVar
@@ -144,9 +145,27 @@ import bugos_ui  # noqa: E402
 from bugos_print_dialog import PDF, PrintDialog, printer_state  # noqa: E402
 
 app = bugos_ui.maak_app("bugos-print", "bugos-print", ["x"])
+
+
+def until(true, seconds: float = 10) -> bool:
+    """Let the window work until this is so."""
+    end = time.monotonic() + seconds
+    while not true() and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    app.processEvents()
+    return true()
+
+
+def ready(window: PrintDialog) -> bool:
+    """Wait until the window knows the printers and what the chosen one can do: until then Print is off."""
+    app.processEvents()
+    return until(window.ok_button.isEnabled)
+
+
 d = PrintDialog({"title": "Factuur maart", "page_count": 4, "current": True})
 d.show()
-app.processEvents()
+ready(d)
 klopt(d.printer.currentData() == "HP_LaserJet" and "standaard" in d.printer.currentText()
       and d.printer.itemData(d.printer.count() - 1) == PDF and d.state.text() == "Klaar"
       and d.ok_button.text() == "Afdrukken" and d.windowTitle() == "Afdrukken: Factuur maart",
@@ -172,7 +191,7 @@ ch = d.choice()
 klopt(ch.printer == "HP_LaserJet" and ch.ranges == "2-3" and ch.two_sided and not ch.color and ch.result == "print"
       and ch.extra["ppd"]["color"]["zw"] == "Gray", "window: the choice (printer, pages, sides, colour, PPD names)")
 d.printer.setCurrentIndex(1)
-app.processEvents()
+ready(d)
 klopt("Niet bereikbaar" in d.state.text() and not d.two_sided.isVisible() and d.paper.findData("4x6") < 0
       and d.paper.findData("Photo4x6") >= 0,
       "window: the Canon is not reachable (said plainly); no duplexer installed: no two sides; its own papers")
@@ -188,17 +207,76 @@ d.close()
 d2 = PrintDialog({"printer": "Canon_PIXMA", "copies": 3, "orientation": "landscape", "color": False, "pages": "ranges",
                   "ranges": "1"}, printers_fn=list, options_fn=lambda n: None)
 d2.show()
-app.processEvents()
+ready(d2)
 klopt(d2.printer.count() == 1 and d2.printer.currentData() == PDF and d2.no_printer.isVisible()
       and d2.add_printer.isVisible(), "window: no printer yet: say so, offer to add one, Save as PDF still works")
 d3 = PrintDialog({"printer": "Canon_PIXMA", "copies": 3, "orientation": "landscape", "color": False})
+ready(d3)
 klopt(d3.printer.currentData() == "Canon_PIXMA" and d3.copies_value() == 3 and d3.orientation.currentData() ==
       "landscape" and d3.color.currentData() is False, "window: what the app suggested is filled in")
 d4 = PrintDialog({}, printers_fn=lambda: (_ for _ in ()).throw(OSError("no cups")))
+ready(d4)
 klopt(d4.printer.count() == 1, "window: CUPS not answering: only Save as PDF, no crash")
 klopt(printer_state(bi.Printer("x", "x", "gestopt", False, gepauzeerd=True)).startswith("Gepauzeerd"),
       "window: a paused printer says how to turn it back on")
 for w in (d2, d3, d4):
+    w.close()
+
+# B504: CUPS looks around on the network for a second before each answer. The window waited for two answers before it
+# showed itself, and froze for the next one when you chose another printer. Here CUPS answers when the gate opens.
+gate = {"printers": threading.Event(), "HP_LaserJet": threading.Event(), "Canon_PIXMA": threading.Event()}
+
+
+def at_the_gate(what: str, answer):
+    gate[what].wait(2)
+    return answer
+
+
+def looks(window: PrintDialog) -> tuple:
+    app.processEvents()
+    state = window.state.text().strip() if window.state.isVisible() else ""
+    return window.printer.currentText(), state, window.ok_button.isEnabled()
+
+
+d5 = PrintDialog({"title": "Factuur"}, printers_fn=lambda: at_the_gate("printers", bi.printers()),
+                 options_fn=lambda name: at_the_gate(name, bi.printer_opties(name)))
+d5.show()
+_first, _height = looks(d5), d5.height()
+d5.printer.showPopup()
+gate["printers"].set()
+until(lambda: d5.printer.count() == 3)
+_second, _open = looks(d5), d5.printer.view().isVisible()
+gate["HP_LaserJet"].set()
+ready(d5)
+klopt(not _open and d5.height() == _height,
+      f"B504: a list that you opened too soon closes, and the window does not jump ({_height}, {d5.height()})")
+_hp = "Bugie's HP LaserJet (standaard)"
+klopt([_first, _second, looks(d5)] == [("Printers zoeken…", "", False), (_hp, "Even kijken…", False),
+                                       (_hp, "Klaar", True)],
+      f"B504: the window is there at once, and fills itself while CUPS looks around ({_first}, {_second}, {looks(d5)})")
+d5.printer.setCurrentIndex(1)
+_first = looks(d5)
+d5.printer.setCurrentIndex(0)
+_back = looks(d5)
+gate["Canon_PIXMA"].set()
+until(lambda: False, 0.2)          # the answer about the Canon comes, while the HP is chosen
+klopt(_first == ("Canon PIXMA (boven)", "Even kijken…", False) and _back[2] and looks(d5) == _back
+      and d5.two_sided.isVisible() and d5.paper.findData("Photo4x6") < 0,
+      f"B504: another printer: no waiting either; an answer that comes too late is not shown with this one ({_first})")
+d5.printer.setCurrentIndex(1)
+klopt(looks(d5)[2] and not d5.two_sided.isVisible() and d5.paper.findData("Photo4x6") >= 0,
+      "B504: what a printer can do is asked once")
+gate["printers"].clear()
+d6 = PrintDialog({"title": "Factuur"}, printers_fn=lambda: at_the_gate("printers", bi.printers()))
+d6.show()
+_words = d6.no_printer.isVisible() or d6.add_printer.isVisible()
+d6.printer.setCurrentIndex(d6.printer.findData(PDF))
+_first = looks(d6)
+gate["printers"].set()
+until(lambda: d6.printer.count() == 3)
+klopt(not _words and _first == ("Opslaan als PDF", "", True) and looks(d6) == _first and d6.printer.count() == 3,
+      f"B504: Save as PDF need not wait, and stays chosen when the printers come ({_first}, {looks(d6)})")
+for w in (d5, d6):
     w.close()
 
 print("== 2b. BugOS's own apps (PDF reader, Text editor) print with the same window")

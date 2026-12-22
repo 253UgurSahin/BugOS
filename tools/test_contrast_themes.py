@@ -256,7 +256,10 @@ def error_line():
 
 
 def print_window():
-    return pd.PrintDialog({"title": "Invoice"}, printers_fn=lambda: [], options_fn=lambda *_a: {})
+    window = pd.PrintDialog({"title": "Invoice"}, printers_fn=lambda: [], options_fn=lambda *_a: {})
+    while window.waiting():         # a thread asks for the printers
+        app.processEvents()
+    return window
 
 
 for what, make in (

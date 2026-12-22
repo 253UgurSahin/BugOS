@@ -1,7 +1,8 @@
 """The BugOS Print window (Qt): printer, copies, pages, paper, orientation, colour, two-sided, or save as PDF.
 
 Used by bugos-print (for the portal: Flatpak and GTK apps) and by BugOS's own apps (PDF reader, Text editor, Photos).
-The rules are in bugos_print.py; the printers and what they can do come from bugos_config (lpstat, lpoptions).
+The rules are in bugos_print.py; the printers and what they can do come from bugos_config (lpstat, lpoptions). CUPS
+looks around on the network for a second before it answers, so a thread asks, and Print is off until the window knows.
 
     d = PrintDialog(request, parent)        # request: see bugos_print (title, page_count, current, ...)
     if d.exec():
@@ -11,12 +12,13 @@ from __future__ import annotations
 
 import os
 import subprocess
+import threading
 from pathlib import Path
 
 import bugos_print as bp
 from bugos_base import fit_name
 from bugos_ui import K, Knop, label, lijn_icoon, px, ronde_knop, t, zet_label_icoon
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -67,12 +69,17 @@ def printer_state(p) -> str:
 
 
 class PrintDialog(QDialog):
+    _answered = Signal(object, object)      # from a thread: (what to do with the answer, the answer)
+
     def __init__(self, request: dict | None = None, parent: QWidget | None = None, printers_fn=None, options_fn=None):
         super().__init__(parent)
         self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         self.req = bp.clean_request(request or {})
         self.printers_fn = printers_fn or _printers
         self.options_fn = options_fn or _options
+        self.printer_list: list = []
+        self.options: dict = {}        # what each printer can do, once it is read (None: that did not work)
+        self.changed: set[str] = set()      # what you changed yourself in this window
         self.ppd: dict = {}            # what the chosen printer calls its choices (for lp)
         self.pdf_path = bp.default_pdf_path(self.req.get("title", ""))
         title = self.req.get("title") or ""
@@ -203,7 +210,6 @@ class PrintDialog(QDialog):
                                   "als PDF.", "There is no printer yet. Add one in Settings > Printers, or save it "
                                   "as a PDF."), "")
         self.no_printer.setWordWrap(True)
-        self.no_printer.hide()
         lay.addWidget(self.no_printer)
 
         buttons = QHBoxLayout()
@@ -222,14 +228,22 @@ class PrintDialog(QDialog):
         lay.addSpacing(px(4))
         lay.addLayout(buttons)
 
-        self.fill_printers()
+        self._answered.connect(self._use_answer)
+        self.printer.addItem(lijn_icoon("zoek", "tekst2", 18, gekozen=None),
+                             t("Printers zoeken…", "Looking for printers…"), "")
+        self._add_pdf()
+        self.no_printer.hide()
+        self.add_printer.hide()
+        self._fill_papers(DEFAULT_PAPERS, self.req.get("paper") or "A4")
         self._set_initial()
         self.copies_changed()
-        self.ok_button.setFocus()
+        self.printer.setFocus()
         self.printer.currentIndexChanged.connect(lambda _i: self.printer_changed())
+        self.paper.activated.connect(lambda _i: self.changed.add("paper"))
         self.pages.currentIndexChanged.connect(lambda _i: self.update_state())
         self.ranges.textChanged.connect(lambda _t: self.ranges_typed())
-        self.printer_changed()
+        self.show_printer()
+        self._ask(self.printers_fn, self.fill_printers)
 
     # ------------------------------------------------------------------------------------------------ filling
     def thema_veranderd(self) -> None:
@@ -241,24 +255,50 @@ QLabel#staat[soort="let_op"] {{ color: {K['let_op']}; }}
 QLabel#fout {{ color: {K['fout']}; }}
 """)
 
-    def fill_printers(self) -> None:
-        try:
-            self.printer_list = list(self.printers_fn() or [])
-        except Exception:  # noqa: BLE001  CUPS not there or not answering: then only PDF
-            self.printer_list = []
-        self.printer_list.sort(key=lambda p: (not p.standaard, p.omschrijving.lower()))
+    def _ask(self, question, use) -> None:
+        """Let a thread ask CUPS something, and hand the answer to use() (None: no answer, CUPS is not there)."""
+        def ask() -> None:
+            try:
+                answer = question()
+            except Exception:  # noqa: BLE001
+                answer = None
+            try:
+                self._answered.emit(use, answer)
+            except RuntimeError:        # the window is gone
+                pass
+        threading.Thread(target=ask, daemon=True, name="bugos-print").start()
+
+    def _use_answer(self, use, answer) -> None:
+        use(answer)
+
+    def _add_pdf(self) -> None:
+        self.printer.addItem(lijn_icoon("document", "tekst2", 18, gekozen=None), t("Opslaan als PDF", "Save as PDF"),
+                             PDF)
+
+    def fill_printers(self, found: list | None) -> None:
+        """The printers are known: the one that the app asked for first, or the default (or only PDF)."""
+        self.printer_list = sorted(found or [], key=lambda p: (not p.standaard, p.omschrijving.lower()))
+        wanted = PDF if self.printer.currentData() == PDF else self.req.get("printer")      # (PDF: you were faster)
+        self.printer.hidePopup()        # open already? 'Save as PDF' would move away under your mouse
+        self.printer.blockSignals(True)
+        self.printer.clear()
         for p in self.printer_list:
             text = p.omschrijving + (t(" (standaard)", " (default)") if p.standaard else "")
             self.printer.addItem(lijn_icoon("printer", "tekst2", 18, gekozen=None), text, p.naam)
-        self.printer.addItem(lijn_icoon("document", "tekst2", 18, gekozen=None), t("Opslaan als PDF", "Save as PDF"),
-                             PDF)
+        self._add_pdf()
+        self.printer.setCurrentIndex(max(0, self.printer.findData(wanted) if wanted else 0))
+        self.printer.blockSignals(False)
         self.no_printer.setVisible(not self.printer_list)
         self.add_printer.setVisible(not self.printer_list)
+        self.printer_changed()
+
+    def _fill_papers(self, papers: list[str], paper: str) -> None:
+        self.paper.clear()
+        for k in papers:
+            self.paper.addItem(paper_name(k), k)
+        self.paper.setCurrentIndex(max(0, self.paper.findData(paper)))
 
     def _set_initial(self) -> None:
-        wanted = self.req.get("printer", "")
-        i = self.printer.findData(wanted) if wanted else -1
-        self.printer.setCurrentIndex(max(i, 0))
         i = self.pages.findData(self.req.get("pages", "all"))
         self.pages.setCurrentIndex(max(0, i))
         self.orientation.setCurrentIndex(max(0, self.orientation.findData(self.req.get("orientation", "portrait"))))
@@ -269,47 +309,54 @@ QLabel#fout {{ color: {K['fout']}; }}
         name = self.printer.currentData()
         return next((p for p in self.printer_list if p.naam == name), None)
 
+    def waiting(self) -> bool:
+        """Is CUPS still busy with the list, or with what this printer can do? (Save as PDF needs neither.)"""
+        name = self.printer.currentData()
+        return name != PDF and name not in self.options
+
     def printer_changed(self) -> None:
+        p = self.current_printer()
+        if p is not None and p.naam not in self.options:
+            self._ask(lambda: self.options_fn(p.naam), lambda opts: self.options_read(p.naam, opts))
+        self.show_printer()
+
+    def options_read(self, name: str, opts) -> None:
+        self.options[name] = opts
+        if self.printer.currentData() == name:      # (else you chose another one in the meantime)
+            self.show_printer()
+
+    def show_printer(self) -> None:
+        """The rows as the chosen printer has them. Until that is known they stay as they were."""
         is_pdf = self.printer.currentData() == PDF
         p = self.current_printer()
-        opts = None
-        if p is not None:
-            try:
-                opts = self.options_fn(p.naam)
-            except Exception:  # noqa: BLE001  lpoptions failed: then the standard IPP choices
-                opts = None
-        self.ppd = {}
-        papers = [k for k, _ in opts.papieren] if opts and opts.papieren else list(DEFAULT_PAPERS)
-        keep = self.paper.currentData() or self.req.get("paper") or (opts.papier if opts else None) or "A4"
-        self.paper.blockSignals(True)
-        self.paper.clear()
-        for k in papers:
-            self.paper.addItem(paper_name(k), k)
-        i = self.paper.findData(keep)
-        if i < 0 and opts and opts.papier:
-            i = self.paper.findData(opts.papier)
-        self.paper.setCurrentIndex(max(0, i))
-        self.paper.blockSignals(False)
-        can_two = bool(opts and opts.zijden is not None)
-        if can_two:
-            self.ppd["two_sided"] = dict(opts.zijden_waarde)
-        if opts and opts.kleur is not None:
-            self.ppd["color"] = dict(opts.kleur_waarde)
         self.copies_row.setVisible(not is_pdf)
         self.copies_box.setVisible(not is_pdf)
         self.color_row.setVisible(not is_pdf)
         self.color.setVisible(not is_pdf)
-        self.two_sided_row.setVisible(not is_pdf and can_two)
-        self.two_sided.setVisible(not is_pdf and can_two)
+        if not self.waiting():
+            opts = self.options.get(p.naam) if p else None      # None: the standard IPP choices
+            own = opts.papier if opts else None
+            papers = [k for k, _ in opts.papieren] if opts and opts.papieren else DEFAULT_PAPERS
+            mine = self.paper.currentData() if is_pdf or "paper" in self.changed else None
+            self._fill_papers(papers, next((k for k in (mine, self.req.get("paper"), own) if k in papers), "A4"))
+            can_two = bool(opts and opts.zijden is not None)
+            self.ppd = {}
+            if can_two:
+                self.ppd["two_sided"] = dict(opts.zijden_waarde)
+            if opts and opts.kleur is not None:
+                self.ppd["color"] = dict(opts.kleur_waarde)
+            self.two_sided_row.setVisible(can_two)
+            self.two_sided.setVisible(can_two)
         self.where_row.setVisible(is_pdf)
         self.where.setVisible(is_pdf)
         self.where_label.setText(self.pdf_path.name)
         self.where_label.setToolTip(str(self.pdf_path))
         self.ok_button.setText(t("Opslaan", "Save") if is_pdf else t("Afdrukken", "Print"))
         self.ok_button.setIcon(lijn_icoon("opslaan" if is_pdf else "printer", "accent_tekst", 18, gekozen=None))
-        self.state.setVisible(p is not None)
+        self.state.setVisible(not is_pdf)
+        self.state.setText("\u00a0")            # (keeps the place of the line, while the list says what it does)
         if p is not None:
-            self.state.setText(printer_state(p))
+            self.state.setText(t("Even kijken…", "One moment…") if self.waiting() else printer_state(p))
             self.state.setProperty("soort", "let_op" if p.staat == "gestopt" or p.onbereikbaar else "")
             self.state.style().unpolish(self.state)
             self.state.style().polish(self.state)
@@ -353,7 +400,7 @@ QLabel#fout {{ color: {K['fout']}; }}
             t("Dat begrijp ik niet. Typ bijvoorbeeld 1-3, 5 (het document heeft {n} pagina's).",
               "I don't understand that. Type for example 1-3, 5 (the document has {n} pages).").format(n=n) if n else
             t("Dat begrijp ik niet. Typ bijvoorbeeld 1-3, 5.", "I don't understand that. Type for example 1-3, 5."))
-        self.ok_button.setEnabled(ok and not empty)
+        self.ok_button.setEnabled(ok and not empty and not self.waiting())
 
     # ------------------------------------------------------------------------------------------------ actions
     def choose_place(self) -> None:
