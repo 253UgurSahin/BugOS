@@ -208,12 +208,12 @@ echo "OK    B117: a file on the desktop gets its own icon, also with a %, a # or
 # WirePlumber's rule for "System Sounds", with pw-metadata, as Plasma's notification applet does. Here a stand-in that keeps
 # one rule and answers as pw-metadata of PipeWire 1.6; with the file "off" there is no WirePlumber yet.
 echo "--- the sounds of notifications while it is quiet"
-S="$TMP/sound"
+S="${TMP:?}/sound"
 mkdir -p "$S/bin" "$S/config" "$S/state" && mkdir -m 700 "$S/run"
 export S
 cat >"$S/bin/pw-metadata" <<'EOF'
 #!/usr/bin/bash
-echo "$*" >>"$S/calls"
+echo "$*" >>"${S:?}/calls"
 [ ! -e "$S/off" ] || exit 0
 [ "$1 $2 $3 $4" = "-n route-settings 0 restore.stream.Output/Audio.media.role:Notification" ] || exit 1
 echo 'Found "route-settings" metadata 41'
@@ -229,6 +229,7 @@ chmod +x "$S/bin/pw-metadata"
 printf 'import QtQuick\nWindow {}\n' >"$S/empty.qml"
 cat >"$S/run.sh" <<'EOF'
 set -u
+: "${S:?}" "${BIN:?}"   # never without a folder of our own
 fouten=0
 klopt() { if eval "$1"; then echo "OK    $2"; else echo "FOUT  $2 (the rule: $(cat "$S/rule"))"; fouten=$((fouten + 1)); fi; }
 shell() { "$BIN" --qml "$S/empty.qml" --stop-na 120000 >/dev/null 2>>"$S/log" & pid=$!; }
