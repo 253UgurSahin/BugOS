@@ -442,8 +442,9 @@ class FakeNM:
     def get_object(self, _name, path):
         return FakeObject(self, str(path))
 
-    def add_signal_receiver(self, function, signal_name, dbus_interface, path_keyword):  # noqa: ARG002
-        self.receivers[dbus_interface] = function
+    def add_signal_receiver(self, function, signal_name, dbus_interface, path_keyword, bus_name):  # noqa: ARG002
+        if bus_name == NMI:      # (what another program says about NetworkManager is not heard: X027)
+            self.receivers[dbus_interface] = function
 
     def say(self, state: int, reason: int, device: int) -> None:
         if device:

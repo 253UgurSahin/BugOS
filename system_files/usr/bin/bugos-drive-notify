@@ -26,7 +26,7 @@ OWN_NAME = "org.bugos.DriveNotify"
 def main(argv: list[str]) -> int:
     if os.environ.get("BUGOS_SCHIL") != "1" and "--always" not in argv:
         return 0
-    from bugos_base import note_text, t
+    from bugos_base import note_text, sent_by, t
     from bugos_drive_notify import DEBOUNCE_MS, DriveWatcher, Notifier, open_device
     try:
         import dbus
@@ -89,7 +89,10 @@ def main(argv: list[str]) -> int:
             GLib.source_remove(pending["source"])
         pending["source"] = GLib.timeout_add(DEBOUNCE_MS, scan)
 
-    def action(note_id, key) -> None:
+    def action(note_id, key, sender=None) -> None:
+        if not sent_by(session_bus, sender, NOTIFICATIONS):
+            print(f"bugos-drive-notify: ignored a notification action from {sender} (not the notification server)", file=sys.stderr)
+            return
         device = watcher.action(int(note_id), str(key))
         if device is not None:
             # Mounting can take a while (a password for an encrypted drive): not on the main loop.
@@ -98,9 +101,10 @@ def main(argv: list[str]) -> int:
     for signal in ("InterfacesAdded", "InterfacesRemoved"):
         system_bus.add_signal_receiver(changed, signal_name=signal, dbus_interface="org.freedesktop.DBus.ObjectManager",
                                        bus_name=UDISKS, path="/org/freedesktop/UDisks2")
-    session_bus.add_signal_receiver(action, signal_name="ActionInvoked", dbus_interface=NOTIFICATIONS)
-    session_bus.add_signal_receiver(lambda note_id, _reason: watcher.closed(int(note_id)),
-                                    signal_name="NotificationClosed", dbus_interface=NOTIFICATIONS)
+    session_bus.add_signal_receiver(action, signal_name="ActionInvoked", dbus_interface=NOTIFICATIONS, sender_keyword="sender")
+    session_bus.add_signal_receiver(lambda note_id, _reason, sender=None: sent_by(session_bus, sender, NOTIFICATIONS)
+                                    and watcher.closed(int(note_id)),
+                                    signal_name="NotificationClosed", dbus_interface=NOTIFICATIONS, sender_keyword="sender")
     scan()   # what is plugged in now: no notification for that
     GLib.MainLoop().run()
     return 0

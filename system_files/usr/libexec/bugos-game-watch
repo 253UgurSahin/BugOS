@@ -91,7 +91,7 @@ class Watcher:
             self.bus.signal_subscribe(SYSTEMD[0], SYSTEMD[2], member, SYSTEMD[1], None, Gio.DBusSignalFlags.NONE,
                                       self.on_unit)
         for member in ("GameRegistered", "GameUnregistered"):
-            self.bus.signal_subscribe(None, GAMEMODE[2], member, GAMEMODE[1], None, Gio.DBusSignalFlags.NONE,
+            self.bus.signal_subscribe(GAMEMODE[0], GAMEMODE[2], member, GAMEMODE[1], None, Gio.DBusSignalFlags.NONE,
                                       self.on_gamemode)
 
     def on_unit(self, _conn, _sender, _path, _iface, member, params) -> None:

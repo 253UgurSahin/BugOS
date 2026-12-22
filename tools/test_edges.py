@@ -1119,5 +1119,22 @@ _notice = (ROOT / "NOTICE.md").read_text(encoding="utf-8")
 _r = [n for n, v in _pins.items() if f"{_makers.get(n, '?')} {v}" not in _notice]
 klopt(set(_makers) == set(_pins) and not _r, f"X026: NOTICE.md names every program that the build gets from its maker ({_pins}, not in it: {_r})")
 
+# X027: every program on a bus can send every signal, also an app in Flatpak's sandbox. So a program of BugOS says whose signals it wants
+# (bus_name, or the first argument of signal_subscribe), or gets the sender with it and looks (sender_keyword, sent_by).
+_r = []
+for _f in sorted((ROOT / "system_files" / "usr").rglob("*")):
+    if not _f.is_file() or _f.suffix not in ("", ".py") or b"signal_" not in (_source := _f.read_bytes()) or not (
+            _f.suffix == ".py" or _source.startswith(b"#!/usr/bin/python3")):
+        continue
+    for _n in ast.walk(ast.parse(_source)):
+        if not isinstance(_n, ast.Call) or not isinstance(_n.func, ast.Attribute):
+            continue
+        _named = {k.arg: ast.unparse(k.value) for k in _n.keywords}
+        _anyone = _n.func.attr == "add_signal_receiver" and not _named.keys() & {"bus_name", "sender_keyword"} \
+            and _named.get("signal_name") != "'NameOwnerChanged'" and "rpmostree1.Transaction" not in _named.get("dbus_interface", "")
+        if _anyone or _n.func.attr == "signal_subscribe" and (not _n.args or ast.unparse(_n.args[0]) == "None"):
+            _r.append(f"{_f.relative_to(ROOT)}:{_n.lineno}")   # (the two left out: from the bus itself, and a connection to one program)
+klopt(not _r, "X027: programs only take a signal from the program that should send it" + (f": {_r}" if _r else ""))
+
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)

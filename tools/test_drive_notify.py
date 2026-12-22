@@ -216,6 +216,7 @@ import types  # noqa: E402
 class FakeBus:
     def __init__(self):
         self.receivers: list[tuple[str, str, object]] = []
+        self.keywords: list[str | None] = []      # of each receiver: the argument that gets the sender
         self.notified: list[tuple] = []
         self.closed: list[int] = []
         self.names: list[str] = []
@@ -224,8 +225,14 @@ class FakeBus:
         self.names.append(name)
         return 1
 
-    def add_signal_receiver(self, fn, signal_name, dbus_interface, bus_name=None, path=None):
+    def add_signal_receiver(self, fn, signal_name, dbus_interface, bus_name=None, path=None, sender_keyword=None):
         self.receivers.append((signal_name, dbus_interface, fn))
+        self.keywords.append(sender_keyword)
+
+    def get_name_owner(self, name):
+        if name != "org.freedesktop.Notifications":
+            raise fake_dbus.DBusException(name)
+        return SERVER
 
     def get_object(self, _name, _path):
         return self
@@ -237,12 +244,13 @@ class FakeBus:
     def CloseNotification(self, note_id):  # noqa: N802
         self.closed.append(int(note_id))
 
-    def emit(self, signal, *args):
-        for name, _iface, fn in self.receivers:
+    def emit(self, signal, *args, sender=None):
+        for (name, _iface, fn), keyword in zip(self.receivers, self.keywords, strict=True):
             if name == signal:
-                fn(*args)
+                fn(*args, **({keyword: sender or SERVER} if keyword else {}))
 
 
+SERVER, APP = ":1.12", ":1.77"      # the notification service, and an app in Flatpak's sandbox: that can send any signal too
 session_bus, system_bus = FakeBus(), FakeBus()
 timeouts: dict[int, object] = {}
 fake_dbus = types.ModuleType("dbus")
@@ -272,11 +280,19 @@ def scenario():
     system_bus.emit("InterfacesAdded", "/org/freedesktop/UDisks2/drives/Kingston")   # not a block device: ignored
     pending = len(timeouts)
     run_timeouts()
+    session_bus.emit("ActionInvoked", 7, "open", sender=APP)
+    wait_for_threads()
+    results["by an app"] = list(opened)
+    session_bus.emit("NotificationClosed", 7, 2, sender=APP)
     session_bus.emit("ActionInvoked", 7, "open")
+    wait_for_threads()
+    results["pending"] = pending
+
+
+def wait_for_threads():
     for th in threading.enumerate():
         if th is not threading.current_thread() and th.daemon:
             th.join(2)
-    results["pending"] = pending
 
 
 results: dict = {}
@@ -322,6 +338,7 @@ args = session_bus.notified[0] if session_bus.notified else ()
 check(len(args) == 8 and args[3] == "USB stick connected" and "open" in args[5]
       and args[6].get("desktop-entry") == "bugos-files",
       f"a normal notification (org.freedesktop.Notifications.Notify) with an Open button, as Files ({args})")
+check(results.get("by an app") == [], f"another program that says that you pressed Open does not open the stick (X027: {results})")
 check(opened == ["/dev/sdd"], f"Open on the notification opens the stick ({opened})")
 autostart = (ROOT / "system_files/etc/xdg/autostart/bugos-drive-notify.desktop").read_text()
 check("Exec=/usr/bin/bugos-drive-notify" in autostart and "Name[nl]=" in autostart,

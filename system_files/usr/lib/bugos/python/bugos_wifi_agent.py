@@ -319,9 +319,9 @@ def main(argv: list[str]) -> int:
         manager = bus.get_object(NM, "/org/freedesktop/NetworkManager/AgentManager")
         manager.RegisterWithCapabilities(AGENT_NAAM, dbus.UInt32(0), dbus_interface=NM + ".AgentManager")
         bus.add_signal_receiver(actief_veranderd, signal_name="StateChanged",
-                                dbus_interface=NM + ".Connection.Active", path_keyword="pad")
+                                dbus_interface=NM + ".Connection.Active", bus_name=NM, path_keyword="pad")
         bus.add_signal_receiver(apparaat_veranderd, signal_name="StateChanged",
-                                dbus_interface=NM + ".Device", path_keyword="pad")
+                                dbus_interface=NM + ".Device", bus_name=NM, path_keyword="pad")
         if profile:
             nm.AddAndActivateConnection(
                 for_dbus(dbus, profile), dbus.ObjectPath(device), dbus.ObjectPath(point or "/"), dbus_interface=NM,

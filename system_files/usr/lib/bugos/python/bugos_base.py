@@ -264,6 +264,15 @@ def dbus_object(conn, path: str, interface, call, get=None, put=None) -> int:
     return register(path, interface, call, get, put)
 
 
+def sent_by(bus, sender, name: str) -> bool:
+    """Does this signal (python3-dbus, sender_keyword) come from the program that owns 'name'? Every program on the session bus can
+    send every signal, also an app in Flatpak's sandbox: xdg-dbus-proxy only holds back what goes to one program (X012, X027)."""
+    try:
+        return bool(sender) and str(sender) == str(bus.get_name_owner(name))
+    except Exception:  # noqa: BLE001  dbus.DBusException: nobody has that name
+        return False
+
+
 def glib_signal(signum: int, handler) -> int:
     """Handle a signal (SIGTERM and the like) in the GLib loop, between two other events. The new name is
     GLibUnix.signal_add; the old one gives a warning in the journal, but is the only one in an older GLib."""

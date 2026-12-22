@@ -34,7 +34,7 @@ KUISERVER = "org.kde.kuiserver"
 
 def main() -> int:
     import bugos_phone_link as pl
-    from bugos_base import note_text, t
+    from bugos_base import note_text, sent_by, t
     try:
         import dbus
         import dbus.bus
@@ -173,15 +173,9 @@ def main() -> int:
             notes[note_id] = str(file)
         pl.log(f"received a file from {path.split('/')[4] if path and path.count('/') >= 4 else '?'}")
 
-    def from_notifications(sender) -> bool:
-        """Only the notification server says a notification was clicked; any program on the bus can send the signal."""
-        try:
-            return bool(sender) and str(sender) == str(bus.get_name_owner(NOTIFICATIONS))
-        except dbus.DBusException:
-            return False
-
     def action(note_id, key, sender=None) -> None:
-        if not from_notifications(sender):
+        # Only the notification server says a notification was clicked; any program on the bus can send the signal.
+        if not sent_by(bus, sender, NOTIFICATIONS):
             pl.log(f"agent: ignored a notification action from {sender} (not the notification server)",
                    warning=True)
             return
@@ -238,7 +232,7 @@ def main() -> int:
                             arg0=pl.SERVICE)
     bus.add_signal_receiver(action, signal_name="ActionInvoked", dbus_interface=NOTIFICATIONS,
                             sender_keyword="sender")
-    bus.add_signal_receiver(lambda note_id, _reason, sender=None: from_notifications(sender)
+    bus.add_signal_receiver(lambda note_id, _reason, sender=None: sent_by(bus, sender, NOTIFICATIONS)
                             and notes.pop(int(note_id), None),
                             signal_name="NotificationClosed", dbus_interface=NOTIFICATIONS, sender_keyword="sender")
     later_sync()
