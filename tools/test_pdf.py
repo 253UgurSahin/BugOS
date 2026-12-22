@@ -37,6 +37,7 @@ def klopt(voorwaarde: bool, wat: str) -> None:
         fouten += 1
 
 
+import bugos_base  # noqa: E402
 import bugos_pdf as pd  # noqa: E402
 
 D = TMP / "docs"
@@ -555,10 +556,25 @@ klopt(bv.bewerken and w.bewerkbalk.isVisible() and w.k_bewerk.isChecked() and no
 klopt("Klik op een vak" in w.bewerkbalk.hint.text() and not bv.formkant.k_opslaan.isEnabled(),
       "the bar says what to do; nothing to save yet")
 _open = {f.name for f in bv.open_velden()}
-klopt(_open == {"name", "notes", "size", "sig", "code"} and "Nog 5 dingen" in bv.formkant.uitleg.text()
+klopt(_open == {"name", "notes", "size", "sig", "code"} and bv.formkant.uitleg.text() == "Nog 5 velden."
       and abs(bv.formkant.voortgang.deel - 2 / 7) < 0.01 and not bv.paneel.stippen["name"].klaar
       and bv.paneel.stippen["address.street"].klaar,
       f"the panel says what is still to do ({sorted(_open)}, {bv.formkant.uitleg.text()!r})")
+
+
+def panel_says(blad) -> tuple[str, str]:
+    """What the panel says above the fields, in Dutch and in English."""
+    says = []
+    for taal in ("nl", "en"):
+        bugos_base.TAAL = taal
+        blad.formkant.bij()
+        says.append(blad.formkant.uitleg.text())
+    bugos_base.TAAL = "nl"
+    blad.formkant.bij()
+    return tuple(says)
+
+
+klopt(panel_says(bv) == ("Nog 5 velden.", "5 fields left."), f"B606: the panel counts the fields ({panel_says(bv)})")
 klopt(bv._open_paginas == {f.page for f in bv.velden if f.name in _open}, "the pages with something open are known")
 eds = bv.paneel.editors
 klopt(isinstance(eds["name"], rk.QLineEdit) and isinstance(eds["notes"], rk.QPlainTextEdit)
@@ -572,7 +588,7 @@ klopt(wacht(lambda: eds["name"].hasFocus()) and bv.veld_focus == "name",
       "click the name field on the page: the cursor goes to it in the side bar")
 QTest.keyClicks(eds["name"], "Ada Lovelace")
 klopt(bv.waarden.get("name") == "Ada Lovelace" and bv.formkant.k_opslaan.isEnabled() and bv.paneel.stippen["name"].klaar
-      and "Nog 4 dingen" in bv.formkant.uitleg.text() and w.tabs.is_unsaved(w.tabs.currentIndex()),
+      and bv.formkant.uitleg.text() == "Nog 4 velden." and w.tabs.is_unsaved(w.tabs.currentIndex()),
       "type: it is filled in, one thing less to do, a red dot on the tab")
 QTest.keyClicks(eds["code"], "123456")
 klopt(bv.waarden.get("code") == "1234", "a field for 4 characters takes no more")
@@ -586,6 +602,7 @@ klik(bv, 0, 187, 355)
 klopt(bv.waarden.get("size") == "M" and eds["size"].currentData() == "M", "click a round button: that choice")
 klik(bv, 0, 157, 355)
 klopt(bv.waarden.get("size") == "S", "the other round button")
+klopt(panel_says(bv) == ("Nog 1 veld.", "1 field left."), f"B606: and has words for one ({panel_says(bv)})")
 QTest.keyClick(w, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
 klopt(bv.waarden.get("size") == "M" and eds["size"].currentData() == "M", "Ctrl+Z: one step back")
 klik(bv, 0, 157, 295)
@@ -1209,7 +1226,7 @@ wf.open_pad(str(S2))
 bs = wf.blad()
 wf.start_bewerken(bs)
 klopt({f.name for f in bs.open_velden()} == {"name", "sig"} and set(bs.paneel.editors) == {"name", "sig"}
-      and "Nog 2 dingen" in bs.formkant.uitleg.text(),
+      and bs.formkant.uitleg.text() == "Nog 2 velden.",
       f"B486: with other fields: the signed one is not something to do ({sorted(bs.paneel.editors)}, "
       f"{bs.formkant.uitleg.text()!r})")
 bs.zet_waarde(bs.velden[0], "Ada")

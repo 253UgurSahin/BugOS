@@ -954,11 +954,9 @@ class FormKant(QFrame):
                 self.uitleg.setText(t("Alles is ingevuld. Sla het op als een nieuwe PDF.",
                                       "Everything is filled in. Save it as a new PDF."))
             elif n == 1:
-                self.uitleg.setText(t("Nog 1 ding te doen. Klik op een vak om het in te vullen.",
-                                      "1 thing left to do. Click a box to fill it in."))
+                self.uitleg.setText(t("Nog 1 veld.", "1 field left."))
             else:
-                self.uitleg.setText(t(f"Nog {n} dingen te doen. Klik op een vak om het in te vullen.",
-                                      f"{n} things left to do. Click a box to fill it in."))
+                self.uitleg.setText(t("Nog {n} velden.", "{n} fields left.").format(n=n))
             self.voortgang.setVisible(bool(telbaar))
             self.voortgang.zet(1 - n / len(telbaar) if telbaar else 1)
             b.paneel.stand_bij()
