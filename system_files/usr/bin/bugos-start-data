@@ -29,8 +29,10 @@ Het startmenu op de taakbalk (QML) roept dit aan en krijgt JSON terug.
 import configparser
 import contextlib
 import errno
+import fcntl
 import functools
 import getpass
+import hashlib
 import json
 import mimetypes
 import os
@@ -168,7 +170,7 @@ def _look(looks: list[tuple], out: int) -> None:
         for fd in range(3):   # whoever reads what this program prints would wait for us
             os.dup2(nowhere, fd)
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)   # nobody reads the answers any more: stop
-        signal.alarm(10)   # nor does anybody wait this long
+        signal.alarm(int(LOOK_TIME) + 1)   # nor does anybody wait this long
         writing, threads = threading.Lock(), []
 
         def start(work, *args) -> None:
@@ -184,22 +186,45 @@ def _look(looks: list[tuple], out: int) -> None:
             with writing:
                 os.write(out, line)
 
-        def folder(files: list[tuple]) -> None:
-            for file in files:
-                if os.path.islink(file[2]):
-                    start(one, *file)
-                else:
-                    one(*file)
+        def link(number: int, look, path: str) -> None:
+            with _alone(path):
+                one(number, look, path)
+
+        def folder(path: str, files: list[tuple]) -> None:
+            with _alone(path):
+                for file in files:
+                    if os.path.islink(file[2]):
+                        start(link, *file)
+                    else:
+                        one(*file)
 
         folders: dict[str, list] = {}
         for number, (look, path) in enumerate(looks):
             folders.setdefault(os.path.dirname(path), []).append((number, look, path))
-        for files in folders.values():
-            start(folder, files)
+        for path, files in folders.items():
+            start(folder, path, files)
         for thread in threads:   # (a folder adds its links before it is done)
             thread.join()
     finally:
         os._exit(0)
+
+
+@contextlib.contextmanager
+def _alone(path: str) -> Iterator[None]:
+    """One process at a time looks in a folder, or at a link. A look on a FUSE drive (a phone, OneDrive) that does not answer cannot be
+    ended, and without this another one would stay behind each time Start opens. Who waits here is ended by the alarm in _look."""
+    lock, runtime = None, os.environ.get("XDG_RUNTIME_DIR")
+    with contextlib.suppress(OSError):   # (no place for the lock: then without)
+        if runtime:
+            locks = os.path.join(runtime, "bugos-looks")
+            os.makedirs(locks, 0o700, exist_ok=True)
+            lock = open(os.path.join(locks, hashlib.blake2b(os.fsencode(path), digest_size=16).hexdigest()), "w")
+            fcntl.flock(lock, fcntl.LOCK_EX)
+    try:
+        yield
+    finally:
+        if lock:
+            lock.close()
 
 
 def _in_order(count: int, read: int, until: float) -> Iterator:

@@ -9,6 +9,7 @@ Gebruik:  python3 tools/test_start_data.py
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -559,15 +560,18 @@ for _n627, _more627 in (("Here", f"Icon={_here / 'icon.png'}"),
 (_home627 / "share" / "applications").symlink_to(_nas / "applications")
 (_nas / "me.png").write_text("x")
 (_home627 / ".face.icon").symlink_to(_nas / "me.png")
+(_home627 / "run").mkdir(0o700)
 (_home627 / ".local" / "share" / "recently-used.xbel").write_text('<?xml version="1.0"?><xbel version="1.0">' + "".join(
     f'<bookmark href="{p.as_uri()}" modified="2026-11-0{n}T10:00:00Z"/>'
     for n, p in ((9, _nas / "report.odt"), (8, _nas / "Photos" / "sea.jpg"), (7, _here / "letter.odt"), (6, _here / "gone.odt")))
     + "</xbel>")
 _pinned627 = _home627 / ".config" / "bugos" / "favorieten.json"
 _pinned627.write_text(json.dumps([str(_nas / "Photos"), str(_home627 / "NAS"), str(_here), "firefox.desktop"]))
-_silent627 = TMP / "silent.py"      # runs a program for which nothing on that drive answers, also not through a link
-_silent627.write_text(f"""import builtins, io, os, runpy, sys, threading
-readlink = os.readlink
+# Runs a program for which nothing on that drive answers, also not through a link. A signal does not end the wait, as on a FUSE drive;
+# it ends when the drive is gone.
+_silent627, _drive_gone627 = TMP / "silent.py", TMP / "drive-gone"
+_silent627.write_text(f"""import builtins, ctypes, io, os, runpy, sys, time
+readlink, exists = os.readlink, os.path.exists
 def silent(real, follows):
     def ask(path, *a, **k):
         where = "" if isinstance(path, int) else os.fspath(path)
@@ -576,7 +580,10 @@ def silent(real, follows):
         except OSError:
             pass
         if where.startswith({str(_nas)!r}):
-            threading.Event().wait()
+            ctypes.CDLL(None).signal(14, ctypes.c_void_p(1))
+            while not exists({str(_drive_gone627)!r}):
+                time.sleep(0.1)
+            raise OSError
         return real(path, *a, **k)
     return ask
 for name in ("lstat", "readlink", "stat", "access", "listdir", "scandir", "open"):
@@ -590,7 +597,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 def _start627(*through: str, do: tuple = ()) -> dict | None:
     """What is in Start; None without an answer."""
     env = dict(os.environ, HOME=str(_home627), PATH=f"{NEP}:{PAD}", XDG_DATA_DIRS=f"{TMP / 'sys-share'}:{_home627 / 'share'}",
-               LC_ALL="nl_NL.UTF-8", BUGOS_ACCOUNTS_ICONEN=str(TMP / "no-icons"), PYTHONIOENCODING="utf-8:strict",
+               LC_ALL="nl_NL.UTF-8", BUGOS_ACCOUNTS_ICONEN=str(TMP / "no-icons"), PYTHONIOENCODING="utf-8:strict", XDG_RUNTIME_DIR=str(_home627 / "run"),
                **{f"XDG_{x}_HOME": str(_home627 / y) for x, y in (("DATA", ".local/share"), ("CONFIG", ".config"), ("CACHE", ".cache"))})
     try:
         out = subprocess.run([sys.executable, *through, str(SCRIPT), *do], capture_output=True, text=True, timeout=20, env=env, check=True)
@@ -603,6 +610,16 @@ def _start627(*through: str, do: tuple = ()) -> dict | None:
             "photo": Path(data["gebruiker"]["foto"]).name, **({"said": data["kop"]} if "kop" in data else {})}
 
 
+def _waiting627() -> list[str]:
+    """The processes of Start that are still there."""
+    found = []
+    for p in Path("/proc").glob("[0-9]*"):
+        with contextlib.suppress(OSError):
+            if f"\0HOME={_home627}\0".encode() in b"\0" + (p / "environ").read_bytes():
+                found.append(p.name)
+    return found
+
+
 _letter627, _app627 = ("letter.odt", "Documenten", "application-vnd.oasis.opendocument.text"), "application-x-executable"
 _seen627 = _start627()
 klopt(_seen627 == {"recent": [("report.odt", str(_nas), _letter627[2]), ("sea.jpg", str(_nas / "Photos"), "image-jpeg"), _letter627],
@@ -613,11 +630,23 @@ klopt(_seen627 == {"recent": [("report.odt", str(_nas), _letter627[2]), ("sea.jp
 _rest627 = {"recent": [_letter627], "pinned": ["Documenten", "Firefox"], "photo": "",
             "apps": {"Here": ["icon.png"], "Icon there": [_app627] * 2}}
 shutil.rmtree(_home627 / ".cache")
+_first627 = []
 for _time627 in ("the first time", "with the list of apps from the last time"):
     _now627 = _start627(str(_silent627))
     klopt(_now627 == _rest627, f"B627: a drive that does not answer, {_time627}: Start has the rest ({_now627})")
+    _first627 = _first627 or _waiting627()
 _now627 = _start627(str(_silent627), do=("--vastzetten", str(_nas / "report.odt")))
 klopt(_now627 == _rest627 | {"said": "Vastmaken aan Start lukte niet"}, f"B627: pinning a file on it says that it did not work ({_now627})")
+_until627 = time.monotonic() + 8
+while len(_now627 := _waiting627()) > len(_first627) and time.monotonic() < _until627:
+    time.sleep(0.1)
+klopt(0 < len(_now627) <= len(_first627), "B627: a look that waits for good is there once, not once more each time Start opens "
+      f"(after once {len(_first627)}, after three times {len(_now627)})")
+_drive_gone627.write_text("")
+_until627 = time.monotonic() + 8
+while _waiting627() and time.monotonic() < _until627:
+    time.sleep(0.1)
+klopt(not _waiting627(), f"B627: and it ends with the drive ({_waiting627()})")
 _now627 = _start627()
 klopt(_now627 == _seen627, f"B627: when the drive answers again, everything is back ({_now627})")
 
