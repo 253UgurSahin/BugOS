@@ -4389,6 +4389,9 @@ class Winkel(Venster):
             self.meld(t("{} moet even wachten: er wordt al een app van buiten Flathub bijgewerkt. Probeer het zo "
                         "nog eens.", "{} has to wait: an app from outside Flathub is being updated already. "
                         "Please try again in a moment.").format(naam), "fout", app_id)
+        elif uitkomst == "open":
+            self.meld(t("{} is nog open. Sluit de app helemaal af en probeer het dan nog eens.",
+                        "{} is still open. Quit it completely and then try again.").format(naam), "fout", app_id)
         else:
             self.meld(t("{} installeren lukte niet. Heb je internet? Probeer het nog eens.",
                         "Installing {} failed. Are you online? Please try again.").format(naam), "fout", app_id)

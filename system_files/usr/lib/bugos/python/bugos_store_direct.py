@@ -110,7 +110,7 @@ CATEGORIES = {"gamen": "Game;", "ai": "Utility;", "programmeren": "Development;"
 class DirectError(Exception):
     """code: 'unresolved' (the source cannot be found or read: show the download page), 'network' (no connection),
     'checksum', 'signature', 'space', 'format' (the download is not what we expect), 'cancelled', 'invalid' (a bad
-    id or catalogue entry), 'busy' (another install of direct apps runs)."""
+    id or catalogue entry), 'busy' (another install of direct apps runs), 'open' (the app runs now, see is_open)."""
 
     def __init__(self, code: str, detail: str = ""):
         super().__init__(f"{code}: {detail}" if detail else code)
@@ -1601,6 +1601,21 @@ def installed_state(app_id: str) -> dict | None:
     return state if isinstance(state, dict) and state.get("id") == app_id else None
 
 
+def is_open(app_id: str) -> bool:
+    """Does this app run now, from files that an update replaces? A process has its program from the app's root folder, or
+    was started with a script from there. (A .jar and an AppImage are one file, which a running program keeps open.)"""
+    folder = app_dir(app_id) / "root"
+    starts = (f"{folder}/", f"{os.path.realpath(folder)}/")
+    for p in Path("/proc").glob("[0-9]*"):
+        words = []
+        with contextlib.suppress(OSError):   # it just ended, or it is someone else's
+            words = os.fsdecode((p / "cmdline").read_bytes()).split("\0")
+            words.append(os.readlink(p / "exe"))
+        if any(x.startswith(starts) for x in words):
+            return True
+    return False
+
+
 def installed_ids() -> set[str]:
     if not data_dir().is_dir():
         return set()
@@ -1616,12 +1631,18 @@ def install(app: dict, progress=None, resolved: dict | None = None) -> dict:
     d = app["direct"]
     fmt = d["format"]
 
+    def not_while_open() -> None:
+        # Its program reads its files as it goes (a new window, a helper): replacing them breaks the open app (B042).
+        if is_open(app_id):
+            raise DirectError("open", f"{app_id} is open now, so it is not updated")
+
     def stap(p: float, n: int) -> None:
         if progress is not None:
             progress(max(0, min(100, int(p))), n, 3)
 
     with _lock():
         _leftovers()
+        not_while_open()
         stap(0, 1)
         info = resolved or resolve(app)
         stage = data_dir() / f".stage-{app_id}-{os.getpid()}"
@@ -1696,6 +1717,7 @@ def install(app: dict, progress=None, resolved: dict | None = None) -> dict:
                      "desktop": str(desktop_path(app_id))}
             (stage / "state.json").write_text(json.dumps(state, indent=1), encoding="utf-8")
             invoer = desktop_entry(app, exec_line, icoon, wmclass, categorieen)
+            not_while_open()   # again: it can have been opened during the download
             with _no_interrupt():
                 oud = None
                 if final.exists() or final.is_symlink():
@@ -2156,7 +2178,7 @@ def main(args: list[str]) -> int:
                 print(f"updated {a['id']} to {info.get('version') or 'the newest version'}", flush=True)
             except DirectError as e:
                 print(f"{a['id']}: {e}", file=sys.stderr, flush=True)
-                fout += e.code not in ("unresolved", "busy")
+                fout += e.code not in ("unresolved", "busy", "open")   # those: the next time again
         return 1 if fout else 0
     if len(args) != 2:
         print(main.__doc__, file=sys.stderr)

@@ -947,6 +947,45 @@ check(_p.returncode == 0 and d.installed_state("org.test.JarApp")["version"] == 
       and "org.test.ImgApp" in d.installed_ids() and "updated org.test.JarApp" in _p.stdout,
       f"program: update-all (the daily update) installs a newer version; a maker whose download is gone is skipped "
       f"({_p.returncode}, {_p.stdout.strip()!r})")
+# ---- An update while the app is open (B042): the running app lost its files, or found those of the new version. It keeps
+# them now, and the update comes the next time. (Not for a .jar or an AppImage: a running program keeps that one file.)
+OPEN_APP = {"id": "org.test.OpenApp", "naam": "Open App", "cat": ["ai"], "nl": "Test.", "en": "Test.",
+            "direct": {"vendor": "Open Vendor", "page": f"{BASE}/page", "format": "deb",
+                       "resolver": {"type": "url", "url": f"{BASE}/downloads/openapp.deb"}}}
+(TMP / "open-app.json").write_text(json.dumps({"categorieen": [], "apps": [OPEN_APP]}), encoding="utf-8")
+_open_root = DIRECT_DIR / "org.test.OpenApp/root/opt/OpenApp"
+
+
+def open_cli(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(CLI + list(args), env={**os.environ, "BUGOS_STORE_CATALOG": str(TMP / "open-app.json")},
+                          capture_output=True, text=True, timeout=120)
+
+
+def publish_open(version: str) -> None:
+    ROUTES["/downloads/openapp.deb"] = (200, {"ETag": f'"{version}"'}, deb_bytes(version, payload=[
+        ("./opt/OpenApp/openapp", "f", Path(shutil.which("cat")).read_bytes(), 0o755),
+        ("./opt/OpenApp/helper.sh", "f", b"read -r _\n", 0o755), ("./opt/OpenApp/version", "f", version.encode(), 0o644),
+        ("./usr/share/applications/openapp.desktop", "f",
+         DESKTOP.replace(b"/usr/bin/testapp", b"/opt/OpenApp/openapp"), 0o644)]))
+
+
+publish_open("1")
+check(d.parse_result(open_cli("install", "org.test.OpenApp").stdout)[0] == "ok", "open app: version 1 is installed")
+publish_open("2")
+for what, args, program in (("the program itself", ["cat"], str(_open_root / "openapp")),
+                            ("a script of it", ["bash", str(_open_root / "helper.sh")], None)):
+    with subprocess.Popen(args, executable=program, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as _running:
+        _daily, _store = open_cli("update-all"), open_cli("install", "org.test.OpenApp")
+        _files = (_open_root / "version").read_text()
+        _running.stdin.close()
+    check(_files == "1" and _daily.returncode == 0 and "org.test.OpenApp: open" in _daily.stderr
+          and d.parse_result(_store.stdout)[0] == "open",
+          f"open app ({what} runs): it keeps its files, for the daily update and for Update in the Store "
+          f"(version {_files}, {_daily.stderr.strip()[-60:]!r}, {_store.stdout.strip()[-60:]!r})")
+_daily = open_cli("update-all")
+check("updated org.test.OpenApp" in _daily.stdout and (_open_root / "version").read_text() == "2",
+      f"open app: closed again, the next update installs the new version ({_daily.stdout.strip()!r})")
+d.uninstall("org.test.OpenApp")
 d.uninstall("org.test.JarApp")
 d.uninstall("org.test.ImgApp")
 if GPG:
@@ -1056,6 +1095,11 @@ wait(lambda: not w.queue_busy())
 check(d.installed_state("org.test.JarApp")["version"] == "951" and "has been updated" in w.melding.tekst.text()
       and card(w, "org.test.JarApp").knop.text() == "Open",
       f"Store: Update installs the new version ({w.melding.tekst.text()!r})")
+# An update of an app that is open (B042): what to do, and it can be tried again.
+_item = winkel.QueueItem(next(a for a in w.cat["apps"] if a["id"] == "org.test.JarApp"), "install", [], "Jar App")
+w.klaar_direct(_item, 1, "PROGRESS 0 1 3\nERROR open org.test.JarApp is open", False)
+check(_item.state == "failed" and "Jar App is still open. Quit it" in _item.message and "online" not in _item.message,
+      f"Store: Update while the app is open says to close it first ({_item.message!r})")
 # The page of a direct app.
 w.toon_pick(next(a for a in w.cat["apps"] if a["id"] == "org.test.JarApp"))
 _pg = w.pagina

@@ -440,7 +440,8 @@ Remove, in the download queue) with the line "Downloaded from <vendor> (not from
   `InRelease` and the .deb against `Packages`. rpm-md: `repomd.xml.asc` with `gpgv`, then `primary.xml`, then
   the .rpm.
 - **Updates.** When the Store opens (and every day through `bugos-update-doosjes.service`, and "Update now") the
-  source is resolved again; a different version, sha256 or ETag means "Update".
+  source is resolved again; a different version, sha256 or ETag means "Update". An app that is open is left alone
+  (its program reads its files as it goes) and gets the new version the next time it is closed.
 - **Fail soft.** When the source cannot be read (gone, changed, not https, no internet) the card says "Download
   page" and the Store opens the maker's page. Nothing is ever installed half or faked.
 
