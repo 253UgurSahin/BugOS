@@ -305,13 +305,14 @@ klopt(u[:2] == (False, "anders"), "school/werk: een wachtwoord met een regeleind
 # het hulpje zelf: één keer het wachtwoord, nooit opnieuw (dan stopt NetworkManager, en vraagt KDE niets)
 import bugos_wifi_agent as wa  # noqa: E402
 
-klopt(wa.antwoord("802-1x", 1, " a\tb ", False) == {"802-1x": {"password": " a\tb "}},
+klopt(wa.antwoord("802-1x", " a\tb ", False) == {"802-1x": {"password": " a\tb "}},
       "hulpje: geeft het wachtwoord precies zoals getypt (ook spaties en tabs) (N5)")
-klopt(wa.antwoord("802-1x", 1 | wa.VRAAG_OPNIEUW, "pw", False) is None, "hulpje: vraagt NetworkManager het opnieuw: stop")
-klopt(wa.antwoord("802-1x", 1, "pw", True) is None, "hulpje: maar één keer per poging (geen tweede poging op je account)")
-klopt(wa.antwoord("802-1x", 1, "", False) is None, "hulpje: geen wachtwoord: stop (BugOS vraagt het zelf)")
-klopt(wa.antwoord("vpn", 1, "pw", False) is None, "hulpje: alleen wifi en 802.1X")
-klopt(wa.antwoord("802-11-wireless-security", 1, "pw", False) == {"802-11-wireless-security": {"psk": "pw"}},
+klopt(wa.antwoord("802-1x", "pw", False) == {"802-1x": {"password": "pw"}},
+      "helper: 'the last one was wrong' (REQUEST_NEW) is about the saved password as long as the typed one was not given")
+klopt(wa.antwoord("802-1x", "pw", True) is None, "hulpje: maar één keer per poging (geen tweede poging op je account)")
+klopt(wa.antwoord("802-1x", "", False) is None, "hulpje: geen wachtwoord: stop (BugOS vraagt het zelf)")
+klopt(wa.antwoord("vpn", "pw", False) is None, "hulpje: alleen wifi en 802.1X")
+klopt(wa.antwoord("802-11-wireless-security", "pw", False) == {"802-11-wireless-security": {"psk": "pw"}},
       "hulpje: kan ook een gewoon wifi-wachtwoord geven")
 _bron_agent = (PY / "bugos_wifi_agent.py").read_text(encoding="utf-8")
 klopt("RequestDefault" not in _bron_agent and "UserCanceled" in _bron_agent and "sys.stdin.read()" in _bron_agent
@@ -331,7 +332,8 @@ SECURITY = "802-11-wireless-security"
 
 class FakeNM:
     def __init__(self, *networks, saved=(), administrator=True):
-        """networks: {ssid, psk, sec: wpa2 | wpa3 | wep | open, strength, dead}; saved: {ssid, psk, permissions, ...}."""
+        """networks: {ssid, psk, sec: wpa2 | wpa3 | wep | eap | open, strength, dead}; saved: {ssid, psk, eap,
+        permissions, ...}. eap: of a school or work, with a user name; psk is the password then."""
         self.networks, self.administrator = networks, administrator
         self.profiles, self.n = {}, 0
         self.sent, self.kde, self.calls = [], [], []      # passwords that went out, KDE's windows, D-Bus calls
@@ -341,8 +343,9 @@ class FakeNM:
                                           "type": "802-11-wireless", "permissions": one.get("permissions", []),
                                           "timestamp": one.get("timestamp", 1)},
                            "802-11-wireless": {"ssid": one["ssid"].encode(), **one.get("wifi", {})}},
-                          **({SECURITY: {"key-mgmt": "wpa-psk", "psk": one["psk"], **one.get("security", {})}}
-                             if "psk" in one else {})))["worked"] = True
+                          **({SECURITY: {"key-mgmt": "wpa-eap"}, "802-1x": {"password": one["psk"]}} if one.get("eap")
+                             else {SECURITY: {"key-mgmt": "wpa-psk", "psk": one["psk"], **one.get("security", {})}}
+                             if "psk" in one else {})))["worked"] = one.get("worked", True)
 
     def error(self, name, text):
         e = sys.modules["dbus"].DBusException(text) if "dbus" in sys.modules else RuntimeError(text)
@@ -358,8 +361,15 @@ class FakeNM:
         self.profiles[path] = {"path": path, "settings": settings, "worked": False}
         return self.profiles[path]
 
+    def secret(self, settings) -> tuple[dict, str]:
+        """(the part of a profile with its password, the name of the password in it)"""
+        if "802-1x" in settings:
+            return settings["802-1x"], "password"
+        group = settings.get(SECURITY, {})
+        return group, "wep-key0" if group.get("key-mgmt") == "none" else "psk"
+
     def saved(self) -> dict:
-        return {p["settings"]["connection"]["uuid"]: p["settings"].get(SECURITY, {}).get("psk", "")
+        return {p["settings"]["connection"]["uuid"]: self.secret(p["settings"])[0].get(self.secret(p["settings"])[1], "")
                 for p in self.profiles.values()}
 
     def may(self, settings) -> bool:
@@ -370,14 +380,17 @@ class FakeNM:
         return max((n for n in self.networks if n["ssid"].encode() == ssid), key=lambda n: n.get("strength", 50),
                    default=None)
 
+    def public(self, profile) -> dict:
+        return {g: {k: v for k, v in d.items() if k not in ("psk", "password", "wep-key0")}
+                for g, d in profile["settings"].items()}
+
     # ---- connecting
     def ask(self, profile, new: bool) -> str:
         """The password from the program that started the network, or KDE's window ('' = nobody has one)."""
-        public = {g: {k: v for k, v in d.items() if k not in ("psk", "password", "wep-key0")}
-                  for g, d in profile["settings"].items()}
+        group, key = "802-1x" if "802-1x" in profile["settings"] else SECURITY, self.secret(profile["settings"])[1]
         try:
-            answer = self.agent.GetSecrets(public, profile["path"], SECURITY, ["psk"], 0x5 | (0x2 if new else 0))
-            return answer.get(SECURITY, {}).get("psk", "")
+            answer = self.agent.GetSecrets(self.public(profile), profile["path"], group, [key], 0x5 | (0x2 if new else 0))
+            return answer.get(group, {}).get(key, "")
         except Exception as e:  # noqa: BLE001
             if not str(getattr(e, "_dbus_error_name", "")).endswith("UserCanceled"):
                 self.kde.append(profile["settings"]["connection"]["id"])
@@ -386,17 +399,17 @@ class FakeNM:
     def connect(self, profile, say) -> None:
         """One activation, start to end; say(state, reason, device reason) as the signals say it."""
         network = self.network(profile["settings"]["802-11-wireless"]["ssid"])
-        security = profile["settings"].setdefault(SECURITY, {}) if network.get("sec", "wpa2") != "open" else {}
-        password = security.get("psk", security.get("wep-key0", ""))
+        security, key = self.secret(profile["settings"]) if network.get("sec", "wpa2") != "open" else ({}, "psk")
+        password = security.get(key, "")
         for attempt in range(4):
             if not password and network.get("sec", "wpa2") != "open":
                 password = self.ask(profile, False)
                 if not password:
                     return say(4, 9, 7)
+                if self.may(profile["settings"]):   # kept at once, before it is known to be right
+                    security[key] = password
             self.sent.append(password)
             if network.get("sec", "wpa2") == "open" or password == network["psk"]:
-                if self.may(profile["settings"]) and password:
-                    security["wep-key0" if network.get("sec") == "wep" else "psk"] = password
                 if network.get("dead"):   # no address (DHCP)
                     return say(4, 5, 5)
                 profile["worked"] = True
@@ -409,7 +422,7 @@ class FakeNM:
             if not password:
                 return say(4, 9, 7)
             if self.may(profile["settings"]):
-                security["psk"] = password
+                security[key] = password
         return say(4, 9, 7)
 
     # ---- D-Bus, for bugos_wifi_agent
@@ -434,7 +447,7 @@ class FakeNM:
                 tree["/Devices/1"][NMI + ".Device.Wireless"]["AccessPoints"] += [] if n.get("hidden") else [f"/AP/{i}"]
                 tree[f"/AP/{i}"] = {NMI + ".AccessPoint": {
                     "Ssid": n["ssid"].encode(), "Strength": n.get("strength", 50), "Flags": 0 if sec == "open" else 1,
-                    "WpaFlags": 0, "RsnFlags": {"wpa2": 0x188, "wpa3": 0x488}.get(sec, 0)}}
+                    "WpaFlags": 0, "RsnFlags": {"wpa2": 0x188, "wpa3": 0x488, "eap": 0x288}.get(sec, 0)}}
             return tree
         if method == "GetPermissions":
             return {NMI + ".settings.modify.own": "yes",
@@ -462,20 +475,21 @@ class FakeNM:
         if method == "Get":
             return ["/Devices/1"] if args[1] == "Devices" else 1
         profile = self.profiles.get(path)
+        if profile is None:   # to register the agent, to stop the connection
+            return None
         if method in ("GetSecrets", "ClearSecrets", "Update2", "Delete") and not self.may(profile["settings"]):
             raise self.error(NMI + ".Settings.PermissionDenied", "Insufficient privileges")
         if method == "GetSettings":
-            return {g: {k: v for k, v in d.items() if k not in ("psk", "wep-key0")} for g, d in profile["settings"].items()}
+            return self.public(profile)
+        group, key = self.secret(profile["settings"])
         if method == "GetSecrets":
-            return {args[0]: {k: v for k, v in profile["settings"].get(args[0], {}).items() if k in ("psk", "wep-key0")}}
+            return {args[0]: {key: group[key]} if key in group else {}}
         if method == "ClearSecrets":
-            for key in ("psk", "wep-key0"):
-                profile["settings"].get(SECURITY, {}).pop(key, None)
-        if method == "Update2":
-            old = profile["settings"].get(SECURITY, {}).get("psk")
-            profile["settings"] = {k: dict(v) for k, v in args[0].items()}
-            if old and SECURITY in args[0]:
-                profile["settings"][SECURITY].setdefault("psk", old)
+            group.pop(key, None)
+        if method == "Update2":   # without a password in it the old one stays
+            old, profile["settings"] = group.get(key), {k: dict(v) for k, v in args[0].items()}
+            if old:
+                self.secret(profile["settings"])[0].setdefault(key, old)
         if method == "Delete":
             del self.profiles[path]
         return None
@@ -632,6 +646,24 @@ klopt(on(nm, bi.verbind, "Old", "12345")[1][0] and nm.sent == ["12345"], "an old
 klopt(FakeNM(_cafe).helper("--new", "Gone", password="x")["apparaat_reden"] == 53
       and FakeNM(_cafe).helper("--new", "Cafe")["zonder"],
       "a new network that is not in sight, or whose password is not given: said without trying")
+
+# B330: at school or at work NetworkManager takes the password it has, and that was the one with the typing error (or
+# the one of before the school changed it). Each wrong one counts at the school, and can lock the account.
+_school = {"ssid": "eduroam", "psk": "right-password", "sec": "eap"}
+nm = FakeNM(_school, saved=[{"ssid": "eduroam", "psk": "", "eap": True, "permissions": _own, "worked": False}],
+            administrator=False)
+_tries = [on(nm, bi.verbind_zakelijk, "u-eduroam", w)[1][0] for w in ("right-passwrod", "right-password")]
+klopt(_tries == [False, True] and nm.sent == ["right-passwrod", "right-password"] and nm.saved() == {"u-eduroam": "right-password"},
+      f"B330: after a typing error the right password is used, and each typed one goes out once ({_tries}, {nm.sent})")
+nm = FakeNM(_school, saved=[{"ssid": "eduroam", "psk": "old-password", "eap": True, "permissions": _own}],
+            administrator=False)
+_known = on(nm, bi.verbind_zakelijk, "u-eduroam", "")[1]
+_sent, nm.sent = nm.sent, []
+_typed = on(nm, bi.verbind_zakelijk, "u-eduroam", "right-password")[1]
+klopt(_known[:2] == (False, "inloggen") and _sent == ["old-password"] and _typed[0] and nm.sent == ["right-password"]
+      and not nm.kde,
+      f"B330: the school changed the password: the typed one is used, the old one does not go out again ({_known}, "
+      f"{_typed}, {nm.sent})")
 
 # W5: het certificaatbestand van de ICT-afdeling
 _ca = TMP / "Downloads" / "ca.crt"

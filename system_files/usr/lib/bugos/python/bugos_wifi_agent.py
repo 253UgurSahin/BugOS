@@ -5,8 +5,12 @@ stdin daar achter (het wachtwoord kwam zo in de gebruikersnaam, die onversleutel
 antwoord heeft, vraagt NetworkManager het volgende 'agent': dat is KDE (plasma-nm), met zijn eigen wachtwoordvenster.
 
 Dit hulpje registreert zich als agent op dezelfde D-Bus-verbinding die de verbinding start. NetworkManager vraagt dan
-eerst ons. We geven het wachtwoord één keer. Vraagt NetworkManager het opnieuw (REQUEST_NEW: het wachtwoord klopte
-niet), dan zeggen we 'UserCanceled': dan stopt NetworkManager, zonder een tweede poging en zonder KDE-venster.
+eerst ons. We geven het getypte wachtwoord één keer. Vraagt NetworkManager daarna weer, dan klopte het niet en zeggen we
+'UserCanceled': dan stopt NetworkManager, zonder een tweede poging en zonder KDE-venster.
+
+NetworkManager uses the password it has saved, without asking. So a typed one clears the saved one first (B330: the
+right password after a typing error was never used). Does the question still say 'the last one was wrong' (REQUEST_NEW)
+while the typed one was not given yet, then that is about the saved one.
 
     python3 -I bugos_wifi_agent.py <uuid> [<seconden>]      (het wachtwoord op stdin, precies zoals getypt; leeg = geen)
     python3 -I bugos_wifi_agent.py --new <name> [<seconds>]     (join a Wi-Fi network that is not saved yet)
@@ -45,10 +49,10 @@ NOT_FOUND = 53                                    # NM_DEVICE_STATE_REASON_SSID_
 GEHEIM = {"802-1x": "password", "802-11-wireless-security": "psk"}
 
 
-def antwoord(instelling: str, vlaggen: int, wachtwoord: str, al_gegeven: bool) -> dict | None:
+def antwoord(instelling: str, wachtwoord: str, al_gegeven: bool) -> dict | None:
     """Wat geven we NetworkManager als hij om een geheim vraagt? Een dict met het geheim, of None = 'UserCanceled'
     (stop: niet nog eens proberen, en niet een ander agent laten vragen)."""
-    if vlaggen & VRAAG_OPNIEUW or al_gegeven or not wachtwoord or instelling not in GEHEIM:
+    if al_gegeven or not wachtwoord or instelling not in GEHEIM:
         return None
     return {instelling: {GEHEIM[instelling]: wachtwoord}}
 
@@ -56,8 +60,8 @@ def antwoord(instelling: str, vlaggen: int, wachtwoord: str, al_gegeven: bool) -
 def uitslag(**kw) -> dict:
     """De regel die we op stdout zetten. gelukt; staat/reden: van de actieve verbinding (NMActiveConnectionState,
     ...StateReason); apparaat_reden: NMDeviceStateReason als het apparaat mislukte; gevraagd: zo vaak vroeg NM een
-    geheim; opnieuw: NM vroeg het opnieuw (het wachtwoord klopte niet); zonder: NM vroeg het, maar we hadden er geen;
-    te_laat: onze eigen tijd was op; fout/melding: een D-Bus-fout (naam en tekst) bij het starten."""
+    geheim; opnieuw: the password was refused (the typed one, or without one the saved one); zonder: NM vroeg het, maar
+    we hadden er geen; te_laat: onze eigen tijd was op; fout/melding: een D-Bus-fout (naam en tekst) bij het starten."""
     u = {"gelukt": False, "staat": 0, "reden": 0, "apparaat_reden": 0, "gevraagd": 0, "opnieuw": False,
          "zonder": False, "te_laat": False, "fout": "", "melding": "", "bewaard": False}
     u.update(kw)
@@ -147,11 +151,11 @@ def main(argv: list[str]) -> int:
             if str(verbinding.get("connection", {}).get("uuid", "")) != uuid:
                 raise GeenGeheimen("Niet onze verbinding")   # iets anders: dan mag een ander agent het vragen
             stand["gevraagd"] += 1
-            if int(vlaggen) & VRAAG_OPNIEUW:
+            if int(vlaggen) & VRAAG_OPNIEUW and (toestand["gegeven"] or not wachtwoord):
                 stand["opnieuw"] = True
             if not wachtwoord:
                 stand["zonder"] = True
-            geheim = antwoord(str(instelling), int(vlaggen), wachtwoord, toestand["gegeven"])
+            geheim = antwoord(str(instelling), wachtwoord, toestand["gegeven"])
             if geheim is None:
                 raise Geannuleerd("BugOS vraagt het zelf")
             toestand["gegeven"] = True
@@ -258,6 +262,11 @@ def main(argv: list[str]) -> int:
         else:
             instellingen = bus.get_object(NM, "/org/freedesktop/NetworkManager/Settings")
             toestand["pad"] = str(instellingen.GetConnectionByUuid(uuid, dbus_interface=NM + ".Settings"))
+            if wachtwoord:
+                try:
+                    bus.get_object(NM, toestand["pad"]).ClearSecrets(dbus_interface=NM + ".Settings.Connection")
+                except dbus.DBusException:
+                    pass   # then the saved one goes first, and NetworkManager asks for ours after it
             bus.get_object(NM, "/org/freedesktop/NetworkManager").ActivateConnection(
                 dbus.ObjectPath(toestand["pad"]), dbus.ObjectPath("/"), dbus.ObjectPath("/"), dbus_interface=NM,
                 reply_handler=gestart, error_handler=mislukt)
