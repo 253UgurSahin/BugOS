@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import bugos_config as _c
+from bugos_desktop import schrijf_veilig
 
 
 def _thuis_config() -> Path:
@@ -239,9 +240,17 @@ def opstart_apps(taal: str = "nl") -> list[OpstartApp]:
     return sorted(uit, key=lambda a: a.naam.lower())
 
 
+def _key(line: str) -> str:
+    """The key of a line in a .desktop file. Spaces around the = are allowed ("Hidden = true")."""
+    return line.partition("=")[0].strip()
+
+
 def zet_opstart(app_id: str, aan: bool) -> bool:
     """Zet een opstart-app aan of uit. Uit: Hidden=true in je eigen opstartmap (het systeembestand blijft zoals het
-    is). Aan: dat weer weg."""
+    is). Aan: dat weer weg.
+
+    The entry can be a link, to the app's own launcher in Start or to a file of the system. It becomes a file of its
+    own (schrijf_veilig puts a new file in its place): the switch never writes through the link."""
     if _c.VOORBEELD:
         for a in _c._VB.get("opstart", []):
             if a["id"] == app_id:
@@ -254,7 +263,7 @@ def zet_opstart(app_id: str, aan: bool) -> bool:
     try:
         if eigen.is_file():
             regels = eigen.read_text(encoding="utf-8", errors="replace").splitlines()
-            regels = [r for r in regels if not r.strip().startswith(("Hidden=", "X-GNOME-Autostart-enabled="))]
+            regels = [r for r in regels if _key(r) not in ("Hidden", "X-GNOME-Autostart-enabled")]
             if aan:
                 inhoud = [r for r in regels if r.strip() and not r.strip().startswith("#")]
                 if systeem is not None and inhoud == ["[Desktop Entry]"]:
@@ -266,13 +275,13 @@ def zet_opstart(app_id: str, aan: bool) -> bool:
                     regels.insert(0, "[Desktop Entry]")
                     plek = 1
                 regels.insert(plek, "Hidden=true")
-            eigen.write_text("\n".join(regels) + "\n", encoding="utf-8")
+            schrijf_veilig(eigen, "\n".join(regels) + "\n")
             return True
         if systeem is None:
             return False
         if not aan:
             eigen.parent.mkdir(parents=True, exist_ok=True)
-            eigen.write_text("[Desktop Entry]\nHidden=true\n", encoding="utf-8")
+            schrijf_veilig(eigen, "[Desktop Entry]\nHidden=true\n")
         return True
     except OSError:
         return False
@@ -295,8 +304,8 @@ def voeg_opstart_toe(app_id: str) -> bool:
     try:
         doel.parent.mkdir(parents=True, exist_ok=True)
         regels = [r for r in bron.read_text(encoding="utf-8", errors="replace").splitlines()
-                  if not r.startswith(("Hidden=", "NoDisplay=", "X-GNOME-Autostart-enabled=", "DBusActivatable="))]
-        doel.write_text("\n".join(regels) + "\n", encoding="utf-8")
+                  if _key(r) not in ("Hidden", "NoDisplay", "X-GNOME-Autostart-enabled", "DBusActivatable")]
+        schrijf_veilig(doel, "\n".join(regels) + "\n")
         return True
     except OSError:
         return False

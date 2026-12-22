@@ -146,6 +146,35 @@ klopt(bm.voeg_opstart_toe("firefox.desktop") and "Exec=firefox" in (THUIS / ".co
       "App toevoegen: een kopie in je eigen opstartmap")
 klopt(not bm.voeg_opstart_toe("bestaatniet.desktop") and not bm.voeg_opstart_toe("../x.desktop"),
       "toevoegen van iets wat er niet is: niets")
+# B278: the switch only touches the entry in the startup folder.
+startup = THUIS / ".config/autostart"
+own_apps = THUIS / ".local/share/applications"
+own_apps.mkdir(parents=True, exist_ok=True)
+desktop(own_apps / "mail.desktop", "Mail")
+(startup / "mail.desktop").symlink_to(own_apps / "mail.desktop")
+before = (own_apps / "mail.desktop").read_text()
+off = bm.zet_opstart("mail.desktop", False) and not next(a for a in bm.opstart_apps("nl") if a.id == "mail.desktop").aan
+klopt(off and (own_apps / "mail.desktop").read_text() == before and ("mail.desktop", "Mail NL") in bm.startmenu_apps("nl"),
+      "B278 startup entry that is a link to the app's own launcher: off, and the app stays in Start")
+klopt(bm.zet_opstart("mail.desktop", True) and next(a for a in bm.opstart_apps("nl") if a.id == "mail.desktop").aan
+      and "Exec=mail" in (startup / "mail.desktop").read_text() and (own_apps / "mail.desktop").read_text() == before,
+      "B278 and on again")
+own_writer, bm.Path.write_text = bm.Path.write_text, lambda self, text, **k: (self.touch(), open(self, "w").close(), None)[2] \
+    or (_ for _ in ()).throw(OSError(28, "No space left on device"))
+try:
+    full = [bm.zet_opstart("mail.desktop", False), bm.voeg_opstart_toe("firefox.desktop")]
+finally:
+    bm.Path.write_text = own_writer
+klopt(full == [False, False] and "Exec=mail" in (startup / "mail.desktop").read_text()
+      and "Exec=firefox" in (startup / "firefox.desktop").read_text() and not list(startup.glob(".*")),
+      f"B278 full disk: it says so, and every startup entry keeps its command ({full}, "
+      f"{(startup / 'mail.desktop').stat().st_size} bytes)")
+(startup / "mail.desktop").write_text("[Desktop Entry]\nType=Application\nName=Mail\nExec=mail\nHidden = true\n")
+klopt(not next(a for a in bm.opstart_apps("nl") if a.id == "mail.desktop").aan and bm.zet_opstart("mail.desktop", True)
+      and next(a for a in bm.opstart_apps("nl") if a.id == "mail.desktop").aan,
+      "B278 'Hidden = true' with spaces: on means on")
+(startup / "mail.desktop").unlink()
+(own_apps / "mail.desktop").unlink()
 sm = bm.startmenu_apps("nl")
 klopt(("firefox.desktop", "Firefox NL") in sm and not any(i == "org.kde.baloo.desktop" for i, _ in sm),
       "de keuzelijst: apps uit het startmenu (Nederlandse naam), geen verborgen hulpjes")
