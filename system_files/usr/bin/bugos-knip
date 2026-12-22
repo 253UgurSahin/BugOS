@@ -355,7 +355,21 @@ def afstand_tot_lijn(p: QPointF, punten: list[QPointF]) -> float:
 
 # ===================================================================================================== de schermlaag
 
-class Balk(QFrame):
+class FrozenBar(QFrame):
+    """A bar on the frozen screen. Enter presses the button you reached with Tab; any other key goes on to the frozen
+    screen (Knipper.key), and so does Enter after a mouse click."""
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        focus = self.focusWidget()
+        enter = e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        by_keyboard = self.window().testAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange)
+        if enter and by_keyboard and isinstance(focus, QPushButton) and self.isAncestorOf(focus):
+            focus.click()
+            return
+        super().keyPressEvent(e)       # ignored: on to the Laag
+
+
+class Balk(FrozenBar):
     """De zwevende balk bovenaan: hoe je knipt, en sluiten. Met een korte uitleg eronder."""
 
     def __init__(self, knipper: "Knipper", ouder: QWidget):
@@ -416,8 +430,8 @@ class Balk(QFrame):
             k.setChecked(m == modus)
         self.uitleg.setText({"rechthoek": t("Sleep om een stuk te kiezen  ·  Esc om te stoppen",
                                             "Drag to choose a part  ·  Esc to stop"),
-                             "scherm": t("Klik op een scherm  ·  Esc om te stoppen",
-                                         "Click a screen  ·  Esc to stop")}.get(modus, ""))
+                             "scherm": t("Klik op een scherm of druk op Enter  ·  Esc om te stoppen",
+                                         "Click a screen or press Enter  ·  Esc to stop")}.get(modus, ""))
         self.uitleg.adjustSize()
         self.plaats()
 
@@ -432,13 +446,13 @@ class Balk(QFrame):
 
 
 
-class SnipToolbar(QFrame):
+class SnipToolbar(FrozenBar):
     """The toolbar next to the selection on the frozen screen (like Lightshot): the editor's drawing tools and colours,
     undo and redo, and what to do with the snip: edit it in the full editor, save it somewhere, stop, or copy it.
 
     It sits outside the selection (toolbar_position: under it on the right, else above, beside, and only for a whole
-    screen inside it). Tab reaches every button and Enter presses the one Tab reached; a mouse click
-    leaves the keys with the frozen screen, where Enter copies."""
+    screen inside it). Tab reaches every button and Enter presses the one Tab reached; the buttons take the focus by Tab
+    only, so a mouse click leaves the keys with the frozen screen, where Enter copies."""
 
     def __init__(self, knipper: "Knipper", parent: QWidget):
         super().__init__(parent)
@@ -512,17 +526,6 @@ class SnipToolbar(QFrame):
             k.setChecked(kp.gereedschap in kp.kleuren and k.property("kleur") == kp.kleuren[kp.gereedschap])
         self.knop_ongedaan.setEnabled(bool(kp.terug))
         self.knop_opnieuw.setEnabled(bool(kp.vooruit))
-
-    def keyPressEvent(self, e) -> None:  # noqa: N802
-        """Enter presses the button you reached with Tab; any other key goes on to the frozen screen (where Enter
-        finishes). The buttons take focus by Tab only, so a mouse click never leaves Enter on a button."""
-        focus = self.focusWidget()
-        enter = e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
-        by_keyboard = self.window().testAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange)
-        if enter and by_keyboard and isinstance(focus, QPushButton) and self.isAncestorOf(focus):
-            focus.click()
-            return
-        super().keyPressEvent(e)       # ignored: on to the Laag (Knipper.key)
 
 
 class Laag(QWidget):
@@ -651,8 +654,7 @@ class Laag(QWidget):
 
     # ---------------------------------------------------------------- muis en toetsen
     def enterEvent(self, e) -> None:  # noqa: N802
-        self.zweeft = True
-        self.update()
+        self.knipper.point_at(self)
         super().enterEvent(e)
 
     def leaveEvent(self, e) -> None:  # noqa: N802
@@ -700,10 +702,9 @@ class Laag(QWidget):
             laag.update()
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
-        if not self.zweeft:
-            self.zweeft = True
-            self.update()
         kp = self.knipper
+        if not self.zweeft:
+            kp.point_at(self)
         pos = e.position()
         if self.drag is None or not e.buttons() & Qt.MouseButton.LeftButton:
             self.setCursor(kp.cursor_at(self, pos))
@@ -839,13 +840,15 @@ class Knipper(StrokeModel):
         if QApplication.activeWindow() not in self.lagen:
             for laag in self.lagen:
                 laag.hide()     # open behind another window (Alt+Tab): KWin only lets a new window come to the front
-        for laag in self.lagen:
+        # The keys belong to the screen with the selection, or with the bar. That one opens last: KWin gives them to the
+        # newest window.
+        front = self.sel_laag or next((laag for laag in self.lagen if laag.balk is not None), None)
+        for laag in sorted(self.lagen, key=lambda laag: laag is front):
             laag.showFullScreen()
-        for laag in self.lagen:
-            if laag is self.sel_laag or (self.sel_laag is None and laag.balk is not None):
-                laag.activateWindow()
-                laag.raise_()
-                laag.setFocus()
+        if front in self.lagen:
+            front.activateWindow()
+            front.raise_()
+            front.setFocus()
 
     def balk(self) -> Balk | None:
         return next((laag.balk for laag in self.lagen if laag.balk is not None), None)
@@ -860,6 +863,17 @@ class Knipper(StrokeModel):
             b.zet_modus(modus)
         for laag in self.lagen:
             laag.update()
+        if modus == "scherm" and b is not None:
+            # Off the button: from here Enter and the arrow keys choose (key), for who has no mouse.
+            if not any(laag.zweeft for laag in self.lagen):
+                self.point_at(b.parentWidget())
+            b.parentWidget().setFocus()
+
+    def point_at(self, laag: Laag) -> None:
+        """'One screen': this one is bright, and Enter takes it. It is under the mouse, or the arrow keys went there."""
+        for each in self.lagen:
+            each.zweeft = each is laag
+            each.update()
 
     # ---------------------------------------------------------------- the photo's pixels
     def maat_in_beeld(self, laag: Laag, r: QRectF) -> tuple[int, int]:
@@ -1011,6 +1025,18 @@ class Knipper(StrokeModel):
         k = e.key()
         if k == Qt.Key.Key_Escape:
             self.stop()
+            return True
+        if self.sel is None and self.modus == "scherm":
+            screens = sorted(self.lagen, key=lambda laag: laag.scherm.geometry().topLeft().toTuple())
+            here = next((i for i, laag in enumerate(screens) if laag.zweeft), 0)
+            if k in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self.kies_scherm(screens[here])
+            elif k in (Qt.Key.Key_Left, Qt.Key.Key_Up):
+                self.point_at(screens[here - 1])
+            elif k in (Qt.Key.Key_Right, Qt.Key.Key_Down):
+                self.point_at(screens[(here + 1) % len(screens)])
+            else:
+                return False
             return True
         if self.sel is None:
             return False

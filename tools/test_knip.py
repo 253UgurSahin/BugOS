@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import json
 import os
 import shutil
 import signal
@@ -206,6 +207,97 @@ klopt(not uitkomst and kp.sel == QRectF(kp.lagen[0].rect()) and _wb is not None 
 kp.finish()
 klopt(len(uitkomst) == 1 and uitkomst[0][0].size().toTuple() == (g.width() * 2, g.height() * 2),
       "'One screen': ... and Copy gives that whole screen")
+
+# B530: the same without a mouse, on two screens: the left one blue, the right one brown. (In a program of its own: the
+# number of screens is fixed when Qt starts.)
+TWO_SCREENS = '''
+import importlib.machinery, importlib.util, json, sys
+loader = importlib.machinery.SourceFileLoader("knip", sys.argv[1])
+knip = importlib.util.module_from_spec(importlib.util.spec_from_loader("knip", loader))
+loader.exec_module(knip)
+from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QPushButton
+app = knip.maak_app("bugos-knip", "bugos-knip", ["test"])
+COLOURS = ("#3070c0", "#804020")
+photo = QImage(1600, 800, QImage.Format.Format_RGB32)
+p = QPainter(photo)
+for i, colour in enumerate(COLOURS):
+    p.fillRect(800 * i, 0, 800, 800, QColor(colour))
+p.end()
+said, results, shown = {}, [], []
+show = knip.Laag.showFullScreen
+knip.Laag.showFullScreen = lambda layer: (shown.append(layer), show(layer))
+
+
+def frozen():
+    k = knip.Knipper(photo, lambda image, *_more: results.append(image))
+    k.toon()
+    QTest.qWait(100)
+    for layer in k.lagen:
+        app.sendEvent(layer, QEvent(QEvent.Type.Leave))     # there is no mouse at all
+    return k
+
+
+def press(*keys):
+    for key in keys:
+        QTest.keyClick(QApplication.focusWidget() or QApplication.activeWindow(), key)
+        QTest.qWait(30)
+
+
+def bright():
+    """The screens that are not dimmed (0 is the left one)."""
+    seen = [QColor(layer.grab().toImage().pixel(400, 400)).name() for layer in k.lagen]
+    return [i for i, colour in enumerate(COLOURS) if colour in seen]
+
+
+def tab_to(button):
+    for _ in range(9):
+        if not button.hasFocus():
+            press(Qt.Key.Key_Tab)
+
+
+k = frozen()
+said["the bar is on the screen that opens last"] = shown[-1] is k.balk().window()       # (KWin gives that one the keys)
+tab_to(k.balk().knoppen["scherm"])
+press(Qt.Key.Key_Space)
+said["One screen, with Tab and Space"] = [k.modus, bright()]
+for key in ("Right", "Right", "Left", "Down", "Up"):
+    press(getattr(Qt.Key, "Key_" + key))
+    said[f"{len(said)} {key}"] = bright()
+QTest.mouseMove(k.lagen[0], QPoint(300, 300))
+QTest.mouseMove(k.lagen[0], QPoint(320, 300))
+QTest.qWait(30)
+said["the mouse moves on the left one"] = bright()
+press(Qt.Key.Key_Right, Qt.Key.Key_Return)
+said["Right, Enter"] = [k.sel_laag is k.lagen[1], len(results)]
+press(Qt.Key.Key_Return)
+said["Enter"] = [[image.width(), image.height(), QColor(image.pixel(400, 400)).name()] for image in results]
+k = frozen()
+press(Qt.Key.Key_Return, Qt.Key.Key_Right)
+said["Enter without One screen"] = [k.sel is None, len(results), bright()]
+tab_to(k.balk().knoppen["scherm"])
+press(Qt.Key.Key_Return)
+said["One screen, with Tab and Enter"] = [k.modus, k.sel is None, bright()]
+tab_to(next(b for b in k.balk().findChildren(QPushButton) if b.property("rol") == "sluiten"))
+press(Qt.Key.Key_Return)
+said["the cross, with Tab and Enter"] = [k.sel is None, len(k.lagen), results[1:] == [None]]
+print(json.dumps(said))
+'''
+(TMP / "two.json").write_text(json.dumps({"screens": [
+    {"name": n, "x": x, "y": 0, "width": 800, "height": 800, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}
+    for n, x in (("left", 0), ("right", 800))]}))
+_r = subprocess.run([sys.executable, "-W", "ignore", "-c", TWO_SCREENS, str(ROOT / "system_files/usr/bin/bugos-knip")],
+                    env={**os.environ, "QT_QPA_PLATFORM": f"offscreen:configfile={TMP / 'two.json'}"},
+                    capture_output=True, text=True, timeout=60)
+_said = json.loads(_r.stdout.splitlines()[-1]) if _r.returncode == 0 and _r.stdout.strip() else {"error": _r.stderr[-600:]}
+klopt(_said == {"the bar is on the screen that opens last": True, "One screen, with Tab and Space": ["scherm", [0]],
+                "2 Right": [1], "3 Right": [0], "4 Left": [1], "5 Down": [0], "6 Up": [1],
+                "the mouse moves on the left one": [0], "Right, Enter": [True, 0], "Enter": [[800, 800, "#804020"]],
+                "Enter without One screen": [True, 1, []], "One screen, with Tab and Enter": ["scherm", True, [0]],
+                "the cross, with Tab and Enter": [True, 0, True]},
+      f"B530: 'One screen' without a mouse: the arrow keys go to the next screen, Enter takes it ({_said})")
 
 uitkomst.clear()
 kp = knip.Knipper(nep_foto(), capture)
@@ -1336,7 +1428,6 @@ def now() -> tuple:
     return photos(), sum(x.frozen() for x in alive()), len(alive())
 
 
-import json  # noqa: E402
 import time  # noqa: E402
 
 _run = TMP / "run"

@@ -382,6 +382,9 @@ as before. What changed (December 2026) is what happens after you let go of the 
   the frozen screen is back; when saving does not work too, with the reason, and a file you wanted to replace is still
   whole). **Edit** (Ctrl+E) opens the full editor at once, for those who want it. **Esc** stops: nothing saved, nothing
   copied. 'One screen' selects that screen and still lets you draw; 'Everything' finishes at once.
+- **Without a mouse:** Tab reaches the mode bar (the main screen gets the keys: it opens last) and Enter presses its
+  buttons. After 'One screen' the arrow keys go from screen to screen and Enter takes the bright one; then Tab reaches
+  the toolbar there.
 - **Then a notification, 'Screenshot'**, with the picture on the card (its `image-path` hint; the shell shows a picture
   file filling the tile), 'Edit' and 'Open folder'. Clicking the card or 'Edit' opens the editor on that file
   (`bugos-knip --bewerk PATH` does the same from the command line). Drawing there saves into that same file and copies
