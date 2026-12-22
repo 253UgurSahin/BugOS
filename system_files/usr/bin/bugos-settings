@@ -141,14 +141,18 @@ def update_klaar() -> bool | None:
 
 
 def dagen_sinds_backup() -> int | None:
-    """Calendar days since the last backup (bugos-backup writes ~/.config/bugos/backup.json); None: never."""
+    """Calendar days since the last backup, to a drive (bugos-backup writes ~/.config/bugos/backup.json) or to the cloud;
+    None: never."""
     if bi.VOORBEELD:
         return 12
+    import bugos_cloud
+    times = [bugos_cloud.last_good()]
     try:
-        tijd = int(json.loads((CONFIG / "backup.json").read_text())["tijd"])
+        times.append(int(json.loads((CONFIG / "backup.json").read_text())["tijd"]))
     except (OSError, ValueError, KeyError, TypeError):
-        return None
-    return max((datetime.date.today() - datetime.date.fromtimestamp(tijd)).days, 0)
+        pass
+    last = max((when for when in times if when), default=None)
+    return None if last is None else max((datetime.date.today() - datetime.date.fromtimestamp(last)).days, 0)
 
 
 def opslag_vrij() -> int | None:

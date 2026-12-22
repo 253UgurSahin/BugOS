@@ -725,6 +725,44 @@ _start.zet_voor_jou(False, None)
 _wacht(50)   # (the old rows go with deleteLater)
 klopt([r.titel.text() for r in _start.voor_jou.findChildren(mod.Rij)] == ["Nog geen back-up deze week"],
       "Start: never made a backup: For you asks for one")
+# B301: the last backup is the newest of the one to a drive (bugos-backup) and the one to the cloud (bugos_cloud).
+import time as _time  # noqa: E402
+
+import bugos_cloud as _cloud  # noqa: E402
+
+_was301 = (bi.VOORBEELD, mod.CONFIG, _cloud.SETTINGS)
+bi.VOORBEELD, mod.CONFIG = False, TMP / "backup-days"
+mod.CONFIG.mkdir()
+_cloud.SETTINGS = mod.CONFIG / "cloud-backup.json"
+
+
+def _tried(days: int, ok: bool) -> None:
+    """The cloud backup that ran so many days ago."""
+    _now, _cloud.time.time = _cloud.time.time, lambda: _today - days * 86400
+    try:
+        _cloud.save_result(ok, "" if ok else "Your OneDrive is full.")
+    finally:
+        _cloud.time.time = _now
+
+
+_today, _days = _time.time(), [mod.dagen_sinds_backup()]
+_tried(0, False)
+_days.append(mod.dagen_sinds_backup())
+_tried(3, True)
+_days.append(mod.dagen_sinds_backup())
+_tried(1, False)
+_days.append(mod.dagen_sinds_backup())
+(mod.CONFIG / "backup.json").write_text(json.dumps({"tijd": int(_today - 2 * 86400)}))
+_days.append(mod.dagen_sinds_backup())
+_tried(0, True)
+_days.append(mod.dagen_sinds_backup())
+klopt(_days == [None, None, 3, 3, 2, 0],
+      f"B301 Start: days since the last backup that worked, to a drive or to the cloud ({_days})")
+_cloud.SETTINGS.write_text(json.dumps({"last": {"time": _today - 4 * 86400, "ok": True}}))   # from an older BugOS
+(mod.CONFIG / "backup.json").unlink()
+_tried(0, False)
+klopt(mod.dagen_sinds_backup() == 4, f"B301 Start: also after an update of BugOS ({mod.dagen_sinds_backup()})")
+bi.VOORBEELD, mod.CONFIG, _cloud.SETTINGS = _was301
 _start.ververs()
 _wacht(800)
 _start.stats["updates"].geklikt.emit()

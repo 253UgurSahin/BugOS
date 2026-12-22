@@ -461,8 +461,18 @@ def explain(uitvoer: str, p: Provider | None = None) -> str:
 
 def save_result(ok: bool, bericht: str, missing: list[str] | None = None) -> None:
     data = read_settings()
+    good = last_good(data)
     data["last"] = {"time": int(time.time()), "ok": ok, "message": bericht, "missing": missing or []}
+    data["last_good"] = data["last"]["time"] if ok else good
     write_settings(data)
+
+
+def last_good(data: dict | None = None) -> float | None:
+    """When the last backup that worked was made (`last` is the last try); None: never. Settings > Home shows it."""
+    data = read_settings() if data is None else data
+    last = data.get("last") or {}
+    when = data.get("last_good") or (last.get("time") if last.get("ok") else None)
+    return when if isinstance(when, (int, float)) else None
 
 
 def last_text(data: dict | None = None) -> str:
