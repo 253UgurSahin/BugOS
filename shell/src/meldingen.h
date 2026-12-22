@@ -5,6 +5,10 @@
 // (standaard 6 seconden), behalve een dringende (urgency 2). 'Niet storen' (snelmenu) staat in plasmanotifyrc
 // [DoNotDisturb] Until, zoals bugos-start-data het schrijft: dan geen kaartje (behalve dringend).
 //
+// The bell (geschiedenis) keeps the last 50 with their buttons. An app stops listening after NotificationClosed: for one with
+// a button or a click action that signal comes when it leaves the bell, so its buttons keep working there. The app then waits
+// (notify-send --action too), possibly for hours. For any other notification it comes when the card goes.
+//
 // Verder (zie MeldingRegels):
 //  - Wat je per app koos in Instellingen > Meldingen (plasmanotifyrc [Applications][<app>] ShowPopups=false) geldt
 //    hier ook, net als de standaarden van BugOS en KDE in /etc/xdg/plasmanotifyrc (ShowInHistory, ShowPopupsInDndMode).
@@ -110,7 +114,7 @@ public:
 
     // Het meldingencentrum: alles weg, één weg, alles gezien (de bel opent), of een knop van een oude melding.
     Q_INVOKABLE void wisGeschiedenis();
-    Q_INVOKABLE void uitGeschiedenis(uint id);
+    Q_INVOKABLE void uitGeschiedenis(uint id, uint reden = 2);
     Q_INVOKABLE void allesGelezen();
     Q_INVOKABLE void actieUitGeschiedenis(uint id, const QString &sleutel);
 
@@ -164,6 +168,8 @@ private:
 
     void weg(uint id, uint reden);
     void vervallen(uint id);   // een D-Bus-app hoort meteen dat zijn melding 'vervallen' is (geen kaartje)
+    bool waitsInCentre(uint id) const;   // the bell keeps it, with a button or a click that the app waits for
+    void leftCentre(const QVariantMap &card, uint reason);   // the app of such a notification hears that it is closed
     bool nietStoren(const QList<KdeBestand::Inhoud> &lagen) const;
     void readDoNotDisturb();   // the file changed, or the end time came
     bool quiet(const QList<KdeBestand::Inhoud> &lagen) const;   // popups wait: do not disturb, Inhibit or fullscreen
@@ -181,7 +187,7 @@ private:
     QVariantList m_geschiedenis;
     int m_ongelezen = 0;
     QHash<uint, QTimer *> m_klokken;
-    uint m_volgende = 1;
+    uint m_volgende;
 
     QHash<uint, Tegenhouder> m_tegenhouders;   // koekje -> wie
     QElapsedTimer m_klok;                      // monotonic, for Tegenhouder::sinds

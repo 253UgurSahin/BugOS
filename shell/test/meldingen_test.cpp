@@ -944,6 +944,101 @@ int main(int argc, char *argv[])
         Activation::setSource({});
     }
 
+    // A notification with a button, or with an action for a click, stays open for the app as long as the bell keeps it: a
+    // closed card or a quiet time does not end it, so a click under the bell reaches the app. Without one it ends with its card.
+    {
+        meldingen.wisGeschiedenis();
+        for (const QVariant &card : meldingen.lijst())
+            meldingen.sluit(card.toMap().value(QStringLiteral("id")).toUInt());
+        const auto heard = [&]() {   // what the app heard since the last time
+            even();
+            const QString all = luister.volgorde.join(QStringLiteral(", "));
+            luister.volgorde.clear();
+            return all;
+        };
+        heard();
+        luister.gesloten.clear();
+        const auto ended = [&](uint id, uint reason) { return luister.gesloten.count(qMakePair(id, reason)); };
+        const QStringList button{QStringLiteral("now"), QStringLiteral("Update now")};
+        const auto send = [&](const QStringList &actions, int ms) {
+            return roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Notify"),
+                        {QStringLiteral("App"), 0u, QString(), QStringLiteral("Head"), QString(), actions, QVariantMap(), ms})
+                .arguments().value(0).toUInt();
+        };
+
+        const uint crossed = send(button, 0);
+        meldingen.sluit(crossed);
+        QString first = heard();
+        meldingen.actieUitGeschiedenis(crossed, QStringLiteral("now"));
+        QString then = heard();
+        klopt(first.isEmpty() && then == QStringLiteral("action %1 now, closed %1").arg(crossed),
+              QStringLiteral("under the bell: the button of a card that was closed still works (heard first: '%1', after the click: '%2')")
+                  .arg(first, then));
+
+        const uint expired = send({QStringLiteral("default"), QStringLiteral("Open")}, 50);
+        wacht([&]() { return kaartje(meldingen, expired).isEmpty(); });
+        first = heard();
+        meldingen.actieUitGeschiedenis(expired, QStringLiteral("default"));
+        then = heard();
+        klopt(first.isEmpty() && then == QStringLiteral("action %1 default, closed %1").arg(expired),
+              QStringLiteral("under the bell: a click on a notification whose time was over still works (heard first: '%1', after the click: '%2')")
+                  .arg(first, then));
+
+        meldingen.setFullscreen(true);
+        const uint quiet = send(button, -1);
+        const bool noCard = kaartje(meldingen, quiet).isEmpty() && !kaartje(meldingen, quiet, true).isEmpty();
+        first = heard();
+        meldingen.wisGeschiedenis();
+        then = heard();
+        meldingen.setFullscreen(false);
+        klopt(noCard && first.isEmpty() && then == QStringLiteral("closed %1").arg(quiet) && ended(quiet, 2) == 1,
+              QStringLiteral("no card (a game): the app waits, until 'Clear all' (heard first: '%1', after that: '%2')").arg(first, then));
+
+        const uint removed = send(button, 0);
+        meldingen.uitGeschiedenis(removed);
+        first = heard();   // its card is still on the screen
+        meldingen.sluit(removed);
+        then = heard();
+        const uint removedLater = send(button, 0);
+        meldingen.sluit(removedLater);
+        meldingen.uitGeschiedenis(removedLater);
+        klopt(first.isEmpty() && then == QStringLiteral("closed %1").arg(removed) && heard() == QStringLiteral("closed %1").arg(removedLater)
+                  && ended(removedLater, 2) == 1,
+              QStringLiteral("removed under the bell and off the screen, in either order: closed, once (%1, %2)").arg(first, then));
+
+        const uint withdrawn = send(button, 0);
+        meldingen.sluit(withdrawn);
+        heard();
+        roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("CloseNotification"), {withdrawn});
+        then = heard();
+        klopt(then == QStringLiteral("closed %1").arg(withdrawn) && ended(withdrawn, 3) == 1 && kaartje(meldingen, withdrawn, true).isEmpty(),
+              QStringLiteral("the app withdraws a notification that is only under the bell: closed, once (%1)").arg(then));
+
+        const uint oldest = send(button, 0);
+        meldingen.sluit(oldest);
+        for (int i = 0; i < 50; ++i)
+            send({}, 1);
+        heard();
+        klopt(kaartje(meldingen, oldest, true).isEmpty() && ended(oldest, 1) == 1 && luister.gesloten.count(qMakePair(oldest, 2u)) == 0,
+              "the bell is full and the oldest one goes: closed (expired), once");
+
+        const uint plain = send({}, 0);
+        meldingen.sluit(plain);
+        then = heard();
+        klopt(then == QStringLiteral("closed %1").arg(plain) && !kaartje(meldingen, plain, true).isEmpty(),
+              QStringLiteral("a notification without a button: closed with its card, as before (%1)").arg(then));
+        meldingen.wisGeschiedenis();
+        klopt(heard().isEmpty(), "and not a second time when it leaves the bell");
+
+        // An app can wait for hours now. After a restart of the shell its number must not come back for another notification.
+        Meldingen::Kaart k;
+        k.kop = QStringLiteral("x");
+        Meldingen before, after;
+        const qint64 one = before.plaats(k, 0, Meldingen::Bron::Schil), other = after.plaats(k, 0, Meldingen::Bron::Schil);
+        klopt(qAbs(one - other) > 100 && one > 0 && other > 0 && one < (1LL << 31) && other < (1LL << 31),
+              QStringLiteral("a shell that starts again uses other numbers (%1, %2)").arg(one).arg(other));
+    }
+
     // Icons from an absolute path that an app gives (a notification's app_icon or image-path, a tray icon's IconName,
     // a menu's icon-name) are loaded on the GUI thread. A pipe as the icon made the shell wait for a writer forever:
     // taskbar, Start and notifications froze. Only a regular file of a sane size is read.

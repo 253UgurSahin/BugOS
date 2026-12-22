@@ -666,11 +666,12 @@ _lifetime = knip.lifetime()
 klopt(not _quits and _lifetime.cap.isActive() and knip.ACTIEF["notices"].pending == {41: _file},
       f"the process stays while its notification can be clicked (at most an hour) "
       f"({_quits}, {_lifetime.cap.isActive()}, {knip.ACTIEF['notices'].pending})")
-# A card that expired stays in the notification centre of the BugOS shell, where a click still reaches us.
-_notifier.closed.emit(41, 1)
-klopt(41 in knip.ACTIEF["notices"].pending, "an expired notification (reason 1) can still be clicked: it stays pending")
+# Its card leaves the screen after six seconds and stays in the notification centre of the BugOS shell, where a click still
+# reaches us. The shell says 'closed' (NotificationClosed) only when it leaves the centre.
+_notifier.closed.emit(99, 1)
 _notifier.action_invoked.emit(99, "default")
-klopt(not editors(), "a click on another program's card does nothing here")
+klopt(not editors() and 41 in knip.ACTIEF["notices"].pending,
+      "another program's card is closed or clicked: nothing happens here, and ours can still be clicked")
 _notifier.action_invoked.emit(41, "default")
 wacht(50)
 _bw = editors()
@@ -785,9 +786,12 @@ _lt.clipboard = FakeClipboard(False)
 knip.ACTIEF["notices"].show(_file)
 _lt.check()
 klopt(not _quits and _lt.cap.isActive(), "lifetime: its notification can still be clicked: it stays")
-_notifier.closed.emit(7, 3)
-klopt(_quits == [True] and not knip.ACTIEF["notices"].pending,
-      "lifetime: the notification closed by the service (reason 3): it stops")
+for _reason in (1, 2, 3):        # pushed out of the notification centre, removed there, closed by a program
+    _quits.clear()
+    knip.ACTIEF["notices"].show(_file)
+    _notifier.closed.emit(7, _reason)
+    klopt(_quits == [True] and not knip.ACTIEF["notices"].pending,
+          f"lifetime: its notification is closed (reason {_reason}): nothing left to click, it stops")
 _quits.clear()
 knip.ACTIEF["notices"].show(_file)
 _open = knip.Bewerker()

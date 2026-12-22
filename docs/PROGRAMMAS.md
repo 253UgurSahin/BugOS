@@ -385,12 +385,12 @@ as before. What changed (December 2026) is what happens after you let go of the 
   (`bugos-knip --bewerk PATH` does the same from the command line). Drawing there saves into that same file and copies
   it again. Started from 'New' in an open editor, the new snip goes into that editor instead, as before.
 - **How long the process stays** (`Lifetime`): on Wayland the clipboard dies with the program that copied, and a click
-  on the notification only reaches a running process. The BugOS shell keeps a card that expired or was closed with
-  its cross in the notification centre, where a click still sends `ActionInvoked`; once the sender has stopped, that
-  click does nothing (the card just goes). So bugos-knip stays, invisibly, while it owns the clipboard or its card can
-  still be clicked (until it is used or closed by the service, reason 3), at most an hour after its last window
-  closed (an editor opened later from the card starts that hour again); then it closes its own cards (no dead card is
-  left behind) and stops. Without a notification service it just copies and saves, silently.
+  on the notification only reaches a running process. The BugOS shell keeps a card that left the screen in the
+  notification centre, where a click still sends `ActionInvoked`, and sends `NotificationClosed` when it leaves the
+  centre; once the sender has stopped, a click does nothing (the card just goes). So bugos-knip stays, invisibly, while
+  it owns the clipboard or its card can still be clicked (until it is used or closed), at most an hour after its last
+  window closed (an editor opened later from the card starts that hour again); then it closes its own cards (no dead
+  card is left behind) and stops. Without a notification service it just copies and saves, silently.
 - Tested: `tools/test_knip.py` (the toolbar and its place, drawing at 200 %, Esc, Done with a fake notifier, the click,
   `--bewerk`, the lifetime, and with `dbus-daemon` the real D-Bus notifier against a fake service on a private bus) and
   `tools/test_shell.py` (the picture on the card).

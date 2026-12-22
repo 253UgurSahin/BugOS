@@ -244,6 +244,8 @@ class Captures:
         self.watch_system()
         conn.signal_subscribe("org.freedesktop.Notifications", "org.freedesktop.Notifications", "ActionInvoked",
                               "/org/freedesktop/Notifications", None, Gio.DBusSignalFlags.NONE, self.note_action)
+        conn.signal_subscribe("org.freedesktop.Notifications", "org.freedesktop.Notifications", "NotificationClosed",
+                              "/org/freedesktop/Notifications", None, Gio.DBusSignalFlags.NONE, self.note_closed)
         say(f"started; settings {self.describe_settings()}; game mode {'on' if self.game_mode else 'off'}")
 
     # ------------------------------------------------------------------------------------------ helpers ---
@@ -681,8 +683,7 @@ class Captures:
                 say(f"notification: {e.message}", warning=True)
                 return
             if actions:
-                self.notes[nid] = (path, kind)
-                GLib.timeout_add_seconds(600, lambda: (self.notes.pop(nid, None), self.idle_check(), False)[2])
+                self.notes[nid] = (path, kind)   # until a click or 'closed': its buttons work under the bell too
             self.idle_check()
         self.conn.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
                        "org.freedesktop.Notifications", "Notify",
@@ -704,6 +705,10 @@ class Captures:
                            None, Gio.DBusCallFlags.NONE, 5000, None, None)
         elif key in ("default", "open") and path:
             self.spawn(["xdg-open", path])
+        self.idle_check()
+
+    def note_closed(self, _conn, _sender, _path, _iface, _signal, params) -> None:
+        self.notes.pop(params.unpack()[0], None)
         self.idle_check()
 
     @staticmethod

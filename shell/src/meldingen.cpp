@@ -16,9 +16,12 @@
 #include <QLocale>
 #include <QPointer>
 #include <QProcess>
+#include <QRandomGenerator>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QTimeZone>
+
+#include <utility>
 
 namespace {
 constexpr int STANDAARD_MS = 6000;   // zoals Plasma: een melding zonder eigen tijd blijft 6 seconden staan
@@ -64,10 +67,19 @@ int plekIn(const QVariantList &lijst, uint id)
     }
     return -1;
 }
+
+// A notification with a button, or that does something when you click it.
+bool canBeUsed(const QVariantMap &card)
+{
+    return card.value(QStringLiteral("standaard")).toBool() || !card.value(QStringLiteral("knoppen")).toList().isEmpty();
+}
 } // namespace
 
 Meldingen::Meldingen(QObject *ouder)
     : QObject(ouder)
+    // Not 1 at every start: after a restart of the shell another notification would get the number that a program still
+    // waits for.
+    , m_volgende(QRandomGenerator::global()->bounded(1u, 1u << 30))
     , m_wachter(new QDBusServiceWatcher(this))
     , m_sound(new NotificationSound(this))
     , m_settings(new QFileSystemWatcher(this))
@@ -347,7 +359,23 @@ uint Meldingen::plaats(const Kaart &k, uint vervang, Bron bron)
 
 void Meldingen::vervallen(uint id)
 {
-    QTimer::singleShot(0, this, [this, id]() { Q_EMIT NotificationClosed(id, 1); });
+    if (!waitsInCentre(id))
+        QTimer::singleShot(0, this, [this, id]() { Q_EMIT NotificationClosed(id, 1); });
+}
+
+// The app that sent it stops listening after NotificationClosed. The bell keeps the notification with its buttons, so for the
+// app it is closed when it leaves the bell (leftCentre), not when its card goes.
+bool Meldingen::waitsInCentre(uint id) const
+{
+    const int i = plekIn(m_geschiedenis, id);
+    return i >= 0 && canBeUsed(m_geschiedenis.at(i).toMap());
+}
+
+void Meldingen::leftCentre(const QVariantMap &card, uint reason)
+{
+    const uint id = card.value(QStringLiteral("id")).toUInt();
+    if (card.value(QStringLiteral("bron")).toString() == QLatin1String("fdo") && canBeUsed(card) && !inBeeld(id))
+        Q_EMIT NotificationClosed(id, reason);
 }
 
 QString Meldingen::veldVan(uint id, const QString &veld) const
@@ -382,13 +410,12 @@ void Meldingen::CloseNotification(uint id)
     if ((plekIn(m_lijst, id) >= 0 || plekIn(m_geschiedenis, id) >= 0) && bronVan(id) != Bron::Fdo)
         return;
     // De app zegt zelf dat de melding niet meer klopt: ook uit het meldingencentrum.
-    uitGeschiedenis(id);
-    weg(id, 3);
+    trekIn(id);
 }
 
 void Meldingen::trekIn(uint id)
 {
-    uitGeschiedenis(id);
+    uitGeschiedenis(id, 3);
     weg(id, 3);
 }
 
@@ -440,7 +467,7 @@ void Meldingen::weg(uint id, uint reden)
     m_lijst.removeAt(i);
     Q_EMIT lijstVeranderd();
     // Alleen notify-send-apps luisteren naar NotificationClosed; het portaal kent geen 'gesloten'.
-    if (fdo)
+    if (fdo && !waitsInCentre(id))
         Q_EMIT NotificationClosed(id, reden);
 }
 
@@ -452,26 +479,29 @@ void Meldingen::bewaarInGeschiedenis(const QVariantMap &kaartje)
         m_geschiedenis.removeAt(i);   // een vervangen melding (replaces_id): de nieuwe bovenaan
     m_geschiedenis.prepend(kaartje);
     while (m_geschiedenis.size() > MAX_GESCHIEDENIS)
-        m_geschiedenis.removeLast();
+        leftCentre(m_geschiedenis.takeLast().toMap(), 1);
     ++m_ongelezen;
     Q_EMIT geschiedenisVeranderd();
 }
 
-void Meldingen::uitGeschiedenis(uint id)
+void Meldingen::uitGeschiedenis(uint id, uint reden)
 {
     const int i = plekIn(m_geschiedenis, id);
     if (i < 0)
         return;
-    m_geschiedenis.removeAt(i);
+    const QVariantMap card = m_geschiedenis.takeAt(i).toMap();
     m_ongelezen = qMin(m_ongelezen, int(m_geschiedenis.size()));
     Q_EMIT geschiedenisVeranderd();
+    leftCentre(card, reden);
 }
 
 void Meldingen::wisGeschiedenis()
 {
-    m_geschiedenis.clear();
+    const QVariantList cards = std::exchange(m_geschiedenis, {});
     m_ongelezen = 0;
     Q_EMIT geschiedenisVeranderd();
+    for (const QVariant &card : cards)
+        leftCentre(card.toMap(), 2);
 }
 
 void Meldingen::allesGelezen()

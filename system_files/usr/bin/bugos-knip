@@ -1531,11 +1531,11 @@ class Notices:
     """The 'Screenshot' notifications of this process. Clicking one (or its 'Edit') opens the editor on its file;
     'Open folder' opens Screenshots.
 
-    In the BugOS shell a card that expired (NotificationClosed reason 1) or was closed with its cross (reason 2) stays
-    in the notification centre, and a click there still sends ActionInvoked: to this process, if it still runs; to
-    nobody once it has stopped (and the card is then removed: the click did nothing). So a card counts as clickable
-    until it was used, or the shell or another program closed it (reason 3). Lifetime keeps the process up while one
-    is, and closes them before it stops, so no card is left that does nothing."""
+    In the BugOS shell a card that left the screen stays in the notification centre, and a click there still sends
+    ActionInvoked: to this process, if it still runs; to nobody once it has stopped (and the card is then removed: the
+    click did nothing). NotificationClosed comes when it left the centre too. So a card counts as clickable until it was
+    used or closed. Lifetime keeps the process up while one is, and closes them before it stops, so no card is left that
+    does nothing."""
 
     def __init__(self, notifier, open_editor=None, open_folder=None):
         self.notifier = notifier
@@ -1577,7 +1577,7 @@ class Notices:
         lifetime().check()
 
     def on_closed(self, note_id: int, reason: int) -> None:
-        if reason == 3 and self.pending.pop(note_id, None) is not None:
+        if self.pending.pop(note_id, None) is not None:
             lifetime().check()
 
     def close_all(self) -> None:

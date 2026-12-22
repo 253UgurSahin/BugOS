@@ -3,12 +3,75 @@
 #
 # Draait één keer per dag vanzelf (bugos-updatecheck.timer).
 # Staan updates op "vanzelf"? Dan doet dit script niets.
+#
+# bugos-updatecheck question: ask whether to update now, and do it. The question waits for an answer, also under the bell,
+# and a check must not wait for that: the question is a service of its own (bugos-update-question.service), and the check of
+# the next day puts a new one in its place.
 
 # shellcheck source=system_files/usr/share/bugos/lib.sh
 . /usr/share/bugos/lib.sh
 
+QUESTION=bugos-update-question.service
+UPDATING="${XDG_RUNTIME_DIR:-/run/user/$UID}/bugos-update-now"   # there while "Update now" of the question is at work
+
+question() {
+    rm -f "$UPDATING"
+    # desktop-entry: dan blijft hij in de geschiedenis; --expire-time=0: de vraag verdwijnt niet vanzelf (U323).
+    KEUZE="$(notify-send --app-name=BugOS --icon=system-software-update --hint=string:desktop-entry:bugos-settings \
+        --expire-time=0 --wait \
+        --action=nu="$(t "Nu updaten" "Update now")" --action=later="$(t "Later" "Later")" \
+        "$(t "Er is een nieuwe BugOS" "A new BugOS is available")" \
+        "$(t "Wil je nu updaten? Je kunt gewoon doorwerken." "Do you want to update now? You can keep working.")" 2>/dev/null)"
+
+    if [ "$KEUZE" = nu ]; then
+        # From here on a check leaves this service alone (updating).
+        : 2>/dev/null >"$UPDATING"
+        # Zeggen dat het loopt: anders zie je na het wachtwoord lang niets (U494). Met een nummer (-p), zodat de uitkomst
+        # deze melding vervangt en hij bij Annuleren weer weggaat (U505).
+        BEZIG_ID="$(notify-send -p --app-name=BugOS --icon=bugos-logo --hint=string:desktop-entry:bugos-settings \
+            "$(t "Bezig met updaten…" "Updating…")" "$(t "Je kunt gewoon doorwerken. Je krijgt een melding als het klaar is." \
+            "You can keep working. You get a notification when it is done.")" 2>/dev/null)"
+        bezig_weg() {
+            [ -n "$BEZIG_ID" ] && gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
+                --method org.freedesktop.Notifications.CloseNotification "$BEZIG_ID" >/dev/null 2>&1
+            return 0   # lukt het sluiten niet, dan is dat geen fout (anders vroeg systemd het een half uur later opnieuw) (U516)
+        }
+        pkexec /usr/bin/bugos-updates nu
+        uitkomst=$?
+        if [ "$uitkomst" -eq 0 ]; then
+            # Net als 'Nu updaten' in Instellingen ook je eigen apps en je .rpm/.deb-programma's (als jezelf) (U488).
+            timeout 30m flatpak update --user --noninteractive --assumeyes >/dev/null 2>&1
+            [ -x /usr/bin/bugos-package ] && timeout 60m /usr/bin/bugos-package --bijwerken --nu >/dev/null 2>&1
+            # And the Store's direct apps (not from Flathub): a newer version from their maker.
+            [ -x /usr/bin/bugos-store-direct ] && timeout 30m /usr/bin/bugos-store-direct update-all >/dev/null 2>&1
+            bezig_weg
+            melding "$(t "Update klaar ✅" "Update done ✅")" \
+                "$(t "Start de computer opnieuw op wanneer het jou uitkomt." "Restart the computer whenever it suits you.")"
+        elif [ "$uitkomst" -eq 126 ] || [ "$uitkomst" -eq 127 ]; then
+            bezig_weg   # Annuleren bij het wachtwoord: niets gedaan, en dat is geen fout (zoals in Instellingen) (U194)
+        else
+            bezig_weg
+            fout "$(t "De update is niet gelukt. Er is niks veranderd; probeer het later opnieuw." \
+                "The update did not work. Nothing has changed; try again later.")"
+        fi
+        rm -f "$UPDATING"
+    fi
+}
+if [ "${1:-}" = question ]; then
+    question
+    exit 0
+fi
+
+updating() { [ -e "$UPDATING" ] && systemctl --user -q is-active "$QUESTION" 2>/dev/null; }
+# The question of an earlier check no longer holds.
+question_away() { updating || systemctl --user stop "$QUESTION" 2>/dev/null; }
+updating && exit 0   # nothing to ask or to tell: that service does it
+
 # --kort: altijd het ene woord (auto/hand), ook als iemand dit script in een terminal draait (A-15).
-[ "$(bugos-updates status --kort 2>/dev/null)" = hand ] || exit 0
+if [ "$(bugos-updates status --kort 2>/dev/null)" != hand ]; then
+    question_away
+    exit 0
+fi
 
 # Console mode (Steam full screen) has no desktop and no notifications, and never installs anything: check again
 # later. Exit 75: bugos-updatecheck.service tries again in half an hour (Restart=on-failure).
@@ -24,6 +87,7 @@ STATUS="$(rpm-ostree status --json 2>/dev/null)" || exit 0
 KLAAR="$(echo "$STATUS" | jq -r '(.deployments[] | select(.booted) | .timestamp) as $nu
     | .deployments[0] | (.booted == false and (.timestamp // 0) > ($nu // 0))')"
 if [ "$KLAAR" = true ]; then
+    question_away
     melding "$(t "Update staat klaar" "Update is ready")" \
         "$(t "Start de computer opnieuw op om de nieuwe versie te gebruiken." "Restart the computer to use the new version.")"
     exit 0
@@ -60,44 +124,11 @@ WIJZIGINGEN="$(printf '%s\n' "$ANTWOORD" | sed -n '2,$p')"
 [ "$WIJZIGINGEN" = "<no value>" ] && WIJZIGINGEN=""
 if [ -z "$NIEUW" ] || [ "$NIEUW" = "$NU" ]; then
     record_update_check bij "$VERSIE" "$NIEUW" ""
+    question_away
     exit 0
 fi
 record_update_check nieuw "$VERSIE" "$NIEUW" "$WIJZIGINGEN"
 
-# desktop-entry: dan blijft hij in de geschiedenis; --expire-time=0: de vraag verdwijnt niet vanzelf (U323).
-KEUZE="$(notify-send --app-name=BugOS --icon=system-software-update --hint=string:desktop-entry:bugos-settings \
-    --expire-time=0 --wait \
-    --action=nu="$(t "Nu updaten" "Update now")" --action=later="$(t "Later" "Later")" \
-    "$(t "Er is een nieuwe BugOS" "A new BugOS is available")" \
-    "$(t "Wil je nu updaten? Je kunt gewoon doorwerken." "Do you want to update now? You can keep working.")" 2>/dev/null)"
-
-if [ "$KEUZE" = nu ]; then
-    # Zeggen dat het loopt: anders zie je na het wachtwoord lang niets (U494). Met een nummer (-p), zodat de uitkomst
-    # deze melding vervangt en hij bij Annuleren weer weggaat (U505).
-    BEZIG_ID="$(notify-send -p --app-name=BugOS --icon=bugos-logo --hint=string:desktop-entry:bugos-settings \
-        "$(t "Bezig met updaten…" "Updating…")" "$(t "Je kunt gewoon doorwerken. Je krijgt een melding als het klaar is." \
-        "You can keep working. You get a notification when it is done.")" 2>/dev/null)"
-    bezig_weg() {
-        [ -n "$BEZIG_ID" ] && gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
-            --method org.freedesktop.Notifications.CloseNotification "$BEZIG_ID" >/dev/null 2>&1
-        return 0   # lukt het sluiten niet, dan is dat geen fout (anders vroeg systemd het een half uur later opnieuw) (U516)
-    }
-    pkexec /usr/bin/bugos-updates nu
-    uitkomst=$?
-    if [ "$uitkomst" -eq 0 ]; then
-        # Net als 'Nu updaten' in Instellingen ook je eigen apps en je .rpm/.deb-programma's (als jezelf) (U488).
-        timeout 30m flatpak update --user --noninteractive --assumeyes >/dev/null 2>&1
-        [ -x /usr/bin/bugos-package ] && timeout 60m /usr/bin/bugos-package --bijwerken --nu >/dev/null 2>&1
-        # And the Store's direct apps (not from Flathub): a newer version from their maker.
-        [ -x /usr/bin/bugos-store-direct ] && timeout 30m /usr/bin/bugos-store-direct update-all >/dev/null 2>&1
-        bezig_weg
-        melding "$(t "Update klaar ✅" "Update done ✅")" \
-            "$(t "Start de computer opnieuw op wanneer het jou uitkomt." "Restart the computer whenever it suits you.")"
-    elif [ "$uitkomst" -eq 126 ] || [ "$uitkomst" -eq 127 ]; then
-        bezig_weg   # Annuleren bij het wachtwoord: niets gedaan, en dat is geen fout (zoals in Instellingen) (U194)
-    else
-        bezig_weg
-        fout "$(t "De update is niet gelukt. Er is niks veranderd; probeer het later opnieuw." \
-            "The update did not work. Nothing has changed; try again later.")"
-    fi
-fi
+# (No services of a session, as in a test in a virtual machine: ask it here.)
+updating || systemctl --user restart --no-block "$QUESTION" 2>/dev/null || question
+exit 0

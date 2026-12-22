@@ -755,6 +755,8 @@ _uit05b = bi.proefmelding("Hallo", "Tekst", "Meldingen instellen")
 bi.VOORBEELD, bi.draai = _oud05
 klopt(_uit05 == "settings" and _uit05b == "" and any("--action=settings=Meldingen instellen" in c for c in _gedraaid05),
       f"B-05: klik op het tandwiel geeft 'settings', weggeveegd geeft niets ({_uit05!r}, {_uit05b!r})")
+klopt(all(c[:3] == ("setpriv", "--pdeathsig", "INT") for c in _gedraaid05),
+      "the test notification goes when Settings closes: no button under the bell that nobody hears")
 venster.ga_naar("start")
 venster.paginas["meldingen"].na_proef("settings")
 klopt(venster.huidige() == "meldingen", f"B-05: na het tandwiel staat Instellingen op Meldingen ({venster.huidige()})")

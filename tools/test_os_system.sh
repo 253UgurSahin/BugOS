@@ -305,14 +305,14 @@ klopt '[ "$(awk "{ s += \$1 } END { print s + 0 }" "$TMP/slept")" -eq 120 ]' \
     "U178: just after signing in, the check waits up to two minutes for internet ($(awk '{ s += $1 } END { print s + 0 }' "$TMP/slept") s)"
 klopt '[ "$code" -ne 0 ] && grep -q "^Restart=on-failure" "$ROOT/system_files/usr/lib/systemd/user/bugos-updatecheck.service"' \
     "U178: updatecheck zonder internet: later opnieuw proberen (code $code), niet pas morgen"
-klopt '! grep -qE "^TimeoutStartSec=[0-9]" "$ROOT/system_files/usr/lib/systemd/user/bugos-updatecheck.service"' \
-    "U187: geen tijdslimiet op de updatecheck (die zou 'Nu updaten' afbreken)"
+klopt '! grep -qE "^(TimeoutStartSec|RuntimeMaxSec)=[0-9]" "$ROOT/system_files/usr/lib/systemd/user/"bugos-update{check,-question}.service' \
+    "U187: geen tijdslimiet op de updatecheck en de vraag (die zou 'Nu updaten' afbreken)"
 # U488: 'Nu updaten' in de melding werkt ook je eigen apps en je .rpm/.deb-programma's bij (zoals in Instellingen).
 klopt 'grep -A4 "pkexec /usr/bin/bugos-updates nu" "$BIN/bugos-updatecheck" | grep -q "flatpak update --user" && grep -A6 "pkexec /usr/bin/bugos-updates nu" "$BIN/bugos-updatecheck" | grep -q "bugos-package --bijwerken"' \
     "U488: 'Nu updaten' in de melding werkt ook je eigen apps bij"
 klopt '[ "$(grep -c "bezig_weg" "$BIN/bugos-updatecheck")" -ge 4 ] && grep -q "notify-send -p" "$BIN/bugos-updatecheck"' \
     "U505: de melding 'Bezig met updaten' gaat weg bij klaar, mislukt of Annuleren"
-klopt 'grep -A6 "^    bezig_weg() {" "$BIN/bugos-updatecheck" | grep -q "return 0"' "U516: Annuleren laat de updatecheck niet als 'mislukt' eindigen (geen nieuwe vraag een half uur later)"
+klopt 'grep -A6 "^ *bezig_weg() {" "$BIN/bugos-updatecheck" | grep -q "return 0"' "U516: Annuleren laat de updatecheck niet als 'mislukt' eindigen (geen nieuwe vraag een half uur later)"
 # U192: wel internet, maar de bron is er niet: niet elk half uur opnieuw.
 nep nmcli 'echo full'
 draai bugos-updatecheck
@@ -335,19 +335,54 @@ klopt '[ "$code" -eq 75 ]' "'unknown' without a default route (only the loopback
 unset BUGOS_PROC_NET
 rm -f "$TMP/bin/sleep"
 nep nmcli 'echo full'
-# U194: Annuleren bij het wachtwoord na 'Nu updaten' is geen 'De update is niet gelukt'.
+# B337: the question waits for an answer, also under the bell, and the check of the next day must not wait for that. It is a
+# service of its own: every check that finds a new version starts it again, one that finds none stops it, and while
+# "Update now" is at work a check leaves it alone.
 nep skopeo 'echo sha256:bb'
+nep systemctl 'echo "$*" >>"'"$TMP"'/services"; case "$*" in *is-active*) [ -e "'"$TMP"'/question-runs" ];; esac'
+nep notify-send 'echo "$*" >>"'"$TMP"'/meldingen"'
+mkdir -p "$TMP/run"
+check_for_updates() { rm -f "$TMP/services" "$TMP/meldingen"; XDG_RUNTIME_DIR="$TMP/run" draai bugos-updatecheck; }
+check_for_updates
+klopt '[ "$code" -eq 0 ] && grep -qx -- "--user restart --no-block bugos-update-question.service" "$TMP/services" && [ ! -e "$TMP/meldingen" ]' \
+    "a new version: the check starts the question in its own service, and is done"
+nep notify-send 'echo "$*" >>"'"$TMP"'/meldingen"; case "$*" in *--action=nu=*) echo nu;; esac'
+nep pkexec 'touch "'"$TMP"'/question-runs"; bash "'"$TMP"'/bugos-updatecheck"; echo "$? $(grep -vc is-active "'"$TMP"'/services")" >"'"$TMP"'/meanwhile"'
+rm -f "$TMP/services" "$TMP/meldingen"
+XDG_RUNTIME_DIR="$TMP/run" draai bugos-updatecheck question
+klopt '[ "$(cat "$TMP/meanwhile")" = "0 0" ] && [ "$(grep -c "A new BugOS is available" "$TMP/meldingen")" = 1 ] && grep -q "Update done" "$TMP/meldingen"' \
+    "'Update now' is at work: a check in the meantime leaves it alone and says nothing ($(cat "$TMP/meanwhile"))"
+check_for_updates
+klopt 'grep -q -- "--user restart" "$TMP/services"' "the update is done: the next check may ask again"
+rm -f "$TMP/question-runs"
+nep skopeo 'echo sha256:aa'
+check_for_updates
+klopt '[ "$code" -eq 0 ] && grep -qx -- "--user stop bugos-update-question.service" "$TMP/services"' "nothing new any more: the question of an earlier check goes away"
+nep systemctl 'exit 1'
+nep skopeo 'echo sha256:bb'
+nep notify-send 'echo "$*" >>"'"$TMP"'/meldingen"'
+check_for_updates
+klopt '[ "$code" -eq 0 ] && grep -q -- "--action=nu=Update now .*A new BugOS is available" "$TMP/meldingen"' "without the services of a session the check asks it itself"
+nep systemctl 'exit 0'
+klopt 'grep -qx "ExecStart=/usr/bin/bugos-updatecheck question" "$ROOT/system_files/usr/lib/systemd/user/bugos-update-question.service" &&
+    grep -qx "KillSignal=SIGINT" "$ROOT/system_files/usr/lib/systemd/user/bugos-update-question.service"' \
+    "the question's service takes its notification back when it stops (notify-send, SIGINT)"
+# B337: a program that waits for a click on its notification ends with the session, not with the notification service (notify-send
+# does not notice that one going away).
+klopt '! grep -LE "^PartOf=graphical-session.target" "$ROOT/system_files/usr/lib/systemd/user/"bugos-{update-question,console-desktop,gpu-notice,download-watch}.service | grep .' \
+    "every service that can wait for a click on a notification stops when you sign out"
+# U194: Annuleren bij het wachtwoord na 'Nu updaten' is geen 'De update is niet gelukt'.
 nep notify-send 'echo nu'
 nep pkexec 'exit 126'
 nep bugos-vraag 'echo "$*" >>"'"$TMP"'/vensters-log"'
 : >"$TMP/vensters-log"
-draai bugos-updatecheck
+draai bugos-updatecheck question
 klopt '! grep -q "niet gelukt\|did not work" "$TMP/vensters-log"' "U194: Annuleren bij het wachtwoord: geen 'De update is niet gelukt'"
 # Mislukt de update echt (pkexec en bugos-updates geven 1), dan wel: een fout-venster van BugOS (rood uitroepteken,
-# knop Sluiten), en de updatecheck eindigt gewoon (geen nieuwe poging van systemd een half uur later).
+# knop Sluiten), en de vraag eindigt gewoon.
 nep pkexec 'exit 1'
 : >"$TMP/vensters-log"
-draai bugos-updatecheck
+draai bugos-updatecheck question
 klopt 'grep -q "^fout The update did not work" "$TMP/vensters-log" && [ "$code" -eq 0 ]' \
     "BugOS-vraagvenster: een mislukte update is een fout-venster ('The update did not work') ($code)"
 for p in notify-send bugos-vraag pkexec; do nep "$p" 'exit 0'; done

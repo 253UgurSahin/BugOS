@@ -1,0 +1,12 @@
+# "A new BugOS is available", with Update now and Later. bugos-updatecheck starts this when it finds a new version (only when
+# you do updates yourself). A service of its own: the question waits until you answer it, also under the bell, and the check
+# of the next day does not wait for that. It restarts this, so there is one question at a time.
+[Unit]
+Description=BugOS: ask whether to update now
+PartOf=graphical-session.target
+
+[Service]
+# No time limit: the question waits for you, and 'Update now' can take long; a limit would break off the update (U187).
+ExecStart=/usr/bin/bugos-updatecheck question
+# notify-send takes its notification back at this signal: no old question stays behind under the bell.
+KillSignal=SIGINT

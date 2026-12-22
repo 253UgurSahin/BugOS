@@ -988,13 +988,15 @@ def notify_reset() -> int:
     except OSError:
         pass
     try:
+        # It waits as long as the notification is under the bell. After a day the signal makes notify-send take it back:
+        # nobody would hear a click any more.
         answer = subprocess.run(
-            ["notify-send", "--app-name=BugOS", "--icon=preferences-system",
+            ["timeout", "--signal=INT", "24h", "notify-send", "--app-name=BugOS", "--icon=preferences-system",
              "--hint=string:desktop-entry:bugos-settings", "--wait",
              "--action=settings=" + t("Instellingen", "Settings"),
              t("Instellingen van de videokaart teruggezet", "Graphics card settings reset"),
              t("De computer is niet goed afgesloten.", "The computer did not shut down properly.")],
-            capture_output=True, text=True, timeout=24 * 3600, check=False).stdout.strip()
+            capture_output=True, text=True, check=False).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return 0
     if answer == "settings":

@@ -58,15 +58,17 @@ def state_path() -> Path:
 
 
 def notify(app: dl.DownloadApp, path: Path) -> None:
-    """The notification, with Install (and a click on it) opening the download window. Waits on a thread."""
+    """The notification, with Install (and a click on it) opening the download window. Waits on a thread, as long as
+    the notification is under the bell; after a day the signal makes notify-send take it back."""
     def wait() -> None:
         try:
             answer = subprocess.run(
-                ["notify-send", "--app-name=BugOS", "--icon=bugos-store", "--hint=string:desktop-entry:bugos-store",
+                ["timeout", "--signal=INT", "24h",
+                 "notify-send", "--app-name=BugOS", "--icon=bugos-store", "--hint=string:desktop-entry:bugos-store",
                  "--wait", "--action=install=" + t("Installeren", "Install"),
                  "--action=default=" + t("Installeren", "Install"),
                  t("{} gedownload", "{} downloaded").format(app.display), path.name],
-                capture_output=True, text=True, timeout=24 * 3600, check=False).stdout.strip()
+                capture_output=True, text=True, check=False).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             return
         if answer in ("install", "default") and path.is_file():

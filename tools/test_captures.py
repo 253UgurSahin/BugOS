@@ -412,6 +412,13 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
           and last_note()["hints"].get("desktop-entry") == bc.APP_ID and last_note()["timeout"] == 4000
           and last_note()["actions"][:2] == ["settings", "Settings"],
           f"Win+Alt+G with replay off: 'No clip saved', 'Record what happened is off.', Settings ({last_note()})")
+    spin(3.0)   # longer than its idle time
+    waited = service.poll() is None
+    conn.emit_signal(None, "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "NotificationClosed",
+                     GLib.Variant("(uu)", (last_note()["id"], 2)))
+    check(waited and wait(lambda: service.poll() is not None, 8),
+          "a notification that can be clicked keeps the service up, until it is closed (removed under the bell)")
+    service = start_service()
     settings(replay=True, when="gamemode")
     check(call("Reload") == "ok" and prop("ReplayActive") is False and not argv_lines(),
           "Reload: replay on 'In game mode' while game mode is off: nothing starts")

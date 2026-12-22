@@ -4,6 +4,8 @@
 Description=Tell that the graphics card settings were reset
 ConditionPathExists=/var/lib/bugos/gpu/reset-notice
 After=graphical-session.target plasma-plasmashell.service
+# It waits for a click on Settings, as long as the notification is under the bell.
+PartOf=graphical-session.target
 
 [Service]
 Type=simple
