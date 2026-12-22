@@ -1,0 +1,17 @@
+#!/usr/bin/python3
+"""bugos-display-revert [NAME LINE...]: put the screens back as they were when nobody keeps a new display setting.
+
+Started by the timer that Settings > Display sets before it asks 'Keep this display?', and at sign-in
+(bugos-display-revert.service) for what an earlier session left. What it does: bugos_display_revert.py.
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_display_revert  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(bugos_display_revert.main(sys.argv[1:]))

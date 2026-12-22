@@ -116,6 +116,13 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
       runs: no "BugOS is updating Windows programs" window. If something goes wrong, send `~/.cache/bugos/exe.log`
       (and `exe.log.1`)
 - [ ] Search for "Game mode" in the start menu and turn it on and off again
+- [ ] **"Keep this display?" with a second monitor** (Settings > Display):
+  - [ ] Choose another resolution for that monitor and pull its cable while the question is open. Wait until the question
+        is gone and plug the monitor in again, also into another port: within a few seconds it has its old resolution
+  - [ ] Choose another resolution and hold the power button while the question is open: after signing in the old
+        resolution is back. `journalctl -t bugos-display` says "going back: … as before" both times
+  - [ ] "Only 2" and "Duplicate" with the question open and the cable out: with the cable in again both screens
+        are on as before
 - [ ] **Gaming, on real hardware** (none of this has run on a real PC yet; see `docs/GAME_MODE.md`):
   - [ ] Settings > Display on an HDR screen: turn **HDR** on, do nothing: after 15 s "Keep this display?" turns it off
         again. Turn it on again and press Keep: it stays on, and **SDR content brightness** appears and changes the

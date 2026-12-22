@@ -17,6 +17,7 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -107,6 +108,8 @@ def ks_fake(staat: dict, log: list | None = None, tekst: str = ""):
             return 0, ""
         if cmd[1:] == ("-j",):
             return 0, json.dumps(staat)
+        if cmd[1:] == ("-o",):
+            return 0, "".join(f"Output: {o['id']} {o['name']} uuid-{o['name']}\n" for o in staat["outputs"])
         if log is not None:
             log.append(cmd[1:])
         oud = bi._VB.get("kscreen")
@@ -233,7 +236,7 @@ klopt(bi.stand_voor(_s, 1920, 1080) == "13" and bi.stand_voor(_s, 1920, 1200, 75
 
 # 22: terugzetten precies zoals in de VM getest (één opdracht, 144 ms, niets veranderd)
 _h = bi.stappen_herstel(_vm)
-klopt(_h == ["output.Virtual-1.enable", "output.Virtual-1.mode.12", "output.Virtual-1.rotation.none",
+klopt(_h == ["output.Virtual-1.enable", "output.Virtual-1.mode.1920x1200@59.885", "output.Virtual-1.rotation.none",
              "output.Virtual-1.scale.1.25", "output.Virtual-1.position.0,0", "output.Virtual-1.mirror.none",
              "output.Virtual-1.priority.100"] and all(bi.geldige_herstel(x) for x in _h), f"22: herstel-stappen voor de VM ({_h})")
 _110 = copy.deepcopy(VM_KSCREEN)
@@ -246,9 +249,10 @@ klopt("output.Virtual-1.scale.1.1" in _h110 and all(bi.geldige_herstel(x) for x 
 _opd, _e = vang(bi.vangnet_aan, _h)
 _c = _opd[0] if _opd else ()
 klopt(_e and _e.startswith("bugos-scherm-terug-") and _c[:4] == ("systemd-run", "--user", "--quiet", f"--unit={_e}")
-      and f"--on-active={bcs.EERSTE_VANGNET}" in _c and _c[_c.index("--") + 1].endswith("kscreen-doctor")
-      and list(_c[_c.index("--") + 2:]) == _h,
-      f"25: vangnet: systemd-run --user … --on-active={bcs.EERSTE_VANGNET} -- kscreen-doctor <herstel> ({_c[:6]})")
+      and f"--on-active={bcs.EERSTE_VANGNET}" in _c
+      and list(_c[_c.index("--") + 1:]) == ["/usr/libexec/bugos-display-revert", _e, *_h],
+      f"25: vangnet: systemd-run --user … --on-active={bcs.EERSTE_VANGNET} -- bugos-display-revert <naam> <herstel> ({_c[:6]})")
+klopt("--timer-property=AccuracySec=1s" in _c, f"25: the timer goes off when it says, not up to a minute later ({_c[4:9]})")
 # Het vangnet mag pas afgaan als toepassen en twee keer controleren (elk KSCREEN_TIJD) en de vraag (15 s) voorbij
 # zijn; anders zet de timer een gelukte verandering terug terwijl BugOS nog kijkt.
 klopt(bcs.EERSTE_VANGNET >= 3 * bcs.KSCREEN_TIJD + 15,
@@ -259,12 +263,16 @@ klopt(vang(bi.vangnet_aan, _h, antwoord=lambda c: (1, ""))[1] is None, "25: syst
 _opd, _ = vang(bi.vangnet_aan, _h + ["output.x.scale.0.1"])
 klopt(_ == None and _opd == [], "I2c: het vangnet zet alleen geldige herstel-stappen")  # noqa: E711
 _opd, _ok = vang(bi.vangnet_uit, "bugos-scherm-terug-1-2-3")
-klopt(_ok and _opd == [("systemctl", "--user", "stop", "bugos-scherm-terug-1-2-3.timer")], "25: vangnet uit: systemctl --user stop ….timer")
+klopt(_ok and _opd == [("systemctl", "--user", "stop", f"bugos-scherm-terug-1-2-3.{x}") for x in ("timer", "service")],
+      f"25: vangnet uit: systemctl --user stop ….timer, and ….service: it may be busy or wait for a monitor ({_opd})")
+klopt(vang(bi.vangnet_uit, "bugos-scherm-terug-1-2-3", antwoord=lambda c: (5, "") if c[-1].endswith(".service") else (0, ""))[1] is True
+      and vang(bi.vangnet_uit, "bugos-scherm-terug-1-2-3", antwoord=lambda c: (5, "") if c[-1].endswith(".timer") else (0, ""))[1] is False,
+      "25: only the timer says whether it was still there: without its timer systemd forgets the service")
 klopt(vang(bi.vangnet_uit, None)[1] is True and vang(bi.vangnet_uit, "x; rm")[0] == [], "25: geen vangnet: niets; een rare naam: niets")
 # I3: als de vraag opengaat een verse timer (eerst de nieuwe, dan de oude uit)
 _opd, _n = vang(bi.vangnet_opnieuw, "bugos-scherm-terug-1-2-3", _h, 30)
 klopt(_n and _n != "bugos-scherm-terug-1-2-3" and _opd[0][0] == "systemd-run" and "--on-active=30" in _opd[0]
-      and _opd[1] == ("systemctl", "--user", "stop", "bugos-scherm-terug-1-2-3.timer"),
+      and _opd[1][:4] == ("systemctl", "--user", "stop", "bugos-scherm-terug-1-2-3.timer"),
       "I3: de vraag gaat open: eerst een nieuwe timer (30 s), dan de oude uit")
 _opd, _n = vang(bi.vangnet_opnieuw, "bugos-scherm-terug-1-2-3", _h, 30, antwoord=lambda c: (1, ""))
 klopt(_n == "bugos-scherm-terug-1-2-3" and not any(c[0] == "systemctl" for c in _opd), "I3: lukt de nieuwe niet, dan blijft de oude")
@@ -282,9 +290,10 @@ def _mislukt_dan_herstel(cmd):
 
 
 _opd, _w = vang(bi.scherm_wijzigen, ["output.Virtual-1.mode.21"], antwoord=_mislukt_dan_herstel)
-_na = [c for c in _opd if c[1:] != ("-j",)]
+_na = [c for c in _opd if c[1:] not in (("-j",), ("-o",))]
+_h_now = [x.replace("1920x1200@59.885", "12") for x in _h]     # with the number that the resolution has now
 klopt(_w.gelukt is False and _w.terug and _w.vangnet is None and _na[0][0] == "systemd-run"
-      and _na[1] == ("kscreen-doctor", "output.Virtual-1.mode.21") and _na[2] == ("kscreen-doctor", *_h)
+      and _na[1] == ("kscreen-doctor", "output.Virtual-1.mode.21") and _na[2] == ("kscreen-doctor", *_h_now)
       and _na[3][:3] == ("systemctl", "--user", "stop"),
       f"26: mislukt: vangnet aan, de stap, terugzetten, en dan pas het vangnet uit ({[c[:2] for c in _na]})")
 _opd, _w = vang(bi.scherm_wijzigen, ["output.Virtual-1.mode.21"],
@@ -416,8 +425,9 @@ def _doctor(screens):
             return 0, ""
         if cmd[1:] == ("-j",):
             return 0, screens.json()
-        screens.apply(list(cmd[1:]))
-        return 0, ""
+        if cmd[1:] == ("-o",):
+            return 0, screens.text()
+        return 0, screens.apply(list(cmd[1:]))
     return answer
 
 
@@ -466,6 +476,248 @@ for _start in fake_kscreen.starts():
             if not _ok or _s3.order() != _before:
                 _wrong.append((_start, _first, _second, _before, _s3.order()))
 klopt(not _wrong, f"B207: put back in one call: the same screens, in the same order ({len(_wrong)} wrong: {_wrong[:1]})")
+
+
+# B269: a monitor goes away while 'Keep this display?' is open: the picture is wrong, so you pull the cable. What is connected
+# goes back at once, and the monitor that was away as soon as it is there again.
+SMALL, TWIN = (1280, 720, 60.0), (1920, 1080, 59.94)
+
+
+def _with_more(start: list[dict]) -> list[dict]:
+    return [fake_kscreen.output(o["id"], o["name"], o["priority"], x=o["pos"]["x"], more=(TWIN, SMALL)) for o in start]
+
+
+def _new_mode(screens, name: str, size: tuple) -> list[str]:
+    s = next(s for s in bi.lees_beeldschermen(screens.json()) if s.naam == name)
+    return bi.stappen_stand(name, next(m.id for m in s.standen if (m.breed, m.hoog, m.hz) == size))
+
+
+# the resolution by itself: the numbers are other resolutions as soon as a screen is gone, and 59.94 is not 60 Hz
+_s4 = fake_kscreen.Screens(_with_more(fake_kscreen.starts()[0]))
+_s4.apply(_new_mode(_s4, "DP-1", TWIN))
+_back = bi.stappen_herstel(bi.lees_beeldschermen(_s4.json()))
+_numbers = [_new_mode(_s4, "DP-1", TWIN)]
+_s4.apply(_new_mode(_s4, "DP-1", SMALL))
+_s4.unplug("eDP-1")
+_numbers.append(_new_mode(_s4, "DP-1", TWIN))
+_opd, _ok = vang(bi.pas_toe, [x for x in _back if "DP-1" in x and "eDP" not in x and "position" not in x], True, antwoord=_doctor(_s4))
+klopt("output.DP-1.mode.1920x1080@59.94" in _back and all(bi.geldige_herstel(x) for x in _back) and _numbers[0] != _numbers[1]
+      and _ok and [x[:2] for x in _s4.state().values()] == [("1920x1080@60", 59.94)],
+      f"B269: going back names the resolution itself, and 59.94 Hz does not become 60 Hz ({_back[1]}, {_numbers}, {_ok}, "
+      f"{[x[:2] for x in _s4.state().values()]})")
+
+
+def _program(command: tuple, screens, moments: list) -> list:
+    """Run the command of the safety timer: the real program, with the fake kscreen-doctor. Each time it waits for a monitor, the next
+    one of 'moments' happens. Returns the programs that it started."""
+    import bugos_display_revert as revert
+    old = revert._wait
+    revert._wait = lambda pause: (moments.pop(0)() if moments else sys.exit("it waits for ever"), pause)[1]
+    try:
+        return vang(revert.main, list(command[command.index("--") + 2:]), antwoord=_doctor(screens))[0]
+    except SystemExit:
+        return [("waits for ever",)]
+    finally:
+        revert._wait = old
+
+
+def _changes(screens) -> dict:
+    """What you can do on the Display page that asks 'Keep this display?'."""
+    lijst = bi.lees_beeldschermen(screens.json())
+    on = [s.naam for s in lijst if s.aan]
+    out = {f"{n} to 1280 x 720": _new_mode(screens, n, SMALL) for n in on}
+    out |= {f"turn {on[-1]}": bi.stappen_draai(on[-1], 2), "duplicate": bi.stappen_kopie(lijst),
+            "extend": bi.stappen_uitbreiden(lijst)}
+    return out | {f"only {n}": bi.stappen_alleen(lijst, n) for n in screens.outputs}
+
+
+_wrong, _count = [], 0
+_real_sleep, time.sleep = time.sleep, lambda seconds: None      # no second look after 1.5 s when no monitor is connected
+for _start in fake_kscreen.starts():
+    _names = [o["name"] for o in _start]
+    for _first in ("", "duplicate", "only " + _names[-1]):
+        def _begin():
+            screens = fake_kscreen.Screens(_with_more(_start))
+            if _first:
+                screens.apply(_changes(screens)[_first])
+            return screens
+        for _change in _changes(_begin()):
+            for _gone in [(n,) for n in _names] + [tuple(_names[1:]), tuple(_names)]:
+                _s4 = _begin()
+                _as_it_was = _s4.state()
+                _opd, _w = vang(bi.scherm_wijzigen, _changes(_s4)[_change], antwoord=_doctor(_s4))
+                if not _w.risico or not _w.gelukt:
+                    _wrong.append((_first, _change, "the change itself", _w))
+                    continue
+                _s4.unplug(*_gone)
+                _opd, _ok = vang(bi.scherm_terug, _w.herstel, _w.vangnet, antwoord=_doctor(_s4))
+                _here = _s4.state()
+                # What is connected goes back at once: resolution, scale and rotation. Which screens are on and where belongs
+                # to all of them together; without one of them that is as KWin has it for the others, never everything off.
+                _bad = [(u, x, _as_it_was[u]) for u, x in _here.items()
+                        if ("off",) not in (x, _as_it_was[u]) and x[:4] != _as_it_was[u][:4]]
+                _bad += [("nothing is on",)] if _here and all(x == ("off",) for x in _here.values()) else []
+                _bad += [("the page says", _ok)] if _ok != bool(_here) else []
+                # The timer that goes on: started by going back, or the first one when no monitor was left.
+                _timers = [c for c in _opd if c[0] == "systemd-run"]
+                _run = (_timers or [("systemd-run", "--", "x", "bugos-scherm-terug-1-2-3", *_w.herstel)])[-1]
+                _program(_run, _s4, [lambda n=n: _s4.plug(n) for n in _gone])
+                _bad += [(_s4.state(), _as_it_was)] if _s4.state() != _as_it_was else []
+                _count += 1
+                if _bad:
+                    _wrong.append((_start and [(o["name"], o["priority"]) for o in _start], _first, _change, _gone, _bad))
+time.sleep = _real_sleep
+klopt(not _wrong, f"B269: a change nobody keeps, while one or more monitors go away: what is connected is as it was at once, and "
+                  f"everything is as it was when they are back ({len(_wrong)} of {_count} wrong: {str(_wrong[:1])[:700]})")
+
+# On another connector it is still the same monitor (KWin's name for it stays); another monitor on that connector is left alone.
+_s4 = fake_kscreen.Screens(_with_more(fake_kscreen.starts()[0]))
+_as_it_was = _s4.state()
+_opd, _w = vang(bi.scherm_wijzigen, _new_mode(_s4, "DP-1", SMALL), antwoord=_doctor(_s4))
+_s4.unplug("DP-1")
+_opd, _ok = vang(bi.scherm_terug, _w.herstel, _w.vangnet, antwoord=_doctor(_s4))
+_run = [c for c in _opd if c[0] == "systemd-run"][-1:]
+klopt(_ok and len(_run) == 1 and "--on-active=1" in _run[0] and "done.eDP-1" in _run[0]
+      and any(c[:3] == ("systemctl", "--user", "stop") and c[3] == f"{_w.vangnet}.timer" for c in _opd),
+      f"B269: going back leaves the monitor that is away to a timer of its own, which starts at once; the first one stops ({_run})")
+_other = fake_kscreen.Screens([fake_kscreen.output(3, "DP-1", 1, x=1920, width=2560, height=1440, more=(TWIN, SMALL))])
+
+
+def _another_monitor() -> None:
+    _s4.outputs["DP-1"], _s4.uuids["DP-1"] = _other.outputs["DP-1"], "0000000f-0000-4000-8000-000000000000"
+    _s4._connected()
+
+
+def _look_at_it() -> None:
+    _seen.append(_s4.state()["0000000f-0000-4000-8000-000000000000"][0])
+    del _s4.outputs["DP-1"], _s4.uuids["DP-1"]
+    _s4._connected()
+    _s4.plug("DP-1", "HDMI-A-2")
+
+
+_seen: list = []
+_done = _program(_run[0], _s4, [_another_monitor, _look_at_it]) if _run else [("no timer",)]
+klopt(_seen == ["2560x1440@60"] and _s4.state() == _as_it_was and "HDMI-A-2" in _s4.outputs,
+      f"B269: another monitor on that connector keeps its own resolution, and the monitor itself goes back on another connector too "
+      f"({_seen}, {_s4.state()}, {_done[-1:]})")
+
+# What you change in the meantime stays: only what did not go back yet goes back. The two stand next to each other.
+for _change in ("DP-1 to 1280 x 720", "only DP-1", "duplicate"):
+    _s4 = fake_kscreen.Screens(_with_more(fake_kscreen.starts()[0]))
+    _opd, _w = vang(bi.scherm_wijzigen, _changes(_s4)[_change], antwoord=_doctor(_s4))
+    _s4.unplug("DP-1")
+    _opd, _ok = vang(bi.scherm_terug, _w.herstel, _w.vangnet, antwoord=_doctor(_s4))
+    _run = [c for c in _opd if c[0] == "systemd-run"][-1:]
+    _s4.apply(_new_mode(_s4, "eDP-1", SMALL))
+    _done = _program(_run[0], _s4, [lambda: _s4.plug("DP-1")]) if _run else []
+    _now = [(x[0], x[4] if x != ("off",) else None) for x in _s4.state().values()]
+    klopt(_now == [("1280x720@60", 0), ("1920x1080@60", 1280)],
+          f"B269: {_change}: a resolution that you choose while the other monitor is away stays ({_now})")
+
+# After a restart: with a black screen you hold the power button, and KWin already keeps the new resolution. What has to go
+# back is on the disk before the change, until somebody keeps it or it went back.
+import bugos_display_revert as revert  # noqa: E402
+
+_folder = TMP / ".local" / "state" / "bugos" / "display-revert"
+shutil.rmtree(_folder, ignore_errors=True)
+_s4 = fake_kscreen.Screens(_with_more(fake_kscreen.starts()[0]))
+_as_it_was, _on_disk = _s4.state(), []
+
+
+def _watch_folder(cmd):
+    if cmd[0] == "kscreen-doctor" and cmd[1:] not in (("-j",), ("-o",)):
+        _on_disk.append([p.name for p in _folder.glob("*")])
+    return _doctor(_s4)(cmd)
+
+
+_opd, _w = vang(bi.scherm_wijzigen, _new_mode(_s4, "DP-1", SMALL), antwoord=_watch_folder)
+_files = {p.name: p.read_text().splitlines() for p in _folder.glob("*")}
+klopt(_on_disk == [[_w.vangnet]] and _files == {_w.vangnet: _w.herstel} and any(x.startswith("monitor.DP-1.") for x in _w.herstel),
+      f"B269: what has to go back is on the disk before the change is made ({_on_disk}, {_files})")
+_s4.unplug("DP-1")       # the computer is off and starts again without that monitor
+_started = []
+_old_wait, revert._wait = revert._wait, lambda pause: (_started.append(revert.left()), _s4.plug("DP-1") if _s4.away else sys.exit(1), pause)[2]
+vang(revert.main, [], antwoord=_doctor(_s4))
+klopt(_s4.state() == _as_it_was and len(_started) == 1 and "done.eDP-1" in _started[0][0][1] and not list(_folder.glob("*")),
+      f"B269: at the next sign-in it goes back, the monitor that is away too, and then nothing is left ({_s4.state()}, {_started})")
+_opd, _w = vang(bi.scherm_wijzigen, _new_mode(_s4, "DP-1", SMALL), antwoord=_doctor(_s4))
+_new = vang(bi.vangnet_opnieuw, _w.vangnet, _w.herstel, 30)[1]
+klopt([p.name for p in _folder.glob("*")] == [_new] != [_w.vangnet], "B269: the question opens: one list, that of the new timer")
+klopt(vang(bi.vangnet_uit, _new)[1] is True and not list(_folder.glob("*")) and vang(revert.main, [])[0] == [],
+      "B269: 'Keep': nothing goes back at the next sign-in")
+klopt(vang(bi.vangnet_aan, _w.herstel, antwoord=lambda c: (1, ""))[1] is None and not list(_folder.glob("*")),
+      "B269: no timer: then only the question protects, and nothing goes back at the next sign-in either")
+_real_unlink, Path.unlink = Path.unlink, lambda self, missing_ok=False: (_ for _ in ()).throw(PermissionError(13, "no"))
+_kept = vang(bi.vangnet_uit, "bugos-scherm-terug-1-2-3")[1]
+Path.unlink = _real_unlink
+klopt(_kept is False, "B269: 'Keep', but the list cannot be removed: Settings does not say that the new display stays")
+for _name, _lines, _age in (("bugos-scherm-terug-1-1-1", _w.herstel, 31), ("bugos-scherm-terug-1-1-2", ["output.x.mode.1;reboot"], 0),
+                            ("bugos-scherm-terug-1-1-3", [], 0), (".bugos-scherm-terug-1-1-4", _w.herstel, 0)):
+    (_folder / _name).write_text("\n".join(_lines))
+    os.utime(_folder / _name, (time.time() - _age * 86400,) * 2)
+_opd, _ = vang(revert.main, [])
+klopt(_opd == [] and not list(_folder.iterdir()), f"B269: a monitor that stays away for a month, a list that BugOS did not make, an empty "
+                                                  f"one and half a file: forgotten, nothing is done ({_opd}, {list(_folder.iterdir())})")
+revert._wait = _old_wait
+_opd, _ = vang(revert.main, ["../../x", *_w.herstel])
+klopt(_opd == [], f"B269: the program only takes a name that BugOS makes ({_opd})")
+
+# Without KWin's names for the monitors the connector counts, and one line that is not there does not make a monitor 'away'.
+for _lines in ([x for x in _w.herstel if not x.startswith("monitor.")], [x for x in _w.herstel if not x.startswith("monitor.DP")]):
+    _s4 = fake_kscreen.Screens(_with_more(fake_kscreen.starts()[0]))
+    _s4.apply(_new_mode(_s4, "DP-1", SMALL))
+    _r = revert.Revert(_lines)
+    _opd, _ok = vang(_r.once, antwoord=_doctor(_s4))
+    klopt(_ok and _r.finished and _s4.state() == _as_it_was, f"B269: goes back by connector ({len(_lines)} lines, {_ok}, {_r.finished})")
+
+# KWin refuses: a few tries, and then it stops instead of trying for ever.
+_s4 = fake_kscreen.Screens(_with_more(fake_kscreen.starts()[0]))
+_tries: list = []
+revert._wait = lambda pause: (_tries.append(pause), sys.exit("for ever") if len(_tries) > 20 else None, pause)[2]
+vang(revert.main, ["bugos-scherm-terug-1-2-3", *_w.herstel], antwoord=lambda c: (0, _s4.json()) if c[1:] == ("-j",) else (0, _s4.text())
+     if c[1:] == ("-o",) else (0, "applying config failed! The driver rejected the output configuration") if c[0] == "kscreen-doctor" else (0, ""))
+revert._wait = _old_wait
+klopt(len(_tries) == revert.TRIES - 1, f"B269: KWin refuses: {revert.TRIES} tries, then it stops ({len(_tries)} pauses)")
+
+# Waiting: it looks at the connectors of the kernel, and stops waiting as soon as a monitor is connected.
+_drm = TMP / "sys" / "class" / "drm"
+for _c4, _status in (("card1-eDP-1", "connected"), ("card1-DP-1", "disconnected")):
+    (_drm / _c4).mkdir(parents=True, exist_ok=True)
+    (_drm / _c4 / "status").write_text(_status + "\n")
+_slept: list = []
+_clock = [0.0]
+_real_time = time.sleep, time.monotonic
+time.sleep, time.monotonic = lambda s: (_slept.append(s), _clock.__setitem__(0, _clock[0] + s))[0], lambda: _clock[0]
+_next = [revert._wait(2), revert._wait(4), revert._wait(revert.LAST)]
+_long = sum(_slept)
+_slept.clear()
+
+
+def _plugged_in(seconds) -> None:
+    _slept.append(seconds)
+    _clock[0] += seconds
+    if len(_slept) == 3:
+        (_drm / "card1-DP-1" / "status").write_text("connected\n")
+
+
+time.sleep = _plugged_in
+_next.append(revert._wait(revert.LAST))
+time.sleep, time.monotonic = _real_time
+shutil.rmtree(_drm)
+klopt(_next == [4, 8, revert.LAST, revert.FIRST] and _long == 2 + 4 + revert.LAST and len(_slept) == 3,
+      f"B269: it waits longer and longer ({_long} s), and looks at once when a monitor is connected ({_next}, {len(_slept)} looks)")
+
+# The program and its unit, as they are in the image.
+_program_file = ROOT / "system_files/usr/libexec/bugos-display-revert"
+_r = subprocess.run([sys.executable, str(_program_file)], env={**os.environ, "BUGOS_PYTHON": str(PY)}, capture_output=True, text=True, timeout=60)
+klopt(_program_file.stat().st_mode & 0o111 == 0o111 and revert.PROGRAM == "/usr/libexec/" + _program_file.name
+      and (_r.returncode, _r.stdout, _r.stderr) == (0, "", ""), f"B269: the program runs and stops when nothing is left ({_r})")
+_units = ROOT / "system_files/usr/lib/systemd/user"
+_unit = (_units / "bugos-display-revert.service").read_text().splitlines()
+klopt(f"ExecStart={revert.PROGRAM}" in _unit and "ConditionDirectoryNotEmpty=%S/bugos/display-revert" in _unit
+      and "PartOf=graphical-session.target" in _unit and [x for x in _unit if x.startswith("After=")] == ["After=plasma-workspace.target"]
+      and "Wants=bugos-display-revert.service" in (_units / "plasma-workspace.target.d/50-bugos-display-revert.conf").read_text().splitlines(),
+      "B269: the desktop session starts it, and only when there is something to put back")
 
 
 # =========================================================================================== energie ===

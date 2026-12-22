@@ -1,0 +1,15 @@
+# BugOS: 'Keep this display?' in Settings > Display puts everything back after 15 seconds. Did the computer go off or did
+# you sign out before that, or was a monitor away since? Then this does it at the next sign-in. Pulled in by
+# plasma-workspace.target (plasma-workspace.target.d/50-bugos-display-revert.conf), so it needs no 'enable' and does not run
+# in Console mode. It only starts when there is something to put back, and ends when that is done.
+# After=plasma-workspace.target and not graphical-session.target, which comes later: that would be an ordering cycle, and
+# then systemd leaves this one out.
+[Unit]
+Description=BugOS: put back a display setting that nobody kept
+ConditionDirectoryNotEmpty=%S/bugos/display-revert
+After=plasma-workspace.target
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/bugos-display-revert

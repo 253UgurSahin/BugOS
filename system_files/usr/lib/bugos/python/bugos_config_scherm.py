@@ -593,8 +593,9 @@ _STAP = re.compile(r"output\.(" + _NAAM + r")\.(enable|disable|primary|priority\
                    r"inverted|flipped|flipped90|flipped180|flipped270)|scale\.(?:1|1\.25|1\.5|1\.75|2)|"
                    r"position\.-?\d{1,5},-?\d{1,5}|mirror\.(?:" + _NAAM + r"))")
 # Een stap om terug te zetten wat er stond: die waarden komen uit kscreen-doctor -j zelf (een grootte van 110 % uit
-# KDE kan dus ook), maar nog steeds niets geks (I2).
-_HERSTEL = re.compile(r"output\.(" + _NAAM + r")\.(enable|disable|primary|priority\.\d{1,3}|mode\.\d{1,5}|"
+# KDE kan dus ook), maar nog steeds niets geks (I2). The resolution is written out: see _mode_numbers.
+_HERSTEL = re.compile(r"output\.(" + _NAAM + r")\.(enable|disable|primary|priority\.\d{1,3}|"
+                      r"mode\.(?:\d{1,5}|\d{2,5}x\d{2,5}@\d{1,3}(?:\.\d{1,4})?)|"
                       r"rotation\.(?:none|left|right|"
                       r"inverted|flipped|flipped90|flipped180|flipped270)|scale\.(\d(?:\.\d{1,4})?)|"
                       r"position\.-?\d{1,5},-?\d{1,5}|mirror\.(?:" + _NAAM + r"))")
@@ -622,6 +623,25 @@ def _ontleed(stap: str) -> tuple[str, str, str]:
         return naam, "hoofd", "ja"
     soort, _p, waarde = rest.partition(".")
     return naam, soort, waarde
+
+
+def _mode_numbers(stappen: list[str], lijst: list[Beeldscherm]) -> list[str]:
+    """The same steps with the number that a resolution has in this list ('mode.1920x1080@59.94' -> 'mode.13').
+
+    kscreen-doctor counts the resolutions of all the connected screens together, again in every call. So a number from
+    before is another resolution, or none, as soon as a screen is gone; what goes back later names the resolution itself.
+    A resolution that the screen does not have now stays written out."""
+    standen = {s.naam: s.standen for s in lijst}
+    uit = []
+    for stap in stappen:
+        naam, soort, waarde = _ontleed(stap)
+        if soort == "mode" and "@" in waarde:
+            maat, _at, hz = waarde.partition("@")
+            zelfde = [m for m in standen.get(naam, []) if f"{m.breed}x{m.hoog}" == maat and abs(m.hz - float(hz)) < 0.5]
+            if zelfde:
+                stap = f"output.{naam}.mode.{min(zelfde, key=lambda m: abs(m.hz - float(hz))).id}"
+        uit.append(stap)
+    return uit
 
 
 def _verwacht(stappen: list[str]) -> dict[tuple[str, str], str]:
@@ -709,20 +729,28 @@ def _voorbeeld_toepassen(stappen: list[str]) -> None:
             o["replicationSource"] = 0 if waarde == "none" else outputs.get(waarde, {}).get("id", 0)
 
 
-def pas_toe(stappen: list[str], herstel: bool = False) -> bool:
+def pas_toe(stappen: list[str], herstel: bool = False, nu: list[Beeldscherm] | None = None) -> bool:
     """Geef de stappen aan kscreen-doctor en kijk daarna of het echt zo staat. Eén stap die niet mag: niets doen.
-    herstel=True: stappen die terugzetten wat er stond (uit kscreen-doctor -j zelf, zie geldige_herstel)."""
+    herstel=True: stappen die terugzetten wat er stond (uit kscreen-doctor -j zelf, zie geldige_herstel); nu: the screens
+    as they are now, when you just read them."""
     if not stappen:
         return True
     toets = geldige_herstel if herstel else geldige_stap
     if not all(toets(s) for s in stappen):
         return False
+    opdracht = stappen
+    if herstel:
+        # One step that kscreen-doctor cannot do, and it does nothing at all: a resolution that is not there any more is
+        # left out, so that the rest goes back. The look afterwards sees that it is not all there.
+        opdracht = [s for s in _mode_numbers(stappen, nu if nu is not None else beeldschermen() or []) if "@" not in s]
     if _c.VOORBEELD:
-        _voorbeeld_toepassen(stappen)
+        _voorbeeld_toepassen(opdracht)
         return True
+    if not opdracht:
+        return False
     # Toepassen en controleren met dezelfde ruime tijd (KSCREEN_TIJD): een te korte controle maakte van een
     # gelukte verandering een mislukte, en dan zette BugOS je scherm terug.
-    code, uit = _c.draai("kscreen-doctor", *stappen, timeout=KSCREEN_TIJD)
+    code, uit = _c.draai("kscreen-doctor", *opdracht, timeout=KSCREEN_TIJD)
     if code != 0 or "not found" in uit.lower() or "failed" in uit.lower():
         # 'Output mode 9999x9999@60 not found.', 'applying config failed! ...' (met code 0)
         return False
@@ -730,7 +758,8 @@ def pas_toe(stappen: list[str], herstel: bool = False) -> bool:
         if poging:
             time.sleep(HERLEES_WACHT)   # KWin kan net even later klaar zijn
         code, uit = _c.draai("kscreen-doctor", "-j", timeout=KSCREEN_TIJD)
-        if code == 0 and klopt_na(stappen, lees_beeldschermen(uit)):
+        lijst = lees_beeldschermen(uit) if code == 0 else []
+        if lijst and klopt_na(_mode_numbers(stappen, lijst), lijst):
             return True
     return False
 
@@ -1021,8 +1050,9 @@ def stappen_herstel(lijst: list[Beeldscherm]) -> list[str]:
         if not s.aan:
             continue
         stappen.append(f"output.{s.naam}.enable")
-        if s.stand() is not None:
-            stappen.append(f"output.{s.naam}.mode.{s.stand_id}")
+        st = s.stand()
+        if st is not None:
+            stappen.append(f"output.{s.naam}.mode.{st.breed}x{st.hoog}@{st.hz:g}")
         if s.draai in DRAAI_NAAM:
             stappen.append(f"output.{s.naam}.rotation.{DRAAI_NAAM[s.draai]}")
         stappen.append(f"output.{s.naam}.scale.{s.schaal:g}")
@@ -1034,7 +1064,8 @@ def stappen_herstel(lijst: list[Beeldscherm]) -> list[str]:
 
 # ---------------------------------------------------------------- vangnet ---
 # Wordt het scherm zwart (de tv op de verkeerde ingang), dan zet BugOS het na 15 s vanzelf terug. En als Instellingen
-# in die tijd vastloopt of dichtgaat, doet een timer van systemd het: die loopt los van Instellingen.
+# in die tijd vastloopt of dichtgaat, doet een timer van systemd het: die loopt los van Instellingen. The timer runs
+# bugos-display-revert (bugos_display_revert), which also waits for a monitor that is away and works after a restart.
 
 # s: ruim meer dan toepassen + twee keer kijken (3 x KSCREEN_TIJD) + de vraag (15 s). Was 60 bij de oude, kortere
 # tijden; met 25 s per aanroep kon de timer anders afgaan terwijl het toepassen nog bezig was.
@@ -1046,7 +1077,8 @@ def vangnet_aan(herstel: list[str], seconden: int = EERSTE_VANGNET) -> str | Non
     """Zet een timer die over 'seconden' alles terugzet. Geeft de naam van de timer, of None (dan beschermt alleen
     de vraag in Instellingen)."""
     global _teller
-    if not herstel or not all(geldige_herstel(s) for s in herstel):
+    import bugos_display_revert as _revert
+    if not herstel or not all(_revert.valid(s) for s in herstel):
         return None
     if _c.VOORBEELD:
         return "voorbeeld"
@@ -1056,9 +1088,17 @@ def vangnet_aan(herstel: list[str], seconden: int = EERSTE_VANGNET) -> str | Non
     wayland = os.environ.get("WAYLAND_DISPLAY", "")
     if re.fullmatch(r"[A-Za-z0-9._/-]+", wayland):
         extra = [f"--setenv=WAYLAND_DISPLAY={wayland}"]
+    _revert.save(eenheid, herstel)
+    # AccuracySec: without it systemd takes up to a minute longer, and that is a minute with a black screen. PartOf: a
+    # timer of this session does not go off in the next one; what is left then is what 'save' wrote.
     code, _u = _c.draai("systemd-run", "--user", "--quiet", f"--unit={eenheid}", f"--on-active={int(seconden)}",
-                        *extra, "--", shutil.which("kscreen-doctor") or "kscreen-doctor", *herstel, timeout=10)
-    return eenheid if code == 0 else None
+                        "--timer-property=AccuracySec=1s", "--timer-property=PartOf=graphical-session.target",
+                        "--property=PartOf=graphical-session.target", *extra, "--", _revert.PROGRAM, eenheid, *herstel,
+                        timeout=10)
+    if code != 0:
+        _revert.forget(eenheid)
+        return None
+    return eenheid
 
 
 def vangnet_uit(eenheid: str | None) -> bool:
@@ -1067,7 +1107,13 @@ def vangnet_uit(eenheid: str | None) -> bool:
         return True
     if not re.fullmatch(r"bugos-scherm-terug-[0-9-]+", eenheid):
         return False
-    return _c.draai("systemctl", "--user", "stop", f"{eenheid}.timer", timeout=5)[0] == 0
+    import bugos_display_revert as _revert
+    vergeten = _revert.forget(eenheid)
+    gestopt = _c.draai("systemctl", "--user", "stop", f"{eenheid}.timer", timeout=5)[0] == 0
+    # It may be busy already, or wait for a monitor. Not in one call with the timer: the service is often gone together with
+    # its timer, and then systemctl says that it went wrong.
+    _c.draai("systemctl", "--user", "stop", f"{eenheid}.service", timeout=5)
+    return gestopt and vergeten
 
 
 def vangnet_opnieuw(eenheid: str | None, herstel: list[str], seconden: int) -> str | None:
@@ -1097,23 +1143,29 @@ def scherm_wijzigen(stappen: list[str]) -> Wijziging:
         return Wijziging(False, [], None, risico)
     stappen = list(stappen) + plekken_na(oud, stappen)
     herstel = stappen_herstel(oud)
+    if risico:
+        import bugos_display_revert as _revert
+        herstel += _revert.monitor_lines()
     vangnet = vangnet_aan(herstel) if risico else None
     if pas_toe(stappen):
         return Wijziging(True, herstel, vangnet, risico)
     # Half gelukt? Terugzetten. Alleen als dat lukte, de timer uit: anders is die de tweede kans (I2).
-    terug = pas_toe(herstel, herstel=True)
-    if terug:
-        vangnet_uit(vangnet)
-        vangnet = None
-    return Wijziging(False, herstel, vangnet, risico, terug)
+    terug = scherm_terug(herstel, vangnet)
+    return Wijziging(False, herstel, None if terug else vangnet, risico, terug)
 
 
 def scherm_terug(herstel: list[str], vangnet: str | None) -> bool:
-    """'Terugzetten' (of de 15 s zijn om). Lukt het niet, dan blijft de timer als tweede kans."""
-    ok = pas_toe(herstel, herstel=True)
-    if ok:
+    """'Terugzetten' (of de 15 s zijn om). Lukt het niet, dan blijft de timer als tweede kans. A monitor that is away by now
+    gets a timer of its own, which starts at once and waits until it is connected again."""
+    import bugos_display_revert as _revert
+    revert = _revert.Revert(herstel)
+    if not revert.once():
+        return False
+    if revert.finished:
         vangnet_uit(vangnet)
-    return ok
+    else:
+        vangnet_opnieuw(vangnet, revert.lines(), 1)
+    return True
 
 
 def nachtlicht() -> bool:
