@@ -546,9 +546,9 @@ def read_state(path: Path | None = None) -> dict:
 # ------------------------------------------------------------------------------------------------- texts ---
 
 def length_text(seconds: int) -> str:
-    """'30 seconds', '1 minute', '3 minutes'."""
+    """'1 second', '30 seconds', '1 minute', '3 minutes' (whole minutes: never more than it is)."""
     if seconds < 60:
-        return t("{n} seconden", "{n} seconds").format(n=seconds)
+        return t("1 seconde", "1 second") if seconds == 1 else t("{n} seconden", "{n} seconds").format(n=seconds)
     minutes = seconds // 60
     return t("1 minuut", "1 minute") if minutes == 1 else t("{n} minuten", "{n} minutes").format(n=minutes)
 

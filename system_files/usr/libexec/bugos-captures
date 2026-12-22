@@ -264,6 +264,8 @@ class Captures:
         # start, end, ended for lack of space). The save hook calls back later (after its thumbnail), when the
         # recorder may already be gone.
         self.last_record: tuple[str | None, float, float, bool] | None = None
+        self.clip_seconds = 0.0            # how much there was to save, the last time a clip was asked for
+        self.folders: set[Path] = set()    # where the recorders of this service write; Settings can change it meanwhile
         self.idle_timer = 0
         self.restart_timer = 0
         self.space_timer = 0
@@ -386,6 +388,7 @@ class Captures:
         self.child = Child(proc, mode, args, output, probe, self.broken)
         self.child.interactive, self.child.token_before = interactive, token
         self.child.settings, self.child.folder = self.settings, folder
+        self.folders.add(folder)
         self.take_sleep_lock()
         GLib.timeout_add(int(CHOOSER_SECONDS * 1000), self.start_timeout, self.child)
         extra = ""
@@ -961,6 +964,7 @@ class Captures:
                     "free)", warning=True)
                 self.no_clip("no-space")
                 return "no-space"
+            self.clip_seconds = child.buffered()
             child.signal(signal.SIGUSR1)
             return "saved"
         mode = bc.replay_mode(self.settings)
@@ -1096,9 +1100,9 @@ class Captures:
         return None
 
     def m_SavedFromHook(self, _invocation, path: str, kind: str, thumbnail: str) -> bool:  # noqa: N802
-        folder = bc.captures_folder(self.settings)
         file = Path(path)
-        if kind not in ("replay", "regular") or not file.is_file() or not bc.inside(file, folder):
+        if kind not in ("replay", "regular") or not file.is_file() or \
+                not any(bc.inside(file, folder) for folder in {bc.captures_folder(self.settings), *self.folders}):
             say(f"ignored a saved-file call for {path!r} ({kind})", warning=True)
             return True
         if bc.capture_key(file, kind) in self.broken:
@@ -1115,7 +1119,7 @@ class Captures:
             return True
         if kind == "replay":
             title = t("Clip bewaard", "Clip saved")
-            body = t("Laatste {d}", "Last {d}").format(d=bc.length_text(self.settings["seconds"]))
+            body = t("Laatste {d}", "Last {d}").format(d=bc.length_text(max(1, int(self.clip_seconds))))
         else:
             title = t("Opname bewaard", "Recording saved")
             body = file.name

@@ -42,6 +42,7 @@ import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = ROOT / "system_files/usr/lib/bugos/python"
@@ -517,11 +518,15 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
           and not list(folder.glob("Replay_*")),
           f"the hook renames Replay_<date>_<time>.mp4 to 'Clip <date> <time>.mp4' ({[p.name for p in folder.iterdir()]})")
     thumb = bc.thumbnail_dir() / (clips[0].stem + ".png") if clips else Path("/none")
-    check(note.get("title") == "Clip saved" and note.get("body") == "Last 30 seconds"
+    check(note.get("title") == "Clip saved" and re.fullmatch(r"Last (1 second|[2-9] seconds)", note.get("body", ""))
           and note["hints"].get("image-path") == str(thumb) and thumb.is_file() and note.get("icon") == ""
           and note["hints"].get("category") == bc.CATEGORY and note["hints"].get("urgency") == 0
           and note["actions"] == ["default", "Open", "open", "Open", "open-folder", "Show in folder"],
-          f"'Clip saved', 'Last 30 seconds', the thumbnail on the card, Open and Show in folder ({note})")
+          f"'Clip saved', with the few seconds that there were to save (not the 30 of the setting), the thumbnail on the "
+          f"card, Open and Show in folder ({note})")
+    held = importlib.machinery.SourceFileLoader("captures_service", str(DAEMON)).load_module().Child.buffered
+    check(held(SimpleNamespace(settings={"seconds": 30}, started_at=time.monotonic() - 3600)) == 30,
+          "an hour later the replay buffer holds the 30 seconds of the setting, and the message says so")
     check(saved_signals and saved_signals[-1] == (str(clips[0]) if clips else "", "replay"),
           f"the Saved signal names the clip ({saved_signals})")
     conn.emit_signal(None, "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "ActionInvoked",
@@ -573,6 +578,14 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     record_through("another setting", lambda: (settings(cursor=False), call("Reload")),
                    lambda n: len(argv_lines()) == n + 1 and prop("ReplayActive") is True)
     check(argv_lines()[-1][argv_lines()[-1].index("-cursor") + 1] == "no", "and it has the new setting then")
+    # B379: it is saved in the folder where it began, and that is said too.
+    other = tmp / "other captures"
+    record_through("another folder", lambda: (settings(folder=str(other)), call("Reload")),
+                   lambda n: len(argv_lines()) == n + 1 and prop("ReplayActive") is True)
+    check(argv_lines()[-1][argv_lines()[-1].index("-ro") + 1] == str(other), "and the replay buffer uses the new folder then")
+    settings(folder=None)
+    call("Reload")
+    wait(lambda: argv_lines()[-1][argv_lines()[-1].index("-ro") + 1] == str(folder) and prop("ReplayActive") is True)
     record_through("Record what happened off", lambda: (settings(replay=False), call("StopReplay")),
                    lambda _n: prop("ReplayActive") is False)
     settings(replay=True, cursor=True)
@@ -1170,7 +1183,8 @@ def main() -> int:  # noqa: C901, PLR0915
           and not plain.broken & {bc.capture_key(Path(raw_clip), "replay")},
           f"the recorder's lines, a plain recording that could not be finished: not saved ({got})")
 
-    check([bc.length_text(x) for x in (15, 60, 180)] == ["15 seconds", "1 minute", "3 minutes"]
+    check([bc.length_text(x) for x in (1, 15, 60, 119, 180)]
+          == ["1 second", "15 seconds", "1 minute", "1 minute", "3 minutes"]
           and bc.short_length(600) == "10 min" and bc.duration_text(252) == "4:12" and bc.duration_text(3725) == "1:02:05",
           "texts: '30 seconds', '10 min', '4:12', '1:02:05'")
     # Where the replay buffer lives: the setting, and a guard for buffers too large for the memory.
