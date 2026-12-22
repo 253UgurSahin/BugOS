@@ -817,15 +817,23 @@ class KiesVenster(QDialog):
         if self.o.naam_van_app and self.o.naam and tekst == self.o.naam:
             # The name the app suggested, untouched: a plain name in the open folder (no ~, no file://).
             return self.huidig / Path(tekst).name
+        gekozen = self.gekozen() if tekst and tekst == self._selectie_tekst else []
+        if len(gekozen) == 1:
+            return gekozen[0]   # the name of what you clicked on, untouched: that is what it is about
         if tekst.startswith("file://"):
             tekst = QUrl(tekst).toLocalFile() or tekst
         p = Path(os.path.expanduser(tekst))
         return p if p.is_absolute() else self.huidig / p
 
-    @staticmethod
-    def _namen_uit(tekst: str) -> list[str]:
-        """'"a.txt" "b c.txt"' (meer aangeklikt) -> ['a.txt', 'b c.txt']; een gewone naam blijft één naam."""
-        if tekst.startswith('"'):
+    def _in_veld(self) -> str:
+        """What the name field says. Spaces around it do not count, unless there is something with exactly that name."""
+        tekst = self.naam.text() if not self.naam_rij.isHidden() else ""
+        return tekst if tekst and os.path.lexists(self._pad_van(tekst)) else tekst.strip()
+
+    def _namen_uit(self, tekst: str) -> list[str]:
+        """'"a.txt" "b c.txt"' (meer aangeklikt) -> ['a.txt', 'b c.txt']; een gewone naam blijft één naam (ook
+        '"Best of" 2025' als dat er is)."""
+        if tekst.startswith('"') and not os.path.lexists(self._pad_van(tekst)):
             return [n for n in re.findall(r'"([^"]+)"', tekst) if n]
         return [tekst] if tekst else []
 
@@ -843,10 +851,10 @@ class KiesVenster(QDialog):
     def enter_in_naam(self) -> None:
         """Enter in het naamveld: is wat er staat een map, dan ga je erheen (ook '~/Documenten' of 'Werk'); anders
         hetzelfde als de rode knop."""
-        tekst = self.naam.text().strip()
-        if tekst and not tekst.startswith('"'):
+        tekst = self._in_veld()
+        if tekst:
             doel = self._pad_van(tekst)
-            if doel.is_dir():
+            if os.path.isdir(doel):
                 if self.ga_naar(doel):
                     self._na_typen_map()
                 return
@@ -856,11 +864,11 @@ class KiesVenster(QDialog):
         """De rode knop (of Enter in het naamveld, of dubbelklik op een bestand)."""
         if self.afgebroken:
             return
-        tekst = self.naam.text().strip() if not self.naam_rij.isHidden() else ""
+        tekst = self._in_veld()
         s = self.o.soort
-        if s in ("open", "bewaar") and tekst and not tekst.startswith('"'):
+        if s in ("open", "bewaar") and tekst:
             doel = self._pad_van(tekst)
-            if doel.is_dir():
+            if os.path.isdir(doel):
                 # Een map getypt (of de naam van een map): daarheen, nog niet klaar. Zo kies je nooit per ongeluk een
                 # map als 'bestand'.
                 if self.ga_naar(doel):
@@ -898,7 +906,9 @@ class KiesVenster(QDialog):
             self.naam.setFocus()
             self.melding.toon(t("Geef het bestand eerst een naam.", "Give the file a name first."), "let_op")
             return
-        pad = self._pad_van(tekst.strip('"'))
+        pad = self._pad_van(tekst)
+        if not os.path.lexists(pad):
+            pad = self._pad_van(tekst.strip('"'))
         if self.o.extensie:
             pad = met_extensie(pad, self.huidig_filter())
         if pad.name.strip(".") == "":
@@ -917,6 +927,10 @@ class KiesVenster(QDialog):
             self.melding.toon(t("Hier mag je niets opslaan. Kies een andere map.",
                                 "You cannot save here. Choose another folder."), "fout")
             return
+        if pad.is_dir():   # with the extension of the filter behind it, the name can be the name of a folder
+            self.melding.toon(t("'{naam}' is een map. Kies een andere naam.",
+                                "'{naam}' is a folder. Choose another name.").format(naam=pad.name), "fout")
+            return
         if pad.exists() or pad.is_symlink():
             ja = vraag_ja(self, t("Vervangen?", "Replace?"),
                           t("'{naam}' bestaat al. Wil je het vervangen? Het oude bestand gaat dan weg.",
@@ -933,7 +947,8 @@ class KiesVenster(QDialog):
 
     def _kies_map(self, tekst: str) -> None:
         if tekst:
-            mappen = [self._pad_van(n) for n in self._namen_uit(tekst)]
+            mappen = (self.gekozen() if tekst == self._selectie_tekst else []) \
+                or [self._pad_van(n) for n in self._namen_uit(tekst)]
             ontbreekt = [p for p in mappen if not p.is_dir()]
             if ontbreekt:
                 self.melding.toon(t("Die map is er niet: {naam}", "That folder does not exist: {naam}").format(

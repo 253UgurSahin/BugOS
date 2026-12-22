@@ -583,6 +583,98 @@ klopt(bk.kies_map(None, "Map zonder keuze", str(DOWN)) == str(DOWN),
 bk.vraag_tekst = echte_vraag_tekst
 
 
+# B101: what you click on is what the app gets, whatever its name looks like. It went by the name in the field, without the
+# spaces around it, so ' letter.odt' did not exist, a folder with a quote mark was split up and '~root' was /root.
+ODD = TMP / "odd"
+_files101 = (" letter.odt", "report.pdf ", "~root", '"a" b.txt', "normal.txt")
+_folders101 = ("Trip ", " Old", '"Best of" 2025', "~root dir", "~daemon", "Normal")
+(ODD / "files").mkdir(parents=True)
+for _n in _files101:
+    (ODD / "files" / _n).write_text("x")
+for _n in _folders101:
+    (ODD / "folders" / _n).mkdir(parents=True)
+
+
+def _pick101(v, name: str, how: str) -> None:
+    """Click on it, or type its name; then the button, or Enter in the name field."""
+    wacht_tot(lambda: name in namen_in_beeld(v))
+    if how == "type":
+        v.naam.setText(name)
+    else:
+        kies_tegels(v, name)
+    if how == "enter":
+        QTest.keyClick(v.naam, Qt.Key.Key_Return)
+        gezien["now in"] = v.huidig
+        v.reject()
+    else:
+        v.ja.click()
+    if v.isVisible():
+        gezien["message"] = v.melding.tekst.text()
+        v.reject()
+
+
+_got101: dict = {}
+for _n in _files101:
+    for _how in ("click", "type"):
+        tijdens(lambda v, n=_n, how=_how: _pick101(v, n, how))
+        _got101[_n, _how] = bk.kies_bestand(None, "Odd files", str(ODD / "files")) == str(ODD / "files" / _n)
+# (a name that you type with ~ in front is a place, as in Windows and in a terminal)
+klopt([k for k, v in _got101.items() if not v] == [("~root", "type")],
+      f"B101: every file can be opened, whatever its name ({[k for k, v in _got101.items() if not v]})")
+_got101 = {}
+for _n in _folders101:
+    for _how in ("click", "enter"):
+        gezien.pop("now in", None)
+        tijdens(lambda v, n=_n, how=_how: _pick101(v, n, how))
+        _uit101 = bk.kies_map(None, f"Odd folders {_n} {_how}", str(ODD / "folders"))
+        _got101[_n, _how] = str(ODD / "folders" / _n) in (_uit101, str(gezien.get("now in")))
+klopt(all(_got101.values()), f"B101: ... and every folder can be chosen, and opened with Enter "
+                             f"({[k for k, v in _got101.items() if not v]})")
+tijdens(lambda v: (wacht_tot(lambda: "Normal" in namen_in_beeld(v)), kies_tegels(v, "Trip ", '"Best of" 2025'), v.ja.click(),
+                   v.isVisible() and v.reject()))
+_vraag101 = bk._vraag(None, bk.Opdracht("map", titel="Odd, more", map_=ODD / "folders", map_vast=True, meer=True))
+klopt(_vraag101 is not None and sorted(p.name for p in _vraag101.paden) == ['"Best of" 2025', "Trip "],
+      f"B101: ... two at a time too ({_vraag101})")
+
+
+def _spaces101(v) -> None:
+    wacht_tot(lambda: "normal.txt" in namen_in_beeld(v))
+    v.naam.setText("  normal.txt ")
+    v.ja.click()
+
+
+tijdens(_spaces101)
+klopt(bk.kies_bestand(None, "Odd files", str(ODD / "files")) == str(ODD / "files" / "normal.txt"),
+      "B101: spaces that you type around a name still do not count")
+# Saving: the filter makes 'Report.png' of 'Report', and that can be a folder. The question said that 'the old file will be
+# gone', and the app got the folder.
+(ODD / "files" / "Report.png").mkdir()
+_asked101: list = []
+bk.vraag_ja = lambda *a, **k: _asked101.append(a[2]) or True
+
+
+def _save101(v) -> None:
+    v.naam.setText("Report")
+    v.ja.click()
+    gezien["folder"] = (v.isVisible(), v.melding.tekst.text() if v.melding.isVisible() else "", len(_asked101))
+    if v.isVisible():
+        v.naam.setText("Report 2")
+        v.ja.click()
+
+
+tijdens(_save101)
+_uit101 = bk.bewaar_als(None, "Odd save", str(ODD / "files"), "PNG (*.png)")
+klopt(gezien["folder"] == (True, "'Report.png' is een map. Kies een andere naam.", 0)
+      and _uit101 == str(ODD / "files" / "Report 2.png"),
+      f"B101: saving under the name of a folder: choose another name ({gezien['folder']}, {_uit101})")
+tijdens(lambda v: _pick101(v, " letter.odt", "click"))
+_uit101 = bk.bewaar_als(None, "Odd save 2", str(ODD / "files"))
+klopt(_uit101 == str(ODD / "files" / " letter.odt") and len(_asked101) == 1 and "' letter.odt'" in _asked101[0],
+      f"B101: saving over a file that you click on: that file, after the question ({_uit101!r}, {_asked101})")
+bk.vraag_ja = echte_vraag_ja
+shutil.rmtree(ODD)
+
+
 # f. Een lege map en 'niets van deze soort': een uitleg in plaats van een leeg vlak.
 def leeg(v) -> None:
     wacht_tot(lambda: v.stapel.currentWidget() is v.leeg_vlak, 3000)
