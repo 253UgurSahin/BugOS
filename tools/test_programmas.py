@@ -261,6 +261,21 @@ klopt([(a["naam"], Path(a["pad"]).read_bytes()[64:]) for a in added] == [("Paint
 for a in added:
     ai.verwijder(a["id"])
 
+# A program built for another processor, and a download that stopped half-way, cannot run here. BugOS says so before it
+# moves anything, instead of "is installed" (B043).
+arm = THUIS / "Downloads" / "Notes-1.8.10-arm64.AppImage"
+arm.write_bytes(appimage_header(0xB7) + bytes(1000))   # 0xB7: AArch64
+half = THUIS / "Downloads" / "Notes-2.0-x86_64.AppImage"
+# An ELF header with one section, and a squashfs right behind it that says it is 400 KB, in a file of 200 KB.
+header = bytearray(appimage_header())
+struct.pack_into("<Q", header, 0x28, 64)      # e_shoff
+struct.pack_into("<HH", header, 0x3A, 64, 1)  # e_shentsize, e_shnum
+half.write_bytes(bytes(header) + bytes(64) + b"hsqs" + bytes(36) + struct.pack("<Q", 400_000) + bytes(200_000))
+known = [a["id"] for a in ai.lijst()]
+klopt(ai.installeer(arm) == (False, "other-processor") and arm.is_file(), "an AppImage for ARM: refused, and it stays in Downloads")
+klopt(ai.installeer(half) == (False, "incomplete") and half.is_file(), "half a download: refused, and it stays in Downloads")
+klopt([a["id"] for a in ai.lijst()] == known, "neither of them is in the start menu")
+
 klopt(ai.installeer(elf) == (False, "geen-appimage"), "installeren van iets dat geen AppImage is: nee")
 klopt(not ai.verwijder("../../etc") and not ai.verwijder("bestaat-niet"), "verwijderen: alleen een veilige, bekende naam")
 
@@ -323,6 +338,29 @@ if echt:
 
     stap["f"] = stap_appimage
     venster_ai.venster(tweede)
+
+    # The program disappeared, or cannot start after all: Open says so instead of closing the window (B043).
+    def step_open_fails(w):
+        w.hoofd.click()
+        Path(w.geinstalleerd["pad"]).unlink()
+        w.hoofd.click()
+        klopt(w.isVisible() and (w.melding.soort, w.melding.tekst.text()) == ("fout", "Openen lukte niet."),
+              f"window: Open of an installed program that does not start says so ({w.melding.tekst.text()!r})")
+
+    shutil.copy2(bron, tweede)
+    stap["f"] = step_open_fails
+    venster_ai.venster(tweede)
+
+for file, reason in ((arm, "andere processor"), (half, "kapot of niet helemaal gedownload")):
+    def step_refused(w):
+        for button in (w.hoofd, w.tweede):   # Install, Just open
+            w.melding.zet("")
+            button.click()
+            klopt(w.isVisible() and w.geinstalleerd is None and w.melding.soort == "fout" and reason in w.melding.tekst.text(),
+                  f"window: {file.name}, {button.text()}: says what is wrong ({w.melding.tekst.text()!r})")
+
+    stap["f"] = step_refused
+    venster_ai.venster(file)
 
 LOG.unlink(missing_ok=True)
 

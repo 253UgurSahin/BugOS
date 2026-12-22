@@ -135,6 +135,25 @@ def squashfs_offset(appimage: Path) -> int | None:
         return None
 
 
+def problem(appimage: Path) -> str:
+    """Why this AppImage cannot run here, seen without running it: "other-processor", "incomplete" (the download
+    stopped half-way), or "" when it looks fine."""
+    try:
+        with open(appimage, "rb") as f:
+            head = f.read(20)
+            if int.from_bytes(head[18:20], "big" if head[5:6] == b"\x02" else "little") not in (0x3E, 0x03):
+                return "other-processor"   # e_machine: not x86-64, and not 32-bit x86 either
+            offset = squashfs_offset(appimage)
+            if offset is None:
+                return ""   # type 1 (an ISO) or another file system: BugOS cannot tell
+            f.seek(offset + 40)   # bytes_used in the squashfs superblock
+            used = f.read(8)
+            size = f.seek(0, os.SEEK_END)
+    except OSError:
+        return ""
+    return "incomplete" if len(used) < 8 or offset + int.from_bytes(used, "little") > size else ""
+
+
 def _uitpakken(appimage: Path, offset: int, map_: Path, patroon: str) -> None:
     """Extract one pattern from the AppImage's squashfs into map_/squashfs-root with unsquashfs. Never runs the
     AppImage itself."""
@@ -219,10 +238,13 @@ def _icoon_soort(pad: Path) -> str:
 
 def installeer(bron: str | Path) -> tuple[bool, dict | str]:
     """De AppImage bij je apps zetten, met een starter in het startmenu. (True, info) of (False, reden):
-    geen-appimage, geen-ruimte, mislukt. Uit je home wordt hij verplaatst, van ergens anders (een USB-stick) gekopieerd."""
+    geen-appimage, geen-ruimte, mislukt, or the reason from problem(). Uit je home wordt hij verplaatst, van ergens
+    anders (een USB-stick) gekopieerd."""
     bron = Path(bron).resolve()
     if not is_appimage(bron):
         return False, "geen-appimage"
+    if reason := problem(bron):
+        return False, reason
     doelmap = apps_map()
     try:
         doelmap.mkdir(parents=True, exist_ok=True)

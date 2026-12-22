@@ -159,10 +159,23 @@ def venster(pad: Path) -> int:
                 self.tweede.hide()
                 self.sluit.setText(t("Sluiten", "Close"))
 
+        def why_not(self, reason: str) -> str:
+            """The message for a reason from ai.installeer or ai.problem."""
+            return {
+                "geen-ruimte": t("Je computer is vol. Maak eerst ruimte en probeer het dan nog eens.",
+                                 "Your computer is full. Make room first and then try again."),
+                "other-processor": t("Dit programma is voor een andere processor gemaakt. Download de versie voor "
+                                     "x86_64 (x64 of amd64).",
+                                     "This program is made for a different processor. Download the version for x86_64 "
+                                     "(x64 or amd64)."),
+                "incomplete": t("Dit bestand is kapot of niet helemaal gedownload. Download het opnieuw.",
+                                "This file is damaged or not fully downloaded. Download it again."),
+            }.get(reason, t("Installeren lukte niet. Is de download helemaal gelukt?",
+                            "Installing did not work. Did the download finish?"))
+
         def installeren(self) -> None:
             if self.geinstalleerd is not None:   # na het installeren is de hoofdknop 'Openen'
-                ai.start(self.geinstalleerd["pad"])
-                self.close()
+                self._start(self.geinstalleerd["pad"])
                 return
             for k in (self.hoofd, self.tweede, self.derde):
                 k.setEnabled(False)
@@ -172,10 +185,7 @@ def venster(pad: Path) -> int:
             for k in (self.hoofd, self.tweede, self.derde):
                 k.setEnabled(True)
             if not gelukt:
-                self.melding.zet(t("Je computer is vol. Maak eerst ruimte en probeer het dan nog eens.",
-                                   "Your computer is full. Make room first and then try again.") if uit == "geen-ruimte"
-                                 else t("Installeren lukte niet. Is de download helemaal gelukt?",
-                                        "Installing did not work. Did the download finish?"), "fout")
+                self.melding.zet(self.why_not(uit), "fout")
                 return
             self.geinstalleerd = uit
             self.titel.setText(t(f"{uit['naam']} is geïnstalleerd", f"{uit['naam']} is installed"))
@@ -189,7 +199,13 @@ def venster(pad: Path) -> int:
             self.sluit.setText(t("Sluiten", "Close"))
 
         def openen(self) -> None:
-            if ai.start(self.pad):
+            if reason := ai.problem(self.pad):
+                self.melding.zet(self.why_not(reason), "fout")
+            else:
+                self._start(self.pad)
+
+        def _start(self, program: Path) -> None:
+            if ai.start(program):
                 self.close()
             else:
                 self.melding.zet(t("Openen lukte niet.", "Could not open it."), "fout")
