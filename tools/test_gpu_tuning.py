@@ -420,6 +420,12 @@ def calls() -> list[str]:
     return CALLS.read_text().splitlines() if CALLS.exists() else []
 
 
+def lactd_enabled() -> bool:
+    """Does lactd start with the computer, going by the last 'systemctl enable' or 'disable' of it?"""
+    last = [x.split()[1] for x in calls() if x.endswith("lactd.service") and x.split()[1] in ("enable", "disable")]
+    return last[-1:] == ["enable"]
+
+
 (TMP / "cmdline").write_text("BOOT_IMAGE=/vmlinuz root=UUID=x rhgb quiet\n")
 (TMP / "kargs").write_text("root=UUID=x rhgb quiet\n")
 
@@ -441,7 +447,8 @@ check(st["cards"] == {SLOT: values} and stat.S_IMODE((state / "state.json").stat
 journal = (state / "journal").read_text()
 check(f"apply {SLOT} (1002:7550): power_cap 280W (range 213-334, default 304)" in journal
       and journal.rstrip().endswith("confirmed"), f"journal: the apply line and 'confirmed' ({journal!r})")
-check(not any("lactd" in x for x in calls()), "lactd already answers: not started again")
+check(lactd_enabled() and not any("--now" in x or " start " in x for x in calls()),
+      f"lactd already answers: not started again, but on for the next start, now that values are kept ({calls()})")
 check("sysfs readback" in journal and "MISMATCH: " in journal and "firmware fan curve is [[0, 0]" in journal,
       "apply: the fan curve is read back from sysfs; one LACT did not write shows as a MISMATCH warning")
 lactd.close()
@@ -596,6 +603,17 @@ check((state / "reset-notice").exists() and stat.S_IMODE((state / "reset-notice"
       and "systemctl disable lactd.service" in calls() and "ended uncleanly" in (state / "journal").read_text(),
       "guard: a notice for the session (0644), lactd disabled, a warning in the journal")
 notice_text = (state / "reset-notice").read_text()
+# The page tells you that the values were reset; you tune again, milder. The unit is off now, but lactd still runs.
+again = TMP / "guard-again"
+shutil.copytree(state, again)
+lactd = FakeLactd(TMP / "lactd.sock", IDENT)
+r = run_helper(again, "apply", SLOT, stdin=json.dumps({"power_cap": 290}) + "\nrevert\n")
+check(r.stdout.split() == ["PENDING", "REVERTED"] and not lactd_enabled(),
+      f"after a crash reset, tuned again but not kept: lactd stays off for the next start ({calls()})")
+r = run_helper(again, "apply", SLOT, stdin=json.dumps({"power_cap": 290}) + "\nkeep\n")
+check(r.stdout.split() == ["PENDING", "KEPT"] and lactd_enabled(),
+      f"after a crash reset, tuned again and kept: lactd is on again, so it also holds after a restart ({calls()})")
+lactd.close()
 run_helper(state, "guard-shutdown")
 run_helper(state, "guard-boot")   # the next boot, after a clean shutdown
 check(not (state / "reset-notice").exists() and gpu_notice_gone(state) and (state / "running").exists()

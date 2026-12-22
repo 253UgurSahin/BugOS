@@ -107,6 +107,15 @@ def ensure_lactd() -> bool:
     return False
 
 
+def enable_lactd() -> None:
+    """Values are kept: lactd puts them back at every start, so its unit has to be on. It can answer while its unit is
+    off: guard_boot() turned it off after a crash, or somebody started it by hand."""
+    code, out = run("systemctl", "enable", "lactd.service")
+    if code != 0:
+        gpu.log(f"systemctl enable lactd.service failed, the values do not come back after a restart: "
+                f"{out.strip()[-300:]}", warning=True)
+
+
 def disable_lactd_if_idle() -> None:
     if not gpu.tuned():
         run("systemctl", "disable", "--now", "lactd.service")
@@ -215,6 +224,8 @@ def apply(slot: str) -> int:
         set_card_state(slot, values)
         gpu.notice_file().unlink(missing_ok=True)
         gpu.log(f"apply {slot}: confirmed")
+        if values:
+            enable_lactd()
         say("KEPT")
         if not values:
             disable_lactd_if_idle()
