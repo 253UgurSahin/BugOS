@@ -422,7 +422,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         # tekenen zichzelf met K, die volgen vanzelf.
         self.setStyleSheet(stijl())
         self.stijl_pad_invoer()
-        self.zoom_balk.schuif.setStyleSheet(ZoomControl.stijl())
+        self.zoom_balk.setStyleSheet(ZoomControl.stijl())
 
     def stijl_pad_invoer(self) -> None:
         """The field to type a path in looks like the search field of the title bar: 26 px, 12.5 px text."""

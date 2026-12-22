@@ -154,7 +154,6 @@ class ZoomControl(QWidget):
         self.kleiner = ronde_knop("uitzoomen", t("Kleiner (Ctrl+min)", "Smaller (Ctrl+Minus)"), klein=True)
         self.groter = ronde_knop("inzoomen", t("Groter (Ctrl+plus)", "Bigger (Ctrl+Plus)"), klein=True)
         for k in (self.kleiner, self.groter):
-            k.setFixedSize(px(24), px(24))
             k.setIconSize(QSize(16, 16))
             k.setFocusPolicy(Qt.FocusPolicy.NoFocus)   # the keys are Ctrl+Plus and Ctrl+Minus; Tab goes to the slider
         self.schuif = QSlider(Qt.Orientation.Horizontal)
@@ -164,7 +163,7 @@ class ZoomControl(QWidget):
         self.schuif.setSingleStep(1)
         self.schuif.setCursor(Qt.CursorShape.PointingHandCursor)
         self.schuif.setAccessibleName(t("Grootte van de pictogrammen", "Icon size"))
-        self.schuif.setStyleSheet(self.stijl())
+        self.setStyleSheet(self.stijl())
         lay.addWidget(self.kleiner)
         lay.addWidget(self.schuif)
         lay.addWidget(self.groter)
@@ -175,8 +174,10 @@ class ZoomControl(QWidget):
 
     @staticmethod
     def stijl() -> str:
-        """A small, quiet slider for the thin status line (the app-wide slider is made for a settings page)."""
+        """A small, quiet slider and small buttons for the thin status line (those of every app are made for a settings page)."""
         return f"""
+QPushButton#rond_klein {{ min-width: {px(24)}px; max-width: {px(24)}px; min-height: {px(24)}px; max-height: {px(24)}px;
+  border-radius: {px(24) // 2}px; }}
 QSlider#zoomschuif {{ min-height: 18px; max-height: 18px; }}
 QSlider#zoomschuif::groove:horizontal {{ height: 4px; border-radius: 2px; background: {K['rand_sterk']}; }}
 QSlider#zoomschuif::sub-page:horizontal {{ height: 4px; border-radius: 2px; background: {K['tekst3']}; }}

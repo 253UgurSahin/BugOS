@@ -2663,6 +2663,12 @@ klopt(_json_z.loads(_zpad.read_text()).get("tegels") == 1.125, "zoom: the size i
 klopt(venster.zoom_balk.isVisibleTo(venster) and venster.zoom_balk.value() == 1.125
       and venster.zoom_balk.schuif.maximum() == len(_zm.ZOOM_STEPS["tegels"]) - 1,
       "zoom: the slider at the bottom right shows the size of the tiles")
+# B666: the app-wide style made these two buttons 32 px high in a bar of 25, so their icons were 3 px lower than the slider.
+_bar = venster.zoom_balk
+klopt(all(_bar.rect().contains(_k.geometry()) and abs(_k.geometry().center().y() - _bar.schuif.geometry().center().y()) <= 1
+          and _k.width() == _k.height() == _zm.px(24) for _k in (_bar.kleiner, _bar.groter)),
+      f"zoom: the two buttons fit in the bar, at the height of the slider ({_bar.height()}, "
+      f"{[(_k.geometry().y(), _k.height()) for _k in (_bar.kleiner, _bar.schuif, _bar.groter)]})")
 
 
 def _wiel(dy: int, ctrl: bool = True) -> None:
