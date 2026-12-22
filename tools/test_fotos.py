@@ -570,6 +570,42 @@ klopt(not w.save_crop(True) and vragen == ["Origineel vervangen?"] and QImage(st
 antwoord[0] = True
 klopt(w.save_crop(True) and QImage(str(KNIP / "c.png")).width() == 50 and QImage(str(KNIP / "c.png")).height() == 30
       and w.beeld.crop is None, "Replace original: Yes = the photo itself is cropped")
+# B477: a photo that you open through a shortcut (a symbolic link). Rotating a PNG put the turned picture in the place of the shortcut,
+# and the photo stayed as it was. Rotate and crop change the photo itself, in the format that the photo has, and the shortcut stays one.
+REAL, LINKS = THUIS / "originals", THUIS / "shortcuts"
+REAL.mkdir()
+LINKS.mkdir()
+_formats = {".jpg": b"\xff\xd8", ".png": b"\x89PNG", ".bmp": b"BM"}
+_not_so = {}
+for _what, _own, _short in (("rotate", "a.jpg", "a.jpg"), ("rotate", "b.png", "b.png"), ("rotate", "c.bmp", "c.bmp"),
+                            ("rotate", "d.jpg", "d.png"), ("rotate", "e.png", "e.jpg"), ("crop", "f.jpg", "f.jpg"),
+                            ("crop", "g.png", "g.png"), ("crop", "h.jpg", "h.png"), ("crop", "i.png", "i.jpg")):
+    _img = QImage(60, 40, QImage.Format.Format_RGB32)
+    _img.fill(QColor("#ff0000"))
+    _img.save(str(REAL / _own))
+    (LINKS / _short).symlink_to(REAL / _own)
+    w.open_pad(str(LINKS / _short))
+    if _what == "rotate":
+        w.draai(1)
+        w._draai_klok.stop()
+        _done = w.bewaar_draai()
+    else:
+        w.start_crop()
+        w.beeld.set_crop((0.0, 0.0, 30.0, 20.0))
+        _done = w.save_crop(True)
+    _data = (REAL / _own).read_bytes()
+    _size = zoals_getoond(_data).size().toTuple()
+    if not (_done and (LINKS / _short).is_symlink() and _size == ((40, 60) if _what == "rotate" else (30, 20))
+            and _data.startswith(_formats[Path(_own).suffix])):
+        _not_so[f"{_what} {_short} -> {_own}"] = (_done, (LINKS / _short).is_symlink(), _size, _data[:4])
+klopt(not _not_so and sorted(p.name for p in LINKS.iterdir() if not p.is_symlink()) == [] and len(list(REAL.iterdir())) == 9,
+      f"B477: a photo opened through a shortcut is changed itself, and the shortcut stays ({_not_so})")
+w.open_pad(str(LINKS / "b.png"))
+w.start_crop()
+w.beeld.set_crop((0.0, 0.0, 10.0, 10.0))
+klopt(w.save_crop(False) and w.pad == LINKS / "b (bijgesneden).png" and not w.pad.is_symlink()
+      and QImage(str(REAL / "b.png")).size().toTuple() == (40, 60),
+      f"B477: a cropped copy comes next to the shortcut, and the photo stays as it was ({w.pad})")
 
 # Comparing (the copy sorts before 'a.jpg': 'a (...' < 'a.jpg').
 w.open_pad(str(KNIP / "a.jpg"))

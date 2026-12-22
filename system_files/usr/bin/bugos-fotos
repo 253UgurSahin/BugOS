@@ -1180,17 +1180,18 @@ class Fotos(QWidget):
         pad = self.pad
         if not k or pad is None:
             return True
+        photo = Path(os.path.realpath(pad))   # opened through a shortcut: the photo itself, in the format that it has (B477)
         try:
             gedaan = False
-            if pad.suffix.lower() in fo.JPEG:
-                data = pad.read_bytes()
+            if photo.suffix.lower() in fo.JPEG:
+                data = photo.read_bytes()
                 nieuw = fo.met_orientatie(data, fo.draai_orientatie(fo.lees_exif(data).orientatie, k))
                 if nieuw is not None:
                     self._eigen_schrijf.add(str(pad))
-                    fo.schrijf_veilig(pad, nieuw)
+                    fo.schrijf_veilig(photo, nieuw)
                     gedaan = True
             if not gedaan:
-                gedaan = self._schrijf_gedraaid(pad, k)
+                gedaan = self._schrijf_gedraaid(photo, k)
             if not gedaan:
                 self.melding(t("Gedraaid, maar alleen op het scherm: dit soort foto kan BugOS niet opslaan.",
                                "Rotated, but only on the screen: BugOS cannot save this kind of photo."), "let_op")
@@ -1228,7 +1229,7 @@ class Fotos(QWidget):
             if not schrijver.write(img):
                 raise OSError(schrijver.errorString())
             os.chmod(tijdelijk, pad.stat().st_mode & 0o7777)
-            self._eigen_schrijf.add(str(pad))
+            self._eigen_schrijf.add(str(self.pad))
             os.replace(tijdelijk, pad)
         except BaseException:
             try:
@@ -1329,7 +1330,7 @@ class Fotos(QWidget):
             self.melding(t("Sleep eerst aan de hoeken of randen: nu blijft de hele foto over.",
                            "First drag the corners or edges: now the whole photo stays."), "let_op")
             return False
-        soort = self._write_format(pad)
+        soort = self._write_format(Path(os.path.realpath(pad)) if replace else pad)   # (of the photo, not of a shortcut to it)
         if replace and soort is None:
             self.melding(t("Dit soort foto kan BugOS niet opslaan. Kies 'Opslaan als kopie' (als PNG).",
                            "BugOS cannot save this kind of photo. Choose 'Save as copy' (as PNG)."), "let_op")

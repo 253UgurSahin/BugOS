@@ -428,6 +428,23 @@ wacht(30)
 klopt(len(uitkomst) == 1 and uitkomst[0][1] == "saved" and uitkomst[0][2] == TMP / "mijn knipsel.png"
       and QImage(str(TMP / "mijn knipsel.png")).size().toTuple() == (200, 100) and not kp.lagen,
       f"Save as…: written where you chose (.png added), then done ({uitkomst[:1]})")
+# B477: a shortcut (a symbolic link) that you choose there stays one, and the picture itself is written, as in Photos.
+_chosen[0] = str(TMP / "shortcut.png")
+(TMP / "shortcut.png").symlink_to(TMP / "mijn knipsel.png")
+kp = knip.Knipper(nep_foto(), capture)
+kp.toon()
+wacht(50)
+drag(kp.lagen[0], (100, 100), (160, 130))
+kp.opslaan_als()
+_editor = knip.Bewerker()
+_editor.zet_knipsel(nep_foto(1.0).copy(0, 0, 40, 30), 1.0)
+_sizes = [QImage(str(TMP / "mijn knipsel.png")).size().toTuple(), _editor.opslaan_als(),
+          QImage(str(TMP / "mijn knipsel.png")).size().toTuple()]
+_editor.close()
+for _p in _m.glob("Schermafbeelding *.png"):   # (the editor saved the snip there by itself too)
+    _p.unlink()
+klopt((TMP / "shortcut.png").is_symlink() and _sizes == [(120, 60), None, (40, 30)],
+      f"B477: Save as… over a shortcut writes the picture itself, from the frozen screen and from the editor ({_sizes})")
 del sys.modules["bugos_kiezer"]
 
 # ------------------------------------------------------------------------------------------------ het tekenvel
