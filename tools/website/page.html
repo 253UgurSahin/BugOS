@@ -81,7 +81,8 @@ picture { display: contents; }
 a { color: inherit; }
 ::selection { background: var(--rood); color: #fff; }
 h1, h2, h3 { font-family: var(--f-display); font-weight: 650; letter-spacing: -0.03em; line-height: 1.02; margin: 0; text-wrap: balance; }
-h2 { font-size: clamp(40px, 6vw, 80px); letter-spacing: -0.045em; }
+/* tighter than this, letters such as the y and the t of "everything" run into each other (e2e/plain.spec.ts, W8) */
+h2 { font-size: clamp(38px, 5.6vw, 75px); letter-spacing: -0.01em; }
 h3 { font-size: 22px; letter-spacing: -0.015em; line-height: 1.2; }
 p { margin: 0; }
 code { font-family: var(--f-code); font-size: .9em; }
@@ -179,7 +180,7 @@ code { font-family: var(--f-code); font-size: .9em; }
 .held::before { content: ""; position: absolute; left: 50%; top: 30%; width: 1100px; height: 700px; transform: translateX(-50%); z-index: -1; pointer-events: none; background: radial-gradient(closest-side, rgba(229,47,62,.18), transparent); }
 .held::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-image: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1px); background-size: 28px 28px; -webkit-mask-image: radial-gradient(55% 40% at 50% 22%, #000, transparent 75%); mask-image: radial-gradient(55% 40% at 50% 22%, #000, transparent 75%); }
 .held .label { color: #A6ABB4; padding: 8px 14px 8px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); }
-.held h1 { font-size: clamp(52px, 9vw, 136px); letter-spacing: -0.055em; line-height: .92; margin: 28px auto 0; max-width: 1100px; color: #FFFFFF; padding-bottom: .06em; }
+.held h1 { font-size: clamp(49px, 8.5vw, 128px); letter-spacing: -0.03em; line-height: .92; margin: 28px auto 0; max-width: 1100px; color: #FFFFFF; padding-bottom: .06em; }
 .held h1 .stip { -webkit-text-fill-color: var(--rood); color: var(--rood); }
 .held .onder { font-size: clamp(18px, 1.7vw, 22px); line-height: 1.5; color: var(--nacht-tekst2); max-width: 45rem; margin: 26px auto 0; text-wrap: balance; }
 .held .knoppen { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 34px; }
@@ -223,7 +224,7 @@ code { font-family: var(--f-code); font-size: .9em; }
 @media (max-width: 760px) { .strook ul { grid-template-columns: 1fr 1fr; } .strook li:nth-child(3) { border-left: 0; } .strook li:nth-child(n+3) { border-top: 1px solid var(--lijn); } }
 
 /* het verhaal */
-.verhaal .groot { margin-top: 28px; font: 500 clamp(30px, 4vw, 54px)/1.18 var(--f-display); letter-spacing: -0.03em; color: var(--tekst3); max-width: 23em; text-wrap: pretty; }
+.verhaal .groot { margin-top: 28px; font: 500 clamp(29px, 3.9vw, 53px)/1.18 var(--f-display); letter-spacing: -0.02em; color: var(--tekst3); max-width: 23em; text-wrap: pretty; }
 .verhaal .groot b { color: var(--inkt); font-weight: 600; }
 .js .verhaal .groot.vul, .js .verhaal .groot.vul b { color: var(--tekst3); } /* nog niet gelezen: rustig grijs, wel leesbaar (4.5:1) */
 .verhaal .groot .w { transition: color .35s ease; }
@@ -232,7 +233,7 @@ code { font-family: var(--f-code); font-size: .9em; }
 .opbouw { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(40px, 7vw, 112px); align-items: center; margin-top: clamp(80px, 10vw, 150px); padding: clamp(28px, 5vw, 72px); border-radius: var(--r-tegel); background: var(--bg2); box-shadow: var(--tegel-rand); }
 .tekening { color: var(--tekst3); width: 100%; max-width: 500px; justify-self: center; overflow: visible; }
 .tekening .hulp { color: var(--tekst3); }
-.opbouw h3.titel { font-size: clamp(28px, 3vw, 40px); letter-spacing: -0.035em; margin-bottom: 36px; }
+.opbouw h3.titel { font-size: clamp(27px, 2.9vw, 39px); letter-spacing: -0.02em; margin-bottom: 36px; }
 .opbouw ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 28px; }
 .opbouw li { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 18px; align-items: start; }
 .opbouw .nr { width: 28px; height: 28px; border-radius: 50%; background: var(--rood); color: #fff; font: 600 13px/28px var(--f-code); text-align: center; margin-top: 1px; }
@@ -242,7 +243,7 @@ code { font-family: var(--f-code); font-size: .9em; }
 
 /* de Bugie-test */
 .grijs { background: var(--bg2); }
-.citaat { font: 650 clamp(40px, 6vw, 84px)/1 var(--f-display); letter-spacing: -0.05em; max-width: 14ch; margin: 26px 0 0; text-wrap: balance; }
+.citaat { font: 650 clamp(38px, 5.6vw, 78px)/1 var(--f-display); letter-spacing: -0.02em; max-width: 14ch; margin: 26px 0 0; text-wrap: balance; }
 .citaat .aan { color: var(--rood); }
 .bugietest .lead { margin-top: 28px; }
 .regels { list-style: none; margin: clamp(56px, 7vw, 88px) 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
@@ -265,7 +266,7 @@ code { font-family: var(--f-code); font-size: .9em; }
 .moment { position: relative; padding: 0 0 clamp(48px, 6vw, 72px) 40px; }
 .moment time { display: inline-flex; align-items: center; font: 500 15px/1 var(--f-code); color: var(--tekst2); font-variant-numeric: tabular-nums; }
 .moment time::before { content: ""; position: absolute; left: 0; top: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--bg); border: 2px solid var(--lijn2); transition: background-color .3s, border-color .3s, box-shadow .3s; }
-.moment h3 { font-size: clamp(28px, 2.8vw, 40px); letter-spacing: -0.035em; margin-top: 14px; }
+.moment h3 { font-size: clamp(27px, 2.7vw, 38px); letter-spacing: -0.02em; margin-top: 14px; }
 .moment p { color: var(--tekst2); margin-top: 16px; max-width: 30rem; }
 .moment .wie { display: inline-block; align-self: flex-start; margin-top: 22px; font: 500 12px/1 var(--f-code); letter-spacing: .12em; text-transform: uppercase; color: var(--tekst2); padding: 8px 12px; border-radius: 999px; background: var(--bg2); }
 .moment figure { margin: 28px 0 0; }
@@ -328,7 +329,7 @@ code { font-family: var(--f-code); font-size: .9em; }
 .bento { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
 .tegel { position: relative; overflow: hidden; border-radius: var(--r-tegel); background: var(--bg2); box-shadow: var(--tegel-rand); padding: clamp(26px, 2.8vw, 38px); display: flex; flex-direction: column; gap: 10px; transition: transform .45s var(--zacht), box-shadow .45s var(--zacht); }
 .tegel:hover { transform: translateY(-4px); box-shadow: var(--tegel-rand), var(--schaduw-groot); }
-.tegel h3 { font-size: clamp(22px, 2vw, 28px); letter-spacing: -0.03em; }
+.tegel h3 { font-size: clamp(22px, 2vw, 28px); letter-spacing: -0.01em; }
 .tegel p { color: var(--tekst2); font-size: 16.5px; line-height: 1.55; max-width: 30rem; }
 .tegel .ic { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; background: var(--vlak); box-shadow: var(--tegel-rand); color: var(--inkt); margin-bottom: 14px; }
 .tegel .ic svg { width: 24px; height: 24px; }
@@ -423,7 +424,7 @@ code { font-family: var(--f-code); font-size: .9em; }
 .specs thead th { font: 500 12.5px/1 var(--f-code); letter-spacing: .12em; text-transform: uppercase; color: var(--tekst3); padding-top: 0; }
 .specs tbody th { font-weight: 600; }
 .specs td { color: var(--tekst2); }
-.vragen h2 { font-size: clamp(34px, 4vw, 52px); }
+.vragen h2 { font-size: clamp(32px, 3.7vw, 48px); }
 .vragen-lijst { margin-top: 28px; display: grid; gap: 10px; }
 details { border-radius: 20px; background: var(--vlak); box-shadow: var(--tegel-rand); transition: box-shadow .3s; }
 details[open] { box-shadow: var(--tegel-rand), var(--schaduw); }
@@ -468,7 +469,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
 .download .label { color: #9A9FA9; }
 .dl-kop { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); gap: clamp(40px, 6vw, 96px); align-items: center; }
 @media (max-width: 960px) { .dl-kop { grid-template-columns: 1fr; } }
-.download h2 { margin-top: 26px; font-size: clamp(46px, 7vw, 104px); letter-spacing: -0.05em; line-height: .95; }
+.download h2 { margin-top: 26px; font-size: clamp(43px, 6.5vw, 97px); letter-spacing: -0.02em; line-height: .95; }
 .download .lead { color: var(--nacht-tekst2); margin-top: 28px; }
 .live { border-radius: 22px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 60px 120px -40px rgba(0,0,0,.95); transform: perspective(1600px) rotateY(-8deg) rotateX(3deg); transition: transform .8s var(--zacht); }
 .live:hover { transform: none; }
@@ -962,7 +963,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
   <div class="wrap weten">
     <div>
       <span class="label">Good to know</span>
-      <h2 style="margin-top:24px;font-size:clamp(34px,4vw,52px)">What do you need?</h2>
+      <h2 style="margin-top:24px;font-size:clamp(32px,3.7vw,48px)">What do you need?</h2>
       <table class="specs">
         <thead><tr><th scope="col">Part</th><th scope="col">Minimum</th><th scope="col">Nice to have</th></tr></thead>
         <tbody>

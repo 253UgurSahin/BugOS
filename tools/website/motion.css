@@ -14,7 +14,7 @@
 .apps-kop { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(40px, 6vw, 96px); align-items: center; margin-bottom: clamp(64px, 8vw, 112px); }
 .apps-kop > * { min-width: 0; }
 .apps-kop .kop-blok { margin-bottom: 0; }
-.apps-kop h2 { font-size: clamp(40px, 5vw, 68px); }
+.apps-kop h2 { font-size: clamp(38px, 4.6vw, 63px); }
 .apps-kop .vinkjes { margin-top: 8px; }
 /* the stack: three panels peek out 80px above each other (data-depth-stack-gap), so it needs that room above */
 .app-stapel { padding-top: 240px; --depth-perspective: 1400px; }

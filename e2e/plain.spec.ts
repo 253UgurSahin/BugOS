@@ -115,6 +115,14 @@ for (const p of PAGES) {
     }
   });
 
+  test(`F01-W8 the letters of the big headings do not touch each other (${p.lang})`, async ({ page }) => {
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(p.path);
+      expect(await touchingLetters(page)).toEqual([]);
+    }
+  });
+
   test(`F01-W9 small words that the visitors stumbled over (${p.lang})`, async ({ page }) => {
     await page.goto(p.path);
     const text = await page.locator('body').innerText();
@@ -134,5 +142,66 @@ for (const p of PAGES) {
     const tops = await page.locator('#download .opties a.knop').evaluateAll((all) => all.map((a) => Math.round(a.getBoundingClientRect().top)));
     expect(tops).toHaveLength(3);
     expect(new Set(tops).size, `the three buttons are not on one line: ${tops}`).toBe(1);
+  });
+}
+
+// Every pair of letters in the big texts of the page, painted large (so the soft edge of a small letter does not count)
+// with the page's own spacing, and once more with much room between them. Letters that touch are one shape less.
+async function touchingLetters(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    await document.fonts.ready;
+    const SIZE = 160;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })! as CanvasRenderingContext2D & { letterSpacing: string };
+    const shapes = (text: string, font: string, spacing: number) => {
+      const w = canvas.width = Math.ceil(SIZE * (text.length + 2) * 1.2);
+      const h = canvas.height = Math.ceil(SIZE * 1.8);
+      ctx.font = font;
+      ctx.letterSpacing = `${spacing * SIZE}px`;
+      ctx.fillText(text, SIZE / 2, SIZE * 1.25);
+      const px = ctx.getImageData(0, 0, w, h).data;
+      const seen = new Uint8Array(w * h);
+      const ink = (i: number) => px[i * 4 + 3] > 128;
+      let n = 0;
+      for (let start = 0; start < w * h; start++) {
+        if (seen[start] || !ink(start)) continue;
+        n++;
+        const todo = [start];
+        seen[start] = 1;
+        while (todo.length) {
+          const i = todo.pop()!;
+          for (const j of [i - 1, i + 1, i - w, i + w]) {
+            if (j >= 0 && j < w * h && !seen[j] && ink(j)) { seen[j] = 1; todo.push(j); }
+          }
+        }
+      }
+      return n;
+    };
+    const known = new Map<string, boolean>();
+    const touch = (pair: string, font: string, spacing: number) => {
+      const key = `${pair} ${font} ${spacing.toFixed(4)}`;
+      if (!known.has(key)) known.set(key, shapes(pair, font, spacing) < shapes(pair, font, 0.5));
+      return known.get(key)!;
+    };
+    const found = new Set<string>();
+    let looked = 0;
+    for (const el of document.querySelectorAll<HTMLElement>('body *')) {
+      const text = [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join(' ').trim();
+      if (!text || !el.checkVisibility()) continue;
+      const s = getComputedStyle(el);
+      const size = parseFloat(s.fontSize);
+      if (size < 28 || !s.fontFamily.includes('Funnel Display')) continue;
+      looked++;
+      const spacing = (parseFloat(s.letterSpacing) || 0) / size;
+      for (const word of text.split(/\s+/)) {
+        for (let i = 0; i + 1 < word.length; i++) {
+          const pair = word.slice(i, i + 2);
+          if (touch(pair, `${s.fontWeight} ${SIZE}px ${s.fontFamily}`, spacing)) {
+            found.add(`${pair} in ${word} (${el.tagName.toLowerCase()}${el.className ? '.' + el.className : ''}, ${spacing.toFixed(3)}em)`);
+          }
+        }
+      }
+    }
+    return looked < 10 ? [`only ${looked} big texts found`] : [...found];
   });
 }
