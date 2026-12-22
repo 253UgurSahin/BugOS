@@ -787,6 +787,33 @@ v.open_video(str(VIDEOS / "kapot.mp4"))
 klopt(wacht(lambda: v.foutvlak.isVisibleTo(v) and "VLC" in v.fout_tekst.text(), 6) and not v.k_groot.isVisible(),
       f"een kapotte video: een vlak in het midden met wat je kunt doen ({v.fout_tekst.text()!r})")
 
+# B556: open the same file again. Qt skips the address it has already, so a file that did not play did nothing at all the
+# second time, and a file that was replaced since stayed the old one.
+copy = TMP / "Copy.mp4"
+copy.write_bytes((VIDEOS / "kapot.mp4").read_bytes())
+_again = []
+for _ in range(2):
+    v.open_video(str(copy))
+    _again.append(wacht(lambda: v.foutvlak.isVisibleTo(v), 6))
+    v.terug()
+for new, length in ((VIDEOS / "Lang.mp4", 40), (VIDEOS / "Film.mp4", 6)):   # the copy is complete now, and then another video
+    shutil.copy(new, copy)
+    v.open_video(str(copy))
+    _again.append(wacht(lambda: v.speler.position() > 0 and round(v.speler.duration() / 1000) == length, 4))
+klopt(_again == [True] * 4, f"B556: the same file again: the error again, the complete file, the new file ({_again})")
+shutil.copy(VIDEOS / "Lang.mp4", copy)
+v.open_video(str(copy))
+wacht(lambda: v.speler.position() > 0)
+v.speler.setPosition(30_000)
+wacht(lambda: v.speler.position() >= 30_000)
+v.open_video(str(copy))
+_there = wacht(lambda: v.speler.position() >= 27_000, 4)
+v.terug()
+v.open_video(str(copy), vanaf_begin=True)
+klopt((_there, wacht(lambda: 0 < v.speler.position() < 5000, 4)) == (True, True),
+      f"B556: the same video again goes on where it was, and 'from the beginning' starts at 0:00 ({v.speler.position()})")
+v.terug()
+
 # Een map toevoegen.
 extra = TMP / "Extra"
 extra.mkdir()

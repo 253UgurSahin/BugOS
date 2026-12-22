@@ -3,11 +3,12 @@
   Tijdbalk(speler)   een schuif met de tijd ervoor en de duur erachter; klik ergens om erheen te gaan
   Volume()           een luidsprekerknop (geluid uit/aan) met een schuif ernaast
   zet_volume(audio, 0..100)  hoe hard, zoals het oor het hoort (niet rechtlijnig)
+  open_file(player, path)    load this file, also when it is the one that was loaded
 """
 from __future__ import annotations
 
 from bugos_ui import K, label, lijn_icoon, ronde_knop, t
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QUrl, Signal
 from PySide6.QtWidgets import QHBoxLayout, QSlider, QStyle, QStyleOptionSlider, QWidget
 
 
@@ -28,6 +29,13 @@ def zet_volume(audio, waarde: int) -> None:
     except (ImportError, AttributeError):
         lin = v * v
     audio.setVolume(lin)
+
+
+def open_file(player, path: str) -> None:
+    """Load this file. Qt does nothing with the address it has already, so let go of that first: the file may not have
+    played the last time (still being copied), or be another one by now (B556)."""
+    player.setSource(QUrl())
+    player.setSource(QUrl.fromLocalFile(path))
 
 
 class Schuif(QSlider):

@@ -1630,7 +1630,7 @@ class Videos(QWidget):
 
     def open_video(self, pad: str, vanaf_begin: bool = False) -> None:
         pad = os.path.abspath(pad)
-        if self.huidig and self.huidig != pad:
+        if self.huidig:
             self.onthoud()
         self.huidig = pad
         self.melding("")
@@ -1651,7 +1651,7 @@ class Videos(QWidget):
         self.speler.setActiveSubtitleTrack(-1)
         # Eerst de speler in beeld: Qt kan de video al tijdens setSource laden (en dan meldt hij 'Verder bij ...').
         self.toon("speler")
-        self.speler.setSource(QUrl.fromLocalFile(pad))
+        sp.open_file(self.speler, pad)
         self.speler.setPlaybackRate(self.inst["snelheid"])
         self.speler.play()
         self._knoppen_bij()

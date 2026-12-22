@@ -459,6 +459,24 @@ v.speel_lijst([v.nummer(str(kapot)), v.nummer(str(MUZIEK / "Album A" / "1.wav"))
 klopt(wacht(lambda: v.wachtrij.huidig.endswith("1.wav") and v.speler.playbackState() == SPEELT)
       and "kan niet afgespeeld" in v.banner.tekst.text(), f"een kapot bestand: overgeslagen ('{v.banner.tekst.text()}')")
 
+# B556: open the same file again. Qt skips the address it has already, so a song that did not play did nothing at all the
+# second time, also when the file was right by then, and a song that was replaced since stayed the old one.
+_again = []
+for _ in range(2):
+    v.melding("")
+    v.open_paden([str(kapot)])
+    _again.append(wacht(lambda: "kan niet afgespeeld" in v.banner.tekst.text()))
+for seconds in (3, 6):           # the copy is complete now, and then another song
+    mm.wav(kapot, seconds)
+    v.open_paden([str(kapot)])
+    _again.append(wacht(lambda: v.speler.position() > 0 and round(v.speler.duration() / 1000) == seconds, 4000))
+v.speler.setPosition(4000)
+v.speler.pause()
+v.open_paden([str(kapot)])
+_again.append(wacht(lambda: 0 < v.speler.position() < 3000, 2000))
+klopt(_again == [True] * 5,
+      f"B556: the same file again: the error again, the complete file, the new file, and from the beginning ({_again})")
+
 # Van buiten (dubbelklik in Bestanden): spelen, ook al staat het niet in de bibliotheek.
 v.tweede_start([str(D / "g.wav")])
 klopt(wacht(lambda: v.wachtrij.huidig == str(D / "g.wav")) and v.stapel.currentWidget() is v.p_wachtrij
