@@ -13,7 +13,8 @@
 // Same look as the BugOS login screen (/usr/share/sddm/themes/bugos/Main.qml): icons instead of text buttons, drawn
 // from the line paths of the BugOS icon theme with QtQuick.Shapes; blur and round pictures with QtQuick.Effects.
 // If this file fails to load, kscreenlocker falls back to its own emergency screen: you are never locked out. Only
-// modules from Qt Quick itself (no KDE parts), so it can be tested outside the greeter (tools/test_lockscreen.py).
+// modules from Qt Quick itself (KDE's only in Keyboard.qml, which this screen can do without), so it can be tested
+// outside the greeter (tools/test_lockscreen.py).
 // Try it without really locking:
 //   /usr/libexec/kscreenlocker_greet --testing --shell org.bugos.schil
 import QtQuick
@@ -61,6 +62,7 @@ Item {
     property string melding: ""
     property bool zonderWachtwoord: false   // unlocked without a password (e.g. fingerprint): one more click
     property date nu: new Date()
+    Loader { id: keyboardState; source: "Keyboard.qml" }
 
     function toonInvoer() {
         if (zonderWachtwoord) {   // no password needed any more: the keyboard stays with the Unlock button
@@ -538,7 +540,12 @@ Item {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
-            text: root.melding
+            text: {
+                const lines = root.melding !== "" ? [root.melding] : []
+                if (keyboardState.item && keyboardState.item.capsLock && !root.zonderWachtwoord)
+                    lines.push(root.tr("Hoofdletters staan aan (Caps Lock).", "Caps Lock is on."))
+                return lines.join("\n")
+            }
             visible: text !== ""
             color: "white"
             font.pixelSize: Math.round(15 * root.schaal)

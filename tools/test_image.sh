@@ -180,6 +180,9 @@ klopt '[ -f /usr/share/plasma/shells/org.bugos.schil/contents/lockscreen/LockScr
 # The lock screen uses QtQuick.Shapes (icons) and QtQuick.Effects (blurred wallpaper, round picture).
 klopt 'ls /usr/lib*/qt6/qml/QtQuick/Shapes/qmldir /usr/lib*/qt6/qml/QtQuick/Effects/qmldir >/dev/null 2>&1' \
     "lock screen: the Qt modules for its icons and blurred wallpaper are installed"
+# Both screens leave Caps Lock and the keyboard layout out without a word when these parts of Plasma are missing (Keyboard.qml).
+klopt 'ls /usr/lib*/qt6/qml/org/kde/plasma/private/keyboardindicator/qmldir /usr/lib*/qt6/qml/org/kde/plasma/workspace/keyboardlayout/qmldir >/dev/null 2>&1' \
+    "sign-in and lock screen: the parts of Plasma for Caps Lock and the keyboard layout are installed"
 # Title bars: BugOS's own KWin decoration (org.bugos.decoration, decoration/), which loads in this image; the Aurorae
 # themes stay installed as a fallback that people can pick.
 klopt 'p="$(ls /usr/lib*/qt6/plugins/org.kde.kdecoration3/org.bugos.decoration.so 2>/dev/null | head -1)" && [ -n "$p" ] &&

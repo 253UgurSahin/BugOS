@@ -189,8 +189,10 @@ plasma-login-manager); alleen de achtergrond is in te stellen. Daarom (keuze van
 eigen BugOS-thema. Eerst als proef, sinds 2026-12-07 de standaard, met vangnetten.
 
 - **Het scherm** (`Main.qml`): pictogrammen in plaats van tekstknoppen. Een zacht vervaagde achtergrond, de klok, je
-  foto (of je eerste letter) met een gloed, je naam, en een wachtwoordveld met een oog (tonen/verbergen), een
-  Caps Lock-pijltje en een pijl om in te loggen. Een melding bij een fout wachtwoord. Meer mensen op de computer: hun
+  foto (of je eerste letter) met een gloed, je naam, en een wachtwoordveld met een oog (tonen/verbergen) en een pijl om
+  in te loggen. Een melding bij een fout wachtwoord. Caps Lock (a line under the field, on the lock screen too) and the
+  keyboard layout (letters at the bottom left) come from KWin, with KDE's own QML parts (`Keyboard.qml`): on Wayland SDDM
+  does not know them. Meer mensen op de computer: hun
   ronde foto's eronder (klik, of pijltje omhoog/omlaag). Linksonder een knop met een beeldscherm voor het bureaublad
   ('BugOS' of 'BugOS klassiek', een lijst met vinkje); rechtsonder ronde knoppen voor slaapstand, opnieuw
   opstarten en uitzetten. De naam van een knop verschijnt als je de muis erop houdt. Zonder gebruikerslijst typ je je

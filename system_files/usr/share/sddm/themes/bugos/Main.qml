@@ -9,13 +9,14 @@
 //                 canSuspend, hostName; signalen loginFailed(), loginSucceeded(), informationMessage(tekst)
 //   userModel     rollen name, realName, icon, needsPassword; lastIndex, lastUser, count
 //   sessionModel  rollen name, file, comment; lastIndex, count
-//   keyboard      capsLock
+//   keyboard      capsLock, layouts ...: always empty on Wayland, so Keyboard.qml asks KWin instead
 //   config        theme.conf ([General] background)
 //   primaryScreen SDDM's main monitor; only said once per window, so not used here (see 'hoofd' below)
 // De pictogrammen zijn de lijnen van het BugOS-pictogrammenthema (/usr/share/icons/BugOS, 24x24, lijn 2), hier als
 // vormen getekend (QtQuick.Shapes): scherp op elk scherm, in elke kleur, zonder extra onderdeel om SVG te lezen.
 // Lukt het laden van dit bestand niet, dan valt SDDM zelf terug op zijn ingebouwde scherm (GreeterApp.cpp): inloggen
-// kan dan nog steeds. Alleen modules van Qt Quick zelf, zodat het ook buiten SDDM te testen is (tools/test_sddm_thema.py).
+// kan dan nog steeds. Alleen modules van Qt Quick zelf (and KDE's in Keyboard.qml, which this screen can do without),
+// zodat het ook buiten SDDM te testen is (tools/test_sddm_thema.py).
 // Veilig proberen:  sddm-greeter-qt6 --test-mode --theme /usr/share/sddm/themes/bugos
 import QtQuick
 import QtQuick.Layouts
@@ -65,15 +66,10 @@ Rectangle {
     property var said: []      // what PAM said since Enter (onLoginFailed)
     property bool bezig: false
     property date nu: new Date()
-    // The keyboard layout as two letters ('NL', 'US') bottom left; empty when SDDM does not say.
-    readonly property string toetsenbord: {
-        if (typeof keyboard === "undefined" || !keyboard || !keyboard.layouts)
-            return ""
-        const i = keyboard.currentLayout
-        if (i === undefined || i < 0 || i >= keyboard.layouts.length || !keyboard.layouts[i])
-            return ""
-        return String(keyboard.layouts[i].shortName || "").toUpperCase()
-    }
+    Loader { id: keyboardState; source: "Keyboard.qml" }
+    readonly property bool capsLock: keyboardState.item !== null && keyboardState.item.capsLock
+    // The keyboard layout as two letters ('NL', 'US') bottom left; empty when KWin does not say.
+    readonly property string toetsenbord: keyboardState.item ? keyboardState.item.layout.toUpperCase() : ""
 
     // Gegevens van de gekozen gebruiker en sessie (uit de modellen, via een onzichtbare Repeater).
     property string gebruikerNaam: ""
@@ -541,7 +537,7 @@ Rectangle {
                 const delen = []
                 if (root.melding !== "")
                     delen.push(root.melding)
-                if (typeof keyboard !== "undefined" && keyboard && keyboard.capsLock)
+                if (root.capsLock)
                     delen.push(root.tr("Hoofdletters staan aan (Caps Lock).", "Caps Lock is on."))
                 return delen.join("\n")
             }

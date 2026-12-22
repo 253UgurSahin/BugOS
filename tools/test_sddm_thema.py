@@ -4,7 +4,7 @@
 SDDM controleert het wachtwoord zelf (PAM); hier staat er een nep-'sddm' voor in de plaats, met dezelfde namen als in de
 broncode van SDDM (GreeterApp.cpp, GreeterProxy.h, UserModel, SessionModel). Wat we nagaan:
   - de laatste gebruiker staat klaar, met zijn naam; Enter geeft naam, wachtwoord en sessie aan sddm.login;
-  - fout wachtwoord: een melding, het veld leeg; Caps Lock: dat zegt het scherm ook;
+  - fout wachtwoord: een melding, het veld leeg; Caps Lock: dat zegt het scherm ook, and the keyboard layout is there;
   - refused for another reason (screen time, an account that expired): that reason, not 'the password is not right';
   - een andere gebruiker kiezen (pijltjes), een andere sessie (de proefsessie met de nieuwe schil);
   - geen gebruikerslijst: dan typ je je inlognaam;
@@ -35,6 +35,8 @@ from PySide6.QtCore import (  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtQuick import QQuickView  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
+
+import fake_keyboard_qml  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 THEMA = ROOT / "system_files" / "usr" / "share" / "sddm" / "themes" / "bugos"
@@ -107,17 +109,10 @@ class NepSddm(QObject):
 
 
 class NepToetsenbord(QObject):
-    veranderd = Signal()
-
-    def __init__(self):
-        super().__init__()
-        self._caps = False
-
-    capsLock = Property(bool, lambda self: self._caps, notify=veranderd)
-
-    def zet(self, aan):
-        self._caps = aan
-        self.veranderd.emit()
+    """SDDM's own 'keyboard' as it is on Wayland: nobody fills it in (waylandkeyboardbackend.cpp has only empty functions)."""
+    capsLock = Property(bool, lambda self: False, constant=True)
+    layouts = Property("QVariantList", lambda self: [], constant=True)
+    currentLayout = Property(int, lambda self: 0, constant=True)
 
 
 class NepConfig(QObject):
@@ -126,14 +121,18 @@ class NepConfig(QObject):
 
 
 app = QGuiApplication(sys.argv)
+_folder = tempfile.TemporaryDirectory(prefix="bugos-sddm-")
+kde_keyboard = fake_keyboard_qml.Keyboard(Path(_folder.name) / "qml")
 GEBRUIKERS = [{"name": "bugie", "realName": "Bugie Lieveheer", "icon": "", "needsPassword": True, "homeDir": "/home/bugie"},
               {"name": "jan", "realName": "Jan", "icon": "", "needsPassword": True, "homeDir": "/home/jan"}]
 SESSIES = [{"name": "BugOS", "file": "plasma.desktop", "comment": "The BugOS desktop"},
            {"name": "BugOS klassiek (Plasma)", "file": "z-bugos-klassiek.desktop", "comment": ""}]
 
 
-def laad(gebruikers, sessies, primair=True, kan=True, laatste_gebruiker="jan", laatste_sessie=0, screen=None):
+def laad(gebruikers, sessies, primair=True, kan=True, laatste_gebruiker="jan", laatste_sessie=0, screen=None, kde=True):
     view = QQuickView()
+    if kde:
+        kde_keyboard.add_to(view.engine())
     if screen is not None:   # SDDM makes a window for each monitor (GreeterApp::addViewForScreen)
         view.setScreen(screen)
         view.setPosition(screen.geometry().topLeft())
@@ -284,10 +283,30 @@ klopt(_time == "Er is nu geen schermtijd." and kind("wachtwoord").property("text
 _expired = refused(("Your account has expired.", True), ("User account has expired", True))
 klopt(_expired == "Your account has expired.", f"B142: any other reason that PAM gives, too ({_expired!r})")
 klopt(refused(("Authentication failure", True)) == melding, "B142: and then a wrong password is a wrong password again")
-toets.zet(True)
+kde_keyboard.press_caps_lock()
 wacht()
-klopt("Caps Lock" in kind("melding").property("text"), "Caps Lock aan: dat zegt het scherm ook")
-toets.zet(False)
+_caps = kind("melding").property("text")
+klopt("Caps Lock" in _caps and melding in _caps and kind("melding").property("visible"),
+      f"Caps Lock aan: dat zegt het scherm ook ({_caps!r})")
+kde_keyboard.press_caps_lock()
+wacht()
+klopt(kind("melding").property("text") == melding, "Caps Lock off again: only what was wrong with the password")
+klopt(not kind("toetsenbord").property("visible"), "the keyboard layout is not known: no letters")
+kde_keyboard.set_layouts(["us", "nl"], 1)
+wacht()
+klopt(kind("toetsenbord").property("visible") and kind("toetsenbord").property("text") == "NL",
+      f"the keyboard layout you type with is at the bottom ({kind('toetsenbord').property('text')!r})")
+# Without those parts of Plasma there is still a sign-in screen.
+view7, sddm7, _ = laad(GEBRUIKERS, SESSIES, kde=False)
+wacht(200)
+QTest.keyClick(view7, "g")
+QTest.keyClick(view7, Qt.Key.Key_Return)
+wacht()
+klopt(sddm7.pogingen == [("jan", "g", 0)] and not zoek(view7.rootObject(), "toetsenbord").property("visible"),
+      f"without KDE's Caps Lock and keyboard layout you can sign in as well ({sddm7.pogingen})")
+view7.close()
+view.requestActivate()
+wacht()
 
 # Een andere gebruiker en een andere sessie
 QTest.keyClick(view, Qt.Key.Key_Up)

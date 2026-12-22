@@ -9,6 +9,7 @@ Wat we nagaan:
   - Enter geeft het wachtwoord aan de authenticator; fout: een melding, het veld leeg, even wachten, opnieuw;
   - goed: Qt.quit() (zo ontgrendelt kscreenlocker); zonder wachtwoord (vingerafdruk): eerst een knop;
   - Escape verbergt het veld weer en wist wat je typte;
+  - Caps Lock: the screen says so under the password field (and only there);
   - de namen die kscreenlocker op het scherm zoekt (locked, viewVisible, suspendToRam ...) bestaan;
   - slaapstand alleen als het kan; het pakket zelf (metadata) klopt.
 
@@ -21,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -30,6 +32,8 @@ from PySide6.QtCore import Property, QByteArray, QObject, QPoint, Qt, QUrl, Sign
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtQuick import QQuickView  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
+
+import fake_keyboard_qml  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PAKKET = ROOT / "system_files" / "usr" / "share" / "plasma" / "shells" / "org.bugos.schil"
@@ -92,6 +96,9 @@ gestopt: list[bool] = []
 auth = NepAuthenticator()
 view = QQuickView()
 view.engine().quit.connect(lambda: gestopt.append(True))
+_folder = tempfile.TemporaryDirectory(prefix="bugos-lock-")
+kde_keyboard = fake_keyboard_qml.Keyboard(Path(_folder.name) / "qml")
+kde_keyboard.add_to(view.engine())
 ctx = view.rootContext()
 ctx.setContextProperty("authenticator", auth)
 ctx.setContextProperty("kscreenlocker_userName", "bugie")
@@ -188,6 +195,15 @@ gestart_voor = auth.gestart
 wacht(3300)
 klopt(veld.property("enabled") and auth.gestart == gestart_voor + 1, "na het wachten: opnieuw beginnen")
 
+# Caps Lock: the most common reason for "That password is not right" (B209).
+kde_keyboard.press_caps_lock()
+wacht(100)
+_caps = kind("melding").property("text")
+klopt("Caps Lock" in _caps and kind("melding").property("visible"), f"Caps Lock is on: the lock screen says so ({_caps!r})")
+kde_keyboard.press_caps_lock()
+wacht(100)
+klopt("Caps Lock" not in kind("melding").property("text"), "Caps Lock is off again: that line is gone")
+
 # Escape verbergt en wist
 veld.setProperty("text", "half")
 QTest.keyClick(view, Qt.Key.Key_Escape)
@@ -246,6 +262,10 @@ wacht(50)
 _opened["a screen reader"] = gestopt == [True]
 gestopt.clear()
 klopt(all(_opened.values()), f"Enter, space and a screen reader unlock ({_opened})")
+kde_keyboard.press_caps_lock()
+wacht(100)
+klopt("Caps Lock" not in kind("melding").property("text"), "no password needed any more: Caps Lock does not matter")
+kde_keyboard.press_caps_lock()
 
 # Slaapstand alleen als het kan
 klopt(not kind("slaapKnop").property("visible"), "geen slaapstand-knop als de computer dat niet kan")
