@@ -151,6 +151,29 @@ _took = time.monotonic() - _begin
 klopt(all(_got) and _took < .2, f"a key after a very long number is quick ({_took:.2f} s)")
 klopt([rm._laatste_getal(x) for x in ("12+3.45", "12+.5", "12+", "5.", "", "sqrt(9)", "7")] == ["3.45", ".5", "", "5.", "", "", "7"],
       "and the last number of a sum is still the same")
+# B454: an answer with more digits than you see goes on with all of them, as [0.333…] in the sum.
+_third, _huge = rm.answer(rm.bereken("1/3")), rm.answer(rm.bereken("500!"))
+klopt([rm.answer(Decimal(x)) for x in ("40", "-5", "1246.50", "0", "0.0000001")] == ["40", "~5", "1246.5", "0", "0.0000001"]
+      and _third == f"[0.{'3' * 34}]" and rm.answer(rm.bereken("0-1/3")) == "~" + _third and _huge.endswith("E+1134]"),
+      f"an answer in the next sum: the digits, or the whole value when it has more than you see ({_third}, {_huge})")
+klopt([uit(s) for s in (_third + "*3", "~" + _third + "*3", f"sqr({_third})*9", f"inv({_third})", _huge + "/500!", "2^" + _third + "^3-2^(1/27)")]
+      == ["1", "-1", "1", "3", "1", "0"], "and the next sum works with that")
+klopt([rm.toon_som(s) for s in (_third + "*3", "2-~" + _third, "~" + _third + "^2", _huge + "+1", _huge + "^2", "~" + _huge + "^2")]
+      == ["0,3333333333333333 × 3", "2 − (−0,3333333333333333)", "(−0,3333333333333333)^2", "1,22013682599111e+1134 + 1",
+          "(1,22013682599111e+1134)^2", "(−1,22013682599111e+1134)^2"], "you see it as a number like the others")
+klopt([typ("5", _third), typ(".", _third), typ(".", "2+" + rm.answer(Decimal("12345678901234567"))), typ("+2", _third), typ("(", _third),
+       rm.weg("2+~" + _third), rm.weg("2+~" + _huge), typ("5", "2+~" + _huge)]
+      == ["0.33333333333333335", _third, "2+0.", _third + "+2", _third + "*(", "2+~0.333333333333333", "2+", "2+5"],
+      "typing on goes in the digits that you see; a number with an exponent goes as a whole")
+klopt([rm.pas_toe("2+" + _third, "sqr"), rm.wissel_teken("2+" + _third), rm.wissel_teken("2+~" + _third), rm.wis_invoer("2+~" + _third),
+       rm.put("2+7", _third), rm.constante(_third, "pi")]
+      == [f"2+sqr({_third})", f"2+~{_third}", f"2+{_third}", "2+", f"2+{_third}", f"{_third}*pi"]
+      and rm.is_number("~" + _third) and rm.plak("[5]") is None and uit("[5") == uit("[x]") == uit("5]") == "!ongeldig",
+      "and √, ±, CE, MR and π see one number")
+klopt([uit(s) for s in ("1/3*3-1", "1/3+1/3+1/3-1", "sqr(sqrt(2))-2", "(10/3-3)*3-1", _third + "*3-1", "(1/3*3)!", "1/(1/3*3-1)", "ln(e)-1")]
+      == ["0", "0", "0", "0", "0", "1", "!nul", "0"], "nothing is left of the rounding: 1 ÷ 3 × 3 − 1 = 0")
+klopt([uit(s) for s in ("1000000000000000000000000000000001-10^33", "1+10^-33-1", "1/3-0.3333333333333333", "10^40+1-10^40")]
+      == ["1", "1e-33", "3,333333333333333e-17", "0"], "and what is really there stays")
 klopt(rm.plak("1.234,56") == "1234.56" and rm.plak("3 × 4") == "3*4" and rm.plak("hallo") is None
       and rm.plak("1.234.567") == "1234567" and rm.plak("1,5e+20") is not None and rm.plak("12+3=") == "12+3"
       and rm.plak("3.5", ".") == "3.5", "plakken: Nederlandse getallen, × en =; tekst niet")
@@ -265,6 +288,19 @@ for _name, _codes, _expect in (
         ("10 × 3, then MR", ("5", "±", "MS", "C", "1", "0", "*", "3", "MR"), ("10 × −5", "-50")),
         ("8 = MR", ("5", "±", "MS", "C", "8", "=", "MR"), ("", "−5")),
         ("a minus that you type: − 5 ^ 2", ("-", "5", "^", "2"), ("−5^2", "-25"))):
+    _got = with_keys(*_codes)
+    klopt(_got == _expect, f"{_name}: {_got}")
+w.druk("MC")
+# B454: go on with an answer or with the memory: with the whole value, not with the digits on the screen.
+for _name, _codes, _expect in (
+        ("1 ÷ 3 = × 3 =", "1/3=*3=", ("", "1")), ("10 ÷ 3 = × 3 = − 10 =", "10/3=*3=-10=", ("", "0")),
+        ("2 ÷ 3 = × 3 = − 2 =", "2/3=*3=-2=", ("", "0")), ("√2 = x² = − 2 =", ("2", "sqrt", "=", "sqr", "=", "-", "2", "="), ("", "0")),
+        ("1 ÷ 3 = × 3", "1/3=*3", ("0,3333333333333333 × 3", "1")),
+        ("1 ÷ 3 = MS, then MR × 3 =", (*"1/3=", "MS", "C", "MR", "*", "3", "="), ("", "1")),
+        ("0 − 1 ÷ 3 = MS, 5 + MR", (*"0-1/3=", "MS", "C", "5", "+", "MR"), ("5 + −0,3333333333333333", "4,666666666666667")),
+        ("1 ÷ 3 = ⌫", (*"1/3=", "weg"), ("", "0,3333333333333333")),
+        ("1 ÷ 3 = ⌫ ⌫ × 3", (*"1/3=", "weg", "weg", "*", "3"), ("0,333333333333333 × 3", "0,999999999999999")),
+        ("20! × 20! = ÷ 20! =", ("2", "0", "!", "*", "2", "0", "!", "=", "/", "2", "0", "!", "="), ("", "2,43290200817664e+18"))):
     _got = with_keys(*_codes)
     klopt(_got == _expect, f"{_name}: {_got}")
 w.druk("MC")

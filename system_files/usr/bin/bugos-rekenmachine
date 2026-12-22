@@ -557,7 +557,7 @@ class Rekenmachine(QWidget):
         if self.fout:
             self.som, self.fout = "", ""
         elif self.klaar and self.uitkomst is not None:
-            self.som = rm.als_getal_tekst(self.uitkomst)
+            self.som = rm.answer(self.uitkomst)
         self.klaar = False
         self.vorige_som = ""
 
@@ -661,7 +661,7 @@ class Rekenmachine(QWidget):
             if self.geheugen is None:
                 return
             self._nieuw_begin()
-            self.som = rm.put(self.som, rm.als_getal_tekst(self.geheugen))
+            self.som = rm.put(self.som, rm.answer(self.geheugen))
         else:
             waarde = self.huidige_waarde()
             if waarde is None:

@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import math
 import re
-from decimal import Context, Decimal, DivisionByZero, InvalidOperation, Overflow, localcontext
+from decimal import (Context, Decimal, DivisionByZero, Inexact, InvalidOperation, Overflow, getcontext,
+                     localcontext)
 
 from bugos_base import t
 
@@ -23,6 +24,8 @@ CONSTANTEN = {"pi": Decimal("3.141592653589793238462643383279503"), "e": Decimal
 OPERATOREN = "+-*/^"
 SIGN = "~"             # the minus of a negative number: an answer, the memory, or made with ±. It goes along with the number
 #                        in everything you do next: (−5)^2 = 25. A - that you type counts after the power: −5^2 = −25 (B435).
+# An answer or the memory with more digits than you see stands in the sum as [0.333…], with all of them, so 1 ÷ 3 = × 3 = 1
+# (B454). See answer.
 
 
 class Fout(Exception):
@@ -40,16 +43,19 @@ class Fout(Exception):
 
 # ===================================================================================================== lezen
 
-_TOKEN = re.compile(r"\s*(?:(\d+\.?\d*|\.\d+)|([a-z]+)|(.))")
+_TOKEN = re.compile(r"\s*(?:(\d+\.?\d*|\.\d+)|\[(\d+\.?\d*(?:E[+-]\d+)?)\]|([a-z]+)|(.))")
 
 
 def tokens(som: str) -> list[tuple[str, str]]:
-    """De som in stukjes: ('getal', '12.5'), ('naam', 'sqrt'), ('teken', '+'). Fout('ongeldig') bij iets onbekends."""
+    """De som in stukjes: ('getal', '12.5'), ('answer', '1.22E+1134'), ('naam', 'sqrt'), ('teken', '+'). Fout('ongeldig')
+    bij iets onbekends."""
     uit: list[tuple[str, str]] = []
     for m in _TOKEN.finditer(som):
-        getal, naam, teken = m.groups()
+        getal, whole, naam, teken = m.groups()
         if getal is not None:
             uit.append(("getal", getal))
+        elif whole is not None:
+            uit.append(("answer", whole))
         elif naam is not None:
             if naam not in FUNCTIES and naam not in CONSTANTEN:
                 raise Fout("ongeldig")
@@ -97,7 +103,7 @@ class _Lezer:
             rechts, pct = self.term()
             if pct:                       # 200 + 10% = 200 + 20
                 rechts = waarde * rechts
-            waarde = waarde + rechts if plus else waarde - rechts
+            waarde = _tidy(waarde + rechts if plus else waarde - rechts)
         return waarde
 
     def term(self) -> tuple[Decimal, bool]:
@@ -118,16 +124,16 @@ class _Lezer:
                 waarde *= rechts
                 pct = False
             else:
-                return waarde, pct
+                return _tidy(waarde), pct
 
     def _kan_impliciet(self) -> bool:
         tk = self.kijk()
         if tk is None or self.i == 0:
             return False
         vorige = self.t[self.i - 1]
-        na_iets = vorige[0] == "getal" or (vorige[0] == "naam" and vorige[1] in CONSTANTEN) \
+        na_iets = vorige[0] in ("getal", "answer") or (vorige[0] == "naam" and vorige[1] in CONSTANTEN) \
             or (vorige[0] == "teken" and vorige[1] in ")!%")
-        voor_iets = tk[0] in ("naam", "getal") or (tk[0] == "teken" and tk[1] == "(")
+        voor_iets = tk[0] in ("naam", "getal", "answer") or (tk[0] == "teken" and tk[1] == "(")
         return na_iets and voor_iets
 
     def min_ervoor(self) -> tuple[Decimal, bool]:
@@ -167,6 +173,9 @@ class _Lezer:
         soort, tekst = self.neem()
         if soort == "getal":
             return Decimal(tekst)
+        if soort == "answer":
+            getcontext().flags[Inexact] = True       # (it may have been rounded, see _tidy)
+            return Decimal(tekst)
         if soort == "naam" and tekst in CONSTANTEN:
             return CONSTANTEN[tekst]
         if soort == "naam":
@@ -187,6 +196,16 @@ class _Lezer:
         if tekst == SIGN:
             return -self.basis()
         raise Fout("ongeldig")
+
+
+def _tidy(d: Decimal) -> Decimal:
+    """Take away what rounding left behind: 1 ÷ 3 × 3 is 0.999… with 34 nines, so 1; else − 1 gives −1e-34. In a sum in which
+    nothing was rounded every digit is real."""
+    if getcontext().flags[Inexact]:
+        short = d.normalize(Context(prec=PRECISIE - 4))
+        if len(short.as_tuple().digits) <= PRECISIE - 10:
+            return short
+    return d
 
 
 def _macht(grond: Decimal, exponent: Decimal) -> Decimal:
@@ -309,16 +328,21 @@ def toon_getal(d: Decimal, komma: str = ",", punt: str = ".") -> str:
     return teken + heel + (komma + rest if rest else "")
 
 
-def als_getal_tekst(d: Decimal) -> str:
-    """Een uitkomst terug in een som (om verder te rekenen): gewone cijfers, zonder e."""
-    with localcontext(Context(prec=TONEN)):
-        d = +d
-    if d.is_zero():
-        return "0"
-    tekst = format(abs(d), "f")
-    if "." in tekst:
-        tekst = tekst.rstrip("0").rstrip(".")
-    return (SIGN if d < 0 else "") + tekst
+def answer(d: Decimal) -> str:
+    """An answer or the memory as a piece of the next sum: its digits, or [the whole value] when it has more than you see."""
+    shown = toon_getal(d.copy_abs(), ".", "")
+    if "e" in shown or Decimal(shown) != d.copy_abs():
+        shown = f"[{d.copy_abs()}]"
+    return (SIGN if d < 0 else "") + shown
+
+
+def _typed(som: str) -> str:
+    """The sum with an answer at its end as the digits that you see, to go on typing in them. One that you see with an
+    exponent (1.22e+1134) has no digits to type in: it goes."""
+    if not som.endswith("]"):
+        return som
+    shown = toon_getal(Decimal(som[som.rindex("[") + 1:-1]), ".", "")
+    return wis_invoer(som) if "e" in shown else som[:som.rindex("[")] + shown
 
 
 def _groepen(heel: str, punt: str) -> str:
@@ -350,10 +374,16 @@ def toon_som(som: str, komma: str = ",", punt: str = ".") -> str:
             heel, punt_erin, rest = tekst.partition(".")
             uit.append(_groepen(heel, punt) + (komma if punt_erin else "") + rest + close)
             close = ""
+        elif soort == "answer":
+            number = toon_getal(Decimal(tekst), komma, punt)
+            if "e" in number and not close and stukken[i + 1:i + 2] in ([("teken", "^")], [("teken", "!")]):
+                number = f"({number})"                 # (1e+20)^2
+            uit.append(number + close)
+            close = ""
         elif tekst == SIGN:
             # Between brackets where the minus would read as something else: (−5)^2 and 10 − (−5).
             number, after = (*stukken[i + 1:i + 3], ("", ""), ("", ""))[:2]
-            if number[0] == "getal" and (after[1] in ("^", "!") or vorige == ("teken", "-")):
+            if number[0] in ("getal", "answer") and (after[1] in ("^", "!") or vorige == ("teken", "-")):
                 uit.append("(")
                 close = ")"
             uit.append("−")
@@ -386,7 +416,7 @@ def _laatste_getal(som: str) -> str:
 
 def is_number(som: str) -> bool:
     """Is this sum just one number, with nothing to work out?"""
-    return bool(re.fullmatch(rf"[-{SIGN}]?(\d+\.?\d*|\.\d+)", som))
+    return bool(re.fullmatch(rf"[-{SIGN}]?(\d+\.?\d*|\.\d+|\[[^\[\]]*\])", som))
 
 
 def begin_laatste(som: str) -> int | None:
@@ -402,6 +432,8 @@ def _begin_without_sign(som: str) -> int | None:
         i -= 1
     if i == 0:
         return None
+    if som[i - 1] == "]":
+        return som.rindex("[", 0, i)
     if som[i - 1] == ")":
         diepte = 0
         j = i - 1
@@ -439,6 +471,8 @@ def tik(som: str, teken: str) -> str:
     """Typ één teken (cijfer, komma als '.', + - * / ^ ( ) % !). Wat niet kan, doet niets."""
     if som.endswith(SIGN) and not teken.isdigit() and teken not in ".(":
         som = som[:-1]                       # ± and then no number: the minus goes
+    if teken.isdigit() or (teken == "." and "." not in _laatste_getal(_typed(som))):
+        som = _typed(som)
     laatste = som[-1:] if som else ""
     if teken.isdigit():
         if laatste in (")", "!", "%"):
@@ -449,7 +483,7 @@ def tik(som: str, teken: str) -> str:
         return som + teken
     if teken == ".":
         getal = _laatste_getal(som)
-        if "." in getal:
+        if "." in getal or laatste == "]":
             return som
         if not getal:
             if laatste in (")", "!", "%") or (laatste.isalpha() and begin_laatste(som) is not None):
@@ -531,7 +565,7 @@ def wissel_teken(som: str) -> str:
     stuk = som[b:]
     if stuk.startswith(SIGN):
         return som[:b] + stuk[1:]
-    if re.fullmatch(r"\d+\.?\d*|\.\d+", stuk):
+    if is_number(stuk):
         if b > 0 and som[b - 1] == "-" and (b == 1 or som[b - 2] in OPERATOREN + "("):
             return som[:b - 1] + stuk
         return som[:b] + SIGN + stuk
@@ -544,6 +578,9 @@ def weg(som: str) -> str:
     """Backspace: het laatste teken weg; 'sqrt(' of 'pi' in één keer."""
     if not som:
         return ""
+    if som.endswith("]"):
+        digits = _typed(som)
+        return digits[:-1] if digits != wis_invoer(som) else digits
     m = re.search(r"([a-z]+\(|pi|e)$", som)
     if m and (m.group(1).endswith("(") or m.group(1) in CONSTANTEN):
         return som[: m.start(1)]
@@ -581,7 +618,7 @@ def plak(tekst: str, komma: str = ",") -> str | None:
     if s.endswith("="):
         s = s[:-1]
     s = re.sub(r"(\d)[eE]([+-]?\d+)", r"\1*10^(\2)", s)   # 1,5e+20 (zoals de Rekenmachine hem laat zien)
-    if not s or len(s) > 500 or SIGN in s:
+    if not s or len(s) > 500 or SIGN in s or "[" in s:
         return None
     if s[0] == "-" and is_number(s):
         s = SIGN + s[1:]
