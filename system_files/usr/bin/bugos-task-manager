@@ -521,11 +521,8 @@ class Taakbeheer(AdvancedPages, Venster):
         return nieuw
 
     def maak_opstarten(self) -> Pagina:
-        p = tm_page(t("Start mee als je inlogt", "Starts when you log in"), "",
-                    t("Deze programma's starten vanzelf als je inlogt. Zet uit wat je niet elke dag nodig hebt: "
-                      "dan is je computer sneller klaar.",
-                      "These programs start by themselves when you log in. Turn off what you do not need every "
-                      "day: then your computer is ready sooner."))
+        p = tm_page(t("Opstart-apps", "Startup apps"), "",
+                    t("Apps die starten als je inlogt.", "Apps that start when you sign in."))
         self.opstart_pagina = p
         # The rows like the open programs on the Overview: on the page itself, no card around them, no lines between.
         self.opstart_kaart = QWidget()
@@ -695,8 +692,7 @@ class Taakbeheer(AdvancedPages, Venster):
         for item in lijst:
             kaart.lay.addWidget(OpstartRij(item, self.zet_opstart))
         if not lijst:
-            leeg = label(t("Er start niets extra mee. Mooi zo: zo is je computer snel klaar.",
-                           "Nothing extra starts. Good: your computer is ready quickly."), "sub")
+            leeg = label(t("Geen apps die vanzelf starten", "No apps start by themselves"), "sub")
             leeg.setContentsMargins(14, 10, 14, 10)
             kaart.lay.addWidget(leeg)
         self.count_startup()

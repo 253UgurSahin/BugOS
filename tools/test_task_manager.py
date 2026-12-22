@@ -1201,6 +1201,19 @@ try:
     app.processEvents()
     rijen = venster.paginas["opstarten"].findChildren(tb.OpstartRij)
     klopt(len(rijen) == 3, "venster: Opstarten toont de programma's met een schuifje")
+    # B606: the same list is in Settings, so it has the same words here.
+    _kop606 = venster.paginas["opstarten"].kop
+    _bron606 = (ROOT / "system_files/usr/lib/bugos/python/bugos_settings_meer.py").read_text()
+    _bron606 = _bron606[_bron606.index("class OpstartenPagina"):]
+    _echt606, tb.bt.opstart_lijst = tb.bt.opstart_lijst, lambda: []
+    venster.vul_opstarten()
+    _leeg606 = venster.opstart_kaart.lay.itemAt(0).widget().text()
+    tb.bt.opstart_lijst = _echt606
+    venster.vul_opstarten()
+    klopt(f'titel_nl, titel_en = "{_kop606.titel.text()}", ' in _bron606 and f't("{_leeg606}", ' in _bron606
+          and _kop606.sub.text() == "Apps die starten als je inlogt.",
+          f"B606: Startup has the words of Settings > Startup apps ({_kop606.titel.text()!r}, {_kop606.sub.text()!r}, "
+          f"{_leeg606!r})")
     # C-17: Details legt uit wat de grijze regels zijn (onder de tabel, en als tip op elke kolom).
     _r17 = bt.ProcesRegel(1, "plasmashell", 1000, "jij", "", 0.0, 1, True, True, 5)
     venster.proces_model.zet([_r17])
