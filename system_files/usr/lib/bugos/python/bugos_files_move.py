@@ -5,7 +5,7 @@ In plain words:
     always copies. While you drag you see which one it will be, and the folder that will receive it lights up: a
     tile, a place in the sidebar (Home, Documents, a pinned folder, a drive) or a piece of the path at the top.
   - The same name is already there: a question (Replace, Skip, Keep both) with 'do the same for the rest'.
-  - Undo (Ctrl+Z, or the button in the message) for a move and a copy.
+  - Undo (Ctrl+Z, or the button in the message) for a move, a copy, a new name, and a new folder or text file.
   - Right-click > Move to / Copy to: recent and common places, or choose a folder.
   - Progress for a big job: how many bytes of how many, and about how long it still takes.
 
@@ -15,6 +15,7 @@ The copying itself is in bugos_files_acties (Klus, kopieer_een, replace_one, Und
 
 from __future__ import annotations
 
+import errno
 import os
 from pathlib import Path
 
@@ -22,8 +23,8 @@ from bugos_ui import Knop, lijn_icoon, t
 from bugos_shell import VraagDialoog
 from bugos_drives import mooie_maat
 from bugos_files_acties import (
-    KEEP_BOTH, REPLACE, SKIP, JobRecord, UndoJob, achter_uitleg, find_clashes, is_real_dir, prullenbak, same_kind,
-    zelfde_schijf,
+    KEEP_BOTH, REPLACE, SKIP, JobRecord, UndoJob, achter_uitleg, find_clashes, fout_uitleg, is_real_dir, prullenbak,
+    same_kind, zelfde_schijf,
 )
 from bugos_files_onderdelen import DROP_ROL
 from bugos_files_plekken import plekken, thuis, vastgezet, zit_in
@@ -484,6 +485,29 @@ class MoveCopy:
         self._start_klus(sources, folder, move, klembord=False)
 
     # --------------------------------------------------------------- undo
+    def _undo_made(self, made: Path) -> None:
+        """Undo New folder or New text file: it goes away again, but only while there is nothing in it."""
+        if self.in_folder and is_real_dir(made) and zit_in(self.huidig, made):
+            self.ga_naar(made.parent)
+        try:
+            if is_real_dir(made):
+                made.rmdir()
+            elif os.lstat(made).st_size:
+                raise OSError(errno.ENOTEMPTY, os.strerror(errno.ENOTEMPTY))
+            else:
+                made.unlink()
+        except FileNotFoundError:
+            self.melding.toon(t("Er is niets om ongedaan te maken.", "There is nothing to undo."))
+        except OSError as e:
+            if e.errno in (errno.ENOTEMPTY, errno.EEXIST):
+                text = t("'{name}' is niet leeg en blijft staan.", "'{name}' is not empty, so it stays.")
+            else:
+                text = t("'{name}' kon niet weg: {reason}.", "'{name}' could not be deleted: {reason}.")
+            self.melding.toon(text.format(name=made.name, reason=fout_uitleg(e.errno)), "let_op")
+        else:
+            self.melding.toon(t("Ongedaan gemaakt: '{name}' is weer weg.", "Undone: '{name}' is gone again.").format(
+                name=made.name), "goed")
+
     def undo_job(self) -> None:
         """Undo the last move or copy (on the background, see UndoJob)."""
         record = self.last_job
@@ -492,6 +516,10 @@ class MoveCopy:
         if self.klus and self.klus.isRunning():
             self.melding.toon(t("Even wachten: er loopt nog iets (kopiëren of weggooien).",
                                 "One moment: something is still busy (copying or deleting)."), "let_op")
+            return
+        if record.made is not None:
+            self.last_job = None
+            self._undo_made(record.made)
             return
         for_good = False
         if not record.move:
@@ -542,6 +570,9 @@ class MoveCopy:
         elif job.achter:   # it changed while it was moved back: the rest is back, this is still where it was
             self.melding.toon(achter_uitleg(job.achter, False), "let_op", seconden=0)
             self.sluit_na_klus = False
+        elif job.verplaats and all(was.parent == now.parent for was, now in job.record.placed) and job.back:
+            self.melding.toon(t("Ongedaan gemaakt: de naam is weer '{name}'.", "Undone: the name is '{name}' again.").format(
+                name=job.back[0].name), "goed")
         elif job.verplaats:
             self.melding.toon(t(f"Ongedaan gemaakt: {done} {'ding staat' if done == 1 else 'dingen staan'} weer "
                                 "op de oude plek.",

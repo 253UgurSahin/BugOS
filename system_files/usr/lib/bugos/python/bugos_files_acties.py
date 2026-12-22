@@ -978,10 +978,12 @@ def replace_one(source: Path, folder: Path, move: bool, left_behind: list, on_fl
 
 @dataclass
 class JobRecord:
-    """What a finished move or copy did, so Undo (Ctrl+Z, or the button in the message) can take it back."""
+    """What a finished move or copy did, so Undo (Ctrl+Z, or the button in the message) can take it back. Rename is a move
+    within its folder."""
     move: bool
     placed: list[tuple[Path, Path]] = field(default_factory=list)    # (where it was, where it is now)
     trashed: list[tuple[Path, Path]] = field(default_factory=list)   # what Replace put in the trash: (file, info)
+    made: Path | None = None   # what New folder or New text file made
 
 
 def houd_vast(paden: list[Path]) -> list[int]:
@@ -1170,6 +1172,7 @@ class UndoJob(Klus):
         self.record = record
         self.delete_for_good = delete_for_good
         self.failed = 0
+        self.back: list[Path] = []   # where it is again
 
     def run(self) -> None:
         # Hold the drives of both sides, like the job itself (houd_vast).
@@ -1183,11 +1186,19 @@ class UndoJob(Klus):
 
     def _undo_one(self, was: Path, now: Path) -> None:
         if not os.path.lexists(now):
+            if now.parent.is_dir():   # else the drive itself is gone
+                raise KopieFout(errno.ENOENT, t("'{name}' is er niet meer.", "'{name}' is no longer there.").format(
+                    name=now.name))
             raise OSError(errno.ENOENT, os.strerror(errno.ENOENT), str(now))
-        if self.verplaats:
+        if self.verplaats and same_item(was, now):   # only other capitals, on a stick that sees them as the same name
+            os.rename(now, was)
+            self.back.append(was)
+        elif self.verplaats:
             was.parent.mkdir(parents=True, exist_ok=True)
-            kopieer_een(now, was.parent, True, self.achter, self.wegschrijven.emit, stop=lambda: self.gestopt,
-                        name=was.name)
+            back = kopieer_een(now, was.parent, True, self.achter, self.wegschrijven.emit, stop=lambda: self.gestopt,
+                               name=was.name)
+            if back is not None:
+                self.back.append(back)
         elif zelfde_schijf(now, thuis()):
             naar_prullenbak(now)
         elif self.delete_for_good:

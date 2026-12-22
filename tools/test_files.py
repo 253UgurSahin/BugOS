@@ -3074,6 +3074,59 @@ venster.weggooien()
 klopt(venster.last_job is None and venster.laatst_weg, "undo: after a delete, Undo is about the delete")
 venster.ongedaan()
 klopt((_w / "move-me.txt").exists(), "undo: ... and puts the deleted file back")
+# B092: Ctrl+Z is about the last thing you did, also after Rename, New folder and New text file (like Windows). It took back
+# something from before: a file you had deleted came back, and the new name stayed.
+
+
+def _last(do, on: Path, answer: str, meanwhile=None) -> tuple[list[str], str]:
+    """Delete junk.txt, then do this with 'on' (answer: the name you type), then Ctrl+Z: (what is there now, the message)."""
+    (_w / "junk.txt").write_text("junk")
+    venster.vraag_tekst = lambda *a, **k: answer
+    venster.gekozen = lambda: [_w / "junk.txt"]
+    venster.weggooien()
+    venster.gekozen = lambda: [on]
+    do()
+    if meanwhile:
+        meanwhile()
+    venster.ongedaan()
+    _wait_job()
+    return sorted(p.name for p in _w.iterdir() if p.name not in _there92), venster.melding.tekst.text()
+
+
+_there92 = {p.name for p in _w.iterdir()}
+_old_ask = venster.vraag_tekst
+(_w / "leter.txt").write_text("letter")
+_after = {"rename": _last(venster.hernoem, _w / "leter.txt", "letter.txt")}
+(_w / "leter.txt").unlink(missing_ok=True)
+(_w / "letter.txt").unlink(missing_ok=True)
+klopt(_after["rename"][0] == ["leter.txt"] and "'leter.txt'" in _after["rename"][1],
+      f"B092: Ctrl+Z after Rename gives the old name back, not the file you deleted before ({_after['rename']})")
+_after = {"folder": _last(venster.nieuwe_map, _w, "Fresh"), "file": _last(venster.nieuw_tekstbestand, _w, "Note")}
+klopt(all(left == [] and "Ongedaan gemaakt" in said for left, said in _after.values()),
+      f"B092: ... after New folder and New text file: that one goes away again ({_after})")
+_after = {"folder": _last(venster.nieuwe_map, _w, "Fresh", lambda: (_w / "Fresh" / "photo.jpg").write_text("photo")),
+          "file": _last(venster.nieuw_tekstbestand, _w, "Note", lambda: (_w / "Note.txt").write_text("a note"))}
+klopt((_w / "Fresh" / "photo.jpg").exists() and (_w / "Note.txt").read_text() == "a note"
+      and all("niet leeg" in said for _left, said in _after.values()),
+      f"B092: ... unless you put something in it already ({_after})")
+_sh.rmtree(_w / "Fresh")
+(_w / "Note.txt").unlink()
+# A USB stick sees Photo.JPG and Photo.jpg as one file (here: two names of the same file).
+(_w / "Photo.jpg").write_text("photo")
+os.link(_w / "Photo.jpg", _w / "Photo.JPG")
+venster.last_job, venster.laatst_weg = _ac_clash.JobRecord(True, [(_w / "Photo.JPG", _w / "Photo.jpg")]), []
+venster.ongedaan()
+_wait_job()
+klopt(not [p for p in _w.iterdir() if "(2)" in p.name], "B092: other capitals on a USB stick: the old name back, not 'Photo (2).JPG'")
+for _n in ("Photo.jpg", "Photo.JPG", "Photo (2).JPG"):
+    (_w / _n).unlink(missing_ok=True)
+venster.last_job = _ac_clash.JobRecord(False, [(_w / "move-me.txt", _w / "Dest" / "gone.txt")])
+venster.ongedaan()
+_wait_job()
+klopt("is er niet meer" in venster.melding.tekst.text() and "eruit gehaald" not in venster.melding.tekst.text(),
+      f"B092: a copy that is gone by now: not 'was it unplugged?' ({venster.melding.tekst.text()!r})")
+venster.vraag_tekst = _old_ask
+del venster.gekozen
 # B076: undo of a move from another drive, and a file there is saved again while it is moved back: it stays, and is named.
 _far = _w / "Dest" / "far"
 _far.mkdir()

@@ -720,6 +720,7 @@ class Bewerken:
             return
         try:
             oud.rename(doel)
+            self.last_job, self.laatst_weg = JobRecord(True, [(oud, doel)]), []   # Undo is about this from now on
         except OSError as e:
             reden = self.naam_fout(e)
             self.melding.toon(t(f"Naam wijzigen lukte niet: {reden}.", f"Rename failed: {reden}."), "fout")
@@ -738,6 +739,7 @@ class Bewerken:
         doel = vrije_naam(self.huidig / naam)
         try:
             doel.mkdir()
+            self.last_job, self.laatst_weg = JobRecord(False, made=doel), []
             QTimer.singleShot(300, lambda: self.selecteer(doel))
         except OSError as e:
             reden = self.naam_fout(e)
@@ -766,6 +768,7 @@ class Bewerken:
             # 'x': alleen maken als hij er nog niet is (ook als er intussen iets met die naam kwam).
             with open(doel, "x", encoding="utf-8"):
                 pass
+            self.last_job, self.laatst_weg = JobRecord(False, made=doel), []
             QTimer.singleShot(300, lambda: self.selecteer(doel))
         except OSError as e:
             reden = self.naam_fout(e)
