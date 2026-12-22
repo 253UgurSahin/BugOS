@@ -67,6 +67,7 @@ RECENT_MAX = 10
 SESSION_DELAY = 1000              # ms after the last keystroke before the session is written (never lose text)
 SESSION_LATEST = 5000             # ms after the first one, for who types on without such a pause
 SESSION_RETRY = 10000             # ms before the next try when it could not be written (a full disk)
+CLOSE_TOGETHER = 150              # ms in which the system asks all windows to close at a sign-out
 TEKSTSOORTEN = ("*.txt *.text *.log *.md *.ini *.cfg *.conf *.csv *.json *.xml *.yaml *.yml *.bat *.cmd *.ps1 *.sh "
                 "*.py *.js *.html *.css *.srt")
 # Glyphs of the title bar (24 grid, design step 3b): the explorer toggle and the compare tab (two columns), and the
@@ -1169,6 +1170,8 @@ class SessionKeeper(QObject):
         self.timer = QTimer(self, singleShot=True, interval=SESSION_DELAY, timeout=self.save_now)
         self.latest = QTimer(self, singleShot=True, timeout=self.save_now)
         self.retry = QTimer(self, singleShot=True, interval=SESSION_RETRY, timeout=self.save_now)
+        self.asked: list[Teksteditor] = []       # the windows that the system just asked to close
+        self.together = QTimer(self, singleShot=True, timeout=self._close_asked)
 
     def register(self, window: "Teksteditor") -> None:
         if window not in self.windows:
@@ -1213,6 +1216,21 @@ class SessionKeeper(QObject):
         for w in self.windows:
             w.show_keep_problem()
         return self.problem is None
+
+    def ask_to_close(self, window: "Teksteditor") -> None:
+        """The system asks this window to close, and there are more. It waits a moment for the others: when all of them
+        are asked (signing out, shutting down), that is File > Exit, which keeps every window and asks nothing."""
+        if window not in self.asked:
+            self.asked.append(window)
+        self.together.start(CLOSE_TOGETHER if [w for w in self.others(window) if w not in self.asked] else 0)
+
+    def _close_asked(self) -> None:
+        asked, self.asked = [w for w in self.asked if w.isVisible()], []
+        if all(w in asked for w in self.windows if w.isVisible()):
+            self.quit_all()
+            return
+        for w in asked:
+            w.close()
 
     def quit_all(self) -> None:
         """File > Exit: close every window. With 'Continue' at start, they all come back the next time. When the session
@@ -2346,6 +2364,10 @@ class Teksteditor(QWidget):
         k = keeper()
         verder = self.inst["on_start"] != "new"
         laatste = not k.others(self)
+        if e.spontaneous() and verder and not laatste and not k.frozen:
+            e.ignore()
+            k.ask_to_close(self)
+            return
         if verder and (k.frozen or (laatste and k.save_now())):    # (frozen: File > Exit wrote it already)
             k.frozen = True
             k.drop(self)                   # (written: the session on disk keeps it)

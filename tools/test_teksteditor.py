@@ -2046,6 +2046,74 @@ klopt(len(gevraagd) == 2 and [(x.naam(), x.tekst()) for x in f1.bladen()] == [("
       f"with room for the names only, the files you had open do come back ({[x.naam() for x in f1.bladen()]})")
 f1.close()
 
+# B474: sign-out and shutdown ask every window to close at the same moment. That is File > Exit then: everything is kept,
+# and nothing waits for an answer. Closing one of two windows (Alt+F4) still asks.
+from PySide6.QtGui import QCloseEvent  # noqa: E402
+
+
+class _SystemAsks(QCloseEvent):
+    """A request to close that comes from the system, not from the × in our own title bar."""
+
+    def spontaneous(self) -> bool:
+        return True
+
+
+def _asked_to_close(*windows, wait: float = 400) -> None:
+    for x in windows:
+        e = _SystemAsks()
+        x.closeEvent(e)
+        if e.isAccepted():
+            x.hide()                  # (as Qt does)
+    QTest.qWait(wait)
+
+
+def _two_windows(second: str = "twee") -> list:
+    ed._KEEPER = None
+    ts.clear_session()
+    x = ed.open_windows([str(docs / "erbij.txt")])[0]
+    x.show()
+    y = x.nieuw_venster()
+    if second:
+        y.blad().insertPlainText(second)
+    return [x, y]
+
+
+_answer(QDialog.DialogCode.Rejected)
+_g = _two_windows()
+_g[0].nieuw().insertPlainText("een")
+_asked_to_close(*_g)
+_s = ts.read_session(ed.keeper().folder)
+klopt(not gevraagd and not any(x.isVisible() for x in _g) and [len(x["tabs"]) for x in _s] == [2, 1],
+      f"signing out with two windows: no question, both windows are kept ({gevraagd}, {[x.isVisible() for x in _g]}, {[len(x['tabs']) for x in _s]})")
+_g = _two_windows()
+_asked_to_close(*_g)
+_s = ts.read_session(ed.keeper().folder)
+klopt(not gevraagd and [[tab["path"] and Path(tab["path"]).name for tab in x["tabs"]] for x in _s] == [["erbij.txt"], [None]],
+      f"a window without changes is kept too, whichever was asked first ({gevraagd}, {_s})")
+_g = _two_windows()
+_asked_to_close(_g[1])
+klopt(len(gevraagd) == 1 and all(x.isVisible() for x in _g), f"one of two windows: the question, and Cancel keeps it ({gevraagd})")
+_answer(ed.BewaarVraag.NIET)
+_asked_to_close(_g[1])
+klopt(len(gevraagd) == 1 and _g[0].isVisible() and not _g[1].isVisible(), f"and Don't save closes only that one ({gevraagd})")
+_answer(ed.BewaarVraag.NIET)
+_asked_to_close(_g[0])
+klopt(not gevraagd and not _g[0].isVisible(), "the last window: no question, as always")
+_g = _two_windows()
+ts.write_atomic = _disk_full
+_asked_to_close(*_g)
+klopt(len(gevraagd) == 1 and not any(x.isVisible() for x in _g), f"signing out with a full disk: the question does come ({gevraagd})")
+ts.write_atomic = _real_write
+_g = _two_windows()
+_g.append(_g[0].nieuw_venster())
+_g[2].blad().insertPlainText("drie")
+_answer(ed.BewaarVraag.NIET)
+_asked_to_close(*_g[1:])
+klopt(len(gevraagd) == 2 and [x.isVisible() for x in _g] == [True, False, False], f"two of three windows: both ask ({gevraagd}, {[x.isVisible() for x in _g]})")
+_g[0].close()
+ed._KEEPER = None
+ts.clear_session()
+
 # B430: a file whose name is not valid UTF-8 (from an old zip or USB stick) in one tab does not stop the session.
 _odd = Path(os.fsdecode(os.fsencode(str(docs)) + b"/caf\xe9.txt"))
 _odd.write_text("menu\n")
