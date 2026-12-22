@@ -771,8 +771,7 @@ class GraphicsCardPage(Blad):
         if "clock_offset" in limits:
             raised = clock > 0
         elif "max_core_clock" in limits:
-            base = card.od.sclk[1] if card.od and card.od.sclk else limits["max_core_clock"][1]
-            raised = clock > base
+            raised = clock > (gpu.own_clock(self.state, card) or self.shown.get("max_core_clock", clock))
         else:
             raised = False
         power = self.power.value()

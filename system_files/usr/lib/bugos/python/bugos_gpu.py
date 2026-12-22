@@ -706,6 +706,14 @@ def in_use(card: Card, values: dict, without_tuning: bool = False) -> dict:
     return {k: v for k, v in values.items() if now.get(k) == v}
 
 
+def own_clock(state: dict, card: Card) -> int | None:
+    """The highest GPU clock that the card has by itself (RDNA 1-3). The driver only reports the one that is set now, so
+    bugos-gpu-root keeps it from the moment it changes it. None: not known (an earlier version of BugOS changed it)."""
+    if "max_core_clock" in in_use(card, kept(state, card)):
+        return state.get("own_clock", {}).get(card.slot)
+    return card.od.sclk[1] if card.od and card.od.sclk else None
+
+
 def describe(card: Card, tuning: dict) -> str:
     """One journal line: 'power_cap 280W (range 220-340), fan curve [(40,30),...], sclk_offset -100MHz, ...'."""
     parts = []
@@ -968,9 +976,9 @@ def notice_file() -> Path:
 
 
 def read_state() -> dict:
-    """{'cards': {slot: values}, 'ids': {slot: which card they are for (Card.ident)}, 'overdrive_requested': bool,
-    'overdrive_boot': the start (boot_id) that was asked in}: written by bugos-gpu-root (0644), read by Settings and Help
-    without a password."""
+    """{'cards': {slot: values}, 'ids': {slot: which card they are for (Card.ident)}, 'own_clock': {slot: the highest GPU
+    clock it has by itself}, 'overdrive_requested': bool, 'overdrive_boot': the start (boot_id) that was asked in}: written
+    by bugos-gpu-root (0644), read by Settings and Help without a password."""
     try:
         data = json.loads(state_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -980,11 +988,14 @@ def read_state() -> dict:
     cards_ = data.get("cards")
     data["cards"] = {k: v for k, v in cards_.items() if isinstance(v, dict) and v} if isinstance(cards_, dict) else {}
     data["ids"] = data["ids"] if isinstance(data.get("ids"), dict) else {}
+    clocks = data.get("own_clock")
+    data["own_clock"] = {k: v for k, v in clocks.items() if isinstance(v, int)} if isinstance(clocks, dict) else {}
     return data
 
 
 def write_state(data: dict) -> None:
-    data["ids"] = {slot: ident for slot, ident in data.get("ids", {}).items() if slot in data["cards"]}
+    for key in ("ids", "own_clock"):
+        data[key] = {slot: v for slot, v in data.get(key, {}).items() if slot in data["cards"] and v is not None}
     path = state_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".new")

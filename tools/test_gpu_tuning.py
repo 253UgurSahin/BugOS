@@ -1977,6 +1977,46 @@ with Real():
     check(said == [["Part of your tuning is not in use: Advanced tuning is off."], 250, True,
                    ["Your tuning is not in use: Advanced tuning is off."], 304],
           f"page (Advanced tuning off again): it says what holds the rest of your tuning back ({said})")
+
+    # B363: a lowered power limit holds a raised clock back, before Apply and after it. The driver only reports the clock
+    # that is set now, so the card's own clock is remembered.
+    def limited(power: int, clock: int, apply: bool) -> str:
+        """The line on the clock row with these values."""
+        page.power.balk.setValue(power)
+        page.clock.balk.setValue(clock)
+        if apply:
+            answers.append(True)
+            page.apply()
+            deadline = time.monotonic() + 30
+            while page.proc is not None and time.monotonic() < deadline:
+                app.processEvents()
+                time.sleep(0.02)
+        settle()
+        line = page.deps.lines["gpu-clock-power-limit"]
+        return line.plain if line.isVisibleTo(page) else ""
+
+    lactd.close()
+    lactd = FakeLactdWrites(TMP / "lactd.sock", "1002:73BF-1DA2:E490-" + SLOT, rdna3)
+    page.advanced_open = True
+    open_card(rdna3, TMP / "page-own-clock")
+    own = page.clock.value()
+    said = [limited(250, own + 300, False), limited(250, own + 300, True), limited(240, own + 300, True)]
+    open_card(rdna3, TMP / "page-own-clock")
+    said.append(limited(240, own + 300, False))
+    check(said == ["Power limit is at 82%: the card may not reach this clock."] * 2
+          + ["Power limit is at 79%: the card may not reach this clock."] * 2 and page.saved.get("max_core_clock") == own + 300,
+          f"page (RDNA 3): the clock row names the power limit before Apply, after it, and the next time ({said})")
+    said = [limited(240, own - 100, False), limited(240, own - 100, True), limited(240, own, False)]
+    check(said == ["", "", ""] and page.saved.get("max_core_clock") == own - 100,
+          f"page (RDNA 3): a clock that is not above the card's own is not held back ({said})")
+    earlier = json.loads((TMP / "page-own-clock" / "state.json").read_text())
+    own_kept = earlier.pop("own_clock", None)
+    (TMP / "page-own-clock" / "state.json").write_text(json.dumps(earlier))      # as an earlier version left it
+    open_card(rdna3, TMP / "page-own-clock")
+    limited(240, own - 100, True)
+    after = json.loads((TMP / "page-own-clock" / "state.json").read_text())
+    check(own_kept == {SLOT: own} and after["cards"][SLOT]["max_core_clock"] == own - 100 and after["own_clock"] == {},
+          f"state.json has the card's own clock, never a clock that somebody set ({own_kept} {after})")
 sg.KeepDialog = real_keep
 sg.vraag_ja = real_vraag
 lactd.close()

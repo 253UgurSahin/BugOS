@@ -142,10 +142,11 @@ def read_first_line() -> str:
             return ""
 
 
-def set_card_state(card: gpu.Card, values: dict) -> None:
+def set_card_state(card: gpu.Card, values: dict, own_clock: int | None) -> None:
     state = gpu.read_state()
     if values:
         state["cards"][card.slot], state["ids"][card.slot] = values, card.ident()
+        state["own_clock"][card.slot] = own_clock
     else:
         state["cards"].pop(card.slot, None)
     gpu.write_state(state)
@@ -174,6 +175,7 @@ def apply(slot: str) -> int:
         print("REFUSED " + "; ".join(problems), file=sys.stderr)
         return 3
     values = gpu.clean(values)
+    own_clock = gpu.own_clock(gpu.read_state(), card)   # the driver reports another one once it is changed
     if not ensure_lactd():
         return 4
     try:
@@ -218,7 +220,7 @@ def apply(slot: str) -> int:
             say("REVERTED")
             disable_lactd_if_idle()
             return 0
-        set_card_state(card, values)
+        set_card_state(card, values, own_clock)
         gpu.notice_file().unlink(missing_ok=True)
         gpu.log(f"apply {slot}: confirmed")
         if values:
