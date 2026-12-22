@@ -8,6 +8,8 @@
     bugos-live geenschijf vóór het installeren (bugos-install): ziet BugOS geen schijf om op te installeren, dan zegt
                           een venster waarom (vaak: de BIOS staat op RAID/Intel RST) en hoe het op te lossen is.
                           0 = er is een schijf (geen venster), 10 = stoppen
+    bugos-live internet   before installing (bugos-install): can this stick install now? The normal stick gets BugOS from
+                          the internet; without it the welcome window comes (with Wi-Fi). 0 = go on, 10 = stop
 """
 
 import os
@@ -625,8 +627,22 @@ def venster(args: list[str]) -> QWidget:
     return Live()
 
 
+def can_install_now() -> bool:
+    """BugOS is on the stick itself, or there is internet to get it from. A fresh look, not the last answer: the installer
+    changes the disk before it gets BugOS (B170)."""
+    if stick_offline():
+        return True
+    draai("nmcli", "networking", "connectivity", "check", timeout=25)
+    return net_toestand(False)[0]
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["internet"] and can_install_now():
+        return 0
     app = maak_app("bugos-live", "bugos-live", sys.argv)
+    if sys.argv[1:2] == ["internet"]:
+        uitvoeren(app, venster([]))
+        return STOPPEN
     if sys.argv[1:2] == ["bitlocker"]:
         return 0 if vraag_bitlocker() else STOPPEN
     if sys.argv[1:2] == ["geenschijf"]:

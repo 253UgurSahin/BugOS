@@ -14,6 +14,14 @@
 # shellcheck source=system_files/usr/share/bugos/lib.sh
 . /usr/share/bugos/lib.sh
 
+# No internet, while this stick gets BugOS from there? The installer would change the disk first and then fail. The Install
+# button of the welcome window is off then, but the icon on the desktop and in the Start menu also comes here (B170).
+# 10: stopped (the welcome window was there). Anything else, also an error: go on.
+bugos-live internet
+if [ "$?" = 10 ]; then
+    exit 0
+fi
+
 # lsblk --list: elke schijf én partitie op een eigen regel. (Met --json staan
 # partities "onder" de schijf, en dan zag de oude controle ze niet.)
 # De vraag is een BugOS-venster (bugos-live bitlocker; Enter = Stoppen): 0 = doorgaan, 10 = stoppen.

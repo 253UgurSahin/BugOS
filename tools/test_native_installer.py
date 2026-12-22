@@ -256,6 +256,36 @@ def test_live() -> None:
               f"30: online-stick met internet: 'Install BugOS' staat aan ({wo.chip.text()})")
         wo.close()
         VASTHOUDEN.append(wo)   # niet halverwege door Python laten opruimen (dat liet Qt vallen, zie w0)
+        # B170: the icon on the desktop and in the Start menu starts bugos-install without the welcome window. It asks
+        # 'bugos-live internet' first: 0 = go on, 10 = no internet (the welcome window was there instead).
+        was_argv, was_maak, was_uitvoeren = sys.argv, live.maak_app, live.uitvoeren
+        shown: list = []
+
+        def ask(conn: str) -> tuple[int, int]:
+            (TMP / "conn").write_text(conn + "\n", encoding="utf-8")
+            shown.clear()
+            code = live.main()
+            for v in shown:
+                v.timer.stop()
+                wacht(app, lambda v=v: not v._bezig, 8)
+            VASTHOUDEN.extend(shown)
+            return code, len(shown)
+
+        sys.argv, live.maak_app = ["bugos-live", "internet"], lambda *_a, **_k: app
+        live.uitvoeren = lambda _app, v: shown.append(v) or 0
+        try:
+            LOG.write_text("", encoding="utf-8")
+            online_, offline_ = ask("full"), ask("none")
+            looked = [r for r in log() if "connectivity check" in r]
+            button = shown and not shown[0].installeren.isEnabled() and "Connect to the internet" in shown[0].chip.text()
+            os.environ["BUGOS_STICK_MODUS"] = "offline"
+            stick = ask("none")
+            os.environ["BUGOS_STICK_MODUS"] = "online"
+        finally:
+            sys.argv, live.maak_app, live.uitvoeren = was_argv, was_maak, was_uitvoeren
+        klopt(online_ == (0, 0) and stick == (0, 0), f"B170: online, or BugOS is on the stick itself: the installer can start ({online_}, {stick})")
+        klopt(offline_ == (10, 1) and bool(button), f"B170: no internet: the welcome window says so, and the installer does not start ({offline_})")
+        klopt(len(looked) == 2, "B170: it asks for a fresh look at the internet, not the last answer")
     finally:
         os.environ.pop("BUGOS_STICK_MODUS", None)
         (TMP / "conn").write_text("none\n", encoding="utf-8")
@@ -778,7 +808,7 @@ def test_install() -> None:
     # bugos-live: 'start' (de melding) blijft staan tot iemand hem stopt, zoals het echte venster; het schrijft zijn
     # nummer op, zodat de test kan zien dat hij er was en daarna weg is. Wachten gebeurt in bash zelf (read op een
     # fifo, geen sleep): dan blijft het één proces dat bugos-live heet, en houdt niets de uitvoer van de test open.
-    nep("bugos-live", f'if [ "$1" = geenschijf ]; then exit "$(cat \'{TMP}/geenschijf-code\' 2>/dev/null || echo 0)"; fi\n'
+    nep("bugos-live", f'case "$1" in geenschijf | internet) exit "$(cat "{TMP}/$1-code" 2>/dev/null || echo 0)" ;; esac\n'
                       f'if [ "$1" = start ]; then echo "$$" > \'{TMP}/start-pid\'; exec >/dev/null 2>&1; '
                       f'rm -f \'{TMP}/start-fifo\'; mkfifo \'{TMP}/start-fifo\'; read -r -t 20 _ <> \'{TMP}/start-fifo\'; '
                       f'exit 0; fi\n'
@@ -823,7 +853,7 @@ def test_install() -> None:
         # 'bugos-live start' draait tegelijk met liveinst: in welke volgorde ze in het logboek komen, ligt niet vast.
         # Die regel hier dus weglaten; meldingen houdt bij of hij er was.
         return [r for r in log() if r.startswith(("bugos-live", "LANGUAGE=", "liveinst"))
-                and r not in ("bugos-live start", "bugos-live geenschijf")]
+                and r not in ("bugos-live start", "bugos-live geenschijf", "bugos-live internet")]
 
     draai_post = f"bash '{post}'\n"
     # 15. Gelukt, Nederlands gekozen. Anaconda schrijft LANG="nl_NL.UTF-8" (met aanhalingstekens, review I1).
@@ -878,7 +908,7 @@ def test_install() -> None:
         # 'bugos-live start' (de melding) staat hier niet in: die loopt tegelijk met liveinst (zie meldingen).
         return [x.split()[0] + (" " + x.split()[1] if x.startswith("bugos-live") and len(x.split()) > 1 else "")
                 for x in log() if x.startswith(("bugos-live", "liveinst", "zenity", "kdialog"))
-                and x not in ("bugos-live start", "bugos-live geenschijf")]
+                and x not in ("bugos-live start", "bugos-live geenschijf", "bugos-live internet")]
 
     r = bitlocker(10)
     klopt(r == ["bugos-live bitlocker"], f"19: BitLocker, 'Stop' (of het venster dicht): het installatieprogramma start niet ({r})")
@@ -909,6 +939,18 @@ def test_install() -> None:
     r = bitlocker(0)
     klopt(r == ["liveinst"], f"31: kon het niet nakijken (een fout): gewoon door ({r})")
     (TMP / "geenschijf-code").unlink()
+
+    # B170: the installer of the normal stick changes the disk and then gets BugOS from the internet. Without internet that
+    # left an empty disk, and the icon on the desktop did not look.
+    (TMP / "lsblk").write_text("\nntfs\nBitLocker\n", encoding="utf-8")
+    (TMP / "internet-code").write_text("10", encoding="utf-8")
+    r = bitlocker(0)
+    klopt(r == [] and "bugos-live internet" in log(), f"B170: no internet: no question and no installer, only the welcome window ({r})")
+    (TMP / "internet-code").write_text("1", encoding="utf-8")
+    r = bitlocker(0)
+    klopt(r == ["bugos-live bitlocker", "liveinst"], f"B170: it could not look (an error): go on as before ({r})")
+    (TMP / "internet-code").unlink()
+    (TMP / "lsblk").unlink()
 
     # 20. Statisch: niet meer exec liveinst; het merkteken is de laatste stap in de kickstart; geen nieuw yad-venster.
     tekst = bron("bugos-install")
