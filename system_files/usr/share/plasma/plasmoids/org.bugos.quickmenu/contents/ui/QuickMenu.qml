@@ -313,8 +313,9 @@ Rectangle {
     // A row was clicked.
     function choose(id, selected) {
         if (page === "add") {
+            const reason = focusReason()   // the row goes away with addTile
             addTile(id)
-            page = ""
+            closeList(reason)
             return
         }
         if (page === "accessibility") {
@@ -334,22 +335,47 @@ Rectangle {
     }
     onPageChanged: pendingChoice = null
 
+    // ------------------------------------------------------------------ the keyboard
+    // What hides under the keyboard (the button that opens a list, a row, an unpin badge) hands it on. It stayed on the hidden
+    // button: nothing showed where you were, and a screen reader said nothing (B211). The reason goes along: a list shows a
+    // ring when you use the keyboard, not after a click.
+    property Item listOpener: null
+    function focusReason() {
+        const now = snel.Window.activeFocusItem
+        return now && now.visualFocus ? Qt.TabFocusReason : Qt.MouseFocusReason
+    }
+    function giveKeyboard(item, reason) {
+        (item && item.visible && item.enabled ? item : potlood).forceActiveFocus(reason)
+    }
+    // Open a list; opener: the button that does it.
+    function openList(which, opener) {
+        listOpener = opener
+        page = which
+        listPage.takeKeyboard(opener.visualFocus ? Qt.TabFocusReason : Qt.MouseFocusReason)
+    }
+    function closeList(reason) {
+        reason = reason ?? focusReason()
+        page = ""
+        giveKeyboard(listOpener, reason)
+    }
+
     // Back from a list; true when there was something to go back from (Escape in the shell).
     function back() {
         if (page !== "") {
-            page = ""
+            closeList()
             return true
         }
         if (bewerken) {
+            const reason = focusReason()
             bewerken = false
+            giveKeyboard(potlood, reason)
             return true
         }
         return false
     }
     // The menu closed: next time it opens on the buttons, not in edit mode, with the hotspot password hidden.
     function reset() {
-        bewerken = false
-        page = ""
+        while (back()) {}
         pendingTiles = null   // the next status says what was saved
         showPassword = false
     }
@@ -705,7 +731,7 @@ Rectangle {
                     // The arrow of Windows 11: choose the sound output (only with more than one).
                     hasList: snel.outputPickable
                     listName: snel.tr("Geluidsuitvoer kiezen", "Select a sound output")
-                    onListClicked: snel.page = "outputs"
+                    onListClicked: arrow => snel.openList("outputs", arrow)
                 }
                 SchuifRij {
                     wat: "helderheid"
@@ -731,6 +757,12 @@ Rectangle {
             spacing: 4
             visible: snel.page !== ""
             readonly property var rows: snel.page === "" ? [] : snel.rows(snel.page, false)
+            // The keyboard starts at what is chosen now; in a list of switches, or when nothing is chosen, at the first row.
+            function takeKeyboard(reason) {
+                const several = snel.page === "accessibility" || snel.page === "vpn"
+                const chosen = several ? 0 : Math.max(0, rows.findIndex(r => r.selected))
+                snel.giveKeyboard(listRows.itemAt(chosen) || backButton, reason)
+            }
 
             RowLayout {
                 Layout.fillWidth: true
@@ -745,13 +777,13 @@ Rectangle {
                     ToolTip.visible: hovered
                     ToolTip.text: Accessible.name
                     ToolTip.delay: 500
-                    onClicked: snel.page = ""
+                    onClicked: snel.closeList()
                     Keys.onReturnPressed: clicked()
                     Keys.onEnterPressed: clicked()
                     background: Rectangle {
                         radius: 8
-                        color: backButton.hovered || backButton.activeFocus ? snel.o.knopHover : "transparent"
-                        border.width: backButton.activeFocus ? 2 : 0
+                        color: backButton.hovered || backButton.visualFocus ? snel.o.knopHover : "transparent"
+                        border.width: backButton.visualFocus ? 2 : 0
                         border.color: snel.rood
                     }
                     contentItem: Label {
@@ -774,10 +806,20 @@ Rectangle {
             }
 
             Repeater {
-                model: listPage.rows
+                id: listRows
+                // The number of rows, not the rows: those are new after every choice, and the row with the keyboard was gone.
+                model: listPage.rows.length
+                // A row that goes away while the list is open (a headset that is switched off): to another row.
+                onItemRemoved: (index, item) => {
+                    if (!item.activeFocus)
+                        return
+                    const reason = snel.focusReason()
+                    Qt.callLater(() => { if (snel.page !== "") listPage.takeKeyboard(reason) })
+                }
                 delegate: AbstractButton {
                     id: row
-                    required property var modelData
+                    required property int index
+                    readonly property var modelData: listPage.rows[index] || ({ id: "", name: "", detail: "", icon: "" })
                     objectName: "row-" + modelData.id
                     Layout.fillWidth: true
                     implicitHeight: Math.round((modelData.detail ? 48 : 40) * snel.schaal)
@@ -793,8 +835,8 @@ Rectangle {
                     Keys.onEnterPressed: clicked()
                     background: Rectangle {
                         radius: snel.o.rKnop
-                        color: row.selected ? snel.o.knop : row.hovered || row.activeFocus ? snel.o.knopHover : "transparent"
-                        border.width: row.activeFocus ? 2 : 0
+                        color: row.selected ? snel.o.knop : row.hovered || row.visualFocus ? snel.o.knopHover : "transparent"
+                        border.width: row.visualFocus ? 2 : 0
                         border.color: snel.rood
                         // The chosen one: a short red bar on the left, like a selected item in Windows 11.
                         Rectangle {
@@ -939,7 +981,7 @@ Rectangle {
                 ToolTip.visible: hovered
                 ToolTip.text: Accessible.name
                 ToolTip.delay: 500
-                onClicked: snel.page = "add"
+                onClicked: snel.openList("add", addButton)
                 Keys.onReturnPressed: clicked()
                 Keys.onEnterPressed: clicked()
                 background: Rectangle {
@@ -1106,7 +1148,7 @@ Rectangle {
         property bool hasList: false       // an arrow at the end that opens a list (the sound outputs)
         property string listName: ""
         signal icoonGeklikt()
-        signal listClicked()
+        signal listClicked(Item arrow)
         Layout.fillWidth: true
         objectName: wat
         visible: typeof snel.status[wat] === "number"
@@ -1196,11 +1238,12 @@ Rectangle {
         }
         // The arrow (›) after the volume slider; the other rows keep the same room, so the sliders line up.
         Pijltje {
+            id: listArrow
             objectName: rij.wat === "volume" ? "outputPicker" : ""
             visible: rij.hasList
             Accessible.name: rij.listName
             ToolTip.text: rij.listName
-            onClicked: rij.listClicked()
+            onClicked: rij.listClicked(listArrow)
         }
         Item {
             visible: !rij.hasList && snel.outputPickable
@@ -1332,6 +1375,7 @@ Rectangle {
         readonly property bool zonder: !snel.leeg && !beschikbaar
         readonly property bool verborgen: snel.isVerborgen(wat)
         readonly property bool dragging: dragHandler.active
+        readonly property alias badge: unpinBadge
         objectName: "tegel-" + wat
         // Large tiles share the row; round buttons are a quarter wide each, also when a row is not full.
         Layout.fillWidth: groot
@@ -1351,7 +1395,7 @@ Rectangle {
             if (alleenOpenen)
                 snel.open(extra)
             else if (kind === "list")
-                snel.page = wat
+                snel.openList(wat, knop)
             else if (kind === "action") {
                 snel.zet(wat, "aan")
                 snel.klaar()
@@ -1506,14 +1550,21 @@ Rectangle {
             ToolTip.visible: hovered
             ToolTip.text: snel.tr("Losmaken", "Unpin")
             ToolTip.delay: 500
-            onClicked: snel.unpin(vak.wat)
+            onClicked: {
+                const place = vak.place, reason = snel.focusReason()
+                snel.unpin(vak.wat)
+                // The keyboard goes to the button that has this place now, or to the last one.
+                const group = vak.groot ? snel.largeShown : snel.roundShown
+                const next = group[Math.min(place, group.length - 1)]
+                snel.giveKeyboard(Array.from(vak.parent.children).find(b => b.badge && b.wat === next)?.badge ?? null, reason)
+            }
             Keys.onReturnPressed: clicked()
             Keys.onEnterPressed: clicked()
             background: Rectangle {
                 radius: width / 2
                 color: unpinBadge.hovered ? snel.o.knopHover : snel.o.vlak
-                border.width: unpinBadge.activeFocus ? 2 : 1
-                border.color: unpinBadge.activeFocus ? snel.rood : snel.o.randSterk
+                border.width: unpinBadge.visualFocus ? 2 : 1
+                border.color: unpinBadge.visualFocus ? snel.rood : snel.o.randSterk
             }
             contentItem: Item {
                 // An unpin mark drawn as a line (no icon needed): the same in the shell, Plasma and the tests.

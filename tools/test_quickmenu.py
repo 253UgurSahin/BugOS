@@ -9,6 +9,7 @@
     bugos-start-data as 'tiles'; no explanation line any more;
   - a failed action shows its short message, also under a list, and the list marks what is really in use again;
   - no name under a round button is cut off (Dutch, and Large text);
+  - the keyboard goes along into a list and back, and never stays on a button that is hidden;
   - the hotspot password is one click away, not on screen.
 
 QuickMenu.qml loads in a plain QQuickView with a made-up status (no Plasma needed).
@@ -127,7 +128,7 @@ for style in ("Basic", "Fusion"):
           f"[{style}] output: the arrow turns the menu into the list 'Sound output'")
     rows = [item(f"row-{i}") for i in (51, 58, 77)]
     check(all(r is not None and r.isVisible() for r in rows) and rows[0].property("selected") is True
-          and rows[1].property("selected") is False and rows[1].property("modelData")["name"] == "LG ULTRAGEAR",
+          and rows[1].property("selected") is False and js(rows[1].property("modelData"))["name"] == "LG ULTRAGEAR",
           f"[{style}] output: every output with its name, the current one marked")
     click(view, rows[1])
     check(sent == [("output", "58")], f"[{style}] output: a click makes it the default ({sent})")
@@ -191,7 +192,7 @@ for style in ("Basic", "Fusion"):
           f"[{style}] Add: only what this computer can do (no hotspot, keyboard layout, VPN or energy saver) ({add})")
     click(view, item("addButton"))
     check(q.property("page") == "add" and item("pageTitle").property("text") == "Add"
-          and item("row-airplane").isVisible() and item("row-power_mode").property("modelData")["name"] == "Power mode",
+          and item("row-airplane").isVisible() and js(item("row-power_mode").property("modelData"))["name"] == "Power mode",
           f"[{style}] Add: the list of buttons you can add, by their own names")
     click(view, item("row-airplane"))
     check(sent == [("tiles", "wifi,bluetooth,niet_storen,donker,nachtlicht,spel,airplane")]
@@ -226,6 +227,103 @@ for style in ("Basic", "Fusion"):
     check(sent == [], f"[{style}] edit mode: a click on a button switches nothing ({sent})")
     click(view, item("aanpassen"))
     check(q.property("bewerken") is False and item("tandwiel").isVisible(), f"[{style}] Done: back to normal")
+
+    # ---------------------------------------------------------------- the keyboard
+    # A button that hides itself hands the keyboard on. It stayed on the hidden button: nothing showed where you were, and a
+    # screen reader said nothing (B211).
+    TAB = Qt.FocusReason.TabFocusReason
+
+    def at() -> str:
+        """The name of the item that has the keyboard; '(hidden) ...' when you do not see it, '...(ring)' with a ring."""
+        it = view.activeFocusItem()
+        if it is None or it is view.contentItem():
+            return "(nothing)"
+        return ("" if it.isVisible() else "(hidden) ") + it.objectName() + (" (ring)" if it.property("visualFocus") else "")
+
+    def press(key, times: int = 1) -> str:
+        for _ in range(times):
+            QTest.keyClick(view, key)
+            wait(40)
+        return at()
+
+    QMetaObject.invokeMethod(q, "reset")
+    tiles = ["wifi", "bluetooth", "power_mode", "accessibility"]
+    q.setProperty("status", dict(BASE, tiles=tiles))
+    wait(50)
+    item("knop-power_mode").forceActiveFocus(TAB)
+    went = [press(Qt.Key.Key_Return)]
+    q.setProperty("status", dict(BASE, tiles=tiles, volume=45))   # the refresh every few seconds
+    wait(50)
+    went += [at(), press(Qt.Key.Key_Tab), press(Qt.Key.Key_Return)]
+    q.setProperty("status", dict(BASE, tiles=tiles, power_mode="performance"))
+    wait(50)
+    went.append(at())
+    check(went == ["row-balanced (ring)"] * 2 + ["row-performance (ring)"] * 3,
+          f"[{style}] keyboard: Enter on Power mode goes to the mode that is on now, and stays on the row you choose ({went})")
+    went = [press(Qt.Key.Key_Backtab, 3), press(Qt.Key.Key_Return)]
+    item("knop-power_mode").forceActiveFocus(TAB)
+    press(Qt.Key.Key_Return)
+    QMetaObject.invokeMethod(q, "back", Q_RETURN_ARG("QVariant"))   # Escape in the shell
+    went.append(at())
+    check(went == ["back (ring)"] + ["knop-power_mode (ring)"] * 2,
+          f"[{style}] keyboard: Back and Escape go to the button you came from ({went})")
+    item("knop-accessibility").forceActiveFocus(TAB)
+    q.setProperty("status", dict(BASE, tiles=tiles, accessibility=dict(BASE["accessibility"], sticky_keys=True)))
+    wait(50)
+    went = [press(Qt.Key.Key_Return), press(Qt.Key.Key_Return)]
+    check(went == ["row-magnifier (ring)"] * 2,
+          f"[{style}] keyboard: a list of switches starts at the first one, and stays there when you switch it ({went})")
+    QMetaObject.invokeMethod(q, "reset")   # the menu closes with the list open
+    wait(30)
+    check(at() == "knop-accessibility (ring)", f"[{style}] keyboard: the next time the menu opens on a button that you see ({at()})")
+    item("outputPicker").forceActiveFocus(TAB)
+    q.setProperty("status", dict(BASE, tiles=tiles, outputs=[dict(o, default=o["id"] == 58) for o in OUTPUTS]))
+    wait(50)
+    went = [press(Qt.Key.Key_Return)]
+    q.setProperty("status", dict(BASE, tiles=tiles, outputs=[OUTPUTS[0], OUTPUTS[2]]))   # that screen is off
+    wait(50)
+    went.append(at())
+    q.setProperty("status", dict(BASE, tiles=tiles, outputs=OUTPUTS[:1]))   # the other one too: no arrow any more
+    wait(50)
+    QMetaObject.invokeMethod(q, "back", Q_RETURN_ARG("QVariant"))
+    went.append(at())
+    check(went == ["row-58 (ring)", "row-51 (ring)", "aanpassen (ring)"],
+          f"[{style}] keyboard: a sound output that goes away hands it on, and so does the arrow ({went})")
+    q.setProperty("status", dict(BASE, tiles=tiles))
+    wait(50)
+    click(view, item("knop-power_mode"))
+    went = [at()]
+    click(view, item("back"))
+    went.append(at())
+    check(went == ["row-balanced", "knop-power_mode"], f"[{style}] with the mouse the same, without a ring in the list ({went})")
+    # Edit mode: Add, and the unpin badges.
+    item("aanpassen").forceActiveFocus(TAB)
+    press(Qt.Key.Key_Return)
+    item("addButton").forceActiveFocus(TAB)
+    went = [press(Qt.Key.Key_Return), press(Qt.Key.Key_Return)]
+    check(went == ["row-niet_storen (ring)", "addButton (ring)"],
+          f"[{style}] keyboard: Add goes to the first button you can add, and back to Add ({went})")
+    # Pinned now: wifi, bluetooth, power_mode, accessibility, niet_storen. Unpin the last three, from the first of them.
+    item("unpin-accessibility").forceActiveFocus(TAB)
+    went = [press(Qt.Key.Key_Return) for _ in range(3)]
+    check(went == ["unpin-niet_storen (ring)", "unpin-power_mode (ring)", "aanpassen (ring)"],
+          f"[{style}] keyboard: after Unpin you are at the next one, or the last, or Done ({went})")
+    item("unpin-wifi").forceActiveFocus(TAB)
+    QMetaObject.invokeMethod(q, "back", Q_RETURN_ARG("QVariant"))
+    check(at() == "aanpassen (ring)" and not q.property("bewerken"),
+          f"[{style}] keyboard: Escape out of edit mode goes to the pencil ({at()})")
+    everything = ["wifi", "bluetooth", "niet_storen", "donker", "nachtlicht", "spel", "airplane", "mic_mute", "power_mode",
+                  "keep_awake", "snip", "project"]
+    QMetaObject.invokeMethod(q, "reset")
+    q.setProperty("status", dict(BASE, tiles=everything))
+    wait(50)
+    item("aanpassen").forceActiveFocus(TAB)
+    press(Qt.Key.Key_Return)
+    item("addButton").forceActiveFocus(TAB)
+    went = [press(Qt.Key.Key_Return), press(Qt.Key.Key_Return)]
+    check(went == ["row-accessibility (ring)", "aanpassen (ring)"],
+          f"[{style}] keyboard: nothing left to add: Done ({went})")
+    sent.clear()
 
     # ---------------------------------------------------------------- the added buttons
     QMetaObject.invokeMethod(q, "reset")   # the menu closed: the next status counts again
@@ -267,7 +365,7 @@ for style in ("Basic", "Fusion"):
     q.setProperty("page", "")
     sent.clear()
     click(view, item("knop-project"))
-    names = [item(f"row-{m}").property("modelData")["name"] for m in ("pc", "duplicate", "extend", "second")]
+    names = [js(item(f"row-{m}").property("modelData"))["name"] for m in ("pc", "duplicate", "extend", "second")]
     check(names == ["PC screen only", "Duplicate", "Extend", "Second screen only"]
           and item("row-extend").property("selected") is True,
           f"[{style}] Project: the four Win+P choices, the current one marked ({names})")
@@ -321,7 +419,7 @@ for style in ("Basic", "Fusion"):
     check("secret12" not in text(), f"[{style}] hotspot: hidden again the next time the menu opens")
     sent.clear()
     click(view, item("knop-keyboard"))
-    check(item("row-0").property("modelData")["name"] == "English (US, intl., with dead keys)",
+    check(js(item("row-0").property("modelData"))["name"] == "English (US, intl., with dead keys)",
           f"[{style}] keyboard layout: the list has the full names")
     click(view, item("row-1"))
     q.setProperty("page", "")
