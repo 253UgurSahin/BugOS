@@ -35,8 +35,9 @@ from PySide6.QtCore import (QBuffer, QDateTime, QEvent, QFile, QFileSystemWatche
                             QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QColorSpace, QIcon, QImage, QImageReader, QImageWriter,  # noqa: E402
                            QKeySequence, QMovie, QPainter, QPen, QPixmap, QTransform)
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGraphicsOpacityEffect, QHBoxLayout,  # noqa: E402
-                               QListWidget, QListWidgetItem, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QFrame, QGraphicsOpacityEffect,  # noqa: E402
+                               QHBoxLayout, QListWidget, QListWidgetItem, QMenu, QPushButton, QStackedWidget,
+                               QVBoxLayout, QWidget)
 
 INSTELLINGEN = CONFIG / "fotos.json"
 STANDAARD = {"strook": True, "info": False}
@@ -1291,11 +1292,17 @@ class Fotos(QWidget):
     def _make_crop_bar(self) -> QFrame:
         f = QFrame()
         f.setObjectName("boven")
-        lay = QHBoxLayout(f)
-        lay.setContentsMargins(16, 8, 12, 8)
-        lay.setSpacing(6)
-        lay.addWidget(label(t("Bijsnijden", "Crop"), "kop3", wrap=False))
-        lay.addSpacing(10)
+        bar = QBoxLayout(QBoxLayout.Direction.LeftToRight, f)     # one row, or two in a small window (_fit_crop_bar)
+        bar.setContentsMargins(16, 8, 12, 8)
+        bar.setSpacing(6)
+        self.crop_row, self.crop_buttons = lay, buttons = QHBoxLayout(), QHBoxLayout()
+        for row in (lay, buttons):
+            row.setSpacing(6)
+        bar.addLayout(lay, 1)
+        bar.addLayout(buttons)
+        self.crop_title = label(t("Bijsnijden", "Crop"), "kop3", wrap=False)
+        self.crop_title.setContentsMargins(0, 0, 10, 0)
+        lay.addWidget(self.crop_title)
         self.crop_shapes: dict[str, QPushButton] = {}
         shapes = QButtonGroup(f)
         for key, nl, en, _ratio in fo.CROP_RATIOS:
@@ -1308,10 +1315,11 @@ class Fotos(QWidget):
             shapes.addButton(b)
             lay.addWidget(b)
             self.crop_shapes[key] = b
-        lay.addSpacing(10)
         self.crop_size = label("", "klein", wrap=False)
+        self.crop_size.setContentsMargins(10, 0, 0, 0)
         lay.addWidget(self.crop_size)
         lay.addStretch(1)
+        buttons.addStretch(1)
         self.k_crop_cancel = Knop(t("Annuleren", "Cancel"), "stil")
         self.k_crop_cancel.clicked.connect(self.cancel_crop)
         self.k_crop_replace = Knop(t("Origineel vervangen", "Replace original"), "gewoon")
@@ -1319,9 +1327,23 @@ class Fotos(QWidget):
         self.k_crop_copy = Knop(t("Opslaan als kopie", "Save as copy"), "hoofd", "lijn:opslaan")
         self.k_crop_copy.clicked.connect(lambda: self.save_crop(False))
         for k in (self.k_crop_cancel, self.k_crop_replace, self.k_crop_copy):
-            lay.addWidget(k)
+            buttons.addWidget(k)
         f.hide()
         return f
+
+    def _fit_crop_bar(self) -> None:
+        """In a small window the buttons that save get a row of their own, and the name of the bar and the size give way."""
+        bar = self.cropbar.layout()
+        m = bar.contentsMargins()
+        room = self.width() - m.left() - m.right()
+        extra = (self.crop_title, self.crop_size)
+        for x in extra:
+            x.show()
+        row = self.crop_row.sizeHint().width()
+        one = row + bar.spacing() + self.crop_buttons.sizeHint().width() <= room
+        bar.setDirection(QBoxLayout.Direction.LeftToRight if one else QBoxLayout.Direction.TopToBottom)
+        for x in extra:
+            x.setVisible(one or row <= room)
 
     def start_crop(self) -> None:
         if not self.k_crop.isEnabled() or self.beeld.crop is not None:
@@ -1335,6 +1357,8 @@ class Fotos(QWidget):
         self.beeld.set_crop((0.0, 0.0, float(self.beeld.pix.width()), float(self.beeld.pix.height())))
         self.crop_shapes["vrij"].setChecked(True)
         self.k_crop_replace.setVisible(not more_pictures(self.pad))
+        self.crop_size.setMinimumWidth(self.crop_size.sizeHint().width())     # (of the whole photo: the widest it gets)
+        self._fit_crop_bar()
         self.beeld.passend_maken()
         self._knoppen_bij()
         self.beeld.setFocus()
@@ -1753,6 +1777,8 @@ class Fotos(QWidget):
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
         self._duimen_vragen()
+        if self.beeld.crop is not None:
+            self._fit_crop_bar()
 
     def closeEvent(self, e) -> None:  # noqa: N802
         if self._draai_klok.isActive():

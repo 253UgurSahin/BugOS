@@ -248,7 +248,7 @@ lader.exec_module(ft)
 
 from PySide6.QtTest import QTest  # noqa: E402
 from bugos_titlebar import TitleBar  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 
 app = ft.maak_app("bugos-fotos", "bugos-fotos.desktop", ["test"])
 vragen: list[str] = []
@@ -950,6 +950,43 @@ except ValueError as e:
     _error = str(e)
 klopt(w.pad == CIRCLE / "strand.jpg" and w.beeld.pix is not None and len(w.lijst) == 3,
       f"B516: a photo opens, also next to a file with ① in its name ({_error or [p.name for p in w.lijst]})")
+
+# B531: cropping in a small window: every button in the bar can be read, down to the smallest window.
+_before = w.size()
+img = QImage(4000, 3000, QImage.Format.Format_RGB32)
+img.fill(QColor("green"))
+img.save(str(WIDE / "groot.png"))
+w.open_pad(str(WIDE / "groot.png"))
+w.resize(1300, 700)
+w.start_crop()
+
+
+def cut_off() -> list[str]:
+    """The buttons in the bar whose words do not fit."""
+    QTest.qWait(20)
+    return [b.text() for b in w.cropbar.findChildren(QPushButton) if b.isVisible() and (b.width() < b.sizeHint().width()
+                                                                                       or b.geometry().right() > w.cropbar.width())]
+
+
+_bars = {}
+for _width in (1300, 900, 640, w.minimumWidth()):
+    w.resize(_width, 700)
+    _bars[_width] = cut_off()
+klopt(not any(_bars.values()) and w.width() == 480,
+      f"B531: the buttons for the original and the copy are never cut off ({_bars})")
+w.resize(1300, 700)
+QTest.qWait(20)
+klopt(w.crop_size.isVisible() and w.k_crop_copy.geometry().center().y() == w.crop_shapes["vrij"].geometry().center().y(),
+      "B531: in a wide window all in one row, with the size")
+_jumps = set()
+w.resize(w.cropbar.sizeHint().width(), 700)
+for _size in (4000.0, 90.0, 4000.0):
+    w.beeld.set_crop((0.0, 0.0, _size, 90.0))
+    QTest.qWait(20)
+    _jumps.add(w.cropbar.height())
+klopt(len(_jumps) == 1, f"B531: and the bar does not jump while you drag ({_jumps})")
+w.cancel_crop()
+w.resize(_before)
 
 # One word for it in all of BugOS: 'trash', as in Files.
 _source = (ROOT / "system_files/usr/bin/bugos-fotos").read_text()
