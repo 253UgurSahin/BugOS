@@ -681,6 +681,45 @@ klopt(not uit.get("nieuw") and uit.get("fouten") and (_bb / "Map").is_dir(),
 uit = json.loads(draai("--naar-map", "kopieer", str(_bb), "relatief.txt", "/bestaat/niet", env_extra=_py) or "{}")
 klopt(not uit.get("nieuw") and len(uit.get("fouten", [])) == 2,
       f"bureaublad: een relatief of onbekend pad doet niets ({uit})")
+# B089: what did not work goes to the desktop in the words of Files, so it can say it. A full drive, one that is gone, a
+# folder in itself and a name that is not UTF-8.
+klopt("tekst" not in json.loads(draai("--naar-map", "kopieer", str(_bb / "Map"), str(_bb / "foto.jpg"), env_extra=_py) or "{}"),
+      "B089: everything copied: nothing to say")
+_full = TMP / "full"
+_full.mkdir()
+(_full / "sitecustomize.py").write_text("""import errno, shutil
+real = shutil.copyfile
+def copyfile(a, b, **k):
+    if "film" in str(a):
+        raise OSError(errno.ENOSPC, "No space left on device", str(a), None, str(b))
+    return real(a, b, **k)
+shutil.copyfile = copyfile
+""")
+_pfull = {"PYTHONPATH": f"{_full}:{_py['PYTHONPATH']}"}
+for _n in ("film.mp4", "film 2.mp4", "small.txt"):
+    (TMP / "elders" / _n).write_text("x")
+(TMP / "elders" / "Trip").mkdir()
+for _n in ("film.mp4", os.fsdecode(b"caf\xe9.txt")):
+    (TMP / "elders" / "Trip" / _n).write_text("x")
+_said89 = {}
+for _what, _args in {
+    "one": ("kopieer", str(_bb), str(TMP / "elders" / "film.mp4")),
+    "some": ("kopieer", str(_bb), str(TMP / "elders" / "small.txt"), str(TMP / "elders" / "film.mp4")),
+    "folder": ("kopieer", str(_bb), str(TMP / "elders" / "Trip")),
+    "gone": ("verplaats", str(_bb / "Map"), "/not/there.txt"),
+    "itself": ("verplaats", str(_bb / "Map"), str(_bb / "Map")),
+    "no folder": ("verplaats", str(_bb / "No such map"), str(_bb / "foto.jpg")),
+}.items():
+    _u = json.loads(draai("--naar-map", *_args, env_extra={**_pfull, "LANGUAGE": "en", "LANG": "en_US.UTF-8"}) or "{}")
+    _said89[_what] = (_u.get("kop"), _u.get("tekst"))
+klopt(_said89 == {
+    "one": ("Could not copy", "'film.mp4' did not work: the drive is full."),
+    "some": ("Not everything was copied", "1 of 2 copied, 1 not. 'film.mp4' did not work: the drive is full."),
+    "folder": ("Could not copy", "'Trip' did not work: the drive is full."),
+    "gone": ("Could not move", "'there.txt' is no longer there."),
+    "itself": ("Could not move", "'Map' cannot go inside itself."),
+    "no folder": ("Could not move", "The folder 'No such map' does not exist (any more).")},
+      f"B089: dropping on the desktop: what did not work, in plain words ({_said89})")
 uit = json.loads(draai("--naar-map", "wis", str(_bb), str(_bb / "foto.jpg"), env_extra=_py) or "{}")
 klopt("nieuw" not in uit and (_bb / "foto.jpg").exists(), "bureaublad: alleen kopieer of verplaats")
 

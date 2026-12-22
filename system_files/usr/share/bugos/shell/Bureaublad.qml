@@ -314,18 +314,21 @@ LaagVenster {
     Connections {
         target: opdracht
         function onKlaar(sleutel, code, uitvoer) {
-            if (sleutel !== "bureaublad-neerzetten" && sleutel !== "bureaublad-slepen")
+            if (!bureaublad.hoofd || (sleutel !== "bureaublad-neerzetten" && sleutel !== "bureaublad-slepen"))
                 return
-            let uit = { nieuw: [], fouten: [] }
+            let uit = { kop: r.tr("Kopiëren of verplaatsen lukte niet", "Could not copy or move"),
+                        tekst: r.tr("Er ging iets mis.", "Something went wrong.") }
             try {
                 uit = JSON.parse(uitvoer)
             } catch (e) {
                 console.warn("BugOS-schil: slepen op het bureaublad:", e)
             }
-            if (sleutel === "bureaublad-neerzetten" && bureaublad.hoofd)
+            if (sleutel === "bureaublad-neerzetten")
                 bureaublad.plaatsNieuwe(uit.nieuw || [])
             for (const f of uit.fouten || [])
                 console.warn("BugOS-schil: niet gelukt:", f.pad, f.reden)
+            if (uit.kop)
+                meldingen.eigenMelding(uit.kop, uit.tekst || "", "bugos-files")
         }
     }
 

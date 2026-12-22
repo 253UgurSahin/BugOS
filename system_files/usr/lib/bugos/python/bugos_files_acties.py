@@ -416,6 +416,15 @@ def leesbare_fout(nummer: int | None, wat: str) -> str:
     return t(f"'{wat}' lukte niet: {uitleg}.", f"'{wat}' did not work: {uitleg}.")
 
 
+def with_counts(fout: str, gelukt: int, n_done: int, verplaats: bool) -> str:
+    """Niet alleen de laatste fout: hoeveel er wel en niet mee zijn, zodat je weet wat er mist (U103)."""
+    if not fout or n_done <= 1:
+        return fout
+    klaar = t("verplaatst", "moved") if verplaats else t("gekopieerd", "copied")
+    return t(f"{gelukt} van {n_done} {klaar}, {n_done - gelukt} niet. {fout}",
+             f"{gelukt} of {n_done} {klaar}, {n_done - gelukt} not. {fout}")
+
+
 class NotDeleted(str):
     """Why something stayed after a move to another drive, when it did go along: the copy is there, only the original
     could not be deleted (an SD card with its lock on, a CD)."""
@@ -1146,11 +1155,7 @@ class Klus(QThread):
         # Got another name because that name was taken ("Foto (2).jpg"), also inside a merged folder (U106).
         self.hernoemd = sum(1 for was, now in self.placed if was.name != now.name)
         n_done = n - self.skipped   # what the user wanted done (not what was skipped)
-        if fout and n_done > 1:
-            # Niet alleen de laatste fout: hoeveel er wel en niet mee zijn, zodat je weet wat er mist (U103).
-            klaar = t("verplaatst", "moved") if self.verplaats else t("gekopieerd", "copied")
-            fout = t(f"{gelukt} van {n_done} {klaar}, {n_done - gelukt} niet. {fout}",
-                     f"{gelukt} of {n_done} {klaar}, {n_done - gelukt} not. {fout}")
+        fout = with_counts(fout, gelukt, n_done, self.verplaats)
         # Alleen naar een stick of andere losse schijf: pas 'Klaar' als het er echt op staat (U105).
         if gelukt and not self.verplaats and op_losse_schijf(self.doelmap) and \
                 not all(zelfde_schijf(x, self.doelmap) for x in self.bronnen):

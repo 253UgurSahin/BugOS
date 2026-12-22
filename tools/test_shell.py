@@ -1453,6 +1453,20 @@ opdracht.klaar.emit("bureaublad-neerzetten", 0, json.dumps({"nieuw": [str(BUREAU
 wacht(50)
 klopt(plekken_bestand().get("reis.pdf") == [4, 3],
       f"... en het nieuwe bestand komt waar je het losliet ({plekken_bestand().get('reis.pdf')})")
+# B089: the drive is full, the stick is gone: it went to the log only, and the desktop said nothing.
+_quiet89 = list(meldingen.eigen)
+meldingen.eigen.clear()
+opdracht.klaar.emit("bureaublad-neerzetten", 1, json.dumps(
+    {"nieuw": [], "fouten": [{"pad": "/stick/film.mp4", "reden": "x"}], "kop": "Could not copy",
+     "tekst": "'film.mp4' did not work: the drive is full."}))
+opdracht.klaar.emit("bureaublad-slepen", 1, "")   # the helper itself fell over
+opdracht.klaar.emit("something-else", 1, "")
+klopt(_quiet89 == [] and [k[:2] for k in meldingen.eigen] in (
+    [("Could not copy", "'film.mp4' did not work: the drive is full."), (_k, _t)] for _k, _t in (
+        ("Could not copy or move", "Something went wrong."),
+        ("Kopiëren of verplaatsen lukte niet", "Er ging iets mis."))),
+      f"B089: dropping on the desktop that does not work says so, once ({_quiet89}, {meldingen.eigen})")
+meldingen.eigen.clear()
 opdracht.uitgevoerd.clear()
 x, y = midden(0, 0)
 uit = QMetaObject.invokeMethod(bb, "zetNeer", Qt.ConnectionType.DirectConnection, Q_RETURN_ARG("QVariant"),

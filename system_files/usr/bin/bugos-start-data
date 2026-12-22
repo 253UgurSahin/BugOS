@@ -1868,28 +1868,41 @@ def naar_map(soort: str, doelmap: str, bronnen: list[str]) -> dict:
     """Iets op het bureaublad gesleept (de schil): naar het bureaublad zelf of in een map erop. Met dezelfde code als
     Bestanden (kopieer_een): nooit overschrijven (dan 'Naam (2)'), nooit een map in zichzelf, en eerst onder een
     tijdelijke naam, zodat er nooit een halve kopie achterblijft. Geeft de nieuwe paden (dan kan het bureaublad ze
-    neerzetten waar je losliet) en wat niet lukte, met de reden."""
+    neerzetten waar je losliet) en wat niet lukte, met de reden; "kop" and "tekst": the same in words for the user."""
     sys.path.insert(0, "/usr/lib/bugos/python")
-    from bugos_files_acties import kopieer_een  # noqa: PLC0415  (PySide6: alleen laden als het nodig is)
-    doel = Path(doelmap)
+    from bugos_files_acties import (  # noqa: PLC0415  (PySide6: alleen laden als het nodig is)
+        KopieFout, achter_uitleg, kopieer_een, leesbare_fout, with_counts,
+    )
+    doel, verplaats = Path(doelmap), soort == "verplaats"
     uit: dict = {"nieuw": [], "fouten": []}
+    achter: list = []
+    fout = ""
     if not doel.is_dir():
-        uit["fouten"].append({"pad": doelmap, "reden": "geen map"})
-        return uit
+        fout = t("De map '{naam}' is er niet (meer).", "The folder '{naam}' does not exist (any more).").format(naam=doel.name)
+        uit["fouten"].append({"pad": doelmap, "reden": fout})
+        bronnen = []
     for b in bronnen:
         bron = Path(b)
-        if not bron.is_absolute() or not (bron.exists() or bron.is_symlink()):
-            uit["fouten"].append({"pad": b, "reden": "bestaat niet"})
-            continue
         try:
-            achter: list = []
-            nieuw = kopieer_een(bron, doel, soort == "verplaats", achter)
+            if not bron.is_absolute() or not (bron.exists() or bron.is_symlink()):
+                raise ValueError(t("'{name}' is er niet meer.", "'{name}' is no longer there.").format(name=bron.name))
+            nieuw = kopieer_een(bron, doel, verplaats, achter)
             if nieuw is not None:
                 uit["nieuw"].append(str(nieuw))
-            for pad, _naam, reden in achter:
-                uit["fouten"].append({"pad": str(pad), "reden": reden})
         except (OSError, ValueError) as e:
-            uit["fouten"].append({"pad": b, "reden": str(e)})
+            fout = e.strerror if isinstance(e, KopieFout) else str(e) if isinstance(e, ValueError) else \
+                leesbare_fout(e.errno, bron.name)
+            uit["fouten"].append({"pad": b, "reden": f"{fout} ({e})"})
+    if fout or achter:
+        if uit["nieuw"]:
+            uit["kop"] = t("Niet alles is verplaatst", "Not everything was moved") if verplaats else \
+                t("Niet alles is gekopieerd", "Not everything was copied")
+        else:
+            uit["kop"] = t("Verplaatsen lukte niet", "Could not move") if verplaats else \
+                t("Kopiëren lukte niet", "Could not copy")
+        uit["tekst"] = " ".join(x for x in (with_counts(fout, len(uit["nieuw"]), len(bronnen), verplaats),
+                                            achter_uitleg(achter, verplaats) if achter else "") if x)
+        uit["fouten"] += [{"pad": str(pad), "reden": reden} for pad, _naam, reden in achter]
     return uit
 
 
@@ -1960,7 +1973,7 @@ def main(args: list[str]) -> int:
         return 0
     if len(args) >= 4 and args[0] == "--naar-map" and args[1] in ("kopieer", "verplaats"):
         uit = naar_map(args[1], args[2], args[3:])
-        print(json.dumps(uit, ensure_ascii=False))
+        print(json.dumps(uit))   # (in ASCII: a name need not be UTF-8)
         return 0 if uit["nieuw"] or not uit["fouten"] else 1
     print(json.dumps(gegevens(), ensure_ascii=False))
     return 0
