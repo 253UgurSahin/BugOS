@@ -12,7 +12,8 @@ What we check:
   - the helper: refuses without root and every bad argument (exit 2) before anything runs, refuses an administrator or
     a system account (exit 3), adds and changes a child, removes one (the account stays), writes and deletes the DNS
     drop-in and reloads resolved, and logs every step;
-  - the tick: an active, unlocked session counts, a locked one does not, a gap (suspend) does not; notifications at 5
+  - the tick: an active, unlocked session counts, a locked one does not (locked: the lock screen really runs, not only
+    logind's hint, which a child may set), a gap (suspend) does not; notifications at 5
     and 1 minutes in the child's language; at the limit the sessions lock, unlocked again they end; past the limit and
     outside the hours sign-in is refused (pam_time file); a new day starts at 0; limits off only count;
   - the page (preview data): today's screen time per child, Screen time saves through the backend, Add an existing
@@ -51,6 +52,7 @@ os.environ.update(HOME=str(TMP / "home"), XDG_CONFIG_HOME=str(TMP / "home/.confi
                   BUGOS_FAMILY_RESOLVED=str(TMP / "etc/resolved.conf.d/60-bugos-family-dns.conf"),
                   BUGOS_FAMILY_RESOLVED_RUN=str(TMP / "run/resolve"), BUGOS_FAMILY_LOG=str(LOG),
                   BUGOS_FAMILY_ACCOUNTS=str(TMP / "accounts"), BUGOS_FAMILY_LOCALE=str(TMP / "locale.conf"),
+                  BUGOS_FAMILY_PROC=str(TMP / "proc"),
                   FAKE_STATE=str(STATE), FAKE_CALLS=str(CALLS),
                   PATH=f"{BIN}:{os.environ.get('PATH', '/usr/bin:/bin')}")
 sys.path.insert(0, str(PY))
@@ -68,7 +70,8 @@ def check(condition: bool, what: str) -> None:
 
 # ------------------------------------------------------------------------------------------------- fakes ---
 # loginctl answers from FAKE_STATE {"sessions": {user: [{Id, Active, LockedHint, Class, State}]}} and records lock and
-# terminate; every fake writes its command line to FAKE_CALLS.
+# terminate; every fake writes its command line to FAKE_CALLS. Locking also starts the lock screen (lock_screen() below:
+# its processes in a /proc of our own).
 FAKE = '''#!/usr/bin/env python3
 import json, os, sys
 name = os.path.basename(sys.argv[0])
@@ -99,6 +102,8 @@ if name == "loginctl":
                 if x["Id"] == a[1]:
                     x["LockedHint"] = "yes"
         json.dump(state, open(os.environ["FAKE_STATE"], "w"))
+        if not os.path.islink(os.environ["BUGOS_FAMILY_PROC"]):
+            os.symlink("proc.locked", os.environ["BUGOS_FAMILY_PROC"])
     elif a[:1] == ["terminate-user"]:
         s.pop(a[1], None)
         json.dump(state, open(os.environ["FAKE_STATE"], "w"))
@@ -120,6 +125,33 @@ elif name == "systemctl":
 for name in ("loginctl", "runuser", "nmcli", "pkexec", "systemctl", "resolvectl"):
     (BIN / name).write_text(FAKE)
     (BIN / name).chmod(0o755)
+
+
+def process(root: Path, pid: int, exe: str, parent: int, uid: int, *open_files: str) -> None:
+    """One process in a /proc of our own: exe, status (Uid, PPid) and its open files."""
+    p = root / str(pid)
+    (p / "fd").mkdir(parents=True)
+    (p / "exe").symlink_to(exe)
+    (p / "status").write_text(f"Name:\t{Path(exe).name[:15]}\nPid:\t{pid}\nPPid:\t{parent}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+    for i, name in enumerate(open_files):
+        (p / "fd" / str(i)).symlink_to(name)
+
+
+def lock_screen(root: Path, uid: int = 1001, kwin: str = "/usr/bin/kwin_wayland",
+                devices: tuple[str, ...] = ("/dev/dri/card1", "/dev/input/event3")) -> None:
+    """KDE's lock screen as it runs on a computer: started by the KWin that reads the keyboard and the mouse."""
+    process(root, 900, kwin, 1, uid, "/dev/null", *devices)
+    process(root, 950, "/usr/libexec/kscreenlocker_greet", 900, uid, "/dev/null")
+    process(root, 960, "/usr/bin/konsole", 1, uid)
+
+
+def unlock() -> None:
+    """The lock screen is gone."""
+    if (TMP / "proc").is_symlink():
+        (TMP / "proc").unlink()
+
+
+lock_screen(TMP / "proc.locked")
 
 
 def set_state(**kw) -> None:
@@ -355,6 +387,7 @@ check(fam.read_usage("anna", start.date())["seconds"] == seconds and not any(c[:
 data = json.loads(STATE.read_text())
 data["sessions"]["anna"][0]["LockedHint"] = "no"
 STATE.write_text(json.dumps(data))
+unlock()
 tick_at(start + timedelta(minutes=62))
 check(["loginctl", "terminate-user", "anna"] in calls() and "ended the sessions" in LOG.read_text(),
       "tick: unlocked again after the limit, her sessions end")
@@ -383,6 +416,49 @@ reset_calls()
 tick_at(datetime(2026, 12, 17, 21, 0, 30))
 check(["loginctl", "lock-session", "3"] in calls() and "De schermtijd is op" in str(calls("runuser")),
       "tick: at the end of the allowed hours the session locks")
+unlock()
+
+# B165: the owner of a session may tell logind that it is locked (busctl ... SetLockedHint b true, no password). That only
+# counts while the lock screen really runs: this user's, started by the KWin that reads the keyboard and the mouse.
+fam_policy["anna"].days = [fam.Day(8, 0, fam.FULL_DAY)] * 7
+policy_file.write_text(fam.policy_text(fam_policy))
+says_locked = {**active, "LockedHint": "yes"}
+set_state(sessions={"anna": [says_locked]})
+LOG.write_text("")
+reset_calls()
+day_b165 = datetime(2026, 12, 18, 15, 0, 0)
+for minute in range(4):
+    tick_at(day_b165 + timedelta(minutes=minute))
+check(fam.read_usage("anna", day_b165.date())["seconds"] == 180 and LOG.read_text().count("no lock screen runs") == 3,
+      f"tick: anna says her screen is locked, but no lock screen runs: her minutes count, and the journal says so "
+      f"({fam.read_usage('anna', day_b165.date())['seconds']} s)")
+fakes = {"a lock screen of someone else": {"uid": 1002},
+         "one in a KWin of its own, without keyboard and mouse": {"devices": ("/dev/dri/renderD128",)},
+         "one that is not started by KWin": {"kwin": "/usr/bin/bash"}}
+for i, (what, how) in enumerate(fakes.items()):
+    root = TMP / f"proc.fake{i}"
+    lock_screen(root, **how)
+    fam.PROC = root
+    before = fam.read_usage("anna", day_b165.date())["seconds"]
+    tick_at(day_b165 + timedelta(minutes=4 + i))
+    check(fam.read_usage("anna", day_b165.date())["seconds"] == before + 60, f"tick: {what} does not help either")
+fam.PROC = TMP / "proc"
+tick_at(day_b165 + timedelta(minutes=7))
+early = ["loginctl", "lock-session", "3"] in calls()
+tick_at(day_b165 + timedelta(minutes=8))
+check(not early and ["loginctl", "lock-session", "3"] in calls(),
+      "tick: and at the limit of 8 minutes her session locks all the same")
+seconds = fam.read_usage("anna", day_b165.date())["seconds"]
+tick_at(day_b165 + timedelta(minutes=9))
+check(fam.read_usage("anna", day_b165.date())["seconds"] == seconds == 480
+      and not any(c[:2] == ["loginctl", "terminate-user"] for c in calls()),
+      "tick: with the real lock screen on, the hint counts: no more minutes, and the session is left alone")
+unlock()
+tick_at(day_b165 + timedelta(minutes=10))
+check(["loginctl", "terminate-user", "anna"] in calls(),
+      "tick: the lock screen is gone and the hint still says 'locked': unlocked again, so her sessions end")
+fam_policy["anna"].days = [fam.Day(None, 7 * 60, 21 * 60)] * 7
+
 # Limits off: only counted.
 fam_policy["anna"].enabled = False
 policy_file.write_text(fam.policy_text(fam_policy))

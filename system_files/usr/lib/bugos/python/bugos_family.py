@@ -12,7 +12,8 @@ State (root-owned, /var/lib/bugos/family):
                      administrators read it; no browsing history, nothing but the seconds).
 
 Enforcement (bugos-family.timer runs `bugos-family-root tick` every minute, and once at boot before the display
-manager): the seconds a child has an active, unlocked session (logind) count toward today; 5 and 1 minutes before
+manager): the seconds a child has an active, unlocked session (logind) count toward today (locked: KWin's lock screen
+really runs; logind's LockedHint alone proves nothing, a session's owner may set it); 5 and 1 minutes before
 the limit or the end of the allowed hours a notification goes into the child's session; at 0 the sessions lock
 (loginctl lock-session), and a session unlocked again after that ends (loginctl terminate-user). Sign-in outside the
 allowed hours, or after today's limit, is refused by pam_time (the display manager's and login's PAM stacks read
@@ -39,7 +40,10 @@ STATE_DIR = Path(os.environ.get("BUGOS_FAMILY_DIR", "/var/lib/bugos/family"))
 TIME_CONF = Path(os.environ.get("BUGOS_FAMILY_TIME_CONF", "/etc/security/bugos-family-time.conf"))
 RESOLVED_DROPIN = Path(os.environ.get("BUGOS_FAMILY_RESOLVED", "/etc/systemd/resolved.conf.d/60-bugos-family-dns.conf"))
 RESOLVED_RUN = Path(os.environ.get("BUGOS_FAMILY_RESOLVED_RUN", "/run/systemd/resolve"))
+PROC = Path(os.environ.get("BUGOS_FAMILY_PROC", "/proc"))
 HELPER = "/usr/libexec/bugos-family-root"
+LOCK_SCREEN = "/usr/libexec/kscreenlocker_greet"
+KWIN = "/usr/bin/kwin_wayland"
 SAMPLE = bool(os.environ.get("BUGOS_INSTELLINGEN_VOORBEELD"))
 
 DAYS = ("mo", "tu", "we", "th", "fr", "sa", "su")          # datetime.weekday() order
@@ -427,6 +431,35 @@ def in_use(info: dict[str, str]) -> bool:
         and info.get("State", "active") in ("active", "online")
 
 
+def _links(folder: Path) -> list[str]:
+    """Where the links in a folder point to (a file that was closed meanwhile is left out)."""
+    out = []
+    for link in folder.iterdir():
+        try:
+            out.append(os.readlink(link))
+        except OSError:
+            continue
+    return out
+
+
+def lock_screen_runs(uid: int) -> bool:
+    """Is this user's screen really locked: does KDE's lock screen run, started by the KWin that reads the keyboard and
+    the mouse? logind hands those devices only to the compositor of the session in front, so a second KWin in a window
+    (or without one) with a lock screen of its own does not count."""
+    for p in PROC.glob("[0-9]*"):
+        try:
+            if os.readlink(p / "exe") != LOCK_SCREEN:
+                continue
+            status = dict(line.split(":", 1) for line in (p / "status").read_text().splitlines() if ":" in line)
+            kwin = PROC / status["PPid"].strip()
+            if status["Uid"].split()[0] == str(uid) and os.readlink(kwin / "exe") == KWIN \
+                    and any(f.startswith("/dev/input/event") for f in _links(kwin / "fd")):
+                return True
+        except (OSError, KeyError):   # a process that ended meanwhile
+            continue
+    return False
+
+
 def user_language(user: str) -> str:
     """The child's language for notifications: AccountsService's Language=, else the system's LANG."""
     for path, key in ((Path(os.environ.get("BUGOS_FAMILY_ACCOUNTS", "/var/lib/AccountsService/users")) / user,
@@ -512,10 +545,17 @@ def tick(now: datetime | None = None, uid_of=None) -> int:
             continue
         usage = read_usage(user, now.date())
         found = sessions(user)
+        hint_only = any(s.get("LockedHint") == "yes" for s in found) and not lock_screen_runs(uid)
+        if hint_only:
+            for s in found:
+                s["LockedHint"] = "no"
         active = [s for s in found if in_use(s)]
         gap = stamp - int(usage.get("last") or 0)
         if active and 0 < gap <= GAP:
             usage["seconds"] = int(usage["seconds"]) + gap
+            if hint_only:
+                log(f"tick {user}: the session says it is locked, but no lock screen runs: these {gap} s count",
+                    warning=True)
         usage["last"] = stamp
         day = child.today(now)
         if child.enabled and day.limit is not None and usage["seconds"] >= day.limit * 60:
