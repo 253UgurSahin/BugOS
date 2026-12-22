@@ -204,6 +204,34 @@ def controleer_vertaling(engels: str, vertaald: str, taal: str) -> None:
         sys.exit(f"{taal}.json: nog niet vertaald:\n  - " + "\n  - ".join(over))
 
 
+def picture_size(path: Path) -> tuple[int, int]:
+    """Width and height from the header of a WebP file."""
+    head = path.read_bytes()[:30]
+    if head[12:16] == b"VP8X":
+        return 1 + int.from_bytes(head[24:27], "little"), 1 + int.from_bytes(head[27:30], "little")
+    if head[12:16] == b"VP8L":
+        bits = int.from_bytes(head[21:25], "little")
+        return 1 + (bits & 0x3FFF), 1 + (bits >> 14 & 0x3FFF)
+    return int.from_bytes(head[26:28], "little") & 0x3FFF, int.from_bytes(head[28:30], "little") & 0x3FFF
+
+
+def check_pictures(page: str, site: Path) -> None:
+    """The size in the page is that of the picture, and the dark one is as large as the light one. With other numbers a picture is
+    stretched, or the page moves while it loads."""
+    wrong = []
+    for block in re.findall(r"<picture\b.*?</picture>|<img\b[^>]*>", page, re.S):
+        tag = re.search(r"<img\b[^>]*>", block).group(0)
+        said = re.search(r'width="(\d+)" height="(\d+)"', tag)
+        for name, wide in re.findall(r'(assets/[\w-]+\.webp)(?: (\d+)w)?', block):
+            size = picture_size(site / name) if (site / name).is_file() else (0, 0)
+            want = tuple(int(n) for n in said.groups()) if said else (0, 0)
+            if size[0] * want[1] != size[1] * want[0] or not all(size) or (wide and int(wide) != size[0]) or \
+                    (not wide and "srcset=" not in tag and size != want):
+                wrong.append(f"{name} is {size[0]} x {size[1]}; the page says {want[0]} x {want[1]}{f', {wide}w' if wide else ''}")
+    if wrong:
+        sys.exit("page.html: a picture has another size (or is not there):\n  - " + "\n  - ".join(dict.fromkeys(wrong)))
+
+
 def pagina_voor(sjabloon: str, taal: tuple, cfg: dict) -> str:
     code, bestand, adres, naam, kort, locale = taal
     ander = TALEN[1] if code == "en" else TALEN[0]
@@ -289,6 +317,7 @@ def main() -> int:
     bron = re.sub(r"\{\{MERK:([a-z]+)\}\}", lambda m: merk_svg(m.group(1)), bron)
     bron = bron.replace("{{OPBOUW}}", opbouw())
     site = ROOT / "website"
+    check_pictures(bron, site)
     engels = ""
     for taal in TALEN:
         uit = pagina_voor(bron, taal, cfg)

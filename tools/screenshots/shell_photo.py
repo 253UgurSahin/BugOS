@@ -7,14 +7,14 @@ take a real screenshot there. This script puts the desktop together from the rea
   - the BugOS shell (system_files/usr/share/bugos/shell: wallpaper, taskbar, start menu, quick menu), loaded with
     stand-ins for the C++ side of bugos-shell and drawn offscreen at 1440x900, scale 2;
   - the start menu data from the real bugos-start-data, in a demo home with English names;
-  - a window with the BugOS title bar (the Aurorae theme, drawn by tools/aurorae/preview.py) around a screenshot of
-    an app (for example the Store shot from studio.py).
+  - a photo of an app's window with its own title bar (for example the Store from studio.py), in the frame that KWin
+    draws around it: round corners, a thin line and a soft shadow (decoration/src/bugos_tokens.h).
 
 Run it inside the BugOS image, so the KDE QML modules, icons and fonts are the real ones:
 
   docker run --rm -v "$PWD:/repo:ro" -v "$OUT:/out" -e LANG=en_US.UTF-8 --entrypoint /usr/bin/python3 \
       ghcr.io/253ugursahin/bugos:latest /repo/tools/screenshots/shell_photo.py light /out \
-      --app /repo/website/assets/store-light.webp --title "BugOS Store"
+      --app /repo/website/assets/store-light.webp
 
 It writes <out>/desktop-<theme>.png (the whole screen with the start menu open), plus startmenu-<theme>.png and
 quickmenu-<theme>.png (each menu over its corner of the wallpaper).
@@ -29,7 +29,9 @@ open but not in front (a grey dot), --true-black the OLED palette.
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
+import math
 import os
 import re
 import shutil
@@ -47,8 +49,7 @@ W, H, SCALE = 1440, 900, 2
 ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
 ap.add_argument("theme", choices=("light", "dark"))
 ap.add_argument("out", type=Path)
-ap.add_argument("--app", type=Path, help="screenshot of the app window's contents (at scale 2)")
-ap.add_argument("--title", default="BugOS Store")
+ap.add_argument("--app", type=Path, help="photo of an app's window with its own title bar (at scale 2)")
 ap.add_argument("--running", default="bugos-store.desktop",
                 help="the app whose window is open (and in front), as its .desktop name; it shows as open on the taskbar")
 ap.add_argument("--open", default="", help="more open apps (not in front), as .desktop names, comma separated")
@@ -60,6 +61,7 @@ DARK = args.theme == "dark"
 
 # --- A demo home: English names, a few recent files, the taskbar and the browser like a fresh BugOS -------------
 HOME = Path(tempfile.mkdtemp(prefix="bugos-photo-"))
+atexit.register(shutil.rmtree, HOME, ignore_errors=True)
 DATA = HOME / "extra"   # extra .desktop files and icons for the Flathub apps (not installed in the image)
 docs = HOME / "Documents"
 docs.mkdir()
@@ -88,7 +90,7 @@ FLATHUB = {  # id: (name, comment, categories)
     "org.videolan.VLC": ("VLC media player", "Plays every movie and music file", "AudioVideo;Player;"),
     "com.valvesoftware.Steam": ("Steam", "Games", "Game;"),
 }
-ICONS = Path("/usr/share/bugos/store-icons")
+ICONS = Path(os.environ.get("BUGOS_APPICONEN", "/usr/share/bugos/store-icons"))   # studio.sh fetches them from Flathub
 (DATA / "applications").mkdir(parents=True)
 (DATA / "icons/hicolor/128x128/apps").mkdir(parents=True)
 for app_id, (name, comment, cats) in FLATHUB.items():
@@ -101,7 +103,8 @@ for app_id, (name, comment, cats) in FLATHUB.items():
 
 os.environ.update({
     "HOME": str(HOME), "XDG_CONFIG_HOME": str(cfg), "XDG_DATA_HOME": str(HOME / ".local/share"),
-    "XDG_DATA_DIRS": f"{DATA}:/usr/local/share:/usr/share", "QT_QPA_PLATFORM": "offscreen",
+    # The programs of this repository first: the image can be older.
+    "XDG_DATA_DIRS": f"{DATA}:{SYS}/usr/share:/usr/local/share:/usr/share", "QT_QPA_PLATFORM": "offscreen",
     "QT_SCALE_FACTOR": str(SCALE), "QML_XHR_ALLOW_FILE_READ": "1", "USER": "bugie",
 })
 screen = HOME / "screen.json"
@@ -111,17 +114,25 @@ screen.write_text(json.dumps({"screens": [{"name": "eDP-1", "x": 0, "y": 0, "wid
 os.environ["QT_QPA_PLATFORM"] = f"offscreen:configfile={screen}"
 
 
+def start_program(*arguments: str) -> dict:
+    """What the real bugos-start-data answers. For the quick menu its own example data (BUGOS_SNEL_VOORBEELD)."""
+    out = subprocess.run([sys.executable, str(SYS / "usr/bin/bugos-start-data"), *arguments], capture_output=True, text=True,
+                         env=os.environ | {"QT_QPA_PLATFORM": "offscreen", "BUGOS_SNEL_VOORBEELD": "1"}, check=True).stdout
+    return json.loads(out)
+
+
 def start_data() -> dict:
-    """The real bugos-start-data, then the pins of a BugOS that has been used for a while (Flathub apps too)."""
-    out = subprocess.run([sys.executable, str(SYS / "usr/bin/bugos-start-data")], capture_output=True, text=True,
-                         env=os.environ | {"QT_QPA_PLATFORM": "offscreen"}, check=True).stdout
-    d = json.loads(out)
+    """The apps of this BugOS, with the pins of one that has been used for a while (Flathub apps too)."""
+    d = start_program()
     d["gebruiker"]["naam"] = "Bugie"
     by_id = {a["id"]: a for a in d["apps"]}
     pins = ["org.mozilla.firefox.desktop", "bugos-files.desktop", "bugos-store.desktop", "bugos-settings.desktop",
             "org.libreoffice.LibreOffice.desktop", "org.videolan.VLC.desktop", "com.valvesoftware.Steam.desktop",
             "bugos-help.desktop"]
     d["favorieten"] = [dict(by_id[p], vastgezet=True) for p in pins if p in by_id]
+    # "Recently used" under the pins: the shell keeps that list itself.
+    used = ["bugos-fotos.desktop", "bugos-pdf.desktop", "bugos-muziek.desktop"]
+    (cfg / "bugos/start-recent-apps").write_text(json.dumps([by_id[u]["pad"] for u in used if u in by_id]))
     return d
 
 
@@ -190,54 +201,56 @@ ListModel {
 }
 """.replace("__APPS__", json.dumps(apps)).replace("__RUNNING__", json.dumps(f"applications:{args.running}"))
        .replace("__OPEN__", json.dumps([f"applications:{a}" for a in args.open.split(",") if a])))
-    # Kirigami's icon, for the task list, when the KDE QML modules are not here (outside the BugOS image): the same
-    # icons through image://icon.
-    from PySide6.QtCore import QLibraryInfo  # noqa: PLC0415
-    qml_dirs = [Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.QmlImportsPath)), Path("/usr/lib64/qt6/qml"),
-                Path("/usr/lib/x86_64-linux-gnu/qt6/qml")]
-    if not any((d / "org/kde/kirigami").is_dir() for d in qml_dirs):
-        kirigami = folder / "org/kde/kirigami"
-        kirigami.mkdir(parents=True)
-        (kirigami / "qmldir").write_text("module org.kde.kirigami\nIcon 2.0 Icon.qml\n")
-        (kirigami / "Icon.qml").write_text(
-            "import QtQuick\nItem { id: icon; property var source; property bool roundToIconSize\n"
-            "  Image { anchors.fill: parent; sourceSize.width: width * 2; sourceSize.height: height * 2;"
-            " source: icon.source ? 'image://icon/' + icon.source : '' } }\n")
+    # Kirigami's icon, for the task list: the same icons through image://icon. The real one, in the BugOS image, needs KDE's
+    # platform theme for the colour of the lines, and offscreen there is none: dark lines on a dark taskbar.
+    kirigami = folder / "org/kde/kirigami"
+    kirigami.mkdir(parents=True)
+    (kirigami / "qmldir").write_text("module org.kde.kirigami\nIcon 2.0 Icon.qml\n")
+    (kirigami / "Icon.qml").write_text(
+        "import QtQuick\nItem { id: icon; property var source; property bool roundToIconSize\n"
+        "  Image { anchors.fill: parent; sourceSize.width: width * 2; sourceSize.height: height * 2;"
+        " source: icon.source ? 'image://icon/' + icon.source : '' } }\n")
     return folder
-SNEL = {"wifi": True, "wifi_naam": "Home", "internet": "wifi", "bluetooth": True, "spel": False, "donker": DARK,
-        "nachtlicht": False, "volume": 60, "stil": False, "niet_storen": False, "helderheid": 80, "batterij": 86,
-        "laadt": False, "verborgen": []}
+
+
+SNEL = start_program("--snel") | {"wifi_naam": "Home", "bluetooth": True, "donker": DARK, "helderheid": 80, "batterij": 86,
+                                  "media": None}
 TRAY = {k: SNEL[k] for k in ("internet", "wifi", "volume", "stil", "batterij", "laadt")}
 
+import shiboken6
 from PySide6.QtCore import (
     Q_ARG,
     Property,
     QAbstractListModel,
     QByteArray,
+    QDate,
+    QDateTime,
     QMetaObject,
     QObject,
     QRectF,
     Qt,
+    QTime,
     QTimer,
     QUrl,
     Signal,
     Slot,
 )
 from PySide6.QtGui import (
+    QBrush,
     QColor,
+    QFont,
+    QFontDatabase,
     QGuiApplication,
     QIcon,
     QImage,
     QPainter,
     QPalette,
     QPixmap,
+    QTransform,
 )
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtSvg import QSvgRenderer
-
-sys.path.insert(0, str(REPO / "tools/aurorae"))
-import preview
 
 
 class Command(QObject):
@@ -246,7 +259,8 @@ class Command(QObject):
 
     @Slot("QVariantList", str)
     def voerUit(self, argv, key):
-        answer = {"gegevens": GEGEVENS, "snel": SNEL, "tray": TRAY}.get(key)
+        # The quick menu asks for its state with a number behind the key ("snel:3").
+        answer = {"gegevens": GEGEVENS, "snel": SNEL, "tray": TRAY}.get(key.partition(":")[0])
         if answer is not None:
             QTimer.singleShot(0, lambda: self.klaar.emit(key, 0, json.dumps(answer)))
 
@@ -258,6 +272,7 @@ class Command(QObject):
 class Shell(QObject):
     """Stand-in for 'schil': no layer-shell here, so the windows stay where we put them."""
     startmenu = Signal()
+    snelleLijst = Signal()  # noqa: N815 (the C++ signal's name)
     bureaublad = Signal(bool)
     hoofdSchermNaam = Property(str, lambda self: QGuiApplication.primaryScreen().name(), constant=True)
 
@@ -294,6 +309,8 @@ class Notifications(QObject):
     lijst = Property("QVariantList", lambda self: [], notify=lijstVeranderd)
     geschiedenis = Property("QVariantList", lambda self: [], notify=geschiedenisVeranderd)
     ongelezen = Property(int, lambda self: 0, notify=geschiedenisVeranderd)
+    fullscreenChanged = Signal()
+    fullscreen = Property(bool, lambda self: False, lambda self, _on: None, notify=fullscreenChanged)
 
     @Slot()
     def allesGelezen(self):
@@ -338,6 +355,7 @@ class Settings(QObject):
 
 class Tray(QAbstractListModel):
     """The system tray: empty (nothing runs in the background on this photo)."""
+    menuReady = Signal(str, "QVariantList")
 
     def rowCount(self, _parent=None):
         return 0
@@ -355,6 +373,14 @@ class Osd(QObject):
     tekst = Property(str, lambda self: "", notify=getoond)
     waarde = Property(int, lambda self: -1, notify=getoond)
     maximum = Property(int, lambda self: 100, notify=getoond)
+
+
+class KdeSettings(QObject):
+    """Stand-in for 'kdeGlobaal': no animations, so that a menu is there completely when the photo is taken."""
+    veranderd = Signal()
+    enkeleKlik = Property(bool, lambda self: False, notify=veranderd)  # noqa: N815
+    animatieFactor = Property(float, lambda self: 0.0, notify=veranderd)  # noqa: N815
+    fontPoints = Property(float, lambda self: 10.0, notify=veranderd)  # noqa: N815
 
 
 def scheme(name: str) -> dict[str, dict[str, QColor]]:
@@ -433,6 +459,10 @@ class PhotoProvider(QQuickImageProvider):
 
 
 app = QGuiApplication(sys.argv)
+# The letter of BugOS, that KDE gives every program (build_files/style.sh). From this repository, so also outside the image.
+for file in (SYS / "usr/share/fonts/bugos").glob("*.ttf"):
+    QFontDatabase.addApplicationFont(str(file))
+app.setFont(QFont("Inter", 10))
 # The BugOS icon theme from this repository first (the image can be older), then the Flathub icons above.
 QIcon.setThemeSearchPaths([str(SYS / "usr/share/icons"), str(DATA / "icons"), "/usr/share/icons"])
 QIcon.setThemeName("BugOS")
@@ -454,7 +484,7 @@ engine.addImportPath(str(task_list_stand_in()))
 engine.addImageProvider("icon", IconProvider())
 engine.addImageProvider("photo", PhotoProvider())
 parts = {"opdracht": Command(), "schil": Shell(), "meldingen": Notifications(), "instellingen": Settings(),
-         "systeemvak": Tray(), "osd": Osd(), "schermkeuze": ScreenChoice()}
+         "systeemvak": Tray(), "osd": Osd(), "schermkeuze": ScreenChoice(), "kdeGlobaal": KdeSettings()}
 for name, obj in parts.items():
     engine.rootContext().setContextProperty(name, obj)
 warnings: list[str] = []
@@ -464,6 +494,18 @@ if not engine.rootObjects():
     sys.exit("Shell.qml did not load: " + "\n".join(warnings[:5]))
 root = engine.rootObjects()[0]
 
+
+def stop_clock() -> None:
+    """The clock on the taskbar shows the same time on every photo: the website lays the light and the dark one over each
+    other."""
+    bar_window = window("paneel")   # (without this name Python lets go of the window, and of what was found in it)
+    clock = bar_window.findChild(QObject, "klokTijd")
+    while clock.property("nu") is None:
+        clock = clock.parent()
+    for timer in clock.findChildren(QObject):
+        if timer.inherits("QQmlTimer"):
+            timer.setProperty("running", False)
+    clock.setProperty("nu", QDateTime(QDate(2026, 12, 8), QTime(10, 24)))
 
 
 def wait(ms: int) -> None:
@@ -488,6 +530,7 @@ def bar_photo() -> None:
     from PySide6.QtCore import QEvent, QPointF  # noqa: PLC0415
     from PySide6.QtGui import QMouseEvent  # noqa: PLC0415
     wait(300)
+    stop_clock()
     for w in warnings:
         print("QML:", w)
     wallpaper = next(w for w in app.topLevelWindows() if w.isVisible() and w.width() == W and w.height() == H
@@ -530,30 +573,41 @@ def bar_photo() -> None:
 
 if args.bar:
     bar_photo()
+    shiboken6.delete(engine)
     sys.exit(0)
 
 
 wait(1500)
+stop_clock()
 for w in warnings:
     print("QML:", w)
 wallpaper = next(w for w in app.topLevelWindows() if w.isVisible() and w.width() == W and w.height() == H
                  and w.objectName() not in ("vangnet",))
 panel = window("paneel")
+
+
 def show(what: str) -> None:
     QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", what), Q_ARG("QVariant", None))
 
 
+def place(menu) -> QRectF:
+    """Where layer-shell puts this menu (Schil::laag in shell/src/schil.cpp), above the taskbar."""
+    kind, margin = menu.property("soort"), menu.property("marge")
+    x = {"links": 8, "midden": (W - menu.width()) / 2, "bij": menu.property("vanLinks")}.get(kind, W - 8 - menu.width())
+    return QRectF(x, H - root.property("paneelRuimte") - margin - menu.height(), menu.width(), menu.height())
+
+
 show("start")
 wait(1500)
-start = grab(window("startVenster"))
+start, start_at = grab(window("startVenster")), place(window("startVenster"))
 bar_start = grab(panel)   # the bar with Start open: Start on its plate, as in the design
 show("snel")
 wait(1200)
-quick = grab(window("snelVenster"))
+quick, quick_at = grab(window("snelVenster")), place(window("snelVenster"))
 root.setProperty("open", "")
 wait(300)
 desk, bar = grab(wallpaper), grab(panel)
-ph = bar.height() / SCALE
+bar_at = QRectF(0, H - bar.height() / SCALE, W, bar.height() / SCALE)
 
 
 def canvas() -> tuple[QImage, QPainter]:
@@ -567,34 +621,62 @@ def canvas() -> tuple[QImage, QPainter]:
     return img, p
 
 
+def app_window(p: QPainter, shot: QImage, at: QRectF) -> None:
+    """A window with its own title bar in the frame that KWin draws around it: a soft shadow, a line of 1 px and round
+    corners, with the numbers of the real window decoration."""
+    tokens = (REPO / "decoration/src/bugos_tokens.h").read_text(encoding="utf-8")
+    radius, thick = (float(re.search(rf"constexpr double {key} = ([0-9.]+);", tokens).group(1))
+                     for key in ("WindowRadius", "Outline"))
+    colours = re.search(r"ColourSet %s = \{(.+?)\};" % ("Dark" if DARK else "Light"), tokens).group(1).split(",")
+    line, shade = (QColor(int(v, 16)) for v in colours[-5:-3])
+    strength, down, blur = (float(v) for v in colours[-3:])
+    outer = at.adjusted(-thick, -thick, thick, thick)
+    layer = QImage(W * SCALE, H * SCALE, QImage.Format.Format_ARGB32_Premultiplied)
+    layer.setDevicePixelRatio(SCALE)
+    layer.fill(Qt.GlobalColor.transparent)
+    q = QPainter(layer)
+    q.setRenderHint(QPainter.RenderHint.Antialiasing)
+    q.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+    q.setPen(Qt.PenStyle.NoPen)
+    # A blurred box as rings, from the outside in: how dark it is at this distance from its edge.
+    for step in range(int(3 * blur * SCALE)):
+        d = 1.5 * blur - step / SCALE
+        shade.setAlphaF(strength * (1 - math.erf(d * math.sqrt(2) / blur)) / 2)
+        q.setBrush(shade)
+        corner = max(0.0, radius + d)
+        q.drawRoundedRect(outer.translated(0, down).adjusted(-d, -d, d, d), corner, corner)
+    q.end()
+    p.drawImage(QRectF(0, 0, W, H), layer)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(line)
+    p.drawRoundedRect(outer, radius, radius)
+    picture = QBrush(shot)
+    picture.setTransform(QTransform.fromTranslate(at.x(), at.y()).scale(1 / SCALE, 1 / SCALE))
+    p.setBrush(picture)
+    p.drawRoundedRect(at, radius - thick, radius - thick)
+
+
 args.out.mkdir(parents=True, exist_ok=True)
-sw, sh = start.width() / SCALE, start.height() / SCALE
-qw, qh = quick.width() / SCALE, quick.height() / SCALE
 
 # The whole screen: an app window, the start menu over it, the taskbar.
 img, p = canvas()
 if args.app:
     shot = QImage(str(args.app))
     cw, chh = shot.width() / SCALE, shot.height() / SCALE
-    theme = preview.Theme("BugOSDark" if DARK else "BugOS")
-    title_h = max(theme.num("TitleHeight"), theme.num("ButtonHeight") + theme.num("ButtonMarginTop"))
-    x = W - cw - 56
-    y = max(title_h + 14, (H - ph - chh + title_h) / 2)
-    preview.window(p, theme, x, y, cw, chh, title=args.title)
-    p.drawImage(QRectF(x, y, cw, chh), shot)
-p.drawImage(QRectF(8, H - ph - 8 - sh, sw, sh), start)
-p.drawImage(QRectF(0, H - ph, W, ph), bar_start)
+    app_window(p, shot, QRectF((W - cw) / 2, (bar_at.top() - chh) / 2, cw, chh))
+p.drawImage(start_at, start)
+p.drawImage(bar_at, bar_start)
 p.end()
 img.save(str(args.out / f"desktop-{args.theme}.png"))
 
-# Each menu on its own, over its corner of the wallpaper (for the website: the menu with a small margin).
-for name, menu, mw, mh, left, margin in (("startmenu", start, sw, sh, True, 0), ("quickmenu", quick, qw, qh, False, 24)):
+# Each menu on its own, over its part of the wallpaper (for the website: the quick menu with a small margin).
+for name, menu, at, margin in (("startmenu", start, start_at, 0), ("quickmenu", quick, quick_at, 24)):
     img, p = canvas()
-    mx, my = (8 if left else W - 8 - mw), H - ph - 8 - mh
-    p.drawImage(QRectF(mx, my, mw, mh), menu)
+    p.drawImage(at, menu)
     p.end()
-    x0, y0 = max(0, mx - margin), max(0, my - margin)
-    x1, y1 = min(W, mx + mw + margin), min(H, my + mh + margin)
-    crop = img.copy(int(x0 * SCALE), int(y0 * SCALE), int((x1 - x0) * SCALE), int((y1 - y0) * SCALE))
-    crop.save(str(args.out / f"{name}-{args.theme}.png"))
-print("Saved in", args.out, f"(start menu {sw:.0f}x{sh:.0f}, quick menu {qw:.0f}x{qh:.0f}, taskbar {ph:.0f} high)")
+    part = at.adjusted(-margin, -margin, margin, margin) & QRectF(0, 0, W, H)
+    img.copy(QRectF(part.x() * SCALE, part.y() * SCALE, part.width() * SCALE, part.height() * SCALE).toRect()).save(
+        str(args.out / f"{name}-{args.theme}.png"))
+print(f"Saved in {args.out} (start menu {start_at.width():.0f}x{start_at.height():.0f}, quick menu "
+      f"{quick_at.width():.0f}x{quick_at.height():.0f}, taskbar {bar_at.height():.0f} high)")
+shiboken6.delete(engine)   # before its stand-ins: its bindings would complain that they are gone

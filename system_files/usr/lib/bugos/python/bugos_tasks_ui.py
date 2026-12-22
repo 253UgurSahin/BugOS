@@ -135,7 +135,7 @@ def voorbeeld_meting(stap: int) -> dict:
                 [301, 302], golf(2.5, 1), int(0.46 * gb), True),
         bt.Taak("steam", "Steam", "steam", "app", "app-steam-4.scope", [401, 402], golf(1.5, 1, 0.5),
                 int(0.61 * gb), True),
-        bt.Taak("bugos-files", t("Bestanden", "Files"), "system-file-manager", "app", "app-bugos\\x2dbestanden-5.scope",
+        bt.Taak("bugos-files", t("Bestanden", "Files"), "bugos-files", "app", "app-bugos\\x2dbestanden-5.scope",
                 [501], golf(0.3, 0.3), int(0.09 * gb), True),
         bt.Taak("achtergrond:plasma-plasmashell.service:plasmashell", t("Bureaublad (Plasma)", "Desktop (Plasma)"), "",
                 "achtergrond", "plasma-plasmashell.service", [601], golf(1.0, 0.6), int(0.31 * gb), True, True),

@@ -299,6 +299,9 @@ def schijf_van(pad: Path, lijst: list[Schijf]) -> Schijf | None:
 
 
 def vrije_ruimte(pad: Path) -> str:
+    sample = voorbeeld_ruimte()
+    if sample:
+        return mooie_maat(sample[1])
     info = QStorageInfo(str(pad))
     return mooie_maat(info.bytesAvailable()) if info.isValid() else ""
 

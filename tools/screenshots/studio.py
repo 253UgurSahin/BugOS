@@ -17,22 +17,51 @@ BUGOS_BRON points to the folder with the programs (default: the image itself, "/
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
+import re
 import runpy
+import shutil
 import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, "/usr/lib/bugos/python")
-
 BRON = os.environ.get("BUGOS_BRON", "/")
+sys.path[:0] = [str(Path(BRON) / "usr/lib/bugos/python"), "/usr/lib/bugos/python"]
 WAIT = 2500  # ms: time for everything to load (lists, checks in the background)
+
+# How big the drives in the pictures are, and how much is free: not those of the computer that the pictures are made on.
+GB = 1000 ** 3
+DRIVES = {"Bugie's USB stick": (64 * GB, 38 * GB), "Backup drive": (1000 * GB, 612 * GB), "": (512 * GB, 286 * GB)}
+# The same system drive for Files: total, free, pictures, videos, documents, music, downloads.
+SPACE = "512e9,286e9,48e9,96e9,6e9,12e9,9e9"
+
+
+def disk_usage(path):
+    """Stand-in for shutil.disk_usage."""
+    total, free = DRIVES.get(Path(path).name, DRIVES[""])
+    return shutil._ntuple_diskusage(total, total - free, free)
+
+
+FOLDERS: list[Path] = []
+
+
+def scratch() -> Path:
+    """A folder for stand-ins, gone again when the picture is made."""
+    FOLDERS.append(Path(tempfile.mkdtemp(prefix="studio-")))
+    return FOLDERS[-1]
+
+
+@atexit.register
+def tidy() -> None:
+    for folder in FOLDERS:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def fake_drives() -> str:
     """Two fake USB drives, with the folder from BugOS Switch (Windows) on the first one."""
-    base = Path(tempfile.mkdtemp(prefix="studio-"))
+    base = scratch()
     stick, drive = base / "Bugie's USB stick", base / "Backup drive"
     for d in (stick, drive):
         d.mkdir()
@@ -46,7 +75,7 @@ def fake_drives() -> str:
 
 def with_internet() -> str:
     """PATH with a stand-in for nmcli in front, so that the computer in the picture is online."""
-    folder = Path(tempfile.mkdtemp(prefix="studio-"))
+    folder = scratch()
     (folder / "nmcli").write_text("#!/usr/bin/bash\necho full\n", encoding="utf-8", newline="\n")
     (folder / "nmcli").chmod(0o755)
     return f"{folder}:{os.environ.get('PATH', '')}"
@@ -56,11 +85,28 @@ def big_screen() -> str:
     """The offscreen platform with a screen of 1920 x 1200. Its own screen is 800 x 800 (400 x 400 at 2x), and every
     BugOS window makes itself small enough for the screen (bugos_ui.pas_in_scherm)."""
     scale = float(os.environ.get("QT_SCALE_FACTOR") or 1)
-    config = Path(tempfile.mkdtemp(prefix="studio-")) / "screen.json"
+    config = scratch() / "screen.json"
     config.write_text(json.dumps({"screens": [{"name": "Studio", "x": 0, "y": 0, "width": round(1920 * scale),
                                                "height": round(1200 * scale), "logicalDpi": 96,
                                                "logicalBaseDpi": 96, "dpr": 1}]}), encoding="utf-8")
     return f"offscreen:configfile={config}"
+
+
+def dark_icons() -> str:
+    """The icons of BugOS's apps with light lines. In BugOS, KDE gives an icon the colours of the colour scheme."""
+    source = Path(BRON) / "usr/share"
+    scheme = (source / "color-schemes/BugOSDark.colors").read_text(encoding="utf-8")
+    window = scheme.partition("[Colors:Window]")[2]
+    line, ground = ("#%02x%02x%02x" % tuple(int(v) for v in re.search(rf"^{key}=([\d,]+)", window, re.M).group(1).split(","))
+                    for key in ("ForegroundNormal", "BackgroundNormal"))
+    folder = scratch()
+    for icon in (source / "icons/BugOS/apps").rglob("*.svg"):
+        text = re.sub(r"(\.ColorScheme-(?:Text|ViewText|ButtonText)\{color:)#\w+", rf"\g<1>{line}", icon.read_text(encoding="utf-8"))
+        text = re.sub(r"(\.ColorScheme-(?:Background|ViewBackground)\{color:)#\w+", rf"\g<1>{ground}", text)
+        there = folder / icon.relative_to(source / "icons")
+        there.parent.mkdir(parents=True, exist_ok=True)
+        there.write_text(text, encoding="utf-8")
+    return str(folder)
 
 
 def program(*names: str) -> str:
@@ -94,6 +140,27 @@ PRINT = ("usr/bin/bugos-print",)
 STOPPED = ("usr/bin/bugos-app-stopped",)
 SAMPLE = {"BUGOS_INSTELLINGEN_VOORBEELD": "1"}
 
+
+def app_icons(_programs) -> None:
+    """The Task Manager's sample programs are not in the image: their icons are those that studio.sh fetched."""
+    from PySide6.QtGui import QIcon
+    fetched = Path(os.environ.get("BUGOS_APPICONEN", "/usr/share/bugos/store-icons"))
+    folder = scratch()
+    for name, app in (("firefox", "org.mozilla.firefox"), ("libreoffice-writer", "org.libreoffice.LibreOffice"),
+                      ("com.spotify.Client", "com.spotify.Client"), ("steam", "com.valvesoftware.Steam")):
+        if (fetched / f"{app}.png").is_file():
+            shutil.copy(fetched / f"{app}.png", folder / f"{name}.png")
+    QIcon.setFallbackSearchPaths([str(folder)])
+
+
+def two_minutes(window) -> None:
+    """The lines of the Task Manager as if it was open for a while."""
+    from bugos_tasks_kit import GESCHIEDENIS
+    from bugos_tasks_ui import voorbeeld_meting
+    for step in range(-GESCHIEDENIS, 0):
+        window.nieuwe_meting(voorbeeld_meting(step))
+
+
 # name: (programs, arguments, extra environment, prepare(globals), state(window), crop (x, y, w, h) in real pixels)
 SCENES = {
     "welcome": (WELCOME, [], {}, None, lambda w: (w.stapels.setCurrentIndex(3), w.ververs()), None),
@@ -109,9 +176,9 @@ SCENES = {
     # The stick that people download: it takes BugOS from the internet (tools/test_native_installer.py, B651).
     "live": (LIVE, [], {"BUGOS_STICK_MODUS": "online", "PATH": with_internet}, None, None, None),
     # Files needs a home folder with example files: studio.sh starts it through explorer.sh.
-    "files": (FILES, [], {}, None, None, None),
+    "files": (FILES, [], {"BUGOS_RUIMTE": SPACE}, None, None, None),
     "files-home": (FILES, ["~/Pictures/Holiday by the sea"],
-                   {"BUGOS_LSBLK": str(Path(__file__).with_name("no-drives.json"))}, None, None, None),
+                   {"BUGOS_LSBLK": str(Path(__file__).with_name("no-drives.json")), "BUGOS_RUIMTE": SPACE}, None, None, None),
     "text": (TEXT, ["~/Documents/Weekend plan.txt", "~/Documents/garden_planner.py"], {}, None, None, None),
     "photos": (PHOTOS, ["~/Pictures/Holiday by the sea"], {}, None, None, None),
     "pdf": (PDF, ["~/Documents/Energy bill November.pdf"], {}, None, None, None),
@@ -119,7 +186,7 @@ SCENES = {
     "videos": (VIDEOS, [], {}, None, None, None),
     "archives": (ARCHIVES, ["~/Downloads/Holiday photos.zip"], {}, None, None, None),
     "calculator": (CALC, [], {}, None, None, None),
-    "tasks": (TASKS, [], {"BUGOS_TAKEN_VOORBEELD": "1"}, None, None, None),
+    "tasks": (TASKS, [], {"BUGOS_TAKEN_VOORBEELD": "1"}, app_icons, two_minutes, None),
     "chars": (CHARS, [], {}, None, None, None),
     "print": (PRINT, ["--preview"], SAMPLE, None, None, None),
     "stopped": (STOPPED, ["--request", json.dumps({"name": "Photo Editor", "icon": "",
@@ -150,11 +217,22 @@ def main() -> int:
 
     import socket
     socket.gethostname = lambda: "living-room-pc"   # the example computer, not the one the photos are made on
+    shutil.disk_usage = disk_usage
 
     import bugos_ui
+    import bugos_apps
     from PySide6.QtCore import QRect, QTimer
+    from PySide6.QtGui import QCursor, QIcon
+    bugos_apps.CATALOGUS = Path(BRON) / "usr/share/bugos/store.json"
+    # KDE does this in BugOS: the icons of BugOS.
+    dark = [dark_icons()] if os.environ.get("BUGOS_THEMA") == "donker" else []
+    QIcon.setThemeSearchPaths([*dark, str(Path(BRON) / "usr/share/icons"), "/usr/share/icons"])
+    QIcon.setThemeName("BugOS")
+
+    shown_here = []
 
     def run(app, window) -> int:
+        shown_here.append(window)
         window.show()
         if state:
             state(window)
@@ -167,6 +245,7 @@ def main() -> int:
             ok = img.save(str(out))
             print(f"{name}: {img.width()}x{img.height()} -> {out}" if ok else f"ERROR: {name} not saved", flush=True)
             app.exit(0 if ok else 1)
+            window.close()   # so that it stops its threads
 
         QTimer.singleShot(WAIT, snap)
         return app.exec()
@@ -177,15 +256,17 @@ def main() -> int:
 
     def own_loop(*a, **k):
         app = make_app(*a, **k)
+        QCursor.setPos(app.primaryScreen().geometry().bottomRight())   # not on the window: a row would light up
 
         def snap_top():
             shown = [w for w in app.topLevelWidgets() if w.isVisible()]
-            if not shown:
+            if not shown or shown_here:   # run() makes the picture
                 return
             window = max(shown, key=lambda w: w.width() * w.height())
             img = window.grab()
             ok = img.save(str(out))
             print(f"{name}: {img.width()}x{img.height()} -> {out}" if ok else f"ERROR: {name} not saved", flush=True)
+            tidy()
             os._exit(0 if ok else 1)    # a modal dialog would otherwise wait for a click
 
         QTimer.singleShot(WAIT + 500, snap_top)

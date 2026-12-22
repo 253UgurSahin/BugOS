@@ -271,8 +271,8 @@ echo "en_US" > .config/user-dirs.locale
 # Voorbeeldbestanden
 cp "$REPO"/tools/screenshots/demo/* Documents/
 mkdir -p "Pictures/Holiday by the sea" "Pictures/Family"
-cp /usr/share/wallpapers/bugos/contents/images/3840x2160.jpg "Pictures/Stip background.jpg"
-cp /usr/share/wallpapers/bugos/contents/images_dark/3840x2160.jpg "Pictures/Stip background dark.jpg"
+cp /usr/share/wallpapers/bugos/contents/images/3840x2160.jpg "Pictures/Dot background.jpg"
+cp /usr/share/wallpapers/bugos/contents/images_dark/3840x2160.jpg "Pictures/Dot background dark.jpg"
 cp "$REPO/website/assets/desktop-light.webp" "Pictures/Desktop light.webp"
 cp "$REPO/website/assets/desktop-dark.webp" "Pictures/Desktop dark.webp"
 cp "$REPO/website/assets/store-light.webp" "Pictures/BugOS Store.webp"

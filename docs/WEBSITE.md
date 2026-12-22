@@ -38,8 +38,11 @@ is built from the latest sources.
 **A new BugOS version?** Change `"versie"` in `site.json` and build. The label at the top, the
 "What's new" section and the "still in development" line follow.
 
-**Pictures of the apps?** `tools/screenshots/studio.sh` makes them in English, with the example home of
-`tools/screenshots/sample_home.py` (holiday pictures, music, videos and letters, all made by code).
+**Pictures of BugOS?** `tools/screenshots/studio.sh` makes all of them in English: the apps, the desktop with Start
+open, Start and the quick menu. The example home comes from `tools/screenshots/sample_home.py` (holiday pictures,
+music, videos and letters, all made by code). Do this again when the look of BugOS changes. A window with another
+size needs other numbers in `page.html`; the build says which. After that, `python3 tools/website/og.py` makes the
+share picture and the banner of the README.
 
 **Motion.** Everything that moves sits inside `prefers-reduced-motion: no-preference`: with "reduce
 motion" on, the page is still and shows everything. Only `transform` and `opacity` animate.

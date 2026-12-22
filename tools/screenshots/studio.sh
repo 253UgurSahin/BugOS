@@ -7,6 +7,8 @@
 # or ghcr.io/253ugursahin/bugos:latest). The apps run from THIS checkout (mounted over the image),
 # so the photos show the code as it is now, even with an older image. No screen is needed.
 # Output: website/assets/<name>-<light|dark>.webp (and live.webp). Needs Python with Pillow.
+# Are the sizes different from before? Then change them in tools/website/page.html too (width, height, srcset), and
+# after building the website: python3 tools/website/og.py (the share picture and the banner of the README).
 set -euo pipefail
 
 IMAGE="${1:-localhost/bugos:lokaal}"
@@ -28,6 +30,23 @@ run() {  # image, then the command inside it
         -e QT_QPA_PLATFORM=offscreen -e QT_SCALE_FACTOR=2 -e LANG=en_US.UTF-8 -e LC_ALL=en_US.UTF-8 \
         -e BUGOS_BRON=/repo/system_files -e BUGOS_APPICONEN=/out/icons \
         --entrypoint /usr/bin/bash "$image" -c "$*"
+}
+
+to_webp() {  # every photo in WORK -> website/assets
+    "$(command -v python3 || command -v python)" - "$WORK_HOST" "$ROOT/website/assets" <<'EOF'
+import sys
+from pathlib import Path
+from PIL import Image
+src, dst = Path(sys.argv[1]), Path(sys.argv[2])
+n = 0
+for png in sorted(src.glob("*.png")):
+    photo = Image.open(png).convert("RGB")
+    photo.save(dst / f"{png.stem}.webp", "WEBP", quality=88, method=6)
+    if png.stem == "desktop-dark":   # the first picture of the website, for a small screen
+        photo.resize((1440, 900), Image.LANCZOS).save(dst / "desktop-dark-1440.webp", "WEBP", quality=88, method=6)
+    n += 1
+print(n, "photos in", dst)
+EOF
 }
 
 echo "== App icons for the Store (from Flathub, like BugOS itself shows them)"
@@ -61,6 +80,13 @@ for s in welcome help help-crop settings power-crop store backup switch text pho
     done
 done'
 
+echo "== The desktop with Start open, and Start and the quick menu by themselves"
+# shellcheck disable=SC2016  # runs inside the container
+run "$IMAGE" 'for th in light dark; do
+    python3 /repo/tools/screenshots/shell_photo.py $th /out --app /out/store-$th.png 2>&1 | grep -E "^(Saved|QML:|Traceback|[A-Za-z]*Error)" || true
+done'
+to_webp   # Files shows a few of these
+
 echo "== Files (the file manager), in a home folder with example files (see explorer.sh)"
 for th in licht donker; do
     name=explorer-$([ $th = licht ] && echo light || echo dark)
@@ -81,15 +107,4 @@ echo "== The live stick"
 run "$LIVE_IMAGE" 'BUGOS_THEMA=donker timeout 90 python3 /repo/tools/screenshots/studio.py live /out/live.png 2>&1 | grep -E "^(ERROR|live:)" || true'
 
 echo "== To webp"
-PY="$(command -v python3 || command -v python)"
-"$PY" - "$WORK_HOST" "$ROOT/website/assets" <<'EOF'
-import sys
-from pathlib import Path
-from PIL import Image
-src, dst = Path(sys.argv[1]), Path(sys.argv[2])
-n = 0
-for png in sorted(src.glob("*.png")):
-    Image.open(png).convert("RGB").save(dst / f"{png.stem}.webp", "WEBP", quality=88, method=6)
-    n += 1
-print(n, "photos in", dst)
-EOF
+to_webp

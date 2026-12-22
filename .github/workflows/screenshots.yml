@@ -77,7 +77,7 @@ jobs:
           maak documenten licht Documents
           maak afbeeldingen donker Pictures
           maak afbeeldingen-licht licht Pictures
-          maak gekozen licht "Pictures/Stip background.jpg"
+          maak gekozen licht "Pictures/Dot background.jpg"
           # Deze computer, met nep-schijven (een USB-stick en een fotoschijf) en voorbeeldgetallen
           VOORBEELD=512e9,286e9,48e9,96e9,6e9,12e9,9e9
           NEP=/repo/tools/screenshots/drives.json RUIMTE=$VOORBEELD maak computer licht computer:

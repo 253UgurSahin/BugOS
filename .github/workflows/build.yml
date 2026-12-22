@@ -416,6 +416,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_native_account.py
       - name: Native installer testen (stick en installatieprogramma; met nep-programma's)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_native_installer.py
+      - name: Test the photo studio of the website (the desktop and every app)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_screenshots.py
       - name: Native netwerk testen (wifi van school of werk, opgeslagen netwerken, kabel, bluetooth koppelen)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_native_network.py
       - name: Native printers testen (toevoegen, instellen, wachtrij, standaardprogramma's, meldingen per app)
