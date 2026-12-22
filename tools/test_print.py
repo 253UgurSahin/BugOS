@@ -206,7 +206,8 @@ klopt(bp.page_list(bp.Choice(), 5) is None and bp.page_list(bp.Choice(pages="cur
       and bp.page_list(bp.Choice(pages="current"), 5, 99) == [4],
       "pages to draw (from 0): all, this page, ranges in order and once, cut off at the end")
 import bugos_print_dialog as bpd  # noqa: E402
-from PySide6.QtGui import QTextDocument  # noqa: E402
+from PySide6.QtCore import QSize  # noqa: E402
+from PySide6.QtGui import QColor, QImage, QPainter, QPalette, QTextDocument  # noqa: E402
 from PySide6.QtPdf import QPdfDocument  # noqa: E402
 
 
@@ -236,6 +237,32 @@ text.setPlainText("\n".join(f"Line {i} " + "word " * (40 if i == 3 else 1) for i
 n = bpd.text_page_count(text)
 klopt(3 <= n <= 6 and bpd.text_page_count(text, bp.Choice(orientation="landscape")) > n,
       f"text: how many pages on A4 ({n}); lying down it takes more")
+
+
+def darkest_dot(path: Path) -> int:
+    """The darkest dot on the first page of a PDF on white paper (0 = black, 255 = nothing on it)."""
+    pdf = QPdfDocument()
+    pdf.load(str(path))
+    page = pdf.render(0, QSize(600, 848)).convertToFormat(QImage.Format.Format_ARGB32)
+    paper = QImage(page.size(), QImage.Format.Format_Grayscale8)
+    paper.fill(255)
+    painter = QPainter(paper)
+    painter.drawImage(0, 0, page)
+    painter.end()
+    return min(bytes(paper.constBits()))
+
+
+# B434: text is black on paper, whatever the theme of the screen (it took the near white text of the dark theme).
+_dots = {}
+for _theme, _letters in (("light", "#1a1a1a"), ("dark", "#f2f2f2")):
+    _colors = QPalette()
+    _colors.setColor(QPalette.ColorRole.Text, QColor(_letters))
+    app.setPalette(_colors)
+    bpd.paint_text_document(text, bpd.pdf_printer(str(TMP / f"{_theme}.pdf"), bp.Choice()), [0])
+    _dots[_theme] = darkest_dot(TMP / f"{_theme}.pdf")
+app.setPalette(QPalette())
+klopt(_dots["dark"] < 60 and _dots["light"] < 60, f"text on paper is black, in the dark theme too (darkest dot: {_dots})")
+
 LP_BIN = TMP / "own_lp"
 LP_BIN.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{TMP / 'own_lp.args'}'\n"
                   f"for last; do :; done\ncp \"$last\" '{TMP / 'own_lp.pdf'}'\nexit 0\n")

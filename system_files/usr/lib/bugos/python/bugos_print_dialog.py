@@ -495,14 +495,16 @@ def text_page_count(doc, c: bp.Choice | None = None, font=None) -> int:
 
 def paint_text_document(doc, printer, pages: list[int] | None = None, font=None) -> bool:
     """Draw a QTextDocument on the printer, only the given pages (from 0), each on its own sheet."""
-    from PySide6.QtCore import QRectF
-    from PySide6.QtGui import QAbstractTextDocumentLayout, QPainter
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QAbstractTextDocumentLayout, QPainter, QPalette
     copy = text_document_for(doc, printer, font)
     total = copy.pageCount()
     todo = [p for p in (range(total) if pages is None else pages) if 0 <= p < total]
     if not todo:
         return False
     page = copy.pageSize()
+    ink = QPalette()
+    ink.setColor(QPalette.ColorRole.Text, Qt.GlobalColor.black)     # not the theme's: that is near white in dark (B434)
     painter = QPainter()
     if not painter.begin(printer):
         return False
@@ -512,6 +514,7 @@ def paint_text_document(doc, printer, pages: list[int] | None = None, font=None)
         painter.save()
         painter.translate(0, -n * page.height())
         ctx = QAbstractTextDocumentLayout.PaintContext()
+        ctx.palette = ink
         ctx.clip = QRectF(0, n * page.height(), page.width(), page.height())
         painter.setClipRect(ctx.clip)
         copy.documentLayout().draw(painter, ctx)
