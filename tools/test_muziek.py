@@ -341,6 +341,27 @@ klopt(v.v_albums.item(0).text() == "Album A\nArtiest A", "back to A–Z")
 _eerst = v.albums[0].nummers[0].pad
 v.album_tekenaar.speel.emit(0)
 klopt(v.wachtrij.huidig == _eerst, "the play button on a cover plays that album")
+# With the mouse on a cover: the sign on that button is clear in every theme.
+import bugos_ui  # noqa: E402
+from painted import mark_on  # noqa: E402
+from PySide6.QtCore import QRect  # noqa: E402
+from PySide6.QtGui import QImage, QPainter  # noqa: E402
+from PySide6.QtWidgets import QStyle, QStyleOptionViewItem  # noqa: E402
+
+for _theme in ("", *bugos_ui.CONTRAST_THEMES):
+    bugos_ui.zet_thema(False, app, zwart=False, contrast=_theme)
+    _opt, _index = QStyleOptionViewItem(), v.v_albums.model().index(0, 0)
+    _size = v.album_tekenaar.sizeHint(_opt, _index)
+    _opt.rect = QRect(0, 0, _size.width(), _size.height())
+    _opt.state = QStyle.StateFlag.State_Enabled | QStyle.StateFlag.State_MouseOver
+    _image = QImage(_size, QImage.Format.Format_RGB32)
+    _image.fill(0x808080)
+    _p = QPainter(_image)
+    v.album_tekenaar.paint(_p, _opt, _index)
+    _p.end()
+    _clear = mark_on(_image, bugos_ui.K["knop_hoofd"], v.album_tekenaar._knop_vak(_opt.rect))
+    klopt(_clear >= (6 if _theme else 3.5), f"{_theme or 'light'}: the play sign on a cover is clear ({_clear:.1f}:1)")
+bugos_ui.zet_thema(False, app, contrast="")
 v.speler.stop()
 klopt(wacht(lambda: not v._hoes_klok.isActive()), "hoesjes geladen")
 v.open_album(0)

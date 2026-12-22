@@ -901,6 +901,36 @@ if BUS_PID:
 else:
     print("SKIP  D-Bus round trip: no dbus-daemon here")
 
+# ------------------------------------------------------------------------------------- the pills in every theme
+import bugos_ui  # noqa: E402
+from painted import mark_on  # noqa: E402
+from PySide6.QtWidgets import QWidget  # noqa: E402
+
+for _theme in ("", *bugos_ui.CONTRAST_THEMES):
+    bugos_ui.zet_thema(False, app, zwart=False, contrast=_theme)
+    _editor, _screen = knip.Bewerker(), QWidget()
+    _toolbar = knip.SnipToolbar(kp, _screen)
+    _toolbar.setGraphicsEffect(None)
+    _editor.show()
+    _toolbar.show()
+    _screen.show()
+    wacht(20)
+    _seen = {}
+    for _what, _pill, _button in (("New", _editor.nieuw.parentWidget(), _editor.nieuw),
+                                  ("New with a delay", _editor.nieuw.parentWidget(), _editor.later),
+                                  ("Copy", _toolbar.copy_button, _toolbar.copy_button)):
+        _image = _pill.grab().toImage()
+        _place = QRect(_button.mapTo(_pill, QPoint(0, 0)).x(), 0, _button.width(), _pill.height())
+        _side = bugos_ui.px(28) if _button.text() else _place.width()
+        _seen[f"{_what}: the icon"] = mark_on(_image, bugos_ui.K["knop_hoofd"], QRect(_place.x(), 0, _side, _place.height()))
+        if _button.text():
+            _seen[f"{_what}: the words"] = mark_on(_image, bugos_ui.K["knop_hoofd"], _place.adjusted(_side, 0, 0, 0))
+    klopt(all(v >= (6.5 if _theme else 4) for v in _seen.values()),
+          f"{_theme or 'light'}: the words and the icons on New and Copy are clear ({ {w: round(v, 1) for w, v in _seen.items()} })")
+    _editor.close()
+    _screen.close()
+bugos_ui.zet_thema(False, app, contrast="")
+
 # ------------------------------------------------------------------------------------------------ vastleggen
 desk = (ROOT / "system_files/usr/share/applications/bugos-knip.desktop").read_text()
 stijl = (ROOT / "build_files/style.sh").read_text()

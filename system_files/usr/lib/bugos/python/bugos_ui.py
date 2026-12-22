@@ -1632,6 +1632,8 @@ class _LijnTekenaar(QIconEngine):
     def _pixmap(self, size: QSize, mode: QIcon.Mode, schaal: float = 1.0) -> QPixmap:
         # De gekozen stand (in een lijst) in 'gekozen'; zonder 'gekozen' gewoon de normale kleur.
         kleur_ = self.gekozen if (mode == QIcon.Mode.Selected and self.gekozen is not None) else self.kleur_
+        if mode == QIcon.Mode.Disabled and kleur_ == "accent_tekst":
+            kleur_, mode = "tekst3", QIcon.Mode.Normal   # a main button that is off is grey: the colour of its words
         n = max(1, round(min(size.width(), size.height()) * schaal))
         echt = QColor(K.get(kleur_, kleur_) if isinstance(kleur_, str) else kleur_).name()
         sleutel = (self.naam, echt, n, mode == QIcon.Mode.Disabled)

@@ -872,7 +872,7 @@ class Veld(QWidget):
                 links = self.marge + x * self.cel_b
                 for nu in treffers_per_regel.get(rid, []):
                     if nu[2] and nu[0] <= x < nu[1]:
-                        v = self._kleur(pal["achter"] if not self.venster.donker() else "#FFFFFF")
+                        v = self._kleur(K["accent_tekst"])
                 self._teken_tekst(p, links, y, tekst, st, w, v)
             # Een adres onder de muis: onderstreept in het accent.
             if self._link and self._link[0] == rid:
@@ -990,7 +990,7 @@ class Veld(QWidget):
             if rg is not None and s.x < len(rg.tekens) and rg.tekens[s.x] not in ("", " "):
                 st = rg.stijlen[s.x]
                 p.setFont(self.letters[(st.vet, st.schuin)])
-                p.setPen(self._kleur("#FFFFFF"))
+                p.setPen(self._kleur(K["accent_tekst"]))
                 p.drawText(QPointF(r.left(), r.top() + self.basis), rg.tekens[s.x])
         elif vorm == "lijn":
             p.fillRect(QRectF(r.left(), r.bottom() - dik, r.width(), dik), accent)

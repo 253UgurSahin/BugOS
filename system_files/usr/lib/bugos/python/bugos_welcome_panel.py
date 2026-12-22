@@ -96,7 +96,7 @@ class WazigVlak(QWidget):
 
 
 class Keuzerondje(QWidget):
-    """The caption under a choice card: a round mark (red with a white tick when chosen) and the name.
+    """The caption under a choice card: a round mark (the accent colour with a tick when chosen) and the name.
 
     Clicking it clicks the card, so the whole column works as one choice."""
 
@@ -131,7 +131,7 @@ class Keuzerondje(QWidget):
             p.drawEllipse(rondje)
             pen = p.pen()
             pen.setStyle(Qt.PenStyle.SolidLine)
-            pen.setColor(QColor("#FFFFFF"))
+            pen.setColor(QColor(K["accent_tekst"]))
             pen.setWidthF(px(2))
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)

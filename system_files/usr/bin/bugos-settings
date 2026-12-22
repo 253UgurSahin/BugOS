@@ -110,7 +110,7 @@ def foto_icoon(naam: str, foto: str, maat: int):
             f.setPixelSize(int(maat * 0.42))
             f.setWeight(QFont.Weight.DemiBold)
             p.setFont(f)
-            p.setPen(QColor("#FFFFFF"))
+            p.setPen(QColor(K["accent_tekst"]))
             p.drawText(QRectF(0, 0, maat, maat), Qt.AlignmentFlag.AlignCenter, (naam.strip()[:1] or "?").upper())
             p.end()
             icoon.addPixmap(pm)

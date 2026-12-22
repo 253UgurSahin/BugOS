@@ -319,6 +319,10 @@ def statisch() -> None:
         fixed = [i + 1 for i, regel in enumerate(tekst.splitlines()) if re.search(r"\.setPixmap\((bugos_ui\.)?lijn_icoon\(", regel)]
         klopt(not fixed, f"theme: {f.name} puts a line icon on a label with zet_label_icoon, so it follows a change of theme" +
               (f" (not: line {', '.join(map(str, fixed))})" if fixed else ""))
+        # B397: a contrast theme has a light accent colour with dark words on it; white is hardly to be seen there.
+        white = [i + 1 for i, regel in enumerate(tekst.splitlines()) if re.search(r"lijn_icoon\([^)]*[\"']#fff", regel, re.I)]
+        klopt(not white, f"theme: {f.name} draws an icon on the accent colour in accent_tekst, not in white" +
+              (f" (not: line {', '.join(map(str, white))})" if white else ""))
     for naam in BEWUST:
         klopt(any(f.name == naam for f in bronnen()), f"palette: {naam} in the exceptions still exists")
 

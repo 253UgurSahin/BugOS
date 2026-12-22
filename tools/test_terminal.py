@@ -762,6 +762,24 @@ klopt(w.donker() and not v.grab().isNull() and w.balk_kleuren()["vlak"] == bt.PA
 w.zet("kleuren", "systeem")
 v.wis_selectie()
 v.wis_zoeken()
+# The block cursor and the found word are in the accent colour: the letters on them are clear in every theme.
+from painted import mark_on  # noqa: E402
+
+w.zet("cursor", "blok")
+v.scherm.voer(b"\r\nneedle\r")
+v.treffers, v.treffer = v.scherm.zoek("needle"), 0
+for _theme in ("", *bugos_ui.CONTRAST_THEMES):
+    bugos_ui.zet_thema(False, app, zwart=False, contrast=_theme)
+    v.setFocus()
+    v._cursor_aan = True
+    _cell = v._cursor_rect()
+    _word = _cell.translated(2 * v.cel_b, 0).adjusted(0, 0, 3 * v.cel_b, 0)
+    _seen = [mark_on(v.grab(_part.toAlignedRect()).toImage(), bugos_ui.K["accent"]) for _part in (_cell, _word)]
+    klopt(v.hasFocus() and min(_seen) >= (6 if _theme else 3.5),
+          f"{_theme or 'light'}: the letter under the block cursor and the word you found are clear "
+          f"({_seen[0]:.1f} and {_seen[1]:.1f}:1)")
+bugos_ui.zet_thema(False, app, contrast="")
+v.wis_zoeken()
 
 # Tabbladen.
 v2 = w.nieuw()

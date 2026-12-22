@@ -551,7 +551,7 @@ class BarButton(QAbstractButton):
             # Dimmed: halfway between tekst3 and the bar (the canvas draws Back without history like this).
             return None, _meng(k("tekst3"), k("achter"), 0.5)
         if self.kind == "close" and (self._hover or self.isDown()):
-            return k("knop_hoofd_druk" if self.isDown() else "knop_hoofd"), QColor("#FFFFFF")
+            return k("knop_hoofd_druk" if self.isDown() else "knop_hoofd"), k("accent_tekst")
         if self.kind == "step" and not (self.isDown() or self._hover):
             return None, k("tekst2" if actief else "tekst3")
         if self.isDown():

@@ -306,7 +306,7 @@ QLabel#fout {{ color: {K['fout']}; }}
         self.where_label.setText(self.pdf_path.name)
         self.where_label.setToolTip(str(self.pdf_path))
         self.ok_button.setText(t("Opslaan", "Save") if is_pdf else t("Afdrukken", "Print"))
-        self.ok_button.setIcon(lijn_icoon("opslaan" if is_pdf else "printer", "#FFFFFF", 18, gekozen=None))
+        self.ok_button.setIcon(lijn_icoon("opslaan" if is_pdf else "printer", "accent_tekst", 18, gekozen=None))
         self.state.setVisible(p is not None)
         if p is not None:
             self.state.setText(printer_state(p))

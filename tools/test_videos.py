@@ -597,6 +597,22 @@ klopt(wacht(lambda: v.speler.duration() > 0, 5), "geladen")
 v.speler.setPosition(v.speler.duration() - 200)
 klopt(wacht(lambda: v.speler.mediaStatus() == S.EndOfMedia, 6) and v.k_hierna.isVisibleTo(v.s_boven)
       and "Aflevering 2" in v.k_hierna.text(), "aan het eind: een knop 'Volgende: Aflevering 2'")
+# That button has the accent colour: its words and its icon are clear in every theme (as on "Open another video").
+import bugos_ui  # noqa: E402
+from painted import mark_on  # noqa: E402
+from PySide6.QtCore import QRect  # noqa: E402
+from PySide6.QtWidgets import QPushButton  # noqa: E402
+
+_other = v.foutvlak.findChild(QPushButton, "pil_hoofd")
+for _theme in ("", *bugos_ui.CONTRAST_THEMES):
+    bugos_ui.zet_thema(False, app, zwart=False, contrast=_theme)
+    _image, _w, _h = v.k_hierna.grab().toImage(), v.k_hierna.width(), v.k_hierna.height()
+    _seen = [mark_on(_image, bugos_ui.K["accent"], QRect(bugos_ui.px(12), 0, bugos_ui.px(24), _h)),
+             mark_on(_image, bugos_ui.K["accent"], QRect(_w // 3, 0, _w * 2 // 3, _h)),
+             mark_on(_other.grab().toImage(), bugos_ui.K["accent"])]
+    klopt(min(_seen) >= (6 if _theme else 3.5), f"{_theme or 'light'}: the icon and the words on 'Next' and on 'Open "
+          f"another video' are clear ({', '.join(f'{x:.1f}' for x in _seen)}:1)")
+bugos_ui.zet_thema(False, app, contrast="")
 v.k_hierna.click()
 klopt(v.huidig == a2 and not v.k_hierna.isVisibleTo(v.s_boven), "de knop speelt aflevering 2")
 v._step = lambda _n: str(VIDEOS / "Serie" / "Tom & Jerry.mkv")   # B393

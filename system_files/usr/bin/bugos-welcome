@@ -930,7 +930,7 @@ class Welkom(WazigVlak):
         onder.setContentsMargins(48, 12, 48, 30)
         self.terug = Knop(t("Terug", "Back"), "stil", groot=True)
         self.volgende = Knop(t("Volgende", "Next"), "hoofd", groot=True)
-        self.volgende.setIcon(bugos_ui.lijn_icoon("rechts", "#FFFFFF", 18, gekozen=None))
+        self.volgende.setIcon(bugos_ui.lijn_icoon("rechts", "accent_tekst", 18, gekozen=None))
         self.volgende.setLayoutDirection(Qt.LayoutDirection.RightToLeft)   # the arrow after the word
         self.volgende.setMinimumWidth(150)
         self.setStyleSheet("""

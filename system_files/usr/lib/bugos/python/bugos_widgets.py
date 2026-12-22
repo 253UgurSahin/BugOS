@@ -57,7 +57,8 @@ def uitleg(tekst: str, punten: int = 12) -> QLabel:
 
 
 def wit_icoon(ic: QIcon, maat: int) -> QIcon:
-    """Maak een (eenkleurig) pictogram wit, voor op een rode knop."""
+    """The (one-colour) icon in the colour of text on the accent, for on a main button: white, or dark on the light
+    accent of a contrast theme."""
     uit = QIcon()
     for schaal in (1, 2):
         bron = ic.pixmap(QSize(maat, maat), schaal)
@@ -69,7 +70,7 @@ def wit_icoon(ic: QIcon, maat: int) -> QIcon:
         q = QPainter(wit)
         q.drawPixmap(0, 0, bron)
         q.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
-        q.fillRect(wit.rect(), QColor("#FFFFFF"))
+        q.fillRect(wit.rect(), QColor(K["accent_tekst"]))
         q.end()
         uit.addPixmap(wit)
     return uit if not uit.isNull() else ic
@@ -92,7 +93,7 @@ class Knop(GeenDubbel, QPushButton):
         if groot:
             self.setProperty("groot", "true")
         if icoon and icoon.startswith("lijn:"):
-            self.setIcon(lijn_icoon(icoon[5:], "#FFFFFF" if soort == "hoofd" else "tekst", 18, gekozen=None))
+            self.setIcon(lijn_icoon(icoon[5:], "accent_tekst" if soort == "hoofd" else "tekst", 18, gekozen=None))
             self.setIconSize(QSize(18, 18))
         elif icoon:
             ic = QIcon.fromTheme(icoon)
@@ -475,7 +476,7 @@ class Schuif(GeenDubbel, QAbstractButton):
         x = 3 + (w - 6 - d) * s
         p.setBrush(QColor(0, 0, 0, 40))
         p.drawEllipse(QRectF(x, 3.6, d, d))
-        p.setBrush(QColor("#FFFFFF"))
+        p.setBrush(QColor(K["accent_tekst"]))   # (white was hardly to be seen on the light accent of a contrast theme, B397)
         p.drawEllipse(QRectF(x, 3, d, d))
 
 

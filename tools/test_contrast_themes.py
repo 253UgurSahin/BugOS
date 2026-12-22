@@ -13,7 +13,8 @@
   E. Settings: the page lists None and the four themes with a preview each, Apply calls bugos-theme, the page is Beta,
      Easier to see links to it, and the shortcut file exists.
   F. What is open already follows a change of theme: pictures, links and two small windows (B422).
-  G. What is really painted, measured in the picture, in every theme: check boxes and radio buttons (B407).
+  G. What is really painted, measured in the picture, in every theme: check boxes and radio buttons (B407), and what
+     lies on the accent colour, such as the knob of a switch and the icon of a main button (B397).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -50,19 +51,8 @@ def check(ok: bool, text: str) -> None:
         failures += 1
 
 
-def luminance(colour: str) -> float:
-    h = colour.lstrip("#")
-    c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-    c = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
-    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-
-
-def ratio(a: str, b: str) -> float:
-    x, y = sorted((luminance(a), luminance(b)), reverse=True)
-    return (x + 0.05) / (y + 0.05)
-
-
 import bugos_ui  # noqa: E402
+from painted import luminance, mark_on, ratio  # noqa: E402
 
 # --- A. WCAG AAA ------------------------------------------------------------------------------------------------
 SURFACES = ("achter", "zijbalk", "vlak", "vlak_hover", "knop", "knop_hover", "knop_druk", "accent_zacht")
@@ -345,6 +335,70 @@ for name in THEMES:
         check(surface >= 150 and mark >= 12, f"{name}: a {word} that is on is a surface in the accent colour with a clear mark on it"
               f" ({surface} and {mark} pixels)")
         check(grey_box != empty_box and grey_full != full_box, f"{name}: a {word} that you cannot change looks different")
+
+
+import bugos_files_drag as fd  # noqa: E402
+from bugos_titlebar import BarButton  # noqa: E402
+from bugos_welcome_panel import Keuzerondje  # noqa: E402
+from bugos_widgets import Knop, Schuif  # noqa: E402
+from PySide6.QtCore import QRect, QSize, Qt  # noqa: E402
+from PySide6.QtGui import QStandardItem, QStandardItemModel  # noqa: E402
+from PySide6.QtWidgets import QPushButton  # noqa: E402
+
+photo_icon = runpy.run_path(str(SYSTEM / "usr/bin/bugos-settings"), run_name="settings")["foto_icoon"]
+model = QStandardItemModel()
+for row in range(3):
+    model.appendRow(QStandardItem(f"{row}.txt"))
+
+
+def grab(part: QWidget):
+    part.show()
+    app.processEvents()
+    image = part.grab().toImage()
+    part.close()
+    return image
+
+
+def close_button():
+    button = BarButton("close", "Close", "close")
+    button._hover = True   # (the mouse is on it)
+    return grab(button)
+
+
+def welcome_choice():
+    card = QPushButton()
+    card.setCheckable(True)
+    card.setChecked(True)
+    return grab(Keuzerondje("Dark", card))
+
+
+def switched_off():
+    part = Knop("", "hoofd", "lijn:opslaan")
+    part.setEnabled(False)
+    return grab(part)
+
+
+for name in THEMES:
+    set_theme(name)
+    k = bugos_ui.K
+    letter = photo_icon("Ann", "", 32)().pixmap(QSize(32, 32), 1.0).toImage()
+    seen = {
+        "the knob of a switch that is on": mark_on(grab(Schuif(True)), k["accent"]),
+        "the knob of a switch that is off": mark_on(grab(Schuif(False)), k["schuif_uit"]),
+        "the icon of a main button": mark_on(grab(Knop("", "hoofd", "lijn:opslaan")), k["knop_hoofd"]),
+        "the icon of a main button that is off": mark_on(switched_off(), k["knop"]),
+        "Close with the mouse on it": mark_on(close_button(), k["knop_hoofd"]),
+        "the tick of a choice in Welcome": mark_on(welcome_choice(), k["accent"]),
+        "the number on files that you drag": mark_on(fd.drag_pixmap([model.index(r, 0) for r in range(3)])[0].toImage(),
+                                                     k["accent"]),
+        "your first letter in Settings": mark_on(letter, k["accent"], QRect(6, 6, 20, 20)),
+    }
+    # (light and dark have white on red, 4:1 or more; a contrast theme promises 7:1. A switch that is off needs 3:1.)
+    least = {what: 6.5 if THEMES[name][2] else 3 for what in seen}
+    least["the icon of a main button that is off"] = 1.5
+    bad = {what: round(value, 2) for what, value in seen.items() if value < least[what]}
+    check(not bad, f"{name}: you see what lies on the accent colour"
+          + (f": not {bad}" if bad else f" (at least {min(v for w, v in seen.items() if 'off' not in w):.1f}:1)"))
 
 print()
 print("All good." if not failures else f"{failures} failure(s).")

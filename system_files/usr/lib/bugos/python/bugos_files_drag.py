@@ -86,7 +86,7 @@ def drag_pixmap(rows: list, dpr: float = 1.0) -> tuple[QPixmap, QPoint]:
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(K["accent"]))
         p.drawRoundedRect(r, badge / 2, badge / 2)
-        p.setPen(QColor("white"))
+        p.setPen(QColor(K["accent_tekst"]))
         p.drawText(r, Qt.AlignmentFlag.AlignCenter, text)
     p.end()
     return pm, QPoint(int(front.center().x()), int(front.bottom()) - 6)

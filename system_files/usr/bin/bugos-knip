@@ -81,15 +81,15 @@ QPushButton#keus[ring="true"], QPushButton#rond[ring="true"] {{ border: 2px soli
 QFrame#nieuwpil {{ background: {K['knop_hoofd']}; border: none; border-radius: {px(15)}px; }}
 QFrame#nieuwpil:hover {{ background: {K['knop_hoofd_hover']}; }}
 QFrame#nieuwpil QPushButton {{ background: transparent; border: none; min-height: 0; min-width: 0; padding: 0 2px;
-    color: #FFFFFF;
+    color: {K['accent_tekst']};
     font-size: {px(13)}px; font-weight: 600; }}
-QFrame#nieuwpil QPushButton[ring="true"] {{ border-bottom: 1px solid #FFFFFF; }}
+QFrame#nieuwpil QPushButton[ring="true"] {{ border-bottom: 1px solid {K['accent_tekst']}; }}
 QFrame#nieuwpil QPushButton::menu-indicator {{ image: none; width: 0; }}
 QFrame#streep {{ background: {lijn}; border: none; }}
 QPushButton#toastknop {{ background: transparent; border: none; min-height: 0; padding: 0 2px; color: #FFFFFF;
     font-size: {px(12)}px; font-weight: 600; text-decoration: underline; }}
 QFrame#knipwerkbalk {{ background: {rustig.achter()}; border: 1px solid {K['rand']}; border-radius: {px(12)}px; }}
-QPushButton#kopieerpil {{ background: {K['knop_hoofd']}; border: none; border-radius: {px(15)}px; color: #FFFFFF;
+QPushButton#kopieerpil {{ background: {K['knop_hoofd']}; border: none; border-radius: {px(15)}px; color: {K['accent_tekst']};
     min-height: {px(30)}px; max-height: {px(30)}px; padding: 0 {px(14)}px 0 {px(10)}px; font-size: {px(13)}px;
     font-weight: 600; }}
 QPushButton#kopieerpil:hover {{ background: {K['knop_hoofd_hover']}; }}
@@ -480,7 +480,7 @@ class SnipToolbar(QFrame):
         self.copy_button = QPushButton(t("Kopiëren", "Copy"))
         self.copy_button.setObjectName("kopieerpil")
         self.copy_button.setProperty("rol", "kopieer")
-        self.copy_button.setIcon(lijn_icoon("kopieer", "#FFFFFF", 14, gekozen=None))
+        self.copy_button.setIcon(lijn_icoon("kopieer", "accent_tekst", 14, gekozen=None))
         self.copy_button.setIconSize(QSize(px(14), px(14)))
         self.copy_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copy_button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -1204,7 +1204,7 @@ class Bewerker(QWidget):
         pl.setContentsMargins(px(10), 0, px(6), 0)
         pl.setSpacing(0)
         self.nieuw = QPushButton(t("Nieuw", "New"))
-        self.nieuw.setIcon(lijn_icoon("plus", "#FFFFFF", 14, gekozen=None))
+        self.nieuw.setIcon(lijn_icoon("plus", "accent_tekst", 14, gekozen=None))
         self.nieuw.setIconSize(QSize(px(14), px(14)))
         self.nieuw.setCursor(Qt.CursorShape.PointingHandCursor)
         self.nieuw.setProperty("rol", "nieuw")
@@ -1213,7 +1213,7 @@ class Bewerker(QWidget):
         self.nieuw.clicked.connect(lambda _c=False: self.nieuw_knipsel(0))
         pl.addWidget(self.nieuw)
         self.later = QPushButton()
-        self.later.setIcon(lijn_icoon("onder", "#FFFFFF", 12, gekozen=None))
+        self.later.setIcon(lijn_icoon("onder", "accent_tekst", 12, gekozen=None))
         self.later.setIconSize(QSize(px(12), px(12)))
         self.later.setFixedWidth(px(20))
         self.later.setCursor(Qt.CursorShape.PointingHandCursor)

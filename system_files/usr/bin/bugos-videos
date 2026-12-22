@@ -925,7 +925,7 @@ class Videos(QWidget):
         pillen.addWidget(self.k_begin)
         self.k_hierna = QPushButton("")
         self.k_hierna.setObjectName("pil_hoofd")
-        self.k_hierna.setIcon(lijn_icoon("volgende_nummer", WIT, 16, gekozen=None))
+        self.k_hierna.setIcon(lijn_icoon("volgende_nummer", "accent_tekst", 16, gekozen=None))
         self.k_hierna.setCursor(Qt.CursorShape.PointingHandCursor)
         self.k_hierna.clicked.connect(self.volgende)
         self.k_hierna.hide()
@@ -1204,7 +1204,7 @@ class Videos(QWidget):
             QPushButton#pil, QPushButton#pil_hoofd {{ background: rgba(255,255,255,0.16); color: white; border: none;
                 border-radius: 16px; padding: 7px 16px; font-weight: 600; }}
             QPushButton#pil:hover {{ background: rgba(255,255,255,0.26); }}
-            QPushButton#pil_hoofd {{ background: {K['accent']}; }}
+            QPushButton#pil_hoofd {{ background: {K['accent']}; color: {K['accent_tekst']}; }}
             QPushButton#pil_hoofd:hover {{ background: {K['knop_hoofd_hover']}; }}
             QPushButton#grootspeel {{ background: rgba(0,0,0,0.5); border: 2px solid rgba(255,255,255,0.85);
                 border-radius: {straal}px; padding-left: 5px; }}
