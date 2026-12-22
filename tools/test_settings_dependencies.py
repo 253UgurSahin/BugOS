@@ -514,6 +514,15 @@ for d in deps.DEPENDENCIES:
     check(not line.isVisibleTo(p) and (not d.disables or not disabled(p.deps, d.key)),
           f"{d.key}: when the condition ends the line goes" + (" and the row works again" if d.disables else ""))
 
+# B257: the same when the page is read again (opened once more): on Never there is nothing to pause.
+for name, scenario in (("power-screen-off-game-mode", screen_off), ("power-sleep-game-mode", sleep)):
+    for on in (False, True):
+        p = page(scenario(on))
+        p.ververs()
+        settle()
+        check(p.deps.lines[name].isVisibleTo(p) is on,
+              f"{name}: read again with {'a time' if on else 'Never'}: {'the line' if on else 'no line'} about game mode")
+
 # Screen time and Console mode: both lines say the time that bugos-family-root really gives, and there is no line on a
 # computer without Console mode.
 import bugos_family  # noqa: E402

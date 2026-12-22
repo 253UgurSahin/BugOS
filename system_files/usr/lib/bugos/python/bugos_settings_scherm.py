@@ -1183,10 +1183,10 @@ class EnergiePagina(Blad):
                                t("deze tijden gelden nu aan de lader", "these times apply on the charger now"))
         self.scherm_rij.zet_uitleg(uitleg)
         # Ook slapen verschilt per stand: daar dezelfde zin (U483).
-        slaap = t("Zuinig; alles staat er weer zodra je een toets indrukt",
-                  "Saves power; everything is back as soon as you press a key")
-        self.slaap_rij.zet_uitleg(slaap + uitleg[len(t("Even met de muis bewegen en het is terug",
-                                                       "Move the mouse and it is back")):])
+        sleep_line = t("Zuinig; alles staat er weer zodra je een toets indrukt",
+                       "Saves power; everything is back as soon as you press a key")
+        sleep_line += uitleg[len(t("Even met de muis bewegen en het is terug", "Move the mouse and it is back")):]
+        self.slaap_rij.zet_uitleg(sleep_line)
         if bat is not None:
             staat = t("vol", "full") if bat.vol else t("wordt opgeladen", "charging") if bat.laadt else \
                 t("aan de lader, laadt niet", "plugged in, not charging") if bat.aan_lader else t("op batterij", "on battery")
