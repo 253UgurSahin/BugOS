@@ -15,6 +15,7 @@ Item {
     property real straal: 11                        // the design's 11 px; the narrow tray buttons ask 8
     property string uitleg: ""
     signal geklikt()
+    signal menuRequested()          // the Menu key or Shift+F10; a button with a menu sends its right mouse button here too
     signal aanwijzen(bool aan)      // de muis komt op de knop (true) of gaat eraf / drukt (false)
     default property alias inhoud: contentArea.data
 
@@ -29,6 +30,13 @@ Item {
     Keys.onReturnPressed: geklikt()
     Keys.onEnterPressed: geklikt()
     Keys.onSpacePressed: geklikt()
+    Keys.onMenuPressed: menuRequested()
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)) {
+            menuRequested()
+            event.accepted = true
+        }
+    }
 
     Rectangle {
         id: vlak

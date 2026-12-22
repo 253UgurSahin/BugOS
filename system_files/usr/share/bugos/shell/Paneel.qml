@@ -418,6 +418,7 @@ LaagVenster {
                     uitleg: "Start"
                     onAanwijzen: aan => paneel.wijsAan(startKnop, aan)
                     onGeklikt: paneel.r.toon("start", paneel.screen)
+                    onMenuRequested: paneel.r.startKnopMenu(paneel.screen, paneel.plekVan(startKnop, 0))
                     Image {
                         anchors.centerIn: parent
                         width: paneel.logo
@@ -429,7 +430,7 @@ LaagVenster {
                     MouseArea {
                         anchors.fill: parent
                         acceptedButtons: Qt.RightButton
-                        onClicked: paneel.r.startKnopMenu(paneel.screen, paneel.plekVan(startKnop, 0))
+                        onClicked: startKnop.menuRequested()
                     }
                 }
 
@@ -608,6 +609,11 @@ LaagVenster {
                                 if (!systeemvak.activeer(vakKnop.index, x, y))
                                     paneel.r.vakMenu(paneel.screen, x, vakKnop.index)
                             }
+                            onMenuRequested: {
+                                vakKnop.aanwijzen(false)
+                                paneel.r.sluitAlles()
+                                paneel.r.vakMenu(paneel.screen, paneel.plekVan(vakKnop, 0), vakKnop.index)
+                            }
                             Image {
                                 anchors.centerIn: parent
                                 width: 16; height: 16
@@ -624,14 +630,13 @@ LaagVenster {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.RightButton | Qt.MiddleButton
                                 onClicked: mouse => {
+                                    if (mouse.button === Qt.RightButton) {
+                                        vakKnop.menuRequested()
+                                        return
+                                    }
                                     vakKnop.aanwijzen(false)
                                     paneel.r.sluitAlles()
-                                    const x = paneel.plekVan(vakKnop, 0)
-                                    const y = paneel.vakY()
-                                    if (mouse.button === Qt.MiddleButton)
-                                        systeemvak.secundair(vakKnop.index, x, y)
-                                    else
-                                        paneel.r.vakMenu(paneel.screen, x, vakKnop.index)
+                                    systeemvak.secundair(vakKnop.index, paneel.plekVan(vakKnop, 0), paneel.vakY())
                                 }
                                 onWheel: wheel => {
                                     const notches = paneel.wheelNotches(vakKnop, wheel.angleDelta.y)

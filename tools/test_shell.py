@@ -1170,6 +1170,28 @@ klopt(los.isVisible() and [r["tekst"] for r in los.property("platteRegels").toVa
       "rechts klikken op Steam: zijn menu")
 roep(los, "sluit")
 wacht()
+# The same menu with the keyboard, like the apps on the taskbar: Quit or Disconnect needed a mouse. The menu of the Start
+# button too (B228).
+_by_key = {}
+for _button in (vak_knop, paneel.findChild(QObject, "startKnop")):
+    _menus = []
+    for _key, _held in ((None, None), (Qt.Key.Key_Menu, Qt.KeyboardModifier.NoModifier),
+                        (Qt.Key.Key_F10, Qt.KeyboardModifier.ShiftModifier), (Qt.Key.Key_F10, Qt.KeyboardModifier.NoModifier)):
+        if _key is None:
+            QTest.mouseClick(paneel, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier,
+                             _button.mapToScene(QPointF(_button.width() / 2, _button.height() / 2)).toPoint())
+        else:
+            paneel.requestActivate()
+            _button.forceActiveFocus()
+            wacht(100)
+            QTest.keyClick(paneel, _key, _held)
+        wacht(100)
+        _menus.append([r.get("tekst", "") for r in los.property("platteRegels").toVariant()] if los.isVisible() else None)
+        roep(los, "sluit")
+        wacht()
+    _by_key[_button.property("naam")] = _menus
+klopt(len(_by_key) == 2 and all(m[0] and m[1:] == [m[0], m[0], None] for m in _by_key.values()),
+      f"the Menu key and Shift+F10 on a tray icon and on Start open the menu of the right mouse button ({_by_key})")
 # A menu with more rows than fit on the screen (a tray app with a long menu, More apps with many windows): the arrow keys
 # walked out of view, and it opened in the middle when you had scrolled the time before (B214).
 _long = [{"tekst": f"Game {n}", "aan": True} for n in range(1, 41)]
