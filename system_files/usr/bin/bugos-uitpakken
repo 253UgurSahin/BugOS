@@ -1394,11 +1394,11 @@ class Uitpakken(QWidget):
             QTimer.singleShot(0, lambda: self.melding(tekst, soort, blijf=bool(weg)))
 
         def mislukt(fout: up.Fout) -> None:
-            tekst = fout.uitleg(doel.name) if fout.soort in ("stop", "ruimte", "schrijven", "lezen") else t(
+            tekst = fout.uitleg(doel.name) if fout.soort in ("stop", "ruimte", "schrijven", "groot", "lezen") else t(
                 "'{name}' kon niet gemaakt worden.", "'{name}' could not be made.").format(name=doel.name)
             if fout.soort != "stop" and res.overgeslagen:
                 tekst += " " + up.skipped_text(res)
-            if fout.soort in ("schrijven", "ruimte"):
+            if fout.soort in ("schrijven", "ruimte", "groot"):
                 map_ = self._andere_map(tekst, t("Waar moet '{name}' komen?", "Where should '{name}' go?").format(
                     name=doel.name))
                 if map_ is not None:

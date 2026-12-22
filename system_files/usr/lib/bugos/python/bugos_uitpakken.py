@@ -48,7 +48,7 @@ BLOK = 256 * 1024
 class Fout(Exception):
     """soort: 'wachtwoord' (nodig of fout), 'kapot', 'ruimte', 'onbekend' (geen archief), 'stop' (je stopte),
     'schrijven' (de map kan niet beschreven worden), 'slot' (BugOS cannot open it, not even with the right password),
-    'lezen' (packing: the file in detail cannot be read to its end)."""
+    'lezen' (packing: the file in detail cannot be read to its end), 'groot' (packing: more than FAT can have in one file)."""
 
     def __init__(self, soort: str, detail: str = ""):
         super().__init__(f"{soort}: {detail}")
@@ -70,6 +70,8 @@ class Fout(Exception):
             "schrijven": t("In die map kan niets gezet worden. Kies een andere map.",
                            "Nothing can be put in that folder. Choose another folder."),
             "lezen": t("'{name}' is niet te lezen.", "'{name}' could not be read.").format(name=self.detail),
+            "groot": t("{name} is groter dan 4 GB, en dat past niet op deze schijf.",
+                       "{name} is larger than 4 GB, which this drive cannot store.").format(name=naam),
         }.get(self.soort, t("Dat lukte niet.", "That did not work."))
 
 
@@ -491,8 +493,8 @@ class _SevenLezer:
         self.wachtwoord = f"{wachtwoord or ''}\n".encode()
         self.raw = False
         self.proc: subprocess.Popen | None = None
-        self.voorbij = 0          # bytes of files that were passed over: still to be read from the pipe
-        self.i = -1
+        self.voorbij = 0          # bytes still to be read from the pipe, of files that were passed over
+        self.i = self.begonnen = -1      # this one; and the last one that lees_blokken began with: the rest of it is in voorbij
         try:
             r = subprocess.run(self._cmd("l", "-slt", "-ba"), input=self.wachtwoord, capture_output=True, check=False,
                                env={**os.environ, **self.ENV}, start_new_session=True)
@@ -563,10 +565,10 @@ class _SevenLezer:
         while self.voorbij:
             self.voorbij -= len(self._uit_pijp(item, self.voorbij))
             yield b""
-        nog, crc = item.grootte, 0
-        while nog:
-            blok = self._uit_pijp(item, nog)
-            nog -= len(blok)
+        self.begonnen, self.voorbij, crc = self.i, item.grootte, 0
+        while self.voorbij:
+            blok = self._uit_pijp(item, self.voorbij)
+            self.voorbij -= len(blok)
             crc = zlib.crc32(blok, crc)
             yield blok
         if item.grootte and crc != self.lijst[self.i][1]:
@@ -574,7 +576,8 @@ class _SevenLezer:
         self.goed = self.goed or (item.versleuteld and item.grootte > 0)
 
     def sla_over(self) -> None:
-        self.voorbij += self.lijst[self.i][0].grootte
+        if self.begonnen != self.i:
+            self.voorbij += self.lijst[self.i][0].grootte
 
     def sluit(self) -> None:
         if self.proc is not None:
@@ -839,13 +842,15 @@ def _refused(e: OSError, link: bool = False) -> str:
                  "the name has a character this drive does not allow (like : ? * or \")")
     if e.errno == errno.ENAMETOOLONG:
         return t("de naam is te lang voor deze schijf", "the name is too long for this drive")
+    if e.errno == errno.EFBIG:
+        return t("groter dan 4 GB, en dat past niet op deze schijf", "larger than 4 GB, which this drive cannot store")
     if e.errno in (errno.EEXIST, errno.ENOTDIR):
         return t("er staat al een bestand met die naam", "a file with that name is already there")
     return ""
 
 
 def _write_error(e: OSError) -> Fout:
-    return Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e))
+    return Fout({errno.ENOSPC: "ruimte", errno.EFBIG: "groot"}.get(e.errno, "schrijven"), str(e))
 
 
 def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str | None = None,
@@ -1010,8 +1015,9 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                     pass
                 if not isinstance(e, OSError):
                     raise
-                if why := _refused(e):      # (all of it is read: the name comes last)
+                if why := _refused(e):
                     res.skip(it.naam, why)
+                    lezer.sla_over()
                     continue
                 raise _write_error(e) from None
             made(doelpad)
@@ -1336,9 +1342,7 @@ def _pack_libarchive(inhoud, tijdelijk: str, fmt: str, password: str | None, voo
 
     def check(code: int, waar: str) -> None:
         if code < ARCHIVE_WARN:
-            if lib.archive_errno(a) == errno.ENOSPC:
-                raise Fout("ruimte", waar)
-            raise Fout("schrijven", waar)
+            raise _write_error(OSError(lib.archive_errno(a), waar))
 
     gedaan = 0
     aantal = 0

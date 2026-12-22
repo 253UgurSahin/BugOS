@@ -17,6 +17,7 @@ import importlib.machinery
 import importlib.util
 import io
 import os
+import resource
 import shutil
 import struct
 import subprocess
@@ -111,6 +112,25 @@ def usb_stick():
             setattr(os, naam, was)
 
 
+@contextlib.contextmanager
+def small_drive():
+    """Files of more than 1 MB get the answer that FAT gives to files of more than 4 GB (EFBIG)."""
+    was = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (1_000_000, was[1]))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, was)
+
+
+TE_GROOT = "groter dan 4 GB, en dat past niet op deze schijf"
+FILM = {"film/a.txt": b"a", "film/film.mkv": b"x" * 3_000_000, "film/z.txt": b"z"}
+maak_zip(A / "film.zip", FILM)
+with tarfile.open(A / "film.tar.xz", "w:xz", preset=0) as tf:
+    for naam, inhoud in FILM.items():
+        ti = tarfile.TarInfo(naam)
+        ti.size = len(inhoud)
+        tf.addfile(ti, io.BytesIO(inhoud))
 GEEN_TEKEN = 'de naam heeft een teken dat deze schijf niet kent (zoals : ? * of ")'
 GEEN_LINK = "een snelkoppeling, en die kan deze schijf niet bewaren"
 # Zip slip: namen die buiten de map willen, en een link naar buiten.
@@ -338,14 +358,16 @@ if sys.argv[1] == "l":
         if not right:
             sys.stderr.write("ERROR: Cannot open encrypted archive. Wrong password?")
             sys.exit(2)
-    for path, size, attributes, crc in (("boek", 0, "D drwxr-xr-x", ""), ("boek/hoofdstuk", 0, "D drwxr-xr-x", ""),
+    for path, size, attributes, crc in (("film.mkv", 3000000, "A -rw-r--r--", "{zlib.crc32(b'x' * 3000000):08X}"),
+                                        ("a.txt", 6, "A -rw-r--r--", "C3BA96E0")) if "film" in name else (
+                                        ("boek", 0, "D drwxr-xr-x", ""), ("boek/hoofdstuk", 0, "D drwxr-xr-x", ""),
                                         ("boek/leeg.txt", 0, "A -rw-r--r--", ""), ("boek/a.txt", 6, "A -rw-r--r--", "C3BA96E0"),
                                         ("boek/hoofdstuk/b.txt", 7, "A -rw-r--r--", "79C7FC33"),
                                         ("boek/script.sh", 19, "A -rwxr-xr-x", "D3B2A526")):
         print(f"Path = {{path}}\\nSize = {{size}}\\nPacked Size = 0\\nModified = 2026-01-02 03:04:05.0000000\\nAttributes = "
               f"{{attributes}}\\nCRC = {{crc}}\\nEncrypted = {{'+' if size else '-'}}\\nMethod = \\nBlock = \\n")
     sys.exit(0)
-data = b"hallo\\ntweede\\n#!/bin/sh\\necho hoi\\n"
+data = b"x" * 3000000 + b"hallo\\n" if "film" in name else b"hallo\\ntweede\\n#!/bin/sh\\necho hoi\\n"
 if "damaged" in name:
     data = data[:8] + b"?" + data[9:]
 if "slow" in name:
@@ -549,6 +571,14 @@ def logica(soort: str) -> None:
     klopt((d / "hoofdstuk").read_text() == "my own file" and (d / "a.txt").is_file() and (d / "script.sh").is_file()
           and set(r.overgeslagen) == {"boek/hoofdstuk", "boek/hoofdstuk/b.txt"}
           and set(r.reasons.values()) == {"er staat al een bestand met die naam"}, f"a file where a folder should come: it stays ({r})")
+
+    # B109: a file that is too big for the drive: that one is left out with the reason, and the rest comes out.
+    for archief in ("film.zip", "film.tar.xz"):
+        d = nieuwe_map()
+        with small_drive():
+            r = up.uitpakken(A / archief, d, strip=1)
+        klopt(bestanden_in(d) == {"a.txt": "a", "z.txt": "z"} and up.skipped_text(r) == f"'film/film.mkv' is overgeslagen: {TE_GROOT}.",
+              f"{archief} on a drive that takes no file of 4 GB: the rest comes out ({bestanden_in(d)}, {up.skipped_text(r)!r})")
 
     # B103: the entry './' is the folder itself: nothing to extract, and nothing to warn about.
     d = nieuwe_map()
@@ -817,6 +847,12 @@ if up.libarchive() is not None:
     shutil.copy(A / "secret.7z", A / "damaged.7z")
     klopt(soort_fout(lambda: up.uitpakken(A / "damaged.7z", nieuwe_map(), "geheim")) == "kapot",
           "a damaged file after a good one: damaged, not 'wrong password'")
+    shutil.copy(A / "secret.7z", A / "film.7z")
+    d = nieuwe_map()
+    with small_drive():
+        r = up.uitpakken(A / "film.7z", d, "geheim")
+    klopt(bestanden_in(d) == {"a.txt": "hallo\n"} and up.skipped_text(r) == f"'film.mkv' is overgeslagen: {TE_GROOT}.",
+          f"a file that is too big for the drive: the one after it is whole ({bestanden_in(d)}, {up.skipped_text(r)!r})")
     shutil.copy(A / "secret.7z", A / "slow.7z")
     begin = time.monotonic()
     klopt(soort_fout(lambda: up.uitpakken(A / "slow.7z", nieuwe_map(), "geheim", stop=lambda: time.monotonic() - begin > 0.5))
@@ -1687,6 +1723,18 @@ w3, daar = from_card("--uitpakken", "los.zip", kies=[elders])
 up.make_target = make_target
 klopt("los (2)" in daar and len(gevraagd) == 1 and not w3.isVisible(), f"a full drive: it asks where ({daar}, {gevraagd})")
 w3.close()
+# B109: an archive that is too big for the drive (FAT): it says so, and asks for another place.
+raw = nieuwe_map()
+for i in range(2):
+    (raw / f"{i}.mkv").write_bytes(os.urandom(900_000))
+for fmt, (ext, *_rest) in up.PACK_FORMATS.items():
+    gevraagd.clear()
+    with small_drive():
+        w.inpakken([raw], fmt)
+        w.wacht_op_klus()
+    klopt(w.banner.tekst.text() == f"'{raw.name}{ext}' is {TE_GROOT}." and gevraagd == [f"Waar moet '{raw.name}{ext}' komen?"]
+          and not list(raw.parent.glob(f"*{raw.name}*{ext}")) and not list(raw.parent.glob(".bugos-inpak-*")),
+          f"{fmt}: too big for the drive ({w.banner.tekst.text()!r}, {gevraagd})")
 # A file that cannot be read to its end is no reason to look for another folder.
 bad = nieuwe_map() / "bad"
 bad.mkdir()
