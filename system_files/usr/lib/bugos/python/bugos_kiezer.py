@@ -41,7 +41,7 @@ from bugos_files_tegels import TegelTekenaar, Voorbeelden
 from bugos_kiezer_onderdelen import (  # noqa: F401  (ook hier te halen: apps en de portal gebruiken bugos_kiezer)
     GLOB, MIME, Filter, Keuze, Keuzelijst, KiesSorteerder, Opdracht, RijTekenaar, Uitkomst, begin_map, ezelsbrug,
     filters_uit_qt, has_ending, krimp, laatste_map, lees_config, met_extensie, mime_past, naam_fout, naar_uri,
-    onthoud_map, past, standaard_knop, standaard_titel, vrije_naam_bij, weergave, zet_weergave,
+    onthoud_map, past, split_ending, standaard_knop, standaard_titel, vrije_naam_bij, weergave, zet_weergave,
 )
 from bugos_settings_onderdelen import Doorloop
 from PySide6.QtCore import QDir, QEvent, QItemSelectionModel, QProcess, QSize, Qt, QTimer, QUrl, Signal
@@ -131,7 +131,7 @@ class KiesVenster(QDialog):
         if o.soort == "bewaar":
             self.naam.setText(o.naam)
             # Alleen de naam kiezen, niet '.odt': dan typ je meteen een nieuwe naam en blijft de soort (zoals Windows).
-            self.naam.setSelection(0, qt_len(Path(o.naam).stem if Path(o.naam).suffix else o.naam))
+            self.naam.setSelection(0, qt_len(split_ending(o.naam)[0]))
             self.naam.setFocus()
         else:
             self.lijst.setFocus()       # een letter typen springt naar een bestand (QListView.keyboardSearch)
@@ -802,7 +802,8 @@ class KiesVenster(QDialog):
         self.ververs_leeg()
         if self.o.soort == "bewaar" and self.o.extensie and self.naam.text().strip():
             oud = Path(self.naam.text().strip())
-            nieuw = met_extensie(oud.with_suffix(""), f) if has_ending(oud.name) and oud.suffix else oud
+            stem, ending = split_ending(oud.name)
+            nieuw = met_extensie(oud.with_name(stem), f) if ending and has_ending(oud.name) else oud
             if nieuw.suffix:
                 self.naam.setText(nieuw.name)
 
@@ -844,8 +845,7 @@ class KiesVenster(QDialog):
         naam terug die je eerder had, bij de rest is het veld weer leeg."""
         if self.o.soort == "bewaar":
             self.naam.setText(self._bestandsnaam)
-            stam = Path(self._bestandsnaam).stem if Path(self._bestandsnaam).suffix else self._bestandsnaam
-            self.naam.setSelection(0, qt_len(stam))
+            self.naam.setSelection(0, qt_len(split_ending(self._bestandsnaam)[0]))
         else:
             self.naam.clear()
         self._selectie_tekst = ""
@@ -943,7 +943,7 @@ class KiesVenster(QDialog):
                 return   # de app trok de vraag in terwijl 'Vervangen?' openstond (portal: Close)
             if not ja:
                 self.naam.setFocus()
-                self.naam.setSelection(0, qt_len(Path(self.naam.text()).stem))
+                self.naam.setSelection(0, qt_len(split_ending(self.naam.text())[0]))
                 return
         self._klaar([pad])
 

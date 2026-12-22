@@ -334,7 +334,7 @@ klopt(not d2.logs_row.isVisibleTo(d2) and d2.summary.text() == report.summary(Tr
 
 _vraag: list = []
 st.ReportDialog.exec = lambda self: QDialog.DialogCode.Accepted
-bugos_kiezer.bewaar_als = lambda *a, **kw: (_vraag.append((a, kw)), str(HOME / "Documents" / "mine"))[1]
+bugos_kiezer.bewaar_als = lambda *a, **kw: (_vraag.append((a, kw)), str(HOME / "Documents" / "mine.tar.zst"))[1]
 _gestart: list = []
 st.start = lambda *a: _gestart.append(a) or True
 page.save_button.click()
@@ -349,14 +349,14 @@ if _knop:
 klopt(_gestart == [("bugos-files", str(HOME / "Documents"))], f"page: Show in folder opens Files there ({_gestart})")
 # B149: "Include system logs" is on, and the question for the administrator's password is closed (pkexec: 126).
 ask, page.ask_report = page.ask_report, lambda: (True, True)
-bugos_kiezer.bewaar_als = lambda *a, **kw: str(HOME / "Documents" / "logs.zip")
+bugos_kiezer.bewaar_als = lambda *a, **kw: str(HOME / "Documents" / "logs.ZIP")   # exactly the name that you chose (B303)
 _said = {}
 for code in (126, 0):
     (BIN / "pkexec").write_text(f"#!/bin/sh\necho 'kernel: a line of the system'\nexit {code}\n")
     (BIN / "pkexec").chmod(0o755)
     page.save_report()
     wacht(lambda: page.save_button.isEnabled())
-    with zipfile.ZipFile(HOME / "Documents" / "logs.zip") as z:
+    with zipfile.ZipFile(HOME / "Documents" / "logs.ZIP") as z:
         _logs = next(z.read(n).decode() for n in z.namelist() if n.endswith("/journal-system.txt"))
     _said[code] = (page.melding.tekst.text(), _logs.strip())
 page.ask_report = ask

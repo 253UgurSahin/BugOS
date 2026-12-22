@@ -173,15 +173,21 @@ def has_ending(name: str) -> bool:
     return re.search(r"\.(?=[^.]*[A-Za-z])[A-Za-z0-9_+-]+$", name) is not None
 
 
+def split_ending(name: str) -> tuple[str, str]:
+    """'Foto.png' -> ('Foto', '.png'), 'backup.tar.gz' -> ('backup', '.tar.gz'), 'Verslag' -> ('Verslag', '')."""
+    m = re.fullmatch(r"(.+?)((?:\.tar)?\.[^.]+)", name, re.IGNORECASE | re.DOTALL)
+    return (m[1], m[2]) if m else (name, "")
+
+
 def met_extensie(pad: Path, f: Filter | None) -> Path:
     """Opslaan als 'Verslag' met het filter 'PNG (*.png)': dan wordt het 'Verslag.png', zoals in Windows.
 
-    Alleen bij een gewoon patroon als '*.png' (niet bij '*' of een MIME-soort: welke extensie hoort daarbij?), en
-    alleen als de naam nog niet bij het filter past ('Foto.JPG' blijft 'Foto.JPG')."""
+    Alleen bij een gewoon patroon als '*.png' or '*.tar.gz' (niet bij '*' of een MIME-soort: welke extensie hoort
+    daarbij?), en alleen als de naam nog niet bij het filter past ('Foto.JPG' blijft 'Foto.JPG')."""
     if f is None or past(str(pad), f):
         return pad
     for soort, patroon in f.patronen:
-        m = re.fullmatch(r"\*(\.[A-Za-z0-9_+-]+)", patroon) if soort == GLOB else None
+        m = re.fullmatch(r"\*((?:\.[A-Za-z0-9_+-]+)+)", patroon) if soort == GLOB else None
         if m:
             return pad.with_name(pad.name + m.group(1).lower())
     return pad

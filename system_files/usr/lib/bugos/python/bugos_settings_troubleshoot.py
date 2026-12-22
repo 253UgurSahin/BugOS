@@ -344,8 +344,6 @@ class TroubleshootPage(Blad):
                                       sleutel="bugos-settings/report")
         if not pad:
             return
-        if not pad.endswith((".tar.zst", ".zip")):
-            pad += ".tar.zst"
         checks = ts.als_tekst(self.laatste) if self.laatste else None
         self.report_busy = True
         self.save_button.setEnabled(False)

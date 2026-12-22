@@ -265,6 +265,9 @@ klopt(bk.past("/x/a.png", bk.Filter("Beeld", ((1, "image/*"),))) and not bk.past
 klopt(bk.ezelsbrug("_Openen") == "&Openen" and bk.ezelsbrug("Op__slaan") == "Op_slaan" and bk.ezelsbrug("A&B") == "A&&B",
       "accept_label: '_Openen' (GTK) wordt '&Openen' voor Qt; een & blijft zichtbaar")
 klopt(bk.naar_uri(Path("/tmp/b c#1.txt")) == "file:///tmp/b%20c%231.txt", "uri: file:// met %20 en %23")
+klopt([bk.split_ending(n) for n in ("Foto.PNG", "backup.TAR.gz", "Verslag", ".gitignore", "a.b.tar", "b.")]
+      == [("Foto", ".PNG"), ("backup", ".TAR.gz"), ("Verslag", ""), (".gitignore", ""), ("a.b", ".tar"), ("b.", "")],
+      "B303: the ending of a name, .tar.gz is one")
 klopt(bk.met_extensie(Path("/x/Verslag"), bk.Filter("PNG", ((0, "*.png"),))).name == "Verslag.png"
       and bk.met_extensie(Path("/x/a.PNG"), bk.Filter("PNG", ((0, "*.png"),))).name == "a.PNG"
       and bk.met_extensie(Path("/x/a"), bk.Filter("Alles", ((0, "*"),))).name == "a",
@@ -522,6 +525,29 @@ _names = ("todo.py", "notes.md", ".gitignore", "a.tar.gz", "x.7z", "Makefile", "
           "Mr. Smith", "end.")
 _with = [n for n in _names if bk.has_ending(n)]
 klopt(_with == ["todo.py", "notes.md", ".gitignore", "a.tar.gz", "x.7z"], f"what an ending is: not just numbers ({_with})")
+
+
+# B303: an ending with two dots (Settings > Troubleshoot > Save report). Typing a name keeps it, another kind of file replaces
+# all of it, and a name that is there already is asked about.
+def two_dots(v) -> None:
+    gezien["selected"] = [v.naam.selectedText()]
+    for kind in (1, 0):
+        v.soort.setCurrentIndex(kind)
+        gezien["selected"].append(v.naam.text())
+    v.naam.setText("mine")
+    v.ja.click()
+
+
+(DOCS / "mine.tar.zst").write_text("last week")
+_asked303: list = []
+bk.vraag_ja = lambda *a, **k: _asked303.append(a[1]) or True
+tijdens(two_dots)
+uit = bk.bewaar_als(None, "Opslaan als", str(DOCS / "report-1.tar.zst"), "Rapport (*.tar.zst);;ZIP (*.zip)")
+bk.vraag_ja = echte_vraag_ja
+klopt(gezien["selected"] == ["report-1", "report-1.zip", "report-1.tar.zst"] and Path(uit).name == "mine.tar.zst"
+      and _asked303 == ["Vervangen?"],
+      f"B303: a name that ends in .tar.zst ({gezien['selected']}, {Path(uit).name}, asked {_asked303})")
+(DOCS / "mine.tar.zst").unlink()
 
 
 def types(v) -> None:
