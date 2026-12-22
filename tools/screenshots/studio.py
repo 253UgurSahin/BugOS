@@ -44,6 +44,14 @@ def fake_drives() -> str:
     return f"{stick}:{drive}"
 
 
+def with_internet() -> str:
+    """PATH with a stand-in for nmcli in front, so that the computer in the picture is online."""
+    folder = Path(tempfile.mkdtemp(prefix="studio-"))
+    (folder / "nmcli").write_text("#!/usr/bin/bash\necho full\n", encoding="utf-8", newline="\n")
+    (folder / "nmcli").chmod(0o755)
+    return f"{folder}:{os.environ.get('PATH', '')}"
+
+
 def program(*names: str) -> str:
     """The first program that exists (new English name first, then the old Dutch one in older images)."""
     for n in names:
@@ -85,9 +93,10 @@ SCENES = {
     "settings": (SETTINGS, [], SAMPLE, None, None, None),
     "power-crop": (SETTINGS, ["updates"], SAMPLE, None, None, (480, 0, 1760, 1100)),
     "store": (STORE, [], {"BUGOS_GEINSTALLEERD": "org.mozilla.firefox,org.libreoffice.LibreOffice,org.videolan.VLC,com.valvesoftware.Steam"}, None, None, None),
-    "backup": (BACKUP, [], {"BUGOS_SCHIJVEN": "fake"}, None, None, None),
-    "switch": (SWITCH, [], {"BUGOS_SCHIJVEN": "fake"}, None, None, None),
-    "live": (LIVE, [], {}, None, None, None),
+    "backup": (BACKUP, [], {"BUGOS_SCHIJVEN": fake_drives}, None, None, None),
+    "switch": (SWITCH, [], {"BUGOS_SCHIJVEN": fake_drives}, None, None, None),
+    # The stick that people download: it takes BugOS from the internet (tools/test_native_installer.py, B651).
+    "live": (LIVE, [], {"BUGOS_STICK_MODUS": "online", "PATH": with_internet}, None, None, None),
     # Files needs a home folder with example files: studio.sh starts it through explorer.sh.
     "files": (FILES, [], {}, None, None, None),
     "files-home": (FILES, ["~/Pictures/Holiday by the sea"],
@@ -110,6 +119,12 @@ SCENES = {
 }
 
 
+def set_environment(name: str) -> None:
+    """The extra environment of a scene; a function makes its value now (example drives, a stand-in program)."""
+    for k, v in SCENES[name][2].items():
+        os.environ[k] = v() if callable(v) else v
+
+
 def main() -> int:
     if len(sys.argv) < 3 or sys.argv[1] not in SCENES:
         print(f"usage: studio.py <{'|'.join(SCENES)}> <out.png> [arguments for the app]", file=sys.stderr)
@@ -117,10 +132,9 @@ def main() -> int:
     name, out, extra = sys.argv[1], Path(sys.argv[2]), sys.argv[3:]
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     os.environ["BUGOS_MEERDERE"] = "1"   # foto's van licht en donker tegelijk: elk een eigen venster (U208)
-    programs, args, env, prepare, state, crop = SCENES[name]
+    programs, args, _env, prepare, state, crop = SCENES[name]
     path = program(*programs)
-    for k, v in env.items():
-        os.environ[k] = fake_drives() if v == "fake" else v
+    set_environment(name)
 
     import socket
     socket.gethostname = lambda: "living-room-pc"   # the example computer, not the one the photos are made on

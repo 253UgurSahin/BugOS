@@ -286,6 +286,21 @@ def test_live() -> None:
         klopt(online_ == (0, 0) and stick == (0, 0), f"B170: online, or BugOS is on the stick itself: the installer can start ({online_}, {stick})")
         klopt(offline_ == (10, 1) and bool(button), f"B170: no internet: the welcome window says so, and the installer does not start ({offline_})")
         klopt(len(looked) == 2, "B170: it asks for a fresh look at the internet, not the last answer")
+        # B651: the picture of the stick on the website (made by the photo studio) shows the stick that you download
+        # there: it takes BugOS from the internet. It showed the other kind: "No problem: BugOS installs from the stick".
+        studio, was = laad("bugos_studio", ROOT / "tools" / "screenshots" / "studio.py"), dict(os.environ)
+        os.environ.pop("BUGOS_STICK_MODUS")
+        try:
+            studio.set_environment("live")
+            photo = live.Live()
+            photo.timer.stop()
+            wacht(app, lambda: not photo._bezig, 8)
+            VASTHOUDEN.append(photo)
+        finally:
+            os.environ.clear()
+            os.environ.update(was)
+        klopt(photo.installeren.isEnabled() and "ready to install" in photo.chip.text(),
+              f"B651: the picture of the live stick shows the normal stick, online ({photo.chip.text()})")
     finally:
         os.environ.pop("BUGOS_STICK_MODUS", None)
         (TMP / "conn").write_text("none\n", encoding="utf-8")
