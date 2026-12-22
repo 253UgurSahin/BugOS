@@ -151,6 +151,7 @@ class Controller:
     vendor: str = ""
     product: str = ""
     supply: str = ""             # its power_supply name in /sys (for UPower)
+    level: str = ""              # low, critical, normal, high, full: for one that does not measure a percentage
 
     @property
     def device(self) -> str:
@@ -237,15 +238,18 @@ def parse_upower(text: str) -> list[dict[str, str]]:
     return devices
 
 
-def upower_battery(devices: list[dict[str, str]], c: Controller) -> tuple[int, bool] | None:
+def upower_battery(devices: list[dict[str, str]], c: Controller) -> tuple[int | None, bool, str] | None:
+    """(percentage, charging, level). With a level, as a Switch Pro Controller gives, the percentage is made up from it:
+    upower itself prints '55% (should be ignored)' then."""
     for d in devices:
         native = d.get("native-path", "")
         serial = d.get("serial", "").upper()
         if (c.supply and native == c.supply) or (c.address and (serial == c.address
                                                                or native.upper().endswith(c.address.replace(":", "_")))):
+            level, charging = d.get("battery-level", ""), d.get("state", "") == "charging"
             m = re.match(r"(\d+)", d.get("percentage", ""))
-            if m:
-                return int(m.group(1)), d.get("state", "") == "charging"
+            if level or m:
+                return None if level else int(m.group(1)), charging, level
     return None
 
 
@@ -305,7 +309,7 @@ def controllers() -> list[Controller]:
             continue
         up = upower_battery(devices, c)
         if up is not None:
-            c.battery, c.charging = up
+            c.battery, c.charging, c.level = up
     return found
 
 

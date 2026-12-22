@@ -158,11 +158,41 @@ Device: /org/freedesktop/UPower/devices/gaming_input_dev_AA_BB_CC_DD_EE_10
 devices = bco.parse_upower(UPOWER)
 check(len(devices) == 2 and devices[1]["serial"] == "AA:BB:CC:DD:EE:10" and devices[1]["percentage"] == "80%",
       "upower --dump: one entry per device")
-check(bco.upower_battery(devices, xb) == (80, False) and bco.upower_battery(devices, ds) is None,
+check(bco.upower_battery(devices, xb) == (80, False, "") and bco.upower_battery(devices, ds) is None,
       "upower: the battery of the Bluetooth controller by its address; none for the other")
 check(bco.upower_battery(bco.parse_upower("Device: x\n  native-path: ps-controller-battery-e8:47:3a:00:11:22\n"
-                                          "    percentage: 44%\n    state: charging\n"), ds) == (44, True),
+                                          "    percentage: 44%\n    state: charging\n"), ds) == (44, True, ""),
       "upower: the battery by the power_supply name")
+# B373: hid-nintendo only knows a level. UPower makes a percentage of it and says itself that it should be ignored.
+PRO = """Device: /org/freedesktop/UPower/devices/gaming_input_nintendo_switch_controller_battery_98o41o5cocco00o60
+  native-path:          nintendo_switch_controller_battery_98:41:5c:cc:00:60
+  serial:               98:41:5C:CC:00:60
+  gaming-input
+    state:               {state}
+    warning-level:       none
+    battery-level:       {level}
+    percentage:          55% (should be ignored)
+"""
+
+
+def pro(level: str, state: str = "discharging") -> "bco.Controller":
+    c = bco.Controller("bt:98:41:5C:CC:00:60", "Pro Controller", "bluetooth", address="98:41:5C:CC:00:60",
+                       supply="nintendo_switch_controller_battery_98:41:5c:cc:00:60")
+    keep = bco.input_controllers, bco.bluetooth_controllers, bco.RUN
+    bco.input_controllers, bco.bluetooth_controllers = lambda: [c], lambda: []
+    bco.RUN = lambda *cmd, timeout=5: (0, PRO.format(state=state, level=level))
+    try:
+        with Real():
+            return bco.controllers()[0]
+    finally:
+        bco.input_controllers, bco.bluetooth_controllers, bco.RUN = keep
+
+
+_line = importlib.import_module("bugos_settings_controllers").status_text
+seen = [_line(pro(*args)) for args in (("low",), ("normal",), ("full",), ("unknown",), ("normal", "charging"))]
+check(seen == ["Bluetooth · battery low", "Bluetooth · battery medium", "Bluetooth · battery full", "Bluetooth",
+               "Bluetooth · charging"],
+      f"upower: a controller that only knows a level shows that, not a percentage that should be ignored ({seen})")
 
 net_hw, net_devs = net.bt_hardware, net.bt_apparaten
 net.bt_hardware = lambda: True

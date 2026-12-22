@@ -27,8 +27,13 @@ def status_text(c: bco.Controller) -> str:
         return t("Niet verbonden", "Not connected")
     if c.battery is not None:
         bat = (t("laadt op, {n}%", "charging, {n}%") if c.charging else t("batterij {n}%", "battery {n}%")).format(n=c.battery)
-        return f"{how} · {bat}"
-    return how
+    elif c.charging:
+        bat = t("laadt op", "charging")
+    else:
+        bat = {"low": t("batterij bijna leeg", "battery low"), "critical": t("batterij bijna leeg", "battery low"),
+               "normal": t("batterij half vol", "battery medium"), "high": t("batterij bijna vol", "battery high"),
+               "full": t("batterij vol", "battery full")}.get(c.level)
+    return f"{how} · {bat}" if bat else how
 
 
 # --------------------------------------------------------------------------------------------- test view ---
