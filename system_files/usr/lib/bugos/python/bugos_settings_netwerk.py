@@ -1322,8 +1322,8 @@ class KoppelDialoog(QDialog):
         self.nee_gezegd = False
         self.gekozen = None
         self.fout_soort = ""
-        self.rijen: dict[str, Rij] = {}
-        self.inhoud_sleutel: tuple = ()
+        self.seen: dict[str, bi.BtGevonden] = {}   # path -> the device in the list, as BlueZ last told it
+        self.rows: dict[str, Rij] = {}             # path -> its row, from top to bottom
         self.gesloten = False
         self.setWindowTitle(t("Apparaat toevoegen", "Add a device"))
         breed = min(520, max(360, schermmaat((99999, 0), scherm=ouder.screen())[0][0] - 40))
@@ -1351,6 +1351,12 @@ class KoppelDialoog(QDialog):
         bl.setContentsMargins(0, 0, 0, 0)
         self.groep = Groep()
         self.groep.lay.setContentsMargins(4, 4, 4, 4)
+        self.nothing_yet = self.groep.voeg(Rij(
+            "bluetooth", t("Nog niets gevonden", "Nothing found yet"),
+            t("Staat het apparaat aan, dichtbij en in koppelstand? Vaak houd je de aan-knop of de bluetooth-knop een paar "
+              "seconden ingedrukt. Op een telefoon open je de bluetooth-instellingen.",
+              "Is the device on, nearby and in pairing mode? Often you hold its power or Bluetooth button for a few "
+              "seconds. On a phone, open its Bluetooth settings.")))
         self.groep.hide()
         bl.addWidget(self.groep)
         bl.addStretch(1)
@@ -1468,26 +1474,30 @@ class KoppelDialoog(QDialog):
             self.zoek_banner.zet(t("Apparaten zoeken…", "Looking for devices…"), "bezig")
         nieuw = bi.bt_nieuw(stand) if stand is not None and stand.aan else []
         lang_genoeg = not self.niets.isActive()
-        sleutel = tuple((g.pad, g.naam, g.soort) for g in nieuw) + ((("niets",),) if lang_genoeg and not nieuw else ())
-        if sleutel == self.inhoud_sleutel:
-            return
-        self.inhoud_sleutel = sleutel
-        leeg_groep(self.groep)
-        self.rijen = {}
+        # The signal strengths change all the time. A device keeps its row and its place, or the one under the mouse
+        # becomes another one (B319); a new device comes at the end.
+        zichtbaar = {g.pad for g in nieuw}
+        for pad in [p for p in self.rows if p not in zichtbaar]:
+            self.rows.pop(pad).hide()
         for g in nieuw:
+            eerder, self.seen[g.pad] = self.seen.get(g.pad), g
             soort = bi.bt_soort(g.soort)
-            rij = Rij(BT_ICOON.get(soort, "bluetooth"), g.naam, bt_woord(soort), klikbaar=True, pijl=False)
-            rij.geklikt.connect(lambda x=g: self.koppel(x))
-            self.rijen[g.naam] = rij
-            self.groep.voeg(rij)
-        if not nieuw and lang_genoeg:
-            self.groep.voeg(Rij("bluetooth", t("Nog niets gevonden", "Nothing found yet"),
-                                t("Staat het apparaat aan, dichtbij en in koppelstand? Vaak houd je de aan-knop of de "
-                                  "bluetooth-knop een paar seconden ingedrukt. Op een telefoon open je de "
-                                  "bluetooth-instellingen.",
-                                  "Is the device on, nearby and in pairing mode? Often you hold its power or Bluetooth "
-                                  "button for a few seconds. On a phone, open its Bluetooth settings.")))
+            if g.pad not in self.rows:
+                rij = Rij(BT_ICOON.get(soort, "bluetooth"), g.naam, bt_woord(soort), klikbaar=True, pijl=False)
+                rij.geklikt.connect(lambda pad=g.pad: self.koppel(self.seen[pad]))
+                self.rows[g.pad] = self.groep.voeg(rij)
+            elif eerder is not None and (eerder.naam, eerder.soort) != (g.naam, g.soort):
+                rij = self.rows[g.pad]
+                rij.titel.setText(g.naam)
+                rij.zet_icoon(BT_ICOON.get(soort, "bluetooth"))
+                rij.zet_uitleg(bt_woord(soort))
+        self.nothing_yet.setVisible(not nieuw)
         self.groep.setVisible(bool(nieuw) or lang_genoeg)
+
+    @property
+    def rijen(self) -> dict[str, Rij]:
+        """The rows by the name of their device, from top to bottom."""
+        return {self.seen[pad].naam: rij for pad, rij in self.rows.items()}
 
     def bij_probleem(self, fout: str) -> None:
         if self.gesloten:

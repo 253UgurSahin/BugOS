@@ -1327,6 +1327,32 @@ kd.koppelaar.gevonden.emit(bi.BtStand("/org/bluez/hci0", False, "off", []))
 klopt("Bluetooth staat uit" in kd.zoek_banner.tekst.text(), "bluetooth: uitgezet tijdens het zoeken: 'Bluetooth staat uit'")
 kd.koppelaar.gevonden.emit(bi.BtStand())
 klopt("doet het nu niet" in kd.zoek_banner.tekst.text(), "bluetooth: de kaart is weg: 'Bluetooth doet het nu niet'")
+
+
+# B319: signal strengths change all the time. A row keeps its place (the mouse is on it), a new device comes at the end.
+def _nearby(**strength) -> list:
+    """BlueZ sees these devices (name=dBm); what the window shows, from top to bottom."""
+    kd.koppelaar.gevonden.emit(bi.BtStand("/org/bluez/hci0", True, "on", [
+        bi.BtGevonden(pad=f"/org/bluez/hci0/dev_{n}", adres=n, naam=n, soort="", gekoppeld=False, verbonden=False,
+                      sterkte=s, batterij=None) for n, s in strength.items()]))
+    app.processEvents()
+    _shown = [r for r in kd.groep.findChildren(sn.Rij) if r.isVisible()]
+    return [r.titel.text() for r in sorted(_shown, key=lambda r: r.mapTo(kd, r.rect().topLeft()).y())]
+
+
+_first = _nearby(Phones=-55, Television=-63)
+kd.activateWindow()
+_row = kd.rijen["Phones"]
+_row.setFocus()
+_then = _nearby(Phones=-71, Television=-45, Mouse=-40)
+klopt(_first == ["Phones", "Television"] and _then == ["Phones", "Television", "Mouse"],
+      f"B319: rows keep their place, the nearest does not jump to the top ({_first} -> {_then})")
+klopt(kd.rijen.get("Phones") is _row and _row.hasFocus(), "B319: and stay the same row, with the keyboard on it")
+_gone, _back = _nearby(Television=-45, Mouse=-40), _nearby(Phones=-30, Television=-45, Mouse=-40)
+klopt(_gone == ["Television", "Mouse"] and _back == ["Television", "Mouse", "Phones"],
+      f"B319: a device that is gone leaves the list, and comes back at the end ({_gone}, {_back})")
+klopt(_nearby() == ["Nog niets gevonden"] and _nearby(Mouse=-40) == ["Mouse"],
+      "B319: 'Nothing found yet' stands there only when there is nothing")
 kd.reject()
 klopt(kd.koppelaar.gesloten, "bluetooth: dicht = stoppen met zoeken")
 wacht()
