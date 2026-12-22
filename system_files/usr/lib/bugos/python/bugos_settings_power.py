@@ -58,12 +58,12 @@ def charge_text(c: power.ChargeLimit) -> str:
     return t("Opladen beperken tot {n}%", "Limit charging to {n}%").format(n=c.end)
 
 
-def sleep_problem_text(kind: str, last: bool, battery: bool) -> str:
+def sleep_problem_text(kind: str, last: bool) -> str:
     """The one line on the page when one of the last three sleeps went wrong."""
     if kind == "failed":
         return t("Slaapstand werkte de vorige keer niet.", "Sleep didn't work last time.") if last else \
             t("Slaapstand werkte onlangs niet.", "Sleep didn't work recently.")
-    if kind == "drain" or battery:
+    if kind == "drain":
         return t("Batterij liep leeg tijdens slaapstand.", "Battery drained during sleep.")
     return t("Slaapstand bereikte geen laag verbruik.", "Sleep didn't reach low power.")
 
@@ -260,8 +260,8 @@ class PowerRows:
         here, other = (self.sleep_rows[0], self.sleep_rows[1]) if laptop else (self.sleep_rows[1], self.sleep_rows[0])
         other.hide()
         if found:
-            kind, last, entry = found
-            text = sleep_problem_text(kind, last, bool(entry.get("battery")))
+            kind, last, _entry = found
+            text = sleep_problem_text(kind, last)
             here.titel.setText(text)
             here.details.setAccessibleDescription(text)
         here.setVisible(found is not None)

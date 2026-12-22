@@ -513,6 +513,15 @@ page.ververs()
 settle()
 check(laptop_line.isVisibleTo(page) and laptop_line.titel.text() == "Battery drained during sleep.",
       f"page: a draining sleep among the last three -> 'Battery drained during sleep.' ({laptop_line.titel.text()!r})")
+# B266: a laptop that slept on the charger without reaching low power did not drain its battery. The line says what Details says.
+sleep.append_history(dict(ok_entry, time=now, result="shallow", battery=[100, 100], rate=0.0, residency=0))
+page.ververs()
+settle()
+laptop_line.details.click()
+check(laptop_line.isVisibleTo(page) and laptop_line.titel.text() == "Sleep didn't reach low power."
+      and shown[-1].rows[0].rechts.text() == "No low power",
+      f"page: a sleep that did not reach low power, battery 100% -> 100%: 'Sleep didn't reach low power.' ({laptop_line.titel.text()!r}, "
+      f"Details {shown[-1].rows[0].rechts.text()!r})")
 
 # The toast after choosing a power mode.
 page.zet_profiel("balanced")

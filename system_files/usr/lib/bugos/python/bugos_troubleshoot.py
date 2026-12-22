@@ -843,12 +843,12 @@ def check_sleep() -> Uitslag:
     found = bugos_sleep.problem(history)
     if not found:
         return Uitslag(naam, OK, t("Normaal", "Normal"))
-    kind, last, entry = found
+    kind, last, _entry = found
     log("sleep: " + "; ".join(bugos_sleep.log_line(e) for e in reversed(history[-bugos_sleep.RECENT:])), warning=True)
     if kind == "failed":
         tekst = t("Werkte de vorige keer niet", "Didn't work last time") if last else \
             t("Werkte onlangs niet", "Didn't work recently")
-    elif kind == "drain" or entry.get("battery"):
+    elif kind == "drain":
         tekst = t("Batterij liep leeg tijdens slaapstand", "Battery drained during sleep")
     else:
         tekst = t("Bereikte geen laag verbruik", "Didn't reach low power")

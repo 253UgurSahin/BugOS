@@ -575,6 +575,9 @@ _s3 = ts.check_sleep()
 (_sleep_state / "sleep-history.json").write_text(json.dumps(
     [_ok, {"action": "suspend", "state": "s2idle", "duration": 7200, "result": "shallow", "residency": 0}]))
 _s4 = ts.check_sleep()
+(_sleep_state / "sleep-history.json").write_text(json.dumps([_ok, {"action": "suspend", "state": "s2idle", "duration": 7200,
+                                                                   "result": "shallow", "residency": 0, "battery": [100, 100], "rate": 0.0}]))
+_s4b = ts.check_sleep()
 (_sleep_state / "sleep-history.json").write_text(json.dumps(
     [{"action": "suspend", "result": "failed"}, _ok, _ok, _ok]))
 _s5 = ts.check_sleep()
@@ -589,6 +592,8 @@ klopt(_s3.stand == ts.LET_OP and _s3.tekst == "Battery drained during sleep",
       f"sleep: a draining sleep among the last three ({_s3.tekst})")
 klopt(_s4.stand == ts.LET_OP and _s4.tekst == "Didn't reach low power",
       f"sleep: a desktop sleep that never reached low power ({_s4.tekst})")
+klopt(_s4b.stand == ts.LET_OP and _s4b.tekst == "Didn't reach low power",
+      f"B266: the same on a laptop that lay on the charger: its battery did not drain ({_s4b.tekst})")
 klopt(_s5.stand == ts.OK, f"sleep: a failure older than the last three sleeps is forgotten ({_s5.tekst})")
 klopt(ts.check_sleep in ts.CONTROLES and ts.ICONEN.get("check_sleep") == "lijn:maan",
       "sleep: Troubleshoot checks it, with its own icon")
