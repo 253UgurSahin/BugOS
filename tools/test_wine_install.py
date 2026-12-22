@@ -334,6 +334,62 @@ check(gone == ["wine-extension-gone.desktop", "wine-extension-part.desktop"],
 for file in types.values():
     file.unlink(missing_ok=True)
 
+# File types that an older BugOS took away come back with the next install, when their program is still there. Wine
+# makes no starter again that it has a note of: those notes go, and Wine's menu builder runs. This Wine writes down what
+# it is asked.
+asked = TMP / "asked"
+wine_11 = write(TMP / "wine-11", f'''#!/usr/bin/bash
+echo "$*" >>"{asked}"
+case "$1" in
+regedit) iconv -f utf-16 -t utf-8 "$WINEPREFIX/drive_c/${{3#C:?}}" | tr -d '\\r' >>"{asked}" ;;
+esac
+''')
+wine_11.chmod(0o755)
+(prefix / "user.reg").write_text(r'''WINE REGISTRY Version 2
+
+[Software\\Wine\\FileOpenAssociations] 1700000000
+"Enable"="Y"
+
+[Software\\Wine\\FileOpenAssociations\\.kept] 1700000000
+"ProgID"="BugTool.Document"
+
+[Software\\Wine\\FileOpenAssociations\\.lost] 1700000000
+"ProgID"="BugTool.Document"
+
+[Software\\Wine\\FileOpenAssociations\\.caf\xe9] 1700000000
+"ProgID"="Movie File"
+
+[Software\\Wine\\FileOpenAssociations\\.ghost] 1700000000
+"ProgID"="Removed.Document"
+
+[Software\\Wine\\FileOpenAssociations\\.other] 1700000000
+"ProgID"="On another drive"
+''', encoding="utf-8")
+with (prefix / "system.reg").open("a", encoding="utf-8") as system:
+    for name, command in (("BugTool.Document", r'"\"C:\\Bug Tool\\bug.exe\" \"%1\""'),
+                          ("Movie File", r'"c:\\bug tool\\BUG.EXE /play %1"'),
+                          ("On another drive", r'"D:\\Tool\\tool.exe %1"'),
+                          ("Removed.Document", r'"\"C:\\Removed\\old.exe\" \"%1\""')):
+        system.write(rf"[Software\\Classes\\{name}\\shell\\open\\command] 1700000000" + f"\n@={command}\n\n")
+write(prefix / "drive_c" / "Bug Tool" / "bug.exe", "MZ")
+kept = write(apps / "wine-extension-kept.desktop", "[Desktop Entry]\nType=Application\n")
+w.WINE = str(wine_11)
+wi.record_install(set(), "New-setup.exe", [], 0)
+note = "[-HKEY_CURRENT_USER\\Software\\Wine\\FileOpenAssociations\\."
+said = asked.read_text(encoding="utf-8")
+check(said.endswith("\n".join([r"regedit /S C:\bugos-file-types.reg", "Windows Registry Editor Version 5.00", "",
+                               note + "caf\xe9]", "", note + "lost]", "", note + "other]", "winemenubuilder.exe -a",
+                               ""]))
+      and not list((prefix / "drive_c").glob("*.reg")),
+      f"B254: an install brings back the file types that are gone, of programs that are still there ({said!r})")
+asked.unlink()
+wi.record_install(set(), "New-setup.exe", [], 0)
+said = asked.read_text(encoding="utf-8")
+check("uninstaller --list" in said and "regedit" not in said and "winemenubuilder" not in said,
+      f"B254: only once: a file type that you remove yourself later stays away ({said!r})")
+w.WINE = wine
+kept.unlink()
+
 # Another Windows folder's are left alone. An older Wine wrote the ProgID without quotes.
 exec_ = f'Exec=env WINEPREFIX="{prefix}" wine start /ProgIDOpen %s %%f\n'
 write(apps / "wine-extension-old-space.desktop", "[Desktop Entry]\nType=Application\n" + exec_ % "Movie\\\\ File")

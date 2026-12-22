@@ -56,7 +56,9 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
   in place, its own uninstaller window. Afterwards its starters (start menu and desktop), Wine's file associations
   whose ProgID is gone (`wine-extension-*.desktop`, `x-wine-extension-*.xml`) and the record go, the menus are updated
   and Wine is stopped. A Windows folder that a program still uses stays, and the window says so. Exit code 0 removed,
-  1 still there, 2 cancelled. Tested in `tools/test_wine_install.py` and `tools/test_install_window.py`.
+  1 still there, 2 cancelled. (Until 2026-12 this took the file types of all other programs with it; the next install
+  brings those back, once: `restore_file_types` in `bugos_windows.py`.) Tested in `tools/test_wine_install.py` and
+  `tools/test_install_window.py`.
 - **After an installer** without the install window (no screen): BugOS looks for the starters Wine
   just wrote in the start menu and on the desktop, says the program is installed and asks to open it. Windows programs
   often run side by side, so a run only counts the starters it made itself: not the ones another run already reported,

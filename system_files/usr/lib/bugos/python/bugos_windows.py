@@ -264,16 +264,17 @@ def _unescape(tekst: str) -> str:
     return _ESCAPE.sub(teken, tekst).encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
 
-def _entries() -> Iterator[tuple[str, str]]:
+def _entries(header: re.Pattern = _ENTRY) -> Iterator[tuple[str, str]]:
     """(key, text of its entry) for all of 'Programs and Features' in the registry files of the Windows folder
-    (system.reg for every user, user.reg for you alone). Read as text: this starts no Wine."""
+    (system.reg for every user, user.reg for you alone), or for the keys of another header. Read as text: this starts
+    no Wine."""
     for bestand in ("system.reg", "user.reg"):
         try:
             tekst = (prefix() / bestand).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
         for blok in tekst.split("\n["):
-            m = _ENTRY.match("[" + blok.lstrip("["))
+            m = header.match("[" + blok.lstrip("["))
             if m is not None:
                 yield _unescape(m.group(1)), blok.partition("\n")[2]
 
@@ -526,8 +527,8 @@ def _draai_en_wacht(sleutel: str, opdracht: list[str], wacht_s: float) -> bool:
 
 def _reg_waarde(sectie: str, naam: str) -> str | None:
     """A string value from a registry section as Wine writes it ('"UninstallString"="\\"C:\\\\X\\\\unins000.exe\\""';
-    str(2): for one with a %variable% in it), unescaped, or None."""
-    m = re.search(r'^"' + re.escape(naam) + r'"=(?:str\(2\):)?"((?:[^"\\]|\\.)*)"\s*$', sectie,
+    str(2): for one with a %variable% in it), unescaped, or None. Without a name: the key's own value ('@=')."""
+    m = re.search("^" + (f'"{re.escape(naam)}"' if naam else "@") + r'=(?:str\(2\):)?"((?:[^"\\]|\\.)*)"\s*$', sectie,
                   re.MULTILINE | re.IGNORECASE)
     return _unescape(m.group(1)) if m else None
 
@@ -711,6 +712,40 @@ def associaties_opruimen(alles: bool = False) -> list[Path]:
             except OSError:
                 pass
     return weg
+
+
+# What Wine notes of a file type that it made a starter for, and the command that opens a file type (ProgID).
+_NOTE = re.compile(r"\[Software\\\\Wine\\\\FileOpenAssociations\\\\\.((?:[^\\\]]|\\[^\\])+)\]", re.IGNORECASE)
+_COMMAND = re.compile(r"\[Software\\\\Classes\\\\((?:[^\\\]]|\\[^\\])+)\\\\shell\\\\open\\\\command\]", re.IGNORECASE)
+
+
+def restore_file_types() -> list[str]:
+    """Once per Windows folder: bring back the file types whose starter is gone, unless the program that opens them is
+    gone too. Until 2026-12 an uninstall took those of all other programs with it (B254). Wine makes no starter again
+    that it has a note of, so that note goes first. Call it while Wine runs. Returns their extensions."""
+    done = prefix() / ".bugos-file-types"
+    if done.exists():
+        return []
+    back = {ext: (_reg_waarde(note, "ProgID") or "").lower() for ext, note in _entries(_NOTE)
+            if not (data_map() / "applications" / f"wine-extension-{ext}.desktop").exists()}
+    if back:
+        opens = {name.lower(): windows_opdracht(_reg_waarde(text, "") or "") for name, text in _entries(_COMMAND)}
+        removed = {name for name, cmd in opens.items()
+                   if cmd and cmd[0][:2].lower() == "c:" and unix_pad(cmd[0]) is None}
+        back = sorted(ext for ext, name in back.items() if name not in removed)
+    try:
+        if back:
+            reg = prefix() / "drive_c" / "bugos-file-types.reg"
+            keys = [rf"[-HKEY_CURRENT_USER\Software\Wine\FileOpenAssociations\.{ext}]" for ext in back]
+            reg.write_text("\r\n\r\n".join(["Windows Registry Editor Version 5.00", *keys]) + "\r\n", encoding="utf-16")
+            draai(WINE, "regedit", "/S", rf"C:\{reg.name}")
+            draai(WINE, "winemenubuilder.exe", "-a")
+            reg.unlink()
+            log(f"file types that were gone, made again: {', '.join(back)}")
+        done.touch()
+    except OSError as e:
+        log(f"file types that are gone: {e}")
+    return list(back)
 
 
 def menus_bijwerken() -> None:

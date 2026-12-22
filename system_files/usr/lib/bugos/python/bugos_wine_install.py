@@ -404,13 +404,14 @@ def current_keys() -> dict[str, str]:
 
 def record_install(before: set[str], installer: str, starters: list[str], since: float) -> list[str]:
     """After an install: every new 'Programs and Features' key gets the starters and file associations of this
-    install. Returns the new keys."""
+    install. File types that an earlier uninstall took away come back. Returns the new keys."""
     import bugos_windows
     now = current_keys()
     new = [k for k in now if k not in before]
     assoc = association_files(since)
     for key in new:
         remember(key, now[key], installer, starters, assoc, str(bugos_windows.prefix()))
+    bugos_windows.restore_file_types()
     return new
 
 
