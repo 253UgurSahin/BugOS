@@ -1221,7 +1221,7 @@ class TableDelegate(QStyledItemDelegate):
         tekst = index.data(Qt.ItemDataRole.DisplayRole)
         if tekst is None:
             return
-        tekst = str(tekst)
+        tekst = " ".join(str(tekst).splitlines())   # one line, from its beginning (a script in a command line has more)
         uitlijning = index.data(Qt.ItemDataRole.TextAlignmentRole)
         rechts = uitlijning is not None and int(uitlijning) & int(Qt.AlignmentFlag.AlignRight)
         x = r.left() + 8

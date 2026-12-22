@@ -2012,6 +2012,20 @@ try:
     venster.tabel.viewport().grab()
     klopt(0 < _n_fonts <= 8 and len(venster.tabel.delegate._fonts) == _n_fonts,
           f"Details: the table reuses its fonts ({_n_fonts})")
+    # B569: a script in a command line (bash -c) has line breaks: the row shows how it begins, on one line.
+    from PySide6.QtCore import QRect as _QRect569  # noqa: E402
+    _script = "bash -c set -e\ncd /home/me/project\nfor f in *.mp4; do\n\tconvert $f\ndone\r\nsleep 60\nexit 0"
+    venster.proces_model.zet([_dc.replace(_regels_m[100], pid=900 + i, cmdline=x) for i, x in
+                              enumerate((_script, " ".join(_script.split())))])
+    app.processEvents()
+    _cellen = [venster.tabel.visualRect(venster.tabel.model().index(i, 12)) for i in range(2)]
+    _begin = [venster.tabel.viewport().grab(_QRect569(c.left() + 8, c.top(), 100, c.height())).toImage() for c in _cellen]
+    _leeg569 = venster.tabel.viewport().grab(_QRect569(_cellen[1].left() + 8, _cellen[1].bottom() + 40, 100,
+                                                       _cellen[1].height())).toImage()
+    klopt(_begin[0] == _begin[1] != _leeg569,
+          f"B569: Details: the command line of a script with several lines looks like the same on one line "
+          f"({_begin[0] == _begin[1]}, {_cellen[0].width()} wide)")
+    venster.nieuwe_meting(m)
     # 9: the simple Performance cards: the line is always the same height; a card with many facts grows instead.
     _g = venster.kaart_processor.grafiek
     klopt(_g.minimumHeight() == _g.maximumHeight() == _px(getattr(_tu2, "MEET_GRAFIEK", 0)) == _px(90)
