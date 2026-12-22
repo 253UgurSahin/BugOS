@@ -579,6 +579,7 @@ class _Hub(QObject):
     """Tells every page that a shared fact may have changed: a file in ~/.config/bugos came or went, or Keep awake did."""
 
     changed = Signal()
+    GROWS = "game-mode-paused"   # written line by line: watched itself too, the folder only tells that it came
 
     def __init__(self):
         super().__init__()
@@ -590,6 +591,7 @@ class _Hub(QObject):
         self.keep_awake = read_keep_awake()
         self.watch(config_dir(), _transient_units().parent, _transient_units())
         self.watcher.directoryChanged.connect(self.folder_changed)
+        self.watcher.fileChanged.connect(lambda _p: self.timer.start())
 
     def watch(self, *folders: Path) -> None:
         for folder in folders:
@@ -599,6 +601,8 @@ class _Hub(QObject):
     def folder_changed(self, path: str) -> None:
         if path == str(config_dir()):
             self.timer.start()
+            if os.path.exists(f"{path}/{self.GROWS}"):
+                self.watcher.addPath(f"{path}/{self.GROWS}")
             return
         # systemd's folder: every app that starts is a unit there. Only Keep awake matters.
         self.watch(_transient_units())

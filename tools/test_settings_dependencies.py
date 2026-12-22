@@ -22,6 +22,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -75,7 +76,7 @@ mod = importlib.util.module_from_spec(spec)
 sys.modules["bugos_settings_app"] = mod
 loader.exec_module(mod)
 
-from PySide6.QtCore import QThreadPool  # noqa: E402
+from PySide6.QtCore import QEvent, QThreadPool  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton  # noqa: E402
 
@@ -718,6 +719,90 @@ try:
                 QTest.qWait(50)
             seen.append((deps.read_keep_awake(), row.isVisibleTo(p)))
     check(seen == [(True, True), (False, False)] * 2, f"Keep awake: read from systemd's file of the running unit; an open page follows it ({seen})")
+
+    # B295: the switches of an open page follow a change from elsewhere (the quick menu, a game) too. The real page,
+    # with a stand-in for each program that it asks.
+    programs = TMP / "bin"
+    programs.mkdir()
+    for name in ("bugos-game-mode", "bugos-developer", "bugos-light-mode"):
+        (programs / name).write_text(f"""#!/bin/sh
+echo "$*" >>"{programs}/{name}.log"
+case "$*" in
+status) if [ -e "{marker}" ]; then echo aan; else echo uit; fi
+    if [ -e "{programs}/hold" ] && mkdir "{programs}/held" 2>/dev/null; then   # this one answer comes late
+        while [ -e "{programs}/hold" ]; do sleep 0.05; done
+    fi ;;
+aan) touch "{marker}" ;;
+esac
+""")
+        (programs / name).chmod(0o755)
+    old_path = os.environ["PATH"]
+    os.environ["PATH"] = f"{programs}:{old_path}"
+    deps._hub = None   # a new one, now that the folder is there
+    try:
+        win.close()
+        live = mod.Instellingen("spelen")
+        live.show()
+        live.activateWindow()
+        gaming = live.paginas["spelen"]
+        switch = gaming.schakels[("bugos-game-mode", ())]
+
+        def wait_for(test, seconds: float = 10) -> bool:
+            end = time.monotonic() + seconds
+            while time.monotonic() < end and not test():
+                QTest.qWait(20)
+            return bool(test())
+
+        def followed(on: bool) -> bool:
+            """The switch shows it, and can be used."""
+            return wait_for(lambda: switch.isEnabled() and switch.isChecked() == on)
+
+        seen = [followed(False)]
+        marker.write_text("")          # what bugos-game-mode does when the quick menu or a game turns it on
+        seen.append(followed(True))
+        marker.unlink()
+        seen.append(followed(False))
+        check(seen == [True] * 3, f"B295: Gaming and coding: the Game mode switch follows a change from elsewhere ({seen})")
+
+        # What waits during a game goes with it, and comes line by line.
+        paused, waiting = deps.config_dir() / "game-mode-paused", lambda: gaming.paused_row.uitleg.text()
+        paused.write_text("timer\tbugos-cloud-backup.timer\n")
+        seen = [wait_for(lambda: "Waiting now: Cloud backup." in waiting())]
+        with paused.open("a") as f:
+            f.write("baloo\tkde-baloo.service\n")
+        seen.append(wait_for(lambda: "Waiting now: Cloud backup, File indexing (search)." in waiting()))
+        paused.unlink()
+        seen.append(wait_for(lambda: "Waiting now" not in waiting()))
+        check(seen == [True] * 3, f"B295: 'While you play' says what waits now, all of it, and stops with the game ({seen})")
+
+        # An answer from before your own click does not put the switch back.
+        settle(400)
+        (programs / "hold").touch()
+        gaming.ververs_schakels()      # asks now, and hears 'off' much later
+        asked = wait_for((programs / "held").is_dir)
+        switch.click()
+        mine = followed(True)
+        (programs / "hold").unlink()
+        settle(300)
+        check(asked and mine and switch.isChecked(), "B295: an answer from before your click does not undo the switch "
+                                                     f"({asked}, {mine}, {switch.isChecked()})")
+
+        # What is not kept in ~/.config/bugos (the start-up menu, Plasma's taskbar): read again when you come back.
+        live.ga_naar("over")
+        live.ga_naar("spelen")
+        settle(300)
+        log = programs / "bugos-developer.log"
+        log.write_text("")
+        for kind in (False, True):     # another window, and back
+            live.isActiveWindow = lambda active=kind: active
+            live.changeEvent(QEvent(QEvent.Type.ActivationChange))
+        del live.isActiveWindow
+        settle(300)
+        check("status" in log.read_text(), "B295: back in Settings: the switches of the open page are read again")
+        live.close()
+    finally:
+        os.environ["PATH"] = old_path
+        marker.unlink(missing_ok=True)
 finally:
     bi.VOORBEELD = True
 

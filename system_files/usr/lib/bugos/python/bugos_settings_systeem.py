@@ -314,6 +314,9 @@ class Schakelaars:
         if not hasattr(self, "schakels"):
             self.schakels = {}
             self.onbekend: set = set()
+            self.changes: dict = {}   # switch -> how often it was changed here
+            self.asked = 0            # the last time that all of them were asked for
+            deps.hub().changed.connect(self.follow_switches)
         # Hoe hij staat, vraagt ververs_schakels() op de achtergrond (bij het openen van de pagina). Eerst vroeg dit
         # het script hier, terwijl het venster gebouwd werd: zeven scripts (bugos-panel praat ook nog met Plasma)
         # voor je een venster zag. Tot het antwoord er is, staat de schakelaar op slot: niet omzetten voor we weten
@@ -340,6 +343,7 @@ class Schakelaars:
         schuif = self.schakels[(script, voor)]
         schuif.setEnabled(False)
         self.onbekend.discard((script, voor))   # wat er na het omzetten staat, leest het omzetten zelf
+        self.changes[(script, voor)] = self.changes.get((script, voor), 0) + 1
         # Los gestart (in een eigen draad die wacht), zodat sluiten van Instellingen bijvoorbeeld het klaarzetten
         # van de ontwikkelaarsmodus (5-10 minuten) niet afbreekt.
         sein = Sein(self)
@@ -367,17 +371,28 @@ class Schakelaars:
 
         threading.Thread(target=wacht_op_script, daemon=True).start()
 
+    def follow_switches(self) -> None:
+        """Something changed in ~/.config/bugos (game mode from the quick menu, or by a game that starts): the switches
+        of the page you look at follow it."""
+        if self.isVisible():
+            self.ververs_schakels()
+
     def ververs_schakels(self) -> None:
         """Bij het openen van de pagina: lezen wat er nu echt aan staat (ook als het buiten Instellingen veranderde)."""
         schakels = dict(getattr(self, "schakels", {}))
         if not schakels or bi.VOORBEELD:
             return
         sleutels = list(schakels)
+        self.asked = asked = self.asked + 1
+        changes = dict(self.changes)
 
         def klaar(standen) -> None:
+            if asked != self.asked:   # asked again since: that answer counts
+                return
             for k in sleutels:
                 eerste = k in self.onbekend
-                if k in (standen or {}) and (eerste or schakels[k].isEnabled()):   # (niet midden in het omzetten)
+                # (niet midden in het omzetten, en geen antwoord van ervoor)
+                if k in (standen or {}) and (eerste or schakels[k].isEnabled()) and changes.get(k) == self.changes.get(k):
                     schakels[k].zet_stil(standen[k] is True)
                 if eerste:   # nu weten we hoe hij staat; ging het lezen mis, dan toch niet voor altijd op slot
                     self.onbekend.discard(k)
@@ -1334,6 +1349,11 @@ class SpelenPagina(Schakelaars, Blad):
 
     def show_paused(self, paused) -> None:
         self.paused_row.zet_uitleg(self.paused_text(paused or []))
+
+    def follow_switches(self) -> None:
+        super().follow_switches()
+        if self.isVisible():   # what waits goes with game mode
+            op_achtergrond(self, gs.paused_now, self.show_paused)
 
     # ------------------------------------------------------------------------------------ games in gamescope ---
 

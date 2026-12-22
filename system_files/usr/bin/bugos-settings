@@ -694,8 +694,9 @@ class Instellingen(Venster):
             return
         self.new_pages.start()
         terug, self._was_weg = getattr(self, "_was_weg", False), False
-        if terug and self.huidige() in self.VERVERS_BIJ_TERUGKOMEN:
-            ververs = getattr(self.paginas.get(self.huidige()), "ververs", None)
+        if terug:   # any other page: only its switches for a BugOS script (B295)
+            wat = "ververs" if self.huidige() in self.VERVERS_BIJ_TERUGKOMEN else "ververs_schakels"
+            ververs = getattr(self.paginas.get(self.huidige()), wat, None)
             if callable(ververs):
                 ververs()
 
