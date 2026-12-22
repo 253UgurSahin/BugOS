@@ -50,18 +50,26 @@ if [ -z "$BESTAND" ] || [ ! -f "$BESTAND" ]; then
 fi
 BESTAND="$(realpath "$BESTAND")"
 
+# This file cannot be installed: say why, and stop.
+refuse() {
+    if [ "$1" = processor ]; then
+        fout "$(t "Dit programma is voor een andere processor gemaakt. Download de versie voor x86_64 (x64 of amd64)." \
+            "This program is made for a different processor. Download the version for x86_64 (x64 or amd64).")"
+    else
+        fout "$(t "Dit .$SOORT-bestand is kapot of niet helemaal gedownload. Download het nog eens." \
+            "This .$SOORT file is broken or not fully downloaded. Download it again.")"
+    fi
+    exit 1
+}
+
 # Naam van het programma uitzoeken.
 case "$BESTAND" in
 *.rpm)
     SOORT=rpm
     # Geen echt .rpm-bestand (kapot of half gedownload)? Dan meteen zeggen, niet eerst minuten een doosje maken (U351).
-    if ! NAAM="$(rpm -qp --qf '%{NAME}' "$BESTAND" 2>/dev/null)" || [ -z "$NAAM" ]; then
-        if command -v rpm >/dev/null 2>&1; then
-            fout "$(t "Dit .rpm-bestand is kapot of niet helemaal gedownload. Download het nog eens." \
-                "This .rpm file is broken or not fully downloaded. Download it again.")"
-            exit 1
-        fi
-    fi
+    gegevens="$(rpm -qp --qf '%{NAME}\n%{ARCH}' "$BESTAND" 2>/dev/null)" || gegevens=""
+    { IFS= read -r NAAM; IFS= read -r PROCESSOR; } <<<"$gegevens"
+    [ -z "$NAAM" ] && command -v rpm >/dev/null 2>&1 && refuse damaged
     DOOS=bugos-fedora
     DOOS_BEELD=registry.fedoraproject.org/fedora-toolbox:latest
     ;;
@@ -241,6 +249,19 @@ doos_draait() {
 }
 
 # ------------------------------------------------------------------- stap 2: installeren ---
+# Half a download, or a package for another processor: say so now, not after the minutes that it takes to make a box (B039).
+if [ "$SOORT" = rpm ]; then
+    case "$PROCESSOR" in
+    x86_64* | amd64 | em64t | ia32e | i[3-6]86 | athlon | geode | pentium[34] | noarch | "") ;;
+    *) refuse processor ;;
+    esac
+    # 'rpm -qp' only reads the first part of the file. BAD: the rest is not what the maker put in it. (A package from an
+    # old rpm says NOTFOUND: there is nothing in it that rpm still checks, but it is not broken.)
+    LC_ALL=C rpm -Kv --nosignature "$BESTAND" 2>/dev/null | grep -q ': BAD' && refuse damaged
+else
+    problem="$(bugos-store-direct deb-check "$BESTAND" 2>/dev/null)"
+    [ -n "$problem" ] && refuse "$problem"
+fi
 NIEUWE_DOOS=0
 distrobox list 2>/dev/null | grep -q " $DOOS " || NIEUWE_DOOS=1
 MB=""

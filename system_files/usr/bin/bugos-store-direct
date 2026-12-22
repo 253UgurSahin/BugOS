@@ -13,6 +13,9 @@
     bugos-store-direct java-check [<feature>]   is there a newer build? (JSON, for the installed versions)
     bugos-store-direct java-list                the installed versions and their java program
 
+    bugos-store-direct deb-check <file>         why a .deb cannot be installed here: damaged, processor or nothing
+                                                (for bugos-package)
+
 The Store runs this as a separate program and reads its lines (PROGRESS / RESULT / ERROR). The logic is in
 /usr/lib/bugos/python/bugos_store_direct.py.
 """

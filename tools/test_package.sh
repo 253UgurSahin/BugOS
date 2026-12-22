@@ -30,8 +30,36 @@ nep distrobox 'case "$1" in list) echo " bugos-fedora ";; enter) shift; while [ 
 nep podman 'exit 0'
 nep skopeo 'exit 1'
 
+# The .deb reader of BugOS itself, from this repo.
+sed "s|/usr/lib/bugos/python|$ROOT/system_files/usr/lib/bugos/python|" "$ROOT/system_files/usr/bin/bugos-store-direct" >"$TMP/bin/bugos-store-direct"
+chmod +x "$TMP/bin/bugos-store-direct"
+export PYTHONDONTWRITEBYTECODE=1
+# A real little .deb: an ar archive with the parts of every package. BugOS looks inside it before it makes a box (B039).
+deb() {   # deb FILE [ARCHITECTURE]
+    python3 - "$1" "${2:-amd64}" <<'EOF'
+import gzip, io, sys, tarfile
+def tar(name, data):
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as t:
+        info = tarfile.TarInfo(name)
+        info.size = len(data)
+        t.addfile(info, io.BytesIO(data))
+    return gzip.compress(out.getvalue())
+control = f"Package: notes\nVersion: 1.0\nArchitecture: {sys.argv[2]}\nMaintainer: x <x@example.org>\nDescription: x\n"
+with open(sys.argv[1], "wb") as f:
+    f.write(b"!<arch>\n")
+    for name, data in (("debian-binary", b"2.0\n"), ("control.tar.gz", tar("./control", control.encode())),
+                       ("data.tar.gz", tar("./usr/share/notes", bytes(range(256)) * 40))):
+        f.write(f"{name:<16}{0:<12}{0:<6}{0:<6}{100644:<8}{len(data):<10}`\n".encode() + data + b"\n" * (len(data) % 2))
+EOF
+}
+
 cd "$TMP" || exit 1
-installeer() { rm -f "$TMP/dnf-args"; touch "$1"; PATH="$TMP/bin:$PATH" NEP_UIT="$TMP/dnf-args" bash "$TMP/bugos-package" "$1"; }
+installeer() {
+    rm -f "$TMP/dnf-args"
+    case "$1" in *.deb) [ -s "$1" ] || deb "$1" ;; *) touch "$1" ;; esac
+    PATH="$TMP/bin:$PATH" NEP_UIT="$TMP/dnf-args" bash "$TMP/bugos-package" "$1"
+}
 
 RAAR="$TMP/app\$(touch gehackt)\`touch gehackt2\`.rpm"
 installeer "$RAAR"
@@ -78,6 +106,37 @@ nep distrobox 'echo "$*" >>"'"$TMP"'/doos-log"; exit 0'
 rm -f "$TMP/fouten" "$TMP/doos-log"
 installeer "$TMP/half.rpm"
 klopt 'grep -q "kapot\|broken" "$TMP/fouten" 2>/dev/null && [ ! -s "$TMP/doos-log" ]' "U351: een kapot .rpm-bestand: meteen een uitleg, geen doosje maken"
+# B039: half a download that still has its header, and a package for an ARM processor, were only noticed after a box was
+# made (minutes), without a reason. The fake rpm answers like the real one (6.0).
+refused() {   # refused FILE WORDS: a message with these words; no question and no box
+    rm -f "$TMP/fouten" "$TMP/doos-log"
+    installeer "$1" >/dev/null 2>&1
+    grep -q "^fout .*$2" "$TMP/fouten" 2>/dev/null && ! grep -q "^vraag " "$TMP/fouten" && ! grep -q "^\(create\|enter\) " "$TMP/doos-log" 2>/dev/null
+}
+goes_on() {   # goes_on FILE: the question, and then the box
+    rm -f "$TMP/fouten" "$TMP/doos-log"
+    installeer "$1" >/dev/null 2>&1
+    grep -q "^vraag " "$TMP/fouten" 2>/dev/null && grep -q "^enter " "$TMP/doos-log" 2>/dev/null
+}
+rpm_says() { nep rpm 'case "$1" in -qp) printf "notes\n'"$1"'\n" ;; -K*) echo "    Payload SHA256 digest: '"$2"'"; [ "'"$2"'" = OK ] ;; esac'; }
+rpm_says x86_64 "BAD (Expected 709d95d7 != 773b6069)"
+klopt 'refused "$TMP/notes-1.0.x86_64.rpm" "not fully downloaded"' "half a .rpm: said at once, with the reason, no box"
+rpm_says aarch64 OK
+klopt 'refused "$TMP/notes-1.0.aarch64.rpm" "different processor"' "a .rpm for ARM: said at once, with the reason, no box"
+rpm_says noarch OK
+klopt 'goes_on "$TMP/notes-1.0.noarch.rpm"' "a .rpm for every processor: installed as always"
+rpm_says x86_64 NOTFOUND
+klopt 'goes_on "$TMP/notes-1.0.old.rpm"' "a .rpm of an old rpm, that has nothing to check: not called broken"
+deb "$TMP/whole.deb"
+head -c "$(($(stat -c %s "$TMP/whole.deb") * 9 / 10))" "$TMP/whole.deb" >"$TMP/half_1.0_amd64.deb"
+klopt 'refused "$TMP/half_1.0_amd64.deb" "not fully downloaded"' "half a .deb: said at once, with the reason, no box"
+echo "<html>404 Not Found</html>" >"$TMP/page_1.0_amd64.deb"
+klopt 'refused "$TMP/page_1.0_amd64.deb" "not fully downloaded"' "a web page with the name of a .deb: said at once, no box"
+deb "$TMP/notes_1.0_arm64.deb" arm64
+klopt 'refused "$TMP/notes_1.0_arm64.deb" "different processor"' "a .deb for ARM: said at once, with the reason, no box"
+klopt 'goes_on "$TMP/notes_1.0_amd64.deb"' "a .deb for this processor: installed as always"
+deb "$TMP/notes_1.0_all.deb" all
+klopt 'goes_on "$TMP/notes_1.0_all.deb"' "a .deb for every processor: installed as always"
 nep rpm '[ "$1" = -qp ] && echo voorbeeld; exit 0'
 klopt 'grep -q "Het kan wel bij je eigen bestanden" "$ROOT/system_files/usr/bin/bugos-package" && ! grep -q "veilig doosje" "$ROOT/system_files/usr/bin/bugos-package"' \
     "U245: installeren zegt eerlijk dat het programma bij je bestanden kan (geen 'veilig doosje')"

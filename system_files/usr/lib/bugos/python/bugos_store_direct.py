@@ -1191,6 +1191,30 @@ def extract_deb(deb: Path, root: Path) -> _Writer:
             return extract_tar(data, root)
 
 
+def deb_problem(path: Path) -> str:
+    """Why this .deb cannot be installed here: 'damaged' (not a .deb, or only a part of one) or 'processor' (made for
+    another one). "" when it can, or when only apt can tell."""
+    try:
+        members = ar_members(path)
+    except DirectError:
+        return "damaged"
+    control = next((m for m in members if m[0].startswith("control.tar")), None)
+    if control is None or not any(name.startswith("data.tar") for name, _offset, _size in members) \
+            or sum(members[-1][1:]) > path.stat().st_size:
+        return "damaged"
+    try:
+        with open(path, "rb") as f, _unpacked(_Bounded(f, control[1], control[2]), control[0]) as data, \
+                tarfile.open(fileobj=data, mode="r|") as tar:
+            for m in tar:
+                if m.isreg() and m.name.removeprefix("./") == "control":
+                    text = tar.extractfile(m).read(1024 * 1024).decode("utf-8", "replace")
+                    arch = re.search(r"^Architecture:[ \t]*(\S+)", text, re.M)
+                    return "processor" if arch and arch[1] not in ("amd64", "all", "i386") else ""
+    except Exception as e:  # noqa: BLE001 - every way of packing has its own errors; apt gives the real answer
+        print(f"cannot read {control[0]}: {e}", file=sys.stderr)
+    return ""
+
+
 def _rpm_payload_offset(f) -> int:
     """Skip the lead (96 bytes), the signature header (padded to 8) and the header of an .rpm: where the payload
     (a compressed cpio archive) starts."""
@@ -2092,7 +2116,10 @@ JAVA_COMMANDS = ("java-install", "java-remove", "java-check", "java-list")
 
 def main(args: list[str]) -> int:
     """bugos-store-direct install <id> | remove <id> | resolve <id> | check [<id>...] | update-all | list |
-    java-install <feature> | java-remove <feature> | java-check [<feature>...] | java-list"""
+    java-install <feature> | java-remove <feature> | java-check [<feature>...] | java-list | deb-check <file>"""
+    if args[:1] == ["deb-check"] and len(args) == 2:
+        print(deb_problem(Path(args[1])))
+        return 0
     if not args or args[0] not in ("install", "remove", "resolve", "check", "update-all", "list") + JAVA_COMMANDS:
         print(main.__doc__, file=sys.stderr)
         return 2
