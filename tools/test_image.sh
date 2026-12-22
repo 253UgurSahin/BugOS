@@ -793,9 +793,9 @@ done
 for a in "activate application launcher" "show dashboard"; do
     klopt 'strings -a -el /usr/bin/plasmashell | grep -qxF "$a"' "sneltoetsen: Plasma kent de actie '$a'"
 done
-# A launch shortcut of a .desktop file (component = the file name, action _launch): the screen reader's file is there.
-klopt 'grep -qs "^X-KDE-Shortcuts=.*Meta+Alt+S" /usr/share/kglobalaccel/org.kde.screenreader.desktop' \
-    "sneltoetsen: the screen reader's shortcut is org.kde.screenreader.desktop/_launch (Win+Ctrl+Enter is added)"
+# The screen reader: the component is the file, the action is the "[Desktop Action ...]" that has the keys (B425).
+klopt 'sed -n "/^\[Desktop Action toggleScreenReader\]/,/^\[/p" /usr/share/kglobalaccel/org.kde.screenreader.desktop | grep -q "^X-KDE-Shortcuts=.*Meta+Alt+S"' \
+    "sneltoetsen: the screen reader's shortcut is org.kde.screenreader.desktop/toggleScreenReader (Win+Ctrl+Enter is added)"
 klopt 'find /usr/lib64/qt6/plugins/kwin -name "*windowview*" -print0 | xargs -0r strings -a -el | grep -qx "ExposeClass"' \
     "sneltoetsen: KWin's vensteroverzicht heet nog Expose, ExposeAll en ExposeClass"
 # De test uit de repo, nu met de bash, sed en Qt van het beeld zelf (de kopie van de repo uit stap 7).

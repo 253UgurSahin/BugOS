@@ -288,7 +288,7 @@ check(bz.live_captions() and calls_of("flatpak")[-1][-1] == "net.sapples.LiveCap
 
 # ----------------------------------------------------------------------------- Windows key + Ctrl + Enter ---
 panel = (ROOT / "system_files/usr/bin/bugos-panel").read_text(encoding="utf-8")
-check('"schermlezer|org.kde.screenreader.desktop|_launch|Meta+Alt+S|Meta+Alt+S,Meta+Ctrl+Return"' in panel,
+check('"schermlezer|org.kde.screenreader.desktop|toggleScreenReader|Meta+Alt+S|Meta+Alt+S,Meta+Ctrl+Return"' in panel,
       "Screen reader: bugos-panel adds Windows key + Ctrl + Enter to KDE's Meta+Alt+S")
 
 # ------------------------------------------------------------------------------------------------ the page ---

@@ -97,7 +97,7 @@ SNELTOETS_REGELS=(
     "maximaliseren|kwin|Window Maximize|Meta+PgUp|Meta+Up,Meta+PgUp"
     "terugzetten|kwin|Window Restore|Meta+Backspace|Meta+Down,Meta+Backspace"
     "startmenu-zoeken|plasmashell|activate application launcher|Meta,Alt+F1|Meta,Alt+F1,Meta+R,Meta+S"
-    "schermlezer|org.kde.screenreader.desktop|_launch|Meta+Alt+S|Meta+Alt+S,Meta+Ctrl+Return"
+    "schermlezer|org.kde.screenreader.desktop|toggleScreenReader|Meta+Alt+S|Meta+Alt+S,Meta+Ctrl+Return"
 )
 SNELTOETSEN_KLAAR="$BUGOS_CONFIG/paneel-sneltoetsen-klaar"
 
