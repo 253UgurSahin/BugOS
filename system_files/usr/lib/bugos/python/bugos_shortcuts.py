@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import copy
 import os
+import subprocess
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -250,10 +252,19 @@ def set_keys(sc: Shortcut, keys: list[int]) -> bool:
     return ok
 
 
-def block(on: bool) -> None:
-    """While Settings records a new key, other shortcuts must not fire (Win+E would open Files)."""
-    if not _c.VOORBEELD:
-        _busctl(MAIN_PATH, MAIN_IFACE, "blockGlobalShortcuts", "b", "true" if on else "false")
+@contextmanager
+def blocked():
+    """While Settings records a new key, other shortcuts must not fire (Win+E would open Files). kglobalaccel keeps them off
+    until somebody turns them on again, also when Settings is gone. So a shell does both: it reads what we never send, and
+    goes on when our end of that pipe closes, for whatever reason (B412)."""
+    if _c.VOORBEELD:
+        yield
+        return
+    call = f"busctl --user --timeout=5 call {DEST} {MAIN_PATH} {MAIN_IFACE} blockGlobalShortcuts b"
+    with subprocess.Popen(["sh", "-c", f"trap '' TERM; {call} true; echo; read -r _; {call} false"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as shell:
+        shell.stdout.readline()   # they are off now
+        yield
 
 
 def conflicts(comps: list[Component], key: int, own: Shortcut | None = None) -> list[Shortcut]:

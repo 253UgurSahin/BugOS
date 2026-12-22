@@ -2,7 +2,7 @@
 """Test of Settings > Devices > Keyboard > Keyboard shortcuts, the BugOS page instead of KDE's kcm_keys.
 
 A fake kglobalaccel answers the busctl calls of bugos_shortcuts the way KDE's shortcut service does (allComponents,
-allShortcutInfos with keys as ints and as four-int sequences, setForeignShortcutKeys, blockGlobalShortcuts) and keeps
+allShortcutInfos with keys as ints and as four-int sequences, setForeignShortcutKeys) and keeps
 the shortcuts it is given, like ~/.config/kglobalshortcutsrc. Checked:
 
   - reading: BugOS names for the system parts, apps by their own name, KDE internals hidden (activities, KRunner,
@@ -25,8 +25,10 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,7 +45,7 @@ os.environ.pop("BUGOS_INSTELLINGEN_VOORBEELD", None)
 from PySide6.QtCore import QThreadPool, Qt  # noqa: E402
 from PySide6.QtGui import QAction  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QWidget  # noqa: E402
 
 app = QApplication.instance() or QApplication(["test"])
 import bugos_config as bi  # noqa: E402
@@ -121,7 +123,6 @@ class FakeKGlobalAccel:
                                                                 [CTRL | ALT | K["T"]]]}, "seq"),
         }
         self.calls: list[tuple] = []
-        self.blocked: list[bool] = []
         self.up = True
 
     def path(self, comp: str) -> str:
@@ -156,9 +157,6 @@ class FakeKGlobalAccel:
             keys = [int(rest[i * 5 + 1]) for i in range(n)]
             assert all(rest[i * 5] == "4" for i in range(n)) and len(rest) == 5 * n, rest
             self.components[comp][1][action][1] = keys
-            return 0, json.dumps({"type": "", "data": []}) + "\n"
-        if method == "blockGlobalShortcuts":
-            self.blocked.append(args[1] == "true")
             return 0, json.dumps({"type": "", "data": []}) + "\n"
         return 1, ""
 
@@ -421,13 +419,55 @@ settle()
 ok(fake.keys("ksmserver", "Lock Session") == [] and not asked, "change: 'No shortcut' takes the keys away, without a question")
 fake.components["ksmserver"][1]["Lock Session"][1] = [META | K["L"]]
 
+# While it records, no other shortcut works, in no window at all. So the window is gone as soon as you go to another one, and
+# the shortcuts come back also when Settings crashes meanwhile (B412). Here with a stand-in for busctl.
+d = recorder(J)
+other = QWidget()
+other.show()
+other.activateWindow()
+settle()
+ok(not d.isVisible() and d.result() == QDialog.DialogCode.Rejected and other.isActiveWindow(),
+   "recording: it stops when you go to another window")
+d.done(0)
+other.close()
+CALLS = TMP / "busctl.log"
+(TMP / "bin").mkdir()
+(TMP / "bin/busctl").write_text(f'#!/bin/sh\necho "$*" >>"{CALLS}"\n')
+(TMP / "bin/busctl").chmod(0o755)
+os.environ["PATH"] = f"{TMP}/bin:{os.environ['PATH']}"
+
+
+def blocked() -> list[str]:
+    """What KDE's shortcut service was asked: 'true' is all shortcuts off, 'false' is on again."""
+    lines = CALLS.read_text().splitlines() if CALLS.exists() else []
+    return [line.split(" blockGlobalShortcuts b ")[1].split()[0] for line in lines]
+
+
+bi.draai = real_draai
 real_exec = page_mod.KeyCaptureDialog.exec
-page_mod.KeyCaptureDialog.exec = lambda self: (self.zet(META | K["D"]), QDialog.DialogCode.Accepted)[1]
-fake.blocked.clear()
+page_mod.KeyCaptureDialog.exec = lambda self: (self.zet(META | K["D"]), during.append(blocked()), QDialog.DialogCode.Accepted)[2]
+during: list = []
 got = page_mod.ShortcutsPage.vraag_toets(page, sc.find(page.comps, "kwin", "Overview"))
-ok(got == META | K["D"] and fake.blocked == [True, False],
-   f"recording: other shortcuts are blocked while recording and unblocked after ({fake.blocked})")
+ok(got == META | K["D"] and during == [["true"]] and blocked() == ["true", "false"],
+   f"recording: other shortcuts are blocked while recording and unblocked after ({during}, {blocked()})")
 page_mod.KeyCaptureDialog.exec = real_exec
+CALLS.unlink()
+settings = subprocess.Popen([sys.executable, "-c", """import sys, time, types
+sys.path.insert(0, sys.argv[1])
+from PySide6.QtWidgets import QApplication, QWidget
+app = QApplication([])
+import bugos_settings_shortcuts as page
+page.KeyCaptureDialog.exec = lambda self: (print("open", flush=True), time.sleep(60))
+page.ShortcutsPage.vraag_toets(QWidget(), types.SimpleNamespace(name="Lock", keys=[]))""", str(PY)], stdout=subprocess.PIPE)
+settings.stdout.readline()
+settings.kill()
+settings.wait()
+for _ in range(50):
+    if blocked()[1:]:
+        break
+    time.sleep(0.1)
+ok(blocked() == ["true", "false"], f"recording: the other shortcuts are back when Settings crashed during it ({blocked()})")
+bi.draai = fake
 
 # ======================================================= no shortcut service ===
 fake.up = False

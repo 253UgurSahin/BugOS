@@ -85,7 +85,8 @@ def show_keys(page: Blad, shows: dict) -> None:
 
 class KeyCaptureDialog(QDialog):
     """'Press the new shortcut': records one key combination (a lone Windows key counts when it is let go). Save is there
-    once something was pressed. By themselves Enter saves it, Esc cancels, and Backspace or Delete is 'No shortcut'."""
+    once something was pressed. By themselves Enter saves it, Esc cancels, and Backspace or Delete is 'No shortcut'. Another
+    window cancels too: no shortcut works in it for as long as this one is open (B412)."""
 
     def __init__(self, ouder: QWidget, naam: str, huidig: list[int]):
         super().__init__(ouder)
@@ -94,6 +95,7 @@ class KeyCaptureDialog(QDialog):
         self.setMinimumWidth(px(440))
         self.key: int | None = None   # what Save saves: 0 is no shortcut, None is nothing pressed yet
         self._alleen_meta = False
+        self._closing = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 22, 24, 20)
         lay.setSpacing(12)
@@ -127,6 +129,7 @@ class KeyCaptureDialog(QDialog):
         self.grabKeyboard()   # every key to the recorder, also Tab and keys the buttons would take
 
     def done(self, r: int) -> None:
+        self._closing = True
         self.releaseKeyboard()
         super().done(r)
 
@@ -135,6 +138,8 @@ class KeyCaptureDialog(QDialog):
         if e.type() == QEvent.Type.KeyPress and e.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
             self.keyPressEvent(e)
             return True
+        if e.type() == QEvent.Type.WindowDeactivate and self.isVisible() and not self._closing:   # (closing gives it too)
+            self.reject()
         return super().event(e)
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
@@ -336,11 +341,8 @@ class ShortcutsPage(Blad):
     def vraag_toets(self, s: sc.Shortcut) -> int | None:
         """The recording dialog (tests replace this). None: cancelled, 0: no shortcut."""
         d = KeyCaptureDialog(self.window(), s.name, s.keys)
-        sc.block(True)
-        try:
+        with sc.blocked():
             gekozen = run_dialog(d) == QDialog.DialogCode.Accepted
-        finally:
-            sc.block(False)
         return d.key if gekozen else None
 
     def verander(self, s: sc.Shortcut) -> None:
