@@ -543,7 +543,7 @@ class Beeld(QPdfView):
     def _teken_bewerkingen(self) -> None:
         """The form fields with what is in them (Qt's PDF engine does not draw them), and what you added."""
         b = self.blad
-        if b is None or not (b.velden or b.marks or self._kader is not None):
+        if b is None or not (b.velden or b.signatures or b.marks or self._kader is not None):
             return
         doc = self.document()
         zicht = QRectF(self.viewport().rect())
@@ -558,7 +558,7 @@ class Beeld(QPdfView):
             p.save()
             p.translate(v.topLeft())
             p.scale(s, s)
-            for f in b.velden:
+            for f in b.velden + b.signatures:
                 for w in f.widgets:
                     if w.page == nr:
                         pe.paint_field(p, f, w, b.waarde(f), screen=True, focus=b.bewerken and f.name == b.veld_focus)
@@ -714,10 +714,16 @@ class HandtekeningDialoog(QDialog):
         return (strokes, ratio) if strokes else None
 
 
+def signature_lost() -> str:
+    """Before saving a PDF that is digitally signed: a signature belongs to the exact bytes of the file."""
+    return t("Digitale handtekeningen zijn niet meer geldig in de nieuwe PDF.",
+             "Digital signatures will not be valid in the new PDF.")
+
+
 class OpslaanDialoog(QDialog):
     """Before saving a form: keep it fillable, or fix the answers into the pages ('flatten')."""
 
-    def __init__(self, ouder: QWidget | None, vast: bool):
+    def __init__(self, ouder: QWidget | None, vast: bool, signed: bool = False):
         super().__init__(ouder)
         self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         als_dialoog(self)
@@ -729,6 +735,8 @@ class OpslaanDialoog(QDialog):
         lay.addWidget(label(t("Hoe wil je het formulier bewaren?", "How do you want to save the form?"), "kop2"))
         lay.addWidget(label(t("Je krijgt een nieuwe PDF; het origineel blijft zoals het was.",
                               "You get a new PDF; the original stays as it was."), "sub"))
+        if signed:
+            lay.addWidget(label(signature_lost(), "sub"))
         rij = QHBoxLayout()
         rij.setSpacing(8)
         self.groep = QButtonGroup(self)
@@ -1158,6 +1166,7 @@ class Blad(QWidget):
         self.notes_found.connect(self._notes_in)
         # Filling in and signing (see 'invullen' below): nothing changes in the file until you save.
         self.velden: list[pe.Field] = []
+        self.signatures: list[pe.Field] = []   # the ones that are digitally signed already: only to look at
         self.waarden: dict[str, str | bool] = {}
         self.marks: list[pe.Mark] = []
         self.bewerken = False
@@ -1408,6 +1417,12 @@ class Blad(QWidget):
         p = QPainter(vol)
         p.fillRect(vak, QColor("white"))
         p.drawImage(vak.topLeft(), img)
+        p.translate(vak.topLeft())
+        p.scale(vak.width() / pt.width(), vak.width() / pt.width())
+        for f in self.signatures:
+            for w in f.widgets:
+                if w.page == r:
+                    pe.paint_field(p, f, w, "")
         p.end()
         self._duim_basis[r] = (vol, vak)
         self._zet_duim(r)
@@ -1463,7 +1478,11 @@ class Blad(QWidget):
         self.set_outdated(False)
         self._look_for_notes()
         self.formulier = pd.heeft_formulier(self.pad)
-        self.velden = pe.read_fields(self.bron, self.wachtwoord) if self.formulier and pe.available() else []
+        fields = pe.read_fields(self.bron, self.wachtwoord) if self.formulier and pe.available() else []
+        self.velden = [f for f in fields if not f.signed]
+        self.signatures = [f for f in fields if f.signed]
+        if self.signatures and not self.velden:
+            self.formulier = False           # signed, and nothing (more) to fill in
         self.wis_bewerkingen()
         self.paneel.bouw()
         self.beeld.vergeet()
@@ -2799,12 +2818,12 @@ class PdfLezer(QWidget):
     def _teken_bewerkingen(p: QPainter, b: Blad, pagina: int, doel: QRectF) -> None:
         """On paper too: the filled-in fields and what you added (Qt's PDF engine leaves the fields out)."""
         pt = b.doc.pagePointSize(pagina)
-        if pt.width() <= 0 or not (b.velden or b.marks):
+        if pt.width() <= 0 or not (b.velden or b.signatures or b.marks):
             return
         p.save()
         p.translate(doel.topLeft())
         p.scale(doel.width() / pt.width(), doel.width() / pt.width())
-        for f in b.velden:
+        for f in b.velden + b.signatures:
             for w in f.widgets:
                 if w.page == pagina:
                     pe.paint_field(p, f, w, b.waarde(f), screen=False)
@@ -2922,11 +2941,14 @@ class PdfLezer(QWidget):
         getekend = any(m.kind == "signature" for m in b.marks)
         plat = False
         if b.velden:
-            d = OpslaanDialoog(self, vast=getekend)
+            d = OpslaanDialoog(self, vast=getekend, signed=bool(b.signatures))
             self._opslaan_dialoog = d
             if d.exec() != QDialog.DialogCode.Accepted:
                 return False
             plat = d.plat()
+        elif b.signatures and not vraag_ja(self, t("Digitaal ondertekend", "Digitally signed"), signature_lost(),
+                                           t("Opslaan", "Save"), t("Annuleren", "Cancel")):
+            return False
         voorstel = b.pad.parent / pe.edited_name(b.pad, getekend)
         import bugos_kiezer as kiezer   # the BugOS file chooser, not KDE's
         pad = kiezer.bewaar_als(self, t("Opslaan als", "Save as"), str(voorstel),
@@ -2937,7 +2959,7 @@ class PdfLezer(QWidget):
         if doel.suffix.lower() != ".pdf":
             doel = doel.with_name(doel.name + ".pdf")
         try:
-            pe.save(b.bron, doel, values=b.waarden, marks=b.marks, fields=b.velden, flatten=plat,
+            pe.save(b.bron, doel, values=b.waarden, marks=b.marks, fields=b.velden + b.signatures, flatten=plat,
                     password=b.wachtwoord)
         except pe.SaveError as e:
             self.melding(str(e), "fout")

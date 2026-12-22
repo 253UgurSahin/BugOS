@@ -704,9 +704,11 @@ gevraagd: list[str] = []
 
 class NepOpslaan:
     plat = False
+    signed: list[bool] = []
 
-    def __init__(self, _ouder, vast):
+    def __init__(self, _ouder, vast, signed=False):
         gevraagd.append(f"vast={vast}")
+        NepOpslaan.signed.append(signed)
 
     def exec(self):
         return rk.QDialog.DialogCode.Accepted
@@ -716,6 +718,7 @@ class NepOpslaan:
 
 
 NepOpslaan.keuze = False
+EchtOpslaan = rk.OpslaanDialoog
 rk.OpslaanDialoog = NepOpslaan
 bewaar_als: list[str] = []
 
@@ -1146,6 +1149,97 @@ wf.zet_zoom(0.9)
 wacht(lambda: bool(_times))
 QTest.qWait(300)
 klopt(_times and not any(_times), f"B485: a PDF without them is not drawn a second time ({_times})")
+for _b in list(wf.bladen()):
+    wf.sluit_blad(_b)
+
+# B486: a PDF that is digitally signed. What the signature looks like is on the page, nobody is asked to sign there again, and saving
+# says that the signature does not hold for the new PDF.
+SIGNED = {"kind": "signature", "name": "seller", "rect": (100, 300, 300, 400), "signed": (BLUE, RED)}
+S1, S2 = D / "getekend.pdf", D / "getekend2.pdf"
+maak_pdf(S1, TEKST[:1], fields=[SIGNED])
+maak_pdf(S2, TEKST[:1], fields=[SIGNED, VELDEN[0], VELDEN[6]])
+
+
+def halves(img, x0: float, x1: float, y: float, w_pt: float = 595, h_pt: float = 842) -> tuple[bool, bool]:
+    """Is it blue at x0 and red at x1 (in page points)?"""
+    c = [QColor(img.pixelColor(round(x / w_pt * img.width()), round(y / h_pt * img.height()))) for x in (x0, x1)]
+    return is_colour(c[0], BLUE), is_colour(c[1], RED)
+
+
+_f1, _f2 = pe.read_fields(S1), pe.read_fields(S2)
+klopt([(f.name, f.signed) for f in _f1] == [("seller", True)]
+      and {f.name: f.signed for f in _f2} == {"seller": True, "name": False, "sig": False},
+      f"B486: a signature field with a signature in it is known as signed ({[(f.name, f.signed) for f in _f2]})")
+_empty = TMP / "null.pdf"
+maak_pdf(_empty, [["x"]], fields=[dict(VELDEN[6], extra="/V null"), dict(VELDEN[0], extra="/V null")])
+klopt([(f.name, f.signed, f.value) for f in pe.read_fields(_empty)] == [("name", False, ""), ("sig", False, "")],
+      f"B486: a value of 'null' is an empty box, and no signature ({[(f.name, f.signed, f.value) for f in pe.read_fields(_empty)]})")
+wf.open_pad(str(S1))
+bs = wf.blad()
+wf.zet_zoom("pagina")
+klopt(wacht(lambda: is_colour(on_screen(bs, 0, 150, 492), BLUE)) and is_colour(on_screen(bs, 0, 250, 492), RED),
+      f"B486: the signature is on the page ({on_screen(bs, 0, 150, 492).name()}, {on_screen(bs, 0, 250, 492).name()})")
+klopt(not bs.formulier and bs.velden == [] and not bs.melding_rand.isVisible(),
+      f"B486: only signed, nothing to fill in: it is not called a form ({bs.melding.tekst.text()!r})")
+_small, _where = bs._duim_basis[0] if wacht(lambda: 0 in bs._duim_basis) else (None, None)
+_img = _small.copy(round(_where.left() * _small.devicePixelRatio()), round(_where.top() * _small.devicePixelRatio()),
+                   round(_where.width() * _small.devicePixelRatio()),
+                   round(_where.height() * _small.devicePixelRatio())).toImage()
+klopt(halves(_img, 150, 250, 492) == (True, True), "B486: and in the small picture of the page")
+pr = QPrinter(QPrinter.PrinterMode.HighResolution)
+pr.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+pr.setOutputFileName(str(TMP / "signed-print.pdf"))
+wf.druk_af(bs, pr, [0])
+_af.load(str(TMP / "signed-print.pdf"))
+klopt(halves(_af.render(0, _af.pagePointSize(0).toSize()), 150, 250, 492) == (True, True), "B486: and on paper")
+wf.start_bewerken(bs)
+klik(bs, 0, 200, 492)
+klopt(not bs.marks and bs.open_velden() == [], f"B486: clicking it does not put your signature over it ({bs.marks})")
+bs._voeg_toe(pe.Mark(0, "note", 320, 100, 170, 40, text="Ontvangen"))
+_asked: list[str] = []
+rk.vraag_ja = lambda _o, titel, uitleg="", *_a, **_k: _asked.append(uitleg) or ja_antwoord
+NepBewaarDialoog.antwoord = str(D / "getekend-kopie.pdf")
+ja_antwoord = False
+klopt(not wf.bewaar_bewerkingen(bs) and not (D / "getekend-kopie.pdf").exists() and len(_asked) == 1
+      and "niet meer geldig" in _asked[0] and bs.veranderd,
+      f"B486: saving says that the digital signature will not be valid any more; 'Cancel' saves nothing ({_asked})")
+ja_antwoord = True
+klopt(wf.bewaar_bewerkingen(bs) and (D / "getekend-kopie.pdf").exists(), "B486: or save it all the same")
+wf.open_pad(str(S2))
+bs = wf.blad()
+wf.start_bewerken(bs)
+klopt({f.name for f in bs.open_velden()} == {"name", "sig"} and set(bs.paneel.editors) == {"name", "sig"}
+      and "Nog 2 dingen" in bs.formkant.uitleg.text(),
+      f"B486: with other fields: the signed one is not something to do ({sorted(bs.paneel.editors)}, "
+      f"{bs.formkant.uitleg.text()!r})")
+bs.zet_waarde(bs.velden[0], "Ada")
+_asked.clear()
+NepOpslaan.signed.clear()
+NepOpslaan.keuze = True
+NepBewaarDialoog.antwoord = str(D / "getekend2-vast.pdf")
+klopt(wf.bewaar_bewerkingen(bs) and NepOpslaan.signed == [True] and not _asked,
+      f"B486: with a form, the question how to save it says so ({NepOpslaan.signed})")
+NepOpslaan.keuze = False
+_af.load(str(D / "getekend2-vast.pdf"))
+klopt(halves(_af.render(0, _af.pagePointSize(0).toSize()), 150, 250, 492) == (True, True),
+      "B486: 'Flatten': what the signature looks like stays on the page")
+for _signed in (True, False):
+    _dialog = EchtOpslaan(wf, False, signed=_signed)
+    _says = [x.text() for x in _dialog.findChildren(QLabel) if "geldig" in x.text()]
+    klopt(len(_says) == int(_signed), f"B486: the question how to save it, signed or not ({_says})")
+    _dialog.close()
+for _turn in (90, 180, 270):
+    maak_pdf(TMP / "turned-signed.pdf", [["x"]], rotate=_turn, fields=[SIGNED])
+    _box = pe.PageBox.of(PdfReader(str(TMP / "turned-signed.pdf")).pages[0])
+    pe.save(TMP / "turned-signed.pdf", TMP / "turned-flat.pdf", fields=pe.read_fields(TMP / "turned-signed.pdf"), flatten=True)
+    _af.load(str(TMP / "turned-flat.pdf"))
+    _img = _af.render(0, _af.pagePointSize(0).toSize())
+    _c = []
+    for _rect in ([100, 300, 200, 400], [200, 300, 300, 400]):
+        _x, _y, _w, _h = _box.rect_to_view(_rect)
+        _c.append(QColor(_img.pixelColor(round(_x + _w / 2), round(_y + _h / 2))))
+    klopt(is_colour(_c[0], BLUE) and is_colour(_c[1], RED),
+          f"B486: on a page turned {_turn}° the signature turns with it ({[x.name() for x in _c]})")
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 wf.close()

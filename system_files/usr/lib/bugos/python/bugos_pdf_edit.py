@@ -236,6 +236,8 @@ class Widget:
     rect: tuple[float, float, float, float]   # x, y, width, height on the page as you see it
     state: str = ""                           # a radio button: the name of the choice this button stands for
     rotate: int = 0                           # the page is turned: what is in the field turns with it
+    look: bytes = b""                         # a digital signature: what it looks like, as a PDF of one page
+    picture: object = None                    # that page, as big as it was drawn last
 
 
 @dataclass
@@ -249,6 +251,7 @@ class Field:
     multiline: bool = False
     password: bool = False
     readonly: bool = False
+    signed: bool = False                      # a digital signature is in it (BugOS does not check whether it is valid)
     comb: bool = False
     max_len: int = 0
     on: str = "Yes"                           # a check box: the name of its 'on' state
@@ -271,10 +274,12 @@ class Field:
 
 def _get(obj, key, default=None):
     """A key of a field, also when it is set on a parent (the 'inheritable' keys: /FT, /Ff, /V, /DA, /Q, /Opt)."""
+    from pypdf.generic import NullObject
     seen = 0
     while obj is not None and seen < 32:
         if key in obj:
-            return obj[key].get_object() if hasattr(obj[key], "get_object") else obj[key]
+            v = obj[key].get_object() if hasattr(obj[key], "get_object") else obj[key]
+            return default if isinstance(v, NullObject) else v      # ('null' is the same as nothing)
         parent = obj.get("/Parent")
         obj = parent.get_object() if parent is not None else None
         seen += 1
@@ -320,6 +325,41 @@ def _states(annot) -> list[str]:
     if not hasattr(n, "keys"):
         return []
     return [str(k)[1:] for k in n if str(k) != "/Off"]
+
+
+def _look_of(annot, rotate: int) -> bytes:
+    """What the signature in a box looks like (its /AP), as a PDF of one page as big as the box and turned like the page: that is
+    something Qt can draw. b"" when it does not look like anything."""
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, NumberObject
+    try:
+        look = annot["/AP"].get_object()["/N"].get_object()
+        if "/BBox" not in look:                             # one for each state
+            look = look[annot["/AS"]].get_object()
+        x0, y0, x1, y1 = (float(v) for v in annot["/Rect"])
+        w, h = abs(x1 - x0), abs(y1 - y0)
+        if min(w, h) < 1:
+            return b""
+        # 12.5.5: its own box, turned by its matrix, goes exactly into the box on the page.
+        bx0, by0, bx1, by1 = (float(v) for v in look["/BBox"])
+        m = [float(v) for v in look.get("/Matrix", (1, 0, 0, 1, 0, 0))]
+        corners = [(m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]) for x in (bx0, bx1) for y in (by0, by1)]
+        left, low = min(x for x, _y in corners), min(y for _x, y in corners)
+        sx = w / ((max(x for x, _y in corners) - left) or w)
+        sy = h / ((max(y for _x, y in corners) - low) or h)
+        writer = PdfWriter()
+        page = writer.add_blank_page(w, h)
+        page[NameObject("/Rotate")] = NumberObject(rotate)
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/XObject"): DictionaryObject(
+            {NameObject("/Look"): look.clone(writer).indirect_reference})})
+        draw = DecodedStreamObject()
+        draw.set_data(f"q {sx:.6f} 0 0 {sy:.6f} {-left * sx:.6f} {-low * sy:.6f} cm /Look Do Q".encode())
+        page[NameObject("/Contents")] = writer._add_object(draw)
+        out = io.BytesIO()
+        writer.write(out)
+        return out.getvalue()
+    except Exception:   # noqa: BLE001 - it has none, or a strange one
+        return b""
 
 
 def _options(obj) -> list[tuple[str, str]]:
@@ -407,6 +447,10 @@ def read_fields(src, password: str = "") -> list[Field]:
             else:
                 fld.kind = "signature"
                 fld.value = ""
+                fld.signed = isinstance(v, dict) and bool(v)
+                if fld.signed:
+                    fld.readonly = True
+                    w.look = _look_of(a, box.rotate)
             fields[name] = fld
     return sorted(fields.values(), key=lambda f: (f.page, round(f.widgets[0].rect[1]), f.widgets[0].rect[0]))
 
@@ -607,8 +651,29 @@ def paint_mark(p, m: Mark, selected: bool = False) -> None:
     p.restore()
 
 
+def _paint_look(p, w: Widget, screen: bool) -> None:
+    """A signature that is there already, with the picture, the name or the date that the other program put in it."""
+    from PySide6.QtCore import QBuffer, QIODevice, QRectF, QSize
+    from PySide6.QtPdf import QPdfDocument
+    if not w.look:
+        return
+    scale = p.transform().m11() * p.device().devicePixelRatioF() if screen else 300 / 72
+    size = QSize(max(1, round(w.rect[2] * scale)), max(1, round(w.rect[3] * scale)))
+    if w.picture is None or w.picture.size() != size:
+        doc, data = QPdfDocument(), QBuffer()
+        data.setData(w.look)
+        data.open(QIODevice.OpenModeFlag.ReadOnly)
+        doc.load(data)
+        w.picture = doc.render(0, size)
+        doc.close()
+    p.drawImage(QRectF(*w.rect), w.picture)
+
+
 def paint_field(p, f: Field, w: Widget, value, screen: bool = True, focus: bool = False) -> None:
     """Draw what is in a field (the value), at its place. screen=True: with the light blue 'you can type here'."""
+    if f.signed:
+        _paint_look(p, w, screen)
+        return
     QPointF, QRectF, Qt, QColor, _F, QFontMetricsF, QPainterPath, QPen = _qt()
     x, y, bw, bh = w.rect
     p.save()

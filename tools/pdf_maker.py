@@ -40,7 +40,9 @@ def _make_fields(fields: list[dict], objs: dict, nieuw, pag_ids: list, annots: d
 
     Each field: {"kind": "text" | "check" | "choice" | "radio" | "signature", "name": ..., "rect": (x0, y0, x1, y1),
     "page": 0, "label": tooltip (/TU), "value": ...}; text: "multiline", "max_len"; check: "on" (export name),
-    "checked"; choice: "options", "combo"; radio: "options" as [(export name, rect), ...]."""
+    "checked"; choice: "options", "combo"; radio: "options" as [(export name, rect), ...]; signature: "signed" as two
+    colours: it is digitally signed, and looks like a box with the first colour on the left and the second on the right.
+    "extra": more to write in the field, as it is in the PDF ('/V null'). "flags": of the box on the page (4: it prints)."""
     top: list[int] = []
     groups: dict[str, int] = {}
 
@@ -55,7 +57,7 @@ def _make_fields(fields: list[dict], objs: dict, nieuw, pag_ids: list, annots: d
         page = f.get("page", 0)
         x0, y0, x1, y1 = rect
         objs[wid] = (f"<< /Type /Annot /Subtype /Widget /Rect [{x0} {y0} {x1} {y1}] /P {pag_ids[page][0]} 0 R "
-                     f"/F 4 /MK << /BC [0 0 0] /BG [0.95 0.95 1] >> {extra} >>").encode("latin-1")
+                     f"/F {f.get('flags', 4)} /MK << /BC [0 0 0] /BG [0.95 0.95 1] >> {extra} >>").encode("latin-1")
         annots.setdefault(page, []).append(wid)
         return wid
 
@@ -63,7 +65,7 @@ def _make_fields(fields: list[dict], objs: dict, nieuw, pag_ids: list, annots: d
         kind = f["kind"]
         group, _, name = f["name"].rpartition(".")
         tu = f" /TU {_pdf_string(f['label'])}" if f.get("label") else ""
-        own = f" /T {_pdf_string(name)}{tu}"
+        own = f" /T {_pdf_string(name)}{tu}" + (f" {f['extra']}" if f.get("extra") else "")
         fid = None
         if kind == "text":
             ff = 4096 if f.get("multiline") else 0
@@ -84,7 +86,16 @@ def _make_fields(fields: list[dict], objs: dict, nieuw, pag_ids: list, annots: d
             v = f" /V {_pdf_string(f['value'])}" if f.get("value") else ""
             fid = widget(f, f["rect"], f"/FT /Ch{own} /Ff {ff} /Opt [{opts}]{v} /DA (/Helv 11 Tf 0 g)")
         elif kind == "signature":
-            fid = widget(f, f["rect"], f"/FT /Sig{own}")
+            extra = ""
+            if f.get("signed"):
+                w, h = f["rect"][2] - f["rect"][0], f["rect"][3] - f["rect"][1]
+                left, right = (" ".join(str(c) for c in rgb) for rgb in f["signed"])
+                look = appearance(w, h, f"{left} rg 0 0 {w / 2} {h} re f {right} rg {w / 2} 0 {w / 2} {h} re f")
+                sid = nieuw()
+                objs[sid] = (b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /Name (J. Jansen) "
+                             b"/ByteRange [0 100 200 100] /Contents <3082> >>")
+                extra = f" /V {sid} 0 R /AP << /N {look} 0 R >>"
+            fid = widget(f, f["rect"], f"/FT /Sig{own}{extra}")
         elif kind == "radio":
             fid = nieuw()
             kids = []
