@@ -331,6 +331,26 @@ for _arg, _doel in (("taakbalk", "taakbalk"), ("updatedetails", "updatedetails")
           f"({_v.huidige()}, open: {_v.nav.open_groep})")
     _v.close()
     _v.deleteLater()
+# A page this computer does not have: 'bugos-settings headset' opens the page it names instead (Bluetooth), in a new
+# window and in one that is already open. A new window opened Home, and an open one stayed where it was (B132). Is that
+# page not there either, then the first page of the section.
+_shown = mod.page_shown
+for _gone, _goals in (({"headset", "battery-usage", "console-mode"},
+                       {"headset": "bluetooth", "battery-usage": "energie", "console-mode": "spelen"}),
+                      ({"headset", "bluetooth"}, {"headset": "telefoon", "bluetooth": "telefoon", "apparaten": "telefoon"})):
+    mod.page_shown = lambda klasse, gone=_gone: klasse.sleutel not in gone and _shown(klasse)
+    _landed = {}
+    for _arg in _goals:
+        _v = mod.Instellingen(mod.begin_pagina([_arg]))
+        _new_window = _v.huidige()
+        _v.ga_naar("over")
+        _v.tweede_start([_arg])
+        _landed[_arg] = (_new_window, _v.huidige())
+        _v.close()
+        _v.deleteLater()
+    klopt(_landed == {a: (g, g) for a, g in _goals.items()},
+          f"B132: without {', '.join(sorted(_gone))}: each word opens the page that comes instead ({_landed})")
+mod.page_shown = _shown
 venster.tweede_start(["updatedetails"])
 app.processEvents()
 klopt(venster.huidige() == "updatedetails" and _nav.zichtbare_delen()[1] == "updatedetails",

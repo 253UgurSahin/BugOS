@@ -517,6 +517,8 @@ def page_shown(klasse: type[Blad]) -> bool:
     return shown() if callable(shown) else True
 # A section key (e.g. 'apparaten') opens the first page of that section.
 GROEP_SLEUTELS = {g.sleutel: g.paginas[0].sleutel for g in GROEPEN}
+# Every word that names a page: 'bugos-settings <word>'.
+PAGE_WORDS = {k.sleutel for k in PAGINAS} | set(OUDE_NAMEN) | set(GROEP_SLEUTELS)
 
 
 # ================================================================ venster ===
@@ -563,8 +565,7 @@ class Instellingen(Venster):
         self.pagina_gekozen.connect(lambda _s: self._bezocht())
         # Klik je op het onderdeel dat al open is, dan kijkt de pagina opnieuw (B-07).
         self.nav.opnieuw_gekozen.connect(lambda _rij: self.ga_naar(self.huidige()))
-        begin = OUDE_NAMEN.get(begin, begin)
-        self.ga_naar(begin if begin in self.paginas else GROEP_SLEUTELS.get(begin, "start"))
+        self.ga_naar(begin)
         self.nav.setFocus()  # niet meteen in het zoekveld
 
     def _bezocht(self) -> None:
@@ -625,17 +626,23 @@ class Instellingen(Venster):
     def ga_naar(self, sleutel: str) -> None:
         """Open a page by its key (a sub-page lands on its row under its section); an old name or the key of a
         section (e.g. 'apparaten') works too."""
-        sleutel = OUDE_NAMEN.get(sleutel, sleutel)
-        if sleutel not in self.paginas:
-            # A hidden page opens the page it names instead (Console mode without Steam: Gaming and coding).
-            sleutel = next((getattr(k, "instead", sleutel) for k in PAGINAS if k.sleutel == sleutel), sleutel)
-        if sleutel not in self.paginas:
-            sleutel = GROEP_SLEUTELS.get(sleutel, sleutel)
-        super().ga_naar(sleutel)
+        super().ga_naar(self.page_for(sleutel))
+
+    def page_for(self, key: str) -> str:
+        """The key of the page that opens for this word: the page itself, or an old name or a section. A page this
+        computer does not have opens the page it names instead (Console mode without Steam: Gaming and coding), and
+        without one, or when that page is not there either, the first page of its section. Home when nothing fits."""
+        key = OUDE_NAMEN.get(key, key)
+        if key not in self.paginas:
+            key = next((getattr(k, "instead", key) for k in PAGINAS if k.sleutel == key), key)
+        if key not in self.paginas:
+            section = next((g for g in GROEPEN if key == g.sleutel or key in [k.sleutel for k in g.paginas]), GROEPEN[0])
+            key = next((k.sleutel for k in section.paginas if k.sleutel in self.paginas), "start")
+        return key
 
     def tweede_start(self, args: list[str]) -> None:
         """Instellingen was al open en wordt opnieuw gestart (bijv. vanuit het snelmenu): naar die pagina (U208)."""
-        if any(a in self.paginas or a in OUDE_NAMEN or a in GROEP_SLEUTELS for a in args):
+        if any(a in PAGE_WORDS for a in args):
             self.ga_naar(begin_pagina(args))
             if setting_argument(args):
                 self.ga_naar_instelling(begin_pagina(args), setting_argument(args))
@@ -775,8 +782,7 @@ class Instellingen(Venster):
 def begin_pagina(args: list[str]) -> str:
     """Welke pagina moet open? Het eerste woord dat een pagina is (Qt-opties zoals -qwindowgeometry tellen niet).
     The key of a section of the sidebar counts too: it opens the first page of that section."""
-    namen = {k.sleutel for k in PAGINAS} | set(OUDE_NAMEN) | set(GROEP_SLEUTELS)
-    return next((a for a in args if a in namen), "start")
+    return next((a for a in args if a in PAGE_WORDS), "start")
 
 
 def setting_argument(args: list[str]) -> str:
