@@ -19,6 +19,7 @@ from bugos_files_navigeren import TitleCrumb
 from bugos_drives import Schijf, mooie_maat, schijven
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, eigen_ruimte, schijf_van, thuis, vrije_ruimte, zit_in
 from bugos_files_drive import DRIVE, drive_icons, is_drive_level
+from bugos_files_links import folder_filter, nowhere_text, why_nowhere
 from bugos_files_appdata import AppDataProxy, is_appdata
 from bugos_files_acties import JobRecord, Klus
 from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden, teken_map
@@ -32,7 +33,7 @@ from bugos_files_kolommen import Kolommen, bewaar_weergave, kolom_uitleg, lees_w
 from bugos_files_details import Details, details_uitleg
 from bugos_files_schijven import Schijven
 from bugos_files_zoom import Zoom, ZoomControl
-from PySide6.QtCore import QDir, QEvent, QPoint, QRect, QRectF, QSize, Qt, QThreadPool, QTimer, QUrl
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPainter, QPixmap, QShortcut, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QLineEdit, QListView, QScrollArea,
@@ -264,7 +265,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         self.model = AppDataProxy(QFileSystemModel(self), self)
         self.model.setReadOnly(True)
         self.verborgen = False
-        self.model.setFilter(QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot)
+        self.model.setFilter(folder_filter(False))
         self.sorteer = Sorteerder()
         self.sorteer.setSourceModel(self.model)
         self.sorteer.setDynamicSortFilter(True)
@@ -638,15 +639,13 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
             self.ga_naar(self.drive_level, geschiedenis=False)   # the same level, filled again
             return
         self.voorbeelden.vergeet()
+        self.model.setRootPath("")   # (Qt reads a folder again only when it was somewhere else in between)
         self.ga_naar(self.huidig, geschiedenis=False)
 
     def wissel_verborgen(self) -> None:
         self.verborgen = not self.verborgen
-        filter_ = QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot
-        if self.verborgen:
-            filter_ |= QDir.Filter.Hidden
         self.sorteer.verborgen = self.verborgen
-        self.model.setFilter(filter_)
+        self.model.setFilter(folder_filter(self.verborgen))
         self.sorteer.invalidate()
         self.look_names()
         self.ververs_staat()
@@ -747,7 +746,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         if not self.in_folder:
             return
         # A delayed choice (after New folder / New text file) must not land in a folder you went to meanwhile.
-        if not zit_in(pad, self.huidig) or pad == self.huidig:
+        if not zit_in(pad.parent, self.huidig):   # (a shortcut is here, wherever it points to)
             return
         idx = self.sorteer.mapFromSource(self.model.index(str(pad)))
         if idx.isValid():
@@ -791,7 +790,13 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         if self.in_prullenbak:
             self.melding.toon(t("Zet het eerst terug om het te openen.", "Restore it first to open it."))
             return
-        for pad in paden[:10]:
+        paden = paden[:10]
+        nowhere = {pad: reason for pad in paden if (reason := why_nowhere(pad))}
+        if nowhere:
+            self.melding.toon(nowhere_text(list(nowhere.values())), "let_op")
+        for pad in paden:
+            if pad in nowhere:
+                continue
             if is_drive_level(pad):   # Programs and its levels (bugos_files_programs)
                 self.ga_naar(pad)
                 return

@@ -13,11 +13,13 @@ import zipfile
 from pathlib import Path
 
 import bugos_ui
+from bugos_base import platte_tip
 from bugos_drives import mooie_maat
 from bugos_ui import K, lijn_pixmap, px, t, zoeksleutel
 from bugos_files_plekken import AFBEELDING, ODF, PAD_ROL, SOORTEN, plek_namen, systeem_map, thuis, toon_naam
 from bugos_files_appdata import AppDataProxy
 from bugos_files_drive import system_locked, system_note
+from bugos_files_links import FILE, FOLDER, KIND_ROL, NOWHERE, broken_name, broken_tip, item_kind, row_kind, special_file
 from bugos_files_programs import APP_ICON_ROL, TEKEN_ROL
 from PySide6.QtCore import (
     QBuffer, QCollator, QLocale, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool,
@@ -418,17 +420,27 @@ def teken_map(p: QPainter, r: QRectF, teken: str = "") -> None:
 
 
 def teken_slot(p: QPainter, folder: QRectF) -> None:
-    """A small lock on the bottom right of a folder you can not change (System: usr, etc, ...), drawn like the line
-    icons: a round badge on the surface colour with a thin edge, the lock in the second text colour."""
-    d = max(9.0, folder.height() * 0.46)
-    badge = QRectF(folder.right() - d * 0.8, folder.bottom() - d * 0.8, d, d)
+    """A small lock on a folder you can not change (System: usr, etc, ...), in the second text colour."""
+    paint_badge(p, folder, "slot", "tekst2", 9)
+
+
+def paint_broken(p: QPainter, paper: QRectF) -> None:
+    """The mark on a shortcut that leads nowhere (bugos_files_links)."""
+    paint_badge(p, paper, "link-off", "let_op", 12)
+
+
+def paint_badge(p: QPainter, r: QRectF, icon: str, colour: str, smallest: float) -> None:
+    """A sign on the bottom right of a folder or a paper, drawn like the line icons: a round badge on the surface colour with a
+    thin edge."""
+    d = max(smallest, min(r.width(), r.height()) * 0.46)
+    badge = QRectF(r.right() - d * 0.8, r.bottom() - d * 0.8, d, d)
     p.save()
     p.setPen(QPen(QColor(K["rand_sterk"]), 1))
     p.setBrush(QColor(K["vlak"]))
     p.drawEllipse(badge)
     m = d * 0.66
     dpr = p.device().devicePixelRatioF() if p.device() else 1.0
-    pm = lijn_pixmap("slot", QColor(K["tekst2"]), max(8, int(m * dpr)), 2.2)
+    pm = lijn_pixmap(icon, QColor(K[colour]), max(8, int(m * dpr)), 2.2)
     p.drawPixmap(QRectF(badge.center().x() - m / 2, badge.center().y() - m / 2, m, m), pm, QRectF(pm.rect()))
     p.restore()
 
@@ -625,7 +637,8 @@ class TegelTekenaar(QStyledItemDelegate):
         is_app = isinstance(app_icoon, QIcon)
         # A level of Programs (bugos_files_programs) or App data in the home folder (bugos_files_appdata) is no
         # folder on disk, but it is one on screen.
-        is_map = not is_app and (pad.startswith("::") or os.path.isdir(pad))
+        kind = "" if is_app else item_kind(index)
+        is_map = kind == FOLDER
         rand = self._rand(z)
         plek = QRectF(r.left() + rand, r.top() + 10, r.width() - 2 * rand, self.BEELD_HOOGTE * z)
         if is_app:
@@ -639,7 +652,7 @@ class TegelTekenaar(QStyledItemDelegate):
             if system_locked(pad):
                 teken_slot(p, m)
         else:
-            voorbeeld = self.voorbeelden.pixmap(pad)
+            voorbeeld = self.voorbeelden.pixmap(pad) if kind != NOWHERE else None
             if voorbeeld is not None and not voorbeeld.isNull():
                 maat = voorbeeld.size().scaled(plek.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
                 doel = QRectF(0, 0, maat.width(), maat.height())
@@ -664,6 +677,8 @@ class TegelTekenaar(QStyledItemDelegate):
                 papier = QRectF(0, 0, 62 * z, 80 * z)
                 papier.moveCenter(plek.center())
                 teken_papier(p, papier, Path(pad).suffix.lower().lstrip("."))
+                if kind == NOWHERE:
+                    paint_broken(p, papier)
         naam = self.namen.get(pad) if is_map else None
         if is_app:
             naam = index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name
@@ -735,7 +750,9 @@ class Sorteerder(QSortFilterProxyModel):
             bron = self.sourceModel()
             idx = self.mapToSource(index)
             if kolom == 1:
-                return "" if bron.isDir(idx) else mooie_maat(bron.size(idx))
+                return "" if row_kind(bron, idx) != FILE else mooie_maat(bron.size(idx))
+            if kolom == 2 and row_kind(bron, idx) == NOWHERE:
+                return broken_name()
             if kolom == 2:
                 if bron.isDir(idx):   # a folder in System says what it is for (usr: Programs and libraries)
                     return system_note(bron.filePath(idx)) or t("Bestandsmap", "File folder")
@@ -750,7 +767,18 @@ class Sorteerder(QSortFilterProxyModel):
                 return taal.toString(tijd, QLocale.FormatType.ShortFormat)
         if kolom == 1 and rol == Qt.ItemDataRole.TextAlignmentRole:
             return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        if rol == KIND_ROL:
+            return row_kind(self.sourceModel(), self.mapToSource(index))
+        if rol == Qt.ItemDataRole.ToolTipRole:
+            return platte_tip(self._mark_words(index)) or None
+        if rol == Qt.ItemDataRole.AccessibleDescriptionRole:
+            return self._mark_words(index) or None
         return super().data(index, rol)
+
+    def _mark_words(self, index: QModelIndex) -> str:
+        """The words with the mark on this row, "" for a row without one."""
+        bron, idx = self.sourceModel(), self.mapToSource(index)
+        return broken_tip(bron.filePath(idx)) if row_kind(bron, idx) == NOWHERE else ""
 
     def zet_zoek(self, tekst: str) -> None:
         if hasattr(self, "beginFilterChange"):  # Qt 6.10 en nieuwer
@@ -775,14 +803,15 @@ class Sorteerder(QSortFilterProxyModel):
 
     def filterAcceptsRow(self, rij: int, ouder: QModelIndex) -> bool:  # noqa: N802
         bron = self.sourceModel()
-        if not self.verborgen and bron.filePath(ouder) == self.wortel \
-                and systeem_map(bron.filePath(bron.index(rij, 0, ouder))):
+        idx = bron.index(rij, 0, ouder)
+        if special_file(bron, idx):
+            return False
+        if not self.verborgen and bron.filePath(ouder) == self.wortel and systeem_map(bron.filePath(idx)):
             return False   # lost+found at the top of a drive (see bugos_files_plekken.systeem_map)
         if not self.zoek:
             return True
         if bron.filePath(ouder) != self.wortel:
             return True
-        idx = bron.index(rij, 0, ouder)
         if self.zoek in zoeksleutel(bron.fileName(idx)):
             return True
         naam = self.namen.get(bron.filePath(idx))

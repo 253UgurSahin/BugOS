@@ -19,7 +19,8 @@ from bugos_drives import mooie_maat
 from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, plek_namen, toon_naam
 from bugos_files_appdata import is_appdata
 from bugos_files_drive import system_locked
-from bugos_files_tegels import Voorbeelden, teken_map, teken_papier, teken_slot
+from bugos_files_links import FILE, FOLDER, NOWHERE, broken_tip, item_kind
+from bugos_files_tegels import Voorbeelden, paint_broken, teken_map, teken_papier, teken_slot
 from bugos_ui import K, label, lijn_pixmap, paint_item_ring, px, schaal_css, t
 from PySide6.QtCore import (
     QLocale,
@@ -111,11 +112,11 @@ class Voorbeeld(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._mime = QMimeDatabase()
 
-    def toon(self, pad: Path) -> None:
+    def toon(self, pad: Path, kind: str = FILE) -> None:
         pm = QPixmap()
         # Read at the screen's own pixel ratio (at least 2, as before): sharp on a HiDPI screen, also at 250 or 300%.
         dpr = max(2.0, self.devicePixelRatioF())
-        if pad.suffix.lower() in BEELDEN:
+        if pad.suffix.lower() in BEELDEN and kind != NOWHERE:
             lezer = QImageReader(str(pad))
             lezer.setAutoTransform(True)
             maat = lezer.size()
@@ -126,9 +127,12 @@ class Voorbeeld(QWidget):
                 pm = QPixmap.fromImage(beeld)
                 pm.setDevicePixelRatio(dpr)
         if pm.isNull():
-            pm = plaatje(str(pad), px(120), dpr)
+            pm = plaatje(str(pad), px(120), dpr, kind)
         self.beeld.setPixmap(pm)
         self.naam.setText(visible_name(pad.name))
+        if kind == NOWHERE:
+            self.info.setText(broken_tip(pad))
+            return
         try:
             st = pad.stat()
         except OSError:
@@ -181,7 +185,7 @@ def teken_blaadje(p: QPainter, r: QRectF, ext: str) -> None:
     p.restore()
 
 
-def plaatje(pad: str, maat: int, dpr: float = 2.0) -> QPixmap:
+def plaatje(pad: str, maat: int, dpr: float = 2.0, kind: str = FILE) -> QPixmap:
     """A folder or paper drawn at maat x maat, for the preview of something that is not a photo. dpr: the screen's
     pixel ratio, so it is drawn sharp there."""
     pm = QPixmap(round(maat * dpr), round(maat * dpr))
@@ -189,10 +193,13 @@ def plaatje(pad: str, maat: int, dpr: float = 2.0) -> QPixmap:
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    if os.path.isdir(pad):
+    if kind == FOLDER:
         teken_map(p, QRectF(maat * 0.1, maat * 0.18, maat * 0.8, maat * 0.63))
     else:
-        teken_papier(p, QRectF(maat * 0.22, maat * 0.08, maat * 0.56, maat * 0.74), Path(pad).suffix.lower().lstrip("."))
+        papier = QRectF(maat * 0.22, maat * 0.08, maat * 0.56, maat * 0.74)
+        teken_papier(p, papier, Path(pad).suffix.lower().lstrip("."))
+        if kind == NOWHERE:
+            paint_broken(p, papier)
     p.end()
     return pm
 
@@ -227,7 +234,8 @@ class RijTekenaar(QStyledItemDelegate):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         r = QRectF(optie.rect).adjusted(2, 1, -2, -1)
         pad = index.data(PAD_ROL) or ""
-        is_map = os.path.isdir(pad) or is_appdata(pad)
+        kind = item_kind(index)
+        is_map = kind == FOLDER
         op_pad = is_map and bool(self.pad_nu) and (self.pad_nu + "/").startswith(pad.rstrip("/") + "/")
         gekozen = bool(optie.state & QStyle.StateFlag.State_Selected) or op_pad
         boven = bool(optie.state & QStyle.StateFlag.State_MouseOver)
@@ -244,7 +252,7 @@ class RijTekenaar(QStyledItemDelegate):
             if system_locked(pad):
                 teken_slot(p, folder)
         else:
-            voorbeeld = self.voorbeelden.pixmap(pad) if Path(pad).suffix.lower() in AFBEELDING else None
+            voorbeeld = self.voorbeelden.pixmap(pad) if kind != NOWHERE and Path(pad).suffix.lower() in AFBEELDING else None
             if voorbeeld is not None and not voorbeeld.isNull():
                 maat = QSizeF(voorbeeld.size()).scaled(icoon.size(), Qt.AspectRatioMode.KeepAspectRatio)
                 doel = QRectF(0, 0, maat.width(), maat.height())
@@ -258,6 +266,8 @@ class RijTekenaar(QStyledItemDelegate):
                 papier = QRectF(0, 0, 14 * z, 18 * z)
                 papier.moveCenter(icoon.center())
                 teken_blaadje(p, papier, Path(pad).suffix.lower().lstrip("."))
+                if kind == NOWHERE:
+                    paint_broken(p, papier)
         naam = self.namen.get(pad) if is_map else None
         naam = naam or toon_naam(index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name, is_map)
         f = QFont(optie.font)
@@ -322,7 +332,7 @@ class Kolommen(QColumnView):
         self.tekenaar.pad_nu = pad
         self._ververs_kolommen()
         if pad and not is_appdata(pad):   # App data is opened as its own level (double-click), not here
-            self.map_gekozen.emit(pad if os.path.isdir(pad) else os.path.dirname(pad))
+            self.map_gekozen.emit(pad if item_kind(index) == FOLDER else os.path.dirname(pad))
 
     def createColumn(self, index: QModelIndex):  # noqa: N802
         # QColumnView::createColumn, with a list that drags with the Files picture (bugos_files_drag).
@@ -467,7 +477,7 @@ class Kolommen(QColumnView):
     def _voorbeeld(self, index: QModelIndex) -> None:
         pad = index.data(PAD_ROL)
         if pad:
-            self.voorbeeld.toon(Path(pad))
+            self.voorbeeld.toon(Path(pad), item_kind(index))
 
 
 def kolom_uitleg() -> tuple[str, str]:

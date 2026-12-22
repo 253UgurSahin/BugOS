@@ -77,7 +77,7 @@ def start_pad(args: list[str]) -> tuple[Path | None, Path | None]:
         pad = Path(os.path.abspath(pad))
         if pad.is_dir():
             return pad, None
-        if pad.exists():
+        if os.path.lexists(pad):   # (a shortcut that leads nowhere too: bugos_files_links)
             return pad.parent, pad
     return None, None
 

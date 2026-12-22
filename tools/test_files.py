@@ -4414,6 +4414,239 @@ _until479(lambda: _says479()["page"] == _two479)
 os.listdir = _listdir479
 klopt(_took479 < 2 and _silent479 == "" and _says479()["page"] == _two479,
       f"B479: a drive that does not answer does not hold up the window ({_took479:.2f} s, {_silent479!r}, {_says479()['page']!r})")
+# B630: Qt leaves a shortcut to something that is gone, and one that points to itself, out of every list without a word. A folder with
+# only such shortcuts said "This folder is empty", and nobody could see or delete them. They are there, with a mark of their own.
+import bugos_files_bewerken as _edit630  # noqa: E402
+import bugos_files_venster as _win630  # noqa: E402
+from bugos_files_drag import drag_pixmap as _drag630  # noqa: E402
+from PySide6.QtCore import QRect  # noqa: E402
+
+_l630 = TMP / "Shortcuts"
+for _sub630 in ("only", "all/Folder", "there", "other"):
+    (_l630 / _sub630).mkdir(parents=True)
+(_l630 / "there" / "a.txt").write_text("a")
+_all630, _links630 = _l630 / "all", {"Holiday.jpg": "../gone/Holiday.jpg", "loop": "loop", "there": "../there"}
+for _name630, _to630 in {"only/Old photos": "../gone/Old photos", "all/to the pipe": "pipe", **{f"all/{k}": v for k, v in _links630.items()}}.items():
+    os.symlink(_to630, _l630 / _name630)
+for _name630 in ("note", "Other.jpg"):
+    (_all630 / _name630).write_text("note")
+os.mkfifo(_all630 / "pipe")
+
+
+def _row630(name: str):
+    return venster.sorteer.mapFromSource(venster.model.index(str(venster.huidig / name)))
+
+
+def _rows630(column: int = 0) -> dict[str, str]:
+    """What the list says in this column, for everything that the window shows."""
+    root = venster.lijst.rootIndex()
+    rows = [venster.sorteer.index(r, 0, root) for r in range(venster.sorteer.rowCount(root))]
+    return {i.data(): i.siblingAtColumn(column).data() for i in rows}
+
+
+def _choose630(*names: str) -> list[str]:
+    view = venster.weergave()
+    view.selectionModel().clear()
+    for name in names:
+        if _row630(name).isValid():
+            view.selectionModel().setCurrentIndex(_row630(name), view.selectionModel().SelectionFlag.Select | view.selectionModel().SelectionFlag.Rows)
+    _settle(5)
+    return [p.name for p in venster.gekozen()]
+
+
+def _open630(folder: Path, rows: int = 1) -> None:
+    venster.ga_naar(folder)
+    _until479(lambda: len(_rows630()) >= rows, 1500)
+    _settle(20)
+
+
+venster.zet_weergave("tegels")
+_open630(_l630 / "only")
+_start630 = b.start_pad([str(_l630 / "only" / "Old photos")])   # (Show in folder, or typed in the Terminal)
+klopt(list(_rows630()) == ["Old photos"] and _says479()["page"] == "" and _says479()["status"] == "1 item"
+      and _start630 == (_l630 / "only", _l630 / "only" / "Old photos"),
+      f"B630: a folder with only a shortcut to something that is gone is not empty ({_rows630()}, {_says479()}, {_start630})")
+_open630(_all630, 6)
+_type630, _size630, _date630 = _rows630(2), _rows630(1), _rows630(3)
+klopt(set(_type630) == {"Folder", "note", "Other.jpg", *_links630}
+      and [(_type630[n], _size630[n], _date630[n]) for n in ("Holiday.jpg", "loop")] == [("Kapotte snelkoppeling", "", "")] * 2
+      and _type630["there"] == "Bestandsmap",
+      f"B630: the list says what they are, and the pipe of a program stays out of it ({_type630}, {_size630}, {_date630})")
+
+
+def _icon630(name: str):
+    """The picture of this row, without its name."""
+    view, index = venster.weergave(), _row630(name)
+    if not index.isValid():
+        return None
+    view = next((k for k in venster.kolommen.kolom_lijsten() if k.rootIndex() == index.parent()), view) if view is venster.kolommen else view
+    r = view.visualRect(index)
+    return view.viewport().grab(QRect(r.left(), r.top(), r.width(), 108) if view is venster.lijst else QRect(r.left(), r.top(), 34, r.height())).toImage()
+
+
+def _marked630(picture) -> tuple[bool, ...]:
+    """Do these two look different from a file with the same ending?"""
+    pictures = [(picture(a), picture(b_)) for a, b_ in (("Holiday.jpg", "Other.jpg"), ("loop", "note"))]
+    return tuple(None not in pair and pair[0] != pair[1] for pair in pictures)
+
+
+_marks630 = {}
+for _view630 in ("tegels", "details", "kolommen"):
+    venster.zet_weergave(_view630)
+    _open630(_all630, 6)
+    _marks630[_view630] = (*_marked630(_icon630), _icon630("there") == _icon630("Folder"))
+venster.zet_weergave("tegels")
+_marks630["drag"] = _marked630(lambda name: _drag630([_row630(name)])[0].toImage() if _row630(name).isValid() else None)
+_tip630 = {n: (_row630(n).data(Qt.ItemDataRole.ToolTipRole), _row630(n).data(Qt.ItemDataRole.AccessibleDescriptionRole)) for n in ("Holiday.jpg", "note", "there")}
+klopt(all(all(v) for v in _marks630.values()) and _tip630 == {"Holiday.jpg": (f"Kapotte snelkoppeling naar {_l630}/gone/Holiday.jpg",) * 2,
+                                                               "note": (None, None), "there": (None, None)},
+      f"B630: a mark of their own in every view, and words with it; a shortcut that works looks like what it points to ({_marks630}, {_tip630})")
+
+# Open: one short message, and no program starts.
+_real630, _started630 = (_win630.start, _win630.QDesktopServices.openUrl), []
+_win630.start = lambda *cmd: (_started630.append(cmd), True)[1]
+_win630.QDesktopServices.openUrl = staticmethod(lambda url: _started630.append(url.toLocalFile()))
+venster.open_with_prompt = lambda pad: (_started630.append(f"Open {pad.name} with"), True)[1]
+_said630 = {}
+for _names630 in (("Holiday.jpg",), ("loop",), ("Holiday.jpg", "loop")):
+    venster.wis_melding()
+    _chosen630 = " + ".join(_choose630(*_names630))
+    venster.openen()
+    _said630[_chosen630] = venster.melding.tekst.text() if not venster.melding.isHidden() else ""
+os.rename(_l630 / "there", _l630 / "gone for now")   # (while the folder is open)
+venster.wis_melding()
+_said630["there"] = (venster.openen(_row630("there")), venster.melding.tekst.text())[1]
+os.rename(_l630 / "gone for now", _l630 / "there")
+_win630.start, _win630.QDesktopServices.openUrl = _real630
+del venster.open_with_prompt
+klopt(_said630 == {"Holiday.jpg": "'Holiday.jpg' verwijst naar iets dat er niet meer is.", "loop": "'loop' verwijst naar zichzelf.",
+                   "Holiday.jpg + loop": "2 snelkoppelingen verwijzen naar iets dat er niet is.",
+                   "there": "'there' verwijst naar iets dat er niet meer is."} and not _started630 and venster.huidig == _all630,
+      f"B630: opening one says what is wrong with it ({_said630}, {_started630}, {venster.huidig})")
+
+# The menu has what works on the shortcut itself. Properties says where it points to, also for a shortcut that works.
+venster.selecteer(_all630 / "loop")
+_menu630 = _teksten(venster.maak_menu(venster.lijst.visualRect(_row630("loop")).center()))
+_asked630, _box630 = {}, _edit630.VraagDialoog
+
+
+class _Box630:
+    def __init__(self, _parent, title, text, *_a):
+        _asked630[title] = text
+        self.nee = _types.SimpleNamespace(hide=lambda: None)
+
+    def exec(self):
+        return 0
+
+
+_edit630.VraagDialoog = _Box630
+for _name630 in _links630:
+    _choose630(_name630)
+    venster.eigenschappen()
+_edit630.VraagDialoog = _box630
+_day630 = time.strftime("%d-%m-%Y")
+klopt(_menu630 == ["Openen", "Knippen", "Kopiëren", "Pad kopiëren", "Verplaatsen naar", "Kopiëren naar", "Naam wijzigen", "Weggooien", "Eigenschappen"]
+      and {k: v.split(_day630)[0] for k, v in _asked630.items()} == {
+          "Holiday.jpg": f"Soort: Kapotte snelkoppeling\nVerwijst naar: {_l630}/gone/Holiday.jpg\nPlek: {_all630}\nGewijzigd: ",
+          "loop": f"Soort: Kapotte snelkoppeling\nVerwijst naar: {_all630}/loop\nPlek: {_all630}\nGewijzigd: ",
+          "there": f"Map met 1 item\nVerwijst naar: {_l630}/there\nPlek: {_all630}\nGewijzigd: "},
+      f"B630: the menu and Properties of such a shortcut ({_menu630}, {_asked630})")
+
+
+def _links_in630(folder: Path) -> dict[str, str]:
+    return {p.name: os.readlink(p) for p in sorted(folder.iterdir()) if p.is_symlink()}
+
+
+# Delete, Undo, Rename, Copy, Cut and Paste are about the shortcut itself: it keeps pointing to where it did.
+_two630, _ask630 = ("Holiday.jpg", "loop"), venster.vraag_tekst
+_did630 = {}
+venster.selecteer(_all630 / "Holiday.jpg")
+_choose630(*_two630)
+venster.weggooien()
+_until479(lambda: "loop" not in _rows630(), 1500)
+_did630["delete"] = (_links_in630(_all630), sorted(_rows630()))
+venster.open_prullenbak()
+_did630["trash"] = sorted(n for n in (venster.bak_model.item(i).text() for i in range(venster.bak_model.rowCount())) if n in _two630)
+_open630(_all630, 4)
+venster.ongedaan()
+_until479(lambda: "loop" in _rows630(), 1500)
+_did630["undo"] = (_links_in630(_all630), sorted(_rows630()))
+_choose630("Holiday.jpg")
+venster.vraag_tekst = lambda *a, **k: "Summer"
+venster.hernoem()
+venster.vraag_tekst = _ask630
+_until479(lambda: "Summer.jpg" in _rows630(), 1500)
+_did630["rename"] = (_links_in630(_all630), sorted(_rows630()))
+_choose630("Summer.jpg", "loop")
+venster.kopieer()
+_open630(_l630 / "other", 0)
+venster.plak()
+_wait_job()
+_until479(lambda: len(_rows630()) == 2, 1500)
+_did630["copy"] = (_links_in630(_l630 / "other"), sorted(_rows630()))
+_choose630("Summer.jpg", "loop")
+venster.knip()
+_open630(_l630 / "only")
+venster.plak()
+_wait_job()
+_until479(lambda: len(_rows630()) == 3, 1500)
+_did630["cut"] = (_links_in630(_l630 / "other"), _links_in630(_l630 / "only"), sorted(_rows630()))
+_now630 = {"Summer.jpg": "../gone/Holiday.jpg", "loop": "loop"}
+_stay630 = {"there": "../there", "to the pipe": "pipe"}
+_shown630 = ["Folder", "Other.jpg", "note", "there"]
+klopt(_did630 == {"delete": (_stay630, _shown630), "trash": list(_two630), "undo": ({**_links630, **_stay630}, sorted([*_shown630, *_two630])),
+                  "rename": ({**_now630, **_stay630}, sorted([*_shown630, *_now630])), "copy": (_now630, sorted(_now630)),
+                  "cut": ({}, {"Old photos": "../gone/Old photos", **_now630}, ["Old photos", *sorted(_now630)])},
+      f"B630: delete, undo, rename, copy and move are about the shortcut itself ({_did630})")
+
+# It is back: Refresh shows that. So it does for a file that another program made longer. And Search and Show hidden files know them too.
+os.symlink("nothing", _all630 / ".secret")
+_open630(_all630, 6)
+with open(_all630 / "note", "a") as _file630:
+    _file630.write(" and more")
+os.rename(_l630 / "there", _l630 / "away")   # (nothing changes in the folder itself)
+_settle(20)
+venster.ververs()
+_until479(lambda: _rows630(2).get("there") != "Bestandsmap" and _rows630(1).get("note") == "13 bytes", 1500)
+_fresh630 = [(_rows630(2).get("there"), _rows630(1).get("note"))]
+os.rename(_l630 / "away", _l630 / "there")
+venster.ververs()
+_until479(lambda: _rows630(2).get("there") == "Bestandsmap", 1500)
+_fresh630.append((_rows630(2).get("there"), ".secret" in _rows630()))
+venster.wissel_verborgen()
+_until479(lambda: ".secret" in _rows630(), 1500)
+_fresh630.append((".secret" in _rows630(), "pipe" in _rows630()))
+venster.wissel_verborgen()
+_until479(lambda: ".secret" not in _rows630(), 1500)
+venster.zoek.setText("summer")
+_settle(20)
+_fresh630.append(list(_rows630()))
+venster.zoek.clear()
+_settle(20)
+_fresh630.append(sorted(_rows630()))
+klopt(_fresh630 == [("Kapotte snelkoppeling", "13 bytes"), ("Bestandsmap", False), (True, False), ["Summer.jpg"], sorted([*_shown630, *_now630])],
+      f"B630: Refresh reads the folder again; search and hidden files work with them ({_fresh630})")
+
+# One shortcut never takes the place of another, and a shortcut to a folder can go into that folder.
+import bugos_files_acties as _do630  # noqa: E402
+
+_t630 = _do630.prullenbak() / "files"
+_t630.mkdir(parents=True, exist_ok=True)
+os.symlink("mine", _t630 / "Rest.jpg")   # (a program can leave something there without its .trashinfo)
+os.symlink("../gone/x", _l630 / "other" / "Rest.jpg")
+_put630 = _do630.naar_prullenbak(_l630 / "other" / "Rest.jpg")
+_kept630 = [(_put630[0].name, os.readlink(_put630[0]), os.readlink(_t630 / "Rest.jpg"))]
+for _name630 in ("A", "a"):
+    os.symlink("../all/note", _l630 / "other" / _name630)
+_kept630.append(_do630.give_new_name(_l630 / "other" / "A", lambda *a, **k: "a"))
+_kept630.append(_links_in630(_l630 / "other"))
+try:
+    _kept630.append(os.readlink(_do630.kopieer_een(_all630 / "there", _l630 / "there", False)))
+except ValueError as _error630:
+    _kept630.append(str(_error630))
+klopt(_kept630 == [("Rest (2).jpg", "../gone/x", "mine"), (None, "Er staat al iets met de naam 'a'."), {"A": "../all/note", "a": "../all/note"}, "../there"],
+      f"B630: no shortcut takes the place of another one ({_kept630})")
+
 # Another job waits, and the window that you close in the middle of it goes away when all names are done.
 for _i479 in range(300):
     (_old_photos / _bytes479(b"foto \xe9 %d.txt" % _i479)[0]).write_text("x")

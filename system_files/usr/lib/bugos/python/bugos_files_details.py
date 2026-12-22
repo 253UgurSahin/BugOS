@@ -9,14 +9,13 @@ weergave() in bugos_files_venster. The Sorteerder gives the texts of the other c
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from bugos_files_plekken import AFBEELDING, PAD_ROL, plek_namen, toon_naam
-from bugos_files_appdata import is_appdata
 from bugos_files_kolommen import teken_blaadje
 from bugos_files_drive import system_locked
-from bugos_files_tegels import Voorbeelden, is_drop_target, paint_drop_target, teken_map, teken_slot
+from bugos_files_links import FOLDER, NOWHERE, item_kind
+from bugos_files_tegels import Voorbeelden, is_drop_target, paint_broken, paint_drop_target, teken_map, teken_slot
 from bugos_ui import K, px, schaal_css, t
 from PySide6.QtCore import QModelIndex, QRectF, QSize, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath
@@ -91,7 +90,8 @@ class DetailTekenaar(QStyledItemDelegate):
         fm = QFontMetrics(f)
         pad = index.data(PAD_ROL) or ""
         if index.column() == NAAM:
-            is_map = os.path.isdir(pad) or is_appdata(pad)
+            kind = item_kind(index)
+            is_map = kind == FOLDER
             z = self.zoom
             im = self.icoon_maat()
             icoon = QRectF(cel.left() + 12, cel.center().y() - im.height() / 2, im.width(), im.height())
@@ -103,8 +103,8 @@ class DetailTekenaar(QStyledItemDelegate):
             else:
                 # Photos always; zoomed in, also the first page of a PDF or a frame of a video, like Windows.
                 ext = Path(pad).suffix.lower()
-                voorbeeld = self.voorbeelden.pixmap(pad) if ext in AFBEELDING or \
-                    (z >= 1.5 and self.voorbeelden.heeft_voorbeeld(pad)) else None
+                voorbeeld = self.voorbeelden.pixmap(pad) if kind != NOWHERE and \
+                    (ext in AFBEELDING or (z >= 1.5 and self.voorbeelden.heeft_voorbeeld(pad))) else None
                 if voorbeeld is not None and not voorbeeld.isNull():
                     maat = QSizeF(voorbeeld.size()).scaled(im, Qt.AspectRatioMode.KeepAspectRatio)
                     doel = QRectF(0, 0, maat.width(), maat.height())
@@ -118,6 +118,8 @@ class DetailTekenaar(QStyledItemDelegate):
                     papier = QRectF(0, 0, 14 * z, 18 * z)
                     papier.moveCenter(icoon.center())
                     teken_blaadje(p, papier, ext.lstrip("."))
+                    if kind == NOWHERE:
+                        paint_broken(p, papier)
             naam = self.namen.get(pad) if is_map else None
             naam = naam or toon_naam(index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name, is_map)
             tekst_r = QRectF(icoon.right() + 10, cel.top(), cel.right() - icoon.right() - 18, cel.height())

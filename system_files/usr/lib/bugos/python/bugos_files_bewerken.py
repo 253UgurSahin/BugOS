@@ -28,6 +28,7 @@ from bugos_files_acties import (  # noqa: I001
 from bugos_files_move import progress_text
 from bugos_files_drive import drive_title, is_drive_level
 from bugos_files_appdata import is_appdata
+from bugos_files_links import FOLDER, broken_name, item_kind, target_of, why_nowhere
 from PySide6.QtCore import QEvent, QMimeData, QMimeDatabase, QModelIndex, QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication, QMenu
@@ -231,9 +232,11 @@ class Bewerken:
                 actie("herhaal", t("Vernieuwen", "Refresh"), self.ververs).setShortcut(QKeySequence("F5"))
         elif gekozen:
             actie("openen", t("Openen", "Open"), self.openen)
-            if len(gekozen) == 1 and gekozen[0].is_dir():
-                self.terminal_actie(actie, gekozen[0])
-            if len(gekozen) == 1 and gekozen[0].is_file():
+            there = [p for p in gekozen if not why_nowhere(p)]   # (nothing to open with, compress or share in the others)
+            one = there[0] if len(gekozen) == len(there) == 1 else None
+            if one and one.is_dir():
+                self.terminal_actie(actie, one)
+            if one and one.is_file():
                 # Openen met: de apps die dit soort bestand kunnen openen (uit hun .desktop-bestand).
                 apps = openen_met_apps(gekozen[0])
                 sub = m.addMenu(lijn_icoon("apps", "tekst", 18, gekozen=None), t("Openen met", "Open with"))
@@ -262,15 +265,16 @@ class Bewerken:
                           lambda p=gekozen[0]: start("bugos-quarantaine", "--venster", str(p)))
             # Zoals de Verkenner van Windows: 'Alles uitpakken' op een zip, en alles samen 'Inpakken als zip'
             # (bugos-uitpakken doet het werk en laat daarna de nieuwe map of zip zien).
-            archieven = [p for p in gekozen if p.is_file() and is_archief(p)]
+            archieven = [p for p in there if p.is_file() and is_archief(p)]
             if archieven:
                 actie("map_open", t("Alles uitpakken", "Extract all"),
                       lambda a=archieven: start("bugos-uitpakken", "--uitpakken", *map(str, a)))
-            actie("doos", t("Inpakken als zip", "Compress to zip"),
-                  lambda g=list(gekozen): start("bugos-uitpakken", "--inpakken", *map(str, g)))
-            # Another format (7z, tar.gz, tar.xz) or a zip with a password: Archives asks first.
-            actie("doos", t("Inpakken als…", "Compress as…"),
-                  lambda g=list(gekozen): start("bugos-uitpakken", "--inpakken-als", *map(str, g)))
+            if there:
+                actie("doos", t("Inpakken als zip", "Compress to zip"),
+                      lambda g=list(gekozen): start("bugos-uitpakken", "--inpakken", *map(str, g)))
+                # Another format (7z, tar.gz, tar.xz) or a zip with a password: Archives asks first.
+                actie("doos", t("Inpakken als…", "Compress as…"),
+                      lambda g=list(gekozen): start("bugos-uitpakken", "--inpakken-als", *map(str, g)))
             if share_possible(gekozen):   # like Windows' Share: to a phone or computer nearby (bugos-nearby-share)
                 actie("delen", t("Delen", "Share"),
                       lambda g=list(gekozen): start("bugos-nearby-share", *map(str, g)))
@@ -280,10 +284,10 @@ class Bewerken:
             actie("kopieer", t("Pad kopiëren", "Copy as path"), lambda g=list(gekozen): self.kopieer_pad(g))
             self.move_copy_menus(m, gekozen)   # Move to ▸ / Copy to ▸, like Windows (bugos_files_move)
             actie("potlood", t("Naam wijzigen", "Rename"), self.hernoem, len(gekozen) == 1)
-            if len(gekozen) == 1 and self.kan_vast(gekozen[0]):
-                self.snel_actie(actie, gekozen[0])
-            if len(gekozen) == 1:
-                self.start_pin_actions(actie, gekozen[0])
+            if one and self.kan_vast(one):
+                self.snel_actie(actie, one)
+            if one:
+                self.start_pin_actions(actie, one)
             m.addSeparator()
             # Hetzelfde woord als de knop in de balk onderin (D-15). 'Weggooien' klopt ook op een USB-stick, waar
             # het niet naar de prullenbak gaat (dan vraagt BugOS het eerst).
@@ -429,12 +433,16 @@ class Bewerken:
         if len(paden) != 1:
             return
         pad = paden[0]
-        regels = [t(f"Plek: {pad.parent}", f"Location: {pad.parent}")]
+        target, broken = target_of(pad), bool(why_nowhere(pad))
+        regels = [t("Verwijst naar: {target}", "Points to: {target}").format(target=target)] if target else []
+        regels.append(t(f"Plek: {pad.parent}", f"Location: {pad.parent}"))
         try:
-            st = pad.stat()
+            st = pad.lstat() if broken else pad.stat()
         except OSError:
             st = None
-        if pad.is_dir():
+        if broken:
+            regels.insert(0, t("Soort: {kind}", "Type: {kind}").format(kind=broken_name()))
+        elif pad.is_dir():
             try:
                 n = sum(1 for _ in os.scandir(pad))
                 regels.insert(0, t("Map met 1 item", "Folder with 1 item") if n == 1 else
@@ -546,7 +554,7 @@ class Bewerken:
         klus = self.klus
         # Met een knop 'Stoppen': wat al klaar is blijft, wat half was wordt weggehaald (U104).
         # Alleen over 'de stick' praten als er een stick bij is (U121): tussen twee interne schijven gewoon 'opslaan'.
-        met_stick = op_losse_schijf(doelmap) or any(op_losse_schijf(b) for b in bronnen)
+        met_stick = op_losse_schijf(doelmap) or any(op_losse_schijf(b.parent) for b in bronnen)   # (not where a shortcut points to)
         def stoppen() -> None:
             # Het bestand dat bezig is, moet nog even worden afgemaakt of weggehaald: zeg dat, anders trek je de stick eruit (U116).
             klus.stop()
@@ -596,7 +604,7 @@ class Bewerken:
         if view is not None:
             index = view.indexAt(e.position().toPoint())
             pad = Path(index.data(PAD_ROL)) if index.isValid() and index.data(PAD_ROL) else None
-            if pad and pad.is_dir() and pad not in bronnen:
+            if pad and item_kind(index) == FOLDER and pad not in bronnen:
                 doelmap = tile = pad
 
         def highlight(on: bool) -> None:

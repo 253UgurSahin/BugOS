@@ -14,7 +14,8 @@ from __future__ import annotations
 import os
 
 from bugos_files_plekken import PAD_ROL
-from bugos_files_tegels import teken_map, teken_papier
+from bugos_files_links import FOLDER, NOWHERE, item_kind
+from bugos_files_tegels import paint_broken, teken_map, teken_papier
 from bugos_ui import K
 from PySide6.QtCore import QPoint, QRectF, Qt
 from PySide6.QtGui import QColor, QDrag, QFont, QPainter, QPixmap
@@ -47,10 +48,13 @@ def badge_text(count: int) -> str:
 
 def _paint_item(p: QPainter, r: QRectF, index) -> None:
     pad = index.data(PAD_ROL) or ""
-    if pad and os.path.isdir(pad):
+    kind = item_kind(index)
+    if kind == FOLDER:
         teken_map(p, r)
     else:
         teken_papier(p, r, os.path.splitext(pad)[1].lower().lstrip("."))
+        if kind == NOWHERE:
+            paint_broken(p, r)
 
 
 def drag_pixmap(rows: list, dpr: float = 1.0) -> tuple[QPixmap, QPoint]:

@@ -233,7 +233,7 @@ def naar_prullenbak(pad: Path) -> tuple[Path, Path]:
     bak = prullenbak()
     (bak / "files").mkdir(parents=True, exist_ok=True)
     (bak / "info").mkdir(parents=True, exist_ok=True)
-    stam, ext = split_ending(pad.name) if pad.is_file() else (pad.name, "")
+    stam, ext = (pad.name, "") if is_real_dir(pad) else split_ending(pad.name)
     naam, i = _prullenbak_naam(stam, ext, ""), 2
     while True:
         info = bak / "info" / f"{naam}.trashinfo"
@@ -243,7 +243,7 @@ def naar_prullenbak(pad: Path) -> tuple[Path, Path]:
             naam = _prullenbak_naam(stam, ext, f" ({i})")
             i += 1
             continue
-        if (bak / "files" / naam).exists():
+        if os.path.lexists(bak / "files" / naam):
             os.close(fd)
             info.unlink(missing_ok=True)
             naam = _prullenbak_naam(stam, ext, f" ({i})")
@@ -492,12 +492,9 @@ def give_new_name(oud: Path, ask) -> tuple[Path | None, str]:
             return None, ""
     doel = oud.with_name(nieuw)
     # Op een USB-stick (FAT/exFAT) zijn Foto.JPG en Foto.jpg hetzelfde bestand: dan is het
-    # alleen andere hoofdletters, en dat mag gewoon.
-    try:
-        alleen_hoofdletters = nieuw.lower() == oud.name.lower() and doel.exists() and oud.samefile(doel)
-    except OSError:
-        alleen_hoofdletters = False
-    if (doel.exists() or doel.is_symlink()) and not alleen_hoofdletters:  # ook een kapotte snelkoppeling niet overschrijven
+    # alleen andere hoofdletters, en dat mag gewoon. (Two shortcuts to one file are not the same: same_item.)
+    alleen_hoofdletters = nieuw.lower() == oud.name.lower() and same_item(oud, doel)
+    if os.path.lexists(doel) and not alleen_hoofdletters:
         return None, t(f"Er staat al iets met de naam '{nieuw}'.", f"Something named '{nieuw}' already exists.")
     try:
         oud.rename(doel)
@@ -781,7 +778,7 @@ def kopieer_een(bron: Path, doelmap: Path, verplaats: bool, achter: list | None 
     name: the name it gets in 'doelmap' (default its own name), for Undo (back under its old name) and Replace."""
     achter = [] if achter is None else achter
     name = name or bron.name
-    if bron.is_dir() and zit_in(doelmap, bron):
+    if is_real_dir(bron) and zit_in(doelmap, bron):   # (a shortcut to a folder can go into that folder)
         raise ValueError(t(f"'{bron.name}' kan niet in zichzelf.", f"'{bron.name}' cannot go inside itself."))
     if verplaats and bron.parent.resolve() == doelmap.resolve() and name == bron.name:
         return bron  # staat er al
