@@ -1643,15 +1643,19 @@ klopt([(x["index"], x["short"], x["name"], x["label"]) for x in _layouts]
       f"keyboard layout: names with an apostrophe are kept, each with KWin's own number; the label is the display "
       f"name or the short code ({[(x['index'], x['name'], x['label']) for x in _layouts]})")
 
-# The quick menu asks its programs at the same time: with each taking 0.4 s, the whole is far below the sum.
+# The quick menu asks its programs at the same time: with each taking 0.4 s, the whole is far below the sum. They write
+# down how long they really took, so that a busy machine (everything slower) does not look like one after the other.
 for _naam in ("nmcli", "wpctl", "kreadconfig6", "busctl"):
-    (NEP / _naam).write_text("#!/usr/bin/bash\nsleep 0.4\n")
+    (NEP / _naam).write_text("#!/usr/bin/bash\nLC_ALL=C; b=$EPOCHREALTIME; sleep 0.4\n"
+                             f'echo "$b $EPOCHREALTIME" >> "{TMP}/took"\n')
     (NEP / _naam).chmod(0o755)
 (TMP / "sys" / "class" / "bluetooth" / "hci0").mkdir(parents=True, exist_ok=True)
 _begin = __import__("time").monotonic()
 draai("--snel")
 _duur = __import__("time").monotonic() - _begin
-klopt(_duur < 1.6, f"quick menu: its programs run at the same time ({_duur:.2f} s; one after the other it was over 3 s)")
+_sum = sum(float(e) - float(b) for b, e in map(str.split, (TMP / "took").read_text().splitlines()))
+klopt(_duur < _sum / 2,
+      f"quick menu: its programs run at the same time ({_duur:.2f} s, together they took {_sum:.1f} s)")
 
 # A program that does not answer in time (a busy computer) says nothing about the network or the sound: the taskbar
 # showed "no internet" and lost its sound icon. Those keys are named in 'late', so the shell keeps what it showed.
