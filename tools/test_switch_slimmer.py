@@ -306,9 +306,14 @@ WORK = THUIS / "Work"
 put_files(CLASH / "Extra" / "Work", THEIRS, 1_700_000_000)
 (CLASH / "bugos-switch.json").write_text(json.dumps({"versie": 2, "extra": [{"naam": "Work", "map": "Extra/Work"}]}))
 put_files(WORK, MINE, 1_600_000_000)
+for _p in CLASH.rglob("*"):
+    _p.chmod(0o755)   # as every file on a stick from Windows looks (exFAT, NTFS)
 _went = run_steps(CLASH)
 klopt(all_files(WORK) == BOTH and _went[-1:] == ["goed"],
       f"B068: a file whose name is taken stays beside the other one as '(2)' ({_went}, {sorted(all_files(WORK))})")
+_second = {p.name: oct(p.stat().st_mode & 0o777) for p in WORK.rglob("*(2)*") if p.is_file()}
+klopt(_second and all(not int(m, 8) & 0o111 for m in _second.values()),
+      f"B068: and it is not marked as a program ({_second})")
 _undo = {a["pad"] for a in lb.ACTIEF.data["acties"] if a["soort"] == "bestand"}
 klopt({str(WORK / n) for n in set(BOTH) - set(MINE)} == {p for p in _undo if p.startswith(str(WORK))},
       "B068: undo knows exactly the files that came from the stick")

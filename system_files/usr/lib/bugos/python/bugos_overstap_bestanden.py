@@ -158,6 +158,8 @@ def keep_both(source: Path, target: Path, put, handled=lambda: None) -> int:
                         left += 1
                     else:
                         put(">f", new)
+                        # Windows does not say which files are programs: on exFAT every file looks like one.
+                        new.chmod(new.stat().st_mode & ~0o111)
                 handled()
             except OSError as e:
                 if e.errno in (errno.ENOSPC, errno.EDQUOT):
