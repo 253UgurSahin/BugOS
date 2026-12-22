@@ -102,9 +102,16 @@ def shipped(z):
     return {"target": r.get("target", "default"), "services": [s.get("name") for s in r.findall("service")],
             "ports": [p.get("port") + "/" + p.get("protocol") for p in r.findall("port")], "interfaces": []}
 if args == ["--state"]:
+    if st.get("standard_account") and st["running"]:   # a D-Bus property: firewalld's polkit wants an administrator
+        with open(os.environ["FAKE_CALLS"], "a") as f:
+            f.write("PASSWORD QUESTION\n")
+        print("Authorization failed.", file=sys.stderr); sys.exit(253)
     print("running" if st["running"] else "not running")
     sys.exit(0 if st["running"] else 252)
 if not st["running"] and "--permanent" not in args:
+    if st.get("slow_when_off"):   # the real one waits ten seconds for a firewalld that is off
+        with open(os.environ["FAKE_CALLS"], "a") as f:
+            f.write("TEN SECONDS\n")
     print("FirewallD is not running", file=sys.stderr); sys.exit(252)
 perm = "--permanent" in args
 args = [a for a in args if a != "--permanent"]
@@ -201,12 +208,15 @@ elif name == "pkexec":
             sys.exit(127)
         print(json.dumps(st["listeners"]))
     sys.exit(code)
+elif name == "busctl":
+    if args[-3:] == ["NameHasOwner", "s", "org.fedoraproject.FirewallD1"]:
+        print("b", "true" if st["running"] else "false")
 elif name == "journalctl":
     for stamp, msg in st.get("journal", []):
         print(json.dumps({"__REALTIME_TIMESTAMP": str(stamp * 1000000), "MESSAGE": msg}))
 '''
 (BIN / "firewall-cmd").write_text(FAKE_FIREWALL_CMD)
-for tool in ("ss", "nmcli", "systemctl", "pkexec", "journalctl"):
+for tool in ("ss", "nmcli", "systemctl", "pkexec", "journalctl", "busctl"):
     (BIN / tool).write_text(FAKE_TOOL)
 for p in BIN.iterdir():
     p.chmod(0o755)
@@ -329,6 +339,17 @@ check(set(st.zones) == {"FedoraWorkstation", "public"} and st.zones["public"].ru
       "only the zones the connections use are read (not trusted)")
 _journal = LOG.read_text() if LOG.exists() else ""
 check("Error" not in _journal, "status: nothing went wrong in the journal")
+# B305: every account may ask firewalld for its zones, but not for its --state: a standard account got a question for
+# an administrator's password, and "Off" while the firewall was on.
+set_state(base_state(standard_account=True))
+kid = fw.status()
+check(kid.on and set(kid.zones) == set(st.zones) and kid.default_zone == st.default_zone
+      and "PASSWORD QUESTION" not in calls(),
+      f"B305: a standard account sees that the firewall is on, without a password question ({kid.state}, {calls()[:3]})")
+set_state(base_state(running=False, slow_when_off=True))
+check(fw.status().state == "stopped" and "TEN SECONDS" not in calls(),
+      "B305: a firewall that is off is known at once (firewall-cmd waits ten seconds for it)")
+set_state(base_state())
 
 # -------------------------------------------------------------------------------------------- 4. reachability
 lst = {(x.proto, x.port): x for x in st.listeners}

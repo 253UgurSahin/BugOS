@@ -431,8 +431,8 @@ def firewall() -> bool | None:
         return _c._VB.setdefault("firewall", True)
     if not shutil.which("firewall-cmd"):
         return None
-    code, uit = _c.draai("firewall-cmd", "--state", timeout=10)
-    return code == 0 and uit.strip() == "running"
+    import bugos_firewall
+    return bugos_firewall.running(_c.draai)
 
 
 def zet_firewall(aan: bool) -> bool:
@@ -442,8 +442,9 @@ def zet_firewall(aan: bool) -> bool:
         return True
     actie = ["enable", "--now"] if aan else ["disable", "--now"]
     code = _c.draai("pkexec", "systemctl", *actie, "firewalld.service", timeout=120)[0]
+    if code == 0 and aan:
+        _c.draai("firewall-cmd", "--get-default-zone", timeout=20)   # waits until firewalld has started
     return code == 0 and firewall() is aan
-
 
 
 # ===================================================== privacy and security ===

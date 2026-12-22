@@ -2,11 +2,12 @@
 uses, what that zone allows in (default or added), which apps listen for connections and whether the firewall lets the
 network reach them.
 
-Reads go through firewall-cmd (firewalld's polkit lets every user read its state and configuration), nmcli and ss,
-all with LC_ALL=C.UTF-8. /etc/firewalld/zones is root-only (0750), so "default" means "in the shipped zone file"
-(/usr/lib/firewalld/zones/<zone>.xml) and everything else the zone allows at runtime is "added". Changes go through
-/usr/libexec/bugos-firewall-root (polkit org.bugos.firewall.*); the read-only `listeners` action names the process and
-systemd unit behind every listening socket, which a normal user cannot see for other users' processes.
+Reads go through firewall-cmd (firewalld's polkit lets every user ask for its zones and services, but not for its
+--state: see running()), nmcli and ss, all with LC_ALL=C.UTF-8. /etc/firewalld/zones is root-only (0750), so "default"
+means "in the shipped zone file" (/usr/lib/firewalld/zones/<zone>.xml) and everything else the zone allows at runtime
+is "added". Changes go through /usr/libexec/bugos-firewall-root (polkit org.bugos.firewall.*); the read-only
+`listeners` action names the process and systemd unit behind every listening socket, which a normal user cannot see for
+other users' processes.
 
 Every step is one line in the journal (journalctl -t bugos-firewall); raw firewall-cmd output goes there at debug
 priority, never on screen. Pure Python without Qt: the root helper imports it for its checks.
@@ -354,6 +355,20 @@ def unit_of(pid: int, proc: Path = Path("/proc")) -> str:
 
 # ------------------------------------------------------------------------------------------------ reading ---
 
+# The bus says who is there: every account may ask that, and the answer comes at once. `firewall-cmd --state` reads a
+# D-Bus property of firewalld, for which its polkit wants an administrator's password (FirewallD1.config), and every
+# firewall-cmd waits ten seconds for a firewalld that is off.
+RUNNING = ("busctl", "--system", "--timeout=5", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
+           "org.freedesktop.DBus", "NameHasOwner", "s", "org.fedoraproject.FirewallD1")
+
+
+def running(ask=run) -> bool:
+    """Is firewalld there? It takes its name when its rules are in place. ask: run() or another way to start a
+    program that gives (exit code, output, ...)."""
+    code, out = ask(*RUNNING, timeout=10)[:2]
+    return code == 0 and out.split() == ["b", "true"]
+
+
 def state() -> str:
     """'missing' (firewalld not installed), 'stopped' or 'running'."""
     if SAMPLE:
@@ -361,8 +376,7 @@ def state() -> str:
         return "running" if _c._VB.setdefault("firewall", True) else "stopped"
     if not shutil.which("firewall-cmd"):
         return "missing"
-    code, out, _err = run("firewall-cmd", "--state", timeout=10)
-    return "running" if code == 0 and out.strip() == "running" else "stopped"
+    return "running" if running() else "stopped"
 
 
 def listeners() -> list[Listener]:

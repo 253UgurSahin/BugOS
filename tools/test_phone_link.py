@@ -679,22 +679,27 @@ else:
 print("== is the network blocked (Settings' line under Phone Link)")
 FW = TMP / "fw"
 tool("firewall-cmd", 'case "$*" in\n'
-     '  --state) echo running ;;\n'
+     '  --state) echo "Authorization failed." >&2; exit 253 ;;\n'   # a standard account (B305)
      '  --get-default-zone) echo public ;;\n'
      '  --get-active-zones) printf "public\\n  interfaces: wlp2s0\\n" ;;\n'
      f'  --info-zone=public) printf "public\\n  target: default\\n  services: $(cat {FW})\\n  ports: \\n" ;;\n'
      '  *) exit 2 ;;\nesac\n')
 tool("nmcli", 'echo "Cafe:802-11-wireless:wlp2s0"\n')
+FW_ON = TMP / "fw.on"
+FW_ON.write_text("true")
+tool("busctl", f'case "$*" in *"NameHasOwner s org.fedoraproject.FirewallD1") echo "b $(cat {FW_ON})" ;; *) exit 1 ;; esac\n')
 os.environ["BUGOS_FIREWALLD_LIB"] = str(ROOT / "system_files/usr/lib/firewalld")
 import bugos_firewall as fw  # noqa: E402
 
 fw.FIREWALLD_LIB = ROOT / "system_files/usr/lib/firewalld"
 FW.write_text("dhcpv6-client")
-check(pl.firewall_blocks(), "firewall: a public zone without the rule blocks KDE Connect")
+check(pl.firewall_blocks(), "firewall: a public zone without the rule blocks KDE Connect (B305: also for a standard account)")
 FW.write_text("dhcpv6-client bugos-phone-link")
 check(not pl.firewall_blocks(), "firewall: with the Phone Link rule the network can reach it")
 tool("firewall-cmd", "exit 252\n")
+FW_ON.write_text("false")
 check(not pl.firewall_blocks(), "firewall: stopped, nothing blocks")
+(BIN / "busctl").unlink()
 
 # ============================================================================== 4. pages, picker, Files ======
 print("== the pages, the picker and Files' Share item (sample mode)")

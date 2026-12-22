@@ -60,10 +60,16 @@ def nep_schrijf(bestand, groepen, sleutel, waarde):
 
 def nep_draai(*cmd, **_kw):
     OPDRACHTEN.append(cmd)
-    if cmd[:2] == ("firewall-cmd", "--state"):
-        return (0, "running\n") if KDE.get(("fw", "", "")) == "aan" else (252, "not running\n")
+    if cmd[:2] == ("firewall-cmd", "--state"):   # a standard account: firewalld's polkit wants an administrator
+        return 253, ""
+    if cmd[0] == "firewall-cmd":   # waits for a firewalld that is starting
+        if KDE.get(("fw", "", "")) == "starting":
+            KDE[("fw", "", "")] = "aan"
+        return (0, "FedoraWorkstation\n") if KDE.get(("fw", "", "")) == "aan" else (252, "")
+    if cmd[0] == "busctl" and cmd[-1] == "org.fedoraproject.FirewallD1":
+        return 0, "b true\n" if KDE.get(("fw", "", "")) == "aan" else "b false\n"
     if cmd[:1] == ("pkexec",):
-        KDE[("fw", "", "")] = "aan" if "enable" in cmd else "uit"
+        KDE[("fw", "", "")] = "starting" if "enable" in cmd else "uit"
         return 0, ""
     return 0, ""
 
@@ -212,7 +218,8 @@ shutil.which = lambda p: None if p == "firewall-cmd" else _which(p)
 klopt(bm.firewall() is None, "geen firewalld: dan ook geen schakelaar")
 shutil.which = lambda p: "/usr/bin/" + p
 KDE[("fw", "", "")] = "aan"
-klopt(bm.firewall() is True, "firewall aan (firewall-cmd --state: running)")
+klopt(bm.firewall() is True and ("firewall-cmd", "--state") not in OPDRACHTEN,
+      "B305: the firewall is on, asked without the question for which a standard account needs an administrator")
 OPDRACHTEN.clear()
 klopt(bm.zet_firewall(False) and OPDRACHTEN[0][:4] == ("pkexec", "systemctl", "disable", "--now")
       and bm.firewall() is False, "firewall uit: als beheerder via pkexec, en daarna echt uit")
