@@ -255,6 +255,19 @@ for _n, _w in (("CMB0", {"type": "Battery", "capacity": "55", "status": "Dischar
     (TMP / "sys" / "class" / "power_supply" / _n).mkdir(parents=True)
     for _k, _v in _w.items():
         (TMP / "sys" / "class" / "power_supply" / _n / _k).write_text(_v + "\n")
+# B265: a battery that holds a little more than its own 'full' is 100 %, not 104 %; two together too.
+_supply = TMP / "sys" / "class" / "power_supply"
+(_supply / "CMB0" / "capacity").write_text("104\n")
+_one = json.loads(draai("--tray"))["batterij"]
+(_supply / "CMB1").mkdir()
+for _n, _now, _full in (("CMB0", 52, 50), ("CMB1", 26, 20)):
+    for _k, _v in (("type", "Battery"), ("capacity", 100), ("status", "Full"), ("energy_now", _now), ("energy_full", _full)):
+        (_supply / _n / _k).write_text(f"{_v}\n")
+_two = json.loads(draai("--tray"))["batterij"]
+klopt((_one, _two) == (100, 100), f"B265: a battery above its own 'full': 100% on the taskbar ({_one}, {_two})")
+_sh.rmtree(_supply / "CMB1")
+for _k, _v in (("capacity", "55"), ("status", "Discharging")):
+    (_supply / "CMB0" / _k).write_text(_v + "\n")
 # U347: zonder geluid (geen standaard-luidspreker) is ook 'Geluid uit' grijs.
 nep("wpctl", "")
 _s = json.loads(draai("--snel"))

@@ -1199,7 +1199,8 @@ def batterij() -> tuple[int | None, bool]:
         procent = round(100 * sum(g[2] for g in gevonden) / sum(g[3] for g in gevonden))
     else:
         procent = round(sum(g[0] for g in gevonden) / len(gevonden))
-    return procent, any(g[1] == "Charging" for g in gevonden)
+    # A battery can hold a little more than its own 'full', and the kernel then gives more than 100.
+    return min(procent, 100), any(g[1] == "Charging" for g in gevonden)
 
 
 def wifi_netwerk() -> str:

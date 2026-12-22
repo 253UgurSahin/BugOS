@@ -304,6 +304,41 @@ else:
     os.environ["BUGOS_SYS"] = _oud_sys
 klopt(_pr == "AC", f"U243: lader erin (accu 'Unknown'): de tijden van de lader ({_pr})")
 
+# B265: the Battery line says the same as the times: with the charger in it is never 'on battery'. And a battery that holds a
+# little more than its own 'full' (the kernel does not stop at 100) is 100 %, alone and together with a second one.
+_supply = _sys235 / "class" / "power_supply"
+os.environ["BUGOS_SYS"] = str(_sys235)
+for _what, _charger, _batteries, _expected in (
+        ("'Unknown', charger in", 1, [("Unknown", 80, 40, 50)], (80, "plugged in")),
+        ("'Unknown', charger out", 0, [("Unknown", 80, 40, 50)], (80, "on battery")),
+        ("'Unknown', no charger known", None, [("Unknown", 80, 40, 50)], (80, "on battery")),
+        ("a charger that is too weak", 1, [("Discharging", 60, 30, 50)], (60, "plugged in")),
+        ("on battery", 0, [("Discharging", 60, 30, 50)], (60, "on battery")),
+        ("charging", 1, [("Charging", 60, 30, 50)], (60, "charging")),
+        ("full, a little above 'full'", 1, [("Full", 104, 52, 50)], (100, "full")),
+        ("at the limit, no charger known", None, [("Not charging", 80, 40, 50)], (80, "plugged in")),
+        ("two batteries above 'full'", 1, [("Full", 100, 52, 50), ("Not charging", 100, 26, 20)], (100, "plugged in")),
+        ("two batteries, one empties, charger in", 1, [("Not charging", 90, 18, 20), ("Discharging", 50, 10, 20)], (70, "plugged in")),
+        ("two batteries, one empties, charger out", 0, [("Not charging", 90, 18, 20), ("Discharging", 50, 10, 20)], (70, "on battery"))):
+    shutil.rmtree(_supply)
+    for _i, (_status, _capacity, _now, _full) in enumerate(_batteries):
+        (_supply / f"BAT{_i}").mkdir(parents=True)
+        for _k, _v in (("type", "Battery"), ("status", _status), ("capacity", _capacity), ("energy_now", _now), ("energy_full", _full)):
+            (_supply / f"BAT{_i}" / _k).write_text(f"{_v}\n")
+    if _charger is not None:
+        (_supply / "AC").mkdir()
+        (_supply / "AC" / "type").write_text("Mains\n")
+        (_supply / "AC" / "online").write_text(f"{_charger}\n")
+    _b = vang(bi.batterij)[1]
+    _state = "charging" if _b.laadt else "full" if _b.vol else "plugged in" if _b.aan_lader else "on battery"
+    _times = vang(bi.tijden_profiel)[1]
+    klopt((_b.procent, _state) == _expected and (_state != "on battery" or _charger is None or _times == "Battery"),
+          f"B265: {_what}: {_expected[0]}% · {_expected[1]} ({_b.procent}% · {_state}, times of {_times})")
+if _oud_sys is None:
+    os.environ.pop("BUGOS_SYS", None)
+else:
+    os.environ["BUGOS_SYS"] = _oud_sys
+
 
 # U061: Instellingen vraagt BlueZ niets op een computer zonder bluetooth (geen 5 s wachten per vraag).
 _BLUEZ = ('{"data": [{"/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": {"type": "b", "data": true}}}}]}')

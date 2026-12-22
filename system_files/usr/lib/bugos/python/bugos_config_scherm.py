@@ -1265,18 +1265,17 @@ def batterij() -> Batterij | None:
         gevonden.append((procent, staat, nu, vol))
     if not gevonden:
         return None
-    if len(gevonden) == 1:
-        procent, staat, _n, _v = gevonden[0]
-        return Batterij(procent, staat == "Charging", staat == "Full", staat == "Not charging" and _aan_stroom_kaal())
     staten = [g[1] for g in gevonden]
-    if all(g[2] is not None and g[3] for g in gevonden):
+    if len(gevonden) > 1 and all(g[2] is not None and g[3] for g in gevonden):
         procent = round(100 * sum(g[2] for g in gevonden) / sum(g[3] for g in gevonden))
     else:
         procent = round(sum(g[0] for g in gevonden) / len(gevonden))
-    laadt = "Charging" in staten
-    leeg_loopt = "Discharging" in staten
-    return Batterij(procent, laadt, all(st == "Full" for st in staten),
-                    not laadt and not leeg_loopt and _aan_stroom_kaal())
+    laadt, vol = "Charging" in staten, all(st == "Full" for st in staten)
+    # 'Discharging' with the charger in is a charger that is too weak; 'Unknown' is what some laptops say at a charge
+    # limit. Then only a charger that says so counts, as for the times (_profiel).
+    aan_lader = _aan_stroom() if {"Discharging", "Unknown"} & set(staten) else _aan_stroom_kaal()
+    # A battery can hold a little more than its own 'full', and the kernel then gives more than 100.
+    return Batterij(min(procent, 100), laadt, vol, aan_lader and not laadt and not vol)
 
 
 UPOWER = ("org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice", "org.freedesktop.UPower.Device")
