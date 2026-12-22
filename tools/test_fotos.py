@@ -10,7 +10,10 @@ import contextlib
 import importlib.machinery
 import importlib.util
 import os
+import random
+import resource
 import shutil
+import signal
 import stat
 import struct
 import sys
@@ -748,6 +751,36 @@ QTest.qWait(1500)
 klopt(not _loaded and w.te_draaien == 0 and hoeken(zoals_getoond(_edited.read_bytes()))[:2] == (40, 60),
       f"B500: a rotation of Photos itself is no reason to load the photo again ({len(_loaded)} times)")
 del w.toon
+
+# B514: rotating on a full disk. Qt says that a picture was written although its bytes did not fit (a TIFF always, a PNG or BMP when only the
+# last block does not fit), and that broken file came in the place of the photo, without a message.
+FULL = THUIS / "full disk"
+FULL.mkdir()
+_grain = QImage(random.Random(1).randbytes(300 * 200 * 4), 300, 200, QImage.Format.Format_RGB32).copy()   # (does not get smaller)
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+_limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+_not_so = {}
+for _name in ("scan.tif", "drawing.png", "old.bmp"):
+    _file = FULL / _name
+    _grain.save(str(_file))
+    _data, _needs = _file.read_bytes(), 0
+    for _short in (0, 10, 60000):           # so many bytes do not fit (0: they all do)
+        w.open_pad(str(_file))
+        w.melding("-", "info")
+        w.draai(1)
+        w._draai_klok.stop()
+        if _short:
+            resource.setrlimit(resource.RLIMIT_FSIZE, (_needs - _short, _limits[1]))      # (a write past this fails, as on a full disk)
+        _gelukt = w.bewaar_draai()
+        resource.setrlimit(resource.RLIMIT_FSIZE, _limits)
+        if not _short:
+            _needs = _file.stat().st_size
+            klopt(_gelukt and QImage(str(_file)).size().toTuple() == (200, 300), f"B514: {_name}: with room enough it is rotated")
+        elif _gelukt or _file.read_bytes() != _data or "opslaan lukte niet" not in w.banner.tekst.text():
+            _not_so[f"{_name}: {_short} of {_needs} bytes do not fit"] = (_gelukt, _file.stat().st_size, w.banner.tekst.text())
+        _file.write_bytes(_data)
+klopt(not _not_so and len(list(FULL.iterdir())) == 3,
+      f"B514: rotating on a full disk leaves the photo as it was, and says that it was not saved ({_not_so})")
 
 # Comparing (the copy sorts before 'a.jpg': 'a (...' < 'a.jpg').
 w.open_pad(str(KNIP / "a.jpg"))

@@ -27,7 +27,6 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 import bugos_fotos as fo  # noqa: E402
 import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_base import temp_beside  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, TitleLabel, label, lijn_icoon, maak_app,  # noqa: E402
                       ronde_knop, start, t, uitvoeren, vraag_ja)
 from bugos_titlebar import text_width  # noqa: E402
@@ -1255,24 +1254,18 @@ class Fotos(QWidget):
         if img.isNull():
             return False
         img = img.transformed(QTransform().rotate(90 * k))
-        fd, tijdelijk = temp_beside(pad)
-        os.close(fd)
-        try:
-            schrijver = QImageWriter(tijdelijk, soort.encode())
-            if soort in ("jpeg", "jpg", "webp"):
-                schrijver.setQuality(95)
-            elif soort == "tiff":
-                schrijver.setCompression(1)   # (LZW: nothing is lost, and a scan does not get a hundred times larger)
-            if not schrijver.write(img):
-                raise OSError(schrijver.errorString())
-            os.chmod(tijdelijk, pad.stat().st_mode & 0o7777)
-            os.replace(tijdelijk, pad)
-        except BaseException:
-            try:
-                os.unlink(tijdelijk)
-            except OSError:
-                pass
-            raise
+        # First in memory: Qt also says that it wrote the picture when the disk was full (B514).
+        self._draden_stil()   # (before image I/O on a QBuffer made in Python: see _draden_stil)
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        schrijver = QImageWriter(buf, soort.encode())
+        if soort in ("jpeg", "jpg", "webp"):
+            schrijver.setQuality(95)
+        elif soort == "tiff":
+            schrijver.setCompression(1)   # (LZW: nothing is lost, and a scan does not get a hundred times larger)
+        if not schrijver.write(img):
+            raise OSError(schrijver.errorString())
+        fo.schrijf_veilig(pad, bytes(buf.data()))
         return True
 
     # --------------------------------------------------------------------------------------------- cropping
