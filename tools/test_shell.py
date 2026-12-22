@@ -92,6 +92,7 @@ class NepOpdracht(QObject):
         self.schermen_wacht = False
         self.zet_uitvoer = "Enabling output 1\n"
         self.snelzet_wacht = False   # True: the test answers a quick-settings change (--zet) itself
+        self.snel_wacht = False      # True: the same for a read of the quick settings (--snel), as on a slow computer
 
     def geef_schermen(self):
         self.klaar.emit("schermkeuze-lees", self.schermen_code, self.schermen_json)
@@ -104,7 +105,8 @@ class NepOpdracht(QObject):
             self.without_token.append(argv)
         if sleutel == "gegevens":
             QTimer.singleShot(0, lambda: self.klaar.emit(sleutel, 0, json.dumps(self.gegevens or GEGEVENS)))
-        elif sleutel.startswith("snel:") or (sleutel.split(":")[0] == "snelzet" and not self.snelzet_wacht):
+        elif (sleutel.startswith("snel:") and not self.snel_wacht
+              or sleutel.split(":")[0] == "snelzet" and not self.snelzet_wacht):
             QTimer.singleShot(0, lambda: self.klaar.emit(sleutel, 0, json.dumps(SNEL)))
         elif sleutel == "schermkeuze-lees" and not self.schermen_wacht:
             QTimer.singleShot(0, self.geef_schermen)
@@ -629,6 +631,10 @@ def kind(naam: str):
 wacht(300)
 ernstig = [w for w in fout_meldingen if "Takenlijst.qml" not in w and "image://" not in w]
 klopt(not ernstig, f"geen QML-fouten (behalve de takenlijst zonder KDE hier) ({ernstig[:3]})")
+klopt((["bugos-start-data", "--tray"], "tray") in opdracht.uitgevoerd,
+      "de taakbalk vraagt bij het begin de status voor de icoontjes rechts (bugos-start-data --tray)")
+
+
 def venster(naam: str):
     """Een venster van de schil op naam (objectName), ook die van een Instantiator (per scherm)."""
     for w in app.topLevelWindows():
@@ -1944,8 +1950,6 @@ klopt("ExecStart=\n" in dropin and "ExecStart=/usr/libexec/bugos-schil-of-plasma
       "plasma-plasmashell.service start de keuze in plaats van plasmashell")
 # 2026-11 (gebruiker: "taakbalk cleaner, professioneler, instelbaar"): rechts één knop met de icoontjes van internet,
 # geluid en batterij (het snelmenu); de grootte en de plek van Start en je apps zijn in te stellen.
-klopt(any(a[:2] == ["bugos-start-data", "--tray"] and k == "tray" for a, k in opdracht.uitgevoerd),
-      "de taakbalk vraagt bij het begin de status voor de icoontjes rechts (bugos-start-data --tray)")
 root.setProperty("trayStatus", {"internet": "wifi", "wifi": True, "volume": 60, "stil": False, "batterij": 76, "laadt": True})
 wacht(100)
 snelk = paneel.findChild(QObject, "snelKnop")
@@ -2000,6 +2004,40 @@ klopt("bluetooth" not in waarde("snelStatus") and waarde("snelStatus").get("volu
       and snelk.property("geluidIcoon") == "audio-volume-low",
       f"quick menu: at the first read, what came too late is what the taskbar knows, or left out "
       f"({'bluetooth' in waarde('snelStatus')}, {waarde('snelStatus').get('volume')}, {snelk.property('geluidIcoon')!r})")
+# One read of a kind at a time. In a virtual machine an answer took longer than the 20 seconds between two reads: a new
+# read came on top every time, up to eight ran at once, and that made the computer slower still (B277).
+def reads(option: str) -> int:
+    return sum(a[:2] == ["bugos-start-data", option] for a, _key in opdracht.uitgevoerd)
+
+
+_tray = json.dumps({"internet": "kabel", "wifi": False, "volume": 30, "stil": False, "batterij": None, "laadt": False})
+opdracht.klaar.emit("tray", 0, _tray)
+wacht(50)
+_before = reads("--tray")
+for _ in range(3):   # three times a volume key, half a second apart, and no answer yet
+    osd.getoond.emit()
+    wacht(480)
+_waiting = reads("--tray") - _before
+opdracht.klaar.emit("tray", 0, _tray)
+wacht(50)
+_after = reads("--tray") - _before
+opdracht.klaar.emit("tray", 1, "")   # a read that failed is an answer as well
+wacht(50)
+klopt(_waiting == 1 and _after == 2 and reads("--tray") - _before == 2,
+      f"taskbar: one read of the status at a time, and one more when a volume key came in between "
+      f"({_waiting}, then {_after}, then {reads('--tray') - _before})")
+opdracht.snel_wacht = True
+_before = reads("--snel")
+for _ in range(3):   # the quick menu reads every 5 seconds while it is open
+    QMetaObject.invokeMethod(root, "snelLezen")
+    wacht(20)
+_waiting = reads("--snel") - _before
+opdracht.klaar.emit(f"snel:{waarde('snelZetKlaar')}", 0, json.dumps(SNEL))
+opdracht.snel_wacht = False
+QMetaObject.invokeMethod(root, "snelLezen")
+wacht(50)
+klopt(_waiting == 1 and reads("--snel") - _before == 2,
+      f"quick menu: one read at a time as well, and the next one after the answer ({_waiting}, {reads('--snel') - _before})")
 root.setProperty("snelStatus", {"niet_storen": True})
 wacht(50)
 _stil = paneel.findChild(QObject, "klokStil")

@@ -448,6 +448,7 @@ Houder {
     Connections {
         target: opdracht
         function onKlaar(sleutel, code, uitvoer) {
+            root.readDone(sleutel)
             const changed = sleutel === "snelzet" || sleutel.startsWith("snelzet:")
             if (changed) {   // a change answered (also when it failed): see snelLezen
                 root.snelZetBezig = Math.max(0, root.snelZetBezig - 1)
@@ -495,6 +496,26 @@ Houder {
         }
     }
     function startData(args, sleutel) { opdracht.voerUit(["bugos-start-data"].concat(args), sleutel || "") }
+    // The status that is read again and again (the taskbar's icons, the quick menu): one read of a kind at a time. On a
+    // slow or busy computer an answer takes longer than the time between two reads, and a new read on top every time made
+    // it slower still (B277). again: something changed just now (a volume key), so one more read follows the one that
+    // runs. A read without an answer after a minute no longer holds up the next one.
+    property var runningReads: ({})   // key -> { args, since, again }
+    function readStatus(args, key, again) {
+        const running = runningReads[key]
+        if (running && Math.abs(Date.now() - running.since) < 60000) {
+            running.again = running.again || again
+            return
+        }
+        runningReads[key] = { args: args, since: Date.now(), again: false }
+        startData(args, key)
+    }
+    function readDone(key) {
+        const running = runningReads[key]
+        delete runningReads[key]
+        if (running && running.again)
+            readStatus(running.args, key, false)
+    }
     // Delete on the desktop. gio is quick; what it cannot delete goes to the code of Files, which knows why (B205).
     function deleteFiles(paths) { opdracht.voerUit(["gio", "trash"].concat(paths), "desktop-delete:" + JSON.stringify(paths)) }
     // The same for what opens a window: with a start token (Opdracht::open), so a program that is already open comes to the
@@ -520,7 +541,7 @@ Houder {
     // changes were answered when it started, and is dropped while a change runs or when one was answered since.
     property int snelZetBezig: 0
     property int snelZetKlaar: 0
-    function snelLezen() { startData(["--snel"], "snel:" + snelZetKlaar) }
+    function snelLezen() { readStatus(["--snel"], "snel:" + snelZetKlaar, false) }
     // A number (the volume, the brightness) can come as a whole row, from the wheel on the taskbar or the controller: one
     // program at a time, and when that is done the last value. All at once they finished in any order, and the volume
     // stayed at one in the middle (B197).
@@ -802,14 +823,14 @@ Houder {
     Timer {   // de icoontjes op de taakbalk (internet, volume, batterij): af en toe, en meteen bij het begin
         id: trayKlok
         interval: 20000; repeat: true; running: root.open !== "snel"; triggeredOnStart: true
-        onTriggered: root.startData(["--tray"], "tray")
+        onTriggered: root.readStatus(["--tray"], "tray", false)
     }
     // Volume of helderheid met een toets veranderd (het venstertje in beeld): het luidsprekertje meteen bijwerken.
     Connections {
         target: osd
         function onGetoond() { trayNa.restart() }
     }
-    Timer { id: trayNa; interval: 400; onTriggered: root.startData(["--tray"], "tray") }
+    Timer { id: trayNa; interval: 400; onTriggered: root.readStatus(["--tray"], "tray", true) }
 
     // ------------------------------------------------------------------------------------- per scherm
     property Instantiator bureaubladen: Instantiator {
