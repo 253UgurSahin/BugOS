@@ -3,8 +3,8 @@ kcm_keys.
 
 The overview lists the system parts (Windows and desktops, Taskbar and Start, Sign out and lock...) and the apps that
 have shortcuts; a click opens that part's shortcuts. Search finds a shortcut by its name, its part or its keys. A
-shortcut's key button records a new key (other shortcuts are blocked meanwhile); its '...' menu resets it or removes
-it. A key that another shortcut already has: BugOS asks first (Replace or Cancel). The data and writes are in
+shortcut's key button records a new key (other shortcuts are blocked meanwhile; Enter saves, Esc cancels, Backspace is no
+shortcut); its '...' menu resets it or removes it. A key that another shortcut already has: BugOS asks first (Replace or Cancel). The data and writes are in
 bugos_shortcuts (kglobalaccel over D-Bus).
 """
 
@@ -61,15 +61,15 @@ def keys_text(keys: list[int]) -> str:
 
 
 class KeyCaptureDialog(QDialog):
-    """'Press the new shortcut': records one key combination (a lone Windows key counts when it is let go). Esc
-    without modifiers cancels. Save is there once something was pressed."""
+    """'Press the new shortcut': records one key combination (a lone Windows key counts when it is let go). Save is there
+    once something was pressed. By themselves Enter saves it, Esc cancels, and Backspace or Delete is 'No shortcut'."""
 
     def __init__(self, ouder: QWidget, naam: str, huidig: list[int]):
         super().__init__(ouder)
         self.setModal(True)
         self.setWindowTitle(t("Sneltoets veranderen", "Change shortcut"))
         self.setMinimumWidth(px(440))
-        self.key = 0
+        self.key: int | None = None   # what Save saves: 0 is no shortcut, None is nothing pressed yet
         self._alleen_meta = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 22, 24, 20)
@@ -117,7 +117,8 @@ class KeyCaptureDialog(QDialog):
     def keyPressEvent(self, e) -> None:  # noqa: N802
         key = Qt.Key(e.key())
         mods = e.modifiers() & MODIFIER_MASK
-        if key == Qt.Key.Key_Escape and not mods:
+        alone = not mods & ~Qt.KeyboardModifier.KeypadModifier
+        if alone and key == Qt.Key.Key_Escape:
             self.reject()
             return
         if key in MODIFIERS or key == Qt.Key.Key_unknown:
@@ -128,21 +129,31 @@ class KeyCaptureDialog(QDialog):
             return
         self._alleen_meta = False
         new = as_kwin_reports(key, mods)
-        if not (mods & NOT_TYPING or fine_alone(key)):
+        if alone and self.key is not None and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.accept()
+        elif alone and key in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete):
+            self.zet(0)
+        elif mods & NOT_TYPING or fine_alone(key):
+            self.zet(new)
+        else:
             self.nu.setText(t("{key} kan alleen met Ctrl, Alt of Win", "{key} needs Ctrl, Alt or Win").format(key=key_text(new)))
-            return
-        self.zet(new)
 
     def keyReleaseEvent(self, e) -> None:  # noqa: N802
         if self._alleen_meta and Qt.Key(e.key()) in (Qt.Key.Key_Meta, Qt.Key.Key_Super_L, Qt.Key.Key_Super_R):
             self._alleen_meta = False
             self.zet(sc.KEY_META)   # the Windows key on its own (opens Start)
+        elif not e.modifiers() & MODIFIER_MASK:
+            self.toon()   # Ctrl was held and let go: show again what Enter will save
 
     def zet(self, key: int) -> None:
         self.key = key
-        self.toetsen.setText(key_text(key))
+        self.toon()
         self.nu.setText(self.now)
         self.bewaar.setEnabled(True)
+
+    def toon(self) -> None:
+        self.toetsen.setText(key_text(self.key) if self.key else t("Geen sneltoets", "No shortcut") if self.key == 0 else
+                             t("Druk op de nieuwe toetsen…", "Press the new keys…"))
 
 
 class ShortcutsPage(Blad):
@@ -298,20 +309,21 @@ class ShortcutsPage(Blad):
 
     # ----------------------------------------------------------------------------------------- changing ---
     def vraag_toets(self, s: sc.Shortcut) -> int | None:
-        """The recording dialog (tests replace this). None: cancelled."""
+        """The recording dialog (tests replace this). None: cancelled, 0: no shortcut."""
         d = KeyCaptureDialog(self.window(), s.name, s.keys)
         sc.block(True)
         try:
             gekozen = run_dialog(d) == QDialog.DialogCode.Accepted
         finally:
             sc.block(False)
-        return d.key if gekozen and d.key else None
+        return d.key if gekozen else None
 
     def verander(self, s: sc.Shortcut) -> None:
         key = self.vraag_toets(s)
-        if not key or key in s.keys and len(s.keys) == 1:
+        nieuw = [key] if key else []
+        if key is None or nieuw == s.keys:
             return
-        werk = [(s, [key])]
+        werk = [(s, nieuw)]
         anderen = sc.conflicts(self.comps or [], key, s)
         if anderen:
             namen = ", ".join(f"'{o.name}'" for o in anderen)

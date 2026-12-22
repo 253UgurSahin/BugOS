@@ -359,7 +359,7 @@ for key, mods in ((Qt.Key.Key_E, NONE), (Qt.Key.Key_E, Mod.ShiftModifier), (Qt.K
                   (Qt.Key.Key_CapsLock, NONE), (Qt.Key.Key_Menu, NONE), (Qt.Key.Key_Dead_Acute, NONE)):
     QTest.keyClick(dialog, key, mods)
     ok(not dialog.key and not dialog.bewaar.isEnabled() and dialog.nu.text().endswith(" needs Ctrl, Alt or Win"),
-       f"recording: {key.name[4:]} without Ctrl, Alt or Win is refused, with the reason ({dialog.key:#x}, {dialog.nu.text()!r})")
+       f"recording: {key.name[4:]} without Ctrl, Alt or Win is refused, with the reason ({dialog.key!r}, {dialog.nu.text()!r})")
 for key, mods in ((Qt.Key.Key_F5, NONE), (Qt.Key.Key_F5, Mod.ShiftModifier), (Qt.Key.Key_Print, NONE), (Qt.Key.Key_Pause, NONE),
                   (Qt.Key.Key_VolumeUp, NONE), (Qt.Key.Key_MediaTogglePlayPause, NONE), (Qt.Key.Key_Calculator, NONE)):
     QTest.keyClick(dialog, key, mods)
@@ -369,6 +369,45 @@ QTest.keyClick(dialog, Qt.Key.Key_E)
 ok(dialog.key == Qt.Key.Key_Calculator and dialog.toetsen.text() == page_mod.key_text(int(Qt.Key.Key_Calculator)),
    f"recording: a refused key leaves what was recorded ({dialog.toetsen.text()!r})")
 QTest.keyClick(dialog, Qt.Key.Key_Escape)
+
+# With only a keyboard: Enter saves what the window shows, Backspace or Delete is "No shortcut", Esc cancels (B402).
+CTRL_ALT = Mod.ControlModifier | Mod.AltModifier
+
+
+def recorder(*presses) -> page_mod.KeyCaptureDialog:
+    d = page_mod.KeyCaptureDialog(window, "Lock", [META | K["L"]])
+    d.show()
+    for key, mods in presses:
+        QTest.keyClick(d, key, mods)
+    return d
+
+
+J, RETURN, ENTER = (Qt.Key.Key_J, CTRL_ALT), (Qt.Key.Key_Return, NONE), (Qt.Key.Key_Enter, Mod.KeypadModifier)
+for what, presses, wanted in (("Enter", (J, RETURN), CTRL | ALT | 0x4A), ("Enter on the keypad", (J, ENTER), CTRL | ALT | 0x4A),
+                              ("Tab, then Enter", (J, (Qt.Key.Key_Tab, NONE), RETURN), CTRL | ALT | 0x4A),
+                              ("Backspace, then Enter", ((Qt.Key.Key_Backspace, NONE), RETURN), 0),
+                              ("keys, Delete, then Enter", (J, (Qt.Key.Key_Delete, NONE), RETURN), 0)):
+    d = recorder(*presses)
+    ok(d.result() == QDialog.DialogCode.Accepted and not d.isVisible() and d.key == wanted,
+       f"recording: {what} saves ({d.key}, {d.toetsen.text()!r}, {'closed' if not d.isVisible() else 'still open'})")
+    d.done(0)
+d = recorder(RETURN, ENTER)
+ok(d.isVisible() and not d.bewaar.isEnabled(), "recording: Enter does nothing while there is nothing to save")
+QTest.keyClick(d, Qt.Key.Key_Backspace)
+ok(d.toetsen.text() == "No shortcut" and d.bewaar.isEnabled(), f"recording: Backspace shows 'No shortcut' ({d.toetsen.text()!r})")
+QTest.keyClick(d, *J)
+QTest.keyPress(d, Qt.Key.Key_Control, NONE)   # (Qt itself adds the key to, or takes it from, the modifiers it reports)
+QTest.keyRelease(d, Qt.Key.Key_Control, Mod.ControlModifier)
+ok(d.toetsen.text() == "Ctrl+Alt+J",
+   f"recording: after letting go of Ctrl the window shows what Enter will save ({d.toetsen.text()!r})")
+QTest.keyClick(d, Qt.Key.Key_Escape)
+ok(d.result() == QDialog.DialogCode.Rejected and not d.isVisible(), "recording: Esc also cancels when something was recorded")
+answers.append(0)
+asked.clear()
+page.verander(sc.find(page.comps, "ksmserver", "Lock Session"))
+settle()
+ok(fake.keys("ksmserver", "Lock Session") == [] and not asked, "change: 'No shortcut' takes the keys away, without a question")
+fake.components["ksmserver"][1]["Lock Session"][1] = [META | K["L"]]
 
 real_exec = page_mod.KeyCaptureDialog.exec
 page_mod.KeyCaptureDialog.exec = lambda self: (self.zet(META | K["D"]), QDialog.DialogCode.Accepted)[1]
