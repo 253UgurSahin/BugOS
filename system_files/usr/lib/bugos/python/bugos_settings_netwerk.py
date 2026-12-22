@@ -362,7 +362,7 @@ class ZakelijkDialoog(QDialog):
 
     # ---------------------------------------------------------------- verbinden
     def profiel(self) -> bi.ZakelijkProfiel:
-        naam = self.netnaam.text().strip() if self.netnaam is not None else self.naam
+        naam = self.netnaam.text() if self.netnaam is not None else self.naam   # a space at the end counts (B328)
         controleer = self.controle.isChecked()
         return bi.ZakelijkProfiel(naam, self.gebruiker.text().strip(), self.methode_keus, self.anoniem.text().strip(),
                                   controleer, self.domein.text().strip().lower() if controleer else "",
@@ -894,7 +894,7 @@ class WifiPagina(Blad):
         d.setCancelButtonText(t("Annuleren", "Cancel"))
         if not run_dialog(d) or not d.textValue().strip():
             return
-        naam = d.textValue().strip()
+        naam = d.textValue()   # with a space at the end when it was typed: that is a part of a Wi-Fi name (B328)
         w = QInputDialog(self)
         w.setWindowTitle(t("Wachtwoord", "Password"))
         w.setLabelText(t(f"Wat is het wachtwoord van '{naam}'?\n(Geen wachtwoord? Laat het leeg.)",

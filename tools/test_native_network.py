@@ -1298,6 +1298,8 @@ zd.gebruiker.textEdited.emit("a@b.nl")
 zd.gebruiker.setText("a@b.nl")
 zd.wachtwoord.setText("x")
 klopt(not zd.ok.isEnabled(), "school/werk: verborgen: zonder netwerknaam kan 'Verbinden' niet")
+zd.netnaam.setText("Kantoor ")
+klopt(zd.profiel().naam == "Kantoor ", f"B328: a space at the end of its name stays ({zd.profiel().naam!r})")
 zd.netnaam.setText("Kantoor")
 zd.ok.click()
 wacht()
@@ -1380,6 +1382,15 @@ klopt(_said["adres"] == failed("adres", True)[1] == "Kan geen adres krijgen van 
 _hidden = {k: failed(k, False, "Zolder", typed=True)[1] for k in ("inloggen", "adres", "bereik")}
 klopt("Zolder" in _hidden["bereik"] and "naam" in _hidden["bereik"] and "naam" not in _hidden["inloggen"]
       and _hidden["adres"] == _said["adres"], f"B321: for a hidden network it can be the name, too ({_hidden})")
+# B328: a space at the end is a part of a Wi-Fi name. Only spaces is nothing.
+_joined, _real = [], (bi.verbind, sn.run_dialog)
+bi.verbind = lambda name, *_a, **_k: (_joined.append(name), (True, ""))[1]
+for _name in ("Zolder ", "  "):
+    sn.run_dialog = lambda d: (d.setTextValue(_name if "naam" in d.labelText() else "typed"), True)[1]
+    wifi.verbind_verborgen()
+    wacht()
+bi.verbind, sn.run_dialog = _real
+klopt(_joined == ["Zolder "], f"B328: a hidden network is joined with its name as you typed it ({_joined})")
 wifi.open_zakelijk("eduroam", fout=("adres", "", ""))
 wacht()
 klopt(wifi.zakelijk_dialoog.banner.tekst.text() == _said["adres"], "B321: and in the window of a school or work network")
