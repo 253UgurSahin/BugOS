@@ -23,8 +23,8 @@ from bugos_ui import Knop, lijn_icoon, t
 from bugos_shell import VraagDialoog
 from bugos_drives import mooie_maat
 from bugos_files_acties import (
-    KEEP_BOTH, REPLACE, SKIP, JobRecord, UndoJob, achter_uitleg, find_clashes, fout_uitleg, is_real_dir, prullenbak,
-    same_kind, zelfde_schijf,
+    KEEP_BOTH, REPLACE, SKIP, JobRecord, UndoJob, achter_uitleg, find_clashes, fout_uitleg, is_real_dir,
+    names_with_reasons, prullenbak, same_kind, zelfde_schijf,
 )
 from bugos_files_onderdelen import DROP_ROL
 from bugos_files_plekken import plekken, thuis, vastgezet, zit_in
@@ -566,6 +566,12 @@ class MoveCopy:
         elif job.gestopt:
             self.melding.toon(t(f"Gestopt. {done} {'ding' if done == 1 else 'dingen'} teruggezet.",
                                 f"Stopped. {done} {'item' if done == 1 else 'items'} undone."), "let_op")
+            self.sluit_na_klus = False
+        elif job.achter and job.delete_for_good:   # changed or made since: only the rest of the copy is gone
+            n = len(job.achter)
+            self.melding.toon((t("1 bestand is niet weggegooid: {lijst}.", "1 file was not deleted: {lijst}.") if n == 1 else
+                               t("{n} bestanden zijn niet weggegooid: {lijst}.", "{n} files were not deleted: {lijst}.")).format(
+                                   n=n, lijst=names_with_reasons(job.achter)), "let_op", seconden=0)
             self.sluit_na_klus = False
         elif job.achter:   # it changed while it was moved back: the rest is back, this is still where it was
             self.melding.toon(achter_uitleg(job.achter, False), "let_op", seconden=0)

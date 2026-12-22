@@ -822,12 +822,13 @@ def _being_written(path: Path) -> bool:
         os.close(fd)
 
 
-def _delete_original(source: Path, seen: dict, keep: set[Path], copy: Path) -> list[tuple[Path, str]]:
+def _delete_original(source: Path, seen: dict, keep: set[Path], copy: Path, changed: str = "") -> list[tuple[Path, str]]:
     """The last step of a move to another drive: delete the original, and only what is still what was copied (seen, from
     _versions). A file that arrived in the meantime, was saved again or is still being written stays: deleting it would
     lose work that is not in the copy. So does a file of which the copy is not there or not complete, what could not go
     along (keep), a folder that is not empty, and what is on another drive that is open in this folder: a cloud drive
-    keeps its files. Returns (file, why it stayed), without what is in 'keep'."""
+    keeps its files. Returns (file, why it stayed), without what is in 'keep'; changed: the words for a file that is not
+    what was seen."""
     why: dict[Path, str] = {}
     drives = drives_inside(source)
     keep = keep.union(drives)
@@ -882,7 +883,24 @@ def _delete_original(source: Path, seen: dict, keep: set[Path], copy: Path) -> l
     else:
         delete(source)
     return [(p, drive_inside_reason()) for p in drives] + [
-        (p, why.get(p) or t("veranderd tijdens het verplaatsen", "changed while it was moved")) for p in left()]
+        (p, why.get(p) or changed or t("veranderd tijdens het verplaatsen", "changed while it was moved")) for p in left()]
+
+
+def _delete_copy(copy: Path, original: Path) -> list[tuple[Path, str]]:
+    """Undo of a copy on a drive without our trash: it goes for good, so only what is still the same as the original (size
+    and date; a stick keeps the date in steps of 2 seconds). What you changed or made there since stays, and so does the
+    copy of an original that is gone: that is nowhere else. Returns (file, why it stayed)."""
+    seen: dict[Path, tuple[int, int] | None] = {}
+    for p, version in _versions(copy).items():
+        source = original / p.relative_to(copy)
+        was = _version(source)
+        if version is None:
+            same = is_real_dir(source)
+        else:
+            same = was is not None and was[0] == version[0] and abs(was[1] - version[1]) < 2_000_000_000
+        if same:
+            seen[p] = version
+    return _delete_original(copy, seen, set(), original, t("niet hetzelfde als het origineel", "not the same as the original"))
 
 
 def ruim_op(pad: Path) -> None:
@@ -1273,7 +1291,8 @@ class UndoJob(Klus):
         elif zelfde_schijf(now, thuis()):
             naar_prullenbak(now)
         elif self.delete_for_good:
-            _delete_for_good(now)
+            for p, reason in _delete_copy(now, was):
+                self.achter.append((p, now.name if p == now else f"{now.name}/{p.relative_to(now)}", reason))
         else:
             raise OSError(errno.EXDEV, os.strerror(errno.EXDEV), str(now))
 
@@ -1345,6 +1364,15 @@ class Weggooien(QThread):
         self.klaar.emit(weg, fout)
 
 
+def names_with_reasons(achter: list[tuple[Path, str, str]]) -> str:
+    """The first few of these, each with why: "'a.txt': the reason; 'b.txt': the reason; and 3 more"."""
+    n = len(achter)
+    regels = [f"'{naam}': {reden}" for _p, naam, reden in achter[:3]]
+    if n > 3:
+        regels.append(t(f"en nog {n - 3}", f"and {n - 3} more"))
+    return "; ".join(regels)
+
+
 def achter_uitleg(achter: list[tuple[Path, str, str]], verplaats: bool) -> str:
     """'2 bestanden konden niet mee: ...' in gewone woorden (de eerste paar met de reden)."""
     copied = [reason for _p, _n, reason in achter if isinstance(reason, NotDeleted)]
@@ -1357,11 +1385,7 @@ def achter_uitleg(achter: list[tuple[Path, str, str]], verplaats: bool) -> str:
                       n=n, reason=copied[0])
         rest = [x for x in achter if not isinstance(x[2], NotDeleted)]
         return f"{said} {achter_uitleg(rest, verplaats)}" if rest else said
-    n = len(achter)
-    regels = [f"'{naam}': {reden}" for _p, naam, reden in achter[:3]]
-    if n > 3:
-        regels.append(t(f"en nog {n - 3}", f"and {n - 3} more"))
-    lijst = "; ".join(regels)
+    n, lijst = len(achter), names_with_reasons(achter)
     plek = t(" Het staat nog op de oude plek." if n == 1 else " Ze staan nog op de oude plek.",
              " It is still in its old place." if n == 1 else " They are still in their old place.") if verplaats else ""
     return t(f"{n} {'bestand kon' if n == 1 else 'bestanden konden'} niet mee: {lijst}. De rest staat er wel.{plek}",

@@ -3351,6 +3351,57 @@ venster.vraag_ja = _old_ja_mv
 _wait_job()
 klopt(_asked and _copy.exists() and venster.last_job is not None,
       "undo: copies on a drive without a trash are only deleted after asking ('no' keeps them)")
+
+
+# B129: Undo of a copy on a drive without a trash (a USB stick) deletes only what is still the same as the original. What you
+# changed or made there since is nowhere else: it was deleted for good, and nothing said so.
+def _undo129(source: Path, meanwhile) -> tuple[dict, str]:
+    """Copy this to such a drive, do something with the copy there, then Ctrl+Z and Delete: (what is left, the message)."""
+    venster.send_to([source], _w / "Dest", False)
+    _wait_job()
+    there = _w / "Dest" / source.name
+    meanwhile(there)
+    venster.vraag_ja = lambda *a, **k: True
+    _mv.zelfde_schijf = _ac_clash.zelfde_schijf = lambda a, b_: False
+    try:
+        venster.ongedaan()
+        _wait_job()
+    finally:
+        _mv.zelfde_schijf = _ac_clash.zelfde_schijf = _real_same
+        venster.vraag_ja = _old_ja_mv
+    left = {str(p.relative_to(there.parent)): p.read_text() for p in [there, *there.rglob("*")] if p.is_file()}
+    empty = [p.name for p in there.rglob("*") if p.is_dir() and not any(p.iterdir())]
+    _ac_clash.ruim_op(there)
+    return {**left, **dict.fromkeys(empty)}, venster.melding.tekst.text()
+
+
+def _on_stick129(there: Path) -> None:
+    """A stick keeps the date in steps of 2 seconds."""
+    for p in (there / "plan.txt", there / "Old" / "a.txt"):
+        os.utime(p, ns=(0, p.stat().st_mtime_ns // 2_000_000_000 * 2_000_000_000))
+
+
+def _worked129(there: Path) -> None:
+    (there / "plan.txt").write_text("version 2, an hour of work")
+    (there / "minutes.txt").write_text("typed on the stick")
+
+
+(_w / "Reports" / "Old").mkdir(parents=True)
+(_w / "Reports" / "plan.txt").write_text("version 1")
+(_w / "Reports" / "Old" / "a.txt").write_text("a")
+os.utime(_w / "Reports" / "plan.txt", ns=(0, 1_700_000_001_987_654_321))
+(_w / "one.txt").write_text("one")
+_same129 = _undo129(_w / "Reports", _on_stick129)
+klopt(_same129[0] == {} and "1 kopie weggegooid" in _same129[1], f"B129: a copy that nobody touched goes away ({_same129})")
+_new129 = _undo129(_w / "Reports", _worked129)
+klopt(_new129[0] == {"Reports/plan.txt": "version 2, an hour of work", "Reports/minutes.txt": "typed on the stick"}
+      and "2 bestanden" in _new129[1] and "plan.txt" in _new129[1] and "minutes.txt" in _new129[1],
+      f"B129: what you changed or made in the copy since stays, and is said ({_new129})")
+_one129 = [_undo129(_w / "one.txt", lambda there: there.write_text("other")),
+           _undo129(_w / "one.txt", lambda there: (_w / "one.txt").unlink())]
+klopt([x[0] for x in _one129] == [{"one.txt": "other"}, {"one.txt": "one"}] and all("1 bestand" in x[1] for x in _one129),
+      f"B129: ... and so does the copy of an original that is gone ({_one129})")
+_sh.rmtree(_w / "Reports")
 # A delete after the move: Ctrl+Z is about the delete (the last thing you did).
 venster.ga_naar(_w)
 _settle(40)
