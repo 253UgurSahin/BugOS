@@ -18,7 +18,8 @@ kglobalaccel does not refuse a key that another action already has (bugos-panel,
 are found here (conflicts()) and Settings asks before it takes a key away from another action.
 
 Hidden: KDE parts BugOS does not ship or replaces (activities, KRunner, the emoji picker, Spectacle, Dolphin, the KDE
-system monitor, Konsole when BugOS hides it), and any org.kde app whose .desktop file is gone or hidden. Test hooks:
+system monitor, Konsole when BugOS hides it), and any org.kde app whose .desktop file is gone or hidden. Never hidden: the
+parts in SYSTEM, also when their name looks like an app (org.kde.kscreen.desktop has Windows key + P). Test hooks:
 BUGOS_APPLICATIONS (the folder of .desktop files). Tested by tools/test_shortcuts.py with a fake kglobalaccel.
 """
 
@@ -55,7 +56,12 @@ SYSTEM = (
     ("kcm_touchpad", "Touchpad", "Touchpad"),
     ("kscreen", "Beeldscherm", "Display"),
     ("org_kde_kscreen", "Beeldscherm", "Display"),
+    # The same three in Plasma 6.8 (files in /usr/share/kglobalaccel, not apps).
+    ("org.kde.screenreader.desktop", "Toegankelijkheid", "Accessibility"),
+    ("org.kde.touchpadshortcuts.desktop", "Touchpad", "Touchpad"),
+    ("org.kde.kscreen.desktop", "Beeldscherm", "Display"),
 )
+SYSTEM_IDS = [cid for cid, _nl, _en in SYSTEM]
 
 # BugOS names for the shortcuts people look for most (the rest keep KDE's own name, in the session language).
 ACTION_NAMES = {
@@ -149,7 +155,7 @@ def _app_hidden(component: str) -> bool:
 
 
 def hidden(component: str) -> bool:
-    return component in HIDDEN or _app_hidden(component)
+    return component in HIDDEN or component not in SYSTEM_IDS and _app_hidden(component)
 
 
 def component_name(component: str, kde_name: str) -> str:
@@ -165,8 +171,7 @@ def action_name(component: str, action: str, kde_name: str) -> str:
 
 
 def _order(c: Component) -> tuple:
-    ids = [cid for cid, _nl, _en in SYSTEM]
-    return (c.area != "system", ids.index(c.id) if c.id in ids else len(ids), c.name.lower())
+    return (c.area != "system", SYSTEM_IDS.index(c.id) if c.id in SYSTEM_IDS else len(SYSTEM_IDS), c.name.lower())
 
 
 def read_components(paths: list[str], infos_of) -> list[Component]:
@@ -182,7 +187,7 @@ def read_components(paths: list[str], infos_of) -> list[Component]:
             c = uit.get(comp)
             if c is None:
                 c = uit[comp] = Component(comp, component_name(comp, comp_name),
-                                          "apps" if comp.endswith(".desktop") else "system")
+                                          "apps" if comp.endswith(".desktop") and comp not in SYSTEM_IDS else "system")
             c.shortcuts.append(Shortcut(comp, comp_name, action, kde_name, action_name(comp, action, kde_name),
                                         parse_keys(info[6]), parse_keys(info[7])))
     for c in uit.values():

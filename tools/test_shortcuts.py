@@ -66,7 +66,7 @@ def settle(rounds: int = 6) -> None:
 
 
 META, CTRL, ALT, SHIFT = 0x10000000, 0x04000000, 0x08000000, 0x02000000
-K = {"E": 0x45, "W": 0x57, "L": 0x4C, "T": 0x54, "D": 0x44, "F1": 0x01000030, "F4": 0x01000033, "Up": 0x01000013,
+K = {"E": 0x45, "W": 0x57, "L": 0x4C, "T": 0x54, "D": 0x44, "P": 0x50, "S": 0x53, "Display": 0x010000D1, "TouchpadOn": 0x01000111, "F1": 0x01000030, "F4": 0x01000033, "Up": 0x01000013,
      "PgUp": 0x01000016, "Del": 0x01000007, "Tab": 0x01000001, "Meta": 0x01000022}
 
 # .desktop files: Kate is a visible KDE app, Konsole is hidden by BugOS (NoDisplay), Spectacle is gone.
@@ -105,6 +105,13 @@ class FakeKGlobalAccel:
                                           "seq"),
             "org.kde.krunner.desktop": ("KRunner", {"_launch": ["KRunner", [ALT | 0x20], [ALT | 0x20]]}, "seq"),
             "org.kde.kate.desktop": ("Kate", {"_launch": ["Kate", [], []]}, "seq"),
+            # Parts of Plasma 6.8 that only have a file in /usr/share/kglobalaccel, not in /usr/share/applications (B404).
+            "org.kde.kscreen.desktop": ("Display Configuration", {
+                "ShowOSD": ["Switch Display", [K["Display"], META | K["P"]], [K["Display"], META | K["P"]]]}, "seq"),
+            "org.kde.screenreader.desktop": ("Accessibility", {
+                "toggleScreenReader": ["Toggle Screen Reader On and Off", [META | ALT | K["S"]], [META | ALT | K["S"]]]}, "seq"),
+            "org.kde.touchpadshortcuts.desktop": ("Touchpad", {
+                "EnableTouchpad": ["Enable Touchpad", [K["TouchpadOn"]], [K["TouchpadOn"]]]}, "seq"),
             "bugos-captures.desktop": ("Captures", {
                 "SaveClip": ["Save a clip", [META | ALT | 0x47], [META | ALT | 0x47]],
                 "Record": ["Start or stop recording", [META | ALT | 0x52], [META | ALT | 0x52]],
@@ -165,8 +172,8 @@ bi.draai = fake
 # ================================================================ reading ===
 comps = sc.components()
 ids = [c.id for c in comps]
-ok(ids == ["kwin", "plasmashell", "ksmserver", "bugos-captures.desktop", "org.kde.kate.desktop",
-           "bugos-terminal.desktop"],
+ok(ids == ["kwin", "plasmashell", "ksmserver", "org.kde.screenreader.desktop", "org.kde.touchpadshortcuts.desktop",
+           "org.kde.kscreen.desktop", "bugos-captures.desktop", "org.kde.kate.desktop", "bugos-terminal.desktop"],
    f"reading: the system parts first in BugOS order, then the apps; KDE internals hidden ({ids})")
 names = {c.id: c.name for c in comps}
 ok(names["kwin"] == "Windows and desktops" and names["plasmashell"] == "Taskbar and Start"
@@ -200,7 +207,8 @@ def visible_titles() -> list[str]:
 page.show()
 settle()
 over = visible_titles()
-ok(over == ["Windows and desktops", "Taskbar and Start", "Sign out and lock", "Captures", "Kate", "Terminal"],
+ok(over == ["Windows and desktops", "Taskbar and Start", "Sign out and lock", "Accessibility", "Touchpad", "Display",
+            "Captures", "Kate", "Terminal"],
    f"page: the overview lists the parts, System and Apps ({over})")
 rows = [r for r in page.vak.findChildren(page_mod.Rij) if r.titel.text() == "Windows and desktops"]
 rows[0].geklikt.emit()
@@ -268,6 +276,14 @@ page.verander(sc.find(page.comps, "kwin", "Window Close"))
 settle()
 ok(fake.keys("kwin", "Window Close") == [CTRL | ALT | K["T"]] and fake.keys("bugos-terminal.desktop", "_launch") == [],
    "conflict: Replace gives the key to this shortcut and takes it from Terminal")
+# The same for a key of a system part without an app: Windows key + P would keep switching the display (B404).
+asked.clear()
+asked_answer[0] = False
+answers.append(META | K["P"])
+page.verander(sc.find(page.comps, "kwin", "Overview"))
+settle()
+ok(asked and "Win+P is already used for 'Switch Display'" in asked[-1] and fake.keys("kwin", "Overview") == [META | K["W"]],
+   f"conflict: Windows key + P belongs to the display, and Settings asks first ({asked[-1:]}, {fake.keys('kwin', 'Overview')})")
 answers.append(None)
 calls_before = len(fake.calls)
 page.verander(sc.find(page.comps, "kwin", "Overview"))
