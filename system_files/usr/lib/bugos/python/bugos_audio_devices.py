@@ -31,7 +31,7 @@ ICONS = {
 
 def _run(*cmd: str) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False).stdout
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=5, check=False).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
 

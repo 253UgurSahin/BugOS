@@ -44,7 +44,7 @@ def run(*cmd: str, timeout: int = 10) -> tuple[int, str, str]:
     env = dict(os.environ, LC_ALL="C.UTF-8")
     env.pop("LANGUAGE", None)
     try:
-        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout, check=False, env=env)
+        r = subprocess.run(list(cmd), capture_output=True, text=True, errors="replace", timeout=timeout, check=False, env=env)
         return r.returncode, r.stdout or "", r.stderr or ""
     except (OSError, subprocess.SubprocessError) as e:
         return 1, "", str(e)

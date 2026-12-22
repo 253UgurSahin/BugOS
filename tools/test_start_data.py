@@ -590,16 +590,16 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 def _start627(*through: str, do: tuple = ()) -> dict | None:
     """What is in Start; None without an answer."""
     env = dict(os.environ, HOME=str(_home627), PATH=f"{NEP}:{PAD}", XDG_DATA_DIRS=f"{TMP / 'sys-share'}:{_home627 / 'share'}",
-               LC_ALL="nl_NL.UTF-8", BUGOS_ACCOUNTS_ICONEN=str(TMP / "no-icons"),
+               LC_ALL="nl_NL.UTF-8", BUGOS_ACCOUNTS_ICONEN=str(TMP / "no-icons"), PYTHONIOENCODING="utf-8:strict",
                **{f"XDG_{x}_HOME": str(_home627 / y) for x, y in (("DATA", ".local/share"), ("CONFIG", ".config"), ("CACHE", ".cache"))})
     try:
         out = subprocess.run([sys.executable, *through, str(SCRIPT), *do], capture_output=True, text=True, timeout=20, env=env, check=True)
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
         return None
     data = json.loads(out.stdout)
     return {"recent": [(r["naam"], r["map"], r["icoon"]) for r in data["recent"]], "pinned": [f["naam"] for f in data["favorieten"]],
             "apps": {a["naam"]: [Path(x["icoon"]).name for x in (a, *a["acties"])] for a in data["apps"]
-                     if a["naam"] in ("Here", "Icon there", "Program there", "Link", "Shared")},
+                     if a["naam"] in ("Here", "Icon there", "Program there", "Link", "Shared", "Odd")},
             "photo": Path(data["gebruiker"]["foto"]).name, **({"said": data["kop"]} if "kop" in data else {})}
 
 
@@ -620,6 +620,29 @@ _now627 = _start627(str(_silent627), do=("--vastzetten", str(_nas / "report.odt"
 klopt(_now627 == _rest627 | {"said": "Vastmaken aan Start lukte niet"}, f"B627: pinning a file on it says that it did not work ({_now627})")
 _now627 = _start627()
 klopt(_now627 == _seen627, f"B627: when the drive answers again, everything is back ({_now627})")
+
+# B629: a name on a drive need not be UTF-8 (an old zip, an old Linux computer). One starter with such a name, or one pinned folder, and
+# bugos-start-data stopped with an error: Start had nothing at all. It may cost that one item, no more.
+# (PYTHONIOENCODING above: as in a real session. In C.UTF-8, and where the language is not installed, Python lets such bytes through.)
+_odd629 = os.fsdecode(b"caf\xe9")
+(_apps627 / _odd629).mkdir()
+for _f629 in (_apps627 / f"{_odd629}.desktop", _apps627 / _odd629 / "x.desktop"):
+    _f629.write_text("[Desktop Entry]\nType=Application\nName=Odd\nExec=true\n")
+(_home627 / _odd629).mkdir()
+(_home627 / f"{_odd629}.txt").write_text("x")
+for _time629 in ("the first time", "with the list of apps from the last time"):
+    _now629 = _start627()
+    klopt(_now629 == _seen627, f"B629: a starter whose name is not UTF-8, {_time629}: Start has the rest ({_now629})")
+_now629 = _start627(do=("--vastzetten", str(_home627 / f"{_odd629}.txt")))
+klopt(_now629 == _seen627 | {"said": "Vastmaken aan Start lukte niet"}, f"B629: such a file cannot be pinned, and it says so ({_now629})")
+_pinned627.write_text(json.dumps([str(_home627 / _odd629), *json.loads(_pinned627.read_text())]))
+_now629 = _start627()
+klopt(_now629 == _seen627, f"B629: a pinned folder with such a name is not shown ({_now629})")
+(TMP / "odd_user.py").write_text("import pwd, runpy, sys, types\nsys.argv = sys.argv[1:]\n"
+                                 "pwd.getpwnam = lambda name: types.SimpleNamespace(pw_gecos='Andr\\udce9')\n"
+                                 "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+_now629 = _start627(str(TMP / "odd_user.py"))
+klopt(_now629 == _seen627, f"B629: your own full name with such a byte ({_now629})")
 
 # A-11 (VM-test): 'Game mode' (twee woorden), 'gamemode' en 'gamen' vinden ook 'Game-modus aan/uit', niet alleen
 # de pagina van Instellingen. Het startmenu zoekt elk woord los in 'zoek', dus elk woord moet erin staan.
@@ -1324,6 +1347,12 @@ klopt(_ad.read_outputs(_ad.parse_dump("not json")) == [] and _ad.read_outputs(_a
 (NEP / "pw-dump").chmod(0o755)
 nep("wpctl", "Volume: 0.40")
 nep("pw-metadata")
+# B629: another program can give a name with a byte that is not UTF-8 as well. That took the whole quick menu with it.
+(TMP / "pw-dump.json").write_bytes(json.dumps(_DUMP, ensure_ascii=False).replace("WH-1000XM5", "WH\udce9").encode("utf-8", "surrogateescape"))
+s = json.loads(draai("--snel") or "{}")
+klopt(s.get("volume") == 40 and [o["name"] for o in s.get("outputs", [])][2:] == ["WH\ufffd", "Arctis 7"],
+      f"B629: --snel: a sound device whose name has such a byte ({s and (s['volume'], [o['name'] for o in s['outputs']])})")
+(TMP / "pw-dump.json").write_text(json.dumps(_DUMP))
 LOG.write_text("")
 s = json.loads(draai("--snel"))
 klopt([o["id"] for o in s["outputs"]] == [51, 58, 77, 80] and s["outputs"][0]["default"] is True,

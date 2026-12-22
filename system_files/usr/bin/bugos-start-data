@@ -57,7 +57,7 @@ sys.path.insert(0, str(_HELPERS) if (_HELPERS / "bugos_quick_tiles.py").exists()
 import bugos_audio_devices as audio  # noqa: E402
 import bugos_brightness as brightness  # noqa: E402
 import bugos_quick_tiles as qt  # noqa: E402
-from bugos_base import kde_write, nmcli_fields, visible_name  # noqa: E402
+from bugos_base import is_damaged, kde_write, nmcli_fields, visible_name  # noqa: E402
 from bugos_desktop import quarantine_can_start  # noqa: E402
 from bugos_power import system_batteries  # noqa: E402
 from bugos_recent import remembers_recent as recent_onthouden  # noqa: E402
@@ -541,7 +541,8 @@ def alle_apps() -> list[dict]:
     sleutel = _apps_cache_sleutel()
     oud = _apps_cache_lezen(sleutel)
     nieuw: dict[str, list] = {}
-    files = [(map_, pad) for map_ in app_mappen() for pad in sorted(map_.rglob("*.desktop"))]
+    # Without a starter whose name is not UTF-8 (B629): the shell cannot say which one it means. KDE leaves it out as well.
+    files = [(map_, pad) for map_ in app_mappen() for pad in sorted(map_.rglob("*.desktop")) if not is_damaged(str(pad))]
     silent = not_answering(str(pad) for _map, pad in files if pad.is_symlink())
     for map_, pad in files:
         app_id = str(pad.relative_to(map_)).replace("/", "-")
@@ -780,8 +781,8 @@ def gekozen_browser() -> str:
 
 def is_pin_path(waarde: str) -> bool:
     """A pinned folder or file (Files: right-click > Pin to Start) is stored by its absolute path, next to the desktop
-    ids of the pinned apps. Only a clean absolute path: no '..', no double or trailing '/', no line break."""
-    if not isinstance(waarde, str) or not waarde.startswith("/") or "\n" in waarde or "\0" in waarde:
+    ids of the pinned apps. Only a clean absolute path: no '..', no double or trailing '/', no line break, in UTF-8."""
+    if not isinstance(waarde, str) or not waarde.startswith("/") or "\n" in waarde or "\0" in waarde or is_damaged(waarde):
         return False
     return os.path.normpath(waarde) == waarde and not waarde.startswith("//")
 
@@ -878,7 +879,7 @@ def favoriet_zet(app_id: str, aan: bool) -> bool:
                 return False
             return schrijf_json(favorieten_bestand(), ids + [app_id])
         return schrijf_json(favorieten_bestand(), [i for i in ids if i != app_id])
-    if not DESKTOP_ID_VORM.match(app_id):
+    if not DESKTOP_ID_VORM.match(app_id) or is_damaged(app_id):
         return False
     ids = favoriet_ids()
     namen = zelfde_namen(app_id)
@@ -1039,6 +1040,12 @@ def gegevens() -> dict:
     }
 
 
+def as_json(answer: dict) -> str:
+    """The answer for Start, which the shell reads as UTF-8. A byte that is not, in your full name for example, becomes the mark that Qt has
+    for it: one name may never cost the whole answer (B629)."""
+    return re.sub("[\ud800-\udfff]", "\ufffd", json.dumps(answer, ensure_ascii=False))
+
+
 def map_naam(map_pad: Path) -> str:
     """Een gewone naam voor de map van een recent bestand, zoals Windows: 'Documenten', niet '/var/home/jan/Documenten'.
 
@@ -1143,7 +1150,7 @@ def draai(*cmd: str) -> str:
         env["LC_ALL"] = "C.UTF-8"
         env.pop("LANGUAGE", None)
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=ANSWER_TIME, env=env).stdout
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=ANSWER_TIME, env=env).stdout
     except subprocess.TimeoutExpired:
         _answers.late = True
         return ""
@@ -1911,7 +1918,7 @@ def run_logged(what: str, cmd: list[str], timeout: int = 10) -> bool:
     env = dict(os.environ, LC_ALL="C.UTF-8")   # English error text in the journal
     env.pop("LANGUAGE", None)
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False, env=env)
+        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout, check=False, env=env)
     except (OSError, subprocess.SubprocessError) as e:
         journal(f"{what}: {' '.join(cmd)}: {e}")
         return False
@@ -2200,11 +2207,11 @@ def main(args: list[str]) -> int:
         if not saved:
             g["kop"] = t("Vastmaken aan Start lukte niet", "Could not pin to Start") if pin else \
                 t("Losmaken van Start lukte niet", "Could not unpin from Start")
-        print(json.dumps(g, ensure_ascii=False))
+        print(as_json(g))
         return 0
     if len(args) == 3 and args[0] == "--taakbalk" and args[1] in ("vastmaken", "losmaken"):
         taakbalk_zet(args[2], args[1] == "vastmaken")
-        print(json.dumps(gegevens(), ensure_ascii=False))
+        print(as_json(gegevens()))
         return 0
     if len(args) >= 4 and args[0] == "--naar-map" and args[1] in ("kopieer", "verplaats"):
         uit = naar_map(args[1], args[2], args[3:])
@@ -2214,7 +2221,7 @@ def main(args: list[str]) -> int:
         answer = to_trash(args[1:])
         print(json.dumps(answer))
         return 1 if answer else 0
-    print(json.dumps(gegevens(), ensure_ascii=False))
+    print(as_json(gegevens()))
     return 0
 
 
