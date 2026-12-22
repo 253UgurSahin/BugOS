@@ -18,6 +18,7 @@ Everything here is pure (no programs are run) so tools/test_gaming.py can check 
 
 from __future__ import annotations
 
+import math
 import shlex
 from dataclasses import dataclass, field
 
@@ -62,9 +63,10 @@ class UsageError(ValueError):
 
 def _number(value, default: float = 0.0) -> float:
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
         return default
+    return number if math.isfinite(number) else default   # 'inf' and 'nan' are numbers for Python
 
 
 def screens(doc: dict) -> list[Screen]:
@@ -150,11 +152,21 @@ def _extra_args(value: str, warnings: list[str]) -> list[str]:
         return []
 
 
+def _render(value: str, warnings: list[str]) -> str:
+    """BUGOS_SCOPE_RENDER lives there too: a size that is not one is ignored for the same reason (B181)."""
+    try:
+        render_size(value, 0, 0)
+        return value
+    except UsageError:
+        warnings.append(f"BUGOS_SCOPE_RENDER ignored (not a size): {value}")
+        return ""
+
+
 def parse(argv: list[str], env: dict[str, str]) -> tuple[Options, list[str]]:
     """Options from the environment first, then from the command line; everything after '--' is the game."""
     warnings: list[str] = []
     opts = Options(
-        render=env.get("BUGOS_SCOPE_RENDER", ""),
+        render=_render(env.get("BUGOS_SCOPE_RENDER", ""), warnings),
         output=env.get("BUGOS_SCOPE_OUTPUT", ""),
         hdr=_switch(env.get("BUGOS_SCOPE_HDR")),
         vrr=_switch(env.get("BUGOS_SCOPE_VRR")),

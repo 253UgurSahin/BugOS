@@ -119,8 +119,8 @@ gamescope nested:
 - Other settings: `--output DP-1`, `--hdr`/`--no-hdr`, `--vrr`/`--no-vrr` and `--fps N`. As environment variables:
   `BUGOS_SCOPE_OUTPUT`, `BUGOS_SCOPE_HDR=0/1`, `BUGOS_SCOPE_VRR=0/1`, `BUGOS_SCOPE_FPS`, plus `BUGOS_SCOPE_ARGS`
   for extra gamescope arguments (`-e` is never passed on, because it crashes a nested gamescope). A
-  `BUGOS_SCOPE_ARGS` that cannot be split (an unbalanced quote) is ignored with a warning on stderr, so it never
-  keeps a game from starting.
+  `BUGOS_SCOPE_ARGS` that cannot be split (an unbalanced quote) and a `BUGOS_SCOPE_RENDER` that is not a size are
+  ignored with a warning on stderr, so they never keep a game from starting.
 - Steam's overlay is in `LD_PRELOAD`. gamescope runs without it, and the game gets it back, so the overlay and Steam
   Input keep working (the ScopeBuddy fix).
 - bugos-scope runs the game directly when gamescope is missing, when `BUGOS_SCOPE_OFF=1` or `--off` is set, or when

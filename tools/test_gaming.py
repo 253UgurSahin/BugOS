@@ -138,6 +138,16 @@ try:
           f"scope: BUGOS_SCOPE_ARGS with an unbalanced quote is ignored, with a warning ({opts.warnings})")
 except ValueError as error:
     check(False, f"scope: BUGOS_SCOPE_ARGS with an unbalanced quote must not raise ({error!r})")
+# B181: the same for the other settings that live there. A wrong render size stopped every game, without a word.
+for name, wrong in (("BUGOS_SCOPE_RENDER", "67"), ("BUGOS_SCOPE_RENDER", "high"), ("BUGOS_SCOPE_FPS", "inf")):
+    try:
+        opts, game = bs.parse(["--", "g"], {name: wrong})
+        run, _ = bs.build(game, opts, main, {}, "/usr/bin/gamescope")
+        check(run[-1] == "g" and "-w" not in run and (opts.fps, opts.render) == (0, "")
+              and (any(name in w for w in opts.warnings) or name == "BUGOS_SCOPE_FPS"),
+              f"B181: scope: {name}={wrong} is ignored and the game starts ({opts.warnings})")
+    except Exception as error:  # noqa: BLE001
+        check(False, f"B181: scope: {name}={wrong} must not keep the game from starting ({error!r})")
 for bad in (["--render"], ["--fps", "lots"], ["--whatever"]):
     try:
         bs.parse(bad, {})
