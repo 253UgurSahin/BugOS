@@ -1451,6 +1451,9 @@ tv.details.melding.knop.click()   # 101 kreeg al Beëindigen: dan mag geforceerd
 klopt(wacht_tot(lambda: _beeindigd == [(101, True)], 5),
       f"Details: de knop in die melding beëindigt geforceerd (Beëindigen was al geprobeerd) ({_beeindigd})")
 _sh.rmtree(PROC / "101", ignore_errors=True)
+# It is gone now, and the page says so. Wait for that: it comes a moment later, over the message of a next step.
+klopt(wacht_tot(lambda: "Isolated Web Co is geforceerd beëindigd" in tv.details.melding.tekst.text(), 5),
+      f"Details: 101 ook: 'is geforceerd beëindigd' ({tv.details.melding.tekst.text()!r})")
 tv.nog_bezig(_r101, False)
 klopt("is beëindigd" in tv.details.melding.tekst.text(), "Details: is het weg, dan 'is beëindigd'")
 # Wat bij BugOS hoort of niet van jou is, beëindigt beeindig_regel nooit (ook niet als iets anders hem aanroept): er
