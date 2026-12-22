@@ -1,10 +1,11 @@
 #!/usr/bin/python3
 """bugos-account-cleanup - what the computer keeps per login name goes when the account is gone or changes.
 
-fprintd keeps the fingers under the login name (/var/lib/fprint/<name>) and Family a child's screen time limits. Nothing
-deletes them with the account, so the next person with that login name would get them. Run as root by
-bugos-account-cleanup.service: when /etc/passwd or /etc/group changed (bugos-account-cleanup.path; Settings, KDE's Users
-page and userdel all end there) and once at every start. A child who is made an administrator leaves Family as well.
+fprintd keeps the fingers under the login name (/var/lib/fprint/<name>), Family a child's screen time limits, and the
+sign-in screen who is signed in without a password. Nothing deletes them with the account, so the next person with that
+login name would get them. Run as root by bugos-account-cleanup.service: when /etc/passwd or /etc/group changed
+(bugos-account-cleanup.path; Settings, KDE's Users page and userdel all end there) and once at every start. A child who
+is made an administrator leaves Family as well.
 
 An account is gone when no name service knows it (getpwnam), so system accounts and accounts that are not in
 /etc/passwd stay. Exit code 1 when something could not be deleted; every step is one line in the journal
@@ -26,6 +27,10 @@ import bugos_family as fam  # noqa: E402
 
 FINGERPRINTS = Path(os.environ.get("BUGOS_FPRINT_DIR", "/var/lib/fprint"))
 ACCOUNTS = [Path(p) for p in os.environ.get("BUGOS_ACCOUNT_FILES", "/etc/passwd:/etc/group").split(":")]
+# [Autologin] User=<name>: Log in without a password (bugos-login) and Start in Console mode (bugos-console-root).
+SIGN_IN = [Path(p) for p in os.environ.get("BUGOS_SIGN_IN_FILES", ":".join((
+    "/etc/plasmalogin.conf.d/50-bugos-login.conf", "/etc/sddm.conf.d/50-bugos-login.conf",
+    "/etc/sddm.conf.d/60-bugos-console.conf"))).split(":")]
 FPRINTD = "net.reactivated.Fprint"
 LOGIN_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*")
 
@@ -88,6 +93,23 @@ def family() -> bool:
         return fam.tick() == 0
 
 
+def automatic_sign_in() -> bool:
+    """The computer does not sign in somebody who is gone, nor the next person with that login name."""
+    ok = True
+    for path in SIGN_IN:
+        try:
+            user = re.search(r"^User=(.+)$", path.read_text(encoding="utf-8"), re.M)
+            if user and gone(user[1]):
+                path.unlink()
+                log(f"automatic sign-in of {user[1]!r} deleted: no such account any more ({path})")
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError) as e:
+            log(f"automatic sign-in: {path}: {e}", warning=True)
+            ok = False
+    return ok
+
+
 def accounts() -> list[tuple[int, int, int]]:
     found = [p.stat() for p in ACCOUNTS if p.exists()]
     return [(s.st_ino, s.st_mtime_ns, s.st_size) for s in found]
@@ -97,7 +119,7 @@ def main() -> int:
     # A path unit does not see a change that comes while its service runs: again until the accounts stay the same.
     for _round in range(20):
         before = accounts()
-        ok = all([fingerprints(), family()])
+        ok = all([fingerprints(), family(), automatic_sign_in()])
         if accounts() == before:
             return 0 if ok else 1
     log("stopped: the accounts keep changing", warning=True)

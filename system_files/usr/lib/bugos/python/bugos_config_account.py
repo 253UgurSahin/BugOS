@@ -755,7 +755,9 @@ _laatst_weg: float | None = None   # wanneer we iemand weghaalden (zie maak_pers
 
 def verwijder_persoon(p: Persoon) -> tuple[bool, str]:
     """Iemand van deze computer halen, met al zijn bestanden. Reden: 'ik', 'laatste', 'ingelogd', 'geweigerd',
-    'fout'. Bestanden bewaren bieden we niet: het volgende nieuwe account krijgt hetzelfde uid, en dus die map."""
+    'fout'. Bestanden bewaren bieden we niet: het volgende nieuwe account krijgt hetzelfde uid, en dus die map.
+    What belongs to the login name (fingerprints, screen time, automatic sign-in) goes when the account is really gone:
+    bugos-account-cleanup."""
     global _laatst_weg
     if p.ik:
         return False, "ik"
@@ -771,10 +773,6 @@ def verwijder_persoon(p: Persoon) -> tuple[bool, str]:
         return True, ""
     if p.naam in ingelogd_nu():
         return False, "ingelogd"
-    if lees_autologin(_inlog_teksten(), p.naam):
-        # Eerst 'inloggen zonder wachtwoord' uit (daarna kent bugos-login die naam niet meer).
-        if _c.draai("pkexec", "/usr/bin/bugos-login", "uit", p.naam, timeout=600)[0] != 0:
-            return False, "geweigerd"
     # Niet via QtDBus: DeleteUser wil een int64 en PySide6 stuurt een klein getal als int32 (InvalidArgs). gdbus
     # leest de soorten uit de beschrijving van de dienst. Het uid lazen we zelf (een getal: niets in te smokkelen).
     # --timeout: anders geeft gdbus het na 25 s op, terwijl je nog je wachtwoord typt of de bestanden nog weggaan.

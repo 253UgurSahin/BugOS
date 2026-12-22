@@ -640,7 +640,8 @@ import subprocess  # noqa: E402
 CLEANUP = ROOT / "system_files/usr/libexec/bugos-account-cleanup"
 policy_file.write_text(fam.policy_text({u: fam.Child(u) for u in ("nobody", "gone-person")}))
 done = subprocess.run([sys.executable, str(CLEANUP)], capture_output=True, text=True, timeout=60,
-                      env={**os.environ, "BUGOS_FPRINT_DIR": str(TMP / "no-fingerprints")})
+                      env={**os.environ, "BUGOS_FPRINT_DIR": str(TMP / "no-fingerprints"),
+                           "BUGOS_SIGN_IN_FILES": str(TMP / "no-automatic-sign-in")})
 check(done.returncode == 0 and set(fam.load_policy()) == {"nobody"},
       f"removed account: out of Family at once (exit {done.returncode}, {sorted(fam.load_policy())}) {done.stderr[-300:]}")
 unit = (ROOT / "system_files/usr/lib/systemd/system/bugos-account-cleanup.service").read_text().splitlines()

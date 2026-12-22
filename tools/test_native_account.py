@@ -177,10 +177,16 @@ ca.naam_bestaat = lambda n: True
 _oud_sleep = ca.time.sleep
 ca.time.sleep = lambda s: None
 _o17f, _u17f = vang(bi.verwijder_persoon, _gast, antwoord=lambda c: (1, "") if c[0] == "gdbus" else (0, ""))
+# B151: someone who signs in without a password, and the window for the administrator's password is closed.
+_real_texts, ca._inlog_teksten = ca._inlog_teksten, lambda: ["[Autologin]\nUser=gast\nSession=plasma\n"]
+_o151, _u151 = vang(bi.verwijder_persoon, _gast, antwoord=lambda c: (1, "") if c[0] == "gdbus" else (0, ""))
+ca._inlog_teksten = _real_texts
 ca.time.sleep = _oud_sleep
 ca.naam_bestaat = _oud_nb
 klopt(_u17e == (True, "") and ca._laatst_weg is not None and _u17f == (False, "geweigerd"),
       f"I1: gdbus gaf op maar de persoon is weg: gelukt; nog daar: geweigerd ({_u17e}, {_u17f})")
+klopt(_u151 == (False, "geweigerd") and [c[:2] for c in _o151 if c[0] == "pkexec"] == [],
+      f"B151: when the removal is cancelled, the automatic sign-in of that person is still on ({_o151})")
 ca.mensen = _real_mensen
 # I3: in de voorbeeldstand nooit loginctl of gdbus, en 'jezelf' komt uit p.ik (niet uit os.getuid()).
 _o17g: list = []
@@ -268,6 +274,11 @@ if sys.argv[-1].endswith("GetDevices"):
 (_c140 / "bin/gdbus").chmod(0o755)
 
 
+_SIGN_IN = ("plasmalogin.conf.d/50-bugos-login.conf", "sddm.conf.d/50-bugos-login.conf", "sddm.conf.d/60-bugos-console.conf")
+for _f in _SIGN_IN:
+    (_c140 / "etc" / _f).parent.mkdir(parents=True, exist_ok=True)
+
+
 def _cleanup(*names: str, **files: str) -> tuple[int, set[str], str]:
     """Run the real script on a fresh folder with fingers of these names: (exit code, names that are left, gdbus calls)."""
     for rest in (_c140 / "fprint", _c140 / "one-more"):
@@ -285,7 +296,8 @@ def _cleanup(*names: str, **files: str) -> tuple[int, set[str], str]:
     try:
         r = subprocess.run([sys.executable, str(CLEANUP)], capture_output=True, text=True, timeout=60, env={
             **os.environ, "PATH": f"{_c140 / 'bin'}:{os.environ['PATH']}", "CLEANUP_TEST": str(_c140),
-            "BUGOS_FPRINT_DIR": str(_c140 / "fprint"), "BUGOS_ACCOUNT_FILES": str(_c140 / "passwd")})
+            "BUGOS_FPRINT_DIR": str(_c140 / "fprint"), "BUGOS_ACCOUNT_FILES": str(_c140 / "passwd"),
+            "BUGOS_SIGN_IN_FILES": ":".join(str(_c140 / "etc" / f) for f in _SIGN_IN)})
     except OSError as e:
         return 127, {p.name for p in (_c140 / "fprint").iterdir()}, str(e)
     calls = (_c140 / "calls").read_text() if (_c140 / "calls").exists() else ""
@@ -310,6 +322,17 @@ klopt("PathChanged=/etc/passwd" in _t140[0] and "WantedBy=paths.target" in _t140
       and "systemctl enable bugos-account-cleanup.path bugos-account-cleanup.service\n"
       in (ROOT / "build_files/build.sh").read_text(encoding="utf-8") and os.access(CLEANUP, os.X_OK),
       "B140: it runs whenever /etc/passwd changes (Settings, KDE's Users page, a terminal) and at every start")
+# B151: the same for the automatic sign-in: Log in without a password, and Start in Console mode.
+_left = {}
+for _who in ("gone-person", "root"):
+    for _f in _SIGN_IN:
+        (_c140 / "etc" / _f).write_text(f"# BugOS\n[Autologin]\nUser={_who}\nSession=plasma\n")
+    _code = _cleanup("root")[0]
+    _left[_who] = (_code, [f for f in _SIGN_IN if (_c140 / "etc" / f).exists()])
+klopt(_left == {"gone-person": (0, []), "root": (0, list(_SIGN_IN))},
+      f"B151: with the account goes its automatic sign-in, of someone else it stays ({_left})")
+klopt(all(f"ConditionPathExists=|/etc/{f}" in _t140[1] and f'"/etc/{f}"' in CLEANUP.read_text() for f in _SIGN_IN),
+      "B151: the cleanup also runs when that is all there is")
 
 # ===================================== calls that wait for a password window (B136) ===
 # The real functions down to QtDBus; only the bus is a stand-in, which writes down how long each call may take. When

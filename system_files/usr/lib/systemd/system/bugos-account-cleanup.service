@@ -1,11 +1,15 @@
 # Deletes what is kept per login name of accounts that are gone (/usr/libexec/bugos-account-cleanup), so the next person
 # with that login name does not get it. Started by bugos-account-cleanup.path, and once at every start for an account
-# that was removed while nothing watched. Not started at all when nothing is kept (no fingers, no children).
+# that was removed while nothing watched. Not started at all when nothing is kept (no fingers, no children, nobody who
+# signs in without a password).
 [Unit]
 Description=Delete the data of removed accounts
 After=local-fs.target nss-user-lookup.target systemd-homed.service
 ConditionDirectoryNotEmpty=|/var/lib/fprint
 ConditionPathExists=|/var/lib/bugos/family/policy.json
+ConditionPathExists=|/etc/plasmalogin.conf.d/50-bugos-login.conf
+ConditionPathExists=|/etc/sddm.conf.d/50-bugos-login.conf
+ConditionPathExists=|/etc/sddm.conf.d/60-bugos-console.conf
 # Several accounts changed quickly after each other is normal: never stop watching because of it.
 StartLimitIntervalSec=0
 
