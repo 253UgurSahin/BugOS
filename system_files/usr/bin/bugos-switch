@@ -480,6 +480,11 @@ def venster() -> int:
                                                   "Files to the trash, settings back to how they were"))
             self.terug_knop.clicked.connect(self.vraag_terugdraaien)
             terug_rij.addWidget(self.terug_knop)
+            # The summary of the last transfer again (what you still do yourself), also without the stick.
+            self.last_time_knop = rustig.tekst_knop(t("Zo ging het", "How it went"))
+            self.last_time_knop.clicked.connect(lambda: self.toon_af(self.last_time))
+            self.last_time: list[ot.Uitslag] = []
+            terug_rij.addWidget(self.last_time_knop)
             terug_rij.addStretch(1)
             tl.addLayout(terug_rij)
             self.terug_tekst = rustig.bovenregel()
@@ -566,6 +571,17 @@ def venster() -> int:
         def zet_af(self, af: bool) -> None:
             self.af = af
             self.knop.setText(t("Klaar", "Done") if af else t("Overzetten", "Transfer"))
+            self.last_time_knop.setVisible(bool(self.last_time) and not af)
+
+        def toon_af(self, uitslagen: list, zin: str = "") -> None:
+            """The page after a transfer: how it went, and 'Done'. Also to read it again later."""
+            self.kop_bij("zelf" if any(u.soort != ot.GOED for u in uitslagen) else "klaar", zin)
+            for x in (self.balk, self.wat, self.kiezer_kop, self.kiezer, self.overzicht_kop, self.overzicht):
+                x.hide()
+            self.toon_samenvatting(uitslagen)
+            self.klaar_kop.hide()   # the big title already says how it went
+            self.zet_af(True)
+            self.knop.setEnabled(True)
 
         # ---------------------------------------------------------------- de schijf ---
 
@@ -577,14 +593,20 @@ def venster() -> int:
         # ------------------------------------------------------------ terugdraaien ---
 
         def toon_terug(self) -> None:
-            """Het blok 'Alles terugdraaien': alleen als er een logboek is, met wat erin staat."""
+            """The block at the bottom about the last transfer, when there is a log of it: 'Undo everything' with what
+            is in the log, and 'How it went'."""
             boek = lb.Logboek()
             heeft = not boek.leeg()
             if heeft:
                 self.terug_tekst.setText(boek.samenvatting() + " " + t(
                     "Wat je daarna zelf veranderde, blijft staan.", "What you changed yourself afterwards stays."))
-            self.terug.setVisible(heeft)
+            for x in (self.terug_vraag, self.terug_knop, self.terug_tekst):
+                x.setVisible(heeft)
+            self.last_time = boek.oude_uitslagen()
+            self.last_time_knop.setVisible(bool(self.last_time) and not self.af)
+            self.terug.setVisible(heeft or bool(self.last_time))
             self.terug_knop.setEnabled(heeft and not self.bezig())
+            self.last_time_knop.setEnabled(not self.bezig())
 
         def vraag_terugdraaien(self) -> None:
             if self.bezig():
@@ -610,7 +632,7 @@ def venster() -> int:
 
         def start_terugdraaien(self) -> None:
             """Na 'Terugdraaien' in de vraag (los, zodat een test het zonder vraagvenster kan doen)."""
-            for w in (self.knop, self.kiezer, self.overzicht, self.terug_knop):
+            for w in (self.knop, self.kiezer, self.overzicht, self.terug_knop, self.last_time_knop):
                 w.setEnabled(False)
             self.melding.zet(t("Bezig met terugdraaien... Vraagt BugOS je wachtwoord, typ het dan in (voor de tijdzone "
                                "of de printers).", "Undoing... If BugOS asks for your password, type it (for the time "
@@ -668,7 +690,7 @@ def venster() -> int:
 
         def gekozen_veranderd(self) -> None:
             gekozen = self.kiezer.gekozen()
-            self.knop.setEnabled(gekozen is not None)
+            self.knop.setEnabled(self.af or gekozen is not None)
             if self.bezig():
                 return
             sleutel = None
@@ -677,20 +699,26 @@ def venster() -> int:
                     sleutel = (gekozen, ot.infobestand(Path(gekozen)).stat().st_mtime)
                 except (OSError, AttributeError):   # geen infobestand (meer): AttributeError op None
                     sleutel = (gekozen, 0)
-            if sleutel != self._overzicht_van:
-                self._overzicht_van = sleutel
-                self.zet_af(False)
+            if sleutel == self._overzicht_van or (sleutel is None and self.af):
+                return   # nothing new; or the stick is out after the transfer: how it went stays on screen
+            self._overzicht_van = sleutel
+            self.zet_af(False)
+            told = self.samenvatting.isVisibleTo(self)   # after 'Done' or an undo: what you still have to do yourself
+            if sleutel is not None or not told:
                 self.kop_bij()
-                self.toon_overzicht(Path(gekozen) if gekozen else None)
-                self.stick_melding()
+            if sleutel is not None and told:
+                self.melding.zet("")   # (that was about the stick before this one)
+            self.toon_overzicht(Path(gekozen) if gekozen else None)
+            self.stick_melding()
 
         def toon_overzicht(self, bron: Path | None) -> None:
             """Het overzicht van deze schijf: een schuifje per onderdeel (alles aan), en de programma's."""
             self.overzicht.leeg()
             self.programmas.leeg()
             self.schakelaars = {}
-            for x in (self.klaar_kop, self.samenvatting):
-                x.hide()
+            if bron is not None:   # (the stick is out: what you still have to do yourself stays)
+                for x in (self.klaar_kop, self.samenvatting):
+                    x.hide()
             delen = ot.onderdelen(bron) if bron is not None else []
             for o in delen:
                 # Bijna alles staat aan; taal en notatie die anders zijn dan nu niet (D-10).
@@ -701,7 +729,7 @@ def venster() -> int:
             heeft = bool(delen)
             self.overzicht_kop.setVisible(heeft)
             self.overzicht.setVisible(heeft)
-            self.wat.setVisible(bron is None)
+            self.wat.setVisible(bron is None and not self.samenvatting.isVisibleTo(self))
             self.kiezer_kop.setVisible(True)
             self.kiezer.setVisible(True)
             self.toon_programmas(info(bron).get("programmas") if bron is not None else None)
@@ -806,7 +834,7 @@ def venster() -> int:
             alles = []
             if not self.stick_info:
                 alles.append(ot.Uitslag("bestanden", ot.ZELF, ot.unfinished_text()))
-            if "bestanden" in self.keuze:
+            if "bestanden" in self.keuze or self.deels:
                 alles.append(ot.Uitslag("bestanden", ot.ZELF if self.deels else ot.GOED,
                                         deels_uitleg(self.deels) if self.deels else
                                         t("Je bestanden staan op hun plek.", "Your files are in place.")))
@@ -830,19 +858,10 @@ def venster() -> int:
                    t("Klaar! Kijk hieronder wat er is gebeurd.", "Done! See below what happened.") if mis else
                    t("Klaar! Alles staat op BugOS.", "Done! Everything is on BugOS."))
             self.melding.zet(kop, "let_op" if self.deels else "goed")
-            if not self.deels and not mis:
+            if not mis:
                 self.melding.hide()
-            self.kop_bij("zelf" if self.deels or mis else "klaar", deels_uitleg(self.deels) if self.deels else "")
-            self.balk.hide()
-            self.wat.hide()
-            self.kiezer_kop.hide()
-            self.kiezer.hide()
-            self.overzicht_kop.hide()
-            self.overzicht.hide()
-            self.toon_samenvatting(alles)
-            self.klaar_kop.hide()   # the big title already says how it went
-            self.zet_af(True)
-            if self.deels or mis:
+            self.toon_af(alles, deels_uitleg(self.deels) if self.deels else "")
+            if mis:
                 self.sluit_na = False  # dat moet je kunnen lezen, ook na 'Eerst afmaken'
             self.vrij()
 
@@ -967,6 +986,7 @@ def venster() -> int:
             self.kiezer.setEnabled(False)
             self.overzicht.setEnabled(False)
             self.terug_knop.setEnabled(False)
+            self.last_time_knop.setEnabled(False)
             for x in (self.klaar_kop, self.samenvatting):
                 x.hide()
             self.kop_bij("bezig")

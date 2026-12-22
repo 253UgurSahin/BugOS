@@ -15,7 +15,8 @@ Wat we testen, met een nep-thuismap in een tijdelijke map en nep-programma's (aa
   - terugdraaien: bestanden naar de prullenbak, een bestand dat je zelf veranderde blijft staan, lege mappen weg,
     instellingen terug (taal vóór de notatie), wifi en printers eruit, het Thunderbird-profiel naar de prullenbak en
     profiles.ini zoals het was;
-  - het venster: 'Alles terugdraaien' staat er zodra er een logboek is, en werkt.
+  - het venster: 'Alles terugdraaien' staat er zodra er een logboek is, en werkt;
+  - the window: how it went, and what you still do yourself, stays when the stick is out, and can be opened again.
 
 Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_switch_slimmer.py
 """
@@ -551,6 +552,76 @@ with contextlib.redirect_stderr(_err):
     bo.zonder_venster(CLASH)
 klopt("copy-log.txt" in _err.getvalue() and "thesis.docx" in _err.getvalue(),
       f"B070: without a window it says both too ({_err.getvalue()!r})")
+
+# B071: how it went, and what you still have to do yourself, stays when the stick is out, and can be opened again.
+AWAY = TMP / "stick-is-out"
+
+
+def look(w) -> tuple[str, str, bool, list[str]]:
+    """The window as you see it after it looked at the drives again: title, red button (on?), and the summary."""
+    w.ververs()
+    app.processEvents()
+    return (w.titel.text(), w.knop.text(), w.knop.isEnabled(),
+            lines(w.samenvatting) if w.samenvatting.isVisibleTo(w) else [])
+
+
+put_files(CLASH / "Extra" / "Work", {_long: "D"}, 1_700_000_000)   # this one cannot come along (see B068)
+put_files(WORK, {_long: "C"}, 1_600_000_000)
+w = transfer(CLASH, {"extra"})
+_done = look(w)
+klopt(_done[:3] == ("Bijna alles staat op BugOS", "Klaar", True) and "thesis.docx" in " ".join(_done[3])
+      and "Een paar bestanden uit Work konden niet mee" in " ".join(_done[3]),
+      f"B071: window: everything that is left to do is in the summary ({_done})")
+shutil.move(CLASH, AWAY)
+_out = look(w)
+klopt(_out == _done and not w.kiezer.isVisibleTo(w), f"B071: window: the stick is out, the summary stays ({_out})")
+shutil.move(AWAY, CLASH)
+_in = look(w)
+klopt(_in == _done, f"B071: window: the same stick back in (for copy-log.txt): the summary stays ({_in})")
+os.utime(CLASH / "bugos-switch.json", (1, 1))
+_other = look(w)
+klopt(_other == ("Haal alles van je oude pc", "Overzetten", True, []) and not w.melding.isVisibleTo(w),
+      f"B071: window: another stick: its overview, and no 'Done' any more ({_other}, {w.melding.tekst.text()!r})")
+w.close()
+shutil.move(CLASH, AWAY)
+bo.venster()
+w = _gevangen[-1]
+w.show()
+_new = look(w)
+klopt(_new[0] == "Haal alles van je oude pc" and _new[1:] == ("Overzetten", False, [])
+      and getattr(w, "last_time_knop", None) is not None and w.last_time_knop.isVisibleTo(w),
+      f"B071: window: opened again: ready for a drive, with a button for how it went ({_new})")
+if hasattr(w, "last_time_knop"):
+    w.last_time_knop.click()
+_again = look(w)
+klopt(_again == _done and not w.kiezer.isVisibleTo(w) and not w.last_time_knop.isVisibleTo(w)
+      if hasattr(w, "last_time_knop") else False, f"B071: window: that button opens the same summary ({_again})")
+shutil.move(AWAY, CLASH)
+_plug = look(w)
+klopt(_plug == ("Haal alles van je oude pc", "Overzetten", True, []) and w.overzicht.isVisibleTo(w)
+      and w.kiezer.isVisibleTo(w) and not w.melding.isVisibleTo(w),
+      f"B071: window: a stick goes in: the overview of that stick, without the old summary ({_plug})")
+for _part, _switch in w.schakelaars.items():
+    _switch.setChecked(_part == "extra")
+w.begin()
+klopt(w.bezig() and not w.last_time_knop.isEnabled(), "B071: window: that button is off during a transfer")
+wacht(lambda: not w.bezig() and w.samenvatting.isVisibleTo(w))
+w.close()
+bo.venster()
+w = _gevangen[-1]
+w.show()
+klopt(w.overzicht.isVisibleTo(w) and w.last_time_knop.isVisibleTo(w) and w.last_time_knop.isEnabled(),
+      "B071: window: opened again with the stick in: the overview, and that button")
+w.teruggedraaid([ot.Uitslag("firefox", ot.ZELF, "Kies je vorige profiel.")])
+app.processEvents()
+shutil.move(CLASH, AWAY)
+_out = look(w)
+klopt("Kies je vorige profiel" in " ".join(_out[3]) and _out[0] == "Bijna alles staat op BugOS"
+      and not w.overzicht.isVisibleTo(w),
+      f"B071: window: after an undo, what is left to do stays too when the stick is out ({_out})")
+shutil.move(AWAY, CLASH)
+w.close()
+(CLASH / "Extra" / "Work" / _long).unlink()
 shutil.rmtree(WORK)
 for p in _cv:
     p.unlink(missing_ok=True)
