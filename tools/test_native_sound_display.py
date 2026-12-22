@@ -737,6 +737,91 @@ klopt(not gp.test_bezig, "A: 'Microfoon uit' tijdens de test: de test stopt")
 gp.mic_uit.setChecked(False)
 wacht()
 
+# B311: what happens outside the page while it is open: a headset is plugged in (the sound server moves to it at once),
+# the volume keys. The page looks again every few seconds, draws only what is different, and leaves alone what you hold.
+_outside = {"volume": 40, "outputs": [("Speakers", True), ("TV", False)], "takes": 0.0, "now": 0, "most": 0, "reads": 0}
+
+
+def _sound_outside():
+    _outside["reads"] += 1
+    _outside["now"] += 1
+    _outside["most"] = max(_outside["most"], _outside["now"])
+    answer = _outside["volume"], False, [bi.Uitgang(n, n, d) for n, d in _outside["outputs"]]
+    time.sleep(_outside["takes"])   # a late answer says how it was when it was asked
+    _outside["now"] -= 1
+    return answer
+
+
+def _seen() -> tuple:
+    return [(r.titel.text(), r.property("klikbaar") != "true") for r in rijen_in(gp.lijst)], gp.regelaar.getal.text()
+
+
+_real_sound = bi.geluid, bi.zet_volume
+bi.geluid, bi.zet_volume = _sound_outside, lambda p: _outside.update(volume=p)
+gp.ververs()
+wacht()
+if hasattr(gp, "follow"):
+    gp.follow.timer.setInterval(30)
+_at_first, _rows = _seen(), rijen_in(gp.lijst)
+wacht_ms(200)
+_still = rijen_in(gp.lijst)
+_outside["volume"] = 60
+wacht_ms(200)
+klopt(_seen() == (_at_first[0], "60%") and all(a is b for a, b in zip(_rows, _still + rijen_in(gp.lijst))),
+      f"B311: the volume keys move the slider of the open page, and the outputs keep their place ({_seen()})")
+venster.activateWindow()
+rijen_in(gp.lijst)[1].setFocus()
+wacht()
+_outside.update(volume=85, outputs=[("Speakers", False), ("TV", False), ("USB headset", True)])
+wacht_ms(200)
+klopt(_seen() == ([("Speakers", False), ("TV", False), ("USB headset", True)], "85%"),
+      f"B311: a headset that is plugged in is there, in use, with its own volume ({_seen()})")
+_focus = [r.titel.text() for r in rijen_in(gp.lijst) if r.hasFocus()]
+_outside.update(outputs=[("Speakers", False), ("TV", True), ("USB headset", False)])   # chosen: no longer a button
+wacht_ms(200)
+_next = [r.titel.text() for r in rijen_in(gp.lijst) if r.hasFocus()]
+klopt((_focus, _next) == (["TV"], ["Speakers"]),
+      f"B311: the keyboard stays on the same output when the list changes, or goes to the nearest one ({_focus}, {_next})")
+gp.regelaar.balk.setSliderDown(True)
+_outside["volume"] = 10
+wacht_ms(200)
+_held = gp.regelaar.getal.text()
+gp.regelaar.balk.setSliderDown(False)
+wacht_ms(200)
+klopt((_held, gp.regelaar.getal.text()) == ("85%", "10%"),
+      f"B311: a slider that you hold stays under the mouse ({_held}, then {gp.regelaar.getal.text()})")
+_outside.update(takes=0.15, most=0)
+wacht_ms(100)
+gp.regelaar.balk.setValue(70)
+_numbers = set()
+for _ in range(60):
+    wacht_ms(10)
+    _numbers.add(gp.regelaar.getal.text())
+klopt(_numbers == {"70%"} and _outside["volume"] == 70 and _outside["most"] == 1,
+      f"B311: an answer from before your change is not shown, and slow answers do not pile up ({_numbers}, {_outside['most']} at once)")
+_outside["takes"] = 0.0
+wacht_ms(200)
+venster.showMinimized()
+wacht_ms(100)
+_count = _outside["reads"]
+wacht_ms(200)
+_minimised = _outside["reads"] - _count
+venster.showNormal()
+venster.ga_naar("meldingen")
+wacht_ms(100)
+_count = _outside["reads"]
+wacht_ms(200)
+_away = _outside["reads"] - _count
+venster.ga_naar("geluid")
+wacht_ms(200)
+klopt((_minimised, _away) == (0, 0) and _outside["reads"] > _count + 2,
+      f"B311: nothing is read while the window is minimised or another page is open ({_minimised}, {_away})")
+bi.geluid, bi.zet_volume = _real_sound
+if hasattr(gp, "follow"):
+    gp.follow.timer.setInterval(3000)
+gp.ververs()
+wacht()
+
 # 33: de pagina Energie (voorbeeld: 76 %, op de batterij, 12000 s)
 venster.ga_naar("energie")
 wacht()

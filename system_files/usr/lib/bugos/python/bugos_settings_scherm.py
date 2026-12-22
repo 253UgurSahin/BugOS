@@ -13,8 +13,9 @@ import bugos_settings_power as bsp
 import bugos_ui
 from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, px,
                       schermmaat, sectie, t)
-from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, KiesDialoog, Kolommen, Regelaar, beta_row, log_hidden,
-                                       niets_gekozen, op_achtergrond, schuifje, show_choice, tegelijk, run_dialog)
+from bugos_settings_onderdelen import (Blad, Doorloop, Follow, Keuzes, KiesDialoog, Kolommen, Regelaar, beta_row,
+                                       keep_focus, log_hidden, niets_gekozen, op_achtergrond, schuifje, show_choice,
+                                       tegelijk, run_dialog)
 from bugos_settings_systeem import Schakelaars
 from bugos_settings_taakbalk import VOORBEELD_STAND, samenvatting, taakbalk_stand
 from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QTimer
@@ -50,11 +51,16 @@ class GeluidPagina(Blad):
     kde = "kcm_pulseaudio"
 
     def bouw(self) -> None:
+        def lees():
+            geluid, mic = tegelijk(bi.geluid, bi.microfoon)   # tegelijk, niet na elkaar (zie tegelijk)
+            return (*geluid, mic)
+        self.follow = Follow(self, lees, self.toon, lambda: self.regelaar.held() or self.mic_regelaar.held())
+        self.outputs = self.inputs = None   # what the lists show: made again only when that changed
         g = self.kaart()
         self.regelaar = Regelaar()
-        self.regelaar.veranderd.connect(lambda w: op_achtergrond(self, lambda: bi.zet_volume(w), lambda _u: None))
+        self.regelaar.veranderd.connect(lambda w: self.follow.change(lambda: bi.zet_volume(w)))
         g.voeg(Rij("geluid", t("Volume", "Volume"), "", self.regelaar))
-        self.stil = schuifje(False, lambda aan: op_achtergrond(self, lambda: bi.zet_stil(aan), lambda _u: None))
+        self.stil = schuifje(False, lambda aan: self.follow.change(lambda: bi.zet_stil(aan)))
         g.voeg(Rij("kruis", t("Geluid uit", "Mute"), t("Alles even stil", "Everything quiet for a moment"),
                    self.stil))
         self.lijst = self.kaart(t("Waar komt het geluid uit? Klik om te kiezen.",
@@ -64,8 +70,7 @@ class GeluidPagina(Blad):
         self.lay.addWidget(sectie(t("Microfoon", "Microphone"), wrap=True))
         self.mic_kaart = kaart_zonder_kop(self.lay)
         self.mic_regelaar = Regelaar()
-        self.mic_regelaar.veranderd.connect(
-            lambda w: op_achtergrond(self, lambda: bi.zet_microfoon_volume(w), lambda _u: None))
+        self.mic_regelaar.veranderd.connect(lambda w: self.follow.change(lambda: bi.zet_microfoon_volume(w)))
         self.mic_kaart.voeg(Rij(MIC, t("Volume", "Volume"), "", self.mic_regelaar))
         self.mic_uit = schuifje(False, self.zet_mic_uit)
         self.mic_kaart.voeg(Rij("kruis", t("Microfoon uit", "Microphone off"),
@@ -101,10 +106,7 @@ class GeluidPagina(Blad):
         self.mic_lijst = kaart_zonder_kop(self.lay)
 
     def ververs(self) -> None:
-        def lees():
-            geluid, mic = tegelijk(bi.geluid, bi.microfoon)   # tegelijk, niet na elkaar (zie tegelijk)
-            return (*geluid, mic)
-        op_achtergrond(self, lees, self.toon)
+        self.follow.now()
 
     def toon(self, uitkomst) -> None:
         if not uitkomst:
@@ -112,27 +114,41 @@ class GeluidPagina(Blad):
         volume, stil, uitgangen, *rest = uitkomst
         self.regelaar.zet(volume)
         self.stil.zet_stil(stil)
+        if uitgangen != self.outputs:
+            self.outputs = uitgangen
+            with keep_focus(self.lijst):
+                self.show_outputs(uitgangen)
+        if rest:
+            self.toon_microfoon(rest[0])
+
+    def show_outputs(self, uitgangen: list) -> None:
         leeg_groep(self.lijst)
         for u in uitgangen:
             if u.standaard:
                 self.lijst.voeg(Rij("vink", u.omschrijving, "", Chip(t("In gebruik", "In use"), "goed")))
             else:
                 rij = Rij("geluid", u.omschrijving, "", klikbaar=True, pijl=False)
-                rij.geklikt.connect(lambda x=u: op_achtergrond(self, lambda: bi.kies_uitgang(x.naam),
-                                                               lambda _u: self.ververs()))
+                rij.geklikt.connect(lambda x=u: self.follow.change(lambda: bi.kies_uitgang(x.naam)))
                 self.lijst.voeg(rij)
         if not uitgangen:
             self.lijst.voeg(Rij("geluid", t("Geen luidsprekers gevonden", "No speakers found"),
                                 t("Sluit een koptelefoon of luidspreker aan.", "Connect headphones or a speaker.")))
-        if rest:
-            self.toon_microfoon(rest[0])
 
     def toon_microfoon(self, m) -> None:
         if m is None:   # het lezen ging mis (Klusje gaf None): zoals 'reageert niet'
             m = bi.Microfoon(False, 0, False, [])
         self.mic = m
+        if self.inputs != (m.bereikbaar, m.ingangen, m.headsets):
+            self.inputs = (m.bereikbaar, m.ingangen, m.headsets)
+            with keep_focus(self.mic_lijst):
+                self.show_inputs(m)
+        self.mic_kaart.setVisible(m.bereikbaar and any(i.standaard for i in m.ingangen))
+        self.mic_lijst_kop.setVisible(m.bereikbaar and bool(m.ingangen or m.headsets))
+        self.mic_regelaar.zet(m.volume)
+        self.mic_uit.zet_stil(m.stil)
+
+    def show_inputs(self, m) -> None:
         leeg_groep(self.mic_lijst)
-        gekozen = any(i.standaard for i in m.ingangen)
         if not m.bereikbaar:
             self.mic_lijst.voeg(Rij(MIC, t("Het geluid reageert nu niet", "Sound is not responding right now"),
                                     t("Log uit en weer in. Helpt dat niet, start de computer dan opnieuw.",
@@ -157,10 +173,6 @@ class GeluidPagina(Blad):
                 self.mic_lijst.voeg(Rij(MIC, t("Geen microfoon gevonden", "No microphone found"),
                                         t("Sluit een headset of microfoon aan. Een webcam heeft er vaak ook een.",
                                           "Connect a headset or microphone. A webcam often has one too.")))
-        self.mic_kaart.setVisible(m.bereikbaar and gekozen)
-        self.mic_lijst_kop.setVisible(m.bereikbaar and bool(m.ingangen or m.headsets))
-        self.mic_regelaar.zet(m.volume)
-        self.mic_uit.zet_stil(m.stil)
 
     def kies_microfoon(self, ingang) -> None:
         self.stop_test()
@@ -187,7 +199,7 @@ class GeluidPagina(Blad):
     def zet_mic_uit(self, aan: bool) -> None:
         if aan:
             self.stop_test()
-        op_achtergrond(self, lambda: bi.zet_microfoon_stil(aan), lambda _u: None)
+        self.follow.change(lambda: bi.zet_microfoon_stil(aan))
 
     # ------------------------------------------------------ de microfoon testen ---
     # parec neemt op van de microfoon die gesprekken ook gebruiken (@DEFAULT_SOURCE@); er wordt niets bewaard, alleen

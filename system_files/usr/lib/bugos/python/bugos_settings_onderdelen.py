@@ -4,12 +4,14 @@ onderdelen (keuzes, schuifbalken, menu's), Blad (een pagina) en de dialogen om i
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 from bugos_ui import (K, Chip, Knop, Pagina, Rij, Schuif, StreepKnop, Venster, Zoekveld, kde_instelling, label,
                       lijn_icoon, ronde_knop, px, schaal_css, schermmaat, t, zoeksleutel)
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QBoxLayout, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLayout, QLineEdit,
-    QListWidget, QListWidgetItem, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QBoxLayout, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLayout,
+    QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget,
 )
 
 
@@ -81,6 +83,98 @@ def tegelijk(*werk) -> tuple:
     if fout:
         raise fout[0]
     return tuple(uit)
+
+
+class Follow(QObject):
+    """Keeps an open page up with what happens outside it: a headset that is plugged in, a connection that drops, the
+    volume keys. It reads again every few seconds, in the background, while the page is on screen. One read at a time,
+    so slow answers do not pile up (B277), and the page hears only of an answer that differs from the last one.
+
+    now(): read at once and show it (the page opens, a button did something). change(work): change something in the
+    background and read again after it. What was read before that says how it was: it is not shown any more."""
+
+    EVERY_MS = 3000
+
+    def __init__(self, page: QWidget, read, show, busy=lambda: False):
+        """busy: somebody is dragging a slider of the page: show nothing now, and look again."""
+        super().__init__(page)
+        self.page, self.read, self.show, self.busy = page, read, show, busy
+        self.shown: object = None    # the answer that the page shows
+        self.reading = self.again = False
+        self.changing = 0
+        self.timer = QTimer(self)
+        self.timer.setInterval(self.EVERY_MS)
+        self.timer.timeout.connect(self.look)
+        page.installEventFilter(self)
+        if page.isVisible():
+            self.timer.start()
+
+    def eventFilter(self, _page, e: QEvent) -> bool:  # noqa: N802
+        if e.type() == QEvent.Type.Show:
+            self.timer.start()
+        elif e.type() == QEvent.Type.Hide:
+            self.timer.stop()
+        return False
+
+    def on_screen(self) -> bool:
+        # On Wayland a window does not hear that it is minimised, but it is no longer exposed.
+        window = self.page.window()
+        handle = window.windowHandle()
+        return not window.isMinimized() and (handle is None or handle.isExposed())
+
+    def look(self) -> None:
+        if not self.reading and not self.changing and self.on_screen():
+            self._start()
+
+    def now(self) -> None:
+        self.shown = None
+        if self.reading:
+            self.again = True
+        else:
+            self._start()
+
+    def change(self, work) -> None:
+        self.changing += 1
+
+        def done(_answer) -> None:
+            self.changing -= 1
+            self.now()
+        op_achtergrond(self.page, work, done)
+
+    def _start(self) -> None:
+        self.reading, self.again = True, False
+        op_achtergrond(self.page, self.read, self._answered)
+
+    def _answered(self, answer) -> None:
+        self.reading = False
+        if self.again and not self.changing:
+            self._start()
+        elif not self.changing and answer != self.shown and not self.busy() \
+                and QApplication.activePopupWidget() is None:   # a menu of a row goes away with its row
+            self.shown = answer
+            self.show(answer)
+
+
+@contextmanager
+def keep_focus(card: Groep):
+    """While the rows of a card are made again: the keyboard stays on the row with the same title (or on its button),
+    and goes to the nearest row that can be chosen when that one is gone."""
+    def rows() -> list:
+        return [w for w in (card.lay.itemAt(i).widget() for i in range(card.lay.count())) if hasattr(w, "titel")]
+
+    def target(row) -> QWidget | None:
+        return next((w for w in (row, *row.findChildren(QPushButton))
+                     if w.focusPolicy() != Qt.FocusPolicy.NoFocus and w.isEnabled()), None)
+
+    focus = QApplication.focusWidget()
+    was = next(((i, r.titel.text()) for i, r in enumerate(rows())
+                if focus is not None and (r is focus or r.isAncestorOf(focus))), None)
+    yield
+    able = [r for r in rows() if target(r)] if was is not None else []
+    if able:
+        row = min(able, key=lambda r: (r.titel.text() != was[1], abs(rows().index(r) - was[0])))
+        row.show()   # a new row is not on screen yet, and a widget that is not cannot have the focus
+        target(row).setFocus(Qt.FocusReason.OtherFocusReason)
 
 
 # ============================================================ onderdelen ===
@@ -398,6 +492,10 @@ class Regelaar(QWidget):
         self.wacht.setInterval(120)  # niet bij elke pixel iets aan de computer veranderen
         self.wacht.timeout.connect(lambda: self.veranderd.emit(self.balk.value()))
         self.balk.valueChanged.connect(lambda w: (self.getal.setText(f"{w}%"), self.wacht.start()))
+
+    def held(self) -> bool:
+        """Somebody is moving it, or did just now: what was read must not move it back."""
+        return self.balk.isSliderDown() or self.wacht.isActive()
 
     def zet(self, waarde: int) -> None:
         self.balk.blockSignals(True)
