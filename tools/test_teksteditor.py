@@ -18,6 +18,7 @@ import resource
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -164,6 +165,64 @@ for _room, _new in ((5000, "a new line\n" * 900), (_limit[0], "a new line\n" * 9
 te.temp_beside = _real_temp
 klopt(_results == [(errno.EFBIG, "old"), (0, "new"), (0, "new")],
       f"straight into the file: the old text is back when it fails half-way; a longer and a shorter text ({_results})")
+
+
+# B448: a shared folder: the file keeps its group, its rights and the people on its access list.
+def _acl(*people: tuple[int, int]) -> bytes:
+    """An access list: rw for the owner and the group, r for others, and these (user number, rights)."""
+    nobody = 0xffffffff
+    rows = [(1, 6, nobody), *((2, rights, uid) for uid, rights in people), (4, 6, nobody), (16, 6, nobody), (32, 4, nobody)]
+    return struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *row) for row in rows)
+
+
+def _access(path: Path) -> tuple:
+    """Group, rights and access list."""
+    try:
+        people = os.getxattr(path, "system.posix_acl_access")
+    except OSError:
+        people = b""
+    s = path.stat()
+    return s.st_gid, oct(stat.S_IMODE(s.st_mode)), people
+
+
+shared = map_ / "shared folder"
+shared.mkdir()
+(shared / "list.txt").write_text("bread")
+os.setxattr(shared / "list.txt", "system.posix_acl_access", _acl((12345, 6)))
+os.setxattr(shared / "list.txt", "user.xdg.tags", b"Shopping")
+_was = _access(shared / "list.txt")
+te.bewaar(shared / "list.txt", "milk")
+klopt(_was[2] and _access(shared / "list.txt") == _was and (shared / "list.txt").read_text() == "milk",
+      f"the people on the access list still have access ({_was} -> {_access(shared / 'list.txt')})")
+klopt(os.getxattr(shared / "list.txt", "user.xdg.tags") == b"Shopping", "and the tag that you gave the file is still there")
+# Everything new in this folder is for somebody else too. A file that was private stays private; a new one follows the folder.
+(shared / "private.txt").write_text("secret")
+os.setxattr(shared, "system.posix_acl_default", _acl((12345, 6)))
+_was = _access(shared / "private.txt")
+te.bewaar(shared / "private.txt", "still secret")
+klopt(not _was[2] and _access(shared / "private.txt") == _was, f"a private file stays private ({_access(shared / 'private.txt')})")
+with open(shared / "by the system.txt", "x"):
+    pass
+te.bewaar(shared / "by the editor.txt", "x")
+klopt(_access(shared / "by the editor.txt") == _access(shared / "by the system.txt") and _access(shared / "by the editor.txt")[2],
+      f"a new file has the same access as one from another program ({_access(shared / 'by the editor.txt')})")
+# A file of somebody else (as far as this test can make one): the system does not let you give a new file the same owner or
+# group, so the text goes into the file itself.
+_gid = next((g for g in os.getgroups() if g != os.getegid()), 12345)
+(shared / "of anna.txt").write_text("bread")
+try:
+    os.chown(shared / "of anna.txt", 12345 if os.geteuid() == 0 else -1, _gid)
+except PermissionError:
+    print("skip  a file of somebody else: this user is in no second group")
+else:
+    _was = (shared / "of anna.txt").stat()
+    _real_chown, os.chown = os.chown, _refused
+    te.bewaar(shared / "of anna.txt", "milk")
+    os.chown = _real_chown
+    _is = (shared / "of anna.txt").stat()
+    klopt((_is.st_ino, _is.st_uid, _is.st_gid, _is.st_mode) == (_was.st_ino, _was.st_uid, _was.st_gid, _was.st_mode)
+          and (shared / "of anna.txt").read_text() == "milk", f"a file of somebody else stays theirs ({_was} -> {_is})")
+klopt(not [q for q in shared.iterdir() if q.name.endswith(".bugos-bezig")], "no temporary files left there")
 klopt(not [q for q in map_.iterdir() if q.name.endswith(".bugos-bezig")], "geen tijdelijke bestanden achtergelaten")
 try:
     te.bewaar(map_ / "emoji.txt", "😀", "windows-1252")

@@ -253,7 +253,8 @@ def bewaar(pad: Path, tekst: str, codering: str = "utf-8", regeleinde: str = "\n
     """Bewaar veilig: eerst een tijdelijk bestand in dezelfde map, dan in één keer op zijn plek (os.replace). De
     rechten van het oude bestand blijven. Een snelkoppeling (symlink) blijft een snelkoppeling: het bestand waar hij
     naar wijst, krijgt de nieuwe tekst. Mag je in de map niets nieuws maken (maar wel dit bestand veranderen), dan
-    schrijft hij het bestand zelf over. Geeft het echte pad terug.
+    schrijft hij het bestand zelf over. (The same for a file that would get another owner or group that way, B448.)
+    Geeft het echte pad terug.
     OSError (geen rechten, schijf vol) of UnicodeEncodeError (zie als_bytes): je oude bestand is dan nog heel."""
     data = als_bytes(tekst, codering, regeleinde)
     echt = Path(os.path.realpath(pad))
@@ -276,17 +277,15 @@ def bewaar(pad: Path, tekst: str, codering: str = "utf-8", regeleinde: str = "\n
             os.close(fd)
             os.unlink(tijdelijk)
             fd = os.open(tijdelijk, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o666)
+        elif not _same_access(echt, tijdelijk):     # a file of somebody else, or of a group that you are not in
+            os.close(fd)
+            os.unlink(tijdelijk)
+            _write_into(echt, data)
+            return echt
         with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        if oud is not None:
-            with contextlib.suppress(OSError):     # (a USB stick or a network folder can refuse it, B459)
-                os.chmod(tijdelijk, stat.S_IMODE(oud.st_mode))
-            try:
-                os.chown(tijdelijk, oud.st_uid, oud.st_gid)
-            except OSError:
-                pass   # van een ander: dan wordt het van jou (zoals elke editor)
         os.replace(tijdelijk, echt)
     except BaseException:
         try:
@@ -303,6 +302,39 @@ def bewaar(pad: Path, tekst: str, codering: str = "utf-8", regeleinde: str = "\n
     except OSError:
         pass
     return echt
+
+
+ACCESS_LIST = "system.posix_acl_access"
+
+
+def _attributes(path: Path | str) -> dict[str, bytes]:
+    """What a file has besides its text: an access list, tags, and so on."""
+    found: dict[str, bytes] = {}
+    with contextlib.suppress(OSError):             # (not every file system has them)
+        for name in os.listxattr(path):
+            with contextlib.suppress(OSError):
+                found[name] = os.getxattr(path, name)
+    return found
+
+
+def _same_access(old: Path, new: str) -> bool:
+    """Give the new file the owner, the group, the rights, the access list and the tags of the old one. False when others would
+    get more or less access than they have now. (A USB stick or a network folder refuses to change them, but there every file
+    has the same ones: so look at the result, B459.)"""
+    was, attributes = os.stat(old), _attributes(old)
+    with contextlib.suppress(OSError):
+        os.chown(new, was.st_uid, was.st_gid)
+    for name, value in attributes.items():
+        with contextlib.suppress(OSError):
+            os.setxattr(new, name, value)
+    if ACCESS_LIST not in attributes:              # (the folder can give every new file one)
+        with contextlib.suppress(OSError):
+            os.removexattr(new, ACCESS_LIST)
+    with contextlib.suppress(OSError):
+        os.chmod(new, stat.S_IMODE(was.st_mode))
+    now = os.stat(new)
+    return ((now.st_uid, now.st_gid, now.st_mode, _attributes(new).get(ACCESS_LIST))
+            == (was.st_uid, was.st_gid, was.st_mode, attributes.get(ACCESS_LIST)))
 
 
 def _write_into(path: Path, data: bytes) -> None:
