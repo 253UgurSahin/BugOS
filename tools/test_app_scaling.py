@@ -2,7 +2,7 @@
 """Scaling for apps (Settings > Display > Advanced scaling, and a Windows program's High DPI scaling).
 
   A. bugos_app_scaling with fake programs (kreadconfig6, kwriteconfig6, gdbus, wine) in a temporary home: 'Fix
-     scaling for apps' writes kwinrc [Xwayland] XwaylandClientsScale with --notify and asks KWin to reconfigure;
+     scaling for apps' writes kdeglobals [KScreen] XwaylandClientsScale, where KWin looks, and tells KWin;
      the Windows text size (LogPixels) is Automatic (the display scale while apps scale themselves, 96 otherwise) or
      fixed; a program's override is its Image File Execution Options dpiAwareness (2 = program, 0 = system, removed
      for default); the .reg goes into the Windows folder once (a stamp), again only when it changed; the .exe comes
@@ -44,7 +44,7 @@ def fake(name: str, body: str) -> None:
 # kreadconfig6/kwriteconfig6: one file per file/group/key; every write and call goes to the log.
 fake("kreadconfig6", f'f="{KDE}/$2.$4.$6"; if [ -f "$f" ]; then cat "$f"; else echo "${{8:-}}"; fi')
 fake("kwriteconfig6", f'echo "kwriteconfig6 $*" >>"{LOG}"; printf "%s" "${{!#}}" >"{KDE}/$2.$4.$6"')
-fake("gdbus", f'echo "gdbus $*" >>"{LOG}"')
+fake("busctl", f'echo "busctl $*" >>"{LOG}"')
 fake("wine", f'echo "wine $* WINEPREFIX=$WINEPREFIX" >>"{LOG}"; [ "$2" = /S ] && cp "$WINEPREFIX/drive_c/bugos-scaling.reg" "{TMP}/applied.reg"; exit 0')
 fake("logger", "exit 0")
 os.environ.update(PATH=f"{BIN}:{os.environ['PATH']}", HOME=str(TMP / "home"), XDG_CONFIG_HOME=str(TMP / "home/.config"),
@@ -70,10 +70,13 @@ import bugos_app_scaling as sc  # noqa: E402
 
 # --- A. The backend ----------------------------------------------------------------------------------------------
 check(sc.apps_scale_themselves(), "XwaylandClientsScale unset: apps scale themselves (Plasma's default)")
+# KWin 6.8 (Workspace::updateXwaylandScale) reads this from kdeglobals [KScreen], and again when it hears that it changed;
+# 'reconfigure' does not do it. BugOS wrote it in kwinrc [Xwayland], where nobody looks (B258).
+NOTICE = "busctl --user emit /kdeglobals org.kde.kconfig.notify ConfigChanged a{saay} 1 KScreen 1 20 " + \
+    " ".join(str(b) for b in b"XwaylandClientsScale")
 check(sc.set_apps_scale_themselves(False) and not sc.apps_scale_themselves()
-      and "kwriteconfig6 --file kwinrc --group Xwayland --key XwaylandClientsScale --notify false" in log_lines()
-      and any("org.kde.KWin.reconfigure" in r for r in log_lines()),
-      "Fix scaling for apps off: kwinrc XwaylandClientsScale=false with --notify, and KWin reconfigures")
+      and log_lines() == ["kwriteconfig6 --file kdeglobals --group KScreen --key XwaylandClientsScale --notify false", NOTICE],
+      f"Fix scaling for apps off: kdeglobals [KScreen] XwaylandClientsScale=false, and KWin hears it ({log_lines()})")
 check(sc.set_apps_scale_themselves(True) and sc.apps_scale_themselves(), "and on again")
 
 data = sc.load()

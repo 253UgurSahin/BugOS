@@ -454,6 +454,28 @@ klopt(all(isinstance(x, ts.FixFailed) for x in _said[126])
       and _said == {126: ["Couldn't start the print service.", "Couldn't reset the settings."], "journal 126": 2,
                     0: [None, None], "journal 0": 2},
       f"Start service and Reset to default: a failure is told, and the exit code is in the journal ({_said})")
+# B258: App scaling looks at the setting KWin uses (kdeglobals [KScreen]), and Fix scaling changes that one.
+import bugos_app_scaling  # noqa: E402
+import bugos_base  # noqa: E402
+
+_scaling = (bugos_app_scaling._run, bugos_base.draai)
+bugos_app_scaling._run = lambda *cmd, timeout=10: nep_draai(*cmd)
+bugos_base.draai = nep_draai
+_read = ("kreadconfig6", "--file", "kdeglobals", "--group", "KScreen", "--key", "XwaylandClientsScale", "--default", "true")
+_screen = json.dumps({"outputs": [{"name": "eDP-1", "enabled": True, "connected": True, "scale": 1.5}]})
+nep({("kscreen-doctor", "-j"): (0, _screen), _read: (0, "false\n"), ("kreadconfig6", "*"): (0, "true\n")})
+_blurry = ts.check_app_scaling()
+antwoorden[_read] = (0, "true\n")
+_ok, _repair = ts.check_app_scaling(), _blurry.repareer and _blurry.repareer()
+_wrote = [c for c in gedaan if c[0] == "kwriteconfig6"]
+antwoorden[_read] = (0, "false\n")   # it did not stick (a full disk)
+_failed = _blurry.repareer and _blurry.repareer()
+bugos_app_scaling._run, bugos_base.draai = _scaling
+echt()
+klopt((_blurry.tekst, _ok.tekst, _repair) == ("Some apps may look blurry", "Sharp", None)
+      and _wrote == [("kwriteconfig6", "--file", "kdeglobals", "--group", "KScreen", "--key", "XwaylandClientsScale", "--notify", "true")],
+      f"B258 app scaling: blurry when KWin scales the apps, and Fix scaling changes the setting KWin uses ({_blurry.tekst}; {_wrote})")
+klopt(isinstance(_failed, ts.FixFailed) and _failed == "Couldn't change the setting.", f"B258: a repair that did not stick says so ({_failed!r})")
 klopt(ts.controle_videokaart in ts.CONTROLES and ts.ICONEN.get("controle_videokaart") == "lijn:videokaart",
       "graphics card: Troubleshoot checks it, with its own icon")
 

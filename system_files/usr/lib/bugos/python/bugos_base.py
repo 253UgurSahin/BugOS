@@ -176,6 +176,15 @@ def draai(*cmd: str, timeout: int = 20) -> tuple[int, str]:
         return 127, str(e)
 
 
+def kde_notice(file: str, groups: str | list[str], key: str) -> None:
+    """Tell the KDE programs that run (KWin, PowerDevil, Plasma) that this setting changed, so that they read it again:
+    KConfig's change notice. kwriteconfig6 --notify sends one too, but it stops right after that, and then its notice often
+    never arrives. busctl waits until the bus has it."""
+    group = "\x1d".join([groups] if isinstance(groups, str) else groups)
+    draai("busctl", "--user", "emit", "/" + re.sub(r"[^A-Za-z0-9/]", "_", file), "org.kde.kconfig.notify", "ConfigChanged",
+          "a{saay}", "1", group, "1", str(len(key.encode())), *map(str, key.encode()), timeout=5)
+
+
 def dbus_reply(bus, message, ms: int):
     """Send a D-Bus call and wait for its answer (a QDBusMessage; an error message after ms milliseconds). For a worker
     thread, and for calls that can take long because a password window opens first.

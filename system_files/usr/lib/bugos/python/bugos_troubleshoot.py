@@ -761,22 +761,21 @@ def check_app_scaling() -> Uitslag:
     schalen = [float(o.get("scale") or 1) for o in outputs if o.get("enabled", True) and o.get("connected", True)]
     if not any(abs(s - 1) > 0.01 for s in schalen):
         return Uitslag(naam, OK, t("Scherp", "Sharp"))
-    instelling = draai("kreadconfig6", "--file", "kwinrc", "--group", "Xwayland", "--key", "XwaylandClientsScale",
-                       "--default", "true", timeout=5)[1].strip().lower() if bestaat("kreadconfig6") else "true"
+    from bugos_app_scaling import apps_scale_themselves
+    sharp = apps_scale_themselves()
     x11 = draai("pgrep", "-x", "Xwayland", timeout=5)[0] == 0
-    log(f"app scaling: scales {schalen}, XwaylandClientsScale={instelling}, Xwayland running: {x11}")
-    if instelling == "false" and x11:
+    log(f"app scaling: scales {schalen}, XwaylandClientsScale={'true' if sharp else 'false'}, Xwayland running: {x11}")
+    if not sharp and x11:
         return Uitslag(naam, LET_OP, t("Sommige apps kunnen wazig zijn", "Some apps may look blurry"),
                        fix_app_scaling, t("Schaal herstellen", "Fix scaling"))
     return Uitslag(naam, OK, t("Scherp", "Sharp"))
 
 
-def fix_app_scaling() -> None:
-    """X11 apps scale themselves again (sharp), as Plasma's default; KWin reloads its settings."""
-    draai("kwriteconfig6", "--file", "kwinrc", "--group", "Xwayland", "--key", "XwaylandClientsScale", "true", timeout=5)
-    draai("gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", "/KWin", "--method",
-          "org.kde.KWin.reconfigure", timeout=5)
-    log("app scaling: XwaylandClientsScale=true")
+def fix_app_scaling() -> str | None:
+    """X11 apps scale themselves again (sharp), as Plasma's default: 'Fix scaling for apps' in Settings > Display on."""
+    from bugos_app_scaling import set_apps_scale_themselves
+    return None if set_apps_scale_themselves(True) else FixFailed(t("Kan de instelling niet wijzigen.",
+                                                                    "Couldn't change the setting."))
 
 
 # ------------------------------------------------------------------------------------------------ sleep ---

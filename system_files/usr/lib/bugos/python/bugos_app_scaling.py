@@ -2,10 +2,10 @@
 
 Three parts, each on a real backend:
 
-  * Xwayland apps (X11 apps, Wine and older games): KWin's kwinrc [Xwayland] XwaylandClientsScale. true (Plasma's
+  * Xwayland apps (X11 apps, Wine and older games): KWin's kdeglobals [KScreen] XwaylandClientsScale. true (Plasma's
     default, 'Fix scaling for apps' on): the apps get the real pixels and scale themselves, so they are sharp; an app
-    that cannot scale is small. false: KWin scales them up like a picture, the right size but blurry. Written with
-    kwriteconfig6 --notify and applied with org.kde.KWin.reconfigure (the same as Plasma's Display settings).
+    that cannot scale is small. false: KWin scales them up like a picture, the right size but blurry. KWin reads it again
+    when it gets KConfig's change notice, not with org.kde.KWin.reconfigure (the same as Plasma's Display settings).
   * Windows programs (Wine, the BugOS Windows folder ~/.local/share/bugos/windows): LogPixels under
     HKCU\\Control Panel\\Desktop, the 'text size' Windows programs draw at (96 = 100 %). Automatic: the display scale
     while apps scale themselves (then Wine draws at the real pixels, so 150 % needs 144 DPI), 96 while KWin scales
@@ -103,21 +103,21 @@ def kwin_available() -> bool:
 
 
 def apps_scale_themselves() -> bool:
-    """'Fix scaling for apps': kwinrc [Xwayland] XwaylandClientsScale (default true)."""
-    code, out = _run("kreadconfig6", "--file", "kwinrc", "--group", "Xwayland", "--key", "XwaylandClientsScale",
+    """'Fix scaling for apps': kdeglobals [KScreen] XwaylandClientsScale (default true)."""
+    code, out = _run("kreadconfig6", "--file", "kdeglobals", "--group", "KScreen", "--key", "XwaylandClientsScale",
                      "--default", "true")
     return code != 0 or out.strip().lower() != "false"
 
 
 def set_apps_scale_themselves(on: bool) -> bool:
     """Write the KWin setting, tell KWin, and check it stuck. True when it worked."""
-    code, _out = _run("kwriteconfig6", "--file", "kwinrc", "--group", "Xwayland", "--key", "XwaylandClientsScale",
+    code, _out = _run("kwriteconfig6", "--file", "kdeglobals", "--group", "KScreen", "--key", "XwaylandClientsScale",
                       "--notify", "true" if on else "false")
     if code != 0:
         log("XwaylandClientsScale: kwriteconfig6 failed", warning=True)
         return False
-    _run("gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", "/KWin", "--method",
-         "org.kde.KWin.reconfigure")
+    from bugos_base import kde_notice
+    kde_notice("kdeglobals", "KScreen", "XwaylandClientsScale")
     ok = apps_scale_themselves() == on
     log(f"XwaylandClientsScale={'true' if on else 'false'}" + ("" if ok else " (did not stick)"), warning=not ok)
     return ok
