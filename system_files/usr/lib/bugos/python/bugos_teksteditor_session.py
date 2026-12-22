@@ -25,6 +25,7 @@ from pathlib import Path
 VERSION = 1
 SESSION_FILE = "session.json"
 _ID = re.compile(r"[0-9a-f]{8,32}")
+_DIGEST = re.compile(r"[0-9a-f]{32}")          # = bugos_teksteditor.digest
 ENCODINGS = ("utf-8", "utf-8-bom", "utf-16-le", "utf-16-be", "windows-1252")   # = bugos_teksteditor.CODERINGEN
 LINE_ENDINGS = ("\n", "\r\n", "\r")
 
@@ -113,6 +114,7 @@ def clean_tab(raw: object) -> dict | None:
         "scroll": _int(raw.get("scroll")),
         "hscroll": _int(raw.get("hscroll")),
         "stamp": stamp,
+        "digest": raw["digest"] if isinstance(raw.get("digest"), str) and _DIGEST.fullmatch(raw["digest"]) else None,
         "language": raw.get("language") if isinstance(raw.get("language"), str) else None,
         "indent": raw.get("indent") if raw.get("indent") in ("  ", "    ", "        ", "\t") else None,
     }

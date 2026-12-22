@@ -15,6 +15,7 @@ from __future__ import annotations
 import bisect
 import difflib
 import errno
+import hashlib
 import os
 import re
 import stat
@@ -69,6 +70,8 @@ class Gelezen:
     tekst: str                 # met alleen \n als regeleinde
     codering: str              # een sleutel uit CODERINGEN
     regeleinde: str            # "\n", "\r\n" of "\r"
+    digest: str = ""           # of the bytes in the file (see digest)
+    stamp: tuple[int, int] | None = None   # (mtime, size) just before it was read
 
 
 def _lijkt_utf16_zonder_bom(data: bytes) -> str | None:
@@ -135,6 +138,21 @@ def naar_lf(tekst: str) -> str:
     return tekst.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def digest(data: bytes) -> str:
+    """The content of a file in a few letters: did another program change it, or only its time?"""
+    return hashlib.blake2b(data, digest_size=16).hexdigest()
+
+
+def file_digest(path: Path) -> str:
+    """The digest of a file as it is now; "" when it cannot be read or is too large to be ours."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read(MAX_GROOTTE + 1)
+    except OSError:
+        return ""
+    return digest(data) if len(data) <= MAX_GROOTTE else ""
+
+
 def lees(pad: Path) -> Gelezen:
     """Lees een tekstbestand. OSError als het niet kan (weg, geen rechten), TeGroot of GeenTekst."""
     info = pad.stat()
@@ -147,7 +165,7 @@ def lees(pad: Path) -> Gelezen:
     if len(data) > MAX_GROOTTE:
         raise TeGroot(str(len(data)))
     codering, tekst = herken(data)
-    return Gelezen(naar_lf(tekst), codering, regeleinde_van(tekst))
+    return Gelezen(naar_lf(tekst), codering, regeleinde_van(tekst), digest(data), (info.st_mtime_ns, info.st_size))
 
 
 def kan_coderen(tekst: str, codering: str) -> bool:

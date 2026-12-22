@@ -41,6 +41,7 @@ def klopt(voorwaarde: bool, wat: str) -> None:
 
 
 import bugos_teksteditor as te  # noqa: E402
+from bugos_teksteditor_session import clean_tab as ts_clean  # noqa: E402
 
 # ------------------------------------------------------------------------------------------------ herkennen
 klopt(te.herken("café\n".encode()) == ("utf-8", "café\n"), "UTF-8 gewoon")
@@ -453,6 +454,147 @@ klopt(b1.tekst() == "nog eens\n" and not b1.document().isModified() and not w.ba
 w.opslaan(b1)
 w._bekijk_buiten(str(docs / "windows.txt"))
 klopt(not w.banner_rand.isVisible(), "je eigen opslag telt niet als 'van buiten'")
+
+# B432: Save and Save all never write over what another program changed without asking, also when nothing told the editor
+# about it (a folder on another computer). The tabs here do not follow their files, like in such a folder.
+_team = docs / "samen"
+_team.mkdir()
+for _n in "abc":
+    (_team / f"{_n}.txt").write_text(f"{_n}\n")
+s1 = ed.Teksteditor([str(_team / f"{_n}.txt") for _n in "abc"])
+s1.show()
+s1.wachter.blockSignals(True)
+_ta, _tb, _tc = s1.bladen()
+_asked: list[tuple] = []
+_reply: list = [QDialog.DialogCode.Rejected]
+
+
+def _question(self):
+    _asked.append((self.windowTitle(), [k.text() for k in self.findChildren(ed.Knop) if not k.isHidden()],
+                   next((k.text() for k in self.findChildren(ed.Knop) if k.isDefault()), "")))
+    return _reply[0]
+
+
+_real_exec = ed.VraagDialoog.exec
+ed.VraagDialoog.exec = _question
+
+
+def _elsewhere(name: str, text: str) -> None:
+    (_team / name).write_text(text)
+    os.utime(_team / name, ns=(7, len(_asked) + 7))
+
+
+def _mine(blad, text: str = "mijn ") -> None:
+    blad.moveCursor(QTextCursor.MoveOperation.Start)
+    blad.insertPlainText(text)
+
+
+_mine(_tb)
+_elsewhere("b.txt", "van een ander\n")
+klopt(not s1.opslaan(_tb) and (_team / "b.txt").read_text() == "van een ander\n" and _tb.document().isModified()
+      and [x[0] for x in _asked] == ["'b.txt' overschrijven?"],
+      f"Save: another program changed the file: a question first, Cancel writes nothing ({_asked})")
+klopt(bool(_asked) and sorted(_asked[0][1]) == ["Annuleren", "Opslaan als…", "Overschrijven"] and _asked[0][2] == "Annuleren",
+      f"Overwrite, Save as and Cancel, and Enter is Cancel ({_asked})")
+_mine(_ta)
+_mine(_tc)
+_asked.clear()
+s1.alles_opslaan()
+klopt((_team / "a.txt").read_text() == "mijn a\n" and (_team / "c.txt").read_text() == "mijn c\n"
+      and (_team / "b.txt").read_text() == "van een ander\n" and [x[0] for x in _asked] == ["'b.txt' overschrijven?"],
+      f"Save all: the same question for that file only, the others are saved ({_asked})")
+klopt(s1.blad() is _tb and s1.banner_rand.isVisible(), "and that file is in front, with the bar: reload or keep yours")
+_asked.clear()
+_reply[0] = QDialog.DialogCode.Accepted
+klopt(s1.opslaan(_tb) and (_team / "b.txt").read_text() == "mijn b\n" and len(_asked) == 1
+      and not s1.banner_rand.isVisible(), f"Overwrite writes it, and the bar is gone ({_asked})")
+_asked.clear()
+_mine(_tb)
+os.utime(_team / "b.txt", ns=(9, 9))
+klopt(s1.opslaan(_tb) and not _asked and (_team / "b.txt").read_text() == "mijn mijn b\n",
+      f"only the time of the file changed: no question ({_asked})")
+_mine(_tb)
+os.utime(_team / "b.txt", ns=(11, 11))
+s1._bekijk_buiten(str(_team / "b.txt"))
+klopt(not s1.banner_rand.isVisible(), "and no bar either")
+_elsewhere("b.txt", "weer van een ander\n")
+s1._bekijk_buiten(str(_team / "b.txt"))
+klopt(s1.banner_rand.isVisible(), "(a real change does show the bar)")
+s1.negeer_buiten()
+os.utime(_team / "b.txt", ns=(13, 13))
+klopt(s1.opslaan(_tb) and not _asked, f"after 'Keep my version' the same change does not ask again ({_asked})")
+import bugos_kiezer  # noqa: E402
+
+_mine(_tc)
+_elsewhere("c.txt", "van een ander\n")
+_reply[0] = 2                                                            # the third button: Save as…
+_real_chooser, bugos_kiezer.bewaar_als = bugos_kiezer.bewaar_als, lambda *_a, **_k: str(_team / "c van mij.txt")
+klopt(s1.opslaan(_tc) and (_team / "c.txt").read_text() == "van een ander\n"
+      and (_team / "c van mij.txt").read_text() == "mijn mijn c\n" and _tc.pad.name == "c van mij.txt",
+      f"Save as… keeps both versions ({_asked})")
+bugos_kiezer.bewaar_als = _real_chooser
+_reply[0] = QDialog.DialogCode.Rejected
+_asked.clear()
+_td = s1.open_bestand(_team / "d.txt")
+_mine(_td)
+_elsewhere("d.txt", "van een ander\n")
+klopt(not s1.opslaan(_td) and len(_asked) == 1 and (_team / "d.txt").read_text() == "van een ander\n",
+      f"a new name, and another program made that file first: the question too ({_asked})")
+
+# Two files changed while you were in another program: both tabs know it when you come back.
+for _b in (_ta, _tb):
+    _mine(_b)
+_elsewhere("a.txt", "elders\n")
+_elsewhere("b.txt", "elders\n")
+s1.tabs.setCurrentIndex(2)
+_other = ed.QWidget()
+_other.show()
+_other.activateWindow()
+QTest.qWait(50)
+s1.activateWindow()
+QTest.qWait(50)
+klopt(_ta.buiten_veranderd and _tb.buiten_veranderd,
+      f"back in the window: every changed file is noticed, not only the first ({_ta.buiten_veranderd}, {_tb.buiten_veranderd})")
+_seen = []
+for _there in (False, True):
+    _other.activateWindow()
+    QTest.qWait(50)
+    _elsewhere("c van mij.txt", "elders\n") if _there else _tc.pad.unlink()
+    s1.activateWindow()
+    QTest.qWait(50)
+    _seen.append((_tc.buiten_weg, _tc.buiten_veranderd))
+klopt(_seen == [(True, False), (False, True)], f"a file that is gone, and one that is back with another text, too ({_seen})")
+_other.close()
+
+# A program that goes on writing (a log): the line it adds right after the editor read the file is not missed.
+_real_read = te.lees
+
+
+def _read_and_more(path):
+    r = _real_read(path)
+    with open(path, "a") as f:
+        f.write("laatste regel\n")
+    return r
+
+
+(_team / "log.txt").write_text("eerste regel\n")
+te.lees = _read_and_more
+_te = s1.open_bestand(_team / "log.txt")
+te.lees = _real_read
+klopt(_te.changed_on_disk(), "a line that comes in while the file is opened counts as a change")
+s1._bekijk_buiten(str(_team / "log.txt"))
+klopt(_te.tekst() == "eerste regel\nlaatste regel\n", f"and is read ({_te.tekst()!r})")
+
+# The next start still knows what was read last: only a new time is no change.
+_blad = _ta.session_entry(ed.keeper().folder)
+os.utime(_team / "a.txt", ns=(15, 15))
+klopt(ts_clean(_blad).get("digest") == _blad.get("digest") and _blad.get("digest"), "the session keeps what was read last")
+for _b in s1.bladen():
+    _b.document().setModified(False)
+ed.VraagDialoog.exec = _real_exec
+s1.close()
+w.activateWindow()
+QTest.qWait(50)
 
 # Een tweede keer starten: in hetzelfde venster.
 (docs / "tweede.txt").write_text("2")
@@ -1072,7 +1214,7 @@ os.environ["BUGOS_MEERDERE"] = "1"
 klopt(ts.read_session(ed.keeper().folder) == [{"tabs": [{"id": "abcdef0123456789", "path": None, "encoding": "utf-8",
                                                           "eol": "\n", "modified": False, "buffer": True, "cursor": 0,
                                                           "anchor": 0, "scroll": 0, "hscroll": 0, "stamp": None,
-                                                          "language": None, "indent": None}],
+                                                          "digest": None, "language": None, "indent": None}],
                                                 "active": 0, "size": None, "maximized": False}],
       "a tampered session: an id with a path in it is skipped, wrong types get safe values")
 (ed.keeper().folder / "session.json").write_text("{kapot")

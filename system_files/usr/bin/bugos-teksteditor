@@ -161,6 +161,7 @@ class Blad(QPlainTextEdit):
         self.codering = gelezen.codering if gelezen else "utf-8"
         self.regeleinde = gelezen.regeleinde if gelezen else "\n"
         self.eigen_stempel: tuple[int, int] | None = None   # (mtime, grootte) van wat wij het laatst bewaarden
+        self.digest = gelezen.digest if gelezen else ""     # and its content (te.digest), as this tab read or wrote it
         self.buiten_veranderd = False
         self.buiten_weg = False                # another program removed (or moved) the file
         # Session restore (bugos_teksteditor_session): the tab's own id, and whether its text still has to be written.
@@ -205,7 +206,7 @@ class Blad(QPlainTextEdit):
             self.setPlainText(gelezen.tekst)
         self.zet_taal(self.taal)
         self.document().setModified(False)
-        self.onthoud_stempel()
+        self.eigen_stempel = gelezen.stamp if gelezen else self.stempel_nu()
         self._marge_bij()
 
     # ---------------------------------------------------------------- taal en kleurtjes
@@ -772,7 +773,7 @@ class Blad(QPlainTextEdit):
                 "eol": self.regeleinde, "modified": self.document().isModified(), "buffer": buffer,
                 "cursor": c.position(), "anchor": c.anchor(), "scroll": self.verticalScrollBar().value(),
                 "hscroll": self.horizontalScrollBar().value(),
-                "stamp": list(self.eigen_stempel) if self.eigen_stempel else None,
+                "stamp": list(self.eigen_stempel) if self.eigen_stempel else None, "digest": self.digest or None,
                 "language": self.taal.sleutel, "indent": self.stap}
 
     def onthoud_stempel(self) -> None:
@@ -788,6 +789,16 @@ class Blad(QPlainTextEdit):
             return (s.st_mtime_ns, s.st_size) if s else None
         except OSError:
             return None
+
+    def changed_on_disk(self) -> bool:
+        """Is there something else in the file than this tab last read or wrote? (Only a new time is no change.)"""
+        now = self.stempel_nu()
+        if now is None or now == self.eigen_stempel:
+            return False
+        if self.digest and te.file_digest(self.pad) == self.digest:
+            self.eigen_stempel = now
+            return False
+        return True
 
     def contextMenuEvent(self, e) -> None:  # noqa: N802
         """Ons eigen menu, in gewone woorden (het menu van Qt is Engels en noemt 'Insert Unicode control character')."""
@@ -873,6 +884,21 @@ class BewaarVraag(VraagDialoog):
         self.niet.clicked.connect(lambda: self.done(self.NIET))
         knoppen = self.layout().itemAt(self.layout().count() - 1).layout()
         knoppen.insertWidget(1, self.niet)
+
+
+class OverwriteQuestion(VraagDialoog):
+    """Save, but another program changed the file: Overwrite, Save as… or Cancel (Enter is Cancel)."""
+
+    SAVE_AS = 2
+
+    def __init__(self, parent: QWidget, name: str):
+        super().__init__(parent, t("'{name}' overschrijven?", "Overwrite '{name}'?").format(name=name),
+                         t("Een ander programma heeft dit bestand veranderd.", "Another program changed this file."),
+                         t("Overschrijven", "Overwrite"), enter_is_nee=True)
+        self.save_as = Knop(t("Opslaan als…", "Save as…"), "stil")
+        self.save_as.clicked.connect(lambda: self.done(self.SAVE_AS))
+        buttons = self.layout().itemAt(self.layout().count() - 1).layout()
+        buttons.insertWidget(1, self.save_as)
 
 
 # ===================================================================================================== zoeken
@@ -2015,15 +2041,14 @@ class Teksteditor(QWidget):
         else:
             blad = Blad(pad, te.Gelezen(tekst, tab.get("encoding", "utf-8"), tab.get("eol", "\n")))
             blad.eigen_stempel = tuple(tab["stamp"]) if tab.get("stamp") else None
+            blad.digest = tab.get("digest") or ""
             blad.document().setModified(bool(tab.get("modified")) or pad is None)
             blad.session_dirty = False
             blad.session_has_buffer = True
-            if pad is not None and blad.eigen_stempel is not None:
-                nu = blad.stempel_nu()
-                if nu is None:
-                    blad.buiten_weg = True          # removed since: you keep your text, and see why
-                elif nu != blad.eigen_stempel:
-                    blad.buiten_veranderd = True    # changed by another program since: reload or keep yours
+            if pad is not None:
+                # Removed since: you keep your text, and see why. Changed by another program since: reload or keep yours.
+                blad.buiten_weg = blad.eigen_stempel is not None and blad.stempel_nu() is None
+                blad.buiten_veranderd = blad.changed_on_disk()
         blad.session_id = tab["id"]
         taal = bc.TALEN.get(tab.get("language") or "")
         if taal is not None and taal is not blad.taal:
@@ -2054,6 +2079,15 @@ class Teksteditor(QWidget):
         blad = blad or self.blad()
         if blad.pad is None:
             return self.opslaan_als(blad)
+        if blad.changed_on_disk():
+            blad.buiten_veranderd = True
+            self.tabs.setCurrentIndex(self.bladen().index(blad))
+            self._banner_bij()
+            answer = OverwriteQuestion(self, blad.naam()).exec()
+            if answer == OverwriteQuestion.SAVE_AS:
+                return self.opslaan_als(blad)
+            if answer != QDialog.DialogCode.Accepted:
+                return False
         return self._schrijf(blad, blad.pad)
 
     def opslaan_als(self, blad: Blad | None = None) -> bool:
@@ -2072,7 +2106,8 @@ class Teksteditor(QWidget):
 
     def alles_opslaan(self) -> None:
         for b in self.bladen():
-            if b.document().isModified() and not self.opslaan(b):
+            # (a file that another program changed, and that you do not overwrite, does not stop the others)
+            if b.document().isModified() and not self.opslaan(b) and not b.buiten_veranderd:
                 return
 
     def _schrijf(self, blad: Blad, pad: Path) -> bool:
@@ -2099,6 +2134,7 @@ class Teksteditor(QWidget):
         blad.pad = pad if pad.is_symlink() else echt
         blad.codering = codering
         blad.onthoud_stempel()
+        blad.digest = te.digest(te.als_bytes(tekst, codering, blad.regeleinde))
         blad.buiten_veranderd = False
         blad.document().setModified(False)
         self._volg(blad.pad)
@@ -2270,7 +2306,8 @@ class Teksteditor(QWidget):
                 continue
             if blad.buiten_weg:
                 blad.buiten_weg = False    # it is back
-            if nu == blad.eigen_stempel:
+            if not blad.changed_on_disk():
+                blad.buiten_veranderd = False
                 continue           # het was onze eigen opslag
             if not blad.document().isModified():
                 self._herlaad(blad)
@@ -2292,7 +2329,7 @@ class Teksteditor(QWidget):
         blad.setTextCursor(c)
         blad.verticalScrollBar().setValue(schuif)
         blad.codering, blad.regeleinde = gelezen.codering, gelezen.regeleinde
-        blad.onthoud_stempel()
+        blad.eigen_stempel, blad.digest = gelezen.stamp, gelezen.digest
         blad.buiten_veranderd = False
         blad.buiten_weg = False
         blad.document().setModified(False)
@@ -2343,6 +2380,7 @@ class Teksteditor(QWidget):
         blad.buiten_veranderd = False
         blad.buiten_weg = False
         blad.onthoud_stempel()
+        blad.digest = te.file_digest(blad.pad) if blad.pad else ""
         self._banner_bij()
 
     # --------------------------------------------------------------------------------------------- zoeken
@@ -3024,11 +3062,10 @@ class Teksteditor(QWidget):
         if e.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
             # Terug in het venster: was het bestand intussen veranderd? (Een wachter mist soms iets op een stick.)
             for blad in self.bladen():
-                if blad.pad is not None and blad.eigen_stempel is not None:
-                    nu = blad.stempel_nu()
-                    if (nu is None and not blad.buiten_weg) or (nu is not None and nu != blad.eigen_stempel):
-                        self._bekijk_buiten(str(blad.pad))
-                        break
+                nu = blad.stempel_nu()
+                known = blad.buiten_weg if nu is None else blad.buiten_veranderd
+                if nu != blad.eigen_stempel and not known:
+                    self._bekijk_buiten(str(blad.pad))
 
 
 def open_windows(args: list[str]) -> list[Teksteditor]:
