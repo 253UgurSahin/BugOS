@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 import zlib
 from pathlib import Path
 
@@ -30,12 +31,13 @@ import bugos_ui  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
 import bugos_mpris  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Segment, TitleBar, button_text, label, lijn_icoon,  # noqa: E402
-                      maak_app, name_clear_button, ronde_knop, sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
+                      maak_app, name_clear_button, ring_zichtbaar, ronde_knop, sectie, start, t, uitvoeren, vraag_ja,
+                      vraag_tekst)
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QLocale, QModelIndex, QPoint, QRect, QRectF, QSize,  # noqa: E402
                             QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap  # noqa: E402
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer  # noqa: E402
-from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView,  # noqa: E402
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView,  # noqa: E402
                                QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton,
                                QStyle, QStyledItemDelegate, QStyleOptionViewItem,
                                QSizePolicy, QStackedWidget, QTreeView, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
@@ -362,6 +364,7 @@ class Muziek(QWidget):
         self._hoes_rij: list[tuple[str, int]] = []
         self._hoes_klok = QTimer(self, interval=0, timeout=self._maak_hoes)
         self._fouten = 0
+        self._typed = 0.0       # when you typed a letter in a list (eventFilter)
         self._herstel_positie = self.inst["positie"] if self.wachtrij.huidig else 0
         self._bewaar_klok = QTimer(self, singleShot=True, interval=2000, timeout=self.bewaar)
         self._melding_klok = QTimer(self, singleShot=True, interval=8000, timeout=lambda: self.melding(""))
@@ -826,6 +829,23 @@ class Muziek(QWidget):
         self._actie(("F9",), lambda: self.volume.stap(10))
         self._actie(("Ctrl+F",), self._naar_zoeken)
         self._actie(("Ctrl+W", "Ctrl+Q"), self.close)
+        for w in (*self.findChildren(QAbstractItemView), *self.findChildren(QPushButton)):
+            w.installEventFilter(self)
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        """The space bar pauses, also when a list or a button that you clicked has the keyboard: it would choose the row or
+        press the button once more (B555). A button that you went to with the keyboard is pressed, as everywhere, and
+        right after a letter in a list a space is part of the name you type."""
+        if e.type() != QEvent.Type.KeyPress or e.modifiers() or not e.text() or not e.text().isprintable():
+            return False
+        if e.key() != Qt.Key.Key_Space:
+            self._typed = time.monotonic()
+            return False
+        if ring_zichtbaar(obj) if isinstance(obj, QPushButton) else \
+                time.monotonic() - self._typed < QApplication.keyboardInputInterval() / 1000:
+            return False
+        self.speel_pauze()
+        return True
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
         k = e.key()

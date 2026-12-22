@@ -486,6 +486,31 @@ wacht(lambda: v.speler.playbackState() == SPEELT)
 QTest.keyClick(v.v_nummers, Qt.Key.Key_Space)
 klopt(wacht(lambda: v.speler.playbackState() != SPEELT), "spatie: pauze")
 
+
+# B555: a list with a chosen row (after a double-click on a song) and a button you clicked kept the space bar for themselves.
+def space(widget, before: str = "") -> bool:
+    """Does the space bar pause, with the keyboard on this widget?"""
+    paused: list[bool] = []
+    v.speel_pauze = lambda: paused.append(True)
+    QTest.keyClicks(widget, before)
+    QTest.keyClick(widget, Qt.Key.Key_Space)
+    del v.speel_pauze
+    return paused == [True]
+
+
+v.v_nummers.setCurrentIndex(v.m_nummers.index(0, 1))
+_in_list = space(v.v_nummers)
+_typing = space(v.v_nummers, "tw")                    # the first letters of a name with a space in it
+QTest.mouseClick(v.nav["albums"], Qt.MouseButton.LeftButton)
+_clicked = space(v.nav["albums"])
+QTest.keyClick(v.nav["albums"], Qt.Key.Key_Tab)       # now with the keyboard: the ring is on the next button
+_on = app.focusWidget()
+_with_ring = (_on is v.nav["artiesten"], space(_on), v.stapel.currentWidget() is v.p_artiesten)
+klopt((_in_list, _clicked, _typing, _with_ring) == (True, True, False, (True, False, True)),
+      f"B555: space pauses after a click on a song or a button; it presses a button with the keyboard ring, and it is part of "
+      f"a name you type in a list ({_in_list, _clicked, _typing, _with_ring})")
+v.toon("nummers")
+
 # Playlists in the window.
 klopt(list(v.nav) == ["nummers", "albums", "artiesten", "radio", "lijsten", "wachtrij"]
       and v.nav["wachtrij"].parent() is not v.nav["nummers"].parent(),
