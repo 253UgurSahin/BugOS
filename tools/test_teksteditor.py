@@ -12,6 +12,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import random
 import re
 import shutil
 import signal
@@ -219,6 +220,42 @@ klopt(te.neem_over(oud, nieuw_, vv[0])[1] == "Nieuwe titelbalk laten zien."
       and len(te.neem_over(oud, nieuw_, vv[1])) == 4, "compare: taking a change over from the left")
 klopt(te.verschillen(["a"], ["a"]) == [] and te.verschillen([], ["a"])[0].soort == "insert",
       "compare: the same text has no changes; only on the right is an insert")
+# B446: large tables in which many lines come back.
+
+
+def _table(lines: int, every: int) -> tuple[list[str], list[str]]:
+    old = [f"{i};{i % 10};0;0" if i % 3 else "0;0;0;0" for i in range(lines)]
+    return old, [row + "x" if i % every == 0 else row for i, row in enumerate(old)]
+
+
+def _put_back(left: list[str], right: list[str]) -> list[str]:
+    """Every change taken over from the left, the last one first."""
+    for v in reversed(te.verschillen(left, right)):
+        right = te.neem_over(left, right, v)
+    return right
+
+
+_rnd = random.Random(7)
+_pairs = [([_rnd.choice(["a", "b", "é", "", "\u2028", "\udcff", "- x"]) for _ in range(_rnd.randrange(12))],
+           [_rnd.choice(["a", "b", "é", "", "\u2028", "\udcff", "- x"]) for _ in range(_rnd.randrange(12))]) for _ in range(150)]
+_same = [f"line {i}" for i in range(500)]
+_real_path = os.environ["PATH"]
+for _name, _front, _path in (("short", [], _real_path), ("long", _same, _real_path),
+                             ("long, without the program diff", _same, str(TMP / "nothing here"))):
+    os.environ["PATH"] = _path
+    _wrong = [(a, b) for a, b in _pairs if _put_back(_front + a, _front + b) != _front + a
+              or (te.verschillen(_front + a, _front + b) == []) != (a == b)]
+    klopt(not _wrong, f"compare, {_name}: every change taken over from the left gives the left text ({_wrong[:1]})")
+os.environ["PATH"] = _real_path
+klopt(te._diff_program(["a", "b"], ["a", "c", "d"]) == [(1, 2, 1, 3)], "compare: the program diff is there, and understood")
+_begin = time.monotonic()
+_vv = te.verschillen(*_table(20000, 100))
+klopt(len(_vv) == 200 and time.monotonic() - _begin < 5, f"compare: two tables of 20,000 lines ({len(_vv)}, {time.monotonic() - _begin:.1f} s)")
+_line = '{"id": 1, "name": "a"}, ' * 20000
+_begin = time.monotonic()
+_parts = te.woord_verschillen(_line, _line.replace('"a"', '"other"', 7).replace('"other"', '"a"', 6))
+klopt(_parts == ([(163, 164)], [(163, 168)]) and time.monotonic() - _begin < 5,
+      f"compare: one word in a line of half a million characters ({_parts}, {time.monotonic() - _begin:.1f} s)")
 
 # ------------------------------------------------------------------------------------------------ het programma
 lader = importlib.machinery.SourceFileLoader("teksteditor", str(ROOT / "system_files/usr/bin/bugos-teksteditor"))
@@ -1068,6 +1105,66 @@ klopt(_x is not None and w4.inhoud.currentWidget() is w4.splitser and w4.tabs.is
       "compare: the × on the compare tab (under the mouse) goes back to the file too")
 klopt(not w4.vergelijk(proj / "bestaat-niet.txt") and w4.inhoud.currentWidget() is w4.splitser,
       "compare with a file that is not there: a message, nothing changes")
+
+# B446: two tables of 5,000 lines, half of them changed: the window goes on, and it only draws what is on screen.
+_old, _new = _table(5000, 2)
+(proj / "oud.csv").write_text("\n".join(_old))
+(proj / "nieuw.csv").write_text("\n".join(_new))
+_tab = w4.open_bestand(proj / "nieuw.csv")
+_compared: list = []
+_real_compare = te.verschillen
+te.verschillen = lambda *a: _compared.append(1) or _real_compare(*a)
+_begin = time.monotonic()
+w4.vergelijk(proj / "oud.csv")
+QTest.qWait(20)
+_first = time.monotonic() - _begin
+_vg = w4.vergelijker
+klopt(w4.verschil_label.text() == "2500 verschillen" and _first < 5, f"it is there at once ({w4.verschil_label.text()}, {_first:.1f} s)")
+klopt(0 < len(_vg.pijlen.plekken()) < 60, f"arrows for the lines on screen ({len(_vg.pijlen.plekken())})")
+_left_document = _vg.links.document().revision()
+_compared.clear()
+_begin = time.monotonic()
+_vg.neem_over(0)
+klopt(_compared == [1] and time.monotonic() - _begin < 3 and w4.verschil_label.text() == "2499 verschillen"
+      and _vg.links.document().revision() == _left_document,
+      f"an arrow: compared once, and the left side is not built again ({_compared}, {time.monotonic() - _begin:.1f} s)")
+
+
+def _tinted(side, line: int) -> list[str]:
+    """The words with a colour in this line."""
+    return [x.cursor.selectedText() for x in side.extraSelections() if x.cursor.blockNumber() == line]
+
+
+klopt(_tinted(_vg.rechts, 0) == [] and _tinted(_vg.rechts, 4) == ["0x"] and _tinted(_vg.links, 4) == ["0"],
+      f"the words that changed have a colour, the line that was taken over no longer ({_tinted(_vg.rechts, 0)}, {_tinted(_vg.rechts, 4)})")
+_vg.pijlen.repaint()
+_place, _nr = _vg.pijlen.vakken[1]
+QTest.mouseClick(_vg.pijlen, Qt.MouseButton.LeftButton, pos=_place.center().toPoint())
+klopt(_nr == 1 and _tab.tekst().split("\n")[4] == _old[4] and _tab.tekst().split("\n")[2] == _new[2],
+      f"a click on the second arrow takes the second change over ({_tab.tekst().split(chr(10))[:6]})")
+_vg.vorige()
+QTest.qWait(20)
+_vg.pijlen.repaint()
+klopt(_vg.huidig == len(_vg.lijst) - 1 and _vg.huidig in [i for _p, i in _vg.pijlen.vakken],
+      f"up goes to the last change, and its arrow is on screen ({_vg.huidig})")
+_old, _new = _table(20000, 2)
+(proj / "oud.csv").write_text("\n".join(_old))
+_tab.setPlainText("\n".join(_new))
+w4.stop_vergelijken()
+w4.vergelijk(proj / "oud.csv")
+QTest.qWait(20)
+klopt(_vg.links.on_screen()[0] == _vg.rechts.on_screen()[0] == 0, "comparing again starts at the top")
+_vg.vorige()
+QTest.qWait(20)
+_vg.neem_over(9999)
+QTest.qWait(20)
+klopt(_vg.links.on_screen() == _vg.rechts.on_screen() and 19998 in _vg.links.on_screen(),
+      f"a change at the end of 20,000 lines: both sides still show it ({_vg.links.on_screen()}, {_vg.rechts.on_screen()})")
+te.verschillen = _real_compare
+w4.stop_vergelijken()
+_tab.document().setModified(False)
+w4.sluit_blad(_tab)
+w4.tabs.setCurrentIndex([b.naam() for b in w4.bladen()].index("nieuw.txt"))
 
 # B439: the keys that change the text only do that while the text has the focus: not from the list of files, the find
 # field or the compare view, where you do not look at the text.
@@ -2002,9 +2099,30 @@ _emoji("a = '\U0001F389' + f(1)", 14, "python")
 _paar = sorted(x.cursor.selectionStart() for x in _e.kaders.get("paar", [])) if hasattr(_e, "kaders") else None
 klopt(_paar == [12, 14], f"the bracket that belongs to this one lights up, after an emoji too ({_paar})")
 _vak = ed.tv.Vak("rechts")
-_vak.zet(["\U0001F389 new words"], {0}, {0: [(2, 5)]})
+_vak.zet(["\U0001F389 new words"], {0}, lambda _nr: [(2, 5)])
 _gekleurd = [x.cursor.selectedText() for x in _vak.extraSelections()]
 klopt(_gekleurd == ["new"], f"compare: the changed word is marked, after an emoji too ({_gekleurd})")
+_vak = ed.tv.Vak("links")
+_vak.resize(300, 200)
+_asked_for: list[int] = []
+_vak.zet([f"line {i}" for i in range(200)], set(range(200)), lambda nr: _asked_for.append(nr) or [])
+_vak.show()
+QTest.qWait(20)
+klopt(_vak.on_screen()[0] == 0 < _vak.on_screen()[-1] < 20, f"compare: it starts at the top ({_vak.on_screen()})")
+_vak.verticalScrollBar().setValue(3000)
+klopt(max(_asked_for) > 100 and len(set(_asked_for)) < 60, f"compare: only words on screen are looked up ({set(_asked_for)})")
+_asked_for.clear()
+_vak.zet([f"row {i}" for i in range(30)], set(range(30)), lambda _nr: [(0, 3)])
+klopt(not _asked_for, f"compare: the words of the old text are not looked up in the new one ({_asked_for})")
+_wrong = []
+for _ in range(300):                             # (only the part that changed is built again)
+    _lines = [_rnd.choice(["a", "b", "", "\U0001F389"]) for _ in range(_rnd.randrange(1, 9))]
+    _vak.zet(_lines, set(), lambda _nr: [])
+    _blocks = [_vak.document().findBlockByNumber(i) for i in range(_vak.blockCount())]
+    if [x.text() for x in _blocks] != _lines or {x.blockFormat().lineHeight() for x in _blocks} != {160.0}:
+        _wrong.append(_lines)
+klopt(not _wrong, f"compare: after each change exactly the new lines, all with the same height ({_wrong[:1]})")
+_vak.close()
 _em.close()
 
 print()

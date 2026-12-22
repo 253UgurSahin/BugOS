@@ -23,6 +23,7 @@ import os
 import re
 import signal
 import stat
+import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -547,8 +548,41 @@ class Verschil:
 
 
 def verschillen(links: list[str], rechts: list[str]) -> list[Verschil]:
-    sm = difflib.SequenceMatcher(None, links, rechts, autojunk=False)
-    return [Verschil(soort, (a1, a2), (b1, b2)) for soort, a1, a2, b1, b2 in sm.get_opcodes() if soort != "equal"]
+    return [Verschil("replace" if a2 > a1 and b2 > b1 else "delete" if a2 > a1 else "insert", (a1, a2), (b1, b2))
+            for a1, a2, b1, b2 in _changes(links, rechts)]
+
+
+def _changes(a: list[str], b: list[str]) -> list[tuple[int, int, int, int]]:
+    """Where two lists differ: [a1, a2) on the left became [b1, b2) on the right. (No line ends in the strings.)
+    difflib needs minutes for a table of some thousands of lines in which many come back, so a large one goes to the
+    program diff (B446)."""
+    large = len(a) + len(b) > 1000
+    if large:
+        try:
+            return _diff_program(a, b)
+        except (OSError, subprocess.SubprocessError):          # (not there, or it takes too long)
+            pass
+    sm = difflib.SequenceMatcher(None, a, b, autojunk=large)
+    return [(a1, a2, b1, b2) for soort, a1, a2, b1, b2 in sm.get_opcodes() if soort != "equal"]
+
+
+def _diff_program(a: list[str], b: list[str]) -> list[tuple[int, int, int, int]]:
+    files = [os.memfd_create("compare") for _ in range(2)]     # (in memory: the text does not touch the disk)
+    try:
+        for fd, lines in zip(files, (a, b)):
+            with open(fd, "wb", closefd=False) as f:
+                f.write("".join(line + "\n" for line in lines).encode("utf-8", "surrogatepass"))
+        # Of each group that changed: its first and last line, on the left and on the right.
+        r = subprocess.run(["diff", "--text", "--unchanged-group-format=", "--changed-group-format=%df %dl %dF %dL\n",
+                            *(f"/dev/fd/{fd}" for fd in files)],
+                           pass_fds=files, capture_output=True, check=False, timeout=20)
+    finally:
+        for fd in files:
+            os.close(fd)
+    if r.returncode not in (0, 1):                             # (1: there are differences)
+        raise subprocess.CalledProcessError(r.returncode, "diff", stderr=r.stderr)
+    groups = (map(int, line.split()) for line in r.stdout.splitlines())
+    return [(a1 - 1, a2, b1 - 1, b2) for a1, a2, b1, b2 in groups]
 
 
 _WOORD = re.compile(r"\w+|\s+|[^\w\s]")
@@ -558,12 +592,9 @@ def woord_verschillen(a: str, b: str) -> tuple[list[tuple[int, int]], list[tuple
     """Inside a changed line: the parts that differ, by word, as (start, end) in a and in b."""
     ta = [(m.start(), m.end()) for m in _WOORD.finditer(a)]
     tb = [(m.start(), m.end()) for m in _WOORD.finditer(b)]
-    sm = difflib.SequenceMatcher(None, [a[x:y] for x, y in ta], [b[x:y] for x, y in tb], autojunk=False)
     uit_a: list[tuple[int, int]] = []
     uit_b: list[tuple[int, int]] = []
-    for soort, a1, a2, b1, b2 in sm.get_opcodes():
-        if soort == "equal":
-            continue
+    for a1, a2, b1, b2 in _changes([a[x:y] for x, y in ta], [b[x:y] for x, y in tb]):
         if a2 > a1:
             uit_a.append(_zonder_wit(a, ta[a1][0], ta[a2 - 1][1]))
         if b2 > b1:

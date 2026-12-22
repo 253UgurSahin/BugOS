@@ -10,6 +10,9 @@ The comparing itself (which lines, which words) is in bugos_teksteditor.py, with
 """
 from __future__ import annotations
 
+import bisect
+import functools
+from collections.abc import Callable
 from pathlib import Path
 
 import bugos_teksteditor as te
@@ -58,10 +61,16 @@ class Vak(QTextEdit):
         self.setAcceptRichText(False)
         self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse
                                      | Qt.TextInteractionFlag.TextSelectableByKeyboard)
+        self.document().setUndoRedoEnabled(False)
+        ruim = QTextBlockFormat()
+        ruim.setLineHeight(160, 1)             # 1 = QTextBlockFormat.LineHeightTypes.ProportionalHeight
+        QTextCursor(self.document()).setBlockFormat(ruim)        # (lines that come in take it over)
+        self.regels = [""]
         self.veranderd: set[int] = set()       # line numbers that differ (tinted, with a coloured number)
+        self.woorden: Callable[[int], list[tuple[int, int]]] = lambda _nr: []
         self.nummers = QWidget(self)
         self.nummers.paintEvent = self._teken_nummers
-        self.verticalScrollBar().valueChanged.connect(lambda _w: self.nummers.update())
+        self.verticalScrollBar().valueChanged.connect(lambda _w: (self.nummers.update(), self._mark_words()))
 
     def blockCount(self) -> int:  # noqa: N802
         return self.document().blockCount()
@@ -75,23 +84,51 @@ class Vak(QTextEdit):
         cijfers = max(2, len(str(max(1, self.blockCount()))))
         return bugos_ui.px(16) + self.fontMetrics().horizontalAdvance("9") * cijfers + bugos_ui.px(10)
 
-    def zet(self, regels: list[str], veranderd: set[int], woorden: dict[int, list[tuple[int, int]]]) -> None:
-        self.veranderd = veranderd
-        self.setPlainText("\n".join(regels))
-        c = QTextCursor(self.document())
-        c.select(QTextCursor.SelectionType.Document)
-        ruim = QTextBlockFormat()
-        ruim.setLineHeight(160, 1)             # 1 = QTextBlockFormat.LineHeightTypes.ProportionalHeight
-        c.mergeBlockFormat(ruim)
+    def zet(self, regels: list[str], veranderd: set[int], woorden: Callable[[int], list[tuple[int, int]]]) -> None:
+        """woorden(nr): the words that changed in that line; only asked for lines that come on screen."""
+        if regels != self.regels:
+            self._put_lines(regels)
+        self.veranderd, self.woorden = veranderd, woorden
+        self._mark_words()
+        self.viewport().update()
+        self.nummers.update()
+
+    def _put_lines(self, lines: list[str]) -> None:
+        """Only build the part again that changed: with a large table that is much quicker (B446)."""
+        old, self.regels, self.veranderd = self.regels, lines, set()       # (it can scroll meanwhile: no words yet)
+        most = min(len(old), len(lines))
+        top = next((i for i in range(most) if old[i] != lines[i]), most)
+        end = next((i for i in range(most - top) if old[-1 - i] != lines[-1 - i]), most - top)
+        if top in (len(old) - end, len(lines) - end):      # (only lines more, or less: together with one that stays)
+            top, end = (top - 1, end) if top else (top, end - 1)
+        doc = self.document()
+        c = QTextCursor(doc.findBlockByNumber(top))
+        last = doc.findBlockByNumber(len(old) - end - 1)
+        c.setPosition(last.position() + last.length() - 1, QTextCursor.MoveMode.KeepAnchor)
+        c.insertText("\n".join(lines[top:len(lines) - end]))
+        if old == [""]:
+            self.setTextCursor(QTextCursor(doc))           # (at the top: it went along to the end)
+        else:
+            self._blok_vak(doc.lastBlock())                # (Qt lays out the rest later; the scroll bar is too short then)
         self.setViewportMargins(self.nummer_breedte(), 0, 0, 0)
+
+    def on_screen(self) -> range:
+        """The numbers of the lines that are on screen."""
+        doc = self.document()
+        first, last = (doc.findBlock(self.cursorForPosition(QPoint(0, y)).position()).blockNumber()
+                       for y in (0, self.viewport().height()))
+        return range(first, last + 1)
+
+    def _mark_words(self) -> None:
+        """Tint the words that changed, on screen only: with thousands of them everything gets slow (B446)."""
         groen = self.kant == "rechts"
         kaders = []                            # (the line tints themselves are painted in paintEvent: whole rows)
-        for nr, stukken in woorden.items():
-            blok = self.document().findBlockByNumber(nr)
-            if not blok.isValid():
+        for nr in self.on_screen():
+            if nr not in self.veranderd:
                 continue
+            blok = self.document().findBlockByNumber(nr)
             qt = te.utf16_plek(blok.text())
-            for a, b in stukken:
+            for a, b in self.woorden(nr):
                 w = QTextEdit.ExtraSelection()
                 f = QTextCharFormat()
                 f.setBackground(_tint("goed" if groen else "fout", 70 if bugos_ui.DONKER else 50))
@@ -102,7 +139,6 @@ class Vak(QTextEdit):
                 w.cursor = cur
                 kaders.append(w)
         self.setExtraSelections(kaders)
-        self.nummers.update()
 
     def regel_tint(self) -> QColor:
         return _tint("goed" if self.kant == "rechts" else "fout", 30 if bugos_ui.DONKER else 22)
@@ -113,10 +149,9 @@ class Vak(QTextEdit):
         if self.veranderd:
             p = QPainter(self.viewport())
             tint = self.regel_tint()
-            for nr in self.veranderd:
-                blok = self.document().findBlockByNumber(nr)
-                if blok.isValid():
-                    vak = self._blok_vak(blok)
+            for nr in self.on_screen():
+                if nr in self.veranderd:
+                    vak = self._blok_vak(self.document().findBlockByNumber(nr))
                     p.fillRect(QRectF(0, vak.top(), self.viewport().width(), vak.height()), tint)
             p.end()
         super().paintEvent(e)
@@ -125,6 +160,7 @@ class Vak(QTextEdit):
         super().resizeEvent(e)
         r = self.contentsRect()
         self.nummers.setGeometry(QRect(r.left(), r.top(), self.nummer_breedte(), r.height()))
+        self._mark_words()
 
     def regel_y(self, nr: int) -> float | None:
         """Where line nr is on screen (its middle), in this widget's viewport; None if it is not there."""
@@ -176,12 +212,16 @@ class Pijlen(QWidget):
         self.setToolTip(t("Deze versie van links overnemen", "Take this version over from the left"))
 
     def plekken(self) -> list[tuple[QRectF, int]]:
+        """The arrows on screen, each with the number of its change."""
         uit = []
         links = self.v.links
+        lines = links.on_screen()
+        first, last = (bisect.bisect_left(self.v.lijst, nr, key=lambda v: v.links[0])
+                       for nr in (lines[0] - 2, lines[-1] + 3))      # (this strip is a little higher than the text)
         # (the left pane is a sibling, not a parent: go through the screen)
         dy = links.viewport().mapToGlobal(QPoint(0, 0)).y() - self.mapToGlobal(QPoint(0, 0)).y()
         maat = bugos_ui.px(24)
-        for i, ver in enumerate(self.v.lijst):
+        for i, ver in enumerate(self.v.lijst[first:last], first):
             y = links.regel_y(ver.links[0]) if ver.links[1] > ver.links[0] else None
             if y is None:
                 y = links.regel_y(ver.links[0]) if ver.links[0] < links.blockCount() else None
@@ -294,6 +334,8 @@ class Vergelijker(QWidget):
             except (RuntimeError, TypeError):
                 pass
         self.blad = None
+        for side in (self.links, self.rechts):             # (the next two start at the top)
+            side.zet([""], set(), lambda _nr: [])
 
     def rechts_regels(self) -> list[str]:
         regels = self.blad.toPlainText().split("\n") if self.blad is not None else []
@@ -309,19 +351,16 @@ class Vergelijker(QWidget):
         self.lijst = te.verschillen(links, rechts)
         rood: set[int] = set()
         groen: set[int] = set()
-        woorden_l: dict[int, list] = {}
-        woorden_r: dict[int, list] = {}
+        to_right: dict[int, int] = {}          # (a changed line on the left -> what it became on the right)
         for v in self.lijst:
             rood.update(range(*v.links))
             groen.update(range(*v.rechts))
-            if v.soort == "replace":
-                for k in range(min(v.links[1] - v.links[0], v.rechts[1] - v.rechts[0])):
-                    a, b = te.woord_verschillen(links[v.links[0] + k], rechts[v.rechts[0] + k])
-                    woorden_l[v.links[0] + k] = a
-                    woorden_r[v.rechts[0] + k] = b
+            to_right.update(zip(range(*v.links), range(*v.rechts)))
+        to_left = {b: a for a, b in to_right.items()}
+        words = functools.cache(lambda a, b: te.woord_verschillen(links[a], rechts[b]))
         schuif = self.links.verticalScrollBar().value()
-        self.links.zet(links, rood, woorden_l)
-        self.rechts.zet(rechts, groen, woorden_r)
+        self.links.zet(links, rood, lambda nr: words(nr, to_right[nr])[0] if nr in to_right else [])
+        self.rechts.zet(rechts, groen, lambda nr: words(to_left[nr], nr)[1] if nr in to_left else [])
         self.links.verticalScrollBar().setValue(schuif)
         self.rechts.verticalScrollBar().setValue(schuif)
         self.huidig = min(self.huidig, len(self.lijst) - 1)
@@ -370,8 +409,7 @@ class Vergelijker(QWidget):
                 c.movePosition(QTextCursor.MoveOperation.End)
                 tekst = doc.toPlainText()
                 c.insertText(("" if tekst.endswith("\n") or not tekst else "\n") + "\n".join(nieuw))
-        c.endEditBlock()
-        self.bij()
+        c.endEditBlock()                       # (the text changed: bij compares again)
 
     def ga_naar(self, i: int) -> None:
         if not self.lijst:
