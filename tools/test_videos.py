@@ -808,6 +808,9 @@ klopt(wacht(lambda: v.speler.duration() > 0, 5), "geladen")
 v.speler.setPosition(v.speler.duration() - 200)
 klopt(wacht(lambda: v.speler.mediaStatus() == S.EndOfMedia, 6) and v.k_hierna.isVisibleTo(v.s_boven)
       and "Aflevering 2" in v.k_hierna.text(), "aan het eind: een knop 'Volgende: Aflevering 2'")
+app.processEvents()
+klopt(v.k_hierna.height() == v.k_hierna.sizeHint().height() == 32 and is_pill(v, v.k_hierna),
+      f"B616: that button has room for its words, and round ends ({v.k_hierna.width()} x {v.k_hierna.height()})")
 # That button has the accent colour: its words and its icon are clear in every theme (as on "Open another video").
 import bugos_ui  # noqa: E402
 from PySide6.QtCore import QRect  # noqa: E402

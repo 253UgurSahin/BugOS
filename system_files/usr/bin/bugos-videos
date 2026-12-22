@@ -1786,6 +1786,7 @@ class Videos(QWidget):
             elif volgende:
                 self.k_hierna.setText(t("Volgende: {name}", "Next: {name}").format(name=button_text(vd.toon_naam(volgende))))
                 self.k_hierna.show()
+                self.doek.schik()   # (the bar needs room for it)
             self._toon_balken(blijf=True)
         self._knoppen_bij()
 
