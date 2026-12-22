@@ -5,6 +5,12 @@
 #   BUGOS_SCHIL=1                      plasma-plasmashell.service start bugos-shell (bugos-schil-of-plasma)
 #   PLASMA_DEFAULT_SHELL=org.bugos.schil  het BugOS-vergrendelscherm (kscreenlocker)
 # Klassiek: allebei weg, ook uit systemd (dat kan nog van een vorige sessie zijn als je snel opnieuw inlogt).
+# A new session, so a new chance for the BugOS desktop and the BugOS password window: remove what their safety nets
+# (bugos-schil-of-plasma, bugos-wachtwoord-of-kde) wrote down in the last one. The runtime folder stays for ten seconds after
+# you sign out, and longer while something of yours still runs.
+rt="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+rm -f "$rt/bugos-schil-starts" "$rt/bugos-schil-noodstand" "$rt/bugos-wachtwoord-starts" "$rt/bugos-wachtwoord-noodstand"
+unset rt
 if [ "$(/usr/bin/bugos-schil kies 2>/dev/null)" = nieuw ]; then
     export BUGOS_SCHIL=1
     export PLASMA_DEFAULT_SHELL=org.bugos.schil

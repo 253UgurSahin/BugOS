@@ -1484,10 +1484,9 @@ klopt '[ "$code" -eq 2 ]' "schil: onbekend: code 2"
 # Het opstartscript van de sessie (bugos-schil.sh, gelezen door startplasma)
 ENV_SH="$ROOT/system_files/etc/xdg/plasma-workspace/env/bugos-schil.sh"
 nep bugos-schil "echo \${NEP_KEUZE:-nieuw}"
-env_na() { (sed "s|/usr/bin/bugos-schil|$TMP/bin/bugos-schil|" "$ENV_SH" >"$SCH/env.sh"; PATH="$TMP/bin:$PATH" NEP_KEUZE="$1" bash -c '. "$0"; echo "${BUGOS_SCHIL:-}|${PLASMA_DEFAULT_SHELL:-}"' "$SCH/env.sh"); }
+env_na() { (sed "s|/usr/bin/bugos-schil|$TMP/bin/bugos-schil|" "$ENV_SH" >"$SCH/env.sh"; XDG_RUNTIME_DIR="$SCH/rt" PATH="$TMP/bin:$PATH" NEP_KEUZE="$1" bash -c '. "$0"; echo "${BUGOS_SCHIL:-}|${PLASMA_DEFAULT_SHELL:-}"' "$SCH/env.sh"); }
 klopt '[ "$(env_na nieuw)" = "1|org.bugos.schil" ]' "sessie: nieuw zet BUGOS_SCHIL en het BugOS-vergrendelscherm"
 klopt '[ "$(BUGOS_SCHIL=1 PLASMA_DEFAULT_SHELL=x env_na klassiek)" = "|" ]' "sessie: klassiek haalt ze weg"
-rm -f "$TMP/bin/bugos-schil"
 # Het vangnet (bugos-schil-of-plasma): drie keer starten binnen anderhalve minuut, dan klassiek voor deze sessie.
 WRAP="$ROOT/system_files/usr/libexec/bugos-schil-of-plasma"
 start_schil() { BUGOS_SCHIL="${1:-1}" XDG_RUNTIME_DIR="$SCH/rt" BUGOS_SHELL_BIN="$SCH/bin/bugos-shell" BUGOS_PLASMA_BIN="$SCH/bin/plasmashell" \
@@ -1498,6 +1497,14 @@ klopt '[ "$(start_schil)" = bugos-shell ] && [ "$(start_schil)" = bugos-shell ] 
 klopt '[ "$(start_schil)" = "plasmashell --no-respawn" ] && [ -e "$SCH/rt/bugos-schil-noodstand" ]' \
     "vangnet: loopt hij steeds vast, dan het klassieke bureaublad voor deze sessie"
 klopt '[ "$(start_schil)" = "plasmashell --no-respawn" ]' "vangnet: en dat blijft zo tot je opnieuw inlogt"
+# B353: "BugOS tries again the next time you sign in", but not when you did that at once. The mark is in the runtime folder, and
+# that stays for ten seconds after you sign out, or longer while something of yours still runs. The password window says and
+# does the same (bugos-wachtwoord-of-kde).
+touch "$SCH/rt/bugos-wachtwoord-starts" "$SCH/rt/bugos-wachtwoord-noodstand" "$SCH/rt/bugos-shell.lock"
+env_na nieuw >/dev/null
+klopt '[ "$(ls "$SCH/rt")" = bugos-shell.lock ] && [ "$(start_schil)" = bugos-shell ]' \
+    "safety net: signing in again tries BugOS again, also within ten seconds ($(find "$SCH/rt" -type f -printf '%f '))"
+rm -f "$TMP/bin/bugos-schil"
 rm -f "$SCH/rt/"*
 printf '%s\n' 1 2 3 >"$SCH/rt/bugos-schil-starts"
 klopt '[ "$(start_schil)" = bugos-shell ]' "vangnet: oude starts (lang geleden) tellen niet"
