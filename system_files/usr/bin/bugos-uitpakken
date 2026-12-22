@@ -1267,23 +1267,34 @@ class Uitpakken(QWidget):
         totaal = up.inpak_grootte(bronnen)
         self._toon_bezig(t(f"Inpakken in '{doel.name}'…", f"Compressing into '{doel.name}'…"), totaal)
 
+        res = up.Resultaat(overgeslagen=[])
+
         def doe(k: Klus):
-            return up.inpakken(bronnen, doel, voortgang=k.meld, stop=lambda: k.gestopt, fmt=fmt, password=password)
+            return up.inpakken(bronnen, doel, voortgang=k.meld, stop=lambda: k.gestopt, fmt=fmt, password=password, res=res)
 
         def klaar(_aantal: int) -> None:
+            self.gemaakt = doel
+            weg = up.skipped_text(res)
+            tekst = t(f"Klaar: '{doel.name}' staat naast je bestanden.", f"Done: '{doel.name}' is next to your files.")
+            if weg:
+                tekst += " " + weg
+            soort = "let_op" if weg else "goed"
             if self.modus == "inpakken":
                 start("bugos-files", str(doel))
-                self.gemaakt = doel
-                self.close()
+                if not weg:
+                    self.close()
+                    return
+                self.melding(tekst, soort, blijf=True)
+                self._toon_klaar_scherm(t("Klaar", "Done"))
                 return
-            self.gemaakt = doel
             self.open_pad(str(doel))
-            QTimer.singleShot(0, lambda: self.melding(t(f"Klaar: '{doel.name}' staat naast je bestanden.",
-                                                        f"Done: '{doel.name}' is next to your files."), "goed"))
+            QTimer.singleShot(0, lambda: self.melding(tekst, soort, blijf=bool(weg)))
 
         def mislukt(fout: up.Fout) -> None:
             tekst = fout.uitleg(doel.name) if fout.soort in ("stop", "ruimte", "schrijven") else t(
                 "'{name}' kon niet gemaakt worden.", "'{name}' could not be made.").format(name=doel.name)
+            if fout.soort != "stop" and res.overgeslagen:
+                tekst += " " + up.skipped_text(res)
             if self.modus == "inpakken":
                 if fout.soort == "stop":
                     self.close()

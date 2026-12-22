@@ -370,6 +370,33 @@ def bestanden_in(d: Path) -> dict[str, str]:
     return uit
 
 
+@contextlib.contextmanager
+def as_ordinary_user(map_: Path):
+    """root may read everything. So when this test runs as root, it does this part as 'nobody', in a folder that is his."""
+    root = os.geteuid() == 0
+    if root:
+        os.chmod(TMP, 0o755)
+        for p in (map_, *map_.rglob("*")):
+            os.chown(p, 65534, 65534)
+        os.seteuid(65534)
+    try:
+        yield
+    finally:
+        if root:
+            os.seteuid(0)
+
+
+def maak_project() -> Path:
+    """A folder in which you may not read one folder and one file, and see only the names in another folder (B105)."""
+    p = nieuwe_map() / "project"
+    for naam in ("private/ledger.ods", "names/list.txt", "sub/ok.txt", "readme.txt", "secret.txt"):
+        (p / naam).parent.mkdir(parents=True, exist_ok=True)
+        (p / naam).write_text(naam)
+    for naam, mode in (("private", 0), ("secret.txt", 0), ("names", 0o444)):
+        os.chmod(p / naam, mode)
+    return p
+
+
 def nieuwe_map() -> Path:
     return Path(tempfile.mkdtemp(dir=TMP))
 
@@ -649,6 +676,29 @@ def logica(soort: str) -> None:
             continue
         klopt(bestanden_in(uit / "wallpapers") == {"later.jpg": "later.jpg", "new.jpg": "new.jpg", "old": "/", "old.jpg": "old.jpg"},
               f"pack files of 1970 and 2150 as {fmt}{' with a password' if ww else ''} ({bestanden_in(uit)})")
+    # B105: what you may not read cannot go in. The rest does, and what was left out is named.
+    project = maak_project()
+    with as_ordinary_user(project.parent):
+        for fmt, ww in [(f, None) for f in up.pack_formats()] + ([("zip", "geheim")] if up.can_password("zip") else []):
+            res = up.Resultaat(overgeslagen=[])
+            doel = up.pack_name([project], fmt)
+            wat = f"pack a folder with something you may not read, as {fmt}{' with a password' if ww else ''}"
+            try:
+                n = up.inpakken([project], doel, fmt=fmt, password=ww, res=res)
+            except up.Fout as e:
+                klopt(False, f"{wat}: {e!r}")
+                continue
+            klopt({i.naam for i in up.lijst(doel)} == {"project", "project/names", "project/readme.txt", "project/sub", "project/sub/ok.txt"}
+                  and n == 2 and sorted(res.overgeslagen) == ["project/names/list.txt", "project/private", "project/secret.txt"]
+                  and set(res.reasons.values()) == {"geen toestemming om te lezen"}, f"{wat} ({[i.naam for i in up.lijst(doel)]}, {res})")
+        for alleen in ("private", "secret.txt"):
+            res = up.Resultaat(overgeslagen=[])
+            try:
+                up.inpakken([project / alleen], project / "alone.zip", res=res)
+                klopt(False, f"only '{alleen}', which you may not read: an empty zip?")
+            except up.Fout as e:
+                klopt(e.soort == "onbekend" and res.overgeslagen == [alleen] and not (project / "alone.zip").exists()
+                      and not list(project.glob(".bugos*")), f"only '{alleen}', which you may not read: no zip ({e!r}, {res})")
     d = nieuwe_map()
     shutil.copytree(BOEK, d / "boek")
     (d / "foto.jpg").write_bytes(b"jpg")
@@ -1244,6 +1294,27 @@ w.wacht_op_klus()
 up._pack_zip = echte_pack
 klopt(w.banner.tekst.text() == "'x.zip' kon niet gemaakt worden." and not (W / "x.zip").exists(),
       f"packing that fails: {w.banner.tekst.text()!r}")
+
+# B105: something you may not read is not in the zip, and the window says so.
+project = maak_project()
+NIET_LEZEN = "3 overgeslagen: geen toestemming om te lezen."
+with as_ordinary_user(project.parent):
+    w.inpakken([project])
+    wacht(lambda: w.klus is None and "Klaar" in w.banner.tekst.text())
+    klopt(w.banner.tekst.text() == f"Klaar: 'project.zip' staat naast je bestanden. {NIET_LEZEN}" and (project.parent / "project.zip").exists(),
+          f"compress a folder with something you may not read: {w.banner.tekst.text()!r}")
+    w.inpakken([project / "secret.txt"])
+    w.wacht_op_klus()
+    klopt(w.banner.tekst.text() == "'secret.zip' kon niet gemaakt worden. 'secret.txt' is overgeslagen: geen toestemming om te lezen.",
+          f"only a file you may not read: {w.banner.tekst.text()!r}")
+    # From Files: the window closes when all is well, and stays when it has something to say.
+    gestart.clear()
+    w9 = rk.Uitpakken(["--inpakken", str(project)])
+    w9.show()
+    klopt(wacht(lambda: w9.bezig_stop.text() == "Sluiten", 3000) and w9.isVisible() and w9.bezig_kop.text() == "Klaar"
+          and w9.banner.tekst.text() == f"Klaar: 'project (2).zip' staat naast je bestanden. {NIET_LEZEN}"
+          and gestart == [("bugos-files", str(project.parent / "project (2).zip"))], f"--inpakken: the same ({w9.banner.tekst.text()!r}, {gestart})")
+    w9.close()
 
 # Bestanden erop slepen: inpakken als zip.
 sleep = TMP / "sleep"
