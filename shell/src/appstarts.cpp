@@ -21,6 +21,7 @@ bool AppStarts::start()
     // Match on the well-known name: Qt follows its owner, so a restarted user manager is followed too.
     const bool connected = m_bus.connect(systemdService, systemdPath, systemdManager, QStringLiteral("UnitNew"), this,
                                          SLOT(unitNew(QString)));
+    m_bus.connect(systemdService, systemdPath, systemdManager, QStringLiteral("Reloading"), this, SLOT(reloading(bool)));
     // systemd only sends UnitNew to clients that subscribed. Asynchronous: the shell does not wait for systemd.
     m_bus.asyncCall(QDBusMessage::createMethodCall(systemdService, systemdPath, systemdManager,
                                                    QStringLiteral("Subscribe")));
@@ -83,8 +84,15 @@ QString AppStarts::desktopIdFromUnit(const QString &unit)
     return id + QStringLiteral(".desktop");
 }
 
+void AppStarts::reloading(bool active)
+{
+    m_reload.setRemainingTime(active ? 10000 : 0);   // (a user manager that restarts halfway never says that it is ready)
+}
+
 void AppStarts::unitNew(const QString &unit)
 {
+    if (!m_reload.hasExpired())
+        return;
     const QString id = desktopIdFromUnit(unit);
     if (!id.isEmpty())
         Q_EMIT started(id);

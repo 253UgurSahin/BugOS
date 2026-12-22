@@ -5,10 +5,12 @@
 // the taskbar (bugos-start-data), KIO (Files, Dolphin, .desktop activation, xdg-open through the portal) and Flatpak
 // itself ("app-flatpak-<app id>-<pid>.scope", for every 'flatpak run': Chrome, Steam, ...). systemd's user manager
 // announces each new unit on the session bus (org.freedesktop.systemd1.Manager.UnitNew, after Subscribe()), so one
-// signal covers every route. Units started at sign-in (xdg-autostart, "@autostart") are not apps you opened.
+// signal covers every route. Units started at sign-in (xdg-autostart, "@autostart") are not apps you opened, and neither
+// are those of a reload (a switch in Settings that turns on a service): systemd then announces everything that runs again.
 #pragma once
 
 #include <QDBusConnection>
+#include <QDeadlineTimer>
 #include <QObject>
 #include <QString>
 
@@ -32,7 +34,10 @@ Q_SIGNALS:
 private Q_SLOTS:
     // (Only the unit's name: its object path is not needed, and a slot with fewer arguments than the signal is fine.)
     void unitNew(const QString &unit);
+    // systemd reads its files again (true), and is ready with that and with its announcements (false).
+    void reloading(bool active);
 
 private:
     QDBusConnection m_bus;
+    QDeadlineTimer m_reload;   // runs during a reload
 };

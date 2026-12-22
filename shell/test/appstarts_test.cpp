@@ -4,7 +4,8 @@
 //    Start or the taskbar (bugos-start-data, with an escaped '-'), a KIO service (Files, .desktop activation), a GNOME
 //    launcher; not an autostarted app, a slice, a plain service or a strange name;
 //  - on a private session bus (dbus-run-session) with a stand-in systemd user manager: AppStarts subscribes
-//    (Manager.Subscribe) and turns UnitNew into started("<id>.desktop"); a UnitNew from another sender is ignored.
+//    (Manager.Subscribe) and turns UnitNew into started("<id>.desktop"); a UnitNew from another sender is ignored, and so
+//    are those of a reload, in which systemd names every app that runs once more.
 //
 // Usage: dbus-run-session -- appstarts-test
 #include "../src/appstarts.h"
@@ -47,14 +48,21 @@ static void waitFor(const std::function<bool()> &done, int ms = 3000)
         QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
 }
 
-static QDBusMessage unitNew(const QString &unit)
+static QDBusMessage managerSignal(const QString &name, const QVariantList &arguments)
 {
     QDBusMessage m = QDBusMessage::createSignal(QStringLiteral("/org/freedesktop/systemd1"),
-                                                QStringLiteral("org.freedesktop.systemd1.Manager"),
-                                                QStringLiteral("UnitNew"));
-    m << unit << QVariant::fromValue(QDBusObjectPath(QStringLiteral("/org/freedesktop/systemd1/unit/x")));
+                                                QStringLiteral("org.freedesktop.systemd1.Manager"), name);
+    m.setArguments(arguments);
     return m;
 }
+
+static QDBusMessage unitNew(const QString &unit)
+{
+    return managerSignal(QStringLiteral("UnitNew"),
+                         {unit, QVariant::fromValue(QDBusObjectPath(QStringLiteral("/org/freedesktop/systemd1/unit/x")))});
+}
+
+static QDBusMessage reloading(bool active) { return managerSignal(QStringLiteral("Reloading"), {active}); }
 
 int main(int argc, char *argv[])
 {
@@ -116,6 +124,19 @@ int main(int argc, char *argv[])
         QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
     check(!seen.contains(QStringLiteral("org.evil.App.desktop")),
           QStringLiteral("a UnitNew from another sender is ignored (%1)").arg(seen.join(QLatin1Char(','))));
+
+    // A switch in Settings that turns on a service makes systemd read its files again. It then names every unit as new,
+    // also the apps that were open already: they all went to the top of Recently used (B351).
+    seen.clear();
+    systemd.send(reloading(true));
+    systemd.send(unitNew(QStringLiteral("app-flatpak-com.google.Chrome-12345.scope")));
+    systemd.send(unitNew(QStringLiteral("app-bugos\\x2dfiles-3f2a1b.scope")));
+    systemd.send(reloading(false));
+    systemd.send(unitNew(QStringLiteral("app-org.kde.dolphin@0b1c2d3e4f5a.service")));
+    waitFor([&] { return seen.contains(QStringLiteral("org.kde.dolphin.desktop")); });
+    check(seen == QStringList{QStringLiteral("org.kde.dolphin.desktop")},
+          QStringLiteral("systemd reads its files again: apps that were open already do not count, one that starts after it does (%1)")
+              .arg(seen.join(QLatin1Char(','))));
 
     std::printf("%s\n", failures == 0 ? "All good." : "Failures.");
     return failures == 0 ? 0 : 1;
