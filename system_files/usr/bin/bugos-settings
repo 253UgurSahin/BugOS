@@ -44,6 +44,7 @@ from bugos_kde_modules import (  # noqa: E402
     group_icon, installed_modules, module_argument, open_module, page_for, sample_modules,
 )
 import bugos_settings_search as search  # noqa: E402
+import bugos_troubleshoot  # noqa: E402
 from bugos_settings_advanced import AdvancedPage  # noqa: E402
 from bugos_settings_captures import CapturesPage  # noqa: E402
 from bugos_settings_contrast import ContrastPage  # noqa: E402
@@ -163,6 +164,11 @@ def opslag_vrij() -> int | None:
         return shutil.disk_usage(Path.home()).free
     except OSError:
         return None
+
+
+def storage_check() -> bugos_troubleshoot.Uitslag | None:
+    """What Troubleshoot says about the disk with your files, so that Home says the same (B302)."""
+    return None if bi.VOORBEELD else bugos_troubleshoot.controle_opslag()
 
 
 def gb(bytes_: int) -> str:
@@ -299,9 +305,10 @@ class StartPagina(Blad):
         # Two jobs, each asking everything at once: a card fills in as soon as its own answer is there. 'netwerken'
         # does not scan again (that takes seconds): the network you are connected to, NetworkManager always knows.
         def info():
-            ik, accu, accu_tijd, vrij, klaar, backup = tegelijk(
-                bi.gebruiker, bi.batterij, bi.batterij_tijd, opslag_vrij, update_klaar, dagen_sinds_backup)
-            return {"ik": ik, "accu": accu, "accu_tijd": accu_tijd, "vrij": vrij, "klaar": klaar, "backup": backup}
+            ik, accu, accu_tijd, vrij, klaar, backup, storage = tegelijk(
+                bi.gebruiker, bi.batterij, bi.batterij_tijd, opslag_vrij, update_klaar, dagen_sinds_backup, storage_check)
+            return {"ik": ik, "accu": accu, "accu_tijd": accu_tijd, "vrij": vrij, "klaar": klaar, "backup": backup,
+                    "storage": storage}
 
         def netwerk():
             radio, netwerken, heeft_wifi, kabel = tegelijk(bi.wifi_radio, lambda: bi.netwerken(zoeken=False),
@@ -349,7 +356,7 @@ class StartPagina(Blad):
         if "klaar" in s:
             self.stats["updates"].setVisible(s["klaar"] is not None)
             self.stats["updates"].zet(t("1 klaar", "1 ready") if s["klaar"] else t("Niets te doen", "Nothing to do"))
-            self.zet_voor_jou(s["klaar"], s.get("backup"))
+            self.zet_voor_jou(s["klaar"], s.get("backup"), s.get("storage"))
         if s.get("ik") is not None:
             ik = s["ik"]
             naam = ik.volledige_naam or ik.naam
@@ -357,8 +364,9 @@ class StartPagina(Blad):
             self.ik_uitleg.setText(self.account_uitleg(ik))
             zet_label_icoon(self.ik_foto, foto_icoon(naam, getattr(ik, "foto", ""), px(56)), px(56))
 
-    def zet_voor_jou(self, update: bool | None, backup: int | None) -> None:
-        """For you: an update that waits for a restart (red 'Restart'), no backup this week ('Make one now')."""
+    def zet_voor_jou(self, update: bool | None, backup: int | None, storage=None) -> None:
+        """For you: an update that waits for a restart (red 'Restart'), a disk that is almost full (Troubleshoot has what to
+        do about it), no backup this week ('Make one now')."""
         if self.voor_jou not in self.gewoon:
             self.gewoon += [self.voor_kop, self.voor_jou]
             for w in (self.voor_kop, self.voor_jou):
@@ -371,6 +379,12 @@ class StartPagina(Blad):
             self.voor_jou.voeg(Rij(lijn_icoon("vink", "goed", 22, gekozen=None), t("Update klaar", "Update ready"),
                                    t("Herstart om de nieuwe versie te gebruiken. Je vorige versie blijft bewaard.",
                                      "Restart to use the new version. Your previous version is kept."), knop))
+            rijen += 1
+        if storage is not None and storage.stand in (bugos_troubleshoot.PROBLEEM, bugos_troubleshoot.LET_OP):
+            knop = Knop(t("Bekijken", "View"), "rand")
+            knop.clicked.connect(lambda _c=False: self.venster.ga_naar("troubleshoot"))
+            colour = "fout" if storage.stand == bugos_troubleshoot.PROBLEEM else "let_op"
+            self.voor_jou.voeg(Rij(lijn_icoon("uitroep", colour, 22, gekozen=None), storage.naam, storage.tekst, knop))
             rijen += 1
         if (bestaat("bugos-backup") or bi.VOORBEELD) and (backup is None or backup >= 7) and update is not None:
             knop = Knop(t("Nu maken", "Make one now"), "rand")

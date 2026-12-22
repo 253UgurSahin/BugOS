@@ -807,6 +807,28 @@ _start.zet_voor_jou(False, None)
 _wacht(50)   # (the old rows go with deleteLater)
 klopt([r.titel.text() for r in _start.voor_jou.findChildren(mod.Rij)] == ["Nog geen back-up deze week"],
       "Start: never made a backup: For you asks for one")
+# B302: a disk that is almost full needs attention. Home says it with the words of Troubleshoot, and leads there.
+_was302 = (shutil.disk_usage, mod.update_klaar, mod.dagen_sinds_backup)
+mod.update_klaar, mod.dagen_sinds_backup = lambda: False, lambda: 2
+_seen302, _page302 = {}, ""
+for _name, _free in (("full", 40 * 10**6), ("low", 85 * 10**8), ("fine", 212 * 10**9)):
+    shutil.disk_usage = lambda _p, free=_free: shutil._ntuple_diskusage(250 * 10**9, 250 * 10**9 - free, free)
+    bi.VOORBEELD = False
+    _start.ververs()
+    _wacht(300)
+    bi.VOORBEELD = True
+    _wacht(50)
+    _seen302[_name] = [(r.titel.text(), r.uitleg.text(), [k.text() for k in r.findChildren(mod.Knop)])
+                       for r in _start.voor_jou.findChildren(mod.Rij)]
+    if _name == "full" and _seen302[_name][0][2]:
+        _start.voor_jou.findChildren(mod.Knop)[0].click()
+        _page302 = venster.huidige()
+        venster.ga_naar("start")
+shutil.disk_usage, mod.update_klaar, mod.dagen_sinds_backup = _was302
+klopt(_seen302 == {"full": [("Opslag", "Bijna vol: nog 0,0 GB vrij", ["Bekijken"])],
+                   "low": [("Opslag", "Weinig ruimte: nog 8,5 GB vrij", ["Bekijken"])],
+                   "fine": [("Alles in orde", "Er is niets wat je aandacht nodig heeft.", [])]}
+      and _page302 == "troubleshoot", f"B302: Start: a disk that is almost full is for you, not 'All good' ({_seen302})")
 # B301: the last backup is the newest of the one to a drive (bugos-backup) and the one to the cloud (bugos_cloud).
 import time as _time  # noqa: E402
 
