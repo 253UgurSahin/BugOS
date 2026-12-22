@@ -22,6 +22,7 @@ import configparser
 import importlib.machinery
 import importlib.util
 import os
+import resource
 import shutil
 import struct
 import subprocess
@@ -540,6 +541,16 @@ def stap_windows(v):
     v.office.schuif.setChecked(False)
     app.processEvents()
     klopt(not w.office_staat(), "venster: en weer eruit")
+    # A full disk (B056): no file can get any content now. The switch goes back off, and the window says why.
+    limit, most = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, most))
+    try:
+        v.office.schuif.setChecked(True)
+        app.processEvents()
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, most))
+    klopt(v.melding.soort == "fout" and not v.office.schuif.isChecked() and not w.office_app_staat("word"),
+          f"window: Microsoft 365 on a full disk: the switch is off again, with a message ({v.melding.tekst.text()!r})")
 
 
 stap["f"] = stap_windows

@@ -3028,6 +3028,14 @@ def direct_kwijt_tekst(app: dict) -> str:
              "page to get it from {}.").format(app_naam(app), app.get("direct", {}).get("vendor", ""))
 
 
+def start_menu_failed(name: str, adding: bool = True) -> str:
+    """A web app could not be put in (or taken out of) the start menu: a full disk, or no permission."""
+    return (t("{} in je startmenu zetten lukte niet. Probeer het nog eens.",
+              "Adding {} to your start menu did not work. Please try again.") if adding else
+            t("{} uit je startmenu halen lukte niet. Probeer het nog eens.",
+              "Removing {} from your start menu did not work. Please try again.")).format(name)
+
+
 def zet_chip(chip: Chip, tekst_: str, soort: str) -> None:
     """Change the words and colour of a Chip (the cards use one chip for 'Installed' and for 'Failed')."""
     if chip.text() != tekst_:
@@ -5151,12 +5159,16 @@ class Winkel(Venster):
         app = bugos_windows.office_app(sleutel)
         if app is None:   # kan niet vanuit de knoppen; voor de zekerheid niets doen met een onbekende sleutel
             return
-        if aan:
-            bugos_windows.office_app_aan(sleutel)
-        else:
-            bugos_windows.office_app_uit(sleutel)
-        self.m365_lokaal()
         naam = bugos_windows.office_naam(app)
+        try:
+            if aan:
+                bugos_windows.office_app_aan(sleutel)
+            else:
+                bugos_windows.office_app_uit(sleutel)
+        except OSError:
+            self.meld(start_menu_failed(naam, aan), "fout")
+            return
+        self.m365_lokaal()
         self.meld(t("{} staat in je startmenu.", "{} is in your start menu.").format(naam) if aan else
                   t("{} is uit je startmenu gehaald.", "{} has been removed from your start menu.").format(naam),
                   "goed")
@@ -5167,10 +5179,14 @@ class Winkel(Venster):
         """'Alles installeren': elke app van Microsoft 365 die nog niet in je startmenu staat, erbij. Wat er al stond,
         blijft gewoon staan (office_aan schrijft dezelfde starter nog eens)."""
         import bugos_windows
-        bugos_windows.office_aan(alles=True)
+        try:
+            bugos_windows.office_aan(alles=True)
+        except OSError:
+            self.meld(start_menu_failed("Microsoft 365"), "fout")
+        else:
+            self.meld(t("Alle apps van Microsoft 365 staan in je startmenu.",
+                        "All Microsoft 365 apps are in your start menu."), "goed")
         self.m365_lokaal()
-        self.meld(t("Alle apps van Microsoft 365 staan in je startmenu.",
-                    "All Microsoft 365 apps are in your start menu."), "goed")
         self.toon()
         # De knop 'Alles installeren' is nu weg: de focus naar de eerste app, niet nergens heen.
         self.m365_focus(bugos_windows.OFFICE[0].sleutel)
@@ -5813,10 +5829,7 @@ class Winkel(Venster):
         # zo blijft ook 'lukte niet' staan.
         self.toon()
         if not gelukt:
-            self.meld(t("{} in je startmenu zetten lukte niet. Probeer het nog eens.",
-                        "Adding {} to your start menu did not work. Please try again.").format(naam) if aan else
-                      t("{} uit je startmenu halen lukte niet. Probeer het nog eens.",
-                        "Removing {} from your start menu did not work. Please try again.").format(naam), "fout")
+            self.meld(start_menu_failed(naam, aan), "fout")
         else:
             self.meld(t("{} staat in je startmenu.", "{} is in your start menu.").format(naam) if aan else
                       t("{} is uit je startmenu gehaald.", "{} has been removed from your start menu.").format(naam),

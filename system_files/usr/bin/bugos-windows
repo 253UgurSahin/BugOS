@@ -354,7 +354,14 @@ def venster() -> int:
             """De schakelaar 'Microsoft 365 in je startmenu': aan zet de vaste apps neer, uit haalt alle apps van
             Microsoft 365 weg (ook die je los in de Winkel installeerde)."""
             if aan:
-                w.office_aan()
+                try:
+                    w.office_aan()
+                except OSError:   # a full disk
+                    self.office.schuif.zet_stil(False)
+                    self.melding.zet(t("{} in je startmenu zetten lukte niet. Probeer het nog eens.",
+                                       "Adding {} to your start menu did not work. Please try again.")
+                                     .format("Microsoft 365"), "fout")
+                    return
                 self.melding.zet(t("Word, Excel, PowerPoint, Outlook, OneDrive en Teams staan in je startmenu. Log in "
                                    "met je Microsoft-account.", "Word, Excel, PowerPoint, Outlook, OneDrive and Teams "
                                    "are in your start menu. Sign in with your Microsoft account."), "goed")

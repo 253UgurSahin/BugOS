@@ -33,6 +33,7 @@ import json
 import math
 import os
 import re
+import resource
 import subprocess
 import sys
 import tempfile
@@ -585,6 +586,33 @@ klopt(m365_starters() == sorted(s for s in SLEUTELS if s != "designer") and alle
 venster.m365_wissel("onzin", True)
 even()
 klopt("onzin" not in m365_starters() and len(regels()) == len(w.OFFICE), "een onbekende app: niets")
+
+
+# A full disk (B056): Install and Install all said nothing, and left empty starters, also of apps that were fine before.
+def on_full_disk(press) -> None:
+    """Press a button while no file can get any content (a real failing write, also for root)."""
+    limit, most = resource.getrlimit(resource.RLIMIT_FSIZE)
+    venster.melding.zet("")
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, most))
+    try:
+        press()
+        even()
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, most))
+
+
+_d = SLEUTELS.index("designer")
+_voor = {p.name: p.read_text(encoding="utf-8") for p in starter("word").parent.iterdir()}
+on_full_disk(lambda: regels()[_d].acties[0].click())
+_een = (venster.melding.soort, venster.melding.tekst.text(), knoppen(regels()[_d]))
+on_full_disk(lambda: alles_knop().click())
+_alle = (venster.melding.soort, venster.melding.tekst.text())
+_na = {p.name: p.read_text(encoding="utf-8") for p in starter("word").parent.iterdir()}
+klopt(_een == ("fout", "Designer in je startmenu zetten lukte niet. Probeer het nog eens.", ["Installeren"])
+      and _alle == ("fout", "Microsoft 365 in je startmenu zetten lukte niet. Probeer het nog eens."),
+      f"full disk: Install and Install all say that it did not work ({_een}, {_alle})")
+klopt(_na == _voor, f"full disk: no empty starter, and the other apps stay as they were "
+      f"({sorted(n for n in _voor.keys() | _na.keys() if _voor.get(n) != _na.get(n))[:4]})")
 w.office_uit()
 venster.close()
 

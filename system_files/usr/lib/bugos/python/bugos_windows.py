@@ -26,6 +26,7 @@ from typing import NamedTuple
 
 # Alleen de vertaalfunctie (geen Qt): de namen en de regel uitleg van de apps van Microsoft 365 in jouw taal.
 from bugos_base import t
+from bugos_desktop import schrijf_veilig
 
 WINE = os.environ.get("BUGOS_WINE", "wine")
 WINETRICKS = os.environ.get("BUGOS_WINETRICKS", "winetricks")
@@ -802,10 +803,11 @@ def _starter_tekst(app: M365App) -> str:
 
 
 def _schrijf_starter(app: M365App) -> Path:
-    """De starter van één Microsoft 365-app (opnieuw) schrijven."""
+    """De starter van één Microsoft 365-app (opnieuw) schrijven. OSError when that fails (a full disk): then the old
+    one, or none, is still there."""
     p = _starter(app.sleutel)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(_starter_tekst(app), encoding="utf-8")
+    schrijf_veilig(p, _starter_tekst(app))
     return p
 
 

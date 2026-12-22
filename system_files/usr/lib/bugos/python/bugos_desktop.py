@@ -187,8 +187,11 @@ def met_hidden(tekst: str, waarde: str) -> str:
 def schrijf_veilig(pad: Path, tekst: str) -> None:
     """Eerst naar een tijdelijk bestand, dan in één keer op zijn plek: nooit een half bestand."""
     tijdelijk = pad.with_name(f".{pad.name}.bugos-nieuw")
-    tijdelijk.write_text(tekst, encoding="utf-8")
-    os.replace(tijdelijk, pad)
+    try:
+        tijdelijk.write_text(tekst, encoding="utf-8")
+        os.replace(tijdelijk, pad)
+    finally:
+        tijdelijk.unlink(missing_ok=True)   # still there when it failed (a full disk)
 
 
 def _systeem_tekst(bestand: str) -> str | None:
