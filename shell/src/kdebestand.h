@@ -17,7 +17,8 @@ namespace KdeBestand
 // sleutel blijft zoals hij is ("Name[nl]"); een slot-teken van KDE ("Sleutel[$i]") gaat eraf.
 using Inhoud = QHash<QString, QHash<QString, QString>>;
 
-// Een bestand lezen. Bestaat het niet of is het te groot (meer dan 1 MB: dan klopt er iets niet): leeg.
+// Een bestand lezen. Bestaat het niet of is het te groot (meer dan 1 MB: dan klopt er iets niet), or is it not a file (a
+// pipe, a device): leeg.
 Inhoud lees(const QString &pad);
 
 // Alle plekken van een instellingenbestand, de belangrijkste eerst: ~/.config/<naam>, dan elke map uit

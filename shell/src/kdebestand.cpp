@@ -55,8 +55,9 @@ Inhoud lees(const QString &pad)
 {
     Inhoud uit;
     QFile f(pad);
-    // Meer dan 1 MB is geen instellingenbestand meer (of er schrijft iets eindeloos): niet lezen, dan maar de standaard.
-    if (!f.open(QIODevice::ReadOnly) || f.size() > 1024 * 1024)
+    // Only a file: opening a pipe waits for somebody to write to it, and the whole shell with it. (A link on the desktop can point
+    // to one.) Meer dan 1 MB is geen instellingenbestand meer (of er schrijft iets eindeloos): niet lezen, dan maar de standaard.
+    if (!QFileInfo(pad).isFile() || !f.open(QIODevice::ReadOnly) || f.size() > 1024 * 1024)
         return uit;
     const QByteArray data = f.readAll();
     // Sleutels vóór de eerste groep horen bij de lege groep (KConfig noemt die <default>).

@@ -8,16 +8,24 @@
 // Uses the real Dot from the repository (BUGOS_ACHTERGROND_PAKKET, as tools/test_shell_dbus.sh sets it) and a
 // temporary ~/.config/bugos. Nothing on your computer changes. No D-Bus needed.
 //
+// Also: which pinned apps are installed, and the names of the app shortcuts on the desktop.
+//
 // Usage: instellingen-test <path to the BugOS wallpaper package>
 #include "../src/instellingen.h"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QThread>
 
 #include <cstdio>
+#include <fcntl.h>
+#include <memory>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static int failures = 0;
 static void check(bool good, const QString &what)
@@ -135,6 +143,40 @@ int main(int argc, char *argv[])
     check(!installed("wine-Programs-7-Zip-Other.desktop") && !installed("..-outside.desktop") && !installed("wine-..-..-outside.desktop")
               && !installed("wine/Programs/7-Zip/7-Zip File Manager.desktop") && !installed(".desktop"),
           QStringLiteral("one that is gone, or an id that leaves the folder: not found"));
+
+    // The name of an app shortcut on the desktop comes from the file itself. A link to a pipe stopped the whole shell there: opening
+    // a pipe waits for somebody to write to it (B355).
+    const QString desk = T + QStringLiteral("/Desktop/");
+    touch(desk + QStringLiteral("game.desktop"));
+    QFile game(desk + QStringLiteral("game.desktop")), large(desk + QStringLiteral("large.desktop"));
+    if (game.open(QIODevice::WriteOnly) && large.open(QIODevice::WriteOnly)) {
+        game.write("[Desktop Entry]\nType=Application\nName=My game\n");
+        large.write("[Desktop Entry]\nType=Application\nName=Large\n#" + QByteArray(2 * 1024 * 1024, 'x') + "\n");
+        game.close();
+        large.close();
+    }
+    const QByteArray pipe = QFile::encodeName(T + QStringLiteral("/pipe"));
+    mkfifo(pipe.constData(), 0600);
+    QFile::link(QString::fromUtf8(pipe), desk + QStringLiteral("pipe.desktop"));
+    QFile::link(desk + QStringLiteral("game.desktop"), desk + QStringLiteral("link.desktop"));
+    const std::unique_ptr<QThread> writer(QThread::create([&pipe]() {   // so that this test ends, whatever happens
+        QThread::sleep(2);
+        const int fd = ::open(pipe.constData(), O_WRONLY | O_NONBLOCK);
+        if (fd >= 0)
+            ::close(fd);
+    }));
+    writer->start();
+    QElapsedTimer clock;
+    clock.start();
+    const auto name = [&](const char *file) { return settings.desktopNaam(desk + QLatin1String(file)); };
+    const QString ofPipe = name("pipe.desktop");
+    const qint64 took = clock.elapsed();
+    writer->wait();
+    check(ofPipe.isEmpty() && took < 1000, QStringLiteral("a shortcut that is a link to a pipe: no name, and no waiting (%1 ms)").arg(took));
+    check(name("game.desktop") == QLatin1String("My game") && name("link.desktop") == QLatin1String("My game") && name("large.desktop").isEmpty()
+              && name("gone.desktop").isEmpty(),
+          QStringLiteral("a shortcut, and a link to one: its name; not of a file of 2 MB (%1, %2, %3)")
+              .arg(name("game.desktop"), name("link.desktop"), name("large.desktop")));
 
     std::printf("\n%d fout(en)\n", failures);
     return failures ? 1 : 0;
