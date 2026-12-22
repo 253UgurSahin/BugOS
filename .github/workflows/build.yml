@@ -608,6 +608,18 @@ jobs:
             if [ "${GITHUB_REPOSITORY_OWNER,,}" = 253ugursahin ]; then exit 1; fi
             exit 0
           fi
+          # Computers accept the key and the spare key of the BugOS that they have. Signed with another one, they would refuse
+          # this update and every one after it: then nobody can help them (docs/ONDERTEKENEN.md, "Another key").
+          pem() { grep -v -- ----- | tr -d '\r\n' || true; }
+          now="$(skopeo inspect --format '{{index .Labels "org.opencontainers.image.revision"}}' \
+            "docker://${REGISTRY}/${{ matrix.image }}:latest" || true)"
+          accepted="$(for name in bugos bugos-spare; do
+            git show "${now}:system_files/etc/pki/containers/${name}.pub" 2>/dev/null | pem; echo
+          done)"
+          if [ -n "${accepted}" ] && ! grep -qxF "$(cosign public-key --key env://COSIGN_PRIVATE_KEY | pem)" <<<"${accepted}"; then
+            echo "::error::SIGNING_SECRET is not a key that BugOS computers accept now. See docs/ONDERTEKENEN.md, \"Another key\"."
+            exit 1
+          fi
           echo "${{ secrets.GITHUB_TOKEN }}" | cosign login ghcr.io -u "${{ github.actor }}" --password-stdin
           # Het klassieke formaat (een .sig-tag naast het beeld): BugOS-computers controleren met containers/image
           # (policy.json, use-sigstore-attachments), en dat leest alleen dat formaat. cosign 3 maakt anders standaard

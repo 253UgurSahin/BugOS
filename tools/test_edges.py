@@ -453,23 +453,35 @@ except ImportError:
     print("(no PyYAML here: the steps that publish are not run)")
 
 
-def _publish(secret: str, cosign: bool = True, owner: str = "253UgurSahin", tags: str = "latest 2026.12.22", left: str = ""):
-    """(did the job succeed, the tags in the registry, the signed digests) of the steps from 'Uploaden' on."""
+def _pem(key: str) -> str:
+    return f"-----BEGIN PUBLIC KEY-----\n{key}\n-----END PUBLIC KEY-----\n"
+
+
+def _publish(secret: str, cosign: bool = True, owner: str = "253UgurSahin", tags: str = "latest 2026.12.22", left: str = "",
+             accepted: tuple = ("key",)):
+    """(did the job succeed, the tags in the registry, the signed digests) of the steps from 'Uploaden' on. accepted: the public
+    keys in the BugOS that is 'latest' now (first bugos.pub, then bugos-spare.pub); the secret signs with the key of its name."""
     tmp = Path(tempfile.mkdtemp(dir=TMP))
     (tmp / "tags").mkdir()
     (tmp / "signed").mkdir()
     (tmp / "bin").mkdir()
     (tmp / "tags" / "latest").write_text("sha256:old")
+    (tmp / "keys").mkdir()
+    for name, key in zip(("bugos.pub", "bugos-spare.pub"), accepted):
+        (tmp / "keys" / name).write_text(_pem(key))
     for name, text in {
         "sudo": 'exec "$@"',
         "podman": f'''[ "$1" != run ] || {{ echo "{left}"; exit 0; }}
             [ "$1" = push ] || {{ cat >/dev/null; exit 0; }}
             while [ $# -gt 0 ]; do [ "$1" = --digestfile ] && f=$2; to=$1; shift; done
             printf sha256:new | tee "$f" >"{tmp}/tags/${{to##*:}}"''',
-        "skopeo": f'''[ "$1" = copy ] || exit 1
+        "git": f'''[ "$1" = show ] && cat "{tmp}/keys/${{2#abc123:system_files/etc/pki/containers/}}"''',
+        "skopeo": f'''[ "$1" != inspect ] || {{ echo abc123; exit 0; }}
+            [ "$1" = copy ] || exit 1
             for a; do from=$to; to=$a; done
             printf %s "${{from##*@}}" >"{tmp}/tags/${{to##*:}}"''',
-        "cosign": f'''[ "$1" = sign ] || {{ cat >/dev/null; exit 0; }}
+        "cosign": f'''[ "$1" != public-key ] || {{ printf '%s' "{_pem(secret)}"; exit 0; }}
+            [ "$1" = sign ] || {{ cat >/dev/null; exit 0; }}
             {"" if cosign else 'echo "Error: 503 Service Unavailable" >&2; exit 1'}
             for a; do last=$a; done; [ "$(cat "{tmp}/tags/latest")" = sha256:old ] || touch "{tmp}/too-early"
             touch "{tmp}/signed/${{last##*@}}"'''}.items():
@@ -519,6 +531,38 @@ if yaml is not None:
     _r = _publish("key", tags="claude-test")
     klopt(_r == (True, {"latest": "sha256:old", "claude-test": "sha256:new"}, ["sha256:new"], False),
           f"B171: another branch gets its own signed tag, and leaves 'latest' alone ({_r})")
+    # X024: computers only accept the keys that they have. Another SIGNING_SECRET (the first one leaked, or was lost) would shut them
+    # all out, for good: they refuse this update and every one after it.
+    _r = [_publish("new"), _publish("spare", accepted=("key", "spare")), _publish("first", accepted=())]
+    klopt((_r[0][0], _r[0][1]["latest"]) == (False, "sha256:old") and (_r[1][0], _r[1][1]["latest"]) == (True, "sha256:new"),
+          f"X024: signed with a key that computers do not have: never 'latest'; with the spare key that they have: it is ({_r[:2]})")
+    klopt((_r[2][0], _r[2][1]["latest"]) == (True, "sha256:new"), f"X024: nothing known about the keys of 'latest': no obstacle ({_r[2]})")
+
+
+# X024: which signature a computer accepts. The real lines of system.sh run here, with folders of their own.
+def _policy(*keys: str) -> tuple:
+    tmp = Path(tempfile.mkdtemp(dir=TMP))
+    (tmp / "bin").mkdir()
+    (tmp / "policy.json").write_text('{"default": [{"type": "reject"}], "transports": {"docker": {"ghcr.io/ublue-os": [{"type": "x"}]}}}')
+    for key in keys:
+        (tmp / key).write_text(_pem(key))
+    (tmp / "bin" / "systemctl").write_text("#!/bin/sh\n")
+    (tmp / "bin" / "systemctl").chmod(0o755)
+    text = (ROOT / "build_files" / "system.sh").read_text(encoding="utf-8")
+    text = text[text.index("SLEUTEL=/etc/pki/containers/bugos.pub"):text.index("# Wat ujust en de andere")]
+    text = text.replace("/etc/pki/containers", str(tmp)).replace("/etc/containers", str(tmp)).replace("/tmp/policy.json", f"{tmp}/new.json")
+    r = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", text], capture_output=True, text=True,
+                       env={"PATH": f"{tmp}/bin:{os.environ['PATH']}", "BEELD_ID": "bugos"})
+    docker = json.loads((tmp / "policy.json").read_text())["transports"]["docker"]
+    rule = docker.get("ghcr.io/253ugursahin", [{}])[0]
+    return (r.returncode, docker["ghcr.io/ublue-os"], rule.get("type"), rule.get("signedIdentity"),
+            [Path(x).name for x in rule.get("keyPaths", [rule.get("keyPath", "")])], "keyPath" in rule, "keyPaths" in rule)
+
+
+_ours = (0, [{"type": "x"}], "sigstoreSigned", {"type": "matchRepository"})
+_r = [_policy("bugos.pub"), _policy("bugos.pub", "bugos-spare.pub")]
+klopt(_r == [(*_ours, ["bugos.pub"], True, False), (*_ours, ["bugos.pub", "bugos-spare.pub"], False, True)],
+      f"X024: a computer accepts BugOS' key, and the spare key when there is one ({_r})")
 
 # B184: the whole ISO goes to the web host under a temporary name. An upload that was cut leaves a part of that day's ISO there,
 # and 'put -c' went on in that part with the next ISO. The real step runs here, with a stand-in for lftp that does what lftp 4.9

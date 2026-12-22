@@ -151,10 +151,13 @@ SLEUTEL=/etc/pki/containers/bugos.pub
 if [ -s "$SLEUTEL" ]; then
     BEELD_BRON="ostree-image-signed:docker://ghcr.io/253ugursahin/${BEELD_ID}"
     # Regel voor onze plek in GitHub Packages; de rest van policy.json (ook die van
-    # Universal Blue) blijft zoals hij is.
-    jq --arg sleutel "$SLEUTEL" '.transports.docker["ghcr.io/253ugursahin"] =
-        [{"type": "sigstoreSigned", "keyPath": $sleutel, "signedIdentity": {"type": "matchRepository"}}]' \
-        /etc/containers/policy.json >/tmp/policy.json
+    # Universal Blue) blijft zoals hij is. A spare key may be next to it: an update signed with either one is good. With only
+    # one, no computer gets an update any more when that key is lost or leaks (docs/ONDERTEKENEN.md, "Another key").
+    KEYS=("$SLEUTEL")
+    if [ -s "${SLEUTEL%.pub}-spare.pub" ]; then KEYS+=("${SLEUTEL%.pub}-spare.pub"); fi
+    jq '.transports.docker["ghcr.io/253ugursahin"] = [{"type": "sigstoreSigned", "signedIdentity": {"type": "matchRepository"}}
+        + if $ARGS.positional[1] then {"keyPaths": $ARGS.positional} else {"keyPath": $ARGS.positional[0]} end]' \
+        /etc/containers/policy.json --args "${KEYS[@]}" >/tmp/policy.json
     install -m0644 /tmp/policy.json /etc/containers/policy.json
     rm -f /tmp/policy.json
     mkdir -p /etc/containers/registries.d
