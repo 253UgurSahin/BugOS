@@ -1160,7 +1160,7 @@ class Bewerkbalk(QFrame):
     def _write(k: Knop, name: bool) -> None:
         """A button with its name, or only its icon: then the name is in the tooltip."""
         k.setText(k.accessibleName() if name else "")
-        k.setToolTip("" if name else k.accessibleName())
+        k.setToolTip(platte_tip("" if name else k.accessibleName()))
 
     def _fit(self) -> None:
         """In a narrow window the explanation gives way first, then the names. 'Other signature' is only there with the signature, but
