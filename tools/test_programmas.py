@@ -28,8 +28,10 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"
@@ -821,6 +823,41 @@ klopt({p["sleutel"]: p["naam"] for p in _l}
       f"Windows programs: also one that Wine's own list leaves out ({_l})")
 klopt(w.verwijder(ODD_KEY, wacht_s=30) and [p["sleutel"] for p in w.programmas()] == [INNO_KEY],
       "remove such a program: gone from the list at once, also when Wine did not write its registry files yet")
+
+# B250: removing a program waited for every other Windows program that you opened meanwhile, up to an hour: Wine's own
+# parts keep an output pipe as long as anything runs, and a new program (or a Windows service) counted as its
+# uninstaller.
+nep("wine", r"""# The first program starts Wine itself, and that starts the Windows services, with its environment.
+[ -e "$WINEPREFIX/service" ] || { (exec -a 'C:\\Tool\\updater.exe' sleep 40) & echo $! >"$WINEPREFIX/service"; }
+[ "$1 $2" = "uninstaller --list" ] && [ ! -e "$WINEPREFIX/weg-inno" ] && echo "INNO|||Bug Inno"
+[ "$1 $2" = "uninstaller --remove" ] || exit 0
+sleep 12 &   # Wine's own parts
+sleep 1
+case "$(cat "$WINEPREFIX/how")" in
+    gone) touch "$WINEPREFIX/weg-inno" ;;
+    slow) (exec -a 'C:\\Temp\\_iu14D2N.tmp' bash -c 'sleep 4; touch "$WINEPREFIX/weg-inno"') & ;;
+esac
+""".replace("INNO|", INNO_KEY + "|"))
+(w.prefix() / "system.reg").write_text("WINE REGISTRY Version 2\n")
+_clock = time
+w.time = SimpleNamespace(monotonic=lambda: _clock.monotonic() * 5, sleep=lambda s: _clock.sleep(s / 5))   # 5 x as fast
+for _how, _gone, _least in (("gone", True, 0), ("cancelled", False, 0), ("slow", True, 4)):
+    for _f in ("weg-inno", "service"):
+        (w.prefix() / _f).unlink(missing_ok=True)
+    (w.prefix() / "how").write_text(_how)
+    _other: list = []
+    threading.Timer(0.3, lambda: _other.append(subprocess.Popen(
+        ["bash", "-c", r"exec -a 'C:\Other\other.exe' sleep 40"]))).start()
+    start = time.monotonic()
+    _r = w.verwijder(INNO_KEY, wacht_s=60)
+    _took = time.monotonic() - start
+    klopt(_r == _gone and _least <= _took < 11 and _other and _other[0].poll() is None,
+          f"B250: another Windows program is open, and the uninstaller is {_how}: done after {_took:.1f} s ({_r})")
+    subprocess.run(["kill", (w.prefix() / "service").read_text().strip()])
+    for _p in _other:
+        _p.kill()
+        _p.wait()
+w.time = _clock
 
 # ------------------------------------------------------------------------ Office documents (2026-12, wave 3) ---
 # Fonts with Microsoft's widths: Carlito (Calibri) and Caladea (Cambria) in the image; Liberation named as a guard.

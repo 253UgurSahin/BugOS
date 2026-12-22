@@ -481,8 +481,8 @@ def verwijder(sleutel: str, wacht_s: float = 3600) -> bool:
 
     An .msi: msiexec /x waits by itself. Another uninstaller (Inno, NSIS): 'wine uninstaller --remove' starts it and
     returns at once, and the uninstaller often starts a copy of itself. So wait while the program is still in the
-    list and a Windows program that was not running before is still running (its questions are open), at most
-    wacht_s seconds. Then the starters whose shortcut is gone leave the start menu. True when it is gone."""
+    list and something of that uninstaller still runs (its questions are open), at most wacht_s seconds. Then the
+    starters whose shortcut is gone leave the start menu. True when it is gone."""
     opdracht = verwijder_opdracht(sleutel)
     if opdracht is None:
         return False
@@ -491,19 +491,32 @@ def verwijder(sleutel: str, wacht_s: float = 3600) -> bool:
     return gelukt
 
 
+def _has_mark(pid: int, mark: str) -> bool:
+    try:
+        return os.fsencode(mark) in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+    except OSError:
+        return False
+
+
 def _draai_en_wacht(sleutel: str, opdracht: list[str], wacht_s: float) -> bool:
     """Run an uninstall command and wait until the program is gone (see verwijder). True when it is gone."""
-    voor = _wine_processen()
+    # Another Windows program that you open meanwhile does not count. Wine gives a program the environment of the one
+    # that started it, so this name is on everything the uninstaller starts. The list first: that starts Wine itself,
+    # so the Windows services (an updater, for example) do not get the name.
+    mark = f"BUGOS_UNINSTALL={sleutel}"
+    programmas()
     try:
-        subprocess.run(opdracht, env=omgeving(), capture_output=True, timeout=wacht_s)
+        # No pipe for its output: Wine's own parts keep that open for as long as any Windows program runs (see draai).
+        subprocess.run(opdracht, env=omgeving() | {"BUGOS_UNINSTALL": sleutel}, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=wacht_s)
     except (OSError, subprocess.SubprocessError):
         pass
     if opdracht[1] != "msiexec":
         eind = time.monotonic() + wacht_s
         begin = time.monotonic()
         while time.monotonic() < eind and any(p["sleutel"] == sleutel for p in programmas()):
-            # The first seconds the uninstaller may still be starting; after that, stop when nothing new runs.
-            if time.monotonic() - begin > 10 and not (_wine_processen() - voor):
+            # The first seconds the uninstaller may still be starting; after that, stop when nothing of it runs.
+            if time.monotonic() - begin > 10 and not any(_has_mark(pid, mark) for pid in _wine_processen()):
                 break
             time.sleep(2)
     return not any(p["sleutel"] == sleutel for p in programmas())
