@@ -10,7 +10,6 @@ import platform
 import re
 import socket
 import subprocess
-import threading
 from pathlib import Path
 
 import bugos_anticheat as ac
@@ -27,7 +26,7 @@ from bugos_hardware import installed_memory
 from bugos_pages import logo_icoon
 from bugos_ui import (K, Chip, Groep, Kaart, Knop, Rij, bestaat, disk_full, draai, for_once, label, lijn, sectie, start, t,
                       vraag_ja, zet_label_icoon)
-from bugos_settings_onderdelen import (Blad, Keuzes, Sein, beta_next_to, beta_row, in_order, log_hidden, op_achtergrond,
+from bugos_settings_onderdelen import (Blad, Keuzes, beta_next_to, beta_row, in_order, in_own_thread, log_hidden, op_achtergrond,
                                        schuifje, tegelijk)
 from bugos_settings_shortcuts import ShortcutChip, show_keys
 from bugos_settings_updates import VOORBEELD_NOTES, ChangesList, UpdateProgress, current_notes
@@ -320,9 +319,13 @@ class Schakelaars:
         schuif.setEnabled(False)
         self.onbekend.discard((script, voor))   # wat er na het omzetten staat, leest het omzetten zelf
         self.changes[(script, voor)] = self.changes.get((script, voor), 0) + 1
-        # Los gestart (in een eigen draad die wacht), zodat sluiten van Instellingen bijvoorbeeld het klaarzetten
-        # van de ontwikkelaarsmodus (5-10 minuten) niet afbreekt.
-        sein = Sein(self)
+
+        def run_script() -> int:
+            try:
+                return subprocess.Popen([script, *voor, "aan" if aan else "uit"], stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, start_new_session=True).wait()
+            except OSError:
+                return 127
 
         def gelezen(stand, code: int) -> None:
             schuif.zet_stil(stand is True)
@@ -331,21 +334,11 @@ class Schakelaars:
                 self.melding.toon(t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout")
             if game_mode or script == "bugos-light-mode":   # the lines of the settings they affect follow at once
                 deps.shared_changed()
-        sein.klaar.connect(lambda code: op_achtergrond(self, lambda: status_van(script, *voor),
-                                                       lambda stand: gelezen(stand, code)))
 
-        def wacht_op_script() -> None:
-            try:
-                code = subprocess.Popen([script, *voor, "aan" if aan else "uit"], stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL, start_new_session=True).wait()
-            except OSError:
-                code = 127
-            try:
-                sein.klaar.emit(code)
-            except RuntimeError:   # Instellingen is al dicht
-                pass
-
-        threading.Thread(target=wacht_op_script, daemon=True).start()
+        # Los gestart (in een eigen draad die wacht), zodat sluiten van Instellingen bijvoorbeeld het klaarzetten
+        # van de ontwikkelaarsmodus (5-10 minuten) niet afbreekt.
+        in_own_thread(self, run_script, lambda code: op_achtergrond(self, lambda: status_van(script, *voor),
+                                                                    lambda stand: gelezen(stand, code)))
 
     def follow_switches(self) -> None:
         """Something changed in ~/.config/bugos (game mode from the quick menu, or by a game that starts): the switches

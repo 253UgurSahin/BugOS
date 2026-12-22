@@ -986,6 +986,52 @@ _cfg_dir = Path(os.environ.get("XDG_CONFIG_HOME") or Path(os.environ["HOME"]) / 
 klopt(bugos_ui.systeem_donker() is True, "A-03: Breeze Dark (ander schema met donkere vensters) telt als donker")
 _kdeglobals("BugOSLight")
 _wacht(600)
+# B424: a page or a dialog asks for work in the background and can go away at any moment, also just when the answer is ready.
+# What brings the answer is not a part of it: thrown away while the other thread used it, it took the whole program down.
+import io as _io424  # noqa: E402
+import threading as _th424  # noqa: E402
+from contextlib import redirect_stderr as _err424  # noqa: E402
+
+import bugos_settings_onderdelen as _so424  # noqa: E402
+from PySide6.QtCore import QObject as _QObject424  # noqa: E402
+from PySide6.QtWidgets import QDialog as _QDialog424  # noqa: E402
+
+_heard424, _parts424 = [], []
+for _ask in ("op_achtergrond", "in_order", "in_own_thread"):
+    _dialog424, _go424 = _QDialog424(venster), _th424.Event()
+    getattr(_so424, _ask)(_dialog424, lambda go=_go424: go.wait(5), lambda _answer, how=_ask: _heard424.append(how))
+    _parts424 += [(_ask, type(x).__name__) for x in _dialog424.findChildren(_QObject424)]
+    _dialog424.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    _go424.set()
+    _wacht(50)
+klopt(not _parts424 and not _heard424,
+      f"B424: work in the background puts nothing in the dialog that asked for it, and a dialog that is gone hears nothing "
+      f"({_parts424}, {_heard424})")
+
+
+# And when that work goes wrong, the page hears None, and the journal has the page, the function and the error: once.
+class _Page424(_QObject424):
+    def read(self):
+        raise ValueError("no such thing")
+
+    def stop(self):
+        raise SystemExit(3)      # (an in_order job after this one has to run)
+
+
+_page424, _heard424, _log424 = _Page424(), [], _io424.StringIO()
+with _err424(_log424):
+    for _ in range(3):
+        _so424.op_achtergrond(_page424, _page424.read, _heard424.append)
+        _wacht(30)
+    _change424 = lambda work: _so424.in_order(_page424, lambda: work(), _heard424.append)  # noqa: E731
+    for _work in (_page424.stop, lambda: "saved"):
+        _change424(_work)
+    _wacht(50)
+_log424 = _log424.getvalue()
+klopt(_heard424 == [None, None, None, None, "saved"] and _log424.count("_Page424.read") == 1 and _log424.count("ValueError: no such thing") == 1
+      and "Traceback" in _log424, f"B424: an error in the background: the page goes on, the journal has it ({_heard424}, {_log424!r})")
+
 # B-05: het tandwiel op de proefmelding opent niet de technische meldingenpagina van KDE: de melding heeft een eigen
 # 'settings'-actie (dan stuurt Plasma die terug), en dan opent Instellingen zijn eigen pagina Meldingen.
 _opd05 = bi.proefmelding_opdracht("Hallo", "Tekst", "Meldingen instellen")

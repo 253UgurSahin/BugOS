@@ -5,8 +5,10 @@ onderdelen (keuzes, schuifbalken, menu's), Blad (een pagina) en de dialogen om i
 from __future__ import annotations
 
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from functools import cache
 
+from bugos_base import log_error
 from bugos_ui import (K, Chip, FilterList, Knop, Pagina, Rij, Schuif, StreepKnop, Venster, Zoekveld, button_text, for_once,
                       kde_instelling, label, lijn_icoon, ronde_knop, px, schaal_css, schermmaat, t, thread_run, zoeksleutel)
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
@@ -14,43 +16,79 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QBoxLayout, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLayout,
     QLineEdit, QListWidgetItem, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget,
 )
+from shiboken6 import isValid
 
 
 # ============================================================ achtergrond ===
 
-class Sein(QObject):
-    klaar = Signal(object)
+class Answers(QObject):
+    """Brings the answer of work in the background to the page or dialog that asked for it, if that is still there. There is one,
+    and it never goes away: a messenger that belonged to the dialog was thrown away while the other thread used it, when the
+    dialog closed just as its answer was ready, and that took the whole program down (B424)."""
+    ready = Signal(int, object)
+
+    def __init__(self):
+        super().__init__()
+        self.asked: dict[int, tuple] = {}   # what is not ready yet: who asked, what to do with the answer, the work
+        self.last = 0
+        self.wrong: set[tuple] = set()
+        self.ready.connect(self.deliver, Qt.ConnectionType.QueuedConnection)
+
+    def expect(self, owner: QObject, done, work) -> int:
+        self.last += 1
+        self.asked[self.last] = (owner, done, work)
+        return self.last
+
+    def do(self, number: int) -> None:
+        """In the other thread. That keeps nothing: a widget must not end its life there."""
+        try:
+            answer = self.asked[number][2]()
+        except BaseException as e:  # noqa: BLE001  a setting that does not work never takes the window down
+            answer = None
+            self.log(self.asked[number][2], e)
+        with suppress(RuntimeError):   # the program is closing
+            self.ready.emit(number, answer)
+
+    def log(self, work, e: BaseException) -> None:
+        """Once: a page that is open reads again every few seconds."""
+        name = f"{getattr(work, '__module__', '')}.{getattr(work, '__qualname__', work)}"
+        if (name, str(e)) not in self.wrong:
+            self.wrong.add((name, str(e)))
+            log_error(f"{name} went wrong")
+
+    def deliver(self, number: int, answer) -> None:
+        owner, done, _work = self.asked.pop(number)
+        if isValid(owner):
+            done(answer)
+
+
+@cache
+def answers() -> Answers:
+    return Answers()   # (made in the thread of the windows, by the first that asks something)
 
 
 # in_order(): what still waits, by page and by place in the code, while the same change is being saved.
-_waiting: dict[tuple, list[tuple]] = {}
+_waiting: dict[tuple, list[int]] = {}
 _waiting_lock = threading.Lock()
 
 
 class Klusje(QRunnable):
-    def __init__(self, werk, sein: Sein, place: tuple | None = None):
+    def __init__(self, number: int, place: tuple | None = None):
         super().__init__()
-        self.werk, self.sein, self.place = werk, sein, place
+        self.number, self.place = number, place
 
-    @thread_run(failed=lambda self: self.sein.klaar.emit(None))
+    @thread_run
     def run(self) -> None:
-        while self.werk is not None:
-            try:
-                uitkomst = self.werk()
-            except Exception:  # noqa: BLE001  een kapotte instelling mag het venster nooit laten vallen
-                uitkomst = None
-            try:
-                self.sein.klaar.emit(uitkomst)
-            except RuntimeError:  # het venster is al dicht
-                pass
-            self.werk, self.sein = self.next()
+        while self.number:
+            answers().do(self.number)
+            self.number = self.next()
 
-    def next(self) -> tuple:
+    def next(self) -> int:
         with _waiting_lock:
             if _waiting.get(self.place):
                 return _waiting[self.place].pop(0)
             _waiting.pop(self.place, None)
-            return None, None
+            return 0
 
 
 def run_dialog(dialog: QDialog) -> int:
@@ -64,18 +102,12 @@ def run_dialog(dialog: QDialog) -> int:
             dialog.deleteLater()
 
 
-def _sein(ouder: QObject, klaar) -> Sein:
-    sein = Sein(ouder)
-    sein.klaar.connect(lambda uitkomst: (klaar(uitkomst), sein.deleteLater()))
-    return sein
-
-
 def op_achtergrond(ouder: QObject, werk, klaar) -> None:
     """Doe iets traags (wifi zoeken, bluetooth vragen) zonder dat het venster vastloopt. (A setting that you can change twice
-    in a moment: in_order.)"""
+    in a moment: in_order. Something that takes minutes: in_own_thread.)"""
     if getattr(ouder, "_reading", False):
         klaar = ouder.busy_with("read", klaar)
-    QThreadPool.globalInstance().start(Klusje(werk, _sein(ouder, klaar)))
+    QThreadPool.globalInstance().start(Klusje(answers().expect(ouder, klaar, werk)))
 
 
 def in_order(ouder: QObject, werk, klaar) -> None:
@@ -83,13 +115,19 @@ def in_order(ouder: QObject, werk, klaar) -> None:
     could be saved last, with an arrow key held down on a choice or a double click on a switch (B480)."""
     if isinstance(ouder, Blad):
         klaar = ouder.busy_with("save", klaar)
-    place, job = (id(ouder), werk.__code__), (werk, _sein(ouder, klaar))
+    place, number = (id(ouder), werk.__code__), answers().expect(ouder, klaar, werk)
     with _waiting_lock:
         if place in _waiting:
-            _waiting[place].append(job)
+            _waiting[place].append(number)
             return
         _waiting[place] = []
-    QThreadPool.globalInstance().start(Klusje(*job, place))
+    QThreadPool.globalInstance().start(Klusje(number, place))
+
+
+def in_own_thread(ouder: QObject, werk, klaar) -> None:
+    """op_achtergrond for what can take minutes: it keeps no place in the queue of the short jobs, and Settings does not wait
+    for it when it closes."""
+    threading.Thread(target=answers().do, args=(answers().expect(ouder, klaar, werk),), daemon=True).start()
 
 
 def tegelijk(*werk) -> tuple:

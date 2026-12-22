@@ -615,6 +615,29 @@ for _p in sorted([*SYSTEM.rglob("*"), *(ROOT / "iso_live").rglob("*")]):
 _count, _open = _open_runs(_programs)
 klopt(_count >= 20 and not _open, f"B601: an error in a thread never freezes a program: every run() has @thread_run "
                                   f"({_count} in {len(_programs)} files; without: {_open})")
+
+
+# B424: a thread does not use a signal of a dialog, a page or a tab: that can go at the same moment, and then the whole program
+# is gone. in_own_thread and op_achtergrond (bugos_settings_onderdelen) bring the answer.
+def _signals_of_windows(name: str, text: str) -> set[str]:
+    out = set()
+    for f in (x for x in ast.walk(ast.parse(text)) if isinstance(x, ast.FunctionDef)):
+        started = {k.value.id for c in ast.walk(f) if isinstance(c, ast.Call) and ast.unparse(c.func).endswith("Thread")
+                   for k in c.keywords if k.arg == "target" and isinstance(k.value, ast.Name)}
+        for work in (x for x in ast.walk(f) if isinstance(x, ast.FunctionDef) and x is not f and x.name in started):
+            own = {a.arg for a in work.args.args}   # (what it gets with it, stays as long as it runs)
+            out |= {f"{name}.{f.name}" for c in ast.walk(work) if isinstance(c, ast.Call)
+                    and re.match(r"(\w+)\..*\bemit$", ast.unparse(c.func)) and ast.unparse(c.func).split(".")[0] not in own}
+    return out
+
+
+_MAIN = {"bugos-fotos.als_achtergrond", "bugos_disks_venster.lees_gezondheid", "bugos_speler.ask"}   # goes when the program ends
+klopt(_signals_of_windows("x", "def a(self):\n def w():\n  self.done.emit(1)\n threading.Thread(target=w).start()\n"
+                               "def b(self):\n def w(to=self.to):\n  to.done.emit(1)\n threading.Thread(target=w).start()") == {"x.a"},
+      "threads: this check finds a thread that uses a signal of its window")
+_loose = set().union(*(_signals_of_windows(Path(n).stem, x) for n, x in _programs.items()))
+klopt(_loose == _MAIN, f"B424: a thread does not use a signal of a window that can go (these do: {sorted(_loose - _MAIN)}; "
+                       f"gone from this test: {sorted(_MAIN - _loose)})")
 _r = subprocess.run([sys.executable, "-c", """
 import sys
 from PySide6.QtCore import QCoreApplication, QThread, QTimer, Signal

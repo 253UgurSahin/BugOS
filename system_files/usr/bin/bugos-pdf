@@ -20,7 +20,6 @@ import itertools
 import json
 import os
 import sys
-import threading
 from pathlib import Path
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
@@ -30,6 +29,7 @@ import bugos_pdf_edit as pe  # noqa: E402
 import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_base import platte_tip  # noqa: E402
+from bugos_settings_onderdelen import in_own_thread  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_titlebar import DETAIL_LINE, TitleBar, TitleTabBar  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, KeuzeKaart, Knop, button_text, for_once, label, lijn_icoon, maak_app,  # noqa: E402
@@ -1210,7 +1210,6 @@ class Blad(QWidget):
     """Eén geopende PDF (een tabblad): links de zijbalk, rechts de pagina's."""
 
     pagina_veranderd = Signal()
-    notes_found = Signal(object, object)   # which look, and what pe.others_notes() says
 
     def __init__(self, lezer: "PdfLezer", pad: Path):
         super().__init__()
@@ -1223,7 +1222,6 @@ class Blad(QWidget):
         self._kept: QBuffer | None = None    # the pages come from here, and not from the file any more
         self.notes: dict | None = {}         # what others put on the pages (pe.others_notes); None: cannot be looked up
         self._look: object = None
-        self.notes_found.connect(self._notes_in)
         # Filling in and signing (see 'invullen' below): nothing changes in the file until you save.
         self.velden: list[pe.Field] = []
         self.signatures: list[pe.Field] = []   # the ones that are digitally signed already: only to look at
@@ -1586,19 +1584,16 @@ class Blad(QWidget):
         self._look = look = object()
         pad, wachtwoord = self.pad, self.wachtwoord
 
-        def work() -> None:
+        def work() -> dict | None:
             try:
                 bron = pe.Source(pad)       # its own: the other one is read in the window
                 found = pe.others_notes(bron, wachtwoord)
                 bron.close()
             except OSError:
                 found = {}
-            try:
-                self.notes_found.emit(look, found)
-            except RuntimeError:            # the tab was closed in the meantime
-                pass
+            return found
 
-        threading.Thread(target=work, daemon=True, name="bugos-pdf-notes").start()
+        in_own_thread(self, work, lambda found: self._notes_in(look, found))
 
     def _notes_in(self, look: object, found: dict | None) -> None:
         if look is self._look:              # (and not of before the PDF was loaded again)

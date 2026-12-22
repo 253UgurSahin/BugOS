@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 from pathlib import Path
 
 import bugos_config as bi
@@ -10,7 +9,7 @@ import bugos_settings_dependencies as deps
 from bugos_ui import (TAAL, Banner, Chip, Groep, Knop, Rij, button_text, label, leeg_groep, px, schermmaat, sectie, sectie_met_knop,
                       start, t, vraag_ja, vraag_tekst)
 from bugos_widgets import lijn
-from bugos_settings_onderdelen import (Blad, Follow, KiesDialoog, Keuzes, Sein, beta_next_to, in_order, meer_knop, menu_bij,
+from bugos_settings_onderdelen import (Blad, Follow, KiesDialoog, Keuzes, beta_next_to, in_order, in_own_thread, meer_knop, menu_bij,
                                        op_achtergrond, schuifje, tegelijk, run_dialog)
 from bugos_settings_outside import Outside
 from PySide6.QtCore import Qt, QTimer
@@ -172,24 +171,11 @@ class MeldingenPagina(Blad):
 
     def proef(self) -> None:
         """Een proefmelding. Klik je op het tandwiel erop, dan kom je hier terug (op deze pagina van BugOS), niet in
-        de technische meldingenpagina van KDE (B-05). notify-send wacht tot de melding weg is: daarom in een eigen
-        draad (niet de gedeelde rij van op_achtergrond, die is voor korte klusjes)."""
-        sein = Sein(self)
-        sein.klaar.connect(self.na_proef)
+        de technische meldingenpagina van KDE (B-05). notify-send wacht tot de melding weg is."""
         titel = t("Proefmelding", "Test notification")
         tekst = t("Meldingen werken.", "Notifications are working.")
         label_tandwiel = t("Meldingen instellen", "Notification settings")
-
-        def werk() -> None:
-            try:
-                uitkomst = bi.proefmelding(titel, tekst, label_tandwiel)
-            except Exception:  # noqa: BLE001  een melding mag Instellingen nooit laten vallen
-                uitkomst = ""
-            try:
-                sein.klaar.emit(uitkomst)
-            except RuntimeError:   # Instellingen is al dicht
-                pass
-        threading.Thread(target=werk, daemon=True).start()
+        in_own_thread(self, lambda: bi.proefmelding(titel, tekst, label_tandwiel), self.na_proef)
 
     def na_proef(self, uitkomst) -> None:
         if uitkomst != bi.TANDWIEL:

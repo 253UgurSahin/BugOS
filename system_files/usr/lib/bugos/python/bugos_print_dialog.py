@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import os
 import subprocess
-import threading
 from pathlib import Path
 
 import bugos_print as bp
-from bugos_base import fit_name, log_error
+from bugos_base import fit_name
+from bugos_settings_onderdelen import in_own_thread
 from bugos_ui import K, Knop, label, lijn_icoon, platte_tip, px, ronde_knop, t, zet_label_icoon
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -69,8 +69,6 @@ def printer_state(p) -> str:
 
 
 class PrintDialog(QDialog):
-    _answered = Signal(object, object)      # from a thread: (what to do with the answer, the answer)
-
     def __init__(self, request: dict | None = None, parent: QWidget | None = None, printers_fn=None, options_fn=None):
         super().__init__(parent)
         self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
@@ -232,7 +230,6 @@ class PrintDialog(QDialog):
         lay.addStretch(1)                       # (rows that a printer does not have leave their room here)
         lay.addLayout(buttons)
 
-        self._answered.connect(self._use_answer)
         self._fill_papers(default_papers(), self.req.get("paper") or "A4")
         self._set_initial()
         self.copies_changed()
@@ -256,20 +253,7 @@ QLabel#fout {{ color: {K['fout']}; }}
 
     def _ask(self, question, use) -> None:
         """Let a thread ask CUPS something, and hand the answer to use() (None: no answer, CUPS is not there)."""
-        def ask() -> None:
-            try:
-                answer = question()
-            except Exception:  # noqa: BLE001
-                log_error("Print window: asking about the printers went wrong")
-                answer = None
-            try:
-                self._answered.emit(use, answer)
-            except RuntimeError:        # the window is gone
-                pass
-        threading.Thread(target=ask, daemon=True, name="bugos-print").start()
-
-    def _use_answer(self, use, answer) -> None:
-        use(answer)
+        in_own_thread(self, question, use)
 
     def _add_pdf(self) -> None:
         self.printer.addItem(lijn_icoon("document", "tekst2", 18, gekozen=None), t("Opslaan als PDF", "Save as PDF"),
