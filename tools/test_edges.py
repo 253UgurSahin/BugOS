@@ -799,5 +799,14 @@ if yaml is not None:
         _r = _signed(_file, _owner)
         klopt(not _r, f"X023: {_file} ({_owner}): only images with the right signature, checked by podman itself" + (f": {_r}" if _r else ""))
 
+# X026: a program that the build gets from its maker, with a version of its own, comes with a licence of its own. NOTICE.md names
+# each of them with that version, so that nobody has to look for it in the image.
+_makers = {"LACT": "LACT", "UMU": "umu-launcher", "GSR": "gpu-screen-recorder"}
+_pins = {n: v for f in sorted((ROOT / "build_files").iterdir()) if f.is_file() and f.suffix != ".pub"
+         for n, v in re.findall(r"^([A-Z]+)_VERSION=([\d.]+)", f.read_text(encoding="utf-8"), re.M)}
+_notice = (ROOT / "NOTICE.md").read_text(encoding="utf-8")
+_r = [n for n, v in _pins.items() if f"{_makers.get(n, '?')} {v}" not in _notice]
+klopt(set(_makers) == set(_pins) and not _r, f"X026: NOTICE.md names every program that the build gets from its maker ({_pins}, not in it: {_r})")
+
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)
