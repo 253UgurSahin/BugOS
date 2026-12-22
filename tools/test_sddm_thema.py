@@ -185,6 +185,20 @@ if "--two-monitors" in sys.argv:   # the same theme on a computer with two monit
     first, second = laad(GEBRUIKERS, SESSIES, screen=one)[0], laad(GEBRUIKERS, SESSIES, primair=False, screen=two)[0]
     wacht(200)
     klopt(sum(box_on(first, second)) == 1, f"two monitors: the sign-in box on one, only the wallpaper on the other ({box_on(first, second)})")
+
+    # B194: KWin gives the keyboard to the window that opened last, the second monitor's here: the box must be there.
+    def typing_arrives(view) -> bool:
+        field = view.rootObject().findChild(QObject, "wachtwoord")
+        field.setProperty("text", "")
+        QTest.keyClick(view, "g")
+        return view.isActive() and field.property("activeFocus") is True and field.property("text") == "g"
+
+    klopt(second.isActive() and box_on(first, second) == [False, True] and typing_arrives(second),
+          f"the sign-in box is on the monitor that has the keyboard, and typing arrives in it ({box_on(first, second)})")
+    first.requestActivate()
+    wacht(200)
+    klopt(first.isActive() and box_on(first, second) == [True, False] and typing_arrives(first),
+          f"a click on the other monitor: the box comes along, ready to type in ({box_on(first, second)})")
     sys.exit(1 if fouten else 0)
 
 view, sddm, toets = laad(GEBRUIKERS, SESSIES)

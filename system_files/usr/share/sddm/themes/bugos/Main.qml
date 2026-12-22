@@ -34,8 +34,12 @@ Rectangle {
     // The clock and the sign-in box are on one monitor, the others only show the wallpaper. SDDM makes a window for each
     // monitor and says 'primaryScreen' once, at that moment. That was wrong for a monitor that went off and on again or was
     // switched on after the computer, and for the ones that were left when the primary one went away: there was no password
-    // field anywhere (B188). So look at the monitors that are there now: the first one has the box.
-    readonly property bool hoofd: Qt.application.screens.length < 2 || Screen.name === Qt.application.screens[0].name
+    // field anywhere (B188). So look at what is there now: the box is on the monitor that has the keyboard. KWin gives it to
+    // the window that opened last and to the one you click in; with the box on the other monitor, what you typed after
+    // every start went nowhere (B194). Until a window has the keyboard: the first monitor.
+    readonly property bool hoofd: Qt.application.screens.length < 2
+                                  || (Qt.application.state === Qt.ApplicationActive
+                                      ? Window.active : Screen.name === Qt.application.screens[0].name)
 
     // De pictogrammen (paden uit het BugOS-thema; cirkels en rechthoeken als boog- en lijnstukken).
     readonly property var paden: ({
