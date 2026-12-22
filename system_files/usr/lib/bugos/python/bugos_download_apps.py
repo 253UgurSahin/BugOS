@@ -9,18 +9,22 @@ and bugos-appimage ask it first, and the downloads watcher offers it as a notifi
 An archive that is not a known app but holds a Linux program (a folder with an ELF program, a .desktop file or a bin/
 folder) can be installed as it is: it is extracted into ~/.local/share/bugos/apps/<name>/, its program and icon are
 found, and a starter bugos-downloaded-<name>.desktop goes into ~/.local/share/applications, so it is in Start.
-Removing it (Settings > Apps, or My apps in the Store) deletes that folder and the starter.
+Removing it (Settings > Apps, or My apps in the Store) deletes that folder and the starter. A newer version replaces
+what the older archive brought and nothing else: many games and portable programs save in their own folder.
 
 No Qt here: the downloads watcher and the tests use it too.
 """
 
 from __future__ import annotations
 
+import errno
 import fnmatch
+import hashlib
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -48,6 +52,12 @@ SOURCE_MARKERS = {"configure", "configure.ac", "cmakelists.txt", "makefile.am", 
                   "pyproject.toml", "cargo.toml", "package.json", "go.mod", "build.gradle", "pom.xml"}
 NO_EXTENSION_OK = (".appimage", ".x86_64", ".x86-64", ".bin", ".run")
 MAX_ICON = 5_000_000
+# In the program's folder: the files its archive brought. The rest is the user's (saved games, settings).
+LIST_FILE = ".bugos-files.json"
+MAX_SUM = 64 * 1024 * 1024   # a bigger file is no settings file: not worth reading it for a checksum
+# Words that do not say which program it is, in the name of a download or of its program file.
+NO_NAME = re.compile(r"v?\d+|x\d+|x86|amd64|arm64|aarch64|linux\d*|app|application|bin|build|client|demo|download|game|"
+                     r"latest|launch|launcher|main|new|player|portable|program|programma|release|run|setup|start|test")
 
 
 # ============================================================================================ recognising ===
@@ -431,6 +441,149 @@ def _exec_quote(word: str) -> str:
     return f'"{s}"'
 
 
+# ================================================================================= a newer version, or another ===
+
+def _files(root: Path) -> list[Path]:
+    """Every file and link under root, relative to it (a link to a folder is a link). OSError when a folder cannot be
+    read: then it is not known what is in it."""
+    def stop(e: OSError) -> None:
+        raise e
+    out = []
+    for folder, dirs, files in os.walk(root, onerror=stop):
+        for name in files + [d for d in dirs if os.path.islink(os.path.join(folder, d))]:
+            p = Path(folder, name)
+            if p.is_symlink() or stat.S_ISREG(p.lstat().st_mode):
+                out.append(p.relative_to(root))
+    return out
+
+
+def _content(p: Path) -> str:
+    """What is in a file or link, to compare two of them ('' = a folder, or too big to read)."""
+    if p.is_symlink():
+        return f"-> {os.readlink(p)}"
+    if not p.is_file() or p.stat().st_size > MAX_SUM:
+        return ""
+    with open(p, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _write_list(root: Path, hint: str, program: Path) -> None:
+    """Remember what the archive brought, before anything of the user is added."""
+    files = {}
+    for rel in _files(root):
+        st = (root / rel).lstat()
+        files[str(rel)] = [st.st_size, st.st_mtime_ns, _content(root / rel)]
+    new = root / f"{LIST_FILE}.new"
+    new.write_text(json.dumps({"name": hint, "program": str(program), "files": files}), encoding="utf-8")
+    os.replace(new, root / LIST_FILE)
+
+
+def _read_list(root: Path) -> dict:
+    """That list; {} for a program an older BugOS installed, or when it cannot be read."""
+    try:
+        d = json.loads((root / LIST_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) and isinstance(d.get("files"), dict) else {}
+
+
+def _starter(app_id: str) -> Path:
+    return starters_dir() / f"{PREFIX}{app_id}.desktop"
+
+
+def _same_program(folder: Path, hint: str, program: Path) -> bool:
+    """Is the program in this folder another version of the one being installed? Two programs can come under one file
+    name ('linux-x64.tar.gz'), so their program files must have the same name too. In doubt they are two programs."""
+    def key(name: str) -> str:
+        return re.sub(r"[\W_]+", " ", name.lower()).strip()
+
+    def program_key(name: str) -> str:   # 'Godot_v4.3-stable_linux.x86_64' -> 'godot', 'studio.sh' -> 'studio'
+        name = re.sub(r"\.(sh|py|bin|run|x86_64|x86-64|x64|x86|appimage)$", "", Path(name).name, flags=re.I)
+        return key(name_from_archive(name))
+
+    known = _read_list(folder)
+    if not known:
+        starter = _read_desktop(_starter(folder.name))
+        if starter.get(KEY) != str(folder):
+            return False
+        found, _desktop = find_program(folder, hint)
+        known = {"name": hint if slug(hint) != "app" else starter.get("Name", ""), "program": found or ""}
+    name, main = key(hint), program_key(str(program))
+    if all(NO_NAME.fullmatch(word) for word in f"{name} {main}".split()):
+        return False
+    return key(str(known.get("name"))) == name and program_key(str(known.get("program"))) == main
+
+
+def _app_id(hint: str, program: Path) -> str:
+    """The name of the program's folder: the one an older version of it has, else a free one ('linux', 'linux-2')."""
+    first = slug(hint)
+    ids = [first, *(f"{first[:55].rstrip('-')}-{n}" for n in range(2, 1000))]
+    taken = [i for i in ids if os.path.lexists(apps_dir() / i)]
+    return next((i for i in taken if _same_program(apps_dir() / i, hint, program)),
+                None) or next(i for i in ids if i not in taken)
+
+
+def _keep_own_files(old: Path, new: Path) -> list[str]:
+    """Put what the archive of the old version did not bring, or what changed since, in the new version too. Where both
+    have a file: the changed one stays when the archives bring the same one, else the new one goes in and the changed one
+    is kept with '.old' behind its name. Returns those names. Nothing in the old folder changes."""
+    known, brings = _read_list(old), _read_list(new)["files"]
+    brought = known.get("files", {})
+    try:
+        installed_ns = _starter(old.name).stat().st_mtime_ns
+    except OSError:
+        installed_ns = 0
+    kept: list[str] = []
+
+    def aside(path: Path) -> Path:
+        """This name with '.old' behind it: the new version has something else with that name."""
+        while os.path.lexists(path):
+            path = path.with_name(f"{path.name}.old")
+        return path
+
+    for rel in _files(old):
+        source, was = old / rel, brought.get(str(rel))
+        st = source.lstat()
+        if rel == Path(LIST_FILE) or (was and was[:2] == [st.st_size, st.st_mtime_ns]):
+            continue
+        target = new
+        for part in rel.parts[:-1]:
+            target /= part
+            if os.path.lexists(target) and (target.is_symlink() or not target.is_dir()):
+                target = target.with_name(f"{target.name}.old")   # a folder in the old version, no folder in the new one
+                kept += [n for n in (str(target.relative_to(new)),) if n not in kept]
+        target /= rel.name
+        if os.path.lexists(target):
+            now = _content(target)
+            if now and now == _content(source):
+                continue
+            if was and was[2] and was[2] == brings.get(str(rel), ["", "", ""])[2]:
+                target.unlink()
+            elif not source.is_symlink() and _is_elf(source) or (not known and st.st_ctime_ns <= installed_ns):
+                continue   # the old program itself, or (no list) a file that did not change since it was installed
+            else:
+                target = aside(target)
+                kept.append(str(target.relative_to(new)))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(source, target, follow_symlinks=False)   # in both folders, so it is always in one of them
+        except OSError:
+            shutil.copy2(source, target, follow_symlinks=False)
+    return kept
+
+
+def kept_text(kept: list[str]) -> str:
+    """One line for the user about the files that got another name in an update ('' = none)."""
+    if not kept:
+        return ""
+    if len(kept) == 1:
+        new = Path(kept[0]).name
+        return t("Je aangepaste '{name}' is bewaard als '{new}'.", "Your changed '{name}' was kept as '{new}'.").format(
+            name=re.sub(r"(\.old)+$", "", new), new=new)
+    return t("{n} aangepaste bestanden zijn bewaard, met .old achter de naam.",
+             "{n} changed files were kept, with .old after the name.").format(n=len(kept))
+
+
 class InstallError(Exception):
     """why: 'no-program' (nothing to start in it), 'space' (disk full), 'failed'."""
 
@@ -441,10 +594,11 @@ class InstallError(Exception):
 
 def install_archive(archive: str | os.PathLike, progress=None, stop=None) -> dict:
     """Install a program archive for this account: extract it into apps_dir()/<slug>/, find its program and icon,
-    and put a starter in Start. Returns {'id', 'name', 'folder', 'program', 'starter'}; raises InstallError.
+    and put a starter in Start. Returns {'id', 'name', 'folder', 'program', 'starter', 'kept'}; raises InstallError.
 
-    A newer download of the same program replaces the old folder (after the new one is complete). The archive itself
-    stays where it is."""
+    A newer download of the same program replaces the old folder (after the new one is complete, with everything the
+    old archive did not bring: see _keep_own_files). Another program with the same file name gets its own folder. The
+    archive itself stays where it is."""
     import bugos_uitpakken as up
     archive = Path(archive).resolve()
     try:
@@ -452,9 +606,8 @@ def install_archive(archive: str | os.PathLike, progress=None, stop=None) -> dic
     except up.Fout as e:
         raise InstallError("space" if e.soort == "ruimte" else "failed", e.soort) from None
     hint = name_from_archive(archive)
-    app_slug = slug(hint)
     base = apps_dir()
-    tmp = base / f".new-{app_slug}-{os.getpid()}"
+    tmp = base / f".new-{slug(hint)}-{os.getpid()}"
     shutil.rmtree(tmp, ignore_errors=True)
     strip = 1 if up.gemeenschappelijke_map(items) else 0
     try:
@@ -466,16 +619,22 @@ def install_archive(archive: str | os.PathLike, progress=None, stop=None) -> dic
                            e.soort) from None
     except OSError as e:
         shutil.rmtree(tmp, ignore_errors=True)
-        raise InstallError("space" if e.errno == 28 else "failed", str(e)) from None
+        raise InstallError("space" if e.errno == errno.ENOSPC else "failed", str(e)) from None
     program, desktop = find_program(tmp, hint)
     if program is None:
         shutil.rmtree(tmp, ignore_errors=True)
         raise InstallError("no-program", archive.name)
-    lang = (os.environ.get("LANGUAGE") or os.environ.get("LANG") or "en")[:2]
-    name = _clean(desktop.get(f"Name[{lang}]") or desktop.get("Name") or hint, 80) or hint
-    folder = base / app_slug
     icon = find_icon(tmp, desktop, hint, program)
     rel_program = program.relative_to(tmp)
+    app_slug = _app_id(hint, rel_program)
+    folder = base / app_slug
+    in_start = {a["id"]: a["name"] for a in installed()}
+    lang = (os.environ.get("LANGUAGE") or os.environ.get("LANG") or "en")[:2]
+    name = _clean(desktop.get(f"Name[{lang}]") or desktop.get("Name") or in_start.get(app_slug, hint), 80) or hint
+    taken = {n.lower() for i, n in in_start.items() if i != app_slug}
+    if name.lower() in taken:      # another program is called that already: this one by its program file
+        names = [name_from_archive(rel_program.name), *(f"{name} {n}" for n in range(2, len(taken) + 3))]
+        name = next(n for n in names if n.lower() not in taken)
     rel_icon = icon.relative_to(tmp) if icon is not None else None
     # Exec, Path and Icon of the starter come from names in the archive: a control character (a new line) there
     # could add lines to it. No starter for such a program; the generic icon for such an icon.
@@ -485,6 +644,12 @@ def install_archive(archive: str | os.PathLike, progress=None, stop=None) -> dic
     if rel_icon is not None and _control_chars(str(base / app_slug / rel_icon)):
         rel_icon = None
     old = base / f".old-{app_slug}-{os.getpid()}"
+    try:
+        _write_list(tmp, hint, rel_program)
+        kept = _keep_own_files(folder, tmp) if folder.is_dir() else []
+    except OSError as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise InstallError("space" if e.errno == errno.ENOSPC else "failed", str(e)) from None
     try:
         if folder.exists():
             os.replace(folder, old)
@@ -510,15 +675,16 @@ def install_archive(archive: str | os.PathLike, progress=None, stop=None) -> dic
     lines.append(f"{KEY}={folder}")
     starters = starters_dir()
     starters.mkdir(parents=True, exist_ok=True)
-    starter = starters / f"{PREFIX}{app_slug}.desktop"
+    starter = _starter(app_slug)
     new = starter.with_suffix(".new")
     new.write_text("\n".join(lines) + "\n", encoding="utf-8")
     os.replace(new, starter)
     if shutil.which("update-desktop-database"):
         subprocess.run(["update-desktop-database", str(starters)], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, check=False)
-    print(f"bugos-download-app: installed {archive.name} as {app_slug} ({rel_program})", file=sys.stderr)
-    return {"id": app_slug, "name": name, "folder": folder, "program": program, "starter": starter}
+    print(f"bugos-download-app: installed {archive.name} as {app_slug} ({rel_program})"
+          + (f"; kept {kept}" if kept else ""), file=sys.stderr)
+    return {"id": app_slug, "name": name, "folder": folder, "program": program, "starter": starter, "kept": kept}
 
 
 def installed() -> list[dict]:

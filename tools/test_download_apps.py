@@ -284,6 +284,113 @@ check((folder / "mytool").read_bytes().endswith(b"new") and not (folder / "READM
       and len([a for a in dl.installed() if a["id"] == "mytool"]) == 1,
       "a newer download of the same program replaces the old one")
 
+# B078: an update keeps what the program saved in its own folder and what the user changed there; only what the old
+# archive brought goes away.
+APPS = HOME / ".local/share/bugos/apps"
+
+
+def game(version: str, *, options: bytes = b"sound=on\n", keys: bytes = b"a=1\n", extra: dict | None = None) -> Path:
+    top = f"df-{version}"
+    return make_tar(DL / f"df-{version}-linux.tar.gz", {
+        f"{top}/df": (ELF + version.encode(), 0o755), f"{top}/options.ini": (options, 0o644), f"{top}/keys.ini": (keys, 0o644),
+        **(extra or {})})
+
+
+res = dl.install_archive(game("1.0", extra={"df-1.0/old-notes.txt": (b"old", 0o644), "df-1.0/map.txt": (b"empty", 0o644),
+                                            "df-1.0/data/old.pak": (b"pak", 0o644)}))
+df = res["folder"]
+(df / "save").mkdir()
+(df / "save/region1.sav").write_text("40 hours of play")
+(df / "data/scores.dat").write_text("9000")
+(df / "options.ini").write_text("sound=off\n")      # changed by the user; 1.1 brings the same one as 1.0 did
+(df / "keys.ini").write_text("a=9\n")               # changed by the user; 1.1 brings another one
+(df / "map.txt").write_text("my own map")           # changed by the user; 1.1 has none
+(df / "mods").symlink_to(HOME / "Downloads")
+res = dl.install_archive(game("1.1", keys=b"a=1\nb=2\n"))
+names = sorted(str(p.relative_to(df)) for p in df.rglob("*") if not p.name.startswith("."))
+check(res["folder"] == df and (df / "df").read_bytes().endswith(b"1.1"), "an update of a game replaces the program")
+check((df / "save/region1.sav").is_file() and (df / "save/region1.sav").read_text() == "40 hours of play"
+      and (df / "data/scores.dat").is_file() and (df / "mods").is_symlink() and (HOME / "Downloads").is_dir(),
+      f"the saved games in its folder stay, and so does a link of the user ({names})")
+check(not (df / "old-notes.txt").exists() and not (df / "data/old.pak").exists(), "what only the old version brought goes away")
+check((df / "options.ini").read_text() == "sound=off\n" and (df / "map.txt").is_file(), "a file the user changed stays as it is")
+check((df / "keys.ini").read_text() == "a=1\nb=2\n" and (df / "keys.ini.old").is_file()
+      and (df / "keys.ini.old").read_text() == "a=9\n" and res.get("kept") == ["keys.ini.old"],
+      f"unless the new version has a new one of its own: then yours is kept next to it ({names}, {res.get('kept')})")
+check(sorted(p.name for p in APPS.iterdir() if p.name.startswith(".")) == [], "and nothing half-done is left")
+res = dl.install_archive(game("1.2", keys=b"a=1\nb=2\n"))
+check((df / "save/region1.sav").is_file() and (df / "options.ini").read_text() == "sound=off\n"
+      and (df / "keys.ini.old").is_file() and res.get("kept") == [], "the next update keeps them again")
+# Something that cannot be kept (no permission, a full disk): the update does not go on, and nothing changed.
+_link, _copy = os.link, shutil.copy2
+
+
+def refuse(*_a, **_k):
+    raise PermissionError(1, "Operation not permitted")
+
+
+os.link = shutil.copy2 = refuse
+why = ""
+try:
+    dl.install_archive(game("1.3"))
+except dl.InstallError as e:
+    why = e.why
+finally:
+    os.link, shutil.copy2 = _link, _copy
+check(why == "failed" and (df / "df").read_bytes().endswith(b"1.2") and (df / "save/region1.sav").is_file()
+      and not list(APPS.glob(".*")), f"an update that cannot keep them is not done, the old version stays ({why!r})")
+# Installed by an older BugOS, which kept no list of what the archive brought: everything the new one does not bring stays.
+for p in df.glob(".bugos*"):
+    p.unlink()
+(df / "options.ini").write_text("sound=low\n")
+dl.install_archive(game("1.4"))
+check((df / "df").read_bytes().endswith(b"1.4") and (df / "save/region1.sav").is_file()
+      and "sound=low\n" in {p.read_text() for p in df.glob("options.ini*")},
+      f"a program from an older BugOS: its saves and settings stay too ({sorted(p.name for p in df.iterdir())})")
+check(not (df / "df.old").exists(), "but not the old program")
+# The new version has a file where the saves are in a folder: they still stay.
+res = dl.install_archive(game("1.5", extra={"df-1.5/save": (b"not a folder any more", 0o644)}))
+check((df / "save").is_file() and (df / "save.old/region1.sav").is_file() and "save.old" in res["kept"],
+      f"a folder that is a file in the new version is kept next to it ({res['kept']})")
+dl.remove("df")
+check(not df.exists(), "removing it removes its whole folder")
+
+
+# B078: another program that came under the same file name gets its own folder, its own starter and its own name.
+def other(file: str, program: str, data: bytes = b"") -> Path:
+    return make_tar(DL / file, {f"top/{program}": (ELF + data, 0o755), "top/readme.txt": (b"hi", 0o644)})
+
+
+def names_in_start() -> list[tuple[str, str]]:
+    return sorted((a["name"], next(p.name for p in a["folder"].iterdir() if os.access(p, os.X_OK)))
+                  for a in dl.installed() if a["id"] not in ("mytool", "superstudio", "evil", "evil2"))
+
+
+dl.install_archive(other("linux-x64.tar.gz", "photo-editor"))
+res = dl.install_archive(other("linux-x64 (1).tar.gz", "music-player"))
+check(names_in_start() == [("Linux", "photo-editor"), ("Music player", "music-player")],
+      f"two programs that both came as linux-x64.tar.gz are both in Start ({names_in_start()})")
+res = dl.install_archive(other("linux-x64 (2).tar.gz", "music-player", b"new"))
+check(len(names_in_start()) == 2 and (res["folder"] / "music-player").read_bytes().endswith(b"new"),
+      f"a newer version of the second one replaces only that one ({names_in_start()})")
+check(dl.remove("linux") and names_in_start() == [("Music player", "music-player")], "and each can be removed")
+res = dl.install_archive(other("linux-x64 (3).tar.gz", "music-player", b"newer"))
+check(names_in_start() == [("Music player", "music-player")] and (res["folder"] / "music-player").read_bytes().endswith(b"newer"),
+      f"an update keeps the name it has in Start ({names_in_start()})")
+check(dl.remove(res["id"]) and not names_in_start() and not res["folder"].exists(), "and the other one can be removed too")
+dl.install_archive(other("\u0438\u0433\u0440\u0430.tar.gz", "chess"))
+dl.install_archive(other("\u6e38\u620f.tar.gz", "go"))
+check([p for _n, p in names_in_start()] == ["go", "chess"] or [p for _n, p in names_in_start()] == ["chess", "go"],
+      f"two names without Latin letters are two programs ({names_in_start()})")
+for file in ("game.tar.gz", "game (1).tar.gz"):
+    dl.install_archive(other(file, "game.x86_64", file.encode()))
+check(len(names_in_start()) == 4 and len({n for n, _p in names_in_start()}) == 4,
+      f"names that say nothing (game.x86_64 in game.tar.gz): nothing is replaced ({names_in_start()})")
+for a in dl.installed():
+    if a["id"] not in ("mytool", "superstudio", "evil", "evil2"):
+        dl.remove(a["id"])
+check(not names_in_start(), f"all removed again ({names_in_start()})")
+
 # ============================================================================================= My apps ===
 import bugos_alle_apps as alle  # noqa: E402
 
@@ -438,8 +545,17 @@ check(w.heading.text() == "Install Mytool" and w.detail.text() == "Adds the prog
 w.primary.click()
 check(wait(lambda: w.mode == "done") and starter.is_file() and w.primary.text() == "Open",
       "Install puts it in Start, then Open")
+check(w.detail.isHidden(), "nothing to say about files that were kept")
 w.cancel.click()
 check(not prog.exists() and choices == ["done"], "Done with the box ticked deletes the download")
+for n, want in ((1, "Your changed 'a.ini' was kept as 'a.ini.old'."),
+                (2, "2 changed files were kept, with .old after the name.")):
+    w = dw.DownloadWindow(tool2, None, "extract")
+    w.show()
+    w._program_done({"name": "Mytool", "starter": starter, "kept": ["data/a.ini.old", "b.ini.old"][:n]})
+    check(w.heading.text() == "Mytool is installed" and w.detail.isVisible() and w.detail.text() == want,
+          f"an update that kept a changed file under another name says so ({w.detail.text()!r})")
+    w.close()
 dl.remove("mytool")
 
 # The fallback of the stand-alone window (the notification): the file type's own program, without asking again.

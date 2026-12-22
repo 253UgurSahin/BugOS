@@ -360,6 +360,7 @@ class DownloadWindow(QWidget):
         self.name = result["name"]
         self.desktop = result["starter"]
         self._installed()
+        self._texts(self.heading.text(), dl.kept_text(result["kept"]))
 
     def _program_failed(self, why: str) -> None:
         if why == "stopped":
