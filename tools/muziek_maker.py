@@ -2,6 +2,7 @@
 
 wav(...)   een echte WAV met een toon (Qt kan hem afspelen), met ID3- of LIST-INFO-gegevens
 mp3(...)   een ID3v2-tag met een MPEG-kop en een Xing-kop (genoeg voor de gegevens en de duur; klinkt niet)
+aac(...)   the frames of an .aac file (ADTS), not all of the same size, with something in them that looks like an mp3
 flac(...)  fLaC met STREAMINFO, Vorbis-commentaar en een plaatje
 opus(...)  Ogg Opus met OpusTags (de duur uit de laatste pagina)
 m4a(...)   MP4-atomen: mvhd (duur) en ilst (gegevens, hoesje)
@@ -68,6 +69,16 @@ def mp3(pad: Path, frames: int, velden: dict[str, str], plaatje: bytes | None = 
     eerste[4 + 32:4 + 32 + 12] = b"Xing" + struct.pack(">I", 1) + struct.pack(">I", frames)
     rest = (kop + b"\0" * (lengte - 4)) * 3
     Path(pad).write_bytes(id3(velden, plaatje, versie) + bytes(eerste) + rest)
+
+
+def aac(frames: int) -> bytes:
+    """A bare .aac file of 44.1 kHz, so of frames x 1024 / 44100 seconds. It does not sound."""
+    uit = b""
+    for i in range(frames):
+        data = bytes.fromhex("fffb9064") + b"\0" * (200 + 40 * (i % 10))
+        size = 7 + len(data)
+        uit += bytes((0xFF, 0xF1, 0x50, 0x80 | size >> 11, size >> 3 & 0xFF, (size & 7) << 5 | 0x1F, 0xFC)) + data
+    return uit
 
 
 def _vorbis_commentaar(velden: dict[str, str], plaatje: bytes | None = None) -> bytes:

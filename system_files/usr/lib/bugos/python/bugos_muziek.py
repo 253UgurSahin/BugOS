@@ -25,7 +25,7 @@ MUZIEK_EXT = (".mp3", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".m4b", ".aac", 
               ".ape", ".wv", ".mka")
 HOES_NAMEN = ("cover", "folder", "front", "album", "albumart", "albumartsmall")
 MAX_KOP = 16 * 1024 * 1024      # zoveel lezen we hooguit om de gegevens (met hoesje) te vinden
-INDEX_VERSIE = 2
+INDEX_VERSIE = 3
 
 
 def is_muziek(pad: str | os.PathLike) -> bool:
@@ -269,6 +269,30 @@ def _mp3_duur(f, begin: int, grootte: int) -> float:
     if kbps:
         return max(0, grootte - begin - i) * 8 / (kbps * 1000)
     return 0.0
+
+
+_ADTS_RATE = (96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350)
+
+
+def _aac_duur(f, begin: int, grootte: int) -> float:
+    """The length of a bare .aac file (ADTS). Nothing in it says how long it is, so count its frames: 1024 samples each. Of a
+    long recording only the first part is counted. 0: it is something else."""
+    f.seek(begin)
+    data = f.read(MAX_KOP)
+    i = good = 0
+    duur = 0.0
+    while i + 7 <= len(data):
+        rate = data[i + 2] >> 2 & 15
+        size = (data[i + 3] & 3) << 11 | data[i + 4] << 3 | data[i + 5] >> 5
+        if data[i] == 0xFF and data[i + 1] & 0xF6 == 0xF0 and rate < len(_ADTS_RATE) and size > 7:
+            duur += 1024 * ((data[i + 6] & 3) + 1) / _ADTS_RATE[rate]
+            good += size
+            i += size
+        else:       # a recording can begin in the middle of a frame
+            i = data.find(b"\xff", i + 1)
+            if i < 0:
+                break
+    return duur * (grootte - begin) / len(data) if 2 * good > len(data) else 0.0
 
 
 def _vorbis_commentaar(data: bytes, n: Nummer, met_hoes: bool) -> bytes | None:
@@ -572,7 +596,8 @@ def lees(pad: str | os.PathLike, met_hoes: bool = False) -> tuple[Nummer, bytes 
                     plaatje = _lees_wav(f, n, met_hoes, st.st_size) or plaatje
             elif pad.lower().endswith((".mp3", ".mp2", ".aac")) or (len(kop) >= 2 and kop[0] == 0xFF
                                                                      and kop[1] & 0xE0 == 0xE0):
-                n.duur = _mp3_duur(f, tag_len, st.st_size)
+                aac = pad.lower().endswith(".aac") or (kop[:1] == b"\xff" and kop[1] & 0xF6 == 0xF0)
+                n.duur = (_aac_duur if aac else _mp3_duur)(f, tag_len, st.st_size)
                 if st.st_size >= 128:
                     f.seek(st.st_size - 128)
                     _lees_id3v1(f.read(128), n)
@@ -699,11 +724,13 @@ class Bibliotheek:
             data = json.loads(self.index.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return
-        if not isinstance(data, dict) or data.get("versie") != INDEX_VERSIE:
+        if not isinstance(data, dict) or data.get("versie") not in (2, INDEX_VERSIE):
             return
         velden = set(Nummer.__dataclass_fields__)
         for d in data.get("nummers", []):
             if isinstance(d, dict) and isinstance(d.get("pad"), str):
+                if data["versie"] == 2 and d["pad"].lower().endswith(".aac"):
+                    continue        # with a made-up length: read it again (B578)
                 try:
                     self.nummers[d["pad"]] = Nummer(**{k: v for k, v in d.items() if k in velden})
                 except TypeError:
@@ -779,8 +806,10 @@ class Bibliotheek:
         return veranderd
 
     def werk_bij(self, pad: str, duur: float) -> None:
-        """De speler weet de duur beter (een mp3 zonder Xing-kop): onthouden."""
+        """De speler weet de duur beter (een mp3 zonder Xing-kop): onthouden. Not of an .aac file: Qt guesses there (B578)."""
         n = self.nummers.get(pad)
+        if n is not None and n.duur and pad.lower().endswith(".aac"):
+            return
         if n is not None and duur > 0 and abs(n.duur - duur) > 1:
             n.duur = duur
 

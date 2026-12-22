@@ -82,6 +82,18 @@ n, _p = mz.lees(D / "g.wav")
 klopt(n.titel == "Wav titel" and n.nummer == 4 and abs(n.duur - 1.5) < 0.01, "wav met ID3")
 n, _p = mz.lees(D / "h.wav")
 klopt((n.titel, n.artiest, n.album) == ("Info titel", "Info artiest", "Info album"), "wav met LIST INFO")
+# B578: an .aac file was read as if it were an mp3, and its length was a made-up number.
+_sound = mm.aac(2584)       # a minute
+_long = {"whole": _sound, "tag": mm.id3({"TIT2": "Aac"}) + _sound + b"TAG" + b"\0" * 125, "cut": _sound[100:],
+         "long": _sound * 5, "mp3": b"\xff\xfb\x90\x64" * 9000, "empty": b""}
+_took, _most = {}, mz.MAX_KOP
+mz.MAX_KOP = 2_000_000      # of a long recording, not everything is read
+for name, data in _long.items():
+    (D / f"{name}.aac").write_bytes(data)
+    _took[name] = round(mz.lees(D / f"{name}.aac")[0].duur)
+mz.MAX_KOP = _most
+klopt(_took == {"whole": 60, "tag": 60, "cut": 60, "long": 300, "mp3": 0, "empty": 0},
+      f"B578: the length of .aac files, also with a tag, cut out of a stream, and of a long recording ({_took})")
 n, _p = mz.lees(D / "07 - Zonder gegevens.mp3")
 klopt(n.titel == "" and n.toon_titel == "Zonder gegevens" and n.toon_artiest == "Onbekende artiest",
       "zonder gegevens: de naam van het bestand (zonder '07 - ')")
@@ -138,6 +150,25 @@ klopt(veranderd and gelezen == [str(MUZIEK / "Los" / "liedje.wav")] and len(bib2
       and bib2.nummers[str(MUZIEK / "Los" / "liedje.wav")].titel == "Nieuw liedje",
       f"de tweede keer: alleen het veranderde bestand gelezen, het weggegooide is weg ({gelezen})")
 klopt(not bib2.bijwerken([MUZIEK]), "niets veranderd: niets te doen")
+# B578: Music has the wrong lengths in its memory: only those files are read again. When you play one, it stays right: Qt
+# guesses the length of such a file (40 minutes, for a song of four that begins softly).
+_index = TMP / "b578.json"
+(D / "B578").mkdir()
+for name in ("a.aac", "b.wav"):
+    (D / "B578" / name).write_bytes(_sound if name == "a.aac" else (D / "g.wav").read_bytes())
+_old = mz.Bibliotheek(_index)
+_old.bijwerken([D / "B578"])
+for n in _old.nummers.values():
+    n.duur = 77
+_old.bewaar_index()
+_index.write_text(_index.read_text().replace(f'{{"versie": {mz.INDEX_VERSIE},', '{"versie": 2,'))
+_new = mz.Bibliotheek(_index)
+_new.bijwerken([D / "B578"])
+_took = [round(_new.nummers[str(D / "B578" / name)].duur) for name in ("a.aac", "b.wav")]
+for name in ("a.aac", "b.wav"):
+    _new.werk_bij(str(D / "B578" / name), 2400)
+_took += [round(_new.nummers[str(D / "B578" / name)].duur) for name in ("a.aac", "b.wav")]
+klopt(_took == [60, 77, 60, 2400], f"B578: a wrong length from before is put right, and stays right when you play the song ({_took})")
 mm.wav(MUZIEK / "Verzamel" / "1.wav", 1.0, {"TIT2": "Hit 1", "TPE1": "Zanger Y", "TALB": "Top 40", "TRCK": "2"})
 mm.wav(MUZIEK / "Los" / "liedje.wav", 1.0, {"TIT2": "Ä los liedje", "TPE1": "Artiest A"})
 
