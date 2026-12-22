@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 
 import bugos_config as bi
+import bugos_console as bc
 import bugos_family as fam
 import bugos_settings_dependencies as deps
 from bugos_settings_account import PersoonDialoog, _foto_icoon, reden_tekst
@@ -217,9 +218,11 @@ class FamilyPage(Blad):
                            t("Blokkeert websites voor volwassenen en malware op deze pc",
                              "Blocks adult and malicious websites on this PC"), self.dns_button)
         self.dns_card.voeg(self.dns_row)
-        # Settings that affect this (bugos_settings_dependencies): a connection that routes every name to its own DNS.
+        # Settings that affect this (bugos_settings_dependencies): a connection that routes every name to its own DNS, and
+        # Console mode, which cannot lock at the limit (under the card: its rows are made again on every read).
         self.deps = deps.Notes(self)
         self.deps.attach("family-dns-connection", self.dns_row)
+        self.deps.attach("family-screen-time-console", layout=self.lay, index=self.lay.indexOf(self.family_card) + 1)
         self.admin_note = label(t("Wijzigingen vragen het wachtwoord van een beheerder.",
                                   "Changes need an administrator's password."), "klein")
         self.admin_note.hide()
@@ -232,13 +235,14 @@ class FamilyPage(Blad):
             usage = {u: fam.today_seconds(u) for u in children}
             available = fam.dns_available()
             return (children, usage, bi.mensen(), bi.gebruiker(), available,
-                    fam.dns_provider() if available else "off", fam.dns_bypass() if available else "")
+                    fam.dns_provider() if available else "off", fam.dns_bypass() if available else "",
+                    not bc.availability()[0])
         op_achtergrond(self, read, self.show_state)
 
     def show_state(self, result) -> None:
         if not result:
             return
-        children, usage, people, me, available, dns_key, bypass = result
+        children, usage, people, me, available, dns_key, bypass, console_mode = result
         self.people = list(people or [])
         # A removed account, or a child who is an administrator now: bugos-account-cleanup drops it in a moment.
         can_be = {p.naam for p in self.people if not p.beheerder}
@@ -252,7 +256,7 @@ class FamilyPage(Blad):
             w.setVisible(available)
         if not available:
             log_hidden("Family-safe DNS", "systemd-resolved is not this PC's resolver")
-        self.deps.update(family_dns=dns_key, dns_bypass=bypass)
+        self.deps.update(family_dns=dns_key, dns_bypass=bypass, console_mode=console_mode)
 
     def fill_family(self, usage: dict[str, int | None] | None = None) -> None:
         from datetime import datetime

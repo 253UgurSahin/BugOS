@@ -11,14 +11,17 @@ State (root-owned, /var/lib/bugos/family):
                      one entry per weekday, Monday first, e.g. "mo=120@0700-2100,tu=-@0000-2400,..." : the daily limit
                      in minutes ('-' = no limit) and the allowed hours (HHMM-HHMM, 0000-2400 = all day).
   usage/<user>.json  today's screen time: {"date", "seconds", "last", "warned", "locked"}, 0640 root:wheel (only
-                     administrators read it; no browsing history, nothing but the seconds).
+                     administrators read it; no browsing history, nothing but the seconds). "locked": when the time was
+                     up (0: it is not).
 
 Enforcement (bugos-family.timer runs `bugos-family-root tick` every minute while there is a child, and once at boot
 before the display manager): the seconds a child has an active, unlocked session (logind) count toward today (locked:
 KWin's lock screen really runs; logind's LockedHint alone proves nothing, a session's owner may set it); 5 and 1 minutes
 before the limit or the end of the allowed hours a notification goes into the child's session; at 0 the sessions lock
-(loginctl lock-session), and a session unlocked again after that ends (loginctl terminate-user). Sign-in outside the
-allowed hours, or after today's limit, is refused by pam_time (the display manager's and login's PAM stacks read
+(loginctl lock-session), and a session unlocked again after that ends (loginctl terminate-user). Console mode has no
+lock screen and shows no notifications: there Steam shows the messages (bugos-console message), and the session ends
+CONSOLE_GRACE minutes after the limit, so a game can be saved. Sign-in outside the allowed hours, or after today's
+limit, is refused by pam_time (the display manager's and login's PAM stacks read
 /etc/security/bugos-family-time.conf, which the tick rewrites from the policy); pam_echo gives the reason
 (/etc/security/bugos-family-refused.txt), which the sign-in screen shows.
 
@@ -53,12 +56,15 @@ HELPER = "/usr/libexec/bugos-family-root"
 TIMER = "bugos-family.timer"
 LOCK_SCREEN = "/usr/libexec/kscreenlocker_greet"
 KWIN = "/usr/bin/kwin_wayland"
+CONSOLE = "/usr/libexec/bugos-console"
 SAMPLE = bool(os.environ.get("BUGOS_INSTELLINGEN_VOORBEELD"))
 
 DAYS = ("mo", "tu", "we", "th", "fr", "sa", "su")          # datetime.weekday() order
 PAM_DAYS = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")      # pam_time's day names
 FULL_DAY = 1440
 WARN_AT = (5, 1)            # minutes before the end: a notification
+CONSOLE_DESKTOP = "gamescope"   # logind's Desktop of a session in Console mode (DesktopNames of zz-bugos-console.desktop)
+CONSOLE_GRACE = 5           # minutes that Console mode goes on after the end
 GAP = 150                   # seconds: a longer gap between two ticks (suspend, the timer stopped) does not count
 USER_NAME = re.compile(r"^[a-z_][a-z0-9._-]{0,31}$")
 DAY_SPEC = re.compile(r"^(mo|tu|we|th|fr|sa|su)=(-|\d{1,4})@(\d{4})-(\d{4})$")
@@ -179,6 +185,12 @@ def load_policy(path: Path | None = None) -> dict[str, Child]:
     return out
 
 
+def has_limits() -> bool:
+    """Is there a child on this computer with a daily limit, or with hours to sign in?"""
+    return any(c.enabled and any(d.limit is not None or not d.all_day for d in c.days)
+               for c in load_policy().values())
+
+
 def policy_text(children: dict[str, Child]) -> str:
     return json.dumps({"format": 1, "children": {u: {"enabled": c.enabled, "days": format_days(c.days)}
                                                  for u, c in sorted(children.items())}}, indent=1) + "\n"
@@ -193,7 +205,7 @@ def usage_path(user: str) -> Path:
 def read_usage(user: str, today: date | None = None) -> dict:
     """Today's record for a child: {'date', 'seconds', 'last', 'warned', 'locked'} (a new day starts at 0)."""
     today = today or date.today()
-    fresh = {"date": today.isoformat(), "seconds": 0, "last": 0, "warned": [], "locked": False}
+    fresh = {"date": today.isoformat(), "seconds": 0, "last": 0, "warned": [], "locked": 0}
     if SAMPLE:
         return {**fresh, "seconds": _sample()["usage"].get(user, 0)}
     try:
@@ -426,7 +438,7 @@ def set_dns(key: str) -> str:
 # Root only (bugos-family.timer); every outside call goes through run(), so the test puts fakes on PATH.
 
 def sessions(user: str) -> list[dict[str, str]]:
-    """The user's logind sessions with their Id, Active, LockedHint, Class and State."""
+    """The user's logind sessions with their Id, Active, LockedHint, Class, State and Desktop."""
     code, out, _err = run("loginctl", "show-user", user, "-p", "Sessions", "--value", timeout=10)
     if code != 0:
         return []
@@ -435,7 +447,7 @@ def sessions(user: str) -> list[dict[str, str]]:
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", sid):
             continue
         c, props, _e = run("loginctl", "show-session", sid, "-p", "Id", "-p", "Active", "-p", "LockedHint",
-                           "-p", "Class", "-p", "State", timeout=10)
+                           "-p", "Class", "-p", "State", "-p", "Desktop", timeout=10)
         if c != 0:
             continue
         info = dict(line.split("=", 1) for line in props.splitlines() if "=" in line)
@@ -492,12 +504,13 @@ def user_language(user: str) -> str:
     return "en"
 
 
-def notify(user: str, uid: int, title: str, body: str) -> bool:
-    """A notification in the child's session (as that user, on their session bus)."""
+def notify(user: str, uid: int, title: str, body: str, console: bool = False) -> bool:
+    """A notification in the child's session (as that user, on their session bus); in Console mode Steam shows it."""
     bus = f"/run/user/{uid}"
+    show = (CONSOLE, "message") if console else ("notify-send", "--app-name=BugOS", "--urgency=critical",
+                                                 "--icon=preferences-system-time")
     code, _out, err = run("runuser", "-u", user, "--", "env", f"DBUS_SESSION_BUS_ADDRESS=unix:path={bus}/bus",
-                          f"XDG_RUNTIME_DIR={bus}", "notify-send", "--app-name=BugOS", "--urgency=critical",
-                          "--icon=preferences-system-time", title, body, timeout=15)
+                          f"XDG_RUNTIME_DIR={bus}", *show, title, body, timeout=30 if console else 15)
     if code != 0:
         log(f"notify {user}: exit {code} {' '.join(err.split())[-200:]}", warning=True)
     return code == 0
@@ -524,17 +537,21 @@ def _refused_text() -> str:
                  "No screen time right now. You can sign in later.").replace("%", "") + "\n"
 
 
-def _texts(language: str, minutes: int) -> tuple[str, str]:
+def _texts(language: str, minutes: int, console: bool = False) -> tuple[str, str]:
     """(title, body) of a warning, in the child's language."""
     with _speaking(language) as t:
         if minutes <= 0:
             return (t("De schermtijd is op", "Screen time is up"),
+                    t("Sla je game op. Consolemodus sluit over {n} minuten.",
+                      "Save your game. Console mode closes in {n} minutes.").format(n=CONSOLE_GRACE) if console else
                     t("De computer gaat op slot. Tot morgen!", "The computer locks now. See you tomorrow!"))
+        game = t("Sla je game op.", "Save your game.") if console else ""
         if minutes == 1:
             return (t("Nog 1 minuut schermtijd", "1 minute of screen time left"),
-                    t("Sla je werk op.", "Save your work."))
+                    game or t("Sla je werk op.", "Save your work."))
         return (t("Nog {n} minuten schermtijd", "{n} minutes of screen time left").format(n=minutes),
-                t("Sla je werk op. Daarna gaat de computer op slot.", "Save your work. The computer locks after that."))
+                game or t("Sla je werk op. Daarna gaat de computer op slot.",
+                          "Save your work. The computer locks after that."))
 
 
 def _write(path: Path, text: str, mode: int = 0o644, group: str = "") -> bool:
@@ -639,24 +656,29 @@ def tick(now: datetime | None = None, uid_of=None) -> int:
         if left is None or left > 0:
             # A parent can give extra time: that is a new end, with its own warnings and lock before the sessions end.
             usage["warned"] = [m for m in usage["warned"] if left is not None and left <= m * 60 and not usage["locked"]]
-            usage["locked"] = False
+            usage["locked"] = 0
         if active and left is not None and left <= WARN_AT[0] * 60:
             language = user_language(user)
+            console = any(s.get("Desktop") == CONSOLE_DESKTOP for s in active)
             if left <= 0:
                 if not usage["locked"]:
-                    notify(user, uid, *_texts(language, 0))
-                    for s in active:
-                        run("loginctl", "lock-session", s["Id"], timeout=10)
-                    usage["locked"] = True
-                    log(f"tick {user}: screen time is up, locked {len(active)} session(s)")
-                else:
+                    usage["locked"] = stamp
+                    notify(user, uid, *_texts(language, 0, console), console)
+                    if console:
+                        log(f"tick {user}: screen time is up, Console mode closes in {CONSOLE_GRACE} min")
+                    else:
+                        for s in active:
+                            run("loginctl", "lock-session", s["Id"], timeout=10)
+                        log(f"tick {user}: screen time is up, locked {len(active)} session(s)")
+                elif not console or round((stamp - usage["locked"]) / 60) >= CONSOLE_GRACE:
                     code = run("loginctl", "terminate-user", user, timeout=20)[0]
-                    log(f"tick {user}: unlocked after the limit, ended the sessions (exit {code})", warning=code != 0)
+                    log(f"tick {user}: {'in Console mode' if console else 'unlocked'} after the limit, ended the "
+                        f"sessions (exit {code})", warning=code != 0)
             else:
                 for minutes in WARN_AT:
                     if left <= minutes * 60 and minutes not in usage["warned"]:
                         usage["warned"] = sorted(set(usage["warned"]) | {m for m in WARN_AT if m >= minutes})
-                        notify(user, uid, *_texts(language, max(1, -(-left // 60))))
+                        notify(user, uid, *_texts(language, max(1, -(-left // 60)), console), console)
                         log(f"tick {user}: {left // 60} min left, warned")
                         break
         try:

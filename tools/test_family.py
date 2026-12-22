@@ -16,6 +16,8 @@ What we check:
     logind's hint, which a child may set), a gap (suspend) does not; notifications at 5
     and 1 minutes in the child's language; at the limit the sessions lock, unlocked again they end; past the limit and
     outside the hours sign-in is refused (pam_time file); a new day starts at 0; limits off only count;
+  - Console mode (no lock screen, no desktop notifications): Steam shows the same warnings, and the session ends five
+    minutes after the limit;
   - a child whose account is gone, or who is an administrator now, leaves Family (tick, bugos-account-cleanup), and the
     page never shows it;
   - the timer: starts with the first child, stops with the last one (removed, without an account, an administrator), never
@@ -540,6 +542,26 @@ unlock()
 tick_at(day_b165 + timedelta(minutes=10))
 check(["loginctl", "terminate-user", "anna"] in calls(),
       "tick: the lock screen is gone and the hint still says 'locked': unlocked again, so her sessions end")
+
+# B166: Console mode has no lock screen and nothing that shows a notification, so the child saw nothing and lost the game a
+# minute after the limit. Steam shows the warnings there, and there is time to save the game.
+desktop_file = (ROOT / "system_files/usr/share/wayland-sessions/zz-bugos-console.desktop").read_text(encoding="utf-8")
+name = next(x.split("=", 1)[1] for x in desktop_file.splitlines() if x.startswith("DesktopNames="))
+set_state(sessions={"anna": [{**active, "Desktop": name}]})
+day_b166, did = datetime(2026, 12, 19, 15, 0, 0), {}
+for minute in range(15):      # the limit of today is 8 minutes
+    reset_calls()
+    tick_at(day_b166 + timedelta(minutes=minute))
+    did[minute] = [c[-2:] if c[0] == "runuser" else c[1] for c in calls()
+                   if c[0] == "runuser" or c[1] in ("lock-session", "terminate-user")]
+    if minute == 3:
+        told, asked = calls("runuser")[0], next(c for c in calls("loginctl") if c[1] == "show-session")
+check({k: v for k, v in did.items() if v} == {
+    3: [["Nog 5 minuten schermtijd", "Sla je game op."]], 7: [["Nog 1 minuut schermtijd", "Sla je game op."]],
+    8: [["De schermtijd is op", "Sla je game op. Consolemodus sluit over 5 minuten."]], 13: ["terminate-user"]},
+      f"tick: in Console mode the same warnings, and the session ends 5 minutes after the limit ({did})")
+check(told[-4:-2] == ["/usr/libexec/bugos-console", "message"] and "Desktop" in asked,
+      f"tick: Steam shows them there; logind says which session is Console mode ({told[4:]})")
 fam_policy["anna"].days = [fam.Day(None, 7 * 60, 21 * 60)] * 7
 
 # Limits off: only counted.

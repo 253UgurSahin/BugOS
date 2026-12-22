@@ -631,6 +631,10 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 - [ ] As the child: lock the screen (Windows key + L) for 3 minutes; those minutes do not count. Unlock and run
       `busctl call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session
       SetLockedHint b true`: now they do ("no lock screen runs" in `journalctl -t bugos-family`)
+- [ ] The same limit with the child in **Console mode**, in a game: Steam shows the same messages over the game, "Screen
+      time is up. Save your game. Console mode closes in 5 minutes." at 10 minutes, and 5 minutes later the sign-in
+      screen (`journalctl -t bugos-console -t bugos-family`: "message: handed to Steam"). Not tried with a real Steam
+      yet: write down whether the messages show, with Steam from Flathub
 - [ ] Signing in again as the child that day is refused, and outside the allowed hours too
       (`cat /etc/security/bugos-family-time.conf`): with the right password the sign-in screen says "No screen time
       right now. You can sign in later.", with a wrong one that the password is not right. The parent can still sign

@@ -14,10 +14,11 @@ How a page uses it:
     self.deps.update(zero_rpm=True, fan_custom=True)                  # what the page knows; re-checked at once
 
 A condition reads facts: what the page itself knows (update(), the facts each entry lists in `needs`) and a few shared
-ones that any page can read cheaply (READERS: game mode, dark, true black, contrast theme, Start in Console mode, light mode). The shared ones are
-read again on every refresh, and a file watcher on ~/.config/bugos refreshes every open page when game mode or true
-black changes elsewhere (the quick menu, the Start menu). The link opens the other setting the way search does
-(Instellingen.ga_naar_instelling: the page, scrolled to the row, a short flash).
+ones that any page can read cheaply (READERS: game mode, dark, true black, contrast theme, Start in Console mode, light
+mode, screen time limits). The shared ones are read again on every refresh, and a file watcher on ~/.config/bugos
+refreshes every open page when game mode or true black changes elsewhere (the quick menu, the Start menu). The link
+opens the other setting the way search does (Instellingen.ga_naar_instelling: the page, scrolled to the row, a short
+flash).
 
 What each pair does in the backend, so the line is honest (checked 2026-12):
   * Zero RPM and the fan curve (RDNA 3/4): amdgpu's firmware applies fan_zero_rpm_enable on top of the OD fan curve
@@ -52,6 +53,8 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
     the accent colour everywhere (KDE, Kvantum, the BugOS apps, the shell); 'licht', 'donker' and 'zwart' are only
     remembered for when the contrast theme is turned off. BugOS has no accent colour setting, so that part has no row.
   * Start in Console mode signs in without a password (60-bugos-console.conf), and Sign-in options counts it as such.
+  * Screen time and Console mode: gamescope has no lock screen, so at a child's limit bugos-family-root cannot lock that
+    session as it does on the desktop; it ends it bugos_family.CONSOLE_GRACE minutes later.
   * Family-safe DNS (a resolved drop-in with Domains=~.): systemd-resolved sends a name to the scopes with the best
     route. '~.' beats a link that is only the default route, so a plain manual DNS server on a connection does not get
     around the filter; a connection with its own '~.' (set by hand, by a negative DNS priority, or by NetworkManager
@@ -365,6 +368,21 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: t("{dns_bypass} gebruikt eigen DNS-servers voor alles: daar filtert dit misschien niet ({link}).",
                     "{dns_bypass} uses its own DNS servers for everything: the filter may not apply there ({link})."),
         ("family_dns", "dns_bypass")),
+    # Console mode cannot lock (gamescope has no lock screen): it closes some minutes after the limit (B166).
+    Dependency(
+        "family-screen-time-console", "family", "section-your-family", "console-mode", "console-mode",
+        ("Consolemodus", "Console mode"),
+        "a child has screen time limits and Console mode can be used on this PC",
+        lambda f: f["family_limits"] and f["console_mode"],
+        lambda f: t("{link} sluit 5 minuten na de limiet.", "{link} closes 5 minutes after the limit."),
+        ("family_limits", "console_mode")),
+    Dependency(
+        "console-mode-screen-time", "console-mode", "console-mode", "family", "section-your-family",
+        ("Gezin", "Family"),
+        "a child on this PC has screen time limits",
+        lambda f: f["family_limits"],
+        lambda f: t("Sluit 5 minuten na de limiet van een kind ({link}).",
+                    "Closes 5 minutes after a child's limit ({link})."), ("family_limits",)),
     # ------------------------------------------------------------------------------------------ multitasking ---
     Dependency(
         "multitasking-snap-suggestions-snap-windows", "multitasking", "show-snap-suggestions", "multitasking",
@@ -444,6 +462,12 @@ def read_light_mode() -> bool:
     return (config_dir() / "lichte-stand").exists()
 
 
+def read_family_limits() -> bool:
+    """A child on this computer has screen time limits (Family's policy.json, which everybody may read)."""
+    import bugos_family
+    return bugos_family.has_limits()
+
+
 def _game_profiles() -> dict:
     import bugos_game_profiles
     return bugos_game_profiles.load()
@@ -475,6 +499,7 @@ READERS: dict[str, Callable[[], object]] = {
     "contrast": read_contrast,
     "console_autostart": read_console_autostart,
     "light_mode": read_light_mode,
+    "family_limits": read_family_limits,
 }
 
 

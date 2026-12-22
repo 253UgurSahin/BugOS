@@ -275,6 +275,28 @@ def family_dns(on: bool) -> str:
     return "family"
 
 
+def screen_time(on: bool) -> None:
+    """A child of this computer (the sample's) has screen time limits, or has them switched off."""
+    import bugos_family
+    child = bugos_family.load_policy()["huiswerk"]
+    bugos_family.set_child(bugos_family.Child(child.user, on, child.days))
+
+
+def family_console(on: bool) -> str:
+    """Screen time limits on a computer that has Console mode (Steam is there in the sample)."""
+    screen_time(on)
+    page("family").ververs()
+    settle()
+    return "family"
+
+
+def console_family(on: bool) -> str:
+    screen_time(on)
+    page("console-mode").ververs()
+    settle()
+    return "console-mode"
+
+
 def light_mode(on: bool) -> str:
     """Light mode (Gaming and coding) turns animations off: the Animation effects switch on Accessibility waits."""
     set_switch(page("spelen").schakels[("bugos-light-mode", ())], on)
@@ -425,6 +447,8 @@ SCENARIOS = {
     "keyboard-repeat": key_repeat,
     "signin-autologin-console": console_autostart,
     "family-dns-connection": family_dns,
+    "family-screen-time-console": family_console,
+    "console-mode-screen-time": console_family,
     "accessibility-animations-light-mode": light_mode,
     "phone-link-firewall": phone_link_firewall,
     "nearby-sharing-firewall": nearby_firewall,
@@ -489,6 +513,21 @@ for d in deps.DEPENDENCIES:
         settle()
     check(not line.isVisibleTo(p) and (not d.disables or not disabled(p.deps, d.key)),
           f"{d.key}: when the condition ends the line goes" + (" and the row works again" if d.disables else ""))
+
+# Screen time and Console mode: both lines say the time that bugos-family-root really gives, and there is no line on a
+# computer without Console mode.
+import bugos_family  # noqa: E402
+family_console(True)
+console_family(True)
+lines = [page(k).deps.lines[d].plain for k, d in (("family", "family-screen-time-console"),
+                                                  ("console-mode", "console-mode-screen-time"))]
+check(all(f"{bugos_family.CONSOLE_GRACE} minutes after" in x for x in lines),
+      f"Family and Console mode: both name the minutes after the limit ({lines})")
+bi._VB["console_login"] = "plasma"
+family_console(True)
+check(not page("family").deps.lines["family-screen-time-console"].isVisibleTo(page("family")),
+      "Family: no line about Console mode where it cannot be used (another sign-in screen)")
+del bi._VB["console_login"]
 
 # A light contrast theme (Desert): the true-black row names the contrast theme only, not 'only works with Dark';
 # turned off again, light gives the 'Dark' line back and the row stays disabled (two entries block the same row).

@@ -19,6 +19,7 @@
 #   desktop-ready    bugos-console-desktop.service: say on the desktop that Console mode could not start
 #   fallback REASON  the next sign-in goes to the desktop, with a notification there
 #   active           exit 0 when anyone is in Console mode right now (bugos-updates, bugos-updatecheck)
+#   message TITLE TEXT   Steam shows this on the screen in Console mode (bugos-family-root: a child's screen time)
 #   cleanup          after the session (called by 'session')
 #
 # How switching works (the root part is /usr/libexec/bugos-console-root, through pkexec and org.bugos.console.policy):
@@ -224,7 +225,7 @@ remembered_desktop() {
     head -c 64 "$STATE/desktop-session" 2>/dev/null | tr -cd 'A-Za-z0-9_.-'
 }
 
-notify_problem() {  # title body: a notification on the desktop (not in Console mode: nothing shows it there)
+notify_problem() {  # title body: a notification on the desktop (nothing shows it in Console mode: see cmd_message)
     notify-send --app-name=BugOS --icon=input-gaming --hint=string:desktop-entry:bugos-settings "$1" "$2" \
         >/dev/null 2>&1 || true
 }
@@ -758,6 +759,27 @@ cmd_desktop_ready() {
     exit 0
 }
 
+# In Console mode nothing shows a desktop notification, but Steam can: this is the link that SteamOS (steam_notif_daemon)
+# hands to the Steam that runs, for every notification of another program.
+cmd_message() {
+    local steam rc
+    if ! in_console; then
+        log "message: not in Console mode"
+        exit 1
+    fi
+    case "$(steam_kind)" in
+    flatpak) steam=(flatpak run "$STEAM_ID") ;;
+    rpm) steam=("$STEAM_RPM") ;;
+    *) exit 1 ;;
+    esac
+    timeout 25 "${steam[@]}" -ifrunning "$(jq -rn --arg title "${1:-}" --arg text "${2:-}" --arg uid "$MY_UID" \
+        --arg pid "$$" --arg id "$(now)" '"steam://open_xdg_notification/?euid=\($uid)&pid=\($pid)&notif_id=\($id)"
+            + "&app_name=BugOS&summary=\($title | @uri)&body=\($text | @uri)"')" >/dev/null 2>&1
+    rc=$?
+    if [ "$rc" = 0 ]; then log "message: handed to Steam"; else log "message: Steam did not take it (exit $rc)"; fi
+    exit "$rc"
+}
+
 cmd_active() {
     busctl --json=short call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager \
         ListInhibitors 2>/dev/null |
@@ -778,6 +800,7 @@ login-hook) cmd_login_hook ;;
 desktop-ready) cmd_desktop_ready ;;
 fallback) cmd_fallback "${2:-start-failed}" ;;
 active) cmd_active ;;
+message) cmd_message "${2:-}" "${3:-}" ;;
 cleanup) cmd_cleanup ;;
 *)
     echo "Usage: bugos-console status [--json] | switch console|desktop | autostart on|off|status" >&2

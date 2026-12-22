@@ -492,6 +492,17 @@ klopt '[ "$rc" = 0 ] && [ ! -e "$SHARED/request" ] && [ "$(cat "$TMP/elsewhere")
 kill "$(cat "$RUN/session-active")" 2>/dev/null
 rm -f "$RUN/session-active"
 
+# B166: a message in Console mode (bugos-family-root: how much screen time is left). Steam shows it.
+reset_logs
+bash "$CONSOLE" message "Title" "Text" >/dev/null 2>&1
+klopt '[ $? = 1 ] && [ ! -e "$TMP/flatpak.log" ]' "message: only in Console mode"
+in_console_marker
+bash "$CONSOLE" message "1 minute & 50% left?" "Sla je game op; tot ziens, één keer." >/dev/null 2>&1
+klopt '[ $? = 0 ] && grep -Eq "^run com.valvesoftware.Steam -ifrunning steam://open_xdg_notification/\?euid=$(id -u)&pid=[0-9]+&notif_id=[0-9]+&app_name=BugOS&summary=1%20minute%20%26%2050%25%20left%3F&body=Sla%20je%20game%20op%3B%20tot%20ziens%2C%20%C3%A9%C3%A9n%20keer\.$" "$TMP/flatpak.log"' \
+    "message: handed to the Steam that runs, as SteamOS does with a notification ($(cat "$TMP/flatpak.log" 2>/dev/null))"
+kill "$(cat "$RUN/session-active")" 2>/dev/null
+rm -f "$RUN/session-active"
+
 # --- 8. The client: Steam with the console flags, and only the bridge folder shared ---------------------------------------
 reset_logs
 GAMESCOPE_WAYLAND_DISPLAY=gamescope-0 bash "$CONSOLE" client

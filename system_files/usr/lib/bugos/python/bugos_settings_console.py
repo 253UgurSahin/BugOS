@@ -16,6 +16,7 @@ import time
 
 import bugos_config as bi
 import bugos_console as bc
+import bugos_settings_dependencies as deps
 import bugos_steam_shortcuts as ss
 from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, beta_row, log_hidden, op_achtergrond, schuifje
 from bugos_settings_onderdelen import run_dialog
@@ -169,6 +170,8 @@ class ConsoleModePage(Blad):
                                t("Steam op het hele scherm, voor controllers en tv's",
                                  "Steam full screen, for controllers and TVs"), self.switch_button)
         self.card.voeg(self.console_row)
+        self.deps = deps.Notes(self)      # a child's screen time (Family) ends this session
+        self.deps.attach("console-mode-screen-time", self.console_row)
         self.nvidia_row = Rij("uitroep", t("Kan haperen op Nvidia", "May stutter on Nvidia"))
         self.card.voeg(self.nvidia_row)
         self.nvidia_row.hide()
@@ -293,6 +296,7 @@ class ConsoleModePage(Blad):
         self.hdr_row.setVisible(bool(display and display.hdr_capable) or state.hdr_on)
         self.hdr_switch.zet_stil(state.hdr_on)
         self.autostart_switch.zet_stil(state.autostart)
+        self.deps.update()   # the shared fact (family_limits) is read again
         if not self.switching:   # a switch on its way keeps the page busy (check_switch)
             self.set_busy(False)
 
