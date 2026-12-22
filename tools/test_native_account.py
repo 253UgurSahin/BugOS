@@ -225,6 +225,73 @@ klopt(_u22 == (True, "") and len(_n22.aanroepen) == 1 and _n22.aanroepen[0][:2] 
       and _n22.aanroepen[0][2][0].startswith("$6$") and _n22.aanroepen[0][2][1] == "" and not _o22,
       f"22: nieuw wachtwoord voor iemand anders: één SetPassword met een hash, geen opdracht ({_n22.aanroepen[:1]})")
 
+# ============================================= what belongs to a removed account goes with it ===
+# /usr/libexec/bugos-account-cleanup as root (bugos-account-cleanup.service), here on a folder of our own with a stand-in
+# for gdbus. 'root' has an account on every computer, the other names have none.
+CLEANUP = ROOT / "system_files/usr/libexec/bugos-account-cleanup"
+UNITS = ROOT / "system_files/usr/lib/systemd/system"
+_c140 = TMP / "cleanup"
+(_c140 / "bin").mkdir(parents=True)
+(_c140 / "bin/gdbus").write_text("""#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+base = Path(os.environ["CLEANUP_TEST"])
+with (base / "calls").open("a") as f:
+    f.write(" ".join(a for a in sys.argv[1:] if not a.startswith(("--", "/", "net."))) + "|" + sys.argv[-1] + "\\n")
+if (base / "no-reader").exists():
+    sys.exit(1)
+if sys.argv[-1].endswith("GetDevices"):
+    print("([objectpath '/net/reactivated/Fprint/Device/0', '/net/reactivated/Fprint/Device/1'],)")
+    if (base / "one-more").exists():     # someone removes another account in a terminal just now
+        (base / "one-more").rename(base / "fprint/gone-later")
+        (base / "passwd").write_text("changed")
+""")
+(_c140 / "bin/gdbus").chmod(0o755)
+
+
+def _cleanup(*names: str, **files: str) -> tuple[int, set[str], str]:
+    """Run the real script on a fresh folder with fingers of these names: (exit code, names that are left, gdbus calls)."""
+    for rest in (_c140 / "fprint", _c140 / "one-more"):
+        shutil.rmtree(rest, ignore_errors=True)
+    for rest in ("calls", "no-reader"):
+        (_c140 / rest).unlink(missing_ok=True)
+    (_c140 / "passwd").write_text("start")
+    for name in names:
+        (_c140 / "fprint" / name / "synaptics/0").mkdir(parents=True)
+        (_c140 / "fprint" / name / "synaptics/0/7").write_text("a finger")
+    if "later" in files:
+        (_c140 / "one-more/synaptics").mkdir(parents=True)
+    if "no_reader" in files:
+        (_c140 / "no-reader").write_text("")
+    try:
+        r = subprocess.run([sys.executable, str(CLEANUP)], capture_output=True, text=True, timeout=60, env={
+            **os.environ, "PATH": f"{_c140 / 'bin'}:{os.environ['PATH']}", "CLEANUP_TEST": str(_c140),
+            "BUGOS_FPRINT_DIR": str(_c140 / "fprint"), "BUGOS_ACCOUNT_FILES": str(_c140 / "passwd")})
+    except OSError as e:
+        return 127, {p.name for p in (_c140 / "fprint").iterdir()}, str(e)
+    calls = (_c140 / "calls").read_text() if (_c140 / "calls").exists() else ""
+    return r.returncode, {p.name for p in (_c140 / "fprint").iterdir()}, calls + r.stderr
+
+
+_r140 = _cleanup("root", "gone-person")
+klopt(_r140[:2] == (0, {"root"}) and _r140[2].count("|gone-person") == 2 and "|root" not in _r140[2],
+      f"B140: the fingerprints of a removed account go, on every reader (a reader may keep them itself); someone who has "
+      f"an account keeps them ({_r140})")
+_r140b = _cleanup("root", "gone-person", no_reader="yes")
+klopt(_r140b[:2] == (0, {"root"}), f"B140: also when no reader is connected now ({_r140b})")
+_r140c = _cleanup("root", "--help")
+klopt(_r140c[:2] == (0, {"root"}) and "--help" not in _r140c[2], f"B140: a name that is no login name never reaches "
+                                                                  f"another program ({_r140c})")
+_r140d = _cleanup("gone-person", later="yes")
+klopt(_r140d[:2] == (0, set()), f"B140: an account that is removed while this runs is not missed ({_r140d})")
+_p140 = [(UNITS / f"bugos-account-cleanup.{x}") for x in ("path", "service")]
+_t140 = [p.read_text(encoding="utf-8").splitlines() if p.exists() else [] for p in _p140]
+klopt("PathChanged=/etc/passwd" in _t140[0] and "WantedBy=paths.target" in _t140[0]
+      and "ExecStart=/usr/libexec/bugos-account-cleanup" in _t140[1] and "WantedBy=multi-user.target" in _t140[1]
+      and "systemctl enable bugos-account-cleanup.path bugos-account-cleanup.service\n"
+      in (ROOT / "build_files/build.sh").read_text(encoding="utf-8") and os.access(CLEANUP, os.X_OK),
+      "B140: it runs whenever /etc/passwd changes (Settings, KDE's Users page, a terminal) and at every start")
+
 # ===================================== calls that wait for a password window (B136) ===
 # The real functions down to QtDBus; only the bus is a stand-in, which writes down how long each call may take. When
 # Settings gives up earlier than the password window, it says "That did not work" and the change still happens.

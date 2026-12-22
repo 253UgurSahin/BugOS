@@ -1,0 +1,10 @@
+# An account can be removed in Settings, on KDE's Users page and with userdel: all three change /etc/passwd. Then
+# bugos-account-cleanup.service deletes what is still kept under a login name that has no account any more.
+[Unit]
+Description=Watch for removed accounts
+
+[Path]
+PathChanged=/etc/passwd
+
+[Install]
+WantedBy=paths.target

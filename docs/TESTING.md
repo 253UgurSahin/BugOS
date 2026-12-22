@@ -609,6 +609,11 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 - [ ] Battery usage: charging, a suspend and a restart leave no jump in the numbers (`journalctl --user -t
       bugos-battery-usage` says "sample: suspend" or "baseline")
 
+**Removed accounts** (once in Settings > Login and password > Other people, once with `sudo userdel -r`)
+- [ ] Set up a finger for a second account and remove the account: a few seconds later `sudo ls /var/lib/fprint` does
+      not list it any more (`journalctl -t bugos-account-cleanup`), and `systemctl is-active
+      bugos-account-cleanup.path` still says active
+
 **Family** (beta; Settings > Account and privacy > Family; a second, standard account as the child)
 - [ ] **Add a child** makes a standard account (asks for the administrator password once) and it shows under Your
       family with "No limits"; `cat /var/lib/bugos/family/policy.json` lists it

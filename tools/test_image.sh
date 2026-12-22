@@ -255,6 +255,12 @@ for actie in set-policy remove-child set-dns; do
     klopt 'grep -q "<action id=\"org.bugos.family.$actie\">" /usr/share/polkit-1/actions/org.bugos.family.policy' \
         "family: polkit action org.bugos.family.$actie"
 done
+# Removed accounts: what is kept under their login name goes when /etc/passwd changes, and once at every start.
+klopt '[ "$(systemctl is-enabled bugos-account-cleanup.path 2>/dev/null)" = enabled ] && [ "$(systemctl is-enabled bugos-account-cleanup.service 2>/dev/null)" = enabled ]' \
+    "accounts: bugos-account-cleanup.path and .service are enabled"
+uit="$(systemd-analyze verify /usr/lib/systemd/system/bugos-account-cleanup.path /usr/lib/systemd/system/bugos-account-cleanup.service 2>&1 | grep -v -E 'Failed to (connect|open)|Cannot|not running|IPv6' || true)"
+klopt '[ -z "$uit" ]' "accounts: systemd-analyze verify finds no errors in bugos-account-cleanup.path and .service ${uit:+($uit)}"
+klopt '/usr/libexec/bugos-account-cleanup' "accounts: /usr/libexec/bugos-account-cleanup runs (nothing to delete in the image)"
 # The performance overlay's global shortcut (Win+Alt+F): a hidden app, so kglobalaccel reads it from applications/.
 klopt 'grep -qx "X-KDE-Shortcuts=Meta+Alt+F" /usr/share/applications/bugos-performance-overlay.desktop' \
     "performance overlay: bugos-performance-overlay.desktop registers Win+Alt+F"

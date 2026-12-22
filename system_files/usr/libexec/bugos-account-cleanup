@@ -1,0 +1,98 @@
+#!/usr/bin/python3
+"""bugos-account-cleanup - what the computer keeps per login name goes when the account is gone.
+
+fprintd keeps the fingers under the login name (/var/lib/fprint/<name>) and nothing deletes them with the account, so
+the next person with that login name would get them. Run as root by bugos-account-cleanup.service: when /etc/passwd
+changed (bugos-account-cleanup.path; Settings, KDE's Users page and userdel all end there) and once at every start.
+
+An account is gone when no name service knows it (getpwnam), so system accounts and accounts that are not in
+/etc/passwd stay. Exit code 1 when something could not be deleted; every step is one line in the journal
+(journalctl -t bugos-account-cleanup).
+"""
+
+import os
+import pwd
+import re
+import shutil
+import subprocess
+import sys
+import syslog
+from pathlib import Path
+
+FINGERPRINTS = Path(os.environ.get("BUGOS_FPRINT_DIR", "/var/lib/fprint"))
+ACCOUNTS = Path(os.environ.get("BUGOS_ACCOUNT_FILES", "/etc/passwd"))
+FPRINTD = "net.reactivated.Fprint"
+LOGIN_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*")
+
+
+def log(line: str, warning: bool = False) -> None:
+    syslog.syslog(syslog.LOG_WARNING if warning else syslog.LOG_NOTICE, line)
+
+
+def gone(name: str) -> bool:
+    try:
+        pwd.getpwnam(name)
+        return False
+    except KeyError:
+        return True
+
+
+def fprintd(path: str, method: str, *args: str) -> str | None:
+    """What fprintd answers; None when it does not (no reader, a reader that is in use)."""
+    try:
+        r = subprocess.run(["gdbus", "call", "--system", "--timeout=20", f"--dest={FPRINTD}", f"--object-path={path}",
+                            f"--method={FPRINTD}.{method}", *args], capture_output=True, text=True, timeout=30,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def fingerprints() -> bool:
+    """Delete the fingers of accounts that are gone: through fprintd, so a reader that keeps them itself forgets them
+    too, and then what is left on the disk."""
+    try:
+        names = sorted(p.name for p in FINGERPRINTS.iterdir() if p.is_dir() and gone(p.name))
+    except FileNotFoundError:
+        return True
+    ok = True
+    for name in names:
+        done = []
+        if LOGIN_NAME.fullmatch(name):
+            for reader in re.findall(r"/net/reactivated/Fprint/Device/\d+", fprintd(
+                    "/net/reactivated/Fprint/Manager", "Manager.GetDevices") or ""):
+                if fprintd(reader, "Device.DeleteEnrolledFingers", name) is not None:
+                    done.append(reader.rsplit("/", 1)[1])
+        folder = FINGERPRINTS / name
+        try:
+            if folder.exists():
+                shutil.rmtree(folder)
+            log(f"fingerprints of {name!r} deleted: no such account any more (readers: {', '.join(done) or 'none'})")
+        except OSError as e:
+            log(f"fingerprints of {name!r} could not be deleted: {e}", warning=True)
+            ok = False
+    return ok
+
+
+def accounts() -> tuple[int, int, int] | None:
+    try:
+        s = ACCOUNTS.stat()
+        return s.st_ino, s.st_mtime_ns, s.st_size
+    except OSError:
+        return None
+
+
+def main() -> int:
+    syslog.openlog("bugos-account-cleanup", 0, syslog.LOG_DAEMON)
+    # A path unit does not see a change that comes while its service runs: again until the accounts stay the same.
+    for _round in range(20):
+        before = accounts()
+        ok = fingerprints()
+        if accounts() == before:
+            return 0 if ok else 1
+    log("stopped: the accounts keep changing", warning=True)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
