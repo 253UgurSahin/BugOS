@@ -1556,8 +1556,8 @@ class Fotos(QWidget):
         if pad is None:
             return
         if not vraag_ja(self, t("Naar de prullenbak?", "Move to trash?"),
-                        t(f"'{pad.name}' gaat naar de prullenbak. Daar kun je hem terugzetten.",
-                          f"'{pad.name}' goes to the trash. You can restore it from there."),
+                        t("'{name}' gaat naar de prullenbak. Daar kun je hem terugzetten.",
+                          "'{name}' goes to the trash. You can restore it from there.").format(name=pad.name),
                         t("Naar de prullenbak", "Move to trash")):
             return
         self._draai_klok.stop()

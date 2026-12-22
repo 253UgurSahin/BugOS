@@ -1001,6 +1001,7 @@ w.resize(_before)
 _source = (ROOT / "system_files/usr/bin/bugos-fotos").read_text()
 _bin = re.findall(r'"([^"\n]*\bbin\b[^"\n]*)"', _source)
 klopt(_bin == [] and '"Move to trash"' in _source, f"in English it is the trash, as in Files, not the bin ({_bin})")
+klopt('"\'{name}\' goes to the trash. You can restore it from there."' in _source, "and the question can be translated (the name is filled in later)")
 
 # Comparing (the copy sorts before 'a.jpg': 'a (...' < 'a.jpg').
 w.open_pad(str(KNIP / "a.jpg"))
