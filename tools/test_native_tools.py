@@ -1006,9 +1006,12 @@ v4.ga_naar(THUIS)   # de pagina verlaten
 _gestopt = _teller is not None and wacht_tot(lambda: not _teller.is_alive(), 3)
 _stop_duur = time.monotonic() - _t1
 verwerk(50)
-klopt(_open_duur < 0.5 and _bezig_tijdens and len(_tikken) >= 8,
+# Not a number of ticks: on a busy computer there are fewer. A window that waits for the count stands still for a whole
+# folder (0.4 s) at a time.
+_stil = max(b - a for a, b in zip([_t0 + _open_duur, *_tikken], [*_tikken, _t1]))
+klopt(_open_duur < 0.4 and _bezig_tijdens and len(_tikken) >= 2 and _stil < 0.35,
       f"ruimte: tellen gaat op de achtergrond: de pagina staat er meteen ({_open_duur:.2f} s), het venster reageert "
-      f"({len(_tikken)} tikken in 0,4 s)")
+      f"(it never stands still for more than {_stil:.2f} s)")
 klopt(_gestopt and _stop_duur < 1.5 and _teller.stop.is_set() and v4.grootste is None and not v4.grootste_bezig
       and not v4.tellen_bezig,
       f"ruimte: de pagina verlaten stopt het tellen meteen ({_stop_duur:.2f} s), en er blijft geen half lijstje staan")
