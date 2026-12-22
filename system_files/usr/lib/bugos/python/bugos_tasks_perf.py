@@ -615,6 +615,7 @@ class MemoryPanel(Panel):
 class DiskPanel(Panel):
     def __init__(self, nummer: int, apparaat: bt.DiskDevice, systeem: bool):
         self.bezig = DetailGraph("schijf", 100.0)
+        self.nummer = nummer
         super().__init__(t(f"Schijf {nummer}", f"Disk {nummer}") + f" ({apparaat.name})", self.bezig,
                          t("actieve tijd", "active time"))
         self.apparaat.setText(apparaat.model)
@@ -766,9 +767,12 @@ class PerformanceView(QWidget):
                  lijnen: int = 1, minimum_schaal: float = 1.0) -> PerfTile:
         tegel = PerfTile(sleutel, naam, kleur, maximum, lijnen, minimum_schaal)
         tegel.gekozen.connect(self.kies)
-        # Always in the order of Windows (processor, memory, disks, adapters, graphics cards), also for a part that
-        # appears later (a USB disk plugged in).
-        plek = sum(1 for s in self.tegels if tile_rank(s) <= tile_rank(sleutel))
+        # Always in the order of Windows (processor, memory, disks by number, adapters, graphics cards), also for a part
+        # that appears later (a USB disk plugged in).
+        def rang(s: str, p: Panel) -> tuple[int, int]:
+            return tile_rank(s), getattr(p, "nummer", 0)
+
+        plek = sum(1 for s, p in self.panelen.items() if rang(s, p) <= rang(sleutel, paneel))
         self.tegels_lay.insertWidget(plek, tegel)
         self.tegels[sleutel] = tegel
         self.stapel.addWidget(paneel)
@@ -882,7 +886,8 @@ class PerformanceView(QWidget):
                                              apparaat.size or eigen.size)
                 if not apparaat.size and (bt.sys_map() / "block" / naam / "size").exists():
                     continue   # an empty card reader or a drive without a disk in it
-                nummer = len([s for s in self.panelen if s.startswith("disk:")])
+                bezet = {p.nummer for s, p in self.panelen.items() if s.startswith("disk:")}
+                nummer = next(n for n in range(len(bezet) + 1) if n not in bezet)
                 paneel = DiskPanel(nummer, apparaat, naam == self.systeem_schijf)
                 soort = {"nvme": "SSD (NVMe)", "ssd": "SSD", "hdd": "HDD", "usb": "USB", "mmc": "eMMC"}.get(
                     apparaat.kind, "")

@@ -1672,6 +1672,38 @@ try:
     # Performance details: a tile per part, one large graph; the large graphs move every second.
     venster.ga_naar("performance")
     klopt(venster.draad.tussenpoos_ms == 1000, "Performance (advanced): measured every second while it is shown")
+    # B562: disks come and go (USB): each has its own number, in order, and the name of the disk that is there now.
+    from bugos_tasks_perf import PerformanceView as _View562  # noqa: E402
+    _oud562, os.environ["BUGOS_SYS"] = os.environ["BUGOS_SYS"], str(TMP / "sys562")
+    _view562 = _View562()
+
+    def _disks_562(**disks: tuple[str, int]) -> list[tuple[str, str]]:
+        """These disks are in the computer now (name: model, size): what the page shows."""
+        for naam, (model, grootte) in disks.items():
+            schrijf(TMP / "sys562/block" / naam / "device/model", model + "\n")
+            schrijf(TMP / "sys562/block" / naam / "size", f"{grootte // 512}\n")
+        _view562.bijwerken({"disks": {naam: {} for naam in disks}})
+        return [(_view562.tegels[s].naam.text(), _view562.panelen[s].apparaat.text()) for s in _view562.volgorde()
+                if s.startswith("disk:")]
+
+    _nvme562, _wd562 = ("Samsung SSD 980", 10**12), ("WD Elements", 2 * 10**12)
+    _met562 = [_disks_562(nvme0n1=_nvme562, sda=("Kingston DataTraveler", 32 * 10**9), sdb=_wd562),
+               _disks_562(nvme0n1=_nvme562, sdb=_wd562),
+               _disks_562(nvme0n1=_nvme562, sdb=_wd562, sdc=("SanDisk Ultra", 64 * 10**9)),
+               _disks_562(nvme0n1=_nvme562, sdb=_wd562),
+               _disks_562(nvme0n1=_nvme562, sdb=_wd562, sda=("Seagate Backup", 4 * 10**12))]
+    klopt([[n for n, _model in x] for x in _met562]
+          == [["Schijf 0 (nvme0n1)", "Schijf 1 (sda)", "Schijf 2 (sdb)"], ["Schijf 0 (nvme0n1)", "Schijf 2 (sdb)"],
+              ["Schijf 0 (nvme0n1)", "Schijf 1 (sdc)", "Schijf 2 (sdb)"], ["Schijf 0 (nvme0n1)", "Schijf 2 (sdb)"],
+              ["Schijf 0 (nvme0n1)", "Schijf 1 (sda)", "Schijf 2 (sdb)"]]
+          and [_met562[i][1][1] for i in (0, 2, 4)] == ["Kingston DataTraveler", "SanDisk Ultra", "Seagate Backup"],
+          f"B562: Performance: no two disks with the same number, and a new disk has its own name ({_met562})")
+    _reader562 = [_disks_562(nvme0n1=_nvme562, sdd=("Card Reader", n)) for n in (0, 0, 64 * 10**9)]
+    klopt([len(x) for x in _reader562] == [1, 1, 2] and _reader562[2][1] == ("Schijf 1 (sdd)", "Card Reader"),
+          f"B562: Performance: an empty card reader is no disk, until there is a card in it ({_reader562})")
+    _view562.deleteLater()
+    os.environ["BUGOS_SYS"] = _oud562
+
     venster.perf.bijwerken(_tu2.voorbeeld_meting(3), {})
     _tegels = venster.perf.volgorde()
     _zonder_gpu = dict(_tu2.voorbeeld_meting(4), gpus=[])

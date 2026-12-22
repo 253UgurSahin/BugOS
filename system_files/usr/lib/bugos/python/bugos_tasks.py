@@ -357,20 +357,16 @@ def disk_counters() -> dict[str, tuple[int, int, int]]:
 
 @dataclass
 class DiskDevice:
-    """What a disk is (read once per disk)."""
+    """What a disk is."""
     name: str          # nvme0n1, sda
     model: str = ""
     kind: str = ""     # nvme, ssd, hdd, usb, mmc or ""
     size: int = 0      # bytes
 
 
-_SCHIJF_INFO: dict[str, DiskDevice] = {}
-
-
 def disk_device(naam: str) -> DiskDevice:
-    """Model, type (NVMe, SSD, hard disk, USB, eMMC) and size of one disk, from /sys/block/<naam>."""
-    if naam in _SCHIJF_INFO:
-        return _SCHIJF_INFO[naam]
+    """Model, type (NVMe, SSD, hard disk, USB, eMMC) and size of one disk, from /sys/block/<naam>. Never remembered: a
+    USB disk gets the name of the one that was pulled out."""
     blok = sys_map() / "block" / naam
     if not blok.exists():
         blok = sys_map() / "class" / "block" / naam
@@ -387,8 +383,7 @@ def disk_device(naam: str) -> DiskDevice:
         soort = "ssd"
     else:
         soort = ""
-    info = _SCHIJF_INFO[naam] = DiskDevice(naam, model, soort, _getal(lees(blok / "size")) * 512)
-    return info
+    return DiskDevice(naam, model, soort, _getal(lees(blok / "size")) * 512)
 
 
 def net_counters() -> dict[str, tuple[int, int]]:
