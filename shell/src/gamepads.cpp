@@ -9,11 +9,13 @@
 #include <QSocketNotifier>
 #include <QTimer>
 
+#include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
+#include <iterator>
 #include <linux/input.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -48,6 +50,9 @@ QString readLine(const QString &path)
         return {};
     return QString::fromUtf8(f.readAll()).trimmed();
 }
+
+// The buttons of a controller, one bit each.
+constexpr int KeyWords = (KEY_MAX + 1 + int(sizeof(unsigned long) * 8) - 1) / int(sizeof(unsigned long) * 8);
 
 bool testBit(const unsigned long *bits, int bit)
 {
@@ -167,6 +172,16 @@ QList<PadMachine::Action> PadMachine::tick(qint64 ms)
     return out;
 }
 
+void PadMachine::lost(bool guideDown, qint64 ms)
+{
+    m_guideDown = guideDown ? ms : -1;
+    m_chord = guideDown;
+    m_held = None;
+    std::fill(std::begin(m_hat), std::end(m_hat), 0);
+    std::fill(std::begin(m_stick), std::end(m_stick), 0);
+    std::fill(std::begin(m_dpad), std::end(m_dpad), 0);
+}
+
 // -------------------------------------------------------------------------------------------------- Gamepads ---
 
 Gamepads::Gamepads(QObject *parent)
@@ -271,8 +286,7 @@ void Gamepads::openPad(const QString &node)
         if (pad.name.isEmpty())
             pad.name = QStringLiteral("Controller");
     } else {
-        constexpr int words = (KEY_MAX + 1 + int(sizeof(unsigned long) * 8) - 1) / int(sizeof(unsigned long) * 8);
-        unsigned long keys[words] = {};
+        unsigned long keys[KeyWords] = {};
         char name[128] = {};
         input_id id = {};
         if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) < 0 || !testBit(keys, BTN_SOUTH)) {
@@ -337,6 +351,7 @@ void Gamepads::readPad(const QString &node)
     if (it == m_pads.end())
         return;
     input_event events[64];
+    bool lost = false;
     for (;;) {
         const ssize_t n = ::read(it->fd, events, sizeof(events));
         if (n < 0 && (errno == EAGAIN || errno == EINTR))
@@ -347,14 +362,41 @@ void Gamepads::readPad(const QString &node)
         }
         const qint64 ms = monotonic().elapsed();
         QList<PadMachine::Action> actions;
-        for (size_t i = 0; i < size_t(n) / sizeof(input_event); ++i)
+        for (size_t i = 0; i < size_t(n) / sizeof(input_event) && !lost; ++i) {
+            // The kernel threw events away, because nobody read them in time. What is still waiting here is older than the answer
+            // of catchUp(), so it goes too (libevdev does the same).
+            lost = events[i].type == EV_SYN && events[i].code == SYN_DROPPED;
             actions += it->machine.feed(events[i].type, events[i].code, events[i].value, ms);
+        }
         act(node, actions);
         it = m_pads.find(node);   // act() can close the overlay and change the pads
         if (it == m_pads.end())
             return;
     }
+    if (lost)
+        act(node, catchUp(*it));
     armTick();
+}
+
+// Events are lost: go on from how the controller is at this moment. Not for A and B, because one that is down can be the press that
+// already counted.
+QList<PadMachine::Action> Gamepads::catchUp(Pad &pad)
+{
+    const qint64 ms = monotonic().elapsed();
+    unsigned long keys[KeyWords] = {};
+    ioctl(pad.fd, EVIOCGKEY(sizeof(keys)), keys);
+    pad.machine.lost(testBit(keys, BTN_MODE), ms);
+    QList<PadMachine::Action> actions;
+    for (const int code : {BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT}) {
+        if (testBit(keys, code))
+            actions += pad.machine.feed(EV_KEY, code, 1, ms);
+    }
+    for (const int code : {ABS_X, ABS_Y, ABS_HAT0X, ABS_HAT0Y}) {
+        input_absinfo info = {};
+        if (ioctl(pad.fd, EVIOCGABS(code), &info) == 0)
+            actions += pad.machine.feed(EV_ABS, code, info.value, ms);
+    }
+    return actions;
 }
 
 void Gamepads::act(const QString &node, const QList<PadMachine::Action> &actions)

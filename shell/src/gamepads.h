@@ -43,6 +43,9 @@ public:
     QList<Action> feed(int type, int code, int value, qint64 ms);
     // Time passed without events: a Guide button held long enough, a direction that repeats.
     QList<Action> tick(qint64 ms);
+    // Events are lost, and so perhaps the one that let go of what was held: nothing is held any more. A Guide button that is down
+    // at this moment does nothing until the next press, because it may have been part of a shortcut.
+    void lost(bool guideDown, qint64 ms);
     // Something is pending that only tick() can finish.
     bool needsTick() const { return m_guideDown >= 0 || m_held != None; }
     // A stick's range from EVIOCGABS (axis 0 = X, 1 = Y).
@@ -129,6 +132,7 @@ private:
     void closePad(const QString &node);
     void closeAll();
     void readPad(const QString &node);
+    QList<PadMachine::Action> catchUp(Pad &pad);
     void act(const QString &node, const QList<PadMachine::Action> &actions);
     void tick();
     void armTick();

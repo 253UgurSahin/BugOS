@@ -7,7 +7,9 @@
 //    /proc; Close game only signals a process of this user, never the shell itself or pid 1;
 //  - Gamepads on a folder of FIFOs (BUGOS_GAMEPADS_FAKE): controllers that come and go, Guide with the name and
 //    battery of the controller that pressed it (a fake /sys), one Guide for two presses at once, nothing but Guide
-//    while the overlay is closed, directions, A and B while it is open (grabbed), hold mode, and off closes them all.
+//    while the overlay is closed, directions, A and B while it is open (grabbed), hold mode, and off closes them all;
+//  - events that the kernel threw away (SYN_DROPPED): what is pressed now counts, not what was held. A FIFO does not know
+//    the questions for that (EVIOCGKEY, EVIOCGABS), so this program answers them itself.
 //
 // Usage: QT_QPA_PLATFORM=offscreen gamepads-test
 #include "../src/gamepads.h"
@@ -18,12 +20,16 @@
 #include <QFile>
 #include <QTemporaryDir>
 
+#include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <csignal>
 #include <fcntl.h>
 #include <linux/input.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -47,6 +53,33 @@ static void waitFor(const std::function<bool()> &done, int ms = 3000)
 static void spin(int ms)
 {
     waitFor([]() { return false; }, ms);
+}
+
+// How the controllers are at this moment, as the kernel would say it.
+static bool downNow[KEY_CNT];
+static int axisNow[ABS_CNT];
+extern "C" int ioctl(int fd, unsigned long request, ...) noexcept
+{
+    va_list rest;
+    va_start(rest, request);
+    void *answer = va_arg(rest, void *);
+    va_end(rest);
+    if (request == EVIOCGKEY(_IOC_SIZE(request))) {
+        constexpr int width = int(sizeof(unsigned long) * 8);
+        std::memset(answer, 0, _IOC_SIZE(request));
+        for (int code = 0; code < int(_IOC_SIZE(request) * 8) && code < KEY_CNT; ++code) {
+            if (downNow[code])
+                static_cast<unsigned long *>(answer)[code / width] |= 1UL << (code % width);
+        }
+        return int(_IOC_SIZE(request));
+    }
+    for (int code = 0; code < ABS_CNT; ++code) {
+        if (request == EVIOCGABS(code)) {
+            *static_cast<input_absinfo *>(answer) = {axisNow[code], -32768, 32767, 0, 0, 0};
+            return 0;
+        }
+    }
+    return int(syscall(SYS_ioctl, fd, request, answer));
 }
 
 using A = PadMachine::Action;
@@ -250,6 +283,55 @@ int main(int argc, char *argv[])
     send(pad0, EV_ABS, ABS_HAT0X, 0);
     check(moves.size() >= 3 && moves.size() <= 6 && moves.count(QStringLiteral("left")) == moves.size(),
           QStringLiteral("open: a direction held repeats (%1 steps in 0.7 s)").arg(moves.size()));
+
+    // The shell stood still for a moment, and the kernel threw events away (SYN_DROPPED). In them somebody let go of the D-pad and
+    // of Guide: no more steps, and A is not a part of Guide's shortcut (B356).
+    const auto lost = [&](int fd) { send(fd, EV_SYN, SYN_DROPPED, 0); };
+    moves.clear();
+    accepts = 0;
+    const int guidesBefore = guides;
+    send(pad0, EV_ABS, ABS_HAT0X, 1);
+    send(pad0, EV_KEY, BTN_MODE, 1);
+    waitFor([&]() { return !moves.isEmpty(); });
+    lost(pad0);
+    spin(700);
+    send(pad0, EV_KEY, BTN_SOUTH, 1);
+    send(pad0, EV_KEY, BTN_SOUTH, 0);
+    waitFor([&]() { return accepts > 0; }, 300);
+    check(moves == QStringList(QStringLiteral("right")) && accepts == 1 && guides == guidesBefore,
+          QStringLiteral("events lost, and you let go in them: nothing is held any more (%1 steps, A %2 times)").arg(moves.size()).arg(accepts));
+    // What is held at that moment goes on: a direction. Guide does nothing until the next press: nobody knows what else was pressed.
+    for (const bool buttons : {false, true}) {
+        moves.clear();
+        if (buttons)
+            downNow[BTN_DPAD_DOWN] = true;
+        else
+            axisNow[ABS_HAT0Y] = 1;
+        lost(pad0);
+        spin(700);
+        downNow[BTN_DPAD_DOWN] = false;
+        axisNow[ABS_HAT0Y] = 0;
+        send(pad0, buttons ? EV_KEY : EV_ABS, buttons ? BTN_DPAD_DOWN : ABS_HAT0Y, 0);
+        spin(100);
+        const qsizetype steps = moves.size();
+        spin(500);
+        check(steps >= 3 && steps <= 6 && moves.size() == steps && moves.count(QStringLiteral("down")) == steps,
+              QStringLiteral("events lost, and a direction is held (%1): it moves until you let go (%2 steps)")
+                  .arg(buttons ? QStringLiteral("D-pad buttons") : QStringLiteral("hat")).arg(moves.size()));
+    }
+    downNow[BTN_MODE] = true;
+    lost(pad0);
+    spin(100);
+    downNow[BTN_MODE] = false;
+    send(pad0, EV_KEY, BTN_MODE, 0);
+    spin(150);
+    const int guidesHeld = guides;
+    send(pad0, EV_KEY, BTN_MODE, 1);
+    send(pad0, EV_KEY, BTN_MODE, 0);
+    waitFor([&]() { return guides > guidesHeld; });
+    check(guidesHeld == guidesBefore && guides == guidesBefore + 1,
+          QStringLiteral("events lost, and Guide is down: nothing when you let go, the next press works (%1, %2)")
+              .arg(guidesHeld - guidesBefore).arg(guides - guidesBefore));
     pads.grab(false);
 
     const int pad2 = fifo(QStringLiteral("event2"), QStringLiteral("DualSense Wireless Controller"));
