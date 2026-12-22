@@ -951,8 +951,8 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     spectacle_args = (tmp / "spectacle.log").read_text() if (tmp / "spectacle.log").exists() else ""
     check(answer == "saved" and len(shots) == 1 and re.fullmatch(r"Screenshot \d{4}-\d\d-\d\d \d\d-\d\d-\d\d\.png",
                                                                  shots[0].name)
-          and spectacle_args.startswith("--background --nonotify --fullscreen --output"),
-          f"TakeScreenshot: Spectacle quietly in the background, 'Screenshot <date>.png' in Captures ({answer}, "
+          and spectacle_args.startswith("--background --nonotify --current --output"),
+          f"TakeScreenshot: Spectacle quietly in the background, one monitor, 'Screenshot <date>.png' in Captures ({answer}, "
           f"{[p.name for p in shots]})")
     check(wait(lambda: len(notes) > notes_before and len(saved_signals) > signals_before)
           and last_note().get("title") == "Screenshot saved" and saved_signals[-1] == (str(shots[0]) if shots else "",

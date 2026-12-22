@@ -1056,7 +1056,7 @@ class Captures:
                         [])
             return "failed"
         path = bc.new_screenshot_path(folder)
-        argv = [tool, "--background", "--nonotify", "--fullscreen", "--output", str(path)]
+        argv = [tool, "--background", "--nonotify", "--current", "--output", str(path)]
         try:
             proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
         except GLib.Error as e:
