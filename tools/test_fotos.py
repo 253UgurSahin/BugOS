@@ -11,6 +11,7 @@ import importlib.machinery
 import importlib.util
 import os
 import random
+import re
 import resource
 import shutil
 import signal
@@ -43,8 +44,8 @@ def klopt(voorwaarde: bool, wat: str) -> None:
 
 
 import bugos_fotos as fo  # noqa: E402
-from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QTransform  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, QSize, Qt  # noqa: E402
+from PySide6.QtGui import QColor, QColorSpace, QImage, QImageReader, QPainter, QTransform  # noqa: E402
 
 # ------------------------------------------------------------------------------------------------ de map
 klopt(sorted(["IMG 10.jpg", "img 2.JPG", "IMG 1.jpg", "b.png", "A.png"], key=lambda n: fo.natuurlijke_sleutel(Path(n)))
@@ -854,6 +855,65 @@ klopt(zoals_getoond(_new).size().toTuple() == (40, 60) and _new.count(b"EXIF") =
       == ("Canon", "2024:07:21 14:03:09", 1) and struct.unpack("<I", _new[4:8])[0] == len(_new) - 8,
       f"B501: a WebP keeps its EXIF, and it is upright now ({_e.camera!r}, {_e.datum!r}, {_e.orientatie})")
 
+# B502: a photo with wide colours (Display P3, as newer phones make them): a red of 200, 60, 60 in there is 217, 42, 52 on the screen.
+WIDE = TMP / "breed"
+WIDE.mkdir()
+P3 = QColorSpace(QColorSpace.NamedColorSpace.DisplayP3)
+
+
+def wide_photo(name: str) -> Path:
+    img = QImage(300, 200, QImage.Format.Format_RGB32)
+    img.fill(QColor(200, 60, 60))
+    img.setColorSpace(P3)
+    img.save(str(WIDE / name), None, 100)
+    return WIDE / name
+
+
+def rich(img: QImage) -> bool:
+    """Is the middle of this picture the red that it should be on an ordinary screen?"""
+    if img.isNull():
+        return False
+    c = img.pixelColor(img.width() // 2, img.height() // 2)
+    return max(abs(c.red() - 217), abs(c.green() - 42), abs(c.blue() - 52)) < 8
+
+
+for _n in ("a.jpg", "b.jpg", "c.png"):
+    wide_photo(_n)
+w.open_pad(str(WIDE / "a.jpg"))
+klopt(rich(w.beeld.pix.toImage()) and rich(w.beeld.grab().toImage()), "B502: wide colours are right on the screen")
+for _ in range(60):
+    if str(WIDE / "b.jpg") in w._vooraf:
+        break
+    QTest.qWait(50)
+klopt(str(WIDE / "b.jpg") in w._vooraf, "B502: (the next photo is decoded ahead)")
+w.stap(1)
+klopt(w.pad == WIDE / "b.jpg" and rich(w.beeld.pix.toImage()), "B502: and for the next photo, which was decoded ahead")
+klopt(rich(ft.duim_beeld(WIDE / "a.jpg")) and rich(ft.duim_beeld(WIDE / "c.png")), "B502: and in the strip")
+w.toggle_compare()
+klopt(w.pad2 is not None and rich(w.beeld2.pix.toImage()), "B502: and next to each other")
+w.toggle_compare()
+w.kopieer()
+klopt(rich(QApplication.clipboard().image()), "B502: and when you copy the photo")
+QApplication.clipboard().clear()    # (Qt's stand-in for the clipboard, without a screen, crashes at the end when this is still on it)
+w.open_pad(str(WIDE / "c.png"))
+w.draai(1)
+w._draai_klok.stop()
+w.bewaar_draai()
+_turned = QImage(str(WIDE / "c.png"))
+w.start_crop()
+w.beeld.set_crop((10.0, 10.0, 100.0, 80.0))
+w.save_crop(False)
+_cut = QImage(str(w.pad))
+klopt(_turned.size() == QSize(200, 300) and _cut.size() == QSize(100, 80) and _turned.colorSpace() == P3 and _cut.colorSpace() == P3
+      and _turned.pixelColor(50, 50).red() == _cut.pixelColor(50, 50).red() == 200,
+      f"B502: what you save keeps the wide colours ({_turned.size()}, {_turned.colorSpace().description()}; {_cut.size()}, "
+      f"{_cut.colorSpace().description()})")
+
+# One word for it in all of BugOS: 'trash', as in Files.
+_source = (ROOT / "system_files/usr/bin/bugos-fotos").read_text()
+_bin = re.findall(r'"([^"\n]*\bbin\b[^"\n]*)"', _source)
+klopt(_bin == [] and '"Move to trash"' in _source, f"in English it is the trash, as in Files, not the bin ({_bin})")
+
 # Comparing (the copy sorts before 'a.jpg': 'a (...' < 'a.jpg').
 w.open_pad(str(KNIP / "a.jpg"))
 QTest.keyClick(w, Qt.Key.Key_V)
@@ -923,9 +983,13 @@ klopt(_QtWindow.shown == 0 and _PrintWindow.requests
       f"print: the BugOS Print window, lying down for a wide photo, and the photo fills the paper "
       f"({_PrintWindow.requests}, {_rood.name()} {_blauw.name()})")
 klopt("photo.pdf" in w.banner.tekst.text(), f"print: says that it was saved, and as what ({w.banner.tekst.text()})")
+w.open_pad(str(WIDE / "a.jpg"))
+w.afdrukken()
+_doc.load(str(TMP / "photo.pdf"))
+klopt(rich(_doc.render(0, QSize(420, 300))), "B502: and wide colours are right on paper")
 _PrintWindow.answer = None
 w.afdrukken()
-klopt(_QtWindow.shown == 0 and len(_PrintWindow.requests) == 2, "print: Cancel does nothing")
+klopt(_QtWindow.shown == 0 and len(_PrintWindow.requests) == 3, "print: Cancel does nothing")
 
 # De strook uit.
 w.zet("strook", False)
