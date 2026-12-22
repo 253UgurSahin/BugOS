@@ -2148,10 +2148,13 @@ class Teksteditor(QWidget):
             voorstel = str(blad.pad)
         else:
             voorstel = str(documenten() / te.standaard_naam(blad.tekst()))
-        # The chooser asks itself before replacing a file, and adds .txt when the Text files filter is chosen.
+        # The chooser asks itself before replacing a file. With Text files it puts .txt behind a name without an ending;
+        # a file of another kind starts with All files, so a Makefile stays a Makefile (B442).
         import bugos_kiezer as kiezer
-        gekozen = kiezer.bewaar_als(self, t("Opslaan als", "Save as"), voorstel,
-                                    f"{t('Tekstbestanden', 'Text files')} (*.txt);;{t('Alle bestanden', 'All files')} (*)")
+        kinds = [f"{t('Tekstbestanden', 'Text files')} (*.txt)", f"{t('Alle bestanden', 'All files')} (*)"]
+        if blad.pad is not None and blad.pad.suffix.lower() != ".txt":
+            kinds.reverse()
+        gekozen = kiezer.bewaar_als(self, t("Opslaan als", "Save as"), voorstel, ";;".join(kinds), keep_ending=True)
         if not gekozen:
             return False
         return self._schrijf(blad, Path(gekozen))

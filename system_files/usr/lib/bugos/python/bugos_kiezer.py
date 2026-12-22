@@ -40,8 +40,8 @@ from bugos_files_plekken import PAD_ROL, bijzondere_mappen, plekken, schijf_van,
 from bugos_files_tegels import TegelTekenaar, Voorbeelden
 from bugos_kiezer_onderdelen import (  # noqa: F401  (ook hier te halen: apps en de portal gebruiken bugos_kiezer)
     GLOB, MIME, Filter, Keuze, Keuzelijst, KiesSorteerder, Opdracht, RijTekenaar, Uitkomst, begin_map, ezelsbrug,
-    filters_uit_qt, krimp, laatste_map, lees_config, met_extensie, mime_past, naam_fout, naar_uri, onthoud_map, past,
-    standaard_knop, standaard_titel, vrije_naam_bij, weergave, zet_weergave,
+    filters_uit_qt, has_ending, krimp, laatste_map, lees_config, met_extensie, mime_past, naam_fout, naar_uri,
+    onthoud_map, past, standaard_knop, standaard_titel, vrije_naam_bij, weergave, zet_weergave,
 )
 from bugos_settings_onderdelen import Doorloop
 from PySide6.QtCore import QDir, QEvent, QItemSelectionModel, QProcess, QSize, Qt, QTimer, QUrl, Signal
@@ -795,14 +795,16 @@ class KiesVenster(QDialog):
         self.sorteer.zet_filter(self.huidig_filter())
 
     def filter_gekozen(self) -> None:
-        """Andere soort gekozen: de tegels volgen, en bij opslaan krijgt de naam de nieuwe extensie (zoals Windows)."""
+        """Andere soort gekozen: de tegels volgen, en bij opslaan krijgt de naam de nieuwe extensie (zoals Windows).
+        ('All files' has none to give: the name stays, B442.)"""
         f = self.huidig_filter()
         self.sorteer.zet_filter(f)
         self.ververs_leeg()
         if self.o.soort == "bewaar" and self.o.extensie and self.naam.text().strip():
             oud = Path(self.naam.text().strip())
-            if oud.suffix:
-                self.naam.setText(met_extensie(oud.with_suffix(""), f).name)
+            nieuw = met_extensie(oud.with_suffix(""), f) if has_ending(oud.name) and oud.suffix else oud
+            if nieuw.suffix:
+                self.naam.setText(nieuw.name)
 
     def keuze_waarden(self) -> list[tuple[str, str]]:
         """De extra keuzes zoals de portal ze terugwil: (id, 'true'/'false') of (id, de gekozen optie)."""
@@ -909,7 +911,7 @@ class KiesVenster(QDialog):
         pad = self._pad_van(tekst)
         if not os.path.lexists(pad):
             pad = self._pad_van(tekst.strip('"'))
-        if self.o.extensie:
+        if self.o.extensie and not (self.o.keep_ending and has_ending(pad.name)):
             pad = met_extensie(pad, self.huidig_filter())
         if pad.name.strip(".") == "":
             self.melding.toon(t("Een naam mag geen / bevatten en niet alleen uit punten bestaan.",
@@ -1132,15 +1134,16 @@ def kies_bestanden(ouder: QWidget | None, titel: str, map_: str | Path | None = 
 
 
 def bewaar_als(ouder: QWidget | None, titel: str, map_: str | Path | None = None, filters="", *, naam: str = "",
-               sleutel: str = "", knop: str = "", extensie: bool = True) -> str:
+               sleutel: str = "", knop: str = "", extensie: bool = True, keep_ending: bool = False) -> str:
     """Waar opslaan? Geeft het pad, of '' bij Annuleren.
 
     map_ mag (zoals bij Qt) ook het hele pad met de voorgestelde naam zijn ('…/Schermafbeelding.png'); of geef de
     naam apart met naam=. Bestaat het bestand al, dan vraagt het venster zelf 'Vervangen?'. extensie: typ je
-    'Verslag' met het filter 'PNG (*.png)', dan wordt het 'Verslag.png' (False: de naam blijft precies zo)."""
+    'Verslag' met het filter 'PNG (*.png)', dan wordt het 'Verslag.png' (False: de naam blijft precies zo).
+    keep_ending: a name that has an ending keeps it, also one of another kind ('todo.py' with 'Text files (*.txt)')."""
     map_pad, voorstel = _map_en_naam(map_, naam)
     uit = _vraag(ouder, Opdracht("bewaar", titel, map_pad, naam=voorstel, filters=_filters(filters), sleutel=sleutel,
-                                 knop=knop, extensie=extensie))
+                                 knop=knop, extensie=extensie, keep_ending=keep_ending))
     return str(uit.paden[0]) if uit and uit.paden else ""
 
 

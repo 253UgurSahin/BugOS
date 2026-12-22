@@ -79,6 +79,7 @@ class Opdracht:
     sleutel: str = ""              # voor 'de laatste map': welke app, en (BugOS-apps) waarvoor ('bugos-knip/Opslaan als')
     modaal: bool = True            # portal: de app wacht op dit venster (dan blijft het boven, zie de portal)
     extensie: bool = True          # opslaan: de extensie van het filter erachter als die ontbreekt (BugOS-apps)
+    keep_ending: bool = False      # opslaan: only behind a name without any ending ('todo.py' stays todo.py)
     app_naam: str = ""             # portal: welke app het vraagt ('Firefox'), voor de regel bovenin
     naam_van_app: bool = False     # portal: naam came from the app; taken literally in the folder shown (no ~)
 
@@ -165,6 +166,11 @@ def ezelsbrug(tekst: str) -> str:
 def naar_uri(pad: Path) -> str:
     """file:///pad, met %20 en dergelijke. De portal wil altijd 'file://' (en niets anders)."""
     return QUrl.fromLocalFile(str(pad)).toString(QUrl.ComponentFormattingOption.FullyEncoded)
+
+
+def has_ending(name: str) -> bool:
+    """'todo.py' and '.gitignore' do; 'Version 1.2' and 'Notes 22.12.2026' do not (a number is not an ending)."""
+    return re.search(r"\.(?=[^.]*[A-Za-z])[A-Za-z0-9_+-]+$", name) is not None
 
 
 def met_extensie(pad: Path, f: Filter | None) -> Path:

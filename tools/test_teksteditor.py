@@ -569,6 +569,45 @@ klopt(s1.opslaan(_tc) and (_team / "c.txt").read_text() == "van een ander\n"
       f"Save as… keeps both versions ({_asked})")
 bugos_kiezer.bewaar_als = _real_chooser
 _reply[0] = QDialog.DialogCode.Rejected
+
+# B442: Save as, with the real file chooser: the name you see (or type) is the name of the file.
+_copies = _team / "copies"
+_copies.mkdir()
+
+
+def _save_as(source: str, typed: str = "") -> str:
+    """Save as for that file (or a new text), with that name typed: what the file is called."""
+    tab = s1.open_bestand(_team / source) if source else s1.nieuw()
+    if not source:
+        tab.insertPlainText("tekst")
+
+    def press_save() -> None:
+        chooser = ed.QApplication.activeModalWidget()
+        if chooser is None or not hasattr(chooser, "naam"):
+            QTimer.singleShot(30, press_save)
+            return
+        chooser.ga_naar(_copies)
+        if typed:
+            chooser.naam.setText(typed)
+        chooser.ja.click()
+
+    QTimer.singleShot(0, press_save)
+    s1.opslaan_als(tab)
+    name = tab.pad.name if tab.pad else ""
+    tab.document().setModified(False)
+    s1.sluit_blad(tab)
+    return name
+
+
+for _name in ("notes.md", "script.py", "Makefile", "plain.txt"):
+    (_team / _name).write_text("tekst\n")
+_saved = [_save_as(x) for x in ("notes.md", "script.py", "Makefile", "plain.txt")]
+klopt(_saved == ["notes.md", "script.py", "Makefile", "plain.txt"], f"Save as keeps the name it proposes ({_saved})")
+_saved = [_save_as("", x) for x in ("todo.py", ".gitignore", "todo", "Version 1.2")]
+klopt(_saved == ["todo.py", ".gitignore", "todo.txt", "Version 1.2.txt"],
+      f"a new text: .txt only behind a name without an ending ({_saved})")
+_saved = [_save_as("Makefile", "Makefile.old"), _save_as("Makefile", "rules"), _save_as("plain.txt", "second")]
+klopt(_saved == ["Makefile.old", "rules", "second.txt"], f"another name: only a text file (.txt) gets .txt ({_saved})")
 _asked.clear()
 _td = s1.open_bestand(_team / "d.txt")
 _mine(_td)

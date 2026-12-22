@@ -516,6 +516,37 @@ klopt(gezien.get("eerste") == (1, True, "a") and len(gevraagd) == 2 and uit == s
       f"bewaar_als: een bestaand bestand: eerst 'Vervangen?' (nee: open, de naam gekozen), dan ja ({gezien.get('eerste')})")
 bk.vraag_ja = echte_vraag_ja
 
+# B442: the ending in the name you type. An app can ask to keep it ('todo.py' with Text files stays todo.py), and choosing
+# 'All files' does not take it off.
+_names = ("todo.py", "notes.md", ".gitignore", "a.tar.gz", "x.7z", "Makefile", "Version 1.2", "Notes 22.12.2026",
+          "Mr. Smith", "end.")
+_with = [n for n in _names if bk.has_ending(n)]
+klopt(_with == ["todo.py", "notes.md", ".gitignore", "a.tar.gz", "x.7z"], f"what an ending is: not just numbers ({_with})")
+
+
+def types(v) -> None:
+    gezien["types"] = []
+    for start in ("todo.py", "Version 1.2", "Makefile"):
+        v.soort.setCurrentIndex(0)
+        v.naam.setText(start)
+        v.soort.setCurrentIndex(1)
+        gezien["types"].append(v.naam.text())
+    v.naam.setText("todo.py")
+    v.soort.setCurrentIndex(0)
+    gezien["types"].append(v.naam.text())
+    v.naam.setText(gezien["typed"])
+    v.ja.click()
+
+
+_saved = []
+for gezien["typed"], _option in (("todo.py", True), ("todo", True), ("Version 1.2", True), ("todo.py", False)):
+    tijdens(types)
+    _saved.append(Path(bk.bewaar_als(None, "Opslaan als", str(DOCS), "Tekst (*.txt);;Alles (*)", keep_ending=_option)).name)
+klopt(gezien["types"] == ["todo.py", "Version 1.2", "Makefile", "todo.txt"],
+      f"All files leaves the name as it is, Text files gives it .txt ({gezien['types']})")
+klopt(_saved == ["todo.py", "todo.txt", "Version 1.2.txt", "todo.py.txt"],
+      f"bewaar_als: keep_ending: only a name without an ending gets the one of the filter ({_saved})")
+
 
 def plek_bij_opslaan(v) -> None:
     v.naam.clear()
