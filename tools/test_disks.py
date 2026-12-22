@@ -816,6 +816,43 @@ def _uit_disks() -> None:
 _u = {plek: haal_eruit(venster, _uit_disks, plek) for plek in (None, "/mnt/start")}
 klopt(_u[None][:2] == (True, False) and _u["/mnt/start"][:2] == (False, True),
       f"B095: Disks: a card that cannot be switched off can go out once it is closed, not before ({_u})")
+# B096: an external drive that BugOS opens when it starts (/etc/fstab, or its lock in /etc/crypttab). Erased, the computer
+# would wait for it and then stop starting up. Format and Delete said no, 'Erase the whole drive' just did it.
+_echt_fstab = (ETC / "fstab").read_text()
+
+
+def met_backup(locked: bool = False) -> list:
+    return eigenaar(extra=[schijf("sdg", [
+        deel("sdg1", "crypto_LUKS" if locked else "ext4", None, 10**12, label="Backup", start=MiB // S, uuid="uuid-backup")],
+        10**12, tran="usb", los=True, rm=False, model="Elements")])
+
+
+def zet_backup_in(waar: str) -> None:
+    """Put the backup drive in /etc/fstab or /etc/crypttab; "" takes it out of both."""
+    schrijf(ETC / "fstab", _echt_fstab + ("UUID=uuid-backup /var/mnt/backup ext4 defaults 0 2\n" if waar == "fstab" else ""))
+    schrijf(ETC / "crypttab", "backup UUID=uuid-backup none\n" if waar == "crypttab" else "")
+
+
+def wis_backup(venster_, doe) -> dict:
+    """Erase the backup drive, while it is in fstab, in crypttab or in neither: {where: (questions, formats, message)}."""
+    uit = {}
+    for waar in ("fstab", "crypttab", ""):
+        zet_backup_in(waar)
+        zet_lsblk(met_backup(waar == "crypttab"))
+        (venster_.vul if venster_ is venster else venster_.vul_zijbalk)()
+        LOG.write_text("")
+        _gevraagd.clear()
+        doe()
+        wacht_tot(lambda: not venster_.bezig, 10)
+        uit[waar] = (len(_gevraagd), sum("Block.Format" in r for r in LOG.read_text().splitlines()),
+                     venster_.melding.tekst.text())
+    zet_backup_in("")
+    return uit
+
+
+_u = wis_backup(venster, lambda: venster.wis_station(next(s for s in venster.lijst if s.pad == "/dev/sdg")))
+klopt(all(_u[w][:2] == (0, 0) and "(/etc/fstab)" in _u[w][2] for w in ("fstab", "crypttab")) and _u[""][0] == 1
+      and _u[""][1] > 0, f"B096: Disks does not erase an external drive that BugOS opens when it starts ({_u})")
 dv.EIGEN_HULP, dv.vraag_ja, dv.vraag_tekst = _echt_hulp, _echt_ja, _echt_tekst
 (BIN / "pkexec").unlink()
 zet_lsblk(eigenaar())
@@ -836,6 +873,20 @@ _u = {plek: haal_eruit(files, lambda: files.uitwerpen("/dev/mmcblk1"), plek) for
 klopt(_u[None][:2] == (True, False) and _u["/mnt/start"][:2] == (False, True),
       f"B095: Files: the same card, the same answer ({_u})")
 schrijf(BIN / "udisksctl", _echt_udisksctl)
+_menus: list[bool] = []
+
+
+def _wis_in_files() -> None:
+    x = next(x for x in files.lijst_schijven if x.station == "/dev/sdg")
+    _menus.append("Erase (delete everything)…" in teksten(files.schijf_menu(x)))
+    files.leegmaak_schijf(x)
+
+
+files.vraag_ja = _vraag(True)
+_u = wis_backup(files, _wis_in_files)
+klopt(all(_u[w][:2] == (0, 0) and "BugOS uses this drive itself" in _u[w][2] for w in ("fstab", "crypttab"))
+      and _u[""][0] == 1 and _u[""][1] > 0 and _menus == [False, False, True],
+      f"B096: Files does not either, and does not offer it ({_u}, {_menus})")
 NA_DICHT.write_text(json.dumps({"blockdevices": eigenaar(oud_open=None)}))
 zet_lsblk(eigenaar())
 files.vul_zijbalk()

@@ -362,13 +362,15 @@ def deel_bezwaar(st: dict, a: dict, na_dicht: bool = False) -> str:
 
 def wis_station_bezwaar(st: dict, na_dicht: bool = False) -> tuple[str, bool]:
     """Why this whole drive may not be erased: (reason, old_system). A USB stick or external drive: only when the
-    system does not use it. Inside the computer: the rules of Files (a data drive), or the old-system rules when the
+    system does not use it and does not open it by itself. Inside the computer: the rules of Files (a data drive), or the old-system rules when the
     drive has an old Linux/BugOS on it (then old_system is True and the question says so)."""
     reden = station_bezwaar(st)
     if reden:
         return reden, False
     if _los(st):
-        return "", False
+        # A backup drive that BugOS opens when it starts: without it, the computer can stop starting up.
+        named = any(fstab_noemt(a, fstab_sleutels()) for a in _alle(st))
+        return "staat in /etc/fstab of /etc/crypttab" if named else "", False
     if not (st.get("children") or st.get("fstype")):
         return "", False   # an empty drive: nothing to lose (this is 'Set up')
     gewoon = _bezwaar(st, na_dicht=na_dicht)

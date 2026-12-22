@@ -307,6 +307,9 @@ class Schijven:
             return
         if self._bezig_met(x) or not self._still_there(x, erase=True):
             return   # dit stuk of de stick is al bezig (zie _bezig_met)
+        if los_in_gebruik(x):
+            self.melding.toon(bezwaar_uitleg("in gebruik door het systeem"), "fout")
+            return
         if not self.vraag_ja(t("Alles wissen?", "Erase everything?"),
                              t(f"Alles op '{x.naam}' wordt gewist. Dit kan niet ongedaan worden.\n\n"
                                "Daarna is hij leeg en werkt hij op elke computer (ook Windows en Mac).",
@@ -1012,5 +1015,10 @@ def kan_eigen_maken(x: Schijf, wortel: str = "") -> bool:
 
 def los_in_gebruik(x: Schijf) -> bool:
     """Gebruikt het systeem deze stick of externe schijf zelf (BugOS draait ervan, of hij hangt ergens via
-    /etc/fstab)? Dan geen 'Leegmaken'. Dezelfde blik in /proc en /sys als bij een interne schijf."""
-    return bool(x.station) and os.path.basename(x.station) in stations_in_gebruik()
+    /etc/fstab)? Dan geen 'Leegmaken'. Dezelfde blik in /proc en /sys als bij een interne schijf. Also when BugOS opens it
+    at start-up (/etc/fstab, /etc/crypttab) and it is closed now."""
+    if not x.station:
+        return False
+    st, keys = _station_lsblk(x.station), fstab_sleutels()
+    return os.path.basename(x.station) in stations_in_gebruik() or (
+        st is not None and any(fstab_noemt(a, keys) for a in _alle(st)))
