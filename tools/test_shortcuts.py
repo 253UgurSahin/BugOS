@@ -323,6 +323,24 @@ ok(dialog.key == CTRL | ALT | K["T"] and dialog.toetsen.text() == "Ctrl+Alt+T" a
    f"recording: Ctrl+Alt+T ({dialog.toetsen.text()!r})")
 QTest.keyClick(dialog, Qt.Key.Key_Tab, Qt.KeyboardModifier.AltModifier)
 ok(dialog.key == ALT | K["Tab"], "recording: Alt+Tab is a key, not a focus move")
+# KWin reports a key in one way only; saved in another way it is a shortcut that never works (B401, seen on KWin 6.8.4).
+# Shift is used up when it makes another symbol, but counts with a letter or a key with a name. PrtSc has two names. The keys
+# of the numeric keypad are keys of their own.
+Mod = Qt.KeyboardModifier
+KEYPAD = Mod.KeypadModifier.value
+for what, key, mods, wanted, shown in (
+        ("Win+Shift+1", Qt.Key.Key_Exclam, Mod.MetaModifier | Mod.ShiftModifier, META | 0x21, "Win+!"),
+        ("Ctrl+Shift+/", Qt.Key.Key_Question, Mod.ControlModifier | Mod.ShiftModifier, CTRL | 0x3F, "Ctrl+?"),
+        # Shift + 6 waits for a letter on a US international keyboard, the usual one in the Netherlands.
+        ("Win+Shift+^", Qt.Key.Key_Dead_Circumflex, Mod.MetaModifier | Mod.ShiftModifier, META | 0x01001252, None),
+        ("Win+Shift+E", Qt.Key.Key_E, Mod.MetaModifier | Mod.ShiftModifier, META | SHIFT | K["E"], "Win+Shift+E"),
+        ("Win+Shift+Up", Qt.Key.Key_Up, Mod.MetaModifier | Mod.ShiftModifier, META | SHIFT | K["Up"], "Win+Shift+Up"),
+        ("Ctrl+Shift+Space", Qt.Key.Key_Space, Mod.ControlModifier | Mod.ShiftModifier, CTRL | SHIFT | 0x20, "Ctrl+Shift+Space"),
+        ("Alt+PrtSc", Qt.Key.Key_SysReq, Mod.AltModifier, ALT | 0x01000009, "Alt+Print"),
+        ("Win+1 on the keypad", Qt.Key.Key_1, Mod.MetaModifier | Mod.KeypadModifier, META | KEYPAD | 0x31, "Win+Num+1")):
+    QTest.keyClick(dialog, key, mods)
+    ok(dialog.key == wanted and shown in (dialog.toetsen.text(), None),
+       f"recording: {what} as KWin reports it ({dialog.key:#x}, wanted {wanted:#x}; {dialog.toetsen.text()!r})")
 QTest.keyPress(dialog, Qt.Key.Key_Meta, Qt.KeyboardModifier.MetaModifier)
 QTest.keyRelease(dialog, Qt.Key.Key_Meta)
 ok(dialog.key == K["Meta"] and dialog.toetsen.text() == "Win", "recording: the Windows key alone, when it is let go")

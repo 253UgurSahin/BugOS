@@ -20,8 +20,22 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
 MODIFIERS = (Qt.Key.Key_Control, Qt.Key.Key_Shift, Qt.Key.Key_Alt, Qt.Key.Key_Meta, Qt.Key.Key_AltGr,
              Qt.Key.Key_Super_L, Qt.Key.Key_Super_R, Qt.Key.Key_Hyper_L, Qt.Key.Key_Hyper_R)
 MODIFIER_MASK = (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
-                 | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier)
+                 | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier
+                 | Qt.KeyboardModifier.KeypadModifier)   # for KWin the numeric keypad has keys of its own
 SEARCH_LIMIT = 60   # results shown at once while searching
+
+
+def as_kwin_reports(key: Qt.Key, mods: Qt.KeyboardModifier) -> int:
+    """These keys in the one form that KWin uses for them, with the rules of KDE's own recorder. In any other form it would
+    be a shortcut that never works (B401)."""
+    if key == Qt.Key.Key_Backtab:
+        key, mods = Qt.Key.Key_Tab, mods | Qt.KeyboardModifier.ShiftModifier
+    elif key == Qt.Key.Key_SysReq:   # PrtSc together with Alt
+        key = Qt.Key.Key_Print
+    symbol = key < 0x01000000 and key != Qt.Key.Key_Space and not chr(key).isalpha()
+    if symbol or Qt.Key.Key_Dead_Grave <= key <= Qt.Key.Key_Dead_Longsolidusoverlay:
+        mods &= ~Qt.KeyboardModifier.ShiftModifier   # already used: Shift + 1 is '!', and an accent key is another accent
+    return int(mods.value) | int(key)
 
 
 def key_text(key: int) -> str:
@@ -102,11 +116,8 @@ class KeyCaptureDialog(QDialog):
             deel = key_text(int(mods.value)) if hasattr(mods, "value") else ""
             self.toetsen.setText((deel + "+…") if deel else t("Druk op de nieuwe toetsen…", "Press the new keys…"))
             return
-        if key == Qt.Key.Key_Backtab:
-            key = Qt.Key.Key_Tab
-            mods |= Qt.KeyboardModifier.ShiftModifier
         self._alleen_meta = False
-        self.zet(int(mods.value) | int(key))
+        self.zet(as_kwin_reports(key, mods))
 
     def keyReleaseEvent(self, e) -> None:  # noqa: N802
         if self._alleen_meta and Qt.Key(e.key()) in (Qt.Key.Key_Meta, Qt.Key.Key_Super_L, Qt.Key.Key_Super_R):
