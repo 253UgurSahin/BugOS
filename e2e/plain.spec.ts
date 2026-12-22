@@ -1,0 +1,47 @@
+// F01-W: where two visitors of 75 got stuck on the website (the plain walk of December 2026, B644 to B653). They had only
+// pictures of the page and three questions: what is this, can my computer do it, and what do I do now?
+// Case IDs come from forge-work/test-plan.md. Every case runs on the English and on the Dutch page.
+import { test, expect, type Page } from '@playwright/test';
+
+const BASE_URL = process.env.FORGE_BASE_URL || 'http://localhost:8080';
+test.use({ baseURL: BASE_URL, contextOptions: { reducedMotion: 'reduce' } });
+
+const PAGES = [
+  {
+    lang: 'en', path: '/',
+    example: /example/i, buttons: /^(Back|Next)$/, install: /Install BugOS/, removes: /removes Windows/,
+    undo: /Undo everything/, undoOnly: /does not bring Windows back/, wayBack: /^Can I go back to Windows/, files: /^What happens to my photos/,
+    beta: /still in development/, onlyOne: /Only have this one\?.*USB stick/, intro: /in place of Windows, or next to it/,
+    startHere: 'Start here', byHand: /without BugOS Switch/, print: /print window/i, welcome: /BugOS Welcome, step/,
+    oldWords: [/Passwords never do\b/, /from your old computer/, /last night/],
+  },
+  {
+    lang: 'nl', path: '/nl.html',
+    example: /voorbeeld/i, buttons: /^(Terug|Volgende)$/, install: /BugOS installeren/, removes: /verwijdert Windows/,
+    undo: /Alles terugdraaien/, undoOnly: /haalt Windows niet terug/, wayBack: /^Kan ik later terug naar Windows/, files: /^Wat gebeurt er met mijn foto/,
+    beta: /nog in ontwikkeling/, onlyOne: /Heb je alleen deze\?.*USB-stick/, intro: /in plaats van Windows, of ernaast/,
+    startHere: 'Begin hier', byHand: /zonder BugOS Switch/, print: /afdrukvenster/i, welcome: /BugOS Welkom, stap/,
+    oldWords: [/van je oude computer/, /annacht/],
+  },
+];
+
+const top = async (page: Page, locator: ReturnType<Page['locator']>) => {
+  const box = await locator.boundingBox();
+  expect(box).not.toBeNull();
+  return box! as { x: number; y: number; width: number; height: number };
+};
+
+for (const p of PAGES) {
+  test(`F01-W1 the window of BugOS Switch says that it is an example, and has no buttons (${p.lang})`, async ({ page }) => {
+    await page.goto(p.path);
+    const figure = page.locator('#overstappen').getByRole('figure');
+    await expect(figure).toHaveCount(1);
+    const caption = figure.locator('figcaption');
+    await expect(caption).toBeVisible();
+    await expect(caption).toHaveText(p.example);
+    // First the word "example", then the window with the green ticks.
+    const [words, picture] = [await top(page, caption), await top(page, figure.getByRole('img').first())];
+    expect(words.y + words.height).toBeLessThanOrEqual(picture.y);
+    await expect(figure.getByText(p.buttons)).toHaveCount(0);
+  });
+}

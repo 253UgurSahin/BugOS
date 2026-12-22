@@ -109,7 +109,7 @@ TALEN = [
 ZELFDE = {
     "BugOS", "GitHub", "Fedora", "KDE Plasma", "Universal Blue", "64-bit", "UEFI", "Download", "08:30",
     "10:15", "11:30", "13:00", "16:30", "21:00", "€0", "0", "1", "2", "3", "4", "4 GB", "8 GB", "16 GB",
-    "40 GB", "Minimum", "Intel, AMD or Nvidia", "Nvidia GTX 16 or RTX", "Back", "Next", "BugOS Switch",
+    "40 GB", "Minimum", "Intel, AMD or Nvidia", "Nvidia GTX 16 or RTX", "BugOS Switch",
     "BugOS Store", "Steam", "EN", "NL", "English", "Nederlands", ".", "“", "”", "$", "#", "!",
     "BugOS for Nvidia", "Download (.iso)", "BugOS Switch (.zip)", "distrobox enter dev", "code BugOS",
     "git clone https://github.com/253UgurSahin/BugOS", "0 trackers", "Apps", "Terminal", "Menu", "Download BugOS (.iso)", "Download BugOS Switch",

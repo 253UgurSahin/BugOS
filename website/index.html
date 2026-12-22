@@ -257,6 +257,7 @@ code { font-family: var(--f-code); font-size: .9em; }
 @media (max-width: 560px) { .regels { grid-template-columns: 1fr; } }
 .venster { border-radius: var(--r-groot); overflow: hidden; border: 1px solid var(--lijn); box-shadow: var(--schaduw-groot); background: var(--vlak); }
 .foto-groot { margin: clamp(56px, 7vw, 96px) 0 0; }
+.voorbeeld { margin: 0 0 16px; font-size: 16.5px; line-height: 1.5; color: var(--tekst2); text-align: center; text-wrap: balance; }
 .onderschrift { margin-top: 18px; font-size: 15.5px; color: var(--tekst3); text-align: center; }
 
 /* een dag in huis: tekst scrolt, het scherm blijft staan */
@@ -379,7 +380,8 @@ code { font-family: var(--f-code); font-size: .9em; }
 .stappen p { color: var(--tekst2); font-size: 16.5px; }
 @media (max-width: 1100px) { .stappen { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .stappen { grid-template-columns: 1fr; } }
-.win-venster { margin: clamp(56px, 7vw, 88px) auto 0; max-width: 940px; border-radius: 12px; overflow: hidden; background: #FFFFFF; border: 1px solid var(--lijn); box-shadow: var(--schaduw-groot); }
+.win-figuur { margin: clamp(56px, 7vw, 88px) auto 0; max-width: 940px; }
+.win-venster { border-radius: 12px; overflow: hidden; background: #FFFFFF; border: 1px solid var(--lijn); box-shadow: var(--schaduw-groot); }
 .win-balk { display: flex; align-items: center; gap: 10px; height: 36px; padding-left: 14px; background: #F3F3F3; color: #1F1F1F; font: 400 13px/1 "Segoe UI", system-ui, sans-serif; border-bottom: 1px solid #E5E5E5; }
 .win-balk svg.m { width: 16px; height: 16px; }
 .win-knoppen { margin-left: auto; display: flex; height: 100%; }
@@ -401,7 +403,7 @@ code { font-family: var(--f-code); font-size: .9em; }
 .sw-stappen .nu { color: #FFFFFF; font-weight: 600; background: rgba(255,255,255,.1); }
 .sw-stappen .nu::before { border: 0; background: radial-gradient(circle, #E52F3E 0 4px, #fff 4.5px); }
 .sw-noot { margin-top: auto; font-size: 12.5px; line-height: 1.45; color: #A6ABB6; padding: 0 8px; }
-.sw-main { display: grid; grid-template-rows: 1fr auto; min-width: 0; }
+.sw-main { min-width: 0; }
 .sw-inhoud { padding: 34px clamp(22px, 4vw, 44px) 20px; }
 .sw-stap { font: 600 12.5px/1 "Segoe UI", var(--f-tekst); letter-spacing: .06em; color: #C1222F; }
 .sw h3 { margin-top: 12px; font: 600 clamp(22px, 2.4vw, 28px)/1.2 "Segoe UI", var(--f-tekst); letter-spacing: -0.01em; color: #16171C; }
@@ -412,9 +414,6 @@ code { font-family: var(--f-code); font-size: .9em; }
 .sw-lijst svg { width: 20px; height: 20px; }
 .sw-lijst b { display: block; font-size: 16px; font-weight: 600; color: #16171C; }
 .sw-lijst small { display: block; margin-top: 2px; font-size: 14px; line-height: 1.45; color: #4B505B; }
-.sw-voet { display: flex; justify-content: space-between; gap: 12px; padding: 16px clamp(22px, 4vw, 44px); border-top: 1px solid #ECE9E9; }
-.sw-voet span { display: inline-grid; place-items: center; min-width: 128px; height: 42px; padding: 0 18px; border-radius: 8px; background: #F1EFEF; font: 600 15px/1 "Segoe UI", var(--f-tekst); color: #16171C; }
-.sw-voet span:last-child { background: #DE2F3E; color: #fff; }
 @media (max-width: 680px) { .sw { grid-template-columns: 1fr; min-height: 0; } .sw-zij { display: none; } }
 .terugzetten { margin-top: 28px; text-align: center; color: var(--tekst2); font-size: 16.5px; }
 
@@ -1189,8 +1188,10 @@ html[data-motion="paused"] [data-depth=""]:hover {
       <a class="knop knop-rood" href="https://github.com/253UgurSahin/BugOS/releases/latest/download/BugOS-Switch.zip">Download BugOS Switch</a>
       <span>Free, for Windows 10 and 11. Unzip it and double-click "BugOS Switch".</span>
     </div>
-    <figure class="win-venster rv" style="margin-bottom:0">
-      <div class="win-balk" aria-hidden="true"><svg class="m" viewBox="0 0 256 256" aria-hidden="true"><defs>
+    <figure class="win-figuur rv">
+      <figcaption class="voorbeeld">This is an example. BugOS Switch checks your own computer when you open it there.</figcaption>
+      <div class="win-venster">
+        <div class="win-balk" aria-hidden="true"><svg class="m" viewBox="0 0 256 256" aria-hidden="true"><defs>
 <linearGradient id="winmerk-l" x1="0" y1="0" x2="0.7" y2="1"><stop offset="0" stop-color="#FF5C50"/><stop offset="1" stop-color="#E52F3E"/></linearGradient>
 <linearGradient id="winmerk-r" x1="0.3" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EE3F49"/><stop offset="1" stop-color="#C41D3A"/></linearGradient>
 <mask id="winmerk-kop" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#fff"/><circle cx="128" cy="146" r="100" fill="#000"/></mask>
@@ -1204,25 +1205,25 @@ html[data-motion="paused"] [data-depth=""]:hover {
 <circle cx="128" cy="146" r="94" fill="url(#winmerk-r)" clip-path="url(#winmerk-rechts)"/>
 <g fill="#16171C"><circle cx="90" cy="120" r="18"/><circle cx="166" cy="120" r="18"/><circle cx="88" cy="186" r="14"/><circle cx="168" cy="186" r="14"/></g>
 </g></svg>BugOS Switch<div class="win-knoppen"><span><svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor"/></svg></span><span><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="currentColor"/></svg></span><span><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0 0 10" stroke="currentColor"/></svg></span></div></div>
-      <div class="sw" role="img" aria-label="BugOS Switch on Windows, step 1 of 4: Can my computer run BugOS? Green check marks next to 64-bit, memory, UEFI and space on C:, and a tip to choose the Nvidia version.">
-        <div class="sw-zij" aria-hidden="true">
-          <div class="sw-merk"><img src="assets/bugos-mark-dark.svg" alt="" width="26" height="26">BugOS</div>
-          <ol class="sw-stappen"><li class="klaar">Welcome</li><li class="nu">Check</li><li>Choose what to take</li><li>Make USB stick</li><li>Take your files</li><li>How to install</li></ol>
-          <p class="sw-noot">Version 2026.11.27-1</p>
-        </div>
-        <div class="sw-main" aria-hidden="true">
-          <div class="sw-inhoud">
-            <div class="sw-stap">STEP 1 OF 4</div>
-            <h3>Can my computer run BugOS?</h3>
-            <ul class="sw-lijst">
-              <li><span class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12.5 4 4 8-9"/></svg></span><div><b>64-bit</b><small>Your computer is 64-bit. Good.</small></div></li>
-              <li><span class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12.5 4 4 8-9"/></svg></span><div><b>Memory</b><small>16 GB. Plenty.</small></div></li>
-              <li><span class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12.5 4 4 8-9"/></svg></span><div><b>UEFI</b><small>Your computer boots the modern way (UEFI). Good.</small></div></li>
-              <li><span class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12.5 4 4 8-9"/></svg></span><div><b>Space on C:</b><small>212 GB free. Enough to put BugOS next to Windows.</small></div></li>
-              <li><span class="let">!</span><div><b>Graphics</b><small>Nvidia found (GeForce RTX 3060). BugOS Switch downloads the version for Nvidia for you.</small></div></li>
-            </ul>
+        <div class="sw" role="img" aria-label="BugOS Switch on Windows, step 1 of 4: Can my computer run BugOS? Green check marks next to 64-bit, memory, UEFI and space on C:, and a tip to choose the Nvidia version.">
+          <div class="sw-zij" aria-hidden="true">
+            <div class="sw-merk"><img src="assets/bugos-mark-dark.svg" alt="" width="26" height="26">BugOS</div>
+            <ol class="sw-stappen"><li class="klaar">Welcome</li><li class="nu">Check</li><li>Choose what to take</li><li>Make USB stick</li><li>Take your files</li><li>How to install</li></ol>
+            <p class="sw-noot">Version 2026.11.27-1</p>
           </div>
-          <div class="sw-voet"><span>Back</span><span>Next</span></div>
+          <div class="sw-main" aria-hidden="true">
+            <div class="sw-inhoud">
+              <div class="sw-stap">STEP 1 OF 4</div>
+              <h3>Can my computer run BugOS?</h3>
+              <ul class="sw-lijst">
+                <li><span class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12.5 4 4 8-9"/></svg></span><div><b>64-bit</b><small>Your computer is 64-bit. Good.</small></div></li>
+                <li><span class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12.5 4 4 8-9"/></svg></span><div><b>Memory</b><small>16 GB. Plenty.</small></div></li>
+                <li><span class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12.5 4 4 8-9"/></svg></span><div><b>UEFI</b><small>Your computer boots the modern way (UEFI). Good.</small></div></li>
+                <li><span class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12.5 4 4 8-9"/></svg></span><div><b>Space on C:</b><small>212 GB free. Enough to put BugOS next to Windows.</small></div></li>
+                <li><span class="let">!</span><div><b>Graphics</b><small>Nvidia found (GeForce RTX 3060). BugOS Switch downloads the version for Nvidia for you.</small></div></li>
+              </ul>
+            </div>
+          </div>
         </div>
       </div>
     </figure>

@@ -562,10 +562,6 @@
    "<b>Videokaart</b><small>Nvidia gevonden (GeForce RTX 3060). BugOS Switch downloadt straks de versie voor Nvidia.</small>"
   ],
   [
-   "<span>Back</span><span>Next</span>",
-   "<span>Terug</span><span>Volgende</span>"
-  ],
-  [
    "In BugOS, \"Bring everything from your old PC\" puts it all back with one button. Changed your mind? \"Undo everything\" puts it back the way it was.",
    "In BugOS zet \"Haal alles van je oude pc\" alles met één knop terug. Toch niet? \"Alles terugdraaien\" maakt het weer zoals het was."
   ],
@@ -1200,6 +1196,10 @@
   [
    "Version 2026.11.27-1",
    "Versie 2026.11.27-1"
+  ],
+  [
+   "This is an example. BugOS Switch checks your own computer when you open it there.",
+   "Dit is een voorbeeld. BugOS Switch kijkt naar je eigen computer als je het daar opent."
   ]
  ]
 }
