@@ -252,7 +252,13 @@ nep skopeo 'exit 1'
 # Offline for NetworkManager. Without this the real nmcli answered: in the image build NetworkManager is not running,
 # so it said nothing, and with the build container's default route that counts as online (lib.sh bugos_online).
 nep nmcli 'echo none'
+# Two minutes of waiting for internet: counted, not sat out (this test alone took four and a half minutes, close to the
+# five test_image.sh gives it in the image build).
+nep sleep 'echo "$1" >>"'"$TMP"'/slept"'
+rm -f "$TMP/slept"
 draai bugos-updatecheck
+klopt '[ "$(awk "{ s += \$1 } END { print s + 0 }" "$TMP/slept")" -eq 120 ]' \
+    "U178: just after signing in, the check waits up to two minutes for internet ($(awk '{ s += $1 } END { print s + 0 }' "$TMP/slept") s)"
 klopt '[ "$code" -ne 0 ] && grep -q "^Restart=on-failure" "$ROOT/system_files/usr/lib/systemd/user/bugos-updatecheck.service"' \
     "U178: updatecheck zonder internet: later opnieuw proberen (code $code), niet pas morgen"
 klopt '! grep -qE "^TimeoutStartSec=[0-9]" "$ROOT/system_files/usr/lib/systemd/user/bugos-updatecheck.service"' \
@@ -283,6 +289,7 @@ export BUGOS_PROC_NET="$TMP/net-geen"
 draai bugos-updatecheck
 klopt '[ "$code" -eq 75 ]' "'unknown' without a default route (only the loopback): offline, try again later (code $code)"
 unset BUGOS_PROC_NET
+rm -f "$TMP/bin/sleep"
 nep nmcli 'echo full'
 # U194: Annuleren bij het wachtwoord na 'Nu updaten' is geen 'De update is niet gelukt'.
 nep skopeo 'echo sha256:bb'
