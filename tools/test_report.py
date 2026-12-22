@@ -23,6 +23,7 @@ import importlib.machinery
 import importlib.util
 import io
 import os
+import pwd
 import shutil
 import subprocess
 import sys
@@ -129,7 +130,7 @@ klopt(not _over, f"redaction: user name, full name, computer name, home path, MA
 for _blijft in ("10:00:00", "Qt::AlignLeft", "serial8250", "6.18.44", "wlp4s0", "NVIDIA Corporation AD104 [10de:2782]",
                 "~/Documents/diary.txt"):
     klopt(_blijft in _tekst, f"redaction: ordinary text stays: {_blijft!r}")
-klopt(report.redact("user bo, /home/bo/x", report.Redactor(user="bo", home="/home/bo")) == "user bo, ~/x",
+klopt(report.redact("the bo tree, /home/bo/x", report.Redactor(user="bo", home="/home/bo")) == "the bo tree, ~/x",
       "redaction: a user name of 2 letters stays as a word (too common), its home path still goes")
 # Common variants that slipped through: an address at the end of a sentence, an IPv4-mapped IPv6 address, a network
 # name with an apostrophe, and names in another case (host names are case-insensitive; NetBIOS names are upper case).
@@ -145,6 +146,45 @@ for _in, _uit in (("Failed to connect to 192.168.1.23.", "Failed to connect to <
                   ("version 1.2.3.4.5 and 6.18.44", "version 1.2.3.4.5 and 6.18.44")):
     _echt = report.redact(_in, _R2)
     klopt(_echt == _uit, f"redaction: {_in!r} -> {_uit!r} ({_echt!r})")
+# B285: addresses as PipeWire, BlueZ, 'nmcli -t' and the name of a USB network adapter write them, a USB headset with
+# its serial number, the other people on this computer, and a short name in the places where only a name can be.
+_R3 = report.Redactor("jan", "Jan Smit", ("jan-pc",), "/var/home/jan",
+                      others=(("anna", "Anna de Vries"), ("jansen", ""), ("kees-jan", "Kees")))
+_R4 = report.Redactor("jo", "Jo", ("pc",), "/home/jo")
+for _r, _in, _uit in (
+        (_R3, "0. Audio/Sink    bluez_output.A4_C1_38_12_34_56.1", "0. Audio/Sink    bluez_output.<mac>.1"),
+        (_R3, "bluetoothd[9]: /org/bluez/hci0/dev_A4_C1_38_12_34_56/fd3 failed",
+         "bluetoothd[9]: /org/bluez/hci0/dev_<mac>/fd3 failed"),
+        (_R3, "A4\\:C1\\:38\\:65\\:43\\:21:bt:disconnected", "<mac>:bt:disconnected"),
+        (_R3, "enx00e04c680a1b:ethernet:connected", "enx<mac>:ethernet:connected"),
+        (_R3, "0. Audio/Sink    alsa_output.usb-Focusrite_Scarlett_Solo_USB_Y7ABCD1234-00.HiFi__Line1__sink",
+         "0. Audio/Sink    alsa_output.usb-Focusrite_Scarlett_Solo_USB_<serial>-00.HiFi__Line1__sink"),
+        (_R3, "systemd[1]: run-media-jan-STICK.mount: Failed", "systemd[1]: run-media-<user>-STICK.mount: Failed"),
+        (_R3, "systemd[1]: run-media-kees\\x2djan-STICK.mount: Failed", "systemd[1]: run-media-<user>-STICK.mount: Failed"),
+        (_R3, "sudo[22]:   anna : 1 incorrect password attempt ; PWD=/home/anna ; USER=root",
+         "sudo[22]:   <user> : 1 incorrect password attempt ; PWD=/home/<user> ; USER=root"),
+        (_R3, "sudo[23]:   jansen : 1 incorrect password attempt ; PWD=/var/home/jansen/x ; USER=root",
+         "sudo[23]:   <user> : 1 incorrect password attempt ; PWD=/var/home/<user>/x ; USER=root"),
+        (_R3, "cannot open /var/home/jan/x or /home/gone.old/y.", "cannot open ~/x or /home/<user>/y."),
+        (_R3, "greeting Anna de Vries, kees-jan and jan", "greeting <name>, <user> and <name>"),
+        (_R3, "systemd[1]: user@1000.service: Failed", "systemd[1]: user@1000.service: Failed"),
+        (_R4, "sudo[21]:       jo : 3 incorrect password attempts ; TTY=pts/0 ; PWD=/home/jo ; USER=root",
+         "sudo[21]:       <user> : 3 incorrect password attempts ; TTY=pts/0 ; PWD=~ ; USER=root"),
+        (_R4, "PipeWire 'pipewire-0' [1.6.12, jo@pc, cookie:21]", "PipeWire 'pipewire-0' [1.6.12, <user>@<host>, cookie:21]"),
+        (_R4, "FAILED to authenticate [owned by unix-user:jo]; user=jo; Failed password for jo from <ipv4>",
+         "FAILED to authenticate [owned by unix-user:<user>]; user=<user>; Failed password for <user> from <ipv4>"),
+        (_R4, "a pc with 00:1f.0 and a jo-jo", "a pc with 00:1f.0 and a jo-jo")):
+    _echt = report.redact(_in, _r)
+    klopt(_echt == _uit, f"B285 redaction: {_in!r} -> {_uit!r} ({_echt!r})")
+_pw_uid, _pw_all = pwd.getpwuid, pwd.getpwall
+_people = [pwd.struct_passwd((n, "x", u, u, g, f"/var/home/{n}", "/bin/bash")) for n, u, g in (
+    ("root", 0, "Super User"), ("sddm", 961, "Login"), ("jan", 1000, "Jan Smit"), ("anna", 1001, "Anna de Vries,,,"),
+    ("nobody", 65534, "Kernel Overflow User"))]
+pwd.getpwuid, pwd.getpwall = (lambda _uid: _people[2]), (lambda: _people)
+_ik = report.Redactor.for_this_computer()
+pwd.getpwuid, pwd.getpwall = _pw_uid, _pw_all
+klopt(_ik.user == "jan" and _ik.others == (("anna", "Anna de Vries"),),
+      f"B285: the accounts of the other people on this computer, not of the system ({_ik.others})")
 
 # ================================================================================================ collecting ===
 # Sleep: the state from /sys/power/mem_sleep and the history of the system-sleep hook (bugos_sleep).

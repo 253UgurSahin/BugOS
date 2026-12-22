@@ -4,9 +4,10 @@ Like macOS "Save System Report" and Fedora's `sos report`, but small and as your
 Settings > Updates and system > Troubleshoot > Save report, or `bugos-help --report [PATH]`. BugOS never uploads it.
 
 The archive (bugos-report-YYYYMMDD-HHMM.tar.zst, or .zip when you pick that) holds one text file per subject (FILES).
-Every file goes through redact() before it is packed: your user name, full name and computer name, your home folder,
-MAC, IPv4, IPv6 and e-mail addresses, Wi-Fi network names and serial numbers. README.txt lists what is inside and
-what was removed. A missing program or one that hangs writes "unavailable" into its file; the report still saves.
+Every file goes through redact() before it is packed: the user names and full names of everybody with an account here,
+the computer name, your home folder, MAC, IPv4, IPv6 and e-mail addresses, Wi-Fi network names and serial numbers.
+README.txt lists what is inside and what was removed. A missing program or one that hangs writes "unavailable" into its
+file; the report still saves.
 
 Nothing under your home folder is read (only the archive is written there). The system journal needs the wheel, adm
 or systemd-journal group; without it, journal-system.txt says so, unless the page got it as an administrator through
@@ -56,7 +57,7 @@ FILES = [
     ("network.txt", "nmcli general and device states (no network names or addresses)"),
     ("apps.txt", "Installed Flatpak apps and versions"),
 ]
-REMOVED = ("user name", "full name", "computer name", "home folder path", "MAC addresses", "IPv4 addresses",
+REMOVED = ("user names", "full names", "computer name", "home folder path", "MAC addresses", "IPv4 addresses",
            "IPv6 addresses", "e-mail addresses", "Wi-Fi network names", "serial numbers")
 DMI = ("sys_vendor", "product_name", "product_version", "bios_version", "bios_date")
 DEPLOYMENT_KEYS = ("id", "osname", "version", "timestamp", "booted", "staged", "pinned", "unlocked", "checksum",
@@ -85,10 +86,12 @@ def log(line: str, warning: bool = False) -> None:
 # ---------------------------------------------------------------------------------------------- redaction ---
 
 class Redactor:
-    """What to remove: the words that identify you and this computer, plus the patterns in redact()."""
+    """What to remove: the words that identify you, the other people on this computer and the computer itself, plus the
+    patterns in redact(). others: (user name, full name) of everybody else with an account here."""
 
-    def __init__(self, user: str = "", full_name: str = "", hosts: tuple[str, ...] = (), home: str = ""):
-        self.user, self.full_name, self.home = user, full_name, home
+    def __init__(self, user: str = "", full_name: str = "", hosts: tuple[str, ...] = (), home: str = "",
+                 others: tuple[tuple[str, str], ...] = ()):
+        self.user, self.full_name, self.home, self.others = user, full_name, home, others
         self.hosts = tuple(h for h in hosts if h and h.lower() not in GENERIC_HOSTS)
 
     @classmethod
@@ -106,8 +109,11 @@ class Redactor:
                     hosts.add(line[len(key):].strip().strip('"'))
                 elif not key and line.strip():
                     hosts.add(line.strip())
+        # 1000 to 60513: people, also with a systemd-homed account. Below that the accounts of the system itself.
+        others = tuple((p.pw_name, p.pw_gecos.split(",")[0].strip()) for p in pwd.getpwall()
+                       if 1000 <= p.pw_uid <= 60513 and p.pw_name != user)
         return cls(user, full_name, tuple(sorted(hosts, key=len, reverse=True)),
-                   str(Path(os.environ.get("HOME") or home)))
+                   str(Path(os.environ.get("HOME") or home)), others)
 
 
 def _word(text: str, word: str, replacement: str) -> str:
@@ -143,6 +149,16 @@ _IPV4_END = r"(?![\w]|\.\d)"
 _OCTET = r"(?:25[0-5]|2[0-4]\d|1?\d?\d)"
 # A quoted name: the closing quote is the one not followed by a letter, so "'Bob's iPhone'" is one name.
 _QUOTED = r"(?<!\w)'(?:[^'\n]|'(?=\w))*'(?!\w)"
+_BYTE = "[0-9A-Fa-f]{2}"
+# A MAC address as most programs write it; as PipeWire and BlueZ do ('bluez_output.A4_C1_...', 'dev_A4_C1_...'); as
+# 'nmcli -t' does ('A4\:C1\:...:bt:'); and in the name of a USB network adapter ('enx00e04c680a1b').
+_MACS = (r"(?<![\w:])(?:" + _BYTE + r"[:-]){5}" + _BYTE + r"(?![\w:])",
+         r"(?<![0-9A-Za-z])(?:" + _BYTE + r"_){5}" + _BYTE + r"(?![0-9A-Za-z])",
+         r"(?<![\w:\\])(?:" + _BYTE + r"\\:){5}" + _BYTE + r"(?!\w)",
+         r"(?<=\b(?:enx|wlx))[0-9A-Fa-f]{12}\b")
+# What comes before the name of an account, also a short one that is a word elsewhere ('jo', 'al'): sudo's lines,
+# 'user=jo', '[owned by unix-user:jo]', 'Failed password for jo', 'uid=1000(jo)'.
+_BEFORE_NAME = r"(\]:\s+(?=\S+ : )|\b(?:user(?:name)?|logname|ruser)(?:[=:]\s?| )['\"]?|\bfor |\buid=\d+\()"
 
 
 def redact(text: str, r: Redactor) -> str:
@@ -152,9 +168,15 @@ def redact(text: str, r: Redactor) -> str:
         homes |= {f"/home/{r.user}", f"/var/home/{r.user}"}
     for h in sorted(homes, key=len, reverse=True):
         if h not in ("", "/"):
-            text = text.replace(h, "~")
-    text = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "<email>", text)
-    text = re.sub(r"(?<![\w:])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![\w:])", "<mac>", text)
+            text = re.sub(re.escape(h) + r"(?![\w-]|\.\w)", "~", text)   # not the first half of /home/jansen
+    # The folders of everybody else, and the mount of a USB stick (run-media-jan-STICK.mount, a '-' in a name is \x2d).
+    text = re.sub(r"(/home/|/run/media/)[\w.+-]*\w", r"\1<user>", text)
+    text = re.sub(r"(\brun-media-)[\w.\\]+", r"\1<user>", text)
+    # An e-mail address, not a service (user@1000.service).
+    text = re.sub(r"[\w.+-]+@(?![\w.-]*\.(?:service|socket|target|slice|timer|mount)\b)[\w-]+(?:\.[\w-]+)+",
+                  "<email>", text)
+    for mac in _MACS:
+        text = re.sub(mac, "<mac>", text)
     text = re.sub(r"(?<![\w:.])[0-9A-Fa-f:]*:" + _OCTET + r"(?:\." + _OCTET + r"){3}" + _IPV4_END, _mapped, text)
     text = re.sub(r"(?<![\w:.])(?=[0-9A-Fa-f]*:[0-9A-Fa-f]*:)[0-9A-Fa-f:]{2,39}(?![\w:])", _ipv6, text)
     text = re.sub(r"(?<![\w.])" + _OCTET + r"(?:\." + _OCTET + r"){3}" + _IPV4_END, "<ipv4>", text)
@@ -167,14 +189,22 @@ def redact(text: str, r: Redactor) -> str:
                   lambda m: re.sub(_QUOTED, "'<redacted>'", m.group(1)), text)
     text = re.sub(r"(?i)(\b(?:SerialNumber|Serial[ _]Number|serial|iSerial)(?:\s*[=:]\s*|\s+\d+\s+))(?!<)[\w./-]{3,}",
                   r"\1<serial>", text)
-    for name in (r.full_name, r.full_name.split()[0] if len(r.full_name.split()) > 1 else ""):
+    # A USB sound device has its serial number in its name: alsa_output.usb-Maker_Model_Y7ABCD1234-00.
+    text = re.sub(r"(\busb-[\w.+-]*_)(?=[A-Za-z]*\d)[0-9A-Za-z]{4,}(?=-\d\d\b)", r"\1<serial>", text)
+    first = r.full_name.split()[0] if len(r.full_name.split()) > 1 else ""
+    for name in (r.full_name, *(full_name for _user, full_name in r.others), first):
         if len(name) >= 3:
             text = _word(text, name, "<name>")
-    if len(r.user) >= 3:
-        text = _word(text, r.user, "<user>")
+    for user in sorted(filter(None, (r.user, *(other for other, _name in r.others))), key=len, reverse=True):
+        text = re.sub(_BEFORE_NAME + re.escape(user) + r"(?![\w-])", r"\1<user>", text)
+        text = re.sub(r"(?<![\w.-])" + re.escape(user) + r"(?=@)", "<user>", text)
+        if len(user) >= 3:
+            text = _word(text, user, "<user>")
     for host in r.hosts:
         if len(host) >= 3:
             text = _word(text, host, "<host>")
+        else:
+            text = re.sub(r"(?<=@)" + re.escape(host) + r"\b", "<host>", text)
     return text
 
 
