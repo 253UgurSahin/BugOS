@@ -55,7 +55,7 @@ class GeluidPagina(Blad):
             geluid, mic = tegelijk(bi.geluid, bi.microfoon)   # tegelijk, niet na elkaar (zie tegelijk)
             return (*geluid, mic)
         self.follow = Follow(self, lees, self.toon, lambda: self.regelaar.held() or self.mic_regelaar.held())
-        self.outputs = self.inputs = None   # what the lists show: made again only when that changed
+        self.outputs = self.inputs = ()   # what the lists show: made again only when that changed
         self.volume_card = g = self.kaart()
         self.regelaar = Regelaar()
         self.regelaar.veranderd.connect(lambda w: self.follow.change(lambda: bi.zet_volume(w)))
@@ -112,7 +112,7 @@ class GeluidPagina(Blad):
         if not uitkomst:
             return
         volume, stil, uitgangen, *rest = uitkomst
-        self.volume_card.setVisible(any(u.standaard for u in uitgangen))
+        self.volume_card.setVisible(any(u.standaard for u in uitgangen or []))
         self.regelaar.zet(volume)
         self.stil.zet_stil(stil)
         if uitgangen != self.outputs:
@@ -122,8 +122,17 @@ class GeluidPagina(Blad):
         if rest:
             self.toon_microfoon(rest[0])
 
-    def show_outputs(self, uitgangen: list) -> None:
+    @staticmethod
+    def no_answer(icoon: str) -> Rij:
+        return Rij(icoon, t("Het geluid reageert nu niet", "Sound is not responding right now"),
+                   t("Log uit en weer in. Helpt dat niet, start de computer dan opnieuw.",
+                     "Sign out and back in. If that does not help, restart the computer."))
+
+    def show_outputs(self, uitgangen: list | None) -> None:
         leeg_groep(self.lijst)
+        if uitgangen is None:
+            self.lijst.voeg(self.no_answer("geluid"))
+            return
         for u in uitgangen:
             if u.standaard:
                 self.lijst.voeg(Rij("vink", u.omschrijving, "", Chip(t("In gebruik", "In use"), "goed")))
@@ -151,9 +160,7 @@ class GeluidPagina(Blad):
     def show_inputs(self, m) -> None:
         leeg_groep(self.mic_lijst)
         if not m.bereikbaar:
-            self.mic_lijst.voeg(Rij(MIC, t("Het geluid reageert nu niet", "Sound is not responding right now"),
-                                    t("Log uit en weer in. Helpt dat niet, start de computer dan opnieuw.",
-                                      "Sign out and back in. If that does not help, restart the computer.")))
+            self.mic_lijst.voeg(self.no_answer(MIC))
         else:
             for i in m.ingangen:
                 if i.standaard:

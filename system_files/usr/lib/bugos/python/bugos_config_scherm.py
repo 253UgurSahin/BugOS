@@ -68,15 +68,17 @@ def lees_volume(json_tekst: str, naam: str) -> tuple[int, bool]:
     return 0, False
 
 
-def geluid() -> tuple[int, bool, list[Uitgang]]:
-    """(volume, stil, uitgangen)."""
+def geluid() -> tuple[int, bool, list[Uitgang] | None]:
+    """(volume, stil, uitgangen). Outputs None: the sound server does not answer."""
     if _c.VOORBEELD:
         return _c._VB["volume"], _c._VB["stil"], [
             Uitgang("speakers", "Built-in speakers", _c._VB["uitgang"] == "speakers"),
             Uitgang("hdmi", "TV (HDMI)", _c._VB["uitgang"] == "hdmi"),
             Uitgang("headset", "Bugie's headphones", _c._VB["uitgang"] == "headset")]
     standaard = _c.draai("pactl", "get-default-sink", timeout=5)[1].strip()
-    uit = _c.draai("pactl", "-f", "json", "list", "sinks", timeout=5)[1]
+    code, uit = _c.draai("pactl", "-f", "json", "list", "sinks", timeout=5)
+    if code != 0:
+        return 0, False, None
     volume, stil = lees_volume(uit, standaard)
     return volume, stil, lees_uitgangen(uit, standaard)
 

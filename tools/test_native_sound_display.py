@@ -946,6 +946,12 @@ _r = rijen_in(gp.lijst)
 klopt(_sound[2] == [] and [r.titel.text() for r in _r] == ["Geen luidsprekers gevonden"]
       and not gp.regelaar.isVisibleTo(gp) and not gp.stil.isVisibleTo(gp),
       f"B310: no sound card: no speakers found, and no volume to set ({_sound}, {[r.titel.text() for r in _r]})")
+# B312: the sound server does not answer: the page sent you to the cables ("No speakers found"), with the volume at 0 %.
+_opd, _sound = vang(bi.geluid, antwoord=lambda _c: (1, ""))
+gp.toon((*_sound, bi.Microfoon(False, 0, False, [])))
+_r = [[r.titel.text() for r in rijen_in(g)] for g in (gp.lijst, gp.mic_lijst)]
+klopt(_r == [["Het geluid reageert nu niet"]] * 2 and not gp.regelaar.isVisibleTo(gp),
+      f"B312: no answer: the outputs say so as well, without a volume that is not known ({_sound}, {_r})")
 gp.ververs()
 wacht()
 klopt(gp.regelaar.isVisibleTo(gp) and gp.stil.isVisibleTo(gp), "B310: with speakers the volume is there")
