@@ -20,6 +20,7 @@
 #include <QGuiApplication>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QUrl>
 #include <QtEndian>
 
 #include <cstdio>
@@ -377,6 +378,22 @@ int main(int argc, char *argv[])
     if (icoon3b.startsWith(QLatin1String("image://vak/")))
         pictogrammen.requestImage(icoon3b.mid(12), &maat3b, QSize());
     klopt(maat3b == QSize(16, 16), "tray icon with a picture over the size cap: that entry is skipped");
+    // B357: a path as the icon went into the URL as it was, so the icon of an app in a folder "50%20off" was not found. The shell
+    // decodes what Qt gives it (Pictogram in main.cpp); a plain name and a plain path stay readable.
+    const auto iconUrl = [&](const QString &name) {
+        item1.naam = name;
+        const QString before = rol(0, Systeemvak::IcoonRol).toString();
+        appBus.send(QDBusMessage::createSignal(QStringLiteral("/StatusNotifierItem"), QStringLiteral("org.kde.StatusNotifierItem"),
+                                               QStringLiteral("NewIcon")));
+        wacht([&] { return rol(0, Systeemvak::IcoonRol).toString() != before; });
+        return rol(0, Systeemvak::IcoonRol).toString();
+    };
+    const QString odd = QStringLiteral("/opt/50%20off #1?wit/icon.png");
+    const QUrl oddUrl(iconUrl(odd));
+    const QString plain = iconUrl(QStringLiteral("/opt/app/icon.png"));
+    klopt(QUrl::fromPercentEncoding(oddUrl.toString(QUrl::RemoveScheme | QUrl::RemoveAuthority).mid(1).toUtf8()) == odd
+              && plain == QLatin1String("image://icon//opt/app/icon.png") && iconUrl(QStringLiteral("steam")) == QLatin1String("image://icon/steam"),
+          qPrintable(QStringLiteral("a tray icon with a path: found whatever the path is (%1, %2)").arg(oddUrl.toString(), plain)));
 
     // B339: an answer in a wrong form was taken apart as if it was right, which reads through a null pointer: one tray app
     // took the whole desktop away, and again at every start, because its icon stays registered with kded.

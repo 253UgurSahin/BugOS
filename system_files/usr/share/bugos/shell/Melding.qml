@@ -24,7 +24,7 @@ Rectangle {
     signal groepDicht()             // compact: the X next to the app's name
 
     readonly property var knoppen: melding.knoppen || []
-    readonly property string icoon: melding.icoon || ""
+    readonly property string icoon: melding.icoon || ""   // a name or a path from the app: encoded in the image:// URL
     // A picture rather than an icon: an image the app sent as bytes (melding:<n>), or a picture file it named in the
     // image-path hint (the Snipping Tool's screenshot). It fills the tile and keeps its own colours.
     readonly property bool picture: icoon.startsWith("melding:") || /^\/.+\.(png|jpe?g|webp|bmp)$/i.test(icoon)
@@ -146,7 +146,7 @@ Rectangle {
                     sourceSize.width: width * 2; sourceSize.height: height * 2
                     fillMode: Image.PreserveAspectCrop
                     source: kaart.icoon === "" ? ""
-                            : "image://icon/" + kaart.icoon + (plaatje ? "" : "?kleur=" + String(kaart.o.accent).slice(-6))
+                            : "image://icon/" + encodeURIComponent(kaart.icoon) + (plaatje ? "" : "?kleur=" + String(kaart.o.accent).slice(-6))
                 }
             }
             ColumnLayout {
@@ -229,7 +229,7 @@ Rectangle {
             visible: kaart.icoon !== "" && !kaart.picture
             Layout.preferredWidth: 16; Layout.preferredHeight: 16
             sourceSize.width: 16; sourceSize.height: 16
-            source: visible ? "image://icon/" + kaart.icoon + "?kleur=" + kaart.kleur2 : ""
+            source: visible ? "image://icon/" + encodeURIComponent(kaart.icoon) + "?kleur=" + kaart.kleur2 : ""
         }
         Text {
             Layout.fillWidth: true

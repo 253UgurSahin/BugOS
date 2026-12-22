@@ -1500,7 +1500,7 @@ Houder {
                     sourceSize.width: 44; sourceSize.height: 44
                     visible: osd.icoon !== ""
                     // A line icon (volume, brightness) in the text colour (Pictogram in main.cpp).
-                    source: visible ? "image://icon/" + osd.icoon + "?kleur=" + String(root.o.tekst).slice(-6) : ""
+                    source: visible ? "image://icon/" + encodeURIComponent(osd.icoon) + "?kleur=" + String(root.o.tekst).slice(-6) : ""
                 }
                 Text {
                     objectName: "osdTekst"

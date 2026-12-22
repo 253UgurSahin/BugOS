@@ -45,7 +45,7 @@ Rectangle {
         // its lines in the menu's text colour, so light on dark (bugos-shell, Pictogram in main.cpp). Only pixels in
         // the ink colour change; a red accent and other apps' own colours stay. Not for file icons (lines on paper).
         property bool lijn: false
-        source: naam === "" ? "" : (naam.indexOf("/") === 0 ? "file://" + naam
+        source: naam === "" ? "" : (naam.indexOf("/") === 0 ? "file://" + naam.split("/").map(encodeURIComponent).join("/")
             : "image://icon/" + naam + (lijn ? "?kleur=" + String(menu.tekst).slice(-6) : ""))
         sourceSize.width: width
         sourceSize.height: height

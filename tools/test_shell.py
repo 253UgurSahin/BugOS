@@ -3171,7 +3171,29 @@ wacht(200)
 _spoken = 'Copied. Tom & Jerry\n1 < 2 "&lt;" BugOS'
 _names = [acc_name(i) for w in (meld_v, centrum) for i in _tree(w.contentItem()) if acc_name(i).startswith("Copied")]
 klopt(len(_names) >= 2 and set(_names) == {_spoken}, f"a screen reader reads a notification without its markup ({_names})")
+# An app can give a path as its icon. It went into the URL as it was, so "50%20off.png" was looked for as "50 off.png" (B357, the
+# same mistake as B117). Every place that shows such an icon asks for exactly that path. (The tray: shell/test/systeemvak_test.cpp.)
+_odd = "/tmp/50%20off #1?wit "
+NepPictogram.asked.clear()
+meldingen.zet([dict(_text, icoon=_odd + "picture.png")])
+meldingen.zet_geschiedenis([dict(_text, icoon=_odd + "app.svg")], 1)
+osd.toon(_odd + "player.svg", "Music", 40)
+roep(los, "openOp", None, 200, 200, [{"tekst": "Open", "icoon": _odd + "menu.svg"}], None)
+wacht(200)
+_asked = {QUrl.fromPercentEncoding(i.partition("?kleur=")[0].encode()) for i in NepPictogram.asked}
+_not = [n for n in ("picture.png", "app.svg", "player.svg", "menu.svg") if _odd + n not in _asked]
+_before = opdracht.gegevens
+_odd_app = [dict(GEGEVENS["apps"][0], icoon=_odd + "start.svg")]
+opdracht.gegevens = dict(GEGEVENS, apps=_odd_app, favorieten=_odd_app)
+QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "start"), Q_ARG("QVariant", None))
+wacht(300)
+_drawn = {i.property("source").toLocalFile() for i in _tree(venster("startVenster").contentItem())
+          if isinstance(i.property("source"), QUrl) and i.property("naam") == _odd + "start.svg"}
+klopt(not _not and _drawn == {_odd + "start.svg"},
+      f"the icon of an app is found whatever its path is: a notification, a menu, the player and Start ({_not}, {_drawn})")
 QMetaObject.invokeMethod(root, "sluitAlles")
+opdracht.gegevens = _before
+root.setProperty("gegevens", GEGEVENS)
 meldingen.zet_geschiedenis([], 0)
 
 # Several notifications at once on a small screen: the pile was higher than the screen, and the oldest cards, the urgent one that

@@ -163,7 +163,7 @@ LaagVenster {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 18; height: 18
                             sourceSize.width: 36; sourceSize.height: 36
-                            source: visible ? "image://icon/" + regel.modelData.icoon : ""
+                            source: visible ? "image://icon/" + encodeURIComponent(regel.modelData.icoon) : ""
                             opacity: regel.modelData.aan === false ? 0.45 : 1
                         }
                         Text {

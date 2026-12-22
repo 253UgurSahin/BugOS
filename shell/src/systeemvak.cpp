@@ -15,6 +15,7 @@
 #include <QFileInfo>
 #include <QTextDocument>
 #include <QTextDocumentFragment>
+#include <QUrl>
 #include <QtEndian>
 
 namespace {
@@ -352,16 +353,20 @@ QString Systeemvak::icoonVoor(const QVariantMap &e, bool aandacht) const
     const QString pixSleutel = aandacht ? QStringLiteral("AttentionIconPixmap") : QStringLiteral("IconPixmap");
     const QString naam = e.value(naamSleutel).toString();
     if (!naam.isEmpty()) {
+        // A path from the app: Pictogram (main.cpp) decodes it again, so a % or a ? in it is no longer read as part of the URL.
+        const auto url = [](const QString &name) {
+            return QStringLiteral("image://icon/") + QString::fromLatin1(QUrl::toPercentEncoding(name, "/"));
+        };
         if (naam.startsWith(QLatin1Char('/')))
-            return QStringLiteral("image://icon/") + naam;
+            return url(naam);
         // Een eigen map met pictogrammen van de app (IconThemePath): daar eerst zoeken.
         const QString map = e.value(QStringLiteral("IconThemePath")).toString();
         if (map.startsWith(QLatin1Char('/')) && QFileInfo(map).isDir()) {
             const QString gevonden = iconInThemePath(map, naam);
             if (!gevonden.isEmpty())
-                return QStringLiteral("image://icon/") + gevonden;
+                return url(gevonden);
         }
-        return QStringLiteral("image://icon/") + naam;
+        return url(naam);
     }
     VakPixmaps lijst;
     takeApart(e.value(pixSleutel), "a(iiay)", lijst);
