@@ -25,10 +25,11 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QGuiApplication, QIcon, QIconEngine, QPainter, QPalette, QPen,
                            QPixmap)
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QStyleOption, QWidget
+from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QCheckBox, QComboBox, QLabel, QPushButton, QRadioButton,
+                               QScrollArea, QSplitter, QStyle, QStyleOption, QWidget)
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "bugos"
 
@@ -461,8 +462,11 @@ QPushButton#tegel:pressed {{ background: {k['knop']}; border: 1px solid {k['rand
 QPushButton#tegel[ring="true"] {{ border: 2px solid {k['accent']}; }}
 QPushButton#keuze {{ background: {k['vlak']}; border: 2px solid {k['rand']}; border-radius: 12px; padding: 0; text-align: left; }}
 QPushButton#keuze:hover {{ border: 2px solid {k['rand_sterk']}; }}
-QPushButton#keuze[ring="true"] {{ border: 2px dashed {k['accent']}; }}
 QPushButton#keuze:checked {{ border: 2px solid {k['accent']}; background: {k['vlak']}; }}
+
+QPushButton#tekstlink {{ background: transparent; border: none; padding: 2px 0; color: {k['accent_gekozen']};
+  font-size: 13px; }}
+QPushButton#tekstlink:hover {{ text-decoration: underline; }}
 
 QLineEdit {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 8px; padding: 6px 10px;
   font-size: 13px; selection-background-color: {k['accent']}; }}
@@ -474,6 +478,14 @@ QComboBox::drop-down {{ border: none; width: 28px; }}
 QComboBox QAbstractItemView {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 10px;
   selection-background-color: {k['accent_zacht']}; selection-color: {k['tekst']}; padding: 4px; }}
 
+/* A list to choose from, in a dialog (Open with, Add an app). */
+QListWidget#keuzelijst {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 12px; padding: 6px;
+  outline: 0; font-size: 14px; }}
+QListWidget#keuzelijst::item {{ padding: 6px 12px; border-radius: 10px; color: {k['tekst']}; }}
+QListWidget#keuzelijst::item:hover {{ background: {k['knop']}; }}
+QListWidget#keuzelijst::item:selected {{ background: {k['accent_zacht']}; color: {k['accent_gekozen']}; font-weight: 600; }}
+QListWidget#keuzelijst[ring="true"]::item:focus {{ border: 2px solid {k['accent']}; padding: 4px 10px; }}
+
 /* Sidebar: calm and neutral. The chosen item is bold on a soft surface, not red (redesign 2026-12). */
 QListWidget#zijbalk {{ background: transparent; border: none; outline: 0; font-size: 13px; }}
 QListWidget#zijbalk::item {{ padding: 7px 10px; border-radius: 8px; margin: 1px 0; color: {k['tekst2']}; }}
@@ -482,6 +494,7 @@ QListWidget#zijbalk::item {{ padding: 7px 10px; border-radius: 8px; margin: 1px 
 QListWidget#zijbalk::item:checked {{ color: {k['tekst']}; }}
 QListWidget#zijbalk::item:hover {{ background: {k['knop']}; color: {k['tekst']}; }}
 QListWidget#zijbalk::item:selected {{ background: {k['knop']}; color: {k['tekst']}; font-weight: 600; }}
+QListWidget#zijbalk[ring="true"]::item:focus {{ border: 2px solid {k['accent']}; padding: 5px 8px; }}
 QWidget#zijkant {{ background: {k['zijbalk']}; border: none; }}
 /* Venster(kopbalk=True), step 3: one top row over the whole width and a thin status line at the bottom. One surface
    per window (docs/BRAND.md): both have the window colour, like the title bar above, and no line under or over them. */
@@ -506,26 +519,31 @@ QPushButton#rond {{ min-width: 36px; max-width: 36px; min-height: 36px; max-heig
   background: {k['knop']}; border: none; padding: 0; }}
 QPushButton#rond:hover {{ background: {k['knop_hover']}; }}
 QPushButton#rond:pressed {{ background: {k['knop_druk']}; }}
-QPushButton#rond[ring="true"] {{ border: 2px solid {k['accent']}; }}
+QPushButton#rond[ring="true"] {{ border: 2px solid {k['accent']}; min-width: 32px; max-width: 32px; min-height: 32px;
+  max-height: 32px; }}
 QPushButton#rond:disabled {{ background: transparent; }}
 QPushButton#rond_klein {{ min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; border-radius: 16px;
   background: transparent; border: none; padding: 0; }}
 QPushButton#rond_klein:hover {{ background: {k['knop_hover']}; }}
 QPushButton#rond_klein:pressed {{ background: {k['knop_druk']}; }}
-QPushButton#rond_klein[ring="true"] {{ border: 2px solid {k['accent']}; }}
+QPushButton#rond_klein[ring="true"] {{ border: 2px solid {k['accent']}; min-width: 28px; max-width: 28px;
+  min-height: 28px; max-height: 28px; }}
 QPushButton#appmenu {{ min-width: 32px; max-width: 32px; min-height: 28px; max-height: 28px; border-radius: 6px;
   background: transparent; border: none; padding: 0; }}
 QPushButton#appmenu:hover, QPushButton#appmenu:checked {{ background: {k['knop']}; }}
-QPushButton#appmenu[ring="true"] {{ border: 2px solid {k['accent']}; }}
+QPushButton#appmenu[ring="true"] {{ border: 2px solid {k['accent']}; min-width: 28px; max-width: 28px; min-height: 24px;
+  max-height: 24px; }}
 QPushButton#appmenu::menu-indicator {{ image: none; width: 0; }}
 QFrame#segment {{ background: {k['knop']}; border-radius: 8px; border: none; }}
 QFrame#segment QPushButton {{ background: transparent; border: none; border-radius: 6px; padding: 0 10px;
   min-height: 24px; max-height: 24px; font-size: 12px; font-weight: 500; color: {k['tekst2']}; }}
 QFrame#segment QPushButton:hover:!checked {{ color: {k['tekst']}; }}
 QFrame#segment QPushButton:checked {{ background: {k['segment_gekozen']}; color: {k['tekst']}; font-weight: 600; }}
-QFrame#segment QPushButton[ring="true"] {{ border: 2px solid {k['accent']}; }}
+QFrame#segment QPushButton[ring="true"] {{ border: 2px solid {k['accent']}; padding: 0 8px; min-height: 20px;
+  max-height: 20px; }}
 /* A segment in the window title bar (canvas step 9, Task Manager): items padded 12, regular until chosen. */
 QFrame#segment[titlebar="true"] QPushButton {{ padding: 0 12px; font-weight: 400; }}
+QFrame#segment[titlebar="true"] QPushButton[ring="true"] {{ padding: 0 10px; }}
 QFrame#segment[titlebar="true"] QPushButton:checked {{ background: {k['segment_balk']}; font-weight: 600; }}
 QFrame#melding {{ background: {k['knop']}; border-radius: 10px; }}
 QFrame#melding[soort="goed"] {{ background: {k['goed_zacht']}; }}
@@ -548,6 +566,7 @@ QHeaderView::section:hover {{ color: {k['tekst']}; }}
 QHeaderView::down-arrow, QHeaderView::up-arrow {{ width: 10px; height: 10px; subcontrol-position: center right;
   right: 6px; }}
 QTreeView, QTableView {{ background: {k['vlak']}; border: none; alternate-background-color: {k['vlak']}; }}
+QTreeView[ring="true"], QTableView[ring="true"] {{ border: 2px solid {k['accent']}; }}
 QTreeView::item, QTableView::item {{ padding: 4px 2px; border: none; }}
 QTreeView::item:hover, QTableView::item:hover {{ background: {k['vlak_hover']}; }}
 QTreeView::item:selected, QTableView::item:selected {{ background: {k['accent_zacht']}; color: {k['tekst']}; }}
@@ -782,10 +801,40 @@ def luister(naam: str, venster: QWidget) -> None:
 # Style sheets ask for [ring="true"] instead of :focus (text fields keep :focus: you type in them, so their focus
 # always shows, as with :focus-visible), and widgets that paint themselves ask ring_zichtbaar(self).
 #
-# The red main button (soort='hoofd') gets its ring as a see-through layer next to the button (in its parent), with a
-# small gap, like the round buttons in the menus: a border on the button itself was a dark line right on the red. Not a
-# QGraphicsEffect: painting after drawSource() in a Python effect crashes PySide when the window is grabbed.
+# The red main button (soort='hoofd') gets its ring as a see-through layer around the button, with a small gap, like the
+# round buttons in the menus: a border on the button itself was a dark line right on the red. Not a QGraphicsEffect:
+# painting after drawSource() in a Python effect crashes PySide when the window is grabbed. The same layer for every
+# control that has the accent colour on its edge or surface once it is chosen (a card, a picture, a switch that is on):
+# a ring in that colour does not show there (B400). Such a control asks for it with ring_around().
 _RING_RUIMTE = 5   # the layer is this much larger than the button on every side: 2 px gap, 2 px ring, 1 px air
+RING_PILL = 99     # ring_around: the control has round ends
+
+
+def ring_around(w: QWidget, corner: int) -> None:
+    """The keyboard focus ring of this control goes around it, with a gap, and not on its edge. 'corner': the corner of the
+    control itself, in px (RING_PILL: round ends)."""
+    w.setProperty("ring_corner", corner)
+
+
+def _ring_corner(w: QWidget) -> int | None:
+    """The corner of a control that gets the ring around it; None when its style sheet or its painting shows the ring."""
+    corner = w.property("ring_corner")
+    if corner is not None:
+        return corner
+    if isinstance(w, (QCheckBox, QRadioButton)):
+        return 6
+    if isinstance(w, QScrollArea):
+        return 8    # text that scrolls (a page or a list with stops of its own has ClickFocus)
+    if isinstance(w, QPushButton) and w.property("soort") == "hoofd":
+        return 20   # a pill, 32 or 40 px high
+    if CONTRAST:    # every control has an outline there already: a ring in its place hardly changes anything
+        if isinstance(w, QPushButton) and w.property("soort") is not None:
+            return 20
+        if isinstance(w, QComboBox):
+            return 8
+        if w.property("kaart") == "true":
+            return 12
+    return None
 
 
 def ring_zichtbaar(w: QWidget) -> bool:
@@ -793,21 +842,47 @@ def ring_zichtbaar(w: QWidget) -> bool:
     return w.hasFocus() and w.property("ring") is True
 
 
+def paint_item_ring(p: QPainter, option, r: QRectF, corner: float) -> None:
+    """In the painter of a list: the focus ring on the item you are on, when you came with the keyboard."""
+    lijst = option.widget
+    if option.state & QStyle.StateFlag.State_HasFocus and lijst is not None and lijst.property("ring") is True:
+        p.setPen(QPen(QColor(K["accent"]), 2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(r.adjusted(1, 1, -1, -1), corner - 1, corner - 1)
+
+
 class FocusRing(QWidget):
     """A 2 px ring in the accent colour 2 px outside a button (round like the button). Clicks go through it."""
 
-    def __init__(self, knop: QWidget):
-        super().__init__(knop.parentWidget())
+    def __init__(self, knop: QWidget, corner: int = 20):
+        # In the nearest parent that has room for it: a card often fills its own parent, and a ring in there is cut off.
+        # Not outside what scrolls, so that it moves along, and never in a splitter (that makes a pane of every child).
+        moves, plek = [knop], knop.parentWidget()
+        while not plek.isWindow():
+            ouder = plek.parentWidget()
+            if not isinstance(plek, QSplitter) and (
+                    plek.rect().contains(self._rond(knop, plek)) or isinstance(ouder, QSplitter)
+                    or isinstance(ouder.parentWidget(), QAbstractScrollArea)):
+                break
+            moves.append(plek)
+            plek = ouder
+        super().__init__(plek)
+        self.moves = moves   # what makes it move: the button and the parents in between
         self.knop = knop
+        self.corner = corner
         self.setObjectName("bugos_focus_ring")
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.volg()
         self.show()
 
-    def volg(self) -> None:
+    @staticmethod
+    def _rond(knop: QWidget, plek: QWidget) -> QRect:
         r = _RING_RUIMTE
-        self.setGeometry(self.knop.geometry().adjusted(-r, -r, r, r))
+        return QRect(knop.mapTo(plek, QPoint(0, 0)), knop.size()).adjusted(-r, -r, r, r)
+
+    def volg(self) -> None:
+        self.setGeometry(self._rond(self.knop, self.parentWidget()) & self.parentWidget().rect())
         self.setVisible(self.knop.isVisible())
         self.raise_()
 
@@ -817,14 +892,14 @@ class FocusRing(QWidget):
         p.setPen(QPen(QColor(K.get("accent", "#DE2F3E")), 2))
         p.setBrush(Qt.BrushStyle.NoBrush)
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)   # the middle of the 2 px line, 3 px outside the button
-        straal = min(r.height() / 2, 23.0)               # the buttons are pills (16 px, a large one 20 px) + the gap
+        straal = min(r.height() / 2, self.corner + 3.0)   # as round as the control, plus the gap
         p.drawRoundedRect(r, straal, straal)
         p.end()
 
 
 class _FocusRingWacht(QObject):
-    """Gives the widget with the keyboard focus the property ring=true (and a FocusRing layer for a red main button),
-    and keeps that layer on the button while it moves. One per app (maak_app)."""
+    """Gives the widget with the keyboard focus the property ring=true (and a FocusRing layer for a control that gets it
+    around it), and keeps that layer on the control while it moves. One per app (maak_app)."""
 
     _VOLGEN = (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide)
 
@@ -835,18 +910,19 @@ class _FocusRingWacht(QObject):
     def _weg(self) -> None:
         import shiboken6
         if self.ring is not None and shiboken6.isValid(self.ring):   # gone with a window that closed: nothing to do
-            knop = self.ring.knop
-            if shiboken6.isValid(knop):
-                knop.removeEventFilter(self)
+            for w in self.ring.moves:
+                if shiboken6.isValid(w):
+                    w.removeEventFilter(self)
             self.ring.hide()
             self.ring.deleteLater()
         self.ring = None
 
     def eventFilter(self, obj, e) -> bool:  # noqa: N802 (Qt name)
-        # Only installed on the one main button that has a ring now: follow it when it moves, hides or shows.
-        if e.type() in self._VOLGEN and self.ring is not None and obj is self.ring.knop:
+        # Only installed on the one control that has a ring around it now, and its parents: follow it when it moves, hides
+        # or shows.
+        if e.type() in self._VOLGEN and self.ring is not None:
             import shiboken6
-            if shiboken6.isValid(self.ring):
+            if shiboken6.isValid(self.ring) and shiboken6.isValid(self.ring.knop):
                 self.ring.volg()
         return False
 
@@ -861,10 +937,11 @@ class _FocusRingWacht(QObject):
         venster = nieuw.window()
         aan = venster is not None and venster.testAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange)
         _zet_ring(nieuw, aan)
-        if aan and isinstance(nieuw, QPushButton) and nieuw.property("soort") == "hoofd" \
-                and nieuw.parentWidget() is not None and self.ring is None:
-            self.ring = FocusRing(nieuw)
-            nieuw.installEventFilter(self)
+        corner = _ring_corner(nieuw)
+        if aan and corner is not None and nieuw.parentWidget() is not None and self.ring is None:
+            self.ring = FocusRing(nieuw, corner)
+            for w in self.ring.moves:
+                w.installEventFilter(self)
 
 
 def _zet_ring(w: QWidget, aan: bool) -> None:

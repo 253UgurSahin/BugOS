@@ -352,7 +352,9 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
 - **One way to point and choose.** Pointing at something gives a calm gray (`knop`); the chosen item in a sidebar
   is bold on that same calm gray; keyboard focus is a 2 px red ring. The ring shows only once someone uses the
   keyboard (Tab, arrows), never when a window opens or after a click, like `:focus-visible` on the web; text fields
-  keep their red edge while you type in them. Red is only for the one button that matters and for "something still
+  keep their red edge while you type in them. A control that has the accent colour itself (the main button, a switch, a
+  card or picture to choose) gets the ring around it, 2 px outside its edge (`bugos_ui.ring_around`); a list shows it on
+  the row you are on, and a page that scrolls is no stop for Tab. Red is only for the one button that matters and for "something still
   needs you" (a small red dot). `tools/test_design_rules.py` checks these rules for every app.
 - **Dress, don't repaint.** Programs that are not ours keep their own layout. BugOS only gives them its colors,
   corners, sliders, switches and red accent, through the route the program itself reads (the color scheme, a

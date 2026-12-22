@@ -251,7 +251,7 @@ class ChooserDialog(QDialog):
                  new: set[str] | None = None, file_name: str = "", type_name: str = "", mode: str = "open",
                  allow_always: bool = True):
         super().__init__(parent)
-        from bugos_ui import Knop, label, px, schermmaat
+        from bugos_ui import Knop, label, px, ring_around, schermmaat
         self.mime, self.mode, self.result_ = mime, mode, None
         self.new = set(new or ())
         self._done = False
@@ -295,12 +295,14 @@ class ChooserDialog(QDialog):
         links = QHBoxLayout()
         self.more = QPushButton(t("Meer apps", "More apps"))
         self.more.setObjectName("tekstlink")
+        ring_around(self.more, 4)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.clicked.connect(self.more_apps)
         links.addWidget(self.more)
         to_store = t("Een app zoeken in de Winkel", "Look for an app in the Store")
         self.store = QPushButton(to_store)
         self.store.setObjectName("tekstlink")
+        ring_around(self.store, 4)
         self.store.setCursor(Qt.CursorShape.PointingHandCursor)
         self.store.clicked.connect(self.to_store)
         links.addWidget(self.store)

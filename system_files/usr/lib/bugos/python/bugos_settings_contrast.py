@@ -43,6 +43,7 @@ class ContrastPreview(QPushButton):
         super().__init__()
         self.key = key
         self.setObjectName("contrastvoorbeeld")
+        bugos_ui.ring_around(self, 12)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(theme_name(key))
@@ -91,12 +92,8 @@ class ContrastPreview(QPushButton):
         p.drawRoundedRect(knop, 4, 4)
         p.setPen(QColor(k["tekst"]))
         p.drawText(knop, Qt.AlignmentFlag.AlignCenter, t("Knop", "Button"))
-        focus = bugos_ui.ring_zichtbaar(self)
-        if self.isChecked() or self.underMouse() or focus:
-            pen = QPen(QColor(bugos_ui.K["accent"] if self.isChecked() else bugos_ui.K["rand_sterk"]), 2)
-            if focus and not self.isChecked():
-                pen.setStyle(Qt.PenStyle.DashLine)
-            p.setPen(pen)
+        if self.isChecked() or self.underMouse():
+            p.setPen(QPen(QColor(bugos_ui.K["accent"] if self.isChecked() else bugos_ui.K["rand_sterk"]), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 11, 11)
         p.end()

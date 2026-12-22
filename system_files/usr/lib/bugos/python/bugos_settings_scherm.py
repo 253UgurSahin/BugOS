@@ -1267,6 +1267,7 @@ class ThemaPlaatje(QPushButton):
         super().__init__()
         self.soort = soort
         self.setObjectName("themaplaatje")
+        bugos_ui.ring_around(self, 12)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(naam)
@@ -1301,11 +1302,8 @@ class ThemaPlaatje(QPushButton):
         # Dark is shown the way it is now: with true black when that is on.
         licht, donker = bugos_ui.KLEUREN["licht"], bugos_ui.thema_kleuren(True, bugos_ui.ZWART_AAN)
         self._scherm(p, r, donker if self.soort == "donker" else licht)
-        if self.isChecked() or (self.isEnabled() and (self.underMouse() or bugos_ui.ring_zichtbaar(self))):
-            pen = QPen(QColor(bugos_ui.K["accent"] if self.isChecked() else bugos_ui.K["rand_sterk"]), 2)
-            if bugos_ui.ring_zichtbaar(self) and not self.isChecked():
-                pen.setStyle(Qt.PenStyle.DashLine)
-            p.setPen(pen)
+        if self.isChecked() or (self.isEnabled() and self.underMouse()):
+            p.setPen(QPen(QColor(bugos_ui.K["accent"] if self.isChecked() else bugos_ui.K["rand_sterk"]), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 11, 11)
         p.end()
@@ -1374,6 +1372,7 @@ class UiterlijkPagina(Schakelaars, Blad):
         # Background: the pictures, a dashed '+' tile for your own photo, and the same as a red text link.
         self.eigen = QPushButton(t("Eigen foto kiezen…", "Choose your own photo…"))
         self.eigen.setObjectName("tekstlink")
+        bugos_ui.ring_around(self.eigen, 4)
         self.eigen.setCursor(Qt.CursorShape.PointingHandCursor)
         self.eigen.clicked.connect(lambda _c=False: self.kies_foto())
         achter_kaart = kaart_met_kop(t("Achtergrond", "Background"), self.eigen)
@@ -1385,6 +1384,7 @@ class UiterlijkPagina(Schakelaars, Blad):
             k = QPushButton()
             k.setObjectName("plaatje")
             k.setProperty("background", pad)
+            bugos_ui.ring_around(k, 12)
             k.setCheckable(True)
             k.setCursor(Qt.CursorShape.PointingHandCursor)
             k.setToolTip(naam)
@@ -1400,6 +1400,7 @@ class UiterlijkPagina(Schakelaars, Blad):
             self.plaatjes.addWidget(k)
         self.plus = QPushButton("+")
         self.plus.setObjectName("plaatjeplus")
+        bugos_ui.ring_around(self.plus, 10)
         self.plus.setCursor(Qt.CursorShape.PointingHandCursor)
         self.plus.setToolTip(self.eigen.text())
         self.plus.setAccessibleName(self.eigen.text())

@@ -578,7 +578,7 @@ READERS: dict[str, Callable[[], object]] = {
 from PySide6.QtCore import QFileSystemWatcher, QObject, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QLabel, QWidget  # noqa: E402
 
-from bugos_ui import Groep  # noqa: E402
+from bugos_ui import Groep, ring_around  # noqa: E402
 
 _hub = None
 
@@ -645,8 +645,15 @@ class DependencyLine(QLabel):
                                      | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setOpenExternalLinks(False)
+        ring_around(self, 4)
         self.plain = ""
         self.hide()
+
+    def focusInEvent(self, e) -> None:  # noqa: N802 (Qt name)
+        super().focusInEvent(e)
+        # Straight on to the link: Qt stops at the line first, where Enter does nothing, and at its link after that.
+        if e.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason):
+            self.focusNextPrevChild(e.reason() == Qt.FocusReason.TabFocusReason)
 
     def show_text(self, facts: dict) -> None:
         template = self.dep.text(facts)

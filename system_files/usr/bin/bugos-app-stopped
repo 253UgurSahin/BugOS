@@ -20,7 +20,8 @@ import uuid
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_crash as bc  # noqa: E402
-from bugos_ui import K, Knop, label, lijn_icoon, maak_app, px, t, zet_label_icoon  # noqa: E402  (before bugos_shell)
+from bugos_ui import (K, Knop, label, lijn_icoon, maak_app, px, ring_around, t,  # noqa: E402  (before bugos_shell)
+                      zet_label_icoon)
 from bugos_shell import als_dialoog  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QIcon  # noqa: E402
@@ -115,6 +116,7 @@ class Stopped(QDialog):   # a dialog: Enter is the main button, Esc closes (B294
 
         self.more = QPushButton(t("Meer weten", "Details"))
         self.more.setObjectName("meer")
+        ring_around(self.more, 4)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.setCheckable(True)
         self.more.setAutoDefault(False)   # Space opens the details, Enter is still the main button

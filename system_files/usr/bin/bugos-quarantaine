@@ -769,6 +769,7 @@ def kiezer() -> int:
                 QListWidget#applijst::item {{ padding: 6px 8px; border-radius: 8px; color: {K['tekst']}; }}
                 QListWidget#applijst::item:hover {{ background: {K['knop']}; }}
                 QListWidget#applijst::item:selected {{ background: {K['knop_hover']}; color: {K['tekst']}; }}
+                QListWidget#applijst[ring="true"]::item:focus {{ border: 2px solid {K['accent']}; padding: 4px 6px; }}
             """)
 
         def filter(self, tekst: str) -> None:

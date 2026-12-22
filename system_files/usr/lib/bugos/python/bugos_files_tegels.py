@@ -618,6 +618,7 @@ class TegelTekenaar(QStyledItemDelegate):
             vak = QPainterPath()
             vak.addRoundedRect(r, 10, 10)
             p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
+        bugos_ui.paint_item_ring(p, optie, r, 10)
         app_icoon = index.data(APP_ICON_ROL)
         is_app = isinstance(app_icoon, QIcon)
         # A level of Programs (bugos_files_programs) or App data in the home folder (bugos_files_appdata) is no

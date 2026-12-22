@@ -730,6 +730,7 @@ class PerformanceView(QWidget):
         self.tegels_lay.setSpacing(px(4))
         self.tegels_lay.addStretch(1)
         links_rol = QScrollArea()
+        links_rol.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         links_rol.setWidget(self.links)
         links_rol.setWidgetResizable(True)
         links_rol.setFrameShape(QFrame.Shape.NoFrame)

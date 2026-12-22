@@ -471,6 +471,7 @@ class Pagina(QScrollArea):
     def __init__(self, titel_tekst: str = "", uitleg_tekst: str = "", breedte: int = LEESBREEDTE):
         super().__init__()
         self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)   # not a place where Tab stops: what is on it is (B400)
         self.setWidgetResizable(True)
         # Past een rij niet (smal venster, grote letters), dan kun je opzij schuiven: niets valt buiten bereik (U133).
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from bugos_ui import K, LIJN, lijn_pixmap, px, t
+from bugos_ui import K, LIJN, lijn_pixmap, paint_item_ring, px, t
 from bugos_base import fit_name
 from bugos_drives import mooie_maat
 from bugos_files_acties import vrije_naam
@@ -467,6 +467,7 @@ class RijTekenaar(QStyledItemDelegate):
             if gekozen:
                 p.setPen(QPen(QColor(K["rand_sterk"]), 1.2))
                 p.drawPath(vak)
+        paint_item_ring(p, optie, r, 10)
         pad = index.data(PAD_ROL) or ""
         try:
             is_map, grootte, datum = self.info(index)

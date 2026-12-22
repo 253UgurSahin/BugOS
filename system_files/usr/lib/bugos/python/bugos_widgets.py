@@ -413,6 +413,7 @@ class Schuif(GeenDubbel, QAbstractButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedSize(*SCHUIF_MAAT)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        bugos_ui.ring_around(self, bugos_ui.RING_PILL)   # (on its edge you do not see it when the switch is on)
         self._stand = 1.0 if aan else 0.0
         self._anim = QPropertyAnimation(self, b"stand", self)
         self._anim.setDuration(170)
@@ -470,11 +471,6 @@ class Schuif(GeenDubbel, QAbstractButton):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(baan)
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
-        if bugos_ui.ring_zichtbaar(self):
-            p.setPen(QPen(QColor(K["accent"]), 2))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), h / 2, h / 2)
-            p.setPen(Qt.PenStyle.NoPen)
         d = h - 6
         x = 3 + (w - 6 - d) * s
         p.setBrush(QColor(0, 0, 0, 40))
@@ -612,6 +608,7 @@ class KeuzeKaart(GeenDubbel, QPushButton):
     def __init__(self, inhoud: QWidget):
         super().__init__()
         self.setObjectName("keuze")
+        bugos_ui.ring_around(self, 12)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         # Kaarten naast elkaar worden even hoog (de hoogste wint).

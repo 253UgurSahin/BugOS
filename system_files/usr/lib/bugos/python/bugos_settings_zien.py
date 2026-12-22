@@ -276,6 +276,7 @@ def dialoog_lijst(d: QDialog, titel_tekst: str) -> tuple[QVBoxLayout, Groep]:
     binnen_lay.addWidget(groep)
     binnen_lay.addStretch(1)
     vlak = QScrollArea()
+    vlak.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
     vlak.setFrameShape(QFrame.Shape.NoFrame)
     vlak.setWidgetResizable(True)
     vlak.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)

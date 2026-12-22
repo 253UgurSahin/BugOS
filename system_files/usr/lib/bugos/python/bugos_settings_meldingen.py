@@ -587,6 +587,7 @@ class PrinterToevoegen(QDialog):
         self.lijst = Groep()
         self.lijst.lay.setContentsMargins(4, 4, 4, 4)
         self.vlak = QScrollArea()
+        self.vlak.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.vlak.setFrameShape(QFrame.Shape.NoFrame)
         self.vlak.setWidgetResizable(True)
         self.vlak.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)

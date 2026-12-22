@@ -27,8 +27,8 @@ import bugos_rustig as rustig  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_ui import (K, Knop, TitleBar, TitleSearch, label, lijn_icoon, maak_app, name_clear_button, t,  # noqa: E402
                       uitvoeren)
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal  # noqa: E402
-from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPainterPath, QShortcut  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPainterPath, QPen, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QFrame, QHBoxLayout, QLabel,  # noqa: E402
                                QLineEdit, QMenu, QPushButton, QSizePolicy, QToolTip, QVBoxLayout, QWidget)
 
@@ -152,6 +152,9 @@ class Rooster(QAbstractScrollArea):
                 pad = QPainterPath()
                 pad.addRoundedRect(r, straal, straal)
                 p.fillPath(pad, QColor(K["knop_hover"] if bugos_ui.DONKER else K["knop"]))
+                if bugos_ui.ring_zichtbaar(self):
+                    p.setPen(QPen(QColor(K["accent"]), 2))
+                    p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), straal - 1, straal - 1)
             elif i == self.wijs:
                 pad = QPainterPath()
                 pad.addRoundedRect(r, straal, straal)
@@ -608,6 +611,7 @@ class Tekens(QWidget):
             QPushButton#groepknop {{ background: transparent; border: none; padding: 2px 4px; min-height: 0;
                 font-size: {bugos_ui.px(12.5)}px; font-weight: 500; color: {K['tekst2']}; }}
             QPushButton#groepknop:hover {{ color: {K['tekst']}; }}
+            QPushButton#groepknop[ring="true"] {{ border: 2px solid {K['accent']}; border-radius: 6px; padding: 0 2px; }}
             QPushButton#groepknop::menu-indicator {{ subcontrol-position: right center; }}
             QLabel#aantal {{ font-size: {bugos_ui.px(12)}px; color: {K['tekst3']}; }}
             QAbstractScrollArea#rooster {{ background: transparent; border: none; }}

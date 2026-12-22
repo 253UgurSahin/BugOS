@@ -1268,6 +1268,65 @@ _filters = [f for f in QApplication.instance().findChildren(QObject) if type(f).
 klopt(len(_filters) == 1, f"focus ring: one watcher for the whole app ({len(_filters)})")
 _fw.close()
 
+# B400: the ring stays whole when the control fills its own box, moves along with a page that scrolls, and also shows on
+# a switch that is on and a card that is chosen (they have the accent colour themselves).
+_bw = QWidget()
+_bw.resize(420, 300)
+_bl = QVBoxLayout(_bw)
+_bl.setContentsMargins(20, 20, 20, 20)
+_tight = QWidget()
+_tl = QHBoxLayout(_tight)
+_tl.setContentsMargins(0, 0, 0, 0)
+_tk = bugos_ui.Knop("Stop", "hoofd")
+_tl.addWidget(_tk)
+_bl.addWidget(_tight)
+_page = bugos_shell.Pagina()
+_pin = QWidget()
+_pl = QVBoxLayout(_pin)
+_on = bugos_ui.Schuif(True)
+_on.setAccessibleName("On")
+_pl.addWidget(_on)
+_card = bugos_ui.KeuzeKaart(QLabel("Card"))
+_card.setChecked(True)
+_pl.addWidget(_card)
+_far = QLabel("x")
+_far.setFixedHeight(600)
+_pl.addWidget(_far)
+_page.setWidget(_pin)
+_bl.addWidget(_page)
+_bw.show()
+_bw.activateWindow()
+verwerk()
+
+
+def _around(w: QWidget) -> tuple[bool, str]:
+    """Is there a whole ring in the accent colour around this control, 2 px outside it (left, right, top and bottom)?"""
+    p = w.mapTo(_bw, QPoint(0, 0))
+    im = _bw.grab().toImage()
+    mx, my = p.x() + w.width() // 2, p.y() + w.height() // 2
+    spots = [(p.x() - 3, my), (p.x() + w.width() + 2, my), (mx, p.y() - 3), (mx, p.y() + w.height() + 2)]
+    colours = [im.pixelColor(*s) for s in spots]
+    want = QColor(K["accent"])
+    return all(abs(c.red() - want.red()) + abs(c.green() - want.green()) + abs(c.blue() - want.blue()) < 60
+               for c in colours), " ".join(c.name() for c in colours)
+
+
+_tk.clearFocus()   # (the window gave it the focus when it opened)
+_tk.setFocus(Qt.FocusReason.ShortcutFocusReason)
+verwerk()
+klopt(*(lambda r: (r[0], f"focus ring: a button that fills its own box has the whole ring ({r[1]})"))(_around(_tk)))
+_seen = []
+for _w, _what in ((_on, "a switch that is on"), (_card, "a chosen card")):
+    QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Tab)
+    verwerk()
+    _seen.append(type(QApplication.focusWidget()).__name__)
+    klopt(*(lambda r: (QApplication.focusWidget() is _w and r[0],
+                       f"focus ring: {_what} shows it too, around itself ({_seen[-1]}: {r[1]})"))(_around(_w)))
+_page.verticalScrollBar().setValue(10)
+verwerk()
+klopt(*(lambda r: (r[0], f"focus ring: it moves along when the page scrolls ({r[1]})"))(_around(_card)))
+_bw.close()
+
 # Only keyboard focus shows a ring (docs/BRAND.md): not when a window opens and Qt gives its first button the focus,
 # not after setFocus() in code, not after a click; a text field always shows that you type in it.
 _gw = QWidget()

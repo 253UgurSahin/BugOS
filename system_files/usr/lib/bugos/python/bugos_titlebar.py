@@ -1374,6 +1374,10 @@ class TitleTabBar(QTabBar):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(tegel)
             p.drawRoundedRect(r, self.radius, self.radius)
+        if open_ and ring_zichtbaar(self):
+            p.setPen(QPen(_kleur("accent", self), 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), self.radius - 1, self.radius - 1)
         x = r.x() + px(TITLE_BAR["tab_pad"])
         if self.is_unsaved(i):
             p.setPen(Qt.PenStyle.NoPen)

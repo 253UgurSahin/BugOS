@@ -311,7 +311,8 @@ def statisch() -> None:
         fout = [m.group(0) for m in focus.finditer(tekst)
                 if not m.group(1).lstrip("f\"").startswith(("QLineEdit", "QTextEdit", "QPlainTextEdit"))
                 and not m.group(0).endswith(":editable:focus") and "editable" not in m.group(1)]
-        fout = [x for x in fout if "QComboBox:editable" not in x]
+        # (the row of a list you are on, together with [ring="true"] on the list: B400)
+        fout = [x for x in fout if "QComboBox:editable" not in x and not x.endswith('[ring="true"]::item:focus')]
         klopt(not fout, f"focus ring: {f.name} asks for [ring=\"true\"], not :focus" +
               (f" ({', '.join(sorted(set(fout)))})" if fout else ""))
         # B422: a picture set once keeps the colour of the theme that was on then (black on black after a change).

@@ -3057,10 +3057,12 @@ class Winkel(Venster):
         """opdracht: de argumenten waarmee de Winkel gestart werd ('--zoek <tekst>', 'appstream://<id>', een
         .flatpakref...). Alles wat de Winkel bij het openen laat zien, komt daarvandaan (zie opdracht_uit)."""
         scroll = QScrollArea()
+        scroll.setFocusPolicy(Qt.FocusPolicy.ClickFocus)   # (Tab goes to what is on the page, not to the page)
         # Rechts een stapel: 0 = de lijst met apps, 1 = de pagina van één app (Terug brengt je weer naar de lijst).
         stapel = QStackedWidget()
         stapel.addWidget(scroll)
         pagina_scroll = QScrollArea()
+        pagina_scroll.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         pagina_scroll.setFrameShape(QFrame.Shape.NoFrame)
         pagina_scroll.setWidgetResizable(True)
         pagina_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)

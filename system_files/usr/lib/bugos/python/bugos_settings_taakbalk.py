@@ -16,7 +16,7 @@ import os
 
 import bugos_config as bi
 import bugos_settings_dependencies as deps
-from bugos_ui import K, Kaart, Rij, Segment, draai, label, px, ring_zichtbaar, sectie, t
+from bugos_ui import K, Kaart, Rij, Segment, draai, label, px, ring_around, sectie, t
 from bugos_settings_onderdelen import Blad, Kolommen, beta_next_to, in_order, op_achtergrond
 from bugos_settings_systeem import Schakelaars
 from PySide6.QtCore import QRectF, QSize, Qt
@@ -210,6 +210,7 @@ class StijlPlaatje(QPushButton):
         super().__init__()
         self.stijl = stijl
         self.setObjectName("stijlplaatje")
+        ring_around(self, 11)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(naam)
@@ -242,12 +243,8 @@ class StijlPlaatje(QPushButton):
             p.setBrush(QColor(255, 255, 255, 60))
             p.setPen(QPen(QColor(255, 255, 255, 90), 1))
             p.drawRoundedRect(balk, 4, 4)
-        if self.isChecked() or self.underMouse() or ring_zichtbaar(self):
-            kleur = QColor(K["accent"]) if self.isChecked() else QColor(K["rand_sterk"])
-            pen = QPen(kleur, 2)
-            if ring_zichtbaar(self) and not self.isChecked():
-                pen.setStyle(Qt.PenStyle.DashLine)
-            p.setPen(pen)
+        if self.isChecked() or self.underMouse():
+            p.setPen(QPen(QColor(K["accent"] if self.isChecked() else K["rand_sterk"]), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 10, 10)
         p.end()

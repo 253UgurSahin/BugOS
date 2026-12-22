@@ -156,6 +156,7 @@ class AppPermissionsDialog(QDialog):
         self.group.lay.setContentsMargins(4, 4, 4, 4)
         self.group.voeg(label(t("Even kijken…", "Checking…"), "klein"))
         scroll = QScrollArea()
+        scroll.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)

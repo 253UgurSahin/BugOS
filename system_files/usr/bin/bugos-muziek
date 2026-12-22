@@ -31,7 +31,7 @@ import bugos_music_lists as ml  # noqa: E402
 import bugos_mpris  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Segment, TitleBar, button_text, label, lijn_icoon,  # noqa: E402
                       maak_app, name_clear_button, ronde_knop, sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
-from PySide6.QtCore import (QAbstractTableModel, QEvent, QLocale, QModelIndex, QPoint, QRect, QSize,  # noqa: E402
+from PySide6.QtCore import (QAbstractTableModel, QEvent, QLocale, QModelIndex, QPoint, QRect, QRectF, QSize,  # noqa: E402
                             QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap  # noqa: E402
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer  # noqa: E402
@@ -154,6 +154,7 @@ class AlbumTekenaar(QStyledItemDelegate):
             p.setPen(QColor(K["accent"]))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(hoes.adjusted(-2, -2, 2, 2), 10, 10)
+        bugos_ui.paint_item_ring(p, opt, QRectF(hoes).adjusted(-4, -4, 4, 4), 12)
         if onder:
             k = self._knop_vak(opt.rect)
             p.setPen(Qt.PenStyle.NoPen)
@@ -766,6 +767,7 @@ class Muziek(QWidget):
         self.k_vorige.clicked.connect(self.vorige)
         self.k_speel = QPushButton()
         self.k_speel.setObjectName("speelknop")
+        bugos_ui.ring_around(self.k_speel, bugos_ui.RING_PILL)
         self.k_speel.setFixedSize(QSize(bugos_ui.px(36), bugos_ui.px(36)))
         self.k_speel.setIconSize(QSize(18, 18))
         self.k_speel.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -845,28 +847,34 @@ class Muziek(QWidget):
                 background: transparent; color: {K['tekst']}; font-weight: 400; }}
             QPushButton#nav:hover {{ background: {K['knop']}; }}
             QPushButton#nav:checked {{ background: {K['knop_hover']}; color: {K['tekst']}; font-weight: 600; }}
+            QPushButton#nav[ring="true"] {{ border: 2px solid {K['accent']}; padding: 5px 8px; }}
             QPushButton#navsectie {{ text-align: left; padding: 4px 10px; border: none; border-radius: 6px;
                 background: transparent; color: {K['tekst3']}; font-size: {bugos_ui.px(11)}px; font-weight: 600;
                 letter-spacing: 0.6px; }}
             QPushButton#navsectie:hover, QPushButton#navsectie:checked {{ color: {K['tekst']}; }}
+            QPushButton#navsectie[ring="true"] {{ border: 2px solid {K['accent']}; padding: 2px 8px; }}
             QPushButton#navplus {{ border: none; background: transparent; border-radius: 6px; min-width: 22px;
                 max-width: 22px; min-height: 22px; max-height: 22px; }}
             QPushButton#navplus:hover {{ background: {K['knop']}; }}
+            QPushButton#navplus[ring="true"] {{ border: 2px solid {K['accent']}; padding: 4px 14px; }}
             QListWidget#zijlijsten {{ background: transparent; border: none; }}
             QListWidget#zijlijsten::item {{ padding: 5px 6px; border-radius: 8px; color: {K['tekst']}; }}
             QListWidget#zijlijsten::item:hover {{ background: {K['knop']}; }}
             QListWidget#zijlijsten::item:selected {{ background: {K['knop_hover']}; color: {K['tekst']}; }}
+            QListWidget#zijlijsten[ring="true"]::item:focus {{ border: 2px solid {K['accent']}; padding: 3px 4px; }}
             QFrame#spelerbalk {{ background: {K['achter']}; border: none; }}
             QPushButton#speelknop {{ background: {K['tekst']}; border: none; border-radius: {bugos_ui.px(18)}px; }}
             QPushButton#speelknop:hover {{ background: {K['tekst2']}; }}
-            QPushButton#speelknop[ring="true"] {{ border: 2px solid {K['accent']}; }}
             QTreeView#nummers, QListWidget#albums, QListWidget#artiesten, QListWidget#wachtrij, QListWidget#lijsten,
             QTreeWidget#zenders {{
                 background: {K['vlak']}; border: none; }}
+            QTreeView#nummers[ring="true"], QTreeWidget#zenders[ring="true"] {{ border: 2px solid {K['accent']}; }}
             QTreeView#nummers::item {{ padding: 5px 4px; }}
             QTreeView#nummers::item:selected, QListWidget#wachtrij::item:selected,
             QListWidget#artiesten::item:selected {{ background: {K['knop_hover']}; color: {K['tekst']}; }}
             QListWidget#artiesten::item, QListWidget#wachtrij::item, QListWidget#lijsten::item {{ padding: 7px 12px; }}
+            QListWidget#artiesten[ring="true"]::item:focus, QListWidget#wachtrij[ring="true"]::item:focus,
+            QListWidget#lijsten[ring="true"]::item:focus {{ border: 2px solid {K['accent']}; padding: 5px 10px; }}
             QListWidget#lijsten::item:selected, QTreeWidget#zenders::item:selected {{
                 background: {K['knop_hover']}; color: {K['tekst']}; }}
             QTreeWidget#zenders::item {{ padding: 6px 4px; }}

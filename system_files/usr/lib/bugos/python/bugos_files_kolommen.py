@@ -20,7 +20,7 @@ from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, plek_namen, toon_n
 from bugos_files_appdata import is_appdata
 from bugos_files_drive import system_locked
 from bugos_files_tegels import Voorbeelden, teken_map, teken_papier, teken_slot
-from bugos_ui import K, label, lijn_pixmap, px, schaal_css, t
+from bugos_ui import K, label, lijn_pixmap, paint_item_ring, px, schaal_css, t
 from PySide6.QtCore import (
     QLocale,
     QMimeDatabase,
@@ -235,6 +235,7 @@ class RijTekenaar(QStyledItemDelegate):
             vak = QPainterPath()
             vak.addRoundedRect(r, 8, 8)
             p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
+        paint_item_ring(p, optie, r, 8)
         z = self.zoom
         icoon = QRectF(r.left() + 8, r.center().y() - 9 * z, 20 * z, 18 * z)
         if is_map:

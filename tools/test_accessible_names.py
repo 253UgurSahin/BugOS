@@ -9,7 +9,9 @@ password field. Then every interactive widget that can be seen is checked:
   custom clickable tiles or rows (anything that takes keyboard focus) have an accessible name: what Orca reads.
   Qt gives a button with text its text as the name; an icon-only button, a slider or a tile needs setAccessibleName;
 - a custom widget that takes keyboard focus has a role a screen reader understands (not a bare 'client' pane);
-- the main window has a visible keyboard focus style: bugos_ui's focus ring is installed (focus_ring_aan).
+- the main window has a visible keyboard focus style: bugos_ui's focus ring is installed (focus_ring_aan), and every
+  place you reach with Tab really looks different with the keyboard on it, in light, in dark and in a contrast theme
+  (B400: a chosen card, a switch that is on, the sidebar and more looked the same). A page is no such place.
 
 And, statically, the QML of the BugOS shell and its menus: an item that is clicked through a MouseArea (a button
 made by hand) says what it is (Accessible.name and Accessible.role on the MouseArea or the item around it), so the
@@ -20,6 +22,7 @@ Nothing on your computer changes. Usage:  QT_QPA_PLATFORM=offscreen python3 tool
 
 from __future__ import annotations
 
+import collections
 import json
 import os
 import re
@@ -129,6 +132,75 @@ def zoek_gaten(top) -> tuple[list[str], list[str], int]:
     return zonder, rol, geteld
 
 
+def _light(rgb: int) -> float:
+    """How bright a pixel is (the relative luminance of WCAG)."""
+    parts = [((rgb >> shift) & 255) / 255 for shift in (16, 8, 0)]
+    r, g, b = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in parts]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def clear_change(one, other) -> int:
+    """How many pixels differ clearly between two pictures: a contrast of 3:1 or more, or quite another colour."""
+    from PySide6.QtGui import QImage
+    if one.size() != other.size():
+        return one.width() * one.height()
+    a, b = (memoryview(x.convertToFormat(QImage.Format.Format_RGB32).constBits()).cast("I") for x in (one, other))
+    pairs = collections.Counter(p for p in zip(a, b) if p[0] != p[1])
+    count = 0
+    for (x, y), n in pairs.items():
+        dark, bright = sorted((_light(x), _light(y)))
+        if (bright + 0.05) / (dark + 0.05) >= 3 or max(abs((x >> k & 255) - (y >> k & 255)) for k in (0, 8, 16)) >= 100:
+            count += n
+    return count
+
+
+def blind_stops(top) -> tuple[list[tuple[str, str]], int]:
+    """(what you reach with Tab and hardly changes with the keyboard on it: the kind and the name, how many were looked at).
+    A button, a switch or a card needs a ring of 2 px all around, and stays as large as it was; in a list, a tree, a row of
+    tabs or a slider one part shows it. A text field shows it with its cursor; an empty list has nothing to show."""
+    import shiboken6
+    from PySide6.QtCore import QPoint, QRect, Qt
+    from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QApplication, QLineEdit,
+                                   QPlainTextEdit, QScrollArea, QTabBar, QTextEdit, QWidget)
+    blind, count = [], 0
+    top.activateWindow()
+    QApplication.processEvents()
+    for w in top.findChildren(QWidget):
+        if not shiboken6.isValid(w) or w.window() is not top or not w.focusPolicy() & Qt.FocusPolicy.TabFocus \
+                or w.focusProxy() is not None or not w.isEnabled() or not w.isVisible() \
+                or isinstance(w, (QLineEdit, QPlainTextEdit, QTextEdit)) or type(w).__name__ in ROLE_EXCEPTIONS \
+                or isinstance(w, QAbstractItemView) and (w.model() is None or not w.model().rowCount()) \
+                or isinstance(w, QTabBar) and not w.count():
+            continue
+        around = w.parentWidget()
+        while around is not None and around is not top:
+            if isinstance(around, QScrollArea) and around.widget() is not None and around.widget().isAncestorOf(w):
+                around.ensureWidgetVisible(w)
+            around = around.parentWidget()
+        if w.visibleRegion().isEmpty():
+            continue
+        if QApplication.focusWidget() is not None:
+            QApplication.focusWidget().clearFocus()
+        w.setFocus(Qt.FocusReason.ShortcutFocusReason)   # (counts as the keyboard, as Tab does)
+        QApplication.processEvents()
+        if QApplication.focusWidget() is not w:
+            continue
+        count += 1
+        spot = QRect(w.mapTo(top, QPoint(0, 0)), w.size()).adjusted(-8, -8, 8, 8) & top.rect()
+        with_focus, size = top.grab(spot).toImage(), w.size()
+        w.clearFocus()
+        QApplication.processEvents()
+        change = clear_change(with_focus, top.grab(spot).toImage())
+        whole = isinstance(w, (QAbstractScrollArea, QAbstractSlider, QTabBar))
+        what = f"{type(w).__name__}#{w.objectName()}"
+        name = w.accessibleName() or getattr(w, "text", str)() or beschrijf(w)
+        if w.size() != size:
+            blind.append((what + " changes size", name))
+        elif change < (60 if whole else 1.3 * 2 * (w.width() + w.height())):
+            blind.append((what, name))
+    return blind, count
+
+
 def kind(naam: str, programma: str, args: list[str]) -> None:
     """Start one program offscreen, look at its windows (for Settings: every page) and print the gaps as JSON."""
     from PySide6.QtCore import QEventLoop, QTimer
@@ -150,7 +222,7 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
         wacht(700)
         vensters = [w for w in app.topLevelWidgets() if w.isVisible() and w.width() > 50 and w.height() > 50]
         w = eigen if isinstance(eigen, QWidget) else (vensters[0] if vensters else None)
-        uit: dict = {"venster": w is not None, "zonder": [], "rol": [], "geteld": 0, "paginas": 0}
+        uit: dict = {"venster": w is not None, "zonder": [], "rol": [], "geteld": 0, "paginas": 0, "blind": {}, "stops": 0}
         if w is not None:
             uit["ring"] = bool(getattr(bugos_ui, "_RING_WACHT", None))
 
@@ -159,6 +231,12 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
                 uit["zonder"] += [f"{waar}{x}" for x in zonder]
                 uit["rol"] += [f"{waar}{x}" for x in rol]
                 uit["geteld"] += geteld
+
+            def look(where: str) -> None:
+                blind, count = blind_stops(w)
+                uit["stops"] += count
+                for what, name in blind:
+                    uit["blind"].setdefault(what, []).append(f"{name!r} in {where}")
 
             neem(zoek_gaten(w))
             ga_naar = getattr(w, "ga_naar", None)
@@ -181,6 +259,15 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
                     wacht(50)
                     neem(zoek_gaten(d), f"[{d.windowTitle()}] ")
                     d.close()
+            for theme, how in (("light", {"donker": False}), ("dark", {"donker": True}),
+                               ("contrast theme", {"donker": False, "contrast": "desert"})):
+                bugos_ui.zet_thema(**how)
+                wacht(50)
+                look(theme)
+                for cls in paginas if naam == "settings" and paginas else ():
+                    ga_naar(cls.sleutel)
+                    wacht(30)
+                    look(f"{cls.sleutel}, {theme}")
         uit["zonder"] = sorted(set(uit["zonder"]))
         uit["rol"] = sorted(set(uit["rol"]))
         print("UITSLAG " + json.dumps(uit), flush=True)
@@ -340,6 +427,8 @@ def apps(alleen: list[str]) -> None:
         klopt(not u["rol"], f"{naam}: focusable custom widgets have a role" +
               ("".join(f"\n        - {x}" for x in u["rol"]) if u["rol"] else ""))
         klopt(u.get("ring", False), f"{naam}: keyboard focus is visible (bugos_ui focus ring installed)")
+        klopt(not u["blind"], f"{naam}: every place you reach with Tab shows that you are there ({u['stops']} looked at)" +
+              "".join(f"\n        - {what}, {len(where)}x: {'; '.join(where[:3])}" for what, where in u["blind"].items()))
     print(f"\n{totaal} controls checked in {len(APPS)} windows.")
 
 

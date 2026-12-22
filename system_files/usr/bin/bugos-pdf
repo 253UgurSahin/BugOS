@@ -897,6 +897,7 @@ class FormPaneel(QScrollArea):
         super().__init__()
         self.blad = blad
         self.setObjectName("formpaneel")
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)

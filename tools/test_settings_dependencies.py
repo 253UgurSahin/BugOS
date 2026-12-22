@@ -827,6 +827,31 @@ esac
 finally:
     bi.VOORBEELD = True
 
+# B400: with Tab you come to the link at once (Qt stops at the line first, where Enter does nothing), and then go on.
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget  # noqa: E402
+box = QWidget()
+box_lay = QVBoxLayout(box)
+above, line, below = QPushButton("above"), deps.DependencyLine(deps.BY_KEY["taskbar-tray-dock"]), QPushButton("below")
+for part in (above, line, below):
+    box_lay.addWidget(part)
+line.show_text({})
+line.show()
+opened: list[str] = []
+line.linkActivated.connect(opened.append)
+box.show()
+box.activateWindow()
+settle()
+above.setFocus()
+walk = []
+for key in (Qt.Key.Key_Tab, Qt.Key.Key_Return, Qt.Key.Key_Tab, Qt.Key.Key_Backtab, Qt.Key.Key_Backtab):
+    QTest.keyClick(app.focusWidget(), key)
+    walk.append((type(app.focusWidget()).__name__, line.selectedText(), len(opened)))
+check(walk == [("DependencyLine", "Dock", 0), ("DependencyLine", "Dock", 1), ("QPushButton", "", 1), ("DependencyLine", "Dock", 1),
+               ("QPushButton", "", 1)],
+      f"keyboard: the link in a line about another setting is one stop, and Enter opens it ({walk})")
+box.close()
+
 win.close()
 print()
 print("All dependency checks passed." if not failures else f"{failures} check(s) FAILED.")

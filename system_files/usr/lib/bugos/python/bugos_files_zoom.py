@@ -183,7 +183,7 @@ QSlider#zoomschuif::sub-page:horizontal {{ height: 4px; border-radius: 2px; back
 QSlider#zoomschuif::handle:horizontal {{ width: 12px; height: 12px; margin: -4px 0; border-radius: 6px;
   background: #FFFFFF; border: 1px solid {K['rand_sterk']}; }}
 QSlider#zoomschuif::handle:horizontal:hover {{ border-color: {K['accent']}; }}
-QSlider#zoomschuif[ring="true"]::handle:horizontal {{ border: 2px solid {K['accent']}; }}
+QSlider#zoomschuif[ring="true"]::handle:horizontal {{ border: 3px solid {K['accent']}; }}
 """
 
     def value(self) -> float:

@@ -36,7 +36,7 @@ sys.path.insert(0, "/usr/lib/bugos/python")
 import bugos_config as bi  # noqa: E402
 from bugos_ui import (  # noqa: E402
     CONFIG, TAAL, K, Groep, Knop, Rij, Venster, bestaat, label, leeg_groep,
-    lijn_icoon, maak_app, px, sectie, start, t, uitvoeren, zet_label_icoon, zoeksleutel,
+    lijn_icoon, maak_app, px, ring_around, sectie, start, t, uitvoeren, zet_label_icoon, zoeksleutel,
 )
 import bugos_battery_usage as bu  # noqa: E402
 from bugos_settings_account import InloggenPagina, TijdPagina, _foto_icoon  # noqa: E402
@@ -181,6 +181,7 @@ class StatKaart(QFrame):
     def __init__(self, icoon: str, naam: str):
         super().__init__()
         self.setObjectName("stat")
+        ring_around(self, 12)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         lay = QVBoxLayout(self)

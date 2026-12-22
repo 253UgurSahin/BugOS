@@ -354,6 +354,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         self.leeg.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         ll.addStretch(2)
         self.computer = QScrollArea()
+        self.computer.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.computer.setFrameShape(QFrame.Shape.NoFrame)
         self.computer.setWidgetResizable(True)
         self.computer.viewport().setAutoFillBackground(False)

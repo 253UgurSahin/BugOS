@@ -1743,6 +1743,7 @@ class Teksteditor(QWidget):
                 padding: 2px {bugos_ui.px(4)}px; color: {K['tekst3']}; font-size: {klein}px;
                 font-weight: 400; }}
             QPushButton#statusknop:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
+            QPushButton#statusknop[ring="true"] {{ border: 2px solid {K['accent']}; padding: 0 {bugos_ui.px(4) - 2}px; }}
             QSplitter#splitser::handle {{ background: {K['rand']}; }}
             QFrame#verkenner {{ background: {K['achter']}; }}
             QLabel#verkennerkop {{ color: {K['tekst3']}; font-size: 11px; font-weight: 700; letter-spacing: 1px; }}

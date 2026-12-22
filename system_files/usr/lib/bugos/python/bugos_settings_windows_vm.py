@@ -213,6 +213,7 @@ class FoundAppsDialog(QDialog):
             self.boxes.append(box)
         col.addStretch(1)
         area = QScrollArea()
+        area.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         area.setFrameShape(QFrame.Shape.NoFrame)
         area.setWidgetResizable(True)
         area.setWidget(inner)

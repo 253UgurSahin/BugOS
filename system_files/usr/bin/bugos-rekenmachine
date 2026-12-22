@@ -482,6 +482,9 @@ class Rekenmachine(QWidget):
             QFrame#wetlijn {{ background: {K['rand']}; margin: 8px 0; }}
             QFrame#segment[titlebar="true"] QPushButton {{ min-height: {bugos_ui.px(22)}px; max-height: {bugos_ui.px(22)}px;
                 padding: 0 10px; }}
+            QFrame#segment[klein="true"] QPushButton[ring="true"] {{ min-height: 16px; max-height: 16px; padding: 0 6px; }}
+            QFrame#segment[titlebar="true"] QPushButton[ring="true"] {{ min-height: {bugos_ui.px(22) - 4}px;
+                max-height: {bugos_ui.px(22) - 4}px; padding: 0 8px; }}
         """)
         for k in self.knoppen.values():
             k.update()

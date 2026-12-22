@@ -44,7 +44,6 @@ def stijl() -> str:
         QPushButton#tekstknop:hover {{ color: {K['tekst']}; text-decoration: underline; }}
         QPushButton#tekstknop:disabled {{ color: {K['tekst3']}; }}
         QPushButton#tekstknop[rood="true"] {{ color: {K['accent_gekozen']}; }}
-        QPushButton#tekstknop[ring="true"] {{ border: none; text-decoration: underline; color: {K['tekst']}; }}
         QFrame#toast {{ background: #16171C; border-radius: {px(17)}px; }}
         QLabel#toasttekst {{ color: #FFFFFF; font-size: {px(12)}px; background: transparent; }}
     """ + TekstTabs.stijl()
@@ -86,6 +85,7 @@ def tekst_knop(tekst: str, tip: str = "", rood: bool = False) -> QPushButton:
     """A lesser choice as plain text ('Somewhere else…', 'Undo everything'), next to the one red button."""
     k = QPushButton(tekst)
     k.setObjectName("tekstknop")
+    bugos_ui.ring_around(k, 4)
     k.setProperty("rood", "true" if rood else "false")
     k.setCursor(Qt.CursorShape.PointingHandCursor)
     if tip:
@@ -202,6 +202,7 @@ class TekstTabs(QWidget):
         for i, tekst in enumerate(teksten):
             k = QPushButton(tekst)
             k.setObjectName("teksttab")
+            bugos_ui.ring_around(k, 4)
             k.setCheckable(True)
             k.setCursor(Qt.CursorShape.PointingHandCursor)
             k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -228,5 +229,4 @@ class TekstTabs(QWidget):
             QPushButton#teksttab:hover {{ color: {K['tekst']}; }}
             QPushButton#teksttab:checked {{ color: {K['tekst']}; font-weight: 600;
                 border-bottom: 2px solid {K['accent_gekozen']}; }}
-            QPushButton#teksttab[ring="true"] {{ text-decoration: underline; }}
         """
