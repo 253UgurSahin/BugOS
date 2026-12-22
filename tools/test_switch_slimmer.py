@@ -532,6 +532,69 @@ klopt(not (THUIS / ".local" / "share" / "fonts").exists() and not TBMAP.exists()
 klopt("mail:goed:Je Thunderbird van Windows" in _teksten and "Taal en notatie" in _teksten,
       "terugdraaien: Thunderbird heet Thunderbird (niet 'Firefox'); taal teruggezet: 'zie je na opnieuw inloggen'")
 
+# ============================================================================== the background ===
+# B481: the BugOS desktop has no Plasma, so plasma-apply-wallpaperimage did nothing there: your Windows wallpaper never came and
+# undo had nothing to put back. Now both go the way of Settings, on both desktops, and the picture that you had is kept for undo.
+from PySide6.QtGui import QColor, QImage  # noqa: E402
+
+
+def picture(path: Path, colour: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image = QImage(64, 36, QImage.Format.Format_RGB32)
+    image.fill(QColor(colour))
+    assert image.save(str(path))
+    return path
+
+
+def shown() -> str:
+    """The colour of the background now (a JPEG gives #0000fe for blue), or 'own' for BugOS's own."""
+    now = Path(bi.background_in_use())
+    if not now.is_file():
+        return "own" if now == _own else str(now)
+    c = QImage(str(now)).pixelColor(9, 9)
+    return {(1, 0, 0): "red", (0, 1, 0): "lime", (0, 0, 1): "blue", (1, 1, 0): "yellow"}[
+        tuple(round(v) for v in (c.redF(), c.greenF(), c.blueF()))]
+
+
+_appletsrc = THUIS / ".config" / "plasma-org.kde.plasma.desktop-appletsrc"
+nep("plasma-apply-wallpaperimage", f"""echo "plasma-apply-wallpaperimage $*" >> "{LOG}"
+[ -n "$BUGOS_SCHIL" ] && {{ echo "No such method evaluateScript"; exit 1; }}
+printf '[Containments][1][Wallpaper][org.kde.image][General]\nImage=file://%s\n' "${{1// /%20}}" > "{_appletsrc}"
+""")
+_own = Path("/usr/share")   # stands in for BugOS's own package, /usr/share/wallpapers/bugos: a folder under /usr that is there
+os.environ["BUGOS_ACHTERGRONDEN"] = str(_own / "contents")
+_drive = picture(TMP / "drive" / "achtergrond.jpg", "blue").parent
+for _desktop in ("the BugOS desktop", "BugOS classic"):
+    os.environ.pop("BUGOS_SCHIL", None)
+    if _desktop == "the BugOS desktop":
+        os.environ["BUGOS_SCHIL"] = "1"
+    for _before in ("own", "red", "lime"):
+        for _p in (THUIS / ".config" / "bugos" / "achtergrond", _appletsrc, lb.pad()):
+            _p.unlink(missing_ok=True)
+        shutil.rmtree(bi.eigen_achtergrond_map(), ignore_errors=True)
+        if _before != "own":   # a photo of your own, once with a space in its name
+            assert bi.zet_achtergrond(str(picture(TMP / ("my photo.png" if _before == "red" else "photo.png"), _before)))
+        LOG.write_text("")
+        lb.ACTIEF = lb.Logboek()
+        _seen = []
+        for _windows in ("blue", "yellow"):   # a second transfer, from another computer: undo goes back to before the first
+            picture(_drive / "achtergrond.jpg", _windows)
+            _said = bo.achtergrond_zetten(_drive)
+            _seen.append((_said[0].soort, shown()))
+        lb.ACTIEF = None
+        klopt(_seen == [(ot.GOED, "blue"), (ot.GOED, "yellow")] and ("plasma-apply" in log()) == (_desktop == "BugOS classic"),
+              f"B481: {_desktop}, first {_before}: your Windows wallpaper is the background ({_seen}, {log()[:28]!r})")
+        _said = [u.tekst for u in lb.terugdraaien() if u.deel == "achtergrond"]
+        klopt(_said == ["Je vorige achtergrond is terug."] and shown() == _before and not list(lb.map_().glob("background*")),
+              f"B481: {_desktop}: undo puts it back ({_before}: {_said}, {shown()}, {list(lb.map_().glob('background*'))})")
+# A picture that cannot be shown (a drive that was pulled out too early) does not become an empty desktop.
+os.environ["BUGOS_SCHIL"] = "1"
+(_drive / "achtergrond.jpg").write_bytes(b"broken off")
+_said = bo.achtergrond_zetten(_drive)
+klopt(_said[0].soort == ot.ZELF and shown() == "lime", f"B481: a broken picture changes nothing ({_said[0].tekst}, {shown()})")
+os.environ.pop("BUGOS_SCHIL")
+os.environ.pop("BUGOS_ACHTERGRONDEN")
+
 # ================================================================================= het venster ===
 import bugos_ui  # noqa: E402
 from PySide6.QtCore import QElapsedTimer  # noqa: E402

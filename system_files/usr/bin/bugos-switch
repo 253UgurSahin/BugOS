@@ -32,6 +32,7 @@ from pathlib import Path
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 from bugos_ui import t, thread_run  # noqa: E402
+import bugos_config as bi  # noqa: E402
 import bugos_overstap_bestanden as ob  # noqa: E402
 import bugos_overstap_firefox as ff  # noqa: E402
 import bugos_overstap_logboek as lb  # noqa: E402
@@ -172,17 +173,13 @@ def achtergrond_zetten(bron: Path) -> list[ot.Uitslag]:
     doel.write_bytes(achtergrond.read_bytes())
     lb.bestand_erbij(doel)
     # Hoe de achtergrond nu is, voor 'Alles terugdraaien'.
-    lb.onthoud("achtergrond", oud=lb.lees_achtergrond())
-    try:
-        klaar = subprocess.run(["plasma-apply-wallpaperimage", str(doel)], capture_output=True, timeout=10)
-        if klaar.returncode == 0:
-            return [ot.Uitslag("achtergrond", ot.GOED, t("Je Windows-achtergrond is nu ook je BugOS-achtergrond.",
-                                                         "Your Windows wallpaper is now your BugOS wallpaper too."))]
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return [ot.Uitslag("achtergrond", ot.ZELF, t(f"Hij staat in Afbeeldingen ({doel.name}). Kies hem in Instellingen > "
-                                                 "Uiterlijk.", f"It is in Pictures ({doel.name}). Choose it in Settings > "
-                                                 "Appearance."))]
+    lb.remember_background()
+    if bi.zet_achtergrond(str(doel)):   # the way of Settings: it works in the BugOS desktop too, which has no Plasma (B481)
+        return [ot.Uitslag("achtergrond", ot.GOED, t("Je Windows-achtergrond is nu ook je BugOS-achtergrond.",
+                                                     "Your Windows wallpaper is now your BugOS wallpaper too."))]
+    return [ot.Uitslag("achtergrond", ot.ZELF, t(
+        "Hij staat in Afbeeldingen ({n}). Kies hem in Instellingen > Uiterlijk.",
+        "It is in Pictures ({n}). Choose it in Settings > Appearance.").format(n=doel.name))]
 
 
 # Wat er na de bestanden gebeurt, in deze volgorde (het Firefox-profiel vóór de bladwijzers: die gaan erin).

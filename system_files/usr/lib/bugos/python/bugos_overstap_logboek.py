@@ -31,6 +31,7 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import unquote
 
 import bugos_config as bi
 import bugos_overstap_toepassen as ot
@@ -308,6 +309,23 @@ def lees_achtergrond() -> str:
     return ""
 
 
+def remember_background() -> None:
+    """The background of now, for undo. Of a picture of your own a copy stays next to the log: with a new background, BugOS
+    removes the one that it kept of the old picture (bi.zet_achtergrond). Only the first time counts, as with every old value."""
+    if ACTIEF is None or any(a.get("soort") == "achtergrond" for a in ACTIEF.data["acties"]):
+        return
+    now = bi.background_in_use()
+    if Path(now).is_file() and not now.startswith("/usr/"):
+        copy = map_() / f"background{Path(now).suffix}"
+        try:
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(now, copy)
+            now = str(copy)
+        except OSError:
+            pass   # no room: undo then says that you choose it yourself
+    onthoud("achtergrond", oud=now)
+
+
 def lees_standaardprinter() -> str:
     try:
         return next((p.naam for p in bi.printers() if p.standaard), "")
@@ -459,13 +477,11 @@ def terugdraaien(boek: Logboek | None = None) -> list[ot.Uitslag]:
                         "Verwijderen).", "The bookmarks are already in Firefox: remove the '{m}' folder from the "
                         "bookmarks toolbar (right-click > Delete).").format(m=ot._tekst(a.get("map"), 80))))
             elif soort == "achtergrond":
-                oud = str(a.get("oud") or "")
-                plaatje = oud[len("file://"):] if oud.startswith("file://") else oud
-                if plaatje and Path(plaatje).exists():
-                    r = subprocess.run(["plasma-apply-wallpaperimage", plaatje], capture_output=True, timeout=10)
-                    achtergrond_ok = r.returncode == 0
-                else:
-                    achtergrond_ok = False
+                oud = str(a.get("oud") or "")   # (a log from before B481: 'file://...', as Plasma writes it)
+                plaatje = unquote(oud[len("file://"):]) if oud.startswith("file://") else oud
+                achtergrond_ok = bool(plaatje) and Path(plaatje).exists() and bi.zet_achtergrond(plaatje)
+                if achtergrond_ok and Path(plaatje).parent == map_():
+                    Path(plaatje).unlink(missing_ok=True)   # the copy of remember_background: it has done its work
             elif soort == "muis":
                 ok = bi.zet_aanwijzer(str(a.get("sysnaam")), str(a.get("wat")), a.get("oud"))
                 (instellingen_ok if ok else instellingen_mis).append("muis")
