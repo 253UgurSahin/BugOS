@@ -636,9 +636,11 @@ def tick(now: datetime | None = None, uid_of=None) -> int:
         if child.enabled and day.limit is not None and usage["seconds"] >= day.limit * 60:
             reached[user] = now.weekday()
         left = remaining(day, int(usage["seconds"]), now) if child.enabled else None
-        if left is None or left > WARN_AT[0] * 60:
-            usage["warned"], usage["locked"] = [], False
-        elif active:
+        if left is None or left > 0:
+            # A parent can give extra time: that is a new end, with its own warnings and lock before the sessions end.
+            usage["warned"] = [m for m in usage["warned"] if left is not None and left <= m * 60 and not usage["locked"]]
+            usage["locked"] = False
+        if active and left is not None and left <= WARN_AT[0] * 60:
             language = user_language(user)
             if left <= 0:
                 if not usage["locked"]:

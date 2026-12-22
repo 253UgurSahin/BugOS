@@ -460,6 +460,31 @@ check(["loginctl", "lock-session", "3"] in calls() and "De schermtijd is op" in 
       "tick: at the end of the allowed hours the session locks")
 unlock()
 
+
+# B147: a parent gives a little extra time (5 minutes or less). That is a new end: warnings, the lock, and only then out.
+def evening(hour: int, minute: int, until: int) -> list[str]:
+    """What the round at that time does to anna, who may be on the computer until 'until' (minutes after midnight)."""
+    fam_policy["anna"].days = [fam.Day(None, 7 * 60, until)] * 7
+    policy_file.write_text(fam.policy_text(fam_policy))
+    set_state(sessions={"anna": [dict(active)]})
+    unlock()
+    reset_calls()
+    tick_at(datetime(2026, 12, 17, hour, minute, 0))
+    return [c[-2] if c[0] == "runuser" else c[1] for c in calls() if c[0] == "runuser" or c[1] in ("lock-session",
+                                                                                                    "terminate-user")]
+
+
+extra = {f"21:{m}": evening(21, m, 21 * 60 + 30) for m in range(26, 32)}
+check(["Nog 4 minuten schermtijd"] == extra["21:26"] and extra["21:27"] == extra["21:28"] == []
+      and extra["21:29"] == ["Nog 1 minuut schermtijd"] and extra["21:30"][-1:] == ["lock-session"]
+      and extra["21:31"] == ["terminate-user"],
+      f"tick: extra time after the lock: how much is left, a warning, the lock, and a minute later the end ({extra})")
+extra = {f"21:{m}": evening(21, m, 21 * 60 + (45 if m < 45 else 48)) for m in range(39, 49)}
+check(extra["21:40"] == ["Nog 5 minuten schermtijd"] and extra["21:44"] == extra["21:47"] == ["Nog 1 minuut schermtijd"]
+      and extra["21:48"][-1:] == ["lock-session"],
+      f"tick: extra time in the last minute: the warning at 1 minute comes again ({extra})")
+unlock()
+
 # B165: the owner of a session may tell logind that it is locked (busctl ... SetLockedHint b true, no password). That only
 # counts while the lock screen really runs: this user's, started by the KWin that reads the keyboard and the mouse.
 fam_policy["anna"].days = [fam.Day(8, 0, fam.FULL_DAY)] * 7
