@@ -969,9 +969,7 @@ class PrintersPagina(Blad):
             return items
         items.append(("palet", t("Instellingen van deze printer", "Printer settings"), lambda: self.instellingen(p)))
         if p.staat == "gestopt":
-            items.append(("aan", t("Verder printen", "Resume printing"), lambda: self.doe(
-                lambda: bi.hervat_printer(p.naam), t("Even geduld...", "One moment..."),
-                t("De printer print weer.", "The printer is printing again."))))
+            items.append(("aan", t("Verder printen", "Resume printing"), lambda: self.resume(p.naam)))
         elif self.beheerder:
             items.append(("maan", t("Printen pauzeren", "Pause printing"), lambda: self.doe(
                 lambda: bi.pauzeer_printer(p.naam), t("Even geduld...", "One moment..."), t("Gepauzeerd.", "Paused."))))
@@ -1000,10 +998,30 @@ class PrintersPagina(Blad):
             self.melding.toon(fout_tekst(d.uitkomst), "fout")
             self.ververs()
 
+    def resume(self, naam: str) -> None:
+        self.doe(lambda: bi.hervat_printer(naam), t("Even geduld…", "One moment…"),
+                 t("De printer print weer.", "The printer is printing again."))
+
     def testpagina(self, naam: str) -> None:
-        op_achtergrond(self, lambda: bi.testpagina(naam), lambda ok: self.melding.toon(
-            t("De testpagina is onderweg.", "The test page is on its way.") if ok else
-            t("Dat lukte niet.", "That did not work."), "goed" if ok else "fout"))
+        op_achtergrond(self, lambda: (bi.testpagina(naam), bi.printer_now(naam)), self.test_page_sent)
+
+    def test_page_sent(self, answer: tuple | None) -> None:
+        """CUPS also takes a page for a printer that stands still, and keeps it: then that is what you hear."""
+        ok, p = answer or (False, None)
+        if p and p.staat == "gestopt":
+            text = (t("De printer is gepauzeerd.", "The printer is paused.") if p.gepauzeerd else
+                    t("De printer is gestopt.", "The printer has stopped."))
+            if ok:
+                text += " " + t("De testpagina wacht.", "The test page is waiting.")
+            self.melding.toon(text, "let_op", actie=lambda: self.resume(p.naam), seconden=12,
+                              knop=t("Verder printen", "Resume printing") if bi.NAAM_RE.match(p.naam) else "")
+            self.ververs()      # (the queue has the page now)
+        elif ok and p and p.onbereikbaar:
+            self.melding.toon(t(*STAAT_TEKST["wacht"]), "let_op")
+            self.ververs()
+        else:
+            self.melding.toon(t("De testpagina is onderweg.", "The test page is on its way.") if ok else
+                              t("Dat lukte niet.", "That did not work."), "goed" if ok else "fout")
 
     def verwijder(self, p: bi.Printer) -> None:
         if not vraag_ja(self, t("Printer verwijderen?", "Remove printer?"),

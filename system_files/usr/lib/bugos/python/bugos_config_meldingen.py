@@ -766,6 +766,14 @@ def _vb_printer(naam: str) -> Printer | None:
     return next((p for p in printers() if p.naam == naam), None)
 
 
+def printer_now(naam: str) -> Printer | None:
+    """How this printer is doing right now, or None. (Asked by its name, lpstat answers at once: for the whole list it
+    first waits a second for printers on the network.)"""
+    if _c.VOORBEELD or not NAAM_RE.match(naam):
+        return _vb_printer(naam)
+    return next(iter(lees_lpstat(_c.draai("lpstat", "-l", "-p", naam, timeout=8)[1], "")), None)
+
+
 def hervat_printer(naam: str) -> str:
     """Verder printen na een fout of een pauze: lpadmin -p Q -E zet hem aan én laat hem weer documenten aannemen.
     (Niet cupsenable via pkexec: dat is in BugOS een link naar cupsaccept, die op zijn eigen naam let.)"""

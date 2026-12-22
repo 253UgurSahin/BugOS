@@ -932,6 +932,50 @@ pp.beheerder = False
 klopt("Printen pauzeren" not in [x[1] for x in pp.menu(bi.printers()[0])],
       "menu: zonder beheerder geen 'pauzeren' (cupsdisable kan niet via pkexec)")
 pp.beheerder = True
+# B528: CUPS also takes a page for a printer that stands still, and keeps it. "The test page is on its way" was not true
+# then: you waited at the printer.
+_paused = """printer Office disabled since Tue Dec 22 16:48:58 2026 -
+\tPaused
+\tForm mounted:
+\tContent types: any
+\tDescription: Office printer
+"""
+
+
+def test_page(name: str) -> tuple:
+    """What the page says after 'Print a test page', and the button with it."""
+    pp.testpagina(name)
+    wacht()
+    return pp.melding.tekst.text(), pp.melding.knop.text()
+
+
+_says = {"ready": test_page("HP_LaserJet"), "stopped": test_page("Canon_PIXMA")}
+bi.pauzeer_printer("HP_LaserJet")
+_says["paused"] = test_page("HP_LaserJet")
+klopt(_says == {"ready": ("De testpagina is onderweg.", ""),
+                "stopped": ("De printer is gestopt. De testpagina wacht.", "Verder printen"),
+                "paused": ("De printer is gepauzeerd. De testpagina wacht.", "Verder printen")},
+      f"B528: a test page for a printer that stands still: it says so, with 'Resume printing' ({_says})")
+pp.melding.knop.click()
+wacht()
+klopt(bi.printers()[0].staat == "klaar" and pp.melding.tekst.text() == "De printer print weer.",
+      f"B528: 'Resume printing' in that message does it ({bi.printers()[0].staat}, {pp.melding.tekst.text()!r})")
+_accepts = bi.testpagina
+bi.testpagina = lambda naam: False
+bi.pauzeer_printer("HP_LaserJet")
+_refused = test_page("HP_LaserJet")
+bi.hervat_printer("HP_LaserJet")
+_failed = test_page("HP_LaserJet")
+bi.testpagina = _accepts
+bi.printers()[0].onbereikbaar = True
+_away = test_page("HP_LaserJet")
+bi.printers()[0].onbereikbaar = False
+klopt((_refused, _failed) == (("De printer is gepauzeerd.", "Verder printen"), ("Dat lukte niet.", ""))
+      and _away[0].startswith("Wacht op de printer") and _away[1] == "",
+      f"B528: not taken, or a printer that does not answer: no page on its way ({_refused}, {_failed}, {_away})")
+_opd, _, _now = vang_cups(bi.printer_now, "Office", antwoord=lambda c: (0, _paused))
+klopt(_opd == [("lpstat", "-l", "-p", "Office")] and _now.gepauzeerd and _now.omschrijving == "Office printer",
+      f"B528: how it is doing is asked at that moment, of this printer only ({_opd}, {_now})")
 _vreemd_p = bi.Printer("-x", "Vreemd", "klaar", False)
 klopt([x[1] for x in pp.menu(_vreemd_p)] == ["Als standaard gebruiken", "Testpagina printen"],
       "menu: een wachtrij met een naam die BugOS niet vertrouwt: alleen standaard en testpagina")
