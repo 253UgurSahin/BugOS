@@ -13,6 +13,7 @@ import os
 import random
 import re
 import struct
+import time
 import unicodedata
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
@@ -584,8 +585,9 @@ def lees(pad: str | os.PathLike, met_hoes: bool = False) -> tuple[Nummer, bytes 
 
 def within_reach(pad: str, folder: str = "") -> bool:
     """False: the drive with this song is not there (pulled out, or a network drive that is off). It leaves no folder, or an
-    empty one: a mount point. True also when only the song itself is gone. folder: the folder with music that has this
-    song, otherwise the folder it is in. Not for the thread of a window: a drive may not answer (bugos_speler.Reader)."""
+    empty one: a mount point. A folder that was renamed or deleted, on a drive that is there, counts too: all its songs
+    are gone. True also when only the song itself is gone. folder: the folder with music that has this song, otherwise the
+    folder it is in. Not for the thread of a window: a drive may not answer (bugos_speler.Reader)."""
     try:
         with open(pad, "rb") as f:
             f.read(1)
@@ -738,16 +740,27 @@ class Bibliotheek:
         return uit
 
     def bijwerken(self, mappen: Iterable[str | os.PathLike], voortgang: Callable[[int, int], None] | None = None,
-                  stop: Callable[[], bool] | None = None) -> bool:
-        """Kijk wat er in de mappen staat. Geeft True als er iets veranderd is."""
+                  stop: Callable[[], bool] | None = None, found: Callable[[], None] | None = None) -> bool:
+        """Kijk wat er in de mappen staat. Geeft True als er iets veranderd is. A long search keeps the songs of so far
+        after 1, 3, 7, 15... seconds, and calls found(); it keeps them too when it is stopped (B565)."""
         paden = self.zoek_bestanden(mappen, stop)
         if stop is not None and stop():
             return False
         veranderd = False
         nieuw: dict[str, Nummer] = {}
+        pause = 1       # each one longer than the last: showing a large collection takes time too
+        keep_at = time.monotonic() + pause
         for i, pad in enumerate(paden):
             if stop is not None and stop():
-                return False
+                self.nummers = self.nummers | nieuw
+                return veranderd
+            if veranderd and time.monotonic() > keep_at:
+                self.nummers = self.nummers | nieuw
+                self.bewaar_index()
+                if found is not None:
+                    found()
+                pause *= 2
+                keep_at = time.monotonic() + pause
             oud = self.nummers.get(pad)
             try:
                 st = os.stat(pad)

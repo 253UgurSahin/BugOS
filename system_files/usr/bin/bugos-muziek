@@ -294,6 +294,7 @@ def maak_tabel(model: NummerModel) -> QTreeView:
 class Zoeker(QThread):
     """De muziek in je mappen zoeken (en de gegevens lezen), op de achtergrond."""
     voortgang = Signal(int, int)
+    found = Signal()        # more songs, and the search goes on
 
     def __init__(self, bib: mz.Bibliotheek, mappen: list[str], ouder=None):
         super().__init__(ouder)
@@ -305,8 +306,8 @@ class Zoeker(QThread):
     @bugos_ui.thread_run
     def run(self) -> None:
         self.veranderd = self.bib.bijwerken(self.mappen, voortgang=lambda i, n: self.voortgang.emit(i, n),
-                                            stop=lambda: self.gestopt)
-        if self.veranderd and not self.gestopt:
+                                            stop=lambda: self.gestopt, found=self.found.emit)
+        if self.veranderd:
             self.bib.bewaar_index()
 
 
@@ -1213,6 +1214,7 @@ class Muziek(QWidget):
             return
         self.zoeker = Zoeker(self.bib, list(self.inst["mappen"]), self)
         self.zoeker.voortgang.connect(self._zoek_voortgang)
+        self.zoeker.found.connect(self.vul_alles)
         self.zoeker.finished.connect(self._gezocht)
         self.zoek_tekst.setText(t("Muziek zoeken…", "Looking for music…"))
         self.zoeker.start()

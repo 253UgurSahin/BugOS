@@ -1118,6 +1118,31 @@ os._exit(0)
 klopt((_code, _out) == (0, "True [5, 35, 30, 0]"),
       f"B570: Tab goes to the position in the song, and the arrow keys and Page Up change it ({_code}, {_out})")
 
+# B565: the first search of a large collection, on a slow drive. Music stayed empty until it was ready, and when you closed
+# Music before that, it began from zero the next time.
+_code, _out = own_process("""
+for i in range(250):
+    mm.wav(MUSIC / f"{i:03}.wav", 0.02, {"TIT2": f"Song {i}", "TALB": f"Album {i // 10}"})
+real, read = mz.lees, []
+def slow(path, met_hoes=False):
+    time.sleep(0.01)
+    read.extend([] if met_hoes else [path])     # (with a cover: for an album in the window)
+    return real(path, met_hoes)
+mz.lees = slow
+w = rk.Muziek([])
+w.show()
+shown = wait(lambda: w.m_nummers.rowCount() or w.zoeker is None) and w.zoeker is not None and w.m_nummers.rowCount()
+w.close()
+first = len(read)
+w = rk.Muziek([])
+known = len(w.bib.nummers)
+wait(lambda: w.zoeker is None)
+print(0 < shown < 250, w.v_albums.count(), 0 < first < 250 and known == first, len(read), flush=True)
+os._exit(0)
+""")
+klopt((_code, _out) == (0, "True 25 True 250"),
+      f"B565: a long search shows the songs as they are found, and goes on where it stopped ({_code}, {_out})")
+
 # Zonder muziek: uitleg en een knop naar de map Muziek.
 shutil.rmtree(MUZIEK)
 v3 = rk.Muziek([])
