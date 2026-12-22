@@ -260,6 +260,16 @@ klopt(usb.rename("party", "Party") == "Party" and usb.load("Party") == ["/m/1.mp
       "B549: on a drive that does not see capitals, other capitals are no second playlist: no ' (2)'")
 lists.delete("Feest muziek (3)")
 klopt("Feest muziek (3)" not in lists.names(), "delete")
+# B550: a playlist of your own was cut off at 4 MB (some 34,000 songs), and the next change saved the cut list.
+_limit, ml.MAX_PLAYLIST_BYTES = ml.MAX_PLAYLIST_BYTES, 100
+_songs = [f"/music/{i}.mp3" for i in range(50)]
+lists.create("Everything", _songs)
+lists.remove("Everything", [0])
+klopt(lists.load("Everything") == _songs[1:] and len(ml.read_playlist(lists.path("Everything"))) < 10,
+      f"B550: your own playlist keeps all its songs, however large; only a file from elsewhere has a limit "
+      f"({len(lists.load('Everything'))} of 49)")
+ml.MAX_PLAYLIST_BYTES = _limit
+lists.delete("Everything")
 
 data = [{"name": " Radio  Een ", "url": "http://a/x.pls", "url_resolved": "https://a/stream", "country": "Netherlands",
          "tags": "pop,news,talk,more", "bitrate": 128, "homepage": "https://a.example", "stationuuid": "u1"},

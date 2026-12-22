@@ -134,11 +134,12 @@ def parse_playlist(text: str, name: str = "", base: Path | None = None) -> list[
 
 def read_playlist(path: str | os.PathLike, own: bool = False) -> list[Entry]:
     """The entries of a playlist file; relative paths count from the folder the file is in. [] if it cannot be read.
-    own: a file of write_m3u8, always UTF-8 with the bytes of a name that is not UTF-8 as they are."""
+    own: a file of write_m3u8, always UTF-8 with the bytes of a name that is not UTF-8 as they are, and never cut off: the
+    next change writes back what was read here (B550)."""
     path = Path(path)
     try:
         with open(path, "rb") as f:
-            data = f.read(MAX_PLAYLIST_BYTES)
+            data = f.read(-1 if own else MAX_PLAYLIST_BYTES)
     except OSError:
         return []
     try:
