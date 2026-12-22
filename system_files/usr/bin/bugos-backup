@@ -27,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 from bugos_base import computer_folder, computer_id, without_id  # noqa: E402
+from bugos_cloud import folder_label, missing_text  # noqa: E402
 from bugos_ui import CONFIG, platte_tip, t  # noqa: E402
 from bugos_files_acties import dubbele_namen, kent_hoofdletters, vrije_naam  # noqa: E402
 
@@ -62,13 +63,26 @@ def bron_mappen() -> list[Path]:
     return [p for p in (gebruikersmap(x, s) for x, s in MAPPEN) if p.is_dir()]
 
 
+def missing_folders(doel: Path) -> list[str]:
+    """The names of the folders that should go along but are not here now: on a drive that is not open, or in this backup
+    before (signing in without that drive puts Pictures back in your home folder). A folder you never had is no news."""
+    eerder, thuis, weg = _lees_lijstje(doel), Path.home(), []
+    for xdg, standaard in MAPPEN:
+        m = gebruikersmap(xdg, standaard)
+        if not m.is_dir() and (xdg in eerder or m.is_symlink() or thuis not in m.parents):
+            weg.append(folder_label(xdg))
+    return weg
+
+
 LIJSTJE = "bugos-mappen.json"  # in de back-up: welke map welke soort is ({"PICTURES": "Afbeeldingen", ...})
 
 
 def schrijf_lijstje(doel: Path) -> None:
     """Onthoud bij de back-up dat bijv. 'Afbeeldingen' de map PICTURES is. Dan komt hij bij het
     terugzetten in de juiste map, ook als de nieuwe computer Engels is ('Pictures')."""
-    lijstje = {x: m.name for x, s in MAPPEN if (m := gebruikersmap(x, s)).is_dir()}
+    # What an earlier backup put there stays in the list, also when that folder is not here now (B172).
+    lijstje = {x: naam for x, naam in _lees_lijstje(doel).items() if x in dict(MAPPEN) and isinstance(naam, str)}
+    lijstje.update({x: m.name for x, s in MAPPEN if (m := gebruikersmap(x, s)).is_dir()})
     lijstje["computer"] = computer_id()   # whose folder this is (B168)
     try:
         (doel / LIJSTJE).write_text(json.dumps(lijstje, ensure_ascii=False))
@@ -700,10 +714,12 @@ def zonder_venster(schijf: Path) -> int:
     if subprocess.call(wegschrijven(doel)) != 0:
         return 1
     onthoud(schijf)
+    niet_mee = missing_text(missing_folders(doel))
+    if niet_mee:
+        print(niet_mee, file=sys.stderr)
     if deels:
         print(DEELS_UITLEG.format(mappen=", ".join(deels)), file=sys.stderr)
-        return 2
-    return 0
+    return 2 if deels or niet_mee else 0
 
 
 # ------------------------------------------------------------------ venster ----
@@ -1382,12 +1398,14 @@ def venster() -> int:
             self.volgende()
 
         def klaar(self) -> None:
+            niet_mee = missing_text(self.missing)
             if self.deels:
                 if self.stand["klus"] == "maak":
                     onthoud(self.stand["schijf"])
                     self.wanneer.setText(laatste_backup())
                 # Terugzetten naar je computer: de redenen voor een stick (: ? *, 4 GB, hoofdletters) gelden dan niet (U150).
-                self.melding.zet(DEELS_UITLEG.format(mappen=", ".join(self.deels)) if self.stand["klus"] == "maak" else
+                self.melding.zet(f"{niet_mee} {DEELS_UITLEG.format(mappen=', '.join(self.deels))}".strip()
+                                 if self.stand["klus"] == "maak" else
                                  t(f"Een paar bestanden uit {', '.join(self.deels)} konden niet terug (bijv. omdat je "
                                    "daar niet mag schrijven). De rest staat er weer.",
                                    f"A few files from {', '.join(self.deels)} could not be restored (for example "
@@ -1398,8 +1416,13 @@ def venster() -> int:
             if self.stand["klus"] == "maak":
                 onthoud(self.stand["schijf"])
                 self.wanneer.setText(laatste_backup())
-                self.melding.zet(t("Klaar! Je bestanden staan veilig op de schijf. Je mag hem er nu uithalen.",
-                                   "Done! Your files are safe on the drive. You can unplug it now."), "goed")
+                if niet_mee:
+                    self.melding.zet(niet_mee + " " + t("De rest staat veilig op de schijf. Je mag hem er nu uithalen.",
+                                                        "The rest is safe on the drive. You can unplug it now."), "let_op")
+                    self.sluit_na = False   # the same here: you have to be able to read it
+                else:
+                    self.melding.zet(t("Klaar! Je bestanden staan veilig op de schijf. Je mag hem er nu uithalen.",
+                                       "Done! Your files are safe on the drive. You can unplug it now."), "goed")
             elif self.stand["klus"] == "een":
                 # Eén ding terug (D-12): zeg waar het staat, met de naam die het kreeg (misschien 'naam (2)').
                 doel = self.stand.get("doel")
@@ -1515,6 +1538,7 @@ def venster() -> int:
         def bezig(self, tekst: str) -> None:
             self.gestopt = False
             self.deels = []
+            self.missing: list[str] = []
             maak = self.stand.get("klus") not in ("terug", "een")
             self.bezig_vlak.begin_met(t("Naar je USB-schijf", "To your USB drive") if maak else
                                       t("Terug naar je computer", "Back to your computer"),
@@ -1584,6 +1608,7 @@ def venster() -> int:
             self.wachtrij[:] = [rsync_maak(m, doel, dubbel.get(m, ())) for m in mappen] + [wegschrijven(doel)]
             self.bezig(t("Bezig met kopiëren… Haal de schijf er niet uit.", "Copying… Do not unplug the drive."))
             self.deels = [m.name for m in dubbel]  # die gaan niet mee: dat zeggen we straks
+            self.missing = missing_folders(doel)
             self.volgende()
 
         def kies_backup(self, schijf: Path) -> Path | None:

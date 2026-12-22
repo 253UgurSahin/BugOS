@@ -436,6 +436,17 @@ klopt("sync -f" in LOG.read_text() and "uithalen" in w.melding.tekst.text(),
 klopt(bb.wegschrijven(SCHIJF) == ["sync", "-f", str(SCHIJF)],
       "U012: de laatste stap is sync -f op de schijf zelf (niet de hele computer)")
 w.close()
+# B172: Pictures is on a drive that is not open: the window names it, and does not say that all your files are safe.
+_echt_map172 = bb.gebruikersmap
+bb.gebruikersmap = lambda xdg, standaard: Path("/run/media/x/Data/Photos") if xdg == "PICTURES" else _echt_map172(xdg, standaard)
+w = open_venster(bb)
+w.maak_backup()
+wacht(lambda: "uithalen" in w.melding.tekst.text() or "lukte" in w.melding.tekst.text())
+klopt(w.melding.tekst.text() == "Niet gevonden, dus niet meegenomen: Afbeeldingen. De rest staat veilig op de schijf. "
+      "Je mag hem er nu uithalen.", f"B172: the window says which folder did not go along ({w.melding.tekst.text()!r})")
+w.close()
+bb.gebruikersmap = _echt_map172
+bb.zonder_venster(SCHIJF)
 
 # ============ U140: terugzetten met niets om terug te zetten (stick eruit tijdens de vraag): niet 'Klaar!' ===
 w = open_venster(bb)

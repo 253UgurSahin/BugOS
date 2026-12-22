@@ -312,6 +312,30 @@ del os.environ["NEP_RCLONE_GEEN_TOUCH"]
 klopt(_code == 0 and _in_cloud().get("bugos") == "somebody else" and "laptop: shopping list" in _in_cloud().values(),
       f"B168: the old folder cannot be marked as ours: the backup goes to a folder of its own ({_in_cloud()})")
 shutil.rmtree(WOLK / "bugos-onedrive")
+
+# B172: Pictures is ticked, but it is on a drive that is not open. It was left out, and that counted as a good backup.
+_docs = _computer("closed-drive", "5e" * 16)
+(_docs / "budget.txt").write_text("budget")
+_pictures = TMP / "second-drive" / "Photos"
+bc.local_folder = lambda xdg, standard: _pictures if xdg == "PICTURES" else _docs.parent / standard
+bc.write_settings({**bc.read_settings(), "folders": ["DOCUMENTS", "PICTURES"]})
+_told: list = []
+_was_notify, bc.notify = bc.notify, lambda title, text: _told.append((title, text))
+_codes = [bc.run_without_window(), bc.run_without_window()]
+_last = bc.last_text()
+klopt(_codes == [0, 0] and len(_told) == 1 and _told[0][1] == "Niet gevonden, dus niet meegenomen: Afbeeldingen.",
+      f"B172: a ticked folder that is not there: the daily run says so, once ({_told})")
+klopt(_last.startswith("Laatste back-up: vandaag om ") and _last.endswith(", zonder Afbeeldingen"),
+      f"B172: and the window keeps saying it ({_last!r})")
+_pictures.mkdir(parents=True)
+(_pictures / "cat.jpg").write_text("cat")
+klopt(bc.run_without_window() == 0 and "zonder" not in bc.last_text() and len(_told) == 1, "B172: with the drive open: a full backup again")
+shutil.rmtree(_pictures)
+bc.write_settings({**bc.read_settings(), "folders": ["PICTURES"]})
+klopt(bc.run_without_window() == 0 and not bc.read_settings()["last"]["ok"] and len(_told) == 2,
+      f"B172: nothing at all could go along: that is no backup ({bc.last_text()!r})")
+bc.notify = _was_notify
+shutil.rmtree(WOLK / "bugos-onedrive")
 bc.HOSTNAME, bc.SETTINGS, bc.RCLONE_CONF, bc.MAP, bc.LOCK, bc.local_folder, _hw168.computer_model = _was168
 _base168.MACHINE_ID = TMP / "machine-id"
 _base168.MACHINE_ID.write_text("4c" * 16)
@@ -427,6 +451,13 @@ klopt(bc.read_settings()["last"]["ok"] and "Laatste back-up: vandaag" in v.wanne
 v.maak()
 wacht(v)
 klopt((_doc / "brief.txt").exists(), "backup: a file deleted on the computer stays in the cloud")
+(HOME / "Pictures").rename(HOME / "away")
+v.maak()
+wacht(v)
+(HOME / "away").rename(HOME / "Pictures")
+klopt(v.melding.tekst.text() == "Niet gevonden, dus niet meegenomen: Afbeeldingen. De rest staat veilig in OneDrive."
+      and v.wanneer.text().endswith(", zonder Afbeeldingen"),
+      f"B172: the window says which ticked folder did not go along ({v.melding.tekst.text()!r}, {v.wanneer.text()!r})")
 
 # Restore: the deleted letter comes back; a file that changed on the computer is not overwritten.
 (HOME / "Documents" / "werk" / "plan.txt").write_text("nieuwer plan")

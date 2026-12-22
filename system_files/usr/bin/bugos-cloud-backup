@@ -501,8 +501,14 @@ def maak_venster():
                     bc.save_result(False, tekst)
                 self.zeg(tekst, "fout")
             else:
+                missing = bc.missing_folders() if klus == "maak" else []
                 if klus == "maak":
-                    bc.save_result(True, "")
+                    bc.save_result(True, "", missing)
+                if missing:
+                    self.zeg(bc.missing_text(missing) + " " + t(
+                        "De rest staat veilig in {cloud}.", "The rest is safe in {cloud}.").format(
+                            cloud=p.name if p else t("de cloud", "the cloud")), "let_op")
+                elif klus == "maak":
                     self.zeg(t(f"Klaar! Je mappen staan veilig in {p.name if p else 'de cloud'}.",
                                f"Done! Your folders are safe in {p.name if p else 'the cloud'}."), "goed")
                 else:

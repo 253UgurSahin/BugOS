@@ -301,6 +301,18 @@ def backup_commands(p: Provider, folder: str, folders: list[str] | None = None) 
     return uit
 
 
+def missing_folders() -> list[str]:
+    """The names of the ticked folders that are not on this computer now (Pictures on a drive that is not open)."""
+    ticked = chosen_folders()
+    return [folder_label(x) for x, standaard in FOLDERS if x in ticked and not local_folder(x, standaard).is_dir()]
+
+
+def missing_text(names: list[str]) -> str:
+    """Said by this backup and by the one on a USB drive; '' when every folder went along."""
+    return t("Niet gevonden, dus niet meegenomen: {mappen}.",
+             "Not found, so not included: {mappen}.").format(mappen=", ".join(names)) if names else ""
+
+
 def restore_commands(p: Provider, computer: str, folders: list[str]) -> list[tuple[str, list[str]]]:
     """Back from the cloud: into the matching folder of this computer. --ignore-existing: what is on your computer
     already stays exactly as it is."""
@@ -432,9 +444,9 @@ def explain(uitvoer: str, p: Provider | None = None) -> str:
                                                          if uitvoer.strip() else "")
 
 
-def save_result(ok: bool, bericht: str) -> None:
+def save_result(ok: bool, bericht: str, missing: list[str] | None = None) -> None:
     data = read_settings()
-    data["last"] = {"time": int(time.time()), "ok": ok, "message": bericht}
+    data["last"] = {"time": int(time.time()), "ok": ok, "message": bericht, "missing": missing or []}
     write_settings(data)
 
 
@@ -446,6 +458,9 @@ def last_text(data: dict | None = None) -> str:
     if not isinstance(tijd, (int, float)):
         return t("Nog geen back-up in de cloud", "No backup in the cloud yet")
     wanneer = when_text(tijd)
+    if laatst.get("ok") and laatst.get("missing"):
+        return t("Laatste back-up: {wanneer}, zonder {mappen}", "Last backup: {wanneer}, without {mappen}").format(
+            wanneer=wanneer, mappen=", ".join(laatst["missing"]))
     if laatst.get("ok"):
         return t(f"Laatste back-up: {wanneer}", f"Last backup: {wanneer}")
     return t(f"De laatste poging ({wanneer}) lukte niet", f"The last try ({wanneer}) did not work")
@@ -521,7 +536,8 @@ def run_without_window() -> int:
         with Lock():
             folder, fout = _folder_now(p)
             fouten, net = [fout] if fout else [], is_network_error(fout)
-            for _xdg, cmd in backup_commands(p, folder) if folder else []:
+            commands, missing = backup_commands(p, folder) if folder else [], missing_folders()
+            for _xdg, cmd in commands:
                 try:
                     proces = subprocess.run(cmd, capture_output=True, text=True, timeout=6 * 3600)
                 except (OSError, subprocess.SubprocessError) as e:
@@ -531,12 +547,16 @@ def run_without_window() -> int:
                     uitvoer = error_lines(proces.stderr) or proces.stderr
                     net = net or is_network_error(uitvoer)
                     fouten.append(uitvoer)
-            if not fouten:
-                save_result(True, "")
+            if not fouten and (commands or not missing):
+                eerder = (read_settings().get("last") or {}).get("missing")
+                save_result(True, "", missing)
+                if missing and missing != eerder:   # once, not every day
+                    notify(t("Niet alles zit in je cloud-back-up", "Not everything is in your cloud backup"),
+                           missing_text(missing))
                 return 0
             if net:
                 return 1   # no internet yet: systemd tries again later, no notification for that
-            tekst = explain("\n".join(fouten), p)
+            tekst = explain("\n".join(fouten), p) if fouten else missing_text(missing)
             save_result(False, tekst)
             notify(t("Cloud-back-up lukte niet", "Cloud backup did not work"), tekst)
             return 0

@@ -497,7 +497,7 @@ _hw168.computer_model = lambda: ""
 
 def _computer(name: str, machine: str) -> Path:
     """From here on this is another computer: its own home, machine id and list of backups. Gives its Documents."""
-    home = TMP / "b168" / name
+    home = THUIS / "b168" / name
     (home / "Documents").mkdir(parents=True, exist_ok=True)
     (home / "machine-id").write_text(machine + "\n")
     _base168.MACHINE_ID = home / "machine-id"
@@ -571,6 +571,44 @@ _days = json.loads(bb.LOG.read_text())["tijd"] + 3 * 86400
 os.utime(_theirs / bb.LIJSTJE, (_days, _days))
 klopt(bb.backup_doel(_unmarked) != _theirs, "B168: an old folder that somebody else used after us is not ours")
 bb.gebruikersmap, bb.LOG, bb.HOSTNAAM, _hw168.computer_model = _was168
+
+# B172: a folder that is not there (Pictures on a second drive that is not open) was left out, and the backup said that all
+# your files are safe.
+import contextlib  # noqa: E402
+import io  # noqa: E402
+
+_home172, _drive172, _stick172 = THUIS / "b172", TMP / "second-drive", TMP / "stick172"
+schrijf(_home172 / "Documents" / "letter.txt", b"x")
+_stick172.mkdir()
+_pictures = [_drive172 / "Photos"]
+
+
+def _backup172() -> tuple[int, str]:
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        code = bb.zonder_venster(_stick172)
+    return code, said.getvalue().strip()
+
+
+bb.gebruikersmap = lambda xdg, standard: _pictures[0] if xdg == "PICTURES" else _home172 / standard
+_r = _backup172()
+klopt(_r == (2, "Niet gevonden, dus niet meegenomen: Afbeeldingen."), f"B172: the drive with Pictures is not open: it says so ({_r})")
+klopt("Muziek" not in _r[1], "B172: a folder in your home that you do not have (Music) is no news")
+schrijf(_drive172 / "Photos" / "cat.jpg", b"cat")
+_r = _backup172()
+klopt(_r == (0, "") and (bb.backup_doel(_stick172) / "Photos" / "cat.jpg").exists(), f"B172: with the drive open it goes along ({_r})")
+# Signing in while the drive is not open yet puts Pictures back in the home folder (xdg-user-dirs-update).
+_pictures[0] = _home172 / "Pictures"
+_r = _backup172()
+klopt(_r == (2, "Niet gevonden, dus niet meegenomen: Afbeeldingen."),
+      f"B172: a folder that was in the backup before and is gone now is named too ({_r})")
+klopt(bb._soort_van(bb.backup_doel(_stick172)).get("Photos") == "PICTURES",
+      "B172: and the backup still knows that 'Photos' is your Pictures, for a restore")
+_pictures[0] = _home172 / "Pictures"
+_pictures[0].symlink_to(TMP / "not-there")
+_r = _backup172()
+klopt("Afbeeldingen" in _r[1], f"B172: a link to a folder that is not there counts as gone too ({_r})")
+bb.gebruikersmap = _was168[0]
 
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)
