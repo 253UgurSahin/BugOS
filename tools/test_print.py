@@ -100,7 +100,7 @@ klopt(cmd[:5] == ["lp", "-d", "HP_LaserJet", "-n", "2"] and "Duplex=DuplexNoTumb
 cmd = bp.lp_command(bp.Choice(printer="P", two_sided=True, color=False, pages="ranges", ranges="1,3"), "/f",
                     apply_ranges=True)
 klopt("sides=two-sided-long-edge" in cmd and "print-color-mode=monochrome" in cmd and "page-ranges=1,3" in cmd,
-      "lp without a PPD: the standard IPP names; our own apps let CUPS pick the pages")
+      "lp without a PPD: the standard IPP names; CUPS picks the pages for a document that was finished before")
 
 p = bp.default_pdf_path("Factuur: maart/april", HOME / "Documents")
 klopt(p == HOME / "Documents/Factuur  maart april.pdf", f"PDF: a safe name in Documents ({p.name})")
@@ -351,13 +351,15 @@ fake_choice.write_text(f"""
 import json, os, sys
 req = json.loads(sys.stdin.readline())
 open({str(TMP / 'print.log')!r}, "a").write(json.dumps(req) + "\\n")
-mode = open({str(TMP / 'mode')!r}).read().strip()
+mode, _, ranges = open({str(TMP / 'mode')!r}).read().strip().partition(" ")      # "print", "print 2-3", "pdf"...
+pages = "ranges" if ranges else "all"
 if mode == "print":
-    print(json.dumps({{"result": "print", "printer": "HP_LaserJet", "copies": 2, "pages": "all", "ranges": "",
+    print(json.dumps({{"result": "print", "printer": "HP_LaserJet", "copies": 2, "pages": pages, "ranges": ranges,
                       "orientation": "portrait", "two_sided": False, "color": True, "paper": "A4", "pdf_path": "",
                       "extra": {{"ppd": {{}}}}}}))
 elif mode == "pdf":
-    print(json.dumps({{"result": "pdf", "pdf_path": {str(HOME / 'Documents/saved.pdf')!r}, "paper": "A4"}}))
+    print(json.dumps({{"result": "pdf", "pdf_path": {str(HOME / 'Documents/saved.pdf')!r}, "paper": "A4",
+                      "pages": pages, "ranges": ranges}}))
 elif mode == "cancel":
     print(json.dumps({{"result": "cancel"}}))
 else:
@@ -483,6 +485,31 @@ else:
     r = client("print", "Opslaan", "0", str(doc))
     klopt(r.get("code") == 0 and (HOME / "Documents/saved.pdf").read_bytes() == doc.read_bytes(),
           "Print without PreparePrint: our window first; Save as PDF writes the document")
+    # B503: an app that hands over a finished document at once: the pages you chose in our window went nowhere.
+    many, saved = TMP / "many.pdf", HOME / "Documents/saved.pdf"
+    draw(bpd.pdf_printer(str(many), bp.Choice()), None)
+    (TMP / "mode").write_text("print 2-3")
+    r = client("print", "Rapport", "0", str(many))
+    args = (TMP / "lp.args").read_text().split("\n")
+    klopt(r.get("code") == 0 and "page-ranges=2-3" in args and (TMP / "lp.doc").read_bytes() == many.read_bytes(),
+          f"B503: Print without PreparePrint, pages 2-3: only those come out of the printer ({r}, {args[4:-2]})")
+    (TMP / "lp.args").unlink()
+    r = client("print", "Rapport", str(client("prepare", "Rapport").get("res", {}).get("token", 0)), str(many))
+    args = (TMP / "lp.args").read_text().split("\n")
+    klopt(r.get("code") == 0 and not [a for a in args if a.startswith("page-ranges")],
+          "B503: with PreparePrint the app already left the other pages out: not once more")
+    (TMP / "mode").write_text("pdf 2-3")
+    r = client("print", "Rapport", "0", str(many))
+    whole = QPdfDocument()
+    whole.load(str(many))
+    klopt(r.get("code") == 0 and pdf_pages(saved) == (2, whole.getAllText(1).text()),
+          f"B503: Save as PDF, pages 2-3 of {n}: the file has those two ({r}, {pdf_pages(saved)[0]} pages)")
+    _before = saved.read_bytes()
+    (TMP / "mode").write_text("pdf 8-9")
+    r = client("print", "Rapport", "0", str(many))
+    klopt(r.get("code") == 2 and saved.read_bytes() == _before and not list(saved.parent.glob("*.part"))
+          and not list(TMP.glob("bugos-print-*.pdf")),
+          f"B503: pages that the document does not have: the app hears that it failed, the old file stays ({r})")
     (TMP / "mode").write_text("cancel")
     r = client("prepare", "Weg")
     klopt(r.get("code") == 1, "Cancel: 1 back")

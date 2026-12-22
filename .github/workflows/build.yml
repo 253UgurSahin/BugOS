@@ -373,7 +373,10 @@ jobs:
       - name: Test web links without a default browser (only web addresses, on to a browser that is installed, else the question)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_open_link.py
       - name: Test the Print window (page ranges, settings for the app, lp, save as PDF, the portal over D-Bus, safety net to KDE)
-        run: QT_QPA_PLATFORM=offscreen python3 tools/test_print.py
+        run: |
+          # pypdf picks pages out of a document that an app finished (on BugOS: the Fedora package python3-pypdf).
+          sudo pip install -q --break-system-packages pypdf
+          QT_QPA_PLATFORM=offscreen python3 tools/test_print.py
       - name: Foto's testen (doorbladeren, zoomen, draaien zonder kwaliteitsverlies via EXIF, weggooien, gegevens)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_fotos.py
       - name: Rekenmachine testen (rekenregels zonder afrondingsfoutjes, procent, haakjes, typen, geschiedenis, geheugen)

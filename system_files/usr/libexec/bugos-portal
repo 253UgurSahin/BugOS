@@ -164,14 +164,16 @@ class PrintJob:
             token = self.dienst.new_token(choice, self.page_setup, self.app_id)
             self.answer(print_variant(bpr.OK, choice, self.page_setup, token))
         else:
-            self.print_it(choice)
+            self.print_it(choice, whole=True)
 
-    def print_it(self, choice: bpr.Choice) -> None:
-        """The app sent the finished document (fd): save it as a PDF, or give it to lp."""
+    def print_it(self, choice: bpr.Choice, whole: bool = False) -> None:
+        """The app sent the finished document (fd): save it as a PDF, or give it to lp.
+        whole: it was finished before you chose the pages, so they are picked out here."""
         if self.fd < 0:
             self.answer(print_variant(bpr.OTHER))
             return
-        if choice.result == "pdf":
+        pick = whole and choice.pages == "ranges"
+        if choice.result == "pdf" and not pick:
             ok = bpr.save_pdf(self.fd, choice.pdf_path)
             if not ok:
                 print(f"bugos-portal: could not save {choice.pdf_path}", file=sys.stderr)
@@ -184,19 +186,21 @@ class PrintJob:
             self.answer(print_variant(bpr.OTHER))
             return
         self.tmp = tmp
-        cmd = bpr.lp_command(choice, tmp, self.title, choice.extra.get("ppd"))
-        if os.environ.get("BUGOS_LP"):
-            cmd[0] = os.environ["BUGOS_LP"]
+        if choice.result == "pdf":
+            cmd = bpr.save_pages_command(choice, tmp)
+        else:
+            cmd = bpr.lp_command(choice, tmp, self.title, choice.extra.get("ppd"), apply_ranges=pick)
+            cmd[0] = bpr.lp_program()
         try:
-            lp = Gio.Subprocess.new(cmd, Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
+            process = Gio.Subprocess.new(cmd, Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
         except GLib.Error as e:
-            print(f"bugos-portal: lp did not start ({e.message})", file=sys.stderr)
+            print(f"bugos-portal: {cmd[0]} did not start ({e.message})", file=sys.stderr)
             self._remove_tmp()
             self.answer(print_variant(bpr.OTHER))
             return
-        lp.communicate_utf8_async(None, None, self._lp_done)
+        process.communicate_utf8_async(None, None, self._handed_over, cmd[0])
 
-    def _lp_done(self, process: Gio.Subprocess, res: Gio.AsyncResult) -> None:
+    def _handed_over(self, process: Gio.Subprocess, res: Gio.AsyncResult, program: str) -> None:
         try:
             _ok, _out, err = process.communicate_utf8_finish(res)
         except GLib.Error:
@@ -204,7 +208,7 @@ class PrintJob:
         self._remove_tmp()
         ok = process.get_if_exited() and process.get_exit_status() == 0
         if not ok:
-            print(f"bugos-portal: lp failed: {(err or '').strip()[:300]}", file=sys.stderr)
+            print(f"bugos-portal: {program} failed: {(err or '').strip()[-300:]}", file=sys.stderr)
         self.answer(print_variant(bpr.OK if ok else bpr.OTHER))
 
     def _remove_tmp(self) -> None:

@@ -28,6 +28,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -277,7 +278,8 @@ def lp_command(c: Choice, path: str, title: str = "", ppd: dict | None = None,
     """The lp command for this choice. ppd: the printer's own names, as bugos_config.printer_keuzes found them
     ({'two_sided': {'een': 'None', 'twee': 'DuplexNoTumble'}, 'color': {'kleur': 'RGB', 'zw': 'Gray'}}); without
     them the standard IPP names, which every CUPS printer understands.
-    apply_ranges: let CUPS pick the pages (our own apps send the whole document; a portal app already did it)."""
+    apply_ranges: let CUPS pick the pages, for a document that was finished before you chose them (other documents
+    have only those pages already)."""
     cmd = ["lp", "-d", c.printer, "-n", str(c.copies), "-o", "collate=true"]
     if title:
         cmd += ["-t", re.sub(r"[\x00-\x1f]", " ", title)[:200]]
@@ -343,6 +345,30 @@ def save_pdf(src_fd: int, dst: str) -> bool:
         return False
 
 
+def save_pages_command(c: Choice, src: str) -> list[str]:
+    """The program that writes the chosen pages of the PDF src to c.pdf_path (this module, see save_pages). On its own,
+    not in the portal's service: a strange document of one app must not stop Print in all the others."""
+    return [sys.executable, str(Path(__file__).resolve()), c.ranges, src, c.pdf_path]
+
+
+def save_pages(ranges: str, src: str, dst: str) -> None:
+    """Write only these pages of a PDF ("1-3, 5") to dst, via a temporary file next to it."""
+    from pypdf import PdfReader, PdfWriter
+    reader, writer = PdfReader(src), PdfWriter()
+    pages = page_list(Choice(pages="ranges", ranges=ranges), len(reader.pages))
+    if not pages:
+        raise ValueError(f"no page {ranges!r} in a document of {len(reader.pages)} pages")
+    for p in pages:
+        writer.add_page(reader.pages[p])
+    tmp = Path(dst).with_name(fit_name(Path(dst).name, ".part"))
+    try:
+        with open(tmp, "wb") as f:
+            writer.write(f)
+        os.replace(tmp, dst)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def pdf_complete(path: str | Path) -> bool:
     """Is this PDF on the disk up to its last line? Qt does not tell when a write failed (a full disk, a network
     drive that is gone): the functions that draw all say True, and the end of the file is missing."""
@@ -377,3 +403,7 @@ def kde_wanted() -> bool:
         return True
     config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     return (config / "bugos" / "print-kde").exists()
+
+
+if __name__ == "__main__":
+    save_pages(*sys.argv[1:])
