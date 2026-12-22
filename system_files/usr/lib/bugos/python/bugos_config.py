@@ -128,7 +128,7 @@ from bugos_config_scherm import _energie_getal, _zet_energie  # noqa: E402,F401
 from bugos_config_zien import *  # noqa: E402,F401,F403  makkelijker zien, muis en touchpad
 from bugos_config_zien import _busctl  # noqa: E402,F401
 from bugos_config_account import *  # noqa: E402,F401,F403  tijd en taal, inloggen
-from bugos_config_account import _accounts, _accounts_dbus  # noqa: E402,F401
+from bugos_config_account import _accounts_dbus  # noqa: E402,F401
 from bugos_config_meldingen import *  # noqa: E402,F401,F403  meldingen, programma's, printers
 from bugos_config_meldingen import _VB_APPS  # noqa: E402,F401
 from bugos_config_meer import *  # noqa: E402,F401,F403  toetsenbord, opstarten, privacy

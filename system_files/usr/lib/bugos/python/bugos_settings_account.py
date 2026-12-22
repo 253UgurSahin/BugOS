@@ -498,6 +498,14 @@ class WachtwoordVoorDialoog(WachtwoordDialoog):
         lay.itemAt(1).widget().setText(uitleg)
 
 
+def naam_reden(naam: str) -> str:
+    """Why somebody cannot have this name, or ''."""
+    return {"leeg": t("Typ een naam.", "Type a name."),
+            "teken": t("Een naam mag geen : of , bevatten.", "A name cannot contain : or ,."),
+            "lang": t("Te lang: hooguit 64 tekens.", "Too long: at most 64 characters."),
+            }.get(bi.volledige_naam_fout(naam), "")
+
+
 class PersoonDialoog(QDialog):
     """Iemand toevoegen: een naam, een inlognaam (vult zichzelf in), twee keer een wachtwoord en de soort account.
     Compact (twee wachtwoordvelden naast elkaar, uitleg op één regel): op 1280x800 bij 150 % is er maar
@@ -606,11 +614,9 @@ class PersoonDialoog(QDialog):
 
     def reden(self) -> str:
         """Wat er nog niet klopt (de eerste regel die niet klopt), of '' als alles kan."""
-        r = bi.volledige_naam_fout(self.vol.text())
-        if r == "leeg":
-            return t("Typ een naam.", "Type a name.")
+        r = naam_reden(self.vol.text())
         if r:
-            return t("Een naam mag geen : of , bevatten.", "A name cannot contain : or ,.")
+            return r
         r = bi.inlognaam_fout(self.inlog.text())
         if r == "leeg":
             return t("Kies een inlognaam.", "Choose a login name.")
@@ -834,16 +840,17 @@ class InloggenPagina(Blad):
             t("Dat lukte niet.", "That did not work."), "goed" if ok is True else "fout"), self.ververs()))
 
     def wijzig_naam(self) -> None:
-        nieuw = vraag_tekst(self, t("Je naam", "Your name"),
-                            t("Hoe heet je? Dit zie je op het inlogscherm.",
-                              "What is your name? You see this on the login screen."),
-                            self.gebruiker.volledige_naam if self.gebruiker else "", t("Opslaan", "Save"))
-        nieuw = (nieuw or "").strip()
-        if nieuw:
-            op_achtergrond(self, lambda: bi.zet_volledige_naam(nieuw), lambda goed: (
-                self.melding.toon(t("Je heet nu {naam}.", "You are now called {naam}.").format(naam=nieuw) if goed else
-                                  t("Dat lukte niet.", "That did not work."), "goed" if goed else "fout"),
-                self.ververs()))
+        nieuw = self.gebruiker.volledige_naam if self.gebruiker else ""
+        vraag = t("Hoe heet je? Dit zie je op het inlogscherm.", "What is your name? You see this on the login screen.")
+        while vraag:   # a name that cannot be saved: ask again, with the reason and with what you typed
+            nieuw = (vraag_tekst(self, t("Je naam", "Your name"), vraag, nieuw, t("Opslaan", "Save")) or "").strip()
+            if not nieuw:
+                return
+            vraag = naam_reden(nieuw)
+        op_achtergrond(self, lambda: bi.zet_volledige_naam(nieuw), lambda goed: (
+            self.melding.toon(t("Je heet nu {naam}.", "You are now called {naam}.").format(naam=nieuw) if goed else
+                              t("Dat lukte niet.", "That did not work."), "goed" if goed else "fout"),
+            self.ververs()))
 
     def wijzig_wachtwoord(self) -> None:
         # Een beheerder mag het via AccountsService (KDE vraagt dan je wachtwoord). Wie geen beheerder is, zou

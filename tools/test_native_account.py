@@ -250,6 +250,15 @@ klopt(_u22 == (True, "") and len(_n22.aanroepen) == 1 and _n22.aanroepen[0][:2] 
       and _n22.aanroepen[0][2][0].startswith("$6$") and _n22.aanroepen[0][2][1] == "" and not _o22,
       f"22: nieuw wachtwoord voor iemand anders: één SetPassword met een hash, geen opdracht ({_n22.aanroepen[:1]})")
 
+# B152: your own name reaches AccountsService as you typed it: no program on the way that reads quotes or a dash as its own.
+_sent = []
+for _name in ('"Piet"', "'Sam'", "-Sam-", "@as []"):
+    _n152 = Dbus()
+    _u152, _o152 = met_dbus(_n152, bi.zet_volledige_naam, _name)
+    _sent.append((_u152, _o152, _n152.aanroepen))
+klopt(_sent == [(True, [], [(f"/org/freedesktop/Accounts/User{os.getuid()}", "SetRealName", (n,))])
+                for n in ('"Piet"', "'Sam'", "-Sam-", "@as []")], f"B152: the name goes as it is ({_sent})")
+
 # ============================================= what belongs to a removed account goes with it ===
 # /usr/libexec/bugos-account-cleanup as root (bugos-account-cleanup.service), here on a folder of our own with a stand-in
 # for gdbus. 'root' has an account on every computer, the other names have none.
@@ -855,6 +864,25 @@ wacht()
 bugos_shell.VraagDialoog.exec = _oud28
 klopt(_gezien_n == ["Je naam"] and inl.ik.titel.text() == "Bugie Lieveheersbeestje" and "QInputDialog" not in _bron_alles,
       f"naam wijzigen met de vraag van BugOS ({_gezien_n}, {inl.ik.titel.text()!r})")
+# B152: a name that cannot be saved: the question stays, with the reason and with what you typed.
+_typed, _gezien_n = ["Piet: thuis", "A" * 65, '"Piet"'], []
+
+
+def _exec_naam(self):
+    if not _typed:
+        return 0
+    _gezien_n.append((self.uitleg.text(), self.veld.text()))
+    self.veld.setText(_typed.pop(0))
+    return 1
+
+
+bugos_shell.VraagDialoog.exec = _exec_naam
+inl.wijzig_naam()
+wacht()
+bugos_shell.VraagDialoog.exec = _oud28
+klopt(_gezien_n[1:] == [("Een naam mag geen : of , bevatten.", "Piet: thuis"), ("Te lang: hooguit 64 tekens.", "A" * 65)]
+      and inl.ik.titel.text() == '"Piet"' and inl.melding.tekst.text() == 'Je heet nu "Piet".',
+      f"B152: the reason, with the name you typed still there ({_gezien_n[1:]}, {inl.melding.tekst.text()!r})")
 bi._VB["volledige_naam"] = "Bugie"
 ca._VB_ACCOUNT["mensen"] = None
 inl.ververs()

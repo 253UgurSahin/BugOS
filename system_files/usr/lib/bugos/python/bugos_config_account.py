@@ -410,17 +410,12 @@ def gebruiker() -> Gebruiker:
                      _foto_van(naam))
 
 
-def _accounts(methode: str, *args: str, timeout: int = 60) -> tuple[int, str]:
-    return _c.draai("gdbus", "call", "--system", "--interactive", "--dest", "org.freedesktop.Accounts", "--object-path",
-                 f"/org/freedesktop/Accounts/User{os.getuid()}", "--method",
-                 f"org.freedesktop.Accounts.User.{methode}", *args, timeout=timeout)
-
-
 def zet_volledige_naam(naam: str) -> bool:
     if _c.VOORBEELD:
         _c._VB["volledige_naam"] = naam
         return True
-    return _accounts("SetRealName", naam)[0] == 0
+    # Not with gdbus: that reads the name as a typed value, so quotes around it vanish and a dash makes it an option.
+    return _c.accounts_roep(_user_pad(os.getuid()), "org.freedesktop.Accounts.User", "SetRealName", naam)[0]
 
 
 def versleutel(wachtwoord: str) -> str:
