@@ -307,10 +307,13 @@ def bewaar_json(pad: Path, data: dict) -> bool:
     try:
         pad.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".", suffix=".tmp", dir=pad.parent)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=1)   # plain ASCII: a file name that is not UTF-8 has no other way (B548)
-        os.replace(tmp, pad)
-        return True
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=1)   # plain ASCII: a file name that is not UTF-8 has no other way (B548)
+            os.replace(tmp, pad)
+            return True
+        finally:
+            Path(tmp).unlink(missing_ok=True)   # still there when it failed (a full disk)
     except OSError:
         return False
 

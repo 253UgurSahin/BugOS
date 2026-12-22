@@ -13,6 +13,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import resource
 import shutil
 import subprocess
 import sys
@@ -156,6 +157,13 @@ klopt(len(vd.Ondertitel.lees(str(O / "Film.srt"))) == 0, "een bestand zonder ond
 old_name = {"afspeellijst": [os.fsdecode(b"/films/caf\xe9.mp4"), "/films/café.mp4"]}
 klopt(vd.bewaar_json(TMP / "oud" / "videos.json", old_name) and vd.lees_json(TMP / "oud" / "videos.json") == old_name,
       "B548: a video whose name is not UTF-8 is saved like any other, and the settings with it")
+# B573: a full disk: every try to save left one more hidden file behind.
+_limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+resource.setrlimit(resource.RLIMIT_FSIZE, (0, _limit[1]))
+_saved = [vd.bewaar_json(TMP / "full" / "videos.json", {"volume": 5}) for _ in range(3)]
+resource.setrlimit(resource.RLIMIT_FSIZE, _limit)
+_left = [p.name for p in (TMP / "full").iterdir()]
+klopt(_saved == [False] * 3 and _left == [], f"B573: what could not be saved leaves nothing behind ({_saved}, {_left})")
 klok = [1000.0]
 pl = vd.Plekken(TMP / "plekken.json", nu=lambda: klok[0])
 pl.onthoud("/v/a.mp4", 10_000, 3_600_000)

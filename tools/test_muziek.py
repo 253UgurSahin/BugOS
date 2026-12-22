@@ -972,13 +972,13 @@ for do in (lambda: w.remove_from_playlist([0]), lambda: w.move_in_playlist(0, 1)
     said.append((w.banner.tekst.text(), w.banner_rand.isVisible()))
 resource.setrlimit(resource.RLIMIT_FSIZE, (hard, hard))
 print([said.count(("De afspeellijst kon niet bewaard worden.", True)), said.count(("De wijziging kon niet bewaard worden.", True))],
-      len(w.lists.load("Party")), end=" ")
+      len(w.lists.load("Party")), [p.name for p in w.lists.folder.iterdir()], end=" ")     # (B573: nothing is left behind)
 w.melding("")
 w.keep_station(station)
 print(w.banner.tekst.text(), flush=True)
 os._exit(0)
 """)
-klopt((_code, _out) == (0, "[2, 5] 3 'New name' staat nu bij Mijn zenders."),
+klopt((_code, _out) == (0, "[2, 5] 3 ['Party.m3u8'] 'New name' staat nu bij Mijn zenders."),
       f"B554: what cannot be saved is said, for a playlist, a station and a folder ({_code}, {_out})")
 
 # B566: a network drive that is off does not answer at all: whoever looks at a file on it waits for ever. A pipe without a

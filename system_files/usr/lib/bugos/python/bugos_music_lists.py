@@ -165,9 +165,12 @@ def write_m3u8(path: str | os.PathLike, entries: Iterable[Entry]) -> None:
         lines.append(Path(e.location).as_uri() if "\n" in e.location and e.location.startswith("/") else e.location)
     path.parent.mkdir(parents=True, exist_ok=True)
     new = path.with_name(fit_name(f".{path.name}", ".new"))
-    # surrogateescape: a song whose file name is not UTF-8 goes in with the bytes it has on the disk (B548).
-    new.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="surrogateescape")
-    os.replace(new, path)
+    try:
+        # surrogateescape: a song whose file name is not UTF-8 goes in with the bytes it has on the disk (B548).
+        new.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="surrogateescape")
+        os.replace(new, path)
+    finally:
+        new.unlink(missing_ok=True)     # still there when it failed (a full disk)
 
 
 # ===================================================================================================== playlists
