@@ -10,14 +10,13 @@ administrator's password); `tick` from bugos-family.service (the timer, every mi
   bugos-family-root set-dns PROVIDER|off          Family-safe DNS: the systemd-resolved drop-in with that family
                                                   filter (cloudflare, adguard, cleanbrowsing), or none; resolved
                                                   reloads and its cache is flushed.
-  bugos-family-root tick                          Drop children whose account is gone, count screen time, warn, lock,
-                                                  rewrite the sign-in hours.
+  bugos-family-root tick                          Drop children who are gone or an administrator now, count screen time,
+                                                  warn, lock, rewrite the sign-in hours.
 
 Every argument is checked before anything runs (exit 2). Every step is one line in the journal
 (journalctl -t bugos-family).
 """
 
-import grp
 import os
 import pwd
 import sys
@@ -63,18 +62,7 @@ def standard_person(user: str) -> str:
     lo, hi = uid_range()
     if not lo <= pw.pw_uid <= hi or pw.pw_shell.endswith(("nologin", "false")):
         return "not a person's account"
-    try:
-        admins = set(grp.getgrnam("wheel").gr_mem)
-    except KeyError:
-        admins = set()
-    try:
-        if pw.pw_gid == grp.getgrnam("wheel").gr_gid:
-            admins.add(user)
-    except KeyError:
-        pass
-    if user in admins:
-        return "an administrator"
-    return ""
+    return "an administrator" if fam.is_administrator(user) else ""
 
 
 @fam.locked()

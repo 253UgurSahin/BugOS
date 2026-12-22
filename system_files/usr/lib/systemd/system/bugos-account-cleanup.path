@@ -1,10 +1,12 @@
 # An account can be removed in Settings, on KDE's Users page and with userdel: all three change /etc/passwd. Then
-# bugos-account-cleanup.service deletes what is still kept under a login name that has no account any more.
+# bugos-account-cleanup.service deletes what is still kept under a login name that has no account any more. "Make
+# administrator" changes /etc/group: a child who is an administrator now has no screen time limits any more.
 [Unit]
-Description=Watch for removed accounts
+Description=Watch for removed and changed accounts
 
 [Path]
 PathChanged=/etc/passwd
+PathChanged=/etc/group
 
 [Install]
 WantedBy=paths.target

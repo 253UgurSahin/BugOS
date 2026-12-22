@@ -235,8 +235,9 @@ class FamilyPage(Blad):
             return
         children, usage, people, me, available, dns_key, bypass = result
         self.people = list(people or [])
-        accounts = {p.naam for p in self.people}   # a removed account: bugos-account-cleanup drops it in a moment
-        self.children = {u: c for u, c in children.items() if u in accounts}
+        # A removed account, or a child who is an administrator now: bugos-account-cleanup drops it in a moment.
+        can_be = {p.naam for p in self.people if not p.beheerder}
+        self.children = {u: c for u, c in children.items() if u in can_be}
         self.admin = bool(getattr(me, "beheerder", True))
         self.admin_note.setVisible(not self.admin)
         self.fill_family(usage)

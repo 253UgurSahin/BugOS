@@ -5,9 +5,9 @@ this PC. Pure Python without Qt: the root helper (/usr/libexec/bugos-family-root
 
 State (root-owned, /var/lib/bugos/family):
   policy.json        {"format": 1, "children": {"<user>": {"enabled": true, "days": "<spec>"}}}, 0644. A child is an
-                     account listed here; one that does not exist any more is dropped by the next round
-                     (bugos-account-cleanup starts one as soon as an account is removed). <spec> is one entry per
-                     weekday, Monday first, e.g.
+                     account listed here; one that does not exist any more, or is an administrator now, is
+                     dropped by the next round (bugos-account-cleanup starts one as soon as accounts change). <spec>
+                     is one entry per weekday, Monday first, e.g.
                      "mo=120@0700-2100,tu=-@0000-2400,..." : the daily limit in minutes ('-' = no limit) and the
                      allowed hours (HHMM-HHMM, 0000-2400 = all day).
   usage/<user>.json  today's screen time: {"date", "seconds", "last", "warned", "locked"}, 0640 root:wheel (only
@@ -30,8 +30,10 @@ sends every lookup (Domains=~.) to a family filter resolver over DNS-over-TLS. C
 from __future__ import annotations
 
 import fcntl
+import grp
 import json
 import os
+import pwd
 import re
 import shutil
 import subprocess
@@ -521,7 +523,6 @@ def _write(path: Path, text: str, mode: int = 0o644, group: str = "") -> bool:
     os.chmod(tmp, mode)
     if group:
         try:
-            import grp
             os.chown(tmp, 0, grp.getgrnam(group).gr_gid)
         except (KeyError, OSError):
             pass
@@ -546,6 +547,15 @@ def save_policy(children: dict[str, Child]) -> None:
     _write(STATE_DIR / "policy.json", policy_text(children), 0o644)
 
 
+def is_administrator(user: str) -> bool:
+    """In the group wheel, as its member or with it as the main group."""
+    try:
+        wheel = grp.getgrnam("wheel")
+        return user in wheel.gr_mem or pwd.getpwnam(user).pw_gid == wheel.gr_gid
+    except KeyError:
+        return False
+
+
 def leave_family(children: dict[str, Child], user: str) -> None:
     """No longer a child: its limits and its screen time go."""
     del children[user]
@@ -554,13 +564,11 @@ def leave_family(children: dict[str, Child], user: str) -> None:
 
 
 def tick(now: datetime | None = None, uid_of=None) -> int:
-    """One round (with locked()): drop children whose account is gone, count screen time, warn, lock or end sessions past
+    """One round (with locked()): drop who cannot be a child any more, count screen time, warn, lock or end sessions past
     the limit, rewrite pam_time's file."""
     now = now or datetime.now()
     stamp = int(now.timestamp())
     if uid_of is None:
-        import pwd
-
         def uid_of(name: str) -> int | None:
             try:
                 return pwd.getpwnam(name).pw_uid
@@ -568,9 +576,10 @@ def tick(now: datetime | None = None, uid_of=None) -> int:
                 return None
     children = load_policy()
     for user in list(children):
-        if uid_of(user) is None:
+        why = "no such account" if uid_of(user) is None else "an administrator" if is_administrator(user) else ""
+        if why:
             leave_family(children, user)
-            log(f"tick {user}: no longer a child account (no such account)")
+            log(f"tick {user}: no longer a child account ({why})")
     reached: dict[str, int] = {}
     for user, child in children.items():
         uid = uid_of(user)

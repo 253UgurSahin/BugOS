@@ -8,6 +8,7 @@ import time
 from datetime import datetime
 
 import bugos_config as bi
+import bugos_family as fam
 import bugos_settings_dependencies as deps
 from bugos_ui import TAAL, Banner, K, Knop, Rij, label, leeg_groep, ronde_pixmap, t, vraag_ja, vraag_tekst
 from bugos_settings_onderdelen import (
@@ -938,12 +939,13 @@ class InloggenPagina(Blad):
 
     def zet_soort(self, p: bi.Persoon, beheerder: bool) -> None:
         naam = p.volledige_naam
-        if beheerder and not vraag_ja(
-                self, t("Beheerder maken?", "Make administrator?"),
-                t("{naam} kan dan apps installeren, andere mensen toevoegen en alles op deze computer veranderen.",
-                  "{naam} can then install apps, add other people and change everything on this computer."
-                  ).format(naam=naam),
-                t("Beheerder maken", "Make administrator")):
+        gevolg = t("{naam} kan dan apps installeren, andere mensen toevoegen en alles op deze computer veranderen.",
+                   "{naam} can then install apps, add other people and change everything on this computer."
+                   ).format(naam=naam)
+        if p.naam in fam.load_policy():   # a child: an administrator is never one (bugos_family.tick)
+            gevolg += t(" De schermtijdlimieten gaan weg.", " The screen time limits go.")
+        if beheerder and not vraag_ja(self, t("Beheerder maken?", "Make administrator?"), gevolg,
+                                      t("Beheerder maken", "Make administrator")):
             return
         self._bezig()
         alle = list(self.mensen)

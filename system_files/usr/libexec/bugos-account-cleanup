@@ -1,10 +1,10 @@
 #!/usr/bin/python3
-"""bugos-account-cleanup - what the computer keeps per login name goes when the account is gone.
+"""bugos-account-cleanup - what the computer keeps per login name goes when the account is gone or changes.
 
 fprintd keeps the fingers under the login name (/var/lib/fprint/<name>) and Family a child's screen time limits. Nothing
 deletes them with the account, so the next person with that login name would get them. Run as root by
-bugos-account-cleanup.service: when /etc/passwd changed (bugos-account-cleanup.path; Settings, KDE's Users page and
-userdel all end there) and once at every start.
+bugos-account-cleanup.service: when /etc/passwd or /etc/group changed (bugos-account-cleanup.path; Settings, KDE's Users
+page and userdel all end there) and once at every start. A child who is made an administrator leaves Family as well.
 
 An account is gone when no name service knows it (getpwnam), so system accounts and accounts that are not in
 /etc/passwd stay. Exit code 1 when something could not be deleted; every step is one line in the journal
@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "bugos" / "
 import bugos_family as fam  # noqa: E402
 
 FINGERPRINTS = Path(os.environ.get("BUGOS_FPRINT_DIR", "/var/lib/fprint"))
-ACCOUNTS = Path(os.environ.get("BUGOS_ACCOUNT_FILES", "/etc/passwd"))
+ACCOUNTS = [Path(p) for p in os.environ.get("BUGOS_ACCOUNT_FILES", "/etc/passwd:/etc/group").split(":")]
 FPRINTD = "net.reactivated.Fprint"
 LOGIN_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*")
 
@@ -81,19 +81,16 @@ def fingerprints() -> bool:
 
 
 def family() -> bool:
-    """A child whose account is gone leaves Family: a round of the screen time does that."""
+    """A child whose account is gone, or who is an administrator now, leaves Family: a round of the screen time does it."""
     if not (fam.STATE_DIR / "policy.json").exists():
         return True
     with fam.locked():
         return fam.tick() == 0
 
 
-def accounts() -> tuple[int, int, int] | None:
-    try:
-        s = ACCOUNTS.stat()
-        return s.st_ino, s.st_mtime_ns, s.st_size
-    except OSError:
-        return None
+def accounts() -> list[tuple[int, int, int]]:
+    found = [p.stat() for p in ACCOUNTS if p.exists()]
+    return [(s.st_ino, s.st_mtime_ns, s.st_size) for s in found]
 
 
 def main() -> int:

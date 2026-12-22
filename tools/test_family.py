@@ -16,7 +16,8 @@ What we check:
     logind's hint, which a child may set), a gap (suspend) does not; notifications at 5
     and 1 minutes in the child's language; at the limit the sessions lock, unlocked again they end; past the limit and
     outside the hours sign-in is refused (pam_time file); a new day starts at 0; limits off only count;
-  - a child whose account is gone leaves Family (tick, bugos-account-cleanup), and the page never shows it;
+  - a child whose account is gone, or who is an administrator now, leaves Family (tick, bugos-account-cleanup), and the
+    page never shows it;
   - the page (preview data): today's screen time per child, Screen time saves through the backend, Add an existing
     account, Remove from family, Family-safe DNS with the dependency line for a connection with its own DNS, and the
     backend's pkexec calls outside preview.
@@ -290,6 +291,7 @@ class FakeGrp:
 
 
 helper.pwd, helper.grp = FakePwd, FakeGrp
+fam.pwd, fam.grp = FakePwd, FakeGrp
 helper.LOGIN_DEFS = TMP / "login.defs"
 helper.LOGIN_DEFS.write_text("UID_MIN 1000\nUID_MAX 60000\n")
 real_tick = fam.tick
@@ -493,6 +495,26 @@ check(set(fam.load_policy()) == {"anna"} and not fam.usage_path("gone").exists()
       and "gone" not in Path(os.environ["BUGOS_FAMILY_TIME_CONF"]).read_text()
       and "gone: no longer a child account (no such account)" in LOG.read_text(),
       f"tick: a child whose account is gone leaves Family, with its limits and screen time ({sorted(fam.load_policy())})")
+# B143: so does a child who is made administrator ("Make administrator" in Settings, or a group in a terminal): nobody
+# with limits can be an administrator, and Family refuses to change them for one.
+policy_file.write_text(fam.policy_text(everyone))
+fam.usage_path("gone").write_text('{"date": "2026-12-17", "seconds": 60}')
+UIDS["gone"] = 1003
+for how, user, gid in (("a member of wheel", ["papa", "gone"], 1003), ("with wheel as the main group", ["papa"], 10)):
+    everyone["gone"] = fam.Child("gone", True, [fam.Day(30, 7 * 60, 19 * 60)] * 7)
+    policy_file.write_text(fam.policy_text(everyone))
+    USERS["gone"], FakeGrp.G.gr_mem = Pw("gone", 1003, gid=gid), user
+    LOG.write_text("")
+    tick_at(datetime(2026, 12, 17, 22, 3, 0))
+    check(set(fam.load_policy()) == {"anna"} and not fam.usage_path("gone").exists()
+          and "gone" not in Path(os.environ["BUGOS_FAMILY_TIME_CONF"]).read_text()
+          and "gone: no longer a child account (an administrator)" in LOG.read_text(),
+          f"tick: a child who is an administrator now ({how}) leaves Family ({sorted(fam.load_policy())})")
+del UIDS["gone"], USERS["gone"]
+FakeGrp.G.gr_mem = ["papa"]
+watched = (ROOT / "system_files/usr/lib/systemd/system/bugos-account-cleanup.path").read_text().splitlines()
+check("PathChanged=/etc/passwd" in watched and "PathChanged=/etc/group" in watched,
+      "administrator now: at once, because the cleanup also runs when /etc/group changes")
 # Not only with the next minute: bugos-account-cleanup runs when /etc/passwd changes. 'nobody' has an account everywhere.
 import subprocess  # noqa: E402
 CLEANUP = ROOT / "system_files/usr/libexec/bugos-account-cleanup"
@@ -629,6 +651,28 @@ page.ververs()
 settle()
 check(set(page.child_rows) == {"huiswerk"}, f"page: no row for a child whose account is gone ({sorted(page.child_rows)})")
 del fam._sample()["children"]["gone"]
+# B143: 'Make administrator' for a child says that the limits go, and then they are gone from Family.
+import bugos_settings_account as sa  # noqa: E402
+login = sa.InloggenPagina(None)
+login.ververs()
+settle()
+asked: list[str] = []
+sa.vraag_ja = lambda _w, _title, text, *_a, **_k: asked.append(text) or True
+people = {p.naam: p for p in bi.mensen()}
+login.zet_soort(people["gast"], True)
+settle()
+login.zet_soort(people["huiswerk"], True)
+settle()
+page.ververs()
+settle()
+check("limits" not in asked[0] and asked[1].endswith(" The screen time limits go.") and not page.child_rows,
+      f"Make administrator: the question names the limits of a child, and Family has no row for an administrator "
+      f"({asked[1][-60:]!r}, {sorted(page.child_rows)})")
+for user in ("gast", "huiswerk"):
+    login.zet_soort(next(p for p in bi.mensen() if p.naam == user), False)
+settle()
+page.ververs()
+settle()
 
 # Family-safe DNS, and the line for a connection with its own DNS.
 page.set_dns("cloudflare")
