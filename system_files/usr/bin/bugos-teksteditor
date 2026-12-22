@@ -564,7 +564,7 @@ class Blad(QPlainTextEdit):
         return [doc.findBlockByNumber(i).text() for i in range(a, b + 1)]
 
     def verschuif(self, richting: int) -> None:
-        """Tab of Shift+Tab met meer regels gekozen: allemaal een stap verder in of terug."""
+        """The line that you are in, or the lines that you selected, a step further in or back."""
         a, b = self._regels()
         regels = self.regel_teksten(a, b)
         stap = self.stap
@@ -578,7 +578,18 @@ class Blad(QPlainTextEdit):
                 else:
                     weg = min(len(r) - len(r.lstrip(" ")), len(stap) if stap != "\t" else 4)
                     uit.append(r[weg:])
-        self.vervang_regels(a, b, uit, kies=a != b or self.textCursor().hasSelection())
+        if uit == regels:
+            return
+        c, start = self.textCursor(), self.document().findBlockByNumber(a).position()
+        ends = [c.anchor() - start, c.position() - start]
+        self.vervang_regels(a, b, uit, kies=a != b)
+        if a == b:
+            # One line: the cursor, or what you selected in it, stays with its letters. (A line that is selected whole stays whole.)
+            whole, moved = ends[0] != ends[1], len(uit[0]) - len(regels[0])
+            ends = [0 if whole and not x else max(0, x + moved) for x in ends]
+            c.setPosition(start + ends[0])
+            c.setPosition(start + ends[1], QTextCursor.MoveMode.KeepAnchor)
+            self.setTextCursor(c)
 
     def commentaar(self) -> None:
         a, b = self._regels()

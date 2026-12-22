@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -171,6 +172,38 @@ QTest.keyClick(w, Qt.Key.Key_K, Qt.KeyboardModifier.ControlModifier | Qt.Keyboar
 klopt(b.toPlainText() == "a\nb\nc", "Ctrl+Shift+K: regel weg")
 b.undo()
 klopt(b.toPlainText() == "a\nb\na\nc", "en Ongedaan maken zet hem terug (in één stap)")
+
+# B462: Ctrl+], Ctrl+[ and Shift+Tab: the cursor, or what you selected in the line, stays with its letters.
+_ctrl, _shift = Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.ShiftModifier
+_deeper, _back, _shift_tab = (Qt.Key.Key_BracketRight, _ctrl), (Qt.Key.Key_BracketLeft, _ctrl), (Qt.Key.Key_Backtab, _shift)
+
+
+def _shifted(text: str, keys: tuple) -> str:
+    """The text after these keys. '|' is the cursor, '[' and ']' are around what is selected."""
+    places = sorted(text.index(x) for x in "|[]" if x in text)
+    b.setPlainText(re.sub(r"[|\[\]]", "", text))
+    c = b.textCursor()
+    c.setPosition(places[0])
+    c.setPosition(places[-1] - (len(places) - 1), QTextCursor.MoveMode.KeepAnchor)
+    b.setTextCursor(c)
+    QTest.keyClick(b, *keys)
+    c, out = b.textCursor(), b.toPlainText()
+    if c.hasSelection():
+        return out[:c.selectionStart()] + "[" + out[c.selectionStart():c.selectionEnd()] + "]" + out[c.selectionEnd():]
+    return out[:c.position()] + "|" + out[c.position():]
+
+
+for _text, _keys, _want in (("hello| world\nnext", _deeper, "    hello| world\nnext"), ("|hello\nnext", _deeper, "    |hello\nnext"),
+                            ("    hello| world\nnext", _back, "hello| world\nnext"),
+                            ("    hello| world\nnext", _shift_tab, "hello| world\nnext"), ("  |  hello\nnext", _shift_tab, "|hello\nnext"),
+                            ("    say [hello] to\nnext", _shift_tab, "say [hello] to\nnext"), ("say [hello] to\nnext", _deeper, "    say [hello] to\nnext"),
+                            ("[one\n]two", _deeper, "[    one\n]two"), ("    [one\n]two", _back, "[one\n]two"),
+                            ("[one\ntwo]\nthree", _deeper, "[    one\n    two]\nthree")):
+    _got = _shifted(_text, _keys)
+    klopt(_got == _want, f"{_text!r}: {_got!r}")
+klopt(_shifted("hel|lo\nnext", _shift_tab) == "hel|lo\nnext" and not b.document().isModified() and not b.document().isUndoAvailable(),
+      "nothing to take away: nothing changes, and the file is not marked as changed")
+b.setPlainText("a\nb\na\nc")
 
 # Haakjes-paar en zoeken lichten samen op.
 b.setPlainText("print(som(1, 2))")
