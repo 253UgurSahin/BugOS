@@ -853,6 +853,15 @@ klopt(len(opd) == 1 and opd[0][-3:-1] == ("--hidden", "Thuis") and "geheim123" n
       f"U109: verborgen netwerk: BugOS' eigen hulpje zoekt het op naam, het wachtwoord niet op de opdrachtregel ({opd})")
 _, geen = vang(bi.heeft_wifi, antwoord=lambda c: (0, "ethernet\nloopback\n"))
 _, wel = vang(bi.heeft_wifi, antwoord=lambda c: (0, "wifi\nethernet\n"))
+# B331: NetworkManager does not answer: the kernel knows whether there is Wi-Fi. It was always 'yes' then.
+_sys331, _no_answer = TMP / "sys-b331", []
+for _there in ("enp1s0", "wlp2s0/wireless"):
+    (_sys331 / "class" / "net" / _there).mkdir(parents=True)
+    os.environ["BUGOS_SYS"] = str(_sys331)
+    _no_answer.append(vang(bi.heeft_wifi, antwoord=lambda c: (8, ""))[1])
+    del os.environ["BUGOS_SYS"]
+klopt(_no_answer == [False, True],
+      f"B331: no answer from NetworkManager: Wi-Fi is there when the kernel has it ({_no_answer})")
 klopt(geen is False and wel is True, "U111: Instellingen ziet of de computer wifi heeft")
 venster.ga_naar("wifi")
 wacht()

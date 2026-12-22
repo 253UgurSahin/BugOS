@@ -110,7 +110,7 @@ def heeft_wifi() -> bool:
     if _c.VOORBEELD:
         return True
     code, uit = _c.draai("nmcli", "-t", "-f", "TYPE", "device")
-    return code != 0 or any(r.strip() == "wifi" for r in uit.splitlines())
+    return any(r.strip() == "wifi" for r in uit.splitlines()) if code == 0 else wifi_hardware()
 
 
 def wifi_radio() -> str:
@@ -699,14 +699,19 @@ def wifi_hardware() -> bool:
     return any((d / "wireless").exists() or (d / "phy80211").exists() for d in net.glob("*"))
 
 
+def _bt_adapter() -> bool:
+    """Has the kernel a Bluetooth adapter (hci0)?"""
+    try:
+        return any((Path(os.environ.get("BUGOS_SYS", "/sys")) / "class" / "bluetooth").iterdir())
+    except OSError:
+        return False
+
+
 def bt_hardware() -> bool:
     """Heeft deze computer bluetooth? Zonder (veel pc's) start bluetoothd niet: dan vragen we het niet eens."""
+    if _bt_adapter():
+        return True
     sys_ = Path(os.environ.get("BUGOS_SYS", "/sys"))
-    try:
-        if any((sys_ / "class" / "bluetooth").iterdir()):
-            return True
-    except OSError:
-        pass
     # Uitgezet met de vliegtuigstand of een Fn-toets: dan verdwijnt hci0, maar de bluetooth-schakelaar (rfkill)
     # is er nog. Dan heeft de computer wel bluetooth, en moet je hem weer aan kunnen zetten (U165).
     try:
@@ -837,6 +842,7 @@ class BtStand:
     stroom: str = ""         # PowerState: on, off, off-enabling, on-disabling, off-blocked
     apparaten: list[BtGevonden] = field(default_factory=list)   # of every adapter
     adapters: list[str] = field(default_factory=list)           # in BlueZ's order, the newest first
+    silent: bool = False     # BlueZ does not answer, and there is an adapter: not the same as off (B331)
 
 
 VB_BT_GEVONDEN = [   # de voorbeeldstand: wat 'zoeken' vindt
@@ -908,7 +914,7 @@ def bt_objecten() -> BtStand:
         return BtStand("/org/bluez/hci0", _c._VB["bt"], "on" if _c._VB["bt"] else "off", apparaten)
     code, uit = _c.draai("busctl", "--system", "--json=short", "--timeout=5", "call", "org.bluez", "/",
                          "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", timeout=8)
-    return lees_bt_objecten(uit) if code == 0 else BtStand()
+    return lees_bt_objecten(uit) if code == 0 else BtStand(silent=_bt_adapter())
 
 
 def bt_nieuw(stand: BtStand) -> list[BtGevonden]:

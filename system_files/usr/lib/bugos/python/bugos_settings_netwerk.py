@@ -81,6 +81,12 @@ def fout_regel() -> tuple[QWidget, QLabel]:
     return w, tekst
 
 
+def no_answer(icon: str, title: str) -> Rij:
+    """The only row while the service behind a page does not answer (B331), like 'Sound is not responding right now'."""
+    return Rij(icon, title, t("Gaat dit niet over, start de computer dan opnieuw.",
+                              "If this doesn't go away, restart the computer."))
+
+
 def wifi_fout(soort: str, naam: str, beveiligd: bool = True, verborgen: bool = False) -> str:
     """Why connecting did not work, in one line (soort: bi.agent_soort). What NetworkManager said is in the journal."""
     if soort == "inloggen" and beveiligd:
@@ -621,7 +627,7 @@ class WifiPagina(Blad):
                 "Wi-Fi is turned off with a switch or key on the computer (airplane mode). Switch it back first.")
 
     def bouw(self) -> None:
-        g = self.kaart()
+        g = self.hoofd_kaart = self.kaart()
         self.schakel = schuifje(True, self.zet_wifi)
         self.hoofd = Rij("wifi", t("Wifi", "Wi-Fi"), "", self.schakel)
         g.voeg(self.hoofd)
@@ -688,7 +694,7 @@ class WifiPagina(Blad):
         radio, netwerken, *rest = tegelijk(bi.wifi_radio, lambda: bi.netwerken(zoek == "now", bool(zoek)), bi.kabel,
                                            bi.heeft_wifi)
         searching = radio == "aan" and not netwerken and time.monotonic() < self.searching_until
-        return radio == "aan", netwerken, *rest, radio == "hard", searching
+        return radio == "aan", netwerken, *rest, radio == "hard", searching, radio == ""
 
     def toon_kabel(self, kabel) -> None:
         """kabel: (stand, apparaat) uit bi.kabel(), of (oud) True = verbonden, False = niet te zien."""
@@ -712,12 +718,23 @@ class WifiPagina(Blad):
             return
         aan, netwerken, kabel, wifi, *rest = uitkomst
         # hard: off with a switch or key of the computer, this switch does not help then (B326)
-        hard, searching = (*rest, False, False)[:2]
+        # silent: NetworkManager does not answer, so nothing is known and nothing would work (B331)
+        hard, searching, silent = (*rest, False, False, False)[:3]
         self.schakel.zet_stil(aan)
         if not hard and self.melding.tekst.text() == t(*self.HARD_UIT):
             self.melding.hide()
         self.toon_kabel(kabel)
-        self.show_wifi(wifi)
+        self.show_wifi(wifi and not silent)
+        self.hoofd_kaart.setVisible(not silent)
+        if silent:
+            self.lijst.show()
+            if self.listed != (silent, wifi):
+                self.listed = silent, wifi
+                leeg_groep(self.lijst)
+                self.lijst.voeg(no_answer("wifi", t("Wifi reageert nu niet", "Wi-Fi is not responding right now")
+                                          if wifi else t("Het netwerk reageert nu niet",
+                                                         "The network is not responding right now")))
+            return
         if not wifi:
             log_hidden("Wi-Fi", "no Wi-Fi adapter in this computer (nmcli)")
             return
@@ -1763,7 +1780,7 @@ class BluetoothPagina(Blad):
     def lees() -> tuple:
         heeft = bi.VOORBEELD or bi.bt_hardware()
         stand = bi.bt_objecten() if heeft else bi.BtStand()
-        return stand.aan, bi.bt_apparaten(stand), heeft, bi.bt_hard_uit()
+        return stand.aan, bi.bt_apparaten(stand), heeft, bi.bt_hard_uit(), stand.silent
 
     def ververs(self) -> None:
         self.follow.now()
@@ -1784,12 +1801,20 @@ class BluetoothPagina(Blad):
         aan, apparaten, *rest = uitkomst
         heeft = rest[0] if rest else True
         hard = bool(rest[1]) if len(rest) > 1 else False
+        silent = bool(rest[2]) if len(rest) > 2 else False   # the Bluetooth service does not answer (B331)
         # No Bluetooth in this computer: no Bluetooth row, switch or Pair button at all (U157; the product standard:
         # hidden, not a 'has no Bluetooth' line). 'Your devices' goes with it (B-21); Other devices stays.
         for w in (self.hoofd_kaart, self.schakel, self.apparaten_kop, self.nieuw, self.lijst, self.sub):
-            w.setVisible(heeft)   # (sub: 'Click a device to connect' under the title)
+            w.setVisible(heeft and (w is self.lijst or not silent))   # (sub: the line under the title)
         if not heeft:
             log_hidden("Bluetooth", "no Bluetooth adapter in this computer")
+            return
+        if silent:
+            if self.devices != silent:
+                self.devices = silent
+                leeg_groep(self.lijst)
+                self.lijst.voeg(no_answer("bluetooth", t("Bluetooth reageert nu niet",
+                                                         "Bluetooth is not responding right now")))
             return
         self.schakel.zet_stil(aan)
         verbonden = sum(1 for a in apparaten if a.verbonden)

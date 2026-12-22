@@ -752,6 +752,13 @@ klopt(_voor == ["Update klaar", "Nog geen back-up deze week"] and _knoppen == ["
 klopt(_start.voor_jou.findChildren(mod.Knop)[0].property("soort") == "hoofd", "Start: 'Herstarten' is the red button")
 _start.toon({"accu": None, "accu_tijd": (0, 0)})
 klopt(_start.stats["batterij"].isHidden(), "Start: a pc without a battery has no Battery card")
+# B331: NetworkManager does not answer: that is not 'Off'
+_radio, bi.wifi_radio = bi.wifi_radio, lambda: ""
+_start.ververs()
+_wacht(50)
+bi.wifi_radio = _radio
+klopt(not _start.stats["wifi"].isHidden() and _start.stats["wifi"].waarde.text() == "Reageert niet",
+      f"B331: Start: the Wi-Fi card says that there is no answer ({_start.stats['wifi'].waarde.text()!r})")
 _start.toon({"wifi": False, "netwerken": [], "heeft_wifi": False, "kabel": ("los", "enp0s3")})
 klopt(_start.stats["wifi"].isHidden(), "Start: a pc without Wi-Fi and without a cable has no Wi-Fi card")
 _start.toon({"wifi": False, "netwerken": [], "heeft_wifi": False, "kabel": ("verbonden", "enp0s3")})

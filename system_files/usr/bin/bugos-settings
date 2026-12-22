@@ -303,9 +303,10 @@ class StartPagina(Blad):
             return {"ik": ik, "accu": accu, "accu_tijd": accu_tijd, "vrij": vrij, "klaar": klaar, "backup": backup}
 
         def netwerk():
-            wifi, netwerken, heeft_wifi, kabel = tegelijk(bi.wifi_aan, lambda: bi.netwerken(zoeken=False),
-                                                          bi.heeft_wifi, bi.kabel)
-            return {"wifi": wifi, "netwerken": netwerken or [], "heeft_wifi": heeft_wifi, "kabel": kabel}
+            radio, netwerken, heeft_wifi, kabel = tegelijk(bi.wifi_radio, lambda: bi.netwerken(zoeken=False),
+                                                           bi.heeft_wifi, bi.kabel)
+            return {"wifi": radio == "aan" if radio else None,   # None: NetworkManager does not answer (B331)
+                    "netwerken": netwerken or [], "heeft_wifi": heeft_wifi, "kabel": kabel}
         op_achtergrond(self, info, self.toon)
         op_achtergrond(self, netwerk, self.toon)
 
@@ -319,7 +320,8 @@ class StartPagina(Blad):
             via_kabel = isinstance(kabel, tuple) and kabel[0] == "verbonden"
             kaart = self.stats["wifi"]
             if s.get("heeft_wifi", True) is not False:
-                kaart.zet((nu.naam if nu else t("Niet verbonden", "Not connected")) if s["wifi"] else t("Uit", "Off"),
+                kaart.zet((nu.naam if nu else t("Niet verbonden", "Not connected")) if s["wifi"] else
+                          t("Reageert niet", "Not responding") if s["wifi"] is None else t("Uit", "Off"),
                           t("Wifi", "Wi-Fi"))
                 kaart.show()
             elif via_kabel:   # a pc without Wi-Fi on a cable: say that, not 'Wi-Fi off' (U111)

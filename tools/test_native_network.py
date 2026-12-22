@@ -834,6 +834,21 @@ klopt(bi.lees_bt_objecten("Call failed: Could not activate remote peer 'org.blue
 _o, _st = vang(bi.bt_objecten, antwoord=lambda c: (1, ""))
 klopt(_st == bi.BtStand() and _o and _o[0][0][:4] == ("busctl", "--system", "--json=short", "--timeout=5"),
       f"bluetooth: lezen met busctl; lukt het niet, dan een lege stand ({_o[:1]})")
+# B331: BlueZ does not answer, while the kernel has an adapter: that is not "Off". Without an adapter in the kernel (the
+# airplane key took it away) BlueZ does not run, and off is right.
+_sys331 = TMP / "sys-b331"
+(_sys331 / "class" / "bluetooth").mkdir(parents=True)
+_before = os.environ.get("BUGOS_SYS", "")
+os.environ["BUGOS_SYS"], _answers = str(_sys331), []
+for _adapter in (False, True):
+    if _adapter:
+        (_sys331 / "class" / "bluetooth" / "hci0").mkdir()
+    for _code in (1, 0):
+        _st = vang(bi.bt_objecten, antwoord=lambda c, n=_code: (n, "" if n else _BT_JSON))[1]
+        _answers.append((getattr(_st, "silent", None), _st.aan))
+os.environ["BUGOS_SYS"] = _before
+klopt(_answers == [(False, False), (False, True), (True, False), (False, True)],
+      f"B331: a Bluetooth service that does not answer is not the same as Bluetooth that is off ({_answers})")
 # B318: a USB stick with Bluetooth in a computer that has Bluetooth already: two adapters, and BlueZ names the newest one
 # first. Pairing took the first by name (hci0), the list and the switch only the newest (hci1).
 
@@ -1057,9 +1072,13 @@ wacht()
 # the cable was looked at. It does not search by itself (that disturbs the connection), and the rows keep their place.
 
 
-def wifi_rows() -> dict:
-    return {r.titel.text(): r for r in (wifi.lijst.lay.itemAt(i).widget() for i in range(wifi.lijst.lay.count()))
+def rows_of(card) -> dict:
+    return {r.titel.text(): r for r in (card.lay.itemAt(i).widget() for i in range(card.lay.count()))
             if isinstance(r, sn.Rij)}
+
+
+def wifi_rows() -> dict:
+    return rows_of(wifi.lijst)
 
 
 _real_nets, _nets, _searched = bi.netwerken, bi.netwerken(), []
@@ -1102,6 +1121,22 @@ _nets, wifi.searching_until = [], 0
 wacht_ms(150)
 klopt(list(wifi_rows()) == ["Geen netwerken gevonden"], f"B325: and says so when there are none ({list(wifi_rows())})")
 bi.netwerken = _real_nets
+
+# ---- B331: NetworkManager does not answer: the page said "Off" and "Wi-Fi is off", while you could be online.
+_real = bi.wifi_radio, bi.netwerken, bi.kabel, bi.heeft_wifi
+_seen = []
+for _has_wifi in (True, False):
+    bi.wifi_radio, bi.netwerken, bi.kabel, bi.heeft_wifi = \
+        (lambda: ""), (lambda *_a, **_k: []), (lambda: ("", "")), (lambda h=_has_wifi: h)
+    wacht_ms(150)
+    _seen.append((list(wifi_rows()), wifi.lijst.isVisibleTo(wifi), any(
+        w.isVisibleTo(wifi) for w in (wifi.hoofd, wifi.schakel, wifi.opgeslagen, wifi.ander, wifi.school))))
+bi.wifi_radio, bi.netwerken, bi.kabel, bi.heeft_wifi = _real
+wacht_ms(150)
+klopt(_seen == [([x], True, False) for x in ("Wifi reageert nu niet", "Het netwerk reageert nu niet")],
+      f"B331: no answer: the page says that, without a switch and buttons that would do nothing ({_seen})")
+klopt(list(wifi_rows())[:1] == ["Home"] and wifi.hoofd.isVisibleTo(wifi) and wifi.ander.isVisibleTo(wifi),
+      f"B331: and everything is back as soon as there is an answer ({list(wifi_rows())})")
 if hasattr(wifi, "follow"):
     wifi.follow.timer.setInterval(3000)
 venster.hide()
@@ -1420,6 +1455,15 @@ def open_koppel(ms: int = 2000):
     return d
 
 
+# B331: the same for Bluetooth: "Off" and "Nothing paired yet", while you use your mouse.
+bt.toon((False, [], True, False, True))
+_seen = list(rows_of(bt.lijst))
+_gone = [w.isHidden() for w in (bt.hoofd_kaart, bt.schakel, bt.nieuw)]
+bt.ververs()
+wacht()
+klopt((_seen, _gone) == (["Bluetooth reageert nu niet"], [True] * 3) and not bt.hoofd_kaart.isHidden()
+      and len(rows_of(bt.lijst)) == 3,
+      f"B331: no answer from the Bluetooth service: said, until there is one ({_seen}, {_gone})")
 bi._VB["bt"] = True
 kd = open_koppel()
 _rij_namen = list(kd.rijen) if kd is not None else []
