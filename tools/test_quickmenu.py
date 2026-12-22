@@ -23,6 +23,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Q_RETURN_ARG, QEventLoop, QMetaObject, QPointF, Qt, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlExpression
 from PySide6.QtQuick import QQuickItem, QQuickView
 from PySide6.QtTest import QTest
 
@@ -384,6 +385,32 @@ for style in ("Basic", "Fusion"):
           f"[{style}] Dutch: Power mode in power-saver ({plain('power_mode')!r}) is not named like Energy saver; "
           f"the soft hyphens are only on screen")
     q.setProperty("nederlands", False)
+
+    # ---------------------------------------------------------------- names from outside are plain text
+    # A web page chooses the title of what plays. Shown as HTML, <img src=http://...> in it told that page when you open
+    # the menu (B200). So every name that is not from BugOS is shown as it is, codes and all.
+    CODE = "<b>x</b> & y"
+    q.setProperty("status", dict(full, wifi_naam=CODE, hotspot=True, hotspot_info={"ssid": CODE, "password": CODE},
+                                 media={"naam": "x", "titel": CODE, "artiest": CODE, "app": CODE, "kunst": "", "speelt": True},
+                                 outputs=[dict(o, name=CODE, detail=CODE) for o in OUTPUTS],
+                                 keyboard={"current": 0, "layouts": [dict(k, name=CODE, label=CODE) for k in layouts["layouts"]]},
+                                 vpn={"connections": [{"id": "1", "name": CODE, "active": False}]}))
+    seen, formatted = {}, []
+    for where, wanted in (("", 5), ("outputs", 6), ("keyboard", 2), ("vpn", 1), ("password", 1)):
+        q.setProperty("page", "" if where == "password" else where)
+        q.setProperty("showPassword", where == "password")
+        q.setProperty("errorText", CODE if where == "" else "")
+        wait(50)
+        todo = [q]
+        while todo:
+            it = todo.pop()
+            todo.extend(it.childItems())
+            if it.isVisible() and it.metaObject().indexOfProperty("textFormat") >= 0 and "<b>x</b>" in it.property("text"):
+                seen[where] = seen.get(where, 0) + 1
+                if not QQmlExpression(view.rootContext(), it, "textFormat === 0").evaluate()[0]:   # Text.PlainText
+                    formatted.append(f"{where or 'menu'}: {it.objectName() or it.parentItem().objectName() or 'a label'}")
+    check(not formatted and all(seen.get(w, 0) >= n for w, n in (("", 5), ("outputs", 6), ("keyboard", 2), ("vpn", 1), ("password", 1))),
+          f"[{style}] a title or name from outside is shown as it is, never as HTML ({seen}; as HTML: {formatted})")
     view.close()
 
 # The glue: Plasma and the shell reset the menu when it closes, Escape goes back first; Settings says it is possible.

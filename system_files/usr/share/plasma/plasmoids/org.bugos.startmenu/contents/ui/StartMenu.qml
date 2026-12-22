@@ -927,6 +927,7 @@ Rectangle {
                     }
                     Label {
                         text: (menu.gegevens.gebruiker && menu.gegevens.gebruiker.naam) || ""
+                        textFormat: Text.PlainText
                         color: menu.tekst
                         font.pixelSize: Math.round(13 * menu.schaal)
                         font.weight: Font.Medium
@@ -1044,6 +1045,7 @@ Rectangle {
             }
             Label {
                 text: tegel.app.naam
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
@@ -1103,9 +1105,10 @@ Rectangle {
             ColumnLayout {
                 spacing: 0
                 Layout.fillWidth: true
-                Label { text: regel.app.naam; color: menu.tekst; font.pixelSize: Math.round(14 * menu.schaal); font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
+                Label { text: regel.app.naam; textFormat: Text.PlainText; color: menu.tekst; font.pixelSize: Math.round(14 * menu.schaal); font.weight: Font.Medium; elide: Text.ElideRight; Layout.fillWidth: true }
                 Label {
                     text: regel.app.uitleg || ""
+                    textFormat: Text.PlainText
                     visible: text !== ""
                     color: menu.tekst2
                     font.pixelSize: Math.round(12 * menu.schaal)
@@ -1151,8 +1154,8 @@ Rectangle {
             ColumnLayout {
                 spacing: 0
                 Layout.fillWidth: true
-                Label { text: bregel.bestand.naam; color: menu.tekst; font.pixelSize: Math.round(13 * menu.schaal); font.weight: Font.Medium; elide: Text.ElideMiddle; Layout.fillWidth: true }
-                Label { text: bregel.bestand.map; color: menu.tekst2; font.pixelSize: Math.round(12 * menu.schaal); elide: Text.ElideMiddle; Layout.fillWidth: true }
+                Label { text: bregel.bestand.naam; textFormat: Text.PlainText; color: menu.tekst; font.pixelSize: Math.round(13 * menu.schaal); font.weight: Font.Medium; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                Label { text: bregel.bestand.map; textFormat: Text.PlainText; color: menu.tekst2; font.pixelSize: Math.round(12 * menu.schaal); elide: Text.ElideMiddle; Layout.fillWidth: true }
             }
         }
     }
@@ -1317,6 +1320,7 @@ Rectangle {
                         }
                         Label {
                             text: keuze.modelData.tekst
+                            textFormat: Text.PlainText
                             Layout.fillWidth: true
                             elide: Text.ElideRight
                             // Verwijderen in het rood: dat is de enige regel die iets weghaalt.

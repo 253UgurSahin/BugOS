@@ -500,6 +500,7 @@ Rectangle {
                     text: !parent.info ? ""
                           : snel.showPassword ? snel.tr("Wachtwoord: {ww}", "Password: {ww}").replace("{ww}", parent.info.password)
                           : snel.tr("Hotspot: {ssid}", "Hotspot: {ssid}").replace("{ssid}", parent.info.ssid)
+                    textFormat: Text.PlainText
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     color: snel.tekst2
                     font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
@@ -632,6 +633,7 @@ Rectangle {
                                     objectName: "mediaTitel"
                                     Layout.fillWidth: true
                                     text: snel.media ? snel.media.titel : ""
+                                    textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     font.pixelSize: Math.round(13 * snel.schaal)
                                     font.weight: Font.DemiBold
@@ -642,6 +644,7 @@ Rectangle {
                                     Layout.fillWidth: true
                                     // The artist, and the player when it is not obvious (Firefox, Spotify).
                                     text: !snel.media ? "" : [snel.media.artiest, snel.media.app].filter(x => !!x).join(" · ")
+                                    textFormat: Text.PlainText
                                     visible: text !== ""
                                     elide: Text.ElideRight
                                     font.pixelSize: Math.round(12 * snel.schaal)
@@ -817,6 +820,7 @@ Rectangle {
                             Label {
                                 Layout.fillWidth: true
                                 text: row.modelData.name
+                                textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 color: snel.tekst
                                 font.pixelSize: Math.round(13 * snel.schaal)
@@ -826,6 +830,7 @@ Rectangle {
                                 Layout.fillWidth: true
                                 visible: text !== ""
                                 text: row.modelData.detail
+                                textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 color: snel.tekst2
                                 font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
@@ -867,6 +872,7 @@ Rectangle {
             Layout.rightMargin: snel.binnen
             Layout.bottomMargin: 8
             text: snel.errorText
+            textFormat: Text.PlainText
             wrapMode: Text.WordWrap
             color: snel.o.fout
             font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
@@ -1441,6 +1447,7 @@ Rectangle {
                         spacing: 0
                         Label {
                             text: vak.tekst
+                            textFormat: Text.PlainText
                             Layout.fillWidth: true
                             elide: Text.ElideRight
                             font.pixelSize: Math.round(13 * snel.schaal)
@@ -1450,6 +1457,7 @@ Rectangle {
                         Label {
                             objectName: vak.groot ? "waarom-" + vak.wat : ""
                             text: vak.zonder && !snel.bewerken ? vak.kortWaarom : vak.onderTekst
+                            textFormat: Text.PlainText
                             visible: text !== ""
                             Layout.fillWidth: true
                             elide: Text.ElideRight
@@ -1525,6 +1533,7 @@ Rectangle {
             y: snel.rondMaat + 6
             width: parent.width
             text: snel.breakable(vak.tekst)
+            textFormat: Text.PlainText
             horizontalAlignment: Text.AlignHCenter
             // Two lines at most ('Do not / disturb', 'Vliegtuig- / stand'), like Windows 11, instead of cutting the
             // name off: at a space, at a soft hyphen (breakable()), and inside a word only when nothing else fits.

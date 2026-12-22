@@ -187,6 +187,46 @@ for _lang, _words in (("en", {"chat": "chat.desktop", "firefox": "firefox.deskto
 _sm.setProperty("gegevens", _before)
 klopt(_own > 40 and not _wrong, f"B235: Enter opens the app you type, also when a setting starts with the same word "
                                 f"({_searched} words in English and Dutch; wrong: {_wrong})")
+# B200: a name that is not from BugOS (an app, its own actions, a file, you) is shown as it is, never as HTML: a file named
+# <img src=http://...> would fetch that address when you open Start.
+from PySide6.QtQml import QQmlExpression  # noqa: E402
+
+_CODE = "<b>x</b> & y"
+_outside = dict(_app("code.desktop", _CODE, "code"), uitleg=_CODE, acties=[{"id": "a", "naam": _CODE}])
+_labels: dict = {}
+
+
+def _names_from_outside(where: str) -> None:
+    """Note every label on the screen that has the text with codes, and if it takes them as HTML."""
+    todo = [_sv.contentItem()]
+    while todo:
+        it = todo.pop()
+        todo.extend(it.childItems())
+        if it.isVisible() and it.metaObject().indexOfProperty("textFormat") >= 0 and "<b>x</b>" in str(it.property("text")):
+            _labels.setdefault(where, []).append(QQmlExpression(_sv.rootContext(), it, "textFormat === 0").evaluate()[0])
+
+
+_sm.setProperty("gegevens", {"apps": [_outside], "favorieten": [_outside], "gebruiker": {"naam": _CODE},
+                             "recent": [{"naam": _CODE, "map": _CODE, "pad": "/x/y", "icoon": ""}]})
+_sm.setProperty("belowPinned", "all")
+_veld.setProperty("text", "")
+_sv.show()
+wacht(100)
+_names_from_outside("the start page")
+QMetaObject.invokeMethod(_sm, "toonAppMenu", Q_ARG("QVariant", _outside), Q_ARG("QVariant", _sm), Q_ARG("QVariant", 10),
+                         Q_ARG("QVariant", 10), Q_ARG("QVariant", False))
+wacht(100)
+_names_from_outside("the menu of an app")
+QMetaObject.invokeMethod(_sm, "terugNaarBegin")
+_veld.setProperty("text", "code")
+wacht(100)
+_names_from_outside("the results of a search")
+_veld.setProperty("text", "")
+_sm.setProperty("belowPinned", "recent")
+_sm.setProperty("gegevens", _before)
+klopt(len(_labels.get("the start page", [])) >= 6 and len(_labels.get("the menu of an app", [])) > len(_labels["the start page"])
+      and len(_labels.get("the results of a search", [])) >= 2 and all(all(v) for v in _labels.values()),
+      f"B200: names from outside are plain text in Start ({ {k: f'{sum(v)} of {len(v)}' for k, v in _labels.items()} })")
 # U205: typen zoekt ook als de focus niet in het zoekveld staat; U204: na 'Alle apps' staat de focus op de lijst.
 _sv.show()
 _sm.findChild(QObject, "zoekveld").setProperty("text", "")
