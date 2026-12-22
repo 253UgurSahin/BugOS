@@ -3518,6 +3518,29 @@ _one129 = [_undo129(_w / "one.txt", lambda there: there.write_text("other")),
            _undo129(_w / "one.txt", lambda there: (_w / "one.txt").unlink())]
 klopt([x[0] for x in _one129] == [{"one.txt": "other"}, {"one.txt": "one"}] and all("1 bestand" in x[1] for x in _one129),
       f"B129: ... and so does the copy of an original that is gone ({_one129})")
+# B118: a shortcut to something that is gone (a drive that is not plugged in): Paste was offered for it, and did nothing.
+_u118 = {}
+for _cut in (False, True):
+    _from118, _to118 = _w / "from118", _w / "to118"
+    _from118.mkdir()
+    _to118.mkdir()
+    (_from118 / "Films").symlink_to("/run/media/you/STICK/films")
+    venster.ga_naar(_from118)
+    _real118, venster.gekozen = venster.gekozen, lambda: [_from118 / "Films"]
+    (venster.knip if _cut else venster.kopieer)()
+    venster.gekozen = _real118
+    venster.ga_naar(_to118)
+    venster.melding.toon("-")
+    _offered = venster.klembord_heeft_bestanden()
+    venster.plak()
+    _wait_job()
+    _u118["cut" if _cut else "copy"] = (_offered, os.path.islink(_to118 / "Films") and os.readlink(_to118 / "Films"),
+                                        os.path.lexists(_from118 / "Films"), venster.melding.tekst.text())
+    venster.ga_naar(_w)
+    _sh.rmtree(_from118)
+    _sh.rmtree(_to118)
+klopt(all(x[:2] == (True, "/run/media/you/STICK/films") for x in _u118.values()) and _u118["copy"][2] and not _u118["cut"][2],
+      f"B118: Paste is offered for a shortcut to something that is gone, and pastes it ({_u118})")
 _sh.rmtree(_w / "Reports")
 # A delete after the move: Ctrl+Z is about the delete (the last thing you did).
 venster.ga_naar(_w)

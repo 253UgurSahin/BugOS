@@ -9,6 +9,7 @@ en de prullenbak (terugzetten, leegmaken). Dit is een stukje van het venster
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import bugos_phone_link as phone_link
@@ -496,13 +497,17 @@ class Bewerken:
     def knip(self) -> None:
         self._naar_klembord(True)
 
-    def klembord_heeft_bestanden(self) -> bool:
+    def _to_paste(self) -> Iterator[Path]:
+        """The files on the clipboard that are still there. A shortcut is, also when what it points to is gone."""
         data = QApplication.clipboard().mimeData()
+        for u in data.urls() if data and data.hasUrls() else ():
+            if u.isLocalFile() and os.path.lexists(u.toLocalFile()):
+                yield Path(u.toLocalFile())
+
+    def klembord_heeft_bestanden(self) -> bool:
         # Alleen als er nog iets van bestaat: na knippen en plakken in een ander venster zijn de bestanden weg,
         # dan geen 'Plakken' meer dat niets doet (U120).
-        return bool(data and data.hasUrls() and any(u.isLocalFile() and (Path(u.toLocalFile()).exists() or
-                                                                          Path(u.toLocalFile()).is_symlink())
-                                                    for u in data.urls()))
+        return any(True for _ in self._to_paste())
 
     def plak(self) -> None:
         if not self.in_folder or not self.klembord_heeft_bestanden():
@@ -513,7 +518,7 @@ class Bewerken:
                                 "One moment: something is still busy (copying or deleting)."), "let_op")
             return
         data = QApplication.clipboard().mimeData()
-        bronnen = [Path(u.toLocalFile()) for u in data.urls() if u.isLocalFile() and Path(u.toLocalFile()).exists()]
+        bronnen = list(self._to_paste())
         knip = bytes(data.data("application/x-kde-cutselection")).strip() == b"1" or \
             bytes(data.data("x-special/gnome-copied-files")).startswith(b"cut")
         if not bronnen:
