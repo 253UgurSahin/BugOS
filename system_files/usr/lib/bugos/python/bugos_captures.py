@@ -352,6 +352,93 @@ def installed() -> bool:
     return bool(shutil.which(GSR) or (os.path.isabs(GSR) and os.access(GSR, os.X_OK)))
 
 
+# ----------------------------------------------------------------------------------- what the recorder says ---
+
+_WRITING = ("to muxer, reason:", "ould not open '/", "writing header to output file:", "failed to create directory:")
+_FULL = ("No space left on device", "Disk quota exceeded")
+_GONE = ("Input/output error", "Read-only file system", "No such device", "ould not open '/",
+         "failed to create directory:")
+_STAMP = re.compile(r"(\d{4}-\d{2}-\d{2})[_ ](\d{2}-\d{2}-\d{2})")
+
+
+class RecorderOutput:
+    """What gpu-screen-recorder prints, turned into what it means for the person at the computer: the one place that
+    knows its lines (5.12.3: src/main.cpp and src/encoder/encoder.c; it always runs in the C locale). Every line goes
+    through read(), which gives (event, why):
+      'started', 'stopped'     a recording inside the replay session runs, or has ended and is saved
+      'no-start'               that recording could not start
+      'cannot-write'           nothing can be written any more while a recording runs
+      'no-clip', 'too-soon'    a clip is not saved ('too-soon': the replay buffer was still empty)
+      'no-recording'           a recording is not saved
+    why: 'full' (no space), 'folder' (the captures folder cannot be reached) or '' (not known).
+    output: the file of a plain recording. broken: the captures that the recorder could not finish (capture_key); it
+    calls the save hook for those too."""
+
+    def __init__(self, output: Path | None = None, broken: set[tuple[str, str]] | None = None):
+        self.output = output
+        self.broken = set() if broken is None else broken
+        self.why = ""
+        self.cut = 0                  # files without an end, that no other line was about yet
+
+    def read(self, line: str) -> tuple[str, str]:
+        if any(x in line for x in _WRITING):
+            if any(x in line for x in _FULL):
+                self.why = "full"
+            elif not self.why and any(x in line for x in _GONE):
+                self.why = "folder"
+        event = self._event(line)
+        if not event:
+            return "", ""
+        why = self.why
+        if event != "cannot-write":   # its recording still has to end, for the same reason
+            self.why = ""
+        return event, why
+
+    def _event(self, line: str) -> str:
+        if line == "Started recording":
+            return "started"
+        if line == "Stopped recording":
+            return "stopped"
+        if line == "gsr error: Failed to start recording":
+            return "no-start"
+        if line == "gsr error: Failed to save recording":
+            self.cut = max(0, self.cut - 1)
+            return "no-recording"
+        if line == "gsr error: end: failed to write trailer":
+            self.cut += 1
+        elif line == "Failed to write trailer" and self.output is not None:
+            self.broken.add(capture_key(self.output, "regular"))
+            return "no-recording"
+        elif line.startswith("/") and "/Replay_" in line and self.cut:   # this clip is done; now the hook gets it
+            self.cut = 0
+            self.broken.add(capture_key(Path(line), "replay"))
+            return "no-clip"
+        elif "failed to find a video keyframe" in line:
+            return "too-soon"
+        elif line.lower().startswith("gsr error: failed to save replay") or (
+                line.startswith("gsr error: start: could not open '") and "/Replay_" in line):
+            return "no-clip"
+        elif self.why and line.startswith("gsr error: gsr_encoder_receive_packets: failed to write frame"):
+            return "cannot-write"
+        return ""
+
+
+def capture_key(path: Path, kind: str) -> tuple[str, str]:
+    """The kind and the time in the name: the same for the recorder's own name and for the one the hook gives it."""
+    m = _STAMP.search(Path(path).name)
+    return kind, f"{m.group(1)} {m.group(2)}" if m else Path(path).name
+
+
+def failure_text(event: str, why: str = "") -> str:
+    """'Couldn't save the clip. The disk is full.' for what RecorderOutput found."""
+    what = {"no-clip": t("Kan de clip niet bewaren.", "Couldn't save the clip."),
+            "no-recording": t("Kan de opname niet bewaren.", "Couldn't save the recording."),
+            "no-start": t("Kan niet opnemen.", "Couldn't start recording.")}[event]
+    reason = {"full": t("De schijf is vol.", "The disk is full."),
+              "folder": t("De map voor opnamen is niet beschikbaar.", "The captures folder isn't available.")}.get(why)
+    return f"{what} {reason}" if reason else what
+
+
 # --------------------------------------------------------------------------------------------- arguments ---
 
 def audio_arg(settings: dict) -> str | None:

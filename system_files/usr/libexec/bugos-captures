@@ -9,7 +9,8 @@ sees the app id 'bugos-captures' (the chooser's title, and bugos-shell ignores t
 screencast). Interface org.bugos.Captures1 on /org/bugos/Captures:
 
   SaveReplay() -> s          save the replay buffer (SIGUSR1); 'off', 'gamemode', 'battery', ... when it is not on
-  ToggleRecording() -> s     'started' / 'stopped': SIGRTMIN inside the replay session, else a plain recording
+  ToggleRecording() -> s     'started' / 'stopped': SIGRTMIN inside the replay session, else a plain recording;
+                             'failed' when the recorder could not start it
   TakeScreenshot() -> s      the screen with the active window (Spectacle in the background) to the Captures folder;
                              'saved', 'busy', 'unavailable' or 'failed' (the controller overlay's Screenshot)
   StartReplay() -> s         start the buffer now (Settings, when you turn it on: the chooser appears in context);
@@ -29,6 +30,9 @@ the chooser: without a saved restore token it is skipped with Error 'permission'
 switch off and on asks again), instead of a chooser popping up behind a full-screen game.
 'Clip saved' is a notification with category x-bugos.capture, which gets through Do not disturb and game mode
 (bugos-shell, meldingregels.cpp). During a recording a tray icon shows 'Recording 0:42'; clicking it stops.
+What the recorder prints is read in one place (bugos_captures.RecorderOutput): a clip or a recording that could not be
+saved, or a recording that did not start, gives one short message with the reason, and only a recording that really
+runs is shown as one.
 Everything with numbers (argv, encoder, buffer size, saved bytes, exit codes) goes to the journal:
 journalctl --user -u bugos-captures. Started by D-Bus (Win+Alt+G/R) or at sign-in when replay is on; with nothing
 to do it stops after a minute. Only Gio/GLib, no Qt.
@@ -65,6 +69,7 @@ CANCELLED = 60          # gpu-screen-recorder's exit code when the screen choose
 CHOOSER_SECONDS = float(os.environ.get("BUGOS_CAPTURES_CHOOSER", "90"))
 SPECTACLE = os.environ.get("BUGOS_SPECTACLE", "spectacle")
 SCREENSHOT_SECONDS = 20
+RECORDING_ANSWER_SECONDS = 5    # a recording inside the replay session: the recorder says within a frame how it went
 NEGOTIATED = "pipewire negotiation finished"
 
 XML = """
@@ -123,13 +128,16 @@ def say(line: str, warning: bool = False) -> None:
 class Child:
     """One gpu-screen-recorder: mode 'replay' (the buffer, with recordings inside it) or 'record' (a plain one)."""
 
-    def __init__(self, proc: Gio.Subprocess, mode: str, args: list[str], output: Path | None, probe: bool):
+    def __init__(self, proc: Gio.Subprocess, mode: str, args: list[str], output: Path | None, probe: bool,
+                 broken: set):
         self.proc, self.mode, self.args, self.output, self.probe = proc, mode, args, output, probe
         self.pid = int(proc.get_identifier() or 0)
         self.started = False
         self.started_at = 0.0     # time.monotonic() when it counted as started (crashes after a long run are forgiven)
         self.recording = False
+        self.asked = False        # a recording inside the replay session is asked for, and not yet running
         self.since = 0.0
+        self.said = bc.RecorderOutput(output, broken)
         self.stopping = False
         self.timed_out = False    # no picture within CHOOSER_SECONDS (the chooser was never answered)
         self.interactive = False  # asked for just now (Settings, a shortcut): the chooser may appear
@@ -233,6 +241,7 @@ class Captures:
         self.sleep_asking = False
         self.system: Gio.DBusConnection | None = None
         self.notes: dict[int, tuple[str, str]] = {}   # notification id -> (path, kind)
+        self.broken: set[tuple[str, str]] = set()     # files the recorder could not finish (bc.RecorderOutput)
         self.shooting = False        # a screenshot is being taken (TakeScreenshot)
         # The recording that ended last, for 'Recording saved 4:12': (its file or None inside the replay session,
         # start, end). The save hook calls back later (after its thumbnail), when the recorder may already be gone.
@@ -353,7 +362,7 @@ class Captures:
         except GLib.Error as e:
             say(f"cannot start {argv[0]}: {e.message}", warning=True)
             return "failed"
-        self.child = Child(proc, mode, args, output, probe)
+        self.child = Child(proc, mode, args, output, probe, self.broken)
         self.child.interactive, self.child.token_before = interactive, token
         self.take_sleep_lock()
         GLib.timeout_add(int(CHOOSER_SECONDS * 1000), self.start_timeout, self.child)
@@ -401,10 +410,22 @@ class Captures:
             GLib.timeout_add(CONFIRM_MS, self.confirm_started, child)
         elif line.startswith("gsr error:"):
             child.last_error = line
-        elif line == "Started recording":
-            child.recording = True
-        elif line == "Stopped recording":
+        event, why = child.said.read(line)
+        if event == "started":
+            self.recording_started(child)
+        elif event == "stopped":
             self.recording_ended(child, None)
+        elif event == "cannot-write" and child.recording and not child.stopping:
+            say(f"the recording cannot be written any more ({why}): stopping it", warning=True)
+            self.stop_recording(child)
+            self.publish()
+        elif event == "too-soon":
+            self.no_clip("starting")
+        elif event in ("no-start", "no-clip", "no-recording"):
+            self.notify_failure(event, why)
+            if event == "no-start":
+                child.asked = False
+                self.resolve("failed", "record")
 
     def start_timeout(self, child: Child) -> bool:
         """No picture after CHOOSER_SECONDS: the chooser was not answered (hidden, or the portal hangs). The
@@ -484,6 +505,9 @@ class Captures:
         self.child = None
         if child.since:   # a recording ran until now (a plain one, or one inside the replay session)
             self.recording_ended(child, str(child.output) if child.mode == "record" else None)
+        if child.asked:   # it ended before it said that the recording runs
+            self.notify_failure("no-start", "")
+            self.resolve("failed", "record")
         record_next, self.record_after_exit = self.record_after_exit, False
         start_next, self.start_after_exit = self.start_after_exit, False
         if not child.started:
@@ -502,7 +526,9 @@ class Captures:
                 # Settings asks.
                 self.denied = self.denied or result in ("denied", "timeout")
                 self.error = result
-            elif result in ("failed", "timeout"):
+            elif result == "failed":
+                self.notify_failure("no-start", child.said.why)
+            elif result == "timeout":
                 self.notify_problem(result)
             if not (self.start_after_exit and child.mode == "replay"):   # those calls wait for the next start
                 self.resolve(result, child.mode)
@@ -536,6 +562,29 @@ class Captures:
         if self.child is None:
             self.drop_sleep_lock()
         self.publish()
+
+    def recording_started(self, child: Child) -> None:
+        """The recording inside the replay session runs: only now it is shown (the tray, the shell) and answered."""
+        if child.asked:
+            child.asked, child.recording, child.since = False, True, time.time()
+            say("recording started inside the replay session")
+            self.resolve("ok", "record")
+            self.publish()
+
+    def recording_unanswered(self, child: Child) -> bool:
+        if child is self.child and child.asked:
+            say(f"the recorder said nothing about the recording in {RECORDING_ANSWER_SECONDS} s", warning=True)
+            self.recording_started(child)
+        return False
+
+    def stop_recording(self, child: Child) -> None:
+        """End the recording: the one inside the replay session (the buffer goes on), or the plain recorder."""
+        if child.mode == "record":
+            self.stop_child()
+        else:
+            child.signal(signal.SIGRTMIN)
+            self.recording_ended(child, None)
+            say("recording stopped inside the replay session")
 
     def recording_ended(self, child: Child, path: str | None) -> None:
         """Remember a recording that just ended, for the length in 'Recording saved'."""
@@ -730,6 +779,12 @@ class Captures:
         if code in texts:
             self.notify(t("Opnamen", "Captures"), texts[code], ["settings", t("Instellingen", "Settings")])
 
+    def notify_failure(self, event: str, why: str) -> None:
+        """A clip or a recording that is not there: say so, and why (the recorder's own lines are in the journal)."""
+        say(f"{event}{f' ({why})' if why else ''}", warning=True)
+        self.notify(t("Opnamen", "Captures"), bc.failure_text(event, why),
+                    ["settings", t("Instellingen", "Settings")])
+
     # ------------------------------------------------------------------------------------------ methods ---
 
     def call(self, _conn, sender, _path, _iface, method, params, invocation) -> None:
@@ -830,6 +885,11 @@ class Captures:
             reason = "starting"
         else:
             reason = "stopped"
+        self.no_clip(reason)
+        return reason
+
+    def no_clip(self, reason: str) -> None:
+        """Win+Alt+G, and there is nothing to save."""
         texts = {
             "off": t("Opnemen wat er gebeurde staat uit.", "Record what happened is off."),
             "gamemode": t("Opnemen wat er gebeurde werkt als game-modus aan staat.",
@@ -849,18 +909,20 @@ class Captures:
         say(f"nothing to save: {reason}")
         self.notify(t("Geen clip bewaard", "No clip saved"), texts[reason],
                     ["settings", t("Instellingen", "Settings")])
-        return reason
 
     def m_ToggleRecording(self, invocation) -> str | None:  # noqa: N802
         child = self.child
+        if child is not None and child.recording and not child.stopping:
+            self.stop_recording(child)
+            return "stopped"
+        if child is not None and child.asked:
+            return "busy"
         if child is not None and child.mode == "replay" and child.started and not child.stopping:
+            child.asked = True
             child.signal(signal.SIGRTMIN)
-            if child.recording:
-                self.recording_ended(child, None)
-            else:
-                child.recording, child.since = True, time.time()
-            say("recording " + ("started" if child.recording else "stopped") + " inside the replay session")
-            return "started" if child.recording else "stopped"
+            GLib.timeout_add_seconds(RECORDING_ANSWER_SECONDS, self.recording_unanswered, child)
+            self.pending.append((invocation, "record"))
+            return None
         if child is not None and child.mode == "record":
             self.stop_child()
             return "stopped"
@@ -941,12 +1003,18 @@ class Captures:
         if kind not in ("replay", "regular") or not file.is_file() or not bc.inside(file, folder):
             say(f"ignored a saved-file call for {path!r} ({kind})", warning=True)
             return True
+        if bc.capture_key(file, kind) in self.broken:
+            say(f"not saved, the recorder could not finish it: {path}", warning=True)   # and that was said already
+            return True
         thumb = thumbnail if thumbnail and Path(thumbnail).is_file() and bc.inside(
             Path(thumbnail), bc.thumbnail_dir()) else ""
         try:
             size = file.stat().st_size
         except OSError:
             size = -1
+        if size == 0:
+            self.notify_failure("no-clip" if kind == "replay" else "no-recording", "")
+            return True
         if kind == "replay":
             title = t("Clip bewaard", "Clip saved")
             body = t("Laatste {d}", "Last {d}").format(d=bc.length_text(self.settings["seconds"]))
@@ -975,11 +1043,8 @@ class Captures:
 
     def tray_clicked(self) -> bool:
         say("tray icon clicked: stopping the recording")
-        if self.child is not None and self.child.mode == "replay" and self.child.recording:
-            self.child.signal(signal.SIGRTMIN)
-            self.recording_ended(self.child, None)
-        elif self.child is not None and self.child.mode == "record":
-            self.stop_child()
+        if self.child is not None and self.child.recording:
+            self.stop_recording(self.child)
         self.publish()
         return False
 

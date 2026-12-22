@@ -8,7 +8,8 @@
 2. The service /usr/libexec/bugos-captures on a private session bus (dbus-run-session), with a fake
    gpu-screen-recorder, a fake notification server, a fake file manager and tray watcher, and a fake system bus with
    UPower and logind: the probe start, game mode, Win+Alt+G ('Clip saved' with its thumbnail, category
-   x-bugos.capture, Open and Show in folder), Win+Alt+R inside the replay session and on its own (tray icon), battery,
+   x-bugos.capture, Open and Show in folder), Win+Alt+R inside the replay session and on its own (tray icon), a full
+   disk and a captures folder that is gone (never 'saved', one message with the reason), battery,
    sleep (the logind delay lock only while a recorder runs), a cancelled screen chooser, three quick crashes and
    crashes far apart, the reasons when nothing is saved, the save hook (rename, thumbnail, only files in the folder;
    'Recording saved' with its length when the hook calls back after the recorder is gone), the command line tool,
@@ -132,23 +133,54 @@ if token and not os.path.exists(os.path.join(D, "notoken")):
 replay = "-r" in args
 hook, out, ro = opt("-sc"), opt("-o"), opt("-ro")
 print("gsr info: gsr_capture_portal_start: pipewire negotiation finished", flush=True)
-state = {"rec": False, "stop": False}
-def save(folder, prefix, kind):
+state = {"rec": "", "stop": False}
+NO_SPACE = "to muxer, reason: No space left on device (-28)"
+def say(line):
+    os.write(1, (line + "\n").encode())
+def full():          # the disk has no room: the file 'full' is there
+    return os.path.exists(os.path.join(D, "full"))
+def make(folder, prefix):
+    # As start_recording_create_streams in src/main.cpp of 5.12.3.
     name = os.path.join(folder, "%s_%s.mp4" % (prefix, datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")))
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError:
+        say("gsr error: failed to create directory: " + folder)
+    try:
+        open(name, "wb").close()
+    except OSError as e:
+        say("gsr error: start: could not open '%s': %s" % (name, e.strerror))
+        return ""
+    return name
+def finish(name):
+    if full():
+        say("gsr error: end: failed to write trailer")
+        return False
     with open(name, "wb") as f:
         f.write(b"fake mp4")
-    subprocess.run([hook, name, kind])
+    return True
 def usr1(*_a):
     log("signals.log", "USR1")
-    save(out, "Replay", "replay")
+    name = make(out, "Replay")
+    if name:
+        if full():
+            say("gsr error: Failed to write frame index 0 " + NO_SPACE)
+        finish(name)          # save_replay_async does not look at the result: the hook runs for a broken file too
+        say(name)
+        subprocess.run([hook, name, "replay"])
 def rtmin(*_a):
     log("signals.log", "RTMIN")
-    state["rec"] = not state["rec"]
-    if state["rec"]:
-        print("Started recording", flush=True)
+    if not state["rec"]:
+        state["rec"] = make(ro, "Video")
+        say("Started recording" if state["rec"] else "gsr error: Failed to start recording")
+        return
+    name, state["rec"] = state["rec"], ""
+    if finish(name):
+        say("Stopped recording")
+        say(name)
+        subprocess.run([hook, name, "regular"])
     else:
-        save(ro, "Video", "regular")
-        print("Stopped recording", flush=True)
+        say("gsr error: Failed to save recording")
 def stop(*_a):
     log("signals.log", "INT")
     state["stop"] = True
@@ -161,11 +193,15 @@ if os.path.exists(os.path.join(D, "crash")):
     sys.exit(1)
 while not state["stop"]:
     time.sleep(0.05)
+    if full() and (state["rec"] or not replay):
+        say("gsr error: gsr_encoder_receive_packets: failed to write frame index 0 " + NO_SPACE)
 if not replay:
     # As gpu-screen-recorder 5.12.3 does at the end of main(): the hook runs detached (double fork) and the recorder
     # exits at once, so the hook calls back after the recorder is gone (here half a second later).
     with open(out, "wb") as f:
-        f.write(b"fake mp4")
+        f.write(b"" if full() else b"fake mp4")
+    if full():
+        say("Failed to write trailer")
     subprocess.Popen(["sh", "-c", 'sleep 0.5; exec "$0" "$@"', hook, out, "regular"], start_new_session=True)
     os._exit(0)
 sys.exit(0)
@@ -488,6 +524,48 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
           and prop("ReplayActive") is True,
           f"'Recording saved' with its length; the replay buffer keeps running ({last_note()})")
 
+    # ---- a file the recorder could not write is never called saved: one message, with the reason
+    def bodies(since: int) -> list[str]:
+        return [f"{n['title']}: {n['body']}" for n in notes[since:]]
+    recording_seen: list[bool] = []
+    conn.signal_subscribe(None, "org.freedesktop.DBus.Properties", "PropertiesChanged", bc.OBJECT_PATH, None,
+                          Gio.DBusSignalFlags.NONE,
+                          lambda *a: recording_seen.append(a[5].unpack()[1].get("Recording")))
+    (fake / "full").write_text("")
+    notes_before, saved_before = len(notes), len(saved_signals)
+    call("SaveReplay")
+    wait(lambda: len(notes) > notes_before)
+    spin(0.6)
+    check(bodies(notes_before) == ["Captures: Couldn't save the clip. The disk is full."]
+          and len(saved_signals) == saved_before,
+          f"a full disk: the clip is not called saved, although the recorder calls the save hook for it "
+          f"({bodies(notes_before)})")
+    notes_before = len(notes)
+    answer = call("ToggleRecording")
+    ended = wait(lambda: len(notes) > notes_before, 5)
+    spin(0.3)
+    check(answer == "started" and ended and prop("Recording") is False and prop("ReplayActive") is True
+          and bodies(notes_before) == ["Captures: Couldn't save the recording. The disk is full."],
+          f"a full disk: the recording stops as soon as nothing can be written any more, and says so "
+          f"({answer}, {bodies(notes_before)})")
+    (fake / "full").unlink()
+    away = folder.rename(tmp / "unplugged")
+    folder.write_text("")       # the drive with the folder is gone: nothing can be made there
+    notes_before = len(notes)
+    call("SaveReplay")
+    wait(lambda: len(notes) > notes_before, 3)
+    recording_seen.clear()
+    answer = call("ToggleRecording")
+    wait(lambda: len(notes) > notes_before + 1, 3)
+    check(bodies(notes_before) == ["Captures: Couldn't save the clip. The captures folder isn't available.",
+                                   "Captures: Couldn't start recording. The captures folder isn't available."]
+          and answer == "failed" and True not in recording_seen and prop("Recording") is False
+          and "could not open" in (tmp / "service.log").read_text(),
+          f"the drive with the captures folder is gone: both say so, and nothing shows a recording that never started "
+          f"({answer}, {recording_seen}, {bodies(notes_before)})")
+    folder.unlink()
+    away.rename(folder)
+
     # ---- battery and sleep
     set_battery(True)
     check(wait(lambda: prop("ReplayActive") is False), "on battery power: the replay buffer pauses")
@@ -644,6 +722,16 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
           and re.fullmatch(r"0:0[1-3]", last_note().get("body", "")) and wait(lambda: prop("Recording") is False),
           f"Win+Alt+R again: SIGINT, the file is kept and 'Recording saved' with its length, although the recorder "
           f"was gone before its hook called back ({last_note().get('body')})")
+
+    notes_before = len(notes)
+    check(call("ToggleRecording") == "started" and wait(lambda: prop("Recording") is True), "a plain recording again")
+    (fake / "full").write_text("")          # the disk fills up while it records
+    check(wait(lambda: len(notes) > notes_before, 5), "the disk is full: the plain recording stops by itself")
+    spin(0.8)                               # the save hook of the recorder that is gone
+    (fake / "full").unlink()
+    check(bodies(notes_before) == ["Captures: Couldn't save the recording. The disk is full."]
+          and prop("Recording") is False,
+          f"a plain recording on a full disk: the same message, never 'Recording saved' ({bodies(notes_before)})")
 
     # ---- a screenshot (the controller overlay's Screenshot): Spectacle in the background, into the Captures folder
     notes_before, signals_before = len(notes), len(saved_signals)
@@ -816,6 +904,47 @@ def main() -> int:  # noqa: C901, PLR0915
     check(cursor_off[cursor_off.index("-cursor") + 1] == "no" and cursor_off[cursor_off.index("-q") + 1] == "high"
           and cursor_off[cursor_off.index("-f") + 1] == "120", "cursor, quality and frame rate reach the recorder")
     check(bc.estimate_mb({**base, "quality": "high", "seconds": 30}) == 75, "buffer estimate for the journal (75 MB)")
+
+    # What the recorder prints (5.12.3, src/main.cpp and src/encoder/encoder.c), and what that means.
+    no_space = "to muxer, reason: No space left on device (-28)"
+    raw_clip, raw_video = "/d/Captures/Replay_2026-12-16_21-04-11.mp4", "/d/Captures/Video_2026-12-16_21-05-00.mp4"
+    says = {
+        "saved": (["Started recording", "Stopped recording", raw_video, raw_clip], ["started", "stopped"]),
+        "a full disk": ([f"gsr error: Failed to write frame index 0 {no_space}", "gsr error: end: failed to write trailer",
+                         raw_clip], ["no-clip full"]),
+        "recording, full": (["Started recording",
+                             f"gsr error: gsr_encoder_receive_packets: failed to write frame index 0 {no_space}",
+                             "gsr error: end: failed to write trailer", "gsr error: Failed to save recording", raw_clip],
+                            ["started", "cannot-write full", "no-recording full"]),
+        "both at once": (["gsr error: end: failed to write trailer", "gsr error: end: failed to write trailer",
+                          "gsr error: Failed to save recording", raw_clip], ["no-recording", "no-clip"]),
+        "one odd frame": (["gsr error: gsr_encoder_receive_packets: failed to write frame index 1 to muxer, reason: "
+                           "Invalid argument (-22)", "Stopped recording", raw_video], ["stopped"]),
+        "no folder": (["gsr error: failed to create directory: /d/Captures",
+                       f"gsr error: start: could not open '{raw_clip}': No such file or directory",
+                       "gsr error: failed to create directory: /d/Captures",
+                       f"gsr error: start: could not open '{raw_video}': Permission denied",
+                       "gsr error: Failed to start recording"], ["no-clip folder", "no-start folder"]),
+        "the drive is gone": (["gsr error: gsr_encoder_receive_packets: failed to write frame index 0 to muxer, reason: "
+                               "Input/output error (-5)"], ["cannot-write folder"]),
+        "another device": (["gsr error: gsr_kms: No such device", "gsr error: Failed to start recording"], ["no-start"]),
+        "at once": (["gsr error: failed to save replay: failed to find a video keyframe. perhaps replay was saved too "
+                     "fast, before anything has been recorded"], ["too-soon"]),
+        "no memory": (["gsr error: failed to save replay: failed to clone replay buffer",
+                       "gsr error: Failed to save replay"], ["no-clip", "no-clip"]),
+    }
+    for name, (lines, want) in says.items():
+        heard = bc.RecorderOutput()
+        got = [" ".join(x for x in heard.read(line) if x) for line in lines]
+        check([x for x in got if x] == want, f"the recorder's lines, {name}: {want} ({got})")
+    plain = bc.RecorderOutput(Path("/d/Captures/Recording 2026-12-16 21-04-11 (2).mp4"))
+    got = [plain.read(x) for x in (f"gsr error: gsr_encoder_receive_packets: failed to write frame index 0 {no_space}",
+                                   "Failed to write trailer")]
+    check(got == [("cannot-write", "full"), ("no-recording", "full")]
+          and plain.broken == {bc.capture_key(Path("Recording 2026-12-16 21-04-11 (2).mp4"), "regular")}
+          and bc.capture_key(Path(raw_clip), "replay") == bc.capture_key(Path("Clip 2026-12-16 21-04-11 (3).mp4"), "replay")
+          and not plain.broken & {bc.capture_key(Path(raw_clip), "replay")},
+          f"the recorder's lines, a plain recording that could not be finished: not saved ({got})")
 
     check([bc.length_text(x) for x in (15, 60, 180)] == ["15 seconds", "1 minute", "3 minutes"]
           and bc.short_length(600) == "10 min" and bc.duration_text(252) == "4:12" and bc.duration_text(3725) == "1:02:05",

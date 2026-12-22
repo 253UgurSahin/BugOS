@@ -551,7 +551,9 @@ Settings > Apps and gaming > **Captures**, like the Xbox Game Bar's Captures, Nv
   encoder the Background recording section is hidden and a recording falls back to the CPU; with no encoder at all
   only the captures folder stays (the reason goes to the journal, `journalctl -t bugos-settings`).
 - Errors are short: "Not supported on this graphics card", "Screen sharing was cancelled", "Not enough free space"
-  (under 1 GB). Details go to the journal (`journalctl --user -t bugos-captures`).
+  (under 1 GB), "Couldn't save the clip. The disk is full." `bugos_captures.RecorderOutput` is the one place that turns
+  the recorder's lines into these; a recording counts as running once the recorder says so, and stops at the first write
+  that fails for lack of space. Details go to the journal (`journalctl --user -t bugos-captures`).
 - Tested: `tools/test_captures.py` (arguments, settings, names, `--info` parsing, the service on a private bus with a
   fake recorder and a fake notification server, the save hook, the Settings page), `shell/test/meldingen_test.cpp`
   (the allow-list and the Inhibit filter), `tools/test_sneltoetsen.py` (Win+Alt+G and Win+Alt+R).
