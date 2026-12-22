@@ -46,6 +46,9 @@ LSBLK = ["lsblk", "-J", "-b", "-o",
 MIN_VRIJ = 16 * 1024 * 1024   # free space smaller than this is not worth a partition (alignment leftovers)
 GPT_DATA_WINDOWS = "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"   # 'basic data': Windows and Mac see it
 GPT_DATA_LINUX = "0fc63daf-8483-4772-8e79-3d69d8477de4"
+# The old table (MBR): an extended partition is only a frame around the partitions with number 5 and up. The kernel gives
+# it a size of 1 kB; deleting or formatting it takes everything inside along.
+EXTENDED_TYPES = {"0x5", "0xf", "0x85"}
 
 
 def lees_lsblk() -> list[dict]:
@@ -80,7 +83,7 @@ class Deel:
     op_slot: bool = False
     fs_pad: str = ""          # the device with the files (an open lock: /dev/mapper/luks-...)
     fs_kname: str = ""
-    rol: str = "data"         # efi, boot, swap, msr, herstel, windows, systeem, lvm, slot, leeg, data
+    rol: str = "data"         # efi, boot, swap, msr, herstel, windows, systeem, lvm, slot, leeg, extended, data
     ruw: dict = field(default_factory=dict, repr=False)
 
     @property
@@ -100,6 +103,7 @@ class Deel:
             "lvm": t("Deel van een groep (LVM/RAID)", "Part of a group (LVM/RAID)"),
             "slot": t("Versleuteld (op slot)", "Encrypted (locked)"),
             "leeg": t("Niet geformatteerd", "Not formatted"),
+            "extended": t("Uitgebreid deel", "Extended partition"),
         }.get(self.rol) or t("Gegevens", "Data")
 
     @property
@@ -171,6 +175,8 @@ def _rol(a: dict, station: dict, inhoud: str, systeem: bool) -> str:
         return "msr"
     if soort in ("de94bba4-06d1-4d40-a16a-bfd50179d6ac", "0x27"):
         return "herstel"
+    if soort in EXTENDED_TYPES:
+        return "extended"
     if fs == "swap":
         return "swap"
     if fs in ("LVM2_member", "linux_raid_member", "zfs_member"):
@@ -308,12 +314,20 @@ def _los(st: dict) -> bool:
     return bool(st.get("rm") or st.get("hotplug") or st.get("tran") == "usb")
 
 
+def logical_parts(st: dict) -> list[dict]:
+    """The partitions inside the extended partition of a drive with the old table (MBR): number 5 and up."""
+    return [k for k in st.get("children") or [] if k.get("type") == "part"
+            and int((re.findall(r"\d+$", k.get("kname") or k.get("name") or "") or ["0"])[0]) >= 5]
+
+
 def deel_bezwaar(st: dict, a: dict, na_dicht: bool = False) -> str:
     """Why this partition may not be formatted or deleted; '' if it may. na_dicht: the last check right before, after
     BugOS closed it (nothing may be open any more, and what was seen before still holds: same drive, see _identiteit)."""
     reden = station_bezwaar(st)
     if reden:
         return reden
+    if str(a.get("parttype") or "").lower() in EXTENDED_TYPES and logical_parts(st):
+        return "other partitions are inside it"
     sleutels = fstab_sleutels()
     los = _los(st)
     tabel = str(st.get("pttype") or "").lower()

@@ -403,6 +403,27 @@ klopt(dk.deel_bezwaar(_stick_st.ruw, _stick_st.delen[0].ruw) == "" and dk.wis_st
 klopt(dk.deel_bezwaar(_stick_st.ruw, _stick_st.delen[0].ruw, na_dicht=True) == "staat nog open",
       "the last check: a part that is still open is never formatted")
 
+# B074: an extended partition (the old table, MBR) is only a frame around other partitions: sdf5 and sdf6 are inside
+# sdf2, and go with it. lsblk shows it as an unformatted part of 1 kB.
+
+
+def met_uitgebreid(soort: str = "0x5", erin: tuple = ("sdf5", "sdf6")) -> dict:
+    return schijf("sdf", [deel("sdf1", "ntfs", None, 100 * 10**9, "0x7", label="Data", start=MiB // S),
+                          deel("sdf2", None, None, 1024, soort, start=204802048),
+                          *(deel(n, "ntfs", None, 100 * 10**9, "0x7", label=f"Photos {n}", start=204804096 + i * 2 * 10**8)
+                            for i, n in enumerate(erin))], 500 * 10**9, tran="usb", los=True, tabel="dos", rm=False)
+
+
+for _soort in ("0x5", "0xf", "0x85"):
+    _vol = dk.stations([met_uitgebreid(_soort)])[0]
+    _u = {d.kname: (dk.deel_bezwaar(_vol.ruw, d.ruw), dk.deel_bezwaar(_vol.ruw, d.ruw, na_dicht=True)) for d in _vol.delen}
+    klopt(all(_u["sdf2"]) and not any(any(_u[k]) for k in ("sdf1", "sdf5", "sdf6")),
+          f"B074: an extended partition ({_soort}) with partitions inside is not formatted or deleted; the ones inside may "
+          f"be ({_u})")
+_leeg_uit = dk.stations([met_uitgebreid(erin=())])[0]
+klopt(dk.deel_bezwaar(_leeg_uit.ruw, _leeg_uit.delen[1].ruw) == "" and _leeg_uit.delen[1].naam == "Extended partition",
+      f"B074: an empty one may be deleted, and it is called what it is ({_leeg_uit.delen[1].naam!r})")
+
 print("== Disks: commands")
 _wis = dk.wis_station_stappen(_oud_st, "ext4", "Data")
 klopt(_wis[0][_wis[0].index("--object-path") + 1].endswith("/block_devices/sda") and "Block.Format" in _wis[0][-3]
@@ -722,6 +743,29 @@ _doet = {"erase": "Block.Format 'dos'", "format": "Block.Format 'exfat'", "delet
          "safely remove": "udisksctl power-off -b /dev/sdb"}
 klopt(all(any(_doet[wat] in r for r in log) for wat, (_v, log, _t) in _u.items()),
       f"B073: the same stick is still there: every action does its work ({ {k: v[1] for k, v in _u.items()} })")
+# B074: the extended partition in the window: no Format (it is only a frame), Delete only when it is empty.
+_u = {}
+for _naam, _erin in (("full", ("sdf5", "sdf6")), ("empty", ())):
+    zet_lsblk(eigenaar(extra=[met_uitgebreid(erin=_erin)]))
+    venster.vul()
+    _st = next(s for s in venster.lijst if s.pad == "/dev/sdf")
+    _uit = _st.delen[1]
+    _acties = {a.text(): (a.isEnabled(), a.toolTip()) for a in venster.deel_menu(_st, _uit).actions() if a.text()}
+    for _wat in ("delete", "format"):
+        LOG.write_text("")
+        _gevraagd.clear()
+        venster.melding.toon("", "info")
+        ACTIES_B073[_wat](_st, _uit)
+        wacht_tot(lambda: not venster.bezig, 10)
+        _u[f"{_naam}, {_wat}"] = (len(_gevraagd), LOG.read_text().splitlines(), venster.melding.tekst.text())
+    _u[_naam] = _acties
+klopt("Format…" not in _u["full"] and "Format…" not in _u["empty"] and _u["full"]["Delete partition…"][0] is False
+      and "Delete those first" in _u["full"]["Delete partition…"][1] and _u["empty"]["Delete partition…"][0] is True,
+      f"B074: the menu of an extended partition ({_u['full']}, {_u['empty']})")
+klopt(all(_u[k][:2] == (0, []) for k in ("full, delete", "full, format", "empty, format"))
+      and "Delete those first" in _u["full, delete"][2] and _u["empty, delete"][0] == 1
+      and any("sdf2" in r and "Partition.Delete" in r for r in _u["empty, delete"][1]),
+      f"B074: asked anyway: nothing is deleted or formatted, only an empty one is deleted ({_u})")
 dv.EIGEN_HULP, dv.vraag_ja, dv.vraag_tekst = _echt_hulp, _echt_ja, _echt_tekst
 (BIN / "pkexec").unlink()
 zet_lsblk(eigenaar())

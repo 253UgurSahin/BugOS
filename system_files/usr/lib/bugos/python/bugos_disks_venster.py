@@ -500,8 +500,9 @@ class Schijven(QWidget):
         m.addSeparator()
         reden = bd.deel_bezwaar(s.ruw, d.ruw)
         mag = not reden or "nog dicht" in reden
-        tip = bd.bezwaar_uitleg(reden) if reden and not mag else ""
-        self._actie(m, "prullenbak", t("Formatteren…", "Format…"), lambda: self.formatteer(s, d), mag, "fout", tip)
+        tip = bezwaar_tekst(reden) if reden and not mag else ""
+        if d.rol != "extended":   # only a frame around other partitions: nothing to format
+            self._actie(m, "prullenbak", t("Formatteren…", "Format…"), lambda: self.formatteer(s, d), mag, "fout", tip)
         if s.tabel:
             self._actie(m, "kruis", t("Deel verwijderen…", "Delete partition…"), lambda: self.verwijder(s, d), mag,
                         "fout", tip)
@@ -711,7 +712,8 @@ class Schijven(QWidget):
 
     # -------------------------------------------------- what removes something (always asks, checks twice)
     def formatteer(self, s: bd.Station, d: bd.Deel, opnieuw: bool = False) -> None:
-        self._deel_wissen(s, d, "formatteren", opnieuw)
+        if d.rol != "extended":
+            self._deel_wissen(s, d, "formatteren", opnieuw)
 
     def verwijder(self, s: bd.Station, d: bd.Deel, opnieuw: bool = False) -> None:
         self._deel_wissen(s, d, "verwijderen", opnieuw)
@@ -861,6 +863,8 @@ def bezwaar_tekst(reden: str) -> str:
     if "gevonden" in reden:
         return t("Die schijf is er niet meer. Er is niets veranderd.", "That drive is no longer there. Nothing was "
                  "changed.")
+    if "inside" in reden:
+        return t("Er zitten andere delen in. Verwijder die eerst.", "Other partitions are inside it. Delete those first.")
     if "besturingssysteem" in reden:
         return t("Op dit deel staat een systeem. Wis de hele schijf als je hem niet meer nodig hebt.",
                  "A system is on this partition. Erase the whole drive if you no longer need it.")
