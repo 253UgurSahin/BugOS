@@ -17,6 +17,8 @@ Wat we nagaan:
   - op een scherm van 1280 x 800 bij 75, 100, 125 en 150 %, in het Nederlands en het Engels: geen onderwerp van de
     Winkel (en ook 'Mijn apps' niet) schuift opzij, nergens is tekst afgeknipt of een knop te smal (de regels van
     T-FIT in tools/test_native_layout.py, dat de Winkel alleen bij 'Aanbevolen' in het Engels bekijkt);
+  - the same in half of that screen (640 px, the Windows key and the left arrow), also with Large text, and in the narrowest
+    window that shows the whole sidebar (B669);
   - every page of the Store says what it is in one line, in both languages (CLAUDE.md, B057).
 
 Er verandert niets aan je computer: alles gebeurt in een tijdelijke map, zonder internet en zonder flatpak.
@@ -134,10 +136,16 @@ def pas() -> int:
         QAbstractItemView, QAbstractScrollArea, QApplication, QLabel, QPushButton, QWidget,
     )
 
+    if "--large" in sys.argv:
+        bugos_ui.letter_schaal = lambda _f: 1.5   # the largest letters that BugOS has
     bugos_ui.maak_app("bugos-store", "bugos-store", ["bugos-store"])
     v = winkel.Winkel(winkel.lees_catalogus(DATA / "store.json"))
     bugos_ui.pas_in_scherm(v)   # zoals bugos_ui.uitvoeren(): het venster past op het scherm, met zijn titelbalk
     v.show()
+    widths = [v.width()]
+    if "--half" in sys.argv:
+        v.setMinimumSize(0, 0)   # KWin does not look at it either when it puts a window in half of the screen
+        widths = [SCHERM[0] // 2, bugos_ui.px(248) + bugos_ui.px(getattr(v, "page_least", 505))]
 
     def wacht(ms: int = 150) -> None:
         lus = QEventLoop()
@@ -189,7 +197,8 @@ def pas() -> int:
 
     rijen = {v.lijst.sleutel(i): i for i in range(v.lijst.count())}
     onderwerpen = [c["id"] for c in v.cat["categorieen"]] + ["_google", "_mijn"]
-    for sleutel in onderwerpen:
+    for width, sleutel in [(w, s) for w in widths for s in onderwerpen]:
+        v.resize(width, v.height())
         if sleutel not in rijen:
             print(f"PAS {sleutel} staat niet in de zijbalk", flush=True)
             continue
@@ -199,12 +208,12 @@ def pas() -> int:
         balk = v.scroll.verticalScrollBar()
         balk.setValue(balk.maximum())
         kijk(sleutel + "@onder")
-        if sleutel == "ai":
+        if sleutel == "ai" and width == widths[0]:
             web = [r for k in v.lokaal_kaarten for r in k.findChildren(winkel.AppRij)]
             knoppen = ",".join("+".join(b.text() for b in r.acties) for r in web)
             print(f"AI {len(web)} websites, {len(v.kaarten)} kaarten, {v.kolommen} kolommen; knoppen: {knoppen}",
                   flush=True)
-        if sleutel == "_google":
+        if sleutel == "_google" and width == widths[0]:
             web = [r for k in v.lokaal_kaarten for r in k.findChildren(winkel.AppRij)]
             print(f"GOOGLE {len(web)} websites, {len(v.kaarten)} cards, {v.kolommen} columns", flush=True)
     # Search results with web apps above the cards (searching 'google' finds the web apps and Chrome, Earth Pro).
@@ -212,16 +221,16 @@ def pas() -> int:
     wacht(400)
     kijk("search:google")
     print(f"SEARCH {len([r for k in v.lokaal_kaarten for r in k.findChildren(winkel.AppRij)])} websites", flush=True)
-    if os.environ.get("QT_SCALE_FACTOR") == "1":
+    if os.environ.get("QT_SCALE_FACTOR") == "1" and "--half" not in sys.argv:
         long_texts()
     print("KLAAR", flush=True)
     sys.stdout.flush()
     os._exit(0)   # niet wachten op draadjes van de Winkel die nog lopen: die doen er hier niet toe
 
 
-def kind(schaal: str, taal: str) -> list[str]:
+def kind(schaal: str, taal: str, *extra: str) -> list[str]:
     """Draai pas() in een eigen proces, op een eigen scherm van 1280 x 800 (offscreen met een configfile)."""
-    sleutel = f"{schaal}-{taal[:2]}"
+    sleutel = f"{schaal}{''.join(extra)}-{taal[:2]}"
     thuis = TMP / f"thuis-{sleutel}"
     conf = TMP / f"scherm-{sleutel}.json"
     conf.write_text(json.dumps({"screens": [{"name": "s", "x": 0, "y": 0, "width": SCHERM[0], "height": SCHERM[1],
@@ -231,7 +240,7 @@ def kind(schaal: str, taal: str) -> list[str]:
     env.update(omgeving(thuis, taal))
     env.update(QT_QPA_PLATFORM=f"offscreen:configfile={conf}", QT_SCALE_FACTOR=schaal, PYTHONDONTWRITEBYTECODE="1")
     try:
-        p = subprocess.run([sys.executable, __file__, "--pas"], env=env, capture_output=True, text=True,
+        p = subprocess.run([sys.executable, __file__, "--pas", *extra], env=env, capture_output=True, text=True,
                            timeout=300, cwd=str(TMP))
         regels = p.stdout.splitlines()
         if p.returncode != 0 or "KLAAR" not in regels:
@@ -906,6 +915,12 @@ for _taal in TALEN:
             _long = {r.split(" ", 2)[2]: r.split(" ", 2)[1] for r in _regels if r.startswith("LONG ")}   # text: page
             klopt(not _long, f"{_taal[:2]}: every page says what it is in one line ({len(_long)} texts take more: "
                              f"{[f'{page}: {text}' for text, page in _long.items()]})")
+    for _extra in (("--half",), ("--half", "--large")):
+        _regels = kind("1", _taal, *_extra)
+        _pas = [r for r in _regels if r.startswith("PAS ")]
+        klopt(not _pas and "KLAAR" in _regels,
+              f"B669: {_taal[:2]}: every topic and My apps fit in half of the screen{' with Large text' if len(_extra) > 1 else ''} "
+              f"and in the narrowest window with the whole sidebar ({len(_pas)}) {_pas[:4]}")
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

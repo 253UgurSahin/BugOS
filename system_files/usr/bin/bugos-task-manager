@@ -795,22 +795,7 @@ class Taakbeheer(AdvancedPages, Venster):
         pagina = self.inhoud.currentWidget().minimumSizeHint().width() if hasattr(self.inhoud, "currentWidget") \
             else 0
         smal = self._geavanceerd and self.width() - breed < max(pagina, px(760))
-        if smal == getattr(self, "_zij_smal", False):
-            self.boven_passend()
-            return
-        self._zij_smal = smal
-        for rij in range(self.nav.count()):
-            it = self.nav.item(rij)
-            if smal:
-                it.setData(Qt.ItemDataRole.UserRole + 50, it.text())
-                it.setToolTip(platte_tip(it.text()))
-                it.setText("")
-            else:
-                naam = it.data(Qt.ItemDataRole.UserRole + 50)
-                if naam is not None:
-                    it.setText(naam)
-                    it.setToolTip("")
-        self.zij.setFixedWidth(px(64) if smal else breed)
+        self.fold_sidebar(smal, 204)
         self.boven_passend()
 
     def zoeken(self) -> None:

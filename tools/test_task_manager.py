@@ -2057,6 +2057,15 @@ try:
     app.processEvents()
     app.processEvents()
     klopt(getattr(_rij_u, "wrapped", True) is False, "Users: wide again, the bars come back next to the name")
+    # Narrow, the sidebar shows only its icons; their names stay in the rows, for the screen reader (they were empty: B669).
+    _bars = {}
+    for _w in (900, 1600):
+        venster.resize(_w, 800)
+        app.processEvents()
+        _bars[_w] = (venster.zij.width(), all(venster.nav.item(r).text() for r in range(venster.nav.count())),
+                     venster.nav.item(0).toolTip() == venster.nav.item(0).text())
+    klopt(_bars == {900: (64, True, True), 1600: (_px(204), True, False)},
+          f"B669: the sidebar at 900 and at 1600 px: width, a name in every row, that name as a tooltip ({_bars})")
     # 6: Details (advanced) at 1280x800: no scroll bar to slide sideways; the command line takes the rest.
     venster.resize(1280, 800)
     venster.ga_naar("details")

@@ -11,18 +11,22 @@ import ctypes
 from contextlib import contextmanager
 
 import shiboken6
-from PySide6.QtGui import QAccessible, QAccessibleEvent
+from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QAccessibleEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QListWidget
 
 
 @contextmanager
 def heard():
-    """A list that fills while the block runs, with the kind and the name of each event: ("Focus", "Sound")."""
+    """A list that fills while the block runs, with the kind and the name of each event: ("Focus", "Sound"), and the text of
+    an announcement: ("Announcement", "Saved.")."""
     events: list[tuple[str, str]] = []
 
     def on_event(address: int) -> None:
         event = shiboken6.wrapInstance(address, QAccessibleEvent)
+        if event.type() == QAccessible.Event.Announcement:
+            events.append(("Announcement", shiboken6.wrapInstance(address, QAccessibleAnnouncementEvent).message()))
+            return
         about = event.accessibleInterface()
         events.append((event.type().name, about.text(QAccessible.Text.Name) if about else ""))
 

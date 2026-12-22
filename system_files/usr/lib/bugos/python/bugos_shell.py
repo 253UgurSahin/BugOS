@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
 from bugos_base import platte_tip, visible_name
-from bugos_pages import Zijbalk, Zoekveld, logo_icoon, sectie
+from bugos_pages import ZIJBALK_FOLDED, Zijbalk, Zoekveld, logo_icoon, sectie
 from bugos_ui import LIJN, lijn_icoon, schermmaat, t
 from bugos_widgets import LONG_WORD, Groep, Knop, Schuif, Segment, announce, label
 
@@ -543,6 +543,10 @@ class Venster(QWidget):
 
     pagina_gekozen = Signal(str)
 
+    # The width that every page needs, at normal letters. Is there less next to the sidebar (the window against the side of a
+    # laptop screen, Large text), then the sidebar folds to its icons, as in Windows (B669). 0: it never folds.
+    page_least = 0
+
     def __init__(self, naam: str, titel_tekst: str = "", zoeken: str = "", inhoud: QWidget | None = None,
                  maat: tuple[int, int] = (1120, 760), minimum: tuple[int, int] = (920, 600), tabs: bool = False,
                  kopbalk: bool = False, titlebar: bool = False, menu: bool = False):
@@ -735,6 +739,17 @@ class Venster(QWidget):
             self.tabs.voeg_toe(naam)
             self._tab_sleutels.append(sleutel)
         return pagina
+
+    def fold_sidebar(self, on: bool, full: int = ZIJBALK_BREEDTE) -> None:
+        """Only the icons of the sidebar, or its full width again."""
+        if on != self.nav.folded:
+            self.nav.fold(on)
+            self.zij.setFixedWidth(ZIJBALK_FOLDED if on else bugos_ui.px(full))
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        if self.page_least:
+            self.fold_sidebar(self.width() < bugos_ui.px(ZIJBALK_BREEDTE) + bugos_ui.px(self.page_least))
+        super().resizeEvent(e)
 
     def onder_knop(self, tekst: str, icoon_naam: str, actie, tip: str = "") -> Knop:
         """Een stille knop onderin de zijbalk, bijvoorbeeld 'Meer instellingen (voor gevorderden)'."""

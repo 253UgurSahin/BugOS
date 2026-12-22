@@ -558,6 +558,8 @@ PAGE_WORDS = {k.sleutel for k in PAGINAS} | set(OUDE_NAMEN) | set(GROEP_SLEUTELS
 # ================================================================ venster ===
 
 class Instellingen(Venster):
+    page_least = 392   # half of a screen that is 1280 px wide, with the whole sidebar
+
     def __init__(self, begin: str = "start"):
         super().__init__(t("Instellingen", "Settings"), maat=(1120, 820), titlebar=True)
         # Het stijlblad één keer, vóór de pagina's: een tweede setStyleSheet() na het bouwen liet Qt elk onderdeel

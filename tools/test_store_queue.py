@@ -195,6 +195,19 @@ klopt(kaart(w, B).stop.isVisibleTo(w) and kaart(w, A).stop.isVisibleTo(w) and no
       "cards: a queued and a running install have a Cancel cross, an app outside the queue has none")
 klopt(w.queue_knop.isVisible() and w.queue_knop.text() == "Installing 3 apps",
       f"sidebar: the Downloads button says how many ({w.queue_knop.text()!r})")
+# In half of a laptop screen the sidebar shows only its icons (B669): this button too, with its words as the tooltip and as
+# the name that the screen reader says.
+_size = w.size()
+w.setMinimumSize(0, 0)
+w.resize(640, 700)
+even(50)
+_narrow = (w.nav.folded, w.zij.width(), w.queue_knop.text(), w.queue_knop.toolTip(), w.queue_knop.accessibleName())
+w.resize(_size)
+even(50)
+klopt(_narrow == (True, 64, "", "Installing 3 apps", "Installing 3 apps") and not w.nav.folded
+      and w.queue_knop.text() == "Installing 3 apps",
+      f"B669: with only the icons of the sidebar the Downloads button is an icon too, with its words again when there is room "
+      f"({_narrow}, {w.queue_knop.text()!r})")
 # A remove joins the same queue (behind the installs).
 w.verwijder(winkel.entry_naar_app(w.entry_van("org.example.Old")), False)
 klopt(w.app_state("org.example.Old") == "queued" and w.queue_knop.text() == "Working on 4 apps",

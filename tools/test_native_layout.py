@@ -152,6 +152,7 @@ def omgeving(thuis: Path) -> dict:
 
 TASKS_NARROW = (1000, 700)   # Task Manager in a small window (review of the restyle)
 HALF_SCHERM = 640   # Instellingen naast een ander venster (Windows-toets + pijl links): de helft van 1280 px (B-02)
+SETTINGS_WHOLE = 640   # the narrowest window of Settings with its whole sidebar, at normal letters (B669)
 
 
 def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = False, tasks_narrow: bool = False) -> int:
@@ -159,7 +160,8 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
     groot: met 'Grote letters' (1,5x). teksten: druk in plaats daarvan elke zichtbare tekst af ('TEKST app staat x').
     smal: alleen Instellingen, op de helft van het scherm (640 px breed), zoals na Windows-toets + pijl links (B-02).
     De VM-test zag toen op Energie, Scherm, Uiterlijk en Geluid een balk om opzij te schuiven en afgeknipte knoppen;
-    de gewone ronde zag dat niet, want daar is het venster 1120 px breed.
+    de gewone ronde zag dat niet, want daar is het venster 1120 px breed. With groot also in the narrowest window that
+    shows the whole sidebar (B669).
     tasks_narrow: only Task Manager, its window 1000 x 700 (review of the restyle: with large letters, or in Dutch,
     the Users, Performance and Services pages slid sideways there, while 1280 x 800 fitted)."""
     from PySide6.QtCore import QEventLoop, QTimer
@@ -251,11 +253,12 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
             # KWin houdt zich daarbij niet aan de kleinste maat van het venster, dus die zetten we hier ook opzij.
             venster.setMinimumSize(0, 0)
             scherm = venster.screen() or QApplication.primaryScreen()
-            venster.resize(HALF_SCHERM, scherm.geometry().height() - TAAKBALK_ECHT - TITELBALK_ECHT)
-            wacht(200)
-            for klasse in g["PAGINAS"]:
-                venster.ga_naar(klasse.sleutel)
-                kijk(app_naam, f"{klasse.sleutel}@{HALF_SCHERM}", venster)
+            for breed in sorted({HALF_SCHERM, bugos_ui.px(SETTINGS_WHOLE)}):
+                venster.resize(breed, scherm.geometry().height() - TAAKBALK_ECHT - TITELBALK_ECHT)
+                wacht(200)
+                for klasse in g["PAGINAS"]:
+                    venster.ga_naar(klasse.sleutel)
+                    kijk(app_naam, f"{klasse.sleutel}@{breed}", venster)
         elif app_naam == "settings":
             for klasse in g["PAGINAS"]:
                 venster.ga_naar(klasse.sleutel)
@@ -407,11 +410,12 @@ def kind(schaal: str, *extra: str, taal: str = "en_US.UTF-8") -> list[str]:
 def schermtest() -> list[tuple[str, list[str], list[str]]]:
     """Elke schaal, en 100 % met grote letters: (naam, problemen, klaar-gemelde apps).
     Daarna Instellingen op een half scherm (640 px, B-02), in het Nederlands (zoals de VM-test, en de Nederlandse
-    woorden zijn vaak langer) en in het Engels."""
+    woorden zijn vaak langer) en in het Engels, also with Large text (B669)."""
     uit = []
     rondes = [(s, (), s, "en_US.UTF-8") for s in SCALES] + [("1", ("--groot",), "1 grote letters", "en_US.UTF-8")]
     rondes += [("1", (), "1 nl", "nl_NL.UTF-8")]   # every app with the longer Dutch words
-    rondes += [("1", ("--smal",), "1 half scherm nl", "nl_NL.UTF-8"), ("1", ("--smal",), "1 half scherm en", "en_US.UTF-8")]
+    rondes += [("1", ("--smal", *large), f"1 half scherm {taal[:2]}{' large text' if large else ''}", taal)
+               for large in ((), ("--groot",)) for taal in ("nl_NL.UTF-8", "en_US.UTF-8")]
     # Task Manager at 1000 x 700: with large letters in English and Dutch, and with normal letters in Dutch (longer
     # words). Large letters and a narrow window together made the Users page slide sideways.
     rondes += [("1", ("--tasks-narrow", "--groot"), "1 tasks 1000x700 large letters en", "en_US.UTF-8"),

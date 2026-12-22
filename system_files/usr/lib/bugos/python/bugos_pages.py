@@ -9,19 +9,21 @@ import os
 import shutil
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
-    QColor, QFont, QIcon, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+    QAccessible, QActionGroup, QColor, QFont, QIcon, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen,
+    QPixmap,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QListWidgetItem, QProgressBar, QPushButton, QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionViewItem,
+    QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionViewItem,
     QVBoxLayout, QWidget,
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
+from bugos_base import button_text, platte_tip
 from bugos_ui import DISPLAY, K, icoon, lijn_icoon, name_clear_button, t
-from bugos_widgets import FilterList, IcoonChip, Kaart, KeuzeKaart, label
+from bugos_widgets import FilterList, IcoonChip, Kaart, KeuzeKaart, announce, for_once, label
 
 
 class SchijfKiezer(QWidget):
@@ -147,6 +149,7 @@ VELD_HOOGTE = 32        # a search or input field (redesign 2026-12)
 ZIJBALK_REGEL = 34      # a row in the sidebar (redesign 2026-12)
 ZIJBALK_DEEL = 30       # a sub-page row under its section in the sidebar (Settings, 2026-12)
 ZIJBALK_PIJL = 14       # the small chevron on the right of a section that has sub-pages
+ZIJBALK_FOLDED = 64     # the whole sidebar with only its icons (they do not grow with Large text)
 
 # Data on the rows of a sidebar with sub-pages (UserRole itself holds the key of the row).
 _OUDER = Qt.ItemDataRole.UserRole + 1        # a sub-page row: the key of its section
@@ -167,7 +170,7 @@ class _ZijbalkTekenaar(QStyledItemDelegate):
     chosen row on the calm grey 'knop'); this adds what a style sheet cannot do: the chosen row is bold (Qt ignores
     font-weight on an ::item), the section of the open sub-page is marked (bold, ':checked' in the style sheet: the
     full text colour, without the grey tile), and a section with sub-pages has a small chevron on the right (down when
-    open)."""
+    open). A folded sidebar shows only the icons, and the section of the open sub-page is the chosen one."""
 
     def paint(self, painter, option, index) -> None:
         opt = QStyleOptionViewItem(option)
@@ -180,13 +183,19 @@ class _ZijbalkTekenaar(QStyledItemDelegate):
             ic = index.data(_OPEN_ICOON)
             if isinstance(ic, QIcon):
                 opt.icon = ic
-        if open_ or opt.state & QStyle.StateFlag.State_Selected:
+        if lijst.folded:
+            opt.text = ""
+            if open_:
+                opt.state |= QStyle.StateFlag.State_Selected
+                if lijst.hasFocus():
+                    opt.state |= QStyle.StateFlag.State_HasFocus
+        elif lijst.has_parts() and (open_ or opt.state & QStyle.StateFlag.State_Selected):
             vet = QFont(opt.font)
             vet.setWeight(QFont.Weight.DemiBold)
             opt.font = vet
         stijl = opt.widget.style() if opt.widget is not None else QApplication.style()
         stijl.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
-        if delen:
+        if delen and not lijst.folded:
             maat = bugos_ui.px(ZIJBALK_PIJL)
             r = opt.rect
             plek = QRect(r.right() - maat - 10, r.top() + (r.height() - maat) // 2, maat, maat)
@@ -210,7 +219,10 @@ class Zijbalk(FilterList):
 
     Sub-pages (Settings, 2026-12): voeg_deel() puts a page under a section. Only the sub-pages of the open section
     show, indented under it (zet_open); a click on a section opens its first sub-page, and the arrow keys walk over
-    the sub-pages (moveCursor). Without sub-pages the sidebar works as it always did."""
+    the sub-pages (moveCursor). Without sub-pages the sidebar works as it always did.
+
+    Folded (fold; Venster.fold_sidebar) it shows only the icons. Every row keeps its name, for the screen reader and for
+    typing the first letters; you see it as a tooltip. A section with sub-pages then opens a menu with them."""
 
     # Je klikt op het onderdeel dat al gekozen is. (currentRowChanged komt dan niet: er verandert niets.) Instellingen
     # kijkt dan opnieuw hoe het ervoor staat, zoals je zou verwachten (B-07: de kabel bleef 'Verbonden' zeggen).
@@ -221,6 +233,7 @@ class Zijbalk(FilterList):
         self.setObjectName("zijbalk")
         self.setAccessibleName(t("Navigatie", "Navigation"))
         self._was_gekozen = -1
+        self.folded = False
         self.open_groep = ""   # the section whose sub-pages show
         self._delen: dict[str, list[str]] = {}   # section key -> keys of its sub-pages, in order
         self.setIconSize(QSize(18, 18))
@@ -234,8 +247,69 @@ class Zijbalk(FilterList):
         it.setSizeHint(QSize(0, bugos_ui.px(ZIJBALK_REGEL)))   # groeit mee met grote letters
         if icoon_naam.startswith("lijn:"):
             it.setData(_OPEN_ICOON, lijn_icoon(icoon_naam[5:], "tekst", gekozen="tekst"))
+        if self.folded:
+            it.setToolTip(platte_tip(tekst))
         self.addItem(it)
         return it
+
+    # ------------------------------------------------------------------------------ only the icons (B669) ---
+    def fold(self, on: bool) -> None:
+        self.folded = on
+        if on and not isinstance(self.itemDelegate(), _ZijbalkTekenaar):
+            self.setItemDelegate(_ZijbalkTekenaar(self))
+        for r in range(self.count()):
+            it = self.item(r)
+            it.setToolTip(platte_tip(it.text()) if on else "")
+        self.zet_open(self.open_groep)
+        self.viewport().update()
+
+    def section_menu(self, rij: int) -> QMenu:
+        """Folded: the sub-pages of the section on this row, in a menu next to its icon."""
+        menu = for_once(QMenu(self))
+        menu.setAccessibleName(self.item(rij).text())
+        one = QActionGroup(menu)
+        for key in self.delen(self.sleutel(rij)):
+            a = one.addAction(button_text(self._item(key).text()))
+            a.setCheckable(True)
+            a.setChecked(key == self.sleutel(self.currentRow()))
+            a.triggered.connect(lambda _on=False, k=key: self.kies(k))
+            menu.addAction(a)
+        menu.popup(self.viewport().mapToGlobal(self.visualItemRect(self.item(rij)).topRight() + QPoint(8, 0)))
+        return menu
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        """Folded, with sub-pages: the arrow keys go from icon to icon (a section opens its first sub-page), and Enter, Space
+        and the right arrow open the menu of the section you are in. Qt's own way does not work here: after a key it chooses
+        what is on the screen where the new row is, and the row of a sub-page is not on the screen."""
+        key, here = e.key(), self._shown_row()
+        icons = [r for r in range(self.count()) if not self.item(r).isHidden()]
+        if not (self.folded and self._delen and here in icons):
+            super().keyPressEvent(e)
+            return
+        at, k = icons.index(here), Qt.Key
+        to = {k.Key_Up: max(at - 1, 0), k.Key_Down: min(at + 1, len(icons) - 1),
+              k.Key_Home: 0, k.Key_PageUp: 0, k.Key_End: -1, k.Key_PageDown: -1}.get(key)
+        if to is not None:
+            if icons[to] != here:
+                self.setCurrentRow(self._doel(icons[to]))
+        elif here != self.currentRow() and key in (k.Key_Return, k.Key_Enter, k.Key_Space, k.Key_Right):
+            menu = self.section_menu(here)
+            menu.setActiveAction(next((a for a in menu.actions() if a.isChecked()), menu.actions()[0]))
+        elif key not in (k.Key_Left, k.Key_Right):
+            super().keyPressEvent(e)
+
+    def _shown_row(self) -> int:
+        """The row you see for the page that is open: folded, that of its section."""
+        section = self.ouder(self.sleutel(self.currentRow())) if self.folded else ""
+        return self.row(self._item(section)) if section else self.currentRow()
+
+    def _tell(self, kind, index) -> None:
+        """Folded: the row of a sub-page is not on the screen, and a screen reader says nothing about such a row."""
+        page = self.item(index.row())
+        if not (self.folded and page.data(_OUDER)):
+            super()._tell(kind, index)
+        elif kind == QAccessible.Event.Focus:
+            announce(self, f"{self._item(page.data(_OUDER)).text()}, {page.text()}")
 
     # ------------------------------------------------------------------------------------- sub-pages ---
     def voeg_deel(self, tekst: str, sleutel: str, ouder: str, plek: int | None = None) -> QListWidgetItem:
@@ -253,8 +327,11 @@ class Zijbalk(FilterList):
         it.setData(_OUDER, ouder)
         it.setSizeHint(QSize(0, bugos_ui.px(ZIJBALK_DEEL)))
         self.insertItem(self.count() if plek is None else self.row(sectie_) + 1 + plek, it)
-        it.setHidden(ouder != self.open_groep)
+        it.setHidden(self.folded or ouder != self.open_groep)
         return it
+
+    def has_parts(self) -> bool:
+        return bool(self._delen)
 
     def delen(self, sleutel: str) -> list[str]:
         """The sub-pages of this section (empty: a page of its own, or a sub-page)."""
@@ -279,7 +356,7 @@ class Zijbalk(FilterList):
             it = self.item(r)
             ouder = it.data(_OUDER)
             if ouder:
-                it.setHidden(ouder != groep)
+                it.setHidden(self.folded or ouder != groep)
         self.viewport().update()
 
     def _item(self, sleutel: str) -> QListWidgetItem | None:
@@ -340,7 +417,9 @@ class Zijbalk(FilterList):
         if self._delen and e.button() == Qt.MouseButton.LeftButton:
             # With sub-pages the rows move when a section opens or folds: choose exactly the row that was clicked
             # (a section: its first sub-page), not what Qt's drag selection finds under the mouse afterwards.
-            if rij >= 0:
+            if rij >= 0 and self.folded and self.delen(self.sleutel(rij)):
+                self.section_menu(rij)
+            elif rij >= 0:
                 self.setCurrentRow(self._doel(rij))
             e.accept()
             return

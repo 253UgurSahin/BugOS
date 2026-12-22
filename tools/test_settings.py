@@ -342,6 +342,94 @@ for _ in range(9):
     _QTest.keyClick(_nav, _Qt.Key.Key_Up)
 app.processEvents()
 klopt(venster.huidige() == "wifi" and _nav.zichtbare_delen() == [], f"sub-pages: up from Bluetooth goes to Wi-Fi ({venster.huidige()})")
+# B669: too narrow for the sidebar and the page (half of a laptop screen with Large text): only the icons of the sidebar.
+# The names stay in the rows (for the screen reader) and are the tooltips; the page keeps the room.
+from PySide6.QtCore import QPoint as _QPoint  # noqa: E402
+
+import painted  # noqa: E402
+
+venster.ga_naar("printers")
+venster.setMinimumSize(0, 0)
+venster.layout().setSizeConstraint(venster.layout().SizeConstraint.SetNoConstraint)
+_size = venster.size()
+_widths = {}
+for _w in (640, 639, 640, 500):
+    venster.resize(_w, 700)
+    app.processEvents()
+    _widths.setdefault(_w, []).append((_nav.folded, venster.zij.width(), _nav.zichtbare_delen()[:3]))
+klopt(_widths == {640: [(False, 248, ["bluetooth", "telefoon", "printers"])] * 2, 639: [(True, 64, [])],
+                  500: [(True, 64, [])]},
+      f"B669: below 640 px the sidebar shows only its icons, and all of it again when there is room ({_widths})")
+_names = [(it.text(), it.toolTip()) for it in map(_nav.item, range(_nav.count())) if not it.isHidden()]
+klopt(len(_names) == 10 and all(a == b != "" for a, b in _names) and venster.huidige() == "printers",
+      f"B669: every icon has its name, also as a tooltip, and the page you were on stays open ({_names})")
+
+
+def _icon(key: str):
+    return _nav.visualItemRect(_nav.item(next(r for r in range(_nav.count()) if _nav.sleutel(r) == key)))
+
+
+_picture = _nav.viewport().grab().toImage()
+_tiles = {k: painted.pixels(_picture, _icon(k).adjusted(4, 4, -4, -4)).most_common(1)[0][0] for k in ("wifi", "apparaten", "account")}
+klopt(_tiles["apparaten"] != _tiles["wifi"] == _tiles["account"], f"B669: the section of the page you are on is marked ({_tiles})")
+# A section with sub-pages opens a menu with them; the page you are on has the mark. The arrow keys go from icon to icon.
+
+
+def _menu_of(key: str) -> list:
+    _QTest.mouseClick(_nav.viewport(), _Qt.MouseButton.LeftButton, pos=_icon(key).center())
+    app.processEvents()
+    _menu = app.activePopupWidget()
+    return _menu.actions() if _menu is not None else []
+
+
+_acts = _menu_of("apparaten")
+_open = [a.text() for a in _acts if a.isChecked()]
+klopt([a.text() for a in _acts] == [venster.paginas[k].naam() for k in _nav.delen("apparaten")]
+      and _open == [venster.paginas["printers"].naam()] and venster.huidige() == "printers",
+      f"B669: a click on Devices opens a menu with its pages, Printers marked ({[a.text() for a in _acts]}, {_open})")
+_acts[4].trigger()
+app.activePopupWidget().close()
+app.processEvents()
+klopt(venster.huidige() == "toetsenbord" and app.activePopupWidget() is None,
+      f"B669: a page in that menu opens ({venster.huidige()})")
+klopt(_menu_of("wifi") == [] and venster.huidige() == "wifi", f"B669: a page without a section opens at once ({venster.huidige()})")
+_nav.setFocus()
+_stappen = []
+for _toets in [_Qt.Key.Key_Down] * 3 + [_Qt.Key.Key_Up, _Qt.Key.Key_End, _Qt.Key.Key_Down, _Qt.Key.Key_Left, _Qt.Key.Key_Home]:
+    _QTest.keyClick(_nav, _toets)
+    app.processEvents()
+    _stappen.append(venster.huidige())
+klopt(_stappen == ["bluetooth", "geluid", "scherm", "geluid", "updates", "updates", "updates", "start"],
+      f"B669: the arrow keys, Home and End go from icon to icon ({_stappen})")
+_chosen = []
+for _toets in (_Qt.Key.Key_Home, _Qt.Key.Key_Down, _Qt.Key.Key_Down):
+    _QTest.keyClick(_nav, _toets)
+    _chosen.append([_nav.sleutel(i.row()) for i in _nav.selectionModel().selectedIndexes()])
+klopt(_chosen == [["start"], ["wifi"], ["bluetooth"]],
+      f"B669: and only that page is the chosen row, also one that has no icon of its own ({_chosen})")
+venster.ga_naar("meldingen")
+_heard = []
+for _toets in (_Qt.Key.Key_Return, _Qt.Key.Key_Space, _Qt.Key.Key_Right):
+    _QTest.keyClick(_nav, _toets)
+    app.processEvents()
+    _menu = app.activePopupWidget()
+    _heard.append(_menu.activeAction().text() if _menu is not None and _menu.activeAction() is not None else "")
+    if _menu is not None:
+        _QTest.keyClick(_menu, _Qt.Key.Key_Up if len(_heard) == 3 else _Qt.Key.Key_Escape)
+        if len(_heard) == 3:
+            _QTest.keyClick(_menu, _Qt.Key.Key_Return)
+    app.processEvents()
+klopt(_heard == [venster.paginas["meldingen"].naam()] * 3 and venster.huidige() == "geluid",
+      f"B669: Enter, Space and the right arrow open that menu on the page you are on; Escape changes nothing, Enter opens a "
+      f"page ({_heard}, {venster.huidige()})")
+klopt(_nav.voeg_deel("Extra", "extra", "geluid-groep", 0).isHidden(),
+      "B669: the page of a device that is plugged in now does not show between the icons")
+_nav.takeItem(next(r for r in range(_nav.count()) if _nav.sleutel(r) == "extra"))
+_nav._delen["geluid-groep"].remove("extra")
+venster.resize(_size)
+app.processEvents()
+klopt(not _nav.folded and _nav.zichtbare_delen() == ["geluid", "meldingen"] and not any(
+    _nav.item(r).toolTip() for r in range(_nav.count())), "B669: wide again: the whole sidebar, without tooltips")
 # Back goes to the sub-page you came from.
 venster.ga_naar("tijd")
 app.processEvents()

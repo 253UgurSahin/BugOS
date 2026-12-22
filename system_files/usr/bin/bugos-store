@@ -49,7 +49,7 @@ from PySide6.QtGui import (  # noqa: E402
     QColor, QFont, QIcon, QKeySequence, QLinearGradient, QPainter, QPen, QPixmap, QShortcut,
 )
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy,
+    QApplication, QBoxLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSizePolicy,
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -3053,6 +3053,8 @@ def zet_chip(chip: Chip, tekst_: str, soort: str) -> None:
 
 
 class Winkel(Venster):
+    page_least = 505   # the two buttons at the top of the first page, in Dutch
+
     def __init__(self, catalogus: dict, opdracht: list[str] | None = None):
         """opdracht: de argumenten waarmee de Winkel gestart werd ('--zoek <tekst>', 'appstream://<id>', een
         .flatpakref...). Alles wat de Winkel bij het openen laat zien, komt daarvandaan (zie opdracht_uit)."""
@@ -3262,16 +3264,16 @@ class Winkel(Venster):
         hb.addWidget(label(t("Bekende, veilige apps, met één klik geïnstalleerd.",
                              "Well-known, safe apps, installed with one click."), "sub"))
         hb.addSpacing(8)
-        held_knoppen = QHBoxLayout()
+        self.held_knoppen = held_knoppen = QHBoxLayout()
         held_knoppen.setSpacing(12)
         self.held_zoek = Knop(t("Alle apps doorzoeken", "Search all apps"), "hoofd", "lijn:zoek", groot=True)
         self.held_zoek.clicked.connect(lambda _c=False: self.meer_apps())
-        held_knoppen.addWidget(self.held_zoek)
+        held_knoppen.addWidget(self.held_zoek, 0, Qt.AlignmentFlag.AlignLeft)
         self.held_mijn = Knop(t("Mijn apps", "My apps"), "stil", groot=True)
         self.held_mijn.setIcon(lijn_icoon("rechts", "tekst", 18, gekozen=None))
         self.held_mijn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)   # the arrow after the words
         self.held_mijn.clicked.connect(lambda _c=False: self.lijst.kies("_mijn"))
-        held_knoppen.addWidget(self.held_mijn)
+        held_knoppen.addWidget(self.held_mijn, 0, Qt.AlignmentFlag.AlignLeft)
         held_knoppen.addStretch(1)
         hb.addLayout(held_knoppen)
         self.held.lay.addLayout(hb, 1)
@@ -4220,6 +4222,11 @@ class Winkel(Venster):
             self.zet_soort_tegels()
             # The stacked tiles only when there is room for them next to the words.
             self.held_stapel.setVisible(self.ruimte_rechts() >= bugos_ui.px(720))
+            # Two buttons with large letters in half of a laptop screen: one under the other (B669).
+            m = self.held.lay.contentsMargins()
+            row = self.held_zoek.sizeHint().width() + 12 + self.held_mijn.sizeHint().width() + m.left() + m.right()
+            self.held_knoppen.setDirection(QBoxLayout.Direction.LeftToRight if row <= self.ruimte_rechts()
+                                           else QBoxLayout.Direction.TopToBottom)
         if nieuw != self.kolommen:
             self.kolommen = nieuw
             if self.kaarten:
@@ -5010,10 +5017,15 @@ class Winkel(Venster):
         else:
             tekst_ = t("Downloads", "Downloads")
             knop.setIcon(lijn_icoon("download", "tekst", 18, gekozen=None))
-        if knop.text() != tekst_:
-            knop.setText(tekst_)
+        if knop.accessibleName() != tekst_:
             knop.setAccessibleName(tekst_)
+        knop.setText("" if self.nav.folded else tekst_)
+        knop.setToolTip(platte_tip(tekst_) if self.nav.folded else t("Downloads en wachtrij", "Downloads and queue"))
         knop.show()
+
+    def fold_sidebar(self, on: bool, *full: int) -> None:
+        super().fold_sidebar(on, *full)
+        self.zet_queue_knop()
 
     def pagina_wachtrij(self, lay: QVBoxLayout) -> None:
         """The Downloads list: what is running, what waits for its turn, and what is done (newest first)."""

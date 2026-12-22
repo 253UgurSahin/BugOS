@@ -540,6 +540,22 @@ bar.setCurrentRow(1)
 settle()
 wrong = screen_reader.wrong_rows(bar, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, UP, UP, UP)
 check(not wrong, f"screen reader: in the sidebar it hears the page you are on, with sections folded above it ({wrong})")
+# Folded to its icons (B669) an arrow key goes to the next icon. The row of a sub-page is not on the screen then, and a
+# screen reader says nothing about such a row: it hears the section and the page.
+bar.setCurrentRow(1)
+bar.fold(True)
+settle()
+steps = []
+with screen_reader.heard() as events:
+    for key in (DOWN, DOWN, DOWN, DOWN, UP, UP):
+        events.clear()
+        QTest.keyClick(bar, key)
+        settle()
+        steps.append((bar.sleutel(bar.currentRow()),
+                      [name for kind, name in events if kind in ("Focus", "SelectionAdd", "Announcement")]))
+check(steps == [("Wi-Fi", ["Internet, Wi-Fi"]), ("Theme", ["Personal, Theme"]), ("Apps", ["Apps", "Apps"]), ("Apps", []),
+                ("Theme", ["Personal, Theme"]), ("Wi-Fi", ["Internet, Wi-Fi"])],
+      f"screen reader: in a sidebar with only icons it hears the section and the page that opens, once ({steps})")
 bar.hide()
 pick = KiesDialoog(win, "Time zone", [(n, n) for n in ("Amsterdam", "Berlin", "Bern", "Cairo", "Dublin", "Lisbon", "Baku")],
                    "Amsterdam", "Search")
