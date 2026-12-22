@@ -728,12 +728,14 @@ def _open(pad: Path, wachtwoord: str | None):
 
 # ===================================================================================================== bekijken
 
-def lijst(pad: str | os.PathLike, wachtwoord: str | None = None) -> list[Item]:
-    """Wat er in het archief zit (zonder uit te pakken)."""
+def lijst(pad: str | os.PathLike, wachtwoord: str | None = None, stop: Callable[[], bool] | None = None) -> list[Item]:
+    """Wat er in het archief zit (zonder uit te pakken). stop(): True = give up (Fout 'stop')."""
     lezer = _open(Path(pad), wachtwoord)
     uit = []
     try:
         while True:
+            if stop is not None and stop():
+                raise Fout("stop")
             it = lezer.volgende()
             if it is None:
                 break

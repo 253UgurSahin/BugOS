@@ -407,6 +407,7 @@ from bugos_ui import maak_app  # noqa: E402
 qapp = maak_app("test-download-apps", "bugos-store", ["test"])
 import bugos_download_window as dw  # noqa: E402
 import bugos_store_request as store_request  # noqa: E402
+import bugos_uitpakken as up  # noqa: E402
 from PySide6.QtCore import QCoreApplication  # noqa: E402
 
 started: list[tuple] = []
@@ -557,6 +558,59 @@ for n, want in ((1, "Your changed 'a.ini' was kept as 'a.ini.old'."),
           f"an update that kept a changed file under another name says so ({w.detail.text()!r})")
     w.close()
 dl.remove("mytool")
+
+# B111: a big archive takes a while to read (its size, for the bar). The window works meanwhile, and Close stops it.
+up_lijst, read_on = up.lijst, []
+
+
+def slow_lijst(*a, **k):
+    read_on.append("window" if threading.current_thread() is threading.main_thread() else "thread")
+    time.sleep(0.5)
+    return up_lijst(*a, **k)
+
+
+def endless_lijst(*_a, stop=None, **_k):
+    end = time.monotonic() + 4
+    while time.monotonic() < end and not (stop is not None and stop()):
+        time.sleep(0.01)
+    raise up.Fout("stop")
+
+
+prog = make_tar(DL / "mytool-1.0-linux-x64.tar.gz", {"mytool-1.0/mytool": (ELF + bytes(2_000_000), 0o755)})
+up.lijst = slow_lijst
+w = dw.DownloadWindow(prog, None, "extract")
+w.show()
+begin = time.monotonic()
+w.primary.click()
+took = time.monotonic() - begin
+check(took < 0.3 and w.heading.text() == "Installing Mytool\u2026" and w.bar.isVisible() and w.bar.maximum() == 0,
+      f"Install answers at once, with a bar that does not know the size yet ({took:.2f} s, {w.heading.text()!r})")
+check(wait(lambda: w.mode == "done") and read_on == ["thread"] and w.bar.maximum() == 1000 and w.bar.value() == 1000,
+      f"the archive is read once, next to the window, and then the bar knows the size ({read_on}, {w.bar.value()} of {w.bar.maximum()})")
+w.close()
+dl.remove("mytool")
+up.lijst = endless_lijst
+w = dw.DownloadWindow(prog, None, "extract")
+w.show()
+begin = time.monotonic()
+w.primary.click()
+wait(lambda: False, 200)
+w.close()
+took = time.monotonic() - begin
+check(took < 2 and not w.isVisible() and not w.thread.isRunning() and not (dl.apps_dir() / "mytool").exists(),
+      f"Close while it reads: it stops at once ({took:.1f} s)")
+up.lijst = up_lijst
+try:
+    why = up.lijst(prog, stop=lambda: True)
+except up.Fout as e:
+    why = e.soort
+check(why == "stop", f"reading what is in an archive can be stopped ({why})")
+# More than 2 GB does not fit in an int of Qt.
+got: list[int] = []
+job = dw._Extract(prog)
+job.progress.connect(got.append)
+job.progress.emit(3_000_000_000)
+check(got == [3_000_000_000], f"the bar also works above 2 GB ({got})")
 
 # The fallback of the stand-alone window (the notification): the file type's own program, without asking again.
 ran: list = []

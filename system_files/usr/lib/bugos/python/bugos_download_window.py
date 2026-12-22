@@ -87,9 +87,10 @@ def delete_download(path: Path) -> bool:
 
 
 class _Extract(QThread):
-    """install_archive on a thread: progress(done_bytes), done(result dict) or failed(why)."""
+    """install_archive on a thread: total(bytes), progress(done_bytes), done(result dict) or failed(why)."""
 
-    progress = Signal(int)
+    total = Signal(object)         # (object: an int of Qt ends at 2 GB)
+    progress = Signal(object)
     done = Signal(object)
     failed = Signal(str)
 
@@ -101,7 +102,7 @@ class _Extract(QThread):
     def run(self) -> None:
         try:
             result = dl.install_archive(self.path, progress=lambda n, _name: self.progress.emit(n),
-                                        stop=lambda: self.stopping)
+                                        stop=lambda: self.stopping, total=self.total.emit)
         except dl.InstallError as e:
             self.failed.emit(e.why)
             return
@@ -338,19 +339,19 @@ class DownloadWindow(QWidget):
                 self._failed(t("De Winkel reageert niet.", "The Store isn't responding."))
 
     def _install_program(self) -> None:
-        import bugos_uitpakken as up
-        try:
-            self.total = up.totale_grootte(up.lijst(self.path))
-        except (up.Fout, OSError):
-            self.total = 0
         self._working(t("{} installeren…", "Installing {}…").format(self.name))
-        self.bar.setRange(0, 1000 if self.total else 0)
-        self.bar.setValue(0)
+        self.bar.setRange(0, 0)      # until the archive has been read (_size)
         self.thread = _Extract(self.path, self)
+        self.thread.total.connect(self._size)
         self.thread.progress.connect(self._progress)
         self.thread.done.connect(self._program_done)
         self.thread.failed.connect(self._program_failed)
         self.thread.start()
+
+    def _size(self, total: int) -> None:
+        self.total = total
+        self.bar.setRange(0, 1000 if total else 0)
+        self.bar.setValue(0)
 
     def _progress(self, n: int) -> None:
         if self.total:

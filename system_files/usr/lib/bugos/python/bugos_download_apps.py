@@ -592,9 +592,10 @@ class InstallError(Exception):
         self.why = why
 
 
-def install_archive(archive: str | os.PathLike, progress=None, stop=None) -> dict:
+def install_archive(archive: str | os.PathLike, progress=None, stop=None, total=None) -> dict:
     """Install a program archive for this account: extract it into apps_dir()/<slug>/, find its program and icon,
     and put a starter in Start. Returns {'id', 'name', 'folder', 'program', 'starter', 'kept'}; raises InstallError.
+    total(bytes): how much there is to extract, before the first progress(done_bytes, name).
 
     A newer download of the same program replaces the old folder (after the new one is complete, with everything the
     old archive did not bring: see _keep_own_files). Another program with the same file name gets its own folder. The
@@ -602,9 +603,12 @@ def install_archive(archive: str | os.PathLike, progress=None, stop=None) -> dic
     import bugos_uitpakken as up
     archive = Path(archive).resolve()
     try:
-        items = up.lijst(archive)
+        items = up.lijst(archive, stop=stop)
     except up.Fout as e:
-        raise InstallError("space" if e.soort == "ruimte" else "failed", e.soort) from None
+        raise InstallError("space" if e.soort == "ruimte" else "stopped" if e.soort == "stop" else "failed",
+                           e.soort) from None
+    if total is not None:
+        total(up.totale_grootte(items))
     hint = name_from_archive(archive)
     base = apps_dir()
     tmp = base / f".new-{slug(hint)}-{os.getpid()}"
