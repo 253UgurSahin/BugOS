@@ -27,7 +27,7 @@ from typing import NamedTuple
 
 # Alleen de vertaalfunctie (geen Qt): de namen en de regel uitleg van de apps van Microsoft 365 in jouw taal.
 from bugos_base import t
-from bugos_desktop import schrijf_veilig
+from bugos_desktop import schrijf_veilig, with_window_class
 
 WINE = os.environ.get("BUGOS_WINE", "wine")
 WINETRICKS = os.environ.get("BUGOS_WINETRICKS", "winetricks")
@@ -827,7 +827,7 @@ def _schrijf_starter(app: M365App) -> Path:
     one, or none, is still there."""
     p = _starter(app.sleutel)
     p.parent.mkdir(parents=True, exist_ok=True)
-    schrijf_veilig(p, _starter_tekst(app))
+    schrijf_veilig(p, with_window_class(_starter_tekst(app), p))
     return p
 
 
@@ -880,7 +880,7 @@ def office_bijwerken() -> bool:
             voor = p.read_text(encoding="utf-8", errors="replace")
         except OSError:
             voor = ""   # niet te lezen (rechten): dan gewoon opnieuw schrijven
-        if voor != _starter_tekst(app):
+        if voor != with_window_class(_starter_tekst(app), p):
             _schrijf_starter(app)
             veranderd = True
     return veranderd

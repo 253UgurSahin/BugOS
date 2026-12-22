@@ -400,6 +400,33 @@ _eerst = w.office_bijwerken()
 klopt(_eerst and lees_starter(starter("outlook")).get("Exec") == "bugos-webapp https://outlook.live.com/mail/"
       and not w.office_bijwerken() and not starter("teams").exists(),
       "bijwerken: een oude Outlook krijgt het adres voor een eigen account (één keer), wat weg is blijft weg")
+# Every sign-in (and the Store, for other websites) refreshes the starters. The line of bugos-webapp with which the
+# taskbar finds the window's icon stays then (B053). With another address it does not fit any more, and goes.
+import bugos_webapps  # noqa: E402
+
+bugos_webapps.WEBAPPS = ROOT / "system_files/usr/share/bugos/webapps.json"
+_web = (starter("outlook"), bugos_webapps.aan("youtube"))
+for _p in _web:   # you open both, in Edge
+    subprocess.run(["bash", str(WEBAPP), lees_starter(_p)["Exec"].split()[1]], capture_output=True, timeout=30,
+                   env={**os.environ, "PATH": _env2["PATH"]})
+
+
+def refreshed(old: str = "", new: str = "") -> tuple:
+    """Refresh both starters, after OLD in them became NEW: (what was written again, the window classes, the icons)."""
+    for p in _web:
+        p.write_text(p.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+    changed = (w.office_bijwerken(), bugos_webapps.bijwerken())
+    return changed, *([lees_starter(p).get(key) for p in _web] for key in ("StartupWMClass", "Icon"))
+
+
+_class = ["msedge-outlook.live.com__mail_-Default", "msedge-www.youtube.com__-Default"]
+_icons = ["bugos-m365-outlook", "bugos-web-youtube"]
+_same, _icon = refreshed("x", "x"), refreshed("Icon=", "Icon=old-")
+_address = refreshed("Exec=bugos-webapp https://", "Exec=bugos-webapp https://old.")
+klopt(_same == ((False, False), _class, _icons) and _icon == ((True, True), _class, _icons)
+      and _address == ((True, True), [None, None], _icons),
+      f"refreshing a web app's starter keeps the window class, and does not count it as a change ({_same}, {_icon}, {_address})")
+_web[1].unlink()
 _lijst = alle.m365_apps()
 klopt([a["sleutel"] for a in _lijst] == [f"bugos-m365-{s}" for s in SLEUTELS if starter(s).exists()]
       and next(a for a in _lijst if a["sleutel"] == "bugos-m365-agenda")["naam"] == "Outlook-agenda"

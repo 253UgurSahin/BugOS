@@ -194,6 +194,21 @@ def schrijf_veilig(pad: Path, tekst: str) -> None:
         tijdelijk.unlink(missing_ok=True)   # still there when it failed (a full disk)
 
 
+def with_window_class(text: str, path: Path) -> str:
+    """The new text of a web app's starter, with the StartupWMClass of the starter that is there now. bugos-webapp adds
+    that line when the app opens, and the taskbar finds the icon of the window with it. Another address: without it,
+    because the class is made from the address."""
+    try:
+        old = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return text
+    run = next(line for line in text.splitlines() if line.startswith("Exec="))
+    window_class = next((line for line in old if line.startswith("StartupWMClass=")), "")
+    if not window_class or run not in old:
+        return text
+    return text.replace(f"{run}\n", f"{run}\n{window_class}\n", 1)   # where bugos-webapp puts it
+
+
 def _systeem_tekst(bestand: str) -> str | None:
     """De tekst van het systeem-bestand dat geldt (het eerste in de XDG-volgorde)."""
     for map_ in systeem_autostart():

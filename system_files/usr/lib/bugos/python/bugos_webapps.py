@@ -21,6 +21,8 @@ import os
 import re
 from pathlib import Path
 
+from bugos_desktop import with_window_class
+
 WEBAPPS = Path(os.environ.get("BUGOS_WEBAPPS", "/usr/share/bugos/webapps.json"))
 VOORVOEGSEL = "bugos-web-"
 
@@ -161,7 +163,7 @@ def _schrijf(app: dict) -> Path:
     # De tijdelijke naam eindigt niet op .desktop, zodat het startmenu hem nooit als app ziet.
     tijdelijk = pad.with_name(pad.name + ".nieuw")
     try:
-        tijdelijk.write_text(starter_tekst(app), encoding="utf-8")
+        tijdelijk.write_text(with_window_class(starter_tekst(app), pad), encoding="utf-8")
         os.replace(tijdelijk, pad)
     finally:
         tijdelijk.unlink(missing_ok=True)
@@ -207,7 +209,9 @@ def bijwerken() -> bool:
     for app in lees():
         pad = starter(app["sleutel"])
         try:
-            if pad is None or not pad.is_file() or pad.read_text(encoding="utf-8") == starter_tekst(app):
+            if pad is None or not pad.is_file():
+                continue
+            if pad.read_text(encoding="utf-8") == with_window_class(starter_tekst(app), pad):
                 continue
             _schrijf(app)
             veranderd = True
