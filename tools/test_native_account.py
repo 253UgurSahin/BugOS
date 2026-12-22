@@ -139,19 +139,32 @@ _ik = _P("bugie", "Bugie", 1000, True, ik=True, ingelogd=True)
 _gast = _P("gast", "Gast", 1501, False)
 _werk = _P("werk", "Werk", 1502, True)
 _alle = [_ik, _gast, _werk]
-_o17, _u17 = vang(bi.verwijder_persoon, _gast, _alle)
+_real_mensen = ca.mensen
+ca.mensen = lambda: list(_alle)      # who is on the computer now: read again before anything changes (B157)
+_o17, _u17 = vang(bi.verwijder_persoon, _gast)
 _gdbus17 = [c for c in _o17 if c[0] == "gdbus"]
 klopt(_u17 == (True, "") and _gdbus17 == [("gdbus", "call", "--system", "--interactive", "--timeout", "600", "--dest",
                                            "org.freedesktop.Accounts", "--object-path", "/org/freedesktop/Accounts",
                                            "--method", "org.freedesktop.Accounts.DeleteUser", "1501", "true")],
       f"17: verwijderen via gdbus DeleteUser <uid> true, met een ruime --timeout (I1) ({_gdbus17})")
 klopt(ca._laatst_weg is not None, "17: na het verwijderen weet BugOS wanneer (voor het wachten bij toevoegen)")
-_o17b, _u17b = vang(bi.verwijder_persoon, _ik, _alle)
+_o17b, _u17b = vang(bi.verwijder_persoon, _ik)
 klopt(_u17b == (False, "ik") and not _o17b, f"17: jezelf: 'ik', zonder iets te draaien, ook in de CI ({_u17b})")
-_o17c, _u17c = vang(bi.verwijder_persoon, _P("werk", "Werk", 1502, True), [_P("bugie", "Bugie", 1000, False, ik=True),
-                                                                          _P("werk", "Werk", 1502, True)])
+ca.mensen = lambda: [_P("bugie", "Bugie", 1000, False, ik=True), _P("werk", "Werk", 1502, True)]
+_o17c, _u17c = vang(bi.verwijder_persoon, _werk)
 klopt(_u17c == (False, "laatste") and not _o17c, f"17: de laatste beheerder: 'laatste' ({_u17c})")
-_o17d, _u17d = vang(bi.verwijder_persoon, _gast, _alle,
+# B157: the page can have an old list. Someone was made an administrator, and the other one a standard user, elsewhere: the
+# person that the page calls a standard user is the last administrator now.
+_o157, _u157 = vang(bi.verwijder_persoon, _P("werk", "Werk", 1502, False))
+klopt(_u157 == (False, "laatste") and not any(c[0] == "gdbus" for c in _o157),
+      f"B157: the last administrator is not removed, whatever the page still says about them ({_u157})")
+# ... or the person was removed elsewhere, and a new account has their number.
+ca.mensen = lambda: [_ik, _P("nieuw", "Nieuw", 1501, False)]
+_o157b, _u157b = vang(bi.verwijder_persoon, _gast)
+klopt(_u157b == (True, "") and not any(c[0] == "gdbus" for c in _o157b),
+      f"B157: someone who is already gone: nothing is removed, also not the new account with the same number ({_o157b})")
+ca.mensen = lambda: list(_alle)
+_o17d, _u17d = vang(bi.verwijder_persoon, _gast,
                     antwoord=lambda c: (0, "1000 bugie no active\n1501 gast no active\n") if c[0] == "loginctl" else (0, ""))
 klopt(_u17d == (False, "ingelogd") and not any(c[0] == "gdbus" for c in _o17d),
       f"17: nog ingelogd: 'ingelogd' en geen gdbus ({_u17d})")
@@ -159,21 +172,22 @@ klopt(_u17d == (False, "ingelogd") and not any(c[0] == "gdbus" for c in _o17d),
 _oud_nb = ca.naam_bestaat
 ca.naam_bestaat = lambda n: False
 ca._laatst_weg = None
-_o17e, _u17e = vang(bi.verwijder_persoon, _gast, _alle, antwoord=lambda c: (1, "") if c[0] == "gdbus" else (0, ""))
+_o17e, _u17e = vang(bi.verwijder_persoon, _gast, antwoord=lambda c: (1, "") if c[0] == "gdbus" else (0, ""))
 ca.naam_bestaat = lambda n: True
 _oud_sleep = ca.time.sleep
 ca.time.sleep = lambda s: None
-_o17f, _u17f = vang(bi.verwijder_persoon, _gast, _alle, antwoord=lambda c: (1, "") if c[0] == "gdbus" else (0, ""))
+_o17f, _u17f = vang(bi.verwijder_persoon, _gast, antwoord=lambda c: (1, "") if c[0] == "gdbus" else (0, ""))
 ca.time.sleep = _oud_sleep
 ca.naam_bestaat = _oud_nb
 klopt(_u17e == (True, "") and ca._laatst_weg is not None and _u17f == (False, "geweigerd"),
       f"I1: gdbus gaf op maar de persoon is weg: gelukt; nog daar: geweigerd ({_u17e}, {_u17f})")
+ca.mensen = _real_mensen
 # I3: in de voorbeeldstand nooit loginctl of gdbus, en 'jezelf' komt uit p.ik (niet uit os.getuid()).
 _o17g: list = []
 _oud17g = bi.draai
 bi.draai = lambda *c, **k: (_o17g.append(c), (0, ""))[1]
 _vb17 = [p for p in bi.mensen() if not p.ik]
-_u17g = bi.verwijder_persoon(_vb17[0], bi.mensen())
+_u17g = bi.verwijder_persoon(_vb17[0])
 bi.draai = _oud17g
 klopt(_u17g == (True, "") and not _o17g and all(p.uid >= 1500 for p in _vb17),
       f"I3: voorbeeldstand: verwijderen draait niets, voorbeeld-uids botsen niet met de CI ({_o17g})")
@@ -205,19 +219,24 @@ def met_dbus(nep, functie, *args, **kw):
 
 
 _n21 = Dbus()
-_u21a, _ = met_dbus(_n21, bi.zet_soort, _P("bugie", "Bugie", 1000, True, ik=True), False,
-                    [_P("bugie", "Bugie", 1000, True, ik=True), _gast])
+ca.mensen = lambda: [_ik, _gast]        # (the page can still show a second one: B157)
+_u21a, _ = met_dbus(_n21, bi.zet_soort, _ik, False)
 klopt(_u21a == (False, "laatste") and not _n21.aanroepen, f"21: de enige beheerder gewone gebruiker: 'laatste' ({_u21a})")
-_u21b, _ = met_dbus(_n21, bi.zet_soort, _P("huiswerk", "Huiswerk", 1502, False), True, _alle)
-_u21c, _ = met_dbus(_n21, bi.zet_soort, _werk, False, _alle)
+_u157c, _ = met_dbus(_n21, bi.zet_soort, _werk, True)
+klopt(_u157c == (False, "fout") and not _n21.aanroepen,
+      f"B157: an account that is gone does not become an administrator, nor does the next one with its number ({_u157c})")
+ca.mensen = lambda: list(_alle)
+_u21b, _ = met_dbus(_n21, bi.zet_soort, _gast, True)
+_u21c, _ = met_dbus(_n21, bi.zet_soort, _werk, False)
 klopt(_u21b == (True, "") and _u21c == (True, "") and _n21.aanroepen == [
-    ("/org/freedesktop/Accounts/User1502", "SetAccountType", (1,)),
+    ("/org/freedesktop/Accounts/User1501", "SetAccountType", (1,)),
     ("/org/freedesktop/Accounts/User1502", "SetAccountType", (0,))], f"21: SetAccountType 1 en 0 ({_n21.aanroepen})")
 _n21d = Dbus({"SetAccountType": (False, "org.freedesktop.Accounts.Error.PermissionDenied: Not authorized", [])})
-_u21d, _ = met_dbus(_n21d, bi.zet_soort, _gast, True, _alle)
+_u21d, _ = met_dbus(_n21d, bi.zet_soort, _gast, True)
 _n21e = Dbus({"SetAccountType": (False, "org.freedesktop.DBus.Error.UnknownObject: No such object path", [])})
-_u21e, _ = met_dbus(_n21e, bi.zet_soort, _gast, True, _alle)
+_u21e, _ = met_dbus(_n21e, bi.zet_soort, _gast, True)
 klopt(_u21d == (False, "geweigerd") and _u21e == (False, "later"), f"21: geweigerd en 'na een herstart' ({_u21d}, {_u21e})")
+ca.mensen = _real_mensen
 _n22 = Dbus()
 _u22, _o22 = met_dbus(_n22, bi.zet_wachtwoord_van, 1502, "nieuw-geheim")
 klopt(_u22 == (True, "") and len(_n22.aanroepen) == 1 and _n22.aanroepen[0][:2] == ("/org/freedesktop/Accounts/User1502",
@@ -323,12 +342,14 @@ class RecordingBus:
 
 _real_connection, _oud_nb136, _oud_weg136 = qdbus.QDBusConnection, ca.naam_bestaat, ca._laatst_weg
 qdbus.QDBusConnection, ca.naam_bestaat, ca._laatst_weg = RecordingBus, lambda n: False, None
+ca.mensen = lambda: list(_alle)
 bi.VOORBEELD = False
 try:
     _u136 = [bi.zet_wachtwoord("Brand-new-secret-2"), bi.zet_wachtwoord_van(1502, "Brand-new-secret-2"),
-             bi.zet_soort(_gast, True, _alle), bi.maak_persoon("ida", "Ida", False, "Brand-new-secret-2")]
+             bi.zet_soort(_gast, True), bi.maak_persoon("ida", "Ida", False, "Brand-new-secret-2")]
 finally:
     qdbus.QDBusConnection, ca.naam_bestaat, ca._laatst_weg = _real_connection, _oud_nb136, _oud_weg136
+    ca.mensen = _real_mensen
     bi.VOORBEELD = True
 _l136 = [(m, ms) for m, ms in RecordingBus.limits if m != "Get"]     # (Get only looks whether the account is there)
 klopt([m for m, _ms in _l136] == ["SetPassword", "SetPassword", "SetAccountType", "CreateUser", "SetPassword"]

@@ -725,10 +725,20 @@ def laatste_beheerder(p: Persoon, alle: list[Persoon]) -> bool:
     return p.beheerder and sum(1 for x in alle if x.beheerder) <= 1
 
 
-def zet_soort(p: Persoon, beheerder: bool, alle: list[Persoon]) -> tuple[bool, str]:
+def _as_now(p: Persoon) -> tuple[Persoon | None, list[Persoon]]:
+    """This person (None: no longer there) and everyone, read again. The list on the page can be old: someone else may
+    have changed or removed people since (another session, KDE's own page, a terminal)."""
+    people = mensen()
+    return next((x for x in people if (x.naam, x.uid) == (p.naam, p.uid)), None), people
+
+
+def zet_soort(p: Persoon, beheerder: bool) -> tuple[bool, str]:
     """Beheerder maken of een gewone gebruiker. Reden: 'laatste' (er moet een beheerder blijven), 'geweigerd',
     'later' (AccountsService kent de persoon nog niet: na een herstart), 'fout'."""
-    if not beheerder and laatste_beheerder(p, alle):
+    now, people = _as_now(p)
+    if now is None:
+        return False, "fout"
+    if not beheerder and laatste_beheerder(now, people):
         return False, "laatste"
     if _c.VOORBEELD:
         for x in _vb_mensen():
@@ -743,13 +753,16 @@ def zet_soort(p: Persoon, beheerder: bool, alle: list[Persoon]) -> tuple[bool, s
 _laatst_weg: float | None = None   # wanneer we iemand weghaalden (zie maak_persoon: AccountsService heeft even nodig)
 
 
-def verwijder_persoon(p: Persoon, alle: list[Persoon]) -> tuple[bool, str]:
+def verwijder_persoon(p: Persoon) -> tuple[bool, str]:
     """Iemand van deze computer halen, met al zijn bestanden. Reden: 'ik', 'laatste', 'ingelogd', 'geweigerd',
     'fout'. Bestanden bewaren bieden we niet: het volgende nieuwe account krijgt hetzelfde uid, en dus die map."""
     global _laatst_weg
     if p.ik:
         return False, "ik"
-    if laatste_beheerder(p, alle):
+    now, people = _as_now(p)
+    if now is None:
+        return True, ""      # already gone; a new account can have the same number, and that one stays
+    if laatste_beheerder(now, people):
         return False, "laatste"
     if _c.VOORBEELD:
         if p.ingelogd:

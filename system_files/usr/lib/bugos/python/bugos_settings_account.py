@@ -948,7 +948,6 @@ class InloggenPagina(Blad):
                                       t("Beheerder maken", "Make administrator")):
             return
         self._bezig()
-        alle = list(self.mensen)
 
         def klaar(uitkomst) -> None:
             ok, reden = uitkomst if isinstance(uitkomst, tuple) else (False, "fout")
@@ -963,7 +962,7 @@ class InloggenPagina(Blad):
                 self.melding.toon(reden_tekst(reden, naam), "fout")
             self.ververs()
 
-        op_achtergrond(self, lambda: bi.zet_soort(p, beheerder, alle), klaar)
+        op_achtergrond(self, lambda: bi.zet_soort(p, beheerder), klaar)
 
     def verwijder(self, p: bi.Persoon) -> None:
         naam = p.volledige_naam
@@ -980,7 +979,6 @@ class InloggenPagina(Blad):
                         t("Verwijderen", "Remove"), enter_is_nee=True):
             return
         self._bezig()
-        alle = list(self.mensen)
 
         def klaar(uitkomst) -> None:
             ok, reden = uitkomst if isinstance(uitkomst, tuple) else (False, "fout")
@@ -990,7 +988,7 @@ class InloggenPagina(Blad):
                 self.melding.toon(reden_tekst(reden, naam), "fout", seconden=12 if reden == "ingelogd" else 7)
             self.ververs()
 
-        op_achtergrond(self, lambda: bi.verwijder_persoon(p, alle), klaar)
+        op_achtergrond(self, lambda: bi.verwijder_persoon(p), klaar)
 
     def nieuw_wachtwoord_voor(self, p: bi.Persoon) -> None:
         naam = p.volledige_naam
