@@ -631,7 +631,7 @@ fake reboot 'echo reboot >>"'"$TMP"'/power.log"'
 fake poweroff 'echo poweroff >>"'"$TMP"'/power.log"'
 fake systemctl 'echo "$*" >>"'"$TMP"'/systemctl.log"; exit 0'
 run_vendored() {
-    rm -rf "$TMP"/gamescope.* "$TMP/client.env" /tmp/chimeraos-short-session-tracker
+    rm -rf "$TMP"/gamescope.* "$TMP/client.env"
     TMPDIR="$TMP" GAMESCOPE_BIN="$TMP/bin/gamescope" timeout 30 bash "$SF/usr/share/gamescope-session-plus/gamescope-session-plus" bugos-steam \
         >"$TMP/vendored.out" 2>&1
 }
@@ -679,8 +679,45 @@ klopt 'grep -q -- "--hdr-enabled" "$TMP/gamescope.args" && grep -qx "STEAM_GAMES
     "vendored session: HDR switch on: gamescope --hdr-enabled and Steam's HDR support"
 klopt 'grep -qx reboot "$TMP/power.log" && [ ! -e "$SHARED/reboot-sentinel" ]' \
     "vendored session: Steam's restart (the sentinel in the shared folder) restarts the computer"
-rm -f "$TMP/client-reboots" /tmp/chimeraos-short-session-tracker
+rm -f "$TMP/client-reboots"
 pkill -f "$TMP/bin/mangoapp" 2>/dev/null
+
+# Visits of less than a minute: after five failures in a row the next start goes back to the desktop. Counted per account,
+# and one that you ended yourself (Switch to Desktop, Restart, Shut down) is no failure, however short it was (B384).
+sed -i "s|/usr/libexec/bugos-console fallback|$TMP/bin/fake-fallback|" "$HOME/.config/gamescope-session-plus/sessions.d/bugos-steam"
+fake fake-fallback 'echo "$*" >>"'"$TMP"'/fallback.log"'
+fake fake-client 'echo ran >>"'"$TMP"'/client.log"; case "$(cat "'"$TMP"'/client-ends")" in
+desktop) echo desktop >"$XDG_RUNTIME_DIR/bugos-console/switching";; restart) touch "$STEAMOS_STEAM_REBOOT_SENTINEL";;
+off) touch "$STEAMOS_STEAM_SHUTDOWN_SENTINEL";; esac'
+fake mangoapp 'sleep 0.3'
+visits() { # visits N HOW: N short visits that end with HOW (crash: by themselves); prints how many of them started Steam
+    echo "$2" >"$TMP/client-ends"
+    : >"$TMP/client.log"
+    for _i in $(seq "$1"); do
+        mv -f "$RUN/switching" "$TMP/switched" 2>/dev/null   # 'bugos-console session' starts without it
+        run_vendored
+    done
+    wc -l <"$TMP/client.log"
+}
+for_everybody="$(cksum /tmp/chimeraos-short-session-tracker 2>&1)"
+started="$(visits 6 desktop)"
+klopt '[ "$started" = 6 ] && [ ! -e "$TMP/fallback.log" ]' \
+    "vendored session: the sixth short visit that you ended with Switch to Desktop starts Steam too (started $started of 6)"
+started="$(visits 3 crash)"
+klopt '[ "$(cksum /tmp/chimeraos-short-session-tracker 2>&1)" = "$for_everybody" ]' \
+    "vendored session: failures are counted per account, not in one file in /tmp that stops Console mode for every account"
+started=$((started + $(visits 3 crash)))
+klopt '[ "$started" = 5 ] && [ "$(tail -1 "$TMP/fallback.log")" = short-sessions ]' \
+    "vendored session: after five visits that failed within a minute the next one goes back to the desktop (started $started of 6)"
+fake vendored-session 'TMPDIR="'"$TMP"'" GAMESCOPE_BIN="'"$TMP"'/bin/gamescope" exec bash "'"$SF"'/usr/share/gamescope-session-plus/gamescope-session-plus" "$1" >/dev/null 2>&1'
+echo 0 >"$STATE/failures"
+: >"$LOG"
+for _how in restart off; do
+    echo "$_how" >"$TMP/client-ends"
+    BUGOS_CONSOLE_SESSION_CMD="$TMP/bin/vendored-session" bash "$CONSOLE" session >/dev/null 2>&1
+done
+klopt '[ "$(cat "$STATE/failures")" = 0 ] && [ ! -e "$STATE/notice" ] && ! grep -q "failed start" "$LOG"' \
+    "session: Restart and Shut down in Steam within 20 seconds, twice in a row, are no failed starts ($(grep "session: .* after" "$LOG" | tr '\n' ';'))"
 
 echo 0 >"$STATE/failures"
 echo "run 0" >"$TMP/behaviour"

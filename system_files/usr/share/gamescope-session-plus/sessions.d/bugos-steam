@@ -17,10 +17,30 @@
 #    post_gamescope_start sets these paths again and drops MANGOHUD: mangoapp draws Steam's overlay, once.
 #  - short_session_recover goes back to the desktop through bugos-console (with a notification there) instead of
 #    steamos-session-select.
+#  - Visits that fail within a minute are counted per account, and one that you ended yourself is not a failure
+#    (short_session_tracker_file, post_client_shutdown).
 #  - No first-boot Steam bootstrap (BugOS ships no Valve files) and no steam-tweaks.
 
 function short_session_recover {
 	/usr/libexec/bugos-console fallback short-sessions
+}
+
+# The main script counts those visits in one file in /tmp for every account. Read-only here: its own value is refused
+# (one line in the journal), and it goes on with this file.
+readonly short_session_tracker_file="${XDG_RUNTIME_DIR:?}/bugos-console/short-sessions"
+
+function post_client_shutdown {
+	# Runs when Steam has closed and the main script has counted this visit. 'switching' says that you asked for the end;
+	# 'bugos-console session' looks at it too.
+	local run="$XDG_RUNTIME_DIR/bugos-console" asked=""
+	[ -e "$REBOOT_SENTINEL" ] && asked=reboot
+	[ -e "$SHUTDOWN_SENTINEL" ] && asked=poweroff
+	if [ -n "$asked" ]; then
+		echo "$asked" >"$run/switching.new" && mv -f "$run/switching.new" "$run/switching"
+	fi
+	if [ -e "$run/switching" ]; then
+		: >"$short_session_tracker_file"
+	fi
 }
 
 # The files Steam writes to, in the folder shared with the Steam Flatpak (made new by 'bugos-console session').
