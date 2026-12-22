@@ -383,6 +383,10 @@ Write down what you see; a photo of the screen helps when something is wrong.
 - [ ] **Advanced tuning > Turn on…**, restart: `cat /proc/cmdline` has `amdgpu.ppfeaturemask=0xfff7ffff` (or your
       mask with bit 14), the Fan curve, GPU clock offset and Voltage offset rows appear. Note `cat /proc/sys/kernel/tainted`
       and check that Gaming > **Ready for anti-cheat?** still says the drivers are fine
+- [ ] A PC or laptop with only the graphics inside an AMD processor: no **Advanced tuning** row. Ryzen 6000 or newer:
+      **Advanced** holds **Max GPU clock**; lower it, **Apply**, **Keep changes**: a game's clock in MangoHud stays
+      under it, `cat /sys/class/drm/card*/device/power_dpm_force_performance_level` says manual, and auto again after
+      **Reset**. Ryzen 4000 and 5000: no Performance tuning section at all
 - [ ] A custom fan curve: the fans follow it (`sensors`, fan1_input), "Now: … °C · … RPM" updates every two seconds
 - [ ] A custom fan curve with every point at 100 % and **Zero RPM** on, idle at about 40 °C: 0 RPM is expected (the
       firmware keeps the fans stopped below the zero RPM stop temperature). `journalctl -t bugos-gpu` has a

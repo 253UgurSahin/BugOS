@@ -385,6 +385,13 @@ def pending_mask_karg() -> str | None:
     return None
 
 
+def overdrive_asked(on: bool) -> None:
+    """Remember what was asked, and in which start: until the next one Settings says that it waits for a restart."""
+    state = gpu.read_state()
+    state["overdrive_requested"], state["overdrive_boot"] = on, gpu.boot_id()
+    gpu.write_state(state)
+
+
 def unlock() -> int:
     live = gpu.overdrive_mask()
     karg = pending_mask_karg()
@@ -396,6 +403,7 @@ def unlock() -> int:
         gpu.log("unlock: amdgpu is not loaded (no ppfeaturemask)", warning=True)
         return 2
     if karg and base & gpu.OVERDRIVE_BIT:
+        overdrive_asked(True)
         say("RESTART")
         return 0
     new = base | gpu.OVERDRIVE_BIT
@@ -407,9 +415,7 @@ def unlock() -> int:
     if code != 0:
         gpu.log(f"unlock: rpm-ostree kargs failed: {out.strip()[-300:]}", warning=True)
         return 1
-    state = gpu.read_state()
-    state["overdrive_requested"] = True
-    gpu.write_state(state)
+    overdrive_asked(True)
     gpu.log(f"unlock: {KARG} {base:#x} -> {new:#x} (restart required; kernel will be tainted)")
     say("RESTART")
     return 0
@@ -417,14 +423,12 @@ def unlock() -> int:
 
 def lock() -> int:
     karg = pending_mask_karg()
-    state = gpu.read_state()
-    state["overdrive_requested"] = False
     if karg:
         code, out = run("rpm-ostree", "kargs", f"--delete-if-present={karg}", timeout=600)
         if code != 0:
             gpu.log(f"lock: rpm-ostree kargs failed: {out.strip()[-300:]}", warning=True)
             return 1
-    gpu.write_state(state)
+    overdrive_asked(False)
     gpu.log(f"lock: removed {karg or 'nothing'} (restart required)")
     say("RESTART")
     return 0

@@ -289,6 +289,7 @@ class GraphicsCardPage(Blad):
         self.cards: list[gpu.Card] = []
         self.card: gpu.Card | None = None
         self.state: dict = {"cards": {}}
+        self.overdrive: dict = {"on": False, "asked": None}   # the kernel's switch; what it becomes after a restart
         self.saved: dict = {}
         self.proc: QProcess | None = None
         self.keep_dialog: KeepDialog | None = None
@@ -429,34 +430,37 @@ class GraphicsCardPage(Blad):
     @staticmethod
     def load(helper: list[str] | None = None, probed: set[str] | None = None) -> dict:
         if bi.VOORBEELD:
-            state = {"cards": dict(bi._VB.get("gpu_tuned", {})),
-                     "overdrive_requested": bi._VB.get("gpu_overdrive_requested")}
+            on, asked = bool(bi._VB.get("gpu_overdrive", False)), bi._VB.get("gpu_overdrive_requested")
+            state = {"cards": dict(bi._VB.get("gpu_tuned", {})), "overdrive_requested": asked}
+            overdrive = {"on": on, "asked": None if asked == on else asked}
             notice = bool(bi._VB.get("gpu_reset_notice", False))
         else:
             state, notice = gpu.read_state(), gpu.reset_notice()
+            overdrive = {"on": gpu.overdrive_on(), "asked": gpu.overdrive_asked(state)}
         found = gpu.cards()
-        asked = []
+        probing = []
         # An Nvidia card's limits come from NVML through LACT, whose socket is root-only: the helper reads them once
         # per driver (polkit org.bugos.gpu.probe: no password for the active session), then nvml.json has them.
         for card in found:
             if card.needs_probe and helper and card.slot not in (probed or set()):
-                asked.append(card.slot)
+                probing.append(card.slot)
                 try:
                     subprocess.run([*helper, "probe", card.slot], capture_output=True, text=True, timeout=60,
                                    check=False)
                 except (OSError, subprocess.SubprocessError):
                     pass
-        if asked:
+        if probing:
             found = gpu.cards()
-        return {"cards": found, "state": state, "notice": notice, "offers": up.offers(),
-                "upscaling": {k: up.status(k) for k in up.KINDS}, "probed": asked}
+        return {"cards": found, "state": state, "overdrive": overdrive, "notice": notice, "offers": up.offers(),
+                "upscaling": {k: up.status(k) for k in up.KINDS}, "probed": probing}
 
     def show_cards(self, data) -> None:
         self.loading = False
-        data = data or {"cards": [], "state": {"cards": {}}, "notice": False, "offers": [], "upscaling": {}}
+        data = data or {"cards": [], "state": {"cards": {}}, "overdrive": {"on": False, "asked": None},
+                        "notice": False, "offers": [], "upscaling": {}}
         self.probed.update(data.get("probed", []))
         self.cards = list(data["cards"])
-        self.state = data["state"]
+        self.state, self.overdrive = data["state"], data["overdrive"]
         slot = self.card.slot if self.card and any(c.slot == self.card.slot for c in self.cards) \
             else gpu.default_slot(self.cards)
         self.build_chooser(slot)
@@ -502,13 +506,14 @@ class GraphicsCardPage(Blad):
             self.card_row.zet_uitleg(" · ".join(detail))
         self.saved = dict(self.state["cards"].get(slot, {})) if card else {}
         supported = bool(card and card.supported)
-        self.tuning_title.setVisible(supported)
-        self.tuning_card.setVisible(supported)
-        self.buttons.setVisible(supported)
-        if not supported:
+        offered = supported and (card.tunable or bool(self.advanced_tuning()))
+        self.tuning_title.setVisible(offered)
+        self.tuning_card.setVisible(offered)
+        self.buttons.setVisible(offered)
+        if not offered:
             if card is not None:
-                log_hidden(f"Graphics card > Performance tuning ({card.slot})",
-                           f"driver {card.driver or 'none'} has no tuning interface")
+                log_hidden(f"Graphics card > Performance tuning ({card.slot})", "the card reports nothing to tune"
+                           if supported else f"driver {card.driver or 'none'} has no tuning interface")
             for row in (self.power_row, self.fan_row, self.curve_box, self.zero_rpm_row, self.advanced_row,
                         self.clock_row, self.voltage_row, self.mclk_row, self.unlock_row, self.lock_row):
                 row.hide()
@@ -568,19 +573,34 @@ class GraphicsCardPage(Blad):
         chosen = [k for k, b in self.fan_mode.knoppen.items() if b.isChecked()]
         return chosen[0] if chosen else "auto"
 
-    def show_advanced(self) -> None:
+    def advanced_tuning(self) -> str:
+        """What the Advanced tuning row says: 'off', 'on', 'turns-on', 'turns-off' (the last two after a restart), or ''
+        when it is not there: on Nvidia, and on graphics inside the processor, where it unlocks nothing."""
         card = self.card
-        has_od = bool(card and card.od)
-        requested = bool(self.state.get("overdrive_requested"))
-        nvidia = bool(card and card.is_nvidia)
+        if card is None or not card.supported or card.is_nvidia:
+            return ""
+        on, asked = self.overdrive["on"], self.overdrive["asked"]
+        word = ("turns-on" if asked else "turns-off") if asked is not None else "on" if on else "off"
+        if card.integrated:
+            # Only as the way back, when BugOS turned it on before and no other card uses it.
+            used = any(c.supported and not c.is_nvidia and not c.integrated for c in self.cards)
+            if used or word == "off" or (word == "on" and self.state.get("overdrive_requested") is not True):
+                log_hidden(f"Graphics card > Advanced tuning ({card.slot})", "graphics inside the processor")
+                return ""
+        return word
+
+    def show_advanced(self) -> None:
+        nvidia = bool(self.card and self.card.is_nvidia)
+        unlock = self.advanced_tuning()
+        behind = self.limits.keys() - {"power_cap"}
+        self.advanced_row.setVisible(bool(behind or unlock))
         if nvidia:   # offsets need no unlock: Advanced holds them only, and hides when NVML offers none
-            self.advanced_row.setVisible(bool(self.limits.keys() & {"clock_offset", "mem_clock_offset"}))
-            self.advanced_row.zet_uitleg("" if self.advanced_open else
-                                         t("GPU- en geheugenklok", "GPU and memory clock"))
+            what = t("GPU- en geheugenklok", "GPU and memory clock")
+        elif behind == {"max_core_clock"} and not unlock:
+            what = t("Max. kloksnelheid GPU", "Max GPU clock")
         else:
-            self.advanced_row.setVisible(True)
-            self.advanced_row.zet_uitleg("" if self.advanced_open else
-                                         t("Kloksnelheid en spanning", "Clock and voltage"))
+            what = t("Kloksnelheid en spanning", "Clock and voltage")
+        self.advanced_row.zet_uitleg("" if self.advanced_open else what)
         show = self.advanced_open and self.advanced_row.isVisibleTo(self)
         self.advanced_row.setProperty("uitgeklapt", show)
         if self.advanced_row.pijl is not None:   # down while open, right while closed, like every expander here
@@ -589,15 +609,15 @@ class GraphicsCardPage(Blad):
         self.clock_row.setVisible(show and ("clock_offset" in self.limits or "max_core_clock" in self.limits))
         self.voltage_row.setVisible(show and "voltage_offset" in self.limits)
         self.mclk_row.setVisible(show and ("max_memory_clock" in self.limits or "mem_clock_offset" in self.limits))
-        self.unlock_row.setVisible(show and not nvidia and not has_od and not requested)
-        self.lock_row.setVisible(show and not nvidia and (has_od or requested))
-        if has_od and self.state.get("overdrive_requested") is False:   # turned off, waiting for the restart
+        self.unlock_row.setVisible(show and unlock == "off")
+        self.lock_row.setVisible(show and unlock not in ("", "off"))
+        if unlock == "turns-off":
             self.lock_row.zet_uitleg(t("Gaat uit na opnieuw opstarten.", "Turns off after a restart."))
-        elif has_od:
-            self.lock_row.zet_uitleg(t("Aan.", "On."))
-        else:                                                          # turned on, waiting for the restart
+        elif unlock == "turns-on":
             self.lock_row.zet_uitleg(t("Gaat aan na opnieuw opstarten.", "Turns on after a restart."))
-        self.lock_button.setVisible(not (has_od and self.state.get("overdrive_requested") is False))
+        else:
+            self.lock_row.zet_uitleg(t("Aan.", "On."))
+        self.lock_button.setVisible(unlock != "turns-off")
 
     def toggle_advanced(self) -> None:
         self.advanced_open = not self.advanced_open
@@ -863,7 +883,6 @@ class GraphicsCardPage(Blad):
     def after_overdrive(self, what: str, code) -> None:
         from bugos_settings_systeem import herstart
         if code == 0:
-            self.state["overdrive_requested"] = what == "unlock"
             self.melding.toon(t("Geavanceerd afstellen gaat aan na opnieuw opstarten.",
                                 "Advanced tuning turns on after a restart.") if what == "unlock" else
                               t("Geavanceerd afstellen gaat uit na opnieuw opstarten.",

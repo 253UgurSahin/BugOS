@@ -20,6 +20,8 @@ What is offered, per AMD card (vendor 0x1002, driver amdgpu), only where sysfs h
   fans" can be told apart. LACT never resets zero RPM itself: Reset writes 'r' to the sysfs file.
 - Overdrive (amdgpu.ppfeaturemask bit 14, a kernel argument): GPU clock offset (OD_SCLK_OFFSET, RDNA 4) or max GPU
   clock (OD_SCLK, RDNA 1-3), voltage offset (OD_VDDGFX_OFFSET), max memory clock (OD_MCLK), all with OD_RANGE.
+- Graphics inside the processor: amdgpu always gives its OD_SCLK table, so overdrive unlocks nothing there. It takes a
+  clock limit only while power_dpm_force_performance_level is 'manual', and forgets it in 'auto'.
 
 What is offered per Nvidia card on the proprietary driver (vendor 0x10de, driver nvidia), the Nvidia App's
 "Performance" set. LACT reads it through NVML (it dlopens libnvidia-ml.so.1, from the driver's libnvidia-ml or
@@ -295,6 +297,7 @@ class Card:
     od: OdTable | None = None
     nvml: NvmlInfo | None = None          # Nvidia: the limits LACT read through NVML (None: not read yet)
     beside_nvidia: bool = False           # an AMD card next to an Nvidia card on the nvidia driver: not tuned
+    integrated: bool = False              # AMD graphics inside the processor: a clock table without overdrive
 
     @property
     def full_name(self) -> str:
@@ -328,9 +331,9 @@ class Card:
 
     @property
     def needs_overdrive(self) -> bool:
-        """Advanced tuning would add something here (an AMD card without overdrive tables). Never on Nvidia: its
-        clock offsets need no unlock."""
-        return self.supported and not self.is_nvidia and self.od is None
+        """Advanced tuning would add something here (an AMD card without overdrive tables). Never on Nvidia (its clock
+        offsets need no unlock) or on graphics inside the processor (amdgpu gives its table anyway)."""
+        return self.supported and not self.is_nvidia and not self.integrated and self.od is None
 
     def pci_id(self) -> str:
         return f"{self.vendor_id.removeprefix('0x')}:{self.device_id.removeprefix('0x')}"
@@ -352,6 +355,19 @@ def _power(hwmon: Path | None) -> PowerRange | None:
         return None
     lo, hi, default, now = (round(v / 1_000_000) for v in vals)
     return PowerRange(lo, hi, default, now)
+
+
+def _integrated(device: Path, od_text: str) -> bool:
+    """AMD graphics inside the processor? The header of gpu_metrics says it: format 1 is a graphics card, 2 and 3 are
+    processors (the kernel's kgd_pp_interface.h). A card without that file: a clock table while overdrive is off."""
+    try:
+        with (device / "gpu_metrics").open("rb") as f:
+            header = f.read(4)      # the size (2 bytes), the format, its revision
+    except OSError:
+        header = b""
+    if len(header) == 4 and header[2]:
+        return header[2] >= 2
+    return bool(od_text) and not overdrive_on()
 
 
 def read_card(gc: _drivers.GraphicsCard, device: Path | None) -> Card:
@@ -377,7 +393,9 @@ def read_card(gc: _drivers.GraphicsCard, device: Path | None) -> Card:
         card.fan = "pwm"
     card.zero_rpm = parse_zero_rpm(_read(fan_ctrl / "fan_zero_rpm_enable"))
     card.zero_rpm_stop = parse_zero_rpm_stop(_read(fan_ctrl / "fan_zero_rpm_stop_temperature"))
-    card.od = parse_od(_read(device / "pp_od_clk_voltage"))
+    od_text = _read(device / "pp_od_clk_voltage")
+    card.od = parse_od(od_text)
+    card.integrated = _integrated(device, od_text)
     return card
 
 
@@ -415,6 +433,15 @@ def overdrive_mask() -> int | None:
 def overdrive_on() -> bool:
     mask = overdrive_mask()
     return mask is not None and bool(mask & OVERDRIVE_BIT)
+
+
+def overdrive_asked(state: dict) -> bool | None:
+    """What Advanced tuning becomes at the next start: True or False when that was asked since this start, else None.
+    After a restart only the kernel says how it is (overdrive_on): what was asked may not have come to pass."""
+    asked = state.get("overdrive_requested")
+    if not isinstance(asked, bool) or asked == overdrive_on() or state.get("overdrive_boot") != boot_id():
+        return None
+    return asked
 
 
 def default_curve(card: Card) -> list[tuple[int, int]]:
@@ -577,6 +604,11 @@ def to_lact(card: Card, tuning: dict, current: dict | None = None) -> dict:
         pmfw["zero_rpm"] = bool(tuning["zero_rpm"])
     if pmfw:
         cfg["pmfw_options"] = pmfw
+    if card.integrated:   # LACT ends in 'auto' without this, where amdgpu refuses a clock limit
+        if tuning.get("max_core_clock") is not None:
+            cfg["performance_level"] = "manual"
+        elif cfg.get("performance_level") == "manual":
+            cfg.pop("performance_level")
     if tuning.get("clock_offset") is not None:
         cfg["gpu_clock_offsets"] = {NVIDIA_PSTATE: int(tuning["clock_offset"])}   # P0; RDNA 4 has one offset
     if tuning.get("mem_clock_offset") is not None:
@@ -854,8 +886,8 @@ def notice_file() -> Path:
 
 
 def read_state() -> dict:
-    """{'cards': {slot: values}, 'overdrive_requested': bool}: written by bugos-gpu-root (0644), read by Settings
-    and Help without a password."""
+    """{'cards': {slot: values}, 'overdrive_requested': bool, 'overdrive_boot': the start (boot_id) that was asked in}:
+    written by bugos-gpu-root (0644), read by Settings and Help without a password."""
     try:
         data = json.loads(state_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -897,7 +929,7 @@ def report_lines() -> list[str]:
         lines.append(f"  {slot}: {json.dumps(values, sort_keys=True)}")
     lines.append("  overdrive: " + ("not applicable (amdgpu not loaded)" if mask is None else
                                     f"{'on' if mask & OVERDRIVE_BIT else 'off'} (ppfeaturemask {mask:#x})")
-                 + (", requested at next start" if state.get("overdrive_requested") and not overdrive_on() else ""))
+                 + {True: ", on at the next start", False: ", off at the next start"}.get(overdrive_asked(state), ""))
     for slot, info in sorted(nvml_cache().items()):
         lines.append("  nvml " + describe_nvml(slot, info))
     value = taint()

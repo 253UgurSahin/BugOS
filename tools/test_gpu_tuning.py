@@ -28,6 +28,7 @@ import os
 import shutil
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -132,6 +133,21 @@ SCLK_OFFSET:    -500Mhz      1000Mhz
 MCLK:      97Mhz       2800Mhz
 VDDGFX_OFFSET:    -200mv         0mv
 """
+# Graphics inside the processor: amdgpu always gives these their clock table, also without overdrive
+# (amdgpu_dpm_is_overdrive_supported: od_enabled || is_apu). Ryzen 7040 (smu_v13_0_4) and 4000/5000 (renoir_ppt.c: no
+# colon after the names).
+OD_PHOENIX = """OD_SCLK:
+0:        800Mhz
+1:       2700Mhz
+OD_RANGE:
+SCLK:     800Mhz       2700Mhz
+"""
+OD_RENOIR = """OD_SCLK
+0:       200Mhz
+1:      2000Mhz
+OD_RANGE
+SCLK:        200Mhz       2000Mhz
+"""
 FAN_CURVE = """OD_FAN_CURVE:
 0: 0C 0%
 1: 0C 0%
@@ -192,7 +208,8 @@ check(wrong == [] and lact_percent(round(53 / 100, 2)) == 52,
 
 def fake_card(root: Path, i: int, vendor: str, device: str, driver: str, *, gc=None, od: str = "",
               fan_curve: str = "", zero_rpm: str = "", zero_rpm_stop: str = "", power=(213, 334, 304, 304), pwm: bool = False,
-              vram_gb: int = 16) -> str:
+              vram_gb: int = 16, metrics: int = 0) -> str:
+    """metrics: the format of gpu_metrics (1: a graphics card, 2 and 3: graphics inside a processor), 0: no such file."""
     slot = f"0000:0{i + 3}:00.0"
     dev = root / "devices" / "pci0000:00" / slot
     dev.mkdir(parents=True)
@@ -210,6 +227,8 @@ def fake_card(root: Path, i: int, vendor: str, device: str, driver: str, *, gc=N
             (g / part).write_text(f"{value}\n")
     if od:
         (dev / "pp_od_clk_voltage").write_text(od)
+    if metrics:
+        (dev / "gpu_metrics").write_bytes(struct.pack("<HBB", 120, metrics, 3) + bytes(116))
     if fan_curve or zero_rpm:
         (dev / "gpu_od" / "fan_ctrl").mkdir(parents=True)
         if fan_curve:
@@ -249,7 +268,7 @@ SLOT = fake_card(plain, 0, AMD, "0x7550", "amdgpu", gc=(12, 0, 1))
 tuned_sys = fake_sys("rdna4-od", "0xfff7ffff")
 fake_card(tuned_sys, 0, AMD, "0x7550", "amdgpu", gc=(12, 0, 1), od=OD_RDNA4, fan_curve=FAN_CURVE, zero_rpm=ZERO_RPM,
           zero_rpm_stop=ZERO_RPM_STOP)
-rdna2 = fake_sys("rdna2")
+rdna2 = fake_sys("rdna2", "0xfff7ffff")   # a graphics card only has a clock table with overdrive on
 fake_card(rdna2, 0, AMD, "0x73bf", "amdgpu", gc=(10, 3, 0), od=OD_RDNA2, pwm=True)
 intel = fake_sys("intel")
 fake_card(intel, 0, INTEL, "0x56a0", "i915", power=None)
@@ -285,6 +304,21 @@ check(c2.fan == "pwm" and "max_core_clock" in gpu.ranges(c2) and "clock_offset" 
       and "voltage_offset" not in gpu.ranges(c2), "RDNA 2: software fan curve (pwm1), max GPU clock (OD_SCLK)")
 ci = cards_on(intel)[0]
 check(not ci.supported and not ci.tunable and ci.power is None, "Intel: not supported, nothing read")
+inside = {}   # graphics inside the processor, with overdrive off and on in the kernel
+for name, device, gc, od, metrics in (("phoenix", "0x15bf", (11, 0, 1), OD_PHOENIX, 3),
+                                      ("renoir", "0x1638", (9, 3, 0), OD_RENOIR, 2),
+                                      ("phoenix-no-metrics", "0x15bf", (11, 0, 1), OD_PHOENIX, 0)):
+    for mask, state_ in (("0xfff7bfff", "off"), ("0xfff7ffff", "on")):
+        inside[name, state_] = fake_sys(f"{name}-{state_}", mask)
+        fake_card(inside[name, state_], 0, AMD, device, "amdgpu", gc=gc, od=od, power=None, vram_gb=1, metrics=metrics)
+dedicated = fake_sys("dedicated-metrics", "0xfff7ffff")
+fake_card(dedicated, 0, AMD, "0x7550", "amdgpu", gc=(12, 0, 1), od=OD_RDNA4, metrics=1)
+found = {key: cards_on(root)[0].integrated for key, root in inside.items()}
+check([v for k, v in found.items() if k != ("phoenix-no-metrics", "on")] == [True] * 5
+      and not any(cards_on(root)[0].integrated for root in (dedicated, plain, tuned_sys, rdna2)),
+      f"graphics inside the processor: known from its metrics, or from a clock table while overdrive is off ({found})")
+check(not cards_on(inside["phoenix", "off"])[0].needs_overdrive and cards_on(plain)[0].needs_overdrive,
+      "...and Advanced tuning would add nothing there")
 check(gpu.default_slot([ci, c]) == c.slot, "the page opens on the AMD card")
 
 # ============================================================================================ validation ===
@@ -314,6 +348,13 @@ check(lact == {"performance_level": "auto", "fan_control_enabled": True, "power_
       f"LACT config: curve as ratios on the junction sensor, offsets, fields BugOS does not manage kept ({lact})")
 check(gpu.to_lact(c, {}, {"power_cap": 300.0, "gpu_clock_offsets": {"0": -50}}) == {"fan_control_enabled": False},
       "LACT config for the defaults: nothing set (LACT puts the driver defaults back)")
+apu = cards_on(inside["phoenix", "off"])[0]
+check(gpu.to_lact(apu, {"max_core_clock": 2000}, {"performance_level": "auto"})
+      == {"performance_level": "manual", "fan_control_enabled": False, "max_core_clock": 2000}
+      and gpu.to_lact(apu, {}, {"performance_level": "manual", "max_core_clock": 2000}) == {"fan_control_enabled": False}
+      and gpu.to_lact(c, {}, {"performance_level": "manual"})["performance_level"] == "manual",
+      "LACT config, graphics inside the processor: a clock limit goes with 'manual' (amdgpu refuses it in 'auto'), and "
+      "'manual' goes with it again")
 line = gpu.describe(c, gpu.clean(good))
 check(line.startswith("power_cap 280W (range 213-334, default 304), fan curve [(40,30),(55,40),(65,55),(75,75),"
                       "(85,100)] on junction") and "sclk_offset -100MHz" in line and "voltage_offset -50mV" in line,
@@ -1516,7 +1557,100 @@ with Real():
     controls["voltage_offset"](51)
     check(page.current_values() == {"power_cap": 250, "max_memory_clock": 2600, "clock_offset": -100},
           f"page: a value back at the driver's own is no longer sent ({page.current_values()})")
-    for key in ("BUGOS_PROC",):
+
+    # B360: Advanced tuning says what the kernel's own switch says, waits for a restart only until that restart, and is
+    # not there where it unlocks nothing.
+    od_proc = TMP / "od-proc"
+    (od_proc / "sys" / "kernel" / "random").mkdir(parents=True)
+    os.environ["BUGOS_PROC"] = str(od_proc)
+    os.environ["BUGOS_SETTINGS_LOG"] = str(TMP / "settings-log")
+    (TMP / "kargs").write_text("root=UUID=x quiet\n")
+    TURN_ON = "Unlocks the fan curve, clock and voltage. Restart required. [Turn on…]"
+
+    def restart(n: int) -> None:
+        (od_proc / "sys" / "kernel" / "random" / "boot_id").write_text(f"start-{n}\n")
+
+    def advanced_tuning() -> str:
+        """The Advanced tuning row: its text and its button, '' when it is not there."""
+        for row, button in ((page.unlock_row, page.unlock_button), (page.lock_row, page.lock_button)):
+            if row.isVisibleTo(page):
+                return row.uitleg.text() + (f" [{button.text()}]" if button.isVisibleTo(page) else "")
+        return ""
+
+    def seen_rows() -> list[str]:
+        names = ("power_row", "fan_row", "zero_rpm_row", "advanced_row", "clock_row", "voltage_row", "mclk_row",
+                 "unlock_row", "lock_row")
+        return [n.removesuffix("_row") for n in names if getattr(page, n).isVisibleTo(page)]
+
+    restart(1)
+    page.advanced_open = True
+    open_card(inside["phoenix", "off"], TMP / "od-phoenix")
+    log_text = (TMP / "settings-log").read_text() if (TMP / "settings-log").exists() else ""
+    check(seen_rows() == ["advanced", "clock"] and page.clock_row.titel.text() == "Max GPU clock"
+          and "Graphics card > Advanced tuning (0000:03:00.0) hidden: graphics inside the processor" in log_text,
+          f"page (Ryzen 7040): its clock, and no Advanced tuning, which unlocks nothing there; why is in the journal "
+          f"({seen_rows()} {advanced_tuning()!r} {log_text!r})")
+    page.toggle_advanced()
+    check(page.advanced_row.uitleg.text() == "Max GPU clock",
+          f"page (Ryzen 7040): Advanced names the one thing behind it ({page.advanced_row.uitleg.text()!r})")
+    page.toggle_advanced()
+    open_card(inside["renoir", "off"], TMP / "od-renoir")
+    check(not page.tuning_title.isVisibleTo(page) and not page.tuning_card.isVisibleTo(page)
+          and not page.buttons.isVisibleTo(page) and seen_rows() == [],
+          f"page (Ryzen 5000): nothing to tune, so no Performance tuning at all ({seen_rows()} {advanced_tuning()!r})")
+
+    # A graphics card: off, asked for, on, asked off. After a restart the kernel says how it is, not what was asked.
+    said, od_state = [], TMP / "od-card"
+    open_card(plain, od_state)
+    said.append(advanced_tuning())
+    run_helper(od_state, "unlock", sysroot=plain, BUGOS_PROC=str(od_proc))
+    open_card(plain, od_state)
+    said.append(advanced_tuning())
+    restart(2)
+    open_card(plain, od_state)        # it did not come on: another version of the system was started
+    said.append(advanced_tuning())
+    open_card(rdna4, od_state)        # it did
+    said.append(advanced_tuning())
+    check(said == [TURN_ON, "Turns on after a restart. [Turn off…]", TURN_ON, "On. [Turn off…]"],
+          f"page: Turn on… waits for one restart, and then the kernel says whether it is on ({said})")
+    said = []
+    run_helper(od_state, "lock", sysroot=rdna4, BUGOS_PROC=str(od_proc))
+    open_card(rdna4, od_state)
+    said.append(advanced_tuning())
+    restart(3)
+    open_card(rdna4, od_state)        # still on
+    said.append(advanced_tuning())
+    open_card(plain, od_state)        # off
+    said.append(advanced_tuning())
+    check(said == ["Turns off after a restart.", "On. [Turn off…]", TURN_ON],
+          f"page: Turn off… waits for one restart too ({said})")
+
+    # An earlier version could turn it on for graphics inside the processor: there has to be a way back, unless another
+    # card uses it.
+    said, od_state = [], TMP / "od-earlier"
+    od_state.mkdir()
+    (od_state / "state.json").write_text(json.dumps({"cards": {}, "overdrive_requested": True}))
+    open_card(inside["renoir", "on"], od_state)
+    said.append(advanced_tuning())
+    run_helper(od_state, "lock", sysroot=inside["renoir", "on"], BUGOS_PROC=str(od_proc))
+    open_card(inside["renoir", "on"], od_state)
+    said.append(advanced_tuning())
+    restart(4)
+    open_card(inside["renoir", "off"], od_state)
+    said.append(advanced_tuning())
+    check(said == ["On. [Turn off…]", "Turns off after a restart.", ""] and not page.tuning_card.isVisibleTo(page),
+          f"page (Ryzen 5000, turned on by an earlier version): Turn off… is there until it is off ({said})")
+    both = fake_sys("processor-and-card", "0xfff7ffff")
+    fake_card(both, 0, AMD, "0x7550", "amdgpu", gc=(12, 0, 1), od=OD_RDNA4, metrics=1)
+    fake_card(both, 1, AMD, "0x15bf", "amdgpu", gc=(11, 0, 1), od=OD_PHOENIX, power=None, vram_gb=1, metrics=3)
+    (od_state / "state.json").write_text(json.dumps({"cards": {}, "overdrive_requested": True}))
+    open_card(both, od_state)
+    said = [advanced_tuning()]
+    page.show_card("0000:04:00.0")
+    said.append(advanced_tuning())
+    check(said == ["On. [Turn off…]", ""] and seen_rows() == ["advanced", "clock"],
+          f"page (a Radeon card and a Ryzen with graphics): Advanced tuning is with the card that needs it ({said})")
+    for key in ("BUGOS_PROC", "BUGOS_SETTINGS_LOG"):
         os.environ.pop(key, None)
 sg.KeepDialog = real_keep
 sg.vraag_ja = real_vraag
