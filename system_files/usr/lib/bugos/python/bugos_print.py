@@ -4,7 +4,7 @@ Who uses it:
   - bugos-portal (org.freedesktop.impl.portal.Print): Flatpak apps and GTK apps (Firefox, GIMP, LibreOffice as a
     Flatpak) ask the portal to print. PreparePrint shows our window (bugos-print) and gives the app the settings it
     renders with; Print then gets the finished document (a PDF) and we send it to the printer with lp, or save it.
-  - BugOS's own apps (PDF reader, Text editor) show the same window in their own process.
+  - BugOS's own apps (PDF reader, Text editor, Photos) show the same window in their own process.
 
 The window and the portal talk in one line of JSON:
 

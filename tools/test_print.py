@@ -266,8 +266,11 @@ klopt(bpd.print_document(None, {}, draw, FakeDialog)[0] == "cancelled", "Cancel:
 (HOME / ".config/bugos/print-kde").touch()
 klopt(bpd.print_document(None, {}, draw, FakeDialog)[0] == "kde", "~/.config/bugos/print-kde: the app shows Qt's own")
 (HOME / ".config/bugos/print-kde").unlink()
-src = (ROOT / "system_files/usr/bin/bugos-pdf").read_text() + (ROOT / "system_files/usr/bin/bugos-teksteditor").read_text()
-klopt(src.count("bugos_print_dialog.print_document(") == 2, "the PDF reader and the Text editor both use it")
+_apps = [p.name for p in sorted((ROOT / "system_files/usr/bin").iterdir())
+         if p.is_file() and "QPrinter" in p.read_text(encoding="utf-8", errors="ignore")]
+klopt(_apps == ["bugos-fotos", "bugos-pdf", "bugos-teksteditor"]
+      and all((ROOT / "system_files/usr/bin" / a).read_text().count("bugos_print_dialog.print_document(") == 1 for a in _apps),
+      f"every own app that prints uses it: {_apps}")
 
 print("== 3. bugos-print (one line of JSON in, one out)")
 fake_choice = TMP / "fake_print.py"

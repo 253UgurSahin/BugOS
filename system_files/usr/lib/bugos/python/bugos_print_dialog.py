@@ -1,6 +1,6 @@
 """The BugOS Print window (Qt): printer, copies, pages, paper, orientation, colour, two-sided, or save as PDF.
 
-Used by bugos-print (for the portal: Flatpak and GTK apps) and by BugOS's own apps (PDF reader, Text editor).
+Used by bugos-print (for the portal: Flatpak and GTK apps) and by BugOS's own apps (PDF reader, Text editor, Photos).
 The rules are in bugos_print.py; the printers and what they can do come from bugos_config (lpstat, lpoptions).
 
     d = PrintDialog(request, parent)        # request: see bugos_print (title, page_count, current, ...)

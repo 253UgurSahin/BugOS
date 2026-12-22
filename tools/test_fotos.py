@@ -564,6 +564,55 @@ w.start_crop()
 klopt(w.pad2 is None and w.beeld.crop is not None, "cropping stops comparing first")
 w.cancel_crop()
 
+# Printing goes through the BugOS Print window, like the PDF reader and the Text editor (B059: it was Qt's own).
+import bugos_print as bp  # noqa: E402
+import bugos_print_dialog as bpd  # noqa: E402
+from PySide6 import QtPrintSupport  # noqa: E402
+from PySide6.QtPdf import QPdfDocument  # noqa: E402
+
+
+class _PrintWindow:
+    requests: list = []
+    answer = None
+
+    def __init__(self, request, parent=None):
+        _PrintWindow.requests.append(request)
+
+    def exec(self) -> bool:
+        return _PrintWindow.answer is not None
+
+    def choice(self):
+        return _PrintWindow.answer
+
+
+class _QtWindow(QtPrintSupport.QPrintDialog):
+    shown = 0
+
+    def exec(self):
+        _QtWindow.shown += 1
+        return 0
+
+
+bpd.PrintDialog, QtPrintSupport.QPrintDialog = _PrintWindow, _QtWindow
+_PrintWindow.answer = bp.Choice(result="pdf", pdf_path=str(TMP / "photo.pdf"), orientation="landscape")
+w.open_pad(str(KNIP / "a.jpg"))
+w.afdrukken()
+_doc = QPdfDocument()
+_doc.load(str(TMP / "photo.pdf"))
+_blad = _doc.render(0, _doc.pagePointSize(0).toSize()) if _doc.pageCount() else QImage(8, 8, QImage.Format.Format_RGB32)
+_rood = _blad.pixelColor(_blad.width() // 5, _blad.height() // 6)                 # the photo: red at the top left,
+_blauw = _blad.pixelColor(_blad.width() * 4 // 5, _blad.height() * 5 // 6)        # blue at the bottom right
+klopt(_QtWindow.shown == 0 and _PrintWindow.requests
+      == [{"title": "a.jpg", "page_count": 1, "orientation": "landscape"}] and _doc.pageCount() == 1
+      and _blad.width() > _blad.height()
+      and _rood.red() > 200 and _rood.green() < 60 and _blauw.blue() > 200 and _blauw.red() < 60,
+      f"print: the BugOS Print window, lying down for a wide photo, and the photo fills the paper "
+      f"({_PrintWindow.requests}, {_rood.name()} {_blauw.name()})")
+klopt("photo.pdf" in w.banner.tekst.text(), f"print: says that it was saved, and as what ({w.banner.tekst.text()})")
+_PrintWindow.answer = None
+w.afdrukken()
+klopt(_QtWindow.shown == 0 and len(_PrintWindow.requests) == 2, "print: Cancel does nothing")
+
 # De strook uit.
 w.zet("strook", False)
 klopt(not w.strook.isVisible() and ft.lees_instellingen()["strook"] is False, "de strook uit: weg en onthouden")

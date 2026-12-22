@@ -26,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_fotos as fo  # noqa: E402
+import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, TitleLabel, label, lijn_icoon, maak_app,  # noqa: E402
                       ronde_knop, start, t, uitvoeren, vraag_ja)
@@ -1598,29 +1599,45 @@ class Fotos(QWidget):
         self.melding(t("Gekopieerd. Plak hem waar je wilt (Ctrl+V).", "Copied. Paste it anywhere (Ctrl+V)."), "goed")
 
     def afdrukken(self) -> None:
+        """The BugOS Print window; Qt's own only when you asked for KDE's (~/.config/bugos/print-kde)."""
         if self.beeld.pix is None:
             return
-        try:
-            from PySide6.QtPrintSupport import QPrintDialog, QPrinter
-        except ImportError:
-            self.melding(t("Afdrukken lukt niet: het onderdeel ervoor ontbreekt.", "Printing does not work: the part for "
-                           "it is missing."), "fout")
-            return
+        img = self.beeld_img if self.beeld_img is not None else self.beeld.pix.toImage()
+        request = {"title": self.pad.name if self.pad else "", "page_count": 1,
+                   "orientation": "landscape" if img.width() > img.height() else "portrait"}
+        what, detail = bugos_print_dialog.print_document(self, request, lambda printer, _pages: self.druk_af(img, printer))
+        if what == "printed":
+            self.melding(t("Naar de printer gestuurd.", "Sent to the printer."), "goed")
+        elif what == "saved":
+            self.melding(t("Opgeslagen als {name}", "Saved as {name}").format(name=Path(detail).name), "goed")
+        elif what == "failed":
+            self.melding(detail, "fout")
+        elif what == "kde":
+            self.afdrukken_qt(img)
+
+    def afdrukken_qt(self, img: QImage) -> None:
+        """Qt's own print window (KDE's look), for who wants it back."""
+        from PySide6.QtPrintSupport import QPrintDialog, QPrinter
         printer = QPrinter(QPrinter.PrinterMode.HighResolution)
         printer.setDocName(self.pad.name if self.pad else "")
         d = QPrintDialog(printer, self)
         d.setWindowTitle(t("Afdrukken", "Print"))
-        if d.exec() != QPrintDialog.DialogCode.Accepted:
-            return
-        img = self.beeld_img if self.beeld_img is not None else self.beeld.pix.toImage()
-        p = QPainter(printer)
+        if d.exec() == QPrintDialog.DialogCode.Accepted:
+            self.druk_af(img, printer)
+
+    @staticmethod
+    def druk_af(img: QImage, printer) -> bool:
+        """The whole photo on one page, as large as fits, in the middle."""
+        p = QPainter()
+        if not p.begin(printer):
+            return False
         vak = p.viewport()
         maat = img.size().scaled(vak.size(), Qt.AspectRatioMode.KeepAspectRatio)
         p.setViewport(vak.x() + (vak.width() - maat.width()) // 2, vak.y() + (vak.height() - maat.height()) // 2,
                       maat.width(), maat.height())
         p.setWindow(img.rect())
         p.drawImage(0, 0, img)
-        p.end()
+        return p.end()
 
     def als_achtergrond(self) -> None:
         if self.pad is None:
