@@ -40,9 +40,13 @@ void KdeGlobaal::lees()
     if (!goed || factor < 0)
         factor = 1.0;
     factor = qMin(factor, 4.0);
-    if (enkel == m_enkeleKlik && qFuzzyCompare(factor + 1, m_animatieFactor + 1))
+    // "Inter,12,-1,5,400,...": the family, then the size in points (-1 when it is in pixels).
+    const double points = qMax(0.0, KdeBestand::waarde(lagen, QStringLiteral("General"), QStringLiteral("font"))
+                                        .section(QLatin1Char(','), 1, 1).trimmed().toDouble());
+    if (enkel == m_enkeleKlik && qFuzzyCompare(factor + 1, m_animatieFactor + 1) && qFuzzyCompare(points + 1, m_fontPoints + 1))
         return;
     m_enkeleKlik = enkel;
     m_animatieFactor = factor;
+    m_fontPoints = points;
     Q_EMIT veranderd();
 }

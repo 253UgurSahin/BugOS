@@ -16,12 +16,13 @@ LaagVenster {
     property var o
     property real onderRand: 56          // de ruimte die de taakbalk onderaan inneemt (plus wat lucht)
     property real bovenRand: 0           // the same for a taskbar at the top of the screen
+    property real schaal: 1              // the letter size (Shell.qml)
     property var platteRegels: []
     property var terug: null
     property int gekozen: -1
     signal dicht()
 
-    width: 280
+    width: Math.round(280 * schaal)
     height: Math.min(kolom.implicitHeight + 12, (screen ? screen.height : 800) - onderRand - bovenRand - 16)
 
     function plat(regels, diepte, uit) {
@@ -121,7 +122,7 @@ LaagVenster {
                         required property var modelData
                         required property int index
                         width: kolom.width
-                        height: modelData.scheiding ? 9 : 34
+                        height: modelData.scheiding ? 9 : Math.round(34 * menu.schaal)
                         Accessible.role: modelData.scheiding ? Accessible.Separator : Accessible.MenuItem
                         Accessible.name: modelData.tekst || ""
 
@@ -158,7 +159,7 @@ LaagVenster {
                             textFormat: Text.PlainText
                             color: regel.modelData.kopje ? menu.o.tekst2 : menu.o.tekst
                             opacity: regel.modelData.aan === false ? 0.45 : 1
-                            font.pixelSize: 14
+                            font.pixelSize: Math.round(14 * menu.schaal)
                             font.bold: regel.modelData.kopje === true
                         }
                         Text {
@@ -168,7 +169,7 @@ LaagVenster {
                             anchors.verticalCenter: parent.verticalCenter
                             text: regel.modelData.vink === "radio" ? "●" : "✓"
                             color: menu.o.accent
-                            font.pixelSize: 14
+                            font.pixelSize: Math.round(14 * menu.schaal)
                         }
                         MouseArea {
                             id: muis

@@ -1610,6 +1610,13 @@ check(widths["files"] == _plain and _plain < widths["Steam"] <= _most and widths
       and sorted(name_texts) == ["Friends List", "Google Chrome", "Steam"],
       f"With name: an open window's button shows its title (at most {_most} px); a pinned app that is not open stays an "
       f"icon ({widths}, {name_texts})")
+name_text = next(t for b in buttons() for t in b.childItems() if t.objectName() == "taskName" and t.property("text") == "Steam")
+_letters = [name_text.property("font").pixelSize()]
+for _scale in (1.5, 1):
+    task_list.setProperty("textScale", _scale)
+    wait(50)
+    _letters.append(name_text.property("font").pixelSize())
+check(_letters == [12, 18, 12], f"With name: the names grow with Big letters (B206) ({_letters})")
 model.calls.clear()
 click_app("Friends List")
 check(model.calls == ["activate:Friends List"] and model.front() == "Friends List",

@@ -213,7 +213,7 @@ LaagVenster {
                     objectName: "overlayClock"
                     text: Qt.formatTime(overlay.now, Qt.locale().timeFormat(Locale.ShortFormat))
                     color: overlay.o.tekst
-                    font.pixelSize: 22
+                    font.pixelSize: Math.round(22 * overlay.r.schaal)
                     font.weight: Font.DemiBold
                 }
                 Item { Layout.fillWidth: true }
@@ -226,7 +226,7 @@ LaagVenster {
                           .filter(x => x !== "").join("  ·  ")
                     visible: text !== ""
                     color: overlay.o.tekst2
-                    font.pixelSize: 13
+                    font.pixelSize: Math.round(13 * overlay.r.schaal)
                 }
             }
 
@@ -239,7 +239,7 @@ LaagVenster {
                     readonly property bool chosen: index === overlay.gekozen
                     objectName: "overlayRow-" + modelData.key
                     Layout.fillWidth: true
-                    implicitHeight: modelData.kind === "slider" ? 62 : 48
+                    implicitHeight: Math.round((modelData.kind === "slider" ? 62 : 48) * overlay.r.schaal)
                     radius: overlay.o.rKnop
                     color: chosen ? overlay.o.accentZacht : "transparent"
                     border.color: chosen ? overlay.o.accent : "transparent"
@@ -273,21 +273,21 @@ LaagVenster {
                                 Layout.fillWidth: true
                                 text: rij.modelData.title
                                 color: rij.modelData.key === "close" ? overlay.o.fout : overlay.o.tekst
-                                font.pixelSize: 15
+                                font.pixelSize: Math.round(15 * overlay.r.schaal)
                                 elide: Text.ElideRight
                             }
                             Text {
                                 visible: rij.modelData.kind === "slider"
                                 text: visible ? rij.modelData.value + "%" : ""
                                 color: overlay.o.tekst2
-                                font.pixelSize: 13
+                                font.pixelSize: Math.round(13 * overlay.r.schaal)
                             }
                             Text {
                                 visible: !!rij.modelData.detail
-                                Layout.maximumWidth: 120
+                                Layout.maximumWidth: Math.round(120 * overlay.r.schaal)
                                 text: rij.modelData.detail || ""
                                 color: overlay.o.tekst3
-                                font.pixelSize: 12
+                                font.pixelSize: Math.round(12 * overlay.r.schaal)
                                 elide: Text.ElideRight
                             }
                             // A switch (Game mode).
@@ -333,7 +333,7 @@ LaagVenster {
                 Layout.topMargin: 6
                 text: overlay.tr("A  Kiezen     B  Terug", "A  Select     B  Back")
                 color: overlay.o.tekst3
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * overlay.r.schaal)
                 horizontalAlignment: Text.AlignRight
             }
         }

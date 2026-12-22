@@ -136,8 +136,12 @@ KWin.SceneEffect {
         focus: true
 
         readonly property var screen: KWin.SceneView.screen
+        // The letter size (Settings > Accessibility > Big letters); a new view reads it again.
+        readonly property real textScale: Qt.application.font.pointSize > 0
+            ? Math.min(1.5, Math.max(1, Qt.application.font.pointSize / 10)) : 1
         readonly property int gap: 28
-        readonly property int labelHeight: 38
+        readonly property int pillHeight: Math.round(28 * textScale)     // the title under a preview
+        readonly property int labelHeight: pillHeight + 10
         property int selected: -1
         property var places: []
         opacity: 0
@@ -268,7 +272,7 @@ KWin.SceneEffect {
                 focus: true
                 color: "#FFFFFF"
                 selectionColor: effect.accent
-                font.pixelSize: 15
+                font.pixelSize: Math.round(15 * view.textScale)
                 clip: true
                 onTextChanged: {
                     if (text.length > 0) {
@@ -406,9 +410,9 @@ KWin.SceneEffect {
                     Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: card.place.h + 10
-                        height: 28
+                        height: view.pillHeight
                         width: Math.min(card.width, titleRow.implicitWidth + 20)
-                        radius: 14
+                        radius: height / 2
                         color: card.current ? effect.accent : Qt.rgba(0, 0, 0, 0.45)
 
                         Row {
@@ -428,7 +432,7 @@ KWin.SceneEffect {
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 color: "#FFFFFF"
-                                font.pixelSize: 13
+                                font.pixelSize: Math.round(13 * view.textScale)
                                 font.weight: Font.DemiBold
                             }
                         }
@@ -473,7 +477,7 @@ KWin.SceneEffect {
                 text: search.text.length > 0 ? effect.tr("Geen venster gevonden", "No window found")
                                              : effect.tr("Geen open vensters", "No open windows")
                 color: "#FFFFFF"
-                font.pixelSize: 18
+                font.pixelSize: Math.round(18 * view.textScale)
             }
         }
     }

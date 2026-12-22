@@ -54,8 +54,11 @@ Houder {
         return ["aquatic", "desert", "dusk", "night-sky"].indexOf(naam) >= 0 ? naam : ""
     }
     readonly property SM.Design o: SM.Design { donker: root.donker; zwart: root.zwart; contrast: root.contrast }
-    readonly property real schaal: Qt.application.font.pointSize > 0
-        ? Math.min(1.5, Math.max(1, Qt.application.font.pointSize / 10)) : 1
+    // The letter size: every text of the shell is this many times its size in the design (Settings > Accessibility > Big
+    // letters). From kdeglobals, because Qt.application.font stays as it was when the shell started.
+    readonly property real letterPoints: (typeof kdeGlobaal !== "undefined" && kdeGlobaal.fontPoints)
+                                         || Qt.application.font.pointSize
+    readonly property real schaal: letterPoints > 0 ? Math.min(1.5, Math.max(1, letterPoints / 10)) : 1
     // The taskbar: small (48), normal (56, the design of December 2026) or large (64); the buttons on the left or in the
     // middle.
     // Instellingen > Uiterlijk > Taakbalk bewaart dat in ~/.config/bugos/taakbalkstijl (JSON), with every other choice
@@ -913,6 +916,7 @@ Houder {
     property MenuVenster losMenu: MenuVenster {
         objectName: "losMenu"
         o: root.o
+        schaal: root.schaal
         onderRand: root.paneelBoven ? 0 : root.paneelRuimte + 8
         bovenRand: root.paneelBoven ? root.paneelRuimte + 8 : 0
         onDicht: if (root.open === "menu") root.open = ""
@@ -1017,7 +1021,7 @@ Houder {
         vanLinks: root.trayMenuLinks(width)
         marge: root.menuMarge
         screen: root.menuScherm
-        width: 380
+        width: Math.round(380 * root.schaal)
         height: kalender.implicitHeight + 32
         visible: root.open === "kalender"
         onVisibleChanged: {
@@ -1056,28 +1060,28 @@ Houder {
                         Layout.fillWidth: true
                         text: Qt.locale().standaloneMonthName(kalender.maand) + " " + kalender.jaar
                         color: root.o.tekst
-                        font.pixelSize: 16
+                        font.pixelSize: Math.round(16 * root.schaal)
                         font.bold: true
                     }
                     PaneelKnop {
                         id: previousMonth
                         Keys.onBacktabPressed: event => root.tabTo(allesWissen.visible ? allesWissen : nietStoren, event)
-                        naam: root.tr("Vorige maand", "Previous month"); o: root.o; maat: 30
+                        naam: root.tr("Vorige maand", "Previous month"); o: root.o; maat: Math.round(30 * root.schaal)
                         onGeklikt: { if (kalender.maand === 0) { kalender.maand = 11; kalender.jaar-- } else kalender.maand-- }
-                        Text { anchors.centerIn: parent; text: "‹"; color: root.o.tekst; font.pixelSize: 18 }
+                        Text { anchors.centerIn: parent; text: "‹"; color: root.o.tekst; font.pixelSize: Math.round(18 * root.schaal) }
                     }
                     PaneelKnop {
                         id: nextMonth
                         Keys.onTabPressed: event => root.tabTo(nietStoren, event)
-                        naam: root.tr("Volgende maand", "Next month"); o: root.o; maat: 30
+                        naam: root.tr("Volgende maand", "Next month"); o: root.o; maat: Math.round(30 * root.schaal)
                         onGeklikt: { if (kalender.maand === 11) { kalender.maand = 0; kalender.jaar++ } else kalender.maand++ }
-                        Text { anchors.centerIn: parent; text: "›"; color: root.o.tekst; font.pixelSize: 18 }
+                        Text { anchors.centerIn: parent; text: "›"; color: root.o.tekst; font.pixelSize: Math.round(18 * root.schaal) }
                     }
                 }
                 DayOfWeekRow {
                     Layout.fillWidth: true
                     locale: Qt.locale()
-                    delegate: Text { required property string shortName; text: shortName; color: root.o.tekst2; horizontalAlignment: Text.AlignHCenter; font.pixelSize: 12 }
+                    delegate: Text { required property string shortName; text: shortName; color: root.o.tekst2; horizontalAlignment: Text.AlignHCenter; font.pixelSize: Math.round(12 * root.schaal) }
                 }
                 MonthGrid {
                     Layout.fillWidth: true
@@ -1097,7 +1101,7 @@ Houder {
                             anchors.centerIn: parent
                             text: parent.model.day
                             color: parent.isToday ? "white" : (parent.model.month === kalender.maand ? root.o.tekst : root.o.tekst3)
-                            font.pixelSize: 13
+                            font.pixelSize: Math.round(13 * root.schaal)
                         }
                     }
                 }
@@ -1185,13 +1189,14 @@ Houder {
                         Layout.fillWidth: true
                         text: root.tr("Meldingen", "Notifications")
                         color: root.o.tekst
-                        font.pixelSize: 17
+                        font.pixelSize: Math.round(17 * root.schaal)
                         font.bold: true
+                        elide: Text.ElideRight
                     }
                     Text {
                         text: root.tr("Niet storen", "Do not disturb")
                         color: root.o.tekst2
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * root.schaal)
                     }
                     // A switch, like in Settings: red and to the right when on.
                     Rectangle {
@@ -1252,7 +1257,7 @@ Houder {
                         wrapMode: Text.WordWrap
                         textFormat: Text.PlainText
                         color: root.o.tekst
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * root.schaal)
                         text: (meldingen.stilDoor || "") !== ""
                               ? root.tr("Meldingen staan even stil, op vraag van %1. Ze komen hieronder wel binnen.",
                                         "Notifications are paused, as asked by %1. They still arrive below.").arg(meldingen.stilDoor)
@@ -1276,9 +1281,10 @@ Houder {
                     Text {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
                         text: root.tr("Geen meldingen. Alles is rustig.", "No notifications. All quiet.")
                         color: root.o.tekst2
-                        font.pixelSize: 14
+                        font.pixelSize: Math.round(14 * root.schaal)
                     }
                 }
                 ListView {
@@ -1306,6 +1312,7 @@ Houder {
                         toonTijd: true
                         o: root.o
                         tr: root.tr
+                        schaal: root.schaal
                         onDicht: meldingen.uitGeschiedenis(nid)
                         onActie: sleutel => meldingen.actieUitGeschiedenis(nid, sleutel)
                         onGroepDicht: root.wisMeldingen(melding.app || "")
@@ -1327,7 +1334,7 @@ Houder {
                     Layout.bottomMargin: 4
                     text: root.tr("Alles wissen", "Clear all")
                     color: wisMuis.containsMouse ? root.o.accentHover : root.o.accent
-                    font.pixelSize: 13
+                    font.pixelSize: Math.round(13 * root.schaal)
                     font.weight: Font.DemiBold
                     Accessible.role: Accessible.Button
                     Accessible.name: text
@@ -1390,14 +1397,14 @@ Houder {
                 objectName: "uitlegTekst"
                 x: 12
                 y: 8
-                width: Math.min(implicitWidth, 336)
+                width: Math.min(implicitWidth, Math.round(336 * root.schaal))
                 text: root.uitleg ? root.uitleg.tekst : ""
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 maximumLineCount: 6
                 elide: Text.ElideRight
                 color: root.o.tekst
-                font.pixelSize: 13
+                font.pixelSize: Math.round(13 * root.schaal)
             }
         }
     }
@@ -1467,7 +1474,7 @@ Houder {
         soort: "osd"
         marge: root.paneelBoven ? 48 : root.paneelRuimte + 48
         screen: root.hoofdScherm
-        width: 300
+        width: Math.round(300 * root.schaal)
         height: 56
         visible: osdKlok.running
         Timer { id: osdKlok; interval: 1800 }
@@ -1497,7 +1504,7 @@ Houder {
                     Layout.fillWidth: true
                     text: osd.tekst
                     color: root.o.tekst
-                    font.pixelSize: 15
+                    font.pixelSize: Math.round(15 * root.schaal)
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                 }
@@ -1519,8 +1526,8 @@ Houder {
                     visible: osd.waarde >= 0
                     text: osd.waarde
                     color: root.o.tekst
-                    font.pixelSize: 14
-                    Layout.preferredWidth: 30
+                    font.pixelSize: Math.round(14 * root.schaal)
+                    Layout.preferredWidth: Math.round(30 * root.schaal)
                     horizontalAlignment: Text.AlignRight
                 }
             }
@@ -1535,7 +1542,7 @@ Houder {
         soort: "melding"
         marge: 12
         screen: root.hoofdScherm
-        width: 380
+        width: Math.round(380 * root.schaal)
         height: Math.max(1, kaartjes.implicitHeight)
         // KWin closes this window when its monitor goes away. Make a new one a moment later, on a monitor that is left; the
         // cards stayed invisible, and an urgent one, which waits for you, kept every later card away as well (B195).
@@ -1564,6 +1571,7 @@ Houder {
                     melding: modelData
                     o: root.o
                     tr: root.tr
+                    schaal: root.schaal
                     onDicht: meldingen.sluit(modelData.id)
                     onActie: sleutel => meldingen.actie(modelData.id, sleutel)
                     // A new card slides in from the right and fades in (200 ms, OutCubic). The list is rebuilt

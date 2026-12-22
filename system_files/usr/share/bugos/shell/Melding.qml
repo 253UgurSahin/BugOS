@@ -18,6 +18,7 @@ Rectangle {
     property bool compact: false    // in the notification centre
     property bool groepKop: false   // compact: the first of its app, with the app's name above it
     property var tr: (nl, en) => en
+    property real schaal: 1         // the letter size (Shell.qml)
     signal dicht()
     signal actie(string sleutel)
     signal groepDicht()             // compact: the X next to the app's name
@@ -113,7 +114,7 @@ Rectangle {
                 text: [kaart.melding.app || "", kaart.toonTijd ? (kaart.melding.tijd || "") : kaart.tr("nu", "now")]
                       .filter(x => x !== "").join(" · ")
                 color: kaart.o.tekst2
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * kaart.schaal)
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
             }
@@ -152,7 +153,7 @@ Rectangle {
                     Layout.fillWidth: true
                     text: kaart.melding.kop || ""
                     color: kaart.o.tekst
-                    font.pixelSize: 14
+                    font.pixelSize: Math.round(14 * kaart.schaal)
                     font.weight: Font.DemiBold
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
@@ -162,7 +163,7 @@ Rectangle {
                     text: kaart.melding.tekst || ""
                     visible: text !== ""
                     color: kaart.o.tekst2
-                    font.pixelSize: 13
+                    font.pixelSize: Math.round(13 * kaart.schaal)
                     wrapMode: Text.Wrap
                     maximumLineCount: 5
                     elide: Text.ElideRight
@@ -184,14 +185,14 @@ Rectangle {
             id: knoppenBalk
             Layout.fillWidth: true
             visible: kaart.knoppen.length > 0
-            height: 40
+            height: Math.round(40 * kaart.schaal)
             Repeater {
                 model: kaart.knoppen
                 CardButton {
                     required property var modelData
                     required property int index
                     width: knoppenBalk.width / Math.max(1, kaart.knoppen.length)
-                    height: 40
+                    height: knoppenBalk.height
                     color: hovered ? kaart.o.vlakHover : "transparent"
                     uitleg: modelData.tekst
                     onGeklikt: kaart.actie(modelData.sleutel)
@@ -202,7 +203,7 @@ Rectangle {
                         horizontalAlignment: Text.AlignHCenter
                         text: modelData.tekst
                         color: index === 0 ? kaart.o.tekst : kaart.o.tekst2
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * kaart.schaal)
                         font.weight: index === 0 ? Font.DemiBold : Font.Normal
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
@@ -218,7 +219,7 @@ Rectangle {
         visible: kaart.compact && kaart.groepKop
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 24
+        height: Math.round(24 * kaart.schaal)
         spacing: 7
         Image {
             Layout.leftMargin: 2
@@ -231,7 +232,7 @@ Rectangle {
             Layout.fillWidth: true
             text: kaart.melding.app || kaart.tr("Overig", "Other")
             color: kaart.o.tekst2
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * kaart.schaal)
             font.weight: Font.DemiBold
             elide: Text.ElideRight
             textFormat: Text.PlainText
@@ -274,7 +275,7 @@ Rectangle {
                     Layout.fillWidth: true
                     text: kaart.melding.kop || ""
                     color: kaart.o.tekst
-                    font.pixelSize: 13
+                    font.pixelSize: Math.round(13 * kaart.schaal)
                     font.weight: Font.DemiBold
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
@@ -283,7 +284,7 @@ Rectangle {
                     text: kaart.melding.tijd || ""
                     visible: text !== ""
                     color: kaart.o.tekst2
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * kaart.schaal)
                     textFormat: Text.PlainText
                 }
                 Kruisje { onGeklikt: kaart.dicht() }
@@ -293,7 +294,7 @@ Rectangle {
                 text: kaart.melding.tekst || ""
                 visible: text !== ""
                 color: kaart.o.tekst2
-                font.pixelSize: 13
+                font.pixelSize: Math.round(13 * kaart.schaal)
                 wrapMode: Text.Wrap
                 maximumLineCount: 3
                 elide: Text.ElideRight
@@ -309,14 +310,14 @@ Rectangle {
                     CardButton {
                         required property var modelData
                         width: pilTekst.implicitWidth + 24
-                        height: 28
-                        radius: 14
+                        height: Math.round(28 * kaart.schaal)
+                        radius: height / 2
                         color: hovered ? kaart.o.vlakHover : kaart.o.vlak
                         border.width: activeFocus ? 2 : 1
                         border.color: activeFocus ? kaart.o.accent : kaart.o.rand
                         uitleg: modelData.tekst
                         onGeklikt: kaart.actie(modelData.sleutel)
-                        Text { id: pilTekst; anchors.centerIn: parent; text: modelData.tekst; color: kaart.o.tekst; font.pixelSize: 12; font.weight: Font.DemiBold; textFormat: Text.PlainText }
+                        Text { id: pilTekst; anchors.centerIn: parent; text: modelData.tekst; color: kaart.o.tekst; font.pixelSize: Math.round(12 * kaart.schaal); font.weight: Font.DemiBold; textFormat: Text.PlainText }
                     }
                 }
             }

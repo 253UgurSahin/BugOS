@@ -33,8 +33,11 @@ LaagVenster {
 
     // ------------------------------------------------------------------------------------- het raster
     readonly property int rand: 12
-    readonly property int celB: 100
-    readonly property int celH: 104
+    // An icon with two lines of name (tileW x tileH, 96 x 100 with normal letters) and the room around it.
+    readonly property int celB: Math.round(100 * r.schaal)
+    readonly property int celH: 74 + Math.round(30 * r.schaal)
+    readonly property int tileW: celB - 4
+    readonly property int tileH: celH - 4
     readonly property int kolommen: Math.max(1, Math.floor((width - 2 * rand) / celB))
     readonly property int rijen: Math.max(1, Math.floor((height - r.paneelRuimte - 2 * rand) / celH))
     // Where the first row starts: below the taskbar when it is at the top of the screen.
@@ -306,7 +309,7 @@ LaagVenster {
             if (!e.isAutoRepeat && paden.length === 1)
                 hernoem(paden[0])
         } else if (e.key === Qt.Key_Menu || (shift && e.key === Qt.Key_F10)) {
-            toonMenu(nu ? nu.x + 48 : rand, nu ? nu.y + 50 : bovenRand)
+            toonMenu(nu ? nu.x + tileW / 2 : rand, nu ? nu.y + tileH / 2 : bovenRand)
         } else if (e.text.length === 1 && e.text >= " " && e.text !== "\x7f"
                    && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
             const vind = (tekst, vanaf) => alle.slice(vanaf).concat(alle.slice(0, vanaf))
@@ -335,7 +338,7 @@ LaagVenster {
         const uit = []
         for (const n in indeling) {
             const x = rand + indeling[n][0] * celB, y = bovenRand + indeling[n][1] * celH
-            if (x < rx + rw && rx < x + 96 && y < ry + rh && ry < y + 100)
+            if (x < rx + rw && rx < x + tileW && y < ry + rh && ry < y + tileH)
                 uit.push(n)
         }
         return uit
@@ -604,7 +607,7 @@ LaagVenster {
                      && (wie === "" || inMap || neerzetten.containsDrag)
             x: cel ? bureaublad.rand + cel[0] * bureaublad.celB : 0
             y: cel ? bureaublad.bovenRand + cel[1] * bureaublad.celH : 0
-            width: 96; height: 100
+            width: bureaublad.tileW; height: bureaublad.tileH
             radius: 8
             color: inMap ? Qt.rgba(0.87, 0.18, 0.24, 0.35) : Qt.rgba(1, 1, 1, 0.14)
             border.width: 1
@@ -624,8 +627,8 @@ LaagVenster {
                 readonly property var plek: bureaublad.indeling[fileName] || [0, 0]
                 x: bureaublad.rand + plek[0] * bureaublad.celB
                 y: bureaublad.bovenRand + plek[1] * bureaublad.celH
-                width: 96
-                height: 100
+                width: bureaublad.tileW
+                height: bureaublad.tileH
                 opacity: pictogrammen.sleept !== "" && pictogram.gekozen ? 0.4 : 1
                 readonly property bool gekozen: pictogrammen.selectie.indexOf(fileName) >= 0
                 // The one the keyboard is at. It has the focus, so a screen reader says its name.
@@ -685,7 +688,7 @@ LaagVenster {
                     color: "white"
                     style: Text.Outline
                     styleColor: Qt.rgba(0, 0, 0, 0.55)
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * bureaublad.r.schaal)
                 }
                 MouseArea {
                     id: muis
@@ -722,7 +725,7 @@ LaagVenster {
                         const p = mapToItem(pictogrammen, mouse.x, mouse.y)
                         sleepBeeld.x = p.x - begin.x
                         sleepBeeld.y = p.y - begin.y
-                        pictogrammen.doelCel = bureaublad.celOp(sleepBeeld.x + 48, sleepBeeld.y + 50)
+                        pictogrammen.doelCel = bureaublad.celOp(sleepBeeld.x + pictogram.width / 2, sleepBeeld.y + pictogram.height / 2)
                     }
                     onReleased: mouse => {
                         if (!bezig)
@@ -732,9 +735,10 @@ LaagVenster {
                         pictogrammen.doelCel = null
                         if (pictogrammen.selectie.length > 1)
                             bureaublad.laatLosMeer(pictogrammen.selectie, pictogram.fileName,
-                                                   p.x - begin.x + 48, p.y - begin.y + 50)
+                                                   p.x - begin.x + pictogram.width / 2, p.y - begin.y + pictogram.height / 2)
                         else
-                            bureaublad.laatLos(pictogram.fileName, p.x - begin.x + 48, p.y - begin.y + 50)
+                            bureaublad.laatLos(pictogram.fileName, p.x - begin.x + pictogram.width / 2,
+                                               p.y - begin.y + pictogram.height / 2)
                     }
                     onCanceled: {
                         bezig = false
@@ -776,7 +780,7 @@ LaagVenster {
             id: sleepBeeld
             objectName: "bureaubladSleepbeeld"
             visible: pictogrammen.sleept !== ""
-            width: 96; height: 100
+            width: bureaublad.tileW; height: bureaublad.tileH
             z: 10
             opacity: 0.85
             property url icoon
@@ -804,23 +808,23 @@ LaagVenster {
                 color: "white"
                 style: Text.Outline
                 styleColor: Qt.rgba(0, 0, 0, 0.55)
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * bureaublad.r.schaal)
             }
             Rectangle {
                 objectName: "bureaubladSleepAantal"
                 visible: sleepBeeld.aantal > 1
                 x: sleepPlaatje.x + sleepPlaatje.width - width / 2
                 y: sleepPlaatje.y - height / 3
-                width: Math.max(20, aantalTekst.implicitWidth + 10)
-                height: 20
-                radius: 10
+                width: Math.max(height, aantalTekst.implicitWidth + 10)
+                height: Math.round(20 * bureaublad.r.schaal)
+                radius: height / 2
                 color: bureaublad.r.o ? bureaublad.r.o.accent : "#DE2F3E"
                 Text {
                     id: aantalTekst
                     anchors.centerIn: parent
                     text: sleepBeeld.aantal
                     color: "white"
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * bureaublad.r.schaal)
                     font.bold: true
                 }
             }

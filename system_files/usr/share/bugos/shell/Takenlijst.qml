@@ -56,6 +56,7 @@ Row {
     readonly property real tegelMaat: Math.round(knopMaat * 0.68)     // 34: the icon's place
     readonly property real icoonMaat: Math.round(knopMaat * 0.52)     // 26: the icon itself
     readonly property real straal: Math.round(knopMaat * 0.22)        // 11
+    property real textScale: 1                                    // the letter size (Shell.qml)
     property color zweefKleur: "#0D000000"
     property color actiefVlak: "#14000000"   // de knop van het venster dat nu voor is
     property color actiefKleur: "#DE2F3E"    // the pill under the app in front (#FF6B78 on dark)
@@ -682,7 +683,7 @@ Row {
                 elide: Text.ElideRight
                 maximumLineCount: 1
                 color: lijst.tekstKleur
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * lijst.textScale)
             }
             // The state under the icon: a pill for the app in front (or one that asks for attention), a dot for an open app,
             // nothing for a pinned app that is not open.

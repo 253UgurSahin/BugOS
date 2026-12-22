@@ -502,6 +502,7 @@ LaagVenster {
                     source: "Takenlijst.qml"
                     onLoaded: {
                         item.knopMaat = Qt.binding(() => paneel.taakHoogte)
+                        item.textScale = Qt.binding(() => paneel.r.schaal)
                         item.maxWidth = Qt.binding(() => links.takenRuimte)
                         item.launchers = Qt.binding(() => paneel.r.zichtbareLaunchers)
                         item.zweefKleur = Qt.binding(() => paneel.zweefKleur)
@@ -785,9 +786,9 @@ LaagVenster {
                             objectName: "klokTeller"
                             visible: klok.nieuw > 0
                             anchors.verticalCenter: parent.verticalCenter
-                            width: Math.max(18, teller.implicitWidth + 10); height: 18; radius: 9
+                            width: Math.max(height, teller.implicitWidth + 10); height: Math.round(18 * paneel.r.schaal); radius: height / 2
                             color: paneel.r.o.accent
-                            Text { id: teller; anchors.centerIn: parent; text: klok.nieuw > 9 ? "9+" : klok.nieuw; color: "white"; font.pixelSize: 10; font.bold: true }
+                            Text { id: teller; anchors.centerIn: parent; text: klok.nieuw > 9 ? "9+" : klok.nieuw; color: "white"; font.pixelSize: Math.round(10 * paneel.r.schaal); font.bold: true }
                         }
                         // Do not disturb: the struck-through bell, in grey.
                         Image {

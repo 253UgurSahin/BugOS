@@ -1,6 +1,6 @@
 // Test of KdeGlobaal (shell/src/kdeglobaal.cpp): the shell follows kdeglobals [KDE] SingleClick and
-// AnimationDurationFactor, also when Settings changes them while the shell runs (KConfig writes a new file and renames
-// it over the old one). A temporary XDG_CONFIG_HOME; nothing on your computer changes. No D-Bus needed.
+// AnimationDurationFactor and [General] font, also when Settings changes them while the shell runs (KConfig writes a new
+// file and renames it over the old one). A temporary XDG_CONFIG_HOME; nothing on your computer changes. No D-Bus needed.
 #include "../src/kdeglobaal.h"
 
 #include <QCoreApplication>
@@ -69,6 +69,14 @@ int main(int argc, char *argv[])
     write(file, "[KDE]\nAnimationDurationFactor=nonsense\n");
     check(waitFor([&]() { return !k.enkeleKlik() && k.animatieFactor() == 1.0; }),
           QStringLiteral("a value that is no number: normal length"));
+    // Settings > Accessibility > Big letters (B206).
+    check(k.fontPoints() == 0.0, QStringLiteral("no letter size in kdeglobals: 0"));
+    write(file, "[General]\nfont=Inter,12,-1,5,400,0,0,0,0,0,0,0,0,0,0,1\n");
+    check(waitFor([&]() { return k.fontPoints() == 12.0; }), QStringLiteral("Big letters arrives while the shell runs"));
+    write(file, "[General]\nfont=Inter,10.5,-1,5,400,0,0,0,0,0,0,0,0,0,0,1\n");
+    check(waitFor([&]() { return k.fontPoints() == 10.5; }), QStringLiteral("and another size"));
+    write(file, "[General]\nfont=Inter,-1,14,5,400\n");
+    check(waitFor([&]() { return k.fontPoints() == 0.0; }), QStringLiteral("a font without a size in points: 0"));
     const int before = changes;
     write(home.path() + QStringLiteral("/other.conf"), "x");
     QCoreApplication::processEvents(QEventLoop::AllEvents, 200);

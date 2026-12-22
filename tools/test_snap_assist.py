@@ -785,6 +785,20 @@ check(meta.get("KPackageStructure") == "KWin/Effect" and meta.get("X-Plasma-API"
       and meta["KPlugin"].get("Id") == "bugos_snapassist" and meta["KPlugin"].get("EnabledByDefault") is True,
       "metadata.json: a QML KWin effect, id bugos_snapassist, on by default")
 
+# Big letters (Settings > Accessibility): the names of the windows grow along, as on Alt+Tab (B206).
+sizes = []
+for points in (10, 15, 10):
+    font = app.font()
+    font.setPointSizeF(points)
+    app.setFont(font)
+    reset()
+    snap(files, "left")
+    showing()
+    sizes.append({i.property("font").pixelSize() for c in cards() for i in items(c) if i.metaObject().className().startswith("QQuickText")})
+check(sizes[0] == sizes[2] and len(sizes[0]) == 1 and min(sizes[1]) >= 1.4 * max(sizes[0]),
+      f"Big letters: the names of the windows grow ({sizes})")
+reset()
+
 serious = [w for w in warnings if "main.qml" in w]
 check(not serious, f"no QML warnings from Snap Assist {serious[:3]}")
 print("All good." if not failures else f"{failures} failure(s).")

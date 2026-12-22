@@ -184,7 +184,7 @@ Item {
             anchors.centerIn: parent
             text: tip.text
             color: "white"
-            font.pixelSize: 13
+            font.pixelSize: Math.round(13 * root.schaal)
             textFormat: Text.PlainText
         }
     }

@@ -678,6 +678,29 @@ for black, expected in ((False, "#0b0c10"), (True, "#000000")):
     closed()
 THEME["black"] = False
 
+
+# 7. Big letters (Settings > Accessibility): the words grow along, as on Alt+Tab (B206).
+def letters(points: float) -> dict[str, int]:
+    """{text: letter size} of what the overview shows with this letter size."""
+    font = app.font()
+    font.setPointSizeF(points)
+    app.setFont(font)
+    win = open_overview()
+    sizes = {i.property("text"): i.property("font").pixelSize() for i in items(win.contentItem())
+             if i.metaObject().className().startswith("QQuickText") and i.isVisible() and len(i.property("text")) > 1}   # (no icons)
+    QTest.keyClick(win, Qt.Key.Key_Escape)
+    closed()
+    return sizes
+
+
+normal, big = letters(10), letters(15)
+WINDOWS.set(sample())
+normal, big = {**normal, **letters(10)}, {**big, **letters(15)}
+letters(10)
+WINDOWS.set([])
+check({"Settings", "Search for a window", "No open windows"} <= set(normal) and set(big) == set(normal)
+      and all(big[t] >= 1.4 * normal[t] for t in normal), f"Big letters: every text of the overview grows ({normal} -> {big})")
+
 if PHOTO:
     shot.save(PHOTO)
     print(f"Screenshot: {PHOTO}")

@@ -489,14 +489,16 @@ class FakeAppStarts(QObject):
 
 class FakeKdeGlobaal(QObject):
     """bugos-shell's KdeGlobaal (shell/src/kdeglobaal.cpp, tested in shell/test/kdeglobaal_test.cpp): kdeglobals
-    [KDE] SingleClick and AnimationDurationFactor."""
+    [KDE] SingleClick and AnimationDurationFactor, and the size in [General] font."""
     veranderd = Signal()
 
     def __init__(self):
         super().__init__()
-        self._enkel, self._factor = False, 1.0
+        self._enkel, self._factor, self._points = False, 1.0, 10.0
 
-    def zet(self, enkel: bool | None = None, factor: float | None = None) -> None:
+    def zet(self, enkel: bool | None = None, factor: float | None = None, points: float | None = None) -> None:
+        if points is not None:
+            self._points = points
         if enkel is not None:
             self._enkel = enkel
         if factor is not None:
@@ -505,6 +507,7 @@ class FakeKdeGlobaal(QObject):
 
     enkeleKlik = Property(bool, lambda self: self._enkel, notify=veranderd)
     animatieFactor = Property(float, lambda self: self._factor, notify=veranderd)
+    fontPoints = Property(float, lambda self: self._points, notify=veranderd)
 
 
 class FakeGamepads(QObject):
@@ -3282,6 +3285,95 @@ _cards.close()
 meldingen.zet([])
 wacht(600)
 klopt(not _cards.isVisible(), "no card any more: they stay away")
+
+# Big letters (Settings > Accessibility), turned on while the desktop runs: every text of the shell grows, at once, and
+# still has its place. Notifications, the calendar, right-click menus, tooltips and the names on the desktop had a size of
+# their own, and the rest only grew after you signed in again (B206).
+from PySide6.QtCore import QRectF  # noqa: E402
+from PySide6.QtQml import QQmlExpression  # noqa: E402
+
+
+def written(*names) -> dict:
+    """{(window, number, text): (letter size, place, inside the window)} of what these windows show; the place is that of
+    the letters, without the room around them."""
+    out = {}
+
+    def walk(item, name, clip):
+        if not item.isVisible() or item.opacity() == 0:
+            return
+        if item.clip():
+            clip = clip.intersected(item.mapRectToScene(QRectF(0, 0, item.width(), item.height())))
+        text = item.property("text")
+        if item.metaObject().className().startswith("QQuickText") and text and not clip.isEmpty():
+            wide, high = min(item.property("contentWidth"), item.width()), item.property("contentHeight")
+            across, down = divmod(int(QQmlExpression(engine.rootContext(), item, "1000 * effectiveHorizontalAlignment + "
+                                                     "verticalAlignment").evaluate()[0]), 1000)
+            left = {4: (item.width() - wide) / 2, 2: item.width() - wide}.get(across, 0)
+            top = {128: (item.height() - high) / 2, 64: item.height() - high}.get(down, 0)
+            place = item.mapRectToScene(QRectF(left, top, wide, high))
+            if place.intersects(clip):
+                out[name, sum(1 for k in out if k[0] == name), str(text)] = (
+                    item.property("font").pixelSize(), place, whole.adjusted(-1, -1, 1, 1).contains(place))
+        for child in item.childItems():
+            walk(child, name, clip)
+    for name in names:
+        w = venster(name)
+        if w is not None and w.isVisible():
+            whole = QRectF(0, 0, w.width(), w.height())
+            walk(w.contentItem(), name, whole)
+    return out
+
+
+def every_text() -> dict:
+    """What the shell shows in every part of it that has text, one menu after the other."""
+    root.sluitAlles()
+    meldingen.zet_geschiedenis([_card], 1)
+    roep(root, "uitlegBij", "Files, two windows", 300, None, None)
+    wacht(700)
+    osd.toon("audio-volume-high", "", 40)
+    wacht(150)
+    out = written("paneel", "bureaublad", "meldingVenster", "osdVenster", "uitlegVenster")
+    roep(root, "uitlegBij", "", 0, None, None)
+    roep(root, "toon", "kalender", None)
+    wacht(250)
+    out |= written("kalenderVenster", "meldingenCentrum")
+    roep(root, "paneelMenu", None, 400)
+    wacht(250)
+    out |= written("losMenu")
+    root.sluitAlles()
+    gamepads.guide.emit()
+    wacht(250)
+    out |= written("controllerOverlay")
+    gamepads.guide.emit()
+    wacht()
+    return out
+
+
+_card = {"id": 95, "app": "Mail", "icoon": "", "kop": "Lunch?", "tekst": "See you at twelve", "standaard": True, "dringend": False,
+         "knoppen": [{"sleutel": "reply", "tekst": "Reply"}, {"sleutel": "later", "tekst": "Later"}], "tijd": "11:58"}
+meldingen.zet([_card])
+_normal = every_text()
+kde_globaal.zet(points=15)
+_big = every_text()
+kde_globaal.zet(points=10)
+_again = every_text()
+_parts = {"paneel", "bureaublad", "meldingVenster", "osdVenster", "uitlegVenster", "kalenderVenster", "meldingenCentrum", "losMenu",
+          "controllerOverlay"}
+klopt({k[0] for k in _normal} == _parts and set(_big) == set(_normal),
+      f"Big letters: every part of the shell shows the same texts ({_parts - {k[0] for k in _normal}}, {sorted(set(_big) ^ set(_normal))[:6]})")
+_small = sorted({(k[0], k[2][:24], _normal[k][0], _big[k][0]) for k in _normal if k in _big and _big[k][0] < 1.4 * _normal[k][0]})
+klopt(not _small, f"Big letters: every text of the shell grows while it runs ({len(_small)} do not: {_small[:8]})")
+klopt({k: v[0] for k, v in _again.items()} == {k: v[0] for k, v in _normal.items()}, "Big letters off: every text as it was")
+for _words, _what in ((_normal, "normal letters"), (_big, "Big letters")):
+    _over = [(a[0], a[2], b[2]) for a in _words for b in _words if a[0] == b[0] and a[1] < b[1]
+             and (lambda r: r.width() > 2 and r.height() > 4)(_words[a][1].intersected(_words[b][1]))]
+    _off = [(k[0], k[2]) for k, v in _words.items() if not v[2]]
+    klopt(not _over and not _off, f"{_what}: no text over another one or outside its window ({_over[:5]}, {_off[:5]})")
+_fixed = [f"{p.name}: {m}" for p in sorted(SHELL.glob("*.qml")) for m in re.findall(r"font\.(?:pixel|point)Size: *[0-9.]+", p.read_text())]
+klopt(not _fixed, f"no text of the shell has a size of its own ({_fixed[:6]})")
+meldingen.zet([])
+meldingen.zet_geschiedenis([], 0)
+wacht()
 
 # The same shell on two monitors, in its own process: offscreen Qt gets its screens when it starts.
 import subprocess  # noqa: E402
