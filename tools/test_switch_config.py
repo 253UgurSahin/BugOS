@@ -79,6 +79,10 @@ nep("kwriteconfig6", f'echo "kwriteconfig6 $*" >> "{LOG}"\nexec python3 "{ROOT}/
 # kreadconfig6: altijd de standaard (er is nog niets gezet).
 nep("kreadconfig6", 'while [ $# -gt 0 ]; do [ "$1" = --default ] && { echo "$2"; exit 0; }; shift; done\n')
 nep("timedatectl", f'echo "timedatectl $*" >> "{LOG}"\n[ "$1" = show ] && printf "Timezone=UTC\\nNTP=yes\\n"\nexit 0\n')
+# The clock goes through pkexec and bugos-tijd, as on a real BugOS. Without these two the test did something else on a
+# computer without BugOS (timedatectl), and in the image it called the real pkexec.
+nep("bugos-tijd", "exit 1\n")
+nep("pkexec", f'echo "pkexec $*" >> "{LOG}"\nexit 0\n')
 nep("localectl", 'printf "   X11 Layout: us\\n    X11 Model: pc105\\n"\n')
 nep("xdg-user-dir", "exit 1\n")
 # nmcli: er is al een netwerk 'Thuis' (dat mag nooit veranderen). 'Kapot' kan niet worden opgeslagen.
@@ -268,7 +272,8 @@ L = log()
 klopt("plasma-localerc --group Translations --key LANGUAGE --notify nl:en_US" in L
       and "--group Formats --key LC_TIME --notify nl_NL.UTF-8" in L,
       "instellingen: taal Nederlands en de notatie nl_NL, via zet_taal en zet_regio (plasma-localerc)")
-klopt("timedatectl set-timezone Europe/Amsterdam" in L, "instellingen: tijdzone Europe/Amsterdam via zet_tijdzone")
+SET_ZONE = "pkexec /usr/bin/bugos-tijd zone Europe/Amsterdam"
+klopt(SET_ZONE in L, "settings: the time zone Europe/Amsterdam, set as Settings does (pkexec bugos-tijd)")
 klopt("kxkbrc --group Layout --key LayoutList us,nl" in L and "--key VariantList intl," in L and
       "--key Use --notify true" in L, "instellingen: toetsenborden us/intl en nl in kxkbrc (zet_toetsenborden)")
 klopt(any(u.soort == ot.ZELF and "0000FFFF" in u.tekst for u in uit),
@@ -301,7 +306,7 @@ _d10 = {"taal": "nl-NL", "notatie": "nl-NL", "tijdzone": "W. Europe Standard Tim
 uit = ot.zet_instellingen(_d10, met_taal=True, met_notatie=False, met_rest=False)
 L = log()
 klopt("--group Translations --key LANGUAGE --notify nl:en_US" in L and L.rstrip().endswith(
-    "--group Formats --key LC_TIME --notify en_US.UTF-8") and "timedatectl" not in L
+    "--group Formats --key LC_TIME --notify en_US.UTF-8") and "timedatectl" not in L and "bugos-tijd" not in L
       and any(u.deel == "notatie" and "Blijft zoals in Verenigde Staten" in u.tekst for u in uit),
       "D-10: taal aan en notatie uit: Nederlands, maar de datum en tijd blijven zoals ze waren (en niets anders)")
 LOG.write_text("")
@@ -614,7 +619,7 @@ klopt((THUIS / "Documents" / "van-v2.txt").exists() and (THUIS / "Pictures" / "v
 _samen = teksten(w.samenvatting)
 klopt("connection add" not in L and "Wifi" not in _samen,
       "venster: wifi stond uit: niets met wifi gedaan, en het staat ook niet in de samenvatting")
-klopt("timedatectl set-timezone Europe/Amsterdam" in L and "bugos-theme donker" in L and "lpadmin -p HP_LaserJet" in L,
+klopt(SET_ZONE in L and "bugos-theme donker" in L and "lpadmin -p HP_LaserJet" in L,
       "venster: instellingen en printer zijn overgezet")
 klopt("--group Translations" not in L and "--key LC_TIME" not in L and "--key LANG " not in L
       and "Blijft English (Windows had Nederlands)" in _samen and "Blijft zoals in Verenigde Staten" in _samen,
