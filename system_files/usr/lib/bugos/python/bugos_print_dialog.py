@@ -15,8 +15,8 @@ from pathlib import Path
 
 import bugos_print as bp
 from bugos_base import fit_name
-from bugos_ui import K, Knop, label, lijn_icoon, px, ronde_knop, t
-from PySide6.QtCore import QSize, Qt
+from bugos_ui import K, Knop, label, lijn_icoon, px, ronde_knop, t, zet_label_icoon
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -78,12 +78,7 @@ class PrintDialog(QDialog):
         title = self.req.get("title") or ""
         self.setWindowTitle(t(f"Afdrukken: {title}", f"Print: {title}") if title else t("Afdrukken", "Print"))
         self.setObjectName("afdrukken")
-        self.setStyleSheet(f"""
-QDialog#afdrukken {{ background: {K['achter']}; }}
-QLabel#staat {{ color: {K['tekst2']}; }}
-QLabel#staat[soort="let_op"] {{ color: {K['let_op']}; }}
-QLabel#fout {{ color: {K['fout']}; }}
-""")
+        self.thema_veranderd()
         self.setMinimumWidth(px(480))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(px(28), px(24), px(28), px(20))
@@ -92,10 +87,10 @@ QLabel#fout {{ color: {K['fout']}; }}
         head = QHBoxLayout()
         head.setSpacing(px(14))
         icon = QLabel()
-        icon.setPixmap(lijn_icoon("printer", "accent", 28, gekozen=None).pixmap(QSize(px(28), px(28))))
+        icon.setObjectName("printericoon")
+        zet_label_icoon(icon, lijn_icoon("printer", "accent", 28, gekozen=None), px(28))
         icon.setFixedSize(px(48), px(48))
         icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        icon.setStyleSheet(f"background: {K['accent_zacht']}; border-radius: {px(24)}px;")
         head.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
         words = QVBoxLayout()
         words.setSpacing(px(2))
@@ -237,6 +232,15 @@ QLabel#fout {{ color: {K['fout']}; }}
         self.printer_changed()
 
     # ------------------------------------------------------------------------------------------------ filling
+    def thema_veranderd(self) -> None:
+        self.setStyleSheet(f"""
+QDialog#afdrukken {{ background: {K['achter']}; }}
+QLabel#printericoon {{ background: {K['accent_zacht']}; border-radius: {px(24)}px; }}
+QLabel#staat {{ color: {K['tekst2']}; }}
+QLabel#staat[soort="let_op"] {{ color: {K['let_op']}; }}
+QLabel#fout {{ color: {K['fout']}; }}
+""")
+
     def fill_printers(self) -> None:
         try:
             self.printer_list = list(self.printers_fn() or [])

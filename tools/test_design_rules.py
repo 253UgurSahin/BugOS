@@ -314,6 +314,10 @@ def statisch() -> None:
         fout = [x for x in fout if "QComboBox:editable" not in x]
         klopt(not fout, f"focus ring: {f.name} asks for [ring=\"true\"], not :focus" +
               (f" ({', '.join(sorted(set(fout)))})" if fout else ""))
+        # B422: a picture set once keeps the colour of the theme that was on then (black on black after a change).
+        fixed = [i + 1 for i, regel in enumerate(tekst.splitlines()) if re.search(r"\.setPixmap\((bugos_ui\.)?lijn_icoon\(", regel)]
+        klopt(not fixed, f"theme: {f.name} puts a line icon on a label with zet_label_icoon, so it follows a change of theme" +
+              (f" (not: line {', '.join(map(str, fixed))})" if fixed else ""))
     for naam in BEWUST:
         klopt(any(f.name == naam for f in bronnen()), f"palette: {naam} in the exceptions still exists")
 

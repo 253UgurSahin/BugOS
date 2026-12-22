@@ -12,6 +12,7 @@
      ~/.config/bugos/contrast.
   E. Settings: the page lists None and the four themes with a preview each, Apply calls bugos-theme, the page is Beta,
      Easier to see links to it, and the shortcut file exists.
+  F. What is open already follows a change of theme: pictures, links and two small windows (B422).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -234,6 +235,58 @@ check("X-KDE-Shortcuts=Alt+Shift+Print" in desktop and "Exec=bugos-theme contras
       and "NoDisplay=true" in desktop, "the shortcut: Alt+Shift+Print runs 'bugos-theme contrast toggle'")
 workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
 check("tools/test_contrast_themes.py" in workflow, "CI runs this test")
+
+# --- F. What is open already follows a change of theme (B422) -------------------------------------------------------
+import runpy  # noqa: E402
+
+import bugos_files_computer as fc  # noqa: E402
+import bugos_files_onderdelen as fo  # noqa: E402
+import bugos_print_dialog as pd  # noqa: E402
+import bugos_rustig as rustig  # noqa: E402
+import bugos_settings_dependencies as deps  # noqa: E402
+import bugos_settings_netwerk as net  # noqa: E402
+from bugos_settings_scherm import keuze_kaart  # noqa: E402
+
+os.environ["BUGOS_PYTHON"] = str(SYSTEM / "usr/lib/bugos/python")
+Stopped = runpy.run_path(str(SYSTEM / "usr/bin/bugos-app-stopped"), run_name="app_stopped")["Stopped"]
+
+
+def dependency_line():
+    line = deps.DependencyLine(deps.BY_KEY["taskbar-tray-dock"])
+    line.show_text({})
+    return line
+
+
+def error_line():
+    row, text = net.fout_regel()
+    text.setText("That did not work.")
+    return row
+
+
+def print_window():
+    return pd.PrintDialog({"title": "Invoice"}, printers_fn=lambda: [], options_fn=lambda *_a: {})
+
+
+for what, make in (
+        ("a line about another setting, with its link", dependency_line),
+        ("the icon on the card of a power mode", lambda: keuze_kaart("batterij", "Best power efficiency", "Longer battery life")),
+        ("the icon of a row in Quarantine and Switch", lambda: rustig.lijn_rij("map", "Name", "Text")),
+        ("the icon and the words of an error in Wi-Fi", error_line),
+        ("the window Print", print_window),
+        ("the window of an app that stopped", lambda: Stopped({"name": "Kate", "id": "org.kde.kate"}))):
+    pictures = []
+    for before, after in ((False, True), (True, True), (True, False), (False, False)):
+        bugos_ui.zet_thema(before, app, zwart=False, contrast="")
+        part = make()
+        part.show()
+        app.processEvents()
+        bugos_ui.zet_thema(after, app)
+        app.processEvents()
+        pictures.append(part.grab().toImage())
+        part.close()
+    check(pictures[0] == pictures[1] and pictures[2] == pictures[3],
+          f"open during a change of theme, it looks as when it is opened after it: {what}"
+          f" (light to dark {pictures[0] == pictures[1]}, dark to light {pictures[2] == pictures[3]})")
 
 print()
 print("All good." if not failures else f"{failures} failure(s).")

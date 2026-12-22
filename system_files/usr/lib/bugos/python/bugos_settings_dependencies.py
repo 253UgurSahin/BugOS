@@ -661,6 +661,12 @@ class DependencyLine(QLabel):
         self.setAccessibleName(self.plain)
         self.setToolTip("")
 
+    def thema_veranderd(self) -> None:
+        # Qt gives a link its colour when the text is set, and does nothing when the text stays the same.
+        text = self.text()
+        self.clear()
+        self.setText(text)
+
 
 class Notes(QObject):
     """The dependency lines of one page: attach them to rows, feed them facts, and they show, hide and disable."""

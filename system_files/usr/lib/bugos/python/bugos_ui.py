@@ -420,6 +420,7 @@ QLabel[rol="kop3"] {{ font-size: 14px; font-weight: 600; }}
 QLabel[rol="rij"] {{ font-size: 14px; font-weight: 500; }}
 QLabel[rol="sub"] {{ color: {k['tekst2']}; font-size: 13px; }}
 QLabel[rol="klein"] {{ color: {k['tekst2']}; font-size: 12px; }}
+QLabel[rol="fout"] {{ color: {k['fout']}; font-size: 12px; }}
 QLabel[rol="sectie"] {{ color: {k['tekst2']}; font-size: 12px; font-weight: 600; }}
 /* A row that does nothing right now (another setting overrides it, bugos_settings_dependencies): its texts greyed. */
 QLabel[rol="rij"]:disabled, QLabel[rol="klein"]:disabled {{ color: {k['tekst3']}; }}

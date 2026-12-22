@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import threading
 
-from bugos_ui import K, Knop, Zoekveld, label, lijn_icoon, px, ronde_knop, schaal_css, t
+from bugos_ui import K, Knop, Zoekveld, label, lijn_icoon, px, ronde_knop, schaal_css, t, zet_label_icoon
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QStyledItemDelegate, QWidget
@@ -246,7 +246,7 @@ class SchijfRij(QFrame):
         lay.setContentsMargins(14, 8, 10, 8)
         lay.setSpacing(14)
         ic = QLabel()
-        ic.setPixmap(lijn_icoon(icoon_naam, "tekst3" if leeg else "tekst2", 22, gekozen=None).pixmap(22, 22))
+        zet_label_icoon(ic, lijn_icoon(icoon_naam, "tekst3" if leeg else "tekst2", 22, gekozen=None), 22)
         lay.addWidget(ic)
         lay.addWidget(label(naam, "sub" if leeg else "rij", wrap=False), 1)
         lay.addWidget(label(uitleg, "klein", wrap=False))

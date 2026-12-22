@@ -1062,8 +1062,7 @@ class WachtwoordDialoog(QDialog):
         for veld in (self.nu, self.een, self.twee):
             if veld is not None:
                 veld.setAccessibleName(veld.placeholderText())   # a placeholder is no name for a screen reader
-        self.fout = label("", "klein")
-        self.fout.setStyleSheet(f"color: {K['fout']};")
+        self.fout = label("", "fout")
         lay.addWidget(self.fout)
         self.oog = Knop(t("Laten zien", "Show"), "stil", "lijn:oog")
         self.oog.setCheckable(True)

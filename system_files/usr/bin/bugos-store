@@ -1224,7 +1224,7 @@ class FlathubKaart(AppKaart):
         maker_rij.addWidget(self.maker_label, 1)
         if entry.get("echt"):
             vink = QLabel()
-            vink.setPixmap(lijn_icoon("vink", "goed", 14).pixmap(QSize(14, 14)))
+            bugos_ui.zet_label_icoon(vink, lijn_icoon("vink", "goed", 14), 14)
             vink.setToolTip(t("Flathub heeft gecontroleerd dat deze app echt van de maker komt.",
                               "Flathub checked that this app really comes from its maker."))
             vink.setAccessibleName(t("Geverifieerde maker", "Verified maker"))

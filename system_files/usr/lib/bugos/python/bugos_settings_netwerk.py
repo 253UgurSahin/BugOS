@@ -7,8 +7,8 @@ from pathlib import Path
 
 import bugos_config as bi
 import bugos_gear as gear
-from bugos_ui import (K, Banner, Groep, Knop, Rij, button_text, label, leeg_groep, lijn_icoon, schermmaat, schuifbaar, sectie,
-                      sectie_met_knop, t, vraag_tekst)
+from bugos_ui import (Banner, Groep, Knop, Rij, button_text, label, leeg_groep, lijn_icoon, schermmaat, schuifbaar, sectie,
+                      sectie_met_knop, t, vraag_tekst, zet_label_icoon)
 from bugos_settings_onderdelen import (Blad, Doorloop, Follow, Keuzes, keep_focus, log_hidden, meer_knop,
                                        op_achtergrond, schuifje, tegelijk, run_dialog)
 from PySide6.QtCore import ClassInfo, QEventLoop, QObject, Qt, QTimer, Signal, Slot
@@ -72,10 +72,9 @@ def fout_regel() -> tuple[QWidget, QLabel]:
     r.setContentsMargins(0, 0, 0, 0)
     r.setSpacing(8)
     teken = QLabel()
-    teken.setPixmap(lijn_icoon("uitroep", K["fout"], 16, gekozen=None).pixmap(16, 16))
+    zet_label_icoon(teken, lijn_icoon("uitroep", "fout", 16, gekozen=None), 16)
     r.addWidget(teken, 0, Qt.AlignmentFlag.AlignTop)
-    tekst = label("", "klein")
-    tekst.setStyleSheet(f"color: {K['fout']};")
+    tekst = label("", "fout")
     r.addWidget(tekst, 1)
     w.hide()
     return w, tekst

@@ -24,7 +24,7 @@ import bugos_config as bi
 import bugos_windows_vm as vm
 from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, log_hidden, meer_knop, op_achtergrond, schuifje
 from bugos_settings_onderdelen import run_dialog
-from bugos_ui import K, LIJN, Knop, Rij, button_text, label, leeg_groep, px, start, t, vraag_ja
+from bugos_ui import LIJN, Knop, Rij, button_text, label, leeg_groep, px, start, t, vraag_ja
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFormLayout, QHBoxLayout, QLineEdit, QProgressBar,
@@ -127,8 +127,7 @@ class SetupDialog(QDialog):
         self.key.setPlaceholderText(t("Optioneel", "Optional"))
         form.addRow(t("Productcode", "Product key"), self.key)
         lay.addLayout(form)
-        self.error = label("", "klein")
-        self.error.setStyleSheet(f"color: {K['fout']};")
+        self.error = label("", "fout")
         self.error.hide()
         lay.addWidget(self.error)
         buttons = QHBoxLayout()

@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 
 from bugos_ui import (Knop, Melding, Zijbalk, button_text, label, lijn_icoon, name_clear_button, px, ronde_knop, schermmaat, t,
-                      vraag_ja, vraag_tekst)
+                      vraag_ja, vraag_tekst, zet_label_icoon)
 from bugos_shell import als_dialoog, qt_len
 from bugos_drives import NoAnswer, Schijf, openen_stappen, schijven
 from bugos_files_acties import vrije_naam
@@ -721,7 +721,7 @@ class KiesVenster(QDialog):
         else:
             kop = t("Deze map is leeg", "This folder is empty")
             sub = ""
-        self.leeg_beeld.setPixmap(lijn_icoon("map", "tekst3", 48, gekozen=None).pixmap(48, 48))
+        zet_label_icoon(self.leeg_beeld, lijn_icoon("map", "tekst3", 48, gekozen=None), 48)
         self.leeg_kop.setText(kop)
         self.leeg_sub.setText(sub)
         self.leeg_sub.setVisible(bool(sub))

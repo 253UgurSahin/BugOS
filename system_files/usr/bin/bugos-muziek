@@ -702,7 +702,7 @@ class Muziek(QWidget):
         lay = QVBoxLayout(w)
         lay.addStretch(1)
         plaatje = label("", wrap=False)
-        plaatje.setPixmap(lijn_icoon("muziek", "tekst2", 64, gekozen=None).pixmap(64, 64))
+        bugos_ui.zet_label_icoon(plaatje, lijn_icoon("muziek", "tekst2", 64, gekozen=None), 64)
         plaatje.setAlignment(Qt.AlignmentFlag.AlignCenter)
         kop = label(t("Hier komt je muziek", "Your music goes here"), "kop2", wrap=False)
         kop.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1355,7 +1355,7 @@ class Muziek(QWidget):
 
     def _knoppen_bij(self) -> None:
         speelt = self.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState
-        self.k_speel.setIcon(lijn_icoon("pauze" if speelt else "afspelen", K["achter"], 18, gekozen=None))
+        self.k_speel.setIcon(lijn_icoon("pauze" if speelt else "afspelen", "achter", 18, gekozen=None))
         self.k_speel.setToolTip(t("Pauze (spatie)", "Pause (space)") if speelt else t("Afspelen (spatie)",
                                                                                    "Play (space)"))
         self.k_speel.setAccessibleName(self.k_speel.toolTip())

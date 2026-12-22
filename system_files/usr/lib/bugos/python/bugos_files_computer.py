@@ -28,7 +28,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from bugos_ui import K, Knop, button_text, label, lijn, lijn_icoon, lijn_pixmap, platte_tip, px, sectie_met_knop, start, t
+from bugos_ui import (K, Knop, button_text, label, lijn, lijn_icoon, lijn_pixmap, platte_tip, px, sectie_met_knop, start, t,
+                      zet_label_icoon)
 from bugos_desktop import app_info, mooie_naam
 from bugos_drives import koppelingen, mooie_maat
 from bugos_files_plekken import Afgebroken, RUIMTE_SOORTEN, eigen_ruimte, plekken, tel_map, thuis, voorbeeld_ruimte
@@ -550,7 +551,7 @@ class RuimteRij(QFrame):
         lay.setContentsMargins(14, 8, 14, 8)
         lay.setSpacing(14)
         ic = QLabel()
-        ic.setPixmap(lijn_icoon(r.icoon, "tekst2", 22, gekozen=None).pixmap(22, 22))
+        zet_label_icoon(ic, lijn_icoon(r.icoon, "tekst2", 22, gekozen=None), 22)
         lay.addWidget(ic, 0, Qt.AlignmentFlag.AlignTop if r.uitleg else Qt.AlignmentFlag.AlignVCenter)
         blok = QVBoxLayout()
         blok.setSpacing(1)

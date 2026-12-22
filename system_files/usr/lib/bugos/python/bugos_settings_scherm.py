@@ -12,7 +12,7 @@ import bugos_settings_dependencies as deps
 import bugos_settings_power as bsp
 import bugos_ui
 from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, px,
-                      schermmaat, sectie, t)
+                      schermmaat, sectie, t, zet_label_icoon)
 from bugos_settings_onderdelen import (Blad, Doorloop, Follow, Keuzes, KiesDialoog, Kolommen, Regelaar, beta_row,
                                        in_order, keep_focus, log_hidden, niets_gekozen, op_achtergrond, schuifje, show_choice,
                                        tegelijk, run_dialog)
@@ -1061,7 +1061,7 @@ def keuze_kaart(icoon_naam: str, naam: str, uitleg_tekst: str) -> KeuzeKaart:
     il.setContentsMargins(4, 4, 4, 4)
     il.setSpacing(6)
     plaatje = QLabel()
-    plaatje.setPixmap(lijn_icoon(icoon_naam, "tekst", 24, gekozen=None).pixmap(24, 24))
+    zet_label_icoon(plaatje, lijn_icoon(icoon_naam, "tekst", 24, gekozen=None), 24)
     il.addWidget(plaatje)
     il.addWidget(label(naam, "kop3", wrap=False))
     uitleg_label = label(uitleg_tekst, "klein")

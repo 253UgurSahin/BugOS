@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 
 from bugos_base import button_text, visible_name
-from bugos_ui import lijn_icoon, platte_tip, px, t
+from bugos_ui import lijn_icoon, platte_tip, px, t, zet_label_icoon
 from bugos_drives import NoAnswer, Schijf, andere_plekken, mooie_maat, schijven
 from bugos_files_onderdelen import EXTRA_ROL
 from bugos_files_plekken import (HERKOMST_ROL, INFO_ROL, PAD_ROL, eigen_ruimte, plek_namen, plekken, schijf_van, thuis,
@@ -122,7 +122,7 @@ def vul_kruimels(vak: QFrame, lay: QHBoxLayout, delen: list[tuple[str, Path]], g
     for i, (naam, doel) in enumerate(delen):
         if i:
             pijl = QLabel()
-            pijl.setPixmap(lijn_icoon("rechts", "tekst3", 14, gekozen=None).pixmap(14, 14))
+            zet_label_icoon(pijl, lijn_icoon("rechts", "tekst3", 14, gekozen=None), 14)
             lay.addWidget(pijl)
             nodig += 14
         if i == len(delen) - 1:   # de laatste krijgt wat er over is

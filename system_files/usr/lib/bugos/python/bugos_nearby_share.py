@@ -19,7 +19,7 @@ from pathlib import Path
 
 import bugos_phone_link as pl
 from bugos_settings_onderdelen import keep_focus, op_achtergrond
-from bugos_ui import LIJN, Groep, Knop, Rij, TitleBar, label, leeg_groep, lijn_icoon, start, t
+from bugos_ui import LIJN, Groep, Knop, Rij, TitleBar, label, leeg_groep, lijn_icoon, start, t, zet_label_icoon
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
@@ -125,7 +125,7 @@ class SharePicker(QWidget):
         top.setSpacing(14)
         icon = QLabel()
         kind = "document" if len(files) == 1 else "kopieer"
-        icon.setPixmap(lijn_icoon(kind, "tekst", 32, gekozen=None).pixmap(32, 32))
+        zet_label_icoon(icon, lijn_icoon(kind, "tekst", 32, gekozen=None), 32)
         top.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
         texts = QVBoxLayout()
         texts.setSpacing(2)

@@ -20,9 +20,9 @@ import uuid
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_crash as bc  # noqa: E402
-from bugos_ui import K, Knop, label, lijn_icoon, maak_app, px, t  # noqa: E402  (before bugos_shell)
+from bugos_ui import K, Knop, label, lijn_icoon, maak_app, px, t, zet_label_icoon  # noqa: E402  (before bugos_shell)
 from bugos_shell import als_dialoog  # noqa: E402
-from PySide6.QtCore import QSize, Qt  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
@@ -89,12 +89,7 @@ class Stopped(QDialog):   # a dialog: Enter is the main button, Esc closes (B294
         self.setWindowTitle(t(f"{name} is gestopt", f"{name} stopped working"))
         self.setWindowIcon(app_icon(str(req.get("icon") or "")))
         self.setObjectName("gestopt")
-        self.setStyleSheet(f"""
-QDialog#gestopt {{ background: {K['achter']}; }}
-QPushButton#meer {{ background: transparent; border: none; color: {K['tekst2']}; padding: 2px 0; text-align: left; }}
-QPushButton#meer:hover {{ color: {K['tekst']}; }}
-QLabel#details {{ color: {K['tekst2']}; font-family: monospace; }}
-""")
+        self.thema_veranderd()
         self.setFixedWidth(px(460))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(px(28), px(26), px(28), px(22))
@@ -103,7 +98,7 @@ QLabel#details {{ color: {K['tekst2']}; font-family: monospace; }}
         head = QHBoxLayout()
         head.setSpacing(px(14))
         self.icon = QLabel()
-        self.icon.setPixmap(app_icon(str(req.get("icon") or "")).pixmap(QSize(px(40), px(40))))
+        zet_label_icoon(self.icon, app_icon(str(req.get("icon") or "")), px(40))
         self.icon.setFixedSize(px(48), px(48))
         self.icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         head.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
@@ -148,6 +143,14 @@ QLabel#details {{ color: {K['tekst2']}; font-family: monospace; }}
         main_button.setDefault(True)
         main_button.setFocus()
         self.started: list[list[str]] = []
+
+    def thema_veranderd(self) -> None:
+        self.setStyleSheet(f"""
+QDialog#gestopt {{ background: {K['achter']}; }}
+QPushButton#meer {{ background: transparent; border: none; color: {K['tekst2']}; padding: 2px 0; text-align: left; }}
+QPushButton#meer:hover {{ color: {K['tekst']}; }}
+QLabel#details {{ color: {K['tekst2']}; font-family: monospace; }}
+""")
 
     def toggle_details(self, on: bool) -> None:
         self.details.setVisible(on)

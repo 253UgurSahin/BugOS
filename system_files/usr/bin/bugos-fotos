@@ -672,7 +672,7 @@ class Fotos(QWidget):
         lay = QVBoxLayout(w)
         lay.addStretch(1)
         plaatje = label("", wrap=False)
-        plaatje.setPixmap(lijn_icoon("foto", "tekst2", 64, gekozen=None).pixmap(64, 64))
+        bugos_ui.zet_label_icoon(plaatje, lijn_icoon("foto", "tekst2", 64, gekozen=None), 64)
         plaatje.setAlignment(Qt.AlignmentFlag.AlignCenter)
         kop = label(t("Je foto's bekijken", "Look at your photos"), "kop2", wrap=False)
         kop.setAlignment(Qt.AlignmentFlag.AlignCenter)

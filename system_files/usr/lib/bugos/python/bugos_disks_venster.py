@@ -19,7 +19,7 @@ from bugos_drives import (
 from bugos_files_schijven import EIGEN_HULP, kan_eigen_maken
 from bugos_ui import (
     K, LIJN, TINTEN, Chip, Kaart, Knop, Melding, TitleBar, label, lijn_icoon, pagina, px, ronde_knop, schuifbaar, start,
-    t, vraag_ja, vraag_tekst,
+    t, vraag_ja, vraag_tekst, zet_label_icoon,
 )
 from PySide6.QtCore import QObject, QPointF, QProcess, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
@@ -182,8 +182,7 @@ class FormaatVraag(QDialog):
         lay.addWidget(label(t("Naam", "Name"), "klein"))
         self.naam = QLineEdit(naam)
         lay.addWidget(self.naam)
-        self.fout = label("", "klein")
-        self.fout.setStyleSheet(f"color: {K['fout']};")
+        self.fout = label("", "fout")
         lay.addWidget(self.fout)
         knoppen = QHBoxLayout()
         knoppen.addStretch(1)
@@ -291,7 +290,7 @@ class Schijven(QWidget):
         boven = QHBoxLayout()
         boven.setSpacing(12)
         ic = QLabel()
-        ic.setPixmap(lijn_icoon(s.icoon, "tekst", 28, gekozen=None).pixmap(28, 28))
+        zet_label_icoon(ic, lijn_icoon(s.icoon, "tekst", 28, gekozen=None), 28)
         boven.addWidget(ic, 0, Qt.AlignmentFlag.AlignTop)
         tekst = QVBoxLayout()
         tekst.setSpacing(2)

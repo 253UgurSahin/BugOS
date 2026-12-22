@@ -11,7 +11,7 @@ import bugos_config as bi
 import bugos_family as fam
 import bugos_settings_dependencies as deps
 from bugos_base import RICHTING
-from bugos_ui import TAAL, Banner, K, Knop, Rij, label, leeg_groep, ronde_pixmap, t, vraag_ja, vraag_tekst
+from bugos_ui import TAAL, Banner, Knop, Rij, label, leeg_groep, ronde_pixmap, t, vraag_ja, vraag_tekst
 from bugos_settings_onderdelen import (
     Blad, Doorloop, Keuzes, KiesDialoog, WachtwoordDialoog, meer_knop, op_achtergrond, schuifje, show_choice,
     tegelijk, run_dialog)
@@ -568,8 +568,7 @@ class PersoonDialoog(QDialog):
                 if w is not None:
                     w.hide()
             uitleg_soort.hide()
-        self.fout = label("", "klein")
-        self.fout.setStyleSheet(f"color: {K['fout']};")
+        self.fout = label("", "fout")
         lay.addWidget(self.fout)
         knoppen = QHBoxLayout()
         knoppen.setSpacing(8)

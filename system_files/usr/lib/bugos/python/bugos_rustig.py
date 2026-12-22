@@ -129,7 +129,7 @@ def lijn_rij(icoon: str | None, naam: str, sub: str = "", rechts: QWidget | None
     lay.setSpacing(px(14))
     if icoon:
         ic = QLabel()
-        ic.setPixmap(lijn_icoon(icoon, icoon_kleur, 16, gekozen=None).pixmap(px(16), px(16)))
+        bugos_ui.zet_label_icoon(ic, lijn_icoon(icoon, icoon_kleur, 16, gekozen=None), px(16))
         ic.setFixedWidth(px(18))
         lay.addWidget(ic)
         rij.icoon = ic
@@ -159,7 +159,7 @@ class Toast(QFrame):
         lay.setContentsMargins(px(14), 0, px(16), 0)
         lay.setSpacing(px(8))
         self.vink = QLabel()
-        self.vink.setPixmap(lijn_icoon("vink", "#3FD17F", 14, gekozen=None).pixmap(px(14), px(14)))
+        bugos_ui.zet_label_icoon(self.vink, lijn_icoon("vink", "#3FD17F", 14, gekozen=None), px(14))
         lay.addWidget(self.vink)
         self.tekst = QLabel()
         self.tekst.setObjectName("toasttekst")
