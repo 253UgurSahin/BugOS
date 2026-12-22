@@ -70,7 +70,7 @@ _VB = {"wifi": True, "verbonden": "Home", "bt": True, "volume": 45, "stil": Fals
        "bt_verbonden": {"AA:BB:CC:DD:EE:01"},
        "grote_tekst": False, "grote_aanwijzer": False, "schud": True, "plaktoetsen": False, "langzame_toetsen": False,
        "schermlezer": False, "stuitertoetsen": False, "muistoetsen": False, "animaties": True,
-       "aanwijzer_kleur": "zwart", "kleurfilter": "uit", "schermtoetsenbord": False, "mono": False, "flits": False,
+       "aanwijzer_kleur": "zwart", "kleurfilter": "uit", "schermtoetsenbord": "never", "mono": False, "flits": False,
        "dubbelklik": True, "aanwijzers": None, "tijd_auto": True, "zone": "Europe/Amsterdam",
        "taal": "en", "auto_inloggen": False, "slot_na": 15, "slot_na_slapen": True, "scherm_uit": 600,
        "slaap": 1800, "aanuit": 16, "deksel": 1, "niet_storen": False, "stil_bij_games": True, "geluidje": True,

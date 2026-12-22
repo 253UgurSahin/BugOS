@@ -157,7 +157,9 @@ class ZienPagina(Blad):
         g3.voeg(beta_row(Rij("muis", t("Muistoetsen", "Mouse keys"),
                              t("De aanwijzer bewegen met het numerieke toetsenblok",
                                "Move the pointer with the numeric keypad"), self.muistoetsen), "zien", "mouse-keys"))
-        self.osk = schuifje(False, self.zet_osk)
+        self.osk = Keuzes([("never", t("Nooit", "Never")), ("touch", t("Bij aanraken", "With touch")),
+                           ("always", t("Altijd", "Always"))])
+        self.osk.gekozen.connect(lambda keuze: self.zet(bi.zet_schermtoetsenbord, keuze))
         self.osk_rij = beta_row(Rij("toetsenbord", t("Schermtoetsenbord", "On-screen keyboard"),
                                     t("Verschijnt als je in een tekstveld typt", "Shows when you type in a text field"),
                                     self.osk), "zien", "on-screen-keyboard")
@@ -177,20 +179,22 @@ class ZienPagina(Blad):
                             lambda: bi.kwin_effect("invert"), bi.kan_mono, bi.mono, bi.kan_flits, bi.flits,
                             bi.live_captions, lambda: bi.VOORBEELD or bestaat("bugos-store"),
                             lambda: bi.toetshulp("stuitertoetsen"), lambda: bi.toetshulp("muistoetsen"),
-                            bi.schermtoetsenbord_bestand, bi.schermtoetsenbord)
+                            bi.schermtoetsenbord_keuzes, bi.schermtoetsenbord)
         op_achtergrond(self, lees, self.toon)
 
     def toon(self, uitkomst) -> None:
         if not uitkomst:
             return
         (tekst, aanwijzer, schud, plak, langzaam, lezer, kan_lezer, animaties, kan_kleur, kleur, filters, filter_nu,
-         kan_omkeren, kan_mono, mono, kan_flits, flits, captions, winkel, stuiter, muistoetsen, osk_bestand,
+         kan_omkeren, kan_mono, mono, kan_flits, flits, captions, winkel, stuiter, muistoetsen, osk_keuzes,
          osk) = uitkomst
         for schuif, aan in ((self.tekst, tekst), (self.aanwijzer, aanwijzer), (self.schud, schud), (self.plak, plak),
                             (self.langzaam, langzaam), (self.lezer, lezer), (self.animaties, animaties),
                             (self.mono, mono), (self.flits, flits), (self.stuiter, stuiter),
-                            (self.muistoetsen, muistoetsen), (self.osk, osk)):
+                            (self.muistoetsen, muistoetsen)):
             schuif.zet_stil(bool(aan))
+        self.osk.knoppen["touch"].setVisible("touch" in osk_keuzes)
+        self.osk.zet(osk if osk in osk_keuzes else "never")
         self.kleur.zet(kleur)
         self.filters, self.filter_nu = list(filters or []), filter_nu
         self.filter_knop.setText(filter_name(filter_nu))
@@ -206,7 +210,8 @@ class ZienPagina(Blad):
                 (self.mono_rij, kan_mono, "Mono audio", f"WirePlumber has no {bi.MONO} setting"),
                 (self.flits_rij, kan_flits, "Flash the screen for alerts", "KWin has no systembell effect"),
                 (self.captions_rij, captions or winkel, "Live captions", "not installed and no Store"),
-                (self.osk_rij, bool(osk_bestand), "On-screen keyboard", "no Plasma Keyboard or Maliit")):
+                (self.osk_rij, bool(osk_keuzes), "On-screen keyboard", "no Plasma Keyboard or Maliit that KWin "
+                 "can show")):
             rij.setVisible(bool(kan))
             if not kan:
                 log_hidden(wat, waarom)
@@ -224,9 +229,6 @@ class ZienPagina(Blad):
             elif tekst:
                 self.melding.toon(tekst, "goed")
         in_order(self, lambda: werk(aan), klaar)
-
-    def zet_osk(self, aan: bool) -> None:
-        self.zet(bi.zet_schermtoetsenbord, aan)
 
     def kies_filter(self) -> None:
         menu_bij(self.filter_knop, [("vink" if k == self.filter_nu else "palet", filter_name(k),

@@ -969,6 +969,12 @@ klopt '[ -z "$onbekend" ]' "kwin: alle effecten uit kwinrc bestaan in deze KWin$
 # the settings are gone without a word (B417).
 klopt 'PYTHONPATH=/usr/lib/bugos/python python3 -c "import sys, bugos_config as bi; sys.exit(not all(map(bi.kwin_effect, (\"colorblindnesscorrection\", \"invert\", \"systembell\"))))"' \
     "kwin: Settings finds the effects for colour filters, inverted colours and a flash for alerts"
+# Settings > Accessibility > On-screen keyboard sets KWin's D-Bus property `mode`, and asks each input device if it is a touch
+# screen (`touch`) or a pen (`tabletTool`). With another name in KWin nothing of it works (B416: Settings said "That did not
+# work."). In libkwin the names of the properties come after the name of their interface.
+names_after() { strings -a /usr/lib64/libkwin.so.6 | grep -xA "$2" "$1"; }
+klopt 'names_after org.kde.kwin.VirtualKeyboard 14 | grep -qx mode && [ "$(names_after org.kde.KWin.InputDevice 50 | grep -cxE "touch|tabletTool")" = 2 ]' \
+    "kwin: the on-screen keyboard has 'mode', and an input device 'touch' and 'tabletTool', as Settings asks"
 uit=""
 for e in overview windowview tileseditor windowaperture; do
     [ "$(XDG_CONFIG_HOME="$leeg" kreadconfig6 --file kwinrc --group Plugins --key "${e}Enabled" 2>/dev/null)" = false ] || uit="$uit $e"

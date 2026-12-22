@@ -500,6 +500,7 @@ def zet_mono(aan: bool) -> bool:
 
 SCHERMTOETSENBORDEN = ("org.kde.plasma.keyboard.desktop", "com.github.maliit.keyboard.desktop")
 _VK = ("org.kde.KWin", "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard")
+OSK_MODES = ("never", "touch", "always")   # in the order of KWin's property `mode`: 0, 1 (after a touch or a pen), 2
 
 
 def schermtoetsenbord_bestand() -> str:
@@ -510,29 +511,48 @@ def schermtoetsenbord_bestand() -> str:
     return next((str(apps / n) for n in SCHERMTOETSENBORDEN if (apps / n).is_file()), "")
 
 
-def schermtoetsenbord() -> bool:
+def _vk(name: str):
+    """A property of KWin's on-screen keyboard; None when this KWin does not have it. KWin 6.8 has `mode`, an older one only
+    `enabled`: never, or after a touch (B416)."""
+    return next(iter(_busctl("get-property", *_VK, name)), None)
+
+
+def schermtoetsenbord_keuzes() -> tuple[str, ...]:
+    """The OSK_MODES that do something here. Without a touch screen or a pen 'touch' is the same as 'never'."""
+    if _c.VOORBEELD:
+        return OSK_MODES
+    can = {"never", "always"} if _vk("mode") is not None else {"never"}
+    if any(_waarde(p, "touch") or _waarde(p, "tabletTool") for _name, p in _kwin_inputs()):
+        can.add("touch")
+    return tuple(m for m in OSK_MODES if m in can) if len(can) > 1 and schermtoetsenbord_bestand() else ()
+
+
+def schermtoetsenbord() -> str:
+    """When the on-screen keyboard shows: one of OSK_MODES."""
     if _c.VOORBEELD:
         return _c._VB["schermtoetsenbord"]
-    waarde = _busctl("get-property", *_VK, "enabled")
-    if waarde and isinstance(waarde[0], bool):
-        return waarde[0]
-    return bool(_c.kde_lees("kwinrc", "Wayland", "InputMethod", "")) and \
-        _c.kde_lees("kwinrc", "Wayland", "VirtualKeyboardEnabled", "true") == "true"
+    if Path(_c.kde_lees("kwinrc", "Wayland", "InputMethod", "")).name not in SCHERMTOETSENBORDEN:
+        return "never"
+    mode = _vk("mode")
+    if mode is None:
+        mode = 1 if _vk("enabled") else 0
+    return dict(enumerate(OSK_MODES)).get(mode, "never")
 
 
-def zet_schermtoetsenbord(aan: bool) -> bool:
-    """On: KWin's input method is the on-screen keyboard and it is enabled (it shows when you type in a text field)."""
+def zet_schermtoetsenbord(keuze: str) -> bool:
+    """One of OSK_MODES, now and after the next sign-in. The keyboard itself is KWin's input method."""
     if _c.VOORBEELD:
-        _c._VB["schermtoetsenbord"] = aan
+        _c._VB["schermtoetsenbord"] = keuze
         return True
-    bestand = schermtoetsenbord_bestand()
-    if aan and not bestand:
+    bestand, mode = schermtoetsenbord_bestand(), OSK_MODES.index(keuze)
+    if mode and not bestand:
         return False
-    saved = not aan or _c.kde_schrijf("kwinrc", "Wayland", "InputMethod", bestand)
-    saved = _c.kde_schrijf("kwinrc", "Wayland", "VirtualKeyboardEnabled", "true" if aan else "false") and saved
+    saved = not mode or _c.kde_schrijf("kwinrc", "Wayland", "InputMethod", bestand)
+    key, *new = (("VirtualKeyboardMode", "mode", "i", str(mode)) if _vk("mode") is not None else
+                 ("VirtualKeyboardEnabled", "enabled", "b", "true" if mode else "false"))
+    saved = _c.kde_schrijf("kwinrc", "Wayland", key, new[-1]) and saved
     _c.kwin_herlees()
-    return _c.draai("busctl", "--user", "set-property", *_VK, "enabled", "b", "true" if aan else "false",
-                    timeout=5)[0] == 0 and saved
+    return _c.draai("busctl", "--user", "set-property", *_VK, *new, timeout=5)[0] == 0 and saved
 
 
 # ---- live captions: the Live Captions app from the Store (Flathub), opened from here once it is installed.
@@ -766,6 +786,19 @@ def groepeer(knopen: list[dict]) -> list[Aanwijzer]:
 _LEDEN: dict[str, list] = {}
 
 
+def _kwin_inputs() -> list[tuple[str, dict]]:
+    """The input devices that KWin knows: (its name in /dev/input, its properties)."""
+    names = _busctl("get-property", "org.kde.KWin", "/org/kde/KWin/InputDevice", "org.kde.KWin.InputDeviceManager",
+                    "devicesSysNames")
+    found = []
+    for name in (names[0] if names and isinstance(names[0], list) else []):
+        everything = _busctl("call", "org.kde.KWin", f"/org/kde/KWin/InputDevice/{name}", "org.freedesktop.DBus.Properties",
+                             "GetAll", "s", "org.kde.KWin.InputDevice")
+        if everything and isinstance(everything[0], list) and everything[0] and isinstance(everything[0][0], dict):
+            found.append((name, everything[0][0]))
+    return found
+
+
 def aanwijzers() -> list[Aanwijzer]:
     if _c.VOORBEELD:
         if _c._VB["aanwijzers"] is None:
@@ -775,15 +808,7 @@ def aanwijzers() -> list[Aanwijzer]:
                 Aanwijzer("event7", "Touchpad", True, True, False, True, 55, True,
                           {"aan", "linkshandig", "natuurlijk", "snelheid", "tikken"})]
         return _c._VB["aanwijzers"]
-    namen = _busctl("get-property", "org.kde.KWin", "/org/kde/KWin/InputDevice", "org.kde.KWin.InputDeviceManager",
-                    "devicesSysNames")
-    knopen = []
-    for sysnaam in (namen[0] if namen and isinstance(namen[0], list) else []):
-        alles = _busctl("call", "org.kde.KWin", f"/org/kde/KWin/InputDevice/{sysnaam}", "org.freedesktop.DBus.Properties",
-                        "GetAll", "s", "org.kde.KWin.InputDevice")
-        if alles and isinstance(alles[0], list) and alles[0] and isinstance(alles[0][0], dict):
-            knopen.append(lees_knoop(sysnaam, alles[0][0]))
-    lijst = groepeer(knopen)
+    lijst = groepeer([lees_knoop(sysnaam, eigenschappen) for sysnaam, eigenschappen in _kwin_inputs()])
     _LEDEN.clear()
     _LEDEN.update({a.sysnaam: a.knopen for a in lijst})
     return lijst

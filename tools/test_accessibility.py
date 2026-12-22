@@ -12,7 +12,8 @@ What we check:
   - Flash the screen for alerts: kaccessrc [Bell] VisibleBell and KWin's systembell effect;
   - Mono audio: WirePlumber's node.features.audio.mono, saved; hidden when this WirePlumber does not have it;
   - Bounce keys and mouse keys: kaccessrc Keyboard/BounceKeys and Mouse/MouseKeys;
-  - On-screen keyboard: KWin's input method (Plasma Keyboard, else Maliit) and its VirtualKeyboard D-Bus property;
+  - On-screen keyboard: KWin's input method (Plasma Keyboard, else Maliit) and when it shows (never, with touch, always),
+    with the properties that KWin 6.8 really has on D-Bus (B416);
   - Live captions: installed or not (flatpak info);
   - the page: every row, rows hidden (and logged) for what the image cannot do, an empty card hidden with its heading,
     and the screen reader's Windows key + Ctrl + Enter (bugos-panel);
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import json
 import os
 import sys
 import tempfile
@@ -59,7 +61,10 @@ STORE: dict[tuple[str, str, str], str] = {}     # the user's own KDE files
 SYSTEM: dict[tuple[str, str, str], str] = {("kdeglobals", "KDE", "AnimationDurationFactor"): "0.85"}   # /etc/xdg
 CALLS: list[tuple[str, ...]] = []
 FAKE = {"wpctl": "node.features.audio.mono\nnode.restore-default-targets\n", "mono": "false",
-        "kwin": "kwin 6.4.5", "vk": True, "flatpak": 1,
+        "kwin": "kwin 6.4.5", "flatpak": 1,
+        # KWin's VirtualKeyboard on D-Bus. KWin 6.8 has `mode` (0 never, 1 after a touch or a pen, 2 always), an older one
+        # `enabled`. And KWin's input devices: what each of them is.
+        "vk": {"mode": 1}, "inputs": {"event3": "keyboard", "event5": "pointer"},
         # KWin's effects: a graphics card (without one KWin 6.8 has no /Effects at all), and the effects that are loaded.
         "gpu": True, "loaded": {"zoom", "systembell"}}
 
@@ -96,8 +101,23 @@ def fake_draai(*cmd: str, invoer: str | None = None, timeout: int = 15) -> tuple
     if c[0] == "kwin_wayland":
         return 0, FAKE["kwin"] + "\n"
     if c[0] == "busctl":
-        if "get-property" in c:
-            return 0, '{"type":"b","data":%s}\n' % ("true" if FAKE["vk"] else "false")
+        if "devicesSysNames" in c:
+            return 0, json.dumps({"type": "as", "data": list(FAKE["inputs"])}) + "\n"
+        if "GetAll" in c:
+            kind = FAKE["inputs"][next(x for x in c if x.startswith("/org/")).rsplit("/", 1)[1]]
+            return 0, json.dumps({"type": "a{sv}", "data": [{k: {"type": "b", "data": k == kind} for k in (
+                "keyboard", "pointer", "touchpad", "touch", "tabletTool", "tabletPad")}]}) + "\n"
+        if "org.kde.kwin.VirtualKeyboard" in c:
+            name = c[c.index("org.kde.kwin.VirtualKeyboard") + 1]
+            if name not in FAKE["vk"]:
+                return 1, f"Failed to get property {name} on interface org.kde.kwin.VirtualKeyboard: Unknown object or interface\n"
+            if "set-property" in c:
+                kind, value = c[c.index(name) + 1:][:2]
+                if kind != {bool: "b", int: "i"}[type(FAKE["vk"][name])]:
+                    return 1, "Failed to set property: Wrong type\n"
+                FAKE["vk"][name] = json.loads(value)
+                return 0, ""
+            return 0, json.dumps({"type": {bool: "b", int: "i"}[type(FAKE["vk"][name])], "data": FAKE["vk"][name]}) + "\n"
         return 0, ""
     if c[0] == "flatpak":
         return FAKE["flatpak"], ""
@@ -269,19 +289,40 @@ for name, (group, key) in (("stuitertoetsen", ("Keyboard", "BounceKeys")), ("mui
 apps = TMP / "applications"
 apps.mkdir()
 os.environ["BUGOS_APPLICATIONS"] = str(apps)
-check(bz.schermtoetsenbord_bestand() == "" and bz.zet_schermtoetsenbord(True) is False,
+check(bz.schermtoetsenbord_bestand() == "" and not bz.schermtoetsenbord_keuzes()
+      and bz.zet_schermtoetsenbord("always") is False,
       "On-screen keyboard: not offered (and never turned on) without Plasma Keyboard or Maliit")
 (apps / "com.github.maliit.keyboard.desktop").touch()
 check(bz.schermtoetsenbord_bestand().endswith("com.github.maliit.keyboard.desktop"), "On-screen keyboard: Maliit")
 (apps / "org.kde.plasma.keyboard.desktop").touch()
-CALLS.clear()
-ok = bz.zet_schermtoetsenbord(True)
-check(ok and STORE[("kwinrc", "Wayland", "InputMethod")].endswith("org.kde.plasma.keyboard.desktop")
-      and STORE[("kwinrc", "Wayland", "VirtualKeyboardEnabled")] == "true"
-      and any("set-property" in c and c[-1] == "true" for c in calls_of("busctl")),
-      "On-screen keyboard on: Plasma Keyboard is KWin's input method, enabled over D-Bus")
-FAKE["vk"] = False
-check(not bz.schermtoetsenbord(), "On-screen keyboard: KWin's VirtualKeyboard 'enabled' is the state")
+INPUT_METHOD = ("kwinrc", "Wayland", "InputMethod")
+check(bz.schermtoetsenbord() == "never", "On-screen keyboard: 'Never' as long as KWin has no input method to show")
+STORE[INPUT_METHOD] = "/usr/share/applications/org.fcitx.Fcitx5.desktop"
+check(bz.schermtoetsenbord() == "never", "On-screen keyboard: another input method (Chinese, Japanese) is not a keyboard on "
+      "the screen")
+for choice, number in (("always", 2), ("touch", 1), ("never", 0)):
+    ok = bz.zet_schermtoetsenbord(choice)
+    check(ok and FAKE["vk"] == {"mode": number} and STORE.get(("kwinrc", "Wayland", "VirtualKeyboardMode")) == str(number)
+          and bz.schermtoetsenbord() == choice,
+          f"On-screen keyboard '{choice}': KWin does it now (mode {number}) and after the next sign-in")
+check(STORE[INPUT_METHOD].endswith("org.kde.plasma.keyboard.desktop"), "On-screen keyboard: Plasma Keyboard is KWin's input "
+      "method")
+check(bz.schermtoetsenbord_keuzes() == ("never", "always"),
+      "On-screen keyboard: 'With touch' is not offered without a touch screen (it would do the same as 'Never')")
+for kind in ("touch", "tabletTool"):
+    FAKE["inputs"]["event9"] = kind
+    check(bz.schermtoetsenbord_keuzes() == ("never", "touch", "always"), f"On-screen keyboard: 'With touch' is offered ({kind})")
+# A KWin before `mode`: on means with touch, and it cannot do always.
+FAKE["vk"] = {"enabled": False}
+check(bz.schermtoetsenbord_keuzes() == ("never", "touch") and bz.schermtoetsenbord() == "never"
+      and bz.zet_schermtoetsenbord("touch") and FAKE["vk"] == {"enabled": True} and bz.schermtoetsenbord() == "touch"
+      and STORE.get(("kwinrc", "Wayland", "VirtualKeyboardEnabled")) == "true",
+      "On-screen keyboard: with an older KWin the old property still works")
+del FAKE["inputs"]["event9"]
+check(not bz.schermtoetsenbord_keuzes(), "On-screen keyboard: not offered when only 'Never' is left (an older KWin, no touch "
+      "screen)")
+FAKE["vk"] = {}
+check(bz.zet_schermtoetsenbord("always") is False, "On-screen keyboard: False when KWin does not take it")
 
 check(not bz.live_captions(), "Live captions: not installed (flatpak info fails)")
 FAKE["flatpak"] = 0
@@ -349,9 +390,27 @@ check(page.melding.isVisibleTo(page.window()) and page.melding.tekst.text() == "
       f"({page.melding.tekst.text()!r}, {page.filter_knop.text()!r})")
 bi.zet_kleurfilter = real_filter
 
+
+def osk_row() -> tuple[list[str], list[str]]:
+    """The choices of On-screen keyboard that you see, and which one is chosen."""
+    buttons = [b for b in page.osk.knoppen.values() if b.isVisibleTo(page)]
+    return [b.text() for b in buttons], [b.text() for b in buttons if b.isChecked()]
+
+
+check(osk_row() == (["Never", "With touch", "Always"], ["Never"]), f"page: when the on-screen keyboard shows {osk_row()}")
+page.osk.knoppen["always"].click()
+settle()
+check(bi._VB["schermtoetsenbord"] == "always" and osk_row()[1] == ["Always"], "page: choosing 'Always' saves it")
+real_osk, bi.zet_schermtoetsenbord = bi.zet_schermtoetsenbord, lambda _choice: False
+page.osk.knoppen["touch"].click()
+settle()
+check(page.melding.tekst.text() == "That did not work." and osk_row()[1] == ["Always"],
+      f"page: a choice KWin does not take says so, and the row shows what it is {osk_row()}")
+bi.zet_schermtoetsenbord = real_osk
+
 # What this image cannot do is hidden, and logged; a card with nothing left goes with its heading.
 state = (False, False, True, False, False, False, False, True, False, "zwart", [], "uit", False, False, False, False,
-         False, False, False, False, False, "", False)
+         False, False, False, False, False, (), "never")
 page.toon(state)
 settle()
 titles = shown()
@@ -365,6 +424,11 @@ check(not page.filter_kaart.isVisibleTo(page) and not page.filter_kop.isVisibleT
 journal = (TMP / "journal.log").read_text(encoding="utf-8") if (TMP / "journal.log").exists() else ""
 check(all(f"{g} hidden:" in journal for g in gone) and "Text cursor thickness hidden:" in journal,
       "page: each hidden row is logged to the journal, and why")
+
+page.toon((*state[:-2], ("never", "always"), "touch"))
+settle()
+check(osk_row() == (["Never", "Always"], ["Never"]),
+      f"page: without a touch screen 'With touch' is left out, and shown as 'Never' {osk_row()}")
 
 # --------------------------------------------------------------- what the screen reader says by itself (B405) ---
 # Qt on Linux passes an Announcement on to the screen reader, and drops an Alert (checked with Orca in the image).
