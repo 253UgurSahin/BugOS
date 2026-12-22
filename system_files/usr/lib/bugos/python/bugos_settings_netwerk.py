@@ -619,6 +619,8 @@ class WifiPagina(Blad):
     uitleg_en = "Click a network to connect. BugOS remembers the password."
     zoekwoorden = ("wifi wlan internet netwerk draadloos wachtwoord kabel ethernet verbinding wifi wi-fi wlan "
                    "internet network wireless password cable ethernet connection")
+    HARD_UIT = ("Wifi staat uit met een knop of schakelaar op de computer (vliegtuigstand). Zet die eerst om.",
+                "Wi-Fi is turned off with a switch or key on the computer (airplane mode). Switch it back first.")
 
     def bouw(self) -> None:
         g = self.kaart()
@@ -679,8 +681,12 @@ class WifiPagina(Blad):
 
     def ververs(self, opnieuw: bool = False) -> None:
         self.hoofd.zet_uitleg(t("Even zoeken…", "Searching…"))
-        op_achtergrond(self, lambda: tegelijk(bi.wifi_aan, lambda: bi.netwerken(opnieuw), bi.kabel, bi.heeft_wifi),
-                       self.toon)
+        op_achtergrond(self, lambda: self.lees(opnieuw), self.toon)
+
+    @staticmethod
+    def lees(opnieuw: bool = False) -> tuple:
+        radio, *rest = tegelijk(bi.wifi_radio, lambda: bi.netwerken(opnieuw), bi.kabel, bi.heeft_wifi)
+        return radio == "aan", *rest, radio == "hard"
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
@@ -722,16 +728,21 @@ class WifiPagina(Blad):
     def toon(self, uitkomst) -> None:
         if not uitkomst:
             return
-        aan, netwerken, kabel, wifi = uitkomst
+        aan, netwerken, kabel, wifi, *rest = uitkomst
+        hard = bool(rest and rest[0])   # off with a switch or key of the computer: this switch does not help then (B326)
         self.schakel.zet_stil(aan)
+        if not hard and self.melding.tekst.text() == t(*self.HARD_UIT):
+            self.melding.hide()
         self.toon_kabel(kabel)
         self.show_wifi(wifi)
         if not wifi:
             log_hidden("Wi-Fi", "no Wi-Fi adapter in this computer (nmcli)")
             return
-        nu = next((n for n in netwerken if n.verbonden), None)
+        nu = next((n for n in netwerken if n.verbonden), None) if aan else None
         self.hoofd.zet_uitleg(t(f"Verbonden met {nu.naam}", f"Connected to {nu.naam}") if nu else
-                              (t("Niet verbonden", "Not connected") if aan else t("Uit", "Off")))
+                              t("Niet verbonden", "Not connected") if aan else
+                              t("Uit met een knop of schakelaar op de computer (vliegtuigstand)",
+                                "Off with a switch or key on the computer (airplane mode)") if hard else t("Uit", "Off"))
         leeg_groep(self.lijst)
         for n in netwerken:
             slot = t(" · met wachtwoord", " · with password") if n.beveiligd else t(" · open netwerk", " · open network")
@@ -771,7 +782,16 @@ class WifiPagina(Blad):
         op_achtergrond(self, lambda: bi.kabel_verbind(apparaat), klaar)
 
     def zet_wifi(self, aan: bool) -> None:
-        op_achtergrond(self, lambda: bi.zet_wifi(aan), lambda _u: QTimer.singleShot(1500, self.ververs))
+        def klaar(uitkomst) -> None:
+            ok, radio = uitkomst or (False, "")
+            if aan and radio == "hard":   # NetworkManager accepts it, and Wi-Fi stays off
+                self.melding.toon(t(*self.HARD_UIT), "let_op", seconden=0)
+            elif not ok:
+                self.melding.toon(t("Kan wifi niet aanzetten.", "Couldn't turn on Wi-Fi.") if aan else
+                                  t("Kan wifi niet uitzetten.", "Couldn't turn off Wi-Fi."), "fout")
+            QTimer.singleShot(1500, self.ververs)
+
+        op_achtergrond(self, lambda: (bi.zet_wifi(aan), bi.wifi_radio()), klaar)
 
     def verbind(self, n: bi.Netwerk) -> None:
         if not n.beveiligd:

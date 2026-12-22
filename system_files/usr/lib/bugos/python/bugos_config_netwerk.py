@@ -113,10 +113,20 @@ def heeft_wifi() -> bool:
     return code != 0 or any(r.strip() == "wifi" for r in uit.splitlines())
 
 
-def wifi_aan() -> bool:
+def wifi_radio() -> str:
+    """'aan', 'uit', 'hard' = off with a switch or key of the computer itself (BugOS cannot turn it on then), or '' =
+    NetworkManager does not answer."""
     if _c.VOORBEELD:
-        return _c._VB["wifi"]
-    return _c.draai("nmcli", "-t", "-f", "WIFI", "radio")[1].strip() == "enabled"
+        return "aan" if _c._VB["wifi"] else "uit"
+    code, uit = _c.draai("nmcli", "-t", "-f", "WIFI-HW,WIFI", "radio")
+    hardware, _, radio = uit.strip().rpartition(":")
+    if code != 0 or not radio:
+        return ""
+    return "hard" if hardware == "disabled" else "aan" if radio == "enabled" else "uit"
+
+
+def wifi_aan() -> bool:
+    return wifi_radio() == "aan"
 
 
 def zet_wifi(aan: bool) -> bool:

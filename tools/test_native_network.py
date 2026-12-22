@@ -1015,6 +1015,37 @@ klopt(not wifi.kabel.isHidden() and wifi.hoofd.isHidden(),
 wifi.ververs()
 wacht()
 
+# ---- B326: Wi-Fi is off with the laptop's own switch or key. NetworkManager accepts 'on' and Wi-Fi stays off: the switch
+# in Settings went back by itself, without a word. nmcli knows why (WIFI-HW).
+_radio = {out: vang(bi.wifi_radio, antwoord=lambda c, o=out: (0 if o else 8, o))[1] if hasattr(bi, "wifi_radio") else None
+          for out in ("enabled:enabled\n", "enabled:disabled\n", "disabled:disabled\n", "missing:enabled\n", "")}
+klopt(list(_radio.values()) == ["aan", "uit", "hard", "aan", ""], f"B326: what NetworkManager says about the switch ({_radio})")
+
+
+def flip(on: bool, works: bool, radio: str) -> tuple:
+    """Put the switch on or off. What stands then: (switch, the row, the message)."""
+    real = bi.zet_wifi, getattr(bi, "wifi_radio", None), bi.wifi_aan
+    bi.zet_wifi, bi.wifi_radio, bi.wifi_aan = (lambda _on: works), (lambda: radio), (lambda: radio == "aan")
+    wifi.melding.hide()
+    wifi.schakel.zet_stil(not on)
+    wifi.schakel.click()
+    wacht_ms(1700)
+    bi.zet_wifi, bi.wifi_radio, bi.wifi_aan = real
+    return (wifi.schakel.isChecked(), wifi.hoofd.uitleg.text(),
+            "" if wifi.melding.isHidden() else wifi.melding.tekst.text())
+
+
+_hard, _no, _not_off = flip(True, True, "hard"), flip(True, False, "uit"), flip(False, False, "aan")
+klopt(not _hard[0] and "vliegtuigstand" in _hard[1] and "vliegtuigstand" in _hard[2],
+      f"B326: off with a key of the computer: the row and a message say so ({_hard})")
+klopt(_no == (False, "Uit", "Kan wifi niet aanzetten.") and _not_off[::2] == (True, "Kan wifi niet uitzetten."),
+      f"B326: and when it fails for another reason, that is said too ({_no}, {_not_off})")
+flip(True, True, "hard")
+wifi.toon((True, bi.netwerken(), ("", ""), True, False))
+klopt(wifi.melding.isHidden(), "B326: the message goes when that switch is on again")
+wifi.ververs()
+wacht()
+
 # ---- opgeslagen netwerken (in de eerste kaart, onder de schakelaar)
 klopt(not wifi.opgeslagen.isHidden() and wifi.opgeslagen.parent() is wifi.hoofd.parent(),
       "opgeslagen: de regel 'Opgeslagen netwerken' staat in de eerste kaart, onder de wifi-schakelaar")
