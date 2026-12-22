@@ -461,7 +461,8 @@ Houder {
                     root.rememberPendingLaunchers()
                 }
                 else if (sleutel === "snelzet" || sleutel.startsWith("snel:")) {
-                    root.snelStatus = root.keepLate(JSON.parse(uitvoer), root.snelStatus)
+                    root.snelStatus = root.keepLate(JSON.parse(uitvoer),
+                                                    Object.assign({}, root.snelStatus, root.trayStatus))
                     // Wat het snelmenu weet, weten de icoontjes op de taakbalk dan ook meteen.
                     const t = Object.assign({}, root.trayStatus)
                     for (const k of ["internet", "wifi", "volume", "stil", "batterij", "laadt"])
@@ -476,10 +477,13 @@ Houder {
     }
     function startData(args, sleutel) { opdracht.voerUit(["bugos-start-data"].concat(args), sleutel || "") }
     // What bugos-start-data could not read in time ('late': a program that did not answer) keeps the state it had. On a
-    // busy computer the taskbar said "no internet" and the sound icon disappeared.
+    // busy computer the taskbar said "no internet" and the sound icon disappeared. Without a state from before it is left
+    // out: null would mean that there is none.
     function keepLate(fresh, old) {
-        for (const key of fresh.late || [])
+        for (const key of fresh.late || []) {
             if (key in old) fresh[key] = old[key]
+            else delete fresh[key]
+        }
         return fresh
     }
     // The quick settings: read them (--snel) and change one (--zet, which answers with the new state). A read that

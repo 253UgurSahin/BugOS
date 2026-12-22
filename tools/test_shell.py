@@ -1481,6 +1481,18 @@ klopt(waarde("snelStatus").get("bluetooth") is True and waarde("snelStatus").get
       and snelk.property("geluidIcoon") == "audio-volume-low",
       f"quick menu: what was not read in time keeps its state ({waarde('snelStatus').get('bluetooth')}, "
       f"{waarde('snelStatus').get('volume')})")
+# The first read of the quick menu after the start has no state to keep. What the taskbar already knows counts then, and
+# what nobody read yet is left out: it is not "there is none". The sound icon went away as soon as you opened the menu.
+root.setProperty("snelStatus", {})
+opdracht.klaar.emit("tray", 0, json.dumps({"internet": "kabel", "wifi": False, "volume": 30, "stil": False,
+                                           "batterij": 76, "laadt": False}))
+opdracht.klaar.emit(f"snel:{waarde('snelZetKlaar')}", 0,
+                    json.dumps(dict(SNEL, bluetooth=None, volume=None, stil=None, late=["bluetooth", "volume", "stil"])))
+wacht(50)
+klopt("bluetooth" not in waarde("snelStatus") and waarde("snelStatus").get("volume") == 30
+      and snelk.property("geluidIcoon") == "audio-volume-low",
+      f"quick menu: at the first read, what came too late is what the taskbar knows, or left out "
+      f"({'bluetooth' in waarde('snelStatus')}, {waarde('snelStatus').get('volume')}, {snelk.property('geluidIcoon')!r})")
 root.setProperty("snelStatus", {"niet_storen": True})
 wacht(50)
 _stil = paneel.findChild(QObject, "klokStil")
