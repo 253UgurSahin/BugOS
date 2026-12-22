@@ -31,7 +31,10 @@ daarom vergelijkt --controleer de plaatjes met een kleine marge in plaats van by
 from __future__ import annotations
 
 import argparse
+import atexit
 import math
+import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -127,6 +130,17 @@ STANDEN_TEKST = {
 # ------------------------------------------------------------------------------------------------- hulpmiddelen ---
 
 _LETTERS_GELADEN: dict[str, str] = {}
+
+
+def own_fonts_only() -> None:
+    """Hide the fonts of this computer from Qt, so only the repo's own (_letter) are left. Call it before the
+    QGuiApplication starts. A font of the computer with the same family name wins from addApplicationFont, and many
+    computers have an Inter of their own: the pictures then got another size (B024)."""
+    d = tempfile.mkdtemp(prefix="bugos-plymouth-fonts-")
+    atexit.register(shutil.rmtree, d, ignore_errors=True)
+    Path(d, "fonts.conf").write_text('<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd">'
+                                     f"<fontconfig><cachedir>{d}/cache</cachedir></fontconfig>", encoding="utf-8")
+    os.environ["FONTCONFIG_FILE"] = f"{d}/fonts.conf"
 
 
 def _letter(bestand: str, px: float, gewicht: QFont.Weight = QFont.Weight.Normal) -> QFont:
@@ -555,6 +569,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Maak het BugOS-opstartscherm (Plymouth-thema bugos) opnieuw.")
     ap.add_argument("--controleer", action="store_true", help="niets schrijven, alleen kijken of de repo klopt")
     args = ap.parse_args()
+    own_fonts_only()
     _app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])  # noqa: F841  (nodig voor lettertypes)
     if args.controleer:
         problemen = controleer()

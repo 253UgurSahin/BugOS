@@ -18,8 +18,12 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_plymouth.py
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -242,6 +246,19 @@ def test_maker() -> None:
     for pr in problemen:
         print(f"      {pr}")
     klopt(not problemen, "make.py: maakt precies het thema dat in de repo staat")
+    # The same on a computer that has another font called Inter (B024): fontconfig here says JetBrains Mono is 'Inter'.
+    with tempfile.TemporaryDirectory(prefix="bugos-plymouth-font-") as d:
+        fonts = Path(d) / "fonts"
+        fonts.mkdir()
+        shutil.copy(ROOT / "system_files/usr/share/fonts/bugos/JetBrainsMonoVariable.ttf", fonts / "other.ttf")
+        (Path(d) / "fonts.conf").write_text(
+            '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>'
+            f"<dir>{fonts}</dir><cachedir>{d}/cache</cachedir>"
+            '<match target="scan"><edit name="family" mode="assign"><string>Inter</string></edit></match></fontconfig>')
+        r = subprocess.run([sys.executable, str(ROOT / "tools/plymouth/make.py"), "--controleer"], capture_output=True,
+                           text=True, timeout=120, env=dict(os.environ, QT_QPA_PLATFORM="offscreen",
+                                                            FONTCONFIG_FILE=f"{d}/fonts.conf"))
+    klopt(r.returncode == 0, f"make.py: also on a computer with its own font called Inter ({r.stdout.strip()[:200]!r})")
 
 
 def test_style() -> None:
@@ -267,6 +284,8 @@ def test_style() -> None:
 
 def main() -> int:
     from PySide6.QtGui import QGuiApplication
+    import make
+    make.own_fonts_only()
     _app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])  # noqa: F841
     thema = test_bestand()
     if thema is not None:
