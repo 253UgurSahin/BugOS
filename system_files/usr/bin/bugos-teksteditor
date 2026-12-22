@@ -169,6 +169,7 @@ class Blad(QPlainTextEdit):
         self.session_id = ts.new_tab_id()
         self.session_dirty = True
         self.session_has_buffer = False
+        self._stand_ins: dict[str, str] = {}   # (see to_sheet)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setObjectName("blad")
         self.setPlaceholderText(t("Begin met typen…", "Start typing…"))
@@ -204,7 +205,7 @@ class Blad(QPlainTextEdit):
         # The blink time can change while the editor runs (Settings): follow it at once.
         QGuiApplication.styleHints().cursorFlashTimeChanged.connect(self._blink_time_changed)
         if gelezen is not None:
-            self.setPlainText(gelezen.tekst)
+            self.setPlainText(self.to_sheet(gelezen.tekst))
         self.zet_taal(self.taal)
         self.document().setModified(False)
         self.eigen_stempel = gelezen.stamp if gelezen else self.stempel_nu()
@@ -754,8 +755,17 @@ class Blad(QPlainTextEdit):
     def tekst(self) -> str:
         """De tekst precies zoals hij is. (toPlainText maakt van een harde spatie een gewone: dat zou je bestand
         ongemerkt veranderen.)"""
-        ruw = self.document().toRawText()
-        return ruw.replace("\u2029", "\n").replace("\u2028", "\n").replace("\ufdd0", "").replace("\ufdd1", "")
+        ruw = self.document().toRawText().replace("\u2029", "\n").replace("\ufdd0", "").replace("\ufdd1", "")
+        for char, stand_in in self._stand_ins.items():
+            ruw = ruw.replace(stand_in, char)
+        return ruw
+
+    def to_sheet(self, text: str) -> str:
+        """Text for this sheet, with something else in the place of what Qt cannot hold; tekst() puts that back (B443)."""
+        self._stand_ins = te.stand_ins(text, self._stand_ins)
+        for char, stand_in in self._stand_ins.items():
+            text = text.replace(char, stand_in)
+        return text
 
     def needs_buffer(self) -> bool:
         """Does the session have to keep this tab's text? Yes for an Untitled tab with text, and for unsaved changes;
@@ -2393,7 +2403,7 @@ class Teksteditor(QWidget):
         schuif = blad.verticalScrollBar().value()
         c = blad.textCursor()
         c.select(QTextCursor.SelectionType.Document)
-        c.insertText(gelezen.tekst)   # zo kun je het opnieuw laden ook ongedaan maken
+        c.insertText(blad.to_sheet(gelezen.tekst))   # zo kun je het opnieuw laden ook ongedaan maken
         c.setPosition(min(plek, max(0, blad.document().characterCount() - 1)))
         blad.setTextCursor(c)
         blad.verticalScrollBar().setValue(schuif)

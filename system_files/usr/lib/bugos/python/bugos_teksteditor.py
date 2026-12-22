@@ -141,6 +141,20 @@ def naar_lf(tekst: str) -> str:
     return tekst.replace("\r\n", "\n").replace("\r", "\n")
 
 
+# What a sheet of Qt cannot hold: U+2029 ends a line there, and U+FDD0 and U+FDD1 a frame.
+_NOT_IN_A_SHEET = re.compile("[\u2029\ufdd0\ufdd1]")
+
+
+def stand_ins(text: str, known: dict[str, str]) -> dict[str, str]:
+    """{character of the file: what stands for it in the sheet}, for the ones above that are in this text, and the ones known
+    already. What stands for them has no meaning of its own (U+FDD2 and on) and is not in the text, so what comes out of the
+    sheet is exactly what went in (B443)."""
+    new = set() if text.isascii() else set(_NOT_IN_A_SHEET.findall(text)).difference(known)
+    free = (c for c in map(chr, (*range(0xFDD2, 0xFDF0), *range(0xE000, 0xF900)))
+            if c not in text and c not in known.values())
+    return {**known, **dict(zip(sorted(new), free))}
+
+
 def digest(data: bytes) -> str:
     """The content of a file in a few letters: did another program change it, or only its time?"""
     return hashlib.blake2b(data, digest_size=16).hexdigest()

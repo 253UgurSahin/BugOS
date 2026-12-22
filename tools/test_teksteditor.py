@@ -608,6 +608,39 @@ klopt(_saved == ["todo.py", ".gitignore", "todo.txt", "Version 1.2.txt"],
       f"a new text: .txt only behind a name without an ending ({_saved})")
 _saved = [_save_as("Makefile", "Makefile.old"), _save_as("Makefile", "rules"), _save_as("plain.txt", "second")]
 klopt(_saved == ["Makefile.old", "rules", "second.txt"], f"another name: only a text file (.txt) gets .txt ({_saved})")
+
+# B443: the characters that a sheet of Qt keeps for itself (U+2028, U+2029, U+FDD0 and U+FDD1) come back out of it as they
+# were in the file. U+FDD2 is what stands for one of them, unless the file has that itself.
+_odd = '{"titel": "een\u2028twee\u2029drie\ufdd0vier\ufdd1vijf\ufdd2zes\U0001f600"}\nregel twee\n'
+(_team / "odd.json").write_bytes(_odd.encode())
+
+
+def _with_space(tab) -> bytes:
+    """What is in the file after a space at the end and Save."""
+    tab.moveCursor(QTextCursor.MoveOperation.End)
+    tab.insertPlainText(" ")
+    s1.opslaan(tab)
+    return tab.pad.read_bytes()
+
+
+_to = s1.open_bestand(_team / "odd.json")
+klopt(_to.blockCount() == 3 and _to.tekst() == _odd, f"U+2028 and U+2029 are not the end of a line ({_to.tekst()!r})")
+_new = _with_space(_to)
+klopt(_new == (_odd + " ").encode(), f"saved: only the space is new ({_new!r})")
+_to.insertPlainText("x")
+_entry = _to.session_entry(ed.keeper().folder)
+_back = s1.herstel_tab({**_entry, "digest": _to.digest})
+klopt(_back.tekst() == _odd + " x" and _with_space(_back) == (_odd + " x ").encode(), f"back in a session: too ({_back.tekst()!r})")
+_back.document().setModified(False)
+s1.sluit_blad(_back)
+_to.document().setModified(False)
+_elsewhere("odd.json", "een\u2029\ue000\n")
+s1._bekijk_buiten(str(_team / "odd.json"))
+klopt(_to.tekst() == "een\u2029\ue000\n", f"loaded again: too ({_to.tekst()!r})")
+_to.undo()
+klopt(_to.tekst() == _odd + " x", f"and undo of that ({_to.tekst()!r})")
+_to.document().setModified(False)
+s1.sluit_blad(_to)
 _asked.clear()
 _td = s1.open_bestand(_team / "d.txt")
 _mine(_td)
