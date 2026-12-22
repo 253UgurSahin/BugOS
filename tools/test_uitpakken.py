@@ -10,6 +10,7 @@ Alles twee keer: met libarchive (zoals op BugOS) en met alleen Python (BUGOS_GEE
 from __future__ import annotations
 
 import base64
+import contextlib
 import ctypes
 import errno
 import importlib.machinery
@@ -79,6 +80,33 @@ maak_zip(A / "los.zip", {"een.txt": b"1", "twee.txt": b"2", "map/drie.txt": b"3"
 maak_zip(A / "zondermap.zip", {"x/y/z.txt": b"z"})
 # Een zip met Windows-scheidingstekens.
 maak_zip(A / "windows.zip", {"docs\\brief.txt": b"brief"})
+# B120: names that not every drive can have. 140 Russian letters are fine on Windows and 260 bytes on Linux, which has room for 255.
+LONG = "Договор аренды нежилого помещения " * 4
+maak_zip(A / "long.zip", {"a.txt": b"a", f"{LONG}1.pdf": b"first", f"{LONG}2.pdf": b"second", f"{LONG}/in it.txt": b"deep", "z.txt": b"z"})
+maak_zip(A / "strange.zip", {"a.txt": b"a", "What now?.pdf": b"pdf", "why?/b.txt": b"b", "z.txt": b"z"})
+maak_zip(A / "What now?.zip", {"What now?/a.txt": b"a", "What now?/b.txt": b"b"})
+
+
+@contextlib.contextmanager
+def usb_stick():
+    """The drive answers as exFAT does: EINVAL to a name with one of ? * : " < > |."""
+    echt = {naam: getattr(os, naam) for naam in ("mkdir", "replace")}
+
+    def as_exfat(naam: str, welk: int):
+        def call(*a, **k):
+            if set('?*:"<>|') & set(os.path.basename(os.fspath(a[welk]))):
+                raise OSError(errno.EINVAL, "Invalid argument", os.fspath(a[welk]))
+            return echt[naam](*a, **k)
+        return call
+    os.mkdir, os.replace = as_exfat("mkdir", 0), as_exfat("replace", 1)
+    try:
+        yield
+    finally:
+        for naam, was in echt.items():
+            setattr(os, naam, was)
+
+
+GEEN_TEKEN = 'de naam heeft een teken dat deze schijf niet kent (zoals : ? * of ")'
 # Zip slip: namen die buiten de map willen, en een link naar buiten.
 with zipfile.ZipFile(A / "kwaad.zip", "w") as z:
     z.writestr("../buiten.txt", "x")
@@ -451,6 +479,35 @@ def logica(soort: str) -> None:
         up.uitpakken(A / archief, d)
         klopt(set(namen) == set(wil | erbij), f"{archief}: é, è, ë and ï in the list ({namen})")
         klopt(bestanden_in(d) == wil | erbij, f"{archief}: and all the files on the disk ({bestanden_in(d)})")
+
+    # B120: one name that the drive cannot have does not stop the rest. A name that is too long becomes shorter.
+    d = nieuwe_map()
+    items = up.lijst(A / "long.zip")
+    r = up.uitpakken(A / "long.zip", d)
+    uit = {p.name: p.read_text() for p in d.iterdir() if p.is_file()}
+    mappen = [p for p in d.iterdir() if p.is_dir()]
+    klopt(sorted(uit.values()) == ["a", "first", "second", "z"] and not r.overgeslagen
+          and all(n.startswith("Договор аренды") and n.endswith(".pdf") for n, wat in uit.items() if wat in ("first", "second")),
+          f"names of 140 Russian letters: all the files, with a shorter name and their own extension ({uit})")
+    klopt(len(mappen) == 1 and bestanden_in(mappen[0]) == {"in it.txt": "deep"} and len(up.botsingen(items, d)) == 5,
+          f"a folder with such a name too, and a second time they are recognised ({up.botsingen(items, d)})")
+    d = nieuwe_map()
+    up.uitpakken(A / "long.zip", d, kies={f"{LONG}2.pdf"}, plat=True)
+    klopt(list(bestanden_in(d).values()) == ["second"], "and one of them alone (a double-click)")
+    with usb_stick():
+        d = nieuwe_map()
+        r = up.uitpakken(A / "strange.zip", d)
+        klopt(bestanden_in(d) == {"a.txt": "a", "z.txt": "z"} and r.overgeslagen == ["What now?.pdf", "why?/b.txt"]
+              and set(r.reasons.values()) == {GEEN_TEKEN}, f"a ? in a name on an exFAT stick: the rest comes out ({bestanden_in(d)}, {r})")
+        doel, strip = up.make_target(A / "What now?.zip", up.lijst(A / "What now?.zip"), nieuwe_map())
+        klopt(doel.name == "What now_" and doel.is_dir() and strip == 1, f"the new folder itself gets a name that the stick can have ({doel})")
+    # The archive has a folder where a file of yours is.
+    d = nieuwe_map()
+    (d / "hoofdstuk").write_text("my own file")
+    r = up.uitpakken(A / "boek.zip", d, strip=1)
+    klopt((d / "hoofdstuk").read_text() == "my own file" and (d / "a.txt").is_file() and (d / "script.sh").is_file()
+          and set(r.overgeslagen) == {"boek/hoofdstuk", "boek/hoofdstuk/b.txt"}
+          and set(r.reasons.values()) == {"er staat al een bestand met die naam"}, f"a file where a folder should come: it stays ({r})")
 
     # Zip slip: nooit buiten de map.
     d = nieuwe_map()
@@ -1054,6 +1111,17 @@ w.open_pad(str(W / "kwaad.zip"))
 klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst_rand) and w.banner_rand.isVisible()
       and "buiten de map" in w.banner.tekst.text() and "buiten.txt" not in "".join(namen_in_lijst(w)),
       f"zip slip: waarschuwing, en de gevaarlijke namen staan niet in de lijst ({namen_in_lijst(w)})")
+
+# B120: the same in the window.
+shutil.copy(A / "strange.zip", W / "strange.zip")
+w.open_pad(str(W / "strange.zip"))
+wacht(lambda: w.klus is None and w.stapel.currentWidget() is w.lijst_rand)
+with usb_stick():
+    w.k_alles.click()
+    w.wacht_op_klus()
+klopt(bestanden_in(W / "strange") == {"a.txt": "a", "z.txt": "z"} and w.banner.tekst.text() ==
+      f"Klaar: 2 bestanden uitgepakt naar 'strange'. 2 overgeslagen: {GEEN_TEKEN}.",
+      f"a name that the stick cannot have: the rest is there, and the window says why ({w.banner.tekst.text()!r})")
 
 # Kapot of geen archief: een melding, terug naar het begin.
 w.open_pad(str(A / "half.zip"))

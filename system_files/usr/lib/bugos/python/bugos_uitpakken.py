@@ -131,11 +131,26 @@ def stam(pad: str | os.PathLike) -> str:
     return naam
 
 
+NAME_MAX = 255      # bytes
+
+
+def _fit(name: str) -> str:
+    """A name that is too long for a Linux drive (Windows counts 255 letters, and a Russian letter is 2 bytes): cut, with
+    its extension, and with a number that keeps it apart from another long name that starts the same."""
+    raw = os.fsencode(name)
+    if len(raw) <= NAME_MAX:
+        return name
+    ext = PurePosixPath(name).suffix
+    end = os.fsencode(f"~{zlib.crc32(raw):08x}{ext if len(ext) <= 10 else ''}")
+    return raw[:NAME_MAX - len(end)].decode("utf-8", "ignore").rstrip() + os.fsdecode(end)
+
+
 def veilige_naam(naam: str) -> PurePosixPath | None:
     """Een naam uit een archief als veilig, relatief pad, of None als hij buiten de map zou komen.
 
     Windows-programma's zetten soms '\\' in een zip: dat wordt '/'. '/etc/passwd' en 'C:/x' worden None, net als
-    alles met '..' erin (zoals Windows 'Alles uitpakken' ook doet). Names with control characters are None too."""
+    alles met '..' erin (zoals Windows 'Alles uitpakken' ook doet). Names with control characters are None too. A name
+    that is too long becomes shorter (_fit)."""
     naam = naam.replace("\\", "/")
     if not naam or naam.startswith("/") or (len(naam) > 1 and naam[1] == ":"):
         return None
@@ -145,7 +160,7 @@ def veilige_naam(naam: str) -> PurePosixPath | None:
     # No control characters (a new line, NUL, escape): they could add lines to a starter made from this name.
     if any(ord(c) < 0x20 or c == "\x7f" for c in naam):
         return None
-    return PurePosixPath(*delen)
+    return PurePosixPath(*map(_fit, delen))
 
 
 def gemeenschappelijke_map(items: Iterable[Item]) -> str:
@@ -189,16 +204,22 @@ def uitpak_doel(archief: Path, items: list[Item], map_: Path | None = None) -> t
 
 
 def make_target(archief: Path, items: list[Item], map_: Path | None = None) -> tuple[Path, int]:
-    """uitpak_doel(), with that folder made: always a new one, also when another window just took the same name."""
+    """uitpak_doel(), with that folder made: always a new one, also when another window just took the same name. A drive
+    that does not allow a ? or : in its name gets a _ there."""
+    schoon = False
     for _ in range(100):
         doel, strip = uitpak_doel(archief, items, map_)
+        if schoon:
+            doel = vrije_naam(doel.with_name(re.sub(r'[:*?"<>|\\]', "_", doel.name)))
         try:
             doel.mkdir()
             return doel, strip
         except FileExistsError:
             continue
         except OSError as e:
-            raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
+            if schoon or e.errno not in NAME_ERRORS:
+                raise _write_error(e) from None
+            schoon = True
     raise Fout("schrijven", str(doel))
 
 
@@ -784,6 +805,25 @@ def _gekozen(naam: str, kies: set[str] | None) -> bool:
     return any(naam == k or naam.startswith(k.rstrip("/") + "/") for k in kies)
 
 
+NAME_ERRORS = (errno.EINVAL, errno.EILSEQ)      # how a drive refuses a name (exFAT and FAT: with a ? or : in it)
+
+
+def _refused(e: OSError) -> str:
+    """Why this one file cannot be put there, in words for the user. '' = nothing can be written any more (a full disk)."""
+    if e.errno in NAME_ERRORS:
+        return t("de naam heeft een teken dat deze schijf niet kent (zoals : ? * of \")",
+                 "the name has a character this drive does not allow (like : ? * or \")")
+    if e.errno == errno.ENAMETOOLONG:
+        return t("de naam is te lang voor deze schijf", "the name is too long for this drive")
+    if e.errno in (errno.EEXIST, errno.ENOTDIR):
+        return t("er staat al een bestand met die naam", "a file with that name is already there")
+    return ""
+
+
+def _write_error(e: OSError) -> Fout:
+    return Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e))
+
+
 def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str | None = None,
               kies: set[str] | None = None, strip: int = 0, vervang: bool = True,
               voortgang: Callable[[int, str], None] | None = None,
@@ -796,13 +836,14 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
     plat: alles los in doel, zonder de mappen eromheen (een bestand dat je naar buiten sleept).
     Nooit buiten doel: zulke namen en links worden overgeslagen (in resultaat.overgeslagen).
     A folder that is already there is never replaced by a file or a link, also not with vervang (B077).
+    A file that the drive refuses is skipped with the reason, and the rest goes on (B120).
     written: filled with everything this extraction writes, also when it stops halfway (see remove_written)."""
     archief = Path(pad)
     doel = Path(doel)
     try:
         doel.mkdir(parents=True, exist_ok=True)
     except OSError as e:
-        raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
+        raise _write_error(e) from None
     if not os.access(doel, os.W_OK):
         raise Fout("schrijven", str(doel))
     res = Resultaat(overgeslagen=[], bestond=[])
@@ -815,16 +856,22 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
         if written is not None:
             written[str(path.relative_to(doel))] = [] if _is_folder(path) else stamp(path)
 
-    def make_folder(path: Path) -> None:
+    def make_folder(path: Path) -> str:
+        """'' or why it cannot be there (_refused)."""
         if path.is_dir():
-            return
+            return ""
         new = [p for p in (path, *path.parents) if doel in p.parents and not os.path.lexists(p)]
         try:
             path.mkdir(parents=True, exist_ok=True)
         except OSError as e:
-            raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
-        for p in reversed(new):
-            made(p)
+            if why := _refused(e):
+                return why
+            raise _write_error(e) from None
+        finally:
+            for p in reversed(new):
+                if p.is_dir():
+                    made(p)
+        return ""
 
     lezer = _open(archief, wachtwoord)
     try:
@@ -856,8 +903,9 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
             if it.map:
                 if doelpad.is_symlink():
                     res.overgeslagen.append(it.naam)
+                elif why := make_folder(doelpad):
+                    res.skip(it.naam, why)
                 else:
-                    make_folder(doelpad)
                     res.mappen += 1
                     if it.tijd is not None:
                         tijden.append((doelpad, it.tijd))
@@ -876,13 +924,17 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                 res.bestond.append(it.naam)
                 lezer.sla_over()
                 continue
-            make_folder(doelpad.parent)
+            if why := make_folder(doelpad.parent):
+                res.skip(it.naam, why)
+                lezer.sla_over()
+                continue
             if it.link:
                 # Een symbolische link: alleen als hij binnen de map blijft (en relatief is).
                 if not _link_binnen(doel, doelpad.parent, it.link):
                     res.overgeslagen.append(it.naam)
+                elif why := _in_one_step(lambda temp, to=it.link: os.symlink(to, temp), doelpad):
+                    res.skip(it.naam, why)
                 else:
-                    _in_one_step(lambda temp, to=it.link: os.symlink(to, temp), doelpad)
                     made(doelpad)
                     res.bestanden += 1
                 lezer.sla_over()
@@ -898,7 +950,10 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                     res.overgeslagen.append(it.naam)
                     lezer.sla_over()
                     continue
-                _in_one_step(lambda temp, source=bron: shutil.copy2(source, temp, follow_symlinks=False), doelpad)
+                if why := _in_one_step(lambda temp, source=bron: shutil.copy2(source, temp, follow_symlinks=False), doelpad):
+                    res.skip(it.naam, why)
+                    lezer.sla_over()
+                    continue
                 made(doelpad)
                 res.bestanden += 1
                 gemaakt[it.naam] = doelpad
@@ -909,7 +964,7 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
             try:
                 fd, tijdelijk = tempfile.mkstemp(prefix=".bugos-uitpak-", dir=doelpad.parent)
             except OSError as e:
-                raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
+                raise _write_error(e) from None
             try:
                 with os.fdopen(fd, "wb") as f:
                     for blok in lezer.lees_blokken(it):
@@ -926,9 +981,12 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                     os.unlink(tijdelijk)
                 except OSError:
                     pass
-                if isinstance(e, OSError):
-                    raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
-                raise
+                if not isinstance(e, OSError):
+                    raise
+                if why := _refused(e):      # (all of it is read: the name comes last)
+                    res.skip(it.naam, why)
+                    continue
+                raise _write_error(e) from None
             made(doelpad)
             if it.tijd is not None:
                 tijden.append((doelpad, it.tijd))
@@ -979,17 +1037,20 @@ def _onthoud(eigen: set[tuple[int, int]], pad: Path) -> None:
     eigen.add((st.st_dev, st.st_ino))
 
 
-def _in_one_step(make: Callable[[Path], object], path: Path) -> None:
+def _in_one_step(make: Callable[[Path], object], path: Path) -> str:
     """Make a link or a copy under a hidden name and then give it its real name in one step. When it cannot be made (a
     drive without links, a full disk) the file that was there is still there. A folder is never replaced: the rename
-    refuses that."""
+    refuses that. '' or why the drive does not take it (_refused)."""
     temp = path.with_name(f".bugos-uitpak-{os.getpid()}-{os.urandom(4).hex()}")
     try:
         make(temp)
         os.replace(temp, path)
-    except BaseException:
+    except OSError as e:
         temp.unlink(missing_ok=True)
-        raise
+        if why := _refused(e):
+            return why
+        raise _write_error(e) from None
+    return ""
 
 
 # ===================================================================================================== inpakken
