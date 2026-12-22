@@ -1761,8 +1761,17 @@ wf.resize(1100, 640)
 wacht(lambda: wf.k_vorige.isVisible() and bar_fits())
 klopt(bar_fits() and all(k.isVisible() for k in (wf.k_vorige, wf.k_volgende, wf.k_uit, wf.k_in)),
       "B532: in a wide window everything is there again")
+
+# B521: without a PDF the bar at the top says which app it is, where the tabs are otherwise.
+klopt(not wf.titlebar.title.isVisible() and wf.tabs.isVisible(), "B521: with a PDF: the tabs")
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
+QTest.qWait(30)
+_name = wf.titlebar.title
+klopt(_name.isVisible() and _name.text() == "PDF-lezer" and _name.shown_text() == "PDF-lezer" and not wf.tabs.isVisible()
+      and in_window(_name).left() == in_window(wf.k_menu).right() + 1 + 8 and 0 <= in_window(wf.plus).left() - in_window(_name).right() < 20,
+      f"B521: without a PDF: the name of the app, then '+' ({in_window(wf.k_menu).getRect()}, {in_window(_name).getRect()}, "
+      f"{in_window(wf.plus).getRect()})")
 wf.close()
 
 print()

@@ -2044,6 +2044,7 @@ class PdfLezer(QWidget):
         self.tabs.tabMoved.connect(self._tab_verschoven)
         self.tabs.tabCloseRequested.connect(lambda i: self.sluit_blad(self.tabs.tabData(i)))
         bar.add_tabs(self.tabs, bugos_ui.px(8))
+        bar.set_title(appnaam(), bugos_ui.TITLE_BAR["gap"]).margin_right = bugos_ui.px(6)   # while there are no tabs
         self.plus = bar.add_new_tab(self.openen, t("Een PDF openen (Ctrl+O)", "Open a PDF (Ctrl+O)"), bugos_ui.px(2))
         self.k_zoek = bar.add_action("search", t("Zoeken (Ctrl+F)", "Find (Ctrl+F)"), self.zoek_open)
         # (The printer is detailed: with the bar's 1.6 px line its gaps fill up, so it gets a thinner one.)
@@ -2438,7 +2439,8 @@ class PdfLezer(QWidget):
         # Without a PDF no half-empty buttons: only the ≡ menu, + and the explanation with 'Open PDF'.
         self.balk.setVisible(heeft and not self.isFullScreen())
         self.titlebar.setVisible(not self.isFullScreen())
-        for k in (self.k_zoek, self.k_print):
+        self.titlebar.title.setVisible(not heeft)
+        for k in (self.tabs, self.k_zoek, self.k_print):
             k.setVisible(heeft)
         self.bewerkbalk.setVisible(heeft and b.bewerken and not self.isFullScreen())
         for w in self.pdf_knoppen:
