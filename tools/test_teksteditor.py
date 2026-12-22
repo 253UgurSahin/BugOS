@@ -931,7 +931,7 @@ _ticks.stop()
 te.bewaar = _real_save
 _done = sum((many / f"{i:04}.txt").read_text() == "poes\n" for i in range(60))
 klopt(0 < _n == _done < 60 and w4.zoekbalk.teller.text() == f"{_n} keer vervangen in {_n} bestanden"
-      and _seen[-1][1].endswith(" van 60 bestanden"),
+      and re.fullmatch(r"Bestand \d+ van 60", _seen[-1][1]) is not None,
       f"Cancel while it replaces: it says how many files are done ({_n}, {_done}, {w4.zoekbalk.teller.text()!r}, {_seen[-1:]})")
 shutil.rmtree(many)
 

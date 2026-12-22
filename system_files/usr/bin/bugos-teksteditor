@@ -938,12 +938,12 @@ class FileProgress(VraagDialoog):
         """done files are ready (of total, if that is known). Go on? False after Cancel."""
         if self.cancelled or time.monotonic() < self._next:
             return not self.cancelled
-        n = QLocale().toString(done)
         if total:
-            self.uitleg.setText(t("{n} van {total} bestanden", "{n} of {total} files").format(
-                n=n, total=QLocale().toString(total)))
+            self.uitleg.setText(t("Bestand {n} van {total}", "File {n} of {total}").format(
+                n=QLocale().toString(min(done + 1, total)), total=QLocale().toString(total)))
         else:
-            self.uitleg.setText(t("1 bestand", "1 file") if done == 1 else t("{n} bestanden", "{n} files").format(n=n))
+            self.uitleg.setText(t("1 bestand", "1 file") if done == 1 else
+                                t("{n} bestanden", "{n} files").format(n=QLocale().toString(done)))
         self.bar.setRange(0, total)
         self.bar.setValue(done)
         self.show()
