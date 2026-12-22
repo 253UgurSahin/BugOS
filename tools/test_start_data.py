@@ -1350,6 +1350,31 @@ draai("--snel")
 _duur = __import__("time").monotonic() - _begin
 klopt(_duur < 1.6, f"quick menu: its programs run at the same time ({_duur:.2f} s; one after the other it was over 3 s)")
 
+# A program that does not answer in time (a busy computer) says nothing about the network or the sound: the taskbar
+# showed "no internet" and lost its sound icon. Those keys are named in 'late', so the shell keeps what it showed.
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+
+_loader = importlib.machinery.SourceFileLoader("start_data_module", str(SCRIPT))
+_sd = importlib.util.module_from_spec(importlib.util.spec_from_loader("start_data_module", _loader))
+_loader.exec_module(_sd)
+_path = os.environ["PATH"]
+os.environ["PATH"] = f"{NEP}:{schoon_pad()}"
+nep("nmcli", "ethernet:connected")
+nep("wpctl", "Volume: 0.75")
+_answered = (_sd.tray_status(), _sd.snel_status())
+_sd.ANSWER_TIME = 0.3
+for _naam in ("nmcli", "wpctl"):
+    (NEP / _naam).write_text("#!/usr/bin/bash\nexec sleep 3\n")
+_late = (_sd.tray_status(), _sd.snel_status())
+os.environ["PATH"] = _path
+klopt(all(x["internet"] == "kabel" and x["volume"] == 75 and not x.get("late") for x in _answered),
+      f"status: nothing is late when every program answers ({[(x['internet'], x['volume'], x.get('late')) for x in _answered]})")
+klopt(all({"internet", "wifi", "volume", "stil"} <= set(x.get("late") or []) and x["internet"] is None
+          and x["volume"] is None for x in _late),
+      f"status: a program that does not answer in time is 'late', not 'no internet' or 'no sound' "
+      f"({[(x['internet'], x['volume'], x.get('late')) for x in _late]})")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

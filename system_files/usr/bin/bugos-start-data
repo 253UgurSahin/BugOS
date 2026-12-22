@@ -34,6 +34,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -939,6 +940,10 @@ def gebruiker() -> dict:
     return {"naam": volledig, "foto": str(foto) if foto else "", "foto_tijd": tijd}
 
 
+ANSWER_TIME = 5.0   # seconds a program gets to answer
+_answers = threading.local()
+
+
 def draai(*cmd: str) -> str:
     # We lezen de uitvoer, dus in het Engels (C.UTF-8): anders zegt nmcli 'ingeschakeld'. Onze eigen
     # bugos-hulpjes houden je taal, want die laten een melding zien.
@@ -947,9 +952,32 @@ def draai(*cmd: str) -> str:
         env["LC_ALL"] = "C.UTF-8"
         env.pop("LANGUAGE", None)
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=5, env=env).stdout
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=ANSWER_TIME, env=env).stdout
+    except subprocess.TimeoutExpired:
+        _answers.late = True
+        return ""
     except (OSError, subprocess.SubprocessError):
         return ""
+
+
+def in_time(read) -> tuple:
+    """What `read` found, and whether every program it asked answered in time. No answer (a busy computer) is not the
+    same as 'off' or 'not there': the status functions name those keys in 'late', and the shell keeps what it showed."""
+    _answers.late = False
+    value = read()
+    return value, not _answers.late
+
+
+# The parts of snel_status that fill in more than the key with their own name.
+STATUS_KEYS = {"net": ("wifi", "wifi_naam", "internet"), "volume": ("volume", "stil"),
+               "power_mode": ("power_mode", "energy_saver"), "connections": ("hotspot", "hotspot_info", "vpn")}
+
+
+def mark_late(s: dict, late: list[str]) -> dict:
+    """Not read in time: unknown (None) and named in 'late'."""
+    if late:
+        s.update(dict.fromkeys(late), late=late)
+    return s
 
 
 def eigen_plek(cmd: tuple | list, app: str = "") -> list[str]:
@@ -1257,8 +1285,9 @@ def snel_status() -> dict:
              "keyboard": _quick_keyboard, "project": _quick_project, "accessibility": _quick_accessibility,
              "helderheid": helderheid}
     with ThreadPoolExecutor(max_workers=len(delen)) as pool:
-        bezig = {naam: pool.submit(doe) for naam, doe in delen.items()}
-        klaar = {naam: f.result() for naam, f in bezig.items()}
+        bezig = {naam: pool.submit(in_time, doe) for naam, doe in delen.items()}
+        antwoord = {naam: f.result() for naam, f in bezig.items()}
+    klaar = {naam: gevonden for naam, (gevonden, _op_tijd) in antwoord.items()}
     s: dict = dict(klaar["net"])
     s["bluetooth"] = klaar["bluetooth"]
     s["spel"] = klaar["spel"]
@@ -1291,7 +1320,8 @@ def snel_status() -> dict:
     s["keyboard"] = klaar["keyboard"]
     s["project"] = klaar["project"]
     s["accessibility"] = klaar["accessibility"]
-    return s
+    return mark_late(s, [key for naam, (_gevonden, op_tijd) in antwoord.items() if not op_tijd
+                         for key in STATUS_KEYS.get(naam, (naam,))])
 
 
 def _quick_outputs() -> list[dict]:
@@ -1499,22 +1529,28 @@ def tray_status() -> dict:
     """Korte status voor een icoontje op de taakbalk: internet, volume, batterij."""
     from concurrent.futures import ThreadPoolExecutor
     s: dict = {"internet": "geen", "wifi": None, "volume": None, "stil": False, "batterij": None, "laadt": False}
+    late: list[str] = []
     with ThreadPoolExecutor(max_workers=3) as pool:   # (at the same time, like snel_status)
         nm = shutil.which("nmcli")
-        radio = pool.submit(draai, "nmcli", "-t", "-f", "WIFI", "radio") if nm else None
-        apparaten = pool.submit(draai, "nmcli", "-t", "-f", "TYPE,STATE", "device") if nm else None
-        volume = pool.submit(volume_status)
+        radio = pool.submit(in_time, lambda: draai("nmcli", "-t", "-f", "WIFI", "radio")) if nm else None
+        apparaten = pool.submit(in_time, lambda: draai("nmcli", "-t", "-f", "TYPE,STATE", "device")) if nm else None
+        volume = pool.submit(in_time, volume_status)
         if nm:
-            s["wifi"] = radio.result().strip() == "enabled"
+            antwoord, op_tijd = radio.result()
+            s["wifi"] = antwoord.strip() == "enabled"
+            late += [] if op_tijd else ["wifi"]
+            antwoord, op_tijd = apparaten.result()
+            late += [] if op_tijd else ["internet"]
             soorten = set()
-            for regel in apparaten.result().splitlines():
+            for regel in antwoord.splitlines():
                 delen = regel.split(":")
                 if len(delen) >= 2 and delen[1].startswith("connected"):
                     soorten.add(delen[0])
             s["internet"] = "kabel" if "ethernet" in soorten else "wifi" if "wifi" in soorten else "geen"
-        s["volume"], s["stil"] = volume.result()
+        (s["volume"], s["stil"]), op_tijd = volume.result()
+        late += [] if op_tijd else ["volume", "stil"]
     s["batterij"], s["laadt"] = batterij()
-    return s
+    return mark_late(s, late)
 
 
 def is_donker() -> bool:

@@ -1463,6 +1463,24 @@ wacht(50)
 _thema = ROOT / "system_files/usr/share/icons/BugOS/status/scalable"
 klopt(snelk.property("internetIcoon") == "bugos-internet" and (_thema / "bugos-internet.svg").exists(),
       f"tray: internet over a cable is the screen-with-cable icon of the BugOS icon theme ({snelk.property('internetIcoon')})")
+# A busy computer: bugos-start-data names what it could not read in time ('late'). The taskbar and the quick menu keep
+# the state they had; they said "no internet" and the sound icon disappeared.
+_bezig = {"internet": None, "wifi": None, "volume": None, "stil": None, "batterij": 41, "laadt": False,
+          "late": ["internet", "wifi", "volume", "stil"]}
+opdracht.klaar.emit("tray", 0, json.dumps(_bezig))
+wacht(50)
+klopt(snelk.property("internetIcoon") == "bugos-internet" and snelk.property("geluidIcoon") == "audio-volume-low"
+      and snelk.property("batterijIcoon") == "battery-040",
+      f"taskbar: what was not read in time keeps its icon ({snelk.property('internetIcoon')}, "
+      f"{snelk.property('geluidIcoon')}, {snelk.property('batterijIcoon')})")
+root.setProperty("snelStatus", dict(SNEL, bluetooth=True, volume=30))
+opdracht.klaar.emit(f"snel:{waarde('snelZetKlaar')}", 0,
+                    json.dumps(dict(SNEL, bluetooth=None, volume=None, stil=None, late=["bluetooth", "volume", "stil"])))
+wacht(50)
+klopt(waarde("snelStatus").get("bluetooth") is True and waarde("snelStatus").get("volume") == 30
+      and snelk.property("geluidIcoon") == "audio-volume-low",
+      f"quick menu: what was not read in time keeps its state ({waarde('snelStatus').get('bluetooth')}, "
+      f"{waarde('snelStatus').get('volume')})")
 root.setProperty("snelStatus", {"niet_storen": True})
 wacht(50)
 _stil = paneel.findChild(QObject, "klokStil")

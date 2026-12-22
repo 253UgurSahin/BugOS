@@ -461,20 +461,27 @@ Houder {
                     root.rememberPendingLaunchers()
                 }
                 else if (sleutel === "snelzet" || sleutel.startsWith("snel:")) {
-                    root.snelStatus = JSON.parse(uitvoer)
+                    root.snelStatus = root.keepLate(JSON.parse(uitvoer), root.snelStatus)
                     // Wat het snelmenu weet, weten de icoontjes op de taakbalk dan ook meteen.
                     const t = Object.assign({}, root.trayStatus)
                     for (const k of ["internet", "wifi", "volume", "stil", "batterij", "laadt"])
                         if (k in root.snelStatus) t[k] = root.snelStatus[k]
                     root.trayStatus = t
                 } else if (sleutel === "tray")
-                    root.trayStatus = JSON.parse(uitvoer)
+                    root.trayStatus = root.keepLate(JSON.parse(uitvoer), root.trayStatus)
             } catch (e) {
                 console.warn("BugOS-schil:", sleutel, e)
             }
         }
     }
     function startData(args, sleutel) { opdracht.voerUit(["bugos-start-data"].concat(args), sleutel || "") }
+    // What bugos-start-data could not read in time ('late': a program that did not answer) keeps the state it had. On a
+    // busy computer the taskbar said "no internet" and the sound icon disappeared.
+    function keepLate(fresh, old) {
+        for (const key of fresh.late || [])
+            if (key in old) fresh[key] = old[key]
+        return fresh
+    }
     // The quick settings: read them (--snel) and change one (--zet, which answers with the new state). A read that
     // started before a change was answered can come back after that answer with the state from before the change:
     // the tile flipped back for up to 5 seconds, and a second click undid the change. So a read carries how many

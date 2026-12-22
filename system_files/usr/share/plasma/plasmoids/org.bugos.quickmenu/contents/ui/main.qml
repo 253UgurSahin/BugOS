@@ -39,7 +39,12 @@ PlasmoidItem {
                 }
             }
             if (bron.indexOf("bugos-start-data") === 0 && data["exit code"] === 0 && data["stdout"]) {
-                try { root.status = JSON.parse(data["stdout"]) } catch (e) { console.warn("BugOS snelmenu:", e) }
+                try {
+                    const fresh = JSON.parse(data["stdout"])
+                    for (const key of fresh.late || [])   // not read in time (a busy computer): keep what it showed
+                        if (key in root.status) fresh[key] = root.status[key]
+                    root.status = fresh
+                } catch (e) { console.warn("BugOS snelmenu:", e) }
             }
             disconnectSource(bron)
         }
