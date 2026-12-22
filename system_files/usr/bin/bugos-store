@@ -1032,9 +1032,29 @@ class AppKaart(Kaart):
         self.lay.addWidget(self.knop, 0, Qt.AlignmentFlag.AlignVCenter)
         # Een klik op de kaart zelf (niet op een knop) opent de pagina van de app, net als bij een app van Flathub
         # (C-13): met de beschrijving, de schermafbeeldingen en wie hem maakt.
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAccessibleDescription(t("Meer over deze app", "More about this app"))
+        self.make_clickable(app_naam(app))
         self.ververs()
+
+    def make_clickable(self, name: str) -> None:
+        """The card opens the app's page: with the mouse, with Enter or Space, and as a button for a screen reader."""
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setProperty("knop_voor_schermlezer", True)
+        self.setAccessibleName(name)
+        self.setAccessibleDescription(t("Meer over deze app", "More about this app"))
+
+    def open_page(self, back_to: QWidget) -> None:
+        self.winkel.toon_pick(self.app, terug_focus=back_to)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        # Only for the card itself: a key that a button in the card does not use comes here too.
+        if self.window().focusWidget() is self and \
+                e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            if not e.isAutoRepeat():
+                self.open_page(self)
+            e.accept()
+            return
+        super().keyPressEvent(e)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
         if e.button() == Qt.MouseButton.LeftButton:
@@ -1044,7 +1064,7 @@ class AppKaart(Kaart):
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
         if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
-            self.winkel.toon_pick(self.app, terug_focus=self.knop)
+            self.open_page(self.knop)
             e.accept()
             return
         super().mouseReleaseEvent(e)
@@ -1174,9 +1194,7 @@ class FlathubKaart(AppKaart):
         self.winkel = winkel
         naam = naam_in_taal(entry)
         self.setMinimumHeight(112)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAccessibleName(naam)
-        self.setAccessibleDescription(t("Meer over deze app", "More about this app"))
+        self.make_clickable(naam)
         self.lay.addWidget(plaatje_voor(entry, 56), 0, Qt.AlignmentFlag.AlignTop)
         blok = QVBoxLayout()
         blok.setSpacing(4)
@@ -1263,21 +1281,10 @@ class FlathubKaart(AppKaart):
         elif self.winkel.app_state(self.app["id"]) == "failed":
             self.winkel.installeer(self.app)
         else:
-            self.winkel.toon_app(self.app["id"], terug_focus=self.knop)
+            self.open_page(self.knop)
 
-    def mousePressEvent(self, e) -> None:  # noqa: N802
-        if e.button() == Qt.MouseButton.LeftButton:
-            e.accept()   # dan krijgt deze kaart (niet het venster eronder) ook het loslaten
-            return
-        super().mousePressEvent(e)
-
-    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
-        """Een klik op de kaart zelf (niet op een knop): de pagina van de app."""
-        if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
-            self.winkel.toon_app(self.app["id"], terug_focus=self.knop)
-            e.accept()
-            return
-        super().mouseReleaseEvent(e)
+    def open_page(self, back_to: QWidget) -> None:
+        self.winkel.toon_app(self.app["id"], terug_focus=back_to)
 
 
 class LokaleKaart(Kaart):
@@ -3388,6 +3395,7 @@ class Winkel(Venster):
         """The step 10 look on top of the app style: pill buttons on the cards (Install black, Open grey, a light red
         pill with a ring while installing) and the red dot in the warm block."""
         self.setStyleSheet(f"""
+            QFrame#appkaart[ring="true"] {{ border: 2px solid {K['accent']}; }}
             QFrame#appkaart QPushButton[soort="hoofd"] {{ background: {K['tekst']}; color: {K['achter']}; }}
             QFrame#appkaart QPushButton[soort="hoofd"]:hover {{ background: {K['tekst2']}; }}
             QFrame#appkaart QPushButton[soort="hoofd"][ring="true"] {{ border: 2px solid transparent; }}

@@ -530,10 +530,29 @@ w.terug()
 klopt(w.stapel.currentIndex() == 0 and w.zoek.text() == "muziek" and w.focusWidget() is _k.knop,
       f"F3: Terug: dezelfde zoektekst, en de focus weer op die kaart ({w.focusWidget()!r}, {w._terug_naar!r}, {_k.knop!r})")
 from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtGui import QAccessible  # noqa: E402
 
 QTest.mouseClick(_k, Qt.MouseButton.LeftButton, pos=QPoint(20, 100))   # onder het pictogram: geen knop
 klopt(w.stapel.currentIndex() == 1, "F2: een klik op de kaart zelf opent ook de pagina")
 w.terug()
+# B055: that page opens with the keyboard and a screen reader too, for this card and for an app BugOS chose. A key on a
+# button in the card is for that button, never for the card.
+for _card in (_k, next(k for k in w.kaarten if k.app["id"] == "org.videolan.VLC")):
+    _opened, _back = [], []
+    for _key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+        _card.setFocus()
+        QTest.keyClick(_card, _key)
+        _opened.append(w.stapel.currentIndex() == 1)
+        w.terug()
+        _back.append(w.focusWidget() is _card)
+    _card.knop.setFocus()
+    QTest.keyClick(_card.knop, Qt.Key.Key_Return)
+    _iface = QAccessible.queryAccessibleInterface(_card)
+    klopt(all(_opened) and all(_back) and w.stapel.currentIndex() == 0
+          and bool(_card.focusPolicy() & Qt.FocusPolicy.TabFocus) and _iface.role() == QAccessible.Role.Button
+          and _iface.text(QAccessible.Text.Name) == winkel.app_naam(_card.app),
+          f"B055: {winkel.app_naam(_card.app)}: Tab stops on the card, Enter and Space open its page, and Back returns to it "
+          f"({_opened}, {_back}, {_iface.role().name} {_iface.text(QAccessible.Text.Name)!r})")
 w.zoek.setText("dolphin")
 even(400)
 klopt(not any(k.app["id"] == "org.kde.dolphin" for k in w.meer_kaarten),
