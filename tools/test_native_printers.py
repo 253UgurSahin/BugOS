@@ -315,12 +315,16 @@ LABELS = """*PPD-Adobe: "4.3"
 """
 
 
+DRIVERS = {"/printers/Label.ppd": LABELS, "/printers/Laser.ppd": '*PPD-Adobe: "4.3"\n*ColorDevice: False\n',
+           "/printers/Office.ppd": '*PPD-Adobe: "4.3"\n*ColorDevice: True\n'}
+
+
 class FakeCups(http.server.BaseHTTPRequestHandler):
     asked: ClassVar[list[str]] = []
 
     def do_GET(self) -> None:
         self.asked.append(self.path)
-        driver = LABELS.encode("latin-1") if self.path == "/printers/Label.ppd" else b""
+        driver = DRIVERS.get(self.path, "").encode("latin-1")
         self.send_response(200 if driver else 404)
         self.send_header("Content-Length", str(len(driver)))
         self.end_headers()
@@ -334,8 +338,16 @@ class FakeCups(http.server.BaseHTTPRequestHandler):
 def papers(printer: str, choices: str) -> tuple:
     """What printer_opties makes of these papers, and what it asked CUPS for."""
     FakeCups.asked.clear()
-    o = vang_cups(bi.printer_opties, printer, antwoord=lambda c: (0, f"PageSize/Media Size: {choices}\n"))[2]
+    o = vang_cups(bi.printer_opties, printer, antwoord=lambda c: (
+        0, f"PageSize/Media Size: {choices}\nColorModel/Output Mode: *RGB Gray\n"))[2]
     return o.papieren, {k: tuple(round(x, 1) for x in v) for k, v in o.sheets.items()}, list(FakeCups.asked)
+
+
+def colour(printer: str, model: str) -> tuple:
+    """Can it print in colour, and is there a choice for that in its driver?"""
+    o = vang_cups(bi.printer_opties, printer, antwoord=lambda c: (
+        0, "PageSize/Media Size: *A4 Letter\n" + (f"ColorModel/Output Mode: {model}\n" if model else "")))[2]
+    return o.color, o.kleur
 
 
 bi.CUPS_SOCKET = str(TMP / "cups.sock")
@@ -353,6 +365,12 @@ klopt([x[:2] for x in _found] == [([("Torn", "Torn")], {"Torn": (101.6, 152.4, 0
                                   ([("Nope", "Nope")], {}), ([("w79h252", "w79h252")], {})],
       f"B506: a driver that says less, or a printer without one: the name as it is ({_found})")
 klopt(papers("Label", "*A4 Letter 100x150mm")[1:] == ({}, []), "B506: only ordinary papers: nothing more to ask")
+# B536: does it print in colour at all? CUPS takes that from the driver (ColorDevice). A real choice says more: a driver
+# for a colour LaserJet has "ColorDevice: False". And drivers for colour inkjets have ColorModel with only Gray in it.
+_colour = [colour(*x) for x in (("Laser", ""), ("Laser", "*Gray"), ("Laser", "*RGB Gray"),
+                                ("Office", ""), ("Office", "*Gray"), ("Gone", ""))]
+klopt(_colour == [(False, None), (False, None), (True, "kleur"), (True, None), (True, None), (True, None)],
+      f"B536: a printer that only prints black and white is known by its driver ({_colour})")
 _cups.shutdown()
 _cups.server_close()
 klopt(papers("Label", "*w79h252")[:2] == ([("w79h252", "w79h252")], {}), "B506: CUPS is gone: no error")

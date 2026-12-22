@@ -204,7 +204,8 @@ klopt(not d.less.isEnabled(), "window: 1 copy: the minus button is off")
 d.ranges.setText("2-3")
 klopt(d.pages.currentData() == "ranges" and d.ok_button.isEnabled(), "window: typing pages picks 'Kies pagina's'")
 d.ranges.setText("2-9")
-klopt(not d.ok_button.isEnabled() and d.range_error.isVisible() and "4 pagina's" in d.range_error.text(),
+klopt(not d.ok_button.isEnabled() and d.range_error.isVisible() and d.range_error.text() ==
+      "Dit zijn geen geldige pagina's. Typ bijvoorbeeld 1-3, 5 (het document heeft 4 pagina's).",
       "window: page 9 of 4: a clear message and Print is off")
 d.ranges.setText("2-3")
 d.two_sided.setChecked(True)
@@ -391,6 +392,38 @@ klopt(_label == ("30252 Address", "w79h252", ADDRESS) and _pdf == ("A4", None),
 _texts = [d9.paper.itemText(i) for i in range(d9.paper.count())]
 klopt(_texts == ["A4", "Foto 10 x 15 cm"], f"B506: the papers have the same names here as in Settings ({_texts})")
 d9.close()
+
+# B536: a printer that only prints black and white. The window offered "Colour" for it.
+_a4 = [("A4", "A4")]
+_can = {"HP_LaserJet": bi.Opties("A4", _a4, None, {}, None, {}, color=False),
+        "Canon_PIXMA": bi.Opties("A4", _a4, None, {}, None, {})}
+d10 = PrintDialog({"title": "Brief"}, options_fn=_can.get)
+d10.show()
+ready(d10)
+
+
+def colour_row(window: PrintDialog) -> tuple:
+    """Can you choose a colour, and what does the printer hear about it?"""
+    c = window.choice()
+    said = [x for x in bp.lp_command(c, "x.pdf", "", c.extra.get("ppd")) if "olor" in x]
+    return window.color.isVisible(), window.color_row.isVisible(), said
+
+
+_rows = {"laser": colour_row(d10)}
+d10.printer.setCurrentIndex(1)
+ready(d10)
+_rows["inkjet"] = colour_row(d10)
+d10.printer.setCurrentIndex(d10.printer.findData(PDF))
+_rows["pdf"] = d10.color.isVisible(), d10.color_row.isVisible(), []
+_can.clear()
+d10.options.clear()
+d10.printer.setCurrentIndex(0)
+ready(d10)
+_rows["unknown"] = colour_row(d10)
+klopt(_rows == {"laser": (False, False, []), "inkjet": (True, True, []), "pdf": (False, False, []),
+                "unknown": (True, True, [])},
+      f"B536: 'Colour' is only there for a printer that can print in colour ({_rows})")
+d10.close()
 
 print("== 2b. BugOS's own apps (PDF reader, Text editor) print with the same window")
 klopt(bp.page_list(bp.Choice(), 5) is None and bp.page_list(bp.Choice(pages="current"), 5, 3) == [3]

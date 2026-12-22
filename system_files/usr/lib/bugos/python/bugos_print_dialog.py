@@ -350,8 +350,6 @@ QLabel#fout {{ color: {K['fout']}; }}
         p = self.current_printer()
         self.copies_row.setVisible(not is_pdf)
         self.copies_box.setVisible(not is_pdf)
-        self.color_row.setVisible(not is_pdf)
-        self.color.setVisible(not is_pdf)
         if not self.waiting():
             opts = self.options.get(p.naam) if p else None      # None: the standard IPP choices
             own = opts.papier if opts else None
@@ -372,6 +370,9 @@ QLabel#fout {{ color: {K['fout']}; }}
                 self.ppd["color"] = dict(opts.kleur_waarde)
             self.two_sided_row.setVisible(can_two)
             self.two_sided.setVisible(can_two)
+            can_color = not is_pdf and (opts is None or opts.color)
+            self.color_row.setVisible(can_color)
+            self.color.setVisible(can_color)
         self.where_row.setVisible(is_pdf)
         self.where.setVisible(is_pdf)
         self.where_label.setText(self.pdf_path.name)

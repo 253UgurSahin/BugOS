@@ -848,6 +848,7 @@ class Opties:
     kleur: str | None                   # 'kleur' of 'zw'; None: geen keuze (een zwart-witprinter)
     kleur_waarde: dict[str, str]        # {'kleur': 'RGB', 'zw': 'Gray'}
     sheets: dict[str, tuple[float, ...]] = field(default_factory=dict)      # the size of what is not in PAPERS
+    color: bool = True                  # False: by its driver it only prints black and white
 
 
 _FOTO = ("4x6", "Photo4x6", "Card4x6", "100x150mm")
@@ -952,8 +953,9 @@ def printer_opties(naam: str) -> Opties | None:
     _GELEZEN[naam] = ruw
     opties = printer_keuzes(ruw)
     others = [k for k, _ in opties.papieren if k not in PAPERS] if opties else []
-    if others:
+    if opties and (others or opties.kleur is None):
         driver = printer_driver(naam)
+        opties.color = opties.kleur is not None or not re.search(r"^\*ColorDevice:\s*False", driver, re.MULTILINE)
         for k in others:
             title, sheet = driver_paper(driver, k)
             opties.papieren = [(p, title or tekst) if p == k else (p, tekst) for p, tekst in opties.papieren]
