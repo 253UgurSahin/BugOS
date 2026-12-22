@@ -6,6 +6,7 @@ bugos_config (_c.draai), zodat een test die bi.draai of bi.VOORBEELD vervangt da
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pwd
@@ -43,6 +44,18 @@ def draai_nm(*cmd: str, invoer: str | None = None, timeout: int = 15) -> tuple[i
         return 124, "", "Timeout"
     except (OSError, subprocess.SubprocessError):
         return 1, "", ""
+
+
+def network_journal(line: str) -> None:
+    """One line for the journal (journalctl -t bugos-network). BUGOS_NETWORK_LOG: also to this file (tests)."""
+    log = os.environ.get("BUGOS_NETWORK_LOG")
+    if log:
+        with contextlib.suppress(OSError), open(log, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    with contextlib.suppress(Exception):   # logging never stops Settings
+        import syslog
+        syslog.openlog("bugos-network", 0, syslog.LOG_USER)
+        syslog.syslog(syslog.LOG_INFO, line)
 
 
 # ==================================================================== wifi ===
@@ -500,6 +513,7 @@ def zakelijk_fout(code: int, tekst: str) -> str:
 
 # NMDeviceStateReason en NMActiveConnectionStateReason (libnm, NetworkManager 1.56).
 _APPARAAT_INLOGGEN = {7, 8, 10, 11}        # NO_SECRETS, SUPPLICANT_DISCONNECT, _FAILED, _TIMEOUT
+_APPARAAT_ADRES = {5, 6, 15, 16, 17}       # IP_CONFIG_UNAVAILABLE, _EXPIRED, DHCP_START_FAILED, _ERROR, _FAILED
 _APPARAAT_WEG = {36, 37, 78}               # REMOVED, SLEEPING, NETWORKING_OFF
 _APPARAAT_BEREIK = {53}                    # SSID_NOT_FOUND
 
@@ -528,6 +542,9 @@ def agent_soort(u: dict) -> str:
     reden, apparaat = int(u.get("reden", 0)), int(u.get("apparaat_reden", 0))
     if apparaat in _APPARAAT_BEREIK:
         return "bereik"
+    # Connected to the access point, and then no address (B321). 70, 80: NM_DEVICE_STATE_IP_CONFIG, _IP_CHECK.
+    if apparaat in _APPARAAT_ADRES or reden == 5 or u.get("te_laat") and u.get("apparaat_staat") in (70, 80):
+        return "adres"
     if u.get("te_laat") or reden == 6:
         return "traag"
     if apparaat in _APPARAAT_INLOGGEN or reden in (9, 10):
@@ -587,9 +604,14 @@ def agent_poging(*wat: str, wachtwoord: str) -> str:
     if "\n" in wachtwoord or "\r" in wachtwoord:
         return "anders"
     code, uit, _fout = _c.draai_nm("python3", "-I", AGENT, *wat, "45", invoer=wachtwoord, timeout=60)
-    if code in (124, 127):
-        return "traag" if code == 124 else "anders"
-    return agent_soort(lees_agent_uitslag(uit))
+    u = lees_agent_uitslag(uit)
+    soort = "traag" if code == 124 else agent_soort(u)
+    if soort:
+        network_journal(f"Wi-Fi did not connect; NetworkManager's reasons: connection {u.get('reden', 0)}, device "
+                        f"{u.get('apparaat_reden', 0)}{', password refused' if u.get('opnieuw') else ''}"
+                        f"{', no password' if u.get('zonder') else ''}{', time out' if u.get('te_laat') else ''} "
+                        f"{u.get('fout', '')} {u.get('melding', '')}".rstrip())
+    return soort
 
 
 def verbind_zakelijk(uuid: str, wachtwoord: str = "") -> tuple[bool, str, str, str]:

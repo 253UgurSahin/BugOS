@@ -338,6 +338,7 @@ class FakeNM:
         self.profiles, self.n = {}, 0
         self.sent, self.kde, self.calls, self.stuck = [], [], [], False   # passwords sent, KDE's windows, D-Bus calls
         self.agent, self.receivers, self.events, self.timeout = None, {}, [], None
+        self.device_state = 100
         for one in saved:
             self.add(dict({"connection": {"uuid": "u-" + one["ssid"], "id": one.get("id", one["ssid"]),
                                           "type": "802-11-wireless", "permissions": one.get("permissions", []),
@@ -412,6 +413,9 @@ class FakeNM:
                     security[key] = password            # kept at once, before it is known to be right
             self.sent.append(password)
             if network.get("sec", "wpa2") == "open" or password == network["psk"]:
+                if network.get("dead") == "late":   # still waiting for an address when BugOS stops waiting
+                    self.device_state = 70
+                    return None
                 if network.get("dead"):   # no address (DHCP)
                     return say(4, 5, 5)
                 profile["worked"] = True
@@ -483,7 +487,7 @@ class FakeNM:
                 raise self.error(NMI + ".Settings.InvalidConnection", "No connection with the UUID was found.")
             return found[0]
         if method == "Get":
-            return ["/Devices/1"] if args[1] == "Devices" else 1
+            return ["/Devices/1"] if args[1] == "Devices" else 1 if "Active" in path else self.device_state
         profile = self.profiles.get(path)
         if profile is None:   # to register the agent, to stop the connection
             return None
@@ -755,6 +759,20 @@ for _wifi in ({"hidden": True}, {}):   # saved as hidden, or when it still sent 
     _ends.append((_first, _then, nm.saved(), nm.profiles["/Settings/1"]["settings"]["802-11-wireless"].get("hidden")))
 klopt(_ends == [((True, ""), (True, ""), {"u-Attic": "right-password"}, True)] * 2,
       f"B327: a hidden network that is saved already: that one is used, also without typing its password ({_ends})")
+
+# B321: the password is right, but the router gives no address. That counted as a wrong password: the new network was
+# forgotten again, and at a saved one the page asked for a new password.
+_log, os.environ["BUGOS_NETWORK_LOG"] = TMP / "network.log", str(TMP / "network.log")
+for _dead in ("no answer", "late"):
+    nm = FakeNM({**_cafe, "dead": _dead})
+    _ok = on(nm, bi.verbind, "Cafe", "right-password")[1]
+    klopt(_ok == (False, "adres") and list(nm.saved().values()) == ["right-password"],
+          f"B321: no address from the router ({_dead}): said, and the network stays saved ({_ok}, {nm.saved()})")
+_log = _log.read_text(encoding="utf-8") if _log.exists() else ""
+os.environ.pop("BUGOS_NETWORK_LOG")
+klopt("device 5" in _log and "Wi-Fi" in _log and "right-password" not in _log, f"B321: why is in the journal ({_log!r})")
+klopt([bi.agent_soort({"staat": 4, "reden": 2, "apparaat_reden": r}) for r in (5, 6, 15, 16, 17)] == ["adres"] * 5
+      and bi.agent_soort({"staat": 4, "reden": 5}) == "adres", "B321: each of NetworkManager's reasons for 'no address'")
 
 # W5: het certificaatbestand van de ICT-afdeling
 _ca = TMP / "Downloads" / "ca.crt"
@@ -1239,6 +1257,41 @@ from PySide6.QtWidgets import QLineEdit  # noqa: E402
 
 klopt(_ww == "ge heim" and _ww_weg == "" and _vd.get("echo") == QLineEdit.EchoMode.Password and "Thuis" in _vd["uitleg"],
       f"wifi: het wachtwoord vragen gaat met BugOS' eigen vraag (bolletjes), Annuleren geeft '' ({_vd})")
+# B321: what the page says and asks after an attempt that failed. Only a refused (or missing) password is asked again.
+
+
+def failed(kind: str, known: bool, name="Thuis", secured=True, **typed) -> tuple[list, str]:
+    """(the questions for a password: may it have changed?, what the page says) when connecting ends with this kind."""
+    asked, real = [], (bi.verbind, wifi.vraag_wachtwoord, sn.run_dialog)
+    bi.verbind = lambda *_a, **_k: (False, kind)
+    wifi.vraag_wachtwoord = lambda _n, veranderd=False: (asked.append(veranderd), "" if known else "typed")[1]
+    sn.run_dialog = lambda d: (d.setTextValue(name if "naam" in d.labelText() else "typed"), True)[1]
+    wifi.melding.hide()
+    if typed:
+        wifi.verbind_verborgen()
+    else:
+        wifi.verbind_met(bi.Netwerk(name, 80, secured, False), known)
+    wacht()
+    bi.verbind, wifi.vraag_wachtwoord, sn.run_dialog = real
+    return asked, wifi.melding.tekst.text()
+
+
+_kinds = ("inloggen", "nodig", "adres", "bereik", "traag", "anders")
+klopt({k: failed(k, True)[0] for k in _kinds} == {"inloggen": [True], "nodig": [False], **{k: [] for k in _kinds[2:]}},
+      f"B321: a saved network: the password is asked again only when it was refused ({ {k: failed(k, True)[0] for k in _kinds} })")
+_said = {k: failed(k, False)[1] for k in _kinds if k != "nodig"}
+klopt(_said["adres"] == failed("adres", True)[1] == "Kan geen adres krijgen van dit netwerk."
+      and _said["traag"] == _said["anders"] == "Kan geen verbinding maken." and "Klopt het wachtwoord" in _said["inloggen"]
+      and "dichtbij" in _said["bereik"] and sum("wachtwoord" in x for x in _said.values()) == 1,
+      f"B321: the page names the password only when that was it ({_said})")
+_hidden = {k: failed(k, False, "Zolder", typed=True)[1] for k in ("inloggen", "adres", "bereik")}
+klopt("Zolder" in _hidden["bereik"] and "naam" in _hidden["bereik"] and "naam" not in _hidden["inloggen"]
+      and _hidden["adres"] == _said["adres"], f"B321: for a hidden network it can be the name, too ({_hidden})")
+wifi.open_zakelijk("eduroam", fout=("adres", "", ""))
+wacht()
+klopt(wifi.zakelijk_dialoog.banner.tekst.text() == _said["adres"], "B321: and in the window of a school or work network")
+wifi.zakelijk_dialoog.reject()
+wacht()
 _bron_cfg = (PY / "bugos_config_netwerk.py").read_text(encoding="utf-8")
 klopt('t("Buren", "Neighbours")' in _bron_cfg and 't("Telefoon", "Phone")' in _bron_cfg and 't("Muis", "Mouse")' in _bron_cfg,
       "voorbeeldstand: de namen van buren, muis en telefoon zijn er ook in het Engels")

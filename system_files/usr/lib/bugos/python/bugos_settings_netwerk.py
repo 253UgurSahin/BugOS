@@ -80,6 +80,24 @@ def fout_regel() -> tuple[QWidget, QLabel]:
     return w, tekst
 
 
+def wifi_fout(soort: str, naam: str, beveiligd: bool = True, verborgen: bool = False) -> str:
+    """Why connecting did not work, in one line (soort: bi.agent_soort). What NetworkManager said is in the journal."""
+    if soort == "inloggen" and beveiligd:
+        return t("Verbinden lukte niet. Klopt het wachtwoord? Probeer het nog eens.",
+                 "Connecting did not work. Is the password right? Try again.")
+    return {
+        "adres": t("Kan geen adres krijgen van dit netwerk.", "Couldn't get an address from this network."),
+        "bereik": (t("{naam} is niet gevonden. Kloppen de naam (let op hoofdletters) en het wachtwoord?",
+                     "{naam} was not found. Are the name (mind capitals) and password right?") if verborgen else
+                   t("{naam} is nu niet te vinden. Ben je dichtbij genoeg?",
+                     "{naam} cannot be found right now. Are you close enough?")).format(naam=naam),
+        "apparaat": t("De wifi van deze computer is niet klaar. Zet wifi uit en weer aan en probeer het opnieuw.",
+                      "This computer's Wi-Fi is not ready. Turn Wi-Fi off and on and try again."),
+        "rechten": t("BugOS mocht dit netwerk niet opslaan. Vraag iemand met een beheerdersaccount om hulp.",
+                     "BugOS was not allowed to save this network. Ask someone with an administrator account for help."),
+    }.get(soort, t("Kan geen verbinding maken.", "Couldn't connect."))
+
+
 class ZakelijkDialoog(QDialog):
     """Wifi van school of werk (eduroam): je eigen gebruikersnaam en wachtwoord, zoals op je telefoon. Onder 'Meer
     opties' de manier van inloggen en de controle van het certificaat. Opent met open() en zegt het met klaar(bool)."""
@@ -476,22 +494,12 @@ class ZakelijkDialoog(QDialog):
             tekst = t("Dit bestand is geen certificaat. Vraag de ICT-afdeling om het juiste bestand.",
                       "This file is not a certificate. Ask your IT department for the right file.")
             meer, focus = True, self.ca_knop
-        elif soort == "bereik":
-            tekst = t("{naam} is nu niet te vinden. Ben je dichtbij genoeg?",
-                      "{naam} cannot be found right now. Are you close enough?").format(naam=naam)
+        elif soort in ("adres", "bereik", "apparaat", "rechten"):
+            tekst = wifi_fout(soort, naam)
             focus = None
         elif soort == "traag":
             tekst = t("Het duurde te lang. Probeer het nog eens; lukt het weer niet, kijk dan bij Meer opties.",
                       "It took too long. Try again; if it fails again, check More options.")
-            focus = None
-        elif soort == "apparaat":
-            tekst = t("De wifi van deze computer is niet klaar. Zet wifi uit en weer aan en probeer het opnieuw.",
-                      "This computer's Wi-Fi is not ready. Turn Wi-Fi off and on and try again.")
-            focus = None
-        elif soort == "rechten":
-            tekst = t("BugOS mocht dit netwerk niet opslaan. Vraag iemand met een beheerdersaccount om hulp.",
-                      "BugOS was not allowed to save this network. Ask someone with an administrator account for "
-                      "help.")
             focus = None
         elif soort == "opslaan":
             tekst = t("Het netwerk opslaan lukte niet. Probeer het nog eens.",
@@ -798,22 +806,19 @@ class WifiPagina(Blad):
         self.melding.toon(t(f"Verbinden met {n.naam}…", f"Connecting to {n.naam}…"), seconden=65)
 
         def klaar(uitkomst) -> None:
-            gelukt = bool(uitkomst and uitkomst[0])
-            if not gelukt and bekend and n.beveiligd and not wachtwoord:
-                # Een bekend netwerk dat niet meer wil: vaak is het wachtwoord veranderd. Vraag het nieuwe.
-                # ("nodig": there is no password saved here, for example one that KDE keeps in its wallet.)
+            gelukt, soort = uitkomst or (False, "anders")
+            if soort in ("inloggen", "nodig") and bekend and n.beveiligd and not wachtwoord:
+                # A saved network whose password was refused (it changed), or that has none saved here (KDE keeps it in
+                # its wallet). Not for another reason: a router that gives no address does not need a new one (B321).
                 self.melding.hide()
-                nieuw = self.vraag_wachtwoord(n, veranderd=not uitkomst or uitkomst[1] != "nodig")
+                nieuw = self.vraag_wachtwoord(n, veranderd=soort == "inloggen")
                 if nieuw:
                     self.verbind_met(n, True, nieuw)
-                    return
-            # Een open netwerk heeft geen wachtwoord: dan niet daarnaar vragen (U110).
-            mislukt = t("Verbinden lukte niet. Klopt het wachtwoord? Probeer het nog eens.",
-                        "Connecting did not work. Is the password right? Try again.") if n.beveiligd else \
-                t("Verbinden lukte niet. Ben je dichtbij genoeg? Probeer het nog eens.",
-                  "Connecting did not work. Are you close enough? Try again.")
-            self.melding.toon(t(f"Verbonden met {n.naam}.", f"Connected to {n.naam}.") if gelukt else mislukt,
-                              "goed" if gelukt else "fout")
+                else:
+                    self.ververs()
+                return
+            self.melding.toon(t(f"Verbonden met {n.naam}.", f"Connected to {n.naam}.") if gelukt else
+                              wifi_fout(soort, n.naam, n.beveiligd), "goed" if gelukt else "fout")
             self.ververs()
 
         # A new network whose password was refused is not kept: bugos_wifi_agent sees to that (U498, U503).
@@ -882,11 +887,9 @@ class WifiPagina(Blad):
         self.melding.toon(t(f"Verbinden met {naam}…", f"Connecting to {naam}…"), seconden=65)   # (U499, U518)
 
         def klaar(uitkomst) -> None:
-            gelukt = bool(uitkomst and uitkomst[0])
+            gelukt, soort = uitkomst or (False, "anders")
             self.melding.toon(t(f"Verbonden met {naam}.", f"Connected to {naam}.") if gelukt else
-                              t("Verbinden lukte niet. Klopt de naam (let op hoofdletters) en het wachtwoord?",
-                                "Connecting did not work. Are the name (mind capitals) and password right?"),
-                              "goed" if gelukt else "fout")
+                              wifi_fout(soort, naam, bool(wachtwoord), verborgen=True), "goed" if gelukt else "fout")
             self.ververs()
 
         op_achtergrond(self, lambda: bi.verbind(naam, wachtwoord, verborgen=True), klaar)

@@ -73,9 +73,10 @@ def uitslag(**kw) -> dict:
     """De regel die we op stdout zetten. gelukt; staat/reden: van de actieve verbinding (NMActiveConnectionState,
     ...StateReason); apparaat_reden: NMDeviceStateReason als het apparaat mislukte; gevraagd: zo vaak vroeg NM een
     geheim; opnieuw: the password was refused (the typed one, or without one the saved one); zonder: NM vroeg het, maar
-    we hadden er geen; te_laat: onze eigen tijd was op; fout/melding: een D-Bus-fout (naam en tekst) bij het starten."""
-    u = {"gelukt": False, "staat": 0, "reden": 0, "apparaat_reden": 0, "gevraagd": 0, "opnieuw": False,
-         "zonder": False, "te_laat": False, "fout": "", "melding": "", "bewaard": False}
+    we hadden er geen; te_laat: onze eigen tijd was op (apparaat_staat: how far it was then, an NMDeviceState);
+    fout/melding: een D-Bus-fout (naam en tekst) bij het starten."""
+    u = {"gelukt": False, "staat": 0, "reden": 0, "apparaat_reden": 0, "apparaat_staat": 0, "gevraagd": 0,
+         "opnieuw": False, "zonder": False, "te_laat": False, "fout": "", "melding": "", "bewaard": False}
     u.update(kw)
     return u
 
@@ -255,6 +256,8 @@ def main(argv: list[str]) -> int:
     def te_laat() -> bool:
         if toestand["actief"]:
             try:
+                for a in toestand["apparaten"]:
+                    stand["apparaat_staat"] = int(eigenschap(a, NM + ".Device", "State"))
                 bus.get_object(NM, "/org/freedesktop/NetworkManager").DeactivateConnection(
                     toestand["actief"], dbus_interface=NM)
             except dbus.DBusException:

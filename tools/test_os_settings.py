@@ -542,7 +542,8 @@ wifi = venster.paginas["wifi"]
 pogingen: list = []
 gevraagd: list = []
 oud_verbind = bi.verbind
-bi.verbind = lambda naam, ww="", bekend=False: (pogingen.append((naam, ww, bekend)), (len(pogingen) > 1, ""))[1]
+bi.verbind = lambda naam, ww="", bekend=False: (pogingen.append((naam, ww, bekend)),
+                                                (True, "") if len(pogingen) > 1 else (False, "inloggen"))[1]
 wifi.vraag_wachtwoord = lambda n, veranderd=False: (gevraagd.append(veranderd), "nieuw-geheim")[1]
 wifi.verbind_met(bi.Netwerk("Home", 86, True, False), True)
 wacht()
