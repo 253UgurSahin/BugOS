@@ -1,6 +1,9 @@
 #include "opdracht.h"
 
+#include "activation.h"
+
 #include <QProcess>
+#include <QProcessEnvironment>
 
 Opdracht::Opdracht(QObject *ouder)
     : QObject(ouder)
@@ -34,4 +37,21 @@ bool Opdracht::start(const QStringList &argv)
     if (argv.isEmpty())
         return false;
     return QProcess::startDetached(argv.first(), argv.mid(1));
+}
+
+void Opdracht::open(const QStringList &argv, const QString &appId)
+{
+    if (argv.isEmpty())
+        return;
+    Activation::withToken(appId, [argv](const QString &token) {
+        QProcess program;
+        program.setProgram(argv.first());
+        program.setArguments(argv.mid(1));
+        if (!token.isEmpty()) {
+            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+            env.insert(QStringLiteral("XDG_ACTIVATION_TOKEN"), token);
+            program.setProcessEnvironment(env);
+        }
+        program.startDetached();
+    });
 }

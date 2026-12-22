@@ -10,6 +10,7 @@
 // plaatjes van internet in de tekst; en Instellingen leert nieuwe apps kennen (Seen, via kwriteconfig6).
 //
 // Er verandert niets aan je computer: alle mappen (XDG_*) en kwriteconfig6 zijn nep, in een tijdelijke map.
+#include "../src/activation.h"
 #include "../src/meldingen.h"
 #include "../src/meldingregels.h"
 #include "../src/plaatjes.h"
@@ -160,13 +161,19 @@ public:
     QStringList acties;
     QVariantList doelen;
     int geactiveerd = 0;
+    QStringList tokens;   // 'activation-token' of each call
 public Q_SLOTS:
-    Q_SCRIPTABLE void ActivateAction(const QString &naam, const QVariantList &param, const QVariantMap &)
+    Q_SCRIPTABLE void ActivateAction(const QString &naam, const QVariantList &param, const QVariantMap &platform)
     {
         acties << naam;
         doelen << (param.isEmpty() ? QVariant() : param.first());
+        tokens << platform.value(QStringLiteral("activation-token")).toString();
     }
-    Q_SCRIPTABLE void Activate(const QVariantMap &) { ++geactiveerd; }
+    Q_SCRIPTABLE void Activate(const QVariantMap &platform)
+    {
+        ++geactiveerd;
+        tokens << platform.value(QStringLiteral("activation-token")).toString();
+    }
 };
 
 // A fake Captures service (org.bugos.Captures): the shell asks it whether an Inhibit without app id is its replay buffer.
@@ -201,6 +208,7 @@ public:
     QList<QVariantList> parameters;
     QList<QPair<uint, uint>> gesloten;
     QList<QPair<uint, QString>> fdoActies;
+    QStringList volgorde;             // what a notify-send app hears, in the order it comes
 public Q_SLOTS:
     void portaalActie(const QString &app, const QString &id, const QString &actie, const QDBusMessage &bericht)
     {
@@ -211,8 +219,17 @@ public Q_SLOTS:
         portaal << QStringList{app, id, actie, doel};
         parameters << param;
     }
-    void dicht(uint id, uint reden) { gesloten << qMakePair(id, reden); }
-    void fdoActie(uint id, const QString &sleutel) { fdoActies << qMakePair(id, sleutel); }
+    void dicht(uint id, uint reden)
+    {
+        gesloten << qMakePair(id, reden);
+        volgorde << QStringLiteral("closed %1").arg(id);
+    }
+    void fdoActie(uint id, const QString &sleutel)
+    {
+        fdoActies << qMakePair(id, sleutel);
+        volgorde << QStringLiteral("action %1 %2").arg(id).arg(sleutel);
+    }
+    void token(uint id, const QString &token) { volgorde << QStringLiteral("token %1 %2").arg(id).arg(token); }
 };
 
 static void schrijf(const QString &pad, const QByteArray &inhoud)
@@ -282,6 +299,7 @@ int main(int argc, char *argv[])
                    SLOT(portaalActie(QString, QString, QString, QDBusMessage)));
     appBus.connect(QString(), FDO_PAD, FDO, QStringLiteral("NotificationClosed"), &luister, SLOT(dicht(uint, uint)));
     appBus.connect(QString(), FDO_PAD, FDO, QStringLiteral("ActionInvoked"), &luister, SLOT(fdoActie(uint, QString)));
+    appBus.connect(QString(), FDO_PAD, FDO, QStringLiteral("ActivationToken"), &luister, SLOT(token(uint, QString)));
     NepApp nepApp;
     appBus.registerObject(QStringLiteral("/org/example/App"), &nepApp, QDBusConnection::ExportScriptableSlots);
     appBus.registerService(QStringLiteral("org.example.App"));
@@ -757,6 +775,70 @@ int main(int argc, char *argv[])
     meldingen.actie(gewoon, QStringLiteral("open"));
     klopt(wacht([&]() { return luister.fdoActies.contains(qMakePair(gewoon, QStringLiteral("open"))); }),
           "een knop van een notify-send-app gaat nog steeds als ActionInvoked naar die app");
+
+    // A click on a notification brings the app a start token: without one KWin leaves its open window behind the others
+    // (B191). The token first, then the click, and only then 'closed': an app may stop listening after that.
+    {
+        QStringList asked;
+        QList<Activation::Answer> answers;
+        Activation::setSource([&](const QString &appId, Activation::Answer then) {
+            asked << appId;
+            answers << then;
+        });
+        const auto answer = [&](const QString &token) {
+            const QList<Activation::Answer> now = answers;
+            answers.clear();
+            for (const Activation::Answer &a : now)
+                a(token);
+        };
+        even();
+        luister.volgorde.clear();
+        const uint chat = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna"), QStringLiteral("Lunch?"),
+                                 {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.App")}});
+        meldingen.actie(chat, QStringLiteral("default"));
+        meldingen.actie(chat, QStringLiteral("default"));   // a double click
+        even();
+        const QStringList early = luister.volgorde;
+        answer(QStringLiteral("abc"));
+        wacht([&]() { return luister.volgorde.size() >= 3; });
+        even();
+        klopt(early.isEmpty() && asked == QStringList{QStringLiteral("org.example.App")}
+                  && luister.volgorde == QStringList({QStringLiteral("token %1 abc").arg(chat), QStringLiteral("action %1 default").arg(chat),
+                                                      QStringLiteral("closed %1").arg(chat)}),
+              QStringLiteral("a click on a notification: ActivationToken, ActionInvoked, NotificationClosed, once (asked for: %1; heard: %2)")
+                  .arg(asked.join(QStringLiteral(", ")), luister.volgorde.join(QStringLiteral(", "))));
+
+        // From the notification centre too, and without a token there is no ActivationToken.
+        luister.volgorde.clear();
+        const uint later = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Bob"), QString(), {});
+        meldingen.actieUitGeschiedenis(later, QStringLiteral("open"));
+        answer(QString());
+        wacht([&]() { return luister.volgorde.size() >= 2; });
+        klopt(luister.volgorde == QStringList({QStringLiteral("action %1 open").arg(later), QStringLiteral("closed %1").arg(later)}),
+              QStringLiteral("no token from KWin: the click still reaches the app (%1)").arg(luister.volgorde.join(QStringLiteral(", "))));
+
+        // Flatpak apps (the portal): the token travels in the platform data, for all three ways a click goes to the app.
+        nepApp.tokens.clear();
+        luister.parameters.clear();
+        const auto portal = [&](const QString &id, QVariantMap n) {
+            n.insert(QStringLiteral("title"), id);
+            roep(appBus, PORTAAL, PORTAAL_PAD, PORTAAL_IF, QStringLiteral("AddNotification"), {QStringLiteral("org.example.App"), id, n});
+            meldingen.actie(laatsteId(meldingen), QStringLiteral("default"));
+        };
+        portal(QStringLiteral("t1"), {{QStringLiteral("default-action"), QStringLiteral("app.toon")}});
+        answer(QStringLiteral("one"));
+        portal(QStringLiteral("t2"), {});
+        answer(QStringLiteral("two"));
+        portal(QStringLiteral("t3"), {{QStringLiteral("default-action"), QStringLiteral("open")}});
+        answer(QStringLiteral("three"));
+        wacht([&]() { return nepApp.tokens.size() >= 2 && !luister.parameters.isEmpty(); });
+        const QVariantMap platform = qdbus_cast<QVariantMap>(uitpakken(luister.parameters.value(0).value(0)));
+        klopt(nepApp.tokens == QStringList({QStringLiteral("one"), QStringLiteral("two")})
+                  && platform.value(QStringLiteral("activation-token")).toString() == QLatin1String("three"),
+              QStringLiteral("a Flatpak app gets the token in the platform data (%1; %2)")
+                  .arg(nepApp.tokens.join(QStringLiteral(", ")), platform.value(QStringLiteral("activation-token")).toString()));
+        Activation::setSource({});
+    }
 
     // Icons from an absolute path that an app gives (a notification's app_icon or image-path, a tray icon's IconName,
     // a menu's icon-name) are loaded on the GUI thread. A pipe as the icon made the shell wait for a writer forever:

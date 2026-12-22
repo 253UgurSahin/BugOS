@@ -81,6 +81,8 @@ class NepOpdracht(QObject):
         super().__init__()
         self.uitgevoerd: list[tuple[list, str]] = []
         self.gestart: list[list] = []
+        self.opened: list[tuple[list, str]] = []     # what opened with a start token: the command and the app's id
+        self.without_token: list[list] = []          # what opens a window, but was started without one
         # What 'bugos-start-data' answers (the start menu data); None: GEGEVENS.
         self.gegevens: dict | None = None
         # Win+P: wat 'kscreen-doctor -j' antwoordt (de schermen), en wat 'kscreen-doctor <stappen>' zegt. Met
@@ -98,6 +100,8 @@ class NepOpdracht(QObject):
     def voerUit(self, argv, sleutel):  # noqa: N802
         argv = [str(a) for a in argv]
         self.uitgevoerd.append((argv, sleutel))
+        if argv[0] == "bugos-start-data" and argv[1:2] in (["--start"], ["--open"], ["--actie"], ["--verwijder"], ["--quarantaine"]):
+            self.without_token.append(argv)
         if sleutel == "gegevens":
             QTimer.singleShot(0, lambda: self.klaar.emit(sleutel, 0, json.dumps(self.gegevens or GEGEVENS)))
         elif sleutel.startswith("snel:") or (sleutel == "snelzet" and not self.snelzet_wacht):
@@ -110,7 +114,19 @@ class NepOpdracht(QObject):
     @Slot("QVariantList", result=bool)
     def start(self, argv):
         self.gestart.append([str(a) for a in argv])
+        if str(argv[0]).startswith("bugos-"):
+            self.without_token.append([str(a) for a in argv])
         return True
+
+    @Slot("QVariantList", str)
+    def open(self, argv, app_id):
+        """Like start, with a start token for KWin (Opdracht::open, tested in shell/test/opdracht_test.cpp)."""
+        argv = [str(a) for a in argv]
+        self.opened.append((argv, app_id))
+        if argv[0] == "bugos-start-data":
+            self.uitgevoerd.append((argv, ""))
+        else:
+            self.gestart.append(argv)
 
 
 class NepSchil(QObject):
@@ -2747,6 +2763,25 @@ _two = subprocess.run([sys.executable, __file__, "--two-monitors"], capture_outp
                       env=dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={TMP / 'two-monitors.json'}", BUGOS_SHELL_FOTO=""))
 print(_two.stdout, end="")
 klopt(_two.returncode == 0, "two monitors: every check above" + ("" if _two.returncode == 0 else f" ({_two.stderr[-600:]})"))
+
+# Whatever opens a window for the user (an app from Start or the desktop, a page of Settings, a file, Show in Files) goes
+# with a start token: without one KWin leaves the window of a program that is already open behind the others (B191).
+opdracht.opened.clear()
+for _signal, _args in ((startmenu.start, ("/usr/share/applications/org.kde.kate.desktop",)), (startmenu.start, ("instelling:scherm#hdr",)),
+                       (startmenu.appActie, ("/usr/share/applications/firefox.desktop", "new-window")),
+                       (startmenu.openBestand, ("/home/x/brief.odt",)), (startmenu.verwijderApp, ("org.mozilla.firefox",)),
+                       (snel.open, ("instellingen",))):
+    _signal.emit(*_args)
+    wacht()
+QMetaObject.invokeMethod(root, "openBestand", Q_ARG("QVariant", "/home/x/Desktop/Chat.desktop"))
+_opened = [(a[1:], app_id) for a, app_id in opdracht.opened]
+klopt(_opened == [(["--start", "/usr/share/applications/org.kde.kate.desktop"], "org.kde.kate"),
+                  (["--start", "instelling:scherm#hdr"], "bugos-settings"),
+                  (["--actie", "/usr/share/applications/firefox.desktop", "new-window"], "firefox"),
+                  (["--open", "/home/x/brief.odt"], ""), (["--verwijder", "org.mozilla.firefox"], ""),
+                  (["--start", "instelling:start"], "bugos-settings"), (["--start", "/home/x/Desktop/Chat.desktop"], "Chat")],
+      f"what you open comes to the front: a start token, with the name of the app ({_opened})")
+klopt(not opdracht.without_token, f"nothing in this whole test opened a window without a start token ({opdracht.without_token[:4]})")
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

@@ -1,5 +1,6 @@
 #include "meldingen.h"
 
+#include "activation.h"
 #include "meldingregels.h"
 
 #include <QDBusConnection>
@@ -9,6 +10,7 @@
 #include <QDBusServiceWatcher>
 #include <QDir>
 #include <QLocale>
+#include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTimer>
@@ -214,6 +216,7 @@ uint Meldingen::plaats(const Kaart &k, uint vervang, Bron bron)
     const QVariantMap kaartje{
         {QStringLiteral("id"), id},
         {QStringLiteral("app"), k.app},
+        {QStringLiteral("appId"), k.appId},   // for the start token (actie)
         {QStringLiteral("icoon"), k.icoon},
         {QStringLiteral("kop"), k.kop},
         {QStringLiteral("tekst"), k.tekst},
@@ -274,15 +277,19 @@ void Meldingen::vervallen(uint id)
     QTimer::singleShot(0, this, [this, id]() { Q_EMIT NotificationClosed(id, 1); });
 }
 
-Meldingen::Bron Meldingen::bronVan(uint id) const
+QString Meldingen::veldVan(uint id, const QString &veld) const
 {
     // Eerst wat in beeld is, dan het meldingencentrum (een knop op een oude melding).
     int i = plekIn(m_lijst, id);
-    QString bron;
     if (i >= 0)
-        bron = m_lijst.at(i).toMap().value(QStringLiteral("bron")).toString();
-    else if ((i = plekIn(m_geschiedenis, id)) >= 0)
-        bron = m_geschiedenis.at(i).toMap().value(QStringLiteral("bron")).toString();
+        return m_lijst.at(i).toMap().value(veld).toString();
+    i = plekIn(m_geschiedenis, id);
+    return i >= 0 ? m_geschiedenis.at(i).toMap().value(veld).toString() : QString();
+}
+
+Meldingen::Bron Meldingen::bronVan(uint id) const
+{
+    const QString bron = veldVan(id, QStringLiteral("bron"));
     if (bron == QLatin1String("portaal"))
         return Bron::Portaal;
     if (bron == QLatin1String("schil"))
@@ -319,24 +326,32 @@ void Meldingen::sluit(uint id)
 
 void Meldingen::actie(uint id, const QString &sleutel)
 {
+    // KWin's answer takes a moment: a second click on the card in that time is not a second click for the app.
+    if (m_clicked.contains(id))
+        return;
+    m_clicked.insert(id);
     const QString s = sleutel.isEmpty() ? QStringLiteral("default") : sleutel;
-    if (bronVan(id) == Bron::Fdo)
-        Q_EMIT ActionInvoked(id, s);
-    else
-        Q_EMIT andereActie(id, s);
-    uitGeschiedenis(id);   // gedaan: hoeft niet meer in het meldingencentrum
-    weg(id, 2);
+    const Bron bron = bronVan(id);
+    Activation::withToken(veldVan(id, QStringLiteral("appId")), [self = QPointer<Meldingen>(this), id, s, bron](const QString &token) {
+        if (!self)
+            return;
+        self->m_clicked.remove(id);
+        // The token, then the click, and only then closed: an app may stop listening once its card is closed.
+        if (bron == Bron::Fdo) {
+            if (!token.isEmpty())
+                Q_EMIT self->ActivationToken(id, token);
+            Q_EMIT self->ActionInvoked(id, s);
+        } else {
+            Q_EMIT self->andereActie(id, s, token);
+        }
+        self->uitGeschiedenis(id);   // gedaan: hoeft niet meer in het meldingencentrum
+        self->weg(id, 2);
+    });
 }
 
 void Meldingen::actieUitGeschiedenis(uint id, const QString &sleutel)
 {
-    const QString s = sleutel.isEmpty() ? QStringLiteral("default") : sleutel;
-    if (bronVan(id) == Bron::Fdo)
-        Q_EMIT ActionInvoked(id, s);
-    else
-        Q_EMIT andereActie(id, s);
-    uitGeschiedenis(id);
-    weg(id, 2);
+    actie(id, sleutel);
 }
 
 void Meldingen::weg(uint id, uint reden)

@@ -476,6 +476,13 @@ Houder {
         }
     }
     function startData(args, sleutel) { opdracht.voerUit(["bugos-start-data"].concat(args), sleutel || "") }
+    // The same for what opens a window: with a start token (Opdracht::open), so a program that is already open comes to the
+    // front. For a program or a page of Settings KWin also gets the name of its .desktop file.
+    function openData(args) {
+        const what = args[0] === "--start" || args[0] === "--actie" ? String(args[1]) : ""
+        opdracht.open(["bugos-start-data"].concat(args), what.startsWith("instelling:") ? "bugos-settings"
+                      : what.endsWith(".desktop") ? what.substring(what.lastIndexOf("/") + 1, what.length - 8) : "")
+    }
     // What bugos-start-data could not read in time ('late': a program that did not answer) keeps the state it had. On a
     // busy computer the taskbar said "no internet" and the sound icon disappeared. Without a state from before it is left
     // out: null would mean that there is none.
@@ -600,8 +607,8 @@ Houder {
         losMenu.openOp(menuScherm, x, y < 0 ? (paneelBoven ? 0 : 100000) : y, regels, terug)
     }
 
-    function startApp(desktop) { startData(["--start", "/usr/share/applications/" + desktop]) }
-    function instelling(pagina) { startData(["--start", "instelling:" + pagina]) }
+    function startApp(desktop) { openData(["--start", "/usr/share/applications/" + desktop]) }
+    function instelling(pagina) { openData(["--start", "instelling:" + pagina]) }
 
     // Rechtermuisknop op Start: de snelle lijst van Windows (Win+X).
     function startKnopMenu(scherm, x) {
@@ -647,7 +654,7 @@ Houder {
                 { scheiding: true },
                 // De plekken vergeten: alle pictogrammen weer op naam, van linksboven naar beneden (Bureaublad.qml).
                 { tekst: tr("Pictogrammen sorteren op naam", "Sort icons by name"), icoon: "view-sort-ascending-name", doe: () => instellingen.bewaar("bureaublad-plekken", "{}") },
-                { tekst: tr("Bureaubladmap openen", "Open desktop folder"), icoon: "folder", doe: () => opdracht.start(["bugos-files", instellingen.bureaubladMap]) }
+                { tekst: tr("Bureaubladmap openen", "Open desktop folder"), icoon: "folder", doe: () => opdracht.open(["bugos-files", instellingen.bureaubladMap], "bugos-files") }
             ], r => r.doe())
             return
         }
@@ -656,7 +663,7 @@ Houder {
         const regels = [{ tekst: tr("Openen", "Open"), icoon: "document-open", doe: () => openBestand(pad) }]
         if (programma)
             regels.push({ tekst: tr("Openen in quarantaine", "Open in quarantine"), icoon: "security-medium",
-                          doe: () => opdracht.start(["bugos-quarantaine", "--venster", pad]) })
+                          doe: () => opdracht.open(["bugos-quarantaine", "--venster", pad], "bugos-quarantaine") })
         // A shortcut to an installed app: pin it to Start or to the taskbar, like Windows.
         const desktopId = pad.endsWith(".desktop") ? pad.substring(pad.lastIndexOf("/") + 1) : ""
         if (desktopId !== "" && appWithId(desktopId) !== null) {
@@ -671,7 +678,7 @@ Houder {
                 : { tekst: tr("Vastmaken aan taakbalk", "Pin to taskbar"), icoon: "window-pin", doe: () => zetVast(launcher, true) })
         }
         regels.push({ tekst: tr("Tonen in Bestanden", "Show in Files"), icoon: "folder-open",
-                      doe: () => opdracht.start(["bugos-files", pad.substring(0, pad.lastIndexOf("/"))]) })
+                      doe: () => opdracht.open(["bugos-files", pad.substring(0, pad.lastIndexOf("/"))], "bugos-files") })
         regels.push({ scheiding: true })
         regels.push({ tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => opdracht.start(["gio", "trash", pad]) })
         toonMenu(scherm, x, y, regels, r => r.doe())
@@ -686,14 +693,14 @@ Houder {
         toonMenu(scherm, x, y, [
             { tekst: tr("Openen", "Open"), icoon: "document-open", doe: () => lijst.forEach(p => openBestand(p)) },
             { tekst: tr("Tonen in Bestanden", "Show in Files"), icoon: "folder-open",
-              doe: () => opdracht.start(["bugos-files", eerste.substring(0, eerste.lastIndexOf("/"))]) },
+              doe: () => opdracht.open(["bugos-files", eerste.substring(0, eerste.lastIndexOf("/"))], "bugos-files") },
             { scheiding: true },
             { tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => opdracht.start(["gio", "trash"].concat(lijst)) }
         ], r => r.doe())
     }
     // Dubbelklik op het bureaublad: een starter start de app, de rest opent met de standaard-app.
     function openBestand(pad) {
-        startData([pad.endsWith(".desktop") ? "--start" : "--open", pad])
+        openData([pad.endsWith(".desktop") ? "--start" : "--open", pad])
     }
 
     // Whether KWin shows the desktop: bugos-shell follows KWin's showingDesktopChanged (schil.bureaublad), because KWin
@@ -878,14 +885,14 @@ Houder {
             recentApps: root.recentApps
             radius: 12
             border.color: root.o.rand
-            onStart: pad => { root.rememberStarted(pad); root.startData(["--start", pad]); root.sluitAlles() }
-            onOpenBestand: pad => { root.startData(["--open", pad]); root.sluitAlles() }
+            onStart: pad => { root.rememberStarted(pad); root.openData(["--start", pad]); root.sluitAlles() }
+            onOpenBestand: pad => { root.openData(["--open", pad]); root.sluitAlles() }
             onAanUit: actie => { root.startData(["--aan-uit", actie]); root.sluitAlles() }
-            onAppActie: (pad, actie) => root.startData(["--actie", pad, actie])
+            onAppActie: (pad, actie) => root.openData(["--actie", pad, actie])
             onVastzetten: (id, aan) => root.startData([aan ? "--vastzetten" : "--losmaken", id], "gegevens")
             onTaakbalk: (id, aan) => root.zetVast("applications:" + id, aan)
-            onVerwijderApp: flatpak => root.startData(["--verwijder", flatpak])
-            onQuarantaine: pad => root.startData(["--quarantaine", pad])
+            onVerwijderApp: flatpak => root.openData(["--verwijder", flatpak])
+            onQuarantaine: pad => root.openData(["--quarantaine", pad])
             onSluiten: root.sluitAlles()
         }
         Shortcut { sequence: "Escape"; onActivated: root.sluitAlles() }

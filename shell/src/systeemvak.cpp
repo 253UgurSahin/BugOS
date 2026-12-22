@@ -1,5 +1,7 @@
 #include "systeemvak.h"
 
+#include "activation.h"
+
 #include <QCoreApplication>
 #include <QDBusConnectionInterface>
 #include <QDBusMetaType>
@@ -446,7 +448,7 @@ bool Systeemvak::activeer(int rij, int x, int y)
         return false;
     QDBusMessage m = QDBusMessage::createMethodCall(it.dienst, it.pad, ITEM, QStringLiteral("Activate"));
     m << x << y;
-    m_bus.call(m, QDBus::NoBlock);
+    clickWithToken(it, m);
     return true;
 }
 
@@ -457,7 +459,7 @@ void Systeemvak::secundair(int rij, int x, int y)
     const Item &it = m_items.at(rij);
     QDBusMessage m = QDBusMessage::createMethodCall(it.dienst, it.pad, ITEM, QStringLiteral("SecondaryActivate"));
     m << x << y;
-    m_bus.call(m, QDBus::NoBlock);
+    clickWithToken(it, m);
 }
 
 void Systeemvak::scroll(int rij, int stappen)
@@ -477,7 +479,7 @@ void Systeemvak::contextMenu(int rij, int x, int y)
     const Item &it = m_items.at(rij);
     QDBusMessage m = QDBusMessage::createMethodCall(it.dienst, it.pad, ITEM, QStringLiteral("ContextMenu"));
     m << x << y;
-    m_bus.call(m, QDBus::NoBlock);
+    clickWithToken(it, m);
 }
 
 QVariantList Systeemvak::menuLijst(const MenuOnderdeel &wortel)
@@ -537,5 +539,18 @@ void Systeemvak::menuKlik(int rij, int id)
     QDBusMessage m = QDBusMessage::createMethodCall(it.dienst, it.menuPad, MENU, QStringLiteral("Event"));
     m << id << QStringLiteral("clicked") << QVariant::fromValue(QDBusVariant(QString()))
       << static_cast<uint>(QDateTime::currentSecsSinceEpoch());
-    m_bus.call(m, QDBus::NoBlock);
+    clickWithToken(it, m);
+}
+
+void Systeemvak::clickWithToken(const Item &it, const QDBusMessage &click) const
+{
+    // By value: when KWin answers, the app may be gone or on another row.
+    QDBusMessage give = QDBusMessage::createMethodCall(it.dienst, it.pad, ITEM, QStringLiteral("ProvideXdgActivationToken"));
+    Activation::withToken(QString(), [bus = m_bus, give, click](const QString &token) mutable {
+        if (!token.isEmpty()) {
+            give << token;
+            bus.call(give, QDBus::NoBlock);
+        }
+        bus.call(click, QDBus::NoBlock);
+    });
 }

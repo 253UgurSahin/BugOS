@@ -15,6 +15,9 @@ public:
     Q_INVOKABLE void voerUit(const QStringList &argv, const QString &sleutel = QString());
     // Los starten (een app): de schil wacht niet, en de app loopt door als de schil stopt.
     Q_INVOKABLE bool start(const QStringList &argv);
+    // Like start, for something that opens a window for the user: with a start token (Activation), so a window that is
+    // already open comes to the front. appId: the name of the program's .desktop file, or empty.
+    Q_INVOKABLE void open(const QStringList &argv, const QString &appId = QString());
 
 Q_SIGNALS:
     void klaar(const QString &sleutel, int code, const QString &uitvoer);

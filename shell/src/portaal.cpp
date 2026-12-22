@@ -200,7 +200,7 @@ void PortaalMeldingen::RemoveNotification(const QString &app_id, const QString &
     vergeet(kaart);
 }
 
-void PortaalMeldingen::actie(uint kaart, const QString &sleutel)
+void PortaalMeldingen::actie(uint kaart, const QString &sleutel, const QString &token)
 {
     const auto it = m_items.constFind(kaart);
     if (it == m_items.constEnd())
@@ -224,10 +224,10 @@ void PortaalMeldingen::actie(uint kaart, const QString &sleutel)
         return;
     }
 
-    // Geen activatie-sleutel (activation-token): die kan alleen een programma met de KDE-bibliotheken (of een eigen
-    // Wayland-verzoek) krijgen. Zonder beslist KWin zelf of het venster naar voren komt; zo was het ook al bij de
-    // meldingen van notify-send-apps in deze schil.
-    const QVariantMap platform;
+    // The start token of this click (Activation): with it the app may bring its open window to the front.
+    QVariantMap platform;
+    if (!token.isEmpty())
+        platform.insert(QStringLiteral("activation-token"), token);
     auto bus = QDBusConnection::sessionBus();
     if (actie.isEmpty()) {
         // Geen standaard-actie: klikken opent de app, zoals in GNOME (org.freedesktop.Application.Activate). Kan de app

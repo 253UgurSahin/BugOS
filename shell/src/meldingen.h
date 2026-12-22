@@ -132,13 +132,15 @@ private Q_SLOTS:
 
 Q_SIGNALS:
     Q_SCRIPTABLE void NotificationClosed(uint id, uint reason);
+    // The start token for the click that ActionInvoked tells next: with it the app may bring its window to the front.
+    Q_SCRIPTABLE void ActivationToken(uint id, const QString &activation_token);
     Q_SCRIPTABLE void ActionInvoked(uint id, const QString &action_key);
     void lijstVeranderd();
     void geschiedenisVeranderd();
     void stilVeranderd();
     void fullscreenChanged();
-    // Een knop (of het kaartje zelf: "default") op een kaartje van het portaal of de schil.
-    void andereActie(uint id, const QString &sleutel);
+    // Een knop (of het kaartje zelf: "default") op een kaartje van het portaal of de schil, met het startbewijs (of leeg).
+    void andereActie(uint id, const QString &sleutel, const QString &token);
 
 private:
     struct Tegenhouder {
@@ -159,6 +161,7 @@ private:
     bool fullscreenQuiet(const QList<KdeBestand::Inhoud> &lagen) const;
     void vraagCaptures();   // Inhibits without app id: is it Captures' replay buffer?
     Bron bronVan(uint id) const;
+    QString veldVan(uint id, const QString &veld) const;
 
     QVariantList m_lijst;
     QVariantList m_geschiedenis;
@@ -173,4 +176,5 @@ private:
     bool m_fullscreen = false;                 // a fullscreen window is active (from the QML)
     QDBusServiceWatcher *m_wachter;
     QSet<QString> m_bekendeApps;               // al aangemeld bij Instellingen (Seen), deze sessie
+    QSet<uint> m_clicked;                      // clicked, and waiting for KWin's start token
 };

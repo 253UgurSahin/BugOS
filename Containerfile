@@ -28,7 +28,8 @@ COPY system_files /system_files
 # fundering (niet de nieuwste uit 'updates'), anders zou het programma bibliotheken verwachten die BugOS niet heeft.
 # Lukt het bouwen niet, dan gaat de bouw van BugOS gewoon door, zonder bugos-shell: de proefsessie staat dan niet op het
 # inlogscherm (TryExec), en de gewone sessie merkt er niets van. KF6 WindowSystem is optional: it gives the glass
-# taskbar its blur (without it the bar is translucent without blur).
+# taskbar its blur (without it the bar is translucent without blur) and the start tokens that bring an open program to the
+# front (without them it stays behind). tools/test_image.sh checks that it was there.
 FROM ${BASE_IMAGE} AS schil
 COPY shell /shell
 RUN mkdir -p /uit && \
@@ -37,7 +38,7 @@ RUN mkdir -p /uit && \
             "qt6-qtbase-devel-$(v qt6-qtbase)" "qt6-qtdeclarative-devel-$(v qt6-qtdeclarative)" \
             "layer-shell-qt-devel-$(v layer-shell-qt)" && \
         { dnf5 install -y --setopt=install_weak_deps=False "kf6-kwindowsystem-devel-$(v kf6-kwindowsystem)" \
-            || echo "bugos-shell: no kf6-kwindowsystem-devel, the taskbar gets no blur" >&2; } && \
+            || echo "bugos-shell: no kf6-kwindowsystem-devel, the taskbar gets no blur and open programs stay behind" >&2; } && \
         cmake -S /shell -B /bouw -DCMAKE_BUILD_TYPE=Release -DBUGOS_LAYERSHELL_VERPLICHT=ON && \
         cmake --build /bouw -j"$(nproc)"; then \
         install -Dm755 /bouw/bugos-shell /uit/bugos-shell; \

@@ -230,6 +230,16 @@ else
     echo "(geen meldingen-test naast bugos-shell: bouw met cmake -DBUGOS_TESTS=ON)"
 fi
 
+# Opening a program (shell/test/opdracht_test.cpp): it gets the start token of the click, so its open window comes to the
+# front. No D-Bus needed.
+OT="$(dirname "$BIN")/opdracht-test"
+if [ -x "$OT" ]; then
+    echo "--- opening a program (opdracht-test)"
+    QT_QPA_PLATFORM=offscreen "$OT" || exit 1
+else
+    echo "(no opdracht-test next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
+fi
+
 # The wallpaper choice (shell/test/instellingen_test.cpp): with true black (OLED) the black Dot, but only for BugOS's
 # own wallpaper; your own photo, the light Dot and other packages stay as they are. No D-Bus needed.
 IT="$(dirname "$BIN")/instellingen-test"

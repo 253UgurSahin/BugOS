@@ -71,7 +71,7 @@ private:
         QStringList acties;       // per knop: action (sleutel "knop<i>")
         QVariantList doelen;      // per knop: target
     };
-    void actie(uint kaart, const QString &sleutel);
+    void actie(uint kaart, const QString &sleutel, const QString &token);
     uint kaartVan(const QString &appId, const QString &id) const;
     void onthoud(uint kaart, const Item &item);
     void vergeet(uint kaart);

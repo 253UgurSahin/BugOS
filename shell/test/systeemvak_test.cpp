@@ -4,6 +4,7 @@
 //   app 1: KDE-stijl (een dienstnaam), pictogram als naam, een menu met een scheiding, een vinkje, een verborgen regel
 //          en een sneltoets-teken (_Openen)
 //   app 2: Ayatana-stijl (alleen een pad), pictogram als pixels (IconPixmap)
+#include "../src/activation.h"
 #include "../src/dbusmenu.h"
 #include "../src/systeemvak.h"
 
@@ -41,6 +42,9 @@ static bool wacht(const std::function<bool()> &klaar, int ms = 5000)
     return klaar();
 }
 
+// What the fake apps were asked, in the order it came (both live on the same thread).
+static QStringList s_heard;
+
 class NepItem : public QObject
 {
     Q_OBJECT
@@ -76,9 +80,14 @@ public:
     VakTooltip toolTip() const { return VakTooltip{QString(), {}, titel, tipTekst}; }
 
 public Q_SLOTS:
-    Q_SCRIPTABLE void Activate(int, int) { ++geactiveerd; }
-    Q_SCRIPTABLE void SecondaryActivate(int, int) {}
-    Q_SCRIPTABLE void ContextMenu(int, int) {}
+    Q_SCRIPTABLE void ProvideXdgActivationToken(const QString &token) { s_heard << QStringLiteral("token ") + token; }
+    Q_SCRIPTABLE void Activate(int, int)
+    {
+        s_heard << QStringLiteral("Activate");
+        ++geactiveerd;
+    }
+    Q_SCRIPTABLE void SecondaryActivate(int, int) { s_heard << QStringLiteral("SecondaryActivate"); }
+    Q_SCRIPTABLE void ContextMenu(int, int) { s_heard << QStringLiteral("ContextMenu"); }
     Q_SCRIPTABLE void Scroll(int, const QString &) {}
 };
 
@@ -111,8 +120,10 @@ public Q_SLOTS:
     Q_SCRIPTABLE bool AboutToShow(int) { ++voorbereid; return false; }
     Q_SCRIPTABLE void Event(int id, const QString &soort, const QDBusVariant &, uint)
     {
-        if (soort == QLatin1String("clicked"))
+        if (soort == QLatin1String("clicked")) {
+            s_heard << QStringLiteral("menu %1").arg(id);
             geklikt << id;
+        }
     }
 };
 
@@ -204,6 +215,28 @@ int main(int argc, char *argv[])
     vak.menuKlik(0, 3);
     klopt(wacht([&] { return menu1.geklikt == QList<int>{3}; }), "een klik in het menu gaat naar de app (Event clicked)");
     klopt(vak.activeer(0, 10, 10) && wacht([&] { return item1.geactiveerd == 1; }), "klikken op het pictogram: Activate");
+    klopt(s_heard == QStringList({QStringLiteral("menu 3"), QStringLiteral("Activate")}), "without a start token the app is not given one");
+
+    // A click that opens a window of the app comes with a start token, before the click itself: without one KWin leaves an
+    // open window behind the others (B191). KWin's answer comes later, also when the list of icons changed meanwhile.
+    {
+        QList<Activation::Answer> answers;
+        Activation::setSource([&](const QString &, Activation::Answer then) { answers << then; });
+        s_heard.clear();
+        vak.activeer(0, 10, 10);
+        vak.secundair(0, 10, 10);
+        vak.contextMenu(0, 10, 10);
+        vak.menuKlik(0, 3);
+        for (int i = 0; i < answers.size(); ++i)
+            answers.at(i)(QStringLiteral("t%1").arg(i + 1));
+        wacht([&] { return s_heard.size() >= 8; });
+        klopt(s_heard == QStringList({QStringLiteral("token t1"), QStringLiteral("Activate"), QStringLiteral("token t2"),
+                                      QStringLiteral("SecondaryActivate"), QStringLiteral("token t3"), QStringLiteral("ContextMenu"),
+                                      QStringLiteral("token t4"), QStringLiteral("menu 3")}),
+              qPrintable(QStringLiteral("every click on a tray icon or its menu brings a start token first (%1)")
+                             .arg(s_heard.join(QStringLiteral(", ")))));
+        Activation::setSource({});
+    }
 
     item1.titel = QStringLiteral("Nieuwe titel");
     appBus.send(QDBusMessage::createSignal(QStringLiteral("/StatusNotifierItem"), QStringLiteral("org.kde.StatusNotifierItem"),

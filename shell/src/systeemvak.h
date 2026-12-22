@@ -108,6 +108,8 @@ private:
     int rijVan(const QString &sleutel) const;
     QString icoonVoor(const QVariantMap &e, bool aandacht) const;
     void aanmeldenBijWatcher();
+    // A click that can open a window of the app: first a start token (Activation), then the click itself.
+    void clickWithToken(const Item &it, const QDBusMessage &click) const;
 
     QDBusConnection m_bus;
     Vakwachter *m_eigenWachter = nullptr;
