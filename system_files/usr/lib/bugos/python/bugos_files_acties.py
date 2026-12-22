@@ -25,7 +25,7 @@ from pathlib import Path
 from bugos_ui import t
 from bugos_drives import koppelingen
 from bugos_files_plekken import VERBERG_EXT, thuis, toon_naam, visible_name, zit_in
-from PySide6.QtCore import QThread, QUrl, Signal
+from PySide6.QtCore import QStorageInfo, QThread, QUrl, Signal
 
 
 # ========================================================= veilige acties ===
@@ -549,34 +549,65 @@ def _kopieer_bestand(bron: Path, doel: Path, stop=None) -> None:
             _count_bytes(os.lstat(bron).st_size)
     else:
         with open(bron, "rb") as van, open(doel, "wb") as naar:
-            # Snel in de kernel (copy_file_range: op dezelfde btrfs-schijf zonder extra ruimte), in stukken,
-            # zodat Stoppen tussendoor kan; lukt dat niet (oude kernel, andere schijf), dan gewoon lezen en
-            # schrijven (U168).
-            snel = hasattr(os, "copy_file_range")
-            while True:
-                if stop():
-                    raise Gestopt()
-                if snel:
-                    try:
-                        n = os.copy_file_range(van.fileno(), naar.fileno(), 64 * 1024 * 1024)
-                    except OSError:
-                        snel = False
-                        van.seek(naar.tell())
-                        continue
-                    if n == 0:
-                        break
-                    _count_bytes(n)
-                    continue
-                blok = van.read(8 * 1024 * 1024)
-                if not blok:
-                    break
-                naar.write(blok)
-                _count_bytes(len(blok))
+            _copy_contents(van.fileno(), naar.fileno(), stop, _keep_holes(bron, doel))
     try:
         shutil.copystat(bron, doel, follow_symlinks=False)
     except OSError as e:
         if e.errno not in RECHTEN_FOUTEN:
             raise
+
+
+# Drives that keep the empty parts of a file empty, and of which Linux knows for sure where those are. Not NTFS: a file that
+# Windows compressed can look empty there. Not a network drive: some of those only write from the start to the end.
+_KEEPS_HOLES = ("btrfs", "ext4", "xfs", "f2fs", "tmpfs", "overlay")
+
+
+def _keep_holes(source: Path, target: Path) -> bool:
+    """Has this file empty parts that take no space (the disk of a virtual machine is mostly empty), and can they stay so on
+    the other drive?"""
+    st = os.stat(source)
+    return st.st_blocks * 512 < st.st_size and all(
+        bytes(QStorageInfo(str(p)).fileSystemType()).decode() in _KEEPS_HOLES for p in (source, target))
+
+
+def _copy_contents(source: int, target: int, stop, holes: bool) -> None:
+    """The contents of an open file into a new one. holes: step over the empty parts (_keep_holes).
+
+    Snel in de kernel (copy_file_range: op dezelfde btrfs-schijf zonder extra ruimte), in stukken, zodat Stoppen
+    tussendoor kan; lukt dat niet (oude kernel, andere schijf), dan gewoon lezen en schrijven (U168)."""
+    fast = hasattr(os, "copy_file_range")
+    at = filled = 0   # filled: from 'at' up to here there is something in the file
+    while True:
+        if stop():
+            raise Gestopt()
+        most = (64 if fast else 8) * 1024 * 1024
+        if holes:
+            if at >= filled:
+                size = os.fstat(source).st_size
+                try:
+                    start = os.lseek(source, at, os.SEEK_DATA)
+                    filled = os.lseek(source, start, os.SEEK_HOLE)
+                except OSError as e:
+                    if e.errno != errno.ENXIO:
+                        raise
+                    os.ftruncate(target, max(at, size))   # nothing more in it: only its length
+                    _count_bytes(size - at)
+                    return
+                _count_bytes(start - at)
+                at = start
+            most = min(most, filled - at)
+        if fast:
+            try:
+                n = os.copy_file_range(source, target, most, at, at)
+            except OSError:
+                fast = False
+                continue
+        else:
+            n = os.pwrite(target, os.pread(source, most, at), at)
+        if n == 0:
+            return
+        at += n
+        _count_bytes(n)
 
 
 def _no_special_file(source: str | Path) -> None:

@@ -712,13 +712,14 @@ klopt("tekst" not in json.loads(draai("--naar-map", "kopieer", str(_bb / "Map"),
       "B089: everything copied: nothing to say")
 _full = TMP / "full"
 _full.mkdir()
-(_full / "sitecustomize.py").write_text("""import errno, shutil
-real = shutil.copyfile
-def copyfile(a, b, **k):
-    if "film" in str(a):
-        raise OSError(errno.ENOSPC, "No space left on device", str(a), None, str(b))
-    return real(a, b, **k)
-shutil.copyfile = copyfile
+(_full / "sitecustomize.py").write_text("""import errno, os
+def full(real):
+    def write(a, b, *k):
+        if any(isinstance(fd, int) and "film" in os.readlink(f"/proc/self/fd/{fd}") for fd in (a, b)):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(a, b, *k)
+    return write
+os.copy_file_range, os.pwrite = full(os.copy_file_range), full(os.pwrite)
 """)
 _pfull = {"PYTHONPATH": f"{_full}:{_py['PYTHONPATH']}"}
 for _n in ("film.mp4", "film 2.mp4", "small.txt"):
@@ -775,6 +776,14 @@ klopt((uit.get("kop"), uit2.get("kop")) == ("Could not pin to Start", "Could not
       f"B205: a pin that could not be saved is not silent ({uit.get('kop')!r}, {uit2.get('kop')!r})")
 klopt("kop" not in json.loads(draai("--vastzetten", "tr.desktop", env_extra=_en)) and "kop" not in json.loads(draai("--losmaken", "tr.desktop", env_extra=_en)),
       "B205: and one that worked says nothing")
+with open(TMP / "elders" / "disk.img", "wb") as _f:   # B112: the disk of a virtual machine, mostly empty
+    _f.write(b"x")
+    _f.truncate(40 << 20)
+draai("--naar-map", "kopieer", str(_bb), str(TMP / "elders" / "disk.img"), env_extra=_py)
+_st112 = (_bb / "disk.img").stat()
+klopt(_st112.st_size == 40 << 20 and _st112.st_blocks * 512 < 1 << 20,
+      f"B112: a file with empty parts dropped on the desktop takes no more space there ({_st112})")
+(_bb / "disk.img").unlink()
 uit = json.loads(draai("--naar-map", "wis", str(_bb), str(_bb / "foto.jpg"), env_extra=_py) or "{}")
 klopt("nieuw" not in uit and (_bb / "foto.jpg").exists(), "bureaublad: alleen kopieer of verplaats")
 

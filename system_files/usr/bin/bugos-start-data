@@ -1906,7 +1906,7 @@ def naar_map(soort: str, doelmap: str, bronnen: list[str]) -> dict:
         try:
             if not bron.is_absolute() or not (bron.exists() or bron.is_symlink()):
                 raise ValueError(t("'{name}' is er niet meer.", "'{name}' is no longer there.").format(name=bron.name))
-            nieuw = kopieer_een(bron, doel, verplaats, achter)
+            nieuw = kopieer_een(bron, doel, verplaats, achter, stop=lambda: False)   # (the way Files does it)
             if nieuw is not None:
                 uit["nieuw"].append(str(nieuw))
         except (OSError, ValueError) as e:

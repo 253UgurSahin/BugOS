@@ -1197,6 +1197,40 @@ klopt(_run90.returncode == 0 and _json90.loads(_run90.stdout or "{}") == {"nieuw
 if (_d507 / "Cake.odt").exists():
     (_d507 / "Cake.odt").rename(_d507 / "Taart.odt")
 (_d507 / "Brief.odt").unlink()
+# B112: the disk of a virtual machine is mostly empty, and those parts take no space. A copy to another drive wrote them out
+# in full: a disk of 20 GB with 1 GB in it did not fit on a drive with 10 GB free.
+_vm112 = Path(tempfile.mkdtemp(prefix="bugos-holes-"))
+_sizes112 = {}
+for _name, _parts, _length in (("disk.img", {0: b"a", 5 << 20: b"bc", 63 << 20: b"d"}, 80 << 20), ("empty.img", {}, 30 << 20),
+                               ("full.bin", {0: os.urandom(3 << 20)}, 3 << 20), ("nothing.txt", {}, 0)):
+    with open(_vm112 / _name, "wb") as _f:
+        for _at, _data in _parts.items():
+            _f.seek(_at)
+            _f.write(_data)
+        _f.truncate(_length)
+(_vm112 / "there").mkdir()
+for _fast in (True, False):   # with the kernel's own copy, and on a drive that cannot do that
+    _cfr112 = os.copy_file_range
+    if not _fast:
+        os.copy_file_range = lambda *a, **k: (_ for _ in ()).throw(OSError(18, "Invalid cross-device link"))
+    try:
+        for _name in ("disk.img", "empty.img", "full.bin", "nothing.txt"):
+            _job112 = b.Klus([_vm112 / _name], _vm112 / "there", False)
+            _job112.run()
+            _new = _vm112 / "there" / _name
+            _sizes112[_name, _fast] = (_new.exists() and _new.read_bytes() == (_vm112 / _name).read_bytes(),
+                                       _new.exists() and _new.stat().st_blocks * 512 <= (_vm112 / _name).stat().st_blocks * 512 + 65536,
+                                       _job112.bytes_done == _job112.bytes_total == (_vm112 / _name).stat().st_size)
+            _new.unlink(missing_ok=True)
+    finally:
+        os.copy_file_range = _cfr112
+_holes112 = (_vm112 / "disk.img").stat().st_blocks * 512 < 1 << 20   # (this drive keeps empty parts)
+klopt(all(same for same, _small, _count in _sizes112.values()), f"B112: every copy is the same as the original ({_sizes112})")
+klopt(_holes112 and all(small for _same, small, _count in _sizes112.values()),
+      f"B112: the empty parts of a file take no space in the copy either ({_sizes112})")
+klopt(all(count for _same, _small, count in _sizes112.values()), f"B112: ... and the progress still counts them ({_sizes112})")
+import shutil as _sh112
+_sh112.rmtree(_vm112)
 import errno as _errno508
 klopt("teken" in venster.naam_fout(OSError(_errno508.EINVAL, "Invalid argument")) or
       "character" in venster.naam_fout(OSError(_errno508.EINVAL, "Invalid argument")),
