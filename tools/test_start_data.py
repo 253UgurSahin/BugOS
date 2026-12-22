@@ -737,6 +737,36 @@ klopt(_said89 == {
     "itself": ("Could not move", "'Map' cannot go inside itself."),
     "no folder": ("Could not move", "The folder 'No such map' does not exist (any more).")},
       f"B089: dropping on the desktop: what did not work, in plain words ({_said89})")
+# B205: a delete from the desktop, and a pin, that did not work (the drive takes no more bytes: a file may have 0 of them).
+_en = dict(_py, LC_ALL="en_US.UTF-8")
+
+
+def _full_drive(*args):
+    env = dict(os.environ, PATH=f"{NEP}:{PAD}", HOME=str(TMP / "thuis"), XDG_DATA_HOME=str(TMP / "data"),
+               XDG_CONFIG_HOME=str(TMP / "thuis" / ".config"), XDG_CACHE_HOME=str(TMP / "thuis" / ".cache"),
+               XDG_STATE_HOME=str(TMP / "thuis" / ".local" / "state"), XDG_RUNTIME_DIR=str(TMP / "run-none"),
+               PYTHONDONTWRITEBYTECODE="1", **_en)
+    r = subprocess.run(["bash", "-c", 'trap "" XFSZ; ulimit -f 0; exec "$@"', "-", sys.executable, str(SCRIPT), *args],
+                       capture_output=True, text=True, timeout=30, env=env, check=False)
+    return r.returncode, json.loads(r.stdout or "{}")
+
+
+(_bb / "old.txt").write_text("x")
+_code, uit = _full_drive("--naar-prullenbak", str(_bb / "foto.jpg"), str(_bb / "old.txt"))
+klopt(_code == 1 and uit.get("kop") == "Could not delete" and str(uit.get("tekst")).startswith("'foto.jpg' did not work: ")
+      and uit["tekst"].endswith(". And 1 more.") and "Errno" not in uit["tekst"] and (_bb / "foto.jpg").exists()
+      and not list((TMP / "data" / "Trash" / "info").iterdir()),
+      f"B205: a delete from the desktop on a full drive says so; the files are still there, and nothing is left in the trash "
+      f"({_code}, {uit})")
+uit = json.loads(draai("--naar-prullenbak", str(_bb / "old.txt"), str(_bb / "was-gone.txt"), env_extra=_en) or "[]")
+klopt(uit == {} and not (_bb / "old.txt").exists() and (TMP / "data" / "Trash" / "files" / "old.txt").exists(),
+      f"B205: delete puts it in the trash; what is gone already is not an error ({str(uit)[:200]})")
+_code, uit = _full_drive("--vastzetten", "tr.desktop")
+_code2, uit2 = _full_drive("--losmaken", json.loads(_favb.read_text())[0])
+klopt((uit.get("kop"), uit2.get("kop")) == ("Could not pin to Start", "Could not unpin from Start") and uit.get("apps") and uit2.get("apps"),
+      f"B205: a pin that could not be saved is not silent ({uit.get('kop')!r}, {uit2.get('kop')!r})")
+klopt("kop" not in json.loads(draai("--vastzetten", "tr.desktop", env_extra=_en)) and "kop" not in json.loads(draai("--losmaken", "tr.desktop", env_extra=_en)),
+      "B205: and one that worked says nothing")
 uit = json.loads(draai("--naar-map", "wis", str(_bb), str(_bb / "foto.jpg"), env_extra=_py) or "{}")
 klopt("nieuw" not in uit and (_bb / "foto.jpg").exists(), "bureaublad: alleen kopieer of verplaats")
 

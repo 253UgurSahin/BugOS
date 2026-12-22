@@ -301,7 +301,7 @@ LaagVenster {
                 paden.forEach(p => r.openBestand(p))
         } else if (e.key === Qt.Key_Delete && !shift) {
             if (!e.isAutoRepeat && paden.length > 0)
-                r.weggooien(paden)
+                r.deleteFiles(paden)
         } else if (e.key === Qt.Key_F2) {
             if (!e.isAutoRepeat && paden.length === 1)
                 hernoem(paden[0])

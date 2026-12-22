@@ -216,12 +216,12 @@ def naar_prullenbak(pad: Path) -> tuple[Path, Path]:
             naam = _prullenbak_naam(stam, ext, f" ({i})")
             i += 1
             continue
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write("[Trash Info]\n")
-            f.write(f"Path={urllib.parse.quote(os.fsencode(pad.absolute()))}\n")   # (a name need not be UTF-8)
-            f.write(f"DeletionDate={datetime.now().strftime('%Y-%m-%dT%H:%M:%S')}\n")
         doel = bak / "files" / naam
-        try:
+        try:   # the writing too: a full drive left an empty file behind in the trash (B205)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write("[Trash Info]\n")
+                f.write(f"Path={urllib.parse.quote(os.fsencode(pad.absolute()))}\n")   # (a name need not be UTF-8)
+                f.write(f"DeletionDate={datetime.now().strftime('%Y-%m-%dT%H:%M:%S')}\n")
             _although_read_only(pad, lambda: os.rename(pad, doel) or doel)
         except OSError:
             info.unlink(missing_ok=True)

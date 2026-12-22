@@ -1545,12 +1545,34 @@ wacht()
 teksten = [r.get("tekst", "") for r in los.property("platteRegels").toVariant()]
 klopt(teksten[0] in ("Openen", "Open") and teksten[-1] in ("Weggooien", "Delete") and len(teksten) == 4,
       f"desktop: right click on one of several selected icons: one menu for all of them ({teksten})")
-opdracht.gestart.clear()
+opdracht.uitgevoerd.clear()
 roep(los, "kies", len(teksten) - 1)
 wacht()
-klopt(opdracht.gestart == [["gio", "trash", str(BUREAUBLAD / "Boodschappen.txt"), str(BUREAUBLAD / "Setup.exe")]]
-      or opdracht.gestart == [["gio", "trash", str(BUREAUBLAD / "Setup.exe"), str(BUREAUBLAD / "Boodschappen.txt")]],
-      f"desktop: Delete moves every selected icon to the trash at once ({opdracht.gestart})")
+_deleted, _delete_key = opdracht.uitgevoerd[0] if opdracht.uitgevoerd else ([], "")
+klopt(_deleted[:2] == ["gio", "trash"] and sorted(_deleted[2:]) == [str(BUREAUBLAD / "Boodschappen.txt"), str(BUREAUBLAD / "Setup.exe")]
+      and len(opdracht.uitgevoerd) == 1,
+      f"desktop: Delete moves every selected icon to the trash at once ({opdracht.uitgevoerd})")
+# What could not be deleted or pinned is said once, with the reason; what worked says nothing (B205).
+meldingen.eigen.clear()
+opdracht.uitgevoerd.clear()
+opdracht.klaar.emit(_delete_key, 0, "")
+wacht()
+klopt(not opdracht.uitgevoerd and not meldingen.eigen, f"desktop: a delete that worked says nothing ({opdracht.uitgevoerd}, {meldingen.eigen})")
+opdracht.klaar.emit(_delete_key, 1, "")
+wacht()
+_again, _again_key = opdracht.uitgevoerd[0] if opdracht.uitgevoerd else ([], "")
+klopt(_again[:2] == ["bugos-start-data", "--naar-prullenbak"] and _again[2:] == _deleted[2:],
+      f"desktop: what gio could not delete is tried with the code of Files, which knows why ({opdracht.uitgevoerd})")
+opdracht.klaar.emit(_again_key, 1, json.dumps({"kop": "Could not delete", "tekst": "'film.mp4' did not work: the drive is full."}))
+opdracht.klaar.emit(_again_key, 128, "")
+opdracht.klaar.emit(_again_key, 0, "{}")
+opdracht.klaar.emit("gegevens", 0, json.dumps(dict(GEGEVENS, kop="Could not pin to Start")))
+opdracht.klaar.emit("gegevens", 0, json.dumps(GEGEVENS))
+wacht()
+klopt([m[:2] for m in meldingen.eigen] == [("Could not delete", "'film.mp4' did not work: the drive is full."), ("Could not delete", ""),
+                                           ("Could not pin to Start", "")],
+      f"desktop: a delete or a pin that did not work is said once ({meldingen.eigen})")
+meldingen.eigen.clear()
 QTest.mouseClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(110, 500))
 wacht(50)
 

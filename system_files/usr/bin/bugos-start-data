@@ -22,9 +22,12 @@ Het startmenu op de taakbalk (QML) roept dit aan en krijgt JSON terug.
   bugos-start-data --quarantaine <pad>   -> de app (.desktop) openen in quarantaine (bugos-quarantaine)
   bugos-start-data --naar-map kopieer|verplaats <map> <bron>...  -> bestanden die je op het bureaublad sleept naar
                                    een map; nooit overschrijven (JSON: de nieuwe paden en wat niet lukte)
+  bugos-start-data --naar-prullenbak <path>...  -> what 'gio trash' could not delete from the desktop, with the code of
+                                   Files, which knows why (JSON: what did not work)
 """
 
 import configparser
+import errno
 import getpass
 import json
 import mimetypes
@@ -1916,6 +1919,29 @@ def naar_map(soort: str, doelmap: str, bronnen: list[str]) -> dict:
     return uit
 
 
+def to_trash(paths: list[str]) -> dict:
+    """Delete from the desktop what 'gio trash' could not (the shell), with the code of Files. What is gone, gio did.
+    What did not work: "kop" and "tekst", as naar_map() gives them."""
+    sys.path.insert(0, "/usr/lib/bugos/python")
+    from bugos_files_acties import drive_inside_reason, fout_uitleg, naar_prullenbak  # noqa: PLC0415
+    failed: list[str] = []
+    for path in paths:
+        if not os.path.lexists(path):
+            continue
+        try:
+            naar_prullenbak(Path(path))
+        except OSError as e:
+            journal(f"delete from the desktop: {path}: {e}")
+            # Another drive (EXDEV) has no trash that we can use: there is no plain word for that.
+            why = drive_inside_reason() if e.errno == errno.EBUSY else fout_uitleg(None if e.errno == errno.EXDEV else e.errno)
+            failed.append(t("'{name}' lukte niet: {why}.", "'{name}' did not work: {why}.").format(name=Path(path).name, why=why))
+    if not failed:
+        return {}
+    more = len(failed) - 1
+    return {"kop": t("Weggooien lukte niet", "Could not delete"),
+            "tekst": t("{} En nog {}.", "{} And {} more.").format(failed[0], more) if more else failed[0]}
+
+
 def main(args: list[str]) -> int:
     if len(args) == 2 and args[0] == "--start":
         start(args[1])
@@ -1974,8 +2000,13 @@ def main(args: list[str]) -> int:
         return 0
     if len(args) == 2 and args[0] in ("--vastzetten", "--losmaken"):
         # Daarna meteen de nieuwe gegevens, zodat het startmenu de tegel er direct bij zet of weghaalt.
-        favoriet_zet(args[1], args[0] == "--vastzetten")
-        print(json.dumps(gegevens(), ensure_ascii=False))
+        pin = args[0] == "--vastzetten"
+        saved = favoriet_zet(args[1], pin)
+        g = gegevens()
+        if not saved:
+            g["kop"] = t("Vastmaken aan Start lukte niet", "Could not pin to Start") if pin else \
+                t("Losmaken van Start lukte niet", "Could not unpin from Start")
+        print(json.dumps(g, ensure_ascii=False))
         return 0
     if len(args) == 3 and args[0] == "--taakbalk" and args[1] in ("vastmaken", "losmaken"):
         taakbalk_zet(args[2], args[1] == "vastmaken")
@@ -1985,6 +2016,10 @@ def main(args: list[str]) -> int:
         uit = naar_map(args[1], args[2], args[3:])
         print(json.dumps(uit))   # (in ASCII: a name need not be UTF-8)
         return 0 if uit["nieuw"] or not uit["fouten"] else 1
+    if len(args) >= 2 and args[0] == "--naar-prullenbak":
+        answer = to_trash(args[1:])
+        print(json.dumps(answer))
+        return 1 if answer else 0
     print(json.dumps(gegevens(), ensure_ascii=False))
     return 0
 

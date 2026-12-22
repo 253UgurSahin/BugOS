@@ -457,11 +457,25 @@ Houder {
             } else if (sleutel.startsWith("snel:")
                        && (root.snelZetBezig > 0 || Number(sleutel.slice(5)) !== root.snelZetKlaar))
                 return   // read before a change was done: it would show the state from before that change
+            if (sleutel.startsWith("desktop-delete:") && code !== 0)
+                root.startData(["--naar-prullenbak"].concat(JSON.parse(sleutel.slice(15))), "desktop-deleted")
+            if (sleutel === "desktop-deleted" && code !== 0) {
+                let answer = { kop: root.tr("Weggooien lukte niet", "Could not delete") }
+                try {
+                    answer = JSON.parse(uitvoer)
+                } catch (e) {
+                    console.warn("BugOS shell: delete from the desktop:", code, e)
+                }
+                meldingen.eigenMelding(answer.kop, answer.tekst || "", "bugos-files")
+            }
             if (code !== 0 || uitvoer === "")
                 return
             try {
                 if (sleutel === "gegevens") {
-                    root.gegevens = root.metTaakbalk(JSON.parse(uitvoer))
+                    const data = JSON.parse(uitvoer)
+                    if (data.kop)   // a pin that could not be saved
+                        meldingen.eigenMelding(data.kop, "", "")
+                    root.gegevens = root.metTaakbalk(data)
                     root.appsTel++
                     root.rememberPendingLaunchers()
                 }
@@ -481,6 +495,8 @@ Houder {
         }
     }
     function startData(args, sleutel) { opdracht.voerUit(["bugos-start-data"].concat(args), sleutel || "") }
+    // Delete on the desktop. gio is quick; what it cannot delete goes to the code of Files, which knows why (B205).
+    function deleteFiles(paths) { opdracht.voerUit(["gio", "trash"].concat(paths), "desktop-delete:" + JSON.stringify(paths)) }
     // The same for what opens a window: with a start token (Opdracht::open), so a program that is already open comes to the
     // front. For a program or a page of Settings KWin also gets the name of its .desktop file.
     function openData(args) {
@@ -707,10 +723,9 @@ Houder {
         regels.push({ scheiding: true })
         if (!pad.endsWith(".desktop"))   // (the name you see of a launcher is inside the file)
             regels.push({ tekst: tr("Naam wijzigen", "Rename"), icoon: "edit-rename", doe: () => hernoemPictogram(pad) })
-        regels.push({ tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => weggooien([pad]) })
+        regels.push({ tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => deleteFiles([pad]) })
         toonMenu(scherm, x, y, regels, r => r.doe())
     }
-    function weggooien(paden) { opdracht.start(["gio", "trash"].concat(paden)) }
     // Right click on one of several selected icons on the desktop (Bureaublad.qml): open them all, show them in Files,
     // or move them all to the trash, like Windows.
     function bureaubladMenuMeer(scherm, x, y, paden) {
@@ -723,7 +738,7 @@ Houder {
             { tekst: tr("Tonen in Bestanden", "Show in Files"), icoon: "folder-open",
               doe: () => opdracht.open(["bugos-files", eerste.substring(0, eerste.lastIndexOf("/"))], "bugos-files") },
             { scheiding: true },
-            { tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => weggooien(lijst) }
+            { tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => deleteFiles(lijst) }
         ], r => r.doe())
     }
     // Dubbelklik op het bureaublad: een starter start de app, de rest opent met de standaard-app.
