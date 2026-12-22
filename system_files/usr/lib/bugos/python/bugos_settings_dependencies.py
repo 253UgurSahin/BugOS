@@ -165,6 +165,12 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: f["dnd"],
         lambda f: t("{link} staat aan: meldingen zijn overal stil.", "{link} is on: notifications are quiet everywhere."),
         ("dnd",), disables=True),
+    Dependency(
+        "notifications-test-dnd", "meldingen", "see-what-a-notification-looks-like", "meldingen", "do-not-disturb",
+        ("Niet storen", "Do not disturb"),
+        "Do not disturb is on (also from game mode): the test notification is held back like every other one",
+        lambda f: f["dnd"],
+        lambda f: t("Zet {link} uit om dit te gebruiken.", "Turn off {link} to use this."), ("dnd",), disables=True),
     # Priority notifications (the shell's do not disturb allow-list, meldingregels.cpp) only matter while do not
     # disturb is on; while it is on, they still show.
     Dependency(

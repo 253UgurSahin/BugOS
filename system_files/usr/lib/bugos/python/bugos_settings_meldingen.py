@@ -71,7 +71,9 @@ class MeldingenPagina(Blad):
         g2 = self.kaart()
         proef = Knop(t("Proefmelding", "Test notification"), "gewoon", "lijn:bel")
         proef.clicked.connect(lambda _c=False: self.proef())
-        g2.voeg(Rij("bel", t("Zo ziet een melding eruit", "See what a notification looks like"), "", proef))
+        self.proef_rij = Rij("bel", t("Zo ziet een melding eruit", "See what a notification looks like"), "", proef)
+        g2.voeg(self.proef_rij)
+        self.deps.attach("notifications-test-dnd", self.proef_rij)
         self.build_priority()
         # Per app aan of uit (zoals Windows op dezelfde pagina); alleen apps die al eens een melding gaven.
         self.apps_kop = sectie(t("Meldingen van apps", "Notifications from apps"), wrap=True)

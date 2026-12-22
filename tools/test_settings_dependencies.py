@@ -77,6 +77,7 @@ loader.exec_module(mod)
 
 from PySide6.QtCore import QThreadPool  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QAbstractButton  # noqa: E402
 
 app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
 bi._VB["gpu_overdrive"] = True   # the sample card with fan curve, Zero RPM and clocks
@@ -480,6 +481,7 @@ SCENARIOS = {
     "display-night-light-game-mode": night_light,
     "notifications-dnd-game-mode": dnd,
     "notifications-fullscreen-dnd": dnd_fullscreen,
+    "notifications-test-dnd": dnd_fullscreen,
     "power-mode-game-mode": power_mode,
     "power-screen-off-game-mode": screen_off,
     "power-sleep-game-mode": sleep,
@@ -579,6 +581,17 @@ for name, scenario in (("power-screen-off-game-mode", screen_off), ("power-sleep
         settle()
         check(p.deps.lines[name].isVisibleTo(p) is on,
               f"{name}: read again with {'a time' if on else 'Never'}: {'the line' if on else 'no line'} about game mode")
+
+# B275: Test notification: with Do not disturb on (also game mode's) nothing shows, so the button waits.
+for name, scenario in (("Do not disturb", dnd_fullscreen), ("game mode", dnd)):
+    p = win.paginas[scenario(True)]
+    button = next(b for b in p.findChildren(QAbstractButton) if b.text() == "Test notification")
+    held = button.isEnabled()
+    p.ververs()
+    settle()
+    held = (held, button.isEnabled())
+    scenario(False)
+    check(held == (False, False) and button.isEnabled(), f"Notifications: Test notification waits while {name} keeps it quiet ({held}, after it {button.isEnabled()})")
 
 # B270: Sleep turns the screen off too. When it comes first, Screen off says so; not when Sleep itself does not happen (Never,
 # game mode, Keep awake). And a row has one line at a time.
