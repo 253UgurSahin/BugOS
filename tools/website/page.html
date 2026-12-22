@@ -255,8 +255,8 @@ code { font-family: var(--f-code); font-size: .9em; }
 @media (max-width: 560px) { .regels { grid-template-columns: 1fr; } }
 .venster { border-radius: var(--r-groot); overflow: hidden; border: 1px solid var(--lijn); box-shadow: var(--schaduw-groot); background: var(--vlak); }
 .foto-groot { margin: clamp(56px, 7vw, 96px) 0 0; }
+.paar-uitleg { margin: 0; }
 .voorbeeld { margin: 0 0 16px; font-size: 16.5px; line-height: 1.5; color: var(--tekst2); text-align: center; text-wrap: balance; }
-.onderschrift { margin-top: 18px; font-size: 15.5px; color: var(--tekst3); text-align: center; }
 
 /* een dag in huis: tekst scrolt, het scherm blijft staan */
 .verloop { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(32px, 5vw, 80px); }
@@ -624,8 +624,8 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
       <li class="rv" style="--d:.24s"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.4-7.5-10a4.3 4.3 0 0 1 7.5-2.9 4.3 4.3 0 0 1 7.5 2.9c0 5.6-7.5 10-7.5 10z"/></svg></span><h3>Nothing disappears</h3><p>BugOS never just throws something away. Not during a backup or an update either.</p></li>
     </ul>
     <figure class="foto-groot rv">
+      <figcaption class="voorbeeld">An example: BugOS Welcome, the first time you turn on BugOS.</figcaption>
       <div class="venster"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/welcome-dark.webp"><img loading="lazy" src="assets/welcome-light.webp" width="2200" height="1360" alt="BugOS Welcome, step 3 of 6: Light or dark? Two big cards to choose from."></picture></div>
-      <figcaption class="onderschrift">BugOS Welcome: turning it on for the first time, step by step.</figcaption>
     </figure>
   </div>
 </section>
@@ -699,7 +699,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
       </ul>
     </div>
     <div class="opstart rv" aria-live="polite">
-      <div class="titel"><span>Boot menu</span><span>Try it yourself</span></div>
+      <div class="titel"><span>Boot menu</span><span>Example</span></div>
       <div class="versies" id="versies">
         <div class="versie aan"><span class="bol"></span><b>BugOS 2026.11.02</b><small>today</small></div>
         <div class="versie"><span class="bol"></span><b>BugOS 2026.11.01</b><small>yesterday</small></div>
@@ -809,10 +809,13 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>A login and lock screen with your picture and big buttons</li>
       </ul>
     </div>
-    <div class="venster-paar" data-depth="scene" data-depth-drift="0">
-      <figure class="laag-a" data-depth-layer="-1"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/print-dark.webp"><img loading="lazy" src="assets/print-light.webp" width="960" height="934" alt="The BugOS print window: the printer Bugie's HP LaserJet, 1 copy, all pages, A4, portrait, and a red Print button."></picture></figure>
-      <figure class="laag-b" data-depth-layer="2"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/stopped-dark.webp"><img loading="lazy" src="assets/stopped-light.webp" width="920" height="488" alt="Photo Editor stopped working: a short explanation in plain words, with Close and Reopen buttons."></picture></figure>
-    </div>
+    <figure class="paar-uitleg">
+      <figcaption class="voorbeeld">Two examples: the print window, and the message you get when an app stops.</figcaption>
+      <div class="venster-paar" data-depth="scene" data-depth-drift="0">
+        <figure class="laag-a" data-depth-layer="-1"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/print-dark.webp"><img loading="lazy" src="assets/print-light.webp" width="960" height="934" alt="The BugOS print window: the printer Bugie's HP LaserJet, 1 copy, all pages, A4, portrait, and a red Print button."></picture></figure>
+        <figure class="laag-b" data-depth-layer="2"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/stopped-dark.webp"><img loading="lazy" src="assets/stopped-light.webp" width="920" height="488" alt="Photo Editor stopped working: a short explanation in plain words, with Close and Reopen buttons."></picture></figure>
+      </div>
+    </figure>
   </div>
 </section>
 

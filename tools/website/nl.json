@@ -194,8 +194,8 @@
    "BugOS Welkom, stap 3 van 6: Licht of donker? Twee grote kaarten om uit te kiezen."
   ],
   [
-   "BugOS Welcome: turning it on for the first time, step by step.",
-   "BugOS Welkom: de eerste keer aanzetten, stap voor stap."
+   "An example: BugOS Welcome, the first time you turn on BugOS.",
+   "Een voorbeeld: BugOS Welkom, de eerste keer dat je BugOS aanzet."
   ],
   [
    ">A day at home<",
@@ -334,8 +334,8 @@
    "Liever zelf kiezen? Eén schakelaar in Instellingen"
   ],
   [
-   "<span>Boot menu</span><span>Try it yourself</span>",
-   "<span>Opstartmenu</span><span>Probeer het zelf</span>"
+   "<span>Boot menu</span><span>Example</span>",
+   "<span>Opstartmenu</span><span>Voorbeeld</span>"
   ],
   [
    "<small>today</small>",
@@ -1240,6 +1240,10 @@
   [
    "<h3>Make the stick yourself</h3>",
    "<h3>Zelf de stick maken</h3>"
+  ],
+  [
+   "Two examples: the print window, and the message you get when an app stops.",
+   "Twee voorbeelden: het afdrukvenster, en de melding als een app stopt."
   ]
  ]
 }

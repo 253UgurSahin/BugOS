@@ -102,4 +102,14 @@ for (const p of PAGES) {
       for (const link of await links.all()) await expect(link.locator('..')).toContainText(p.byHand);
     }
   });
+
+  test(`F01-W7 a picture that looks like a real window says that it is an example (${p.lang})`, async ({ page }) => {
+    await page.goto(p.path);
+    for (const name of [p.print, p.welcome]) {
+      const figure = page.getByRole('figure').filter({ has: page.getByRole('img', { name }) }).filter({ has: page.locator('figcaption') });
+      const caption = figure.locator('figcaption');
+      await expect(caption).toBeVisible();
+      await expect(caption).toHaveText(p.example);
+    }
+  });
 }
