@@ -631,6 +631,8 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 **Power, battery and sleep** (a laptop; the charge limit needs one that UPower supports, e.g. ThinkPad, ASUS, Framework)
 - [ ] Settings > Power and the quick menu show the same power mode; changing it in one shows in the other at once
       (`busctl get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile`)
+- [ ] In a virtual machine: Settings > Power has Sleep on **Never** until you choose a time; choose 10 min, touch nothing, and it
+      sleeps after 10 minutes
 - [ ] **Battery health** matches `upower -i $(upower -e | grep BAT)` (energy-full / energy-full-design); Details
       shows the cycle count when the battery reports one
 - [ ] **Charge limit** on: plugged in, the battery stops at the limit and the Battery row says "plugged in, charge limit
@@ -647,7 +649,7 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 - [ ] Power > **Battery usage (beta)**: after an hour on battery with a browser and a video, the page lists them with
       "Estimated, … Wh on battery", the browser and System on top; Last 7 days shows more. On a desktop the row and the
       page are not there. `systemctl --user list-timers bugos-battery-usage.timer` runs every 5 minutes on the laptop,
-      and `~/.local/share/bugos/battery-usage/` holds one small `.jsonl` file per day (no more than 8)
+      and `~/.local/share/bugos/battery-usage/` holds one small `.jsonl` file per day (no more than 9)
 - [ ] Battery usage: charging, a suspend and a restart leave no jump in the numbers (`journalctl --user -t
       bugos-battery-usage` says "sample: suspend" or "baseline")
 

@@ -1723,10 +1723,37 @@ def zet_scherm_uit_na(seconden: int) -> bool:
     return all(saved)
 
 
+def _system_says(*question: str) -> str:
+    """The one text in what a service on the system bus answers; '' when it does not."""
+    code, out = _c.draai("busctl", "--system", "--timeout=5", *question, timeout=8)
+    return lees_busctl_tekst(out) if code == 0 else ""
+
+
+def can_sleep() -> bool:
+    """Can this PC sleep at all? logind says 'na' when it cannot and 'no' when it may not. A program that holds sleep back for
+    now, or no answer, does not count."""
+    if _c.VOORBEELD:
+        return _c._VB.get("can_sleep", True)
+    return _system_says("call", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
+                        "CanSuspend") not in ("na", "no")
+
+
+def _sleep_action(key: str, cannot_sleep: int) -> int:
+    """AutoSuspendAction or LidAction. Nothing chosen: what KDE does by itself (PowerDevil's ProfileDefaults), which is sleep, but
+    nothing in a virtual machine and 'cannot_sleep' on a PC that cannot sleep (B482)."""
+    action = _energie_getal("SuspendAndShutdown", key, -1)
+    if action != -1:
+        return action
+    if _system_says("get-property", "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+                    "Virtualization"):
+        return KNOP_NIETS
+    return KNOP_SLAPEN if can_sleep() else cannot_sleep
+
+
 def slaap_na() -> int:
     if _c.VOORBEELD:
         return _c._VB["slaap"]
-    if _energie_getal("SuspendAndShutdown", "AutoSuspendAction", KNOP_SLAPEN) == KNOP_NIETS:
+    if _sleep_action("AutoSuspendAction", KNOP_NIETS) == KNOP_NIETS:
         return 0
     return _energie_getal("SuspendAndShutdown", "AutoSuspendIdleTimeoutSec", 900)
 
@@ -1761,7 +1788,7 @@ def deksel() -> int:
     """Wat gebeurt er als je de laptop dichtklapt."""
     if _c.VOORBEELD:
         return _c._VB["deksel"]
-    return _energie_getal("SuspendAndShutdown", "LidAction", KNOP_SLAPEN)
+    return _sleep_action("LidAction", KNOP_SCHERM_UIT)
 
 
 def zet_deksel(waarde: int) -> bool:

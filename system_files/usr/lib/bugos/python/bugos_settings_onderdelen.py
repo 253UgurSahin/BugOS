@@ -491,7 +491,7 @@ def niets_gekozen(k: Keuzes) -> None:
 def show_choice(row: Rij, choices: Keuzes, value: object, words: str, line: str = "") -> None:
     """Mark the button of this value, and set the line of the row. Set to something that is none of the buttons (KDE's own
     settings have more): no button is marked, and until you pick one the line starts with what it is: 'Now: 15 min · ...'."""
-    known = value in choices.knoppen
+    known = value in choices.knoppen and not choices.knoppen[value].isHidden()
     if known:
         choices.zet(value)
     else:

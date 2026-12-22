@@ -102,6 +102,28 @@ s = kde_sleutels(opdr)
 klopt(na == 0 and s.get(("AC/Display", "TurnOffDisplayWhenIdle")) == "false",
       "U001: 'nooit' van een oudere BugOS (tijd 0, uitzetten nog aan) wordt bij het lezen goed gezet")
 
+# B482: nothing chosen yet: Power says what KDE does by itself (PowerDevil's ProfileDefaults). It does not put a virtual machine to
+# sleep, nor a PC that cannot sleep; there closing the lid turns the screen off. What you chose counts everywhere.
+def _sleeps(virtual, can, **chosen):
+    def answer(c):
+        for word, value in (("Virtualization", virtual), ("CanSuspend", can)):
+            if word in c:
+                return (1, "") if value is None else (0, f's "{value}"\n')
+        return 0, chosen.get(c[c.index("--key") + 1], c[-1]) if "--key" in c else ""
+    return [vang(f, antwoord=answer)[1] for f in (bi.slaap_na, bi.deksel, bi.can_sleep)]
+
+
+_got482 = {name: _sleeps(*state, **chosen) for name, state, chosen in (
+    ("a PC", ("", "yes"), {}), ("a virtual machine", ("kvm", "yes"), {}), ("cannot sleep", ("", "na"), {}), ("may not sleep", ("", "no"), {}),
+    ("a virtual machine that cannot", ("kvm", "na"), {}), ("a program holds sleep back", ("", "inhibitor-blocked"), {}),
+    ("no answer", (None, None), {}), ("chosen in a virtual machine", ("kvm", "yes"), {"AutoSuspendAction": "1", "LidAction": "1"}))}
+klopt(_got482 == {
+    "a PC": [900, bi.KNOP_SLAPEN, True], "a virtual machine": [0, bi.KNOP_NIETS, True], "cannot sleep": [0, bi.KNOP_SCHERM_UIT, False],
+    "may not sleep": [0, bi.KNOP_SCHERM_UIT, False], "a virtual machine that cannot": [0, bi.KNOP_NIETS, False],
+    "a program holds sleep back": [900, bi.KNOP_SLAPEN, True], "no answer": [900, bi.KNOP_SLAPEN, True],
+    "chosen in a virtual machine": [900, bi.KNOP_SLAPEN, True]},
+    f"B482: Sleep and the lid as KDE does it where nothing was chosen, also in a virtual machine and on a PC that cannot sleep ({_got482})")
+
 # U336: licht/donker zegt of het lukte (niet altijd 'Klaar'). U338: een wifi-netwerk vergeten. U335: een eigen
 # achtergrondfoto wordt gekopieerd (van een stick verdween hij anders).
 _, _ok = vang(bi.zet_donker, True, antwoord=lambda c: (1, ""))

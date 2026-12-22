@@ -1179,7 +1179,7 @@ class EnergiePagina(Blad):
     def ververs(self) -> None:
         op_achtergrond(self, lambda: tegelijk(bi.batterij, bi.energieprofiel, bi.scherm_uit_na, bi.slaap_na,
                                               bi.aanuit_knop, bi.deksel, bi.tijden_profiel, bi.batterij_tijd,
-                                              bsp.read),
+                                              bsp.read, bi.can_sleep),
                        self.toon)
 
     def toon(self, uitkomst) -> None:
@@ -1189,6 +1189,8 @@ class EnergiePagina(Blad):
         stand = rest[0] if rest else "AC"
         leeg, vol = rest[1] if len(rest) > 1 and rest[1] else (0, 0)   # (de oude vorm zonder tijd werkt nog)
         power = rest[2] if len(rest) > 2 else None
+        can_sleep = rest[3] if len(rest) > 3 else True
+        self.show_sleep(can_sleep)
         if power is not None:
             self.power.show(bat, power)
         show_choice(self.aanuit_rij, self.aanuit, aanuit, action_text(aanuit))
@@ -1224,7 +1226,16 @@ class EnergiePagina(Blad):
             log_hidden("Power > Power mode", "no power profiles service (power-profiles-daemon or tuned-ppd)")
         if profiel in self.profielen:
             self.profielen[profiel].setChecked(True)
-        self.deps.update(power_mode=profiel, screen_off=scherm_uit, sleep=slaap, sleep_time=time_text(slaap))
+        self.deps.update(power_mode=profiel, screen_off=scherm_uit, sleep=slaap if can_sleep else 0,
+                         sleep_time=time_text(slaap))
+
+    def show_sleep(self, can_sleep: bool) -> None:
+        """Sleep, also as a choice for the power button and the lid, only on a PC that can."""
+        self.slaap_rij.setVisible(can_sleep)
+        for choices in (self.aanuit, self.deksel):
+            choices.knoppen[bi.KNOP_SLAPEN].setVisible(can_sleep)
+        if not can_sleep:
+            log_hidden("Power > Sleep", "this PC cannot sleep (CanSuspend of logind)")
 
     def zet_profiel(self, profiel: str) -> None:
         # Daarna opnieuw lezen: lukte het niet, dan staat de keuze weer op wat echt aan staat (U156).

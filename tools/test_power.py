@@ -440,6 +440,36 @@ settle()
 page.ververs()
 settle()
 
+# B482: a PC that cannot sleep has no Sleep on this page: no row, and no such choice for the power button and the lid.
+
+
+def sleep_shown() -> dict:
+    return {"row": page.slaap_rij.isVisibleTo(page), "power button": [b.text() for b in page.aanuit.knoppen.values() if b.isVisibleTo(page)],
+            "lid": [b.text() for b in page.deksel.knoppen.values() if b.isVisibleTo(page)], "says": page.aanuit_rij.uitleg.text(),
+            "screen off": page.deps.lines["power-screen-off-sleep"].plain if page.deps.lines["power-screen-off-sleep"].isVisibleTo(page) else ""}
+
+
+sleep_log = TMP / "settings-sleep.log"
+os.environ["BUGOS_SETTINGS_LOG"] = str(sleep_log)
+before = {k: bi._VB[k] for k in ("scherm_uit", "slaap", "aanuit")}
+bi._VB.update(scherm_uit=1800, slaap=600, aanuit=bi.KNOP_SLAPEN)
+page.ververs()
+settle()
+normal = sleep_shown()
+bi._VB["can_sleep"] = False
+page.ververs()
+settle()
+without = sleep_shown()
+bi._VB.update(before, can_sleep=True)
+page.ververs()
+settle()
+check(normal == {"row": True, "power button": ["Ask", "Sleep", "Shut down"], "lid": ["Sleep", "Screen off", "Nothing"], "says": "",
+                 "screen off": "Sleep comes first, after 10 min."} and page.slaap_rij.isVisibleTo(page),
+      f"page: a PC that can sleep: Sleep as before ({normal})")
+check(without == {"row": False, "power button": ["Ask", "Shut down"], "lid": ["Screen off", "Nothing"], "says": "Now: Sleep",
+                  "screen off": ""} and "Power > Sleep hidden: " in (sleep_log.read_text() if sleep_log.exists() else ""),
+      f"page: a PC that cannot sleep: no Sleep row and no such choice, why goes to the journal ({without})")
+
 bsp.VOORBEELD = False
 bus = FakeBus({p0: (0, "b true\nb false\nu 75\nu 80\n", "")})
 power.RUN = bus
