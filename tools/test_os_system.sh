@@ -1034,12 +1034,14 @@ klopt '[ "$(HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" bash "$TMP/bugos-theme" stat
 # timedatectl aan, en alleen met een tijdzone die timedatectl zelf kent en een tijd in de goede vorm.
 kopie bugos-tijd
 nep id 'echo 0'
-nep timedatectl 'case "$1" in list-timezones) printf "Europe/Amsterdam\nEurope/Athens\n" ;; *) echo "$*" >>"'"$TMP"'/timedatectl" ;; esac'
+# The list comes in parts, like the real one of 600 zones: whoever stops reading at the first match ends it halfway (B144).
+nep timedatectl 'case "$1" in list-timezones) printf "Europe/Amsterdam\nEurope/Athens\n"; sleep 0.2; seq -f "Zone/%g" 600 ;; *) echo "$*" >>"'"$TMP"'/timedatectl" ;; esac'
 rm -f "$TMP/timedatectl"
 draai bugos-tijd vanzelf uit
 klopt '[ $code -eq 0 ] && grep -qx "set-ntp false" "$TMP/timedatectl"' "B-04: bugos-tijd vanzelf uit -> timedatectl set-ntp false"
 draai bugos-tijd zone Europe/Athens
-klopt '[ $code -eq 0 ] && grep -qx "set-timezone Europe/Athens" "$TMP/timedatectl"' "B-04: bugos-tijd zone -> timedatectl set-timezone"
+klopt '[ $code -eq 0 ] && grep -qx "set-timezone Europe/Athens" "$TMP/timedatectl"' \
+    "B-04: bugos-tijd zone -> timedatectl set-timezone (B144: also for a zone at the top of the list)"
 rm -f "$TMP/timedatectl"
 draai bugos-tijd zone "../../etc/shadow"
 klopt '[ $code -eq 2 ] && [ ! -f "$TMP/timedatectl" ]' "B-04: bugos-tijd weigert een rare tijdzone (draait als root)"

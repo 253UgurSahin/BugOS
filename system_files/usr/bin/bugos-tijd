@@ -25,8 +25,10 @@ vanzelf)
     ;;
 zone)
     ZONE="${2:-}"
-    # Alleen een naam zoals timedatectl ze zelf kent (geen paden, geen rare tekens): dit draait als root.
-    if [[ "$ZONE" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$ ]] && timedatectl list-timezones | grep -qxF -- "$ZONE"; then
+    # Alleen een naam zoals timedatectl ze zelf kent (geen paden, geen rare tekens): dit draait als root. The whole list
+    # first: with a pipe, grep stops at the match, timedatectl is cut off halfway, and pipefail calls that an error.
+    if [[ "$ZONE" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$ ]] && ZONES="$(timedatectl list-timezones)" &&
+        grep -qxF -- "$ZONE" <<<"$ZONES"; then
         exec timedatectl set-timezone "$ZONE"
     fi
     echo "Onbekende tijdzone: '$ZONE'" >&2
