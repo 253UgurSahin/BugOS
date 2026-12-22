@@ -711,7 +711,7 @@ mod = importlib.util.module_from_spec(spec_)
 sys.modules["bugos_settings_app"] = mod
 loader.exec_module(mod)
 
-from PySide6.QtCore import QThreadPool, QTimer  # noqa: E402
+from PySide6.QtCore import QThreadPool, QTime, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import bugos_settings_family as sf  # noqa: E402
@@ -781,6 +781,30 @@ settle()
 saved = fam.load_policy()["huiswerk"]
 check(saved.days[5].limit == 120 and saved.days[0] == saved.days[6] and page.melding.isVisible(),
       "Screen time: Use Monday for every day copies it, Save stores it through the backend, with a short toast")
+
+
+def switch_off(d) -> None:
+    """Someone types hours that cannot be, thinks better of it and switches the limits off."""
+    d.starts[0].setTime(QTime(21, 0))
+    d.ends[0].setTime(QTime(7, 0))
+    d.starts[1].setTime(QTime(6, 0))
+    d.set_enabled(False)
+    off_can_be_saved.append(d.ok.isEnabled())
+    d.accept()
+
+
+off_can_be_saved: list[bool] = []
+answer_dialog(switch_off)
+page.edit_screen_time("huiswerk")
+settle()
+off = fam.load_policy()["huiswerk"]
+check(off_can_be_saved == [True] and not off.enabled and off.days[0] == saved.days[0] and off.days[1].start == 6 * 60
+      and page.melding.tekst.text() == "Screen time for Homework saved.",
+      f"B154: limits off with 'From' after 'To' on Monday: saved, and Monday keeps its old hours ({off.enabled}, "
+      f"{off.days[0]}, {page.melding.tekst.text()!r})")
+fam.set_child(saved)
+page.ververs()
+settle()
 
 
 def pick_guest(d) -> None:

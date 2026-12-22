@@ -164,8 +164,9 @@ class ScreenTimeDialog(QDialog):
 
     def result_child(self) -> fam.Child:
         for n, day in enumerate(self.child.days):
-            day.start = self._minutes(self.starts[n], False)
-            day.end = self._minutes(self.ends[n], True)
+            start, end = self._minutes(self.starts[n], False), self._minutes(self.ends[n], True)
+            if start < end:     # limits off can be saved with hours that cannot be: that day keeps what it had
+                day.start, day.end = start, end
         return self.child
 
     def check(self) -> None:
