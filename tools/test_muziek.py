@@ -218,6 +218,15 @@ klopt(ml.read_playlist(PL / "er-niet.m3u") == [] and ml.is_playlist("x.M3U8") an
 ml.write_m3u8(PL / "uit.m3u8", [ml.Entry("/a b/é.mp3", "Zanger - Lied", 61.6), ml.Entry("/c.mp3")])
 klopt((PL / "uit.m3u8").read_text() == "#EXTM3U\n#EXTINF:62,Zanger - Lied\n/a b/é.mp3\n/c.mp3\n"
       and [x.location for x in ml.read_playlist(PL / "uit.m3u8")] == ["/a b/é.mp3", "/c.mp3"], "write .m3u8 and read back")
+# B551: a line break in a title or in the name of a file (tags have a \r or a U+2028 now and then) made songs that do not exist.
+_odd = [ml.Entry(f"/a/one{c}two.mp3", f"Band - One{c}Two", 5.0) for c in "\n\r\u2028\x85\x0b"]
+ml.write_m3u8(PL / "odd.m3u8", _odd)
+_back = ml.read_playlist(PL / "odd.m3u8", own=True)
+klopt([x.location for x in _back] == [x.location for x in _odd] and {x.title for x in _back} == {"Band - One Two"},
+      f"B551: a song with a line break in its title or its name is one song in a playlist ({_back})")
+klopt([len(ml.parse_m3u(x)) for x in ("/a.mp3\r/b.mp3\r", "/a.mp3\r\n/b.mp3\r\n", "#EXTINF:1,One\u2028Two\n/a.mp3")] == [2, 2, 1]
+      and [x.title for x in ml.parse_pls("[playlist]\r\nTitle1=One\u2028File2=/b.mp3\r\nFile1=/a.mp3\r\n")]
+      == ["One\u2028File2=/b.mp3"], "and in the playlists of other programs")
 # B391: a name can be 255 bytes long, and the temporary name beside it was longer than the name itself.
 _long = PL / "long names"
 try:

@@ -71,11 +71,17 @@ def _location(text: str, base: Path | None) -> str | None:
     return os.path.normpath(path)
 
 
+def _lines(text: str) -> list[str]:
+    """splitlines() also ends a line at a \\r, a U+2028 and more, and those can be in the middle of a title (B551). Only
+    a file from an old Mac has nothing but \\r."""
+    return text.split("\n" if "\n" in text else "\r")
+
+
 def parse_m3u(text: str, base: Path | None = None) -> list[Entry]:
     """An .m3u or .m3u8 playlist: one location per line, '#EXTINF:duration,title' before it."""
     entries: list[Entry] = []
     title, duration = "", 0.0
-    for line in text.splitlines():
+    for line in _lines(text):
         line = line.strip().lstrip("﻿")
         if not line:
             continue
@@ -101,7 +107,7 @@ def parse_pls(text: str, base: Path | None = None) -> list[Entry]:
     files: dict[int, str] = {}
     titles: dict[int, str] = {}
     lengths: dict[int, float] = {}
-    for line in text.splitlines():
+    for line in _lines(text):
         key, eq, value = line.strip().lstrip("﻿").partition("=")
         if not eq:
             continue
@@ -155,8 +161,8 @@ def write_m3u8(path: str | os.PathLike, entries: Iterable[Entry]) -> None:
     lines = ["#EXTM3U"]
     for e in entries:
         if e.title or e.duration:
-            lines.append(f"#EXTINF:{round(e.duration) if e.duration else -1},{e.title.replace(chr(10), ' ')}")
-        lines.append(e.location)
+            lines.append(f"#EXTINF:{round(e.duration) if e.duration else -1},{' '.join(e.title.splitlines())}")
+        lines.append(Path(e.location).as_uri() if "\n" in e.location and e.location.startswith("/") else e.location)
     path.parent.mkdir(parents=True, exist_ok=True)
     new = path.with_name(fit_name(f".{path.name}", ".new"))
     # surrogateescape: a song whose file name is not UTF-8 goes in with the bytes it has on the disk (B548).
