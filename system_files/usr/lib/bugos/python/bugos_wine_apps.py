@@ -181,7 +181,7 @@ def melding(code: str, naam: str, minuten: int = 0) -> str:
                  "try again.").format(naam)
     if code == "verbinding":
         return t("De verbinding viel weg tijdens het downloaden van {}. Probeer het nog eens.",
-                 "The connection dropped while downloading {}. Please try again.").format(naam)
+                 "The connection dropped while downloading {}. Try again.").format(naam)
     if code == "te_vaak":
         # GitHub telt per uur per internetaansluiting (zonder account 60 vragen). Een minuut is enkelvoud.
         if minuten <= 1:
@@ -195,11 +195,11 @@ def melding(code: str, naam: str, minuten: int = 0) -> str:
                  "often. Try again in {} minutes.").format(naam, minuten)
     if code in ("github", "niet_gevonden"):
         return t("GitHub, waar {} vandaan komt, gaf geen goed antwoord. Probeer het later nog eens.",
-                 "GitHub, where {} comes from, did not give a proper answer. Please try again later.").format(naam)
+                 "GitHub, where {} comes from, did not give a proper answer. Try again later.").format(naam)
     if code == "geen_bestand":
         return t("Bij de nieuwste versie van {} staat geen installatieprogramma dat BugOS kent. Probeer het later "
                  "nog eens.",
-                 "The newest version of {} has no installer that BugOS knows. Please try again later.").format(naam)
+                 "The newest version of {} has no installer that BugOS knows. Try again later.").format(naam)
     if code == "geen_controle":
         return t("BugOS kan niet controleren of het installatieprogramma van {} echt is: er staat geen vingerafdruk "
                  "(sha256) bij. Daarom installeert BugOS het niet.",
@@ -209,7 +209,7 @@ def melding(code: str, naam: str, minuten: int = 0) -> str:
         return t("Het gedownloade installatieprogramma van {} klopt niet: het is onderweg veranderd of beschadigd. "
                  "BugOS heeft het weggegooid en niets gestart. Probeer het later nog eens.",
                  "The downloaded installer of {} is not right: it was changed or damaged on the way. BugOS deleted "
-                 "it and started nothing. Please try again later.").format(naam)
+                 "it and started nothing. Try again later.").format(naam)
     if code == "onveilig":
         return t("BugOS downloadt {} alleen over een beveiligde verbinding (HTTPS), en die was er niet. Er is niets "
                  "gestart.",
@@ -222,13 +222,13 @@ def melding(code: str, naam: str, minuten: int = 0) -> str:
                  "in Files) and try again.").format(naam)
     if code == "opslaan":
         return t("Het installatieprogramma van {} opslaan lukte niet. Probeer het nog eens.",
-                 "Saving the installer of {} did not work. Please try again.").format(naam)
+                 "Saving the installer of {} did not work. Try again.").format(naam)
     if code == "geen_wine":
         # Precies de zin van bugos-exe: zelfde situatie, zelfde woorden.
         return t("Windows-programma's openen is nog niet klaar op deze computer.",
                  "Opening Windows programs is not set up on this computer yet.")
     return t("{} downloaden lukte niet. Probeer het nog eens.",
-             "Downloading {} did not work. Please try again.").format(naam)
+             "Downloading {} did not work. Try again.").format(naam)
 
 
 def _minuten(koppen) -> int:

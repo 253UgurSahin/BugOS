@@ -69,7 +69,7 @@ TEKSTEN = {
                "Wil je Word, Excel, PowerPoint, Outlook en OneDrive in je startmenu? Het is de echte Office van "
                "Microsoft, in je browser, gratis met een Microsoft-account.\n"
                "(Kies Nee om het installatieprogramma toch te proberen.)",
-               "This looks like the installer of Microsoft Office. Sadly, Office does not work well on BugOS.\n\n"
+               "This looks like the installer of Microsoft Office. Office does not work well on BugOS.\n\n"
                "Do you want Word, Excel, PowerPoint, Outlook and OneDrive in your start menu? It is the real Office "
                "from Microsoft, in your browser, free with a Microsoft account.\n"
                "(Choose No to try the installer anyway.)"),
@@ -104,7 +104,7 @@ TEKSTEN = {
                    "missing, like Visual C++ or .NET. Do you want to add it in Windows programs and then try "
                    "again?\n\nTip: also check the BugOS Store for a BugOS version. Your computer is fine, nothing "
                    "has changed."),
-    "niet_gevonden": ("fout", "Ik kan dit bestand niet vinden.", "I cannot find this file."),
+    "niet_gevonden": ("fout", "Bestand niet gevonden.", "File not found."),
     "geen_wine": ("fout", "Windows-programma's openen is nog niet klaar op deze computer.",
                   "Opening Windows programs is not set up on this computer yet."),
     "vol": ("fout",

@@ -185,11 +185,9 @@ class Pagina(QWidget):
 
 class Hallo(Pagina):
     def __init__(self):
-        super().__init__(t("Hallo! Fijn dat je er bent.", "Hello! Glad you're here."),
-                         t("In een paar simpele stappen zetten we alles voor je klaar. "
-                           "Je kunt alles later nog veranderen.",
-                           "In a few simple steps we'll set everything up for you. "
-                           "You can change everything later."))
+        super().__init__(t("Welkom bij BugOS", "Welcome to BugOS"),
+                         t("Stel deze computer in. Je kunt alles later veranderen in Instellingen.",
+                           "Set up this computer. You can change everything later in Settings."))
         taal = Kaart(marge=20, ruimte=16, richting="h")
         taal.lay.addWidget(IcoonChip("lijn:wereld", "neutraal", 48, vol=False))
         blok = QVBoxLayout()
@@ -205,15 +203,13 @@ class Hallo(Pagina):
 
         tips = Groep()
         for icoon, tint, kop_t, sub_t in (
-            ("lijn:vink", "neutraal", t("Kan niet stuk", "Can't break"),
-             t("Gaat er iets mis na een update? Dan ga je terug naar de vorige versie in Instellingen. Start de "
-               "computer niet meer goed? Houd bij het opstarten Shift ingedrukt (of druk op Esc) en kies de vorige.",
-               "Something wrong after an update? Go back to the previous version in Settings. If the computer does "
-               "not start properly, hold Shift (or press Esc) while it starts and pick the previous one.")),   # het opstartmenu is normaal verborgen (U360)
-            ("lijn:ster", "neutraal", t("Alles in de BugOS Winkel", "Everything in the BugOS Store"),
-             t("Apps installeer je met één klik, zoals op je telefoon.", "Install apps with one click, like on your phone.")),
+            ("lijn:vink", "neutraal", t("Terug naar de vorige versie", "Go back to the previous version"),
+             t("Na elke update kun je terug, in Instellingen of met Shift bij het opstarten.",
+               "After every update you can go back, in Settings or with Shift while the computer starts.")),   # (the start-up menu is hidden: U360)
+            ("lijn:ster", "neutraal", t("Apps uit de BugOS Winkel", "Apps from the BugOS Store"),
+             t("Installeer apps met één klik.", "Install apps with one click.")),
             ("lijn:slot", "neutraal", t("Geen account, geen reclame", "No account, no ads"),
-             t("BugOS verzamelt niks over jou.", "BugOS collects nothing about you.")),
+             t("BugOS verzamelt geen gegevens over je.", "BugOS does not collect data about you.")),
         ):
             rij = QWidget()
             r = QHBoxLayout(rij)
@@ -348,37 +344,36 @@ class Internet(Pagina):
         if online:
             if kabel:
                 self.kop.setText(t("Verbonden via de kabel", "Connected by cable"))
-                self.sub.setText(t("Mooi zo. Druk op Volgende om verder te gaan.", "Great. Press Next to continue."))
+                self.sub.setText(t("Druk op Volgende om verder te gaan.", "Press Next to continue."))
             else:
                 self.kop.setText(t("Verbonden met {n}", "Connected to {n}").format(n=naam) if naam
                                  else t("Je bent verbonden", "You are connected"))
-                self.sub.setText(t("Mooi zo. Je kunt verder.", "Great. You can continue."))
+                self.sub.setText(t("Druk op Volgende om verder te gaan.", "Press Next to continue."))
             self._chip(t("Online", "Online"), "goed")
         elif portal:
             self.kop.setText(t("Log nog in op {n}", "Sign in to {n} first").format(n=naam) if naam
                              else t("Log nog in op het netwerk", "Sign in to the network first"))
-            self.sub.setText(t("Dit netwerk (bijv. gastwifi, hotel of trein) wil dat je eerst inlogt op een webpagina. "
-                               "Open de inlogpagina, log in en druk daarna op Opnieuw kijken. Overslaan mag ook.",
-                               "This network (for example guest Wi-Fi, a hotel or a train) wants you to sign in on a "
-                               "web page first. Open the sign-in page, sign in and then press Check again. Skipping "
-                               "is fine too."))
+            self.sub.setText(t("Op dit netwerk log je eerst in op een webpagina. Open de inlogpagina, log in en druk op "
+                               "Opnieuw kijken. Overslaan mag ook.",
+                               "On this network you sign in on a web page first. Open the sign-in page, sign in and "
+                               "press Check again. You can skip this."))
             self._chip(t("Inloggen", "Sign in"), "let_op")
         elif beperkt:
             self.kop.setText(t("Verbonden met {n}, maar zonder internet", "Connected to {n}, but no internet").format(n=naam)
                              if naam else t("Verbonden, maar zonder internet", "Connected, but no internet"))
-            self.sub.setText(t("Het netwerk werkt, maar geeft (nog) geen internet. Wacht even en druk op Opnieuw "
-                               "kijken, of kies een ander netwerk. Overslaan mag ook.",
-                               "The network works, but does not give internet (yet). Wait a moment and press Check "
-                               "again, or choose another network. Skipping is fine too."))
+            self.sub.setText(t("Het netwerk werkt, maar geeft geen internet. Druk op Opnieuw kijken of kies een ander "
+                               "netwerk. Overslaan mag ook.",
+                               "The network works, but gives no internet. Press Check again or choose another "
+                               "network. You can skip this."))
             self._chip(t("Geen internet", "No internet"), "let_op")
         else:
             self.kop.setText(t("Nog geen internet", "No internet yet"))
             if heeft_wifi:
                 self.sub.setText(t("Kies je wifi, of steek een netwerkkabel in. Overslaan mag ook.",
-                                   "Choose your Wi-Fi, or plug in a network cable. Skipping is fine too."))
+                                   "Choose your Wi-Fi, or plug in a network cable. You can skip this."))
             else:
                 self.sub.setText(t("Deze computer heeft geen wifi. Steek een netwerkkabel in. Overslaan mag ook.",
-                                   "This computer has no Wi-Fi. Plug in a network cable. Skipping is fine too."))
+                                   "This computer has no Wi-Fi. Plug in a network cable. You can skip this."))
             self._chip(t("Offline", "Offline"), "let_op")
 
 
@@ -401,11 +396,11 @@ class Browser(Pagina):
     Bij Volgende installeert bugos-browser hem op de achtergrond en maakt hem de standaard. Niets kiezen mag ook."""
 
     def __init__(self):
-        super().__init__(t("Welke browser wil je?", "Which browser do you want?"),
-                         t("Daarmee ga je op internet. Kies er een; hij wordt je standaardbrowser. Niets kiezen mag "
-                           "ook: dan haal je later een browser uit de Winkel.",
-                           "That's what you use to go on the internet. Pick one; it becomes your default browser. "
-                           "You can also pick nothing and get a browser from the Store later."))
+        super().__init__(t("Kies een browser", "Choose a browser"),
+                         t("De browser die je kiest, wordt je standaardbrowser. Overslaan mag ook: ze staan allemaal "
+                           "in de Winkel.",
+                           "The browser that you choose becomes the default. You can skip this: they are all in the "
+                           "Store."))
         from PySide6.QtWidgets import QGridLayout
         try:
             from bugos_apps import app_icoon
@@ -436,8 +431,6 @@ class Browser(Pagina):
             self.knoppen[app_id] = k
             rooster.addWidget(k, i // 2, i % 2)
         self.lay.addLayout(rooster)
-        self.lay.addWidget(label(t("Tip: in de Winkel kun je later altijd een andere browser halen.",
-                                   "Tip: you can always get another browser from the Store later."), "klein"))
         self.klaar_met_vullen()
         self.begin = ""
         if bestaat("bugos-browser"):
@@ -501,7 +494,7 @@ def voorbeeld(donker: bool, b: int = 300, h: int = 176) -> QPixmap:
 class Uiterlijk(Pagina):
     def __init__(self):
         super().__init__(t("Licht of donker?", "Light or dark?"),
-                         t("Kies wat jij fijn vindt om naar te kijken.", "Choose what you like to look at."))
+                         t("Het uiterlijk van BugOS en je apps.", "The look of BugOS and your apps."))
         rij = QHBoxLayout()
         rij.setSpacing(18)
         rij.addStretch(1)
@@ -534,8 +527,8 @@ class Uiterlijk(Pagina):
             rij.addLayout(kolom)
         rij.addStretch(1)
         self.lay.addLayout(rij)
-        tip = label(t("Tip: je kunt dit later veranderen bij Instellingen → Uiterlijk.",
-                      "Tip: you can change this later in Settings → Appearance."), "klein")
+        tip = label(t("Je kunt dit later veranderen in Instellingen > Uiterlijk.",
+                      "You can change this later in Settings > Appearance."), "klein")
         tip.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lay.addWidget(tip)
         self.klaar_met_vullen()
@@ -574,16 +567,16 @@ class Uiterlijk(Pagina):
 class Updates(Pagina):
     def __init__(self):
         super().__init__(t("Updates", "Updates"),
-                         t("Updates houden je computer veilig. Ze worden pas actief na opnieuw opstarten, "
-                           "en gaat er ooit iets mis, dan ga je terug naar de vorige versie in Instellingen (of, als "
-                           "hij niet meer goed start: houd bij het opstarten Shift ingedrukt of druk op Esc).",
-                           "Updates keep your computer safe. They only take effect after a restart, "
-                           "and if something ever goes wrong, go back to the previous version in Settings (or, if it "
-                           "does not start properly: hold Shift or press Esc while it starts)."))   # (U360, U367)
+                         t("Updates houden je computer veilig en worden actief na opnieuw opstarten. Gaat er iets "
+                           "mis, ga dan terug naar de vorige versie in Instellingen, of houd bij het opstarten Shift "
+                           "ingedrukt (of druk op Esc).",
+                           "Updates keep your computer safe and take effect after a restart. If something goes wrong, "
+                           "go back to the previous version in Settings, or hold Shift (or press Esc) while the "
+                           "computer starts."))   # (U360, U367)
         self.groep = QButtonGroup(self)
-        self.auto = self._optie("lijn:vink", "neutraal", t("Vanzelf, stil op de achtergrond", "Automatically, quietly"),
-                                t("BugOS houdt zichzelf bij. Jij merkt er niks van.",
-                                  "BugOS keeps itself up to date. You won't notice a thing."), True)
+        self.auto = self._optie("lijn:vink", "neutraal", t("Automatisch", "Automatic"),
+                                t("BugOS downloadt en installeert updates op de achtergrond.",
+                                  "BugOS downloads and installs updates in the background."), True)
         self.hand = self._optie("lijn:verversen", "neutraal", t("Ik kies zelf wanneer", "I choose when"),
                                 t("Je krijgt een melding als er een nieuwe BugOS is. Je apps werk je bij met 'Nu updaten' in Instellingen.",
                                   "You get a notification when a new BugOS is available. Update your apps with 'Update now' "
@@ -644,11 +637,11 @@ class Updates(Pagina):
                                   "Instellingen.", "The update choice could not be saved (is your computer full?). "
                                   "Choose it again later in Settings.")
                     else:
-                        tekst = (t("Updates staan nog op 'vanzelf': er was geen toestemming. Ga terug naar 'Updates' om het "
+                        tekst = (t("Updates staan nog op 'Automatisch': er was geen toestemming. Ga terug naar 'Updates' om het "
                                    "opnieuw te proberen, of kies het later in Instellingen.",
                                    "Updates are still automatic: permission was not given. Go back to 'Updates' to try "
                                    "again, or choose it later in Settings.") if self.begin != "hand" else
-                                 t("Updates staan nog op 'ik kies zelf': er was geen toestemming. Ga terug naar 'Updates' om "
+                                 t("Updates staan nog op 'Ik kies zelf wanneer': er was geen toestemming. Ga terug naar 'Updates' om "
                                    "het opnieuw te proberen, of kies het later in Instellingen.",
                                    "Updates are still 'I choose when': permission was not given. Go back to 'Updates' to "
                                    "try again, or choose it later in Settings."))
@@ -666,22 +659,20 @@ class Updates(Pagina):
 class Jij(Pagina):
     def __init__(self):
         super().__init__(t("Wat ga je doen?", "What will you do?"),
-                         t("Zet aan wat bij jou past. Niks aanzetten mag ook.", "Turn on what fits you. Turning on nothing is fine too."))
+                         t("Zet aan wat je gebruikt. Overslaan mag ook.", "Turn on what you use. You can skip this."))
         g = Groep()
         # Steam is not part of BugOS: this switch really installs it, through the Store (see bugos_steam_setup).
         self.gamer = SchakelRij(t("Ik ga gamen", "I'm going to play games"),
-                                t("BugOS installeert Steam voor je via de Winkel. Met de Game-modus speel je op volle "
-                                  "kracht en wachten updates tot je klaar bent. HDR voor games en de check 'Klaar voor "
-                                  "anti-cheat?' vind je in Instellingen.",
-                                  "BugOS installs Steam for you through the Store. Game mode gives you full power and "
-                                  "holds off updates until you are done. HDR in games and the 'Ready for anti-cheat?' "
+                                t("BugOS installeert Steam voor je via de Winkel. Game-modus, HDR en de controle voor "
+                                  "anti-cheat staan in Instellingen.",
+                                  "BugOS installs Steam for you through the Store. Game mode, HDR and the anti-cheat "
                                   "check are in Settings."),
                                 False, "lijn:spel", "neutraal")
         self.dev = SchakelRij(t("Ik ga programmeren", "I'm going to code"),
-                              t("BugOS zet VS Code, containers en programmeertalen voor je klaar.",
+                              t("BugOS zet VS Code, containers en programmeertalen klaar.",
                                 "BugOS sets up VS Code, containers and programming languages."), False, "lijn:code", "neutraal")
         self.oud = SchakelRij(t("Mijn computer is wat ouder", "My computer is a bit older"),
-                              t("Zware effecten uit, zodat alles vlot blijft.", "Heavy effects off, so everything stays fast."),
+                              t("Zware effecten gaan uit.", "Turns off heavy effects."),
                               False, "lijn:ster", "neutraal")
         # Microsoft 365: de vaste apps (Word, Excel, PowerPoint, Outlook, OneDrive en Teams: 'kern' in
         # bugos_windows.OFFICE) als apps in het startmenu (de echte Office, in de browser; bugos-windows office aan).
@@ -689,12 +680,10 @@ class Jij(Pagina):
         # staat in de Winkel (pagina Microsoft 365), elk met een eigen knop Installeren; dat zegt de tekst ook.
         # Office zelf installeren met een .exe werkt niet goed op BugOS.
         self.office = SchakelRij(t("Ik gebruik Microsoft Office", "I use Microsoft Office"),
-                                 t("Word, Excel, PowerPoint, Outlook, OneDrive en Teams in je startmenu, elk in een "
-                                   "eigen venster. Het is de echte Office van Microsoft, in je browser; gratis met een "
-                                   "Microsoft-account. Meer apps van Microsoft staan in de Winkel.",
-                                   "Word, Excel, PowerPoint, Outlook, OneDrive and Teams in your start menu, each in "
-                                   "its own window. It is the real Office from Microsoft, in your browser; free with a "
-                                   "Microsoft account. More Microsoft apps are in the Store."),
+                                 t("Word, Excel, PowerPoint, Outlook, OneDrive en Teams in het startmenu, in je browser. "
+                                   "Gratis met een Microsoft-account.",
+                                   "Word, Excel, PowerPoint, Outlook, OneDrive and Teams in the start menu, in your "
+                                   "browser. Free with a Microsoft account."),
                                  office_staat(), "lijn:document", "neutraal")
         self.office_begin = self.office.schuif.isChecked()
         for w in (self.gamer, self.dev, self.office, self.oud):
@@ -713,12 +702,10 @@ class Jij(Pagina):
         self.lay.addWidget(self.steam_nog)
         # Steam is not there, and you are online: the Store installs it after 'Let's go' (steam_setup).
         self.steam_queue_note = label(
-            t("Na 'Aan de slag' installeert de BugOS Winkel Steam. Je ziet de voortgang in de Winkel, bij Downloads; "
-              "daar kun je het ook annuleren. Daarna haalt Steam op de achtergrond een update op (ongeveer 500 MB), en "
-              "log je in via het startmenu.",
-              "After 'Let's go', the BugOS Store installs Steam. You see the progress in the Store, under Downloads; "
-              "you can also cancel it there. After that, Steam downloads an update in the background (about 500 MB), "
-              "and you sign in from the start menu."), "klein")
+            t("Steam wordt geïnstalleerd na 'Aan de slag'. De voortgang staat in de Winkel, bij Downloads. Daarna haalt "
+              "Steam op de achtergrond een update van ongeveer 500 MB op.",
+              "Steam is installed after 'Let's go'. The progress is in the Store, under Downloads. Steam then "
+              "downloads an update of about 500 MB in the background."), "klein")
         self.steam_queue_note.hide()
         self.lay.addWidget(self.steam_queue_note)
         self.steam_wanted = False   # Steam must be installed after 'Let's go' (Welkom.steam_klaarzetten)
@@ -726,13 +713,10 @@ class Jij(Pagina):
         # 'Updating Steam...') en daarna vanzelf een Engels inlogvenster. Nu zetten we Steam pas klaar als je Welkom
         # afsluit ('Aan de slag'), stil in het systeemvak, en zeggen we hier vooraf wat er gaat gebeuren.
         self.steam_straks: tuple = ()   # de opdracht om Steam stil klaar te zetten, of () als dat niet hoeft
-        self.steam_uitleg = label(t("Steam staat al op deze computer. Het wordt klaargezet zodra je op 'Aan de slag' "
-                                    "drukt: Steam haalt eerst een update op (ongeveer 500 MB), op de achtergrond. "
-                                    "Daarna vind je Steam in het startmenu; daar log je in met je Steam-account.",
-                                    "Steam is already on this computer. It will be set up as soon as you press "
-                                    "'Let's go': Steam first downloads an update (about 500 MB), in the background. "
-                                    "After that you will find Steam in the start menu; sign in there with your Steam "
-                                    "account."), "klein")
+        self.steam_uitleg = label(t("Steam wordt klaargezet na 'Aan de slag': het haalt op de achtergrond een update van "
+                                    "ongeveer 500 MB op. Daarna log je in bij Steam vanuit het startmenu.",
+                                    "Steam is set up after 'Let's go': it downloads an update of about 500 MB in the "
+                                    "background. After that, sign in to Steam from the start menu."), "klein")
         self.steam_uitleg.hide()
         self.lay.addWidget(self.steam_uitleg)
         # The text for Steam shows as soon as you turn the switch on (and goes when you turn it off), so you read it
@@ -825,9 +809,9 @@ def steam_opdracht() -> tuple:
 
 class Klaar(Pagina):
     def __init__(self):
-        super().__init__(t("Klaar! Veel plezier 🎉", "All done! Have fun 🎉"),
-                         t("BugOS staat voor je klaar. Klik op het lieveheersbeestje in de taakbalk om je apps te vinden.",
-                           "BugOS is ready. Click the ladybug on the taskbar to find your apps."))
+        super().__init__(t("Alles is klaar", "You're all set"),
+                         t("Klik op het lieveheersbeestje in de taakbalk om je apps te vinden.",
+                           "Click the ladybug on the taskbar to find your apps."))
         # Bovenaan: de stick van BugOS Switch zit erin? Dan zeggen we dat hier (wie net is overgestapt, ziet meteen
         # waar hij heen moet). Verborgen tot we hem zien; showEvent en de klok kijken, alleen zolang deze pagina open is.
         self.stick = Banner()
@@ -880,7 +864,7 @@ class Klaar(Pagina):
         van = (t(" (van {w} op {c})", " (from {w} on {c})").format(w=wie, c=waar) if wie and waar else "")
         self.stick.zet(t("Je BugOS Switch-schijf zit erin{van}. Klik op 'Haal alles van je oude pc' om je spullen van "
                          "Windows over te zetten.", "Your BugOS Switch drive is plugged in{van}. Click 'Bring everything "
-                         "from your old PC' to bring over your things from Windows.").format(van=van), "info")
+                         "from your old PC' to transfer your files and settings.").format(van=van), "info")
 
 
 # ================================================================ venster ===

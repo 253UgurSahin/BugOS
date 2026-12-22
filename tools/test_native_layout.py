@@ -313,7 +313,7 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
             # Het overzicht van een stick van versie 2 (alle onderdelen en de programma's), en de samenvatting na
             # het overzetten (gelukt, kan niet, zelf doen). Beide moeten passen, met de knop Overzetten in beeld.
             kijk(app_naam, "begin", venster, True)
-            venster.melding.zet(g["ot"].t("Klaar! Kijk hieronder wat er is gebeurd.", "Done! See below what happened."),
+            venster.melding.zet(g["ot"].t("Klaar. Kijk hieronder wat er is gebeurd.", "Done. See below what happened."),
                                 "goed")
             venster.toon_samenvatting(g["ot"].voorbeeld_uitslagen())
             kijk(app_naam, "samenvatting", venster, True)

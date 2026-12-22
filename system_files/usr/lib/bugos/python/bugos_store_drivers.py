@@ -101,7 +101,7 @@ def switch_error(output: str, internet: bool | None = None) -> tuple[str, str]:
                  "eens.", "Switching did not work: your computer is not online. Connect to the internet and try "
                  "again."), "fout"
     return t("Overstappen lukte niet. Probeer het later nog eens.",
-             "Switching did not work. Please try again later."), "fout"
+             "Switching did not work. Try again later."), "fout"
 
 
 def status_chip(status: str) -> Chip:

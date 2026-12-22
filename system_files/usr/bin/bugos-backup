@@ -1024,8 +1024,8 @@ def venster() -> int:
             self.wanneer = Chip(laatste_backup(), "grijs")
             lay.addWidget(self.wanneer)
             # No USB drive at hand? The same folders can go to OneDrive or Google Drive (bugos-cloud-backup, beta).
-            cloud = Knop(t("Liever in OneDrive of Google Drive? Cloud-back-up (bèta)",
-                           "Rather in OneDrive or Google Drive? Cloud backup (beta)"), "stil", "lijn:wereld")
+            cloud = Knop(t("Cloud-back-up: OneDrive of Google Drive (bèta)",
+                           "Cloud backup: OneDrive or Google Drive (beta)"), "stil", "lijn:wereld")
             cloud.clicked.connect(lambda _c=False: start("bugos-cloud-backup"))
             lay.addWidget(cloud, 0, Qt.AlignmentFlag.AlignLeft)
             lay.addWidget(sectie(t("Dit gaat mee", "This is included")))
@@ -1246,7 +1246,7 @@ def venster() -> int:
                                 "The BugOS backups on this stick will be gone too."))
             if len(delen) > 1:
                 regels.append(t(f"De stick heeft {len(delen)} delen; ze worden allemaal gewist.",
-                                f"The stick has {len(delen)} parts; they will all be erased."))
+                                f"The stick has {len(delen)} partitions; they will all be erased."))
             if not self.vraag_wissen(x.naam, " ".join(regels)):
                 return
             self.start_wissen(x.station, station_id(st), delen, x.naam, leeg=False)
@@ -1435,18 +1435,18 @@ def venster() -> int:
                                                         "The rest is safe on the drive. You can unplug it now."), "let_op")
                     self.sluit_na = False   # the same here: you have to be able to read it
                 else:
-                    self.melding.zet(t("Klaar! Je bestanden staan veilig op de schijf. Je mag hem er nu uithalen.",
-                                       "Done! Your files are safe on the drive. You can unplug it now."), "goed")
+                    self.melding.zet(t("Klaar. Je bestanden staan veilig op de schijf. Je mag hem er nu uithalen.",
+                                       "Done. Your files are safe on the drive. You can unplug it now."), "goed")
             elif self.stand["klus"] == "een":
                 # Eén ding terug (D-12): zeg waar het staat, met de naam die het kreeg (misschien 'naam (2)').
                 doel = self.stand.get("doel")
                 waar = str(doel).replace(str(Path.home()), "~", 1) if doel else ""
-                self.melding.zet(t("Klaar! Het staat weer op je computer: {waar}",
-                                   "Done! It is back on your computer: {waar}").replace("{waar}", waar), "goed")
+                self.melding.zet(t("Klaar. Het staat weer op je computer: {waar}",
+                                   "Done. It is back on your computer: {waar}").replace("{waar}", waar), "goed")
             else:
-                self.melding.zet(t("Klaar! Je bestanden staan weer op je computer. Werd er iets vervangen, dan staat het "
+                self.melding.zet(t("Klaar. Je bestanden staan weer op je computer. Werd er iets vervangen, dan staat het "
                                    "oude in een map 'Vervangen bij terugzetten'.",
-                                   "Done! Your files are back on your computer. If something was replaced, the old one "
+                                   "Done. Your files are back on your computer. If something was replaced, the old one "
                                    "is in a folder 'Replaced when restoring'."), "goed")   # (U382)
             self.stop(True)
 

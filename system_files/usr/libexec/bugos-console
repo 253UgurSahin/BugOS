@@ -161,7 +161,7 @@ unavailable_reason() {
 reason_text() {
     case "$1" in
     no-steam) t "Installeer Steam om Consolemodus te gebruiken." "Install Steam to use Console mode." ;;
-    login-screen) t "Niet beschikbaar met dit inlogscherm." "Not available with this login screen." ;;
+    login-screen) t "Niet beschikbaar met dit inlogscherm." "Not available with this sign-in screen." ;;
     no-gamescope) t "Consolemodus is niet beschikbaar in deze versie van BugOS." \
         "Console mode isn't available in this version of BugOS." ;;
     signout) t "Een app hield het afmelden tegen." "An app stopped the sign-out." ;;

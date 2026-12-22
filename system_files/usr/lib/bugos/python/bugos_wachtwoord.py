@@ -154,7 +154,7 @@ def accounts(uids: list[int], ik: int | None = None,
 REDENEN: dict[str, Callable[[], str]] = {
     "org.bugos.android": lambda: t("Android-apps klaarzetten of verwijderen", "Set up or remove Android apps"),
     "org.bugos.login": lambda: t("Inloggen zonder wachtwoord aan- of uitzetten",
-                                 "Log in without a password (on or off)"),
+                                 "Sign in without a password (on or off)"),
     "org.bugos.printers": lambda: t("Een printer toevoegen of veranderen", "Add or change a printer"),
     "org.bugos.printers.zoeken": lambda: t("Printers met een kabel zoeken", "Look for printers with a cable"),
     "org.bugos.tijd": lambda: t("De klok van deze computer veranderen", "Change the clock of this computer"),

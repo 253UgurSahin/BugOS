@@ -444,7 +444,7 @@ def venster(apk: str) -> int:
                     self.toon(t("De download klopte niet (beschadigd of veranderd), dus BugOS heeft hem niet "
                                 "geïnstalleerd. Probeer het later nog eens.",
                                 "The download did not check out (damaged or changed), so BugOS did not install it. "
-                                "Please try again later."), "fout")
+                                "Try again later."), "fout")
                 elif laatste == "start-niet":
                     self.toon(t("Android startte niet. Start de computer opnieuw op en probeer het nog eens.",
                                 "Android did not start. Restart the computer and try again."), "fout")

@@ -164,7 +164,7 @@ Rectangle {
             root.bezig = false
             root.melding = root.said.slice(0, -1).join("\n")
                 || root.tr("Het wachtwoord klopt niet. Probeer het nog eens.",
-                           "That password is not right. Please try again.")
+                           "That password is not right. Try again.")
             wachtwoord.text = ""
             schud.start()
             wachtwoord.forceActiveFocus()

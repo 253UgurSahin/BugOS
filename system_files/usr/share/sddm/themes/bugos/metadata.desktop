@@ -1,6 +1,6 @@
 [SddmGreeterTheme]
 Name=BugOS
-Description=The BugOS login screen
+Description=The BugOS sign-in screen
 Description[nl]=Het BugOS-inlogscherm
 Author=BugOS
 Type=sddm-theme

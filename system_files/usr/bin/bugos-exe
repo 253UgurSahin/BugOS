@@ -28,7 +28,7 @@ PYLIB="${BUGOS_PYLIB:-/usr/lib/bugos/python}"
 wine_install() { python3 -I "$PYLIB/bugos_wine_install.py" "$@"; }
 BESTAND="${1:-}"
 if [ -z "$BESTAND" ] || [ ! -f "$BESTAND" ]; then
-    fout "$(t "Ik kan dit bestand niet vinden." "I cannot find this file.")"
+    fout "$(t "Bestand niet gevonden." "File not found.")"
     exit 1
 fi
 
@@ -322,7 +322,7 @@ start_game() {
         if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
             bezig_aan "$(t "BugOS zet \"$TOON\" klaar" "BugOS is preparing \"$TOON\"")\n$eerste"
         else
-            melding "$(t "Even geduld..." "Please wait...")" "$eerste"
+            melding "$(t "Even geduld…" "Please wait…")" "$eerste"
         fi
         (cd -- "$folder" && GAMEID=umu-default WINEPREFIX="$folder" timeout 3600 "$UMU_RUN" createprefix) >"$log" 2>&1
         code=$?
@@ -352,7 +352,7 @@ start_game() {
 
     gpu_vulkan || export PROTON_USE_WINED3D=1
     melding "$(t "\"$TOON\" start met Proton" "\"$TOON\" is starting with Proton")" \
-        "$(t "Games starten soms even zonder beeld. Een moment geduld." "Games sometimes start without a picture for a moment. Please wait.")"
+        "$(t "Sommige games beginnen met een zwart scherm." "Some games start with a black screen.")"
     begin=$SECONDS
     # From the game's own folder: many games look for their files next to the .exe.
     (cd -- "$(dirname -- "$echt")" && GAMEID=umu-default WINEPREFIX="$folder" "$UMU_RUN" "$echt") >"$log" 2>&1
@@ -518,8 +518,8 @@ fi
 # herkenning als bugos_windows.is_office_installatie.
 if [[ "${NAAM,,}" =~ officesetup|o365|microsoft\ ?365|office\ ?(19|20|21|24)|setup\.x(64|86)\. ]]; then
     if vraag "$(t \
-        "Dit lijkt het installatieprogramma van Microsoft Office. Office werkt helaas niet goed op BugOS.\n\nWil je Word, Excel, PowerPoint, Outlook, OneDrive en Teams in je startmenu? Het is de echte Office van Microsoft, in je browser, gratis met een Microsoft-account.\n(Kies Nee om het installatieprogramma toch te proberen.)" \
-        "This looks like the installer of Microsoft Office. Sadly, Office does not work well on BugOS.\n\nDo you want Word, Excel, PowerPoint, Outlook, OneDrive and Teams in your start menu? It is the real Office from Microsoft, in your browser, free with a Microsoft account.\n(Choose No to try the installer anyway.)")"; then
+        "Dit lijkt het installatieprogramma van Microsoft Office. Office werkt niet goed op BugOS.\n\nWil je Word, Excel, PowerPoint, Outlook, OneDrive en Teams in je startmenu? Het is de echte Office van Microsoft, in je browser, gratis met een Microsoft-account.\n(Kies Nee om het installatieprogramma toch te proberen.)" \
+        "This looks like the installer of Microsoft Office. Office does not work well on BugOS.\n\nDo you want Word, Excel, PowerPoint, Outlook, OneDrive and Teams in your start menu? It is the real Office from Microsoft, in your browser, free with a Microsoft account.\n(Choose No to try the installer anyway.)")"; then
         bugos-windows office aan
         melding "$(t "Microsoft 365 staat in je startmenu" "Microsoft 365 is in your start menu")" \
             "$(t "Word, Excel, PowerPoint, Outlook en OneDrive. Log in met je Microsoft-account." \
@@ -778,7 +778,7 @@ if wine_compleet && wine_bijwerken_nodig; then
     fi
 fi
 if ! wine_compleet || [ "$UPDATE" = 1 ] || folder_in_progress; then
-    WACHT_TITEL="$(t "Even geduld..." "Please wait...")"
+    WACHT_TITEL="$(t "Even geduld…" "Please wait…")"
     # Another run is busy with a folder that has BugOS's colours (below), so with one that was used before: an update.
     if wine_compleet && { [ "$UPDATE" = 1 ] || [ -f "$WINEPREFIX/.bugos-kleuren" ]; }; then
         BUSY_TITLE="$(t "BugOS werkt Windows-programma's bij" "BugOS is updating Windows programs")"

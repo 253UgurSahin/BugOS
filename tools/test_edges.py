@@ -420,6 +420,45 @@ for _p in sorted(_vm.BRONNEN.rglob("*.qml")):
 klopt(not _een, f"texts: every text with a count has words for one ('1 file', not '1 files') "
                 f"({len(_een)} without: {'; '.join(_een)})")
 
+# B606: BugOS speaks like an operating system, not like a person ("I cannot find this file", "Sadly, that did not work"):
+# no "I", no exclamation, "sign in" and "sign out" (never "log in"), and one "…" in place of three dots.
+_CHATTY = re.compile(r"\b(?:sadly|unfortunately|oops|whoops|hooray|yay|no worries|don't worry|see you)\b|\bplease try\b|"
+                     r"(?:^|[.!?]\s)tip:|\b(?:done|ready|great|nice)!|\.\.\.|\b(?<!\.)(?:log(?:ged|ging|s)?[ -](?:in|out|on|off)|login)\b|"
+                     r"\b(?-i:I) (?:can|cannot|can't|do|don't|did|didn't|found|could|couldn't|am|will|won't|see|know)\b", re.I)
+_QML_TR = re.compile(r'\btr\(\s*(?:"(?:[^"\\]|\\.)*"[\s+]*)+,\s*((?:"(?:[^"\\]|\\.)*"[\s+]*)+)')
+
+
+def _english_texts(pad: Path) -> list[tuple[int, str]]:
+    """Every English text of t() and tr() in this file, with its line (a changing piece of it is {})."""
+    bron = pad.read_text(encoding="utf-8", errors="ignore")
+    if pad.suffix in (".qml", ".js"):
+        return [(bron[:m.start()].count("\n") + 1, "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', m[1])))
+                for m in _QML_TR.finditer(bron)]
+    if pad.suffix == ".sh" or bron.startswith("#!/usr/bin/bash"):
+        return [(bron[:m.start()].count("\n") + 1, m[2]) for m in _vm.BASH_T.finditer(bron)]
+    if not (pad.suffix == ".py" or bron.startswith("#!/usr/bin/python3")):
+        return []
+    return [(n.lineno, "".join(x.value if isinstance(x, ast.Constant) else "{}" for x in
+                               (n.args[1].values if isinstance(n.args[1], ast.JoinedStr) else [n.args[1]])
+                               if not isinstance(x, ast.Constant) or isinstance(x.value, str)))
+            for n in ast.walk(ast.parse(bron))
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "t" and len(n.args) == 2]
+
+
+_texts = [(f"{_p.name}:{_line}", _t) for _p in sorted(_vm.BRONNEN.rglob("*"))
+          if _p.is_file() and not _p.is_symlink() and "__pycache__" not in _p.parts
+          and (_p.suffix in (".py", ".qml", ".js", ".sh") or not _p.suffix) for _line, _t in _english_texts(_p)]
+_LATER = ("bugos_settings", "bugos-settings", "bugos_config", "bugos-task-manager")    # (their own commits follow)
+_chatty = [f"{_w} {_t[:70]!r}" for _w, _t in _texts if _CHATTY.search(_t) and not _w.startswith(_LATER)]
+klopt(len(_texts) > 5000 and not _chatty, "texts: short and businesslike, 'sign in' and '…' "
+      f"({len(_texts)} texts; {len(_chatty)} are not: {'; '.join(_chatty)})")
+_try = ["I cannot find this file.", "Sadly, that did not work.", "Please try again.", "Done! You can close this.", "Looking...",
+        "Tip: hold Shift.", "Log out", "Login screen", "You are logged in.", "See you tomorrow!"]
+klopt(all(_CHATTY.search(x) for x in _try) and not any(_CHATTY.search(x) for x in (
+      "What it said is in output.log in the folder.", "Signed in", "Done", "Try again", "Looking…", "Wi-Fi can be slow",
+      "I choose when", "I'm going to play games", "Sign-in options", "Use a log file")),
+      "texts: that check knows chatty words from ordinary ones")
+
 # B601: in the image (PySide6 6.11) an error that leaves QThread.run() freezes the whole program for good; this PC goes on.
 # So run() of every thread has @thread_run (bugos_base): the error goes to the journal and the thread ends as usual.
 def _open_runs(sources: dict[str, str]) -> tuple[int, list[str]]:

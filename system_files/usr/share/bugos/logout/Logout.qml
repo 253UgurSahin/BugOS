@@ -153,7 +153,7 @@ Item {
             text: root.toonAlles ? root.tr("Wat wil je doen?", "What do you want to do?")
                 : root.uitzetten ? root.tr("Computer uitzetten?", "Shut down the computer?")
                 : root.herstarten ? root.tr("Opnieuw opstarten?", "Restart?")
-                : root.tr("Afmelden?", "Log out?")
+                : root.tr("Afmelden?", "Sign out?")
             font.family: "Inter"
             font.pixelSize: Math.round(36 * root.schaal)
             font.weight: Font.DemiBold
@@ -218,7 +218,7 @@ Item {
             Tegel {
                 id: knopAfmelden
                 objectName: "knop_afmelden"
-                text: root.tr("Afmelden", "Log out")
+                text: root.tr("Afmelden", "Sign out")
                 paden: "<path d='M13.5 4.5H7A1.5 1.5 0 0 0 5.5 6v12A1.5 1.5 0 0 0 7 19.5h6.5'/><path d='m16 8.5 3.5 3.5-3.5 3.5M9.5 12h10'/>"
                 visible: canLogout && (root.afmelden || root.toonAlles)
                 focus: root.focusAfmelden

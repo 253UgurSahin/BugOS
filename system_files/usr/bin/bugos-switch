@@ -455,7 +455,7 @@ def venster() -> int:
             self.kiezer_kop = kopje(t("Kies de schijf", "Choose the drive"))
             lay.addWidget(self.kiezer_kop)
             self.kiezer = SchijfKiezer(t("Steek de USB-schijf met je Windows-spullen in…",
-                                         "Plug in the USB drive with your Windows things…"))
+                                         "Plug in the USB drive with your Windows files…"))
             lay.addWidget(self.kiezer)
             # The overview: a switch per part, everything on.
             self.overzicht_kop = kopje(t("Wat gaat er mee? Zet uit wat je niet wilt.",
@@ -556,9 +556,8 @@ def venster() -> int:
             """The big title for where we are: begin, busy, done, done with things to do yourself, undone."""
             titels = {
                 "begin": (t("Haal alles van je oude pc", "Bring everything from your old PC"),
-                          t("Heb je met \"BugOS Switch\" je spullen van Windows op een USB-schijf gezet? Steek die "
-                            "schijf in: je ziet wat er mee kan.", "Did you put your things from Windows on a USB drive "
-                            "with \"BugOS Switch\"? Plug in that drive: you'll see what can come along.")),
+                          t("Steek de USB-schijf in die je met BugOS Switch op je Windows-pc hebt gemaakt.",
+                            "Plug in the USB drive that you made with BugOS Switch on your Windows PC.")),
                 "bezig": (t("Bezig met overzetten…", "Transferring…"),
                           t("Je kunt gewoon verder werken. Het venster mag openblijven.",
                             "You can carry on working. Leave this window open.")),
@@ -663,8 +662,8 @@ def venster() -> int:
             """Na 'Terugdraaien' in de vraag (los, zodat een test het zonder vraagvenster kan doen)."""
             for w in (self.knop, self.kiezer, self.overzicht, self.terug_knop, self.last_time_knop):
                 w.setEnabled(False)
-            self.melding.zet(t("Bezig met terugdraaien... Vraagt BugOS je wachtwoord, typ het dan in (voor de tijdzone "
-                               "of de printers).", "Undoing... If BugOS asks for your password, type it (for the time "
+            self.melding.zet(t("Bezig met terugdraaien… Vraagt BugOS je wachtwoord, typ het dan in (voor de tijdzone "
+                               "of de printers).", "Undoing… If BugOS asks for your password, type it (for the time "
                                "zone or the printers)."), "bezig")
             self.terug_werk = TerugWerk(self)
             self.terug_werk.klaar.connect(self.teruggedraaid)
@@ -890,8 +889,8 @@ def venster() -> int:
                 lb.ACTIEF = None
             mis = any(u.soort != ot.GOED for u in alles)
             kop = (deels_uitleg(self.deels) if self.deels else
-                   t("Klaar! Kijk hieronder wat er is gebeurd.", "Done! See below what happened.") if mis else
-                   t("Klaar! Alles staat op BugOS.", "Done! Everything is on BugOS."))
+                   t("Klaar. Kijk hieronder wat er is gebeurd.", "Done. See below what happened.") if mis else
+                   t("Klaar. Alles staat op BugOS.", "Done. Everything is on BugOS."))
             self.melding.zet(kop, "let_op" if self.deels else "goed")
             if not mis:
                 self.melding.hide()

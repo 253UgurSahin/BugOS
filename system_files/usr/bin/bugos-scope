@@ -69,7 +69,7 @@ def main(argv: list[str]) -> int:
     try:
         opts, command = bs.parse(argv, env)
     except bs.UsageError as error:
-        print(t("bugos-scope: dat begrijp ik niet: {0}", "bugos-scope: I do not understand: {0}").format(error),
+        print(t("bugos-scope: ongeldig argument: {0}", "bugos-scope: invalid argument: {0}").format(error),
               file=sys.stderr)
         print(usage(), file=sys.stderr)
         return 2

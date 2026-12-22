@@ -107,7 +107,7 @@ Item {
             if (soort != 0)   // another method (fingerprint, smartcard) that failed: say nothing
                 return
             root.melding = root.tr("Het wachtwoord klopt niet. Probeer het nog eens.",
-                                   "That password is not right. Please try again.")
+                                   "That password is not right. Try again.")
             veld.text = ""
             schud.start()
             wachten.restart()   // wait a moment, like KDE (and then start again)

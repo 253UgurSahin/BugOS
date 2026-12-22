@@ -380,7 +380,7 @@ def venster() -> int:
                                    f"{self.mooi} has been added. Try your program again."), "goed")
             else:
                 self.melding.zet(t(f"{self.mooi} toevoegen lukte niet. Heb je internet? Probeer het nog eens.",
-                                   f"Adding {self.mooi} did not work. Are you online? Please try again."), "fout")
+                                   f"Adding {self.mooi} did not work. Are you online? Try again."), "fout")
             self.ververs()
 
         def verwijder(self, p: dict) -> None:
@@ -423,7 +423,7 @@ def venster() -> int:
                 except OSError:   # a full disk
                     self.office.schuif.zet_stil(False)
                     self.melding.zet(t("{} in je startmenu zetten lukte niet. Probeer het nog eens.",
-                                       "Adding {} to your start menu did not work. Please try again.")
+                                       "Adding {} to your start menu did not work. Try again.")
                                      .format("Microsoft 365"), "fout")
                     return
                 self.melding.zet(t("Word, Excel, PowerPoint, Outlook, OneDrive en Teams staan in je startmenu. Log in "

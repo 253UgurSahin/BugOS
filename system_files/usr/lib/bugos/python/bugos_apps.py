@@ -168,7 +168,7 @@ def verwijder_melding(code: int, uit: str, naam: str) -> tuple[str, str]:
         return (t(f"{naam} verwijderen mag alleen met het wachtwoord van een beheerder.",
                   f"Removing {naam} needs an administrator's password."), "fout")
     return t(f"{naam} verwijderen lukte niet. Probeer het nog eens.",
-             f"Removing {naam} did not work. Please try again."), "fout"
+             f"Removing {naam} did not work. Try again."), "fout"
 
 
 def vraag_verwijderen(ouder, naam: str) -> bool | None:

@@ -71,7 +71,7 @@ export BUGOS_JAVA=""
 code="$(HOME="$TMP/thuis" PATH="$TMP/bin:/usr/bin:/bin" LANG=en_US.UTF-8 bash -c 'command -v java >/dev/null && exit 99; bash "$1" "$2"' _ "$TMP/jar" "$JAR" >/dev/null 2>&1; echo $?)"
 klopt '[ "$code" = 99 ] || grep -q "Java is not on this computer" "$TMP/dialogen"' "without Java: says Java is missing"
 code="$(draai "$TMP/weg.jar")"
-klopt '[ "$code" = 1 ] && grep -q "cannot find" "$TMP/dialogen"' "a file that is not there: says so"
+klopt '[ "$code" = 1 ] && grep -q "File not found" "$TMP/dialogen"' "a file that is not there: says so"
 
 # 5. The double-click goes here: Files (EIGEN_OPENER) and the default app for .jar.
 klopt 'grep -q "\".jar\": \"bugos-jar\"" "$ROOT/system_files/usr/lib/bugos/python/bugos_files_bewerken.py"' "Files opens a .jar with bugos-jar"

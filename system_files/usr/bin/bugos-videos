@@ -1918,8 +1918,8 @@ class Videos(QWidget):
             if self.ondertitel is not None and not len(self.ondertitel):
                 self.ondertitel = None
                 if not stil:
-                    self.osd_toon(t("In dat bestand staan geen ondertitels die ik kan lezen.",
-                                    "That file has no subtitles I can read."), 3000)
+                    self.osd_toon(t("Geen ondertitels gevonden in dit bestand.",
+                                    "No subtitles found in this file."), 3000)
         if self.ondertitel is not None:
             self.speler.setActiveSubtitleTrack(-1)
             self._ondertitel_klok.start()

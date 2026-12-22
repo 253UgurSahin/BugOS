@@ -113,8 +113,8 @@ auto)
     if is_traag; then
         aan
         melding "$(t "Lichte stand staat aan" "Light mode is on")" \
-            "$(t "BugOS zag een wat oudere computer en heeft zware effecten uitgezet, zodat alles vlot blijft." \
-                "BugOS noticed an older computer and turned off heavy effects to keep things fast.")"
+            "$(t "Zware effecten staan uit, omdat dit een oudere computer is." \
+                "Heavy effects are off, because this is an older computer.")"
     fi
     ;;
 aan) aan ;;

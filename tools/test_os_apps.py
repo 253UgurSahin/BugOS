@@ -1556,7 +1556,7 @@ _help = (ROOT / "system_files/usr/lib/bugos/python/bugos_troubleshoot.py").read_
 _tm = (ROOT / "system_files/usr/bin/bugos-task-manager").read_text()
 _sm = (ROOT / "system_files/usr/share/plasma/plasmoids/org.bugos.startmenu/contents/ui/StartMenu.qml").read_text()
 klopt('t("BugOS hulp-uitslag", "BugOS help report")' in _help and "niets verstuurd" in _tm
-      and 'menu.tr("Afmelden", "Log out")' in _sm and 'menu.tr("Opnieuw opstarten", "Restart")' in _sm,
+      and 'menu.tr("Afmelden", "Sign out")' in _sm and 'menu.tr("Opnieuw opstarten", "Restart")' in _sm,
       "U138: Hulp-uitslag ook in het Engels, geen 'rustig verstuurd', startmenu zegt Afmelden/Opnieuw opstarten zoals het uitzetscherm")
 
 # ========================== U170-U172: voorbeeldjes in Bestanden: klein genoeg, een vaste grens, en PDF's ===

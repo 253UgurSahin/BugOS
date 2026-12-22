@@ -454,7 +454,7 @@ def explain(uitvoer: str, p: Provider | None = None) -> str:
         return t(f"BugOS mag niet meer bij je {naam}. Meld je opnieuw aan (Afmelden, daarna opnieuw kiezen).",
                  f"BugOS may no longer use your {naam}. Sign in again (Sign out, then choose it again).")
     if "directory not found" in laag:
-        return t("Er staat (nog) geen back-up in de cloud.", "There is no backup in the cloud (yet).")
+        return t("Er staat nog geen back-up in de cloud.", "There is no backup in the cloud yet.")
     return t("Dat lukte niet.", "That did not work.") + (f" ({uitvoer.strip().splitlines()[-1][:200]})"
                                                          if uitvoer.strip() else "")
 

@@ -493,7 +493,7 @@ def maak_venster():
             self.laat_slot_los()
             p = bc.provider()
             if self.gestopt:
-                self.zeg(t("Gestopt. Wat al gekopieerd was, blijft staan.", "Stopped. What was already copied, "
+                self.zeg(t("Gestopt. Wat al gekopieerd was, blijft staan.", "Stopped. What was already copied "
                            "stays."), "let_op")
             elif self.fouten:
                 tekst = bc.explain("\n".join(self.fouten), p)
@@ -509,11 +509,11 @@ def maak_venster():
                         "De rest staat veilig in {cloud}.", "The rest is safe in {cloud}.").format(
                             cloud=p.name if p else t("de cloud", "the cloud")), "let_op")
                 elif klus == "maak":
-                    self.zeg(t(f"Klaar! Je mappen staan veilig in {p.name if p else 'de cloud'}.",
-                               f"Done! Your folders are safe in {p.name if p else 'the cloud'}."), "goed")
+                    self.zeg(t(f"Klaar. Je mappen staan veilig in {p.name if p else 'de cloud'}.",
+                               f"Done. Your folders are safe in {p.name if p else 'the cloud'}."), "goed")
                 else:
-                    self.zeg(t("Klaar! De back-up staat weer op je computer.",
-                               "Done! The backup is back on your computer."), "goed")
+                    self.zeg(t("Klaar. De back-up staat weer op je computer.",
+                               "Done. The backup is back on your computer."), "goed")
             self.balk.setValue(100)
             self.toon()
             if klus == "maak" and not self.gestopt:
@@ -586,7 +586,7 @@ def maak_venster():
                 ja = QMessageBox.question(self, t("Stoppen?", "Stop?"),
                                           t("Er loopt nog een back-up. Stoppen en sluiten? Wat al gekopieerd is, blijft "
                                             "staan.", "A backup is still running. Stop and close? What was already "
-                                            "copied, stays."),
+                                            "copied stays."),
                                           QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                                           QMessageBox.StandardButton.Cancel)
                 if ja != QMessageBox.StandardButton.Yes:

@@ -446,7 +446,7 @@ class WachtwoordVenster(QDialog):
         self.veld.leeg()
         self._bezig = False
         tekst = " ".join(pam_fout.split()) or t("Dat wachtwoord klopt niet. Probeer het nog eens.",
-                                                "That password is not right. Please try again.")
+                                                "That password is not right. Try again.")
         self._zet_melding(tekst, "fout")
         self._knoppen_bijwerken()
         self.veld.setFocus()
@@ -470,7 +470,7 @@ class WachtwoordVenster(QDialog):
         self._info = ""
         self.veld.leeg()
         self._zet_melding(t("Je wachtwoord kan nu niet worden gecontroleerd. Probeer het later nog eens.",
-                            "Your password cannot be checked right now. Please try again later."), "fout")
+                            "Your password cannot be checked right now. Try again later."), "fout")
         self._knoppen_bijwerken()
         self.nee.setFocus()
 

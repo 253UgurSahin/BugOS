@@ -1915,11 +1915,11 @@ class AndroidBeheer(QObject):
         elif soort == "haal":
             tekst_ = {
                 "offline": t("{} downloaden lukte niet. Heb je internet? Probeer het nog eens.",
-                             "Downloading {} did not work. Are you online? Please try again."),
+                             "Downloading {} did not work. Are you online? Try again."),
                 "controle-mislukt": t("De download van {} klopte niet (beschadigd of veranderd), dus BugOS heeft hem "
                                       "niet geïnstalleerd. Probeer het later nog eens.",
                                       "The download of {} did not check out (damaged or changed), so BugOS did not "
-                                      "install it. Please try again later."),
+                                      "install it. Try again later."),
                 "niet-beschikbaar": t("{} werkt niet op deze pc: F-Droid heeft er nu geen versie van voor een gewone "
                                       "pc.",
                                       "{} does not work on this PC: F-Droid has no version of it for a regular PC "
@@ -1933,14 +1933,14 @@ class AndroidBeheer(QObject):
                                 "Installing {} failed: your computer is full. Make room first (for example empty the "
                                 "trash in Files) and try again."),
             }.get(laatste, t("Android wilde {} niet installeren. Probeer het nog eens.",
-                             "Android would not install {}. Please try again."))
+                             "Android would not install {}. Try again."))
             self.bericht = (tekst_.format(naam), "fout")
             self.rij_fout[pakket] = self.bericht[0]
         elif gelukt:
             self.bericht = (t("{} is verwijderd.", "{} has been removed.").format(naam), "goed")
         else:
             self.bericht = (t("{} verwijderen lukte niet. Probeer het nog eens.",
-                              "Removing {} did not work. Please try again.").format(naam), "fout")
+                              "Removing {} did not work. Try again.").format(naam), "fout")
             self.rij_fout[pakket] = self.bericht[0]
         if not gelukt:
             self.winkel.sluit_na = False   # open laten: je moet de melding kunnen zien (U472)
@@ -3024,7 +3024,7 @@ def lijst_fout_tekst(uit: str) -> str:
         return t("Ophalen lukte niet: je computer is vol. Maak eerst ruimte en probeer het dan opnieuw.",
                  "Could not get the list: your computer is full. Make room first and try again.")
     return t("Ophalen lukte niet. Heb je internet? Probeer het later nog eens.",
-             "Could not get the list. Are you online? Please try again later.")
+             "Could not get the list. Are you online? Try again later.")
 
 
 def direct_kwijt_tekst(app: dict) -> str:
@@ -3038,9 +3038,9 @@ def direct_kwijt_tekst(app: dict) -> str:
 def start_menu_failed(name: str, adding: bool = True) -> str:
     """A web app could not be put in (or taken out of) the start menu: a full disk, or no permission."""
     return (t("{} in je startmenu zetten lukte niet. Probeer het nog eens.",
-              "Adding {} to your start menu did not work. Please try again.") if adding else
+              "Adding {} to your start menu did not work. Try again.") if adding else
             t("{} uit je startmenu halen lukte niet. Probeer het nog eens.",
-              "Removing {} from your start menu did not work. Please try again.")).format(name)
+              "Removing {} from your start menu did not work. Try again.")).format(name)
 
 
 def zet_chip(chip: Chip, tekst_: str, soort: str) -> None:
@@ -4373,7 +4373,7 @@ class Winkel(Venster):
                 self.meld(t("{} is verwijderd.", "{} has been removed.").format(naam), "goed", app_id)
             else:
                 self.meld(t("{} verwijderen lukte niet. Probeer het nog eens.",
-                            "Removing {} did not work. Please try again.").format(naam), "fout", app_id)
+                            "Removing {} did not work. Try again.").format(naam), "fout", app_id)
             rij = self.lijst.currentRow()
             if not self.zoek.text().strip() and rij >= 0 and self.lijst.sleutel(rij) == "_mijn":
                 self.toon()
@@ -4397,7 +4397,7 @@ class Winkel(Venster):
             self.meld(t("{} is niet geïnstalleerd: de download kwam niet door de controle van BugOS (hij is niet "
                         "wat {} uitbracht). Er is niets veranderd. Probeer het later nog eens.",
                         "{} was not installed: the download did not pass BugOS's check (it is not what {} "
-                        "published). Nothing was changed. Please try again later.").format(naam, leverancier),
+                        "published). Nothing was changed. Try again later.").format(naam, leverancier),
                       "fout", app_id)
         elif uitkomst == "space":
             self.meld(t("{} installeren lukte niet: je computer is vol. Maak eerst ruimte (bijv. de prullenbak "
@@ -4407,13 +4407,13 @@ class Winkel(Venster):
         elif uitkomst == "busy":
             self.meld(t("{} moet even wachten: er wordt al een app van buiten Flathub bijgewerkt. Probeer het zo "
                         "nog eens.", "{} has to wait: an app from outside Flathub is being updated already. "
-                        "Please try again in a moment.").format(naam), "fout", app_id)
+                        "Try again in a moment.").format(naam), "fout", app_id)
         elif uitkomst == "open":
             self.meld(t("{} is nog open. Sluit de app helemaal af en probeer het dan nog eens.",
                         "{} is still open. Quit it completely and then try again.").format(naam), "fout", app_id)
         else:
             self.meld(t("{} installeren lukte niet. Heb je internet? Probeer het nog eens.",
-                        "Installing {} failed. Are you online? Please try again.").format(naam), "fout", app_id)
+                        "Installing {} failed. Are you online? Try again.").format(naam), "fout", app_id)
         if item.kind == "remove":
             item.state = "done" if gelukt else "failed"
         else:
@@ -4658,7 +4658,7 @@ class Winkel(Venster):
                 self.meld(t("{} is verwijderd.", "{} has been removed.").format(naam), "goed", pagina)
             else:
                 self.meld(t("{} verwijderen lukte niet. Probeer het nog eens.",
-                            "Removing {} did not work. Please try again.").format(naam), "fout", pagina)
+                            "Removing {} did not work. Try again.").format(naam), "fout", pagina)
         elif gelukt:
             state = self.java_versions.get(feature) or {}
             self.java_status[feature] = {"status": "current", "version": state.get("version"),
@@ -4676,7 +4676,7 @@ class Winkel(Venster):
             self.meld(t("{} is niet geïnstalleerd: de download kwam niet door de controle van BugOS. Er is niets "
                         "veranderd. Probeer het later nog eens.",
                         "{} was not installed: the download did not pass BugOS's check. Nothing was changed. "
-                        "Please try again later.").format(naam), "fout", pagina)
+                        "Try again later.").format(naam), "fout", pagina)
         elif uitkomst == "space":
             self.meld(t("{} installeren lukte niet: je computer is vol. Maak eerst ruimte (bijv. de prullenbak "
                         "leegmaken in Bestanden) en probeer het dan opnieuw.",
@@ -4684,11 +4684,11 @@ class Winkel(Venster):
                         "trash in Files) and try again.").format(naam), "fout", pagina)
         elif uitkomst in ("unresolved", "invalid"):
             self.meld(t("De Winkel kan {} nu niet ophalen bij Adoptium. Probeer het later nog eens.",
-                        "The Store cannot get {} from Adoptium right now. Please try again later.").format(naam),
+                        "The Store cannot get {} from Adoptium right now. Try again later.").format(naam),
                       "fout", pagina)
         else:
             self.meld(t("{} installeren lukte niet. Heb je internet? Probeer het nog eens.",
-                        "Installing {} failed. Are you online? Please try again.").format(naam), "fout", pagina)
+                        "Installing {} failed. Are you online? Try again.").format(naam), "fout", pagina)
         if item.kind == "remove":
             item.state = "done" if gelukt else "failed"
         else:
@@ -5485,7 +5485,7 @@ class Winkel(Venster):
                         "{} is not (or no longer) available from Flathub.").format(naam), "fout", app_id)
         else:
             self.meld(t(f"{naam} installeren lukte niet. Heb je internet? Probeer het nog eens.",
-                        f"Installing {naam} failed. Are you online? Please try again."), "fout", app_id)
+                        f"Installing {naam} failed. Are you online? Try again."), "fout", app_id)
         if item is not None:
             item.state = "done" if gelukt else "cancelled" if gestopt else "failed"
             item.message = "" if gelukt or gestopt else self.melding.tekst.text()

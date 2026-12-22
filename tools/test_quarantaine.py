@@ -500,8 +500,8 @@ def stap_bewaren(w):
     w.hoofd.click()
     wacht(lambda: w.stand == "klaar")
     uitkomst["map"] = w.map
-    klopt(w.stand == "klaar" and "code 4" in w.uitleg.text() and (w.map / "uitvoer.log").exists(),
-          f"venster: de app stopte; de code en uitvoer.log ({w.uitleg.text()[:70]!r})")
+    klopt(w.stand == "klaar" and "code 4" in w.uitleg.text() and (w.map / "output.log").exists(),
+          f"venster: de app stopte; de code en output.log ({w.uitleg.text()[:70]!r})")
     klopt((w.hoofd.text(), w.tweede.text()) in (("Weggooien", "Bewaren"), ("Throw away", "Keep")),
           "venster: na afloop Weggooien of Bewaren")
     w.tweede.click()

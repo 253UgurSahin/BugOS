@@ -452,7 +452,7 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             self.proces.setProcessEnvironment(omgeving)
             # Wat de app zegt (stdout en stderr) in een logboek in de quarantainemap: handig om te zien wat er misging.
             self.proces.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
-            self.proces.setStandardOutputFile(str(self.map / "uitvoer.log"))
+            self.proces.setStandardOutputFile(str(self.map / "output.log"))
             self.proces.finished.connect(self.klaar)
             self.proces.errorOccurred.connect(self.fout_bij_starten)
             self.proces.start(cmd[0], cmd[1:])
@@ -612,8 +612,8 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
                        "The app wrote {n} files ({size}) into its quarantine folder.")
                      ).format(n=n, size=q.maat_tekst(grootte))
             if code not in (0, -1) and not self.gestopt_door_jou:
-                tekst += " " + t(f"Hij stopte met code {code}; wat hij zei, staat in uitvoer.log in de map.",
-                                 f"It stopped with code {code}; what it said is in uitvoer.log in the folder.")
+                tekst += " " + t(f"Hij stopte met code {code}; wat hij zei, staat in output.log in de map.",
+                                 f"It stopped with code {code}; what it said is in output.log in the folder.")
             if self.lezer is not None:
                 n_weg = self.lezer.tellen()[q.GEBLOKKEERD]
                 tekst += " " + (t("De quarantaine hoefde niets te blokkeren.",
@@ -666,7 +666,7 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
 
         def map_bekijken(self) -> None:
             if self.map is not None:
-                # De hele map: home/ (wat de app schreef) en uitvoer.log (wat hij zei).
+                # The whole folder: home/ (what the app wrote) and output.log (what it said).
                 start("bugos-files", str(self.map))
 
         def toon_fout(self, tekst: str) -> None:
@@ -723,9 +723,9 @@ def kiezer() -> int:
                                   "In quarantine an app gets its own, empty folder and cannot reach your files. Handy "
                                   "for a program you do not trust yet. Afterwards you choose: throw it away or keep it."),
                                 "sub"))
-            lay.addWidget(label(t("Tip: je kunt ook met de rechtermuisknop op een app in het startmenu, of op een .exe "
+            lay.addWidget(label(t("Je kunt ook met de rechtermuisknop op een app in het startmenu, of op een .exe "
                                   "of AppImage in Bestanden, 'Openen in quarantaine' kiezen.",
-                                  "Tip: you can also right-click an app in the start menu, or an .exe or AppImage in "
+                                  "You can also right-click an app in the start menu, or an .exe or AppImage in "
                                   "Files, and choose 'Open in quarantine'."), "klein"))
             kaart = Kaart(marge=12, ruimte=8)
             self.zoek = QLineEdit()

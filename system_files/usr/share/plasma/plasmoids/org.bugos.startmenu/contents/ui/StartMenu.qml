@@ -5,7 +5,7 @@
 // same scrolling page: the apps you used last (the default), "All apps" from A
 // to Z under letter headers (or as a grid), or nothing (belowPinned /
 // allAppsView, Settings > Appearance > Taskbar and Start). At the bottom:
-// you, Lock, and one power button with a small menu (Log out, Restart, Shut down).
+// you, Lock, and one power button with a small menu (Sign out, Restart, Shut down).
 //
 // Dit bestand gebruikt alleen gewone QtQuick, zodat het ook buiten Plasma
 // getest kan worden. main.qml koppelt het aan de taakbalk.
@@ -942,7 +942,7 @@ Rectangle {
             }
             Item { Layout.fillWidth: true }
             OnderKnop { icoon: "system-lock-screen"; tekst: menu.tr("Vergrendelen", "Lock"); onGeklikt: { menu.aanUit("slot"); menu.sluiten() } }
-            // One power button (step 6): a small menu with Log out, Restart and Shut down (aanUitMenu, below).
+            // One power button (step 6): a small menu with Sign out, Restart and Shut down (aanUitMenu, below).
             OnderKnop {
                 id: aanUitKnop
                 objectName: "aanUitKnop"
@@ -1370,7 +1370,7 @@ Rectangle {
         height: padding * 2 + aanUitRegels.length * appMenu.regelHoogte
         property bool viaToetsenbord: false
         readonly property var aanUitRegels: [
-            { actie: "uitloggen", tekst: menu.tr("Afmelden", "Log out"), icoon: "system-log-out" },
+            { actie: "uitloggen", tekst: menu.tr("Afmelden", "Sign out"), icoon: "system-log-out" },
             { actie: "herstarten", tekst: menu.tr("Opnieuw opstarten", "Restart"), icoon: "system-reboot" },
             { actie: "uitzetten", tekst: menu.tr("Uitzetten", "Shut down"), icoon: "system-shutdown" }
         ]

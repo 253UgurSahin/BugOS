@@ -104,8 +104,8 @@ waarom() {
         return
         ;;
     portal)
-        t "Je wifi wil eerst dat je inlogt of iets accepteert. Open de browser, doe dat, en probeer het dan opnieuw." \
-            "Your Wi-Fi first wants you to log in or accept something. Open the browser, do that, and try again."
+        t "Je wifi vraagt eerst om in te loggen. Open de browser, log in en probeer het opnieuw." \
+            "Your Wi-Fi wants you to sign in first. Open the browser, sign in and try again."
         return
         ;;
     esac
@@ -134,7 +134,7 @@ waarom() {
 aan() {
     mkdir -p "$BUGOS_CONFIG" "${LOGBOEK%/*}"
     : >"$LOGBOEK" 2>/dev/null || LOGBOEK=/dev/null
-    melding "$(t "Ontwikkelaarsmodus wordt klaargezet..." "Setting up developer mode...")" \
+    melding "$(t "Ontwikkelaarsmodus wordt klaargezet…" "Setting up developer mode…")" \
         "$(t "Dit kan 5 tot 10 minuten duren." "This can take 5 to 10 minutes.")"
 
     # Lukt een stap niet, dan zeggen we dat eerlijk en blijft de modus uit (geen "AAN" zonder dat het werkt).

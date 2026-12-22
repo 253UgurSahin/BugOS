@@ -45,7 +45,7 @@ fi
 
 BESTAND="${1:-}"
 if [ -z "$BESTAND" ] || [ ! -f "$BESTAND" ]; then
-    fout "$(t "Ik kan dit bestand niet vinden." "I cannot find this file.")"
+    fout "$(t "Bestand niet gevonden." "File not found.")"
     exit 1
 fi
 BESTAND="$(realpath "$BESTAND")"
@@ -80,7 +80,7 @@ case "$BESTAND" in
     DOOS_BEELD=quay.io/toolbx/ubuntu-toolbox:latest
     ;;
 *)
-    fout "$(t "Dit soort bestand ken ik niet." "I don't know this kind of file.")"
+    fout "$(t "Dit soort bestand wordt niet ondersteund." "This file type is not supported.")"
     exit 1
     ;;
 esac
@@ -270,11 +270,11 @@ if [ "$NIEUWE_DOOS" = 1 ]; then
     # Vooraf zeggen dat de eerste keer echt minuten duurt, en hoeveel er gedownload wordt (D-07).
     MB="$(download_mb "$DOOS_BEELD")"
     if [ -n "$MB" ]; then
-        DUUR="$(t "\n\nDe eerste keer haalt BugOS eerst het doosje op (ongeveer $MB MB downloaden) en zet het klaar. Dat duurt al gauw 5 tot 15 minuten. Je kunt intussen gewoon doorwerken; een melding laat zien hoe ver het is." \
-            "\n\nThe first time, BugOS first downloads the box (about $MB MB) and sets it up. That easily takes 5 to 15 minutes. You can keep working meanwhile; a notification shows how far it is.")"
+        DUUR="$(t "\n\nDe eerste keer haalt BugOS het doosje op (ongeveer $MB MB) en zet het klaar. Dat duurt 5 tot 15 minuten; een melding laat zien hoe ver het is." \
+            "\n\nThe first time, BugOS downloads the box (about $MB MB) and sets it up. This takes 5 to 15 minutes; a notification shows the progress.")"
     else
-        DUUR="$(t "\n\nDe eerste keer haalt BugOS eerst het doosje op en zet het klaar. Dat duurt al gauw 5 tot 15 minuten. Je kunt intussen gewoon doorwerken; een melding laat zien hoe ver het is." \
-            "\n\nThe first time, BugOS first downloads the box and sets it up. That easily takes 5 to 15 minutes. You can keep working meanwhile; a notification shows how far it is.")"
+        DUUR="$(t "\n\nDe eerste keer haalt BugOS het doosje op en zet het klaar. Dat duurt 5 tot 15 minuten; een melding laat zien hoe ver het is." \
+            "\n\nThe first time, BugOS downloads the box and sets it up. This takes 5 to 15 minutes; a notification shows the progress.")"
     fi
 else
     DUUR="$(t "\n\nDit duurt een paar minuten." "\n\nThis takes a few minutes.")"
@@ -294,7 +294,7 @@ stap_titel() {
     if [ "$STAPPEN" -gt 1 ]; then
         t "Bezig met installeren (stap $1 van $STAPPEN)" "Installing (step $1 of $STAPPEN)"
     else
-        t "Bezig met installeren..." "Installing..."
+        t "Bezig met installeren…" "Installing…"
     fi
 }
 
@@ -372,10 +372,10 @@ fi
 # De laatste melding vervangt die van de voortgang (zelfde nummer), zodat er geen 'Bezig...' blijft staan.
 if [ "$gelukt" = 1 ]; then
     if [ "$(echo "$uit" | sed -n 's/^bugos-startmenu=//p' | tail -1)" = 0 ]; then
-        voortgang "$(t "Klaar!" "Done!")" "$(t "\"$TOON\" is geïnstalleerd. Het heeft geen plek in het startmenu; je gebruikt het in de Terminal met: distrobox enter $DOOS" \
+        voortgang "$(t "Klaar" "Done")" "$(t "\"$TOON\" is geïnstalleerd. Het heeft geen plek in het startmenu; je gebruikt het in de Terminal met: distrobox enter $DOOS" \
             "\"$TOON\" is installed. It has no place in the start menu; you use it in the Terminal with: distrobox enter $DOOS")"
     else
-        voortgang "$(t "Klaar!" "Done!")" "$(t "\"$TOON\" staat nu in je startmenu. Gaan je updates vanzelf, dan wordt het elke dag bijgewerkt." \
+        voortgang "$(t "Klaar" "Done")" "$(t "\"$TOON\" staat nu in je startmenu. Gaan je updates vanzelf, dan wordt het elke dag bijgewerkt." \
             "\"$TOON\" is now in your start menu. If your updates are automatic, it is updated every day.")"
     fi
 else

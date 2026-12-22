@@ -272,11 +272,11 @@ check("will be soon" not in _switch_text and "Steam is in the start menu" not in
       and "BugOS installs Steam for you through the Store" in _switch_text,
       "the switch no longer promises Steam is in the start menu; it says BugOS installs it through the Store")
 j = jij_with(("flatpak", "run", STEAM), "offline")
-check(visible(j) == ["steam_uitleg"] and "already on this computer" in j.steam_uitleg.text()
+check(visible(j) == ["steam_uitleg"] and "Steam is set up after" in j.steam_uitleg.text()
       and j.steam_straks[:4] == ("flatpak", "run", STEAM, "-silent") and not j.steam_wanted,
-      f"Steam already installed: 'already on this computer', set up silently after 'Let's go' ({visible(j)})")
+      f"Steam already installed: set up silently after 'Let's go', and that is what it says ({visible(j)})")
 j = jij_with((), "online")
-check(visible(j) == ["steam_queue_note"] and "Store installs Steam" in j.steam_queue_note.text()
+check(visible(j) == ["steam_queue_note"] and "Steam is installed after" in j.steam_queue_note.text()
       and "Downloads" in j.steam_queue_note.text() and j.steam_wanted and j.steam_straks == (),
       f"not installed, online: the Store installs Steam after 'Let's go', progress under Downloads ({visible(j)})")
 j = jij_with((), "offline")

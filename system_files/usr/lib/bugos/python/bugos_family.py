@@ -544,7 +544,7 @@ def _texts(language: str, minutes: int, console: bool = False) -> tuple[str, str
             return (t("De schermtijd is op", "Screen time is up"),
                     t("Sla je game op. Consolemodus sluit over 5 minuten.",   # (CONSOLE_GRACE)
                       "Save your game. Console mode closes in 5 minutes.") if console else
-                    t("De computer gaat op slot. Tot morgen!", "The computer locks now. See you tomorrow!"))
+                    t("De computer gaat op slot.", "The computer locks now."))
         game = t("Sla je game op.", "Save your game.") if console else ""
         if minutes == 1:
             return (t("Nog 1 minuut schermtijd", "1 minute of screen time left"),

@@ -413,7 +413,7 @@ def klaarzet_melding(code: int, v: Voortgang) -> tuple[str, str]:
     if code == 126:
         return (t("Er was geen toestemming: het venster werd gesloten of het wachtwoord was niet goed. Probeer het nog "
                   "eens.",
-                  "Permission was not given: the window was closed or the password was not right. Please try again."),
+                  "Permission was not given: the window was closed or the password was not right. Try again."),
                 "let_op")
     if code == 127:
         # pkexec zelf kon niet: geen toestemmingsvenster (agent), of het hulpje ontbreekt. Zeg wat hij zei.
@@ -433,14 +433,14 @@ def klaarzet_melding(code: int, v: Voortgang) -> tuple[str, str]:
     if "no space left" in fout or "not enough space" in fout:
         return disk_full_text(), "fout"
     if "hash doesn't match" in fout:
-        return (t("De download was beschadigd. Probeer het nog eens.", "The download was damaged. Please try again."),
+        return (t("De download was beschadigd. Probeer het nog eens.", "The download was damaged. Try again."),
                 "fout")
     if "you must provide" in fout:
         # Zonder downloadadressen: dat kan alleen met een oud hulpje. Een nieuwere BugOS lost het op.
         return (t("Android klaarzetten lukte niet. Werk BugOS bij in Instellingen en probeer het daarna nog eens.",
                   "Setting up Android did not work. Update BugOS in Settings, then try again."), "fout")
     return (t("Klaarzetten lukte niet. Heb je internet? Probeer het nog eens.",
-              "Setting up did not work. Are you online? Please try again."), "fout")
+              "Setting up did not work. Are you online? Try again."), "fout")
 
 
 # ============================================================================================ de apps zelf ===

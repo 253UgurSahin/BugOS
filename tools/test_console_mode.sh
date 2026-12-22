@@ -333,7 +333,7 @@ install_flatpak_steam
 klopt '[ "$(status_json | jq -c "[.available, .reason, .steam, .session_active, .autostart, .last_failure, .switching, .beta]")" = "[true,\"\",\"flatpak\",false,false,null,false,true]" ]' \
     "status: Steam Flatpak, SDDM: available ($(status_json))"
 echo plasma >"$TMP/screen"
-klopt '[ "$(status_json | jq -r .reason)" = login-screen ] && [ "$(bash "$CONSOLE" switch console)" = "Not available with this login screen." ]' \
+klopt '[ "$(status_json | jq -r .reason)" = login-screen ] && [ "$(bash "$CONSOLE" switch console)" = "Not available with this sign-in screen." ]' \
     "status: Plasma Login: reason login-screen; switch console says so (code 3)"
 echo sddm >"$TMP/screen"
 mkdir -p "$TMP/sys/class/drm/card1/device" "$TMP/sys/class/drm/card1-DP-1"
