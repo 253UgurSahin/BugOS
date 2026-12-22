@@ -624,6 +624,15 @@ def log(tekst: str) -> None:
         pass
 
 
+def wine_runs() -> bool:
+    """Does Wine run in BugOS's Windows folder, if only its own parts? Then its registry files can be behind."""
+    try:
+        return subprocess.run(["wineserver", "-k0"], env=omgeving(), stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=5).returncode == 0   # (signal 0 only looks)
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def programmas_snel() -> dict[str, str]:
     """{key: name} of 'Programs and Features' from the registry files, without starting Wine (a second at most). Wine
     writes those files now and then, so right after an install a program can be missing: for a first look only."""
@@ -711,9 +720,10 @@ def menus_bijwerken() -> None:
 def windows_map_weg() -> bool:
     """Delete the Windows folder (the C: drive) when no program is left in it, after an uninstall where you asked for
     that. Only BugOS's own folder, never a link. Its starters and file types go with it. True when it is gone."""
+    from bugos_wine_install import user_programs
     p = prefix()
-    standaard = Path.home() / ".local" / "share" / "bugos"
-    if p.is_symlink() or not p.is_dir() or standaard not in p.resolve().parents or _wine_processen():
+    standaard = (Path.home() / ".local" / "share" / "bugos").resolve()   # (/home is a link to /var/home here)
+    if p.is_symlink() or not p.is_dir() or standaard not in p.resolve().parents or user_programs(str(p)):
         return False
     if shutil.which("wineserver"):   # Wine writes its registry files when it stops: then they are complete
         subprocess.run(["wineserver", "-k"], env=omgeving(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

@@ -2,7 +2,8 @@
 """Test of the one calm install window (bugos_install_window.py) and of 'bugos-windows uninstall', offscreen:
   - driven over stdin like bugos-exe does: confirm, the stages, done with Open, error; quit and end of input close it;
   - the uninstall window: one question, then the uninstaller without questions (a fake Wine removes the program from
-    the registry files), its starters gone, Done; Cancel changes nothing (exit 2).
+    the registry files), its starters gone, Done; Cancel changes nothing (exit 2);
+  - for the last program it offers to remove the Windows folder too, and that happens, or it says why not.
 
 Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_install_window.py
 """
@@ -105,15 +106,24 @@ log = TMP / "wine.log"
 echo "$*" >>"{log}"
 if [ "$1" = uninstaller ] && [ "$2" = --list ]; then
     grep -q BugTool_is1 "$WINEPREFIX/system.reg" && echo "BugTool_is1|||Bug Tool"
+    [ ! -e "{TMP}/not-on-disk" ] || echo "Second|||Second"
     exit 0
 fi
 case "$*" in *unins000.exe*/VERYSILENT*) : >"$WINEPREFIX/system.reg"; rm -f "{prog / 'Bug Tool.lnk'}" ;; esac
 exit 0
 ''')
 (bin_ / "wine").chmod(0o755)
-for tool in ("wineserver", "logger", "update-desktop-database", "update-mime-database"):
+for tool in ("logger", "update-desktop-database", "update-mime-database"):
     (bin_ / tool).write_text("#!/usr/bin/bash\nexit 0\n")
     (bin_ / tool).chmod(0o755)
+# Its server runs as long as there is a file 'wine-runs'. When it stops, it writes what was installed last (the file
+# 'not-on-disk') to the registry file.
+(bin_ / "wineserver").write_text(f'''#!/usr/bin/bash
+[ "$1" != -k0 ] || {{ [ -e "{TMP}/wine-runs" ]; exit; }}
+[ ! -e "{TMP}/not-on-disk" ] || cat "{TMP}/not-on-disk" >>"$WINEPREFIX/system.reg"
+rm -f "{TMP}/wine-runs" "{TMP}/not-on-disk"
+''')
+(bin_ / "wineserver").chmod(0o755)
 UNINSTALL = r'''
 import runpy, sys
 from PySide6.QtCore import QTimer
@@ -123,9 +133,13 @@ choice = sys.argv.pop(1)
 def click():
     w = iw.InstallWindow._last
     if w.mode == "confirm":
+        offered = not w.check.isHidden()
+        print("ASK", w.check.text() if offered else "-", flush=True)
+        if offered and choice == "folder":
+            w.check.setChecked(True)
         (w.cancel if choice == "cancel" else w.primary).click()
     elif w.mode in ("done", "error"):
-        print("END", w.mode, w.heading.text(), flush=True)
+        print("END", w.mode, w.heading.text(), w.detail.text(), flush=True)
         w.primary.click()
 
 orig = iw.InstallWindow.__init__
@@ -166,6 +180,50 @@ check("C:\\Program Files\\Bug Tool\\unins000.exe /VERYSILENT /SUPPRESSMSGBOXES /
       and "uninstaller --remove" not in log.read_text(),
       "uninstall: the Inno uninstaller ran without questions; Wine's uninstaller window was not needed")
 check(not starter.exists() and not starter.parent.exists(), "uninstall: its start menu starter and folder are gone")
+
+# B253: 'Also remove the Windows folder' with the last program. The home folder is a link here, like /home on BugOS.
+(TMP / "link").symlink_to(TMP / "home")
+uenv |= {"HOME": str(TMP / "link"), "WINEPREFIX": str(TMP / "link" / prefix.relative_to(TMP / "home"))}
+OFFER = "ASK Also remove the Windows folder (C: drive)"
+second = "\n[Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\Second] 1\n\"DisplayName\"=\"Second\"\n"
+
+
+def last_one(choice: str, just_installed: bool = False, opened: str = "") -> tuple[str, bool]:
+    """Uninstall Bug Tool: what the window shows, and whether the Windows folder is still there. opened: the Windows
+    folder of a Windows program that is open meanwhile."""
+    prog.mkdir(parents=True, exist_ok=True)
+    (prog / "unins000.exe").write_bytes(b"MZ Inno Setup Setup Data")
+    (prog / "Bug Tool.lnk").write_bytes(b"")
+    starter.parent.mkdir(parents=True, exist_ok=True)
+    if just_installed:
+        (TMP / "not-on-disk").write_text(second, encoding="utf-8")
+        (TMP / "wine-runs").touch()
+    other = subprocess.Popen(["bash", "-c", r"exec -a 'C:\Other\other.exe' sleep 60"], stderr=subprocess.DEVNULL,
+                             env=uenv | {"WINEPREFIX": opened}) if opened else None
+    try:
+        return uninstall(choice).stdout.strip(), prefix.exists()
+    finally:
+        if other is not None:
+            other.kill()
+            other.wait()
+
+
+said, there = last_one("cancel")
+check(said == OFFER and log.read_text() == "",
+      f"B253: the last program: it offers to remove the Windows folder too, and starts no Wine for that ({said!r})")
+said, there = last_one("folder", just_installed=True)
+check(said == "ASK -\nEND done Bug Tool has been uninstalled" and there,
+      f"B253: another program that was just installed (only the running Wine knows it): no such offer ({said!r})")
+said, there = last_one("folder", opened=uenv["WINEPREFIX"])
+check(said == f"{OFFER}\nEND done Bug Tool has been uninstalled The Windows folder was not removed because a Windows "
+      "program is still using it." and there,
+      f"B253: a Windows program is open: the folder stays, and it says so ({said!r})")
+said, there = last_one("folder")
+check(said == f"{OFFER}\nEND done Bug Tool has been uninstalled" and not there,
+      f"B253: nothing else there: the Windows folder is gone ({said!r}, still there: {there})")
+said, there = last_one("folder", opened=str(TMP / "steam" / "compatdata" / "620" / "pfx"))
+check(said == f"{OFFER}\nEND done Bug Tool has been uninstalled" and not there,
+      f"B253: a game with a Windows folder of its own is open: does not count ({said!r}, still there: {there})")
 
 import shutil  # noqa: E402
 shutil.rmtree(TMP, ignore_errors=True)

@@ -85,6 +85,8 @@ def uninstall(args: list[str]) -> int:
     bekend = w.programmas_snel()
     naam = bekend.get(sleutel) or (wi.records().get(sleutel) or {}).get("name") or sleutel
     laatste = not (set(bekend) - {sleutel})
+    if laatste and w.wine_runs():   # a program that you just installed is not in the registry files yet
+        laatste = all(p["sleutel"] == sleutel for p in w.programmas())
 
     def werk(melden, map_weg: bool) -> bool:
         gelukt = w.verwijder_stil(sleutel, eigen_venster=lambda: melden(
@@ -94,8 +96,10 @@ def uninstall(args: list[str]) -> int:
         rust = wi.settle(str(w.prefix()))
         if gelukt:
             w.na_verwijderen(sleutel, associaties=rust != "busy")
-            if map_weg and rust != "busy" and not w.windows_map_weg():
+            if map_weg and (rust == "busy" or not w.windows_map_weg()):
                 w.log("uninstall: the Windows folder was kept (a program or Wine is still there)")
+                melden("kept", t("De Windows-map is niet verwijderd: een Windows-programma gebruikt die nog.",
+                                 "The Windows folder was not removed because a Windows program is still using it."))
         else:
             w.log(f"uninstall: {sleutel} ({naam}) is still installed after its uninstaller")
         return gelukt
@@ -110,7 +114,7 @@ def uninstall(args: list[str]) -> int:
     app = QApplication.instance() or maak_app("bugos-windows", "bugos-windows", sys.argv[:1])
     venster_ = InstallWindow(t("Programma verwijderen", "Uninstall a program"))
     berichten: queue.Queue = queue.Queue()
-    uitkomst = {"code": 2}
+    uitkomst = {"code": 2, "kept": ""}
 
     def lees() -> None:
         while not berichten.empty():
@@ -120,11 +124,13 @@ def uninstall(args: list[str]) -> int:
             elif soort == "stage":
                 venster_.set_note("")
                 venster_.stage(3, waarde)
+            elif soort == "kept":
+                uitkomst["kept"] = waarde
             elif soort == "klaar":
                 klok.stop()
                 if waarde:
                     uitkomst["code"] = 0
-                    venster_.finish(t(f"{naam} is verwijderd", f"{naam} has been uninstalled"))
+                    venster_.finish(t(f"{naam} is verwijderd", f"{naam} has been uninstalled"), uitkomst["kept"])
                 else:
                     uitkomst["code"] = 1
                     venster_.fail(t(f"{naam} is niet verwijderd", f"{naam} was not uninstalled"),

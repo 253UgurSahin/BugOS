@@ -50,12 +50,13 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
 - **Uninstalling, like Windows** (2026-12-17): **Uninstall** in Start (right-click a Windows program), in the Store's
   *My apps* and in Settings > Apps all open the same window, `bugos-windows uninstall <key>` (from Start:
   `--starter <file.desktop>`). One question (with "Also remove the Windows folder (C: drive)" when it is the last
-  program), then the program's own uninstaller **without questions** when its type allows it: `QuietUninstallString`,
+  program; a running Wine is asked for that, because its registry files do not have a program that you just installed),
+  then the program's own uninstaller **without questions** when its type allows it: `QuietUninstallString`,
   `msiexec /x /qn`, Inno Setup (`_is1`) with `/VERYSILENT`, NSIS with `/S`; otherwise, or when that leaves the program
   in place, its own uninstaller window. Afterwards its starters (start menu and desktop), Wine's file associations
   whose ProgID is gone (`wine-extension-*.desktop`, `x-wine-extension-*.xml`) and the record go, the menus are updated
-  and Wine is stopped. Exit code 0 removed, 1 still there, 2 cancelled. Tested in `tools/test_wine_install.py` and
-  `tools/test_install_window.py`.
+  and Wine is stopped. A Windows folder that a program still uses stays, and the window says so. Exit code 0 removed,
+  1 still there, 2 cancelled. Tested in `tools/test_wine_install.py` and `tools/test_install_window.py`.
 - **After an installer** without the install window (no screen): BugOS looks for the starters Wine
   just wrote in the start menu and on the desktop, says the program is installed and asks to open it. Windows programs
   often run side by side, so a run only counts the starters it made itself: not the ones another run already reported,
