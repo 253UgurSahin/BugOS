@@ -7,6 +7,8 @@ In plain words:
     real file only changes when you press Save.
   - Every write goes to a file next to it first and then replaces the old one in one go, so a crash or a power cut
     leaves either the old or the new version, never half of one.
+  - A text that no tab in the list names (the list is damaged, or the power went between the two) comes back as an
+    "Untitled" tab.
 
 The layout on disk:
   session.json      the windows, their tabs in order, the active tab, where the cursor was, ...
@@ -19,6 +21,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import tempfile
 from pathlib import Path
 
@@ -84,9 +87,13 @@ def write_buffer(folder: Path, tab_id: str, text: str) -> None:
 
 def read_buffer(folder: Path, tab_id: str) -> str | None:
     try:
-        return buffer_path(folder, tab_id).read_bytes().decode("utf-8", "surrogatepass")
+        data = buffer_path(folder, tab_id).read_bytes()
     except (OSError, ValueError):
         return None
+    try:
+        return data.decode("utf-8", "surrogatepass")
+    except UnicodeDecodeError:
+        return data.decode("utf-8", "replace")      # damaged on the disk: what is left of it still comes back
 
 
 def _int(value: object, default: int = 0) -> int:
@@ -136,16 +143,47 @@ def clean_window(raw: object) -> dict | None:
             "maximized": raw.get("maximized") is True}
 
 
-def read_session(folder: Path | None = None) -> list[dict]:
-    """The windows of the last session (each with its tabs); [] when there is none or it cannot be read."""
-    folder = folder or session_dir()
+def _read_list(folder: Path) -> list[dict]:
     try:
-        data = json.loads((folder / SESSION_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        windows = json.loads((folder / SESSION_FILE).read_text(encoding="utf-8"))["windows"]
+    except FileNotFoundError:
         return []
-    if not isinstance(data, dict) or not isinstance(data.get("windows"), list):
+    except (OSError, ValueError, TypeError, KeyError, RecursionError) as e:
+        print(f"bugos-teksteditor: {SESSION_FILE} could not be read: {type(e).__name__}: {e}", file=sys.stderr)
         return []
-    return [w for w in (clean_window(x) for x in data["windows"]) if w is not None]
+    return [w for w in map(clean_window, windows if isinstance(windows, list) else []) if w is not None]
+
+
+def read_session(folder: Path | None = None) -> list[dict]:
+    """The windows of the last session (each with its tabs); [] when there is nothing to bring back. Texts that no tab
+    names come after the tabs of the first window: write_session would remove them."""
+    folder = folder or session_dir()
+    windows = _read_list(folder)
+    tabs = [tab for w in windows for tab in w["tabs"]]
+    loose = [clean_tab({"id": tab_id, "buffer": True, "modified": True})
+             for tab_id in _loose_texts(folder, {tab["id"] for tab in tabs}, {tab["id"] for tab in tabs if tab["buffer"]})]
+    if loose and not windows:
+        return [clean_window({"tabs": loose, "active": len(loose) - 1})]
+    if loose:
+        windows[0]["tabs"] += loose
+    return windows
+
+
+def _loose_texts(folder: Path, known: set[str], used: set[str]) -> list[str]:
+    """The ids of the texts that no tab names, the oldest first. One with the id of a tab without changes gets its own."""
+    found = []
+    for path in folder.glob("*.txt"):
+        tab_id = path.stem
+        try:
+            if not valid_id(tab_id) or tab_id in used or not (info := path.stat()).st_size:
+                continue
+            if tab_id in known:
+                tab_id = new_tab_id()
+                path.rename(buffer_path(folder, tab_id))
+        except OSError:
+            continue
+        found.append((info.st_mtime_ns, tab_id))
+    return [tab_id for _time, tab_id in sorted(found)]
 
 
 def write_session(folder: Path | None, windows: list[dict]) -> None:
@@ -175,10 +213,10 @@ def remove_unused(folder: Path, used: set[str]) -> None:
 
 
 def clear_session(folder: Path | None = None) -> None:
-    """Forget the session (the setting 'Start a new session')."""
+    """Forget the session (the setting 'Start a new session'). The texts first: one without a list comes back."""
     folder = folder or session_dir()
+    remove_unused(folder, set())
     try:
         os.unlink(folder / SESSION_FILE)
     except OSError:
         pass
-    remove_unused(folder, set())

@@ -2099,6 +2099,71 @@ klopt(ts.read_session(ed.keeper().folder) == [{"tabs": [{"id": "abcdef0123456789
 klopt(ts.read_session(ed.keeper().folder) == [] and ed.open_windows([])[0].tabs.count() == 1,
       "an unreadable session: just one empty tab")
 
+# B469: the texts have files of their own. When the list of tabs is damaged or gone, they come back as untitled tabs.
+_folder, _list = ed.keeper().folder, ed.keeper().folder / "session.json"
+
+
+def _on_disk() -> list[str]:
+    return sorted(p.read_text() for p in _folder.glob("*.txt"))
+
+
+for _what in ("damaged", "gone"):
+    ed._KEEPER = None
+    l1 = ed.Teksteditor([])
+    l1.show()
+    l1.blad().insertPlainText("Drie uur notities")
+    l1.nieuw().insertPlainText("Nog een notitie")
+    l1.close()
+    klopt(_on_disk() == ["Drie uur notities", "Nog een notitie"], f"(two texts are kept: {_on_disk()})")
+    if _what == "gone":
+        _list.unlink()
+    else:
+        _list.write_bytes(b"\0" * 300)
+    ed._KEEPER = None
+    l1 = ed.open_windows([])[0]
+    l1.show()
+    klopt(sorted(x.tekst() for x in l1.bladen()) == ["Drie uur notities", "Nog een notitie"]
+          and all(x.pad is None and x.document().isModified() for x in l1.bladen()),
+          f"the list of tabs is {_what}: the texts are back ({[x.tekst() for x in l1.bladen()]})")
+    l1.nieuw().insertPlainText("x")
+    ed.keeper().save_now()
+    klopt(_on_disk() == ["Drie uur notities", "Nog een notitie", "x"], f"and typing on does not remove them ({_on_disk()})")
+    l1.close()
+# One text more than the list names (a power cut between the two), also for a tab that the list has without changes.
+(docs / "lijst.txt").write_text("op de schijf\n")
+_tabs = [{"id": "aaaaaaaa11111111", "path": str(docs / "lijst.txt")}, {"id": "bbbbbbbb22222222", "buffer": True, "modified": True}]
+_list.write_text(json.dumps({"version": 1, "windows": [{"tabs": _tabs, "active": 1}]}))
+for _p in _folder.glob("*.txt"):
+    _p.unlink()
+for _id, _text in (("aaaaaaaa11111111", "nog niet bewaard"), ("bbbbbbbb22222222", "een"), ("cccccccc33333333", "twee"), ("dddddddd44444444", ""),
+                   ("geen id", "van iets anders")):
+    ts.write_atomic(_folder / f"{_id}.txt", _text.encode())
+ed._KEEPER = None
+l1 = ed.open_windows([])[0]
+l1.show()
+klopt([x.tekst() for x in l1.bladen()][:2] == ["op de schijf\n", "een"] and l1.blad() is l1.bladen()[1]
+      and sorted(x.tekst() for x in l1.bladen()[2:]) == ["nog niet bewaard", "twee"]
+      and len({x.session_id for x in l1.bladen()}) == 4,
+      f"texts that the list does not name come after its own tabs ({[(x.naam(), x.tekst()) for x in l1.bladen()]})")
+ed.keeper().save_now()
+klopt(_on_disk() == ["een", "nog niet bewaard", "twee", "van iets anders"], f"and stay on the disk ({_on_disk()})")
+ts.write_atomic(_folder / "ffffffff66666666.txt", b"half \xff\xc3 beschadigd")
+klopt(ts.read_buffer(_folder, "ffffffff66666666") == "half \ufffd\ufffd beschadigd" and ts.read_buffer(_folder, "ffffffff77777777") is None,
+      f"a text that is damaged itself: what is left of it comes back ({ts.read_buffer(_folder, 'ffffffff66666666')!r})")
+_list.write_text("[" * 200_000)
+klopt([len(x["tabs"]) for x in ts.read_session(_folder)] == [4], "a list that cannot be read, whatever is in it, never stops the Text editor")
+for _b in l1.bladen():
+    _b.document().setModified(False)
+    _b.clear() if _b.pad is None else None
+l1.close()
+(_folder / "geen id.txt").unlink()
+_gone, _real_unlink = [], os.unlink
+ts.write_buffer(_folder, "eeeeeeee55555555", "weg ermee")
+os.unlink = lambda p, *a, **k: (_gone.append(Path(p).suffix), _real_unlink(p, *a, **k))[1]
+ts.clear_session(_folder)
+os.unlink = _real_unlink
+klopt(_gone == [".txt", ".json"], f"forgetting the session: the texts first, so that a power cut does not bring them back ({_gone})")
+
 # Many tabs in a narrow window: the bar scrolls before it cuts a short name, with flat chevrons (no Fusion boxes with
 # grey borders, no torn-tab zig-zag).
 veel = ed.Teksteditor([])
