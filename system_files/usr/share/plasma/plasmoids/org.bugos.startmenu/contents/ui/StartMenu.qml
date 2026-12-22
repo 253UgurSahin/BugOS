@@ -120,16 +120,22 @@ Rectangle {
         return new Date().toLocaleDateString(Qt.locale(nederlands ? "nl_NL" : Qt.locale().name), "dddd d MMMM")
     }
     // Zoeken vindt apps én de pagina's van Instellingen (soort "instelling").
-    // Beste eerst (Enter opent de eerste): de naam begint ermee, dan een woord in de naam, dan ergens in de naam,
-    // dan alleen in de zoekwoorden. Bij gelijke stand eerst BugOS zelf en de pagina's van Instellingen (U098).
+    // Best first (Enter opens the first): the name starts with it, then the words of the name do, then it is somewhere in the
+    // name, then only in the search words. At an equal place the apps come first: the one with exactly this name, then those
+    // of BugOS itself (U098), then the pages of Settings, and the single settings last. One word at the start of a single
+    // setting counts as any word in it, or "Store the replay in" comes before BugOS Store (B235).
     function score(a, woorden) {
         const naam = zoeksleutel(a.naam).replace(/-/g, "")   // "Wi-Fi" telt als "wifi"
-        const eerste = woorden[0].replace(/-/g, "")
-        let s = naam.indexOf(zoekTekst.replace(/-/g, "")) === 0 ? 0
-            : naam.split(/[\s\-()]+/).some(d => d.indexOf(eerste) === 0) ? 1
-            : naam.indexOf(eerste) >= 0 ? 2 : 3
-        const eigen = a.soort === "instelling" || String(a.id || "").indexOf("bugos-") === 0
-        return s * 2 + (eigen ? 0 : 1)
+        const typed = zoekTekst.replace(/-/g, ""), words = woorden.map(w => w.replace(/-/g, ""))
+        const parts = naam.split(/[\s()]+/)
+        const place = naam.indexOf(typed) === 0 ? 0
+            : words.every(w => parts.some(d => d.indexOf(w) === 0)) ? 1
+            : naam.indexOf(words[0]) >= 0 ? 2 : 3
+        if (a.soort !== "instelling")
+            return place * 7 + (naam === typed ? 0 : 2) + (String(a.id || "").indexOf("bugos-") === 0 ? 0 : 1)
+        if (String(a.pad || "").indexOf("#") < 0)
+            return place * 7 + 4
+        return (place === 0 && words.length === 1 ? 1 : place) * 7 + (place === 0 ? 5 : 6)
     }
     function gevonden() {
         if (zoekTekst === "") return []

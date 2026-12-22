@@ -148,6 +148,45 @@ for _w in ("größe", "Straße", "οδηγός", "İstanbul", "がぞう", "Caf�
 klopt(not _anders, f"U280: het startmenu en bugos-start-data maken dezelfde zoeksleutel (ß, ς, kana) ({_anders})")
 klopt(_uit == {"settings": "bugos-settings.desktop", "files": "bugos-files.desktop", "explorer": "bugos-files.desktop",
                "wifi": "instelling:wifi"}, f"U098: Enter opent de beste treffer ({_uit})")
+# B235: an app whose name starts with what you typed comes before any setting ("Chat" before "Chat mix"), and a setting only
+# wins when its own name fits better. With the real apps of BugOS, the real pages and the real index of every setting.
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+
+_loader = importlib.machinery.SourceFileLoader("start_data_for_search", str(ROOT / "system_files/usr/bin/bugos-start-data"))
+sys.dont_write_bytecode = True
+_sd = importlib.util.module_from_spec(importlib.util.spec_from_loader(_loader.name, _loader))
+_loader.exec_module(_sd)
+_sd.try_exec_ok = lambda program: True   # as with Steam installed: Steam Big Picture and Console mode are in Start too
+_before = _sm.property("gegevens")
+_wrong, _own, _searched = {}, 0, 0
+for _lang, _words in (("en", {"chat": "chat.desktop", "firefox": "firefox.desktop", "photos": "bugos-fotos.desktop",
+                              "music": "bugos-muziek.desktop", "store": "bugos-store.desktop", "camera": "camera.desktop",
+                              "steam": "steam.desktop", "chat mix": "instelling:headset#chat-mix", "wifi": "instelling:wifi",
+                              "replay": "instelling:captures#store-the-replay-in", "big m": "instelling:zien#big-mouse-pointer",
+                              "mod m": "instelling:privacydetails#mod-managers"}),
+                      ("nl", {"chat": "chat.desktop", "firefox": "firefox.desktop", "foto's": "bugos-fotos.desktop",
+                              "muziek": "bugos-muziek.desktop", "winkel": "bugos-store.desktop", "camera": "camera.desktop",
+                              "steam": "steam.desktop", "chatmix": "instelling:headset#chat-mix", "wifi": "instelling:wifi",
+                              "grote m": "instelling:zien#big-mouse-pointer"})):
+    _sd.TAAL = _lang
+    _bugos = [a for f in sorted((ROOT / "system_files/usr/share/applications").glob("*.desktop")) if (a := _sd.lees_desktop(f))]
+    _installed = [_app(i, n, z) for i, n, z in (("chat.desktop", "Chat", "messages"), ("firefox.desktop", "Firefox", "web browser"),
+                                                ("camera.desktop", "Camera", "photo video"), ("steam.desktop", "Steam", "games"))]
+    _sm.setProperty("gegevens", {"apps": sorted(_bugos + _installed, key=lambda a: a["naam"].lower())
+                                 + _sd.instellingen_apps() + _sd.instellingen_los(), "favorieten": [], "recent": [], "gebruiker": {"naam": ""}})
+    _own += len(_bugos)
+    # And the whole name of each app opens that app.
+    for _w, _wanted in {**_words, **{a["naam"].lower(): a["id"] for a in _bugos}}.items():
+        _open.clear()
+        _veld.setProperty("text", _w)
+        _sm.openEerste()
+        _searched += 1
+        if [p.rsplit("/", 1)[-1] for p in _open] != [_wanted.rsplit("/", 1)[-1]]:
+            _wrong[f"{_lang}: {_w}"] = _open[0] if _open else None
+_sm.setProperty("gegevens", _before)
+klopt(_own > 40 and not _wrong, f"B235: Enter opens the app you type, also when a setting starts with the same word "
+                                f"({_searched} words in English and Dutch; wrong: {_wrong})")
 # U205: typen zoekt ook als de focus niet in het zoekveld staat; U204: na 'Alle apps' staat de focus op de lijst.
 _sv.show()
 _sm.findChild(QObject, "zoekveld").setProperty("text", "")
