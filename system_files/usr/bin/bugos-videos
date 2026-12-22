@@ -510,7 +510,7 @@ class Doek(QWidget):
         self.setObjectName("doek")
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
         self.setMouseTracking(True)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)    # Tab goes along the buttons, not to the film (it shows no focus)
         self.setAccessibleName(t("Video", "Video"))
         self.sink = QVideoSink(self)
         self.sink.videoFrameChanged.connect(self._nieuw_beeld)
@@ -1242,13 +1242,20 @@ class Videos(QWidget):
             QPushButton#beeldknop:hover, QWidget#doek QPushButton#rond_klein:hover {{
                 background: rgba(255,255,255,0.16); }}
             QPushButton#beeldknop:pressed {{ background: rgba(255,255,255,0.26); }}
-            QPushButton#beeldknop[ring="true"] {{ border: 2px solid rgba(255,255,255,0.8); }}
             QPushButton#beeldknop:disabled {{ background: transparent; }}
             QPushButton#pil, QPushButton#pil_hoofd {{ background: rgba(255,255,255,0.16); color: white; border: none;
                 border-radius: 16px; min-height: {bugos_ui.px(32) - 12}px; padding: 6px 16px; font-weight: 600; }}
             QPushButton#pil:hover {{ background: rgba(255,255,255,0.26); }}
             QPushButton#pil_hoofd {{ background: {K['accent']}; color: {K['accent_tekst']}; }}
             QPushButton#pil_hoofd:hover {{ background: {K['knop_hoofd_hover']}; }}
+            /* The keyboard is on this button. The padding makes room for the ring, so the button stays as large as it is. */
+            QPushButton#beeldknop[ring="true"], QWidget#doek QPushButton#rond_klein[ring="true"],
+            QPushButton#spoelknop[ring="true"], QPushButton#cc[ring="true"], QPushButton#snelknop[ring="true"],
+            QPushButton#pil[ring="true"], QPushButton#pil_hoofd[ring="true"] {{ border: 2px solid rgba(255,255,255,0.8); }}
+            QPushButton#spoelknop[ring="true"] {{ padding: 0 2px; }}
+            QPushButton#cc[ring="true"], QPushButton#snelknop[ring="true"] {{ min-height: 26px; padding: 0 7px; }}
+            QPushButton#pil[ring="true"], QPushButton#pil_hoofd[ring="true"] {{ padding: 4px 14px; }}
+            QPushButton#pil_hoofd[ring="true"] {{ border-color: {K['accent_tekst']}; }}
             QPushButton#grootspeel {{ background: rgba(0,0,0,0.5); border: 2px solid rgba(255,255,255,0.85);
                 border-radius: {straal}px; padding-left: 5px; }}
             QPushButton#grootspeel:hover {{ background: rgba(0,0,0,0.65); border-color: white; }}
@@ -2162,16 +2169,20 @@ class Videos(QWidget):
                 return
         if QApplication.activePopupWidget() is not None:
             return
+        self.doek.setFocus()     # (not on a button that you do not see: space is for the film again)
         self.s_boven.hide()
         self.s_onder.hide()
         self.doek.zet_omhoog(0)
         self.doek.setCursor(Qt.CursorShape.BlankCursor)
 
     def eventFilter(self, obj, e) -> bool:  # noqa: N802
-        """Muis bewogen ergens in dit venster: de knoppen laten zien (en na een poosje weer weg)."""
+        """The mouse moved over this window, or Tab goes along the buttons: show them (and hide them again after a while)."""
         if e.type() == QEvent.Type.MouseMove and self.speelt_pagina() and self.isActiveWindow():
             if not self.s_onder.isVisible() or self._verberg_klok.isActive():
                 self._toon_balken()
+        elif e.type() == QEvent.Type.KeyPress and self.speelt_pagina() and self.isActiveWindow() \
+                and (e.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab) or self.s_onder.isVisible() and not self.doek.hasFocus()):
+            self._toon_balken()
         elif e.type() == QEvent.Type.Leave and obj is self.doek and self._speelt():
             self._verberg_klok.start(600)
         return False

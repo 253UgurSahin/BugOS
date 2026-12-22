@@ -13,6 +13,7 @@ password field. Then every interactive widget that can be seen is checked:
 - the main window has a visible keyboard focus style: bugos_ui's focus ring is installed (focus_ring_aan), and every
   place you reach with Tab really looks different with the keyboard on it, in light, in dark and in a contrast theme
   (B400: a chosen card, a switch that is on, the sidebar and more looked the same). A page is no such place.
+  Videos is looked at with a film open too, and every place in its player must have been looked at (B643).
 
 And, statically, the QML of the BugOS shell and its menus: an item that is clicked through a MouseArea (a button
 made by hand) says what it is (Accessible.name and Accessible.role on the MouseArea or the item around it), so the
@@ -173,15 +174,15 @@ def clear_change(one, other) -> int:
     return count
 
 
-def blind_stops(top) -> tuple[list[tuple[str, str]], int]:
-    """(what you reach with Tab and hardly changes with the keyboard on it: the kind and the name, how many were looked at).
+def blind_stops(top) -> tuple[list[tuple[str, str]], list]:
+    """(what you reach with Tab and hardly changes with the keyboard on it: the kind and the name, what was looked at).
     A button, a switch or a card needs a ring of 2 px all around, and stays as large as it was; in a list, a tree, a row of
     tabs or a slider one part shows it. A text field shows it with its cursor; an empty list has nothing to show."""
     import shiboken6
     from PySide6.QtCore import QPoint, QRect, Qt
     from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QApplication, QLineEdit,
                                    QPlainTextEdit, QScrollArea, QTabBar, QTextEdit, QWidget)
-    blind, count = [], 0
+    blind, looked = [], []
     top.activateWindow()
     QApplication.processEvents()
     for w in top.findChildren(QWidget):
@@ -204,7 +205,7 @@ def blind_stops(top) -> tuple[list[tuple[str, str]], int]:
         QApplication.processEvents()
         if QApplication.focusWidget() is not w:
             continue
-        count += 1
+        looked.append(w)
         spot = QRect(w.mapTo(top, QPoint(0, 0)), w.size()).adjusted(-8, -8, 8, 8) & top.rect()
         with_focus, size = top.grab(spot).toImage(), w.size()
         w.clearFocus()
@@ -217,12 +218,12 @@ def blind_stops(top) -> tuple[list[tuple[str, str]], int]:
             blind.append((what + " changes size", name))
         elif change < (60 if whole else 1.3 * 2 * (w.width() + w.height())):
             blind.append((what, name))
-    return blind, count
+    return blind, looked
 
 
 def kind(naam: str, programma: str, args: list[str]) -> None:
     """Start one program offscreen, look at its windows (for Settings: every page) and print the gaps as JSON."""
-    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtCore import QEventLoop, Qt, QTimer
     from PySide6.QtWidgets import QApplication, QDialog, QWidget
 
     sys.path.insert(0, str(PY))
@@ -251,9 +252,12 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
                 uit["rol"] += [f"{waar}{x}" for x in rol]
                 uit["geteld"] += geteld
 
+            looked: set = set()
+
             def look(where: str) -> None:
-                blind, count = blind_stops(w)
-                uit["stops"] += count
+                blind, now = blind_stops(w)
+                looked.update(now)
+                uit["stops"] += len(now)
                 for what, name in blind:
                     uit["blind"].setdefault(what, []).append(f"{name!r} in {where}")
 
@@ -269,6 +273,23 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
                 w.wachtrij.speel(songs, 0)
                 pages = {page: lambda page=page: w.toon(page) for page in w.nav}
                 pages["an album"] = lambda: w.open_album(0)
+            if naam == "videos":    # B643: its player, with all its buttons (this film is empty, so there is a message too)
+                def player() -> None:
+                    w.queue = list(w.videos)
+                    w.open_video(w.queue[0])
+                    for _ in range(250):
+                        if w.foutvlak.isVisible():
+                            break
+                        wacht(20)
+                    w.k_hierna.setText("Next: Film 2")
+                    w.k_hierna.show()
+                    w.k_begin.show()
+                    if not w.paneel.isVisible():
+                        w.toggle_panel()
+                    w.doek.schik()
+                    w._toon_balken(blijf=True)
+
+                pages = {"the player": player, "the overview": w.terug}
             for page, go in pages.items():
                 go()
                 wacht(150)
@@ -308,6 +329,9 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
                     ga_naar(cls.sleutel)
                     wacht(30)
                     look(f"{cls.sleutel}, {theme}")
+            if naam == "videos":    # (a control that was never on the screen here can be blind too: show it in player())
+                uit["missed"] = [beschrijf(x) for x in w.p_speler.findChildren(QWidget)
+                                 if x.focusPolicy() & Qt.FocusPolicy.TabFocus and x not in looked]
         uit["zonder"] = sorted(set(uit["zonder"]))
         uit["rol"] = sorted(set(uit["rol"]))
         print("UITSLAG " + json.dumps(uit), flush=True)
@@ -474,6 +498,9 @@ def apps(alleen: list[str]) -> None:
         klopt(u.get("ring", False), f"{naam}: keyboard focus is visible (bugos_ui focus ring installed)")
         klopt(not u["blind"], f"{naam}: every place you reach with Tab shows that you are there ({u['stops']} looked at)" +
               "".join(f"\n        - {what}, {len(where)}x: {'; '.join(where[:3])}" for what, where in u["blind"].items()))
+        if "missed" in u:
+            klopt(not u["missed"], f"{naam}: and every control of its player was looked at" +
+                  "".join(f"\n        - {x}" for x in u["missed"]))
     print(f"\n{totaal} controls checked in {len(APPS)} windows.")
 
 

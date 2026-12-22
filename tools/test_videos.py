@@ -706,6 +706,53 @@ QTest.mouseDClick(v.s_balk, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoMod
 klopt(wacht(lambda: not v.isFullScreen(), 2) and not v.isMaximized(),
       "double-click on the bar in full screen: out of full screen, not maximized")
 
+# B643: the player without a mouse (that the button with the keyboard on it shows it: tools/test_accessible_names.py).
+
+
+def press(k) -> None:
+    QTest.keyClick(QApplication.focusWidget(), k)
+    app.processEvents()
+
+
+def bars_gone() -> bool:
+    v._verberg_balken()
+    return not v.s_boven.isVisible() and not v.s_onder.isVisible() and QApplication.focusWidget() is v.doek
+
+
+v.speler.play()
+wacht(lambda: v.speler.playbackState() == P.PlayingState, 2)
+v.activateWindow()
+v.doek.setFocus()
+_told = [bars_gone()]
+press(Qt.Key.Key_Right)
+_told += [v.osd.text(), bars_gone()]
+press(Qt.Key.Key_Space)
+_told += [v.speler.playbackState() == P.PausedState]
+press(Qt.Key.Key_Space)
+v.wissel_vol_scherm()
+wacht(lambda: v.isFullScreen() and v.speler.playbackState() == P.PlayingState, 2)
+_told += [bars_gone()]
+press(Qt.Key.Key_Escape)
+_told += [wacht(lambda: not v.isFullScreen(), 2)]
+klopt(_told == [True, "+10 s", True, True, True, True],
+      f"without a mouse, only the film on the screen: the arrows jump, space pauses, Esc leaves full screen ({_told})")
+_told = []
+for k in (Qt.Key.Key_Tab, Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+    if not _told:
+        bars_gone()
+    press(k)
+    w = QApplication.focusWidget()
+    _told.append((w.accessibleName(), w.isVisible() and w.property("ring") is True and v._verberg_klok.isActive()))
+klopt([ok for _name, ok in _told] == [True] * 3 and _told[0] == _told[2] != _told[1],
+      f"B643: Tab brings the buttons back, and goes along them ({_told})")
+v._verberg_klok.stop()
+press(Qt.Key.Key_Left)
+klopt(v._verberg_klok.isActive(), "B643: and they stay as long as you use them")
+_told = [bars_gone()]
+press(Qt.Key.Key_Space)
+klopt(_told == [True] and v.speler.playbackState() == P.PausedState and v.speelt_pagina(),
+      "B643: when they are gone again, space pauses the film, and does not press a button that you do not see")
+
 
 
 def muis(soort) -> None:
