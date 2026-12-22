@@ -620,14 +620,16 @@ def _gekozen(naam: str, kies: set[str] | None) -> bool:
 def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str | None = None,
               kies: set[str] | None = None, strip: int = 0, vervang: bool = True,
               voortgang: Callable[[int, str], None] | None = None,
-              stop: Callable[[], bool] | None = None, plat: bool = False) -> Resultaat:
+              stop: Callable[[], bool] | None = None, plat: bool = False,
+              written: dict[str, list[int]] | None = None) -> Resultaat:
     """Pak (een deel van) het archief uit in doel.
 
     kies: alleen deze namen (en wat in deze mappen zit). strip: zoveel mappen van boven eraf. vervang: een bestand
     dat er al staat vervangen (anders overslaan). voortgang(gedaan_bytes, naam). stop(): True = ophouden (Fout 'stop').
     plat: alles los in doel, zonder de mappen eromheen (een bestand dat je naar buiten sleept).
     Nooit buiten doel: zulke namen en links worden overgeslagen (in resultaat.overgeslagen).
-    A folder that is already there is never replaced by a file or a link, also not with vervang (B077)."""
+    A folder that is already there is never replaced by a file or a link, also not with vervang (B077).
+    written: filled with everything this extraction writes, also when it stops halfway (see remove_written)."""
     archief = Path(pad)
     doel = Path(doel)
     try:
@@ -641,6 +643,22 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
     gemaakt: dict[str, Path] = {}     # naam in het archief -> waar hij nu staat (voor harde links)
     eigen: set[tuple[int, int]] = set()   # (device, inode) of the regular files this extraction wrote
     tijden: list[tuple[Path, float]] = []
+
+    def made(path: Path) -> None:
+        if written is not None:
+            written[str(path.relative_to(doel))] = [] if _is_folder(path) else stamp(path)
+
+    def make_folder(path: Path) -> None:
+        if path.is_dir():
+            return
+        new = [p for p in (path, *path.parents) if doel in p.parents and not os.path.lexists(p)]
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
+        for p in reversed(new):
+            made(p)
+
     lezer = _open(archief, wachtwoord)
     try:
         while True:
@@ -672,10 +690,7 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                 if doelpad.is_symlink():
                     res.overgeslagen.append(it.naam)
                 else:
-                    try:
-                        doelpad.mkdir(parents=True, exist_ok=True)
-                    except OSError as e:
-                        raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
+                    make_folder(doelpad)
                     res.mappen += 1
                     if it.tijd is not None:
                         tijden.append((doelpad, it.tijd))
@@ -694,16 +709,14 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                 res.bestond.append(it.naam)
                 lezer.sla_over()
                 continue
-            try:
-                doelpad.parent.mkdir(parents=True, exist_ok=True)
-            except OSError as e:
-                raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
+            make_folder(doelpad.parent)
             if it.link:
                 # Een symbolische link: alleen als hij binnen de map blijft (en relatief is).
                 if not _link_binnen(doel, doelpad.parent, it.link):
                     res.overgeslagen.append(it.naam)
                 else:
                     _in_one_step(lambda temp, to=it.link: os.symlink(to, temp), doelpad)
+                    made(doelpad)
                     res.bestanden += 1
                 lezer.sla_over()
                 continue
@@ -719,6 +732,7 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                     lezer.sla_over()
                     continue
                 _in_one_step(lambda temp, source=bron: shutil.copy2(source, temp, follow_symlinks=False), doelpad)
+                made(doelpad)
                 res.bestanden += 1
                 gemaakt[it.naam] = doelpad
                 _onthoud(eigen, doelpad)
@@ -748,6 +762,7 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                 if isinstance(e, OSError):
                     raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
                 raise
+            made(doelpad)
             if it.tijd is not None:
                 tijden.append((doelpad, it.tijd))
             gemaakt[it.naam] = doelpad
@@ -758,9 +773,35 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
     for pad_, tijd in reversed(tijden):    # mappen het laatst: het uitpakken zelf verandert hun tijd
         try:
             os.utime(pad_, (tijd, tijd), follow_symlinks=False)
+            made(pad_)
         except (OSError, OverflowError, ValueError):
             pass
     return res
+
+
+def stamp(path: Path) -> list[int]:
+    """To see later whether this is still the file as it was extracted."""
+    st = path.lstat()
+    return [st.st_ino, st.st_size, st.st_mtime_ns]
+
+
+def remove_written(folder: Path, written: dict[str, list[int]]) -> bool:
+    """Remove from this folder what an extraction wrote there, and nothing else: a file that changed since, or that came
+    from somewhere else, stays, with the folder it is in. True when the folder itself is gone too."""
+    for name, was in reversed(list(written.items())):
+        path = folder / name
+        try:
+            if not was:
+                path.rmdir()      # a folder: only when nothing is left in it
+            elif stamp(path) == was:
+                path.unlink()
+        except OSError:
+            pass
+    try:
+        folder.rmdir()
+    except OSError:
+        return False
+    return True
 
 
 def _onthoud(eigen: set[tuple[int, int]], pad: Path) -> None:

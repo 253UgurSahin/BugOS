@@ -16,8 +16,10 @@ Jip-en-Janneke:
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import stat
 import sys
 import tempfile
 import time
@@ -60,17 +62,55 @@ def tijdelijke_map() -> Path:
     return basis
 
 
+def list_file(folder: Path) -> Path:
+    """Next to a temporary folder: what the extraction wrote in it (null while it is still busy)."""
+    return folder.with_name(f"{folder.name}.json")
+
+
+def remember(folder: Path, written: dict[str, list[int]] | None) -> None:
+    try:
+        list_file(folder).write_text(json.dumps(written), encoding="utf-8")
+    except OSError:      # a full disk: no list is better than a wrong one (ruim_op then looks at the files)
+        list_file(folder).unlink(missing_ok=True)
+
+
+def _as_extracted(folder: Path) -> dict[str, list[int]]:
+    """That list for a folder of an older BugOS, which kept none. Extracting gives a file the time from the archive; a
+    file that was saved later has that later time, so it is not in this list."""
+    out: dict[str, list[int]] = {}
+    for p in sorted(folder.rglob("*")):
+        st = p.lstat()
+        if p.is_dir() and not p.is_symlink():
+            out[str(p.relative_to(folder))] = []
+        elif st.st_mtime < st.st_ctime - 60:
+            out[str(p.relative_to(folder))] = up.stamp(p)
+    return out
+
+
 def ruim_op(basis: Path, ouder_dan: float = 24 * 3600) -> None:
+    """Old temporary copies go away. Not a file that changed since, or that was put next to it: that is somebody's work."""
     nu = time.time()
     try:
-        for d in basis.iterdir():
-            try:
-                if d.is_dir() and not d.is_symlink() and nu - d.stat().st_mtime > ouder_dan:
-                    shutil.rmtree(d, ignore_errors=True)
-            except OSError:
-                pass
+        mappen = [d for d in basis.iterdir() if d.is_dir() and not d.is_symlink()]
     except OSError:
-        pass
+        return
+    for d in mappen:
+        try:
+            if nu - d.stat().st_mtime <= ouder_dan:
+                continue
+            os.chmod(d, 0o700)
+            try:
+                written = json.loads(list_file(d).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                written = _as_extracted(d)
+            if written is None:      # it stopped halfway, so nobody has opened it
+                shutil.rmtree(d, ignore_errors=True)
+            elif not up.remove_written(d, written):
+                print(f"bugos-uitpakken: {d} stays: something in it changed since it was extracted", file=sys.stderr)
+            if not d.exists():
+                list_file(d).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def gedeelde_diepte(namen: list[str]) -> int:
@@ -1021,12 +1061,15 @@ class Uitpakken(QWidget):
         if not self._wachtwoord_vooraf(namen):
             return []
         doel = Path(tempfile.mkdtemp(dir=tijdelijke_map()))
+        written: dict[str, list[int]] = {}
+        remember(doel, None)
         strip = gedeelde_diepte(namen)
         self.setCursor(Qt.CursorShape.BusyCursor)
         try:
             for poging in range(3):
                 try:
-                    up.uitpakken(self.archief, doel, self.wachtwoord, kies=kies, strip=strip, plat=plat)
+                    up.uitpakken(self.archief, doel, self.wachtwoord, kies=kies, strip=strip, plat=plat, written=written)
+                    remember(doel, written)
                     break
                 except up.Fout as e:
                     if e.soort != "wachtwoord" or poging == 2:
@@ -1055,8 +1098,17 @@ class Uitpakken(QWidget):
                     QDesktopServices.openUrl(QUrl.fromLocalFile(str(doel)))
             return
         paden = self._naar_tijdelijk([naam], plat=True)
-        if paden:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(paden[0])))
+        if not paden:
+            return
+        if PurePosixPath(naam).suffix.lower() not in up.INSTALLATIEPROGRAMMAS and paden[0].is_file():
+            # What you save in a temporary copy is easy to lose. Read-only, and the folder too (many editors save by
+            # putting a new file in place), so the program asks where to save it.
+            for pad in (paden[0], paden[0].parent):
+                os.chmod(pad, stat.S_IMODE(pad.stat().st_mode) & ~0o222)
+            self.melding(t("'{name}' is open als tijdelijke kopie. Pak het bestand uit om het te veranderen.",
+                           "'{name}' is open as a temporary copy. Extract it to change it.").format(name=paden[0].name),
+                         blijf=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(paden[0])))
 
     def _geactiveerd(self, knoop: QTreeWidgetItem, _kolom: int = 0) -> None:
         if knoop.data(1, NAAM):

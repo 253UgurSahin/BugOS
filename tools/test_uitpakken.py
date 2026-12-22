@@ -753,6 +753,13 @@ geopend.clear()
 w._geactiveerd(zoek_knoop(w, "b.txt"))
 klopt(len(geopend) == 1 and Path(geopend[0]).name == "b.txt" and Path(geopend[0]).read_text() == "tweede\n"
       and str(TMP / "thuis" / ".cache") in geopend[0], f"dubbelklik op een bestand: geopend ({geopend})")
+# B080: work saved in that copy would be gone after a day. So it is read-only (the folder too: the Text editor saves by putting a
+# new file in place), and the window says what it is.
+kopie = Path(geopend[0])
+klopt(not kopie.stat().st_mode & 0o222 and not kopie.parent.stat().st_mode & 0o222,
+      f"the copy is read-only ({kopie.stat().st_mode & 0o777:o} in {kopie.parent.stat().st_mode & 0o777:o})")
+klopt(w.banner.tekst.text() == "'b.txt' is open als tijdelijke kopie. Pak het bestand uit om het te veranderen.",
+      f"and the window says that it is a temporary copy ({w.banner.tekst.text()!r})")
 knoop = zoek_knoop(w, "hoofdstuk")
 open_was = knoop.isExpanded()
 w._geactiveerd(knoop)
@@ -771,6 +778,50 @@ oud.mkdir()
 os.utime(oud, (time.time() - 3 * 86400, time.time() - 3 * 86400))
 rk.ruim_op(rk.tijdelijke_map())
 klopt(not oud.exists() and paden[0].exists(), "na een dag opgeruimd, nieuwe niet")
+
+
+# B080: only a copy that is still as it came out of the archive goes away.
+def geopend_gisteren(verander, zonder_lijst: bool = False) -> Path:
+    """Open b.txt from the archive, let 'verander' do something with the copy, and clean up two days later."""
+    geopend.clear()
+    w._geactiveerd(zoek_knoop(w, "b.txt"))
+    pad = Path(geopend[0])
+    os.chmod(pad.parent, 0o755)
+    verander(pad)
+    if zonder_lijst:
+        for lijst_ in rk.tijdelijke_map().glob("*.json"):
+            lijst_.unlink()
+    os.utime(pad.parent, (time.time() - 2 * 86400, time.time() - 2 * 86400))
+    os.chmod(pad.parent, 0o555)
+    rk.ruim_op(rk.tijdelijke_map())
+    return pad
+
+
+def bewaar_ernaast(pad: Path) -> None:
+    """As an editor saves: a new file next to it, then in its place."""
+    (pad.parent / "nieuw").write_text("two hours of work")
+    os.replace(pad.parent / "nieuw", pad)
+
+
+pad = geopend_gisteren(lambda _p: None)
+klopt(not pad.parent.exists() and not (rk.tijdelijke_map() / f"{pad.parent.name}.json").exists(), "an unchanged copy goes away")
+pad = geopend_gisteren(bewaar_ernaast)
+klopt(pad.is_file() and pad.read_text() == "two hours of work", "a copy that was changed is never thrown away")
+pad = geopend_gisteren(lambda p: (p.parent / "notes.txt").write_text("mine"))
+klopt((pad.parent / "notes.txt").is_file() and not pad.exists(), "nor is a file that was put next to it")
+vorig_jaar = time.time() - 365 * 86400       # the time that extracting takes over from an ordinary archive
+pad = geopend_gisteren(lambda p: os.utime(p, (vorig_jaar, vorig_jaar)), zonder_lijst=True)
+klopt(not pad.parent.exists(), "a copy from an older BugOS goes away too")
+pad = geopend_gisteren(bewaar_ernaast, zonder_lijst=True)
+klopt(pad.is_file(), "but not when it was changed")
+# A Windows program is started from there and may write next to itself: its copy is an ordinary file.
+maak_zip(A / "setup.zip", {"Setup.exe": b"MZ"})
+w.open_pad(str(A / "setup.zip"))
+wacht(lambda: w.stapel.currentWidget() is w.lijst_rand)
+geopend.clear()
+w._geactiveerd(zoek_knoop(w, "Setup.exe"))
+klopt(len(geopend) == 1 and Path(geopend[0]).stat().st_mode & 0o200 and Path(geopend[0]).parent.stat().st_mode & 0o200
+      and not w.banner.tekst.text(), f"a Windows installer opens as before ({geopend}, {w.banner.tekst.text()!r})")
 
 # Een zip met wachtwoord: BugOS vraagt erom, en nog eens als het fout is.
 if HEEFT_ZIP:
