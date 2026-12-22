@@ -40,6 +40,9 @@ class Schijven:
         maat = f"{mooie_maat(x.grootte)} · " if x.grootte else ""
         if x.oud_systeem:
             wat = x.systeem_naam or "Linux"
+            if x.los:
+                return maat + t("Hierop staat een oud systeem ({system}). Klik om je oude bestanden te openen.",
+                                "An old system ({system}) is on this drive. Click to open your old files.").format(system=wat)
             return maat + t(f"Hierop staat een oud systeem ({wat}). Klik om je oude bestanden te openen; via '…' kun "
                             "je de schijf ook wissen en als extra opslag gebruiken.",
                             f"An old system ({wat}) is on this drive. Click to open your old files; with '…' you can "
@@ -100,8 +103,12 @@ class Schijven:
             actie("openen", t("De hele schijf openen", "Open the whole drive"),
                   lambda: self.open_schijf(x, hele=True), vrij_spel)
             m.addSeparator()
-            actie("prullenbak", t("Wissen en als extra opslag gebruiken…", "Erase and use as extra storage…"),
-                  lambda: self.wis_oud_systeem(x), vrij_spel and not self._station_bezig(x.station), "fout")
+            free = vrij_spel and not self._station_bezig(x.station)
+            if x.los:   # extra storage is for drives inside the computer (oud_systeem_bezwaar)
+                actie("uitwerpen", t("Veilig verwijderen", "Safely remove"), lambda: self.uitwerpen(x.station, x), free)
+            else:
+                actie("prullenbak", t("Wissen en als extra opslag gebruiken…", "Erase and use as extra storage…"),
+                      lambda: self.wis_oud_systeem(x), free, "fout")
             self._schijven_actie(m, actie)
             return m
         if x.nieuw:

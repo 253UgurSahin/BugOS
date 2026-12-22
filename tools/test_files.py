@@ -1225,6 +1225,24 @@ klopt(venster.in_computer and venster.stapel.currentWidget() is venster.computer
 tegels = [x for x in venster.computer.widget().findChildren(b.SchijfRij) if x.property("systeem") != "true"]
 klopt(len(tegels) == 1 and tegels[0].uitwerp_knop is not None and tegels[0].meer is not None,
       "Deze computer: de stick, met 'Veilig verwijderen' en een knop voor meer")
+# B097: a drive with an old system on it. In the computer you can erase it and use it as extra storage. In a USB case that
+# is not possible here (it always said no), but you can take it out.
+_old97 = {kind: sch.Schijf("/dev/sdo2", "Oude schijf", kind, "/dev/sdo", "/dev/sdo2", grootte=250 * 10**9,
+                           inhoud="oud_systeem", systeem_naam="Ubuntu") for kind in ("intern", "extern")}
+_menu97 = {kind: venster.schijf_menu(x) for kind, x in _old97.items()}
+_texts97 = {kind: [a.text() for a in m.actions() if a.text()] for kind, m in _menu97.items()}
+_out97: list = []
+_was97, venster.uitwerpen = venster.uitwerpen, lambda *a: _out97.append(a)
+for _a in _menu97["extern"].actions():
+    if _a.text() == "Veilig verwijderen":
+        _a.trigger()
+del venster.uitwerpen
+klopt("Wissen en als extra opslag gebruiken…" in _texts97["intern"] and "Veilig verwijderen" not in _texts97["intern"]
+      and "Wissen en als extra opslag gebruiken…" not in _texts97["extern"]
+      and _out97 == [("/dev/sdo", _old97["extern"])],
+      f"B097: an old system in a USB case: safely remove, and nothing that is not possible ({_texts97})")
+klopt("wissen" in venster.schijf_uitleg(_old97["intern"]) and "wissen" not in venster.schijf_uitleg(_old97["extern"]),
+      f"B097: ... and its tooltip does not offer it either ({venster.schijf_uitleg(_old97['extern'])!r})")
 menu = venster.schijf_menu(venster.lijst_schijven[0])
 # Where bugos-disks is installed (in the built image), the menu ends with the Disks app; in the repo it is not on PATH.
 import shutil as _sh  # noqa: E402
