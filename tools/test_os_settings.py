@@ -475,17 +475,17 @@ klopt(not _wrong, f"B264: every setting of KDE says whether it was saved: yes, n
 os.environ.pop("BUGOS_APPLICATIONS")
 
 
-# U011: een bekend netwerk met een veranderd wachtwoord: opnieuw vragen, en het opgeslagen netwerk starten met
-# --ask (wachtwoord via de invoer, nooit op de opdrachtregel).
-oud = (bi.VOORBEELD, bi.draai)
+# U011, B334: a known network whose password was changed: ask for it again, and connect with BugOS' own helper (nmcli
+# --ask did not use it with WPA3); the password goes through its input, never on the command line.
+oud = (bi.VOORBEELD, bi.draai_nm)
 opdr = []
 bi.VOORBEELD = False
-bi.draai = lambda *cmd, **kw: (opdr.append((cmd, kw.get("invoer"))), (0, ""))[1]
-bi.verbind("Thuis", "nieuw-geheim", True)
-bi.VOORBEELD, bi.draai = oud
-klopt(opdr and tuple(x for x in opdr[0][0] if x not in ("--wait", "55"))[:6] == ("nmcli", "--ask", "connection", "up", "id", "Thuis")
-      and not any("nieuw-geheim" in x for x in opdr[0][0]) and opdr[0][1] == "nieuw-geheim\n",
-      "U011: bekend netwerk met nieuw wachtwoord: nmcli --ask connection up, wachtwoord via de invoer")
+bi.draai_nm = lambda *cmd, **kw: (opdr.append((cmd, kw.get("invoer"))), (0, '{"gelukt": true}', ""))[1]
+_uit011 = bi.verbind("Thuis", "nieuw-geheim", True)
+bi.VOORBEELD, bi.draai_nm = oud
+klopt(_uit011[0] and opdr[0][0][:5] == ("python3", "-I", bi.AGENT, "--ssid", "Thuis")
+      and not any("nieuw-geheim" in x for x in opdr[0][0]) and opdr[0][1] == "nieuw-geheim",
+      f"U011: known network, new password: bugos_wifi_agent, with the password through its input ({opdr})")
 
 # Het venster (voorbeeldstand), voor de pagina's hieronder.
 lader = importlib.machinery.SourceFileLoader("instellingen", str(BIN / "bugos-settings"))

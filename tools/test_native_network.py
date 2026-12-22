@@ -305,14 +305,14 @@ klopt(u[:2] == (False, "anders"), "school/werk: een wachtwoord met een regeleind
 # het hulpje zelf: één keer het wachtwoord, nooit opnieuw (dan stopt NetworkManager, en vraagt KDE niets)
 import bugos_wifi_agent as wa  # noqa: E402
 
-klopt(wa.antwoord("802-1x", " a\tb ", False) == {"802-1x": {"password": " a\tb "}},
+klopt(wa.antwoord("802-1x", "password", " a\tb ", False) == {"802-1x": {"password": " a\tb "}},
       "hulpje: geeft het wachtwoord precies zoals getypt (ook spaties en tabs) (N5)")
-klopt(wa.antwoord("802-1x", "pw", False) == {"802-1x": {"password": "pw"}},
+klopt(wa.antwoord("802-1x", "password", "pw", False) == {"802-1x": {"password": "pw"}},
       "helper: 'the last one was wrong' (REQUEST_NEW) is about the saved password as long as the typed one was not given")
-klopt(wa.antwoord("802-1x", "pw", True) is None, "hulpje: maar één keer per poging (geen tweede poging op je account)")
-klopt(wa.antwoord("802-1x", "", False) is None, "hulpje: geen wachtwoord: stop (BugOS vraagt het zelf)")
-klopt(wa.antwoord("vpn", "pw", False) is None, "hulpje: alleen wifi en 802.1X")
-klopt(wa.antwoord("802-11-wireless-security", "pw", False) == {"802-11-wireless-security": {"psk": "pw"}},
+klopt(wa.antwoord("802-1x", "password", "pw", True) is None, "hulpje: maar één keer per poging (geen tweede poging op je account)")
+klopt(wa.antwoord("802-1x", "password", "", False) is None, "hulpje: geen wachtwoord: stop (BugOS vraagt het zelf)")
+klopt(wa.secret_name("vpn", {}) == "" and wa.antwoord("vpn", "", "pw", False) is None, "hulpje: alleen wifi en 802.1X")
+klopt(wa.antwoord("802-11-wireless-security", "psk", "pw", False) == {"802-11-wireless-security": {"psk": "pw"}},
       "hulpje: kan ook een gewoon wifi-wachtwoord geven")
 _bron_agent = (PY / "bugos_wifi_agent.py").read_text(encoding="utf-8")
 klopt("RequestDefault" not in _bron_agent and "UserCanceled" in _bron_agent and "sys.stdin.read()" in _bron_agent
@@ -643,8 +643,8 @@ klopt(on(nm, bi.verbind, "Cafe", "short")[1] == (False, "inloggen") and not nm.p
       "a password that is too short is a wrong password (NetworkManager takes 8 to 63 characters)")
 nm = FakeNM({"ssid": "Old", "psk": "12345", "sec": "wep"}, {"ssid": "Old", "psk": "12345", "sec": "wep", "strength": 90})
 klopt(on(nm, bi.verbind, "Old", "12345")[1][0] and nm.sent == ["12345"], "an old WEP network, too, as with nmcli")
-klopt(FakeNM(_cafe).helper("--new", "Gone", password="x")["apparaat_reden"] == 53
-      and FakeNM(_cafe).helper("--new", "Cafe")["zonder"],
+klopt(FakeNM(_cafe).helper("--ssid", "Gone", password="x")["apparaat_reden"] == 53
+      and FakeNM(_cafe).helper("--ssid", "Cafe")["zonder"],
       "a new network that is not in sight, or whose password is not given: said without trying")
 
 # B330: at school or at work NetworkManager takes the password it has, and that was the one with the typing error (or
@@ -664,6 +664,37 @@ klopt(_known[:2] == (False, "inloggen") and _sent == ["old-password"] and _typed
       and not nm.kde,
       f"B330: the school changed the password: the typed one is used, the old one does not go out again ({_known}, "
       f"{_typed}, {nm.sent})")
+
+# B334: a home network whose password was changed. With WPA3 NetworkManager never asks for another one when the network
+# worked before, so nmcli --ask never got to use the typed one.
+for _sec in ("wpa2", "wpa3"):
+    nm = FakeNM({"ssid": "Home", "psk": "new-password", "sec": _sec}, saved=[{"ssid": "Home", "psk": "old-password"}])
+    _ok = on(nm, bi.verbind, "Home", "new-password", True)[1]
+    klopt(_ok[0] and nm.sent == ["new-password"] and nm.saved() == {"u-Home": "new-password"},
+          f"B334: {_sec}: the changed password that you type is used, and kept ({_ok}, {nm.sent}, {nm.saved()})")
+nm = FakeNM({"ssid": "Old", "psk": "12345", "sec": "wep"},
+            saved=[{"ssid": "Old", "psk": "", "security": {"key-mgmt": "none", "wep-key0": "54321"}}])
+klopt(on(nm, bi.verbind, "Old", "12345", True)[1][0] and nm.sent == ["12345"] and nm.saved() == {"u-Old": "12345"},
+      f"B334: an old WEP network, too ({nm.sent}, {nm.saved()})")
+# A standard account may not change a network of everyone: then it gets one of its own, which goes first from then on.
+nm = FakeNM({"ssid": "Home", "psk": "new-password", "sec": "wpa3"}, saved=[{"ssid": "Home", "psk": "old-password"}],
+            administrator=False)
+_ok = on(nm, bi.verbind, "Home", "new-password", True)[1]
+_mine = [p["settings"] for p in nm.profiles.values() if p["settings"]["connection"].get("permissions") == _own]
+klopt(_ok[0] and nm.sent == ["new-password"] and nm.saved()["u-Home"] == "old-password" and len(_mine) == 1
+      and _mine[0]["connection"]["id"] == "Home", f"B334: a standard account and a network of everyone ({_ok}, {nm.saved()})")
+nm.sent = []
+_ok = on(nm, bi.verbind, "Home", "wrong-again", True)[1]
+klopt(_ok == (False, "inloggen") and set(nm.sent) == {"wrong-again"} and len(nm.saved()) == 2 and not nm.kde,
+      f"B334: a wrong one again: a network that is already saved is not forgotten ({_ok}, {nm.sent}, {nm.saved()})")
+# Which saved network is meant: this account's own one first, then the one used last; not a hotspot of this computer, not
+# one that asks for a user name, and not an open one when the network has a password now.
+nm = FakeNM(_cafe, saved=[{"ssid": "Cafe", "id": "Cafe 1", "psk": "right-password", "timestamp": 9}, {"ssid": "Cafe"}])
+nm.profiles["/Settings/2"]["settings"]["connection"].update(uuid="u-open", timestamp=99)
+nm.add({"connection": {"uuid": "u-hotspot", "type": "802-11-wireless", "timestamp": 100},
+        "802-11-wireless": {"ssid": b"Cafe", "mode": "ap"}, SECURITY: {"key-mgmt": "wpa-psk", "psk": "x"}})
+klopt(on(nm, bi.verbind, "Cafe", "right-password", True)[1][0] and len(nm.profiles) == 3 and nm.sent == ["right-password"],
+      "B334: the right one of three saved networks with the same name is used, and no fourth is made")
 
 # W5: het certificaatbestand van de ICT-afdeling
 _ca = TMP / "Downloads" / "ca.crt"

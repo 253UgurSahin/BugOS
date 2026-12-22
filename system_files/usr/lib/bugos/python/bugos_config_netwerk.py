@@ -136,10 +136,9 @@ def netwerken(opnieuw_zoeken: bool = False, zoeken: bool = True) -> list[Netwerk
 
 def verbind(naam: str, wachtwoord: str = "", bekend: bool = False, verborgen: bool = False) -> tuple[bool, str]:
     """Verbind met een wifi-netwerk. Het wachtwoord gaat via de invoer, niet op de opdrachtregel.
-    A new network goes through BugOS' own helper (bugos_wifi_agent), which saves it for this account alone when it may
-    not save networks for everyone; nmcli asked for an administrator's password then. Gives (connected, what went wrong).
-    bekend: het netwerk is al opgeslagen, maar het wachtwoord is veranderd. Dan het opgeslagen netwerk
-    starten met --ask: werkt het oude wachtwoord niet, dan vraagt nmcli het nieuwe (en dat lezen we uit de invoer)."""
+    A typed password goes through BugOS' own helper (bugos_wifi_agent), for a new network and for a saved one whose
+    password was changed; nmcli did not use it then with WPA3. The helper saves a new network for this account alone when
+    it may not do that for everyone. Gives (connected, what went wrong)."""
     if _c.VOORBEELD:
         _c._VB["verbonden"] = naam
         return True, ""
@@ -150,14 +149,10 @@ def verbind(naam: str, wachtwoord: str = "", bekend: bool = False, verborgen: bo
         else:
             code, uit = _c.draai("nmcli", "--wait", "40", "device", "wifi", "connect", naam, "hidden", "yes", timeout=45)
         return code == 0, uit
-    if wachtwoord and bekend:
-        code, uit = _c.draai("nmcli", "--wait", "55", "--ask", "connection", "up", "id", naam, invoer=wachtwoord + "\n",
-                             timeout=60)
-    elif wachtwoord or not wifi_uuids(naam):
-        soort = agent_poging("--new", naam, wachtwoord=wachtwoord)
+    if wachtwoord or not wifi_uuids(naam):
+        soort = agent_poging("--ssid", naam, wachtwoord=wachtwoord)
         return not soort, soort
-    else:
-        code, uit = _c.draai("nmcli", "--wait", "40", "device", "wifi", "connect", naam, timeout=45)
+    code, uit = _c.draai("nmcli", "--wait", "40", "device", "wifi", "connect", naam, timeout=45)
     return code == 0, uit
 
 

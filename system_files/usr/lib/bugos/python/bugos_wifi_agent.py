@@ -13,10 +13,11 @@ right password after a typing error was never used). Does the question still say
 while the typed one was not given yet, then that is about the saved one.
 
     python3 -I bugos_wifi_agent.py <uuid> [<seconden>]      (het wachtwoord op stdin, precies zoals getypt; leeg = geen)
-    python3 -I bugos_wifi_agent.py --new <name> [<seconds>]     (join a Wi-Fi network that is not saved yet)
+    python3 -I bugos_wifi_agent.py --ssid <name> [<seconds>]    (a home or open Wi-Fi network: the saved one, or a new one)
 
 A new network is saved for everyone on this computer when this account may do that (an administrator), and else for this
 account alone (connection.permissions): that needs nobody's password (org.freedesktop.NetworkManager.settings.modify.own).
+In the same way an account that may not change the password of a network of everyone gets one of its own.
 
 Op stdout één regel JSON (zie uitslag()); code 0 als het verbonden is. Alleen python3-dbus en GLib (zitten in de image).
 Het wachtwoord komt nooit op de opdrachtregel, in de uitvoer of in een log.
@@ -45,16 +46,22 @@ PRIVACY = 0x1                                     # NM_802_11_AP_FLAGS_PRIVACY
 WITH_SECRET = 0x100 | 0x200 | 0x400 | 0x2000      # NM_802_11_AP_SEC_KEY_MGMT_PSK, _802_1X, _SAE, _EAP_SUITE_B_192
 NOT_FOUND = 53                                    # NM_DEVICE_STATE_REASON_SSID_NOT_FOUND
 
-# Welk geheim hoort bij welk stuk van het profiel.
-GEHEIM = {"802-1x": "password", "802-11-wireless-security": "psk"}
+
+def secret_name(group: str, settings: dict) -> str:
+    """What the password is called in this part of a profile ('' = a part that we have no password for)."""
+    if group == "802-1x":
+        return "password"
+    if group != "802-11-wireless-security":
+        return ""
+    return "wep-key0" if settings.get(group, {}).get("key-mgmt") == "none" else "psk"
 
 
-def antwoord(instelling: str, wachtwoord: str, al_gegeven: bool) -> dict | None:
+def antwoord(instelling: str, geheim: str, wachtwoord: str, al_gegeven: bool) -> dict | None:
     """Wat geven we NetworkManager als hij om een geheim vraagt? Een dict met het geheim, of None = 'UserCanceled'
     (stop: niet nog eens proberen, en niet een ander agent laten vragen)."""
-    if al_gegeven or not wachtwoord or instelling not in GEHEIM:
+    if al_gegeven or not wachtwoord or not geheim:
         return None
-    return {instelling: {GEHEIM[instelling]: wachtwoord}}
+    return {instelling: {geheim: wachtwoord}}
 
 
 def uitslag(**kw) -> dict:
@@ -106,6 +113,18 @@ def new_profile(ssid: bytes, password: str, kind: str, owner: str) -> dict:
     return profile
 
 
+def own_copy(saved: dict, password: str, owner: str) -> dict:
+    """A network of everyone, for one account alone and with another password."""
+    copy = {group: dict(values) for group, values in saved.items()}
+    copy["connection"] = {k: v for k, v in copy["connection"].items() if k not in ("timestamp", "read-only")}
+    copy["connection"].update(uuid=str(uuidlib.uuid4()), permissions=["user:" + owner + ":"])
+    copy["802-11-wireless"].pop("seen-bssids", None)
+    group = "802-11-wireless-security"
+    if group in copy:
+        copy[group][secret_name(group, copy)] = password
+    return copy
+
+
 def for_dbus(dbus, profile: dict):
     """The settings of a profile with the types NetworkManager wants: it takes no part of one with a wrong type."""
     types = {bytes: dbus.ByteArray, int: dbus.UInt32}
@@ -115,12 +134,13 @@ def for_dbus(dbus, profile: dict):
 
 
 def main(argv: list[str]) -> int:
-    new = argv[1:2] == ["--new"]
-    name, *rest = argv[2 if new else 1:] or [""]
-    if not name or (name.startswith("-") and not new):
+    by_name = argv[1:2] == ["--ssid"]
+    name, *rest = argv[2 if by_name else 1:] or [""]
+    if not name or (name.startswith("-") and not by_name):
         print(json.dumps(uitslag(fout="gebruik")))
         return 2
-    uuid = "" if new else name
+    uuid = "" if by_name else name
+    profile = None          # a new network that we make
     seconden = int(rest[0]) if rest and rest[0].isdigit() else 45
     wachtwoord = sys.stdin.read()   # precies zoals getypt: geen spaties of tabs eraf
     try:
@@ -155,7 +175,7 @@ def main(argv: list[str]) -> int:
                 stand["opnieuw"] = True
             if not wachtwoord:
                 stand["zonder"] = True
-            geheim = antwoord(str(instelling), wachtwoord, toestand["gegeven"])
+            geheim = antwoord(str(instelling), secret_name(str(instelling), verbinding), wachtwoord, toestand["gegeven"])
             if geheim is None:
                 raise Geannuleerd("BugOS vraagt het zelf")
             toestand["gegeven"] = True
@@ -183,6 +203,29 @@ def main(argv: list[str]) -> int:
 
     def eigenschap(pad: str, iface: str, naam: str):
         return bus.get_object(NM, pad).Get(iface, naam, dbus_interface="org.freedesktop.DBus.Properties")
+
+    def known(ssid: bytes, kind: str) -> tuple[str, dict]:
+        """(path, settings) of the saved profile for this network: this account's own one first, then the one used last.
+        Not a hotspot of this computer, not one with a user name (school, work), and not an open one when the network
+        has a password now (or the other way round). ('', {}): not saved."""
+        best = ((), "", {})
+        service = bus.get_object(NM, "/org/freedesktop/NetworkManager/Settings")
+        for path in service.ListConnections(dbus_interface=NM + ".Settings"):
+            try:
+                saved = bus.get_object(NM, path).GetSettings(dbus_interface=NM + ".Settings.Connection", byte_arrays=True)
+            except dbus.DBusException:
+                continue   # just forgotten, or of somebody else
+            wifi, locked = saved.get("802-11-wireless", {}), saved.get("802-11-wireless-security", {})
+            if bytes(wifi.get("ssid", b"")) != ssid or wifi.get("mode") == "ap" or "802-1x" in saved \
+                    or bool(locked and locked.get("key-mgmt") != "owe") != bool(kind):
+                continue
+            rank = (own(saved), int(saved["connection"].get("timestamp", 0)))
+            if rank > best[0]:
+                best = (rank, str(path), saved)
+        return best[1:]
+
+    def own(saved: dict) -> bool:
+        return [str(x) for x in saved["connection"].get("permissions", [])] == ["user:" + me + ":"]
 
     def actief_veranderd(staat, reden, pad=None) -> None:
         if toestand["actief"] is None:
@@ -234,19 +277,26 @@ def main(argv: list[str]) -> int:
         klaar(fout=e.get_dbus_name() or "", melding=str(e.get_dbus_message() or ""))
 
     try:
-        if new:
-            nm = bus.get_object(NM, "/org/freedesktop/NetworkManager")
+        nm = bus.get_object(NM, "/org/freedesktop/NetworkManager")
+        if by_name:
+            ssid, me = name.encode("utf-8", "surrogateescape"), pwd.getpwuid(os.getuid()).pw_name
             objects = bus.get_object(NM, "/org/freedesktop").GetManagedObjects(
                 dbus_interface="org.freedesktop.DBus.ObjectManager", byte_arrays=True)
-            device, point, kind = strongest(objects, name.encode("utf-8", "surrogateescape"))
-            if not point or (kind and not wachtwoord):
-                print(json.dumps(uitslag(apparaat_reden=0 if point else NOT_FOUND, zonder=bool(point))))
+            device, point, kind = strongest(objects, ssid)
+            if not point:
+                print(json.dumps(uitslag(apparaat_reden=NOT_FOUND)))
+                return 1
+            path, saved = known(ssid, kind)
+            if kind and not wachtwoord and not path:
+                print(json.dumps(uitslag(zonder=True)))
                 return 1
             everyone = str(nm.GetPermissions(dbus_interface=NM).get(NM + ".settings.modify.system", "")) == "yes"
-            profile = new_profile(name.encode("utf-8", "surrogateescape"), wachtwoord, kind,
-                                  "" if everyone else pwd.getpwuid(os.getuid()).pw_name)
-            uuid = profile["connection"]["uuid"]
-            toestand["gegeven"] = bool(kind)   # it is in the profile: a question means that it was refused
+            if not path:
+                profile = new_profile(ssid, wachtwoord, kind, "" if everyone else me)
+            elif wachtwoord and not everyone and not own(saved):
+                profile = own_copy(saved, wachtwoord, me)
+            uuid = str((profile or saved)["connection"]["uuid"])
+            toestand["gegeven"] = bool(profile and kind)   # it is in the profile: a question means that it was refused
         Agent(bus, AGENT_PAD)
         manager = bus.get_object(NM, "/org/freedesktop/NetworkManager/AgentManager")
         manager.RegisterWithCapabilities(AGENT_NAAM, dbus.UInt32(0), dbus_interface=NM + ".AgentManager")
@@ -254,7 +304,7 @@ def main(argv: list[str]) -> int:
                                 dbus_interface=NM + ".Connection.Active", path_keyword="pad")
         bus.add_signal_receiver(apparaat_veranderd, signal_name="StateChanged",
                                 dbus_interface=NM + ".Device", path_keyword="pad")
-        if new:
+        if profile:
             nm.AddAndActivateConnection(
                 for_dbus(dbus, profile), dbus.ObjectPath(device), dbus.ObjectPath(point), dbus_interface=NM,
                 reply_handler=lambda path, active: (toestand.update(pad=str(path)), gestart(active)),
@@ -267,7 +317,7 @@ def main(argv: list[str]) -> int:
                     bus.get_object(NM, toestand["pad"]).ClearSecrets(dbus_interface=NM + ".Settings.Connection")
                 except dbus.DBusException:
                     pass   # then the saved one goes first, and NetworkManager asks for ours after it
-            bus.get_object(NM, "/org/freedesktop/NetworkManager").ActivateConnection(
+            nm.ActivateConnection(
                 dbus.ObjectPath(toestand["pad"]), dbus.ObjectPath("/"), dbus.ObjectPath("/"), dbus_interface=NM,
                 reply_handler=gestart, error_handler=mislukt)
     except dbus.DBusException as e:
@@ -278,7 +328,7 @@ def main(argv: list[str]) -> int:
     if not stand["apparaat_reden"] and len(toestand["mislukt"]) == 1:   # het apparaat was al van de verbinding los
         stand["apparaat_reden"] = next(iter(toestand["mislukt"].values()))
 
-    if new and stand["opnieuw"]:   # refused: a network with a wrong password is not kept (U498, U503)
+    if profile and stand["opnieuw"]:   # refused: a network with a wrong password is not kept (U498, U503)
         try:
             bus.get_object(NM, toestand["pad"]).Delete(dbus_interface=NM + ".Settings.Connection")
         except dbus.DBusException:
@@ -302,13 +352,14 @@ def bewaar(bus, dbus, pad: str, wachtwoord: str) -> bool:
     try:
         instellingen = verbinding.GetSettings(dbus_interface=iface)
         stuk = "802-1x" if "802-1x" in instellingen else "802-11-wireless-security"
+        geheim = secret_name(stuk, instellingen)
         try:
             geheimen = verbinding.GetSecrets(stuk, dbus_interface=iface)
-            if str(geheimen.get(stuk, {}).get(GEHEIM[stuk], "")) == wachtwoord:
+            if str(geheimen.get(stuk, {}).get(geheim, "")) == wachtwoord:
                 return True
         except dbus.DBusException:
             pass
-        instellingen[stuk][GEHEIM[stuk]] = wachtwoord
+        instellingen[stuk][geheim] = wachtwoord
         verbinding.Update2(instellingen, dbus.UInt32(0x1), dbus.Dictionary({}, signature="sv"), dbus_interface=iface)
         return True
     except (dbus.DBusException, KeyError):
