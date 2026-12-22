@@ -360,8 +360,9 @@ def opdracht(doel: Doel, home: Path, internet: bool, terminal: bool = False) -> 
             # Je echte Flatpak-apps (die van jou alleen); die van de computer vindt flatpak altijd.
             "FLATPAK_USER_DIR": os.environ.get("FLATPAK_USER_DIR") or str(echt / ".local" / "share" / "flatpak"),
         }
-        cmd = ["flatpak", "run", "--nofilesystem=host:reset", "--nosocket=session-bus", "--nosocket=system-bus",
-               "--nosocket=ssh-auth", "--env=BUGOS_QUARANTAINE=1"]
+        # --die-with-parent: Stop ends the process we started, and that is only the outside of flatpak's box.
+        cmd = ["flatpak", "run", "--die-with-parent", "--nofilesystem=host:reset", "--nosocket=session-bus",
+               "--nosocket=system-bus", "--nosocket=ssh-auth", "--env=BUGOS_QUARANTAINE=1"]
         if not internet:
             cmd.append("--unshare=network")
         return cmd + [doel.flatpak], omgeving

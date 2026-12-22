@@ -114,6 +114,8 @@ cmd, env = q.opdracht(q.Doel("flatpak", "Voorbeeld", flatpak="org.voorbeeld.App"
 klopt(cmd[:2] == ["flatpak", "run"] and "--nofilesystem=host:reset" in cmd and "--unshare=network" in cmd
       and "--nosocket=session-bus" in cmd and cmd[-1] == "org.voorbeeld.App",
       f"Flatpak: geen toegang tot je bestanden, geen internet ({cmd})")
+# B121: what Stop ends is only the outside of flatpak's box; without this option the app in it goes on.
+klopt("--die-with-parent" in cmd[2:-1], f"Flatpak: the app stops together with the box ({cmd})")
 klopt(env["HOME"] == str(home) and env["FLATPAK_USER_DIR"] == str(THUIS / ".local/share/flatpak"),
       "Flatpak: zijn gegevens in quarantaine, je eigen Flatpak-apps blijven te vinden")
 cmd, _env = q.opdracht(q.Doel("appimage", "Tool", bestand=str(ai)), home, internet=True)
