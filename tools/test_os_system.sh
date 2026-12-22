@@ -1784,6 +1784,47 @@ echo 999999 >"$TMP/busy"
 BUGOS_UPDATE_WAIT=0 BUGOS_UPDATE_WAITS=5 draai bugos-updates nu
 klopt '[ $code -ne 0 ] && grep -q "Transaction in progress" "$TMP/uit"' "B167: 'Update now' does not wait forever"
 rm -f "$TMP/bin/flatpak"
+
+# B242: 'Go back' while BugOS is updating itself failed with rpm-ostree's own error. That update is stopped first: going back
+# throws it away anyway, like one that waits for a restart. Is something else busy (Update now, another driver), then say so.
+nep systemctl 'echo "systemctl $*" >>"'"$TMP"'/steps"'
+nep rpm-ostree 'busy="$(cat "'"$TMP"'/busy")"
+case "$1" in
+status) jq -c --arg busy "$busy" ".transaction = (if \$busy == \"\" then null else [\$busy, \":1.9\", \"/\"] end)" "'"$TMP"'/versions.json"; exit;;
+cancel) [ ! -e "'"$TMP"'/stuck" ] || { echo "cancel" >>"'"$TMP"'/steps"; exit 124; }
+    : >"'"$TMP"'/busy"
+    [ ! -e "'"$TMP"'/after.json" ] || mv "'"$TMP"'/after.json" "'"$TMP"'/versions.json";;
+*) [ -z "$busy" ] || { echo "error: Transaction in progress: automatic (stage)" >&2; exit 1; };;
+esac
+echo "$*" >>"'"$TMP"'/steps"'
+two='{"deployments":[{"booted":true,"timestamp":2000},{"booted":false,"timestamp":1000}]}'
+three='{"deployments":[{"booted":false,"staged":true,"timestamp":3000},{"booted":true,"timestamp":2000},{"booted":false,"timestamp":1000}]}'
+go_back() {  # go_back BUSY WITH VERSIONS
+    rm -rf "$TMP/etc-bugos" "$TMP/var-bugos" "$TMP/steps"; kopie_updates; : >"$TMP/steps"
+    echo "$1" >"$TMP/busy"; echo "$2" >"$TMP/versions.json"
+    draai bugos-updates terug
+    steps="$(grep -v 'disable\|mask' "$TMP/steps" | paste -sd ',')"
+}
+STOP="systemctl stop rpm-ostreed-automatic.service" CANCEL="cancel,systemctl stop rpm-ostreed.service"
+go_back AutomaticUpdateTrigger "$two"
+klopt '[ $code -eq 0 ] && [ "$steps" = "$STOP,$CANCEL,rollback" ] && grep -q "^Done" "$TMP/uit" && ! grep -q "error:" "$TMP/uit"' \
+    "B242: 'Go back' while BugOS is updating itself: that update is stopped, and it goes back ($code: $steps)"
+echo "$three" >"$TMP/after.json"; go_back AutomaticUpdateTrigger "$two"
+klopt '[ $code -eq 0 ] && [ "$steps" = "$STOP,$CANCEL,cleanup -p,rollback" ]' \
+    "B242: ... and one that was ready just before it could be stopped is thrown away ($code: $steps)"
+go_back "" "$two"
+klopt '[ $code -eq 0 ] && [ "$steps" = "$STOP,rollback" ]' \
+    "B242: ... and one that still waits (for the end of a game) does not bring the new version back later ($code: $steps)"
+say="An update is already running. Try again in a few minutes."
+go_back Upgrade "$two"; first="$code $steps"; plain="$(cat "$TMP/uit")"
+touch "$TMP/stuck"; go_back AutomaticUpdateTrigger "$two"; rm -f "$TMP/stuck"
+klopt '[ "$first" = "4 $STOP" ] && [ "$plain" = "$say" ] && [ "$code $steps" = "4 $STOP,cancel" ] && [ "$(cat "$TMP/uit")" = "$say" ] &&
+    ! grep -rq hand "$TMP/etc-bugos" "$TMP/var-bugos" 2>/dev/null' \
+    "B242: ... something else is busy, or it cannot be stopped: that is said in plain words, and nothing changes ($first, $code $steps)"
+go_back AutomaticUpdateTrigger '{"deployments":[{"booted":true,"timestamp":2000}]}'
+klopt '[ $code -eq 3 ] && [ -z "$steps" ]' "B242: ... no older version to go back to: the update goes on ($code: $steps)"
+rm -rf "$TMP/etc-bugos" "$TMP/var-bugos"
+nep systemctl 'exit 0'
 nep rpm-ostree 'exit 0'
 
 # Permissions in the image: build.sh sets every file from system_files to 0644 and then restores 0755 with its

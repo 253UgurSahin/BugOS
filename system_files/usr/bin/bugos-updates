@@ -148,6 +148,10 @@ vastzetten() {
         | [.deployments[] | select((.staged // false) | not)][0]
         | (.booted == false and (.timestamp // 0) > ($nu // 0))' >/dev/null 2>&1
 }
+# busy_with: what rpm-ostree is doing at this moment ("AutomaticUpdateTrigger", "Upgrade", "Rebase" ...); nothing when idle.
+busy_with() {
+    echo "$1" | jq -r '.transaction[0] // empty' 2>/dev/null
+}
 # oudere_versie: er is een versie die ouder is dan deze. Zonder (net geïnstalleerd, of je ging al terug en startte
 # opnieuw op) zou rpm-ostree juist naar de nieuwere gaan.
 oudere_versie() {
@@ -280,6 +284,23 @@ terug)
     if [ "$VASTZETTEN" = 0 ] && [ -n "$STATUS" ] && ! oudere_versie "$STATUS"; then
         t "Er is geen oudere versie om naar terug te gaan." "There is no older version to go back to."
         exit 3
+    fi
+    # While BugOS is updating itself rpm-ostree refuses to go back: it does one thing at a time. Stop that update; going back
+    # throws it away anyway, like one that waits for a restart (below). The service first: it can also be waiting for the end
+    # of a game, and would then bring the new version back (B242).
+    [ "$(lees_keuze)" = auto ] && systemctl stop rpm-ostreed-automatic.service 2>/dev/null
+    STATUS="$(rpm-ostree status --json 2>/dev/null)"
+    if [ "$(busy_with "$STATUS")" = AutomaticUpdateTrigger ]; then
+        # The download goes on for a while after 'cancel' and keeps the files of ostree locked, so going back would wait for it:
+        # end the daemon too (it starts again by itself).
+        timeout 120 rpm-ostree cancel >/dev/null 2>&1 && systemctl stop rpm-ostreed.service 2>/dev/null
+        STATUS="$(rpm-ostree status --json 2>/dev/null)"
+    fi
+    # Something that someone asked for ('Update now', another driver) goes on. Code 4: for Settings.
+    if [ -n "$(busy_with "$STATUS")" ]; then
+        t "Er loopt al een update. Probeer het over een paar minuten nog eens." \
+            "An update is already running. Try again in a few minutes."
+        exit 4
     fi
     # Staat er een update klaar voor de volgende keer opstarten, dan weigert rpm-ostree terug te gaan:
     # die update eerst weghalen (hij komt later gewoon weer).

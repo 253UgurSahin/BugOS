@@ -1206,6 +1206,12 @@ _up.klaar_met("nu", 1, "error: Transaction in progress: (null)\n")
 klopt("al een update" in _up.melding.tekst.text(), f"U389: er loopt al een update: dat wordt gezegd ({_up.melding.tekst.text()!r})")
 # U422: 'hand' lukte niet omdat bewaren mislukte: Instellingen toont wat bugos-updates zegt.
 _t422 = sys.modules["bugos_settings_systeem"].t
+# B242: 'Go back' while another update is busy: bugos-updates says so in plain words (code 4). Not "Are you online?".
+_busy242 = _t422("Er loopt al een update. Probeer het over een paar minuten nog eens.",
+                 "An update is already running. Try again in a few minutes.")
+_up.klaar_met("terug", 4, _busy242 + "\n")
+klopt(_up.melding.tekst.text() == _busy242 and _up.melding.property("soort") == "let_op",
+      f"B242: 'Go back' while another update is busy says so ({_up.melding.property('soort')}, {_up.melding.tekst.text()!r})")
 _up.klaar_met("hand", 1, _t422("Dat lukte niet: de keuze kon niet bewaard worden (is je computer vol?).",
                                "That did not work: the choice could not be saved (is your computer full?).") + "\n")
 klopt("could not be saved" in _up.melding.tekst.text() or "kon niet bewaard" in _up.melding.tekst.text(),
