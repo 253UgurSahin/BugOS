@@ -54,4 +54,19 @@ for (const p of PAGES) {
     await expect(steps.last()).toContainText(p.install);
     await expect(section.getByRole('heading', { level: 2 })).not.toContainText(/four|vier/i);
   });
+
+  test(`F01-W3 it says what happens to Windows and to your files, and how to go back (${p.lang})`, async ({ page }) => {
+    await page.goto(p.path);
+    const section = page.locator('#overstappen');
+    await expect(section.getByRole('list').first().getByRole('listitem').last()).toContainText(p.removes);
+    await expect(section.getByText(p.undoOnly)).toBeVisible();
+    // "Undo everything" is about what came along. It never sounds as if it brings Windows back.
+    for (const text of await page.getByText(p.undo).allInnerTexts()) expect(text).not.toMatch(/the way it was|zoals het was/);
+    for (const question of [p.wayBack, p.files]) {
+      const summary = page.locator('#vragen').getByText(question);
+      await expect(summary).toBeVisible();
+      await summary.click();
+      await expect(summary.locator('..').getByRole('paragraph')).toContainText('Windows');
+    }
+  });
 }

@@ -1184,7 +1184,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
       <li class="rv" style="--d:.12s"><span class="nr">3</span><h3>Make a USB stick</h3><p>BugOS is downloaded, checked and put on the stick. What was on the stick is erased.</p></li>
       <li class="rv" style="--d:.18s"><span class="nr">4</span><h3>Take your files</h3><p>A copy of what you chose goes on that same stick.</p></li>
       <li class="rv" style="--d:.06s"><span class="nr">5</span><h3>Start from the stick</h3><p>Leave the stick in and restart the computer. While it starts, press F12, F11, F9 or Esc (it differs per computer) and choose the stick. Look around first: nothing on your computer has changed yet.</p></li>
-      <li class="rv" style="--d:.12s"><span class="nr">6</span><h3>Install BugOS</h3><p>Press "Install BugOS" and choose where it goes: next to Windows, or in place of Windows. After that, BugOS puts your files back with one button.</p></li>
+      <li class="rv" style="--d:.12s"><span class="nr">6</span><h3>Install BugOS</h3><p>Press "Install BugOS" and choose where it goes: next to Windows, or in place of Windows. In place of Windows removes Windows and everything on that disk. After that, BugOS puts your files back with one button.</p></li>
     </ol>
     <div class="knoppen stap-uit rv">
       <a class="knop knop-rood" href="https://github.com/253UgurSahin/BugOS/releases/latest/download/BugOS-Switch.zip">Download BugOS Switch</a>
@@ -1229,7 +1229,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
         </div>
       </div>
     </figure>
-    <p class="terugzetten">In BugOS, "Bring everything from your old PC" puts it all back with one button. Changed your mind? "Undo everything" puts it back the way it was.</p>
+    <p class="terugzetten">In BugOS, "Bring everything from your old PC" puts it all back with one button. "Undo everything" only takes out again what came along: it does not bring Windows back.</p>
   </div>
 </section>
 
@@ -1257,6 +1257,8 @@ html[data-motion="paused"] [data-depth=""]:hover {
         <details><summary>Is BugOS really free?</summary><p>Yes, for everyone at home, at school and at non-profits, and it stays that way. The source code is open, so anyone can see how it works and help improve it. Making money with BugOS (selling it, putting it on computers you sell, or using it in a business) is not allowed without permission. There are no ads and you don't need an account.</p></details>
         <details><summary>Will my Windows programs work?</summary><p>Many will. Double-click an .exe and BugOS starts it with Wine. For well-known programs, like Spotify or Zoom, BugOS offers the real BugOS version right away. Some programs, like Adobe or the newest Office, don't work; for those, BugOS suggests a good alternative.</p></details>
         <details><summary>Can I keep Windows?</summary><p>Yes. The installer on the BugOS stick can make Windows a bit smaller, so BugOS fits next to it. When you start up, you pick which one you want to use.</p></details>
+        <details><summary>Can I go back to Windows later?</summary><p>Is BugOS next to Windows? Then Windows is still there: you choose it when the computer starts. Did you give BugOS the whole disk? Then Windows is gone. To get it back you install it again, from a USB stick that you make on a Windows computer with Microsoft's own tool. So look around from the BugOS stick first. That changes nothing on your computer.</p></details>
+        <details><summary>What happens to my photos and files?</summary><p>BugOS Switch puts a copy of what you choose on the USB stick. The originals stay in Windows. They only go away when you give BugOS the whole disk. So check first that everything you want to keep is on the stick or on another drive.</p></details>
         <details><summary>What if an update goes wrong?</summary><p>Then you pick yesterday's version when you start up. Everything is back the way it was. You can also do it in Settings → Updates, with the "Go back" button.</p></details>
         <details><summary>Is it good for gaming?</summary><p>For sure. Steam is one click away in the BugOS Store and brings Proton for Windows games, controllers work in Steam games and game mode gets the most out of your computer. Games with strict anti-cheat (some online shooters) sometimes don't work; check protondb.com to be sure.</p></details>
         <details><summary>Will my printer work?</summary><p>Most printers work right away, and BugOS shows its own simple print window. Doesn't yours work? Open Troubleshoot in Settings: it checks printing and takes you to Add printer.</p></details>
@@ -1306,7 +1308,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
       </li>
       <li class="rv">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5h12M11 3.5l4 4-4 4"/><path d="M21 16.5H9M13 12.5l-4 4 4 4"/></svg></span>
-        <h3>Bring everything from your old PC</h3><p>Files, extra folders, bookmarks, settings, Wi-Fi names, printers, fonts and e-mail. Never a password. Changed your mind? Undo everything.</p><span class="tag">Switching</span>
+        <h3>Bring everything from your old PC</h3><p>Files, extra folders, bookmarks, settings, Wi-Fi names, printers, fonts and e-mail. Never a password. Changed your mind? "Undo everything" takes it all out again.</p><span class="tag">Switching</span>
       </li>
       <li class="rv" style="--d:.08s">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.1a2 2 0 0 1-2 1.9H8.2a2 2 0 0 1-2-1.9L5 8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg></span>

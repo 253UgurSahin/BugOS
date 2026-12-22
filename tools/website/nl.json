@@ -562,8 +562,8 @@
    "<b>Videokaart</b><small>Nvidia gevonden (GeForce RTX 3060). BugOS Switch downloadt straks de versie voor Nvidia.</small>"
   ],
   [
-   "In BugOS, \"Bring everything from your old PC\" puts it all back with one button. Changed your mind? \"Undo everything\" puts it back the way it was.",
-   "In BugOS zet \"Haal alles van je oude pc\" alles met één knop terug. Toch niet? \"Alles terugdraaien\" maakt het weer zoals het was."
+   "In BugOS, \"Bring everything from your old PC\" puts it all back with one button. \"Undo everything\" only takes out again what came along: it does not bring Windows back.",
+   "In BugOS zet \"Haal alles van je oude pc\" alles met één knop terug. \"Alles terugdraaien\" haalt alleen weer weg wat er meekwam: het haalt Windows niet terug."
   ],
   [
    ">Good to know<",
@@ -678,8 +678,8 @@
    "<h3>Haal alles van je oude pc</h3>"
   ],
   [
-   "Files, extra folders, bookmarks, settings, Wi-Fi names, printers, fonts and e-mail. Never a password. Changed your mind? Undo everything.",
-   "Bestanden, extra mappen, bladwijzers, instellingen, wifi-namen, printers, lettertypen en e-mail. Nooit een wachtwoord. Toch niet? Alles terugdraaien."
+   "Files, extra folders, bookmarks, settings, Wi-Fi names, printers, fonts and e-mail. Never a password. Changed your mind? \"Undo everything\" takes it all out again.",
+   "Bestanden, extra mappen, bladwijzers, instellingen, wifi-namen, printers, lettertypen en e-mail. Nooit een wachtwoord. Toch niet? \"Alles terugdraaien\" haalt het er allemaal weer uit."
   ],
   [
    "<span class=\"tag\">Switching</span>",
@@ -1214,8 +1214,24 @@
    "<h3>BugOS installeren</h3>"
   ],
   [
-   "Press \"Install BugOS\" and choose where it goes: next to Windows, or in place of Windows. After that, BugOS puts your files back with one button.",
-   "Druk op \"BugOS installeren\" en kies waar het komt: naast Windows, of in plaats van Windows. Daarna zet BugOS je bestanden met één knop terug."
+   "Press \"Install BugOS\" and choose where it goes: next to Windows, or in place of Windows. In place of Windows removes Windows and everything on that disk. After that, BugOS puts your files back with one button.",
+   "Druk op \"BugOS installeren\" en kies waar het komt: naast Windows, of in plaats van Windows. Dat laatste verwijdert Windows en alles wat op die schijf staat. Daarna zet BugOS je bestanden met één knop terug."
+  ],
+  [
+   "<summary>Can I go back to Windows later?</summary>",
+   "<summary>Kan ik later terug naar Windows?</summary>"
+  ],
+  [
+   "Is BugOS next to Windows? Then Windows is still there: you choose it when the computer starts. Did you give BugOS the whole disk? Then Windows is gone. To get it back you install it again, from a USB stick that you make on a Windows computer with Microsoft's own tool. So look around from the BugOS stick first. That changes nothing on your computer.",
+   "Staat BugOS naast Windows? Dan is Windows er nog: je kiest het bij het opstarten. Heb je BugOS de hele schijf gegeven? Dan is Windows weg. Terug kan door Windows opnieuw te installeren, vanaf een USB-stick die je op een Windows-computer maakt met het programma van Microsoft. Kijk dus eerst rond vanaf de BugOS-stick. Dan verandert er niets aan je computer."
+  ],
+  [
+   "<summary>What happens to my photos and files?</summary>",
+   "<summary>Wat gebeurt er met mijn foto's en bestanden?</summary>"
+  ],
+  [
+   "BugOS Switch puts a copy of what you choose on the USB stick. The originals stay in Windows. They only go away when you give BugOS the whole disk. So check first that everything you want to keep is on the stick or on another drive.",
+   "BugOS Switch zet een kopie van wat je kiest op de USB-stick. De originelen blijven in Windows staan. Ze gaan pas weg als je BugOS de hele schijf geeft. Kijk dus eerst na of alles wat je wilt houden op de stick staat, of op een andere schijf."
   ]
  ]
 }

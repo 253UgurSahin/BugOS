@@ -1184,7 +1184,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
       <li class="rv" style="--d:.12s"><span class="nr">3</span><h3>USB-stick maken</h3><p>BugOS wordt gedownload, gecontroleerd en op de stick gezet. Wat er op de stick stond, wordt gewist.</p></li>
       <li class="rv" style="--d:.18s"><span class="nr">4</span><h3>Bestanden meenemen</h3><p>Een kopie van wat je koos gaat op diezelfde stick.</p></li>
       <li class="rv" style="--d:.06s"><span class="nr">5</span><h3>Vanaf de stick starten</h3><p>Laat de stick erin en start de computer opnieuw. Druk bij het opstarten op F12, F11, F9 of Esc (dat verschilt per computer) en kies de stick. Kijk eerst rond: er is nog niets aan je computer veranderd.</p></li>
-      <li class="rv" style="--d:.12s"><span class="nr">6</span><h3>BugOS installeren</h3><p>Druk op "BugOS installeren" en kies waar het komt: naast Windows, of in plaats van Windows. Daarna zet BugOS je bestanden met één knop terug.</p></li>
+      <li class="rv" style="--d:.12s"><span class="nr">6</span><h3>BugOS installeren</h3><p>Druk op "BugOS installeren" en kies waar het komt: naast Windows, of in plaats van Windows. Dat laatste verwijdert Windows en alles wat op die schijf staat. Daarna zet BugOS je bestanden met één knop terug.</p></li>
     </ol>
     <div class="knoppen stap-uit rv">
       <a class="knop knop-rood" href="https://github.com/253UgurSahin/BugOS/releases/latest/download/BugOS-Switch.zip">Download BugOS Switch</a>
@@ -1229,7 +1229,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
         </div>
       </div>
     </figure>
-    <p class="terugzetten">In BugOS zet "Haal alles van je oude pc" alles met één knop terug. Toch niet? "Alles terugdraaien" maakt het weer zoals het was.</p>
+    <p class="terugzetten">In BugOS zet "Haal alles van je oude pc" alles met één knop terug. "Alles terugdraaien" haalt alleen weer weg wat er meekwam: het haalt Windows niet terug.</p>
   </div>
 </section>
 
@@ -1257,6 +1257,8 @@ html[data-motion="paused"] [data-depth=""]:hover {
         <details><summary>Is BugOS echt gratis?</summary><p>Ja, voor iedereen thuis, op school en bij organisaties zonder winstoogmerk, en dat blijft zo. De broncode is open, dus iedereen kan zien hoe het werkt en meehelpen het beter te maken. Geld verdienen met BugOS (het verkopen, het op computers zetten die je verkoopt, of het in een bedrijf gebruiken) mag niet zonder toestemming. Er is geen reclame en je hebt geen account nodig.</p></details>
         <details><summary>Werken mijn Windows-programma's?</summary><p>Veel wel. Dubbelklik op een .exe en BugOS start hem met Wine. Voor bekende programma's, zoals Spotify of Zoom, biedt BugOS meteen de echte BugOS-versie aan. Sommige programma's, zoals Adobe of de nieuwste Office, werken niet; daarvoor stelt BugOS een goed alternatief voor.</p></details>
         <details><summary>Kan ik Windows houden?</summary><p>Ja. Het installatieprogramma op de BugOS-stick kan Windows wat kleiner maken, zodat BugOS ernaast past. Bij het opstarten kies je welke je wilt gebruiken.</p></details>
+        <details><summary>Kan ik later terug naar Windows?</summary><p>Staat BugOS naast Windows? Dan is Windows er nog: je kiest het bij het opstarten. Heb je BugOS de hele schijf gegeven? Dan is Windows weg. Terug kan door Windows opnieuw te installeren, vanaf een USB-stick die je op een Windows-computer maakt met het programma van Microsoft. Kijk dus eerst rond vanaf de BugOS-stick. Dan verandert er niets aan je computer.</p></details>
+        <details><summary>Wat gebeurt er met mijn foto's en bestanden?</summary><p>BugOS Switch zet een kopie van wat je kiest op de USB-stick. De originelen blijven in Windows staan. Ze gaan pas weg als je BugOS de hele schijf geeft. Kijk dus eerst na of alles wat je wilt houden op de stick staat, of op een andere schijf.</p></details>
         <details><summary>Wat als een update misgaat?</summary><p>Dan kies je bij het opstarten de versie van gisteren. Alles is weer zoals het was. Het kan ook in Instellingen → Updates, met de knop "Teruggaan".</p></details>
         <details><summary>Is het goed om op te gamen?</summary><p>Zeker. Steam haal je met één klik uit de BugOS Winkel en neemt Proton voor Windows-games mee, controllers werken in Steam-games en de game-modus haalt het meeste uit je computer. Games met strenge anti-cheat (sommige online shooters) werken soms niet; kijk voor de zekerheid op protondb.com.</p></details>
         <details><summary>Werkt mijn printer?</summary><p>De meeste printers werken meteen, en BugOS laat zijn eigen, eenvoudige afdrukvenster zien. Werkt die van jou niet? Open Probleemoplossing in Instellingen: het controleert het afdrukken en brengt je naar Printer toevoegen.</p></details>
@@ -1306,7 +1308,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
       </li>
       <li class="rv">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5h12M11 3.5l4 4-4 4"/><path d="M21 16.5H9M13 12.5l-4 4 4 4"/></svg></span>
-        <h3>Haal alles van je oude pc</h3><p>Bestanden, extra mappen, bladwijzers, instellingen, wifi-namen, printers, lettertypen en e-mail. Nooit een wachtwoord. Toch niet? Alles terugdraaien.</p><span class="tag">Overstappen</span>
+        <h3>Haal alles van je oude pc</h3><p>Bestanden, extra mappen, bladwijzers, instellingen, wifi-namen, printers, lettertypen en e-mail. Nooit een wachtwoord. Toch niet? "Alles terugdraaien" haalt het er allemaal weer uit.</p><span class="tag">Overstappen</span>
       </li>
       <li class="rv" style="--d:.08s">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.1a2 2 0 0 1-2 1.9H8.2a2 2 0 0 1-2-1.9L5 8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg></span>
