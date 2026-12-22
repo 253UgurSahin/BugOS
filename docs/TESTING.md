@@ -617,6 +617,9 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 **Family** (beta; Settings > Account and privacy > Family; a second, standard account as the child)
 - [ ] **Add a child** makes a standard account (asks for the administrator password once) and it shows under Your
       family with "No limits"; `cat /var/lib/bugos/family/policy.json` lists it
+- [ ] The minute timer: `systemctl is-active bugos-family.timer` says inactive without a child, also after a restart, and
+      active from the first child on. With a child `journalctl -u bugos-family.service --since -5min` shows no lines
+      every minute. After **Remove from family** for the last child, or after removing that account, it is inactive again
 - [ ] **Screen time**: a limit of 10 minutes for today. Sign in as the child: after 5 and 9 minutes a notification in
       the child's language ("5 minutes left", "1 minute left"); at 10 minutes the screen locks; unlocked again, the
       session ends within a minute (`journalctl -t bugos-family`)

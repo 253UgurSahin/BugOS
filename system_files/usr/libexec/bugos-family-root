@@ -77,7 +77,12 @@ def set_policy(user: str, enabled: bool, days: list) -> int:
     fam.save_policy(children)
     log(f"set-policy {user}: {'added as a child' if new else 'screen time changed'}, limits "
         f"{'on' if enabled else 'off'} ({who()})")
-    return fam.tick()
+    code = fam.tick()
+    # From now on every minute (fam.tick stops the timer again after the last child).
+    start = fam.run("systemctl", "start", fam.TIMER, timeout=60)[0]
+    if start:
+        log(f"{fam.TIMER}: start exit {start}", warning=True)
+    return 1 if code or start else 0
 
 
 @fam.locked()

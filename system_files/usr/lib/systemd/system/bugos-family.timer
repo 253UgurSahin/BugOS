@@ -1,6 +1,8 @@
-# BugOS Family: screen time is counted every minute (bugos-family.service).
+# BugOS Family: screen time is counted every minute (bugos-family.service), only while an account is a child: then
+# policy.json is there. bugos-family-root starts this timer with the first child and stops it after the last one.
 [Unit]
 Description=Count screen time for child accounts every minute
+ConditionPathExists=/var/lib/bugos/family/policy.json
 
 [Timer]
 OnBootSec=1min

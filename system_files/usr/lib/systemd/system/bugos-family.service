@@ -1,16 +1,19 @@
 # BugOS Family (Settings > Account and privacy > Family): counts children's screen time, warns them 5 and 1 minutes
 # before the end, locks their sessions at the limit, and rewrites the sign-in hours for pam_time
 # (/etc/security/bugos-family-time.conf). Runs once at boot, before anyone can sign in, and every minute from
-# bugos-family.timer. Does nothing when no account is a child.
+# bugos-family.timer. Not started when no account is a child (then there is no policy.json).
 [Unit]
 Description=Screen time for child accounts
 After=local-fs.target systemd-logind.service
 Before=display-manager.service systemd-user-sessions.service
+ConditionPathExists=/var/lib/bugos/family/policy.json
 
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/bugos-family-root tick
 Nice=10
+# No Starting, Finished and Deactivated in the journal every minute; what the helper itself has to say is a notice.
+LogLevelMax=notice
 
 [Install]
 WantedBy=multi-user.target

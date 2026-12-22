@@ -18,6 +18,8 @@ What we check:
     outside the hours sign-in is refused (pam_time file); a new day starts at 0; limits off only count;
   - a child whose account is gone, or who is an administrator now, leaves Family (tick, bugos-account-cleanup), and the
     page never shows it;
+  - the timer: starts with the first child, stops with the last one (removed, without an account, an administrator), never
+    starts without children, and writes no lines of its own every minute;
   - the page (preview data): today's screen time per child, Screen time saves through the backend, Add an existing
     account, Remove from family, Family-safe DNS with the dependency line for a connection with its own DNS, and the
     backend's pkexec calls outside preview.
@@ -515,6 +517,62 @@ FakeGrp.G.gr_mem = ["papa"]
 watched = (ROOT / "system_files/usr/lib/systemd/system/bugos-account-cleanup.path").read_text().splitlines()
 check("PathChanged=/etc/passwd" in watched and "PathChanged=/etc/group" in watched,
       "administrator now: at once, because the cleanup also runs when /etc/group changes")
+# B187: the minute timer only runs while there is a child. policy.json exists only then, and both units look at it, so a
+# computer without children starts nothing, also after a restart or an update from a version where the timer always ran.
+UNITS = ROOT / "system_files/usr/lib/systemd/system"
+timer = (UNITS / "bugos-family.timer").read_text().splitlines()
+service = (UNITS / "bugos-family.service").read_text().splitlines()
+check("ConditionPathExists=/var/lib/bugos/family/policy.json" in timer
+      and "ConditionPathExists=/var/lib/bugos/family/policy.json" in service,
+      "units: no timer and no start of the helper while no account is a child")
+started, stopped = ["systemctl", "start", "bugos-family.timer"], ["systemctl", "stop", "--no-block", "bugos-family.timer"]
+conf_file, shipped = Path(os.environ["BUGOS_FAMILY_TIME_CONF"]), ROOT / "system_files/etc/security/bugos-family-time.conf"
+
+
+def children_now(*users: str) -> None:
+    policy_file.write_text(fam.policy_text({u: fam.Child(u, True, days) for u in users}))
+    reset_calls()
+
+
+policy_file.unlink()
+reset_calls()
+check(helper.main(["set-policy", "anna", "on", spec]) == 0 and started in calls() and stopped not in calls(),
+      f"timer: starts with the first child ({calls('systemctl')})")
+set_state(systemctl_exit=1)
+check(helper.main(["set-policy", "anna", "on", spec]) == 1 and "bugos-family.timer: start exit 1" in LOG.read_text(),
+      "timer: when it cannot start, the change says so (nobody would count the time)")
+set_state(systemctl_exit=0)
+children_now("anna", "ben")
+helper.main(["remove-child", "ben"])
+check(stopped not in calls() and set(fam.load_policy()) == {"anna"}, "timer: stays while one child is left")
+helper.main(["remove-child", "anna"])
+check(calls("systemctl") == [stopped] and not policy_file.exists() and conf_file.read_text() == shipped.read_text(),
+      f"timer: stops with the last child, and nobody's sign-in hours are left ({calls('systemctl')})")
+for what, users in (("whose account is gone", ("gone-person",)), ("who is an administrator now", ("papa",)),
+                    ("(an empty list of an older version)", ())):
+    children_now(*users)
+    check(helper.main(["tick"]) == 0 and calls("systemctl") == [stopped] and not policy_file.exists(),
+          f"timer: stops without a child {what} ({calls('systemctl')})")
+children_now()
+policy_file.write_text('{"format": 1, "chil')
+helper.main(["tick"])
+check(not calls("systemctl") and policy_file.exists(), "timer: a damaged list is not taken for 'no children'")
+children_now("gone-person")
+conf_file.unlink()
+conf_file.mkdir()
+check(helper.main(["tick"]) == 1 and policy_file.exists() and not calls("systemctl"),
+      "timer: keeps trying while the sign-in hours cannot be written")
+conf_file.rmdir()
+# And with children no lines of systemd every minute (Starting, Finished, ...): only what the round itself says.
+import syslog  # noqa: E402
+levels: list = []
+real_syslog, syslog.syslog = syslog.syslog, lambda level, line: levels.append(level)
+fam.log("a line about the limits")
+fam.log("a warning", warning=True)
+syslog.syslog = real_syslog
+check("LogLevelMax=notice" in service and levels == [syslog.LOG_NOTICE, syslog.LOG_WARNING],
+      f"journal: no lines of systemd every minute, and the lines about the limits stay ({levels})")
+
 # Not only with the next minute: bugos-account-cleanup runs when /etc/passwd changes. 'nobody' has an account everywhere.
 import subprocess  # noqa: E402
 CLEANUP = ROOT / "system_files/usr/libexec/bugos-account-cleanup"

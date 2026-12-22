@@ -6,15 +6,15 @@ this PC. Pure Python without Qt: the root helper (/usr/libexec/bugos-family-root
 State (root-owned, /var/lib/bugos/family):
   policy.json        {"format": 1, "children": {"<user>": {"enabled": true, "days": "<spec>"}}}, 0644. A child is an
                      account listed here; one that does not exist any more, or is an administrator now, is
-                     dropped by the next round (bugos-account-cleanup starts one as soon as accounts change). <spec>
-                     is one entry per weekday, Monday first, e.g.
-                     "mo=120@0700-2100,tu=-@0000-2400,..." : the daily limit in minutes ('-' = no limit) and the
-                     allowed hours (HHMM-HHMM, 0000-2400 = all day).
+                     dropped by the next round (bugos-account-cleanup starts one as soon as accounts change). The
+                     file exists only while there is a child: bugos-family.timer and .service look at it. <spec> is
+                     one entry per weekday, Monday first, e.g. "mo=120@0700-2100,tu=-@0000-2400,..." : the daily limit
+                     in minutes ('-' = no limit) and the allowed hours (HHMM-HHMM, 0000-2400 = all day).
   usage/<user>.json  today's screen time: {"date", "seconds", "last", "warned", "locked"}, 0640 root:wheel (only
                      administrators read it; no browsing history, nothing but the seconds).
 
-Enforcement (bugos-family.timer runs `bugos-family-root tick` every minute, and once at boot before the display
-manager): the seconds a child has an active, unlocked session (logind) count toward today (locked: KWin's lock screen
+Enforcement (bugos-family.timer runs `bugos-family-root tick` every minute while there is a child, and once at boot
+before the display manager): the seconds a child has an active, unlocked session (logind) count toward today (locked: KWin's lock screen
 really runs; logind's LockedHint alone proves nothing, a session's owner may set it); 5 and 1 minutes before
 the limit or the end of the allowed hours a notification goes into the child's session; at 0 the sessions lock
 (loginctl lock-session), and a session unlocked again after that ends (loginctl terminate-user). Sign-in outside the
@@ -48,6 +48,7 @@ RESOLVED_DROPIN = Path(os.environ.get("BUGOS_FAMILY_RESOLVED", "/etc/systemd/res
 RESOLVED_RUN = Path(os.environ.get("BUGOS_FAMILY_RESOLVED_RUN", "/run/systemd/resolve"))
 PROC = Path(os.environ.get("BUGOS_FAMILY_PROC", "/proc"))
 HELPER = "/usr/libexec/bugos-family-root"
+TIMER = "bugos-family.timer"
 LOCK_SCREEN = "/usr/libexec/kscreenlocker_greet"
 KWIN = "/usr/bin/kwin_wayland"
 SAMPLE = bool(os.environ.get("BUGOS_INSTELLINGEN_VOORBEELD"))
@@ -64,7 +65,8 @@ DAY_SPEC = re.compile(r"^(mo|tu|we|th|fr|sa|su)=(-|\d{1,4})@(\d{4})-(\d{4})$")
 # ------------------------------------------------------------------------------------------------ journal ---
 
 def log(line: str, warning: bool = False) -> None:
-    """One line for the journal (journalctl -t bugos-family). BUGOS_FAMILY_LOG: also to this file (tests)."""
+    """One line for the journal (journalctl -t bugos-family). BUGOS_FAMILY_LOG: also to this file (tests). Not below
+    'notice': bugos-family.service drops that (systemd's own lines, every minute)."""
     path = os.environ.get("BUGOS_FAMILY_LOG")
     if path:
         try:
@@ -75,7 +77,7 @@ def log(line: str, warning: bool = False) -> None:
     try:
         import syslog
         syslog.openlog("bugos-family", 0, syslog.LOG_USER)
-        syslog.syslog(syslog.LOG_WARNING if warning else syslog.LOG_INFO, line)
+        syslog.syslog(syslog.LOG_WARNING if warning else syslog.LOG_NOTICE, line)
     except Exception:  # noqa: BLE001  logging never stops anything
         pass
 
@@ -563,9 +565,17 @@ def leave_family(children: dict[str, Child], user: str) -> None:
     usage_path(user).unlink(missing_ok=True)
 
 
+def _nobody_listed() -> bool:
+    """policy.json is there and names no child (a damaged file is something else)."""
+    try:
+        return json.loads((STATE_DIR / "policy.json").read_text(encoding="utf-8")).get("children") == {}
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def tick(now: datetime | None = None, uid_of=None) -> int:
     """One round (with locked()): drop who cannot be a child any more, count screen time, warn, lock or end sessions past
-    the limit, rewrite pam_time's file."""
+    the limit, rewrite pam_time's file. Without children the timer stops (bugos-family-root starts it again)."""
     now = now or datetime.now()
     stamp = int(now.timestamp())
     if uid_of is None:
@@ -632,6 +642,10 @@ def tick(now: datetime | None = None, uid_of=None) -> int:
     except OSError as e:
         log(f"tick: could not write {TIME_CONF}: {e}", warning=True)
         return 1
+    if _nobody_listed():
+        (STATE_DIR / "policy.json").unlink()
+        code = run("systemctl", "stop", "--no-block", TIMER)[0]
+        log(f"tick: no child accounts any more; {TIMER}: stop exit {code}")
     return 0
 
 
