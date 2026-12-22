@@ -730,7 +730,7 @@ class Rekenmachine(QWidget):
             else:
                 basis = self.geheugen if self.geheugen is not None else Decimal(0)
                 try:
-                    self.geheugen = rm.bereken(f"{basis}{'+' if code == 'M+' else '-'}({waarde})")
+                    self.geheugen = rm.bereken(rm.answer(basis) + ("+" if code == "M+" else "-") + rm.answer(waarde))
                 except rm.Fout:
                     return
         self.bij()

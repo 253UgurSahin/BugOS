@@ -377,6 +377,31 @@ klopt(w.boven_regel.text() == "2 + 42", f"M+ and MR ({w.boven_regel.text()})")
 QTest.keyClick(w, Qt.Key.Key_L, Qt.KeyboardModifier.ControlModifier)
 klopt(w.geheugen is None and not w.acties["MR"].isEnabled() and w.geheugen_label.isHidden(), "Ctrl+L (MC): memory empty")
 w.druk("C")
+
+# B466: M+ and M− with a number so small (or large) that Python writes it with an exponent, and with a negative one.
+_wrong, _strip = [], list(w.geschiedenis)
+for _in, _key, _next, _right in (("0,0000001", "M+", "5", "5.0000001"), ("0,0000001", "M-", "5", "-4.9999999"), ("5", "M-", "0,0000002", "4.9999998"),
+                                 ("5", "M-", "8", "-3"),
+                                 ("1/3", "M+", "1/3", "0." + "6" * rm.PRECISIE), ("0-5", "M+", "0-0,0000001", "-5.0000001")):
+    w.druk("MC")
+    for _sum, _code in ((_in, "MS"), (_next, _key)):
+        w.druk("C")
+        toetsen(_sum)
+        enter()
+        w.druk(_code)
+    if w.geheugen != Decimal(_right):
+        _wrong.append((_in, _key, _next, str(w.geheugen)))
+klopt(not _wrong, f"M+ and M− add the numbers themselves, however small ({_wrong})")
+w.druk("MC")
+w.druk("C")
+toetsen("1/30000000")
+enter()
+w.druk("M+")
+klopt(w.geheugen is not None and not w.geheugen_label.isHidden(), f"a very small answer goes into an empty memory with M+ ({w.geheugen})")
+w.druk("MC")
+w.druk("C")
+w.geschiedenis[:] = _strip
+w._hist_bij()
 _menu = [a.text() for a in w.menu.actions()]
 klopt(any("geheugen" in x for x in _menu) and any("Rekenstrook" in x for x in _menu) and any("Kopi" in x for x in _menu),
       f"the menu has memory, the strip and copy ({_menu})")
