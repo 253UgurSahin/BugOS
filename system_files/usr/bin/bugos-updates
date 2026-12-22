@@ -218,6 +218,7 @@ nu)
         exit 7
     fi
     als_beheerder "$@"
+    updates_priority normal   # you wait for this one (an automatic update that is busy gives way to everything)
     # Settings can be closed (or stop) while this runs. A write to its pipe then has to fail quietly instead of
     # stopping this script with SIGPIPE; the progress tool keeps reading rpm-ostree's output either way.
     trap '' PIPE

@@ -1,0 +1,13 @@
+# For what only has to run when nothing else needs the computer: automatic updates, setting up after installing. Nice= cannot do
+# that: it only counts between the processes of one service. The weight of a slice counts next to system.slice and user.slice,
+# so next to everything that you use, and "idle" gives way at once when one of your programs has something to do.
+[Unit]
+Description=Work in the background that gives way to everything else
+Before=slices.target
+
+[Slice]
+CPUWeight=idle
+IOWeight=10
+# Like system.slice: when memory runs out, the largest of these stops before your programs do.
+ManagedOOMMemoryPressure=kill
+ManagedOOMMemoryPressureLimit=80%

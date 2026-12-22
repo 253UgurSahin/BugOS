@@ -13,7 +13,7 @@ Type=simple
 ExecStart=/usr/bin/openrgb --server --server-host 127.0.0.1 --server-port 6742
 Restart=on-failure
 RestartSec=10
-Nice=10
+Slice=background.slice
 
 [Install]
 # Enabled by Settings > Devices > Lighting when you turn Lighting on; off by default.

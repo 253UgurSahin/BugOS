@@ -57,6 +57,9 @@ ostree-unverified-registry:ghcr.io/253ugursahin/* | ostree-unverified-image:dock
     ;;
 esac
 
+# Nobody waits for this download of all of BugOS: it gives way to what you do.
+trap '/usr/libexec/bugos-update-auto priority normal' EXIT
+/usr/libexec/bugos-update-auto priority idle
 if rpm-ostree rebase "ostree-image-signed:docker://$PLEK"; then
     touch "$KLAAR"
     echo "BugOS: updates worden voortaan op een handtekening gecontroleerd (actief na opnieuw opstarten)."

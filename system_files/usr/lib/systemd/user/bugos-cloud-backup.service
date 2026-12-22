@@ -6,6 +6,7 @@ ConditionKernelCommandLine=!rd.live.image
 [Service]
 Type=oneshot
 # Gentle: the rest of the computer should not notice it.
+Slice=idle.slice
 Nice=10
 IOSchedulingClass=idle
 ExecStart=/usr/bin/bugos-cloud-backup --run

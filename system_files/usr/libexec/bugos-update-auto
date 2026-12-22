@@ -7,6 +7,8 @@
 #   bugos-update-auto connected          ExecCondition of the app update: is there a connection at all?
 #   bugos-update-auto online             NetworkManager says that a connection came up (dispatcher.d/90-bugos-updates):
 #                                        start the updates that are due.
+#   bugos-update-auto priority idle|normal   around an update of BugOS that nobody waits for: rpm-ostree gives way to what
+#                                        you do (updates.slice), and has the usual priority again afterwards.
 #   bugos-update-auto ready              ExecStartPre of the two updates of your own account, as you: the apps that are
 #                                        installed only for you (flatpak-user-update.service, bugos-update-doosjes.service).
 #                                        Wait for a connection without a data plan, however long that takes.
@@ -79,6 +81,9 @@ case "${1:-} ${2:-}" in
     done
     /usr/bin/bugos-updates mag-vanzelf   # automatic updates may be off by now
     ;;
+"priority idle" | "priority normal")
+    updates_priority "$2"
+    ;;
 "online ")
     /usr/bin/bugos-updates mag-vanzelf || exit 0
     # Not counted as tried: the sign-in page of a hotel, a phone. The next event, or the next connection, may be the one.
@@ -93,7 +98,7 @@ case "${1:-} ${2:-}" in
     exit 0
     ;;
 *)
-    echo "Usage: bugos-update-auto done system|apps, connected, ready, or online" >&2
+    echo "Usage: bugos-update-auto done system|apps, connected, priority idle|normal, ready, or online" >&2
     exit 2
     ;;
 esac

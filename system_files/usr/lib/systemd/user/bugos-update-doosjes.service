@@ -14,6 +14,8 @@ ExecStartPre=/usr/libexec/bugos-update-auto ready
 # installed per user. '-': a maker whose download is gone must not stop the boxes from being updated.
 ExecStart=-/usr/bin/bugos-store-direct update-all
 ExecStart=/usr/bin/bugos-package --bijwerken
+# Give way to what you do. (What runs in a box is not in this service: bugos-package sees to that.)
+Slice=idle.slice
 Nice=19
 IOSchedulingClass=idle
 # It failed: again in half an hour, not only the next night (U473). Every time (a broken source of a program, say)? Then with

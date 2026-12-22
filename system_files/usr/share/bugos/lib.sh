@@ -227,6 +227,16 @@ bugos_disk_full() {
     grep -qiE "no space left on device|not enough (disk |free )?space|insufficient free space|min-free-space.* would be exceeded|disk quota exceeded" "$1"
 }
 
+# updates_priority idle|normal (as root): how rpm-ostree, which does the work of every update of BugOS in updates.slice, shares the
+# computer with what you do. idle: only what everything else leaves, for an update that nobody waits for. Until a restart.
+updates_priority() {
+    if [ "$1" = idle ]; then
+        systemctl set-property --runtime updates.slice CPUWeight=idle IOWeight=10
+    else
+        systemctl set-property --runtime updates.slice CPUWeight= IOWeight=
+    fi
+}
+
 # bugos_online check|passive: is the computer online? NetworkManager's connectivity 'full' is online; 'none',
 # 'limited' and 'portal' are not. 'unknown' (its connectivity check is off in Settings > Privacy and security, or cannot reach its
 # server) counts as online when there is a default route, so turning the check off never stops update checks.

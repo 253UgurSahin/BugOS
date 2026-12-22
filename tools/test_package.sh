@@ -197,6 +197,24 @@ rm -f "$TMP/doos-log" "$TMP/gevraagd"
 LANG=nl_NL.UTF-8 installeer "$TMP/eigen_1.0_amd64.deb" >/dev/null 2>&1
 klopt '! grep -q "distrobox stop" "$TMP/doos-log" && ! grep -q "podman pull\|distrobox create" "$TMP/doos-log" && grep -q "een paar minuten" "$TMP/gevraagd"' \
     "D-08: draaide het doosje al (een programma eruit is open), dan blijft het aan; geen nieuw doosje"
+# B608: podman starts every box in user.slice of your own systemd, next to your programs, whatever the priority of the program that
+# starts it (measured in the VM). So that slice goes behind everything else while BugOS works in a box, and back afterwards.
+nep systemctl 'echo "$*" >>"'"$TMP"'/boxes"'
+BEHIND="--user set-property --runtime user.slice CPUWeight=idle IOWeight=10"; BACK="--user set-property --runtime user.slice CPUWeight= IOWeight="
+nep distrobox 'echo "distrobox $1" >>"'"$TMP"'/boxes"; case "$1" in list) echo " bugos-ubuntu | Exited (0) 1 minute ago ";; enter) exit "$(cat "'"$TMP"'/box-works")";; esac; exit 0'
+for works in 0 1; do
+    echo $works >"$TMP/box-works"; rm -f "$TMP/boxes"
+    LANG=nl_NL.UTF-8 installeer "$TMP/eigen_1.0_amd64.deb" >/dev/null 2>&1
+    klopt '[ "$(grep -v "distrobox list" "$TMP/boxes" | paste -sd "|")" = "$BEHIND|distrobox enter|distrobox stop|$BACK" ]' \
+        "B608: installing in a box $([ $works = 0 ] && echo "that works" || echo "that fails") goes behind what you do, and then the boxes have their usual priority again"
+done
+nep podman '[ "$1" = ps ] && echo 0123456789ab; exit 0'
+rm -f "$TMP/boxes"
+LANG=nl_NL.UTF-8 installeer "$TMP/eigen_1.0_amd64.deb" >/dev/null 2>&1
+klopt '! grep -q set-property "$TMP/boxes" && grep -q "distrobox enter" "$TMP/boxes"' "B608: with a program of a box or a container of your own open, nothing changes for it"
+nep podman 'exit 0'
+rm -f "$TMP/bin/systemctl"
+nep distrobox 'echo "distrobox $*" >>"'"$TMP"'/doos-log"; case "$1" in list) echo " bugos-ubuntu | Up 5 minutes ";; enter) shift; while [ "$1" != -- ]; do shift; done; shift; exec "$@";; esac; exit 0'
 # VM-test 2026-11-23: (1) een oudere .deb over een nieuwere versie in het doosje mislukte ("-y was used without
 # --allow-downgrades"); (2) in het startmenu stond "Galculator (on bugos-ubuntu)". Nep-apt-get en nep-distrobox-export
 # schrijven hun argumenten op; nep-dpkg-deb zegt dat het pakket één programma met een venster heeft.
@@ -242,6 +260,19 @@ HOME="$TMP/thuis" XDG_RUNTIME_DIR="$TMP/run494" PATH="$TMP/bin:$PATH" bash "$TMP
 duur=$((SECONDS - begin))
 wait
 klopt '[ "$c494" -eq 0 ] && [ "$duur" -lt 2 ] && [ ! -e "$TMP/bijgewerkt" ]' "U494: 'Nu updaten' wacht niet op een dagelijkse doosjes-update die al loopt ($c494, ${duur}s)"
+# B608: the daily update of the boxes goes behind what you do; 'Update now' does not.
+nep systemctl 'echo "$*" >>"'"$TMP"'/boxes"'
+nep distrobox 'echo "distrobox $1" >>"'"$TMP"'/boxes"; case "$1" in list) echo " bugos-ubuntu ";; esac; exit 0'
+daily() { rm -f "$TMP/boxes"; HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" bash "$TMP/bugos-package" --bijwerken "$@" >/dev/null 2>&1; grep -v "distrobox list" "$TMP/boxes" | paste -sd "|"; }
+a="$(daily)"; b="$(daily --nu)"
+nep podman '[ "$1" = ps ] && echo 0123456789ab; exit 0'
+c="$(daily)"
+nep podman 'exit 0'
+nep distrobox 'echo "distrobox $1" >>"'"$TMP"'/boxes"; exit 0'      # (a box of your own only: nothing to update)
+d="$(daily)"
+klopt '[ "$a" = "$BEHIND|distrobox upgrade|distrobox stop|$BACK" ] && [ "$b" = "distrobox upgrade|distrobox stop" ] && [ "$c" = "$b" ] && [ -z "$d" ]' \
+    "B608: the daily update of the boxes goes behind what you do, 'Update now' does not, nor with a container of yours open ($a, $b, $c, $d)"
+rm -f "$TMP/bin/systemctl"
 # VM-test 2026-11-16: een trage dubbelklik en daarna 'Openen' gaf twee keer de vraag en twee installaties tegelijk.
 # Eén installatie tegelijk per doosje (slotmap met procesnummer in XDG_RUNTIME_DIR).
 RUN="$TMP/run"; mkdir -p "$RUN"
@@ -258,6 +289,7 @@ mkdir -p "$RUN/bugos-package-bugos-fedora.bezig"; echo $$ >"$RUN/bugos-package-b
 rm -f "$TMP/gevraagd" "$TMP/meldingen" "$TMP/dnf-args"
 touch "$TMP/tweede.rpm"; XDG_RUNTIME_DIR="$RUN" PATH="$TMP/bin:$PATH" NEP_UIT="$TMP/dnf-args" bash "$TMP/bugos-package" "$TMP/tweede.rpm"
 klopt '[ ! -e "$TMP/dnf-args" ] && grep -q "al bezig\|already installing" "$TMP/gevraagd" "$TMP/meldingen" 2>/dev/null'     "Eén tegelijk: loopt er al een installatie, dan geen tweede vraag of installatie, wel 'al bezig'"
+klopt '[ "$(cat "$RUN/bugos-package-bugos-fedora.bezig/pid" 2>/dev/null)" = $$ ]' "Eén tegelijk: de eerste houdt zijn slot"
 echo 999999 >"$RUN/bugos-package-bugos-fedora.bezig/pid"   # dit proces bestaat niet (meer)
 rm -f "$TMP/dnf-args"
 XDG_RUNTIME_DIR="$RUN" PATH="$TMP/bin:$PATH" NEP_UIT="$TMP/dnf-args" bash "$TMP/bugos-package" "$TMP/tweede.rpm"

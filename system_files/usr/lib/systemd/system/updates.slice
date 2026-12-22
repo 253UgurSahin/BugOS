@@ -1,0 +1,9 @@
+# rpm-ostree works in here (rpm-ostreed.service.d/50-bugos-slice.conf). The usual weight, for an update that you wait for; during an
+# automatic update this slice is idle, like idle.slice ('bugos-update-auto priority idle').
+[Unit]
+Description=Updates of BugOS
+Before=slices.target
+
+[Slice]
+ManagedOOMMemoryPressure=kill
+ManagedOOMMemoryPressureLimit=80%

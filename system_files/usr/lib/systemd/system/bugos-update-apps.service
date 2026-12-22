@@ -8,6 +8,7 @@ ConditionPathExists=/usr/bin/flatpak
 [Service]
 Type=oneshot
 # Low priority: never slow down what the user is doing.
+Slice=idle.slice
 Nice=19
 IOSchedulingClass=idle
 # Niet via een verbinding met een databundel (een telefoon-hotspot): NetworkManager zegt Metered 1 (ja) of

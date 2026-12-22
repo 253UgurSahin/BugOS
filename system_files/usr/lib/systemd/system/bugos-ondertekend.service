@@ -15,6 +15,7 @@ Type=exec
 ExecStart=/usr/bin/bugos-ondertekend
 Restart=on-failure
 RestartSec=30min
+Slice=idle.slice
 Nice=19
 IOSchedulingClass=idle
 

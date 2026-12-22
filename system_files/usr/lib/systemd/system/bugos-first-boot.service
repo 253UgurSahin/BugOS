@@ -18,6 +18,7 @@ ExecStart=/usr/bin/bugos-first-boot
 Restart=on-failure
 RestartSec=5min
 # Downloaden op de achtergrond: wat je zelf doet, gaat voor.
+Slice=idle.slice
 Nice=10
 IOSchedulingClass=idle
 

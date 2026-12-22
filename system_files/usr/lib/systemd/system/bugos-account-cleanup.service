@@ -16,7 +16,6 @@ StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/bugos-account-cleanup
-Nice=10
 
 [Install]
 WantedBy=multi-user.target

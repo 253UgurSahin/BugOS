@@ -1786,6 +1786,62 @@ klopt 'grep -qx "ExecCondition=/usr/libexec/bugos-update-auto connected" "$SD/sy
     grep -qx "ExecStopPost=-/usr/libexec/bugos-update-auto done apps" "$SD/system/bugos-update-apps.service" &&
     cat "$SD"/system/rpm-ostreed-automatic.service.d/*.conf | grep -qx "ExecStopPost=-/usr/libexec/bugos-update-auto done system"' \
     "B167: both services say when they ended well"
+# B608: Nice= gives way only to what runs in the same group of processes, and every service has a group of its own. Measured with
+# four busy programs of the user on four processors: an update with Nice=19 still took 69 percent of a processor. What does count
+# is the weight of the slice, next to system.slice and user.slice (or next to app.slice, for a service of your own account).
+for manager in system user; do
+    klopt 'f="$SD/$manager/idle.slice"; grep -qx "CPUWeight=idle" "$f" && grep -qx "IOWeight=10" "$f" && sd_goed "$f"' \
+        "B608: $manager/idle.slice: what runs in it only gets what everything else leaves"
+done
+klopt 'f="$SD/system/updates.slice"; [ -f "$f" ] && ! grep -q "Weight=" "$f" && sd_goed "$f"' "B608: updates.slice: an ordinary weight, until an update that nobody waits for"
+for f in system/idle.slice system/updates.slice; do   # (Fedora gives system.slice these, and every slice of your own account)
+    klopt 'grep -qx "ManagedOOMMemoryPressure=kill" "$SD/$f" && grep -qx "ManagedOOMMemoryPressureLimit=80%" "$SD/$f"' \
+        "B608: $f: an update that eats all memory is still the one to stop"
+done
+useless="$(grep -rlE "^(Nice|IOSchedulingClass|CPUWeight|IOWeight)=" "$SD/system" "$SD/user" --include="*.service" --include="*.conf" |
+    while read -r f; do grep -qE "^Slice=(idle|background)\.slice$" "$f" || echo "${f#"$SD/"}"; done | sort | paste -sd ' ')"
+klopt '[ -z "$useless" ]' "B608: every service with a low priority is in idle.slice or background.slice ($useless)"
+for f in system/bugos-update-apps.service system/bugos-ondertekend.service system/bugos-first-boot.service user/bugos-update-doosjes.service \
+    user/bugos-cloud-backup.service user/bugos-battery-usage.service user/bugos-memory-log.service \
+    user/flatpak-user-update.service.d/50-bugos-keuze.conf; do
+    klopt 'grep -qx "Slice=idle.slice" "$SD/$f"' "B608: ${f#*/} gives way to what you do"
+done
+# The daemon of rpm-ostree does the work of every update of BugOS, also of one that you wait for.
+klopt 'cat "$SD"/system/rpm-ostreed.service.d/*.conf 2>/dev/null | grep -qx "Slice=updates.slice"' "B608: rpm-ostree works in updates.slice"
+klopt 'cat "$SD"/system/rpm-ostreed-automatic.service.d/*.conf | grep -qx "ExecStartPre=-/usr/libexec/bugos-update-auto priority idle" &&
+    cat "$SD"/system/rpm-ostreed-automatic.service.d/*.conf | grep -qx "ExecStopPost=-/usr/libexec/bugos-update-auto priority normal"' \
+    "B608: the automatic update makes that slice idle, and puts it back"
+nep systemctl 'echo "$*" >>"'"$TMP"'/priority"'
+IDLE="set-property --runtime updates.slice CPUWeight=idle IOWeight=10"; NORMAL="set-property --runtime updates.slice CPUWeight= IOWeight="
+rm -f "$TMP/priority"
+draai bugos-update-auto priority idle; draai bugos-update-auto priority normal
+klopt '[ "$(cat "$TMP/priority" 2>/dev/null)" = "$(printf "%s\n%s" "$IDLE" "$NORMAL")" ]' "B608: ... with systemd, until the computer is off ($(paste -sd "|" "$TMP/priority" 2>/dev/null))"
+draai bugos-update-auto priority
+klopt '[ $code -eq 2 ]' "B608: ... and only these two"
+kopie_updates
+nep rpm-ostree 'echo "rpm-ostree $1" >>"'"$TMP"'/priority"; [ "$1" != status ] || echo "{\"deployments\":[{\"booted\":true,\"timestamp\":2000}],\"transaction\":null}"'
+nep flatpak 'exit 0'
+rm -f "$TMP/priority"
+draai bugos-updates nu
+klopt '[ "$(head -n 1 "$TMP/priority" 2>/dev/null)" = "$NORMAL" ] && grep -q "^rpm-ostree upgrade" "$TMP/priority"' \
+    "B608: 'Update now' has the ordinary priority, also when the automatic update was busy ($(head -n 1 "$TMP/priority" 2>/dev/null))"
+# The one time that a computer changes to signed updates it downloads all of BugOS in the background.
+mkdir -p "$TMP/signed"; echo key >"$TMP/signed/bugos.pub"
+sed -e "s|/var/lib/bugos|$TMP/signed|g" -e "s|/etc/pki/containers|$TMP/signed|g" -e "s|/usr/libexec/bugos-update-auto|$TMP/bugos-update-auto|g" \
+    "$BIN/bugos-ondertekend" >"$TMP/bugos-ondertekend"
+chmod +x "$TMP/bugos-update-auto"
+nep nm-online 'exit 0'
+for works in 0 1; do
+    nep rpm-ostree 'case "$1" in status) echo "{\"deployments\":[{\"booted\":true,\"timestamp\":2000,\"container-image-reference\":\"ostree-unverified-registry:ghcr.io/253ugursahin/bugos:latest\"}]}";;
+*) echo "$1" >>"'"$TMP"'/priority"; exit '$works';; esac'
+    rm -f "$TMP/priority"
+    draai bugos-ondertekend
+    klopt '[ "$(cat "$TMP/priority" 2>/dev/null)" = "$(printf "%s\n%s\n%s" "$IDLE" rebase "$NORMAL")" ] && [ $code -eq $works ]' \
+        "B608: ... and so does the change to signed updates, $([ $works = 0 ] && echo "when it works" || echo "when it does not") ($code, $(paste -sd "|" "$TMP/priority" 2>/dev/null))"
+done
+rm -f "$TMP/bin/nm-online" "$TMP/bugos-ondertekend"
+nep systemctl 'exit 0'
+
 DISPATCHER="$ROOT/system_files/usr/lib/NetworkManager/dispatcher.d/90-bugos-updates"
 sed "s|/usr/libexec/bugos-update-auto|$TMP/bin/update-auto|g" "$DISPATCHER" >"$TMP/dispatcher" 2>/dev/null
 nep update-auto 'echo "$*" >>"'"$TMP"'/au-dispatched"'

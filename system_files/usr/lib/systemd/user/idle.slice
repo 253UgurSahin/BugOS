@@ -1,0 +1,8 @@
+# The same as idle.slice of the system, for services of your own account: these give way to app.slice (your programs) and
+# session.slice (the desktop). background.slice is for a service that has to answer when something happens.
+[Unit]
+Description=Work in the background that gives way to everything else
+
+[Slice]
+CPUWeight=idle
+IOWeight=10

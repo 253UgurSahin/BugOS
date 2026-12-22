@@ -5,5 +5,6 @@ Description=BugOS: warn in the journal when memory goes somewhere unusual
 Type=oneshot
 ExecStart=/usr/libexec/bugos-memory-log
 # A few milliseconds every five minutes, but never in the way of what you are doing.
+Slice=idle.slice
 Nice=19
 IOSchedulingClass=idle

@@ -12,6 +12,20 @@
 # shellcheck source=system_files/usr/share/bugos/lib.sh
 . /usr/share/bugos/lib.sh
 
+# boxes_give_way: until this script ends, what runs in a box only gets what everything else leaves. podman puts every box in
+# user.slice of your own systemd, next to your programs, whatever the priority of the program that started it (B608). Is a box
+# or a container of yours running already? Then nothing changes: your program in it would get slower too.
+LOCKED=0 BOXES_BEHIND=0
+boxes_give_way() {
+    [ -z "$(podman ps -q 2>/dev/null 9>&-)" ] || return 0
+    systemctl --user set-property --runtime user.slice CPUWeight=idle IOWeight=10 2>/dev/null && BOXES_BEHIND=1
+}
+at_exit() {
+    [ "$LOCKED" = 0 ] || rm -rf "$SLOT"
+    [ "$BOXES_BEHIND" = 0 ] || systemctl --user set-property --runtime user.slice CPUWeight= IOWeight= 2>/dev/null
+}
+trap at_exit EXIT
+
 # bugos-package --bijwerken: de doosjes van BugOS bijwerken (elke dag, bij 'Updates vanzelf') (U465).
 if [ "${1:-}" = --bijwerken ]; then
     command -v distrobox >/dev/null 2>&1 || exit 0
@@ -29,6 +43,8 @@ if [ "${1:-}" = --bijwerken ]; then
         fi
     fi
     lijst="$(distrobox list 2>/dev/null 9>&-)"
+    # Every day in the background: what you do goes first. ('Update now': you wait for it.)
+    [ "${2:-}" = --nu ] || ! grep -qE " bugos-(fedora|ubuntu) " <<<"$lijst" || boxes_give_way
     mislukt=0
     for doos in bugos-fedora bugos-ubuntu; do
         if grep -q " $doos " <<<"$lijst"; then
@@ -129,7 +145,7 @@ if [ -n "${XDG_RUNTIME_DIR:-}" ]; then
         mkdir "$SLOT" 2>/dev/null || exit 0   # net een ander die ook overnam: die doet het
     fi
     echo $$ >"$SLOT/pid"
-    trap 'rm -rf "$SLOT"' EXIT
+    LOCKED=1
 fi
 
 # Stap 1: staat het in de Winkel?
@@ -156,9 +172,9 @@ if [ -n "$GEVONDEN" ]; then
     if vraag "$(t \
         "\"$TOON\" staat ook in de BugOS Winkel. Dat is veiliger en wordt bijgewerkt met de rest.\n\nWil je het uit de Winkel halen?" \
         "\"$TOON\" is also in the BugOS Store. That is safer and is updated with everything else.\n\nDo you want to get it from the Store?")"; then
-        # exec vervangt dit proces: de trap van het slot loopt dan niet, dus het slot nu zelf weghalen (anders zei
+        # exec vervangt dit proces: at_exit loopt dan niet, dus het slot nu zelf weghalen (anders zei
         # BugOS 'al bezig' zolang de Winkel open stond).
-        [ -n "${SLOT:-}" ] && rm -rf "$SLOT"
+        [ "$LOCKED" = 0 ] || rm -rf "$SLOT"
         exec bugos-store "appstream://$GEVONDEN"
     fi
 fi
@@ -168,11 +184,11 @@ fi
 # Op een trage computer bleef het scherm daarbij minutenlang hangen, met maar één melding "Bezig met installeren..."
 # in 9 minuten (D-07). Daarom: alles met lage voorrang, echte stappen in de melding, en vooraf zeggen hoe lang het duurt.
 
-# Lage voorrang: de processor alleen als niets anders hem wil (CPUWeight=idle), de schijf met weinig gewicht
-# (IOWeight=10), en ook nice/ionice (die gaan over op podman, conmon en alles in het doosje). systemd-run --scope
-# maakt er een eigen eenheid van (run-….scope) in plaats van die van 'Pakket installeren (BugOS)': dan staat het
-# doosje ook niet als jouw geopende programma in Taakbeheer (D-08). Eerst proberen of systemd-run hier werkt (zonder
-# gebruikers-systemd, zoals in een test, lukt dat niet); anders alleen nice en ionice.
+# Low priority: the processor only when nothing else wants it (CPUWeight=idle), the disk with little weight (IOWeight=10).
+# This is for what runs outside the box (downloading and unpacking it); for what runs in the box see boxes_give_way.
+# systemd-run --scope gives it a unit of its own (run-….scope) instead of the one of 'Install package (BugOS)': then it is not
+# one of your open programs in Task Manager either (D-08). First try whether systemd-run works here (not without a systemd of
+# the user, as in a test); else only nice and ionice.
 LAAG=()
 SYSTEMD_LAAG=(systemd-run --user --scope --quiet --collect -p CPUWeight=idle -p IOWeight=10)
 if command -v systemd-run >/dev/null 2>&1 && timeout 10 "${SYSTEMD_LAAG[@]}" -- true >/dev/null 2>&1; then
@@ -302,6 +318,7 @@ stap_titel() {
 # we het na het installeren weer uit (D-08): het bleef anders de hele sessie draaien (honderden MB geheugen).
 DRAAIDE_AL=0
 doos_draait "$DOOS" && DRAAIDE_AL=1
+boxes_give_way
 
 if [ "$NIEUWE_DOOS" = 1 ]; then
     LOG="$(mktemp)"

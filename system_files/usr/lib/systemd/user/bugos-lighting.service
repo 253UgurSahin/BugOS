@@ -9,4 +9,4 @@ After=bugos-openrgb.service
 Type=simple
 # Sets the lighting when the server has found the devices and each time its list changes; waits on its socket in between.
 ExecStart=/usr/bin/bugos-lighting watch
-Nice=10
+Slice=background.slice
