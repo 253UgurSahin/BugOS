@@ -12,7 +12,7 @@ from pathlib import Path
 
 import bugos_apps
 import bugos_config as bi
-from bugos_ui import TAAL, Groep, Knop, Rij, label, leeg_groep, px, start, t, vraag_ja
+from bugos_ui import TAAL, Banner, Groep, Knop, Rij, label, leeg_groep, px, start, t, vraag_ja
 from bugos_settings_onderdelen import Blad, Keuzes, beta_row, log_hidden, meer_knop, op_achtergrond, run_dialog
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
@@ -195,6 +195,8 @@ class AppOptionsDialog(QDialog):
                             t("Wie dit programma schaalt", "Who scales this program"), self.dpi),
                         "scherm", "windows-programs"))   # Beta with the Wine text size on Display
         self.layout().addWidget(g)
+        self.message = Banner("")                         # hidden until a choice could not be saved
+        self.layout().addWidget(self.message)
 
     def set_dpi(self, choice: str) -> None:
         import bugos_app_scaling as scaling
@@ -202,7 +204,13 @@ class AppOptionsDialog(QDialog):
         if bi.VOORBEELD:
             bi._VB.setdefault("dpi_apps", {})[exe] = choice
             return
-        op_achtergrond(self, lambda: scaling.set_app_choice(exe, choice), lambda _ok: None)
+
+        def done(saved) -> None:
+            # What is saved counts. Saved, but Wine did not take it now: bugos-exe tries again at the next start.
+            self.dpi.zet(saved)
+            self.message.zet("" if saved == choice else
+                             t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout")
+        op_achtergrond(self, lambda: (scaling.set_app_choice(exe, choice), scaling.app_choice(exe))[1], done)
 
 
 class AppsPagina(Blad):

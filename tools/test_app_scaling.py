@@ -230,6 +230,21 @@ dlg = sa.AppOptionsDialog(win, {"naam": "Notepad++", "soort": "windows", "sleute
 check(dlg.dpi is not None and dlg.dpi.knoppen["default"].isChecked(), "Apps > a Windows program: High DPI scaling, Default")
 dlg.dpi.knoppen["application"].click()
 check(bi._VB["dpi_apps"]["notepad++.exe"] == "application", "picking Program saves it (preview)")
+bi.VOORBEELD, real_save = False, sc.save
+dlg3 = sa.AppOptionsDialog(win, {"naam": "Notepad++", "soort": "windows", "sleutel": "Notepad++", "exe": "notepad++.exe"})
+sc.save = lambda _data: False          # a full disk
+dlg3.dpi.knoppen["system"].click()
+settle()
+check(dlg3.dpi.knoppen["default"].isChecked() and not dlg3.message.isHidden()
+      and dlg3.message.tekst.text() == "Couldn't save the setting.",
+      "B282 High DPI scaling that could not be saved: the dialog says so and shows what is saved")
+sc.save = real_save
+dlg3.dpi.knoppen["system"].click()
+settle()
+check(dlg3.dpi.knoppen["system"].isChecked() and sc.app_choice("notepad++.exe") == "system" and dlg3.message.isHidden(),
+      "B282 and when it works: saved, and the message is gone")
+sc.set_app_choice("notepad++.exe", "default")
+bi.VOORBEELD = True
 dlg2 = sa.AppOptionsDialog(win, {"naam": "Firefox", "soort": "flatpak", "id": "org.mozilla.firefox"})
 check(getattr(dlg2, "dpi", None) is None, "a Store app has no High DPI scaling row")
 

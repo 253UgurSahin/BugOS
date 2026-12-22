@@ -292,8 +292,8 @@ class Schakelaars:
 
     def schakel(self, script: str, *voor: str):
         """Een schakelaar voor een bugos-script (game-modus, lichte stand, startmenu, ...). Tijdens het omzetten op
-        slot, en daarna opnieuw lezen wat er echt staat: lukte het niet (offline, Annuleren), dan springt hij terug,
-        en snel aan-uit loopt niet door elkaar (U126)."""
+        slot, en daarna opnieuw lezen wat er echt staat: lukte het niet (offline, Annuleren), dan springt hij terug
+        (with a message, unless you cancelled it yourself), en snel aan-uit loopt niet door elkaar (U126)."""
         if not hasattr(self, "schakels"):
             self.schakels = {}
             self.onbekend: set = set()
@@ -327,12 +327,15 @@ class Schakelaars:
         # van de ontwikkelaarsmodus (5-10 minuten) niet afbreekt.
         sein = Sein(self)
 
-        def gelezen(stand) -> None:
+        def gelezen(stand, code: int) -> None:
             schuif.zet_stil(stand is True)
             schuif.setEnabled(True)
+            if (stand is True) != aan and code != 126:   # 126 (pkexec): you closed the password window yourself
+                self.melding.toon(t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout")
             if game_mode or script == "bugos-light-mode":   # the lines of the settings they affect follow at once
                 deps.shared_changed()
-        sein.klaar.connect(lambda _c: op_achtergrond(self, lambda: status_van(script, *voor), gelezen))
+        sein.klaar.connect(lambda code: op_achtergrond(self, lambda: status_van(script, *voor),
+                                                       lambda stand: gelezen(stand, code)))
 
         def wacht_op_script() -> None:
             try:

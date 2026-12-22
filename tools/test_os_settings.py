@@ -788,25 +788,44 @@ klopt(_gevraagd == [str(_echte)], f"U114: 'Eigen foto kiezen' begint in de map A
 # (lukt het niet, bijv. offline, dan springt hij terug).
 _nep_ls = TMP / "nep-lichte-stand"
 _nep_ls.mkdir()
-(_nep_ls / "bugos-light-mode").write_text("#!/usr/bin/bash\n[ \"$1\" = status ] && { echo uit; exit 0; }\nsleep 0.3; exit 1\n")
+(_nep_ls / "bugos-light-mode").write_text(f"#!/bin/sh\n[ \"$1\" = status ] && {{ cat {_nep_ls}/stand; exit 0; }}\n"
+                                            f"sleep 0.3; echo $1 >{_nep_ls}/$(cat {_nep_ls}/waar); exit $(cat {_nep_ls}/code)\n")
 (_nep_ls / "bugos-light-mode").chmod(0o755)
 _oud_path = os.environ["PATH"]
-os.environ["PATH"] = f"{_nep_ls}:{_oud_path}"
-bi.VOORBEELD = False
-_up = _sys.SpelenPagina(venster)
-_sch = _up.schakels[("bugos-light-mode", ())]
-_sch.setChecked(True)
-_op_slot = not _sch.isEnabled()
-for _ in range(60):
-    wacht()
-    if _sch.isEnabled():
-        break
-    time.sleep(0.1)
-bi.VOORBEELD = True
-os.environ["PATH"] = _oud_path
-klopt(_op_slot and _sch.isEnabled() and not _sch.isChecked(),
+
+
+def _zet_om(code: int, bewaart: bool) -> tuple[bool, bool, bool, str]:
+    """Light mode on with a script that ends with this code: (locked meanwhile, usable again, on, the message)."""
+    for _naam, _inhoud in (("stand", "uit"), ("code", str(code)), ("waar", "stand" if bewaart else "nergens")):
+        (_nep_ls / _naam).write_text(_inhoud + "\n")
+    os.environ["PATH"] = f"{_nep_ls}:{_oud_path}"
+    bi.VOORBEELD = False
+    pagina = _sys.SpelenPagina(venster)
+    schuif = pagina.schakels[("bugos-light-mode", ())]
+    schuif.setChecked(True)
+    op_slot = not schuif.isEnabled()
+    for _ in range(60):
+        wacht()
+        if schuif.isEnabled():
+            break
+        time.sleep(0.1)
+    bi.VOORBEELD = True
+    os.environ["PATH"] = _oud_path
+    uit = op_slot, schuif.isEnabled(), schuif.isChecked(), pagina.melding.tekst.text()
+    pagina.deleteLater()
+    return uit
+
+
+_mis = _zet_om(1, False)
+klopt(_mis[:3] == (True, True, False),
       "U126: lichte stand aanzetten lukt niet: de schakelaar was op slot en springt daarna terug naar uit")
-_up.deleteLater()
+klopt(_mis[3] == "Kan de instelling niet opslaan.", f"B282: and Settings says that it was not saved ({_mis[3]!r})")
+klopt(_zet_om(0, False)[2:] == (False, "Kan de instelling niet opslaan."),
+      "B282: a script that says it worked while nothing changed: the same")
+_goed = _zet_om(0, True)
+klopt(_goed == (True, True, True, ""), f"B282: it worked: on, without a message ({_goed})")
+klopt(_zet_om(126, False) == (True, True, False, ""),
+      "B282: you closed the password window yourself (pkexec: 126): off again, without a message")
 
 # U133/U136: past een pagina niet (smal venster, grote letters), dan kun je opzij schuiven; de zijbalk groeit mee.
 import bugos_shell as _shell  # noqa: E402
