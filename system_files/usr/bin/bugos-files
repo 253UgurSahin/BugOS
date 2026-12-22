@@ -61,6 +61,7 @@ from bugos_files_onderdelen import RuimteBalk, SchijfRij, Zoekbalk, stijl, stip_
 from bugos_files_bewerken import laat_klembord_los, zet_op_klembord  # noqa: E402,F401
 from bugos_files_venster import Bestanden  # noqa: E402
 from bugos_files_dbus import kies_in_venster, lees_opdracht, luister_venster  # noqa: E402
+from bugos_files_silent import is_folder, is_there, silent  # noqa: E402
 from bugos_files_windows_paths import TRASH, UNKNOWN, windows_target  # noqa: E402
 from PySide6.QtCore import QUrl  # noqa: E402
 
@@ -75,9 +76,9 @@ def start_pad(args: list[str]) -> tuple[Path | None, Path | None]:
         # 'bugos-files Documents' vanuit een terminal: maak er een volledig pad van (anders werkt zoeken niet).
         # abspath en niet resolve: een snelkoppeling naar een map blijft gewoon zo heten.
         pad = Path(os.path.abspath(pad))
-        if pad.is_dir():
+        if is_folder(pad) or silent([pad]):   # (the window says that its drive does not answer)
             return pad, None
-        if os.path.lexists(pad):   # (a shortcut that leads nowhere too: bugos_files_links)
+        if is_there(pad):   # (a shortcut that leads nowhere too: bugos_files_links)
             return pad.parent, pad
     return None, None
 
@@ -121,7 +122,8 @@ def main() -> int:
         # Gestart door de dienst voor 'Toon in map': de map, met de dingen gekozen (en zo nodig Eigenschappen).
         map_, kies, eigenschappen = opdracht
         venster = Bestanden(map_, None)
-        kies_in_venster(venster, kies, eigenschappen)
+        if venster.huidig == Path(map_):
+            kies_in_venster(venster, kies, eigenschappen)
     else:
         start, kies_een = start_pad(sys.argv[1:])
         venster = Bestanden(start, kies_een)
@@ -135,7 +137,10 @@ def main() -> int:
     # Elk venster luistert naar de dienst: vraagt een app later 'Toon in map' voor de map die dit venster laat zien,
     # dan komt dit venster naar voren in plaats van een tweede (zoals de Verkenner van Windows).
     luister_venster(venster, token)
-    return uitvoeren(app, venster)
+    code = uitvoeren(app, venster)
+    if venster.voorbeelden.waiting():
+        os._exit(code)   # (a thread that waits for a drive that does not answer would keep the program alive)
+    return code
 
 
 if __name__ == "__main__":

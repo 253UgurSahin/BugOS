@@ -20,6 +20,9 @@ from bugos_drives import Schijf, mooie_maat, schijven
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, eigen_ruimte, schijf_van, thuis, vrije_ruimte, zit_in
 from bugos_files_drive import DRIVE, drive_icons, is_drive_level
 from bugos_files_links import folder_filter, nowhere_text, why_nowhere
+from bugos_files_rows import waiting_text
+from bugos_files_silent import allowed, drive_of, is_folder, places
+from bugos_speler import Reader
 from bugos_files_appdata import AppDataProxy, is_appdata
 from bugos_files_acties import JobRecord, Klus
 from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden, teken_map
@@ -143,6 +146,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
                                                  # App data (bugos_files_appdata.APPDATA)
         self.drive_apps = {}                     # tile path -> the app behind it (Store apps, System apps)
         self.lijst_schijven: list[Schijf] = []   # USB-sticks en andere schijven
+        self.near = places()                     # the drives that can be silent, when this folder was opened (bugos_files_silent)
+        self.reader = Reader(self)               # for not_answering (bugos_files_rows)
         self.bezig: set[str] = set()             # schijven die nu open of dicht gaan
         self.ruimte: dict[str, int] | None = None  # hoe groot Afbeeldingen, Video's, ... zijn (geteld)
         self.ruimte_tijd = 0.0
@@ -327,6 +332,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         # Zoom (Ctrl + mouse wheel, Ctrl+Plus/Minus/0 and the slider at the bottom right): bugos_files_zoom.
         self.zoom_setup()
         self.model.directoryLoaded.connect(lambda _p: (self.look_names(soon=True), self.ververs_staat()))
+        self.model.own.slow.connect(self.ververs_staat)
+        self.model.not_for_qt.connect(lambda p: self.ga_naar(Path(p)), Qt.ConnectionType.QueuedConnection)
         self.sorteer.rowsInserted.connect(lambda *_: self.ververs_staat())
         self.sorteer.rowsRemoved.connect(lambda *_: self.ververs_staat())
         self.sorteer.layoutChanged.connect(lambda *_: self.ververs_staat())
@@ -414,6 +421,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
 
         self.apparaten = DriveWatch(self, schijven, self.vul_zijbalk)
         self.vul_zijbalk()
+        if start and drive_of(start):
+            self.ga_naar(thuis(), geschiedenis=False)   # (there until that drive answers)
         self.ga_naar(start or thuis(), geschiedenis=False)
         if kies:
             QTimer.singleShot(400, lambda: self.selecteer(kies))
@@ -470,10 +479,15 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         aantal = model.rowCount(self.lijst.rootIndex())
         damaged = self.damaged.count(self.huidig) if self.in_folder else 0   # files that the model leaves out without a word (B479)
         gekozen = len(self.gekozen())
+        loading = self.in_folder and self.model.loading(self.huidig)
+        slow = loading and self.model.loading(self.huidig, slow=True)
         soort = ""
-        if aantal == 0 and (self.damaged.known() or not self.in_folder):
+        if aantal == 0 and (slow or not self.in_folder or self.damaged.known() and not loading):
             soort = "map"
-            if self.in_prullenbak:
+            if slow:
+                soort = "wait"
+                ic, kop, sub = "klok", waiting_text(), ""
+            elif self.in_prullenbak:
                 soort = "bak"
                 ic, kop, sub = "prullenbak", t("De prullenbak is leeg", "The trash is empty"), \
                     t("Wat je weggooit, komt eerst hier. Je kunt het terugzetten.", "What you delete comes here first. You can restore it.")
@@ -492,7 +506,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
                 ic, kop, sub = "map", t("Deze map is leeg", "This folder is empty"), \
                     t("Sleep er iets naartoe, of maak een nieuwe map.", "Drag something here, or make a new folder.")
             self.leeg_beeld.setPixmap(leeg_plaatje(ic, ic == "map", self.devicePixelRatioF()))
-            self.leeg_nieuw.setVisible(soort == "map" and os.access(self.huidig, os.W_OK))
+            self.leeg_nieuw.setVisible(soort == "map" and allowed(self.huidig, os.W_OK))
             self.leeg_herstel.setVisible(soort == "names" and can_repair(self.huidig))
             self.leeg_kop.setText(kop)
             self.leeg_sub.setText(sub)
@@ -502,7 +516,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
             self.stapel.setCurrentWidget(self.weergave())
         self.show_damaged(self.in_folder and soort != "names")
         items = aantal + (0 if self.sorteer.zoek else damaged)
-        delen = [t("1 item", "1 item") if items == 1 else t("{n} items", "{n} items").format(n=items)]
+        delen = [] if loading else [t("1 item", "1 item") if items == 1 else t("{n} items", "{n} items").format(n=items)]
         if gekozen:
             delen.append(t(f"{gekozen} gekozen", f"{gekozen} selected"))
         self.vrij.setText("")
@@ -639,7 +653,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
             self.ga_naar(self.drive_level, geschiedenis=False)   # the same level, filled again
             return
         self.voorbeelden.vergeet()
-        self.model.setRootPath("")   # (Qt reads a folder again only when it was somewhere else in between)
+        self.model.read_again()
         self.ga_naar(self.huidig, geschiedenis=False)
 
     def wissel_verborgen(self) -> None:
@@ -790,12 +804,15 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         if self.in_prullenbak:
             self.melding.toon(t("Zet het eerst terug om het te openen.", "Restore it first to open it."))
             return
-        paden = paden[:10]
-        nowhere = {pad: reason for pad in paden if (reason := why_nowhere(pad))}
+        self._open(paden[:10])
+
+    def _open(self, paden: list[Path]) -> None:
+        away = self.not_answering(paden, self._open)
+        nowhere = {pad: reason for pad in paden if pad not in away and (reason := why_nowhere(pad))}
         if nowhere:
             self.melding.toon(nowhere_text(list(nowhere.values())), "let_op")
         for pad in paden:
-            if pad in nowhere:
+            if pad in nowhere or pad in away:
                 continue
             if is_drive_level(pad):   # Programs and its levels (bugos_files_programs)
                 self.ga_naar(pad)
@@ -804,7 +821,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
             if app is not None:   # an app of Store apps or System apps: its real folder
                 self.open_location(app)
                 return
-            if pad.is_dir():
+            if is_folder(pad):
                 self.ga_naar(pad)
                 return
             # .exe/.msi naar bugos-exe, .deb/.rpm naar bugos-package, rechtstreeks: via kde-open weigerde KIO ze als

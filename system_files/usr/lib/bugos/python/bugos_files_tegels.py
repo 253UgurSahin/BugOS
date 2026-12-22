@@ -19,8 +19,9 @@ from bugos_ui import K, lijn_pixmap, px, t, zoeksleutel
 from bugos_files_plekken import AFBEELDING, ODF, PAD_ROL, SOORTEN, plek_namen, systeem_map, thuis, toon_naam
 from bugos_files_appdata import AppDataProxy
 from bugos_files_drive import system_locked, system_note
-from bugos_files_links import FILE, FOLDER, KIND_ROL, NOWHERE, broken_name, broken_tip, item_kind, row_kind, special_file
+from bugos_files_links import FILE, KIND_ROL, NOWHERE, SILENT, broken_name, folder_look, item_kind, mark_words, row_kind, silent_name
 from bugos_files_programs import APP_ICON_ROL, TEKEN_ROL
+from bugos_files_silent import drive_of
 from PySide6.QtCore import (
     QBuffer, QCollator, QLocale, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool,
     QTimer, QUrl, Signal,
@@ -254,6 +255,8 @@ class Voorbeelden(QObject):
         self.bezig: set[str] = set()
         self.pool = QThreadPool()
         self.pool.setMaxThreadCount(2)
+        self.away = QThreadPool()   # for drives that can be silent (bugos_files_silent): the others never wait for one of those
+        self.away.setMaxThreadCount(2)
         self.seinen = Seinen()
         self.seinen.klaar.connect(self._klaar)
         self.seinen.changed.connect(self._changed)
@@ -295,7 +298,7 @@ class Voorbeelden(QObject):
         self.drawn.clear()
         if stamps:
             self.looking = True
-            self.pool.start(LookAgain(stamps, self.seinen, self.generatie))
+            self._pool_for(*stamps).start(LookAgain(stamps, self.seinen, self.generatie))
 
     def _changed(self, stamps: dict[str, tuple[int, int] | None], generatie: int) -> None:
         """A new one as soon as the file stays the same, not all the time during a download or a recording. (The old one
@@ -315,7 +318,10 @@ class Voorbeelden(QObject):
             self.bezig.add(pad)
             # Nieuwste vraag eerst: wat je nu ziet (na snel schuiven) wacht niet achter alles wat je voorbij schoof (U512).
             self.volgnummer = getattr(self, "volgnummer", 0) + 1
-            self.pool.start(VoorbeeldTaak(pad, self.seinen, self.generatie, self.maat), self.volgnummer)
+            self._pool_for(pad).start(VoorbeeldTaak(pad, self.seinen, self.generatie, self.maat), self.volgnummer)
+
+    def _pool_for(self, *paths: str) -> QThreadPool:
+        return self.away if any(map(drive_of, paths)) else self.pool
 
     def zet_maat(self, maat: int) -> None:
         """The size thumbnails are made at from now on (bugos_files_zoom: thumbnail_bucket). Bigger: the ones on
@@ -361,13 +367,19 @@ class Voorbeelden(QObject):
         self.changing.clear()
         self.looking = False
         self.pool.clear()
+        self.away.clear()
         self.bezig.clear()
         self.generatie += 1
 
     def stop(self) -> None:
         self.look.stop()
-        self.pool.clear()
-        self.pool.waitForDone(1500)
+        for pool, patience in ((self.pool, 1500), (self.away, 200)):   # (a drive that does not answer may not hold up closing)
+            pool.clear()
+            pool.waitForDone(patience)
+
+    def waiting(self) -> bool:
+        """After stop(): is there a thread that still waits for a drive?"""
+        return any(pool.activeThreadCount() for pool in (self.pool, self.away))
 
 
 # ================================================================ tekenen ===
@@ -424,9 +436,12 @@ def teken_slot(p: QPainter, folder: QRectF) -> None:
     paint_badge(p, folder, "slot", "tekst2", 9)
 
 
-def paint_broken(p: QPainter, paper: QRectF) -> None:
-    """The mark on a shortcut that leads nowhere (bugos_files_links)."""
-    paint_badge(p, paper, "link-off", "let_op", 12)
+def paint_mark(p: QPainter, r: QRectF, kind: str) -> None:
+    """The mark of bugos_files_links on a folder or a paper: a shortcut that leads nowhere, or a drive that does not answer."""
+    if kind == NOWHERE:
+        paint_badge(p, r, "link-off", "let_op", 12)
+    elif kind.startswith(SILENT):
+        paint_badge(p, r, "kruis", "fout", 12)
 
 
 def paint_badge(p: QPainter, r: QRectF, icon: str, colour: str, smallest: float) -> None:
@@ -638,7 +653,7 @@ class TegelTekenaar(QStyledItemDelegate):
         # A level of Programs (bugos_files_programs) or App data in the home folder (bugos_files_appdata) is no
         # folder on disk, but it is one on screen.
         kind = "" if is_app else item_kind(index)
-        is_map = kind == FOLDER
+        is_map = folder_look(kind)
         rand = self._rand(z)
         plek = QRectF(r.left() + rand, r.top() + 10, r.width() - 2 * rand, self.BEELD_HOOGTE * z)
         if is_app:
@@ -651,8 +666,9 @@ class TegelTekenaar(QStyledItemDelegate):
             teken_map(p, m, index.data(TEKEN_ROL) or self.bijzonder.get(pad, ""))
             if system_locked(pad):
                 teken_slot(p, m)
+            paint_mark(p, m, kind)
         else:
-            voorbeeld = self.voorbeelden.pixmap(pad) if kind != NOWHERE else None
+            voorbeeld = self.voorbeelden.pixmap(pad) if kind == FILE else None
             if voorbeeld is not None and not voorbeeld.isNull():
                 maat = voorbeeld.size().scaled(plek.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
                 doel = QRectF(0, 0, maat.width(), maat.height())
@@ -677,8 +693,7 @@ class TegelTekenaar(QStyledItemDelegate):
                 papier = QRectF(0, 0, 62 * z, 80 * z)
                 papier.moveCenter(plek.center())
                 teken_papier(p, papier, Path(pad).suffix.lower().lstrip("."))
-                if kind == NOWHERE:
-                    paint_broken(p, papier)
+                paint_mark(p, papier, kind)
         naam = self.namen.get(pad) if is_map else None
         if is_app:
             naam = index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name
@@ -739,20 +754,20 @@ class Sorteerder(QSortFilterProxyModel):
     # The columns of the list view: QFileSystemModel has Name (0), Size (1), Type (2) and Date modified (3). The tiles
     # and the columns only show column 0; the list view shows all four, in the words and units of the rest of BugOS.
     def headerData(self, sectie: int, richting, rol=Qt.ItemDataRole.DisplayRole):  # noqa: N802
-        if richting == Qt.Orientation.Horizontal and rol == Qt.ItemDataRole.DisplayRole:
-            return {0: t("Naam", "Name"), 1: t("Grootte", "Size"), 2: t("Soort", "Type"),
-                    3: t("Gewijzigd", "Date modified")}.get(sectie)
-        return super().headerData(sectie, richting, rol)
+        if richting != Qt.Orientation.Horizontal or rol != Qt.ItemDataRole.DisplayRole:
+            return None   # (Qt's file model puts an empty picture before "Name", and the headings too high)
+        return {0: t("Naam", "Name"), 1: t("Grootte", "Size"), 2: t("Soort", "Type"), 3: t("Gewijzigd", "Date modified")}.get(sectie)
 
     def data(self, index: QModelIndex, rol=Qt.ItemDataRole.DisplayRole):
         kolom = index.column()
         if kolom and rol == Qt.ItemDataRole.DisplayRole:
             bron = self.sourceModel()
             idx = self.mapToSource(index)
+            kind = row_kind(bron, idx)
             if kolom == 1:
-                return "" if row_kind(bron, idx) != FILE else mooie_maat(bron.size(idx))
-            if kolom == 2 and row_kind(bron, idx) == NOWHERE:
-                return broken_name()
+                return mooie_maat(bron.size(idx)) if kind == FILE and bron.size(idx) >= 0 else ""
+            if kolom == 2 and kind.startswith((NOWHERE, SILENT)):
+                return broken_name() if kind == NOWHERE else silent_name()
             if kolom == 2:
                 if bron.isDir(idx):   # a folder in System says what it is for (usr: Programs and libraries)
                     return system_note(bron.filePath(idx)) or t("Bestandsmap", "File folder")
@@ -778,7 +793,7 @@ class Sorteerder(QSortFilterProxyModel):
     def _mark_words(self, index: QModelIndex) -> str:
         """The words with the mark on this row, "" for a row without one."""
         bron, idx = self.sourceModel(), self.mapToSource(index)
-        return broken_tip(bron.filePath(idx)) if row_kind(bron, idx) == NOWHERE else ""
+        return mark_words(bron.filePath(idx), row_kind(bron, idx))
 
     def zet_zoek(self, tekst: str) -> None:
         if hasattr(self, "beginFilterChange"):  # Qt 6.10 en nieuwer
@@ -804,8 +819,8 @@ class Sorteerder(QSortFilterProxyModel):
     def filterAcceptsRow(self, rij: int, ouder: QModelIndex) -> bool:  # noqa: N802
         bron = self.sourceModel()
         idx = bron.index(rij, 0, ouder)
-        if special_file(bron, idx):
-            return False
+        if not row_kind(bron, idx):
+            return False   # a pipe, a socket or a device
         if not self.verborgen and bron.filePath(ouder) == self.wortel and systeem_map(bron.filePath(idx)):
             return False   # lost+found at the top of a drive (see bugos_files_plekken.systeem_map)
         if not self.zoek:
@@ -825,7 +840,10 @@ class Sorteerder(QSortFilterProxyModel):
             fa, fb = bron.split(a), bron.split(b)
             if fa is not None and fb is not None:
                 a, b, bron = fa, fb, bron.files
-        map_a, map_b = bron.isDir(a), bron.isDir(b)
+        if hasattr(bron, "kind"):   # (a drive that does not answer stays among the folders: bugos_files_rows)
+            map_a, map_b = folder_look(bron.kind(a)), folder_look(bron.kind(b))
+        else:
+            map_a, map_b = bron.isDir(a), bron.isDir(b)
         if map_a != map_b:
             return map_a
         if self.omgekeerd:

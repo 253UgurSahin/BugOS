@@ -26,6 +26,7 @@ from bugos_ui import t
 from bugos_base import fit_name, is_damaged, real_name, split_ending, thread_run
 from bugos_drives import koppelingen
 from bugos_files_plekken import VERBERG_EXT, thuis, toon_naam, visible_name, zit_in
+from bugos_files_silent import drive_of, is_folder, real
 from PySide6.QtCore import QStorageInfo, QThread, QUrl, Signal
 
 
@@ -101,16 +102,21 @@ def _may_write(path: Path, files: bool = False) -> int | None:
 def _may_write_all(top: Path, files: bool = False) -> bool:
     """The same for everything in a folder. True: something changed."""
     changed = _may_write(top, files) is not None
-    for root, dirs, names in os.walk(top):   # from the top down: only then can we look into the next folder
+    for root, dirs, names in top.walk():   # from the top down: only then can we look into the next folder
         for name in dirs + (names if files else []):
-            changed = _may_write(Path(root) / name, files) is not None or changed
+            changed = _may_write(root / name, files) is not None or changed
     return changed
+
+
+def _own_drive(path: Path) -> Path:
+    """What to ask about the drive that this is on. For a shortcut that is its folder: it can lead to a drive that does not answer."""
+    return path.parent if path.is_symlink() else path
 
 
 def _on_read_only_drive(path: Path) -> bool:
     """Is this on a CD, a DVD, an ISO file? Everything there is read-only, but not because somebody wanted that."""
     try:
-        return bool(os.statvfs(path).f_flag & os.ST_RDONLY)
+        return bool(os.statvfs(_own_drive(path)).f_flag & os.ST_RDONLY)
     except OSError:
         return False
 
@@ -146,7 +152,7 @@ def _unmark(copy: Path, name: str) -> None:
     desktop without a question. name: what 'copy' is called, as it has a hidden name now."""
     files = [(copy, name)]
     if is_real_dir(copy):
-        files = [(Path(root) / n, n) for root, _dirs, names in os.walk(copy) for n in names]
+        files = [(root / n, n) for root, _dirs, names in copy.walk() for n in names]
     for path, called in files:
         try:
             mode = os.lstat(path).st_mode
@@ -158,14 +164,14 @@ def _unmark(copy: Path, name: str) -> None:
 
 def vrije_naam(doel: Path) -> Path:
     """Bestaat 'doel' al? Dan 'Naam (2).jpg', 'Naam (3).jpg', ... Nooit iets overschrijven."""
-    if not doel.exists() and not doel.is_symlink():
+    if not os.path.lexists(doel):   # (a shortcut is there; what it points to can be on a drive that does not answer)
         return doel
-    stam, ext = (doel.name, "") if doel.is_dir() else split_ending(doel.name)
+    stam, ext = (doel.name, "") if is_folder(doel) else split_ending(doel.name)
     longest = max(255, len(os.fsencode(doel.name)))   # a stick from Windows can have longer names than 255 bytes
     i = 2
     while True:
         kandidaat = doel.with_name(fit_name(stam, ext, f" ({i})", longest))
-        if not kandidaat.exists() and not kandidaat.is_symlink():
+        if not os.path.lexists(kandidaat):
             return kandidaat
         i += 1
 
@@ -293,7 +299,7 @@ def prullenbak_inhoud() -> list[tuple[Path, Path, Path | None]]:
     uit = []
     for info in (bak / "info").glob("*.trashinfo"):
         bestand = bak / "files" / info.name[: -len(".trashinfo")]
-        if bestand.exists() or bestand.is_symlink():
+        if os.path.lexists(bestand):
             uit.append((bestand, info, lees_herkomst(info)))
     uit.sort(key=lambda x: x[1].stat().st_mtime if x[1].exists() else 0, reverse=True)
     return uit
@@ -326,9 +332,9 @@ def vergeet_voorbeelden(pad: Path, echt: Path | None = None, bestaand: dict[str,
         return
     plekken = [pad] + ([echt] if echt is not None else [])
     bron = echt or pad
-    if bron.is_dir() and not bron.is_symlink():
-        for wortel, _mappen, bestanden in os.walk(bron):
-            deel = Path(wortel).relative_to(bron)
+    if is_real_dir(bron):
+        for wortel, _mappen, bestanden in bron.walk():
+            deel = wortel.relative_to(bron)
             for b in bestanden:
                 plekken.append(pad / deel / b)
                 if echt is not None:
@@ -356,7 +362,7 @@ def prullenbak_legen() -> int:
 
     def weg(p: Path) -> bool:
         try:
-            if p.is_dir() and not p.is_symlink():
+            if is_real_dir(p):
                 delete_tree(p, places)
             else:
                 p.unlink(missing_ok=True)
@@ -469,9 +475,10 @@ def give_new_name(oud: Path, ask) -> tuple[Path | None, str]:
     """Rename, in Files and on the desktop: ask for another name (ask: vraag_tekst) and give it. Returns the new path, and
     what went wrong in plain words ("" when nothing did); no path and no words: cancelled, or the name it had."""
     now = visible_name(oud.name)   # (as long as the name itself; real_name turns the marks back)
-    verborgen_ext = not oud.is_dir() and toon_naam(oud.name, False) != now
+    folder = is_folder(oud)
+    verborgen_ext = not folder and toon_naam(oud.name, False) != now
     nieuw = ask(t("Naam wijzigen", "Rename"), t("Nieuwe naam:", "New name:"), now,
-                ok=t("Naam wijzigen", "Rename"), kies_tot=None if oud.is_dir() else len(split_ending(oud.name)[0]))
+                ok=t("Naam wijzigen", "Rename"), kies_tot=None if folder else len(split_ending(oud.name)[0]))
     nieuw = real_name(nieuw or "", oud.name).strip()
     if not nieuw or nieuw == oud.name:
         return None, ""
@@ -535,10 +542,11 @@ def _kopieer_bestand(bron: Path, doel: Path, stop=None) -> None:
     """Eén bestand kopiëren met inhoud en datum. Kan de schijf de rechten niet bewaren, dan is dat goed zo.
     stop: dan in stukken, zodat 'Stoppen' ook midden in een grote film werkt (U115)."""
     _no_special_file(bron)
-    if stop is None or bron.is_symlink():
-        shutil.copyfile(bron, doel, follow_symlinks=False)
-        if not bron.is_symlink():
-            _count_bytes(os.lstat(bron).st_size)
+    if bron.is_symlink():
+        os.symlink(os.readlink(bron), doel)   # (copyfile() would ask what it points to: see _own_drive)
+    elif stop is None:
+        shutil.copyfile(bron, doel)
+        _count_bytes(os.lstat(bron).st_size)
     else:
         with open(bron, "rb") as van, open(doel, "wb") as naar:
             _copy_contents(van.fileno(), naar.fileno(), stop, _keep_holes(bron, doel))
@@ -556,10 +564,10 @@ _KEEPS_HOLES = ("btrfs", "ext4", "xfs", "f2fs", "tmpfs", "overlay")
 
 def _keep_holes(source: Path, target: Path) -> bool:
     """Has this file empty parts that take no space (the disk of a virtual machine is mostly empty), and can they stay so on
-    the other drive?"""
+    the other drive? (Not on a drive that can be silent, and QStorageInfo may not ask that one: see bugos_files_silent.)"""
     st = os.stat(source)
     return st.st_blocks * 512 < st.st_size and all(
-        bytes(QStorageInfo(str(p)).fileSystemType()).decode() in _KEEPS_HOLES for p in (source, target))
+        not drive_of(p) and bytes(QStorageInfo(str(p)).fileSystemType()).decode() in _KEEPS_HOLES for p in (source, target))
 
 
 def _copy_contents(source: int, target: int, stop, holes: bool) -> None:
@@ -657,14 +665,14 @@ def kent_hoofdletters(map_: Path) -> bool:
 def dubbele_namen(map_: Path) -> list[Path]:
     """Alles in 'map_' (ook dieper) dat alleen in hoofdletters verschilt van iets ernaast: de tweede en verder."""
     dubbel = []
-    for wortel, mappen, bestanden in os.walk(map_):
+    for wortel, mappen, bestanden in map_.walk():
         gezien: set[str] = set()
         for naam in sorted(mappen + bestanden):
             sleutel = naam.casefold()
             if sleutel in gezien:
-                dubbel.append(Path(wortel) / naam)
+                dubbel.append(wortel / naam)
             gezien.add(sleutel)
-        mappen[:] = [m for m in mappen if (Path(wortel) / m) not in dubbel]
+        mappen[:] = [m for m in mappen if (wortel / m) not in dubbel]
     return dubbel
 
 
@@ -675,7 +683,7 @@ def schrijf_weg(pad: Path) -> None:
     dus alleen op de achtergrond (in de Klus). Lukt het wegschrijven niet, dan is dat een echte fout."""
     try:
         libc = ctypes.CDLL(None, use_errno=True)
-        fd = os.open(pad, os.O_RDONLY)
+        fd = os.open(_own_drive(pad), os.O_RDONLY)
     except (OSError, AttributeError):
         os.sync()  # dan maar alles in één keer
         return
@@ -693,13 +701,11 @@ class Gestopt(BaseException):  # noqa: N818  geen fout: de gebruiker koos 'Stopp
 
 def _met_stop(stop):
     """Voor copytree: elk bestand in stukken, zodat 'Stoppen' ook midden in een grote film in een map werkt (U144)."""
-    def kopieer(bron, doel, **kw):
+    def kopieer(bron, doel):
         if stop():
             raise Gestopt()
         if os.path.isdir(doel):
             doel = os.path.join(doel, os.path.basename(bron))
-        if os.path.islink(bron):
-            return shutil.copy2(bron, doel, **kw)
         _kopieer_bestand(Path(bron), Path(doel), stop)
         return doel
     return kopieer
@@ -708,7 +714,7 @@ def _met_stop(stop):
 def op_losse_schijf(pad: Path) -> bool:
     """Staat dit op een USB-stick of andere losse schijf (in /run/media of /media)?"""
     try:
-        echt = str(pad.resolve())
+        echt = str(real(pad))
     except OSError:
         echt = str(pad)
     return echt.startswith(("/run/media/", "/media/")) or bool(os.environ.get("BUGOS_LOSSE_SCHIJF")) and \
@@ -765,7 +771,7 @@ def _copy_is_busy(half: Path, hours: int) -> bool:
     finally:
         if fd >= 0:
             os.close(fd)
-    return lately(half) or any(lately(os.path.join(root, name)) for root, dirs, files in os.walk(half)
+    return lately(half) or any(lately(os.path.join(root, name)) for root, dirs, files in half.walk()
                                for name in dirs + files)
 
 
@@ -778,7 +784,7 @@ def kopieer_een(bron: Path, doelmap: Path, verplaats: bool, achter: list | None 
     name: the name it gets in 'doelmap' (default its own name), for Undo (back under its old name) and Replace."""
     achter = [] if achter is None else achter
     name = name or bron.name
-    if is_real_dir(bron) and zit_in(doelmap, bron):   # (a shortcut to a folder can go into that folder)
+    if is_real_dir(bron) and zit_in(doelmap, bron, exact=True):   # (a shortcut to a folder can go into that folder)
         raise ValueError(t(f"'{bron.name}' kan niet in zichzelf.", f"'{bron.name}' cannot go inside itself."))
     if verplaats and bron.parent.resolve() == doelmap.resolve() and name == bron.name:
         return bron  # staat er al
@@ -797,7 +803,7 @@ def kopieer_een(bron: Path, doelmap: Path, verplaats: bool, achter: list | None 
     seen = _versions(bron) if verplaats else {}   # what we are going to copy: only that is deleted afterwards
     held = None
     try:
-        if bron.is_dir() and not bron.is_symlink():
+        if is_real_dir(bron):
             # Op een stick die geen hoofdletters kent, zou 'IMG_1.JPG' 'img_1.jpg' overschrijven (en bij
             # verplaatsen ben je er dan één kwijt). Zo'n tweede blijft hier staan, en dat zeggen we.
             overslaan: set[Path] = set()
@@ -862,9 +868,9 @@ def _versions(source: Path) -> dict[Path, tuple[int, int] | None]:
     """{path: its version} of a file, or of a folder and everything in it."""
     seen = {source: _version(source)}
     if is_real_dir(source):
-        for root, dirs, files in os.walk(source):
+        for root, dirs, files in source.walk():
             for name in dirs + files:
-                seen[Path(root) / name] = _version(Path(root) / name)
+                seen[root / name] = _version(root / name)
     return seen
 
 
@@ -933,12 +939,12 @@ def _delete_original(source: Path, seen: dict, keep: set[Path], copy: Path, chan
     def left() -> list[Path]:
         if not is_real_dir(source):
             return [source] if os.path.lexists(source) else []
-        return [p for root, dirs, files in os.walk(source) for p in (Path(root) / name for name in dirs + files)
+        return [p for root, dirs, files in source.walk() for p in (root / name for name in dirs + files)
                 if not is_real_dir(p) and keep.isdisjoint((p, *p.parents))]
 
     if is_real_dir(source):
-        for root, dirs, files in os.walk(source, topdown=False):
-            for p in (Path(root) / name for name in files + dirs):
+        for root, dirs, files in source.walk(top_down=False):
+            for p in (root / name for name in files + dirs):
                 if not keep.isdisjoint((p, *p.parents)):
                     continue
                 if not is_real_dir(p):
@@ -972,7 +978,7 @@ def _delete_copy(copy: Path, original: Path) -> list[tuple[Path, str]]:
 def ruim_op(pad: Path) -> None:
     """Haal een halve kopie weg (stil: er was al een fout)."""
     try:
-        if pad.is_dir() and not pad.is_symlink():
+        if is_real_dir(pad):
             _may_write_all(pad)   # copied from a CD: its folders are read-only
             shutil.rmtree(pad, ignore_errors=True)
         else:
@@ -990,8 +996,11 @@ REPLACE, SKIP, KEEP_BOTH = "replace", "skip", "keep_both"
 
 
 def is_real_dir(p: Path) -> bool:
-    """A folder itself, not a shortcut (symlink) to one."""
-    return p.is_dir() and not p.is_symlink()
+    """A folder itself, not a shortcut (symlink) to one: that can lead to a drive that does not answer."""
+    try:
+        return stat.S_ISDIR(os.lstat(p).st_mode)
+    except OSError:
+        return False
 
 
 def same_kind(a: Path, b: Path) -> bool:
@@ -1035,7 +1044,7 @@ def tree_size(path: Path, stop=None) -> int:
     if not stat.S_ISDIR(st.st_mode):
         return st.st_size if stat.S_ISREG(st.st_mode) else 0
     total = 0
-    for root, _dirs, files in os.walk(path):
+    for root, _dirs, files in path.walk():
         if stop and stop():
             break
         for name in files:
@@ -1062,7 +1071,7 @@ def merge_folder(source: Path, target: Path, move: bool, left_behind: list, on_f
     never overwrites anything. Every item that went is added to 'placed' as (where it was, where it is now), for
     Undo. When moving, an emptied 'source' goes away; what could not go along stays there, with its folder."""
     placed = [] if placed is None else placed
-    if zit_in(target, source):
+    if zit_in(target, source, exact=True):
         raise ValueError(t(f"'{source.name}' kan niet in zichzelf.", f"'{source.name}' cannot go inside itself."))
     for name in sorted(os.listdir(source)):
         if stop and stop():
@@ -1423,7 +1432,7 @@ class Weggooien(QThread):
                 continue
             vergeet_voorbeelden(p, bestaand=voorbeelden)   # (U244)
             try:
-                if p.is_dir() and not p.is_symlink():
+                if is_real_dir(p):
                     delete_tree(p)
                 else:
                     p.unlink()

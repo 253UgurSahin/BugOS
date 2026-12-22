@@ -27,6 +27,7 @@ from pathlib import Path
 
 from bugos_ui import t
 from bugos_files_plekken import zit_in
+from bugos_files_silent import allowed, is_folder, real
 
 
 # The level itself as a place: in the Back/Forward history and as the folder behind the first piece of the path.
@@ -70,10 +71,10 @@ def _journal_once(line: str) -> None:
 
 def _real_dir(pad: Path) -> Path | None:
     try:
-        echt = pad.resolve()
-        return echt if echt.is_dir() else None
+        echt = real(pad)
     except OSError:
         return None
+    return echt if is_folder(echt) else None
 
 
 def drive_folders() -> list[DriveFolder]:
@@ -130,7 +131,7 @@ def drive_anchor(pad: Path, programs_only: bool = False) -> tuple[list[tuple[str
     (or None), for a folder in Home, which keeps its own path unless it is in Programs (a Steam game)."""
     from bugos_files_programs import program_anchor
     try:
-        echt = Path(pad).resolve()
+        echt = real(pad)
     except OSError:
         echt = Path(pad)
     gevonden = program_anchor(echt)
@@ -151,7 +152,7 @@ def drive_chain(pad: Path) -> list[tuple[str, Path]]:
     """The whole path to a folder on the system drive, from System drive, with every piece (never shortened)."""
     pieces, base = drive_anchor(pad)
     try:
-        rest = Path(pad).resolve().relative_to(base.resolve()).parts
+        rest = real(pad).relative_to(real(base)).parts
     except (OSError, ValueError):
         rest = ()
     uit = list(pieces)
@@ -191,7 +192,7 @@ def drive_title(pad: Path) -> str | None:
     """The name of this folder when it is the top of a place of this level ('System' for /, 'Firefox' for its
     files folder), for the window title."""
     try:
-        echt = pad.resolve()
+        echt = real(pad)
     except OSError:
         return None
     anker = drive_anchor(echt)
@@ -243,9 +244,9 @@ def system_note(pad: str) -> str:
 
 
 def _writable(pad: str) -> bool:
-    return os.access(pad, os.W_OK)
+    return allowed(pad, os.W_OK)
 
 
 def system_locked(pad: str) -> bool:
     """A folder straight in System that you can not change (read-only, or the administrator's): it gets a lock."""
-    return in_system_root(pad) and os.path.isdir(pad) and not _writable(pad)
+    return in_system_root(pad) and is_folder(pad) and not _writable(pad)

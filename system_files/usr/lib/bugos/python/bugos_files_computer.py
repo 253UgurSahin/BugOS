@@ -36,6 +36,7 @@ from bugos_files_plekken import Afgebroken, RUIMTE_SOORTEN, eigen_ruimte, plekke
 from bugos_files_acties import prullenbak, prullenbak_inhoud
 from bugos_files_drive import DRIVE
 from bugos_files_onderdelen import RuimteBalk, SchijfRij, stip_icoon
+from bugos_files_silent import is_folder, real, silent
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QTransform
 from PySide6.QtWidgets import (
@@ -115,7 +116,7 @@ def _koppelpunten() -> set[str]:
 def _koppel_in(map_: Path, plekken_: set[str] | None = None) -> frozenset[str]:
     """De koppelpunten ín deze map (niet de map zelf), geschreven zoals de map zelf (/home/x of /var/home/x: op
     BugOS is /home een snelkoppeling naar /var/home)."""
-    echt = os.path.realpath(map_).rstrip("/")
+    echt = str(real(map_)).rstrip("/")
     eigen = str(map_).rstrip("/")
     uit = set()
     for m in (_koppelpunten() if plekken_ is None else plekken_):
@@ -914,7 +915,7 @@ class Computer:
                 start("bugos-store", f"appstream://{r.app_id}")
             else:
                 start("bugos-store", "--mijn-apps")   # de apps die je hebt (C-09e); nooit Discover van KDE
-        elif r.pad is not None and r.pad.is_dir():
+        elif r.pad is not None and (is_folder(r.pad) or silent([r.pad])):   # (ga_naar says that its drive does not answer)
             self.ga_naar(r.pad)
 
     def ruimte_menu(self) -> QMenu:

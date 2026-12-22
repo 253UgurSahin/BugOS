@@ -28,8 +28,10 @@ from bugos_files_acties import (  # noqa: I001
 from bugos_files_move import progress_text
 from bugos_files_drive import drive_title, is_drive_level
 from bugos_files_appdata import is_appdata
-from bugos_files_links import FOLDER, broken_name, item_kind, target_of, why_nowhere
-from PySide6.QtCore import QEvent, QMimeData, QMimeDatabase, QModelIndex, QPoint, Qt, QTimer, QUrl
+from bugos_files_links import FOLDER, broken_name, item_kind, silent_name, target_of, why_nowhere
+from bugos_files_rows import WaitsForDrives, mime_of
+from bugos_files_silent import ask, is_file, is_folder, is_there, no_answer, silent
+from PySide6.QtCore import QEvent, QMimeData, QMimeType, QModelIndex, QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication, QMenu
 LIJN.setdefault("delen", phone_link.SHARE_ICON)
@@ -37,7 +39,7 @@ LIJN.setdefault("delen", phone_link.SHARE_ICON)
 
 def share_possible(chosen: list[Path]) -> bool:
     """'Share' in the right-click menu: files only (KDE Connect cannot send a folder) and KDE Connect installed."""
-    return bool(chosen) and all(p.is_file() for p in chosen) and phone_link.available()
+    return bool(chosen) and all(is_file(p) for p in chosen) and phone_link.available()
 
 
 # Bestanden die BugOS zelf opent, met een eigen helper (D-01). De standaardweg (QDesktopServices -> kde-open -> KIO)
@@ -54,7 +56,7 @@ def in_quarantaine_kan(pad: Path) -> bool:
     of een uitvoerbaar bestand. Geen mappen en geen gewone documenten."""
     import os
     import shutil
-    if not shutil.which("bugos-quarantaine") or not pad.is_file():
+    if not shutil.which("bugos-quarantaine") or not os.path.isfile(pad):
         return False
     if pad.suffix.lower() == ".desktop":
         starter = lees_bureaublad(pad)
@@ -117,7 +119,7 @@ def openen_met_apps(pad: Path, hoogstens: int = 12) -> list[tuple[str, str]]:
     Uit de mimeinfo.cache van elke map met apps (die KDE en Flatpak bijhouden): per soort bestand (text/plain,
     image/png ...) welke apps het kunnen. Ook de 'ouders' van de soort tellen (een .py is ook text/plain), zoals
     de bestandsbeheerder van KDE. Verborgen apps (NoDisplay) niet. Elke app één keer, op naam."""
-    soort = QMimeDatabase().mimeTypeForFile(str(pad))
+    soort = mime_of(pad)
     soorten = [soort.name()] + list(soort.allAncestors())
     mappen = app_mappen()
     gevonden: dict[str, None] = {}   # desktop-id's in volgorde (een dict onthoudt de volgorde, zonder dubbele)
@@ -151,7 +153,7 @@ def openen_met_apps(pad: Path, hoogstens: int = 12) -> list[tuple[str, str]]:
     return sorted(uit.values(), key=lambda x: x[0].lower())[:hoogstens]
 
 
-class Bewerken:
+class Bewerken(WaitsForDrives):
     """Menu, kopiëren en plakken, weggooien en de prullenbak: een stukje van het venster Bestanden."""
 
     # ----------------------------------------------------------- menu
@@ -230,15 +232,21 @@ class Bewerken:
                     actie("meer", t("Eigenschappen", "Properties"), self.eigenschappen)
             else:
                 actie("herhaal", t("Vernieuwen", "Refresh"), self.ververs).setShortcut(QKeySequence("F5"))
+        elif gekozen and silent(gekozen, itself=True):
+            # On a drive that does not answer: nothing else to do with it now (bugos_files_silent).
+            actie("openen", t("Openen", "Open"), self.openen)
+            actie("kopieer", t("Pad kopiëren", "Copy as path"), lambda g=list(gekozen): self.kopieer_pad(g))
+            m.addSeparator()
+            actie("meer", t("Eigenschappen", "Properties"), self.eigenschappen, len(gekozen) == 1)
         elif gekozen:
             actie("openen", t("Openen", "Open"), self.openen)
             there = [p for p in gekozen if not why_nowhere(p)]   # (nothing to open with, compress or share in the others)
             one = there[0] if len(gekozen) == len(there) == 1 else None
-            if one and one.is_dir():
+            if one and is_folder(one):
                 self.terminal_actie(actie, one)
-            if one and one.is_file():
+            if one and is_file(one):
                 # Openen met: de apps die dit soort bestand kunnen openen (uit hun .desktop-bestand).
-                apps = openen_met_apps(gekozen[0])
+                apps = ask(one, openen_met_apps) or []
                 sub = m.addMenu(lijn_icoon("apps", "tekst", 18, gekozen=None), t("Openen met", "Open with"))
                 for naam, bestand in apps:
                     a = sub.addAction(button_text(naam))
@@ -253,19 +261,19 @@ class Bewerken:
                 # in quarantaine kan het niet bij je bestanden (bugos-quarantaine).
                 # A Windows game: start it with Proton, the game layer of Steam (bugos-exe --game). A remembered
                 # game can go back to the normal way (Wine).
-                game = proton_game(gekozen[0])
+                game = ask(one, proton_game)
                 if game is False:
                     actie("spel", t("Starten als game (Proton)", "Start as game (Proton)"),
                           lambda p=gekozen[0]: start("bugos-exe", "--game", str(p)))
                 elif game is True:
                     actie("apps", t("Starten als programma (Wine)", "Start as program (Wine)"),
                           lambda p=gekozen[0]: start("bugos-exe", "--wine", str(p)))
-                if in_quarantaine_kan(gekozen[0]):
+                if ask(one, in_quarantaine_kan) is True:
                     actie("slot", t("Openen in quarantaine", "Open in quarantine"),
                           lambda p=gekozen[0]: start("bugos-quarantaine", "--venster", str(p)))
             # Zoals de Verkenner van Windows: 'Alles uitpakken' op een zip, en alles samen 'Inpakken als zip'
             # (bugos-uitpakken doet het werk en laat daarna de nieuwe map of zip zien).
-            archieven = [p for p in there if p.is_file() and is_archief(p)]
+            archieven = [p for p in there if is_archief(p) and is_file(p)]
             if archieven:
                 actie("map_open", t("Alles uitpakken", "Extract all"),
                       lambda a=archieven: start("bugos-uitpakken", "--uitpakken", *map(str, a)))
@@ -300,7 +308,7 @@ class Bewerken:
             if self.klembord_heeft_bestanden():   # alleen als er iets te plakken is (zoals de knop bovenin)
                 m.addSeparator()
                 actie("plak", t("Plakken", "Paste"), self.plak)
-            if self.huidig.is_dir():   # like Windows' "Open in Terminal": a terminal in the folder you are in
+            if is_folder(self.huidig):   # like Windows' "Open in Terminal": a terminal in the folder you are in
                 m.addSeparator()
                 self.terminal_actie(actie, self.huidig)
                 actie("kopieer", t("Pad kopiëren", "Copy as path"), lambda p=self.huidig: self.kopieer_pad([p]))
@@ -334,10 +342,7 @@ class Bewerken:
 
     def kan_vast(self, pad: Path) -> bool:
         """A folder that can go in Quick access: not Home and the other places that are always in the sidebar."""
-        try:
-            return pad.is_dir() and pad not in {p for _s, _n, _i, p in plekken()}
-        except OSError:
-            return False
+        return is_folder(pad) and pad not in {p for _s, _n, _i, p in plekken()}
 
     def snel_actie(self, actie, pad: Path) -> None:
         if is_vast(pad):
@@ -374,9 +379,9 @@ class Bewerken:
         self.melding.toon(t(f"'{naam}' staat nu in het startmenu, bij de vastgemaakte apps.",
                             f"'{naam}' is now pinned to Start.") if on else
                           t(f"'{naam}' is losgemaakt van Start. "
-                            + ("De map zelf blijft gewoon staan." if pad.is_dir() else "Het bestand zelf blijft gewoon staan."),
+                            + ("De map zelf blijft gewoon staan." if is_folder(pad) else "Het bestand zelf blijft gewoon staan."),
                             f"'{naam}' was unpinned from Start. "
-                            + ("The folder itself stays." if pad.is_dir() else "The file itself stays.")))
+                            + ("The folder itself stays." if is_folder(pad) else "The file itself stays.")))
 
     def pin_taskbar(self, pad: Path, app_id: str, on: bool = True) -> None:
         """Pin an app to the taskbar or unpin it, in the background (bugos-panel can take a few seconds)."""
@@ -436,22 +441,19 @@ class Bewerken:
         target, broken = target_of(pad), bool(why_nowhere(pad))
         regels = [t("Verwijst naar: {target}", "Points to: {target}").format(target=target)] if target else []
         regels.append(t(f"Plek: {pad.parent}", f"Location: {pad.parent}"))
-        try:
-            st = pad.lstat() if broken else pad.stat()
-        except OSError:
+        st = ask(pad, os.lstat, itself=True) if broken else ask(pad)
+        if not isinstance(st, os.stat_result):
             st = None
         if broken:
-            regels.insert(0, t("Soort: {kind}", "Type: {kind}").format(kind=broken_name()))
-        elif pad.is_dir():
-            try:
-                n = sum(1 for _ in os.scandir(pad))
-                regels.insert(0, t("Map met 1 item", "Folder with 1 item") if n == 1 else
-                              t("Map met {n} items", "Folder with {n} items").format(n=n))
-            except OSError:
-                regels.insert(0, t("Map", "Folder"))
+            regels.insert(0, t("Soort: {kind}", "Type: {kind}").format(kind=silent_name() if no_answer(ask(pad)) else broken_name()))
+        elif is_folder(pad):
+            names = ask(pad, os.listdir)
+            n = len(names) if isinstance(names, list) else -1
+            regels.insert(0, t("Map", "Folder") if n < 0 else t("Map met 1 item", "Folder with 1 item") if n == 1 else
+                          t("Map met {n} items", "Folder with {n} items").format(n=n))
         else:
-            from PySide6.QtCore import QMimeDatabase
-            soort = QMimeDatabase().mimeTypeForFile(str(pad)).comment() or pad.suffix.lstrip(".").upper()
+            mime = ask(pad, mime_of)
+            soort = isinstance(mime, QMimeType) and mime.comment() or pad.suffix.lstrip(".").upper()
             regels.insert(0, t(f"Soort: {soort}", f"Type: {soort}"))
             if st is not None:
                 regels.insert(1, t(f"Grootte: {mooie_maat(st.st_size)}", f"Size: {mooie_maat(st.st_size)}"))
@@ -510,7 +512,7 @@ class Bewerken:
         """The files on the clipboard that are still there. A shortcut is, also when what it points to is gone."""
         data = QApplication.clipboard().mimeData()
         for u in data.urls() if data and data.hasUrls() else ():
-            if u.isLocalFile() and os.path.lexists(u.toLocalFile()):
+            if u.isLocalFile() and is_there(u.toLocalFile()):
                 yield Path(u.toLocalFile())
 
     def klembord_heeft_bestanden(self) -> bool:
@@ -539,6 +541,11 @@ class Bewerken:
 
         First, here in the window, the question about names that are already there (Replace, Skip, Keep both):
         the job runs in its own thread and only carries out the answers (bugos_files_move.ask_clashes)."""
+        def again(_late) -> None:
+            self._start_klus(bronnen, doelmap, knip, klembord)
+
+        if self.not_answering(bronnen, again, itself=True) or self.not_answering([doelmap], again):
+            return
         choices = self.ask_clashes(bronnen, doelmap, knip)
         if choices is None:
             return   # the user closed the question: nothing happens
@@ -681,7 +688,7 @@ class Bewerken:
     # ------------------------------------------- naam, map, weggooien
     def hernoem(self) -> None:
         paden = self.gekozen()
-        if len(paden) != 1 or not self.in_folder:
+        if len(paden) != 1 or not self.in_folder or self.not_answering(paden, itself=True):
             return
         nieuw, fout = give_new_name(paden[0], self.vraag_tekst)
         if nieuw is not None:
@@ -690,7 +697,7 @@ class Bewerken:
             self.melding.toon(fout, "fout")
 
     def nieuwe_map(self) -> None:
-        if not self.in_folder:
+        if not self.in_folder or self.not_answering([self.huidig]):
             return
         naam = self.vraag_tekst(t("Nieuwe map", "New folder"), t("Naam van de map:", "Folder name:"),
                                 t("Nieuwe map", "New folder"), ok=t("Maken", "Make"))
@@ -714,7 +721,7 @@ class Bewerken:
         tekstbestand' al gekozen (zonder .txt), zodat je meteen een eigen naam typt; Annuleren maakt niets. Typ je
         geen soort, dan komt er .txt achter (de tegel laat .txt niet zien). Bestaat de naam al, dan '(2)' erachter:
         nooit een bestaand bestand leegmaken."""
-        if not self.in_folder:
+        if not self.in_folder or self.not_answering([self.huidig]):
             return
         standaard = t("Nieuw tekstbestand", "New text file")
         naam = self.vraag_tekst(t("Nieuw tekstbestand", "New text file"), t("Naam van het bestand:", "File name:"),
@@ -740,10 +747,10 @@ class Bewerken:
                               "fout")
 
     def weggooien(self) -> None:
-        if not self.in_folder:   # the trash has Empty; the System drive level is a view of the drive
-            return
+        if not self.in_folder or self.not_answering(self.gekozen(), itself=True):
+            return   # (the trash has Empty; the System drive level is a view of the drive)
         # Wat al weg is (twee keer snel op Delete), niet nog eens: anders leek het 'op een andere schijf' (U337).
-        paden = [p for p in self.gekozen() if os.path.lexists(p)]
+        paden = [p for p in self.gekozen() if is_there(p)]
         if not paden:
             return
         # A folder with another drive open in it is not deleted (naar_prullenbak says why): no question about that one.

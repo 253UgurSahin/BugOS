@@ -16,6 +16,7 @@ from pathlib import Path
 from bugos_ui import Melding, t
 from bugos_base import is_damaged, readable_names
 from bugos_files_acties import Klus, fout_uitleg, hernoem_veilig, name_error
+from bugos_files_silent import allowed
 from PySide6.QtCore import QObject, QTimer, Signal
 
 
@@ -233,4 +234,4 @@ class RepairsNames:
 
 
 def can_repair(folder: Path) -> bool:
-    return os.access(folder, os.W_OK | os.X_OK)
+    return allowed(folder, os.W_OK | os.X_OK)

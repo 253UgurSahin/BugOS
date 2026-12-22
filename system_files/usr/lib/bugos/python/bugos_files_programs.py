@@ -33,6 +33,7 @@ from pathlib import Path
 
 import bugos_files_drive as drive
 from bugos_desktop import lees_bureaublad, mooie_naam, vertaald
+from bugos_files_silent import ask
 from bugos_ui import LIJN, start, t
 from PySide6.QtCore import Qt
 
@@ -276,15 +277,13 @@ def system_apps(fresh: bool = False) -> list[ProgramItem]:
 
 
 def games() -> list[ProgramItem]:
-    """The game folders of every Steam library, by name (Steam's own tools, like Proton, left out)."""
+    """The game folders of every Steam library, by name (Steam's own tools, like Proton, left out). One on a drive that does not answer
+    is left out, like one on a drive that is not there."""
     uit: list[ProgramItem] = []
     for lib in steam_libraries():
-        common = lib / "steamapps" / "common"
-        try:
-            mappen = [p for p in common.iterdir() if p.is_dir() and not STEAM_TOOLS.match(p.name)]
-        except OSError:
-            continue
-        uit += [ProgramItem(f"game:{p}", p.name, p) for p in mappen]
+        mappen = ask(lib / "steamapps" / "common", lambda c: [p for p in c.iterdir() if p.is_dir() and not STEAM_TOOLS.match(p.name)])
+        if isinstance(mappen, list):
+            uit += [ProgramItem(f"game:{p}", p.name, p) for p in mappen]
     return sorted(uit, key=lambda a: a.name.casefold())
 
 

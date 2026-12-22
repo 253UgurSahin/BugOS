@@ -19,12 +19,14 @@ from bugos_drives import mooie_maat
 from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, plek_namen, toon_naam
 from bugos_files_appdata import is_appdata
 from bugos_files_drive import system_locked
-from bugos_files_links import FILE, FOLDER, NOWHERE, broken_tip, item_kind
-from bugos_files_tegels import Voorbeelden, paint_broken, teken_map, teken_papier, teken_slot
+from bugos_files_links import FILE, FOLDER, SILENT, folder_look, item_kind, mark_words
+from bugos_files_rows import mime_of
+from bugos_files_silent import ask, no_answer
+from bugos_files_tegels import Voorbeelden, paint_mark, teken_map, teken_papier, teken_slot
 from bugos_ui import K, label, lijn_pixmap, paint_item_ring, px, schaal_css, t
 from PySide6.QtCore import (
     QLocale,
-    QMimeDatabase,
+    QMimeType,
     QModelIndex,
     QPoint,
     QPointF,
@@ -110,13 +112,15 @@ class Voorbeeld(QWidget):
         lay.addStretch(1)
         self.setMinimumWidth(px(240))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self._mime = QMimeDatabase()
 
     def toon(self, pad: Path, kind: str = FILE) -> None:
+        st = ask(pad) if kind == FILE else None
+        if kind == FILE and no_answer(st):
+            kind = SILENT
         pm = QPixmap()
         # Read at the screen's own pixel ratio (at least 2, as before): sharp on a HiDPI screen, also at 250 or 300%.
         dpr = max(2.0, self.devicePixelRatioF())
-        if pad.suffix.lower() in BEELDEN and kind != NOWHERE:
+        if pad.suffix.lower() in BEELDEN and kind == FILE:
             lezer = QImageReader(str(pad))
             lezer.setAutoTransform(True)
             maat = lezer.size()
@@ -130,15 +134,11 @@ class Voorbeeld(QWidget):
             pm = plaatje(str(pad), px(120), dpr, kind)
         self.beeld.setPixmap(pm)
         self.naam.setText(visible_name(pad.name))
-        if kind == NOWHERE:
-            self.info.setText(broken_tip(pad))
+        if not isinstance(st, os.stat_result):
+            self.info.setText(mark_words(pad, kind))
             return
-        try:
-            st = pad.stat()
-        except OSError:
-            self.info.setText("")
-            return
-        soort = self._mime.mimeTypeForFile(str(pad)).comment()
+        mime = ask(pad, mime_of)
+        soort = mime.comment() if isinstance(mime, QMimeType) else ""
         datum = QLocale().toString(_datum(st.st_mtime), QLocale.FormatType.LongFormat)
         self.info.setText(f"{soort} · {mooie_maat(st.st_size)}\n{datum}")
 
@@ -193,13 +193,13 @@ def plaatje(pad: str, maat: int, dpr: float = 2.0, kind: str = FILE) -> QPixmap:
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    if kind == FOLDER:
-        teken_map(p, QRectF(maat * 0.1, maat * 0.18, maat * 0.8, maat * 0.63))
+    if folder_look(kind):
+        r = QRectF(maat * 0.1, maat * 0.18, maat * 0.8, maat * 0.63)
+        teken_map(p, r)
     else:
-        papier = QRectF(maat * 0.22, maat * 0.08, maat * 0.56, maat * 0.74)
-        teken_papier(p, papier, Path(pad).suffix.lower().lstrip("."))
-        if kind == NOWHERE:
-            paint_broken(p, papier)
+        r = QRectF(maat * 0.22, maat * 0.08, maat * 0.56, maat * 0.74)
+        teken_papier(p, r, Path(pad).suffix.lower().lstrip("."))
+    paint_mark(p, r, kind)
     p.end()
     return pm
 
@@ -235,7 +235,7 @@ class RijTekenaar(QStyledItemDelegate):
         r = QRectF(optie.rect).adjusted(2, 1, -2, -1)
         pad = index.data(PAD_ROL) or ""
         kind = item_kind(index)
-        is_map = kind == FOLDER
+        is_map = folder_look(kind)
         op_pad = is_map and bool(self.pad_nu) and (self.pad_nu + "/").startswith(pad.rstrip("/") + "/")
         gekozen = bool(optie.state & QStyle.StateFlag.State_Selected) or op_pad
         boven = bool(optie.state & QStyle.StateFlag.State_MouseOver)
@@ -251,8 +251,9 @@ class RijTekenaar(QStyledItemDelegate):
             teken_map(p, folder)
             if system_locked(pad):
                 teken_slot(p, folder)
+            paint_mark(p, folder, kind)
         else:
-            voorbeeld = self.voorbeelden.pixmap(pad) if kind != NOWHERE and Path(pad).suffix.lower() in AFBEELDING else None
+            voorbeeld = self.voorbeelden.pixmap(pad) if kind == FILE and Path(pad).suffix.lower() in AFBEELDING else None
             if voorbeeld is not None and not voorbeeld.isNull():
                 maat = QSizeF(voorbeeld.size()).scaled(icoon.size(), Qt.AspectRatioMode.KeepAspectRatio)
                 doel = QRectF(0, 0, maat.width(), maat.height())
@@ -266,8 +267,7 @@ class RijTekenaar(QStyledItemDelegate):
                 papier = QRectF(0, 0, 14 * z, 18 * z)
                 papier.moveCenter(icoon.center())
                 teken_blaadje(p, papier, Path(pad).suffix.lower().lstrip("."))
-                if kind == NOWHERE:
-                    paint_broken(p, papier)
+                paint_mark(p, papier, kind)
         naam = self.namen.get(pad) if is_map else None
         naam = naam or toon_naam(index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name, is_map)
         f = QFont(optie.font)
@@ -275,12 +275,12 @@ class RijTekenaar(QStyledItemDelegate):
         if gekozen:
             f.setWeight(QFont.Weight.DemiBold)
         p.setFont(f)
-        rechts = r.right() - (24 if is_map else 8)
+        rechts = r.right() - (24 if kind == FOLDER else 8)
         tekst_r = QRectF(icoon.right() + 10, r.top(), rechts - icoon.right() - 10, r.height())
         p.setPen(QColor(K["tekst"]))
         p.drawText(tekst_r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                    QFontMetrics(f).elidedText(naam, Qt.TextElideMode.ElideMiddle, int(tekst_r.width())))
-        if is_map:
+        if kind == FOLDER:
             dpr = p.device().devicePixelRatioF() if p.device() else 1.0
             pm = lijn_pixmap("rechts", QColor(K["tekst3"]), int(14 * dpr), 1.5)
             p.drawPixmap(QRectF(r.right() - 20, r.center().y() - 7, 14, 14), pm, QRectF(pm.rect()))

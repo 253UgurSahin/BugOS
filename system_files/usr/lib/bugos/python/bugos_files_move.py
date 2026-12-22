@@ -30,6 +30,8 @@ from bugos_files_acties import (
 from bugos_files_names import undone_text
 from bugos_files_onderdelen import DROP_ROL
 from bugos_files_plekken import plekken, thuis, vastgezet, zit_in
+from bugos_files_rows import WaitsForDrives
+from bugos_files_silent import allowed, ask, drive_of, is_folder, is_there
 from bugos_files_drive import is_drive_level
 from bugos_files_appdata import is_appdata
 from PySide6.QtCore import QEvent, Qt, QTimer
@@ -50,20 +52,20 @@ def drop_moves(sources: list[Path], folder: Path, modifiers) -> bool:
     if modifiers & Qt.KeyboardModifier.ShiftModifier:
         return True
     trash = prullenbak()
-    return all(zelfde_schijf(s, folder) and not zit_in(s, trash) and os.access(s.parent, os.W_OK) for s in sources)
+
+    def same_drive(s: Path) -> bool:   # (the question goes by way of the one that can be on a drive that does not answer)
+        return (ask(s, lambda p: zelfde_schijf(p, folder), itself=True) if drive_of(s, itself=True)
+                else ask(folder, lambda p: zelfde_schijf(s, p))) is True
+
+    return all(same_drive(s) and not zit_in(s, trash) and allowed(s.parent, os.W_OK) for s in sources)
 
 
 def can_drop_in(sources: list[Path], folder: Path) -> bool:
     """Is there something to do when 'sources' are dropped on 'folder'? Not when it is all already there, not a
     folder into itself (or into a folder inside it), and not into a folder you may not write in."""
-    try:
-        if not folder.is_dir() or not os.access(folder, os.W_OK):
-            return False
-    except OSError:
+    if not is_folder(folder) or not allowed(folder, os.W_OK) or all(s.parent == folder for s in sources):
         return False
-    if all(s.parent == folder for s in sources):
-        return False
-    return not any(is_real_dir(s) and zit_in(folder, s) for s in sources)
+    return not any(ask(s, is_real_dir, itself=True) and zit_in(folder, s) for s in sources)
 
 
 # ================================================================ progress ===
@@ -121,11 +123,8 @@ def recent_folders() -> list[Path]:
     folders: list[Path] = []
     for line in lines:
         p = Path(line.strip())
-        try:
-            if line.strip() and p.is_absolute() and p not in folders and p.is_dir():
-                folders.append(p)
-        except OSError:
-            continue
+        if line.strip() and p.is_absolute() and p not in folders and is_folder(p):
+            folders.append(p)
     return folders[:RECENT_MAX]
 
 
@@ -231,7 +230,7 @@ class ClashDialog(VraagDialoog):
 
 # ============================================================= the window ===
 
-class MoveCopy:
+class MoveCopy(WaitsForDrives):
     """Drag and drop onto folders, name clashes, Undo for a move or copy, and Move to / Copy to: a part of the
     window Bestanden (bugos_files_venster.py)."""
 
@@ -271,7 +270,7 @@ class MoveCopy:
         if not data or not data.hasUrls():
             return None
         sources = [Path(u.toLocalFile()) for u in data.urls() if u.isLocalFile()]
-        sources = [s for s in sources if s.exists() or s.is_symlink()]
+        sources = [s for s in sources if is_there(s)]
         from_internet = not sources and any(not u.isLocalFile() for u in data.urls())
         if not sources and not from_internet:
             return None
@@ -342,7 +341,7 @@ class MoveCopy:
         key = (item.data(Qt.ItemDataRole.UserRole) or "") if item is not None else ""
         if key.startswith("plek:"):
             folder = next((p for k, _n, _i, p in plekken() if f"plek:{k}" == key), None)
-            return folder if folder is not None and folder.is_dir() else None
+            return folder if folder is not None and is_folder(folder) else None
         if key.startswith("vast:"):
             return Path(key[5:])
         if key == "systeem":
@@ -425,7 +424,7 @@ class MoveCopy:
         for folder in recent_folders():
             add("klok", folder.name or str(folder), folder)
         for _k, name, icon, folder in plekken():
-            if folder.is_dir():
+            if is_folder(folder):
                 add(icon, name, folder)
         for folder in vastgezet():
             add("punaise", folder.name or str(folder), folder)
@@ -446,7 +445,7 @@ class MoveCopy:
                 a = sub.addAction(lijn_icoon(icon, "tekst", 18, gekozen=None), button_text(name))
                 a.setToolTip(platte_tip(str(folder)))
                 # Copying into the folder it is in is fine ('Name (2)'); moving there does nothing.
-                a.setEnabled(can_drop_in(chosen, folder) or (not move and os.access(folder, os.W_OK)))
+                a.setEnabled(can_drop_in(chosen, folder) or (not move and allowed(folder, os.W_OK)))
                 a.triggered.connect(lambda _c=False, f=folder, mv=move, c=list(chosen): self.send_to(c, f, mv))
             sub.addSeparator()
             a = sub.addAction(lijn_icoon("map_open", "tekst", 18, gekozen=None),
@@ -470,13 +469,18 @@ class MoveCopy:
 
     def send_to(self, sources: list[Path], folder: Path, move: bool) -> None:
         """Move or copy these items to 'folder' (Move to / Copy to), with the same checks as dropping them there."""
-        sources = [s for s in sources if os.path.lexists(s)]
+        def again(_late) -> None:
+            self.send_to(sources, folder, move)
+
+        if self.not_answering(sources, again, itself=True) or self.not_answering([folder], again):
+            return
+        sources = [s for s in sources if is_there(s)]
         if not sources:
             return
         if any(is_real_dir(s) and zit_in(folder, s) for s in sources):
             self.melding.toon(t("Een map kan niet in zichzelf.", "A folder cannot go inside itself."), "fout")
             return
-        if not os.access(folder, os.W_OK):
+        if not allowed(folder, os.W_OK):
             self.melding.toon(t(f"In '{folder.name or folder}' mag je niets zetten.",
                                 f"You may not put anything in '{folder.name or folder}'."), "fout")
             return
@@ -489,6 +493,9 @@ class MoveCopy:
     # --------------------------------------------------------------- undo
     def _undo_made(self, made: Path) -> None:
         """Undo New folder or New text file: it goes away again, but only while there is nothing in it."""
+        if self.not_answering([made], itself=True):
+            self.last_job = JobRecord(False, made=made)
+            return
         if self.in_folder and is_real_dir(made) and zit_in(self.huidig, made):
             self.ga_naar(made.parent)
         try:
@@ -522,6 +529,8 @@ class MoveCopy:
         if record.made is not None:
             self.last_job = None
             self._undo_made(record.made)
+            return
+        if self.not_answering([now for _was, now in record.placed], itself=True):
             return
         for_good = False
         if not record.move:

@@ -2049,8 +2049,12 @@ klopt("geïnstalleerd" in _ww3.melding.tekst.text() or "Installing" in _ww3.meld
       f"U333: na een lege zoekopdracht staat 'wordt geïnstalleerd' er weer ({_ww3.melding.tekst.text()!r})")
 _ww3.bezig_met = None
 _ww3.deleteLater()
-klopt("os.path.lexists(p)" in (ROOT / "system_files/usr/lib/bugos/python/bugos_files_bewerken.py").read_text(),
-      "U337: twee keer snel Delete op hetzelfde bestand vraagt niet 'echt weggooien van een andere schijf?'")
+# U337: Delete pressed twice: the file is gone already, and that may not look like a file on another drive.
+_twice, _asked337 = NepVenster(FAT / "already gone.txt", ""), []
+_twice.klus, _twice.vraag_ja = None, lambda *a, **k: _asked337.append(a)
+_twice.weggooien()
+klopt(not _asked337 and not _twice.melding.teksten,
+      f"U337: Delete twice on the same file does not ask to delete it for good from another drive ({_asked337}, {_twice.melding.teksten})")
 # U398: a narrow window: the path in the title bar never runs under the search field (since the title bar migration
 # Files has no toolbar row any more; the path is the part that has to make room).
 from PySide6.QtCore import QPoint as _QP398  # noqa: E402

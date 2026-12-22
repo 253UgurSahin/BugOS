@@ -49,6 +49,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from bugos_base import eigen_plek, kwin_script, naar_voren_script, t
+from bugos_files_silent import allowed, ask, is_folder, is_there, silent
 from PySide6.QtCore import ClassInfo, QCoreApplication, QEvent, QObject, Qt, QTimer, Slot
 from PySide6.QtDBus import QDBus, QDBusAbstractAdaptor, QDBusConnection, QDBusMessage
 
@@ -116,8 +117,8 @@ def lokaal_pad(uri: object) -> str | None:
 
 def leesbare_map(pad: str) -> bool:
     """Is dit een map waar je in mag kijken? Anders opent Bestanden hem ook niet (dan zie je alleen een melding)."""
-    try:
-        return os.path.isdir(pad) and os.access(pad, os.R_OK | os.X_OK)
+    try:   # (silent: the window says that its drive does not answer)
+        return bool(silent([pad])) or is_folder(pad) and allowed(pad, os.R_OK | os.X_OK)
     except (OSError, ValueError):   # ValueError: een naam die het systeem niet kan doorgeven
         return False
 
@@ -176,7 +177,7 @@ def maak_taken(methode: str, uris: object, token: str = "") -> tuple[list[Taak],
         if pad is None:
             overgeslagen += 1
             continue
-        if pad == "/" or (methode == "ShowFolders" and os.path.isdir(pad)):
+        if pad == "/" or (methode == "ShowFolders" and is_folder(pad)):
             # De map zelf (de wortel '/' heeft geen map erboven). Een map waar je niet in mag kijken, valt hieronder
             # af; we tonen dan niet stiekem de map erboven.
             map_, ding = pad, ""
@@ -347,10 +348,8 @@ def laat_map_zien(venster, map_: str) -> bool:
         return False
     if os.path.normpath(huidig) == os.path.normpath(map_):
         return True
-    try:
-        return os.path.samefile(huidig, map_)
-    except (OSError, ValueError):
-        return False
+    here, there = ask(huidig), ask(map_)
+    return isinstance(here, os.stat_result) and isinstance(there, os.stat_result) and os.path.samestat(here, there)
 
 
 def kies_in_venster(venster, paden: list[str], eigenschappen: bool = False) -> None:
@@ -391,7 +390,7 @@ def kies_in_venster(venster, paden: list[str], eigenschappen: bool = False) -> N
         gevonden, weg, klaar = [], [], 0
         for naam in namen:
             pad = map_ / naam
-            if not os.path.lexists(pad):
+            if not is_there(pad):
                 weg.append(naam)
                 klaar += 1
                 continue

@@ -4306,10 +4306,10 @@ import shutil as _sh479  # noqa: E402
 _sh479.rmtree(_old_photos / _deep479)
 (_old_photos / "keep").replace(_old_photos / _bytes479(b"caf\xe9.jpg")[0])
 venster.ververs()
-_until479(lambda: _says479()["line"].startswith("1 item"))
-klopt(_failed479 == "3 namen hersteld. 1 naam kon niet hersteld worden: de schijf is alleen-lezen." and _says479()["line"].startswith("1 item hier heeft")
+_until479(lambda: _says479()["page"].startswith("1 item"))
+klopt(_failed479 == "3 namen hersteld. 1 naam kon niet hersteld worden: de schijf is alleen-lezen." and _says479()["page"].startswith("1 item hier heeft")
       and _bytes479(b"caf\xe9.jpg")[0] in os.listdir(_old_photos),
-      f"B479: a name that cannot be repaired stays, with the reason ({_failed479!r}, {_says479()['line']!r})")
+      f"B479: a name that cannot be repaired stays, with the reason ({_failed479!r}, {_says479()['page']!r})")
 _fill479()
 venster.ververs()
 _until479(lambda: _says479()["page"] == _two479)
@@ -4554,7 +4554,9 @@ klopt(_menu630 == ["Openen", "Knippen", "Kopiëren", "Pad kopiëren", "Verplaats
 
 
 def _links_in630(folder: Path) -> dict[str, str]:
-    return {p.name: os.readlink(p) for p in sorted(folder.iterdir()) if p.is_symlink()}
+    """The shortcuts in a folder with where they point to; none when that folder did not come."""
+    items = sorted(os.scandir(folder), key=lambda i: i.name) if folder.exists() else ()
+    return {i.name: os.readlink(i.path) for i in items if i.is_symlink()}
 
 
 # Delete, Undo, Rename, Copy, Cut and Paste are about the shortcut itself: it keeps pointing to where it did.
@@ -4646,6 +4648,323 @@ except ValueError as _error630:
     _kept630.append(str(_error630))
 klopt(_kept630 == [("Rest (2).jpg", "../gone/x", "mine"), (None, "Er staat al iets met de naam 'a'."), {"A": "../all/note", "a": "../all/note"}, "../there"],
       f"B630: no shortcut takes the place of another one ({_kept630})")
+
+# B630: a network drive that is off does not say "no". Whoever asks it something waits, sometimes for good. Qt asks every item in a folder
+# what it is, one after the other, in one thread for all folders: one shortcut to such a drive, or the folder where it is open, and that
+# folder and every one after it said "This folder is empty". Here the drive is a folder that the list of drives calls a network drive, and
+# whatever asks it something waits until it is on. The window itself may not ask it anything at all in that time.
+import builtins as _builtins  # noqa: E402
+import threading as _threading  # noqa: E402
+
+import bugos_files_appdata as _ad630  # noqa: E402
+import bugos_files_dbus as _dbus630  # noqa: E402
+import bugos_files_move as _move630  # noqa: E402
+import bugos_files_programs as _games630  # noqa: E402
+import bugos_files_rows as _own630  # noqa: E402
+import bugos_files_silent as _mute630  # noqa: E402
+
+_net630 = _l630 / "with a drive"
+_nas630 = _net630 / "nas"
+(_nas630 / "music" / "Live").mkdir(parents=True)
+(_nas630 / "music" / "song.txt").write_text("la la")
+(_net630 / "Folder").mkdir()
+(_net630 / "note.txt").write_text("note")
+(_net630 / ".hidden").write_text("")
+for _name630, _to630 in {"Music": f"{_nas630}/music", "Song.txt": "nas/music/song.txt", "Old": "../gone/x", "Here": "Folder"}.items():
+    os.symlink(_to630, _net630 / _name630)
+os.symlink("with a drive", _l630 / "by another name")
+_proc630 = _l630 / "proc"
+(_proc630 / "self").mkdir(parents=True)
+_no_drive630 = "22 1 0:20 / / rw - ext4 /dev/sda1 rw\n"
+_mounts630 = _no_drive630 + "36 22 0:50 / {} rw - cifs //nas/all rw\n".format(str(_nas630).replace(" ", "\\040"))
+_env630 = os.environ.get("BUGOS_PROC")
+_on630, _questions630, _lag630 = _threading.Event(), [], [0.0]
+_ways630 = [str(_nas630), *(str(_net630 / n) for n in ("Music", "Song.txt", "Tunes"))]   # (the shortcuts too, for what follows them)
+_ways630 += [w.replace("with a drive", "by another name") for w in _ways630]
+_os630 = {name: getattr(os, name) for name in ("stat", "lstat", "access", "scandir", "listdir", "statvfs", "readlink", "open")}
+_open_real630 = _builtins.open
+
+
+def _wait_for_drive630(name: str, path, follow: bool = True) -> None:
+    path = os.fspath(path) if isinstance(path, (str, os.PathLike)) else ""
+    if not any((path == way and (follow or way.endswith("/nas"))) or path.startswith(way + "/") for way in _ways630):
+        return
+    if _on630.is_set():
+        time.sleep(_lag630[0])
+    elif _threading.current_thread() is _threading.main_thread():
+        _questions630.append(f"{name} {path.removeprefix(str(_net630) + '/')}")
+    else:
+        _on630.wait(30)
+
+
+def _slow630(name: str, real):
+    def asks(path=".", *a, **k):
+        itself = name in ("lstat", "readlink") or name == "open" and a[0] & os.O_NOFOLLOW
+        _wait_for_drive630(name, path, not itself and k.get("follow_symlinks", True))
+        return real(path, *a, **k)
+    return asks
+
+
+def _looks630() -> list:
+    """Everything that the list shows, headings too: a list view asks the model also for a picture in them, and where they stand."""
+    roles = (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.DecorationRole, Qt.ItemDataRole.TextAlignmentRole)
+    return [[venster.sorteer.headerData(c, Qt.Orientation.Horizontal, r) for r in roles] for c in range(4)] + [_rows630(c) for c in range(4)]
+
+
+def _mounted630(there: bool) -> None:
+    (_proc630 / "self" / "mountinfo").write_text(_mounts630 if there else _no_drive630)
+    _mute630._seen = (0.0, "", {})   # (Files looks at that list once a second)
+
+
+_can630 = (os.supports_follow_symlinks, os.supports_dir_fd, os.supports_fd)   # (shutil looks in there)
+for _name630, _call630 in _os630.items():
+    setattr(os, _name630, _slow630(_name630, _call630))
+    for _set630 in _can630:
+        if _call630 in _set630:
+            _set630.add(getattr(os, _name630))
+_builtins.open = _slow630("open()", _open_real630)
+_open630(_all630, 4)
+_by_qt630, _qt630 = _looks630(), venster.model.files is venster.model.qt
+os.environ["BUGOS_PROC"] = str(_proc630)
+_mounted630(True)
+
+# The folder shows what is there. What is on that drive is there too, and says that it does not answer.
+_silent630, _folder630, _text630 = "Schijf reageert niet", "Bestandsmap", "Plain text document"
+_began630 = time.monotonic()
+venster.ga_naar(_net630)
+_took630 = time.monotonic() - _began630
+_until479(lambda: _rows630(2).get("nas") == _silent630, 3000)
+_kinds630, _order630 = _rows630(2), list(_rows630())
+_now630 = (_says479()["page"], _says479()["status"], list(_questions630))
+_open630(_all630, 4)
+_by_us630 = _looks630()
+klopt(_took630 < 1 and _kinds630 == {"nas": _silent630, "Music": _silent630, "Song.txt": _silent630, "Folder": _folder630, "Here": _folder630,
+                                     "Old": "Kapotte snelkoppeling", "note.txt": _text630}
+      and _order630 == ["Folder", "Here", "Music", "nas", "note.txt", "Old", "Song.txt"] and _now630 == ("", "7 items", []) and "Folder" in _by_us630[4],
+      f"B630: a drive that does not answer does not empty the folder, nor the next one ({_took630:.2f} s, {_kinds630}, {_order630}, {_now630}, {_by_us630[4]})")
+klopt(_qt630 and venster.model.files is venster.model.own and _by_us630 == _by_qt630 and len(_by_qt630[4]) >= 4,
+      f"B630: a folder looks the same whether Qt reads it or Files ({_by_qt630}, {_by_us630})")
+
+# Opening it says so, and does not wait. A drive can also be asleep: when it wakes up in time, it opens after all.
+_notes630, _show630 = [], venster.melding.toon
+venster.melding.toon = lambda text, *a, **k: (_notes630.append(text), _show630(text, *a, **k))[1]
+_waiting630, _slept630, _own630.SLEEPS, _mute630.AT_WORK = "Wachten op de schijf…", (_own630.SLEEPS, _mute630.AT_WORK), 0.6, 0.3
+
+
+def _doing630(do, ready=lambda: False, ms: int = 0) -> tuple[bool, list[str]]:
+    """Does the window go on at once, and what does it say?"""
+    venster.wis_melding()
+    _notes630.clear()
+    began = time.monotonic()
+    do()
+    quick = time.monotonic() - began < 0.9
+    _until479(ready, ms)
+    return quick, list(_notes630)
+
+
+def _there630(names: str = "nas", kind: str = _folder630) -> bool:
+    return _until479(lambda: _rows630(2).get(names) == kind, 3000)
+
+
+_open630(_net630, 7)
+_there630(kind=_silent630)
+_on_it630 = {"known": _doing630(lambda: venster.openen(_row630("Music")))}
+_choose630("Music", "nas", "note.txt")
+_on_it630["two"] = _doing630(lambda: venster.openen(), lambda: False)
+_on630.set()
+_there630()
+_awake630 = _rows630(2)
+_on630.clear()
+_on_it630["sleeps"] = _doing630(lambda: venster.openen(_row630("Music")), lambda: len(_notes630) > 1, 2500)
+_on630.set()
+_until479(lambda: not _mute630.silent_for(_nas630), 2000)
+_on630.clear()
+_threading.Timer(0.5, _on630.set).start()
+_on_it630["wakes up"] = _doing630(lambda: venster.openen(_row630("Music")), lambda: venster.huidig == _net630 / "Music" and len(_rows630()) == 2, 3000)
+_inside630 = (venster.huidig == _net630 / "Music", _rows630(2), venster.melding.isHidden())
+_text2_630 = "'Music' staat op een schijf die niet reageert."
+klopt(_on_it630 == {"known": (True, [_text2_630]), "two": (True, ["2 items staan op een schijf die niet reageert."]),
+                    "sleeps": (True, [_waiting630, _text2_630]), "wakes up": (True, [_waiting630])}
+      and _awake630 == {**_kinds630, "nas": _folder630, "Music": _folder630, "Song.txt": _text630}
+      and _inside630 == (True, {"Live": _folder630, "song.txt": _text630}, True) and not _questions630,
+      f"B630: opening something on such a drive says so, and goes on when the drive wakes up ({_on_it630}, {_awake630}, {_inside630}, {_questions630})")
+
+# Everything about the shortcut itself works, as with any other one. The drive itself has only what makes sense now.
+_on630.clear()
+_open630(_net630, 7)
+_there630(kind=_silent630)
+_edit630.VraagDialoog, _menus630, _tunes630 = _Box630, {}, {"Tunes": f"{_nas630}/music"}
+_asked630.clear()
+for _name630 in ("Music", "nas"):
+    _choose630(_name630)
+    _menus630[_name630] = _teksten(venster.maak_menu(venster.lijst.visualRect(_row630(_name630)).center()))
+    venster.eigenschappen()
+_edit630.VraagDialoog = _box630
+_props630 = {k: v.split(_day630)[0] for k, v in _asked630.items()}
+_choose630("Music")
+venster.vraag_tekst = lambda *a, **k: "Tunes"
+_quick630 = [_doing630(venster.hernoem, lambda: _rows630(2).get("Tunes") == _silent630, 3000)[0]]
+venster.vraag_tekst = _ask630
+_choose630("Tunes", "Song.txt")
+_quick630.append(_doing630(venster.weggooien, lambda: "Song.txt" not in _rows630(), 1500)[0])
+_gone630 = sorted(_rows630())
+_quick630.append(_doing630(venster.ongedaan, lambda: _rows630(2).get("Song.txt") == _silent630, 3000)[0])
+for _into630, _what630 in ((_net630 / "Folder", ("Tunes",)), (_l630 / "far", ("Tunes", "Folder"))):   # (then with a folder that it is in)
+    _into630.mkdir(exist_ok=True)
+    venster.ga_naar(_net630)
+    _there630(kind=_silent630)
+    _choose630(*_what630)
+    venster.kopieer()
+    venster.ga_naar(_into630)
+    _quick630.append(_doing630(venster.plak, lambda: _rows630(2).get("Tunes") == _silent630, 3000)[0])
+    _wait_job()
+_left630 = tuple(_links_in630(f) for f in (_net630, _net630 / "Folder", _l630 / "far", _l630 / "far" / "Folder"))
+
+
+def _to_another_drive630(source: Path, target: Path) -> Path:
+    if source.parent == _l630 / "far":
+        raise OSError(_errno.EXDEV, "Invalid cross-device link")
+    return _rename630(source, target)
+
+
+_rename630, _do630.hernoem_veilig = _do630.hernoem_veilig, _to_another_drive630
+_job630 = _do630.Klus([_l630 / "far" / "Tunes", _l630 / "far" / "Folder"], _l630 / "only", True)
+_ended630 = []
+_job630.klaar.connect(lambda *a: _ended630.append(a))
+_job630.start()
+_until479(lambda: _ended630, 4000)
+_do630.hernoem_veilig = _rename630
+_moved630 = (_ended630, _links_in630(_l630 / "only").get("Tunes"), _links_in630(_l630 / "only" / "Folder") if _ended630 else {}, os.listdir(_l630 / "far"))
+klopt(_menus630 == {"Music": _menu630, "nas": ["Openen", "Pad kopiëren", "Eigenschappen"]}
+      and _props630 == {"Music": f"Soort: {_silent630}\nVerwijst naar: {_nas630}/music\nPlek: {_net630}\nGewijzigd: ",
+                        "nas": f"Soort: {_silent630}\nPlek: {_net630}"}
+      and _gone630 == ["Folder", "Here", "Old", "nas", "note.txt"] and all(_quick630) and not _questions630
+      and _left630 == ({"Here": "Folder", "Old": "../gone/x", "Song.txt": "nas/music/song.txt", **_tunes630}, *(_tunes630,) * 3)
+      and _moved630 == ([(2, "")], *_tunes630.values(), _tunes630, []),
+      f"B630: the shortcut itself can be renamed, deleted, copied and moved, also in a folder ({_menus630}, {_props630}, {_gone630}, {_quick630}, "
+      f"{_left630}, {_moved630}, {_questions630})")
+
+# The drive itself: nothing happens to it, and nothing waits.
+_open630(_net630, 7)
+_there630(kind=_silent630)
+_no630, _begin630 = {}, sorted(_rows630())
+for _what630, _go630 in {"delete": venster.weggooien, "rename": venster.hernoem}.items():
+    _choose630("nas")
+    _no630[_what630] = _doing630(_go630)
+_no630["copy to"] = _doing630(lambda: venster.send_to([_net630 / "note.txt"], _nas630, False))
+_no630["typed"] = _doing630(lambda: (venster.start_path_edit(), venster.pad_invoer.setText(str(_nas630 / "music")), venster.finish_path_edit()))
+venster.cancel_path_edit()
+_libraries630, _games630.steam_libraries = _games630.steam_libraries, lambda: [_nas630 / "SteamLibrary"]
+_no630["games"] = _doing630(lambda: _questions630.extend(_games630.games()))
+_games630.steam_libraries = _libraries630
+_said_it630 = (True, ["'nas' staat op een schijf die niet reageert."])
+_drop630 = _doing630(lambda: _no630.update(drop=_move630.can_drop_in([_net630 / "note.txt"], _nas630)))
+_service630 = _doing630(lambda: _no630.update(shown=_dbus630.laat_map_zien(venster, str(_nas630)), readable=_dbus630.leesbare_map(str(_nas630))))
+_settle(20)
+klopt({k: v for k, v in _no630.items() if k in ("delete", "rename", "copy to")} == dict.fromkeys(("delete", "rename", "copy to"), _said_it630)
+      and _no630["typed"] == (True, ["'music' staat op een schijf die niet reageert."])
+      and (_no630["drop"], _no630["shown"], _no630["readable"]) == (False, False, True) and _drop630[0] and _service630[0] and _no630["games"][0]
+      and sorted(_rows630()) == _begin630 and venster.huidig == _net630 and not _questions630,
+      f"B630: nothing waits for the drive itself either ({_no630}, {_drop630}, {_service630}, {_questions630})")
+
+# The list follows what happens in the folder, as Qt does.
+_steps630 = []
+
+
+def _step630(do, ready) -> None:
+    do()
+    _until479(ready, 2000)
+    _steps630.append((sorted(set(_rows630()) - set(_begin630)), _rows630(1).get("new.txt"), [p.name for p in venster.gekozen()]))
+
+
+_choose630("note.txt")
+_step630(lambda: (_net630 / "new.txt").write_text("1"), lambda: _rows630(1).get("new.txt") == "1 byte")
+_step630(lambda: (_net630 / "new.txt").write_text("1234"), lambda: _rows630(1).get("new.txt") == "4 bytes")
+_step630(venster.wissel_verborgen, lambda: ".hidden" in _rows630())
+_step630(venster.wissel_verborgen, lambda: ".hidden" not in _rows630())
+_step630(lambda: (_net630 / "new.txt").replace(_net630 / "Folder" / "new.txt"), lambda: "new.txt" not in _rows630())
+venster.zet_weergave("kolommen")
+_settle(20)
+venster.kolommen.setCurrentIndex(_row630("Folder"))
+_until479(lambda: len(venster.kolommen.kolom_lijsten()) > 1 and _row630("Folder/new.txt").isValid(), 2000)
+_step630(lambda: (_net630 / "Folder" / "new.txt").unlink(), lambda: not _row630("Folder/new.txt").isValid())
+_columns630 = (_row630("Folder/Tunes").isValid(), _row630("Folder/new.txt").isValid(), venster.huidig == _net630)
+venster.zet_weergave("tegels")
+venster.ga_naar(thuis)
+_until479(lambda: len(_rows630()) > 1, 2000)
+_home630 = str(_ad630.APPDATA) in [i.data(b.PAD_ROL) for i in (venster.sorteer.index(r, 0, venster.lijst.rootIndex()) for r in range(len(_rows630())))]
+klopt(_steps630 == [(["new.txt"], "1 byte", ["note.txt"]), (["new.txt"], "4 bytes", ["note.txt"]), ([".hidden", "new.txt"], "4 bytes", ["note.txt"]),
+                    (["new.txt"], "4 bytes", ["note.txt"]), ([], None, ["note.txt"]), ([], None, ["Folder"])]
+      and _columns630 == (True, False, True) and _home630 and not _questions630,
+      f"B630: the list follows the folder, what you chose stays chosen, and App data is there ({_steps630}, {_columns630}, {_home630}, {_questions630})")
+
+# /home/you is /var/home/you on this system, and the list of drives has only one of the two.
+venster.ga_naar(_l630 / "by another name")
+_until479(lambda: _rows630(2).get("nas") == _silent630, 3000)
+_other630 = {n: _rows630(2).get(n) for n in ("nas", "Tunes", "Folder")}
+_choose630("nas")
+_other_no630 = _doing630(venster.weggooien)
+# A slow drive is no silent one: no message that is not true, and everything that it knows is there in the end.
+_on630.set()
+_own630.SLEEPS, _mute630.AT_WORK = _slept630
+_lag630[0] = 0.35
+_until479(lambda: not _mute630.silent_for(_nas630), 2000)
+time.sleep(0.4)
+_mute630._heard.clear()   # (it said nothing for a while)
+_slow_open630 = _doing630(lambda: venster.ga_naar(_nas630 / "music"), lambda: len(_rows630()) == 2, 8000)[1]
+_slowly630 = (venster.huidig == _nas630 / "music", sorted(_rows630()), _says479()["page"], venster.vrij.text() != "")
+_lag630[0] = 0.0
+# A copy of a file with empty parts asks Qt what kind of drive this is, and Qt would let the window wait too.
+with open(_nas630 / "disk.img", "wb") as _file:
+    _file.truncate(1 << 20)
+_asked_qt630, _storage630 = [], _ac0.QStorageInfo
+_ac0.QStorageInfo = lambda path: _asked_qt630.append(path) or _storage630(path)
+_holes630 = (_ac0._keep_holes(_nas630 / "disk.img", _l630), _asked_qt630)
+_ac0.QStorageInfo = _storage630
+klopt(_other630 == {"nas": _silent630, "Tunes": _silent630, "Folder": _folder630} and _other_no630 == _said_it630
+      and set(_slow_open630) <= {_waiting630} and _slowly630 == (True, ["Live", "song.txt"], "", True) and _holes630 == (False, []) and not _questions630,
+      f"B630: also by another path; a slow drive only takes longer ({_other630}, {_other_no630}, {_slow_open630}, {_slowly630}, {_holes630}, {_questions630})")
+
+# Qt reads the folders again when no such drive is open. When one is opened in the folder that you look at, Files takes over by itself.
+_mounted630(False)
+_open630(_net630, 7)
+_who630 = [venster.model.files is venster.model.qt]
+_mounted630(True)
+_on630.clear()
+venster.vul_zijbalk([])
+_there630(kind=_silent630)
+_who630 += [venster.model.files is venster.model.own, _rows630(2).get("nas")]
+# Files can be started for a folder on such a drive: Home is open then, with the message. And it closes, also while it reads something there.
+_began630 = time.monotonic()
+_second630 = b.Bestanden(_nas630 / "music", None)
+_start_message630 = _second630.melding.tekst.text()
+_second630.show()
+_second630.voorbeelden._vraag(str(_nas630 / "music" / "a.jpg"))
+_settle(20)
+_second630.close()
+_closed630 = (time.monotonic() - _began630 < 4, _second630.huidig == thuis, _start_message630 in (_waiting630, "'music' staat op een schijf die niet reageert."),
+              _second630.voorbeelden.waiting())
+_third630 = b.Bestanden(*b.start_pad([str(_nas630 / "music" / "song.txt")]))   # (a file: its folder, when the drive wakes up)
+_third630.show()
+_at_home630 = _third630.huidig == thuis
+_on630.set()
+_until479(lambda: _third630.gekozen(), 5000)
+_file630 = (_at_home630, _third630.huidig == _nas630 / "music", [p.name for p in _third630.gekozen()], _third630.melding.isHidden())
+_third630.close()
+klopt(_who630 == [True, True, _silent630] and _closed630 == (True,) * 4 and _file630 == (True, True, ["song.txt"], True) and not _questions630,
+      f"B630: who reads the folders, and starting with a folder or a file on such a drive ({_who630}, {_closed630}, {_start_message630!r}, "
+      f"{_file630}, {_questions630})")
+
+_until479(lambda: not _mute630.silent_for(_nas630) and not _second630.voorbeelden.waiting(), 3000)
+_builtins.open = _open_real630
+for _name630, _call630 in _os630.items():
+    setattr(os, _name630, _call630)
+os.environ.pop("BUGOS_PROC") if _env630 is None else os.environ.update(BUGOS_PROC=_env630)
+_mute630._seen = (0.0, "", {})
+_own630.SLEEPS, _mute630.AT_WORK = _slept630
+venster.melding.toon = _show630
+_open630(_all630, 4)
+klopt(venster.model.files is venster.model.qt and _looks630() == _by_qt630, "B630: without such a drive Qt reads the folders again")
 
 # Another job waits, and the window that you close in the middle of it goes away when all names are done.
 for _i479 in range(300):

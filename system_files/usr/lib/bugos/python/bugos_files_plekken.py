@@ -15,6 +15,7 @@ from pathlib import Path
 from bugos_base import visible_name
 from bugos_ui import t
 from bugos_drives import Schijf, mooie_maat
+from bugos_files_silent import ask, drive_of, is_folder, places, real
 from PySide6.QtCore import QStorageInfo, Qt
 
 
@@ -76,7 +77,11 @@ SYSTEEM_MAPNAMEN = frozenset({"lost+found"})
 
 def systeem_map(pad: str) -> bool:
     """Is this such a folder: one of SYSTEEM_MAPNAMEN, straight at the top of a drive (its parent is a mount point)?"""
-    return os.path.basename(pad) in SYSTEEM_MAPNAMEN and os.path.ismount(os.path.dirname(pad) or "/")
+    if os.path.basename(pad) not in SYSTEEM_MAPNAMEN:
+        return False
+    folder = os.path.dirname(pad) or "/"
+    away = drive_of(folder)   # (a drive that can be silent is not asked)
+    return str(real(folder)) == away if away else os.path.ismount(folder)
 
 
 def thuis() -> Path:
@@ -142,7 +147,7 @@ def vastgezet() -> list[Path]:
     for regel in regels:
         pad = _pad_van(regel)
         try:
-            if pad and pad not in vast and pad not in uit and pad.is_dir():
+            if pad and pad not in vast and pad not in uit and is_folder(pad):
                 uit.append(pad)
         except OSError:
             continue
@@ -298,17 +303,20 @@ def schijf_van(pad: Path, lijst: list[Schijf]) -> Schijf | None:
     return beste
 
 
+_free: dict[Path, str] = {}   # per folder what vrije_ruimte said the last time
+
+
 def vrije_ruimte(pad: Path) -> str:
     sample = voorbeeld_ruimte()
     if sample:
         return mooie_maat(sample[1])
-    info = QStorageInfo(str(pad))
-    return mooie_maat(info.bytesAvailable()) if info.isValid() else ""
+    info = ask(pad, os.statvfs)
+    if info is not None:   # (else the drive is slow, or does not answer)
+        _free[pad] = mooie_maat(info.f_bavail * info.f_frsize) if isinstance(info, os.statvfs_result) else ""
+    return _free.get(pad, "")
 
 
-def zit_in(kind: Path, ouder: Path) -> bool:
-    try:
-        kind.resolve().relative_to(ouder.resolve())
-        return True
-    except ValueError:
-        return False
+def zit_in(kind: Path, ouder: Path, exact: bool = False) -> bool:
+    """exact: also ask a drive that can be silent about the shortcuts on it. Never in the window: that would wait for it."""
+    where = os.path.realpath if exact else real
+    return Path(where(kind)).is_relative_to(where(ouder))

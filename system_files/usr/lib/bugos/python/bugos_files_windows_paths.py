@@ -30,6 +30,7 @@ from pathlib import Path
 from bugos_files_appdata import APPDATA, appdata_folders, cache_dir, config_dir, data_dir
 from bugos_files_drive import DRIVE, SYSTEM_DIR, USERS_DIR, drive_folders
 from bugos_files_plekken import plekken, thuis
+from bugos_files_silent import ask, is_there
 
 
 # A Windows name Files does not know (%FOO%, shell:sendto): there is no such place. Not absolute, never on disk.
@@ -120,12 +121,10 @@ def _walk(base: Path, parts: list[str]) -> Path:
             base = base.parent
             continue
         nieuw = base / part
-        if not os.path.lexists(nieuw):
-            try:
-                with os.scandir(base) as inhoud:
-                    nieuw = next((base / e.name for e in inhoud if e.name.casefold() == part.casefold()), nieuw)
-            except OSError:
-                pass
+        if not is_there(nieuw):
+            inhoud = ask(base, os.listdir)
+            if isinstance(inhoud, list):
+                nieuw = next((base / naam for naam in inhoud if naam.casefold() == part.casefold()), nieuw)
         base = nieuw
     return base
 
@@ -216,10 +215,10 @@ def windows_target(tekst: str, base: Path | None = None) -> Path | None:
     an ordinary path and Files treats it as it always did. Something that is there under exactly this name is an ordinary
     path too: there is no variable in 'My%20Holiday%20Photos'. base: the folder a name without a path is in (without it
     the working directory)."""
-    if tekst.startswith(("/", "~/")) and os.path.lexists(os.path.expanduser(tekst)):
+    if tekst.startswith(("/", "~/")) and is_there(os.path.expanduser(tekst)):
         return None
     doel = _target(tekst)
-    return None if doel == UNKNOWN and os.path.lexists(os.path.join(base or "", tekst)) else doel
+    return None if doel == UNKNOWN and is_there(os.path.join(base or "", tekst)) else doel
 
 
 def _target(tekst: str) -> Path | None:

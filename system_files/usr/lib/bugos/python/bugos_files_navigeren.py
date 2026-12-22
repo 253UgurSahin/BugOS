@@ -19,6 +19,8 @@ from bugos_drives import NoAnswer, Schijf, andere_plekken, mooie_maat, schijven
 from bugos_files_onderdelen import EXTRA_ROL
 from bugos_files_plekken import (PAD_ROL, eigen_ruimte, plek_namen, plekken, schijf_van, thuis, vastgezet, zet_vast,
                                  zit_in)
+from bugos_files_rows import WaitsForDrives, leads_away
+from bugos_files_silent import allowed, is_file, is_folder, is_there, places, real
 from bugos_files_acties import prullenbak_inhoud
 from bugos_files_drive import (DRIVE, beta_chip, drive_anchor, drive_folders, drive_name, drive_parent, drive_title,
                                is_drive, is_drive_level)
@@ -66,7 +68,7 @@ def kruimel_delen(huidig: Path, hier, drive: bool = False, kort: bool = True) ->
                 wortel_naam, wortel = f.name, f.path
     delen.append((wortel_naam, doel or wortel))
     try:
-        rest = huidig.resolve().relative_to(wortel.resolve()).parts
+        rest = real(huidig).relative_to(real(wortel)).parts
     except ValueError:
         rest = huidig.parts[1:]
     p = wortel
@@ -319,7 +321,7 @@ def vul_balk_kruimels(lay: QHBoxLayout, delen: list[tuple[str, Path]], ga_naar, 
     lay.addStretch(1)   # the room after the names: a click there types a path
 
 
-class Navigeren:
+class Navigeren(WaitsForDrives):
     """Zijbalk en navigeren: een stukje van het venster Bestanden."""
 
     # ------------------------------------------------------------ zijbalk
@@ -328,6 +330,10 @@ class Navigeren:
         other drives, each with its size at the right (so two drives with almost the same name can be told apart).
 
         drives: what DriveWatch read in the background; without it they are read now."""
+        if places() != self.near:   # a drive was opened: perhaps in this folder, and then Qt may not read it any more (bugos_files_rows)
+            self.near = places()
+            if self.in_folder and self.model.files is self.model.qt and self.near and leads_away(str(self.huidig)):
+                self.ga_naar(self.huidig, geschiedenis=False)
         if drives is None:
             self.apparaten.skip()
             drives = schijven()
@@ -420,7 +426,8 @@ class Navigeren:
         if sleutel.startswith("plek:"):
             for s, _n, _i, pad in plekken():
                 if f"plek:{s}" == sleutel:
-                    pad.mkdir(parents=True, exist_ok=True)
+                    if not is_there(pad):
+                        pad.mkdir(parents=True, exist_ok=True)
                     self.ga_naar(pad)
         elif sleutel.startswith("vast:"):
             self.ga_naar(Path(sleutel[5:]))
@@ -479,11 +486,13 @@ class Navigeren:
             self.open_appdata(geschiedenis)
             return
         pad = Path(pad)
-        try:
-            is_map = pad.is_dir()
-        except PermissionError:
-            is_map = False
-        if not is_map:
+        if self.not_answering([pad], lambda _late: self.ga_naar(pad, geschiedenis)):
+            return
+        if is_file(pad):   # (Files was started with a file on a drive that was asleep: nothing could say yet what it is)
+            self.ga_naar(pad.parent, geschiedenis)
+            QTimer.singleShot(400, lambda: self.selecteer(pad))
+            return
+        if not is_folder(pad):
             # Open voor een ander account (snel wisselen: de schijf hangt onder /run/media/<die naam>) (U387).
             delen = pad.parts
             if len(delen) > 3 and delen[1:3] in (("run", "media"),) and delen[3] != getpass.getuser():
@@ -494,7 +503,7 @@ class Navigeren:
                 return
             self.melding.toon(t(f"De map '{pad.name}' bestaat niet (meer).", f"The folder '{pad.name}' does not exist."), "fout")
             return
-        if not os.access(pad, os.R_OK | os.X_OK):
+        if not allowed(pad, os.R_OK | os.X_OK):
             # Bijv. de thuismap van een ander account: niet 'deze map is leeg' laten zien (U510).
             self.melding.toon(t(f"In '{pad.name or pad}' mag je niet kijken.", f"You may not look in '{pad.name or pad}'."),
                               "let_op")
@@ -521,6 +530,7 @@ class Navigeren:
             self.lijst.selectionModel().selectionChanged.connect(lambda *_: self.ververs_staat())
         else:
             self.lijst.selectionModel().clear()  # niets uit de vorige map blijft gekozen
+        self.near = places()
         bron = self.model.setRootPath(str(pad))
         self.lijst.setRootIndex(self.sorteer.mapFromSource(bron))
         self.lijst.scrollToTop()
@@ -788,7 +798,7 @@ class Navigeren:
         if tekst.strip().startswith("file://"):
             tekst = QUrl(tekst.strip()).toLocalFile() or tekst
         basis = self.huidig if not self.in_drive else thuis() if is_appdata(self.drive_level) else Path("/")
-        if not os.path.lexists(basis / os.path.expanduser(tekst)):   # (a name can begin or end with a space)
+        if not is_there(basis / os.path.expanduser(tekst)):   # (a name can begin or end with a space)
             tekst = tekst.strip()
         if not tekst:
             self.cancel_path_edit()
@@ -808,11 +818,14 @@ class Navigeren:
             pad = doel   # (an unknown %NAME% or shell:name is no path: it does not exist, below)
         else:
             pad = basis / os.path.expanduser(tekst)
-        try:
-            is_map, is_bestand = pad.is_absolute() and pad.is_dir(), pad.is_absolute() and pad.exists()
-        except OSError:
-            is_map = is_bestand = False
-        if not is_bestand:
+        def again(_late) -> None:
+            if not self.pad_invoer.isHidden():
+                self.finish_path_edit()
+
+        if pad.is_absolute() and self.not_answering([pad], again):
+            return
+        is_map = pad.is_absolute() and is_folder(pad)
+        if not is_map and not (pad.is_absolute() and is_there(pad)):
             self.melding.toon(t(f"'{tekst}' bestaat niet. Kijk of het goed getypt is.",
                                 f"'{tekst}' does not exist. Check how it is typed."), "fout")
             self.pad_invoer.setFocus()
