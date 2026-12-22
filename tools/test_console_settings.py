@@ -506,6 +506,7 @@ with Real():
 # ================================================================================================ the page ===
 
 from PySide6.QtCore import QThreadPool  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QDialog  # noqa: E402
 
 import bugos_ui  # noqa: E402
@@ -637,6 +638,25 @@ bi._VB["steam_shortcuts"].update(pending=True, count=1)
 page.ververs()
 settle()
 check(row.uitleg.text() == "1 game · added when Steam closes", f"games in Steam: waits while Steam runs ({row.uitleg.text()!r})")
+bi._VB["steam_shortcuts"].update(pending=False)      # Steam closes while the page is open
+page.shortcuts_timer.setInterval(50)
+page.shortcuts_timer.start()
+QTest.qWait(200)
+settle()
+check(row.uitleg.text() == "1 game in Steam", f"games in Steam: Steam closed, and the open page says so ({row.uitleg.text()!r})")
+bi._VB["steam_shortcuts"].update(on=False, pending=True, count=2)
+page.ververs()
+settle()
+check(row.uitleg.text() == "2 games · removed when Steam closes" and not page.shortcuts_switch.isChecked(),
+      f"games in Steam: turned off while Steam runs ({row.uitleg.text()!r})")
+bi._VB["steam_shortcuts"].update(on=False, pending=False, count=0)
+page.ververs()
+settle()
+check(row.uitleg.text() == "Heroic, Lutris, Flatpak and Windows games in your Steam library" and not page.shortcuts_timer.isActive(),
+      f"games in Steam: off, and nothing to wait for ({row.uitleg.text()!r})")
+bi._VB["steam_shortcuts"].update(on=True, pending=False, count=1)
+page.ververs()
+settle()
 bi._VB["steam_shortcuts_fail"] = True
 page.shortcuts_switch.click()
 settle()

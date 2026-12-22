@@ -8,6 +8,7 @@
     games, from fake folders; launchers and installers are left out;
   * apply: nothing is written while Steam runs (a fake /proc), each Steam account gets the shortcuts, art only from
     local files and never over a picture that is there, the Flatpak's entries go through the launch bridge;
+  * a change while Steam runs: one user unit sleeps until Steam has closed, then does it and ends;
   * the bridge: only an app id BugOS added starts a game; anything else in the folder is removed;
   * the Flatpak override: added once, and only BugOS's entry taken out again.
 
@@ -23,6 +24,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -239,6 +241,9 @@ check(ss.steam_running(), "Steam running: seen in /proc (a process called steam 
 r = ss.set_enabled(True)
 check(r.ok and r.waiting and (acct / "shortcuts.vdf").read_bytes() == before and ss.load_state().pending,
       "while Steam runs nothing is written; the sync waits for Steam to close")
+WAIT_UNIT = "bugos-steam-shortcuts-wait.service"
+check(("systemctl", "--user", "start", "--no-block", WAIT_UNIT) in RAN,
+      "while Steam runs: the unit that waits for it is started (one unit, so never two of them)")
 check(("flatpak", "override", "--user", f"--filesystem={ss.OVERRIDE}", ss.STEAM_ID) in RAN
       and ("systemctl", "--user", "start", "bugos-steam-games.path") in RAN and ss.load_state().override_added,
       "on with the Steam Flatpak: the launch folder is shared with it and the bridge's path unit starts")
@@ -288,6 +293,80 @@ after = ss.entries(ss.loads((acct / "shortcuts.vdf").read_bytes()))
 check(r.ok and r.count == 0 and after == [user_c, user_a, user_b] and (acct / "grid" / f"{cel.appid}p.png").exists()
       and not (acct / "grid" / f"{cel.appid}.jpg").exists(),
       "off: every BugOS shortcut and picture is removed, yours stay as they are")
+
+# ------------------------------------------------------------------------------- a change while Steam runs ---
+# The real 'bugos-steam-shortcuts wait' (what the unit runs), with a real process for Steam and its name in the fake /proc.
+for tool in ("systemctl", "flatpak"):      # the backend as a program of its own runs these: only write down what
+    (TMP / "bin" / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"{TMP}/tools.log"\n')
+    (TMP / "bin" / tool).chmod(0o755)
+
+
+class FakeSteam:
+    def __init__(self) -> None:
+        self.process = subprocess.Popen(["sleep", "60"])
+        self.entry = TMP / "proc" / str(self.process.pid)
+        self.entry.mkdir()
+        (self.entry / "comm").write_text("steam\n")
+
+    def close(self) -> None:
+        (self.entry / "comm").unlink()
+        self.entry.rmdir()
+        self.process.kill()
+        self.process.wait()
+
+
+def wait_command():
+    return subprocess.Popen([sys.executable, str(BACKEND), "wait"], env=dict(os.environ, BUGOS_STEAM_WAIT="1.5"),
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def ended(process, seconds: float) -> bool:
+    try:
+        return process.wait(seconds) == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def own_and_bugos() -> tuple[int, int]:
+    now = ss.entries(ss.loads((acct / "shortcuts.vdf").read_bytes()))
+    return sum(e in (user_a, user_b, user_c) for e in now), sum(e not in (user_a, user_b, user_c) for e in now)
+
+
+def cpu_ticks(pid: int) -> int:
+    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return int(fields[11]) + int(fields[12])
+
+
+steam = FakeSteam()
+RAN.clear()
+r = ss.set_enabled(False)
+check(r.ok and not r.waiting and not ss.load_state().pending and not any(WAIT_UNIT in c for c in RAN),
+      "off while Steam runs, with nothing of BugOS's in Steam: there is nothing to wait for")
+r = ss.set_enabled(True)
+waiter = wait_command()
+time.sleep(2)
+ticks = cpu_ticks(waiter.pid) if waiter.poll() is None else -1
+time.sleep(2)
+check(r.waiting and waiter.poll() is None and cpu_ticks(waiter.pid) == ticks and own_and_bugos() == (3, 0),
+      f"wait: sleeps while Steam runs, without using the processor, and writes nothing ({own_and_bugos()})")
+steam.close()
+steam = FakeSteam()                          # an update of Steam: it starts again by itself
+check(not ended(waiter, 3) and own_and_bugos() == (3, 0), "wait: a Steam that starts again at once is still running")
+steam.close()
+check(ended(waiter, 15) and own_and_bugos() == (3, 5) and not ss.load_state().pending,
+      f"wait: Steam closed: the games are in its list, and the program ends ({own_and_bugos()})")
+steam = FakeSteam()
+r = ss.set_enabled(False)
+st = ss.status()
+check(r.ok and r.waiting and not st["on"] and st["pending"] and st["count"] == 5 and own_and_bugos() == (3, 5),
+      f"off while Steam runs: the games are still in Steam, and Settings can say so ({st})")
+waiter = wait_command()
+time.sleep(1)
+steam.close()
+check(ended(waiter, 15) and own_and_bugos() == (3, 0) and not ss.load_state().pending and not ss.load_state().override_added,
+      f"off: they leave Steam when it closes, and the shared folder goes too ({own_and_bugos()})")
+check("systemctl --user stop bugos-steam-games.path" in (TMP / "tools.log").read_text().splitlines(),
+      "off: and nothing listens for game requests any more")
 # A file BugOS cannot read is left alone.
 (acct / "shortcuts.vdf").write_bytes(b"\x00shortcuts\x00\x09junk")
 r = ss.set_enabled(True)
@@ -352,6 +431,9 @@ check("DirectoryNotEmpty=%t/bugos-games/requests" in path_unit and "steam-shortc
       "units: the path unit watches the launch folder, only while the switch is on")
 console = (ROOT / "system_files/usr/libexec/bugos-console").read_text()
 check(console.count("update_shortcuts\n") >= 2, "Console mode: the shortcuts are brought up to date before Steam starts")
+wait_unit = (units / WAIT_UNIT).read_text().splitlines() if (units / WAIT_UNIT).exists() else []
+check("ExecStart=/usr/libexec/bugos-steam-shortcuts wait" in wait_unit and "PartOf=graphical-session.target" in wait_unit
+      and "[Install]" not in wait_unit, "units: the unit that waits for Steam ends when you sign out, and never starts by itself")
 build = (ROOT / "build_files/build.sh").read_text()
 check("bugos-steam-shortcuts.service bugos-steam-games.path" in build, "build: the sign-in service and path unit are enabled")
 

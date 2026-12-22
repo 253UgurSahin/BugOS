@@ -1,0 +1,13 @@
+# Add my other games to Steam, changed while Steam runs (Settings > Apps and gaming > Console mode): Steam writes its own
+# list when it closes, so BugOS waits for that and then does it. bugos_steam_shortcuts starts this when there is
+# something to do; starting it again while it waits does nothing, so there are never two. It ends when it is done, and
+# when you sign out: at the next sign-in bugos-steam-shortcuts.service does it.
+[Unit]
+Description=Add my other games to Steam when Steam closes
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/bugos-steam-shortcuts wait
+Slice=background.slice
+Nice=10

@@ -901,8 +901,8 @@ klopt '[ -f /usr/share/bugos/shell/SchermKeuze.qml ] && [ -f /usr/share/bugos/sh
 klopt '[ -f /usr/share/bugos/shell/ControllerOverlay.qml ] && grep -q "ID_INPUT_JOYSTICK" /usr/lib/udev/rules.d/70-uaccess.rules' \
     "shell: the controller overlay is there, and joysticks get uaccess"
 # Add my other games to Steam: the backend, and its sign-in service and launch path unit for every user.
-klopt '[ -x /usr/libexec/bugos-steam-shortcuts ] && [ "$(systemctl --global is-enabled bugos-steam-shortcuts.service 2>/dev/null)" = enabled ] && [ "$(systemctl --global is-enabled bugos-steam-games.path 2>/dev/null)" = enabled ]' \
-    "Console mode: Add my other games to Steam has its backend, sign-in service and launch path unit"
+klopt '[ -x /usr/libexec/bugos-steam-shortcuts ] && [ "$(systemctl --global is-enabled bugos-steam-shortcuts.service 2>/dev/null)" = enabled ] && [ "$(systemctl --global is-enabled bugos-steam-games.path 2>/dev/null)" = enabled ] && [ -f /usr/lib/systemd/user/bugos-steam-shortcuts-wait.service ]' \
+    "Console mode: Add my other games to Steam has its backend, sign-in service, launch path unit and the unit that waits for Steam"
 # Window previews on the taskbar (WindowPreview.qml, LiveThumbnail.qml): KWin only streams a window to bugos-shell when
 # its .desktop file lists the screencast protocol; the live picture needs kpipewire's QML module and libtaskmanager's
 # ScreencastingRequest. Without them the previews still work, with the app icon in place of the live picture.

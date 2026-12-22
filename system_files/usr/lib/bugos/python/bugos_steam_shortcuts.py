@@ -2,8 +2,8 @@
 the way Steam Deck users add them, so Console mode (Steam's Big Picture in gamescope) shows them too.
 
 No Qt: unit-tested in tools/test_steam_shortcuts.py. The Settings row is on Console mode (bugos_settings_console); the
-backend is /usr/libexec/bugos-steam-shortcuts (sync at sign-in and before Console mode starts Steam, the launch bridge
-for the Steam Flatpak).
+backend is /usr/libexec/bugos-steam-shortcuts (sync at sign-in, before Console mode starts Steam and when Steam closes,
+the launch bridge for the Steam Flatpak).
 
 What is added (only games that are installed now; an uninstalled game leaves Steam at the next sync):
   * Heroic (Epic through legendary, GOG, Amazon through nile, sideloaded): launched with heroic://launch/<runner>/<app>
@@ -13,7 +13,8 @@ What is added (only games that are installed now; an uninstalled game leaves Ste
   * Flatpak apps whose desktop file is in the Game category (not launchers such as Steam, Heroic or Lutris themselves)
 
 Where it writes: Steam's userdata/<account>/config/shortcuts.vdf (binary VDF, read and written by loads()/dumps()
-below), only while Steam is not running (Steam keeps its own copy in memory and writes it back when it closes). The
+below), only while Steam is not running (Steam keeps its own copy in memory and writes it back when it closes). A change
+while Steam runs waits for that: the user unit bugos-steam-shortcuts-wait.service sleeps until Steam has closed. The
 user's own shortcuts are never changed; their order is kept. BugOS's entries are the app ids listed in its state file
 (~/.local/state/bugos/steam-shortcuts.json); only those are updated or removed. Artwork comes only from files on this
 PC (Lutris covers and banners, icons of Heroic, Lutris and Flatpak); it goes to userdata/<account>/config/grid/
@@ -35,11 +36,13 @@ import configparser
 import json
 import os
 import re
+import select
 import shlex
 import shutil
 import sqlite3
 import struct
 import subprocess
+import time
 import zlib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -51,6 +54,7 @@ LUTRIS_ID = "net.lutris.Lutris"
 BRIDGE = "bugos-games"               # $XDG_RUNTIME_DIR/bugos-games, shared with the Steam Flatpak
 OVERRIDE = f"xdg-run/{BRIDGE}:create"
 BACKEND = "/usr/libexec/bugos-steam-shortcuts"
+WAIT_UNIT = "bugos-steam-shortcuts-wait.service"
 # Flatpak apps in the Game category that are launchers or tools, not games.
 NOT_GAMES = frozenset({STEAM_ID, HEROIC_ID, LUTRIS_ID, "com.usebottles.bottles", "io.itch.itch",
                        "net.davidotek.pupgui2", "com.github.Matoking.protontricks", "io.github.sharkwouter.Minigalaxy",
@@ -382,22 +386,40 @@ def proc_root() -> Path:
     return Path(os.environ.get("BUGOS_PROC", "/proc"))
 
 
-def steam_running() -> bool:
-    """Is a Steam client of this user running (the rpm one, or the Flatpak's: both are a process called steam)?"""
-    uid = os.getuid()
+def steam_pids() -> list[int]:
+    """The Steam client of this user (the rpm one, or the Flatpak's: both are a process called steam)."""
+    uid, out = os.getuid(), []
     try:
         pids = [p for p in proc_root().iterdir() if p.name.isdigit()]
     except OSError:
-        return False
+        return []
     for p in pids:
         try:
-            if (p / "comm").read_text().strip() not in ("steam", "steamwebhelper"):
-                continue
-            if p.stat().st_uid == uid:
-                return True
+            if (p / "comm").read_text().strip() in ("steam", "steamwebhelper") and p.stat().st_uid == uid:
+                out.append(int(p.name))
         except OSError:
             continue
-    return False
+    return out
+
+
+def steam_running() -> bool:
+    return bool(steam_pids())
+
+
+def wait_for_steam() -> None:
+    """Sleep until Steam has closed: the kernel says when its processes have ended. Then look again a few seconds later,
+    because Steam starts again by itself after an update."""
+    while pids := steam_pids():
+        for pid in pids:
+            try:
+                fd = os.pidfd_open(pid)
+            except OSError:
+                continue      # ended meanwhile
+            try:
+                select.select([fd], [], [])
+            finally:
+                os.close(fd)
+        time.sleep(float(os.environ.get("BUGOS_STEAM_WAIT", 5)))
 
 
 # ================================================================================================= games ===
@@ -836,10 +858,12 @@ def apply(games: list[Game], installs: list[Steam] | None = None, state: State |
         log("no Steam folder with an account on this PC")
         return Result(False, reason="no-steam")
     if steam_running():
-        state.pending = True
+        state.pending = bool(games or state.files)      # off, and none of BugOS's in Steam: nothing to wait for
         save_state(state)
-        log("Steam is running: the shortcuts are written when it has closed")
-        return Result(True, len(next(iter(state.files.values()), [])), waiting=True)
+        if state.pending:
+            log("Steam is running: the shortcuts are written when it has closed")
+            _run("systemctl", "--user", "start", "--no-block", WAIT_UNIT)
+        return Result(True, len(next(iter(state.files.values()), [])), waiting=state.pending)
     first_count, ok = None, True
     for steam in installs:
         for config in account_dirs(steam):
@@ -895,6 +919,8 @@ def sync() -> Result:
             remove_override()
             state.override_added = False
             save_state(state)
+    if not on and not result.waiting:
+        _run("systemctl", "--user", "stop", "bugos-steam-games.path")
     return result
 
 
@@ -916,10 +942,7 @@ def set_enabled(on: bool) -> Result:
             state.override_added = True
             save_state(state)
         _run("systemctl", "--user", "start", "bugos-steam-games.path")
-    result = sync()
-    if not on and not result.waiting:
-        _run("systemctl", "--user", "stop", "bugos-steam-games.path")
-    return result
+    return sync()
 
 
 def status() -> dict:

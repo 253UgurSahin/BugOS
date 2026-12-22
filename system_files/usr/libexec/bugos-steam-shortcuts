@@ -5,6 +5,8 @@
   bugos-steam-shortcuts sync         make Steam's list of BugOS shortcuts match the games of now (not while Steam runs)
   bugos-steam-shortcuts login        at sign-in (bugos-steam-shortcuts.service) and before Console mode starts Steam:
                                      a sync when the switch is on or BugOS still has shortcuts to take out
+  bugos-steam-shortcuts wait         a change while Steam runs (bugos-steam-shortcuts-wait.service): sleep until Steam has
+                                     closed, sync, end
   bugos-steam-shortcuts status       one JSON object for Settings: on, count, pending, steam
   bugos-steam-shortcuts bridge       the Steam Flatpak asked for a game (bugos-steam-games.path): start it on the host
   bugos-steam-shortcuts run ID REQ   start BugOS's game with this app id and write done/REQ when it ends
@@ -90,6 +92,11 @@ def main(argv: list[str]) -> int:
             pass
         if ss.is_on() or ss.load_state().files:
             ss.sync()
+        return 0
+    if what == "wait":
+        ss.wait_for_steam()
+        while ss.sync().waiting:      # Steam was started again just now
+            ss.wait_for_steam()
         return 0
     if what == "status":
         print(json.dumps(ss.status()))

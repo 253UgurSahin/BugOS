@@ -252,7 +252,8 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
 - [ ] **Non-Steam games in Console mode (beta)** (gaming 3): Settings > Apps and gaming > Console mode > "Add my other
   games to Steam" writes Heroic (Epic, GOG, Amazon, sideloaded), Lutris, Flatpak games and BugOS's Windows games as
   non-Steam shortcuts into every Steam account's `shortcuts.vdf` (`bugos_steam_shortcuts.py`, a tested binary VDF
-  reader and writer), only while Steam is closed, with local artwork only and your own shortcuts left as they are.
+  reader and writer), only while Steam is closed (a change while it runs is done a few seconds after it closes, by
+  `bugos-steam-shortcuts-wait.service`), with local artwork only and your own shortcuts left as they are.
   Flatpak Steam starts them through a request folder a user path unit hands to the host (`bugos-steam-games.path`), so
   Steam never gets `org.freedesktop.Flatpak`. Tested with fake folders and a fake Steam (`tools/test_steam_shortcuts.py`);
   check with the owner's Steam, see TESTING.md

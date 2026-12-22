@@ -533,8 +533,9 @@ some games in Heroic, Lutris, a Flatpak game such as SuperTuxKart, and a Windows
 - [ ] Close Steam, turn on **Add my other games to Steam**: the line says "N games in Steam". Start Steam: the games are
       in the library under Non-Steam, with their covers where Heroic or Lutris had them. Your own non-Steam shortcuts
       are still there, unchanged and in the same order
-- [ ] With Steam open, turn it on (or install a game): the line says "added when Steam closes"; quit Steam, sign out and
-      in (or switch to Console mode): the games are there
+- [ ] With Steam open, turn it on: the line says "added when Steam closes". Quit Steam (Steam > Exit): within ten seconds
+      the line says "N games in Steam", and the games are there when you start Steam again. With Steam open, turn it off:
+      "removed when Steam closes", and they are gone after that. `journalctl -t bugos-steam-shortcuts` has both
 - [ ] Flatpak Steam: start each kind of game from Steam on the desktop and in Console mode (a Heroic game, a Lutris
       game, a Flatpak game, a BugOS Windows game). Each starts; `journalctl --user -u bugos-steam-games` has a line per
       start. A game BugOS did not add cannot be started through the folder (`ls /run/user/$UID/bugos-games/requests`

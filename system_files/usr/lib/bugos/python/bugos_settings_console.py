@@ -75,11 +75,13 @@ def shortcuts_set(on: bool) -> ss.Result:
 
 def shortcuts_text(status: dict) -> str:
     """The line under 'Add my other games to Steam'."""
-    if not status.get("on"):
-        return t("Heroic-, Lutris-, Flatpak- en Windows-games in je Steam-bibliotheek",
-                 "Heroic, Lutris, Flatpak and Windows games in your Steam library")
     n = int(status.get("count") or 0)
     games = t("1 game", "1 game") if n == 1 else t("{n} games", "{n} games").format(n=n)
+    if not status.get("on"):
+        if n and status.get("pending"):
+            return t("{games} · verwijderd als Steam sluit", "{games} · removed when Steam closes").format(games=games)
+        return t("Heroic-, Lutris-, Flatpak- en Windows-games in je Steam-bibliotheek",
+                 "Heroic, Lutris, Flatpak and Windows games in your Steam library")
     if status.get("pending"):
         return t("{games} · toegevoegd als Steam sluit", "{games} · added when Steam closes").format(games=games)
     return t("{games} in Steam", "{games} in Steam").format(games=games)
@@ -204,6 +206,10 @@ class ConsoleModePage(Blad):
                                           shortcuts_text({}), self.shortcuts_switch),
                                       self.sleutel, "add-my-other-games-to-steam")
         self.shortcuts_busy = False
+        self.shortcuts_timer = QTimer(self)      # Steam still has to close: look again while the page is open
+        self.shortcuts_timer.setSingleShot(True)
+        self.shortcuts_timer.setInterval(5000)
+        self.shortcuts_timer.timeout.connect(self.read_shortcuts)
         self.card.voeg(self.shortcuts_row)
 
         # Details: what does not work, one line each (an expander, like Advanced on Captures).
@@ -249,6 +255,9 @@ class ConsoleModePage(Blad):
 
     def ververs(self) -> None:
         op_achtergrond(self, bc.read_state, self.show_state)
+        self.read_shortcuts()
+
+    def read_shortcuts(self) -> None:
         if not self.shortcuts_busy:
             op_achtergrond(self, shortcuts_status, self.show_shortcuts)
 
@@ -263,6 +272,8 @@ class ConsoleModePage(Blad):
             return
         self.shortcuts_switch.zet_stil(bool(status.get("on")))
         self.shortcuts_row.zet_uitleg(shortcuts_text(status))
+        if status.get("pending") and self.isVisible():
+            self.shortcuts_timer.start()
 
     def set_shortcuts(self, on: bool) -> None:
         self.shortcuts_busy = True
