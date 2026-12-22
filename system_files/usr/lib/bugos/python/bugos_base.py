@@ -116,13 +116,18 @@ def eigen_plek(cmd: tuple | list) -> list[str]:
     return ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={eenheid}", "--", *cmd]
 
 
+def start_process(*cmd: str) -> subprocess.Popen | None:
+    """Like start, for a caller that wants to know when the program is done. None when it could not start."""
+    try:
+        return subprocess.Popen(eigen_plek(cmd), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
+    except OSError:
+        return None
+
+
 def start(*cmd: str) -> bool:
     """Start een programma los op de achtergrond. Geeft False als het niet kon."""
-    try:
-        subprocess.Popen(eigen_plek(cmd), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        return True
-    except OSError:
-        return False
+    return start_process(*cmd) is not None
 
 
 def kwin_script(code: str, naam: str = "bugos") -> bool:

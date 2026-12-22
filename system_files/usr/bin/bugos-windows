@@ -172,6 +172,7 @@ def venster() -> int:
     import queue
     import threading
 
+    from bugos_base import start_process
     from bugos_ui import (Banner, Chip, Groep, Knop, Rij, SchakelRij, TitleBar, label, leeg_groep, maak_app, schuifbaar,
                           sectie, start, t, uitvoeren, vraag_ja)
     from PySide6.QtCore import QProcess, QTimer
@@ -267,6 +268,11 @@ def venster() -> int:
             self.poll = QTimer(self)
             self.poll.setInterval(100)
             self.poll.timeout.connect(self.read_answer)
+            # What you opened with "Install a Windows program…": when that is done, the list is read again.
+            self.opened: list[subprocess.Popen] = []
+            self.watch = QTimer(self)
+            self.watch.setInterval(500)
+            self.watch.timeout.connect(self.look_at_opened)
             self.ververs()
 
         # ------------------------------------------------------------------ vullen
@@ -336,8 +342,18 @@ def venster() -> int:
             pad = kiezer.kies_bestand(self, t("Een Windows-programma kiezen", "Choose a Windows program"),
                                       str(Path.home() / "Downloads"),
                                       t("Windows-programma's (*.exe *.msi)", "Windows programs (*.exe *.msi)"))
-            if pad:
-                start("bugos-exe", pad)
+            if pad and (opened := start_process("bugos-exe", pad)):
+                self.opened.append(opened)
+                self.watch.start()
+
+        def look_at_opened(self) -> None:
+            busy = [p for p in self.opened if p.poll() is None]
+            if len(busy) == len(self.opened):
+                return
+            self.opened = busy
+            if not busy:
+                self.watch.stop()
+            self.ververs()
 
         def onderdeel(self, naam: str, mooi: str) -> None:
             if self.proces is not None:

@@ -466,6 +466,7 @@ r = subprocess.run([sys.executable, str(kopie_ai), "onzin"], capture_output=True
 klopt(r.returncode == 2, "terminal: iets onbekends: de uitleg (code 2)")
 
 # ============================================================================================= Windows
+import bugos_kiezer  # noqa: E402
 import bugos_windows as w  # noqa: E402
 
 WINE_WITH_LIST = r'''echo "wine WINEPREFIX=$WINEPREFIX $*" >>"$NEP_LOG"
@@ -657,6 +658,33 @@ registry("Alpha")
 WINE_LIST.write_text("Alpha|||Alpha\nBeta|||Beta\n")
 stap["f"] = step_quick_list
 venster_w.venster()
+
+# B254: "Install a Windows program…" in the window itself opens the file you choose with bugos-exe. When that is done,
+# the list is read again. This bugos-exe installs a program when the file of its name is there.
+nep("bugos-exe", f'''for _ in $(seq 200); do [ -e "{TMP}/go-$(basename "$1")" ] && break; sleep 0.05; done
+n="$(basename "$1" .exe)"; echo "$n|||$n" >>"{WINE_LIST}"''')
+chosen = []
+choose = bugos_kiezer.kies_bestand
+bugos_kiezer.kies_bestand = lambda *_a, **_k: chosen.pop(0)
+
+
+def step_install(v):
+    chosen.extend([str(TMP / "Gamma.exe"), str(TMP / "Delta.exe"), None])
+    wait_for(lambda: not v.poll.isActive())
+    for _ in range(3):   # the last time you choose nothing
+        v.kies_exe()
+    (TMP / "go-Gamma.exe").touch()
+    klopt(titles(v) == ["Alpha"] and wait_for(lambda: titles(v) == ["Alpha", "Gamma"]),
+          f"B254: window: a program that you installed from the window is in the list when that is done ({titles(v)})")
+
+
+WINE_LIST.write_text("Alpha|||Alpha\n")
+stap["f"] = step_install
+venster_w.venster()
+bugos_kiezer.kies_bestand = choose
+(TMP / "go-Delta.exe").touch()
+klopt(wait_for(lambda: "Delta" in WINE_LIST.read_text()), "B254: window: an install goes on when you close the window")
+nep("bugos-exe", 'echo "exe $*" >>"$NEP_LOG"\n')
 nep("wine", WINE_WITH_LIST)
 oud = w.opnieuw_beginnen()
 klopt(oud is not None and oud.exists() and (oud / "system.reg").exists() and not w.prefix().exists(),
