@@ -16,6 +16,7 @@ from decimal import (Context, Decimal, DivisionByZero, Inexact, InvalidOperation
 from bugos_base import t
 
 PRECISIE = 34          # cijfers waarmee gerekend wordt
+ALL_DIGITS = Decimal("1." + "0" * (PRECISIE - 1))     # times this: the same number with all its digits, zeros at the end too
 TONEN = 16             # cijfers die je ziet (zoals Windows)
 MAX_FACULTEIT = 3248   # 3249! past niet meer (net als in Windows)
 
@@ -25,7 +26,7 @@ OPERATOREN = "+-*/^"
 SIGN = "~"             # the minus of a negative number: an answer, the memory, or made with ±. It goes along with the number
 #                        in everything you do next: (−5)^2 = 25. A - that you type counts after the power: −5^2 = −25 (B435).
 # An answer or the memory with more digits than you see stands in the sum as [0.333…], with all of them, so 1 ÷ 3 = × 3 = 1
-# (B454). See answer.
+# (B454). An answer that was rounded has all PRECISIE digits there, an exact one only its own (see bereken). See answer.
 
 
 class Fout(Exception):
@@ -174,8 +175,10 @@ class _Lezer:
         if soort == "getal":
             return Decimal(tekst)
         if soort == "answer":
-            getcontext().flags[Inexact] = True       # (it may have been rounded, see _tidy)
-            return Decimal(tekst)
+            waarde = Decimal(tekst)
+            if len(waarde.as_tuple().digits) >= PRECISIE:
+                getcontext().flags[Inexact] = True       # (it was rounded, see _tidy and bereken)
+            return waarde
         if soort == "naam" and tekst in CONSTANTEN:
             return CONSTANTEN[tekst]
         if soort == "naam":
@@ -285,6 +288,8 @@ def bereken(som: str, graden: bool = True) -> Decimal:
         with localcontext(ctx):
             uit = _Lezer(sluit_haakjes(som), graden).alles()
             uit = +uit   # afronden op PRECISIE
+            # (The next sum can see whether this one was rounded: 0.250000…, with zeros at the end, or 0.25.)
+            uit = uit * ALL_DIGITS if getcontext().flags[Inexact] else uit.normalize()
     except Overflow:
         raise Fout("groot") from None
     except DivisionByZero:
