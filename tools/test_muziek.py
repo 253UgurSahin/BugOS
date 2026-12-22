@@ -238,6 +238,26 @@ lists.remove("avond", [1])
 klopt(lists.load("avond") == ["/2", "/1"], "remove")
 klopt(lists.rename("avond", "Avond") == "Avond" and lists.names()[0] == "Avond", "rename: other capitals")
 klopt(lists.rename("Avond", "Feest muziek") == "Feest muziek (3)", "rename onto an existing name: ' (3)'")
+# B549: a name that another playlist has, apart from the capitals. The other playlist was gone without a word.
+lists.create("Rock", ["/m/1.mp3"]), lists.create("rock", ["/m/2.mp3"])
+klopt(lists.rename("rock", "Rock") == "Rock (2)" and lists.load("Rock") == ["/m/1.mp3"]
+      and lists.load("Rock (2)") == ["/m/2.mp3"], f"B549: rename 'rock' to 'Rock' while there is a 'Rock': both stay ({lists.names()})")
+lists.delete("Rock"), lists.delete("Rock (2)")
+
+
+class NoCapitals(ml.Playlists):
+    """On a drive that does not see capitals (exFAT): every way to write a name finds the file that is there."""
+
+    def path(self, name):
+        path = super().path(name)
+        return next((p for p in self.folder.iterdir() if p.name.casefold() == path.name.casefold()), path)
+
+
+usb = NoCapitals(TMP / "exfat")
+usb.folder.mkdir()
+usb.create("party", ["/m/1.mp3"])
+klopt(usb.rename("party", "Party") == "Party" and usb.load("Party") == ["/m/1.mp3"],
+      "B549: on a drive that does not see capitals, other capitals are no second playlist: no ' (2)'")
 lists.delete("Feest muziek (3)")
 klopt("Feest muziek (3)" not in lists.names(), "delete")
 

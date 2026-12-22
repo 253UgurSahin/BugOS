@@ -234,7 +234,8 @@ class Playlists:
             raise ValueError(new)
         if clean == old:
             return old
-        if clean.casefold() != old.casefold():
+        # Other capitals only: a drive that does not see those (exFAT) finds this same playlist under the new name.
+        if not (self.exists(clean) and os.path.samefile(self.path(old), self.path(clean))):
             clean = self.free_name(clean)
         os.replace(self.path(old), self.path(clean))
         return clean
