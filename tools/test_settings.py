@@ -8,6 +8,7 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_settings.py
 
 from __future__ import annotations
 
+import ctypes.util
 import importlib.machinery
 import importlib.util
 import json
@@ -151,8 +152,16 @@ _last = [bi.lees_autologin(x, "bob") for x in ([_bob, _ann], [_ann, _bob], [_bob
                                                [_bob, "[Autologin]\nRelogin=false\n"])]
 klopt(_last == [False, True, False, True] and bi.lees_autologin([_bob, _ann], "ann"),
       f"sign-in: only who the sign-in screen really signs in: the last User= counts ({_last})")
+# X022: like passwd on this system does it (yescrypt), not with an older method that is forty times faster to guess.
+def _opens(password: str, stored: str) -> bool:
+    lib = ctypes.CDLL(ctypes.util.find_library("crypt"))
+    lib.crypt.restype, lib.crypt.argtypes = ctypes.c_char_p, [ctypes.c_char_p, ctypes.c_char_p]
+    return lib.crypt(password.encode(), stored.encode()) == stored.encode()
+
+
 hash_ = bi.versleutel("geheim123")
-klopt(hash_.startswith("$6$") and len(hash_) > 90, "inloggen: wachtwoord versleutelen zoals /etc/shadow")
+klopt(hash_.startswith("$y$") and _opens("geheim123", hash_) and not _opens("geheim124", hash_)
+      and hash_ != bi.versleutel("geheim123"), f"signing in: a new password is kept the way passwd does it ({hash_[:4]}...)")
 # De hash mag nooit op een opdrachtregel staan (dan leest elke gebruiker hem in 'ps').
 _oud = (bi.VOORBEELD, bi.draai, bi._accounts_dbus)
 _opdrachten: list = []
@@ -162,7 +171,7 @@ bi.draai = lambda *cmd, **kw: (_opdrachten.append(cmd), (0, ""))[1]
 bi._accounts_dbus = lambda methode, *args, **kw: (_dbus.append((methode, args)), (True, ""))[1]
 _goed, _ = bi.zet_wachtwoord("geheim123")
 bi.VOORBEELD, bi.draai, bi._accounts_dbus = _oud
-klopt(_goed and not _opdrachten and _dbus and _dbus[0][0] == "SetPassword" and _dbus[0][1][0].startswith("$6$"),
+klopt(_goed and not _opdrachten and _dbus and _dbus[0][0] == "SetPassword" and _dbus[0][1][0].startswith("$y$"),
       "inloggen: nieuw wachtwoord via D-Bus in het programma, niet via een opdracht")
 # B001: Fedora 44 heeft geen powerprofilesctl (tuned-ppd); dan via busctl.
 klopt(bi.lees_busctl_tekst('s "performance"\n') == "performance" and bi.lees_busctl_tekst("onzin") == "",

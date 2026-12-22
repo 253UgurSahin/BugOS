@@ -422,11 +422,9 @@ def zet_volledige_naam(naam: str) -> bool:
 
 
 def versleutel(wachtwoord: str) -> str:
-    """Zoals /etc/shadow het bewaart (SHA-512 met zout), via de libcrypt van het systeem."""
+    """As /etc/shadow keeps it, made by the libcrypt of the system with the method that it prefers itself: the one that
+    passwd uses (yescrypt), because an older one is much faster to guess for who has a copy of the file (X022)."""
     import ctypes
-    import secrets
-    tekens = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-    zout = "$6$" + "".join(secrets.choice(tekens) for _ in range(16))
     # Fedora heeft alleen libcrypt.so.2 (libxcrypt); .so.1 is de oude naam (o.a. Ubuntu).
     lib = None
     for naam in ("libcrypt.so.2", "libcrypt.so.1"):
@@ -437,10 +435,11 @@ def versleutel(wachtwoord: str) -> str:
             continue
     if lib is None:
         raise OSError("libcrypt niet gevonden")
-    lib.crypt.restype = ctypes.c_char_p
+    lib.crypt_gensalt.restype = lib.crypt.restype = ctypes.c_char_p
+    lib.crypt_gensalt.argtypes = [ctypes.c_char_p, ctypes.c_ulong, ctypes.c_char_p, ctypes.c_int]
     lib.crypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
-    uit = lib.crypt(wachtwoord.encode("utf-8"), zout.encode("ascii"))
-    return uit.decode("ascii") if uit else ""
+    uit = lib.crypt(wachtwoord.encode("utf-8"), lib.crypt_gensalt(None, 0, None, 0))   # (its own method and random salt)
+    return uit.decode("ascii") if uit and uit.startswith(b"$") else ""
 
 
 def zet_wachtwoord(nieuw: str) -> tuple[bool, str]:

@@ -255,7 +255,7 @@ _n22 = Dbus()
 _u22, _o22 = met_dbus(_n22, bi.zet_wachtwoord_van, 1502, "nieuw-geheim")
 klopt(_u22 == (True, "") and len(_n22.aanroepen) == 1 and _n22.aanroepen[0][:2] == ("/org/freedesktop/Accounts/User1502",
                                                                                        "SetPassword")
-      and _n22.aanroepen[0][2][0].startswith("$6$") and _n22.aanroepen[0][2][1] == "" and not _o22,
+      and _n22.aanroepen[0][2][0].startswith("$y$") and _n22.aanroepen[0][2][1] == "" and not _o22,
       f"22: nieuw wachtwoord voor iemand anders: één SetPassword met een hash, geen opdracht ({_n22.aanroepen[:1]})")
 
 # B152: your own name reaches AccountsService as you typed it: no program on the way that reads quotes or a dash as its own.
@@ -524,7 +524,7 @@ _m18 = [a[1] for a in _a18]
 _hash18 = _a18[-1][2][0] if _a18 else ""
 klopt(_u18 == (True, "") and _m18 == ["CreateUser", "Get", "SetPassword"] and _a18[0][2] == ("gast", "Gast", 0)
       and _a18[1][0] == _pad18 and _a18[1][2] == ("org.freedesktop.Accounts.User", "UserName")
-      and _a18[2][0] == _pad18 and _hash18.startswith("$6$") and _a18[2][2][1] == "",
+      and _a18[2][0] == _pad18 and _hash18.startswith("$y$") and _a18[2][2][1] == "",
       f"18: toevoegen: CreateUser, wachten op het account, SetPassword met een hash ({_a18})")
 klopt(not any("geheim-123" in " ".join(c) or _hash18 in " ".join(c) for c in _o18),
       "18: het wachtwoord en de hash staan nooit op een opdrachtregel")
