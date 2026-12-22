@@ -4,6 +4,7 @@ onderdelen (keuzes, schuifbalken, menu's), Blad (een pagina) en de dialogen om i
 
 from __future__ import annotations
 
+import threading
 from contextlib import contextmanager
 
 from bugos_ui import (K, Chip, FilterList, Knop, Pagina, Rij, Schuif, StreepKnop, Venster, Zoekveld, button_text, kde_instelling,
@@ -21,20 +22,34 @@ class Sein(QObject):
     klaar = Signal(object)
 
 
+# in_order(): what still waits, by page and by place in the code, while the same change is being saved.
+_waiting: dict[tuple, list[tuple]] = {}
+_waiting_lock = threading.Lock()
+
+
 class Klusje(QRunnable):
-    def __init__(self, werk, sein: Sein):
+    def __init__(self, werk, sein: Sein, place: tuple | None = None):
         super().__init__()
-        self.werk, self.sein = werk, sein
+        self.werk, self.sein, self.place = werk, sein, place
 
     def run(self) -> None:
-        try:
-            uitkomst = self.werk()
-        except Exception:  # noqa: BLE001  een kapotte instelling mag het venster nooit laten vallen
-            uitkomst = None
-        try:
-            self.sein.klaar.emit(uitkomst)
-        except RuntimeError:  # het venster is al dicht
-            pass
+        while self.werk is not None:
+            try:
+                uitkomst = self.werk()
+            except Exception:  # noqa: BLE001  een kapotte instelling mag het venster nooit laten vallen
+                uitkomst = None
+            try:
+                self.sein.klaar.emit(uitkomst)
+            except RuntimeError:  # het venster is al dicht
+                pass
+            self.werk, self.sein = self.next()
+
+    def next(self) -> tuple:
+        with _waiting_lock:
+            if _waiting.get(self.place):
+                return _waiting[self.place].pop(0)
+            _waiting.pop(self.place, None)
+            return None, None
 
 
 def run_dialog(dialog: QDialog) -> int:
@@ -48,11 +63,32 @@ def run_dialog(dialog: QDialog) -> int:
             dialog.deleteLater()
 
 
-def op_achtergrond(ouder: QObject, werk, klaar) -> None:
-    """Doe iets traags (wifi zoeken, bluetooth vragen) zonder dat het venster vastloopt."""
+def _sein(ouder: QObject, klaar) -> Sein:
     sein = Sein(ouder)
     sein.klaar.connect(lambda uitkomst: (klaar(uitkomst), sein.deleteLater()))
-    QThreadPool.globalInstance().start(Klusje(werk, sein))
+    return sein
+
+
+def op_achtergrond(ouder: QObject, werk, klaar) -> None:
+    """Doe iets traags (wifi zoeken, bluetooth vragen) zonder dat het venster vastloopt. (A setting that you can change twice
+    in a moment: in_order.)"""
+    if getattr(ouder, "_reading", False):
+        klaar = ouder.busy_with("read", klaar)
+    QThreadPool.globalInstance().start(Klusje(werk, _sein(ouder, klaar)))
+
+
+def in_order(ouder: QObject, werk, klaar) -> None:
+    """op_achtergrond for a change: made again before it is saved, it waits for the one before it. Side by side the older one
+    could be saved last, with an arrow key held down on a choice or a double click on a switch (B480)."""
+    if isinstance(ouder, Blad):
+        klaar = ouder.busy_with("save", klaar)
+    place, job = (id(ouder), werk.__code__), (werk, _sein(ouder, klaar))
+    with _waiting_lock:
+        if place in _waiting:
+            _waiting[place].append(job)
+            return
+        _waiting[place] = []
+    QThreadPool.globalInstance().start(Klusje(*job, place))
 
 
 def tegelijk(*werk) -> tuple:
@@ -141,11 +177,11 @@ class Follow(QObject):
             self.changing -= 1
             done(answer)
             self.now()
-        op_achtergrond(self.page, work, changed)
+        in_order(self, work, changed)
 
     def _start(self) -> None:
         self.reading, self.again = True, False
-        op_achtergrond(self.page, self.read, self._answered)
+        op_achtergrond(self, self.read, self._answered)
 
     def _answered(self, answer) -> None:
         self.reading = False
@@ -755,13 +791,30 @@ class Blad(Pagina):
 
     def save_setting(self, work) -> None:
         """Save a setting in the background; work says whether that worked."""
-        op_achtergrond(self, work, self.saved)
+        in_order(self, work, self.saved)
 
     def saved(self, ok) -> None:
         """Not saved: a short message, and the page shows again what is really set."""
         if not ok:
             self.melding.toon(t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout")
             self.ververs()
+
+    # What ververs() reads while a change is being saved can still be how it was: the page reads again after both (B480).
+    _reading = _overlap = False   # ververs() runs now; it did while something was being saved
+    _busy = {"read": 0, "save": 0}
+
+    def busy_with(self, what: str, done):
+        """One more read or save in the background. Gives what must be called with its answer."""
+        self._busy = {**self._busy, what: self._busy[what] + 1}
+        self._overlap |= all(self._busy.values())
+
+        def finished(answer) -> None:
+            self._busy = {**self._busy, what: self._busy[what] - 1}
+            done(answer)
+            if self._overlap and not any(self._busy.values()):
+                self._overlap = False
+                self.ververs()
+        return finished
 
     @property
     def gebouwd(self) -> bool:
@@ -795,7 +848,11 @@ class Blad(Pagina):
         if callable(ververs) and not getattr(ververs, "_bouwt_eerst", False):
             def ververs_gebouwd(self, *args, _ververs=ververs, **kwargs):
                 self.zorg_gebouwd()
-                return _ververs(self, *args, **kwargs)
+                outer, self._reading = self._reading, True
+                try:
+                    return _ververs(self, *args, **kwargs)
+                finally:
+                    self._reading = outer
             ververs_gebouwd._bouwt_eerst = True
             ververs_gebouwd.__doc__ = ververs.__doc__
             cls.ververs = ververs_gebouwd

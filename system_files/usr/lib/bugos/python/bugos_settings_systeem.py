@@ -25,7 +25,7 @@ import bugos_update_progress as up
 from bugos_pages import logo_icoon
 from bugos_ui import (K, Chip, Groep, Kaart, Knop, Rij, bestaat, disk_full, draai, label, lijn, sectie, start, t,
                       vraag_ja, zet_label_icoon)
-from bugos_settings_onderdelen import (Blad, Keuzes, Sein, beta_next_to, beta_row, log_hidden, op_achtergrond,
+from bugos_settings_onderdelen import (Blad, Keuzes, Sein, beta_next_to, beta_row, in_order, log_hidden, op_achtergrond,
                                        schuifje, tegelijk)
 from bugos_settings_updates import VOORBEELD_NOTES, ChangesList, UpdateProgress, current_notes
 from PySide6.QtCore import QProcess, Qt, QTimer
@@ -1241,7 +1241,7 @@ class SpelenPagina(Schakelaars, Blad):
 
     def set_game_choice(self, key: str, what: str, value: str) -> None:
         kwargs = {what: value}
-        op_achtergrond(self, lambda: gp.set_choice(key, **kwargs), lambda ok: self.after_game_choice(ok))
+        in_order(self, lambda: gp.set_choice(key, **kwargs), lambda ok: self.after_game_choice(ok))
 
     def after_game_choice(self, ok) -> None:
         if not ok:
@@ -1251,7 +1251,7 @@ class SpelenPagina(Schakelaars, Blad):
         op_achtergrond(self, gp.load, self.show_games)
 
     def set_games_auto(self, on: bool) -> None:
-        op_achtergrond(self, lambda: gp.set_auto(on), lambda ok: self.after_game_choice(ok))
+        in_order(self, lambda: gp.set_auto(on), lambda ok: self.after_game_choice(ok))
 
     # ------------------------------------------------------------------------------------ performance overlay ---
 
@@ -1401,7 +1401,7 @@ class SpelenPagina(Schakelaars, Blad):
         self.options_row.zet_uitleg(self.scope.get("options", "") if shown else "")
 
     def set_render(self, value: str) -> None:
-        op_achtergrond(self, lambda: gs.set_render_preset(value), lambda ok: self.after_render(value, ok))
+        in_order(self, lambda: gs.set_render_preset(value), lambda ok: self.after_render(value, ok))
 
     def after_render(self, value: str, ok) -> None:
         if not ok:

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import bugos_app_scaling as scaling
 import bugos_config as bi
-from bugos_settings_onderdelen import Keuzes, beta_row, log_hidden, op_achtergrond, schuifje
+from bugos_settings_onderdelen import Keuzes, beta_row, in_order, log_hidden, op_achtergrond, schuifje
 from bugos_ui import Rij, lijn_icoon, t, zet_label_icoon
 
 # What the preview (BUGOS_INSTELLINGEN_VOORBEELD) shows.
@@ -118,7 +118,7 @@ class AppScaling:
             else:
                 self.page.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
                 op_achtergrond(self.page, self.read, self.show)
-        op_achtergrond(self.page, work, done)
+        in_order(self.page, work, done)
 
     def set_wine(self, choice) -> None:
         def work():
@@ -134,4 +134,4 @@ class AppScaling:
             else:
                 self.page.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
                 op_achtergrond(self.page, self.read, self.show)
-        op_achtergrond(self.page, work, done)
+        in_order(self.page, work, done)

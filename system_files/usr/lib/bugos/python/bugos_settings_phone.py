@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import bugos_phone_link as pl
 import bugos_settings_dependencies as deps
-from bugos_settings_onderdelen import Blad, Keuzes, beta_row, log_hidden, meer_knop, op_achtergrond, schuifje
+from bugos_settings_onderdelen import Blad, Keuzes, beta_row, in_order, log_hidden, meer_knop, op_achtergrond, schuifje
 from bugos_settings_onderdelen import run_dialog
 from bugos_ui import LIJN, Groep, Knop, Rij, label, leeg_groep, sectie, start, t, vraag_ja, vraag_tekst
 from PySide6.QtCore import QTimer
@@ -200,7 +200,7 @@ class PhoneLinkPage(Blad):
                 self.melding.toon(t("Kan dit niet wijzigen op {n}.", "Couldn't change this on {n}.").format(n=d.name),
                                   "fout")
             self.ververs()
-        op_achtergrond(self, lambda: pl.set_feature(d.id, key, on), done)
+        in_order(self, lambda: pl.set_feature(d.id, key, on), done)
 
     def remove(self, d) -> None:
         if not vraag_ja(self, t("{n} verwijderen?", "Remove {n}?").format(n=d.name),

@@ -10,7 +10,7 @@ import bugos_settings_dependencies as deps
 from bugos_ui import (TAAL, Banner, Chip, Groep, Knop, Rij, button_text, label, leeg_groep, px, schermmaat, sectie, sectie_met_knop,
                       start, t, vraag_ja, vraag_tekst)
 from bugos_widgets import lijn
-from bugos_settings_onderdelen import (Blad, KiesDialoog, Keuzes, Sein, beta_next_to, meer_knop, menu_bij,
+from bugos_settings_onderdelen import (Blad, KiesDialoog, Keuzes, Sein, beta_next_to, in_order, meer_knop, menu_bij,
                                        op_achtergrond, schuifje, tegelijk, run_dialog)
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
@@ -165,7 +165,7 @@ class MeldingenPagina(Blad):
             if not ok:
                 self.melding.toon(t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout")
             op_achtergrond(self, lambda: bi.priority_apps(self.known_apps), self.show_priority_apps)
-        op_achtergrond(self, lambda: bi.set_priority_app(app, on), done)
+        in_order(self, lambda: bi.set_priority_app(app, on), done)
 
     def proef(self) -> None:
         """Een proefmelding. Klik je op het tandwiel erop, dan kom je hier terug (op deze pagina van BugOS), niet in
@@ -291,7 +291,7 @@ class ProgrammasPagina(Blad):
                          (lambda: start("bugos-store", "--zoek", zoek)) if zoek else (lambda: start("bugos-store")))]
 
     def kies(self, sleutel: str, app: str) -> None:
-        op_achtergrond(self, lambda: bi.zet_standaard_app(sleutel, app), lambda ok: (
+        in_order(self, lambda: bi.zet_standaard_app(sleutel, app), lambda ok: (
             self.melding.toon(t("Klaar.", "Done.") if ok else t("Dat lukte niet.", "That did not work."),
                               "goed" if ok else "fout"), self.ververs()))
 

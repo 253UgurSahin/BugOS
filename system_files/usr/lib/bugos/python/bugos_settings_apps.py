@@ -13,7 +13,7 @@ from pathlib import Path
 import bugos_apps
 import bugos_config as bi
 from bugos_ui import TAAL, Banner, Groep, Knop, Rij, label, leeg_groep, px, start, t, vraag_ja
-from bugos_settings_onderdelen import Blad, Keuzes, beta_row, log_hidden, meer_knop, op_achtergrond, run_dialog
+from bugos_settings_onderdelen import Blad, Keuzes, beta_row, in_order, log_hidden, meer_knop, op_achtergrond, run_dialog
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
 
@@ -210,7 +210,7 @@ class AppOptionsDialog(QDialog):
             self.dpi.zet(saved)
             self.message.zet("" if saved == choice else
                              t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout")
-        op_achtergrond(self, lambda: (scaling.set_app_choice(exe, choice), scaling.app_choice(exe))[1], done)
+        in_order(self, lambda: (scaling.set_app_choice(exe, choice), scaling.app_choice(exe))[1], done)
 
 
 class AppsPagina(Blad):

@@ -18,7 +18,7 @@ import bugos_config as bi
 import bugos_power as power
 import bugos_sleep as sleep
 from bugos_base import TAAL
-from bugos_settings_onderdelen import beta_row, log_hidden, op_achtergrond, schuifje, run_dialog
+from bugos_settings_onderdelen import beta_row, in_order, log_hidden, schuifje, run_dialog
 from bugos_ui import Groep, Knop, Rij, label, px, schermmaat, t
 from PySide6.QtCore import QDateTime, QLocale, Qt
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
@@ -284,7 +284,7 @@ class PowerRows:
                                        "fout")
             self.page.ververs()
 
-        op_achtergrond(self.page, work, done)
+        in_order(self.page, work, done)
 
     def open_health(self) -> None:
         if self.data.health is not None:

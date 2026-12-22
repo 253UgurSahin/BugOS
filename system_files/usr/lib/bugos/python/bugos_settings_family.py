@@ -17,7 +17,7 @@ import bugos_family as fam
 import bugos_settings_dependencies as deps
 from bugos_settings_account import PersoonDialoog, _foto_icoon, reden_tekst
 from bugos_settings_onderdelen import (
-    Blad, KiesDialoog, log_hidden, menu_bij, meer_knop, op_achtergrond, schuifje, run_dialog)
+    Blad, KiesDialoog, in_order, log_hidden, menu_bij, meer_knop, op_achtergrond, schuifje, run_dialog)
 from bugos_ui import Groep, Knop, Rij, label, leeg_groep, px, schermmaat, t, vraag_ja
 from PySide6.QtCore import Qt, QTime, QTimer
 from PySide6.QtWidgets import QDialog, QGridLayout, QHBoxLayout, QTimeEdit, QVBoxLayout, QWidget
@@ -315,7 +315,7 @@ class FamilyPage(Blad):
         return done
 
     def save_child(self, child: fam.Child, ok_text: str) -> None:
-        op_achtergrond(self, lambda: fam.set_child(child), self._done(ok_text))
+        in_order(self, lambda: fam.set_child(child), self._done(ok_text))
 
     def edit_screen_time(self, user: str) -> None:
         child = self.children.get(user)
@@ -397,5 +397,5 @@ class FamilyPage(Blad):
         text = (t("Gezinsveilige DNS staat uit.", "Family-safe DNS is off.") if key == "off" else
                 t("Gezinsveilige DNS gebruikt nu {name}.", "Family-safe DNS now uses {name}.")
                 .format(name=fam.PROVIDERS[key].name))
-        op_achtergrond(self, lambda: fam.set_dns(key), self._done(text))
+        in_order(self, lambda: fam.set_dns(key), self._done(text))
 

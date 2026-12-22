@@ -8,8 +8,8 @@ import bugos_config as bi
 import bugos_gear as gear
 import bugos_settings_dependencies as deps
 from bugos_ui import Groep, Knop, Rij, bestaat, label, px, schermmaat, sectie, start, t
-from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, Regelaar, beta_row, log_hidden, menu_bij, op_achtergrond,
-                                       schuifje, tegelijk, run_dialog)
+from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, Regelaar, beta_row, in_order, log_hidden, menu_bij,
+                                       op_achtergrond, schuifje, tegelijk, run_dialog)
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QScrollArea, QSlider, QVBoxLayout, QWidget
 
@@ -223,7 +223,7 @@ class ZienPagina(Blad):
                 self.ververs()
             elif tekst:
                 self.melding.toon(tekst, "goed")
-        op_achtergrond(self, lambda: werk(aan), klaar)
+        in_order(self, lambda: werk(aan), klaar)
 
     def zet_osk(self, aan: bool) -> None:
         self.zet(bi.zet_schermtoetsenbord, aan)
@@ -246,7 +246,7 @@ class ZienPagina(Blad):
             start("bugos-store", f"appstream://{bi.LIVE_CAPTIONS}")
 
     def zoom(self, stap: int) -> None:
-        op_achtergrond(self, lambda: bi.vergrootglas(stap), lambda ok: None if ok else self.melding.toon(
+        in_order(self, lambda: bi.vergrootglas(stap), lambda ok: None if ok else self.melding.toon(
             t("Dat lukte niet.", "That did not work."), "fout"))
 
 
@@ -661,4 +661,4 @@ class MuisPagina(Blad):
             if not ok:   # de schakelaar terug zoals het echt is (U350)
                 self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
                 self.ververs()
-        op_achtergrond(self, lambda: bi.zet_aanwijzer(a, wat, waarde), klaar)
+        in_order(self, lambda: bi.zet_aanwijzer(a, wat, waarde), klaar)

@@ -17,7 +17,7 @@ import os
 import bugos_config as bi
 import bugos_settings_dependencies as deps
 from bugos_ui import K, Kaart, Rij, Segment, draai, label, px, ring_zichtbaar, sectie, t
-from bugos_settings_onderdelen import Blad, Kolommen, beta_next_to, op_achtergrond
+from bugos_settings_onderdelen import Blad, Kolommen, beta_next_to, in_order, op_achtergrond
 from bugos_settings_systeem import Schakelaars
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
@@ -424,4 +424,4 @@ class TaakbalkPagina(Schakelaars, Blad):
                 self.melding.toon(t("Dat lukte niet. Staat de taakbalk er wel?",
                                     "That did not work. Is the taskbar there?"), "fout")
                 self.ververs()
-        op_achtergrond(self, lambda: zet_taakbalk(sleutel, waarde), klaar)
+        in_order(self, lambda: zet_taakbalk(sleutel, waarde), klaar)

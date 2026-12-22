@@ -14,7 +14,7 @@ import bugos_ui
 from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, px,
                       schermmaat, sectie, t)
 from bugos_settings_onderdelen import (Blad, Doorloop, Follow, Keuzes, KiesDialoog, Kolommen, Regelaar, beta_row,
-                                       keep_focus, log_hidden, niets_gekozen, op_achtergrond, schuifje, show_choice,
+                                       in_order, keep_focus, log_hidden, niets_gekozen, op_achtergrond, schuifje, show_choice,
                                        tegelijk, run_dialog)
 from bugos_settings_systeem import Schakelaars
 from bugos_settings_taakbalk import VOORBEELD_STAND, samenvatting, taakbalk_stand
@@ -191,7 +191,7 @@ class GeluidPagina(Blad):
                 self.melding.toon(t("Dat lukte niet. Is de microfoon nog aangesloten?",
                                     "That did not work. Is the microphone still connected?"), "fout")
             self.ververs()
-        op_achtergrond(self, lambda: bi.kies_ingang(ingang.naam), klaar)
+        in_order(self, lambda: bi.kies_ingang(ingang.naam), klaar)
 
     def headset_bellen(self, h) -> None:
         def klaar(ok) -> None:
@@ -484,7 +484,7 @@ class SchermPagina(Blad):
         self._stand_opties = self._kies_opties = None
         g = self.kaart()
         self.helder = Regelaar()
-        self.helder.veranderd.connect(lambda w: op_achtergrond(self, lambda: bi.zet_helderheid(w), lambda _u: None))
+        self.helder.veranderd.connect(lambda w: in_order(self, lambda: bi.zet_helderheid(w), lambda _u: None))
         self.helder_rij = Rij("zon", t("Helderheid", "Brightness"), "", self.helder)
         g.voeg(self.helder_rij)
         # At once on a laptop (how bright it is follows); a monitor on a PC only when KDE says that it can (B134).
@@ -902,8 +902,7 @@ class SchermPagina(Blad):
                                     "That did not work. Try another size."), "fout")
                 self.ververs()
         # Eén scherm: precies zoals vroeger (alle schermen). Meer: alleen het gekozen scherm.
-        op_achtergrond(self, (lambda: bi.zet_schaal(waarde, s.naam)) if per_scherm else (lambda: bi.zet_schaal(waarde)),
-                       klaar)
+        in_order(self, (lambda: bi.zet_schaal(waarde, s.naam)) if per_scherm else (lambda: bi.zet_schaal(waarde)), klaar)
 
     # ---------------------------------------------------------- HDR and adaptive sync ---
 
@@ -1235,7 +1234,7 @@ class EnergiePagina(Blad):
 
     def zet_profiel(self, profiel: str) -> None:
         # Daarna opnieuw lezen: lukte het niet, dan staat de keuze weer op wat echt aan staat (U156).
-        op_achtergrond(self, lambda: bi.zet_energieprofiel(profiel), lambda ok: (self.ververs(), self.melding.toon(
+        in_order(self, lambda: bi.zet_energieprofiel(profiel), lambda ok: (self.ververs(), self.melding.toon(
             t("Energiestand: {mode}", "Power mode: {mode}").format(mode=PROFIEL_TEKST[profiel][0]) if ok else
             t("De energiestand kon niet worden gewijzigd.", "Couldn't change the power mode."),
             "goed" if ok else "fout")))
@@ -1458,7 +1457,7 @@ class UiterlijkPagina(Schakelaars, Blad):
             else:   # niet 'Klaar' zeggen als het niet lukte; de knoppen weer zoals het echt is (U336)
                 self.melding.toon(t("Dat lukte niet. Probeer het nog eens.", "That did not work. Try again."), "fout")
                 self.ververs()
-        op_achtergrond(self, lambda: bi.zet_donker(donker), klaar)
+        in_order(self, lambda: bi.zet_donker(donker), klaar)
 
     def zet_zwart(self, aan: bool) -> None:
         def klaar(ok) -> None:
@@ -1471,7 +1470,7 @@ class UiterlijkPagina(Schakelaars, Blad):
             else:
                 self.melding.toon(t("Dat lukte niet. Probeer het nog eens.", "That did not work. Try again."), "fout")
                 self.ververs()
-        op_achtergrond(self, lambda: bi.zet_zwart(aan), klaar)
+        in_order(self, lambda: bi.zet_zwart(aan), klaar)
 
     def zet_achtergrond(self, pad: str) -> None:
         def done(answer: tuple[bool, str] | None) -> None:
@@ -1480,7 +1479,7 @@ class UiterlijkPagina(Schakelaars, Blad):
             self.melding.toon(t("Je achtergrond is veranderd.", "Your background has changed.") if ok else
                               t("Deze afbeelding kan niet als achtergrond worden ingesteld.",
                                 "This picture can't be set as your background."), "goed" if ok else "fout")
-        op_achtergrond(self, lambda: (bi.zet_achtergrond(pad), bi.background_in_use()), done)
+        in_order(self, lambda: (bi.zet_achtergrond(pad), bi.background_in_use()), done)
 
     def kies_foto(self) -> None:
         # De echte map Afbeeldingen (ook als je later een andere taal koos) (U114).

@@ -13,7 +13,7 @@ from __future__ import annotations
 import bugos_shortcuts as sc
 from bugos_ui import (Chip, Groep, Knop, Rij, Zoekveld, announce, button_text, label, px, sectie, t, vraag_ja,
                       zoeksleutel)
-from bugos_settings_onderdelen import Blad, meer_knop, op_achtergrond, run_dialog
+from bugos_settings_onderdelen import Blad, in_order, meer_knop, op_achtergrond, run_dialog
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
@@ -362,4 +362,4 @@ class ShortcutsPage(Blad):
             if not ok:
                 self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
             self.ververs()
-        op_achtergrond(self, doe, klaar)
+        in_order(self, doe, klaar)

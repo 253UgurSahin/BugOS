@@ -9,7 +9,7 @@ from __future__ import annotations
 import bugos_config as bi
 import bugos_settings_dependencies as deps
 from bugos_ui import TAAL, Chip, Knop, Rij, label, leeg_groep, name_clear_button, px, t, vraag_ja
-from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, log_hidden, op_achtergrond, schuifje, tegelijk
+from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, in_order, log_hidden, op_achtergrond, schuifje, tegelijk
 from bugos_settings_onderdelen import run_dialog
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
@@ -94,7 +94,7 @@ class ToetsenbordPagina(Blad):
             if not ok:
                 self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
                 self.ververs()
-        op_achtergrond(self, lambda: bi.zet_typen(wat, waarde), klaar)
+        in_order(self, lambda: bi.zet_typen(wat, waarde), klaar)
 
 
 # ================================================================ opstarten ===
@@ -143,7 +143,7 @@ class OpstartenPagina(Blad):
                                   t(f"{a.naam} start niet meer vanzelf. Je kunt hem gewoon zelf openen.",
                                     f"{a.naam} no longer starts by itself. You can still open it yourself."), "goed")
             self.ververs()
-        op_achtergrond(self, lambda: bi.zet_opstart(a.id, aan), klaar)
+        in_order(self, lambda: bi.zet_opstart(a.id, aan), klaar)
 
     def toevoegen(self) -> None:
         op_achtergrond(self, lambda: tegelijk(lambda: bi.startmenu_apps(TAAL), lambda: bi.opstart_apps(TAAL)),
@@ -334,7 +334,7 @@ class PrivacyPagina(Blad):
                 self.ververs()
             elif tekst:
                 self.melding.toon(tekst, "goed")
-        op_achtergrond(self, lambda: werk(aan), klaar)
+        in_order(self, lambda: werk(aan), klaar)
 
     def doe(self, werk, tekst: str) -> None:
         op_achtergrond(self, werk, lambda ok: self.melding.toon(

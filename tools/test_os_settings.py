@@ -10,6 +10,7 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_os_settings.py
 
 from __future__ import annotations
 
+import ast
 import importlib.machinery
 import importlib.util
 import json
@@ -20,6 +21,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import threading
 import time
 import tempfile
 import zlib
@@ -2118,6 +2120,109 @@ for _name, (_page, _setter, _find) in _rows.items():
     if not _back or _p.melding.isHidden() or _p.melding.tekst.text() != _message:
         _bad[_name] = (f"shows what is set: {_back}", _p.melding.tekst.text())
 klopt(not _bad, f"B264: not saved: '{_message}', and the page shows what is really set ({_bad})")
+
+# B480: changed twice in a moment (an arrow key held down on a choice, a double click on a switch): the last one is saved last,
+# also when the first takes longer to save.
+_choose = {key: (page, setter, lambda p, find=find: [b for b in find(p) if b is not None] * 2)
+           for key, (page, setter, find) in _rows.items()}
+_choose |= {
+    "Power mode": ("energie", "zet_energieprofiel", lambda p: list(p.profielen.values())[:2]),
+    "Brightness": ("scherm", "zet_helderheid", lambda p: [(p.helder.veranderd.emit, x) for x in (30, 70)]),
+    "Size": ("scherm", "zet_schaal", lambda p: [(p.zet_grootte, x) for x in (1.0, 1.25)]),
+    "Light or dark": ("uiterlijk", "zet_donker", lambda p: [(p.zet_thema, x) for x in (True, False)]),
+    "True black": ("uiterlijk", "zet_zwart", lambda p: [(p.zet_zwart, x) for x in (True, False)]),
+    "Background": ("uiterlijk", "zet_achtergrond", lambda p: [(p.zet_achtergrond, x) for x in ("/a.png", "/b.png")]),
+    "Typing": ("toetsenbord", "zet_typen", lambda p: [p.numlock, p.numlock]),
+    "Starts by itself": ("opstarten", "zet_opstart", lambda p: [p.lijst.findChild(_bugos_ui.Schuif)] * 2),
+    "Pointer": ("muis", "zet_aanwijzer", lambda p: [(p.zet, bi.aanwijzers()[0], "snelheid", x) for x in (0.1, 0.4)]),
+}
+
+
+def _twice(page: str, setter: str, clicks) -> list:
+    """Two quick changes, the first slow to save: what was asked, in the order in which it was saved."""
+    module = _mt if hasattr(_mt, setter) else bi
+    real, asked, saved, lock = getattr(module, setter), [], [], threading.Lock()
+
+    def save(*a, **_k):
+        with lock:
+            asked.append(a)
+            first = len(asked) == 1
+        time.sleep(0.12 if first else 0)
+        saved.append(a)
+        return True
+
+    venster.ga_naar(page)
+    wacht()
+    setattr(module, setter, save)
+    try:
+        for click in clicks(venster.paginas[page]):
+            click[0](*click[1:]) if isinstance(click, tuple) else click.click()
+            app.processEvents()
+        wacht()
+    finally:
+        setattr(module, setter, real)
+    venster.paginas[page].ververs()
+    wacht()
+    return [asked, saved]
+
+
+_bad = {name: r for name, x in _choose.items() if not ((r := _twice(*x))[0] == r[1] and len(r[1]) >= 2)}
+klopt(not _bad, f"B480: changed twice in a moment: saved in that order, so the last one counts ({_bad})")
+
+# While a change is being saved, the page can still read how it was. It reads again after that.
+_p = venster.paginas["energie"]
+_p.slaap.knoppen[600].click()
+wacht()
+_save, _read = bi.zet_slaap_na, bi.slaap_na
+
+
+def _slow_save(s: int) -> bool:
+    time.sleep(0.15)
+    return _save(s)
+
+
+def _slow_read() -> int:
+    s = _read()
+    time.sleep(0.15)
+    return s
+
+
+_shown = {}
+for _name in ("reads while it saves", "saves while it reads"):
+    _to = 3600 if _name.startswith("reads") else 1800
+    bi.zet_slaap_na, bi.slaap_na = (_slow_save, _read) if _name.startswith("reads") else (_save, _slow_read)
+    try:
+        if _name.startswith("reads"):
+            _p.slaap.knoppen[_to].click()
+            _p.ververs()
+        else:
+            _p.ververs()
+            time.sleep(0.05)
+            _p.slaap.knoppen[_to].click()
+        wacht()
+        wacht()
+    finally:
+        bi.zet_slaap_na, bi.slaap_na = _save, _read
+    _shown[_name] = (_read() == _to, next((v for v, b in _p.slaap.knoppen.items() if b.isChecked()), None) == _to)
+klopt(all(x == (True, True) for x in _shown.values()),
+      f"B480: a page that reads and saves at the same moment shows what is set in the end (saved, shown: {_shown})")
+
+# And the next setting does it too: what a page changes goes through in_order (or save_setting), unless the control is off until
+# it is saved, or a window asked first.
+_ASKED = {"kies_regio", "zet_toetsenborden", "zet_inlogscherm", "klok_zetten", "kies_zone_uit", "kies_taal", "zet_foto", "weg_foto",
+          "wijzig_naam", "wijzig_wachtwoord", "zet_soort", "nieuw_wachtwoord_voor", "zet_auto", "kies_programma", "bewaren", "menu",
+          "klaar", "rename", "_kies"}
+_loose = []
+for _file in sorted(PY.glob("bugos_settings_*.py")):
+    _tree = ast.parse(_file.read_text(encoding="utf-8"))
+    for _fn in (n for n in ast.walk(_tree) if isinstance(n, ast.FunctionDef)):
+        _text = ast.unparse(_fn)
+        if re.search(r"setEnabled\(False\)|set_busy\(True\)|zet_slot\(True\)|self\.(busy|bezig|_sdr_busy|shortcuts_busy) = True", _text):
+            continue
+        for _call in (n for n in ast.walk(_fn) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "op_achtergrond"):
+            if re.search(r"\.(zet|set|kies)_|\bwerk\(", ast.unparse(_call.args[1])) and _fn.name not in _ASKED:
+                _loose.append(f"{_file.name}:{_call.lineno} {_fn.name}: {ast.unparse(_call.args[1])}")
+klopt(not _loose, f"B480: every change of a page goes in order ({sorted(set(_loose))})")
 
 shutil.rmtree(TMP, ignore_errors=True)
 print()
