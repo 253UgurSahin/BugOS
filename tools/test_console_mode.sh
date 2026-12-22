@@ -229,6 +229,17 @@ rc=$?
 (unset PKEXEC_UID SUDO_USER; PAM_TYPE=close_session bash "$HELPER" autologin-used >/dev/null 2>&1)
 klopt '[ "$rc" = 2 ] && grep -qx "Relogin=true" "$ONESHOT" && ! grep -q "signed in once" "$ONESHOT"' \
     "autologin-used: not through pkexec ($rc), and only when a session opens"
+# B164: the sign-in screen refuses the automatic sign-in (a child whose allowed hours just ended).
+PKEXEC_UID="$(id -u)" bash "$HELPER" autologin-refused >/dev/null 2>&1
+rc=$?
+klopt '[ "$rc" = 2 ] && grep -qx "Relogin=true" "$ONESHOT"' "autologin-refused: not through pkexec ($rc)"
+(unset PKEXEC_UID SUDO_USER; PAM_TYPE=account PAM_USER="$ME" bash "$HELPER" autologin-refused >/dev/null 2>&1)
+rc=$?
+klopt '[ "$rc" = 0 ] && grep -qx "Relogin=false" "$ONESHOT" && ! grep -q "^User=" "$ONESHOT" && grep -q "automatic sign-in of $ME was refused" "$LOG"' \
+    "autologin-refused: the one-shot goes, so nobody's sign-out signs this user in later ($rc)"
+before="$(stat -c %Y.%s "$ONESHOT")"
+(unset PKEXEC_UID SUDO_USER; PAM_TYPE=account PAM_USER="$ME" bash "$HELPER" autologin-refused >/dev/null 2>&1)
+klopt '[ $? = 0 ] && [ "$(stat -c %Y.%s "$ONESHOT")" = "$before" ]' "autologin-refused: nothing pending, nothing to do"
 PKEXEC_UID="$(id -u)" bash "$HELPER" clear >/dev/null 2>&1
 echo plasma >"$TMP/screen"
 PKEXEC_UID="$(id -u)" bash "$HELPER" session console >/dev/null 2>&1

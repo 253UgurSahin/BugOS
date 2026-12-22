@@ -383,6 +383,8 @@ klopt 'grep -q "<action id=\"org.bugos.console.session\">" /usr/share/polkit-1/a
     "Console mode: polkit actions org.bugos.console.session, org.bugos.console.clear and org.bugos.console.autostart"
 klopt 'grep -Eq "^session[[:space:]]+optional[[:space:]]+pam_exec\.so quiet /usr/libexec/bugos-console-root autologin-used" /etc/pam.d/sddm-autologin' \
     "Console mode: SDDM's automatic sign-in uses a session switch up as root (pam_exec in sddm-autologin)"
+klopt 'grep -A2 "^account *\[success=2 perm_denied=bad default=2\] *pam_time.so" /etc/pam.d/sddm-autologin | tail -n 1 | grep -Eq "^account +optional +pam_exec\.so quiet /usr/libexec/bugos-console-root autologin-refused$"' \
+    "Console mode: ... and takes it back when the sign-in is refused (a child outside the hours)"
 klopt '[ -f /usr/share/bugos/console/drm-reset.py ] && [ -f /usr/share/bugos/console/shim/steamos-session-select ] && [ -f /usr/share/bugos/console/shim/dbus-send ]' \
     "Console mode: the display reset and the two Flatpak shims"
 klopt 'HOME=/tmp /usr/libexec/bugos-console status --json | jq -e "(.available | type) == \"boolean\" and (.autostart | type) == \"boolean\" and (.reason | type) == \"string\" and (.switching | type) == \"boolean\"" >/dev/null' \

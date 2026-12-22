@@ -619,15 +619,22 @@ done
 #     A copy in /etc/pam.d when the file is only in /usr/lib/pam.d (as in 4g). Only an explicit time refusal denies: a
 #     missing or unreadable file (or any other pam_time error) is ignored, so it can never lock everyone out.
 #     pam_time refuses without a word, so the line after it (pam_echo) says why; everyone else skips that line (=1).
+#     SDDM's automatic sign-in after its start is a switch to or from Console mode: when that one is refused, the next
+#     line takes it back, or SDDM would sign the child in when anyone signs out inside the hours (=2 skips both).
 for pam_naam in sddm sddm-autologin plasmalogin plasmalogin-autologin login; do
     pam_bestand="/etc/pam.d/$pam_naam"
     if [ ! -f "$pam_bestand" ] && [ -f "/usr/lib/pam.d/$pam_naam" ]; then
         cp "/usr/lib/pam.d/$pam_naam" "$pam_bestand"
     fi
     if [ -f "$pam_bestand" ] && ! grep -q 'bugos-family-time.conf' "$pam_bestand"; then
+        skip=1
+        if [ "$pam_naam" = sddm-autologin ]; then skip=2; fi
         {
-            printf 'account    [success=1 perm_denied=bad default=1]    pam_time.so conffile=/etc/security/bugos-family-time.conf\n'
+            printf 'account    [success=%s perm_denied=bad default=%s]    pam_time.so conffile=/etc/security/bugos-family-time.conf\n' "$skip" "$skip"
             printf 'account    optional    pam_echo.so file=/etc/security/bugos-family-refused.txt\n'
+            if [ "$skip" = 2 ]; then
+                printf 'account    optional    pam_exec.so quiet /usr/libexec/bugos-console-root autologin-refused\n'
+            fi
         } >>"$pam_bestand"
     fi
 done

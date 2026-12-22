@@ -5,9 +5,9 @@
 #   bugos-console-root session console           one-shot: the next SDDM sign-in of this user goes to Console mode
 #   bugos-console-root session desktop [NAME]    one-shot to the desktop: NAME.desktop (the session left for Console
 #                                                mode, e.g. BugOS classic) when it is a desktop session, else plasma
-#   bugos-console-root clear                     the one-shot is used up (the new session started) or not needed. Its own
-#                                                polkit action: it also has to work when this session is not the active
-#                                                one, because someone switched to another account
+#   bugos-console-root clear                     the one-shot is used up (the new session started) or not needed. It
+#                                                has its own polkit action, because it also has to work when this session
+#                                                is not the active one (someone switched to another account)
 #   bugos-console-root autostart on|off          "Start in Console mode": sign in to Console mode at every start
 #   bugos-console-root boot                      before SDDM starts (sddm.service ExecStartPre, root only): a one-shot
 #                                                left from before (power cut, restart during a switch) is cleared, so
@@ -17,6 +17,9 @@
 #                                                own units do. A switch to the desktop is used once; one to Console mode
 #                                                may sign in twice (bugos-console retries a failed start once,
 #                                                MAX_FAILURES), then it is cleared
+#   bugos-console-root autologin-refused         when that sign-in is refused (pam_exec in sddm-autologin, root only;
+#                                                style.sh 4h: a child outside the allowed hours): the one-shot goes, or
+#                                                SDDM would use it when anyone signs out later
 #
 # Files in /etc/sddm.conf.d (SDDM reads them in name order; a later file wins per key):
 #   50-bugos-login.conf     passwordless sign-in (bugos-login), Session=plasma
@@ -127,6 +130,15 @@ $USED_ONCE
     exit 0
 fi
 
+if [ "${1:-}" = autologin-refused ]; then
+    [ -z "${PKEXEC_UID:-}" ] || die 2 "autologin-refused: only for SDDM's sign-in (PAM)."
+    if [ -f "$ONESHOT" ] && grep -qx "Relogin=true" "$ONESHOT"; then
+        clear_oneshot
+        log "root: the automatic sign-in of ${PAM_USER:-?} was refused; one-shot cleared"
+    fi
+    exit 0
+fi
+
 # Who: the caller of pkexec. Only root itself (sudo, a test) may name another user, with SUDO_USER.
 if [ -n "${PKEXEC_UID:-}" ]; then
     USER_NAME="$(getent passwd "$PKEXEC_UID" | cut -d: -f1)"
@@ -228,7 +240,7 @@ autostart:off)
     echo off
     ;;
 *)
-    echo "Usage: bugos-console-root session console|desktop [NAME] | clear | autostart on|off | boot | autologin-used" >&2
+    echo "Usage: bugos-console-root session console|desktop [NAME] | clear | autostart on|off | boot | autologin-used | autologin-refused" >&2
     exit 2
     ;;
 esac

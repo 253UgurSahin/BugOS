@@ -222,7 +222,8 @@ style = (ROOT / "build_files/style.sh").read_text(encoding="utf-8").split("# 4h.
 loop = style[style.index("for pam_naam in"):style.index("\ndone\n") + 6]
 pam_dir = TMP / "pam.d"
 pam_dir.mkdir()
-(pam_dir / "sddm").write_text("account     include       password-auth\n")
+for name in ("sddm", "sddm-autologin"):
+    (pam_dir / name).write_text("account     include       password-auth\n")
 for _ in range(2):       # a second build on top of the first changes nothing
     subprocess.run(["bash", "-euo", "pipefail", "-c", loop.replace("/etc/pam.d", str(pam_dir))], check=True)
 stack = [x.split() for x in (pam_dir / "sddm").read_text().splitlines()]
@@ -231,6 +232,12 @@ check(len(stack) == 3 and stack[1] == ["account", "[success=1", "perm_denied=bad
       and stack[2] == ["account", "optional", "pam_echo.so", "file=/etc/security/bugos-family-refused.txt"]
       and '"/etc/security/bugos-family-refused.txt"' in (PY / "bugos_family.py").read_text(),
       f"pam_time: who is refused gets the reason (the next line), everyone else skips it ({stack[1:]})")
+# B164: an automatic sign-in that is refused was a switch to Console mode; its one-time sign-in must not wait for a moment
+# at which the child is allowed again.
+auto = [x.split() for x in (pam_dir / "sddm-autologin").read_text().splitlines()]
+check(auto == [stack[0], [x.replace("=1", "=2") for x in stack[1]], stack[2],
+               ["account", "optional", "pam_exec.so", "quiet", "/usr/libexec/bugos-console-root", "autologin-refused"]],
+      f"pam_time: a refused automatic sign-in is taken back too, everyone else skips both lines ({auto[1:]})")
 
 # ------------------------------------------------------------------------------------------------- DNS ---
 text = fam.resolved_text("cloudflare")
