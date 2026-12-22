@@ -129,7 +129,7 @@ SESSIES = [{"name": "BugOS", "file": "plasma.desktop", "comment": "The BugOS des
            {"name": "BugOS klassiek (Plasma)", "file": "z-bugos-klassiek.desktop", "comment": ""}]
 
 
-def laad(gebruikers, sessies, primair=True, kan=True, laatste_gebruiker="jan", laatste_sessie=0, screen=None, kde=True):
+def laad(gebruikers, sessies, primair=True, kan=True, laatste_gebruiker="jan", laatste_sessie=0, screen=None, kde=True, size=(1280, 800)):
     view = QQuickView()
     if kde:
         kde_keyboard.add_to(view.engine())
@@ -146,7 +146,7 @@ def laad(gebruikers, sessies, primair=True, kan=True, laatste_gebruiker="jan", l
         ctx.setContextProperty(naam, obj)
     view._houd = (sddm, toets, users, sess, conf)   # niet opruimen
     view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
-    view.resize(1280, 800)
+    view.resize(*size)
     view.setSource(QUrl.fromLocalFile(str(THEMA / "Main.qml")))
     view.show()
     # Zonder vensterbeheer (Xvfb) wordt een venster niet vanzelf actief, en dan komen de toetsen nergens aan.
@@ -560,6 +560,26 @@ wacht()
 klopt(zoek(view5.rootObject(), "naam").property("text") == "Bugie Lieveheer" and foto("foto") == "",
       f"the big circle too, after choosing someone without a photo ({foto('foto')!r})")
 view5.close()
+
+# An account photo can be minutes of work, in a file of 200 kB: this one goes 20,000 times over its 8000 x 8000 pixels. QML reads the
+# pictures one by one, so until then there was no wallpaper, for nobody on this computer (B638). (It goes on until this test ends.)
+_photo = Path(_folder.name) / "bugie.face.icon"
+_part = bytes.fromhex
+_photo.write_bytes(_part("ffd8ffdb004300") + b"\1" * 64 + _part("ffc2000b081f401f4001011100ffc4001400") + b"\1" + bytes(16)
+                   + _part("ffda0008010100000000") * 20000 + _part("ffd9"))
+view6, _s6, _t6 = laad([dict(GEBRUIKERS[0], icon=_photo.as_uri()), GEBRUIKERS[1]], SESSIES, size=(1300, 810))   # (QML has the wallpaper of the others)
+_seen = []
+for _size in ((1300, 810), (1310, 820)):   # and then the monitor changes
+    view6.resize(*_size)
+    for _ in range(60):
+        wacht(50)
+        _edge = view6.grabWindow().pixelColor(_size[0] - 20, _size[1] // 2)   # BugOS's wallpaper is red at the right side
+        if _edge.red() > 2 * _edge.blue():
+            break
+    _seen.append((_edge.name(), _edge.red() > 2 * _edge.blue()))
+klopt(all(good for _, good in _seen), f"the photo of one of the users takes minutes: the sign-in screen has its wallpaper, also when the monitor changes ({_seen})")
+klopt(zoek(view6.rootObject(), "foto-0").property("bron") == _photo.as_uri(), "(it was that photo)")
+view6.hide()
 
 # A long name or a row of many people made the sign-in box wider, and then the password field was not in the middle any more,
 # or partly off a small screen (B216).

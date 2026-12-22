@@ -237,6 +237,11 @@ Item {
         source: "file:///usr/share/wallpapers/bugos/contents/" + (root.zwart ? "images_black" : "images_dark") + "/3840x2160.jpg"
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
+        // The pictures are read one by one, and your photo can be any amount of work (B638). So the wallpaper goes first, and it stays
+        // when it is read again, for a screen with another size or scale.
+        property bool wasRead: false
+        onStatusChanged: if (status === Image.Ready || status === Image.Error) wasRead = true
+        retainWhileLoading: true
         // In pixels of the screen, or it is blurry at 125 % and up; and never more than the picture has.
         sourceSize: Qt.size(Math.min(3840, Math.ceil(root.width * Screen.devicePixelRatio)),
                             Math.min(2160, Math.ceil(root.height * Screen.devicePixelRatio)))
@@ -405,7 +410,7 @@ Item {
                     id: foto
                     anchors.fill: parent
                     visible: false
-                    source: kscreenlocker_userImage ? "file://" + kscreenlocker_userImage : ""
+                    source: kscreenlocker_userImage && wallpaper.wasRead ? "file://" + kscreenlocker_userImage : ""
                     fillMode: Image.PreserveAspectCrop
                     sourceSize.width: 248
                     asynchronous: true

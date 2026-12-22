@@ -228,7 +228,7 @@ Rectangle {
             id: beeld
             anchors.fill: parent
             visible: false
-            source: fo.bron
+            source: achtergrond.wasRead ? fo.bron : ""
             fillMode: Image.PreserveAspectCrop
             sourceSize.width: fo.width * 2
             asynchronous: true
@@ -321,6 +321,11 @@ Rectangle {
         source: config.background ? "file://" + config.background : ""
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
+        // The pictures are read one by one, and the photo of a user can be any amount of work (B638). So the wallpaper goes first, and it
+        // stays when it is read again, for a screen with another size or scale.
+        property bool wasRead: !config.background
+        onStatusChanged: if (status === Image.Ready || status === Image.Error) wasRead = true
+        retainWhileLoading: true
         // In pixels of the screen, or it is blurry at 125 % and up; and never more than the picture has.
         sourceSize: Qt.size(Math.min(3840, Math.ceil(root.width * Screen.devicePixelRatio)),
                             Math.min(2160, Math.ceil(root.height * Screen.devicePixelRatio)))

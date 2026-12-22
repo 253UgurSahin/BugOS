@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -423,6 +424,35 @@ for naam, venster_kleur, map_, achter in (("light", "#F6F5F5", "images_dark", "#
     klopt(bron == f"file:///usr/share/wallpapers/bugos/contents/{map_}/3840x2160.jpg" and bestand.is_file()
           and kleur == achter, f"{naam}: the lock screen shows {map_} on {achter} ({bron}, {kleur})")
 app.setPalette(QPalette())
+
+# Your own photo can be minutes of work, in a file of 200 kB: this one goes 20,000 times over its 8000 x 8000 pixels. QML reads the
+# pictures one by one, and until then the lock screen had no wallpaper (B638). (It goes on until this test ends.)
+_photo = Path(_folder.name) / "face"
+_part = bytes.fromhex
+_photo.write_bytes(_part("ffd8ffdb004300") + b"\1" * 64 + _part("ffc2000b081f401f4001011100ffc4001400") + b"\1" + bytes(16)
+                   + _part("ffda0008010100000000") * 20000 + _part("ffd9"))
+_qml = Path(shutil.copytree(PAKKET / "contents/lockscreen", Path(_folder.name) / "lockscreen")) / "LockScreen.qml"
+_wallpapers = (ROOT / "system_files/usr/share/wallpapers").as_uri()   # not in /usr/share on every computer that runs this test
+_qml.write_text(_qml.read_text().replace("file:///usr/share/wallpapers", _wallpapers))
+_second = QQuickView()
+kde_keyboard.add_to(_second.engine())
+fake_units_qml.add_to(_second.engine(), Path(_folder.name) / "qml")
+for _name, _value in (("authenticator", auth), ("kscreenlocker_userName", "bugie"), ("kscreenlocker_userImage", str(_photo))):
+    _second.rootContext().setContextProperty(_name, _value)
+_second.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
+_second.setSource(QUrl.fromLocalFile(str(_qml)))
+_seen = []
+for _size in ((1300, 810), (1310, 820)):   # and then the monitor changes
+    _second.resize(*_size)
+    _second.show()
+    for _ in range(60):
+        wacht(50)
+        _edge = _second.grabWindow().pixelColor(_size[0] - 20, _size[1] // 2)   # BugOS's wallpaper is red at the right side
+        if _edge.red() > 2 * _edge.blue():
+            break
+    _seen.append((_edge.name(), _edge.red() > 2 * _edge.blue()))
+klopt(all(good for _, good in _seen), f"your photo takes minutes: the lock screen has its wallpaper, also when the monitor changes ({_seen})")
+_second.hide()
 
 # Het pakket
 meta = json.loads((PAKKET / "metadata.json").read_text())
