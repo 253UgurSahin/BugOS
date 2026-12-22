@@ -83,7 +83,8 @@ class Uitslag:
     """One troubleshooter's result. tekst: the short state ("Muted"). repareer/repareer_tekst: the one fix. acties:
     more actions [(label, callable)]. instelling: a Settings page key (with ':<arg>') the fix opens inside Settings.
     A fix may return a short sentence for a toast ("Freed 3.2 GB"), a FixFailed one when it did not work, or a
-    Question."""
+    Question. True (what start() gives) means that it only opened something. After any other answer the page says
+    "Couldn't fix it." when the next check finds the same."""
 
     naam: str
     stand: str
@@ -230,7 +231,12 @@ def controle_geluid() -> Uitslag:
 
 
 def herstart_geluid() -> None:
+    """The devices come back a moment after the restart: wait for one, or the next check looks too early."""
     draai("systemctl", "--user", "restart", "wireplumber", "pipewire", "pipewire-pulse", timeout=20)
+    for _ in range(10):
+        if draai("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@", timeout=5)[0] == 0:
+            return
+        time.sleep(0.5)
 
 
 def _pactl_json(*args: str) -> list:

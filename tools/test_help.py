@@ -402,6 +402,17 @@ klopt(u.stand == ts.LET_OP and u.repareer is not None and u.repareer_tekst == "T
       f"U290 bluetooth: switched off by airplane mode: 'Off' with Turn on ({u.tekst})")
 echt()
 
+# B291: after 'Restart audio' the devices need a moment: the fix waits for one, so the next check does not say too early
+# that it did not help.
+_volume = iter([(1, "Could not connect to PipeWire"), (1, "not a valid ID"), (0, "Volume: 0.40")])
+nep({})
+ts.draai = lambda *cmd, **_kw: (gedaan.append(cmd), next(_volume) if cmd[:2] == ("wpctl", "get-volume") else (0, ""))[1]
+_sleep, ts.time.sleep = ts.time.sleep, lambda _s: None
+ts.herstart_geluid()
+ts.time.sleep = _sleep
+klopt([c[0] for c in gedaan] == ["systemctl", "wpctl", "wpctl", "wpctl"], f"B291 sound: Restart audio waits for a device ({gedaan})")
+echt()
+
 # ===================================================================================================== storage ===
 _oud_du = ts.shutil.disk_usage
 ts.shutil.disk_usage = lambda p: namedtuple("du", "total used free")(500 * 1000**3, 0, int(1.5 * 1000**3))
@@ -737,6 +748,62 @@ eerste_knop().click()
 klopt(wacht(lambda: page.melding.isVisible() and page.melding.tekst.text() == "Freed 3 GB")
       and page.melding.property("soort") == "goed", "page: a fix that worked: its sentence in the success style")
 wacht(lambda: not page.bezig and not page.fixes, 5)
+# B291: most fixes give no answer. When the next check still says the same, the page says that it did not work; not after a
+# button that opens a program, and not when the fix helped.
+def _after_fix(fix, still: bool) -> tuple[str, str]:
+    """Press the fix of 'Sound · Muted': (what the row says after the next check, the message)."""
+    page.melding.hide()
+    now = ["Muted"]
+    ts.CONTROLES = [lambda: ts.Uitslag("Sound", ts.PROBLEEM if now[0] == "Muted" else ts.OK, now[0], fix, "Unmute")]
+    page.ververs()
+    wacht(lambda: not page.bezig)
+    now[0] = "Muted" if still else "Working"
+    eerste_knop().click()
+    wacht(lambda: page.fixes, 2)
+    wacht(lambda: not page.fixes, 5)
+    wacht(lambda: eerste_knop().text() == "Unmute", 5)
+    return page.laatste[0].tekst, "" if page.melding.isHidden() else page.melding.tekst.text()
+
+
+_said = {"no help": _after_fix(lambda: None, True), "no help, with output": _after_fix(lambda: (1, "no such device"), True),
+         "helped": _after_fix(lambda: None, False), "opened an app": _after_fix(lambda: ts.start("bugos-files"), True)}
+klopt(_said == {"no help": ("Muted", "Couldn't fix it."), "no help, with output": ("Muted", "Couldn't fix it."),
+                "helped": ("Working", ""), "opened an app": ("Muted", "")},
+      f"B291 page: a fix after which the next check says the same: \"Couldn't fix it.\" ({_said})")
+# A check that was already looking when you pressed the button says nothing about the fix, and is followed by another one.
+page.melding.hide()
+_state, _seen = ["Muted"], []
+
+
+def _slow_check() -> ts.Uitslag:
+    was = _state[0]
+    _seen.append(was)
+    time.sleep(0.1 if len(_seen) == 1 else 2.0)
+    return ts.Uitslag("Sound", ts.PROBLEEM if was == "Muted" else ts.OK, was, lambda: _state.__setitem__(0, "Working"), "Unmute")
+
+
+ts.CONTROLES = [_slow_check]
+page.ververs()
+wacht(lambda: not page.bezig)
+page.ververs()
+wacht(lambda: len(_seen) == 2, 2)
+eerste_knop().click()
+_texts: set = set()
+wacht(lambda: (_texts.add(page.melding.tekst.text() if page.melding.isVisible() else ""),
+               page.laatste[0].tekst == "Working")[1], 12)
+klopt(_texts == {""} and _seen == ["Muted", "Muted", "Working"] and page.laatste[0].tekst == "Working",
+      f"B291 page: a fix pressed while a check is running: no message about it, and the page looks once more ({_texts}, {_seen})")
+_state[0] = "Muted"
+ts.CONTROLES = [lambda: (time.sleep(0.5), ts.Uitslag("Sound", ts.PROBLEEM if _state[0] == "Muted" else ts.OK, _state[0], lambda: (
+    time.sleep(1.5), _state.__setitem__(0, "Working")), "Unmute"))[1]]
+page.ververs()
+wacht(lambda: not page.bezig)
+page.ververs()
+eerste_knop().click()
+wacht(lambda: not page.bezig, 5)
+_busy = (page.fixes, eerste_knop().text(), eerste_knop().isEnabled())
+klopt(_busy == (1, "Working…", False) and wacht(lambda: page.laatste[0].tekst == "Working" and not page.fixes, 12),
+      f"B291 page: a fix that is still busy when that check is done keeps its button ({_busy})")
 # B287: a fix that asks first: No runs nothing and gives the button back, Yes runs it.
 page.melding.hide()
 _asked, _answer, _run = [], [False], []

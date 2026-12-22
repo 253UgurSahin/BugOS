@@ -149,7 +149,9 @@ class TroubleshootPage(Blad):
         self.laatste: list[ts.Uitslag] = []
         self.bezig = False
         self.fixes = 0                   # fixes running now (no new check meanwhile)
-        self.missed = False              # a check that was left out for that
+        self.missed = False              # the check after a fix has to wait for a check or fix that is busy
+        self.tried: dict[str, str] = {}  # troubleshooter -> what it said before a fix that gave no answer of its own
+        self.before: dict[str, str] = {}  # the same, for the check that runs now
         self.report_busy = False
         self.knoppen: dict[str, list] = {}
 
@@ -185,9 +187,9 @@ class TroubleshootPage(Blad):
 
     def ververs(self) -> None:
         if self.bezig or self.fixes:
-            self.missed = self.fixes > 0
             return
         self.bezig, self.missed = True, False
+        self.before, self.tried = self.tried, {}   # only a check that starts after a fix says something about it
         self.opnieuw.setEnabled(False)
         self.status_row.titel.setText(t("Controleren…", "Checking…"))
         self.status_row.zet_icoon("handig")
@@ -195,6 +197,11 @@ class TroubleshootPage(Blad):
             QTimer.singleShot(0, lambda: self.toon(voorbeeld_uitslagen()))
             return
         op_achtergrond(self, ts.alles_controleren, self.toon)
+
+    def look_again(self) -> None:
+        """The check after a fix: now, or as soon as the check or fix that is busy is done."""
+        self.missed = self.bezig or self.fixes > 0
+        self.ververs()
 
     def toon(self, uitslagen) -> None:
         self.bezig = False
@@ -208,6 +215,9 @@ class TroubleshootPage(Blad):
         ernstig = any(u.stand == ts.PROBLEEM for u in problemen)
         self.status_row.zet_icoon(lijn_icoon("uitroep" if problemen else "vink",
                                              "fout" if ernstig else "let_op" if problemen else "goed", 22, gekozen=None))
+        if self.fixes:       # you pressed a fix while this check ran: its button stays, and after it the page looks again
+            self.missed = True
+            return
         leeg_groep(self.problemen)
         leeg_groep(self.overig)
         self.knoppen = {}
@@ -218,6 +228,10 @@ class TroubleshootPage(Blad):
                 self.overig.voeg(self.rij(u, hoofd=False))
         for w in (self.problemen_kop, self.problemen):
             w.setVisible(bool(problemen))
+        if any(self.before.get(u.sleutel or u.naam) == u.tekst for u in uitslagen):
+            self.melding.toon(t("Kan het niet oplossen.", "Couldn't fix it."), "fout")
+        if self.missed:
+            self.ververs()
 
     def rij(self, u: ts.Uitslag, hoofd: bool) -> Rij:
         """One troubleshooter: icon, name, state, and its actions (the fix last, red for a problem)."""
@@ -233,13 +247,13 @@ class TroubleshootPage(Blad):
         if knoppen:
             for knop, actie, instelling in knoppen:
                 knop.setAccessibleDescription(f"{u.naam}. {u.tekst}")
-                knop.clicked.connect(lambda _c=False, k=knop, f=actie, i=instelling: self.repareer(k, f, i))
+                knop.clicked.connect(lambda _c=False, k=knop, f=actie, i=instelling: self.repareer(k, u, f, i))
             rechts = Buttons([k for k, _a, _i in knoppen])
         r = Rij(ic, u.naam, u.tekst, rechts)
         self.knoppen[u.sleutel or u.naam] = [k for k, _a, _i in knoppen]
         return r
 
-    def repareer(self, knop: Knop, fix, instelling: str = "") -> None:
+    def repareer(self, knop: Knop, u: ts.Uitslag, fix, instelling: str = "") -> None:
         """Run a fix in the background ('Working…'), say what it did, then check again. A fix that belongs to another
         page opens that page in this window; one that has to ask first gives a Question."""
         if instelling and self.open_instelling(instelling):
@@ -257,7 +271,7 @@ class TroubleshootPage(Blad):
             knop.setText(tekst)
             knop.setEnabled(True)
             if yes:
-                self.repareer(knop, question.run)
+                self.repareer(knop, u, question.run)
             elif self.missed:
                 self.ververs()
 
@@ -273,7 +287,9 @@ class TroubleshootPage(Blad):
             elif isinstance(uitkomst, Exception):
                 ts.log(f"fix failed: {type(uitkomst).__name__}: {uitkomst}", warning=True)
                 self.melding.toon(t("Kan het niet oplossen.", "Couldn't fix it."), "fout")
-            QTimer.singleShot(1500, self.ververs)
+            elif not isinstance(uitkomst, bool):         # no answer: the next check shows whether it helped
+                self.tried[u.sleutel or u.naam] = u.tekst
+            QTimer.singleShot(1500, self.look_again)
 
         def werk():
             try:
