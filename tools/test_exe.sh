@@ -7,7 +7,7 @@
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)" && [ -d "$TMP" ] || { echo "FAIL  mktemp failed, nothing run"; exit 1; }
-trap 'rm -rf "$TMP"' EXIT
+trap 'cat "$TMP"/pids-* 2>/dev/null | xargs -r kill -9 2>/dev/null; rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin" "$TMP/thuis"
 fouten=0
 klopt() { if eval "$1"; then echo "OK    $2"; else echo "FOUT  $2"; fouten=$((fouten + 1)); fi; }
@@ -617,14 +617,14 @@ rm -f "$TMP/nee"
 # again later (real Wine: 65 s later; here 2.5 s, with BUGOS_EXE_HANG_CONFIRM=2). "traag" is a healthy program that
 # only waited once (a slow DLL), "anders" two different waits, "snel" the same wait twice right after each other.
 # A second start of the same name ("wacht") says nothing and just waits, like a second MobaXterm next to a stuck one.
-# duur-<name>: how long the program runs.
+# duur-<name>: how long the program runs. A stuck one stays: on a busy computer 30 seconds were over before the next step.
 printf '%s\n' '0120:err:sync:RtlpWaitForCriticalSection section 7B0E1300 "dlls/ntdll/loader.c: loader_section" wait timed out in thread 0120, blocked by 0164, retrying (60 sec)' >"$TMP/L1"
 printf '%s\n' '0168:err:sync:RtlpWaitForCriticalSection section 7B0E1300 "dlls/ntdll/loader.c: loader_section" wait timed out in thread 0168, blocked by 0170, retrying (60 sec)' >"$TMP/L2"
 nep wine 'if [ "$1" = start ]; then
 n="$(basename "$4")"; d="'"$TMP"'"
 echo "$n" >>"$d/starts"
 if [ -e "$d/gestart-$n" ]; then g=wacht; else g="$(cat "$d/gedrag-$n" 2>/dev/null || echo vast)"; touch "$d/gestart-$n"; fi
-(exec -a "$(winepath -w "$4")" sleep "$(cat "$d/duur-$n" 2>/dev/null || echo 30)") & p=$!
+(exec -a "$(winepath -w "$4")" sleep "$(cat "$d/duur-$n" 2>/dev/null || echo 300)") & p=$!
 echo "$p" >"$d/vast-pid"; echo "$p" >>"$d/pids-$n"
 case "$g" in
 vast) cat "$d/L1" >&2; sleep 2.5; cat "$d/L1" >&2 ;;
@@ -649,7 +649,7 @@ opnieuw() {
     : >"$TMP/dialogen"
     : >"$TMP/umu"
 }
-draai_en() { timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >/dev/null 2>&1; echo $?' _ "$TMP" "$1"; }
+draai_en() { timeout 300 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >/dev/null 2>&1; echo $?' _ "$TMP" "$1"; }
 MOBA="$TMP/vast/MobaXterm_Personal_26.7.exe"
 program "$MOBA" "$TMP/vast/Traag.exe" "$TMP/vast/TweeWachten.exe" "$TMP/vast/Snel.exe" "$TMP/vast/Ander.exe"
 opnieuw
@@ -717,7 +717,7 @@ klopt '[ "$code" = 1 ] && grep -q "Do you want to stop it" "$TMP/dialogen" && ! 
 # A second copy would wait for the stuck one, without any message. BugOS asks first; No starts no second copy.
 opnieuw
 touch "$TMP/nee"
-timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >"$1/eerste-code" 2>&1; echo $? >"$1/eerste-code"' _ "$TMP" "$MOBA" &
+timeout 300 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >"$1/eerste-code" 2>&1; echo $? >"$1/eerste-code"' _ "$TMP" "$MOBA" &
 EERSTE=$!
 for _ in $(seq 100); do grep -q "keeps waiting" "$EXELOG" 2>/dev/null && break; sleep 0.1; done
 oud="$(cat "$TMP/vast-pid")"
@@ -737,7 +737,7 @@ klopt '[ "$code" = 0 ] && grep -q "still stuck from last time" "$TMP/dialogen" &
 # A second copy started before BugOS knew the first was stuck (it waits for the first, without Wine messages): Yes
 # to the first run's question stops both, and the second run then says nothing.
 opnieuw
-timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >/dev/null 2>&1' _ "$TMP" "$MOBA" &
+timeout 300 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >/dev/null 2>&1' _ "$TMP" "$MOBA" &
 EERSTE=$!
 sleep 0.5
 code="$(draai_en "$MOBA")"
@@ -754,7 +754,7 @@ touch "$TMP/nee"
 echo 6 >"$TMP/duur-MobaXterm_Personal_26.7.exe"
 echo geen >"$TMP/gedrag-Ander.exe"
 echo 0.2 >"$TMP/duur-Ander.exe"
-timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >/dev/null 2>&1' _ "$TMP" "$MOBA" &
+timeout 300 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >/dev/null 2>&1' _ "$TMP" "$MOBA" &
 EERSTE=$!
 sleep 1
 code="$(draai_en "$TMP/vast/Ander.exe")"
