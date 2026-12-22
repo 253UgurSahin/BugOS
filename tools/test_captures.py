@@ -115,6 +115,8 @@ if args == ["--info"]:
     sys.stdout.write(open(os.path.join(D, "info.txt")).read())
     sys.exit(0)
 log("argv.log", json.dumps(args))
+with open(os.path.join(D, "pid"), "w") as f:
+    f.write(str(os.getpid()))
 def opt(name):
     return args[args.index(name) + 1] if name in args else None
 if os.path.exists(os.path.join(D, "deny")):
@@ -192,7 +194,8 @@ if os.path.exists(os.path.join(D, "crash")):
     time.sleep(float(open(os.path.join(D, "crash")).read() or 0.6))   # the file says after how many seconds
     print("gsr error: the GPU went away", flush=True)
     sys.exit(1)
-while not state["stop"]:
+ends = lambda: os.path.exists(os.path.join(D, "ends"))   # the screen is no longer shared: it ends in order, with 3
+while not state["stop"] and not ends():
     time.sleep(0.05)
     if full() and (state["rec"] or not replay):
         say("gsr error: gsr_encoder_receive_packets: failed to write frame index 0 " + NO_SPACE)
@@ -204,7 +207,7 @@ if not replay:
     if full():
         say("Failed to write trailer")
     subprocess.Popen(["sh", "-c", 'sleep 0.5; exec "$0" "$@"', hook, out, "regular"], start_new_session=True)
-    os._exit(0)
+    os._exit(3 if ends() else 0)
 sys.exit(0)
 '''
 
@@ -767,6 +770,42 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     check(bodies(notes_before) == ["Captures: Couldn't save the recording. The disk is full."]
           and prop("Recording") is False,
           f"a plain recording on a full disk: the same message, never 'Recording saved' ({bodies(notes_before)})")
+
+    # ---- the recorder dies during a recording (a reset of the graphics card): say so, and do not blame the replay
+    def lose_recording() -> list[str]:
+        notes_before = len(notes)
+        if call("ToggleRecording") != "started" or not wait(lambda: prop("Recording") is True):
+            return ["no recording"]
+        os.kill(int((fake / "pid").read_text()), signal.SIGKILL)
+        wait(lambda: len(notes) > notes_before, 3)
+        spin(0.3)
+        return bodies(notes_before) + (["still shown as recording"] if prop("Recording") else [])
+    lost = "Captures: The recording stopped and couldn't be saved."
+    marker.unlink(missing_ok=True)
+    settings(replay=True, when="gamemode")
+    call("Reload")
+    said = [lose_recording() for _ in range(3)]
+    check(said == [[lost]] * 3, f"the recorder dies during a recording: one message each time ({said})")
+    marker.write_text("")
+    check(wait(lambda: prop("ReplayActive") is True, 4) and prop("Error") == "",
+          f"three lost recordings do not turn Record what happened off: it starts in game mode ({prop('Error')!r})")
+    said = lose_recording()
+    check(said == [lost] and wait(lambda: prop("ReplayActive") is True, 6),
+          f"the same for a recording inside the replay session; the replay buffer starts again ({said})")
+    settings(replay=False)
+    call("StopReplay")
+    wait(lambda: prop("ReplayActive") is False)
+    spin(0.5)
+    notes_before = len(notes)
+    call("ToggleRecording")
+    wait(lambda: prop("Recording") is True)
+    (fake / "ends").write_text("")
+    wait(lambda: len(notes) > notes_before, 5)
+    spin(0.5)
+    (fake / "ends").unlink()
+    check([n["title"] for n in notes[notes_before:]] == ["Recording saved"] and prop("Recording") is False,
+          f"a recorder that ends in order by itself (exit 3) has saved the recording: only that is said "
+          f"({bodies(notes_before)})")
 
     # ---- a screenshot (the controller overlay's Screenshot): Spectacle in the background, into the Captures folder
     notes_before, signals_before = len(notes), len(saved_signals)

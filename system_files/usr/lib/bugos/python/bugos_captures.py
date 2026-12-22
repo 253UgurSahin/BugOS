@@ -430,9 +430,12 @@ def capture_key(path: Path, kind: str) -> tuple[str, str]:
 
 
 def failure_text(event: str, why: str = "") -> str:
-    """'Couldn't save the clip. The disk is full.' for what RecorderOutput found."""
+    """'Couldn't save the clip. The disk is full.' for what RecorderOutput found; 'lost': the recorder was gone in the
+    middle of a recording (its file has no end, so nothing plays it)."""
     what = {"no-clip": t("Kan de clip niet bewaren.", "Couldn't save the clip."),
             "no-recording": t("Kan de opname niet bewaren.", "Couldn't save the recording."),
+            "lost": t("De opname is gestopt en kon niet worden bewaard.",
+                      "The recording stopped and couldn't be saved."),
             "no-start": t("Kan niet opnemen.", "Couldn't start recording.")}[event]
     reason = {"full": t("De schijf is vol.", "The disk is full."),
               "folder": t("De map voor opnamen is niet beschikbaar.", "The captures folder isn't available.")}.get(why)

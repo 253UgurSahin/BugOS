@@ -22,8 +22,8 @@ screencast). Interface org.bugos.Captures1 on /org/bugos/Captures:
 The replay buffer follows the settings: 'While game mode is on' watches the game-mode marker, on battery it pauses
 unless 'Record on battery power' is on, and it stops before sleep (a logind delay inhibitor, held only while a
 recorder runs) and starts again after. A recording inside it is never cut short for that, only by sleep: the buffer
-pauses or restarts when the recording has ended. Three crashes in a row turn it off until Settings starts it again; a crash
-after a minute of recording starts the count afresh.
+pauses or restarts when the recording has ended. Three crashes in a row turn it off until Settings starts it again; a
+crash after a minute of recording starts the count afresh, and the recorder of a plain recording does not count.
 The screen chooser never hangs the service: gpu-screen-recorder waits for the portal's answer without a timeout (and
 ignores SIGINT meanwhile), so a recorder that has no picture after CHOOSER_SECONDS is killed and the call answers
 'timeout'. A start the user did not ask for just now (game mode, sign-in, power, a restart after a crash) never opens
@@ -66,6 +66,7 @@ STABLE_SECONDS = float(os.environ.get("BUGOS_CAPTURES_STABLE", "60"))   # ran th
 MAX_CRASHES = 3          # crashes in a row (each within STABLE_SECONDS of its start) before replay gives up
 SLEEP_CAP_MS = 1500      # before sleep: let go of the delay lock once the recorder ended, at the latest after this
 CANCELLED = 60          # gpu-screen-recorder's exit code when the screen chooser was cancelled or denied
+SCREEN_GONE = 3         # ... when the screen is no longer shared: it ended in order and saved a recording first
 # How long a start may wait for the screen chooser (and PipeWire) before the recorder is killed.
 CHOOSER_SECONDS = float(os.environ.get("BUGOS_CAPTURES_CHOOSER", "90"))
 SPECTACLE = os.environ.get("BUGOS_SPECTACLE", "spectacle")
@@ -511,6 +512,8 @@ class Captures:
         self.child = None
         if child.since:   # a recording ran until now (a plain one, or one inside the replay session)
             self.recording_ended(child, str(child.output) if child.mode == "record" else None)
+            if code not in (0, SCREEN_GONE):   # it did not get to the end of the file
+                self.notify_failure("no-recording" if child.stopping else "lost", "")
         if child.asked:   # it ended before it said that the recording runs
             self.notify_failure("no-start", "")
             self.resolve("failed", "record")
@@ -538,7 +541,7 @@ class Captures:
                 self.notify_problem(result)
             if not (self.start_after_exit and child.mode == "replay"):   # those calls wait for the next start
                 self.resolve(result, child.mode)
-        elif not child.stopping and code != 0:
+        elif child.mode == "replay" and not child.stopping and code != 0:
             ran = time.monotonic() - child.started_at
             if self.crashes and ran >= STABLE_SECONDS:
                 say(f"the recorder ran {ran:.0f} s before this; earlier crashes no longer count")
