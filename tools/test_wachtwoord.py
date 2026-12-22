@@ -694,6 +694,33 @@ klopt([x for x in ui.log if x[0] == "fout_wachtwoord"] == [("fout_wachtwoord", "
       f"finger or password: after another finger and then a wrong password: 'not right', not 'Failed to match fingerprint' "
       f"({[x for x in ui.log if x[0].startswith('fout')]})")
 
+# B163: polkit's helper runs without a language, so PAM speaks English. fprintd and PAM have the same sentences in
+# their own translations (.mo files, here made by hand).
+
+
+def mo_file(domain: str, language: str, english: str, translated: str) -> None:
+    import struct
+    a, b = english.encode(), translated.encode()
+    head = 7 * 4
+    texts = head + 16
+    p_ = TMP / "locale" / language / "LC_MESSAGES" / f"{domain}.mo"
+    p_.parent.mkdir(parents=True, exist_ok=True)
+    p_.write_bytes(struct.pack("<7I", 0x950412de, 0, 1, head, head + 8, 0, 0)
+                   + struct.pack("<4I", len(a), texts, len(b), texts + len(a) + 1) + a + b"\0" + b + b"\0")
+
+
+import gettext  # noqa: E402
+swipe = "Swipe your right index finger across the fingerprint reader"
+mo_file("fprintd", "nl", swipe, "Veeg met uw rechter wijsvinger over de lezer")
+mo_file("Linux-PAM", "nl", "Your account has expired.", "Je account is verlopen.")
+gettext._default_localedir = str(TMP / "locale")
+af, ui, antwoorden, reader = finger_request()
+for signal_, text in (("show-info", swipe), ("show-error", "Your account has expired."), ("show-info", "Something else")):
+    NepSessie.alle[0].zend(signal_, text)
+klopt(ui.log[1:] == [("info", "Veeg met uw rechter wijsvinger over de lezer"), ("fout", "Je account is verlopen."),
+                     ("info", "Something else")],
+      f"PAM's lines are in the language of BugOS, and as they are without a translation ({ui.log[1:]})")
+
 # De wachtrij: één tegelijk, MAX_WACHTEND erachter, de rest meteen 'nee'.
 gestart = []
 rij = bw.Wachtrij(gestart.append)

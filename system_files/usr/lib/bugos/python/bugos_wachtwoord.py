@@ -20,6 +20,7 @@ het venster zet het in labels met PlainText, zodat '<b>' nooit opmaak wordt.
 
 from __future__ import annotations
 
+import gettext
 import grp
 import os
 import pwd
@@ -469,6 +470,16 @@ def polkit_locale(taal: str | None = None, lang: str | None = None) -> str:
     return LOCALES.get(taal) or (f"{taal}_{taal.upper()}.UTF-8" if taal.isalpha() else "en_US.UTF-8")
 
 
+def pam_text(text: str) -> str:
+    """What PAM says, in the language of BugOS: polkit's helper runs without a language, so it always speaks English.
+    fprintd ('Swipe your right index finger ...') and PAM itself have these sentences in their own translations."""
+    for domain in ("fprintd", "Linux-PAM"):
+        translated = gettext.translation(domain, languages=[polkit_locale()], fallback=True).gettext(text)
+        if translated != text:
+            return translated
+    return text
+
+
 # ------------------------------------------------------------------- één verzoek ---
 
 class Afhandeling:
@@ -547,12 +558,12 @@ class Afhandeling:
         if sessie is self.sessie and not self.klaar:
             self.at_finger = True
             if self.typed is None or not self._skip_finger():
-                self.ui.toon_info(str(tekst))
+                self.ui.toon_info(pam_text(str(tekst)))
 
     def _fout(self, sessie, tekst: str) -> None:
         if sessie is self.sessie and not self.klaar:
-            self.pam_fout = str(tekst)
-            self.ui.toon_fout(str(tekst))
+            self.pam_fout = pam_text(str(tekst))
+            self.ui.toon_fout(self.pam_fout)
 
     def _klaar(self, sessie, gelukt: bool) -> None:
         if sessie is not self.sessie or self.klaar:
