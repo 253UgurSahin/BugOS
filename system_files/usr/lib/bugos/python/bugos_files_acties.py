@@ -114,6 +114,47 @@ def _on_read_only_drive(path: Path) -> bool:
         return False
 
 
+# Drives that do not remember which files are programs: Linux shows every file there as one (on FAT only .exe, .com and .bat).
+NO_PROGRAM_MARK = {"exfat", "vfat", "msdos", "ntfs", "ntfs3", "fuseblk", "cifs", "smb3"}
+
+
+def _marks_every_file(path: Path) -> bool:
+    """Is this on such a drive? From the kernel's own list, by the number of the drive."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    if not st.st_mode & 0o111:
+        return False   # a file without the mark: no need to look
+    number = f"{os.major(st.st_dev)}:{os.minor(st.st_dev)}"
+    return any(k.nummer == number and k.soort in NO_PROGRAM_MARK for k in koppelingen())
+
+
+def is_program(path: Path) -> bool:
+    """Is this really a program, whatever its mark says: an ELF file, or a script (#!)?"""
+    try:
+        with open(path, "rb") as f:
+            start = f.read(4)
+    except OSError:
+        return False
+    return start == b"\x7fELF" or start[:2] == b"#!"
+
+
+def _unmark(copy: Path, name: str) -> None:
+    """Only a real program in this copy stays marked as one. Never a launcher (.desktop): with the mark it starts from the
+    desktop without a question. name: what 'copy' is called, as it has a hidden name now."""
+    files = [(copy, name)]
+    if is_real_dir(copy):
+        files = [(Path(root) / n, n) for root, _dirs, names in os.walk(copy) for n in names]
+    for path, called in files:
+        try:
+            mode = os.lstat(path).st_mode
+            if stat.S_ISREG(mode) and mode & 0o111 and (called.lower().endswith((".desktop", ".kdelnk")) or not is_program(path)):
+                os.chmod(path, stat.S_IMODE(mode) & ~0o111)
+        except OSError:
+            pass   # copied to another drive that cannot remember it
+
+
 def fit_name(stem: str, ext: str, extra: str = "", limit: int = 255) -> str:
     """stem + extra + ext as one file name. A name can be 255 bytes long: the stem is cut off when it does not fit."""
     if len(os.fsencode(ext)) > 40:   # vreemd lange "extensie": gewoon als deel van de naam zien
@@ -756,6 +797,8 @@ def kopieer_een(bron: Path, doelmap: Path, verplaats: bool, achter: list | None 
             _kopieer_bestand(bron, tijdelijk, stop) if stop else _kopieer_bestand(bron, tijdelijk)
         if _on_read_only_drive(bron):   # a copy from a CD is yours: you may change it, and delete it
             _may_write_all(tijdelijk, files=True)
+        if _marks_every_file(bron):
+            _unmark(tijdelijk, bron.name)
         if stop and stop():
             raise Gestopt()   # Stoppen tijdens het laatste bestand: dan ook niets afmaken (en bij verplaatsen niets weg) (U115)
         doel = hernoem_veilig(tijdelijk, doel)   # nooit over iets heen dat intussen die naam kreeg (U384)

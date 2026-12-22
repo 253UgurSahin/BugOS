@@ -21,8 +21,8 @@ from bugos_files_plekken import INFO_ROL, PAD_ROL, is_vast, plekken, thuis
 from bugos_uitpakken import is_archief
 from bugos_files_pin import display_name, is_pinned, on_taskbar, pin_id, pin_to_start, taskbar_app_id, taskbar_command
 from bugos_files_acties import (  # noqa: I001
-    SKIP, JobRecord, Klus, Weggooien, achter_uitleg, drives_inside, give_new_name, naar_prullenbak, name_error,
-    open_places, op_losse_schijf, prullenbak_legen, terugzetten, vrije_naam, zelfde_schijf,
+    SKIP, JobRecord, Klus, Weggooien, achter_uitleg, drives_inside, give_new_name, is_program, naar_prullenbak,
+    name_error, open_places, op_losse_schijf, prullenbak_legen, terugzetten, vrije_naam, zelfde_schijf,
 )
 from bugos_files_move import progress_text
 from bugos_files_drive import drive_title, is_drive_level
@@ -61,14 +61,7 @@ def in_quarantaine_kan(pad: Path) -> bool:
         return True
     # Uitvoerbaar is niet genoeg: op een USB-stick (FAT, exFAT) is elk bestand 'uitvoerbaar'. Alleen een echt
     # programma (ELF) of een script (#!).
-    if not os.access(pad, os.X_OK):
-        return False
-    try:
-        with open(pad, "rb") as f:
-            begin = f.read(4)
-    except OSError:
-        return False
-    return begin == b"\x7fELF" or begin[:2] == b"#!"
+    return os.access(pad, os.X_OK) and is_program(pad)
 
 
 EIGEN_OPENER = {".exe": "bugos-exe", ".msi": "bugos-exe", ".bat": "bugos-exe", ".cmd": "bugos-exe", ".lnk": "bugos-exe",

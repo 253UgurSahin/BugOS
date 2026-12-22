@@ -645,12 +645,47 @@ _moved, _behind = _move_far(_cloud.parent, lambda: None)
 klopt((_cloud / "Photos" / "wedding.jpg").exists() and not (_cloud.parent / "readme.txt").exists()
       and [n for _p, n, _r in _behind] == ["My cloud/OneDrive"] and (_moved / "OneDrive" / "Photos" / "wedding.jpg").exists(),
       f"B119: moved to another drive: the files on the cloud drive are copied, not deleted ({_behind})")
+_sh.rmtree(_cloud.parent)
+_sh.rmtree(_moved)
+
+# B240: exFAT, NTFS and a Windows share do not remember which files are programs: Linux shows every file there as one (0755).
+# A photo that you copied from such a drive stayed a program, and so did a launcher: on the desktop it started without a question.
+_stick = docs / "From the stick"
+(_stick / "sub").mkdir(parents=True)
+for _n, _text in (("photo.jpg", "photo"), ("sub/notes.py", "print('hello')"), ("sub/start.sh", "#!/bin/sh\n./game\n"),
+                  ("game", "\x7fELF"), ("Photo.desktop", "#!/usr/bin/env xdg-open\n[Desktop Entry]\nExec=/bin/true\n")):
+    (_stick / _n).write_text(_text)
+    (_stick / _n).chmod(0o755)
+
+
+def _copies_from(kind: str) -> dict[str, list[str]]:
+    """What is marked as a program after each way of copying from a drive of this kind."""
+    dev = os.lstat(_stick).st_dev
+    (_proc_dir / "self" / "mountinfo").write_text(
+        f"90 22 {os.major(dev)}:{os.minor(dev)} / {TMP} rw,nosuid shared:7 - {kind} /dev/sdb1 rw\n")
+    copies = {"a folder": [b.kopieer_een(_stick, doel, False)], "a folder, with Stop": [b.kopieer_een(_stick, doel, False, stop=lambda: False)],
+              "files": [b.kopieer_een(p, doel, False, stop=lambda: False) for p in sorted(_stick.rglob("*")) if p.is_file()]}
+    _sh.copytree(_stick, docs / "To move")
+    copies["moved to another drive"] = [_move_far(docs / "To move", lambda: None)[0]]
+    marked = {}
+    for way, there in copies.items():
+        marked[way] = sorted(p.name for top in there for p in (top, *top.rglob("*")) if p.is_file() and p.stat().st_mode & 0o111)
+        for top in there:
+            _ac._delete_for_good(top)
+    return marked
+
+
+for _kind in ("exfat", "ntfs3", "fuseblk", "cifs"):
+    _marked = _copies_from(_kind)
+    klopt(all(x == ["game", "start.sh"] for x in _marked.values()),
+          f"B240: copied from {_kind}: only a real program is marked as a program, not a photo or a launcher ({_marked})")
+_marked = _copies_from("ext4")
+klopt(all(len(x) == 5 for x in _marked.values()), f"B240: ... from a drive that remembers it, everything stays as it was ({_marked})")
+_sh.rmtree(_stick)
 if _before_proc is None:
     del os.environ["BUGOS_PROC"]
 else:
     os.environ["BUGOS_PROC"] = _before_proc
-_sh.rmtree(_cloud.parent)
-_sh.rmtree(_moved)
 
 # U244: prullenbak legen en 'echt weggooien' halen ook de bewaarde voorbeeldjes weg (daar staat de naam in).
 import bugos_files_tegels as _tg  # noqa: E402
