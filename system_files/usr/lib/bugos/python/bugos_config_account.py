@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import bugos_config as _c
-from bugos_base import t
+from bugos_base import dbus_reply, t
 
 # Wat de voorbeeldstand (BUGOS_INSTELLINGEN_VOORBEELD=1) voor dit onderdeel onthoudt. Hier en niet in _c._VB:
 # dat staat in het gedeelde bugos_config.py.
@@ -694,13 +694,13 @@ def accounts_roep(pad: str, interface: str, methode: str, *args, timeout: int = 
     een wachtwoord(-hash) nooit op een opdrachtregel. De tijd is ruim: het wachtwoordvenster telt mee.
     Geeft (gelukt, 'foutnaam: foutmelding', antwoorden); een objectpad komt terug als tekst."""
     try:
-        from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage, QDBusObjectPath
+        from PySide6.QtDBus import QDBusConnection, QDBusMessage, QDBusObjectPath
     except ImportError:
         return False, "dbus", []
     bericht = QDBusMessage.createMethodCall("org.freedesktop.Accounts", pad, interface, methode)
     bericht.setArguments(list(args))
     bericht.setInteractiveAuthorizationAllowed(True)
-    antwoord = QDBusConnection.systemBus().call(bericht, QDBus.CallMode.Block, timeout * 1000)
+    antwoord = dbus_reply(QDBusConnection.systemBus(), bericht, timeout * 1000)
     if antwoord.type() == QDBusMessage.MessageType.ErrorMessage:
         return False, f"{antwoord.errorName()}: {antwoord.errorMessage()}", []
     return True, "", [a.path() if isinstance(a, QDBusObjectPath) else a for a in antwoord.arguments()]

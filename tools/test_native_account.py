@@ -15,6 +15,7 @@ import importlib.util
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -267,6 +268,76 @@ klopt([m for m, _ms in _l136] == ["SetPassword", "SetPassword", "SetAccountType"
       and all(ms >= 600_000 for _m, ms in _l136) and all(u[0] for u in _u136),
       f"B136: your own password, someone else's, the account type and a new person all wait 10 minutes for the "
       f"password window ({_l136})")
+
+# B137: and the window goes on meanwhile. The real call, to a stand-in for AccountsService on a bus of its own that
+# answers after 1.5 s, like a password window that is open for that long; the window's timer shows how long it stood still.
+SLOW_ACCOUNTS = """
+from PySide6.QtCore import QCoreApplication, QTimer
+from PySide6.QtDBus import QDBusConnection, QDBusVirtualObject
+app, bus = QCoreApplication([]), QDBusConnection.systemBus()
+
+
+class Accounts(QDBusVirtualObject):
+    timers = []
+
+    def introspect(self, _path):
+        return ""
+
+    def handleMessage(self, msg, _conn):
+        reply, timer = msg.createReply(), QTimer(singleShot=True, interval=1500)
+        timer.timeout.connect(lambda: bus.send(reply))
+        timer.start()
+        self.timers.append(timer)
+        return True
+
+
+a = Accounts()
+print(bus.registerVirtualObject("/org/freedesktop/Accounts", a, QDBusConnection.VirtualObjectRegisterOption.SubPath)
+      and bus.registerService("org.freedesktop.Accounts"), flush=True)
+app.exec()
+"""
+WINDOW = """
+import sys, time
+sys.path.insert(0, sys.argv[1])
+import bugos_config as bi
+from bugos_settings_onderdelen import op_achtergrond
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication, QWidget
+bi.VOORBEELD = False
+app, window, out, beat = QApplication([]), QWidget(), [], [time.monotonic(), 0.0]
+
+
+def tick():
+    now = time.monotonic()
+    beat[:] = now, max(beat[1], now - beat[0])
+
+
+timer = QTimer(interval=20)
+timer.timeout.connect(tick)
+timer.start()
+op_achtergrond(window, lambda: bi.zet_wachtwoord_van(1502, "Brand-new-secret-2"), out.append)
+end = time.monotonic() + 15
+while not out and time.monotonic() < end:
+    app.processEvents()
+    time.sleep(0.005)
+print(out[0] if out else "no answer", f"{beat[1]:.2f}", sep="|")
+"""
+if not shutil.which("dbus-daemon"):
+    klopt(False, "B137: dbus-daemon is needed for this test (apt-get install dbus)")
+else:
+    _d137 = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address=1"], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True)
+    _e137 = {**os.environ, "DBUS_SYSTEM_BUS_ADDRESS": _d137.stdout.readline().strip()}
+    _s137 = subprocess.Popen([sys.executable, "-c", SLOW_ACCOUNTS], stdout=subprocess.PIPE, text=True, env=_e137)
+    _r137 = _s137.stdout.readline().strip()
+    _w137 = subprocess.run([sys.executable, "-c", WINDOW, str(PY)], capture_output=True, text=True, timeout=60, env=_e137)
+    for _p in (_s137, _d137):
+        _p.terminate()
+        _p.wait(5)
+    _u137 = _w137.stdout.strip().split("|")
+    klopt(_r137 == "True" and _u137[0] == "(True, '')" and float(_u137[-1]) < 0.8,
+          f"B137: Settings goes on while a password window is open for 1.5 s; longest stand-still {_u137[-1]} s "
+          f"({_r137}, {_u137[0]}, {_w137.stderr[-300:]!r})")
 
 # ====================================================================== iemand toevoegen (stap 3) ===
 

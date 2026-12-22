@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 
@@ -141,6 +142,19 @@ def draai(*cmd: str, timeout: int = 20) -> tuple[int, str]:
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except (OSError, subprocess.SubprocessError) as e:
         return 127, str(e)
+
+
+def dbus_reply(bus, message, ms: int):
+    """Send a D-Bus call and wait for its answer (a QDBusMessage; an error message after ms milliseconds). For a worker
+    thread, and for calls that can take long because a password window opens first.
+
+    Not bus.call(message, Block): PySide6 keeps Python's lock for as long as that waits, so the whole window stands
+    still, also when the call runs on a worker thread (B137). asyncCall comes back at once and sleep lets go of the lock."""
+    pending, pause = bus.asyncCall(message, ms), 0.001
+    while not pending.isFinished():
+        time.sleep(pause)
+        pause = min(pause * 1.5, 0.05)
+    return pending.reply()
 
 
 # What flatpak, ostree, rpm-ostree, bootc, podman and the kernel say when there is too little room. ostree refuses long

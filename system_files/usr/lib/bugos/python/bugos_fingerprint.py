@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import os
 
-from bugos_base import t
+from bugos_base import dbus_reply, t
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
 SERVICE = "net.reactivated.Fprint"
@@ -75,13 +75,13 @@ def _bus():
 
 
 def call(path: str, interface: str, method: str, *args, timeout: int = CALL_TIMEOUT_MS) -> tuple[bool, list, str]:
-    """A blocking D-Bus call to fprintd: (ok, reply arguments, error name). Object paths come back as str,
-    variants as their value. Safe on a worker thread (QDBusConnection is thread-safe)."""
-    from PySide6.QtDBus import QDBus, QDBusMessage, QDBusObjectPath, QDBusVariant
+    """A D-Bus call to fprintd that waits for the answer: (ok, reply arguments, error name). Object paths come back
+    as str, variants as their value. For a worker thread (QDBusConnection is thread-safe); the window goes on meanwhile."""
+    from PySide6.QtDBus import QDBusMessage, QDBusObjectPath, QDBusVariant
     msg = QDBusMessage.createMethodCall(SERVICE, path, interface, method)
     if args:
         msg.setArguments(list(args))
-    reply = _bus().call(msg, QDBus.CallMode.Block, timeout)
+    reply = dbus_reply(_bus(), msg, timeout)
     if reply.type() == QDBusMessage.MessageType.ErrorMessage:
         return False, [], reply.errorName() or "error"
     out = []
@@ -174,8 +174,9 @@ def claim_error_text(error: str) -> str:
 
 
 class Enrollment(QObject):
-    """One enrollment: start(), then 'progress' per touch and 'finished' once. cancel() stops it. The D-Bus calls run
-    on a worker thread (Claim may wait for polkit); the EnrollStatus signal arrives here on the GUI thread."""
+    """One enrollment: start(), then 'progress' per touch and 'finished' once. cancel() stops it, also while the password
+    window of Claim is still open. The D-Bus calls run on a worker thread (Claim and EnrollStart may wait for polkit);
+    the EnrollStatus signal arrives here on the GUI thread."""
 
     progress = Signal(int, int, str)     # touches done, touches needed (0: unknown), the line to show
     finished = Signal(bool, str)         # set up?, the line to show
@@ -185,6 +186,7 @@ class Enrollment(QObject):
         self.path, self.finger, self.stages, self.scan = path, finger, int(stages or 0), scan
         self.done = 0
         self.running = False
+        self.scanning = False        # EnrollStart was answered: from then on _end() stops the scan and gives the reader back
         self.connected = False
 
     def start(self) -> None:
@@ -204,16 +206,20 @@ class Enrollment(QObject):
             ok, _o, err = call(self.path, DEVICE, "Claim", "")
             if not ok:
                 return "claim:" + _short(err)
-            ok, _o, err = call(self.path, DEVICE, "EnrollStart", self.finger)
-            if not ok:
-                call(self.path, DEVICE, "Release")
-                return "start:" + _short(err)
-            return ""
+            if self.running:
+                ok, _o, err = call(self.path, DEVICE, "EnrollStart", self.finger)
+                self.scanning = ok
+                if ok and self.running:
+                    return ""
+                if ok:
+                    call(self.path, DEVICE, "EnrollStop")
+            call(self.path, DEVICE, "Release")      # refused, or cancelled while this was waiting
+            return "" if ok else "start:" + _short(err)
         op_achtergrond(self, work, self._started)
 
     def _started(self, problem) -> None:
         if problem and self.running:
-            self._end(False, claim_error_text(str(problem).split(":", 1)[1]), release=False)
+            self._end(False, claim_error_text(str(problem).split(":", 1)[1]))
 
     @Slot(str, bool)
     def on_status(self, result: str, done: bool) -> None:
@@ -230,7 +236,7 @@ class Enrollment(QObject):
         if self.running:
             self._end(None, "")
 
-    def _end(self, ok: bool | None, text: str, release: bool = True) -> None:
+    def _end(self, ok: bool | None, text: str) -> None:
         """Stop listening, stop enrolling and release the reader (worker thread), then say how it went. ok None:
         cancelled (no 'finished')."""
         self.running = False
@@ -242,7 +248,8 @@ class Enrollment(QObject):
             from PySide6.QtCore import SLOT
             _bus().disconnect(SERVICE, self.path, DEVICE, "EnrollStatus", self, SLOT("on_status(QString,bool)"))
             self.connected = False
-        if release and not preview():
+        if self.scanning:
+            self.scanning = False
             path = self.path
             from bugos_settings_onderdelen import op_achtergrond
 

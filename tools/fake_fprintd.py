@@ -3,7 +3,7 @@
 the same object paths, methods, errors, properties and EnrollStatus signal as the real one (fprintd 1.94), driven by
 a JSON state file (argv[1]) that the test changes between steps:
 
-  {"device": true, "fingers": [], "stages": 3, "scan": "press", "claim_error": "",
+  {"device": true, "fingers": [], "stages": 3, "scan": "press", "claim_error": "", "claim_delay_ms": 0,
    "script": ["enroll-stage-passed", ...], "delay_ms": 40}
 
 Every call is appended to <state>.log as 'Method arg...'. Not shipped in the image (tools/ only).
@@ -83,6 +83,12 @@ class Fprintd(QDBusVirtualObject):
             if self.claimed:
                 return self.error(msg, conn, "AlreadyInUse")
             self.claimed = True
+            if s.get("claim_delay_ms"):      # a password window is open first (polkit)
+                answer, timer = msg.createReply(), QTimer(singleShot=True, interval=int(s["claim_delay_ms"]))
+                timer.timeout.connect(lambda: bus.send(answer))
+                timer.start()
+                self.claim_timer = timer
+                return True
             return self.reply(msg, conn)
         if m == "Release":
             if not self.claimed:

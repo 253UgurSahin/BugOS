@@ -190,6 +190,45 @@ check(wait(lambda: calls()[-2:] == ["EnrollStop", "Release"]) and not finished
 wait(lambda: False, 1500)
 check(not finished, "Cancel: no late status after it")
 
+# B137: fprintd may ask for your password before it answers Claim. The dialog goes on meanwhile, and Cancel works: the
+# reader is given back as soon as the password window is answered, without a scan nobody waits for.
+from PySide6.QtCore import QTimer  # noqa: E402
+
+beat = [time.monotonic(), 0.0]
+
+
+def tick() -> None:
+    now = time.monotonic()
+    beat[:] = now, max(beat[1], now - beat[0])
+
+
+heart = QTimer(interval=20)
+heart.timeout.connect(tick)
+set_state(claim_delay_ms=1200, script=["enroll-completed"], delay_ms=40)
+LOG.write_text("")
+d = FingerprintDialog(None, "/net/reactivated/Fprint/Device/0", "left-index-finger", 3, "press")
+d.show()
+beat[:] = time.monotonic(), 0.0
+heart.start()
+check(wait(lambda: d.done_button.isVisible()) and d.result_ok and beat[1] < 0.6,
+      f"set up: the dialog goes on while a password window is open for 1.2 s (longest stand-still {beat[1]:.2f} s)")
+heart.stop()
+d.close()
+wait(lambda: calls()[-1:] == ["Release"])
+LOG.write_text("")
+finished = []
+d = FingerprintDialog(None, "/net/reactivated/Fprint/Device/0", "right-thumb", 3, "press")
+d.enrollment.finished.connect(lambda ok, text: finished.append(ok))
+d.show()
+wait(lambda: "Claim " in calls())
+d.reject()
+wait(lambda: "Release" in calls(), 3000)
+wait(lambda: False, 300)
+check(calls() == ["Claim ", "Release"] and not finished and not d.isVisible()
+      and "right-thumb" not in json.loads(STATE.read_text())["fingers"],
+      f"Cancel while the password window is open: no scan starts, and the reader is given back ({calls()})")
+set_state(claim_delay_ms=0, fingers=["right-index-finger"])
+
 # ============================================================================================== C. the card ===
 import bugos_ui  # noqa: E402
 from bugos_settings_onderdelen import Blad  # noqa: E402
