@@ -861,6 +861,9 @@ class WachtwoordDialoog(QDialog):
         self.twee.setPlaceholderText(t("Nog een keer", "Once more"))
         lay.addWidget(self.een)
         lay.addWidget(self.twee)
+        for veld in (self.nu, self.een, self.twee):
+            if veld is not None:
+                veld.setAccessibleName(veld.placeholderText())   # a placeholder is no name for a screen reader
         self.fout = label("", "klein")
         self.fout.setStyleSheet(f"color: {K['fout']};")
         lay.addWidget(self.fout)

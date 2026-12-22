@@ -2,8 +2,8 @@
 """Accessible names: every control a screen reader (Orca) or a keyboard user can reach has a name.
 
 Every BugOS app (and the question, print and file chooser windows) is started offscreen, like
-tools/test_design_rules.py does, and every page of Settings is built and opened. Then every interactive widget that
-can be seen is checked:
+tools/test_design_rules.py does, and every page of Settings is built and opened, and its questions with more than one
+password field. Then every interactive widget that can be seen is checked:
 
 - buttons (also icon-only and round ones), switches, check boxes, sliders, combo boxes, text fields, lists and
   custom clickable tiles or rows (anything that takes keyboard focus) have an accessible name: what Orca reads.
@@ -173,6 +173,13 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
                     wacht(150)
                     neem(zoek_gaten(w), f"[{cls.sleutel}] ")
                     uit["paginas"] += 1
+                # B153: Orca said "password text" three times in a row, without which is which.
+                import bugos_settings_account as sa
+                for d in (sa.WachtwoordDialoog(w, huidig=True), sa.WachtwoordVoorDialoog(w, "Kid"), sa.PersoonDialoog(w)):
+                    d.show()
+                    wacht(50)
+                    neem(zoek_gaten(d), f"[{d.windowTitle()}] ")
+                    d.close()
         uit["zonder"] = sorted(set(uit["zonder"]))
         uit["rol"] = sorted(set(uit["rol"]))
         print("UITSLAG " + json.dumps(uit), flush=True)
