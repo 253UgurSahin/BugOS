@@ -15,10 +15,13 @@ import importlib.util
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import zlib
 from datetime import datetime
 from pathlib import Path
 
@@ -695,7 +698,7 @@ lader = importlib.machinery.SourceFileLoader("instellingen", str(BIN / "bugos-se
 spec = importlib.util.spec_from_loader("instellingen", lader)
 mod = importlib.util.module_from_spec(spec)
 lader.exec_module(mod)
-from PySide6.QtCore import QThreadPool  # noqa: E402
+from PySide6.QtCore import QSize, QThreadPool  # noqa: E402
 from PySide6.QtWidgets import QLabel, QLineEdit  # noqa: E402
 
 app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
@@ -909,7 +912,7 @@ inl.ververs()
 wacht()
 
 # E: je eigen foto (voorbeeldstand): kiezen, dan staat hij bij jou; weghalen.
-from PySide6.QtGui import QColor, QImage  # noqa: E402
+from PySide6.QtGui import QColor, QImage, QImageReader, QImageWriter, QPainter  # noqa: E402
 
 _m_e = [tekst for _i, tekst, _f in inl.menu_ik()]
 klopt(_m_e == ["Foto kiezen…", "Naam wijzigen…"], f"E: je eigen menu: foto kiezen en naam wijzigen ({_m_e})")
@@ -933,8 +936,117 @@ klopt("Foto weghalen" in _m_e2 and ca._VB_ACCOUNT["foto"] == "" and not Path(_ko
       and "weggehaald" in inl.melding.tekst.text(), f"E: 'Foto weghalen' ({_m_e2}, {inl.melding.tekst.text()!r})")
 (TMP / "kapot.png").write_bytes(b"geen plaatje")
 inl.zet_foto(str(TMP / "kapot.png"))
+wacht()
 klopt("kan BugOS niet openen" in inl.melding.tekst.text() and ca._VB_ACCOUNT["foto"] == "",
       "E: een kapot plaatje: een gewone zin, niets veranderd")
+# B635: a phone saves a photo as the sensor saw it and writes in the file which way to turn it (Exif orientation, 1 to 8). A photo
+# that was taken upright lay on its side as account photo. _SEEN is the photo as you see it: blue at the top, red at the bottom,
+# the right side lighter. _UPRIGHT: where a quarter of the file (row, column) belongs in what you see, for each orientation.
+_SEEN = (("#2060d0", "#60a8f8"), ("#c02020", "#f88020"))
+_UPRIGHT = {1: lambda r, c: (r, c), 2: lambda r, c: (r, 1 - c), 3: lambda r, c: (1 - r, 1 - c), 4: lambda r, c: (1 - r, c),
+            5: lambda r, c: (c, r), 6: lambda r, c: (c, 1 - r), 7: lambda r, c: (1 - c, 1 - r), 8: lambda r, c: (1 - c, r)}
+
+
+def _phone_photo(orientation: int) -> str:
+    """A photo that is upright and 600 x 900 when it is turned as the file says."""
+    w, h = (600, 900) if orientation < 5 else (900, 600)
+    image = QImage(w, h, QImage.Format.Format_RGB32)
+    paint = QPainter(image)
+    for r in (0, 1):
+        for c in (0, 1):
+            y, x = _UPRIGHT[orientation](r, c)
+            paint.fillRect(c * w // 2, r * h // 2, w // 2, h // 2, QColor(_SEEN[y][x]))
+    paint.end()
+    image.save(str(TMP / "phone.jpg"), "JPG", 95)
+    raw = (TMP / "phone.jpg").read_bytes()
+    exif = b"Exif\0\0II*\0" + struct.pack("<IHHHIHHI", 8, 1, 0x0112, 3, 1, orientation, 0, 0)
+    (TMP / "phone.jpg").write_bytes(raw[:2] + b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif + raw[2:])
+    return str(TMP / "phone.jpg")
+
+
+def _is_upright(image: QImage) -> bool:
+    """Are the four quarters where they belong?"""
+    if image.isNull():
+        return False
+    n = image.width()
+    got = [(image.pixelColor(n // 3 + x * n // 3, n // 3 + y * n // 3), QColor(_SEEN[y][x])) for y in (0, 1) for x in (0, 1)]
+    return all(max(abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue())) < 12 for a, b in got)
+
+
+_own, _icon = [], []
+for _o in _UPRIGHT:
+    _phone = _phone_photo(_o)
+    inl.zet_foto(_phone)
+    wacht()
+    if not _is_upright(QImage(ca._VB_ACCOUNT["foto"])):
+        _own.append(_o)
+    # A photo that another program gave to the system is shown as it is (Settings Home, Account and Family).
+    if not _is_upright(sa._foto_icoon(_phone, 22).pixmap(QSize(22, 22), 3.0).toImage()):
+        _icon.append(_o)
+klopt(not _own, f"B635: an upright photo from a phone is upright as your own photo, for each way to hold the phone (wrong: {_own})")
+klopt(not _icon, f"B635: so is the photo of an account in the list of people and in Family (wrong: {_icon})")
+_photo_b635 = ca._VB_ACCOUNT["foto"]
+
+
+def _png(name: str, w: int, h: int, bits: int, colour: int) -> str:
+    """A black picture that is large in pixels and small as a file."""
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    pack, row = zlib.compressobj(1), bytes(1 + w * bits * (3 if colour == 2 else 1) // 8)
+    data = b"".join(pack.compress(row) for _ in range(h)) + pack.flush()
+    (TMP / name).write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, bits, colour, 0, 0, 0))
+                             + chunk(b"IDAT", data) + chunk(b"IEND", b""))
+    return str(TMP / name)
+
+
+# 400 megapixels in a small file: read it and Settings takes gigabytes. A JPEG with more than one scan does that too when it is
+# read small, because all of it is unpacked first. (The JPEG is a small one that says that it is large.) A drawing with the name of
+# a photo is refused too: Qt can draw a file of 2 kB for hours. (This one is harmless.)
+_limit = QImageReader.allocationLimit()
+_writer = QImageWriter(str(TMP / "bomb.jpg"), b"jpg")
+_writer.setProgressiveScanWrite(True)
+_writer.write(QImage(_phone_photo(1)))
+_raw = bytearray((TMP / "bomb.jpg").read_bytes())
+_at = _raw.index(b"\xff\xc2") + 5   # the height and the width, in the start of a JPEG with more than one scan
+_raw[_at:_at + 4] = struct.pack(">HH", 20000, 20000)
+(TMP / "bomb.jpg").write_bytes(_raw)
+(TMP / "drawing.jpg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300"/></svg>')
+_said = []
+for _bomb in (_png("bomb.png", 40000, 10000, 1, 0), str(TMP / "bomb.jpg"), str(TMP / "drawing.jpg")):
+    inl.melding.tekst.setText("")
+    inl.zet_foto(_bomb)
+    wacht()
+    _said.append((QImageReader(_bomb).size().toTuple(), inl.melding.tekst.text(), ca._VB_ACCOUNT["foto"] == _photo_b635))
+klopt(_said == [(size, "Dat plaatje kan BugOS niet openen.", True) for size in ((40000, 10000), (20000, 20000), (300, 300))],
+      f"B635: a picture of 400 megapixels and a drawing are refused, and your photo stays ({_said})")
+# 100 megapixels is what a phone can make. That takes a moment, so it is not read in the thread of the window.
+_in_window, _square = [], sa.square_photo
+
+
+def _noted(path: str, side: int, *limit) -> QImage:
+    if side == 256:
+        _in_window.append(threading.current_thread() is threading.main_thread())
+    return _square(path, side, *limit)
+
+
+sa.square_photo = _noted
+_huge = QImage(12000, 8400, QImage.Format.Format_RGB888)
+_huge.fill(QColor("#2060d0"))
+_huge.save(str(TMP / "huge.jpg"), "JPG", 50)
+del _huge
+_said = []
+for _big in (str(TMP / "huge.jpg"), _png("huge.png", 12000, 8400, 8, 2)):
+    _photo_b635 = ca._VB_ACCOUNT["foto"]
+    inl.zet_foto(_big)
+    wacht()
+    _image = QImage(ca._VB_ACCOUNT["foto"])
+    _said.append((Path(_big).name, _image.width(), _image.height(), ca._VB_ACCOUNT["foto"] != _photo_b635))
+sa.square_photo = _square
+klopt(_said == [("huge.jpg", 256, 256, True), ("huge.png", 256, 256, True)] and QImageReader.allocationLimit() == _limit,
+      f"B635: a photo of 100 megapixels becomes your photo ({_said}, limit of Qt after that: {QImageReader.allocationLimit()})")
+klopt(_in_window == [False, False], f"B635: the window goes on while a photo is read ({_in_window})")
+inl.weg_foto()
+wacht()
 _bron_e = (PY / "bugos_settings_account.py").read_text(encoding="utf-8")
 klopt('xdg_map("PICTURES"' in _bron_e and "mkstemp" in _bron_e and "gettempdir" not in _bron_e,
       "I9: de echte map Afbeeldingen (U114) en een tijdelijke kopie zonder vaste naam")

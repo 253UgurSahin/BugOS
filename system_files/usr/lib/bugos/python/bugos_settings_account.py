@@ -13,10 +13,10 @@ import bugos_settings_dependencies as deps
 from bugos_base import RICHTING
 from bugos_ui import TAAL, Banner, Knop, Rij, label, leeg_groep, ronde_pixmap, t, vraag_ja, vraag_tekst
 from bugos_settings_onderdelen import (
-    Blad, Doorloop, Keuzes, KiesDialoog, WachtwoordDialoog, meer_knop, op_achtergrond, schuifje, show_choice,
+    Blad, Doorloop, Keuzes, KiesDialoog, WachtwoordDialoog, in_order, meer_knop, op_achtergrond, schuifje, show_choice,
     tegelijk, run_dialog)
 from PySide6.QtCore import QDate, QDateTime, QLocale, Qt, QTime, QTimer
-from PySide6.QtGui import QIcon, QImage, QPixmap
+from PySide6.QtGui import QIcon, QImage, QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QDateEdit, QDialog, QGridLayout, QHBoxLayout, QLineEdit, QTimeEdit, QVBoxLayout, QWidget,
 )
@@ -461,17 +461,40 @@ class TijdPagina(Blad):
 
 # ================================================== inloggen en wachtwoord ===
 
+def square_photo(path: str, side: int, limit: int = 256) -> QImage:
+    """The middle of a photo, as a square of `side` pixels, upright: a phone saves a photo as the sensor saw it and writes in
+    the file which way to turn it (B635). A JPEG is read small at once, so one of 100 megapixels takes a few MB. Empty when it
+    is no picture, or when all its pixels take more than `limit` MB: a file of a few kB can unpack to gigabytes, and Qt's own
+    limit counts only the small picture of a JPEG. A drawing (SVG, PDF) is no photo, whatever its name: Qt can be busy with a
+    small one for hours."""
+    qt_limit = QImageReader.allocationLimit()   # of this whole program: only higher for as long as this takes
+    QImageReader.setAllocationLimit(max(qt_limit, limit))
+    try:
+        reader = QImageReader(path)
+        reader.setAutoTransform(True)
+        if bytes(reader.format().data()) in (b"svg", b"svgz", b"pdf"):
+            return QImage()
+        size = reader.size()
+        if size.width() * size.height() * 4 > limit * 2**20:
+            return QImage()
+        if min(size.width(), size.height()) > side:
+            reader.setScaledSize(size.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatioByExpanding))
+        image = reader.read()
+    finally:
+        QImageReader.setAllocationLimit(qt_limit)
+    if image.isNull():
+        return image
+    part = min(image.width(), image.height())
+    image = image.copy((image.width() - part) // 2, (image.height() - part) // 2, part, part)
+    return image.scaled(side, side, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+
 def _foto_icoon(pad: str, maat: int = 22) -> QIcon | None:
     """Een foto als rond icoontje (scherp op elk scherm), of None als het plaatje niet te openen is."""
-    if not pad:
-        return None
-    beeld = QImage(pad)
+    beeld = square_photo(pad, maat * 3) if pad else QImage()
     if beeld.isNull():
         return None
-    zijde = min(beeld.width(), beeld.height())
-    beeld = beeld.copy((beeld.width() - zijde) // 2, (beeld.height() - zijde) // 2, zijde, zijde)
-    pix = QPixmap.fromImage(beeld.scaled(maat * 3, maat * 3, Qt.AspectRatioMode.IgnoreAspectRatio,
-                                         Qt.TransformationMode.SmoothTransformation))
+    pix = QPixmap.fromImage(beeld)
     pix.setDevicePixelRatio(3)
     return QIcon(ronde_pixmap(pix, maat / 2))
 
@@ -812,33 +835,40 @@ class InloggenPagina(Blad):
             self.zet_foto(pad)
 
     def zet_foto(self, pad: str) -> None:
-        """Het midden van de foto, vierkant en 256 px (een foto van 12 MP is anders te groot voor AccountsService),
-        als tijdelijke kopie die alleen jij kunt lezen (mkstemp, geen vaste naam)."""
-        beeld = QImage(pad)
-        if beeld.isNull():
-            self.melding.toon(t("Dat plaatje kan BugOS niet openen.", "BugOS cannot open that picture."), "fout")
-            return
-        zijde = min(beeld.width(), beeld.height())
-        beeld = beeld.copy((beeld.width() - zijde) // 2, (beeld.height() - zijde) // 2, zijde, zijde).scaled(
-            256, 256, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-        try:
-            fd, kopie = tempfile.mkstemp(prefix="bugos-foto-", suffix=".png", dir=os.environ.get("XDG_RUNTIME_DIR") or None)
-            os.close(fd)
-        except OSError:
-            kopie = ""
-        if not kopie or not beeld.save(kopie, "PNG"):
-            if kopie:
-                os.unlink(kopie)
-            self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
-            return
-        op_achtergrond(self, lambda: bi.zet_foto(kopie), lambda ok: (self.melding.toon(
-            t("Je foto is veranderd.", "Your picture has been changed.") if ok is True else
-            t("Dat lukte niet.", "That did not work."), "goed" if ok is True else "fout"), self.ververs()))
+        """The middle of the photo, square and 256 px (AccountsService takes no file of more than 1 MB), as a temporary copy that
+        only you can read (mkstemp, no fixed name). Without a path your photo goes away. In the background, one at a time: a
+        photo of 100 megapixels takes a moment."""
+        def save() -> str:
+            copy = ""
+            if pad:
+                photo = square_photo(pad, 256, 1024)   # MB, as in Photos: 200 megapixels still go
+                if photo.isNull():
+                    return "no picture"
+                try:
+                    fd, copy = tempfile.mkstemp(prefix="bugos-foto-", suffix=".png", dir=os.environ.get("XDG_RUNTIME_DIR") or None)
+                    os.close(fd)
+                except OSError:
+                    return "failed"
+                if not photo.save(copy, "PNG"):
+                    os.unlink(copy)
+                    return "failed"
+            return "saved" if bi.zet_foto(copy) else "failed"
+
+        def done(outcome) -> None:
+            if outcome == "no picture":
+                self.melding.toon(t("Dat plaatje kan BugOS niet openen.", "BugOS cannot open that picture."), "fout")
+                return
+            if outcome == "saved":
+                self.melding.toon(t("Je foto is veranderd.", "Your picture has been changed.") if pad else
+                                  t("Je foto is weggehaald.", "Your picture has been removed."), "goed")
+            else:
+                self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
+            self.ververs()
+
+        in_order(self, save, done)
 
     def weg_foto(self) -> None:
-        op_achtergrond(self, lambda: bi.zet_foto(""), lambda ok: (self.melding.toon(
-            t("Je foto is weggehaald.", "Your picture has been removed.") if ok is True else
-            t("Dat lukte niet.", "That did not work."), "goed" if ok is True else "fout"), self.ververs()))
+        self.zet_foto("")
 
     def wijzig_naam(self) -> None:
         nieuw = self.gebruiker.volledige_naam if self.gebruiker else ""
