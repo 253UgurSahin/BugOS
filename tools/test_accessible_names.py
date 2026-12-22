@@ -9,6 +9,7 @@ password field. Then every interactive widget that can be seen is checked:
   custom clickable tiles or rows (anything that takes keyboard focus) have an accessible name: what Orca reads.
   Qt gives a button with text its text as the name; an icon-only button, a slider or a tile needs setAccessibleName;
 - a custom widget that takes keyboard focus has a role a screen reader understands (not a bare 'client' pane);
+- a card or a row of our own that shows the hand of a link (you can click it) is reached with Tab too (B570);
 - the main window has a visible keyboard focus style: bugos_ui's focus ring is installed (focus_ring_aan), and every
   place you reach with Tab really looks different with the keyboard on it, in light, in dark and in a contrast theme
   (B400: a chosen card, a switch that is on, the sidebar and more looked the same). A page is no such place.
@@ -43,7 +44,8 @@ LIBEXEC = SYS / "usr" / "libexec"
 # (name, program, arguments). The same apps as tools/test_design_rules.py.
 APPS = [
     ("settings", "bugos-settings", []), ("store", "bugos-store", []), ("files", "bugos-files", []),
-    ("task-manager", "bugos-task-manager", []), ("text-editor", "bugos-teksteditor", []),
+    ("task-manager", "bugos-task-manager", []), ("task-manager-simple", "bugos-task-manager", ["--prestaties"]),
+    ("text-editor", "bugos-teksteditor", []),
     ("photos", "bugos-fotos", []), ("music", "bugos-muziek", []), ("videos", "bugos-videos", []),
     ("pdf", "bugos-pdf", []), ("archives", "bugos-uitpakken", []), ("terminal", "bugos-terminal", []),
     ("calculator", "bugos-rekenmachine", []), ("characters", "bugos-tekens", []), ("backup", "bugos-backup", []),
@@ -112,14 +114,29 @@ def beschrijf(w) -> str:
             f"{' tip=' + repr(tip[:30]) if tip else ''} in {' < '.join(keten) or '?'}")
 
 
+def mouse_only(w) -> bool:
+    """Is this a card or a row of our own that you can click (it shows the hand), but that Tab does not reach? Buttons
+    and sliders are not looked at here: the keys of the calculator and the zoom buttons have a key of their own."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QAbstractButton, QAbstractSlider
+    if type(w).__module__ == "PySide6.QtWidgets" or isinstance(w, (QAbstractButton, QAbstractSlider)) \
+            or not w.testAttribute(Qt.WidgetAttribute.WA_SetCursor) \
+            or w.cursor().shape() != Qt.CursorShape.PointingHandCursor:
+        return False
+    return not w.focusPolicy() & Qt.FocusPolicy.TabFocus
+
+
 def zoek_gaten(top) -> tuple[list[str], list[str], int]:
-    """(controls without a name, focusable custom widgets with a generic role, how many controls were checked)."""
+    """(controls without a name, custom widgets with a generic role or without the keyboard, how many controls were
+    checked)."""
     from PySide6.QtGui import QAccessible
     from PySide6.QtWidgets import QWidget
     zonder, rol, geteld = [], [], 0
     for w in top.findChildren(QWidget):
         if not w.isVisibleTo(top) or w.window() is not top:
             continue
+        if mouse_only(w):
+            rol.append("only with a mouse: " + beschrijf(w))
         if not interactive(w):
             continue
         geteld += 1
@@ -328,6 +345,9 @@ def draai_kind(naam: str, programma: str, args: list[str]) -> dict:
     (thuis / "Documents" / "Letter.odt").write_bytes(b"")
     (thuis / "Videos" / "Film.mp4").write_bytes(b"")
     muziek_maker.wav(thuis / "Music" / "song.wav", 1, {"TIT2": "Song", "TPE1": "Band", "TALB": "Album"})
+    if naam == "task-manager-simple":
+        (thuis / ".config" / "bugos").mkdir()
+        (thuis / ".config" / "bugos" / "task-manager.json").write_text(json.dumps({"advanced": False}))
     scherm = tmp / "screen.json"
     scherm.write_text(json.dumps({"screens": [{"name": "s", "x": 0, "y": 0, "width": 1600, "height": 1000,
                                                "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]}))
@@ -449,7 +469,7 @@ def apps(alleen: list[str]) -> None:
         extra = f", {u['paginas']} pages" if u.get("paginas") else ""
         klopt(not u["zonder"], f"{naam}: every control has an accessible name ({u['geteld']} checked{extra})" +
               ("".join(f"\n        - {x}" for x in u["zonder"]) if u["zonder"] else ""))
-        klopt(not u["rol"], f"{naam}: focusable custom widgets have a role" +
+        klopt(not u["rol"], f"{naam}: custom widgets have a role, and what you can click you can reach with Tab" +
               ("".join(f"\n        - {x}" for x in u["rol"]) if u["rol"] else ""))
         klopt(u.get("ring", False), f"{naam}: keyboard focus is visible (bugos_ui focus ring installed)")
         klopt(not u["blind"], f"{naam}: every place you reach with Tab shows that you are there ({u['stops']} looked at)" +

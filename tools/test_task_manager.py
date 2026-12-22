@@ -2011,6 +2011,34 @@ try:
     _kort_604 = _hoogte_604("Ethernet")
     _lang_604 = _hoogte_604("A network adapter with such a long name that it takes several lines in a card this wide")
     _weer_604 = _hoogte_604("Ethernet")
+
+    # B570: the same cards without a mouse. Tab goes from card to card, Enter and Space open the large view (keeping the
+    # key down does nothing more), and Back brings you to the card you came from.
+    from PySide6.QtCore import Qt as _Qt570  # noqa: E402
+    from PySide6.QtGui import QKeyEvent as _QKeyEvent  # noqa: E402
+    from PySide6.QtTest import QTest as _QTest570  # noqa: E402
+
+    _kaarten_570 = [k for k in venster.findChildren(tb.MeetKaart) if k.isVisible()]
+    venster.activateWindow()
+    _kaarten_570[0].setFocus(_Qt570.FocusReason.TabFocusReason)
+    _tab_570 = [app.focusWidget()]
+    for _ in _kaarten_570[1:]:
+        _QTest570.keyClick(app.focusWidget() or venster, _Qt570.Key.Key_Tab)
+        _tab_570.append(app.focusWidget())
+    _open_570 = []
+    for _toets in (_Qt570.Key.Key_Return, _Qt570.Key.Key_Enter, _Qt570.Key.Key_Space):
+        venster.kaart_geheugen.setFocus(_Qt570.FocusReason.TabFocusReason)
+        _QTest570.keyClick(venster.kaart_geheugen, _toets)
+        for _ in range(3):
+            app.sendEvent(app.focusWidget() or venster, _QKeyEvent(_QKeyEvent.Type.KeyPress, _toets.value,
+                                                                   _Qt570.KeyboardModifier.NoModifier, "", True))
+        _open_570.append((venster.huidige(), venster.perf.gekozen))
+        venster.perf.terug.click()
+        _open_570.append((venster.huidige(), app.focusWidget() is venster.kaart_geheugen))
+    klopt(len(_kaarten_570) >= 4 and _tab_570 == _kaarten_570
+          and _open_570 == [("performance", "memory"), ("prestaties", True)] * 3,
+          f"B570: Performance (simple): the cards work with the keyboard ({len(_kaarten_570)} cards, with Tab "
+          f"{sum(k in _tab_570 for k in _kaarten_570)}, Enter and Space {_open_570})")
     venster.hide()
     klopt(_lang_604[2] > _kort_604[2] and _lang_604[1] >= _lang_604[2] and _lang_604[0] > _kort_604[0]
           and _weer_604 == _kort_604,

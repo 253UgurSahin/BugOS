@@ -232,7 +232,8 @@ class MeetKaart(HeroCard):
     """A card on 'Prestaties' in the recipe of the Overview's big card: the name with the part under it (apparaat,
     e.g. 'AMD Ryzen 7 5800X'), the value as a big thin number top right with a word under it, the facts of the part
     (zet_gegevens, like Windows) and the line of the last two minutes along the bottom, in the meter colour.
-    A click on the card opens the large view of that part (the Performance details)."""
+    A click on the card, or Enter or Space with the keyboard on it, opens the large view of that part (the Performance
+    details)."""
 
     geklikt = Signal()
 
@@ -242,6 +243,9 @@ class MeetKaart(HeroCard):
         # Always the same height: a card with many facts (the processor) grows, its line is never squashed.
         self.grafiek.setFixedHeight(px(MEET_GRAFIEK))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName(naam)
+        self.setProperty("knop_voor_schermlezer", True)   # a screen reader calls it a button
         self.setProperty("klikbaar", "true")
         self.setToolTip(t("Klik voor een grote grafiek en meer gegevens", "Click for a large graph and more details"))
         self.titel.setProperty("rol", "kop3")
@@ -265,6 +269,13 @@ class MeetKaart(HeroCard):
             self.geklikt.emit()
             return
         super().mouseReleaseEvent(e)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            if not e.isAutoRepeat():
+                self.geklikt.emit()
+            return
+        super().keyPressEvent(e)
 
     def zet_apparaat(self, naam: str) -> None:
         self.apparaat.setText(naam)
