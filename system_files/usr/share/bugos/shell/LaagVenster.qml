@@ -20,6 +20,11 @@ Window {
     flags: Qt.FramelessWindowHint | (/^(links|rechts|bij)(-boven)?$/.test(soort) || soort === "melding"
                                      ? Qt.WindowStaysOnTopHint : 0)
     visible: false
+    // At the corner of its own monitor. Layer-shell decides the real place (margins and edges), but Qt looks at this one the
+    // first time a window is shown, and then takes the monitor that is there, whatever 'screen' says: with 0,0 every menu and
+    // notification opened on the monitor in the top left corner (B190).
+    x: screen ? screen.virtualX : 0
+    y: screen ? screen.virtualY : 0
 
     // The start menu follows the taskbar (centred or on the left): put it in its new place for the next time it opens.
     // (Only after the first time: while the window is being made, the binding of soort can already change it.)

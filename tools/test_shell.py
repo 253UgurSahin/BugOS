@@ -159,7 +159,9 @@ class NepSchil(QObject):
         return False
 
     # Het hoofdscherm van KDE (in bugos-shell: QGuiApplication::primaryScreen()).
-    hoofdSchermNaam = Property(str, lambda self: QGuiApplication.primaryScreen().name(), constant=True)
+    main_screen = ""   # a test can choose another one
+    mainScreenChanged = Signal()  # noqa: N815
+    hoofdSchermNaam = Property(str, lambda self: self.main_screen or QGuiApplication.primaryScreen().name(), notify=mainScreenChanged)
 
     @Slot(QObject, int, int, result=bool)
     def plaats(self, _venster, x, y):
@@ -612,6 +614,55 @@ def venster(naam: str):
             return w
     return kind(naam)
 
+
+if "--two-monitors" in sys.argv:   # the same shell on two monitors (started at the end of this file, in its own process)
+    # Qt 6.11 puts a window that is shown for the first time on the monitor under its own place (QWindowPrivate::create), and that
+    # was 0,0 for every window. So whatever 'screen' the QML asked for, menus and notifications opened on the monitor in the
+    # top left corner (B190). Offscreen Qt does the same.
+    from PySide6.QtTest import QTest
+
+    LEFT, RIGHT = (x.name() for x in app.screens())
+
+    def on(name: str) -> str | None:
+        w = venster(name)
+        return w.screen().name() if w is not None and w.isVisible() else None
+
+    def below(item):
+        yield item
+        for c in item.childItems():
+            yield from below(c)
+
+    def click_on(bar: str, button: str, menu: str) -> str | None:
+        """Click a button on the taskbar of one of the monitors; on which one does its menu open?"""
+        w = venster(bar)
+        b = next(i for i in below(w.contentItem()) if i.isVisible() and i.objectName() == button)
+        QTest.mouseClick(w, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, b.mapToScene(b.boundingRect().center()).toPoint())
+        wacht(150)
+        place = on(menu)
+        QMetaObject.invokeMethod(root, "sluitAlles")
+        wacht(50)
+        return place
+
+    _bars = ("paneel", "bureaublad", "paneel-extra", "bureaublad-extra")
+    klopt([on(n) for n in _bars] == [LEFT, LEFT, RIGHT, RIGHT], f"two monitors: a taskbar and a desktop on each ({[on(n) for n in _bars]})")
+    for _bar, _want in (("paneel-extra", RIGHT), ("paneel", LEFT), ("paneel-extra", RIGHT)):
+        _where = {b: click_on(_bar, b, m) for b, m in (("startKnop", "startVenster"), ("snelKnop", "snelVenster"), ("klok", "kalenderVenster"))}
+        klopt(set(_where.values()) == {_want}, f"two monitors: a menu opens on the monitor where you clicked, {_want} ({_where})")
+    # The main monitor is the right one: Start with the Windows key, notifications and the volume display belong there.
+    schil.main_screen = RIGHT
+    schil.mainScreenChanged.emit()
+    wacht(150)
+    schil.startmenu.emit()
+    wacht(150)
+    _main = {"Windows key": on("startVenster")}
+    QMetaObject.invokeMethod(root, "sluitAlles")
+    meldingen.zet([{"id": 5, "app": "Mail", "icoon": "", "kop": "Lunch?", "tekst": "", "knoppen": [], "standaard": True, "dringend": False}])
+    osd.getoond.emit()
+    wacht(150)
+    _main.update({"notification": on("meldingVenster"), "volume": on("osdVenster")})
+    klopt(set(_main.values()) == {RIGHT}, f"two monitors: the main one is on the right, and so is what belongs to it ({_main})")
+    sys.stdout.flush()
+    os._exit(1 if fouten else 0)
 
 paneel = venster("paneel")
 start_v, snel_v, kal_v, meld_v = (venster(n) for n in ("startVenster", "snelVenster", "kalenderVenster",
@@ -2685,6 +2736,17 @@ klopt(not _start_f4.isVisible() and root.property("open") == "" and _bb_f4.isVis
 _start_data_f4 = (ROOT / "system_files/usr/bin/bugos-start-data").read_text()
 klopt('"kiezen": ("qdbus6", "org.kde.LogoutPrompt", "/LogoutPrompt", "promptAll")' in _start_data_f4,
       "bugos-start-data --aan-uit kiezen: Plasma's shut-down screen with every choice")
+
+# The same shell on two monitors, in its own process: offscreen Qt gets its screens when it starts.
+import subprocess  # noqa: E402
+
+(TMP / "two-monitors.json").write_text(json.dumps({"screens": [
+    {"name": n, "x": x, "y": 0, "width": 1280, "height": 800, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}
+    for n, x in (("DP-1", 0), ("DP-2", 1280))]}))
+_two = subprocess.run([sys.executable, __file__, "--two-monitors"], capture_output=True, text=True, timeout=90,
+                      env=dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={TMP / 'two-monitors.json'}", BUGOS_SHELL_FOTO=""))
+print(_two.stdout, end="")
+klopt(_two.returncode == 0, "two monitors: every check above" + ("" if _two.returncode == 0 else f" ({_two.stderr[-600:]})"))
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
