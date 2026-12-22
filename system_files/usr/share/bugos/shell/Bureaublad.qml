@@ -444,9 +444,11 @@ LaagVenster {
     Component.onCompleted: leesPlekken()
 
     // ------------------------------------------------------------------------------------- wat je ziet
+    // A path as a URL: a name can have a # or a ? in it, or %20.
+    function urlVan(pad) { return pad === "" ? "" : "file://" + pad.split("/").map(encodeURIComponent).join("/") }
     Image {
         anchors.fill: parent
-        source: bureaublad.r.achtergrondBeeld !== "" ? "file://" + bureaublad.r.achtergrondBeeld : ""
+        source: bureaublad.urlVan(bureaublad.r.achtergrondBeeld)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         sourceSize.width: bureaublad.width
@@ -496,7 +498,15 @@ LaagVenster {
 
     FolderListModel {
         id: bestanden
-        folder: bureaublad.hoofd && instellingen.bureaubladMap !== "" ? "file://" + instellingen.bureaubladMap : ""
+        // Qt (6.12) takes the path in this URL for a URL once more, so a %, a # or a ? has to be in it twice. Not yet when it
+        // starts: then it looks for the folder itself, and shows the home folder when it does not see it.
+        property bool begonnen: false
+        Component.onCompleted: begonnen = true
+        folder: {
+            const pad = instellingen.bureaubladMap
+            return !bureaublad.hoofd ? ""
+                 : bureaublad.urlVan(begonnen ? pad.replace(/[%#?]/g, c => encodeURIComponent(c)) : pad)
+        }
         showDirsFirst: true
         showHidden: false
         sortField: FolderListModel.Name

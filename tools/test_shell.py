@@ -43,7 +43,7 @@ SHELL = ROOT / "system_files" / "usr" / "share" / "bugos" / "shell"
 TMP = Path(tempfile.mkdtemp(prefix="bugos-shell-"))
 (TMP / "config" / "bugos").mkdir(parents=True)
 (TMP / "config" / "bugos" / "browser").write_text("com.google.Chrome\n")
-BUREAUBLAD = TMP / "Bureaublad"
+BUREAUBLAD = TMP / "Bureaublad #1 (50%20)"   # B114: a name with characters that mean something in a URL
 BUREAUBLAD.mkdir()
 (BUREAUBLAD / "Boodschappen.txt").write_text("melk")
 (BUREAUBLAD / "Setup.exe").write_text("MZ")
@@ -961,6 +961,26 @@ foto.write_bytes((ROOT / "system_files/usr/share/wallpapers/bugos/contents/image
 instellingen.veranderd.emit("achtergrond")
 wacht()
 klopt(root.property("achtergrondBeeld") == str(foto), "je eigen achtergrond: de schil wisselt meteen mee")
+# B114: your photo can have a # or a ? in its name, or %20: the desktop then stayed empty, and Settings said it had worked.
+_bb114 = venster("bureaublad")
+_items114 = _bb114.contentItem().childItems()
+_wall114 = next(o for o in _items114 if o.metaObject().className() == "QQuickImage")
+_seen114 = {}
+for _name in ("Sunset 2.jpg", "Sunset #2.jpg", "What a view?.jpg", "50%20off.jpg", "Zürich & Genève.jpg"):
+    _photo = TMP / _name
+    _photo.write_bytes(foto.read_bytes())
+    (TMP / "config" / "bugos" / "achtergrond").write_text(str(_photo) + "\n")
+    instellingen.veranderd.emit("achtergrond")
+    wacht()
+    for _ in range(60):
+        if _wall114.property("progress") == 1.0:
+            break
+        wacht(50)
+    _seen114[_name] = _wall114.property("implicitWidth") > 0
+klopt(all(_seen114.values()), f"B114: every photo you choose is shown on the desktop, whatever its name is ({_seen114})")
+(TMP / "config" / "bugos" / "achtergrond").write_text(str(foto) + "\n")
+instellingen.veranderd.emit("achtergrond")
+wacht()
 
 # Het systeemvak
 klopt(roep(root, "vakMenu", None, 900, 0), "het systeemvak: menu opvragen")
