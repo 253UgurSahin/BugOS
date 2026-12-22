@@ -16,6 +16,7 @@ Sessie start de shell in een pseudo-terminal (pty), zoals elke terminal dat doet
 from __future__ import annotations
 
 import codecs
+import contextlib
 import fcntl
 import functools
 import os
@@ -1433,6 +1434,10 @@ class Sessie:
             os.close(slaaf)
         os.set_blocking(meester, False)
         self.pid = self.proces.pid
+        try:
+            self.ended_fd = os.pidfd_open(self.pid)      # (can be read when the program itself has ended)
+        except OSError:
+            self.ended_fd = -1
 
     def lees(self) -> bytes | None:
         if self.fd < 0:
@@ -1518,11 +1523,11 @@ class Sessie:
                         os.killpg(self.pid, sig)
                     except OSError:
                         pass
-            try:
-                os.close(self.fd)
-            except OSError:
-                pass
-            self.fd = -1
+            for fd in (self.fd, self.ended_fd):
+                if fd >= 0:
+                    with contextlib.suppress(OSError):
+                        os.close(fd)
+            self.fd = self.ended_fd = -1
 
 
 SSH_MET_WAARDE = set("BbcDEeFIiJLlmOoPpQRSWw")   # ssh options that take a value (ssh -p 22 host)

@@ -148,6 +148,8 @@ class Veld(QWidget):
         self.treffer = -1
         self._lees_wacht: QSocketNotifier | None = None
         self._schrijf_wacht: QSocketNotifier | None = None
+        self._ended_wait: QSocketNotifier | None = None
+        self._ended_timer = QTimer(self, singleShot=True, interval=250, timeout=self._shell_ended)
         self._cursor_aan = True
         self._kleur_cache: dict[str, QColor] = {}
         self._link: tuple[int, int, int, str] | None = None
@@ -226,6 +228,9 @@ class Veld(QWidget):
         self._schrijf_wacht = QSocketNotifier(self.sessie.fd, QSocketNotifier.Type.Write, self)
         self._schrijf_wacht.setEnabled(False)
         self._schrijf_wacht.activated.connect(self._spoel)
+        if self.sessie.ended_fd >= 0:
+            self._ended_wait = QSocketNotifier(self.sessie.ended_fd, QSocketNotifier.Type.Read, self)
+            self._ended_wait.activated.connect(self._shell_ending)
         self._zet_kleuren_voor_vragen()
         self._herstart_knipper()
 
@@ -237,12 +242,24 @@ class Veld(QWidget):
         self.start()
         self.update()
 
+    def _shell_ending(self) -> None:
+        """The shell has ended. Mostly the last text and the end of the terminal come in right after this, see _lees."""
+        self._ended_wait.setEnabled(False)
+        self._ended_timer.start()
+
+    def _shell_ended(self) -> None:
+        """They did not: a program that was started with '&' still has this terminal. Nobody answers here any more (B452)."""
+        self._lees()
+        if self.sessie is not None:
+            self._klaar()
+
     def stop(self) -> None:
-        for wacht in (self._lees_wacht, self._schrijf_wacht):
+        self._ended_timer.stop()
+        for wacht in (self._lees_wacht, self._schrijf_wacht, self._ended_wait):
             if wacht is not None:
                 wacht.setEnabled(False)
                 wacht.deleteLater()
-        self._lees_wacht = self._schrijf_wacht = None
+        self._lees_wacht = self._schrijf_wacht = self._ended_wait = None
         if self.sessie is not None:
             map_ = self.sessie.map()
             if map_:

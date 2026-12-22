@@ -826,6 +826,32 @@ wacht_op(lambda: v3.sessie is not None and re.search(r"[$#]", v3.scherm.alles())
 v3.stuur(b"exit\r")
 klopt(wacht_op(lambda: w.tabs.count() == 1), "exit in een tabblad: het tabblad gaat dicht")
 
+
+# B452: also while a program that you started with '&' goes on: the shell is gone, so the tab is no use any more.
+def _still_there(field) -> list[int]:
+    """The numbers of the programs that this terminal says it started ("job 123") and that still run."""
+    return [int(n) for n in re.findall(r"job (\d+)", field.scherm.alles()) if Path("/proc", n).exists()]
+
+
+v3 = w.nieuw()
+wacht_op(lambda: v3.sessie is not None and re.search(r"[$#]", v3.scherm.alles()))
+v3.stuur(b"sleep 25 & echo job $!\r")
+wacht_op(lambda: bool(_still_there(v3)))
+v3.stuur(b"exit\r")
+klopt(wacht_op(lambda: w.tabs.count() == 1, 3), "exit while a program runs in the background: the tab closes")
+_jobs = _still_there(v3)
+klopt(len(_jobs) == 1, f"and that program goes on ({_jobs})")
+if w.tabs.count() > 1:                                             # (the rest of this test wants one tab)
+    w._vak_weg(w.vakken()[-1])
+v3 = w.nieuw(opdracht=["/bin/bash", "-mc", "sleep 25 & echo job $!; seq 1 5000; echo THE END; exit 4"])
+klopt(wacht_op(lambda: v3.code == 4, 5) and "5000\nTHE END" in v3.scherm.alles() and v3.bezig() is None,
+      f"a program that ends and leaves one behind: all its text is there, and it says that it stopped ({v3.code})")
+_jobs += _still_there(v3)
+for _pid in _jobs:
+    os.kill(_pid, signal.SIGKILL)
+w._vak_weg(w.vakken()[-1])
+klopt(w.tabs.count() == 1, "one tab again")
+
 # B450: started with a program: closing asks as well.
 w5 = app_mod.Terminal({"map": str(THUIS), "opdracht": ["/bin/bash", str(THUIS / "install.sh")], "hold": True})
 w5.show()
