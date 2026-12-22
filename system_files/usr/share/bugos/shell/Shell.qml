@@ -969,7 +969,13 @@ Houder {
         width: 380
         height: kalender.implicitHeight + 32
         visible: root.open === "kalender"
-        onVisibleChanged: if (visible) { kalender.maand = new Date().getMonth(); kalender.jaar = new Date().getFullYear() }
+        onVisibleChanged: {
+            if (!visible)
+                return
+            kalender.today = new Date()
+            kalender.maand = kalender.today.getMonth()
+            kalender.jaar = kalender.today.getFullYear()
+        }
 
         Rectangle {
             anchors.fill: parent
@@ -978,8 +984,18 @@ Houder {
             border.color: root.o.rand
             ColumnLayout {
                 id: kalender
-                property int maand: new Date().getMonth()
-                property int jaar: new Date().getFullYear()
+                objectName: "calendarMonth"
+                // For the red circle. MonthGrid has a 'today' as well, but only works it out for another month: the circle
+                // stayed on the day you signed in (B198).
+                property date today: new Date()
+                property int maand: today.getMonth()
+                property int jaar: today.getFullYear()
+                Timer {   // midnight, with the calendar open
+                    interval: 10000
+                    repeat: true
+                    running: root.kalenderVenster.visible
+                    onTriggered: if (new Date().toDateString() !== kalender.today.toDateString()) kalender.today = new Date()
+                }
                 anchors.fill: parent
                 anchors.margins: 16
                 spacing: 8
@@ -1013,15 +1029,18 @@ Houder {
                     year: kalender.jaar
                     locale: Qt.locale()
                     delegate: Rectangle {
+                        objectName: "calendarDay"
                         required property var model
+                        readonly property bool isToday: model.day === kalender.today.getDate()
+                            && model.month === kalender.today.getMonth() && model.year === kalender.today.getFullYear()
                         implicitWidth: 38
                         implicitHeight: 34
                         radius: 17
-                        color: model.today ? root.o.accent : "transparent"
+                        color: isToday ? root.o.accent : "transparent"
                         Text {
                             anchors.centerIn: parent
                             text: parent.model.day
-                            color: parent.model.today ? "white" : (parent.model.month === kalender.maand ? root.o.tekst : root.o.tekst3)
+                            color: parent.isToday ? "white" : (parent.model.month === kalender.maand ? root.o.tekst : root.o.tekst3)
                             font.pixelSize: 13
                         }
                     }

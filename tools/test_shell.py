@@ -797,6 +797,38 @@ QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "kalender"), Q_ARG("QVa
 wacht()
 vangnet = venster("vangnet")
 klopt(kal_v.isVisible() and vangnet is not None, "de klok opent de kalender, met het vangnet eronder")
+# The red circle is on the day of today, also when the computer has been on (or asleep) since another day. Qt's MonthGrid
+# only works out 'today' for another month, so the circle stayed on the day you signed in (B198).
+from datetime import date  # noqa: E402
+
+from PySide6.QtCore import QDateTime  # noqa: E402
+
+
+def circled() -> list[int]:
+    """The days with the red circle in the calendar."""
+    days, todo = [], [kal_v.contentItem()]
+    while todo:
+        item = todo.pop()
+        todo.extend(item.childItems())
+        if item.objectName() == "calendarDay" and item.property("color") == QColor("#DE2F3E"):
+            days += [int(c.property("text")) for c in item.childItems()]
+    return days
+
+
+_month, _today = kal_v.findChild(QObject, "calendarMonth"), date.today()
+_other = _today.replace(day=15 if _today.day != 15 else 16)
+_days = {"open": circled()}
+if _month is not None:
+    _month.setProperty("today", QDateTime(_other.year, _other.month, _other.day, 12, 0, 0))
+wacht()
+_days["another day"] = circled()
+QMetaObject.invokeMethod(root, "sluitAlles")
+wacht()
+QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "kalender"), Q_ARG("QVariant", None))
+wacht()
+_days["opened again"] = circled()
+klopt(_days == {"open": [_today.day], "another day": [_other.day], "opened again": [_today.day]},
+      f"the calendar has its red circle on the day of today, also after another day ({_days})")
 if FOTO:
     kal_v.grabWindow().save(f"{FOTO}/kalender.png")
 QMetaObject.invokeMethod(root, "sluitAlles")
