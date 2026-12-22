@@ -115,6 +115,12 @@ for (const p of PAGES) {
     }
   });
 
+  test(`F01-W9 small words that the visitors stumbled over (${p.lang})`, async ({ page }) => {
+    await page.goto(p.path);
+    const text = await page.locator('body').innerText();
+    for (const words of p.oldWords) expect(text).not.toMatch(words);
+  });
+
   test(`F01-W10 next to each download of BugOS Switch stands which file to open, by its real name (${p.lang})`, async ({ page }) => {
     await page.goto(p.path);
     for (const part of ['#overstappen .knoppen', '#download .optie']) {

@@ -475,7 +475,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
 .live { border-radius: 22px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 60px 120px -40px rgba(0,0,0,.95); transform: perspective(1600px) rotateY(-8deg) rotateX(3deg); transition: transform .8s var(--zacht); }
 .live:hover { transform: none; }
 @media (max-width: 960px) { .live { transform: none; } }
-.live-onder { margin-top: 14px; font-size: 14.5px; color: #8C919B; text-align: center; }
+.live-onder { margin-top: 14px; font-size: 15.5px; color: #A6ABB4; text-align: center; text-wrap: balance; }
 .opties { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 20px; }
 @media (max-width: 960px) { .opties { grid-template-columns: 1fr; } }
 .optie { border-radius: var(--r-groot); border: 1px solid #24252B; background: rgba(16,16,20,.78); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); padding: 30px; display: grid; grid-template-rows: auto auto 1fr auto auto; gap: 14px; transition: border-color .3s; }
@@ -835,7 +835,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
       <div class="zweef links" data-zweef="-0.06" aria-hidden="true"><img src="assets/quickmenu-dark.webp" width="784" height="722" alt=""></div>
       <div class="zweef rechts" data-zweef="0.05" aria-hidden="true">
         <span class="vink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
-        <span><b>Vannacht bijgewerkt</b><small>Jij hoeft niets te doen.</small></span>
+        <span><b>Gisteren bijgewerkt</b><small>Jij hoeft niets te doen.</small></span>
       </div>
     </div>
     <div class="held-ruimte"></div>
@@ -916,7 +916,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
       <ol class="dag">
         <li class="moment">
           <time datetime="08:30">08:30</time>
-          <h3>De computer staat klaar.</h3><p>Je zet de computer aan. De updates zijn vannacht al gedaan, rustig op de achtergrond. Je merkt er niets van.</p><span class="wie">Automatische updates</span>
+          <h3>De computer staat klaar.</h3><p>Je zet de computer aan. BugOS heeft zich gisteren al bijgewerkt, rustig op de achtergrond. Je merkt er niets van.</p><span class="wie">Automatische updates</span>
           <figure><div class="venster"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/power-dark-crop.webp"><img loading="lazy" src="assets/power-light-crop.webp" width="1760" height="1100" alt="Instellingen, Updates: de schakelaar 'Automatische updates' staat aan."></picture></div></figure>
         </li>
         <li class="moment">
@@ -1125,7 +1125,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
       </li>
       <li class="tegel half rv">
         <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg></span>
-        <h3>Bestanden uit Windows</h3><p>Neem je documenten, foto's, bladwijzers en zelfs je achtergrond mee van je oude computer.</p>
+        <h3>Bestanden uit Windows</h3><p>Neem je documenten, foto's, bladwijzers en zelfs je achtergrond mee uit Windows.</p>
         <div class="beeld"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/switch-dark.webp"><img loading="lazy" src="assets/switch-light.webp" width="1560" height="1400" alt="Je bestanden uit Windows: documenten, bladwijzers en achtergrond, met één knop teruggezet van de USB-stick."></picture></div>
       </li>
       <li class="tegel groot rv" style="--d:.08s">
@@ -1188,7 +1188,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
     </div>
     <ol class="stappen">
       <li class="rv"><span class="nr">1</span><h3>Controleren</h3><p>Kan je computer BugOS aan? BugOS Switch kijkt het voor je na.</p></li>
-      <li class="rv" style="--d:.06s"><span class="nr">2</span><h3>Kies wat meegaat</h3><p>Bestanden, bladwijzers, achtergrond, instellingen, wifi-namen en printers. Wachtwoorden nooit. Je ziet meteen hoe groot je USB-stick moet zijn.</p></li>
+      <li class="rv" style="--d:.06s"><span class="nr">2</span><h3>Kies wat meegaat</h3><p>Bestanden, bladwijzers, achtergrond, instellingen, wifi-namen en printers. Nooit je wachtwoorden. Je ziet meteen hoe groot je USB-stick moet zijn.</p></li>
       <li class="rv" style="--d:.12s"><span class="nr">3</span><h3>USB-stick maken</h3><p>BugOS wordt gedownload, gecontroleerd en op de stick gezet. Wat er op de stick stond, wordt gewist.</p></li>
       <li class="rv" style="--d:.18s"><span class="nr">4</span><h3>Bestanden meenemen</h3><p>Een kopie van wat je koos gaat op diezelfde stick.</p></li>
       <li class="rv" style="--d:.06s"><span class="nr">5</span><h3>Vanaf de stick starten</h3><p>Laat de stick erin en start de computer opnieuw. Druk bij het opstarten op F12, F11, F9 of Esc (dat verschilt per computer) en kies de stick. Kijk eerst rond: er is nog niets aan je computer veranderd.</p></li>
@@ -1254,7 +1254,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
           <tr><th scope="row">Computer</th><td>64-bit, Intel of AMD</td><td>Uit de laatste 10 jaar</td></tr>
           <tr><th scope="row">Geheugen</th><td>4 GB</td><td>8 GB of meer</td></tr>
           <tr><th scope="row">Opslag</th><td>40 GB</td><td>128 GB, op een SSD</td></tr>
-          <tr><th scope="row">USB-stick</th><td>8 GB</td><td>16 GB</td></tr>
+          <tr><th scope="row">USB-stick</th><td>8 GB</td><td>Groter, als je bestanden meegaan</td></tr>
           <tr><th scope="row">Videokaart</th><td>Intel, AMD of Nvidia</td><td>Nvidia GTX 16 of RTX</td></tr>
         </tbody>
       </table>

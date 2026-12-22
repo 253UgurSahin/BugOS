@@ -82,8 +82,8 @@
    "Het BugOS-bureaublad: het startmenu met de groet 'Good morning', vastgezette apps en recent geopende bestanden, voor de BugOS Winkel, met de taakbalk eronder, op de rode Dot-achtergrond."
   ],
   [
-   "<b>Updated last night</b><small>Nothing for you to do.</small>",
-   "<b>Vannacht bijgewerkt</b><small>Jij hoeft niets te doen.</small>"
+   "<b>Updated yesterday</b><small>Nothing for you to do.</small>",
+   "<b>Gisteren bijgewerkt</b><small>Jij hoeft niets te doen.</small>"
   ],
   [
    "\"BugOS in four numbers\"",
@@ -214,8 +214,8 @@
    "<h3>De computer staat klaar.</h3>"
   ],
   [
-   "You turn on the computer. The updates were already done last night, quietly in the background. You don't notice a thing.",
-   "Je zet de computer aan. De updates zijn vannacht al gedaan, rustig op de achtergrond. Je merkt er niets van."
+   "You turn on the computer. BugOS already updated itself yesterday, quietly in the background. You don't notice a thing.",
+   "Je zet de computer aan. BugOS heeft zich gisteren al bijgewerkt, rustig op de achtergrond. Je merkt er niets van."
   ],
   [
    ">Automatic updates<",
@@ -426,8 +426,8 @@
    "<h3>Bestanden uit Windows</h3>"
   ],
   [
-   "Bring your documents, photos, bookmarks and even your wallpaper along from your old computer.",
-   "Neem je documenten, foto's, bladwijzers en zelfs je achtergrond mee van je oude computer."
+   "Bring your documents, photos, bookmarks and even your wallpaper along from Windows.",
+   "Neem je documenten, foto's, bladwijzers en zelfs je achtergrond mee uit Windows."
   ],
   [
    "Your files from Windows: documents, bookmarks and wallpaper, put back from the USB stick with one button.",
@@ -1186,8 +1186,8 @@
    "<h3>Bestanden meenemen</h3>"
   ],
   [
-   "Files, bookmarks, wallpaper, settings, Wi-Fi names and printers. Passwords never do. You see right away how big your USB stick must be.",
-   "Bestanden, bladwijzers, achtergrond, instellingen, wifi-namen en printers. Wachtwoorden nooit. Je ziet meteen hoe groot je USB-stick moet zijn."
+   "Files, bookmarks, wallpaper, settings, Wi-Fi names and printers. Never your passwords. You see right away how big your USB stick must be.",
+   "Bestanden, bladwijzers, achtergrond, instellingen, wifi-namen en printers. Nooit je wachtwoorden. Je ziet meteen hoe groot je USB-stick moet zijn."
   ],
   [
    "A copy of what you chose goes on that same stick.",
@@ -1244,6 +1244,10 @@
   [
    "Two examples: the print window, and the message you get when an app stops.",
    "Twee voorbeelden: het afdrukvenster, en de melding als een app stopt."
+  ],
+  [
+   "<td>Bigger, if your files go along</td>",
+   "<td>Groter, als je bestanden meegaan</td>"
   ]
  ]
 }
