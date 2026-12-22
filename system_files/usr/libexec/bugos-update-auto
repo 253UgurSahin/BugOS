@@ -7,6 +7,10 @@
 #   bugos-update-auto connected          ExecCondition of the app update: is there a connection at all?
 #   bugos-update-auto online             NetworkManager says that a connection came up (dispatcher.d/90-bugos-updates):
 #                                        start the updates that are due.
+#   bugos-update-auto ready              ExecStartPre of the two updates of your own account, as you: the apps that are
+#                                        installed only for you (flatpak-user-update.service, bugos-update-doosjes.service).
+#                                        Wait for a connection. None, or one with a data plan: exit 75, and systemd tries
+#                                        again in half an hour (Restart=on-failure), not only the next night.
 #
 # Why 'online': the timers are daily. A laptop that sleeps at night has both of them elapsed when it wakes up, so systemd
 # starts the updates in that same second, before Wi-Fi is back. They were skipped then, every morning again (B167).
@@ -65,6 +69,13 @@ case "${1:-} ${2:-}" in
 "connected ")
     bugos_default_route
     ;;
+"ready ")
+    # A laptop that just woke up has Wi-Fi again in a few seconds; nm-online sleeps until NetworkManager says so.
+    bugos_online passive || nm-online -q -t 3600
+    bugos_online check && ! metered && exit 0
+    echo "No internet, or a connection with a data plan: trying again in half an hour."
+    exit 75
+    ;;
 "online ")
     /usr/bin/bugos-updates mag-vanzelf || exit 0
     # Not counted as tried: the sign-in page of a hotel, a phone. The next event, or the next connection, may be the one.
@@ -79,7 +90,7 @@ case "${1:-} ${2:-}" in
     exit 0
     ;;
 *)
-    echo "Usage: bugos-update-auto done system|apps, connected, or online" >&2
+    echo "Usage: bugos-update-auto done system|apps, connected, ready, or online" >&2
     exit 2
     ;;
 esac

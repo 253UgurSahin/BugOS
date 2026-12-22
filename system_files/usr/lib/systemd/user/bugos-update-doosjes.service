@@ -8,10 +8,11 @@ StartLimitBurst=4
 
 [Service]
 Type=oneshot
-# Niet via een telefoon-hotspot (Metered 1 of 3), zoals de apps (U089, U473). ($$m: systemd vervangt $m zelf.)
-ExecCondition=/bin/bash -c 'm="$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Metered 2>/dev/null | cut -c 3-)"; [ "$$m" != 1 ] && [ "$$m" != 3 ]'
 # Alleen bij 'Updates vanzelf' (U300), zoals de apps.
 ExecCondition=/usr/bin/bugos-updates mag-vanzelf
+# Not without a connection, or over a phone hotspot (Metered 1 or 3; U089, U473): wait for one, or try again in half an hour.
+# The first line below never fails, so without this a laptop that just woke up counted as done for the day (B241).
+ExecStartPre=/usr/libexec/bugos-update-auto ready
 # Programma's uit een .rpm/.deb staan in een eigen doosje: zonder dit kregen ze nooit een (veiligheids)update (U465).
 # The Store's direct apps (not from Flathub, e.g. Claude Desktop): a newer version from their maker, checked and
 # installed per user. '-': a maker whose download is gone must not stop the boxes from being updated.
@@ -19,6 +20,6 @@ ExecStart=-/usr/bin/bugos-store-direct update-all
 ExecStart=/usr/bin/bugos-package --bijwerken
 Nice=19
 IOSchedulingClass=idle
-# Nog geen internet (wifi verbindt pas na het inloggen)? Dan een half uur later opnieuw, niet pas morgen (U473).
+# Mislukt, of geen goede verbinding? Dan een half uur later opnieuw, niet pas morgen (U473).
 Restart=on-failure
 RestartSec=30min

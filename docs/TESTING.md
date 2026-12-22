@@ -187,7 +187,9 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
 - [ ] Run `bugos-updates status` in the terminal
 - [ ] A laptop that slept all night (lid closed, on Wi-Fi): open it. A minute later `journalctl -b -u
       NetworkManager-dispatcher | grep "internet is back"` names both updates, `systemctl status rpm-ostreed-automatic`
-      shows that it ran, and Settings > Updates > Update details says "Last checked for updates: today"
+      shows that it ran, and Settings > Updates > Update details says "Last checked for updates: today".
+      `systemctl --user status bugos-update-doosjes flatpak-user-update` (apps that are installed only for you) shows that
+      both ran too, a few seconds after Wi-Fi was back
 - [ ] Open **Settings** and search for "wifi"
 - [ ] Open **Troubleshoot** (Start menu, Win+X, or Settings > Updates and system > Troubleshoot) and mute the sound:
       the headline says "1 problem found" and the row says "Sound · Muted" with an **Unmute** button. Unmute: after a

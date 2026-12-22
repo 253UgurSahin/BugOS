@@ -1726,6 +1726,38 @@ klopt '[ "$(cat "$TMP/au-dispatched" 2>/dev/null)" = "$(printf "online\nonline")
     "B167: NetworkManager's 'up' and 'connectivity-change' look for updates that are due, other events do not"
 klopt '[ "$(cd "$ROOT" && git ls-files -s "${DISPATCHER#"$ROOT/"}" | cut -c1-6)" = 100755 ] || { ! git -C "$ROOT" rev-parse >/dev/null 2>&1 && [ -x "$DISPATCHER" ]; }' \
     "B167: the dispatcher script is executable (NetworkManager skips one that is not)"
+# B241: apps that are installed only for you (the Store's direct apps, a Flatpak app without an administrator's password) are
+# updated by two services of your own account, with the same gap: at the moment of waking up the one skipped the whole day, and
+# the other ended well without having updated anything. 'ready' waits for the connection; if there is none, or one that they
+# may not use, it fails and systemd tries again in half an hour.
+ready() {  # ready CONNECTIVITY METERED [CONNECTIVITY AFTER WAITING]: may they start?
+    echo "$1" >"$TMP/au-connectivity"; echo "$2" >"$TMP/au-metered"
+    nep nm-online "${3:+echo $3 >\"$TMP/au-connectivity\"}; echo x >>\"$TMP/au-waited\"; [ -n \"${3:-}\" ]"
+    rm -f "$TMP/au-waited"
+    draai bugos-update-auto ready
+}
+ready full 4; a=$code; waited="$([ -e "$TMP/au-waited" ] && echo yes || echo no)"
+ready none 4 full
+klopt '[ $a -eq 0 ] && [ $waited = no ] && [ $code -eq 0 ]' \
+    "B241: your own apps are updated when there is a connection, and right after waking up as soon as there is one ($a, $code)"
+codes=""
+for state in "none 0" "none 0 portal" "limited 4" "full 1" "full 3" "none 0 full"; do
+    # shellcheck disable=SC2086
+    ready $state; codes+="$code "
+done
+echo 1 >"$TMP/au-metered"; echo none >"$TMP/au-connectivity"
+nep nm-online "echo full >'$TMP/au-connectivity'"; draai bugos-update-auto ready
+klopt '[ "$codes$code" = "75 75 75 75 75 0 75" ]' \
+    "B241: ... no connection, a sign-in page or a phone: they fail, so that systemd tries again later ($codes$code)"
+for unit in bugos-update-doosjes.service flatpak-user-update.service.d/50-bugos-keuze.conf; do
+    klopt 'f="$SD/user/$unit"; [ "$(grep "^ExecCondition=." "$f")" = "ExecCondition=/usr/bin/bugos-updates mag-vanzelf" ] &&
+        grep -qx "ExecStartPre=/usr/libexec/bugos-update-auto ready" "$f" && grep -qx "Restart=on-failure" "$f" &&
+        grep -qx "RestartSec=30min" "$f" && grep -qx "StartLimitBurst=4" "$f"' \
+        "B241: ${unit%%.*}: only 'Automatic updates' off skips the day; without a connection it is tried again, not for ever"
+done
+klopt 'grep -qx "ExecCondition=" "$SD/user/flatpak-user-update.service.d/50-bugos-keuze.conf"' \
+    "B241: ... the condition of Universal Blue's own unit, which skipped the day, no longer counts"
+rm -f "$TMP/bin/nm-online"
 for p in nmcli systemctl; do nep "$p" 'exit 0'; done
 nep busctl 'exit 1'
 rm -f "$TMP/bin/bugos-updates" "$TMP/bin/update-auto"
