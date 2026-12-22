@@ -47,6 +47,7 @@ def check(condition: bool, what: str) -> None:
         failures += 1
 
 
+import bugos_captures as bc  # noqa: E402
 import bugos_config as bi  # noqa: E402
 import bugos_display_hdr as hdr  # noqa: E402
 import bugos_settings_dependencies as deps  # noqa: E402
@@ -247,6 +248,34 @@ def captures(on: bool) -> str:
     p = page("captures")
     set_switch(p.replay_switch, True)
     p.when.knoppen["gamemode"].click()
+    settle()
+    return "captures"
+
+
+def captures_battery(on: bool) -> str:
+    """Record what happened, Always, on battery power: with Record on battery power off (on: nothing is recorded) or on."""
+    set_game_mode(False)
+    bi._VB["captures_state"] = {"running": True, "on_battery": True}
+    p = page("captures")
+    p.ververs()
+    settle()
+    set_switch(p.replay_switch, True)
+    p.when.knoppen["always"].click()
+    set_switch(p.battery_switch, not on)
+    settle()
+    return "captures"
+
+
+def captures_storage(on: bool) -> str:
+    """Store the replay in Memory, on a computer with 16 GB: 10 minutes at Very high (on) or 30 seconds."""
+    bc.mem_total_mb = lambda: 16000
+    p = page("captures")
+    set_switch(p.replay_switch, True)
+    p.quality.knoppen["very_high"].click()
+    p.length.knoppen[600 if on else 30].click()
+    if not p.storage_row.isVisibleTo(p):
+        p.toggle_advanced()
+    p.storage.knoppen["ram"].click()
     settle()
     return "captures"
 
@@ -508,6 +537,8 @@ SCENARIOS = {
     "power-screen-off-sleep": screen_off_sleep,
     "updates-game-mode": updates,
     "captures-when-game-mode": captures,
+    "captures-on-battery": captures_battery,
+    "captures-storage-size": captures_storage,
     "gaming-overlay-game-mode": overlay,
     "gaming-hdr-games-display": hdr_games,
     "appearance-theme-contrast": contrast_theme,

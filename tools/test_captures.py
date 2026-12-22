@@ -734,6 +734,7 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     # ---- battery and sleep
     set_battery(True)
     check(wait(lambda: prop("ReplayActive") is False), "on battery power: the replay buffer pauses")
+    check(bc.read_state().get("on_battery") is True, "and the state file says so, for the line in Settings")
     check(call("SaveReplay") == "battery" and last_note().get("body") == "Record what happened pauses on battery power.",
           "Win+Alt+G on battery: 'Record what happened pauses on battery power.'")
     settings(battery=True)
@@ -1334,6 +1335,17 @@ def page_part(tmp: Path, bc) -> None:  # noqa: PLR0915
     check(bc.load_settings()["storage"] == "disk", "page: 'Disk' is saved")
     page.storage.gekozen.emit("ram")
     settle()
+    # B380: the service says that it is on battery power (here a desktop on its UPS) while the page is open.
+    line = page.deps.lines.get("captures-on-battery")
+    seen = []
+    for on_battery in (True, False):
+        bi._VB["captures_state"] = {"running": True, "on_battery": on_battery}
+        if hasattr(page, "follow"):
+            page.follow.look()
+        settle()
+        seen.append((line is not None and line.isVisibleTo(page), page.battery_row.isVisibleTo(page)))
+    check(seen == [(True, True), (False, False)],
+          f"page: on battery power 'Not recording now', with its switch below, and it goes with the charger in ({seen})")
 
     # The switch never waits for the service: it stays usable while the screen chooser is open, the unit follows the
     # last toggle (never 'enable' and 'disable' at once), and a late answer of an older toggle changes nothing.

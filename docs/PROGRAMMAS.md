@@ -531,8 +531,9 @@ Settings > Apps and gaming > **Captures**, like the Xbox Game Bar's Captures, Nv
 - **Record what happened** is off by default. On, it keeps the last N seconds in RAM (`-replay-storage ram`) only
   while game mode is on (`~/.config/bugos/spelmodus-aan`), unless you choose **Always**. **Advanced › Store the replay
   in › Disk** keeps it on disk instead; a buffer estimated above a quarter of `MemTotal` (scaled to the largest screen,
-  so 10 min at Very high on 5120 x 2160 needs about 8 GB) goes to disk by itself, with a journal line. On battery it
-  pauses unless **Record on battery power** is on (laptops only). Before sleep it stops and starts again after: a
+  so 10 min at Very high on 5120 x 2160 needs about 8 GB) goes to disk by itself, with a journal line and a line on
+  that row. On battery it pauses, which the page says, unless **Record on battery power** is on (that row shows on
+  laptops, and on a desktop that runs on its UPS). Before sleep it stops and starts again after: a
   logind delay inhibitor, held only while a recorder runs and let go as soon as it has stopped. A recording you started
   with Win+Alt+R is not cut short for any of this, only by sleep: the replay buffer pauses, or restarts with new
   settings, when the recording has ended. A recorder that crashes or cannot start is tried again after 5 s; after three

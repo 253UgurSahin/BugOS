@@ -41,7 +41,9 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
     the time a fullscreen window is active, under the same rules, so with do not disturb on it changes nothing.
   * Lighting (bugos_lighting): off, BugOS sets nothing on the devices; the accent colour replaces the chosen colour;
     the Spectrum and Off effects send no colour at all (set_effect).
-  * Captures 'When: In game mode': the replay buffer runs only while game mode is on (bugos_captures.should_replay).
+  * Captures 'When: In game mode': the replay buffer runs only while game mode is on (bugos_captures.should_replay), and on
+    battery power only with 'Record on battery power'. A buffer of more than a quarter of the memory goes to the disk,
+    whatever 'Store the replay in' says (replay_storage).
   * Performance overlay: visible while game mode is on; the shortcut shows it at any time.
   * HDR in games (PROTON_ENABLE_WAYLAND): Proton only gets HDR from a screen that has HDR on (Display).
   * HDR per game (Recent games, bugos-game-watch): a game set to HDR On or Off switches Display's HDR (kscreen-doctor
@@ -247,6 +249,22 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: f["replay"] and f["replay_when"] == "gamemode" and not f["game_mode"],
         lambda f: t("Neemt nu niet op: {link} staat uit.", "Not recording now: {link} is off."),
         ("replay", "replay_when")),
+    Dependency(
+        "captures-on-battery", "captures", "record-what-happened", "captures", "record-on-battery-power",
+        ("Opnemen op batterij", "Record on battery power"),
+        "Record what happened would record now, but on battery power with Record on battery power off it does not",
+        lambda f: f["replay"] and f["on_battery"] and not f["replay_battery"]
+        and (f["replay_when"] == "always" or f["game_mode"]),
+        lambda f: t("Neemt nu niet op: {link} staat uit.", "Not recording now: {link} is off."),
+        ("replay", "replay_when", "replay_battery", "on_battery", "game_mode")),
+    Dependency(
+        "captures-storage-size", "captures", "store-the-replay-in", "captures", "record-the-last",
+        ("Neem de laatste op", "Record the last"),
+        "the replay should be stored in the memory but is too large for it, so it is on the disk",
+        lambda f: f["replay"] and f["replay_storage"] == "ram" and f["replay_on_disk"],
+        lambda f: t("Nu op de schijf: te groot voor het geheugen ({link}).",
+                    "On the disk now: too large for the memory ({link})."),
+        ("replay", "replay_storage", "replay_on_disk")),
     _game_mode_entry(
         "gaming-overlay-game-mode", "spelen", "performance-overlay", "an overlay level while game mode is off",
         lambda f: f["overlay"] not in (None, "off") and not f["game_mode"],

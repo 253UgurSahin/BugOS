@@ -526,7 +526,7 @@ def write_state(state: dict, path: Path | None = None) -> None:
 
 
 def read_state(path: Path | None = None) -> dict:
-    """What the service last said: {'running', 'replay', 'recording', 'since', 'error', 'info'}. A file of a service
+    """What the service last said: {'running', 'replay', 'recording', 'since', 'error', 'info', 'on_battery'}. A file of a service
     that is gone (its pid no longer runs) counts as not running."""
     path = path or state_path()
     try:

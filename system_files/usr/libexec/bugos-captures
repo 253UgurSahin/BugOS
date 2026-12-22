@@ -313,7 +313,8 @@ class Captures:
         since = int(self.child.since) if self.recording() else 0
         info = self.info.as_dict() if self.info is not None else None
         bc.write_state({"pid": os.getpid(), "replay": self.replay_active(), "recording": self.recording(),
-                        "since": since, "error": self.error, "info": info, "mode": bc.replay_mode(self.settings)})
+                        "since": since, "error": self.error, "info": info, "mode": bc.replay_mode(self.settings),
+                        "on_battery": self.on_battery})
         changed = {"ReplayActive": GLib.Variant("b", self.replay_active()),
                    "Recording": GLib.Variant("b", self.recording()),
                    "RecordingSince": GLib.Variant("x", since),

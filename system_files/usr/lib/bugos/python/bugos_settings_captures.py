@@ -19,7 +19,7 @@ import threading
 import bugos_captures as bc
 import bugos_config as bi
 import bugos_settings_dependencies as deps
-from bugos_settings_onderdelen import Blad, Keuzes, log_hidden, op_achtergrond, schuifje
+from bugos_settings_onderdelen import Blad, Follow, Keuzes, log_hidden, op_achtergrond, schuifje
 from bugos_settings_shortcuts import show_keys
 from bugos_ui import LIJN, Groep, Knop, Rij, lijn_icoon, sectie, start, t, zet_label_icoon
 from PySide6.QtWidgets import QHBoxLayout, QWidget
@@ -141,9 +141,10 @@ class CapturesPage(Blad):
         self.when.gekozen.connect(lambda v: self.change(when=v))
         self.when_row = Rij("spel", t("Wanneer", "When"), "", self.when)
         replay.voeg(self.when_row)
-        # 'In game mode' while game mode is off: the row says nothing is recorded now (bugos_settings_dependencies).
+        # Why nothing is recorded now: game mode is off, or on battery power (bugos_settings_dependencies).
         self.deps = deps.Notes(self)
         self.deps.attach("captures-when-game-mode", self.when_row)
+        self.deps.attach("captures-on-battery", self.replay_row)
         self.length = Keuzes([(s, bc.short_length(s)) for s in bc.SECONDS])
         self.length.gekozen.connect(lambda v: self.change(seconds=v))
         self.length_row = Rij("klok", t("Neem de laatste op", "Record the last"), "", self.length)
@@ -192,6 +193,7 @@ class CapturesPage(Blad):
         self.storage.gekozen.connect(lambda v: self.change(storage=v))
         self.storage_row = Rij("opslag", t("Replay bewaren in", "Store the replay in"), "", self.storage)
         video.voeg(self.storage_row)
+        self.deps.attach("captures-storage-size", self.storage_row)
         self.storage_row.hide()
 
         # Shortcuts: shown, not edited here (as Settings > Keyboard), as they are now (show_keys).
@@ -207,6 +209,7 @@ class CapturesPage(Blad):
         self.controls = [self.open_button, self.change_button, self.replay_switch, self.when, self.length,
                          self.battery_switch, self.screen_button, self.audio_switch, self.mic_switch, self.fps,
                          self.quality, self.cursor_switch, self.codec, self.storage, self.advanced_row]
+        self.follow = Follow(self, self.read_state, self.show_state)   # the charger, a recorder that stopped
         self.show_settings()
 
     @staticmethod
@@ -242,8 +245,16 @@ class CapturesPage(Blad):
         self.record_key_row.zet_uitleg(keys or t("Geen", "None"))
 
     @staticmethod
+    def read_state() -> dict:
+        return dict(bi._VB.get("captures_state", {"running": True})) if bi.VOORBEELD else bc.read_state()
+
+    def show_state(self, state) -> None:
+        self.state = state or {}
+        self.show_settings()
+
+    @staticmethod
     def load() -> dict:
-        state = dict(bi._VB.get("captures_state", {"running": True})) if bi.VOORBEELD else bc.read_state()
+        state = CapturesPage.read_state()
         info = bc.Info.from_dict(state.get("info")) if state.get("info") else None
         if bi.VOORBEELD and info is None:
             info = SAMPLE_INFO
@@ -289,8 +300,10 @@ class CapturesPage(Blad):
             button.setVisible(c == "auto" or c == s["codec"] or info is None or not info.ok or c in info.codecs)
         for row in (self.when_row, self.length_row):
             row.setVisible(on)
-        self.deps.update(replay=on, replay_when=s["when"])
-        self.battery_row.setVisible(on and self.laptop)
+        on_battery = bool(self.state.get("running") and self.state.get("on_battery"))
+        self.deps.update(replay=on, replay_when=s["when"], replay_battery=bool(s["battery"]), on_battery=on_battery,
+                         replay_storage=s["storage"], replay_on_disk=bc.replay_storage(s, info) == "disk")
+        self.battery_row.setVisible(on and (self.laptop or on_battery))   # (on battery without a laptop: a UPS)
         self.screen_row.setVisible(on and self.screens > 1)
         self.show_status()
 
