@@ -175,6 +175,29 @@ klopt(not next(a for a in bm.opstart_apps("nl") if a.id == "mail.desktop").aan a
       "B278 'Hidden = true' with spaces: on means on")
 (startup / "mail.desktop").unlink()
 (own_apps / "mail.desktop").unlink()
+# B279: on and off are what the session does. It starts these apps with systemd's own generator, and that only looks at
+# Hidden. Task Manager reads the same entries.
+def startup_state(app_id: str) -> tuple[bool, bool]:
+    import bugos_desktop
+    return (next(a.aan for a in bm.opstart_apps("nl") if a.id == app_id),
+            next(a.aan for a in bugos_desktop.opstart_lijst() if a.bestand == app_id))
+
+
+desktop(startup / "chat.desktop", "Chat", "X-GNOME-Autostart-enabled=false\n")   # switched off in GNOME, starts here
+klopt(startup_state("chat.desktop") == (True, True),
+      f"B279 an app that GNOME switched off starts here: on, like in Task Manager {startup_state('chat.desktop')}")
+klopt(bm.zet_opstart("chat.desktop", False) and startup_state("chat.desktop") == (False, False)
+      and "Hidden=true" in (startup / "chat.desktop").read_text(), "B279 and it can be switched off")
+(startup / "chat.desktop").unlink()
+desktop(APPS / "applications/tray.desktop", "Tray")
+desktop(SYSTEEM / "autostart/tray.desktop", "Tray", "Hidden=true\n")              # off for the whole computer
+off = startup_state("tray.desktop")
+klopt(off == (False, False) and bm.zet_opstart("tray.desktop", True) and startup_state("tray.desktop") == (True, True),
+      f"B279 an app that is off for the whole computer: on is on {off} {startup_state('tray.desktop')}")
+klopt(bm.zet_opstart("tray.desktop", False) and startup_state("tray.desktop") == (False, False), "B279 and off again")
+(startup / "tray.desktop").unlink(missing_ok=True)
+(SYSTEEM / "autostart/tray.desktop").unlink()
+(APPS / "applications/tray.desktop").unlink()
 sm = bm.startmenu_apps("nl")
 klopt(("firefox.desktop", "Firefox NL") in sm and not any(i == "org.kde.baloo.desktop" for i, _ in sm),
       "de keuzelijst: apps uit het startmenu (Nederlandse naam), geen verborgen hulpjes")

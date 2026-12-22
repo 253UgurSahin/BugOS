@@ -235,7 +235,9 @@ def opstart_apps(taal: str = "nl") -> list[OpstartApp]:
         if not _voor_kde(basis) or d.get("Type", basis.get("Type", "Application")) != "Application":
             continue
         weergave = _naam(basis, taal) or naam_.removesuffix(".desktop")
-        aan = d.get("Hidden", "").lower() != "true" and d.get("X-GNOME-Autostart-enabled", "true").lower() != "false"
+        # Only Hidden counts, as in the session (systemd-xdg-autostart-generator) and in Task Manager. GNOME's own
+        # X-GNOME-Autostart-enabled=false means nothing here: such an app does start.
+        aan = d.get("Hidden", "").lower() != "true"
         uit.append(OpstartApp(naam_, weergave, basis.get("Icon", ""), aan, str(pad)))
     return sorted(uit, key=lambda a: a.naam.lower())
 
@@ -264,24 +266,25 @@ def zet_opstart(app_id: str, aan: bool) -> bool:
         if eigen.is_file():
             regels = eigen.read_text(encoding="utf-8", errors="replace").splitlines()
             regels = [r for r in regels if _key(r) not in ("Hidden", "X-GNOME-Autostart-enabled")]
-            if aan:
-                inhoud = [r for r in regels if r.strip() and not r.strip().startswith("#")]
-                if systeem is not None and inhoud == ["[Desktop Entry]"]:
-                    eigen.unlink()   # alleen een 'uit'-briefje voor het systeembestand: weg ermee
-                    return True
-            else:
-                plek = next((i + 1 for i, r in enumerate(regels) if r.strip() == "[Desktop Entry]"), None)
-                if plek is None:
-                    regels.insert(0, "[Desktop Entry]")
-                    plek = 1
-                regels.insert(plek, "Hidden=true")
-            schrijf_veilig(eigen, "\n".join(regels) + "\n")
-            return True
+            inhoud = [r for r in regels if r.strip() and not r.strip().startswith("#")]
+            if not (aan and systeem is not None and inhoud == ["[Desktop Entry]"]):
+                if not aan:
+                    plek = next((i + 1 for i, r in enumerate(regels) if r.strip() == "[Desktop Entry]"), None)
+                    if plek is None:
+                        regels.insert(0, "[Desktop Entry]")
+                        plek = 1
+                    regels.insert(plek, "Hidden=true")
+                schrijf_veilig(eigen, "\n".join(regels) + "\n")
+                return True
+            eigen.unlink()   # alleen een 'uit'-briefje voor het systeembestand: weg ermee
         if systeem is None:
             return False
+        eigen.parent.mkdir(parents=True, exist_ok=True)
         if not aan:
-            eigen.parent.mkdir(parents=True, exist_ok=True)
             schrijf_veilig(eigen, "[Desktop Entry]\nHidden=true\n")
+        elif _lees_desktop(systeem).get("Hidden", "").lower() == "true":   # off for the whole computer: an own copy, on
+            regels = systeem.read_text(encoding="utf-8", errors="replace").splitlines()
+            schrijf_veilig(eigen, "\n".join(r for r in regels if _key(r) != "Hidden") + "\n")
         return True
     except OSError:
         return False
