@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import bugos_config as _c
-from bugos_base import dbus_reply, t
+from bugos_base import TAAL, dbus_reply, t
 
 # Wat de voorbeeldstand (BUGOS_INSTELLINGEN_VOORBEELD=1) voor dit onderdeel onthoudt. Hier en niet in _c._VB:
 # dat staat in het gedeelde bugos_config.py.
@@ -74,23 +74,22 @@ def _met_spaties(naam: str) -> str:
     return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", naam.replace("_", " "))
 
 
-def mooie_zone(zone: str, nl: bool = True) -> str:
-    """'Europe/Amsterdam' -> 'Amsterdam (Europa)'; in het Nederlands 'Europe/Athens' -> 'Athene (Europa)'."""
+def mooie_zone(zone: str) -> str:
+    """'Europe/Athens' -> 'Athens (Europe)', in your language: 'Athene (Europa)'."""
     if "/" not in zone:
         return zone
     deel, stad = zone.split("/", 1)
     delen = [_met_spaties(d) for d in stad.split("/")]
-    if nl:
-        delen[-1] = STAD_NL.get(delen[-1], delen[-1])
-    stad = " / ".join(delen)
-    naam = WERELDDEEL.get(deel)
-    return f"{stad} ({naam[0] if nl else naam[1]})" if naam else f"{stad} ({deel})"
+    delen[-1] = next((t(nl, en) for en, nl in STAD_NL.items() if en == delen[-1]), delen[-1])
+    return f"{' / '.join(delen)} ({t(*WERELDDEEL.get(deel, (deel, deel)))})"
 
 
 def zone_zoekwoorden(zone: str) -> str:
-    """Waarop je een tijdzone ook vindt: de Engelse en de Nederlandse naam, en de naam van tzdata zelf. Zo vindt
-    'Athene' Athens en 'Athens' Athene (B-17)."""
-    return f"{mooie_zone(zone, True)} {mooie_zone(zone, False)} {zone.replace('_', ' ')}"
+    """What a time zone is found by too, in every language: its Dutch and its English name and the one of tzdata. So 'Athene'
+    finds Athens and 'Athens' finds Athene (B-17)."""
+    deel, _, stad = zone.partition("/")
+    stad = _met_spaties(stad.rpartition("/")[2])
+    return " ".join((STAD_NL.get(stad, ""), stad, *WERELDDEEL.get(deel, ()), zone.replace("_", " ")))
 
 
 def tijdzones() -> list[str]:
@@ -998,17 +997,16 @@ def alle_toetsenborden() -> list[tuple[Indeling, str]]:
     return []
 
 
-def toetsenbord_naam(ind: Indeling, beschrijving: str = "", nl: bool = True) -> str:
-    """De naam die je ziet: uit BEKEND, anders de beschrijving van xkb (in het Nederlands vertaald), anders de code."""
+def toetsenbord_naam(ind: Indeling, beschrijving: str = "") -> str:
+    """De naam die je ziet: uit BEKEND, anders de beschrijving van xkb (vertaald in jouw taal), anders de code."""
     for layout, variant, naam_nl, naam_en in BEKEND:
         if (layout, variant) == (ind.layout, ind.variant):
-            return naam_nl if nl else naam_en
+            return t(naam_nl, naam_en)
     if beschrijving:
-        if nl:
-            for vertaling in _xkb_vertalingen():
-                vertaald = vertaling.gettext(beschrijving)
-                if vertaald != beschrijving:
-                    return vertaald
+        for vertaling in _xkb_vertalingen():
+            vertaald = vertaling.gettext(beschrijving)
+            if vertaald != beschrijving:
+                return vertaald
         return beschrijving
     return f"{ind.layout} ({ind.variant})" if ind.variant else ind.layout
 
@@ -1017,10 +1015,10 @@ _XKB_VERTALING: list = []
 
 
 def _xkb_vertalingen() -> list:
-    """De Nederlandse namen van xkb (eenmaal opzoeken: de keuzelijst vraagt er honderden)."""
+    """De namen van xkb in jouw taal (eenmaal opzoeken: de keuzelijst vraagt er honderden)."""
     if not _XKB_VERTALING:
         import gettext
-        _XKB_VERTALING.extend(gettext.translation(d, languages=["nl"], fallback=True)
+        _XKB_VERTALING.extend(gettext.translation(d, languages=[TAAL], fallback=True)
                               for d in ("xkeyboard-config-2", "xkeyboard-config"))
     return _XKB_VERTALING
 

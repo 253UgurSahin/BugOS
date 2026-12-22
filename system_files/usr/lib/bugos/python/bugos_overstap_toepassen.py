@@ -772,7 +772,6 @@ def instellingen_kort(ins: dict) -> list[str]:
     taal_nu, _straks = taal_wissel(ins)
     if taal_code(ins.get("taal")) == taal_nu:
         wat.append(t("taal {n} (blijft)", "language {n} (stays)").format(n=taal_naam(taal_nu)))
-    nl = t("nl", "en") == "nl"
     zone = iana_zone(_tekst(ins.get("tijdzone")), (land_van(_tekst(ins.get("notatie"))), land_van(_tekst(ins.get("taal")))))
     if zone:
         try:
@@ -780,16 +779,16 @@ def instellingen_kort(ins: dict) -> list[str]:
         except Exception:  # noqa: BLE001  geen timedatectl: dan alleen de nieuwe zone
             zone_nu = ""
         if zone_nu == zone:
-            wat.append(t("tijdzone {z} (blijft)", "time zone {z} (stays)").format(z=bi.mooie_zone(zone, nl=nl)))
+            wat.append(t("tijdzone {z} (blijft)", "time zone {z} (stays)").format(z=bi.mooie_zone(zone)))
         elif zone_nu:
             wat.append(t("tijdzone {nu} -> {z}", "time zone {nu} -> {z}").format(
-                nu=bi.mooie_zone(zone_nu, nl=nl), z=bi.mooie_zone(zone, nl=nl)))
+                nu=bi.mooie_zone(zone_nu), z=bi.mooie_zone(zone)))
         else:
-            wat.append(t("tijdzone {z}", "time zone {z}").format(z=bi.mooie_zone(zone, nl=nl)))
+            wat.append(t("tijdzone {z}", "time zone {z}").format(z=bi.mooie_zone(zone)))
     borden = [b for b in (xkb_voor(k) for k in _lijst(ins.get("toetsenborden"))) if b]
     if borden:
         wat.append(t("toetsenbord {b}", "keyboard {b}").format(
-            b=bi.toetsenbord_naam(borden[0], nl=t("nl", "en") == "nl")))
+            b=bi.toetsenbord_naam(borden[0])))
     if isinstance(ins.get("donker"), bool):
         wat.append(t("donker", "dark") if ins["donker"] else t("licht", "light"))
     if _dict(ins.get("muis")):
@@ -875,7 +874,7 @@ def _tijdzone(ins: dict) -> list[Uitslag]:
         return [Uitslag("instellingen", NIET, t("Tijdzone '{w}': die kent BugOS niet. Kies hem in Instellingen > Tijd en "
                                                 "taal.", "Time zone '{w}': BugOS does not know it. Choose it in Settings > "
                                                 "Time and language.").format(w=windows_id))]
-    mooi = bi.mooie_zone(zone, nl=t("nl", "en") == "nl")
+    mooi = bi.mooie_zone(zone)
     if bi.tijd().zone == zone:
         return [Uitslag("instellingen", GOED, t("Tijdzone: {z} (stond al zo).", "Time zone: {z} (already set).").format(z=mooi))]
     # Via bugos-tijd en pkexec, net als Instellingen: BugOS vraagt hier je wachtwoord (de klok is van iedereen).
@@ -901,10 +900,9 @@ def _toetsenborden(ins: dict) -> list[Uitslag]:
         elif ind not in goed:
             goed.append(ind)
     uit = []
-    nl = t("nl", "en") == "nl"
     if goed:
         goed = goed[:bi.MAX_TOETSENBORDEN]
-        namen = ", ".join(bi.toetsenbord_naam(i, nl=nl) for i in goed)
+        namen = ", ".join(bi.toetsenbord_naam(i) for i in goed)
         if bi.toetsenborden() == goed:
             uit.append(Uitslag("instellingen", GOED, t("Toetsenbord: {n} (stond al zo).", "Keyboard: {n} (already set).").format(
                 n=namen)))

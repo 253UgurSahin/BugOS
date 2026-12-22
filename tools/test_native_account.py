@@ -596,10 +596,9 @@ if _echt8.is_file():
     _alle8 = {ind for ind, _b in bi.alle_toetsenborden()}
     _mist8 = [(lay, var) for lay, var, _n, _e in bi.BEKEND if _I(lay, var) not in _alle8]
     klopt(not _mist8, f"8: elk bekend toetsenbord staat in xkb ({_mist8})")
-_n9 = (bi.toetsenbord_naam(_I("be"), "Belgian", nl=True), bi.toetsenbord_naam(_I("be"), "Belgian", nl=False),
-       bi.toetsenbord_naam(_I("xx", "yy"), "Something (odd)", nl=True), bi.toetsenbord_naam(_I("xx", "yy"), "", nl=True),
-       bi.toetsenbord_naam(_I("xx"), "", nl=False))
-klopt(_n9[0] == "Belgisch (AZERTY)" and _n9[1] == "Belgian (AZERTY)" and _n9[2] and _n9[3] == "xx (yy)" and _n9[4] == "xx",
+_n9 = (bi.toetsenbord_naam(_I("be"), "Belgian"), bi.toetsenbord_naam(_I("xx", "yy"), "Something (odd)"),
+       bi.toetsenbord_naam(_I("xx", "yy")), bi.toetsenbord_naam(_I("xx")))
+klopt(_n9 == ("Belgisch (AZERTY)", "Something (odd)", "xx (yy)", "xx"),
       f"9: de naam van een toetsenbord in gewone woorden ({_n9})")
 klopt(len({(a, b) for a, b, _n, _e in bi.BEKEND}) == len(bi.BEKEND)
       and all(bi.goede_indeling(_I(a, b)) for a, b, _n, _e in bi.BEKEND), "9: de bekende toetsenborden: uniek en geldig")

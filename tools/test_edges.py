@@ -349,6 +349,27 @@ klopt(not _links, f"texts: Start is on the taskbar, which is centred: no text se
 klopt(not _mist, "vertalingen: template.json is bij (draai anders: python3 tools/collect-translations.py)"
       + (f"; mist {len(_mist)}: {_mist[:2]}" if _mist else ""))
 
+# B642: the names of startup apps, keyboards and time zones are such texts too, and a program shows what a volunteer made of
+# them. For a keyboard that BugOS has no name for, the keyboard list of the system (xkb) has names in the same language.
+_autostart = Path(tempfile.mkdtemp(prefix="bugos-names-", dir=TMP)) / "autostart"
+_autostart.mkdir()
+(_autostart / "org.kde.kdeconnect.daemon.desktop").write_text("[Desktop Entry]\nType=Application\nExec=sh\n")
+_german_names = {"KDE Connect (link your phone)": "KDE Connect (dein Handy)", "Belgian (AZERTY)": "Belgisch (AZERTY)",
+                 "Athens": "Athen", "Europe": "Europa"}
+_shown = subprocess.run([sys.executable, "-c", """
+import gettext, json, types
+import bugos_base
+bugos_base.TAAL, bugos_base._CATALOGUS = "de", json.loads(NAMES)
+gettext.translation = lambda domain, languages, fallback: types.SimpleNamespace(gettext=lambda text: f"{text} {languages[0]}")
+import bugos_config as bi, bugos_desktop
+print(json.dumps([bugos_desktop.opstart_lijst()[0].naam, bi.toetsenbord_naam(bi.Indeling("be")),
+                  bi.toetsenbord_naam(bi.Indeling("xx"), "Odd"), bi.mooie_zone("Europe/Athens")]))
+""".replace("NAMES", repr(json.dumps(_german_names)))], capture_output=True, text=True, timeout=60, check=False, env={
+    **os.environ, "PYTHONPATH": str(PYTHON), "XDG_CONFIG_DIRS": str(_autostart.parent)})
+klopt(_german_names.keys() <= _nu and _shown.stdout.strip() == json.dumps(
+    ["KDE Connect (dein Handy)", "Belgisch (AZERTY)", "Odd de", "Athen (Europa)"]),
+      "translations: startup apps, keyboards and time zones have their names in every language (not in the list: "
+      f"{sorted(_german_names.keys() - _nu)}; shown: {_shown.stdout or _shown.stderr[-300:]})")
 # B409: what a volunteer translated is never thrown away, a bash text is in the list as the script asks for it, and the ones
 # with a variable in them are counted: those are different every time. The tool works on its own small copy of BugOS here.
 _small = TMP / "translations-tool"

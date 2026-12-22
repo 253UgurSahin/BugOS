@@ -69,4 +69,5 @@ names in the `.desktop` files, do not read these dictionaries yet: they only kno
 does not collect their texts either.
 
 A few texts in the apps are chosen by language without `t()`, so they only exist in Dutch and English too: the lists
-of the Store, the names of keyboard layouts, time zones and startup apps, and the activity log of Quarantine.
+of the Store and the activity log of Quarantine. Of the cities in the list of time zones, `template.json` has the ones
+with a Dutch name of their own (Athens, Moscow); the others keep their English name.

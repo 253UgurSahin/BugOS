@@ -14,7 +14,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from bugos_base import fit_name
+from bugos_base import fit_name, t
 
 
 # ================================================================ apps ===
@@ -173,13 +173,6 @@ def forget_startup(starter: str) -> None:
         pass   # no rights: program_there keeps it out of the list
 
 
-def _taal_nl() -> bool:
-    """Is de taal van de gebruiker Nederlands? (Zelfde volgorde als vertaald(): LANGUAGE, LC_ALL, LANG.)"""
-    taal = os.environ.get("LANGUAGE", "").split(":")[0] or os.environ.get("LC_ALL") or \
-        os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
-    return taal.lower().startswith("nl")
-
-
 def opstart_lijst() -> list[Opstart]:
     """Programma's die vanzelf starten als je inlogt (zoals 'Opstarten' in Taakbeheer van Windows).
     Zonder de technische onderdelen van het systeem (TECHNISCH_OPSTART), met gewone namen (MOOIE_OPSTART)."""
@@ -214,7 +207,7 @@ def opstart_lijst() -> list[Opstart]:
             verborgen = True
         naam = vertaald(s, "Name") or vertaald(bron, "Name") or stam
         if stam in MOOIE_OPSTART and (bestand in systeem or naam == stam):
-            naam = MOOIE_OPSTART[stam][0 if _taal_nl() else 1]   # een gewone naam (C-16)
+            naam = t(*MOOIE_OPSTART[stam])   # een gewone naam (C-16)
         lijst.append(Opstart(bestand, naam,
                              s.get("Icon", "") or bron.get("Icon", ""), not verborgen, bestand in systeem))
     return sorted(lijst, key=lambda x: x.naam.lower())

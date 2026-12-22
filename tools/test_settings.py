@@ -692,10 +692,15 @@ klopt(zichtbaar == ["Tokyo (Azië)"], "kiezen: zoeken in de lijst met tijdzones"
 d.accept()
 klopt(d.gekozen == "Asia/Tokyo", "kiezen: Enter kiest wat je gevonden hebt")
 # B-17: Nederlandse stadsnamen, spaties in aan elkaar geschreven namen, oude bijnamen weg, en zoeken op beide namen.
-klopt(bi.mooie_zone("Europe/Athens") == "Athene (Europa)" and bi.mooie_zone("Europe/Athens", False) == "Athens (Europe)"
-      and bi.mooie_zone("Europe/Brussels") == "Brussel (Europa)" and bi.mooie_zone("Pacific/Easter", False) ==
-      "Easter (Pacific)" and bi.mooie_zone("Chile/EasterIsland", False) == "Easter Island (Chile)",
-      "B-17: tijdzones met Nederlandse stadsnamen (Athene, Brussel) en spaties ('Easter Island')")
+import bugos_base  # noqa: E402
+
+_dutch17 = [bi.mooie_zone(z) for z in ("Europe/Athens", "Europe/Brussels")]
+bugos_base.TAAL = "en"
+_english17 = [bi.mooie_zone(z) for z in ("Europe/Athens", "Pacific/Easter", "Chile/EasterIsland")]
+bugos_base.TAAL = "nl"
+klopt(_dutch17 == ["Athene (Europa)", "Brussel (Europa)"]
+      and _english17 == ["Athens (Europe)", "Easter (Pacific)", "Easter Island (Chile)"],
+      f"B-17: tijdzones met Nederlandse stadsnamen (Athene, Brussel) en spaties ('Easter Island') ({_dutch17} {_english17})")
 import bugos_config_account as _acc17  # noqa: E402
 
 _echt17 = _acc17._c.draai

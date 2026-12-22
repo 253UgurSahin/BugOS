@@ -247,9 +247,8 @@ class TijdPagina(Blad):
         if lijst is None:
             self.g3.voeg(Rij("toetsenbord", t("Even kijken…", "Checking…")))
             return
-        nl = TAAL == "nl"
         self.toetsenbord_lijst = list(lijst)
-        self.toetsenbord_namen = {ind: bi.toetsenbord_naam(ind, beschrijvingen.get(ind, ""), nl) for ind in lijst}
+        self.toetsenbord_namen = {ind: bi.toetsenbord_naam(ind, beschrijvingen.get(ind, "")) for ind in lijst}
         for i, ind in enumerate(lijst):
             # (Wat VS-Internationaal doet, staat al in de naam: "accenten met ' en \"".)
             uitleg = t("Wordt eerst gebruikt", "Used first") if i == 0 and len(lijst) > 1 else ""
@@ -272,7 +271,7 @@ class TijdPagina(Blad):
         if beheerder and lijst and systeem != lijst[0]:
             knop = Knop(t("Ook daar gebruiken", "Use it there too"), "gewoon")
             knop.clicked.connect(lambda _c=False, ind=lijst[0]: self.zet_inlogscherm(ind))
-            naam = self.toetsenbord_namen.get(systeem) or bi.toetsenbord_naam(systeem, beschrijvingen.get(systeem, ""), nl)
+            naam = self.toetsenbord_namen.get(systeem) or bi.toetsenbord_naam(systeem, beschrijvingen.get(systeem, ""))
             self.inlog_rij = Rij("slot", t("Inlogscherm", "Sign-in screen"),
                                  t("Gebruikt nu {naam}", "Uses {naam} now").format(naam=naam), knop)
             self.g3.voeg(self.inlog_rij)
@@ -303,14 +302,13 @@ class TijdPagina(Blad):
         op_achtergrond(self, lambda: bi.zet_toetsenborden(nieuw), klaar)
 
     def toetsenbord_toevoegen(self) -> None:
-        # Honderden toetsenborden met hun Nederlandse naam: eerst op de achtergrond, dan pas de keuzelijst.
-        nl = TAAL == "nl"
+        # Honderden toetsenborden met hun naam in jouw taal: eerst op de achtergrond, dan pas de keuzelijst.
         gekozen = set(self.toetsenbord_lijst)
 
         def werk():
-            bekend = [(bi.Indeling(lay, var), naam_nl if nl else naam_en) for lay, var, naam_nl, naam_en in bi.BEKEND]
+            bekend = [(bi.Indeling(lay, var), t(naam_nl, naam_en)) for lay, var, naam_nl, naam_en in bi.BEKEND]
             al = {ind for ind, _n in bekend}
-            rest = sorted(((ind, bi.toetsenbord_naam(ind, b, nl)) for ind, b in bi.alle_toetsenborden()
+            rest = sorted(((ind, bi.toetsenbord_naam(ind, b)) for ind, b in bi.alle_toetsenborden()
                            if ind not in al), key=lambda x: x[1].casefold())
             return [(ind, naam) for ind, naam in bekend + rest if ind not in gekozen]
 
@@ -351,7 +349,7 @@ class TijdPagina(Blad):
             uitleg = t("Wacht op internet om de klok gelijk te zetten", "Waiting for the internet to set the clock")
         self.klok_rij.zet_uitleg(uitleg)
         self.zelf_rij.setVisible(not tijd.auto)
-        self.zone_rij.zet_uitleg(bi.mooie_zone(tijd.zone, TAAL == "nl"))
+        self.zone_rij.zet_uitleg(bi.mooie_zone(tijd.zone))
         self.taal_rij.zet_uitleg(next((n for c, _l, n in bi.TALEN if c == code), code))
         self.show_language_notice(bi.language_pending(code, TAAL))
 
@@ -417,11 +415,10 @@ class TijdPagina(Blad):
         if not isinstance(uitkomst, tuple):
             self.melding.toon(t("De tijdzones konden niet geladen worden.", "Could not load the time zones."), "fout")
             return
-        nl = TAAL == "nl"
         huidig, zones = uitkomst
         # Op de naam in jouw taal, en ook op de Engelse naam (Athene en Athens) (B-17).
         d = KiesDialoog(self, t("Kies een tijdzone", "Choose a time zone"),
-                        [(z, bi.mooie_zone(z, nl)) for z in zones], huidig,
+                        [(z, bi.mooie_zone(z)) for z in zones], huidig,
                         t("Zoek een stad, bijvoorbeeld Amsterdam", "Search a city, for example London"),
                         zoekwoorden=bi.zone_zoekwoorden)
         if not run_dialog(d) or d.gekozen == huidig:
@@ -434,7 +431,7 @@ class TijdPagina(Blad):
             if ok:
                 time.tzset()   # anders blijft dit programma de oude tijdzone gebruiken (en de klok bovenaan de oude tijd)
             self.melding.toon(t("De klok staat nu op {zone}.", "The clock is now set to {zone}.").format(
-                zone=bi.mooie_zone(zone, nl)) if ok else
+                zone=bi.mooie_zone(zone)) if ok else
                               t("Dat lukte niet.", "That did not work."), "goed" if ok else "fout")
             self.ververs()
 
