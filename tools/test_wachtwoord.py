@@ -10,6 +10,7 @@ Wat we nagaan:
   - wat er in het venster staat: de reden in gewone woorden (elke org.bugos.*-actie), welke app het vraagt, bij
     pkexec precies welk programma, wie toestemming geeft (jij eerst, beheerders kiezen), Details;
   - het verloop: goed wachtwoord + Enter -> één keer 'ok'; fout -> melding, leeg veld en een nieuw gesprek;
+    a finger or the password, whichever comes first (B138: PAM waits 30 seconds for the finger before it asks);
     Annuleren, Esc en het kruisje -> één keer 'geannuleerd'; polkitd trekt in -> venster dicht; wachtrij en grens;
     alleen polkitd mag bellen; PAM die steeds stopt -> 'kan niet' in plaats van een eindeloze lus;
   - het wachtwoord staat nergens: niet in labels, titels, tips, namen voor de schermlezer of de uitvoer;
@@ -230,6 +231,57 @@ class NepSessie:
     def cancel(self):
         self.geannuleerd = True
         self.zend("completed", False)
+
+
+class FakeReader:
+    """The fingerprint reader as the request sees it. works=False: someone else keeps it. slow=True: the test itself
+    calls finish()."""
+
+    def __init__(self, works=True, slow=False):
+        self.works, self.slow, self.held, self.calls, self.finish = works, slow, False, [], None
+
+    def claim(self, done):
+        self.calls.append("claim")
+
+        def finish():
+            self.held = self.works
+            done()
+        self.finish = finish
+        if not self.slow:
+            finish()
+
+    def release(self):
+        self.calls.append("release")
+        self.held = False
+
+
+class FingerSession(NepSessie):
+    """The conversation for someone with a finger set up: pam_fprintd comes before pam_unix, asks for the finger and
+    waits 30 seconds (an answer that comes meanwhile helps nobody until then); it goes straight on to the password when
+    the reader is in use (pam_fprintd.c, 1.94.5)."""
+    reader = FakeReader()
+    at_finger = silent = False
+
+    def initiate(self):
+        self.gestart = True
+        if self.silent:
+            return
+        self.at_finger = not FingerSession.reader.held
+        if self.at_finger:
+            self.zend("show-info", "Place your finger on the reader")
+        else:
+            self.zend("request", "Password: ", False)
+
+    def response(self, w):
+        if self.at_finger:
+            self.antwoorden += 1
+        else:
+            super().response(w)
+
+    def timed_out(self, question="Password: ", echo=False):
+        self.at_finger = False
+        self.zend("show-info", "Verification timed out")
+        self.zend("request", question, echo)
 
 
 class NepUI:
@@ -554,6 +606,85 @@ klopt(antwoorden == [] and ui.log.count(("vraag", "Password: ", False)) == 2,
 af.polkit_annuleert()
 klopt(antwoorden == ["geannuleerd"] and NepSessie.alle[-1].geannuleerd, "afhandeling: polkitd trekt in -> 'geannuleerd'")
 
+# B138: a finger or the password, whichever comes first. PAM waits 30 seconds for the finger before it asks for the
+# password; a password that is typed meanwhile stops that wait (the reader is held for a moment, so PAM skips it).
+
+
+def finger_request(**reader):
+    """(request, window, answers, reader) with a PAM that waits for a finger first."""
+    answers, window, FingerSession.reader = [], NepUI(), FakeReader(**reader)
+    NepSessie.alle.clear()
+    try:
+        a = bw.Afhandeling(bw.Verzoek("x", "", "", {}, "cookie-f", [1000, 1001]), FingerSession, answers.append, window,
+                           1000, FingerSession.reader)
+    except TypeError:       # the version before B138 knows no reader
+        a = bw.Afhandeling(bw.Verzoek("x", "", "", {}, "cookie-f", [1000, 1001]), FingerSession, answers.append, window,
+                           1000)
+    a.begin()
+    return a, window, answers, FingerSession.reader
+
+
+def kept(a) -> bool:
+    """Is a typed password still somewhere in the request?"""
+    return any(isinstance(x, str) and x in (GOED, FOUT_WW) for x in vars(a).values())
+
+
+af, ui, antwoorden, reader = finger_request()
+af.geef_wachtwoord(GOED)
+klopt(antwoorden == ["ok"] and NepSessie.alle[0].geannuleerd and NepSessie.alle[0].antwoorden == 0
+      and [x.antwoorden for x in NepSessie.alle[1:]] == [1] and reader.calls == ["claim", "release"] and not kept(af),
+      f"finger or password: a password typed while PAM waits for a finger is checked at once "
+      f"({antwoorden}, {reader.calls}, {len(NepSessie.alle)} conversations)")
+af, ui, antwoorden, reader = finger_request()
+af.geef_wachtwoord(FOUT_WW)
+klopt(("fout_wachtwoord", "") in ui.log and antwoorden == [] and len(NepSessie.alle) == 3 and not reader.held
+      and ui.log[-1] == ("info", "Place your finger on the reader") and not kept(af),
+      f"finger or password: after a wrong password both can be used again ({ui.log[-2:]})")
+if len(NepSessie.alle) == 3:
+    NepSessie.alle[-1].zend("completed", True)
+klopt(antwoorden == ["ok"], "finger or password: ... and then the finger is enough")
+FingerSession.silent = True       # typed very fast: before PAM said anything
+af, ui, antwoorden, reader = finger_request()
+af.geef_wachtwoord(GOED)
+klopt(antwoorden == [] and reader.calls == [] and kept(af), "finger or password: typed before PAM said anything: it waits")
+FingerSession.silent = False
+NepSessie.alle[0].initiate()
+klopt(antwoorden == ["ok"] and reader.calls == ["claim", "release"] and not kept(af),
+      f"finger or password: ... until PAM asks for a finger, and then it goes in ({reader.calls})")
+af, ui, antwoorden, reader = finger_request(slow=True)
+af.geef_wachtwoord(GOED)
+klopt(kept(af) and len(NepSessie.alle) == 1, "finger or password: the password waits while the reader is not there yet")
+af.annuleer()
+if reader.finish:
+    reader.finish()
+klopt(antwoorden == ["geannuleerd"] and len(NepSessie.alle) == 1 and reader.calls == ["claim", "release"] and not kept(af),
+      f"finger or password: Cancel meanwhile: no new conversation, the reader goes back, the password is gone "
+      f"({reader.calls})")
+af, ui, antwoorden, reader = finger_request(slow=True)
+af.geef_wachtwoord(GOED)
+af.kies_account(1001)
+if reader.finish:
+    reader.finish()
+klopt([x.uid for x in NepSessie.alle] == [1000, 1001] and sum(x.antwoorden for x in NepSessie.alle) == 0 and not kept(af),
+      "finger or password: another administrator chosen meanwhile: nobody gets the password that was typed")
+af, ui, antwoorden, reader = finger_request(works=False)
+af.geef_wachtwoord(GOED)
+klopt(len(NepSessie.alle) == 2 and antwoorden == [] and ui.log[-1] == ("info", "Place your finger on the reader"),
+      "finger or password: a reader that cannot be held: one new conversation, not an endless loop")
+NepSessie.alle[-1].timed_out()
+klopt(antwoorden == ["ok"] and not kept(af), "finger or password: ... and the password goes in as soon as PAM asks")
+af, ui, antwoorden, reader = finger_request(works=False)
+af.geef_wachtwoord(GOED)
+NepSessie.alle[-1].timed_out("Verification code: ", True)
+klopt(NepSessie.alle[-1].antwoorden == 0 and ui.log[-1] == ("vraag", "Verification code: ", True) and not kept(af),
+      "finger or password: PAM asks for something else than a password: that never gets the password")
+af, ui, antwoorden, reader = finger_request()
+NepSessie.alle[0].timed_out()
+af.geef_wachtwoord(GOED)
+klopt(antwoorden == ["ok"] and "claim" not in reader.calls and len(NepSessie.alle) == 1,
+      "finger or password: after PAM's own 30 seconds the same conversation takes the password")
+
+
 # De wachtrij: één tegelijk, MAX_WACHTEND erachter, de rest meteen 'nee'.
 gestart = []
 rij = bw.Wachtrij(gestart.append)
@@ -577,8 +708,11 @@ af = bw.Afhandeling(bw.Verzoek("org.bugos.tijd", "", "", {}, "cookie-v", [1000])
 venster.toestaan.connect(af.geef_wachtwoord)
 venster.annuleren.connect(af.annuleer)
 venster.account_gekozen.connect(af.kies_account)
-klopt(not venster.veld.isEnabled() and not venster.ja.isEnabled(), "venster: het veld gaat pas aan als PAM erom vraagt")
+klopt(venster.veld.isEnabled() and not venster.ja.isEnabled(),
+      "window: the password can be typed from the start (B138: PAM may wait for a finger first)")
 venster.toon()
+verwerk()
+klopt(venster.veld.hasFocus(), "window: the field has the focus as soon as the window is there")
 af.begin()
 verwerk()
 klopt(venster.isVisible() and venster.veld.isEnabled() and venster.veld.hasFocus()
@@ -612,15 +746,15 @@ klopt(not any(GOED in x or FOUT_WW in x for x in gezien + gezien_tijdens + alle_
 klopt(venster.veld.text() == "", "venster: het veld is na Toestaan meteen leeg")
 
 
-def nieuw_venster(accounts=None, gekozen=1000, opdracht="", systeem_zin="", details=None):
+def nieuw_venster(accounts=None, gekozen=1000, opdracht="", systeem_zin="", details=None, sessie=NepSessie):
     """Een venster met een Afhandeling en NepSessie, zoals de agent ze maakt. Geeft (venster, afhandeling, antwoorden)."""
     accounts = accounts or bw.accounts([1000], ik=1000, gebruiker=nep_gebruiker)
     antw: list = []
     # Details zoals de agent ze altijd geeft (minstens de actie): dan staat de knop Details er ook.
     v_ = bewaar(bv.WachtwoordVenster("Kop", "Uitleg", accounts, gekozen, systeem_zin, opdracht,
                                      details or [("Actie", "org.bugos.proef")]))
-    a_ = bw.Afhandeling(bw.Verzoek("x", "", "", {}, "cookie", [a.uid for a in accounts]), NepSessie, antw.append, v_,
-                        gekozen)
+    a_ = bw.Afhandeling(bw.Verzoek("x", "", "", {}, "cookie", [a.uid for a in accounts]), sessie, antw.append, v_,
+                        gekozen, *([sessie.reader] if sessie is FingerSession and hasattr(ag, "Reader") else []))
     v_.toestaan.connect(a_.geef_wachtwoord)
     v_.annuleren.connect(a_.annuleer)
     v_.account_gekozen.connect(a_.kies_account)
@@ -640,6 +774,29 @@ for naam, doe in (("Annuleren", lambda w: w.nee.click()), ("Esc", lambda w: QTes
     verwerk()
     klopt(antw == ["geannuleerd"] and NepSessie.alle[0].geannuleerd and not w.isVisible(),
           f"venster: {naam} -> het PAM-gesprek stopt en precies één keer 'geannuleerd'")
+
+# B138 in the window: PAM waits for a finger, and you are typing. Its question later changes nothing under your hands.
+FingerSession.reader = FakeReader()
+w, a, antw = nieuw_venster(sessie=FingerSession)
+klopt(w.veld.isEnabled() and "Place your finger" in w.regel.text(),
+      f"window: PAM waits for a finger: its line is there, and the password can be typed ({w.regel.text()!r})")
+QTest.keyClicks(w.veld, GOED[:5])
+w.details_knop.setFocus()
+NepSessie.alle[-1].timed_out()
+verwerk()
+klopt(w.veld.text() == GOED[:5] and w.details_knop.hasFocus(),
+      "window: PAM asks at last: what you typed stays, and the focus stays where you put it")
+NepSessie.alle[-1].zend("request", "Verification code: ", True)
+klopt(w.veld.text() == "" and w.veld.echoMode() == QLineEdit.EchoMode.Normal,
+      "window: another question, one that shows what you type: the password that was typed goes first")
+w.nee.click()
+verwerk()
+FingerSession.reader = FakeReader()
+w, a, antw = nieuw_venster(sessie=FingerSession)
+QTest.keyClicks(w.veld, GOED)
+QTest.keyClick(w.veld, Qt.Key.Key_Return)
+verwerk()
+klopt(antw == ["ok"] and not w.isVisible(), f"window: password + Enter while PAM waits for a finger: allowed at once ({antw})")
 
 # Geen beheerder: kies er een. Wisselen stopt het oude gesprek en begint er een voor die gebruiker.
 NepSessie.alle.clear()
@@ -922,6 +1079,59 @@ if GI and shutil.which("dbus-daemon"):
         dbus_agent.lopend.venster.nee.click()
         klopt(wacht_tot(lambda: uit3) and uit3 == [bw.GEANNULEERD],
               f"D-Bus: Annuleren -> {uit3} (pkexec stopt dan met 126, 'je klikte Annuleren')")
+        # B138: the reader for real: fprintd's calls on the bus. The helper that just stopped can have it for a moment
+        # longer (AlreadyInUse): try again. Everything that was claimed goes back, also when the answer comes too late.
+        fprintd_calls: list = []
+        busy, waiting = [2], []
+
+        def fprintd(_bus, _sender, path, _interface, method, params, call):
+            fprintd_calls.append((path.rsplit("/", 1)[1], method) + tuple(params.unpack()))
+            if method == "GetDevices":
+                call.return_value(GLib.Variant("(ao)", (["/net/reactivated/Fprint/Device/0",
+                                                         "/net/reactivated/Fprint/Device/1"],)))
+            elif method == "Claim" and path.endswith("/1"):
+                call.return_dbus_error("net.reactivated.Fprint.Error.Internal", "broken")
+            elif method == "Claim" and busy[0]:
+                busy[0] -= 1        # (None: see below)
+                call.return_dbus_error("net.reactivated.Fprint.Error.AlreadyInUse", "in use")
+            elif method == "Claim" and busy[0] is None:
+                waiting.append(call)           # the reader takes a moment to open
+            else:
+                call.return_value(None)
+
+        fprint_bus = verbind()
+        fprint_bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
+                             GLib.Variant("(su)", ("net.reactivated.Fprint", 4)), None, Gio.DBusCallFlags.NONE, 2000, None)
+        interfaces = Gio.DBusNodeInfo.new_for_xml(
+            "<node><interface name='net.reactivated.Fprint.Manager'><method name='GetDevices'>"
+            "<arg type='ao' direction='out'/></method></interface><interface name='net.reactivated.Fprint.Device'>"
+            "<method name='Claim'><arg type='s' direction='in'/></method><method name='Release'/></interface></node>"
+        ).interfaces
+        put = getattr(fprint_bus, "register_object_with_closures2", None) or fprint_bus.register_object
+        put("/net/reactivated/Fprint/Manager", interfaces[0], fprintd, None, None)
+        for number in "01":
+            put(f"/net/reactivated/Fprint/Device/{number}", interfaces[1], fprintd, None, None)
+        settled: list = []
+        reader = ag.Reader(Gio, GLib, agent_bus)
+        reader.claim(lambda: settled.append(True))
+        klopt(wacht_tot(lambda: settled) and fprintd_calls[:4] == [("Manager", "GetDevices"), ("0", "Claim", "")] +
+              [("0", "Claim", "")] * 2 and ("1", "Claim", "") in fprintd_calls,
+              f"D-Bus: the reader is claimed as this user, again while the old helper still has it ({fprintd_calls})")
+        fprintd_calls.clear()
+        reader.release()
+        klopt(wacht_tot(lambda: ("0", "Release") in fprintd_calls), f"D-Bus: and it is given back ({fprintd_calls})")
+        fprintd_calls.clear()
+        settled.clear()
+        busy[0] = None
+        reader.claim(lambda: settled.append(True))
+        wacht_tot(lambda: waiting)
+        reader.release()       # Cancel, while the reader is still opening
+        for call in waiting:
+            call.return_value(None)
+        klopt(wacht_tot(lambda: ("0", "Release") in fprintd_calls) and not settled and ("1", "Claim", "") not in fprintd_calls,
+              f"D-Bus: a reader that is claimed after Cancel goes back at once ({fprintd_calls})")
+        klopt(isinstance(dbus_agent.reader, ag.Reader), "agent: every request can use the reader")
+        fprint_bus.close_sync(None)
         dbus_agent.afmelden()
         uit4: list = []
         bel(polkitd, "BeginAuthentication", begin("d-4"), uit4)

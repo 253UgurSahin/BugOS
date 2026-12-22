@@ -11,6 +11,8 @@ Geheimen:
   Het wachtwoord komt hier alleen langs als argument van Afhandeling.geef_wachtwoord() en gaat meteen door naar de
   helper van polkit (die draait als root en praat met PAM). Het wordt nergens bewaard, getoond of gelogd. De cookie
   van polkitd ook niet: alleen doorgeven aan het PAM-gesprek, nooit tonen of loggen.
+  One exception: a password that is typed while PAM still waits for a finger is kept in Afhandeling.typed until PAM
+  asks for it (usually well under a second), and dropped when the request ends or another account is chosen.
 
 Alles wat van buiten komt (de melding van polkitd, tekst van PAM, namen uit .desktop-bestanden) is gewone tekst:
 het venster zet het in labels met PlainText, zodat '<b>' nooit opmaak wordt.
@@ -476,13 +478,16 @@ class Afhandeling:
         Nagegaan (polkit 127): 'request' komt ±50 ms na initiate() met ('Password: ', False); cancel() geeft meteen,
         nog tijdens de aanroep, 'completed' met False.
     antwoord(soort): 'ok' of 'geannuleerd', precies één keer (deze klasse bewaakt dat).
-    ui: het venster (of een nep) met toon_vraag, toon_info, toon_fout, fout_wachtwoord, bezig, kan_niet en sluit."""
+    ui: het venster (of een nep) met toon_vraag, toon_info, toon_fout, fout_wachtwoord, bezig, kan_niet en sluit.
+    reader: the fingerprint reader (bugos_wachtwoord_agent.Reader), or None. A finger or the password, whichever comes
+        first: PAM asks for the finger first and waits 30 seconds for it (pam_fprintd comes before pam_unix), so a
+        password that comes meanwhile cuts that short (_skip_finger)."""
 
     # Zo vaak op rij een PAM-gesprek dat stopt zonder dat je iets typte (de helper start niet, PAM is kapot): dan
     # niet eindeloos opnieuw beginnen (dat zou een draaiende lus zijn), maar zeggen dat het nu niet lukt.
     MAX_MISLUKT = 3
 
-    def __init__(self, verzoek: Verzoek, sessie_maker, antwoord: Callable[[str], None], ui, uid: int):
+    def __init__(self, verzoek: Verzoek, sessie_maker, antwoord: Callable[[str], None], ui, uid: int, reader=None):
         self.verzoek = verzoek
         self.sessie_maker = sessie_maker
         self.antwoord = antwoord
@@ -493,6 +498,12 @@ class Afhandeling:
         self.gegeven = False      # gaf de gebruiker in dít gesprek al een antwoord (het wachtwoord)?
         self.pam_fout = ""        # wat PAM in dit gesprek als fout meldde (bijv. 'account verlopen')
         self.mislukt = 0          # gesprekken op rij die stopten zonder dat je iets typte
+        self.reader = reader
+        self.holding = False      # we hold the reader (or are asking for it)
+        self.asked = False        # PAM asked its question in this conversation, and has no answer yet
+        self.at_finger = False    # PAM said something before its question: it waits for a finger
+        self.typed: str | None = None   # a password that came before PAM's question
+        self.skipped = False      # the wait for a finger was already cut short for that password
 
     def begin(self) -> None:
         self._nieuwe_sessie()
@@ -500,12 +511,13 @@ class Afhandeling:
     def _nieuwe_sessie(self) -> None:
         """Een nieuw PAM-gesprek met dezelfde cookie en gebruiker. polkitd laat de cookie geldig tot wij antwoorden,
         dus opnieuw proberen na een fout wachtwoord kan zo vaak je wilt (zoals bij KDE en GNOME)."""
-        self.gegeven = False
+        self.gegeven = self.asked = self.at_finger = False
         self.pam_fout = ""
         try:
             s = self.sessie_maker(self.uid, self.verzoek.cookie)
         except Exception:  # noqa: BLE001  (een kapotte polkit-bibliotheek: zeggen dat het niet lukt, niet vastlopen)
             self.sessie = None
+            self._drop_typed()
             self.ui.kan_niet()
             return
         s.connect("request", self._vraag)
@@ -522,11 +534,19 @@ class Afhandeling:
 
     def _vraag(self, sessie, tekst: str, echo: bool) -> None:
         if sessie is self.sessie and not self.klaar:
-            self.ui.toon_vraag(str(tekst), bool(echo))
+            typed = self.typed
+            self._drop_typed()         # PAM is past the finger: the reader is free again
+            self.asked = True
+            if typed is not None and not echo and is_wachtwoordvraag(str(tekst)):
+                self._answer(typed)    # (another question, a code, never gets the password)
+            else:
+                self.ui.toon_vraag(str(tekst), bool(echo))
 
     def _info(self, sessie, tekst: str) -> None:
         if sessie is self.sessie and not self.klaar:
-            self.ui.toon_info(str(tekst))
+            self.at_finger = True
+            if self.typed is None or not self._skip_finger():
+                self.ui.toon_info(str(tekst))
 
     def _fout(self, sessie, tekst: str) -> None:
         if sessie is self.sessie and not self.klaar:
@@ -537,6 +557,7 @@ class Afhandeling:
         if sessie is not self.sessie or self.klaar:
             return               # het einde van een gesprek dat we zelf stopten
         if gelukt:
+            self._drop_typed()
             # De helper meldde het al zelf aan polkitd (AuthenticationAgentResponse2); wij ronden BeginAuthentication
             # alleen nog af. Zonder dat gelukte gesprek zou een leeg antwoord 'niet toegestaan' (127) geven.
             self.sessie = None
@@ -553,6 +574,7 @@ class Afhandeling:
         self.mislukt += 1
         if self.mislukt >= self.MAX_MISLUKT:
             self.sessie = None
+            self._drop_typed()
             self.ui.kan_niet()
             return
         self._nieuwe_sessie()
@@ -560,12 +582,44 @@ class Afhandeling:
     # --------------------------------------------------- van het venster ---
 
     def geef_wachtwoord(self, wachtwoord: str) -> None:
-        """Van het venster: rechtstreeks door naar de helper van polkit. Hier niet bewaard (geen self.<iets>)."""
+        """Van het venster: rechtstreeks door naar de helper van polkit. While PAM still waits for a finger it cannot
+        take a password: then that wait stops first, and the password goes in as soon as PAM asks (_vraag)."""
         if self.klaar or self.sessie is None:
             return
-        self.gegeven = True
         self.ui.bezig(True)
+        if self.asked:
+            self._answer(wachtwoord)
+            return
+        self.typed, self.skipped = wachtwoord, False
+        if self.at_finger:       # otherwise PAM only just started: its question, or the finger, comes in a moment
+            self._skip_finger()
+
+    def _answer(self, wachtwoord: str) -> None:
+        self.gegeven, self.asked = True, False
         self.sessie.response(wachtwoord)
+
+    def _skip_finger(self) -> bool:
+        """The password is there, but PAM waits for a finger: stop this conversation and start one that does not wait.
+        pam_fprintd gives up at once when the reader is in use, so we hold the reader until PAM asks for the password.
+        False: not possible, or already tried for this password (then PAM's own 30 seconds have to pass)."""
+        if self.reader is None or self.skipped:
+            return False
+        self.skipped = self.holding = True
+        self._stop_sessie()
+        self.reader.claim(self._reader_settled)
+        return True
+
+    def _reader_settled(self) -> None:
+        """We hold the reader, or could not get it: go on either way. Nothing to do when the request ended meanwhile."""
+        if not self.klaar and self.typed is not None:
+            self._nieuwe_sessie()
+
+    def _drop_typed(self) -> None:
+        """Forget the password and give the reader back."""
+        self.typed = None
+        if self.holding:
+            self.holding = False
+            self.reader.release()
 
     def kies_account(self, uid: int) -> None:
         """Een ander account gekozen (meer beheerders): het oude gesprek stoppen, een nieuw beginnen voor die
@@ -574,12 +628,14 @@ class Afhandeling:
             return
         self.uid = uid
         self.mislukt = 0
+        self._drop_typed()
         self._stop_sessie()
         self._nieuwe_sessie()
 
     def annuleer(self) -> None:
         """Annuleren, Esc, het kruisje, of polkitd trok het verzoek in (CancelAuthentication): het gesprek stoppen
         en polkitd 'geannuleerd' antwoorden (pkexec: 126)."""
+        self._drop_typed()
         self._stop_sessie()
         self._afronden("geannuleerd")
 

@@ -166,7 +166,9 @@ fi
 # Fingerprint sign-in (Settings > Login and password > Sign-in options, bugos_fingerprint; tools/test_fingerprint.py
 # and tools/test_image.sh check it). Set here, in the image, never at runtime. Where a finger is accepted:
 #   * sudo and password prompts (polkit: the BugOS password window shows fprintd's 'place your finger'): Fedora's own
-#     way, authselect's with-fingerprint feature, which puts pam_fprintd in system-auth (both include system-auth);
+#     way, authselect's with-fingerprint feature, which puts pam_fprintd in system-auth (both include system-auth).
+#     PAM waits 30 seconds for the finger before it asks for the password; the BugOS window takes the password at any
+#     time and ends that wait (bugos_wachtwoord.Afhandeling);
 #   * the lock screen: kscreenlocker runs the 'kde-fingerprint' PAM service next to the 'kde' password service. The
 #     image's own file is kept; without one, BugOS's (/usr/share/bugos/pam/kde-fingerprint). Should the 'kde' service
 #     include system-auth (which now has pam_fprintd), it gets password-auth instead, so the password field never

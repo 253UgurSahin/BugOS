@@ -82,11 +82,83 @@ def vang_signaal(glib, signum: int, handler) -> None:
         glib.unix_signal_add(glib.PRIORITY_DEFAULT, signum, handler)
 
 
-def later(functie) -> None:
+def later(functie, ms: int = 0) -> None:
     """Straks, in de lus (niet nu, midden in een signaal van het vorige venster). Qt's timer: die draait in dezelfde
     GLib-lus, en werkt ook in de tests zonder GLib."""
     from PySide6.QtCore import QTimer
-    QTimer.singleShot(0, functie)
+    QTimer.singleShot(ms, functie)
+
+
+class Reader:
+    """The fingerprint readers (fprintd on the system bus), held for a moment, so that PAM does not wait for a finger when
+    the password is already typed: pam_fprintd goes on at once when a reader is in use (a Claim that fails is
+    PAM_AUTHINFO_UNAVAIL; pam_fprintd.c of fprintd 1.94.5).
+
+    fprintd lets whoever sits at the computer claim a reader, without a password (net.reactivated.fprint.device.verify:
+    allow_active yes), and takes it back by itself when this process ends. No call here waits: the window goes on."""
+
+    NAME = "net.reactivated.Fprint"
+    MANAGER = "/net/reactivated/Fprint/Manager"
+    TRIES, PAUSE_MS = 20, 100       # the helper that was just stopped can have the reader for a moment longer
+    TIMEOUT_MS = 5000               # opening a reader can take a second
+
+    def __init__(self, Gio, GLib, bus):  # noqa: N803
+        self.Gio, self.GLib, self.bus = Gio, GLib, bus
+        self.held: list[str] = []
+        self.round = 0              # goes up with every claim() and release(): older answers do not count any more
+
+    def _call(self, path: str, method: str, args, done) -> None:
+        def answer(bus, result, _data=None) -> None:
+            try:
+                done(bus.call_finish(result), "")
+            except self.GLib.Error as e:
+                done(None, self.Gio.DBusError.get_remote_error(e) or e.message or "error")
+        interface = f"{self.NAME}.{'Manager' if path == self.MANAGER else 'Device'}"
+        self.bus.call(self.NAME, path, interface, method, args, None, self.Gio.DBusCallFlags.NONE, self.TIMEOUT_MS, None,
+                      answer, None)
+
+    def _give_back(self, path: str) -> None:
+        self._call(path, "Release", None, lambda _reply, _error: None)
+
+    def claim(self, done) -> None:
+        """Hold every reader, then done(). Also done() when a reader could not be claimed: PAM waits then, as always."""
+        self.round += 1
+        this = self.round
+
+        def found(reply, error: str) -> None:
+            if error:
+                log(f"fingerprint reader: {error}")
+            if this == self.round:
+                self._claim_next(list(reply.unpack()[0]) if reply is not None else [], self.TRIES, this, done)
+        self._call(self.MANAGER, "GetDevices", None, found)
+
+    def _claim_next(self, paths: list[str], tries: int, this: int, done) -> None:
+        if this != self.round:
+            return
+        if not paths:
+            done()
+            return
+        path = paths[0]
+
+        def answer(reply, error: str) -> None:
+            in_use = error.endswith(".AlreadyInUse")
+            if this != self.round or (error and not in_use):
+                self._give_back(path)       # released meanwhile; or no answer in time, and it can still be claimed
+            elif reply is not None:
+                self.held.append(path)
+            elif tries > 1:
+                later(lambda: self._claim_next(paths, tries - 1, this, done), self.PAUSE_MS)
+                return
+            if error:
+                log(f"fingerprint reader {path.rsplit('/', 1)[1]}: {error}")
+            self._claim_next(paths[1:], tries, this, done)
+        self._call(path, "Claim", self.GLib.Variant("(s)", ("",)), answer)
+
+    def release(self) -> None:
+        self.round += 1
+        for path in self.held:
+            self._give_back(path)
+        self.held = []
 
 
 @dataclass(eq=False)
@@ -104,7 +176,7 @@ class Agent:
     """Het D-Bus-object voor polkitd, de wachtrij, en per verzoek een venster en een Afhandeling."""
 
     def __init__(self, Gio, GLib, Polkit, PolkitAgent, *, bus=None, autoriteit=None, subject=None,  # noqa: N803
-                 sessie_maker=None, venster_maker=None, accounts=None):
+                 sessie_maker=None, venster_maker=None, accounts=None, reader=None):
         self.Gio, self.GLib, self.Polkit, self.PolkitAgent = Gio, GLib, Polkit, PolkitAgent
         self.bus = bus                     # de systeembus (de gedeelde verbinding, net als Polkit.Authority)
         self.autoriteit = autoriteit       # Polkit.Authority: aanmelden en wie polkitd is
@@ -112,6 +184,7 @@ class Agent:
         self.sessie_maker = sessie_maker or self._echte_sessie
         self.venster_maker = venster_maker or self._echt_venster
         self.accounts = accounts or bw.accounts
+        self.reader = reader               # the fingerprint reader (start() makes the real one, on the same bus)
         self.wachtrij = bw.Wachtrij(self._toon)
         self.lopend: Item | None = None    # het verzoek met het open venster
         self.polkit_eigenaar = ""          # de unieke busnaam van polkitd (':1.12'): alleen die mag ons iets vragen
@@ -142,6 +215,8 @@ class Agent:
             log(f"geen verbinding met de systeembus of polkit: {e.message}")
             self.code = 1
             return False
+        if self.reader is None:
+            self.reader = Reader(self.Gio, self.GLib, self.bus)
         self.autoriteit.connect("notify::owner", self._polkit_veranderd)
         if self.subject is None:
             # Als systemd-gebruikersdienst zit dit proces in geen enkele sessie; libpolkit neemt dan de 'Display'-
@@ -353,7 +428,7 @@ class Agent:
             venster = self.venster_maker(verzoek, app, mensen)
             item.venster = venster
             afhandeling = bw.Afhandeling(verzoek, self.sessie_maker, lambda soort: self._beantwoord(item, soort),
-                                         venster, mensen[0].uid)
+                                         venster, mensen[0].uid, self.reader)
             venster.toestaan.connect(afhandeling.geef_wachtwoord)
             venster.annuleren.connect(afhandeling.annuleer)
             venster.account_gekozen.connect(afhandeling.kies_account)

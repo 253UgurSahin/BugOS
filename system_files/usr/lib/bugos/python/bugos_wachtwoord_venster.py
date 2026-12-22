@@ -298,9 +298,9 @@ class WachtwoordVenster(QDialog):
         self._weg = False             # True: het venster is klaar (dan geen 'annuleren' meer sturen)
         self._caps = False            # staat Caps Lock aan (lampje of gok)
         self._melding = ("", "")      # (tekst, soort) voor de regel onder het veld: info, fout of bezig
-        # Wanneer kun je typen? Eén regel (zie _knoppen_bijwerken): PAM vroeg erom (_vraag_open), we controleren
-        # niet (_bezig) en PAM werkt (_kan_niet). Toestaan kan bovendien alleen met iets in het veld.
-        self._vraag_open = False      # PAM vroeg iets ('request') en wij gaven nog geen antwoord
+        # When can you type? One rule (_knoppen_bijwerken): from the start, unless a password is being checked (_bezig)
+        # or PAM does not work (_kan_niet). Not only after PAM's question: with a finger set up PAM waits for that
+        # first, and the password is just as good (Afhandeling.geef_wachtwoord). Allow also needs something typed.
         self._bezig = False           # het wachtwoord wordt gecontroleerd (±2 s bij een fout wachtwoord)
         self._kan_niet = False        # PAM of de helper werkt niet: alleen Annuleren
         breed = schermmaat((px(BREEDTE), 0))[0][0]   # op een smal scherm (150 %) niet breder dan het scherm
@@ -337,11 +337,10 @@ class WachtwoordVenster(QDialog):
         self.wie = AccountKeuze(accounts, gekozen)
         self.wie.gekozen.connect(self._account_gekozen)
         kolom.addWidget(self.wie)
-        # 4. Het wachtwoord. Pas aan als PAM erom vraagt ('request'): tot dan valt er niets te controleren.
+        # 4. Het wachtwoord.
         veld_en_regel = QVBoxLayout()
         veld_en_regel.setSpacing(6)
         self.veld = WachtwoordVeld()
-        self.veld.setEnabled(False)
         self.veld.textChanged.connect(lambda _tekst: self._knoppen_bijwerken())
         self.veld.caps.connect(self._caps_bijwerken)
         veld_en_regel.addWidget(self.veld)
@@ -398,8 +397,9 @@ class WachtwoordVenster(QDialog):
     # ------------------------------------------------ van de Afhandeling (PAM) ---
 
     def toon_vraag(self, vraag: str, echo: bool) -> None:
-        """PAM vraagt iets: meestal 'Password: ' (dan ons eigen 'Wachtwoord'), soms iets anders (een code)."""
-        self._vraag_open = True
+        """PAM vraagt iets: meestal 'Password: ' (dan ons eigen 'Wachtwoord'), soms iets anders (een code). What you are
+        typing stays, and so does the focus: with a finger set up this comes half a minute later."""
+        closed = not self.veld.isEnabled()
         self._bezig = False
         if self._melding[1] == "bezig":
             self._zet_melding("", "")
@@ -407,12 +407,15 @@ class WachtwoordVenster(QDialog):
         vraag_tekst = t("Wachtwoord", "Password") if wachtwoord else " ".join(vraag.split())[:80]
         self.veld.setPlaceholderText(vraag_tekst)
         self.veld.setAccessibleName(vraag_tekst)
+        if echo or not wachtwoord:
+            self.veld.clear()      # what is there was typed as the password: never shown, never sent as something else
         # echo: PAM wil dat je ziet wat je typt (geen geheim, bijv. een gebruikersnaam): dan ook geen oogje.
         self.veld.oog.setVisible(not echo)
         self.veld.setEchoMode(QLineEdit.EchoMode.Normal if echo or self.veld.oog.isChecked()
                               else QLineEdit.EchoMode.Password)
         self._knoppen_bijwerken()
-        self.veld.setFocus()
+        if closed:
+            self.veld.setFocus()
 
     def toon_info(self, tekst: str) -> None:
         """Een mededeling van PAM, zoals 'Leg je vinger op de lezer'."""
@@ -466,9 +469,9 @@ class WachtwoordVenster(QDialog):
     # ------------------------------------------------------------ de gebruiker ---
 
     def _knoppen_bijwerken(self) -> None:
-        """De ene regel: typen kan als PAM erom vroeg, we niet aan het controleren zijn en PAM werkt. Toestaan kan
-        dan pas met iets in het veld (Enter met een leeg veld doet dus niets)."""
-        typen = self._vraag_open and not self._bezig and not self._kan_niet
+        """De ene regel: typen kan als we niet aan het controleren zijn en PAM werkt. Toestaan kan dan pas met iets in
+        het veld (Enter met een leeg veld doet dus niets)."""
+        typen = not self._bezig and not self._kan_niet
         if self.veld.isEnabled() != typen:
             if not typen and self.veld.hasFocus():
                 # Een veld dat uit gaat, geeft zijn focus aan het volgende onderdeel: dat was 'Details' (met een
@@ -484,15 +487,13 @@ class WachtwoordVenster(QDialog):
             return
         wachtwoord = self.veld.text()
         self.veld.leeg()
-        self._vraag_open = False     # deze vraag is beantwoord; de volgende komt van PAM (of de melding 'fout')
         self.bezig(True)
         self.toestaan.emit(wachtwoord)
         del wachtwoord
 
     def _account_gekozen(self, uid: int) -> None:
-        """Een andere beheerder gekozen: nieuw gesprek (de Afhandeling); het veld leeg en dicht tot PAM weer vraagt."""
+        """Een andere beheerder gekozen: nieuw gesprek (de Afhandeling) en het veld leeg."""
         self.veld.leeg()
-        self._vraag_open = False
         self._bezig = False
         self._kan_niet = False
         self._zet_melding("", "")
@@ -526,9 +527,8 @@ class WachtwoordVenster(QDialog):
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
-        # De eerste focus: het veld als je kunt typen. Anders (PAM vraagt nog niet, meestal ±50 ms, met een
-        # vingerafdruklezer langer; of we controleren) het venster zelf: Qt gaf hem anders aan 'Details' (een rode
-        # rand, en spatie klapte Details open). Komt de vraag van PAM, dan gaat de focus naar het veld (toon_vraag).
+        # De eerste focus: het veld als je kunt typen. Anders (we controleren, of PAM werkt niet) het venster zelf: Qt
+        # gaf hem anders aan 'Details' (een rode rand, en spatie klapte Details open).
         if self.veld.isEnabled():
             self.veld.setFocus(Qt.FocusReason.OtherFocusReason)
         else:
