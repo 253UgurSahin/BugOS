@@ -463,7 +463,8 @@ bugos_app_scaling._run = lambda *cmd, timeout=10: nep_draai(*cmd)
 bugos_base.draai = nep_draai
 _read = ("kreadconfig6", "--file", "kdeglobals", "--group", "KScreen", "--key", "XwaylandClientsScale", "--default", "true")
 _screen = json.dumps({"outputs": [{"name": "eDP-1", "enabled": True, "connected": True, "scale": 1.5}]})
-nep({("kscreen-doctor", "-j"): (0, _screen), _read: (0, "false\n"), ("kreadconfig6", "*"): (0, "true\n")})
+nep({("kscreen-doctor", "-j"): (0, _screen), _read: (0, "false\n"), ("kreadconfig6", "*"): (0, "true\n"),
+     ("kreadconfig6", "--file", "kwinrc", "--group", "Xwayland", "--key", "Scale"): (0, "1.5\n")})
 _blurry = ts.check_app_scaling()
 antwoorden[_read] = (0, "true\n")
 _ok, _repair = ts.check_app_scaling(), _blurry.repareer and _blurry.repareer()

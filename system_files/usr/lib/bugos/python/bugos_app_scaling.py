@@ -7,17 +7,17 @@ Three parts, each on a real backend:
     that cannot scale is small. false: KWin scales them up like a picture, the right size but blurry. KWin reads it again
     when it gets KConfig's change notice, not with org.kde.KWin.reconfigure (the same as Plasma's Display settings).
   * Windows programs (Wine, the BugOS Windows folder ~/.local/share/bugos/windows): LogPixels under
-    HKCU\\Control Panel\\Desktop, the 'text size' Windows programs draw at (96 = 100 %). Automatic: the display scale
-    while apps scale themselves (then Wine draws at the real pixels, so 150 % needs 144 DPI), 96 while KWin scales
-    them. Or a fixed 100-200 %.
+    HKCU\\Control Panel\\Desktop, the 'text size' Windows programs draw at (96 = 100 %). Automatic: the size KWin gives
+    X11 programs (x11_scale; Wine draws at the real pixels, so 150 % needs 144 DPI). Or a fixed 100-200 %.
   * One Windows program: its 'High DPI scaling override', as on the Compatibility tab in Windows: the Image File
     Execution Options value dpiAwareness of its .exe (0 = system scales it, 2 = the program scales itself), which
     Wine's user32 reads at start (dpiaware_init, LdrQueryImageFileExecutionOptions); 'default' removes the value so
     the program's manifest decides.
 
 The choices live in ~/.config/bugos/app-scaling.json. The Windows part is applied to the Windows folder right away
-(one 'wine regedit /S' with a generated .reg file) and again by bugos-exe when the .reg text changed (a stamp in
-$WINEPREFIX/.bugos-scaling), so a Windows folder made later, or a display scale changed outside Settings, catches up.
+(one 'wine regedit /S' with a generated .reg file) and again before a Windows program starts (bugos-exe, and
+bugos-start-data for the starters Wine makes) when the .reg text changed (a stamp in $WINEPREFIX/.bugos-scaling), so a
+Windows folder made later, or a display scale changed outside Settings, catches up.
 Qt5 and GTK apps follow the Wayland scale themselves (Qt 5.15 and GTK 3 on Wayland); BugOS sets no QT_SCALE_FACTOR or
 GDK_SCALE: those would scale twice under Wayland and cannot be undone per app.
 
@@ -33,6 +33,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 DPI_CHOICES = ("auto", 100, 125, 150, 175, 200)
@@ -57,7 +58,7 @@ def config_file() -> Path:
 
 
 def load() -> dict:
-    """{'wine_dpi': 'auto' or a percentage, 'scale': the display scale last seen, 'apps': {exe: choice}}."""
+    """{'wine_dpi': 'auto' or a percentage, 'apps': {exe: choice}}."""
     try:
         data = json.loads(config_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -66,9 +67,7 @@ def load() -> dict:
         data = {}
     dpi = data.get("wine_dpi", "auto")
     apps = data.get("apps") if isinstance(data.get("apps"), dict) else {}
-    scale = data.get("scale", 1.0)
     return {"wine_dpi": dpi if dpi in DPI_CHOICES else "auto",
-            "scale": float(scale) if isinstance(scale, (int, float)) and 0.5 <= scale <= 4 else 1.0,
             "apps": {k.lower(): v for k, v in apps.items() if isinstance(k, str) and EXE.match(k) and v in APP_CHOICES}}
 
 
@@ -109,6 +108,17 @@ def apps_scale_themselves() -> bool:
     return code != 0 or out.strip().lower() != "false"
 
 
+def x11_scale() -> float:
+    """How big X11 and Windows programs have to draw themselves (1.5 = 150 %): the largest size of all screens. KWin keeps
+    it in kwinrc [Xwayland] Scale, whoever changed the size or the screens. 1.0 while KWin scales them up itself."""
+    _code, out = _run("kreadconfig6", "--file", "kwinrc", "--group", "Xwayland", "--key", "Scale")
+    try:
+        scale = float(out)
+    except ValueError:
+        return 1.0
+    return scale if 0.5 <= scale <= 4 else 1.0
+
+
 def set_apps_scale_themselves(on: bool) -> bool:
     """Write the KWin setting, tell KWin, and check it stuck. True when it worked."""
     code, _out = _run("kwriteconfig6", "--file", "kdeglobals", "--group", "KScreen", "--key", "XwaylandClientsScale",
@@ -118,6 +128,9 @@ def set_apps_scale_themselves(on: bool) -> bool:
         return False
     from bugos_base import kde_notice
     kde_notice("kdeglobals", "KScreen", "XwaylandClientsScale")
+    end = time.monotonic() + 1
+    while (x11_scale() != 1.0) != on and time.monotonic() < end:   # KWin hears it a moment later (at 100 % nothing changes)
+        time.sleep(0.05)
     ok = apps_scale_themselves() == on
     log(f"XwaylandClientsScale={'true' if on else 'false'}" + ("" if ok else " (did not stick)"), warning=not ok)
     return ok
@@ -125,12 +138,10 @@ def set_apps_scale_themselves(on: bool) -> bool:
 
 # ---------------------------------------------------------------------------------------------------- Wine ---
 
-def log_pixels(data: dict, scale_themselves: bool) -> int:
+def log_pixels(data: dict, scale: float) -> int:
     """The DPI Windows programs draw at: a fixed choice, or Automatic (see the module docstring)."""
     choice = data.get("wine_dpi", "auto")
-    if choice != "auto":
-        return round(96 * int(choice) / 100)
-    return round(96 * float(data.get("scale", 1.0))) if scale_themselves else 96
+    return round(96 * (scale if choice == "auto" else int(choice) / 100))
 
 
 def reg_text(dpi: int, apps: dict[str, str]) -> str:
@@ -149,17 +160,16 @@ def wine_prefix() -> Path:
     return bugos_windows.prefix()
 
 
-def apply_wine(data: dict | None = None, scale_themselves: bool | None = None, force: bool = False) -> bool:
+def apply_wine(data: dict | None = None, force: bool = False) -> bool:
     """Write the Windows part into the Windows folder when it changed (or force). False only when Wine failed; a
     Windows folder that is not there yet is not an error (bugos-exe applies it after making one)."""
     import bugos_windows
     data = load() if data is None else data
-    if scale_themselves is None:
-        scale_themselves = apps_scale_themselves() if kwin_available() else True
-    text = reg_text(log_pixels(data, scale_themselves), data["apps"])
     prefix = wine_prefix()
     if not bugos_windows.is_klaar():
         return True
+    dpi = log_pixels(data, x11_scale())
+    text = reg_text(dpi, data["apps"])
     stamp = hashlib.sha256(text.encode()).hexdigest()[:16]
     stamp_file = prefix / STAMP
     try:
@@ -181,8 +191,7 @@ def apply_wine(data: dict | None = None, scale_themselves: bool | None = None, f
         stamp_file.write_text(stamp + "\n", encoding="utf-8")
     except OSError:
         pass
-    log(f"Windows programs: LogPixels={log_pixels(data, scale_themselves)}, "
-        f"per program: {data['apps'] or 'none'}")
+    log(f"Windows programs: LogPixels={dpi}, per program: {data['apps'] or 'none'}")
     return True
 
 
@@ -192,16 +201,6 @@ def set_wine_dpi(choice) -> bool:
     data = load()
     data["wine_dpi"] = choice
     return save(data) and apply_wine(data)
-
-
-def remember_scale(scale: float) -> None:
-    """The display scale Settings shows: Automatic follows it (and catches up in the Windows folder)."""
-    data = load()
-    if abs(data["scale"] - scale) < 0.001:
-        return
-    data["scale"] = round(scale, 3)
-    if save(data) and data["wine_dpi"] == "auto":
-        apply_wine(data)
 
 
 # ----------------------------------------------------------------------------------------- one program ---

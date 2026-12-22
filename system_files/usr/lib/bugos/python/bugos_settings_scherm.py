@@ -769,7 +769,7 @@ class SchermPagina(Blad):
     def toon_grootte(self, schaal: float) -> None:
         self.grootte.zet(min(bi.SCHALEN, key=lambda w: abs(w - schaal)))
         self.app_scaling.set_visible(True)
-        self.app_scaling.scale_seen(schaal)
+        self.app_scaling.scale_seen()
         # Op een klein scherm (1366×768) is 200% maar 683×384: dan past niets meer, ook de knop terug niet. Alleen
         # groottes aanbieden waarbij minstens 1024×700 overblijft (de huidige blijft altijd te kiezen) (U397).
         grens = self.grens()
@@ -878,7 +878,7 @@ class SchermPagina(Blad):
         def klaar(ok) -> None:
             if ok:
                 self._schaal = waarde
-                self.app_scaling.scale_seen(waarde)
+                self.app_scaling.scale_seen()
                 self.melding.toon(t("Klaar. Sommige programma's worden pas groter als je ze opnieuw opent.",
                                     "Done. Some programs only change after you open them again."), "goed")
                 if per_scherm:

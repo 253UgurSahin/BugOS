@@ -94,10 +94,10 @@ class AppScaling:
                                                            gekozen=None), 16)
         self.show_rows()
 
-    def scale_seen(self, scale: float) -> None:
-        """The display scale the page shows: Automatic follows it (in the background, never in the preview)."""
+    def scale_seen(self) -> None:
+        """The size may have changed: Automatic follows what KWin says (in the background, never in the preview)."""
         if not bi.VOORBEELD:
-            op_achtergrond(self.page, lambda: scaling.remember_scale(scale), lambda _r: None)
+            op_achtergrond(self.page, scaling.apply_wine, lambda _r: None)
 
     # -------------------------------------------------------------------------------------------- changes ---
 
@@ -108,7 +108,7 @@ class AppScaling:
                 return True
             ok = scaling.set_apps_scale_themselves(on)
             if ok:
-                scaling.apply_wine(scale_themselves=on)   # Automatic text size follows
+                scaling.apply_wine()   # Automatic text size follows
             return ok
 
         def done(ok) -> None:

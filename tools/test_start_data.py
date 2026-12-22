@@ -334,6 +334,42 @@ import time  # noqa: E402
 time.sleep(0.5)
 klopt("bugos-settings wifi" in logboek(), "start: 'instelling:wifi' opent BugOS Instellingen op de wifi-pagina")
 
+# B260: the starter Wine makes for a Windows program runs Wine itself, not bugos-exe. The text size of Windows programs
+# follows the display before it starts, also when the size changed since the last time (another monitor).
+_prefix = TMP / "thuis" / ".local" / "share" / "bugos" / "windows"
+(_prefix / "drive_c").mkdir(parents=True)
+(_prefix / "system.reg").write_text("WINE REGISTRY Version 2\n")
+_starter = TMP / "data" / "applications" / "wine" / "Programs" / "Notepad++.desktop"
+_starter.parent.mkdir(parents=True)
+_starter.write_text("[Desktop Entry]\nType=Application\nName=Notepad++\n"
+                    f'Exec=env "WINEPREFIX={_prefix}" wine "C:\\\\\\\\Notepad++.lnk"\n')
+_plain = TMP / "data" / "applications" / "plain.desktop"
+_plain.write_text("[Desktop Entry]\nType=Application\nName=Plain\nExec=plain\n")
+_kread = (NEP / "kreadconfig6").read_text()
+(NEP / "kreadconfig6").write_text("#!/usr/bin/bash\ncase \"$*\" in *Xwayland*Scale*) echo 1.5 ;; esac\n")
+(NEP / "wine").write_text("#!/usr/bin/bash\n"
+                          f"printf 'wine %s %s\\n' \"$*\" \"$(grep -a LogPixels \"$WINEPREFIX/drive_c/bugos-scaling.reg\")\" >>'{LOG}'\n")
+(NEP / "wine").chmod(0o755)
+nep("kioclient")
+_started = []
+for _what in (_starter, _starter, _plain):
+    LOG.write_text("")
+    draai("--start", str(_what), env_extra={"WINEPREFIX": "", "BUGOS_WINE": "wine"})
+    for _ in range(50):
+        if "kioclient" in logboek():
+            break
+        time.sleep(0.1)
+    _started.append(logboek().replace("\r", "").splitlines())
+(NEP / "kreadconfig6").write_text(_kread)
+(NEP / "wine").unlink()
+(NEP / "kioclient").unlink()
+shutil.rmtree(TMP / "data" / "applications" / "wine")
+_plain.unlink()
+klopt(_started[0] == [r'wine regedit /S C:\bugos-scaling.reg "LogPixels"=dword:00000090', f"kioclient exec {_starter}"],
+      f"B260: start of a Windows program at 150 %: first its text size (144 DPI), then the program ({_started[0]})")
+klopt(_started[1:] == [[f"kioclient exec {_starter}"], [f"kioclient exec {_plain}"]],
+      f"B260: nothing changed, or another app: it starts right away ({_started[1:]})")
+
 # U112: de foto van de gebruiker met zijn tijd (dan laadt het startmenu een nieuwe foto opnieuw).
 # U113: ook recente bestanden van apps uit de Winkel (Flatpak, met een eigen lijst in ~/.var/app).
 import getpass  # noqa: E402

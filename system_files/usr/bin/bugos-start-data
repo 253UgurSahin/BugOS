@@ -1870,6 +1870,18 @@ def set_accessibility(value: str) -> None:
 
 # ------------------------------------------------------------------ main ----
 
+def windows_text_size(starter: str) -> None:
+    """The starter Wine makes for a Windows program runs Wine itself, not bugos-exe. Its text size follows the display first,
+    as there: that may be another monitor than last time. When nothing changed this is one look at KWin's settings."""
+    try:
+        if b"WINEPREFIX=" not in Path(starter).read_bytes():
+            return
+    except OSError:
+        return
+    import bugos_app_scaling  # noqa: PLC0415
+    bugos_app_scaling.main(["", "apply-wine"])
+
+
 def start(pad: str) -> None:
     if pad.startswith("instelling:"):
         pagina, _, anker = pad.split(":", 1)[1].partition("#")
@@ -1877,7 +1889,9 @@ def start(pad: str) -> None:
             los_starten("bugos-settings", pagina, "--setting", anker)
         else:
             los_starten("bugos-settings", pagina) if pagina else los_starten("bugos-settings")
-    elif shutil.which("kioclient"):
+        return
+    windows_text_size(pad)
+    if shutil.which("kioclient"):
         los_starten("kioclient", "exec", pad)
     else:
         los_starten("gio", "launch", pad)

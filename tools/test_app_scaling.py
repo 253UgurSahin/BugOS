@@ -3,8 +3,8 @@
 
   A. bugos_app_scaling with fake programs (kreadconfig6, kwriteconfig6, gdbus, wine) in a temporary home: 'Fix
      scaling for apps' writes kdeglobals [KScreen] XwaylandClientsScale, where KWin looks, and tells KWin;
-     the Windows text size (LogPixels) is Automatic (the display scale while apps scale themselves, 96 otherwise) or
-     fixed; a program's override is its Image File Execution Options dpiAwareness (2 = program, 0 = system, removed
+     the Windows text size (LogPixels) is Automatic (the size KWin gives X11 programs, whoever changed it) or fixed; a
+     program's override is its Image File Execution Options dpiAwareness (2 = program, 0 = system, removed
      for default); the .reg goes into the Windows folder once (a stamp), again only when it changed; the .exe comes
      from the uninstall entry's DisplayIcon.
   B. bugos-exe applies it before it starts a program (python3 -I ... apply-wine).
@@ -44,7 +44,13 @@ def fake(name: str, body: str) -> None:
 # kreadconfig6/kwriteconfig6: one file per file/group/key; every write and call goes to the log.
 fake("kreadconfig6", f'f="{KDE}/$2.$4.$6"; if [ -f "$f" ]; then cat "$f"; else echo "${{8:-}}"; fi')
 fake("kwriteconfig6", f'echo "kwriteconfig6 $*" >>"{LOG}"; printf "%s" "${{!#}}" >"{KDE}/$2.$4.$6"')
-fake("busctl", f'echo "busctl $*" >>"{LOG}"')
+# KWin, as far as this needs it: at the change notice of kdeglobals [KScreen] it writes how big X11 programs have to draw
+# (the largest size of the screens, $LOG.screens) in kwinrc [Xwayland] Scale, or removes that (Application::applyXwaylandScale).
+SCALE, SCREENS = KDE / "kwinrc.Xwayland.Scale", TMP / "screens"
+SCREENS.write_text("1")
+fake("busctl", f"""echo "busctl $*" >>"{LOG}"
+if [ "$(cat "{KDE}/kdeglobals.KScreen.XwaylandClientsScale" 2>/dev/null)" = false ]; then rm -f "{SCALE}"
+else cat "{SCREENS}" >"{SCALE}"; fi""")
 fake("wine", f'echo "wine $* WINEPREFIX=$WINEPREFIX" >>"{LOG}"; [ "$2" = /S ] && cp "$WINEPREFIX/drive_c/bugos-scaling.reg" "{TMP}/applied.reg"; exit 0')
 fake("logger", "exit 0")
 os.environ.update(PATH=f"{BIN}:{os.environ['PATH']}", HOME=str(TMP / "home"), XDG_CONFIG_HOME=str(TMP / "home/.config"),
@@ -80,11 +86,9 @@ check(sc.set_apps_scale_themselves(False) and not sc.apps_scale_themselves()
 check(sc.set_apps_scale_themselves(True) and sc.apps_scale_themselves(), "and on again")
 
 data = sc.load()
-check(data == {"wine_dpi": "auto", "scale": 1.0, "apps": {}}, f"no file: Automatic, scale 1.0, no programs ({data})")
-data["scale"] = 1.5
-check(sc.log_pixels(data, True) == 144 and sc.log_pixels(data, False) == 96,
-      "Automatic at 150 %: 144 DPI while apps scale themselves, 96 while KWin scales them")
-check(sc.log_pixels({**data, "wine_dpi": 125}, False) == 120, "a fixed 125 %: 120 DPI whatever KWin does")
+check(data == {"wine_dpi": "auto", "apps": {}}, f"no file: Automatic, no programs ({data})")
+check(sc.log_pixels(data, 1.5) == 144 and sc.log_pixels(data, 1.0) == 96, "Automatic at 150 %: 144 DPI; at 100 %: 96")
+check(sc.log_pixels({**data, "wine_dpi": 125}, 1.0) == 120, "a fixed 125 %: 120 DPI whatever KWin does")
 reg = sc.reg_text(144, {"notepad++.exe": "application", "old.exe": "system", "back.exe": "default"})
 check(reg.startswith("REGEDIT4\r\n") and '"LogPixels"=dword:00000090' in reg
       and "Image File Execution Options\\notepad++.exe]\r\n\"dpiAwareness\"=dword:00000002" in reg
@@ -123,15 +127,32 @@ check(sc.app_choice("notepad++.exe") == "system" and not sc.set_app_choice("x.ba
       and not sc.set_app_choice("a.exe", "nonsense"), "the choice is read back; a non-.exe or unknown choice refused")
 sc.set_app_choice("notepad++.exe", "default")
 check('"dpiAwareness"=-' in (TMP / "applied.reg").read_bytes().decode(), "back to Default: the value is removed")
+
+
+def text_size() -> int:
+    """What Windows programs got last: 96 = 100 %."""
+    return int((TMP / "applied.reg").read_bytes().decode().split('"LogPixels"=dword:')[1][:8], 16)
+
+
+# B260: the size comes from KWin, also when it chose or got it without BugOS Settings (a laptop with a sharp screen at
+# 150 % that never opened Settings > Display, another monitor, KDE's own page).
 sc.set_wine_dpi("auto")
+(TMP / "home/.config/bugos/app-scaling.json").unlink()
+SCALE.write_text("1.5")
+check(sc.main(["x", "apply-wine"]) == 0 and text_size() == 144,
+      f"B260: the first Windows program on a 150 % screen, Settings > Display never opened: 144 DPI ({text_size()})")
+SCALE.write_text("1.25")
+sc.main(["x", "apply-wine"])
+check(text_size() == 120, f"B260: 125 % set outside BugOS Settings: the next Windows program follows, 120 DPI ({text_size()})")
 LOG.write_text("")
-sc.remember_scale(1.25)
-check('"LogPixels"=dword:00000078' in (TMP / "applied.reg").read_bytes().decode() and sc.load()["scale"] == 1.25,
-      "Automatic follows a new display scale (125 %: 120 DPI)")
-LOG.write_text("")
-sc.remember_scale(1.25)
-check(not log_lines(), "the same scale again: nothing to do")
-check(sc.main(["x", "apply-wine"]) == 0 and sc.main(["x"]) == 2, "CLI: apply-wine (exit 0 always), usage otherwise")
+sc.main(["x", "apply-wine"])
+check(not log_lines(), "the same size again: Wine is not started")
+SCREENS.write_text("1.5")
+for _on, _want in ((False, 96), (True, 144)):
+    sc.set_apps_scale_themselves(_on)
+    sc.apply_wine()
+    check(text_size() == _want, f"Fix scaling for apps {'on' if _on else 'off'} at 150 %: {_want} DPI at once ({text_size()})")
+check(sc.main(["x"]) == 2, "CLI: usage without apply-wine")
 
 # --- B. bugos-exe --------------------------------------------------------------------------------------------------
 exe = (ROOT / "system_files/usr/bin/bugos-exe").read_text(encoding="utf-8")
@@ -192,6 +213,12 @@ def a11y_name(w) -> str:
 
 check(all(a11y_name(k) for k in a.wine.knoppen.values()) and a11y_name(a.fix) and a11y_name(a.expander),
       f"every control has an accessible name ({a11y_name(a.fix)!r})")
+# B259: a look at the second monitor, which is at 100 %, is no change: KWin gives Windows programs the largest size.
+bi.VOORBEELD = False
+page.toon_grootte(1.0)
+settle()
+bi.VOORBEELD = True
+check(text_size() == 144, f"B259: looking at a second monitor of 100 % leaves Windows programs at 144 DPI ({text_size()})")
 a.expander.geklikt.emit()
 settle()
 check(not a.fix_row.isVisibleTo(page), "closed again")
