@@ -524,9 +524,9 @@ Rectangle {
                 Label {
                     objectName: "hotspotText"
                     Layout.fillWidth: true
-                    text: !parent.info ? ""
-                          : snel.showPassword ? snel.tr("Wachtwoord: {ww}", "Password: {ww}").replace("{ww}", parent.info.password)
-                          : snel.tr("Hotspot: {ssid}", "Hotspot: {ssid}").replace("{ssid}", parent.info.ssid)
+                    text: !parent.info ? ""   // (with a function, for replace() gives a '$' in a text a meaning)
+                          : snel.showPassword ? snel.tr("Wachtwoord: {ww}", "Password: {ww}").replace("{ww}", () => parent.info.password)
+                          : snel.tr("Hotspot: {ssid}", "Hotspot: {ssid}").replace("{ssid}", () => parent.info.ssid)
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     color: snel.tekst2

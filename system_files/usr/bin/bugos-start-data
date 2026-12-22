@@ -57,7 +57,7 @@ sys.path.insert(0, str(_HELPERS) if (_HELPERS / "bugos_quick_tiles.py").exists()
 import bugos_audio_devices as audio  # noqa: E402
 import bugos_brightness as brightness  # noqa: E402
 import bugos_quick_tiles as qt  # noqa: E402
-from bugos_base import kde_write, visible_name  # noqa: E402
+from bugos_base import kde_write, nmcli_fields, visible_name  # noqa: E402
 from bugos_desktop import quarantine_can_start  # noqa: E402
 from bugos_power import system_batteries  # noqa: E402
 from bugos_recent import remembers_recent as recent_onthouden  # noqa: E402
@@ -1317,9 +1317,9 @@ def batterij() -> tuple[int | None, bool]:
 def wifi_netwerk() -> str:
     """The name of the active Wi-Fi connection (usually the network name), or '' when there is none."""
     for regel in draai("nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active").splitlines():
-        naam, _, soort = regel.rpartition(":")
+        naam, soort = (nmcli_fields(regel) + [""])[:2]
         if soort == "802-11-wireless" and naam:
-            return naam.replace("\\:", ":")
+            return naam
     return ""
 
 
@@ -1590,7 +1590,8 @@ def _quick_connections() -> dict:
             out["hotspot"] = True
             lines = draai("nmcli", "-s", "-g", "802-11-wireless.ssid,802-11-wireless-security.psk", "connection",
                           "show", c["uuid"]).splitlines() + ["", ""]
-            out["hotspot_info"] = {"id": c["uuid"], "ssid": lines[0].strip(), "password": lines[1].strip()}
+            ssid, password = (nmcli_fields(value)[0] for value in lines[:2])
+            out["hotspot_info"] = {"id": c["uuid"], "ssid": ssid, "password": password}
     return out
 
 

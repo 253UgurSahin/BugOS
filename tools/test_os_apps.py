@@ -844,6 +844,9 @@ klopt(_nt == ("portal", True, False, "ASW Guest"), f"W-01: gastwifi met inlogpag
 welkom.draai = _nep_nmcli("unknown\n", "unknown\n", "wifi:connected:Thuis\\:5G\n")
 _nt = welkom.net_toestand()
 klopt(_nt[0] == "full" and _nt[3] == "Thuis:5G", f"W-01: 'unknown' met een verbinding telt als online (U090) ({_nt})")
+welkom.draai = _nep_nmcli("full\n", "full\n", "wifi:connected:Jan\\: 5\\\\GHz\\\\\n")
+_nt = welkom.net_toestand()
+klopt(_nt == ("full", True, False, "Jan: 5\\GHz\\"), f"B628: the name of the Wi-Fi as it is ({_nt})")
 welkom.draai = _nep_nmcli("none\n", "none\n", "wifi:disconnected:\n")
 klopt(welkom.net_toestand()[0] == "none", "W-01: niet verbonden: geen internet")
 welkom.draai = _oud_draai

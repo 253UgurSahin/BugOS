@@ -1561,10 +1561,12 @@ nep("kscreen-doctor", json.dumps(_ks))
 (NEP / "nmcli").write_text("#!/usr/bin/bash\n"
                            f"printf '%s\\n' \"nmcli $*\" >> '{LOG}'\n"
                            "case \"$*\" in\n"
-                           "  *NAME,UUID,TYPE,ACTIVE*) printf 'Home:1111-aaaa:802-11-wireless:no\\nOffice\\\\: Amsterdam:2222-bbbb:vpn:yes\\n"
-                           "Hotspot:3333-cccc:802-11-wireless:yes\\nwg0:4444-dddd:wireguard:no\\n' ;;\n"
+                           # B628: nmcli puts a '\\' before every ':' and '\\' in a value, with -t and with -g (this is what 1.56 gives)
+                           "  *NAME,UUID,TYPE,ACTIVE*) printf '%s\\n' Home:1111-aaaa:802-11-wireless:no 'Office\\: Amsterdam:2222-bbbb:vpn:yes' "
+                           "Hotspot:3333-cccc:802-11-wireless:yes wg0:4444-dddd:wireguard:no 'Work\\\\:5555-eeee:vpn:no' ;;\n"
+                           "  *NAME,TYPE*) printf '%s\\n' lo:loopback 'Jan\\: 5\\\\GHz\\\\:802-11-wireless' ;;\n"
                            "  *802-11-wireless.mode*) echo ap ;;\n"
-                           "  *ssid*) printf 'Hotspot-bugos\\nsecret12\\n' ;;\n"
+                           "  *ssid*) printf '%s\\n' ' a\\:b\\\\c ' ' abc\\:de\\\\fgh' ;;\n"
                            "  *TYPE,STATE*) printf 'wifi:connected\\n' ;;\n"
                            "  *) echo enabled ;;\nesac\n")
 (NEP / "nmcli").chmod(0o755)
@@ -1575,10 +1577,12 @@ klopt(s["keyboard"] == {"current": 1, "layouts": [
       f"keyboard layout: the layouts and the current one from KWin (org.kde.KeyboardLayouts) ({s['keyboard']})")
 klopt(s["project"] == {"mode": "extend", "screens": 2}, f"Project: two screens side by side is Extend ({s['project']})")
 klopt(s["vpn"] == {"connections": [{"id": "2222-bbbb", "name": "Office: Amsterdam", "active": True},
-                                   {"id": "4444-dddd", "name": "wg0", "active": False}]},
+                                   {"id": "4444-dddd", "name": "wg0", "active": False},
+                                   {"id": "5555-eeee", "name": "Work\\", "active": False}]},
       f"VPN: NetworkManager's VPN and WireGuard connections, which one is on ({s['vpn']})")
-klopt(s["hotspot"] is True and s["hotspot_info"]["ssid"] == "Hotspot-bugos" and s["hotspot_info"]["password"] == "secret12",
+klopt(s["hotspot"] is True and s["hotspot_info"]["ssid"] == " a:b\\c " and s["hotspot_info"]["password"] == " abc:de\\fgh",
       f"hotspot: an active Wi-Fi connection in AP mode, with its network name and password ({s.get('hotspot_info')})")
+klopt(s["wifi_naam"] == "Jan: 5\\GHz\\", f"B628: the name of the Wi-Fi as it is ({s['wifi_naam']})")
 LOG.write_text("")
 draai("--zet", "keyboard", "0")
 draai("--zet", "keyboard", "0; reboot")

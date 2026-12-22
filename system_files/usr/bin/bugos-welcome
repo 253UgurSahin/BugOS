@@ -45,7 +45,7 @@ if __name__ == "__main__" and "--steam" in sys.argv:
     sys.exit(bugos_steam_setup.main())
 
 import bugos_ui  # noqa: E402
-from bugos_base import note_text  # noqa: E402
+from bugos_base import nmcli_fields, note_text  # noqa: E402
 from bugos_ui import (  # noqa: E402
     CONFIG, Banner, Chip, Groep, IcoonChip, Kaart, KeuzeKaart, Knop, SchakelRij, Tegel, TitleBar, achtergrond_beeld,
     bestaat, draai, label, maak_app, ronde_pixmap, schuifbaar, start, t, uitvoeren,
@@ -101,12 +101,11 @@ def verbinding() -> tuple[bool, str]:
         return False, ""
     verbonden, naam = False, ""
     for regel in uit.splitlines():
-        soort, _, rest = regel.strip().partition(":")
-        staat, _, verbinding_naam = rest.partition(":")
+        soort, staat, verbinding_naam = (nmcli_fields(regel) + ["", ""])[:3]
         if soort in ("wifi", "ethernet") and staat.startswith("connected"):
             verbonden = True
             if soort == "wifi" and not naam:
-                naam = verbinding_naam.replace("\\:", ":").strip()   # nmcli -t schrijft een : in een naam als \:
+                naam = verbinding_naam.strip()
     return verbonden, naam
 
 

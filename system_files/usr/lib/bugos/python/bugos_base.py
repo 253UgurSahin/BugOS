@@ -440,6 +440,17 @@ def readable_names(names: Iterable[str]) -> dict[str, str]:
     return new
 
 
+def nmcli_fields(line: str) -> list[str]:
+    """The values in a line of `nmcli -t` or `nmcli -g`: it puts a '\\' before every ':' and '\\' that is part of a value."""
+    fields = [""]
+    for sign in re.findall(r"\\.|.", line):
+        if sign == ":":
+            fields.append("")
+        else:
+            fields[-1] += sign[-1]
+    return fields
+
+
 def temp_beside(path: Path, suffix: str = ".bugos-bezig") -> tuple[int, str]:
     """A new hidden file beside path, to write in first and then put in its place (os.replace): the open file and its name,
     as mkstemp gives them. The name of path can be 255 bytes long itself, so it is cut off where needed (B391)."""

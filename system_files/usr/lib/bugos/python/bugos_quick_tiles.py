@@ -21,6 +21,7 @@ import tempfile
 from pathlib import Path
 
 import bugos_screen_order
+from bugos_base import nmcli_fields
 
 # The standard buttons, in the order the menu shows them (Wi-Fi and Bluetooth are the two large tiles).
 DEFAULT_TILES = ("wifi", "bluetooth", "niet_storen", "donker", "nachtlicht", "spel")
@@ -292,21 +293,19 @@ def parse_devices(nmcli_out: str) -> list[dict]:
     """`nmcli -t -f DEVICE,TYPE,STATE device` -> [{device, type, state}]."""
     out = []
     for line in (nmcli_out or "").splitlines():
-        parts = re.split(r"(?<!\\):", line.strip())
+        parts = nmcli_fields(line)
         if len(parts) >= 3 and parts[0]:
-            out.append({"device": parts[0].replace("\\:", ":"), "type": parts[1], "state": parts[2]})
+            out.append({"device": parts[0], "type": parts[1], "state": parts[2]})
     return out
 
 
 def parse_connections(nmcli_out: str) -> list[dict]:
-    """`nmcli -t -f NAME,UUID,TYPE,ACTIVE connection show` (escaped ':' in names) -> list of dicts."""
+    """`nmcli -t -f NAME,UUID,TYPE,ACTIVE connection show` -> list of dicts."""
     out = []
     for line in (nmcli_out or "").splitlines():
-        parts = re.split(r"(?<!\\):", line.strip())
-        if len(parts) < 4:
-            continue
-        name = parts[0].replace("\\:", ":").replace("\\\\", "\\")
-        out.append({"name": name, "uuid": parts[1], "type": parts[2], "active": parts[3] == "yes"})
+        parts = nmcli_fields(line)
+        if len(parts) >= 4:
+            out.append({"name": parts[0], "uuid": parts[1], "type": parts[2], "active": parts[3] == "yes"})
     return out
 
 

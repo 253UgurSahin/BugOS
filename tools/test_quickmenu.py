@@ -427,6 +427,15 @@ for style in ("Basic", "Fusion"):
     click(view, item("row-2222-bbbb"))
     check(sent == [("keyboard", "1"), ("vpn", "2222-bbbb")], f"[{style}] keyboard layout and VPN from their lists ({sent})")
     # Connecting failed: the VPN is not marked as connected, and the message shows under the list.
+    # B628: a '$' in them is just a '$' (in the text that JavaScript's replace() puts in, '$$' means '$' and '$&' what was there)
+    q.setProperty("status", dict(BASE, tiles=["hotspot"], hotspot=True, hotspot_info={"ssid": "Jan $$ $&", "password": "Pa$$w0rd $' $&"}))
+    seen = []
+    for shown in (False, True):
+        q.setProperty("showPassword", shown)
+        wait(30)
+        seen.append(text())
+    q.setProperty("showPassword", False)
+    check(seen == ["Hotspot: Jan $$ $&", "Password: Pa$$w0rd $' $&"], f"[{style}] B628: the hotspot's name and password as they are ({seen})")
     q.setProperty("status", dict(BASE, tiles=["keyboard", "vpn", "hotspot"], keyboard=layouts, vpn=vpn,
                                  error="Couldn't connect to Office."))
     wait(50)
