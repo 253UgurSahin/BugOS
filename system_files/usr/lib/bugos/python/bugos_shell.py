@@ -423,11 +423,11 @@ class ActieBalk(QFrame):
         self.lay.addSpacing(6)
         self.lay.addWidget(self.sluit)
 
-    def toon(self, n: int, zichtbaar: set[str] | None = None, woord: tuple[str, str] = ("gekozen", "selected")) -> None:
+    def toon(self, n: int, zichtbaar: set[str] | None = None) -> None:
         if not n:
             self.hide()
             return
-        self.aantal.setText(f"{n} {t(*woord)}")
+        self.aantal.setText(f"{n} {t('gekozen', 'selected')}")
         for sleutel, k in self.knoppen.items():
             k.setVisible(zichtbaar is None or sleutel in zichtbaar)
         self.adjustSize()

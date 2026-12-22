@@ -6,7 +6,8 @@ Usage:  python3 tools/collect-translations.py [language]
   with one, like de  -> adds the new texts to de.json; what is translated stays
 
 In the code every text is there twice: t("Nederlands", "English"). This finds the English ones and puts them in a JSON file,
-{ "English text": "" }, where a translator fills in the empty places.
+{ "English text": "" }, where a translator fills in the empty places. A text that comes from a table, a class or an argument is
+found too (texts_by_name.py); a call of t() of which the text cannot be found is named.
 """
 
 import ast
@@ -15,29 +16,63 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from texts_by_name import Programs, Unknown  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 BRONNEN = ROOT / "system_files" / "usr"
 DOEL = BRONNEN / "share" / "bugos" / "translations"  # hier zoeken de apps (bugos_base.VERTALINGEN)
 
 
+# Calls of t() that get their texts from a file: which function, and the files (in usr/share). No file: there is nothing for a
+# translator, only names of programs, or texts that stand in the code too (settings-index.json is made from the pages).
+FROM_FILES = {
+    "bugos_download_apps.DownloadApp.display": (),
+    "bugos_overstap_toepassen.suggesties": ("bugos/overstap-apps.json",),
+    "bugos_settings_search.text_of": (),
+    "bugos_store_aliases.Alias.name": (),
+    "bugos_store_aliases.Target.text": ("bugos/windows-apps.json", "bugos/windows-names.json"),
+    "bugos_ui.app_identity": ("applications/bugos-*.desktop",),
+}
 # Texts with a part that changes, by the kind of program: t(..., f"...") and t "..." "... $n". They cannot be looked up (yet).
 OVERGESLAGEN = {"Python": 0, "bash": 0}
 
 
-def uit_python(pad: Path) -> set[str]:
-    teksten = set()
-    try:
-        boom = ast.parse(pad.read_text(encoding="utf-8"))
-    except (SyntaxError, UnicodeDecodeError):
-        return teksten
-    for knoop in ast.walk(boom):
-        if isinstance(knoop, ast.Call) and isinstance(knoop.func, ast.Name) and knoop.func.id == "t" \
-                and len(knoop.args) == 2:
-            if isinstance(knoop.args[1], ast.Constant) and isinstance(knoop.args[1].value, str):
-                teksten.add(knoop.args[1].value)
-            elif isinstance(knoop.args[1], ast.JoinedStr):
-                OVERGESLAGEN["Python"] += 1
+def uit_python(*paden: Path, unclear: list[str] | None = None) -> set[str]:
+    """The texts of these programs. unclear gets the calls of which the text cannot be found."""
+    programs, teksten = Programs(), set()
+    for pad in paden:
+        try:
+            boom = ast.parse(pad.read_text(encoding="utf-8"))
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        # With a t() of its own (bugos-start-data) a program does not read the dictionaries.
+        if pad.stem == "bugos_base" or not any(isinstance(x, ast.FunctionDef) and x.name == "t" for x in boom.body):
+            programs.add(pad, boom)
+    for call in programs.called_as("t"):
+        pad, function = programs.place(call)
+        files = FROM_FILES.get(f"{pad.stem}.{function}")
+        try:
+            found, changing = programs.english(call) if files is None else ({*uit_bestand(*files)}, 0)
+        except Unknown as e:
+            if unclear is not None:
+                unclear.append(f"{pad.name}:{call.lineno} {ast.unparse(call)}: {e}")
+            continue
+        teksten |= found
+        OVERGESLAGEN["Python"] += changing
     return teksten
+
+
+def uit_bestand(*names: str) -> set[str]:
+    """The texts of files that are no program: "en" in a JSON file, Name in a .desktop file."""
+    teksten = set()
+    for pad in (p for name in names for p in (BRONNEN / "share").glob(name)):
+        tekst = pad.read_text(encoding="utf-8")
+        if pad.suffix == ".json":
+            json.loads(tekst, object_hook=lambda part: teksten.add(part.get("en")))
+        else:
+            teksten.update(re.findall("^Name=(.+)", tekst, re.M)[:1])
+    return teksten - {None, ""}
 
 
 BASH_T = re.compile(r'(?<![\w$.-])t\s+(?:\\\s*)?"((?:[^"\\$]|\\.)*)"\s+(?:\\\s*)?"((?:[^"\\$]|\\.)*)"')
@@ -52,20 +87,26 @@ def uit_bash(pad: Path) -> set[str]:
     return {re.sub(r'\\([$`"\\])', r"\1", m.group(2)) for m in gevonden}
 
 
-def main() -> int:
-    if len(sys.argv) > 2 or sys.argv[1:] and not re.fullmatch("[a-z]{2,3}", sys.argv[1]):
-        print(__doc__.strip())
-        return 0 if sys.argv[1:] in (["-h"], ["--help"]) else 2
-    teksten: set[str] = set()
+def all_texts() -> tuple[set[str], list[str]]:
+    """The English texts of BugOS, and the calls of t() of which the text cannot be found."""
     OVERGESLAGEN.update(Python=0, bash=0)
-    for pad in BRONNEN.rglob("*"):
+    python, teksten, unclear = [], set(), []
+    for pad in sorted(BRONNEN.rglob("*")):
         if not pad.is_file():
             continue
         kop = pad.read_bytes()[:40]
         if pad.suffix == ".py" or kop.startswith(b"#!/usr/bin/python3"):
-            teksten |= uit_python(pad)
+            python.append(pad)
         elif pad.suffix == ".sh" or kop.startswith(b"#!/usr/bin/bash"):
             teksten |= uit_bash(pad)
+    return teksten | uit_python(*python, unclear=unclear), unclear
+
+
+def main() -> int:
+    if len(sys.argv) > 2 or sys.argv[1:] and not re.fullmatch("[a-z]{2,3}", sys.argv[1]):
+        print(__doc__.strip())
+        return 0 if sys.argv[1:] in (["-h"], ["--help"]) else 2
+    teksten, unclear = all_texts()
 
     naam = (sys.argv[1] if len(sys.argv) > 1 else "template") + ".json"
     bestand = DOEL / naam
@@ -82,6 +123,9 @@ def main() -> int:
     if gone:
         print(f"Not used now: {len(gone)} translated text{'s' * (len(gone) > 1)} that BugOS no longer has. They stay at the end of "
               "the file:" + "".join(f"\n  {k}" for k in gone))
+    if unclear:
+        print("Not in the list, because it is not clear which texts these show. Write the texts in the call, or in a table that it "
+              "names; for texts from a file, see FROM_FILES in this script:" + "".join(f"\n  {x}" for x in unclear))
     if any(OVERGESLAGEN.values()):
         print(f"Skipped, because a part of the text changes: {OVERGESLAGEN['Python']} in Python and {OVERGESLAGEN['bash']} in "
               "bash; see docs/TRANSLATING.md.")

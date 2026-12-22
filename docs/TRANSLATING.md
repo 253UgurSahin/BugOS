@@ -46,6 +46,10 @@ A translation of a text that BugOS no longer has is kept too, at the end of the 
 The script writes to `system_files/usr/share/bugos/translations/`, the same folder the apps read from.
 Run it again after merging new screens, so `template.json` has every text.
 
+A text may also reach `t()` through a table, a class or an argument, like `t(*ROW)` or `t(self.title_nl, self.title_en)`: the
+script follows the name back to the texts (`tools/texts_by_name.py`). A call where it cannot do that is named, and then
+`tools/test_edges.py` fails. For texts from a data file, add the function and the file to `FROM_FILES` in the script.
+
 ### What cannot be translated yet
 
 Texts with a changing part in them are written as an f-string, like `t(f"{n} GB vrij", f"{n} GB free")`, or in a
@@ -58,7 +62,10 @@ To make such a text translatable, write it with a placeholder and fill it in aft
 translator keeps `{n}` exactly as it is. In bash printf does that:
 `printf "$(t "%s is klaar" "%s is ready")" "$n"`.
 
-The start menu, the quick menu and the taskbar (QML), the start-menu helper `bugos-start-data` and the
-names of the BugOS programs in their `.desktop` files do not read these dictionaries yet: they only know
-Dutch and English. With a `de.json`, the BugOS apps become German, but those parts stay English for now
-(U276). `collect-translations.py` does not collect their texts either.
+The start menu, the quick menu and the taskbar (QML) and the start-menu helper `bugos-start-data`, which show the
+names in the `.desktop` files, do not read these dictionaries yet: they only know Dutch and English. With a
+`de.json`, the BugOS apps become German, but those parts stay English for now (U276). `collect-translations.py`
+does not collect their texts either.
+
+A few texts in the apps are chosen by language without `t()`, so they only exist in Dutch and English too: the lists
+of the Store, the names of keyboard layouts, time zones and startup apps, and the activity log of Quarantine.

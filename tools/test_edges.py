@@ -336,14 +336,10 @@ for k, v in _oud.items():
 _vt = importlib.machinery.SourceFileLoader("vertalingen", str(ROOT / "tools" / "collect-translations.py"))
 _vm = importlib.util.module_from_spec(importlib.util.spec_from_loader("vertalingen", _vt))
 _vt.exec_module(_vm)
-_nu: set = set()
-for _p in _vm.BRONNEN.rglob("*"):
-    if _p.is_file() and "__pycache__" not in _p.parts:
-        _kop = _p.read_bytes()[:40]
-        if _p.suffix == ".py" or _kop.startswith(b"#!/usr/bin/python3"):
-            _nu |= _vm.uit_python(_p)
-        elif _p.suffix == ".sh" or _kop.startswith(b"#!/usr/bin/bash"):
-            _nu |= _vm.uit_bash(_p)
+_nu, _unclear = _vm.all_texts()
+# B625: also when t() gets its texts from somewhere else, the tool knows them: a text that it misses stays English in every other
+# language, and nobody notices. Not clear? Then write the call simpler, or name the file with the texts in FROM_FILES.
+klopt(not _unclear, f"translations: of every t() the tool knows which texts it shows; not clear: {_unclear}")
 _sjabloon = set(json.loads((_vm.DOEL / "template.json").read_text(encoding="utf-8")))
 _mist = sorted(_nu - _sjabloon)
 # The taskbar is centred by default (Settings > Taskbar can move it left), so Start is not 'at the bottom left' (B030).
@@ -394,6 +390,69 @@ _answers = [_collect("--help"), _collect("de", "fr"), _collect("German")]
 klopt([c for c, _x in _answers] == [0, 2, 2] and all("collect-translations.py" in x for _c, x in _answers)
       and sorted(x.name for x in _german.parent.iterdir()) == _there,
       f"translations: --help is not a language ({[c for c, _x in _answers]}, {sorted(x.name for x in _german.parent.iterdir())})")
+# B625: the ways in which a text reaches t() under a name, and two that cannot be followed.
+(_small / "usr/tables.py").write_text('''
+SHORT = {"off": ("Uit", "Off")}
+def of_a_disk(n): return "schijf", f"disk {n}"
+''')
+(_small / "usr/names.py").write_text('''
+import json
+from dataclasses import dataclass
+from tables import SHORT, of_a_disk
+from bugos_base import t
+STATES = {"on": ("Aan", "On"), **SHORT}
+STATES["busy"] = ("Bezig", "Busy")
+ROWS = [(1, "Een", "One"), (2, "Twee", "Two")]
+ROWS.append((3, "Drie", "Three"))
+PLACE = "Overal", "Everywhere"
+class Page:
+    title_nl = title_en = ""
+    def show(self): return t(self.title_nl, self.title_en)
+class Sound(Page):
+    title_nl, title_en = "Geluid", "Sound"
+@dataclass
+class Key:
+    code: str
+    nl: str
+    en: str = "Some key"
+def row(nl, en="A row"): return label(t(nl, en))
+def clicked(nl, en): return t(nl, en)
+def show(state, keys=(Key("Up", "Omhoog", en="Up"), Key("X", "Een toets"))):
+    for n, nl, en in ROWS:
+        if n > 9:
+            nl, en = PLACE
+        row(t(nl, en))
+    row("Rij", "Row")
+    row("Een rij")
+    connect(clicked)
+    return [t(key.nl, key.en) for key in keys], t(*STATES.get(state, (state, state))), t(*of_a_disk(state))
+def read(path): return t(*json.loads(path))
+def rest(chosen): return [t(nl, en) for nl, en in sorted(OTHER.values())], t(*(chosen or ("Geen", "None")))
+OTHER = {1: ("Ander", "Other")}
+rest(None)
+''')
+(_small / "usr/classes.py").write_text('''
+from bugos_base import t as text
+class Row:
+    def __init__(self, nl, en): self.text = text(nl, en)
+class Big(Row): pass
+class Small(Row):
+    def __init__(self): super().__init__("Klein", "Small")
+Big("Groot", "Big")
+STATE = "Niets", "Nothing"
+def begin():
+    global STATE
+    STATE = "Begonnen", "Started"
+def state(): return text(*STATE)
+''')
+_code, _said = _collect()
+_by_name = {*json.loads((_small / "translations/template.json").read_text(encoding="utf-8"))} - {"Settings", "Search", _asked}
+_expected = {"On", "Off", "Busy", "One", "Two", "Three", "Everywhere", "Sound", "Some key", "Up", "A row", "Row", "Other", "None",
+             "Big", "Small", "Nothing", "Started"}
+klopt(_by_name == _expected, f"translations: a text from a table, a class or an argument is in the list (missing "
+      f"{sorted(_expected - _by_name)}, too many {sorted(_by_name - _expected)})")
+klopt("names.py:22 t(nl, en)" in _said and "names.py:32 t(*json.loads(path))" in _said and _said.count("names.py") == 2
+      and "1 in Python" in _said, f"translations: the tool names the calls whose text it cannot find ({_said!r})")
 _vm.BRONNEN, _vm.DOEL, _vm.ROOT, sys.argv = _places
 
 # B033: a text with a count also has words for one: '1 file', not '1 files'. Every t("..", "..") whose English text puts
