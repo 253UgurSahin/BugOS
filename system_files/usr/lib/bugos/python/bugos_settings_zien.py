@@ -421,7 +421,7 @@ class MuisPagina(Blad):
         self.vak_lay.setSpacing(14)
         self.lay.addWidget(self.vak)
         g = self.kaart(t("Klikken", "Clicking"))
-        self.dubbel = schuifje(True, lambda aan: op_achtergrond(self, lambda: bi.zet_dubbelklik(aan), lambda _u: None))
+        self.dubbel = schuifje(True, lambda aan: self.save_setting(lambda: bi.zet_dubbelklik(aan)))
         g.voeg(Rij("vink", t("Dubbelklikken om te openen", "Double-click to open"),
                    t("Zoals in Windows. Uit: één klik opent een bestand of map.",
                      "Like in Windows. Off: one click opens a file or folder."), self.dubbel))

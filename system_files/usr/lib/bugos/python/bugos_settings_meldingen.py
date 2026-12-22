@@ -120,8 +120,7 @@ class MeldingenPagina(Blad):
 
     def set_priority(self, work, on: bool) -> None:
         self.priority_facts()
-        op_achtergrond(self, lambda: work(on), lambda ok: ok or self.melding.toon(
-            t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout"))
+        self.save_setting(lambda: work(on))
 
     def show_priority_apps(self, chosen) -> None:
         self.chosen_apps = list(chosen or [])
@@ -233,10 +232,10 @@ class MeldingenPagina(Blad):
         return "" if aan else t("Uit · je vindt ze nog wel in de lijst", "Off · you still find them in the list")
 
     def zet_app(self, app: str, aan: bool) -> None:
-        op_achtergrond(self, lambda: bi.zet_app_meldingen(app, aan), lambda _u: None)
+        self.save_setting(lambda: bi.zet_app_meldingen(app, aan))
 
     def zet(self, werk, aan: bool) -> None:
-        op_achtergrond(self, lambda: werk(aan), lambda _u: None)
+        self.save_setting(lambda: werk(aan))
 
 
 # ===================================================== standaardprogramma's ===

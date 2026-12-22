@@ -720,7 +720,7 @@ class InloggenPagina(Blad):
         g2 = self.kaart(t("Scherm op slot", "Screen lock"))
         self.slot = Keuzes([(5, t("5 min", "5 min")), (15, t("15 min", "15 min")), (30, t("30 min", "30 min")),
                             (0, t("Nooit", "Never"))])
-        self.slot.gekozen.connect(lambda m: op_achtergrond(self, lambda: bi.zet_slot_na(m), lambda _u: None))
+        self.slot.gekozen.connect(lambda m: self.save_setting(lambda: bi.zet_slot_na(m)))
         self.slot_rij = Rij("slot", t("Vanzelf op slot als je even weg bent", "Lock by itself when you step away"),
                             t("Daarna is je wachtwoord nodig", "Your password is needed after that"), self.slot)
         g2.voeg(self.slot_rij)
@@ -730,8 +730,7 @@ class InloggenPagina(Blad):
         self.deps.attach("signin-autologin-console", self.auto_rij)
         self.deps.attach("signin-lock-game-mode", self.slot_rij)
         self.slot.gekozen.connect(lambda m: self.deps.update(lock=m))
-        self.slot_slaap = schuifje(True, lambda aan: op_achtergrond(self, lambda: bi.zet_slot_na_slapen(aan),
-                                                                     lambda _u: None))
+        self.slot_slaap = schuifje(True, lambda aan: self.save_setting(lambda: bi.zet_slot_na_slapen(aan)))
         g2.voeg(Rij("maan", t("Wachtwoord vragen na de slaapstand", "Ask for the password after sleep"), "",
                     self.slot_slaap))
         nu = Knop(t("Nu op slot", "Lock now"), "gewoon", "lijn:slot")

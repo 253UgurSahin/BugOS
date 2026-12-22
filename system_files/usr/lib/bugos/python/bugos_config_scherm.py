@@ -1122,15 +1122,16 @@ def nachtlicht() -> bool:
     return _c.kde_lees("kwinrc", "NightColor", "Active", "false") == "true"
 
 
-def zet_nachtlicht(aan: bool) -> None:
+def zet_nachtlicht(aan: bool) -> bool:
     """Warmer licht 's avonds (zoals 'Nachtlampje' in Windows); KWin regelt de tijden zelf."""
     if _c.VOORBEELD:
         _c._VB["nachtlicht"] = aan
-        return
+        return True
     # Met --notify (via kde_schrijf), anders ziet KWin het pas na opnieuw inloggen.
-    _c.kde_schrijf("kwinrc", "NightColor", "Active", "true" if aan else "false")
+    saved = _c.kde_schrijf("kwinrc", "NightColor", "Active", "true" if aan else "false")
     _c.draai("gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", "/KWin", "--method",
           "org.kde.KWin.reconfigure", timeout=5)
+    return saved
 
 
 # ================================================================= energie ===
@@ -1565,16 +1566,14 @@ def _energie_getal(groep: str, sleutel: str, standaard: int) -> int:
         return standaard
 
 
-def _zet_energie(groep: str, sleutel: str, waarde: int, alle: bool = False) -> None:
+def _zet_energie(groep: str, sleutel: str, waarde: int, alle: bool = False) -> bool:
     """Alleen voor de stand die nu geldt (aan de lader of op de accu), zoals de pagina hem toont. Eerst schreven we alle
     drie, en dan waren KDE's kortere accutijden voor altijd weg, en sliep een bijna lege laptop niet meer (U454).
     Is de keuze KDE's eigen tijd, dan de sleutel weghalen: dan geldt KDE's standaard weer.
     alle: voor de deksel en de aan/uit-knop, die geen 'tijden van nu' zijn: overal hetzelfde (U461)."""
-    for profiel in (PROFIELGROEPEN if alle else (_profiel(),)):
-        if _KDE_STANDAARD.get((profiel, sleutel)) == waarde:
-            _c.kde_schrijf("powerdevilrc", [profiel, groep], sleutel, None)
-        else:
-            _c.kde_schrijf("powerdevilrc", [profiel, groep], sleutel, str(waarde))
+    return all([_c.kde_schrijf("powerdevilrc", [profiel, groep], sleutel,
+                               None if _KDE_STANDAARD.get((profiel, sleutel)) == waarde else str(waarde))
+                for profiel in (PROFIELGROEPEN if alle else (_profiel(),))])
 
 
 def scherm_uit_na() -> int:
@@ -1592,20 +1591,21 @@ def scherm_uit_na() -> int:
     return seconden
 
 
-def zet_scherm_uit_na(seconden: int) -> None:
+def zet_scherm_uit_na(seconden: int) -> bool:
     if _c.VOORBEELD:
         _c._VB["scherm_uit"] = seconden
-        return
+        return True
     # Een tijd van 0 is voor KDE niet 'nooit': dan zet hij het scherm toch uit (na 30 s) en dimt hij meteen.
     # Daarom voor 'nooit' het uitzetten en dimmen zelf uitzetten, en anders weer aan.
     aan = "true" if seconden else "false"
     profiel = _profiel()   # alleen de stand die nu geldt (U454)
-    _c.kde_schrijf("powerdevilrc", [profiel, "Display"], "TurnOffDisplayWhenIdle", aan)
-    _c.kde_schrijf("powerdevilrc", [profiel, "Display"], "DimDisplayWhenIdle", aan)
+    saved = [_c.kde_schrijf("powerdevilrc", [profiel, "Display"], key, aan)
+             for key in ("TurnOffDisplayWhenIdle", "DimDisplayWhenIdle")]
     if seconden:
-        _zet_energie("Display", "TurnOffDisplayIdleTimeoutSec", seconden)
-        _zet_energie("Display", "DimDisplayIdleTimeoutSec", max(60, seconden - 60))
+        saved.append(_zet_energie("Display", "TurnOffDisplayIdleTimeoutSec", seconden))
+        saved.append(_zet_energie("Display", "DimDisplayIdleTimeoutSec", max(60, seconden - 60)))
     energie_herlees()
+    return all(saved)
 
 
 def slaap_na() -> int:
@@ -1616,14 +1616,15 @@ def slaap_na() -> int:
     return _energie_getal("SuspendAndShutdown", "AutoSuspendIdleTimeoutSec", 900)
 
 
-def zet_slaap_na(seconden: int) -> None:
+def zet_slaap_na(seconden: int) -> bool:
     if _c.VOORBEELD:
         _c._VB["slaap"] = seconden
-        return
-    _zet_energie("SuspendAndShutdown", "AutoSuspendAction", KNOP_SLAPEN if seconden else KNOP_NIETS)
+        return True
+    saved = _zet_energie("SuspendAndShutdown", "AutoSuspendAction", KNOP_SLAPEN if seconden else KNOP_NIETS)
     if seconden:
-        _zet_energie("SuspendAndShutdown", "AutoSuspendIdleTimeoutSec", seconden)
+        saved = _zet_energie("SuspendAndShutdown", "AutoSuspendIdleTimeoutSec", seconden) and saved
     energie_herlees()
+    return saved
 
 
 def aanuit_knop() -> int:
@@ -1632,12 +1633,13 @@ def aanuit_knop() -> int:
     return _energie_getal("SuspendAndShutdown", "PowerButtonAction", KNOP_VRAGEN)
 
 
-def zet_aanuit_knop(waarde: int) -> None:
+def zet_aanuit_knop(waarde: int) -> bool:
     if _c.VOORBEELD:
         _c._VB["aanuit"] = waarde
-        return
-    _zet_energie("SuspendAndShutdown", "PowerButtonAction", waarde, alle=True)
+        return True
+    saved = _zet_energie("SuspendAndShutdown", "PowerButtonAction", waarde, alle=True)
     energie_herlees()
+    return saved
 
 
 def deksel() -> int:
@@ -1647,9 +1649,10 @@ def deksel() -> int:
     return _energie_getal("SuspendAndShutdown", "LidAction", KNOP_SLAPEN)
 
 
-def zet_deksel(waarde: int) -> None:
+def zet_deksel(waarde: int) -> bool:
     if _c.VOORBEELD:
         _c._VB["deksel"] = waarde
-        return
-    _zet_energie("SuspendAndShutdown", "LidAction", waarde, alle=True)
+        return True
+    saved = _zet_energie("SuspendAndShutdown", "LidAction", waarde, alle=True)
     energie_herlees()
+    return saved

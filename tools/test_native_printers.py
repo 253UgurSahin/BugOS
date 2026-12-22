@@ -33,6 +33,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.dont_write_bytecode = True
 
 import bugos_config as bi  # noqa: E402
+import fake_kconfig  # noqa: E402
 
 fouten = 0
 IK = getpass.getuser()
@@ -55,6 +56,8 @@ def vang_cups(functie, *args, antwoord=lambda cmd: (0, ""), beheerder: bool = Tr
     def nep(*cmd, **kw):
         opdrachten.append(cmd)
         tijden.append(kw.get("timeout"))
+        if cmd[0] == "kwriteconfig6":   # saved for real, in the home folder of this test (kde_saved looks there)
+            fake_kconfig.save(cmd)
         return antwoord(cmd)
     bi.VOORBEELD = False
     bi.draai = bi.cups_draai = nep

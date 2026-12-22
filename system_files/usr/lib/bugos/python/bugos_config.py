@@ -97,13 +97,51 @@ def kde_lees_groepen(bestand: str, groepen: list[str], sleutel: str, standaard: 
 
 def kde_schrijf(bestand: str, groepen: str | list[str], sleutel: str, waarde: str | None) -> bool:
     """Schrijf één KDE-instelling en zeg het tegen de programma's die open staan (--notify).
-    waarde None haalt de instelling weg."""
+    waarde None haalt de instelling weg. False: it was not saved."""
+    groepen = [groepen] if isinstance(groepen, str) else list(groepen)
     cmd = ["kwriteconfig6", "--file", bestand]
-    for g in [groepen] if isinstance(groepen, str) else groepen:
+    for g in groepen:
         cmd += ["--group", g]
     cmd += ["--key", sleutel, "--notify"]
     cmd += ["--delete"] if waarde is None else [waarde]
-    return draai(*cmd, timeout=5)[0] == 0
+    return draai(*cmd, timeout=5)[0] == 0 and kde_saved(bestand, groepen, sleutel, waarde)
+
+
+def _own_entry(file: str, groups: list[str], key: str) -> str | None:
+    """A key as it stands in the user's own file; None when it is not there, or taken away (key[$d])."""
+    folder = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    group, inside, found = "".join(f"[{g}]" for g in groups), False, None
+    try:
+        with open(os.path.join(folder, file), encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                line = line.rstrip("\n")
+                if line.startswith("["):
+                    inside = line == group
+                elif inside and line == f"{key}[$d]":
+                    found = None
+                elif inside and line.startswith(f"{key}="):
+                    found = line[len(key) + 1:]
+    except OSError:
+        pass
+    return found
+
+
+_SWITCH = {**dict.fromkeys(("true", "1", "on", "yes"), "true"), **dict.fromkeys(("false", "0", "off", "no"), "false")}
+
+
+def kde_saved(file: str, groups: list[str], key: str, value: str | None) -> bool:
+    """Is it really in the file? On a full disk kwriteconfig6 saves nothing and still ends with 0. This looks up one key in the
+    user's own file, which takes no time and no other program."""
+    own = _own_entry(file, groups, key)
+    if own == value:
+        return True
+    if value is None:
+        return False
+    if not shutil.which("kreadconfig6"):
+        return True   # nobody to ask: what kwriteconfig6 said counts
+    # Not there as written: KDE leaves out what the system's file says already, and may write a value in another form.
+    now = kde_lees_groepen(file, groups, key)
+    return _SWITCH.get(now.lower(), now) == _SWITCH.get(value.strip().lower(), value.strip())
 
 
 def kwin_herlees() -> None:

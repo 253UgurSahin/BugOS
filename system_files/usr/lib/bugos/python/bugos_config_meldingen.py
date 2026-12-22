@@ -59,12 +59,12 @@ def niet_storen() -> bool:
     return lees_tot(_c.kde_lees("plasmanotifyrc", "DoNotDisturb", "Until", ""))
 
 
-def zet_niet_storen(aan: bool) -> None:
+def zet_niet_storen(aan: bool) -> bool:
     """Aan: geen pop-ups tot je het weer uitzet (ze komen wel in de lijst)."""
     if _c.VOORBEELD:
         _c._VB["niet_storen"] = aan
-        return
-    _c.kde_schrijf("plasmanotifyrc", "DoNotDisturb", "Until", "2999,12,31,0,0,0" if aan else None)
+        return True
+    return _c.kde_schrijf("plasmanotifyrc", "DoNotDisturb", "Until", "2999,12,31,0,0,0" if aan else None)
 
 
 def stil_bij_games() -> bool:
@@ -73,11 +73,11 @@ def stil_bij_games() -> bool:
     return _c.kde_lees("plasmanotifyrc", "DoNotDisturb", "WhenFullscreen", "true") == "true"
 
 
-def zet_stil_bij_games(aan: bool) -> None:
+def zet_stil_bij_games(aan: bool) -> bool:
     if _c.VOORBEELD:
         _c._VB["stil_bij_games"] = aan
-        return
-    _c.kde_schrijf("plasmanotifyrc", "DoNotDisturb", "WhenFullscreen", "true" if aan else "false")
+        return True
+    return _c.kde_schrijf("plasmanotifyrc", "DoNotDisturb", "WhenFullscreen", "true" if aan else "false")
 
 
 def meldingsgeluid() -> bool:
@@ -88,11 +88,11 @@ def meldingsgeluid() -> bool:
     return _c.kde_lees("kdeglobals", "Sounds", "Enable", "true") != "false"
 
 
-def zet_meldingsgeluid(aan: bool) -> None:
+def zet_meldingsgeluid(aan: bool) -> bool:
     if _c.VOORBEELD:
         _c._VB["geluidje"] = aan
-        return
-    _c.kde_schrijf("kdeglobals", "Sounds", "Enable", "true" if aan else "false")
+        return True
+    return _c.kde_schrijf("kdeglobals", "Sounds", "Enable", "true" if aan else "false")
 
 
 # Het tandwiel op een melding: Plasma opent dan zijn eigen (technische) pagina 'Meldingen - Systeeminstellingen'.

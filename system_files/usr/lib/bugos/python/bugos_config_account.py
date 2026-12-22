@@ -555,14 +555,15 @@ def slot_herlees() -> None:
           "--method", "org.kde.screensaver.configure", timeout=5)
 
 
-def zet_slot_na(minuten: int) -> None:
+def zet_slot_na(minuten: int) -> bool:
     if _c.VOORBEELD:
         _c._VB["slot_na"] = minuten
-        return
-    _c.kde_schrijf("kscreenlockerrc", "Daemon", "Autolock", "true" if minuten else "false")
+        return True
+    saved = _c.kde_schrijf("kscreenlockerrc", "Daemon", "Autolock", "true" if minuten else "false")
     if minuten:
-        _c.kde_schrijf("kscreenlockerrc", "Daemon", "Timeout", str(minuten))
+        saved = _c.kde_schrijf("kscreenlockerrc", "Daemon", "Timeout", str(minuten)) and saved
     slot_herlees()
+    return saved
 
 
 def slot_na_slapen() -> bool:
@@ -571,12 +572,13 @@ def slot_na_slapen() -> bool:
     return _c.kde_lees("kscreenlockerrc", "Daemon", "LockOnResume", "true") == "true"
 
 
-def zet_slot_na_slapen(aan: bool) -> None:
+def zet_slot_na_slapen(aan: bool) -> bool:
     if _c.VOORBEELD:
         _c._VB["slot_na_slapen"] = aan
-        return
-    _c.kde_schrijf("kscreenlockerrc", "Daemon", "LockOnResume", "true" if aan else "false")
+        return True
+    saved = _c.kde_schrijf("kscreenlockerrc", "Daemon", "LockOnResume", "true" if aan else "false")
     slot_herlees()
+    return saved
 
 
 def vergrendel() -> None:

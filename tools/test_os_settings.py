@@ -33,6 +33,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.dont_write_bytecode = True
 
 import bugos_config as bi  # noqa: E402
+import fake_kconfig  # noqa: E402
 
 fouten = 0
 
@@ -390,6 +391,89 @@ klopt(_wrote == [("kwriteconfig6", *_sounds, "--notify", x) for x in ("false", "
       f"B261: the sound of notifications off and on: kdeglobals [Sounds] Enable ({_wrote})")
 _read = [vang(bi.meldingsgeluid, antwoord=lambda c, v=v: (0, v if c[1:7] == _sounds else c[-1]))[1] for v in ("false\n", "true\n")]
 klopt(_read == [False, True], f"B261: and Settings reads it there ({_read})")
+
+# B264: a setting is saved when it is in the file. On a full disk kwriteconfig6 ends with 0 and saves nothing. Only the key that
+# was written is looked up, in the user's own file; KDE's own reader is only asked when it is not there as written: KDE leaves
+# out what is the default already, and a program may write it in another form.
+_conf = TMP / "saved"
+_conf.mkdir()
+
+
+def _kde(work, *args, disk="works", effective="", reader=True):
+    """What work(*args) says, and the programs it ran. disk: 'works' (kwriteconfig6 saves), 'full' (it says so and saves
+    nothing), 'locked' (it ends with 2), or the text that the file has afterwards. effective: what kreadconfig6 answers."""
+    ran = []
+
+    def run(*cmd, **_kw):
+        cmd = cmd[2:] if cmd[0] == "env" else cmd
+        ran.append(cmd[0])
+        if cmd[0] == "kreadconfig6":
+            return 0, effective + "\n"
+        if cmd[0] != "kwriteconfig6":
+            return 0, ""
+        if disk == "works":
+            fake_kconfig.save(cmd)
+        elif disk not in ("full", "locked"):
+            (_conf / cmd[cmd.index("--file") + 1]).write_text(disk)
+        return (2 if disk == "locked" else 0), ""
+
+    before = (bi.VOORBEELD, bi.draai, shutil.which, os.environ.get("XDG_CONFIG_HOME"), subprocess.Popen)
+    for f in _conf.iterdir():
+        if f.is_file():
+            f.unlink()
+    bi.VOORBEELD, bi.draai, os.environ["XDG_CONFIG_HOME"] = False, run, str(_conf)
+    shutil.which = lambda name, *a, **k: "/usr/bin/" + name if reader or name != "kreadconfig6" else None
+    subprocess.Popen = lambda *a, **k: None
+    try:
+        return work(*args), ran
+    finally:
+        bi.VOORBEELD, bi.draai, shutil.which, _old, subprocess.Popen = before
+        os.environ.pop("XDG_CONFIG_HOME") if _old is None else os.environ.update(XDG_CONFIG_HOME=_old)
+
+
+_night = ("kwinrc", "NightColor", "Active", "true")
+_popup = ("plasmanotifyrc", ["Applications", "firefox"], "ShowPopups")
+_cases = {
+    "as it was written": (_night, {}, True),
+    "a full disk, nothing there": (_night, {"disk": "full"}, False),
+    "a full disk, the old choice still there": (_night, {"disk": "[NightColor]\nActive=false\n", "effective": "false"}, False),
+    "a locked file": (_night, {"disk": "locked"}, False),
+    "True is true": (_night, {"disk": "[NightColor]\nActive=True\n", "effective": "True"}, True),
+    "1 is true": (_night, {"disk": "[NightColor]\nActive=1\n", "effective": "1"}, True),
+    "the system's default already, left out": (_night, {"disk": "[NightColor]\nMode=Times\n", "effective": "true"}, True),
+    "only in another group": (_night, {"disk": "[Other]\nActive=true\n"}, False),
+    "a group in a group": ((*_popup, "false"), {"disk": "[Applications]\nShowPopups=true\n\n[Applications][firefox]\nSeen=true\n"
+                                                "ShowPopups=false\n\n[Applications][vlc]\nShowPopups=true\n"}, True),
+    "taken away": ((*_popup, None), {"disk": "[Applications][firefox]\nSeen=true\n"}, True),
+    "taken away, a system file has it": ((*_popup, None), {"disk": "[Applications][firefox]\nShowPopups[$d]\n"}, True),
+    "taken away, no file": ((*_popup, None), {"disk": "full"}, True),
+    "taking away did not work": ((*_popup, None), {"disk": "[Applications][firefox]\nShowPopups=false\n", "effective": "false"}, False),
+    "no kreadconfig6 here: the exit code counts": (_night, {"disk": "full", "reader": False}, True),
+}
+_got = {name: _kde(bi.kde_schrijf, *what, **how)[0] for name, (what, how, _want) in _cases.items()}
+klopt(all(_got[name] is want for name, (_w, _h, want) in _cases.items()),
+      f"B264: a KDE setting is saved when it is really in the file "
+      f"({[name for name, (_w, _h, want) in _cases.items() if _got[name] is not want]})")
+_ran = _kde(bi.kde_schrijf, *_night)[1]
+klopt("kreadconfig6" not in _ran and _ran.count("kwriteconfig6") == 1, f"B264: and looking costs no extra program ({_ran})")
+
+import bugos_settings_multitasking as _mt  # noqa: E402
+
+_apps_dir = TMP / "vk-apps"
+_apps_dir.mkdir()
+(_apps_dir / "org.kde.plasma.keyboard.desktop").touch()
+os.environ["BUGOS_APPLICATIONS"] = str(_apps_dir)
+_setters = [(bi.zet_niet_storen, True), (bi.zet_stil_bij_games, False), (bi.zet_meldingsgeluid, False), (bi.zet_nachtlicht, True),
+            (bi.zet_scherm_uit_na, 300), (bi.zet_scherm_uit_na, 0), (bi.zet_slaap_na, 1800), (bi.zet_slaap_na, 0),
+            (bi.zet_aanuit_knop, bi.KNOP_UIT), (bi.zet_deksel, bi.KNOP_NIETS), (bi.zet_slot_na, 5), (bi.zet_slot_na, 0),
+            (bi.zet_slot_na_slapen, False), (bi.zet_dubbelklik, False), (bi.zet_grote_tekst, True), (bi.zet_grote_aanwijzer, True),
+            (bi.zet_schud_aanwijzer, False), (bi.zet_toetshulp, "plaktoetsen", True), (bi.zet_animaties, False),
+            (bi.zet_aanwijzer_kleur, "wit"), (bi.zet_kleurfilter, "grijs"), (bi.zet_flits, True), (bi.zet_schermtoetsenbord, True),
+            (bi.zet_onthoud_recent, False), (_mt.set_snap_windows, False), (_mt.set_snap_assist, False)]
+_answers = {f"{f.__name__}{tuple(a)}": [_kde(f, *a, disk=d)[0] for d in ("works", "full", "locked")] for f, *a in _setters}
+_wrong = {k: v for k, v in _answers.items() if v != [True, False, False]}
+klopt(not _wrong, f"B264: every setting of KDE says whether it was saved: yes, not on a full disk, not when it is locked ({_wrong})")
+os.environ.pop("BUGOS_APPLICATIONS")
 
 
 # U011: een bekend netwerk met een veranderd wachtwoord: opnieuw vragen, en het opgeslagen netwerk starten met
@@ -1825,6 +1909,48 @@ _deploys["deployments"] = [{"booted": True, "version": "2026.12.18", "timestamp"
                            {"booted": False, "version": "2026.12.17", "timestamp": 1765996567}]
 klopt(_sys.versies() == (None, "2026.12.17"), f"updated: the previous version to go back to ({_sys.versies()!r})")
 bi.VOORBEELD, _sys.bestaat, _sys.draai = _oud_versies
+
+# B264: a setting that could not be saved: a short message, and the page shows again what is really set.
+_rows = {
+    "Screen off": ("energie", "zet_scherm_uit_na", lambda p: (p.scherm_uit.knoppen[300], p.scherm_uit.knoppen[600])),
+    "Sleep": ("energie", "zet_slaap_na", lambda p: (p.slaap.knoppen[3600], p.slaap.knoppen[1800])),
+    "Power button": ("energie", "zet_aanuit_knop", lambda p: (p.aanuit.knoppen[bi.KNOP_UIT], p.aanuit.knoppen[bi.KNOP_VRAGEN])),
+    "Close the laptop": ("energie", "zet_deksel", lambda p: (p.deksel.knoppen[bi.KNOP_NIETS], p.deksel.knoppen[bi.KNOP_SLAPEN])),
+    "Night light": ("scherm", "zet_nachtlicht", lambda p: (p.nacht, None)),
+    "Do not disturb": ("meldingen", "zet_niet_storen", lambda p: (p.storen, None)),
+    "Quiet during games": ("meldingen", "zet_stil_bij_games", lambda p: (p.games, None)),
+    "Sound with a notification": ("meldingen", "zet_meldingsgeluid", lambda p: (p.geluidje, None)),
+    "Incoming calls": ("meldingen", "set_priority_calls", lambda p: (p.calls, None)),
+    "Notifications of an app": ("meldingen", "zet_app_meldingen", lambda p: (next(iter(p.app_schuifjes.values())), None)),
+    "Lock": ("inloggen", "zet_slot_na", lambda p: (p.slot.knoppen[5], p.slot.knoppen[15])),
+    "Password after sleep": ("inloggen", "zet_slot_na_slapen", lambda p: (p.slot_slaap, None)),
+    "Double-click": ("muis", "zet_dubbelklik", lambda p: (p.dubbel, None)),
+    "Snap windows": ("multitasking", "set_snap_windows", lambda p: (p.snap, None)),
+    "Snap suggestions": ("multitasking", "set_snap_assist", lambda p: (p.assist, None)),
+}
+_message = "Kan de instelling niet opslaan."
+_bad = {}
+for _name, (_page, _setter, _find) in _rows.items():
+    _module = _mt if hasattr(_mt, _setter) else bi
+    _real = getattr(_module, _setter)
+    venster.ga_naar(_page)
+    wacht()
+    _p = venster.paginas[_page]
+    _p.melding.hide()
+    _p.melding.tekst.setText("")
+    _button, _was = _find(_p)
+    _state = _button.isChecked()
+    setattr(_module, _setter, lambda *a: False)
+    try:
+        _button.click()
+        wacht()
+    finally:
+        setattr(_module, _setter, _real)
+    _button, _was = _find(_p)
+    _back = _was.isChecked() if _was is not None else _button.isChecked() == _state
+    if not _back or _p.melding.isHidden() or _p.melding.tekst.text() != _message:
+        _bad[_name] = (f"shows what is set: {_back}", _p.melding.tekst.text())
+klopt(not _bad, f"B264: not saved: '{_message}', and the page shows what is really set ({_bad})")
 
 shutil.rmtree(TMP, ignore_errors=True)
 print()

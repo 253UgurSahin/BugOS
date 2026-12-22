@@ -73,8 +73,9 @@ def log() -> str:
 
 
 # Elke opdracht schrijft een regel in het logboek: zo zien we wat er (niet) gebeurde.
-for naam in ("kwriteconfig6", "bugos-theme", "lpoptions", "plasma-apply-wallpaperimage", "bugos-store"):
+for naam in ("bugos-theme", "lpoptions", "plasma-apply-wallpaperimage", "bugos-store"):
     nep(naam, f'echo "{naam} $*" >> "{LOG}"\nexit 0\n')
+nep("kwriteconfig6", f'echo "kwriteconfig6 $*" >> "{LOG}"\nexec python3 "{ROOT}/tools/fake_kconfig.py" "$@"\n')
 # kreadconfig6: altijd de standaard (er is nog niets gezet).
 nep("kreadconfig6", 'while [ $# -gt 0 ]; do [ "$1" = --default ] && { echo "$2"; exit 0; }; shift; done\n')
 nep("timedatectl", f'echo "timedatectl $*" >> "{LOG}"\n[ "$1" = show ] && printf "Timezone=UTC\\nNTP=yes\\n"\nexit 0\n')

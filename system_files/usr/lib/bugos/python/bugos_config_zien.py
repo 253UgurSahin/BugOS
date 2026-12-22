@@ -65,7 +65,7 @@ def reset_kde_value(bestand: str, groep: str, sleutel: str) -> bool:
         zonder = ("env", f"XDG_CONFIG_DIRS={leeg}", "kwriteconfig6", "--file", bestand, "--group", groep,
                   "--key", sleutel)
         _c.draai(*zonder, "-", timeout=5)
-        return _c.draai(*zonder, "--notify", "--delete", timeout=5)[0] == 0
+        return _c.draai(*zonder, "--notify", "--delete", timeout=5)[0] == 0 and _c.kde_saved(bestand, [groep], sleutel, None)
 
 
 def lees_letter(tekst: str) -> tuple[str, int]:
@@ -83,11 +83,12 @@ def grote_tekst() -> bool:
     return lees_letter(_c.kde_lees("kdeglobals", "General", "font", ""))[1] >= GROTE_LETTERS
 
 
-def zet_grote_tekst(aan: bool) -> None:
+def zet_grote_tekst(aan: bool) -> bool:
     """Grotere letters overal: menu's, knoppen, vensters. De lettersoort blijft wat hij was."""
     if _c.VOORBEELD:
         _c._VB["grote_tekst"] = aan
-        return
+        return True
+    saved = []
     # Wat er stond vóór 'Grote letters', zodat 'uit' precies dat terugzet (een eigen grootte of menulettertype),
     # niet altijd 10 punten in één lettersoort (U374).
     sleutels = (("General", "font"), ("General", "menuFont"), ("General", "toolBarFont"),
@@ -103,11 +104,12 @@ def zet_grote_tekst(aan: bool) -> None:
         for groep, sleutel in sleutels:
             waarde = oud.get(f"{groep}/{sleutel}")
             if waarde and waarde not in SYSTEM_FONTS.get(f"{groep}/{sleutel}", ()):
-                _c.kde_schrijf("kdeglobals", groep, sleutel, waarde)
+                saved.append(_c.kde_schrijf("kdeglobals", groep, sleutel, waarde))
             else:
                 # Not set by the user (or a system default in an older snapshot): follow /etc/xdg, do not pin it.
-                reset_kde_value("kdeglobals", groep, sleutel)
-        voor.unlink(missing_ok=True)
+                saved.append(reset_kde_value("kdeglobals", groep, sleutel))
+        if all(saved):
+            voor.unlink(missing_ok=True)
     else:
         # Een nieuwe momentopname als 'Grote letters' nu uit staat: een oude (van voor je in KDE iets veranderde)
         # zou anders later je nieuwere lettertypes terugdraaien (U383).
@@ -123,13 +125,15 @@ def zet_grote_tekst(aan: bool) -> None:
         familie, _p = lees_letter(_c.kde_lees("kdeglobals", "General", "font", ""))
         punten = GROTE_LETTERS if aan else GEWONE_LETTERS
         for sleutel in ("font", "menuFont", "toolBarFont"):
-            _c.kde_schrijf("kdeglobals", "General", sleutel, letter(familie, punten))
-        _c.kde_schrijf("kdeglobals", "General", "smallestReadableFont", letter(familie, punten - 2))
+            saved.append(_c.kde_schrijf("kdeglobals", "General", sleutel, letter(familie, punten)))
+        saved.append(_c.kde_schrijf("kdeglobals", "General", "smallestReadableFont", letter(familie, punten - 2)))
         # The window title grows by the same factor as the other letters (12.5 px at normal size, 15 px large).
-        _c.kde_schrijf("kdeglobals", "WM", "activeFont", letter(familie, TITLE_POINTS * punten / GEWONE_LETTERS, 500))
+        saved.append(_c.kde_schrijf("kdeglobals", "WM", "activeFont",
+                                    letter(familie, TITLE_POINTS * punten / GEWONE_LETTERS, 500)))
     _c.draai("gdbus", "emit", "--session", "--object-path", "/KDEPlatformTheme", "--signal",
           "org.kde.KDEPlatformTheme.refreshFonts", timeout=5)
     _c.kwin_herlees()
+    return all(saved)
 
 
 GEWONE_AANWIJZER = 24
@@ -145,10 +149,10 @@ def grote_aanwijzer() -> bool:
         return False
 
 
-def zet_grote_aanwijzer(aan: bool) -> None:
+def zet_grote_aanwijzer(aan: bool) -> bool:
     if _c.VOORBEELD:
         _c._VB["grote_aanwijzer"] = aan
-        return
+        return True
     # Altijd zelf schrijven: plasma-apply-cursortheme doet niets (en zegt "gelukt") als het thema al het
     # huidige is, en kijkt in Plasma 6.8 niet meer naar --size (U065). Daarna het signaal dat KDE's eigen
     # instellingenscherm ook stuurt (CursorChanged = 5), zodat KWin en de open programma's het meteen zien.
@@ -163,21 +167,23 @@ def zet_grote_aanwijzer(aan: bool) -> None:
                 voor.write_text(nu)
             except OSError:
                 pass
-        _c.kde_schrijf("kcminputrc", "Mouse", "cursorSize", str(GROTE_AANWIJZER))
+        saved = _c.kde_schrijf("kcminputrc", "Mouse", "cursorSize", str(GROTE_AANWIJZER))
     else:
         try:
             oud = voor.read_text().strip()
         except OSError:
             oud = str(GEWONE_AANWIJZER)
         # Leeg: je had niets gekozen, dan de sleutel weg (KDE's standaard).
-        _c.kde_schrijf("kcminputrc", "Mouse", "cursorSize", oud if oud.isdigit() else None)
+        saved = _c.kde_schrijf("kcminputrc", "Mouse", "cursorSize", oud if oud.isdigit() else None)
         try:
-            voor.unlink()
+            if saved:
+                voor.unlink()
         except OSError:
             pass
     _c.draai("gdbus", "emit", "--session", "--object-path", "/KGlobalSettings", "--signal",
              "org.kde.KGlobalSettings.notifyChange", "5", "0", timeout=5)
     _c.kwin_herlees()
+    return saved
 
 
 def schud_aanwijzer() -> bool:
@@ -187,12 +193,13 @@ def schud_aanwijzer() -> bool:
     return _c.kde_lees("kwinrc", "Plugins", "shakecursorEnabled", "true") == "true"
 
 
-def zet_schud_aanwijzer(aan: bool) -> None:
+def zet_schud_aanwijzer(aan: bool) -> bool:
     if _c.VOORBEELD:
         _c._VB["schud"] = aan
-        return
-    _c.kde_schrijf("kwinrc", "Plugins", "shakecursorEnabled", "true" if aan else "false")
+        return True
+    saved = _c.kde_schrijf("kwinrc", "Plugins", "shakecursorEnabled", "true" if aan else "false")
     _c.kwin_herlees()
+    return saved
 
 
 def vergrootglas(stap: int) -> bool:
@@ -230,20 +237,21 @@ def toetshulp(naam: str) -> bool:
     return _c.kde_lees("kaccessrc", groep, sleutel, "false") == "true"
 
 
-def zet_toetshulp(naam: str, aan: bool) -> None:
+def zet_toetshulp(naam: str, aan: bool) -> bool:
     """Plaktoetsen, langzame toetsen en de schermlezer: kaccess van KDE regelt het verder."""
     if _c.VOORBEELD:
         _c._VB[naam] = aan
-        return
+        return True
     if naam == "schermlezer" and _schermlezer_dbus("org.kde.screenreader.setEnabled", "true" if aan else "false")[0] == 0:
-        return
+        return True
     groep, sleutel = TOETSHULP[naam]
-    _c.kde_schrijf("kaccessrc", groep, sleutel, "true" if aan else "false")
+    saved = _c.kde_schrijf("kaccessrc", groep, sleutel, "true" if aan else "false")
     if shutil.which("kaccess"):
         try:
             subprocess.Popen(["kaccess"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError:
             pass
+    return saved
 
 
 def kan_schermlezer() -> bool:
@@ -271,11 +279,11 @@ def animaties() -> bool:
         return True
 
 
-def zet_animaties(aan: bool) -> None:
+def zet_animaties(aan: bool) -> bool:
     """Off: animation speed 0, your own speed kept to put back. On: that speed again, or the system default."""
     if _c.VOORBEELD:
         _c._VB["animaties"] = aan
-        return
+        return True
     voor = _bugos_config_dir() / "animaties-voor"
     if not aan:
         eigen = own_kde_value("kdeglobals", "KDE", "AnimationDurationFactor")
@@ -287,7 +295,7 @@ def zet_animaties(aan: bool) -> None:
                 voor.unlink(missing_ok=True)   # no own speed: 'on' goes back to the system default
         except OSError:
             pass
-        _c.kde_schrijf("kdeglobals", "KDE", "AnimationDurationFactor", "0")
+        saved = _c.kde_schrijf("kdeglobals", "KDE", "AnimationDurationFactor", "0")
     else:
         try:
             oud = voor.read_text(encoding="utf-8").strip()
@@ -297,12 +305,12 @@ def zet_animaties(aan: bool) -> None:
             ok = bool(oud) and float(oud) > 0
         except ValueError:
             ok = False
-        if ok:
-            _c.kde_schrijf("kdeglobals", "KDE", "AnimationDurationFactor", oud)
-        else:
+        saved = _c.kde_schrijf("kdeglobals", "KDE", "AnimationDurationFactor", oud) if ok else \
             reset_kde_value("kdeglobals", "KDE", "AnimationDurationFactor")
-        voor.unlink(missing_ok=True)
+        if saved:
+            voor.unlink(missing_ok=True)
     _c.kwin_herlees()
+    return saved
 
 
 # ---- mouse pointer colour: BugOS's own pointer is dark ink with a white outline (/etc/xdg/kcminputrc); White is
@@ -326,17 +334,18 @@ def aanwijzer_kleur() -> str:
     return "wit" if _c.kde_lees("kcminputrc", "Mouse", "cursorTheme", "") == WIT_AANWIJZER else "zwart"
 
 
-def zet_aanwijzer_kleur(kleur: str) -> None:
+def zet_aanwijzer_kleur(kleur: str) -> bool:
     if _c.VOORBEELD:
         _c._VB["aanwijzer_kleur"] = kleur
-        return
+        return True
     if kleur == "wit":
-        _c.kde_schrijf("kcminputrc", "Mouse", "cursorTheme", WIT_AANWIJZER)
+        saved = _c.kde_schrijf("kcminputrc", "Mouse", "cursorTheme", WIT_AANWIJZER)
     else:
-        reset_kde_value("kcminputrc", "Mouse", "cursorTheme")   # back to BugOS's pointer from /etc/xdg
+        saved = reset_kde_value("kcminputrc", "Mouse", "cursorTheme")   # back to BugOS's pointer from /etc/xdg
     _c.draai("gdbus", "emit", "--session", "--object-path", "/KGlobalSettings", "--signal",
              "org.kde.KGlobalSettings.notifyChange", "5", "0", timeout=5)
     _c.kwin_herlees()
+    return saved
 
 
 # ---- KWin effects (colour filters, invert, the visual bell): a built-in effect is a plugin in kwin/effects/plugins.
@@ -398,20 +407,20 @@ def kleurfilter() -> str:
     return next((k for k, v in KLEURFILTER_MODE.items() if v == mode), "protanopie")
 
 
-def zet_kleurfilter(filter_: str) -> None:
+def zet_kleurfilter(filter_: str) -> bool:
     if _c.VOORBEELD:
         _c._VB["kleurfilter"] = filter_
-        return
+        return True
     aan = filter_ in KLEURFILTER_MODE
-    if aan:
-        _c.kde_schrijf("kwinrc", f"Effect-{KLEURFILTER}", "Mode", str(KLEURFILTER_MODE[filter_]))
-    _c.kde_schrijf("kwinrc", "Plugins", f"{KLEURFILTER}Enabled", "true" if aan else "false")
+    saved = not aan or _c.kde_schrijf("kwinrc", f"Effect-{KLEURFILTER}", "Mode", str(KLEURFILTER_MODE[filter_]))
+    saved = _c.kde_schrijf("kwinrc", "Plugins", f"{KLEURFILTER}Enabled", "true" if aan else "false") and saved
     _c.kwin_herlees()
     if aan:
         _effect_dbus("loadEffect", KLEURFILTER)
         _effect_dbus("reconfigureEffect", KLEURFILTER)
     else:
         _effect_dbus("unloadEffect", KLEURFILTER)
+    return saved
 
 
 def kleuren_omkeren() -> bool:
@@ -438,17 +447,18 @@ def flits() -> bool:
     return _c.kde_lees("kaccessrc", "Bell", "VisibleBell", "false") == "true"
 
 
-def zet_flits(aan: bool) -> None:
+def zet_flits(aan: bool) -> bool:
     if _c.VOORBEELD:
         _c._VB["flits"] = aan
-        return
-    _c.kde_schrijf("kaccessrc", "Bell", "VisibleBell", "true" if aan else "false")
+        return True
+    saved = _c.kde_schrijf("kaccessrc", "Bell", "VisibleBell", "true" if aan else "false")
     if aan:
-        _c.kde_schrijf("kwinrc", "Plugins", f"{FLITS_EFFECT}Enabled", "true")
+        saved = _c.kde_schrijf("kwinrc", "Plugins", f"{FLITS_EFFECT}Enabled", "true") and saved
     _c.kwin_herlees()
     if aan:
         _effect_dbus("loadEffect", FLITS_EFFECT)
     _effect_dbus("reconfigureEffect", FLITS_EFFECT)
+    return saved
 
 
 MONO = "node.features.audio.mono"
@@ -509,12 +519,11 @@ def zet_schermtoetsenbord(aan: bool) -> bool:
     bestand = schermtoetsenbord_bestand()
     if aan and not bestand:
         return False
-    if aan:
-        _c.kde_schrijf("kwinrc", "Wayland", "InputMethod", bestand)
-    _c.kde_schrijf("kwinrc", "Wayland", "VirtualKeyboardEnabled", "true" if aan else "false")
+    saved = not aan or _c.kde_schrijf("kwinrc", "Wayland", "InputMethod", bestand)
+    saved = _c.kde_schrijf("kwinrc", "Wayland", "VirtualKeyboardEnabled", "true" if aan else "false") and saved
     _c.kwin_herlees()
     return _c.draai("busctl", "--user", "set-property", *_VK, "enabled", "b", "true" if aan else "false",
-                    timeout=5)[0] == 0
+                    timeout=5)[0] == 0 and saved
 
 
 # ---- live captions: the Live Captions app from the Store (Flathub), opened from here once it is installed.
@@ -827,8 +836,8 @@ def dubbelklik() -> bool:
     return _c.kde_lees("kdeglobals", "KDE", "SingleClick", "false") != "true"
 
 
-def zet_dubbelklik(aan: bool) -> None:
+def zet_dubbelklik(aan: bool) -> bool:
     if _c.VOORBEELD:
         _c._VB["dubbelklik"] = aan
-        return
-    _c.kde_schrijf("kdeglobals", "KDE", "SingleClick", "false" if aan else "true")
+        return True
+    return _c.kde_schrijf("kdeglobals", "KDE", "SingleClick", "false" if aan else "true")

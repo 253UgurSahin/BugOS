@@ -43,12 +43,13 @@ def snap_windows() -> bool:
     return bi.kde_lees("kwinrc", "Windows", "ElectricBorderTiling", "true") == "true"
 
 
-def set_snap_windows(on: bool) -> None:
+def set_snap_windows(on: bool) -> bool:
     if bi.VOORBEELD:
         bi._VB["snap_windows"] = on
-        return
-    bi.kde_schrijf("kwinrc", "Windows", "ElectricBorderTiling", "true" if on else "false")
+        return True
+    saved = bi.kde_schrijf("kwinrc", "Windows", "ElectricBorderTiling", "true" if on else "false")
     bi.kwin_herlees()
+    return saved
 
 
 def snap_assist_installed() -> bool:
@@ -65,13 +66,14 @@ def snap_assist() -> bool:
     return bi.kde_lees("kwinrc", "Plugins", f"{EFFECT}Enabled", "true") == "true"
 
 
-def set_snap_assist(on: bool) -> None:
+def set_snap_assist(on: bool) -> bool:
     """KWin loads or unloads the effect when it reconfigures (it reads [Plugins] again)."""
     if bi.VOORBEELD:
         bi._VB["snap_assist"] = on
-        return
-    bi.kde_schrijf("kwinrc", "Plugins", f"{EFFECT}Enabled", "true" if on else "false")
+        return True
+    saved = bi.kde_schrijf("kwinrc", "Plugins", f"{EFFECT}Enabled", "true" if on else "false")
     bi.kwin_herlees()
+    return saved
 
 
 # ------------------------------------------------------------------------------------------------- page ---
@@ -98,7 +100,7 @@ class MultitaskingPage(Blad):
         self.assist = None
         self.assist_row = None
         if snap_assist_installed():
-            self.assist = schuifje(snap_assist(), set_snap_assist)
+            self.assist = schuifje(snap_assist(), lambda on: self.saved(set_snap_assist(on)))
             self.assist_row = beta_row(Rij("snap-suggestions", t("Suggesties tonen bij vastklikken",
                                                                  "Show snap suggestions"),
                                            t("Als ik een venster vastklik, voorstellen wat ernaast kan",
@@ -112,8 +114,9 @@ class MultitaskingPage(Blad):
         self.show_state()
 
     def set_snap(self, on: bool) -> None:
-        set_snap_windows(bool(on))
+        saved = set_snap_windows(bool(on))
         self.show_state()
+        self.saved(saved)
 
     def show_state(self) -> None:
         on = snap_windows()

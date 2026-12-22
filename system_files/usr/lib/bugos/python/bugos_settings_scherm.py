@@ -476,7 +476,7 @@ class SchermPagina(Blad):
         g.voeg(self.helder_rij)
         # At once on a laptop (how bright it is follows); a monitor on a PC only when KDE says that it can (B134).
         self.show_brightness(bi.VOORBEELD or bi.backlight() is not None)
-        self.nacht = schuifje(False, lambda aan: (op_achtergrond(self, lambda: bi.zet_nachtlicht(aan), lambda _u: None),
+        self.nacht = schuifje(False, lambda aan: (self.save_setting(lambda: bi.zet_nachtlicht(aan)),
                                                   self.deps.update(night_light=aan)))
         self.nacht_rij = Rij("maan", t("Nachtlicht", "Night light"),
                              t("'s Avonds warmer licht, prettiger voor je ogen",
@@ -1106,13 +1106,13 @@ class EnergiePagina(Blad):
         g = self.kaart(t("Scherm uit en slapen", "Screen off and sleep"))
         self.scherm_uit = Keuzes([(300, t("5 min", "5 min")), (600, t("10 min", "10 min")), (1800, t("30 min", "30 min")),
                                   (0, t("Nooit", "Never"))])
-        self.scherm_uit.gekozen.connect(lambda s: op_achtergrond(self, lambda: bi.zet_scherm_uit_na(s), lambda _u: None))
+        self.scherm_uit.gekozen.connect(lambda s: self.save_setting(lambda: bi.zet_scherm_uit_na(s)))
         self.scherm_rij = Rij("computer", t("Scherm uit als je niets doet", "Screen off when you do nothing"),
                               t("Even met de muis bewegen en het is terug", "Move the mouse and it is back"), self.scherm_uit)
         g.voeg(self.scherm_rij)
         self.slaap = Keuzes([(600, t("10 min", "10 min")), (900, t("15 min", "15 min")), (1800, t("30 min", "30 min")), (3600, t("1 uur", "1 hour")),
                              (0, t("Nooit", "Never"))])
-        self.slaap.gekozen.connect(lambda s: op_achtergrond(self, lambda: bi.zet_slaap_na(s), lambda _u: None))
+        self.slaap.gekozen.connect(lambda s: self.save_setting(lambda: bi.zet_slaap_na(s)))
         self.slaap_rij = Rij("maan", t("Slaapstand als je niets doet", "Sleep when you do nothing"),
                              t("Zuinig; alles staat er weer zodra je een toets indrukt",
                                "Saves power; everything is back as soon as you press a key"), self.slaap)
@@ -1123,11 +1123,11 @@ class EnergiePagina(Blad):
         self.slaap.gekozen.connect(lambda s: self.deps.update(sleep=s))
         self.aanuit = Keuzes([(bi.KNOP_VRAGEN, t("Vragen", "Ask")), (bi.KNOP_SLAPEN, t("Slapen", "Sleep")),
                               (bi.KNOP_UIT, t("Uitzetten", "Shut down"))])
-        self.aanuit.gekozen.connect(lambda w: op_achtergrond(self, lambda: bi.zet_aanuit_knop(w), lambda _u: None))
+        self.aanuit.gekozen.connect(lambda w: self.save_setting(lambda: bi.zet_aanuit_knop(w)))
         g.voeg(Rij("aan", t("Als je op de aan/uit-knop drukt", "When you press the power button"), "", self.aanuit))
         self.deksel = Keuzes([(bi.KNOP_SLAPEN, t("Slapen", "Sleep")), (bi.KNOP_SCHERM_UIT, t("Scherm uit", "Screen off")),
                               (bi.KNOP_NIETS, t("Niets", "Nothing"))])
-        self.deksel.gekozen.connect(lambda w: op_achtergrond(self, lambda: bi.zet_deksel(w), lambda _u: None))
+        self.deksel.gekozen.connect(lambda w: self.save_setting(lambda: bi.zet_deksel(w)))
         self.deksel_rij = Rij("laptop", t("Als je de laptop dichtklapt", "When you close the laptop"), "", self.deksel)
         g.voeg(self.deksel_rij)
         # Battery health, Charge limit and the sleep line (bugos_settings_power).

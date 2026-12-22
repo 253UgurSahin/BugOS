@@ -35,6 +35,7 @@ sys.dont_write_bytecode = True
 
 import bugos_config as bi  # noqa: E402
 import bugos_config_account as ca  # noqa: E402
+import fake_kconfig  # noqa: E402
 
 fouten = 0
 
@@ -51,7 +52,14 @@ def vang(functie, *args, antwoord=lambda cmd: (0, ""), **kwargs):
     oud = (bi.VOORBEELD, bi.draai, shutil.which)
     opdrachten: list = []
     bi.VOORBEELD = False
-    bi.draai = lambda *cmd, **kw: (opdrachten.append(cmd), antwoord(cmd))[1]
+
+    def run(*cmd, **_kw):
+        opdrachten.append(cmd)
+        if cmd[0] == "kwriteconfig6":   # saved for real, in the home folder of this test (kde_saved looks there)
+            fake_kconfig.save(cmd)
+        return antwoord(cmd)
+
+    bi.draai = run
     shutil.which = lambda naam, *a, **k: "/usr/bin/" + naam
     try:
         uit = functie(*args, **kwargs)

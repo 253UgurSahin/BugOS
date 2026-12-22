@@ -622,6 +622,16 @@ class Blad(Pagina):
             self.lay.addWidget(meer, 0, Qt.AlignmentFlag.AlignLeft)
         self.klaar()
 
+    def save_setting(self, work) -> None:
+        """Save a setting in the background; work says whether that worked."""
+        op_achtergrond(self, work, self.saved)
+
+    def saved(self, ok) -> None:
+        """Not saved: a short message, and the page shows again what is really set."""
+        if not ok:
+            self.melding.toon(t("Kan de instelling niet opslaan.", "Couldn't save the setting."), "fout")
+            self.ververs()
+
     @property
     def gebouwd(self) -> bool:
         return self._bouw_stand == "klaar"

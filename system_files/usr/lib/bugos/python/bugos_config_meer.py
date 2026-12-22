@@ -337,8 +337,8 @@ def zet_onthoud_recent(aan: bool) -> bool:
         return True
     ok = _c.kde_schrijf("kdeglobals", "RecentDocuments", "UseRecent", "true" if aan else "false")
     # 0 = alles onthouden, 2 = niets (de keuze 'Niet onthouden' van KDE).
-    _c.kde_schrijf("kactivitymanagerd-pluginsrc", "Plugin-org.kde.ActivityManager.Resources.Scoring",
-                   "what-to-remember", "0" if aan else "2")
+    ok = _c.kde_schrijf("kactivitymanagerd-pluginsrc", "Plugin-org.kde.ActivityManager.Resources.Scoring",
+                        "what-to-remember", "0" if aan else "2") and ok
     if shutil.which("gsettings"):
         _c.draai("gsettings", "set", "org.gnome.desktop.privacy", "remember-recent-files", "true" if aan else "false",
                  timeout=5)
