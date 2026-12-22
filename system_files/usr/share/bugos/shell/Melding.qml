@@ -48,7 +48,10 @@ Rectangle {
     border.color: melding.dringend ? o.accent : o.rand
     clip: !compact
     Accessible.role: Accessible.AlertMessage
-    Accessible.name: (melding.kop || "") + ". " + (melding.tekst || "")
+    Accessible.name: spoken
+    // What a screen reader says: the text without the markup it has for the eye (MeldingRegels::veiligeOpmaak).
+    readonly property string spoken: (melding.kop || "") + ". " + (melding.tekst || "").replace(/<br>/g, "\n").replace(/<[^>]*>/g, "")
+        .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&")
 
     // A button on a card: with the mouse, with Enter or space, and with a screen reader.
     component CardButton: Rectangle {
@@ -256,7 +259,7 @@ Rectangle {
             anchors.fill: parent
             hoverEnabled: true
             Accessible.role: Accessible.Button
-            Accessible.name: (kaart.melding.kop || "") + ". " + (kaart.melding.tekst || "")
+            Accessible.name: kaart.spoken
             Accessible.onPressAction: kaart.activate()
             onClicked: kaart.activate()
         }

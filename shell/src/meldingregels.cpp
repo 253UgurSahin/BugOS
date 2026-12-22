@@ -279,6 +279,31 @@ QString alsOpmaak(const QString &tekst)
     return uit;
 }
 
+// Every '&' that does not begin a character is an '&' itself ("Tom&Jerry", "?page=2&lang=nl"): StyledText leaves out a name that
+// it does not know. It knows only these five; an apostrophe comes as &apos; (GLib) or &#39; and becomes the character here.
+static QString characters(const QString &text)
+{
+    static const QRegularExpression ampersand(
+        QStringLiteral("&(?:(amp|lt|gt|quot|nbsp);|(apos);|#([0-9]{1,8});|#[xX]([0-9A-Fa-f]{1,6});)?"));
+    QString out;
+    qsizetype from = 0;
+    for (auto it = ampersand.globalMatch(text); it.hasNext();) {
+        const auto m = it.next();
+        out += text.mid(from, m.capturedStart() - from);
+        from = m.capturedEnd();
+        const char32_t code = m.hasCaptured(2) ? U'\'' : m.hasCaptured(3) ? m.captured(3).toUInt() : m.captured(4).toUInt(nullptr, 16);
+        if (m.hasCaptured(1)) {
+            out += m.captured();
+        } else if (code >= 0x20 && code <= QChar::LastValidCodePoint && !QChar::isSurrogate(code)) {
+            out += QString::fromUcs4(&code, 1).toHtmlEscaped();
+        } else {
+            out += QLatin1String("&amp;");
+            from = m.capturedStart() + 1;
+        }
+    }
+    return out + text.mid(from);
+}
+
 QString veiligeOpmaak(const QString &tekst)
 {
     const QString invoer = tekst.left(MAX_TEKST);
@@ -291,12 +316,12 @@ QString veiligeOpmaak(const QString &tekst)
     QString schoon = invoer;
     schoon.remove(commentaar);
     // De tekst tussen de tags: een losse '<' of '>' wordt een teken. Anders kon een half afgemaakte tag ('<img
-    // src=...' zonder '>') of 'a < b' toch nog als opmaak gelezen worden. Een '&' (&amp;, &lt;) blijft: dat is al
-    // opmaak van de app zelf.
+    // src=...' zonder '>') of 'a < b' toch nog als opmaak gelezen worden. &amp; and &lt; stay: that is markup of the app.
     auto tekstDeel = [](const QString &deel) {
-        QString t = deel;
+        QString t = characters(deel);
         t.replace(QLatin1Char('<'), QLatin1String("&lt;"));
         t.replace(QLatin1Char('>'), QLatin1String("&gt;"));
+        t.replace(QLatin1Char('\n'), QLatin1String("<br>"));
         return t;
     };
     QString uit;
@@ -329,6 +354,14 @@ QString veiligeOpmaak(const QString &tekst)
         // Elke andere tag (img, font, span, script, ...): weg. De tekst ertussen blijft gewoon staan.
     }
     uit += tekstDeel(schoon.mid(vanaf));
+    // One line break between two lines, none before or after: under the bell a text has three lines. (Plasma does this too.)
+    static const QRegularExpression spaces(QStringLiteral("[ \\t\\r]+"));
+    static const QRegularExpression breaks(QStringLiteral(" ?(?:<br> ?)+"));
+    uit.replace(spaces, QStringLiteral(" ")).replace(breaks, QStringLiteral("<br>"));
+    if (uit.startsWith(QLatin1String("<br>")))
+        uit.remove(0, 4);
+    if (uit.endsWith(QLatin1String("<br>")))
+        uit.chop(4);
     return uit;
 }
 

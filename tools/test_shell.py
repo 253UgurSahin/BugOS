@@ -3159,6 +3159,18 @@ klopt(_kaart.property("picture") is True and _tegel is not None and _tegel.prope
       "a notification with a picture file (image-path, the Snipping Tool's screenshot) shows it filling the tile")
 if FOTO:
     meld_v.grabWindow().save(f"{FOTO}/melding-schermafbeelding.png")
+# The text comes as markup (MeldingRegels::veiligeOpmaak). A screen reader says the text, on the card and under the bell.
+_text = {"id": 34, "app": "Files", "icoon": "", "kop": "Copied", "knoppen": [], "standaard": True, "dringend": False, "tijd": "10:02",
+         "tekst": "<b>Tom &amp; Jerry</b><br>1 &lt; 2 &quot;&amp;lt;&quot;&nbsp;<a href=\"https://bugos.nl\">BugOS</a>", "bron": "fdo"}
+meldingen.zet([_text])
+meldingen.zet_geschiedenis([_text], 1)
+QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "meldingen"), Q_ARG("QVariant", None))
+wacht(200)
+_spoken = 'Copied. Tom & Jerry\n1 < 2 "&lt;" BugOS'
+_names = [acc_name(i) for w in (meld_v, centrum) for i in _tree(w.contentItem()) if acc_name(i).startswith("Copied")]
+klopt(len(_names) >= 2 and set(_names) == {_spoken}, f"a screen reader reads a notification without its markup ({_names})")
+QMetaObject.invokeMethod(root, "sluitAlles")
+meldingen.zet_geschiedenis([], 0)
 
 # ------------------------------------------------------------------------------------- true black (OLED)
 # Settings > Appearance > True black: bugos-theme applies the colour scheme BugOSBlack, whose window colour is pure

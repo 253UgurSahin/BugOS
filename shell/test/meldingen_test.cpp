@@ -668,6 +668,36 @@ int main(int argc, char *argv[])
     const QString tekst = kaartje(meldingen, opmaak).value(QStringLiteral("tekst")).toString();
     klopt(tekst == QLatin1String("<b>vet</b> tekst <a>klik</a> <a href=\"https://bugos.nl\">site</a> &lt;img src=x"),
           QStringLiteral("opmaak: geen plaatje van internet, geen javascript-link, een halve tag wordt tekst (%1)").arg(tekst));
+    // What an app sends as text is shown as text: the card's markup leaves out an '&' that it does not know, with the letters
+    // behind it, and shows a line break as a space.
+    const QList<QPair<const char *, const char *>> texts{
+        {"Tom&Jerry.mkv", "Tom&amp;Jerry.mkv"},
+        {"Q&A, AT&T & more: https://example.com/?page=2&lang=nl;&", "Q&amp;A, AT&amp;T &amp; more: https://example.com/?page=2&amp;lang=nl;&amp;"},
+        {"&<b>Tom</b>&", "&amp;<b>Tom</b>&amp;"},
+        // What an app wrote as markup stays what it is; the card knows only these five names.
+        {"Tom &amp; Jerry &lt;3 &quot;x&quot;&nbsp;&gt;", "Tom &amp; Jerry &lt;3 &quot;x&quot;&nbsp;&gt;"},
+        {"Anna&apos;s, Anna&#39;s, Anna&#x27;s caf&#233; &#x1F600;", "Anna's, Anna's, Anna's café 😀"},
+        {"&#60;b&#62; &#38;lt;", "&lt;b&gt; &amp;lt;"},
+        {"&hellip; &#0; &#xD83D; &#x110000; &#99999999999; &#; &;", "&amp;hellip; &amp;#0; &amp;#xD83D; &amp;#x110000; &amp;#99999999999; &amp;#; &amp;;"},
+        // One line break between two lines, and none at the end: the bell has room for three lines.
+        {"3 files copied\n2 files skipped\n", "3 files copied<br>2 files skipped"},
+        {"web.example.com\r\n\r\n  Anna: are you coming?", "web.example.com<br>Anna: are you coming?"},
+        {"\n<br/>one<br> <br/>\n two\n<b>\nthree</b>", "one<br>two<br><b><br>three</b>"},
+        {"", ""},
+        {"\n", ""},
+    };
+    QStringList other;
+    for (const auto &[sent, markup] : texts) {
+        const QString got = MeldingRegels::veiligeOpmaak(QString::fromUtf8(sent));
+        if (got != QString::fromUtf8(markup))
+            other << QStringLiteral("'%1' gives '%2'").arg(QString::fromUtf8(sent), got);
+    }
+    klopt(other.isEmpty(), QStringLiteral("the text of an app keeps its '&', its line breaks and its characters (%1)").arg(other.join(QStringLiteral("; "))));
+    QElapsedTimer textClock;
+    textClock.start();
+    for (const char *piece : {" ", "&", "<", "\n", "<br> ", "&#", "<b>", "<!--"})
+        MeldingRegels::veiligeOpmaak(QString::fromLatin1(piece).repeated(4000));
+    klopt(textClock.elapsed() < 500, QStringLiteral("a text of 4000 strange characters takes no time (%1 ms for eight)").arg(textClock.elapsed()));
 
     // Instellingen leert apps kennen (Seen=true, via kwriteconfig6): één keer, alleen echte apps, niet BugOS zelf.
     notify(QStringLiteral("Voorbeeld"), QString(), QStringLiteral("a"), QString(),
