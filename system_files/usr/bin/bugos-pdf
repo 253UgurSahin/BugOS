@@ -2876,10 +2876,10 @@ class PdfLezer(QWidget):
             self.melding(t(f"Afdrukken… pagina {j + 1} van {len(paginas)}", f"Printing… page {j + 1} of {len(paginas)}"),
                          "bezig")
             QApplication.processEvents()
-            pt = b.doc.pagePointSize(pagina)
-            img = b.doc.render(pagina, (pt * dpi / 72).toSize(), WITH_NOTES)
             vak = p.viewport()
-            maat = img.size().scaled(vak.size(), Qt.AspectRatioMode.KeepAspectRatio)
+            maat = b.doc.pagePointSize(pagina).scaled(QSizeF(vak.size()), Qt.AspectRatioMode.KeepAspectRatio).toSize()
+            # As big as it gets on the paper: a map of 2 x 3 m at its own size takes 4 GB.
+            img = b.doc.render(pagina, maat * (dpi / printer.resolution()), WITH_NOTES)
             doel = QRect(vak.x() + (vak.width() - maat.width()) // 2, vak.y() + (vak.height() - maat.height()) // 2,
                          maat.width(), maat.height())
             p.drawImage(doel, img)

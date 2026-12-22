@@ -133,8 +133,8 @@ spec = importlib.util.spec_from_loader("pdflezer", lader)
 rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
-from PySide6.QtCore import QBuffer, QEvent, QIODevice, QModelIndex, QPoint, QPointF, QSize, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QAction, QColor, QMouseEvent, QWheelEvent  # noqa: E402
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QMarginsF, QModelIndex, QPoint, QPointF, QRect, QSize, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QAction, QColor, QMouseEvent, QPageSize, QWheelEvent  # noqa: E402
 from PySide6.QtPdf import QPdfDocument  # noqa: E402
 from PySide6.QtPdfWidgets import QPdfView  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -1698,6 +1698,43 @@ for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
+
+# B533: a page is drawn for the size that it gets on the paper, not for its own: a map of 2 x 3 m took 4 GB.
+class PaperDoc:
+    """The document that goes to the printer, noting how big each page is drawn."""
+    drawn: list[QSize] = []
+
+    def __init__(self, doc):
+        self._doc = doc
+
+    def render(self, page, size, *more):
+        PaperDoc.drawn.append(size)
+        return self._doc.render(page, size, *more)
+
+    def __getattr__(self, name):
+        return getattr(self._doc, name)
+
+
+maak_pdf(D / "tekening.pdf", [["Tekening"]], size=(2384, 3370))
+maak_pdf(D / "kaartje.pdf", [["Kaartje"]], size=(298, 421))
+pr = QPrinter(QPrinter.PrinterMode.HighResolution)
+pr.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+pr.setOutputFileName(str(TMP / "papier.pdf"))
+pr.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
+pr.setPageMargins(QMarginsF(0, 0, 0, 0))
+pr.setResolution(600)
+for _name in ("tekening.pdf", "kaartje.pdf"):
+    wf.open_pad(str(D / _name))
+    bs = wf.blad()
+    bs.second_document = lambda blad=bs: PaperDoc(type(blad).second_document(blad))
+    wf.druk_af(bs, pr)
+    del bs.second_document
+klopt(len(PaperDoc.drawn) == 2 and all(abs(x.width() - 2480) < 12 and abs(x.height() - 3508) < 12 for x in PaperDoc.drawn),
+      f"B533: a drawing on A0 and a small card are both drawn for the A4 that they are printed on, at 300 dpi ({PaperDoc.drawn})")
+_af.load(str(TMP / "papier.pdf"))
+_image = _af.render(0, QSize(595, 842))
+klopt(any(QColor(_image.pixelColor(x, y)).lightness() < 100 for x in range(0, 595, 2) for y in range(0, 842, 2)),
+      "B533: and the page is on the paper")
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 wf.close()
