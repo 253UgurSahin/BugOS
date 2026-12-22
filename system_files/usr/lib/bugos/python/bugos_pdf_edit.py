@@ -8,7 +8,8 @@
   Mark                            something put on a page: a signature, a text, a note, a highlight, a tick
   paint_mark(), paint_field()     draw them with a QPainter: on the screen and in the saved PDF, the same drawing
   save(src, dst, ...)             write the PDF: the fields filled in, the marks laid onto the pages; or everything
-                                  'flattened' into the pages, so every program and every printer shows it the same
+                                  'flattened' into the pages, so every program and every printer shows it the same.
+                                  Pypdf writes the file; what each box looks like in other programs is our own drawing
   SignatureStore                  the drawn signature, kept for next time (only on this computer, only for you)
 
 Positions are in points (1/72 inch) from the top-left corner of the page as you see it, like QPdfDocument gives
@@ -24,7 +25,7 @@ import json
 import math
 import os
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from bugos_base import fit_name, t
@@ -45,6 +46,8 @@ MARK_KINDS = ("signature", "text", "note", "highlight", "tick")
 INK = "#1B2A5E"           # signature and text on the page: dark blue-black ink, like a pen
 NOTE_BG, NOTE_EDGE = "#FFF1A8", "#D9B526"
 HIGHLIGHT = (255, 214, 0, 105)
+INK_FIELD = (17, 17, 17)  # the letters in a field, unless the form has a colour for them
+CHOSEN = (153, 193, 218)  # the chosen line in a list, as in other PDF readers
 FIELD_BG = (221, 230, 255, 150)   # where you can type, as in other PDF readers (only on the screen)
 NOTE_WIDTH = 170.0
 
@@ -235,10 +238,16 @@ def others_notes(src, password: str = "") -> dict[int, list[tuple[tuple[float, f
 class Widget:
     page: int
     rect: tuple[float, float, float, float]   # x, y, width, height on the page as you see it
-    state: str = ""                           # a radio button: the name of the choice this button stands for
-    rotate: int = 0                           # the page is turned: what is in the field turns with it
+    state: str = ""                           # a button: the name of its 'on' state, for radio buttons the choice it stands for
+    rotate: int = 0                           # how far what is in it is turned: with the page, or because the form says so
+    edge: tuple[int, int, int] | None = None  # the colour of the line around it (None: no line)
+    back: tuple[int, int, int] | None = None  # its background (None: you see the page)
+    line: float = 1.0                         # how thick that line is
+    style: str = "S"                          # the line: around it (S), dashed (D) or only under it (U)
     look: bytes = b""                         # a digital signature: what it looks like, as a PDF of one page
     picture: object = None                    # that page, as big as it was drawn last
+    fitted: tuple[str, float] = ("", 0.0)     # the text that was drawn last, and how big its letters could be
+    annot: object = field(default=None, repr=False, compare=False)   # while saving: the box in the PDF
 
 
 @dataclass
@@ -255,11 +264,13 @@ class Field:
     signed: bool = False                      # a digital signature is in it (BugOS does not check whether it is valid)
     comb: bool = False
     max_len: int = 0
-    on: str = "Yes"                           # a check box: the name of its 'on' state
-    combo: bool = True
+    combo: bool = True                        # a choice: a drop-down, or (False) a list that shows its lines
+    more: list[str] = field(default_factory=list)   # a list where more lines are chosen already: the other ones
     editable: bool = False                    # a drop-down where you may also type something else
     font_size: float = 0.0                    # from the field's /DA; 0 = fit the field
+    ink: tuple[int, int, int] | None = None   # the colour of its letters, also from there
     align: int = 0                            # 0 left, 1 centre, 2 right
+    ticks: bool = False                       # radio, but shown as tick boxes ('Yes' and 'No'): you can untick them too
 
     @property
     def page(self) -> int:
@@ -316,6 +327,47 @@ def _font_size(da) -> float:
             except ValueError:
                 return 0.0
     return 0.0
+
+
+def _colour(parts) -> tuple[int, int, int] | None:
+    """A colour as a PDF gives it: grey, RGB or CMYK, from 0 to 1. None: no colour."""
+    c = [min(1.0, max(0.0, float(v))) for v in parts or []]
+    if len(c) == 1:
+        c = c * 3
+    elif len(c) == 4:
+        c = [(1 - v) * (1 - c[3]) for v in c[:3]]
+    return (round(255 * c[0]), round(255 * c[1]), round(255 * c[2])) if len(c) == 3 else None
+
+
+def _ink(da) -> tuple[int, int, int] | None:
+    """'/Helv 11 Tf 0 0 1 rg' -> blue."""
+    words = str(da or "").split()
+    for count, operator in ((1, "g"), (3, "rg"), (4, "k")):
+        if operator in words:
+            at = words.index(operator)
+            try:
+                return _colour(words[max(0, at - count):at])
+            except ValueError:
+                return None
+    return None
+
+
+def _turned(annot) -> int:
+    """How far the form itself turns what is in a box, against the clock (/MK /R): so that you can read it on a page that
+    lies on its side."""
+    mk = _get(annot, "/MK")
+    return int(mk.get("/R", 0) or 0) % 360 if mk is not None else 0
+
+
+def _dress(w: Widget, annot) -> None:
+    """The line around a box and its background."""
+    mk, border = _get(annot, "/MK"), _get(annot, "/BS")
+    if mk is not None:
+        w.edge, w.back = _colour(mk.get("/BC")), _colour(mk.get("/BG"))
+    if border is not None:
+        w.line, w.style = max(0.0, float(border.get("/W", 1))), str(border.get("/S", "/S"))[1:]
+    elif (old := _get(annot, "/Border")) is not None and len(old) > 2:
+        w.line = max(0.0, float(old[2]))
 
 
 def _states(annot) -> list[str]:
@@ -400,7 +452,14 @@ def read_fields(src, password: str = "") -> list[Field]:
         pages = list(reader.pages)
     except Exception:   # noqa: BLE001 - a broken or strange PDF: then simply no fields
         return []
+    return _fields_on(pages)
+
+
+def _fields_on(pages, saving: bool = False) -> list[Field]:
+    """The form fields on some pages. saving: each with its place in the PDF, to fill it in. (Reading and saving both go
+    through here, so they agree on what every field and every choice is called.)"""
     fields: dict[str, Field] = {}
+    ticked: dict[str, str] = {}               # tick boxes: the name of the value
     for nr, page in enumerate(pages):
         try:
             box = PageBox.of(page)
@@ -422,17 +481,31 @@ def read_fields(src, password: str = "") -> list[Field]:
                 continue
             if not name or ft not in ("/Tx", "/Btn", "/Ch", "/Sig") or (ft == "/Btn" and ff & FF_PUSHBUTTON):
                 continue
-            states = _states(a)
-            w = Widget(nr, rect, states[0] if ft == "/Btn" and ff & FF_RADIO and states else "", box.rotate)
+            v = _get(f, "/V")
+            w = Widget(nr, rect)
+            try:
+                w.rotate = (box.rotate - _turned(a)) % 360
+                _dress(w, a)
+            except Exception:   # noqa: BLE001, S110 - a strange line or background: then without
+                pass
+            if ft == "/Btn":
+                states = _states(a)
+                if states:
+                    w.state = states[0]
+                elif ff & FF_RADIO:           # no drawing of its own, so it does not say what it is called: its number
+                    w.state = str(len(fields[name].widgets) + 1) if name in fields else "1"
+                else:
+                    w.state = str(v)[1:] if str(v or "").startswith("/") and v != "/Off" else "Yes"
+            if saving:
+                w.annot = a
             if name in fields:
                 fields[name].widgets.append(w)
                 continue
-            v = _get(f, "/V")
             tu = f.get("/TU")
             label = str(tu) if tu else name.rsplit(".", 1)[-1].replace("_", " ")
             ml = _get(f, "/MaxLen")
             fld = Field(name=name, kind="text", label=label.strip() or name, value="", widgets=[w],
-                        readonly=bool(ff & FF_READONLY), font_size=_font_size(_get(f, "/DA")),
+                        readonly=bool(ff & FF_READONLY), font_size=_font_size(_get(f, "/DA")), ink=_ink(_get(f, "/DA")),
                         align=int(_get(f, "/Q", 0) or 0), max_len=int(ml or 0))
             if ft == "/Tx":
                 fld.value = str(v) if v is not None else ""
@@ -444,14 +517,15 @@ def read_fields(src, password: str = "") -> list[Field]:
                 fld.value = str(v)[1:] if v is not None and str(v) != "/Off" else ""
             elif ft == "/Btn":
                 fld.kind = "check"
-                fld.on = states[0] if states else "Yes"
                 fld.value = v is not None and str(v) not in ("/Off", "")
+                ticked[name] = str(v)[1:] if fld.value else ""
             elif ft == "/Ch":
                 fld.kind = "choice"
                 fld.options = _options(f)
                 fld.combo = bool(ff & FF_COMBO)
                 fld.editable = bool(ff & FF_EDIT)
                 if isinstance(v, list):
+                    fld.more = [str(x) for x in v[1:]]
                     v = v[0] if v else ""
                 fld.value = str(v) if v is not None else ""
             else:
@@ -462,6 +536,10 @@ def read_fields(src, password: str = "") -> list[Field]:
                     fld.readonly = True
                     w.look = _look_of(a, box.rotate)
             fields[name] = fld
+    for name, value in ticked.items():
+        fld = fields[name]
+        if len({w.state for w in fld.widgets}) > 1:         # one question with several boxes: one of them can be ticked
+            fld.kind, fld.ticks, fld.value = "radio", True, value
     return sorted(fields.values(), key=lambda f: (f.page, round(f.widgets[0].rect[1]), f.widgets[0].rect[0]))
 
 
@@ -679,19 +757,82 @@ def _paint_look(p, w: Widget, screen: bool) -> None:
     p.drawImage(QRectF(*w.rect), w.picture)
 
 
+def _paint_box(p, f: Field, w: Widget, r, screen: bool, focus: bool) -> None:
+    """The box itself: its background and its line, as the form has them; on the screen also the light blue."""
+    _P, _R, Qt, QColor, _F, _FM, _Pa, QPen = _qt()
+    draw = p.drawEllipse if f.kind == "radio" and not f.ticks else p.drawRect
+    screen = screen and not f.readonly
+    p.setPen(Qt.PenStyle.NoPen)
+    if w.back is not None:
+        p.setBrush(QColor(*w.back))
+        draw(r)
+    if screen:
+        p.setBrush(QColor(*FIELD_BG))
+        p.drawRect(r)
+    if w.edge is not None and w.line > 0:
+        pen = QPen(QColor(*w.edge), w.line)
+        half = w.line / 2
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        if w.style == "U":
+            p.setPen(pen)
+            p.drawLine(r.bottomLeft() - _P(0, half), r.bottomRight() - _P(0, half))
+        else:
+            if w.style == "D":
+                pen.setDashPattern([3 / w.line, 3 / w.line])
+            pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+            p.setPen(pen)
+            draw(r.adjusted(half, half, -half, -half))
+    if screen and focus:
+        p.setPen(QPen(QColor("#DE2F3E"), 1.2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRect(r)
+
+
+def _paint_list(p, f: Field, r, value, size: float) -> None:
+    """A list that shows its lines: what is chosen is marked, and always to be seen."""
+    _P, QRectF, Qt, QColor, _F, QFontMetricsF, _Pa, _Pe = _qt()
+    high = QFontMetricsF(mark_font(size)).lineSpacing()
+    marked = {value, *(f.more if value == f.value else [])}
+    chosen = next((i for i, (e, _s) in enumerate(f.options) if e == value), -1)
+    first = max(0, chosen - max(0, int((r.height() - 2) / high) - 1))
+    for i, (e, text) in enumerate(f.options[first:], first):
+        line = QRectF(r.x() + 1, r.y() + 1 + (i - first) * high, r.width() - 2, high)
+        if i > first and line.bottom() > r.bottom():        # only whole lines
+            break
+        if e in marked:
+            p.fillRect(line, QColor(*CHOSEN))
+        p.drawText(line.adjusted(2, 0, -2, 0), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
+
+
+def _letter_size(f: Field, w: Widget, text: str, bw: float, bh: float) -> float:
+    """How big the letters in a box are: as the form says, or so that the text fits ('0': as other PDF readers do)."""
+    if f.font_size:
+        return f.font_size
+    if w.fitted[0] == text:
+        return w.fitted[1]
+    _P, QRectF, Qt, _C, _F, QFontMetricsF, _Pa, _Pe = _qt()
+    if f.multiline:
+        size, room = 10.0, QRectF(0, 0, max(1.0, bw - 6), 10_000)     # (a little less than there is, see paint_field)
+        while size > 4 and (QFontMetricsF(mark_font(size)).boundingRect(room, int(Qt.TextFlag.TextWordWrap), text).height()
+                            > bh - 2):
+            size -= 0.5
+    else:
+        size = min(11.0, max(6.0, bh * 0.62))
+        while size > 5 and QFontMetricsF(mark_font(size)).horizontalAdvance(text) > bw - 4:
+            size -= 0.5
+    w.fitted = (text, size)
+    return size
+
+
 def paint_field(p, f: Field, w: Widget, value, screen: bool = True, focus: bool = False) -> None:
-    """Draw what is in a field (the value), at its place. screen=True: with the light blue 'you can type here'."""
+    """Draw a field with what is in it (the value), at its place. screen=True: with the light blue 'you can type here'."""
     if f.signed:
         _paint_look(p, w, screen)
         return
-    QPointF, QRectF, Qt, QColor, _F, QFontMetricsF, QPainterPath, QPen = _qt()
+    QPointF, QRectF, Qt, QColor, _F, _FM, QPainterPath, QPen = _qt()
     x, y, bw, bh = w.rect
     p.save()
     p.setRenderHint(p.RenderHint.Antialiasing, True)
-    if screen and not f.readonly:
-        p.setPen(QPen(QColor("#DE2F3E"), 1.2) if focus else Qt.PenStyle.NoPen)
-        p.setBrush(QColor(*FIELD_BG))
-        p.drawRect(QRectF(x, y, bw, bh))
     if w.rotate in (90, 180, 270):
         # Draw as on the unturned page, then turn it with the page around the middle of the field.
         p.translate(x + bw / 2, y + bh / 2)
@@ -700,9 +841,10 @@ def paint_field(p, f: Field, w: Widget, value, screen: bool = True, focus: bool 
             bw, bh = bh, bw
         x, y = -bw / 2, -bh / 2
     r = QRectF(x, y, bw, bh)
-    ink = QColor("#111111")
-    if f.kind == "check":
-        if value:
+    _paint_box(p, f, w, r, screen, focus)
+    ink = QColor(*(f.ink or INK_FIELD))
+    if f.kind == "check" or f.ticks:
+        if value is True or value and value == w.state:
             pen = QPen(ink, max(0.8, min(bw, bh) * 0.12))
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             p.setPen(pen)
@@ -718,15 +860,14 @@ def paint_field(p, f: Field, w: Widget, value, screen: bool = True, focus: bool 
             p.drawEllipse(r.center(), d / 2, d / 2)
     elif f.kind in ("text", "choice"):
         tekst = "•" * len(str(value or "")) if f.password else f.shown(value)
-        if tekst:
-            size = f.font_size or (min(11.0, max(6.0, bh * 0.62)) if not f.multiline else 10.0)
-            font = mark_font(size, p.device())
-            if not f.multiline and not f.font_size:
-                # Automatic size: smaller until it fits (as PDF readers do with 'auto').
-                while size > 5 and QFontMetricsF(mark_font(size)).horizontalAdvance(tekst) > bw - 4:
-                    size -= 0.5
-                font = mark_font(size, p.device())
-            p.setFont(font)
+        if f.kind == "choice" and not f.combo:
+            size = f.font_size or 11.0
+            p.setFont(mark_font(size, p.device()))
+            p.setPen(ink)
+            p.setClipRect(r)
+            _paint_list(p, f, r, value, size)
+        elif tekst:
+            p.setFont(mark_font(_letter_size(f, w, tekst, bw, bh), p.device()))
             p.setPen(ink)
             if f.comb and f.max_len:
                 cel = bw / f.max_len
@@ -778,6 +919,74 @@ def _overlay(pages: dict[int, PageBox], draw) -> bytes:
     return bytes(data.data())
 
 
+def _fill_in(writer, values: dict) -> None:
+    """Put the answers in the form, each in the field with that full name ('partner.name'), and draw with Qt what its boxes
+    show: that drawing is what other programs put on the screen and on paper, so every letter has to be in it."""
+    from pypdf import PdfReader
+    from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject, NameObject, TextStringObject
+
+    form = writer._root_object["/AcroForm"].get_object()
+    asked = form.get("/NeedAppearances")
+    # The form can leave the drawing to every reader. Ours are there now, so then all boxes get one.
+    every = asked is not None and bool(getattr(asked.get_object(), "value", False))
+    draw: list[tuple[Field, Widget, object, str]] = []      # the last one: the state of a button that looks like this
+    done = set()
+    for f in _fields_on(writer.pages, saving=True):
+        answer = f.name in values
+        if f.kind == "signature" or not (answer or every):
+            continue
+        v = clean_value(f, values[f.name]) if answer else f.value
+        button = f.kind in ("check", "radio")
+        if answer:
+            done.add(f.name)
+            on = f.widgets[0].state if v is True else v
+            for w in f.widgets:
+                owner = _field_of(w.annot)
+                for key in ("/V", "/RV", "/I"):             # (the last two: the same answer in another way)
+                    w.annot.pop(key, None)
+                    owner.pop(key, None)
+                owner[NameObject("/V")] = NameObject(f"/{on or 'Off'}") if button else TextStringObject(v)
+        for w in f.widgets:
+            if not button:
+                draw.append((f, w, v, ""))
+                continue
+            w.annot[NameObject("/AS")] = NameObject(f"/{w.state}" if v is True or v and v == w.state else "/Off")
+            if not _states(w.annot):
+                draw += [(f, w, w.state, w.state), (f, w, "", "Off")]
+    if set(values) - done:
+        raise LookupError(f"not in the form: {sorted(set(values) - done)}")
+
+    if draw:
+        sizes = {}
+        for i, (_f, w, _v, _state) in enumerate(draw):
+            x0, y0, x1, y1 = (float(c) for c in w.annot["/Rect"])
+            sizes[i] = PageBox(0, 0, max(1.0, abs(x1 - x0)), max(1.0, abs(y1 - y0)))
+
+        def paint(p, i: int) -> None:
+            f, w, v, state = draw[i]
+            size = (0, 0, sizes[i].width, sizes[i].height)
+            paint_field(p, f, replace(w, rect=size, rotate=-_turned(w.annot) % 360), bool(v) if f.kind == "check" else v,
+                        screen=False)
+
+        for i, page in enumerate(PdfReader(io.BytesIO(_overlay(sizes, paint))).pages):
+            f, w, _v, state = draw[i]
+            data, top = page.get_contents().get_data(), float(page.mediabox.height)
+            look = DecodedStreamObject()
+            look.set_data(data if state else b"/Tx BMC\nq\n" + data + b"\nQ\nEMC")
+            look.update({NameObject("/Type"): NameObject("/XObject"), NameObject("/Subtype"): NameObject("/Form"),
+                         NameObject("/BBox"): ArrayObject([FloatObject(c) for c in (0, top - sizes[i].height, sizes[i].width, top)]),
+                         NameObject("/Resources"): page["/Resources"].clone(writer)})
+            ref = writer._add_object(look.flate_encode())
+            if not state:
+                w.annot[NameObject("/AP")] = DictionaryObject({NameObject("/N"): ref})
+            else:
+                if state != "Off":
+                    w.annot[NameObject("/AP")] = DictionaryObject({NameObject("/N"): DictionaryObject()})
+                w.annot["/AP"]["/N"][NameObject(f"/{state}")] = ref
+    form.pop("/NeedAppearances", None)
+    form.pop("/XFA", None)            # the same form a second time, with the old answers: Adobe programs show that one
+
+
 def save(src, dst, *, values: dict | None = None, marks: list[Mark] | None = None, fields: list[Field] | None = None,
          flatten: bool = False, password: str = "") -> None:
     """Write src (a path or a Source) with the changes to dst (dst may be the same file: it is replaced only when
@@ -806,32 +1015,25 @@ def save(src, dst, *, values: dict | None = None, marks: list[Mark] | None = Non
         raise SaveError(t("Deze PDF kan niet bewerkt worden: het bestand is misschien kapot of op een ongewone manier "
                           "beveiligd.", "This PDF cannot be edited: the file may be damaged or protected in an unusual "
                           "way.")) from e
-    by_name = {f.name: f for f in fields}
     n = len(writer.pages)
     marks = [m for m in marks if 0 <= m.page < n]
+    root = writer._root_object   # pypdf has no public way to change these
 
     if values and not flatten:
-        pdf_values = {}
-        for name, v in values.items():
-            f = by_name.get(name)
-            if f is None:
-                continue
-            v = clean_value(f, v)
-            if f.kind == "check":
-                pdf_values[name] = f"/{f.on}" if v else "/Off"
-            elif f.kind == "radio":
-                pdf_values[name] = f"/{v}" if v else "/Off"
-            else:
-                pdf_values[name] = v
-        if pdf_values:
-            try:
-                for page in writer.pages:
-                    if page.get("/Annots"):
-                        writer.update_page_form_field_values(page, pdf_values, auto_regenerate=False)
-                writer.set_need_appearances_writer(True)
-            except Exception as e:   # pypdf: any error while filling in
-                raise SaveError(t("De antwoorden konden niet in het formulier gezet worden.",
-                                  "The answers could not be put into the form.")) from e
+        try:
+            _fill_in(writer, values)
+        except SaveError:
+            raise
+        except Exception as e:   # a strange form: any error while filling in
+            raise SaveError(t("De antwoorden konden niet in het formulier gezet worden.",
+                              "The answers could not be put into the form.")) from e
+    # What Adobe Reader may do with the file ('usage rights') is a signature over the original: the new file does not have them.
+    if "/Perms" in root:
+        rights = root["/Perms"].get_object()
+        for key in ("/UR", "/UR3"):
+            rights.pop(key, None)
+        if not rights:
+            del root["/Perms"]
 
     # What to paint on which page: the marks, and when flattening also every field with its value.
     current = {f.name: values.get(f.name, f.value) for f in fields}
@@ -871,9 +1073,7 @@ def save(src, dst, *, values: dict | None = None, marks: list[Mark] | None = Non
                 page[NameObject("/Annots")] = ArrayObject(keep)
             else:
                 del page[NameObject("/Annots")]
-        root = writer._root_object   # pypdf has no public way to drop the form
-        if "/AcroForm" in root:
-            del root[NameObject("/AcroForm")]
+        root.pop("/AcroForm", None)
     if encrypted:
         try:
             writer.encrypt(password or "", algorithm="AES-256")

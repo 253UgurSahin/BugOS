@@ -133,7 +133,7 @@ spec = importlib.util.spec_from_loader("pdflezer", lader)
 rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
-from PySide6.QtCore import QEvent, QModelIndex, QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QModelIndex, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QAction, QColor, QMouseEvent, QWheelEvent  # noqa: E402
 from PySide6.QtPdf import QPdfDocument  # noqa: E402
 from PySide6.QtPdfWidgets import QPdfView  # noqa: E402
@@ -1280,6 +1280,189 @@ for _name in ("open-xfa.pdf", "beschermd-xfa.pdf"):
     wf.open_pad(str(D / _name))
     _says.append(wf.blad().melding.tekst.text())
 klopt("XFA" in _says[0] and _says[1] == _says[0], f"B487: a form of the XFA kind is recognised when it is protected too ({_says})")
+for _b in list(wf.bladen()):
+    wf.sluit_blad(_b)
+
+# B488, B489, B490, B492, B493, B526: the answers in the saved form ("Keep it fillable"): each in its own field, and drawn as you see
+# it here, because other programs show the drawing that is in the file.
+FORM2, FILLED = TMP / "form2.pdf", TMP / "form2-filled.pdf"
+
+
+def box_looks(path, name: str) -> list[tuple[str, str, object]]:
+    """What the boxes of a field look like in other programs: its state, the letters, and a picture (4 points to a point)."""
+    found = []
+    for page in PdfReader(str(path)).pages:
+        for ref in page.get("/Annots") or []:
+            a = ref.get_object()
+            if a.get("/Subtype") == "/Widget" and pe._full_name(pe._field_of(a)) == name:
+                doc, data = QPdfDocument(), QBuffer()
+                data.setData(pe._look_of(a, 0))
+                data.open(QIODevice.OpenModeFlag.ReadOnly)
+                doc.load(data)
+                there = doc.pageCount() == 1
+                found.append((str(a.get("/AS", "")), doc.getAllText(0).text() if there else "",
+                              doc.render(0, doc.pagePointSize(0).toSize() * 4) if there else None))
+    return found
+
+
+def drawn(img, x0: float = 0, y0: float = 0, x1: float = 1, y1: float = 1) -> int:
+    """How many dark points there are in a part of a picture (0 to 1), away from the line around it."""
+    if img is None:
+        return -1
+    w_, h_ = img.width(), img.height()
+    return sum(QColor(img.pixelColor(x, y)).lightness() < 110 and img.pixelColor(x, y).alpha() > 200
+               for x in range(max(8, round(x0 * w_)), min(w_ - 8, round(x1 * w_)))
+               for y in range(max(8, round(y0 * h_)), min(h_ - 8, round(y1 * h_))))
+
+
+def rows_of_text(img) -> int:
+    """How many lines of text there are in a picture: rows with dark points, with empty rows between them."""
+    dark_rows = [any(QColor(img.pixelColor(x, y)).lightness() < 110 for x in range(8, img.width() - 8))
+                 for y in range(6, img.height() - 6)]
+    return sum(now and not before for before, now in zip([False, *dark_rows], dark_rows, strict=False))
+
+
+def text_box(name: str, y: int, **more) -> dict:
+    return {"kind": "text", "name": name, "rect": (150, y, 400, y + 20), **more}
+
+
+# B488: the kind of the fields is set on the group they are in.
+maak_pdf(FORM2, [["x"]], fields=[text_box("address.street", 700, inherit=True), text_box("address.city", 670, inherit=True)])
+pe.save(FORM2, FILLED, values={"address.street": "Kerkstraat 1", "address.city": "Utrecht"}, fields=pe.read_fields(FORM2))
+klopt(answers(FILLED) == {"address.street": "Kerkstraat 1", "address.city": "Utrecht"}
+      and [x[1] for x in box_looks(FILLED, "address.city")] == ["Utrecht"],
+      f"B488: fields that get their kind from their group are saved too ({answers(FILLED)}, {box_looks(FILLED, 'address.city')})")
+
+# B489: three fields whose names end in the same word.
+maak_pdf(FORM2, [["x"]], fields=[text_box("name", 700), text_box("partner.name", 670), text_box("employer.name", 640, value="ACME")])
+pe.save(FORM2, FILLED, values={"name": "Ada"}, fields=pe.read_fields(FORM2))
+klopt(answers(FILLED) == {"name": "Ada", "partner.name": "", "employer.name": "ACME"},
+      f"B489: only the field that you filled in changes ({answers(FILLED)})")
+maak_pdf(FORM2, [["x"]], fields=[text_box("name", 700, value="Old"), text_box("name", 670, value="Old")])
+pe.save(FORM2, FILLED, values={"name": "Ada"}, fields=pe.read_fields(FORM2))
+_all = [a.get_object().get("/V") for a in PdfReader(str(FILLED)).pages[0]["/Annots"]]
+klopt(_all == ["Ada", "Ada"] and [x[1] for x in box_looks(FILLED, "name")] == ["Ada", "Ada"],
+      f"B489: one question on two places gets one answer ({_all})")
+
+# B490: a question with two tick boxes, Yes and No, that have one name.
+MARRIED = {"kind": "radio", "ticks": True, "name": "married", "label": "Getrouwd?",
+           "options": [("Yes", (150, 480, 170, 500)), ("No", (200, 480, 220, 500))]}
+maak_pdf(D / "getrouwd.pdf", [["x"]], fields=[MARRIED, VELDEN[0]])
+wf.open_pad(str(D / "getrouwd.pdf"))
+wf.zet_zoom("pagina")
+QTest.qWait(150)
+bs = wf.blad()
+
+
+def ticked() -> tuple[bool, bool]:
+    """Is there a tick on the screen in the box Yes, and in the box No?"""
+    return dark(bs, 0, 153, 345, 167, 359) > 5, dark(bs, 0, 203, 345, 217, 359) > 5
+
+
+klopt(ticked() == (False, False), f"B490: two empty boxes ({ticked()})")
+klik(bs, 0, 210, 352)
+_ed = bs.paneel.editors["married"]
+klopt(bs.waarden == {"married": "No"} and ticked() == (False, True) and isinstance(_ed, rk.QComboBox)
+      and _ed.currentText() == "No", f"B490: click 'No': only that box is ticked ({bs.waarden}, {ticked()})")
+_married = {}
+for _flat in (False, True):
+    pe.save(bs.bron, FILLED, values=bs.waarden, fields=bs.velden, flatten=_flat)
+    _af.load(str(FILLED))
+    _img = _af.render(0, _af.pagePointSize(0).toSize() * 2)
+    _married[_flat] = (answers(FILLED).get("married"), [x[0] for x in box_looks(FILLED, "married")],
+                       [sum(QColor(_img.pixelColor(x, y)).lightness() < 110 for x in range(x0 * 2 + 8, x0 * 2 + 32)
+                            for y in range(692, 716)) > 5 for x0 in (150, 200)])
+klopt(_married[False][:2] == ("No", ["/Off", "/No"]), f"B490: 'No' is the answer in the saved form ({_married[False]})")
+klopt(_married[True][2] == [False, True], f"B490: and 'Flatten' puts one tick on the page ({_married[True]})")
+klik(bs, 0, 160, 352)
+klopt(bs.waarden == {"married": "Yes"} and ticked() == (True, False), f"B490: click 'Yes': the other one goes off ({bs.waarden})")
+klik(bs, 0, 160, 352)
+klopt(bs.waarden == {} and ticked() == (False, False) and _ed.currentText() == "",
+      f"B490: click it again: no tick, as with every tick box ({bs.waarden})")
+maak_pdf(FORM2, [["x"]], fields=[dict(MARRIED, value="No"), dict(MARRIED, name="both", options=[
+    ("Yes", (150, 400, 170, 420)), ("Yes", (200, 400, 220, 420))])])
+_f = {f.name: f for f in pe.read_fields(FORM2)}
+klopt(_f["married"].value == "No" and _f["both"].kind == "check" and _f["both"].value is False,
+      f"B490: what was ticked already; and two boxes with one value stay one tick box ({_f['married'].value!r}, {_f['both'].kind})")
+pe.save(FORM2, FILLED, values={"both": True, "married": ""}, fields=list(_f.values()))
+klopt([x[0] for x in box_looks(FILLED, "both")] == ["/Yes", "/Yes"] and answers(FILLED) == {"married": "", "both": True}
+      and [x[0] for x in box_looks(FILLED, "married")] == ["/Off", "/Off"], f"B490: also when saved ({answers(FILLED)})")
+
+# B492: letters that the font of the form does not have.
+maak_pdf(FORM2, [["x"]], fields=[text_box("name", 700), text_box("born", 670), text_box("code", 640, comb=True, max_len=5)])
+NAMES = {"name": "Uğur Şahin", "born": "Łódź, Ζωή, Đặng", "code": "ŞĞİ"}
+pe.save(FORM2, FILLED, values=NAMES, fields=pe.read_fields(FORM2))
+_seen = {n: "".join(box_looks(FILLED, n)[0][1].split()) for n in NAMES}
+klopt(answers(FILLED) == NAMES and _seen == {n: "".join(v.split()) for n, v in NAMES.items()},
+      f"B492: other programs show every letter ({_seen})")
+
+# B493: Adobe forms: the answers are in the file a second time (XFA), and Adobe Reader got the right to save this file.
+maak_pdf(FORM2, [["x"]], fields=[text_box("name", 700)], xfa=True, rights=True)
+pe.save(FORM2, FILLED, values={"name": "Ada"}, fields=pe.read_fields(FORM2))
+_root = PdfReader(str(FILLED)).trailer["/Root"]
+klopt("/XFA" not in _root["/AcroForm"] and answers(FILLED) == {"name": "Ada"},
+      "B493: the second form with the old answers is gone, so Adobe programs show the new ones")
+klopt("/Perms" not in _root, "B493: and so are the rights that only hold for the original file (Adobe Reader would complain)")
+pe.save(FORM2, FILLED, marks=[pe.Mark(0, "note", 60, 60, 170, 40, text="x")], fields=pe.read_fields(FORM2))
+klopt("/XFA" in PdfReader(str(FILLED)).trailer["/Root"]["/AcroForm"], "B493: only a note on the page: the form stays as it was")
+
+# B526: a tick box (and a round button) without a drawing of its own.
+maak_pdf(FORM2, [["x"]], need_looks=True, fields=[
+    text_box("name", 700), text_box("filled", 670, value="Before"),
+    {"kind": "check", "name": "agree", "look": False, "rect": (150, 640, 170, 660)},
+    {"kind": "check", "name": "later", "look": False, "rect": (150, 610, 170, 630)},
+    {"kind": "choice", "name": "old", "options": ["A", "B"], "value": "C", "rect": (150, 580, 300, 600)},
+    {"kind": "radio", "name": "size", "look": False, "options": [("", (150, 550, 170, 570)), ("", (180, 550, 200, 570))]}])
+_ok = ""
+try:
+    pe.save(FORM2, FILLED, values={"name": "Ada", "agree": True, "size": "2"}, fields=pe.read_fields(FORM2))
+except pe.SaveError as _e:
+    _ok = str(_e)
+klopt(not _ok and answers(FILLED) == {"name": "Ada", "filled": "Before", "agree": True, "later": False, "old": "C", "size": "2"},
+      f"B526: a tick box without a drawing of its own does not stop you from saving ({_ok or answers(FILLED)})")
+_agree, _later = box_looks(FILLED, "agree"), box_looks(FILLED, "later")
+klopt([x[0] for x in _agree + _later] == ["/Yes", "/Off"] and drawn(_agree[0][2]) > 50 and drawn(_later[0][2]) == 0
+      and QColor(_later[0][2].pixelColor(1, 40)).lightness() < 80,
+      f"B526: it gets one: a box with a tick, and one without ({[(x[0], drawn(x[2])) for x in _agree + _later]})")
+_size = box_looks(FILLED, "size")
+klopt([x[0] for x in _size] == ["/Off", "/2"] and drawn(_size[0][2], 0.3, 0.3, 0.7, 0.7) == 0 and drawn(_size[1][2], 0.3, 0.3, 0.7, 0.7) > 50,
+      f"B526: round buttons without a drawing: a number for a name, and you can choose one ({[x[0] for x in _size]})")
+klopt([x[1] for n in ("filled", "old") for x in box_looks(FILLED, n)] == ["Before", "C"]
+      and not getattr(PdfReader(str(FILLED)).trailer["/Root"]["/AcroForm"].get("/NeedAppearances"), "value", False),
+      "B526: the form left the drawing to every reader: now all boxes have one, also those that you did not touch")
+
+# What a box looks like: its line, its background, the colour of the letters, turned with a page that lies on its side.
+maak_pdf(FORM2, [["x"]], fields=[
+    text_box("plain", 700, mk="", da="/Helv 0 Tf 0 0 1 rg"), text_box("red", 670, mk="/BC [1 0 0] /BG [1 1 0]"),
+    dict(text_box("tall", 0, mk="/R 90"), rect=(100, 300, 120, 600)),
+    {"kind": "text", "name": "long", "rect": (150, 560, 400, 590), "multiline": True, "da": "/Helv 0 Tf 0 g"},
+    {"kind": "choice", "name": "list", "rect": (150, 460, 400, 540), "options": ["Een", "Twee", "Drie"], "combo": False}])
+LINES = "\n".join(["Eerste regel", "tweede", "derde regel", "vierde", "laatste"])
+pe.save(FORM2, FILLED, values={"plain": "Blue", "red": "x", "tall": "Rechtop", "long": LINES, "list": "Twee"},
+        fields=pe.read_fields(FORM2))
+_img = box_looks(FILLED, "plain")[0][2]
+klopt(any(is_colour(QColor(_img.pixelColor(x, y)), (0, 0, 1)) for x in range(0, 200) for y in range(_img.height()))
+      and _img.pixelColor(900, 1).alpha() == 0, "B492: a box without a line, with letters in the colour of the form")
+_img = box_looks(FILLED, "red")[0][2]
+klopt(is_colour(QColor(_img.pixelColor(500, 1)), (1, 0, 0)) and is_colour(QColor(_img.pixelColor(500, 40)), (1, 1, 0)),
+      f"B492: the line and the background of the form ({_img.pixelColor(500, 1).name()}, {_img.pixelColor(500, 40).name()})")
+_img = box_looks(FILLED, "tall")[0][2]
+klopt(drawn(_img, 0, 0.85, 1, 1) > 50 and drawn(_img, 0, 0, 1, 0.5) == 0,
+      "B492: a box that says that it is turned: the text runs from the bottom to the top")
+_long = box_looks(FILLED, "long")[0]
+klopt(_long[1].split() == LINES.split() and rows_of_text(_long[2]) == 5,
+      f"B492: more lines than fit: smaller letters, nothing is cut off ({_long[1]!r}, {rows_of_text(_long[2])} lines to see)")
+_list = box_looks(FILLED, "list")[0]
+_marked = [c for y in range(8, 312) if (c := QColor(_list[2].pixelColor(900, y))).blue() > c.red() + 40]
+klopt(_list[1].split() == ["Een", "Twee", "Drie"] and rows_of_text(_list[2]) == 3 and 30 < len(_marked) < 90,
+      f"B492: a list shows all its lines, with the chosen one marked ({_list[1]!r}, {rows_of_text(_list[2])}, {len(_marked)})")
+maak_pdf(FORM2, [["x"]], need_looks=True, fields=[text_box("name", 700), {
+    "kind": "choice", "name": "list", "rect": (150, 460, 400, 540), "options": ["Een", "Twee", "Drie"], "combo": False,
+    "value": ["Een", "Drie"]}])
+pe.save(FORM2, FILLED, values={"name": "x"}, fields=pe.read_fields(FORM2))
+_list = box_looks(FILLED, "list")[0]
+_marked = [c for y in range(8, 312) if (c := QColor(_list[2].pixelColor(900, y))).blue() > c.red() + 40]
+klopt(60 < len(_marked) < 180, f"B492: a list in which two lines are chosen: both are marked ({len(_marked)} rows of points)")
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 wf.close()

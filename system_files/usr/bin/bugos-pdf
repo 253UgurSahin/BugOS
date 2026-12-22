@@ -1789,7 +1789,7 @@ class Blad(QWidget):
             self.zet_waarde(f, not self.waarde(f))
             self._laatste = None
         elif f.kind == "radio":
-            self.zet_waarde(f, w.state)
+            self.zet_waarde(f, "" if f.ticks and self.waarde(f) == w.state else w.state)
             self._laatste = None
         elif f.kind == "signature":
             self.onderteken_veld(f, w)

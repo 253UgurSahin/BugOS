@@ -39,12 +39,16 @@ def _make_fields(fields: list[dict], objs: dict, nieuw, pag_ids: list, annots: d
     """Write the form fields; returns the top-level field objects (for /AcroForm /Fields).
 
     Each field: {"kind": "text" | "check" | "choice" | "radio" | "signature", "name": ..., "rect": (x0, y0, x1, y1),
-    "page": 0, "label": tooltip (/TU), "value": ...}; text: "multiline", "max_len"; check: "on" (export name),
+    "page": 0, "label": tooltip (/TU), "value": ...}; text: "multiline", "max_len", "comb"; check: "on" (export name),
     "checked"; choice: "options", "combo"; radio: "options" as [(export name, rect), ...]; signature: "signed" as two
     colours: it is digitally signed, and looks like a box with the first colour on the left and the second on the right.
-    "extra": more to write in the field, as it is in the PDF ('/V null'). "flags": of the box on the page (4: it prints)."""
+    A list ("combo": False) can have more values: "value": ["a", "b"]. "extra": more to write in the field, as it is in the PDF ('/V null'). "flags": of the box on the page (4: it prints).
+    "mk": its line, background and turn ('/BC [1 0 0] /R 90'). "da": the letters ('/Helv 11 Tf 0 g'). "inherit": the kind
+    and the letters are set on the group. "ticks": radio, but as tick boxes with one name. "look": False: a tick box that
+    has no drawing of its own."""
     top: list[int] = []
     groups: dict[str, int] = {}
+    shared: dict[str, str] = {}
 
     def appearance(w: float, h: float, body: str = "") -> int:
         oid = nieuw()
@@ -57,7 +61,7 @@ def _make_fields(fields: list[dict], objs: dict, nieuw, pag_ids: list, annots: d
         page = f.get("page", 0)
         x0, y0, x1, y1 = rect
         objs[wid] = (f"<< /Type /Annot /Subtype /Widget /Rect [{x0} {y0} {x1} {y1}] /P {pag_ids[page][0]} 0 R "
-                     f"/F {f.get('flags', 4)} /MK << /BC [0 0 0] /BG [0.95 0.95 1] >> {extra} >>").encode("latin-1")
+                     f"/F {f.get('flags', 4)} /MK << {f.get('mk', '/BC [0 0 0] /BG [0.95 0.95 1]')} >> {extra} >>").encode("latin-1")
         annots.setdefault(page, []).append(wid)
         return wid
 
@@ -66,25 +70,32 @@ def _make_fields(fields: list[dict], objs: dict, nieuw, pag_ids: list, annots: d
         group, _, name = f["name"].rpartition(".")
         tu = f" /TU {_pdf_string(f['label'])}" if f.get("label") else ""
         own = f" /T {_pdf_string(name)}{tu}" + (f" {f['extra']}" if f.get("extra") else "")
+        da = f"/DA ({f.get('da', '/Helv 11 Tf 0 g')})"
         fid = None
         if kind == "text":
-            ff = 4096 if f.get("multiline") else 0
+            ff = 4096 if f.get("multiline") else 1 << 24 if f.get("comb") else 0
             ml = f" /MaxLen {f['max_len']}" if f.get("max_len") else ""
             v = f" /V {_pdf_string(f['value'])}" if f.get("value") else ""
-            fid = widget(f, f["rect"], f"/FT /Tx{own} /Ff {ff}{ml}{v} /DA (/Helv 11 Tf 0 g)")
+            if f.get("inherit"):
+                shared[group] = f" /FT /Tx {da}"
+                fid = widget(f, f["rect"], f"{own}{ml}{v}")
+            else:
+                fid = widget(f, f["rect"], f"/FT /Tx{own} /Ff {ff}{ml}{v} {da}")
         elif kind == "check":
             on = f.get("on", "Yes")
             w, h = f["rect"][2] - f["rect"][0], f["rect"][3] - f["rect"][1]
             yes = appearance(w, h, f"q 0 G 2 w 2 {h / 2:.1f} m {w * 0.4:.1f} 2 l {w - 2:.1f} {h - 2:.1f} l S Q")
             off = appearance(w, h)
             state = f"/{on}" if f.get("checked") else "/Off"
-            fid = widget(f, f["rect"], f"/FT /Btn{own} /V {state} /AS {state} "
-                                       f"/AP << /N << /{on} {yes} 0 R /Off {off} 0 R >> >>")
+            look = f" /V {state} /AS {state} /AP << /N << /{on} {yes} 0 R /Off {off} 0 R >> >>"
+            fid = widget(f, f["rect"], f"/FT /Btn{own}{look if f.get('look', True) else ''}")
         elif kind == "choice":
             ff = (1 << 17) if f.get("combo", True) else 0
             opts = " ".join(_pdf_string(o) for o in f["options"])
-            v = f" /V {_pdf_string(f['value'])}" if f.get("value") else ""
-            fid = widget(f, f["rect"], f"/FT /Ch{own} /Ff {ff} /Opt [{opts}]{v} /DA (/Helv 11 Tf 0 g)")
+            v = f" /V {_pdf_string(f['value'])}" if isinstance(f.get("value"), str) else ""
+            if isinstance(f.get("value"), list):
+                v = " /V [" + " ".join(_pdf_string(o) for o in f["value"]) + "]"
+            fid = widget(f, f["rect"], f"/FT /Ch{own} /Ff {ff} /Opt [{opts}]{v} {da}")
         elif kind == "signature":
             extra = ""
             if f.get("signed"):
@@ -100,6 +111,9 @@ def _make_fields(fields: list[dict], objs: dict, nieuw, pag_ids: list, annots: d
             fid = nieuw()
             kids = []
             for export, rect in f["options"]:
+                if not f.get("look", True):
+                    kids.append(widget(f, rect, f"/Parent {fid} 0 R"))
+                    continue
                 w, h = rect[2] - rect[0], rect[3] - rect[1]
                 on = appearance(w, h, f"q 0 g {w / 2:.1f} {h / 2:.1f} m {w / 2 + 0.1:.1f} {h / 2:.1f} l "
                                       f"{h / 2:.1f} w 1 J S Q")
@@ -109,7 +123,7 @@ def _make_fields(fields: list[dict], objs: dict, nieuw, pag_ids: list, annots: d
                                       f"/Off {off} 0 R >> >>")
                 kids.append(kid)
             v = f" /V /{f['value']}" if f.get("value") else ""
-            objs[fid] = (f"<< /FT /Btn /Ff {(1 << 15) | (1 << 14)}{own}{v} /Kids ["
+            objs[fid] = (f"<< /FT /Btn /Ff {0 if f.get('ticks') else (1 << 15) | (1 << 14)}{own}{v} /Kids ["
                          + " ".join(f"{k} 0 R" for k in kids) + "] >>").encode("latin-1")
         if group:
             if group not in groups:
@@ -123,7 +137,8 @@ def _make_fields(fields: list[dict], objs: dict, nieuw, pag_ids: list, annots: d
             top.append(fid)
     for group, gid in groups.items():
         kids = objs.pop(f"kids{gid}")
-        objs[gid] = (f"<< /T {_pdf_string(group)} /Kids [" + " ".join(f"{k} 0 R" for k in kids) + "] >>").encode("latin-1")
+        objs[gid] = (f"<< /T {_pdf_string(group)}{shared.get(group, '')} /Kids [" + " ".join(f"{k} 0 R" for k in kids)
+                     + "] >>").encode("latin-1")
     return top
 
 
@@ -173,7 +188,7 @@ def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[
              link_naar: int | None = None, web_link: str = "", formulier: bool = False, wachtwoord: str = "",
              ingepakt: bool = False, liggend: bool = False, fields: list[dict] | None = None,
              rotate: int = 0, notes: list[dict] | None = None, packed: bool = False, owner: str = "",
-             xfa: bool = False) -> None:
+             xfa: bool = False, need_looks: bool = False, rights: bool = False) -> None:
     """paginas: per pagina de regels tekst. hoofdstukken: (titel, pagina vanaf 0). link_naar: een link op pagina 1
     naar die pagina ('Ga naar ...'). web_link: een link naar een website op pagina 1. ingepakt: de inhoud van de
     pagina's met Flate ingepakt.
@@ -184,7 +199,9 @@ def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[
     notes: what somebody put on a page with another program, each {"kind": "Stamp" | "Ink" | "Highlight" | "Text",
     "page": 0, "rect": (x0, y0, x1, y1), "rgb": (r, g, b) from 0 to 1, "text": what it says}. It looks like a box in that
     colour.
-    packed, owner: see _write_packed. xfa: the form is there a second time, as XML (as Adobe LiveCycle makes them)."""
+    packed, owner: see _write_packed. xfa: the form is there a second time, as XML (as Adobe LiveCycle makes them).
+    need_looks: the program that shows the form has to draw all boxes itself (/NeedAppearances). rights: Adobe Reader may
+    save this form ('usage rights': a signature over the file as it is)."""
     b, h = (842, 595) if liggend else (595, 842)
     objs: dict[int, bytes] = {}
     n_pag = len(paginas)
@@ -259,9 +276,12 @@ def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[
     acro = f" /AcroForm << /Fields [{veld_id} 0 R] >>" if veld_id else ""
     if field_ids:
         acro = (" /AcroForm << /Fields [" + " ".join(f"{x} 0 R" for x in field_ids) + "] "
-                "/DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 3 0 R >> >>" + (" /XFA (<xdp/>)" if xfa else "") + " >>")
+                "/DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 3 0 R >> >>" + (" /XFA (<xdp/>)" if xfa else "")
+                + (" /NeedAppearances true" if need_looks else "") + " >>")
     elif xfa:
         acro = " /AcroForm << /Fields [] /XFA (<xdp/>) >>"
+    if rights:
+        acro += " /Perms << /UR3 << /Type /Sig /Filter /Adobe.PPKLite /ByteRange [0 100 200 100] /Contents <3082> >> >>"
     objs[1] = f"<< /Type /Catalog /Pages 2 0 R{outline}{acro} >>".encode()
     objs[2] = ("<< /Type /Pages /Kids [" + " ".join(f"{p} 0 R" for p, _c in pag_ids) +
                f"] /Count {n_pag} >>").encode()
