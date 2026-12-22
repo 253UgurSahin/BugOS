@@ -1,8 +1,9 @@
 """BugOS: what kind of Windows file this is, and what an install put on the computer. No Qt (tested by
 tools/test_wine_install.py).
 
-bugos-exe (bash) asks this module three things through its command line:
+bugos-exe (bash) asks this module these things through its command line:
 
+    python3 -I bugos_wine_install.py problem <file>   why this .exe cannot run here, or nothing (see problem)
     python3 -I bugos_wine_install.py kind <file>      the installer type: msi, inno, nsis, burn, installshield, other
     python3 -I bugos_wine_install.py silent <file>    the unattended switches for that type, one per line (none: exit 1)
     python3 -I bugos_wine_install.py runner <file>    proton or wine, and the reason on stderr (see runner_for)
@@ -154,6 +155,69 @@ def pe_imports(path: str | Path, limit: int = 64 * 1024 * 1024) -> set[str]:
         return out
     except (struct.error, IndexError, ValueError):
         return set()
+
+
+# ------------------------------------------------------------------------------- a file that cannot run here ---
+
+ARM = (0x1C0, 0x1C2, 0x1C4, 0xAA64)
+
+
+def problem(path: str | Path) -> str:
+    """Why this .exe cannot run here, or "" when BugOS sees nothing wrong with it:
+
+        empty, web-page, no-program   there is no Windows program in the file
+        incomplete                    half a download: a part that the header names is not in the file
+        arm, other-cpu                made for another processor
+        16-bit                        for MS-DOS or Windows 3.1. DOSBox and Wine's 16-bit part do run many of those: this
+                                      only explains why one did not start
+
+    'incomplete' follows the check of Wine's own loader, so a file that Wine can start is never called broken."""
+    def full(size: int, block: int = 512) -> int:
+        return (size + block - 1) & -block
+
+    try:
+        with open(path, "rb") as f:
+            size = os.fstat(f.fileno()).st_size
+            head = f.read(1024)
+            if not head:
+                return "empty"
+            if head.startswith((b"\x7fELF", b"#!")):
+                return ""   # a Linux program with this name: Wine starts it
+            if head[:2] != b"MZ":
+                return "web-page" if re.search(rb"<(!doctype\s+html|html)\b", head, re.IGNORECASE) else "no-program"
+            if len(head) < 64:
+                return "incomplete"
+            last, pages = struct.unpack_from("<HH", head, 2)
+            new_style = struct.unpack_from("<H", head, 0x18)[0] >= 0x40
+            start, = struct.unpack_from("<I", head, 0x3C)
+            f.seek(start)
+            header = f.read(24)
+            if header[:4] != b"PE\0\0":
+                # Without a newer header at the place it names, and shorter than its MS-DOS part says: cut off.
+                cut = new_style and len(header) < 4 and size < pages * 512 - (512 - last if last else 0)
+                return "incomplete" if cut else "16-bit"
+            if len(header) < 24:
+                return "incomplete"
+            machine, count = struct.unpack_from("<HH", header, 4)
+            optional = f.read(struct.unpack_from("<H", header, 20)[0])
+            if machine not in (0x14C, 0x8664):
+                return "arm" if machine in ARM else "other-cpu"
+            sections = f.read(40 * count)
+            if len(sections) < 40 * count:
+                return "incomplete"
+            if len(optional) >= 36 and struct.unpack_from("<I", optional, 32)[0] & 0xFFF:
+                return ""   # not in whole pages: Wine maps such a file as it is
+            for i in range(count):
+                used, _address, length, offset = struct.unpack_from("<IIII", sections, 40 * i + 8)
+                flags, = struct.unpack_from("<I", sections, 40 * i + 36)
+                if not offset or flags & 0x90000000 == 0x90000000:   # nothing in the file, or shared between programs
+                    continue
+                part = min(full(length + offset % 512), full(used or length, 4096))
+                if part and (offset >= size or offset - offset % 512 + part > full(size)):
+                    return "incomplete"
+    except (OSError, struct.error):
+        pass
+    return ""
 
 
 # ------------------------------------------------------------------------------------------- game or not ---
@@ -363,6 +427,9 @@ def main(args: list[str]) -> int:
         if switches is None:
             return 1
         print("\n".join(switches))
+        return 0
+    if len(args) == 2 and args[0] == "problem":
+        print(problem(args[1]))
         return 0
     if len(args) == 2 and args[0] == "runner":
         umu = os.environ.get("BUGOS_UMU_RUN") or "umu-run"

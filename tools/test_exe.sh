@@ -12,6 +12,15 @@ mkdir -p "$TMP/bin" "$TMP/thuis"
 fouten=0
 klopt() { if eval "$1"; then echo "OK    $2"; else echo "FOUT  $2"; fouten=$((fouten + 1)); fi; }
 nep() { printf '#!/usr/bin/bash\n%s\n' "$2" >"$TMP/bin/$1"; chmod +x "$TMP/bin/$1"; }
+# program FILE...: a small 64-bit Windows program with nothing in it. An empty file is no program (B065). MACHINE and
+# SECTIONS: another processor, or more parts than there are in the file.
+program() {
+    local f
+    for f in "$@"; do
+        { printf 'MZ'; head -c 58 /dev/zero; printf '%b' "\\x40\\0\\0\\0PE\\0\\0${MACHINE:-\\x64\\x86}${SECTIONS:-\\0\\0}"
+          head -c 400 /dev/zero; } >"$f"
+    done
+}
 
 sed "s|/usr/share/bugos|$ROOT/system_files/usr/share/bugos|g" "$ROOT/system_files/usr/bin/bugos-exe" >"$TMP/exe"
 # Het BugOS-vraagvenster (bugos-vraag; vraag en fout in lib.sh) is een nep-versie: lib.sh neemt BUGOS_VRAAG. Hij
@@ -40,7 +49,7 @@ export BUGOS_WINDOWS_VM="$TMP/bin/bugos-windows-vm"
 draai() { HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" LANG=nl_NL.UTF-8 bash "$TMP/exe" "$1" >/dev/null 2>&1; echo $?; }
 
 RAAR="$TMP/spel\\nieuw.exe"   # een echte backslash in de naam
-touch "$RAAR"
+program "$RAAR"
 code="$(draai "$RAAR")"
 klopt '[ "$code" = 1 ] && [ ! -e "$TMP/thuis/.local/share/bugos/windows" ]' \
     "Wine klaarzetten mislukt: duidelijke melding, geen halve Windows-map"
@@ -56,13 +65,14 @@ klopt 'grep -qF "spel\\nieuw.exe" "$TMP/dialogen"' "rare naam (met \\n erin): st
 
 # U251: een naam met opmaak (<b>, <img>) wordt niet als opmaak gelezen.
 OPMAAK="$TMP/<h1>Gratis.exe"
-touch "$OPMAAK"
+program "$OPMAAK"
 : >"$TMP/dialogen"
 draai "$OPMAAK" >/dev/null
 klopt '! grep -q "<h1>" "$TMP/dialogen" && grep -q "‹h1›Gratis.exe" "$TMP/dialogen"' "U251: een naam met <opmaak> staat er als gewone tekst"
 
 # U082: Annuleren in een installatie is geen "werkt niet op BugOS".
-touch "$TMP/setup.msi" "$TMP/MijnSpel-setup.exe" "$TMP/spel.exe"
+touch "$TMP/setup.msi"
+program "$TMP/MijnSpel-setup.exe" "$TMP/spel.exe"
 nep wine 'exit 1602'
 : >"$TMP/dialogen"
 code="$(draai "$TMP/setup.msi")"
@@ -98,7 +108,7 @@ printf '[Desktop Entry]\nType=Application\nName=Teksteditor\nExec=bugos-tekstedi
 nep gio 'echo "$*" >"'"$TMP"'/gio"'
 nep bugos-store 'echo "$*" >"'"$TMP"'/winkel"'
 nep wine 'echo gestart >"'"$TMP"'/wine-gestart"; exit 0'
-touch "$TMP/npp.8.7.1.Installer.x64.exe"
+program "$TMP/npp.8.7.1.Installer.x64.exe"
 : >"$TMP/dialogen"
 rm -f "$TMP/gio" "$TMP/winkel" "$TMP/wine-gestart"
 XDG_DATA_HOME="$TMP/thuis/.local/share" draai "$TMP/npp.8.7.1.Installer.x64.exe" >/dev/null
@@ -167,7 +177,7 @@ sleep "$(cat "'"$TMP"'/wineboot-duur")"
 cd "$WINEPREFIX/drive_c/windows" && touch system32/kernel32.dll syswow64/kernel32.dll "$WINEPREFIX/system.reg"'
 nep wineboot "$SLOW_WINEBOOT"
 nep wine 'echo "$*" >>"'"$TMP"'/wine-gestart"; exit 0'
-touch "$TMP/tweede.exe"
+program "$TMP/tweede.exe"
 WINFOLDERS="$TMP/thuis/.local/share/bugos"
 set_aside() { find "$WINFOLDERS" -maxdepth 1 -name 'windows-onaf-*' 2>/dev/null | wc -l; }
 preparing() { for _ in $(seq 50); do [ -s "$TMP/wineboot-keren" ] && return 0; sleep 0.1; done; return 1; }
@@ -250,7 +260,8 @@ nep bugos-windows 'echo "$*" >>"'"$TMP"'/bugos-windows"'
 nep wine 'echo "$*" >>"'"$TMP"'/wine-gestart"; exit 0'
 nep winepath 'echo "C:\\pad\\$(basename "$2")"'
 nep wineboot 'mkdir -p "$WINEPREFIX/drive_c/windows/system32" "$WINEPREFIX/drive_c/windows/syswow64" && touch "$WINEPREFIX/drive_c/windows/system32/kernel32.dll" "$WINEPREFIX/drive_c/windows/syswow64/kernel32.dll" "$WINEPREFIX/system.reg"'
-touch "$TMP/OfficeSetup.exe" "$TMP/Setup.X64.nl-nl_O365ProPlusRetail_abc.exe" "$TMP/opruimen.bat" "$TMP/kapot.exe"
+touch "$TMP/opruimen.bat"
+program "$TMP/OfficeSetup.exe" "$TMP/Setup.X64.nl-nl_O365ProPlusRetail_abc.exe" "$TMP/kapot.exe"
 rm -f "$TMP/wine-gestart" "$TMP/bugos-windows" "$TMP/nee"
 : >"$TMP/dialogen"
 code="$(draai "$TMP/OfficeSetup.exe")"
@@ -291,6 +302,50 @@ code="$(draai "$TMP/kapot.exe")"
 klopt '[ "$code" = 1 ] && grep -q "Visual C++" "$TMP/dialogen" && [ ! -e "$TMP/bugos-windows" ]' \
     "BugOS-vraagvenster: geen scherm (3) is geen Ja: Windows-programma's gaat niet open ($code)"
 nep bugos-vraag 'printf "%s\n" "$@" >>"'"$TMP"'/dialogen"; [ -f "'"$TMP"'/nee" ] && exit 1; exit 0'
+# B065: a file that can never run here. BugOS says in one line what is wrong with it. No offer to download Proton (about
+# 1 GB), no advice about Microsoft components, and nothing starts.
+nep umu-run 'echo "$*" >>"'"$TMP"'/umu-started"; exit 1'
+nep wine 'echo "$*" >>"'"$TMP"'/wine-gestart"; exit "$(cat "'"$TMP"'/wine-code")"'
+echo 1 >"$TMP/wine-code"
+open_en() {
+    rm -f "$TMP/wine-gestart" "$TMP/umu-started" "$TMP/bugos-windows"
+    : >"$TMP/dialogen"
+    HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" LANG=en_US.UTF-8 bash "$TMP/exe" "$TMP/$1" </dev/null >/dev/null 2>&1
+    echo $?
+}
+MACHINE='\x64\xaa' program "$TMP/arm.exe"
+MACHINE='\0\x02' program "$TMP/itanium.exe"
+SECTIONS='\x20\0' program "$TMP/half.exe"
+: >"$TMP/empty.exe"
+printf '<!DOCTYPE html>\n<html><body>404 Not Found</body></html>\n' >"$TMP/page.exe"
+printf 'PK\3\4 a zip file' >"$TMP/R&D.exe"
+while IFS='|' read -r file text; do
+    code="$(open_en "$file")"
+    klopt '[ "$code" = 1 ] && [ "$(cat "$TMP/dialogen")" = "fout
+\"$file\" $text" ] && [ ! -e "$TMP/wine-gestart" ] && [ ! -e "$TMP/umu-started" ] && [ ! -e "$TMP/bugos-windows" ]' \
+        "B065: $file: one line, and nothing starts ($code: $(tail -n +2 "$TMP/dialogen" | head -n 1))"
+done <<'LIST'
+arm.exe|is made for computers with an ARM processor. Download the x64 version.
+itanium.exe|is made for a different type of computer.
+half.exe|is incomplete. Download the file again.
+empty.exe|is empty. Download the file again.
+page.exe|is a web page, not a program. Download the program again.
+R&D.exe|is not a Windows program.
+LIST
+# A program for MS-DOS or Windows 3.1 does run (in DOSBox, or with Wine's 16-bit part): BugOS lets it start, and only
+# when it stops right away it says what it is.
+{ printf 'MZ'; head -c 98 /dev/zero; } >"$TMP/dos.exe"
+echo 0 >"$TMP/wine-code"
+code="$(open_en dos.exe)"
+klopt '[ "$code" = 0 ] && [ ! -s "$TMP/dialogen" ] && grep -qxF "start /wait /unix $TMP/dos.exe" "$TMP/wine-gestart"' \
+    "B065: a program for MS-DOS or Windows 3.1 starts like any other ($code)"
+echo 1 >"$TMP/wine-code"
+code="$(open_en dos.exe)"
+klopt '[ "$code" = 1 ] && [ "$(cat "$TMP/dialogen")" = "fout
+\"dos.exe\" did not start. It is an old program for MS-DOS or Windows 3.1." ] && [ ! -e "$TMP/umu-started" ] && [ ! -e "$TMP/bugos-windows" ]' \
+    "B065: when it does not start: one line that says what it is ($code)"
+rm -f "$TMP/bin/umu-run" "$TMP/wine-gestart" "$TMP/bugos-windows"
+nep wine 'exit 1'
 # Dezelfde herkenning als bugos_windows.is_office_installatie (Instellingen en het venster gebruiken die).
 OFFICE_RE="$(grep -o 'officesetup|o365.*\\. \]\]' "$ROOT/system_files/usr/bin/bugos-exe" | sed 's/ \]\]$//')"
 verschil=0
@@ -311,7 +366,8 @@ sed -e "s|/usr/share/bugos|$ROOT/system_files/usr/share/bugos|g" -e "s|/usr/lib/
     "$ROOT/system_files/usr/bin/bugos-exe" >"$TMP/exe-web"
 nep bugos-webapp 'echo "$*" >"'"$TMP"'/webapp"'
 nep wine 'echo gestart >"'"$TMP"'/wine-gestart"; exit 0'
-touch "$TMP/Claude Setup.exe" "$TMP/ChatGPTSetup.exe" "$TMP/claude-app.msix"
+touch "$TMP/claude-app.msix"
+program "$TMP/Claude Setup.exe" "$TMP/ChatGPTSetup.exe"
 rm -f "$TMP/nee" "$TMP/webapp" "$TMP/wine-gestart"
 : >"$TMP/dialogen"
 code="$(XDG_DATA_HOME="$TMP/web-data" BUGOS_WEBAPPS="$ROOT/system_files/usr/share/bugos/webapps.json" HOME="$TMP/thuis" \
@@ -399,7 +455,7 @@ nep bugos-files 'echo "$*" >"'"$TMP"'/files"'
 nep wine 'echo gestart >"'"$TMP"'/wine-gestart"; exit 1'
 rm -rf "$TMP/thuis/.local/share/umu" "$G" "$TMP/umu" "$TMP/nee"
 mkdir -p "$TMP/spellen/Hollow Quest"
-touch "$TMP/spellen/Hollow Quest/HollowQuest.exe" "$TMP/spellen/Hollow Quest/launcher.exe"
+program "$TMP/spellen/Hollow Quest/HollowQuest.exe" "$TMP/spellen/Hollow Quest/launcher.exe"
 : >"$TMP/dialogen"
 rm -f "$TMP/wine-gestart"
 code="$(DISPLAY=:0 HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" LANG=en_US.UTF-8 bash "$TMP/exe" --game "$TMP/spellen/Hollow Quest/HollowQuest.exe" >/dev/null 2>&1; echo $?)"
@@ -436,7 +492,7 @@ klopt '[ -e "$TMP/wine-gestart" ] && [ ! -s "$TMP/umu" ] && ! grep -q "HollowQue
     "--wine: starts with Wine and forgets the game"
 # An installer: the game lands in its game folder; Files shows it, the installer itself is not remembered. An .exe
 # inside a game folder then goes to Proton by itself, with that folder.
-touch "$TMP/setup_starfall_1.2.exe"
+program "$TMP/setup_starfall_1.2.exe"
 : >"$TMP/umu"
 rm -f "$TMP/files"
 code="$(draai_game "$TMP/setup_starfall_1.2.exe")"
@@ -445,14 +501,15 @@ for _ in $(seq 50); do [ -s "$TMP/files" ] && break; sleep 0.1; done
 klopt '[ "$code" = 0 ] && [ -d "$G/setup_starfall_1.2/drive_c" ] && grep -q "$G/setup_starfall_1.2/drive_c" "$TMP/files" 2>/dev/null && ! grep -q "setup_starfall" "$TMP/thuis/.local/share/bugos/games.list"' \
     "A game installer: its game folder opens in Files, the installer is not remembered ($code)"
 mkdir -p "$G/setup_starfall_1.2/drive_c/GOG Games/Starfall"
-touch "$G/setup_starfall_1.2/drive_c/GOG Games/Starfall/Starfall.exe"
+program "$G/setup_starfall_1.2/drive_c/GOG Games/Starfall/Starfall.exe"
 : >"$TMP/umu"
 draai "$G/setup_starfall_1.2/drive_c/GOG Games/Starfall/Starfall.exe" >/dev/null
 klopt 'grep -q "Starfall.exe | $G/setup_starfall_1.2 |" "$TMP/umu" && [ "$(wc -l <"$TMP/umu")" = 1 ]' \
     "An .exe in a game folder: a double-click starts it with Proton, in that folder"
 nep wine 'echo gestart >"'"$TMP"'/wine-gestart"; exit 1'
 # The game stops right away with an error: an honest message (anti-cheat), not "remembered".
-touch "$TMP/umu-faalt" "$TMP/spellen/Kapot.exe" "$TMP/spellen/Offline.exe"
+touch "$TMP/umu-faalt"
+program "$TMP/spellen/Kapot.exe" "$TMP/spellen/Offline.exe"
 : >"$TMP/dialogen"
 code="$(draai_game "$TMP/spellen/Kapot.exe")"
 klopt '[ "$code" = 1 ] && grep -q "did not start with Proton either" "$TMP/dialogen" && grep -q "anti-cheat" "$TMP/dialogen" && ! grep -q "Kapot.exe" "$TMP/thuis/.local/share/bugos/games.list"' \
@@ -468,7 +525,7 @@ klopt '[ "$code" = 1 ] && grep -q "Is there internet" "$TMP/dialogen" && [ ! -e 
 # Wine fails right away on an .exe that is no installer: BugOS first offers Proton. Yes: started with Proton.
 nep umu-run 'echo "$* | $WINEPREFIX" >>"'"$TMP"'/umu"; [ "$1" = createprefix ] && mkdir -p "$WINEPREFIX/drive_c" "$HOME/.local/share/umu"; exit 0'
 nep bugos-vraag 'printf "%s\n" "$@" >>"'"$TMP"'/dialogen"; [ -f "'"$TMP"'/nee" ] && exit 1; exit 0'
-touch "$TMP/spellen/Retro.exe"
+program "$TMP/spellen/Retro.exe"
 : >"$TMP/dialogen"
 : >"$TMP/umu"
 draai "$TMP/spellen/Retro.exe" >/dev/null
@@ -521,7 +578,7 @@ opnieuw() {
 }
 draai_en() { timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 bash "$1/exe" "$2" >/dev/null 2>&1; echo $?' _ "$TMP" "$1"; }
 MOBA="$TMP/vast/MobaXterm_Personal_26.7.exe"
-touch "$MOBA" "$TMP/vast/Traag.exe" "$TMP/vast/TweeWachten.exe" "$TMP/vast/Snel.exe" "$TMP/vast/Ander.exe"
+program "$MOBA" "$TMP/vast/Traag.exe" "$TMP/vast/TweeWachten.exe" "$TMP/vast/Snel.exe" "$TMP/vast/Ander.exe"
 opnieuw
 begin=$SECONDS
 code="$(draai_en "$MOBA")"
@@ -713,7 +770,8 @@ for herstart in 194 105; do
 done
 # The same for an .exe installer (VC_redist.x64.exe gives 3010), but not for a program that is no installer.
 opnieuw
-touch "$TMP/geen-starters" "$TMP/VC_redist.x64.exe"
+touch "$TMP/geen-starters"
+program "$TMP/VC_redist.x64.exe"
 code="$(WINE_CODE=194 draai_en "$TMP/VC_redist.x64.exe")"
 klopt '[ "$code" = 0 ] && ! grep -qF "does not work" "$TMP/dialogen"' \
     "VC_redist.x64.exe that asks for a restart (194): no 'does not work' ($code)"
@@ -784,7 +842,7 @@ gestart() { for _ in $(seq 100); do grep -q "\] start: $1 " "$TMP/msi-cache/bugo
 # Review 2026-12-15: Windows programs run side by side. A plain program is open while a .msi installs (Yes opens the
 # installed program). Closing the plain program later must not say "installed" for that program, nor open it again.
 opnieuw
-touch "$TMP/spel.exe"
+program "$TMP/spel.exe"
 (WINE_DUUR=3 draai_en "$TMP/spel.exe" >"$TMP/eerste-code") &
 EERSTE=$!
 gestart spel.exe
@@ -872,8 +930,8 @@ starter "$P/Uninstall Bug Tool.desktop" "Uninstall Bug Tool" unins000.exe
 touch "'"$TMP"'/geinstalleerd"
 exit "${WINE_CODE:-0}"'
 touch "$TMP/thuis/.local/share/bugos/windows/system.reg"
-printf 'MZ\0\0 Inno Setup Setup Data (6.3.0)' >"$TMP/BugTool-setup.exe"
-printf 'MZ\0\0 nothing known' >"$TMP/Other-setup.exe"
+program "$TMP/BugTool-setup.exe" "$TMP/Other-setup.exe"
+printf 'Inno Setup Setup Data (6.3.0)' >>"$TMP/BugTool-setup.exe"
 vdraai() {
     timeout 60 bash -c 'HOME="$1/thuis" PATH="$1/bin:$PATH" LANG=en_US.UTF-8 DISPLAY=:0 BUGOS_INSTALL_WINDOW="$1/bin/venster" \
         bash "$1/exe" "${@:2}" >/dev/null 2>&1; echo $?' _ "$TMP" "$@"
@@ -933,6 +991,14 @@ code="$(WINE_CODE=5 vdraai --install "$TMP/BugTool-setup.exe")"
 klopt '[ "$code" = 1 ] && grep -q "^error.\"BugTool-setup.exe\" was not installed.A Microsoft component may be missing" "$TMP/venster" && [ ! -s "$TMP/dialogen" ] && grep -q "installer BugTool-setup.exe failed (code 5" "$VLOG"' \
     "Install window: a failed install is one short line in the window, the details in the log ($code)"
 
+# B065: an old 16-bit installer that does not start: what it is, no Microsoft component.
+vopnieuw
+touch "$TMP/geen-starters"
+{ printf 'MZ'; head -c 98 /dev/zero; } >"$TMP/Old-setup.exe"
+code="$(WINE_CODE=5 vdraai "$TMP/Old-setup.exe")"
+klopt '[ "$code" = 1 ] && grep -q "^error.\"Old-setup.exe\" was not installed.It is an old program for MS-DOS or Windows 3.1.$" "$TMP/venster" && [ ! -s "$TMP/dialogen" ]' \
+    "B065: install window: an old 16-bit installer that does not start: one line that says what it is ($code)"
+
 # Windows apps in a virtual machine: with the VM set up, a failed install offers "Run in Windows" in its error, and a
 # program that needs Windows itself (needs-windows.txt) is offered the VM before Wine. A fake bugos-windows-vm: ready
 # when file "vm-klaar" exists, Photoshop needs Windows, run-file is noted.
@@ -952,7 +1018,7 @@ klopt 'grep -q "^error.\"BugTool-setup.exe\" was not installed.It doesn.t work w
     "Windows VM: a failed install offers Run in Windows, and that runs it in the VM ($code)"
 vopnieuw
 rm -f "$TMP/vm-run" "$TMP/venster-fout" "$TMP/geen-starters"
-printf 'MZ\0\0 nothing known' >"$TMP/Photoshop_Setup.exe"
+program "$TMP/Photoshop_Setup.exe"
 code="$(vdraai "$TMP/Photoshop_Setup.exe")"
 klopt 'grep -q "^confirm.\"Photoshop_Setup.exe\" needs Windows.It runs in your Windows virtual machine, in its own window..Run in Windows.Try with Wine$" "$TMP/venster" && [ "$(cat "$TMP/vm-run" 2>/dev/null)" = "run-file $TMP/Photoshop_Setup.exe" ] && ! grep -q Photoshop "$TMP/wine-gestart" 2>/dev/null' \
     "Windows VM: a program that needs Windows is offered the VM first, and runs there, not in Wine ($code)"
@@ -981,7 +1047,8 @@ rm -f "$TMP/draait"
 nep umu-run 'echo "$* | $WINEPREFIX" >>"'"$TMP"'/umu"; [ "$1" = createprefix ] && { mkdir -p "$WINEPREFIX/drive_c" "$HOME/.local/share/umu"; exit 0; }; [ -f "'"$TMP"'/umu-faalt" ] && exit 1; exit 0'
 export BUGOS_GAMES_DIR="$G"
 mkdir -p "$TMP/auto/Galaxy"
-touch "$TMP/auto/Galaxy/Galaxy.exe" "$TMP/auto/Galaxy/UnityPlayer.dll"
+program "$TMP/auto/Galaxy/Galaxy.exe"
+touch "$TMP/auto/Galaxy/UnityPlayer.dll"
 vopnieuw
 rm -rf "$G/Galaxy"
 code="$(draai_en "$TMP/auto/Galaxy/Galaxy.exe")"

@@ -115,6 +115,38 @@ check(wi.runner_for(unity)[0] == "proton", "a Unity game (Hollow_Data next to it
 setup = write(TMP / "Galaxy" / "setup_galaxy.exe", pe(["d3d9.dll"]))
 check(wi.runner_for(setup) == ("wine", "an installer"), "an installer of a game: Wine (it installs, it is no game)")
 
+# --- B065: a file that can never run here ---
+good = pe(["KERNEL32.dll"])
+SECTION = 0x40 + 24 + 112 + 16 * 8
+
+
+def changed(at: int, value: bytes, data: bytes = good) -> bytes:
+    return data[:at] + value + data[at + len(value):]
+
+
+for what, data, answer in (
+        ("a program for x64", good, ""),
+        ("a program for x86", changed(0x44, b"\x4c\x01"), ""),
+        ("a program for ARM64", changed(0x44, b"\x64\xaa"), "arm"),
+        ("a program for 32-bit ARM", changed(0x44, b"\xc4\x01"), "arm"),
+        ("a program for Itanium", changed(0x44, b"\x00\x02"), "other-cpu"),
+        ("an empty file", b"", "empty"),
+        ("a web page", b"\xef\xbb\xbf\r\n<!-- moved -->\n<!DOCTYPE html><html><body>404</body></html>", "web-page"),
+        ("a zip file", b"PK\3\4" + b"\0" * 100, "no-program"),
+        ("a file without its last section", good[:0x400], "incomplete"),
+        ("a file cut off in its header", good[:0x100], "incomplete"),
+        ("a file of a few bytes", b"MZ\x90\0", "incomplete"),
+        # Wine's own loader takes these, so BugOS does not stop them.
+        ("a last block that is not full", good[:0x401], ""),
+        ("a section with more data than it uses", changed(SECTION + 16, struct.pack("<I", 0x100000)) + b"\0" * 0xE00, ""),
+        ("Windows 3.x", b"MZ".ljust(0x3C, b"\0") + b"\x40\0\0\0NE" + b"\0" * 400, "16-bit"),
+        ("MS-DOS", b"MZ\x26\0\x01\0".ljust(0x3C, b"\0") + b"\xff\xff\xff\xff" + b"\x90" * 230, "16-bit"),
+        ("a Linux program with this name", b"\x7fELF" + b"\0" * 100, ""),
+        ("a script with this name", b"#!/bin/sh\n", "")):
+    found = wi.problem(write(TMP / "problem.exe", data))
+    check(found == answer, f"B065: {what}: {answer or 'nothing wrong'} ({found!r})")
+check(wi.problem(TMP / "missing.exe") == "", "B065: a file that cannot be read: nothing to say")
+
 # --- What an install added ---
 apps = TMP / "data" / "applications"
 write(apps / "wine-extension-txt.desktop", "[Desktop Entry]\nType=Application\n")

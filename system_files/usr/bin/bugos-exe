@@ -390,6 +390,31 @@ start_game() {
     exit 0
 }
 
+# A file that can never run here (made for ARM, a web page, half a download): one line about what is wrong with it,
+# before any question or download. A program for MS-DOS or Windows 3.1 (16-bit) often does run, with DOSBox or Wine's
+# 16-bit part: that one only gets its line when it does not start (see below).
+PROBLEM=""
+if [[ "${NAAM,,}" == *.exe ]]; then PROBLEM="$(wine_install problem "$BESTAND" 2>/dev/null)"; fi
+with_name() { printf '%s' "${1/\{name\}/"\"$TOON\""}"; }
+case "$PROBLEM" in
+empty) WHY="$(t "{name} is leeg. Download het bestand opnieuw." "{name} is empty. Download the file again.")" ;;
+web-page) WHY="$(t "{name} is een webpagina, geen programma. Download het programma opnieuw." \
+    "{name} is a web page, not a program. Download the program again.")" ;;
+no-program) WHY="$(t "{name} is geen Windows-programma." "{name} is not a Windows program.")" ;;
+incomplete) WHY="$(t "{name} is niet compleet. Download het bestand opnieuw." \
+    "{name} is incomplete. Download the file again.")" ;;
+arm) WHY="$(t "{name} is gemaakt voor computers met een ARM-processor. Download de versie voor x64." \
+    "{name} is made for computers with an ARM processor. Download the x64 version.")" ;;
+other-cpu) WHY="$(t "{name} is gemaakt voor een ander soort computer." \
+    "{name} is made for a different type of computer.")" ;;
+*) WHY="" ;;
+esac
+if [ -n "$WHY" ]; then
+    journal "$NAAM cannot run here: $PROBLEM"
+    fout "$(with_name "$WHY")"
+    exit 1
+fi
+
 if [ "$WINE_ONLY" = 1 ]; then
     forget_game "$(realpath -- "$BESTAND")"
 elif [ "$GAME" = 1 ]; then
@@ -1193,6 +1218,17 @@ if [[ "${NAAM,,}" == *.msi ]] && [ "$CODE" -ne 0 ]; then
             "\"$TOON\" was opened on its own from a zip file, without the files next to it. Many installers need those.\n\nChoose 'Extract all' in Archives, then double-click \"$TOON\" in the extracted folder.")"
         exit 1
     fi
+fi
+# An old 16-bit program that did not start: what it is. Proton, Windows components and the Windows VM do not help it.
+if [ "$CODE" -ne 0 ] && [ "$PROBLEM" = 16-bit ] && { [ "$DUUR" -lt 10 ] || [ -n "$IW_PID" ]; }; then
+    journal "$NAAM is a 16-bit program and did not start (code $CODE after ${DUUR}s)"
+    wine_settle
+    fout_kort "$(t "\"$TOON\" is niet geïnstalleerd" "\"$TOON\" was not installed")" \
+        "$(t "Het is een oud programma voor MS-DOS of Windows 3.1." \
+            "It is an old program for MS-DOS or Windows 3.1.")" \
+        "$(with_name "$(t "{name} startte niet. Het is een oud programma voor MS-DOS of Windows 3.1." \
+            "{name} did not start. It is an old program for MS-DOS or Windows 3.1.")")"
+    exit 1
 fi
 # Een installatieprogramma (NSIS, Inno) geeft bij Annuleren 1 of 2: dan niet stellig "werkt niet" zeggen.
 if [ "$CODE" -ne 0 ] && [ "$DUUR" -lt 10 ] && [ "$installatie" = 1 ] && { [ "$CODE" -eq 1 ] || [ "$CODE" -eq 2 ]; }; then
