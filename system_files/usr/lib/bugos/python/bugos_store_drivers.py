@@ -515,11 +515,8 @@ class DriverBeheer(QObject):
         kop_label = label(kop, "kop2")
         kop_label.setObjectName("drivers_kop")
         blok.addWidget(kop_label)
-        blok.addWidget(label(t(
-            "Op BugOS zitten de stuurprogramma's in het systeem zelf, en ze worden bijgewerkt met de updates van BugOS. "
-            "Je hoeft ze niet los te zoeken en te installeren, zoals op Windows.",
-            "On BugOS the drivers are part of the system, and they are updated with the BugOS updates. You do not "
-            "have to find and install them yourself, like on Windows."), "sub"))
+        blok.addWidget(label(t("Stuurprogramma's horen bij BugOS en worden daarmee bijgewerkt.",
+                               "Drivers are part of BugOS and are updated with it."), "sub"))
         boven.addLayout(blok, 1)
         kaart.lay.addLayout(boven)
         for regel in (self.regel_stuurprogrammas(tel), self.regel_bugos(), self.regel_firmware()):
@@ -663,12 +660,10 @@ class DriverBeheer(QObject):
         else:
             rijen += [self.firmware_rij(d) for d in f.devices]
         blay.addWidget(label(t("Firmware", "Firmware"), "kop3"))
-        blay.addWidget(label(t("Firmware is de software in een apparaat zelf, zoals het BIOS van de computer, een SSD "
-                               "of een dock. Makers brengen updates uit via fwupd.org; BugOS installeert ze als je "
-                               "dat wilt.",
-                               "Firmware is the software inside a device, like the computer's BIOS, an SSD or a "
-                               "dock. Makers publish updates through fwupd.org; BugOS installs them when you want."),
-                             "klein"))
+        blay.addWidget(label(t("De software in apparaten, zoals het BIOS, een SSD of een dock. Updates komen van de "
+                               "makers, via fwupd.org.",
+                               "The software inside devices, such as the BIOS, an SSD or a dock. Updates come from "
+                               "their makers, through fwupd.org."), "klein"))
         groep = Groep()
         groep.setObjectName("drivers_firmware")
         groep.lay.setContentsMargins(4, 4, 4, 4)   # like Winkel.lijst_groep

@@ -1661,14 +1661,10 @@ class AndroidBeheer(QObject):
                         "hoofd")
             knop.clicked.connect(lambda _c=False: self.zet_klaar())
             return self.winkel.uitleg_kaart(t(
-                "Android-apps en -spellen, elk in een eigen venster. BugOS zet Android eerst één keer klaar: ongeveer "
-                "1 GB downloaden, 5 tot 15 minuten, en één keer je wachtwoord.",
-                "Android apps and games, each in its own window. BugOS first sets up Android once: about 1 GB to "
-                "download, 5 to 15 minutes, and your password once."), [knop], klein=t(
-                "Google Play zit er niet in: de apps komen uit F-Droid, een winkel met vrije apps. Apps die Google nodig "
-                "hebben (zoals sommige bank-apps), werken niet.",
-                "Google Play is not included: the apps come from F-Droid, a store with free apps. Apps that need "
-                "Google (like some banking apps) do not work."))
+                "Android-apps, zonder Google Play: sommige bank-apps werken niet. Klaarzetten: ongeveer 1 GB "
+                "downloaden, 5 tot 15 minuten.",
+                "Android apps, without Google Play: some banking apps do not work. Setup: about 1 GB to download, "
+                "5 to 15 minutes."), [knop])
         if toestand in ("bezig", "elders"):
             kaart = Kaart(marge=18, ruimte=10)
             kaart.lay.addWidget(label(t("Android wordt klaargezet", "Setting up Android"), "kop3"))
@@ -3251,9 +3247,8 @@ class Winkel(Venster):
         held_kop = label(t("Apps voor alles wat je doet", "Apps for everything you do"), "titel")
         held_kop.setObjectName("heldkop")
         hb.addWidget(held_kop)
-        # 'updates gaan vanzelf' klopte niet bij 'Ik kies zelf wanneer' (U361)
-        hb.addWidget(label(t("Bekende, veilige apps. Installeren met één klik, en ze worden bijgewerkt met de rest.",
-                             "Well-known, safe apps. Install with one click, and they are updated with everything else."), "sub"))
+        hb.addWidget(label(t("Bekende, veilige apps, met één klik geïnstalleerd.",
+                             "Well-known, safe apps, installed with one click."), "sub"))
         hb.addSpacing(8)
         held_knoppen = QHBoxLayout()
         held_knoppen.setSpacing(12)
@@ -3349,15 +3344,6 @@ class Winkel(Venster):
         sb.addWidget(tegels_w)
         rechts.addWidget(self.soorten_blok)
 
-        self.onder = onder = Kaart("true", marge=20, ruimte=14, richting="h")
-        onder.lay.addWidget(label(t("Niet gevonden wat je zoekt? Typ de naam hierboven: de Winkel zoekt dan ook in "
-                                    "duizenden andere apps van Flathub.",
-                                    "Didn't find what you need? Type its name above: the Store then also searches "
-                                    "thousands of other apps from Flathub."), "sub"), 1)
-        self.onder_zoek = meer2 = Knop(t("Zoeken", "Search"), "rand", "lijn:zoek")
-        meer2.clicked.connect(lambda _c=False: self.meer_apps())
-        onder.lay.addWidget(meer2)
-        rechts.addWidget(onder)
         rechts.addStretch(1)
         scroll.setWidget(rechts_w)
 
@@ -4178,8 +4164,6 @@ class Winkel(Venster):
                 rij_nu += 1
         for k in range(3):
             self.raster.setColumnStretch(k, 1 if k < self.kolommen else 0)
-        # Drivers are not apps, and the Downloads list is not a place to look for apps: no "search Flathub" there.
-        self.onder.setVisible(not zoek and cat_id not in ("_drivers", "_wachtrij"))
         if not zoek:
             self.meer_timer.stop()
             self.meer_blok.hide()
@@ -5015,10 +4999,8 @@ class Winkel(Venster):
 
     def pagina_wachtrij(self, lay: QVBoxLayout) -> None:
         """The Downloads list: what is running, what waits for its turn, and what is done (newest first)."""
-        lay.addWidget(label(t("Wat je installeert of verwijdert, komt hier één voor één aan de beurt, in de "
-                              "volgorde waarin je het koos. Je kunt intussen gewoon verder kijken en meer apps kiezen.",
-                              "What you install or remove takes its turn here, one by one, in the order you chose "
-                              "it. You can keep browsing and choose more apps in the meantime."), "sub"))
+        lay.addWidget(label(t("Apps worden één voor één geïnstalleerd en verwijderd.",
+                              "Apps are installed and removed one at a time."), "sub"))
         rij = QHBoxLayout()
         rij.addStretch(1)
         self.queue_wis = Knop(t("Afgeronde weghalen", "Clear finished"), "rand")
@@ -5045,10 +5027,7 @@ class Winkel(Venster):
         klaar_ = [i for i in reversed(self.queue) if i.finished]
         volgorde = running + self.queue_waiting() + klaar_
         if not volgorde:
-            lay.addWidget(label(t("Er staat niets in de wachtrij. Kies Installeren bij een app; bij meer apps na "
-                                  "elkaar komen ze hier vanzelf één voor één aan de beurt.",
-                                  "Nothing in the queue. Choose Install on an app; choose several one after another "
-                                  "and they take their turn here by themselves."), "sub"))
+            lay.addWidget(label(t("Er staat niets in de wachtrij.", "Nothing in the queue."), "sub"))
         else:
             groep = Groep()
             groep.lay.setContentsMargins(4, 4, 4, 4)   # like the lists of Microsoft 365 and Windows programs
@@ -5078,14 +5057,12 @@ class Winkel(Venster):
         self.lokaal_kaarten.append(houder)
         self.raster.addWidget(houder, 0, 0, 1, max(1, self.kolommen))
 
-    def uitleg_kaart(self, tekst_: str, knoppen: list, klein: str = "") -> Kaart:
-        """De kaart bovenaan zo'n pagina: wat het is (één of twee zinnen), eventueel een kleine regel eronder, en de
-        knoppen naast elkaar. Hoogstens twee korte knoppen: zes naast elkaar (de oude Microsoft 365-pagina) schoven bij
-        125 en 150 % opzij."""
+    def uitleg_kaart(self, tekst_: str, knoppen: list) -> Kaart:
+        """The card at the top of such a page: what it is, in one line (tools/test_store_catalogus.py checks that), and
+        the buttons next to each other. Two short buttons at most: six of them (the old Microsoft 365 page) did not fit
+        at 125 and 150 %."""
         kaart = Kaart(marge=18, ruimte=10)
         kaart.lay.addWidget(label(tekst_, "sub"))
-        if klein:
-            kaart.lay.addWidget(label(klein, "klein"))
         if knoppen:
             # Een Doorloop (uit Instellingen): past de tweede knop er niet meer naast (150 %, of de langere Nederlandse
             # teksten), dan komt hij eronder in plaats van dat de pagina opzij schuift (B-02, T-FIT).
@@ -5126,14 +5103,10 @@ class Winkel(Venster):
             alles.clicked.connect(lambda _c=False: self.m365_alles())
             knoppen.append(alles)
         lay.addWidget(self.uitleg_kaart(t(
-            "De apps van Microsoft 365, in je browser: de echte Office van Microsoft. Wat je installeert, staat in je "
-            "startmenu en opent in een eigen venster. Je logt in met je Microsoft-account (gratis), of met dat van je "
-            "werk of school.",
-            "The Microsoft 365 apps, in your browser: the real Office from Microsoft. What you install is in your "
-            "start menu and opens in its own window. You sign in with your Microsoft account (free), or with the one "
-            "from your work or school."), knoppen,
-            klein=t("Office zelf installeren met een .exe kan niet op BugOS.",
-                    "Installing Office itself with an .exe does not work on BugOS.")))
+            "Office in je browser, gratis met een Microsoft-account. Office zelf installeren met een .exe kan niet "
+            "op BugOS.",
+            "Office in your browser, free with a Microsoft account. Installing Office itself with an .exe does not "
+            "work on BugOS."), knoppen))
         rijen = []
         for app in bugos_windows.OFFICE:
             if bugos_windows.office_app_staat(app.sleutel):
@@ -5228,10 +5201,8 @@ class Winkel(Venster):
         meer = Knop(t("Onderdelen en instellingen", "Components and settings"), "rand")
         meer.clicked.connect(lambda _c=False: start("bugos-windows"))
         lay.addWidget(self.uitleg_kaart(t(
-            "Programma's voor Windows (.exe of .msi) werken op BugOS via Wine. Niet alles werkt even goed: kijk eerst "
-            "of er een app voor in de Winkel staat.",
-            "Programs for Windows (.exe or .msi) work on BugOS through Wine. Not everything works equally well: first "
-            "check whether the Store has an app for it."), [installeer, meer]))
+            "Windows-programma's (.exe en .msi) draaien via Wine. Niet elk programma werkt.",
+            "Windows programs (.exe and .msi) run through Wine. Not every program works."), [installeer, meer]))
         self.windows_lijsten(lay)
 
     def pagina_drivers(self, lay: QVBoxLayout) -> None:
@@ -5532,11 +5503,8 @@ class Winkel(Venster):
         websites = self.web_lees("ai")
         if websites:
             lay.addWidget(label(t("AI op het web", "AI on the web"), "kop3"))
-            lay.addWidget(label(t("Websites met AI, als app in je startmenu: elk in een eigen venster. Je logt in op "
-                                  "de website zelf. Wat je daar typt, gaat naar het bedrijf achter de website.",
-                                  "AI websites as apps in your start menu, each in its own window. You sign in on "
-                                  "the website itself. What you type there goes to the company behind the website."),
-                                "klein"))
+            lay.addWidget(label(t("AI-websites als app. Wat je typt, gaat naar het bedrijf achter de website.",
+                                  "AI websites as apps. What you type goes to the company behind the website."), "klein"))
             lay.addWidget(self.web_groep(websites))
             lay.addSpacing(8)
         apps = [a for a in self.cat["apps"] if "ai" in a["cat"]]
@@ -5778,10 +5746,8 @@ class Winkel(Venster):
         houder, lay = self.web_houder()
         lay.setSpacing(14)   # like extra_pagina (Microsoft 365)
         lay.addWidget(self.uitleg_kaart(t(
-            "De apps van Google, zoals Gmail, Drive en YouTube. Wat je installeert, staat in je startmenu en opent in "
-            "een eigen venster. Je logt in met je Google-account.",
-            "Google's apps, like Gmail, Drive and YouTube. What you install is in your start menu and opens in its "
-            "own window. You sign in with your Google account."), []))
+            "De apps van Google, elk in een eigen venster. Je logt in met je Google-account.",
+            "Google's apps, each in its own window. You sign in with your Google account."), []))
         self.lijst_groep(lay, t("Apps van Google op het web", "Google apps on the web"),
                          [self.web_rij_onthouden(a) for a in self.web_lees("google")])
         apps = [a for a in self.cat["apps"] if a["id"].startswith("com.google.")]

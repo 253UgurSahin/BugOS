@@ -16,7 +16,8 @@ Wat we nagaan:
     web apps ('gmail', 'drive', 'docs', 'youtube');
   - op een scherm van 1280 x 800 bij 75, 100, 125 en 150 %, in het Nederlands en het Engels: geen onderwerp van de
     Winkel (en ook 'Mijn apps' niet) schuift opzij, nergens is tekst afgeknipt of een knop te smal (de regels van
-    T-FIT in tools/test_native_layout.py, dat de Winkel alleen bij 'Aanbevolen' in het Engels bekijkt).
+    T-FIT in tools/test_native_layout.py, dat de Winkel alleen bij 'Aanbevolen' in het Engels bekijkt);
+  - every page of the Store says what it is in one line, in both languages (CLAUDE.md, B057).
 
 Er verandert niets aan je computer: alles gebeurt in een tijdelijke map, zonder internet en zonder flatpak.
 Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_store_catalogus.py
@@ -165,6 +166,27 @@ def pas() -> int:
         for f in fout:
             print(f"PAS {staat} {f}", flush=True)
 
+    def long_texts() -> None:
+        """Every page in a window of 1200 px: prints 'LONG <page> <text>' for an explaining text that takes more than
+        one line there. The description of an app (a card or a row) and a message are something else."""
+        import bugos_android
+        import bugos_store_drivers
+        bugos_android.is_er, bugos_android.is_klaar = lambda: True, lambda: False   # Android, not set up yet
+        bugos_store_drivers.DriverBeheer.controleer = lambda *_a: None   # no fwupdmgr and rpm-ostree of this computer
+        other = (winkel.AppKaart, winkel.LokaleKaart, bugos_ui.Rij, winkel.Banner)
+        v.resize(1200, v.height())
+        for i in range(v.lijst.count()):
+            v.lijst.setCurrentRow(i)
+            wacht(50)
+            for x in v.scroll.widget().findChildren(QLabel):
+                if len(x.text()) < 60 or not x.wordWrap() or not x.isVisible():
+                    continue
+                up = x.parentWidget()
+                while up is not None and not isinstance(up, other):
+                    up = up.parentWidget()
+                if up is None and x.heightForWidth(x.width()) > 1.5 * x.fontMetrics().lineSpacing():
+                    print(f"LONG {v.lijst.sleutel(i)} {x.text()}", flush=True)
+
     rijen = {v.lijst.sleutel(i): i for i in range(v.lijst.count())}
     onderwerpen = [c["id"] for c in v.cat["categorieen"]] + ["_google", "_mijn"]
     for sleutel in onderwerpen:
@@ -190,6 +212,8 @@ def pas() -> int:
     wacht(400)
     kijk("search:google")
     print(f"SEARCH {len([r for k in v.lokaal_kaarten for r in k.findChildren(winkel.AppRij)])} websites", flush=True)
+    if os.environ.get("QT_SCALE_FACTOR") == "1":
+        long_texts()
     print("KLAAR", flush=True)
     sys.stdout.flush()
     os._exit(0)   # niet wachten op draadjes van de Winkel die nog lopen: die doen er hier niet toe
@@ -878,6 +902,10 @@ for _taal in TALEN:
         klopt(not _pas and _ai.startswith(_verwacht) and "KLAAR" in _regels,
               f"{int(float(_schaal) * 100)} %, {_taal[:2]}: elk onderwerp en Mijn apps past op 1280 x 800 (niets "
               f"schuift opzij of is afgeknipt), en de pagina AI is compleet ({_ai[3:] or '-'}) {_pas[:4]}")
+        if _schaal == "1":
+            _long = {r.split(" ", 2)[2]: r.split(" ", 2)[1] for r in _regels if r.startswith("LONG ")}   # text: page
+            klopt(not _long, f"{_taal[:2]}: every page says what it is in one line ({len(_long)} texts take more: "
+                             f"{[f'{page}: {text}' for text, page in _long.items()]})")
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

@@ -515,7 +515,7 @@ klopt("org.videolan.VLC" in _picks and zichtbaar(w.meer_blok) and len(_meer) == 
       and not set(_meer) & {a["id"] for a in CAT["apps"]},
       f"F2: 'muziek': eerst de BugOS-apps ({len(_picks)}), dan 20 van Flathub, zonder dubbele ({len(_meer)})")
 klopt(zichtbaar(w.meer_toon_meer) and "(6)" in w.meer_toon_meer.text() and zichtbaar(w.meer_hint)
-      and "26" in w.meer_hint.text() and not zichtbaar(w.onder),
+      and "26" in w.meer_hint.text(),
       f"F2/I9: 'Meer laten zien (6)', en bovenaan dat er nog {w.meer_hint.text()!r}")
 w.toon_meer()
 even(50)   # nieuwe kaarten worden pas getoond als Qt even tijd krijgt
@@ -665,8 +665,8 @@ klopt("Niets gevonden voor \"qqqzzz\"" in w.melding.tekst.text() and not zichtba
       "F2: echt niets (ook niet bij Flathub): een gewone zin met een voorbeeld")
 w.bezig_met = "org.mozilla.firefox"
 w.zoek.setText("")
-klopt(not zichtbaar(w.meer_blok) and zichtbaar(w.onder) and "geïnstalleerd" in w.melding.tekst.text(),
-      "F2/U333: weer leeg: de Flathub-apps weg, de onderste kaart terug, en 'wordt geïnstalleerd' staat er weer")
+klopt(not zichtbaar(w.meer_blok) and "geïnstalleerd" in w.melding.tekst.text(),
+      "F2/U333: weer leeg: de Flathub-apps weg, en 'wordt geïnstalleerd' staat er weer")
 w.bezig_met = None
 # F7: 'Mijn apps' laat elke geïnstalleerde app zien, ook een van buiten de BugOS-selectie, met Verwijderen.
 _rij_mijn = next((i for i in range(w.lijst.count()) if w.lijst.sleutel(i) == "_mijn"), -1)
