@@ -155,6 +155,26 @@ oudere_versie() {
         | any(.deployments[]; .booted == false and (.timestamp // 0) < ($nu // 0))' >/dev/null 2>&1
 }
 
+# starts_next booted | older: the version that runs now, or the newest one that is older than it, starts next time.
+# 'rpm-ostree rollback' takes the first version after the running one. With a version that is kept (ostree admin pin)
+# that can be another one, even a newer one: then ostree puts the right one first. And after 'cleanup -p' the version
+# that runs now can be the only one left: it is first already, and rollback would fail (B052).
+starts_next() {
+    local number
+    number="$(rpm-ostree status --json 2>/dev/null | jq -r --arg which "$1" '.deployments as $all
+        | ($all | map(.booted == true) | index(true)) as $here
+        | (if $which == "booted" then $here
+           else [range($all | length) | select(($all[.].timestamp // 0) < ($all[$here].timestamp // 0))]
+               | sort_by(-($all[.].timestamp // 0))[0] end) as $wanted
+        | (if $here + 1 < ($all | length) then $here + 1 else $here end) as $rollback
+        | if $wanted == null or ($wanted == $rollback and $wanted > 0) then empty else $wanted end' 2>/dev/null)"
+    case "$number" in
+    '') rpm-ostree rollback ;;
+    0) ;;
+    *) ostree admin set-default "$number" ;;
+    esac
+}
+
 als_beheerder() {
     if [ "$(id -u)" -ne 0 ]; then
         # Altijd het echte programma: niet een gelijknamig bestand ergens anders op je PATH (U246).
@@ -213,7 +233,7 @@ nu)
     # (Pas ná een gelukte update: lukt de update niet, bijv. zonder internet, dan blijft je 'terug' gewoon staan.)
     if [ "$mislukt" = 0 ] && rpm-ostree status --json 2>/dev/null | jq -e '(.deployments[] | select(.booted)
         | .timestamp) as $nu | .deployments[0] | (.booted == false and (.timestamp // 0) < ($nu // 0))' >/dev/null 2>&1; then
-        rpm-ostree rollback || mislukt=1
+        starts_next booted || mislukt=1
     fi
     with_progress apps flatpak update --system --noninteractive --assumeyes || true
     # For Update details: when BugOS checked, and whether a new version was set up just now (a newer one on top that
@@ -250,8 +270,10 @@ terug)
     # Koos je bij het opstarten (Shift/Esc) de oudere versie, en staat de nieuwere nog als vaste keuze bovenaan? Dan maakt
     # rollback déze (oudere) versie vast: precies wat 'terug' moet doen (U379).
     VASTZETTEN=0
+    NEXT=older
     if vastzetten "$STATUS"; then
         VASTZETTEN=1   # (niet een update die alleen klaarstaat: die ruimen we hieronder op)
+        NEXT=booted
     fi
     # Is er geen oudere versie dan deze (net geïnstalleerd, of je ging al terug en startte opnieuw op)?
     # Dan zou rpm-ostree juist naar de nieuwere gaan: niet doen, en dat zeggen (code 3).
@@ -265,7 +287,7 @@ terug)
     if echo "$STATUS" | jq -e '.deployments[0] | (.booted == false and (.staged // false))' >/dev/null 2>&1; then
         rpm-ostree cleanup -p || exit 1
     fi
-    rpm-ostree rollback || exit 1
+    starts_next "$NEXT" || exit 1
     # Gaan updates vanzelf, dan zou BugOS de nieuwe versie (waar je net vanaf wilde) meteen weer klaarzetten.
     # Daarom zetten we ze uit, en zeggen dat.
     MODUS="$(lees_keuze)"

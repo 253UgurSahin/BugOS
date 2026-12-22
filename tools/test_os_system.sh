@@ -217,6 +217,50 @@ printf '{"deployments":[{"booted":false,"timestamp":1000},{"booted":true,"timest
 rm -f "$TMP/rollback"
 draai bugos-updates nu
 klopt '[ $code -ne 0 ] && [ ! -f "$TMP/rollback" ]' "U055: Nu updaten mislukt (geen internet): het wachtende 'terug' blijft staan"
+# B052: a version that is kept (ostree admin pin). 'rpm-ostree rollback' takes the first version after the running one,
+# and that can then be another one, even a newer one. These two change the list of versions as the real ones do:
+# 'cleanup -p' takes every version before the running one away, and 'rollback' fails when just one is left.
+nep rpm-ostree 'f="'"$TMP"'/status.json"; here="(.deployments | map(.booted) | index(true)) as \$b"
+case "$1" in
+    status) cat "$f" ;;
+    upgrade) echo "No upgrade available." ;;
+    rollback)
+        if jq -e ".deployments | length == 1" "$f" >/dev/null; then echo "error: No rollback deployment found"; exit 1; fi
+        jq "$here | (if \$b + 1 < (.deployments | length) then \$b + 1 else \$b end) as \$n
+            | .deployments |= ([.[\$n]] + del(.[\$n]))" "$f" >"$f.new" && mv "$f.new" "$f" ;;
+    cleanup) jq "$here | .deployments |= [to_entries[] | select(.key >= \$b or .value.pinned) | .value]" "$f" >"$f.new" &&
+        mv "$f.new" "$f" ;;
+esac'
+nep ostree 'f="'"$TMP"'/status.json"; [ "$1 $2" = "admin set-default" ] || exit 1
+jq --argjson n "$3" ".deployments |= ([.[\$n]] + del(.[\$n]))" "$f" >"$f.new" && mv "$f.new" "$f"'
+# versions v3 'v2*' v1+: the versions on this computer, the first one starts next. *: runs now, +: kept, ~: an update
+# that waits for the restart.
+versions() {
+    printf '%s\n' "$@" | jq -Rn '{deployments: [inputs | {version: .[0:2], timestamp: (.[1:2] | tonumber * 1000),
+        booted: test("[*]"), pinned: test("[+]"), staged: test("~")}]}' >"$TMP/status.json"
+}
+starts_next() { jq -r '.deployments[0].version' "$TMP/status.json"; }
+versions 'v2*' v3 v1+
+draai bugos-updates terug
+klopt '[ $code -eq 0 ] && [ "$(starts_next)" = v1 ] && grep -q "Restart the computer to go back" "$TMP/uit"' \
+    "B052: back twice, with an old version kept: the older one starts next, not the newer one you left ($(starts_next))"
+versions v3 'v2*' v1+
+draai bugos-updates terug
+klopt '[ $code -eq 0 ] && [ "$(starts_next)" = v2 ] && grep -q "This version now stays" "$TMP/uit"' \
+    "B052: the older version chosen at the start: that one stays, not the one that is kept ($(starts_next))"
+versions v4~ v3 'v2*' v1+
+draai bugos-updates terug
+klopt '[ $code -eq 0 ] && [ "$(starts_next)" = v2 ] && grep -q "This version now stays" "$TMP/uit"' \
+    "B052: ... also when an update was waiting for the restart ($(starts_next))"
+versions v4~ v3 'v2*'
+draai bugos-updates terug
+klopt '[ $code -eq 0 ] && [ "$(starts_next)" = v2 ] && grep -q "This version now stays" "$TMP/uit"' \
+    "B052: ... and without a kept version: no error because this version is the only one left ($code, $(starts_next))"
+versions v2 'v3*' v1+
+draai bugos-updates nu
+klopt '[ $code -eq 0 ] && [ "$(starts_next)" = v3 ]' \
+    "B052: 'Update now' undoes a 'Go back' that still waits: this version starts next, not the kept one ($(starts_next))"
+rm -f "$TMP/bin/ostree"
 nep rpm-ostree 'case "$1" in status) cat "'"$TMP"'/status.json";; rollback) echo rollback >>"'"$TMP"'/rollback";;
 upgrade) echo "No upgrade available.";; esac'
 # Een gewone update die nu pas binnenkomt, is geen "stond al klaar".
