@@ -984,9 +984,38 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     cli = subprocess.run([sys.executable, str(CLI), "status"], env=env, capture_output=True, text=True, timeout=30)
     check(cli.returncode == 0 and "ReplayActive" in cli.stdout, "bugos-captures status shows the properties")
 
+    # ---- signing out while Record what happened runs: the recorder that stops for that does not come back (B622)
+    def sign_out(first: str) -> tuple[bool, int, bool]:
+        """Stop the running service. (did Record what happened run, how many recorders were started while it stopped, is
+        the permission for the screen still there)"""
+        settings(replay=True, when="always")
+        call("StartReplay")
+        ran, starts = wait(lambda: prop("ReplayActive")), len(argv_lines())
+        recorder, seen = int((fake / "pid").read_text()), len(journal.read_text())
+        if first == "recorder":       # systemd does that: the recorder has a scope of its own, After= the service
+            os.kill(recorder, signal.SIGINT)
+            wait(lambda: f"pid {recorder} ended" in journal.read_text()[seen:])
+        elif first == "start":        # Change… for the screen was clicked: a new recorder waits for this one to end
+            os.kill(recorder, signal.SIGSTOP)
+            call_async("ChooseScreen")
+            wait(lambda: "ChooseScreen from" in journal.read_text()[seen:])
+        service.terminate()
+        wait(lambda: "stopping (signal)" in journal.read_text()[seen:])
+        if first == "start":
+            os.kill(recorder, signal.SIGCONT)
+        wait(lambda: service.poll() is not None, 15)
+        spin(0.5)
+        return ran, len(argv_lines()) - starts, bc.token_path().is_file()
+    said = {}
+    for first in ("start", "recorder", "service"):
+        said[first] = sign_out(first)
+        if first != "service":
+            service = start_service()
+    check(all(x == (True, 0, True) for x in said.values()),
+          f"signing out while Record what happened runs: no recorder is started any more, whatever ends first ({said})")
+
     # ---- stops on SIGTERM and writes 'not running'
-    service.terminate()
-    check(wait(lambda: service.poll() is not None, 15) and not bc.read_state()["running"],
+    check(service.poll() is not None and not bc.read_state()["running"],
           "SIGTERM (sign-out): the service stops and its state says so")
     cli = subprocess.run([sys.executable, str(CLI), "record"], env=env, capture_output=True, text=True, timeout=30)
     spawned = (tmp / "spawned.log").read_text()

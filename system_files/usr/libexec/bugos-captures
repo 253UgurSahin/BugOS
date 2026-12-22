@@ -260,6 +260,7 @@ class Captures:
         self.notes: dict[int, tuple[str, str]] = {}   # notification id -> (path, kind)
         self.broken: set[tuple[str, str]] = set()     # files the recorder could not finish (bc.RecorderOutput)
         self.shooting = False        # a screenshot is being taken (TakeScreenshot)
+        self.quitting = False        # signing out: no recorder starts any more
         # The recording that ended last, for 'Recording saved 4:12': (its file or None inside the replay session,
         # start, end, ended for lack of space). The save hook calls back later (after its thumbnail), when the
         # recorder may already be gone.
@@ -300,7 +301,7 @@ class Captures:
         return self.info
 
     def wanted(self) -> bool:
-        return (not self.denied and not self.sleeping
+        return (not self.quitting and not self.denied and not self.sleeping
                 and bc.should_replay(self.settings, self.game_mode, self.on_battery))
 
     def replay_active(self) -> bool:
@@ -356,6 +357,8 @@ class Captures:
         """Start gpu-screen-recorder. None when it runs (the outcome comes later), else an error code. interactive:
         the user asked for it just now, so the screen chooser may appear; an automatic start without a saved restore
         token is not made ('permission')."""
+        if self.quitting:
+            return "stopped"
         if not bc.installed():
             return "unavailable"
         token = bc.token_path().is_file() and bc.token_path().stat().st_size > 0
@@ -571,7 +574,9 @@ class Captures:
                 self.notify_problem(result)
             if not again:   # else these calls wait for the next start
                 self.resolve(result, child.mode)
-        elif child.mode == "replay" and not child.stopping and code != 0:
+        elif child.mode == "replay" and not child.stopping:
+            # Also when it ended in order (0): somebody else stopped it. At sign-out that is systemd, which ends the
+            # recorder's scope before this service, so a new one must not start at once.
             self.try_later(child)
         if record_next:
             err = self.start_child("record")
@@ -1155,6 +1160,7 @@ class Captures:
     def shutdown(self) -> bool:
         """SIGTERM (sign-out, systemctl stop): finish a recording, then quit."""
         say("stopping (signal)")
+        self.quitting = True
         if self.child is None:
             self.loop.quit()
             return False
