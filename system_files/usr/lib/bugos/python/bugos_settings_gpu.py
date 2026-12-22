@@ -296,6 +296,7 @@ class GraphicsCardPage(Blad):
         self.result = ""
         self.loading = False
         self.limits: dict[str, tuple[int, int]] = {}
+        self.shown: dict = {}           # what the controls said when the card was shown: the rest is a change
         self.probed: set[str] = set()   # Nvidia cards whose limits were asked for in this visit (asked once)
 
         self.chooser_box = QWidget()
@@ -560,6 +561,7 @@ class GraphicsCardPage(Blad):
         self.limits = limits
         self.show_advanced()
         self.set_fan_mode(self.fan_mode_value(), edit=False)
+        self.shown = self.control_values()
         self.edited()
 
     def fan_mode_value(self) -> str:
@@ -650,34 +652,36 @@ class GraphicsCardPage(Blad):
 
     # ------------------------------------------------------------------------------------------- values ---
 
-    def current_values(self) -> dict:
-        """What the controls say, None where it is the driver default."""
+    def control_values(self) -> dict:
+        """What every control of this card says now (fan_curve: None with Automatic)."""
         card = self.card
         if card is None or not card.supported:
             return {}
         values: dict = {}
         if card.power:
-            values["power_cap"] = None if self.power.value() == card.power.default else self.power.value()
+            values["power_cap"] = self.power.value()
         if card.fan:
             values["fan_curve"] = [list(p) for p in self.curve.points] if self.fan_mode_value() == "custom" else None
         if card.zero_rpm is not None:
-            on = self.zero_rpm.isChecked()
-            values["zero_rpm"] = on if ("zero_rpm" in self.saved or on != card.zero_rpm) else None
-        limits = getattr(self, "limits", {})
-        if "clock_offset" in limits:
-            values["clock_offset"] = self.clock.value() or None
-        if "max_core_clock" in limits:
-            base = card.od.sclk[1] if card.od and card.od.sclk else None
-            values["max_core_clock"] = None if self.clock.value() == base and "max_core_clock" not in self.saved \
-                else self.clock.value()
-        if "voltage_offset" in limits:
-            values["voltage_offset"] = self.voltage.value() or None
-        if "mem_clock_offset" in limits:
-            values["mem_clock_offset"] = self.mclk.value() or None
-        if "max_memory_clock" in limits:
-            base = card.od.mclk[1] if card.od and card.od.mclk else None
-            values["max_memory_clock"] = None if self.mclk.value() == base and "max_memory_clock" not in self.saved \
-                else self.mclk.value()
+            values["zero_rpm"] = self.zero_rpm.isChecked()
+        for key, slider in (("clock_offset", self.clock), ("max_core_clock", self.clock),
+                            ("voltage_offset", self.voltage), ("mem_clock_offset", self.mclk),
+                            ("max_memory_clock", self.mclk)):
+            if key in self.limits:
+                values[key] = slider.value()
+        return values
+
+    def changed(self) -> dict:
+        """The controls that somebody changed since the card was shown."""
+        return {k: v for k, v in self.control_values().items() if v != self.shown.get(k)}
+
+    def current_values(self) -> dict:
+        """What Apply sends: the values that were kept, with only what was changed here on top. A control that nobody
+        touched adds nothing, whatever it shows. The driver's own value is left out."""
+        values = {k: v for k, v in self.saved.items() if k in self.shown}
+        for key, value in self.changed().items():
+            own = self.card.power.default if key == "power_cap" else 0 if key.endswith("_offset") else None
+            values[key] = None if value == own else value
         return gpu.clean(values)
 
     def power_percent(self, watts: int) -> str:
@@ -692,7 +696,7 @@ class GraphicsCardPage(Blad):
 
     def edited(self) -> None:
         busy = self.proc is not None
-        self.apply_button.setEnabled(not busy and self.card is not None and self.current_values() != self.saved)
+        self.apply_button.setEnabled(not busy and bool(self.changed()))
         self.reset_button.setEnabled(not busy and (bool(self.saved) or self.notice))   # Reset also clears the notice
         self.deps.update(**self.dependency_facts())
 

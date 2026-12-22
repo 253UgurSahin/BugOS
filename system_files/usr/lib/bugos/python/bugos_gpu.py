@@ -121,7 +121,7 @@ class OdTable:
     """amdgpu's pp_od_clk_voltage: the current values and OD_RANGE (name -> (min, max))."""
     sclk: tuple[int, int] | None = None        # OD_SCLK: (min, max) MHz, RDNA 1-3
     sclk_offset: int | None = None             # OD_SCLK_OFFSET MHz, RDNA 4
-    mclk: tuple[int, int] | None = None        # OD_MCLK: (min, max) MHz
+    mclk: tuple[int, int] | None = None        # OD_MCLK: (min, max) MHz; RDNA 1 only gives the max ("1: 875MHz")
     voltage_offset: int | None = None          # OD_VDDGFX_OFFSET mV
     ranges: dict[str, tuple[int, int]] = field(default_factory=dict)
 
@@ -149,8 +149,8 @@ def parse_od(text: str) -> OdTable | None:
     if not values and not table.ranges:
         return None
     sclk, mclk = values.get("OD_SCLK", []), values.get("OD_MCLK", [])
-    table.sclk = (min(sclk), max(sclk)) if len(sclk) >= 2 else None
-    table.mclk = (min(mclk), max(mclk)) if len(mclk) >= 2 else None
+    table.sclk = (min(sclk), max(sclk)) if sclk else None
+    table.mclk = (min(mclk), max(mclk)) if mclk else None
     table.sclk_offset = values["OD_SCLK_OFFSET"][0] if values.get("OD_SCLK_OFFSET") else None
     table.voltage_offset = values["OD_VDDGFX_OFFSET"][0] if values.get("OD_VDDGFX_OFFSET") else None
     return table

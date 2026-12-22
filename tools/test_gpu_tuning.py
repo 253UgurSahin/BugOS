@@ -74,8 +74,27 @@ class Real:
 
 
 # ===================================================================================== kernel samples ===
-# The formats of amdgpu's pp_od_clk_voltage per generation (smu_v11_0 navi21, smu_v13_0_0 navi31, smu_v14_0_2 navi48)
-# and of gpu_od/fan_ctrl (docs.kernel.org/gpu/amdgpu/thermal.html).
+# The formats of amdgpu's pp_od_clk_voltage per generation (smu_v11_0 navi10 and navi21, smu_v13_0_0 navi31, smu_v14_0_2
+# navi48) and of gpu_od/fan_ctrl (docs.kernel.org/gpu/amdgpu/thermal.html). RDNA 1 has one line for the memory clock.
+OD_RDNA1 = """OD_SCLK:
+0: 800Mhz
+1: 2100Mhz
+OD_MCLK:
+1: 875MHz
+OD_VDDC_CURVE:
+0: 800MHz 711mV
+1: 1450MHz 801mV
+2: 2100MHz 1191mV
+OD_RANGE:
+SCLK:     800Mhz       2150Mhz
+MCLK:     625Mhz        950Mhz
+VDDC_CURVE_SCLK[0]:     800Mhz       2150Mhz
+VDDC_CURVE_VOLT[0]:     750mV        1200mV
+VDDC_CURVE_SCLK[1]:     800Mhz       2150Mhz
+VDDC_CURVE_VOLT[1]:     750mV        1200mV
+VDDC_CURVE_SCLK[2]:     800Mhz       2150Mhz
+VDDC_CURVE_VOLT[2]:     750mV        1200mV
+"""
 OD_RDNA2 = """OD_SCLK:
 0: 500Mhz
 1: 2615Mhz
@@ -129,7 +148,9 @@ OD_RANGE:
 ZERO_RPM_ENABLE: 0 1
 """
 
-od2, od3, od4 = gpu.parse_od(OD_RDNA2), gpu.parse_od(OD_RDNA3), gpu.parse_od(OD_RDNA4)
+od1, od2, od3, od4 = (gpu.parse_od(x) for x in (OD_RDNA1, OD_RDNA2, OD_RDNA3, OD_RDNA4))
+check(od1.sclk == (800, 2100) and od1.mclk is not None and od1.mclk[1] == 875 and od1.ranges["MCLK"] == (625, 950),
+      f"RDNA 1: the one line of OD_MCLK is the current maximum, 875 MHz ({od1})")
 check(od2.sclk == (500, 2615) and od2.mclk == (97, 1000) and od2.voltage_offset == 0
       and od2.ranges == {"SCLK": (500, 4000), "MCLK": (674, 1075)}, f"RDNA 2: OD_SCLK, OD_MCLK and OD_RANGE ({od2})")
 check(od3.sclk == (500, 2500) and od3.voltage_offset == -10 and od3.ranges["VDDGFX_OFFSET"] == (-450, 0),
@@ -1417,6 +1438,66 @@ with Real():
     page.show_card("0000:00:02.0")
     check(not page.tuning_card.isVisibleTo(page) and not page.advanced_row.isVisibleTo(page),
           "page (hybrid laptop): the Intel graphics: no tuning section")
+
+    # B358: only what somebody changed is sent, whatever the other sliders show. For every card and every value.
+    odd = fake_sys("odd-limits", "0xfff7ffff")   # a card whose own values are above what it allows
+    fake_card(odd, 0, AMD, "0x73bf", "amdgpu", gc=(10, 3, 0), power=(213, 290, 304, 304), pwm=True,
+              od=OD_RDNA2.replace("4000Mhz", "2600Mhz").replace("1075Mhz", "990Mhz"))
+    rdna1 = fake_sys("rdna1", "0xfff7ffff")
+    fake_card(rdna1, 0, AMD, "0x731f", "amdgpu", gc=(10, 1, 10), od=OD_RDNA1, pwm=True, power=(90, 240, 200, 200),
+              vram_gb=8)
+    rdna3 = fake_sys("rdna3", "0xfff7ffff")
+    fake_card(rdna3, 0, AMD, "0x73bf", "amdgpu", gc=(11, 0, 0), od=OD_RDNA3, fan_curve=FAN_CURVE, zero_rpm=ZERO_RPM)
+    rdna4 = fake_sys("rdna4", "0xfff7ffff")
+    fake_card(rdna4, 0, AMD, "0x7550", "amdgpu", gc=(12, 0, 1), od=OD_RDNA4, fan_curve=FAN_CURVE, zero_rpm=ZERO_RPM)
+    controls = {"power_cap": lambda n: page.power.balk.setValue(page.power.value() + n),
+                "fan_curve": lambda n: page.fan_mode.knoppen["custom" if n < 0 else "auto"].click(),
+                "zero_rpm": lambda _n: page.zero_rpm.click(),
+                "clock_offset": lambda n: page.clock.balk.setValue(page.clock.value() + n),
+                "max_core_clock": lambda n: page.clock.balk.setValue(page.clock.value() + n),
+                "voltage_offset": lambda n: page.voltage.balk.setValue(page.voltage.value() + n),
+                "mem_clock_offset": lambda n: page.mclk.balk.setValue(page.mclk.value() + n),
+                "max_memory_clock": lambda n: page.mclk.balk.setValue(page.mclk.value() + n)}
+
+    def open_card(root: Path, state: Path) -> None:
+        os.environ.update(BUGOS_GPU_STATE=str(state), BUGOS_SYS=str(root))
+        page.card, page.probed = None, set()
+        page.ververs()
+        settle()
+
+    lactd.close()
+    lactd = FakeLactdNvidia(TMP / "lactd.sock", {NV_IDENT: RTX4070})
+    for what, root in (("RDNA 1", rdna1), ("RDNA 2", rdna2), ("RDNA 3", rdna3), ("RDNA 4", rdna4),
+                       ("Nvidia", nv_sys), ("a card with odd limits", odd)):
+        open_card(root, TMP / ("only-changed-" + root.name))
+        allowed = [*gpu.ranges(page.card), *(["fan_curve"] if page.card.fan else []),
+                   *(["zero_rpm"] if page.card.zero_rpm is not None else [])]
+        first, wrong = (page.current_values(), page.apply_button.isEnabled()), {}
+        for key in allowed:
+            controls[key](-10)
+            settle()
+            if list(page.current_values()) != [key] or not page.apply_button.isEnabled():
+                wrong[key] = page.current_values()
+            controls[key](10)
+            settle()
+            if page.current_values() != {} or page.apply_button.isEnabled():
+                wrong[key + ", changed back"] = page.current_values()
+        check(first == ({}, False) and wrong == {} and len(allowed) >= 3,
+              f"page ({what}): nothing to apply at first, then only the value that was changed: {', '.join(allowed)} "
+              f"({first} {wrong})")
+    open_card(rdna1, TMP / "only-changed-rdna1")
+    check(page.mclk.value() == 875, f"page (RDNA 1): Max memory clock is the card's 875 MHz ({page.mclk.value()})")
+    kept = {"power_cap": 250, "voltage_offset": -51, "max_memory_clock": 2600}
+    (TMP / "only-changed-kept").mkdir()
+    (TMP / "only-changed-kept" / "state.json").write_text(json.dumps({"cards": {SLOT: kept}}))
+    open_card(rdna4, TMP / "only-changed-kept")
+    first = (page.current_values(), page.apply_button.isEnabled())
+    controls["clock_offset"](-100)
+    check(first == (kept, False) and page.current_values() == {**kept, "clock_offset": -100},
+          f"page: with values that are kept, a change comes on top of those ({first} {page.current_values()})")
+    controls["voltage_offset"](51)
+    check(page.current_values() == {"power_cap": 250, "max_memory_clock": 2600, "clock_offset": -100},
+          f"page: a value back at the driver's own is no longer sent ({page.current_values()})")
     for key in ("BUGOS_PROC",):
         os.environ.pop(key, None)
 sg.KeepDialog = real_keep
