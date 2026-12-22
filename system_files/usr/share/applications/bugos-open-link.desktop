@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Open link
+Name[nl]=Link openen
+Comment=Opens a web link in your browser
+Comment[nl]=Opent een weblink in je browser
+Exec=bugos-open-link %u
+Icon=internet-web-browser
+NoDisplay=true
+Categories=Network;Qt;
+StartupWMClass=bugos-open-link

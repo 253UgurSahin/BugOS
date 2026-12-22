@@ -84,8 +84,11 @@ video/mpeg=bugos-videos.desktop;
 video/mp2t=bugos-videos.desktop;
 video/ogg=bugos-videos.desktop;
 video/3gpp=bugos-videos.desktop;
-# Internet: geen vaste browser. bugos-browser zet de browser die je in Welkom kiest als standaard (in je eigen
-# ~/.config/mimeapps.list). Kies je niets, dan neemt KDE de browser die je later installeert.
+# Internet: no fixed browser. bugos-browser makes the one you pick in Welcome the default (in your own
+# ~/.config/mimeapps.list). While nobody chose one, web links go to bugos-open-link: that one gives them to a browser that
+# is on the computer, and asks to get one when there is none. Never text/html here: a file opens in its own app.
+x-scheme-handler/http=bugos-open-link.desktop;
+x-scheme-handler/https=bugos-open-link.desktop;
 # Een .txt opent in de eigen BugOS Teksteditor (zoals Kladblok), niet in Kate voor programmeurs (A-14). KWrite
 # staat er nog als reserve (verborgen in het startmenu).
 text/plain=bugos-teksteditor.desktop;org.kde.kwrite.desktop;

@@ -4,6 +4,7 @@
 #   bugos-browser kies <app-id>   onthoud de keuze, installeer de browser (Flatpak van Flathub) en maak hem standaard
 #   bugos-browser later           bij het inloggen: staat er nog een keuze open (geen internet toen), probeer het nu
 #   bugos-browser status          de gekozen browser (app-id), of niets
+#   bugos-browser installing      the name of the browser that is being installed at this moment, or nothing
 #
 # Waarom: BugOS zette vroeger altijd Firefox neer en maakte die de standaard. Nu kies je in Welkom zelf welke browser
 # je wilt (wens van de eigenaar, 2026-11-24). Geen internet in Welkom? Dan onthouden we de keuze en komt de browser
@@ -174,12 +175,20 @@ slot() {
     flock 9 2>/dev/null || true
 }
 
+# 'kies' and 'later' keep the lock while they work.
+installing() {
+    [ -f "$WENS.open" ] || return 0
+    exec 9>>"$BUGOS_CONFIG/.browser.slot"
+    flock -n 9 || naam "$(head -n 1 "$WENS" 2>/dev/null)"
+}
+
 case "${1:-status}" in
 kies) slot; kies "${2:-}" ;;
 later) slot; later ;;
 status) head -n 1 "$WENS" 2>/dev/null || true ;;
+installing) installing ;;
 *)
-    echo "Gebruik: bugos-browser kies <app-id> | later | status" >&2
+    echo "Gebruik: bugos-browser kies <app-id> | later | status | installing" >&2
     exit 2
     ;;
 esac

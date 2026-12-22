@@ -1,0 +1,19 @@
+#!/usr/bin/python3
+"""BugOS 'Open link' - a web link while nobody chose a default browser.
+
+    bugos-open-link https://example.org/
+
+KDE, GTK apps and the portal start this for http and https when there is no other choice (/etc/xdg/kde-mimeapps.list).
+It gives the link to a browser that is on the computer, or asks to get one. See bugos_open_link.
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_open_link  # noqa: E402
+
+if __name__ == "__main__":
+    raise SystemExit(bugos_open_link.main(sys.argv[1:]))

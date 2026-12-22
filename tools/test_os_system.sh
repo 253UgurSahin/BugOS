@@ -998,8 +998,8 @@ klopt '! grep -qxE "\s*firefox\s*" "$ROOT/build_files/packages.txt" && ! grep -q
 # VM-test 2026-11-16: kinoite-main brengt Firefox zelf mee, met firefox-langpacks erbij; rpm -e --test firefox
 # weigerde daardoor, en dan had je twee Firefoxen (pakket en Flatpak). Samen weghalen.
 klopt 'grep -q "\"firefox,firefox-langpacks org.mozilla.firefox nee\"" "$ROOT/build_files/build.sh" && grep -q "rpm -e --test \"\${weg\[@\]}\"" "$ROOT/build_files/build.sh"'     "Winkel: Firefox gaat samen met zijn taalpakketten uit het beeld (anders weigert rpm)"
-klopt '! grep -qE "^(x-scheme-handler/https?|text/html)=" "$ROOT/system_files/etc/xdg/kde-mimeapps.list"' \
-    "Browser: BugOS zet geen vaste standaardbrowser meer (je kiest hem in Welkom)"
+klopt '[ "$(grep -E "^(x-scheme-handler/https?|text/html)=" "$ROOT/system_files/etc/xdg/kde-mimeapps.list" | cut -d= -f2 | sort -u)" = "bugos-open-link.desktop;" ]' \
+    "Browser: BugOS zet geen vaste standaardbrowser meer (je kiest hem in Welkom): only bugos-open-link, for web links (B428)"
 klopt 'grep -q "^L+ /var/lib/flatpak/extension/org.mozilla.firefox.systemconfig/x86_64/stable .* /usr/share/bugos/firefox-systemconfig$" "$ROOT/system_files/usr/lib/tmpfiles.d/bugos-firefox.conf" && grep -qF "pref(\"browser.tabs.inTitlebar\", 0);" "$ROOT/system_files/usr/share/bugos/firefox-systemconfig/defaults/pref/bugos.js"' \
     "Winkel: de BugOS-instellingen voor Firefox (zelfde vensterbalk) gelden ook voor de Flatpak"
 nep bugos-updates 'exit 0'
@@ -1261,6 +1261,21 @@ klopt 'grep -q "bugos-panel taakbalk vastmaken com.google.Chrome.desktop" "$TMP/
     "Browser: Chrome op de taakbalk in plaats van Firefox"
 draai bugos-browser status
 klopt 'grep -qx com.google.Chrome "$TMP/uit" && [ ! -e "$TMP/thuis/.config/bugos/browser.open" ]' "Browser: de keuze is onthouden, er staat niets meer open"
+# Is a browser on its way right now? For a link that is opened meanwhile (bugos-open-link, B428).
+_coming=""
+for _state in done waiting busy; do
+    if [ "$_state" = done ]; then rm -f "$TMP/thuis/.config/bugos/browser.open"; else touch "$TMP/thuis/.config/bugos/browser.open"; fi
+    if [ "$_state" = busy ]; then
+        flock "$TMP/thuis/.config/bugos/.browser.slot" sleep 20 &
+        _keeps=$!
+        sleep 0.5
+    fi
+    draai bugos-browser installing
+    _coming="$_coming$_state=$(cat "$TMP/uit");"
+done
+pkill -P "$_keeps" 2>/dev/null; wait "$_keeps" 2>/dev/null
+rm -f "$TMP/thuis/.config/bugos/browser.open"
+klopt '[ "$_coming" = "done=;waiting=;busy=Google Chrome;" ]' "Browser: says which browser is being installed right now ($_coming)"
 # Too little free space: say that the computer is full (B038).
 nep notify-send 'echo "$*" >>"'"$TMP"'/browser-says"'
 FAKE_FLATPAK="$(cat "$TMP/bin/flatpak")"

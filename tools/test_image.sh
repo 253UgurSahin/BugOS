@@ -557,6 +557,34 @@ for m in application/vnd.flatpak.ref application/vnd.flatpak.repo application/vn
     klopt '[ "$standaard" = bugos-store.desktop ]' "openen met: $m opent de BugOS Winkel, ook met de mappen van een Plasma-sessie (${standaard:-niets})"
 done
 
+# 5c-2. Web links without a default browser (B428): KDE, GTK apps and the portal give them to bugos-open-link, which passes them
+#     on to a browser that is on the computer, or asks to get one. Nobody can pick it in a list, and HTML files keep their app.
+web_home="$(mktemp -d)"
+mkdir -p "$web_home/bin" "$web_home/run" "$web_home/.local/share/applications"
+chmod 700 "$web_home/run"
+web() {
+    env -u XDG_CONFIG_DIRS HOME="$web_home" XDG_RUNTIME_DIR="$web_home/run" XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true \
+        KDE_SESSION_VERSION=6 QT_QPA_PLATFORM=offscreen LC_ALL=C PATH="$web_home/bin:$PATH" timeout 60 dbus-run-session -- bash -c \
+        'for f in /etc/xdg/plasma-workspace/env/*.sh; do [ -r "$f" ] && . "$f"; done; "$@"' _ "$@" 2>/dev/null
+}
+web_apps="$(for m in x-scheme-handler/http x-scheme-handler/https text/html; do web gio mime "$m"; done)"
+klopt '[ "$(grep -o "^Default application for .*" <<<"$web_apps" | sed "s/.*: //" | paste -sd" ")" = "bugos-open-link.desktop bugos-open-link.desktop bugos-teksteditor.desktop" ] && [ "$(grep -c bugos-open-link <<<"$web_apps")" = 2 ]' \
+    "web links: without a browser they go to bugos-open-link, which no list of apps offers; HTML files open in the Text editor"
+printf '#!/bin/sh\necho "$#:$*" >>"%s"\n' "$web_home/got" >"$web_home/bin/new-browser"
+chmod +x "$web_home/bin/new-browser"
+printf '[Desktop Entry]\nType=Application\nName=New browser\nExec=new-browser %%u\nMimeType=x-scheme-handler/http;x-scheme-handler/https;\nCategories=Network;WebBrowser;\n' \
+    >"$web_home/.local/share/applications/org.example.Browser.desktop"
+update-desktop-database "$web_home/.local/share/applications"
+web bash -c 'kde-open "https://example.org/x?a=1&b=2"; for i in $(seq 100); do [ -s "$HOME/got" ] && break; sleep 0.1; done; sleep 0.5'
+klopt '[ "$(cat "$web_home/got" 2>/dev/null)" = "1:https://example.org/x?a=1&b=2" ]' \
+    "web links: a browser that was just installed gets them, once, without somebody making it the default ($(cat "$web_home/got" 2>/dev/null))"
+web_twice="$(web python3 -c 'import sys; sys.path.insert(0, "/usr/lib/bugos/python")
+import bugos_config as bi
+rows = {s[0]: [name for _id, name in bi.apps_voor(s[0], "en")] for s in bi.SOORTEN}
+assert rows["internet"] == ["New browser"], rows["internet"]
+print([(row, names) for row, names in rows.items() if len(names) != len(set(names))])')"
+klopt '[ "$web_twice" = "[]" ]' "Settings > Default apps: no program is offered twice, and the new browser is the only one for the web ($web_twice)"
+
 # 5d. A Word document is a zip file inside. Without an office app KDE and the portal then take the app for zip, and Archives
 #     shows its parts (B176). The list in /etc/xdg/mimeapps.list must have every such document that this image knows.
 documents="$(awk '$2 == "application/zip" && $1 ~ /openxmlformats|ms-visio|apple\.(pages|numbers|keynote)|epub|oxps|xpsdocument/ {print $1}' \

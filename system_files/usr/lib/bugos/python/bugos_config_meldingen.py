@@ -266,7 +266,12 @@ def standaard_app(sleutel: str) -> str:
         if _c._VB["apps"] is None:
             _c._VB["apps"] = {k: v[0] for k, v in _VB_APPS.items()}
         return _c._VB["apps"][sleutel]
-    return _c.draai("xdg-mime", "query", "default", _soorten_van(sleutel)[0], timeout=5)[1].strip()
+    app = _c.draai("xdg-mime", "query", "default", _soorten_van(sleutel)[0], timeout=5)[1].strip()
+    if sleutel == "internet":
+        import bugos_open_link   # nobody chose a browser: the one that gets the links, or nothing
+        if app == bugos_open_link.LAUNCHER:
+            return bugos_open_link.installed_browser()
+    return app
 
 
 def zet_standaard_app(sleutel: str, desktop_id: str) -> bool:
