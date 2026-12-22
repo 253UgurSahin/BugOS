@@ -305,8 +305,38 @@ uninstall_starter = write(apps / "wine" / "Programs" / "Bug Tool" / "Uninstall B
 check(w.sleutel_voor_starter(uninstall_starter) == "BugTool_is1",
       "a starter without a record ('Uninstall Bug Tool') leads to its program by name")
 
-# File associations: one whose ProgID is gone goes, one whose ProgID is there stays, another prefix is left alone.
+# B254: file associations as Wine 11 writes them, with the ProgID between quotes. In the registry files a character
+# above 127 and a [ have an escape, and a file type with only keys below it has no line of its own.
+exec_ = f'Exec=env "WINEPREFIX={prefix}" wine start /ProgIDOpen "%s" %%f\n'
+there = {"plain": "BugTool.Document", "capitals": "BUGTOOL.document", "space": "Movie File", "below": "Only.Below",
+         "accent": "Caf\xe9.Beta \u65e5", "bracket": "Tool [x64].File", "quote": "Baldur's \\\\\"Gate\\\\\".Save",
+         "dollar": "R&D (new) \\\\$5.File"}
+(prefix / "system.reg").write_text(reg + r'''
+[Software\\Classes\\Movie File] 1700000000
+
+[Software\\Classes\\Only.Below\\shell\\open\\command] 1700000000
+
+[Software\\Classes\\Caf\xe9.Beta \x65e5] 1700000000
+
+[Software\\Classes\\Baldur's "Gate".Save] 1700000000
+
+[Software\\Classes\\R&D (new) $5.File] 1700000000
+''', encoding="utf-8")
+(prefix / "user.reg").write_text(r'''WINE REGISTRY Version 2
+
+[Software\\Classes\\Tool \[x64\].File] 1700000000
+''', encoding="utf-8")
+types = {ext: write(apps / f"wine-extension-{ext}.desktop", "[Desktop Entry]\nType=Application\n" + exec_ % name)
+         for ext, name in (there | {"gone": "Gone Away.File", "part": "BugTool"}).items()}
+gone = sorted(p.name for p in w.associaties_opruimen())
+check(gone == ["wine-extension-gone.desktop", "wine-extension-part.desktop"],
+      f"B254: after an uninstall the file types of your other Windows programs stay ({gone})")
+for file in types.values():
+    file.unlink(missing_ok=True)
+
+# Another Windows folder's are left alone. An older Wine wrote the ProgID without quotes.
 exec_ = f'Exec=env WINEPREFIX="{prefix}" wine start /ProgIDOpen %s %%f\n'
+write(apps / "wine-extension-old-space.desktop", "[Desktop Entry]\nType=Application\n" + exec_ % "Movie\\\\ File")
 write(apps / "wine-extension-btd.desktop", "[Desktop Entry]\nType=Application\n" + exec_ % "BugTool.Document")
 write(apps / "wine-extension-old.desktop", "[Desktop Entry]\nType=Application\n" + exec_ % "Gone.File")
 write(TMP / "data" / "mime" / "packages" / "x-wine-extension-old.xml", "<mime-info/>")
@@ -314,7 +344,7 @@ write(apps / "wine-extension-oth.desktop",
       "[Desktop Entry]\nType=Application\nExec=env WINEPREFIX=\"/elsewhere\" wine start /ProgIDOpen Gone.File %f\n")
 gone = sorted(p.name for p in w.associaties_opruimen())
 check(gone == ["wine-extension-old.desktop", "x-wine-extension-old.xml"]
-      and (apps / "wine-extension-btd.desktop").exists() and (apps / "wine-extension-oth.desktop").exists(),
+      and all((apps / f"wine-extension-{ext}.desktop").exists() for ext in ("btd", "oth", "old-space")),
       f"after an uninstall: only the file types of a program that is gone are removed ({gone})")
 
 # The Windows folder: only removed when no program is left in it.

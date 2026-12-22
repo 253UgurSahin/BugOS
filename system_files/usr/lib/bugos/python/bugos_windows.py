@@ -672,19 +672,26 @@ def sleutel_voor_starter(starter: Path) -> str | None:
     return beste
 
 
+# A file type (ProgID) in Wine's registry files: the key itself, or only one below it. And in the starter that Wine
+# makes for it: between quotes, with a backslash before some characters (an older Wine only did the latter).
+_FILE_TYPE = re.compile(r"^\[Software\\\\Classes\\\\((?:[^\\\]]|\\[^\\])+)", re.IGNORECASE | re.MULTILINE)
+_OPENS = re.compile(r'/ProgIDOpen\s+(?:"((?:[^"\\]|\\.)*)"|((?:[^\s\\]|\\.)+))')
+
+
 def associaties_opruimen(alles: bool = False) -> list[Path]:
     """Wine's file associations (applications/wine-extension-*.desktop and mime/packages/x-wine-extension-*.xml) of
     BugOS's Windows folder whose program is gone: Wine leaves them behind, and 'Open with' keeps offering a removed
     program. A file type's ProgID ('/ProgIDOpen Notepad++_file') that is no longer in the registry files means it is
     gone. alles=True: all of them (the Windows folder itself is gone). Returns what was removed."""
     from bugos_desktop import lees_bureaublad
-    registry = ""
+    known: set[str] = set()
     for bestand in ("system.reg", "user.reg"):
         try:
-            registry += (prefix() / bestand).read_text(encoding="utf-8", errors="replace").lower()
+            registry = (prefix() / bestand).read_text(encoding="utf-8", errors="replace")
         except OSError:
-            pass
-    if not alles and "[software\\\\classes\\\\" not in registry:
+            continue
+        known |= {_unescape(name).lower() for name in set(_FILE_TYPE.findall(registry))}
+    if not alles and not known:
         return []   # no registry to check against: keep everything
     eigen = os.path.realpath(prefix())
     weg = []
@@ -693,8 +700,8 @@ def associaties_opruimen(alles: bool = False) -> list[Path]:
         regel = c["Desktop Entry"].get("Exec", "") if c is not None else ""
         if f"WINEPREFIX={eigen}" not in regel.replace('"', "") and f"WINEPREFIX={prefix()}" not in regel.replace('"', ""):
             continue
-        m = re.search(r"/ProgIDOpen\s+(\S+)", regel)
-        if not alles and (m is None or f"[software\\\\classes\\\\{m.group(1).lower()}]" in registry):
+        m = _OPENS.search(regel.replace("\\\\", "\\"))
+        if not alles and (m is None or re.sub(r"\\(.)", r"\1", m.group(1) or m.group(2)).lower() in known):
             continue
         soort = starter.name[len("wine-extension-"):-len(".desktop")]
         for pad in (starter, data_map() / "mime" / "packages" / f"x-wine-extension-{soort}.xml"):
