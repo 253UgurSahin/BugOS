@@ -28,10 +28,10 @@ from pathlib import Path
 
 from bugos_base import t
 from bugos_drives import (
-    ESP_TYPES, LINUX_BOOT_TYPES, LINUX_FS, MAX_NAAM, NIETSZEGGEND, SLOT_FS, VERBORGEN_FS, _alle,
-    _getal, _hoofddeel, _is_boot_deel, _plekken_van, fstab_noemt, fstab_sleutels, gvariant_tekst, linux_teken, mmc_soort,
-    mooie_maat, op_media_plek, rangnaam, station_inhoud, stations_in_gebruik, systeem_plek, udisks_opdracht, udisks_pad,
-    windows_teken,
+    ESP_TYPES, GPT_DATA_WINDOWS, LINUX_BOOT_TYPES, LINUX_FS, MAX_NAAM, NIETSZEGGEND, SLOT_FS, VERBORGEN_FS, _alle,
+    _getal, _hoofddeel, _is_boot_deel, _plekken_van, fstab_noemt, fstab_sleutels, gvariant_tekst, linux_teken, losse_tabel,
+    mmc_soort, mooie_maat, op_media_plek, rangnaam, station_inhoud, stations_in_gebruik, systeem_plek, udisks_opdracht,
+    udisks_pad, windows_teken,
 )
 from bugos_files_schijven import (
     OPSTART_FS, OPSTART_TYPES, _bezwaar, _identiteit, _start_bezwaar, _te_bekijken, bezwaar_uitleg,
@@ -44,7 +44,6 @@ LSBLK = ["lsblk", "-J", "-b", "-o",
          "NAME,KNAME,PATH,TYPE,SIZE,START,FSTYPE,FSVER,FSAVAIL,FSSIZE,FSUSED,LABEL,MODEL,SERIAL,DISK-SEQ,ROTA,RM,HOTPLUG,"
          "TRAN,MOUNTPOINTS,PARTTYPE,PARTTYPENAME,PTTYPE,PTUUID,PARTFLAGS,UUID,PARTUUID,PARTLABEL"]
 MIN_VRIJ = 16 * 1024 * 1024   # free space smaller than this is not worth a partition (alignment leftovers)
-GPT_DATA_WINDOWS = "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"   # 'basic data': Windows and Mac see it
 GPT_DATA_LINUX = "0fc63daf-8483-4772-8e79-3d69d8477de4"
 # The old table (MBR): an extended partition is only a frame around the partitions with number 5 and up. The kernel gives
 # it a size of 1 kB; deleting or formatting it takes everything inside along.
@@ -496,9 +495,9 @@ def nieuw_deel_stappen(s: Station, begin: int, grootte: int, fs: str, naam: str)
 
 
 def wis_station_stappen(s: Station, fs: str, naam: str) -> list[list[str]]:
-    """Erase the whole drive: a new partition table (GPT; MBR on a stick so old TVs see it) and one partition over all
-    of it with the chosen filesystem."""
-    tabel = "dos" if s.los and fs in ("exfat", "vfat", "ntfs") else "gpt"
+    """Erase the whole drive: a new partition table (GPT; MBR on a stick so old TVs see it, see losse_tabel) and one
+    partition over all of it with the chosen filesystem."""
+    tabel = losse_tabel(s.grootte) if s.los and fs in ("exfat", "vfat", "ntfs") else "gpt"
     station = udisks_pad(s.kname)
     return [udisks_opdracht(station, "Block.Format", gvariant_tekst(tabel), "{}"),
             udisks_opdracht(station, "PartitionTable.CreatePartitionAndFormat", "1048576", "0",

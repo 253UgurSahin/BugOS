@@ -520,6 +520,11 @@ nieuwe_stick = sch.Schijf(apparaat="/dev/sdh", naam="USB-stick (16 GB)", soort="
 st = sch.klaarmaak_stappen(nieuwe_stick, "USB-stick")
 klopt(st[0][-2] == "'dos'" and st[1][-5] == "'0x07'" and st[1][-2] == "'exfat'",
       "in gebruik nemen (stick): exFAT, zodat hij ook op Windows, Mac en tv's werkt")
+_groot4 = sch.Schijf(apparaat="/dev/sdh", naam="Externe schijf (4 TB)", soort="extern", station="/dev/sdh", nieuw=True,
+                     grootte=4_000_787_030_016)
+st = sch.klaarmaak_stappen(_groot4, "Backup")
+klopt(st[0][-2] == "'gpt'" and st[1][-5] == "'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7'" and st[1][-2] == "'exfat'",
+      f"B085: Set up of an external drive of 4 TB: GPT, the old table stops at 2.2 TB ({st[0][-2]}, {st[1][-5]})")
 klopt(sch.eerste_deel("/dev/nvme1n1") == "/dev/nvme1n1p1" and sch.eerste_deel("/dev/sdb") == "/dev/sdb1",
       "eerste stuk: sdb1, maar nvme1n1p1")
 proef = [sch.Schijf("/dev/sdx1", "Data", "intern", "/dev/sdx", "/dev/sdx1", fs="ntfs"),

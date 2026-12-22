@@ -433,6 +433,15 @@ klopt(_wis[0][_wis[0].index("--object-path") + 1].endswith("/block_devices/sda")
 _sw = dk.wis_station_stappen(_stick_st, "exfat", "STICK")
 klopt(_sw[0][-2] == "'dos'" and "'0x07'" in _sw[1] and "take-ownership" not in _sw[1][-1],
       "erase a stick: the old table (MBR) and exFAT, so TVs and Windows see it")
+# B085: the old table cannot count past 2 TiB: a 4 TB external drive got one partition of 2.2 TB, the rest was gone.
+_tabel = {}
+for _maat in (2 * 10**12, 4_000_787_030_016):
+    _groot = dk.stations([schijf("sdg", [deel("sdg1", "exfat", None, _maat - 2 * MiB, "0x7")], _maat, tran="usb", los=True,
+                                 tabel="dos", rm=False)])[0]
+    _st4 = dk.wis_station_stappen(_groot, "exfat", "Backup")
+    _tabel[_maat // 10**12] = (_st4[0][-2], _st4[1][-5])
+klopt(_tabel == {2: ("'dos'", "'0x07'"), 4: ("'gpt'", f"'{dk.GPT_DATA_WINDOWS}'")},
+      f"B085: erase an external drive: GPT when it is bigger than the old table can count, so all of it is used ({_tabel})")
 _fmt = dk.formatteer_stappen(_stick_st.delen[0], "ntfs", "Films")
 klopt(_fmt[0][_fmt[0].index("--object-path") + 1].endswith("/sdb1") and _fmt[0][-2] == "'ntfs'"
       and "update-partition-type" in _fmt[0][-1],
@@ -695,6 +704,12 @@ ACTIES_B073 = {
     "safely remove": lambda s, d: venster.uitwerpen(s)}
 
 
+def gedaan() -> list[str]:
+    """The commands in the log, without what only reads: the window reads the health of a drive in the background."""
+    return [r for r in LOG.read_text().splitlines() if "Properties.Get" not in r and "Drive.Ata" not in r
+            and "NVMe" not in r]
+
+
 def na_wissel(wat: str, nu: list, tijdens_vraag: bool = False) -> tuple[int, list[str], str]:
     """Do one action on the card of stick A while 'nu' is in the computer: (questions, commands, message)."""
     zet_lsblk(STICK_A)
@@ -709,7 +724,7 @@ def na_wissel(wat: str, nu: list, tijdens_vraag: bool = False) -> tuple[int, lis
     venster.melding.toon("", "info")
     ACTIES_B073[wat](kaart_a, kaart_a.delen[0])
     wacht_tot(lambda: not venster.bezig, 10)
-    return len(_gevraagd), LOG.read_text().splitlines(), venster.melding.tekst.text()
+    return len(_gevraagd), gedaan(), venster.melding.tekst.text()
 
 
 _echt_hulp, _echt_ja, _echt_tekst = dv.EIGEN_HULP, dv.vraag_ja, dv.vraag_tekst
@@ -757,7 +772,7 @@ for _naam, _erin in (("full", ("sdf5", "sdf6")), ("empty", ())):
         venster.melding.toon("", "info")
         ACTIES_B073[_wat](_st, _uit)
         wacht_tot(lambda: not venster.bezig, 10)
-        _u[f"{_naam}, {_wat}"] = (len(_gevraagd), LOG.read_text().splitlines(), venster.melding.tekst.text())
+        _u[f"{_naam}, {_wat}"] = (len(_gevraagd), gedaan(), venster.melding.tekst.text())
     _u[_naam] = _acties
 klopt("Format…" not in _u["full"] and "Format…" not in _u["empty"] and _u["full"]["Delete partition…"][0] is False
       and "Delete those first" in _u["full"]["Delete partition…"][1] and _u["empty"]["Delete partition…"][0] is True,

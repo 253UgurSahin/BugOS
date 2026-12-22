@@ -456,6 +456,9 @@ klopt(_st_w[0] == ["udisksctl", "unmount", "-b", "/dev/sdc1"] and len(_st_w) == 
       and any("'dos'" in a for a in _st_w[1]) and _st_w[1][_st_w[1].index("--object-path") + 1].endswith("/sdc")
       and _st_w[3] == ["udisksctl", "mount", "-b", "/dev/sdc1"],
       "leegmaken: eerst dicht, dan de hele stick opnieuw indelen (exFAT) en openen")
+_st_4t = bb.wis_stappen("/dev/sdc", [], "Back-up", 4_000_787_030_016)
+klopt("'gpt'" in _st_4t[0] and "wis_stappen(station, delen, naam, " in _bron,
+      f"B085: a backup drive of 4 TB gets GPT: the old table stops at 2.2 TB ({_st_4t[0][-2]})")
 _gek = bb.gekozen_stick(_schrijfbaar, _lijst_w)
 klopt(_gek is not None and _gek.station == "/dev/sde" and bb.gekozen_stick(TMP / "thuis", _lijst_w) is None,
       "leegmaken: 'Deze stick leegmaken' hoort bij de gekozen stick, niet bij een gewone map")

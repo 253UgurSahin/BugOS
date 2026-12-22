@@ -895,13 +895,24 @@ def eerste_deel(station: str) -> str:
     return f"{station}p1" if station[-1:].isdigit() else f"{station}1"
 
 
+GPT_DATA_WINDOWS = "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"   # 'basic data': Windows and Mac see it
+MBR_MAX = 2 * 1024 ** 4   # 2 TiB: the old partition table (MBR) cannot count further
+
+
+def losse_tabel(grootte: int) -> str:
+    """The partition table for a drive you take along, for a filesystem that Windows knows too: the old one (MBR), which
+    old cameras and TVs need. Not above 2 TiB: what comes after that could not be used, so then GPT."""
+    return "gpt" if grootte > MBR_MAX else "dos"
+
+
 def klaarmaak_stappen(s: Schijf, naam: str) -> list[list[str]]:
     """Een nieuwe, lege schijf klaarmaken, zoals Schijfbeheer in Windows: indelen, één stuk, formatteren.
 
     In de computer: ext4 (snel en betrouwbaar) en van jou. Los (stick, externe schijf): exFAT, werkt overal."""
     station = udisks_pad(Path(s.station).name)
     if s.los:
-        tabel, soort_deel, fs, extra = "dos", "0x07", "exfat", ""
+        tabel, fs, extra = losse_tabel(s.grootte), "exfat", ""
+        soort_deel = "0x07" if tabel == "dos" else GPT_DATA_WINDOWS
     else:
         tabel, soort_deel, fs, extra = "gpt", "", "ext4", ", 'take-ownership': <true>"
     opties = "{'label': <" + gvariant_tekst(naam) + ">" + extra + "}"

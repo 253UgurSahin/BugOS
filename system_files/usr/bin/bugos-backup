@@ -286,7 +286,7 @@ def gekozen_stick(schijf: Path, lijst: list) -> object | None:
     return next((s for s in lijst if s.wortel and _echt(s.wortel) == echt and s.los and s.soort != "cd"), None)
 
 
-def wis_stappen(station: str, delen: list, naam: str) -> list[list[str]]:
+def wis_stappen(station: str, delen: list, naam: str, grootte: int = 0) -> list[list[str]]:
     """Alles op een stick wissen en hem opnieuw klaarmaken: eerst elk open stuk dicht (en een open versleuteld stuk
     weer op slot), dan de hele stick opnieuw indelen met één stuk exFAT (werkt ook op Windows en Mac), en openen.
     De hele stick, niet alleen het stuk dat je zag: een oude installatiestick heeft er meer, en die moeten ook weg,
@@ -295,7 +295,7 @@ def wis_stappen(station: str, delen: list, naam: str) -> list[list[str]]:
     stappen: list[list[str]] = []
     for s in delen:
         stappen += bugos_drives.dicht_stappen(s)
-    schoon = bugos_drives.Schijf(apparaat=station, naam=naam, soort="stick", station=station)
+    schoon = bugos_drives.Schijf(apparaat=station, naam=naam, soort="stick", station=station, grootte=grootte)
     return stappen + bugos_drives.klaarmaak_stappen(schoon, naam)
 
 
@@ -1196,7 +1196,7 @@ def venster() -> int:
                                    "That is not possible here. Use Files to set up the stick."), "fout")
                 return
             naam = t(*BACKUP_NAAM)
-            stappen: list = wis_stappen(station, delen, naam)
+            stappen: list = wis_stappen(station, delen, naam, int(voor[1] or 0))   # (station_id: plek, grootte, ...)
             # De controle komt na het dichtzetten en vóór het eerste formatteren (de eerste gdbus-stap).
             eerste_wis = next(i for i, c in enumerate(stappen) if c[0] == "gdbus")
             stappen.insert(eerste_wis, lambda: zelfde_stick(station, voor))
