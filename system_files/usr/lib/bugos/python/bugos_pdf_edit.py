@@ -1,7 +1,8 @@
 """Fill in forms, sign and add notes to a PDF, for the PDF reader (bugos-pdf). No window here: so it can be tested.
 
   available()                     is pypdf there (the part that reads and writes form fields)?
-  read_fields(path, password)     the form fields: what kind, where on which page, what is filled in
+  Source                          the PDF as it was opened, also when the file is moved, replaced or deleted meanwhile
+  read_fields(src, password)      the form fields: what kind, where on which page, what is filled in
   Mark                            something put on a page: a signature, a text, a note, a highlight, a tick
   paint_mark(), paint_field()     draw them with a QPainter: on the screen and in the saved PDF, the same drawing
   save(src, dst, ...)             write the PDF: the fields filled in, the marks laid onto the pages; or everything
@@ -16,6 +17,7 @@ in. That is why the reader paints the fields itself with paint_field().
 """
 from __future__ import annotations
 
+import io
 import json
 import math
 import os
@@ -53,6 +55,95 @@ def available() -> bool:
     except ImportError:
         return False
     return True
+
+
+# ===================================================================================================== the file
+
+class Source:
+    """The PDF as it was when you opened it. What you fill in is saved from here, so your answers do not depend on what
+    happens to the file in the meantime: moved, replaced, written over or deleted."""
+
+    IN_MEMORY = 100 * 1024 * 1024   # up to this size keep() holds the whole PDF; of a bigger one only the open file
+
+    def __init__(self, path):
+        self._file = open(path, "rb")   # noqa: SIM115 - open as long as the PDF is
+        self._mark = self._mark_of(os.fstat(self._file.fileno()))
+        self._data: bytes | None = None
+        self._ends = b""
+
+    @staticmethod
+    def _mark_of(st: os.stat_result) -> tuple[int, int, int, int]:
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+
+    def keep(self) -> None:
+        """Somebody starts filling in: from now on the contents have to stay what they are."""
+        try:
+            if self._mark[2] <= self.IN_MEMORY:
+                self._file.seek(0)
+                self._data = self._file.read()
+            else:
+                self._ends = self._ends_of(self._file)
+        except OSError:                 # the stick is out: saving will say so
+            pass
+
+    @staticmethod
+    def _ends_of(fh) -> bytes:
+        """The first and the last megabyte. The end of a PDF says where everything is: other contents, another end."""
+        size = fh.seek(0, os.SEEK_END)
+        fh.seek(0)
+        first = fh.read(1 << 20)
+        fh.seek(max(0, size - (1 << 20)))
+        return size.to_bytes(8, "big") + first + fh.read(1 << 20)
+
+    def let_go(self) -> None:
+        """Nobody fills in any more: the memory is free again."""
+        self._data = None
+
+    def in_memory(self) -> bool:
+        return self._data is not None
+
+    def data(self) -> bytes | None:
+        return self._data
+
+    def stream(self):
+        """The PDF to read from, at its start."""
+        if self._data is not None:
+            return io.BytesIO(self._data)
+        self._file.seek(0)
+        return self._file
+
+    def unchanged(self, path) -> bool:
+        """Is this path still the same file with the same date? (Its rights or its labels can have changed.)"""
+        try:
+            return self._mark_of(os.stat(path)) == self._mark
+        except OSError:
+            return False
+
+    def written_over(self, path) -> bool:
+        """Did another program write into the file itself (and not put a new one in its place)?"""
+        try:
+            return os.path.samestat(os.stat(path), os.fstat(self._file.fileno()))
+        except OSError:
+            return False
+
+    def same_contents(self, path) -> bool:
+        """After keep(): does this path hold the same PDF as when you started?"""
+        try:
+            with open(path, "rb") as fh:
+                if self._data is None:
+                    return self._ends_of(fh) == self._ends
+                at = 0
+                while piece := fh.read(1 << 20):
+                    if self._data[at:at + len(piece)] != piece:
+                        return False
+                    at += len(piece)
+                return at == len(self._data)
+        except OSError:
+            return False
+
+    def close(self) -> None:
+        self._file.close()
+        self._data = None
 
 
 # ===================================================================================================== page geometry
@@ -212,18 +303,20 @@ def _options(obj) -> list[tuple[str, str]]:
     return uit
 
 
-def _open(path, password: str = ""):
+def _open(src, password: str = ""):
+    """src: a path or a Source."""
     from pypdf import PdfReader
-    reader = PdfReader(str(path))
+    reader = PdfReader(src.stream() if isinstance(src, Source) else str(src))
     if reader.is_encrypted:
         reader.decrypt(password or "")
     return reader
 
 
-def read_fields(path, password: str = "") -> list[Field]:
-    """All form fields of a PDF, in page order (top to bottom). [] if there are none or pypdf cannot read it."""
+def read_fields(src, password: str = "") -> list[Field]:
+    """All form fields of a PDF (a path or a Source), in page order (top to bottom). [] if there are none or pypdf
+    cannot read it."""
     try:
-        reader = _open(path, password)
+        reader = _open(src, password)
         pages = list(reader.pages)
     except Exception:   # noqa: BLE001 - a broken or strange PDF: then simply no fields
         return []
@@ -582,7 +675,8 @@ def _overlay(pages: dict[int, PageBox], draw) -> bytes:
 
 def save(src, dst, *, values: dict | None = None, marks: list[Mark] | None = None, fields: list[Field] | None = None,
          flatten: bool = False, password: str = "") -> None:
-    """Write src with the changes to dst (dst may be src: it is replaced only when everything worked).
+    """Write src (a path or a Source) with the changes to dst (dst may be the same file: it is replaced only when
+    everything worked).
 
     values: {field name: new value}. marks: what to lay onto the pages. flatten: the fields (with their values) and
     the marks become part of the pages, the form is gone: every program and every printer shows the same, and nobody
@@ -597,11 +691,12 @@ def save(src, dst, *, values: dict | None = None, marks: list[Mark] | None = Non
     marks = list(marks or [])
     fields = list(fields or [])
     try:
-        reader = PdfReader(str(src))
+        reader = _open(src, password)
         encrypted = reader.is_encrypted
-        if encrypted:
-            reader.decrypt(password or "")
         writer = PdfWriter(clone_from=reader)
+    except OSError as e:
+        raise SaveError(t("De PDF kan niet gelezen worden: {fout}.", "The PDF cannot be read: {fout}.").format(
+            fout=e.strerror or e)) from e
     except Exception as e:   # pypdf has many kinds of errors for a broken file
         raise SaveError(t("Deze PDF kan niet bewerkt worden: het bestand is misschien kapot of op een ongewone manier "
                           "beveiligd.", "This PDF cannot be edited: the file may be damaged or protected in an unusual "
@@ -656,7 +751,7 @@ def save(src, dst, *, values: dict | None = None, marks: list[Mark] | None = Non
                 if m.page == nr:
                     paint_mark(p, m)
 
-        overlay = PdfReader(_bytes_io(_overlay(to_paint, draw)))
+        overlay = PdfReader(io.BytesIO(_overlay(to_paint, draw)))
         for i, (nr, box) in enumerate(to_paint.items()):
             writer.pages[nr].merge_transformed_page(overlay.pages[i], Transformation(box.overlay_matrix()))
 
@@ -698,11 +793,6 @@ def save(src, dst, *, values: dict | None = None, marks: list[Mark] | None = Non
             pass
         raise SaveError(t(f"'{dst.name}' kon niet bewaard worden: {e.strerror or e}.",
                           f"'{dst.name}' could not be saved: {e.strerror or e}.")) from e
-
-
-def _bytes_io(data: bytes):
-    import io
-    return io.BytesIO(data)
 
 
 def edited_name(path, signed: bool = False) -> str:

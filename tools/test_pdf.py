@@ -952,6 +952,133 @@ _recent_393 = [QAction(w2.recent_lijst.itemAt(i).widget().text()).iconText() for
 klopt("R&D.pdf" in _recent_393, f"B393: the recent files on the start page show it with its & ({_recent_393})")
 w2.close()
 
+# ------------------------------------------------------------------------------------------------ filling in, and the file on the disk
+# B484, B535: what you fill in stays yours, whatever happens to the file in the meantime.
+wf = rk.PdfLezer([])
+wf.resize(1100, 800)
+wf.show()
+NepOpslaan.keuze = False
+LONG = [[f"Pagina {i + 1}"] + [f"Regel {i * j} van de voorwaarden." for j in range(2500)] for i in range(6)]
+TAX = D / "belasting.pdf"
+
+
+def fill_in(path: Path, name: str, pages=None):
+    """Open a form, start filling it in, and type a name."""
+    if pages is not None:
+        maak_pdf(path, pages, fields=VELDEN)
+    wf.open_pad(str(path))
+    blad = wf.blad()
+    wf.start_bewerken(blad)
+    blad.paneel.editors["name"].setFocus()
+    QTest.keyClicks(blad.paneel.editors["name"], name)
+    return blad
+
+
+def answers(path: Path) -> dict:
+    return {f.name: f.value for f in pe.read_fields(path)}
+
+
+bt = fill_in(TAX, "Ada", LONG)
+bt._voeg_toe(pe.Mark(0, "text", 100, 300, 200, 20, text="Akkoord"))
+wf.banner.zet("", "info")
+os.utime(TAX)
+QTest.qWait(900)
+klopt(bt.waarden == {"name": "Ada"} and len(bt.marks) == 1 and bt.stappen and bt.bewerken
+      and bt.paneel.editors["name"].text() == "Ada" and not bt.melding_rand.isVisible() and not wf.banner.tekst.text(),
+      f"B484: another program only touches the file: what you filled in stays, and no message ({bt.waarden}, "
+      f"{len(bt.marks)}, {wf.banner.tekst.text()!r})")
+bt.beeld.ga_naar(3)
+wacht(lambda: bt.pagina() == 3)
+_zoom, _page = bt.beeld.zoomFactor(), bt.pagina()
+maak_pdf(TAX, [["Iets anders"]] * 3)          # written over in place, as cp does
+klopt(wacht(lambda: bt.melding_rand.isVisible()) and bt.waarden == {"name": "Ada"} and len(bt.marks) == 1
+      and "veranderd" in bt.melding.tekst.text() and bt.melding_knop.text() == "Opnieuw laden",
+      f"B484: other contents while you fill in: your answers stay, and the PDF says so with 'Reload' ({bt.waarden}, "
+      f"{bt.melding.tekst.text()!r}, {bt.melding_knop.text()!r})")
+QTest.qWait(100)
+klopt(bt.doc.pageCount() == 6 and "Pagina 5" in bt.doc.getAllText(4).text()
+      and (bt.beeld.zoomFactor(), bt.pagina()) == (_zoom, _page) and _page == 3,
+      f"B484: the pages stay those of the PDF that you are filling in ({bt.doc.pageCount()}, "
+      f"{bt.doc.getAllText(4).text()[:12]!r}, page {bt.pagina()})")
+NepBewaarDialoog.antwoord = str(D / "belasting-klaar.pdf")
+klopt(wf.bewaar_bewerkingen(bt) and answers(D / "belasting-klaar.pdf").get("name") == "Ada"
+      and len(PdfReader(str(D / "belasting-klaar.pdf")).pages) == 6,
+      f"B484: saving gives the PDF that you filled in, with the answers ({wf.banner.tekst.text()!r})")
+klopt(wacht(lambda: bt.doc.pageCount() == 3) and not bt.melding_rand.isVisible() and not bt.veranderd,
+      f"B484: once your answers are saved, the first PDF shows what is on the disk now ({bt.doc.pageCount()})")
+
+bt = fill_in(D / "belasting2.pdf", "Ada", LONG)
+maak_pdf(D / "belasting2.pdf", TEKST[:3], fields=VELDEN)
+wacht(lambda: bt.melding_rand.isVisible())
+gevraagd_ja.clear()
+ja_antwoord = False
+bt.melding_knop.click()
+klopt(gevraagd_ja == ["Wijzigingen weggooien?"] and bt.waarden == {"name": "Ada"} and bt.doc.pageCount() == 6,
+      f"B484: 'Reload' asks before it throws your answers away ({gevraagd_ja}, {bt.waarden})")
+ja_antwoord = True
+bt.melding_knop.click()
+klopt(bt.waarden == {} and bt.doc.pageCount() == 3 and not bt.melding_rand.isVisible() and bt.bewerken,
+      f"B484: 'Discard': the PDF as it is now, still ready to fill in ({bt.waarden}, {bt.doc.pageCount()})")
+
+bt = fill_in(D / "belasting3.pdf", "Ada", LONG)
+bt.beeld.ga_naar(3)
+(D / "belasting3.pdf").write_bytes(b"%PDF-1.4\nhalf a file")
+wacht(lambda: bt.melding_rand.isVisible())
+bt.melding_knop.click()
+klopt("kapot" in wf.banner.tekst.text() and bt.waarden == {"name": "Ada"} and bt.melding_rand.isVisible()
+      and "Pagina 5" in bt.doc.getAllText(4).text() and wacht(lambda: bt.pagina() == 3),
+      f"B484: 'Reload' finds a file that cannot be opened: the pages and your answers are still there ({bt.waarden}, "
+      f"{bt.doc.pageCount()}, {wf.banner.tekst.text()!r})")
+
+wf.open_pad(str(L))
+wf.zoek_open()
+wf.zoekbalk.veld.setText("Lorem")
+wacht(lambda: "van" in wf.zoekbalk.teller.text())
+_found = wf.zoekbalk.teller.text()
+wf.banner.zet("", "info")
+L.chmod(0o600)
+QTest.qWait(900)
+klopt("van" in _found and wf.zoekbalk.teller.text() == _found and wf.blad().zoek_model.searchString() == "Lorem"
+      and not wf.banner.tekst.text(),
+      f"B484: only the rights of the file changed: nothing is loaded again ({_found}, {wf.zoekbalk.teller.text()}, "
+      f"{wf.banner.tekst.text()!r})")
+wf.zoek_dicht()
+
+bt = fill_in(D / "tab1.pdf", "Ada", TEKST[:2])
+bo = fill_in(D / "tab2.pdf", "Grace", TEKST[:3])
+NepBewaarDialoog.antwoord = str(D / "tab1.pdf")
+wf.bewaar_bewerkingen(bo)
+klopt(bt.waarden == {"name": "Ada"} and bt.melding_rand.isVisible() and bt.melding_knop.text() == "Opnieuw laden"
+      and answers(D / "tab1.pdf").get("name") == "Grace",
+      f"B484: saving another tab over a PDF that you are filling in: those answers stay too ({bt.waarden})")
+
+for _memory in (True, False):                 # False: a big PDF, that is not read into the memory
+    _kept = pe.Source.IN_MEMORY
+    pe.Source.IN_MEMORY = _kept if _memory else 100
+    _from = D / f"verplaatst{_memory}.pdf"
+    maak_pdf(_from, TEKST[:2], fields=VELDEN)
+    wf.open_pad(str(_from))
+    if not _memory:
+        _from.rename(D / "eerder.pdf")        # already moved before you start filling in
+    bt = wf.blad()
+    wf.start_bewerken(bt)
+    bt.zet_waarde(bt.velden[0], "Ada")
+    if _memory:
+        _from.rename(D / "weg.pdf")
+        (D / "weg.pdf").unlink()
+    QTest.qWait(700)
+    _held = bt.bron.in_memory()
+    _to = D / f"bewaard{_memory}.pdf"
+    NepBewaarDialoog.antwoord = str(_to)
+    klopt(wf.bewaar_bewerkingen(bt) and _to.exists() and answers(_to).get("name") == "Ada"
+          and _held is _memory and not bt.bron.in_memory(),
+          f"B535: the file is moved or gone while you fill it in: the answers can still be saved ({'small' if _memory else 'big'}, "
+          f"{wf.banner.tekst.text()!r})")
+    pe.Source.IN_MEMORY = _kept
+for _b in list(wf.bladen()):
+    _b.wis_bewerkingen()
+wf.close()
+
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)

@@ -31,8 +31,8 @@ from bugos_shell import als_dialoog  # noqa: E402
 from bugos_titlebar import DETAIL_LINE, TitleBar, TitleTabBar  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, KeuzeKaart, Knop, button_text, label, lijn_icoon, maak_app,  # noqa: E402
                       name_clear_button, ronde_knop, start, t, uitvoeren, vraag_ja, vraag_tekst)
-from PySide6.QtCore import (QEvent, QFileSystemWatcher, QLocale, QMargins, QModelIndex, QPoint, QPointF, QRect,  # noqa: E402
-                            QRectF, QSize, QSizeF, QStandardPaths, Qt, QTimer, QUrl, Signal)
+from PySide6.QtCore import (QBuffer, QEvent, QFileSystemWatcher, QIODevice, QLocale, QMargins, QModelIndex,  # noqa: E402
+                            QPoint, QPointF, QRect, QRectF, QSize, QSizeF, QStandardPaths, Qt, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence,  # noqa: E402
                            QPainter, QPalette, QPen, QPixmap)
 from PySide6.QtPdf import QPdfBookmarkModel, QPdfDocument, QPdfLinkModel, QPdfSearchModel  # noqa: E402
@@ -1106,6 +1106,9 @@ class Blad(QWidget):
         self.pad = pad
         self.formulier = False
         self.wachtwoord = ""
+        self.bron: pe.Source | None = None   # the PDF as it was opened: saving starts from here
+        self.outdated = False                # another PDF is on the disk now, but there are answers in this one
+        self._kept: QBuffer | None = None    # the pages come from here, and not from the file any more
         # Filling in and signing (see 'invullen' below): nothing changes in the file until you save.
         self.velden: list[pe.Field] = []
         self.waarden: dict[str, str | bool] = {}
@@ -1381,6 +1384,7 @@ class Blad(QWidget):
         eerste = True
         while fout == QPdfDocument.Error.IncorrectPassword:
             if not vraag_wachtwoord:
+                self.show_kept()
                 return False
             vraag = (t(f"'{self.pad.name}' is beveiligd. Typ het wachtwoord om hem te openen.",
                        f"'{self.pad.name}' is protected. Type the password to open it.") if eerste else
@@ -1397,9 +1401,21 @@ class Blad(QWidget):
             fout = self.doc.load(str(self.pad))
         if fout != QPdfDocument.Error.None_ or self.doc.pageCount() <= 0:
             self.lezer.melding(self.foutuitleg(fout), "fout")
+            self.show_kept()
             return False
+        try:
+            bron = pe.Source(self.pad)
+        except OSError:
+            self.lezer.melding(self.foutuitleg(QPdfDocument.Error.FileNotFound), "fout")
+            self.show_kept()
+            return False
+        self.sluit_bron()
+        self.bron, self._kept = bron, None
+        if self.bewerken:
+            self.bron.keep()
+        self.set_outdated(False)
         self.formulier = pd.heeft_formulier(self.pad)
-        self.velden = pe.read_fields(self.pad, self.wachtwoord) if self.formulier and pe.available() else []
+        self.velden = pe.read_fields(self.bron, self.wachtwoord) if self.formulier and pe.available() else []
         self.wis_bewerkingen()
         self.paneel.bouw()
         self.beeld.vergeet()
@@ -1422,6 +1438,39 @@ class Blad(QWidget):
             return t(f"'{naam}' is geen PDF-bestand.", f"'{naam}' is not a PDF file.")
         return t(f"'{naam}' kan niet geopend worden: het bestand is misschien kapot of niet helemaal gedownload.",
                  f"'{naam}' cannot be opened: the file may be damaged or not fully downloaded.")
+
+    def sluit_bron(self) -> None:
+        if self.bron is not None:
+            self.bron.close()
+            self.bron = None
+
+    def show_kept(self) -> None:
+        """Draw the pages of the PDF that you are filling in, and no longer those of the file: Qt reads a page from the file
+        when it needs it, and another program can have written over that."""
+        if self.bron is None or not self.bron.in_memory():
+            return
+        plek = self.beeld.plek_nu()
+        self._kept = QBuffer()
+        self._kept.setData(self.bron.data())
+        self._kept.open(QIODevice.OpenModeFlag.ReadOnly)
+        self.doc.load(self._kept)
+        if plek is not None:
+            # Now, and once more when the pages are laid out again (some versions of Qt go back to the first page).
+            self.beeld._zet_plek(plek)
+            QTimer.singleShot(0, self.beeld, lambda: self.beeld._zet_plek(plek))
+
+    def set_outdated(self, on: bool) -> None:
+        """There is another PDF on the disk now than the one that you are filling in."""
+        if on == self.outdated:
+            return
+        self.outdated = on
+        if not on:
+            self.zet_melding("")
+            return
+        self.zet_melding(t("Deze PDF is veranderd op de schijf.", "This PDF has changed on disk."), "let_op",
+                         t("Opnieuw laden", "Reload"), lambda: self.lezer.reload(self))
+        if self._kept is None and self.bron.written_over(self.pad):
+            self.show_kept()
 
     def wis_zoeken(self) -> None:
         self.zoek_model.setSearchString("")
@@ -1800,7 +1849,6 @@ class PdfLezer(QWidget):
         self._melding_klok = QTimer(self, singleShot=True, interval=7000, timeout=lambda: self.melding(""))
         self._zoek_wacht = False     # nieuw gezocht: nog naar de eerste plek vanaf deze pagina gaan
         self._zoek_terug = QTimer(self, singleShot=True, interval=400, timeout=self._zoek_val_terug)
-        self._eigen_bewaard: set[str] = set()   # saved over itself: the file watcher should not say 'changed'
         self.handtekening_store = pe.SignatureStore(HANDTEKENING)
         self.handtekening = self.handtekening_store.load()
 
@@ -2185,6 +2233,7 @@ class PdfLezer(QWidget):
         if str(blad.pad) in self.wachter.files() and not any(b.pad == blad.pad for b in self.bladen()):
             self.wachter.removePath(str(blad.pad))
         blad.doc.close()
+        blad.sluit_bron()
         blad.deleteLater()
         if not self.bladen():
             self._toon_leeg()
@@ -2709,6 +2758,7 @@ class PdfLezer(QWidget):
             return False
         if not b.bewerken:
             b.bewerken = True
+            b.bron.keep()
             b.gereedschap = None
             b.zet_melding("")
             self.toon_formulier(b)
@@ -2724,21 +2774,28 @@ class PdfLezer(QWidget):
             b.toon_zijbalk_deel("formulier")
         QTimer.singleShot(0, self.plaats_balk)
 
+    def may_discard(self, b: Blad) -> bool:
+        """What you filled in would be gone: ask first. False: you chose to go back."""
+        return not b.veranderd or vraag_ja(self, t("Wijzigingen weggooien?", "Discard your changes?"),
+                                           t("Wat je hebt ingevuld en toegevoegd in "
+                                             f"'{b.naam()}', is nog niet bewaard.",
+                                             f"What you filled in and added in '{b.naam()}' has not been saved yet."),
+                                           t("Weggooien", "Discard"), t("Terug", "Back"), enter_is_nee=True)
+
     def stop_bewerken(self, b: Blad | None) -> bool:
         """Stop filling in. With unsaved changes you are asked first. False: you chose to go back."""
         if b is None or not b.bewerken:
             return True
-        if b.veranderd and not vraag_ja(self, t("Wijzigingen weggooien?", "Discard your changes?"),
-                                        t("Wat je hebt ingevuld en toegevoegd in "
-                                          f"'{b.naam()}', is nog niet bewaard.",
-                                          f"What you filled in and added in '{b.naam()}' has not been saved yet."),
-                                        t("Weggooien", "Discard"), t("Terug", "Back"), enter_is_nee=True):
+        if not self.may_discard(b):
             return False
         b.bewerken = False
+        b.bron.let_go()
         b.wis_bewerkingen()
         b.formkant.hide()
         b.form_bij()
         b.zijbalk.setVisible(self.inst["zijbalk"] and not self.isFullScreen())
+        if b.outdated:
+            self.reload(b)
         self._balk_bij()
         QTimer.singleShot(0, self.plaats_balk)
         return True
@@ -2806,21 +2863,20 @@ class PdfLezer(QWidget):
         if doel.suffix.lower() != ".pdf":
             doel = doel.with_name(doel.name + ".pdf")
         try:
-            pe.save(b.pad, doel, values=b.waarden, marks=b.marks, fields=b.velden, flatten=plat,
+            pe.save(b.bron, doel, values=b.waarden, marks=b.marks, fields=b.velden, flatten=plat,
                     password=b.wachtwoord)
         except pe.SaveError as e:
             self.melding(str(e), "fout")
             return False
         b.bewerken = False
+        b.bron.let_go()
         b.wis_bewerkingen()
         b.zijbalk.setVisible(self.inst["zijbalk"] and not self.isFullScreen())
         for ander in self.bladen():
             if os.path.realpath(ander.pad) == os.path.realpath(doel):
-                self._eigen_bewaard.add(str(ander.pad))
-                pagina = ander.pagina()
-                if ander.laad(vraag_wachtwoord=False):
-                    terug = min(pagina, ander.doc.pageCount() - 1)
-                    QTimer.singleShot(0, lambda a=ander, p=terug: a.beeld.ga_naar(p))
+                self.changed_on_disk(ander)
+        if b.outdated:
+            self.reload(b)
         self.open_pad(str(doel))
         self.melding(t(f"Bewaard als '{doel.name}'.", f"Saved as '{doel.name}'."), "goed")
         self._balk_bij()
@@ -2845,22 +2901,35 @@ class PdfLezer(QWidget):
         for pad in paden:
             if os.path.exists(pad) and pad not in self.wachter.files():
                 self.wachter.addPath(pad)   # opnieuw bewaard als een nieuw bestand: weer volgen
-            if pad in self._eigen_bewaard:
-                self._eigen_bewaard.discard(pad)   # we saved it ourselves, and reloaded it already
-                continue
             for b in self.bladen():
                 if str(b.pad) != pad:
                     continue
                 if not pd.is_pdf(pad):
                     continue   # nog bezig met schrijven of weg: laat zien wat er was
-                pagina = b.pagina()
-                if b.laad(vraag_wachtwoord=False):
-                    # Pas als de pagina's opnieuw gelegd zijn: anders springt QPdfView daarna nog naar boven.
-                    QTimer.singleShot(0, lambda b=b, p=min(pagina, b.doc.pageCount() - 1): b.beeld.ga_naar(p))
-                    if b is self.blad():
-                        self.melding(t(f"'{b.naam()}' is veranderd en opnieuw geladen.",
-                                       f"'{b.naam()}' changed and was reloaded."), "info")
+                if b.bron.unchanged(pad):
+                    continue   # what you see already: we saved it ourselves, or only its rights changed
+                if self.changed_on_disk(b) and b is self.blad():
+                    self.melding(t(f"'{b.naam()}' is veranderd en opnieuw geladen.",
+                                   f"'{b.naam()}' changed and was reloaded."), "info")
         self._balk_bij()
+
+    def changed_on_disk(self, b: Blad) -> bool:
+        """The file of this tab was written again: show what is in it now. True: done. With answers in it that are not
+        saved yet nothing is loaded; the tab says that there is another PDF on the disk, and you choose."""
+        if b.veranderd:
+            b.set_outdated(not b.bron.same_contents(b.pad))
+            return False
+        return self.reload(b)
+
+    def reload(self, b: Blad) -> bool:
+        """Show the file as it is on the disk now, on the same page."""
+        if not self.may_discard(b):
+            return False
+        pagina = b.pagina()
+        gelukt = b.laad(vraag_wachtwoord=False)
+        # Pas als de pagina's opnieuw gelegd zijn: anders springt QPdfView daarna nog naar boven.
+        QTimer.singleShot(0, b.beeld, lambda: b.beeld.ga_naar(max(0, min(pagina, b.doc.pageCount() - 1))))
+        return gelukt
 
     # --------------------------------------------------------------------------------------------- scherm
     def wissel_vol_scherm(self) -> None:
