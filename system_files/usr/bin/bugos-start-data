@@ -392,7 +392,12 @@ def _apps_cache_sleutel() -> str:
         eigen = os.stat(__file__).st_mtime_ns
     except OSError:
         eigen = 0
-    return json.dumps([APPS_CACHE_VERSIE, TAAL, os.environ.get("XDG_CURRENT_DESKTOP", "KDE"), quarantaine_kan(), eigen])
+    # ... but on a real computer that date is always 0. ostree writes here which version of the system runs (B256).
+    try:
+        booted = Path(os.environ.get("BUGOS_OSTREE_BOOTED", "/run/ostree-booted")).read_bytes().hex()
+    except OSError:
+        booted = ""
+    return json.dumps([APPS_CACHE_VERSIE, TAAL, os.environ.get("XDG_CURRENT_DESKTOP", "KDE"), quarantaine_kan(), eigen, booted])
 
 
 def _apps_cache_lezen(sleutel: str) -> dict:

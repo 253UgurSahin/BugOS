@@ -928,6 +928,16 @@ _c["bestanden"][str(cache_pad)][1]["naam"] = "Uit de cache"
 cache_bestand.write_text(json.dumps(_c))
 klopt(cache_naam() == "Uit de cache", "app cache: an unchanged file is not read again")
 klopt(cache_naam({"LC_ALL": "en_US.UTF-8"}) == "Eerste", "app cache: another language reads every file again")
+# B256: on a real computer the programs of BugOS have no date (ostree sets it to 0), so after an update Start kept what the
+# older version had read of a Windows program or a web app. ostree writes down which version of the system runs.
+_booted = TMP / "ostree-booted"
+_booted.write_bytes(b"backing-root-device-inode\0%\x84\xdf\x04")
+cache_naam({"BUGOS_OSTREE_BOOTED": str(_booted)})
+cache_bestand.write_text(cache_bestand.read_text().replace("Eerste", "Uit de cache"))
+_same_version = cache_naam({"BUGOS_OSTREE_BOOTED": str(_booted)})
+_booted.write_bytes(b"backing-root-device-inode\0%\x99\xe0\x04")
+klopt((_same_version, cache_naam({"BUGOS_OSTREE_BOOTED": str(_booted)})) == ("Uit de cache", "Eerste"),
+      f"B256: app cache: after an update of BugOS every file is read again ({_same_version})")
 cache_app("Tweede", oud=30)
 klopt(cache_naam() == "Tweede", "app cache: a changed file is read again")
 cache_app("Derde", oud=0)
