@@ -20,6 +20,8 @@
 #
 # Waydroid regelt zelf de videokaart (op Nvidia tekent Android dan zonder videokaart: trager, maar het werkt).
 set -u
+# Everybody must be able to see that Android is there, also when the administrator has umask 077 (U247).
+umask 022
 
 # Waydroid is Python en schrijft de downloadvoortgang met print(..., end=" ") zonder flush. Via een pijp hield Python
 # dat vast in een buffer van 8 KB, en kwam de voortgang maar eens in de paar minuten binnen: het leek alsof het hing.

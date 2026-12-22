@@ -359,6 +359,15 @@ check(helper.main(["set-dns", "cloudflare"]) == 1 and "resolved reload exit 1" i
       "helper: a failed reload is a failure, in the journal")
 set_state(systemctl_exit=0)
 helper.main(["set-dns", "off"])
+# B148: pkexec keeps the umask of the administrator. /etc/systemd/resolved.conf.d is not in the image: a folder that only
+# root can enter would hide the filter from systemd-resolved and from Settings.
+drop.parent.rmdir()
+strict = os.umask(0o077)
+helper.main(["set-dns", "adguard"])
+os.umask(strict)
+modes = [oct(p.stat().st_mode & 0o777) for p in (drop.parent, drop)]
+check(modes == ["0o755", "0o644"], f"helper: everybody can read the filter, also with umask 077 ({modes})")
+helper.main(["set-dns", "off"])
 fam.tick = real_tick
 
 # B156: who may do that. 'auth_admin_keep' remembers the password for some minutes, also for the child who sits at the

@@ -124,6 +124,7 @@ def main(argv: list[str]) -> int:
     if os.geteuid() != 0:
         print("bugos-family-root: run through pkexec", file=sys.stderr)
         return 2
+    os.umask(0o022)   # everybody may read the filter and the limits, also when the administrator has umask 077 (U247)
     if argv == ["tick"]:
         with fam.locked():
             return fam.tick()

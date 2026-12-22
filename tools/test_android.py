@@ -366,9 +366,9 @@ klopt(r.returncode == 0 and "You must provide" in r.stderr and not (DATA / "root
       "nep-waydroid zoals Fedora: init zonder -c/-v doet niets, met code 0 (de oude fout)")
 
 
-def hulp(*args: str, **env: str) -> subprocess.CompletedProcess:
+def hulp(*args: str, umask: int = -1, **env: str) -> subprocess.CompletedProcess:
     return subprocess.run(["bash", str(ROOT_HULP), *args], capture_output=True, text=True,
-                          env={**os.environ, **env}, timeout=120)
+                          env={**os.environ, **env}, timeout=120, umask=umask)
 
 
 LOG.write_text("")
@@ -407,6 +407,12 @@ r = hulp("klaarzetten")
 klopt(r.returncode == 0 and "waydroid upgrade -o" in log()
       and "persist.waydroid.multi_windows=true" in (DATA / "waydroid_base.prop").read_text(),
       "nog eens klaarzetten zonder de eigenschap: 'upgrade -o' zet hem alsnog in waydroid_base.prop")
+# B148: pkexec keeps the umask of the administrator, and /var/lib/waydroid is gone after Remove Android. A folder that
+# only root can enter would hide Android from the window ("Setting up did not work", every time).
+schoon_android()
+r = hulp("klaarzetten", umask=0o077)
+klopt(r.returncode == 0 and DATA.stat().st_mode & 0o777 == 0o755 and (DATA / "waydroid.cfg").stat().st_mode & 0o777 == 0o644,
+      f"set-up with umask 077: everybody can see that Android is there ({oct(DATA.stat().st_mode & 0o777)})")
 # Waydroid doet niets en zegt code 0 (zoals zonder kanalen op Fedora): dan NIET-KLAAR, en geen waydroid.cfg achterlaten.
 schoon_android()
 staat("init", "niets")
