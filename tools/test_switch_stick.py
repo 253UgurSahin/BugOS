@@ -252,6 +252,7 @@ maak_stick("HDD", GELEZEN)
 zet_schijven({"fstype": "ntfs", "label": "HDD"})
 plan(VUIL_NTFS, OPEN)
 gevonden, duur = kijk()
+wacht_draad()   # the drive is there before udisksctl has ended; only then BugOS writes down that it opened read-only
 klopt(len(gevonden) == 1 and len(aanroepen()) == 2 and "-o ro" in aanroepen()[1] and "-o ro" not in aanroepen()[0]
       and ot._pogingen["/dev/sdb1"].alleen_lezen,
       f"NTFS die niet netjes afgesloten is: eerst gewoon, dan alleen-lezen open, en gevonden ({aanroepen()})")

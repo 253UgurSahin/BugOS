@@ -893,11 +893,23 @@ def card116() -> tuple[str, list[str]]:
             [c.text() for c in card.findChildren(dv.Chip) if c.isVisibleTo(card)])
 
 
+def when116(ready) -> tuple[str, list[str]]:
+    """What the card says as soon as ready(the line) holds. The coloured word comes in the next round of events (Qt shows a
+    new part of a window a moment later), and an earlier action can still refresh the window in between."""
+    seen: list = ["", []]
+
+    def shown() -> bool:
+        seen[:] = card116()
+        return ready(seen[0]) and ("checking" in seen[0] or bool(seen[1]))
+
+    wacht_tot(shown, 5)
+    return seen[0], seen[1]
+
+
 def refresh116(drives: list, ready: str) -> tuple[str, list[str]]:
     zet_lsblk(drives)
     venster.vul()
-    wacht_tot(lambda: ready in card116()[0], 3)
-    return card116()
+    return when116(lambda line: ready in line)
 
 
 _said116 = {"Dying Disk": dk.Gezondheid("slecht", 50.0, 60000), "New Disk": dk.Gezondheid("goed", 25.0, 1)}
@@ -937,8 +949,7 @@ for _naam, _then in (("still there", "New Disk"), ("swapped", "Dying Disk")):
     venster.melding.toon("", "info")
     venster.volledig_rapport(next(s for s in venster.lijst if s.pad == "/dev/sdh"))
     wacht_tot(lambda: "Reading" not in venster.melding.tekst.text(), 10)
-    wacht_tot(lambda: "checking" not in card116()[0], 3)
-    _u[_naam] = (card116(), venster.melding.tekst.text())
+    _u[_naam] = (when116(lambda line: "checking" not in line), venster.melding.tekst.text())
 klopt("Failing · 70 °C" in _u["still there"][0][0] and _u["still there"][0][1] == ["Failing"]
       and "Failing · 70 °C" in _u["still there"][1],
       f"B116: the full report: its result is on the card, and the word at its right says the same ({_u['still there']})")
