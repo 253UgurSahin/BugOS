@@ -24,6 +24,7 @@ from __future__ import annotations
 import math
 import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
@@ -729,6 +730,7 @@ class Videos(QWidget):
         self.queue: list[str] = vd.clean_queue(self.inst["afspeellijst"])   # the playlist
         self.videos: list[str] = []
         self.zoeker: Zoeker | None = None
+        self._search_again = False      # asked while a search runs: the next one starts when that one has ended
         self.ondertitels: list[tuple[str, str]] = []     # bestanden naast de video
         self.ondertitel: vd.Ondertitel | None = None      # het gekozen bestand (None: uit of uit de video zelf)
         self._hervat_naar = 0
@@ -1276,7 +1278,11 @@ class Videos(QWidget):
 
     # --------------------------------------------------------------------------------------------- het overzicht
     def zoek_videos(self) -> None:
+        """Look for videos in the folders of now. A search that runs is asked to stop, and the new one starts in _gezocht:
+        never two at a time, and the window does not wait for a slow disk (B558)."""
         if self.zoeker is not None:
+            self.zoeker.gestopt = True
+            self._search_again = True
             return
         self.zoeker = Zoeker(self.inst["mappen"], self)
         self.zoeker.finished.connect(self._gezocht)
@@ -1286,16 +1292,19 @@ class Videos(QWidget):
         z, self.zoeker = self.zoeker, None
         if z is None:
             return
-        self.videos = z.uit
         z.deleteLater()
+        if self._search_again:
+            self._search_again = False
+            self.zoek_videos()
+            return
+        self.videos = z.uit
         self.vul_lijst()
 
     def wacht_op_zoeken(self, ms: int = 20000) -> None:
         """Voor de tests: wacht tot het zoeken klaar is."""
-        z = self.zoeker
-        if z is not None:
-            z.wait(ms)
-            QApplication.processEvents()
+        end = time.monotonic() + ms / 1000
+        while self.zoeker is not None and time.monotonic() < end:
+            self.zoeker.wait(20)
             QApplication.processEvents()
 
     def _maak_item(self, pad: str) -> QListWidgetItem:
@@ -2231,6 +2240,7 @@ class Videos(QWidget):
         self.bewaar()
         self.wakker.uit()
         self.maker.stop()
+        self._search_again = False
         if self.zoeker is not None:
             self.zoeker.gestopt = True
             self.zoeker.wait(3000)

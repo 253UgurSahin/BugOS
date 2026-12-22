@@ -864,7 +864,36 @@ klopt(any(p.endswith("Huisfilm.mkv") for p in v.videos) and str(extra) in v.inst
 v.map_weghalen(str(extra))
 v.wacht_op_zoeken()
 klopt(not any(p.endswith("Huisfilm.mkv") for p in v.videos), "en weer weghalen")
+
+# B558: 'Add folder' while Videos is still looking (the first thing you do with a new Videos): the search that ran did not
+# know the folder, and no other one came.
+_real, _busy, _most = vd.zoek_videos, [], []
+
+
+def _slow(folders, stop=None):
+    _busy.append(1)
+    _most.append(len(_busy))
+    time.sleep(0.5)                  # a large disk
+    _busy.pop()
+    return _real(folders, stop)
+
+
+vd.zoek_videos = _slow
+v.zoek_videos()
+wacht(lambda: bool(_busy))
+_t = time.monotonic()
+v.map_toevoegen(str(extra))
+_t = time.monotonic() - _t
+wacht(lambda: v.zoeker is None, 5)
+klopt(any(p.endswith("Huisfilm.mkv") for p in v.videos) and len(v.videos) == 7 and max(_most) == 1 and _t < 0.3,
+      f"B558: a folder added while Videos looks for videos: its videos are there ({len(v.videos)}, {_most}, {_t:.1f} s)")
+v.zoek_videos()
+wacht(lambda: bool(_busy))
+v.map_weghalen(str(extra))
 v.close()
+app.processEvents()
+klopt(v.zoeker is None, "and no new search when Videos closes meanwhile")
+vd.zoek_videos = _real
 
 # Geen video's: uitleg en een knop naar de map.
 shutil.rmtree(VIDEOS)
