@@ -692,7 +692,7 @@ class Taakbeheer(AdvancedPages, Venster):
         for item in lijst:
             kaart.lay.addWidget(OpstartRij(item, self.zet_opstart))
         if not lijst:
-            leeg = label(t("Geen apps die vanzelf starten", "No apps start by themselves"), "sub")
+            leeg = label(t("Geen opstart-apps", "No startup apps"), "sub")
             leeg.setContentsMargins(14, 10, 14, 10)
             kaart.lay.addWidget(leeg)
         self.count_startup()
@@ -715,8 +715,8 @@ class Taakbeheer(AdvancedPages, Venster):
         item.aan = aan
         self.count_startup()
         self.opstart_pagina.melding.toon(
-            t(f"{item.naam} start voortaan mee.", f"{item.naam} will start from now on.") if aan
-            else t(f"{item.naam} start voortaan niet meer mee.", f"{item.naam} will no longer start."),
+            (t("{n} start voortaan als je inlogt.", "{n} will start when you sign in.") if aan
+             else t("{n} start niet meer als je inlogt.", "{n} won't start when you sign in.")).format(n=item.naam),
             "goed", seconden=5)
         return True
 

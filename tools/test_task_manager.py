@@ -1280,10 +1280,18 @@ try:
     _leeg606 = venster.opstart_kaart.lay.itemAt(0).widget().text()
     tb.bt.opstart_lijst = _echt606
     venster.vul_opstarten()
-    klopt(f'titel_nl, titel_en = "{_kop606.titel.text()}", ' in _bron606 and f't("{_leeg606}", ' in _bron606
-          and _kop606.sub.text() == "Apps die starten als je inlogt.",
+    _zet606, tb.bt.zet_opstart = tb.bt.zet_opstart, lambda item, aan: None
+    _app606 = _dc.replace(venster._opstart_lijst[0], naam="{n}")
+    _zegt606 = []
+    for _aan606 in (True, False):
+        venster.zet_opstart(_app606, _aan606)
+        _zegt606.append(venster.opstart_pagina.melding.tekst.text())
+    tb.bt.zet_opstart = _zet606
+    klopt(f'titel_nl, titel_en = "{_kop606.titel.text()}", ' in _bron606
+          and f'uitleg_nl = "{_kop606.sub.text()}"' in _bron606
+          and all(f't("{x}", ' in _bron606 for x in (_leeg606, *_zegt606)),
           f"B606: Startup has the words of Settings > Startup apps ({_kop606.titel.text()!r}, {_kop606.sub.text()!r}, "
-          f"{_leeg606!r})")
+          f"{_leeg606!r}, {_zegt606})")
     # C-17: Details legt uit wat de grijze regels zijn (onder de tabel, en als tip op elke kolom).
     _r17 = bt.ProcesRegel(1, "plasmashell", 1000, "jij", "", 0.0, 1, True, True, 5)
     venster.proces_model.zet([_r17])
