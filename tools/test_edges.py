@@ -172,6 +172,7 @@ klopt('KLEUREN="/usr/share/bugos/wine/$THEMA.reg"' in exe
 
 # F14-H1 (A034): elk Python-programma en elk gedeeld onderdeel laadt, zonder dat er iets mist
 import bugos_ui  # noqa: E402,F401  (eerst de ouders: de onderdelen laden via hen)
+import bugos_base  # noqa: E402
 import bugos_config  # noqa: E402,F401
 import bugos_tasks  # noqa: E402,F401
 for pad in sorted(PYTHON.glob("*.py")):
@@ -453,7 +454,28 @@ klopt(_by_name == _expected, f"translations: a text from a table, a class or an 
       f"{sorted(_expected - _by_name)}, too many {sorted(_by_name - _expected)})")
 klopt("names.py:22 t(nl, en)" in _said and "names.py:32 t(*json.loads(path))" in _said and _said.count("names.py") == 2
       and "1 in Python" in _said, f"translations: the tool names the calls whose text it cannot find ({_said!r})")
+# B414: one typing mistake in what a volunteer sends in, '{Link}' for '{link}', and the page with that text did not open. BugOS
+# leaves such a translation out and writes in the journal which one, the tool names it too, and BugOS comes with none.
+_typed = {"Only with the {link} theme.": "Nur mit dem Design {Link}.", "{} files": "Dateien", "Delete {name}?": "{name löschen?",
+          "%s is ready": "fertig"}
+_right = {"{n} of {total}": "{total}, davon {n}", "Settings": "Einstellungen"}
+_german.write_text(json.dumps(_typed | _right), encoding="utf-8")
+_folder, bugos_base.VERTALINGEN = bugos_base.VERTALINGEN, _german.parent
+with contextlib.redirect_stderr(io.StringIO()) as _journal:
+    _used = bugos_base._catalogus("de")
+bugos_base.VERTALINGEN = _folder
+klopt(_used == _right, f"translations: one with other parts in {{}} than the text is not used ({sorted(_used)})")
+_log = _journal.getvalue().splitlines()
+klopt(len(_log) == 1 and "de.json" in _log[0] and all(x in _log[0] for x in _typed) and "Settings" not in _log[0],
+      f"translations: the journal says which ones are not used, in one line ({_log})")
+_code, _said = _collect("de")
+_named = _said.partition("{}")[2]
+klopt(all(x in _named for x in _typed) and "davon" not in _named and _typed.items() <= json.loads(_german.read_text()).items(),
+      f"translations: the tool names those, and leaves them in the file ({_said!r})")
 _vm.BRONNEN, _vm.DOEL, _vm.ROOT, sys.argv = _places
+_shipped = {p.name: _vm.other_parts(json.loads(p.read_text(encoding="utf-8")))
+            for p in _vm.DOEL.glob("*.json") if p.name != "template.json"} if hasattr(_vm, "other_parts") else None
+klopt(_shipped is not None and not any(_shipped.values()), f"translations: BugOS comes with none of those ({_shipped})")
 
 # B033: a text with a count also has words for one: '1 file', not '1 files'. Every t("..", "..") whose English text puts
 # a number before one of these plurals sits next to a comparison with 1 (n == 1, n > 1, ...).

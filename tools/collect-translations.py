@@ -16,11 +16,12 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from texts_by_name import Programs, Unknown  # noqa: E402
-
 ROOT = Path(__file__).resolve().parent.parent
 BRONNEN = ROOT / "system_files" / "usr"
+sys.path[:0] = [str(ROOT / "tools"), str(BRONNEN / "lib" / "bugos" / "python")]
+from bugos_base import other_parts  # noqa: E402
+from texts_by_name import Programs, Unknown  # noqa: E402
+
 DOEL = BRONNEN / "share" / "bugos" / "translations"  # hier zoeken de apps (bugos_base.VERTALINGEN)
 
 
@@ -123,6 +124,10 @@ def main() -> int:
     if gone:
         print(f"Not used now: {len(gone)} translated text{'s' * (len(gone) > 1)} that BugOS no longer has. They stay at the end of "
               "the file:" + "".join(f"\n  {k}" for k in gone))
+    wrong = other_parts(oud)
+    if wrong:
+        print("BugOS does not use these translations: the parts in {} are not the same as in the text:"
+              + "".join(f"\n  {k}\n  {oud[k]}" for k in wrong))
     if unclear:
         print("Not in the list, because it is not clear which texts these show. Write the texts in the call, or in a table that it "
               "names; for texts from a file, see FROM_FILES in this script:" + "".join(f"\n  {x}" for x in unclear))

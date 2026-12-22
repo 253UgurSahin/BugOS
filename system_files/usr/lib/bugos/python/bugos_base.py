@@ -12,12 +12,29 @@ import locale
 import os
 import re
 import shutil
+import string
 import subprocess
 import sys
 import time
 import traceback
+from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
+
+
+def to_journal(text: str) -> None:
+    """To the journal (journalctl -t bugos-files) and to stderr (for a program that the shell started, stderr is the journal
+    already). Never fails."""
+    text = text.encode("utf-8", "backslashreplace").decode()
+    try:
+        print(text, file=sys.stderr, flush=True)
+        here = os.fstat(sys.stderr.fileno())
+        if os.environ.get("JOURNAL_STREAM") != f"{here.st_dev}:{here.st_ino}":
+            import syslog
+            syslog.openlog(os.path.basename(sys.argv[0]) or "bugos", 0, syslog.LOG_USER)
+            syslog.syslog(syslog.LOG_ERR, text)
+    except Exception:  # noqa: BLE001  logging never stops anything
+        pass
 
 
 # =================================================================== taal ===
@@ -39,15 +56,35 @@ def _taal() -> str:
     return code if code.isalpha() and len(code) in (2, 3) else "en"
 
 
+def _parts(text: str) -> Counter | None:
+    """What .format() (or printf, in a script) fills in. None: .format() stops with an error on this text."""
+    try:
+        return Counter(part[1:] for part in string.Formatter().parse(text) if part[1] is not None) + Counter(
+            re.findall("%[sd]", text))
+    except ValueError:
+        return None
+
+
+def other_parts(translations: dict[str, str]) -> list[str]:
+    """The texts of which the translation has other parts to fill in: '{Link}' for '{link}'. A page that shows one does not
+    open, or a name is missing in it (B414). Also for tools/collect-translations.py."""
+    return [text for text, translation in translations.items()
+            if translation and re.search("[{}%]", text + translation) and _parts(text) != _parts(translation)]
+
+
 def _catalogus(taal: str) -> dict[str, str]:
     """Vertalingen van de community: Engelse tekst -> tekst in deze taal."""
     if taal in ("nl", "en"):
         return {}
     try:
         data = json.loads((VERTALINGEN / f"{taal}.json").read_text(encoding="utf-8"))
-        return {k: v for k, v in data.items() if isinstance(v, str) and v}
+        found = {k: v for k, v in data.items() if isinstance(v, str) and v}
     except (OSError, ValueError, AttributeError):   # ook een kapot bestand (geen object) laat geen app vallen
         return {}
+    wrong = other_parts(found)
+    if wrong:
+        to_journal(f"{taal}.json: these translations have other parts to fill in than the text, and are not used: {wrong}")
+    return {k: v for k, v in found.items() if k not in wrong}
 
 
 TAAL = _taal()
@@ -186,18 +223,8 @@ def draai(*cmd: str, timeout: int = 20) -> tuple[int, str]:
 
 
 def log_error(what: str) -> None:
-    """The error that is being handled, with where it happened, to the journal (journalctl -t bugos-files) and to stderr
-    (for a program that the shell started, stderr is the journal already)."""
-    text = f"{what}\n{traceback.format_exc()}".encode("utf-8", "backslashreplace").decode()
-    try:
-        print(text, file=sys.stderr, flush=True)
-        here = os.fstat(sys.stderr.fileno())
-        if os.environ.get("JOURNAL_STREAM") != f"{here.st_dev}:{here.st_ino}":
-            import syslog
-            syslog.openlog(os.path.basename(sys.argv[0]) or "bugos", 0, syslog.LOG_USER)
-            syslog.syslog(syslog.LOG_ERR, text)
-    except Exception:  # noqa: BLE001  logging never stops anything
-        pass
+    """The error that is being handled, with where it happened, to the journal."""
+    to_journal(f"{what}\n{traceback.format_exc()}")
 
 
 def thread_run(run=None, *, failed=None):

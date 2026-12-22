@@ -25,7 +25,8 @@ On the left is the English text, on the right the translation. If a translation 
 2. Fill in the translations on the right.
 3. Send it in through GitHub (a Pull Request), or email it to the makers.
 
-Text between `{` and `}`, or a `\n` (new line), you leave exactly as it is.
+Text between `{` and `}`, or a `\n` (new line), you leave exactly as it is. A translation with something else between `{` and
+`}` than the text is not used, and the script below names it.
 
 ## For the makers: updating the template
 
