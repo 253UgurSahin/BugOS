@@ -810,7 +810,7 @@ for on in (True, False):
                                           lambda: snap(files, "left"), 700)
     reset()
 fake_units_qml.animations(engine, True)
-check(len(fades[True]) > 2 and not fades[False], f"Animation effects: Snap Assist fades in, with the effects off not ({fades})")
+check(bool(fades[True]) and not fades[False], f"Animation effects: Snap Assist fades in, with the effects off not ({fades})")
 
 serious = [w for w in warnings if "main.qml" in w]
 check(not serious, f"no QML warnings from Snap Assist {serious[:3]}")

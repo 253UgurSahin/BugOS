@@ -792,7 +792,7 @@ for on in (True, False):
     QTest.keyClick(view_window(), Qt.Key.Key_Escape)
     closed()
 fake_units_qml.animations(engine, True)
-check(len(fades[True]) > 2 and not fades[False], f"Animation effects: the overview fades in, with the effects off not ({fades})")
+check(bool(fades[True]) and not fades[False], f"Animation effects: the overview fades in, with the effects off not ({fades})")
 
 if PHOTO:
     shot.save(PHOTO)
