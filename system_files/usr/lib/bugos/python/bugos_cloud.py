@@ -23,12 +23,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from bugos_base import computer_folder, computer_id, t, without_id
+from bugos_base import computer_folder, computer_id, metered, t, without_id
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos"
 MAP = CONFIG / "cloud"
@@ -527,11 +528,15 @@ def set_daily(aan: bool) -> bool:
 
 
 def run_without_window() -> int:
-    """The daily run (systemd timer): back up if you set it up and turned 'every day' on. Exit code 1 only for a
-    network problem, so systemd tries again in half an hour; other problems are a notification instead."""
+    """The daily run (systemd timer): back up if you set it up and turned 'every day' on. Exit code 1 only when there is
+    no network, or one with a data plan (a phone hotspot), so systemd tries again in half an hour; other problems are a
+    notification instead."""
     p = provider()
     if p is None or not daily_on() or not has_rclone():
         return 0
+    if metered():
+        print("cloud backup: this connection is metered; trying again in half an hour", file=sys.stderr)
+        return 1
     try:
         with Lock():
             folder, fout = _folder_now(p)

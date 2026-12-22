@@ -120,14 +120,7 @@ def net_state() -> str:
     if connectivity != "full":
         if connectivity != "unknown" or not _nmcli("-t", "-f", "STATE", "general").startswith("connected"):
             return "offline"
-    try:
-        out = subprocess.run(["busctl", "get-property", "org.freedesktop.NetworkManager",
-                              "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", "Metered"],
-                             capture_output=True, text=True, timeout=5).stdout.split()
-    except (OSError, subprocess.SubprocessError):
-        out = []
-    # NMMetered: 1 = yes, 3 = guessed yes (a phone hotspot), as in bugos-first-boot.
-    return "metered" if len(out) == 2 and out[1] in ("1", "3") else "online"
+    return "metered" if bugos_base.metered() else "online"
 
 
 def _nmcli(*args: str) -> str:

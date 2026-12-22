@@ -189,6 +189,14 @@ def dbus_reply(bus, message, ms: int):
     return pending.reply()
 
 
+def metered() -> bool:
+    """A connection with a data plan, such as a phone hotspot? NetworkManager's Metered: 1 = yes, 3 = probably (the same rule
+    as the services that update the apps). When it does not know: no."""
+    answer = draai("busctl", "get-property", "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager",
+                   "org.freedesktop.NetworkManager", "Metered", timeout=5)[1]
+    return any(line.split() in (["u", "1"], ["u", "3"]) for line in answer.splitlines())
+
+
 # What flatpak, ostree, rpm-ostree, bootc, podman and the kernel say when there is too little room. ostree refuses long
 # before the last byte: flatpak keeps 500 MB free and a system update 3 % of the disk ("min-free-space-percent '3%' would
 # be exceeded"). The scripts have the same list: bugos_disk_full in lib.sh.

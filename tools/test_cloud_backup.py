@@ -153,6 +153,13 @@ else:
 ''')
 NEP.chmod(0o755)
 os.environ["BUGOS_RCLONE"] = str(NEP)
+METERED = TMP / "metered"   # what the fake busctl says about NetworkManager's Metered (0..4)
+METERED.write_text("4")
+_busctl = TMP / "fake-system" / "busctl"
+_busctl.parent.mkdir()
+_busctl.write_text(f'#!/bin/bash\necho "u $(<"{METERED}")"\n')
+_busctl.chmod(0o755)
+os.environ["PATH"] = f"{_busctl.parent}:{os.environ['PATH']}"
 
 import bugos_cloud as bc  # noqa: E402
 
@@ -511,6 +518,22 @@ klopt(bc.daily_on(), "every day: the switch turns it on")
 (HOME / "Desktop" / "notitie.txt").write_text("x")
 klopt(bc.run_without_window() == 0 and (_doc.parent / "Desktop/notitie.txt").exists()
       and bc.read_settings()["last"]["ok"], "every day: the run without a window backs up")
+# B173: with the phone as hotspot the daily run sent everything over the data plan. NetworkManager: 1 = metered, 3 = probably.
+(HOME / "Desktop" / "film.mov").write_text("a big video")
+_before, _codes = bc.read_settings()["last"], []
+for _m in ("1", "3"):
+    METERED.write_text(_m)
+    _codes.append(bc.run_without_window())
+_unit = (ROOT / "system_files/usr/lib/systemd/user/bugos-cloud-backup.service").read_text().splitlines()
+klopt(_codes == [1, 1] and not (_doc.parent / "Desktop/film.mov").exists() and bc.read_settings()["last"] == _before
+      and "Restart=on-failure" in _unit and "RestartSec=30min" in _unit,
+      f"B173: every day: not over a phone hotspot; systemd tries again in half an hour ({_codes})")
+v.maak()
+wacht(v)
+klopt((_doc.parent / "Desktop/film.mov").exists(), "B173: 'Back up now' does it: you asked for it")
+(HOME / "Desktop" / "plan.txt").write_text("x")
+METERED.write_text("2")
+klopt(bc.run_without_window() == 0 and (_doc.parent / "Desktop/plan.txt").exists(), "B173: on Wi-Fi again: the daily run goes on")
 
 # Signing out: the cloud is forgotten on this computer; the files in the cloud stay.
 v.meld_af()
