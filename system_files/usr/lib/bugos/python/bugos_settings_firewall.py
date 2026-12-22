@@ -17,6 +17,7 @@ from pathlib import Path
 import bugos_config as bi
 import bugos_firewall as fw
 from bugos_base import TAAL
+from bugos_report import can_read_system_journal
 from bugos_settings_onderdelen import Blad, op_achtergrond, schuifje, run_dialog
 from bugos_settings_power import ListDialog, when
 from bugos_ui import Chip, Knop, Rij, leeg_groep, t, vraag_ja
@@ -153,16 +154,29 @@ def zone_name(st: fw.Status, zone: str) -> str:
     return shipped["short"] if shipped else zone
 
 
-class ActivityDialog(ListDialog):
-    """Details: the recent firewall changes from the journal."""
+def change_text(c: fw.Change) -> str:
+    return {
+        ("add", True): t("{name} toegevoegd.", "{name} added."),
+        ("add", False): t("Kan {name} niet toevoegen.", "Couldn't add {name}."),
+        ("remove", True): t("{name} verwijderd.", "{name} removed."),
+        ("remove", False): t("Kan {name} niet verwijderen.", "Couldn't remove {name}."),
+        ("restore", True): t("Standaardinstellingen hersteld.", "Defaults restored."),
+        ("restore", False): t("Kan de standaardinstellingen niet herstellen.", "Couldn't restore defaults."),
+        ("on", True): t("Firewall aangezet.", "Firewall turned on."),
+        ("on", False): t("Kan de firewall niet aanzetten.", "Couldn't turn on the firewall."),
+        ("off", True): t("Firewall uitgezet.", "Firewall turned off."),
+        ("off", False): t("Kan de firewall niet uitzetten.", "Couldn't turn off the firewall."),
+    }[c.action, c.ok].format(name=rule_title(c.rule) if c.rule else "")
 
-    def __init__(self, parent: QWidget, lines: list[tuple[int, str]]):
+
+class ActivityDialog(ListDialog):
+    """Details: the recent firewall changes."""
+
+    def __init__(self, parent: QWidget, changes: list[fw.Change]):
         super().__init__(parent, t("Firewallactiviteit", "Firewall activity"))
         g = self.group()
-        self.rows = [g.voeg(Rij("klok", when(stamp), "", None, hoogte=48)) for stamp, _line in lines]
-        for row, (_stamp, line) in zip(self.rows, lines):
-            row.zet_uitleg(line)
-        if not lines:
+        self.rows = [g.voeg(Rij("klok", when(c.time), change_text(c), None, hoogte=48)) for c in changes]
+        if not changes:
             g.voeg(Rij("info", t("Geen recente wijzigingen", "No recent changes"), "", hoogte=48))
         self.done_building()
 
@@ -208,6 +222,8 @@ class FirewallPage(Blad):
         self.details_button = Knop(t("Details", "Details"), "stil")
         self.details_button.setAccessibleDescription(t("Firewallactiviteit", "Firewall activity"))
         self.details_button.clicked.connect(self.details)
+        # The changes are in the system's journal, and a standard account may not read that.
+        self.details_button.setVisible(fw.SAMPLE or can_read_system_journal())
         lay.addWidget(self.restore_button)
         lay.addWidget(self.details_button)
         lay.addStretch(1)
@@ -379,6 +395,6 @@ class FirewallPage(Blad):
         op_achtergrond(self, fw.restore_defaults, done)
 
     def details(self) -> None:
-        def show(lines) -> None:
-            run_dialog(ActivityDialog(self, lines or []))
-        op_achtergrond(self, fw.recent_activity, show)
+        def show(changes) -> None:
+            run_dialog(ActivityDialog(self, changes or []))
+        op_achtergrond(self, fw.recent_changes, show)

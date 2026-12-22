@@ -145,6 +145,14 @@ class Listener:
 
 
 @dataclass
+class Change:
+    time: int                       # seconds since 1970
+    action: str                     # 'add' or 'remove' (a rule), 'restore' (the defaults), 'on' or 'off' (the firewall)
+    ok: bool
+    rule: Rule | None = None
+
+
+@dataclass
 class Status:
     state: str                      # 'missing' (no firewalld), 'stopped' or 'running'
     default_zone: str = ""
@@ -266,6 +274,13 @@ def service(name: str, depth: int = 0) -> tuple[str, list[tuple[int, int, str]]]
     return _SERVICES[name]
 
 
+def rule_of(kind: str, value: str, default: bool = False) -> Rule:
+    """The rule for a service or for a valid port."""
+    if kind == "service":
+        return Rule(kind, value, default, *service(value))
+    return Rule(kind, value, default, value, [parse_port(value)])
+
+
 def rich_ports(rule: str) -> list[tuple[int, int, str]]:
     """The ports on which a rich rule lets others in: a port, a service, or all of them (for an address)."""
     words = re.sub(r'"[^"]*"', "", rule).split()
@@ -291,13 +306,8 @@ def zone_from_info(name: str, info: dict[str, list[str]]) -> Zone:
     base_ports = set(shipped["ports"]) if shipped else set()
     if zone.target == "ACCEPT":
         zone.rules.append(Rule("all", "", bool(shipped) and shipped["target"] == "ACCEPT"))
-    for s in info.get("services", []):
-        short, ports = service(s)
-        zone.rules.append(Rule("service", s, s in base_services, short, ports))
-    for p in info.get("ports", []):
-        parsed = parse_port(p)
-        if parsed:
-            zone.rules.append(Rule("port", p, p in base_ports, p, [parsed]))
+    zone.rules += [rule_of("service", s, s in base_services) for s in info.get("services", [])]
+    zone.rules += [rule_of("port", p, p in base_ports) for p in info.get("ports", []) if parse_port(p)]
     if rich:
         zone.rules.append(Rule("rich", str(len(rich)), False, ports=[p for r in rich for p in rich_ports(r)]))
     return zone
@@ -492,23 +502,40 @@ def users_of(rule: Rule, st: Status) -> list[Listener]:
             and any(lo <= x.port <= hi and proto == x.proto for lo, hi, proto in rule.ports)]
 
 
-def recent_activity(n: int = 20) -> list[tuple[int, str]]:
-    """The last firewall changes from the journal: [(epoch seconds, line)], newest first. Debug lines stay out."""
+def change_of(line: str, time: int = 0) -> Change | None:
+    """The change of which this line of the journal says what came of it; None for every other line (a step, the same
+    thing said twice, nothing changed)."""
+    line = re.sub(r" \(uid [^)]*\)$", "", line)
+    if m := re.fullmatch(r"remove-rule (\S+) (service|port) (\S+): (removed|still there)", line):
+        ok = valid_zone(m[1]) and valid_rule(m[2], m[3])
+        return Change(time, "remove", m[4] == "removed", rule_of(m[2], m[3])) if ok else None
+    if m := re.fullmatch(r"phone-link (on|off): (?!the firewall)(.+?)(, \d+ step\(s\) failed)?", line):
+        action = "add" if m[1] == "on" else "remove"
+        return Change(time, action, not m[3], rule_of("service", "bugos-phone-link")) if m[3] or m[2] != "no change" \
+            else None
+    if m := re.fullmatch(r"restore-defaults: (?:(done)|done with \d+ failed step\(s\)|.*, stopped)", line):
+        return Change(time, "restore", bool(m[1]))
+    m = re.fullmatch(r"firewall (on|off): (done|failed)", line)
+    return Change(time, m[1], m[2] == "done") if m else None
+
+
+def recent_changes(n: int = 20) -> list[Change]:
+    """The last changes of the firewall, from the journal, newest first."""
     if SAMPLE:
-        return [(1765900800, "restore-defaults: FedoraWorkstation back to its defaults"),
-                (1765814400, "remove-rule FedoraWorkstation port 27036/tcp: removed")]
-    code, out, _err = run("journalctl", "-t", "bugos-firewall", "-p", "info", "-n", str(n), "-o", "json",
-                          "--no-pager", timeout=15)
+        return [change_of("restore-defaults: done", 1765900800),
+                change_of("remove-rule FedoraWorkstation port 27036/tcp: removed", 1765814400)]
+    code, out, _err = run("journalctl", "-t", "bugos-firewall", "-p", "info", "-n", "200", "-o", "json", "--no-pager",
+                          timeout=15)
     found = []
     for line in out.splitlines() if code == 0 else []:
         try:
             e = json.loads(line)
-            msg = e.get("MESSAGE")
-            if isinstance(msg, str):
-                found.append((int(e.get("__REALTIME_TIMESTAMP", "0")) // 1_000_000, msg))
-        except (ValueError, TypeError):
+            change = change_of(e["MESSAGE"], int(e["__REALTIME_TIMESTAMP"]) // 1_000_000)
+        except (ValueError, TypeError, KeyError):
             continue
-    return list(reversed(found))
+        if change:
+            found.append(change)
+    return found[:-n - 1:-1]
 
 
 # ------------------------------------------------------------------------------------------------ changes ---

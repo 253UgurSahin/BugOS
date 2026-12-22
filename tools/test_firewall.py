@@ -447,9 +447,33 @@ set_state(base_state())
 check(fw.remove_rule("../x", "service", "ssh") == "failed" and fw.remove_rule("public", "port", "99999/tcp") == "failed"
       and fw.remove_rule("public", "rich", "x") == "failed" and not calls(),
       "remove_rule: a bad argument never reaches pkexec")
-check(fw.recent_activity()[0] == (1765900800, "restore-defaults: done")
-      and calls() == ["journalctl -t bugos-firewall -p info -n 20 -o json --no-pager"],
-      "Details reads the journal (tag bugos-firewall, info and up), newest first")
+# B309: Details shows what changed, not the lines of the journal: only what came of it, each change once, newest first.
+_lines = ["remove-rule FedoraWorkstation port 8000/tcp: removed (uid 1000)",
+          "remove-rule FedoraWorkstation port 8000/tcp: helper exit 0",
+          "remove-rule FedoraWorkstation service kdeconnect: still there (uid 1000)",
+          "remove-rule public port 99999/tcp: removed", "remove-rule ../x service ssh: removed",
+          "phone-link on: FedoraWorkstation, home (uid 1000)", "phone-link on: no change (uid 1000)",
+          "phone-link off: FedoraWorkstation, 1 step(s) failed (uid 1000)",
+          "phone-link off: the firewall is not running, nothing to change", "restore-defaults: started (uid 1000)",
+          "restore-defaults: FedoraWorkstation back to its defaults", "restore-defaults: done",
+          "restore-defaults: done with 2 failed step(s)", "firewall off: done", "firewall on: failed"]
+set_state(base_state(journal=[[1765814400 + i, x] for i, x in enumerate(_lines)]))
+_changes = [(c.time - 1765814400, c.action, c.rule.value if c.rule else "", c.ok) for c in fw.recent_changes()]
+check(_changes == [(14, "on", "", False), (13, "off", "", True), (12, "restore", "", False), (11, "restore", "", True),
+                   (7, "remove", "bugos-phone-link", False), (5, "add", "bugos-phone-link", True),
+                   (2, "remove", "kdeconnect", False), (0, "remove", "8000/tcp", True)],
+      f"B309: the changes from the journal, newest first ({_changes})")
+check(calls() == ["journalctl -t bugos-firewall -p info -n 200 -o json --no-pager"],
+      f"Details reads the journal (tag bugos-firewall, info and up) ({calls()})")
+import bugos_config as bi  # noqa: E402
+
+set_state(base_state())
+LOG.write_text("")
+bi.zet_firewall(True), bi.zet_firewall(False)   # the stand-in stays on: turning it off fails
+set_state(base_state(pkexec_code=126))
+bi.zet_firewall(False)
+check(LOG.read_text() == "firewall on: done\nfirewall off: failed\n",
+      f"B309: turning the firewall on or off is written down, a cancelled password is not ({LOG.read_text()!r})")
 
 # --------------------------------------------------------------------------------------------- 7. the root helper
 _ld = importlib.machinery.SourceFileLoader("firewall_root", str(HELPER))
@@ -671,6 +695,7 @@ _lader.exec_module(mod)
 import bugos_settings_firewall as sf  # noqa: E402
 
 app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
+sf.can_read_system_journal = lambda: True   # an administrator
 set_state(base_state())
 window = mod.Instellingen("privacy")
 window.show()
@@ -780,8 +805,20 @@ shown = []
 sf.ActivityDialog.exec = lambda self: shown.append([r.uitleg.text() for r in self.rows]) or 0
 page.details_button.click()
 wait()
-check(shown == [["restore-defaults: done", "remove-rule FedoraWorkstation port 27036/tcp: removed"]],
-      f"Details: the recent journal lines in a dialog ({shown})")
+set_state(base_state(journal=[[1765814400 + i, x] for i, x in enumerate(_lines)]))
+page.details_button.click()
+wait()
+check(shown == [["Defaults restored.", "Port 27036 (TCP) removed."],
+                ["Couldn't turn on the firewall.", "Firewall turned off.", "Couldn't restore defaults.",
+                 "Defaults restored.", "Couldn't remove Phone Link.", "Phone Link added.",
+                 "Couldn't remove KDE Connect.", "Port 8000 (TCP) removed."]],
+      f"B309: Details: the recent changes in a sentence each ({shown})")
+_may, sf.can_read_system_journal = getattr(sf, "can_read_system_journal", None), lambda: False
+_kid = sf.FirewallPage(page.window())
+check(_kid.details_button.isHidden() and not page.details_button.isHidden(),
+      "B309: an account that may not read the journal has no Details (it said 'No recent changes')")
+sf.can_read_system_journal = _may
+_kid.deleteLater()
 
 set_state(base_state(running=False))
 page.ververs()

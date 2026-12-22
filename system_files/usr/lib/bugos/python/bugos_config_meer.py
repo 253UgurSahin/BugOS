@@ -482,7 +482,11 @@ def zet_firewall(aan: bool) -> bool:
     code = _c.draai("pkexec", "systemctl", *actie, "firewalld.service", timeout=120)[0]
     if code == 0 and aan:
         _c.draai("firewall-cmd", "--get-default-zone", timeout=20)   # waits until firewalld has started
-    return code == 0 and firewall() is aan
+    ok = code == 0 and firewall() is aan
+    if code != 126:   # 126: the password window was closed
+        import bugos_firewall
+        bugos_firewall.log(f"firewall {'on' if aan else 'off'}: {'done' if ok else 'failed'}", warning=not ok)
+    return ok
 
 
 # ===================================================== privacy and security ===
