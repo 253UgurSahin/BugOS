@@ -478,6 +478,25 @@ uit = bk.bewaar_als(None, "Opslaan als", str(DOCS / "Verslag.txt"), "Tekst (*.tx
 klopt(gezien.get("veld") == ("Verslag.txt", "Verslag", "Opslaan"),
       f"bewaar_als: een pad met naam (zoals bij Qt) zet de naam klaar, alleen de stam gekozen ({gezien.get('veld')})")
 klopt(uit == str(DOCS / "nieuw.txt") and not gevraagd, f"bewaar_als: 'nieuw' wordt nieuw.txt (het filter) ({uit!r})")
+# B061: Qt counts an emoji as two; the name without '.txt' is selected whole, also in the question for a new name.
+tijdens(opslaan)
+bk.bewaar_als(None, "Opslaan als", str(DOCS / "\U0001F389 Party.txt"), "Tekst (*.txt)")
+klopt(gezien.get("veld", ("", ""))[1] == "\U0001F389 Party",
+      f"bewaar_als: the whole name is selected with an emoji in it ({gezien.get('veld')})")
+_gekozen: list = []
+
+
+def _naamvraag() -> None:
+    d = QApplication.activeModalWidget()
+    if d is None:
+        return
+    _gekozen.append(d.veld.selectedText())
+    d.reject()
+
+
+QTimer.singleShot(0, _naamvraag)
+echte_vraag_tekst(None, "Naam wijzigen", "Nieuwe naam", "\U0001F389\U0001F389 Party.txt", kies_tot=8)
+klopt(_gekozen == ["\U0001F389\U0001F389 Party"], f"rename: the whole name is selected with an emoji in it ({_gekozen})")
 
 
 def vervangen(v) -> None:

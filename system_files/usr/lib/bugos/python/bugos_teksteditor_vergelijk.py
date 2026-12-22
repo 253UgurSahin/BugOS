@@ -90,14 +90,15 @@ class Vak(QTextEdit):
             blok = self.document().findBlockByNumber(nr)
             if not blok.isValid():
                 continue
+            qt = te.utf16_plek(blok.text())
             for a, b in stukken:
                 w = QTextEdit.ExtraSelection()
                 f = QTextCharFormat()
                 f.setBackground(_tint("goed" if groen else "fout", 70 if bugos_ui.DONKER else 50))
                 w.format = f
                 cur = QTextCursor(blok)
-                cur.setPosition(blok.position() + a)
-                cur.setPosition(blok.position() + b, QTextCursor.MoveMode.KeepAnchor)
+                cur.setPosition(blok.position() + qt(a))
+                cur.setPosition(blok.position() + qt(b), QTextCursor.MoveMode.KeepAnchor)
                 w.cursor = cur
                 kaders.append(w)
         self.setExtraSelections(kaders)

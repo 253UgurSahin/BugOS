@@ -281,7 +281,7 @@ class Blad(QPlainTextEdit):
             if p < 0 or doc.characterAt(p) not in "()[]{}":
                 continue
             if tekst is None:
-                tekst = self.toPlainText()
+                tekst = te.as_positions(self.toPlainText())
             ander = bc.zoek_paar(tekst, p)
             opmaak = QTextCharFormat()
             kleur = QColor(K["tekst"])
@@ -578,7 +578,7 @@ class Blad(QPlainTextEdit):
             if a == b:
                 c = self.textCursor()
                 blok = self.document().findBlockByNumber(a)
-                c.setPosition(blok.position() + min(len(blok.text()), plek + len(nieuw[0]) - len(regels[0])))
+                c.setPosition(blok.position() + min(blok.length() - 1, plek + len(nieuw[0]) - len(regels[0])))
                 self.setTextCursor(c)
 
     def dupliceer(self) -> None:
@@ -589,8 +589,9 @@ class Blad(QPlainTextEdit):
             eind = c.selectionEnd()
             c.setPosition(eind)
             c.insertText(tekst)
+            na = c.position()
             c.setPosition(eind)
-            c.setPosition(eind + len(tekst), QTextCursor.MoveMode.KeepAnchor)
+            c.setPosition(na, QTextCursor.MoveMode.KeepAnchor)
             self.setTextCursor(c)
             return
         a, b = self._regels()
@@ -599,7 +600,7 @@ class Blad(QPlainTextEdit):
         self.vervang_regels(a, b, regels + regels, kies=False)
         k = self.textCursor()
         blok = self.document().findBlockByNumber(b + 1 + (rij - a))
-        k.setPosition(blok.position() + min(kolom, len(blok.text())))
+        k.setPosition(blok.position() + min(kolom, blok.length() - 1))
         self.setTextCursor(k)
 
     def verplaats(self, richting: int) -> None:
@@ -627,7 +628,7 @@ class Blad(QPlainTextEdit):
             k.setPosition(eind.position() + eind.length() - 1, QTextCursor.MoveMode.KeepAnchor)
         else:
             blok = doc.findBlockByNumber(na + (rij - a))
-            k.setPosition(blok.position() + min(kolom, len(blok.text())))
+            k.setPosition(blok.position() + min(kolom, blok.length() - 1))
         self.setTextCursor(k)
 
     def verwijder_regel(self) -> None:
@@ -648,9 +649,8 @@ class Blad(QPlainTextEdit):
 
     def _naast(self) -> tuple[str, str]:
         c = self.textCursor()
-        tekst = c.block().text()
-        i = c.positionInBlock()
-        return (tekst[i - 1] if i > 0 else ""), (tekst[i] if i < len(tekst) else "")
+        links, rechts = te.split_at(c.block().text(), c.positionInBlock())
+        return links[-1:], rechts[:1]
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
         if self.isReadOnly():
@@ -670,7 +670,7 @@ class Blad(QPlainTextEdit):
                 self.verschuif(1)
                 return
             if code and self.stap != "\t":
-                kolom = len(c.block().text()[:c.positionInBlock()].expandtabs(4))
+                kolom = len(te.split_at(c.block().text(), c.positionInBlock())[0].expandtabs(4))
                 c.insertText(" " * (len(self.stap) - kolom % len(self.stap)))
                 return
         if k == Qt.Key.Key_Backtab:
@@ -684,7 +684,7 @@ class Blad(QPlainTextEdit):
                 c.deleteChar()
                 c.endEditBlock()
                 return
-            links = c.block().text()[:c.positionInBlock()]
+            links = te.split_at(c.block().text(), c.positionInBlock())[0]
             if links and not links.strip(" ") and self.stap != "\t" and "\t" not in links:
                 weg = (len(links) - 1) % len(self.stap) + 1
                 c.movePosition(QTextCursor.MoveOperation.Left, QTextCursor.MoveMode.KeepAnchor, weg)
@@ -700,10 +700,10 @@ class Blad(QPlainTextEdit):
             if teken in PAREN_TOETS and (teken in "([{" or aanhalings):
                 if c.hasSelection():
                     gekozen = c.selectedText()
-                    begin = c.selectionStart()
+                    begin, eind = c.selectionStart(), c.selectionEnd()
                     c.insertText(teken + gekozen + PAREN_TOETS[teken])
                     c.setPosition(begin + 1)
-                    c.setPosition(begin + 1 + len(gekozen), QTextCursor.MoveMode.KeepAnchor)
+                    c.setPosition(eind + 1, QTextCursor.MoveMode.KeepAnchor)
                     self.setTextCursor(c)
                     return
                 if bc.mag_sluiten(teken, voor, na):
@@ -719,9 +719,7 @@ class Blad(QPlainTextEdit):
         c = self.textCursor()
         c.beginEditBlock()
         c.removeSelectedText()
-        tekst = c.block().text()
-        i = c.positionInBlock()
-        links, rechts = tekst[:i], tekst[i:]
+        links, rechts = te.split_at(c.block().text(), c.positionInBlock())
         basis = bc.inspringing(links)
         nieuw = bc.nieuwe_inspringing(links, self.taal, self.stap)
         # Spaties achter de cursor schuiven niet mee naar de nieuwe regel.

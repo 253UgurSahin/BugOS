@@ -348,9 +348,26 @@ def vervang_in_tekst(pat: re.Pattern, tekst: str, door: str, patroon: bool) -> t
     return nieuw, n
 
 
+_DOUBLE = re.compile("[\U00010000-\U0010FFFF]")       # what Qt counts as two (UTF-16): an emoji, some rare letters
+
+
+def split_at(text: str, pos: int) -> tuple[str, str]:
+    """The text before and after a position of Qt, such as the cursor in a line."""
+    if not _DOUBLE.search(text):
+        return text[:pos], text[pos:]
+    raw = text.encode("utf-16-le", "surrogatepass")
+    return (raw[:2 * pos].decode("utf-16-le", "surrogatepass"),
+            raw[2 * pos:].decode("utf-16-le", "surrogatepass"))
+
+
+def as_positions(text: str) -> str:
+    """The text with a filler for every emoji, so that text[i] is the character at Qt's position i."""
+    return _DOUBLE.sub("\ufffd\ufffd", text)
+
+
 def utf16_plek(tekst: str):
     """A function from a position in the Python text to the position Qt uses (UTF-16: an emoji counts twice)."""
-    lang = [m.start() for m in re.finditer("[\U00010000-\U0010FFFF]", tekst)]
+    lang = [m.start() for m in _DOUBLE.finditer(tekst)]
     if not lang:
         return lambda i: i
     return lambda i: i + bisect.bisect_left(lang, i)

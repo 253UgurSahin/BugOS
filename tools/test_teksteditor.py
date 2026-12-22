@@ -1215,6 +1215,70 @@ for _s in (1.0, 1.5):
     smal.close()
 bugos_ui.SCHAAL = _schaal
 
+
+# B061: an emoji is one character for Python and two positions for Qt (UTF-16). Typing after one, Enter, the
+# brackets, the colours and the selection count as Qt does.
+_em = ed.Teksteditor([])
+_em.show()
+_e = _em.blad()
+
+
+def _emoji(tekst: str, plek: int, taal: str = "tekst", tot: int | None = None) -> None:
+    """The text, with the cursor at a position as Qt counts it (or a selection up to 'tot')."""
+    _em.zet_taal(ed.bc.TALEN[taal])
+    _e.setPlainText(tekst)
+    k = _e.textCursor()
+    k.setPosition(plek)
+    if tot is not None:
+        k.setPosition(tot, QTextCursor.MoveMode.KeepAnchor)
+    _e.setTextCursor(k)
+
+
+_emoji("", 0)
+_e.insertPlainText("Party \U0001F389")
+QTest.keyClicks(_e, " at 8")
+klopt(_e.tekst() == "Party \U0001F389 at 8", f"typing goes on after an emoji ({_e.tekst()!r})")
+_emoji("\U0001F389a b", 2)
+QTest.keyClick(_e, Qt.Key.Key_Return)
+klopt(_e.tekst() == "\U0001F389\na b", f"Enter after an emoji keeps every letter ({_e.tekst()!r})")
+_emoji("\U0001F389\U0001F389 one two", 8)
+QTest.keyClick(_e, Qt.Key.Key_Return)
+klopt(_e.tekst() == "\U0001F389\U0001F389 one\ntwo", f"Enter takes the space away, no letter ({_e.tekst()!r})")
+_emoji("x = '\U0001F389'", 8, "python")
+QTest.keyClicks(_e, "(")
+klopt(_e.tekst() == "x = '\U0001F389'()", f"a bracket after an emoji gets its other half ({_e.tekst()!r})")
+QTest.keyClick(_e, Qt.Key.Key_Backspace)
+klopt(_e.tekst() == "x = '\U0001F389'", f"and Backspace takes both away ({_e.tekst()!r})")
+_emoji("say \U0001F389 hi", 4, "python", tot=9)
+QTest.keyClicks(_e, '"')
+klopt(_e.tekst() == 'say "\U0001F389 hi"' and _e.textCursor().selectedText() == "\U0001F389 hi",
+      f"quotes around a selection with an emoji: all of it stays selected ({_e.textCursor().selectedText()!r})")
+_emoji("say \U0001F389 hi", 4, "python", tot=9)
+_e.dupliceer()
+klopt(_e.tekst() == "say \U0001F389 hi\U0001F389 hi" and _e.textCursor().selectedText() == "\U0001F389 hi",
+      f"duplicate a selection with an emoji: the whole copy is selected ({_e.textCursor().selectedText()!r})")
+for _wat, _doe, _verwacht in (("duplicate", _e.dupliceer, 11), ("move down", lambda: _e.verplaats(1), 11),
+                              ("comment", _e.commentaar, 7)):
+    _emoji("\U0001F389 ab\nx = 1", 5, "python")
+    _doe()
+    klopt(_e.textCursor().position() == _verwacht,
+          f"{_wat} on a line with an emoji: the cursor stays at the end of that line "
+          f"({_e.textCursor().position()}, {_e.tekst()!r})")
+_emoji("s = '\U0001F389\U0001F389'  # note", 0, "python")
+app.processEvents()                              # (the colours of a new language come a moment later)
+_kleuren = _e.document().firstBlock().layout().formats()
+_noot = [f for f in _kleuren if f.start + f.length == len("s = '\U0001F389\U0001F389'  # note") + 2]
+klopt(any(f.length == 6 for f in _noot), "the colours of the code start where the word starts, after an emoji too "
+      f"({[(f.start, f.length) for f in _kleuren]})")
+_emoji("a = '\U0001F389' + f(1)", 14, "python")
+_paar = sorted(x.cursor.selectionStart() for x in _e.kaders.get("paar", [])) if hasattr(_e, "kaders") else None
+klopt(_paar == [12, 14], f"the bracket that belongs to this one lights up, after an emoji too ({_paar})")
+_vak = ed.tv.Vak("rechts")
+_vak.zet(["\U0001F389 new words"], {0}, {0: [(2, 5)]})
+_gekleurd = [x.cursor.selectedText() for x in _vak.extraSelections()]
+klopt(_gekleurd == ["new"], f"compare: the changed word is marked, after an emoji too ({_gekleurd})")
+_em.close()
+
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
 # Skip Qt's teardown: tearing down the widgets at interpreter exit can segfault (exit code 139 in CI)

@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 
 import bugos_code as bc
+import bugos_teksteditor as te
 import bugos_ui
 from bugos_ui import K, label, lijn_icoon, t
 from PySide6.QtCore import QDir, QFileInfo, QModelIndex, QPersistentModelIndex, QRect, QRectF, QSize, Qt, QTimer, Signal
@@ -65,10 +66,11 @@ class Kleurder(QSyntaxHighlighter):
     def highlightBlock(self, tekst: str) -> None:  # noqa: N802
         staat = max(0, self.previousBlockState())
         stukjes, nieuw = bc.kleur_regel(tekst, staat, self.taal)
+        qt = te.utf16_plek(tekst)
         for begin, lengte, soort in stukjes:
             f = self.opmaak.get(soort)
             if f is not None:
-                self.setFormat(begin, lengte, f)
+                self.setFormat(qt(begin), qt(begin + lengte) - qt(begin), f)
         self.setCurrentBlockState(nieuw)
 
 

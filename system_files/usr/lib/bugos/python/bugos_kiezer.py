@@ -31,7 +31,7 @@ from pathlib import Path
 
 from bugos_ui import (Knop, Melding, Zijbalk, label, lijn_icoon, name_clear_button, px, ronde_knop, schermmaat, t,
                       vraag_ja, vraag_tekst)
-from bugos_shell import als_dialoog
+from bugos_shell import als_dialoog, qt_len
 from bugos_drives import Schijf, openen_stappen, schijven
 from bugos_files_acties import vrije_naam
 from bugos_files_navigeren import kruimel_delen, vul_kruimels
@@ -133,7 +133,7 @@ class KiesVenster(QDialog):
         if o.soort == "bewaar":
             self.naam.setText(o.naam)
             # Alleen de naam kiezen, niet '.odt': dan typ je meteen een nieuwe naam en blijft de soort (zoals Windows).
-            self.naam.setSelection(0, len(Path(o.naam).stem) if Path(o.naam).suffix else len(o.naam))
+            self.naam.setSelection(0, qt_len(Path(o.naam).stem if Path(o.naam).suffix else o.naam))
             self.naam.setFocus()
         else:
             self.lijst.setFocus()       # een letter typen springt naar een bestand (QListView.keyboardSearch)
@@ -832,7 +832,7 @@ class KiesVenster(QDialog):
         if self.o.soort == "bewaar":
             self.naam.setText(self._bestandsnaam)
             stam = Path(self._bestandsnaam).stem if Path(self._bestandsnaam).suffix else self._bestandsnaam
-            self.naam.setSelection(0, len(stam))
+            self.naam.setSelection(0, qt_len(stam))
         else:
             self.naam.clear()
         self._selectie_tekst = ""
@@ -924,7 +924,7 @@ class KiesVenster(QDialog):
                 return   # de app trok de vraag in terwijl 'Vervangen?' openstond (portal: Close)
             if not ja:
                 self.naam.setFocus()
-                self.naam.setSelection(0, len(Path(self.naam.text()).stem))
+                self.naam.setSelection(0, qt_len(Path(self.naam.text()).stem))
                 return
         self._klaar([pad])
 

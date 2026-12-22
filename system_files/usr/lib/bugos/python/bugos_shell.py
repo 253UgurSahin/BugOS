@@ -866,6 +866,11 @@ def vraag_ja(ouder: QWidget | None, titel_tekst: str, tekst: str, ja: str, nee: 
         d.deleteLater()   # with a parent it would stay in memory for as long as that window is open
 
 
+def qt_len(text: str) -> int:
+    """How long a text is for Qt (setSelection, a cursor position): UTF-16, so an emoji counts twice."""
+    return len(text) + sum(c > "\uffff" for c in text)
+
+
 def vraag_tekst(ouder: QWidget | None, titel_tekst: str, vraag: str, tekst: str = "", ok: str = "",
                 wachtwoord: bool = False, kies_tot: int | None = None) -> str | None:
     """Vraag een tekst (een naam, een wifi-wachtwoord). None bij Annuleren.
@@ -876,7 +881,7 @@ def vraag_tekst(ouder: QWidget | None, titel_tekst: str, vraag: str, tekst: str 
     d = VraagDialoog(ouder, titel_tekst, vraag, ok or t("OK", "OK"), veld=True, waarde=tekst, wachtwoord=wachtwoord)
     if d.veld is not None and tekst:
         if kies_tot is not None and 0 < kies_tot <= len(tekst):
-            d.veld.setSelection(0, kies_tot)
+            d.veld.setSelection(0, qt_len(tekst[:kies_tot]))
         else:
             d.veld.selectAll()
     try:
