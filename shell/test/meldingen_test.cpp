@@ -36,12 +36,14 @@
 #include <QLocale>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QUrl>
 
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <fcntl.h>
 #include <functional>
+#include <limits>
 #include <random>
 #include <sys/stat.h>
 #include <thread>
@@ -116,6 +118,38 @@ static const QDBusArgument &operator>>(const QDBusArgument &arg, Pictogram &p)
 static QVariant pictogram(const QString &soort, const QVariant &inhoud)
 {
     return QVariant::fromValue(Pictogram{soort, QDBusVariant(inhoud)});
+}
+
+// (iiibiiay): a picture as an app sends it with a notification, in the hint image-data: rows of pixels, red first.
+struct RawPicture {
+    int width, height, stride;
+    bool alpha;
+    int bits, channels;
+    QByteArray bytes;
+};
+Q_DECLARE_METATYPE(RawPicture)
+static QDBusArgument &operator<<(QDBusArgument &arg, const RawPicture &p)
+{
+    arg.beginStructure();
+    arg << p.width << p.height << p.stride << p.alpha << p.bits << p.channels << p.bytes;
+    arg.endStructure();
+    return arg;
+}
+static const QDBusArgument &operator>>(const QDBusArgument &arg, RawPicture &p)
+{
+    arg.beginStructure();
+    arg >> p.width >> p.height >> p.stride >> p.alpha >> p.bits >> p.channels >> p.bytes;
+    arg.endStructure();
+    return arg;
+}
+
+// A red one, half transparent with four channels. GdkPixbuf has room after every row, except the last.
+static RawPicture redPicture(int width, int height, int channels = 3, int room = 0)
+{
+    RawPicture p{width, height, width * channels + room, channels == 4, 8, channels, {}};
+    const QByteArray row = QByteArray::fromHex("e6282880").first(channels).repeated(width) + QByteArray(room, 'x');
+    p.bytes = row.repeated(height).chopped(room);
+    return p;
 }
 
 static QVariant knoppen(const QList<QVariantMap> &lijst)
@@ -352,6 +386,7 @@ int main(int argc, char *argv[])
             return fouten == 0 ? 0 : 1;
     }
     qDBusRegisterMetaType<Pictogram>();
+    qDBusRegisterMetaType<RawPicture>();
     qDBusRegisterMetaType<QList<QVariantMap>>();
     QDBusConnection schilBus = QDBusConnection::sessionBus();
     QDBusConnection appBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("nep-app"));
@@ -453,6 +488,8 @@ int main(int argc, char *argv[])
     const QString icoonBytes = kaartje(meldingen, laatsteId(meldingen)).value(QStringLiteral("icoon")).toString();
     klopt(Plaatjes::isPlaatje(icoonBytes) && Plaatjes::haal(icoonBytes).width() == 48,
           QStringLiteral("portaal: een pictogram als bytes wordt een beeld in het geheugen (%1)").arg(icoonBytes));
+    const QString appIcon = kaartje(meldingen, laatsteId(meldingen), true).value(QStringLiteral("appIcon")).toString();
+    klopt(appIcon == QLatin1String("org.example.App"), QStringLiteral("portal: under the bell the app keeps its own icon (%1)").arg(appIcon));
     const int fd = memfd_create("bugos-test-icoon", MFD_ALLOW_SEALING);
     const QByteArray groen = png(64, Qt::green);
     const bool geschreven = fd >= 0 && write(fd, groen.constData(), size_t(groen.size())) == groen.size();
@@ -1227,6 +1264,72 @@ int main(int argc, char *argv[])
         klopt(taken == other + 2 && next != taken && later != taken && next != later && !kaartje(meldingen, taken).isEmpty(),
               QStringLiteral("a number that is in use is not given out (%1; %2, %3)").arg(taken).arg(next).arg(later));
         clear();
+    }
+
+    // An app can send a picture with its notification: who wrote the message, the cover of the song (B612).
+    {
+        const auto send = [&](const QVariantMap &hints, const QString &icon = QStringLiteral("app-icon")) {
+            return kaartje(meldingen, notify(QStringLiteral("Chat"), icon, QStringLiteral("Anna"), QStringLiteral("Hi"), hints), true);
+        };
+        const auto icon = [](const QVariantMap &card) { return card.value(QStringLiteral("icoon")).toString(); };
+        const auto pictureOf = [&](const RawPicture &raw, const char *name = "image-data") {
+            return Plaatjes::haal(icon(send({{QLatin1String(name), QVariant::fromValue(raw)}}, QString())));
+        };
+        for (const char *name : {"image-data", "image_data", "icon_data"}) {
+            const QImage picture = pictureOf(redPicture(48, 40, 3, 5), name);
+            klopt(picture.size() == QSize(48, 40) && picture.pixel(0, 0) == 0xFFE62828 && picture.pixel(47, 39) == 0xFFE62828,
+                  QStringLiteral("a picture with the notification (%1) is on the card").arg(QLatin1String(name)));
+        }
+        RawPicture solid = redPicture(8, 8, 4);
+        solid.alpha = false;
+        klopt(pictureOf(redPicture(8, 8, 4)).pixel(3, 3) == 0x80E62828 && pictureOf(solid).pixel(3, 3) == 0xFFE62828,
+              "a picture with four channels: transparent only when the app says so");
+        // The cards show 40 px, and the bell keeps fifty notifications.
+        const QImage large = pictureOf(redPicture(1024, 1024));
+        klopt(large.size() == QSize(128, 128) && large.pixel(64, 64) == 0xFFE62828,
+              QStringLiteral("a large picture is kept small (%1 px)").arg(large.width()));
+
+        // The order of the specification: image-data, image-path, the icon of the app, icon_data.
+        const QString file = T + QStringLiteral("/50% of Anna #1.png");
+        Plaatjes::uitBytes(png(16, Qt::blue)).save(file);
+        const QString address = QString::fromLatin1(QUrl::fromLocalFile(file).toEncoded());
+        const QVariant raw = QVariant::fromValue(redPicture(48, 48));
+        const QString image_data = QStringLiteral("image-data"), image_path = QStringLiteral("image-path"), icon_data = QStringLiteral("icon_data");
+        const QVariantMap everything = send({{image_data, raw}, {image_path, file}, {icon_data, raw}});
+        klopt(Plaatjes::isPlaatje(icon(everything)) && everything.value(QStringLiteral("appIcon")).toString() == QLatin1String("app-icon"),
+              QStringLiteral("image-data comes first, and the app keeps its own icon for the bell (%1)").arg(icon(everything)));
+        klopt(icon(send({{image_path, file}, {icon_data, raw}})) == file && icon(send({{image_path, address}})) == file
+                  && icon(send({{QStringLiteral("image_path"), QString(QStringLiteral("file://") + file)}})) == file,
+              QStringLiteral("then the file of image-path, as a path or as an address (%1)").arg(icon(send({{image_path, address}}))));
+        klopt(icon(send({{icon_data, raw}})) == QLatin1String("app-icon") && icon(send({{image_path, file + QStringLiteral(".gone")}})) == QLatin1String("app-icon"),
+              "then the icon of the app: before icon_data, and when the file is not there");
+
+        // Every number comes from the app: what does not fit together is no picture.
+        const QList<std::function<void(RawPicture &)>> odd = {
+            [](RawPicture &p) { p.width = 0; },          [](RawPicture &p) { p.width = -48; },
+            [](RawPicture &p) { p.height = 0; },         [](RawPicture &p) { p.height = -48; },
+            [](RawPicture &p) { p.height = 49; },        [](RawPicture &p) { p.stride = 143; },
+            [](RawPicture &p) { p.stride = -144; },      [](RawPicture &p) { p.stride = std::numeric_limits<int>::max(); },
+            [](RawPicture &p) { p.bits = 16; },          [](RawPicture &p) { p.channels = 4; },
+            [](RawPicture &p) { p.channels = 2; },       [](RawPicture &p) { p.channels = -3; },
+            [](RawPicture &p) { p.bytes.chop(1); },      [](RawPicture &p) { p.bytes.clear(); },
+            [](RawPicture &p) { p.width = p.height = 1 << 30; },   // times four is 0 in 32 bits
+            [](RawPicture &p) { p = redPicture(1025, 1); }, [](RawPicture &p) { p = redPicture(1, 1025); }};
+        QStringList shown;
+        for (qsizetype i = 0; i < odd.size(); ++i) {
+            RawPicture p = redPicture(48, 48);
+            odd.at(i)(p);
+            if (const QString on = icon(send({{image_data, QVariant::fromValue(p)}})); on != QLatin1String("app-icon"))
+                shown << QStringLiteral("%1: %2").arg(i).arg(on);
+        }
+        for (const QVariant &other : {QVariant(QStringLiteral("x")), QVariant(7), QVariant(QByteArray(99, 'x')), pictogram(QStringLiteral("bytes"), 1)}) {
+            QVariantMap hints{{image_data, other}};
+            if (other.metaType() != QMetaType::fromType<QString>())
+                hints.insert(image_path, other);
+            if (const QString on = icon(send(hints)); on != QLatin1String("app-icon"))
+                shown << QStringLiteral("%1: %2").arg(QLatin1String(other.typeName()), on);
+        }
+        klopt(shown.isEmpty(), QStringLiteral("a picture whose numbers are wrong, or no picture at all: the icon of the app (%1)").arg(shown.join(QStringLiteral(", "))));
     }
 
     // Icons from an absolute path that an app gives (a notification's app_icon or image-path, a tray icon's IconName,

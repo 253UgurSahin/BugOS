@@ -133,7 +133,9 @@ Wayland-protocollen praat.
      (`Seen=true`, via kwriteconfig6). KDE-diensten heten 'Apparaten', 'Internet', 'Batterij en energie', ... met een
      BugOS-pictogram; KDE's jaarlijkse vraag om te doneren komt er niet door. `Inhibit`/`UnInhibit` (scherm delen):
      dan geen kaartjes, wel in het meldingencentrum, en daarna één kaartje 'er kwamen N meldingen binnen'. Geen
-     plaatjes van internet in de tekst van een melding.
+     plaatjes van internet in de tekst van een melding. A picture that an app sends with a notification (`image-data`,
+     `image-path`: who wrote the message, the cover of a song) is on the card, kept small and only in memory. Under the bell
+     the icon of the app is above its notifications.
    - **Win+P**: de sneltoets van kscreen (`/usr/share/kglobalaccel/org.kde.kscreen.desktop`) en KWin (bij een nieuw
      scherm aan een laptop) vragen `org.kde.kscreen.osdService showActionSelector`. De schil toont dan vier BugOS-tegels
      rechtsonder (alleen scherm 1, hetzelfde beeld, uitbreiden, alleen scherm 2) en zet ze om met kscreen-doctor, met

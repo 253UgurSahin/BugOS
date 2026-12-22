@@ -17,7 +17,8 @@ namespace Plaatjes
 {
 constexpr int MAX = 80;                      // meldingencentrum (50) + kaartjes (5) + ruimte
 constexpr qint64 MAX_BYTES = 4 * 1024 * 1024; // een pictogram van meer dan 4 MB lezen we niet
-constexpr int MAX_MAAT = 256;                 // groter dan 256 px hoeft niet (het kaartje toont 32 px)
+constexpr int MAX_MAAT = 128;                 // a card shows 40 px, so 80 on a screen at 200 %; some more when it is not square
+constexpr int MAX_SIDE = 1024;                // a picture as raw pixels: larger than this is not used
 constexpr qint64 MAX_PHOTO = 256 * 1024 * 1024;    // a photo or a screenshot on the disk: these two only keep out what
 constexpr qint64 MAX_PIXELS = 500 * 1000 * 1000;   // would keep us busy for a long time
 
@@ -30,6 +31,16 @@ bool isPlaatje(const QString &naam);
 // Bytes (PNG, JPEG, SVG, WebP, ...) als beeld, hoogstens MAX_MAAT groot. Te veel bytes, onleesbaar, of een beeld dat
 // zegt dat het gigantisch is: een leeg beeld (en dan krijgt de melding gewoon het pictogram van de app).
 QImage uitBytes(const QByteArray &bytes);
+// The raw pixels that an app sends with a notification (the hint image-data): rows of 3 or 4 bytes a pixel, red first, 'stride' bytes
+// from one row to the next.
+struct Pixels {
+    int width = 0, height = 0, stride = 0;
+    bool alpha = false;
+    int bits = 0, channels = 0;   // 8 bits for each of the 3 or 4 colours
+    QByteArray bytes;
+};
+// As a picture of at most MAX_MAAT. The numbers come from the app: when they do not fit together, or it is larger than MAX_SIDE, empty.
+QImage fromPixels(const Pixels &pixels);
 // Een open bestand (file descriptor) lezen, vanaf het begin, hoogstens MAX_BYTES. Het bestand blijft open (de
 // aanroeper is er eigenaar van). Lukt het niet: lege bytes.
 QByteArray uitBestand(int fd);

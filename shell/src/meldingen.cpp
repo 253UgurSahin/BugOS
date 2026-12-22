@@ -1,9 +1,11 @@
 #include "meldingen.h"
 
 #include "activation.h"
+#include "dbusform.h"
 #include "meldingregels.h"
 #include "notificationsound.h"
 #include "opdracht.h"
+#include "plaatjes.h"
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -20,10 +22,19 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QTimeZone>
+#include <QUrl>
 
 #include <algorithm>
 #include <iterator>
 #include <utility>
+
+static const QDBusArgument &operator>>(const QDBusArgument &arg, Plaatjes::Pixels &p)
+{
+    arg.beginStructure();
+    arg >> p.width >> p.height >> p.stride >> p.alpha >> p.bits >> p.channels >> p.bytes;
+    arg.endStructure();
+    return arg;
+}
 
 namespace {
 constexpr int STANDAARD_MS = 6000;   // zoals Plasma: een melding zonder eigen tijd blijft 6 seconden staan
@@ -68,6 +79,38 @@ int plekIn(const QVariantList &lijst, uint id)
             return i;
     }
     return -1;
+}
+
+// An icon or a picture as an app names it: a name, a path, or the address of a file. In an address a space is %20, but not every app
+// writes it like that.
+QString nameOrPath(const QString &icon)
+{
+    if (!icon.startsWith(QLatin1String("file://")))
+        return icon;
+    const QString path = QUrl(icon).toLocalFile();
+    return QFileInfo(path).isFile() ? path : icon.mid(7);
+}
+
+// What the app wants on the card besides its own icon: who wrote the message, the cover of the song. In the order of the specification:
+// the hint image-data, then image-path, then the icon of the app, and then icon_data. The names with a _ are the older ones; KDE's
+// apps still use image_data. Empty: nothing that can be shown.
+QString pictureOf(const QVariantMap &hints, bool hasIcon)
+{
+    const auto pixels = [&hints](const QString &hint) {
+        Plaatjes::Pixels p;
+        return takeApart(hints.value(hint), "(iiibiiay)", p) ? Plaatjes::bewaar(Plaatjes::fromPixels(p)) : QString();
+    };
+    for (const QString &hint : {QStringLiteral("image-data"), QStringLiteral("image_data")}) {
+        if (const QString picture = pixels(hint); !picture.isEmpty())
+            return picture;
+    }
+    for (const QString &hint : {QStringLiteral("image-path"), QStringLiteral("image_path")}) {
+        const QVariant value = hints.value(hint);
+        const QString picture = value.metaType() == QMetaType::fromType<QString>() ? nameOrPath(value.toString()) : QString();
+        if (!picture.isEmpty() && (!picture.startsWith(QLatin1Char('/')) || QFileInfo(picture).isFile()))
+            return MeldingRegels::bugosIcoon(picture);
+    }
+    return hasIcon ? QString() : pixels(QStringLiteral("icon_data"));
 }
 
 // A notification with a button, or that does something when you click it.
@@ -226,21 +269,20 @@ uint Meldingen::Notify(const QString &app_name, uint replaces_id, const QString 
     const QString dienst = hints.value(QStringLiteral("x-kde-appname")).toString();
     k.dienst = KdeBestand::geldigeId(dienst) ? dienst : QString();
 
-    // Het pictogram: de app_icon, anders image-path, anders het pictogram van de app (zijn .desktop-bestand, of
-    // gewoon zijn naam: Flatpak-apps hebben een pictogram met de naam van de app).
-    QString icoon = app_icon;
-    if (icoon.isEmpty())
-        icoon = hints.value(QStringLiteral("image-path")).toString();
+    // The icon of the app: the app_icon, else the one of its .desktop file, or simply its name (a Flatpak has an icon with the name of
+    // the app).
+    QString icoon = nameOrPath(app_icon);
     const KdeBestand::App app = k.appId.isEmpty() ? KdeBestand::App() : KdeBestand::app(k.appId);
     if (icoon.isEmpty())
         icoon = !app.icoon.isEmpty() ? app.icoon : k.appId;
-    if (icoon.startsWith(QLatin1String("file://")))
-        icoon = icoon.mid(7);
 
     // KDE-diensten krijgen een BugOS-naam en -pictogram; een app zonder naam de naam uit zijn .desktop-bestand.
     const MeldingRegels::Herkomst h = MeldingRegels::herkomst(k.dienst, app_name, icoon, nederlands());
     k.app = !h.naam.isEmpty() ? h.naam : app.naam;
-    k.icoon = h.icoon;
+    k.appIcon = h.icoon;
+    k.icoon = pictureOf(hints, !app_icon.isEmpty());
+    if (k.icoon.isEmpty())
+        k.icoon = h.icoon;
     k.kop = summary.left(MeldingRegels::MAX_KOP);
     k.tekst = MeldingRegels::veiligeOpmaak(body);
 
@@ -305,6 +347,7 @@ uint Meldingen::plaats(const Kaart &k, uint vervang, Bron bron)
         {QStringLiteral("app"), k.app},
         {QStringLiteral("appId"), k.appId},   // for the start token (actie)
         {QStringLiteral("icoon"), k.icoon},
+        {QStringLiteral("appIcon"), k.appIcon},
         {QStringLiteral("kop"), k.kop},
         {QStringLiteral("tekst"), k.tekst},
         {QStringLiteral("knoppen"), k.knoppen},

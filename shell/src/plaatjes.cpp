@@ -61,6 +61,14 @@ bool isPlaatje(const QString &naam)
     return naam.startsWith(QLatin1String("melding:"));
 }
 
+// As much of it as a card shows.
+static QImage small(const QImage &picture)
+{
+    if (picture.width() <= MAX_MAAT && picture.height() <= MAX_MAAT)
+        return picture;
+    return picture.scaled(MAX_MAAT, MAX_MAAT, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+}
+
 QImage uitBytes(const QByteArray &bytes)
 {
     if (bytes.isEmpty() || bytes.size() > MAX_BYTES)
@@ -82,12 +90,27 @@ QImage uitBytes(const QByteArray &bytes)
         if (svg || maat.width() > MAX_MAAT || maat.height() > MAX_MAAT)
             lezer.setScaledSize(maat.scaled(MAX_MAAT, MAX_MAAT, Qt::KeepAspectRatio));
     }
-    QImage beeld = lezer.read();
-    if (beeld.isNull())
+    return small(lezer.read());
+}
+
+QImage fromPixels(const Pixels &p)
+{
+    const qint64 row = qint64(p.width) * p.channels;
+    // After the last row there may be nothing: GdkPixbuf leaves out the room that it has after every other row.
+    if (p.width < 1 || p.height < 1 || p.width > MAX_SIDE || p.height > MAX_SIDE || p.bits != 8 || (p.channels != 3 && p.channels != 4)
+        || p.stride < row || p.bytes.size() < qint64(p.stride) * (p.height - 1) + row)
         return QImage();
-    if (beeld.width() > MAX_MAAT || beeld.height() > MAX_MAAT)
-        beeld = beeld.scaled(MAX_MAAT, MAX_MAAT, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    return beeld;
+    const bool alpha = p.alpha && p.channels == 4;
+    QImage picture(p.width, p.height, alpha ? QImage::Format_ARGB32 : QImage::Format_RGB32);
+    if (picture.isNull())
+        return picture;
+    for (int y = 0; y < p.height; ++y) {
+        const auto *from = reinterpret_cast<const uchar *>(p.bytes.constData()) + qint64(p.stride) * y;
+        auto *to = reinterpret_cast<QRgb *>(picture.scanLine(y));
+        for (int x = 0; x < p.width; ++x, from += p.channels)
+            to[x] = qRgba(from[0], from[1], from[2], alpha ? from[3] : 0xFF);
+    }
+    return small(picture);
 }
 
 QByteArray uitBestand(int fd)

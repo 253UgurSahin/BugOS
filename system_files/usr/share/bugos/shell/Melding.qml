@@ -25,8 +25,8 @@ Rectangle {
 
     readonly property var knoppen: melding.knoppen || []
     readonly property string icoon: melding.icoon || ""   // a name or a path from the app: encoded in the image:// URL
-    // A picture rather than an icon: an image the app sent as bytes (melding:<n>), or a picture file it named in the
-    // image-path hint (the Snipping Tool's screenshot). It fills the tile and keeps its own colours.
+    // A picture rather than an icon: an image the app sent with it (melding:<n>: who wrote the message), or a picture file it named
+    // in the image-path hint (the Snipping Tool's screenshot). It fills the tile and keeps its own colours.
     readonly property bool picture: icoon.startsWith("melding:") || /^\/.+\.(png|jpe?g|webp|bmp)$/i.test(icoon)
     readonly property string kleur: String(o.tekst).slice(-6)
     readonly property string kleur2: String(o.tekst2).slice(-6)
@@ -231,11 +231,13 @@ Rectangle {
         height: Math.round(24 * kaart.schaal)
         spacing: 7
         Image {
+            // The icon of the app. A picture is of that one message.
+            readonly property string icon: kaart.picture ? kaart.melding.appIcon || "" : kaart.icoon
             Layout.leftMargin: 2
-            visible: kaart.icoon !== "" && !kaart.picture
+            visible: icon !== ""
             Layout.preferredWidth: 16; Layout.preferredHeight: 16
             sourceSize.width: 16; sourceSize.height: 16
-            source: visible ? "image://icon/" + encodeURIComponent(kaart.icoon) + "?kleur=" + kaart.kleur2 : ""
+            source: visible ? "image://icon/" + encodeURIComponent(icon) + "?kleur=" + kaart.kleur2 : ""
         }
         Text {
             Layout.fillWidth: true

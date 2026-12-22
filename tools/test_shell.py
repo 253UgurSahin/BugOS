@@ -3346,7 +3346,7 @@ klopt(jsroep("misgegaan", 0, "applying config failed! x").toBool() and jsroep("m
 centrum = venster("meldingenCentrum")
 meldingen.zet_stil(True, "Firefox")
 meldingen.zet_geschiedenis([
-    {"id": 31, "app": "Firefox", "icoon": "melding:1", "kop": "Download klaar", "tekst": "rapport.pdf is gedownload.",
+    {"id": 31, "app": "Firefox", "icoon": "melding:1", "appIcon": "firefox", "kop": "Download klaar", "tekst": "rapport.pdf is gedownload.",
      "knoppen": [{"sleutel": "knop0", "tekst": "Openen"}], "standaard": True, "dringend": False, "tijd": "10:02",
      "bron": "portaal"}], 1)
 QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "meldingen"), Q_ARG("QVariant", None))
@@ -3354,6 +3354,11 @@ wacht(200)
 regel = centrum.findChild(QObject, "stilRegel")
 klopt(regel is not None and regel.property("visible") and "Firefox" in regel.findChildren(QObject)[0].property("text"),
       "meldingencentrum: 'meldingen staan even stil, op vraag van Firefox'")
+# The picture on a card is of the message (who wrote it). Above the notifications of an app is the icon of the app (B612).
+_icons = [i.property("source").toString().partition("?")[0] for i in _tree(centrum.contentItem())
+          if i.isVisible() and isinstance(i.property("source"), QUrl) and "/icon/" in i.property("source").toString()]
+klopt("image://icon/firefox" in _icons and "image://icon/melding%3A1" not in _icons,
+      f"notification centre: the icon of the app above its notifications, also when they came with a picture ({_icons})")
 if FOTO:
     centrum.grabWindow().save(f"{FOTO}/meldingencentrum-stil.png")
 meldingen.zet_stil(False)

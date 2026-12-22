@@ -146,8 +146,9 @@ void PortaalMeldingen::AddNotification(const QString &app_id, const QString &id,
     k.tekst = !opmaak.isEmpty() ? MeldingRegels::veiligeOpmaak(opmaak)
                                 : MeldingRegels::alsOpmaak(n.value(QStringLiteral("body")).toString());
     k.icoon = icoonUit(n.value(QStringLiteral("icon")));
+    k.appIcon = !app.icoon.isEmpty() ? app.icoon : appId;   // Flatpak: het pictogram heet zoals de app
     if (k.icoon.isEmpty())
-        k.icoon = !app.icoon.isEmpty() ? app.icoon : appId;   // Flatpak: het pictogram heet zoals de app
+        k.icoon = k.appIcon;
 
     // urgent: blijft staan tot je hem wegklikt, ook bij 'niet storen'. low en high tonen we gewoon.
     k.dringend = n.value(QStringLiteral("priority")).toString() == QLatin1String("urgent");

@@ -77,6 +77,7 @@ public:
     struct Kaart {
         QString app;              // de naam boven het kaartje (Firefox, Apparaten, BugOS)
         QString icoon;            // naam uit het thema, een pad, of melding:<n> (Plaatjes)
+        QString appIcon;          // the icon of the app, also when 'icoon' is a picture that came with the notification
         QString kop;              // gewone tekst (geen opmaak)
         QString tekst;            // al veilige opmaak (MeldingRegels::veiligeOpmaak of alsOpmaak)
         QVariantList knoppen;     // [{sleutel, tekst}]
