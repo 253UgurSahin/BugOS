@@ -1790,9 +1790,61 @@ klopt(_name.isVisible() and _name.text() == "PDF-lezer" and _name.shown_text() =
       f"B521: without a PDF: the name of the app, then '+' ({in_window(wf.k_menu).getRect()}, {in_window(_name).getRect()}, "
       f"{in_window(wf.plus).getRect()})")
 
+# B609: the bar for filling in, in a narrow window: the explanation gives way first, then the names of the buttons (Dutch has longer ones).
+def bar_faults(bar) -> list[str]:
+    """What is wrong in the bar: words that do not fit, things on top of each other, an icon that does not say what it is."""
+    wrong = []
+    parts = [x for x in (*bar.knoppen.values(), bar.k_ongedaan, bar.hint, bar.k_ander, bar.k_stop) if x.isVisible()]
+    for x in parts:
+        name = x.text() or x.accessibleName()
+        if x is bar.hint:
+            if x.height() < x.heightForWidth(x.width()):
+                wrong.append("the explanation is cut off")
+        elif x.width() < x.sizeHint().width():
+            wrong.append(f"{name!r} is cut off")
+        elif not x.text() and not (x.accessibleName() and x.accessibleName() == x.toolTip()):
+            wrong.append(f"an icon without a name ({name!r}, {x.toolTip()!r})")
+    ends = [0] + [x.geometry().right() + 1 for x in parts]
+    if any(x.x() < end for x, end in zip(parts, ends)) or ends[-1] > bar.width():
+        wrong.append(f"on top of each other ({[x.geometry().getRect() for x in parts]})")
+    return wrong
+
+
+_narrow = []
+for _taal in ("nl", "en"):
+    bugos_base.TAAL = _taal
+    wn = rk.PdfLezer([])
+    _narrow.append(wn)
+    wn.show()
+    wn.open_pad(str(FV))
+    bn = wn.blad()
+    wn.start_bewerken(bn)
+    _bar, _bad, _moved, _looks = wn.bewerkbalk, {}, [], []
+    for _width in range(1200, 519, -40):
+        wn.resize(_width, 700)
+        _places = set()
+        for _tool in (None, "note", "signature"):
+            bn.gereedschap = _tool
+            wn._balk_bij()
+            QApplication.processEvents()
+            if bar_faults(_bar):
+                _bad[f"{_width} px, {_tool}"] = bar_faults(_bar)
+            _places.add((_bar.height(), *(k.geometry().getRect() for k in _bar.knoppen.values())))
+            if _tool is None:
+                _looks.append((_width, bool(_bar.knoppen["text"].text()), _bar.hint.isVisible()))
+        if len(_places) > 1:
+            _moved.append(_width)
+    klopt(not _bad and wn.width() == 520, f"B609: {_taal}: nothing in the bar is cut off or on top of something else ({_bad})")
+    klopt(not _moved, f"B609: {_taal}: choosing a tool does not move the tools or the page under the bar ({_moved})")
+    _steps = [x for i, x in enumerate(_looks) if not i or x[1:] != _looks[i - 1][1:]]
+    klopt([x[1:] for x in _steps[:2]] == [(True, True), (True, False)] and _steps[2:] and not any(x[1] for x in _steps[2:]),
+          f"B609: {_taal}: first the explanation gives way, then the names (pixels, names, explanation: {_steps})")
+    bn.gereedschap = None
+bugos_base.TAAL = "nl"
+
 # Put everything away before Python does it, the tabs first. A window that is deleted with a PDF in it closes that PDF when its
 # tab is half gone already, and the signal for the page number then stops the program (exit code 134, on Fedora).
-for _w in (w, w2, wf):
+for _w in (w, w2, wf, *_narrow):
     for _b in list(_w.bladen()):
         _w.sluit_blad(_b)
     _w.close()

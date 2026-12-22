@@ -1144,19 +1144,48 @@ class Bewerkbalk(QFrame):
         lay.addWidget(self.k_ongedaan)
         lay.addSpacing(8)
         self.hint = label("", "klein")
-        self.hint.setMinimumWidth(bugos_ui.px(120))
-        lay.addWidget(self.hint, 1)
-        self.k_ander = Knop(t("Andere handtekening", "Other signature"), "stil")
+        lay.addWidget(self.hint, 1000)
+        lay.addStretch(1)               # (keeps the last buttons on the right when there is no room for the explanation)
+        self.k_ander = Knop(t("Andere handtekening", "Other signature"), "stil", "lijn:potlood")
         self.k_ander.clicked.connect(lambda: self.lezer.teken_handtekening() and self.lezer.kies_gereedschap("signature",
                                                                                                               aan=True))
         lay.addWidget(self.k_ander)
         self.k_stop = Knop(t("Stoppen", "Stop"), "stil")
         self.k_stop.clicked.connect(lambda: self.lezer.stop_bewerken(self.lezer.blad()))
         lay.addWidget(self.k_stop)   # saving is in the panel on the right (FormKant)
+        for k in (*self.knoppen.values(), self.k_ander):
+            k.setAccessibleName(k.text())
+
+    @staticmethod
+    def _write(k: Knop, name: bool) -> None:
+        """A button with its name, or only its icon: then the name is in the tooltip."""
+        k.setText(k.accessibleName() if name else "")
+        k.setToolTip("" if name else k.accessibleName())
+
+    def _fit(self) -> None:
+        """In a narrow window the explanation gives way first, then the names. 'Other signature' is only there with the signature, but
+        its room is always kept free: choosing a tool does not move the tools."""
+        lay, other = self.layout(), self.k_ander
+        self.hint.hide()
+        for names, other_name in ((True, True), (True, False), (False, True), (False, False)):
+            for k in self.knoppen.values():
+                self._write(k, names)
+            self._write(other, other_name)
+            needs = lay.sizeHint().width()
+            if needs + (0 if other.isVisibleTo(self) else other.sizeHint().width() + lay.spacing()) <= self.width():
+                break
+        room = self.width() - needs - lay.spacing()
+        two_lines = 2 * self.hint.fontMetrics().lineSpacing()
+        self.hint.setVisible(room > 0 and self.hint.heightForWidth(room) <= two_lines)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._fit()
 
     def bij(self, blad: Blad | None) -> None:
         if blad is None:
             return
+        before = self.k_ander.isVisibleTo(self), self.hint.text()
         for key, k in self.knoppen.items():
             k.setChecked(blad.gereedschap == key)
         self.k_ongedaan.setEnabled(bool(blad.stappen))
@@ -1174,6 +1203,8 @@ class Bewerkbalk(QFrame):
         else:
             self.hint.setText(t("Kies wat je wilt toevoegen, en klik dan op de pagina.",
                                 "Choose what you want to add, then click on the page."))
+        if (self.k_ander.isVisibleTo(self), self.hint.text()) != before:
+            self._fit()
 
 
 # ===================================================================================================== één PDF
