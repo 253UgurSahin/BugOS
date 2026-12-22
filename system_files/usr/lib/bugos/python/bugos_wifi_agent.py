@@ -45,6 +45,7 @@ WIFI = 2                                          # NM_DEVICE_TYPE_WIFI
 PRIVACY = 0x1                                     # NM_802_11_AP_FLAGS_PRIVACY
 WITH_SECRET = 0x100 | 0x200 | 0x400 | 0x2000      # NM_802_11_AP_SEC_KEY_MGMT_PSK, _802_1X, _SAE, _EAP_SUITE_B_192
 NOT_FOUND = 53                                    # NM_DEVICE_STATE_REASON_SSID_NOT_FOUND
+IN_WALLET = 0x1                                   # NM_SETTING_SECRET_FLAG_AGENT_OWNED: KDE keeps the password itself
 
 
 def secret_name(group: str, settings: dict) -> str:
@@ -353,12 +354,16 @@ def bewaar(bus, dbus, pad: str, wachtwoord: str) -> bool:
         instellingen = verbinding.GetSettings(dbus_interface=iface)
         stuk = "802-1x" if "802-1x" in instellingen else "802-11-wireless-security"
         geheim = secret_name(stuk, instellingen)
-        try:
-            geheimen = verbinding.GetSecrets(stuk, dbus_interface=iface)
-            if str(geheimen.get(stuk, {}).get(geheim, "")) == wachtwoord:
-                return True
-        except dbus.DBusException:
-            pass
+        flags = {"wep-key0": "wep-key"}.get(geheim, geheim) + "-flags"
+        if int(instellingen[stuk].get(flags, 0)) & IN_WALLET:   # made in the Plasma desktop: from now on it is ours
+            instellingen[stuk][flags] = dbus.UInt32(0)
+        else:
+            try:
+                geheimen = verbinding.GetSecrets(stuk, dbus_interface=iface)
+                if str(geheimen.get(stuk, {}).get(geheim, "")) == wachtwoord:
+                    return True
+            except dbus.DBusException:
+                pass
         instellingen[stuk][geheim] = wachtwoord
         verbinding.Update2(instellingen, dbus.UInt32(0x1), dbus.Dictionary({}, signature="sv"), dbus_interface=iface)
         return True

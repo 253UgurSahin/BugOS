@@ -801,8 +801,9 @@ class WifiPagina(Blad):
             gelukt = bool(uitkomst and uitkomst[0])
             if not gelukt and bekend and n.beveiligd and not wachtwoord:
                 # Een bekend netwerk dat niet meer wil: vaak is het wachtwoord veranderd. Vraag het nieuwe.
+                # ("nodig": there is no password saved here, for example one that KDE keeps in its wallet.)
                 self.melding.hide()
-                nieuw = self.vraag_wachtwoord(n, veranderd=True)
+                nieuw = self.vraag_wachtwoord(n, veranderd=not uitkomst or uitkomst[1] != "nodig")
                 if nieuw:
                     self.verbind_met(n, True, nieuw)
                     return

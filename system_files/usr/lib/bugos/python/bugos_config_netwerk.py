@@ -136,9 +136,9 @@ def netwerken(opnieuw_zoeken: bool = False, zoeken: bool = True) -> list[Netwerk
 
 def verbind(naam: str, wachtwoord: str = "", bekend: bool = False, verborgen: bool = False) -> tuple[bool, str]:
     """Verbind met een wifi-netwerk. Het wachtwoord gaat via de invoer, niet op de opdrachtregel.
-    A typed password goes through BugOS' own helper (bugos_wifi_agent), for a new network and for a saved one whose
-    password was changed; nmcli did not use it then with WPA3. The helper saves a new network for this account alone when
-    it may not do that for everyone. Gives (connected, what went wrong)."""
+    BugOS' own helper (bugos_wifi_agent) does it, for a new network and for a saved one: with nmcli KDE opened a password
+    window of its own (B335), and a changed WPA3 password was not used (B334). The helper saves a new network for this
+    account alone when it may not do that for everyone. Gives (connected, what went wrong: agent_soort)."""
     if _c.VOORBEELD:
         _c._VB["verbonden"] = naam
         return True, ""
@@ -149,11 +149,8 @@ def verbind(naam: str, wachtwoord: str = "", bekend: bool = False, verborgen: bo
         else:
             code, uit = _c.draai("nmcli", "--wait", "40", "device", "wifi", "connect", naam, "hidden", "yes", timeout=45)
         return code == 0, uit
-    if wachtwoord or not wifi_uuids(naam):
-        soort = agent_poging("--ssid", naam, wachtwoord=wachtwoord)
-        return not soort, soort
-    code, uit = _c.draai("nmcli", "--wait", "40", "device", "wifi", "connect", naam, timeout=45)
-    return code == 0, uit
+    soort = agent_poging("--ssid", naam, wachtwoord=wachtwoord)
+    return not soort, soort
 
 
 def bekend_netwerk(naam: str) -> bool:

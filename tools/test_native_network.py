@@ -336,7 +336,7 @@ class FakeNM:
         permissions, ...}. eap: of a school or work, with a user name; psk is the password then."""
         self.networks, self.administrator = networks, administrator
         self.profiles, self.n = {}, 0
-        self.sent, self.kde, self.calls = [], [], []      # passwords that went out, KDE's windows, D-Bus calls
+        self.sent, self.kde, self.calls, self.stuck = [], [], [], False   # passwords sent, KDE's windows, D-Bus calls
         self.agent, self.receivers, self.events, self.timeout = None, {}, [], None
         for one in saved:
             self.add(dict({"connection": {"uuid": "u-" + one["ssid"], "id": one.get("id", one["ssid"]),
@@ -406,8 +406,8 @@ class FakeNM:
                 password = self.ask(profile, False)
                 if not password:
                     return say(4, 9, 7)
-                if self.may(profile["settings"]):   # kept at once, before it is known to be right
-                    security[key] = password
+                if self.may(profile["settings"]) and not security.get(key + "-flags"):
+                    security[key] = password            # kept at once, before it is known to be right
             self.sent.append(password)
             if network.get("sec", "wpa2") == "open" or password == network["psk"]:
                 if network.get("dead"):   # no address (DHCP)
@@ -421,7 +421,7 @@ class FakeNM:
             password = self.ask(profile, True)
             if not password:
                 return say(4, 9, 7)
-            if self.may(profile["settings"]):
+            if self.may(profile["settings"]) and not security.get(key + "-flags"):
                 security[key] = password
         return say(4, 9, 7)
 
@@ -483,13 +483,18 @@ class FakeNM:
             return self.public(profile)
         group, key = self.secret(profile["settings"])
         if method == "GetSecrets":
+            if group.get(key + "-flags"):   # it asks the agents for it: the helper itself, that waits for this answer
+                self.stuck = True
             return {args[0]: {key: group[key]} if key in group else {}}
         if method == "ClearSecrets":
             group.pop(key, None)
         if method == "Update2":   # without a password in it the old one stays
             old, profile["settings"] = group.get(key), {k: dict(v) for k, v in args[0].items()}
+            group = self.secret(profile["settings"])[0]
             if old:
-                self.secret(profile["settings"])[0].setdefault(key, old)
+                group.setdefault(key, old)
+            if group.get(key + "-flags"):   # not NetworkManager's to keep
+                group.pop(key, None)
         if method == "Delete":
             del self.profiles[path]
         return None
@@ -695,6 +700,25 @@ nm.add({"connection": {"uuid": "u-hotspot", "type": "802-11-wireless", "timestam
         "802-11-wireless": {"ssid": b"Cafe", "mode": "ap"}, SECURITY: {"key-mgmt": "wpa-psk", "psk": "x"}})
 klopt(on(nm, bi.verbind, "Cafe", "right-password", True)[1][0] and len(nm.profiles) == 3 and nm.sent == ["right-password"],
       "B334: the right one of three saved networks with the same name is used, and no fourth is made")
+
+# B335: one click on a saved network. nmcli without --ask steps aside when NetworkManager wants a password, and then
+# KDE opens a window of its own; BugOS asked the same 40 seconds later.
+nm = FakeNM({"ssid": "Home", "psk": "new-password"}, saved=[{"ssid": "Home", "psk": "old-password"}])
+_, _ok = on(nm, bi.verbind, "Home", "", True)
+klopt(_ok == (False, "inloggen") and nm.sent == ["old-password"] and not nm.kde and len(nm.profiles) == 1,
+      f"B335: the saved password is refused: BugOS asks for it, and KDE is not asked ({_ok}, KDE: {nm.kde})")
+nm = FakeNM({"ssid": "Home", "psk": "old-password"}, saved=[{"ssid": "Home", "psk": "old-password"}], administrator=False)
+_, _ok = on(nm, bi.verbind, "Home", "", True)
+klopt(_ok == (True, "") and nm.sent == ["old-password"] and len(nm.profiles) == 1 and "ClearSecrets" not in nm.calls,
+      f"B335: a saved network just connects, for a standard account too ({_ok}, {nm.calls})")
+# A password that KDE keeps in its wallet (made in the Plasma desktop): BugOS asks for it once, and keeps it.
+nm = FakeNM({"ssid": "Home", "psk": "right-password"}, saved=[{"ssid": "Home", "psk": "", "security": {"psk-flags": 1}}])
+_first = on(nm, bi.verbind, "Home", "", True)[1]
+_typed = on(nm, bi.verbind, "Home", "right-password", True)[1]
+_again = on(nm, bi.verbind, "Home", "", True)[1]
+klopt(_first == (False, "nodig") and _typed == _again == (True, "") and not nm.kde and not nm.stuck
+      and nm.saved() == {"u-Home": "right-password"},
+      f"B335: a password that is in KDE's wallet is asked once, by BugOS ({_first}, {_typed}, {_again}, KDE: {nm.kde})")
 
 # W5: het certificaatbestand van de ICT-afdeling
 _ca = TMP / "Downloads" / "ca.crt"
