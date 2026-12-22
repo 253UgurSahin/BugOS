@@ -220,7 +220,8 @@ spec = importlib.util.spec_from_loader("bugos_videos_app", lader)
 rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
-from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, Qt, Slot  # noqa: E402
+from PySide6.QtDBus import QDBusError  # noqa: E402
 from PySide6.QtGui import QAction, QFont, QKeyEvent  # noqa: E402
 from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
@@ -463,6 +464,83 @@ klopt(not v.audio.isMuted(), "M: geluid weer aan")
 # Het scherm wakker houden.
 klopt(v.wakker.cookie is None, "zonder sessiebus: het scherm wakker houden doet gewoon niets")
 
+# B539: with a bus. The lock screen service of KWin takes its number (cookie) back as uint32 only; Python's int goes out as
+# int32, and then KWin refused it: the screen stayed on and never locked while Videos was open.
+SCREEN_SAVER = """
+import sys
+from PySide6.QtCore import ClassInfo, QCoreApplication, QObject, Slot
+from PySide6.QtDBus import QDBusConnection
+log = open(sys.argv[1], "a", buffering=1)
+
+@ClassInfo({"D-Bus Interface": "org.freedesktop.ScreenSaver"})
+class ScreenSaver(QObject):
+    if sys.argv[2] == "works":
+        @Slot(str, str, result="uint")
+        def Inhibit(self, app, why):
+            log.write(f"on {app}\\n")
+            return 9990
+
+        @Slot("uint")
+        def UnInhibit(self, cookie):
+            log.write(f"off {cookie}\\n")
+    else:
+        @Slot(str)
+        def Inhibit(self, _app):
+            pass
+
+app = QCoreApplication(sys.argv)
+saver = ScreenSaver()
+bus = QDBusConnection.sessionBus()
+bus.registerObject("/org/freedesktop/ScreenSaver", saver, QDBusConnection.RegisterOption.ExportAllSlots)
+bus.registerService("org.freedesktop.ScreenSaver")
+print("ready", flush=True)
+app.exec()
+"""
+KEEP_ON = f"""
+import importlib.machinery, importlib.util, os, sys
+loader = importlib.machinery.SourceFileLoader("videos_app", {str(ROOT / "system_files/usr/bin/bugos-videos")!r})
+rk = importlib.util.module_from_spec(importlib.util.spec_from_loader("videos_app", loader))
+loader.exec_module(rk)
+from PySide6.QtCore import QCoreApplication
+app = QCoreApplication([])
+awake = rk.Wakker()
+for _ in range(3):
+    awake.aan()
+    awake.aan()
+    print(awake.cookie, end=" ")
+    awake.uit()
+sys.stdout.flush()
+os._exit(0)
+"""
+
+
+def keep_on(saver: str) -> tuple[str, list[str], list[str]]:
+    """Ask three times to keep the screen on: (numbers, what the service got, what went to the journal)."""
+    daemon = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address=1"], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True)
+    env = {**os.environ, "DBUS_SESSION_BUS_ADDRESS": daemon.stdout.readline().strip()}
+    calls = TMP / f"saver-{saver}.log"
+    calls.touch()
+    service = subprocess.Popen([sys.executable, "-c", SCREEN_SAVER, str(calls), saver], env=env, stdout=subprocess.PIPE,
+                               text=True)
+    service.stdout.readline()
+    r = subprocess.run([sys.executable, "-c", KEEP_ON], env=env, capture_output=True, text=True, timeout=60)
+    for p in (service, daemon):
+        p.terminate()
+        p.wait(10)
+    return r.stdout.strip(), calls.read_text().splitlines(), [x for x in r.stderr.splitlines() if x.startswith("bugos-videos:")]
+
+
+if not shutil.which("dbus-daemon"):
+    print("(no dbus-daemon here: B539 skipped)")
+else:
+    got = keep_on("works")
+    klopt(got == ("9990 9990 9990", ["on bugos-videos", "off 9990"] * 3, []),
+          f"B539: the lock screen service gets its number back as uint32, so the screen may go dark again ({got})")
+    got = keep_on("refuses")
+    klopt(got[0] == "None None None" and len(got[2]) == 1,
+          f"B539: a service that gives no number: once to the journal, not at every play ({got})")
+
 
 class NepAntwoord:
     def __init__(self, args):
@@ -472,13 +550,24 @@ class NepAntwoord:
         return self._a
 
 
-class NepBus:
+class NepBus(QObject):
+    """Takes the number back as a uint only, as KWin does (B539)."""
+
     def __init__(self):
+        super().__init__()
         self.calls = []
 
     def call(self, *a):
         self.calls.append(a)
         return NepAntwoord([42] if a[0] == "Inhibit" else [])
+
+    @Slot("uint")
+    def UnInhibit(self, cookie):  # noqa: N802 (D-Bus name)
+        self.calls.append(("UnInhibit", cookie))
+
+    @staticmethod
+    def lastError():  # noqa: N802 (Qt name)
+        return QDBusError()
 
 
 bus = NepBus()

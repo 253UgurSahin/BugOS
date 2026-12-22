@@ -214,6 +214,13 @@ class Wakker:
 
     def __init__(self):
         self.cookie: int | None = None
+        self._told = False
+
+    def _log(self, what: str) -> None:
+        """One line in the journal, once: the film plays on, and every play would say the same again."""
+        if not self._told:
+            self._told = True
+            print(f"bugos-videos: {what}", file=sys.stderr)
 
     def _bus(self):
         try:
@@ -237,14 +244,26 @@ class Wakker:
         args = antwoord.arguments() if antwoord is not None else []
         if args and isinstance(args[0], int):
             self.cookie = args[0]
+        else:
+            self._log(f"the screen cannot be kept on ({iface.lastError().message() or 'no answer'})")
 
     def uit(self) -> None:
+        """Give the number back. As a uint32: call() sends a Python int as int32, which the service refuses, and then the
+        screen stays on and never locks for as long as Videos is open (B539)."""
         if self.cookie is None:
             return
+        cookie, self.cookie = self.cookie, None
         iface = self._bus()
-        if iface is not None:
-            iface.call("UnInhibit", self.cookie)
-        self.cookie = None
+        if iface is None:
+            return
+        from PySide6.QtCore import Q_ARG, QMetaObject
+        try:
+            QMetaObject.invokeMethod(iface, "UnInhibit", Qt.ConnectionType.DirectConnection, Q_ARG("uint", cookie))
+            error = iface.lastError().message() if iface.lastError().isValid() else ""
+        except (RuntimeError, TypeError) as e:
+            error = str(e)
+        if error:
+            self._log(f"the screen may stay on until Videos is closed ({error})")
 
 
 # ===================================================================================================== het overzicht
