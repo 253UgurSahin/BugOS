@@ -536,6 +536,23 @@ klopt(v.osd.text() == "There is no video in there." and said == [(True, "There i
 rk.announce = real_announce
 v.doek.wiel.emit(1)
 klopt(v.volume.waarde == oud_vol, "muiswiel omhoog: harder")
+from PySide6.QtCore import QPointF  # noqa: E402
+from PySide6.QtGui import QWheelEvent  # noqa: E402
+
+
+def wheel(*parts: int) -> int:
+    """The volume after these movements of the wheel, or of two fingers on a touchpad."""
+    at = QPointF(200, 150)
+    for part in parts:
+        QApplication.sendEvent(v.doek, QWheelEvent(at, v.doek.mapToGlobal(at), QPoint(), QPoint(0, part), Qt.MouseButton.NoButton,
+                                                   Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.ScrollUpdate, False))
+    return v.volume.waarde
+
+
+v.volume.zet(50)
+_levels = [wheel(120), wheel(*[12] * 9), wheel(12), wheel(*[-12] * 10), wheel(-240), wheel(60, -60, -50)]
+klopt(_levels == [55, 55, 60, 55, 45, 45], f"the wheel: 5 % for each notch, and the small movements of a touchpad add up to one (B610) ({_levels})")
+v.volume.zet(oud_vol)
 v.doek.wiel.emit(-1)
 toets(v, Qt.Key.Key_M, tekst="m")
 klopt(v.audio.isMuted(), "M: geluid uit")

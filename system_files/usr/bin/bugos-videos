@@ -500,7 +500,7 @@ class Doek(QWidget):
     """Het beeld. Tekent de video zelf (de beelden komen uit een QVideoSink), met de ondertitels erop, en draagt de
     knoppen: die liggen als lagen over het beeld (een QVideoWidget is een eigen venstertje waar niets overheen kan).
 
-    Signalen: geklikt (één klik, na de tijd van een dubbelklik), dubbel, wiel(+1/-1)."""
+    Signals: geklikt (one click, after the time of a double click), dubbel, wiel (notches of the mouse wheel, up is above 0)."""
     geklikt = Signal()
     dubbel = Signal()
     wiel = Signal(int)
@@ -520,6 +520,7 @@ class Doek(QWidget):
         self.tekst = ""                       # de ondertitel nu
         self.tekst_omhoog = 0                 # zoveel hoger als de knoppen er zijn
         self.lagen: list[tuple[QWidget, str]] = []
+        self._wheel = bugos_ui.WheelSteps()
         self._klik = QTimer(self, singleShot=True, interval=QApplication.doubleClickInterval(),
                             timeout=self.geklikt.emit)
 
@@ -658,9 +659,9 @@ class Doek(QWidget):
         super().mouseDoubleClickEvent(e)
 
     def wheelEvent(self, e) -> None:  # noqa: N802
-        d = e.angleDelta().y()
-        if d:
-            self.wiel.emit(1 if d > 0 else -1)
+        steps = self._wheel.add(e.angleDelta().y())
+        if steps:
+            self.wiel.emit(steps)
         e.accept()
 
 
