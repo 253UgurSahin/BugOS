@@ -13,7 +13,7 @@
 #   bugos-panel taakbalk stand             (the taskbar settings as words 'key=value', or 'geen')
 #   bugos-panel taakbalk zet <key> <value> (change one taskbar setting; Settings > Appearance > Taskbar)
 #
-# Jip-en-Janneke: de startknop linksonder (het lieveheersbeestje) is het
+# The Start button on the taskbar (the ladybug) is the
 # BugOS-menu. "uit" zet het gewone KDE-menu terug, precies zoals BugOS het
 # had ingesteld. Alles is terug te draaien in Instellingen → Uiterlijk → Taakbalk.
 #

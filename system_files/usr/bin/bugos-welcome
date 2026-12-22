@@ -824,8 +824,8 @@ def steam_opdracht() -> tuple:
 class Klaar(Pagina):
     def __init__(self):
         super().__init__(t("Klaar! Veel plezier 🎉", "All done! Have fun 🎉"),
-                         t("BugOS staat voor je klaar. Klik linksonder op het lieveheersbeestje om je apps te vinden.",
-                           "BugOS is ready. Click the ladybug at the bottom left to find your apps."))
+                         t("BugOS staat voor je klaar. Klik op het lieveheersbeestje in de taakbalk om je apps te vinden.",
+                           "BugOS is ready. Click the ladybug on the taskbar to find your apps."))
         # Bovenaan: de stick van BugOS Switch zit erin? Dan zeggen we dat hier (wie net is overgestapt, ziet meteen
         # waar hij heen moet). Verborgen tot we hem zien; showEvent en de klok kijken, alleen zolang deze pagina open is.
         self.stick = Banner()

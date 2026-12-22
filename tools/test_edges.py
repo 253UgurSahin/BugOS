@@ -264,6 +264,9 @@ for _p in _vm.BRONNEN.rglob("*"):
             _nu |= _vm.uit_bash(_p)
 _sjabloon = set(json.loads((_vm.DOEL / "template.json").read_text(encoding="utf-8")))
 _mist = sorted(_nu - _sjabloon)
+# The taskbar is centred by default (Settings > Taskbar can move it left), so Start is not 'at the bottom left' (B030).
+_links = [x for x in _sjabloon if "ladybug" in x.lower() and "left" in x.lower()]
+klopt(not _links, f"texts: Start is on the taskbar, which is centred: no text sends you to the bottom left ({_links})")
 klopt(not _mist, "vertalingen: template.json is bij (draai anders: python3 tools/collect-translations.py)"
       + (f"; mist {len(_mist)}: {_mist[:2]}" if _mist else ""))
 
