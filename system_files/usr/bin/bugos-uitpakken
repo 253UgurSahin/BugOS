@@ -1341,7 +1341,7 @@ class Uitpakken(QWidget):
         """First ask the name, the format and maybe a password (PackDialog), then pack."""
         if self.klus is not None:
             return
-        bronnen = [b.absolute() for b in bronnen if b.exists()]
+        bronnen = [b.absolute() for b in bronnen if os.path.lexists(b)]
         if not bronnen:
             self.inpakken(bronnen)   # says the files are gone
             return
@@ -1357,7 +1357,7 @@ class Uitpakken(QWidget):
                  doel: Path | None = None) -> None:
         if self.klus is not None:
             return
-        bronnen = [b.absolute() for b in bronnen if b.exists()]
+        bronnen = [b.absolute() for b in bronnen if os.path.lexists(b)]
         if not bronnen:
             self.melding(t("Die bestanden zijn er niet meer.", "Those files are gone."), "fout", blijf=True)
             if self.modus == "inpakken":

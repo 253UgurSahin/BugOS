@@ -1126,8 +1126,8 @@ def _unreadable(e: OSError) -> str:
 
 
 def _alle_bestanden(bronnen: list[Path], res: Resultaat | None = None) -> list[tuple[Path, str]]:
-    """(pad op de schijf, naam in de zip) voor alles wat erin moet. Links naar mappen niet volgen. What cannot go in is
-    named in res."""
+    """(pad op de schijf, naam in de zip) voor alles wat erin moet. Links naar mappen niet volgen (one of bronnen itself
+    is: that stands for the folder). What does not go in is named in res."""
     uit = []
     res = res or Resultaat(overgeslagen=[])
     dicht: set[str] = set()
@@ -1137,27 +1137,31 @@ def _alle_bestanden(bronnen: list[Path], res: Resultaat | None = None) -> list[t
         dicht.add(naam + "/")
         res.skip(naam, _unreadable(e))
 
+    def one_file(pad: Path, naam: str) -> None:
+        try:
+            if stat.S_ISREG(pad.stat().st_mode):      # (a pipe or a socket has nothing in it)
+                uit.append((pad, naam))
+        except OSError as e:
+            res.skip(naam, t("een snelkoppeling die niet meer werkt", "a shortcut that no longer works")
+                     if e.errno in (errno.ENOENT, errno.ELOOP) and pad.is_symlink() else _unreadable(e))
+
     for b in bronnen:
-        if b.is_dir() and not b.is_symlink():
+        if os.path.isdir(b):
             uit.append((b, b.name + "/"))
             for wortel, mappen, bestanden in os.walk(b, onerror=lambda e, b=b: closed_folder(e, b)):
                 mappen.sort()
                 w = Path(wortel)
                 for m in list(mappen):
+                    naam = str((w / m).relative_to(b.parent))
                     if os.path.islink(w / m):
                         mappen.remove(m)
+                        res.skip(naam, t("een snelkoppeling naar een map", "a shortcut to a folder"))
                         continue
-                    uit.append((w / m, str((w / m).relative_to(b.parent)) + "/"))
+                    uit.append((w / m, naam + "/"))
                 for f in sorted(bestanden):
-                    pf = w / f
-                    naam = str(pf.relative_to(b.parent))
-                    try:
-                        if stat.S_ISREG(pf.stat().st_mode):
-                            uit.append((pf, naam))
-                    except OSError as e:
-                        res.skip(naam, _unreadable(e))
-        elif b.is_file():
-            uit.append((b, b.name))
+                    one_file(w / f, str((w / f).relative_to(b.parent)))
+        else:
+            one_file(b, b.name)
     return [x for x in uit if x[1] not in dicht]      # (not an empty folder in the place of one that could not be read)
 
 

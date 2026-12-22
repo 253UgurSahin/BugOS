@@ -420,6 +420,25 @@ def maak_project() -> Path:
     return p
 
 
+def shortcuts() -> tuple[Path, Path, Path]:
+    """A folder with a shortcut to a folder, one to a file, one that does not work any more and a pipe; and next to it a shortcut to a
+    folder and one that does not work any more (B124)."""
+    d = nieuwe_map()
+    p = d / "project"
+    for naam in ("project/a.txt", "Photos/p.jpg"):
+        (d / naam).parent.mkdir(exist_ok=True)
+        (d / naam).write_text(naam)
+    for link, naar in (("project/photos", d / "Photos"), ("project/b.txt", d / "project/a.txt"), ("project/gone.txt", "nowhere"),
+                       ("My photos", d / "Photos"), ("old.txt", "nowhere")):
+        (d / link).symlink_to(naar)
+    os.mkfifo(p / "pipe")
+    return p, d / "My photos", d / "old.txt"
+
+
+NAAR_MAP = "een snelkoppeling naar een map"
+WERKT_NIET = "een snelkoppeling die niet meer werkt"
+
+
 def nieuwe_map() -> Path:
     return Path(tempfile.mkdtemp(dir=TMP))
 
@@ -730,6 +749,15 @@ def logica(soort: str) -> None:
             except up.Fout as e:
                 klopt(e.soort == "onbekend" and res.overgeslagen == [alleen] and not (project / "alone.zip").exists()
                       and not list(project.glob(".bugos*")), f"only '{alleen}', which you may not read: no zip ({e!r}, {res})")
+    # B124: shortcuts. What is left out is named; one that you chose yourself stands for what it points to.
+    p, link, stuk = shortcuts()
+    for fmt in up.pack_formats():
+        res = up.Resultaat(overgeslagen=[])
+        up.inpakken([p, stuk, link], p.parent / "x", fmt=fmt, res=res)
+        namen = {i.naam for i in up.lijst(p.parent / "x")}
+        klopt(namen == {"project", "project/a.txt", "project/b.txt", "My photos", "My photos/p.jpg"}
+              and res.reasons == {"project/photos": NAAR_MAP, "project/gone.txt": WERKT_NIET, "old.txt": WERKT_NIET}
+              and sorted(res.overgeslagen) == sorted(res.reasons), f"shortcuts in {fmt} ({namen}, {res})")
     d = nieuwe_map()
     shutil.copytree(BOEK, d / "boek")
     (d / "foto.jpg").write_bytes(b"jpg")
@@ -1448,6 +1476,18 @@ with as_ordinary_user(project.parent):
           and w9.banner.tekst.text() == f"Klaar: 'project (2).zip' staat naast je bestanden. {NIET_LEZEN}"
           and gestart == [("bugos-files", str(project.parent / "project (2).zip"))], f"--inpakken: the same ({w9.banner.tekst.text()!r}, {gestart})")
     w9.close()
+
+# B124: the window names the shortcuts that are not in it.
+p, link, stuk = shortcuts()
+for wat, wil in (([p], f"Klaar: 'project.zip' staat naast je bestanden. 2 overgeslagen: 'project/photos' ({NAAR_MAP}), "
+                       f"'project/gone.txt' ({WERKT_NIET})."),
+                 ([link], "Klaar: 'My photos.zip' staat naast je bestanden."),
+                 ([p / "a.txt", stuk], f"Klaar: 'a.zip' staat naast je bestanden. 'old.txt' is overgeslagen: {WERKT_NIET}."),
+                 ([stuk], f"'old.zip' kon niet gemaakt worden. 'old.txt' is overgeslagen: {WERKT_NIET}."),
+                 ([p / "never.txt"], "Die bestanden zijn er niet meer.")):
+    w.inpakken(wat)
+    klopt(wacht(lambda wil=wil: w.klus is None and w.banner.tekst.text() == wil, 3000),
+          f"compress {' and '.join(x.name for x in wat)}: {w.banner.tekst.text()!r}")
 
 # Bestanden erop slepen: inpakken als zip.
 sleep = TMP / "sleep"
