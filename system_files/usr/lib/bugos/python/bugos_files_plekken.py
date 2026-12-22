@@ -12,6 +12,7 @@ import stat as _stat
 import threading
 from pathlib import Path
 
+from bugos_base import visible_name
 from bugos_ui import t
 from bugos_drives import Schijf, mooie_maat
 from PySide6.QtCore import QStorageInfo, Qt
@@ -63,8 +64,8 @@ def toon_naam(naam: str, is_map: bool) -> str:
     p = Path(naam)
     ext = p.suffix.lower()
     if not is_map and ext in VERBERG_EXT and ext not in TOON_ALTIJD_EXT and p.stem:
-        return p.stem
-    return naam
+        return visible_name(p.stem)
+    return visible_name(naam)
 
 
 # ================================================================ plekken ===

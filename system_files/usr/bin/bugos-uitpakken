@@ -32,8 +32,9 @@ import bugos_uitpakken as up  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
 from bugos_ui import (K, Banner, KeuzeKaart, Knop, SchakelRij, label, lijn_icoon, maak_app,  # noqa: E402
                       sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
+from bugos_base import visible_name  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
-from bugos_files_plekken import AFBEELDING, SOORTEN  # noqa: E402
+from bugos_files_plekken import AFBEELDING, SOORTEN, TOON_ALTIJD_EXT  # noqa: E402
 from bugos_files_tegels import teken_papier  # noqa: E402
 from PySide6.QtCore import (QEventLoop, QItemSelectionModel, QMimeData, QRectF, QSize, QStandardPaths, Qt,  # noqa: E402
                             QThread, QTimer, QUrl, Signal)
@@ -222,11 +223,12 @@ class Regel(QStyledItemDelegate):
         m = bugos_ui.px(16)
         x = r.left() + bugos_ui.px(2)
         is_map = bool(idx.siblingAtColumn(1).data(NAAM))
-        bugos_ui.lijn_icoon("map" if is_map else "document", "tekst3", 16, gekozen=None).paint(
+        naam = idx.data(Qt.ItemDataRole.DisplayRole) or ""
+        box = PurePosixPath(naam).suffix.lower() in TOON_ALTIJD_EXT     # a program or a package does not look like a document
+        bugos_ui.lijn_icoon("map" if is_map else "doos" if box else "document", "tekst3", 16, gekozen=None).paint(
             p, x, r.center().y() - m // 2, m, m)
         x += m + bugos_ui.px(12)
         breed = max(10, r.right() - x - bugos_ui.px(8))
-        naam = idx.data(Qt.ItemDataRole.DisplayRole) or ""
         f = QFont(o.font)
         f.setPixelSize(bugos_ui.px(13))
         p.save()
@@ -765,7 +767,7 @@ class Uitpakken(QWidget):
             self.bezig_getal.setText(t(f"{up.grootte_tekst(gedaan)} van {up.grootte_tekst(self.totaal)} · {procent} %",
                                        f"{up.grootte_tekst(gedaan)} of {up.grootte_tekst(self.totaal)} · {procent}%"))
         metrics = self.bezig_naam.fontMetrics()
-        self.bezig_naam.setText(metrics.elidedText(naam, Qt.TextElideMode.ElideMiddle,
+        self.bezig_naam.setText(metrics.elidedText(visible_name(naam), Qt.TextElideMode.ElideMiddle,
                                                    max(100, self.bezig_naam.width())))
 
     def _start_klus(self, doe, klaar, mislukt) -> None:
@@ -890,7 +892,7 @@ class Uitpakken(QWidget):
             if sleutel in knopen:
                 continue
             ouder = knopen.get(str(p.parent)) if len(p.parts) > 1 else None
-            knoop = QTreeWidgetItem([p.name, "" if it.map else up.grootte_tekst(it.grootte) if it.grootte or
+            knoop = QTreeWidgetItem([visible_name(p.name), "" if it.map else up.grootte_tekst(it.grootte) if it.grootte or
                                      not self.archief or not up._is_los(self.archief) else "",
                                      datum.tekst(it.tijd)])
             knoop.setData(0, NAAM, sleutel)
@@ -992,7 +994,7 @@ class Uitpakken(QWidget):
         if botst:
             n = len(botst)
             tekst = (t("'{name}' staat al in die map. Vervangen?", "'{name}' is already in that folder. Replace it?").format(
-                         name=PurePosixPath(botst[0]).name) if n == 1 else
+                         name=visible_name(PurePosixPath(botst[0]).name)) if n == 1 else
                      t("Er staan al {n} bestanden met dezelfde naam in die map. Vervangen?",
                        "{n} files with the same names are already in that folder. Replace them?").format(n=n))
             vervang = vraag_ja(self, t("Vervangen?", "Replace?"), tekst,
@@ -1190,8 +1192,8 @@ class Uitpakken(QWidget):
             for pad in (paden[0], paden[0].parent):
                 os.chmod(pad, stat.S_IMODE(pad.stat().st_mode) & ~0o222)
             self.melding(t("'{name}' is open als tijdelijke kopie. Pak het bestand uit om het te veranderen.",
-                           "'{name}' is open as a temporary copy. Extract it to change it.").format(name=paden[0].name),
-                         blijf=True)
+                           "'{name}' is open as a temporary copy. Extract it to change it.").format(
+                               name=visible_name(paden[0].name)), blijf=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(paden[0])))
 
     def _geactiveerd(self, knoop: QTreeWidgetItem, _kolom: int = 0) -> None:

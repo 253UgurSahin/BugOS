@@ -224,6 +224,16 @@ def platte_tip(tekst: str) -> str:
     return "<qt>" + html.escape(tekst).replace("\n", "<br>") + "</qt>"
 
 
+RICHTING = set("\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")   # LRM, RLM, ALM, LRE…PDF, LRI…PDI
+_MARKS = dict.fromkeys(map(ord, RICHTING), "\ufffd")
+
+
+def visible_name(name: str) -> str:
+    """A file name for the screen, with a mark for each invisible character that changes the reading direction. With one of
+    those 'Invoice_<U+202E>fdp.exe' looks like 'Invoice_exe.pdf' (B128). Bureaublad.qml has the same list."""
+    return name.translate(_MARKS)
+
+
 def zoeksleutel(tekst: str) -> str:
     """Tekst om in te zoeken: kleine letters zonder accenten, zodat 'izleyici' 'İzleyici' vindt (Turks), 'istanbul'
     'İstanbul tatil.jpg' en 'cafe' 'café' (ook als de é uit twee tekens bestaat, zoals op een Mac) (U268).

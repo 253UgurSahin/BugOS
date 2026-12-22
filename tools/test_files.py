@@ -775,6 +775,12 @@ klopt(b.toon_naam("notitie.txt", False) == "notitie" and b.toon_naam("pagina.htm
       and b.toon_naam("foto.jpg.exe", False) == "foto.jpg.exe" and b.toon_naam("app.AppImage", False) == "app.AppImage"
       and b.toon_naam("map.zip", False) == "map.zip",
       "D-15: extensies: verborgen bij documenten, webpagina's en media; altijd zichtbaar bij programma's en pakketten")
+# B128: 'Invoice_<U+202E>fdp.exe' looked like 'Invoice_exe.pdf'. Each character that changes the reading direction is a mark now.
+_turned = "\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+klopt(b.toon_naam("Invoice_\u202efdp.exe", False) == "Invoice_\ufffdfdp.exe"
+      and b.toon_naam("Invoice_\u202efdp.txt", False) == "Invoice_\ufffdfdp" and b.toon_naam("map\u202efdp", True) == "map\ufffdfdp"
+      and b.toon_naam(_turned + ".exe", False) == "\ufffd" * len(_turned) + ".exe",
+      f"B128: a character that turns a name around is shown as a mark ({ascii(b.toon_naam('Invoice_' + chr(0x202e) + 'fdp.exe', False))})")
 import bugos_files_plekken as _pl15  # noqa: E402
 
 klopt(not (_pl15.VERBERG_EXT & _pl15.TOON_ALTIJD_EXT),
@@ -1093,6 +1099,18 @@ for _p in ("index.html", "index.html.txt", "notes.txt"):
 klopt(_html527, "U527: hernoemen naar 'index.html' houdt .html (geen 'index.html.txt')")
 klopt(sorted(p.name for p in _d507.iterdir()) == ["Taart v1.2.odt"],
       f"U515: 'Taart v1.2' wordt 'Taart v1.2.odt', en '..' maakt niets verborgens ({sorted(p.name for p in _d507.iterdir())})")
+# B128: a name that is shown with a mark hides no extension, so none is added.
+(_d507 / "Invoice_\u202efdp.exe").write_text("x")
+venster.ververs()
+for _ in range(30):
+    app.processEvents()
+venster.selecteer(_d507 / "Invoice_\u202efdp.exe")
+for _ in range(10):
+    app.processEvents()
+venster.vraag_tekst = lambda *a, **kw: "Invoice"
+venster.hernoem()
+klopt((_d507 / "Invoice").exists(), f"B128: renamed as typed ({ascii(sorted(p.name for p in _d507.iterdir()))})")
+(_d507 / "Invoice").unlink(missing_ok=True)
 (_d507 / "Taart v1.2.odt").rename(_d507 / "Taart.odt")
 venster.vraag_tekst = lambda *a, **kw: "."
 venster.nieuwe_map()

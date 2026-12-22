@@ -18,7 +18,7 @@ from bugos_ui import vraag_ja as _vraag_ja, vraag_tekst as _vraag_tekst
 from bugos_shell import VraagDialoog
 from bugos_desktop import app_mappen, lees_bureaublad, vertaald
 from bugos_drives import mooie_maat
-from bugos_files_plekken import INFO_ROL, PAD_ROL, VERBERG_EXT, is_vast, plekken, thuis, toon_naam
+from bugos_files_plekken import INFO_ROL, PAD_ROL, VERBERG_EXT, is_vast, plekken, thuis, toon_naam, visible_name
 from bugos_uitpakken import is_archief
 from bugos_files_pin import display_name, is_pinned, on_taskbar, pin_id, pin_to_start, taskbar_app_id, taskbar_command
 from bugos_files_acties import (  # noqa: I001
@@ -687,7 +687,7 @@ class Bewerken:
         if len(paden) != 1 or not self.in_folder:
             return
         oud = paden[0]
-        verborgen_ext = not oud.is_dir() and toon_naam(oud.name, False) != oud.name
+        verborgen_ext = not oud.is_dir() and toon_naam(oud.name, False) != visible_name(oud.name)
         nieuw = self.vraag_tekst(t("Naam wijzigen", "Rename"), t("Nieuwe naam:", "New name:"), oud.name,
                                  ok=t("Naam wijzigen", "Rename"), kies_tot=len(oud.stem) if oud.suffix and not oud.is_dir() else None)
         if not nieuw or nieuw == oud.name:

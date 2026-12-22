@@ -35,7 +35,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from bugos_base import t
+from bugos_base import t, visible_name
 
 # Wat als archief telt (op de naam). Dubbele eerst: 'x.tar.gz' is een tar, geen los gz-bestand.
 DUBBEL = (".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz4", ".tar.lzma", ".tar.z")
@@ -69,7 +69,7 @@ class Fout(Exception):
             "stop": t("Gestopt.", "Stopped."),
             "schrijven": t("In die map kan niets gezet worden. Kies een andere map.",
                            "Nothing can be put in that folder. Choose another folder."),
-            "lezen": t("'{name}' is niet te lezen.", "'{name}' could not be read.").format(name=self.detail),
+            "lezen": t("'{name}' is niet te lezen.", "'{name}' could not be read.").format(name=visible_name(self.detail)),
             "groot": t("{name} is groter dan 4 GB, en dat past niet op deze schijf.",
                        "{name} is larger than 4 GB, which this drive cannot store.").format(name=naam),
         }.get(self.soort, t("Dat lukte niet.", "That did not work."))
@@ -110,6 +110,7 @@ def skipped_text(res: Resultaat) -> str:
         return ""
     unsafe = t("niet veilig of geen gewoon bestand", "not safe or not a normal file")
     why = [res.reasons.get(n, unsafe) for n in names]
+    names = [visible_name(n) for n in names]
     if len(names) == 1:
         return t("'{name}' is overgeslagen: {why}.", "'{name}' was skipped: {why}.").format(name=names[0], why=why[0])
     if len(set(why)) == 1:

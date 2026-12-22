@@ -512,9 +512,11 @@ LaagVenster {
                 height: 100
                 opacity: pictogrammen.sleept !== "" && pictogram.gekozen ? 0.4 : 1
                 readonly property bool gekozen: pictogrammen.selectie.indexOf(fileName) >= 0
-                // A launcher (.desktop) shows its own name, like KDE's desktop does; without one, the file name.
-                readonly property string naam: fileName.endsWith(".desktop")
-                                               ? (instellingen.desktopNaam(filePath) || fileName.slice(0, -8)) : fileName
+                // A launcher (.desktop) shows its own name, like KDE's desktop does; without one, the file name. A character
+                // that turns the rest of a name around is shown as a mark (visible_name in bugos_base.py).
+                readonly property string naam: (fileName.endsWith(".desktop")
+                                                ? (instellingen.desktopNaam(filePath) || fileName.slice(0, -8)) : fileName)
+                                               .replace(/[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, "\ufffd")
                 Accessible.role: Accessible.ListItem
                 Accessible.name: naam
 

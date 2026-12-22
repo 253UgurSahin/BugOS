@@ -1489,6 +1489,20 @@ klopt(_lanceer is not None and _lanceer.property("naam") == "Install BugOS",
 _eind = _t.monotonic() + 3
 while pictogrammen.property("count") > 3 and _t.monotonic() < _eind:
     wacht(50)
+# B128: a character that turns the rest of a name around ('Invoice_<U+202E>fdp.exe' looked like 'Invoice_exe.pdf') is shown as a mark,
+# like in Files.
+_turned = BUREAUBLAD / "Invoice_\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069fdp.exe"
+_turned.write_text("MZ")
+_eind = _t.monotonic() + 3
+while pictogrammen.property("count") < 4 and _t.monotonic() < _eind:
+    wacht(50)
+_named = next((i.property("naam") for i in pictogrammen.childItems() if i.objectName() == "pictogram:" + _turned.name), None)
+klopt(_named == "Invoice_" + "\ufffd" * 12 + "fdp.exe",
+      f"desktop: a character that turns a name around is shown as a mark ({ascii(_named)})")
+_turned.unlink()
+_eind = _t.monotonic() + 3
+while pictogrammen.property("count") > 3 and _t.monotonic() < _eind:
+    wacht(50)
 
 roep(root, "bureaubladWissel")
 klopt(schil.bureaublad_getoond == [True], "Show desktop (Win+D, right-click on the taskbar)")

@@ -957,7 +957,7 @@ rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 rk.up = up
 
-from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QTimer, QUrl  # noqa: E402
+from PySide6.QtCore import QMimeData, QPoint, QPointF, QRect, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtGui import QDropEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
@@ -1163,6 +1163,49 @@ knoop = zoek_knoop(w, "hoofdstuk")
 open_was = knoop.isExpanded()
 w._geactiveerd(knoop)
 klopt(knoop.isExpanded() != open_was and len(geopend) == 1, "dubbelklik op een map: open- of dichtklappen")
+
+# B128: U+202E turns the rest of a name around, so 'Invoice_<U+202E>fdp.exe' looked like 'Invoice_exe.pdf', with the icon of a
+# document. The window and its messages show a mark in its place; the file itself keeps its name.
+TURNED, SHOWN = "Invoice_\u202efdp.exe", "Invoice_\ufffdfdp.exe"
+maak_zip(W / "invoice.zip", {n: b"MZ" for n in ("a.txt", "b.txt", "c.txt", TURNED, "note\u202e.txt")})
+w.open_pad(str(W / "invoice.zip"))
+wacht(lambda: w.stapel.currentWidget() is w.lijst_rand)
+klopt(namen_in_lijst(w) == ["a.txt", "b.txt", "c.txt", SHOWN, "note\ufffd.txt"],
+      f"B128: a character that turns a name around is shown as a mark ({ascii(namen_in_lijst(w))})")
+
+
+def row_icon(name: str):
+    """What the window paints in front of a name."""
+    r = w.lijst.visualItemRect(zoek_knoop(w, name))
+    return w.lijst.viewport().grab(QRect(r.left(), r.top(), 24, r.height())).toImage()
+
+
+klopt(row_icon("b.txt") == row_icon("c.txt") != row_icon(namen_in_lijst(w)[3]),
+      "B128: a program does not have the icon of a document")
+geopend.clear()
+w._geactiveerd(w.lijst.topLevelItem(4))
+klopt([Path(p).name for p in geopend] == ["note\u202e.txt"]
+      and w.banner.tekst.text() == "'note\ufffd.txt' is open als tijdelijke kopie. Pak het bestand uit om het te veranderen.",
+      f"B128: it opens under its own name, and the message is readable ({ascii(w.banner.tekst.text())})")
+w._toon_bezig("x", 2000)
+w._voortgang(500, TURNED)
+klopt(w.bezig_naam.text() == SHOWN, f"B128: also while it is busy ({ascii(w.bezig_naam.text())})")
+w.stapel.setCurrentWidget(w.lijst_rand)
+w.lijst.clearSelection()
+w.lijst.topLevelItem(3).setSelected(True)
+(TMP / "turned").mkdir()
+(TMP / "turned" / TURNED).write_bytes(b"mine")
+gekozen_map.append(str(TMP / "turned"))
+ja_nee.append(False)
+w.k_kies.click()
+w.wacht_op_klus()
+klopt(ja_nee_tekst[-1] == f"'{SHOWN}' staat al in die map. Vervangen?" and (TMP / "turned" / TURNED).read_bytes() == b"mine",
+      f"B128: and in the question about replacing ({ascii(ja_nee_tekst[-1])})")
+klopt(up.skipped_text(up.Resultaat(overgeslagen=[TURNED])) == f"'{SHOWN}' is overgeslagen: niet veilig of geen gewoon bestand."
+      and up.Fout("lezen", TURNED).uitleg() == f"'{SHOWN}' is niet te lezen.",
+      "B128: and in the messages about what was left out or could not be read")
+w.open_pad(str(W / "boek.zip"))
+wacht(lambda: w.stapel.currentWidget() is w.lijst_rand)
 
 # Slepen naar buiten: de gekozen bestanden komen in een tijdelijke map.
 w.lijst.clearSelection()

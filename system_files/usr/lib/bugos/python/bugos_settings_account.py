@@ -10,6 +10,7 @@ from datetime import datetime
 import bugos_config as bi
 import bugos_family as fam
 import bugos_settings_dependencies as deps
+from bugos_base import RICHTING
 from bugos_ui import TAAL, Banner, K, Knop, Rij, label, leeg_groep, ronde_pixmap, t, vraag_ja, vraag_tekst
 from bugos_settings_onderdelen import (
     Blad, Doorloop, Keuzes, KiesDialoog, WachtwoordDialoog, dichtstbij, meer_knop, op_achtergrond, schuifje,
@@ -60,9 +61,6 @@ def _engels_nu(d: datetime) -> str:
 def _met_heel_jaar(formaat: str) -> str:
     """'M/d/yy' -> 'M/d/yyyy': in een datumveld liever het hele jaartal (26 kan ook 1926 zijn)."""
     return formaat if "yyyy" in formaat else formaat.replace("yy", "yyyy")
-
-
-RICHTING = set("\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")   # LRM, RLM, ALM, LRE…PDF, LRI…PDI
 
 
 def regio_naam(code: str) -> str:
