@@ -170,8 +170,8 @@
    "<h3>Gewone woorden</h3>"
   ],
   [
-   "No computer talk. It just says what happens: \"Make a backup\", \"Choose a USB stick\".",
-   "Geen computertaal. Er staat gewoon wat er gebeurt: \"Maak een back-up\", \"Kies een USB-stick\"."
+   "No computer talk. It just says what happens: \"Make backup\", \"Plug in a USB drive…\".",
+   "Geen computertaal. Er staat gewoon wat er gebeurt: \"Maak back-up\", \"Steek een USB-schijf in…\"."
   ],
   [
    "<h3>Nothing can break</h3>",
@@ -274,8 +274,8 @@
    "<h3>Tijd om te gamen.</h3>"
   ],
   [
-   "Game mode on in the quick menu, plug in the controller, play. Steam is set up for you, and the Nvidia version of BugOS has the right driver built in.",
-   "Game-modus aan in het snelmenu, controller erin, spelen. Steam staat al voor je klaar, en de Nvidia-versie van BugOS heeft de juiste driver ingebouwd."
+   "Game mode on in the quick menu, plug in the controller, play. Say in Welcome that you play games and Steam is set up for you, and the Nvidia version of BugOS has the right driver built in.",
+   "Game-modus aan in het snelmenu, controller erin, spelen. Zeg in Welkom dat je games speelt en Steam wordt voor je klaargezet, en de Nvidia-versie van BugOS heeft de juiste driver ingebouwd."
   ],
   [
    ">For gamers<",
@@ -630,16 +630,16 @@
    "<summary>Wat als een update misgaat?</summary>"
   ],
   [
-   "Then you pick yesterday's version when you start up. Everything is back the way it was. You can also do it from Settings, with the \"Back to previous version\" button.",
-   "Dan kies je bij het opstarten de versie van gisteren. Alles is weer zoals het was. Het kan ook vanuit Instellingen, met de knop \"Terug naar de vorige versie\"."
+   "Then you pick yesterday's version when you start up. Everything is back the way it was. You can also do it in Settings → Updates, with the \"Go back\" button.",
+   "Dan kies je bij het opstarten de versie van gisteren. Alles is weer zoals het was. Het kan ook in Instellingen → Updates, met de knop \"Teruggaan\"."
   ],
   [
    "<summary>Is it good for gaming?</summary>",
    "<summary>Is het goed om op te gamen?</summary>"
   ],
   [
-   "For sure. Steam with Proton is built in, controllers work in Steam games and game mode gets the most out of your computer. Games with strict anti-cheat (some online shooters) sometimes don't work; check protondb.com to be sure.",
-   "Zeker. Steam met Proton zit erin, controllers werken in Steam-games en de game-modus haalt het meeste uit je computer. Games met strenge anti-cheat (sommige online shooters) werken soms niet; kijk voor de zekerheid op protondb.com."
+   "For sure. Steam is one click away in the BugOS Store and brings Proton for Windows games, controllers work in Steam games and game mode gets the most out of your computer. Games with strict anti-cheat (some online shooters) sometimes don't work; check protondb.com to be sure.",
+   "Zeker. Steam haal je met één klik uit de BugOS Winkel en neemt Proton voor Windows-games mee, controllers werken in Steam-games en de game-modus haalt het meeste uit je computer. Games met strenge anti-cheat (sommige online shooters) werken soms niet; kijk voor de zekerheid op protondb.com."
   ],
   [
    "<summary>Will my printer work?</summary>",

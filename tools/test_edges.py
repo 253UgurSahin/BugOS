@@ -24,6 +24,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from html import unescape as _html_teken
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -340,6 +341,19 @@ for _p in sorted(_vm.BRONNEN.rglob("*.qml")):
             _een.append(f"{_p.name}:{_qml[:_m.start()].count(chr(10)) + 1} {_m.group(0)[-50:]!r}")
 klopt(not _een, f"texts: every text with a count has words for one ('1 file', not '1 files') "
                 f"({len(_een)} without: {'; '.join(_een)})")
+
+# B060: a button or program the website names in quotes really has that name in BugOS, the installer or BugOS Switch.
+_site = (ROOT / "tools" / "website" / "page.html").read_text(encoding="utf-8")
+_zichtbaar = _html_teken(re.sub(r"<[^>]+>", " ", re.sub(r"<(script|style)\b[\s\S]*?</\1>", " ", _site)))
+_elders = (ROOT / "windows-switch" / "BugOS-Switch.ps1").read_text(encoding="utf-8-sig") + "".join(
+    p.read_text(encoding="utf-8", errors="ignore") for p in sorted((ROOT / "iso_live" / "src").iterdir()) if p.is_file())
+_namen = re.findall(r'"([^"\n]{3,60})"', _zichtbaar)
+_onbekend = [n for n in _namen if n not in _sjabloon and n not in _elders]
+klopt(len(_namen) >= 5 and not _onbekend,
+      f"website: the buttons it names exist ({len(_namen)} names" + (f"; not in BugOS: {_onbekend})" if _onbekend else ")"))
+_pakketten = (ROOT / "build_files" / "packages.txt").read_text(encoding="utf-8").split()
+klopt("steam" in _pakketten or not re.search(r"Steam[^.]{0,30}built in", _zichtbaar),
+      "website: it does not say that Steam is built in (it comes from the Store)")
 
 # X002: every action, GitHub's own (actions/*) included, is pinned to a full commit (a tag like @v4 can move)
 los = []
