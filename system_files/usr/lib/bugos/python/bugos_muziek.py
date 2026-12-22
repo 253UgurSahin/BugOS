@@ -279,7 +279,7 @@ def _aac_duur(f, begin: int, grootte: int) -> float:
     long recording only the first part is counted. 0: it is something else."""
     f.seek(begin)
     data = f.read(MAX_KOP)
-    i = good = 0
+    i = good = end = 0      # end: of the last frame
     duur = 0.0
     while i + 7 <= len(data):
         rate = data[i + 2] >> 2 & 15
@@ -287,10 +287,10 @@ def _aac_duur(f, begin: int, grootte: int) -> float:
         if data[i] == 0xFF and data[i + 1] & 0xF6 == 0xF0 and rate < len(_ADTS_RATE) and size > 7:
             duur += 1024 * ((data[i + 6] & 3) + 1) / _ADTS_RATE[rate]
             good += size
-            i += size
-        else:       # a recording can begin in the middle of a frame
+            i = end = i + size
+        else:       # a recording can begin in the middle of a frame; one is at most 8 KB, so after 64 KB there are no more
             i = data.find(b"\xff", i + 1)
-            if i < 0:
+            if i < 0 or i - end > 64 * 1024:
                 break
     return duur * (grootte - begin) / len(data) if 2 * good > len(data) else 0.0
 

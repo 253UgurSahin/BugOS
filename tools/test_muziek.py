@@ -94,6 +94,19 @@ for name, data in _long.items():
 mz.MAX_KOP = _most
 klopt(_took == {"whole": 60, "tag": 60, "cut": 60, "long": 300, "mp3": 0, "empty": 0},
       f"B578: the length of .aac files, also with a tag, cut out of a stream, and of a long recording ({_took})")
+# A file without a frame was walked through byte by byte, and the window stood still for as long as that took. There is a
+# limit to what is skipped; a recording that begins in the middle of a frame, or misses a piece, is still counted.
+_odd = {"nothing": b"\xff" * mz.MAX_KOP, "piece": _sound[391 * 7 + 50:len(_sound) // 2] + b"\xff" * 9000 + _sound[len(_sound) // 2:],
+        "end": _sound + b"\xff" * len(_sound)}
+_took, _cpu = {}, 0.0
+for name, data in _odd.items():
+    (D / f"{name}.aac").write_bytes(data)
+    _start = time.thread_time()
+    _took[name] = round(mz.lees(D / f"{name}.aac")[0].duur)
+    _cpu = max(_cpu, time.thread_time() - _start)
+    (D / f"{name}.aac").unlink()
+klopt(_took == {"nothing": 0, "piece": 60, "end": 0} and _cpu < 0.8,
+      f"B578: a large .aac file without a song in it does not keep Music busy ({_took}, {_cpu:.2f} s)")
 n, _p = mz.lees(D / "07 - Zonder gegevens.mp3")
 klopt(n.titel == "" and n.toon_titel == "Zonder gegevens" and n.toon_artiest == "Onbekende artiest",
       "zonder gegevens: de naam van het bestand (zonder '07 - ')")
