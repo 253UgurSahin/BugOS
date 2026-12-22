@@ -231,8 +231,12 @@ class Beeld(QPdfView):
         onder = v.top() + rect.bottom() * s
         y = self.verticalScrollBar().value()
         h = self.viewport().height()
-        if boven < y + 8 or onder > y + h - 8:
+        if boven < y + 8 or onder > y + h - self.documentMargins().bottom():   # (the controls float at the bottom)
             self.verticalScrollBar().setValue(round(boven - h / 3))
+        links, rechts = v.left() + rect.left() * s, v.left() + rect.right() * s
+        x, w = self.horizontalScrollBar().value(), self.viewport().width()
+        if links < x + 8 or rechts > x + w - 8:
+            self.horizontalScrollBar().setValue(round(min(links - 8, (links + rechts - w) / 2)))
 
     def plek_nu(self) -> tuple[int, float] | None:
         y = self.verticalScrollBar().value()
@@ -2597,6 +2601,8 @@ class PdfLezer(QWidget):
         link = b.zoek_model.resultAtIndex(i)
         if link.page() != b.pagina():
             b.beeld.pageNavigator().jump(link.page(), link.location(), 0)
+        for r in link.rectangles()[:1]:
+            b.beeld.toon_vak(link.page(), r)
         self.zoekbalk.teller.setText(t(f"{i + 1} van {aantal}", f"{i + 1} of {aantal}"))
 
     def zoek(self, achteruit: bool = False) -> None:

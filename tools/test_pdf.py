@@ -1595,6 +1595,43 @@ klopt(len(bs._duim_basis) <= 60 and len(bs._duimen) == len(bs._duim_basis) and B
       and len({bs.paginas.item(i).icon().cacheKey() for i in range(BOOK)}) <= 65,
       f"B496: after going through the whole list, only the pictures nearby are kept ({len(bs._duim_basis)} of {BOOK})")
 
+# B497: the next result can be lower on the same page, or off to the side when you zoomed in.
+maak_pdf(D / "zoeken.pdf", [[f"Regel {i}" + (" naald" if i in (1, 34) else "") for i in range(38)], ["x"]])
+wf.open_pad(str(D / "zoeken.pdf"))
+bs = wf.blad()
+wf.resize(1100, 640)
+wf.zet_zoom("breedte")
+QTest.qWait(150)
+
+
+def result_in_view() -> bool:
+    hit = bs.zoek_model.resultAtIndex(bs.beeld.currentSearchResultIndex())
+    r = hit.rectangles()[0]
+    room = bs.beeld.viewport().rect().adjusted(0, 0, 0, -48)       # (the page and zoom controls float at the bottom)
+    return (room.contains(punt_op(bs, hit.page(), r.left(), r.top()).toPoint())
+            and room.contains(punt_op(bs, hit.page(), r.right(), r.bottom()).toPoint()))
+
+
+wf.zoek_open()
+wf.zoekbalk.veld.setText("naald")
+wacht(lambda: bs.zoek_model.rowCount(QModelIndex()) == 2 and bs.beeld.currentSearchResultIndex() == 0)
+_seen = [result_in_view()]
+for _step in range(3):
+    wf.zoek()
+    QTest.qWait(30)
+    _seen.append(result_in_view())
+klopt(_seen == [True] * 4, f"B497: every result comes into view, also lower on the same page ({_seen})")
+wf.zet_zoom(5.0)
+QTest.qWait(100)
+bs.beeld.horizontalScrollBar().setValue(bs.beeld.horizontalScrollBar().maximum())
+wf.zoek()
+QTest.qWait(30)
+_seen = [result_in_view()]
+wf.zoek()
+QTest.qWait(30)
+klopt([*_seen, result_in_view()] == [True, True], "B497: and also when you zoomed in and it is off to the side")
+wf.zoek_dicht()
+
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 for _b in list(wf.bladen()):
