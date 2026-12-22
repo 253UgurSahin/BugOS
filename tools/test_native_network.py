@@ -399,6 +399,8 @@ class FakeNM:
     def connect(self, profile, say) -> None:
         """One activation, start to end; say(state, reason, device reason) as the signals say it."""
         network = self.network(profile["settings"]["802-11-wireless"]["ssid"])
+        if network is None:   # searched for by name, and not found (SSID_NOT_FOUND)
+            return say(4, 3, 53)
         security, key = self.secret(profile["settings"]) if network.get("sec", "wpa2") != "open" else ({}, "psk")
         password = security.get(key, "")
         for attempt in range(4):
@@ -455,7 +457,15 @@ class FakeNM:
         if method in ("AddAndActivateConnection", "ActivateConnection"):
             if method == "ActivateConnection":
                 profile = self.profiles[args[0]]
+                wifi = profile["settings"]["802-11-wireless"]
+                if (self.network(wifi["ssid"]) or {"hidden": True}).get("hidden") and not wifi.get("hidden"):
+                    raise self.error(NMI + ".UnknownDevice", "No suitable device found for this connection (device wlp2s0 "
+                                                             "not available because no compatible access point found).")
             else:
+                if args[2] == "/":   # no access point to look at: then the profile must say everything
+                    if "key-mgmt" not in args[0].get(SECURITY, {"key-mgmt": ""}):
+                        raise self.error(NMI + ".Settings.Connection.MissingProperty", SECURITY + ".key-mgmt: property is missing")
+                    args[0]["802-11-wireless"]["hidden"] = True
                 if not self.may(args[0]):
                     raise self.error(NMI + ".Settings.PermissionDenied", "Insufficient privileges")
                 password = args[0].get(SECURITY, {}).get("psk", "12345678")
@@ -719,6 +729,32 @@ _again = on(nm, bi.verbind, "Home", "", True)[1]
 klopt(_first == (False, "nodig") and _typed == _again == (True, "") and not nm.kde and not nm.stuck
       and nm.saved() == {"u-Home": "right-password"},
       f"B335: a password that is in KDE's wallet is asked once, by BugOS ({_first}, {_typed}, {_again}, KDE: {nm.kde})")
+
+# B327: "Other network…", a network that does not send its name. nmcli looked in the list before the search for that name
+# was ready, so the first try failed with the right name and password. Saved as hidden, NetworkManager searches for it.
+_attic = {"ssid": "Attic", "psk": "right-password", "hidden": True}
+for _net, _who in (({**_attic, "sec": "wpa2"}, "an administrator"), ({**_attic, "sec": "wpa3"}, "a standard account"),
+                   ({"ssid": "Attic", "sec": "open", "hidden": True}, "a standard account")):
+    nm = FakeNM(_net, administrator=_who == "an administrator")
+    _cmds, _ok = on(nm, bi.verbind, "Attic", _net.get("psk", ""), verborgen=True)
+    _new = [(p["settings"]["802-11-wireless"].get("hidden"), p["settings"]["connection"].get("permissions"))
+            for p in nm.profiles.values()]
+    klopt(_ok == (True, "") and _new == [(True, None if nm.administrator else _own)]
+          and not any("right-password" in x for c, _i in _cmds for x in c),
+          f"B327: {_who} joins a hidden network ({_net['sec']}) at the first try ({_ok}, {_new})")
+_ends = {}
+for _name, _typed in (("Attic", "wrong-password"), ("Atic", "right-password")):
+    nm = FakeNM(_attic)
+    _ends[_name] = (on(nm, bi.verbind, _name, _typed, verborgen=True)[1], len(nm.profiles), nm.kde)
+klopt(_ends == {"Attic": ((False, "inloggen"), 0, []), "Atic": ((False, "bereik"), 0, [])},
+      f"U518, B327: a wrong password or a name that is nowhere is said, and not kept ({_ends})")
+_ends = []
+for _wifi in ({"hidden": True}, {}):   # saved as hidden, or when it still sent its name
+    nm = FakeNM(_attic, saved=[{"ssid": "Attic", "psk": "old-password", "wifi": _wifi}])
+    _first, _then = (on(nm, bi.verbind, "Attic", w, verborgen=True)[1] for w in ("right-password", ""))
+    _ends.append((_first, _then, nm.saved(), nm.profiles["/Settings/1"]["settings"]["802-11-wireless"].get("hidden")))
+klopt(_ends == [((True, ""), (True, ""), {"u-Attic": "right-password"}, True)] * 2,
+      f"B327: a hidden network that is saved already: that one is used, also without typing its password ({_ends})")
 
 # W5: het certificaatbestand van de ICT-afdeling
 _ca = TMP / "Downloads" / "ca.crt"

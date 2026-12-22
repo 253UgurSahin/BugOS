@@ -142,14 +142,8 @@ def verbind(naam: str, wachtwoord: str = "", bekend: bool = False, verborgen: bo
     if _c.VOORBEELD:
         _c._VB["verbonden"] = naam
         return True, ""
-    if verborgen:   # een netwerk dat zijn naam niet uitzendt: zelf de naam opgeven (U109)
-        if wachtwoord:
-            code, uit = _c.draai("nmcli", "--wait", "40", "--ask", "device", "wifi", "connect", naam, "hidden", "yes",
-                                 invoer=wachtwoord + "\n", timeout=45)   # --wait: (U503, U518)
-        else:
-            code, uit = _c.draai("nmcli", "--wait", "40", "device", "wifi", "connect", naam, "hidden", "yes", timeout=45)
-        return code == 0, uit
-    soort = agent_poging("--ssid", naam, wachtwoord=wachtwoord)
+    # verborgen: een netwerk dat zijn naam niet uitzendt; die geef je zelf op (U109)
+    soort = agent_poging("--hidden" if verborgen else "--ssid", naam, wachtwoord=wachtwoord)
     return not soort, soort
 
 
@@ -177,17 +171,6 @@ def wifi_uuids(naam: str) -> set[str] | None:
             if (splits_nmcli(ruw.rstrip("\n")) or [""])[0] == naam:
                 uuids.add(delen[0])
     return uuids
-
-
-def vergeet_uuids(uuids) -> None:
-    for u in uuids:
-        _c.draai("nmcli", "connection", "delete", "uuid", u)
-
-
-def wachtwoord_fout(uitvoer: str) -> bool:
-    """Zei nmcli dat het wachtwoord (de 'secrets') niet klopte? Niet: buiten bereik of te traag (U503)."""
-    u = uitvoer.lower()
-    return "secrets were required" in u or "802-1x" in u or "psk" in u or "wrong password" in u
 
 
 def vergeet_netwerk(naam: str) -> bool:

@@ -879,7 +879,7 @@ class WifiPagina(Blad):
         if not run_dialog(w):
             return
         wachtwoord = w.textValue()
-        self.melding.toon(t(f"Verbinden met {naam}…", f"Connecting to {naam}…"), seconden=50)   # (U518)
+        self.melding.toon(t(f"Verbinden met {naam}…", f"Connecting to {naam}…"), seconden=65)   # (U499, U518)
 
         def klaar(uitkomst) -> None:
             gelukt = bool(uitkomst and uitkomst[0])
@@ -889,15 +889,7 @@ class WifiPagina(Blad):
                               "goed" if gelukt else "fout")
             self.ververs()
 
-        def probeer():
-            # Net als bij een zichtbaar netwerk: een verkeerd wachtwoord blijft niet bewaard (U498, U503, U518).
-            voor = bi.wifi_uuids(naam)
-            uitkomst = bi.verbind(naam, wachtwoord, verborgen=True)
-            if not uitkomst[0] and voor is not None and bi.wachtwoord_fout(uitkomst[1] or ""):
-                bi.vergeet_uuids((bi.wifi_uuids(naam) or set()) - voor)
-            return uitkomst
-
-        op_achtergrond(self, probeer, klaar)
+        op_achtergrond(self, lambda: bi.verbind(naam, wachtwoord, verborgen=True), klaar)
 
     def verbreek(self, n: bi.Netwerk) -> None:
         def klaar(ok) -> None:

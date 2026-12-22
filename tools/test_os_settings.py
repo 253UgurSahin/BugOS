@@ -738,9 +738,12 @@ _start.zoek("")
 klopt(not _mist, f"U069: Engelse zoekwoorden in Instellingen vinden iets (niet: {_mist})")
 
 # U109-U111: wifi: een verborgen netwerk (wachtwoord via de invoer), en een computer zonder wifi.
+_typed109 = []
+_real109, bi.draai_nm = bi.draai_nm, lambda *cmd, invoer=None, **kw: (_typed109.append(invoer), (*bi.draai(*cmd, **kw), ""))[1]
 opd, _ = vang(bi.verbind, "Thuis", "geheim123", False, True)
-klopt(opd and tuple(x for x in opd[0] if x not in ("--wait", "40"))[:6] == ("nmcli", "--ask", "device", "wifi", "connect", "Thuis") and "hidden" in opd[0]
-      and "geheim123" not in opd[0], f"U109: verborgen netwerk: nmcli ... hidden yes, het wachtwoord niet op de opdrachtregel ({opd[:1]})")
+bi.draai_nm = _real109
+klopt(len(opd) == 1 and opd[0][-3:-1] == ("--hidden", "Thuis") and "geheim123" not in opd[0] and _typed109 == ["geheim123"],
+      f"U109: verborgen netwerk: BugOS' eigen hulpje zoekt het op naam, het wachtwoord niet op de opdrachtregel ({opd})")
 _, geen = vang(bi.heeft_wifi, antwoord=lambda c: (0, "ethernet\nloopback\n"))
 _, wel = vang(bi.heeft_wifi, antwoord=lambda c: (0, "wifi\nethernet\n"))
 klopt(geen is False and wel is True, "U111: Instellingen ziet of de computer wifi heeft")
@@ -1760,28 +1763,22 @@ def _antw497(cmd):
     return 0, ""
 _o497, _ok497 = vang(bi.verbreek, "Thuis", antwoord=_antw497)
 klopt(_ok497 and ("nmcli", "connection", "down", "uuid", "uuid-1") in _o497, f"U497: verbreken op UUID ({_o497[-1]})")
-# U498: a new network with a wrong password is forgotten again: tools/test_native_network.py (bugos_wifi_agent does it).
-klopt(not bi.wachtwoord_fout("") and not bi.wachtwoord_fout("Error: No network with SSID 'x' found.")
-      and bi.wachtwoord_fout("Error: Connection activation failed: Secrets were required, but not provided."),
-      "U503: alleen bij een fout wachtwoord weggooien (niet buiten bereik of te traag)")
-# U518: ook een verborgen netwerk: een verkeerd wachtwoord blijft niet bewaard (alleen het nieuwe profiel weg).
-_weg518 = []
-_oud518 = (bi.verbind, bi.vergeet_uuids, bi.wifi_uuids)
-_u518 = [set(), {"nieuw-9"}]
-bi.wifi_uuids = lambda naam: _u518.pop(0) if _u518 else set()
-bi.verbind = lambda naam, ww="", bekend=False, verborgen=False: (False, "Secrets were required, but not provided")
-bi.vergeet_uuids = lambda u: _weg518.extend(sorted(u))
+# U498, U503, U518: a new network (hidden or not) with a wrong password is forgotten again, and only then: that is in
+# bugos_wifi_agent, see tools/test_native_network.py. Here: what the page asks for a hidden network, and does with it.
+_asked518 = []
+_oud518, bi.verbind = bi.verbind, lambda *a, **kw: (_asked518.append((a, kw)), (True, ""))[1]
 from PySide6.QtWidgets import QInputDialog as _QID518
 _oud_exec518, _oud_tv518 = _QID518.exec, _QID518.textValue
 _QID518.exec = lambda self: 1
 _wp518 = venster.paginas["wifi"]
 _teller518 = {"n": 0}
-_QID518.textValue = lambda self: (_teller518.__setitem__("n", _teller518["n"] + 1), "Verstopt" if _teller518["n"] <= 2 else "fout")[1]
+_QID518.textValue = lambda self: (_teller518.__setitem__("n", _teller518["n"] + 1), "Verstopt" if _teller518["n"] <= 2 else "geheim")[1]
 _wp518.verbind_verborgen()
 wacht()
 _QID518.exec, _QID518.textValue = _oud_exec518, _oud_tv518
-bi.verbind, bi.vergeet_uuids, bi.wifi_uuids = _oud518
-klopt(_weg518 == ["nieuw-9"], f"U518: een verborgen netwerk met een verkeerd wachtwoord blijft niet bewaard ({_weg518})")
+bi.verbind = _oud518
+klopt(_asked518 == [(("Verstopt", "geheim"), {"verborgen": True})] and "Verstopt" in _wp518.melding.tekst.text(),
+      f"U109: 'Ander netwerk…' verbindt met de naam en het wachtwoord die je typt ({_asked518}, {_wp518.melding.tekst.text()})")
 # U499: bluetooth aan na de vliegtuigstand: eerst wachten tot de kaart er is, dan pas aanzetten.
 _sys499 = Path(tempfile.mkdtemp(prefix="bugos-sys-"))
 (_sys499 / "class" / "bluetooth" / "hci0").mkdir(parents=True)

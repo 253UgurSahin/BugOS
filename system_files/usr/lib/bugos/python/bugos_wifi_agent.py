@@ -14,10 +14,14 @@ while the typed one was not given yet, then that is about the saved one.
 
     python3 -I bugos_wifi_agent.py <uuid> [<seconden>]      (het wachtwoord op stdin, precies zoals getypt; leeg = geen)
     python3 -I bugos_wifi_agent.py --ssid <name> [<seconds>]    (a home or open Wi-Fi network: the saved one, or a new one)
+    python3 -I bugos_wifi_agent.py --hidden <name> [<seconds>]  (the same, for a network that does not send its name)
 
 A new network is saved for everyone on this computer when this account may do that (an administrator), and else for this
 account alone (connection.permissions): that needs nobody's password (org.freedesktop.NetworkManager.settings.modify.own).
 In the same way an account that may not change the password of a network of everyone gets one of its own.
+
+A hidden network is saved with 802-11-wireless.hidden: then NetworkManager searches for its name itself. 'nmcli device wifi
+connect ... hidden yes' looks in the list as soon as the search has begun, and fails the first time (B327).
 
 Op stdout één regel JSON (zie uitslag()); code 0 als het verbonden is. Alleen python3-dbus en GLib (zitten in de image).
 Het wachtwoord komt nooit op de opdrachtregel, in de uitvoer of in een log.
@@ -44,7 +48,7 @@ ACTIEF, UIT = 2, 4
 WIFI = 2                                          # NM_DEVICE_TYPE_WIFI
 PRIVACY = 0x1                                     # NM_802_11_AP_FLAGS_PRIVACY
 WITH_SECRET = 0x100 | 0x200 | 0x400 | 0x2000      # NM_802_11_AP_SEC_KEY_MGMT_PSK, _802_1X, _SAE, _EAP_SUITE_B_192
-NOT_FOUND = 53                                    # NM_DEVICE_STATE_REASON_SSID_NOT_FOUND
+NO_ADAPTER, NOT_FOUND = 36, 53                    # NM_DEVICE_STATE_REASON_REMOVED, _SSID_NOT_FOUND
 IN_WALLET = 0x1                                   # NM_SETTING_SECRET_FLAG_AGENT_OWNED: KDE keeps the password itself
 
 
@@ -135,7 +139,8 @@ def for_dbus(dbus, profile: dict):
 
 
 def main(argv: list[str]) -> int:
-    by_name = argv[1:2] == ["--ssid"]
+    hidden = argv[1:2] == ["--hidden"]
+    by_name = hidden or argv[1:2] == ["--ssid"]
     name, *rest = argv[2 if by_name else 1:] or [""]
     if not name or (name.startswith("-") and not by_name):
         print(json.dumps(uitslag(fout="gebruik")))
@@ -284,9 +289,11 @@ def main(argv: list[str]) -> int:
             objects = bus.get_object(NM, "/org/freedesktop").GetManagedObjects(
                 dbus_interface="org.freedesktop.DBus.ObjectManager", byte_arrays=True)
             device, point, kind = strongest(objects, ssid)
-            if not point:
-                print(json.dumps(uitslag(apparaat_reden=NOT_FOUND)))
+            if not device or not (point or hidden):
+                print(json.dumps(uitslag(apparaat_reden=NOT_FOUND if device else NO_ADAPTER)))
                 return 1
+            if not point:   # then what was typed says whether it has a password, or what is saved
+                kind = "wpa" if wachtwoord or known(ssid, "wpa")[0] else ""
             path, saved = known(ssid, kind)
             if kind and not wachtwoord and not path:
                 print(json.dumps(uitslag(zonder=True)))
@@ -294,8 +301,15 @@ def main(argv: list[str]) -> int:
             everyone = str(nm.GetPermissions(dbus_interface=NM).get(NM + ".settings.modify.system", "")) == "yes"
             if not path:
                 profile = new_profile(ssid, wachtwoord, kind, "" if everyone else me)
+                if kind and not point:   # nothing for NetworkManager to look at; this is WPA2 and WPA3
+                    profile["802-11-wireless-security"]["key-mgmt"] = "wpa-psk"
             elif wachtwoord and not everyone and not own(saved):
                 profile = own_copy(saved, wachtwoord, me)
+            if hidden and not (profile or saved)["802-11-wireless"].get("hidden"):
+                (profile or saved)["802-11-wireless"]["hidden"] = True
+                if not profile and (everyone or own(saved)):   # saved when it still sent its name
+                    bus.get_object(NM, path).Update2(saved, dbus.UInt32(0x1), dbus.Dictionary({}, signature="sv"),
+                                                     dbus_interface=NM + ".Settings.Connection")
             uuid = str((profile or saved)["connection"]["uuid"])
             toestand["gegeven"] = bool(profile and kind)   # it is in the profile: a question means that it was refused
         Agent(bus, AGENT_PAD)
@@ -307,7 +321,7 @@ def main(argv: list[str]) -> int:
                                 dbus_interface=NM + ".Device", path_keyword="pad")
         if profile:
             nm.AddAndActivateConnection(
-                for_dbus(dbus, profile), dbus.ObjectPath(device), dbus.ObjectPath(point), dbus_interface=NM,
+                for_dbus(dbus, profile), dbus.ObjectPath(device), dbus.ObjectPath(point or "/"), dbus_interface=NM,
                 reply_handler=lambda path, active: (toestand.update(pad=str(path)), gestart(active)),
                 error_handler=mislukt)
         else:
@@ -329,7 +343,8 @@ def main(argv: list[str]) -> int:
     if not stand["apparaat_reden"] and len(toestand["mislukt"]) == 1:   # het apparaat was al van de verbinding los
         stand["apparaat_reden"] = next(iter(toestand["mislukt"].values()))
 
-    if profile and stand["opnieuw"]:   # refused: a network with a wrong password is not kept (U498, U503)
+    # Not kept: a new network whose password was refused (U498, U503), or a hidden one that is nowhere (a typing error).
+    if profile and (stand["opnieuw"] or hidden and stand["apparaat_reden"] == NOT_FOUND):
         try:
             bus.get_object(NM, toestand["pad"]).Delete(dbus_interface=NM + ".Settings.Connection")
         except dbus.DBusException:
