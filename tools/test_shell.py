@@ -583,10 +583,13 @@ root = engine.rootObjects()[0]
 
 def wacht(ms: int = 100) -> None:
     import time
-    eind = time.monotonic() + ms / 1000
-    while time.monotonic() < eind:
+    # At least five rounds of events, however busy the computer is: what QML does 'later' (Qt.callLater, a queued call)
+    # needs a next round. By the clock alone, one slow repaint used up all the time and the check looked too early.
+    eind, rondes = time.monotonic() + ms / 1000, 0
+    while rondes < 5 or time.monotonic() < eind:
         app.processEvents()
         time.sleep(0.01)
+        rondes += 1
 
 
 def waarde(naam: str):
