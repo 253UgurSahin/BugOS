@@ -274,6 +274,66 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
+// Every text and every button that is (partly) outside the screen or outside a box that cuts it off. The page itself never
+// scrolls sideways (overflow-x: clip), so a too wide page looks fine to a test that only asks for its width.
+const cutOff = (page: Page) => page.evaluate(() => {
+  const found = new Set<string>();
+  const check = (el: Element, rects: Iterable<DOMRect>, name: string) => {
+    // (The word next to the ladybug in the header may go when there is too little room; the link keeps its name.)
+    if (el.closest('[aria-hidden="true"], [role="img"], .kop .merk, script, style, noscript') || !el.checkVisibility()) return;
+    for (const r of rects) {
+      if (r.width < 2 || r.height < 2) continue;
+      if (r.left < -1 || r.right > window.innerWidth + 1) found.add(`${name}: ${Math.round(r.left)} to ${Math.round(r.right)}`);
+      for (let box: Element | null = el; box && box !== document.body; box = box.parentElement) {
+        const { overflowX, clipPath } = getComputedStyle(box);
+        if (overflowX === 'auto' || overflowX === 'scroll' || clipPath !== 'none') break;   // scrolls, or only for a screen reader
+        const b = box.getBoundingClientRect();
+        if (overflowX !== 'visible' && (r.left < b.left - 1 || r.right > b.right + 1 || r.top < b.top - 1 || r.bottom > b.bottom + 1)) {
+          found.add(`${name}: cut off by ${box.tagName}.${box.className}`);
+        }
+      }
+    }
+  };
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    if (node.textContent!.trim()) check(node.parentElement!, range.getClientRects(), node.textContent!.trim().slice(0, 40));
+  }
+  for (const el of document.querySelectorAll('a, button, input, summary')) {
+    check(el, [el.getBoundingClientRect()], `${el.tagName} ${(el.getAttribute('aria-label') || el.textContent!).trim().slice(0, 30)}`);
+  }
+  return [...found];
+});
+
+for (const width of [320, 344, 360, 375, 390, 412, 480, 620, 768, 901, 1015, 1016, 1100, 1280]) {   // 320: also 400% zoom on a laptop; 360: most Android phones
+  test(`F01-X9 ${width}px wide, also with wide text spacing: no text and no button falls off the screen`, async ({ browser }) => {
+    await inContext(browser, { viewport: { width, height: 800 } }, async (page) => {
+      const problems: string[] = [];
+      for (const path of [...HOMES, '/404.html']) {
+        await page.goto(path);
+        const menu = page.locator('#menuknop');
+        if (await menu.isVisible()) await menu.click();
+        problems.push(...(await cutOff(page)).map((p) => `${path}: ${p}`));
+        // WCAG 1.4.12: what a reader with dyslexia sets in the browser.
+        await page.evaluate(() => {
+          for (const el of document.querySelectorAll<HTMLElement>('body *')) {
+            for (const [name, value] of [['line-height', '1.5'], ['letter-spacing', '.12em'], ['word-spacing', '.16em']]) {
+              el.style.setProperty(name, value, 'important');
+            }
+          }
+        });
+        problems.push(...(await cutOff(page)).map((p) => `${path}, spaced: ${p}`));
+        if (await tooWide(page) > 0) problems.push(`${path}: scrolls sideways`);
+        const lines = await page.locator('.kop nav a').evaluateAll((links) => links.filter((a) => a.getClientRects().length)
+          .map((a) => Math.round(a.getBoundingClientRect().height / parseFloat(getComputedStyle(a).lineHeight))));
+        if (lines.some((n) => n > 2)) problems.push(`${path}: a menu item on more than one line (${lines})`);   // (padding is 1)
+      }
+      expect(problems).toEqual([]);
+    });
+  });
+}
+
 test('F01-X10 forced colours (Windows high contrast): the controls keep their outline and their state', async ({ browser }) => {
   await inContext(browser, { viewport: { width: 1280, height: 900 }, forcedColors: 'active' }, async (page) => {
     await page.goto('/');
