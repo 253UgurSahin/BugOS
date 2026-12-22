@@ -275,13 +275,24 @@ def libarchive() -> ctypes.CDLL | None:
     return lib
 
 
-def _tekst(lib, utf8: str, gewoon: str, entry) -> str:
+def _letters(raw: bytes, dos: bool) -> str:
+    """A name in an archive that does not say how it is written. Not UTF-8 means from before that: a zip or rar of an
+    older Windows has the DOS code page (dos), a tar of an old Linux has Latin. Never a replacement mark for a letter:
+    'Zo\\x89' and 'Zo\\x8b' are two files (B079)."""
+    for encoding in ("utf-8", "cp850" if dos else "cp1252"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            pass
+    return raw.decode("latin-1")
+
+
+def _tekst(lib, utf8: str, gewoon: str, entry, dos: bool) -> str:
     f = getattr(lib, utf8, None)
     waarde = f(entry) if f is not None else None
     if waarde is None:
         waarde = getattr(lib, gewoon)(entry)
-        return waarde.decode("utf-8", "replace") if waarde else ""
-    return waarde.decode("utf-8", "replace")
+    return _letters(waarde, dos) if waarde else ""
 
 
 class _Lezer:
@@ -325,20 +336,22 @@ class _Lezer:
             raise Fout("kapot" if r != ARCHIVE_FATAL or self.lib.archive_format(self.a) else "onbekend", fout)
         e = self.entry
         lib = self.lib
-        naam = _tekst(lib, "archive_entry_pathname_utf8", "archive_entry_pathname", e)
-        soort = lib.archive_entry_filetype(e) & AE_IFMT
         fmt = (lib.archive_format_name(self.a) or b"").decode("ascii", "replace").lower()
+        dos = fmt.startswith(("zip", "rar"))
+        naam = _tekst(lib, "archive_entry_pathname_utf8", "archive_entry_pathname", e, dos)
+        soort = lib.archive_entry_filetype(e) & AE_IFMT
         if fmt == "raw":
             self.raw = True
             naam = stam(self.pad)          # 'rapport.pdf.gz' -> 'rapport.pdf'
             soort = AE_IFREG
         versleuteld = bool(lib.archive_entry_is_encrypted(e)) if hasattr(lib, "archive_entry_is_encrypted") else False
-        harde = _tekst(lib, "archive_entry_hardlink_utf8", "archive_entry_hardlink", e) if soort != AE_IFDIR else ""
+        harde = _tekst(lib, "archive_entry_hardlink_utf8", "archive_entry_hardlink", e, dos) if soort != AE_IFDIR else ""
         return Item(naam=naam.rstrip("/"), map=soort == AE_IFDIR,
                     grootte=max(0, lib.archive_entry_size(e)) if lib.archive_entry_size_is_set(e) else 0,
                     tijd=float(lib.archive_entry_mtime(e)) if lib.archive_entry_mtime_is_set(e) else None,
                     versleuteld=versleuteld,
-                    link=_tekst(lib, "archive_entry_symlink_utf8", "archive_entry_symlink", e) if soort == AE_IFLNK else "",
+                    link=_tekst(lib, "archive_entry_symlink_utf8", "archive_entry_symlink", e, dos) if soort == AE_IFLNK
+                    else "",
                     harde_link=harde, uitvoerbaar=bool(lib.archive_entry_perm(e) & 0o111) and soort == AE_IFREG)
 
     def soort_ok(self) -> bool:
@@ -380,7 +393,7 @@ class _PyLezer:
                 self.zip = zipfile.ZipFile(pad)
                 self.lijst = self.zip.infolist()
             elif tarfile.is_tarfile(pad):
-                self.tar = tarfile.open(pad)
+                self.tar = tarfile.open(pad, encoding="utf-8")
                 self.lijst = self.tar.getmembers()
             else:
                 with open(pad, "rb") as f:
@@ -403,12 +416,14 @@ class _PyLezer:
         if self.zip is not None:
             modus = (x.external_attr >> 16) & 0o177777
             link = stat.S_ISLNK(modus)
-            return Item(naam=x.filename.rstrip("/"), map=x.is_dir(), grootte=x.file_size,
+            naam = x.filename if x.flag_bits & 0x800 else _letters(x.filename.encode("cp437"), True)
+            return Item(naam=naam.rstrip("/"), map=x.is_dir(), grootte=x.file_size,
                         tijd=time.mktime(x.date_time + (0, 0, -1)) if x.date_time[0] >= 1980 else None,
-                        versleuteld=bool(x.flag_bits & 1), link=self.zip.read(x).decode("utf-8", "replace") if link else "",
+                        versleuteld=bool(x.flag_bits & 1), link=_letters(self.zip.read(x), True) if link else "",
                         uitvoerbaar=bool(modus & 0o111) and not link)
-        return Item(naam=x.name.rstrip("/"), map=x.isdir(), grootte=x.size if x.isreg() else 0, tijd=float(x.mtime),
-                    link=x.linkname if x.issym() else "", harde_link=x.linkname if x.islnk() else "",
+        naam, naar = (_letters(n.encode("utf-8", "surrogateescape"), False) for n in (x.name, x.linkname))
+        return Item(naam=naam.rstrip("/"), map=x.isdir(), grootte=x.size if x.isreg() else 0, tijd=float(x.mtime),
+                    link=naar if x.issym() else "", harde_link=naar if x.islnk() else "",
                     uitvoerbaar=bool(x.mode & 0o111) and x.isreg())
 
     def soort_ok(self) -> bool:

@@ -16,12 +16,14 @@ import importlib.util
 import io
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
 import zipfile
+import zlib
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -160,6 +162,32 @@ with tarfile.open(A / "release.tar.gz", "w:gz") as tf:
     for naam, soort_, naar in (("current", tarfile.SYMTYPE, "tool-2.1"), ("second", tarfile.LNKTYPE, "notes.txt")):
         ti = tarfile.TarInfo(naam)
         ti.type, ti.linkname = soort_, naar
+        tf.addfile(ti)
+# B079: names from before UTF-8. A zip of an older Windows has them in the DOS code page, a tar of an old Linux in Latin.
+LETTERS = {"José.txt": b"letter of Jose", "Josè.txt": b"another file", "Zoë.txt": b"Zoe with e", "Zoï.txt": b"Zoi with i"}
+
+
+def dos_zip(pad: Path, bestanden: dict[str, bytes]) -> None:
+    """A zip as 'Send to > Compressed folder' of an older Windows writes it: no mark that says the names are UTF-8."""
+    lokaal = centraal = b""
+    for naam_, inhoud in bestanden.items():
+        ruw, crc, n = naam_.encode("cp850"), zlib.crc32(inhoud), len(inhoud)
+        centraal += struct.pack("<IHHHHHHIIIHHHHHII", 0x02014b50, 20, 20, 0, 0, 0, 0x5821, crc, n, n, len(ruw), 0, 0, 0, 0, 0,
+                                len(lokaal)) + ruw
+        lokaal += struct.pack("<IHHHHHIIIHH", 0x04034b50, 20, 0, 0, 0, 0x5821, crc, n, n, len(ruw), 0) + ruw + inhoud
+    pad.write_bytes(lokaal + centraal + struct.pack("<IHHHHIIH", 0x06054b50, 0, 0, len(bestanden), len(bestanden),
+                                                    len(centraal), len(lokaal), 0))
+
+
+dos_zip(A / "brieven.zip", LETTERS)
+with tarfile.open(A / "brieven.tar", "w", format=tarfile.GNU_FORMAT, encoding="latin-1") as tf:
+    for naam, inhoud in LETTERS.items():
+        ti = tarfile.TarInfo(naam)
+        ti.size = len(inhoud)
+        tf.addfile(ti, io.BytesIO(inhoud))
+    for naam, soort_ in (("Café", tarfile.SYMTYPE), ("Cafè", tarfile.LNKTYPE)):
+        ti = tarfile.TarInfo(naam)
+        ti.type, ti.linkname = soort_, "Zoë.txt"
         tf.addfile(ti)
 # Losse ingepakte bestanden.
 import bz2 as _bz2  # noqa: E402
@@ -346,6 +374,15 @@ def logica(soort: str) -> None:
           "a drive without links: the file with that name stays, and nothing half-done")
     up.uitpakken(A / "release.tar.gz", d)
     klopt((d / "current").is_symlink() and (d / "second").read_text() == "new notes", "with links: replaced, as you chose")
+
+    # B079: names that are not UTF-8 are read as letters, so two files never end up with one name.
+    wil = {n: b.decode() for n, b in LETTERS.items()}
+    for archief, erbij in (("brieven.zip", {}), ("brieven.tar", {"Café": "-> Zoë.txt", "Cafè": "Zoe with e"})):
+        d = nieuwe_map()
+        namen = [i.naam for i in up.lijst(A / archief)]
+        up.uitpakken(A / archief, d)
+        klopt(set(namen) == set(wil | erbij), f"{archief}: é, è, ë and ï in the list ({namen})")
+        klopt(bestanden_in(d) == wil | erbij, f"{archief}: and all the files on the disk ({bestanden_in(d)})")
 
     # Zip slip: nooit buiten de map.
     d = nieuwe_map()
