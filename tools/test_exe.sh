@@ -503,7 +503,6 @@ echo 12345 >"$W/.update-timestamp"
 export BUGOS_WINE_INF="$INF"
 rm -rf "$TMP/thuis/.cache"
 uit="$(DISPLAY=:0 HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" bash "$TMP/exe" "$TMP/spel.exe" 2>&1)"
-unset BUGOS_WINE_INF
 klopt 'grep -q "start: spel.exe" "$LOG" && grep -q "wineboot -u" "$LOG" && grep -q "MSVCP140.dll not found" "$LOG" && grep -q "end: spel.exe code=0" "$LOG"' \
     "Diagnostic log: the steps (Windows folder update, start, exit code) and Wine's error messages are in exe.log"
 klopt '! printf "%s" "$uit" | grep -q MSVCP140 && [ "$(cat "$TMP/winedebug")" = "WINEDEBUG=-all,err+all" ]' \
@@ -512,7 +511,9 @@ nep wine '[ "$1" = start ] && yes "err:module:import_dll a long error line from 
 draai "$TMP/spel.exe" >/dev/null
 klopt '[ "$(stat -c %s "$LOG")" -lt 1100000 ] && grep -q "left out" "$LOG" && grep -q "MSVCP140.dll not found" "$LOG.1" && ! grep -q MSVCP140 "$LOG"' \
     "Diagnostic log: at most about 1 MB of Wine output, and the run before is kept in exe.log.1 ($(stat -c %s "$LOG") bytes)"
-unset BUGOS_WINE_INF
+# From here on the Windows folder is up to date. BUGOS_WINE_INF stays set: in the BugOS image Wine's own wine.inf is there
+# too, and with that one every start below first updated the folder and said so.
+stat -c %Y "$INF" >"$W/.update-timestamp"
 
 # Games with Proton (umu-launcher). A fake umu-run notes its command, WINEPREFIX, GAMEID, PROTON_USE_WINED3D and
 # working folder; "createprefix" makes drive_c like the real one. Each game gets its own folder in BUGOS_GAMES_DIR,
