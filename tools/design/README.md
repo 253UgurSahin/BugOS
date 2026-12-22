@@ -24,11 +24,13 @@ same look from these parts:
 ### How it reaches programs that are not KDE
 
 - **GTK** (Firefox, GIMP, GNOME apps): the theme stays *Breeze*, because only then does KDE put its colors into
-  GTK (`~/.config/gtk-3.0/colors.css`) and give GTK windows the same window buttons. At every login
-  `bugos-theme inloggen` copies `bugos.css` next to it and puts `@import 'bugos.css';` at the top of `gtk.css`
+  GTK (`~/.config/gtk-3.0/colors.css`) and give GTK windows the same window buttons. At every login and every
+  change of theme `bugos-theme` copies `bugos.css` next to it (a contrast theme has its own version, with other
+  colors on the accent) and puts `@import 'bugos.css';` at the top of `gtk.css`
   (KDE keeps that line; it only adds its own `colors.css`). The layer only changes corners, sliders, switches and,
   for libadwaita apps, the accent color: KDE passes the *soft* selection color as the accent, and libadwaita would
-  turn that into slate blue. Someone who removes the line keeps it removed.
+  turn that into slate blue. Someone who removes the line keeps it removed. A program that is open keeps the version
+  it started with.
 - **Flatpak** apps cannot see `/usr/share`. `bugos-theme` gives them read-only access to `gtk-3.0`, `gtk-4.0`,
   `Kvantum` and `kdeglobals` in `~/.config` (Flatpak binds those into the app's own config folder) and copies the
   Kvantum themes into `~/.config/Kvantum`. Icons work by themselves (Flatpak shows the host's `/usr/share/icons`).

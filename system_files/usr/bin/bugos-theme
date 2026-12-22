@@ -174,9 +174,10 @@ geen_accent() {
 # kleuren (colors.css) en laat de rest van gtk.css staan. Haalt iemand onze regel
 # weg, dan zetten we hem niet terug (dat onthoudt het merkje gtk-<versie>).
 gtk_laag() {
-    local v bron map css regel="@import 'bugos.css';"
+    local v bron map css kind="" regel="@import 'bugos.css';"
+    contrast_aan && kind=-contrast   # its own colours on the accent colour (tools/gtk/make.py)
     for v in 3.0 4.0; do
-        bron="/usr/share/bugos/gtk/gtk-$v.css"
+        bron="/usr/share/bugos/gtk/gtk-$v$kind.css"
         [ -f "$bron" ] || continue
         map="$CONFIG/gtk-$v"
         css="$map/gtk.css"
@@ -504,6 +505,7 @@ licht | donker)
     stijl_zet "$1" melden 9>&-
     #    The window title bars (see set_title_bar).
     set_title_bar "$soort" 9>&-
+    gtk_laag 9>&-   # after a contrast theme: the normal one again
     # 3. De Plasma-stijl "bugos" volgt het kleurenschema; zet hem alleen terug als er
     #    nog een Breeze-stijl van vroeger stond (BugOS zette toen default/breeze-dark).
     stijl="$(kreadconfig6 --file plasmarc --group Theme --key name 2>/dev/null)"
@@ -603,6 +605,7 @@ contrast)
     plasma-apply-colorscheme "$schema" 9>&- >/dev/null 2>&1
     wait
     stijl_zet "$soort" melden 9>&-
+    gtk_laag 9>&-
     logger -t bugos-theme "contrast: $naam ($schema)" 2>/dev/null || true
     [ "$(kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null)" = "$schema" ] || exit 1
     ;;

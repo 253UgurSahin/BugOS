@@ -105,15 +105,19 @@ def nakijken(versie: str) -> int:
     else:
         p.connect("parsing-error", lambda _p, sec, e: fouten.append(
             f"regel {sec.get_start_location().lines + 1}: {e.message}"))
-    tekst = (GTK_CSS / f"gtk-{versie}.css").read_text(encoding="utf-8")
-    if versie == "4.0" and (Gtk.get_major_version(), Gtk.get_minor_version()) < (4, 16):
-        # CSS-variabelen (:root { --accent-bg-color }) kent GTK pas vanaf 4.16 (Fedora 44 heeft 4.20).
-        import re
-        tekst = re.sub(r":root \{.*?\}\n", "", tekst, flags=re.S)
-        print(f"(GTK {Gtk.get_major_version()}.{Gtk.get_minor_version()}: het :root-blok overgeslagen, dat kan pas vanaf 4.16)")
-    p.load_from_data(tekst, -1) if versie == "4.0" else p.load_from_data(tekst.encode())
-    print("\n".join(f"gtk-{versie}.css {f}" for f in fouten) or f"GTK {versie[0]} leest gtk-{versie}.css zonder fouten.")
-    return 1 if fouten else 0
+    code = 0
+    for naam in (f"gtk-{versie}.css", f"gtk-{versie}-contrast.css"):
+        fouten.clear()
+        tekst = (GTK_CSS / naam).read_text(encoding="utf-8")
+        if versie == "4.0" and (Gtk.get_major_version(), Gtk.get_minor_version()) < (4, 16):
+            # CSS-variabelen (:root { --accent-bg-color }) kent GTK pas vanaf 4.16 (Fedora 44 heeft 4.20).
+            import re
+            tekst = re.sub(r":root \{.*?\}\n", "", tekst, flags=re.S)
+            print(f"(GTK {Gtk.get_major_version()}.{Gtk.get_minor_version()}: het :root-blok overgeslagen, dat kan pas vanaf 4.16)")
+        p.load_from_data(tekst, -1) if versie == "4.0" else p.load_from_data(tekst.encode())
+        print("\n".join(f"{naam} {f}" for f in fouten) or f"GTK {versie[0]} leest {naam} zonder fouten.")
+        code |= bool(fouten)
+    return code
 
 
 def proefvel(uit: Path, thema: str) -> None:

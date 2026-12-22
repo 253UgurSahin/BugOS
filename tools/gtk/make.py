@@ -4,6 +4,7 @@
 Schrijft:
   system_files/usr/share/bugos/gtk/gtk-3.0.css   (GTK 3)
   system_files/usr/share/bugos/gtk/gtk-4.0.css   (GTK 4, ook libadwaita-apps)
+  and gtk-3.0-contrast.css and gtk-4.0-contrast.css, the same for a contrast theme (see ON_ACCENT)
 
 Jip-en-Janneke: GTK-programma's krijgen in BugOS het gewone Breeze-GTK-thema.
 KDE zet daar zelf al de kleuren van het BugOS-kleurenschema in (colors.css in
@@ -40,7 +41,10 @@ UIT = REPO / "system_files" / "usr" / "share" / "bugos" / "gtk"
 KNOP = MATEN["knop"]
 SPOOR = MATEN["schuif_spoor"]
 BOL = MATEN["schuif_knop"]
-KORAAL = ROOD_VERLOOP[0]
+# (the start of a filled slider and switch, what lies on the accent colour). KDE gives GTK programs no colour for either, so they are
+# fixed: coral and white. A contrast theme has no coral, and white is lost on a light accent (B618). There it is the accent from
+# begin to end, with the colour of the window on it: every contrast theme shows its accent on that with at least 7:1.
+ON_ACCENT = {"": (ROOD_VERLOOP[0], "#FFFFFF"), "-contrast": ("@theme_button_decoration_focus_breeze", "@theme_bg_color_breeze")}
 
 KOP = f"""/* BugOS-laag voor GTK {{versie}}. Gemaakt door tools/gtk/make.py: niet met de hand aanpassen.
  *
@@ -54,16 +58,26 @@ KOP = f"""/* BugOS-laag voor GTK {{versie}}. Gemaakt door tools/gtk/make.py: nie
 @define-color theme_bg_color_breeze {KLEUREN['licht']['achter']};
 @define-color theme_button_foreground_normal_breeze {KLEUREN['licht']['tekst']};
 @define-color borders_breeze {KLEUREN['licht']['rand_sterk']};
-@define-color bugos_koraal {KORAAL};
+@define-color bugos_koraal {{start}};
+@define-color bugos_on_accent {{on_accent}};
 """
+
+
+def head(version: str, kind: str) -> str:
+    start, on_accent = ON_ACCENT[kind]
+    return KOP.format(versie=version, start=start, on_accent=on_accent)
 
 
 def verloop() -> str:
     return f"linear-gradient(to right, @bugos_koraal, @theme_button_decoration_focus_breeze)"
 
 
-def gtk3() -> str:
-    return KOP.format(versie="3.0") + f"""
+# The knob of a switch that is on: white, with an edge that you see on the accent. In light and dark that edge is white too.
+KNOB_ON = "background: radial-gradient(circle closest-side, #FFFFFF 78%, @bugos_on_accent 82%);"
+
+
+def gtk3(kind: str) -> str:
+    return head("3.0", kind) + f"""
 /* Hoeken: knoppen en velden {KNOP} px (zoals overal in BugOS) */
 button, entry, combobox button, spinbutton:not(.vertical), .linked > entry:only-child {{
   border-radius: {KNOP}px;
@@ -101,6 +115,7 @@ switch:checked {{
 }}
 switch:checked:disabled {{ opacity: 0.5; }}
 switch slider {{ background-image: none; background-color: #FFFFFF; }}
+switch:checked slider {{ {KNOB_ON} }}
 
 /* Schuif: spoor {SPOOR} px, gevuld deel koraal -> rood, wit bolletje van {BOL} px */
 scale trough {{
@@ -126,19 +141,19 @@ scale slider {{
 """
 
 
-def gtk4() -> str:
+def gtk4(kind: str) -> str:
     # GTK 4 en libadwaita: alleen wat Breeze-GTK4 en libadwaita allebei begrijpen,
     # zodat libadwaita-apps (GNOME-apps) hun eigen opbouw houden.
-    return KOP.format(versie="4.0") + f"""
+    return head("4.0", kind) + f"""
 /* Accentkleur van GNOME-apps (libadwaita). KDE geeft via de portal de zachte selectiekleur
  * door (lichtroze); libadwaita maakt daar grijsblauw van. Hier: het echte BugOS-rood, uit het
- * kleurenschema (licht en donker), met witte tekst erop. */
+ * kleurenschema (licht en donker), met witte tekst erop (in a contrast theme: the colour of the window). */
 @define-color accent_bg_color @theme_button_decoration_focus_breeze;
-@define-color accent_fg_color #FFFFFF;
+@define-color accent_fg_color @bugos_on_accent;
 @define-color accent_color @theme_button_decoration_focus_breeze;
 :root {{
   --accent-bg-color: @theme_button_decoration_focus_breeze;
-  --accent-fg-color: #FFFFFF;
+  --accent-fg-color: @bugos_on_accent;
   --accent-color: @theme_button_decoration_focus_breeze;
 }}
 
@@ -168,6 +183,7 @@ switch:checked {{
   background-image: {verloop()};
 }}
 switch > slider {{ background-color: #FFFFFF; }}
+switch:checked > slider {{ {KNOB_ON} }}
 
 /* Schuif: gevuld deel koraal -> rood, wit bolletje */
 scale > trough > highlight {{ background-image: {verloop()}; }}
@@ -177,7 +193,7 @@ scale > trough > slider {{ background-color: #FFFFFF; }}
 
 def main() -> None:
     UIT.mkdir(parents=True, exist_ok=True)
-    for naam, tekst in (("gtk-3.0.css", gtk3()), ("gtk-4.0.css", gtk4())):
+    for naam, tekst in ((f"gtk-{v}{kind}.css", maak(kind)) for v, maak in (("3.0", gtk3), ("4.0", gtk4)) for kind in ON_ACCENT):
         pad = UIT / naam
         oud = pad.read_text(encoding="utf-8") if pad.exists() else None
         if oud != tekst:

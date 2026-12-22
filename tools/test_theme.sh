@@ -243,6 +243,11 @@ draai zwart uit
 rustig
 
 # ---- 5d. Contrast themes: they win over light, dark and true black; 'none' goes back to what was chosen -------------
+# BugOS's layer for GTK programs is in place, for GTK 3 and 4: the normal one, or the one for contrast themes ("-contrast").
+gtk_layer() {
+    local v
+    for v in 3.0 4.0; do cmp "$ROOT/system_files/usr/share/bugos/gtk/gtk-$v$1.css" "$TMP/thuis/.config/gtk-$v/bugos.css" || return 1; done
+}
 draai donker
 rustig
 : >"$LOG"
@@ -250,6 +255,10 @@ draai contrast dusk
 rustig
 klopt '[ "$code" -eq 0 ] && [ "$(schema)" = BugOSContrastDusk ] && [ "$(cat "$B/contrast")" = dusk ] && [ "$(cat "$B/contrast-vorig")" = donker ]' \
     "contrast dusk: the colour scheme is BugOSContrastDusk, and dark is remembered for later"
+klopt 'gtk_layer -contrast' "contrast dusk: GTK programs get the layer with a contrast theme's own colours on the accent (B618)"
+draai inloggen
+rustig
+klopt 'gtk_layer -contrast' "contrast dusk: and keep it at the next login"
 draai status
 klopt '[ "$(cat "$TMP/uit")" = donker ]' "contrast dusk: 'status' says donker (a dark contrast theme)"
 draai licht
@@ -268,6 +277,7 @@ draai contrast none
 rustig
 klopt '[ "$code" -eq 0 ] && [ ! -e "$B/contrast" ] && [ "$(schema)" = BugOSLight ]' \
     "contrast none: back to the remembered light theme"
+klopt 'gtk_layer ""' "contrast none: GTK programs get their normal layer again"
 draai contrast toggle
 rustig
 klopt '[ "$(schema)" = BugOSContrastDesert ]' "the shortcut (toggle) turns the last contrast theme on again"

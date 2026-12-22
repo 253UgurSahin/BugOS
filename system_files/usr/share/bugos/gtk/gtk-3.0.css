@@ -11,6 +11,7 @@
 @define-color theme_button_foreground_normal_breeze #16171C;
 @define-color borders_breeze #D5D0D0;
 @define-color bugos_koraal #FF5C50;
+@define-color bugos_on_accent #FFFFFF;
 
 /* Hoeken: knoppen en velden 8 px (zoals overal in BugOS) */
 button, entry, combobox button, spinbutton:not(.vertical), .linked > entry:only-child {
@@ -49,6 +50,7 @@ switch:checked {
 }
 switch:checked:disabled { opacity: 0.5; }
 switch slider { background-image: none; background-color: #FFFFFF; }
+switch:checked slider { background: radial-gradient(circle closest-side, #FFFFFF 78%, @bugos_on_accent 82%); }
 
 /* Schuif: spoor 6 px, gevuld deel koraal -> rood, wit bolletje van 18 px */
 scale trough {

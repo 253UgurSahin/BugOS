@@ -18,6 +18,7 @@
      over a video (B399).
   H. The same for the check boxes and radio buttons of KDE's programs (Kvantum) and of Plasma (B602), and for Plasma's
      switch, slider and progress bar (B617).
+  I. What BugOS's layer for GTK and GNOME programs paints on the accent colour (B618).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -519,6 +520,39 @@ for name, (style, scheme) in KDE_STYLES.items():
     if name not in bugos_ui.CONTRAST_THEMES:
         on, off = (drawn(accent, (switch, part, 24), side=120) for part in (knobs["on"], "handle"))
         check(on == off, f"{name}, Plasma: that knob is the same white one as in a switch that is off")
+
+# --- I. GTK and GNOME programs (B618) --------------------------------------------------------------------------------
+# KDE gives them the colours of the colour scheme by name (colors.css), and bugos-theme puts BugOS's own layer next to it.
+import importlib.util  # noqa: E402
+
+gtk_spec = importlib.util.spec_from_file_location("gtk_preview", ROOT / "tools/gtk/preview.py")
+gtk_preview = importlib.util.module_from_spec(gtk_spec)
+gtk_spec.loader.exec_module(gtk_preview)
+GTK_LAYERS = SYSTEM / "usr/share/bugos/gtk"
+
+for name, (_style, scheme) in KDE_STYLES.items():
+    contrast = name in bugos_ui.CONTRAST_THEMES
+    for version in ("3.0", "4.0"):
+        layer = GTK_LAYERS / f"gtk-{version}-contrast.css"
+        if not contrast or not layer.exists():
+            layer = GTK_LAYERS / f"gtk-{version}.css"
+        css = layer.read_text(encoding="utf-8")
+        names = dict(re.findall(r"@define-color (\w+) ([^;]+);", css + gtk_preview.colors_css(SYSTEM / f"usr/share/color-schemes/{scheme}.colors")))
+
+        def shown(colour: str) -> str:
+            return shown(names[colour[1:]]) if colour.startswith("@") else colour.upper()
+
+        accent = shown("@theme_button_decoration_focus_breeze")
+        if version == "4.0":
+            texts = {shown("@accent_fg_color"), shown(re.search(r"--accent-fg-color: ([^;]+);", css)[1])}
+            worst = min(ratio(c, accent) for c in texts)
+            check(worst >= (7 if contrast else 3), f"{name}: you read the text on a main button of a GNOME program ({worst:.1f}:1)")
+        rules = re.findall(r"switch(?::checked)?(?: >)? slider \{([^}]*)\}", css)      # the last one is that of a switch that is on
+        knob = max(ratio(shown(c), accent) for c in re.findall(r"#[0-9A-Fa-f]{6}|@\w+", rules[-1]))
+        check(knob >= 3, f"{name}, GTK {version[0]}: you see the knob of a switch that is on ({knob:.1f}:1)")
+        starts = {shown(c) for c in re.findall(r"linear-gradient\(to right, ([^,]+),", css)}
+        check(starts == {accent if contrast else "#FF5C50"}, f"{name}, GTK {version[0]}: a filled switch and slider start in "
+              f"{' and '.join(sorted(starts))} (the accent is {accent})")
 
 print()
 print("All good." if not failures else f"{failures} failure(s).")
