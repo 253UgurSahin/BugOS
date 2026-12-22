@@ -67,10 +67,12 @@ _VELDEN = re.compile(rb"/Fields\s*(\[\s*\d|\d+\s+\d+\s+R)")
 _XFA = re.compile(rb"/XFA\b")
 
 
-def heeft_formulier(pad: str | os.PathLike) -> bool:
+def heeft_formulier(pad: str | os.PathLike) -> bool | None:
     """Is dit een PDF met velden om in te vullen (een AcroForm met velden, of een XFA-formulier)?
 
-    Een lege /AcroForm (zonder velden, bijv. alleen voor een handtekening die er al op staat) telt niet."""
+    Een lege /AcroForm (zonder velden, bijv. alleen voor een handtekening die er al op staat) telt niet.
+    None: it is protected, also when it opens without a password, and its objects are locked in a stream. Only
+    bugos_pdf_edit.has_form() can look into that."""
     try:
         if os.path.getsize(pad) > MAX_FORMULIER_LEZEN:
             return False
@@ -97,6 +99,8 @@ def heeft_formulier(pad: str | os.PathLike) -> bool:
         return True
     if b"/ObjStm" not in data and b"/AcroForm" not in data:
         return False
+    if b"/ObjStm" in data and b"/Encrypt" in data:
+        return None
     return any(kijk(s) for s in _stromen(data))
 
 

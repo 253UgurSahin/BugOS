@@ -1242,6 +1242,46 @@ for _turn in (90, 180, 270):
           f"B486: on a page turned {_turn}° the signature turns with it ({[x.name() for x in _c]})")
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
+
+# B487: a form that is protected against changes (it opens without a password), with its objects packed and locked, as banks and the
+# tax office publish them.
+OPEN_FORM, LOCKED = D / "open.pdf", D / "beschermd.pdf"
+maak_pdf(OPEN_FORM, [["Aanvraag"]], fields=[dict(VELDEN[0], value="WWWWWWWW")], packed=True)
+maak_pdf(LOCKED, [["Aanvraag"]], fields=[dict(VELDEN[0], value="WWWWWWWW")], packed=True, owner="geheim")
+maak_pdf(D / "beschermd-tekst.pdf", TEKST[:1], packed=True, owner="geheim")
+maak_pdf(D / "beschermd-xfa.pdf", TEKST[:1], packed=True, owner="geheim", xfa=True)
+maak_pdf(D / "open-xfa.pdf", TEKST[:1], packed=True, xfa=True)
+
+
+def dark(blad, pagina: int, x0: float, y0: float, x1: float, y1: float) -> int:
+    """How many dark points there are in a part of the page on the screen."""
+    img = blad.beeld.viewport().grab().toImage()
+    a, b_ = punt_op(blad, pagina, x0, y0).toPoint(), punt_op(blad, pagina, x1, y1).toPoint()
+    return sum(img.pixelColor(x, y).lightness() < 110 for x in range(a.x(), b_.x()) for y in range(a.y(), b_.y()))
+
+
+for _path in (OPEN_FORM, LOCKED):
+    wf.open_pad(str(_path))
+    bs = wf.blad()
+    QTest.qWait(100)
+    klopt(bs.formulier and [(f.name, f.value) for f in bs.velden] == [("name", "WWWWWWWW")]
+          and "formulier" in bs.melding.tekst.text() and dark(bs, 0, 151, 123, 240, 141) > 100,
+          f"B487: {_path.name}: it is a form, with what is filled in already ({[(f.name, f.value) for f in bs.velden]}, "
+          f"{dark(bs, 0, 151, 123, 240, 141)} dark points)")
+wf.start_bewerken(bs)
+bs.zet_waarde(bs.velden[0], "Ada")
+NepBewaarDialoog.antwoord = str(D / "beschermd-klaar.pdf")
+klopt(wf.bewaar_bewerkingen(bs) and answers(D / "beschermd-klaar.pdf") == {"name": "Ada"},
+      f"B487: fill it in and save it ({wf.banner.tekst.text()!r})")
+wf.open_pad(str(D / "beschermd-tekst.pdf"))
+klopt(not wf.blad().formulier and not wf.blad().melding_rand.isVisible(), "B487: protected, but no form: no message")
+_says = []
+for _name in ("open-xfa.pdf", "beschermd-xfa.pdf"):
+    wf.open_pad(str(D / _name))
+    _says.append(wf.blad().melding.tekst.text())
+klopt("XFA" in _says[0] and _says[1] == _says[0], f"B487: a form of the XFA kind is recognised when it is protected too ({_says})")
+for _b in list(wf.bladen()):
+    wf.sluit_blad(_b)
 wf.close()
 
 print()

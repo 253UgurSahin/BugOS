@@ -127,10 +127,53 @@ def _make_fields(fields: list[dict], objs: dict, nieuw, pag_ids: list, annots: d
     return top
 
 
+def _write_packed(pad, objs: dict[int, bytes], owner: str) -> None:
+    """The same objects as PDF 1.5: all that are not a stream packed together in one stream, as Acrobat saves. owner: also
+    protected against changes with only an owner password (it opens without one), the way official forms are published."""
+    ident, key = b"0123456789abcdef", b""
+    pack, protect, table = (max(objs) + i for i in (1, 2, 3))
+    if owner:
+        o_value = _rc4(hashlib.md5((owner.encode() + _OPVUL)[:32]).digest()[:5], _OPVUL)
+        key = hashlib.md5(_OPVUL + o_value + (-4).to_bytes(4, "little", signed=True) + ident).digest()[:5]
+
+    def lock(nr: int, data: bytes) -> bytes:
+        return _rc4(hashlib.md5(key + nr.to_bytes(3, "little") + b"\0\0").digest()[:10], data) if key else data
+
+    out, where = bytearray(b"%PDF-1.5\n%\xe2\xe3\xcf\xd3\n"), {}
+    small = [nr for nr in sorted(objs) if b"stream\n" not in objs[nr]]
+    for nr in sorted(set(objs) - set(small)):
+        head, data = objs[nr].split(b"stream\n", 1)
+        where[nr] = (1, len(out), 0)
+        out += b"%d 0 obj\n" % nr + head + b"stream\n" + lock(nr, data.removesuffix(b"\nendstream")) + b"\nendstream\nendobj\n"
+    places, bodies = b"", b""
+    for i, nr in enumerate(small):
+        places += b"%d %d " % (nr, len(bodies))
+        bodies += objs[nr] + b" "
+        where[nr] = (2, pack, i)
+    data = lock(pack, zlib.compress(places + bodies))
+    where[pack] = (1, len(out), 0)
+    out += (b"%d 0 obj\n<< /Type /ObjStm /N %d /First %d /Filter /FlateDecode /Length %d >>\nstream\n"
+            % (pack, len(small), len(places), len(data))) + data + b"\nendstream\nendobj\n"
+    if owner:
+        where[protect] = (1, len(out), 0)
+        out += (b"%d 0 obj\n<< /Filter /Standard /V 1 /R 2 /P -4 /O <%s> /U <%s> >>\nendobj\n"
+                % (protect, o_value.hex().encode(), _rc4(key, _OPVUL).hex().encode()))
+    where[table] = (1, len(out), 0)
+    rows = b"".join(kind.to_bytes(1, "big") + a.to_bytes(4, "big") + b.to_bytes(2, "big")
+                    for kind, a, b in (where.get(nr, (0, 0, 65535)) for nr in range(table + 1)))
+    ids = b"<%s> <%s>" % (ident.hex().encode(), ident.hex().encode())
+    out += (b"%d 0 obj\n<< /Type /XRef /Size %d /W [1 4 2] /Root 1 0 R /ID [%s] %s /Length %d >>\nstream\n"
+            % (table, table + 1, ids, b"/Encrypt %d 0 R" % protect if owner else b"", len(rows))) + rows
+    out += b"\nendstream\nendobj\nstartxref\n%d\n%%%%EOF\n" % where[table][1]
+    with open(pad, "wb") as f:
+        f.write(bytes(out))
+
+
 def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[tuple[str, int]] | None = None,
              link_naar: int | None = None, web_link: str = "", formulier: bool = False, wachtwoord: str = "",
              ingepakt: bool = False, liggend: bool = False, fields: list[dict] | None = None,
-             rotate: int = 0, notes: list[dict] | None = None) -> None:
+             rotate: int = 0, notes: list[dict] | None = None, packed: bool = False, owner: str = "",
+             xfa: bool = False) -> None:
     """paginas: per pagina de regels tekst. hoofdstukken: (titel, pagina vanaf 0). link_naar: een link op pagina 1
     naar die pagina ('Ga naar ...'). web_link: een link naar een website op pagina 1. ingepakt: de inhoud van de
     pagina's met Flate ingepakt.
@@ -140,7 +183,8 @@ def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[
     rotate: /Rotate on every page (0, 90, 180 or 270).
     notes: what somebody put on a page with another program, each {"kind": "Stamp" | "Ink" | "Highlight" | "Text",
     "page": 0, "rect": (x0, y0, x1, y1), "rgb": (r, g, b) from 0 to 1, "text": what it says}. It looks like a box in that
-    colour."""
+    colour.
+    packed, owner: see _write_packed. xfa: the form is there a second time, as XML (as Adobe LiveCycle makes them)."""
     b, h = (842, 595) if liggend else (595, 842)
     objs: dict[int, bytes] = {}
     n_pag = len(paginas)
@@ -215,13 +259,20 @@ def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[
     acro = f" /AcroForm << /Fields [{veld_id} 0 R] >>" if veld_id else ""
     if field_ids:
         acro = (" /AcroForm << /Fields [" + " ".join(f"{x} 0 R" for x in field_ids) + "] "
-                "/DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 3 0 R >> >> >>")
+                "/DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 3 0 R >> >>" + (" /XFA (<xdp/>)" if xfa else "") + " >>")
+    elif xfa:
+        acro = " /AcroForm << /Fields [] /XFA (<xdp/>) >>"
     objs[1] = f"<< /Type /Catalog /Pages 2 0 R{outline}{acro} >>".encode()
     objs[2] = ("<< /Type /Pages /Kids [" + " ".join(f"{p} 0 R" for p, _c in pag_ids) +
                f"] /Count {n_pag} >>").encode()
     objs[3] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
     objs[4] = b"<< /Title (" + _tekst(titel) + b") /Author (BugOS test) /Producer (pdf_maker) >>"
     stromen = {cid for _p, cid in pag_ids}
+    if packed or owner:
+        for cid in stromen:
+            objs[cid] = b"<< /Length %d >>\nstream\n" % len(objs[cid]) + objs[cid] + b"\nendstream"
+        _write_packed(pad, objs, owner)
+        return
 
     # Beveiliging (revisie 2): de sleutel komt uit het wachtwoord, de O-waarde en de rechten.
     sleutel = b""

@@ -2,6 +2,7 @@
 
   available()                     is pypdf there (the part that reads and writes form fields)?
   Source                          the PDF as it was opened, also when the file is moved, replaced or deleted meanwhile
+  has_form(src, password)         is it a form? (for a PDF that is protected: bugos_pdf cannot look into that one)
   read_fields(src, password)      the form fields: what kind, where on which page, what is filled in
   others_notes(src, password)     the pages on which others put something: a stamp, a note, a highlight, pen strokes
   Mark                            something put on a page: a signature, a text, a note, a highlight, a tick
@@ -380,6 +381,15 @@ def _open(src, password: str = ""):
     if reader.is_encrypted:
         reader.decrypt(password or "")
     return reader
+
+
+def has_form(src, password: str = "") -> bool:
+    """Has this PDF (a path or a Source) fields to fill in, or a form of the XFA kind?"""
+    try:
+        form = _get(_open(src, password).trailer["/Root"].get_object(), "/AcroForm")
+        return form is not None and (bool(_get(form, "/Fields")) or "/XFA" in form)
+    except Exception:   # noqa: BLE001 - a broken or strange PDF: then simply no form
+        return False
 
 
 def read_fields(src, password: str = "") -> list[Field]:

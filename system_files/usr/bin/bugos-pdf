@@ -1477,7 +1477,8 @@ class Blad(QWidget):
             self.bron.keep()
         self.set_outdated(False)
         self._look_for_notes()
-        self.formulier = pd.heeft_formulier(self.pad)
+        form = pd.heeft_formulier(self.pad)
+        self.formulier = pe.has_form(self.bron, self.wachtwoord) if form is None and pe.available() else bool(form)
         fields = pe.read_fields(self.bron, self.wachtwoord) if self.formulier and pe.available() else []
         self.velden = [f for f in fields if not f.signed]
         self.signatures = [f for f in fields if f.signed]
