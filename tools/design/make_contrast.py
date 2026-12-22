@@ -53,6 +53,7 @@ def kvantum_palette(name: str) -> dict:
         "balk": k["rand"], "balk_hover": k["tekst"], "focus_streep": k["accent"], "spoor": k["rand"],
         "uit_tekst": k["tekst3"], "schaduw_alpha": 0.0, "bol": k["tekst"], "bol_rand": k["achter"],
         "vink_vlak": k["accent"], "standaard_tint": k["accent"] + "33",
+        "box": k["rand_sterk"], "box_off": k["rand"],
     })
     return k
 

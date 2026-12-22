@@ -16,6 +16,7 @@
   G. What is really painted, measured in the picture, in every theme: check boxes and radio buttons (B407), and what
      lies on the accent colour, such as the knob of a switch and the icon of a main button (B397), and the title bar
      over a video (B399).
+  H. The same for the check boxes and radio buttons of KDE's programs (Kvantum) and of Plasma (B602).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -53,7 +54,7 @@ def check(ok: bool, text: str) -> None:
 
 
 import bugos_ui  # noqa: E402
-from painted import luminance, mark_on, ratio  # noqa: E402
+from painted import luminance, mark_on, pixels, ratio  # noqa: E402
 
 # --- A. WCAG AAA ------------------------------------------------------------------------------------------------
 SURFACES = ("achter", "zijbalk", "vlak", "vlak_hover", "knop", "knop_hover", "knop_druk", "accent_zacht")
@@ -440,6 +441,62 @@ for name in THEMES:
           f"{name}: over a video you see {', '.join(parts)} ({at_rest}), also with the mouse on them ({under_mouse}), and the "
           f"focus ring ({ring:.1f}:1)")
     film.close()
+
+# --- H. Check boxes and radio buttons of KDE's programs and of Plasma (B602) ----------------------------------------
+# Kvantum has a drawing for each theme. Plasma has one, and KSvg puts the colours of the KDE colour scheme in its style sheet.
+from PySide6.QtCore import QByteArray, QRectF  # noqa: E402
+from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
+from PySide6.QtSvg import QSvgRenderer  # noqa: E402
+
+KDE_STYLES = {"light": ("BugOS", "BugOSLight"), "dark": ("BugOSDark", "BugOSDark"), "true black": ("BugOSBlack", "BugOSBlack"),
+              **{name: (scheme, scheme) for name, scheme in bugos_ui.CONTRAST_SCHEMES.items()}}
+KSVG_COLOURS = {"Text": ("Colors:Window", "ForegroundNormal"), "Background": ("Colors:Window", "BackgroundNormal"),
+                "Highlight": ("Colors:Selection", "BackgroundNormal"), "ViewBackground": ("Colors:View", "BackgroundNormal"),
+                "ButtonBackground": ("Colors:Button", "BackgroundNormal"), "ButtonFocus": ("Colors:Button", "DecorationFocus")}
+
+
+def plasma_svg(widget: str, scheme: configparser.ConfigParser) -> QSvgRenderer:
+    drawing = (SYSTEM / f"usr/share/plasma/desktoptheme/bugos/widgets/{widget}.svg").read_text(encoding="utf-8")
+    used = set(re.findall(r'class="ColorScheme-(\w+)"', drawing))
+    sheet = "".join(f".ColorScheme-{c}{{color:{rgb(scheme.get(*KSVG_COLOURS[c]))};}}" for c in used)
+    drawing, n = re.subn(r'(<style[^>]*id="current-color-scheme">).*?(</style>)', rf"\g<1>{sheet}\g<2>", drawing, flags=re.S)
+    check(n == 1, f"Plasma: {widget}.svg has one style sheet for KSvg to fill in")
+    return QSvgRenderer(QByteArray(drawing.encode()))
+
+
+def drawn(on: str, *parts: tuple[QSvgRenderer, str, float]) -> QImage:
+    """These parts (of so many pixels) on top of each other, on a surface in this colour, four times as large."""
+    picture = QImage(72, 72, QImage.Format.Format_RGB32)
+    picture.fill(QColor(on))
+    painter = QPainter(picture)
+    for svg, part, size in parts:
+        if not svg.elementExists(part):
+            check(False, f"{part} is in the drawing")
+        svg.render(painter, part, QRectF(36 - size * 2, 36 - size * 2, size * 4, size * 4))
+    painter.end()
+    return picture
+
+
+for name, (style, scheme) in KDE_STYLES.items():
+    cp = configparser.ConfigParser(interpolation=None)
+    cp.optionxform = str
+    cp.read(SYSTEM / f"usr/share/color-schemes/{scheme}.colors", encoding="utf-8")
+    accent, card = rgb(cp.get(*KSVG_COLOURS["ButtonFocus"])), rgb(cp.get(*KSVG_COLOURS["ViewBackground"]))
+    kde = QSvgRenderer(str(SYSTEM / f"usr/share/Kvantum/{style}/{style}.svg"))
+    marks, radio, button = (plasma_svg(w, cp) for w in ("checkmarks", "radiobutton", "button"))
+    for where, boxes, ticks in (
+            ("KDE's programs", {"check box": [(kde, "checkbox-normal", 18)], "radio button": [(kde, "radio-normal", 18)]},
+             {"tick": [(kde, "checkbox-checked-normal", 18)], "line": [(kde, "checkbox-tristate-normal", 18)],
+              "dot": [(kde, "radio-checked-normal", 18)]}),
+            ("Plasma", {"check box": [(button, "16-16-normal-center", 16)], "radio button": [(radio, "normal", 16)]},
+             {"tick": [(marks, "checkbox", 16)], "dot": [(radio, "checked", 16), (radio, "symbol", 6)],
+              "old dot": [(marks, "radiobutton", 16)]})):
+        seen = {what: max(ratio(c, card) for c in pixels(drawn(card, *parts))) for what, parts in boxes.items()}
+        check(min(seen.values()) >= 3, f"{name}, {where}: you see the edge of an empty check box and radio button (3:1) "
+              f"({', '.join(f'{what} {v:.1f}' for what, v in seen.items())})")
+        seen = {what: mark_on(drawn(card, *parts), accent) for what, parts in ticks.items()}
+        check(min(seen.values()) >= 3, f"{name}, {where}: you see the tick and the dot on the accent colour (3:1) "
+              f"({', '.join(f'{what} {v:.1f}' for what, v in seen.items())})")
 
 print()
 print("All good." if not failures else f"{failures} failure(s).")

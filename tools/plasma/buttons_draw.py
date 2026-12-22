@@ -9,7 +9,9 @@ from tokens import KLEUREN, MATEN, ROOD_VERLOOP
 
 LICHT = KLEUREN["licht"]
 KORAAL = ROOD_VERLOOP[0]  # begin van het verloop; het einde is de accentkleur
-WIT = LICHT["accent_tekst"]  # vinkje, stip en bolletjes: wit in licht en donker
+# The tick and the dot, on the accent colour. There is one drawing for all themes, and white is lost on the light accent of
+# Aquatic, Dusk and Night sky (B602). So they have the colour of the card, as if they are cut out: white in light, dark in dark.
+ON_ACCENT = "ViewBackground"
 
 # Accentrood = ColorScheme-ButtonFocus (DecorationFocus in het kleurenschema, of de
 # accentkleur van KDE). NIET ColorScheme-Highlight: dat is in BugOS de zachte
@@ -30,7 +32,7 @@ FOCUS = 2  # dikte van de focusring
 # Een knop is precies de BugOS-knop: ButtonBackground (#F1EEEE / #262930), zonder rand.
 A_KNOP_ZWEEF = 0.05   # bij aanwijzen: ButtonBackground + 5% = knop_hover (#E8E4E4 / #2F333B)
 A_KNOP_DRUK = 0.10    # ingedrukt (bovenop ButtonBackground)
-A_VAK_RAND = 0.20     # rand van een leeg vinkvakje/keuzerondje (= rand_sterk, zoals in Kvantum)
+A_VAK_RAND = 0.60     # rand van een leeg vinkvakje/keuzerondje: 3:1 or more on a card in every theme (B602)
 VAK_RAND = 1.5        # dikte van die rand, zoals in Kvantum
 A_SPOOR = 0.12        # ring van het bezig-rondje
 A_SPOOR_KNOP = 0.08   # spoor van schuif en voortgang: ButtonBackground + 8%, warmgrijs zoals het snelmenu

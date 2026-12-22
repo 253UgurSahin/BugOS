@@ -185,13 +185,14 @@ def maak_svg(k: dict) -> str:
             svg.element(f"scrollbarslider-{st}-{deel}", 8, s, lambda x, y: "")
         svg.element(f"scrollbarslider-{st}", 8, 8, lambda x, y: "")
 
-    # Vinkjes en rondjes: 18 px, rond 6; aan = rood met wit.
+    # Vinkjes en rondjes: 18 px, rond 6; aan = rood met wit (a contrast theme: its own colour for what lies on the accent).
+    box_edge = {"normal": k["box"], "focused": k["box_hover"], "pressed": k["accent"], "disabled": k["box_off"]}
+
     def vakje(st: str, aan: str):
         def teken(x, y):
             m = 18
             if aan == "nee":
-                rand = {"normal": k["rand_sterk"], "focused": k["tekst3"], "pressed": k["accent"],
-                        "disabled": k["rand"]}[st]
+                rand = box_edge[st]
                 binnenk = k["vlak"] if st != "disabled" else meng(k["vlak"], k["achter"], 0.6)
                 return (f'<rect x="{f(x + 0.75)}" y="{f(y + 0.75)}" width="{f(m - 1.5)}" height="{f(m - 1.5)}" rx="5.25" '
                         f'{vul(binnenk)} stroke="{rand}" stroke-width="1.5"/>')
@@ -202,7 +203,7 @@ def maak_svg(k: dict) -> str:
                 d = "M5 9.4 7.9 12.3 13.2 6.4"
             else:
                 d = "M5.5 9h7"
-            uit += (f'<path transform="translate({f(x)} {f(y)})" d="{d}" fill="none" stroke="#FFFFFF" stroke-width="2" '
+            uit += (f'<path transform="translate({f(x)} {f(y)})" d="{d}" fill="none" stroke="{k["accent_tekst"]}" stroke-width="2" '
                     'stroke-linecap="round" stroke-linejoin="round"/>')
             return uit
         return teken
@@ -211,14 +212,13 @@ def maak_svg(k: dict) -> str:
         def teken(x, y):
             c = 9
             if not aan:
-                rand = {"normal": k["rand_sterk"], "focused": k["tekst3"], "pressed": k["accent"],
-                        "disabled": k["rand"]}[st]
+                rand = box_edge[st]
                 binnenk = k["vlak"] if st != "disabled" else meng(k["vlak"], k["achter"], 0.6)
                 return f'<circle cx="{f(x + c)}" cy="{f(y + c)}" r="8.25" {vul(binnenk)} stroke="{rand}" stroke-width="1.5"/>'
             vlak = {"normal": k["accent"], "focused": k["accent_hover"], "pressed": k["accent_hover"],
                     "disabled": k["tekst3"] + "80"}[st]
             return (f'<circle cx="{f(x + c)}" cy="{f(y + c)}" r="9" {vul(vlak)}/>'
-                    f'<circle cx="{f(x + c)}" cy="{f(y + c)}" r="3.5" fill="#FFFFFF"/>')
+                    f'<circle cx="{f(x + c)}" cy="{f(y + c)}" r="3.5" {vul(k["accent_tekst"])}/>')
         return teken
 
     for st in ("normal", "focused", "pressed", "disabled"):

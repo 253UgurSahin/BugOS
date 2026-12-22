@@ -12,6 +12,6 @@
     </style>
 
     </defs>
-    <g id="checkbox"><rect x="2" y="2" width="16" height="16" fill="none"/><path d="M8,2H12A6,6 0 0 1 18,8V12A6,6 0 0 1 12,18H8A6,6 0 0 1 2,12V8A6,6 0 0 1 8,2Z" class="ColorScheme-ButtonFocus" style="fill:currentColor"/><path d="M5.5,10.3L8.5,13.3L14.6,7" style="fill:none;stroke:#FFFFFF;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/></g>
-    <g id="radiobutton"><rect x="2" y="24" width="16" height="16" fill="none"/><circle cx="10" cy="32" r="8" class="ColorScheme-ButtonFocus" style="fill:currentColor"/><circle cx="10" cy="32" r="3" style="fill:#FFFFFF"/></g>
+    <g id="checkbox"><rect x="2" y="2" width="16" height="16" fill="none"/><path d="M8,2H12A6,6 0 0 1 18,8V12A6,6 0 0 1 12,18H8A6,6 0 0 1 2,12V8A6,6 0 0 1 8,2Z" class="ColorScheme-ButtonFocus" style="fill:currentColor"/><path d="M5.5,10.3L8.5,13.3L14.6,7" class="ColorScheme-ViewBackground" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/></g>
+    <g id="radiobutton"><rect x="2" y="24" width="16" height="16" fill="none"/><circle cx="10" cy="32" r="8" class="ColorScheme-ButtonFocus" style="fill:currentColor"/><circle cx="10" cy="32" r="3" class="ColorScheme-ViewBackground" style="fill:currentColor"/></g>
 </svg>

@@ -87,6 +87,8 @@ def palet(thema: str) -> dict:
     k["bol"] = "#FFFFFF"
     k["bol_rand"] = k["rand_sterk"] if not donker else "#00000000"
     k["vink_vlak"] = k["accent"]
+    # The edge of an empty check box or radio button, as in the BugOS apps: you must see it on a card (3:1, B602).
+    k["box"], k["box_hover"], k["box_off"] = k["tekst3"], k["tekst"], k["rand_sterk"]
     # Standaardknop: het accent als dunne laag over de knop (licht #EFD7D9, donker #4D2D35 in rust).
     k["standaard_tint"] = k["accent"] + ("33" if donker else "1F")
     return k

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from buttons_draw import (A_KNOP_DRUK, A_KNOP_ZWEEF, A_SCHAKELAAR, A_VAK_RAND, FOCUS, KORAAL, LICHT, NUL,
-                          R_GEREEDSCHAP, R_KNOP, SPOOR, VAK_RAND, WIT, ZACHT_ROOD, Blad, _evenodd, f, hint, kader,
+                          R_GEREEDSCHAP, R_KNOP, SPOOR, VAK_RAND, ON_ACCENT, ZACHT_ROOD, Blad, _evenodd, f, hint, kader,
                           klasse, kleur, rechthoek, verloop, verloop_stukjes)
 
 
@@ -196,18 +196,18 @@ def switch() -> Blad:
 
 
 def checkmarks() -> Blad:
-    """Vinkje (CheckBox) en bolletje (oude RadioButton): rood vlak met wit teken."""
+    """Vinkje (CheckBox) en bolletje (oude RadioButton): rood vlak, het teken in de kleur van de kaart."""
     b = Blad()
     x0, y0 = b.blok(16, 16)
     vak = _hoekpad_rondom(x0, y0, 16, 16, R_KNOP)
     vink = f"M{f(x0 + 3.5)},{f(y0 + 8.3)}L{f(x0 + 6.5)},{f(y0 + 11.3)}L{f(x0 + 12.6)},{f(y0 + 5)}"
     b.voeg(f'    <g id="checkbox">{rechthoek(x0, y0, 16, 16)}<path d="{vak}" {klasse("ButtonFocus")}/>'
-           f'<path d="{vink}" style="fill:none;stroke:{WIT};'
+           f'<path d="{vink}" class="ColorScheme-{ON_ACCENT}" style="fill:none;stroke:currentColor;'
            f'stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/></g>')
     x0, y0 = b.blok(16, 16)
     b.voeg(f'    <g id="radiobutton">{rechthoek(x0, y0, 16, 16)}'
            f'<circle cx="{f(x0 + 8)}" cy="{f(y0 + 8)}" r="8" {klasse("ButtonFocus")}/>'
-           f'<circle cx="{f(x0 + 8)}" cy="{f(y0 + 8)}" r="3" {kleur(WIT)}/></g>')
+           f'<circle cx="{f(x0 + 8)}" cy="{f(y0 + 8)}" r="3" {klasse(ON_ACCENT)}/></g>')
     return b
 
 
@@ -219,7 +219,7 @@ def _hoekpad_rondom(x: float, y: float, w: float, h: float, r: float) -> str:
 
 def radiobutton() -> Blad:
     """Keuzerondje: uit = wit rondje met een grijze rand (zoals het vinkvakje en Kvantum),
-    aan = rood met een witte stip."""
+    aan = rood met een stip in de kleur van de kaart."""
     b = Blad()
     x0, y0 = b.blok(16 * 3 + 20 + 22 + 6 * 4 + 6 + 16, 22)
     c = 8
@@ -239,5 +239,5 @@ def radiobutton() -> Blad:
     x += 28
     b.voeg(hint("hint-size", x, y0, 16, 16))
     x += 20
-    b.voeg(f'    <circle id="symbol" cx="{f(x + 3)}" cy="{f(y0 + 3)}" r="3" {kleur(WIT)}/>')
+    b.voeg(f'    <circle id="symbol" cx="{f(x + 3)}" cy="{f(y0 + 3)}" r="3" {klasse(ON_ACCENT)}/>')
     return b
