@@ -347,6 +347,29 @@ ok(dialog.key == K["Meta"] and dialog.toetsen.text() == "Win", "recording: the W
 QTest.keyClick(dialog, Qt.Key.Key_Escape)
 ok(dialog.result() == QDialog.DialogCode.Rejected and not dialog.isVisible(), "recording: Esc cancels")
 
+# A key that people type with is not a shortcut by itself: KWin would take it from every program, also from the search of
+# Settings (B403). F keys, PrtSc and the keys for sound and media are fine alone.
+NONE = Mod.NoModifier
+dialog = page_mod.KeyCaptureDialog(window, "Lock", [META | K["L"]])
+dialog.show()
+for key, mods in ((Qt.Key.Key_E, NONE), (Qt.Key.Key_E, Mod.ShiftModifier), (Qt.Key.Key_Eacute, NONE), (Qt.Key.Key_1, NONE),
+                  (Qt.Key.Key_1, Mod.KeypadModifier), (Qt.Key.Key_Space, NONE), (Qt.Key.Key_Tab, NONE),
+                  (Qt.Key.Key_Backtab, Mod.ShiftModifier), (Qt.Key.Key_Return, NONE), (Qt.Key.Key_Enter, Mod.KeypadModifier),
+                  (Qt.Key.Key_Left, NONE), (Qt.Key.Key_Home, Mod.ShiftModifier), (Qt.Key.Key_PageDown, NONE),
+                  (Qt.Key.Key_CapsLock, NONE), (Qt.Key.Key_Menu, NONE), (Qt.Key.Key_Dead_Acute, NONE)):
+    QTest.keyClick(dialog, key, mods)
+    ok(not dialog.key and not dialog.bewaar.isEnabled() and dialog.nu.text().endswith(" needs Ctrl, Alt or Win"),
+       f"recording: {key.name[4:]} without Ctrl, Alt or Win is refused, with the reason ({dialog.key:#x}, {dialog.nu.text()!r})")
+for key, mods in ((Qt.Key.Key_F5, NONE), (Qt.Key.Key_F5, Mod.ShiftModifier), (Qt.Key.Key_Print, NONE), (Qt.Key.Key_Pause, NONE),
+                  (Qt.Key.Key_VolumeUp, NONE), (Qt.Key.Key_MediaTogglePlayPause, NONE), (Qt.Key.Key_Calculator, NONE)):
+    QTest.keyClick(dialog, key, mods)
+    ok(dialog.key == key | mods.value and dialog.bewaar.isEnabled() and dialog.nu.text() == "Now: Win+L",
+       f"recording: {key.name[4:]} alone is fine ({dialog.key:#x}, {dialog.nu.text()!r})")
+QTest.keyClick(dialog, Qt.Key.Key_E)
+ok(dialog.key == Qt.Key.Key_Calculator and dialog.toetsen.text() == page_mod.key_text(int(Qt.Key.Key_Calculator)),
+   f"recording: a refused key leaves what was recorded ({dialog.toetsen.text()!r})")
+QTest.keyClick(dialog, Qt.Key.Key_Escape)
+
 real_exec = page_mod.KeyCaptureDialog.exec
 page_mod.KeyCaptureDialog.exec = lambda self: (self.zet(META | K["D"]), QDialog.DialogCode.Accepted)[1]
 fake.blocked.clear()

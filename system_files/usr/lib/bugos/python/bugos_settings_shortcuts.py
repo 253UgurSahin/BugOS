@@ -22,7 +22,16 @@ MODIFIERS = (Qt.Key.Key_Control, Qt.Key.Key_Shift, Qt.Key.Key_Alt, Qt.Key.Key_Me
 MODIFIER_MASK = (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
                  | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier
                  | Qt.KeyboardModifier.KeypadModifier)   # for KWin the numeric keypad has keys of its own
+NOT_TYPING = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier
 SEARCH_LIMIT = 60   # results shown at once while searching
+
+
+def fine_alone(key: Qt.Key) -> bool:
+    """Can this key be a shortcut without Ctrl, Alt or Win? Only when nobody types with it: the F keys, PrtSc, and the keys for
+    media, programs and such (Key_Back and up). Any other key would be gone from every program (B403)."""
+    k = Qt.Key
+    return (key in (k.Key_Print, k.Key_Pause, k.Key_ScrollLock, k.Key_Help) or k.Key_F1 <= key <= k.Key_F35
+            or k.Key_Back <= key < 0x01001000 or key >= k.Key_MediaLast)
 
 
 def as_kwin_reports(key: Qt.Key, mods: Qt.KeyboardModifier) -> int:
@@ -72,8 +81,9 @@ class KeyCaptureDialog(QDialog):
         self.toetsen.setMinimumHeight(px(64))
         self.toetsen.setAccessibleName(t("Nieuwe sneltoets", "New shortcut"))
         lay.addWidget(self.toetsen)
-        self.nu = label(t("Nu: {keys}", "Now: {keys}").format(keys=keys_text(huidig)) if huidig else
-                        t("Nu: geen sneltoets", "Now: no shortcut"), "klein")
+        self.now = (t("Nu: {keys}", "Now: {keys}").format(keys=keys_text(huidig)) if huidig else
+                    t("Nu: geen sneltoets", "Now: no shortcut"))
+        self.nu = label(self.now, "klein")
         lay.addWidget(self.nu)
         knoppen = QHBoxLayout()
         knoppen.addStretch(1)
@@ -117,7 +127,11 @@ class KeyCaptureDialog(QDialog):
             self.toetsen.setText((deel + "+…") if deel else t("Druk op de nieuwe toetsen…", "Press the new keys…"))
             return
         self._alleen_meta = False
-        self.zet(as_kwin_reports(key, mods))
+        new = as_kwin_reports(key, mods)
+        if not (mods & NOT_TYPING or fine_alone(key)):
+            self.nu.setText(t("{key} kan alleen met Ctrl, Alt of Win", "{key} needs Ctrl, Alt or Win").format(key=key_text(new)))
+            return
+        self.zet(new)
 
     def keyReleaseEvent(self, e) -> None:  # noqa: N802
         if self._alleen_meta and Qt.Key(e.key()) in (Qt.Key.Key_Meta, Qt.Key.Key_Super_L, Qt.Key.Key_Super_R):
@@ -127,6 +141,7 @@ class KeyCaptureDialog(QDialog):
     def zet(self, key: int) -> None:
         self.key = key
         self.toetsen.setText(key_text(key))
+        self.nu.setText(self.now)
         self.bewaar.setEnabled(True)
 
 
