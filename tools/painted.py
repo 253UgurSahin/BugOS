@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from collections import Counter
 
-from PySide6.QtCore import QRect
+from PySide6.QtCore import QPoint, QRect
 from PySide6.QtGui import QColor, QImage
+from PySide6.QtWidgets import QWidget
 
 
 def luminance(colour: str) -> float:
@@ -47,3 +48,20 @@ def mark_on(picture: QImage, colour: str, box: QRect | None = None) -> float:
         return 0.0
     dx, dy = r.width() // 5, r.height() // 5
     return max(ratio(c, colour) for c in pixels(picture, r.adjusted(dx, dy, -dx, -dy)))
+
+
+def is_pill(window: QWidget, button: QWidget) -> bool:
+    """A filled button with round ends: its four corners show what is behind it, the middle of its sides does not.
+    (Qt draws square corners when a style sheet asks for a corner of more than half the height.)"""
+    def far(a: QColor, b: QColor) -> int:
+        return max(abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue()))
+
+    picture = window.grab().toImage()
+    box = QRect(button.mapTo(window, QPoint(0, 0)), button.size())
+    for x, out in ((box.left(), -1), (box.right(), 1)):
+        side = picture.pixelColor(x - 2 * out, box.center().y())
+        for y, away in ((box.top(), -1), (box.bottom(), 1)):
+            corner, behind = picture.pixelColor(x, y), picture.pixelColor(x + out, y + away)
+            if far(corner, side) <= far(corner, behind):
+                return False
+    return True

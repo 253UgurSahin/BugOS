@@ -45,6 +45,7 @@ def klopt(voorwaarde: bool, wat: str) -> None:
 
 
 import bugos_videos as vd  # noqa: E402
+from painted import is_pill, luminance, mark_on, ratio  # noqa: E402
 
 # ------------------------------------------------------------------------------------------------ namen en volgorde
 klopt(vd.is_video("a.MKV") and vd.is_video("/x/b.mp4") and not vd.is_video("c.srt") and not vd.is_video("d.mp3"),
@@ -785,6 +786,8 @@ for other in (VIDEOS / "Film.mp4", TMP / "Long.mp4"):
         v.open_video(lang)
         _at.append((plays_at() // 1000, v.k_begin.isVisibleTo(v.s_boven), v.osd.text()))
 klopt(_at == [(17, True, "Verder bij 0:17")] * 4, f"B556: also with another video before it, a film goes on where you were ({_at})")
+klopt(is_pill(v, v.k_begin) and v.k_begin.height() == 32, "B603: 'From the start' has round ends, like every button "
+      f"({v.k_begin.width()} x {v.k_begin.height()})")
 v.k_begin.click()
 klopt(wacht(lambda: v.speler.position() < 1500, 3) and v.plekken.hervat(lang) == 0, "'Vanaf het begin' werkt")
 v.speler.setPosition(25_000)
@@ -807,7 +810,6 @@ klopt(wacht(lambda: v.speler.mediaStatus() == S.EndOfMedia, 6) and v.k_hierna.is
       and "Aflevering 2" in v.k_hierna.text(), "aan het eind: een knop 'Volgende: Aflevering 2'")
 # That button has the accent colour: its words and its icon are clear in every theme (as on "Open another video").
 import bugos_ui  # noqa: E402
-from painted import luminance, mark_on, ratio  # noqa: E402
 from PySide6.QtCore import QRect  # noqa: E402
 from PySide6.QtWidgets import QPushButton  # noqa: E402
 
@@ -918,6 +920,9 @@ klopt(_told == ["'codec' kan niet afgespeeld worden.\nVLC uit de Winkel kan meer
                 "'gone' is niet gevonden.\nMisschien is het bestand verplaatst of verwijderd.",
                 "'folder' kan niet geopend worden.\nMisschien heb je geen toegang tot dit bestand."],
       f"B574: a kind of video that BugOS does not know, a file that is gone, one that you may not open ({_told})")
+_pills = v.foutvlak.findChildren(QPushButton)
+klopt(len(_pills) == 2 and all(is_pill(v, b) and b.height() == 32 for b in _pills),
+      f"B603: the buttons there have round ends too ({', '.join(b.text() for b in _pills)})")
 
 # B556: open the same file again. Qt skips the address it has already, so a file that did not play did nothing at all the
 # second time, and a file that was replaced since stayed the old one.

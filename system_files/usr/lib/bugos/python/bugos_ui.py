@@ -458,6 +458,8 @@ QPushButton[groot="true"] {{ padding: 10px 22px; font-size: 14px; border-radius:
 QPushButton[groot="true"][ring="true"] {{ padding: 9px 21px; }}
 QPushButton[klein="true"] {{ padding: 4px 8px; }}
 QPushButton[klein="true"][ring="true"] {{ padding: 3px 7px; }}
+/* Qt's own question windows: 32 px high, as Knop. On a lower button Qt leaves the round corners out. */
+QDialogButtonBox QPushButton, QColorDialog QPushButton {{ min-height: 18px; }}
 
 QPushButton#tegel {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 12px; padding: 0; text-align: left; }}
 QPushButton#tegel:hover {{ background: {k['vlak_hover']}; border: 1px solid {k['rand_sterk']}; }}

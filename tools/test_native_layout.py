@@ -431,7 +431,10 @@ import bugos_ui  # noqa: E402
 from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtGui import QAction, QColor, QImage  # noqa: E402
-from PySide6.QtWidgets import QApplication, QDialog, QLabel, QLineEdit, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QApplication, QDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout, QWidget,
+)
+from painted import is_pill  # noqa: E402
 
 fouten = 0
 
@@ -474,6 +477,14 @@ css = app.styleSheet()
 # The redesign of 2026-12 (direction C, "Scherp"): compact, buttons are pills, one typeface (Inter).
 klopt(Knop("x").minimumHeight() == px(32), f"P01: a plain button is 32 px high ({Knop('x').minimumHeight()})")
 klopt(Knop("x", groot=True).minimumHeight() == px(40), "P02: the big main button is 40 px high")
+_box = QMessageBox(QMessageBox.Icon.Question, "Stop?", "Stop the backup?",
+                   QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
+_box.show()
+verwerk()
+_plain = _box.findChildren(QPushButton)
+klopt(len(_plain) == 2 and all(b.height() == 32 and is_pill(_box, b) for b in _plain), "B603: the buttons in a question window "
+      f"of Qt itself are 32 px high too, with round ends ({', '.join(f'{b.width()} x {b.height()}' for b in _plain)})")
+_box.close()
 klopt("padding: 6px 16px; font-size: 13px" in css and "padding: 5px 15px" in css,
       "P01: buttons have 6 px 16 px inner space (5 px 15 px with the red focus ring), so the size does not jump")
 klopt('QPushButton[groot="true"] { padding: 10px 22px;' in css, "P02: the big button has 10 px 22 px inner space")
@@ -1205,7 +1216,7 @@ klopt(any(x[2].startswith("Logitech mouse") for x in _talen["en"]),
 
 # The focus ring of the red main button (2026-12): a red ring with a gap around it when you Tab to it, nothing after a
 # mouse click (a border right on the red was a dark line in the light theme, and it also stayed after every click).
-from PySide6.QtWidgets import QHBoxLayout, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QHBoxLayout  # noqa: E402
 
 _fw = QWidget()
 _fl = QHBoxLayout(_fw)
