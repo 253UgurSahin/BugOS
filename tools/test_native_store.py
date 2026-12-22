@@ -524,7 +524,8 @@ _k = w.meer_kaarten[0]
 klopt(isinstance(_k, winkel.FlathubKaart) and _k.knop.text() == "Bekijken" and _k.knop.accessibleDescription()
       and _k.accessibleName(), "F2: een app van Flathub heeft 'Bekijken' (geen installeren met één klik), met namen voor de schermlezer")
 _k.knop.click()
-klopt(w.stapel.currentIndex() == 1 and "install" not in LOG.read_text(),
+# (A line that starts with install: asking the sizes, "--columns=ref,download-size,installed-size", is no install.)
+klopt(w.stapel.currentIndex() == 1 and not [r for r in LOG.read_text().splitlines() if r.startswith("install")],
       "F2: 'Bekijken' opent de pagina van de app en installeert niets")
 w.terug()
 klopt(w.stapel.currentIndex() == 0 and w.zoek.text() == "muziek" and w.focusWidget() is _k.knop,
