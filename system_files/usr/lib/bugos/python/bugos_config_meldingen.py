@@ -81,16 +81,18 @@ def zet_stil_bij_games(aan: bool) -> None:
 
 
 def meldingsgeluid() -> bool:
+    """The switch KDE's notification library listens to in every KDE app, as 'Enable notification sounds' in KDE's own
+    settings."""
     if _c.VOORBEELD:
         return _c._VB["geluidje"]
-    return _c.kde_lees("plasmanotifyrc", "DoNotDisturb", "NotificationSoundsMuted", "false") != "true"
+    return _c.kde_lees("kdeglobals", "Sounds", "Enable", "true") != "false"
 
 
 def zet_meldingsgeluid(aan: bool) -> None:
     if _c.VOORBEELD:
         _c._VB["geluidje"] = aan
         return
-    _c.kde_schrijf("plasmanotifyrc", "DoNotDisturb", "NotificationSoundsMuted", "false" if aan else "true")
+    _c.kde_schrijf("kdeglobals", "Sounds", "Enable", "true" if aan else "false")
 
 
 # Het tandwiel op een melding: Plasma opent dan zijn eigen (technische) pagina 'Meldingen - Systeeminstellingen'.

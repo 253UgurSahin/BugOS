@@ -382,6 +382,15 @@ opdr, _ = vang(bi.zet_nachtlicht, True)
 klopt(any(c[0] == "kwriteconfig6" and "--notify" in c and "NightColor" in c and c[-1] == "true" for c in opdr),
       "U009: nachtlicht aan zegt het meteen tegen KWin (--notify)")
 
+# B261: 'Sound with a notification' is the switch that KDE's notification library listens to in every KDE app
+# (KNotifications, NotifyByAudio): kdeglobals [Sounds] Enable, on unless it says false.
+_sounds = ("--file", "kdeglobals", "--group", "Sounds", "--key", "Enable")
+_wrote = [next((c for c in vang(bi.zet_meldingsgeluid, _on)[0] if c[0] == "kwriteconfig6"), ()) for _on in (False, True)]
+klopt(_wrote == [("kwriteconfig6", *_sounds, "--notify", x) for x in ("false", "true")],
+      f"B261: the sound of notifications off and on: kdeglobals [Sounds] Enable ({_wrote})")
+_read = [vang(bi.meldingsgeluid, antwoord=lambda c, v=v: (0, v if c[1:7] == _sounds else c[-1]))[1] for v in ("false\n", "true\n")]
+klopt(_read == [False, True], f"B261: and Settings reads it there ({_read})")
+
 
 # U011: een bekend netwerk met een veranderd wachtwoord: opnieuw vragen, en het opgeslagen netwerk starten met
 # --ask (wachtwoord via de invoer, nooit op de opdrachtregel).
