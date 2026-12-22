@@ -175,19 +175,21 @@ class LightingPage(Blad):
         def last() -> bool:
             return click == self.click
 
-        def failed(service: bool) -> None:
+        def failed() -> None:
             self.melding.toon(t("Kan de verlichting niet aanzetten.", "Couldn't turn on Lighting.") if on else
                               t("Kan de verlichting niet uitzetten.", "Couldn't turn off Lighting."), "fout")
-            if service:
-                self.cfg["enabled"] = not on
+            if on:
+                self.set_enabled(False)   # all of it: systemd would go on starting the server, also at every sign-in
+            else:
+                self.cfg["enabled"] = True
                 self.save()
-            self.show_cfg()
+                self.show_cfg()
 
         def switched(ok) -> None:
             if not last():
                 return
             if not ok:
-                failed(service=True)
+                failed()
             elif on:
                 # bugos-lighting.service sets the saved lighting once the devices are found; here only the list.
                 op_achtergrond(self, lambda: bl.devices(wait=20.0, settled=True), listed)
@@ -196,7 +198,7 @@ class LightingPage(Blad):
 
         def listed(found) -> None:
             if last():
-                self.show_devices(found) if found is not None else failed(service=False)
+                self.show_devices(found) if found is not None else failed()
 
         # Clicked again while the password is asked: that click waits for this one, and only the last one counts.
         in_order(self, lambda: not last() or bl.set_service(bool(on), last), switched)

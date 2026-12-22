@@ -766,6 +766,22 @@ settle()
 seen = (said(), page.master.isChecked(), bl.load()["enabled"])
 check(seen == ("Couldn't turn off Lighting.", True, True),
       f"page: the server cannot be stopped: the message is about turning Lighting off, and it is still on ({seen})")
+
+# B386: when Lighting cannot be turned on, all of it goes back, not only the switch: systemd would start a server that
+# crashes again and again, now and at every sign-in, and the buses would stay open to every program.
+ANSWER.write_text("given")
+seen = {}
+for what, code, found in (("systemd cannot start the server", 1, []), ("the server does not answer", 0, None)):
+    fake("systemctl", f'''case "$*" in *"enable --now bugos-openrgb.service") touch "{SERVER}"; exit {code};;
+*"disable --now bugos-openrgb.service") rm -f "{SERVER}";; esac''')
+    bl.devices = lambda found=found, **_how: found
+    shows(False)
+    page.master.click()
+    settle()
+    seen[what] = (said(), page.master.isChecked(), bl.load()["enabled"], SERVER.exists(), FLAG.exists(),
+                  "smbus-on" in CALLS.read_text())
+check(set(seen.values()) == {("Couldn't turn on Lighting.", False, False, False, False, True)},
+      f"page: Lighting cannot be turned on: it is off again completely, with its server and the buses ({seen})")
 bl.apply = real_apply
 bl.devices = real_devices
 os.environ["PATH"] = path
