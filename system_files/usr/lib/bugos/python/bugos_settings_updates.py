@@ -93,7 +93,7 @@ class ChangesList(QWidget):
         verborgen = len(self.regels) - self.FIRST
         self.meer.setVisible(verborgen > 0)
         self.meer.setText(t("Minder tonen", "Show less") if self.open else
-                          t(f"Alles tonen ({len(self.regels)})", f"Show all ({len(self.regels)})"))
+                          t("Alles tonen ({n})", "Show all ({n})").format(n=len(self.regels)))
 
 
 # Pictures and tests (no real update server, no real image): believable notes.
@@ -168,10 +168,8 @@ class UpdateDetailsPage(Blad):
 
     sleutel, icoon = "updatedetails", "verversen"
     titel_nl, titel_en = "Updatedetails", "Update details"
-    uitleg_nl = ("Voor gevorderden: de versies op deze computer, wanneer BugOS keek en bijwerkte, en alle pakketten. "
-                 "Hier hoef je normaal niet te zijn.")
-    uitleg_en = ("For advanced users: the versions on this computer, when BugOS checked and updated, and all "
-                 "packages. You normally never need to be here.")
+    uitleg_nl = "Versies, geschiedenis en pakketten op deze computer."
+    uitleg_en = "Versions, history and packages on this computer."
     zoekwoorden = ("updatedetails versies pakketten rpm flatpak laatst gezocht laatst bijgewerkt image digest "
                    "update details versions deployments packages rpm flatpak last check last update image digest "
                    "layered overrides rpm-ostree bootc advanced")
@@ -203,8 +201,7 @@ class UpdateDetailsPage(Blad):
 
         rij = QHBoxLayout()
         self.kopieer = Knop(t("Gegevens kopiëren", "Copy details"), "gewoon", "lijn:kopieer")
-        self.kopieer.setToolTip(t("Om te plakken in een bericht als je om hulp vraagt",
-                                  "To paste into a message when you ask for help"))
+        self.kopieer.setToolTip(t("Kopieert de gegevens naar het klembord", "Copies the details to the clipboard"))
         self.kopieer.clicked.connect(lambda _c=False: self.kopieer_gegevens())
         rij.addWidget(self.kopieer)
         rij.addStretch(1)
@@ -270,9 +267,9 @@ class UpdateDetailsPage(Blad):
         for d in deps:
             bits = [ud.role_name(d["role"])]
             if d.get("timestamp"):
-                bits.append(t(f"gebouwd {ud.nice_date(d['timestamp'])}", f"built {ud.nice_date(d['timestamp'])}"))
+                bits.append(t("gebouwd {datum}", "built {datum}").format(datum=ud.nice_date(d["timestamp"])))
             if d.get("short"):
-                bits.append(t(f"image {d['short']}", f"image {d['short']}"))
+                bits.append(t("image {id}", "image {id}").format(id=d["short"]))
             if d.get("pinned"):
                 bits.append(t("vastgezet", "pinned"))
             r = Rij("vink" if d["role"] == "current" else "verversen", f"BugOS {ud.nice_version(d['version']) or '?'}",
@@ -305,11 +302,11 @@ class UpdateDetailsPage(Blad):
                 self.veranderd.voeg(r)
         if known and not changed:
             self.veranderd.voeg(Rij("vink", t("Geen pakketten veranderd", "No packages changed"),
-                                    t("BugOS is precies zoals hij gebouwd is: niets erbij gezet, weggehaald of vervangen.",
-                                      "BugOS is exactly as it was built: nothing added, removed or replaced.")))
+                                    t("Niets toegevoegd, verwijderd of vervangen.",
+                                      "Nothing added, removed or replaced.")))
         # Packages and apps.
         pk = info.get("packages") or []
-        self.pakket_kop.setText(t(f"Systeempakketten ({len(pk)})", f"System packages ({len(pk)})"))
+        self.pakket_kop.setText(t("Systeempakketten ({n})", "System packages ({n})").format(n=len(pk)))
         self.pakketten.clear()
         for name, version, arch in pk:
             it = QTreeWidgetItem([name, version, arch])
@@ -319,7 +316,7 @@ class UpdateDetailsPage(Blad):
         for w in (self.pakket_kop, self.pakket_zoek, self.pakketten):
             w.setVisible(bool(pk))
         apps = info.get("apps") or []
-        self.apps_kop.setText(t(f"Flatpak-apps ({len(apps)})", f"Flatpak apps ({len(apps)})"))
+        self.apps_kop.setText(t("Flatpak-apps ({n})", "Flatpak apps ({n})").format(n=len(apps)))
         self.apps.clear()
         for a in apps:
             waar = {"system": t("iedereen", "everyone"), "user": t("alleen jij", "only you")}.get(a["where"], a["where"])
@@ -345,8 +342,7 @@ class UpdateDetailsPage(Blad):
         auto = status_van("bugos-updates")
         tekst = ud.support_text(self.info, versie(), t("vanzelf", "automatic") if auto else t("zelf", "you choose"))
         QApplication.clipboard().setText(tekst)
-        self.melding.toon(t("Gekopieerd. Je kunt het nu plakken in een bericht.",
-                            "Copied. You can now paste it into a message."), "goed")
+        self.melding.toon(t("Gekopieerd.", "Copied."), "goed")
 
 
 _NU = time.time()

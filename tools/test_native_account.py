@@ -339,7 +339,7 @@ klopt("PathChanged=/etc/passwd" in _t140[0] and "WantedBy=paths.target" in _t140
       and "systemctl enable bugos-account-cleanup.path bugos-account-cleanup.service\n"
       in (ROOT / "build_files/build.sh").read_text(encoding="utf-8") and os.access(CLEANUP, os.X_OK),
       "B140: it runs whenever /etc/passwd changes (Settings, KDE's Users page, a terminal) and at every start")
-# B151: the same for the automatic sign-in: Log in without a password, and Start in Console mode.
+# B151: the same for the automatic sign-in: Sign in automatically, and Start in Console mode.
 _left = {}
 for _who in ("gone-person", "root"):
     for _f in _SIGN_IN:
@@ -777,12 +777,14 @@ _locks = {}
 for _minutes in (15, 10, 0):
     inl.toon((bi.gebruiker(), _minutes, True))
     _locks[_minutes] = ([k.text() for k in inl.slot.knoppen.values() if k.isChecked()], inl.slot_rij.uitleg.text())
-klopt(_locks == {15: (["15 min"], "Daarna is je wachtwoord nodig"), 10: ([], "Nu: 10 min · Daarna is je wachtwoord nodig"),
-                 0: (["Nooit"], "Daarna is je wachtwoord nodig")},
+klopt(_locks == {15: (["15 min"], "Als je de computer niet gebruikt"),
+                 10: ([], "Nu: 10 min · Als je de computer niet gebruikt"),
+                 0: (["Nooit"], "Als je de computer niet gebruikt")},
       f"B267: the screen locks after 10 minutes: no button is chosen, and the row says so ({_locks})")
 _rijen25 = {r.titel.text(): r.uitleg.text() for r in inl.mensen_rijen}
 klopt(set(_rijen25) == {"Werk", "Huiswerk", "Gast"} and "Bugie" not in _rijen25
-      and "Standaard" in _rijen25["Huiswerk"] and "Beheerder" in _rijen25["Werk"] and "inlognaam werk" in _rijen25["Werk"]
+      and "Standaard" in _rijen25["Huiswerk"] and "Beheerder" in _rijen25["Werk"]
+      and "gebruikersnaam werk" in _rijen25["Werk"]
       and inl.voeg_rij.titel.text() == "Iemand toevoegen" and inl.g3.lay.indexOf(inl.voeg_rij) > 0
       and [r.titel.text() for r in inl.mensen_rijen] == ["Gast", "Huiswerk", "Werk"],
       f"25: Andere mensen: drie mensen op naam (jij niet), soort en inlognaam, onderaan 'Iemand toevoegen' ({_rijen25})")
@@ -813,7 +815,8 @@ next(f for _i, tekst, f in inl.menu_voor(_gast28) if tekst.startswith("Verwijder
 wacht()
 bugos_shell.VraagDialoog.exec = _oud28
 klopt(len(inl.mensen_rijen) == 2 and "Gast" not in [r.titel.text() for r in inl.mensen_rijen]
-      and _gezien28 and _gezien28[0][0] == "Gast verwijderen?" and "USB-stick" in _gezien28[0][1]
+      and _gezien28 and _gezien28[0][0] == "Gast verwijderen?"
+      and "Dit kan niet ongedaan worden gemaakt." in _gezien28[0][1]
       and _gezien28[0][3] == "Annuleren" and "is verwijderd" in inl.melding.tekst.text(),
       f"28: verwijderen vraagt het eerst (Enter = Annuleren) en dan is Gast weg ({_gezien28}, {inl.melding.tekst.text()!r})")
 _een_beheerder = [bi.Persoon("bugie", "Bugie", 1000, False, ik=True), bi.Persoon("werk", "Werk", 1501, True)]
@@ -898,7 +901,7 @@ inl.wijzig_naam()
 wacht()
 bugos_shell.VraagDialoog.exec = _oud28
 klopt(_gezien_n[1:] == [("Een naam mag geen : of , bevatten.", "Piet: thuis"), ("Te lang: hooguit 64 tekens.", "A" * 65)]
-      and inl.ik.titel.text() == '"Piet"' and inl.melding.tekst.text() == 'Je heet nu "Piet".',
+      and inl.ik.titel.text() == '"Piet"' and inl.melding.tekst.text() == 'Je naam is veranderd in "Piet".',
       f"B152: the reason, with the name you typed still there ({_gezien_n[1:]}, {inl.melding.tekst.text()!r})")
 bi._VB["volledige_naam"] = "Bugie"
 ca._VB_ACCOUNT["mensen"] = None
@@ -1033,8 +1036,8 @@ klopt(set(_m29) == {"Als eerste gebruiken", "Weghalen"} and _m29a == ["Weghalen"
       f"H: menu: 'Als eerste gebruiken' (niet bij de eerste) en 'Weghalen' ({list(_m29)}, {_m29a})")
 _m29["Als eerste gebruiken"]()
 wacht()
-klopt([r.titel.text() for r in tp.toetsenbord_rijen][0] == "Belgisch (AZERTY)" and "meteen typen" in tp.melding.tekst.text()
-      and tp.inlog_rij is not None, f"H: Belgisch als eerste; meteen typen ({tp.melding.tekst.text()!r})")
+klopt([r.titel.text() for r in tp.toetsenbord_rijen][0] == "Belgisch (AZERTY)" and tp.melding.tekst.text() == "Klaar."
+      and tp.inlog_rij is not None, f"H: Belgisch als eerste ({tp.melding.tekst.text()!r})")
 tp.inlog_rij.rechts.click()
 wacht()
 klopt(tp.inlog_rij is None and ca._VB_ACCOUNT["toetsenbord_inlog"] == ("be", "")
@@ -1062,7 +1065,7 @@ tp.voeg_toetsenbord.geklikt.emit()
 wacht()
 sa.KiesDialoog = _oud29
 _items29 = _kies29[0][1] if _kies29 else []
-klopt(_kies29 and _kies29[0][0] == "Welk toetsenbord?" and _items29[0][1] == "Engels (VS)"
+klopt(_kies29 and _kies29[0][0] == "Kies een toetsenbord" and _items29[0][1] == "Engels (VS)"
       and _I("be") not in [i for i, _n in _items29] and "AZERTY" in _kies29[0][2]
       and [r.titel.text() for r in tp.toetsenbord_rijen][1].startswith("VS-Internationaal"),
       f"H: toevoegen: een zoeklijst, de bekende bovenaan, Belgisch (heb je al) niet ({len(_items29)} keuzes)")

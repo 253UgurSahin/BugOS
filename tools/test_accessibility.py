@@ -369,7 +369,7 @@ def shown() -> list[str]:
 
 
 titles = shown()
-want = ["Big letters", "Animation effects", "Big mouse pointer", "Pointer colour", "Bring the whole screen closer",
+want = ["Large text", "Animation effects", "Big mouse pointer", "Pointer colour", "Zoom",
         "Colour filter", "Invert colours", "Mono audio", "Flash the screen for alerts", "Live captions",
         "Sticky keys", "Slow keys", "Bounce keys", "Mouse keys", "On-screen keyboard", "Screen reader"]
 check(all(w in titles for w in want), f"page: every row in the preview ({[w for w in want if w not in titles]})")
@@ -416,7 +416,7 @@ settle()
 titles = shown()
 gone = ["Screen reader", "Pointer colour", "Colour filter", "Invert colours", "Mono audio", "Flash the screen for alerts",
         "Live captions", "On-screen keyboard"]
-check(not any(g in titles for g in gone) and "Big letters" in titles and "Sticky keys" in titles,
+check(not any(g in titles for g in gone) and "Large text" in titles and "Sticky keys" in titles,
       f"page: rows the image cannot do are not shown ({[g for g in gone if g in titles]})")
 check(not page.filter_kaart.isVisibleTo(page) and not page.filter_kop.isVisibleTo(page)
       and not page.horen_kaart.isVisibleTo(page) and not page.horen_kop.isVisibleTo(page),

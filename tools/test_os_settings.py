@@ -736,7 +736,7 @@ _live = _sys.UpdatesPagina(venster)
 del os.environ["BUGOS_CMDLINE"]
 _knoppen = [k.text() for k in _live.findChildren(QPushButton)]
 klopt(_live.auto is None and "Nu updaten" not in _knoppen and "Update now" not in _knoppen
-      and any(r for r in _live.findChildren(QLabel) if "USB-stick" in r.text() or "USB stick" in r.text())
+      and any("nadat BugOS is geïnstalleerd" in r.text() for r in _live.findChildren(QLabel))
       and len(_live.findChildren(_sys.QWidget)) > 20,
       "U093: live-USB: Updates zegt dat het daar niet kan, zonder knoppen; de rest van de pagina staat er wel")
 _live.deleteLater()
@@ -828,7 +828,7 @@ from PySide6.QtWidgets import QLabel  # noqa: E402
 _teksten = [w.text() for w in venster.paginas["spelen"].findChildren(QLabel)]
 klopt(any(x in ("Prestatie-overlay", "Performance overlay") for x in _teksten),
       "U017: Settings has the performance overlay choice under Game mode")
-# B131: 'Previous version kept - You can always go back' only when there is a version to go back to. A new installation
+# B131: 'Previous version kept', with Go back, only when there is a version to go back to. A new installation
 # has one version, and the row was there too; only after a click it said that there is no older version.
 _real = _sys.versies, _sys.kan_terug
 _rows = {}
@@ -1167,8 +1167,8 @@ try:
 finally:
     bi.VOORBEELD = True
     _sys.versies, _sys.kan_terug, _sys.status_van, _sys.bestaat = _real
-klopt(_lines == {True: ("", "Updates gaan vanzelf. Je hoeft niets te doen.", True),
-                 False: ("", "Jij kiest wanneer. BugOS meldt het als er een update is.", True)},
+klopt(_lines == {True: ("", "Updates worden automatisch geïnstalleerd.", True),
+                 False: ("", "Je krijgt een melding als er een update is.", True)},
       f"B135: Updates says how updates go when it knows, not the opposite first ({_lines})")
 
 _card = GraphicsCardPage(venster)
@@ -1430,7 +1430,7 @@ _QMB2.exec = lambda self: (_teksten.append(self.uitleg.text()), _std.append(self
 _up.updates = lambda wat: _gestart.append(wat)
 _up.vraag_terug()
 _QMB2.exec, _up.updates = _oud_exec, _oud_up
-klopt(_teksten and "wachtwoord" in _teksten[0] and "wifi" in _teksten[0] and not _gestart,
+klopt(_teksten and "Wachtwoorden" in _teksten[0] and "wifi" in _teksten[0] and not _gestart,
       f"U368: 'terug' waarschuwt eerst dat wachtwoord, gebruikers en wifi ook teruggaan; Annuleren doet niets ({_gestart})")
 klopt(_std == ["Annuleren"], f"U380: in de vraag 'terug' doet Enter uit gewoonte niets (Annuleren is de standaard) ({_std})")
 
@@ -1518,7 +1518,7 @@ _up.klaar_met("hand", 1, _t422("Dat lukte niet: de keuze kon niet bewaard worden
 klopt("could not be saved" in _up.melding.tekst.text() or "kon niet bewaard" in _up.melding.tekst.text(),
       f"U422: updatekeuze niet bewaard: Instellingen zegt waarom ({_up.melding.tekst.text()!r})")
 _up.klaar_met("nu", 1, "error: Writing objects: No space left on device\n")
-klopt("vol" in _up.melding.tekst.text() and "online" not in _up.melding.tekst.text(),
+klopt("niet genoeg ruimte" in _up.melding.tekst.text() and "online" not in _up.melding.tekst.text(),
       f"U411: updaten met een volle computer: dat wordt gezegd ({_up.melding.tekst.text()!r})")
 # A nearly full disk (B038): ostree keeps 3 % of the disk free (15 GB of 500 GB) and refuses with other words than 'No
 # space left on device'. Also for an update this page only followed (from the notification), which has its own path.
@@ -1526,10 +1526,10 @@ _ostree_full = ("error: Importing: Unencapsulating base: Importing commit: Impor
                 "Processing content object 0272459716317b: Importing regfile small: Writing content object: "
                 "min-free-space-percent '3%' would be exceeded, at least 4.1 kB requested")
 _up.klaar_met("nu", 1, _ostree_full + "\n")
-klopt("vol" in _up.melding.tekst.text() and "online" not in _up.melding.tekst.text(),
-      f"Update now with too little free space: 'your computer is full' ({_up.melding.tekst.text()!r})")
+klopt("niet genoeg ruimte" in _up.melding.tekst.text() and "online" not in _up.melding.tekst.text(),
+      f"Update now with too little free space: 'not enough space on this computer' ({_up.melding.tekst.text()!r})")
 _up.extern_klaar({"state": "failed", "tail": [_ostree_full]})
-klopt("vol" in _up.melding.tekst.text() and "online" not in _up.melding.tekst.text(),
+klopt("niet genoeg ruimte" in _up.melding.tekst.text() and "online" not in _up.melding.tekst.text(),
       f"an update this page followed, with too little free space: the same ({_up.melding.tekst.text()!r})")
 # What the programs in the image say: the Python apps (bugos_ui.disk_full) and the scripts (bugos_disk_full in lib.sh)
 # know the same sentences.
@@ -1555,7 +1555,7 @@ klopt([x[1:] for x in _seen] == [(True, True)] * len(_FULL) + [(False, False)] *
       f"a full disk: the apps and the scripts recognise the same sentences ({_seen})")
 
 # Turning 'Automatic updates' off and then cancelling the password: the switch jumps back on, and the sentence at the
-# top follows it (it kept saying 'You choose when' under a switch that was on, until the page was opened again).
+# top follows it (it kept saying what belongs to 'off' under a switch that was on, until the page was opened again).
 _oud_sv = _sys.status_van
 _sys.status_van = lambda script, *voor: script == "bugos-updates" and not voor   # still automatic
 QThreadPool.globalInstance().waitForDone(5000)
@@ -1569,7 +1569,7 @@ _up.klaar_met("hand", 126, "")
 QThreadPool.globalInstance().waitForDone(5000)
 for _ in range(5):
     app.processEvents()
-klopt(_up.auto.isChecked() and _up.held_zin.text() != _zin_uit and "vanzelf" in _up.held_zin.text(),
+klopt(_up.auto.isChecked() and _up.held_zin.text() != _zin_uit and "automatisch" in _up.held_zin.text(),
       f"Updates: password cancelled -> the switch is back on and the sentence at the top says so ({_up.held_zin.text()!r})")
 _sys.status_van = _oud_sv
 _up.nieuw, _up.gevonden = _oud_nieuw
@@ -1581,12 +1581,12 @@ _reg = ("error: Upgrading: Preparing import: Fetching manifest: failed to invoke
         "auth token: invalid username/password: unauthorized: authentication required\n")
 _dns = "error: pinging container registry ghcr.io: Get \"https://ghcr.io/v2/\": dial tcp: lookup ghcr.io: no such host\n"
 _uf = _sys.update_fout
-klopt("updateserver" in _uf(_reg) and "online?" not in _uf(_reg) and "updateserver" in _uf(_reg, True),
-      f"B-01: de updateserver kent deze versie niet: dat wordt gezegd, niet 'Ben je online?' ({_uf(_reg)!r})")
+klopt("updateserver" in _uf(_reg) and "internet" not in _uf(_reg) and "updateserver" in _uf(_reg, True),
+      f"B-01: de updateserver kent deze versie niet: dat wordt gezegd, niets over internet ({_uf(_reg)!r})")
 klopt("niet online" in _uf(_dns) and "niet online" in _uf("error: x\n", False) and "niet online" in _uf(_reg, False),
       f"B-01: geen internet (in de uitvoer, of NetworkManager zegt het): 'je computer is niet online' ({_uf(_dns)!r})")
-klopt("internet wel werkt" in _uf("error: something else\n", True) and "online?" in _uf("error: something else\n"),
-      "B-01: een andere fout terwijl het internet werkt: dat zeggen; weten we niets, dan de oude vraag")
+klopt("internet" not in _uf("error: something else\n", True) and "internetverbinding" in _uf("error: something else\n"),
+      "B-01: een andere fout terwijl het internet werkt: niets over internet; weten we niets, dan wel")
 _oud_online = _sys.online
 _sys.online = lambda: True
 _up.klaar_met("nu", 1, _reg)
@@ -1600,8 +1600,8 @@ _up.klaar_met("nu", 1, "error: something else\n")
 QThreadPool.globalInstance().waitForDone(5000)
 for _ in range(5):
     app.processEvents()
-klopt("internet wel werkt" in _up.melding.tekst.text(),
-      f"B-01: daarna gevraagd: het internet werkt, dus geen 'Ben je online?' ({_up.melding.tekst.text()!r})")
+klopt(_up.melding.tekst.text() == _uf("", True) and "internet" not in _up.melding.tekst.text(),
+      f"B-01: daarna gevraagd: het internet werkt, dus niets over internet ({_up.melding.tekst.text()!r})")
 _sys.online = _oud_online
 
 # VM test 2026-12-12: rpm-ostree's own service did not start ('error: Loading sysroot: exit status 1'). Settings said
@@ -1907,13 +1907,12 @@ klopt("2:05" in _uit445["en_US.UTF-8"] and "PM" in _uit445["en_US.UTF-8"] and "9
       and "14:05" in _uit445["en_IE.UTF-8"], f"U445: de klok in het Engels volgt je regio ({_uit445})")
 klopt("November 2026" in _uit445["de_DE.UTF-8"] and "9." in _uit445["de_DE.UTF-8"],
       f"U452: in het Duits de datum zoals Duitsers hem schrijven ({_uit445['de_DE.UTF-8']!r})")
-# U483: de uitleg 'deze tijden gelden nu op de accu' hoort ook de schermlezer, en staat ook bij slapen.
+# U483: a screen reader hears too that a time is for the battery ('Op de batterij'), and Sleep says it as well.
 _ep483 = venster.paginas["energie"]
 klopt(600 in _ep483.slaap.knoppen, "U243: 10 minutes, KDE's own time on the battery, is one of the choices for Sleep")
 _ep483.toon((bi.Batterij(50, False, False, False), None, 300, 600, bi.KNOP_VRAGEN, bi.KNOP_SLAPEN, "Battery"))
 _knop483 = next(iter(_ep483.scherm_uit.knoppen.values()))
-klopt(("accu" in _knop483.accessibleDescription() or "battery" in _knop483.accessibleDescription())
-      and ("accu" in _ep483.slaap_rij.uitleg.text() or "battery" in _ep483.slaap_rij.uitleg.text()),
+klopt("Op de batterij" in _knop483.accessibleDescription() and "Op de batterij" in _ep483.slaap_rij.uitleg.text(),
       f"U483: de uitleg over lader/accu hoort ook de schermlezer, en staat ook bij slapen ({_knop483.accessibleDescription()!r})")
 # U495: school/werk-wifi (eduroam) en Enhanced Open herkennen.
 _n495 = bi.lees_netwerken("  :eduroam:70:WPA2 802.1X\n  :Station:60:OWE\n  :Thuis:50:WPA2\n")

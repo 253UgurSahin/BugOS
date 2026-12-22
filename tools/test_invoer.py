@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory() as tmp:
 bureau = (ROOT / "system_files/etc/xdg/autostart/bugos-invoer.desktop").read_text(encoding="utf-8")
 klopt("Exec=bugos-invoer standaard" in bureau, "start bij elk inloggen (autostart)")
 zien_tekst = (PY / "bugos_settings_zien.py").read_text(encoding="utf-8")
-klopt("Scrollen zoals op een Mac" in zien_tekst, "Instellingen: de schakelaar heet 'Scrollen zoals op een Mac'")
+klopt("Natuurlijk scrollen" in zien_tekst, "Instellingen: de schakelaar heet 'Natuurlijk scrollen'")
 
 print(f"\n{fouten} fout(en)")
 sys.exit(1 if fouten else 0)

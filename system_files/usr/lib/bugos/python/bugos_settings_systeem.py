@@ -153,10 +153,8 @@ DIENST_STUK = ("loading sysroot", "rpm-ostreed.service", "org.projectatomic.rpmo
 
 
 def dienst_tekst() -> str:
-    return t("Dat lukte niet: de updatedienst van BugOS start niet. Start de computer opnieuw op en probeer het nog eens. "
-             "Blijft het zo? Kies dan Details en stuur wat daar staat mee als je om hulp vraagt.",
-             "That did not work: the update service of BugOS does not start. Restart the computer and try again. "
-             "Does it keep happening? Choose Details and include what it says when you ask for help.")
+    return t("De updatedienst start niet. Start de computer opnieuw op en probeer het nog eens.",
+             "The update service doesn't start. Restart the computer and try again.")
 
 
 # What a computer is sold with. Linux has less than that: a part is for the hardware, often for the graphics.
@@ -200,8 +198,9 @@ def systeem_info() -> list[tuple[str, str]]:
         st = os.statvfs(str(Path.home()))
         vrij = st.f_bavail * st.f_frsize / 1000**3
         totaal = st.f_blocks * st.f_frsize / 1000**3
-        info.append((t("Opslag", "Storage"), t("{vrij} GB vrij van {totaal} GB", "{vrij} GB free of {totaal} GB").format(
-            vrij=round(vrij), totaal=round(totaal))))
+        info.append((t("Opslag", "Storage"),
+                     t("{vrij} GB vrij van {totaal} GB", "{vrij} GB free of {totaal} GB").format(
+                         vrij=round(vrij), totaal=round(totaal))))
     except OSError:
         pass
     # Wat 'hostname' zegt, maar zonder een programma te starten (dit gebeurt terwijl de pagina gebouwd wordt).
@@ -253,25 +252,19 @@ def update_fout(uit: str, internet: bool | None = None) -> str:
     if any(w in klein for w in DIENST_STUK):
         return dienst_tekst()
     if disk_full(uit):   # Een volle computer is geen 'ben je online?' (U411).
-        return t("Dat lukte niet: je computer is vol. Maak eerst ruimte (bijv. de prullenbak leegmaken in "
-                 "Bestanden) en probeer het dan opnieuw.",
-                 "That did not work: your computer is full. Make room first (for example empty the trash "
-                 "in Files) and try again.")
+        return t("Er is niet genoeg ruimte op deze computer. Maak ruimte vrij en probeer het nog eens.",
+                 "There isn't enough space on this computer. Free up space and try again.")
     # Een netwerkfout in de uitvoer, of NetworkManager zegt 'niet online': dan is het echt het internet.
     if internet is False or (internet is not True and any(w in klein for w in GEEN_INTERNET)):
-        return t("Dat lukte niet: je computer is niet online. Maak verbinding met internet en probeer het nog eens.",
-                 "That did not work: your computer is not online. Connect to the internet and try again.")
+        return t("Deze computer is niet online. Maak verbinding met internet en probeer het nog eens.",
+                 "This computer isn't online. Connect to the internet and try again.")
     if any(w in klein for w in SERVER_WEIGERT):
-        return t("Dat lukte niet: de updateserver kent deze versie van BugOS niet. Je internet werkt wel; aan jouw kant "
-                 "kun je hier niets aan doen.",
-                 "That did not work: the update server does not know this version of BugOS. Your internet works; "
-                 "there is nothing you can do about this on your side.")
+        return t("De updateserver kent deze versie van BugOS niet.",
+                 "The update server doesn't know this version of BugOS.")
     if internet is True:
-        return t("Dat lukte niet, terwijl je internet wel werkt. Probeer het later nog eens; onder Details staat wat "
-                 "er misging.",
-                 "That did not work, although your internet works. Try again later; Details shows what went wrong.")
-    return t("Dat lukte niet. Ben je online? Probeer het later nog eens.",
-             "That did not work. Are you online? Try again later.")
+        return t("Dat lukte niet. Probeer het later nog eens.", "Something went wrong. Try again later.")
+    return t("Dat lukte niet. Controleer je internetverbinding en probeer het nog eens.",
+             "Something went wrong. Check your internet connection and try again.")
 
 
 def toon_details(ouder: QWidget, uit: str) -> None:
@@ -410,8 +403,8 @@ class Schakelaars:
 class UpdatesPagina(Schakelaars, Blad):
     sleutel, icoon = "updates", "verversen"
     titel_nl, titel_en = "Updates", "Updates"
-    uitleg_nl = "BugOS houdt zichzelf bij. Ging er iets mis? Dan ga je met één knop terug."
-    uitleg_en = "BugOS keeps itself up to date. Did something go wrong? One button takes you back."
+    uitleg_nl = "Updates en vorige versies van BugOS."
+    uitleg_en = "Updates and previous versions of BugOS."
     zoekwoorden = ("update bijwerken versie terug vorige versie taakbeheer back-up hulp opstartmenu opstarten "
                    "updates update upgrade version roll back rollback previous version task manager backup help "
                    "start-up menu startup menu boot menu grub dual boot windows")
@@ -422,8 +415,7 @@ class UpdatesPagina(Schakelaars, Blad):
         if op_live_stick():
             g = self.kaart(t("Updates", "Updates"))
             g.voeg(Rij("verversen", t("Updates", "Updates"),
-                       t("Op de USB-stick om te proberen kun je niet updaten. Na het installeren gaat het vanzelf.",
-                         "You cannot update on the try-out USB stick. Once installed, it happens automatically.")))
+                       t("Beschikbaar nadat BugOS is geïnstalleerd", "Available after BugOS is installed")))
             self.auto = self.nu = self.terug = None
             self.bouw_rest()
             return
@@ -486,22 +478,22 @@ class UpdatesPagina(Schakelaars, Blad):
         self.terug.setAccessibleName(t("Terug naar de vorige versie", "Back to the previous version"))
         self.terug.clicked.connect(lambda _c=False: None if bi.VOORBEELD else self.vraag_terug())
         self.nu_regel = label(f"BugOS {mooie_versie(versie()) or '?'}", "klein")
-        self.vorige_regel = label(t("Terug kan altijd", "You can always go back"), "klein")
+        self.vorige_regel = label("", "klein")
         lijst = QWidget()
         ll = QVBoxLayout(lijst)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(0)
-        for kop, onder, rechts in ((t("Updates gaan vanzelf", "Updates happen by themselves"),
-                                    label(t("Stil op de achtergrond", "Quietly in the background"), "klein"), self.auto),
+        for kop, onder, rechts in ((t("Automatische updates", "Automatic updates"),
+                                    label(t("Op de achtergrond", "In the background"), "klein"), self.auto),
                                    (t("Nu in gebruik", "In use now"), self.nu_regel, None),
                                    (t("Vorige versie bewaard", "Previous version kept"), self.vorige_regel, self.terug),
                                    # Hidden by default (bugos-boot-menu); on for people who pick Windows or an older
                                    # version there at every start. Changing it asks for the password (GRUB is shared).
                                    (t("Opstartmenu tonen", "Show the start-up menu"),
-                                    label(t("Bij elke start een ander systeem of een vorige versie kiezen. Uit: houd "
-                                            "Shift ingedrukt of druk op Esc tijdens het opstarten.",
-                                            "Choose another system or a previous version at every start. Off: hold "
-                                            "Shift or press Esc while the computer starts."), "klein"),
+                                    label(t("Bij elke start een systeem of versie kiezen. Uit: houd Shift ingedrukt "
+                                            "of druk op Esc.",
+                                            "Choose a system or version at every start. Off: hold Shift or "
+                                            "press Esc."), "klein"),
                                     self.schakel("bugos-updates", "startup-menu"))):
             houder = QWidget()
             blok = QVBoxLayout(houder)
@@ -533,8 +525,8 @@ class UpdatesPagina(Schakelaars, Blad):
         self.huidige_notes.FIRST = 3
         self.lay.addWidget(self.huidige_notes)
         notes = current_notes()
-        self.huidige_notes.zet(t(f"Nieuw in jouw versie (BugOS {mooie_versie(versie()) or '?'})",
-                                 f"What's new in your version (BugOS {mooie_versie(versie()) or '?'})"), notes)
+        self.huidige_notes.zet(t("Nieuw in jouw versie (BugOS {v})", "What's new in your version (BugOS {v})")
+                               .format(v=mooie_versie(versie()) or "?"), notes)
         self._kleur_terug()
         if bi.VOORBEELD:   # pictures and tests: at once (for real, ververs() asks rpm-ostree in the background)
             self.nieuw, self.vorige = versies()
@@ -544,10 +536,10 @@ class UpdatesPagina(Schakelaars, Blad):
         self.bouw_rest()
         # For advanced users, out of the way: the versions on this computer, when BugOS last checked and updated,
         # every package and app (Update details, a page under Updates).
-        g = self.kaart(t("Voor gevorderden", "For advanced users"))
+        g = self.kaart(t("Geavanceerd", "Advanced"))
         details = Rij("info", t("Updatedetails", "Update details"),
-                      t("Versies op deze computer, wanneer BugOS keek en bijwerkte, pakketten en apps.",
-                        "Versions on this computer, when BugOS checked and updated, packages and apps."), klikbaar=True)
+                      t("Versies, geschiedenis, pakketten en apps.",
+                        "Versions, history, packages and apps."), klikbaar=True)
         details.geklikt.connect(lambda: self.venster.ga_naar("updatedetails"))
         g.voeg(details)
         # Drivers come with BugOS updates; the Store's Drivers page lists every device and firmware updates.
@@ -574,31 +566,29 @@ class UpdatesPagina(Schakelaars, Blad):
         if self.nieuw:
             self.held_klein.setText(t("Opnieuw opstarten nodig", "Restart required"))
             self.held_versie.setText(f"BugOS {mooie_versie(self.nieuw)}")
-            self.held_zin.setText(t("Gedownload en geïnstalleerd. Start opnieuw op om de update af te ronden.",
-                                    "Downloaded and installed. Restart to finish the update."))
+            self.held_zin.setText(t("Start opnieuw op om de update af te ronden.", "Restart to finish the update."))
         elif self.gevonden is not None:
             self.held_klein.setText(t("Er is een update", "Update available"))
             self.held_versie.setText(f"BugOS {mooie_versie(self.gevonden)}" if self.gevonden else
-                                     t("Een nieuwe BugOS", "A new BugOS"))
-            self.held_zin.setText(t("Je kunt gewoon doorwerken. De nieuwe versie wordt gebruikt na opnieuw opstarten.",
-                                    "You can keep working. The new version is used after a restart."))
+                                     t("Een nieuwe versie", "A new version"))
+            self.held_zin.setText(t("De nieuwe versie wordt gebruikt na opnieuw opstarten.",
+                                    "The new version is used after a restart."))
         else:
             self.held_klein.setText(t("Je bent helemaal bij", "You're up to date") if self.bij_om else
                                     t("Je gebruikt", "You are using"))
             self.held_versie.setText(f"BugOS {mooie_versie(versie()) or '?'}")
             self.held_zin.setText("" if self.auto_onbekend else   # not read yet: say nothing (B135)
-                                  t("Updates gaan vanzelf. Je hoeft niets te doen.",
-                                    "Updates happen by themselves. You don't have to do anything.")
+                                  t("Updates worden automatisch geïnstalleerd.",
+                                    "Updates are installed automatically.")
                                   if self.auto is not None and self.auto.isChecked() else
-                                  t("Jij kiest wanneer. BugOS meldt het als er een update is.",
-                                    "You choose when. BugOS tells you when an update is available."))
+                                  t("Je krijgt een melding als er een update is.",
+                                    "You'll be notified when an update is available."))
         self.herstart_knop.setVisible(bool(self.nieuw))
         # 'Update now' only for an update that is really there; while one runs it stays (disabled) under the progress.
         self.nu.setVisible(not self.nieuw and (self.gevonden is not None or self.bezig or self.extern))
         self.zoek_knop.setVisible(not self.nieuw)
         if self.vorige:
-            self.vorige_regel.setText(t(f"BugOS {mooie_versie(self.vorige)} · terug kan altijd",
-                                        f"BugOS {mooie_versie(self.vorige)} · you can always go back"))
+            self.vorige_regel.setText(f"BugOS {mooie_versie(self.vorige)}")
         self.zet_update_notes()
 
     def zet_update_notes(self) -> None:
@@ -608,11 +598,11 @@ class UpdatesPagina(Schakelaars, Blad):
         if self.nieuw:
             v = mooie_versie(self.nieuw)
             notes = VOORBEELD_NOTES if bi.VOORBEELD else self.nieuw_notes
-            self.update_notes.zet(t(f"Nieuw in BugOS {v}", f"New in BugOS {v}"), notes)
+            self.update_notes.zet(t("Nieuw in BugOS {v}", "New in BugOS {v}").format(v=v), notes)
         elif self.gevonden is not None:
             v = mooie_versie(self.gevonden)
             notes = VOORBEELD_NOTES if bi.VOORBEELD else ud.available_notes(self.gevonden or None)
-            self.update_notes.zet(t(f"Wat zit er in BugOS {v}", f"What's in BugOS {v}") if v else
+            self.update_notes.zet(t("Wat zit er in BugOS {v}", "What's in BugOS {v}").format(v=v) if v else
                                   t("Wat zit er in de update", "What's in the update"), notes)
         else:
             self.update_notes.zet("", None)
@@ -650,7 +640,7 @@ class UpdatesPagina(Schakelaars, Blad):
         elif woord == "bij":
             self.gevonden = None
             self.bij_om = nu
-            regel = t(f"Laatst gekeken: vandaag om {nu}", f"Last checked: today, {nu}")
+            regel = t("Laatst gekeken: vandaag om {tijd}", "Last checked: today, {tijd}").format(tijd=nu)
         elif woord == "offline":
             regel = t("Zoeken naar updates lukte niet: je computer is niet online.",
                       "Could not check for updates: your computer is not online.")
@@ -836,25 +826,24 @@ class UpdatesPagina(Schakelaars, Blad):
     def vraag_terug_echt(self) -> None:
         """Eerst zeggen wat 'terug' ook terugzet: wat sinds de update in het systeem veranderde, hoort bij de nieuwe
         versie (elke versie heeft zijn eigen /etc) (U368)."""
-        if vraag_ja(self, t("Terug naar de vorige versie?", "Go back to the previous version?"), t(
-                "Je bestanden blijven gewoon staan. Maar wat je sinds de laatste update in het systeem veranderde, gaat "
-                "ook terug: een nieuw wachtwoord (dan geldt het oude weer), nieuwe gebruikers, en wifi-netwerken die je "
-                "sindsdien toevoegde.",
-                "Your files stay where they are. But what you changed in the system since the last update goes back "
-                "too: a new password (the old one works again), new users, and Wi-Fi networks you added since."),
+        if vraag_ja(self, t("Terug naar de vorige versie?", "Go back to the previous version?"),
+                    t("Je bestanden blijven staan. Wachtwoorden, gebruikers en wifi-netwerken worden weer zoals ze "
+                      "voor de laatste update waren.",
+                      "Your files stay. Passwords, users and Wi-Fi networks go back to how they were before the last "
+                      "update."),
                 t("Terug", "Go back"),
                 enter_is_nee=True):   # Enter uit gewoonte = niets doen, zoals bij weggooien in Bestanden (U380)
             self.updates("terug")
 
     def bouw_rest(self) -> None:
         """Onder de kaart Updates: de handige hulpmiddelen."""
-        g = self.kaart(t("Handige hulpmiddelen", "Handy tools"))
+        g = self.kaart(t("Hulpmiddelen", "Tools"))
         for programma, ic, (nl, en), (unl, uen) in (
                 ("bugos-task-manager", "grafiek", ("Taakbeheer", "Task Manager"),
                  ("Zien wat je computer doet, een programma sluiten dat vastzit.",
-                  "See what your computer does, close a program that is stuck.")),
+                  "See apps, processes and performance.")),
                 ("bugos-backup", "opslag", ("Back-up", "Backup"),
-                 ("Je bestanden veilig op een USB-schijf.", "Your files safe on a USB drive.")),
+                 ("Een kopie van je bestanden op een USB-schijf.", "A copy of your files on a USB drive.")),
                 ("troubleshoot", "handig", ("Probleemoplossing", "Troubleshoot"),
                  ("Veelvoorkomende problemen vinden en oplossen.", "Find and fix common problems."))):
             rij = Rij(ic, t(nl, en), t(unl, uen), klikbaar=True)
@@ -1018,8 +1007,9 @@ class UpdatesPagina(Schakelaars, Blad):
                     pass   # Instellingen is al dicht
             op_achtergrond(self, online, precies)
         elif wat == "nu" and "bugos-update-klaar" in uit:
-            self.melding.toon(t("Er staat al een nieuwe BugOS klaar. Start de computer opnieuw op om hem te gebruiken.",
-                                "A new BugOS is already waiting. Restart the computer to use it."),
+            self.melding.toon(t("Er staat al een nieuwe versie klaar. Start de computer opnieuw op om die te "
+                                "gebruiken.",
+                                "A new version is already installed. Restart the computer to use it."),
                               "goed", t("Nu opnieuw opstarten", "Restart now"), herstart, seconden=0)
         elif wat == "nu" and "No upgrade available" in uit:
             self.melding.toon(t("BugOS is al helemaal bij.", "BugOS is already up to date."), "goed")
@@ -1138,8 +1128,8 @@ class SpelenPagina(Schakelaars, Blad):
                  ("VS Code, containers en programmeertalen. Uitzetten gooit niets weg.",
                   "VS Code, containers and programming languages. Turning off deletes nothing.")),
                 ("bugos-light-mode", "ster", ("Lichte stand", "Light mode"),
-                 ("Zware effecten uit, zodat een oudere computer vlot blijft.",
-                  "Heavy effects off, so an older computer stays fast."))):
+                 ("Zet zware effecten uit op een oudere computer.",
+                  "Turns off heavy effects on an older computer."))):
             g.voeg(Rij(ic, t(nl, en), t(unl, uen), self.schakel(script)))
             if script == "bugos-game-mode":
                 # Game mode with games (bugos-game-watch): on when a game starts, off when it ends; per game in
@@ -1642,7 +1632,7 @@ class OverPagina(Blad):
         # De versie op de regel eronder (die breekt af): een lang versienummer in de grote letter schoof de pagina met
         # grote letters op een smal scherm opzij.
         blok.addWidget(label("BugOS", "groot", wrap=False))
-        regel = t("Gratis, veilig en open. Gebouwd op Fedora en KDE.", "Free, safe and open. Built on Fedora and KDE.")
+        regel = t("Gebouwd op Fedora en KDE.", "Built on Fedora and KDE.")
         v = versie()
         if v:
             regel = t("Versie", "Version") + " " + v + " · " + regel
@@ -1668,8 +1658,8 @@ class OverPagina(Blad):
         # How the space is used (your drives, and what takes up the most) is a page of Files: 'Storage', at the bottom
         # of its sidebar. It was 'This computer' among the drives there.
         opslag = Rij("taart", t("Opslag bekijken", "View storage"),
-                     t("Je schijven, hoeveel ruimte er vrij is en wat de meeste ruimte inneemt (in Bestanden)",
-                       "Your drives, how much space is free and what takes up the most space (in Files)"),
+                     t("Schijven, vrije ruimte en wat de meeste ruimte inneemt",
+                       "Drives, free space and what takes up the most space"),
                      klikbaar=True)
         opslag.geklikt.connect(lambda: start("bugos-files", "computer:/"))
         g.voeg(opslag)
@@ -1678,10 +1668,9 @@ class OverPagina(Blad):
         self.lay.addWidget(kopieer, 0, Qt.AlignmentFlag.AlignLeft)
         # All KDE settings, for whoever wants more, out of sight of the rest (Bugie test). They are on the Advanced tab
         # of this group (bugos_settings_advanced), in BugOS, not in the KDE System Settings app.
-        g = self.kaart(t("Voor gevorderden", "For advanced users"))
+        g = self.kaart(t("Geavanceerd", "Advanced"))
         meer = Rij("code", t("Geavanceerde instellingen", "Advanced settings"),
-                   t("Alle instellingen van KDE, het onderdeel waar BugOS op draait. Hier hoef je normaal niet te zijn.",
-                     "All settings of KDE, the part BugOS runs on. You normally never need to be here."), klikbaar=True)
+                   t("Alle instellingen van KDE", "All settings of KDE"), klikbaar=True)
         meer.geklikt.connect(lambda: self.venster.ga_naar("geavanceerd"))
         g.voeg(meer)
 
@@ -1695,5 +1684,4 @@ class OverPagina(Blad):
     def kopieer(self) -> None:
         self.ververs()
         QApplication.clipboard().setText("\n".join(f"{k}: {v}" for k, v in self.info))
-        self.melding.toon(t("Gekopieerd. Je kunt het nu plakken in een bericht.",
-                            "Copied. You can now paste it into a message."), "goed")
+        self.melding.toon(t("Gekopieerd.", "Copied."), "goed")

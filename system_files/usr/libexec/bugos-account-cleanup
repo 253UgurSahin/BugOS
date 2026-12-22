@@ -27,7 +27,7 @@ import bugos_family as fam  # noqa: E402
 
 FINGERPRINTS = Path(os.environ.get("BUGOS_FPRINT_DIR", "/var/lib/fprint"))
 ACCOUNTS = [Path(p) for p in os.environ.get("BUGOS_ACCOUNT_FILES", "/etc/passwd:/etc/group").split(":")]
-# [Autologin] User=<name>: Log in without a password (bugos-login) and Start in Console mode (bugos-console-root).
+# [Autologin] User=<name>: Sign in automatically (bugos-login) and Start in Console mode (bugos-console-root).
 SIGN_IN = [Path(p) for p in os.environ.get("BUGOS_SIGN_IN_FILES", ":".join((
     "/etc/plasmalogin.conf.d/50-bugos-login.conf", "/etc/sddm.conf.d/50-bugos-login.conf",
     "/etc/sddm.conf.d/60-bugos-console.conf"))).split(":")]

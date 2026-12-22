@@ -306,7 +306,7 @@ class ShortcutsPage(Blad):
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(6)
         knop = Knop(button_text(keys_text(s.keys)) or t("Geen", "None"), "gewoon")   # (AZERTY has a key for &)
-        knop.setToolTip(t("Klik en druk op de nieuwe toetsen", "Click and press the new keys"))
+        knop.setToolTip(t("Sneltoets veranderen", "Change shortcut"))
         knop.setAccessibleName(t("{name}: {keys}. Veranderen", "{name}: {keys}. Change").format(
             name=s.name, keys=keys_text(s.keys) or t("geen sneltoets", "no shortcut")))
         knop.clicked.connect(lambda _c=False, x=s: self.verander(x))

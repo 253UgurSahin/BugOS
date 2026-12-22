@@ -274,7 +274,7 @@ BACKEND.write_text(f"""#!/bin/bash
 echo "$*" >> {CALLS}
 case "$1 $2" in
 "status --json") cat {TMP}/status.json 2>/dev/null || echo '{{"autostart": false}}' ;;
-"switch console") [ -f {TMP}/fail ] && {{ echo "Not available with this login screen."; exit 3; }}
+"switch console") [ -f {TMP}/fail ] && {{ echo "Not available with this sign-in screen."; exit 3; }}
                   [ -f {TMP}/fail1 ] && {{ echo "graphical-session.target did not stop" >&2; exit 1; }}; exit 0 ;;
 "autostart on"|"autostart off") [ -f {TMP}/fail ] && exit 126; [ -f {TMP}/fail1 ] && exit 1; exit 0 ;;
 *) echo "unknown: $*" >&2; exit 2 ;;
@@ -359,7 +359,7 @@ with Real():
     check("switch to Console mode requested" in journal(), "switch: a journal line (tag bugos-console)")
     (TMP / "fail").write_text("")
     ok, err = bc.switch()
-    check(not ok and err == "Not available with this login screen." and "switch console failed (3)" in journal(),
+    check(not ok and err == "Not available with this sign-in screen." and "switch console failed (3)" in journal(),
           "switch: exit 3 returns the backend's one line (stdout), and a journal line")
     (TMP / "fail").unlink()
     (TMP / "fail1").write_text("")
@@ -607,8 +607,8 @@ check("console-mode" in window.paginas and window.paginas["spelen"].console_row 
 bi._VB["console_login"] = "plasma"
 page.ververs()
 settle()
-check(page.card.isHidden() and page.status_row.titel.text() == "Not available with this login screen."
-      and page.store_button.isHidden(), "Plasma Login fallback: 'Not available with this login screen.'")
+check(page.card.isHidden() and page.status_row.titel.text() == "Not available with this sign-in screen."
+      and page.store_button.isHidden(), "Plasma Login fallback: 'Not available with this sign-in screen.'")
 bi._VB.pop("console_login")
 bi._VB["gpu_vendor"] = "nvidia"
 page.ververs()
@@ -745,7 +745,7 @@ page.SWITCH_POLL_MS, page.SWITCH_SETTLE_S, page.SWITCH_GIVE_UP_S = (sc.ConsoleMo
 page.switch_button.click()
 settle()
 check(not page.busy and not page.melding.isHidden() and "Couldn't switch" in page.melding.tekst.text()
-      and "Not available with this login screen." in page.melding.tekst.text(),
+      and "Not available with this sign-in screen." in page.melding.tekst.text(),
       "real: a failed switch says so in one line, with the backend's reason (exit 3)")
 (TMP / "fail").unlink()
 

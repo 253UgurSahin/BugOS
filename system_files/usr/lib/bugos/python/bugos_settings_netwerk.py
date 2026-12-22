@@ -89,18 +89,16 @@ def no_answer(icon: str, title: str) -> Rij:
 def wifi_fout(soort: str, naam: str, beveiligd: bool = True, verborgen: bool = False) -> str:
     """Why connecting did not work, in one line (soort: bi.agent_soort). What NetworkManager said is in the journal."""
     if soort == "inloggen" and beveiligd:
-        return t("Verbinden lukte niet. Klopt het wachtwoord? Probeer het nog eens.",
-                 "Connecting did not work. Is the password right? Try again.")
+        return t("Verbinden lukte niet. Controleer het wachtwoord en probeer het nog eens.",
+                 "Couldn't connect. Check the password and try again.")
     return {
         "adres": t("Kan geen adres krijgen van dit netwerk.", "Couldn't get an address from this network."),
-        "bereik": (t("{naam} is niet gevonden. Kloppen de naam (let op hoofdletters) en het wachtwoord?",
-                     "{naam} was not found. Are the name (mind capitals) and password right?") if verborgen else
-                   t("{naam} is nu niet te vinden. Ben je dichtbij genoeg?",
-                     "{naam} cannot be found right now. Are you close enough?")).format(naam=naam),
+        "bereik": (t("{naam} is niet gevonden. Controleer de naam en het wachtwoord.",
+                     "{naam} wasn't found. Check the name and password.") if verborgen else
+                   t("{naam} is buiten bereik.", "{naam} is out of range.")).format(naam=naam),
         "apparaat": t("De wifi van deze computer is niet klaar. Zet wifi uit en weer aan en probeer het opnieuw.",
                       "This computer's Wi-Fi is not ready. Turn Wi-Fi off and on and try again."),
-        "rechten": t("BugOS mocht dit netwerk niet opslaan. Vraag iemand met een beheerdersaccount om hulp.",
-                     "BugOS was not allowed to save this network. Ask someone with an administrator account for help."),
+        "rechten": t("Alleen een beheerder kan dit netwerk opslaan.", "Only an administrator can save this network."),
     }.get(soort, t("Kan geen verbinding maken.", "Couldn't connect."))
 
 
@@ -136,10 +134,8 @@ class ZakelijkDialoog(QDialog):
         lay.setSpacing(10)
         self.kop = label(kop, "kop2")
         lay.addWidget(self.kop)
-        lay.addWidget(label(t("Dit netwerk van school of werk vraagt je eigen gebruikersnaam en wachtwoord. Je vindt ze "
-                              "op de ICT-pagina van je school of werk.",
-                              "This school or work network asks for your own user name and password. Your school's "
-                              "or work's IT page has them."), "klein"))
+        lay.addWidget(label(t("Log in met je gebruikersnaam en wachtwoord van school of werk.",
+                              "Sign in with your school or work user name and password."), "klein"))
         self.banner = Banner()
         lay.addWidget(self.banner)
 
@@ -186,22 +182,19 @@ class ZakelijkDialoog(QDialog):
         self.methode.zet(self.methode_keus)
         self.methode.gekozen.connect(self.kies_methode)
         ol.addWidget(self.methode, 0, Qt.AlignmentFlag.AlignLeft)
-        ol.addWidget(label(t("Weet je het niet? Laat PEAP staan: dat gebruiken de meeste scholen en bedrijven.",
-                             "Not sure? Keep PEAP: most schools and companies use it."), "klein"))
+        ol.addWidget(label(t("PEAP wordt het meest gebruikt.", "PEAP is the most common."), "klein"))
         ol.addSpacing(4)
         self.anoniem = veld(t("Anonieme naam (niet verplicht)", "Anonymous name (optional)"), ol,
                             t("bijvoorbeeld anonymous@school.nl", "for example anonymous@school.edu"), p.anoniem)
         self.controle = schuifje(p.controleer, lambda _aan: self.werk_bij())
-        self.controle_rij = Rij("slot", t("Controleer dat dit echt jouw netwerk is",
-                                          "Check that this is really your network"),
-                                t("Aangeraden. Dan kan een nepnetwerk met dezelfde naam je wachtwoord niet stelen.",
-                                  "Recommended. A fake network with the same name then cannot steal your password."),
+        self.controle_rij = Rij("slot", t("Identiteit van het netwerk controleren", "Verify the network's identity"),
+                                t("Aangeraden. Beschermt je wachtwoord tegen nepnetwerken.",
+                                  "Recommended. Protects your password from fake networks."),
                                 self.controle)
         self.controle_rij.layout().setContentsMargins(0, 4, 0, 4)
         ol.addWidget(self.controle_rij)
         self.domein = veld(t("Domein van de server", "Server domain"), ol, t("school.nl", "school.edu"), p.domein)
-        ol.addWidget(label(t("Staat op de ICT-pagina van je school of werk, bijvoorbeeld school.nl.",
-                             "On your school's or work's IT page, for example school.edu."), "klein"))
+        ol.addWidget(label(t("Bijvoorbeeld school.nl.", "For example school.edu."), "klein"))
         ol.addSpacing(4)
         ca_rij = QHBoxLayout()
         ca_rij.setSpacing(8)
@@ -305,8 +298,8 @@ class ZakelijkDialoog(QDialog):
             return ""
         d = self.domein.text().strip()
         if not d:
-            return (t("Vul bij Meer opties het domein van de server in (bijvoorbeeld school.nl), of zet de controle uit.",
-                      "Under More options, fill in the server domain (for example school.edu), or turn the check off.")
+            return (t("Vul bij Meer opties het domein van de server in, bijvoorbeeld school.nl.",
+                      "Enter the server domain under More options, for example school.edu.")
                     if self.gebruiker.text().strip() else "")
         if not bi.geldig_domein(d):
             return t("'{d}' is geen domein. Vul iets in als school.nl.",
@@ -332,14 +325,14 @@ class ZakelijkDialoog(QDialog):
         self.ok.setEnabled(klaar and not self.bezig)
         if not self.controle.isChecked():
             self.waarschuwing.zet(
-                t("Niet controleren is met TTLS extra onveilig: een nepnetwerk kan je wachtwoord dan gewoon lezen. Doe "
-                  "dit alleen als je school of werk dat zegt.",
-                  "Not checking is extra unsafe with TTLS: a fake network could simply read your password. Only do "
-                  "this if your school or work says so.") if self.methode_keus == "ttls" else
-                t("Niet controleren is minder veilig: een nepnetwerk met dezelfde naam kan dan je wachtwoord "
-                  "onderscheppen. Doe dit alleen als je school of werk dat zegt.",
-                  "Not checking is less safe: a fake network with the same name could then catch your password. "
-                  "Only do this if your school or work says so."), "let_op")
+                t("Zonder deze controle kan een nepnetwerk je wachtwoord lezen. Zet hem alleen uit als je school of "
+                  "werk dat zegt.",
+                  "Without this check, a fake network can read your password. "
+                  "Turn it off only if your school or work says so.") if self.methode_keus == "ttls" else
+                t("Zonder deze controle kan een nepnetwerk je wachtwoord onderscheppen. Zet hem alleen uit als je "
+                  "school of werk dat zegt.",
+                  "Without this check, a fake network can capture your password. Turn it off only if your "
+                  "school or work says so."), "let_op")
         elif not self.waarschuwing.isHidden():
             self.waarschuwing.zet("")
         self.domein.setEnabled(self.controle.isChecked() and not self.bezig)
@@ -454,58 +447,57 @@ class ZakelijkDialoog(QDialog):
         focus: QWidget | None = self.wachtwoord
         meer = False
         if soort == "wachtwoord":
-            tekst = t("Inloggen lukte niet. Kloppen je gebruikersnaam en wachtwoord? Let op hoofdletters.",
-                      "Signing in did not work. Are your user name and password right? Mind capitals.")
+            tekst = t("Inloggen lukte niet. Controleer je gebruikersnaam en wachtwoord.",
+                      "Couldn't sign in. Check your user name and password.")
             self.wachtwoord.selectAll()
         elif soort == "inloggen":
-            tekst = t("Inloggen lukte niet. Kijk of je gebruikersnaam en wachtwoord kloppen. Kloppen die, kijk dan bij "
-                      "Meer opties of de manier van inloggen en het domein passen bij wat je school of werk zegt.",
-                      "Signing in did not work. Check your user name and password. If they are right, check under "
-                      "More options that the sign-in method and the domain match what your school or work says.")
+            tekst = t("Inloggen lukte niet. Controleer je gebruikersnaam en wachtwoord, en bij Meer opties de manier "
+                      "van inloggen en het domein.",
+                      "Couldn't sign in. Check your user name and password, and the sign-in method and domain under "
+                      "More options.")
         elif soort == "nodig":
             self.banner.zet(t("Typ je wachtwoord om te verbinden.", "Type your password to connect."), "info")
             self.pas_hoogte()
             self.wachtwoord.setFocus()
             return
         elif soort == "methode":
-            tekst = t("Dit netwerk gebruikt een andere manier van inloggen. Kies bij Meer opties de andere manier "
-                      "(PEAP of TTLS) en probeer het opnieuw.",
-                      "This network uses a different way of signing in. Under More options, choose the other method "
-                      "(PEAP or TTLS) and try again.")
+            tekst = t("Dit netwerk gebruikt een andere manier van inloggen. Kies de andere (PEAP of TTLS) bij Meer "
+                      "opties.",
+                      "This network uses another sign-in method. Choose the other one (PEAP or TTLS) under More "
+                      "options.")
             meer, focus = True, self.methode.knoppen.get(self.methode_keus)
         elif soort == "certificaat" and reden == "domein":
-            tekst = (t("Het certificaat van het netwerk hoort bij '{server}', niet bij '{domein}'. Kijk op de "
-                       "ICT-pagina van je school of werk welk domein je invult.",
-                       "The network's certificate belongs to '{server}', not to '{domein}'. Check your school's or "
-                       "work's IT page for the domain to fill in.") if server else
-                     t("Het certificaat van het netwerk past niet bij het domein '{domein}'. Kijk op de ICT-pagina "
-                       "van je school of werk welk domein je invult.",
-                       "The network's certificate does not match the domain '{domein}'. Check your school's or "
-                       "work's IT page for the domain to fill in.")).format(server=server, domein=domein)
+            tekst = (t("Het certificaat van het netwerk hoort bij '{server}', niet bij '{domein}'. Vraag je school of "
+                       "werk om het juiste domein.",
+                       "The network's certificate is for '{server}', not for '{domein}'. Ask your "
+                       "school or work for the right domain.") if server else
+                     t("Het certificaat van het netwerk past niet bij het domein '{domein}'. Vraag je school of werk "
+                       "om het juiste domein.",
+                       "The network's certificate doesn't match the domain "
+                       "'{domein}'. Ask your school or work for the right "
+                       "domain.")).format(server=server, domein=domein)
             meer, focus = True, self.domein
         elif soort == "certificaat" and reden == "tijd":
-            tekst = t("Het certificaat van dit netwerk is verlopen of nog niet geldig. Klopt de klok van deze computer? "
-                      "Anders: meld het bij de ICT-afdeling.",
-                      "This network's certificate has expired or is not valid yet. Is this computer's clock right? "
-                      "Otherwise: tell your IT department.")
+            tekst = t("Het certificaat van dit netwerk is verlopen of nog niet geldig. Controleer de klok van deze "
+                      "computer.",
+                      "This network's certificate has expired or isn't valid yet. Check this computer's clock.")
             focus = None
         elif soort == "certificaat":
             # Zonder 'of zet de controle uit': juist bij een nepnetwerk zie je deze melding (N12).
-            tekst = t("BugOS kent de uitgever van het certificaat van dit netwerk niet. Vraag de ICT-afdeling om het "
+            tekst = t("Het certificaat van dit netwerk wordt niet vertrouwd. Vraag je school of werk om het "
                       "certificaatbestand en kies het bij Meer opties.",
-                      "BugOS does not know who issued this network's certificate. Ask your IT department for the "
-                      "certificate file and choose it under More options.")
+                      "This network's certificate isn't trusted. Ask your school or work for the certificate file and "
+                      "choose it under More options.")
             meer, focus = True, self.ca_knop
         elif soort == "ca_bestand":
-            tekst = t("Dit bestand is geen certificaat. Vraag de ICT-afdeling om het juiste bestand.",
-                      "This file is not a certificate. Ask your IT department for the right file.")
+            tekst = t("Dit bestand is geen certificaat.", "This file isn't a certificate.")
             meer, focus = True, self.ca_knop
         elif soort in ("adres", "bereik", "apparaat", "rechten"):
             tekst = wifi_fout(soort, naam)
             focus = None
         elif soort == "traag":
-            tekst = t("Het duurde te lang. Probeer het nog eens; lukt het weer niet, kijk dan bij Meer opties.",
-                      "It took too long. Try again; if it fails again, check More options.")
+            tekst = t("Het netwerk antwoordde niet op tijd. Probeer het nog eens.",
+                      "The network didn't answer in time. Try again.")
             focus = None
         elif soort == "opslaan":
             tekst = t("Het netwerk opslaan lukte niet. Probeer het nog eens.",
@@ -551,10 +543,8 @@ class OpgeslagenDialoog(QDialog):
         lay.setContentsMargins(24, 22, 24, 20)
         lay.setSpacing(12)
         lay.addWidget(label(t("Opgeslagen netwerken", "Saved networks"), "kop2"))
-        lay.addWidget(label(t("Vergeet je een netwerk, dan verbindt BugOS er niet meer vanzelf mee. De volgende keer "
-                              "vraagt BugOS het wachtwoord opnieuw.",
-                              "If you forget a network, BugOS no longer connects to it by itself. Next time BugOS "
-                              "asks for the password again."), "klein"))
+        lay.addWidget(label(t("Een vergeten netwerk vraagt weer om het wachtwoord.",
+                              "A forgotten network asks for its password again."), "klein"))
         self.banner = Banner()
         lay.addWidget(self.banner)
         binnen = QWidget()
@@ -622,8 +612,8 @@ class WifiPagina(Blad):
     uitleg_en = "Networks nearby, saved networks and the network cable."
     zoekwoorden = ("wifi wlan internet netwerk draadloos wachtwoord kabel ethernet verbinding wifi wi-fi wlan "
                    "internet network wireless password cable ethernet connection")
-    HARD_UIT = ("Wifi staat uit met een knop of schakelaar op de computer (vliegtuigstand). Zet die eerst om.",
-                "Wi-Fi is turned off with a switch or key on the computer (airplane mode). Switch it back first.")
+    HARD_UIT = ("Wifi staat uit met een knop of schakelaar op de computer (vliegtuigstand).",
+                "Wi-Fi is turned off with a switch or key on the computer (airplane mode).")
 
     def bouw(self) -> None:
         g = self.hoofd_kaart = self.kaart()
@@ -736,7 +726,7 @@ class WifiPagina(Blad):
             log_hidden("Wi-Fi", "no Wi-Fi adapter in this computer (nmcli)")
             return
         nu = next((n for n in netwerken if n.verbonden), None) if aan else None
-        self.hoofd.zet_uitleg(t(f"Verbonden met {nu.naam}", f"Connected to {nu.naam}") if nu else
+        self.hoofd.zet_uitleg(t("Verbonden met {naam}", "Connected to {naam}").format(naam=nu.naam) if nu else
                               t("Niet verbonden", "Not connected") if aan else
                               t("Uit met een knop of schakelaar op de computer (vliegtuigstand)",
                                 "Off with a switch or key on the computer (airplane mode)") if hard else t("Uit", "Off"))
@@ -812,19 +802,17 @@ class WifiPagina(Blad):
             self.verbind_met(n, bekend=True)
             return
         # Kennen we dit netwerk al? (nmcli kan even duren: op de achtergrond, het venster blijft reageren.)
-        self.melding.toon(t(f"Even kijken bij {n.naam}…", f"Checking {n.naam}…"), seconden=15)
+        self.melding.toon(t("Verbinden met {naam}…", "Connecting to {naam}…").format(naam=n.naam), seconden=15)
         op_achtergrond(self, lambda: bi.bekend_netwerk(n.naam), lambda bekend: self.verbind_met(n, bekend is True))
 
     def vraag_wachtwoord(self, n: bi.Netwerk, veranderd: bool = False) -> str:
         """Vraag het wachtwoord van een netwerk ('' = niet ingevuld of geannuleerd). Het gaat daarna via stdin naar
         nmcli, nooit op de opdrachtregel."""
         if veranderd:
-            vraag = t("Verbinden met '{naam}' lukte niet. Misschien is het wachtwoord veranderd. Wat is het wachtwoord "
-                      "nu?", "Connecting to '{naam}' did not work. Maybe the password changed. What is the password "
-                      "now?").format(naam=n.naam)
+            vraag = t("Verbinden met '{naam}' lukte niet. Typ het wachtwoord opnieuw.",
+                      "Couldn't connect to '{naam}'. Enter the password again.").format(naam=n.naam)
         else:
-            vraag = t("Wat is het wachtwoord van '{naam}'? Het staat vaak op de onderkant van het modem.",
-                      "What is the password of '{naam}'? It is often on the bottom of the router.").format(naam=n.naam)
+            vraag = t("Typ het wachtwoord van '{naam}'.", "Enter the password for '{naam}'.").format(naam=n.naam)
         return vraag_tekst(self, t("Wachtwoord", "Password"), vraag, ok=t("Verbinden", "Connect"), wachtwoord=True) or ""
 
     def verbind_met(self, n: bi.Netwerk, bekend: bool, wachtwoord: str = "") -> None:
@@ -837,7 +825,7 @@ class WifiPagina(Blad):
             if not wachtwoord:
                 return
         # Zo lang als nmcli mag wachten (45-60 s), niet 30 s (U499).
-        self.melding.toon(t(f"Verbinden met {n.naam}…", f"Connecting to {n.naam}…"), seconden=65)
+        self.melding.toon(t("Verbinden met {naam}…", "Connecting to {naam}…").format(naam=n.naam), seconden=65)
 
         def klaar(uitkomst) -> None:
             gelukt, soort = uitkomst or (False, "anders")
@@ -851,7 +839,7 @@ class WifiPagina(Blad):
                 else:
                     self.ververs()
                 return
-            self.melding.toon(t(f"Verbonden met {n.naam}.", f"Connected to {n.naam}.") if gelukt else
+            self.melding.toon(t("Verbonden met {naam}.", "Connected to {naam}.").format(naam=n.naam) if gelukt else
                               wifi_fout(soort, n.naam, n.beveiligd), "goed" if gelukt else "fout")
             self.ververs()
 
@@ -902,7 +890,7 @@ class WifiPagina(Blad):
     def verbind_verborgen(self) -> None:
         d = QInputDialog(self)
         d.setWindowTitle(t("Ander netwerk", "Other network"))
-        d.setLabelText(t("Wat is de naam van het netwerk?", "What is the name of the network?"))
+        d.setLabelText(t("Naam van het netwerk", "Network name"))
         d.setOkButtonText(t("Verder", "Next"))
         d.setCancelButtonText(t("Annuleren", "Cancel"))
         if not run_dialog(d) or not d.textValue().strip():
@@ -910,19 +898,21 @@ class WifiPagina(Blad):
         naam = d.textValue()   # with a space at the end when it was typed: that is a part of a Wi-Fi name (B328)
         w = QInputDialog(self)
         w.setWindowTitle(t("Wachtwoord", "Password"))
-        w.setLabelText(platte_tip(t("Wat is het wachtwoord van '{name}'?\n(Geen wachtwoord? Laat het leeg.)",
-                                    "What is the password of '{name}'?\n(No password? Leave it empty.)").format(name=naam)))
+        w.setLabelText(platte_tip(t("Typ het wachtwoord van '{name}'. Laat het leeg als er geen is.",
+                                    "Enter the password for '{name}'. Leave it empty if there is none.").format(
+                                        name=naam)))
         w.setTextEchoMode(QLineEdit.EchoMode.Password)
         w.setOkButtonText(t("Verbinden", "Connect"))
         w.setCancelButtonText(t("Annuleren", "Cancel"))
         if not run_dialog(w):
             return
         wachtwoord = w.textValue()
-        self.melding.toon(t(f"Verbinden met {naam}…", f"Connecting to {naam}…"), seconden=65)   # (U499, U518)
+        self.melding.toon(t("Verbinden met {naam}…", "Connecting to {naam}…").format(naam=naam),
+                          seconden=65)   # (U499, U518)
 
         def klaar(uitkomst) -> None:
             gelukt, soort = uitkomst or (False, "anders")
-            self.melding.toon(t(f"Verbonden met {naam}.", f"Connected to {naam}.") if gelukt else
+            self.melding.toon(t("Verbonden met {naam}.", "Connected to {naam}.").format(naam=naam) if gelukt else
                               wifi_fout(soort, naam, bool(wachtwoord), verborgen=True), "goed" if gelukt else "fout")
             self.ververs()
 
@@ -1382,7 +1372,8 @@ class KoppelDialoog(QDialog):
         self.groep.lay.setContentsMargins(4, 4, 4, 4)
         self.nothing_yet = self.groep.voeg(Rij(
             "bluetooth", t("Nog niets gevonden", "Nothing found yet"),
-            t("Staat het apparaat aan, dichtbij en in koppelstand?", "Is the device on, nearby and in pairing mode?")))
+            t("Controleer of het apparaat aan, dichtbij en in koppelstand is.",
+              "Make sure the device is on, nearby and in pairing mode.")))
         self.groep.hide()
         bl.addWidget(self.groep)
         bl.addStretch(1)
@@ -1474,8 +1465,8 @@ class KoppelDialoog(QDialog):
     def toon_bezig(self, tekst: str = "") -> None:
         self.staat = "bezig"
         self.koppel_blad(t("Koppelen met {naam}", "Pairing with {naam}").format(naam=self.naam))
-        self.banner.zet(tekst or t("Even geduld… Kies op het apparaat 'Koppelen' als het dat vraagt.",
-                                   "One moment… Choose 'Pair' on the device if it asks."), "bezig")
+        self.banner.zet(tekst or t("Kies 'Koppelen' op het apparaat als het dat vraagt.",
+                                   "Choose 'Pair' on the device if it asks."), "bezig")
         self.knoppen(weg=True)
 
     # ---------------------------------------------------------------- de lijst
@@ -1558,10 +1549,11 @@ class KoppelDialoog(QDialog):
         self.code_getoond = True
         if soort == "vergelijk":
             self.staat = "vergelijk"
-            self.vraag_label.setText(t("Zie je deze code ook op {naam}?", "Do you see this code on {naam} too?")
+            self.vraag_label.setText(t("Controleer of {naam} dezelfde code toont:",
+                                       "Check that {naam} shows the same code:")
                                      .format(naam=self.naam))
             self.zet_code(int(waarde))
-            self.code_onder.setText(t("Kies dan op beide apparaten 'Koppelen'.", "Then choose 'Pair' on both devices."))
+            self.code_onder.setText(t("Kies 'Koppelen' op beide apparaten.", "Choose 'Pair' on both devices."))
             self.code_onder.show()
             self.knoppen(nee=t("Nee, ze zijn anders", "No, they're different"), ja=t("Ja, koppelen", "Yes, pair"))
         elif soort == "typ":
@@ -1588,8 +1580,7 @@ class KoppelDialoog(QDialog):
             self.invoer.selectAll()
             self.invoer.setFocus()
             if soort == "pin":
-                self.invoer_uitleg.setText(t("Staat vaak in de handleiding. Meestal is het 0000 of 1234.",
-                                             "Often in the manual. Usually it is 0000 or 1234."))
+                self.invoer_uitleg.setText(t("Meestal 0000 of 1234.", "Usually 0000 or 1234."))
                 self.invoer_uitleg.show()
             self.knoppen(weg=True, ja=t("Koppelen", "Pair"))
 
@@ -1678,31 +1669,25 @@ class KoppelDialoog(QDialog):
         teksten = {
             "codes": t("De codes kwamen niet overeen, of {naam} weigerde. Probeer het nog eens.",
                        "The codes did not match, or {naam} refused. Try again."),
-            "onthoudt": t("{naam} wilde niet koppelen. Vaak onthoudt het nog een oude koppeling met deze computer, "
-                          "bijvoorbeeld van Windows of een eerdere installatie. Wis de koppelingen op {naam} (bij veel "
-                          "koptelefoons: houd + en − samen een paar seconden vast, anders staat het in de handleiding), "
-                          "zet het in koppelstand en probeer het opnieuw.",
-                          "{naam} did not want to pair. Often it still remembers an old pairing with this computer, for "
-                          "example from Windows or an earlier install. Clear the pairings on {naam} (on many headphones: "
-                          "hold + and − together for a few seconds, otherwise see its manual), put it in pairing mode and "
-                          "try again."),
+            "onthoudt": t("{naam} weigerde te koppelen. Wis de oude koppelingen op {naam} (vaak + en − samen "
+                          "ingedrukt houden), zet het in koppelstand en probeer het opnieuw.",
+                          "{naam} refused to pair. Clear the old pairings on {naam} (often by holding + and −), put "
+                          "it in pairing mode and try again."),
             "gestopt": t("Het koppelen is gestopt.", "Pairing was stopped."),
-            "geweigerd": t("{naam} wilde niet koppelen. Kies op het apparaat 'Koppelen' of 'Toestaan'.",
-                           "{naam} did not want to pair. Choose 'Pair' or 'Allow' on the device."),
+            "geweigerd": t("{naam} weigerde te koppelen. Kies 'Koppelen' of 'Toestaan' op het apparaat.",
+                           "{naam} refused to pair. Choose 'Pair' or 'Allow' on the device."),
             "traag": t("Het duurde te lang. Zet {naam} opnieuw in koppelstand en probeer het nog eens.",
                        "It took too long. Put {naam} in pairing mode again and try again."),
-            "bereik": t("{naam} antwoordt niet. Staat het aan, dichtbij en in koppelstand?",
-                        "{naam} does not answer. Is it on, nearby and in pairing mode?"),
-            "bezig": t("BugOS is al met {naam} bezig. Wacht even en probeer het opnieuw.",
-                       "BugOS is already busy with {naam}. Wait a moment and try again."),
+            "bereik": t("{naam} reageert niet. Controleer of het aan, dichtbij en in koppelstand is.",
+                        "{naam} doesn't respond. Make sure it is on, nearby and in pairing mode."),
+            "bezig": t("BugOS is al bezig met {naam}. Probeer het zo nog eens.",
+                       "BugOS is already connecting to {naam}. Try again in a moment."),
             "uit": t("Bluetooth staat uit. Zet Bluetooth aan en probeer het opnieuw.",
                      "Bluetooth is off. Turn Bluetooth on and try again."),
             "geen": t("Bluetooth doet het nu niet. Zet Bluetooth uit en weer aan.",
                       "Bluetooth is not working right now. Turn Bluetooth off and on."),
-            "weg": t("{naam} is niet meer te vinden. Ga terug naar de lijst; zet het apparaat zo nodig opnieuw in "
-                     "koppelstand.",
-                     "{naam} cannot be found any more. Go back to the list; put the device in pairing mode again if "
-                     "needed."),
+            "weg": t("{naam} is niet meer te vinden. Zet het opnieuw in koppelstand.",
+                     "{naam} can't be found any more. Put it in pairing mode again."),
         }
         self.banner.zet(teksten.get(soort, t("Koppelen lukte niet. Probeer het nog eens.", "Pairing did not work. "
                                              "Try again.")).format(naam=self.naam), "fout")
@@ -1740,8 +1725,8 @@ class BluetoothPagina(Blad):
         log_hidden("Bluetooth page", "no Bluetooth adapter in this computer")
         return False
 
-    HARD_UIT = ("Bluetooth staat uit met een knop of schakelaar op de computer (vliegtuigstand). Zet die eerst om.",
-                "Bluetooth is turned off with a switch or key on the computer (airplane mode). Switch it back first.")
+    HARD_UIT = ("Bluetooth staat uit met een knop of schakelaar op de computer (vliegtuigstand).",
+                "Bluetooth is turned off with a switch or key on the computer (airplane mode).")
 
     def bouw(self) -> None:
         g = self.kaart()
@@ -1815,7 +1800,7 @@ class BluetoothPagina(Blad):
             self.hoofd.zet_uitleg(t("Uit met een knop of schakelaar op de computer (vliegtuigstand)",
                                     "Off with a switch or key on the computer (airplane mode)"))
         else:
-            self.hoofd.zet_uitleg((t(f"Aan · {verbonden} verbonden", f"On · {verbonden} connected") if verbonden
+            self.hoofd.zet_uitleg((t("Aan · {n} verbonden", "On · {n} connected").format(n=verbonden) if verbonden
                                    else t("Aan", "On")) if aan else t("Uit", "Off"))
         if self.devices != (aan, apparaten):
             self.devices = (aan, apparaten)
@@ -1825,7 +1810,7 @@ class BluetoothPagina(Blad):
     def show_devices(self, aan: bool, apparaten: list) -> None:
         leeg_groep(self.lijst)
         for a in apparaten:
-            batterij = t(f" · batterij {a.batterij}%", f" · battery {a.batterij}%") if a.batterij is not None else ""
+            batterij = t(" · batterij {n}%", " · battery {n}%").format(n=a.batterij) if a.batterij is not None else ""
             if a.verbonden:
                 meer = meer_knop(lambda x=a: [("kruis", t("Verbreken", "Disconnect"), lambda: self.verbind(x)),
                                               ("prullenbak", t("Vergeten", "Forget"), lambda: self.vergeet(x))])
@@ -1888,15 +1873,16 @@ class BluetoothPagina(Blad):
         d.open()
 
     def verbind(self, a: bi.Apparaat) -> None:
-        self.melding.toon(t(f"{a.naam}: even geduld…", f"{a.naam}: one moment…"), seconden=20)
+        self.melding.toon((t("{n} verbreken…", "Disconnecting {n}…") if a.verbonden else
+                           t("Verbinden met {n}…", "Connecting to {n}…")).format(n=a.naam), seconden=20)
 
         def klaar(gelukt) -> None:
             if gelukt:
-                self.melding.toon(t(f"{a.naam} is verbroken.", f"{a.naam} is disconnected.") if a.verbonden else
-                                  t(f"{a.naam} is verbonden.", f"{a.naam} is connected."), "goed")
+                self.melding.toon((t("{n} is verbroken.", "{n} is disconnected.") if a.verbonden else
+                                   t("{n} is verbonden.", "{n} is connected.")).format(n=a.naam), "goed")
             else:
-                self.melding.toon(t(f"Dat lukte niet. Staat {a.naam} aan en dichtbij?",
-                                    f"That did not work. Is {a.naam} on and nearby?"), "fout")
+                self.melding.toon(t("Dat lukte niet. Controleer of {n} aan en dichtbij is.",
+                                    "That did not work. Make sure {n} is on and nearby.").format(n=a.naam), "fout")
             self.ververs()
 
         op_achtergrond(self, lambda: bi.bt_verbind(a.adres, not a.verbonden), klaar)

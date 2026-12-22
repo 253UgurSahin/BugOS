@@ -54,7 +54,7 @@ import bugos_settings_dependencies as deps  # noqa: E402
 import bugos_ui  # noqa: E402
 
 # Affected settings that are not a row of the index (a custom layout), with why.
-NOT_INDEXED = {("updates", "updates-happen-by-themselves"): "the Updates list is not made of rows"}
+NOT_INDEXED = {("updates", "automatic-updates"): "the Updates list is not made of rows"}
 
 # ---------------------------------------------------------------------------------------------- registry ---
 index = json.loads(INDEX.read_text(encoding="utf-8"))
@@ -651,7 +651,7 @@ for name, scenario in (("power-screen-off-game-mode", screen_off), ("power-sleep
 # B275: Test notification: with Do not disturb on (also game mode's) nothing shows, so the button waits.
 for name, scenario in (("Do not disturb", dnd_fullscreen), ("game mode", dnd)):
     p = win.paginas[scenario(True)]
-    button = next(b for b in p.findChildren(QAbstractButton) if b.text() == "Test notification")
+    button = next(b for b in p.proef_rij.findChildren(QAbstractButton) if b.text() == "Show")
     held = button.isEnabled()
     p.ververs()
     settle()

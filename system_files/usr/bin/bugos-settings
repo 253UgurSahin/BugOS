@@ -16,7 +16,7 @@ Gebruik:  bugos-settings [pagina] [--setting <anchor>]   (anchor: a setting of s
 Hier staan de startpagina en het venster; de andere pagina's staan in /usr/lib/bugos/python/bugos_settings_*.py.
 
 Step 7 design: the window's own title bar (back, the name, the search field in the middle, the window buttons). It
-has no ≡: search has Ctrl+F, About and Advanced are sub-pages of Updates and system, and Help is under Handy tools on
+has no ≡: search has Ctrl+F, About and Advanced are sub-pages of Updates and system, and Help is under Tools on
 the Updates page. A calm sidebar with line icons, and a Start page with your account, four small status cards and a
 short "For you" list. A section of the sidebar with several pages shows them as sub-pages under it while it is open
 (2026-12; before, they were tabs at the top of the page).
@@ -226,8 +226,8 @@ class StatKaart(QFrame):
 class StartPagina(Blad):
     sleutel, icoon = "start", "huis"
     titel_nl, titel_en = "Instellingen", "Settings"
-    uitleg_nl = "Alles op één plek, in gewone woorden."
-    uitleg_en = "Everything in one place, in plain words."
+    uitleg_nl = "Je computer in één oogopslag."
+    uitleg_en = "Your computer at a glance."
 
     def bouw(self) -> None:
         # Step 7: no big title; first who you are, then how the computer is doing, then what needs you.
@@ -247,7 +247,7 @@ class StartPagina(Blad):
         il.addWidget(self.ik_foto)
         tekst = QVBoxLayout()
         tekst.setSpacing(2)
-        self.ik_naam = label(t("Hallo!", "Hello!"), "kop2", wrap=False)
+        self.ik_naam = label("…", "kop2", wrap=False)
         self.ik_uitleg = label(self.account_uitleg(None), "klein")
         tekst.addWidget(self.ik_naam)
         tekst.addWidget(self.ik_uitleg)
@@ -359,10 +359,10 @@ class StartPagina(Blad):
         if "vrij" in s:
             self.stats["opslag"].setVisible(s["vrij"] is not None)
             if s["vrij"] is not None:
-                self.stats["opslag"].zet(t(f"{gb(s['vrij'])} vrij", f"{gb(s['vrij'])} free"))
+                self.stats["opslag"].zet(t("{n} vrij", "{n} free").format(n=gb(s["vrij"])))
         if "klaar" in s:
             self.stats["updates"].setVisible(s["klaar"] is not None)
-            self.stats["updates"].zet(t("1 klaar", "1 ready") if s["klaar"] else t("Niets te doen", "Nothing to do"))
+            self.stats["updates"].zet(t("1 klaar", "1 ready") if s["klaar"] else t("Bijgewerkt", "Up to date"))
             self.zet_voor_jou(s["klaar"], s.get("backup"), s.get("storage"))
         if s.get("ik") is not None:
             ik = s["ik"]
@@ -384,8 +384,8 @@ class StartPagina(Blad):
             knop = Knop(t("Herstarten", "Restart"), "hoofd")
             knop.clicked.connect(lambda _c=False: None if bi.VOORBEELD else herstart())
             self.voor_jou.voeg(Rij(lijn_icoon("vink", "goed", 22, gekozen=None), t("Update klaar", "Update ready"),
-                                   t("Herstart om de nieuwe versie te gebruiken. Je vorige versie blijft bewaard.",
-                                     "Restart to use the new version. Your previous version is kept."), knop))
+                                   t("Herstart om de nieuwe versie te gebruiken.",
+                                     "Restart to use the new version."), knop))
             rijen += 1
         if storage is not None and storage.stand in (bugos_troubleshoot.PROBLEEM, bugos_troubleshoot.LET_OP):
             knop = Knop(t("Bekijken", "View"), "rand")
@@ -396,9 +396,8 @@ class StartPagina(Blad):
         if (bestaat("bugos-backup") or bi.VOORBEELD) and (backup is None or backup >= 7) and update is not None:
             knop = Knop(t("Nu maken", "Make one now"), "rand")
             knop.clicked.connect(lambda _c=False: None if bi.VOORBEELD else start("bugos-backup"))
-            uitleg = t(f"Je laatste back-up is van {backup} dagen geleden.",
-                       f"Your last backup was {backup} days ago.") if backup is not None else \
-                t("Je hebt nog geen back-up gemaakt.", "You have not made a backup yet.")
+            uitleg = t("Laatste back-up: {n} dagen geleden", "Last backup: {n} days ago").format(n=backup) \
+                if backup is not None else t("Er is nog geen back-up gemaakt.", "No backup has been made yet.")
             self.voor_jou.voeg(Rij(lijn_icoon("uitroep", "let_op", 22, gekozen=None),
                                    t("Nog geen back-up deze week", "No backup this week"), uitleg, knop))
             rijen += 1
@@ -423,14 +422,13 @@ class StartPagina(Blad):
     def netwerk_uitleg(nu, s: dict) -> str:
         """What the Wi-Fi line says. On a pc on a cable (without Wi-Fi) it said 'Click a network to connect.' (B-20)."""
         if nu:
-            return t(f"Verbonden met {nu.naam}", f"Connected to {nu.naam}")
+            return t("Verbonden met {naam}", "Connected to {naam}").format(naam=nu.naam)
         kabel = s.get("kabel")
         stand = kabel[0] if isinstance(kabel, tuple) else ""
         if stand == "verbonden":
             return t("Verbonden met een netwerkkabel", "Connected by cable")
         if not s.get("heeft_wifi", True):
-            return t("Geen wifi in deze computer · gebruik een netwerkkabel",
-                     "No Wi-Fi in this computer · use a network cable")
+            return t("Geen wifi-adapter", "No Wi-Fi adapter")
         return GROEPEN[1].uitleg()
 
     def thema_veranderd(self) -> None:
@@ -700,7 +698,8 @@ class Instellingen(Venster):
                 self.ga_naar_instelling(begin_pagina(args), setting_argument(args))
         if getattr(self, "sluit_na_update", False):
             # Je opent Instellingen weer: het gaat na de update niet meer vanzelf dicht (U221).
-            self.paginas["updates"].melding.toon(t("De update is nog bezig.", "The update is still busy."), seconden=0)
+            self.paginas["updates"].melding.toon(t("De update wordt nog geïnstalleerd.",
+                                                   "The update is still being installed."), seconden=0)
 
     # Pagina's waar je een KDE-venster voor opent (koppelen, printer toevoegen) of een app voor installeert:
     # kom je terug in Instellingen, dan opnieuw kijken (U227).
@@ -730,8 +729,8 @@ class Instellingen(Venster):
         if updates is not None and updates.gebouwd and (getattr(updates, "bezig", False)
                                                         or getattr(updates, "bezig_keuze", False)):
             self.sluit_na_update = True
-            updates.melding.toon(t("Even wachten: de update is nog bezig. Daarna gaat Instellingen vanzelf dicht.",
-                                   "One moment: the update is still busy. Settings closes by itself afterwards."),
+            updates.melding.toon(t("Instellingen sluit zodra de update is geïnstalleerd.",
+                                   "Settings closes when the update is installed."),
                                  seconden=0)
             self.ga_naar("updates")
             e.ignore()
@@ -828,8 +827,8 @@ class Instellingen(Venster):
         """A KDE module that BugOS has no page for opens on its own, as on the Advanced page."""
         melding = self.paginas["start"].melding
         if bi.VOORBEELD:
-            melding.toon(t("{name} opent nu los, in een eigen venster.",
-                           "{name} now opens on its own, in a window of its own.").format(name=c.title), "goed")
+            melding.toon(t("{name} opent in een eigen venster.",
+                           "{name} opens in its own window.").format(name=c.title), "goed")
         elif not open_module(c.module):
             melding.toon(t("{name} kon niet openen.", "{name} could not open.").format(name=c.title), "fout")
 

@@ -28,10 +28,8 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 class AdvancedPage(Blad):
     sleutel, icoon = "geavanceerd", "code"
     titel_nl, titel_en = "Geavanceerd", "Advanced"
-    uitleg_nl = ("Alle instellingen van KDE, het onderdeel waar BugOS op draait. Wat BugOS zelf al heeft, opent in "
-                 "BugOS; de rest opent los. Hier hoef je normaal niet te zijn.")
-    uitleg_en = ("All settings of KDE, the part BugOS runs on. What BugOS already has opens in BugOS; the rest opens "
-                 "on its own. You normally never need to be here.")
+    uitleg_nl = "Alle instellingen van KDE."
+    uitleg_en = "All settings of KDE."
     zoekwoorden = ("geavanceerd geavanceerde instellingen alle instellingen kde systeeminstellingen systemsettings "
                    "voor gevorderden lettertypen lettertype pictogrammen cursor muisaanwijzer vensterregels effecten "
                    "bureaubladeffecten sneltoetsen proxy spellingcontrole bestandskoppelingen achtergronddiensten "
@@ -85,9 +83,7 @@ class AdvancedPage(Blad):
                 w.deleteLater()
         if not self.modules:
             g = Groep()
-            g.voeg(Rij("info", t("Geen KDE-instellingen gevonden", "No KDE settings found"),
-                       t("Alles wat je nodig hebt, staat op de andere pagina's van Instellingen.",
-                         "Everything you need is on the other pages of Settings.")))
+            g.voeg(Rij("info", t("Geen KDE-instellingen gevonden", "No KDE settings found")))
             self.box_lay.addWidget(g)
             return
         for key in GROUP_KEYS:
@@ -119,12 +115,11 @@ class AdvancedPage(Blad):
             name = page_widget.naam() if isinstance(page_widget, Blad) else m.page
             # Only the line below the name says so: an 'In BugOS' chip next to a long name ("Beeldscherminstellingen")
             # made the page scroll sideways when Settings has half the screen.
-            detail = t(f"Staat ook in BugOS: {name}", f"Also in BugOS: {name}")
+            detail = t("Staat ook in BugOS: {name}", "Also in BugOS: {name}").format(name=name)
         elif m.id in CHANGES_LOOK:
             if detail and detail[-1] not in ".!?":
                 detail += "."
-            detail = (detail + " " if detail else "") + t("Let op: dit verandert de stijl van BugOS.",
-                                                          "Note: this changes the BugOS style.")
+            detail = (detail + " " if detail else "") + t("Verandert de stijl van BugOS.", "Changes the BugOS style.")
         row = Rij(icon if not icon.isNull() else group_icon(m.group), m.name, detail, None, klikbaar=True,
                   pijl=True)
         row.setProperty("kde_module", m.id)
@@ -137,11 +132,11 @@ class AdvancedPage(Blad):
             self.venster.ga_naar(m.page)
             return
         if bi.VOORBEELD:
-            self.melding.toon(t(f"{m.name} opent nu los, in een eigen venster.",
-                                f"{m.name} now opens on its own, in a window of its own."), "goed")
+            self.melding.toon(t("{name} opent in een eigen venster.",
+                                "{name} opens in its own window.").format(name=m.name), "goed")
             return
         if not open_module(m.id):
-            self.melding.toon(t(f"{m.name} kon niet openen.", f"{m.name} could not open."), "fout")
+            self.melding.toon(t("{name} kon niet openen.", "{name} could not open.").format(name=m.name), "fout")
 
     def filter(self, text: str) -> None:
         words = zoeksleutel(text).split()

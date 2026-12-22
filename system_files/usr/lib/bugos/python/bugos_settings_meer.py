@@ -22,30 +22,33 @@ from PySide6.QtWidgets import QLineEdit
 class ToetsenbordPagina(Blad):
     sleutel, icoon = "toetsenbord", "toetsenbord"
     titel_nl, titel_en = "Toetsenbord", "Keyboard"
-    uitleg_nl = "Wat een toets doet als je hem ingedrukt houdt, NumLock, en de sneltoetsen van BugOS."
-    uitleg_en = "What a key does when you hold it down, Num Lock, and the shortcuts of BugOS."
+    uitleg_nl = "Toetsen herhalen, NumLock en sneltoetsen."
+    uitleg_en = "Repeat keys, Num Lock and shortcuts."
     zoekwoorden = ("toetsenbord toets toetsen ingedrukt houden herhalen herhaling vertraging snelheid typen numlock "
                    "num lock cijferblok cijfers sneltoetsen sneltoets windows-toets win toetscombinatie "
                    "keyboard key keys hold repeat repeat delay repeat rate typing numlock number pad shortcuts "
                    "shortcut hotkeys windows key")
+    setting_keywords = {"repeat-keys": "key repeat holding a key repeats it toets ingedrukt houden herhaalt hem",
+                        "repeat-delay": "wait before repeating starts wachten voor het herhalen begint"}
     kde = "kcm_keyboard"
 
     def bouw(self) -> None:
         g = self.kaart(t("Typen", "Typing"))
         self.herhalen = schuifje(True, lambda aan: self.zet("herhalen", aan))
-        g.voeg(Rij("toetsenbord", t("Toets ingedrukt houden herhaalt hem", "Holding a key repeats it"),
-                   t("Houd je de a ingedrukt, dan komt er aaaaa", "Hold down the a and you get aaaaa"), self.herhalen))
+        g.voeg(Rij("toetsenbord", t("Toetsen herhalen", "Repeat keys"),
+                   t("Herhaalt een toets zolang je hem ingedrukt houdt",
+                     "Repeats a key while you hold it"), self.herhalen))
         self.wachten = Keuzes([("kort", t("Kort", "Short")), ("gewoon", t("Gewoon", "Normal")),
                                ("lang", t("Lang", "Long"))])
         self.wachten.gekozen.connect(lambda w: self.zet("wachten", w))
-        self.wachten_rij = Rij("klok", t("Wachten voor het herhalen begint", "Wait before repeating starts"),
-                               t("Lang: minder kans op per ongeluk dubbele letters",
-                                 "Long: less chance of accidental double letters"), self.wachten)
+        self.wachten_rij = Rij("klok", t("Herhaalvertraging", "Repeat delay"),
+                               t("Hoelang je een toets vasthoudt voor hij herhaalt",
+                                 "How long you hold a key before it repeats"), self.wachten)
         g.voeg(self.wachten_rij)
         self.snelheid = Keuzes([("langzaam", t("Langzaam", "Slow")), ("gewoon", t("Gewoon", "Normal")),
                                 ("snel", t("Snel", "Fast"))])
         self.snelheid.gekozen.connect(lambda w: self.zet("snelheid", w))
-        self.snelheid_rij = Rij("herhaal", t("Snelheid van herhalen", "Repeat speed"), "", self.snelheid)
+        self.snelheid_rij = Rij("herhaal", t("Herhaalsnelheid", "Repeat speed"), "", self.snelheid)
         g.voeg(self.snelheid_rij)
         # Delay and speed do nothing while key repeat is off: disabled, and the row says why.
         self.deps = deps.Notes(self)
@@ -60,10 +63,9 @@ class ToetsenbordPagina(Blad):
         g.voeg(Rij("potlood", t("Uitproberen", "Try it"), "", self.proef))
         self.numlock = schuifje(False, lambda aan: self.zet("numlock", aan))
         g.voeg(Rij("getal", t("NumLock aan bij het opstarten", "Num Lock on at startup"),
-                   t("Het cijferblok rechts typt dan meteen cijfers", "The number pad on the right then types numbers "
-                     "straight away"), self.numlock))
+                   t("Het numerieke toetsenblok typt cijfers", "The number pad types numbers"), self.numlock))
 
-        g2 = self.kaart(t("Sneltoetsen (Win = de Windows-toets)", "Shortcuts (Win = the Windows key)"))
+        g2 = self.kaart(t("Sneltoetsen", "Shortcuts"))
         self.chips = {}
         for icoon, (nl, en), toetsen in bi.sneltoetsen():
             self.chips[toetsen] = chip = ShortcutChip(toetsen)
@@ -104,8 +106,8 @@ class ToetsenbordPagina(Blad):
 class OpstartenPagina(Blad):
     sleutel, icoon = "opstarten", "aan"
     titel_nl, titel_en = "Opstart-apps", "Startup apps"
-    uitleg_nl = "Apps die vanzelf starten als je inlogt. Hoe minder, hoe sneller je computer klaar is."
-    uitleg_en = "Apps that start by themselves when you log in. The fewer, the sooner your computer is ready."
+    uitleg_nl = "Apps die starten als je inlogt."
+    uitleg_en = "Apps that start when you sign in."
     zoekwoorden = ("opstarten opstart-apps opstartapps opstart automatisch starten vanzelf starten inloggen autostart "
                    "trage start sneller opstarten startup startup apps autostart start automatically login slow boot")
     kde = "kcm_autostart"
@@ -126,13 +128,13 @@ class OpstartenPagina(Blad):
         for a in apps:
             ic = QIcon.fromTheme(a.icoon) if a.icoon else QIcon()
             rij = Rij(ic if not ic.isNull() else "apps", a.naam,
-                      t("Start vanzelf als je inlogt", "Starts when you log in") if a.aan else
-                      t("Start niet vanzelf", "Does not start by itself"),
+                      t("Start als je inlogt", "Starts when you sign in") if a.aan else
+                      t("Uit", "Off"),
                       schuifje(a.aan, lambda aan, x=a: self.zet(x, aan)))
             rij.setProperty("app_id", a.id)
             self.lijst.voeg(rij)
         if not apps:
-            self.lijst.voeg(Rij("aan", t("Geen apps die vanzelf starten", "No apps start by themselves"),
+            self.lijst.voeg(Rij("aan", t("Geen opstart-apps", "No startup apps"),
                                 t("Met 'App toevoegen' zet je er een bij.", "Use 'Add app' to add one.")))
 
     def zet(self, a, aan: bool) -> None:
@@ -140,10 +142,9 @@ class OpstartenPagina(Blad):
             if not ok:
                 self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
             else:
-                self.melding.toon(t(f"{a.naam} start voortaan vanzelf als je inlogt.",
-                                    f"{a.naam} will now start when you log in.") if aan else
-                                  t(f"{a.naam} start niet meer vanzelf. Je kunt hem gewoon zelf openen.",
-                                    f"{a.naam} no longer starts by itself. You can still open it yourself."), "goed")
+                line = (t("{n} start voortaan als je inlogt.", "{n} will start when you sign in.") if aan else
+                        t("{n} start niet meer als je inlogt.", "{n} won't start when you sign in."))
+                self.melding.toon(line.format(n=a.naam), "goed")
             self.ververs()
         in_order(self, lambda: bi.zet_opstart(a.id, aan), klaar)
 
@@ -157,7 +158,7 @@ class OpstartenPagina(Blad):
         apps, al = uitkomst
         al_ids = {a.id for a in al if a.aan}
         keuzes = [(i, n) for i, n in apps if i not in al_ids]
-        d = KiesDialoog(self, t("Welke app moet vanzelf starten?", "Which app should start by itself?"), keuzes,
+        d = KiesDialoog(self, t("Kies een app", "Choose an app"), keuzes,
                         zoek_hint=t("Zoek een app", "Search for an app"))
         if run_dialog(d) != KiesDialoog.DialogCode.Accepted or not d.gekozen:
             return
@@ -166,8 +167,8 @@ class OpstartenPagina(Blad):
 
         def klaar(ok) -> None:
             if ok:
-                self.melding.toon(t(f"{naam} start voortaan vanzelf als je inlogt.",
-                                    f"{naam} will now start when you log in."), "goed")
+                self.melding.toon(t("{n} start voortaan als je inlogt.", "{n} will start when you sign in.")
+                                  .format(n=naam), "goed")
             else:
                 self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
             self.ververs()
@@ -236,11 +237,10 @@ class PrivacyPagina(Blad):
                      "For Recommended and Recently used in Start, and in your apps"),
                    self.recent))
         wis = Knop(t("Wissen", "Clear"), "gewoon")
-        wis.clicked.connect(lambda: self.doe(bi.wis_geschiedenis, t(
-            "Gewist. De lijst met recente bestanden is leeg; de bestanden zelf staan er nog gewoon.",
-            "Cleared. The list of recent files is empty; the files themselves are still there.")))
+        wis.clicked.connect(lambda: self.doe(bi.wis_geschiedenis, t("De lijst met recente bestanden is gewist.",
+                                                                    "Recent files cleared.")))
         g.voeg(Rij("prullenbak", t("Recente bestanden wissen", "Clear recent files"),
-                   t("Alleen de lijsten, ook Onlangs gebruikt in Start", "Only the lists, Recently used in Start too"),
+                   t("Wist de lijsten, niet de bestanden", "Clears the lists, not the files"),
                    wis))
 
         # Clipboard history is Klipper's, which only runs in plasmashell: not shown in the BugOS shell.
@@ -251,8 +251,7 @@ class PrivacyPagina(Blad):
                         t("Win + V laat zien wat je eerder kopieerde", "Win + V shows what you copied earlier"),
                         self.klembord))
             wis2 = Knop(t("Wissen", "Clear"), "gewoon")
-            wis2.clicked.connect(lambda: self.doe(bi.wis_klembord, t("Gewist. Het klembord is leeg.",
-                                                                     "Cleared. The clipboard is empty.")))
+            wis2.clicked.connect(lambda: self.doe(bi.wis_klembord, t("Het klembord is gewist.", "Clipboard cleared.")))
             g2.voeg(Rij("gum", t("Klembordgeschiedenis wissen", "Clear clipboard history"), "", wis2))
 
         # Network: NetworkManager's connectivity check (hidden when it has none).
@@ -365,8 +364,7 @@ class PrivacyPagina(Blad):
 
         def klaar(ok) -> None:
             if not ok:
-                self.melding.toon(t("Dat lukte niet (of je koos Annuleren).", "That did not work (or you cancelled)."),
-                                  "fout")
+                self.melding.toon(t("De firewall is niet gewijzigd.", "The firewall wasn't changed."), "fout")
             else:
                 self.melding.toon(t("De firewall staat aan." if aan else "De firewall staat uit.",
                                     "The firewall is on." if aan else "The firewall is off."), "goed")

@@ -368,7 +368,7 @@ KWin.SceneEffect {
         // The colour scheme can only be read from an item; the colours themselves live on the effect.
         readonly property color themeBackground: Kirigami.Theme.backgroundColor
         onThemeBackgroundChanged: effect.followTheme(themeBackground)
-        // The letter size (Settings > Accessibility > Big letters); a new view reads it again.
+        // The letter size (Settings > Accessibility > Large text); a new view reads it again.
         readonly property real textScale: Qt.application.font.pointSize > 0
             ? Math.min(1.5, Math.max(1, Qt.application.font.pointSize / 10)) : 1
         readonly property int gap: 16

@@ -872,7 +872,7 @@ login.zet_soort(people["huiswerk"], True)
 settle()
 page.ververs()
 settle()
-check("limits" not in asked[0] and asked[1].endswith(" The screen time limits go.") and not page.child_rows,
+check("limits" not in asked[0] and asked[1].endswith(" The screen time limits are removed.") and not page.child_rows,
       f"Make administrator: the question names the limits of a child, and Family has no row for an administrator "
       f"({asked[1][-60:]!r}, {sorted(page.child_rows)})")
 for user in ("gast", "huiswerk"):

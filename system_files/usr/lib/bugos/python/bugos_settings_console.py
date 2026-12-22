@@ -35,7 +35,7 @@ def reason_text(reason: str) -> str:
     # The same sentences as the backend's (bugos-console reason_text), so each has one translation.
     return {
         bc.NO_STEAM: t("Installeer Steam om Consolemodus te gebruiken.", "Install Steam to use Console mode."),
-        bc.LOGIN_SCREEN: t("Niet beschikbaar met dit inlogscherm.", "Not available with this login screen."),
+        bc.LOGIN_SCREEN: t("Niet beschikbaar met dit inlogscherm.", "Not available with this sign-in screen."),
         bc.NO_BACKEND: t("Consolemodus is niet beschikbaar in deze versie van BugOS.",
                          "Console mode isn't available in this version of BugOS."),
     }.get(reason, t("Consolemodus is niet beschikbaar op deze pc.", "Console mode isn't available on this PC."))

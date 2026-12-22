@@ -352,8 +352,7 @@ class FirewallPage(Blad):
 
         def done(ok) -> None:
             if not ok:
-                self.melding.toon(t("Dat lukte niet (of je koos Annuleren).", "That did not work (or you cancelled)."),
-                                  "fout")
+                self.melding.toon(t("De firewall is niet gewijzigd.", "The firewall wasn't changed."), "fout")
             else:
                 self.melding.toon(t("De firewall staat aan." if on else "De firewall staat uit.",
                                     "The firewall is on." if on else "The firewall is off."), "goed")

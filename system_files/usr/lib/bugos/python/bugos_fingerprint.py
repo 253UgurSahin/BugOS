@@ -1,4 +1,4 @@
-"""Fingerprint sign-in (Settings > Login and password > Sign-in options > Fingerprint, Beta): set up a finger with
+"""Fingerprint sign-in (Settings > Sign-in options > Fingerprint, Beta): set up a finger with
 live progress, list the fingers, remove one.
 
 The backend is fprintd over D-Bus (net.reactivated.Fprint on the system bus), the same calls GNOME Settings and KDE's

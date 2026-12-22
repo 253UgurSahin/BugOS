@@ -75,10 +75,8 @@ def maak_venster():
             buiten.addWidget(self.titlebar)
             w, lay = pagina()
             buiten.addWidget(schuifbaar(w), 1)
-            lay.addWidget(label(t("Een kopie van je mappen in OneDrive of Google Drive. In de cloud wordt nooit iets "
-                                  "weggegooid, en terugzetten overschrijft nooit iets op je computer.",
-                                  "A copy of your folders in OneDrive or Google Drive. Nothing is ever deleted in the "
-                                  "cloud, and a restore never overwrites anything on your computer."), "sub"))
+            lay.addWidget(label(t("Een kopie van je mappen in OneDrive of Google Drive.",
+                                  "A copy of your folders in OneDrive or Google Drive."), "sub"))
             self.melding = Banner()
             self.melding.hide()
             lay.addWidget(self.melding)
@@ -93,16 +91,15 @@ def maak_venster():
             for p in bc.PROVIDERS.values():
                 uitleg = t("Van Microsoft. Gratis 5 GB; met Microsoft 365 1 TB.",
                            "From Microsoft. 5 GB free; 1 TB with Microsoft 365.") if p.key == "onedrive" else \
-                    t("Van Google. Gratis 15 GB, gedeeld met Gmail. BugOS ziet alleen wat het zelf neerzet.",
-                      "From Google. 15 GB free, shared with Gmail. BugOS only sees what it puts there itself.")
+                    t("Van Google. Gratis 15 GB, gedeeld met Gmail.", "From Google. 15 GB free, shared with Gmail.")
                 rij = Rij("opslag", p.name, uitleg, klikbaar=True, pijl=True)
                 rij.geklikt.connect(lambda p=p: self.meld_aan(p))
                 groep.voeg(rij)
             kv.addWidget(groep)
-            kv.addWidget(label(t("Je meldt je aan in je browser, bij Microsoft of Google zelf. BugOS ziet je "
-                                 "wachtwoord nooit. Het werk doet rclone, een bekend open-source programma.",
-                                 "You sign in in your browser, at Microsoft or Google itself. BugOS never sees your "
-                                 "password. The work is done by rclone, a well-known open-source program."), "klein"))
+            kv.addWidget(label(t("Je meldt je aan bij Microsoft of Google in je browser. BugOS ziet je wachtwoord "
+                                 "niet.",
+                                 "You sign in to Microsoft or Google in your browser. BugOS doesn't see "
+                                 "your password."), "klein"))
             lay.addWidget(self.kies_vlak)
 
             # --- signing in: what happens, and a way out
@@ -160,14 +157,13 @@ def maak_venster():
                 self.vinkjes[xdg] = v
                 rooster.addWidget(v, i // 3, i % 3)
             mappen.lay.addLayout(rooster)
-            mappen.lay.addWidget(label(t("Video's en muziek zijn vaak groot: een gratis cloud is daar snel vol mee.",
-                                         "Videos and music are often big: a free cloud fills up quickly with them."),
+            mappen.lay.addWidget(label(t("Video's en muziek nemen veel ruimte in.",
+                                         "Videos and music take up a lot of space."),
                                        "klein"))
             kl.addWidget(mappen)
             self.dagelijks = SchakelRij(t("Elke dag vanzelf", "Every day by itself"),
-                                        t("Eén keer per dag, op de achtergrond. Was de computer uit, dan zodra hij weer "
-                                          "aan staat.", "Once a day, in the background. Was the computer off? Then as "
-                                          "soon as it is on again."), bc.daily_on())
+                                        t("Eén keer per dag, op de achtergrond.",
+                                          "Once a day, in the background."), bc.daily_on())
             self.dagelijks.setProperty("kaart", "true")
             self.dagelijks.omgezet.connect(self.zet_dagelijks)
             kl.addWidget(self.dagelijks)

@@ -1,4 +1,4 @@
-"""BugOS Settings: Display > Make everything bigger or smaller > Advanced scaling (rows on SchermPagina).
+"""BugOS Settings: Display > Scale > Advanced scaling (rows on SchermPagina).
 
 Like Windows 11 (Display > Scale > Advanced scaling, 'Fix scaling for apps'): an expander under the scale with
 'Fix scaling for apps' (KWin's XwaylandClientsScale) and the text size of Windows programs (Wine LogPixels). The

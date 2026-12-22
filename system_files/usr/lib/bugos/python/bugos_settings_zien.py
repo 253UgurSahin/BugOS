@@ -46,6 +46,9 @@ class ZienPagina(Blad):
                    "reduce motion visual effects colour color filters colorblind grayscale invert mono audio flash "
                    "live captions subtitles on-screen keyboard mouse keys hearing interaction")
     setting_keywords = {"animation-effects": "reduce motion minder beweging animaties",
+                        "large-text": "big letters bigger font size grote letters groter lettertype",
+                        "shake-the-mouse-to-find-the-pointer": "lost locate cursor muisaanwijzer kwijt zoeken",
+                        "zoom": "magnifier vergrootglas bring the whole screen closer het hele scherm dichterbij halen",
                         "colour-filter": "color filter kleurenblind colorblind grayscale grijswaarden",
                         "mono-audio": "mono geluid één kanaal one channel",
                         "live-captions": "ondertitels subtitles captions",
@@ -56,10 +59,11 @@ class ZienPagina(Blad):
         self.deps = deps.Notes(self)   # settings that affect each other (bugos_settings_dependencies)
         # ---- vision
         g = self.kaart(t("Zien", "Vision"))
-        self.tekst = schuifje(False, lambda aan: self.zet(bi.zet_grote_tekst, aan, t(
-            "Klaar. Programma's die al open staan, krijgen de nieuwe letters als je ze opnieuw opent.",
-            "Done. Programs that are already open get the new letters when you open them again.")))
-        g.voeg(Rij("letter", t("Grote letters", "Big letters"),
+        self.tekst = schuifje(False, lambda aan: self.zet(bi.zet_grote_tekst, aan, t("Klaar. Open apps die al open "
+                                                                                     "staan opnieuw.",
+                                                                                     "Done. Reopen apps that are "
+                                                                                     "already open.")))
+        g.voeg(Rij("letter", t("Grote tekst", "Large text"),
                    t("In menu's, knoppen en vensters", "In menus, buttons and windows"), self.tekst))
         self.animaties = schuifje(True, lambda aan: self.zet(bi.zet_animaties, aan))
         self.animaties_rij = Rij("ster", t("Animatie-effecten", "Animation effects"),
@@ -76,8 +80,8 @@ class ZienPagina(Blad):
                                   "zien", "pointer-colour")
         g.voeg(self.kleur_rij)
         self.schud = schuifje(True, lambda aan: self.zet(bi.zet_schud_aanwijzer, aan))
-        g.voeg(Rij("zoek", t("Muisaanwijzer kwijt? Schud de muis", "Lost the pointer? Shake the mouse"),
-                   t("Dan wordt hij even groot, zodat je hem terugvindt", "It grows for a moment so you can find it"),
+        g.voeg(Rij("zoek", t("Schud de muis om de aanwijzer te vinden", "Shake the mouse to find the pointer"),
+                   t("De aanwijzer wordt even groot", "The pointer grows for a moment"),
                    self.schud))
         # Text cursor thickness (Windows has it): Plasma 6 has no system-wide setting for it, so no row.
         log_hidden("Text cursor thickness", "Plasma 6 has no system-wide text cursor width")
@@ -87,17 +91,16 @@ class ZienPagina(Blad):
         g.voeg(contrast)
         g2 = self.kaart(t("Vergrootglas", "Magnifier"))
         knoppen = QWidget()
-        # Doorloop: op een half scherm (640 px) gaat 'Gewoon' naar een tweede regel (B-02).
+        # Doorloop: op een half scherm (640 px) gaat 'Normaal' naar een tweede regel (B-02).
         kl = Doorloop(8)
         knoppen.setLayout(kl)
         kl.setContentsMargins(0, 0, 0, 0)
-        for tekst, stap in ((t("Dichterbij", "Closer"), 1), (t("Verder weg", "Further"), -1), (t("Gewoon", "Normal"), 0)):
+        for tekst, stap in ((t("Inzoomen", "Zoom in"), 1), (t("Uitzoomen", "Zoom out"), -1),
+                            (t("Normaal", "Normal"), 0)):
             k = Knop(tekst, "gewoon")
             k.clicked.connect(lambda _c=False, s=stap: self.zoom(s))
             kl.addWidget(k)
-        g2.voeg(Rij("oog", t("Het hele scherm dichterbij halen", "Bring the whole screen closer"),
-                    t("Of houd de Windows-toets ingedrukt en druk op + of −",
-                      "Or hold the Windows key and press + or −"), knoppen))
+        g2.voeg(Rij("oog", t("Zoom", "Zoom"), t("Windows-toets en + of −", "Windows key and + or −"), knoppen))
         # ---- colour filters (KWin's colour blindness correction and invert effects)
         self.filter_kaart = self.kaart(t("Kleurfilters", "Colour filters"))
         self.filter_kop = self.lay.itemAt(self.lay.indexOf(self.filter_kaart) - 1).widget()
@@ -107,8 +110,8 @@ class ZienPagina(Blad):
         self.filters: list[str] = []
         self.filter_nu = "uit"
         self.filter_rij = beta_row(Rij("palet", t("Kleurfilter", "Colour filter"),
-                                       t("Kleuren makkelijker uit elkaar houden, of alles grijs",
-                                         "Tell colours apart more easily, or make everything grey"), self.filter_knop),
+                                       t("Voor kleurenblindheid, of alles in grijs",
+                                         "For colour blindness, or greyscale"), self.filter_knop),
                                    "zien", "colour-filter")
         self.filter_kaart.voeg(self.filter_rij)
         omkeren = Knop(t("Omkeren", "Invert"), "gewoon")
@@ -116,7 +119,7 @@ class ZienPagina(Blad):
                                                                 self.melding.toon(t("Dat lukte niet.",
                                                                                     "That did not work."), "fout")))
         self.omkeren_rij = beta_row(Rij("verversen", t("Kleuren omkeren", "Invert colours"),
-                                        t("Of druk op Windows-toets + Ctrl + I", "Or press Windows key + Ctrl + I"),
+                                        t("Windows-toets + Ctrl + I", "Windows key + Ctrl + I"),
                                         omkeren), "zien", "invert-colours")
         self.filter_kaart.voeg(self.omkeren_rij)
         # ---- hearing
@@ -129,7 +132,8 @@ class ZienPagina(Blad):
         self.horen_kaart.voeg(self.mono_rij)
         self.flits = schuifje(False, lambda aan: self.zet(bi.zet_flits, aan))
         self.flits_rij = beta_row(Rij("bel", t("Scherm laten flitsen bij waarschuwingen", "Flash the screen for alerts"),
-                                      t("In plaats van alleen een geluid", "Instead of only a sound"), self.flits),
+                                      t("Bij het geluid van een waarschuwing",
+                                        "With the sound of an alert"), self.flits),
                                   "zien", "flash-the-screen-for-alerts")
         self.horen_kaart.voeg(self.flits_rij)
         self.captions_knop = Knop(t("Downloaden in de Winkel", "Get it in the Store"), "gewoon", "lijn:download")
@@ -144,12 +148,12 @@ class ZienPagina(Blad):
         g3 = self.kaart(t("Toetsenbord en voorlezen", "Keyboard and reading aloud"))
         self.plak = schuifje(False, lambda aan: self.zet(lambda a: bi.zet_toetshulp("plaktoetsen", a), aan))
         g3.voeg(Rij("toetsenbord", t("Plaktoetsen", "Sticky keys"),
-                    t("Toetsen na elkaar in plaats van tegelijk: eerst Ctrl, dan C",
-                      "Keys one after the other instead of together: first Ctrl, then C"), self.plak))
+                    t("Druk toetscombinaties toets voor toets in",
+                      "Press key combinations one key at a time"), self.plak))
         self.langzaam = schuifje(False, lambda aan: self.zet(lambda a: bi.zet_toetshulp("langzame_toetsen", a), aan))
         g3.voeg(Rij("klok", t("Langzame toetsen", "Slow keys"),
-                    t("Een toets telt pas als je hem even vasthoudt, tegen per ongeluk drukken",
-                      "A key only counts when you hold it a moment, against accidental presses"), self.langzaam))
+                    t("Een toets telt pas als je hem even vasthoudt",
+                      "A key only counts when you hold it a moment"), self.langzaam))
         self.stuiter = schuifje(False, lambda aan: self.zet(lambda a: bi.zet_toetshulp("stuitertoetsen", a), aan))
         g3.voeg(beta_row(Rij("herhaal", t("Stuitertoetsen", "Bounce keys"),
                              t("Een toets die snel twee keer wordt ingedrukt, telt één keer",
@@ -412,15 +416,17 @@ class StagesDialog(QDialog):
 class MuisPagina(Blad):
     sleutel, icoon = "muis", "muis"
     titel_nl, titel_en = "Muis en touchpad", "Mouse and touchpad"
-    uitleg_nl = "Hoe snel de aanwijzer beweegt, en wat klikken en scrollen doen."
-    uitleg_en = "How fast the pointer moves, and what clicking and scrolling do."
+    uitleg_nl = "Snelheid van de aanwijzer, klikken en scrollen."
+    uitleg_en = "Pointer speed, clicking and scrolling."
     zoekwoorden = ("dubbelklikken dubbelklik muis touchpad aanwijzer cursor snelheid linkshandig scrollen scrollrichting tikken klikken "
                    "dubbelklik mouse touchpad trackpad pointer cursor speed left-handed left handed scrolling "
                    "scroll direction natural scrolling tap click double click "
                    "gaming mouse gamingmuis dpi cpi polling rate report rate hz knoppen buttons profiel profile "
                    "macro batterij battery logitech razer steelseries g hub synapse piper")
     # Extra words for single settings in Settings search (tools/build-settings-index.py), by anchor.
-    setting_keywords = {"polling-rate": "report rate hz rapportagesnelheid"}
+    setting_keywords = {"natural-scrolling": "scroll like on a mac reverse inverted direction "
+                                             "scrollen zoals op een mac omgekeerd scrollrichting",
+                        "polling-rate": "report rate hz rapportagesnelheid"}
     kde = "kcm_mouse"
     COMMIT_MS = 800   # writes to a gaming mouse wait this long for the next change, then one Commit
 
@@ -433,8 +439,7 @@ class MuisPagina(Blad):
         g = self.kaart(t("Klikken", "Clicking"))
         self.dubbel = schuifje(True, lambda aan: self.save_setting(lambda: bi.zet_dubbelklik(aan)))
         g.voeg(Rij("vink", t("Dubbelklikken om te openen", "Double-click to open"),
-                   t("Zoals in Windows. Uit: één klik opent een bestand of map.",
-                     "Like in Windows. Off: one click opens a file or folder."), self.dubbel))
+                   t("Uit: één klik opent een bestand of map", "Off: one click opens a file or folder"), self.dubbel))
         # Gaming mice (bugos_gear): per KWin pointer its card, header and ratbag mouse.
         self.kaarten: dict[str, Groep] = {}
         self.batterij_labels: dict[str, object] = {}
@@ -496,11 +501,9 @@ class MuisPagina(Blad):
             if "natuurlijk" in a.kan:
                 # Uit = zoals in Windows (de BugOS-standaard, bugos-invoer). Aan = zoals op een Mac of telefoon: omhoog
                 # vegen schuift de pagina omhoog, je gaat verder naar beneden (U160).
-                g.voeg(Rij("onder", t("Scrollen zoals op een Mac", "Scroll like on a Mac"),
-                           t("Veeg omhoog om verder naar beneden te gaan. Uit: zoals in Windows.",
-                             "Swipe up to go further down. Off: like on Windows.") if a.touchpad else
-                           t("Wieltje naar je toe gaat omhoog. Uit: zoals in Windows.",
-                             "Wheel towards you goes up. Off: like on Windows."),
+                g.voeg(Rij("onder", t("Natuurlijk scrollen", "Natural scrolling"),
+                           t("De inhoud volgt je vingers", "Content follows your fingers") if a.touchpad else
+                           t("De inhoud volgt het wieltje", "Content follows the wheel"),
                            schuifje(a.natuurlijk, lambda aan, x=a: self.zet(x, "natuurlijk", aan))))
             if "linkshandig" in a.kan:
                 g.voeg(Rij("links", t("Linkshandig", "Left-handed"),
@@ -510,7 +513,7 @@ class MuisPagina(Blad):
             g = Groep()
             g.lay.setContentsMargins(4, 4, 4, 4)
             g.voeg(Rij("muis", t("Geen muis of touchpad gevonden", "No mouse or touchpad found"),
-                       t("Sluit een muis aan; BugOS ziet hem vanzelf.", "Connect a mouse; BugOS sees it by itself.")))
+                       t("Sluit een muis aan.", "Connect a mouse.")))
             self.vak_lay.addWidget(g)
         # Then, without holding up the page: what ratbagd and UPower know about these mice.
         self.ronde += 1

@@ -1,7 +1,7 @@
 """Settings > Account and privacy > Family: child accounts, their screen time, and Family-safe DNS.
 
 Like Microsoft Family Safety and macOS Screen Time on one PC: an administrator adds a child (a standard account, through
-the same AccountsService backend as Login and password), sets a daily limit and allowed hours per weekday, and sees
+the same AccountsService backend as Sign-in options), sets a daily limit and allowed hours per weekday, and sees
 today's screen time per child (no browsing history). Family-safe DNS sends every lookup of this PC to a family filter
 resolver over DNS-over-TLS. The backend is bugos_family; changes go through /usr/libexec/bugos-family-root (polkit
 org.bugos.family.*, an administrator's password), diagnostics to the journal (journalctl -t bugos-family).
@@ -182,7 +182,7 @@ class ScreenTimeDialog(QDialog):
 
 
 class FamilyPage(Blad):
-    """A sub-page of Account and privacy, after Login and password."""
+    """A sub-page of Account and privacy, after Sign-in options."""
 
     sleutel, icoon = "family", "gezin"
     titel_nl, titel_en = "Gezin", "Family"
@@ -377,8 +377,8 @@ class FamilyPage(Blad):
                                     "{name} can sign in now. Set their screen time with 'Screen time'.")
                                   .format(name=full), "goed")
             elif why == "bestaat":
-                self.melding.toon(t("Die inlognaam bestaat al. Kies een andere.",
-                                    "That login name already exists. Choose another one."), "fout")
+                self.melding.toon(t("Die gebruikersnaam bestaat al. Kies een andere.",
+                                    "That user name already exists. Choose another one."), "fout")
                 QTimer.singleShot(0, lambda: self.add_child(full, login))
             elif ok or why == "wachtwoord":
                 self.melding.toon(t("{name} is toegevoegd, maar niet aan je gezin. Kies 'Een bestaand account "

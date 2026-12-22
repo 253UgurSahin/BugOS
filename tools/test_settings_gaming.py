@@ -467,7 +467,7 @@ check(ac.verdict(list(items.values())) == "ready" and ac.verdict_text(list(items
       "anti-cheat: verdict 'Ready for anti-cheat'")
 check(not RUNS, "anti-cheat: everything read from /sys and /proc, no mokutil needed")
 check(items["lockdown"].why == "integrity" and "integrity" in ac.explanation(items["lockdown"])
-      and items["iommu"].names == ["AMD-Vi"] and "AMD-Vi" in ac.explanation(items["iommu"]),
+      and items["iommu"].names == ["AMD-Vi"] and ac.explanation(items["iommu"]) == "Is on: AMD\u2011Vi.",
       "anti-cheat: lockdown 'integrity' (the bracketed mode) and the AMD IOMMU (ivhd0: AMD-Vi) are OK")
 
 # Lockdown and IOMMU: off, missing, Intel.
@@ -486,10 +486,13 @@ check(i.state == ac.UNKNOWN and "does not report" in ac.explanation(i), "anti-ch
 (good / "sys" / "kernel" / "security" / "lockdown").write_text("none [integrity] confidentiality\n")
 (good / "sys" / "class" / "iommu" / "ivhd0").rmdir()
 i = run_check(good)["iommu"]
-check(i.state == ac.WARN and all(w in ac.explanation(i) for w in ("AMD-Vi", "SVM", "VT-d", "BIOS")),
+# (U+2011: a line does not end after that hyphen)
+check(i.state == ac.WARN and all(w in ac.explanation(i) for w in ("AMD\u2011Vi", "SVM", "VT\u2011d", "BIOS")),
       "anti-cheat: no IOMMU: a warning, with the BIOS settings for AMD (AMD-Vi, SVM) and Intel (VT-d)")
 (good / "sys" / "class" / "iommu" / "dmar0").mkdir()
-check(run_check(good)["iommu"].names == ["Intel VT-d"], "anti-cheat: an Intel IOMMU (dmar0) is VT-d")
+i = run_check(good)["iommu"]
+check(i.names == ["Intel VT-d"] and ac.explanation(i) == "Is on: Intel VT\u2011d.",
+      "anti-cheat: an Intel IOMMU (dmar0) is VT-d")
 (good / "sys" / "class" / "iommu" / "dmar0").rmdir()
 (good / "sys" / "class" / "iommu" / "ivhd0").mkdir()
 check(all(i.state == ac.OK for i in run_check(good).values()), "anti-cheat: the good PC is OK everywhere again")

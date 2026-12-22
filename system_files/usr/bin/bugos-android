@@ -246,13 +246,10 @@ def venster(apk: str) -> int:
             self.uitleg = label("", "sub")
             lay.addWidget(self.uitleg)
             self.grens = Kaart(marge=16, ruimte=6)
-            self.grens.lay.addWidget(label(t(
-                "Goed om te weten: Google Play zit er niet in (dat mag BugOS niet meeleveren). Apps haal je uit "
-                "F-Droid of als .apk-bestand. Apps die Google nodig hebben (zoals sommige bank-apps) en apps die "
-                "alleen voor telefoons gemaakt zijn, werken niet.",
-                "Good to know: Google Play is not included (BugOS may not ship it). Get apps from F-Droid or as an "
-                ".apk file. Apps that need Google (like some banking apps) and apps made only for phones do not "
-                "work."), "klein"))
+            self.grens.lay.addWidget(label(t("Google Play zit er niet in. Apps die Google nodig hebben, zoals sommige "
+                                             "bank-apps, werken niet.",
+                                             "Google Play isn't included. Apps that need Google, such as "
+                                             "some banking apps, don't work."), "klein"))
             lay.addWidget(self.grens)
             self.melding = Banner("", "info")
             self.melding.hide()
@@ -309,21 +306,14 @@ def venster(apk: str) -> int:
                          t("Android-apps zijn er nog niet op deze BugOS. Werk BugOS bij in Instellingen.",
                            "Android apps are not available on this BugOS yet. Update BugOS in Settings.")),
                 "niet-klaar": (t("Nog niet klaar", "Not set up yet"), "grijs",
-                               t("Speel Android-spellen en gebruik Android-apps, elke app in een eigen venster. Eerst "
-                                 "zet BugOS Android klaar: dat is ongeveer 1 GB downloaden en vraagt één keer je "
-                                 "wachtwoord.",
-                                 "Play Android games and use Android apps, each app in its own window. First BugOS "
-                                 "sets up Android: about 1 GB to download, and it asks for your password once.")),
+                               t("Android-apps en -spellen, elk in een eigen venster. Downloadt ongeveer 1 GB.",
+                                 "Android apps and games, each in its own window. Downloads about 1 GB.")),
                 "uit": (t("Klaar", "Ready"), "goed",
-                        t("Kies Android-apps in de Winkel (Android-apps), of dubbelklik op een .apk-bestand. Ze staan "
-                          "daarna in het startmenu, elk in een eigen venster.",
-                          "Choose Android apps in the Store (Android apps), or double-click an .apk file. They are "
-                          "then in the start menu, each in its own window.")),
+                        t("Installeer Android-apps uit de Winkel of open een .apk-bestand.",
+                          "Install Android apps from the Store, or open an .apk file.")),
                 "aan": (t("Android draait", "Android is running"), "goed",
-                        t("Kies Android-apps in de Winkel (Android-apps), of dubbelklik op een .apk-bestand. Ze staan "
-                          "daarna in het startmenu, elk in een eigen venster.",
-                          "Choose Android apps in the Store (Android apps), or double-click an .apk file. They are "
-                          "then in the start menu, each in its own window.")),
+                        t("Installeer Android-apps uit de Winkel of open een .apk-bestand.",
+                          "Install Android apps from the Store, or open an .apk file.")),
             }
             chip, soort, uitleg = teksten[self.stand]
             # Wordt Android nu ergens anders klaargezet (de Winkel, de terminal)? Dan hier geen tweede knop: die zou

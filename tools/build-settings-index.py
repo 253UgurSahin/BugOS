@@ -67,9 +67,10 @@ DYNAMIC_SECTIONS = {
 }
 # Buttons that only make sense next to what they act on: not a search result of their own.
 GENERIC_BUTTONS = {"Details", "Apply", "Reset", "Copy details", "Search again", "Try again", "Cancel", "OK", "Close"}
-# Pages (or a section of one) whose row descriptions are a state ('Connected', 'Muted', 'Present.'), not a description
-# of the setting.
-STATE_DESCRIPTIONS = {"troubleshoot", "updatedetails", "firewall", ("spelen", "Ready for anti-cheat?")}
+# Pages (or a section or a row of one) whose row descriptions are a state ('Connected', 'Muted', 'Present.'), not a
+# description of the setting.
+STATE_DESCRIPTIONS = {"troubleshoot", "updatedetails", "firewall", ("spelen", "Ready for anti-cheat?"),
+                      ("energie", "Screen off and sleep"), ("windows-apps", "Windows virtual machine")}
 # Headings: the small heading above a card, and the title inside a card (Appearance > Theme, Power > Balanced).
 HEADING_ROLES = ("sectie", "kop3")
 # Sample data and backends: a text that only came from t() in one of these is content, not a setting.
@@ -169,7 +170,7 @@ def crawl_page(key: str, page, rec: Recorder, rij_class) -> list[dict]:
             if title is None or title["en"] in SKIP_TITLES or title["en"].endswith((".", "…", "...")) \
                     or (key, section_en) in DYNAMIC_SECTIONS:
                 return
-            state_only = key in STATE_DESCRIPTIONS or (key, section_en) in STATE_DESCRIPTIONS
+            state_only = bool(STATE_DESCRIPTIONS & {key, (key, section_en), (key, title["en"])})
             desc = None if state_only else rec.pair(w.uitleg.text())
             out.append({"kind": "row", "title": title, "description": desc, "section": state["section"]})
             return

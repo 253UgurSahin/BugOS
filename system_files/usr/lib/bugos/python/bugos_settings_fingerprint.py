@@ -1,4 +1,4 @@
-"""Settings > Login and password > Sign-in options > Fingerprint (Beta): the card on the page and the Set up dialog.
+"""Settings > Sign-in options > Ways to sign in > Fingerprint (Beta): the card on the page and the Set up dialog.
 The backend (fprintd over D-Bus) and where a finger is accepted (lock screen, sudo, password prompts) are in
 bugos_fingerprint."""
 
@@ -20,13 +20,13 @@ except ImportError:
 
 
 class FingerprintSection:
-    """The Sign-in options card on Login and password: the Fingerprint row (Set up / Add a finger) and a row per
+    """The Ways to sign in card on Sign-in options: the Fingerprint row (Set up / Add a finger) and a row per
     finger with Remove. The card and its heading are hidden when there is no reader (the journal says why)."""
 
     def __init__(self, page):
         self.page = page
         self.state: dict = {}
-        self.card = page.kaart(t("Aanmeldopties", "Sign-in options"))
+        self.card = page.kaart(t("Manieren om in te loggen", "Ways to sign in"))
         self.heading = page.lay.itemAt(page.lay.indexOf(self.card) - 1).widget()
         self.setup = Knop(t("Instellen", "Set up"), "gewoon")
         self.setup.clicked.connect(lambda _c=False: self.enroll())
@@ -50,7 +50,7 @@ class FingerprintSection:
             return
         self.state = state
         if not state.get("device"):
-            log_hidden("Login and password > Fingerprint", state.get("why") or "no fingerprint reader")
+            log_hidden("Sign-in options > Fingerprint", state.get("why") or "no fingerprint reader")
             self.show(False)
             return
         self.show(True)

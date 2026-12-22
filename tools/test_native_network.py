@@ -1203,10 +1203,11 @@ klopt(zd.ok.isEnabled() and zd.hint.isHidden(), "school/werk: met naam en wachtw
 klopt(zd.wachtwoord.echoMode() == QLineEdit.EchoMode.Password and zd.oog.toolTip(),
       "school/werk: het wachtwoord zijn bolletjes, met een oogje om het te laten zien")
 zd.controle.setChecked(False)
-klopt(not zd.waarschuwing.isHidden() and "minder veilig" in zd.waarschuwing.tekst.text(),
+klopt(not zd.waarschuwing.isHidden() and "je wachtwoord onderscheppen" in zd.waarschuwing.tekst.text(),
       "school/werk: de controle uit: een waarschuwing")
 zd.methode.knoppen["ttls"].click()
-klopt("TTLS" in zd.waarschuwing.tekst.text(), "school/werk: TTLS zonder controle: de strengere waarschuwing")
+klopt("je wachtwoord lezen" in zd.waarschuwing.tekst.text(),
+      "school/werk: TTLS zonder controle: de strengere waarschuwing")
 zd.methode.knoppen["peap"].click()
 zd.controle.setChecked(True)
 zd.domein.setText("")
@@ -1249,7 +1250,8 @@ zd.ok.click()
 klopt(not zd.ok.isEnabled() and "Verbinden…" in zd.ok.text() and "minuut" in zd.banner.tekst.text(),
       "school/werk: tijdens het verbinden: 'Verbinden…' en een melding dat het even kan duren")
 wacht()
-klopt(zd.isVisible() and not zd.banner.isHidden() and "Kloppen je gebruikersnaam en wachtwoord" in zd.banner.tekst.text()
+klopt(zd.isVisible() and not zd.banner.isHidden()
+      and "Controleer je gebruikersnaam en wachtwoord" in zd.banner.tekst.text()
       and zd.wachtwoord.selectedText() == "fout" and zd.nieuw_uuid == "voorbeeld-eduroam",
       f"school/werk: verkeerd wachtwoord: het venster blijft, zegt het, en het wachtwoord is gekozen ({zd.banner.tekst.text()!r})")
 _vergeten = []
@@ -1395,7 +1397,7 @@ def failed(kind: str, known: bool, name="Thuis", secured=True, **typed) -> tuple
     asked, real = [], (bi.verbind, wifi.vraag_wachtwoord, sn.run_dialog)
     bi.verbind = lambda *_a, **_k: (False, kind)
     wifi.vraag_wachtwoord = lambda _n, veranderd=False: (asked.append(veranderd), "" if known else "typed")[1]
-    sn.run_dialog = lambda d: (d.setTextValue(name if "naam" in d.labelText() else "typed"), True)[1]
+    sn.run_dialog = lambda d: (d.setTextValue(name if "Naam" in d.labelText() else "typed"), True)[1]
     wifi.melding.hide()
     if typed:
         wifi.verbind_verborgen()
@@ -1411,8 +1413,9 @@ klopt({k: failed(k, True)[0] for k in _kinds} == {"inloggen": [True], "nodig": [
       f"B321: a saved network: the password is asked again only when it was refused ({ {k: failed(k, True)[0] for k in _kinds} })")
 _said = {k: failed(k, False)[1] for k in _kinds if k != "nodig"}
 klopt(_said["adres"] == failed("adres", True)[1] == "Kan geen adres krijgen van dit netwerk."
-      and _said["traag"] == _said["anders"] == "Kan geen verbinding maken." and "Klopt het wachtwoord" in _said["inloggen"]
-      and "dichtbij" in _said["bereik"] and sum("wachtwoord" in x for x in _said.values()) == 1,
+      and _said["traag"] == _said["anders"] == "Kan geen verbinding maken."
+      and "Controleer het wachtwoord" in _said["inloggen"]
+      and "buiten bereik" in _said["bereik"] and sum("wachtwoord" in x for x in _said.values()) == 1,
       f"B321: the page names the password only when that was it ({_said})")
 _hidden = {k: failed(k, False, "Zolder", typed=True)[1] for k in ("inloggen", "adres", "bereik")}
 klopt("Zolder" in _hidden["bereik"] and "naam" in _hidden["bereik"] and "naam" not in _hidden["inloggen"]
@@ -1421,7 +1424,7 @@ klopt("Zolder" in _hidden["bereik"] and "naam" in _hidden["bereik"] and "naam" n
 _joined, _real = [], (bi.verbind, sn.run_dialog)
 bi.verbind = lambda name, *_a, **_k: (_joined.append(name), (True, ""))[1]
 for _name in ("Zolder ", "  "):
-    sn.run_dialog = lambda d: (d.setTextValue(_name if "naam" in d.labelText() else "typed"), True)[1]
+    sn.run_dialog = lambda d: (d.setTextValue(_name if "Naam" in d.labelText() else "typed"), True)[1]
     wifi.verbind_verborgen()
     wacht()
 bi.verbind, sn.run_dialog = _real

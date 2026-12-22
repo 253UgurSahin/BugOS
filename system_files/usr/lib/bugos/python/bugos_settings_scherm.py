@@ -73,8 +73,7 @@ class GeluidPagina(Blad):
         self.mic_kaart.voeg(Rij(MIC, t("Volume", "Volume"), "", self.mic_regelaar))
         self.mic_uit = schuifje(False, self.zet_mic_uit)
         self.mic_kaart.voeg(Rij("kruis", t("Microfoon uit", "Microphone off"),
-                                t("Niemand hoort je, ook niet in een gesprek", "Nobody hears you, not even in a call"),
-                                self.mic_uit))
+                                t("Ook in gesprekken", "Also in calls"), self.mic_uit))
         test = QWidget()
         tl = QHBoxLayout(test)
         tl.setContentsMargins(0, 0, 0, 0)
@@ -82,15 +81,14 @@ class GeluidPagina(Blad):
         self.meter = Voortgang()
         self.meter.setObjectName("dun")   # dun en grijs: meters zijn grijs (BRAND.md)
         self.meter.setFixedWidth(bugos_ui.px(160))
-        self.meter.setAccessibleName(t("Hoe hard de microfoon je hoort", "How loud the microphone hears you"))
+        self.meter.setAccessibleName(t("Niveau van de microfoon", "Microphone level"))
         self.meter.hide()
         tl.addWidget(self.meter, 0, Qt.AlignmentFlag.AlignVCenter)
         self.test_knop = Knop(t("Testen", "Test"), "gewoon")
         self.test_knop.clicked.connect(self.test_knop_geklikt)
         tl.addWidget(self.test_knop)
         self.test_rij = Rij(MIC, t("Test je microfoon", "Test your microphone"),
-                            t("Laat zien hoe goed de microfoon je hoort", "Shows how well the microphone hears you"),
-                            test)
+                            t("Toont het niveau van de microfoon", "Shows the microphone level"), test)
         self.mic_kaart.voeg(self.test_rij)
         self._proces = None
         self._test_klok = QTimer(self)        # stopt de test vanzelf
@@ -123,8 +121,8 @@ class GeluidPagina(Blad):
     @staticmethod
     def no_answer(icoon: str) -> Rij:
         return Rij(icoon, t("Het geluid reageert nu niet", "Sound is not responding right now"),
-                   t("Log uit en weer in. Helpt dat niet, start de computer dan opnieuw.",
-                     "Sign out and back in. If that does not help, restart the computer."))
+                   t("Meld je af en log weer in, of start de computer opnieuw op.",
+                     "Sign out and back in, or restart the computer."))
 
     def show_outputs(self, uitgangen: list | None) -> None:
         leeg_groep(self.lijst)
@@ -183,16 +181,15 @@ class GeluidPagina(Blad):
             if ok:
                 self.melding.toon(t("Microfoon gekozen.", "Microphone chosen."), "goed")
             else:
-                self.melding.toon(t("Dat lukte niet. Is de microfoon nog aangesloten?",
-                                    "That did not work. Is the microphone still connected?"), "fout")
+                self.melding.toon(t("Dat lukte niet. Controleer of de microfoon is aangesloten.",
+                                    "That did not work. Check that the microphone is connected."), "fout")
             self.ververs()
         in_order(self, lambda: bi.kies_ingang(ingang.naam), klaar)
 
     def headset_bellen(self, h) -> None:
         def klaar(ok) -> None:
             if ok:
-                self.melding.toon(t("Je headset staat nu op bellen. Je kunt ermee praten.",
-                                    "Your headset is now set for calls. You can talk through it."), "goed")
+                self.melding.toon(t("Je headset staat nu op bellen.", "Your headset is now set for calls."), "goed")
             else:
                 self.melding.toon(t("Dat lukte niet. Zet de headset uit en weer aan, en probeer het nog eens.",
                                     "That did not work. Turn the headset off and on, and try again."), "fout")
@@ -231,8 +228,8 @@ class GeluidPagina(Blad):
                                     "Your microphone is off. Turn it on first."), "let_op")
                 self.ververs()
             elif staat != "ok":   # de gekozen microfoon is er niet meer (dan neemt parec stilletjes een andere: I9)
-                self.melding.toon(t("Dat lukte niet. Is de microfoon nog aangesloten?",
-                                    "That did not work. Is the microphone still connected?"), "fout")
+                self.melding.toon(t("Dat lukte niet. Controleer of de microfoon is aangesloten.",
+                                    "That did not work. Check that the microphone is connected."), "fout")
                 self.ververs()
             else:
                 self.begin_test()
@@ -309,9 +306,8 @@ class GeluidPagina(Blad):
         if gehoord:
             self.melding.toon(t("Je microfoon werkt.", "Your microphone works."), "goed")
         else:
-            self.melding.toon(t("We hoorden niets. Staat het volume van de microfoon laag, of is het de verkeerde "
-                                "microfoon?", "We heard nothing. Is the microphone volume low, or is it the wrong "
-                                "microphone?"), "let_op")
+            self.melding.toon(t("Geen geluid gehoord. Controleer het volume en de gekozen microfoon.",
+                                "No sound heard. Check the volume and the chosen microphone."), "let_op")
         self.ververs()
 
     def stop_test(self) -> None:
@@ -377,16 +373,14 @@ class HoudenDialoog(QDialog):
 
     def __init__(self, ouder: QWidget):
         super().__init__(ouder)
-        self.setWindowTitle(t("Beeld houden?", "Keep this display?"))
+        self.setWindowTitle(t("Dit beeld houden?", "Keep this display?"))
         self.setModal(True)
         breed = schermmaat((bugos_ui.px(460), 0))[0][0]
         self.setMinimumWidth(breed)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 22, 24, 20)
         lay.setSpacing(12)
-        lay.addWidget(label(t("Is alles goed te zien?", "Can you see everything?"), "kop2"))
-        lay.addWidget(label(t("Klik op Houden als het beeld goed is. Anders gaat het vanzelf terug.",
-                              "Click Keep if the picture looks right. Otherwise it goes back by itself."), "klein"))
+        lay.addWidget(label(t("Dit beeld houden?", "Keep this display?"), "kop2"))
         self.rest = TERUG_NA
         self.teller = label("", "sub")
         lay.addWidget(self.teller)
@@ -457,8 +451,8 @@ def scherm_naam(s, lijst) -> str:
 class SchermPagina(Blad):
     sleutel, icoon = "scherm", "computer"
     titel_nl, titel_en = "Scherm", "Display"
-    uitleg_nl = "Helderheid, warm licht voor de avond, en hoe groot alles is."
-    uitleg_en = "Brightness, warm light for the evening, and how big everything is."
+    uitleg_nl = "Helderheid, nachtlicht, grootte en je schermen."
+    uitleg_en = "Brightness, Night light, size and your screens."
     zoekwoorden = ("scherm beeldscherm monitor helderheid nachtlicht nachtlampje groot groter klein schaal tekst "
                    "resolutie verversing hz draaien kantelen staand tweede scherm tv beamer projector uitbreiden "
                    "dupliceren hoofdscherm hdr sdr helderheid vrr adaptieve synchronisatie freesync g-sync gsync "
@@ -469,7 +463,9 @@ class SchermPagina(Blad):
                    "sync freesync g-sync gsync oled")
     # Extra words for single settings in Settings search (tools/build-settings-index.py), by anchor.
     setting_keywords = {"night-light": "night color blue light filter warm nachtkleur blauw licht",
-                        "refresh-rate": "hz hertz fps verversingssnelheid"}
+                        "position": "where is this screen arrange waar staat dit scherm",
+                        "refresh-rate": "hz hertz fps verversingssnelheid",
+                        "scale": "make everything bigger or smaller size dpi zoom alles groter of kleiner grootte"}
     kde = "kcm_kscreen"
 
     def bouw(self) -> None:
@@ -487,8 +483,7 @@ class SchermPagina(Blad):
         self.nacht = schuifje(False, lambda aan: (self.night.change(lambda: bi.zet_nachtlicht(aan), self.saved),
                                                   self.deps.update(night_light=aan)))
         self.nacht_rij = Rij("maan", t("Nachtlicht", "Night light"),
-                             t("'s Avonds warmer licht, prettiger voor je ogen",
-                               "Warmer light in the evening, easier on your eyes"), self.nacht)
+                             t("Warmere kleuren in de avond", "Warmer colours in the evening"), self.nacht)
         g.voeg(self.nacht_rij)
         # Game mode holds Night light off (bugos_settings_dependencies).
         self.deps = deps.Notes(self)
@@ -499,9 +494,8 @@ class SchermPagina(Blad):
         self.schermen_kaart = kaart_zonder_kop(self.lay)
         titel_stand = t("Meer dan één scherm", "More than one screen")
         self.stand = Wissel(keuzes_voor([], titel_stand, self.zet_stand))
-        self.stand_rij = Rij("computer", titel_stand, t("Uitbreiden geeft meer ruimte. Hetzelfde beeld is handig "
-                                                        "voor de tv.", "Extend gives more room. Duplicate is handy "
-                                                        "for the TV."), self.stand)
+        self.stand_rij = Rij("computer", titel_stand, t("Uitbreiden, of hetzelfde beeld op elk scherm",
+                                                        "Extend, or the same picture on every screen"), self.stand)
         self.schermen_kaart.voeg(self.stand_rij)
         titel_kies = t("Instellen voor", "Settings for")
         self.kies = Wissel(keuzes_voor([], titel_kies, self.kies_scherm))
@@ -512,8 +506,7 @@ class SchermPagina(Blad):
         opnieuw = Knop(t("Opnieuw proberen", "Try again"), "gewoon", "lijn:verversen")
         opnieuw.clicked.connect(lambda _c=False: self.ververs())
         self.fout_rij = Rij("uitroep", t("Je schermen konden niet gelezen worden", "Your screens could not be read"),
-                            t("Uitbreiden en hetzelfde beeld komen hier zodra dat lukt.",
-                              "Extend and duplicate appear here once that works."), opnieuw)
+                            t("Probeer het later nog eens.", "Try again later."), opnieuw)
         self.schermen_kaart.voeg(self.fout_rij)
         self.fout_rij.hide()
         self.schermen_kop.hide()
@@ -533,12 +526,11 @@ class SchermPagina(Blad):
         self.hoofd_rij = Rij("ster", t("Hoofdscherm", "Main screen"),
                              t("Hier komen de taakbalk en nieuwe vensters", "The taskbar and new windows go here"), hoofd)
         self.beeld_kaart.voeg(self.hoofd_rij)
-        titel_plek = t("Waar staat dit scherm?", "Where is this screen?")
+        titel_plek = t("Positie", "Position")
         self.plek = keuzes_voor([("links", t("Links", "Left")), ("rechts", t("Rechts", "Right")),
                                  ("boven", t("Boven", "Above")), ("onder", t("Onder", "Below"))], titel_plek,
                                 self.zet_plek)
-        self.plek_rij = Rij("kaart", titel_plek, t("Naast je hoofdscherm, zodat de muis de goede kant op gaat",
-                                                   "Next to your main screen, so the mouse goes the right way"),
+        self.plek_rij = Rij("kaart", titel_plek, t("Ten opzichte van je hoofdscherm", "Relative to your main screen"),
                             self.plek)
         self.beeld_kaart.voeg(self.plek_rij)
         self.resolutie_rij = Rij("computer", t("Resolutie", "Resolution"), "", klikbaar=True)
@@ -546,8 +538,7 @@ class SchermPagina(Blad):
         self.beeld_kaart.voeg(self.resolutie_rij)
         titel_hz = t("Verversing", "Refresh rate")
         self.hz = Wissel(keuzes_voor([(60, "60 Hz")], titel_hz, self.zet_hz))
-        self.hz_rij = Rij("klok", titel_hz, t("Hoe vaak per seconde het beeld ververst. Hoger is vloeiender.",
-                                              "How often per second the picture refreshes. Higher is smoother."), self.hz)
+        self.hz_rij = Rij("klok", titel_hz, t("Hoger is vloeiender", "Higher is smoother"), self.hz)
         self.beeld_kaart.voeg(self.hz_rij)
         self.build_color_rows()
         titel_draai = t("Draaien", "Rotation")
@@ -558,7 +549,7 @@ class SchermPagina(Blad):
         self.beeld_kaart.voeg(self.draai_rij)
         self.grootte = Keuzes([(w, f"{w:.0%}") for w in bi.SCHALEN])
         self.grootte.gekozen.connect(self.zet_grootte)
-        self.grootte_rij = Rij("computer", t("Alles groter of kleiner", "Make everything bigger or smaller"),
+        self.grootte_rij = Rij("computer", t("Schaal", "Scale"),
                                t("Tekst, knoppen en vensters", "Text, buttons and windows"), self.grootte)
         self.beeld_kaart.voeg(self.grootte_rij)
         # Advanced scaling (Windows 11: Scale > Advanced scaling): apps that do not scale well by themselves.
@@ -602,19 +593,18 @@ class SchermPagina(Blad):
         self.sdr_slider = Regelaar(hdr.nits_to_percent(hdr.SDR_DEFAULT_NITS))
         self.sdr_slider.veranderd.connect(self.set_sdr)
         self.sdr_row = Rij("foto", t("Helderheid van gewone beelden", "SDR content brightness"),
-                           t("Hoe fel vensters en gewone video's zijn terwijl HDR aan staat. Niet op het felst: dan "
-                             "zien games geen HDR meer.",
-                             "How bright windows and ordinary videos are while HDR is on. Not at the brightest: then "
-                             "games no longer see HDR."), self.sdr_slider)
+                           t("Vensters en gewone video's terwijl HDR aan staat. Op de hoogste stand zien games geen "
+                             "HDR.",
+                             "Windows and ordinary videos while HDR is on. At the highest setting, "
+                             "games don't see HDR."), self.sdr_slider)
         self.beeld_kaart.voeg(beta_row(self.sdr_row, "scherm", "sdr-content-brightness"))
         vrr_title = t("Adaptieve synchronisatie (VRR)", "Adaptive sync (VRR)")
         self.vrr_choices = keuzes_voor([("never", t("Nooit", "Never")), ("automatic", t("Automatisch", "Automatic")),
                                 ("always", t("Altijd", "Always"))], vrr_title, self.set_vrr)
         self.vrr_row = Rij("videokaart", vrr_title,
-                           t("Het scherm volgt de game (FreeSync, G-Sync): minder haperen, geen scheuren. Automatisch: "
-                             "alleen bij games op volledig scherm.",
-                             "The screen follows the game (FreeSync, G-Sync): less stutter, no tearing. Automatic: only "
-                             "for games in full screen."), self.vrr_choices)
+                           t("FreeSync en G-Sync: minder haperen en scheuren. Automatisch: alleen op volledig scherm.",
+                             "FreeSync and G-Sync: less stutter and tearing. Automatic: only in "
+                             "full screen."), self.vrr_choices)
         self.beeld_kaart.voeg(beta_row(self.vrr_row, "scherm", "adaptive-sync-vrr"))
         for r in (self.hdr_row, self.sdr_row, self.vrr_row):
             r.hide()
@@ -661,8 +651,7 @@ class SchermPagina(Blad):
         self.helder_rij.setVisible(there)
         if self.sub is not None:
             self.sub.setText(t(self.uitleg_nl, self.uitleg_en) if there else
-                             t("Warm licht voor de avond, en hoe groot alles is.",
-                               "Warm light for the evening, and how big everything is."))
+                             t("Nachtlicht, grootte en je schermen.", "Night light, size and your screens."))
 
     def meer_schermen(self) -> bool:
         return len(self._schermen or []) >= 2
@@ -740,8 +729,7 @@ class SchermPagina(Blad):
         if kant is not None:
             self.plek.zet(kant)
         b, h = bi.huidige_resolutie(s)
-        self.resolutie_rij.zet_uitleg(t("Hoe scherp het beeld is: nu {b} × {h}",
-                                        "How sharp the picture is: now {b} × {h}").format(b=b, h=h))
+        self.resolutie_rij.zet_uitleg(t("Nu {b} × {h}", "Now {b} × {h}").format(b=b, h=h))
         self.resolutie_rij.setVisible(bool(s.standen))
         opties = bi.verversingen(s, b, h)
         if [hz for _i, hz in opties] != list(self.hz.inhoud.knoppen):
@@ -801,8 +789,7 @@ class SchermPagina(Blad):
             knop.setEnabled(mag)
             # Een grijze knop zonder uitleg leek kapot: op een laptop van 1280 x 800 deed 125 % 'niets' (B-03).
             # Nu zegt de knop zelf (tip) en de regel eronder waarom het niet kan.
-            knop.setToolTip("" if mag else t("Te groot voor dit scherm: dan past niets meer.",
-                                             "Too big for this screen: nothing would fit any more."))
+            knop.setToolTip("" if mag else t("Te groot voor dit scherm.", "Too big for this screen."))
             if not mag:
                 te_groot.append(waarde)
         uitleg = t("Tekst, knoppen en vensters", "Text, buttons and windows")
@@ -891,8 +878,7 @@ class SchermPagina(Blad):
 
     def zet_grootte(self, waarde: float) -> None:
         if waarde > max(self.grens(), getattr(self, "_schaal", 1.0) + 0.01):   # (U397, U407)
-            self.melding.toon(t("Dat is te groot voor dit scherm: dan past niets meer.",
-                                "That is too big for this screen: nothing would fit any more."), "let_op")
+            self.melding.toon(t("Dat is te groot voor dit scherm.", "That is too big for this screen."), "let_op")
             self.ververs()
             return
         s = self.gekozen_scherm()
@@ -903,8 +889,8 @@ class SchermPagina(Blad):
             if ok:
                 self._schaal = waarde
                 self.app_scaling.scale_seen()
-                self.melding.toon(t("Klaar. Sommige programma's worden pas groter als je ze opnieuw opent.",
-                                    "Done. Some programs only change after you open them again."), "goed")
+                self.melding.toon(t("Klaar. Open apps die al open staan opnieuw.",
+                                    "Done. Reopen apps that are already open."), "goed")
             else:
                 self.melding.toon(t("Dat lukte niet. Probeer een andere grootte.",
                                     "That did not work. Try another size."), "fout")
@@ -1108,7 +1094,10 @@ class EnergiePagina(Blad):
                    "screen off power mode efficiency battery health charge limit")
     # Extra words for single settings in Settings search (tools/build-settings-index.py), by anchor.
     setting_keywords = {"charge-limit": "battery charge threshold 80% accu laaddrempel",
-                        "battery-health": "battery wear capacity accu slijtage capaciteit"}
+                        "battery-health": "battery wear capacity accu slijtage capaciteit",
+                        "sleep-after": "sleep when you do nothing suspend timeout slaapstand als je niets doet",
+                        "turn-off-the-screen-after": "screen off when you do nothing display timeout "
+                                                     "scherm uit als je niets doet"}
     kde = "kcm_powerdevilprofilesconfig"
 
     def bouw(self) -> None:
@@ -1138,16 +1127,14 @@ class EnergiePagina(Blad):
         self.scherm_uit = Keuzes([(300, t("5 min", "5 min")), (600, t("10 min", "10 min")), (1800, t("30 min", "30 min")),
                                   (0, t("Nooit", "Never"))])
         self.scherm_uit.gekozen.connect(lambda s: self.save_setting(lambda: bi.zet_scherm_uit_na(s)))
-        self.scherm_rij = Rij("computer", t("Scherm uit als je niets doet", "Screen off when you do nothing"),
-                              t("Even met de muis bewegen en het is terug", "Move the mouse and it is back"), self.scherm_uit)
+        self.scherm_rij = Rij("computer", t("Scherm uitschakelen na", "Turn off the screen after"), "",
+                              self.scherm_uit)
         g.voeg(self.scherm_rij)
         # 10 min: KDE's own time on the battery (U243)
         self.slaap = Keuzes([(600, t("10 min", "10 min")), (900, t("15 min", "15 min")), (1800, t("30 min", "30 min")), (3600, t("1 uur", "1 hour")),
                              (0, t("Nooit", "Never"))])
         self.slaap.gekozen.connect(lambda s: self.save_setting(lambda: bi.zet_slaap_na(s)))
-        self.slaap_rij = Rij("maan", t("Slaapstand als je niets doet", "Sleep when you do nothing"),
-                             t("Zuinig; alles staat er weer zodra je een toets indrukt",
-                               "Saves power; everything is back as soon as you press a key"), self.slaap)
+        self.slaap_rij = Rij("maan", t("Slaapstand na", "Sleep after"), "", self.slaap)
         g.voeg(self.slaap_rij)
         for key in ("power-screen-off-game-mode", "power-screen-off-keep-awake", "power-screen-off-sleep"):
             self.deps.attach(key, self.scherm_rij)
@@ -1218,17 +1205,13 @@ class EnergiePagina(Blad):
         show_choice(self.deksel_rij, self.deksel, deksel, action_text(deksel))
         self.set_laptop(bat is not None)
         # Een laptop heeft aparte tijden aan de lader en op de accu; we veranderen alleen die van nu (U454).
-        uitleg = t("Even met de muis bewegen en het is terug", "Move the mouse and it is back")
+        uitleg = ""
         if bat is not None:
             op_accu = stand == "Battery"   # zoals de tijden echt geschreven worden (U462)
-            uitleg += " · " + (t("deze tijden gelden nu op de accu", "these times apply on battery now") if op_accu else
-                               t("deze tijden gelden nu aan de lader", "these times apply on the charger now"))
+            uitleg = t("Op de batterij", "On battery") if op_accu else t("Aan de lader", "Plugged in")
         show_choice(self.scherm_rij, self.scherm_uit, scherm_uit, time_text(scherm_uit), uitleg)
         # Ook slapen verschilt per stand: daar dezelfde zin (U483).
-        sleep_line = t("Zuinig; alles staat er weer zodra je een toets indrukt",
-                       "Saves power; everything is back as soon as you press a key")
-        sleep_line += uitleg[len(t("Even met de muis bewegen en het is terug", "Move the mouse and it is back")):]
-        show_choice(self.slaap_rij, self.slaap, slaap, time_text(slaap), sleep_line)
+        show_choice(self.slaap_rij, self.slaap, slaap, time_text(slaap), uitleg)
         if bat is not None:
             staat = t("vol", "full") if bat.vol else t("wordt opgeladen", "charging") if bat.laadt else \
                 t("aan de lader, laadt niet", "plugged in, not charging") if bat.aan_lader else t("op batterij", "on battery")
@@ -1376,10 +1359,8 @@ class UiterlijkPagina(Schakelaars, Blad):
         # in light the choice is kept for the next time you pick dark.
         self.zwart = schuifje(False, self.zet_zwart)
         self.zwart_rij = Rij("maan", t("Echt zwart (OLED)", "True black (OLED)"),
-                             t("In donker: alles helemaal zwart, ook de taakbalk, de menu's en de BugOS-achtergrond "
-                               "(je eigen foto blijft). Mooist op een OLED-scherm, en zuiniger.",
-                               "In dark: everything fully black, also the taskbar, the menus and the BugOS wallpaper "
-                               "(your own photo stays). Looks best on an OLED screen, and saves power there."),
+                             t("Zwarte vensters, menu's en taakbalk in de donkere stand. Voor OLED-schermen.",
+                               "Black windows, menus and taskbar in dark mode. For OLED screens."),
                              self.zwart)
         thema_kaart.lay.addWidget(self.zwart_rij)
         self.lay.addWidget(thema_kaart)
@@ -1492,7 +1473,7 @@ class UiterlijkPagina(Schakelaars, Blad):
                 if bugos_ui.DONKER:   # Settings itself follows right away, like the other BugOS apps
                     bugos_ui.zet_thema(True, zwart=aan)
                 self.melding.toon(t("Klaar.", "Done.") if bugos_ui.DONKER else
-                                  t("Klaar. Dit zie je zodra je Donker kiest.", "Done. You will see this once you pick Dark."),
+                                  t("Klaar. Dit zie je in de donkere stand.", "Done. This shows in dark mode."),
                                   "goed")
             else:
                 self.melding.toon(t("Dat lukte niet. Probeer het nog eens.", "That did not work. Try again."), "fout")

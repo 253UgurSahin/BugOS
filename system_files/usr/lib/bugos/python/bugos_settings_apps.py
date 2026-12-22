@@ -219,8 +219,8 @@ class AppOptionsDialog(QDialog):
 class AppsPagina(Blad):
     sleutel, icoon = "mijnapps", "apps"
     titel_nl, titel_en = "Mijn apps", "My apps"
-    uitleg_nl = "De apps op deze computer. Verwijder wat je niet meer gebruikt; nieuwe apps haal je uit de Winkel."
-    uitleg_en = "The apps on this computer. Remove what you no longer use; get new apps from the Store."
+    uitleg_nl = "De apps op deze computer."
+    uitleg_en = "The apps on this computer."
     zoekwoorden = ("apps app programma's programma geïnstalleerd geinstalleerd verwijderen weghalen deïnstalleren "
                    "installeren winkel mijn apps firefox steam installed apps programs remove uninstall delete "
                    "store my apps android apk waydroid fdroid appimage windows wine exe office microsoft 365")
@@ -373,7 +373,7 @@ class AppsPagina(Blad):
         for knop in self.knoppen.values():   # één tegelijk: flatpak kan niet twee dingen tegelijk
             knop.setEnabled(False)
         self.knoppen[app["id"]].setText(t("Bezig…", "Working…"))
-        self.melding.toon(t(f"{app['naam']} wordt verwijderd…", f"Removing {app['naam']}…"), "info", seconden=0)
+        self.melding.toon(t("{n} wordt verwijderd…", "Removing {n}…").format(n=app["naam"]), "info", seconden=0)
 
         def werk() -> tuple[int, str]:
             if bi.VOORBEELD:   # foto's en tests: niets echt verwijderen, wel doen alsof het lukte
@@ -398,7 +398,7 @@ class AppsPagina(Blad):
             self.ververs()
             return
         if app["soort"] in ("appimage", "download"):
-            if not vraag_ja(self, t(f"{app['naam']} verwijderen?", f"Remove {app['naam']}?"),
+            if not vraag_ja(self, t("{n} verwijderen?", "Remove {n}?").format(n=app["naam"]),
                             t("Het programma gaat van de computer en uit je startmenu.",
                               "The program is removed from the computer and your start menu."),
                             t("Verwijderen", "Remove"), enter_is_nee=True):
@@ -409,7 +409,7 @@ class AppsPagina(Blad):
             else:
                 import bugos_appimage
                 gelukt = bugos_appimage.verwijder(app["sleutel"])
-            self.melding.toon(t(f"{app['naam']} is verwijderd.", f"{app['naam']} has been removed.") if gelukt else
+            self.melding.toon(t("{n} is verwijderd.", "{n} has been removed.").format(n=app["naam"]) if gelukt else
                               t("Verwijderen lukte niet.", "Removing did not work."), "goed" if gelukt else "fout")
             self.ververs()
             return
@@ -433,8 +433,8 @@ class AppsPagina(Blad):
                 return
             gelukt = bool(uitkomst) and uitkomst[0] == 0
             # Still in the list (you clicked Cancel in its uninstaller, or it failed): say so, quietly.
-            self.melding.toon(t(f"{app['naam']} is verwijderd.", f"{app['naam']} has been removed.") if gelukt else
-                              t(f"{app['naam']} staat er nog.", f"{app['naam']} is still installed."),
+            self.melding.toon((t("{n} is verwijderd.", "{n} has been removed.") if gelukt else
+                               t("{n} staat er nog.", "{n} is still installed.")).format(n=app["naam"]),
                               "goed" if gelukt else "info")
             self.ververs()
 

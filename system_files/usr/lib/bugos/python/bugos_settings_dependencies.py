@@ -171,7 +171,7 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: t("{link} staat aan: meldingen zijn overal stil.", "{link} is on: notifications are quiet everywhere."),
         ("dnd",), disables=True),
     Dependency(
-        "notifications-test-dnd", "meldingen", "see-what-a-notification-looks-like", "meldingen", "do-not-disturb",
+        "notifications-test-dnd", "meldingen", "test-notification", "meldingen", "do-not-disturb",
         ("Niet storen", "Do not disturb"),
         "Do not disturb is on (also from game mode): the test notification is held back like every other one",
         lambda f: f["dnd"],
@@ -214,25 +214,25 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: t("Beste prestaties zolang {link} aan staat.", "Best performance while {link} is on."),
         ("power_mode",)),
     _game_mode_entry(
-        "power-screen-off-game-mode", "energie", "screen-off-when-you-do-nothing",
+        "power-screen-off-game-mode", "energie", "turn-off-the-screen-after",
         "a screen-off time while game mode is on (it holds a screen saver inhibit)",
         lambda f: f["game_mode"] and bool(f["screen_off"]), _paused, ("screen_off",)),
     _game_mode_entry(
-        "power-sleep-game-mode", "energie", "sleep-when-you-do-nothing",
+        "power-sleep-game-mode", "energie", "sleep-after",
         "a sleep time while game mode is on (it holds a power management inhibit and a logind idle block)",
         lambda f: f["game_mode"] and bool(f["sleep"]), _paused, ("sleep",)),
     _game_mode_entry(
-        "signin-lock-game-mode", "inloggen", "lock-by-itself-when-you-step-away",
+        "signin-lock-game-mode", "inloggen", "lock-automatically",
         "an automatic lock time while game mode is on (the screen saver inhibit stops it)",
         lambda f: f["game_mode"] and bool(f["lock"]), _paused, ("lock",)),
     # ------------------------------------------------------------------------------- Keep awake, and Sleep first ---
-    _keep_awake_entry("power-screen-off-keep-awake", "energie", "screen-off-when-you-do-nothing", "a screen-off time",
+    _keep_awake_entry("power-screen-off-keep-awake", "energie", "turn-off-the-screen-after", "a screen-off time",
                       "screen_off"),
-    _keep_awake_entry("power-sleep-keep-awake", "energie", "sleep-when-you-do-nothing", "a sleep time", "sleep"),
-    _keep_awake_entry("signin-lock-keep-awake", "inloggen", "lock-by-itself-when-you-step-away",
+    _keep_awake_entry("power-sleep-keep-awake", "energie", "sleep-after", "a sleep time", "sleep"),
+    _keep_awake_entry("signin-lock-keep-awake", "inloggen", "lock-automatically",
                       "an automatic lock time", "lock"),
     Dependency(
-        "power-screen-off-sleep", "energie", "screen-off-when-you-do-nothing", "energie", "sleep-when-you-do-nothing",
+        "power-screen-off-sleep", "energie", "turn-off-the-screen-after", "energie", "sleep-after",
         ("Slaapstand", "Sleep"),
         "the computer sleeps before the screen would go off (or Screen off is Never), and nothing pauses Sleep",
         lambda f: bool(f["sleep"]) and (not f["screen_off"] or f["screen_off"] > f["sleep"])
@@ -240,7 +240,7 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: t("{link} komt eerst, na {sleep_time}.", "{link} comes first, after {sleep_time}."),
         ("screen_off", "sleep", "sleep_time", "game_mode", "keep_awake")),
     _game_mode_entry(
-        "updates-game-mode", "updates", "updates-happen-by-themselves",
+        "updates-game-mode", "updates", "automatic-updates",
         "automatic updates while game mode is on (they wait until it is off, at most 12 hours)",
         lambda f: f["game_mode"] and f["auto_updates"],
         lambda f: t("Wachten zolang {link} aan staat.", "Wait while {link} is on."), ("auto_updates",)),
@@ -385,8 +385,8 @@ DEPENDENCIES: list[Dependency] = [
         disables=True, also=("match-my-accent-colour",)),
     # ---------------------------------------------------------------------------------------------- input ---
     Dependency(
-        "keyboard-repeat", "toetsenbord", "wait-before-repeating-starts", "toetsenbord", "holding-a-key-repeats-it",
-        ("Toetsherhaling", "Key repeat"),
+        "keyboard-repeat", "toetsenbord", "repeat-delay", "toetsenbord", "repeat-keys",
+        ("Toetsen herhalen", "Repeat keys"),
         "key repeat is off (the delay and the speed do nothing)",
         lambda f: not f["repeat"],
         lambda f: t("Zet {link} aan om dit te gebruiken.", "Turn on {link} to use this."), ("repeat",),
@@ -410,7 +410,7 @@ DEPENDENCIES: list[Dependency] = [
         ("nearby_on", "firewall_blocks")),
     # ------------------------------------------------------------------------------------------- sign-in ---
     Dependency(
-        "signin-autologin-console", "inloggen", "log-in-without-a-password", "console-mode", "start-in-console-mode",
+        "signin-autologin-console", "inloggen", "sign-in-automatically", "console-mode", "start-in-console-mode",
         ("Starten in Consolemodus", "Start in Console mode"),
         "Start in Console mode is on (it signs in without a password at every start)",
         lambda f: f["console_autostart"],

@@ -170,7 +170,7 @@ in `bugos_game_settings.py`):
 - **HDR in games** and **Ready for anti-cheat?**: see `bugos_hdr_games.py` and `bugos_anticheat.py`. "Restart Steam"
   starts Steam in a scope of its own (`app-bugos-steam-*.scope`, like `bugos_steam_setup.own_scope`), not in
   Settings' scope. The anti-cheat check has seven points: Secure Boot, TPM 2.0, IOMMU (`/sys/class/iommu`), the
-  kernel's signature, kernel lockdown (`/sys/kernel/security/lockdown`), unsigned drivers and home-made keys. A missing
+  kernel's signature, kernel lockdown (`/sys/kernel/security/lockdown`), unsigned drivers and custom keys. A missing
   IOMMU or lockdown `none` is a warning, not a failure: no anti-cheat on Linux documents them as a requirement yet.
   With Secure Boot off and the Nvidia driver running without its key (the installer only adds that with Secure Boot on),
   the key comes first: Secure Boot and Only signed drivers then have **Add key**, the same as in Store > Drivers.
@@ -218,7 +218,7 @@ desktop until you switch back. It is opt-in, labelled beta, and never the defaul
   - **Details**: one display only; no BugOS taskbar, notifications or desktop apps; only games in your Steam library;
     return with Steam > Power > Switch to Desktop.
   - One line instead of the rows when Console mode cannot run here: no Steam ("Install Steam to use Console mode.", with
-    Store), the Plasma Login fallback ("Not available with this login screen."), no backend in the image, or the
+    Store), the Plasma Login fallback ("Not available with this sign-in screen."), no backend in the image, or the
     backend's own reason (`status --json`: `no-steam`, `login-screen`, `no-gamescope`). Nvidia adds "May stutter on
     Nvidia" and stays visible.
   - A switch that was queued but does not happen (an app stopped the sign-out, the one-shot could not be written):

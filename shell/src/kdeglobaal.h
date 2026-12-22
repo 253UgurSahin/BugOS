@@ -5,8 +5,8 @@
 //   AnimationDurationFactor  Settings > Accessibility > Animation effects (0 = off; Light mode sets 0 too): the
 //                            shell's own fades and slides are this many times their normal length, 0 = none.
 // [General]
-//   font                     Settings > Accessibility > Big letters: its size in points (0: not set). QML cannot follow this
-//                            by itself: Qt.application.font stays as it was when the shell started (B206).
+//   font                     Settings > Accessibility > Large text: its size in points (0: not set). QML cannot follow
+//                            this by itself: Qt.application.font stays as it was when the shell started (B206).
 // KWin follows the same keys for its own effects. Read with KdeBestand (all layers, your own first).
 #pragma once
 

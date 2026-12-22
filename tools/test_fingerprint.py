@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for fingerprint sign-in (bugos_fingerprint, Settings > Login and password > Sign-in options > Fingerprint).
+"""Tests for fingerprint sign-in (bugos_fingerprint, Settings > Sign-in options > Fingerprint).
 
 The real backend code talks D-Bus to a fake fprintd (tools/fake_fprintd.py) on a private bus of its own
 (dbus-daemon --session; BUGOS_FPRINT_BUS=session), with fprintd's own paths, methods, errors, properties and the
@@ -10,7 +10,7 @@ EnrollStatus signal:
      count, with its own line), completed, then EnrollStop and Release; a failed scan, a reader in use (no
      EnrollStart), and Cancel half-way (EnrollStop and Release, no 'finished');
   C. the card: hidden without a reader (and why in the journal), Set up / Add a finger, a row per finger with Remove
-     (Claim, DeleteEnrolledFinger, Release), Beta; in Settings itself (sample mode) the Sign-in options card;
+     (Claim, DeleteEnrolledFinger, Release), Beta; in Settings itself (sample mode) the Ways to sign in card;
   D. the image: fprintd-pam in packages.txt, authselect's with-fingerprint and the lock screen's kde-fingerprint
      PAM service in build.sh, SDDM left on password-auth.
 
@@ -268,7 +268,7 @@ from bugos_settings_onderdelen import Blad  # noqa: E402
 
 class Page(Blad):
     sleutel = "inloggen"
-    titel_nl = titel_en = "Login and password"
+    titel_nl = titel_en = "Sign-in options"
 
     def bouw(self) -> None:
         self.fingerprint = FingerprintSection(self)
@@ -279,10 +279,10 @@ page = Page(None)
 page.show()
 sec = page.fingerprint
 sec.refresh()
-check(wait(lambda: sec.card.isVisible() and sec.finger_rows) and sec.heading.text() == "Sign-in options"
+check(wait(lambda: sec.card.isVisible() and sec.finger_rows) and sec.heading.text() == "Ways to sign in"
       and list(sec.finger_rows) == ["right-index-finger"] and sec.setup.text() == "Add a finger"
       and sec.row.badge is not None and sec.row.titel.text() == "Fingerprint",
-      "the card: Sign-in options, Fingerprint (Beta) with Add a finger, a row per finger")
+      "the card: Ways to sign in, Fingerprint (Beta) with Add a finger, a row per finger")
 asked: list = []
 import bugos_settings_fingerprint as sfp  # noqa: E402
 
@@ -295,7 +295,7 @@ check(wait(lambda: not sec.finger_rows and sec.setup.text() == "Set up")
 set_state(device=False)
 sec.refresh()
 check(wait(lambda: not sec.card.isVisible()) and not sec.heading.isVisible()
-      and "Login and password > Fingerprint hidden: fprintd found no fingerprint reader"
+      and "Sign-in options > Fingerprint hidden: fprintd found no fingerprint reader"
       in Path(os.environ["BUGOS_SETTINGS_LOG"]).read_text(),
       "no reader: the card and its heading are hidden, and the journal says why")
 fake.terminate()
@@ -304,7 +304,7 @@ check(fp.read_state() == {"device": None, "why": "fprintd is not installed"},
       "no fprintd on the bus: hidden as 'fprintd is not installed'")
 page.close()
 
-# In Settings itself (sample mode, its own process): the card is on Login and password, with Beta.
+# In Settings itself (sample mode, its own process): the card is on Sign-in options, with Beta.
 probe = subprocess.run([sys.executable, "-c", f"""
 import sys, importlib.machinery, importlib.util
 sys.path.insert(0, {str(PY)!r})
@@ -319,8 +319,8 @@ f = w.paginas['inloggen'].fingerprint
 print(f.card.isVisible(), f.heading.text(), f.row.titel.text(), f.row.badge is not None, f.setup.text())
 """], capture_output=True, text=True, timeout=120,
     env={**os.environ, "BUGOS_INSTELLINGEN_VOORBEELD": "1", "BUGOS_FPRINT_BUS": ""})
-check(probe.stdout.strip().splitlines()[-1:] == ["True Sign-in options Fingerprint True Set up"],
-      f"Settings (sample mode): Login and password has Sign-in options > Fingerprint, Beta ({probe.stdout[-200:]!r} "
+check(probe.stdout.strip().splitlines()[-1:] == ["True Ways to sign in Fingerprint True Set up"],
+      f"Settings (sample mode): Sign-in options has Ways to sign in > Fingerprint, Beta ({probe.stdout[-200:]!r} "
       f"{probe.stderr[-300:]!r})")
 
 print(f"\n{failures} failure(s)" if failures else "\nAll OK")

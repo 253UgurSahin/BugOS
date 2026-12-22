@@ -96,8 +96,7 @@ class KlokDialoog(QDialog):
         lay.setContentsMargins(24, 22, 24, 20)
         lay.setSpacing(12)
         lay.addWidget(label(t("Klok zelf instellen", "Set the clock yourself"), "kop2"))
-        lay.addWidget(label(t("Kies de datum en de tijd. Daarna vraagt BugOS je wachtwoord.",
-                              "Choose the date and the time. BugOS then asks for your password."), "klein"))
+        lay.addWidget(label(t("Kies de datum en de tijd.", "Choose the date and time."), "klein"))
         loc = QLocale.system()
         rooster = QGridLayout()
         rooster.setHorizontalSpacing(12)
@@ -143,13 +142,15 @@ class KlokDialoog(QDialog):
 class TijdPagina(Blad):
     sleutel, icoon = "tijd", "klok"
     titel_nl, titel_en = "Tijd en taal", "Time and language"
-    uitleg_nl = "De klok, je tijdzone, de taal van BugOS en je toetsenbord."
-    uitleg_en = "The clock, your time zone, the language of BugOS and your keyboard."
+    uitleg_nl = "Klok, tijdzone, taal en toetsenbord."
+    uitleg_en = "Clock, time zone, language and keyboard."
     zoekwoorden = ("tijd klok datum tijdzone zomertijd wintertijd taal nederlands engels language land time clock "
                    "date time zone timezone daylight saving language english dutch region "
                    "notatie datum tijd 12 24 uur am pm eerste dag week maandag zondag regio land formaat format "
                    "region country first day week monday sunday keyboard toetsenbord toetsenbordindeling indeling "
                    "azerty qwerty qwertz layout keyboard layout accenten accents")
+    # Extra words for single settings in Settings search (tools/build-settings-index.py), by anchor.
+    setting_keywords = {"sign-in-screen": "login screen log in"}
     kde = "kcm_regionandlang"
 
     def bouw(self) -> None:
@@ -185,10 +186,10 @@ class TijdPagina(Blad):
         self.regio = ""
         self.regio_rij = Rij("klok", t("Notatie", "Formats"), t("Even kijken…", "Checking…"), regio_knop)
         g2.voeg(self.regio_rij)
-        self.lay.addWidget(label(t("Nederlands en Engels zijn compleet. In andere talen zijn KDE en de meeste "
-                                   "programma's vertaald; de BugOS-programma's zelf zijn dan in het Engels.",
-                                   "Dutch and English are complete. In other languages KDE and most programs are "
-                                   "translated; the BugOS programs themselves are then in English."), "klein"))
+        self.lay.addWidget(label(t("De apps van BugOS zijn er in het Nederlands en Engels. KDE en andere apps "
+                                   "gebruiken de taal die je kiest.",
+                                   "The apps of BugOS are in English and Dutch. KDE and other apps use the "
+                                   "language you choose."), "klein"))
         # Toetsenborden: eerst 'even kijken', tot ze gelezen zijn (I16).
         self.g3 = self.kaart(t("Toetsenbord", "Keyboard"))
         self.toetsenbord_lijst: list[bi.Indeling] = []
@@ -218,7 +219,7 @@ class TijdPagina(Blad):
         huidig = self.regio
         items = [(c, f"{t(nl, en)} — {regio_voorbeeld(c, met_week=False)}") for c, nl, en in bi.REGIOS]
         items.sort(key=lambda x: x[1].casefold())
-        d = KiesDialoog(self, t("Hoe schrijf je de datum en de tijd?", "How do you write the date and time?"), items,
+        d = KiesDialoog(self, t("Kies een notatie", "Choose a format"), items,
                         huidig, t("Zoek een land", "Search a country"))
         if not run_dialog(d) or d.gekozen in (None, huidig):
             return
@@ -226,9 +227,9 @@ class TijdPagina(Blad):
 
         def klaar(ok) -> None:
             if ok is True:
-                self.melding.toon(t("Klaar. Meld je af en weer aan, dan zie je overal de nieuwe notatie.",
-                                    "Done. Log out and back in to see the new format everywhere."), "goed",
-                                  t("Nu afmelden", "Log out now"), bi.afmelden, seconden=0)
+                self.melding.toon(t("Meld je af om de nieuwe notatie overal te gebruiken.",
+                                    "Sign out to use the new format everywhere."), "goed",
+                                  t("Nu afmelden", "Sign out now"), bi.afmelden, seconden=0)
             else:
                 self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
             self.ververs()
@@ -272,7 +273,7 @@ class TijdPagina(Blad):
             knop = Knop(t("Ook daar gebruiken", "Use it there too"), "gewoon")
             knop.clicked.connect(lambda _c=False, ind=lijst[0]: self.zet_inlogscherm(ind))
             naam = self.toetsenbord_namen.get(systeem) or bi.toetsenbord_naam(systeem, beschrijvingen.get(systeem, ""), nl)
-            self.inlog_rij = Rij("slot", t("Inlogscherm", "Login screen"),
+            self.inlog_rij = Rij("slot", t("Inlogscherm", "Sign-in screen"),
                                  t("Gebruikt nu {naam}", "Uses {naam} now").format(naam=naam), knop)
             self.g3.voeg(self.inlog_rij)
 
@@ -294,8 +295,7 @@ class TijdPagina(Blad):
             if ok is True and weg:
                 self.melding.toon(t("{naam} is weggehaald.", "{naam} has been removed.").format(naam=naam), "goed")
             elif ok is True:
-                self.melding.toon(t("Klaar. Je kunt meteen typen met dit toetsenbord.",
-                                    "Done. You can type with this keyboard right away."), "goed")
+                self.melding.toon(t("Klaar.", "Done."), "goed")
             else:
                 self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
             self.ververs()
@@ -320,7 +320,7 @@ class TijdPagina(Blad):
         if not isinstance(items, list) or not items:
             self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
             return
-        d = KiesDialoog(self, t("Welk toetsenbord?", "Which keyboard?"), items, None,
+        d = KiesDialoog(self, t("Kies een toetsenbord", "Choose a keyboard"), items, None,
                         t("Zoek, bijvoorbeeld Belgisch of AZERTY", "Search, for example Belgian or AZERTY"))
         if not run_dialog(d) or d.gekozen is None:
             return
@@ -331,7 +331,7 @@ class TijdPagina(Blad):
 
         def klaar(ok) -> None:
             self.melding.toon(t("Het inlogscherm gebruikt nu ook dit toetsenbord.",
-                                "The login screen now uses this keyboard too.") if ok is True else
+                                "The sign-in screen now uses this keyboard too.") if ok is True else
                               t("Dat lukte niet.", "That did not work."), "goed" if ok is True else "fout")
             self.ververs()
 
@@ -344,8 +344,7 @@ class TijdPagina(Blad):
         self.auto.zet_stil(tijd.auto)
         self.klok_rij.titel.setText(nu_tekst())
         if not tijd.auto:
-            uitleg = t("Zet je zelf gelijk met 'Klok zelf instellen…'",
-                       "You set it yourself with 'Set the clock yourself…'")
+            uitleg = t("Zelf ingesteld", "Set manually")
         elif tijd.gelijk:
             uitleg = t("Wordt vanzelf gelijkgezet via internet", "Set automatically over the internet")
         else:
@@ -421,7 +420,7 @@ class TijdPagina(Blad):
         nl = TAAL == "nl"
         huidig, zones = uitkomst
         # Op de naam in jouw taal, en ook op de Engelse naam (Athene en Athens) (B-17).
-        d = KiesDialoog(self, t("Waar ben je?", "Where are you?"),
+        d = KiesDialoog(self, t("Kies een tijdzone", "Choose a time zone"),
                         [(z, bi.mooie_zone(z, nl)) for z in zones], huidig,
                         t("Zoek een stad, bijvoorbeeld Amsterdam", "Search a city, for example London"),
                         zoekwoorden=bi.zone_zoekwoorden)
@@ -443,7 +442,7 @@ class TijdPagina(Blad):
 
     def kies_taal(self) -> None:
         huidig = bi.taal()
-        d = KiesDialoog(self, t("Welke taal?", "Which language?"), [(c, n) for c, _l, n in bi.TALEN], huidig)
+        d = KiesDialoog(self, t("Kies een taal", "Choose a language"), [(c, n) for c, _l, n in bi.TALEN], huidig)
         if not run_dialog(d) or d.gekozen == huidig:
             return
         code = d.gekozen
@@ -486,8 +485,7 @@ class WachtwoordVoorDialoog(WachtwoordDialoog):
         self.setWindowTitle(titel)
         lay = self.layout()
         lay.itemAt(0).widget().setText(titel)
-        uitleg = t("Minstens {n} tekens. Daarna logt {naam} in met dit wachtwoord.",
-                   "At least {n} characters. {naam} then logs in with this password.").format(n=self.MINIMUM, naam=naam)
+        uitleg = t("Minstens {n} tekens.", "At least {n} characters.").format(n=self.MINIMUM)
         uitleg += " " + (t("BugOS vraagt eerst nog één keer jouw eigen wachtwoord.",
                            "BugOS first asks for your own password once more.") if beheerder else
                          t("BugOS vraagt eerst het wachtwoord van een beheerder.",
@@ -522,17 +520,17 @@ class PersoonDialoog(QDialog):
         lay.addWidget(label(t("Met eigen bestanden, eigen instellingen en een eigen wachtwoord.",
                               "With their own files, their own settings and their own password."), "klein"))
         self.vol = QLineEdit(volledig)
-        self.vol.setPlaceholderText(t("Naam (zo heet het account)", "Name (what the account is called)"))
+        self.vol.setPlaceholderText(t("Volledige naam", "Full name"))
         self.vol.setAccessibleName(t("Naam", "Name"))
         self.vol.setMaxLength(64)
         lay.addWidget(self.vol)
         self.inlog = QLineEdit(inlog)
-        self.inlog.setPlaceholderText(t("Inlognaam", "Login name"))
-        self.inlog.setAccessibleName(t("Inlognaam", "Login name"))
+        self.inlog.setPlaceholderText(t("Gebruikersnaam", "User name"))
+        self.inlog.setAccessibleName(t("Gebruikersnaam", "User name"))
         self.inlog.setMaxLength(32)
         lay.addWidget(self.inlog)
-        lay.addWidget(label(t("Kleine letters en cijfers. Dit typ je op het inlogscherm.",
-                              "Small letters and numbers. You type this on the login screen."), "klein"))
+        lay.addWidget(label(t("Kleine letters en cijfers. Voor het inlogscherm.",
+                              "Lowercase letters and numbers. For the sign-in screen."), "klein"))
         ww = QHBoxLayout()
         ww.setSpacing(8)
         self.een = QLineEdit()
@@ -551,7 +549,7 @@ class PersoonDialoog(QDialog):
         ww.addWidget(self.oog)
         lay.addLayout(ww)
         soort = QHBoxLayout()
-        soort.addWidget(label(t("Soort account", "Kind of account"), "rij"))
+        soort.addWidget(label(t("Accounttype", "Account type"), "rij"))
         soort.addStretch(1)
         self.soort = Keuzes([("standaard", t("Standaard", "Standard")), ("beheerder", t("Beheerder", "Administrator"))])
         self.soort.zet("standaard")
@@ -615,14 +613,15 @@ class PersoonDialoog(QDialog):
             return r
         r = bi.inlognaam_fout(self.inlog.text())
         if r == "leeg":
-            return t("Kies een inlognaam.", "Choose a login name.")
+            return t("Kies een gebruikersnaam.", "Choose a user name.")
         if r == "teken":
-            return t("Alleen kleine letters, cijfers, een punt of een streepje, en begin met een letter.",
-                     "Only small letters, numbers, a dot or a dash, and start with a letter.")
+            return t("Alleen kleine letters, cijfers, een punt of een streepje. Begin met een letter.",
+                     "Only lowercase letters, numbers, a dot or a dash. Start with a letter.")
         if r == "lang":
             return t("Te lang: hooguit 32 tekens.", "Too long: at most 32 characters.")
         if r == "bestaat":
-            return t("Die inlognaam bestaat al. Kies een andere.", "That login name already exists. Choose another one.")
+            return t("Die gebruikersnaam bestaat al. Kies een andere.",
+                     "That user name already exists. Choose another one.")
         a, b = self.een.text(), self.twee.text()
         if a and len(a) < WachtwoordDialoog.MINIMUM:
             return t("Nog te kort.", "Still too short.")
@@ -667,26 +666,31 @@ def reden_tekst(reden: str, naam: str = "") -> str:
         return t("Er is niets veranderd: daarvoor is het wachtwoord van een beheerder nodig.",
                  "Nothing changed: this needs the password of an administrator.")
     if reden == "later":
-        return t("Dat lukt pas na een herstart van de computer.", "This only works after restarting the computer.")
+        return t("Start de computer opnieuw op en probeer het nog eens.", "Restart the computer and try again.")
     if reden == "laatste":
         return t("Er moet altijd minstens één beheerder zijn.", "There must always be at least one administrator.")
     if reden == "ingelogd":
         return t("{naam} is nog ingelogd. Laat {naam} eerst afmelden, of start de computer opnieuw.",
-                 "{naam} is still logged in. Ask {naam} to log out first, or restart the computer.").format(naam=naam)
+                 "{naam} is still signed in. Ask {naam} to sign out first, or restart the computer.").format(naam=naam)
     return t("Dat lukte niet.", "That did not work.")
 
 
 class InloggenPagina(Blad):
     sleutel, icoon = "inloggen", "persoon"
-    titel_nl, titel_en = "Inloggen en wachtwoord", "Login and password"
-    uitleg_nl = "Jouw naam, foto en wachtwoord, andere mensen, en wanneer het scherm op slot gaat."
-    uitleg_en = "Your name, picture and password, other people, and when the screen locks."
+    titel_nl, titel_en = "Inloggen en wachtwoord", "Sign-in options"
+    uitleg_nl = "Je account, andere mensen en schermvergrendeling."
+    uitleg_en = "Your account, other people and screen lock."
     zoekwoorden = ("inloggen aanmelden wachtwoord account gebruiker naam beheerder op slot vergrendelen automatisch "
                    "inloggen zonder wachtwoord login log in sign in password account user name administrator admin "
                    "lock screen lock automatic login "
                    "mensen persoon toevoegen verwijderen kind kinderen gezin gast foto profielfoto plaatje "
                    "people person add remove family guest picture photo avatar account type standard "
                    "vingerafdruk vinger aanmeldopties fingerprint finger reader sign-in options windows hello touch id")
+    setting_keywords = {"sign-in-automatically": "log in login without a password automatic login autologin "
+                                                 "inloggen zonder wachtwoord",
+                        "lock-automatically": "lock by itself when you step away screen timeout "
+                                              "vanzelf op slot als je even weg bent",
+                        "lock-the-screen": "stepping away even weg op slot"}
     kde = "kcm_users"
 
     def bouw(self) -> None:
@@ -707,9 +711,9 @@ class InloggenPagina(Blad):
         self.ik = Rij("persoon", "…", "", rechts)
         g.voeg(self.ik)
         self.auto = schuifje(False, self.zet_auto)
-        self.auto_rij = Rij("aan", t("Inloggen zonder wachtwoord", "Log in without a password"),
-                            t("Handig thuis. Let op: iedereen die de computer aanzet, kan dan bij je bestanden.",
-                              "Handy at home. Note: anyone who turns on the computer can then reach your files."),
+        self.auto_rij = Rij("aan", t("Automatisch inloggen", "Sign in automatically"),
+                            t("Iedereen die de computer aanzet, kan bij je bestanden.",
+                              "Anyone who turns on the computer can open your files."),
                             self.auto)
         g.voeg(self.auto_rij)
         # Sign-in options: Fingerprint (Beta; bugos_settings_fingerprint, fprintd). Hidden without a reader.
@@ -719,8 +723,8 @@ class InloggenPagina(Blad):
         self.slot = Keuzes([(5, t("5 min", "5 min")), (15, t("15 min", "15 min")), (30, t("30 min", "30 min")),
                             (0, t("Nooit", "Never"))])
         self.slot.gekozen.connect(lambda m: self.save_setting(lambda: bi.zet_slot_na(m)))
-        self.slot_rij = Rij("slot", t("Vanzelf op slot als je even weg bent", "Lock by itself when you step away"),
-                            t("Daarna is je wachtwoord nodig", "Your password is needed after that"), self.slot)
+        self.slot_rij = Rij("slot", t("Automatisch vergrendelen", "Lock automatically"),
+                            t("Als je de computer niet gebruikt", "When you don't use the computer"), self.slot)
         g2.voeg(self.slot_rij)
         # Settings that affect these (bugos_settings_dependencies): Start in Console mode signs in without a password;
         # game mode and Keep awake keep the screen from locking.
@@ -734,7 +738,7 @@ class InloggenPagina(Blad):
                     self.slot_slaap))
         nu = Knop(t("Nu op slot", "Lock now"), "gewoon", "lijn:slot")
         nu.clicked.connect(lambda _c=False: bi.vergrendel())
-        g2.voeg(Rij("computer", t("Even weg?", "Stepping away?"), t("Zoals Windows-toets + L", "Like Windows key + L"),
+        g2.voeg(Rij("computer", t("Scherm vergrendelen", "Lock the screen"), t("Windows-toets + L", "Windows key + L"),
                     nu))
         self.g3 = self.kaart(t("Andere mensen", "Other people"))
         self.vul_mensen([])
@@ -751,17 +755,17 @@ class InloggenPagina(Blad):
         self.mensen_rijen = []
         for p in sorted((p for p in lijst if not p.ik), key=lambda p: (p.volledige_naam.casefold(), p.naam)):
             uitleg = (t("Beheerder", "Administrator") if p.beheerder else t("Standaard", "Standard"))
-            uitleg += t(" · inlognaam {naam}", " · login name {naam}").format(naam=p.naam)
+            uitleg += t(" · gebruikersnaam {naam}", " · user name {naam}").format(naam=p.naam)
             if p.ingelogd:
-                uitleg += t(" · nu ingelogd", " · logged in now")
+                uitleg += t(" · nu ingelogd", " · signed in now")
             rij = Rij(_foto_icoon(p.foto) or "persoon", p.volledige_naam, uitleg,
                       meer_knop(lambda p=p: self.menu_voor(p)))
             rij.persoon = p
             self.g3.voeg(rij)
             self.mensen_rijen.append(rij)
         self.voeg_rij = Rij("persoon", t("Iemand toevoegen", "Add someone"),
-                            t("Een eigen account voor iemand anders, met eigen bestanden en instellingen",
-                              "A separate account for someone else, with their own files and settings"), klikbaar=True)
+                            t("Een account met eigen bestanden en instellingen",
+                              "An account with their own files and settings"), klikbaar=True)
         self.voeg_rij.geklikt.connect(lambda: self.iemand_toevoegen())
         self.g3.voeg(self.voeg_rij)
 
@@ -775,12 +779,12 @@ class InloggenPagina(Blad):
         g, slot, slaap = uitkomst[:3]
         self.gebruiker = g
         self.ik.titel.setText(g.volledige_naam)
-        self.ik.zet_uitleg(t("Inlognaam: {naam}", "Login name: {naam}").format(naam=g.naam) +
+        self.ik.zet_uitleg(t("Gebruikersnaam: {naam}", "User name: {naam}").format(naam=g.naam) +
                            (t(" · beheerder", " · administrator") if g.beheerder else ""))
         self.ik.zet_icoon(_foto_icoon(getattr(g, "foto", "")) or "persoon")
         self.auto.zet_stil(g.auto_inloggen)
         show_choice(self.slot_rij, self.slot, slot, bi.minutes_text(slot),
-                    t("Daarna is je wachtwoord nodig", "Your password is needed after that"))
+                    t("Als je de computer niet gebruikt", "When you don't use the computer"))
         self.deps.update(lock=slot)
         self.slot_slaap.zet_stil(bool(slaap))
         self.alleen_beheerder.setVisible(not g.beheerder)
@@ -838,14 +842,15 @@ class InloggenPagina(Blad):
 
     def wijzig_naam(self) -> None:
         nieuw = self.gebruiker.volledige_naam if self.gebruiker else ""
-        vraag = t("Hoe heet je? Dit zie je op het inlogscherm.", "What is your name? You see this on the login screen.")
+        vraag = t("Je naam op het inlogscherm", "Your name on the sign-in screen")
         while vraag:   # a name that cannot be saved: ask again, with the reason and with what you typed
             nieuw = (vraag_tekst(self, t("Je naam", "Your name"), vraag, nieuw, t("Opslaan", "Save")) or "").strip()
             if not nieuw:
                 return
             vraag = naam_reden(nieuw)
         op_achtergrond(self, lambda: bi.zet_volledige_naam(nieuw), lambda goed: (
-            self.melding.toon(t("Je heet nu {naam}.", "You are now called {naam}.").format(naam=nieuw) if goed else
+            self.melding.toon(t("Je naam is veranderd in {naam}.",
+                                "Your name has been changed to {naam}.").format(naam=nieuw) if goed else
                               t("Dat lukte niet.", "That did not work."), "goed" if goed else "fout"),
             self.ververs()))
 
@@ -873,8 +878,8 @@ class InloggenPagina(Blad):
                                     "That password is too easy to guess. Choose a longer one, "
                                     "with different kinds of characters."), "fout", seconden=12)
             else:
-                self.melding.toon(t("Dat lukte niet. Klopte je huidige wachtwoord?",
-                                    "That did not work. Was your current password right?"), "fout")
+                self.melding.toon(t("Dat lukte niet. Controleer je huidige wachtwoord.",
+                                    "That did not work. Check your current password."), "fout")
 
         if eigen:
             op_achtergrond(self, lambda: bi.zet_eigen_wachtwoord(huidig, nieuw), klaar)
@@ -887,9 +892,8 @@ class InloggenPagina(Blad):
 
         def klaar(ok) -> None:
             if ok:
-                self.melding.toon(t("Voortaan log je vanzelf in.", "From now on you log in automatically.") if aan else
-                                  t("Voortaan vraagt BugOS weer je wachtwoord.",
-                                    "From now on BugOS asks for your password again."), "goed")
+                self.melding.toon(t("Automatisch inloggen staat aan.", "Signing in automatically is on.") if aan else
+                                  t("Automatisch inloggen staat uit.", "Signing in automatically is off."), "goed")
             else:
                 self.melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
             self.ververs()
@@ -924,10 +928,10 @@ class InloggenPagina(Blad):
         def klaar(uitkomst) -> None:
             ok, reden = uitkomst if isinstance(uitkomst, tuple) else (False, "fout")
             if ok:
-                self.melding.toon(t("{naam} kan nu inloggen.", "{naam} can log in now.").format(naam=vol), "goed")
+                self.melding.toon(t("{naam} kan nu inloggen.", "{naam} can sign in now.").format(naam=vol), "goed")
             elif reden == "bestaat":
-                self.melding.toon(t("Die inlognaam bestaat al. Kies een andere.",
-                                    "That login name already exists. Choose another one."), "fout")
+                self.melding.toon(t("Die gebruikersnaam bestaat al. Kies een andere.",
+                                    "That user name already exists. Choose another one."), "fout")
                 QTimer.singleShot(0, lambda: self.iemand_toevoegen(vol, naam))   # weer open, de namen staan er nog
             elif reden == "wachtwoord":
                 self.melding.toon(t("{naam} is toegevoegd, maar het wachtwoord kon niet worden ingesteld. Start de "
@@ -947,7 +951,7 @@ class InloggenPagina(Blad):
                    "{naam} can then install apps, add other people and change everything on this computer."
                    ).format(naam=naam)
         if p.naam in fam.load_policy():   # a child: an administrator is never one (bugos_family.tick)
-            gevolg += t(" De schermtijdlimieten gaan weg.", " The screen time limits go.")
+            gevolg += t(" De schermtijdlimieten vervallen.", " The screen time limits are removed.")
         if beheerder and not vraag_ja(self, t("Beheerder maken?", "Make administrator?"), gevolg,
                                       t("Beheerder maken", "Make administrator")):
             return
@@ -959,8 +963,8 @@ class InloggenPagina(Blad):
                 tekst = (t("{naam} is nu beheerder.", "{naam} is now an administrator.") if beheerder else
                          t("{naam} is nu een standaardgebruiker.", "{naam} is now a standard user.")).format(naam=naam)
                 if p.ingelogd:
-                    tekst += t(" Dat geldt vanaf de volgende keer dat die inlogt.",
-                               " It counts from the next time they log in.")
+                    tekst += t(" Dat geldt vanaf de volgende keer inloggen.",
+                               " It applies from the next time they sign in.")
                 self.melding.toon(tekst, "goed")
             else:
                 self.melding.toon(reden_tekst(reden, naam), "fout")
@@ -974,12 +978,10 @@ class InloggenPagina(Blad):
             self.melding.toon(reden_tekst("ingelogd", naam), "fout", seconden=12)
             return
         if not vraag_ja(self, t("{naam} verwijderen?", "Remove {naam}?").format(naam=naam),
-                        t("Het account en alle bestanden van {naam} (documenten, foto's, downloads) gaan van deze "
-                          "computer af. Dat kan niet ongedaan worden. Wil je iets bewaren? Log dan eerst in als {naam} "
-                          "en zet het op een USB-stick.",
-                          "The account and all files of {naam} (documents, photos, downloads) are removed from this "
-                          "computer. This cannot be undone. Want to keep something? Log in as {naam} first and copy "
-                          "it to a USB stick.").format(naam=naam),
+                        t("Het account en alle bestanden van {naam} (documenten, foto's, downloads) worden "
+                          "verwijderd. Dit kan niet ongedaan worden gemaakt.",
+                          "The account and all files of {naam} (documents, photos, downloads) are "
+                          "deleted. This can't be undone.").format(naam=naam),
                         t("Verwijderen", "Remove"), enter_is_nee=True):
             return
         self._bezig()

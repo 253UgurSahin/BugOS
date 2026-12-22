@@ -191,7 +191,7 @@ check(a.expander.isVisibleTo(page) and not a.fix_row.isVisibleTo(page) and not a
       and a.expander.property("uitklapbaar"), "Display: 'Advanced scaling' under the scale, closed")
 lay = page.beeld_kaart.lay
 order = [lay.indexOf(w) for w in (page.grootte_rij, a.expander, a.fix_row, a.wine_row)]
-check(order == sorted(order) and order[1] - order[0] <= 2, f"right under 'Make everything bigger or smaller' ({order})")
+check(order == sorted(order) and order[1] - order[0] <= 2, f"right under 'Scale' ({order})")
 a.expander.geklikt.emit()
 settle()
 check(a.fix_row.isVisibleTo(page) and a.wine_row.isVisibleTo(page) and a.expander.property("uitgeklapt"),

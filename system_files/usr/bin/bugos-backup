@@ -1018,10 +1018,8 @@ def venster() -> int:
             self.views.addWidget(schuifbaar(w))
             buiten.addWidget(self.views, 1)
             # The name is top left now (with the menu); here only what Back-up does.
-            lay.addWidget(label(t("Zet je documenten, foto's, muziek, video's, bureaublad en downloads veilig "
-                                          "op een USB-schijf. Er wordt nooit iets weggegooid.",
-                                          "Keep your documents, photos, music, videos, desktop and downloads safe on a "
-                                          "USB drive. Nothing is ever deleted."), "sub"))
+            lay.addWidget(label(t("Een kopie van je mappen op een USB-schijf.",
+                                  "A copy of your folders on a USB drive."), "sub"))
             self.wanneer = Chip(laatste_backup(), "grijs")
             lay.addWidget(self.wanneer)
             # No USB drive at hand? The same folders can go to OneDrive or Google Drive (bugos-cloud-backup, beta).

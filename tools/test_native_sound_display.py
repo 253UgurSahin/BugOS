@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Test van Geluid, Scherm, Energie en Uiterlijk in BugOS Instellingen, zonder KDE: de microfoon, de schermen
-(resolutie, draaien, een tweede scherm, 'Beeld houden?' met een vangnet), de tijd op de batterij en de achtergrond.
+(resolutie, draaien, een tweede scherm, 'Dit beeld houden?' met een vangnet), de tijd op de batterij en de achtergrond.
 
 Er verandert niets aan je computer: de opdrachten (pactl, kscreen-doctor, systemd-run, busctl,
 plasma-apply-wallpaperimage) worden opgevangen (bi.draai vervangen); de pagina's draaien in de voorbeeldstand.
@@ -1101,7 +1101,8 @@ gp.test_knop.click()
 wacht()
 wacht_ms(1700)
 ss.VB_NIVEAUS = _oud_niv
-klopt("hoorden niets" in gp.melding.tekst.text(), f"I10: alleen geruis van de kamer telt niet als 'gehoord' ({gp.melding.tekst.text()!r})")
+klopt("Geen geluid gehoord" in gp.melding.tekst.text(),
+      f"I10: alleen geruis van de kamer telt niet als 'gehoord' ({gp.melding.tekst.text()!r})")
 bi._VB["mic_stil"] = True
 gp.ververs()
 wacht()
@@ -1258,7 +1259,7 @@ klopt("1920 × 1200" in sp.resolutie_rij.uitleg.text() and sp.hz_rij.isVisibleTo
 
 
 def houden_klikken(knop: str, na_ms: int = 300) -> None:
-    """Klik straks op een knop van 'Beeld houden?' (die opent in een eigen lus, binnen een terugroep)."""
+    """Klik straks op een knop van 'Dit beeld houden?' (die opent in een eigen lus, binnen een terugroep)."""
     def doe():
         for w in QApplication.topLevelWidgets():
             if isinstance(w, ss.HoudenDialoog) and w.isVisible():
@@ -1345,7 +1346,7 @@ klopt(sp.schermen_kaart.isVisibleTo(sp) and sp.schermen_kop.isVisibleTo(sp)
       "28: twee schermen: 'Je schermen' met vier keuzes (uitgebreid gekozen), instellen voor scherm 1 (de laptop)")
 klopt(sp.beeld_kop.text() == "Scherm 1 · Ingebouwd scherm" and sp.hoofd_rij.isVisibleTo(sp)
       and sp.hoofd_chip.isVisibleTo(sp) and not sp.hoofd_knop.isVisibleTo(sp) and not sp.plek_rij.isVisibleTo(sp),
-      f"28: de laptop is het hoofdscherm; geen 'Waar staat dit scherm?' voor het hoofdscherm ({sp.beeld_kop.text()!r})")
+      f"28: de laptop is het hoofdscherm; geen 'Positie' voor het hoofdscherm ({sp.beeld_kop.text()!r})")
 sp.kies.inhoud.knoppen["HDMI-A-1"].click()
 klopt(sp.beeld_kop.text() == "Scherm 2 · Scherm of tv (HDMI)" and sp.hoofd_knop.isVisibleTo(sp)
       and sp.plek_rij.isVisibleTo(sp) and sp.plek.knoppen["rechts"].isChecked()
@@ -1385,7 +1386,7 @@ wacht()
 wacht()
 klopt(kscreen_vb()["HDMI-A-1"]["priority"] == 1 and kscreen_vb()["eDP-1"]["priority"] == 2
       and sp.hoofd_chip.isVisibleTo(sp) and not sp.plek_rij.isVisibleTo(sp),
-      "28: 'Maak hoofdscherm': de tv is nu het hoofdscherm (zonder 'Beeld houden?': dat is geen risico)")
+      "28: 'Maak hoofdscherm': de tv is nu het hoofdscherm (zonder 'Dit beeld houden?': dat is geen risico)")
 ss.TERUG_NA = 1
 houden_klikken("houden")
 sp.stand.inhoud.knoppen["alleen:HDMI-A-1"].click()

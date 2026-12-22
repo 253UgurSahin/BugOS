@@ -197,11 +197,8 @@ def venster() -> int:
             lay = QVBoxLayout(binnen)
             lay.setContentsMargins(32, 12, 32, 24)
             lay.setSpacing(12)
-            lay.addWidget(label(t(
-                "BugOS opent veel Windows-programma's (.exe en .msi) met Wine. Niet alles werkt: kijk voor de "
-                "zekerheid eerst in de Winkel of er een versie voor BugOS is.",
-                "BugOS opens many Windows programs (.exe and .msi) with Wine. Not everything works: to be safe, "
-                "check the Store first for a BugOS version."), "sub"))
+            lay.addWidget(label(t("Windows-programma's (.exe en .msi) met Wine. Niet elk programma werkt.",
+                                  "Windows programs (.exe and .msi) with Wine. Not every program works."), "sub"))
             self.melding = Banner("", "info")
             lay.addWidget(self.melding)
 
@@ -222,11 +219,10 @@ def venster() -> int:
 
             # Onderdelen van Microsoft
             lay.addWidget(sectie(t("Onderdelen van Microsoft", "Components from Microsoft"), wrap=True))
-            lay.addWidget(label(t(
-                "Zegt een programma dat er iets ontbreekt (een .dll, .NET of Visual C++)? Voeg het onderdeel toe en "
-                "probeer het programma opnieuw. BugOS haalt het bij Microsoft zelf; daarvoor heb je internet nodig.",
-                "Does a program say something is missing (a .dll, .NET or Visual C++)? Add the component and try "
-                "the program again. BugOS gets it from Microsoft itself; you need internet for this."), "klein"))
+            lay.addWidget(label(t("Voor programma's die een .dll, .NET of Visual C++ nodig hebben. Wordt bij "
+                                  "Microsoft gedownload.",
+                                  "For programs that need a .dll, .NET or Visual C++. Downloaded from "
+                                  "Microsoft."), "klein"))
             self.onderdelen = Groep()
             lay.addWidget(self.onderdelen)
 
@@ -235,12 +231,8 @@ def venster() -> int:
             lay.addWidget(sectie(t("Microsoft Office", "Microsoft Office")))
             self.office = SchakelRij(
                 t("Microsoft 365 in je startmenu", "Microsoft 365 in your start menu"),
-                t("Word, Excel, PowerPoint, Outlook, OneDrive en Teams als apps, elk in een eigen venster. Het is de "
-                  "echte Office van Microsoft, in je browser; gratis met een Microsoft-account. Meer apps van "
-                  "Microsoft staan in de Winkel. (Office zelf installeren met een .exe werkt op BugOS niet goed.)",
-                  "Word, Excel, PowerPoint, Outlook, OneDrive and Teams as apps, each in its own window. It is the "
-                  "real Office from Microsoft, in your browser; free with a Microsoft account. More Microsoft apps "
-                  "are in the Store. (Installing Office itself with an .exe does not work well on BugOS.)"),
+                t("Word, Excel, PowerPoint, Outlook, OneDrive en Teams op het web, elk in een eigen venster.",
+                  "Word, Excel, PowerPoint, Outlook, OneDrive and Teams on the web, each in its own window."),
                 w.office_staat(), "lijn:document")
             self.office.setProperty("kaart", "true")
             self.office.omgezet.connect(self.zet_office)
@@ -253,8 +245,8 @@ def venster() -> int:
             self.opnieuw.clicked.connect(self.opnieuw_beginnen)
             opnieuw.voeg(Rij("verversen", t("Opnieuw beginnen met Windows-programma's",
                                             "Start over with Windows programs"),
-                             t("Een lege Windows-map. De oude wordt bewaard, niet weggegooid.",
-                               "An empty Windows folder. The old one is kept, not thrown away."), self.opnieuw))
+                             t("Een lege Windows-map. De oude blijft bewaard.",
+                               "An empty Windows folder. The old one is kept."), self.opnieuw))
             lay.addWidget(opnieuw)
             lay.addStretch(1)
 

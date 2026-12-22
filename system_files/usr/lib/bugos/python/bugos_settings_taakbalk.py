@@ -33,60 +33,49 @@ VOORBEELD_STAND = {"stijl": "vast", "plek": "bottom", "grootte": "normaal", "ver
 # The page shows it as three pictures (STIJLEN), the rest as small cards.
 OPTIES = [
     ("stijl", ("Stijl", "Style"),
-     ("Vast over de hele breedte aan de rand, zwevend los van de rand, of een dock zo breed als je apps.",
-      "Fixed across the whole width at the edge, floating off the edge, or a dock as wide as your apps."),
+     ("Vast aan de rand, zwevend, of een dock.", "Fixed at the edge, floating, or a dock."),
      [("vast", "Vast", "Fixed"), ("zwevend", "Zwevend", "Floating"), ("dock", "Dock", "Dock")]),
     ("plek", ("Plek op het scherm", "Place on the screen"),
-     ("Onder, boven, of links als smalle balk van boven naar beneden.",
-      "Bottom, top, or on the left as a narrow bar from top to bottom."),
+     ("Onder, boven of links.", "Bottom, top or left."),
      [("bottom", "Onder", "Bottom"), ("top", "Boven", "Top"), ("left", "Links", "Left")]),
     ("uitlijning", ("Start en je apps", "Start and your apps"),
-     ("Links zoals Windows 10, in het midden zoals Windows 11.", "Left like Windows 10, centred like Windows 11."),
+     ("Links op de balk, of in het midden.", "On the left of the bar, or centred."),
      [("midden", "In het midden", "Centred"), ("links", "Links", "Left")]),
     ("tray", ("Klok en snelmenu", "Clock and quick menu"),
      ("In de hoek, of in het midden samen met Start en je apps.",
       "In the corner, or together with Start and your apps."),
      [("corner", "In de hoek", "In the corner"), ("with-apps", "Bij je apps", "With your apps")]),
     ("grootte", ("Grootte", "Size"),
-     ("Klein past meer op je scherm; groot is makkelijker te raken.", "Small leaves more room; large is easier to hit."),
+     ("De hoogte van de balk en zijn iconen.", "The height of the bar and its icons."),
      [("normaal", "Normaal", "Normal"), ("klein", "Klein", "Small"), ("groot", "Groot", "Large")]),
     # Plasma has no "only for full screen" (a full-screen window always covers the bar). Its middle choice is
     # "Dodge windows": the bar hides when a window would cover it. That is "Smart" here.
     ("verbergen", ("Automatisch verbergen", "Hide automatically"),
-     ("De balk schuift weg en komt terug als je de muis naar de rand beweegt. Slim: alleen als er een venster "
-      "onder de balk komt.",
-      "The bar slides away and comes back when you move the mouse to the edge. Smart: only when a window would go "
-      "under the bar."),
+     ("Slim: alleen als er een venster onder de balk komt.", "Smart: only when a window would go under the bar."),
      [("none", "Nooit", "Never"), ("dodgewindows", "Slim", "Smart"), ("autohide", "Altijd", "Always")]),
     ("namen", ("Namen bij apps", "Names next to apps"),
      ("Alleen het icoon, of het icoon met de naam van het venster erbij.",
       "Only the icon, or the icon with the name of the window."),
      [("icoon", "Alleen icoon", "Icon only"), ("met", "Met naam", "With name")]),
     ("zoeken", ("Zoeken", "Search"),
-     ("Geen (Start zoekt zodra je typt), een zoekvak of alleen een knop.",
-      "None (Start searches as soon as you type), a search box or just a button."),
+     ("Een zoekvak of een knop in de balk.", "A search box or a button in the bar."),
      [("uit", "Uit", "Off"), ("vak", "Zoekvak", "Search box"), ("knop", "Knop", "Button")]),
     ("achtergrond", ("Achtergrond van de balk", "Background of the bar"),
-     ("Glas laat je achtergrond doorschemeren; effen is rustiger en sneller op oude computers.",
-      "Glass lets your background shine through; solid is calmer and faster on old computers."),
+     ("Glas laat je achtergrond doorschemeren.", "Glass lets your background shine through."),
      [("translucent", "Glas", "Glass"), ("opaque", "Effen", "Solid")]),
     ("klok", ("Klok", "Clock"), ("Wat er rechtsonder staat.", "What the corner shows."),
      [("tijd-datum", "Tijd en datum", "Time and date"), ("tijd", "Alleen tijd", "Time only"),
       ("seconden", "Met seconden", "With seconds")]),
     ("groeperen", ("Vensters van één app", "Windows of one app"),
-     ("Drie vensters van Bestanden als één knop, of elk venster een eigen knop.",
-      "Three Files windows as one button, or a button for every window."),
+     ("Eén knop per app, of een knop voor elk venster.", "One button for each app, or one for every window."),
      [("samen", "Samen", "Together"), ("los", "Los", "Separate")]),
     ("schermen", ("Meerdere schermen", "Several screens"),
-     ("Met een tweede scherm: een balk op elk scherm, of alleen op je hoofdscherm.",
-      "With a second screen: a bar on every screen, or only on your main screen."),
+     ("Een balk op elk scherm, of alleen op je hoofdscherm.", "A bar on every screen, or only on your main screen."),
      [("elk", "Elk scherm", "Every screen"), ("hoofd", "Hoofdscherm", "Main screen")]),
     ("vastzetten", ("Apps vastzetten", "Pin apps"),
-     ("Rechtsklik op een app in de balk of in Start: Vastzetten of Losmaken. Slepen om de volgorde te veranderen.",
-      "Right-click an app in the bar or in Start: Pin or Unpin. Drag to change the order."), []),
+     ("Rechtsklik op een app in de balk of in Start.", "Right-click an app in the bar or in Start."), []),
     ("snelmenu", ("Snelmenu", "Quick menu"),
-     ("Open het snelmenu en kies het potlood om knoppen toe te voegen, te verwijderen of te verplaatsen.",
-      "Open the quick menu and select the pencil to add, remove or move buttons."),
+     ("Kies het potlood in het snelmenu.", "Choose the pencil in the quick menu."),
      []),   # chosen in the quick menu itself (edit mode, like Windows 11): an information card, like Pin apps
 ]
 # The start menu of the new desktop (bugos-shell): the same kind of cards, under the heading "Start". The keys are those
@@ -276,8 +265,8 @@ class OptieKaart(Kaart):
 class TaakbalkPagina(Schakelaars, Blad):
     sleutel, icoon = "taakbalk", "laptop"
     titel_nl, titel_en = "Taakbalk", "Taskbar"
-    uitleg_nl = "Hoe de balk onderaan je scherm eruitziet, wat erop staat, en wat Start laat zien."
-    uitleg_en = "How the bar at the bottom of your screen looks, what is on it, and what Start shows."
+    uitleg_nl = "De taakbalk en het startmenu."
+    uitleg_en = "The taskbar and the Start menu."
     zoekwoorden = ("taakbalk balk zwevend vast dock verbergen klok seconden zoeken startmenu snelmenu vastzetten "
                    "alle apps onlangs gebruikt lijst raster "
                    "taskbar bar floating fixed dock auto hide clock seconds search start menu quick menu pin panel "
@@ -414,7 +403,6 @@ class TaakbalkPagina(Schakelaars, Blad):
             if ok:
                 self.melding.toon(t("Klaar.", "Done."), "goed")
             else:
-                self.melding.toon(t("Dat lukte niet. Staat de taakbalk er wel?",
-                                    "That did not work. Is the taskbar there?"), "fout")
+                self.melding.toon(t("Dat lukte niet. Probeer het nog eens.", "That did not work. Try again."), "fout")
                 self.ververs()
         in_order(self, lambda: zet_taakbalk(sleutel, waarde), klaar)

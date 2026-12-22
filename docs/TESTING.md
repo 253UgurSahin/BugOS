@@ -664,8 +664,8 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 - [ ] Battery usage: charging, a suspend and a restart leave no jump in the numbers (`journalctl --user -t
       bugos-battery-usage` says "sample: suspend" or "baseline")
 
-**Removed accounts** (once in Settings > Login and password > Other people, once with `sudo userdel -r`)
-- [ ] Set up a finger for a second account, add it to Family with a limit, let it log in without a password, and remove
+**Removed accounts** (once in Settings > Sign-in options > Other people, once with `sudo userdel -r`)
+- [ ] Set up a finger for a second account, add it to Family with a limit, let it sign in automatically, and remove
       the account: a few seconds later `sudo ls /var/lib/fprint` does not list it any more (`journalctl -t
       bugos-account-cleanup`), it is not in `/var/lib/bugos/family/policy.json`, `/etc/sddm.conf.d/50-bugos-login.conf`
       is gone, and `systemctl is-active bugos-account-cleanup.path` still says active
@@ -690,8 +690,8 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
       (`cat /etc/security/bugos-family-time.conf`): with the right password the sign-in screen says "No screen time
       right now. You can sign in later.", with a wrong one that the password is not right. The parent can still sign
       in. Limits off: the child can sign in
-- [ ] Login and password > Other people > the child > **Make administrator**: the question ends with "The screen time
-      limits go.", and a second later the child is not on the Family page or in `policy.json` any more
+- [ ] Sign-in options > Other people > the child > **Make administrator**: the question ends with "The screen time
+      limits are removed.", and a second later the child is not on the Family page or in `policy.json` any more
 - [ ] The Family page shows the child's screen time today ("Today 9 min of 10 min"), the same as
       `/var/lib/bugos/family/usage/<child>.json`; a suspend in between does not count
 - [ ] **Family-safe DNS** on (Cloudflare for Families): `resolvectl status` shows the global DNS servers with

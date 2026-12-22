@@ -1053,11 +1053,7 @@ class WachtwoordDialoog(QDialog):
         lay.setContentsMargins(24, 22, 24, 20)
         lay.setSpacing(10)
         lay.addWidget(label(t("Kies een nieuw wachtwoord", "Choose a new password"), "kop2"))
-        uitleg = (t(f"Eerst je huidige wachtwoord, dan het nieuwe (minstens {self.MINIMUM} tekens).",
-                    f"First your current password, then the new one (at least {self.MINIMUM} characters).")
-                  if huidig else
-                  t(f"Minstens {self.MINIMUM} tekens. Daarna vraagt BugOS nog één keer je huidige wachtwoord.",
-                    f"At least {self.MINIMUM} characters. BugOS then asks for your current password once more."))
+        uitleg = t("Minstens {n} tekens.", "At least {n} characters.").format(n=self.MINIMUM)
         lay.addWidget(label(uitleg, "klein"))
         self.nu: QLineEdit | None = None
         if huidig:

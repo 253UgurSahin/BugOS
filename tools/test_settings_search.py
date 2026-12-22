@@ -18,10 +18,12 @@ Nothing on the computer changes. Usage:  QT_QPA_PLATFORM=offscreen python3 tools
 
 from __future__ import annotations
 
+import ast
 import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -83,6 +85,43 @@ if not DUTCH:
     unknown = sorted(r for r in so.BETA_ROWS if tuple(r.split("/", 1)) not in by_anchor)
     check(not unknown and so.BETA_PAGES <= set(data.get("pages") or {}),
           f"beta: every Beta page and row is a real page and setting ({unknown or sorted(so.BETA_PAGES)})")
+    # Every jump to one setting that is written down somewhere leads to a setting that is there (B296). An anchor is the
+    # English title of its row: a new title is a new anchor. (The links of DEPENDENCIES: test_settings_dependencies.py.)
+    JUMPS = [re.compile(p) for p in (
+        r"""instelling:([a-z][a-z0-9-]*)#([a-z0-9][a-z0-9-]*)""",
+        r"""\bbugos-settings ([a-z][a-z0-9-]*) --setting[ =]([a-z0-9][a-z0-9-]*)""",
+        r"""["']bugos-settings["'],\s*["']([a-z][a-z0-9-]*)["'],\s*["']--setting["'],\s*["']([a-z0-9][a-z0-9-]*)["']""",
+        r"""\b(?:ga_naar_instelling|find_entry)\(\s*["']([a-z][a-z0-9-]*)["'],\s*["']([a-z0-9][a-z0-9-]*)["']""")]
+    OPENS = re.compile(r"""(?:["']bugos-settings["'],\s*["']|Exec=bugos-settings |instelling:)"""
+                       r"""([a-z][a-z0-9-]*)(?=["'#\s])""")
+    TEXT_FILES = {"", ".py", ".sh", ".qml", ".js", ".cpp", ".h", ".md", ".html", ".desktop", ".service"}
+
+    def jumps(text: str) -> list[tuple[str, str]]:
+        return [m.groups() for p in JUMPS for m in p.finditer(text)]
+
+    old = "instelling:tijd#login-screen", '["bugos-settings", "tijd", "--setting", "login-screen"]', \
+        "bugos-settings tijd --setting=login-screen", 'win.ga_naar_instelling("tijd", "login-screen")'
+    check([jumps(text) for text in old] == [[("tijd", "login-screen")]] * 4,
+          "jumps: the four ways to write one are seen")
+    written: dict[tuple[str, str], str] = {}
+    opened: dict[str, str] = {}
+    for top in ("system_files", "shell", "docs", "tools", "website"):
+        for path in sorted((ROOT / top).rglob("*")):
+            if path.suffix not in TEXT_FILES or path == Path(__file__).resolve() or path.is_symlink() \
+                    or not path.is_file():
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            written.update((j, path.name) for j in jumps(text))
+            if top in ("system_files", "shell"):   # ('bugos-…': a list of programs)
+                opened.update((m.group(1), path.name) for m in OPENS.finditer(text)
+                              if not m.group(1).startswith("bugos-"))
+    lost = {j: name for j, name in written.items() if j not in by_anchor}
+    check(len(written) > 4 and not lost,
+          f"jumps: the {len(written)} jumps to one setting in the system, the shell, the documents and the tests lead "
+          f"to a setting that is there ({lost})")
     check("instant replay" in by_anchor.get(("captures", "record-what-happened"), {}).get("keywords", ""),
           "index: extra keywords of a single setting (setting_keywords)")
     titles = " | ".join(e["title"]["en"] for e in entries)
@@ -94,6 +133,11 @@ if not DUTCH:
           "index: not Start (the search itself) and not the module list of Advanced")
     check(not any(any(ch.isdigit() for ch in e["title"]["en"]) and ":" in e["title"]["en"] for e in entries),
           "index: no clock times or dates")
+    # What a row says about this computer right now is not a line about the setting.
+    states = {"On", "Off", "On battery", "Plugged in", "Running", "Connected", "Not connected", "Muted", "Present."}
+    now = {f"{e['page']}#{e['anchor']}": e["description"]["en"] for e in entries
+           if e.get("description", {}).get("en") in states}
+    check(not now, f"index: the line under a setting is not the state of the computer that built the index ({now})")
 
 # ------------------------------------------------------------------------------------- the window ---
 import bugos_config as bi  # noqa: E402
@@ -199,6 +243,34 @@ CASES = [
 ]
 for query, page, anchor in CASES:
     check(found(query, page, anchor), f"search: '{query}' finds {page} > {anchor}")
+if opened:
+    unknown = {p: name for p, name in opened.items() if p not in mod.PAGE_WORDS}
+    check(len(opened) > 15 and not unknown,
+          f"jumps: the {len(opened)} pages that BugOS opens by name are there ({unknown})")
+# B296 gave these rows the name they have on other systems. Who knows the old one still finds them, in both languages.
+OLD_NAMES = [
+    ("log in without a password", "inloggen zonder wachtwoord", "inloggen", "sign-in-automatically"),
+    ("lock by itself when you step away", "vanzelf op slot als je even weg bent", "inloggen", "lock-automatically"),
+    ("stepping away", "even weg", "inloggen", "lock-the-screen"),
+    ("login screen", "inlogscherm", "tijd", "sign-in-screen"),
+    ("big letters", "grote letters", "zien", "large-text"),
+    ("bring the whole screen closer", "het hele scherm dichterbij halen", "zien", "zoom"),
+    ("lost the pointer", "muisaanwijzer kwijt", "zien", "shake-the-mouse-to-find-the-pointer"),
+    ("scroll like on a mac", "scrollen zoals op een mac", "muis", "natural-scrolling"),
+    ("make everything bigger or smaller", "alles groter of kleiner", "scherm", "scale"),
+    ("where is this screen", "waar staat dit scherm", "scherm", "position"),
+    ("holding a key repeats it", "toets ingedrukt houden herhaalt hem", "toetsenbord", "repeat-keys"),
+    ("wait before repeating starts", "wachten voor het herhalen begint", "toetsenbord", "repeat-delay"),
+    ("screen off when you do nothing", "scherm uit als je niets doet", "energie", "turn-off-the-screen-after"),
+    ("sleep when you do nothing", "slaapstand als je niets doet", "energie", "sleep-after"),
+    ("see what a notification looks like", "zo ziet een melding eruit", "meldingen", "test-notification"),
+]
+for english, dutch, page, anchor in OLD_NAMES:
+    check(found(english, page, anchor) and found(dutch, page, anchor),
+          f"search: the old names '{english}' and '{dutch}' find {page} > {anchor}")
+check(found("log in", "inloggen") and found("login", "inloggen")
+      and found("log out", "inloggen", "sign-in-automatically"),
+      "search: 'log in', 'login' and 'log out' find Sign-in options and its rows")
 check(not found("zero night", "graphics-card", "zero-rpm", top=20), "search: every word must match")
 
 res = results("zero rpm")
@@ -438,6 +510,14 @@ bi._VB["gpu_overdrive"] = True
 gpu.ververs()
 settle()
 
+# A jump by an old name (a Start menu that was open during the update, someone's own shortcut) opens the page (B296).
+win.ga_naar("start")
+win.ga_naar_instelling("inloggen", "log-in-without-a-password")
+settle()
+signin = win.paginas["inloggen"]
+check(win.huidige() == "inloggen" and signin.isVisible() and not signin.melding.isVisible(),
+      "open: a setting that has another name now: its page, and nothing about a setting that is not there")
+
 # Command line: bugos-settings <page> --setting <anchor>, also when Settings is open already.
 check(mod.setting_argument(["graphics-card", "--setting", "zero-rpm"]) == "zero-rpm"
       and mod.setting_argument(["--setting=zero-rpm"]) == "zero-rpm" and mod.setting_argument(["wifi"]) == ""
@@ -497,6 +577,14 @@ for _ in range(50):
     time.sleep(0.1)
 check(log.exists() and "bugos-settings graphics-card --setting zero-rpm" in log.read_text(),
       "start: opening it runs 'bugos-settings graphics-card --setting zero-rpm'")
+
+# The pages in Start's own list have the titles of Settings, in both languages (B296).
+listed = next(ast.literal_eval(node.value) for node in ast.parse(start_data.read_text(encoding="utf-8")).body
+              if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "INSTELLINGEN")
+titles = {k.sleutel: (k.titel_nl, k.titel_en) for k in mod.PAGINAS}
+other = {key: (nl, en, titles.get(key)) for key, nl, en, *_ in listed if (nl, en) != titles.get(key)}
+check(len(listed) > 15 and not other,
+      f"start: the {len(listed)} pages of its own list have the names of Settings, in both languages ({other})")
 
 # B212: Start finds every page by its name, not only the pages of a list of its own. And only the pages that this computer
 # has: the ones Settings itself shows (shown()), here on a computer with everything and on one without the extra hardware.

@@ -69,7 +69,7 @@ int main(int argc, char *argv[])
     write(file, "[KDE]\nAnimationDurationFactor=nonsense\n");
     check(waitFor([&]() { return !k.enkeleKlik() && k.animatieFactor() == 1.0; }),
           QStringLiteral("a value that is no number: normal length"));
-    // Settings > Accessibility > Big letters (B206).
+    // Settings > Accessibility > Large text (B206).
     check(k.fontPoints() == 0.0, QStringLiteral("no letter size in kdeglobals: 0"));
     write(file, "[General]\nfont=Inter,12,-1,5,400,0,0,0,0,0,0,0,0,0,0,1\n");
     check(waitFor([&]() { return k.fontPoints() == 12.0; }), QStringLiteral("Big letters arrives while the shell runs"));

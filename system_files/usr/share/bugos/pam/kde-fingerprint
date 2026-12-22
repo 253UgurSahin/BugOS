@@ -2,7 +2,7 @@
 # The lock screen's fingerprint service (BugOS, installed by build_files/build.sh only when the image has none).
 # kscreenlocker (Plasma 6) runs this next to the 'kde' password service: a finger on the reader unlocks, while the
 # password field keeps working. pam_fprintd answers 'not available' at once when no finger is set up, so this does
-# nothing until you set one up in Settings > Login and password > Sign-in options.
+# nothing until you set one up in Settings > Sign-in options.
 auth       required     pam_shells.so
 auth       requisite    pam_nologin.so
 auth       requisite    pam_faillock.so preauth

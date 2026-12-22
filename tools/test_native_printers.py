@@ -625,7 +625,7 @@ klopt(opd[0][:2] == ("ippfind", "-T") and "%s\\0" * 9 in opd[0] and not any(c[0]
       f"ontdekken: ippfind met NUL tussen de velden (R5); zonder beheerder geen lpinfo ({opd[0][:8]})")
 opd, _, _ = vang_cups(bi.gevonden_printers, True, beheerder=False)
 klopt(("pkexec", "/usr/bin/lpinfo", "-l", "--include-schemes", "usb", "-v") in opd,
-      "R7: 'Printer met een kabel?': één keer pkexec lpinfo (alleen lezen)")
+      "R7: 'Printer met een kabel zoeken': één keer pkexec lpinfo (alleen lezen)")
 opd, _, gv = vang_cups(bi.gevonden_printers, antwoord=lambda c: (0, ippfind_uit(OUD, HP_IPP, HP_IPPS)) if c[0] == "ippfind"
                        else (0, f"device for X: {HP_URI_IPP}\n") if c[:2] == ("lpstat", "-v")
                        else (0, "X permanent ipp://localhost/printers/X ipp://y/\n") if c[:2] == ("lpstat", "-l") else (0, ""))
@@ -988,7 +988,7 @@ def test_page(name: str) -> tuple:
 _says = {"ready": test_page("HP_LaserJet"), "stopped": test_page("Canon_PIXMA")}
 bi.pauzeer_printer("HP_LaserJet")
 _says["paused"] = test_page("HP_LaserJet")
-klopt(_says == {"ready": ("De testpagina is onderweg.", ""),
+klopt(_says == {"ready": ("De testpagina wordt geprint.", ""),
                 "stopped": ("De printer is gestopt. De testpagina wacht.", "Verder printen"),
                 "paused": ("De printer is gepauzeerd. De testpagina wacht.", "Verder printen")},
       f"B528: a test page for a printer that stands still: it says so, with 'Resume printing' ({_says})")
@@ -1098,7 +1098,7 @@ klopt(_bewaard == [("HP_LaserJet", {"ColorModel": "Gray"}, None)] and d.uitkomst
 d2 = sm.PrinterInstellingen(pp, bi.printers()[1], False)
 wacht()
 klopt(d2.zijden_rij.isHidden() and d2.kleur.knoppen["kleur"].isChecked() and d2.naam_veld is None and d2.weg is None
-      and "alleen voor jou" in d2.uitleg.text(),
+      and "Alleen voor jou" in d2.uitleg.text(),
       "instellingen zonder beheerder: geen naam, geen verwijderen, 'alleen voor jou'; geen twee kanten zonder duplex-eenheid")
 bi.zet_printer_opties = lambda naam, w, b=None: "verboden"
 d2.kleur.knoppen["zw"].click()
@@ -1112,7 +1112,7 @@ bi.printer_opties = lambda naam: None
 d3 = sm.PrinterInstellingen(pp, hp, True)
 wacht()
 bi.printer_opties = _echt_opties
-klopt(d3.papier_rij.isHidden() and "printvenster" in d3.banner.tekst.text() and d3.weg.isEnabled(),
+klopt(d3.papier_rij.isHidden() and "kunnen niet worden gelezen" in d3.banner.tekst.text() and d3.weg.isEnabled(),
       "instellingen die BugOS niet kan lezen: dat zeggen, en de naam en verwijderen blijven")
 _echt_exec = sm.PrinterInstellingen.exec
 sm.PrinterInstellingen.exec = lambda self: (self.klaar("ok"), 1)[1]
@@ -1246,7 +1246,8 @@ klopt(dt.result() == QDialog.DialogCode.Accepted and dt.toegevoegd
 dt = sm.PrinterToevoegen(pp, False)
 wacht()
 klopt(dt.kabel is not None and "wachtwoord van een beheerder" in dt.uitleg.text(),
-      "toevoegen zonder beheerder: 'Printer met een kabel?' en vooraf: BugOS vraagt het wachtwoord van een beheerder")
+      "toevoegen zonder beheerder: 'Printer met een kabel zoeken', en vooraf: het vraagt het wachtwoord van een "
+      "beheerder")
 _teksten = ["x;reboot", "192.168.1.20"]
 _vragen: list = []
 
@@ -1390,7 +1391,8 @@ klopt(list(_sch) == ["firefox", "org.mozilla.thunderbird", "org.telegram.desktop
       and mp.apps_kop.text() == "Meldingen van apps",
       f"meldingen: drie apps met een schakelaar onder 'Meldingen van apps' ({list(_sch)})")
 _tel = _sch["org.telegram.desktop"].parent()
-klopt(_tel.uitleg.text() == "Uit · je vindt ze nog wel in de lijst", "meldingen: een app die uit staat: 'je vindt ze nog in de lijst'")
+klopt(_tel.uitleg.text() == "Uit · alleen in het meldingencentrum",
+      "meldingen: een app die uit staat: 'alleen in het meldingencentrum'")
 _sch["org.telegram.desktop"].click()
 wacht()
 klopt(("org.telegram.desktop", "Telegram", True) in bi.app_meldingen() and _tel.uitleg.isHidden(),

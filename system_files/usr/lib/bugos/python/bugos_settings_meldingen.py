@@ -43,20 +43,21 @@ WINKEL_ZOEK = {
 class MeldingenPagina(Blad):
     sleutel, icoon = "meldingen", "bel"
     titel_nl, titel_en = "Meldingen", "Notifications"
-    uitleg_nl = "De berichtjes rechtsonder in beeld, en wanneer ze stil moeten zijn."
-    uitleg_en = "The little messages in the corner, and when they should keep quiet."
+    uitleg_nl = "Meldingen van apps en het systeem."
+    uitleg_en = "Notifications from apps and the system."
     zoekwoorden = ("meldingen notificaties berichtjes pop-up popup niet storen stil geluid games films prioriteit "
                    "gesprekken bellen herinneringen discord notifications notification popups do not disturb dnd quiet "
                    "silent sounds games movies priority calls reminders")
+    setting_keywords = {"test-notification": "see what a notification looks like example zo ziet een melding eruit "
+                                             "voorbeeld"}
 
     def bouw(self) -> None:
         g = self.kaart()
         self.storen = schuifje(False, self.set_dnd)
         self.dnd = Follow(self, bi.niet_storen, self.show_dnd, wake=Outside(["plasmanotifyrc"]))   # the quick menu, game mode
         self.storen_rij = Rij("maan", t("Niet storen", "Do not disturb"),
-                              t("Geen berichtjes in beeld tot je dit weer uitzet. Je vindt ze later terug in de lijst.",
-                                "No messages on screen until you turn this off again. You find them in the list "
-                                "later."), self.storen)
+                              t("Meldingen gaan meteen naar het meldingencentrum.",
+                                "Notifications go straight to the notification center."), self.storen)
         g.voeg(self.storen_rij)
         # Game mode turns Do not disturb on (bugos_settings_dependencies).
         self.deps = deps.Notes(self)
@@ -65,23 +66,23 @@ class MeldingenPagina(Blad):
         # disturb (also game mode's) already keeps everything quiet: then this row does nothing.
         self.games = schuifje(True, lambda aan: self.zet(bi.zet_stil_bij_games, aan))
         self.games_rij = Rij("spel", t("Stil tijdens games en films", "Quiet during games and movies"),
-                             t("Als iets het hele scherm vult", "When something fills the whole screen"), self.games)
+                             t("Als een app het hele scherm vult", "When an app fills the whole screen"), self.games)
         g.voeg(self.games_rij)
         self.deps.attach("notifications-fullscreen-dnd", self.games_rij)
         self.geluidje = schuifje(True, lambda aan: self.zet(bi.zet_meldingsgeluid, aan))
         g.voeg(Rij("geluid", t("Geluidje bij een melding", "Sound with a notification"), "", self.geluidje))
         g2 = self.kaart()
-        proef = Knop(t("Proefmelding", "Test notification"), "gewoon", "lijn:bel")
+        proef = Knop(t("Tonen", "Show"), "gewoon", "lijn:bel")
         proef.clicked.connect(lambda _c=False: self.proef())
-        self.proef_rij = Rij("bel", t("Zo ziet een melding eruit", "See what a notification looks like"), "", proef)
+        self.proef_rij = Rij("bel", t("Proefmelding", "Test notification"), "", proef)
         g2.voeg(self.proef_rij)
         self.deps.attach("notifications-test-dnd", self.proef_rij)
         self.build_priority()
         # Per app aan of uit (zoals Windows op dezelfde pagina); alleen apps die al eens een melding gaven.
         self.apps_kop = sectie(t("Meldingen van apps", "Notifications from apps"), wrap=True)
         self.lay.addWidget(self.apps_kop)
-        self.apps_uitleg = label(t("Zet een app uit als je zijn berichtjes niet meer wilt zien.",
-                                   "Turn an app off if you no longer want to see its messages."), "klein")
+        self.apps_uitleg = label(t("Kies welke apps meldingen tonen.",
+                                   "Choose which apps show notifications."), "klein")
         self.lay.addWidget(self.apps_uitleg)
         self.apps = self.kaart()
         self.app_schuifjes: dict[str, object] = {}
@@ -154,7 +155,7 @@ class MeldingenPagina(Blad):
         items = [(app, name) for app, name, _on in self.known_apps if app not in chosen]
         if not items:
             return
-        d = KiesDialoog(self, t("Welke app?", "Which app?"), items, None)
+        d = KiesDialoog(self, t("Kies een app", "Choose an app"), items, None)
         if not run_dialog(d) or d.gekozen is None:
             return
         self.change_priority_app(d.gekozen, True)
@@ -175,9 +176,8 @@ class MeldingenPagina(Blad):
         draad (niet de gedeelde rij van op_achtergrond, die is voor korte klusjes)."""
         sein = Sein(self)
         sein.klaar.connect(self.na_proef)
-        titel = t("Hallo van BugOS", "Hello from BugOS")
-        tekst = t("Zo ziet een melding eruit. Klik erop, of veeg hem weg.",
-                  "This is what a notification looks like. Click it, or swipe it away.")
+        titel = t("Proefmelding", "Test notification")
+        tekst = t("Meldingen werken.", "Notifications are working.")
         label_tandwiel = t("Meldingen instellen", "Notification settings")
 
         def werk() -> None:
@@ -229,7 +229,7 @@ class MeldingenPagina(Blad):
 
     @staticmethod
     def app_uitleg(aan: bool) -> str:
-        return "" if aan else t("Uit · je vindt ze nog wel in de lijst", "Off · you still find them in the list")
+        return "" if aan else t("Uit · alleen in het meldingencentrum", "Off · only in the notification center")
 
     def set_dnd(self, on: bool) -> None:
         self.dnd.change(lambda: bi.zet_niet_storen(on), self.saved)
@@ -252,14 +252,14 @@ class MeldingenPagina(Blad):
 class ProgrammasPagina(Blad):
     sleutel, icoon = "programmas", "apps"
     titel_nl, titel_en = "Standaard-apps", "Default apps"
-    uitleg_nl = "Welk programma opent wat: internet, e-mail, foto's, muziek, video's en documenten."
-    uitleg_en = "Which program opens what: internet, email, photos, music, videos and documents."
+    uitleg_nl = "De apps die links en bestanden openen."
+    uitleg_en = "The apps that open links and files."
     zoekwoorden = ("standaardapps standaardprogramma standaard programma app browser internet e-mail mail foto's muziek video pdf openen met "
                    "bestandstype default programs apps applications browser web email mail photos music video pdf "
                    "open with file type")
 
     def bouw(self) -> None:
-        self.lijst = self.kaart(t("Klik op … om een ander programma te kiezen", "Click … to choose another program"))
+        self.lijst = self.kaart(t("Links en bestanden", "Links and files"))
         self.rijen: dict[str, Rij] = {}
         for sleutel, ic, (nl, en), _soorten in bi.SOORTEN:
             rij = Rij(ic, t(nl, en), "…", meer_knop(lambda s=sleutel: self.keuzes(s)))
@@ -337,19 +337,19 @@ class ProgrammasPagina(Blad):
 # ================================================================ printers ===
 
 STAAT_TEKST = {"klaar": ("Klaar om te printen", "Ready to print"), "bezig": ("Aan het printen", "Printing"),
-               "gestopt": ("Gestopt · staat hij aan en zit de kabel erin? Kies dan Verder printen in het menu.",
-                           "Stopped · is it on and plugged in? Then choose Resume printing in the menu."),
+               "gestopt": ("Gestopt · controleer de printer en kies Verder printen in het menu.",
+                           "Stopped · check the printer, then choose Resume printing in the menu."),
                "gepauzeerd": ("Gepauzeerd", "Paused"),
-               "wacht": ("Wacht op de printer · staat hij aan en zit hij op hetzelfde netwerk?",
-                         "Waiting for the printer · is it on and on the same network?")}
+               "wacht": ("Wacht op de printer · controleer of hij aan staat en op hetzelfde netwerk zit.",
+                         "Waiting for the printer · make sure it is on and on the same network.")}
 
 # Wat er misging, in gewone woorden (nooit de foutmelding van CUPS zelf). "Hetzelfde netwerk", niet "dezelfde wifi":
 # een pc aan een kabel heeft geen wifi (B-21).
 FOUT_TEKST = {
     "geweigerd": ("Niets gedaan: er was geen toestemming.", "Nothing done: permission was not given."),
     "verboden": ("Dat mag alleen een beheerder van deze computer.", "Only an administrator of this computer can do that."),
-    "onbereikbaar": ("BugOS kan de printer niet bereiken. Staat hij aan en zit hij op hetzelfde netwerk als deze computer?",
-                     "BugOS cannot reach the printer. Is it on, and on the same network as this computer?"),
+    "onbereikbaar": ("De printer is niet bereikbaar. Controleer of hij aan staat en op hetzelfde netwerk zit.",
+                     "The printer can't be reached. Make sure it is on and on the same network."),
     "bestaat_niet": ("Die printer bestaat niet meer. De lijst wordt bijgewerkt.",
                      "That printer no longer exists. The list is updated."),
     "anders": ("Dat lukte niet. Probeer het nog eens.", "That did not work. Try again."),
@@ -401,14 +401,9 @@ class PrinterInstellingen(QDialog):
         lay = dialoog_opzet(self, t("Printerinstellingen", "Printer settings"))
         lay.addWidget(label(p.omschrijving, "kop2"))
         # De uitleg en de melding staan op dezelfde plek: nooit allebei, dan blijft het venster laag (review R4).
-        self.uitleg = label(t("Deze keuzes gelden elke keer dat iemand op deze computer print. In het printvenster kun je "
-                              "ze per keer nog veranderen.",
-                              "These choices are used every time anyone on this computer prints. You can still change "
-                              "them in the print window.") if beheerder else
-                            t("Deze keuzes gelden alleen voor jou, in de meeste programma's. In het printvenster kun je "
-                              "ze per keer nog veranderen.",
-                              "These choices are only for you, in most programs. You can still change them in the "
-                              "print window."), "klein")
+        self.uitleg = label(t("Voor iedereen die op deze computer print.",
+                              "For everyone who prints on this computer.") if beheerder else
+                            t("Alleen voor jou, in de meeste apps.", "Only for you, in most apps."), "klein")
         lay.addWidget(self.uitleg)
         self.banner = Banner("", "bezig")
         lay.addWidget(self.banner)
@@ -473,9 +468,8 @@ class PrinterInstellingen(QDialog):
         self.laden = False
         self.opties = opties
         if opties is None:
-            self.toon_banner(t("BugOS kan de instellingen van deze printer niet lezen. Kies ze dan in het printvenster "
-                               "van je programma.", "BugOS cannot read this printer's settings. Choose them in your "
-                               "program's print window instead."), "let_op")
+            self.toon_banner(t("De instellingen van deze printer kunnen niet worden gelezen.",
+                               "This printer's settings can't be read."), "let_op")
         else:
             self.toon_banner("")
             self.gekozen = {"papier": opties.papier, "zijden": opties.zijden, "kleur": opties.kleur}
@@ -552,12 +546,8 @@ class PrinterInstellingen(QDialog):
         super().reject()
 
 
-GEEN_SOFTWARE = ("BugOS heeft geen software voor deze printer. Printers van na ongeveer 2015 werken meestal zonder; "
-                 "deze heeft software van de maker nodig, en die kan BugOS nog niet installeren. Kijk op de website "
-                 "van de maker of de printer met Linux werkt, of vraag hulp op het BugOS-forum.",
-                 "BugOS has no software for this printer. Printers made after about 2015 usually work without it; this "
-                 "one needs software from its maker, and BugOS cannot install that yet. Look on the maker's website "
-                 "whether the printer works with Linux, or ask for help on the BugOS forum.")
+GEEN_SOFTWARE = ("BugOS heeft geen software voor deze printer. Hij heeft software van de maker nodig.",
+                 "BugOS has no software for this printer. It needs software from its maker.")
 
 
 def plek_tekst(g: bi.Gevonden) -> str:
@@ -591,8 +581,8 @@ class PrinterToevoegen(QDialog):
         self.adres = ""
         lay = dialoog_opzet(self, t("Printer toevoegen", "Add a printer"))
         lay.addWidget(label(t("Printer toevoegen", "Add a printer"), "kop2"))
-        uitleg = t("Zet de printer aan. Printers op je wifi, of met een kabel aan deze computer, verschijnen hier.",
-                   "Turn the printer on. Printers on your Wi-Fi, or plugged into this computer with a cable, show up here.")
+        uitleg = t("Zet de printer aan. Hij verschijnt hier vanzelf.",
+                   "Turn the printer on. It appears here automatically.")
         if not beheerder:
             uitleg += " " + t("Om een printer toe te voegen vraagt BugOS het wachtwoord van een beheerder.",
                               "To add a printer, BugOS asks for an administrator's password.")
@@ -618,8 +608,8 @@ class PrinterToevoegen(QDialog):
         anders.addWidget(self.ander)
         self.kabel: Knop | None = None
         if not beheerder:   # oude printers met een kabel ziet alleen een beheerder (lpinfo, review R7)
-            self.kabel = Knop(t("Printer met een kabel?", "Printer with a cable?"), "stil", "lijn:printer")
-            self.kabel.setToolTip(t("Zoek met het wachtwoord van een beheerder", "Look with an administrator's password"))
+            self.kabel = Knop(t("Printer met een kabel zoeken", "Search for a wired printer"), "stil", "lijn:printer")
+            self.kabel.setToolTip(t("Vraagt het wachtwoord van een beheerder", "Asks for an administrator's password"))
             self.kabel.setAutoDefault(False)
             self.kabel.clicked.connect(lambda _c=False: self.zoek(met_kabel=True))
             anders.addWidget(self.kabel)
@@ -687,7 +677,7 @@ class PrinterToevoegen(QDialog):
 
     # ---------------------------------------------------------------- zoeken ---
     def zoek(self, met_kabel: bool | None = None) -> None:
-        self.toon_status(t("Printers zoeken... dit duurt een paar tellen.", "Looking for printers... this takes a few seconds."))
+        self.toon_status(t("Printers zoeken…", "Looking for printers…"))
         self.vlak.hide()
         self.opnieuw.setEnabled(False)
         if self.kabel is not None:
@@ -705,10 +695,9 @@ class PrinterToevoegen(QDialog):
             self.lijst.voeg(Rij("printer", g.naam, plek_tekst(g), rechts))
         if not gevonden:
             self.lijst.voeg(Rij("printer", t("Geen printer gevonden", "No printer found"),
-                                t("Staat de printer aan en zit hij op hetzelfde netwerk? Of zit de kabel erin? Zoek dan "
-                                  "opnieuw, of kies 'Mijn printer staat er niet bij'.",
-                                  "Is the printer on and on the same network? Or is the cable plugged in? Then search "
-                                  "again, or choose 'My printer is not in the list'.")))
+                                t("Controleer of de printer aan staat, en op hetzelfde netwerk of met een kabel is "
+                                  "aangesloten.",
+                                  "Check that the printer is on, and on the same network or connected by cable.")))
         self.opnieuw.setEnabled(True)
         if self.kabel is not None:
             self.kabel.setEnabled(True)
@@ -722,8 +711,7 @@ class PrinterToevoegen(QDialog):
             return
         # Geen IPP Everywhere (Unable to create PPD): dezelfde ipp://-link werkt met software van de maker.
         self.doe(lambda: bi.printer_toevoegen(g), g.naam,
-                 t("{naam} toevoegen... dit kan een halve minuut duren.",
-                   "Adding {naam}... this can take half a minute.").format(naam=g.naam),
+                 t("{naam} toevoegen…", "Adding {naam}…").format(naam=g.naam),
                  lambda _soort: self.kies_model(g.reserve_uri or g.uri, g.dienst or g.naam, g.naam, g.model_hint))
 
     def doe(self, werk, naam: str, bezig_tekst: str, zonder=None) -> None:
@@ -744,9 +732,8 @@ class PrinterToevoegen(QDialog):
         op_achtergrond(self, werk, af)
 
     def vraag_adres(self) -> None:
-        uitleg = t("Het adres staat op het schermpje van de printer, of op een pagina met zijn instellingen die hij kan "
-                   "printen (bijvoorbeeld 192.168.1.20).", "You find the address on the printer's screen, or on a page "
-                   "with its settings that it can print (for example 192.168.1.20).")
+        uitleg = t("Het adres van de printer, bijvoorbeeld 192.168.1.20.",
+                   "The printer's address, for example 192.168.1.20.")
         vraag = uitleg
         while True:
             tekst = vraag_tekst(self, t("Adres van de printer", "Printer address"), vraag, self.adres,
@@ -756,21 +743,19 @@ class PrinterToevoegen(QDialog):
             self.adres = tekst.strip()
             if bi.adres_kandidaten(self.adres):
                 break
-            vraag = t("Dat lijkt geen printeradres. Het ziet eruit als 192.168.1.20 of printer.local.",
-                      "That does not look like a printer address. It looks like 192.168.1.20 or printer.local.")
+            vraag = t("Dat is geen printeradres. Voorbeeld: 192.168.1.20 of printer.local.",
+                      "That isn't a printer address. Example: 192.168.1.20 or printer.local.")
         adres = self.adres
         basis, ipp_uri, socket_uri = bi.adres_vervolg(adres)
 
         def zonder(soort: str) -> None:
             if soort == "geen_antwoord":   # geen IPP: klassieke netwerkprinters luisteren op poort 9100
                 self.kies_model(socket_uri, basis, adres, "",
-                                t("De printer antwoordt niet op de gewone manier. Kies het merk en model.",
-                                  "The printer does not answer in the usual way. Choose its brand and model."))
+                                t("Kies het merk en model van de printer.", "Choose the printer's brand and model."))
             else:
                 self.kies_model(ipp_uri, basis, adres, "")
         self.doe(lambda: bi.printer_toevoegen_adres(adres), adres,
-                 t("Contact zoeken met de printer... dit kan een halve minuut duren.",
-                   "Contacting the printer... this can take half a minute."), zonder)
+                 t("Verbinden met de printer…", "Connecting to the printer…"), zonder)
 
     # ------------------------------------------------- software van de maker ---
     def kies_model(self, uri: str, basis: str, naam: str, hint: str, eerst: str = "", alles: bool = False) -> None:
@@ -778,10 +763,9 @@ class PrinterToevoegen(QDialog):
         pas als je dat vraagt, of als niets past, de hele lijst (soms een minuut, review R2)."""
         woorden = [] if alles else bi.model_woorden(hint)
         alles = alles or not woorden
-        self.toon_status(eerst or (t("Alle printers opzoeken... dat duurt soms een minuut.",
-                                     "Looking up all printers... this sometimes takes a minute.") if alles else
-                                   t("Software voor deze printer opzoeken... dat duurt een paar tellen.",
-                                     "Looking up software for this printer... this takes a few seconds.")))
+        self.toon_status(eerst or (t("Printers opzoeken…", "Looking up printers…") if alles else
+                                   t("Software voor deze printer zoeken…",
+                                     "Looking for software for this printer…")))
         self.zet_bezig(True)
 
         def gevonden(lijst) -> None:
@@ -798,7 +782,7 @@ class PrinterToevoegen(QDialog):
                 return
             items = list(lijst) if alles else \
                 list(lijst) + [("__alle__", t("Een ander merk of model...", "Another brand or model..."))]
-            d = KiesDialoog(self, t("Welk merk en model?", "Which brand and model?"), items, lijst[0][0],
+            d = KiesDialoog(self, t("Kies merk en model", "Choose the brand and model"), items, lijst[0][0],
                             t("Typ merk en model, bijvoorbeeld LaserJet 1020", "Type brand and model, for example LaserJet 1020"))
             if alles and hint and d.zoekveld is not None:
                 d.zoekveld.setText(" ".join(bi.model_woorden(hint)[:2]))
@@ -810,8 +794,7 @@ class PrinterToevoegen(QDialog):
                 return
             model = d.gekozen
             self.doe(lambda: bi.printer_toevoegen_model(uri, basis, naam, model), naam,
-                     t("{naam} toevoegen... dit kan een halve minuut duren.",
-                       "Adding {naam}... this can take half a minute.").format(naam=naam))
+                     t("{naam} toevoegen…", "Adding {naam}…").format(naam=naam))
         op_achtergrond(self, lambda: bi.modellen(" ".join(woorden)), gevonden)
 
     def accept(self) -> None:  # noqa: D102
@@ -822,8 +805,8 @@ class PrinterToevoegen(QDialog):
 class PrintersPagina(Blad):
     sleutel, icoon = "printers", "printer"
     titel_nl, titel_en = "Printers en scannen", "Printers and scanning"
-    uitleg_nl = "Je printers, wat er nog geprint moet worden, je scanners en scannen."
-    uitleg_en = "Your printers, the print queue, your scanners and scanning."
+    uitleg_nl = "Printers, de wachtrij en scanners."
+    uitleg_en = "Printers, the print queue and scanners."
     zoekwoorden = ("printer printen afdrukken scanner scanners scannen wachtrij testpagina inkt papier printers "
                    "printing print scanner scanners scanning scan skanpage queue test page ink paper")
     MAX_TAKEN = 5
@@ -931,8 +914,7 @@ class PrintersPagina(Blad):
             w.setVisible(not why)
         if not printers and not why:
             self.lijst.voeg(Rij("printer", t("Nog geen printer", "No printer yet"),
-                                t("Zet de printer aan en kies 'Printer toevoegen'. De meeste worden vanzelf gevonden.",
-                                  "Turn on the printer and choose 'Add a printer'. Most are found by themselves.")))
+                                t("Kies 'Printer toevoegen'.", "Choose 'Add a printer'.")))
         namen = {p.naam: p.omschrijving for p in printers}
         self.wachtrij_rijen(wacht, taken, namen)
         self.scanprogramma = scan
@@ -1037,7 +1019,7 @@ class PrintersPagina(Blad):
             self.melding.toon(t(*STAAT_TEKST["wacht"]), "let_op")
             self.ververs()
         else:
-            self.melding.toon(t("De testpagina is onderweg.", "The test page is on its way.") if ok else
+            self.melding.toon(t("De testpagina wordt geprint.", "Printing the test page.") if ok else
                               t("Dat lukte niet.", "That did not work."), "goed" if ok else "fout")
 
     def verwijder(self, p: bi.Printer) -> None:

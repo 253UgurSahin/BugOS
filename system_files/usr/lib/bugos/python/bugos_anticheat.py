@@ -444,13 +444,18 @@ def title(item: Item) -> str:
         "lockdown": t("Kernel afgeschermd (lockdown)", "Kernel lockdown"),
         "kernel": t("Kernel ondertekend door Fedora", "Kernel signed by Fedora"),
         "drivers": t("Alleen ondertekende stuurprogramma's", "Only signed drivers"),
-        "keys": t("Geen zelfgemaakte sleutels", "No home-made keys"),
+        "keys": t("Geen eigen sleutels", "No custom keys"),
     }.get(item.key, item.key)
 
 
 def status_word(item: Item) -> str:
     return {OK: t("In orde", "OK"), BAD: t("Niet in orde", "Not OK"), WARN: t("Let op", "Check"),
             UNKNOWN: t("Onbekend", "Unknown")}[item.state]
+
+
+def _whole(text: str) -> str:
+    """'AMD-Vi' and 'VT-d' with a hyphen (U+2011) that a line does not end after."""
+    return text.replace("AMD-Vi", "AMD\u2011Vi").replace("VT-d", "VT\u2011d")
 
 
 def explanation(item: Item) -> str:
@@ -495,9 +500,10 @@ def explanation(item: Item) -> str:
         }.get(w, "")
     if k == "iommu":
         if item.state == OK:
-            return t("Staat aan: {n}.", "Is on: {n}.").format(n=", ".join(item.names))
-        return t("Geen IOMMU gevonden. Zet hem aan in je BIOS/UEFI: bij AMD IOMMU (AMD-Vi) en SVM, bij Intel VT-d.",
-                 "No IOMMU found. Turn it on in your BIOS/UEFI: on AMD IOMMU (AMD-Vi) and SVM, on Intel VT-d.")
+            return _whole(t("Staat aan: {n}.", "Is on: {n}.").format(n=", ".join(item.names)))
+        return _whole(t("Geen IOMMU gevonden. Zet hem aan in je BIOS/UEFI: bij AMD IOMMU (AMD-Vi) en SVM, bij Intel "
+                        "VT-d.",
+                        "No IOMMU found. Turn it on in your BIOS/UEFI: on AMD IOMMU (AMD-Vi) and SVM, on Intel VT-d."))
     if k == "lockdown":
         if item.state == OK:
             return t("Staat aan ({n}): ook een beheerder kan de draaiende kernel niet aanpassen.",

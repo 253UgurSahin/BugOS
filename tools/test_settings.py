@@ -1349,6 +1349,72 @@ except ZeroDivisionError:
     _fout01 = True
 klopt(_fout01, "P01: gaat in tegelijk() één ding mis, dan het geheel (zoals eerst, na elkaar)")
 
+# B296: Settings uses the words of an OS: no advice, no tutorial, no chat. Every text of t(), every page title and the
+# line under it, in all pages of Settings; and the first lines of the four programs that Settings opens like pages.
+import ast  # noqa: E402
+import re  # noqa: E402
+
+_BIN, _LIB = ROOT / "system_files/usr/bin", ROOT / "system_files/usr/lib/bugos/python"
+_PAGES = [_BIN / "bugos-settings", *sorted(_LIB.glob("bugos_settings*.py"))]
+_PROGRAMS = [_BIN / f"bugos-{name}" for name in ("android", "backup", "cloud-backup", "windows")]
+_SIGN_IN = re.compile(r"\blog(?:s|ged|ging)?(?: you)?[ -](?:in|out)\b|\blog(?:in|out)\b", re.I)
+_CHAT = re.compile(r"\bgood to know|\bplain words|\bhandy\b|\bnote:|\btip:|\bplease\b|\bnormally\b|\bthe fewer\b|"
+                   r"^click\b|(?<!double-)\bclick to\b|!", re.I)
+_CHAT_NL = re.compile(r"\bgoed om te weten|\bgewone woorden|\bhandig|\blet op:|\btip:|\bhoe minder\b|^klik\b|!", re.I)
+# (A label of a choice may say 'my': "Match my accent colour". BugOS itself is never 'I' or 'we'.)
+_WE = re.compile(r"\b(?:we|we're|we'll|our|I'm|I cannot|I can't)\b", re.I)
+
+
+def _said(node) -> str:
+    """The text of a string in the source; {} for a value in an f-string."""
+    if isinstance(node, ast.JoinedStr):
+        return "".join(_said(v) if isinstance(v, ast.Constant) else "{}" for v in node.values)
+    if isinstance(node, ast.BinOp):
+        return _said(node.left) + _said(node.right)
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
+
+
+def _is_t(node) -> bool:
+    return isinstance(node, ast.Call) and getattr(node.func, "id", "") == "t" and len(node.args) >= 2
+
+
+def wrong_words(file: Path, only_intro: bool = False) -> list[str]:
+    out: list[str] = []
+    for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
+        said, why = "", ""
+        if isinstance(node, ast.Assign):   # titel_en, uitleg_en: the title of a page and the line under it
+            names = {getattr(x, "id", "") for x in node.targets}
+            said = _said(node.value) if names & {"titel_en", "uitleg_en"} else ""
+            if "uitleg_en" in names and (said.endswith("?") or re.search(r"[.?!] ", said)):
+                why = "a page has one line under its title"
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("Rij", "SchakelRij"):
+            line = next((a for a in node.args[1:3] if _is_t(a) and "?" in _said(a.args[1])), None)
+            if line is not None and not only_intro and _said(line.args[1]) != "Ready for anti-cheat?":
+                said, why = _said(line.args[1]), "a row asks nothing"
+        elif only_intro and isinstance(node, ast.Call) and getattr(node.func, "id", "") == "label" and node.args \
+                and _is_t(node.args[0]):
+            said = _said(node.args[0].args[1])
+            if len(node.args) > 1 and _said(node.args[1]) in ("sub", "klein") and len(said) > 110:
+                why = "longer than one line and a half"
+        elif _is_t(node) and not only_intro:
+            said = _said(node.args[1])
+            if any(isinstance(a, ast.JoinedStr) and re.search(r"[A-Za-z]{2}", _said(a)) for a in node.args[:2]):
+                why = "f-string in t(): it is not in the list of translations"
+            elif _CHAT_NL.search(_said(node.args[0])):
+                why = "chat (Dutch)"
+        if said and not why:
+            why = ("sign in, sign out" if _SIGN_IN.search(said) else "chat" if _CHAT.search(said)
+                   else "BugOS is not a person" if _WE.search(said) else "")
+        if why:
+            out.append(f"{file.name}:{node.lineno}: {why}: {said[:90]!r}")
+    return out
+
+
+_wrong = [w for p in _PAGES for w in wrong_words(p)] + [w for p in _PROGRAMS for w in wrong_words(p, only_intro=True)]
+klopt(len(_PAGES) > 25 and not _wrong,
+      f"B296: the words of an OS on all pages of Settings: 'sign in', one short line, no advice and no f-string in t() "
+      f"({len(_wrong)} are not)" + "".join(f"\n        {w}" for w in _wrong[:40]))
+
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)
