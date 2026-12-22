@@ -26,6 +26,7 @@ MODIFIER_MASK = (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.Shift
 NOT_TYPING = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier
 SEARCH_LIMIT = 60   # results shown at once while searching
 KEY_NAMES = {"Meta": "Win", "Print": "PrtSc", "Return": "Enter"}
+ACCENTS = "`´^~¯˘˙¨˚˝ˇ¸˛"   # what is on the accent ("dead") keys, in Qt's order; Qt has no text for them
 
 
 def fine_alone(key: Qt.Key) -> bool:
@@ -51,9 +52,14 @@ def as_kwin_reports(key: Qt.Key, mods: Qt.KeyboardModifier) -> int:
 
 def key_text(key: int, plus: str = "+") -> str:
     """A Qt key combination as people read it, with the names that are on the keys: 268435525 -> 'Win+E'."""
+    plain, accent = key & 0x01FFFFFF, ""
+    if Qt.Key.Key_Dead_Grave <= plain <= Qt.Key.Key_Dead_Longsolidusoverlay:
+        nr = plain - Qt.Key.Key_Dead_Grave
+        accent = ACCENTS[nr] if nr < len(ACCENTS) else Qt.Key(plain).name.removeprefix("Key_Dead_").replace("_", " ")
+        key += Qt.Key.Key_A - plain   # for the text of the keys before it
     tekst = QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText) if key else ""
     *mods, last = tekst[:-1].split("+")   # the last character is always one of the key itself: 'Meta++'
-    return plus.join(KEY_NAMES.get(p, p) for p in [*mods, last + tekst[-1:]])
+    return plus.join(KEY_NAMES.get(p, p) for p in [*mods, accent or last + tekst[-1:]])
 
 
 def keys_text(keys: list[int]) -> str:

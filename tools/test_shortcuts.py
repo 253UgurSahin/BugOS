@@ -334,15 +334,20 @@ for what, key, mods, wanted, shown in (
         ("Win+Shift+1", Qt.Key.Key_Exclam, Mod.MetaModifier | Mod.ShiftModifier, META | 0x21, "Win+!"),
         ("Ctrl+Shift+/", Qt.Key.Key_Question, Mod.ControlModifier | Mod.ShiftModifier, CTRL | 0x3F, "Ctrl+?"),
         # Shift + 6 waits for a letter on a US international keyboard, the usual one in the Netherlands.
-        ("Win+Shift+^", Qt.Key.Key_Dead_Circumflex, Mod.MetaModifier | Mod.ShiftModifier, META | 0x01001252, None),
+        ("Win+Shift+^", Qt.Key.Key_Dead_Circumflex, Mod.MetaModifier | Mod.ShiftModifier, META | 0x01001252, "Win+^"),
         ("Win+Shift+E", Qt.Key.Key_E, Mod.MetaModifier | Mod.ShiftModifier, META | SHIFT | K["E"], "Win+Shift+E"),
         ("Win+Shift+Up", Qt.Key.Key_Up, Mod.MetaModifier | Mod.ShiftModifier, META | SHIFT | K["Up"], "Win+Shift+Up"),
         ("Ctrl+Shift+Space", Qt.Key.Key_Space, Mod.ControlModifier | Mod.ShiftModifier, CTRL | SHIFT | 0x20, "Ctrl+Shift+Space"),
         ("Alt+PrtSc", Qt.Key.Key_SysReq, Mod.AltModifier, ALT | 0x01000009, "Alt+PrtSc"),
         ("Win+1 on the keypad", Qt.Key.Key_1, Mod.MetaModifier | Mod.KeypadModifier, META | KEYPAD | 0x31, "Win+Num+1")):
     QTest.keyClick(dialog, key, mods)
-    ok(dialog.key == wanted and shown in (dialog.toetsen.text(), None),
+    ok(dialog.key == wanted and shown == dialog.toetsen.text(),
        f"recording: {what} as KWin reports it ({dialog.key:#x}, wanted {wanted:#x}; {dialog.toetsen.text()!r})")
+# Qt has no text for an accent key: every one of them had the same strange sign (B476).
+accents = {k.name[9:]: page_mod.key_text(CTRL | int(k)) for k in Qt.Key if k.name.startswith("Key_Dead_")}
+ok(len(accents) > 40 and [accents[x] for x in ("Grave", "Acute", "Tilde", "Diaeresis", "Ogonek", "Belowdot")]
+   == ["Ctrl+`", "Ctrl+´", "Ctrl+~", "Ctrl+¨", "Ctrl+˛", "Ctrl+Belowdot"] and all(ord(c) < 0x300 for x in accents.values() for c in x),
+   f"key names: an accent key has its accent ({ascii(accents)[:200]})")
 # The window follows the keys that you hold, with the names that they have on it later (B411).
 held = []
 for key in (Qt.Key.Key_Meta, Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_Shift):
