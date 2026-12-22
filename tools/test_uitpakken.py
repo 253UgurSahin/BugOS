@@ -749,6 +749,15 @@ def logica(soort: str) -> None:
             except up.Fout as e:
                 klopt(e.soort == "onbekend" and res.overgeslagen == [alleen] and not (project / "alone.zip").exists()
                       and not list(project.glob(".bugos*")), f"only '{alleen}', which you may not read: no zip ({e!r}, {res})")
+    # B125: what is left of a zip that was cut off (no power) goes away with the next one there, a day later. Not one that is being made.
+    d = nieuwe_map()
+    (d / "a.txt").write_text("a")
+    for naam, uren in ((".bugos-inpak-abcd1234.zip", 48), (".bugos-inpak-running1.zip", 1), ("my .bugos-inpak-notes.zip", 48)):
+        (d / naam).write_bytes(b"PK")
+        os.utime(d / naam, (time.time() - uren * 3600,) * 2)
+    up.inpakken([d / "a.txt"], d / "a.zip")
+    klopt(sorted(bestanden_in(d)) == [".bugos-inpak-running1.zip", "a.txt", "a.zip", "my .bugos-inpak-notes.zip"],
+          f"the rest of an old zip is gone ({sorted(bestanden_in(d))})")
     # B124: shortcuts. What is left out is named; one that you chose yourself stands for what it points to.
     p, link, stuk = shortcuts()
     for fmt in up.pack_formats():

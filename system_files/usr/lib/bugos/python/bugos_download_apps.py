@@ -17,7 +17,9 @@ No Qt here: the downloads watcher and the tests use it too.
 
 from __future__ import annotations
 
+import contextlib
 import errno
+import fcntl
 import fnmatch
 import hashlib
 import json
@@ -592,6 +594,56 @@ class InstallError(Exception):
         self.why = why
 
 
+def _old_versions(base: Path) -> list[tuple[Path, str]]:
+    """(folder, id of the program) of the old versions that an update moved out of the way, the newest first."""
+    found = [(p, m[1]) for p in base.glob(".old-*") if (m := re.fullmatch(r"\.old-(.+)-\d+", p.name)) and p.is_dir()]
+    return sorted(found, key=lambda x: x[0].lstat().st_ctime_ns, reverse=True)
+
+
+def _clean_up(base: Path) -> None:
+    """What installs that were cut off (no power, a crash) left hidden in base. An old version that was already out of its
+    place goes back. One that may have files of the user that are nowhere else stays."""
+    for p in base.glob(".new-*"):
+        shutil.rmtree(p, ignore_errors=True)
+    for p, app_id in _old_versions(base):
+        folder, known = base / app_id, base / app_id / LIST_FILE
+        if not folder.is_dir() and _starter(app_id).is_file():
+            os.replace(p, folder)
+        elif known.is_file() and known.stat().st_mtime_ns <= p.lstat().st_ctime_ns:
+            # The new version got the files of the user after its list was written, and before it came in this place.
+            _delete(p)
+        else:      # (from an older BugOS, which did not do that)
+            print(f"bugos-download-app: {p} stays: its files may be nowhere else", file=sys.stderr)
+
+
+def _delete(folder: Path) -> None:
+    if folder.is_symlink():      # the program was put on another drive: what is there stays
+        folder.unlink(missing_ok=True)
+    else:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def _installing():
+    """Held while a program is installed. When nobody else has it, nobody is using what is hidden in apps_dir()."""
+    run = os.environ.get("XDG_RUNTIME_DIR", "")
+    folder = Path(run) if run and os.path.isdir(run) else \
+        Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "bugos"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        lock = open(folder / "bugos-download-app.lock", "w")      # noqa: SIM115  (closed below)
+    except OSError:      # no lock possible: then without, and nothing is cleared up
+        yield
+        return
+    with lock:
+        with contextlib.suppress(OSError):      # another install is running
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _clean_up(apps_dir())
+        with contextlib.suppress(OSError):
+            fcntl.flock(lock, fcntl.LOCK_SH)
+        yield
+
+
 def install_archive(archive: str | os.PathLike, progress=None, stop=None, total=None) -> dict:
     """Install a program archive for this account: extract it into apps_dir()/<slug>/, find its program and icon,
     and put a starter in Start. Returns {'id', 'name', 'folder', 'program', 'starter', 'kept'}; raises InstallError.
@@ -600,8 +652,12 @@ def install_archive(archive: str | os.PathLike, progress=None, stop=None, total=
     A newer download of the same program replaces the old folder (after the new one is complete, with everything the
     old archive did not bring: see _keep_own_files). Another program with the same file name gets its own folder. The
     archive itself stays where it is."""
+    with _installing():
+        return _install(Path(archive).resolve(), progress, stop, total)
+
+
+def _install(archive: Path, progress, stop, total) -> dict:
     import bugos_uitpakken as up
-    archive = Path(archive).resolve()
     try:
         items = up.lijst(archive, stop=stop)
     except up.Fout as e:
@@ -663,7 +719,7 @@ def install_archive(archive: str | os.PathLike, progress=None, stop=None, total=
         if old.exists() and not folder.exists():
             os.replace(old, folder)
         raise InstallError("failed", str(e)) from None
-    shutil.rmtree(old, ignore_errors=True)
+    _delete(old)
     program = folder / rel_program
     lines = ["[Desktop Entry]", "Type=Application", f"Name={name}"]
     comment = _clean(desktop.get(f"Comment[{lang}]") or desktop.get("Comment") or "")
@@ -716,6 +772,9 @@ def remove(app_id: str) -> bool:
         target = a["folder"]
         if target.parent == apps_dir() and target.name == app_id and not target.is_symlink():
             shutil.rmtree(target, ignore_errors=True)
+        for old, old_id in _old_versions(apps_dir()):
+            if old_id == app_id:
+                _delete(old)
         a["starter"].unlink(missing_ok=True)
     if found:
         print(f"bugos-download-app: removed {app_id}", file=sys.stderr)

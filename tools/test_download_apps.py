@@ -26,6 +26,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -390,6 +391,89 @@ for a in dl.installed():
     if a["id"] not in ("mytool", "superstudio", "evil", "evil2"):
         dl.remove(a["id"])
 check(not names_in_start(), f"all removed again ({names_in_start()})")
+
+# B125: the power goes off during an install. The next install clears up what stayed behind, and an old version that was
+# already out of its place comes back, with the saved games in it.
+CUT = """import os, shutil, sys
+sys.path.insert(0, {lib!r})
+import bugos_download_apps as dl
+real_replace, real_rmtree = os.replace, shutil.rmtree
+def cut(*_a, **_k):
+    os.kill(os.getpid(), 9)
+def is_(path, start):
+    return os.path.basename(path).startswith(start)
+if {where!r} == "swapping":
+    os.replace = lambda a, b: cut() if is_(a, ".new-") else real_replace(a, b)
+if {where!r} == "removing":
+    shutil.rmtree = lambda p, **k: cut() if is_(p, ".old-") else real_rmtree(p, **k)
+dl.install_archive({archive!r}, progress=cut if {where!r} == "extracting" else None)
+"""
+
+
+def cut_off(where: str, archive: Path) -> list[str]:
+    """Install this in a program that is killed at that point. What it left behind, without its number."""
+    code = CUT.format(lib=str(SYS / "usr/lib/bugos/python"), where=where, archive=str(archive))
+    subprocess.run([sys.executable, "-c", code], check=False, capture_output=True)
+    return hidden()
+
+
+def hidden() -> list[str]:
+    return sorted(re.sub(r"\d+$", "N", p.name) for p in APPS.glob(".*"))
+
+
+small = other("smalltool.tar.gz", "smalltool")
+dl.install_archive(game("2.0"))
+(df / "save").mkdir()
+(df / "save/region1.sav").write_text("60 hours of play")
+left = cut_off("swapping", game("2.1"))
+check(left == [".new-df-N", ".old-df-N"] and not df.exists(), f"cut off just before the new version is in its place ({left})")
+dl.install_archive(small)
+check(hidden() == [] and (df / "df").is_file() and (df / "df").read_bytes().endswith(b"2.0") and (df / "save/region1.sav").is_file(),
+      f"the next install puts the old version back, with its saves, and clears up the rest ({hidden()})")
+df.mkdir(exist_ok=True)
+left = cut_off("extracting", game("2.1"))
+dl.install_archive(small)
+check(left == [".new-df-N"] and hidden() == [], f"cut off while extracting: cleared up ({left}, {hidden()})")
+left = cut_off("removing", game("2.1"))
+dl.install_archive(small)
+check(left == [".old-df-N"] and hidden() == [] and (df / "df").read_bytes().endswith(b"2.1") and (df / "save/region1.sav").is_file(),
+      f"cut off while the old version is removed: cleared up ({left}, {hidden()})")
+# An older BugOS did not take the saves along (and kept no list): then they may be only there, so it stays.
+(APPS / ".old-df-77").mkdir()
+(APPS / ".old-df-77/other.sav").write_text("80 hours of play")
+(df / dl.LIST_FILE).unlink()
+dl.install_archive(small)
+left = hidden()
+dl.install_archive(game("2.2"))
+dl.install_archive(small)
+check(left == hidden() == [".old-df-N"], f"an old version with files that are nowhere else stays ({left}, {hidden()})")
+dl.remove("df")
+check(hidden() == [] and not df.exists(), f"until you remove that program ({hidden()})")
+# The user moved the program to another drive, with a link in its place: that folder is never touched.
+elsewhere = HOME / "other drive"
+dl.install_archive(game("2.2"))
+os.replace(df, elsewhere)
+df.symlink_to(elsewhere)
+(elsewhere / "own.sav").write_text("mine")
+dl.install_archive(game("2.3"))
+check(hidden() == [] and not df.is_symlink() and (df / "own.sav").is_file() and (elsewhere / "own.sav").is_file()
+      and (elsewhere / "df").read_bytes().endswith(b"2.2"), f"a program behind a link: updated in its place, the other folder stays ({hidden()})")
+# Two at the same time: the second one leaves the first one alone.
+seen: list = []
+
+
+def meanwhile(_done: int, _name: str) -> None:
+    if not seen:
+        seen.append(hidden())
+        dl.install_archive(small)
+        seen.append(hidden())
+
+
+res = dl.install_archive(game("2.3"), progress=meanwhile)
+check(seen == [[".new-df-N"]] * 2 and (res["folder"] / "df").is_file(), f"an install that is still running is left alone ({seen})")
+for a in dl.installed():
+    if a["id"] in ("df", "smalltool"):
+        dl.remove(a["id"])
 
 # ============================================================================================= My apps ===
 import bugos_alle_apps as alle  # noqa: E402

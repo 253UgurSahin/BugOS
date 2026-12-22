@@ -1195,6 +1195,15 @@ def _open_each(lijst_: list[tuple[Path, str]], stop, res: Resultaat):
             yield pad, naam, st, bron
 
 
+def _old_rests(folder: Path, now: float) -> None:
+    """What is left of an archive that was cut off here (no power, a crash). One that is still being made is written to all
+    the time. now: by the clock of this drive (that of a network drive can be wrong)."""
+    for p in folder.glob(".bugos-inpak-*"):
+        with contextlib.suppress(OSError):
+            if now - p.lstat().st_mtime > 24 * 3600:
+                p.unlink()
+
+
 def inpakken(bronnen: list[str | os.PathLike], doel: str | os.PathLike,
              voortgang: Callable[[int, str], None] | None = None, stop: Callable[[], bool] | None = None,
              fmt: str = "zip", password: str | None = None, res: Resultaat | None = None) -> int:
@@ -1219,6 +1228,7 @@ def inpakken(bronnen: list[str | os.PathLike], doel: str | os.PathLike,
     except OSError as e:
         raise _write_error(e) from None
     try:
+        _old_rests(doel.parent, os.stat(tijdelijk).st_mtime)
         if fmt == "7z" or password:
             aantal = _pack_libarchive(inhoud, tijdelijk, fmt, password, voortgang, stop)
         elif fmt.startswith("tar."):
