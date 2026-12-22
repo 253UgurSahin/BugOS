@@ -9,8 +9,9 @@
         .ColorScheme-ButtonBackground { color:#F1EEEE; }
         .ColorScheme-ViewBackground { color:#FFFFFF; }
         .ColorScheme-Highlight { color:#FDE9E9; }
+        .ColorScheme-TooltipHover { color:#FF5C50; }
     </style>
-        <linearGradient id="vul" x1="0" y1="1" x2="0" y2="0"><stop offset="0" style="stop-color:#FF5C50;stop-opacity:1"/><stop offset="1" style="stop-color:#FF5C50;stop-opacity:0"/></linearGradient>
+        <linearGradient id="vul" x1="0" y1="1" x2="0" y2="0"><stop offset="0" class="ColorScheme-TooltipHover" style="stop-color:currentColor;stop-opacity:1"/><stop offset="1" class="ColorScheme-TooltipHover" style="stop-color:currentColor;stop-opacity:0"/></linearGradient>
     </defs>
     <rect id="hint-tile-center" x="2" y="2" width="2" height="2" fill="none"/>
     <rect id="hint-bar-size" x="6" y="2" width="8" height="8" fill="none"/>
@@ -30,7 +31,7 @@
     <g id="bar-active-left"><rect x="2" y="54" width="4" height="4" fill="none"/><rect x="2" y="54" width="4" height="4" class="ColorScheme-ButtonFocus" style="fill:currentColor"/><rect x="2" y="54" width="4" height="4" style="fill:url(#vul)"/></g>
     <g id="bar-active-center"><rect id="msc" x="6" y="54" width="4" height="4" fill="none"/><rect x="6" y="54" width="4" height="4" class="ColorScheme-ButtonFocus" style="fill:currentColor"/><rect x="6" y="54" width="4" height="4" style="fill:url(#vul)"/></g>
     <g id="bar-active-right"><rect x="10" y="54" width="4" height="4" fill="none"/><rect x="10" y="54" width="4" height="4" class="ColorScheme-ButtonFocus" style="fill:currentColor"/><rect x="10" y="54" width="4" height="4" style="fill:url(#vul)"/></g>
-    <g id="bar-active-bottomleft"><rect x="2" y="58" width="4" height="4" fill="none"/><path d="M2,58L2,58A4,4 0 0 0 6,62L6,62L6,58Z" class="ColorScheme-ButtonFocus" style="fill:currentColor"/><path d="M2,58L2,58A4,4 0 0 0 6,62L6,62L6,58Z" style="fill:#FF5C50"/></g>
-    <g id="bar-active-bottom"><rect x="6" y="58" width="4" height="4" fill="none"/><rect x="6" y="58" width="4" height="4" class="ColorScheme-ButtonFocus" style="fill:currentColor"/><rect x="6" y="58" width="4" height="4" style="fill:#FF5C50"/></g>
-    <g id="bar-active-bottomright"><rect x="10" y="58" width="4" height="4" fill="none"/><path d="M14,58L14,58A4,4 0 0 1 10,62L10,62L10,58Z" class="ColorScheme-ButtonFocus" style="fill:currentColor"/><path d="M14,58L14,58A4,4 0 0 1 10,62L10,62L10,58Z" style="fill:#FF5C50"/></g>
+    <g id="bar-active-bottomleft"><rect x="2" y="58" width="4" height="4" fill="none"/><path d="M2,58L2,58A4,4 0 0 0 6,62L6,62L6,58Z" class="ColorScheme-ButtonFocus" style="fill:currentColor"/><path d="M2,58L2,58A4,4 0 0 0 6,62L6,62L6,58Z" class="ColorScheme-TooltipHover" style="fill:currentColor"/></g>
+    <g id="bar-active-bottom"><rect x="6" y="58" width="4" height="4" fill="none"/><rect x="6" y="58" width="4" height="4" class="ColorScheme-ButtonFocus" style="fill:currentColor"/><rect x="6" y="58" width="4" height="4" class="ColorScheme-TooltipHover" style="fill:currentColor"/></g>
+    <g id="bar-active-bottomright"><rect x="10" y="58" width="4" height="4" fill="none"/><path d="M14,58L14,58A4,4 0 0 1 10,62L10,62L10,58Z" class="ColorScheme-ButtonFocus" style="fill:currentColor"/><path d="M14,58L14,58A4,4 0 0 1 10,62L10,62L10,58Z" class="ColorScheme-TooltipHover" style="fill:currentColor"/></g>
 </svg>

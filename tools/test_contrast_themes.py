@@ -16,7 +16,8 @@
   G. What is really painted, measured in the picture, in every theme: check boxes and radio buttons (B407), and what
      lies on the accent colour, such as the knob of a switch and the icon of a main button (B397), and the title bar
      over a video (B399).
-  H. The same for the check boxes and radio buttons of KDE's programs (Kvantum) and of Plasma (B602).
+  H. The same for the check boxes and radio buttons of KDE's programs (Kvantum) and of Plasma (B602), and for Plasma's
+     switch, slider and progress bar (B617).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -442,7 +443,7 @@ for name in THEMES:
           f"focus ring ({ring:.1f}:1)")
     film.close()
 
-# --- H. Check boxes and radio buttons of KDE's programs and of Plasma (B602) ----------------------------------------
+# --- H. The controls of KDE's programs and of Plasma (B602, B617) ---------------------------------------------------
 # Kvantum has a drawing for each theme. Plasma has one, and KSvg puts the colours of the KDE colour scheme in its style sheet.
 from PySide6.QtCore import QByteArray, QRectF  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
@@ -452,7 +453,8 @@ KDE_STYLES = {"light": ("BugOS", "BugOSLight"), "dark": ("BugOSDark", "BugOSDark
               **{name: (scheme, scheme) for name, scheme in bugos_ui.CONTRAST_SCHEMES.items()}}
 KSVG_COLOURS = {"Text": ("Colors:Window", "ForegroundNormal"), "Background": ("Colors:Window", "BackgroundNormal"),
                 "Highlight": ("Colors:Selection", "BackgroundNormal"), "ViewBackground": ("Colors:View", "BackgroundNormal"),
-                "ButtonBackground": ("Colors:Button", "BackgroundNormal"), "ButtonFocus": ("Colors:Button", "DecorationFocus")}
+                "ButtonBackground": ("Colors:Button", "BackgroundNormal"), "ButtonFocus": ("Colors:Button", "DecorationFocus"),
+                "TooltipFocus": ("Colors:Tooltip", "DecorationFocus"), "TooltipHover": ("Colors:Tooltip", "DecorationHover")}
 
 
 def plasma_svg(widget: str, scheme: configparser.ConfigParser) -> QSvgRenderer:
@@ -464,15 +466,15 @@ def plasma_svg(widget: str, scheme: configparser.ConfigParser) -> QSvgRenderer:
     return QSvgRenderer(QByteArray(drawing.encode()))
 
 
-def drawn(on: str, *parts: tuple[QSvgRenderer, str, float]) -> QImage:
+def drawn(on: str, *parts: tuple[QSvgRenderer, str, float], side: int = 72) -> QImage:
     """These parts (of so many pixels) on top of each other, on a surface in this colour, four times as large."""
-    picture = QImage(72, 72, QImage.Format.Format_RGB32)
+    picture = QImage(side, side, QImage.Format.Format_RGB32)
     picture.fill(QColor(on))
     painter = QPainter(picture)
     for svg, part, size in parts:
         if not svg.elementExists(part):
             check(False, f"{part} is in the drawing")
-        svg.render(painter, part, QRectF(36 - size * 2, 36 - size * 2, size * 4, size * 4))
+        svg.render(painter, part, QRectF(side / 2 - size * 2, side / 2 - size * 2, size * 4, size * 4))
     painter.end()
     return picture
 
@@ -497,6 +499,26 @@ for name, (style, scheme) in KDE_STYLES.items():
         seen = {what: mark_on(drawn(card, *parts), accent) for what, parts in ticks.items()}
         check(min(seen.values()) >= 3, f"{name}, {where}: you see the tick and the dot on the accent colour (3:1) "
               f"({', '.join(f'{what} {v:.1f}' for what, v in seen.items())})")
+
+    # The filled part runs from coral to red. A contrast theme has its accent only.
+    slider, switch = plasma_svg("slider", cp), plasma_svg("switch", cp)
+    begins = {"slider": (slider, "groove-highlight-topleft"), "switch": (switch, "active-left"),
+              "progress bar": (plasma_svg("bar_meter_horizontal", cp), "bar-active-topleft"),
+              "upright progress bar": (plasma_svg("bar_meter_vertical", cp), "bar-active-bottomleft")}
+    seen = {what: next(c for c, _n in pixels(drawn(card, (*part, 16))).most_common() if c != QColor(card).name())
+            for what, part in begins.items()}
+    start = accent if name in bugos_ui.CONTRAST_THEMES else "#FF5C50"
+    check(set(seen.values()) == {start.lower()}, f"{name}, Plasma: the filled part starts in {start} "
+          f"({', '.join(f'{what} {c}' for what, c in seen.items())})")
+    # The knob, as SwitchIndicator.qml of Plasma takes it from the drawing.
+    knobs = {"on": "handle-active" if switch.elementExists("handle-active") else "handle", "under the mouse": "handle-hover",
+             "pressed": "handle-pressed"}
+    seen = {what: mark_on(drawn(accent, (switch, part, 24), side=120), accent) for what, part in knobs.items()}
+    check(min(seen.values()) >= 3, f"{name}, Plasma: you see the knob of a switch that is on (3:1) "
+          f"({', '.join(f'{what} {v:.1f}' for what, v in seen.items())})")
+    if name not in bugos_ui.CONTRAST_THEMES:
+        on, off = (drawn(accent, (switch, part, 24), side=120) for part in (knobs["on"], "handle"))
+        check(on == off, f"{name}, Plasma: that knob is the same white one as in a switch that is off")
 
 print()
 print("All good." if not failures else f"{failures} failure(s).")

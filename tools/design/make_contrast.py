@@ -65,9 +65,9 @@ def colour_scheme(name: str) -> str:
     nl, en = CONTRAST_NAMES[name]
     scheme = CONTRAST_SCHEMES[name]
 
-    def group(bg: str, alt: str, fg: str, link: str) -> list[str]:
+    def group(bg: str, alt: str, fg: str, link: str, focus: str = k["accent"], hover: str = k["accent_hover"]) -> list[str]:
         return [f"BackgroundAlternate={_rgb(alt)}", f"BackgroundNormal={_rgb(bg)}",
-                f"DecorationFocus={_rgb(k['accent'])}", f"DecorationHover={_rgb(k['accent_hover'])}",
+                f"DecorationFocus={_rgb(focus)}", f"DecorationHover={_rgb(hover)}",
                 f"ForegroundActive={_rgb(fg)}", f"ForegroundInactive={_rgb(k['tekst3'] if fg == k['tekst'] else fg)}",
                 f"ForegroundLink={_rgb(link)}", f"ForegroundNegative={_rgb(k['fout'])}",
                 f"ForegroundNeutral={_rgb(k['let_op'])}", f"ForegroundNormal={_rgb(fg)}",
@@ -88,7 +88,8 @@ def colour_scheme(name: str) -> str:
         "Colors:Header": group(k["achter"], k["achter"], k["tekst"], k["accent"]),
         "Colors:Header][Inactive": group(k["achter"], k["achter"], k["tekst"], k["accent"]),
         "Colors:Selection": group(sel_bg, sel_bg, sel_fg, sel_fg),
-        "Colors:Tooltip": group(k["achter"], k["achter"], k["tekst"], k["accent"]),
+        # No tooltip shows its last two: Plasma's drawings use them (KNOB_EDGE and RUN_START in tools/plasma/buttons_draw.py).
+        "Colors:Tooltip": group(k["achter"], k["achter"], k["tekst"], k["accent"], k["accent_tekst"], k["accent"]),
         "Colors:Complementary": group(k["achter"], k["achter"], k["tekst"], k["accent"]),
     }
     for title, body in groups.items():

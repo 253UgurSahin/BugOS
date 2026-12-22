@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from buttons_draw import (A_KNOP_DRUK, A_KNOP_ZWEEF, A_SCHAKELAAR, A_VAK_RAND, FOCUS, KORAAL, LICHT, NUL,
-                          R_GEREEDSCHAP, R_KNOP, SPOOR, VAK_RAND, ON_ACCENT, ZACHT_ROOD, Blad, _evenodd, f, hint, kader,
-                          klasse, kleur, rechthoek, verloop, verloop_stukjes)
+from buttons_draw import (A_KNOP_DRUK, A_KNOP_ZWEEF, A_SCHAKELAAR, A_VAK_RAND, FOCUS, KNOB_EDGE, LICHT, NUL,
+                          R_GEREEDSCHAP, R_KNOP, RUN_START, SPOOR, VAK_RAND, ON_ACCENT, ZACHT_ROOD, Blad, _evenodd, f,
+                          hint, kader, klasse, kleur, rechthoek, verloop, verloop_stukjes)
 
 
 # ============================================================ de bestanden ===
@@ -108,17 +108,23 @@ def toolbar() -> Blad:
 
 
 def _knop_bol(b: Blad, eid: str, x: float, y: float, w: float, h: float, r: float,
-              vul: str = "#FFFFFF", rand_rood: bool = False) -> None:
+              vul: str = "#FFFFFF", rand_rood: bool = False, on_accent: bool = False) -> None:
     """Het witte bolletje van schuif en schakelaar (wit in licht en donker, net als het snelmenu).
 
-    Een haarlijn eromheen (zwart op 12%); bij aanwijzen een zacht rode rand.
+    Een haarlijn eromheen (zwart op 12%); bij aanwijzen een zacht rode rand. on_accent: with an edge that you see on the accent of
+    a contrast theme.
     """
     if rand_rood:
         rand = f'class="ColorScheme-ButtonFocus" style="fill:{vul};stroke:currentColor;stroke-opacity:0.45;stroke-width:1"'
     else:
         rand = f'style="fill:{vul};stroke:#000000;stroke-opacity:0.12;stroke-width:1"'
-    b.voeg(f'    <g id="{eid}">{rechthoek(x, y, w, h)}'
-           f'<circle cx="{f(x + w / 2)}" cy="{f(y + h / 2)}" r="{f(r - 0.5)}" {rand}/></g>')
+    centre = f'cx="{f(x + w / 2)}" cy="{f(y + h / 2)}"'
+    if on_accent:
+        knob = (f'<circle {centre} r="{f(r - 0.5)}" {klasse(KNOB_EDGE)}/><circle {centre} r="{f(r - 2)}" {kleur(vul)}/>'
+                f'<circle {centre} r="{f(r - 0.5)}" {rand.replace(f"fill:{vul}", "fill:none")}/>')
+    else:
+        knob = f'<circle {centre} r="{f(r - 0.5)}" {rand}/>'
+    b.voeg(f'    <g id="{eid}">{rechthoek(x, y, w, h)}{knob}</g>')
 
 
 def _schaduw(b: Blad, eid: str, gid: str, x: float, y: float, maat: float, r: float, zak: float = 1) -> None:
@@ -160,7 +166,7 @@ def switch() -> Blad:
     """Schakelaar: pil van 40 x 22, uit = grijs, aan = koraal naar rood, wit bolletje."""
     b = Blad()
     h, kap, mid = 22, 11, 2
-    b.lineair("aan-verloop", 1, 0, [(0, KORAAL, 1), (1, KORAAL, 0)])
+    b.lineair("aan-verloop", 1, 0, [(0, RUN_START, 1), (1, RUN_START, 0)])
     for prefix in ("inactive", "active"):
         x0, y0 = b.blok(kap * 2 + mid + 4, h)
         links = f"M{f(x0 + kap)},{f(y0)}A{kap},{kap} 0 0 0 {f(x0 + kap)},{f(y0 + h)}Z"
@@ -174,7 +180,7 @@ def switch() -> Blad:
                      "right": f'<path d="{rechts}" {onder}/><path d="{rechts}" {grijs}/>'}
         else:
             rood = klasse("ButtonFocus")
-            delen = {"left": f'<path d="{links}" {rood}/><path d="{links}" {kleur(KORAAL)}/>',
+            delen = {"left": f'<path d="{links}" {rood}/><path d="{links}" {klasse(RUN_START)}/>',
                      "center": rechthoek(x0 + kap, y0, mid, h, rood) + rechthoek(x0 + kap, y0, mid, h, verloop("aan-verloop")),
                      "right": f'<path d="{rechts}" {rood}/>'}
         b.voeg(f'    <g id="{prefix}-left">{rechthoek(x0, y0, kap, h)}{delen["left"]}</g>')
@@ -182,10 +188,12 @@ def switch() -> Blad:
         b.voeg(f'    <g id="{prefix}-right">{rechthoek(rechts_x, y0, kap, h)}{delen["right"]}</g>')
     # Het bolletje: 18 px, met 2 px lucht in de pil. Het element is 24 breed, zodat het
     # bolletje links en rechts net zo ver van de rand staat als boven en onder.
-    x0, y0 = b.blok(24 * 3 + 24 + 28 + 30, 28)
+    # Plasma has no separate drawing for on and off while the mouse is on it.
+    x0, y0 = b.blok(24 * 3 + 24 + 28 + 30 + 28, 28)
     _knop_bol(b, "handle", x0, y0, 24, 22, 9)
-    _knop_bol(b, "handle-hover", x0 + 28, y0, 24, 22, 9, rand_rood=True)
-    _knop_bol(b, "handle-pressed", x0 + 56, y0, 24, 22, 9, vul=LICHT["knop"])
+    _knop_bol(b, "handle-hover", x0 + 28, y0, 24, 22, 9, rand_rood=True, on_accent=True)
+    _knop_bol(b, "handle-pressed", x0 + 56, y0, 24, 22, 9, vul=LICHT["knop"], on_accent=True)
+    _knop_bol(b, "handle-active", x0 + 144, y0, 24, 22, 9, on_accent=True)
     b.voeg(f'    <g id="handle-focus">{rechthoek(x0 + 84, y0, 24, 24)}'
            f'{_ring(x0 + 96, y0 + 12, 12, 10, klasse("ButtonFocus"))}</g>')
     _schaduw(b, "handle-shadow", "schaduw-knop", x0 + 112, y0, 28, 11.5)

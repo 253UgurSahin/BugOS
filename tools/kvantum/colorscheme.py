@@ -63,6 +63,8 @@ def schema_kleuren(thema: str, k: dict) -> dict[str, dict[str, str]]:
     # selectie en fouten (ForegroundNegative).
     for groep in ("Colors:Window", "Colors:View", "Colors:Button", "Colors:Header", "Colors:Header][Inactive"):
         uit.setdefault(groep, {})["ForegroundActive"] = _drie(k["tekst3"])
+    # Two colours that no tooltip shows: Plasma's drawings use them (RUN_START and KNOB_EDGE in tools/plasma/buttons_draw.py).
+    uit.setdefault("Colors:Tooltip", {}).update(DecorationHover=_drie(k["verloop"][0]), DecorationFocus=_drie(k["accent_tekst"]))
     return uit
 
 

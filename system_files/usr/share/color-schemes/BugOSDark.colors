@@ -114,8 +114,8 @@ ForegroundVisited=192,140,224
 [Colors:Tooltip]
 BackgroundAlternate=44,45,50
 BackgroundNormal=34,35,39
-DecorationFocus=234,59,75
-DecorationHover=240,106,118
+DecorationFocus=255,255,255
+DecorationHover=255,92,80
 ForegroundActive=134,140,152
 ForegroundInactive=163,168,180
 ForegroundLink=255,124,133

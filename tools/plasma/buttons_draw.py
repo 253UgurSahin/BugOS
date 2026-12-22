@@ -8,7 +8,13 @@ from tokens import KLEUREN, MATEN, ROOD_VERLOOP
 
 
 LICHT = KLEUREN["licht"]
-KORAAL = ROOD_VERLOOP[0]  # begin van het verloop; het einde is de accentkleur
+# There is one drawing for all themes, and KSvg can only fill in colours of the KDE colour scheme. A tooltip shows no focus and no
+# hover, so those two colours of its group are free; BugOS's schemes keep these in them (B617):
+# - the start of a filled slider, progress bar and switch: coral, and in a contrast theme the accent, where the run also ends;
+# - the edge of the knob of a switch that is on: white like the knob, and in a contrast theme the colour that you see on the accent.
+# In a scheme of somebody else both are the accent.
+RUN_START = "TooltipHover"
+KNOB_EDGE = "TooltipFocus"
 # The tick and the dot, on the accent colour. There is one drawing for all themes, and white is lost on the light accent of
 # Aquatic, Dusk and Night sky (B602). So they have the colour of the card, as if they are cut out: white in light, dark in dark.
 ON_ACCENT = "ViewBackground"
@@ -55,6 +61,8 @@ STIJL = f"""    <style type="text/css" id="current-color-scheme">
         .ColorScheme-ViewBackground {{ color:{LICHT['vlak']}; }}
         .ColorScheme-Highlight {{ color:{LICHT['accent_zacht']}; }}
     </style>"""
+# Two more, only in the drawings that use them.
+MORE_COLOURS = {RUN_START: ROOD_VERLOOP[0], KNOB_EDGE: LICHT["accent_tekst"]}
 
 
 def f(v: float) -> str:
@@ -83,6 +91,13 @@ def verloop(gid: str) -> str:
     return f'style="fill:url(#{gid})"'
 
 
+def _stop(place: float, colour: str, alpha: float) -> str:
+    """A stop of a run of colours. colour: a fixed colour (#...) or a class of the colour scheme."""
+    fixed = colour.startswith("#")
+    of_scheme = "" if fixed else f'class="ColorScheme-{colour}" '
+    return f'<stop offset="{f(place)}" {of_scheme}style="stop-color:{colour if fixed else "currentColor"};stop-opacity:{f(alpha)}"/>'
+
+
 # ------------------------------------------------------------- het blad ---
 
 class Blad:
@@ -105,24 +120,28 @@ class Blad:
 
     def lineair(self, gid: str, x2: float, y2: float, stops: list[tuple[float, str, float]],
                 x1: float = 0, y1: float = 0) -> None:
-        s = "".join(f'<stop offset="{f(o)}" style="stop-color:{c};stop-opacity:{f(a)}"/>' for o, c, a in stops)
+        s = "".join(_stop(*stop) for stop in stops)
         self.defs.append(f'<linearGradient id="{gid}" x1="{f(x1)}" y1="{f(y1)}" x2="{f(x2)}" y2="{f(y2)}">{s}</linearGradient>')
 
     def radiaal(self, gid: str, cx: float, cy: float, r: float, stops: list[tuple[float, str, float]]) -> None:
-        s = "".join(f'<stop offset="{f(o)}" style="stop-color:{c};stop-opacity:{f(a)}"/>' for o, c, a in stops)
+        s = "".join(_stop(*stop) for stop in stops)
         self.defs.append(f'<radialGradient id="{gid}" gradientUnits="userSpaceOnUse" cx="{f(cx)}" cy="{f(cy)}" '
                          f'r="{f(r)}">{s}</radialGradient>')
 
     def schrijf(self, pad: Path, titel: str) -> None:
         w, h = self.breed, self.y
         defs = "\n".join("        " + d for d in self.defs)
+        body = "\n".join(self.delen)
+        more = "".join(f"        .ColorScheme-{name} {{ color:{colour}; }}\n" for name, colour in MORE_COLOURS.items()
+                       if f"ColorScheme-{name}" in defs + body)
+        style = STIJL.replace("    </style>", more + "    </style>")
         tekst = (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             f'<!-- BugOS Plasma-stijl: {titel}. Gemaakt door tools/plasma/buttons.py; niet met de hand bewerken. -->\n'
             f'<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="{f(w)}" height="{f(h)}" '
             f'viewBox="0 0 {f(w)} {f(h)}">\n'
-            f'    <defs>\n{STIJL}\n{defs}\n    </defs>\n'
-            + "\n".join(self.delen) + "\n</svg>\n"
+            f'    <defs>\n{style}\n{defs}\n    </defs>\n'
+            + body + "\n</svg>\n"
         )
         pad.write_text(tekst, encoding="utf-8", newline="\n")
 
@@ -260,11 +279,11 @@ def verloop_stukjes(blad: Blad, gid: str, richting: str) -> dict:
     die lopen daarom samen van koraal naar rood over de breedte, zonder harde naad.
     """
     if richting == "h":
-        blad.lineair(gid, 1, 0, [(0, KORAAL, 1), (1, KORAAL, 0)])
-        blad.lineair(gid + "-l", 1, 0, [(0, KORAAL, 1), (1, KORAAL, 0.5)])
-        blad.lineair(gid + "-r", 1, 0, [(0, KORAAL, 0.5), (1, KORAAL, 0)])
+        blad.lineair(gid, 1, 0, [(0, RUN_START, 1), (1, RUN_START, 0)])
+        blad.lineair(gid + "-l", 1, 0, [(0, RUN_START, 1), (1, RUN_START, 0.5)])
+        blad.lineair(gid + "-r", 1, 0, [(0, RUN_START, 0.5), (1, RUN_START, 0)])
     else:
-        blad.lineair(gid, 0, 0, [(0, KORAAL, 1), (1, KORAAL, 0)], x1=0, y1=1)
+        blad.lineair(gid, 0, 0, [(0, RUN_START, 1), (1, RUN_START, 0)], x1=0, y1=1)
     rood = klasse("ButtonFocus")
 
     def hoekstuk(sx: bool, sy: bool, koraal: bool):
@@ -272,7 +291,7 @@ def verloop_stukjes(blad: Blad, gid: str, richting: str) -> dict:
             d = _hoekpad(w, h, 0, min(w, h), sx, sy, x, y)
             uit = f'<path d="{d}" {rood}/>'
             if koraal:
-                uit += f'<path d="{d}" {kleur(KORAAL)}/>'
+                uit += f'<path d="{d}" {klasse(RUN_START)}/>'
             return uit
         return teken
 
@@ -286,7 +305,7 @@ def verloop_stukjes(blad: Blad, gid: str, richting: str) -> dict:
             elif richting == "v" and kant in ("left", "right", "center"):
                 uit += rechthoek(x, y, w, h, verloop(gid))
             elif richting == "v" and kant == "bottom":
-                uit += rechthoek(x, y, w, h, kleur(KORAAL))
+                uit += rechthoek(x, y, w, h, klasse(RUN_START))
             return uit
         return teken
 
