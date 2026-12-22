@@ -61,6 +61,18 @@ for naam, data in (("nullen", b"PK\x03\x04\x00\x00abc"), ("stuurtekens", bytes(r
     except te.GeenTekst:
         klopt(True, f"geen tekst ({naam}) wordt geweigerd")
 klopt(te.herken(b"") == ("utf-8", ""), "een leeg bestand: UTF-8")
+# B444: a file with one damaged byte is still read as what it is, and that byte comes out again as it was.
+_names = "Zoë, René en “François” — 10 €\n".encode()
+for _data, _kind, _reads in (
+        (_names * 3 + b"\xff\n", "utf-8", _names.decode() * 3 + "\udcff\n"),
+        (_names[:-2], "utf-8", _names.decode()[:-2] + "\udce2\udc82"),                    # (cut off in the middle of the €)
+        (b"\xef\xbb\xbfab\xffc", "utf-8-bom", "ab\udcffc"),
+        (b"\x93caf\xe9\x94 \x80 10 \x81\x8d", "windows-1252", "“café” € 10 \x81\x8d"),   # (two bytes that ANSI does not know)
+        (b"\xabCAF\xc9\xbb", "windows-1252", "«CAFÉ»"), (b"NESCAF\xc9\xae caf\xe9", "windows-1252", "NESCAFÉ® café")):
+    klopt(te.herken(_data) == (_kind, _reads) and te.kan_coderen(_reads, _kind) and te.als_bytes(_reads, _kind, "\n") == _data,
+          f"damaged: {_data[-12:]} is {_kind} ({te.herken(_data)[0]}, {te.herken(_data)[1][-12:]!r})")
+klopt(not te.kan_coderen("a\udcff", "windows-1252") and not te.kan_coderen("a\udcff", "utf-16-le")
+      and not te.kan_coderen("\x82", "windows-1252"), "a damaged byte does not fit in another encoding")
 
 klopt(te.regeleinde_van("a\r\nb\r\nc\n") == "\r\n" and te.regeleinde_van("a\nb") == "\n"
       and te.regeleinde_van("a\rb\rc") == "\r" and te.regeleinde_van("geen regels") == "\n",
@@ -641,6 +653,46 @@ _to.undo()
 klopt(_to.tekst() == _odd + " x", f"and undo of that ({_to.tekst()!r})")
 _to.document().setModified(False)
 s1.sluit_blad(_to)
+
+# B444: one damaged byte: the file is UTF-8 all the same, a line in the bar says so, and the byte is still there after a save.
+_damaged = _names * 3 + b"einde \xff\n"
+_line = "Sommige tekens in dit bestand zijn beschadigd."
+
+
+def _bar() -> tuple:
+    return s1.banner_rand.isVisible() and s1.banner.tekst.text(), s1.herlaad.isVisible() or s1.negeer.isVisible()
+
+
+(_team / "damaged.txt").write_bytes(_damaged)
+_td = s1.open_bestand(_team / "damaged.txt")
+klopt(_td.codering == "utf-8" and _td.tekst().startswith("Zoë, René") and _bar() == (_line, False),
+      f"it reads as it should, and the bar says what is wrong, without buttons ({_td.codering}, {_bar()})")
+_real_ask, ed.vraag_ja = ed.vraag_ja, lambda *a, **_k: _asked.append(a[1]) or True
+_asked.clear()
+_td.moveCursor(QTextCursor.MoveOperation.End)
+_td.insertPlainText("één 😀")
+s1.opslaan(_td)
+klopt(_td.pad.read_bytes() == _damaged + "één 😀".encode() and not _asked and _bar() == (_line, False),
+      f"saved without a question, and the rest is as it was ({_td.pad.read_bytes()[-14:]}, {_asked}, {_bar()})")
+_td.insertPlainText("!")
+_elsewhere("damaged.txt", "van een ander\n")
+s1._bekijk_buiten(str(_td.pad))
+klopt("ander programma" in _bar()[0] and _bar()[1], f"changed by another program: that comes first, with its buttons ({_bar()})")
+s1.negeer_buiten()
+klopt(_bar() == (_line, False), f"after 'Keep my version' the line is back ({_bar()})")
+s1.opslaan(_td)
+_back = s1.herstel_tab({**_td.session_entry(ed.keeper().folder), "buffer": False})
+klopt(_back.tekst() == _td.tekst() and _bar() == (_line, False), f"in the next session too ({_bar()})")
+s1.sluit_blad(_back)
+s1.tabs.setCurrentIndex(s1.bladen().index(_td))
+c = _td.textCursor()
+c.setPosition(_td.tekst().index("\udcff"))
+c.deleteChar()
+s1.opslaan(_td)
+klopt(_td.pad.read_bytes() == _names * 3 + "einde \néén 😀!".encode() and _bar() == (False, False),
+      f"the damaged character taken out: the line is gone ({_bar()})")
+s1.sluit_blad(_td)
+ed.vraag_ja = _real_ask
 _asked.clear()
 _td = s1.open_bestand(_team / "d.txt")
 _mine(_td)

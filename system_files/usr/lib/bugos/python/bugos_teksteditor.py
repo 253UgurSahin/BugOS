@@ -13,6 +13,7 @@ Jip-en-Janneke:
 from __future__ import annotations
 
 import bisect
+import codecs
 import difflib
 import errno
 import hashlib
@@ -49,6 +50,22 @@ _BOMS = (
 )
 _PYTHON = {"utf-8": "utf-8", "utf-8-bom": "utf-8", "utf-16-le": "utf-16-le", "utf-16-be": "utf-16-be",
            "windows-1252": "cp1252"}
+
+
+def _keep_byte(e: UnicodeError) -> tuple[str | bytes, int]:
+    """Windows-1252 has five bytes without a character. They are the characters with that number here, as in Windows itself, so
+    that they come out of a save as they were."""
+    piece = e.object[e.start:e.end]
+    if isinstance(e, UnicodeDecodeError):
+        return piece.decode("latin-1"), e.end
+    if set(piece).difference("\x81\x8d\x8f\x90\x9d"):
+        raise e
+    return piece.encode("latin-1"), e.end
+
+
+codecs.register_error("bugos-keep-byte", _keep_byte)
+# What to do with bytes that are no character: in UTF-8 Python keeps each of them as one half of a pair (U+DC80 to U+DCFF).
+_ODD_BYTES = {"utf-8": "surrogateescape", "cp1252": "bugos-keep-byte"}
 
 
 def codering_naam(codering: str) -> str:
@@ -92,6 +109,25 @@ def _lijkt_utf16_zonder_bom(data: bytes) -> str | None:
     return None
 
 
+def _damaged_utf8(data: bytes) -> bool:
+    """UTF-8 with a few odd bytes in it (cut off in the middle of a character, or put together from pieces): more whole
+    characters than odd places. Text in another encoding has hardly any that look whole."""
+    whole = data.decode("utf-8", "ignore")
+    ascii_ = len(data) - len(data.translate(None, bytes(range(128))))
+    odd = data.decode("utf-8", "replace").count("\ufffd") - whole.count("\ufffd")
+    return len(whole) - ascii_ > odd
+
+
+def _decode(data: bytes, codering: str) -> str:
+    """With the odd bytes kept. GeenTekst for a lot of control characters: then it is something else."""
+    tekst = data.decode(_PYTHON[codering], _ODD_BYTES[_PYTHON[codering]])
+    # Veel stuurtekens (geen tab, regeleinde of formfeed): dan is het geen tekst, maar iets anders.
+    raar = sum(1 for c in tekst[:65536] if ord(c) < 32 and c not in "\t\n\r\f\v\x1b")
+    if raar > max(8, len(tekst[:65536]) // 100):
+        raise GeenTekst("stuurtekens")
+    return tekst
+
+
 def herken(data: bytes) -> tuple[str, str]:
     """(codering, tekst met de oorspronkelijke regeleinden). GeenTekst als het geen tekst is."""
     for bom, codering in _BOMS:
@@ -99,6 +135,8 @@ def herken(data: bytes) -> tuple[str, str]:
             try:
                 return codering, data[len(bom):].decode(_PYTHON[codering])
             except UnicodeDecodeError as e:
+                if codering == "utf-8-bom":
+                    return codering, _decode(data[len(bom):], codering)
                 raise GeenTekst(str(e)) from None
     utf16 = _lijkt_utf16_zonder_bom(data)
     if utf16:
@@ -113,16 +151,9 @@ def herken(data: bytes) -> tuple[str, str]:
         return "utf-8", data.decode("utf-8")
     except UnicodeDecodeError:
         pass
-    # Het oude Windows ('ANSI'): Windows-1252. Vijf bytes kent die niet; dan Latin-1 (dat kan alles lezen).
-    try:
-        tekst = data.decode("cp1252")
-    except UnicodeDecodeError:
-        tekst = data.decode("latin-1")
-    # Veel stuurtekens (geen tab, regeleinde of formfeed): dan is het geen tekst, maar iets anders.
-    raar = sum(1 for c in tekst[:65536] if ord(c) < 32 and c not in "\t\n\r\f\v\x1b")
-    if raar > max(8, len(tekst[:65536]) // 100):
-        raise GeenTekst("stuurtekens")
-    return "windows-1252", tekst
+    # Het oude Windows ('ANSI'): Windows-1252. Not for one damaged byte in UTF-8: every é would look like Ã© (B444).
+    codering = "utf-8" if _damaged_utf8(data) else "windows-1252"
+    return codering, _decode(data, codering)
 
 
 def regeleinde_van(tekst: str) -> str:
@@ -141,8 +172,8 @@ def naar_lf(tekst: str) -> str:
     return tekst.replace("\r\n", "\n").replace("\r", "\n")
 
 
-# What a sheet of Qt cannot hold: U+2029 ends a line there, and U+FDD0 and U+FDD1 a frame.
-_NOT_IN_A_SHEET = re.compile("[\u2029\ufdd0\ufdd1]")
+# What a sheet of Qt cannot hold: U+2029 ends a line there, U+FDD0 and U+FDD1 a frame, and a damaged byte is no character.
+_NOT_IN_A_SHEET = re.compile("[\u2029\ufdd0\ufdd1\udc80-\udcff]")
 
 
 def stand_ins(text: str, known: dict[str, str]) -> dict[str, str]:
@@ -188,9 +219,14 @@ def lees(pad: Path) -> Gelezen:
     return Gelezen(naar_lf(tekst), codering, regeleinde_van(tekst), digest(data), (info.st_mtime_ns, info.st_size))
 
 
+def _encode(tekst: str, codering: str) -> bytes:
+    python = _PYTHON.get(codering, "utf-8")
+    return tekst.encode(python, _ODD_BYTES.get(python, "strict"))
+
+
 def kan_coderen(tekst: str, codering: str) -> bool:
     try:
-        tekst.encode(_PYTHON.get(codering, "utf-8"))
+        _encode(tekst, codering)
         return True
     except UnicodeEncodeError:
         return False
@@ -202,7 +238,7 @@ def als_bytes(tekst: str, codering: str, regeleinde: str) -> bytes:
     tekst = naar_lf(tekst)
     if regeleinde != "\n":
         tekst = tekst.replace("\n", regeleinde)
-    data = tekst.encode(_PYTHON.get(codering, "utf-8"))
+    data = _encode(tekst, codering)
     bom = {"utf-8-bom": b"\xef\xbb\xbf", "utf-16-le": b"\xff\xfe", "utf-16-be": b"\xfe\xff"}.get(codering, b"")
     return bom + data
 

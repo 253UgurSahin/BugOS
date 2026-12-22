@@ -760,6 +760,12 @@ class Blad(QPlainTextEdit):
             ruw = ruw.replace(stand_in, char)
         return ruw
 
+    def is_damaged(self) -> bool:
+        """Are there bytes in this text that are no character? (te.herken keeps them.)"""
+        odd = [stand_in for char, stand_in in self._stand_ins.items() if "\udc80" <= char <= "\udcff"]
+        ruw = self.document().toRawText() if odd else ""
+        return any(stand_in in ruw for stand_in in odd)
+
     def to_sheet(self, text: str) -> str:
         """Text for this sheet, with something else in the place of what Qt cannot hold; tekst() puts that back (B443)."""
         self._stand_ins = te.stand_ins(text, self._stand_ins)
@@ -2431,6 +2437,7 @@ class Teksteditor(QWidget):
         blad = self.stapel.currentWidget()
         weg = isinstance(blad, Blad) and blad.buiten_weg
         self.herlaad.setText(t("Opslaan", "Save") if weg else t("Opnieuw laden", "Reload"))
+        self.banner_knoppen.setVisible(isinstance(blad, Blad) and (weg or blad.buiten_veranderd))
         if weg:
             self.banner.zet(t("'{naam}' staat niet meer op de schijf. Je tekst staat nog hier: sla hem op om hem te "
                               "bewaren.", "'{naam}' is no longer on the disk. Your text is still here: save it to "
@@ -2441,6 +2448,10 @@ class Teksteditor(QWidget):
                               "eigen wijzigingen kwijt) of je eigen versie houden?",
                               f"'{blad.naam()}' was changed by another program. Reload it (your own changes are "
                               "lost) or keep your version?"), "let_op")
+            self.banner_rand.show()
+        elif isinstance(blad, Blad) and blad.is_damaged():
+            self.banner.zet(t("Sommige tekens in dit bestand zijn beschadigd.",
+                              "Some characters in this file are damaged."), "let_op")
             self.banner_rand.show()
         else:
             self.banner.zet("", "let_op")
