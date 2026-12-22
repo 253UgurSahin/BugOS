@@ -151,7 +151,8 @@ def write_session(folder: Path | None, windows: list[dict]) -> None:
 
     Write the tab texts (write_buffer) before this: then session.json never points at a text that is not there."""
     folder = folder or session_dir()
-    data = json.dumps({"version": VERSION, "windows": windows}, ensure_ascii=False, indent=1)
+    # (ASCII with escapes: a file name with a byte that is not UTF-8 is half a character here, and only fits that way)
+    data = json.dumps({"version": VERSION, "windows": windows}, indent=1)
     write_atomic(folder / SESSION_FILE, data.encode("utf-8"))
     used = {tab["id"] for w in windows for tab in w.get("tabs", []) if tab.get("buffer")}
     remove_unused(folder, used)

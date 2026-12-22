@@ -987,6 +987,22 @@ klopt(len(gevraagd) == 2 and [(x.naam(), x.tekst()) for x in f1.bladen()] == [("
       f"with room for the names only, the files you had open do come back ({[x.naam() for x in f1.bladen()]})")
 f1.close()
 
+# B430: a file whose name is not valid UTF-8 (from an old zip or USB stick) in one tab does not stop the session.
+_odd = Path(os.fsdecode(os.fsencode(str(docs)) + b"/caf\xe9.txt"))
+_odd.write_text("menu\n")
+o1 = ed.open_windows([str(_odd)])[0]
+o1.show()
+o1.nieuw().insertPlainText("Drie uur notities")
+klopt(ed.keeper().save_now(), "a file name that is not valid UTF-8 is open: the session can still be written")
+gevraagd.clear()
+o1.close()
+o1 = ed.open_windows([])[0]
+klopt(not gevraagd and [(x.pad, x.tekst()) for x in o1.bladen()][-2:] == [(_odd, "menu\n"), (None, "Drie uur notities")],
+      "closing asks nothing, and that file and the text in the other tab are back at the next start")
+for _b in o1.bladen():
+    _b.document().setModified(False)
+o1.close()
+
 # A broken session file never stops the Text editor.
 (ed.keeper().folder / "session.json").write_text('{"windows": [{"tabs": [{"id": "../../etc/passwd", "buffer": true}, '
                                                  '{"id": "abcdef0123456789", "path": 5, "buffer": true}]}]}')
