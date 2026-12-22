@@ -857,6 +857,90 @@ check(len(list(state.glob("config-*.yaml.failed"))) == 1 and not (state / "reset
 r = run_helper(state, "guard-boot")
 check(not (state / "reset-notice").exists(), "guard: an old notice never outlives the boot after it, crash or not")
 
+# B365: LACT sets what is in its own file at every start, so the guard goes by that file as well.
+LACT_WROTE = """version: 7
+daemon:
+  log_level: info
+  admin_group: root
+  disable_clocks_cleanup: false
+apply_settings_timer: 20
+gpus:
+  1002:7550-1DA2:E490-0000:03:00.0:
+    fan_control_enabled: false
+{values}current_profile: null
+auto_switch_profiles: false
+"""                                       # as LACT 0.10.1 writes it, here for a card with nothing tuned
+TUNED = LACT_WROTE.format(values="    power_cap: 280.0\n    gpu_clock_offsets:\n      0: 200\n")
+UNTUNED = LACT_WROTE.format(values="")
+
+
+def after_a_crash(name: str, state_text: str | None, lact_text: str) -> tuple[bool, bool]:
+    """(LACT's file is back to the defaults, there is a notice) after an unclean shutdown."""
+    state = TMP / ("crash-" + name)
+    config = state / "etc-lact" / "config.yaml"
+    config.parent.mkdir(parents=True)
+    config.write_text(lact_text)
+    if state_text is not None:
+        (state / "state.json").write_text(state_text)
+    (state / "running").write_text("")
+    run_helper(state, "guard-boot")
+    return config.read_text() == gpu.DEFAULT_LACT_CONFIG, (state / "reset-notice").exists()
+
+
+NOTHING = json.dumps({"cards": {}, "ids": {}})
+seen = {name: after_a_crash(name, *texts) for name, texts in {
+    "missing": (None, TUNED), "empty": ("", TUNED), "cut-off": ('{"cards": {"0000:03', TUNED),
+    "older": (NOTHING, TUNED), "untuned": (NOTHING, UNTUNED), "never-tuned": (None, gpu.DEFAULT_LACT_CONFIG)}.items()}
+check(seen == {"missing": (True, True), "empty": (True, True), "cut-off": (True, True), "older": (True, True),
+               "untuned": (False, False), "never-tuned": (True, False)},
+      f"guard: resets what LACT would set again, also when BugOS's own list is missing, damaged or older ({seen})")
+
+
+class FakeLactdLooks(FakeLactd):
+    """What state.json says at the moment that LACT is told to keep the values, or to drop them."""
+    looked: list = []
+
+    def answer(self, req: dict):
+        if req["command"] == "confirm_pending_config":
+            FakeLactdLooks.looked.append((req["args"]["command"], json.loads(
+                (state / "state.json").read_text())["cards"] if (state / "state.json").is_file() else None))
+        return super().answer(req)
+
+
+lactd = FakeLactdLooks(TMP / "lactd.sock", IDENT)
+state = TMP / "crash-order"
+r = run_helper(state, "apply", SLOT, stdin=json.dumps({"power_cap": 290}) + "\nkeep\n")
+check(r.stdout.split() == ["PENDING", "KEPT"] and lactd.looked == [("confirm", {SLOT: {"power_cap": 290}})],
+      f"apply: BugOS's list is written before LACT keeps the values, so a crash right after it is undone ({lactd.looked})")
+lactd.looked.clear()
+state = TMP / "crash-unwritable"
+(state / "state.json.new").mkdir(parents=True)     # writing it gives an OSError, as on a full disk
+r = run_helper(state, "apply", SLOT, stdin=json.dumps({"power_cap": 290}) + "\nkeep\n")
+check(r.returncode == 1 and r.stdout.split() == ["PENDING"] and lactd.looked == [("revert", None)],
+      f"apply: when BugOS's list cannot be written nothing is kept, and Settings hears that it failed "
+      f"({r.returncode} {r.stdout.split()} {lactd.looked} {r.stderr[-200:]!r})")
+lactd.close()
+lactd = FakeLactdLooks(TMP / "lactd.sock", IDENT)
+lactd.answer = lambda req: gpu.LactError("no") if req.get("args") == {"command": "confirm"} else FakeLactd.answer(lactd, req)
+state = TMP / "crash-refused"
+state.mkdir()
+(state / "state.json").write_text(json.dumps({"cards": {SLOT: {"power_cap": 270}}}))
+r = run_helper(state, "apply", SLOT, stdin=json.dumps({"power_cap": 290}) + "\nkeep\n")
+check(r.stdout.split() == ["PENDING", "REVERTED"]
+      and json.loads((state / "state.json").read_text())["cards"] == {SLOT: {"power_cap": 270}},
+      f"apply: when LACT does not keep the values, BugOS's list has the old ones again "
+      f"({r.stdout.split()} {(state / 'state.json').read_text()})")
+lactd.close()
+
+synced: list[str] = []
+real_fsync = os.fsync
+os.fsync = lambda fd: (synced.append(Path(os.readlink(f"/proc/self/fd/{fd}")).name), real_fsync(fd))[1]
+real_dir, gpu.state_dir = gpu.state_dir, lambda: TMP / "crash-sync"
+gpu.write_state({"cards": {SLOT: {"power_cap": 280}}})
+gpu.state_dir, os.fsync = real_dir, real_fsync
+check(synced == ["state.json.new", "crash-sync"],
+      f"state.json is on the disk before anything else goes on: the file and its folder ({synced})")
+
 # ========================================================================================== unlock/lock ===
 state = TMP / "od"
 CALLS.unlink(missing_ok=True)

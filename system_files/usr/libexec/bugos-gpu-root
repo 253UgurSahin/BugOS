@@ -212,16 +212,21 @@ def apply(slot: str) -> int:
         gpu.log(f"apply {slot}: sysfs readback {json.dumps(now, sort_keys=True)}"
                 + (" MISMATCH: " + "; ".join(problems) if problems else ""), warning=bool(problems))
     say("PENDING")
-    answer = wait_answer(seconds)
+    answer, before, unwritable = wait_answer(seconds), gpu.read_state(), None
     if answer == "keep":
+        try:   # before LACT keeps them: when the computer hangs on these values, the guard has to know that they are there
+            set_card_state(card, values, own_clock)
+        except OSError as e:
+            unwritable = e
+    if answer == "keep" and not unwritable:
         try:
             gpu.lact_request("confirm_pending_config", {"command": "confirm"})
         except gpu.LactError as e:
             gpu.log(f"apply {slot}: confirm failed ({e}); LACT reverted", warning=True)
+            gpu.write_state(before)
             say("REVERTED")
             disable_lactd_if_idle()
             return 0
-        set_card_state(card, values, own_clock)
         gpu.notice_file().unlink(missing_ok=True)
         gpu.log(f"apply {slot}: confirmed")
         if values:
@@ -237,11 +242,13 @@ def apply(slot: str) -> int:
             gpu.lact_request("get_gpu_config", {"id": ident})
     except gpu.LactError:
         pass   # LACT reverts on its own timer as well
-    why = "revert chosen" if answer == "revert" else f"no confirmation in {seconds:g} s"
-    gpu.log(f"apply {slot}: reverted ({why})")
-    say("REVERTED")
+    why = (f"{gpu.state_file()} cannot be written: {unwritable}" if unwritable else
+           "revert chosen" if answer == "revert" else f"no confirmation in {seconds:g} s")
+    gpu.log(f"apply {slot}: reverted ({why})", warning=bool(unwritable))
+    if not unwritable:
+        say("REVERTED")
     disable_lactd_if_idle()
-    return 0
+    return 1 if unwritable else 0
 
 
 # ---------------------------------------------------------------------------------------------------- probe ---
@@ -462,7 +469,7 @@ def guard_boot() -> int:
     if gpu.notice_file().exists():
         gpu.notice_file().unlink(missing_ok=True)
         gpu.log("guard: reset notice of the previous boot cleared")
-    if running.exists() and state["cards"]:
+    if running.exists() and (state["cards"] or gpu.lact_tunes()):
         kept = gpu.state_dir() / f"config-{datetime.date.today().isoformat()}.yaml.failed"
         config = gpu.lact_config_path()
         try:

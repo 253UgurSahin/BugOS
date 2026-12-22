@@ -994,18 +994,39 @@ def read_state() -> dict:
 
 
 def write_state(data: dict) -> None:
+    """On the disk before this returns: the guard needs it when the computer hangs on these values right after it."""
     for key in ("ids", "own_clock"):
         data[key] = {slot: v for slot, v in data.get(key, {}).items() if slot in data["cards"] and v is not None}
     path = state_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".new")
-    tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps(data, indent=1, sort_keys=True) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
     os.chmod(tmp, 0o644)
     tmp.replace(path)
+    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
 
 
 def tuned() -> dict[str, dict]:
     return read_state()["cards"]
+
+
+def lact_tunes() -> bool:
+    """Does LACT's own file have values for a card? It sets those at every start, whatever state.json says. (Under
+    'gpus:' LACT writes every card that was ever set; one without values only has 'fan_control_enabled: false'.)"""
+    in_gpus = False
+    for line in (_read(lact_config_path()) or "").splitlines():
+        if line[:1] not in (" ", "#", ""):
+            in_gpus = line.startswith("gpus:")
+        elif in_gpus and line.startswith("    ") and line.strip() != "fan_control_enabled: false":
+            return True
+    return False
 
 
 def reset_notice() -> bool:
