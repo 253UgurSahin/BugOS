@@ -184,18 +184,6 @@ def geheugen() -> tuple[int, int]:
     return waarden.get("MemTotal:", 0), waarden.get("MemAvailable:", 0)
 
 
-def schijf_tellers() -> tuple[int, int, int]:
-    """(gelezen bytes, geschreven bytes, ms bezig van de drukste schijf) voor hele schijven."""
-    lezen = schrijven = bezig = 0
-    for regel in lees(proc() / "diskstats").splitlines():
-        d = regel.split()
-        if len(d) >= 13 and SCHIJF_NAAM.match(d[2]):
-            lezen += int(d[5]) * 512
-            schrijven += int(d[9]) * 512
-            bezig = max(bezig, int(d[12]))
-    return lezen, schrijven, bezig
-
-
 def netwerk_tellers() -> tuple[int, int]:
     """(ontvangen, verstuurd) in bytes, zonder de interne netwerkjes (lo, docker, vpn ...)."""
     binnen = buiten = 0
@@ -577,13 +565,11 @@ class Meter:
     def meet(self) -> dict:
         nu = time.monotonic()
         bezig, totaal = cpu_tijden()
-        lezen, schrijven, schijf_ms = schijf_tellers()
         binnen, buiten = netwerk_tellers()
         lijst = processen()
         kernen, schijven, adapters = core_times(), disk_counters(), net_counters()
         io = {(p.pid, p.start): p.io_read + p.io_write for p in lijst if p.io_read >= 0}
-        gezien = {"tijd": nu, "bezig": bezig, "totaal": totaal, "lezen": lezen, "schrijven": schrijven,
-                  "schijf_ms": schijf_ms, "binnen": binnen, "buiten": buiten,
+        gezien = {"tijd": nu, "bezig": bezig, "totaal": totaal, "binnen": binnen, "buiten": buiten,
                   "proc": {p.pid: p.tijd for p in lijst}, "cores": kernen, "disks": schijven, "nets": adapters,
                   "io": io}
         v = self.vorige or gezien
@@ -601,14 +587,15 @@ class Meter:
             # Nooit meer dan de hele computer (100%), en nooit minder dan niets.
             proc_procent = {p.pid: min(max(p.tijd - v["proc"].get(p.pid, p.tijd), 0) / d_totaal * 100, 100.0)
                             for p in lijst}
+            extra = self._extra(v, gezien, dt, lijst)
+            disks = extra["disks"].values()
             snel = {
                 "processor": min(max((bezig - v["bezig"]) / d_totaal * 100, 0.0), 100.0) if self.vorige else 0.0,
-                "schijf": max(((lezen - v["lezen"]) + (schrijven - v["schrijven"])) / dt, 0.0),
-                "schijf_bezig": min(max((schijf_ms - v["schijf_ms"]) / (dt * 1000) * 100, 0.0), 100.0)
-                if self.vorige else 0.0,
+                # All disks together, and how busy the busiest one is now.
+                "schijf": sum(d["read"] + d["write"] for d in disks),
+                "schijf_bezig": max((d["active"] for d in disks), default=0.0),
                 "binnen": max((binnen - v["binnen"]) / dt, 0.0), "buiten": max((buiten - v["buiten"]) / dt, 0.0),
             }
-            extra = self._extra(v, gezien, dt, lijst)
         info = meminfo()
         mem_totaal, mem_vrij = info.get("MemTotal", 0), info.get("MemAvailable", 0)
         taken = groepeer(lijst, proc_procent, extra["disk_pid"])

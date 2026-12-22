@@ -88,7 +88,7 @@ import bugos_tasks as bt  # noqa: E402
 klopt(bt.cpu_tijden() == (1000, 10000), "processor: bezig en totaal uit /proc/stat")
 klopt(bt.aantal_kernen() == 2, "processor: 2 kernen")
 klopt(bt.geheugen() == (16000000 * 1024, 8000000 * 1024), "geheugen: totaal en beschikbaar")
-klopt(bt.schijf_tellers() == (2000 * 512, 4000 * 512, 120), "schijf: alleen hele schijven (geen sda1, geen loop)")
+klopt(bt.disk_counters() == {"sda": (2000 * 512, 4000 * 512, 120)}, "schijf: alleen hele schijven (geen sda1, geen loop)")
 klopt(bt.netwerk_tellers() == (5000, 3000), "internet: zonder lo en docker")
 klopt(bt.temperatuur() is None and bt.videokaart() is None, "temperatuur en videokaart: niet aanwezig, geen fout")
 # U400: acpitz (moederbord) als hwmon0 en de echte processor als hwmon1: de processor telt.
@@ -557,6 +557,21 @@ try:
     _klok[0] += 2.0
     stat2((5000, 9000), (1000, 13000))
     _h = {h.naam: h for h in _meter2.meet()["history"]}
+    # B559: two disks. The system disk has worked an hour in all and sleeps now; the disk with the games is busy all the
+    # time. 'Busy' is about the busiest disk now, not about the one that did most since the computer started. And a
+    # stick that is pulled out does not make the disks that stay look idle.
+    _stat_559 = "8 {} {} 9 0 {} 0 9 0 0 0 0 {} 0 0 0\n".format
+    schrijf(PROC2 / "diskstats", _stat_559(0, "sda", 900_000, 3_600_000) + _stat_559(16, "sdb", 0, 5_000)
+            + _stat_559(32, "sdc", 800_000, 9))
+    _meter559 = bt.Meter()
+    _meter559.meet()
+    _klok[0] += 2.0
+    stat2((7000, 9000), (1000, 15000))
+    schrijf(PROC2 / "diskstats", _stat_559(0, "sda", 900_000, 3_600_000) + _stat_559(16, "sdb", 40_000, 7_000))
+    _m559 = _meter559.meet()
+    klopt(round(_m559["schijf_bezig"]) == 100 and _m559["schijf"] == 40_000 * 512 / 2,
+          f"B559: Disk: busy and speed are those of the disk that works now ({_m559['schijf_bezig']:.0f}%, "
+          f"{_m559['schijf']:.0f} bytes per second; per disk {_m559['disks']})")
     klopt(_hff is not None and _hff.naam in _h and not _h[_hff.naam].running
           and _h[_hff.naam].cpu_time == _hff.cpu_time,
           "App history: a program that closed stays in the list, with what it used")
