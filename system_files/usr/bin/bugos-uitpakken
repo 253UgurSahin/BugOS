@@ -498,7 +498,8 @@ class Uitpakken(QWidget):
             self.modus = "uitpakken"
             self.wachtrij = [Path(p) for p in paden]
             self.uitgepakt: list[Path] = []
-            self.rij_fouten: list[str] = []      # what went wrong, one line for each archive: shown at the end
+            self.rij_regels: list[str] = []      # what went wrong or was left out, a line for each archive: shown at the end
+            self.rij_soort = "let_op"
             self.meer_dan_een = len(paden) > 1
             QTimer.singleShot(0, self._volgende_uit_rij)
         elif paden:
@@ -1022,11 +1023,6 @@ class Uitpakken(QWidget):
 
     def _uitgepakt(self, res: up.Resultaat) -> None:
         doel, _kies, _strip, _vervang, toon = self.na_klus
-        if self.modus == "uitpakken":
-            self.uitgepakt.append(toon)
-            self._volgende_uit_rij()
-            return
-        self.stapel.setCurrentWidget(self.lijst_rand)
         naar = doel.name or str(doel)
         delen = [t("Klaar: 1 bestand uitgepakt naar '{folder}'.", "Done: 1 file extracted to '{folder}'.").format(folder=naar)
                  if res.bestanden == 1 else
@@ -1037,6 +1033,11 @@ class Uitpakken(QWidget):
         if res.bestond:
             delen.append(t("1 bestand stond er al.", "1 file was already there.") if len(res.bestond) == 1 else
                          t("{n} bestanden stonden er al.", "{n} files were already there.").format(n=len(res.bestond)))
+        if self.modus == "uitpakken":
+            self.uitgepakt.append(toon)
+            self._rij_verder(" ".join(delen) if res.overgeslagen else "", soort="let_op")
+            return
+        self.stapel.setCurrentWidget(self.lijst_rand)
         self.melding(" ".join(delen), "let_op" if res.overgeslagen else "goed")
         start("bugos-files", str(toon))     # laten zien wat er uitgepakt is (zoals Windows)
 
@@ -1216,11 +1217,14 @@ class Uitpakken(QWidget):
 
         QTimer.singleShot(0, lambda: self._start_klus(lees, gelezen, mislukt))
 
-    def _rij_verder(self, fout: str = "", stop: bool = False) -> None:
-        """On to the next archive (stop: to none of them). fout: what the window has to say about this one at the end."""
-        if fout:
+    def _rij_verder(self, regel: str = "", soort: str = "fout", stop: bool = False) -> None:
+        """On to the next archive (stop: to none of them). regel: what the window has to say about this one at the end."""
+        if regel:
             naam = self.archief.name
-            self.rij_fouten.append(f"'{naam}': {fout}" if self.meer_dan_een and naam not in fout else fout)
+            kaal = soort == "let_op" or not self.meer_dan_een or naam in regel      # it is clear which archive this is about
+            self.rij_regels.append(regel if kaal else f"'{naam}': {regel}")
+            if soort == "fout":
+                self.rij_soort = "fout"
         if stop:
             self._klaar_met_rij(gestopt=True)
         else:
@@ -1229,13 +1233,13 @@ class Uitpakken(QWidget):
     def _klaar_met_rij(self, gestopt: bool = False) -> None:
         if self.uitgepakt and not gestopt:
             start("bugos-files", str(self.uitgepakt[-1]))
-        if not self.rij_fouten:
+        if not self.rij_regels:
             self.close()
             return
-        regels = self.rij_fouten[:3]
-        if len(self.rij_fouten) > 3:
-            regels.append(t("en nog {n}", "and {n} more").format(n=len(self.rij_fouten) - 3))
-        self.melding("\n".join(regels), "fout", blijf=True)
+        regels = self.rij_regels[:3]
+        if len(self.rij_regels) > 3:
+            regels.append(t("en nog {n}", "and {n} more").format(n=len(self.rij_regels) - 3))
+        self.melding("\n".join(regels), self.rij_soort, blijf=True)
         self._toon_klaar_scherm(t("Gestopt", "Stopped") if gestopt else t("Klaar", "Done") if self.uitgepakt else "")
 
     def _toon_klaar_scherm(self, kop: str = "") -> None:

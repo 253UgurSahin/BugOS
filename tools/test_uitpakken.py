@@ -1493,6 +1493,18 @@ QTest.qWait(50)
 klopt(w3.banner.height() >= w3.banner.heightForWidth(w3.banner.width()) and w3.bezig_stop.visibleRegion().boundingRect().size() ==
       w3.bezig_stop.size(), f"and the window has room for all of it ({w3.size()}, {w3.banner.size()})")
 w3.close()
+# B107: files that were left out are named here too, as in the ordinary window. Nothing left out: it closes.
+w3, plek, mappen = in_a_row("kwaad.zip", "los.zip")
+klopt(mappen == {"goed", "los"} and w3.isVisible() and w3.bezig_kop.text() == "Klaar" and w3.banner.soort == "let_op"
+      and w3.banner.tekst.text() == "Klaar: 2 bestanden uitgepakt naar 'goed'. 4 overgeslagen: niet veilig of geen gewoon bestand."
+      and gestart == [("bugos-files", str(plek / "los"))],
+      f"--uitpakken: the window stays open to say what was left out ({w3.isVisible()}, {w3.banner.tekst.text()!r}, {gestart})")
+w3.close()
+w3, plek, mappen = in_a_row("kwaad.zip", "half.zip")
+klopt(w3.banner.soort == "fout" and w3.banner.tekst.text().split("\n") == [
+    "Klaar: 2 bestanden uitgepakt naar 'goed'. 4 overgeslagen: niet veilig of geen gewoon bestand.",
+    "'half.zip' is kapot of niet helemaal gedownload. Download het nog eens."], f"both of them ({w3.banner.tekst.text()!r})")
+w3.close()
 if HEEFT_ZIP:
     vragen.clear()
     antwoorden[:] = [None]
