@@ -896,6 +896,32 @@ shutil.rmtree(WORK, ignore_errors=True)
 lb.pad().unlink(missing_ok=True)
 os.environ["BUGOS_SCHIJVEN"] = str(TMP / "geen-schijven")
 
+# B633: what could not go back is named in your language, in the words of Settings.
+_names = {"taal": "nl", "regio": "nl_NL", "tijdzone": "Europe/Amsterdam", "toetsenborden": [["us", ""]], "donker": True}
+_setters = {n: getattr(bi, n) for n in ("zet_taal", "zet_regio", "zet_tijdzone", "zet_toetsenborden", "zet_donker",
+                                        "zet_aanwijzer", "zet_schaal")}
+_said = {}
+for _lang in ("en", "nl"):
+    for _name in _setters:
+        setattr(bi, _name, lambda *a: False)
+    lb.ACTIEF = lb.Logboek()
+    for _name, _old in _names.items():
+        lb.onthoud("instelling", naam=_name, oud=_old)
+    lb.onthoud("muis", sysnaam="event5", wat="snelheid", oud=0.0)
+    lb.onthoud("schaal", oud=1.0, scherm="DP-1")
+    lb.ACTIEF = None
+    bugos_base.TAAL = _lang
+    _said[_lang] = [u.tekst for u in lb.terugdraaien() if u.deel == "instellingen"]
+bugos_base.TAAL = "nl"
+for _name, _setter in _setters.items():
+    setattr(bi, _name, _setter)
+klopt(_said == {
+    "en": ["Not everything could go back (date and time format, keyboard, language, light or dark, mouse, scale, time zone). "
+           "Check Settings."],
+    "nl": ["Niet alles kon terug (licht of donker, muis, notatie van datum en tijd, schaal, taal, tijdzone, toetsenbord). "
+           "Kijk in Instellingen."]},
+      f"B633: undo names the settings that could not go back in your language ({_said})")
+
 # Een logboek met één bestand: dan staat het blok er, en de knop werkt.
 _los = THUIS / "Documents" / "van-windows.txt"
 _los.write_text("x")

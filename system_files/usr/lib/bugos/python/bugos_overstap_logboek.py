@@ -397,6 +397,12 @@ def _zet_firefox_voorkeuren_terug(actie: dict) -> str:
     return "goed"
 
 
+# The settings of the log, for a list on screen: in the words of Settings.
+SETTING_NAMES = {"taal": ("taal", "language"), "regio": ("notatie van datum en tijd", "date and time format"),
+                 "tijdzone": ("tijdzone", "time zone"), "toetsenborden": ("toetsenbord", "keyboard"),
+                 "donker": ("licht of donker", "light or dark"), "muis": ("muis", "mouse"), "grootte": ("schaal", "scale")}
+
+
 def terugdraaien(boek: Logboek | None = None) -> list[ot.Uitslag]:
     """Draai alles in het logboek terug, achterstevoren. Geeft per onderdeel een Uitslag. Na afloop krijgt het
     logboek een andere naam (een volgende overstap begint schoon)."""
@@ -550,9 +556,10 @@ def terugdraaien(boek: Logboek | None = None) -> list[ot.Uitslag]:
                                      "Choose your wallpaper in Settings > Appearance.")))
     if instellingen_ok or instellingen_mis:
         if instellingen_mis:
+            names = sorted({t(*SETTING_NAMES.get(n, (n, n))) for n in instellingen_mis})
             uit.append(ot.Uitslag("instellingen", ZELF, t("Niet alles kon terug ({w}). Kijk in Instellingen.",
                                                           "Not everything could go back ({w}). Check Settings.").format(
-                                                              w=", ".join(sorted(set(instellingen_mis))))))
+                                                              w=", ".join(names))))
         else:
             tekst = t("Je instellingen zijn weer zoals ze waren.", "Your settings are back to how they were.")
             if {"taal", "regio"} & set(instellingen_ok):
