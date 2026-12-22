@@ -255,6 +255,19 @@ LaagVenster {
     onScreenChanged: r.zetTrayEind(screen, trayEind)
     // y for an app's own tray menu: just above the bar, or just below a bar at the top.
     function vakY() { return boven ? r.paneelRuimte : (screen ? screen.height : 800) - r.paneelRuimte }
+    // How many notches of the wheel this is, on this button (120 is one). A touchpad sends a small piece about every 8 ms:
+    // those are added up. Each of them counted as a notch, and one small swipe took the volume to about 95 % (B197).
+    property var _wheelButton: null
+    property real _wheelRest: 0
+    function wheelNotches(button, delta) {
+        if (_wheelButton !== button || delta * _wheelRest < 0)
+            _wheelRest = 0   // another button, or back the other way
+        _wheelButton = button
+        _wheelRest += delta
+        const notches = Math.trunc(_wheelRest / 120)
+        _wheelRest -= notches * 120
+        return notches
+    }
     // De uitleg bij een knop die je aanwijst (boven de taakbalk, in het midden van de knop).
     function wijsAan(knop, aan) {
         paneel.r.uitlegBij(aan ? knop.uitleg : "", plekVan(knop, knop.width / 2), paneel.screen, knop)
@@ -617,7 +630,11 @@ LaagVenster {
                                     else
                                         paneel.r.vakMenu(paneel.screen, x, vakKnop.index)
                                 }
-                                onWheel: wheel => systeemvak.scroll(vakKnop.index, wheel.angleDelta.y > 0 ? 1 : -1)
+                                onWheel: wheel => {
+                                    const notches = paneel.wheelNotches(vakKnop, wheel.angleDelta.y)
+                                    if (notches !== 0)
+                                        systeemvak.scroll(vakKnop.index, notches)
+                                }
                             }
                         }
                     }
@@ -645,9 +662,12 @@ LaagVenster {
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                         onWheel: event => {
                             const v = paneel.status.volume
+                            const notches = paneel.wheelNotches(snelKnop, event.angleDelta.y)
                             if (typeof v !== "number")
                                 return
-                            const nieuw = Math.max(0, Math.min(100, v + (event.angleDelta.y > 0 ? 5 : -5)))
+                            const nieuw = Math.max(0, Math.min(100, v + 5 * notches))
+                            if (nieuw === v)
+                                return
                             paneel.r.trayStatus = Object.assign({}, paneel.status, { volume: nieuw })
                             paneel.r.snelZet("volume", nieuw)
                         }

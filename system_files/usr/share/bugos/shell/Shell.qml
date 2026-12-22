@@ -446,9 +446,12 @@ Houder {
     Connections {
         target: opdracht
         function onKlaar(sleutel, code, uitvoer) {
-            if (sleutel === "snelzet") {   // a change answered (also when it failed): see snelLezen
+            const changed = sleutel === "snelzet" || sleutel.startsWith("snelzet:")
+            if (changed) {   // a change answered (also when it failed): see snelLezen
                 root.snelZetBezig = Math.max(0, root.snelZetBezig - 1)
                 root.snelZetKlaar++
+                if (root.setWaitingValue(sleutel.slice(8)))
+                    return   // this answer still has the value before the last one
             } else if (sleutel.startsWith("snel:")
                        && (root.snelZetBezig > 0 || Number(sleutel.slice(5)) !== root.snelZetKlaar))
                 return   // read before a change was done: it would show the state from before that change
@@ -460,7 +463,7 @@ Houder {
                     root.appsTel++
                     root.rememberPendingLaunchers()
                 }
-                else if (sleutel === "snelzet" || sleutel.startsWith("snel:")) {
+                else if (changed || sleutel.startsWith("snel:")) {
                     root.snelStatus = root.keepLate(JSON.parse(uitvoer),
                                                     Object.assign({}, root.snelStatus, root.trayStatus))
                     // Wat het snelmenu weet, weten de icoontjes op de taakbalk dan ook meteen.
@@ -500,9 +503,28 @@ Houder {
     property int snelZetBezig: 0
     property int snelZetKlaar: 0
     function snelLezen() { startData(["--snel"], "snel:" + snelZetKlaar) }
+    // A number (the volume, the brightness) can come as a whole row, from the wheel on the taskbar or the controller: one
+    // program at a time, and when that is done the last value. All at once they finished in any order, and the volume
+    // stayed at one in the middle (B197).
+    property var waitingValues: ({})   // setting -> the value that waits for the one that is being set ("": none)
     function snelZet(wat, waarde) {
+        const value = String(waarde), isNumber = /^[0-9]+$/.test(value)
+        if (isNumber && wat in waitingValues) {
+            waitingValues[wat] = value
+            return
+        }
+        if (isNumber)
+            waitingValues[wat] = ""
         snelZetBezig++
-        startData(["--zet", wat, String(waarde)], "snelzet")
+        startData(["--zet", wat, value], isNumber ? "snelzet:" + wat : "snelzet")
+    }
+    // The setting is done: set the value that came in meanwhile. False: there was none.
+    function setWaitingValue(wat) {
+        const value = waitingValues[wat] || ""
+        delete waitingValues[wat]
+        if (value !== "")
+            snelZet(wat, value)
+        return value !== ""
     }
 
     Component.onCompleted: {

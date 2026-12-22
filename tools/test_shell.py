@@ -104,7 +104,7 @@ class NepOpdracht(QObject):
             self.without_token.append(argv)
         if sleutel == "gegevens":
             QTimer.singleShot(0, lambda: self.klaar.emit(sleutel, 0, json.dumps(self.gegevens or GEGEVENS)))
-        elif sleutel.startswith("snel:") or (sleutel == "snelzet" and not self.snelzet_wacht):
+        elif sleutel.startswith("snel:") or (sleutel.split(":")[0] == "snelzet" and not self.snelzet_wacht):
             QTimer.singleShot(0, lambda: self.klaar.emit(sleutel, 0, json.dumps(SNEL)))
         elif sleutel == "schermkeuze-lees" and not self.schermen_wacht:
             QTimer.singleShot(0, self.geef_schermen)
@@ -367,6 +367,7 @@ class NepSysteemvak(QAbstractListModel):
                        "heeftMenu": False, "alleenMenu": False, "sleutel": "b"}]
         self.geactiveerd: list[int] = []
         self.geklikt: list[tuple[int, int]] = []
+        self.scrolled: list[tuple[int, int]] = []
 
     def rowCount(self, _ouder=QModelIndex()):  # noqa: N802
         return len(self.items)
@@ -388,8 +389,8 @@ class NepSysteemvak(QAbstractListModel):
         pass
 
     @Slot(int, int)
-    def scroll(self, *_a):
-        pass
+    def scroll(self, row, steps):
+        self.scrolled.append((row, steps))
 
     @Slot(int, result="QVariantList")
     def menu(self, rij):
@@ -923,6 +924,7 @@ klopt(systeemvak.geklikt == [(0, 9)] and not los.isVisible(), "een keuze in het 
 
 # Klikken met de muis op een pictogram in het systeemvak: links opent de app (Activate), rechts zijn menu.
 from PySide6.QtCore import QPoint, QPointF  # noqa: E402
+from PySide6.QtGui import QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 vak = paneel.findChild(QObject, "systeemvak")
 vak_knop = next((k for k in vak.childItems() if k.property("titel") == "Steam"), None) if vak else None
@@ -938,6 +940,71 @@ klopt(los.isVisible() and [r["tekst"] for r in los.property("platteRegels").toVa
       "rechts klikken op Steam: zijn menu")
 roep(los, "sluit")
 wacht()
+# The wheel on the quick menu button: 5 % for each notch (120). A touchpad sends many small events, for the same distance
+# together as much as one notch. Each of them was a whole step, so one small swipe took the volume to about 95 % (B197).
+
+
+def wheel(part, *deltas):
+    """Scroll with the pointer on this part of the taskbar: a mouse wheel is 120 for each notch, a touchpad much less."""
+    place = part.mapToScene(QPointF(part.width() / 2, part.height() / 2))
+    for d in deltas:
+        app.sendEvent(paneel, QWheelEvent(place, place, QPoint(0, 0), QPoint(0, d), Qt.MouseButton.NoButton,
+                                          Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False))
+
+
+quick_button = paneel.findChild(QObject, "snelKnop")
+
+
+def volumes() -> list[int]:
+    return [int(a[3]) for a, _s in opdracht.uitgevoerd if a[1:3] == ["--zet", "volume"]]
+
+
+def tray_volume(value=None):
+    if value is not None:
+        root.setProperty("trayStatus", {"internet": "wifi", "volume": value, "stil": False})
+        opdracht.uitgevoerd.clear()
+        wacht()
+    return waarde("trayStatus").get("volume")
+
+
+_status_before = [(n, root.property(n)) for n in ("trayStatus", "snelStatus")]
+tray_volume(50)
+wheel(quick_button, *[12] * 10, 0)
+wacht()
+_swipe = volumes()
+tray_volume(50)
+wheel(quick_button, 110)
+wheel(quick_button, -120)
+wacht()
+klopt(_swipe == [55] and volumes() == [45],
+      f"a swipe on the touchpad as long as one notch: one step of 5 %, up {_swipe} and, after a start the other way, down {volumes()}")
+# The wheel turns faster than the volume can be set: one program at a time, and then the last value. All at once they were
+# done in any order, and the volume stayed somewhere in the middle.
+tray_volume(50)
+opdracht.snelzet_wacht = True
+for _ in range(4):
+    wheel(quick_button, 120)
+    wacht(30)
+_first = volumes()
+opdracht.klaar.emit("snelzet:volume", 0, json.dumps(dict(SNEL, volume=55)))
+wacht()
+_then, _shown_volume = volumes(), tray_volume()
+opdracht.klaar.emit("snelzet:volume", 0, json.dumps(dict(SNEL, volume=70)))
+wacht()
+opdracht.snelzet_wacht = False
+klopt(_first == [55] and _then == [55, 70] == volumes() and _shown_volume == 70 == tray_volume() and waarde("snelZetBezig") == 0,
+      f"four fast notches: the first, and when that is done the last ({_first}, {_then}); the taskbar shows the last ({_shown_volume})")
+tray_volume(100)
+wheel(quick_button, 120)
+wacht()
+klopt(volumes() == [], f"already at 100 %: nothing is started ({volumes()})")
+systeemvak.scrolled.clear()
+wheel(vak_knop, *[12] * 10, 0, -240)
+wacht()
+klopt(systeemvak.scrolled == [(0, 1), (0, -2)], f"a tray icon gets whole notches too ({systeemvak.scrolled})")
+for _name, _value in _status_before:
+    root.setProperty(_name, _value)
+
 # A click on the bar while Start is open: the bar gets it (the catch layer leaves the bar free) and closes Start
 # itself, as the task list does (appUsed), for a tray icon and for an empty part of the bar too (like Windows 11).
 QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "start"), Q_ARG("QVariant", None))
