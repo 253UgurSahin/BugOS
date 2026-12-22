@@ -15,6 +15,7 @@ Sessie start de shell in een pseudo-terminal (pty), zoals elke terminal dat doet
 """
 from __future__ import annotations
 
+import bisect
 import codecs
 import contextlib
 import fcntl
@@ -108,13 +109,14 @@ def _uniek(s: Stijl) -> Stijl:
 
 class Regel:
     """Een regel van het scherm: per vakje een teken en een stijl. Een breed teken (中, een emoji) staat in twee
-    vakjes: het teken in het eerste, "" in het tweede. door: de regel loopt vanzelf door op de volgende (te lang)."""
+    vakjes: het teken in het eerste, "" in het tweede. door: de regel loopt vanzelf door op de volgende (te lang); it is
+    the number of cells that were used here then, also when the window gets another width (0: it does not run on)."""
     __slots__ = ("tekens", "stijlen", "door")
 
     def __init__(self, breed: int, stijl: Stijl = GEWOON):
         self.tekens: list[str] = [" "] * breed
         self.stijlen: list[Stijl] = [stijl] * breed
-        self.door = False
+        self.door = 0
 
     def tekst(self) -> str:
         return "".join(self.tekens)
@@ -414,7 +416,7 @@ class Scherm:
 
     def _doorloop(self) -> None:
         """De regel is vol: verder op de volgende (en onthoud dat het één lange regel was)."""
-        self.regels[self.y].door = True
+        self.regels[self.y].door = self.kolommen if self._wrap_wacht else self.x      # (x: a wide character does not fit)
         self.x = 0
         self._index()
 
@@ -746,7 +748,7 @@ class Scherm:
             self._breek_breed(rg, self.x)
             rg.tekens[self.x:] = [" "] * (k - self.x)
             rg.stijlen[self.x:] = [leeg] * (k - self.x)
-            rg.door = False
+            rg.door = 0
         elif hoe == 1:
             self._breek_breed(rg, self.x + 1)
             rg.tekens[:self.x + 1] = [" "] * (self.x + 1)
@@ -754,7 +756,7 @@ class Scherm:
         elif hoe == 2:
             rg.tekens[:] = [" "] * k
             rg.stijlen[:] = [leeg] * k
-            rg.door = False
+            rg.door = 0
 
     def _wis_scherm(self, hoe: int) -> None:
         if hoe == 0:
@@ -1050,10 +1052,10 @@ class Scherm:
             rg = self.regel_op(rid)
             if rg is None:
                 continue
-            van = k1 if (rid == r1 or blok) else 0
-            tot = k2 if (rid == r2 or blok) else len(rg.tekens)
-            stuk = "".join(rg.tekens[van:min(tot, self.kolommen)])
             doorlopend = rg.door and rid != r2 and not blok
+            van = k1 if (rid == r1 or blok) else 0
+            tot = k2 if (rid == r2 or blok) else rg.door if doorlopend else len(rg.tekens)
+            stuk = "".join(rg.tekens[van:min(tot, self.kolommen)])
             delen.append(stuk if doorlopend else stuk.rstrip(" "))
             if not doorlopend and rid != r2:
                 delen.append("\n")
@@ -1091,38 +1093,79 @@ class Scherm:
             e -= 1
         return b, e
 
-    def regel_tekst(self, rg: Regel) -> tuple[str, list[int]]:
-        """De tekst van een regel, met per letter de kolom waar hij staat (brede tekens nemen twee vakjes)."""
-        tekst: list[str] = []
-        kol: list[int] = []
-        for x, c in enumerate(rg.tekens[:self.kolommen]):
-            if c == "":
-                continue
-            for d in c:
-                tekst.append(d)
-                kol.append(x)
-        return "".join(tekst), kol
+    def _long_line(self, rid: int, most: int = 0) -> tuple[str, list[int], list[int]]:
+        """The text from row rid on, with the rows on which it runs on (at most about so many cells): the text, the cell of
+        every character (they count on from row to row; the last number is the end), and the first cell of every row."""
+        text: list[str] = []
+        cells: list[int] = []
+        rows: list[int] = []
+        end = 0
+        while (rg := self.regel_op(rid)) is not None:
+            rows.append(end)
+            used = rg.door or len(rg.tekens)          # (also what a smaller window does not show)
+            for x, c in enumerate(rg.tekens[:used], end):
+                if c:
+                    text.append(c)
+                    cells.extend([x] * len(c))       # (an accent is in the cell of its letter)
+            end += used
+            rid += 1
+            if not rg.door or 0 < most <= end:
+                break
+        return "".join(text), [*cells, end], rows
+
+    @staticmethod
+    def _place(rid: int, cells: list[int], rows: list[int], b: int, e: int) -> tuple[int, int, int]:
+        """Characters b to e of a _long_line from row rid: (row, first cell, end), see pieces."""
+        row = bisect.bisect_right(rows, cells[b]) - 1
+        return rid + row, cells[b] - rows[row], cells[bisect.bisect_right(cells, cells[e - 1])] - rows[row]
+
+    def pieces(self, rid: int, b: int, e: int) -> list[tuple[int, int, int]]:
+        """Where something is on the screen that starts on row rid: (row, first cell, end) for each row. The end counts on
+        from row to row, so for something that fits on one row it is one piece: the same three numbers."""
+        found = []
+        while e > 0 and (rg := self.regel_op(rid)) is not None:
+            used = rg.door or e
+            found.append((rid, b, min(e, used)))
+            rid, b, e = rid + 1, 0, e - used
+        return found
+
+    def link_op(self, rid: int, kol: int) -> tuple[int, int, int, str] | None:
+        """The web address in this cell: (row, first cell, end, address), see pieces. Also when it is longer than the window
+        is wide; one of more than 8,000 characters is not an address."""
+        first, most = rid, 8000
+        while first > self.eerste_id() and (above := self.regel_op(first - 1)) is not None and above.door:
+            first -= 1
+            most += above.door
+            if most > 16000:
+                break
+        text, cells, rows = self._long_line(first, most)
+        if rid - first >= len(rows):
+            return None
+        here = rows[rid - first] + kol
+        for b, e, address in links_in(text):
+            whole = e - b <= 8000 and (cells[-1] < most or e < len(text))
+            if whole and cells[b] <= here <= cells[e - 1]:
+                return *self._place(first, cells, rows, b, e), address
+        return None
 
     def zoek(self, term: str, hoofdletters: bool = False) -> list[tuple[int, int, int]]:
-        """Alle plekken waar term staat: (regel-id, beginkolom, eindkolom)."""
+        """Alle plekken waar term staat: (regel-id, beginkolom, eindkolom), see pieces."""
         if not term:
             return []
         uit = []
         zoek_term = term if hoofdletters else term.lower()
-        for rid in range(self.eerste_id(), self.scherm_id() + self.rijen):
-            rg = self.regel_op(rid)
-            if rg is None:
-                continue
-            tekst, kol = self.regel_tekst(rg)
+        rid = self.eerste_id()
+        while rid < self.scherm_id() + self.rijen:
+            tekst, cells, rows = self._long_line(rid)
             if not hoofdletters:
                 tekst = tekst.lower()
             begin = tekst.find(zoek_term)
-            while begin >= 0 and begin < len(kol):
-                eind = begin + len(zoek_term) - 1
-                eind_kol = kol[min(eind, len(kol) - 1)]
-                eind_kol += 2 if eind_kol + 1 < len(rg.tekens) and rg.tekens[eind_kol + 1] == "" else 1
-                uit.append((rid, kol[begin], eind_kol))
+            while 0 <= begin < len(cells) - 1:
+                found = self._place(rid, cells, rows, begin, min(begin + len(zoek_term), len(cells) - 1))
+                if any(b < self.kolommen for _r, b, _e in self.pieces(*found)):        # (you can see some of it)
+                    uit.append(found)
                 begin = tekst.find(zoek_term, begin + max(1, len(zoek_term)))
+            rid += max(1, len(rows))
         return uit
 
 

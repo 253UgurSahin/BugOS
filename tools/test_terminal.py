@@ -307,6 +307,37 @@ klopt(s.alles().startswith("Hallo") and s.alles().endswith("HALLO"), "alles kopi
 klopt(bt.links_in("zie https://bugos.nl/a_(b). en www.x.org,") ==
       [(4, 26, "https://bugos.nl/a_(b)"), (31, 40, "https://www.x.org")],
       "adressen herkennen (zonder de punt of komma erachter)")
+# B451: what runs over the edge of the window is one line: for a web address, for Find and for copying.
+_digits = "".join(f"{i:02}" for i in range(15))
+_address = f"https://bugos.nl/{_digits}/end"
+s = scherm(20, 8)
+s.voer(f"see {_address} now\r\nhttps://x.org/one\r\nnext".encode())
+_found = [s.link_op(rid, col) for rid, col in ((0, 5), (1, 0), (2, 14), (0, 1), (2, 15), (3, 16), (4, 0))]
+klopt(_found == [(0, 4, 55, _address)] * 3 + [None, None, (3, 0, 17, "https://x.org/one"), None],
+      f"an address of three rows: the whole of it, on each row ({_found})")
+klopt(s.pieces(0, 4, 55) == [(0, 4, 20), (1, 0, 20), (2, 0, 15)] and s.pieces(3, 0, 17) == [(3, 0, 17)],
+      f"and where it stands on the rows ({s.pieces(0, 4, 55)})")
+klopt(s.zoek("0809") == [(1, 17, 21)] and s.zoek("/END") == [(2, 11, 15)] and s.zoek("endnow") == s.zoek("onenext") == [],
+      f"Find sees text that runs over the edge ({s.zoek('0809')}, {s.zoek('/END')})")
+_all = s.alles()
+for _columns in (31, 12, 20):
+    s.maat(_columns, 8)
+    klopt(s.link_op(1, 3) == (0, 4, 55, _address) and s.zoek("0809") == [(1, 17, 21)],
+          f"the same after the window became {_columns} wide ({s.link_op(1, 3)}, {s.zoek('0809')})")
+    if _columns >= 20:
+        klopt(s.alles() == _all, f"and copying gives the same text ({s.alles()!r})")
+    else:
+        klopt(s.zoek("x.org/one") == [(3, 8, 17)] and s.zoek("one") == s.zoek("now") == [],
+              f"Find leaves out what a small window does not show ({s.zoek('x.org/one')}, {s.zoek('one')})")
+s = scherm(5, 4)
+s.voer("abcd中中x".encode())
+klopt(s.zoek("d中") == [(0, 3, 6)] and s.pieces(0, 3, 6) == [(0, 3, 4), (1, 0, 2)] and s.alles() == "abcd中中x",
+      f"a wide character that did not fit any more: no gap in the text ({s.zoek('d中')}, {s.pieces(0, 3, 6)}, {s.alles()!r})")
+s = scherm(50, 400)
+s.voer(b"https://bugos.nl/" + b"a" * 15000)
+_begin = time.monotonic()
+klopt(s.link_op(0, 3) is None and s.link_op(150, 3) is None and time.monotonic() - _begin < 1,
+      "an endless address is no link: no half one, and no waiting")
 
 # ===================================================================================================== lijntjes en blokjes
 klopt(bt.kader_lijnen("─") == (0, 1, 0, 1, False) and bt.kader_lijnen("│") == (1, 0, 1, 0, False),
@@ -758,6 +789,37 @@ QTest.mouseMove(v, plek)
 klopt(v._link is not None and v.cursor().shape() == Qt.CursorShape.PointingHandCursor, "een adres onder de muis: een handje")
 QTest.mouseClick(v, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, plek)
 klopt(geopend == ["https://bugos.nl/hulp"], "Ctrl+klik opent het adres")
+# B451: the same for an address that is longer than the window is wide, on each row.
+_columns = v.scherm.kolommen
+_long = "https://bugos.nl/" + "".join(f"{i:03}" for i in range(_columns // 2))
+v.scherm.voer(f"\r\n{_long}\r\n".encode())
+v._na_uitvoer()
+_rows = [rid for rid in range(v.zicht_id(), v.zicht_id() + v.scherm.rijen) if (v.scherm.link_op(rid, 0) or [""])[-1] == _long]
+
+
+def _dot(row: int, col: float, y: float) -> str:
+    """The colour on the screen in this cell, y from 0 (top) to 1."""
+    picture = v.grab().toImage()
+    ratio = picture.devicePixelRatio()
+    return picture.pixelColor(int((v.marge + col * v.cel_b) * ratio),
+                              int((v.marge + (row - v.zicht_id() + y) * v.cel_h) * ratio)).name()
+
+
+geopend.clear()
+_accent = app_mod.QColor(app_mod.K["accent"]).name()
+_lines = []
+for rid in _rows:
+    plek = QPoint(int(v.marge + 3.5 * v.cel_b), int(v.marge + (rid - v.zicht_id() + .5) * v.cel_h))
+    QTest.mouseMove(v, plek)
+    _lines.append([_dot(row, 3.5, 1 - (v.dun + 1) / v.cel_h / 2 - .5 / v.cel_h) == _accent for row in _rows])
+    QTest.mouseClick(v, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, plek)
+klopt(len(_rows) == 2 and geopend == [_long] * 2, f"Ctrl+click opens the whole address, on both rows ({geopend})")
+klopt(_lines == [[True, True]] * 2, f"and the whole address has the line under it ({_lines})")
+_edge = _long[_columns - 4:_columns + 4]
+v.zoek(_edge, False)
+klopt(len(v.treffers) == 1 and _dot(_rows[0], _columns - .9, .05) == _dot(_rows[1], .1, .05) == _accent != _dot(_rows[1], 9.1, .05),
+      f"Find lights it up on both sides of the edge ({v.treffers}, {_dot(_rows[0], _columns - .9, .05)}, {_dot(_rows[1], .1, .05)})")
+v.wis_zoeken()
 
 # Tekenen (alles een keer: kleuren, lijntjes, blokjes, brede tekens, kiezen, zoeken, cursorvormen).
 v.scherm.voer("\x1b[1;31mrood\x1b[0m \x1b[7momgekeerd\x1b[0m ┌─┐╔═╗╭╮ █▀▄░▒▓ 中文 👋  \x1b[4;9mlijn\x1b[0m"

@@ -727,15 +727,7 @@ class Veld(QWidget):
             self.update()
 
     def _link_op(self, pos: QPointF) -> tuple[int, int, int, str] | None:
-        rid, kol = self.cel_op(pos)
-        rg = self.scherm.regel_op(rid)
-        if rg is None:
-            return None
-        tekst, kolommen = self.scherm.regel_tekst(rg)
-        for b, e, adres in bt.links_in(tekst):
-            if kolommen and kolommen[b] <= kol <= kolommen[min(e, len(kolommen)) - 1]:
-                return rid, kolommen[b], kolommen[min(e, len(kolommen)) - 1] + 1, adres
-        return None
+        return self.scherm.link_op(*self.cel_op(pos))
 
     def link_onder(self, pos) -> str | None:
         link = self._link_op(QPointF(self.mapFromGlobal(pos)))
@@ -846,9 +838,11 @@ class Veld(QWidget):
         zoek_kleur.setAlpha(70)
         nu_kleur = QColor(K["accent"])
         treffers_per_regel: dict[int, list[tuple[int, int, bool]]] = {}
-        for i, (rid, b, en) in enumerate(self.treffers):
-            if boven <= rid < boven + s.rijen:
-                treffers_per_regel.setdefault(rid, []).append((b, en, i == self.treffer))
+        for i, (first, b, en) in enumerate(self.treffers):
+            if boven - en <= first < boven + s.rijen:        # (it can start above what you see, and run on into it)
+                for rid, van, tot in s.pieces(first, b, en):
+                    treffers_per_regel.setdefault(rid, []).append((van, tot, i == self.treffer))
+        link = {rid: (b, en) for rid, b, en in s.pieces(*self._link[:3])} if self._link else {}
         rechts = self.width()
         for rij in range(s.rijen):
             rid = boven + rij
@@ -892,8 +886,8 @@ class Veld(QWidget):
                         v = self._kleur(K["accent_tekst"])
                 self._teken_tekst(p, links, y, tekst, st, w, v)
             # Een adres onder de muis: onderstreept in het accent.
-            if self._link and self._link[0] == rid:
-                _r, b, en, _adres = self._link
+            if rid in link:
+                b, en = link[rid]
                 p.fillRect(QRectF(self.marge + b * self.cel_b, y + self.cel_h - self.dun - 1,
                                   (en - b) * self.cel_b, self.dun), self._kleur(K["accent"]))
         self._teken_cursor(p, pal)
