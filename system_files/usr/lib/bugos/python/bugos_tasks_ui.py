@@ -527,7 +527,7 @@ class Status(QWidget):
 # starttijd), nooit opnieuw opgebouwd: anders sprong je keuze elke twee seconden weg.
 
 REGEL_ROL = int(Qt.ItemDataRole.UserRole) + 1     # de bt.ProcesRegel zelf
-SORTEER_ROL = int(Qt.ItemDataRole.UserRole) + 2   # waarop een kolom sorteert
+SORTEER_ROL = int(Qt.ItemDataRole.UserRole) + 2   # waarop een kolom sorteert (sort_value)
 HEAT_ROLE = FRACTION_ROLE                         # 0..1: how full the meter bar in a cell is (Processor, Memory, Disk)
 
 
@@ -548,6 +548,12 @@ def rate_text(n: float) -> str:
         return "0 MB/s"
     tekst = f"{mb:.1f} MB/s" if mb < 10 else f"{mb:.0f} MB/s"
     return tekst.replace(".", ",") if TAAL == "nl" else tekst
+
+
+def sort_value(waarde: float | str) -> float | str:
+    """What Qt gets to sort on: every number as a float. PySide 6.11 hands a whole number over as int or, above
+    2,147,483,647, as long long, and Qt compares by the type of one of the two: 3 GB came below 50 MB."""
+    return waarde if isinstance(waarde, str) else float(waarde)
 
 
 class ProcesModel(QAbstractTableModel):
@@ -642,7 +648,7 @@ class ProcesModel(QAbstractTableModel):
         if rol == Qt.ItemDataRole.DisplayRole:
             return self.tekst(r, kolom)
         if rol == SORTEER_ROL:
-            return self.sorteer(r, kolom)
+            return sort_value(self.sorteer(r, kolom))
         if rol == REGEL_ROL:
             return r
         if rol == HEAT_ROLE and self.heat:

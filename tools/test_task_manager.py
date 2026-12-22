@@ -1425,6 +1425,31 @@ try:
     _eigen_d = _df.rowCount()
     venster.diensten_soort.gekozen.emit(0)
     klopt(_eigen_d == 2 and _df.rowCount() == 7, "Services page: 'Yours' shows only the services of your session")
+
+    # B540: sorting. The Qt for Python of the image gives Qt a whole number as int or, above 2,147,483,647, as long
+    # long, and Qt compares those two wrongly: a program of 3 GB came below one of 50 MB. So every number that a column
+    # sorts on is a float. (The newer version that runs this test does it right, so look at what Qt gets.)
+    def _sorteert_op(model, ouder=None) -> set:
+        rijen = range(model.rowCount(*([ouder] if ouder is not None else [])))
+        plek = (lambda i, k: model.index(i, k, ouder)) if ouder is not None else model.index
+        return {(model.headerData(k, _QtA.Orientation.Horizontal), type(plek(i, k).data(_tu2.SORTEER_ROL)).__name__)
+                for i in rijen for k in range(model.columnCount())}
+
+    venster.proces_model.zet(m["processen"])
+    _boom_540 = venster.boom_model
+    _soorten_540 = set().union(
+        *(_sorteert_op(x) for x in (venster.proces_model, venster.geschiedenis_model, venster.gebruikers_model,
+                                    venster.diensten_model)),
+        *(_sorteert_op(_boom_540, _boom_540.index(i, 0)) for i in range(_boom_540.rowCount())))
+    _fout_540 = sorted(x for x in _soorten_540 if x[1] not in ("float", "str"))
+    klopt(not _fout_540 and {("Geheugen", "float"), ("Schijf", "float"), ("Nummer", "float")} <= _soorten_540,
+          f"B540: every column sorts on a number with decimals or on text ({_fout_540})")
+    _df.sort(2, _QtA.SortOrder.AscendingOrder)
+    _status_540 = [_df.index(i, 2).data() for i in range(_df.rowCount())]
+    _df.sort(0, _QtA.SortOrder.AscendingOrder)
+    klopt(_status_540 == sorted(_status_540, key=lambda x: ("Draait", "Mislukt", "Gestopt").index(x))
+          and len(set(_status_540)) == 3,
+          f"B540: Services sorted on Status: what runs first, then what failed, then what is stopped ({_status_540})")
     _log.write_text("")
     _tv.vraag_ja = lambda *a, **k: False
     _kies_dienst("NetworkManager.service")

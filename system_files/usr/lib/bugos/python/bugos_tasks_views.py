@@ -30,7 +30,7 @@ from bugos_tasks_kit import (
     whole_percent,
 )
 from bugos_tasks_ui import (
-    HEAT_ROLE, REGEL_ROL, SORTEER_ROL, TOTAAL, Plooi, app_icoon, meter_fraction, procent_tekst, rate_text,
+    HEAT_ROLE, REGEL_ROL, SORTEER_ROL, TOTAAL, Plooi, app_icoon, meter_fraction, procent_tekst, rate_text, sort_value,
 )
 from bugos_shell import als_dialoog
 from bugos_ui import K, Knop, Pagina, Segment, label, px, start, t, vraag_ja
@@ -151,7 +151,7 @@ class ProcessTreeModel(QStandardItemModel):
         voorgrond = QColor(K["tekst2"]) if grijs else None
         for item, tekst, s, w in zip(rij, teksten, sorteer, warmte):
             self._zet(item, tekst, Qt.ItemDataRole.DisplayRole)
-            self._zet(item, s, SORTEER_ROL)
+            self._zet(item, sort_value(s), SORTEER_ROL)
             self._zet(item, w, HEAT_ROLE)
             self._zet(item, tip, Qt.ItemDataRole.ToolTipRole)
             if voorgrond is None:
@@ -342,7 +342,7 @@ class RowsModel(QAbstractTableModel):
         if rol == Qt.ItemDataRole.DisplayRole:
             return kolom.tekst(rij)
         if rol == SORTEER_ROL:
-            return kolom.sorteer(rij)
+            return sort_value(kolom.sorteer(rij))
         if rol == REGEL_ROL:
             return rij
         if rol == HEAT_ROLE and kolom.heat is not None:
@@ -497,7 +497,7 @@ def services_model() -> RowsModel:
                sub=lambda d: " · ".join(x for x in (d.description, t("Hoort bij BugOS", "Part of BugOS")
                                                     if d.protected else "") if x)),
         Column(t("Beschrijving", "Description"), lambda d: d.description, lambda d: d.description.lower()),
-        Column(t("Status", "Status"), bt.service_state_text, lambda d: (not bt.service_running(d), d.active),
+        Column(t("Status", "Status"), bt.service_state_text, lambda d: f"{int(not bt.service_running(d))} {d.active}",
                stip=lambda d: "goed" if bt.service_running(d) else ("fout" if d.active == "failed" else "uit")),
         Column(t("Opstarten", "Startup type"), bt.service_startup_text, lambda d: d.enabled),
         Column(t("Soort", "Type"), lambda d: t("Gebruiker", "User") if d.user else t("Systeem", "System"),
