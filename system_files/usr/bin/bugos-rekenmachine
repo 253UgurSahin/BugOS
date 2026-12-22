@@ -762,7 +762,8 @@ class Rekenmachine(QWidget):
             super().keyPressEvent(e)
             return
         code = {Qt.Key.Key_Return: "=", Qt.Key.Key_Enter: "=", Qt.Key.Key_Backspace: "weg",
-                Qt.Key.Key_Escape: "C", Qt.Key.Key_Delete: "CE", Qt.Key.Key_F9: "±"}.get(sleutel)
+                Qt.Key.Key_Escape: "C", Qt.Key.Key_Delete: "CE", Qt.Key.Key_F9: "±",
+                Qt.Key.Key_Dead_Circumflex: "^"}.get(sleutel)      # (a dead key has no text; most of Europe has ^ so, B473)
         tekst = e.text()
         if code is None and tekst:
             code = {",": ".", ".": ".", "x": "*", "X": "*", "×": "*", "÷": "/", ":": "/", "=": "=", "r": "inv",
