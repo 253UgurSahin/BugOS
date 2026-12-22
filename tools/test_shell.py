@@ -1596,21 +1596,28 @@ teksten = [r.get("tekst", "") for r in los.property("platteRegels").toVariant()]
 klopt(teksten[0] in ("Openen", "Open") and teksten[-1] in ("Weggooien", "Delete") and len(teksten) == 4,
       f"desktop: right click on one of several selected icons: one menu for all of them ({teksten})")
 opdracht.uitgevoerd.clear()
+
+
+def _deletes() -> list:
+    """The deletes that the shell started (not what it reads now and then, for the taskbar)."""
+    return [x for x in opdracht.uitgevoerd if x[0][:2] in (["gio", "trash"], ["bugos-start-data", "--naar-prullenbak"])]
+
+
 roep(los, "kies", len(teksten) - 1)
 wacht()
-_deleted, _delete_key = opdracht.uitgevoerd[0] if opdracht.uitgevoerd else ([], "")
+_deleted, _delete_key = _deletes()[0] if _deletes() else ([], "")
 klopt(_deleted[:2] == ["gio", "trash"] and sorted(_deleted[2:]) == [str(BUREAUBLAD / "Boodschappen.txt"), str(BUREAUBLAD / "Setup.exe")]
-      and len(opdracht.uitgevoerd) == 1,
+      and len(_deletes()) == 1,
       f"desktop: Delete moves every selected icon to the trash at once ({opdracht.uitgevoerd})")
 # What could not be deleted or pinned is said once, with the reason; what worked says nothing (B205).
 meldingen.eigen.clear()
 opdracht.uitgevoerd.clear()
 opdracht.klaar.emit(_delete_key, 0, "")
 wacht()
-klopt(not opdracht.uitgevoerd and not meldingen.eigen, f"desktop: a delete that worked says nothing ({opdracht.uitgevoerd}, {meldingen.eigen})")
+klopt(not _deletes() and not meldingen.eigen, f"desktop: a delete that worked says nothing ({opdracht.uitgevoerd}, {meldingen.eigen})")
 opdracht.klaar.emit(_delete_key, 1, "")
 wacht()
-_again, _again_key = opdracht.uitgevoerd[0] if opdracht.uitgevoerd else ([], "")
+_again, _again_key = _deletes()[0] if _deletes() else ([], "")
 klopt(_again[:2] == ["bugos-start-data", "--naar-prullenbak"] and _again[2:] == _deleted[2:],
       f"desktop: what gio could not delete is tried with the code of Files, which knows why ({opdracht.uitgevoerd})")
 opdracht.klaar.emit(_again_key, 1, json.dumps({"kop": "Could not delete", "tekst": "'film.mp4' did not work: the drive is full."}))
