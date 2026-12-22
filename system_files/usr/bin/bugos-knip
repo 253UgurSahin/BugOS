@@ -16,7 +16,7 @@ The full editor (Bewerker) follows the quiet pattern of step 12: one bar with th
 the same drawing tools plus an eraser, four colours, undo/redo and 'Save as…' as text; 'Copied' is a small black
 label at the bottom. Its changes go to the clipboard and to the same file by themselves.
 
-The process stays (invisibly) as long as it owns the clipboard (on Wayland the snip would vanish with it) or its
+The process stays (invisibly) as long as it owns the clipboard (after that the BugOS desktop only has the PNG) or its
 notification can still be clicked, at most an hour (Lifetime). It is one program for all screenshots: another start asks
 the one that runs (second_start). The logic without windows is in bugos_knip.py.
 """
@@ -1752,8 +1752,9 @@ class Notices:
 class Lifetime:
     """How long this process stays after its windows are gone.
 
-    On Wayland the clipboard belongs to the program that copied: if it stops, the snip is gone (and the BugOS
-    desktop has no clipboard manager that takes it over). And a click on its notification only works while it runs.
+    On Wayland the clipboard belongs to the program that copied. When it stops, the desktop puts the snip back: the BugOS
+    shell (shell/src/clipboard.cpp) as a PNG of at most 64 MB, in the classic desktop Klipper (copy_picture). Until then
+    every program gets the kind that it wants (a Windows program: a bitmap), and a click on its notification works.
     So it stays, invisibly, while it owns the clipboard or a notification can still be clicked, and at most an hour
     after the last window closed (the hour starts anew each time its last window closes, e.g. an editor opened from
     the notification); then it closes its notifications and stops. Otherwise it stops at once."""

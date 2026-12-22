@@ -391,14 +391,19 @@ as before. What changed (December 2026) is what happens after you let go of the 
   it again. When that does not work (the disk is full), the picture that was there stays whole and the editor says so;
   closing it, or 'New', then asks first. Started from 'New' in an open editor, the new snip goes into that editor
   instead, as before.
-- **How long the process stays** (`Lifetime`): on Wayland the clipboard dies with the program that copied, and a click
-  on the notification only reaches a running process. The BugOS shell keeps a card that left the screen in the
-  notification centre, where a click still sends `ActionInvoked`, and sends `NotificationClosed` when it leaves the
-  centre; once the sender has stopped, a click does nothing (the card just goes). So bugos-knip stays, invisibly, while
-  it owns the clipboard or its card can still be clicked (until it is used or closed), at most an hour after its last
-  window closed (an editor opened later from the card, or the next snip, starts that hour again); then it closes its own
-  cards (no dead card is left behind) and stops. It also stays while a snip is still to come (`snip_in`): 'New' in 3 or
-  10 seconds hides the editor until then. Without a notification service it just copies and saves, silently.
+- **The clipboard after the process ended.** On Wayland the clipboard belongs to the program that copied. When it ends, the
+  BugOS shell puts the snip back as a PNG (`shell/src/clipboard.cpp`, at most 64 MB), and in the classic desktop Klipper
+  does. Klipper only keeps a picture that has the mark `x-kde-force-image-copy` (`copy_picture`), and puts each of those in
+  its list; so a stroke in the editor is copied without the mark, and closing the editor adds it.
+- **How long the process stays** (`Lifetime`): only the process itself has the snip in every kind (after that a Windows
+  program that wants a bitmap gets none from the shell), and a click on the notification only reaches a running process.
+  The BugOS shell keeps a card that left the screen in the notification centre, where a click still sends
+  `ActionInvoked`, and sends `NotificationClosed` when it leaves the centre; once the sender has stopped, a click does
+  nothing (the card just goes). So bugos-knip stays, invisibly, while it owns the clipboard or its card can still be
+  clicked (until it is used or closed), at most an hour after its last window closed (an editor opened later from the
+  card, or the next snip, starts that hour again); then it closes its own cards (no dead card is left behind) and stops.
+  It also stays while a snip is still to come (`snip_in`): 'New' in 3 or 10 seconds hides the editor until then. Without
+  a notification service it just copies and saves, silently.
 - **One program for all screenshots** (`second_start`). Every other start (the keys, the quick menu, `--over N`,
   `--bewerk PATH`) asks the program that runs. While the screen is frozen, or the photo is being taken, Print Screen
   makes no second one: it only brings the frozen screen back to the front. While 'New' in 10 seconds waits, the photo is
