@@ -352,7 +352,8 @@ LaagVenster {
                                 radius: height / 2
                                 antialiasing: true
                                 rotation: modelData
-                                color: closeArea.containsMouse ? "white" : (preview.r ? preview.r.o.tekst2 : "#5D6270")
+                                color: closeArea.containsMouse ? (preview.r ? preview.r.o.accentTekst : "white")
+                                     : (preview.r ? preview.r.o.tekst2 : "#5D6270")
                             }
                         }
                         MouseArea {

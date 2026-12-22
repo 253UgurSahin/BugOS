@@ -396,19 +396,17 @@ class IconProvider(QQuickImageProvider):
 
     def requestPixmap(self, name, _size, wanted):
         side = max(16, wanted.width(), wanted.height())
-        # 'name?wit': the same icon in white (on a red button that is on, in the quick menu), like bugos-shell.
+        # 'name?fill=RRGGBB': the same icon in one colour (on a red button that is on, in the quick menu), like bugos-shell.
         # 'name?kleur=RRGGBB': the line colour the shell asks for (its text colour: the tray icons, the start menu).
-        white = name.endswith("?wit")
-        name = name.removesuffix("?wit")
         line = ""
-        match = re.fullmatch(r"(.*)\?kleur=([0-9A-Fa-f]{6})", name)
+        match = re.fullmatch(r"(.*)\?(?:kleur|fill)=([0-9A-Fa-f]{6})", name)
         if match:
             name, line = match.group(1), "#" + match.group(2)
         svg = icon_svg(name)
         if svg is not None:
             text = svg.read_text(encoding="utf-8")
             if "ColorScheme-" in text:
-                fg = "#FFFFFF" if white else line or COLOURS["Colors:Window"]["ForegroundNormal"].name()
+                fg = line or COLOURS["Colors:Window"]["ForegroundNormal"].name()
                 for cls, colour in (("Text", fg), ("ButtonText", fg), ("ViewText", fg),
                                     ("Background", COLOURS["Colors:Window"]["BackgroundNormal"].name()),
                                     ("ViewBackground", COLOURS["Colors:View"]["BackgroundNormal"].name())):

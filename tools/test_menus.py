@@ -789,7 +789,7 @@ _qb = _bronnen(QML, "status", {"wifi": True, "bluetooth": False, "donker": True,
 _sb = _bronnen(_smpad, "gegevens", {"apps": [], "favorieten": [dict(_app("a.desktop", "A", "a"), icoon="bugos-files")],
                                     "recent": [], "gebruiker": {"naam": "T"}})
 QGuiApplication.setPalette(_oud_palet)
-klopt(_qb.get("network-bluetooth", "").endswith("?kleur=edeef1") and _qb.get("network-wireless", "").endswith("?wit")
+klopt(_qb.get("network-bluetooth", "").endswith("?kleur=edeef1") and _qb.get("network-wireless", "").endswith("?fill=ffffff")
       and _qb.get("configure", "").endswith("?kleur=edeef1"),
       f"dark mode: quick menu line icons are drawn light, the icon on a red tile white ({_qb})")
 klopt(_sb.get("system-lock-screen", "").endswith("?kleur=edeef1") and _sb.get("edit-find", "").endswith("?kleur=edeef1")

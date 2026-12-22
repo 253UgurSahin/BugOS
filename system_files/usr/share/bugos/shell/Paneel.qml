@@ -788,7 +788,7 @@ LaagVenster {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.max(height, teller.implicitWidth + 10); height: Math.round(18 * paneel.r.schaal); radius: height / 2
                             color: paneel.r.o.accent
-                            Text { id: teller; anchors.centerIn: parent; text: klok.nieuw > 9 ? "9+" : klok.nieuw; color: "white"; font.pixelSize: Math.round(10 * paneel.r.schaal); font.bold: true }
+                            Text { id: teller; anchors.centerIn: parent; text: klok.nieuw > 9 ? "9+" : klok.nieuw; color: paneel.r.o.accentTekst; font.pixelSize: Math.round(10 * paneel.r.schaal); font.bold: true }
                         }
                         // Do not disturb: the struck-through bell, in grey.
                         Image {

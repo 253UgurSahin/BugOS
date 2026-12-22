@@ -101,17 +101,16 @@ public:
     {
         const int b = gevraagd.width() > 0 ? gevraagd.width() : 48;
         const int h = gevraagd.height() > 0 ? gevraagd.height() : b;
-        // 'naam?wit': hetzelfde pictogram in wit (op een rode knop die aan staat, in het snelmenu). Met QPainter en
-        // niet met een shader-effect: dat tekent niets als Qt Quick zonder GPU draait.
+        // 'name?fill=RRGGBB': the whole icon in one colour (on a button in the accent colour, in the quick menu). With
+        // QPainter and not with a shader effect: that draws nothing when Qt Quick runs without a GPU.
         // 'naam?kleur=RRGGBB': the line colour of a line icon (kleurLijnen, above).
         QString id = idMetOpties;
-        bool wit = false;
-        QColor lijn;
+        QColor fill, lijn;
         const int vraag = id.lastIndexOf(QLatin1Char('?'));
         if (vraag >= 0) {
             const QString optie = id.mid(vraag + 1);
-            if (optie == QLatin1String("wit")) {
-                wit = true;
+            if (optie.startsWith(QLatin1String("fill=")) && optie.size() == 11) {
+                fill = QColor(QLatin1Char('#') + optie.mid(5));
                 id.truncate(vraag);
             } else if (optie.startsWith(QLatin1String("kleur=")) && optie.size() == 12) {
                 lijn = QColor(QLatin1Char('#') + optie.mid(6));
@@ -144,10 +143,10 @@ public:
         // pixmap(size) would multiply by the scale once more (25 px), and Qt Quick then shrinks that back to 20: soft
         // icons at 125 % and 150 %. Ratio 1.0: exactly the pixels asked for, rendered sharp from the SVG.
         QPixmap pm = ic.pixmap(QSize(b, h), 1.0);
-        if (wit && !pm.isNull()) {
+        if (fill.isValid() && !pm.isNull()) {
             QPainter verf(&pm);
             verf.setCompositionMode(QPainter::CompositionMode_SourceIn);
-            verf.fillRect(pm.rect(), Qt::white);
+            verf.fillRect(pm.rect(), fill);
         } else if (lijn.isValid() && !pm.isNull()) {
             kleurLijnen(pm, lijn);
         }

@@ -479,7 +479,7 @@ class NepPictogram(QQuickImageProvider):
             verf.drawEllipse(1, 1, b - 2, h - 2)
             verf.end()
             return pm
-        # The same options as Pictogram in shell/src/main.cpp: '?wit' and '?kleur=RRGGBB' (line icons light on dark).
+        # The same options as Pictogram in shell/src/main.cpp: '?fill=RRGGBB' and '?kleur=RRGGBB' (line icons light on dark).
         naam, _, optie = id_.rpartition("?") if "?" in id_ else (id_, "", "")
         icoon = QIcon.fromTheme(naam)
         if not icoon.isNull():
@@ -3441,6 +3441,99 @@ for _words, _what in ((_normal, "normal letters"), (_big, "Big letters")):
 _fixed = [f"{p.name}: {m}" for p in sorted(SHELL.glob("*.qml")) for m in re.findall(r"font\.(?:pixel|point)Size: *[0-9.]+", p.read_text())]
 klopt(not _fixed, f"no text of the shell has a size of its own ({_fixed[:6]})")
 meldingen.zet([])
+meldingen.zet_geschiedenis([], 0)
+wacht()
+
+# A contrast theme (Settings > Accessibility): every text stands off what is drawn behind it by at least 7:1 (WCAG AAA), also
+# what is on the accent. That is light in three of the four themes, and white on it was 1.4:1 (B230).
+def strength(front: QColor, back: QColor) -> float:
+    """The contrast of a colour on another one (WCAG): 1 is invisible, 21 is black on white."""
+    a = front.alphaF()
+    mixed = [a * x + (1 - a) * y for x, y in zip(front.getRgbF()[:3], back.getRgbF()[:3])]
+    light = [sum(w * (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4) for w, v in zip((0.2126, 0.7152, 0.0722), c))
+             for c in (mixed, back.getRgbF()[:3])]
+    return (max(light) + 0.05) / (min(light) + 0.05)
+
+
+def stacked(item) -> list:
+    """The children of an item, the lowest one first (a button's background has z -1)."""
+    return [c for _z, _n, c in sorted((c.z(), n, c) for n, c in enumerate(item.childItems()))]
+
+
+def behind(item) -> QColor | None:
+    """The colour of the last solid thing drawn behind the middle of this item."""
+    spot = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+
+    def solid(i):
+        c, at = i.property("color"), i.mapFromScene(spot)
+        return c if (isinstance(c, QColor) and i.property("text") is None and c.alphaF() > 0.9 and i.isVisible() and i.opacity() > 0.9
+                     and 0 <= at.x() <= i.width() and 0 <= at.y() <= i.height()) else None
+
+    def last_in(i):
+        return next((c for x in reversed(stacked(i)) if (c := last_in(x))), None) or solid(i)
+    child, parent = item, item.parentItem()
+    while parent is not None:
+        around = stacked(parent)
+        found = next((c for i in reversed(around[:around.index(child)]) if (c := last_in(i))), None) or solid(parent)
+        if found:
+            return found
+        child, parent = parent, parent.parentItem()
+    return None
+
+
+def letters_and_icons(name: str) -> list:
+    """What a window shows in one colour, texts and line icons: (the item, what it is, its colour)."""
+    out, todo = [], [venster(name).contentItem()]
+    while todo:
+        i = todo.pop()
+        if not i.isVisible() or i.opacity() == 0:
+            continue
+        todo.extend(i.childItems())
+        if i.metaObject().className().startswith("QQuickImage"):
+            if icon := re.search(r"image://icon/([^?]+)\?\w+=([0-9a-f]{6})$", i.property("source").toString()):
+                out.append((i, "icon " + icon[1], QColor("#" + icon[2])))
+            continue
+        text, colour = i.property("text"), i.property("color")
+        if isinstance(text, str) and text.strip() and isinstance(colour, QColor) and i.width() > 0:
+            out.append((i, text.strip(), colour))
+    return out
+
+
+_theme_palette = app.palette()
+for _theme in ("aquatic", "desert", "dusk", "night-sky"):
+    root.setProperty("contrast", _theme)
+    app.setPalette(palet(*(kleur(QQmlExpression(engine.rootContext(), root, f"o.{k}").evaluate()[0]) for k in ("achter", "tekst"))))
+    meldingen.zet_geschiedenis([_card], 3)
+    wacht(150)
+    _seen, _weak = 0, []
+    for _part, _open in (("paneel", ""), ("kalenderVenster", "kalender"), ("snelVenster", "snel"), ("snelVenster", "edit"),
+                         ("startVenster", "start")):
+        if _open:
+            roep(root, "toon", "snel" if _open == "edit" else _open, None)
+            wacht(100)
+            snel.setProperty("bewerken", _open == "edit")
+            wacht(250)
+        for _item, _what, _colour in letters_and_icons(_part):
+            if (_back := behind(_item)) is not None:
+                _seen += 1
+                if (_much := strength(_colour, _back)) < (4.5 if _what.startswith("icon ") else 7):
+                    _weak.append((_open or "taskbar", _what[:20], _colour.name(), _back.name(), round(_much, 1)))
+        root.sluitAlles()
+        wacht()
+    # Not a text: the round handle of the switch of Do not disturb, on and off. And the number of icons you drag.
+    _switch = venster("meldingenCentrum").findChild(QObject, "nietStorenKnop")
+    for _on in (True, False):
+        meldingen.set_do_not_disturb(_on)
+        wacht()
+        if (_much := strength(_switch.childItems()[1].property("color"), _switch.property("color"))) < 3:
+            _weak.append(("switch", "on" if _on else "off", round(_much, 1)))
+    _badge = venster("bureaublad").findChild(QObject, "bureaubladSleepAantal")
+    if (_much := strength(_badge.childItems()[0].property("color"), _badge.property("color"))) < 7:
+        _weak.append(("desktop", "the number you drag", round(_much, 1)))
+    klopt(_seen > 80 and not _weak, f"{_theme}: every text of the shell is at least 7:1, every icon 4.5:1 "
+                                    f"({_seen} of them; too weak: {_weak[:12]})")
+root.setProperty("contrast", "")
+app.setPalette(_theme_palette)
 meldingen.zet_geschiedenis([], 0)
 wacht()
 

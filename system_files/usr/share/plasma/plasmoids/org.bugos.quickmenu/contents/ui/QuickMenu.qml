@@ -38,11 +38,12 @@ Rectangle {
         property string naam: ""
         property bool wit: false
         property bool eigen: false   // an app's own (coloured) icon: keep its colours
-        // '?wit': de schil (bugos-shell, Pictogram in main.cpp) kleurt het pictogram dan wit, zonder shader.
+        // '?fill=': the shell (Pictogram in main.cpp) draws the whole icon in the colour for a text on the accent, without a
+        // shader: white, or dark in the contrast themes with a light accent.
         // '?kleur=': the lines in the menu's text colour (light on dark). The colour in the URL also makes a switch
         // between light and dark load the icon again (a QML Image keeps a picture under its URL).
         source: naam === "" ? "" : "image://icon/" + naam
-            + (wit ? "?wit" : eigen ? "" : "?kleur=" + String(snel.tekst).slice(-6))
+            + (wit ? "?fill=" + String(snel.o.accentTekst).slice(-6) : eigen ? "" : "?kleur=" + String(snel.tekst).slice(-6))
         sourceSize.width: width * 2
         sourceSize.height: height * 2
     }
@@ -1079,7 +1080,7 @@ Rectangle {
                     color: snel.bewerken ? snel.rood
                          : (potlood.hovered || potlood.activeFocus ? snel.o.knopHover : "transparent")
                     border.width: potlood.activeFocus ? 2 : 0
-                    border.color: snel.bewerken ? "white" : snel.rood   // white on the red 'Done', like a red tile
+                    border.color: snel.bewerken ? snel.o.accentTekst : snel.rood   // white on the red 'Done', like a red tile
                 }
                 contentItem: Item {
                     Loader {
@@ -1094,7 +1095,7 @@ Rectangle {
                         visible: snel.bewerken
                         anchors.centerIn: parent
                         text: snel.tr("Klaar", "Done")
-                        color: "white"
+                        color: snel.o.accentTekst
                         font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
                         font.weight: Font.DemiBold
                     }
@@ -1465,7 +1466,7 @@ Rectangle {
                 radius: vlak.radius
                 color: "transparent"
                 border.width: knop.activeFocus ? 2 : 0
-                border.color: vak.aan ? "white" : snel.rood
+                border.color: vak.aan ? snel.o.accentTekst : snel.rood
             }
             contentItem: Item {
                 RowLayout {
@@ -1496,7 +1497,7 @@ Rectangle {
                             elide: Text.ElideRight
                             font.pixelSize: Math.round(13 * snel.schaal)
                             font.weight: Font.DemiBold
-                            color: vak.aan ? "white" : snel.tekst
+                            color: vak.aan ? snel.o.accentTekst : snel.tekst
                         }
                         Label {
                             objectName: vak.groot ? "waarom-" + vak.wat : ""
@@ -1506,7 +1507,7 @@ Rectangle {
                             Layout.fillWidth: true
                             elide: Text.ElideRight
                             font.pixelSize: Math.round(12 * snel.schaal)
-                            color: vak.aan ? Qt.rgba(1, 1, 1, 0.85) : snel.tekst2
+                            color: vak.aan ? snel.o.accentTekst : snel.tekst2
                         }
                     }
                 }
@@ -1532,8 +1533,8 @@ Rectangle {
             y: (vlak.height - height) / 2
             height: vlak.height - 8
             width: 30
-            kleur: vak.aan ? "white" : snel.tekst2
-            zweef: vak.aan ? Qt.rgba(1, 1, 1, 0.18) : snel.o.knopHover
+            kleur: vak.aan ? snel.o.accentTekst : snel.tekst2
+            zweef: vak.aan ? Qt.alpha(snel.o.accentTekst, 0.18) : snel.o.knopHover
             Accessible.name: snel.tr("Meer over ", "More about ") + vak.tekst.toLowerCase()
         }
 

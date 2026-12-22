@@ -901,7 +901,7 @@ Rectangle {
                             anchors.centerIn: parent
                             visible: fotoBeeld.status !== Image.Ready
                             text: ((menu.gegevens.gebruiker && menu.gegevens.gebruiker.naam) || "?").charAt(0).toUpperCase()
-                            color: "white"
+                            color: menu.o.accentTekst
                             font.family: menu.display
                             font.weight: Font.DemiBold
                             font.pixelSize: Math.round(12 * menu.schaal)

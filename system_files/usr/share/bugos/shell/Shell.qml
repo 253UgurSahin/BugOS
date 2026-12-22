@@ -1103,7 +1103,7 @@ Houder {
                         Text {
                             anchors.centerIn: parent
                             text: parent.model.day
-                            color: parent.isToday ? "white" : (parent.model.month === kalender.maand ? root.o.tekst : root.o.tekst3)
+                            color: parent.isToday ? root.o.accentTekst : (parent.model.month === kalender.maand ? root.o.tekst : root.o.tekst3)
                             font.pixelSize: Math.round(13 * root.schaal)
                         }
                     }
@@ -1234,7 +1234,7 @@ Houder {
                             x: nietStoren.aan ? parent.width - width - 3 : 3
                             anchors.verticalCenter: parent.verticalCenter
                             width: 14; height: 14; radius: 7
-                            color: "white"
+                            color: root.o.accentTekst
                             Behavior on x { NumberAnimation { duration: Math.round(120 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
                         }
                         MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: nietStoren.geklikt() }

@@ -174,7 +174,7 @@ echo "$fouten fout(en)."
 # pixels as its icon; a file that is not found gets a general icon of the size that was asked for (48), or none at all.
 echo "--- the icons of files on the desktop"
 mkdir -p "$TMP/desk"
-names=("plain" "100% Orange Juice" "50%20off" "C# notes" "What?wit" "café & co")
+names=("plain" "100% Orange Juice" "50%20off" "C# notes" "What?fill=ffffff" "café & co")
 for name in "${names[@]}"; do
     printf '[Desktop Entry]\nType=Application\nIcon=%s\n' "$ROOT/branding/png/bugos-icon-32.png" >"$TMP/desk/$name.desktop"
 done
@@ -203,6 +203,37 @@ for name in "${names[@]}"; do
 done
 [ "$wrong" -eq 0 ] || { cat "$TMP/icons"; exit 1; }
 echo "OK    B117: a file on the desktop gets its own icon, also with a %, a # or a ? in its name"
+
+# The two ways the menus colour an icon: "?fill=" all of it (on a button in the accent colour, so dark in some contrast themes,
+# B230) and "?kleur=" only its lines. The icon here has pixels in the colour of a line and in red, in turn.
+echo "--- the colour of icons"
+{ printf 'P3 32 32 255\n'; for _ in $(seq 512); do printf '22 23 28 222 47 62\n'; done; } >"$TMP/icon.ppm"
+cat >"$TMP/colour.qml" <<EOF
+import QtQuick
+Window {
+    visible: true
+    Row {
+        Repeater {
+            model: ["fill", "kleur"]
+            Image {
+                id: icon
+                required property string modelData
+                source: "image://icon/$TMP/icon.ppm?" + modelData + "=102030"
+                sourceSize { width: 32; height: 32 }
+                Timer { running: true; interval: 200; onTriggered: icon.grabToImage(r => r.saveToFile("$TMP/" + icon.modelData + ".ppm")) }
+            }
+        }
+    }
+}
+EOF
+QT_QPA_PLATFORM=offscreen timeout 20 "$BIN" --geen-dbus --qml "$TMP/colour.qml" --stop-na 1500 >"$TMP/colour" 2>&1
+two_pixels() { tail -c 6 "$TMP/$1.ppm" 2>/dev/null | od -An -tu1 | xargs; }
+if [ "$(two_pixels fill)" != "16 32 48 16 32 48" ] || [ "$(two_pixels kleur)" != "16 32 48 222 47 62" ]; then
+    echo "FOUT  the colour of icons: all of it '$(two_pixels fill)', only the lines '$(two_pixels kleur)'"
+    cat "$TMP/colour"
+    exit 1
+fi
+echo "OK    an icon gets the colour that a menu asks for: all of it, or only its lines"
 
 # The sounds of notifications (B262). An app plays its sound itself, so while popups are held back the shell has to mute them:
 # WirePlumber's rule for "System Sounds", with pw-metadata, as Plasma's notification applet does. Here a stand-in that keeps

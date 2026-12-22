@@ -689,7 +689,7 @@ Window {{
         property int paneelHoogte: 48
         property var hoofdScherm: null
         property var o: ({{ rKnop: 8, vlak: "#FFFFFF", rand: "#E6E2E2", knop: "#F1EEEE", knopHover: "#E8E4E4",
-                           accent: "#DE2F3E", tekst: "#16171C", tekst2: "#5D6270", achter: "#F6F5F5" }})
+                           accent: "#DE2F3E", accentTekst: "#FFFAEF", tekst: "#16171C", tekst2: "#5D6270", achter: "#F6F5F5" }})
         function tr(nl, en) {{ return en }}
     }}
     WindowPreview {{
@@ -1072,7 +1072,13 @@ send_to(preview, QEvent.Type.MouseMove, middle_of(named(preview, "previewWindow"
 wait(500)
 check(preview.isVisible() and prop(preview, "cardHovered") is True, "the mouse on the card: the preview stays open")
 
-# The close button closes that window; the preview follows when the window is gone.
+# The close button closes that window; the preview follows when the window is gone. Its cross is on the accent then, in the
+# colour for a text there: white, and dark in the contrast themes with a light accent (B230).
+_close = named(preview, "previewClose")[1]
+send_to(preview, QEvent.Type.MouseMove, middle_of(_close), Qt.MouseButton.NoButton, Qt.MouseButton.NoButton)
+wait(30)
+_cross = [i.property("color").name() for i in _close.childItems() if i.rotation()]
+check(_close.property("color").name() == "#de2f3e" and _cross == ["#fffaef"] * 2, f"the cross of the close button stands off its red ({_cross})")
 model.calls.clear()
 click_in_preview(named(preview, "previewCloseArea")[1])
 check(model.calls == ["close:Docs - Browser"] and preview.isVisible(),
