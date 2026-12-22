@@ -533,8 +533,9 @@ Settings > Apps and gaming > **Captures**, like the Xbox Game Bar's Captures, Nv
   pauses unless **Record on battery power** is on (laptops only). Before sleep it stops and starts again after: a
   logind delay inhibitor, held only while a recorder runs and let go as soon as it has stopped. A recording you started
   with Win+Alt+R is not cut short for any of this, only by sleep: the replay buffer pauses, or restarts with new
-  settings, when the recording has ended. Three crashes in a row turn replay off until Settings starts it again; a crash
-  after a minute of recording starts the count afresh.
+  settings, when the recording has ended. A recorder that crashes or cannot start is tried again after 5 s; after three
+  times in a row replay is off until Settings starts it again, with one notification. A minute of recording starts the
+  count afresh.
 - The shortcuts have one name everywhere (this page, Settings › Keyboard, the `.desktop` actions in KDE's shortcut
   settings): **Save a clip** (Win+Alt+G) and **Start or stop recording** (Win+Alt+R).
 - **Capture goes through the screen-cast portal** (`-w portal`, xdg-desktop-portal-kde): the first time, KDE asks

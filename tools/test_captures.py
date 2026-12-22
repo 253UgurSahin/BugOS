@@ -119,6 +119,9 @@ with open(os.path.join(D, "pid"), "w") as f:
     f.write(str(os.getpid()))
 def opt(name):
     return args[args.index(name) + 1] if name in args else None
+if os.path.exists(os.path.join(D, "broken")):       # after a driver update: no video encoder, it ends at once
+    print("gsr error: failed to open the video encoder", flush=True)
+    sys.exit(1)
 if os.path.exists(os.path.join(D, "deny")):
     time.sleep(0.2)
     print("gsr error: gsr_capture_portal_start: failed to setup ScreenCast session. Make sure you have selected a source", flush=True)
@@ -724,10 +727,23 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     (fake / "deny").unlink()
     (fake / "crash").write_text("")
     check(call("StartReplay") == "ok", "StartReplay again (Settings): it starts")
+    notes_before = len(notes)
     check(wait(lambda: prop("Error") == "crashed", 15) and prop("ReplayActive") is False,
           f"a recorder that keeps crashing: restarted twice, then Error 'crashed' ({len(argv_lines()) - starts} starts)")
     check(bc.read_state().get("error") == "crashed", "the state file tells Settings it crashed")
+    check(wait(lambda: len(notes) > notes_before, 3) and bodies(notes_before) == [
+          "Captures: Record what happened stopped."], f"and you hear it, once ({bodies(notes_before)})")
     (fake / "crash").unlink()
+    # The recorder cannot even start: the same pause and the same limit.
+    (fake / "broken").write_text("")
+    check(call("StartReplay") == "failed", "a recorder that cannot start: StartReplay says 'failed'")
+    starts, notes_before = len(argv_lines()) - 1, len(notes)
+    check(wait(lambda: prop("Error") == "crashed", 8), "it is tried again after a pause, and then given up")
+    spin(2.5)
+    check(len(argv_lines()) - starts == 3 and bodies(notes_before) == ["Captures: Couldn't start Record what happened."],
+          f"three starts, not one after the other for ever, and one message "
+          f"({len(argv_lines()) - starts} starts, {bodies(notes_before)})")
+    (fake / "broken").unlink()
     check(call("StartReplay") == "ok" and wait(lambda: prop("ReplayActive") is True) and prop("Error") == "",
           "turning it off and on (StartReplay) clears 'crashed'")
     # Crashes far apart (a monitor unplugged now and then): each after a healthy run, so they never add up.

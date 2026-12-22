@@ -23,8 +23,9 @@ screencast). Interface org.bugos.Captures1 on /org/bugos/Captures:
 The replay buffer follows the settings: 'While game mode is on' watches the game-mode marker, on battery it pauses
 unless 'Record on battery power' is on, and it stops before sleep (a logind delay inhibitor, held only while a
 recorder runs) and starts again after. A recording inside it is never cut short for that, only by sleep: the buffer
-pauses or restarts when the recording has ended. Three crashes in a row turn it off until Settings starts it again; a
-crash after a minute of recording starts the count afresh, and the recorder of a plain recording does not count.
+pauses or restarts when the recording has ended. Three crashes or failed starts in a row, with a pause between them,
+turn it off until Settings starts it again; a minute of recording starts the count afresh, and the recorder of a plain
+recording does not count.
 The screen chooser never hangs the service: gpu-screen-recorder waits for the portal's answer without a timeout (and
 ignores SIGINT meanwhile), so a recorder that has no picture after CHOOSER_SECONDS is killed and the call answers
 'timeout'. A start the user did not ask for just now (game mode, sign-in, power, a restart after a crash) never opens
@@ -64,7 +65,7 @@ IDLE_SECONDS = int(os.environ.get("BUGOS_CAPTURES_IDLE", "60"))
 CONFIRM_MS = int(os.environ.get("BUGOS_CAPTURES_CONFIRM_MS", "1500"))   # alive this long after PipeWire: started
 RESTART_SECONDS = int(os.environ.get("BUGOS_CAPTURES_RESTART", "5"))
 STABLE_SECONDS = float(os.environ.get("BUGOS_CAPTURES_STABLE", "60"))   # ran this long: earlier crashes are forgiven
-MAX_CRASHES = 3          # crashes in a row (each within STABLE_SECONDS of its start) before replay gives up
+MAX_CRASHES = 3          # crashes and failed starts in a row (no run of STABLE_SECONDS between) before replay gives up
 SLEEP_CAP_MS = 1500      # before sleep: let go of the delay lock once the recorder ended, at the latest after this
 CANCELLED = 60          # gpu-screen-recorder's exit code when the screen chooser was cancelled or denied
 SCREEN_GONE = 3         # ... when the screen is no longer shared: it ended in order and saved a recording first
@@ -522,6 +523,10 @@ class Captures:
             self.resolve("failed", "record")
         record_next, self.record_after_exit = self.record_after_exit, False
         start_next, self.start_after_exit = self.start_after_exit, False
+        ran = time.monotonic() - child.started_at if child.started else 0.0
+        if self.crashes and child.mode == "replay" and ran >= STABLE_SECONDS:
+            say(f"the recorder ran {ran:.0f} s before this; earlier crashes no longer count")
+            self.crashes = 0
         if not child.started:
             if child.timed_out:
                 result = "timeout"
@@ -541,6 +546,8 @@ class Captures:
                 # Settings asks.
                 self.denied = self.denied or result in ("denied", "timeout")
                 self.error = result
+                if result == "failed" and not again and not child.probe:
+                    self.try_later(child)
             elif result == "failed":
                 self.notify_failure("no-start", child.said.why)
             elif result == "timeout":
@@ -548,17 +555,7 @@ class Captures:
             if not again:   # else these calls wait for the next start
                 self.resolve(result, child.mode)
         elif child.mode == "replay" and not child.stopping and code != 0:
-            ran = time.monotonic() - child.started_at
-            if self.crashes and ran >= STABLE_SECONDS:
-                say(f"the recorder ran {ran:.0f} s before this; earlier crashes no longer count")
-                self.crashes = 0
-            self.crashes += 1
-            if self.crashes >= MAX_CRASHES:
-                self.error = "crashed"
-                say(f"gpu-screen-recorder stopped {self.crashes} times; giving up until Settings starts it again",
-                    warning=True)
-            elif not self.restart_timer:
-                self.restart_timer = GLib.timeout_add_seconds(RESTART_SECONDS, self.restart_later)
+            self.try_later(child)
         if record_next:
             err = self.start_child("record")
             if err:
@@ -611,6 +608,17 @@ class Captures:
         if child.since:
             self.last_record = (path, child.since, time.time())
         child.recording, child.since = False, 0.0
+
+    def try_later(self, child: Child) -> None:
+        """The recorder of the replay buffer stopped by itself or could not start: again after a pause, not for ever."""
+        self.crashes += 1
+        if self.crashes >= MAX_CRASHES:
+            self.error = "crashed"
+            say(f"gpu-screen-recorder stopped or did not start {self.crashes} times; giving up until Settings starts it "
+                "again", warning=True)
+            self.notify_problem("crashed" if child.started else "no-replay")
+        elif not self.restart_timer:
+            self.restart_timer = GLib.timeout_add_seconds(RESTART_SECONDS, self.restart_later)
 
     def restart_later(self) -> bool:
         self.restart_timer = 0
@@ -812,6 +820,8 @@ class Captures:
             "no-space": t("Niet genoeg vrije ruimte voor opnamen.", "Not enough free space for captures."),
             "failed": t("Kan niet opnemen.", "Couldn't start recording."),
             "timeout": t("Schermopname is niet bevestigd.", "Screen capture wasn't confirmed."),
+            "crashed": t("Opnemen wat er gebeurde is gestopt.", "Record what happened stopped."),
+            "no-replay": t("Kan opnemen wat er gebeurde niet starten.", "Couldn't start Record what happened."),
         }
         if code in texts:
             self.notify(t("Opnamen", "Captures"), texts[code], ["settings", t("Instellingen", "Settings")])
