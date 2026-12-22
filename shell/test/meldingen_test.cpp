@@ -787,6 +787,20 @@ int main(int argc, char *argv[])
           "fullscreen with the setting off: no 'came in' card afterwards");
     QFile::remove(T + QStringLiteral("/config/plasmanotifyrc"));
 
+    // The time on a notification is written like the clock on the taskbar: 14:05 or 2:05 PM (B226).
+    QStringList timeTexts;
+    for (const char *region : {"nl_NL", "en_US"}) {
+        QLocale::setDefault(QLocale(QString::fromLatin1(region)));
+        const QString before = QTime::currentTime().toString(QLocale().timeFormat(QLocale::ShortFormat));
+        const uint timed = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Dinner"), QString(), {});
+        const QString after = QTime::currentTime().toString(QLocale().timeFormat(QLocale::ShortFormat));
+        const QString shown = kaartje(meldingen, timed).value(QStringLiteral("tijd")).toString();
+        if (shown != before && shown != after)
+            timeTexts << QStringLiteral("%1: '%2', the clock says '%3'").arg(QString::fromLatin1(region), shown, after);
+    }
+    QLocale::setDefault(QLocale(QLocale::Dutch, QLocale::Netherlands));
+    klopt(timeTexts.isEmpty(), QStringLiteral("the time on a notification is the time of the clock (%1)").arg(timeTexts.join(QStringLiteral("; "))));
+
     // ----------------------------------------------------------------------------------- even stil (Inhibit)
     const QDBusMessage koek = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Inhibit"),
                                    {QStringLiteral("org.example.App"), QStringLiteral("Scherm delen"), QVariantMap()});

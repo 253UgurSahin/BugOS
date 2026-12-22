@@ -2698,6 +2698,17 @@ _en = QQmlExpression(_klok_ctx, _klok, "korteDatum(new Date(2026, 11, 9))").eval
 QLocale.setDefault(QLocale.c())
 klopt(_nl == "wo 9 dec." and _nl_mei == "za 9 mei" and _en == "Wed 9 Dec",
       f"clock: a short date in the language of the system ({_nl!r}, {_nl_mei!r}, {_en!r})")
+# In US English the month comes first, in the short date and in the whole date when you point at the clock (B226).
+_dates = {}
+for _taal in ("en_US", "en_GB", "nl_NL", "sv_SE", "hu_HU"):
+    QLocale.setDefault(QLocale(_taal))
+    _dates[_taal] = [QQmlExpression(_klok_ctx, _klok, f"{f}(new Date(2026, 11, 9))").evaluate()[0] for f in ("korteDatum", "longDate")]
+QLocale.setDefault(QLocale.c())
+_dates["en_GB"][1] = _dates["en_GB"][1].replace(",", "")   # with or without a comma, by the version of Qt
+klopt(_dates == {"en_US": ["Wed Dec 9", "Wednesday, December 9, 2026"], "en_GB": ["Wed 9 Dec", "Wednesday 9 December 2026"],
+                 "nl_NL": ["wo 9 dec.", "woensdag 9 december 2026"], "sv_SE": ["ons 9 dec.", "onsdag 9 december 2026"],
+                 "hu_HU": ["Sze dec. 9", "2026. december 9., szerda"]},
+      f"clock: the day and the month in the order of the region ({_dates})")
 # Settings > Formats: 14:05 or 2:05 PM "like the clock on the taskbar". The time follows the time format of the system.
 _uur = {}
 for _taal in ("nl_NL", "en_US"):

@@ -748,8 +748,10 @@ LaagVenster {
                     vol: paneel.actiefVlak
                     maat: paneel.knopMaat
                     breedte: klokInhoud.implicitWidth + 20
-                    // Aanwijzen: de hele datum, in woorden (maandag 7 december 2026), zoals Windows.
-                    uitleg: klok.nu.toLocaleDateString(Qt.locale(), "dddd d MMMM yyyy")
+                    // Pointing at it: the whole date in words, as the region writes it ("maandag 7 december 2026", "Monday,
+                    // December 7, 2026"), like Windows.
+                    uitleg: longDate(nu)
+                    function longDate(d) { return d.toLocaleDateString(Qt.locale(), Locale.LongFormat) }
                     onAanwijzen: aan => paneel.wijsAan(klok, aan)
                     onGeklikt: paneel.r.toon("kalender", paneel.screen)
                     property date nu: new Date()
@@ -757,8 +759,8 @@ LaagVenster {
                     // Settings > Taskbar > Clock: time and date (two lines), time only, or with seconds. The tooltip with the
                     // whole date stays in every mode.
                     readonly property string stand: paneel.stijl.klok
-                    // "wo 9 dec." in Dutch (CLDR's abbreviated month has a full stop, Qt leaves it off), "Wed 9 Dec" in
-                    // English.
+                    // The short date (korteDatum): "wo 9 dec." in Dutch (CLDR's abbreviated month has a full stop, Qt leaves it
+                    // off), "Wed 9 Dec" in English, and "Wed Dec 9" in a region that writes the month before the day.
                     // 14:05 or 2:05 PM: the short time format of the system (Settings > Formats sets LC_TIME); with
                     // seconds, ":ss" after the minutes in that same format.
                     function tijdTekst(d, seconden) {
@@ -771,7 +773,9 @@ LaagVenster {
                         if (l.name.indexOf("nl") === 0 && maand !== l.monthName(d.getMonth(), Locale.LongFormat)
                                 && !maand.endsWith("."))
                             maand += "."
-                        return l.dayName(d.getDay(), Locale.ShortFormat) + " " + d.getDate() + " " + maand
+                        const dayFirst = /(^|[^d])d{1,2}[^d].*M/.test(l.dateFormat(Locale.LongFormat))
+                        return l.dayName(d.getDay(), Locale.ShortFormat) + " "
+                               + (dayFirst ? d.getDate() + " " + maand : maand + " " + d.getDate())
                     }
                     Row {
                         id: klokInhoud

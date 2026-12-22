@@ -299,6 +299,12 @@ Item {
         opacity: root.invoer || root.zonderWachtwoord ? 0 : 1
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 200 } }
+        // The long date of the region without its year and the words and commas around that, the same as on the sign-in screen
+        // (dateText in the Main.qml of the SDDM theme): "Tuesday, December 22", "dinsdag 22 december".
+        function dateText(day) {
+            const year = /^(?:'[^']*'|[^'dMy])*y+(?:'[^']*'|[^'dMy])*|(?:'[^']*'|[^'dMy])*y+(?:'[^']*'|[^'dMy])*$|[\s,]*y+(?:\.?\s*'[^']*')?/
+            return day.toLocaleDateString(Qt.locale(), Qt.locale().dateFormat(Locale.LongFormat).replace(year, ""))
+        }
         Text {
             text: Qt.formatTime(root.nu, Qt.locale().timeFormat(Locale.ShortFormat))   // 14:05 or 2:05 PM (Formats)
             color: "white"
@@ -307,7 +313,7 @@ Item {
             style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.3)
         }
         Text {
-            text: root.nu.toLocaleDateString(Qt.locale(), "dddd d MMMM")
+            text: grooteKlok.dateText(root.nu)
             color: "white"
             font.pixelSize: Math.round(26 * root.schaal)
             style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.3)

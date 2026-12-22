@@ -311,7 +311,8 @@ uint Meldingen::plaats(const Kaart &k, uint vervang, Bron bron)
         {QStringLiteral("program"), k.program},
         {QStringLiteral("standaard"), k.standaard},
         {QStringLiteral("dringend"), k.dringend},
-        {QStringLiteral("tijd"), QDateTime::currentDateTime().toString(QStringLiteral("HH:mm"))},
+        // 14:05 or 2:05 PM, like the clock on the taskbar (Paneel.qml).
+        {QStringLiteral("tijd"), QTime::currentTime().toString(QLocale().timeFormat(QLocale::ShortFormat))},
         // Waar het vandaan komt: een knop gaat naar notify-send-apps (D-Bus) of terug naar het portaal of de schil.
         {QStringLiteral("bron"), bronNaam(bron)},
     };

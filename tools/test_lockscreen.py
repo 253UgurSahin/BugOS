@@ -28,7 +28,9 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Property, QByteArray, QObject, QPoint, Qt, QUrl, Signal, Slot  # noqa: E402
+from PySide6.QtCore import (  # noqa: E402
+    Property, QByteArray, QDate, QDateTime, QLocale, QObject, QPoint, Qt, QTime, QUrl, Signal, Slot,
+)
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtQuick import QQuickView  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -146,6 +148,22 @@ klopt(all(n in namen for n in ("locked", "viewVisible", "suspendToRamSupported",
 klopt(auth.gestart == 1, "bij het openen: de authenticator begint (ook voor een vingerafdruk)")
 klopt(kind("grooteKlok").property("visible") and not kind("invoerBlok").property("visible"),
       "eerst alleen de klok, zoals Windows")
+# The time and the date as the region writes them, the same as on the sign-in screen (B226).
+_clock = {}
+_five_past_two = QDateTime(QDate(2026, 12, 22), QTime(14, 5))
+for _name in ("en_US", "en_GB", "en_IE", "nl_NL", "es_ES", "tr_TR", "hu_HU", "lt_LT"):
+    QLocale.setDefault(QLocale(_name))
+    root.setProperty("nu", _five_past_two.addSecs(-1))
+    root.setProperty("nu", _five_past_two)
+    _clock[_name] = [x.property("text").replace("\u202f", " ") for x in kind("grooteKlok").childItems() if x.property("text")]
+QLocale.setDefault(QLocale.system())
+klopt([_clock[n][0] for n in ("en_US", "en_GB", "en_IE", "nl_NL")] == ["2:05 PM", "14:05", "14:05", "14:05"],
+      f"clock: 12 or 24 hours, as the region writes it ({ {n: v[0] for n, v in _clock.items()} })")
+klopt([_clock[n][1] for n in _clock] == [
+    "Tuesday, December 22", "Tuesday 22 December" if "," not in _clock["en_GB"][1] else "Tuesday, 22 December",
+    "Tuesday 22 December", "dinsdag 22 december", "martes, 22 de diciembre", "22 Aralık Salı", "december 22., kedd",
+    "gruodžio 22 d., antradienis"],
+      f"date: in the order of the region, without the year and what belongs to it ({ {n: v[1] for n, v in _clock.items()} })")
 if FOTO:
     Path(FOTO).mkdir(parents=True, exist_ok=True)
     view.grabWindow().scaled(960, 600).save(f"{FOTO}/vergrendeld-klok.png")
