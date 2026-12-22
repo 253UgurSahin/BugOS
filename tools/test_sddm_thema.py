@@ -30,7 +30,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (  # noqa: E402
-    Property, QAbstractListModel, QModelIndex, QObject, QPoint, Qt, QUrl, Signal, Slot,
+    Property, QAbstractListModel, QDate, QDateTime, QLocale, QModelIndex, QObject, QPoint, Qt, QTime, QUrl, Signal, Slot,
 )
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtQuick import QQuickView  # noqa: E402
@@ -218,6 +218,22 @@ klopt(kind("naam").property("text") == "Jan", f"de laatste gebruiker staat klaar
 if FOTO:
     Path(FOTO).mkdir(parents=True, exist_ok=True)
     view.grabWindow().scaled(960, 600).save(f"{FOTO}/inlogscherm.png")
+# B162: the time and the date as the region writes them, the same as on the lock screen and the taskbar.
+_clock = {}
+_five_past_two = QDateTime(QDate(2026, 12, 22), QTime(14, 5))
+for _name in ("en_US", "en_GB", "en_IE", "nl_NL", "es_ES", "tr_TR", "hu_HU", "lt_LT"):
+    QLocale.setDefault(QLocale(_name))
+    root.setProperty("nu", _five_past_two.addSecs(-1))
+    root.setProperty("nu", _five_past_two)
+    _clock[_name] = [x.property("text").replace("\u202f", " ") for x in kind("klok").childItems()]
+QLocale.setDefault(QLocale.system())
+klopt([_clock[n][0] for n in ("en_US", "en_GB", "en_IE", "nl_NL")] == ["2:05 PM", "14:05", "14:05", "14:05"],
+      f"clock: 12 or 24 hours, as the region writes it ({ {n: v[0] for n, v in _clock.items()} })")
+klopt([_clock[n][1] for n in _clock] == [
+    "Tuesday, December 22", "Tuesday 22 December" if "," not in _clock["en_GB"][1] else "Tuesday, 22 December",
+    "Tuesday 22 December", "dinsdag 22 december", "martes, 22 de diciembre", "22 Aralık Salı", "december 22., kedd",
+    "gruodžio 22 d., antradienis"],
+      f"date: in the order of the region, without the year and what belongs to it ({ {n: v[1] for n, v in _clock.items()} })")
 for t in "geheim":
     QTest.keyClick(view, t)
 QTest.keyClick(view, Qt.Key.Key_Return)
@@ -470,6 +486,10 @@ klopt(meta["SddmGreeterTheme"].get("QtVersion") == "6" and meta["SddmGreeterThem
 conf = (ROOT / "system_files/usr/lib/sddm/sddm.conf.d/50-bugos.conf").read_text()
 klopt("\nFont=Inter," in conf, "50-bugos.conf: the sign-in screen has the BugOS font (Inter), like the lock screen")
 klopt("Current=bugos" in conf and "DisplayServer=wayland" in conf, "SDDM gebruikt het thema 'bugos', op Wayland")
+_drop_ins = "\n".join(p.read_text() for p in sorted((ROOT / "system_files/usr/lib/systemd/system/sddm.service.d")
+                                                    .glob("*.conf"))).splitlines()
+klopt("EnvironmentFile=-/etc/xdg/plasma-localerc" in _drop_ins,
+      "sddm.service: an English computer outside the US has its 24 hours in that file, and SDDM passes LC_TIME on")
 vangnet = (ROOT / "system_files/usr/lib/systemd/system/sddm.service.d/50-bugos-vangnet.conf").read_text()
 terug = (ROOT / "system_files/usr/lib/systemd/system/bugos-inlogscherm-terug.service").read_text()
 klopt("OnFailure=bugos-inlogscherm-terug.service" in vangnet and "bugos-inlogscherm plasma --nu" in terug,

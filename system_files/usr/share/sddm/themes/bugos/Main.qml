@@ -353,16 +353,22 @@ Rectangle {
         anchors.top: parent.top
         anchors.topMargin: Math.round(root.height * 0.11)
         spacing: -4
+        // The long date of the region without its year and the words and commas around that: "Tuesday, December 22",
+        // "dinsdag 22 december", "martes, 22 de diciembre" (de 2026). The year is first, last or in between.
+        function dateText(day) {
+            const year = /^(?:'[^']*'|[^'dMy])*y+(?:'[^']*'|[^'dMy])*|(?:'[^']*'|[^'dMy])*y+(?:'[^']*'|[^'dMy])*$|[\s,]*y+(?:\.?\s*'[^']*')?/
+            return day.toLocaleDateString(Qt.locale(), Qt.locale().dateFormat(Locale.LongFormat).replace(year, ""))
+        }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: Qt.formatTime(root.nu, "HH:mm")
+            text: Qt.formatTime(root.nu, Qt.locale().timeFormat(Locale.ShortFormat))   // 14:05 or 2:05 PM (LC_TIME)
             color: "white"
             font.pixelSize: Math.min(128, Math.round(root.height * 0.15))
             font.weight: Font.ExtraLight
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: root.nu.toLocaleDateString(Qt.locale(), "dddd d MMMM")
+            text: parent.dateText(root.nu)
             color: Qt.rgba(1, 1, 1, 0.85)
             font.pixelSize: 19
         }
