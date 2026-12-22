@@ -910,6 +910,18 @@ def wait(until, seconds=10):
         QTimer.singleShot(20, loop.quit)
         loop.exec()
     return until()
+
+# Does this, and gives the seconds that the window waited for something, such as a drive. On a busy computer it waits for the
+# processor too, and that says nothing about the program: the kernel counts what it got and what it waited for, in nanoseconds.
+def waited(what):
+    def busy():
+        try:
+            return sum(map(int, open("/proc/thread-self/schedstat").read().split()[:2])) / 1e9
+        except OSError:      # a kernel that does not count this
+            return time.thread_time()
+    begin = time.monotonic() - busy()
+    what()
+    return time.monotonic() - busy() - begin
 """
 
 
@@ -930,18 +942,18 @@ def own_process(body: str, seconds: int = 60, **extra: str) -> tuple[int, str]:
 _code, _out = own_process("""
 mm.wav(MUSIC / "a.wav", 0.1, {"TIT2": "One"})
 mm.wav(MORE / "b.wav", 0.1, {"TIT2": "Two"})
-real = mz.Bibliotheek.bijwerken
+real, back, went_on = mz.Bibliotheek.bijwerken, threading.Event(), []
 def slow(self, *a, **k):
-    time.sleep(0.5)                  # a large collection
+    went_on.append(back.wait(10))    # a large collection: it takes until the window is back, or gives up on that
     return real(self, *a, **k)
 mz.Bibliotheek.bijwerken = slow
 w = rk.Muziek([])
 w.show()
-begin = time.monotonic()
+wait(lambda: False, 0.1)
 w.map_toevoegen(str(MORE))
-took = time.monotonic() - begin
+back.set()
 wait(lambda: w.zoeker is None and w.m_nummers.rowCount() == 2)
-print(w.zoeker is None, sorted(n.toon_titel for n in w.m_nummers.rijen), took < 0.3, flush=True)
+print(w.zoeker is None, sorted(n.toon_titel for n in w.m_nummers.rijen), all(went_on), flush=True)
 w.close()
 os._exit(0)
 """)
@@ -1070,10 +1082,9 @@ builtins.open = io.open = silent(open)
 
 slow = []
 def do(name, what):
-    t = time.monotonic()
-    what()
-    if time.monotonic() - t > 1:
-        slow.append(name)
+    seconds = waited(what)
+    if seconds > 1:
+        slow.append((name, seconds))
 
 def start():
     global w

@@ -1,7 +1,7 @@
 """Kleine muziekbestanden maken voor de tests van Muziek (tools/test_muziek.py), zonder ffmpeg of andere pakketten.
 
 wav(...)   een echte WAV met een toon (Qt kan hem afspelen), met ID3- of LIST-INFO-gegevens
-mp3(...)   een ID3v2-tag met een MPEG-kop en een Xing-kop (genoeg voor de gegevens en de duur; klinkt niet)
+mp3(...)   an ID3v2 tag, a Xing header and silent frames: it plays for as long as it says
 aac(...)   the frames of an .aac file (ADTS), not all of the same size, with something in them that looks like an mp3
 flac(...)  fLaC met STREAMINFO, Vorbis-commentaar en een plaatje
 opus(...)  Ogg Opus met OpusTags (de duur uit de laatste pagina)
@@ -67,7 +67,7 @@ def mp3(pad: Path, frames: int, velden: dict[str, str], plaatje: bytes | None = 
     lengte = 417
     eerste = bytearray(kop + b"\0" * (lengte - 4))
     eerste[4 + 32:4 + 32 + 12] = b"Xing" + struct.pack(">I", 1) + struct.pack(">I", frames)
-    rest = (kop + b"\0" * (lengte - 4)) * 3
+    rest = (kop + b"\0" * (lengte - 4)) * frames
     Path(pad).write_bytes(id3(velden, plaatje, versie) + bytes(eerste) + rest)
 
 

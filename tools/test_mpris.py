@@ -151,8 +151,8 @@ import muziek_maker as mm  # noqa: E402
 
 MAP = TMP / "nummers"
 MAP.mkdir()
-mm.mp3(MAP / "1.mp3", 380, {"TIT2": "Eerste", "TPE1": "Zanger", "TALB": "Album", "TRCK": "1"}, mm.PNG)
-mm.mp3(MAP / "2.mp3", 380, {"TIT2": "Tweede", "TPE1": "Zanger", "TALB": "Album", "TRCK": "2"})
+mm.mp3(MAP / "1.mp3", 3800, {"TIT2": "Eerste", "TPE1": "Zanger", "TALB": "Album", "TRCK": "1"}, mm.PNG)
+mm.mp3(MAP / "2.mp3", 3800, {"TIT2": "Tweede", "TPE1": "Zanger", "TALB": "Album", "TRCK": "2"})
 v = rk.Muziek([str(MAP / "1.mp3"), str(MAP / "2.mp3")])
 v.show()
 naam = "org.mpris.MediaPlayer2.bugos_muziek"
@@ -176,19 +176,18 @@ klopt(wacht(lambda: eigenschappen(naam, "org.mpris.MediaPlayer2.Player").get("Me
 md = eigenschappen(naam, "org.mpris.MediaPlayer2.Player").get("Metadata", {}).get("data", {})
 klopt("mpris:artUrl" not in md and not any((THUIS / ".cache/bugos/muziek-hoes").glob("*.img")),
       "music: a song without a cover sends none, and the old cover file is gone")
-# Without a sound card the song may already have stopped here: play/pause must change it either way.
 
 
 def status() -> str:
     return eigenschappen(naam, "org.mpris.MediaPlayer2.Player").get("PlaybackStatus", {}).get("data", "")
 
 
-voor = status()
-draai("busctl", "--user", "call", naam, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "PlayPause")
-gezien: list[str] = []
-wacht(lambda: gezien.append(status()) or gezien[-1] not in ("", voor))
-klopt((gezien[-1] == "Playing") == (voor != "Playing") and gezien[-1] not in ("", voor),
-      f"music: play/pause from the desktop plays or pauses ({voor} -> {gezien[-1]})")
+saw = []
+for state in ("Playing", "Paused", "Playing"):
+    wacht(lambda s=state: status() == s)
+    saw.append(status())
+    draai("busctl", "--user", "call", naam, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "PlayPause")
+klopt(saw == ["Playing", "Paused", "Playing"], f"music: play/pause from the desktop pauses, and plays again ({saw})")
 # B576: a remote control (KDE Connect on a phone) always saw 100%, and its slider did nothing.
 def heard() -> float | None:
     return eigenschappen(naam, "org.mpris.MediaPlayer2.Player").get("Volume", {}).get("data")
