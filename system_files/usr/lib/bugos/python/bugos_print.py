@@ -19,6 +19,7 @@ The window and the portal talk in one line of JSON:
   answer (from bugos-print, on stdout):
     result    "print", "pdf" (save as PDF) or "cancel"
     printer, copies, pages, ranges, orientation, two_sided, color, paper: what was chosen
+    sheet     the size of that paper, when only the printer's driver knows it (see Choice)
     pdf_path  where to save, for "pdf"
 """
 from __future__ import annotations
@@ -42,9 +43,10 @@ PAPERS = {
     "A6": ("iso_a6", 105.0, 148.0), "ISOB5": ("iso_b5", 176.0, 250.0), "Letter": ("na_letter", 215.9, 279.4),
     "Legal": ("na_legal", 215.9, 355.6), "4x6": ("na_index-4x6", 101.6, 152.4),
     "Photo4x6": ("na_index-4x6", 101.6, 152.4), "EnvDL": ("iso_dl", 110.0, 220.0),
-    "Env10": ("na_number-10", 104.775, 241.3),
+    "Env10": ("na_number-10", 104.775, 241.3), "Card4x6": ("na_index-4x6", 101.6, 152.4),
+    "100x150mm": ("om_small-photo", 100.0, 150.0),
 }
-GTK_TO_PAPER = {v[0]: k for k, v in PAPERS.items() if k not in ("Photo4x6",)}
+GTK_TO_PAPER = {v[0]: k for k, v in PAPERS.items() if k not in ("Photo4x6", "Card4x6")}
 DEFAULT_MARGIN_MM = 6.35
 
 
@@ -58,12 +60,35 @@ class Choice:
     two_sided: bool = False
     color: bool = True
     paper: str = "A4"
+    sheet: tuple[float, ...] | None = None      # its size if it is not in PAPERS, as sheet_of() gives it
     result: str = "print"           # "print", "pdf" or "cancel"
     pdf_path: str = ""
     extra: dict = field(default_factory=dict)
 
     def as_json(self) -> str:
         return json.dumps(asdict(self), ensure_ascii=False)
+
+
+def sheet_of(c: Choice) -> tuple[float, ...]:
+    """The paper in mm: its width and height, and what stays white at the left, the top, the right and the bottom.
+    From our own list, from the printer's driver, from its name ("w79h252": points), or else an A4."""
+    if c.paper not in PAPERS:
+        if c.sheet:
+            return c.sheet
+        m = re.match(r"w(\d+)h(\d+)", c.paper)
+        if m:
+            w, h = (int(points) * 25.4 / 72 for points in m.groups())
+            return (w, h, *[min(DEFAULT_MARGIN_MM, w / 20, h / 20)] * 4)
+    return (*PAPERS.get(c.paper, PAPERS["A4"])[1:], *[DEFAULT_MARGIN_MM] * 4)
+
+
+def clean_sheet(numbers) -> tuple[float, ...] | None:
+    """The six numbers of sheet_of(), if they can be those of a real sheet."""
+    if (not isinstance(numbers, (list, tuple)) or len(numbers) != 6
+            or not all(isinstance(x, (int, float)) and 0 <= x < 100_000 for x in numbers)):
+        return None
+    w, h, left, top, right, bottom = numbers
+    return tuple(float(x) for x in numbers) if left + right < w and top + bottom < h else None
 
 
 # ================================================================================================= page ranges
@@ -215,6 +240,7 @@ def read_answer(text: str) -> Choice | None:
     for k in ("two_sided", "color"):
         if isinstance(d.get(k), bool):
             setattr(c, k, d[k])
+    c.sheet = clean_sheet(d.get("sheet"))
     try:
         c.copies = max(1, min(999, int(d.get("copies") or 1)))
     except (TypeError, ValueError):
@@ -249,25 +275,25 @@ def portal_settings(c: Choice, page_count: int = 0) -> dict[str, str]:
             s["page-ranges"] = gtk_ranges(r)
     elif c.pages == "current":
         s["print-pages"] = "current"
-    paper = PAPERS.get(c.paper)
-    if paper:
-        s["paper-format"] = paper[0]
-        s["paper-width"] = f"{paper[1]:g}"
-        s["paper-height"] = f"{paper[2]:g}"
+    w, h = sheet_of(c)[:2]
+    s["paper-format"] = PAPERS[c.paper][0] if c.paper in PAPERS else f"custom-ppd_{c.paper}"
+    s["paper-width"] = f"{w:g}"
+    s["paper-height"] = f"{h:g}"
     if c.result == "pdf":
         s["output-file-format"] = "pdf"
     return s
 
 
 def portal_page_setup(c: Choice, incoming: dict | None = None) -> dict:
-    """Choice -> GtkPageSetup: paper (name and mm), margins (the app's, or 6.35 mm) and the orientation."""
-    incoming = incoming or {}
-    name, w, h = PAPERS.get(c.paper, PAPERS["A4"])
-    out: dict = {"PPDName": c.paper if c.paper in PAPERS else "A4", "Name": name, "DisplayName": c.paper,
+    """Choice -> GtkPageSetup: paper (name and mm), margins and the orientation. The margins are the app's, or 6.35 mm;
+    on a paper that is not in PAPERS (a label) those of the printer: the app's were for the paper that it had."""
+    ours = c.paper in PAPERS
+    w, h, *edges = sheet_of(c)
+    out: dict = {"PPDName": c.paper, "Name": PAPERS[c.paper][0] if ours else f"ppd_{c.paper}", "DisplayName": c.paper,
                  "Width": w, "Height": h, "Orientation": c.orientation}
-    for key in ("MarginTop", "MarginBottom", "MarginLeft", "MarginRight"):
-        v = incoming.get(key)
-        out[key] = float(v) if isinstance(v, (int, float)) and 0 <= v < 100 else DEFAULT_MARGIN_MM
+    for key, edge in zip(("MarginLeft", "MarginTop", "MarginRight", "MarginBottom"), edges, strict=True):
+        v = (incoming or {}).get(key) if ours else None
+        out[key] = float(v) if isinstance(v, (int, float)) and 0 <= v < 100 else edge
     return out
 
 
@@ -295,7 +321,7 @@ def lp_command(c: Choice, path: str, title: str = "", ppd: dict | None = None,
         cmd += ["-o", f"ColorModel={colors['kleur'] if c.color else colors['zw']}"]
     elif not c.color:
         cmd += ["-o", "print-color-mode=monochrome"]
-    if c.paper in PAPERS:
+    if re.fullmatch(r"(?!Custom\.WIDTH)[^\s,'\"\\{}]+", c.paper):      # a name of a paper, as lpoptions -l gives it
         cmd += ["-o", f"media={c.paper}"]
     if apply_ranges and c.pages == "ranges":
         r = parse_ranges(c.ranges, page_count)

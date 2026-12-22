@@ -33,14 +33,12 @@ from PySide6.QtWidgets import (
 )
 
 PDF = "__pdf__"
-DEFAULT_PAPERS = ["A4", "Letter", "A5", "A3", "Legal"]
 
 
-def paper_name(key: str) -> str:
-    return {"Letter": t("Letter (VS)", "Letter (US)"), "Legal": t("Legal (VS)", "Legal (US)"),
-            "ISOB5": "B5", "4x6": t("Foto 10 x 15 cm", "Photo 10 x 15 cm"),
-            "Photo4x6": t("Foto 10 x 15 cm", "Photo 10 x 15 cm"), "EnvDL": t("Envelop DL", "Envelope DL"),
-            "Env10": t("Envelop #10", "Envelope #10")}.get(key, key)
+def default_papers() -> list[tuple[str, str]]:
+    """The papers to choose from for a PDF, and for a printer that does not say which it has."""
+    return [("A4", "A4"), ("Letter", t("Letter (VS)", "Letter (US)")), ("A5", "A5"), ("A3", "A3"),
+            ("Legal", t("Legal (VS)", "Legal (US)"))]
 
 
 def _printers():
@@ -81,6 +79,7 @@ class PrintDialog(QDialog):
         self.options: dict = {}        # what each printer can do, once it is read (None: that did not work)
         self.changed: set[str] = set()      # what you changed yourself in this window
         self.ppd: dict = {}            # what the chosen printer calls its choices (for lp)
+        self.sheets: dict = {}         # and the size of its papers that bugos_print does not know
         self.pdf_path = bp.default_pdf_path(self.req.get("title", ""))
         title = self.req.get("title") or ""
         self.setWindowTitle(t(f"Afdrukken: {title}", f"Print: {title}") if title else t("Afdrukken", "Print"))
@@ -234,7 +233,7 @@ class PrintDialog(QDialog):
         self._add_pdf()
         self.no_printer.hide()
         self.add_printer.hide()
-        self._fill_papers(DEFAULT_PAPERS, self.req.get("paper") or "A4")
+        self._fill_papers(default_papers(), self.req.get("paper") or "A4")
         self._set_initial()
         self.copies_changed()
         self.printer.setFocus()
@@ -294,10 +293,10 @@ QLabel#fout {{ color: {K['fout']}; }}
         self.add_printer.setVisible(not self.printer_list)
         self.printer_changed()
 
-    def _fill_papers(self, papers: list[str], paper: str) -> None:
+    def _fill_papers(self, papers: list[tuple[str, str]], paper: str) -> None:
         self.paper.clear()
-        for k in papers:
-            self.paper.addItem(paper_name(k), k)
+        for k, name in papers:
+            self.paper.addItem(name, k)
         self.paper.setCurrentIndex(max(0, self.paper.findData(paper)))
 
     def _set_initial(self) -> None:
@@ -339,9 +338,10 @@ QLabel#fout {{ color: {K['fout']}; }}
         if not self.waiting():
             opts = self.options.get(p.naam) if p else None      # None: the standard IPP choices
             own = opts.papier if opts else None
-            papers = [k for k, _ in opts.papieren] if opts and opts.papieren else DEFAULT_PAPERS
+            papers = opts.papieren if opts and opts.papieren else default_papers()
             mine = self.paper.currentData() if is_pdf or "paper" in self.changed else None
-            self._fill_papers(papers, next((k for k in (mine, self.req.get("paper"), own) if k in papers), "A4"))
+            self._fill_papers(papers, next((k for k in (mine, self.req.get("paper"), own) if k in dict(papers)), "A4"))
+            self.sheets = opts.sheets if opts else {}
             can_two = bool(opts and opts.zijden is not None)
             if "two_sided" not in self.changed:
                 self.two_sided.setChecked(self.req.get("two_sided", bool(opts and opts.zijden == "twee")))
@@ -430,13 +430,14 @@ QLabel#fout {{ color: {K['fout']}; }}
 
     def choice(self) -> bp.Choice:
         is_pdf = self.printer.currentData() == PDF
+        paper = str(self.paper.currentData() or "A4")
         return bp.Choice(
             printer="" if is_pdf else str(self.printer.currentData() or ""),
             copies=1 if is_pdf else self.copies_value(),
             pages=str(self.pages.currentData() or "all"), ranges=self.ranges.text().strip(),
             orientation=str(self.orientation.currentData()), two_sided=not is_pdf and self.two_sided.isChecked()
             and self.two_sided.isVisibleTo(self), color=True if is_pdf else bool(self.color.currentData()),
-            paper=str(self.paper.currentData() or "A4"), result="pdf" if is_pdf else "print",
+            paper=paper, sheet=self.sheets.get(paper), result="pdf" if is_pdf else "print",
             pdf_path=str(self.pdf_path) if is_pdf else "", extra={} if is_pdf else {"ppd": dict(self.ppd)})
 
     def accept(self) -> None:
@@ -448,15 +449,16 @@ QLabel#fout {{ color: {K['fout']}; }}
 # ================================================================================================= for BugOS's own apps
 
 def page_layout(c: bp.Choice):
-    """QPageLayout for the paper and orientation in the choice (margins like GTK's default)."""
+    """QPageLayout for the paper and orientation in the choice."""
     from PySide6.QtCore import QMarginsF, QSizeF
     from PySide6.QtGui import QPageLayout, QPageSize
-    _gtk, w, h = bp.PAPERS.get(c.paper, bp.PAPERS["A4"])
+    w, h, left, top, right, bottom = bp.sheet_of(c)
     size = QPageSize(QSizeF(w, h), QPageSize.Unit.Millimeter, c.paper, QPageSize.SizeMatchPolicy.FuzzyMatch)
-    orient = (QPageLayout.Orientation.Landscape if c.orientation == "landscape"
-              else QPageLayout.Orientation.Portrait)
-    m = bp.DEFAULT_MARGIN_MM
-    return QPageLayout(size, orient, QMarginsF(m, m, m, m), QPageLayout.Unit.Millimeter)
+    orient, white = QPageLayout.Orientation.Portrait, QMarginsF(left, top, right, bottom)
+    if c.orientation == "landscape":        # (the printer decides which end goes in first)
+        ends, sides = max(top, bottom), max(left, right)
+        orient, white = QPageLayout.Orientation.Landscape, QMarginsF(ends, sides, ends, sides)
+    return QPageLayout(size, orient, white, QPageLayout.Unit.Millimeter)
 
 
 def pdf_printer(path: str, c: bp.Choice, title: str = ""):
@@ -523,7 +525,7 @@ def print_document(parent: QWidget | None, request: dict, render, dialog_fn=None
 
 
 def text_document_for(doc, printer, font=None):
-    """A copy of a QTextDocument laid out on the paper of this printer (2 cm margins, like Qt does).
+    """A copy of a QTextDocument laid out on the paper of this printer (2 cm margins, like Qt does; less on a label).
     font: the letters on paper (default: the document's own, so zooming in on screen does not count when given)."""
     from PySide6.QtCore import QSizeF
     from PySide6.QtGui import QFont, QTextOption
@@ -539,8 +541,10 @@ def text_document_for(doc, printer, font=None):
     copy.documentLayout().setPaintDevice(printer)
     body = printer.pageRect(QPrinter.Unit.DevicePixel)
     copy.setPageSize(QSizeF(body.width(), body.height()))
+    area = printer.pageRect(QPrinter.Unit.Millimeter)
+    short = min(area.width(), area.height())
     fmt = copy.rootFrame().frameFormat()
-    fmt.setMargin(2 / 2.54 * 96)        # 2 cm; the layout itself scales this up to the printer's resolution
+    fmt.setMargin((20 if short > 80 else short / 10) / 25.4 * 96)   # the layout scales it up to the printer's dots
     copy.rootFrame().setFrameFormat(fmt)
     return copy
 

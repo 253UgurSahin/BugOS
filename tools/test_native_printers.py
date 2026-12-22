@@ -12,14 +12,18 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_native_printers.py
 from __future__ import annotations
 
 import getpass
+import http.server
 import importlib.machinery
 import importlib.util
 import os
 import shutil
+import socketserver
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
+from typing import ClassVar
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"
@@ -293,6 +297,66 @@ o = bi.printer_keuzes(bi.lees_lpoptions_l("Duplex/2-Sided: None *DuplexTumble Du
                                           "PageSize/Media: *Folio A4\n"))
 klopt(o.zijden == "twee" and o.zijden_waarde["twee"] == "DuplexTumble" and o.papieren[-1] == ("Folio", "Folio"),
       "test 18: korte kant (DuplexTumble) blijft zo; een papier dat BugOS niet kent maar wel gekozen is, staat erbij")
+# B506: a paper that BugOS has no name for: the printer's driver knows what it is called and how big it is. CUPS gives
+# the driver to every account over its socket. Here a small stand-in for CUPS, with the lines of three real drivers.
+LABELS = """*PPD-Adobe: "4.3"
+*ShortNickName: "DYMO\xae LabelWriter 300"
+*PageSize w79h252/30252 Address: "<</PageSize[79 252]/ImagingBBox null/cupsInteger0 0>>setpagedevice"
+*PageSize w79h252.1/30320 Address: "<</PageSize[79 252]/ImagingBBox null/cupsInteger0 0>>setpagedevice"
+*DefaultImageableArea: w79h252
+*ImageableArea w79h252/30252 Address: "4.32 4.32 76.08 235.44"
+*ImageableArea w79h252.1/30320 Address: "4.32 4.32 76.08 235.44"
+*DefaultPaperDimension: w79h252
+*PaperDimension w79h252/30252 Address: "78.96 252.00"
+*PaperDimension w79h252.1/30320 Address: "78.96 252.00"
+*ImageableArea B4.Fullbleed/B4 <28>JIS<29>: "-5 -5 734 1037"
+*PaperDimension B4.Fullbleed/B4 <28>JIS<29>: "729 1032"
+*PaperDimension Torn: "288 432"
+"""
+
+
+class FakeCups(http.server.BaseHTTPRequestHandler):
+    asked: ClassVar[list[str]] = []
+
+    def do_GET(self) -> None:
+        self.asked.append(self.path)
+        driver = LABELS.encode("latin-1") if self.path == "/printers/Label.ppd" else b""
+        self.send_response(200 if driver else 404)
+        self.send_header("Content-Length", str(len(driver)))
+        self.end_headers()
+        if driver:
+            self.wfile.write(driver)
+
+    def log_message(self, *_words) -> None:
+        pass
+
+
+def papers(printer: str, choices: str) -> tuple:
+    """What printer_opties makes of these papers, and what it asked CUPS for."""
+    FakeCups.asked.clear()
+    o = vang_cups(bi.printer_opties, printer, antwoord=lambda c: (0, f"PageSize/Media Size: {choices}\n"))[2]
+    return o.papieren, {k: tuple(round(x, 1) for x in v) for k, v in o.sheets.items()}, list(FakeCups.asked)
+
+
+bi.CUPS_SOCKET = str(TMP / "cups.sock")
+_cups = socketserver.UnixStreamServer(bi.CUPS_SOCKET, FakeCups)
+threading.Thread(target=_cups.serve_forever, daemon=True).start()
+_found = papers("Label", "w72h154 *w79h252 w102h252")
+klopt(_found == ([("w79h252", "30252 Address")], {"w79h252": (27.9, 88.9, 1.5, 5.8, 1.0, 1.5)},
+                 ["/printers/Label.ppd"]),
+      f"B506: a label: the maker's name for it, its size, and the edges where the printer cannot print ({_found})")
+_found = papers("Label", "A4 *B4.Fullbleed")
+klopt(_found[:2] == ([("A4", "A4"), ("B4.Fullbleed", "B4 (JIS)")],
+                     {"B4.Fullbleed": (257.2, 364.1, 0.0, 0.0, 0.0, 0.0)}), f"B506: paper without a border ({_found})")
+_found = papers("Label", "*Torn"), papers("Label", "*Nope"), papers("Gone", "*w79h252")
+klopt([x[:2] for x in _found] == [([("Torn", "Torn")], {"Torn": (101.6, 152.4, 0.0, 0.0, 0.0, 0.0)}),
+                                  ([("Nope", "Nope")], {}), ([("w79h252", "w79h252")], {})],
+      f"B506: a driver that says less, or a printer without one: the name as it is ({_found})")
+klopt(papers("Label", "*A4 Letter 100x150mm")[1:] == ({}, []), "B506: only ordinary papers: nothing more to ask")
+_cups.shutdown()
+_cups.server_close()
+klopt(papers("Label", "*w79h252")[:2] == ([("w79h252", "w79h252")], {}), "B506: CUPS is gone: no error")
+
 klopt(bi.lees_lpoptions_l("lpoptions: Unable to get PPD file for nope: No such file or directory\n") == {}
       and bi.printer_keuzes({}) is None, "test 18: 'Unable to get PPD file' (met code 0!) = niets te kiezen")
 

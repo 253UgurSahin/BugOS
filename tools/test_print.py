@@ -103,6 +103,28 @@ cmd = bp.lp_command(bp.Choice(printer="P", two_sided=True, color=False, pages="r
 klopt("sides=two-sided-long-edge" in cmd and "print-color-mode=monochrome" in cmd and "page-ranges=1,3" in cmd,
       "lp without a PPD: the standard IPP names; CUPS picks the pages for a document that was finished before")
 
+# B506: a paper that is not one of our own (a label printer, a photo printer): the page was A4, and lp was not told
+# which paper, so an address label came out at a third of its size.
+LABEL = bp.Choice(printer="Label", paper="w79h252")                 # by its name: 79 x 252 points
+CARD = bp.Choice(printer="Photo", paper="Postcard", sheet=(100.0, 148.0, 3.0, 4.0, 3.0, 12.5))    # by its driver
+_media = [[x for x in bp.lp_command(c, "/f") if x.startswith("media=")] for c in (LABEL, CARD, bp.Choice(paper="A3+SM"),
+          bp.Choice(paper="Custom.WIDTHxHEIGHT"), bp.Choice(paper="A4,Manual"), bp.Choice(paper="x -o raw"))]
+klopt(_media == [["media=w79h252"], ["media=Postcard"], ["media=A3+SM"], [], [], []],
+      f"B506: lp always hears which paper; only what is no name of a paper is left out ({_media})")
+_gtk = {"MarginTop": 6.35, "MarginBottom": 14.2, "MarginLeft": 6.35, "MarginRight": 6.35}     # of the A4 that it had
+_pages = [bp.portal_page_setup(c, _gtk) for c in (LABEL, CARD)]
+klopt([(p["PPDName"], p["Name"], round(p["Width"], 1), round(p["Height"], 1)) for p in _pages]
+      == [("w79h252", "ppd_w79h252", 27.9, 88.9), ("Postcard", "ppd_Postcard", 100.0, 148.0)]
+      and [p["MarginBottom"] for p in _pages][1] == 12.5 and all(0 < _pages[0][k] < 2 for k in _gtk),
+      f"B506: an app gets the size of that paper, and the edges of it that stay white ({_pages})")
+_formats = [[bp.portal_settings(c).get(f"paper-{k}") for k in ("format", "width", "height")] for c in (LABEL, CARD)]
+klopt(_formats == [["custom-ppd_w79h252", "27.8694", "88.9"], ["custom-ppd_Postcard", "100", "148"]],
+      f"B506: the same in the settings, in the words of GTK ({_formats})")
+_sent = [bp.read_answer(c.as_json()) for c in (LABEL, CARD, bp.Choice(paper="B7", sheet=(1, 2)),
+                                               bp.Choice(paper="B7", sheet=(90.0, 120.0, 50.0, 0.0, 50.0, 0.0)))]
+klopt(_sent[:2] == [LABEL, CARD] and [c.sheet for c in _sent[2:]] == [None, None],
+      f"B506: the size goes along from the window to the portal, nonsense does not ({_sent[2:]})")
+
 p = bp.default_pdf_path("Factuur: maart/april", HOME / "Documents")
 klopt(p == HOME / "Documents/Factuur  maart april.pdf", f"PDF: a safe name in Documents ({p.name})")
 p.write_text("x")
@@ -322,6 +344,24 @@ bi.zet_printer_opties("HP_LaserJet", {"Duplex": "None", "ColorModel": "RGB"})
 for w in (d7, d8):
     w.close()
 
+# B506, in the window: a label has the name that its maker gave it, and its size goes along with the choice.
+ADDRESS = (27.87, 88.9, 1.5, 5.8, 1.0, 1.5)         # the size of a label, and what stays white around it (mm)
+_can = {"HP_LaserJet": bi.Opties("w79h252", [("w79h252", "30252 Address")], None, {}, None, {}, {"w79h252": ADDRESS}),
+        "Canon_PIXMA": bi.Opties("A4", [("A4", "A4"), ("100x150mm", "Foto 10 x 15 cm")], None, {}, None, {})}
+d9 = PrintDialog({"title": "Adres"}, options_fn=_can.get)
+d9.show()
+ready(d9)
+_label = d9.paper.currentText(), d9.choice().paper, d9.choice().sheet
+d9.printer.setCurrentIndex(d9.printer.findData(PDF))
+_pdf = d9.paper.currentText(), d9.choice().sheet
+d9.printer.setCurrentIndex(1)
+ready(d9)
+klopt(_label == ("30252 Address", "w79h252", ADDRESS) and _pdf == ("A4", None),
+      f"B506: the window shows the label by its name and passes on its size; a PDF is on A4 ({_label}, {_pdf})")
+_texts = [d9.paper.itemText(i) for i in range(d9.paper.count())]
+klopt(_texts == ["A4", "Foto 10 x 15 cm"], f"B506: the papers have the same names here as in Settings ({_texts})")
+d9.close()
+
 print("== 2b. BugOS's own apps (PDF reader, Text editor) print with the same window")
 klopt(bp.page_list(bp.Choice(), 5) is None and bp.page_list(bp.Choice(pages="current"), 5, 3) == [3]
       and bp.page_list(bp.Choice(pages="ranges", ranges="4-9, 1, 2-3"), 5) == [0, 1, 2, 3, 4]
@@ -406,6 +446,28 @@ klopt(what == "printed" and detail == "HP_LaserJet" and args[:4] == ["-d", "HP_L
       and "Duplex=DuplexNoTumble" in args and "Notes.txt" in args and pages == 2 and "Line 1 " not in first
       and not list(TMP.glob("bugos-print-*.pdf")),
       f"print: pages 2-3 as a PDF to lp (2 copies, two sides); the temporary file is gone ({what}, {pages})")
+
+# B506: on a label the page is as big as the label, up to where the printer can print, and the text keeps no 2 cm
+# free on both sides of 28 mm (that put one letter on a line).
+note = QTextDocument()
+note.setPlainText("Jan de Vries\nDorpsstraat 12\n1234 AB Utrecht")
+_labels = {}
+for _way in ("portrait", "landscape"):
+    FakeDialog.answer = bp.Choice(printer="Label", paper="w79h252", sheet=ADDRESS, orientation=_way)
+    bpd.print_document(None, {"title": "Label"}, lambda p, pages: bpd.paint_text_document(note, p, pages), FakeDialog)
+    doc = QPdfDocument()
+    doc.load(str(TMP / "own_lp.pdf"))
+    _white = bpd.page_layout(FakeDialog.answer).margins()
+    _labels[_way] = ("media=w79h252" in (TMP / "own_lp.args").read_text().split("\n"), doc.pageCount(),
+                     doc.pagePointSize(0).toSize().toTuple(),
+                     tuple(round(x, 1) for x in (_white.left(), _white.top(), _white.right(), _white.bottom())))
+klopt(_labels == {"portrait": (True, 1, (79, 252), (1.5, 5.8, 1.0, 1.5)),
+                  "landscape": (True, 1, (252, 79), (5.8, 1.5, 5.8, 1.5))},
+      f"B506: the PDF for a label printer has the size of the label, and an address fits on one ({_labels})")
+_free = [bpd.text_document_for(note, bpd.pdf_printer("/dev/null", bp.Choice(paper=k))).rootFrame()
+         .frameFormat().margin() for k in ("A4", "A6", "4x6")]
+klopt([round(x / 96 * 25.4) for x in _free] == [20] * 3, f"text on ordinary paper keeps its margins of 2 cm ({_free})")
+
 FakeDialog.answer = bp.Choice(result="pdf", pdf_path=str(HOME / "Documents/Notes.pdf"), orientation="landscape",
                               pages="current")
 what, detail = bpd.print_document(None, {"title": "Notes.txt", "page_count": n, "current_page": 0}, draw,

@@ -8,17 +8,20 @@ from __future__ import annotations
 
 import getpass
 import grp
+import http.client
 import os
 import pwd
 import re
 import shutil
+import socket
 import subprocess
 import urllib.parse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import bugos_config as _c
 from bugos_base import t
+from bugos_print import PAPERS, clean_sheet
 
 
 # =============================================================== meldingen ===
@@ -558,6 +561,7 @@ def set_priority_app(app: str, on: bool) -> bool:
 
 LPADMIN = "/usr/bin/lpadmin"   # /usr/sbin is in Fedora een link naar bin: dit is het echte pad (pkexec, polkit)
 LPINFO = "/usr/bin/lpinfo"
+CUPS_SOCKET = "/run/cups/cups.sock"
 NAAM_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,126}$")   # een wachtrij: niet met '-' of '.' beginnen
 TAAK_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*-\d+$")
 
@@ -826,6 +830,7 @@ class Opties:
     zijden_waarde: dict[str, str]       # {'een': 'None', 'twee': 'DuplexNoTumble'}
     kleur: str | None                   # 'kleur' of 'zw'; None: geen keuze (een zwart-witprinter)
     kleur_waarde: dict[str, str]        # {'kleur': 'RGB', 'zw': 'Gray'}
+    sheets: dict[str, tuple[float, ...]] = field(default_factory=dict)      # the size of what is not in PAPERS
 
 
 _FOTO = ("4x6", "Photo4x6", "Card4x6", "100x150mm")
@@ -888,6 +893,37 @@ def _vb_opties() -> dict:
     return _c._VB.setdefault("printer_opties", {"HP_LaserJet": brlaser, "Canon_PIXMA": hpcups})
 
 
+def printer_driver(name: str) -> str:
+    """The printer's driver file (PPD), or ''. Only root can read it on the disk; CUPS gives it to every account."""
+    cups = http.client.HTTPConnection("localhost", timeout=5)
+    try:
+        cups.sock = socket.socket(socket.AF_UNIX)
+        cups.sock.settimeout(5)
+        cups.sock.connect(_c.CUPS_SOCKET)
+        cups.request("GET", f"/printers/{name}.ppd")
+        answer = cups.getresponse()
+        return answer.read().decode("latin-1") if answer.status == 200 else ""
+    except (OSError, http.client.HTTPException):
+        return ""
+    finally:
+        cups.close()
+
+
+def driver_paper(driver: str, paper: str) -> tuple[str, tuple[float, ...] | None]:
+    """What the driver file calls this paper, and its size: see sheet_of() in bugos_print (None: it does not say)."""
+    def line(key: str) -> tuple[str, list[float]]:
+        m = re.search(rf'^\*{key}\s+{re.escape(paper)}(?:/([^:]*))?:\s*"([^"]*)"', driver, re.MULTILINE)
+        title, points = m.groups(default="") if m else ("", "")
+        title = re.sub(r"<([0-9A-Fa-f]{2})>", lambda c: chr(int(c.group(1), 16)), title)    # 'B4 <28>JIS<29>'
+        return schone_tekst(title), [float(x) * 25.4 / 72 for x in re.findall(r"-?\d+\.?\d*", points)]
+    (title, size), (_title, area) = line("PaperDimension"), line("ImageableArea")
+    if len(size) != 2:
+        return title, None
+    w, h = size
+    left, bottom, right, top = area if len(area) == 4 else (0, 0, w, h)
+    return title, clean_sheet([w, h, *(max(0.0, x) for x in (left, h - top, w - right, bottom))])
+
+
 def printer_opties(naam: str) -> Opties | None:
     """De keuzes van deze printer, of None als BugOS ze niet kan lezen (dan in het printvenster van je programma)."""
     if not NAAM_RE.match(naam):
@@ -897,7 +933,16 @@ def printer_opties(naam: str) -> Opties | None:
     else:
         ruw = lees_lpoptions_l(_c.cups_draai("lpoptions", "-p", naam, "-l", timeout=8, fout=False)[1])
     _GELEZEN[naam] = ruw
-    return printer_keuzes(ruw)
+    opties = printer_keuzes(ruw)
+    others = [k for k, _ in opties.papieren if k not in PAPERS] if opties else []
+    if others:
+        driver = printer_driver(naam)
+        for k in others:
+            title, sheet = driver_paper(driver, k)
+            opties.papieren = [(p, title or tekst) if p == k else (p, tekst) for p, tekst in opties.papieren]
+            if sheet:
+                opties.sheets[k] = sheet
+    return opties
 
 
 def zet_printer_opties(naam: str, wijzigingen: dict[str, str], beschrijving: str | None = None) -> str:
