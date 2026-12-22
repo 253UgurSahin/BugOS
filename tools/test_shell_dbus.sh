@@ -374,6 +374,8 @@ if [ -x "$MT" ]; then
     echo "--- de meldingen (meldingen-test)"
     dbus-run-session -- "$MT" 2>&1 | grep -v "fd limit\|XDG_RUNTIME_DIR"
     [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
+    dbus-run-session -- "$MT" english 2>&1 | grep -v "fd limit\|XDG_RUNTIME_DIR"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
 else
     echo "(geen meldingen-test naast bugos-shell: bouw met cmake -DBUGOS_TESTS=ON)"
 fi

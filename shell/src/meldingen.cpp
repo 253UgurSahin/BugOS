@@ -34,8 +34,8 @@ bool nederlands()
     return nl;
 }
 
-// Nederlands of Engels, zoals de rest van BugOS (t("...", "...")).
-QString tr(const char *nl, const char *en)
+// Nederlands of Engels, zoals de rest van BugOS (t("...", "...")). (Not called tr: see osd.cpp.)
+QString t(const char *nl, const char *en)
 {
     return QString::fromUtf8(nederlands() ? nl : en);
 }
@@ -706,11 +706,11 @@ void Meldingen::reportMissed()
     Kaart k;
     k.app = QStringLiteral("BugOS");
     k.icoon = QStringLiteral("preferences-desktop-notification-bell");
-    k.kop = tr("Meldingen stonden even stil", "Notifications were paused");
+    k.kop = t("Meldingen stonden even stil", "Notifications were paused");
     k.tekst = MeldingRegels::alsOpmaak(
-        aantal == 1 ? tr("Er kwam 1 melding binnen. Je vindt hem onder de bel.",
+        aantal == 1 ? t("Er kwam 1 melding binnen. Je vindt hem onder de bel.",
                          "1 notification came in. You can find it under the bell.")
-                    : tr("Er kwamen %1 meldingen binnen. Je vindt ze onder de bel.",
+                    : t("Er kwamen %1 meldingen binnen. Je vindt ze onder de bel.",
                          "%1 notifications came in. You can find them under the bell.").arg(aantal));
     k.vluchtig = true;
     plaats(k, 0, Bron::Schil);

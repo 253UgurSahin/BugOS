@@ -5,7 +5,8 @@
 
 namespace {
 // Nederlands of Engels (zoals de rest van BugOS); de schermmelding is kort, dus een paar woorden.
-QString tr(const char *nl, const char *en)
+// (Not called tr: inside a QObject that is QObject::tr, which gives the first text back in every language.)
+QString t(const char *nl, const char *en)
 {
     static const bool nederlands = QLocale().name().startsWith(QLatin1String("nl"));
     return QString::fromUtf8(nederlands ? nl : en);
@@ -65,7 +66,7 @@ void Osd::volumeChanged(int percent)
 void Osd::volumeChanged(int percent, int maximumPercent)
 {
     if (percent <= 0) {
-        showText(QStringLiteral("audio-volume-muted"), tr("Geluid uit", "Sound off"));
+        showText(QStringLiteral("audio-volume-muted"), t("Geluid uit", "Sound off"));
         return;
     }
     const QString icoon = percent <= 25 ? QStringLiteral("audio-volume-low")
@@ -78,7 +79,7 @@ void Osd::volumeChanged(int percent, int maximumPercent)
 void Osd::microphoneVolumeChanged(int percent)
 {
     if (percent <= 0) {
-        showText(QStringLiteral("microphone-sensitivity-muted"), tr("Microfoon uit", "Microphone off"));
+        showText(QStringLiteral("microphone-sensitivity-muted"), t("Microfoon uit", "Microphone off"));
         return;
     }
     balk(percent <= 25 ? QStringLiteral("microphone-sensitivity-low")
@@ -90,7 +91,7 @@ void Osd::microphoneVolumeChanged(int percent)
 void Osd::mediaPlayerVolumeChanged(int percent, const QString &playerName, const QString &playerIconName)
 {
     if (percent == 0)
-        showText(playerIconName, playerName + tr(": geluid uit", ": sound off"));
+        showText(playerIconName, playerName + t(": geluid uit", ": sound off"));
     else
         balk(playerIconName, percent, 100, playerName);
 }
@@ -108,46 +109,47 @@ void Osd::virtualDesktopChanged(const QString &currentVirtualDesktopName)
 void Osd::touchpadEnabledChanged(bool aan)
 {
     showText(aan ? QStringLiteral("input-touchpad-on") : QStringLiteral("input-touchpad-off"),
-             aan ? tr("Touchpad aan", "Touchpad on") : tr("Touchpad uit", "Touchpad off"));
+             aan ? t("Touchpad aan", "Touchpad on") : t("Touchpad uit", "Touchpad off"));
 }
 
 void Osd::wifiEnabledChanged(bool aan)
 {
     showText(aan ? QStringLiteral("network-wireless-on") : QStringLiteral("network-wireless-off"),
-             aan ? tr("Wifi aan", "Wi-Fi on") : tr("Wifi uit", "Wi-Fi off"));
+             aan ? t("Wifi aan", "Wi-Fi on") : t("Wifi uit", "Wi-Fi off"));
 }
 
 void Osd::bluetoothEnabledChanged(bool aan)
 {
     showText(aan ? QStringLiteral("preferences-system-bluetooth") : QStringLiteral("preferences-system-bluetooth-inactive"),
-             aan ? tr("Bluetooth aan", "Bluetooth on") : tr("Bluetooth uit", "Bluetooth off"));
+             aan ? t("Bluetooth aan", "Bluetooth on") : t("Bluetooth uit", "Bluetooth off"));
 }
 
 void Osd::wwanEnabledChanged(bool aan)
 {
     showText(aan ? QStringLiteral("network-mobile-on") : QStringLiteral("network-mobile-off"),
-             aan ? tr("Mobiel internet aan", "Mobile internet on") : tr("Mobiel internet uit", "Mobile internet off"));
+             aan ? t("Mobiel internet aan", "Mobile internet on") : t("Mobiel internet uit", "Mobile internet off"));
 }
 
 void Osd::virtualKeyboardEnabledChanged(bool aan)
 {
     showText(aan ? QStringLiteral("input-keyboard-virtual-on") : QStringLiteral("input-keyboard-virtual-off"),
-             aan ? tr("Schermtoetsenbord aan", "On-screen keyboard on") : tr("Schermtoetsenbord uit", "On-screen keyboard off"));
+             aan ? t("Schermtoetsenbord aan", "On-screen keyboard on") : t("Schermtoetsenbord uit", "On-screen keyboard off"));
 }
 
 void Osd::powerManagementInhibitedChanged(bool geblokkeerd)
 {
     showText(geblokkeerd ? QStringLiteral("system-suspend-inhibited") : QStringLiteral("system-suspend-uninhibited"),
-             geblokkeerd ? tr("Slaapstand en vergrendelen staan even uit", "Sleep and locking are paused")
-                         : tr("Slaapstand en vergrendelen werken weer", "Sleep and locking work again"));
+             geblokkeerd ? t("Slaapstand en vergrendelen staan even uit", "Sleep and locking are paused")
+                         : t("Slaapstand en vergrendelen werken weer", "Sleep and locking work again"));
 }
 
 void Osd::powerProfileChanged(const QString &profiel)
 {
+    // The names of Settings > Power and the quick menu (tools/test_power.py keeps them equal).
     if (profiel == QLatin1String("power-saver"))
-        showText(QStringLiteral("battery-profile-powersave"), tr("Zuinig", "Power saving"));
+        showText(QStringLiteral("battery-profile-powersave"), t("Beste energie-efficiëntie", "Best power efficiency"));
     else if (profiel == QLatin1String("performance"))
-        showText(QStringLiteral("battery-profile-performance"), tr("Volle kracht", "Full power"));
+        showText(QStringLiteral("battery-profile-performance"), t("Beste prestaties", "Best performance"));
     else
-        showText(QStringLiteral("speedometer"), tr("Gebalanceerd", "Balanced"));
+        showText(QStringLiteral("speedometer"), t("Gebalanceerd", "Balanced"));
 }

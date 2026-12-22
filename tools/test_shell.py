@@ -2066,6 +2066,17 @@ if FOTO:
 osd.toon("audio-volume-muted", "Geluid uit", -1)
 wacht(100)
 klopt(osd_v.isVisible() and not balk.property("visible"), "geluid uit: alleen tekst")
+# Every text the shell puts there (shell/src/osd.cpp) is there in full, in both languages: the end of "Slaapstand en
+# vergrendelen staan even uit" says what it is about.
+_osd_text = osd_v.findChild(QObject, "osdTekst")
+_cut = []
+for _text in sum(re.findall(r't\("([^"]+)",\s*"([^"]+)"\)', (ROOT / "shell/src/osd.cpp").read_text(encoding="utf-8")), ()):
+    osd.toon("audio-volume-muted", _text, -1)
+    wacht(5)
+    if _osd_text.property("text") != _text or _osd_text.property("truncated") or _osd_text.property("implicitHeight") > osd_v.height():
+        _cut.append(_text)
+klopt(not _cut, f"the on-screen display shows its texts in full ({_cut})")
+osd.toon("audio-volume-muted", "Geluid uit", -1)
 wacht(2000)
 klopt(not osd_v.isVisible(), "na een paar tellen gaat de schermmelding weg")
 klopt(("osd", 104) in schil.lagen, f"de schermmelding staat onderaan, boven de taakbalk ({[l for l in schil.lagen if l[0] == 'osd']})")

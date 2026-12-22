@@ -13,6 +13,7 @@
 #include "../src/activation.h"
 #include "../src/meldingen.h"
 #include "../src/meldingregels.h"
+#include "../src/osd.h"
 #include "../src/plaatjes.h"
 #include "../src/portaal.h"
 
@@ -264,6 +265,32 @@ static QString log(const QString &pad)
     return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
 }
 
+// The shell's own words: the card after a quiet time with one and with two notifications, and the on-screen display.
+static QString ownWords(Meldingen &meldingen)
+{
+    QStringList words;
+    for (int count = 1; count <= 2; ++count) {
+        meldingen.setFullscreen(true);
+        for (int i = 0; i < count; ++i)
+            meldingen.plaats(Meldingen::Kaart(), 0, Meldingen::Bron::Fdo);
+        meldingen.setFullscreen(false);
+        const QVariantMap card = meldingen.lijst().last().toMap();
+        words << card.value(QStringLiteral("kop")).toString() << card.value(QStringLiteral("tekst")).toString();
+    }
+    Osd osd;
+    const auto shown = [&](void (Osd::*change)(bool), bool on) {
+        (osd.*change)(on);
+        words << osd.tekst();
+    };
+    shown(&Osd::wifiEnabledChanged, false);
+    shown(&Osd::powerManagementInhibitedChanged, true);
+    osd.volumeChanged(0);
+    words << osd.tekst();
+    osd.powerProfileChanged(QStringLiteral("performance"));
+    words << osd.tekst();
+    return words.join(QStringLiteral(" | "));
+}
+
 int main(int argc, char *argv[])
 {
     // Alles in een tijdelijke map: instellingen (XDG_CONFIG_HOME, en /etc/xdg via XDG_CONFIG_DIRS), apps
@@ -303,9 +330,25 @@ int main(int argc, char *argv[])
     // De standaard van BugOS/KDE (/etc/xdg/plasmanotifyrc): deze app mag ook bij 'niet storen'.
     schrijf(T + QStringLiteral("/etc-xdg/plasmanotifyrc"),
             "[Applications][org.example.Dnd]\nShowPopupsInDndMode=true\n\n[Services][kded_stil]\nShowPopups=false\n");
-    QLocale::setDefault(QLocale(QLocale::Dutch, QLocale::Netherlands));
+    // meldingen-test english: only the shell's own words, on an English computer (a program has one language).
+    const bool english = argc > 1 && qstrcmp(argv[1], "english") == 0;
+    QLocale::setDefault(english ? QLocale(QLocale::English, QLocale::UnitedStates) : QLocale(QLocale::Dutch, QLocale::Netherlands));
 
     QGuiApplication app(argc, argv);
+    {
+        Meldingen own;
+        const QString words = ownWords(own);
+        klopt(words == (english
+                  ? QStringLiteral("Notifications were paused | 1 notification came in. You can find it under the bell. | "
+                                   "Notifications were paused | 2 notifications came in. You can find them under the bell. | "
+                                   "Wi-Fi off | Sleep and locking are paused | Sound off | Best performance")
+                  : QStringLiteral("Meldingen stonden even stil | Er kwam 1 melding binnen. Je vindt hem onder de bel. | "
+                                   "Meldingen stonden even stil | Er kwamen 2 meldingen binnen. Je vindt ze onder de bel. | "
+                                   "Wifi uit | Slaapstand en vergrendelen staan even uit | Geluid uit | Beste prestaties")),
+              QStringLiteral("the shell's own words in %1: %2").arg(english ? QStringLiteral("English") : QStringLiteral("Dutch"), words));
+        if (english)
+            return fouten == 0 ? 0 : 1;
+    }
     qDBusRegisterMetaType<Pictogram>();
     qDBusRegisterMetaType<QList<QVariantMap>>();
     QDBusConnection schilBus = QDBusConnection::sessionBus();

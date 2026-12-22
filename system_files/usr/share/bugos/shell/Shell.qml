@@ -1503,11 +1503,14 @@ Houder {
                     source: visible ? "image://icon/" + osd.icoon + "?kleur=" + String(root.o.tekst).slice(-6) : ""
                 }
                 Text {
+                    objectName: "osdTekst"
                     visible: osd.waarde < 0
                     Layout.fillWidth: true
                     text: osd.tekst
                     color: root.o.tekst
                     font.pixelSize: Math.round(15 * root.schaal)
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                 }

@@ -241,11 +241,14 @@ qml = QML.read_text(encoding="utf-8")
 block = re.search(r"powerModeNames: \(\{(.*?)\}\)", qml, re.S).group(1)
 qml_names = {m.group(1): (m.group(2), m.group(3)) for m in re.finditer(r'"([a-z-]+)": tr\("([^"]+)", "([^"]+)"\)',
                                                                        block)}
-check(settings_names == qml_names == {"power-saver": ("Beste energie-efficiëntie", "Best power efficiency"),
+osd = (ROOT / "shell/src/osd.cpp").read_text(encoding="utf-8")
+osd_names = dict(zip(("power-saver", "performance", "balanced"),
+                     re.findall(r't\("([^"]+)", "([^"]+)"\)', osd.split("::powerProfileChanged(", 1)[1])))
+check(settings_names == qml_names == osd_names == {"power-saver": ("Beste energie-efficiëntie", "Best power efficiency"),
                                       "balanced": ("Gebalanceerd", "Balanced"),
                                       "performance": ("Beste prestaties", "Best performance")},
-      f"power mode: Best power efficiency / Balanced / Best performance, the same in Settings and the quick menu "
-      f"({settings_names}, {qml_names})")
+      f"power mode: Best power efficiency / Balanced / Best performance, the same in Settings, the quick menu and the "
+      f"on-screen display ({settings_names}, {qml_names}, {osd_names})")
 
 # ================================================================================================= page ===
 loader = importlib.machinery.SourceFileLoader("instellingen", str(ROOT / "system_files" / "usr" / "bin" / "bugos-settings"))
