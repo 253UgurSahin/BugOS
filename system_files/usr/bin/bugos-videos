@@ -755,7 +755,7 @@ class Videos(QWidget):
         self.speler.durationChanged.connect(lambda _d: self._tijd_bij(self.speler.position()))
 
         self._melding_klok = QTimer(self, singleShot=True, interval=8000, timeout=lambda: self.melding(""))
-        self._onthoud_klok = QTimer(self, interval=5000, timeout=self.onthoud)
+        self._onthoud_klok = QTimer(self, interval=30_000, timeout=self.save_place)     # (not more often: it wears an SSD)
         self._ondertitel_klok = QTimer(self, interval=100, timeout=self._ondertitel_bij)
         self._verberg_klok = QTimer(self, singleShot=True, interval=VERBERG_MS, timeout=self._verberg_balken)
         self._osd_klok = QTimer(self, singleShot=True, timeout=self._osd_weg)
@@ -1708,7 +1708,6 @@ class Videos(QWidget):
             return
         if self.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.speler.pause()
-            self.onthoud()
         else:
             if self.speler.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia:
                 self.speler.setPosition(0)
@@ -1741,8 +1740,7 @@ class Videos(QWidget):
         if not self.speelt_pagina():
             return
         self.speler.pause()
-        self.onthoud()
-        self.plekken.bewaar()
+        self.save_place()
         self.vernieuw_voortgang(self.huidig)
         self.vul_plank()
         self.toon("overzicht")
@@ -1760,6 +1758,11 @@ class Videos(QWidget):
                 self.plekken.vergeet(self.huidig)
             else:
                 self.plekken.onthoud(self.huidig, self.speler.position(), self.speler.duration())
+
+    def save_place(self) -> None:
+        """Where you are goes to the disk: when the power fails, you go on from there (B572)."""
+        self.onthoud()
+        self.plekken.bewaar()
 
     def _status(self, status) -> None:
         S = QMediaPlayer.MediaStatus
@@ -1796,6 +1799,8 @@ class Videos(QWidget):
         else:
             self.wakker.uit()
             self._onthoud_klok.stop()
+            if stand == QMediaPlayer.PlaybackState.PausedState:     # (stopped: Qt is at the beginning again)
+                self.save_place()
             self._toon_balken(blijf=True)
         self._knoppen_bij()
 
@@ -2235,8 +2240,7 @@ class Videos(QWidget):
         vd.bewaar_json(INSTELLINGEN, data)
 
     def closeEvent(self, e) -> None:  # noqa: N802
-        self.onthoud()
-        self.plekken.bewaar()
+        self.save_place()
         self.bewaar()
         self.wakker.uit()
         self.maker.stop()

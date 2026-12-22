@@ -706,8 +706,19 @@ v.open_video(lang)
 klopt(wacht(lambda: v.speler.mediaStatus() in (S.BufferedMedia, S.LoadedMedia) and v.speler.duration() > 0, 5),
       "een tweede video openen")
 klopt(v.ondertitel is None and v.ondertitels == [], "zonder ondertitels ernaast: geen ondertitels")
+# B572: the place was only written when the window closed. The battery can run out in the middle of a film.
+place = lambda: vd.lees_json(rk.PLEKKEN).get(lang, {}).get("pos", 0)   # noqa: E731
+_wait = v._onthoud_klok.interval()
+v.speler.setPosition(30_000)
+wacht(lambda: v.speler.position() >= 30_000, 3)
+v._onthoud_klok.start(100)
+klopt(_wait == 30_000 and wacht(lambda: place() >= 30_000, 3), f"B572: every 30 seconds the place is on the disk ({_wait}, {place()})")
+v._onthoud_klok.start(_wait)
 v.speler.setPosition(20_000)
-wacht(lambda: v.speler.position() >= 20_000, 3)
+wacht(lambda: 20_000 <= v.speler.position() < 30_000, 3)
+v.speler.pause()
+klopt(20_000 <= place() < 30_000, f"B572: and as soon as you pause ({place()})")
+v.speler.play()
 v.terug()
 klopt(v.stapel.currentWidget() is v.p_overzicht and v.speler.playbackState() != P.PlayingState,
       "Backspace/terug: naar het overzicht, de video staat stil")
