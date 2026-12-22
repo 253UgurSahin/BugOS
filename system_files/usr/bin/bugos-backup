@@ -149,12 +149,23 @@ def een_terug_doel(bron: Path, ding: Path, thuis: Path) -> Path | None:
     return vrije_naam(doel)
 
 
+def _no_programs(ding: Path) -> list[str]:
+    """exFAT does not remember which files are programs and shows every file as one (0755), also the list that the backup wrote
+    itself. Then nothing that comes back is a program (B186). ding: a file or a folder in the backup."""
+    for p in ding.parents:
+        try:
+            return ["--chmod=Fa-x"] if (p / LIJSTJE).stat().st_mode & 0o111 else []
+        except OSError:
+            continue
+    return []
+
+
 def een_terug_opdracht(ding: Path, doel: Path) -> list[str]:
     """De rsync voor één bestand of map (D-12). Een map met / erachter: de inhoud komt in de nieuwe map 'doel'.
     doel bestaat nooit (een_terug_doel koos een vrije naam), dus er wordt niets overschreven."""
     if ding.is_dir() and not ding.is_symlink():
-        return ["rsync", "-rtl", "--info=progress2", "--no-inc-recursive", f"{ding}/", f"{doel}/"]
-    return ["rsync", "-tl", "--info=progress2", str(ding), str(doel)]
+        return ["rsync", "-rtl", *_no_programs(ding), "--info=progress2", "--no-inc-recursive", f"{ding}/", f"{doel}/"]
+    return ["rsync", "-tl", *_no_programs(ding), "--info=progress2", str(ding), str(doel)]
 
 
 def schijven() -> list[Path]:
@@ -577,7 +588,7 @@ def rsync_terug(doel: Path, thuis: Path) -> list[str]:
     # dezelfde dag overschrijft niet wat de eerste keer bewaarde (U381).
     stempel = time.strftime("%Y-%m-%d %H.%M.%S")
     bewaar = thuis / t(f"Vervangen bij terugzetten {stempel}", f"Replaced when restoring {stempel}")
-    return ["rsync", "-rtl", "--update", "--backup", f"--backup-dir={bewaar}", "--modify-window=2",
+    return ["rsync", "-rtl", *_no_programs(doel), "--update", "--backup", f"--backup-dir={bewaar}", "--modify-window=2",
             "--info=progress2", "--no-inc-recursive", f"{doel}/", f"{thuis}/"]
 
 

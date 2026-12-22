@@ -211,6 +211,8 @@ bo.gebruikersmap = lambda xdg, standaard: THUIS / standaard
 (THUIS / "Documents").mkdir(exist_ok=True)
 (THUIS / "Documents" / "brief.txt").write_text("mijn eigen brief")   # bestaat al: nooit overschrijven
 
+for _p in S.rglob("*"):
+    _p.chmod(0o755)   # as every file on a stick from Windows looks (exFAT, NTFS)
 stappen_ = bo.stappen(S, True, True)
 klopt(any(str(THUIS / "Foto's 2019") + "/" == c[-1] for _t, c in stappen_)
       and all(any(x.startswith("--log-file=") for x in c) for _t, c in stappen_),
@@ -222,6 +224,8 @@ for _t, cmd in stappen_:
 klopt((THUIS / "Foto's 2019" / "Vakantie" / "strand.txt").read_text() == "strand"
       and (THUIS / "Documents" / "brief.txt").read_text() == "mijn eigen brief",
       "extra map staat in de Thuismap; je eigen brief is niet overschreven")
+klopt(not (THUIS / "Foto's 2019" / "Vakantie" / "strand.txt").stat().st_mode & 0o111,
+      "B186: a file from Windows is not a program in BugOS")
 _nieuw = [a["pad"] for a in lb.ACTIEF.data["acties"] if a["soort"] == "bestand"]
 klopt(str(THUIS / "Foto's 2019" / "Vakantie" / "strand.txt") in _nieuw
       and str(THUIS / "Documents" / "brief.txt") not in _nieuw,

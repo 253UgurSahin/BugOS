@@ -365,6 +365,33 @@ klopt(_back["latest"].is_symlink() and not _back["invoice.txt"].is_symlink() and
       f"B180: a link comes back as itself, and the file it points to under its own name ({ {n: p.exists() for n, p in _back.items()} })")
 for _p in [*_back.values(), _eigen12 / "Documents" / "latest", _eigen12 / "Documents" / "invoice.txt"]:
     _p.unlink(missing_ok=True)
+# B186: exFAT does not remember which files are programs and shows every file as one (0755), also the list that the backup
+# wrote itself. Nothing that comes back from such a drive is a program; from another drive a script stays a script.
+_drive = TMP / "drive186" / "BugOS-Backup" / "somebody@elsewhere"
+(_drive / "Documents" / "Work").mkdir(parents=True)
+for _n in ("todo186.txt", "tool186.sh", "Work/plan186.txt"):
+    (_drive / "Documents" / _n).write_text("x")
+bb.schrijf_lijstje(_drive)
+
+
+def _programs_back(drive_modes: dict[str, int], list_mode: int) -> dict[str, bool]:
+    """Which files are a program in your own folder, after restoring everything, one folder and one file."""
+    for n, m in drive_modes.items():
+        (_drive / "Documents" / n).chmod(m)
+    (_drive / bb.LIJSTJE).chmod(list_mode)
+    home = Path(tempfile.mkdtemp(dir=TMP))
+    jobs = [bb.rsync_terug(_drive / "Documents", home / "all"), bb.een_terug_opdracht(_drive / "Documents" / "Work", home / "one"),
+            bb.een_terug_opdracht(_drive / "Documents" / "tool186.sh", home / "tool186.sh")]
+    for job in jobs:
+        _sp3.run(job, capture_output=True, check=True)
+    return {str(p.relative_to(home)): bool(p.stat().st_mode & 0o111) for p in sorted(home.rglob("*")) if p.is_file()}
+
+
+_r = _programs_back({"todo186.txt": 0o755, "tool186.sh": 0o755, "Work/plan186.txt": 0o755}, 0o755)
+klopt(len(_r) == 5 and not any(_r.values()), f"B186: back from an exFAT drive: no file is a program ({_r})")
+_r = _programs_back({"todo186.txt": 0o644, "tool186.sh": 0o755, "Work/plan186.txt": 0o644}, 0o644)
+klopt(len(_r) == 5 and [n for n, program in _r.items() if program] == ["all/tool186.sh", "tool186.sh"],
+      f"B186: back from a drive that remembers it: a script stays a script, a text a text ({_r})")
 
 # D-12: het kiesvenster toont de back-up als boom (zonder het lijstje van BugOS) en geeft het gekozen ding terug.
 from PySide6.QtCore import QTimer as _QT12  # noqa: E402

@@ -86,8 +86,9 @@ def rsync_log(naam: str) -> Path:
 
 def _rsync(bron_map: Path, doel: Path, lognaam: str) -> list[str]:
     # --ignore-existing: wat al op BugOS staat, wordt nooit overschreven. --log-file: welke bestanden nieuw zijn
-    # (voor 'Alles terugdraaien': alleen wat BugOS neerzette, gaat weer weg).
-    return (["rsync", "-rt", "--ignore-existing", "--modify-window=2", "--info=progress2", "--no-inc-recursive"]
+    # (voor 'Alles terugdraaien': alleen wat BugOS neerzette, gaat weer weg). --chmod: Windows does not say which files are
+    # programs, so on the stick every file looks like one (B186).
+    return (["rsync", "-rt", "--chmod=Fa-x", "--ignore-existing", "--modify-window=2", "--info=progress2", "--no-inc-recursive"]
             + lb.rsync_opties(rsync_log(lognaam)) + [f"{bron_map}/", f"{doel}/"])
 
 
