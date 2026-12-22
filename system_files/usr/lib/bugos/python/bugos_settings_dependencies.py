@@ -44,8 +44,12 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
   * Captures 'When: In game mode': the replay buffer runs only while game mode is on (bugos_captures.should_replay), and on
     battery power only with 'Record on battery power'. A buffer of more than a quarter of the memory goes to the disk,
     whatever 'Store the replay in' says (replay_storage).
+  * Captures 'Microphone' (gpu-screen-recorder's default_input): with 'Microphone off' in Sound every program hears silence,
+    a recording too. Muting the output does not touch 'Game and app audio', which is recorded before the volume of the card.
   * Performance overlay: visible while game mode is on; the shortcut shows it at any time.
   * HDR in games (PROTON_ENABLE_WAYLAND): Proton only gets HDR from a screen that has HDR on (Display).
+  * HDR in games and gamescope: gamescope takes WAYLAND_DISPLAY away from the game it runs, and without that GE-Proton leaves
+    PROTON_ENABLE_WAYLAND alone. Such a game has HDR when its launch options say so (--hdr-enabled, bugos_scope).
   * HDR per game (Recent games, bugos-game-watch): a game set to HDR On or Off switches Display's HDR (kscreen-doctor
     hdrAndWcg) when it starts and puts it back when it ends; HDR Off means no HDR for that game whatever HDR in games
     says, and HDR On still needs HDR in games for a Proton game to send HDR.
@@ -60,7 +64,9 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
   * Recently used in Start and Remember the files you opened (kdeglobals [RecentDocuments] UseRecent): off, the shell
     records no apps and empties the list (Shell.qml rememberRecent), so Start shows nothing under Recently used.
   * Light mode (bugos-light-mode) sets kdeglobals AnimationDurationFactor to 0 and restores the old value when it
-    goes off, so Accessibility's Animation effects does nothing while it is on.
+    goes off, so Accessibility's Animation effects does nothing while it is on. It turns KWin's blur off as well, and
+    without blur Plasma has no see-through taskbar (libplasma, updateKSvgSelectors): on the classic desktop Glass is
+    then the same as Solid. The new desktop's Glass stays see-through (Paneel.qml).
   * Contrast themes (bugos-theme contrast): the BugOSContrast* colour scheme replaces light or dark, true black and
     the accent colour everywhere (KDE, Kvantum, the BugOS apps, the shell); 'licht', 'donker' and 'zwart' are only
     remembered for when the contrast theme is turned off. BugOS has no accent colour setting, so that part has no row.
@@ -265,6 +271,13 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: t("Nu op de schijf: te groot voor het geheugen ({link}).",
                     "On the disk now: too large for the memory ({link})."),
         ("replay", "replay_storage", "replay_on_disk")),
+    # Not disabled: the choice counts again as soon as the microphone is on, also halfway a recording.
+    Dependency(
+        "captures-microphone-off", "captures", "microphone", "geluid", "microphone-off", ("microfoon", "microphone"),
+        "the microphone is recorded too, and it is off in Sound (a recording has silence for it)",
+        lambda f: f["mic"] and f["mic_off"],
+        lambda f: t("Neemt nu niet op: de {link} staat uit bij Geluid.",
+                    "Not recording now: the {link} is off in Sound."), ("mic", "mic_off")),
     _game_mode_entry(
         "gaming-overlay-game-mode", "spelen", "performance-overlay", "an overlay level while game mode is off",
         lambda f: f["overlay"] not in (None, "off") and not f["game_mode"],
@@ -277,6 +290,14 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: f["hdr_games_offered"] and not f["display_hdr"],
         lambda f: t("Werkt alleen als {link} aan staat bij Scherm.", "Only works while {link} is on in Display."),
         ("hdr_games_offered", "display_hdr")),
+    Dependency(
+        "gaming-hdr-games-gamescope", "spelen", "hdr-in-games", "spelen", "section-games-in-gamescope",
+        ("Gamen met gamescope", "Games in gamescope"),
+        "a screen has HDR on and games run in gamescope (its add-on for Steam is installed, or a render size is chosen): "
+        "in there the launch options decide about HDR",
+        lambda f: f["hdr_games_offered"] and f["display_hdr"] and f["gamescope_used"],
+        lambda f: t("{link} gebruikt hiervoor de startopties.", "{link} use their launch options for this."),
+        ("hdr_games_offered", "display_hdr", "gamescope_used")),
     # A game's own HDR setting (Recent games, bugos-game-watch) switches the screens' HDR while it runs, through the
     # same kscreen-doctor steps as Display; Proton only outputs HDR with HDR in games (PROTON_ENABLE_WAYLAND) on.
     Dependency(
@@ -345,6 +366,13 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: f["shell_taskbar"] and bool(f["contrast"]),
         lambda f: t("Een {link} staat aan en bepaalt de kleuren.", "A {link} is on and sets the colours."),
         ("shell_taskbar", "contrast"), disables=True),
+    Dependency(
+        "taskbar-background-light-mode", "taakbalk", "section-background-of-the-bar", "spelen", "light-mode",
+        ("Lichte stand", "Light mode"),
+        "the classic desktop's taskbar with Light mode on (Plasma has no see-through bar without blur)",
+        lambda f: not f["shell_taskbar"] and f["light_mode"],
+        lambda f: t("{link} staat aan: de balk is effen.", "{link} is on: the bar is solid."),
+        ("shell_taskbar", "light_mode"), disables=True),
     Dependency(
         "taskbar-recently-used-privacy", "taakbalk", "section-below-pinned", "privacy", "remember-the-files-you-opened",
         ("Onthoud welke bestanden je opende", "Remember the files you opened"),

@@ -163,8 +163,10 @@ class CapturesPage(Blad):
         self.audio_section = audio
         self.audio_switch = schuifje(True, lambda on: self.change(audio=on))
         audio.voeg(Rij("geluid", t("Geluid van games en apps", "Game and app audio"), "", self.audio_switch))
-        self.mic_switch = schuifje(False, lambda on: self.change(mic=on))
-        audio.voeg(Rij("microfoon", t("Microfoon", "Microphone"), "", self.mic_switch))
+        self.mic_switch = schuifje(False, self.set_microphone)
+        self.mic_row = Rij("microfoon", t("Microfoon", "Microphone"), "", self.mic_switch)
+        audio.voeg(self.mic_row)
+        self.deps.attach("captures-microphone-off", self.mic_row)
 
         # Video.
         video = self.section(t("Opgenomen video", "Recorded video"))
@@ -246,7 +248,10 @@ class CapturesPage(Blad):
 
     @staticmethod
     def read_state() -> dict:
-        return dict(bi._VB.get("captures_state", {"running": True})) if bi.VOORBEELD else bc.read_state()
+        state = dict(bi._VB.get("captures_state", {"running": True})) if bi.VOORBEELD else bc.read_state()
+        # Off in Sound, or with the key of a laptop. The sound server is only asked while the microphone is recorded.
+        state["mic_off"] = bool(bc.load_settings()["mic"]) and bi.microfoon_klaar() == "stil"
+        return state
 
     def show_state(self, state) -> None:
         self.state = state or {}
@@ -302,7 +307,8 @@ class CapturesPage(Blad):
             row.setVisible(on)
         on_battery = bool(self.state.get("running") and self.state.get("on_battery"))
         self.deps.update(replay=on, replay_when=s["when"], replay_battery=bool(s["battery"]), on_battery=on_battery,
-                         replay_storage=s["storage"], replay_on_disk=bc.replay_storage(s, info) == "disk")
+                         replay_storage=s["storage"], replay_on_disk=bc.replay_storage(s, info) == "disk",
+                         mic=bool(s["mic"]), mic_off=bool(self.state.get("mic_off")))
         self.battery_row.setVisible(on and (self.laptop or on_battery))   # (on battery without a laptop: a UPS)
         self.screen_row.setVisible(on and self.screens > 1)
         self.show_status()
@@ -365,6 +371,10 @@ class CapturesPage(Blad):
         self.show_settings()
         if not bi.VOORBEELD and bc.read_state().get("running"):
             op_achtergrond(self, lambda: gdbus_call("Reload", 30), lambda _r: None)
+
+    def set_microphone(self, on: bool) -> None:
+        self.change(mic=on)
+        self.follow.now()   # is it off in Sound?
 
     def set_replay(self, on: bool) -> None:
         """Turn instant replay on or off. The switch shows the choice at once and stays usable: the unit follows the

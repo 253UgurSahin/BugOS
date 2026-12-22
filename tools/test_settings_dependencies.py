@@ -50,6 +50,7 @@ def check(condition: bool, what: str) -> None:
 import bugos_captures as bc  # noqa: E402
 import bugos_config as bi  # noqa: E402
 import bugos_display_hdr as hdr  # noqa: E402
+import bugos_game_settings as gs  # noqa: E402
 import bugos_settings_dependencies as deps  # noqa: E402
 import bugos_ui  # noqa: E402
 
@@ -280,6 +281,14 @@ def captures_storage(on: bool) -> str:
     return "captures"
 
 
+def captures_microphone(on: bool) -> str:
+    """The microphone is recorded too, and it is off in Sound (on) or not: a recording of it is silent."""
+    set_switch(page("captures").mic_switch, True)
+    set_switch(page("geluid").mic_uit, on)
+    page("captures")
+    return "captures"
+
+
 def overlay(on: bool) -> str:
     set_game_mode(not on)
     page("spelen").overlay_choices.knoppen["fps"].click()
@@ -294,6 +303,16 @@ def hdr_games(on: bool) -> str:
     p.show_hdr_games(({"DP-1": screen}, False))
     settle()
     return "spelen"
+
+
+def hdr_games_gamescope(on: bool) -> str:
+    """Gamescope for Steam was installed (on) or is not there, and HDR is on in Display."""
+    if on:
+        page("spelen").layer_button.click()
+        settle()
+    else:
+        bi._VB["gamescope_layer"] = False
+    return hdr_games(False)
 
 
 def true_black(on: bool) -> str:
@@ -325,6 +344,14 @@ def taskbar_background_contrast(on: bool) -> str:
     """A contrast theme has its own colour for the bar, and no glass."""
     contrast_theme(on)
     page("taakbalk")
+    return "taakbalk"
+
+
+def taskbar_background_light_mode(on: bool) -> str:
+    """The classic desktop: Plasma only has a see-through bar while there is blur, and Light mode turns that off."""
+    light_mode(on)
+    page("taakbalk").deps.update(shell_taskbar=False)
+    settle()
     return "taakbalk"
 
 
@@ -545,13 +572,16 @@ SCENARIOS = {
     "captures-when-game-mode": captures,
     "captures-on-battery": captures_battery,
     "captures-storage-size": captures_storage,
+    "captures-microphone-off": captures_microphone,
     "gaming-overlay-game-mode": overlay,
     "gaming-hdr-games-display": hdr_games,
+    "gaming-hdr-games-gamescope": hdr_games_gamescope,
     "appearance-theme-contrast": contrast_theme,
     "appearance-true-black-dark": true_black,
     "appearance-true-black-contrast": contrast_theme,
     "taskbar-background-true-black": taskbar_background,
     "taskbar-background-contrast": taskbar_background_contrast,
+    "taskbar-background-light-mode": taskbar_background_light_mode,
     "taskbar-recently-used-privacy": recent_not_remembered,
     "taskbar-all-apps-view": all_apps,
     "taskbar-tray-dock": tray_dock,
@@ -646,6 +676,66 @@ for button in page("taakbalk").kaarten["below_pinned"].segment.knoppen:
 check(seen == ["Empty while Remember the files you opened is off.", "", ""],
       f"Taskbar and Start: Below Pinned says that Recently used stays empty, and only then ({seen})")
 recent_not_remembered(False)
+
+# B427: the microphone. The line comes at once when you choose to record it, by itself when it is turned off on the keyboard,
+# and not for somebody who does not record it.
+def about_microphone() -> str:
+    line = page("captures").deps.lines.get("captures-microphone-off")
+    return line.plain if line is not None and line.isVisibleTo(page("captures")) else ""
+
+
+set_switch(page("geluid").mic_uit, True)
+seen = []
+for on in (False, True):
+    set_switch(page("captures").mic_switch, on)
+    seen.append(about_microphone())
+bi._VB["mic_stil"] = False
+page("captures").follow.look()
+settle()
+seen.append(about_microphone())
+bi._VB["mic_stil"] = True
+page("captures").follow.look()
+settle()
+seen.append(about_microphone())
+line = "Not recording now: the microphone is off in Sound."
+check(seen == ["", line, "", line], f"Captures: Microphone says that it is off in Sound, as soon as it matters ({seen})")
+check(page("captures").mic_switch.isEnabled(), "Captures: and you can still choose not to record it")
+set_switch(page("geluid").mic_uit, False)
+set_switch(page("captures").mic_switch, False)
+
+# B427: HDR in games and gamescope. With a Steam that has the gamescope of BugOS itself, a chosen size tells that games run in it;
+# with HDR off in Display there is one line, about that.
+def about_hdr() -> list[str]:
+    settle()
+    return [x.plain for x in games.deps.lines.values() if games.hdr_games_row.isAncestorOf(x) and x.isVisibleTo(games)]
+
+
+bi._VB["steam_kind"] = "native"
+hdr_games(False)
+games = win.paginas["spelen"]
+games.show_scope(gs.scope_status())
+seen = [about_hdr()]
+for value in ("performance", ""):
+    games.render_choices.knoppen[value].click()
+    seen.append(about_hdr())
+games.render_choices.knoppen["performance"].click()
+settle()
+hdr_games(True)
+seen.append(about_hdr())
+check(seen == [[], ["Games in gamescope use their launch options for this."], [], ["Only works while HDR is on in Display."]],
+      f"Gaming: HDR in games says where games in gamescope get their HDR from ({seen})")
+games.render_choices.knoppen[""].click()
+settle()
+del bi._VB["steam_kind"]
+
+# B427: Light mode and the taskbar. The bar of the new desktop stays see-through without the blur, so there is nothing to say.
+light_mode(True)
+bar = page("taakbalk")
+bar.deps.update(shell_taskbar=True)
+line = bar.deps.lines.get("taskbar-background-light-mode")
+check(line is not None and not line.isVisibleTo(bar) and bar.kaarten["achtergrond"].segment.isEnabled(),
+      "Taskbar and Start: on the new desktop Light mode leaves the background of the bar alone")
+light_mode(False)
 
 # B257: the same when the page is read again (opened once more): on Never there is nothing to pause.
 for name, scenario in (("power-screen-off-game-mode", screen_off), ("power-sleep-game-mode", sleep)):

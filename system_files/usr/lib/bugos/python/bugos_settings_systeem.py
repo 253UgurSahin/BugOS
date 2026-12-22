@@ -1374,6 +1374,9 @@ class SpelenPagina(Schakelaars, Blad):
                                     (status["kind"] == "native" and (bi.VOORBEELD or bestaat("gamescope"))))
         self.scope_title.setVisible(offered)
         self.scope_card.setVisible(offered)
+        # Whether games run in it: BugOS cannot see what was pasted in Steam, but these two are only for that.
+        self.deps.update(gamescope_used=offered and bool(status["render"] or
+                                                         (status["kind"] == "flatpak" and status["layer"])))
         if not offered:
             return
         if status["render"] in self.render_choices.knoppen:
@@ -1439,6 +1442,8 @@ class SpelenPagina(Schakelaars, Blad):
         self.hdr_off_line = self.deps.attach("gaming-hdr-games-display", self.hdr_games_row)
         # A game set to HDR Off in Recent games turns HDR off while it runs.
         self.deps.attach("gaming-hdr-games-game-off", self.hdr_games_row)
+        # Games in gamescope do not use this switch (show_scope).
+        self.deps.attach("gaming-hdr-games-gamescope", self.hdr_games_row)
         for w in (self.hdr_games_title, self.hdr_games_card):
             w.hide()
 

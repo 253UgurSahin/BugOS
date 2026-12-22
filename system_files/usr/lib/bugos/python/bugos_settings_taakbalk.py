@@ -333,10 +333,12 @@ class TaakbalkPagina(Schakelaars, Blad):
             below.segment.gekozen.connect(lambda i, k=below: self.deps.update(below_pinned=k.waarden[i]))
             self.lay.addWidget(self.start_raster)
         # Settings that affect each other (bugos_settings_dependencies): True black and a contrast theme make the bar solid
-        # whatever its background; List or Grid is only about All apps; Recently used is empty when nothing is remembered.
+        # whatever its background, and so does Light mode on the classic desktop; List or Grid is only about All apps;
+        # Recently used is empty when nothing is remembered.
         self.deps = deps.Notes(self)
         self.deps.facts["shell_taskbar"] = eigen or bi.VOORBEELD
         for key, card in (("taskbar-background-true-black", "achtergrond"), ("taskbar-background-contrast", "achtergrond"),
+                          ("taskbar-background-light-mode", "achtergrond"),
                           ("taskbar-all-apps-view", "all_apps_view"), ("taskbar-recently-used-privacy", "below_pinned"),
                           ("taskbar-tray-dock", "tray")):
             kaart = self.kaarten.get(card)
