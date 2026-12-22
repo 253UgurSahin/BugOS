@@ -171,6 +171,12 @@ elif args[:2] == ["session", "start"]:
     if not (STAAT / "start-niet").exists():
         (STAAT / "aan").touch()
         # Zoals user_manager bij elke start: een starter voor elke app (de ingebouwde verborgen).
+        # The real one writes them once Android itself is up: seconds after 'status' says RUNNING (up-after).
+        if (STAAT / "up-after").exists():
+            session = (STAAT / "aan").stat().st_mtime_ns
+            time.sleep(float((STAAT / "up-after").read_text()))
+            if not (STAAT / "aan").exists() or (STAAT / "aan").stat().st_mtime_ns != session:
+                sys.exit(0)   # stopped in the meantime
         for p, n in SYSTEEM.items():
             starter(p, n, verborgen=True)
         for f in STAAT.glob("app.*"):
@@ -181,6 +187,8 @@ elif args[:2] == ["app", "list"]:
     if not aan:
         log("WayDroid session is stopped")
         sys.exit(0)
+    if (STAAT / "up-after").exists():   # nothing answers before Android is halfway
+        time.sleep(max(0, (STAAT / "aan").stat().st_mtime + float((STAAT / "up-after").read_text()) / 2 - time.time()))
     for p, n in list(SYSTEEM.items()) + [(f.name[4:], f.read_text()) for f in sorted(STAAT.glob("app.*"))]:
         print("Name: " + n + "\npackageName: " + p + "\ncategories:\n\tandroid.intent.category.LAUNCHER")
 elif args[:2] == ["app", "install"]:
@@ -555,6 +563,25 @@ _oud = _st.stat().st_mtime_ns
 time.sleep(0.05)
 gelukt, naam = a.installeer(str(apk("Rekenmachine.apk")), pakket="org.voorbeeld.Rekenmachine")
 klopt(gelukt and _st.stat().st_mtime_ns != _oud, "een app opnieuw installeren (bijwerken): gelukt als Waydroid hem opnieuw meldt")
+# B175: Android is off (as it normally is) and refuses the app. Waydroid writes the starters of all apps again at every start,
+# a while after 'waydroid status' says RUNNING, and the first of them counted as the app that was installed.
+staat("up-after", "2")
+for _running, _what in ((False, "Android off"), (True, "Android started a moment ago")):
+    a.stop()
+    if _running:
+        a.start(stap_s=0.05)
+    _r = a.installeer(str(apk("stil.apk")), wacht_s=4)
+    klopt(_r == (False, "mislukt"), f"B175: {_what}: an app that Android refuses is not installed ({_r})")
+    a.stop()
+    if _running:
+        a.start(stap_s=0.05)
+    _r = a.installeer(str(apk("Notities.apk")), wacht_s=4)
+    klopt(_r == (True, "Notities"), f"B175: {_what}: a new app, with its own name ({_r})")
+    a.verwijder_app("org.voorbeeld.Notities")
+a.stop()
+_r = a.installeer(str(apk("Rekenmachine.apk")), wacht_s=4)
+klopt(_r == (True, "Rekenmachine"), f"B175: a newer version of an app you have, while Android was off: its own name ({_r})")
+(STAAT / "up-after").unlink()
 naam_, icoon_, zichtbaar_ = a.starter_info(a.starter("com.android.settings"))
 klopt(not zichtbaar_ and a.starter_info(_st)[2] and "com.android.settings" in a.starters(),
       "starters: de ingebouwde apps van Android zijn verborgen (NoDisplay), je eigen apps niet")

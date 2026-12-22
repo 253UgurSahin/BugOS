@@ -510,6 +510,29 @@ def _tijd(pad: Path) -> float:
         return 0.0
 
 
+def _starter_tijden() -> dict[str, float]:
+    return {p: _tijd(s) for p, s in starters().items()}
+
+
+def _echt_wakker(gestart: int | None) -> dict[str, str]:
+    """The apps, once Android itself answers ({}: it never does): 'waydroid status' says RUNNING long before that.
+    gestart (time in ns): it was started just now. Then Waydroid writes the starters of all apps again, a while later; wait
+    until that is over, or each of them looks like an app that was just installed (B175)."""
+    eind = time.monotonic() + 5 * WACHT_S
+    while not (lijst := apps()) and time.monotonic() < eind:
+        time.sleep(1)
+    if not lijst or gestart is None:
+        return lijst
+    eind, vorige = time.monotonic() + WACHT_S, {}
+    while time.monotonic() < eind:
+        nu = _starter_tijden()
+        if nu == vorige and max(nu.values(), default=0) >= gestart:
+            break
+        vorige = nu
+        time.sleep(0.5)
+    return apps() or lijst
+
+
 def installeer(pad: str, pakket: str | None = None, wacht_s: float | None = None) -> tuple[bool, str]:
     """(gelukt, naam van de app of de reden). Start Android als het nog niet draait.
 
@@ -522,10 +545,11 @@ def installeer(pad: str, pakket: str | None = None, wacht_s: float | None = None
         return False, "geen-apk"
     if not is_klaar():
         return False, "niet-klaar"
-    if not start():
+    gestart = None if draait() else time.time_ns()
+    voor = _echt_wakker(gestart) if start() else {}
+    if not voor:
         return False, "start-niet"
-    voor = apps()
-    voor_starters = {p: _tijd(s) for p, s in starters().items()}
+    voor_starters, vorige = _starter_tijden(), []
     code, uit = draai(WAYDROID, "app", "install", str(Path(pad).resolve()), timeout=600)
     klein = uit.lower()
     if code != 0 or "error" in klein or "failed" in klein or "session is stopped" in klein:
@@ -544,11 +568,16 @@ def installeer(pad: str, pakket: str | None = None, wacht_s: float | None = None
                 return True, starter_info(starter(pakket))[0] or nu.get(pakket) or pakket
         else:
             nieuw = [k for k in nu if k not in voor]
-            if nieuw:
+            veranderd = [p for p, tijd in _starter_tijden().items() if voor_starters.get(p) != tijd]
+            if len(nieuw) == 1:
                 return True, nu[nieuw[0]]
-            veranderd = [p for p, s in starters().items() if voor_starters.get(p) != _tijd(s)]
-            if veranderd:
+            if len(nieuw) > 1 or len(veranderd) > 1:
+                # More than one at once is not your app: somebody started Android a moment ago (B175). Look from here on.
+                time.sleep(1)
+                voor, voor_starters, veranderd = {**voor, **nu}, _starter_tijden(), []
+            elif veranderd and veranderd == vorige:   # the same one twice: not the first of them all
                 return True, starter_info(starter(veranderd[0]))[0] or nu.get(veranderd[0]) or veranderd[0]
+            vorige = veranderd
         if time.monotonic() >= eind:
             return False, "mislukt"
         time.sleep(0.5)
