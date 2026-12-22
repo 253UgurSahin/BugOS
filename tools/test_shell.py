@@ -1639,6 +1639,59 @@ _items[0].groepDicht.emit()
 wacht()
 klopt([m["id"] for m in meldingen.property("geschiedenis")] == [30],
       f"notification centre: the X next to an app clears that app only ({meldingen.property('geschiedenis')})")
+# You scrolled down: the list stays there when a notification comes or goes, and starts at the top the next time (B213).
+
+
+def _one(n, app_=None):
+    return {"id": n, "app": app_ or f"App {n}", "icoon": "", "kop": f"Message {n}", "tekst": "Text", "standaard": True,
+            "dringend": False, "tijd": "09:10", "knoppen": []}
+
+
+def _at_top():
+    """The notification at the top of what you see, and how far from the top."""
+    top = lijst.property("contentY")
+    seen = [i for i in lijst.property("contentItem").childItems()
+            if i.property("melding") is not None and i.isVisible() and i.y() + i.height() > top]
+    first = min(seen, key=lambda i: i.y())
+    m = first.property("melding")
+    return (m.toVariant() if hasattr(m, "toVariant") else m)["id"], round(first.y() - top)
+
+
+meldingen.zet_geschiedenis([_one(n) for n in range(140, 100, -1)], 0)
+wacht(100)
+lijst.setProperty("contentY", 900.0)
+wacht(50)
+_places = [_at_top()]
+meldingen.zet_geschiedenis([_one(141)] + meldingen.property("geschiedenis"), 1)
+wacht(50)
+_places.append(_at_top())
+meldingen.uitGeschiedenis(139)
+wacht(50)
+_places.append(_at_top())
+meldingen.uitGeschiedenis(102)
+wacht(50)
+_places.append(_at_top())
+klopt(_places[0][0] < 135 and len(set(_places)) == 1,
+      f"notification centre: the list stays where you are when one comes or goes ({_places})")
+_order = [n for n in range(141, 100, -1) if n not in (139, 102)]
+klopt(lijst.property("count") == len(_order), f"notification centre: and it shows them all ({lijst.property('count')} of {len(_order)})")
+meldingen.zet_geschiedenis([_one(142, "App 120")] + meldingen.property("geschiedenis"), 1)
+wacht(50)
+QMetaObject.invokeMethod(lijst, "positionViewAtBeginning")
+wacht(50)
+_cards = sorted((i for i in lijst.property("contentItem").childItems() if i.property("melding") is not None and i.isVisible()),
+                key=lambda i: i.y())[:3]
+_cards = [((i.property("melding").toVariant() if hasattr(i.property("melding"), "toVariant") else i.property("melding"))["id"],
+           i.property("groepKop")) for i in _cards]
+klopt(_cards == [(142, True), (120, False), (141, True)],
+      f"notification centre: a new one brings the others of its app along to the top ({_cards})")
+lijst.setProperty("contentY", 900.0)
+QMetaObject.invokeMethod(root, "sluitAlles")
+wacht(50)
+roep(root, "toon", "kalender", None)
+wacht(100)
+klopt(_at_top() == (142, 0), f"notification centre: opened again it starts at the newest ({_at_top()})")
+meldingen.zet_geschiedenis([], 0)
 QMetaObject.invokeMethod(root, "sluitAlles")
 
 # De schermmelding bij de volumetoetsen (OSD)

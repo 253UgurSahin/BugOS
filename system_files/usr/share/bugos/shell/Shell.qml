@@ -33,10 +33,10 @@ Houder {
 
     readonly property bool nederlands: Qt.locale().name.indexOf("nl") === 0
     function tr(nl, en) { return nederlands ? nl : en }
-    // Clear several notifications from the centre (the X next to an app). Here and not in the list item: the list
-    // rebuilds after the first, which would end a loop that runs in the item.
-    function wisMeldingen(ids) {
-        for (const id of ids)
+    // Clear the notifications of an app from the centre (the X next to its name). Here and not in the list item: that one
+    // goes with the first, which would end a loop that runs in the item.
+    function wisMeldingen(app) {
+        for (const id of meldingen.geschiedenis.filter(m => (m.app || "") === app).map(m => m.id))
             meldingen.uitGeschiedenis(id)
     }
     // Licht of donker volgt het palet van het systeem (bugos-theme zet dat; Qt werkt het meteen bij).
@@ -1070,24 +1070,46 @@ Houder {
                                        (root.menuScherm ? root.menuScherm.height : 800) - root.paneelRuimte - 80
                                        - kalenderRuimte))
         visible: root.open === "meldingen" || opKalender
-        onVisibleChanged: if (visible) requestActivate()
+        onVisibleChanged: {
+            if (!visible)
+                return
+            requestActivate()
+            centrumLijst.positionViewAtBeginning()
+        }
 
         // The notification centre (docs/BRAND.md, December 2026, design "A"): the notifications grouped per app, newest
         // app first, each on a soft tile; Do not disturb as a switch; Clear all at the bottom.
-        readonly property var centrumItems: {
-            const groepen = [], plek = {}
-            for (const m of meldingen.geschiedenis) {
-                const k = m.app || ""
-                if (!(k in plek)) {
-                    plek[k] = groepen.length
-                    groepen.push([])
-                }
-                groepen[plek[k]].push(m)
+        // Updated in place, by id: with a new array for every change the list jumped to the top (B213).
+        ListModel {
+            id: centreModel
+            function sync() {
+                const groups = new Map()   // the name of an app: its notifications
+                for (const m of meldingen.geschiedenis)
+                    groups.set(m.app || "", (groups.get(m.app || "") || []).concat([m]))
+                const rows = []
+                groups.forEach(group => group.forEach((m, i) => rows.push({ nid: m.id, first: i === 0, json: JSON.stringify(m) })))
+                const ids = rows.map(r => r.nid)
+                for (let i = count - 1; i >= 0; i--)
+                    if (ids.indexOf(get(i).nid) < 0)
+                        remove(i)
+                rows.forEach((row, i) => {
+                    let at = i
+                    while (at < count && get(at).nid !== row.nid)
+                        at++
+                    if (at === count) {
+                        insert(i, row)
+                        return
+                    }
+                    if (at !== i)
+                        move(at, i, 1)
+                    set(i, row)
+                })
             }
-            const uit = []
-            for (const g of groepen)
-                g.forEach((m, i) => uit.push({ m: m, kop: i === 0, ids: i === 0 ? g.map(x => x.id) : [] }))
-            return uit
+            Component.onCompleted: sync()
+        }
+        Connections {
+            target: meldingen
+            function onGeschiedenisVeranderd() { centreModel.sync() }
         }
 
         Rectangle {
@@ -1194,20 +1216,21 @@ Houder {
                     Layout.preferredHeight: contentHeight
                     clip: true
                     spacing: 6
-                    model: meldingenCentrum.centrumItems
+                    model: centreModel
                     delegate: Melding {
-                        required property var modelData
-                        required property int index
+                        required property int nid
+                        required property bool first
+                        required property string json
                         width: centrumLijst.width
-                        melding: modelData.m
+                        melding: JSON.parse(json)
                         compact: true
-                        groepKop: modelData.kop
+                        groepKop: first
                         toonTijd: true
                         o: root.o
                         tr: root.tr
-                        onDicht: meldingen.uitGeschiedenis(modelData.m.id)
-                        onActie: sleutel => meldingen.actieUitGeschiedenis(modelData.m.id, sleutel)
-                        onGroepDicht: root.wisMeldingen(modelData.ids.slice())
+                        onDicht: meldingen.uitGeschiedenis(nid)
+                        onActie: sleutel => meldingen.actieUitGeschiedenis(nid, sleutel)
+                        onGroepDicht: root.wisMeldingen(melding.app || "")
                     }
                 }
                 // Clear all: a line, then the words in red on the right.
