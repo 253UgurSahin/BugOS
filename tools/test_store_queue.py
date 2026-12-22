@@ -430,7 +430,7 @@ case "$1 $2 $3" in
         elif [ "$here" = "$QUEUE_FAIL" ]; then
             echo "error: Flatpak system operation Uninstall not allowed for user"; exit 1
         fi
-        /usr/bin/sed -i "/^$here\$/d" "{COPIES}" ;;
+        /usr/bin/sed -i "/^$here\\$/d" "{COPIES}" ;;
 esac
 ''')
 

@@ -1929,7 +1929,11 @@ import bugos_settings_onderdelen as _so  # noqa: E402
 
 _css = _fo.stijl() + _so.stijl()
 # The ring shows only for keyboard focus: style sheets ask for [ring="true"], not :focus (bugos_ui, 'focus ring').
-_zonder = [n for n in ("keus", "plaatje", "kruimel", "legenda") if f'QPushButton#{n}[ring="true"]' not in _css]
+# A picture has the accent colour on its own edge once it is chosen, so its ring goes around it (B400).
+_zonder = [n for n in ("keus", "kruimel", "legenda") if f'QPushButton#{n}[ring="true"]' not in _css]
+_scherm = (ROOT / "system_files/usr/lib/bugos/python/bugos_settings_scherm.py").read_text(encoding="utf-8")
+if 'k.setObjectName("plaatje")' not in _scherm or "ring_around(k, 12)" not in _scherm:
+    _zonder.append("plaatje")
 klopt(not _zonder, f"U271: elke eigen knop laat zien dat hij de toetsenbordfocus heeft (niet: {_zonder})")
 # U272: een diep pad past in de balk: lange namen ingekort (de hele naam als tip), de laatste zo heel mogelijk.
 from PySide6.QtWidgets import QPushButton as _QPB  # noqa: E402

@@ -195,6 +195,49 @@ for pad in programmas:
         print("      ", type(e).__name__, e)
     klopt(gelukt, f"programma's: {pad.name} laadt")
 
+# A name that is used but made nowhere (a forgotten import) only shows when that line runs: a window that never opens, on somebody's
+# computer. Python itself knows which names a piece of code does not make, so that is asked for every program and library.
+import builtins  # noqa: E402
+import symtable  # noqa: E402
+import warnings  # noqa: E402
+
+_given = set(dir(builtins)) | {"__file__", "__path__"}
+
+
+def _scopes(scope) -> list:
+    return [scope] + [s for child in scope.get_children() for s in _scopes(child)]
+
+
+def _nameless(text: str, name: str) -> list[str]:
+    """The names that this code uses, but that neither the code nor Python makes."""
+    scopes = _scopes(symtable.symtable(text, name, "exec"))
+    made = {s.get_name() for s in scopes[0].get_symbols() if s.is_assigned() or s.is_imported() or s.is_namespace()}
+    made |= {s.get_name() for scope in scopes for s in scope.get_symbols() if s.is_declared_global() and s.is_assigned()}
+    # A function with the name 'top' looks like the whole file to symtable, so ask is_local() too.
+    asked = {s.get_name() for scope in scopes for s in scope.get_symbols()
+             if s.is_referenced() and (scope is scopes[0] or s.is_global() and not s.is_local())}
+    return sorted(asked - made - _given)
+
+
+klopt(_nameless("import os\ndef f(top):\n    return Qt.x + os.x + top\ndef top(x):\n    y = x\n    return y\n", "x") == ["Qt"],
+      "every name is made somewhere: the check sees a forgotten import, and nothing else")
+_lost, _warned, _read = {}, [], 0
+for _base in ("system_files", "tools", "build_files"):
+    for _p in sorted((ROOT / _base).rglob("*")):
+        if _p.is_symlink() or not _p.is_file() or _p.suffix not in ("", ".py"):
+            continue
+        if not _p.suffix and not re.match(rb"#!.*python", _p.read_bytes()[:64]):
+            continue
+        _text, _read = _p.read_text(encoding="utf-8"), _read + 1
+        with warnings.catch_warnings(record=True) as _w:
+            warnings.simplefilter("always")
+            compile(_text, str(_p), "exec")
+            _warned += [f"{_p.name}:{x.lineno}: {x.message}" for x in _w]
+        if _names := _nameless(_text, str(_p)):
+            _lost[_p.name] = _names
+klopt(_read > 400 and not _lost, f"every name in the Python code is made somewhere ({_read} files)" + (f"; not: {_lost}" if _lost else ""))
+klopt(not _warned, "Python has nothing to say about the code itself" + (f": {_warned}" if _warned else ""))
+
 # The live stick signs in by itself with SDDM too (livesys-kde only writes Plasma Login's config when that is there).
 _live = (ROOT / "iso_live" / "src" / "build.sh").read_text(encoding="utf-8")
 klopt("/etc/sddm.conf.d/zz-bugos-live.conf" in _live and "User=liveuser" in _live and "Session=plasma.desktop" in _live,

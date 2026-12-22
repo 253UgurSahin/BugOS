@@ -25,7 +25,7 @@ import bugos_windows_vm as vm
 from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, log_hidden, meer_knop, op_achtergrond, schuifje
 from bugos_settings_onderdelen import run_dialog
 from bugos_ui import LIJN, Knop, Rij, button_text, label, leeg_groep, px, start, t, vraag_ja
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFormLayout, QHBoxLayout, QLineEdit, QProgressBar,
                                QScrollArea, QFrame, QVBoxLayout, QWidget)
