@@ -7,6 +7,7 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_teksteditor.py
 from __future__ import annotations
 
 import contextlib
+import errno
 import importlib.machinery
 import importlib.util
 import os
@@ -920,6 +921,71 @@ r1 = ed.open_windows([])[0]
 klopt(r1.tabs.count() == 1 and r1.blad().document().isEmpty(), "Start new: the next start is empty")
 r1._instelling_veranderd("on_start", "continue")
 r1.close()
+
+# B429: the session cannot be written (a full disk). The window says so at the first automatic save that fails, and
+# closing it asks per tab, because nothing would bring the text back.
+def _disk_full(path, data):
+    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(path))
+
+
+def _bars(window) -> list[str]:
+    return [b.tekst.text() for b in window.findChildren(ed.Banner) if b.isVisible()]
+
+
+def _answer(answer) -> None:
+    gevraagd.clear()
+    ed.BewaarVraag.exec = lambda self: gevraagd.append(self.windowTitle()) or answer
+
+
+_real_write = ts.write_atomic
+f1 = ed.open_windows([str(docs / "erbij.txt")])[0]
+f1.show()
+QTest.qWait(30)
+ts.write_atomic = _disk_full
+ed.keeper().save_now()
+klopt(_bars(f1) == [], f"a full disk and no unsaved text: no bar ({_bars(f1)})")
+f1.nieuw().insertPlainText("Drie uur werk")
+QTest.qWait(ed.SESSION_DELAY + 400)
+klopt(_bars(f1) == ["Je niet-opgeslagen tekst kan niet worden bewaard: de schijf is vol."],
+      f"a full disk: a bar says that your unsaved text cannot be kept, and why ({_bars(f1)})")
+_answer(QDialog.DialogCode.Rejected)
+f1.close()
+klopt(f1.isVisible() and len(gevraagd) == 1, f"closing the window asks then; Cancel keeps it open ({gevraagd})")
+f1.show()
+f2 = f1.nieuw_venster()
+f2.blad().insertPlainText("tweede venster")
+_answer(QDialog.DialogCode.Rejected)
+ed.keeper().quit_all()
+klopt(f1.isVisible() and f2.isVisible() and len(gevraagd) == 1,
+      f"File > Exit asks too, and Cancel keeps every window ({f1.isVisible()}, {f2.isVisible()}, {gevraagd})")
+_answer(ed.BewaarVraag.NIET)
+f2.close()
+ts.write_atomic = _real_write
+ed.keeper().save_now()
+klopt(_bars(f1) == [], f"once it can be written again, the bar is gone ({_bars(f1)})")
+gevraagd.clear()
+f1.close()
+klopt(not f1.isVisible() and not gevraagd, "and closing asks nothing again")
+f1 = ed.open_windows([])[0]
+f1.show()
+klopt([x.tekst() for x in f1.bladen()] == ["erbij\n", "Drie uur werk"], "and the text comes back")
+ts.write_atomic = _disk_full
+f1.close()
+klopt(not f1.isVisible() and len(gevraagd) == 1, f"a full disk and 'Don't save': the window closes ({gevraagd})")
+ts.write_atomic = _real_write
+f1 = ed.open_windows([str(docs / "erbij.txt")])[0]
+klopt([x.tekst() for x in f1.bladen()] == ["erbij\n"], "what you did not save does not come back")
+f1.show()
+f1.nieuw().insertPlainText("Drie uur werk " * 200)
+f1.bladen()[0].insertPlainText("niet bewaard " * 200)
+ts.write_atomic = lambda path, data: (_disk_full if len(data) > 2000 else _real_write)(path, data)
+gevraagd.clear()
+f1.close()
+ts.write_atomic = _real_write
+f1 = ed.open_windows([])[0]
+klopt(len(gevraagd) == 2 and [(x.naam(), x.tekst()) for x in f1.bladen()] == [("erbij.txt", "erbij\n")],
+      f"with room for the names only, the files you had open do come back ({[x.naam() for x in f1.bladen()]})")
+f1.close()
 
 # A broken session file never stops the Text editor.
 (ed.keeper().folder / "session.json").write_text('{"windows": [{"tabs": [{"id": "../../etc/passwd", "buffer": true}, '

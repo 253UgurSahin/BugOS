@@ -257,6 +257,18 @@ def fout_uitleg(e: BaseException) -> str:
     return str(e) or t("Er ging iets mis.", "Something went wrong.")
 
 
+def short_reason(e: BaseException) -> str:
+    """Why writing did not work in a few words, for after a colon; "" when there is nothing to say."""
+    number = e.errno if isinstance(e, OSError) else None
+    if number in (errno.ENOSPC, errno.EDQUOT):
+        return t("de schijf is vol", "the disk is full")
+    if number == errno.EROFS:
+        return t("de schijf is alleen-lezen", "the disk is read-only")
+    if number in (errno.EACCES, errno.EPERM):
+        return t("geen toestemming", "permission denied")
+    return os.strerror(number) if number else ""
+
+
 def zoek_alles(tekst: str, wat: str, hoofdletters: bool = False) -> list[int]:
     """Waar 'wat' overal begint (posities in de tekst)."""
     if not wat:

@@ -62,6 +62,7 @@ MODI = ("auto", "eenvoudig", "uitgebreid")   # automatic (code or a folder: exte
 ZOOM_STAPPEN = (10, 500)          # zoals Kladblok: van 10 % tot 500 %, per 10 %
 RECENT_MAX = 10
 SESSION_DELAY = 1000              # ms after the last keystroke before the session is written (never lose text)
+SESSION_RETRY = 10000             # ms before the next try when it could not be written (a full disk)
 TEKSTSOORTEN = ("*.txt *.text *.log *.md *.ini *.cfg *.conf *.csv *.json *.xml *.yaml *.yml *.bat *.cmd *.ps1 *.sh "
                 "*.py *.js *.html *.css *.srt")
 # Glyphs of the title bar (24 grid, design step 3b): the explorer toggle and the compare tab (two columns), and the
@@ -1045,18 +1046,18 @@ class SessionKeeper(QObject):
         super().__init__()
         self.folder = ts.session_dir()
         self.windows: list[Teksteditor] = []
-        self.quitting = False      # File > Exit: every window closes and stays in the session
-        self.frozen = False        # the last window closed: the session on disk is final
+        self.frozen = False        # File > Exit, or the last window closed: the session on disk is final
+        self.problem: Exception | None = None    # why the session could not be written the last time
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.setInterval(SESSION_DELAY)
         self.timer.timeout.connect(self.save_now)
+        self.retry = QTimer(self, singleShot=True, interval=SESSION_RETRY, timeout=self.save_now)
 
     def register(self, window: "Teksteditor") -> None:
         if window not in self.windows:
             self.windows.append(window)
         self.frozen = False
-        self.quitting = False
 
     def drop(self, window: "Teksteditor") -> None:
         if window in self.windows:
@@ -1071,26 +1072,33 @@ class SessionKeeper(QObject):
             self.timer.start()
 
     def save_now(self) -> bool:
-        """Write the session now. False when that did not work (a full disk): the next change tries again."""
+        """Write the session now. False when that did not work (a full disk): the windows with unsaved text say so, and
+        the next change, or SESSION_RETRY later, tries again."""
         self.timer.stop()
         if self.frozen:
             return True
+        self.retry.stop()
         try:
             ts.write_session(self.folder, [w.session_state() for w in self.windows])
-        except (OSError, ValueError):
-            return False
-        return True
+            self.problem = None
+        except (OSError, ValueError) as e:
+            if self.problem is None:
+                print(f"bugos-teksteditor: the session could not be written: {type(e).__name__}: {e}",
+                      file=sys.stderr)
+            self.problem = e
+            self.retry.start()
+        for w in self.windows:
+            w.show_keep_problem()
+        return self.problem is None
 
     def quit_all(self) -> None:
-        """File > Exit: close every window. With 'Continue' at start, they all come back the next time."""
+        """File > Exit: close every window. With 'Continue' at start, they all come back the next time. When the session
+        cannot be written, every window asks about its own tabs (closeEvent)."""
         if lees_instellingen()["on_start"] != "new":
-            self.save_now()
-            self.frozen = True
-        self.quitting = True
+            self.frozen = self.save_now()
         for w in list(self.windows):
             if w.isVisible() and not w.close():
-                self.quitting = False      # Cancel in a question: stop here, the rest stays open
-                self.frozen = False
+                self.frozen = False        # Cancel in a question: stop here, the rest stays open
                 return
 
 
@@ -1184,6 +1192,14 @@ class Teksteditor(QWidget):
         brl.addWidget(self.banner)
         self.banner_rand = banner_rand
         banner_rand.hide()
+        # And one for every tab together: your unsaved text cannot be kept (a full disk), see show_keep_problem.
+        self.keep_banner = Banner("", "let_op")
+        self.keep_edge = QWidget()
+        kel = QVBoxLayout(self.keep_edge)
+        kel.setContentsMargins(12, 8, 12, 4)
+        kel.addWidget(self.keep_banner)
+        self.keep_edge.hide()
+        lay.addWidget(self.keep_edge)
         lay.addWidget(banner_rand)
 
         # Het midden: de bladen, met het zoekvak zwevend rechtsboven (zoals in Kladblok).
@@ -2156,32 +2172,42 @@ class Teksteditor(QWidget):
     def closeEvent(self, e) -> None:  # noqa: N802
         """Closing the window never asks (like Notepad): every tab, saved or not, is kept in the session and comes
         back the next time. It does ask, per tab with changes, when that text would otherwise be lost: when another
-        window of the Text editor stays open (only the last window is kept), or with 'Start new' in Settings."""
+        window of the Text editor stays open (only the last window is kept), with 'Start new' in Settings, or when
+        the session cannot be written (a full disk)."""
         k = keeper()
         verder = self.inst["on_start"] != "new"
         laatste = not k.others(self)
-        if verder and (k.quitting or laatste):
-            if not k.quitting:
-                k.save_now()
-                k.frozen = True
+        if verder and (k.frozen or (laatste and k.save_now())):    # (frozen: File > Exit wrote it already)
+            k.frozen = True
             k.drop(self)                   # (written: the session on disk keeps it)
             bewaar_instellingen(self.inst)
             e.accept()
             return
         for blad in self.bladen():
             if not self.mag_weg(blad):
-                k.quitting = False
                 e.ignore()
                 return
-        k.drop(self)
         if laatste:
             ts.clear_session(k.folder)     # 'Start new': nothing to bring back (a crash would have left it)
+            if verder:
+                self._keep_files_only()    # (it could not be written, and you just chose for every text)
             k.frozen = True
+            k.drop(self)
         else:
+            k.drop(self)
             k.save_now()
             self._geef_luisteren_door()
         bewaar_instellingen(self.inst)
         e.accept()
+
+    def _keep_files_only(self) -> None:
+        """Try the session once more with only the names of the open files: that little often still fits."""
+        for blad in self.bladen():
+            if blad.pad is None:
+                self._weg(blad)
+            else:
+                blad.document().setModified(False)
+        keeper().save_now()
 
     def _geef_luisteren_door(self) -> None:
         """This window took the second starts (a double click on a .txt) and closes while another one stays open:
@@ -2265,6 +2291,19 @@ class Teksteditor(QWidget):
         blad.buiten_weg = False
         blad.document().setModified(False)
         self._status_bij(blad)
+
+    def show_keep_problem(self) -> None:
+        """'Can't keep your unsaved text' with the reason: while the session cannot be written and a tab needs it."""
+        problem = keeper().problem
+        text = ""
+        if problem is not None and any(b.needs_buffer() for b in self.bladen()):
+            reason = te.short_reason(problem)
+            text = (t("Je niet-opgeslagen tekst kan niet worden bewaard: {reason}.",
+                      "Can't keep your unsaved text: {reason}.").format(reason=reason) if reason else
+                    t("Je niet-opgeslagen tekst kan niet worden bewaard.", "Can't keep your unsaved text."))
+        if text != self.keep_banner.tekst.text():
+            self.keep_banner.zet(text, "let_op")
+        self.keep_edge.setVisible(bool(text))
 
     def _banner_bij(self) -> None:
         blad = self.stapel.currentWidget()
