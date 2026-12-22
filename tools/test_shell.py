@@ -37,6 +37,7 @@ from PySide6.QtCore import (  # noqa: E402
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeyEvent, QPixmap  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
 from PySide6.QtQuick import QQuickImageProvider  # noqa: E402
+from PySide6.QtQuickControls2 import QQuickStyle  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SHELL = ROOT / "system_files" / "usr" / "share" / "bugos" / "shell"
@@ -592,12 +593,17 @@ if os.environ.get("BUGOS_SHELL_DONKER") == "1":
 # Het BugOS-pictogramthema uit de repo (zonder Breeze: wat daar niet in staat, wordt een rood vlakje).
 QIcon.setThemeSearchPaths([str(ROOT / "system_files" / "usr" / "share" / "icons")] + QIcon.themeSearchPaths())
 QIcon.setThemeName("BugOS")
+# KDE's style for the controls of Qt Quick, which the real shell has, fades its scroll bar, tooltip and popup with an Animator.
+# A stand-in that does the same (tools/qml-style/KdeLike), for the checks of B396.
+QQuickStyle.setStyle("KdeLike")
+QQuickStyle.setFallbackStyle("Fusion")
 opdracht, schil, meldingen = NepOpdracht(), NepSchil(), NepMeldingen()
 instellingen, systeemvak = NepInstellingen(TMP / "config" / "bugos", BUREAUBLAD), NepSysteemvak()
 osd = NepOsd()
 schermkeuze = NepSchermkeuze()
 engine = QQmlApplicationEngine()
 engine.addImageProvider("icon", NepPictogram())
+engine.addImportPath(str(ROOT / "tools" / "qml-style"))
 ctx = engine.rootContext()
 ctx.setContextProperty("opdracht", opdracht)
 ctx.setContextProperty("schil", schil)
@@ -3467,6 +3473,40 @@ klopt(_opened == [(["--start", "/usr/share/applications/org.kde.kate.desktop"], 
                   (["--start", "instelling:start"], "bugos-settings"), (["--start", "/home/x/Desktop/Chat.desktop"], "Chat")],
       f"what you open comes to the front: a start token, with the name of the app ({_opened})")
 klopt(not opdracht.without_token, f"nothing in this whole test opened a window without a start token ({opdracht.without_token[:4]})")
+
+# A still desktop draws nothing. KDE's style fades its scroll bar with an Animator, and that one only goes on while its window
+# draws. In Start, closed in the meantime, it never ended: every window of the shell was drawn again and again, at full speed,
+# for as long as you were signed in (B396).
+def _moving() -> list[str]:
+    """Which transitions are not done yet: the kind of thing that they belong to."""
+    return sorted({x.parent().metaObject().className() for x in engine.findChildren(QObject) + root.findChildren(QObject)
+                   if x.metaObject().className() == "QQuickTransition" and x.property("running")})
+
+
+root.setProperty("open", "")
+_sm_stijl.write_text(json.dumps({"below_pinned": "all", "all_apps_view": "list"}))
+instellingen.veranderd.emit("start-menu")
+_begin, _fits = startmenu.findChild(QObject, "begin"), []
+for _apps in (GEGEVENS["apps"][:1] + _extra, GEGEVENS["apps"][:1]):
+    root.setProperty("gegevens", dict(GEGEVENS, apps=_apps, favorieten=GEGEVENS["apps"][:1], recent=[]))
+    wacht(900)
+    _fits.append(_begin.property("contentHeight") <= _begin.property("height") + 1)
+klopt(_fits == [False, True] and not start_v.isVisible() and not _moving(),
+      f"rest: Start is closed and gets data for which it needs no scroll bar any more: nothing keeps moving ({_fits}, {_moving()})")
+for _which, _window, _button in (("start", start_v, "aanUitKnop"), ("snel", snel_v, "tandwiel")):
+    root.setProperty("open", _which)
+    wacht()
+    _item = _window.findChild(QObject, _button)
+    QTest.mouseMove(_window, QPoint(1, 1))
+    wacht()
+    QTest.mouseMove(_window, _item.mapToScene(QPointF(_item.width() / 2, _item.height() / 2)).toPoint())
+    wacht(900)
+    _tip = next((x for x in engine.findChildren(QObject) if x.metaObject().className().startswith("ToolTip_")), None)
+    _shown = bool(_tip and _tip.property("visible"))
+    root.setProperty("open", "")
+    wacht(400)
+    klopt(_shown and not _tip.property("visible") and not _moving(),
+          f"rest: a menu that closes under its tooltip: nothing keeps moving ({_which}, {_shown}, {_moving()})")
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

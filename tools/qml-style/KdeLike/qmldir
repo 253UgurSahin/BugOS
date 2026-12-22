@@ -1,0 +1,4 @@
+module KdeLike
+Popup 2.15 Popup.qml
+ScrollBar 2.15 ScrollBar.qml
+ToolTip 2.15 ToolTip.qml

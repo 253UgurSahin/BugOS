@@ -612,7 +612,7 @@ Rectangle {
                 gemarkeerd: ListView.isCurrentItem
             }
             // Meer treffers dan er passen ('LibreOffice': Writer stond onderaan buiten beeld): laat het zien (A-06).
-            ScrollBar.vertical: ScrollBar { policy: zoekLijst.contentHeight > zoekLijst.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+            ScrollBar.vertical: ListBar { policy: zoekLijst.contentHeight > zoekLijst.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
             Label {
                 anchors.centerIn: parent
                 visible: zoekLijst.count === 0
@@ -685,7 +685,7 @@ Rectangle {
             }
             // Altijd zichtbaar als er meer is dan past: 'AsNeeded' toont hem pas tijdens het scrollen, en dan zag
             // je niet dat er onder 'Vastgezet' nog meer stond (A-05, VM-test).
-            ScrollBar.vertical: ScrollBar { policy: begin.contentHeight > begin.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+            ScrollBar.vertical: ListBar { policy: begin.contentHeight > begin.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
             // At the top, stay at the top. New data (each time Start opens, or after pinning an app) gives the list a
             // new model, and Pinned may grow a row: the ListView then put its first letter at the top and pushed
             // Pinned out of view. 'bovenaan' only changes when you scroll (drag, flick, wheel, the scroll bar) or
@@ -952,6 +952,13 @@ Rectangle {
     }
 
     // ---------------------------------------------------- bouwsteentjes ---
+
+    // The scroll bar of a list: there when more fits than you see, else gone at once. KDE's style fades it out with an Animator,
+    // and that one only goes on while its window draws. With Start closed it never ended, and as long as anything moves, every
+    // window of the shell is drawn again, at full speed (B396).
+    component ListBar: ScrollBar {
+        Component.onCompleted: contentItem.transitions = []
+    }
 
     component Kopje: Label {
         color: menu.tekst
