@@ -271,6 +271,14 @@ class TasksModel(QAbstractItemModel):
         self.rows.pop(row)
         self.endRemoveRows()
 
+    def close_pinned(self, name: str, url: str) -> None:
+        """The last window of a pinned app closes: its row goes, and the pinned app comes back as a new row there."""
+        i = self.names().index(name)
+        self.remove_row(i)
+        self.beginInsertRows(QModelIndex(), i, i)
+        self.rows.insert(i, self._row(name, url, launcher=True))
+        self.endInsertRows()
+
     def append_window(self, window: dict) -> None:
         """A window as its own row, at the end (GroupDisabled, no launchers: the model of every window)."""
         self.beginInsertRows(QModelIndex(), len(self.rows), len(self.rows))
@@ -1091,6 +1099,22 @@ send(QEvent.Type.MouseButtonRelease, p, Qt.MouseButton.LeftButton, Qt.MouseButto
 wait(500)
 check(not preview.isVisible(), "and it does not come back while the mouse stays on the button")
 leave(win)
+
+# B232: the last window of a pinned app closes while its preview is open: the preview goes away. The button the preview
+# belonged to is gone from the list then (index -1), and that was read as "every app on the taskbar": one card per app.
+model.add_window("files", "applications:files.desktop", title="Home")
+hover(row_of("Home"))
+wait(550)
+shown = titles()
+model.close_pinned("Home", "applications:files.desktop")
+seen = []
+for _ in range(10):
+    wait(20)
+    seen.append(titles())
+check(shown == ["Home"] and seen[-1] == [] and not any(len(s) > 1 for s in seen),
+      f"the last window of a pinned app closes: its preview goes, and never shows the other apps ({shown}, {seen})")
+leave(win)
+wait(400)
 
 # Without the PipeWire QML module (as here): the app icon large in place of the live picture, and nothing breaks.
 hover(row_of("browser"))

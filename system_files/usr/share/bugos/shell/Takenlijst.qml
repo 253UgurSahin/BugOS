@@ -741,10 +741,15 @@ Row {
     // (tools.js activateTask): the bug was "Chrome is active, I click Steam and it does not come to the front" (Steam
     // has a main window and a Friends List, 2026-12-14).
 
+    // Does this button stand for windows? Not a pinned app without any, and not a button whose row is gone (index -1, for
+    // a moment, when its last window closed): the model's index of row -1 is the root, with every app on the taskbar as
+    // its children.
+    function hasTask(button) { return !!button && button.index >= 0 && !button.model.IsLauncher }
+
     // The windows of a button: [{ child, id, active, minimized, keepAbove, stacking }]. child -1: the button is one
     // window. stacking is KWin's StackingOrder (higher is further to the front); -1 where the model has none.
     function windowsOf(button) {
-        if (!button || button.model.IsLauncher)
+        if (!hasTask(button))
             return []
         const parent = taken.makeModelIndex(button.index)
         if (taken.rowCount(parent) === 0)
@@ -865,7 +870,7 @@ Row {
     // What the preview shows for a button: the app and one entry per window, or null for a pinned app without windows.
     // A grouped task (an app with more windows) has the windows as its children (TasksModel.makeModelIndex(row, i)).
     function previewFor(button) {
-        if (!button || button.model.IsLauncher)
+        if (!hasTask(button))
             return null
         const row = button.index
         const parent = taken.makeModelIndex(row)
