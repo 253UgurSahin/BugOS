@@ -756,6 +756,46 @@ QTest.keyClick(v, Qt.Key.Key_Home, Qt.KeyboardModifier.ShiftModifier)
 klopt(v.schuif == v._max_schuif() and v.zicht_id() == v.scherm.eerste_id(), "Shift+Home: helemaal naar boven")
 QTest.keyClicks(v, "x")
 klopt(v.schuif == 0, "typen brengt je terug naar beneden")
+
+# The wheel: three lines for each notch (120). A touchpad and a fine wheel send many small movements, which add up (B610).
+from PySide6.QtGui import QWheelEvent  # noqa: E402
+
+
+def wheel(*parts: int, keys=Qt.KeyboardModifier.NoModifier) -> None:
+    at = QPointF(60, 40)
+    for part in parts:
+        app.sendEvent(v, QWheelEvent(at, v.mapToGlobal(at), QPoint(), QPoint(0, part), Qt.MouseButton.NoButton, keys,
+                                     Qt.ScrollPhase.ScrollUpdate, False))
+
+
+_seen = []
+for _parts in ((120,), (12,) * 10, (-12,) * 9, (-12,), (-120,), (-120,), (39,), (-39, -1), (120,), (-240,)):
+    wheel(*_parts)
+    _seen.append(v.schuif)
+klopt(_seen == [3, 6, 4, 3, 0, 0, 0, 0, 3, 0], f"the wheel scrolls three lines for each notch, with a touchpad too ({_seen})")
+_seen, _size = [], w.inst["grootte"]
+v.zoom_vraag.connect(_seen.append)
+for _parts in ((120,), (12,) * 9, (12,), (-12,) * 10, (-240,), (60, -60, -50)):
+    wheel(*_parts, keys=Qt.KeyboardModifier.ControlModifier)
+klopt(_seen == [1, 1, -1, -2], f"Ctrl and the wheel: one size for each notch ({_seen})")
+v.zoom_vraag.disconnect(_seen.append)
+w.zoom(_size - w.inst["grootte"])
+_seen, _send = [], v.stuur
+v.stuur = lambda data, naar_onder=True: _seen.append(data)
+v.scherm.alt = v.scherm.alt_scrollen = True
+for _parts in ((120,), (-12,) * 9, (-12,)):
+    wheel(*_parts)
+    _seen.append(b"|")
+klopt(b"".join(_seen) == b"\x1b[A\x1b[A\x1b[A|\x1b[B\x1b[B|\x1b[B|", f"less and man: an arrow for each line ({_seen})")
+_seen.clear()
+v.scherm.muis = v.scherm.muis_sgr = True
+for _parts in ((120,), (-12,) * 9, (-12,), (360,)):
+    wheel(*_parts)
+    _seen.append(b"|")
+klopt(re.sub(rb";\d+;\d+M", b"M", b"".join(_seen)) == b"\x1b[<64M||\x1b[<65M|\x1b[<64M\x1b[<64M\x1b[<64M|",
+      f"a program that uses the mouse (htop, vim) gets one click for each notch ({_seen})")
+v.scherm.alt = v.scherm.muis = v.scherm.muis_sgr = False
+v.stuur = _send
 QTest.keyClick(v, Qt.Key.Key_Backspace)
 
 # Zoeken.

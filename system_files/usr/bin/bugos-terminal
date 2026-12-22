@@ -153,6 +153,7 @@ class Veld(QWidget):
         self._cursor_aan = True
         self._kleur_cache: dict[str, QColor] = {}
         self._link: tuple[int, int, int, str] | None = None
+        self._notches, self._lines = bugos_ui.WheelSteps(), bugos_ui.WheelSteps(40)      # (three lines for each notch)
         self.marge = bugos_ui.px(10)
 
         self.balk = QScrollBar(Qt.Orientation.Vertical, self)
@@ -707,22 +708,23 @@ class Veld(QWidget):
 
     def wheelEvent(self, e) -> None:  # noqa: N802
         hoek = e.angleDelta().y()
-        if not hoek:
-            return
         if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            self.zoom_vraag.emit(1 if hoek > 0 else -1)
+            notches = self._notches.add(hoek)
+            if notches:
+                self.zoom_vraag.emit(notches)
             return
-        stappen = max(1, round(abs(hoek) / 40))
         if self._muis_voor_programma(e):
-            for _ in range(min(stappen, 10)):
+            for _ in range(min(abs(self._notches.add(hoek)), 10)):
                 self._stuur_muis(64 if hoek > 0 else 65, e.position(), "druk", e.modifiers())
             return
+        lines = self._lines.add(hoek)
         if self.scherm.alt and self.scherm.alt_scrollen:
             # less, man, vim zonder muis: het wiel wordt pijltjes (zoals in andere terminals).
-            self.stuur(bt.toets("Up" if hoek > 0 else "Down", app_cursor=self.scherm.app_cursor) * stappen,
-                       naar_onder=False)
+            if lines:
+                self.stuur(bt.toets("Up" if lines > 0 else "Down", app_cursor=self.scherm.app_cursor) * abs(lines),
+                           naar_onder=False)
             return
-        self.scroll(stappen if hoek > 0 else -stappen)
+        self.scroll(lines)
 
     def leaveEvent(self, e) -> None:  # noqa: N802
         super().leaveEvent(e)

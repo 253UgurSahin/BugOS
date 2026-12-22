@@ -858,6 +858,22 @@ def _ring_corner(w: QWidget) -> int | None:
     return None
 
 
+class WheelSteps:
+    """The movements of a mouse wheel in whole steps. One notch of an ordinary wheel is 120. A touchpad and a fine wheel send
+    many small parts: they add up. The other way starts again."""
+
+    def __init__(self, size: int = 120) -> None:
+        self.size = size
+        self.rest = 0
+
+    def add(self, delta: int) -> int:
+        """The steps that this movement (angleDelta) makes complete: more than 0 is up."""
+        self.rest = delta if delta * self.rest < 0 else self.rest + delta
+        steps = int(self.rest / self.size)
+        self.rest -= steps * self.size
+        return steps
+
+
 def ring_zichtbaar(w: QWidget) -> bool:
     """Does this widget have the keyboard focus, so that it shows its focus ring now?"""
     return w.hasFocus() and w.property("ring") is True

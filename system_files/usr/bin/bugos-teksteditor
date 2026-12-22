@@ -154,7 +154,7 @@ class Blad(QPlainTextEdit):
     """Eén bestand (of een nieuw, naamloos blad) in een tabblad."""
 
     bestanden_gesleept = Signal(list)    # bestanden op het blad losgelaten: die openen (niet de namen erin plakken)
-    zoom_vraag = Signal(int)             # Ctrl + muiswiel: +10 of -10
+    zoom_vraag = Signal(int)             # Ctrl + the wheel: 10 for each notch, or -10
 
     def __init__(self, pad: Path | None = None, gelezen: te.Gelezen | None = None):
         super().__init__()
@@ -170,6 +170,7 @@ class Blad(QPlainTextEdit):
         self.session_dirty = True
         self.session_has_buffer = False
         self._stand_ins: dict[str, str] = {}   # (see to_sheet)
+        self._wheel = bugos_ui.WheelSteps()
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setObjectName("blad")
         self.setPlaceholderText(t("Begin met typen…", "Start typing…"))
@@ -857,9 +858,9 @@ class Blad(QPlainTextEdit):
 
     def wheelEvent(self, e) -> None:  # noqa: N802
         if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            stap = e.angleDelta().y()
-            if stap:
-                self.zoom_vraag.emit(10 if stap > 0 else -10)
+            steps = self._wheel.add(e.angleDelta().y())
+            if steps:
+                self.zoom_vraag.emit(10 * steps)
             e.accept()
             return
         super().wheelEvent(e)

@@ -1680,8 +1680,22 @@ n1.activateWindow()
 QTest.qWaitForWindowActive(n1)
 QTest.keyClick(b, Qt.Key.Key_Equal, Qt.KeyboardModifier.ControlModifier)
 klopt(n1.inst["zoom"] == 110 and n1.zoom_knop.text() == "110 %", f"Ctrl+= zooms in ({n1.zoom_knop.text()})")
-b.zoom_vraag.emit(10)
-klopt(n1.inst["zoom"] == 120, "Ctrl+wheel zooms in too")
+from PySide6.QtCore import QPoint, QPointF  # noqa: E402
+from PySide6.QtGui import QWheelEvent  # noqa: E402
+
+
+def _wheel(*parts: int) -> int:
+    """The zoom after Ctrl and these movements of a wheel or of two fingers."""
+    at = QPointF(60, 40)
+    for part in parts:
+        QApplication.sendEvent(b.viewport(), QWheelEvent(at, b.viewport().mapToGlobal(at), QPoint(), QPoint(0, part), Qt.MouseButton.NoButton,
+                                                         Qt.KeyboardModifier.ControlModifier, Qt.ScrollPhase.ScrollUpdate, False))
+    return n1.inst["zoom"]
+
+
+_steps = [_wheel(120), _wheel(*[12] * 9), _wheel(12), _wheel(*[-12] * 10), _wheel(-240), _wheel(60, -60, -50), _wheel(-10), _wheel(360)]
+klopt(_steps == [120, 120, 130, 120, 100, 100, 90, 120],
+      f"Ctrl+wheel: 10 % for each notch, and the small movements of a touchpad add up to one (B610) ({_steps})")
 _px = b.font().pixelSize()
 QTest.keyClick(b, Qt.Key.Key_0, Qt.KeyboardModifier.ControlModifier)
 klopt(n1.inst["zoom"] == 100 and b.font().pixelSize() < _px, "Ctrl+0: back to 100 %")
