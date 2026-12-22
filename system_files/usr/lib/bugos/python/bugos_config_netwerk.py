@@ -174,8 +174,7 @@ def bekend_netwerk(naam: str) -> bool:
     """Zijn we hier al eens mee verbonden geweest (dan weet BugOS het wachtwoord nog)?"""
     if _c.VOORBEELD:
         return naam in ("Home", "Home-5G") or naam in VB_NET["zakelijk"]
-    _, uit = _c.draai("nmcli", "-t", "-f", "NAME,TYPE", "connection", "show")
-    return any(splits_nmcli(r)[:2] == [naam, "802-11-wireless"] for r in uit.splitlines())
+    return bool(wifi_uuids(naam))   # by its own name: the profile of "Home" can be called "Home 1" (B322)
 
 
 def wifi_uuids(naam: str) -> set[str] | None:

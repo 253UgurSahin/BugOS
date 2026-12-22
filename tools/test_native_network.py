@@ -113,6 +113,13 @@ def _antw_opg(cmd):
 _, _opg = vang(bi.opgeslagen_wifi, antwoord=_antw_opg)
 klopt([(o.naam, o.uuids, o.actief) for o in _opg] == [("Home", ["u-1", "u-4"], True), ("Cafe: De Hoek", ["u-3"], False)],
       f"opgeslagen: alleen wifi, per netwerknaam samen ('Home' en 'Home 1'), verbonden eerst ({_opg})")
+
+# B322: a network that is saved under another name ("Home 1" for "Home") is known: no question for its password.
+_profiles = {"UUID,TYPE": "u-2:802-3-ethernet\nu-4:802-11-wireless\n",
+             "NAME,TYPE": "Wired:802-3-ethernet\nHome 1:802-11-wireless\n"}
+_known = [n for n in ("Home", "Home 1", "Wired")
+          if vang(bi.bekend_netwerk, n, antwoord=lambda c: (0, _profiles[c[3]]) if c[3] in _profiles else _antw_opg(c))[1]]
+klopt(_known == ["Home"], f"B322: a saved network is known by its own name, not by the name of its profile ({_known})")
 o, ok = vang(bi.vergeet_opgeslagen, _opg[0])
 klopt(ok and [c for c, _i in o] == [("nmcli", "connection", "delete", "uuid", "u-1"),
                                     ("nmcli", "connection", "delete", "uuid", "u-4")],
