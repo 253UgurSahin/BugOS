@@ -3426,6 +3426,14 @@ _tegel = _met_eigenschap(_kaart, "plaatje")
 klopt(_kaart.property("picture") is True and _tegel is not None and _tegel.property("plaatje") is True
       and "kleur=" not in _tegel.property("source").toString() and _tegel.property("width") == 40,
       "a notification with a picture file (image-path, the Snipping Tool's screenshot) shows it filling the tile")
+
+
+def _same(colour, other) -> bool:
+    """The same colour to the eye. These tests draw without a graphics card, and that renderer leaves out the last step of a fade when it
+    is under 0.001 %: the card then stays at 255/256, and white is #fefeff."""
+    return all(abs(a - b) <= 3 for a, b in zip(QColor(colour).getRgb(), QColor(other).getRgb(), strict=True))
+
+
 # The picture has the round corners of its tile (radius 10): the four corners have the colour of the card, a little further in and
 # in the middle of every side is the picture (B621).
 for _ in range(50):
@@ -3438,7 +3446,7 @@ _corners, _inside, _sides = (
     {_grab.pixelColor(_at.x() + x, _at.y() + y).name() for x, y in spots}
     for spots in ([(x, y) for x in (0, 39) for y in (0, 39)], [(x, y) for x in (5, 34) for y in (5, 34)],
                   [(20, 0), (20, 39), (0, 20), (39, 20)]))
-klopt(_corners == {_kaart.property("color").name()} and _inside == _sides == {"#3a7bd5"},
+klopt(all(_same(c, _kaart.property("color")) for c in _corners) and all(_same(c, "#3a7bd5") for c in _inside | _sides),
       f"the picture on a card has the round corners of its tile (corners {_corners}, inside {_inside}, sides {_sides})")
 # A screenshot of a large screen is over the limits of an icon (4 MB), and reading it takes a moment: not while the shell waits (B345).
 klopt(FakePhoto.asked[-1:] == [(_shot, (80, 80))] and _tegel.property("asynchronous") is True,
