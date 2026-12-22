@@ -393,9 +393,7 @@ def controle_printer() -> Uitslag:
     code, uit = draai("lpstat", "-r", timeout=5)
     if code != 0 or "not running" in uit:
         return Uitslag(naam, LET_OP, t("Afdrukservice draait niet", "Print service isn't running"),
-                       # Wait until the password is entered and the service runs, then look again (U177).
-                       lambda: draai("pkexec", "/usr/bin/systemctl", "restart", "cups", timeout=120),
-                       t("Service starten", "Start service"))
+                       start_print_service, t("Service starten", "Start service"))
     # Printers? lpstat -e gives only their names (empty without one). Without a printer lpstat -p says "No destinations
     # added." (in the computer's language), and that is not a printer (B003).
     _, namen = draai("lpstat", "-e", timeout=5)
@@ -418,6 +416,13 @@ def controle_printer() -> Uitslag:
         return Uitslag(naam, LET_OP, t("Printer gepauzeerd", "Printer paused"),
                        lambda: resume_printers(gepauzeerd), t("Hervatten", "Resume"))
     return Uitslag(naam, OK, t("Klaar", "Ready"))
+
+
+def start_print_service() -> FixFailed | None:
+    """Wait until the password is entered and the service runs; then the page looks again (U177)."""
+    code, uit = draai("pkexec", "/usr/bin/systemctl", "restart", "cups", timeout=120)
+    log(f"printing: restart cups: exit {code} {' '.join(uit.split())[-300:]}", warning=code != 0)
+    return FixFailed(t("Kan de afdrukservice niet starten.", "Couldn't start the print service.")) if code != 0 else None
 
 
 def clear_print_queue(printers: list[str], resume: list[str]) -> FixFailed | None:
@@ -800,10 +805,12 @@ def check_sleep() -> Uitslag:
 
 # -------------------------------------------------------------------------------------- graphics card ---
 
-def gpu_reset_all() -> None:
+def gpu_reset_all() -> FixFailed | None:
     """Graphics card tuning back to the driver defaults (bugos-gpu-root asks for the password through polkit)."""
     import bugos_gpu
-    draai("pkexec", bugos_gpu.HELPER, "reset", "all", timeout=300)
+    code, uit = draai("pkexec", bugos_gpu.HELPER, "reset", "all", timeout=300)
+    log(f"graphics card: reset all: exit {code} {' '.join(uit.split())[-300:]}", warning=code != 0)
+    return FixFailed(t("Kon de instellingen niet terugzetten.", "Couldn't reset the settings.")) if code != 0 else None
 
 
 def controle_videokaart() -> Uitslag:

@@ -441,6 +441,18 @@ klopt(_g3.stand == ts.PROBLEEM and _g3.tekst == "Settings were reset after a cra
 klopt("Graphics card tuning: custom" in _report and '0000:03:00.0: {"power_cap": 280}' in _report
       and "reset after an unclean shutdown: yes" in _report and "kernel taint:" in _report,
       "graphics card: the text report has the values, the reset and the kernel taint")
+# B150: a repair that asks for the administrator and did not work says so (here: the password window was closed).
+_said = {}
+for _code in (126, 0):
+    nep({("lpstat", "-r"): (1, "scheduler is not running\n"), ("pkexec", "*"): (_code, "Request dismissed" if _code else "")})
+    JOURNAL.unlink(missing_ok=True)
+    _said[_code] = [ts.controle_printer().repareer(), _g2.repareer()]
+    _said[f"journal {_code}"] = journal().count(f"exit {_code}")
+echt()
+klopt(all(isinstance(x, ts.FixFailed) for x in _said[126])
+      and _said == {126: ["Couldn't start the print service.", "Couldn't reset the settings."], "journal 126": 2,
+                    0: [None, None], "journal 0": 2},
+      f"Start service and Reset to default: a failure is told, and the exit code is in the journal ({_said})")
 klopt(ts.controle_videokaart in ts.CONTROLES and ts.ICONEN.get("controle_videokaart") == "lijn:videokaart",
       "graphics card: Troubleshoot checks it, with its own icon")
 
