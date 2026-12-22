@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QCheckBox, QCo
                                QScrollArea, QSplitter, QStyle, QStyleOption, QWidget)
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "bugos"
+_SHARE = Path(__file__).resolve().parents[3] / "share/bugos"   # /usr/share/bugos (or the one of this repository)
 
 
 # =================================================================== taal ===
@@ -406,7 +407,9 @@ def _stijlblad(k: dict[str, str]) -> str:
     k = {**k, "segment_gekozen": k["vlak"] if licht else k["knop_hover"],
          # In the title bar (canvas step 9) the chosen item stands out clearly from the track on dark: knop_druk is
          # the token nearest the canvas' #34373F on #1F2127 (knop_hover is half that step).
-         "segment_balk": k["vlak"] if licht else k["knop_druk"]}
+         "segment_balk": k["vlak"] if licht else k["knop_druk"],
+         # The tick of a check box that is on: white, or dark on the light accent colour of a contrast theme.
+         "tick": _SHARE / ("tick.svg" if QColor(k["accent_tekst"]).lightness() > 127 else "tick-dark.svg")}
     return schaal_css(f"""
 * {{ outline: 0; }}
 QWidget {{ color: {k['tekst']}; font-size: 13px; }}
@@ -589,6 +592,20 @@ QMenu::separator {{ height: 1px; background: {k['rand']}; margin: 6px 8px; }}
    eronder ligt. Eerst was hij omgekeerd (de tekstkleur als achtergrond): een fel licht vlak in het donkere thema. */
 QToolTip {{ background: {k['vlak']}; color: {k['tekst']}; border: 1px solid {k['rand_sterk']}; border-radius: 6px; padding: 5px 9px; }}
 QCheckBox, QRadioButton {{ spacing: 10px; font-size: 13px; }}
+QCheckBox:disabled, QRadioButton:disabled {{ color: {k['tekst3']}; }}
+/* The box and the circle: 18 px, as in the KDE apps (tools/kvantum/svg_theme.py). Fusion draws them a little darker than
+   the window: on a dark window nothing was left of an empty one (B407). */
+QCheckBox::indicator, QRadioButton::indicator {{ width: 16px; height: 16px; border: 1px solid {k['tekst3']}; border-radius: 6px;
+  background: {k['vlak']}; }}
+QRadioButton::indicator {{ border-radius: 9px; }}
+QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {k['tekst']}; }}
+QCheckBox::indicator:checked {{ border-color: {k['accent']}; background: {k['accent']}; image: url("{k['tick']}"); }}
+QRadioButton::indicator:checked {{ border-color: {k['accent']}; background: qradialgradient(cx:0.5, cy:0.5, radius:0.5,
+  fx:0.5, fy:0.5, stop:0 {k['accent_tekst']}, stop:0.36 {k['accent_tekst']}, stop:0.46 {k['accent']}, stop:1 {k['accent']}); }}
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{ border-color: {k['rand_sterk']}; background: {k['achter']}; }}
+QCheckBox::indicator:checked:disabled {{ border-color: {k['tekst3']}; background: {k['tekst3']}; }}
+QRadioButton::indicator:checked:disabled {{ border-color: {k['tekst3']}; background: qradialgradient(cx:0.5, cy:0.5, radius:0.5,
+  fx:0.5, fy:0.5, stop:0 {k['vlak']}, stop:0.36 {k['vlak']}, stop:0.46 {k['tekst3']}, stop:1 {k['tekst3']}); }}
 QSlider {{ min-height: 28px; }}
 QSlider::groove:horizontal {{ height: 6px; border-radius: 3px; background: {k['schuif_uit']}; }}
 QSlider::sub-page:horizontal {{ height: 6px; border-radius: 3px;
@@ -612,6 +629,8 @@ QPushButton {{ border: 1px solid {k['rand_sterk']}; }}
 QPushButton[soort="hoofd"] {{ border: 1px solid {k['knop_hoofd']}; }}
 QPushButton[ring="true"], QPushButton[soort="rand"][ring="true"] {{ border: 2px solid {k['accent']}; }}
 QFrame[kaart="true"], QPushButton#tegel, QLineEdit, QComboBox {{ border: 1px solid {k['rand_sterk']}; }}
+QCheckBox::indicator:unchecked:enabled, QRadioButton::indicator:unchecked:enabled {{ border-color: {k['rand_sterk']}; }}
+QCheckBox::indicator:unchecked:disabled, QRadioButton::indicator:unchecked:disabled {{ border-color: {k['rand']}; }}
 QSlider::sub-page:horizontal {{ background: {k['accent']}; }}
 QSlider::handle:horizontal {{ background: {k['tekst']}; border: 2px solid {k['achter']}; }}
 """)

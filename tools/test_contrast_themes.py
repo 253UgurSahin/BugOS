@@ -13,6 +13,7 @@
   E. Settings: the page lists None and the four themes with a preview each, Apply calls bugos-theme, the page is Beta,
      Easier to see links to it, and the shortcut file exists.
   F. What is open already follows a change of theme: pictures, links and two small windows (B422).
+  G. What is really painted, measured in the picture, in every theme: check boxes and radio buttons (B407).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -287,6 +288,63 @@ for what, make in (
     check(pictures[0] == pictures[1] and pictures[2] == pictures[3],
           f"open during a change of theme, it looks as when it is opened after it: {what}"
           f" (light to dark {pictures[0] == pictures[1]}, dark to light {pictures[2] == pictures[3]})")
+
+# --- G. What is really painted, in every theme ----------------------------------------------------------------------
+from PySide6.QtWidgets import QCheckBox, QRadioButton, QStyle, QStyleOptionButton, QWidget  # noqa: E402
+
+THEMES = {"light": (False, False, ""), "dark": (True, False, ""), "true black": (True, True, ""),
+          **{name: (bugos_ui.contrast_is_dark(name), False, name) for name in bugos_ui.CONTRAST_THEMES}}
+
+
+def set_theme(name: str) -> None:
+    dark, black, contrast = THEMES[name]
+    bugos_ui.zet_thema(dark, app, zwart=black, contrast=contrast)
+
+
+def painted(part) -> tuple[list[str], list[str], str]:
+    """(the colours in the box of a check box or radio button, those in the middle of it, the colour of the window)."""
+    window = QWidget()
+    part.setParent(window)
+    part.move(12, 12)
+    part.adjustSize()
+    window.resize(part.width() + 24, part.height() + 24)
+    window.show()
+    app.processEvents()
+    opt = QStyleOptionButton()
+    opt.initFrom(part)
+    kind = QStyle.SubElement.SE_CheckBoxIndicator if isinstance(part, QCheckBox) else QStyle.SubElement.SE_RadioButtonIndicator
+    r = part.style().subElementRect(kind, opt, part).translated(part.pos())
+    image = window.grab().toImage()
+    box, middle = ([image.pixelColor(x, y).name() for y in range(b.top(), b.bottom() + 1) for x in range(b.left(), b.right() + 1)]
+                   for b in (r, r.adjusted(4, 4, -4, -4)))
+    window.close()
+    return box, middle, image.pixelColor(2, 2).name()
+
+
+def share(colours: list[str], against: str, least: float) -> int:
+    """How many of these pixels stand out from one colour."""
+    return sum(ratio(c, against) >= least for c in colours)
+
+
+for name in THEMES:
+    set_theme(name)
+    accent = bugos_ui.K["accent"]
+    for kind in (QCheckBox, QRadioButton):
+        off, on, off_grey, on_grey = kind("a"), kind("a"), kind("a"), kind("a")
+        on.setChecked(True)
+        on_grey.setChecked(True)
+        off_grey.setEnabled(False)
+        on_grey.setEnabled(False)
+        shots = [painted(part) for part in (off, on, off_grey, on_grey)]
+        (empty_box, _m, window), (full_box, middle, _w), (grey_box, _m, _w), (grey_full, _m, _w) = shots
+        word = "check box" if kind is QCheckBox else "radio button"
+        edge = share(empty_box, window, 3)   # (a line of 1 px around a circle is only sharp on its four sides)
+        check(edge >= (30 if kind is QCheckBox else 12),
+              f"{name}: you see an empty {word} (its edge has 3:1 or more against the window: {edge} pixels)")
+        surface, mark = share(full_box, window, 3), share(middle, accent, 3)
+        check(surface >= 150 and mark >= 12, f"{name}: a {word} that is on is a surface in the accent colour with a clear mark on it"
+              f" ({surface} and {mark} pixels)")
+        check(grey_box != empty_box and grey_full != full_box, f"{name}: a {word} that you cannot change looks different")
 
 print()
 print("All good." if not failures else f"{failures} failure(s).")
