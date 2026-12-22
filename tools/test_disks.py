@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid as uuidlib
 import xml.dom.minidom
@@ -610,6 +611,13 @@ for _p in ("udisksctl", "gdbus"):
     (BIN / _p).chmod(0o755)
 os.environ.update(NEP_LOG=str(LOG), NEP_NA_DICHT=str(NA_DICHT))
 
+
+def gedaan() -> list[str]:
+    """The commands in the log, without what only reads: the window reads the health of a drive in the background."""
+    return [r for r in LOG.read_text().splitlines() if "Properties.Get" not in r and "Drive.Ata" not in r
+            and "NVMe" not in r]
+
+
 import bugos_disks_venster as dv  # noqa: E402
 
 venster = dv.maak_venster()
@@ -658,7 +666,7 @@ dv.vraag_formaat = lambda *_a, **_k: ("ext4", "Data")
 LOG.write_text("")
 venster.wis_station(_oud_st)
 klopt(wacht_tot(lambda: not venster.bezig, 15), "Disks: erasing the old drive finishes")
-_log = LOG.read_text().splitlines()
+_log = gedaan()
 klopt(len(_log) == 3 and _log[0] == f"udisksctl unmount -b /dev/sda3" and "block_devices/sda --method "
       "org.freedesktop.UDisks2.Block.Format 'gpt'" in _log[1] and "'Data'" in _log[2]
       and not any("nvme" in x for x in _log),
@@ -674,14 +682,13 @@ for d in _sys_st.delen:
     venster.verwijder(_sys_st, d)
 venster.nieuw_deel(_sys_st, 10 * MiB, 500 * MiB)
 wacht_tot(lambda: not venster.bezig, 5)
-klopt(LOG.read_text() == "", f"Disks: erase, format, delete or a new partition on the system drive run nothing "
-                             f"({LOG.read_text()!r})")
+klopt(gedaan() == [], f"Disks: erase, format, delete or a new partition on the system drive run nothing ({gedaan()})")
 # The last check stops it when the old system does not close (udisksctl says OK, lsblk still sees it open).
 NA_DICHT.write_text(json.dumps({"blockdevices": eigenaar()}))
 LOG.write_text("")
 venster.wis_station(dk.stations()[1])
 wacht_tot(lambda: not venster.bezig, 15)
-_log = LOG.read_text().splitlines()
+_log = gedaan()
 klopt(_log == ["udisksctl unmount -b /dev/sda3"],
       f"Disks: if the old system is still open after closing, the last check stops everything ({_log})")
 NA_DICHT.write_text(json.dumps({"blockdevices": eigenaar(oud_open=None)}))
@@ -723,12 +730,6 @@ ACTIES_B073 = {
     "rename": lambda s, d: venster.hernoem(s, d), "repair": lambda s, d: venster.repareer(s, d),
     "make it mine": lambda s, d: venster.maak_eigen(s, d), "close": lambda s, d: venster.sluit_deel(s, d),
     "safely remove": lambda s, d: venster.uitwerpen(s)}
-
-
-def gedaan() -> list[str]:
-    """The commands in the log, without what only reads: the window reads the health of a drive in the background."""
-    return [r for r in LOG.read_text().splitlines() if "Properties.Get" not in r and "Drive.Ata" not in r
-            and "NVMe" not in r]
 
 
 def na_wissel(wat: str, nu: list, tijdens_vraag: bool = False) -> tuple[int, list[str], str]:
@@ -874,6 +875,76 @@ def wis_backup(venster_, doe) -> dict:
 _u = wis_backup(venster, lambda: venster.wis_station(next(s for s in venster.lijst if s.pad == "/dev/sdg")))
 klopt(all(_u[w][:2] == (0, 0) and "(/etc/fstab)" in _u[w][2] for w in ("fstab", "crypttab")) and _u[""][0] == 1
       and _u[""][1] > 0, f"B096: Disks does not erase an external drive that BugOS opens when it starts ({_u})")
+
+
+# B116: the health was remembered per path. Put another external drive in the same port (it is /dev/sdh again) and press
+# Refresh: its card showed the health of the one that was there before. Refresh also never read the health again.
+def with_drive116(model: str) -> list:
+    return eigenaar(extra=[schijf("sdh", [deel("sdh1", "ext4", None, 10**12, label=model, start=MiB // S, uuid=model)],
+                                  10**12, tran="usb", los=True, rm=False, model=model)])
+
+
+def card116() -> tuple[str, list[str]]:
+    """The health on the card that the window shows for /dev/sdh now: (the line, the coloured word at its right)."""
+    app.processEvents()
+    cards = [venster.lay.itemAt(i).widget() for i in range(venster.lay.count())]
+    card = next(c for c in cards if c is not None and c.objectName() == "schijf:/dev/sdh")
+    return (card.findChild(dv.QLabel, "gezondheid").text(),
+            [c.text() for c in card.findChildren(dv.Chip) if c.isVisibleTo(card)])
+
+
+def refresh116(drives: list, ready: str) -> tuple[str, list[str]]:
+    zet_lsblk(drives)
+    venster.vul()
+    wacht_tot(lambda: ready in card116()[0], 3)
+    return card116()
+
+
+_said116 = {"Dying Disk": dk.Gezondheid("slecht", 50.0, 60000), "New Disk": dk.Gezondheid("goed", 25.0, 1)}
+_wait116 = threading.Event()
+_wait116.set()
+
+
+def _read116(s):
+    if s.model == "Dying Disk":
+        _wait116.wait(10)   # (a drive that is dying takes its time)
+    return _said116.get(s.model, dk.Gezondheid())
+
+
+_real116, dk.lees_gezondheid = dk.lees_gezondheid, _read116
+_u = [refresh116(with_drive116("Dying Disk"), "50 °C"), refresh116(with_drive116("New Disk"), "25 °C")]
+klopt("Failing · 50 °C" in _u[0][0] and _u[0][1] == ["Failing"] and "Healthy · 25 °C" in _u[1][0] and _u[1][1] == ["Healthy"],
+      f"B116: another drive in the same port: after Refresh its own health is on its card ({_u})")
+_said116["New Disk"] = dk.Gezondheid("let_op", 61.0, 2)
+_u = refresh116(with_drive116("New Disk"), "61 °C")
+klopt("Warning · 61 °C" in _u[0] and _u[1] == ["Warning"], f"B116: Refresh reads the health again ({_u})")
+_wait116.clear()
+_u = [refresh116(with_drive116("Dying Disk"), "checking"), refresh116(with_drive116("New Disk"), "61 °C")]
+_wait116.set()
+wacht_tot(lambda: "61" not in card116()[0], 1)
+_u.append(card116())
+klopt("checking" in _u[0][0] and _u[1] == _u[2] and "Warning · 61 °C" in _u[2][0],
+      f"B116: an answer about the drive that was there before comes too late: it is not shown for the new one ({_u})")
+# The full report: what it says is on the card, not the word from before; and not when the drive is another one by then.
+_hulp116, dk.GEZONDHEID_HULP = dk.GEZONDHEID_HULP, str(HULP)
+OTHER = TMP / "lsblk-other.json"
+_u = {}
+for _naam, _then in (("still there", "New Disk"), ("swapped", "Dying Disk")):
+    refresh116(with_drive116("New Disk"), "61 °C")
+    OTHER.write_text(json.dumps({"blockdevices": with_drive116(_then)}))
+    schrijf(BIN / "pkexec", f"#!/bin/sh\ncp '{OTHER}' \"$BUGOS_LSBLK\"\n"
+                            "echo '{\"smart_status\": {\"passed\": false}, \"temperature\": {\"current\": 70}}'\n")
+    venster.melding.toon("", "info")
+    venster.volledig_rapport(next(s for s in venster.lijst if s.pad == "/dev/sdh"))
+    wacht_tot(lambda: "Reading" not in venster.melding.tekst.text(), 10)
+    wacht_tot(lambda: "checking" not in card116()[0], 3)
+    _u[_naam] = (card116(), venster.melding.tekst.text())
+klopt("Failing · 70 °C" in _u["still there"][0][0] and _u["still there"][0][1] == ["Failing"]
+      and "Failing · 70 °C" in _u["still there"][1],
+      f"B116: the full report: its result is on the card, and the word at its right says the same ({_u['still there']})")
+klopt("50 °C" in _u["swapped"][0][0] and "has changed" in _u["swapped"][1],
+      f"B116: ... another drive by the time it is ready: it is not shown for this one ({_u['swapped']})")
+dk.lees_gezondheid, dk.GEZONDHEID_HULP = _real116, _hulp116
 dv.EIGEN_HULP, dv.vraag_ja, dv.vraag_tekst = _echt_hulp, _echt_ja, _echt_tekst
 (BIN / "pkexec").unlink()
 zet_lsblk(eigenaar())

@@ -222,7 +222,7 @@ def vraag_formaat(ouder, titel_tekst, uitleg_tekst, ja, standaard_fs, naam, geva
 # ===================================================================== health in the background ===
 
 class GezondheidSein(QObject):
-    klaar = Signal(str, object)   # the drive's path, bugos_disks.Gezondheid
+    klaar = Signal(object, object)   # bugos_disks.Station, bugos_disks.Gezondheid
 
 
 # ===================================================================== the window ===
@@ -234,7 +234,7 @@ class Schijven(QWidget):
         self.setWindowTitle(t("Schijven", "Disks"))
         self.resize(px(900), px(760))
         self.lijst: list[bd.Station] = []
-        self.gezondheid: dict[str, bd.Gezondheid] = {}
+        self.cards: dict[str, Kaart] = {}   # the drive's path: its card
         self.bezig = False
         self.sein = GezondheidSein()
         self.sein.klaar.connect(self._gezondheid_binnen)
@@ -279,8 +279,9 @@ class Schijven(QWidget):
                              "sub"))
         if not self.lijst:
             self.lay.addWidget(label(t("BugOS ziet geen schijven.", "BugOS sees no drives."), "sub"))
-        for s in self.lijst:
-            self.lay.addWidget(self.kaart(s))
+        self.cards = {s.pad: self.kaart(s) for s in self.lijst}
+        for card in self.cards.values():
+            self.lay.addWidget(card)
         self.lay.addStretch(1)
         self.lees_gezondheid()
 
@@ -301,16 +302,10 @@ class Schijven(QWidget):
         if s.wat_erop:
             regel.append(s.wat_erop)
         tekst.addWidget(label(" · ".join(r for r in regel if r), "klein"))
-        g = self.gezondheid.get(s.pad)
-        gezond = label(g.regel if g else t("Gezondheid: even kijken…", "Health: checking…"), "klein")
+        gezond = label(t("Gezondheid: even kijken…", "Health: checking…"), "klein")
         gezond.setObjectName("gezondheid")
-        if g and g.uitleg:
-            gezond.setToolTip(g.uitleg)
         tekst.addWidget(gezond)
         boven.addLayout(tekst, 1)
-        if g and g.staat != "onbekend":
-            boven.addWidget(Chip(g.woord, {"goed": "goed", "let_op": "let_op"}.get(g.staat, "fout")), 0,
-                            Qt.AlignmentFlag.AlignTop)
         meer = ronde_knop("meer", t("Meer: wissen, gezondheid, veilig verwijderen…",
                                     "More: erase, health, safely remove…"))
         meer.clicked.connect(lambda _c=False, st=s, k=meer: self.station_menu(st).exec(
@@ -392,33 +387,34 @@ class Schijven(QWidget):
     # ------------------------------------------------------------------ health
     def lees_gezondheid(self) -> None:
         for s in self.lijst:
-            if s.pad in self.gezondheid:
-                continue
-
             def werk(st=s) -> None:
                 try:
                     g = bd.lees_gezondheid(st)
                 except Exception:  # noqa: BLE001  without udisks: unknown
                     g = bd.Gezondheid()
                 try:
-                    self.sein.klaar.emit(st.pad, g)
+                    self.sein.klaar.emit(st, g)
                 except RuntimeError:
                     pass   # the window is already gone
 
             threading.Thread(target=werk, daemon=True).start()
 
-    def _gezondheid_binnen(self, pad: str, g) -> None:
-        self.gezondheid[pad] = g
-        kaart = self.findChild(Kaart, f"schijf:{pad}")
-        if kaart is not None:
-            for lab in kaart.findChildren(QLabel, "gezondheid"):
-                lab.setText(g.regel if g.staat != "onbekend" else t("Gezondheid: niet bekend", "Health: not known"))
-                lab.setToolTip(g.uitleg)
-            if g.staat != "onbekend" and not getattr(kaart, "_chip", None):
-                boven = kaart.lay.itemAt(0).layout()
-                chip = Chip(g.woord, {"goed": "goed", "let_op": "let_op"}.get(g.staat, "fout"))
-                boven.insertWidget(boven.count() - 1, chip, 0, Qt.AlignmentFlag.AlignTop)
-                kaart._chip = chip
+    def _gezondheid_binnen(self, s: bd.Station, g) -> None:
+        """The health of this drive has been read: show it on its card. Not when another drive got its path since (a card
+        reader, another external drive in the same port): that one has a card, and an answer, of its own."""
+        if not any(x.pad == s.pad and bd.identiteit(x.ruw) == bd.identiteit(s.ruw) for x in self.lijst):
+            return
+        kaart = self.cards[s.pad]
+        lab = kaart.findChild(QLabel, "gezondheid")
+        lab.setText(g.regel if g.staat != "onbekend" else t("Gezondheid: niet bekend", "Health: not known"))
+        lab.setToolTip(g.uitleg)
+        for old in kaart.findChildren(Chip):
+            old.hide()
+            old.deleteLater()
+        if g.staat != "onbekend":
+            boven = kaart.lay.itemAt(0).layout()
+            chip = Chip(g.woord, {"goed": "goed", "let_op": "let_op"}.get(g.staat, "fout"))
+            boven.insertWidget(boven.count() - 1, chip, 0, Qt.AlignmentFlag.AlignTop)
 
     def volledig_rapport(self, s: bd.Station) -> None:
         if not shutil.which("pkexec") or not os.path.exists(bd.GEZONDHEID_HULP):
@@ -436,10 +432,11 @@ class Schijven(QWidget):
             except ValueError:
                 self.melding.toon(t("Het rapport kon niet gelezen worden.", "The report could not be read."), "fout")
                 return
-            self.gezondheid[s.pad] = g
+            if not self._nog_dezelfde(s):   # (the question for the password can wait for a long time)
+                return
             self.melding.toon(f"{s.naam}: {g.regel}" + (f". {g.uitleg}" if g.uitleg else ""),
                               {"goed": "goed", "let_op": "let_op"}.get(g.staat, "fout"), seconden=15)
-            self._gezondheid_binnen(s.pad, g)
+            self._gezondheid_binnen(s, g)
 
         self.draai([bd.rapport_opdracht(s)], klaar)
 
