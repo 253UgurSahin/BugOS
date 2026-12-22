@@ -717,6 +717,56 @@ check(seen == {"given": off, "cancelled": off},
 seen = clicks(2, "given")
 check(seen["switch"] and seen["saved"] and seen["server"] and seen["buses"],
       f"page: off and on again while the password is asked: Lighting is on ({seen})")
+
+# B367: a choice that cannot be saved, and Lighting that cannot be turned off, each with a message that says just that.
+def said() -> str:
+    text = page.melding.tekst.text() if page.melding.isVisibleTo(page) else ""
+    page.melding.hide()
+    return text
+
+
+def shows(on: bool) -> None:
+    """The page as it opens, with Lighting on or off and its server the same."""
+    bl.save(dict(cfg, enabled=on, effect="static"))
+    SERVER.touch() if on else SERVER.unlink(missing_ok=True)
+    CALLS.write_text("")
+    page.ververs()
+    settle()
+    said()
+
+
+bl.devices = lambda **_how: bl.SAMPLE_DEVICES[:1]
+applied: list[dict] = []
+real_apply, bl.apply = bl.apply, lambda c=None: (applied.append(c), (1, 0))[1]
+shows(True)
+no_room = bl.config_path().with_suffix(".tmp")
+no_room.mkdir()   # writing fails, as on a full disk
+page.effect.knoppen["breathing"].click()
+settle()
+seen = (said(), *(k for k, b in page.effect.knoppen.items() if b.isChecked()), bl.load()["effect"], applied)
+check(seen == ("Couldn't save the setting.", "static", "static", []),
+      f"page: an effect that cannot be saved: it says so, and shows and sets what is saved ({seen})")
+def device_switch():
+    return next(r for r in page.devices_card.findChildren(Rij) if r.objectName() == "lighting_device").rechts
+
+
+device_switch().click()
+settle()
+seen = (said(), device_switch().isChecked(), bl.load()["devices"], applied)
+check(seen == ("Couldn't save the setting.", True, {}, []), f"page: the same for the switch of a device ({seen})")
+page.master.click()
+settle()
+seen = (said(), page.master.isChecked(), SERVER.exists(), CALLS.read_text())
+check(seen == ("Couldn't save the setting.", True, True, ""),
+      f"page: Lighting off that cannot be saved: it says so, and Lighting is still on ({seen})")
+no_room.rmdir()
+fake("systemctl", "exit 1")
+page.master.click()
+settle()
+seen = (said(), page.master.isChecked(), bl.load()["enabled"])
+check(seen == ("Couldn't turn off Lighting.", True, True),
+      f"page: the server cannot be stopped: the message is about turning Lighting off, and it is still on ({seen})")
+bl.apply = real_apply
 bl.devices = real_devices
 os.environ["PATH"] = path
 bi.VOORBEELD = True

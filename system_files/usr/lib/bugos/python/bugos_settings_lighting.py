@@ -154,9 +154,20 @@ class LightingPage(Blad):
         self.show_cfg()
 
     # ------------------------------------------------------------------------------------------- actions ---
+    def save(self) -> bool:
+        """Save the choice. When that fails, the page says so and shows again what is set."""
+        try:
+            bl.save(self.cfg)
+        except OSError as e:
+            bl.log(f"could not save {bl.config_path()}: {e}")
+            self.saved(False)
+            return False
+        return True
+
     def set_enabled(self, on: bool) -> None:
         self.cfg["enabled"] = bool(on)
-        bl.save(self.cfg)
+        if not self.save():
+            return
         self.show_cfg()
         self.click += 1
         click = self.click
@@ -165,10 +176,11 @@ class LightingPage(Blad):
             return click == self.click
 
         def failed(service: bool) -> None:
-            self.melding.toon(t("Verlichting starten lukte niet.", "Couldn't start Lighting."), "fout")
+            self.melding.toon(t("Kan de verlichting niet aanzetten.", "Couldn't turn on Lighting.") if on else
+                              t("Kan de verlichting niet uitzetten.", "Couldn't turn off Lighting."), "fout")
             if service:
                 self.cfg["enabled"] = not on
-                bl.save(self.cfg)
+                self.save()
             self.show_cfg()
 
         def switched(ok) -> None:
@@ -191,17 +203,17 @@ class LightingPage(Blad):
 
     def change(self, **values) -> None:
         self.cfg.update(values)
-        bl.save(self.cfg)
-        self.show_cfg()
-        self.push()
+        if self.save():
+            self.show_cfg()
+            self.push()
 
     def set_device(self, key: str, on: bool) -> None:
         if on:
             self.cfg["devices"].pop(key, None)
         else:
             self.cfg["devices"][key] = False
-        bl.save(self.cfg)
-        self.push()
+        if self.save():
+            self.push()
 
     def set_color(self, color: str) -> None:
         self.change(color=QColor(color).name().upper(), accent=False)
