@@ -38,6 +38,7 @@ PLUGIN_GLOBS = (
     "/usr/lib/*/qt6/plugins/plasma/kcms/systemsettings_qwidgets",
 )
 DESKTOP_DIR = "/usr/share/applications"
+DISPLAY_MANAGER = "/etc/systemd/system/display-manager.service"
 
 
 @dataclass
@@ -228,15 +229,25 @@ def search_fields(data: dict, names_from: dict, lang: str, keyword_keys: tuple[s
     return "\n".join(names), zoeksleutel(" ".join(words).replace(";", " ").replace(",", " "))
 
 
+def for_this_computer(module_id: str, meta: dict, platform: str = "") -> bool:
+    """Does this module do anything here? KDE's own System Settings leaves out the first two kinds as well."""
+    only = meta.get("X-KDE-OnlyShowOnQtPlatforms")
+    if only and platform and platform not in (only if isinstance(only, list) else str(only).split(",")):
+        return False   # for example an X11-only module on Wayland
+    forms = (meta.get("KPlugin") or {}).get("FormFactors")
+    if forms and "desktop" not in forms:
+        return False   # made for phones and tablets (Plasma Mobile's Energy, Wi-Fi, Hotspot)
+    if module_id == "kcm_plasmalogin":   # BugOS starts SDDM; Plasma Login is only its reserve (bugos-inlogscherm)
+        return os.path.basename(os.path.realpath(DISPLAY_MANAGER)) == "plasmalogin.service"
+    return True
+
+
 def module_from_metadata(module_id: str, meta: dict, lang: str, platform: str = "") -> KdeModule | None:
     """A module from the JSON metadata of a KCM plugin (the 'MetaData' object). None when it should not be listed."""
     plugin = meta.get("KPlugin") or {}
     name = _localized(plugin, "Name", lang)
-    if not name:
+    if not name or not for_this_computer(module_id, meta, platform):
         return None
-    only = meta.get("X-KDE-OnlyShowOnQtPlatforms")
-    if only and platform and platform not in (only if isinstance(only, list) else str(only).split(",")):
-        return None   # for example an X11-only module on Wayland: it would not work here
     keywords = " ".join(str(v) for k, v in meta.items() if k.startswith("X-KDE-Keywords"))
     category = str(meta.get("X-KDE-System-Settings-Parent-Category") or "")
     names, search = search_fields(meta, plugin, lang, ("X-KDE-Keywords",), "Description")
@@ -302,19 +313,23 @@ def installed_modules(lang: str, platform: str = "", dirs: list[str] | None = No
     """Every KDE settings module on this computer, sorted by group and then name. Slow-ish (it reads ~70 files):
     call it in the background."""
     found: dict[str, KdeModule] = {}
+    left_out: set[str] = set()   # their .desktop file does not say why: it must not bring them back
     for d in plugin_dirs() if dirs is None else dirs:
         for so in sorted(Path(d).glob("*.so")):
             module_id = so.stem
             if module_id in found:
                 continue
             try:
-                m = module_from_metadata(module_id, metadata(str(so)), lang, platform)
+                meta = metadata(str(so))
+                m = module_from_metadata(module_id, meta, lang, platform)
+                if m is None and not for_this_computer(module_id, meta, platform):
+                    left_out.add(module_id)
             except (OSError, ValueError, TypeError):
                 m = None
             if m is not None:
                 found[module_id] = m
     for f in sorted(Path(desktop_dir or os.environ.get("BUGOS_KCM_DESKTOP_DIR", DESKTOP_DIR)).glob("kcm_*.desktop")):
-        if f.stem not in found:
+        if f.stem not in found and f.stem not in left_out:
             m = module_from_desktop(f.stem, read_desktop_file(f), lang)
             if m is not None:
                 found[f.stem] = m

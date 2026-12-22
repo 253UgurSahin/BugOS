@@ -69,10 +69,25 @@ x11 = dict(meta, **{"X-KDE-OnlyShowOnQtPlatforms": ["xcb"]})
 check(km.module_from_metadata("kcm_fonts", x11, "en", "wayland") is None
       and km.module_from_metadata("kcm_fonts", x11, "en", "xcb") is not None,
       "metadata: an X11-only module is not listed on Wayland")
+# B292: KDE says for which devices a page is made; its own System Settings leaves out what is not for a computer.
+phone = dict(meta, KPlugin=dict(meta["KPlugin"], FormFactors=["handset", "tablet"]))
+both = dict(meta, KPlugin=dict(meta["KPlugin"], FormFactors=["desktop", "tablet"]))
+check(km.module_from_metadata("kcm_mobile_power", phone, "en") is None
+      and km.module_from_metadata("kcm_fonts", both, "en") is not None, "B292 metadata: a page for phones and tablets is not listed")
+units = TMP / "systemd"
+units.mkdir()
+km.DISPLAY_MANAGER = units / "display-manager.service"
+login = {}
+for unit in ("sddm", "plasmalogin"):
+    km.DISPLAY_MANAGER.unlink(missing_ok=True)
+    km.DISPLAY_MANAGER.symlink_to(f"/usr/lib/systemd/system/{unit}.service")
+    login[unit] = km.module_from_metadata("kcm_plasmalogin", {"KPlugin": {"Name": "Login Screen"}}, "en") is not None
+check(login == {"sddm": False, "plasmalogin": True},
+      f"B292 metadata: the page of Plasma Login only when this computer starts Plasma Login ({login})")
 
 plugins = TMP / "plugins"
 plugins.mkdir()
-for name in ("kcm_fonts", "kcm_kscreen", "kcm_broken"):
+for name in ("kcm_fonts", "kcm_kscreen", "kcm_broken", "kcm_mobile_power"):
     (plugins / f"{name}.so").write_bytes(b"\0")
 desktop = TMP / "applications"
 desktop.mkdir()
@@ -81,7 +96,8 @@ desktop.mkdir()
                                            "X-KDE-System-Settings-Parent-Category=networksettings\n"
                                            "[Desktop Action other]\nName=Not this one\n")
 (desktop / "kcm_fonts.desktop").write_text("[Desktop Entry]\nType=Application\nName=Fonts from desktop file\n")
-fake = {"kcm_fonts": meta,
+(desktop / "kcm_mobile_power.desktop").write_text("[Desktop Entry]\nType=Application\nName=Energy\n")   # no FormFactors here
+fake = {"kcm_fonts": meta, "kcm_mobile_power": phone,
         "kcm_kscreen": {"KPlugin": {"Name": "Display Configuration", "Name[nl]": "Beeldscherm"},
                         "X-KDE-System-Settings-Parent-Category": "display"}}
 
