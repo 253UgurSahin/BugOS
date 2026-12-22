@@ -2,6 +2,7 @@
 
 #include "activation.h"
 #include "meldingregels.h"
+#include "notificationsound.h"
 
 #include <QDBusConnection>
 #include <QDBusArgument>
@@ -67,6 +68,7 @@ int plekIn(const QVariantList &lijst, uint id)
 Meldingen::Meldingen(QObject *ouder)
     : QObject(ouder)
     , m_wachter(new QDBusServiceWatcher(this))
+    , m_sound(new NotificationSound(this))
     , m_settings(new QFileSystemWatcher(this))
     , m_doNotDisturbEnd(new QTimer(this))
 {
@@ -106,7 +108,21 @@ bool Meldingen::aanmelden()
     // Captures says when its replay buffer starts: an Inhibit without app id that came just before may be its own.
     bus.connect(QStringLiteral("org.bugos.Captures"), QStringLiteral("/org/bugos/Captures"),
                 QStringLiteral("org.bugos.Captures1"), QStringLiteral("StateChanged"), this, SLOT(capturesVeranderd()));
-    return bus.registerService(QStringLiteral("org.freedesktop.Notifications"));
+    if (!bus.registerService(QStringLiteral("org.freedesktop.Notifications")))
+        return false;
+    // The popups are ours from here on, so the sounds that apps play with them follow.
+    connect(this, &Meldingen::stilVeranderd, this, &Meldingen::soundFollows);
+    connect(this, &Meldingen::fullscreenChanged, this, &Meldingen::soundFollows);
+    connect(m_settings, &QFileSystemWatcher::directoryChanged, this, &Meldingen::soundFollows);
+    connect(m_settings, &QFileSystemWatcher::fileChanged, this, &Meldingen::soundFollows);
+    connect(m_doNotDisturbEnd, &QTimer::timeout, this, &Meldingen::soundFollows);
+    soundFollows();
+    return true;
+}
+
+void Meldingen::soundFollows()
+{
+    m_sound->setQuiet(quiet(KdeBestand::lagen(QStringLiteral("plasmanotifyrc"))));
 }
 
 QStringList Meldingen::GetCapabilities()
@@ -180,6 +196,11 @@ bool Meldingen::nietStoren(const QList<KdeBestand::Inhoud> &lagen) const
     // KConfig zet '2026,11,30,22,0,0' zonder aanhalingstekens; KdeBestand geeft de tekst zoals hij er staat.
     return tijdInToekomst(KdeBestand::waarde(lagen, QStringLiteral("DoNotDisturb"), QStringLiteral("Until")),
                           QDateTime::currentDateTime());
+}
+
+bool Meldingen::quiet(const QList<KdeBestand::Inhoud> &lagen) const
+{
+    return nietStoren(lagen) || !m_tegenhouders.isEmpty() || fullscreenQuiet(lagen);
 }
 
 uint Meldingen::Notify(const QString &app_name, uint replaces_id, const QString &app_icon, const QString &summary,
@@ -284,7 +305,7 @@ uint Meldingen::plaats(const Kaart &k, uint vervang, Bron bron)
     // (game mode's do not disturb included): one rule set, so a call that game mode lets through also shows over a
     // fullscreen game, and an urgent notification always shows.
     const bool volSchermStil = fullscreenQuiet(lagen);
-    const bool stilNu = nietStoren(lagen) || !m_tegenhouders.isEmpty() || volSchermStil;
+    const bool stilNu = quiet(lagen);
     const bool doorgelaten = MeldingRegels::passesDoNotDisturb(k.category, lagen, !m_tegenhouders.isEmpty());
     const bool tonen = !k.geenKaartje && beleid.kaartje
         && (!stilNu || k.dringend || beleid.ookBijNietStoren || doorgelaten);
@@ -477,9 +498,7 @@ void Meldingen::registreerApp(const QString &appId)
     const KdeBestand::App app = KdeBestand::app(appId);
     if (!app.gevonden || app.verborgen)
         return;
-    const QString eigen = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-        + QStringLiteral("/plasmanotifyrc");
-    if (KdeBestand::lees(eigen).contains(QStringLiteral("Applications/") + appId))
+    if (KdeBestand::lees(ownSettings()).contains(QStringLiteral("Applications/") + appId))
         return;   // al bekend (jouw keuze, of Plasma zag hem al)
     // Via kwriteconfig6, met de sloten van KConfig: Instellingen schrijft hetzelfde bestand. appId is gecontroleerd
     // (KdeBestand::geldigeId): geen ']', geen '/', geen '--', dus geen andere groep en geen optie.

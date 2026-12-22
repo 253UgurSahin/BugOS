@@ -57,7 +57,7 @@ Wayland-protocollen praat.
 | Schermmelding bij volume- en helderheidstoetsen (OSD, in plasmashell) | `org.kde.osdService` in `bugos-shell` | 3 |
 | Meldingengeschiedenis (in plasmashell) | Meldingencentrum achter de bel op de taakbalk | 3 |
 | Meldingen van Flatpak-apps (het meldingenportaal 'plasmanotify', in plasmashell) | `org.freedesktop.impl.portal.desktop.plasmanotify` in `bugos-shell`: BugOS-kaartjes | 5 |
-| Meldingen per app uit/aan, 'niet storen' tijdens scherm delen (Inhibit), KDE-dienstnamen | `bugos-shell` leest plasmanotifyrc zoals Plasma; KDE-diensten heten 'Apparaten', 'Internet', ... | 5 |
+| Meldingen per app uit/aan, 'niet storen' tijdens scherm delen (Inhibit), KDE-dienstnamen | `bugos-shell` leest plasmanotifyrc zoals Plasma, and mutes the sounds of notifications while it is quiet (`notificationsound.cpp`); KDE-diensten heten 'Apparaten', 'Internet', ... | 5 |
 | Win+P: schermkeuze van kscreen (`org.kde.kscreen.osdService`) | BugOS-schermkeuze (`SchermKeuze.qml`), toepassen met kscreen-doctor zoals Instellingen > Scherm | 5 |
 | Achtergrond instellen vanuit een app (`setWallpaper` op /PlasmaShell) | `bugos-shell` kopieert de foto en schrijft `~/.config/bugos/achtergrond` | 5 |
 | Laatste stap van het opstartscherm (KSplash 'desktop', van plasmashell) | `bugos-shell` zodra de taakbalk er staat | 5 |

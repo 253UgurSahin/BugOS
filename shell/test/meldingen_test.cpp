@@ -266,6 +266,18 @@ int main(int argc, char *argv[])
     schrijf(T + QStringLiteral("/bin/kwriteconfig6"),
             QStringLiteral("#!/bin/sh\necho \"$*\" >> '%1/kw.log'\n").arg(T).toUtf8());
     QFile::setPermissions(T + QStringLiteral("/bin/kwriteconfig6"), QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+    // WirePlumber's rule for the sounds of notifications, as pw-metadata reads and writes it.
+    qputenv("XDG_STATE_HOME", (T + QStringLiteral("/state")).toUtf8());
+    schrijf(T + QStringLiteral("/bin/pw-metadata"),
+            "#!/bin/sh\necho 'Found \"route-settings\" metadata 41'\n"
+            "if [ -n \"$5\" ]; then echo \"$5\" >'" + T.toUtf8() + "/rule'; echo \"set property: id:0 key:$4 value:$5 type:$6\"\n"
+            "elif [ -s '" + T.toUtf8() + "/rule' ]; then echo \"update: id:0 key:'$4' value:'$(cat '" + T.toUtf8()
+            + "/rule')' type:'Spa:String:JSON'\"; fi\n");
+    QFile::setPermissions(T + QStringLiteral("/bin/pw-metadata"), QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+    const auto sounds = [&](bool muted) {
+        const QString rule = QStringLiteral("{\"mute\":%1}").arg(muted ? QLatin1String("true") : QLatin1String("false"));
+        return wacht([&]() { return log(T + QStringLiteral("/rule")).trimmed() == rule; });
+    };
     schrijf(T + QStringLiteral("/share/applications/org.example.App.desktop"),
             "[Desktop Entry]\nType=Application\nName=Example\nName[nl]=Voorbeeld\nIcon=org.example.App\nExec=x\n");
     schrijf(T + QStringLiteral("/share/applications/org.example.Stil.desktop"),
@@ -629,6 +641,7 @@ int main(int argc, char *argv[])
     meldingen.setFullscreen(true);
     klopt(meldingen.fullscreen() && fullscreenSignals == 1 && meldingen.fullscreenQuiet(),
           "fullscreen: the property changes once; without a choice Quiet during games and movies is on (WhenFullscreen)");
+    klopt(sounds(true), "fullscreen: the sounds of notifications are muted too");
     const uint inGame = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna: gg"), QString(), {});
     const uint urgentInGame = notify(QStringLiteral("App"), QString(), QStringLiteral("Battery low"), QString(),
                                      {{QStringLiteral("urgency"), QVariant::fromValue(uchar(2))}});
@@ -662,12 +675,14 @@ int main(int argc, char *argv[])
               .arg(afterGame.value(QStringLiteral("tekst")).toString()));
     const uint afterGameNote = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Back"), QString(), {});
     klopt(!kaartje(meldingen, afterGameNote).isEmpty(), "fullscreen over: popups show again");
+    klopt(sounds(false), "fullscreen over: the sounds of notifications are back");
     // Quiet during games and movies off (Settings writes WhenFullscreen=false): a fullscreen window changes nothing.
     schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nWhenFullscreen=false\n");
     meldingen.setFullscreen(true);
     const uint movieOff = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Movie night"), QString(), {});
-    klopt(!meldingen.fullscreenQuiet() && !kaartje(meldingen, movieOff).isEmpty(),
-          "fullscreen with Quiet during games and movies off: popups show as usual");
+    even(500);
+    klopt(!meldingen.fullscreenQuiet() && !kaartje(meldingen, movieOff).isEmpty() && sounds(false),
+          "fullscreen with Quiet during games and movies off: popups show as usual, and their sounds play");
     meldingen.setFullscreen(false);
     klopt(kaartje(meldingen, laatsteId(meldingen)).value(QStringLiteral("kop")).toString() != QLatin1String("Meldingen stonden even stil"),
           "fullscreen with the setting off: no 'came in' card afterwards");
@@ -677,6 +692,7 @@ int main(int argc, char *argv[])
     const QDBusMessage koek = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Inhibit"),
                                    {QStringLiteral("org.example.App"), QStringLiteral("Scherm delen"), QVariantMap()});
     const uint koekje = koek.arguments().value(0).toUInt();
+    klopt(sounds(true), "sharing your screen (Inhibit): the sounds of notifications are muted too");
     klopt(koekje > 0 && meldingen.stil() && meldingen.stilDoor() == QLatin1String("Voorbeeld"),
           QStringLiteral("even stil: Inhibit geeft een nummer, en de schil weet op wiens vraag (%1)").arg(meldingen.stilDoor()));
     const uint tijdensStil = notify(QStringLiteral("App"), QString(), QStringLiteral("Tijdens het delen"), QString(), {});
@@ -689,6 +705,7 @@ int main(int argc, char *argv[])
     klopt(meldingen.stil(), "even stil: een ander programma kan de stilte niet opheffen");
     roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("UnInhibit"), {koekje});
     const QVariantMap samenvatting = kaartje(meldingen, laatsteId(meldingen));
+    klopt(sounds(false), "sharing is over (UnInhibit): the sounds are back");
     klopt(!meldingen.stil() && samenvatting.value(QStringLiteral("kop")).toString() == QLatin1String("Meldingen stonden even stil")
               && samenvatting.value(QStringLiteral("tekst")).toString().contains(QLatin1String("1 melding")),
           QStringLiteral("even stil voorbij: één kaartje 'er kwam 1 melding binnen' (%1)")

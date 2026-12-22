@@ -22,6 +22,8 @@
 //    own fullscreen detection), popups wait in the notification center under the same rules as do not disturb: urgent
 //    ones, apps allowed in do not disturb and the allow-list still show. When the window is gone, one card says how
 //    many came in, as after a screen share.
+//  - Whenever it is quiet (do not disturb, Inhibit or a fullscreen window), the sounds that apps play with their
+//    notifications are muted, as Plasma's applet did (NotificationSound).
 //  - Dezelfde kaartjes voor het meldingenportaal van Flatpak-apps (PortaalMeldingen) en voor de schil zelf
 //    (eigenMelding). Hun knoppen gaan niet als D-Bus-sein naar notify-send-apps, maar terug naar wie het kaartje
 //    maakte (het sein andereActie).
@@ -39,6 +41,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+class NotificationSound;
 class QDBusServiceWatcher;
 class QFileSystemWatcher;
 class QTimer;
@@ -162,6 +165,8 @@ private:
     void vervallen(uint id);   // een D-Bus-app hoort meteen dat zijn melding 'vervallen' is (geen kaartje)
     bool nietStoren(const QList<KdeBestand::Inhoud> &lagen) const;
     void readDoNotDisturb();   // the file changed, or the end time came
+    bool quiet(const QList<KdeBestand::Inhoud> &lagen) const;   // popups wait: do not disturb, Inhibit or fullscreen
+    void soundFollows();   // the sounds of notifications are muted while it is quiet
     void bewaarInGeschiedenis(const QVariantMap &kaartje);
     void registreerApp(const QString &appId);
     void stilVoorbij(const QList<uint> &koekjes);
@@ -183,7 +188,8 @@ private:
     int m_gemist = 0;                          // kaartjes die er niet kwamen omdat het even stil was
     bool m_fullscreen = false;                 // a fullscreen window is active (from the QML)
     QDBusServiceWatcher *m_wachter;
-    QFileSystemWatcher *m_settings;            // plasmanotifyrc, for doNotDisturb
+    NotificationSound *m_sound;
+    QFileSystemWatcher *m_settings;            // plasmanotifyrc, for doNotDisturb and the sounds
     QTimer *m_doNotDisturbEnd;
     bool m_doNotDisturb = false;
     QSet<QString> m_bekendeApps;               // al aangemeld bij Instellingen (Seen), deze sessie

@@ -204,6 +204,88 @@ done
 [ "$wrong" -eq 0 ] || { cat "$TMP/icons"; exit 1; }
 echo "OK    B117: a file on the desktop gets its own icon, also with a %, a # or a ? in its name"
 
+# The sounds of notifications (B262). An app plays its sound itself, so while popups are held back the shell has to mute them:
+# WirePlumber's rule for "System Sounds", with pw-metadata, as Plasma's notification applet does. Here a stand-in that keeps
+# one rule and answers as pw-metadata of PipeWire 1.6; with the file "off" there is no WirePlumber yet.
+echo "--- the sounds of notifications while it is quiet"
+S="$TMP/sound"
+mkdir -p "$S/bin" "$S/config" "$S/state" && mkdir -m 700 "$S/run"
+export S
+cat >"$S/bin/pw-metadata" <<'EOF'
+#!/usr/bin/bash
+echo "$*" >>"$S/calls"
+[ ! -e "$S/off" ] || exit 0
+[ "$1 $2 $3 $4" = "-n route-settings 0 restore.stream.Output/Audio.media.role:Notification" ] || exit 1
+echo 'Found "route-settings" metadata 41'
+if [ $# -ge 5 ]; then
+    [ "$6" = Spa:String:JSON ] || exit 1
+    echo "$5" >"$S/rule"
+    echo "set property: id:0 key:$4 value:$5 type:$6"
+elif [ -s "$S/rule" ]; then
+    echo "update: id:0 key:'$4' value:'$(cat "$S/rule")' type:'Spa:String:JSON'"
+fi
+EOF
+chmod +x "$S/bin/pw-metadata"
+printf 'import QtQuick\nWindow {}\n' >"$S/empty.qml"
+cat >"$S/run.sh" <<'EOF'
+set -u
+fouten=0
+klopt() { if eval "$1"; then echo "OK    $2"; else echo "FOUT  $2 (the rule: $(cat "$S/rule"))"; fouten=$((fouten + 1)); fi; }
+shell() { "$BIN" --qml "$S/empty.qml" --stop-na 120000 >/dev/null 2>>"$S/log" & pid=$!; }
+dnd() {   # as KConfig writes it: a new file over the old one
+    case "$1" in on) until=2999,12,31,0,0,0 ;; off) until= ;; *) until="$1" ;; esac
+    printf '[DoNotDisturb]\nUntil=%s\n' "$until" >"$S/config/new" && mv "$S/config/new" "$S/config/plasmanotifyrc"
+}
+rule() { for _ in $(seq 100); do [ "$(cat "$S/rule")" = "$1" ] && return 0; sleep 0.1; done; return 1; }
+asked() { for _ in $(seq 100); do [ -s "$S/calls" ] && return 0; sleep 0.1; done; return 1; }
+MUTED='{"channels":["FL","FR"],"mute":true,"volumes":[0.064,0.064]}'
+SOUND='{"channels":["FL","FR"],"mute":false,"volumes":[0.064,0.064]}'
+
+echo '{ "mute": false, "volumes": [ 0.064000, 0.064000 ], "channels": [ "FL", "FR" ] }' >"$S/rule"
+shell
+dnd on
+klopt 'rule "$MUTED"' "do not disturb on: the sounds of notifications are muted, their volume stays as it was"
+dnd off
+klopt 'rule "$SOUND"' "do not disturb off: the sounds are back"
+dnd "$(date -d '+3 seconds' +%Y,%-m,%-d,%-H,%-M,%-S)"
+klopt 'rule "$MUTED" && rule "$SOUND"' "do not disturb until a time: muted, and back at that time"
+dnd on
+rule "$MUTED"
+kill -9 "$pid"; wait "$pid" 2>/dev/null
+dnd off
+shell
+klopt 'rule "$SOUND"' "the shell crashed while they were muted, and it is not quiet any more: back when it starts again"
+dnd on
+rule "$MUTED"
+kill "$pid"; wait "$pid" 2>/dev/null
+shell
+sleep 2
+klopt 'rule "$MUTED"' "the shell starts again while do not disturb is on: they stay muted"
+dnd off
+klopt 'rule "$SOUND"' "and come back when it goes off"
+echo '{"mute":true}' >"$S/rule"
+: >"$S/calls"
+dnd on
+klopt asked "do not disturb on: the shell looks whether they are muted already"
+sleep 0.5
+dnd off
+sleep 1
+klopt '[ "$(cat "$S/rule")" = "{\"mute\":true}" ]' "muted by yourself, in a mixer: they stay muted"
+echo "$SOUND" >"$S/rule"
+: >"$S/calls"
+touch "$S/off"
+dnd on
+asked
+rm "$S/off"
+klopt 'rule "$MUTED"' "WirePlumber starts later than the shell: muted as soon as it is there"
+kill "$pid"; wait "$pid" 2>/dev/null
+[ "$fouten" -eq 0 ] || head -20 "$S/log"
+echo "$fouten fout(en)."
+[ "$fouten" -eq 0 ]
+EOF
+PATH="$S/bin:$TMP/bin:$PATH" XDG_CONFIG_HOME="$S/config" XDG_STATE_HOME="$S/state" XDG_RUNTIME_DIR="$S/run" \
+    QT_QPA_PLATFORM=offscreen dbus-run-session -- bash "$S/run.sh" || exit 1
+
 # De Windows-toets via kglobalaccel (KWin 6.8): de schil meldt 'plasmashell / activate application launcher' aan met de
 # Meta-toets en Alt+F1, en opent het startmenu als kglobalaccel zegt dat hij is ingedrukt (VM-test 2026-11-27).
 NEP="$(dirname "$BIN")/kglobalaccel-nep"
