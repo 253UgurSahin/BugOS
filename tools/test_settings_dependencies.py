@@ -136,6 +136,15 @@ def gpu_clock(on: bool) -> str:
     return "graphics-card"
 
 
+def gpu_advanced_off(on: bool) -> str:
+    """A clock offset was kept, and Advanced tuning is off since the last restart."""
+    bi._VB["gpu_tuned"] = {"0000:03:00.0": {"power_cap": 280, "clock_offset": -100}} if on else {}
+    bi._VB["gpu_overdrive"] = not on
+    page("graphics-card").ververs()
+    settle()
+    return "graphics-card"
+
+
 def night_light(on: bool) -> str:
     set_game_mode(on)
     set_switch(page("scherm").nacht, True)
@@ -424,6 +433,7 @@ SCENARIOS = {
     "notifications-calls-game-mode": calls_game_mode,
     "gpu-fan-curve-zero-rpm": gpu_curve,
     "gpu-clock-power-limit": gpu_clock,
+    "gpu-tuning-advanced": gpu_advanced_off,
     "display-night-light-game-mode": night_light,
     "notifications-dnd-game-mode": dnd,
     "notifications-fullscreen-dnd": dnd_fullscreen,

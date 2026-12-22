@@ -290,7 +290,9 @@ class GraphicsCardPage(Blad):
         self.card: gpu.Card | None = None
         self.state: dict = {"cards": {}}
         self.overdrive: dict = {"on": False, "asked": None}   # the kernel's switch; what it becomes after a restart
-        self.saved: dict = {}
+        self.without_tuning = False     # started with bugos.gpu=default
+        self.saved: dict = {}           # the kept values that the card has now ...
+        self.unused: list[str] = []     # ... and the names of those that it does not have
         self.proc: QProcess | None = None
         self.keep_dialog: KeepDialog | None = None
         self.notice = False
@@ -337,6 +339,9 @@ class GraphicsCardPage(Blad):
         g.lay.setContentsMargins(4, 4, 4, 4)
         self.lay.addWidget(g)
         self.tuning_card = g
+        self.unused_line = label("", "klein")   # the kept tuning is not in use, or only a part of it
+        self.unused_line.setContentsMargins(14, 10, 12, 6)   # as the lines of bugos_settings_dependencies
+        g.voeg(self.unused_line)
         # Shown as a percentage of the card's default power, like the power target in other GPU tools; the watts
         # (what the driver takes) go in the row's description.
         self.power = ValueSlider("W", fmt=self.power_percent)
@@ -405,8 +410,9 @@ class GraphicsCardPage(Blad):
         self.lay.addWidget(self.buttons)
 
         # Settings that affect each other (bugos_settings_dependencies): Zero RPM over the curve, the power limit over
-        # a raised clock.
+        # a raised clock, Advanced tuning that is off over what was kept for it.
         self.deps = deps.Notes(self)
+        self.deps.attach("gpu-tuning-advanced", layout=g.lay, index=0)
         self.deps.attach("gpu-fan-curve-zero-rpm", self.fan_row)
         self.deps.attach("gpu-clock-power-limit", self.clock_row)
 
@@ -414,8 +420,9 @@ class GraphicsCardPage(Blad):
         self.live.setInterval(2000)
         self.live.timeout.connect(self.show_fan_now)
         # What this card has is known after ververs(); until then no sliders that go away again (B135).
-        for w in (self.upscaling_title, self.upscaling_card, self.curve_box, self.clock_row, self.voltage_row,
-                  self.mclk_row, self.lock_row, self.unlock_row, self.tuning_title, self.tuning_card, self.buttons):
+        for w in (self.upscaling_title, self.upscaling_card, self.unused_line, self.curve_box, self.clock_row,
+                  self.voltage_row, self.mclk_row, self.lock_row, self.unlock_row, self.tuning_title, self.tuning_card,
+                  self.buttons):
             w.hide()
 
     # ------------------------------------------------------------------------------------------- loading ---
@@ -433,9 +440,9 @@ class GraphicsCardPage(Blad):
             on, asked = bool(bi._VB.get("gpu_overdrive", False)), bi._VB.get("gpu_overdrive_requested")
             state = {"cards": dict(bi._VB.get("gpu_tuned", {})), "overdrive_requested": asked}
             overdrive = {"on": on, "asked": None if asked == on else asked}
-            notice = bool(bi._VB.get("gpu_reset_notice", False))
+            notice, without_tuning = bool(bi._VB.get("gpu_reset_notice", False)), False
         else:
-            state, notice = gpu.read_state(), gpu.reset_notice()
+            state, notice, without_tuning = gpu.read_state(), gpu.reset_notice(), gpu.started_without_tuning()
             overdrive = {"on": gpu.overdrive_on(), "asked": gpu.overdrive_asked(state)}
         found = gpu.cards(wake=True)
         probing = []
@@ -451,7 +458,8 @@ class GraphicsCardPage(Blad):
                     pass
         if probing:
             found = gpu.cards(wake=True)
-        return {"cards": found, "state": state, "overdrive": overdrive, "notice": notice, "offers": up.offers(),
+        return {"cards": found, "state": state, "overdrive": overdrive, "notice": notice,
+                "without_tuning": without_tuning, "offers": up.offers(),
                 "upscaling": {k: up.status(k) for k in up.KINDS}, "probed": probing}
 
     def show_cards(self, data) -> None:
@@ -463,6 +471,7 @@ class GraphicsCardPage(Blad):
         known = {(c.slot, c.pci_id()): c for c in self.cards if not c.asleep}
         self.cards = [known.get((c.slot, c.pci_id()), c) if c.asleep else c for c in data["cards"]]
         self.state, self.overdrive = data["state"], data["overdrive"]
+        self.without_tuning = bool(data.get("without_tuning"))
         slot = self.card.slot if self.card and any(c.slot == self.card.slot for c in self.cards) \
             else gpu.default_slot(self.cards)
         self.build_chooser(slot)
@@ -506,8 +515,14 @@ class GraphicsCardPage(Blad):
             if card.memory:
                 detail.append(f"{round(card.memory / 1024 ** 3)} GB")
             self.card_row.zet_uitleg(" · ".join(detail))
-        self.saved = dict(self.state["cards"].get(slot, {})) if card else {}
         supported = bool(card and card.supported)
+        kept = gpu.kept(self.state, card) if supported else {}
+        self.saved = gpu.in_use(card, kept, self.without_tuning) if supported else {}
+        unused = sorted(kept.keys() - self.saved.keys())
+        if unused and unused != self.unused:
+            gpu.log(f"{slot}: kept, but the card does not have it: {', '.join(unused)}"
+                    + (f" (started with {gpu.ESCAPE_KARG})" if self.without_tuning else ""), warning=True)
+        self.unused = unused
         offered = supported and (card.tunable or bool(self.advanced_tuning()))
         self.tuning_title.setVisible(offered)
         self.tuning_card.setVisible(offered)
@@ -516,17 +531,18 @@ class GraphicsCardPage(Blad):
             if card is not None:
                 log_hidden(f"Graphics card > Performance tuning ({card.slot})", "the card reports nothing to tune"
                            if supported else f"driver {card.driver or 'none'} has no tuning interface")
-            for row in (self.power_row, self.fan_row, self.curve_box, self.zero_rpm_row, self.advanced_row,
-                        self.clock_row, self.voltage_row, self.mclk_row, self.unlock_row, self.lock_row):
+            for row in (self.unused_line, self.power_row, self.fan_row, self.curve_box, self.zero_rpm_row,
+                        self.advanced_row, self.clock_row, self.voltage_row, self.mclk_row, self.unlock_row,
+                        self.lock_row):
                 row.hide()
             self.live.stop()
             return
-        saved = self.saved
+        saved = self.saved      # everything else shows what the card has (Nvidia's driver does not say: its default)
         # Power limit
         self.power_row.setVisible(card.power is not None)
         if card.power:
             self.power.set_range(card.power.minimum, card.power.maximum)
-            self.power.zet(saved.get("power_cap") or card.power.default)
+            self.power.zet(saved.get("power_cap") or (card.power.default if card.is_nvidia else card.power.current))
             self.show_power_watts()
         # Fan
         self.fan_row.setVisible(bool(card.fan))
@@ -541,21 +557,20 @@ class GraphicsCardPage(Blad):
         self.zero_rpm_row.setVisible(card.zero_rpm is not None)
         self.zero_rpm.zet_stil(bool(saved.get("zero_rpm", card.zero_rpm)))
         # Advanced: clocks and voltage with overdrive, else the unlock row. Nvidia: the two clock offsets, no unlock.
-        limits = gpu.ranges(card)
+        limits, od = gpu.ranges(card), card.od or gpu.OdTable()
         self.clock.set_step(5)
         self.mclk.set_step(10 if card.is_nvidia else 1)
         if "clock_offset" in limits:
             self.clock_row.titel.setText(t("Kloksnelheid-offset GPU", "GPU clock offset"))
             self.clock.set_range(*limits["clock_offset"])
-            self.clock.zet(saved.get("clock_offset") or 0)
+            self.clock.zet(saved.get("clock_offset") or od.sclk_offset or 0)
         elif "max_core_clock" in limits:
             self.clock_row.titel.setText(t("Max. kloksnelheid GPU", "Max GPU clock"))
             self.clock.set_range(*limits["max_core_clock"])
-            self.clock.zet(saved.get("max_core_clock") or (card.od.sclk[1] if card.od and card.od.sclk else
-                                                           limits["max_core_clock"][1]))
+            self.clock.zet(saved.get("max_core_clock") or (od.sclk[1] if od.sclk else limits["max_core_clock"][1]))
         if "voltage_offset" in limits:
             self.voltage.set_range(*limits["voltage_offset"])
-            self.voltage.zet(saved.get("voltage_offset") or 0)
+            self.voltage.zet(saved.get("voltage_offset") or od.voltage_offset or 0)
         if "mem_clock_offset" in limits:
             self.mclk_row.titel.setText(t("Geheugenklok-offset", "Memory clock offset"))
             self.mclk.set_range(*limits["mem_clock_offset"])
@@ -563,13 +578,35 @@ class GraphicsCardPage(Blad):
         if "max_memory_clock" in limits:
             self.mclk_row.titel.setText(t("Max. geheugenklok", "Max memory clock"))
             self.mclk.set_range(*limits["max_memory_clock"])
-            self.mclk.zet(saved.get("max_memory_clock") or (card.od.mclk[1] if card.od and card.od.mclk else
-                                                            limits["max_memory_clock"][1]))
+            self.mclk.zet(saved.get("max_memory_clock") or (od.mclk[1] if od.mclk else limits["max_memory_clock"][1]))
         self.limits = limits
         self.show_advanced()
         self.set_fan_mode(self.fan_mode_value(), edit=False)
         self.shown = self.control_values()
+        self.show_unused()
         self.edited()
+
+    def tuning_unused(self) -> str:
+        """How much of the kept tuning the card does not have now: 'all', 'part' or ''."""
+        return ("part" if self.saved else "all") if self.unused else ""
+
+    def advanced_off(self) -> bool:
+        """Is that because Advanced tuning is off (again)? Then some of it has no control here."""
+        return bool(self.card and self.card.needs_overdrive and not self.without_tuning
+                    and any(k not in self.shown for k in self.unused))
+
+    def show_unused(self) -> None:
+        """One line when the card does not have the tuning that was kept. bugos_settings_dependencies says it when Advanced
+        tuning is off."""
+        if self.without_tuning:
+            text = t("Je afstelling is niet in gebruik: gestart met {karg}.",
+                     "Your tuning is not in use: started with {karg}.").format(karg=gpu.ESCAPE_KARG)
+        elif self.tuning_unused() == "all":
+            text = t("Je afstelling is niet in gebruik.", "Your tuning is not in use.")
+        else:
+            text = t("Een deel van je afstelling is niet in gebruik.", "Part of your tuning is not in use.")
+        self.unused_line.setText(text)
+        self.unused_line.setVisible(bool(self.unused) and not self.advanced_off())
 
     def fan_mode_value(self) -> str:
         chosen = [k for k, b in self.fan_mode.knoppen.items() if b.isChecked()]
@@ -698,9 +735,8 @@ class GraphicsCardPage(Blad):
         return {k: v for k, v in self.control_values().items() if v != self.shown.get(k)}
 
     def current_values(self) -> dict:
-        """What Apply sends: the values that were kept, with only what was changed here on top. A control that nobody
-        touched adds nothing, whatever it shows. The driver's own value is left out. A kept value that the card does not
-        have (any more) is dropped, but not because the card sleeps."""
+        """What Apply sends: the kept values that the card has, with only what was changed here on top. A control that
+        nobody touched adds nothing, whatever it shows. The driver's own value is left out."""
         values = {k: v for k, v in self.saved.items() if k in self.shown or self.card.asleep}
         for key, value in self.changed().items():
             own = self.card.power.default if key == "power_cap" else 0 if key.endswith("_offset") else None
@@ -720,7 +756,8 @@ class GraphicsCardPage(Blad):
     def edited(self) -> None:
         busy = self.proc is not None
         self.apply_button.setEnabled(not busy and bool(self.changed()))
-        self.reset_button.setEnabled(not busy and (bool(self.saved) or self.notice))   # Reset also clears the notice
+        # Reset also clears the notice, and kept values that are not in use.
+        self.reset_button.setEnabled(not busy and bool(self.saved or self.unused or self.notice))
         self.deps.update(**self.dependency_facts())
 
     def dependency_facts(self) -> dict:
@@ -728,7 +765,7 @@ class GraphicsCardPage(Blad):
         card = self.card
         if card is None or not card.supported:
             return {"fan_custom": False, "zero_rpm": False, "zero_rpm_stop": None, "clock_raised": False,
-                    "power_below_default": False, "power_percent": None}
+                    "power_below_default": False, "power_percent": None, "tuning_unused": "", "advanced_off": False}
         limits = getattr(self, "limits", {})
         clock = self.clock.value()
         if "clock_offset" in limits:
@@ -744,7 +781,8 @@ class GraphicsCardPage(Blad):
                 "zero_rpm_stop": card.zero_rpm_stop,
                 "clock_raised": raised,
                 "power_below_default": bool(card.power) and power < card.power.default,
-                "power_percent": self.power_percent(power) if card.power else None}
+                "power_percent": self.power_percent(power) if card.power else None,
+                "tuning_unused": self.tuning_unused(), "advanced_off": self.advanced_off()}
 
     # --------------------------------------------------------------------------------------------- apply ---
 

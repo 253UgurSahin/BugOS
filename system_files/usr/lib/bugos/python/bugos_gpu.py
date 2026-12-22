@@ -38,8 +38,9 @@ password for the active session) reads the limits once per driver version and ke
 state.json. On a computer with such an Nvidia card (BugOS for Nvidia, a hybrid laptop) only the Nvidia card is tuned.
 Intel and nouveau: not offered ("Tuning isn't available for this graphics card.").
 
-Test hooks: BUGOS_SYS (a fake /sys), BUGOS_DEV (a fake /dev), BUGOS_GPU_STATE (instead of /var/lib/bugos/gpu),
-BUGOS_LACT_SOCKET, BUGOS_LACT_CONFIG, BUGOS_GPU_LOG (also write journal lines to this file).
+Test hooks: BUGOS_SYS (a fake /sys), BUGOS_DEV (a fake /dev), BUGOS_CMDLINE (instead of /proc/cmdline),
+BUGOS_GPU_STATE (instead of /var/lib/bugos/gpu), BUGOS_LACT_SOCKET, BUGOS_LACT_CONFIG, BUGOS_GPU_LOG (also write journal
+lines to this file).
 """
 
 from __future__ import annotations
@@ -61,6 +62,7 @@ import bugos_drivers as _drivers  # noqa: E402
 import bugos_upscaling as _upscaling  # noqa: E402
 
 HELPER = "/usr/libexec/bugos-gpu-root"
+ESCAPE_KARG = "bugos.gpu=default"      # a start without tuning: lactd does not run (lactd.service.d/bugos.conf)
 OVERDRIVE_BIT = 0x4000                 # PP_OVERDRIVE_MASK in amdgpu.ppfeaturemask
 TAINT_CPU_OUT_OF_SPEC = 1 << 2         # 'S': what amdgpu sets when overdrive is on
 CONFIRM_SECONDS = 15                   # the "Keep these settings?" dialog
@@ -93,6 +95,17 @@ def _sys() -> Path:
 
 def state_dir() -> Path:
     return Path(os.environ.get("BUGOS_GPU_STATE", "/var/lib/bugos/gpu"))
+
+
+def cmdline() -> str:
+    try:
+        return Path(os.environ.get("BUGOS_CMDLINE", "/proc/cmdline")).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def started_without_tuning() -> bool:
+    return ESCAPE_KARG in cmdline().split()
 
 
 def lact_socket() -> str:
@@ -300,6 +313,7 @@ class Card:
     power: PowerRange | None = None
     fan: str = ""                         # 'pmfw' (firmware curve, RDNA 3+), 'pwm' (software curve) or ''
     fan_curve: FanCurveInfo | None = None
+    fan_manual: bool = False              # 'pwm': the driver leaves the fans to a program (LACT's software curve)
     zero_rpm: bool | None = None
     zero_rpm_stop: int | None = None      # °C below which zero RPM keeps the fans stopped (None: not reported)
     od: OdTable | None = None
@@ -307,6 +321,7 @@ class Card:
     beside_nvidia: bool = False           # an AMD card next to an Nvidia card on the nvidia driver: not tuned
     integrated: bool = False              # AMD graphics inside the processor: a clock table without overdrive
     asleep: bool = False                  # the driver did not let its values be read: not known, not "cannot do it"
+    subsystem: str = ""                   # the maker's own version of the card: 1da2:e490
 
     @property
     def full_name(self) -> str:
@@ -347,6 +362,11 @@ class Card:
     def pci_id(self) -> str:
         return f"{self.vendor_id.removeprefix('0x')}:{self.device_id.removeprefix('0x')}"
 
+    def ident(self) -> str:
+        """Which card this is ('1002:7550 1da2:e490'): another one can come in the same slot. LACT tells them apart by
+        the same numbers."""
+        return f"{self.pci_id()} {self.subsystem}".strip()
+
 
 def _hwmon(device: Path) -> Path | None:
     try:
@@ -384,6 +404,8 @@ def read_card(gc: _drivers.GraphicsCard, device: Path | None) -> Card:
     card = Card(gc.slot, gc.name, gc.vendor, gc.driver, gc.vendor_id, gc.device_id, gc.memory)
     if device is None:
         return card
+    card.subsystem = ":".join(_read(device / n).lower().removeprefix("0x")
+                              for n in ("subsystem_vendor", "subsystem_device")).strip(":")
     card.path = device
     card.drm = device.parent.name
     if card.is_nvidia:
@@ -402,6 +424,7 @@ def read_card(gc: _drivers.GraphicsCard, device: Path | None) -> Card:
     elif (card.generation is None or card.generation < 11) and card.hwmon is not None \
             and (card.hwmon / "pwm1_enable").exists() and (card.hwmon / "pwm1").exists():
         card.fan = "pwm"
+        card.fan_manual = _read(card.hwmon / "pwm1_enable", refused) == "1"
     card.zero_rpm = parse_zero_rpm(_read(fan_ctrl / "fan_zero_rpm_enable", refused))
     card.zero_rpm_stop = parse_zero_rpm_stop(_read(fan_ctrl / "fan_zero_rpm_stop_temperature", refused))
     od_text = _read(device / "pp_od_clk_voltage", refused)
@@ -659,6 +682,28 @@ def to_lact(card: Card, tuning: dict, current: dict | None = None) -> dict:
 def clean(tuning: dict) -> dict:
     """Only the values that differ from the driver default (None and empty left out)."""
     return {k: v for k, v in tuning.items() if k in FIELDS and v is not None and v != []}
+
+
+def kept(state: dict, card: Card) -> dict:
+    """The values that were kept for this card. Another card in the same slot starts without them."""
+    ident = state.get("ids", {}).get(card.slot)      # none: an earlier version of BugOS kept them
+    return dict(state["cards"].get(card.slot, {})) if ident in (None, card.ident()) else {}
+
+
+def in_use(card: Card, values: dict, without_tuning: bool = False) -> dict:
+    """The kept values that the card has now, going by what its driver reports. Nvidia's reports nothing here, and a
+    card that sleeps neither: then all of them, except in a start without tuning."""
+    if card.is_nvidia or card.asleep:
+        return {} if without_tuning else dict(values)
+    od = card.od or OdTable()
+    now = {"power_cap": card.power.current if card.power else None, "zero_rpm": card.zero_rpm,
+           "clock_offset": od.sclk_offset, "voltage_offset": od.voltage_offset,
+           "max_core_clock": od.sclk[1] if od.sclk else None, "max_memory_clock": od.mclk[1] if od.mclk else None}
+    if card.fan == "pmfw":
+        now["fan_curve"] = [list(p) for p in card.fan_curve.points]
+    elif card.fan_manual:      # LACT steers the fans; the driver does not know with which curve
+        now["fan_curve"] = values.get("fan_curve")
+    return {k: v for k, v in values.items() if now.get(k) == v}
 
 
 def describe(card: Card, tuning: dict) -> str:
@@ -923,8 +968,9 @@ def notice_file() -> Path:
 
 
 def read_state() -> dict:
-    """{'cards': {slot: values}, 'overdrive_requested': bool, 'overdrive_boot': the start (boot_id) that was asked in}:
-    written by bugos-gpu-root (0644), read by Settings and Help without a password."""
+    """{'cards': {slot: values}, 'ids': {slot: which card they are for (Card.ident)}, 'overdrive_requested': bool,
+    'overdrive_boot': the start (boot_id) that was asked in}: written by bugos-gpu-root (0644), read by Settings and Help
+    without a password."""
     try:
         data = json.loads(state_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -933,10 +979,12 @@ def read_state() -> dict:
         data = {}
     cards_ = data.get("cards")
     data["cards"] = {k: v for k, v in cards_.items() if isinstance(v, dict) and v} if isinstance(cards_, dict) else {}
+    data["ids"] = data["ids"] if isinstance(data.get("ids"), dict) else {}
     return data
 
 
 def write_state(data: dict) -> None:
+    data["ids"] = {slot: ident for slot, ident in data.get("ids", {}).items() if slot in data["cards"]}
     path = state_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".new")
@@ -1007,10 +1055,9 @@ def _c_voorbeeld() -> bool:
 def sample_cards(overdrive: bool | None = None, vendor: str | None = None) -> list[Card]:
     """The owner's PC (Radeon RX 9070 XT, RDNA 4) for Settings' preview mode and screenshots; with vendor 'nvidia' a
     GeForce RTX 4070 (driver 580), with 'hybrid' a laptop with Intel graphics and a GeForce RTX 4070 Laptop GPU."""
-    if overdrive is None or vendor is None:
-        import bugos_config as _c
-        overdrive = bool(_c._VB.get("gpu_overdrive", False)) if overdrive is None else overdrive
-        vendor = str(_c._VB.get("gpu_vendor", "amd")) if vendor is None else vendor
+    import bugos_config as _c
+    overdrive = bool(_c._VB.get("gpu_overdrive", False)) if overdrive is None else overdrive
+    vendor = str(_c._VB.get("gpu_vendor", "amd")) if vendor is None else vendor
     if vendor == "nvidia":
         card = Card("0000:01:00.0", "GeForce RTX 4070", "nvidia", "nvidia", "0x10de", "0x2786", 0, "card1")
         attach_nvml(card, NvmlInfo(True, "580.95.05", power=PowerRange(100, 220, 200, 200), fan_speed=(31, 100),
@@ -1023,14 +1070,17 @@ def sample_cards(overdrive: bool | None = None, vendor: str | None = None) -> li
         attach_nvml(card, NvmlInfo(True, "580.95.05", gpu_offset=(-1000, 1000), mem_offset=(-2000, 6000),
                                    memory=8 * 1024 ** 3))
         return [igpu, card]
+    has = dict(_c._VB.get("gpu_tuned", {}).get("0000:03:00.0", {}))   # what was applied in the preview
     card = Card("0000:03:00.0", "Radeon RX 9070 XT", "amd", "amdgpu", "0x1002", "0x7550", 16 * 1024 ** 3, "card1",
-                generation=12, power=PowerRange(213, 334, 304, 304))
+                generation=12, power=PowerRange(213, 334, 304, has.get("power_cap", 304)))
     if overdrive:
         card.fan = "pmfw"
-        card.fan_curve = FanCurveInfo([(0, 0)] * 5, (25, 100), (15, 100), "junction")
-        card.zero_rpm = True
+        card.fan_curve = FanCurveInfo([tuple(p) for p in has.get("fan_curve", [(0, 0)] * 5)], (25, 100), (15, 100),
+                                      "junction")
+        card.zero_rpm = has.get("zero_rpm", True)
         card.zero_rpm_stop = 50
-        card.od = OdTable(sclk_offset=0, mclk=(97, 2518), voltage_offset=0,
+        card.od = OdTable(sclk_offset=has.get("clock_offset", 0), mclk=(97, has.get("max_memory_clock", 2518)),
+                          voltage_offset=has.get("voltage_offset", 0),
                           ranges={"SCLK_OFFSET": (-500, 1000), "MCLK": (97, 2800), "VDDGFX_OFFSET": (-200, 0)})
     return [card]
 

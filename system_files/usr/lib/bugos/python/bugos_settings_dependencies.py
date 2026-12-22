@@ -25,6 +25,8 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
     (gpu_od/fan_ctrl/fan_curve): below fan_zero_rpm_stop_temperature the fans stand still whatever the curve says.
   * Power limit and the clock: the card boosts only as far as its power limit (power1_cap) lets it; a raised clock
     offset or max clock under a lowered power limit is often not reached.
+  * Advanced tuning (amdgpu's overdrive bit): without it the driver has no files for the firmware's fan curve, Zero RPM,
+    the clocks and the voltage, so values that were kept for those are not set; LACT stops at the first one.
   * Game mode (bugos-game-mode, docs/GAME_MODE.md): sets the power profile to performance, turns Do not disturb on,
     holds a KWin Night Light inhibit, an org.freedesktop.ScreenSaver and PowerManagement inhibit and a logind idle
     block (so no screen off, no sleep and no lock by itself), and makes the system updates wait. Closing the laptop and the
@@ -132,6 +134,16 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: t("{link} staat op {power_percent}: de kaart haalt deze klok misschien niet.",
                     "{link} is at {power_percent}: the card may not reach this clock."),
         ("clock_raised", "power_below_default", "power_percent")),
+    Dependency(
+        "gpu-tuning-advanced", "graphics-card", "section-performance-tuning", "graphics-card", "advanced-tuning",
+        ("Geavanceerd afstellen", "Advanced tuning"),
+        "a fan curve, clock or voltage was kept, and Advanced tuning is off again",
+        lambda f: bool(f["tuning_unused"]) and f["advanced_off"],
+        lambda f: t("Je afstelling is niet in gebruik: {link} staat uit.", "Your tuning is not in use: {link} is off.")
+        if f["tuning_unused"] == "all" else
+        t("Een deel van je afstelling is niet in gebruik: {link} staat uit.",
+          "Part of your tuning is not in use: {link} is off."),
+        ("tuning_unused", "advanced_off")),
     # -------------------------------------------------------------------------------------- notifications ---
     Dependency(
         "notifications-fullscreen-dnd", "meldingen", "quiet-during-games-and-movies", "meldingen", "do-not-disturb",

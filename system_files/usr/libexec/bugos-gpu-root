@@ -46,7 +46,6 @@ import bugos_gpu as gpu  # noqa: E402
 
 SLOT = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]")
 KARG = "amdgpu.ppfeaturemask"
-ESCAPE_KARG = "bugos.gpu=default"
 
 
 def confirm_seconds() -> float:
@@ -70,13 +69,6 @@ def say(word: str) -> None:
     print(word, flush=True)
 
 
-def cmdline() -> str:
-    try:
-        return Path(os.environ.get("BUGOS_CMDLINE", "/proc/cmdline")).read_text(encoding="utf-8")
-    except OSError:
-        return ""
-
-
 def find_card(slot: str) -> gpu.Card | None:
     if not SLOT.fullmatch(slot):
         return None
@@ -96,8 +88,8 @@ def ensure_lactd() -> bool:
     """lactd runs only once something is tuned: start (and enable) it the first time."""
     if gpu.lact_alive():
         return True
-    if ESCAPE_KARG in cmdline().split():
-        gpu.log(f"lactd not started: kernel argument {ESCAPE_KARG}")
+    if gpu.started_without_tuning():
+        gpu.log(f"lactd not started: kernel argument {gpu.ESCAPE_KARG}")
         return False
     code, out = run("systemctl", "enable", "--now", "lactd.service")
     if code != 0:
@@ -150,12 +142,12 @@ def read_first_line() -> str:
             return ""
 
 
-def set_card_state(slot: str, values: dict | None) -> None:
+def set_card_state(card: gpu.Card, values: dict) -> None:
     state = gpu.read_state()
     if values:
-        state["cards"][slot] = values
+        state["cards"][card.slot], state["ids"][card.slot] = values, card.ident()
     else:
-        state["cards"].pop(slot, None)
+        state["cards"].pop(card.slot, None)
     gpu.write_state(state)
 
 
@@ -226,7 +218,7 @@ def apply(slot: str) -> int:
             say("REVERTED")
             disable_lactd_if_idle()
             return 0
-        set_card_state(slot, values)
+        set_card_state(card, values)
         gpu.notice_file().unlink(missing_ok=True)
         gpu.log(f"apply {slot}: confirmed")
         if values:
@@ -238,6 +230,8 @@ def apply(slot: str) -> int:
     try:
         with gpu.awake(card):   # it may have fallen asleep during the question
             gpu.lact_request("confirm_pending_config", {"command": "revert"})
+            # LACT puts the old values back after its answer. Its next one waits for that, so Settings reads those.
+            gpu.lact_request("get_gpu_config", {"id": ident})
     except gpu.LactError:
         pass   # LACT reverts on its own timer as well
     why = "revert chosen" if answer == "revert" else f"no confirmation in {seconds:g} s"
@@ -271,7 +265,7 @@ def probe(slot: str) -> int:
         say("DONE" if info.available else "UNAVAILABLE")
         return 0
 
-    if ESCAPE_KARG in cmdline().split():
+    if gpu.started_without_tuning():
         return keep(gpu.NvmlInfo(False, reason="escape"))
     started = not gpu.lact_alive()
     if started:   # only for the moment: lactd stays disabled until something is tuned
@@ -358,7 +352,7 @@ def reset(target: str) -> int:
                 gpu.log(f"reset {slot}: {e}", warning=True)
     # Nvidia has no driver files for sysfs_defaults(), and a card that does not wake up has none now: without LACT the
     # card keeps its values until the next start (with the kernel argument it did not get them in this one).
-    waiting = [] if ESCAPE_KARG in cmdline().split() else \
+    waiting = [] if gpu.started_without_tuning() else \
         [c.slot for c in cards if (c.is_nvidia or c.asleep) and c.slot in slots and c.slot in tuned
          and c.slot not in put_back]
     state = gpu.read_state()
@@ -387,7 +381,7 @@ def reset(target: str) -> int:
 def pending_mask_karg() -> str | None:
     """The amdgpu.ppfeaturemask=... kernel argument of the next start (rpm-ostree kargs), if there is one."""
     code, out = run("rpm-ostree", "kargs")
-    source = out if code == 0 else cmdline()
+    source = out if code == 0 else gpu.cmdline()
     for word in source.split():
         if word.startswith(KARG + "="):
             return word

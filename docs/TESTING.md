@@ -401,7 +401,12 @@ Write down what you see; a photo of the screen helps when something is wrong.
       reset** with **Settings**, the page shows the same line, Help lists "Settings were reset after a crash", and
       `/var/lib/bugos/gpu/config-<date>.yaml.failed` holds the old LACT config
 - [ ] Escape hatch: add `bugos.gpu=default` to the kernel command line in the start-up menu (press `e`): lactd does not
-      start (`systemctl status lactd` says the condition failed) and the card runs at driver defaults
+      start (`systemctl status lactd` says the condition failed) and the card runs at driver defaults. The page shows
+      those, with "Your tuning is not in use: started with bugos.gpu=default." above them. After a normal restart your
+      values are back, without that line (a line without a reason then means that the driver reports a value in another
+      way than it was set: `journalctl -t bugos-gpu` names it)
+- [ ] With a fan curve kept, **Advanced tuning > Turn off…** and restart: "Your tuning is not in use: Advanced tuning is
+      off." (or "Part of your tuning…" when the power limit is still set)
 - [ ] **Reset** asks first and puts everything back; `systemctl is-enabled lactd` says disabled again, and
       `cat /sys/class/drm/card*/device/gpu_od/fan_ctrl/fan_zero_rpm_enable` shows the card's default again.
       `journalctl -t bugos-gpu` has one line per apply, confirm, revert and reset

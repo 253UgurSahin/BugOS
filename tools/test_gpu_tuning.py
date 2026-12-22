@@ -25,6 +25,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import stat
@@ -208,12 +209,14 @@ check(wrong == [] and lact_percent(round(53 / 100, 2)) == 52,
 
 def fake_card(root: Path, i: int, vendor: str, device: str, driver: str, *, gc=None, od: str = "",
               fan_curve: str = "", zero_rpm: str = "", zero_rpm_stop: str = "", power=(213, 334, 304, 304), pwm: bool = False,
-              vram_gb: int = 16, metrics: int = 0) -> str:
-    """metrics: the format of gpu_metrics (1: a graphics card, 2 and 3: graphics inside a processor), 0: no such file."""
+              vram_gb: int = 16, metrics: int = 0, subsystem: tuple = ("0x1da2", "0xe490")) -> str:
+    """metrics: the format of gpu_metrics (1: a graphics card, 2 and 3: graphics inside a processor), 0: no such file.
+    subsystem: who made this version of the card, and which one it is."""
     slot = f"0000:0{i + 3}:00.0"
     dev = root / "devices" / "pci0000:00" / slot
     dev.mkdir(parents=True)
     for name, value in (("class", "0x030000"), ("vendor", vendor), ("device", device),
+                        ("subsystem_vendor", subsystem[0]), ("subsystem_device", subsystem[1]),
                         ("mem_info_vram_total", str(vram_gb * 1024 ** 3))):
         (dev / name).write_text(value + "\n")
     if driver:
@@ -253,6 +256,31 @@ def fake_card(root: Path, i: int, vendor: str, device: str, driver: str, *, gc=N
     (root / "class" / "drm" / f"card{i}").mkdir()
     (root / "class" / "drm" / f"card{i}" / "device").symlink_to(dev)
     return slot
+
+
+def card_reports(root: Path, values: dict, slot: str = "0000:03:00.0") -> None:
+    """The driver of this fake card reports these values from now on, as it does after LACT set them."""
+    dev = root / "devices" / "pci0000:00" / slot
+    fan_ctrl, od_file = dev / "gpu_od" / "fan_ctrl", dev / "pp_od_clk_voltage"
+    sections = {"clock_offset": "OD_SCLK_OFFSET:", "max_core_clock": "OD_SCLK:", "voltage_offset": "OD_VDDGFX_OFFSET:",
+                "max_memory_clock": "OD_MCLK:"}
+    for key, value in values.items():
+        if key == "power_cap":
+            (dev / "hwmon" / "hwmon3" / "power1_cap").write_text(f"{value * 1_000_000}\n")
+        elif key == "zero_rpm":
+            (fan_ctrl / "fan_zero_rpm_enable").write_text(ZERO_RPM.replace("\n1\n", f"\n{int(value)}\n"))
+        elif key == "fan_curve" and (fan_ctrl / "fan_curve").exists():
+            lines = "".join(f"{i}: {t}C {speed}%\n" for i, (t, speed) in enumerate(value))
+            (fan_ctrl / "fan_curve").write_text("OD_FAN_CURVE:\n" + lines + FAN_CURVE[FAN_CURVE.index("OD_RANGE:"):])
+        elif key == "fan_curve":   # an older card: LACT steers its fans itself
+            (dev / "hwmon" / "hwmon3" / "pwm1_enable").write_text("1\n")
+        else:                      # the last line of the section is the maximum, or the offset
+            lines = od_file.read_text().splitlines()
+            last = lines.index(sections[key]) + 1
+            while not lines[last + 1].endswith(":"):
+                last += 1
+            lines[last] = re.sub(r"-?\d+(?=m)", str(value), lines[last], flags=re.I)
+            od_file.write_text("\n".join(lines) + "\n")
 
 
 def fake_sys(name: str, mask: str = "0xfff7bfff") -> Path:
@@ -485,6 +513,8 @@ check(sent["id"] == IDENT and sent["config"]["power_cap"] == 280.0 and sent["con
 st = json.loads((state / "state.json").read_text())
 check(st["cards"] == {SLOT: values} and stat.S_IMODE((state / "state.json").stat().st_mode) == 0o644,
       "apply: state.json (0644) has the kept values, so Settings and Help read them without a password")
+check(st.get("ids") == {SLOT: "1002:7550 1da2:e490"},
+      f"apply: state.json says which card the values are for: its PCI ids, with the maker's own ({st.get('ids')})")
 journal = (state / "journal").read_text()
 check(f"apply {SLOT} (1002:7550): power_cap 280W (range 213-334, default 304)" in journal
       and journal.rstrip().endswith("confirmed"), f"journal: the apply line and 'confirmed' ({journal!r})")
@@ -496,20 +526,38 @@ lactd.close()
 
 
 class FakeLactdWrites(FakeLactd):
-    """A lactd that writes the curve and zero RPM to the fake sysfs, as LACT does on a PMFW card."""
+    """A lactd that really sets the values, as LACT does: the driver of the fake card then reports them, and the old
+    ones again after a revert."""
+
+    def __init__(self, path: Path, ident: str, root: Path = tuned_sys):
+        dev = root / "devices" / "pci0000:00" / SLOT
+        files = [dev / "pp_od_clk_voltage", *(dev / "gpu_od" / "fan_ctrl").glob("*"), *(dev / "hwmon" / "hwmon3").glob("p*")]
+        self.root, self.own = root, {f: f.read_text() for f in files if f.exists()}
+        self.values: dict = {}
+        self.before: dict = {}
+        super().__init__(path, ident)
+
+    def set(self, values: dict) -> None:
+        for f, text in self.own.items():
+            f.write_text(text)
+        card_reports(self.root, values)
+        self.before, self.values = self.values, values
 
     def answer(self, req: dict):
         if req["command"] == "set_gpu_config":
             cfg = req["args"]["config"]
-            fan_ctrl = tuned_sys / "devices" / "pci0000:00" / SLOT / "gpu_od" / "fan_ctrl"
-            curve = (cfg.get("fan_control_settings") or {}).get("curve") or {}
-            if cfg.get("fan_control_enabled") and curve:
-                lines = [f"{i}: {t}C {lact_percent(r)}%" for i, (t, r) in enumerate(curve.items())]
-                (fan_ctrl / "fan_curve").write_text(FAN_CURVE.replace(
-                    "0: 0C 0%\n1: 0C 0%\n2: 0C 0%\n3: 0C 0%\n4: 0C 0%\n", "\n".join(lines) + "\n"))
-            zero = (cfg.get("pmfw_options") or {}).get("zero_rpm")
-            if zero is not None:
-                (fan_ctrl / "fan_zero_rpm_enable").write_text(ZERO_RPM.replace("\n1\n", f"\n{int(zero)}\n"))
+            values = {k: cfg[k] for k in ("max_core_clock", "voltage_offset", "max_memory_clock") if k in cfg}
+            if "power_cap" in cfg:
+                values["power_cap"] = int(cfg["power_cap"])
+            if cfg.get("gpu_clock_offsets"):
+                values["clock_offset"] = cfg["gpu_clock_offsets"]["0"]
+            if cfg.get("fan_control_enabled"):
+                values["fan_curve"] = [(int(t), lact_percent(r)) for t, r in cfg["fan_control_settings"]["curve"].items()]
+            if (cfg.get("pmfw_options") or {}).get("zero_rpm") is not None:
+                values["zero_rpm"] = cfg["pmfw_options"]["zero_rpm"]
+            self.set(values)
+        elif req["command"] == "confirm_pending_config" and req["args"]["command"] == "revert":
+            self.set(self.before)
         return super().answer(req)
 
 
@@ -521,9 +569,8 @@ journal = (state / "journal").read_text()
 check(r.stdout.split() == ["PENDING", "KEPT"] and "sysfs readback" in journal and "MISMATCH" not in journal
       and '"zero_rpm": false' in journal,
       f"apply: curve (53 % and 59 % too) and zero RPM off read back as asked, no mismatch ({journal!r})")
-fan_ctrl = tuned_sys / "devices" / "pci0000:00" / SLOT / "gpu_od" / "fan_ctrl"
-(fan_ctrl / "fan_curve").write_text(FAN_CURVE)
 lactd.close()
+lactd.set({})
 
 # A laptop's second card, asleep because nothing uses it: since kernel 6.13 its files then answer EPERM
 # (amdgpu_pm_get_access_if_active). Opening its render node wakes it (amdgpu_driver_open_kms).
@@ -680,8 +727,9 @@ start = time.monotonic()
 r = run_helper(state, "apply", SLOT, stdin=json.dumps({"power_cap": 250}) + "\n")
 took = time.monotonic() - start
 check(r.stdout.split() == ["PENDING", "REVERTED"] and "confirm_pending_config:confirm" not in lactd.commands()
-      and lactd.commands()[-1] == "confirm_pending_config:revert" and not (state / "state.json").exists(),
-      f"no 'keep' (EOF): REVERTED, LACT told to revert, nothing saved ({lactd.commands()})")
+      and lactd.commands()[-2:] == ["confirm_pending_config:revert", "get_gpu_config"]
+      and not (state / "state.json").exists(),
+      f"no 'keep' (EOF): LACT told to revert and waited for, REVERTED, nothing saved ({lactd.commands()})")
 check("systemctl disable --now lactd.service" in calls() and "no confirmation" in (state / "journal").read_text(),
       "revert with nothing tuned: lactd disabled again; the journal says why")
 lactd.requests.clear()
@@ -730,7 +778,8 @@ check(r.returncode == 0 and r.stdout.strip() == "DONE" and lactd.commands()[-2:]
                                                                                     "confirm_pending_config:confirm"]
       and lactd.requests[-2]["args"]["config"] == {"fan_control_enabled": False},
       f"reset: LACT gets an empty config, confirmed ({lactd.commands()})")
-check(json.loads((state / "state.json").read_text())["cards"] == {} and "systemctl disable --now lactd.service" in calls()
+st = json.loads((state / "state.json").read_text())
+check(st["cards"] == {} and st.get("ids") == {} and "systemctl disable --now lactd.service" in calls()
       and (state / "etc-lact" / "config.yaml").read_text() == gpu.DEFAULT_LACT_CONFIG
       and not (state / "reset-notice").exists(), "reset: state cleared, the shipped LACT config back, lactd disabled")
 check((hw / "power1_cap").read_text().strip() == "304000000"
@@ -1395,7 +1444,7 @@ check(asked and asked[-1] == ("Turn on advanced tuning?", "Changing clocks and v
 bi._VB.pop("gpu_overdrive_requested", None)
 
 # The real helper behind the page: fake lactd, real sysfs fake, the dialog answered by the test.
-lactd = FakeLactd(TMP / "lactd.sock", IDENT)
+lactd = FakeLactdWrites(TMP / "lactd.sock", IDENT)
 for key, value in helper_env(TMP / "state-page").items():
     if key != "PATH":
         os.environ[key] = value
@@ -1455,7 +1504,7 @@ with Real():
         app.processEvents()
         time.sleep(0.02)
     settle()
-    check(lactd.commands()[-1] == "confirm_pending_config:revert" and page.melding.tekst.text() == "Reverted."
+    check("confirm_pending_config:revert" in lactd.commands()[-2:] and page.melding.tekst.text() == "Reverted."
           and json.loads((TMP / "state-page" / "state.json").read_text())["cards"][SLOT]["power_cap"] == 280
           and page.power.value() == 280, "page: Revert -> LACT reverts, 'Reverted.', the page shows the kept values")
     (TMP / "state-page" / "reset-notice").write_text("x\n")
@@ -1509,7 +1558,7 @@ with Real():
     settle()
     sys.excepthook = real_hook
     check(opened and not (shiboken6.isValid(dialog) and dialog.isVisible()) and page.keep_dialog is None and not slot_errors
-          and page.melding.tekst.text() == "Reverted." and lactd.commands()[-1] == "confirm_pending_config:revert"
+          and page.melding.tekst.text() == "Reverted." and "confirm_pending_config:revert" in lactd.commands()[-2:]
           and json.loads((TMP / "state-page" / "state.json").read_text())["cards"][SLOT]["power_cap"] == 280,
           f"page: the helper reverts first: the question closes, 'Reverted.', no error ({slot_errors})")
     os.environ["BUGOS_GPU_CONFIRM_SECONDS"] = "10"
@@ -1684,6 +1733,7 @@ with Real():
     open_card(rdna1, TMP / "only-changed-rdna1")
     check(page.mclk.value() == 875, f"page (RDNA 1): Max memory clock is the card's 875 MHz ({page.mclk.value()})")
     kept = {"power_cap": 250, "voltage_offset": -51, "max_memory_clock": 2600}
+    card_reports(rdna4, kept)
     (TMP / "only-changed-kept").mkdir()
     (TMP / "only-changed-kept" / "state.json").write_text(json.dumps({"cards": {SLOT: kept}}))
     open_card(rdna4, TMP / "only-changed-kept")
@@ -1794,6 +1844,7 @@ with Real():
     page.advanced_open = True
     everything = ["power", "fan", "zero_rpm", "advanced", "clock", "voltage", "mclk", "lock"]
     kept = {"power_cap": 280, "fan_curve": [[40, 30], [55, 40], [65, 55], [75, 75], [85, 100]]}
+    card_reports(laptop, kept)
     laptop_state = TMP / "page-asleep"
     laptop_state.mkdir()
     (laptop_state / "state.json").write_text(json.dumps({"cards": {SLOT: kept}}))
@@ -1820,6 +1871,112 @@ with Real():
     finally:
         asleep.remove()
         os.environ["BUGOS_DEV"] = str(TMP / "dev")
+
+    # B362: the page shows what the card has. When that is not what was kept, it says so in one line.
+    curve = [[40, 60], [55, 70], [65, 80], [75, 90], [85, 100]]
+    kept = {"power_cap": 250, "fan_curve": curve, "clock_offset": -100}
+    nine = fake_sys("nine", "0xfff7ffff")
+    fake_card(nine, 0, AMD, "0x7550", "amdgpu", gc=(12, 0, 1), od=OD_RDNA4, fan_curve=FAN_CURVE, zero_rpm=ZERO_RPM)
+    nine_state = TMP / "page-in-use"
+    lactd.close()
+    lactd = FakeLactdWrites(TMP / "lactd.sock", IDENT, nine)
+    run_helper(nine_state, "apply", SLOT, stdin=json.dumps(kept) + "\nkeep\n", sysroot=nine)
+
+    def shown() -> dict:
+        """What the page says about the tuning."""
+        lines = [w.text() for w in [page.unused_line] if w.isVisibleTo(page)]
+        lines += [x.plain for k, x in page.deps.lines.items() if k == "gpu-tuning-advanced" and x.isVisibleTo(page)]
+        return {"power": page.power.value(), "fan": page.fan_mode_value(), "clock": page.clock.value(), "says": lines,
+                "sends": page.current_values(), "apply": page.apply_button.isEnabled(),
+                "reset": page.reset_button.isEnabled()}
+
+    own = {"power": 304, "fan": "auto", "clock": 0, "says": [], "sends": {}, "apply": False, "reset": False}
+    open_card(nine, nine_state)
+    said = shown()
+    check(said == {**own, "power": 250, "fan": "custom", "clock": -100, "sends": kept, "reset": True},
+          f"page: the kept tuning, which the card has: no line about it ({said})")
+
+    # Another card in the same slot, or the same kind of card from another maker, starts clean. LACT looks at it the same
+    # way. Values that an earlier version of BugOS kept have no card with them.
+    for what, device, gc, od, maker in (("another card", "0x73bf", (10, 3, 0), OD_RDNA2, ("0x1da2", "0xe439")),
+                                        ("the same card from another maker", "0x7550", (12, 0, 1), OD_RDNA4,
+                                         ("0x1849", "0x5333"))):
+        other = fake_sys("other-" + device, "0xfff7ffff")
+        fake_card(other, 0, AMD, device, "amdgpu", gc=gc, od=od, pwm=True, subsystem=maker)
+        open_card(other, nine_state)
+        said = shown()
+        controls["power_cap"](-4)
+        check(said == {**own, "clock": page.clock.value()} and page.current_values() == {"power_cap": 300},
+              f"page: {what} in the same slot starts clean, and gets nothing of the old one's tuning ({said} "
+              f"{page.current_values()})")
+    earlier = TMP / "page-in-use-earlier"
+    earlier.mkdir()
+    (earlier / "state.json").write_text(json.dumps({"cards": {SLOT: kept}}))
+    open_card(nine, earlier)
+    check(shown()["sends"] == kept, f"page: values of an earlier version, without a card: still kept ({shown()})")
+
+    # The card has something else: a start without tuning, or LACT did not set it.
+    (TMP / "cmdline").write_text("BOOT_IMAGE=/vmlinuz root=UUID=x bugos.gpu=default quiet\n")
+    lactd.set({})
+    open_card(nine, nine_state)
+    said = shown()
+    controls["power_cap"](-4)
+    check(said == {**own, "says": ["Your tuning is not in use: started with bugos.gpu=default."], "reset": True}
+          and page.current_values() == {"power_cap": 300},
+          f"page (started without tuning): the card's own values, one line that says why, and Apply only sends what you "
+          f"change ({said} {page.current_values()})")
+    (nine_state / "nvml.json").write_text((TMP / "nv-page" / "nvml.json").read_text())
+    (TMP / "page-in-use-nvidia").mkdir()
+    shutil.copy(nine_state / "nvml.json", TMP / "page-in-use-nvidia")
+    (TMP / "page-in-use-nvidia" / "state.json").write_text(json.dumps({"cards": {NV_SLOT: {"power_cap": 180}}}))
+    open_card(nv_sys, TMP / "page-in-use-nvidia")
+    said = [shown()]
+    (TMP / "cmdline").write_text("BOOT_IMAGE=/vmlinuz root=UUID=x rhgb quiet\n")
+    page.ververs()
+    settle()
+    said.append(shown())
+    check(said == [{**own, "power": 200, "says": ["Your tuning is not in use: started with bugos.gpu=default."],
+                    "reset": True}, {**own, "power": 180, "sends": {"power_cap": 180}, "reset": True}],
+          f"page (Nvidia): its driver does not say what it has, but a start without tuning is known ({said})")
+    open_card(nine, nine_state)
+    said = [shown()]
+    card_reports(nine, {"power_cap": 250})
+    page.ververs()
+    settle()
+    said.append(shown())
+    check(said == [{**own, "says": ["Your tuning is not in use."], "reset": True},
+                   {**own, "power": 250, "says": ["Part of your tuning is not in use."], "sends": {"power_cap": 250},
+                    "reset": True}],
+          f"page: the card has other values, or only some of yours: it says so ({said})")
+    card_reports(rdna2, {"fan_curve": curve})     # an older card: LACT steers the fans, and the driver only says that it does
+    old_state = TMP / "page-in-use-pwm"
+    old_state.mkdir()
+    (old_state / "state.json").write_text(json.dumps({"cards": {SLOT: {"fan_curve": curve}}}))
+    open_card(rdna2, old_state)
+    said = [(page.fan_mode_value(), shown()["says"])]
+    (rdna2 / "devices" / "pci0000:00" / SLOT / "hwmon" / "hwmon3" / "pwm1_enable").write_text("2\n")
+    page.ververs()
+    settle()
+    said.append((page.fan_mode_value(), shown()["says"]))
+    old_off = fake_sys("old-off")           # Advanced tuning is off, but this card's fan curve does not need it
+    fake_card(old_off, 0, AMD, "0x73bf", "amdgpu", gc=(10, 3, 0), pwm=True)
+    open_card(old_off, old_state)
+    said.append((page.fan_mode_value(), shown()["says"]))
+    check(said == [("custom", []), ("auto", ["Your tuning is not in use."]), ("auto", ["Your tuning is not in use."])],
+          f"page (RDNA 2): a fan curve is in use while the driver leaves the fans to LACT ({said})")
+
+    # Advanced tuning was turned off: the fan curve and the clock need it, the power limit does not.
+    off = fake_sys("nine-off")
+    fake_card(off, 0, AMD, "0x7550", "amdgpu", gc=(12, 0, 1), power=(213, 334, 304, 250))
+    open_card(off, nine_state)
+    said = [shown()["says"], page.power.value(), page.reset_button.isEnabled()]
+    card_reports(off, {"power_cap": 304})
+    page.ververs()
+    settle()
+    said += [shown()["says"], page.power.value()]
+    check(said == [["Part of your tuning is not in use: Advanced tuning is off."], 250, True,
+                   ["Your tuning is not in use: Advanced tuning is off."], 304],
+          f"page (Advanced tuning off again): it says what holds the rest of your tuning back ({said})")
 sg.KeepDialog = real_keep
 sg.vraag_ja = real_vraag
 lactd.close()
