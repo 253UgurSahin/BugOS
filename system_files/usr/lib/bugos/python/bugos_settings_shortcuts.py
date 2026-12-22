@@ -25,6 +25,7 @@ MODIFIER_MASK = (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.Shift
                  | Qt.KeyboardModifier.KeypadModifier)   # for KWin the numeric keypad has keys of its own
 NOT_TYPING = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier
 SEARCH_LIMIT = 60   # results shown at once while searching
+KEY_NAMES = {"Meta": "Win", "Print": "PrtSc", "Return": "Enter"}
 
 
 def fine_alone(key: Qt.Key) -> bool:
@@ -48,17 +49,38 @@ def as_kwin_reports(key: Qt.Key, mods: Qt.KeyboardModifier) -> int:
     return int(mods.value) | int(key)
 
 
-def key_text(key: int) -> str:
-    """A Qt key combination as people read it, with Win for the Windows key: 268435525 -> 'Win+E'."""
-    if not key:
-        return ""
-    tekst = QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText)
-    parts = ["Win" if p == "Meta" else p for p in tekst.split("+")] if tekst != "+" else [tekst]
-    return "+".join(parts) or tekst
+def key_text(key: int, plus: str = "+") -> str:
+    """A Qt key combination as people read it, with the names that are on the keys: 268435525 -> 'Win+E'."""
+    tekst = QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText) if key else ""
+    *mods, last = tekst[:-1].split("+")   # the last character is always one of the key itself: 'Meta++'
+    return plus.join(KEY_NAMES.get(p, p) for p in [*mods, last + tekst[-1:]])
 
 
 def keys_text(keys: list[int]) -> str:
     return ", ".join(key_text(k) for k in keys if k)
+
+
+class ShortcutChip(Chip):
+    """The keys of a shortcut of BugOS, at the end of a row on another page."""
+
+    def __init__(self, standard: str):
+        super().__init__(standard, "grijs")
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+
+    def show_keys(self, keys: str) -> None:
+        self.setText(keys or t("Geen", "None"))
+
+
+def show_keys(page: Blad, shows: dict) -> None:
+    """For the ververs() of a page that names shortcuts: what their keys are now. shows: the standard keys (bugos_shortcuts.
+    BY_KEYS) -> what gets the text. That is the standard one for as long as it works, and '' for a shortcut without keys."""
+    def answer(comps) -> None:
+        for standard, show in shows.items():
+            found = sc.find(comps or [], *sc.BY_KEYS[standard])
+            if found is not None:
+                texts = [key_text(k, " + ") for k in found.keys]
+                show(standard if standard in texts else next(iter(texts), ""))
+    op_achtergrond(page, sc.components, answer)
 
 
 class KeyCaptureDialog(QDialog):

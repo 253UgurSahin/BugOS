@@ -27,6 +27,7 @@ from bugos_ui import (K, Chip, Groep, Kaart, Knop, Rij, bestaat, disk_full, draa
                       vraag_ja, zet_label_icoon)
 from bugos_settings_onderdelen import (Blad, Keuzes, Sein, beta_next_to, beta_row, in_order, log_hidden, op_achtergrond,
                                        schuifje, tegelijk)
+from bugos_settings_shortcuts import ShortcutChip, show_keys
 from bugos_settings_updates import VOORBEELD_NOTES, ChangesList, UpdateProgress, current_notes
 from PySide6.QtCore import QProcess, Qt, QTimer
 from PySide6.QtGui import QActionGroup, QResizeEvent
@@ -1289,10 +1290,9 @@ class SpelenPagina(Schakelaars, Blad):
         self.position_choices.gekozen.connect(self.set_overlay_position)
         self.position_row = Rij("schermen", t("Positie", "Position"), "", self.position_choices)
         g.voeg(self.position_row)
-        chip = Chip(OVERLAY_SHORTCUT, "grijs")
-        chip.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        self.shortcut_chip = ShortcutChip(OVERLAY_SHORTCUT)
         self.shortcut_row = Rij("toetsenbord", t("Sneltoets", "Keyboard shortcut"),
-                                t("Tonen of verbergen in games", "Show or hide in games"), chip)
+                                t("Tonen of verbergen in games", "Show or hide in games"), self.shortcut_chip)
         g.voeg(self.shortcut_row)
         self.overlay = None
         self.overlay_choices.knoppen["custom"].hide()
@@ -1620,6 +1620,7 @@ class SpelenPagina(Schakelaars, Blad):
         op_achtergrond(self, lambda: (hdr.read(), hg.status()), self.show_hdr_games)
         op_achtergrond(self, gs.paused_now, self.show_paused)
         op_achtergrond(self, overlay_status, self.show_overlay)
+        show_keys(self, {OVERLAY_SHORTCUT: self.shortcut_chip.show_keys})
         op_achtergrond(self, gs.scope_status, self.show_scope)
         op_achtergrond(self, ac.check, self.show_anticheat)
 

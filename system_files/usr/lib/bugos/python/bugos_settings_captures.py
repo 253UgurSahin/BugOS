@@ -20,6 +20,7 @@ import bugos_captures as bc
 import bugos_config as bi
 import bugos_settings_dependencies as deps
 from bugos_settings_onderdelen import Blad, Keuzes, log_hidden, op_achtergrond, schuifje
+from bugos_settings_shortcuts import show_keys
 from bugos_ui import LIJN, Groep, Knop, Rij, lijn_icoon, sectie, start, t, zet_label_icoon
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
@@ -106,6 +107,7 @@ class CapturesPage(Blad):
         self.busy = False            # Change screen is waiting for the service
         self.starting = False        # Record what happened is being turned on (the screen chooser may be open)
         self.replay_request = 0      # which toggle an answer belongs to: older answers are ignored
+        self.save_keys = SHORTCUT_SAVE   # what the shortcut is now ('': it has none)
         self.installed = True
         self.laptop = False
 
@@ -133,9 +135,7 @@ class CapturesPage(Blad):
         replay = self.section(t("Opnemen op de achtergrond", "Background recording"))
         self.replay_section = replay
         self.replay_switch = schuifje(False, self.set_replay)
-        self.replay_row = Rij("opnemen", t("Opnemen wat er gebeurde", "Record what happened"),
-                              t("Bewaar de laatste momenten met {k}.", "Save the last moments with {k}.").format(
-                                  k=SHORTCUT_SAVE), self.replay_switch)
+        self.replay_row = Rij("opnemen", t("Opnemen wat er gebeurde", "Record what happened"), "", self.replay_switch)
         replay.voeg(self.replay_row)
         self.when = Keuzes([("gamemode", t("In game-modus", "In game mode")), ("always", t("Altijd", "Always"))])
         self.when.gekozen.connect(lambda v: self.change(when=v))
@@ -194,7 +194,7 @@ class CapturesPage(Blad):
         video.voeg(self.storage_row)
         self.storage_row.hide()
 
-        # Shortcuts: shown, not edited here (as Settings > Keyboard).
+        # Shortcuts: shown, not edited here (as Settings > Keyboard), as they are now (show_keys).
         # The keys as the description (not a chip on the right): on a half screen a long title and a chip never fit.
         # The same names as Settings > Keyboard and the bugos-captures.desktop actions (KDE's shortcut settings).
         keys = self.section(t("Sneltoetsen", "Keyboard shortcuts"))
@@ -231,6 +231,15 @@ class CapturesPage(Blad):
 
     def ververs(self) -> None:
         op_achtergrond(self, self.load, self.show_data)
+        show_keys(self, {SHORTCUT_SAVE: self.show_save_keys, SHORTCUT_RECORD: self.show_record_keys})
+
+    def show_save_keys(self, keys: str) -> None:
+        self.save_keys = keys
+        self.save_key_row.zet_uitleg(keys or t("Geen", "None"))
+        self.show_settings()
+
+    def show_record_keys(self, keys: str) -> None:
+        self.record_key_row.zet_uitleg(keys or t("Geen", "None"))
 
     @staticmethod
     def load() -> dict:
@@ -317,9 +326,11 @@ class CapturesPage(Blad):
         self.replay_switch.setEnabled(usable and replay_ok and not self.busy)
         if self.starting:
             self.replay_row.zet_uitleg(t("Starten…", "Starting…"))
-        else:
+        elif self.save_keys:
             self.replay_row.zet_uitleg(
-                t("Bewaar de laatste momenten met {k}.", "Save the last moments with {k}.").format(k=SHORTCUT_SAVE))
+                t("Bewaar de laatste momenten met {k}.", "Save the last moments with {k}.").format(k=self.save_keys))
+        else:
+            self.replay_row.zet_uitleg(t("Bewaar de laatste momenten.", "Save the last moments."))
 
     # ---------------------------------------------------------------------------------------------- changing ---
 

@@ -16,19 +16,14 @@ import bugos_config as bi
 import bugos_settings_dependencies as deps
 import bugos_ui
 from bugos_settings_onderdelen import Blad, Doorloop, op_achtergrond
-from bugos_ui import (CONTRAST_NAMES, CONTRAST_SELECTION, CONTRAST_THEMES, Chip, Knop, Rij, px, t)
+from bugos_settings_shortcuts import ShortcutChip, show_keys
+from bugos_ui import (CONTRAST_NAMES, CONTRAST_SELECTION, CONTRAST_THEMES, Knop, Rij, px, t)
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 SHORTCUT = "Alt + Shift + PrtSc"
 CHOICES = ("", "aquatic", "desert", "dusk", "night-sky")
-
-
-def shortcut_chip() -> Chip:
-    chip = Chip(SHORTCUT, "grijs")
-    chip.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
-    return chip
 
 
 def theme_name(key: str) -> str:
@@ -140,14 +135,16 @@ class ContrastPage(Blad):
         knoppen.addWidget(self.apply_button)
         g.lay.addLayout(knoppen)
         g2 = self.kaart()
+        self.shortcut = ShortcutChip(SHORTCUT)
         g2.voeg(Rij("toetsenbord", t("Sneltoets", "Keyboard shortcut"),
                     t("Zet het laatste contrastthema aan of uit", "Turns the last contrast theme on or off"),
-                    shortcut_chip()))
+                    self.shortcut))
         self.chosen = ""
         self.ververs()
 
     def ververs(self) -> None:
         op_achtergrond(self, bi.contrast, self.show_current)
+        show_keys(self, {SHORTCUT: self.shortcut.show_keys})
 
     def show_current(self, key) -> None:
         self.current = key if key in CHOICES else ""

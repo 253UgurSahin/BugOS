@@ -88,7 +88,7 @@ def zet_typen(wat: str, waarde) -> bool:
 
 
 # De sneltoetsen die BugOS zelf meebrengt (de .desktop-bestanden met X-KDE-Shortcuts en de standaard van KDE die
-# BugOS houdt). Alleen om te lezen: wie ze wil veranderen, kan dat in de geavanceerde instellingen.
+# BugOS houdt). These are the standard keys; what they are now comes from bugos_settings_shortcuts.show_keys.
 SNELTOETSEN = [
     ("huis", ("Startmenu openen", "Open the start menu"), "Win"),
     ("lijst", ("Snelle lijst", "Quick list"), "Win + X"),

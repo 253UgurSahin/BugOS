@@ -340,7 +340,7 @@ for what, key, mods, wanted, shown in (
         ("Win+Shift+E", Qt.Key.Key_E, Mod.MetaModifier | Mod.ShiftModifier, META | SHIFT | K["E"], "Win+Shift+E"),
         ("Win+Shift+Up", Qt.Key.Key_Up, Mod.MetaModifier | Mod.ShiftModifier, META | SHIFT | K["Up"], "Win+Shift+Up"),
         ("Ctrl+Shift+Space", Qt.Key.Key_Space, Mod.ControlModifier | Mod.ShiftModifier, CTRL | SHIFT | 0x20, "Ctrl+Shift+Space"),
-        ("Alt+PrtSc", Qt.Key.Key_SysReq, Mod.AltModifier, ALT | 0x01000009, "Alt+Print"),
+        ("Alt+PrtSc", Qt.Key.Key_SysReq, Mod.AltModifier, ALT | 0x01000009, "Alt+PrtSc"),
         ("Win+1 on the keypad", Qt.Key.Key_1, Mod.MetaModifier | Mod.KeypadModifier, META | KEYPAD | 0x31, "Win+Num+1")):
     QTest.keyClick(dialog, key, mods)
     ok(dialog.key == wanted and shown in (dialog.toetsen.text(), None),
@@ -455,6 +455,92 @@ keyboard = sm.ToetsenbordPagina(window)
 link = next(r for r in keyboard.findChildren(page_mod.Rij) if r.titel.text() == "Keyboard shortcuts")
 link.geklikt.emit()
 ok(went == ["shortcuts"], f"Keyboard page: 'Keyboard shortcuts' opens the BugOS page ({went})")
+
+# ------------------------------------------------------ the other pages that name a shortcut (B300) ---
+import bugos_config_meer as cm  # noqa: E402
+from bugos_ui import Chip, Rij  # noqa: E402
+from PySide6.QtGui import QKeySequence  # noqa: E402
+
+standard = [keys for _icon, _names, keys in cm.SNELTOETSEN]
+ok(sorted(sc.BY_KEYS) == sorted(standard), "every shortcut on the Keyboard page has its action in the shortcut service")
+
+
+def qt_name(keys: str) -> str:
+    return keys.replace(" ", "").replace("Win", "Meta").replace("PrtSc", "Print").replace("Enter", "Return")
+
+
+wrong = []
+for keys, (component, action) in sc.BY_KEYS.items():   # as kglobalaccel reads them from the .desktop files of BugOS
+    file = ROOT / "system_files/usr/share/applications" / component
+    if component.startswith("bugos-"):
+        group = "[Desktop Entry]" if action == "_launch" else f"[Desktop Action {action}]"
+        part = file.read_text(encoding="utf-8").partition(group + "\n")[2].partition("\n[")[0]
+        given = next((line.partition("=")[2] for line in part.splitlines() if line.startswith("X-KDE-Shortcuts=")), "")
+        if qt_name(keys) not in given.split(","):
+            wrong.append((keys, component, action, given))
+ok(not wrong and "bugos quick link menu" in (ROOT / "shell/src/schil.cpp").read_text(encoding="utf-8"),
+   f"those of BugOS's own apps and shell are the ones that these programs have ({wrong})")
+
+service = {}
+for keys, (component, action) in sc.BY_KEYS.items():
+    code = QKeySequence.fromString(qt_name(keys))[0].toCombined()
+    service.setdefault(component, sc.Component(component, component, "apps")).shortcuts.append(
+        sc.Shortcut(component, component, action, action, action, [code], [code]))
+bi._VB["sneltoetsen"] = list(service.values())
+settings = mod.Instellingen("toetsenbord")
+settings.show()
+
+
+def on_page(key: str) -> dict[str, str]:
+    """What a visit to a page says: the title of each row about a shortcut -> its keys."""
+    settings.ga_naar("start")
+    settings.ga_naar(key)
+    settle()
+    page = settings.paginas[key]
+    if key == "captures":   # there the keys are the line under the title
+        return {r.titel.text(): r.uitleg.text() for r in page.keys_section.findChildren(Rij)}
+    return {r.titel.text(): r.findChild(Chip).text() for r in page.findChildren(Rij) if r.findChild(Chip)}
+
+
+def give(keys: str, *new: int) -> None:
+    sc.set_keys(sc.find(sc.components(), *sc.BY_KEYS[keys]), list(new))
+
+
+names_of = {keys: names[1] for _icon, names, keys in cm.SNELTOETSEN}
+card = on_page("toetsenbord")
+ok(card == {names_of[k]: k for k in standard}, f"Keyboard page: the standard keys, when nothing was changed ({card})")
+give("Win + E", META | K["T"])
+give("Win + L")
+give("Win", K["Meta"], ALT | K["F1"])
+give("Win + Shift + S", 0x01000009, SHIFT | 0x01000009)
+give("Alt + Tab", META | 0x2B)
+card = on_page("toetsenbord")
+seen = {k: card.get(names_of[k]) for k in ("Win + E", "Win + L", "Win", "Win + Shift + S", "Alt + Tab", "Win + I")}
+ok(seen == {"Win + E": "Win + T", "Win + L": "None", "Win": "Win", "Win + Shift + S": "PrtSc", "Alt + Tab": "Win + +",
+            "Win + I": "Win + I"},
+   f"Keyboard page: other keys, no keys, one of two keys, and the ones you left alone ({seen})")
+give("Win + Alt + G", META | ALT | K["S"])
+give("Win + Alt + R", META | ALT | K["T"])
+captures = on_page("captures")
+page_c = settings.paginas["captures"]
+ok(captures.get("Save a clip") == "Win + Alt + S" and captures.get("Start or stop recording") == "Win + Alt + T"
+   and page_c.replay_row.uitleg.text() == "Save the last moments with Win + Alt + S.",
+   f"Captures: the keys as they are now ({captures}, {page_c.replay_row.uitleg.text()!r})")
+give("Win + Alt + G")
+captures = on_page("captures")
+ok(captures.get("Save a clip") == "None" and page_c.replay_row.uitleg.text() == "Save the last moments.",
+   f"Captures: a clip without a shortcut ({captures}, {page_c.replay_row.uitleg.text()!r})")
+give("Win + Alt + F", META | K["P"])
+give("Alt + Shift + PrtSc", META | ALT | 0x01000004)
+games, contrast = on_page("spelen"), on_page("contrast")
+ok(games.get("Keyboard shortcut") == "Win + P" and contrast.get("Keyboard shortcut") == "Win + Alt + Enter",
+   f"Gaming and Contrast themes: the keys as they are now ({games}, {contrast})")
+bi._VB["sneltoetsen"] = []   # no shortcut service, or one that does not know these yet
+kept = on_page("toetsenbord")
+ok(kept.get(names_of["Win + I"]) == "Win + I" and "" not in kept.values(),
+   f"no answer from the shortcut service: the keys stay ({kept})")
+settings.close()
+bi._VB.pop("sneltoetsen")
 bi.VOORBEELD = False
 
 print(f"\n{failures} failure(s).")

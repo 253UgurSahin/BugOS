@@ -11,6 +11,7 @@ import bugos_settings_dependencies as deps
 from bugos_ui import TAAL, Chip, Knop, Rij, label, leeg_groep, name_clear_button, px, t, vraag_ja
 from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, in_order, log_hidden, op_achtergrond, schuifje, tegelijk
 from bugos_settings_onderdelen import run_dialog
+from bugos_settings_shortcuts import ShortcutChip, show_keys
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QLineEdit
@@ -63,9 +64,9 @@ class ToetsenbordPagina(Blad):
                      "straight away"), self.numlock))
 
         g2 = self.kaart(t("Sneltoetsen (Win = de Windows-toets)", "Shortcuts (Win = the Windows key)"))
+        self.chips = {}
         for icoon, (nl, en), toetsen in bi.sneltoetsen():
-            chip = Chip(toetsen, "grijs")
-            chip.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+            self.chips[toetsen] = chip = ShortcutChip(toetsen)
             rij = Rij(icoon, t(nl, en), "", chip, hoogte=48)
             rij.titel.setWordWrap(True)   # a long name ('Opnemen starten of stoppen') wraps on a half screen
             g2.voeg(rij)
@@ -76,6 +77,7 @@ class ToetsenbordPagina(Blad):
 
     def ververs(self) -> None:
         op_achtergrond(self, bi.typen, self.toon)
+        show_keys(self, {standard: chip.show_keys for standard, chip in self.chips.items()})
 
     def toon(self, ty) -> None:
         if ty is None:

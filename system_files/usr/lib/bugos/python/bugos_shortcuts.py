@@ -76,6 +76,27 @@ ACTION_NAMES = {
     ("kwin", "Walk Through Windows"): ("Wisselen tussen vensters", "Switch between windows"),
 }
 
+# The shortcuts that other pages of Settings name (bugos_config_meer.SNELTOETSEN), by their standard keys: component and
+# action. Each of them can have other keys, so a page asks what they are now (bugos_settings_shortcuts.show_keys).
+BY_KEYS = {
+    "Win": ("plasmashell", "activate application launcher"),
+    "Win + X": ("plasmashell", "bugos quick link menu"),
+    "Win + E": ("bugos-files.desktop", "_launch"),
+    "Win + I": ("bugos-settings.desktop", "_launch"),
+    "Win + Shift + S": ("bugos-knip.desktop", "_launch"),
+    "Win + .": ("bugos-tekens.desktop", "Emoji"),
+    "Win + V": ("plasmashell", "show-on-mouse-pos"),
+    "Win + L": ("ksmserver", "Lock Session"),
+    "Ctrl + Alt + T": ("bugos-terminal.desktop", "_launch"),
+    "Ctrl + Shift + Esc": ("bugos-task-manager.desktop", "_launch"),
+    "Win + Alt + F": ("bugos-performance-overlay.desktop", "_launch"),
+    "Win + Alt + G": ("bugos-captures.desktop", "SaveReplay"),
+    "Win + Alt + R": ("bugos-captures.desktop", "Record"),
+    "Alt + Shift + PrtSc": ("bugos-contrast.desktop", "_launch"),
+    "Alt + Tab": ("kwin", "Walk Through Windows"),
+    "Win + Ctrl + Enter": ("org.kde.screenreader.desktop", "toggleScreenReader"),
+}
+
 # Qt key codes the page needs without Qt: the Windows key alone (Qt::Key_Meta).
 KEY_META = 0x01000022
 
