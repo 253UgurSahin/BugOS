@@ -357,6 +357,11 @@ _through = [hex(c) for c in (*range(0x20), *range(0x7f, 0xa0)) for h in (True, F
             if bt.plak(f"a{chr(c)}b", h).removeprefix(b"\x1b[200~").removesuffix(b"\x1b[201~")
             != {9: b"a\tb", 10: b"a\rb", 13: b"a\rb"}.get(c, b"ab")]
 klopt(not _through, f"pasting takes out every control character but tab and line ends ({_through})")
+# Without marks a line end at the end of the text would press Enter for you: it goes, and one line waits like in bash.
+_ends = ("ls\n", "ls\r\n", "ls \t\n", "ls\r", "ls\n\n \n", "ls\n\x00", "ls ", "ls\n  ", "a \nb \n", "\n")
+klopt([bt.plak(x, False) for x in _ends] == [b"ls", b"ls", b"ls", b"ls", b"ls", b"ls", b"ls ", b"ls  ", b"a \rb", b""]
+      and bt.plak("ls \n", True) == b"\x1b[200~ls \r\x1b[201~", f"no Enter at the end of a paste ({[bt.plak(x, False) for x in _ends]})")
+klopt([bt.pasted_lines(x) for x in _ends] == [1] * 8 + [2, 1], "and that end is no line for the question")
 klopt(bt.plakken_is_riskant("a\rb", False) and bt.plakken_is_riskant("a\rb\r", False)
       and not bt.plakken_is_riskant("a line\r", False), "lines that end with CR alone count too: ask first")
 klopt(bt.muis(0, 4, 2, "druk", True) == b"\x1b[<0;5;3M" and bt.muis(0, 4, 2, "los", True) == b"\x1b[<0;5;3m"
@@ -667,7 +672,12 @@ v.plak()
 klopt(vragen and "2 regels" in vragen[0] and not verstuurd, f"the same when the lines end with CR alone (B433) ({vragen})")
 antwoord["ja"] = True
 v.plak()
-klopt(verstuurd == [b"echo een\recho twee\r"], "'ja' plakt het wel")
+klopt(verstuurd == [b"echo een\recho twee"], f"'ja' plakt het wel; the last line waits for Enter ({verstuurd})")
+vragen.clear()
+verstuurd.clear()
+QGuiApplication.clipboard().setText("echo een \n")
+v.plak()
+klopt(verstuurd == [b"echo een"] and not vragen, f"one copied line with its line end: no question, and it waits for Enter ({verstuurd})")
 vragen.clear()
 verstuurd.clear()
 v.scherm.haakjes_plakken = True

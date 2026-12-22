@@ -1277,16 +1277,28 @@ def plak(tekst: str, haakjes: bool) -> bytes:
     tekst zelf gaat eruit, anders kon geplakte tekst daar 'uitbreken'.
     Control characters go out as well, with ESC among them: what is left of a mark that was hidden in another mark is
     plain text then, and a Ctrl+C in the text does not press Ctrl+C (B433)."""
-    tekst = tekst.replace("\x1b[201~", "").replace("\x1b[200~", "")
-    tekst = _CONTROL.sub("", tekst).replace("\r\n", "\r").replace("\n", "\r")
     if haakjes:
-        return b"\x1b[200~" + tekst.encode("utf-8", "replace") + b"\x1b[201~"
-    return tekst.encode("utf-8", "replace")
+        return b"\x1b[200~" + _enters(tekst).encode("utf-8", "replace") + b"\x1b[201~"
+    return _without_last_enter(_enters(tekst)).encode("utf-8", "replace")
+
+
+def _enters(text: str) -> str:
+    """The text without control characters, with \\r (Enter) at the end of its lines."""
+    text = text.replace("\x1b[201~", "").replace("\x1b[200~", "")
+    return _CONTROL.sub("", text).replace("\r\n", "\r").replace("\n", "\r")
+
+
+def _without_last_enter(text: str) -> str:
+    """The text without the line ends at its end (and the spaces before them): most copied commands have one, and a shell
+    without paste marks would run the command at once (B433). It waits for Enter now, like in bash."""
+    body = text.rstrip(" \t\r")
+    end = text[len(body):]
+    return body + end[end.rfind("\r") + 1:]
 
 
 def pasted_lines(text: str) -> int:
-    """How many lines the shell gets when you paste this text. A CR alone ends a line too."""
-    return len(text.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n").split("\n"))
+    """How many lines a shell without paste marks gets when you paste this text. A CR alone ends a line too."""
+    return _without_last_enter(_enters(text)).count("\r") + 1
 
 
 def plakken_is_riskant(tekst: str, haakjes: bool) -> bool:
