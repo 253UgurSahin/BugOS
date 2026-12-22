@@ -3005,7 +3005,8 @@ class QueueRij(AppRij):
                 self.balk.setRange(0, 100)
                 self.balk.setValue(item.progress[0])
         self.stop.setVisible(w.queue_can_cancel(item))
-        self.opnieuw.setVisible(item.state == "failed" and item.app_id not in w.flatpaks)
+        # Not for an install when the app got there another way. A failed removal or repair leaves the app installed.
+        self.opnieuw.setVisible(item.state == "failed" and (item.kind != "install" or item.app_id not in w.flatpaks))
         self.open_.setVisible(item.state == "done" and item.kind == "install"
                               and (item.app_id in w.flatpaks or item.app_id in w.direct_installed))
 

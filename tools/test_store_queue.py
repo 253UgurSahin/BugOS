@@ -56,7 +56,7 @@ STAAT = TMP / "installed.txt"   # what the fake flatpak has 'installed'
 STAAT.write_text("org.example.Old\n")
 
 # A fake flatpak. install/uninstall: 'start <id>', a little progress, then 'end <id>'. The installed apps live in
-# installed.txt. QUEUE_FAIL=<id>: installing that app fails. QUEUE_SLOW=<id>: that install takes 20 seconds (to
+# installed.txt. QUEUE_FAIL=<id>: installing or removing that app fails. QUEUE_SLOW=<id>: that install takes 20 seconds (to
 # cancel it while it runs). QUEUE_SAYS=<text>: what flatpak says when it fails; fetching Flathub's list fails with it too.
 (NEP / "flatpak").write_text(f'''#!/usr/bin/bash
 case "$1 $2 $3" in
@@ -84,6 +84,7 @@ if [ "$1" = uninstall ]; then
     id="$3"
     echo "start uninstall $id" >> "{LOG}"
     /usr/bin/sleep 0.3
+    if [ "$id" = "$QUEUE_FAIL" ]; then echo "error: Flatpak system operation failed"; exit 1; fi
     /usr/bin/grep -vx "$id" "{STAAT}" > "{STAAT}.new"; /usr/bin/mv "{STAAT}.new" "{STAAT}"
     echo "end uninstall $id" >> "{LOG}"
     exit 0
@@ -273,6 +274,26 @@ _aantal = len(w.queue)
 w.queue_wis.click()
 klopt(_aantal >= 4 and w.queue == [] and not w.queue_knop.isVisible(),
       "Clear finished: the list is empty and the sidebar button goes away")
+# A removal or a repair that failed: the app is still installed, and that hid 'Try again' (B051).
+_app_a = next(a for a in CAT["apps"] if a["id"] == A)
+for _kind, _start in (("remove", lambda: w.verwijder(_app_a, False)),
+                      ("reinstall", lambda: w.enqueue(_app_a, "reinstall", ["install", "--reinstall", "-y", "flathub", A]))):
+    os.environ["QUEUE_FAIL"] = A
+    _start()
+    rust(w)
+    w.show_queue()
+    even(50)
+    _rij = next(r for r in w._queue_rows if r.item.app_id == A)
+    _failed, _offered = _rij.item.state, _rij.opnieuw.isVisibleTo(w)
+    os.environ.pop("QUEUE_FAIL")
+    _rij.opnieuw.click()
+    rust(w)
+    klopt(_failed == "failed" and _offered and w.queue[-1].kind == _kind and w.queue[-1].state == "done",
+          f"Try again: also for a failed {_kind} ({_failed}, shown: {_offered}, then: {w.queue[-1].kind} {w.queue[-1].state})")
+    if _kind == "remove":
+        w.installeer(_app_a)
+        rust(w)
+w.queue_wis.click()
 
 # ============================================================== 4. the app page and cancelling a running install ===
 os.environ["QUEUE_SLOW"] = C
