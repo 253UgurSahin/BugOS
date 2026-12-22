@@ -4,16 +4,17 @@
   bugos-gpu-root apply <pci-slot>      JSON values on the first line of stdin; prints PENDING, then waits up to 15 s
                                        for 'keep' (confirm) on stdin; anything else, EOF or the timeout reverts.
                                        Prints KEPT or REVERTED. Exit 3: a value outside the driver's range (nothing
-                                       reaches LACT), 2: no tunable card there, 4: lactd could not be reached.
+                                       reaches LACT), 2: no tunable card there, 4: lactd could not be reached, or the
+                                       card sleeps and does not wake up.
                                        Nvidia: checked against the kept NVML limits first, then against the live
                                        ones LACT reports, before set_gpu_config.
   bugos-gpu-root probe <pci-slot>      Nvidia: read the card's NVML limits through LACT (starting lactd for the
                                        moment when it does not run) and keep them in nvml.json (0644) for Settings
                                        and Help. Read only; polkit lets the active session run it without a password.
   bugos-gpu-root reset <pci-slot|all>  Back to the driver defaults; lactd is stopped and disabled when nothing is
-                                       tuned any more. Nvidia, when LACT did not do it: prints RESTART and exit 4 (the
-                                       card has its defaults after a restart), or exit 1 with nothing changed when
-                                       lactd has to go on for another card.
+                                       tuned any more. Nvidia, or a card that does not wake up, when LACT did not do
+                                       it: prints RESTART and exit 4 (the card has its defaults after a restart), or
+                                       exit 1 with nothing changed when lactd has to go on for another card.
   bugos-gpu-root unlock | lock         Add or remove amdgpu's overdrive bit as a kernel argument (after a restart).
   bugos-gpu-root guard-boot            After an unclean shutdown with tuning active: back to defaults, keep the old
                                        LACT config as config-<date>.yaml.failed, leave a notice for the session.
@@ -79,7 +80,7 @@ def cmdline() -> str:
 def find_card(slot: str) -> gpu.Card | None:
     if not SLOT.fullmatch(slot):
         return None
-    return next((c for c in gpu.cards() if c.slot == slot and c.supported), None)
+    return next((c for c in gpu.cards(wake=True) if c.slot == slot and c.supported), None)
 
 
 def wait_lactd(seconds: float = 15) -> bool:
@@ -166,6 +167,8 @@ def apply(slot: str) -> int:
         gpu.log(f"apply {slot}: no tunable card in this slot (AMD on amdgpu, or Nvidia with known NVML limits)",
                 warning=True)
         return 2
+    if card.asleep:   # what it can do is not known, so nothing is checked and nothing is changed
+        return 4
     try:
         values = json.loads(read_first_line() or "null")
     except ValueError:
@@ -199,7 +202,8 @@ def apply(slot: str) -> int:
                 disable_lactd_if_idle()
                 return 3
         current = gpu.lact_request("get_gpu_config", {"id": ident}) or {}
-        gpu.lact_request("set_gpu_config", {"id": ident, "config": gpu.to_lact(card, values, current)})
+        with gpu.awake(card):   # LACT reads the card's limits before it sets something
+            gpu.lact_request("set_gpu_config", {"id": ident, "config": gpu.to_lact(card, values, current)})
     except gpu.LactError as e:
         gpu.log(f"apply {slot}: {e}", warning=True)
         disable_lactd_if_idle()
@@ -207,7 +211,8 @@ def apply(slot: str) -> int:
     seconds = confirm_seconds()
     gpu.log(f"apply {slot} ({card.pci_id()}): {gpu.describe(card, values)} -> pending")
     if not card.is_nvidia:   # what the driver reports now: tells "not applied" apart from "zero RPM holds the fans"
-        now = gpu.readback(card)
+        with gpu.awake(card):
+            now = gpu.readback(card)
         problems = gpu.readback_problems(card, values, now)
         gpu.log(f"apply {slot}: sysfs readback {json.dumps(now, sort_keys=True)}"
                 + (" MISMATCH: " + "; ".join(problems) if problems else ""), warning=bool(problems))
@@ -231,7 +236,8 @@ def apply(slot: str) -> int:
             disable_lactd_if_idle()
         return 0
     try:
-        gpu.lact_request("confirm_pending_config", {"command": "revert"})
+        with gpu.awake(card):   # it may have fallen asleep during the question
+            gpu.lact_request("confirm_pending_config", {"command": "revert"})
     except gpu.LactError:
         pass   # LACT reverts on its own timer as well
     why = "revert chosen" if answer == "revert" else f"no confirmation in {seconds:g} s"
@@ -333,7 +339,7 @@ def write_default_config() -> None:
 
 
 def reset(target: str) -> int:
-    cards, tuned = gpu.cards(), gpu.tuned()
+    cards, tuned = gpu.cards(wake=True), gpu.tuned()
     found = [c for c in cards if c.supported]
     if target != "all" and not any(c.slot == target for c in found) and target not in tuned:
         return 2
@@ -344,15 +350,17 @@ def reset(target: str) -> int:
             try:
                 ident = gpu.lact_id(slot)
                 if ident:
-                    gpu.lact_request("set_gpu_config", {"id": ident, "config": {"fan_control_enabled": False}})
+                    with gpu.awake(next((c for c in cards if c.slot == slot), None)):
+                        gpu.lact_request("set_gpu_config", {"id": ident, "config": {"fan_control_enabled": False}})
                     gpu.lact_request("confirm_pending_config", {"command": "confirm"})
                     put_back.add(slot)
             except gpu.LactError as e:
                 gpu.log(f"reset {slot}: {e}", warning=True)
-    # Nvidia has no driver files for sysfs_defaults(): without LACT the card keeps its values until the next start (with
-    # the kernel argument it did not get them in this one).
+    # Nvidia has no driver files for sysfs_defaults(), and a card that does not wake up has none now: without LACT the
+    # card keeps its values until the next start (with the kernel argument it did not get them in this one).
     waiting = [] if ESCAPE_KARG in cmdline().split() else \
-        [c.slot for c in cards if c.is_nvidia and c.slot in slots and c.slot in tuned and c.slot not in put_back]
+        [c.slot for c in cards if (c.is_nvidia or c.asleep) and c.slot in slots and c.slot in tuned
+         and c.slot not in put_back]
     state = gpu.read_state()
     for slot in list(state["cards"]) if target == "all" else slots:
         state["cards"].pop(slot, None)
@@ -365,7 +373,8 @@ def reset(target: str) -> int:
         run("systemctl", "disable", "--now", "lactd.service")
     for card in found:
         if card.slot in slots:
-            sysfs_defaults(card)
+            with gpu.awake(card):
+                sysfs_defaults(card)
     gpu.notice_file().unlink(missing_ok=True)
     gpu.log(f"reset {target}: driver defaults" + (f" after a restart ({' '.join(waiting)})" if waiting else "") +
             ("; lactd stopped" if not state["cards"] else ""), warning=bool(waiting))

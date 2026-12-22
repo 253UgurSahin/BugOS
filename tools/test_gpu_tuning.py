@@ -525,6 +525,143 @@ fan_ctrl = tuned_sys / "devices" / "pci0000:00" / SLOT / "gpu_od" / "fan_ctrl"
 (fan_ctrl / "fan_curve").write_text(FAN_CURVE)
 lactd.close()
 
+# A laptop's second card, asleep because nothing uses it: since kernel 6.13 its files then answer EPERM
+# (amdgpu_pm_get_access_if_active). Opening its render node wakes it (amdgpu_driver_open_kms).
+(TMP / "fakes").mkdir()
+(TMP / "fakes" / "asleep.py").write_text('''"""The files of a sleeping card answer EPERM until its render node is open."""
+import errno
+import os
+import pathlib
+
+GUARDED = ("power1_", "pp_od_clk_voltage", "fan_curve", "fan_zero_rpm", "gpu_metrics", "temp1_", "temp2_", "fan1_input")
+NODE = pathlib.Path(os.environ["BUGOS_DEV"]) / "dri" / "renderD128"
+AWAKE, OPENED = NODE.with_name("awake"), NODE.with_name("opened")    # it is awake now; one line for every time
+real = os.open, os.close, pathlib.Path.open, pathlib.Path.read_text
+fds = set()
+
+
+def os_open(path, *args, **kwargs):
+    fd = real[0](path, *args, **kwargs)
+    if os.fspath(path) == str(NODE):
+        fds.add(fd)
+        AWAKE.touch()
+        with open(OPENED, "a") as f:
+            f.write("opened\\n")
+    return fd
+
+
+def os_close(fd):
+    if fd in fds:
+        fds.remove(fd)
+        AWAKE.unlink()
+    real[1](fd)
+
+
+def refuse(path):
+    if path.name.startswith(GUARDED) and not AWAKE.exists():
+        raise PermissionError(errno.EPERM, "Operation not permitted", str(path))
+
+
+def path_open(self, mode="r", *args, **kwargs):
+    if "r" in mode:
+        refuse(self)
+    return real[2](self, mode, *args, **kwargs)
+
+
+def read_text(self, *args, **kwargs):
+    refuse(self)
+    return real[3](self, *args, **kwargs)
+
+
+def install():
+    os.open, os.close, pathlib.Path.open, pathlib.Path.read_text = os_open, os_close, path_open, read_text
+
+
+def remove():
+    os.open, os.close, pathlib.Path.open, pathlib.Path.read_text = real
+''')
+os.environ["BUGOS_DEV"] = str(TMP / "dev")
+(TMP / "dev" / "dri").mkdir(parents=True)
+(TMP / "dev" / "dri" / "renderD128").write_text("")
+sys.path.insert(0, str(TMP / "fakes"))
+import asleep  # noqa: E402
+
+ASLEEP_HELPER = [sys.executable, "-c", "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); import asleep; "
+                 "asleep.install(); sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name='__main__')",
+                 str(TMP / "fakes"), str(HELPER)]
+laptop = fake_sys("laptop", "0xfff7ffff")
+fake_card(laptop, 0, AMD, "0x7550", "amdgpu", gc=(12, 0, 1), od=OD_RDNA4, fan_curve=FAN_CURVE, zero_rpm=ZERO_RPM,
+          power=(213, 334, 304, 280), metrics=1)
+(laptop / "devices" / "pci0000:00" / SLOT / "drm" / "renderD128").mkdir(parents=True)
+awake_card = cards_on(laptop)[0]
+
+
+def times_woken() -> int:
+    """How many times the render node was opened, to wake the card."""
+    return len(asleep.OPENED.read_text().splitlines()) if asleep.OPENED.exists() else 0
+
+
+asleep.install()
+try:
+    c = cards_on(laptop)[0]
+    check(c.asleep and c.power is None and c.od is None and times_woken() == 0,
+          "a sleeping card: known as asleep, not as a card that can do nothing; only looking does not wake it")
+    with Real():
+        c = gpu.cards(wake=True)[0]
+    check(not c.asleep and c == awake_card and times_woken() == 1 and not asleep.AWAKE.exists(),
+          f"...woken once for the reading: everything it can do ({c})")
+finally:
+    asleep.remove()
+
+
+class FakeLactdAsleep(FakeLactd):
+    """lactd with the sleeping card: LACT reads the card's limits before it sets something, and gets EPERM too."""
+
+    def answer(self, req: dict):
+        if req["command"] == "set_gpu_config" and not asleep.AWAKE.exists():
+            return ValueError("Could not read allowed power cap range: Operation not permitted")
+        if req["command"] == "confirm_pending_config" and req["args"]["command"] == "revert":
+            self.reverted_awake = asleep.AWAKE.exists()
+        return super().answer(req)
+
+
+def run_asleep(state: Path, *args: str, stdin: str = "", **extra):
+    return subprocess.run([*ASLEEP_HELPER, *args], input=stdin, capture_output=True, text=True, timeout=60,
+                          env=helper_env(state, laptop, BUGOS_DEV=os.environ["BUGOS_DEV"], **extra))
+
+
+lactd = FakeLactdAsleep(TMP / "lactd.sock", IDENT)
+state = TMP / "state-asleep"
+r = run_asleep(state, "apply", SLOT, stdin=json.dumps({"power_cap": 250}) + "\nkeep\n")
+r2 = run_asleep(state, "apply", SLOT, stdin=json.dumps({"power_cap": 260}) + "\nrevert\n")
+journal = (state / "journal").read_text() if (state / "journal").exists() else ""
+check(r.stdout.split() == ["PENDING", "KEPT"] and r2.stdout.split() == ["PENDING", "REVERTED"]
+      and getattr(lactd, "reverted_awake", False) and '"power_cap": 280' in journal,
+      f"apply on a sleeping card: awake while LACT sets, reverts and is read back ({r.stdout!r} {r2.stdout!r} {journal!r})")
+no_node = {"BUGOS_DEV": str(TMP / "dev-without-a-node")}   # it does not wake up
+r = subprocess.run([*ASLEEP_HELPER, "apply", SLOT], input="{}\nkeep\n", capture_output=True, text=True, timeout=60,
+                   env=helper_env(state, laptop, **no_node))
+kept = json.loads((state / "state.json").read_text())["cards"] if (state / "state.json").exists() else None
+check(r.returncode == 4 and "PENDING" not in r.stdout and kept == {SLOT: {"power_cap": 250}},
+      f"a card that does not wake up: nothing is changed, and an empty set never replaces the kept values "
+      f"({r.returncode} {r.stdout!r} {kept})")
+gone = TMP / "state-asleep-reset"
+shutil.copytree(state, gone)
+r = subprocess.run([*ASLEEP_HELPER, "reset", SLOT], capture_output=True, text=True, timeout=60,
+                   env=helper_env(gone, laptop, **no_node))
+check(r.returncode == 4 and r.stdout.strip() == "RESTART"
+      and json.loads((gone / "state.json").read_text())["cards"] == {},
+      f"reset on a card that does not wake up: it has its defaults after a restart, and says so ({r.returncode})")
+r = run_asleep(state, "reset", SLOT)
+cap = laptop / "devices" / "pci0000:00" / SLOT / "hwmon" / "hwmon3" / "power1_cap"
+check(r.returncode == 0 and "set_gpu_config" in lactd.commands()[-2:] and cap.read_text().strip() == "304000000",
+      f"reset on a sleeping card: awake for LACT and for the driver's own defaults ({r.returncode} {cap.read_text()!r})")
+cap.write_text("280000000\n")
+(laptop / "devices" / "pci0000:00" / SLOT / "pp_od_clk_voltage").write_text(OD_RDNA4)
+(laptop / "devices" / "pci0000:00" / SLOT / "gpu_od" / "fan_ctrl" / "fan_curve").write_text(FAN_CURVE)
+(laptop / "devices" / "pci0000:00" / SLOT / "gpu_od" / "fan_ctrl" / "fan_zero_rpm_enable").write_text(ZERO_RPM)
+lactd.close()
+
 # Out of range: exit 3, no request at all.
 lactd = FakeLactd(TMP / "lactd.sock", IDENT)
 state = TMP / "state-range"
@@ -1520,7 +1657,7 @@ with Real():
 
     def open_card(root: Path, state: Path) -> None:
         os.environ.update(BUGOS_GPU_STATE=str(state), BUGOS_SYS=str(root))
-        page.card, page.probed = None, set()
+        page.card, page.cards, page.probed = None, [], set()
         page.ververs()
         settle()
 
@@ -1652,6 +1789,37 @@ with Real():
           f"page (a Radeon card and a Ryzen with graphics): Advanced tuning is with the card that needs it ({said})")
     for key in ("BUGOS_PROC", "BUGOS_SETTINGS_LOG"):
         os.environ.pop(key, None)
+
+    # B361: a card that sleeps when the page opens is woken once, and never by the page's own clock.
+    page.advanced_open = True
+    everything = ["power", "fan", "zero_rpm", "advanced", "clock", "voltage", "mclk", "lock"]
+    kept = {"power_cap": 280, "fan_curve": [[40, 30], [55, 40], [65, 55], [75, 75], [85, 100]]}
+    laptop_state = TMP / "page-asleep"
+    laptop_state.mkdir()
+    (laptop_state / "state.json").write_text(json.dumps({"cards": {SLOT: kept}}))
+    before = times_woken()
+    asleep.install()
+    try:
+        open_card(laptop, laptop_state)
+        first = (seen_rows(), page.power.value(), page.apply_button.isEnabled(), page.current_values(), times_woken() - before)
+        page.show_fan_now()
+        page.live.timeout.emit()
+        check(first == (everything, 280, False, kept, 1) and page.live.isActive() and times_woken() - before == 1,
+              f"page (a sleeping card): woken once, all its rows are there and Apply is off ({first} {times_woken() - before})")
+        os.environ["BUGOS_DEV"] = str(TMP / "dev-without-a-node")
+        page.ververs()
+        settle()
+        again = (seen_rows(), page.power.value(), page.apply_button.isEnabled(), page.current_values())
+        check(again == (everything, 280, False, kept),
+              f"page (it does not wake up any more): the last values stay, and Apply is off ({again})")
+        open_card(laptop, laptop_state)
+        page.power.balk.setValue(page.power.value() - 10)
+        never = (seen_rows(), page.apply_button.isEnabled(), page.current_values(), page.reset_button.isEnabled())
+        check(never == (["advanced", "lock"], False, kept, True),
+              f"page (it never woke up): no made-up values, Apply is off and nothing kept is dropped ({never})")
+    finally:
+        asleep.remove()
+        os.environ["BUGOS_DEV"] = str(TMP / "dev")
 sg.KeepDialog = real_keep
 sg.vraag_ja = real_vraag
 lactd.close()

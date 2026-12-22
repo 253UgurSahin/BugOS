@@ -22,6 +22,8 @@ What is offered, per AMD card (vendor 0x1002, driver amdgpu), only where sysfs h
   clock (OD_SCLK, RDNA 1-3), voltage offset (OD_VDDGFX_OFFSET), max memory clock (OD_MCLK), all with OD_RANGE.
 - Graphics inside the processor: amdgpu always gives its OD_SCLK table, so overdrive unlocks nothing there. It takes a
   clock limit only while power_dpm_force_performance_level is 'manual', and forgets it in 'auto'.
+- A laptop's second card sleeps while nothing uses it. Since kernel 6.13 its files then answer EPERM
+  (amdgpu_pm_get_access_if_active): cards(wake=True) wakes it for the reading, awake() for LACT.
 
 What is offered per Nvidia card on the proprietary driver (vendor 0x10de, driver nvidia), the Nvidia App's
 "Performance" set. LACT reads it through NVML (it dlopens libnvidia-ml.so.1, from the driver's libnvidia-ml or
@@ -36,12 +38,14 @@ password for the active session) reads the limits once per driver version and ke
 state.json. On a computer with such an Nvidia card (BugOS for Nvidia, a hybrid laptop) only the Nvidia card is tuned.
 Intel and nouveau: not offered ("Tuning isn't available for this graphics card.").
 
-Test hooks: BUGOS_SYS (a fake /sys), BUGOS_GPU_STATE (instead of /var/lib/bugos/gpu), BUGOS_LACT_SOCKET,
-BUGOS_LACT_CONFIG, BUGOS_GPU_LOG (also write journal lines to this file).
+Test hooks: BUGOS_SYS (a fake /sys), BUGOS_DEV (a fake /dev), BUGOS_GPU_STATE (instead of /var/lib/bugos/gpu),
+BUGOS_LACT_SOCKET, BUGOS_LACT_CONFIG, BUGOS_GPU_LOG (also write journal lines to this file).
 """
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import json
 import os
 import re
@@ -99,10 +103,14 @@ def lact_config_path() -> Path:
     return Path(os.environ.get("BUGOS_LACT_CONFIG", "/etc/lact/config.yaml"))
 
 
-def _read(path: Path) -> str:
+def _read(path: Path, refused: list[Path] | None = None) -> str:
+    """A file's text, "" when there is none. refused gets the path when the driver does not answer: EPERM while the card
+    sleeps, EBUSY while it is being reset."""
     try:
         return path.read_text(encoding="utf-8", errors="replace").strip()
-    except OSError:
+    except OSError as e:
+        if refused is not None and e.errno in (errno.EPERM, errno.EBUSY):
+            refused.append(path)
         return ""
 
 
@@ -298,6 +306,7 @@ class Card:
     nvml: NvmlInfo | None = None          # Nvidia: the limits LACT read through NVML (None: not read yet)
     beside_nvidia: bool = False           # an AMD card next to an Nvidia card on the nvidia driver: not tuned
     integrated: bool = False              # AMD graphics inside the processor: a clock table without overdrive
+    asleep: bool = False                  # the driver did not let its values be read: not known, not "cannot do it"
 
     @property
     def full_name(self) -> str:
@@ -347,10 +356,11 @@ def _hwmon(device: Path) -> Path | None:
     return found[0] if found else None
 
 
-def _power(hwmon: Path | None) -> PowerRange | None:
+def _power(hwmon: Path | None, refused: list[Path]) -> PowerRange | None:
     if hwmon is None:
         return None
-    vals = [_int(_read(hwmon / n)) for n in ("power1_cap_min", "power1_cap_max", "power1_cap_default", "power1_cap")]
+    vals = [_int(_read(hwmon / n, refused))
+            for n in ("power1_cap_min", "power1_cap_max", "power1_cap_default", "power1_cap")]
     if any(v is None for v in vals) or vals[1] <= vals[0]:
         return None
     lo, hi, default, now = (round(v / 1_000_000) for v in vals)
@@ -381,27 +391,49 @@ def read_card(gc: _drivers.GraphicsCard, device: Path | None) -> Card:
         return card
     if not card.supported:
         return card
+    refused: list[Path] = []
     card.hwmon = _hwmon(device)
     card.generation = _upscaling.amd_generation(device, gc.slot, gc.device_id)
-    card.power = _power(card.hwmon)
+    card.power = _power(card.hwmon, refused)
     fan_ctrl = device / "gpu_od" / "fan_ctrl"
-    card.fan_curve = parse_fan_curve(_read(fan_ctrl / "fan_curve"))
+    card.fan_curve = parse_fan_curve(_read(fan_ctrl / "fan_curve", refused))
     if card.fan_curve is not None:
         card.fan = "pmfw"
     elif (card.generation is None or card.generation < 11) and card.hwmon is not None \
             and (card.hwmon / "pwm1_enable").exists() and (card.hwmon / "pwm1").exists():
         card.fan = "pwm"
-    card.zero_rpm = parse_zero_rpm(_read(fan_ctrl / "fan_zero_rpm_enable"))
-    card.zero_rpm_stop = parse_zero_rpm_stop(_read(fan_ctrl / "fan_zero_rpm_stop_temperature"))
-    od_text = _read(device / "pp_od_clk_voltage")
+    card.zero_rpm = parse_zero_rpm(_read(fan_ctrl / "fan_zero_rpm_enable", refused))
+    card.zero_rpm_stop = parse_zero_rpm_stop(_read(fan_ctrl / "fan_zero_rpm_stop_temperature", refused))
+    od_text = _read(device / "pp_od_clk_voltage", refused)
     card.od = parse_od(od_text)
     card.integrated = _integrated(device, od_text)
+    card.asleep = bool(refused)
     return card
 
 
-def cards() -> list[Card]:
+@contextlib.contextmanager
+def awake(card: Card | None):
+    """Wake an AMD card that sleeps, and keep it awake while something reads or sets its values: opening its render node
+    does that. It goes back to sleep by itself, a few seconds after nothing uses it any more."""
+    fd = None
+    if card is not None and card.vendor == "amd" and card.path is not None:
+        try:
+            for node in sorted((card.path / "drm").glob("renderD*"))[:1]:
+                fd = os.open(os.path.join(os.environ.get("BUGOS_DEV", "/dev"), "dri", node.name),
+                             os.O_RDWR | os.O_CLOEXEC)
+        except OSError as e:
+            log(f"{card.slot}: could not wake the card: {e}")
+    try:
+        yield
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def cards(wake: bool = False) -> list[Card]:
     """Every graphics card, with what can be tuned on it. Next to an Nvidia card on the nvidia driver (a hybrid
-    laptop's integrated graphics, BugOS for Nvidia) an AMD card is not tuned: only the Nvidia card is."""
+    laptop's integrated graphics, BugOS for Nvidia) an AMD card is not tuned: only the Nvidia card is. wake: a card that
+    sleeps is woken for the reading; without it that card only says that it is asleep."""
     if _c_voorbeeld():
         return sample_cards()
     gcs = _drivers.graphics_cards()
@@ -412,6 +444,11 @@ def cards() -> list[Card]:
         card = read_card(gc, dirs.get(gc.slot))
         if nvidia and card.vendor == "amd":
             card.beside_nvidia = True
+        elif card.asleep and wake:
+            with awake(card):
+                card = read_card(gc, dirs.get(gc.slot))
+            if card.asleep:
+                log(f"{card.slot}: the card did not wake up, its values are not known", warning=True)
         found.append(card)
     return found
 

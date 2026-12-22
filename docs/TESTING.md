@@ -387,6 +387,10 @@ Write down what you see; a photo of the screen helps when something is wrong.
       **Advanced** holds **Max GPU clock**; lower it, **Apply**, **Keep changes**: a game's clock in MangoHud stays
       under it, `cat /sys/class/drm/card*/device/power_dpm_force_performance_level` says manual, and auto again after
       **Reset**. Ryzen 4000 and 5000: no Performance tuning section at all
+- [ ] A laptop with a second AMD card: do nothing for ten seconds, so that it sleeps
+      (`cat /sys/class/drm/card*/device/power/runtime_status` says suspended), then open **Graphics card**: its rows are
+      there with your values and **Apply** is off. The card sleeps again a few seconds later, with the page still open.
+      Change the **Power limit** and click nothing at the question: after 15 seconds the old value is back
 - [ ] A custom fan curve: the fans follow it (`sensors`, fan1_input), "Now: … °C · … RPM" updates every two seconds
 - [ ] A custom fan curve with every point at 100 % and **Zero RPM** on, idle at about 40 °C: 0 RPM is expected (the
       firmware keeps the fans stopped below the zero RPM stop temperature). `journalctl -t bugos-gpu` has a

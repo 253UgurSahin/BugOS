@@ -437,7 +437,7 @@ class GraphicsCardPage(Blad):
         else:
             state, notice = gpu.read_state(), gpu.reset_notice()
             overdrive = {"on": gpu.overdrive_on(), "asked": gpu.overdrive_asked(state)}
-        found = gpu.cards()
+        found = gpu.cards(wake=True)
         probing = []
         # An Nvidia card's limits come from NVML through LACT, whose socket is root-only: the helper reads them once
         # per driver (polkit org.bugos.gpu.probe: no password for the active session), then nvml.json has them.
@@ -450,7 +450,7 @@ class GraphicsCardPage(Blad):
                 except (OSError, subprocess.SubprocessError):
                     pass
         if probing:
-            found = gpu.cards()
+            found = gpu.cards(wake=True)
         return {"cards": found, "state": state, "overdrive": overdrive, "notice": notice, "offers": up.offers(),
                 "upscaling": {k: up.status(k) for k in up.KINDS}, "probed": probing}
 
@@ -459,7 +459,9 @@ class GraphicsCardPage(Blad):
         data = data or {"cards": [], "state": {"cards": {}}, "overdrive": {"on": False, "asked": None},
                         "notice": False, "offers": [], "upscaling": {}}
         self.probed.update(data.get("probed", []))
-        self.cards = list(data["cards"])
+        # A card that sleeps and does not wake up can still do what it could: it keeps the values it had here.
+        known = {(c.slot, c.pci_id()): c for c in self.cards if not c.asleep}
+        self.cards = [known.get((c.slot, c.pci_id()), c) if c.asleep else c for c in data["cards"]]
         self.state, self.overdrive = data["state"], data["overdrive"]
         slot = self.card.slot if self.card and any(c.slot == self.card.slot for c in self.cards) \
             else gpu.default_slot(self.cards)
@@ -697,8 +699,9 @@ class GraphicsCardPage(Blad):
 
     def current_values(self) -> dict:
         """What Apply sends: the values that were kept, with only what was changed here on top. A control that nobody
-        touched adds nothing, whatever it shows. The driver's own value is left out."""
-        values = {k: v for k, v in self.saved.items() if k in self.shown}
+        touched adds nothing, whatever it shows. The driver's own value is left out. A kept value that the card does not
+        have (any more) is dropped, but not because the card sleeps."""
+        values = {k: v for k, v in self.saved.items() if k in self.shown or self.card.asleep}
         for key, value in self.changed().items():
             own = self.card.power.default if key == "power_cap" else 0 if key.endswith("_offset") else None
             values[key] = None if value == own else value
