@@ -11,6 +11,7 @@ import importlib.util
 import os
 import random
 import re
+import signal
 import sys
 import tempfile
 import time
@@ -454,6 +455,30 @@ pid = ss.pid
 ss.stop()
 time.sleep(0.3)
 klopt(ss.proces.poll() is not None, "stoppen stopt ook de shell zelf")
+# B233: the Terminal can be started by a program that ignores Ctrl+C itself: everything a script starts with '&' gets
+# that along, and so did every command typed in the Terminal. A terminal starts its shell with the normal signals.
+before = signal.signal(signal.SIGINT, signal.SIG_IGN), signal.signal(signal.SIGQUIT, signal.SIG_IGN)
+sch = bt.Scherm(60, 10)
+ss = bt.Sessie(["/bin/bash", "--noprofile", "--norc", "-i"], str(THUIS), None, 60, 10)
+signal.signal(signal.SIGINT, before[0]), signal.signal(signal.SIGQUIT, before[1])
+pomp(ss, sch, "$")
+stopped = []
+for command, key in ((b"sleep 31\r", "c"), (b"sleep 32\r", "\\")):
+    ss.schrijf(command)
+    eind = time.monotonic() + 5
+    while ss.voorgrond() != "sleep" and time.monotonic() < eind:
+        pomp(ss, sch, s_max=0.1)
+    began = ss.voorgrond()
+    ss.schrijf(bt.toets(tekst=key, ctrl=True))
+    eind = time.monotonic() + 3
+    while ss.voorgrond() is not None and time.monotonic() < eind:
+        pomp(ss, sch, s_max=0.1)
+    stopped.append((began, ss.voorgrond()))
+    if ss.voorgrond() is not None:
+        os.killpg(os.tcgetpgrp(ss.fd), signal.SIGKILL)   # leave nothing behind when this goes wrong
+        pomp(ss, sch, s_max=0.3)
+klopt(stopped == [("sleep", None)] * 2, f"started by a program that ignores Ctrl+C: it still stops a command here ({stopped})")
+ss.stop()
 try:
     bt.Sessie(["/bestaat/niet"], None, None, 40, 5)
     klopt(False, "een programma dat niet bestaat geeft een fout")

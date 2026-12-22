@@ -1357,9 +1357,13 @@ def lees_args(args: list[str]) -> dict:
 
 
 def _eigen_terminal() -> None:
-    """In het nieuwe proces (na fork, vóór exec): de pty wordt de terminal van deze sessie (zonder dit klaagt bash
-    'no job control' en werkt Ctrl+C niet)."""
+    """In the new process (after fork, before exec): the pty becomes the terminal of this session (without it bash says
+    'no job control' and Ctrl+C does nothing), and the signals are the normal ones again: a program that a script
+    started with '&' ignores Ctrl+C, and what it starts gets that along (B233)."""
     fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+    for s in signal.valid_signals() - {signal.SIGKILL, signal.SIGSTOP}:
+        if signal.getsignal(s) is signal.SIG_IGN:
+            signal.signal(s, signal.SIG_DFL)
 
 
 class Sessie:
