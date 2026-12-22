@@ -632,7 +632,7 @@ class Rekenmachine(QWidget):
             return
         if self.klaar or not self.som:
             return
-        som = rm.sluit_haakjes(self.som.rstrip("+-*/^("))
+        som = rm.sluit_haakjes(self.som.rstrip(rm.OPERATOREN + rm.SIGN + "("))
         if not som:
             return
         try:
@@ -645,7 +645,7 @@ class Rekenmachine(QWidget):
         self.vorige_som = self.mooi(som)
         self.uitkomst = uitkomst
         self.klaar = True
-        if not rm.re.fullmatch(r"-?(\d+\.?\d*|\.\d+)", som):     # een los getal hoort niet in de geschiedenis
+        if not rm.is_number(som):                                 # een los getal hoort niet in de geschiedenis
             self.geschiedenis.insert(0, (self.mooi(som), uitkomst))
             del self.geschiedenis[MAX_GESCHIEDENIS:]
             self._hist_bij()
@@ -657,14 +657,8 @@ class Rekenmachine(QWidget):
         elif code == "MR":
             if self.geheugen is None:
                 return
-            tekst = rm.als_getal_tekst(self.geheugen)
-            if self.klaar or self.fout or not self.som:
-                self.som, self.klaar, self.fout, self.vorige_som = tekst, False, "", ""
-            elif self.som[-1] in rm.OPERATOREN + "(":
-                self.som += tekst if not tekst.startswith("-") or self.som[-1] != "-" else f"({tekst})"
-            else:
-                rest = rm.wis_invoer(self.som)
-                self.som = rest + (tekst if not (tekst.startswith("-") and rest.endswith("-")) else f"({tekst})")
+            self._nieuw_begin()
+            self.som = rm.put(self.som, rm.als_getal_tekst(self.geheugen))
         else:
             waarde = self.huidige_waarde()
             if waarde is None:
@@ -690,10 +684,10 @@ class Rekenmachine(QWidget):
         elif self.klaar and self.uitkomst is not None:
             self.boven_regel.setText("" if strook else self.vorige_som)
             self.groot.zet(self.getal(self.uitkomst), is_teken=True)
-        elif self.som and not rm.re.fullmatch(r"-?(\d+\.?\d*|\.\d+)", self.som):
+        elif self.som and not rm.is_number(self.som):
             # Something to work out: the sum above, the answer already below it (lighter until you press =).
             self.boven_regel.setText(self.mooi(self.som))
-            w = rm.probeer(rm.sluit_haakjes(self.som.rstrip("+-*/^(")), self.inst["graden"])
+            w = rm.probeer(rm.sluit_haakjes(self.som.rstrip(rm.OPERATOREN + rm.SIGN + "(")), self.inst["graden"])
             if w is not None:
                 self.groot.zet(self.getal(w), "tekst2", is_teken=True)
             else:
@@ -739,9 +733,7 @@ class Rekenmachine(QWidget):
         if som is None:
             return
         self._nieuw_begin()
-        if self.som and self.som[-1] not in rm.OPERATOREN + "(":
-            self.som = rm.wis_invoer(self.som)
-        self.som += som if self.som == "" or som[0] != "-" else f"({som})"
+        self.som = rm.put(self.som, som)
         self.bij()
 
     def keyPressEvent(self, e) -> None:  # noqa: N802

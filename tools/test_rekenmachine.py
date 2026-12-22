@@ -122,9 +122,23 @@ klopt(typ("%") == "" and typ("50%") == "50%" and typ("5!") == "5!", "% en ! alle
 klopt(rm.pas_toe("9", "sqrt") == "sqrt(9)" and rm.pas_toe("5+4", "sqr") == "5+sqr(4)" and rm.pas_toe("5+", "sqrt") == "5+sqrt(5)"
       and rm.pas_toe("(1+2)", "inv") == "inv((1+2))" and rm.pas_toe("sqrt(9)", "sqr") == "sqr(sqrt(9))" and rm.pas_toe("", "sqrt") == "sqrt(0)",
       "√, x², 1/x op het laatste getal, zoals Windows (5 + √ = 5 + √(5))")
-klopt(rm.wissel_teken("12+3") == "12+-3" and rm.wissel_teken("12+-3") == "12+3" and rm.wissel_teken("5") == "-5"
+klopt(rm.wissel_teken("12+3") == "12+~3" and rm.wissel_teken("12+~3") == "12+3" and rm.wissel_teken("12+-3") == "12+3"
+      and rm.wissel_teken("5") == "~5" and rm.wissel_teken("~5") == "5"
       and rm.wissel_teken("-5") == "5" and rm.wissel_teken("sqrt(9)") == "negate(sqrt(9))"
       and rm.wissel_teken("negate(sqrt(9))") == "sqrt(9)" and uit(rm.wissel_teken("10-3")) == "13", "± (F9)")
+# B435: ~ is the minus of a negative number (an answer, the memory, or made with ±); a - that you type still counts after
+# the power, as at school.
+klopt([uit(s) for s in ("~5^2", "-5^2", "sqr(~5)", "2+~3^2", "2^~1", "200+~10%", "~5!", "sqrt(~5)", "10-~5", "~(2+3)", "~", "5~")]
+      == ["25", "-25", "25", "11", "0,5", "180", "!ongeldig", "!ongeldig", "15", "-5", "!ongeldig", "!ongeldig"],
+      "a negative number takes its minus along")
+klopt([rm.toon_som(s) for s in ("~5", "12+~3*2", "~5^2", "10-~5", "sqr(~5)", "~5!", "2^~1", "~")]
+      == ["−5", "12 + −3 × 2", "(−5)^2", "10 − (−5)", "sqr(−5)", "(−5)!", "2^−1", "−"], "and shows brackets where they matter")
+klopt(typ("+", "5*~") == "5+" and typ("-3", "5*~") == "5*-3" and typ("3.5", "~") == "~3.5" and typ("(2", "~") == "~(2"
+      and typ(")", "(5+~") == "(5+" and typ("%", "~") == "" and rm.weg("~5") == "~" and rm.weg("~") == ""
+      and rm.wis_invoer("12+~3") == "12+" and rm.plak("~5") is None and rm.plak("-5") == "~5" and rm.plak("-5+3") == "-5+3",
+      "typing goes on after ±, and an operator takes a loose minus away")
+klopt([rm.put(*x) for x in (("", "~5"), ("2+", "~5"), ("2+3", "7"), ("2*~", "7"), ("2*~", "~7"), ("2*", "-1+3"), ("", "-1+3"))]
+      == ["~5", "2+~5", "2+7", "2*~7", "2*7", "2*(-1+3)", "-1+3"], "MR and paste: in the place of the number you were typing")
 klopt(rm.weg("5+sqrt(") == "5+" and rm.weg("2*pi") == "2*" and rm.weg("12") == "1" and rm.weg("") == "",
       "Backspace: 'sqrt(' en π in één keer")
 klopt(rm.wis_invoer("12+345") == "12+" and rm.wis_invoer("12+") == "12+", "CE: alleen het laatste getal weg")
@@ -213,6 +227,44 @@ klopt(w.boven_regel.text() == "√(9)" and w.groot.text() == "3", "√ key: on t
 w.druk("=")
 w.druk("sqr")
 klopt(w.boven_regel.text() == "sqr(3)" and w.groot.text() == "9", "after =: x² on the answer")
+
+# B435: the keys x², √, |x|, ^, cos and n! on a negative number: the minus goes along.
+_strip = list(w.geschiedenis)
+
+
+def with_keys(*codes: str) -> tuple[str, str]:
+    w.druk("C")
+    for c in codes:
+        w.druk(c)
+    return w.boven_regel.text(), w.groot.text()
+
+
+for _name, _codes, _expect in (
+        ("3 − 8 = x²", ("3", "-", "8", "=", "sqr"), ("sqr(−5)", "25")),
+        ("3 − 8 = |x|", ("3", "-", "8", "=", "abs"), ("abs(−5)", "5")),
+        ("0 − 60 = cos", ("0", "-", "6", "0", "=", "cos"), ("cos(−60)", "0,5")),
+        ("3 − 8 = √ =", ("3", "-", "8", "=", "sqrt", "="), ("√(−5) =", "Ongeldige invoer")),
+        ("0 − 5 = n! =", ("0", "-", "5", "=", "!", "="), ("(−5)! =", "Ongeldige invoer")),
+        ("3 − 8 = ^ 2", ("3", "-", "8", "=", "^", "2"), ("(−5)^2", "25")),
+        ("3 − 8 = + 1", ("3", "-", "8", "=", "+", "1"), ("−5 + 1", "-4")),
+        ("5 ± x²", ("5", "±", "sqr"), ("sqr(−5)", "25")),
+        ("5 ± 3 (typing goes on)", ("5", "±", "3"), ("", "−53")),
+        ("± 5 x²", ("±", "5", "sqr"), ("sqr(−5)", "25")),
+        ("2 + 3 ± ^ 2", ("2", "+", "3", "±", "^", "2"), ("2 + (−3)^2", "11")),
+        ("5 ± MS C MR x²", ("5", "±", "MS", "C", "MR", "sqr"), ("sqr(−5)", "25")),
+        ("10 − MR", ("5", "±", "MS", "C", "1", "0", "-", "MR"), ("10 − (−5)", "15")),
+        ("10 × 3, then MR", ("5", "±", "MS", "C", "1", "0", "*", "3", "MR"), ("10 × −5", "-50")),
+        ("8 = MR", ("5", "±", "MS", "C", "8", "=", "MR"), ("", "−5")),
+        ("a minus that you type: − 5 ^ 2", ("-", "5", "^", "2"), ("−5^2", "-25"))):
+    _got = with_keys(*_codes)
+    klopt(_got == _expect, f"{_name}: {_got}")
+w.druk("MC")
+w.druk("C")
+QApplication.clipboard().setText("-5")
+w.plak()
+w.druk("sqr")
+klopt(w.groot.text() == "25", f"a negative number that you paste, too ({w.boven_regel.text()} {w.groot.text()})")
+w.geschiedenis[:] = _strip
 w.druk("C")
 toetsen("8/0")
 enter()

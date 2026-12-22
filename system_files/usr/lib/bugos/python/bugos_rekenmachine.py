@@ -21,6 +21,8 @@ MAX_FACULTEIT = 3248   # 3249! past niet meer (net als in Windows)
 FUNCTIES = {"sqrt", "sqr", "inv", "negate", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "abs"}
 CONSTANTEN = {"pi": Decimal("3.141592653589793238462643383279503"), "e": Decimal("2.718281828459045235360287471352662")}
 OPERATOREN = "+-*/^"
+SIGN = "~"             # the minus of a negative number: an answer, the memory, or made with ±. It goes along with the number
+#                        in everything you do next: (−5)^2 = 25. A - that you type counts after the power: −5^2 = −25 (B435).
 
 
 class Fout(Exception):
@@ -53,7 +55,7 @@ def tokens(som: str) -> list[tuple[str, str]]:
                 raise Fout("ongeldig")
             uit.append(("naam", naam))
         elif teken is not None and teken.strip():
-            if teken not in OPERATOREN + "()%!":
+            if teken not in OPERATOREN + "()%!" + SIGN:
                 raise Fout("ongeldig")
             uit.append(("teken", teken))
     return uit
@@ -182,6 +184,8 @@ class _Lezer:
                 raise Fout("ongeldig")
             self.neem()
             return binnen
+        if tekst == SIGN:
+            return -self.basis()
         raise Fout("ongeldig")
 
 
@@ -311,10 +315,10 @@ def als_getal_tekst(d: Decimal) -> str:
         d = +d
     if d.is_zero():
         return "0"
-    tekst = format(d, "f")
+    tekst = format(abs(d), "f")
     if "." in tekst:
         tekst = tekst.rstrip("0").rstrip(".")
-    return tekst
+    return (SIGN if d < 0 else "") + tekst
 
 
 def _groepen(heel: str, punt: str) -> str:
@@ -340,10 +344,19 @@ def toon_som(som: str, komma: str = ",", punt: str = ".") -> str:
         return som
     uit = []
     vorige: tuple[str, str] | None = None
-    for soort, tekst in stukken:
+    close = ""
+    for i, (soort, tekst) in enumerate(stukken):
         if soort == "getal":
             heel, punt_erin, rest = tekst.partition(".")
-            uit.append(_groepen(heel, punt) + (komma if punt_erin else "") + rest)
+            uit.append(_groepen(heel, punt) + (komma if punt_erin else "") + rest + close)
+            close = ""
+        elif tekst == SIGN:
+            # Between brackets where the minus would read as something else: (−5)^2 and 10 − (−5).
+            number, after = (*stukken[i + 1:i + 3], ("", ""), ("", ""))[:2]
+            if number[0] == "getal" and (after[1] in ("^", "!") or vorige == ("teken", "-")):
+                uit.append("(")
+                close = ")"
+            uit.append("−")
         elif soort == "naam":
             uit.append(_MOOI.get(tekst, tekst))
         elif tekst in "+-*/^":
@@ -368,8 +381,19 @@ def _laatste_getal(som: str) -> str:
     return m.group(1) if m else ""
 
 
+def is_number(som: str) -> bool:
+    """Is this sum just one number, with nothing to work out?"""
+    return bool(re.fullmatch(rf"[-{SIGN}]?(\d+\.?\d*|\.\d+)", som))
+
+
 def begin_laatste(som: str) -> int | None:
-    """Waar het laatste 'ding' van de som begint (een getal, π, (…), √(…), met ! of % erachter). None: geen."""
+    """Waar het laatste 'ding' van de som begint (een getal, π, (…), √(…), met ! of % erachter). None: geen.
+    The minus of a negative number (SIGN) is part of it."""
+    b = _begin_without_sign(som)
+    return b - 1 if b and som[b - 1] == SIGN else b
+
+
+def _begin_without_sign(som: str) -> int | None:
     i = len(som)
     while i > 0 and som[i - 1] in "!%":
         i -= 1
@@ -410,6 +434,8 @@ def open_haakjes(som: str) -> int:
 
 def tik(som: str, teken: str) -> str:
     """Typ één teken (cijfer, komma als '.', + - * / ^ ( ) % !). Wat niet kan, doet niets."""
+    if som.endswith(SIGN) and not teken.isdigit() and teken not in ".(":
+        som = som[:-1]                       # ± and then no number: the minus goes
     laatste = som[-1:] if som else ""
     if teken.isdigit():
         if laatste in (")", "!", "%"):
@@ -498,12 +524,14 @@ def wissel_teken(som: str) -> str:
     som = som.rstrip(".")
     b = begin_laatste(som)
     if b is None:
-        return som if som else "-"
+        return som if som else SIGN
     stuk = som[b:]
+    if stuk.startswith(SIGN):
+        return som[:b] + stuk[1:]
     if re.fullmatch(r"\d+\.?\d*|\.\d+", stuk):
         if b > 0 and som[b - 1] == "-" and (b == 1 or som[b - 2] in OPERATOREN + "("):
             return som[:b - 1] + stuk
-        return som[:b] + "-" + stuk
+        return som[:b] + SIGN + stuk
     if stuk.startswith("negate(") and stuk.endswith(")") and begin_laatste(som[:-1] + ")") == b:
         return som[:b] + stuk[len("negate("):-1]
     return som[:b] + "negate(" + stuk + ")"
@@ -527,6 +555,15 @@ def wis_invoer(som: str) -> str:
     return som[:b]
 
 
+def put(som: str, piece: str) -> str:
+    """The memory or a pasted sum behind this one, in the place of the number you were typing (if any)."""
+    if som and som[-1] not in OPERATOREN + SIGN + "(":
+        som = wis_invoer(som)
+    if som.endswith(SIGN) and piece.startswith(SIGN):
+        return som[:-1] + piece[1:]
+    return som + (f"({piece})" if som and piece.startswith("-") else piece)
+
+
 def plak(tekst: str, komma: str = ",") -> str | None:
     """Iets geplakt (Ctrl+V): als het een getal of som is, die som; anders None."""
     s = tekst.strip().replace("×", "*").replace("÷", "/").replace("−", "-").replace("π", "pi").replace("√", "sqrt")
@@ -541,8 +578,10 @@ def plak(tekst: str, komma: str = ",") -> str | None:
     if s.endswith("="):
         s = s[:-1]
     s = re.sub(r"(\d)[eE]([+-]?\d+)", r"\1*10^(\2)", s)   # 1,5e+20 (zoals de Rekenmachine hem laat zien)
-    if not s or len(s) > 500:
+    if not s or len(s) > 500 or SIGN in s:
         return None
+    if s[0] == "-" and is_number(s):
+        s = SIGN + s[1:]
     try:
         tokens(s)
     except Fout:
