@@ -353,6 +353,18 @@ klopt(bb.een_terug_doel(_eigen12, _eigen12, THUIS) is None
       and bb.een_terug_doel(_eigen12, _eigen12 / "Documents" / "naar-buiten", THUIS) is None,
       "D-12: alleen wat echt in een map van de back-up staat (niet de back-up zelf, het lijstje of iets daarbuiten)")
 (_eigen12 / "Documents" / "naar-buiten").unlink()
+# B180: a link in the backup comes back under its own name. It got the name of the file it points to, so it pointed to itself.
+(_eigen12 / "Documents" / "invoice.txt").write_text("the invoice")
+(_eigen12 / "Documents" / "latest").symlink_to("invoice.txt")
+for _ding in ("latest", "invoice.txt"):
+    _doel = bb.een_terug_doel(_eigen12, _eigen12 / "Documents" / _ding, THUIS)
+    _sp3.run(bb.een_terug_opdracht(_eigen12 / "Documents" / _ding, _doel), capture_output=True)
+_back = {n: (THUIS / "Documents" / n) for n in ("latest", "invoice.txt", "invoice (2).txt")}
+klopt(_back["latest"].is_symlink() and not _back["invoice.txt"].is_symlink() and _back["latest"].read_text() == "the invoice"
+      and not _back["invoice (2).txt"].exists(),
+      f"B180: a link comes back as itself, and the file it points to under its own name ({ {n: p.exists() for n, p in _back.items()} })")
+for _p in [*_back.values(), _eigen12 / "Documents" / "latest", _eigen12 / "Documents" / "invoice.txt"]:
+    _p.unlink(missing_ok=True)
 
 # D-12: het kiesvenster toont de back-up als boom (zonder het lijstje van BugOS) en geeft het gekozen ding terug.
 from PySide6.QtCore import QTimer as _QT12  # noqa: E402

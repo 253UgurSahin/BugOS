@@ -138,7 +138,9 @@ def een_terug_doel(bron: Path, ding: Path, thuis: Path) -> Path | None:
     net als de rest van BugOS. None: het ligt niet in een map van de back-up (de back-up zelf, of daarbuiten, ook
     niet via een snelkoppeling die de back-up uit wijst)."""
     try:
-        rel = ding.resolve().relative_to(bron.resolve())
+        ding.resolve().relative_to(bron.resolve())
+        # A link keeps its own name, not the one of the file it points to (B180).
+        rel = (ding.parent.resolve() / ding.name).relative_to(bron.resolve())
     except (OSError, ValueError):
         return None
     if not rel.parts or rel.parts[0].startswith(".") or rel.parts[0] == LIJSTJE:
