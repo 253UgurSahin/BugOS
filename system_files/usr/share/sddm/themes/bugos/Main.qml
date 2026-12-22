@@ -11,7 +11,7 @@
 //   sessionModel  rollen name, file, comment; lastIndex, count
 //   keyboard      capsLock
 //   config        theme.conf ([General] background)
-//   primaryScreen dit scherm is het hoofdscherm (alleen daar het inlogvak; op de andere alleen de achtergrond)
+//   primaryScreen SDDM's main monitor; only said once per window, so not used here (see 'hoofd' below)
 // De pictogrammen zijn de lijnen van het BugOS-pictogrammenthema (/usr/share/icons/BugOS, 24x24, lijn 2), hier als
 // vormen getekend (QtQuick.Shapes): scherp op elk scherm, in elke kleur, zonder extra onderdeel om SVG te lezen.
 // Lukt het laden van dit bestand niet, dan valt SDDM zelf terug op zijn ingebouwde scherm (GreeterApp.cpp): inloggen
@@ -31,7 +31,11 @@ Rectangle {
     readonly property color accent: "#DE2F3E"
     readonly property bool nederlands: Qt.locale().name.indexOf("nl") === 0
     function tr(nl, en) { return nederlands ? nl : en }
-    readonly property bool hoofd: typeof primaryScreen === "undefined" ? true : primaryScreen
+    // The clock and the sign-in box are on one monitor, the others only show the wallpaper. SDDM makes a window for each
+    // monitor and says 'primaryScreen' once, at that moment. That was wrong for a monitor that went off and on again or was
+    // switched on after the computer, and for the ones that were left when the primary one went away: there was no password
+    // field anywhere (B188). So look at the monitors that are there now: the first one has the box.
+    readonly property bool hoofd: Qt.application.screens.length < 2 || Screen.name === Qt.application.screens[0].name
 
     // De pictogrammen (paden uit het BugOS-thema; cirkels en rechthoeken als boog- en lijnstukken).
     readonly property var paden: ({
@@ -359,6 +363,7 @@ Rectangle {
         id: blok
         objectName: "inlogBlok"
         visible: root.hoofd
+        onVisibleChanged: if (visible) root.focusField()   // the box came to this monitor
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: Math.round(root.height * 0.13)
@@ -719,10 +724,12 @@ Rectangle {
         }
     }
 
-    Component.onCompleted: {
+    // Start typing at once: your name when there is no list of accounts, otherwise your password.
+    function focusField() {
         if (userModel.count === 0)
             naamVeld.forceActiveFocus()
         else
             wachtwoord.forceActiveFocus()
     }
+    Component.onCompleted: focusField()
 }

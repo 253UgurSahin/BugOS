@@ -8,7 +8,7 @@ broncode van SDDM (GreeterApp.cpp, GreeterProxy.h, UserModel, SessionModel). Wat
   - een andere gebruiker kiezen (pijltjes), een andere sessie (de proefsessie met de nieuwe schil);
   - geen gebruikerslijst: dan typ je je inlognaam;
   - de knoppen voor slaapstand, opnieuw opstarten en uitzetten alleen als het kan, en ze werken;
-  - op een tweede scherm alleen de achtergrond;
+  - het inlogvak op één scherm, ook als dat scherm later kwam of terugkwam; op een tweede scherm alleen de achtergrond;
   - het thema zelf (metadata: Qt 6, Main.qml), de SDDM-instelling en het vangnet.
 
 Met BUGOS_SHELL_FOTO=<map> ook schermafbeeldingen.
@@ -18,8 +18,11 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_sddm_thema.py
 from __future__ import annotations
 
 import configparser
+import json
 import os
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -128,8 +131,11 @@ SESSIES = [{"name": "BugOS", "file": "plasma.desktop", "comment": "The BugOS des
            {"name": "BugOS klassiek (Plasma)", "file": "z-bugos-klassiek.desktop", "comment": ""}]
 
 
-def laad(gebruikers, sessies, primair=True, kan=True, laatste_gebruiker="jan", laatste_sessie=0):
+def laad(gebruikers, sessies, primair=True, kan=True, laatste_gebruiker="jan", laatste_sessie=0, screen=None):
     view = QQuickView()
+    if screen is not None:   # SDDM makes a window for each monitor (GreeterApp::addViewForScreen)
+        view.setScreen(screen)
+        view.setPosition(screen.geometry().topLeft())
     sddm, toets, conf = NepSddm(kan), NepToetsenbord(), NepConfig()
     users = Lijst(["name", "realName", "homeDir", "icon", "needsPassword"], gebruikers, 1 if len(gebruikers) > 1 else 0,
                   laatste_gebruiker)
@@ -160,6 +166,25 @@ def wacht(ms: int = 150) -> None:
         time.sleep(0.01)
         rondes += 1
 
+
+def box_on(*views) -> list[bool]:
+    """On which of these monitors are the clock and the sign-in box?"""
+    return [all(v.rootObject().findChild(QObject, n).property("visible") for n in ("klok", "inlogBlok")) for v in views]
+
+
+if "--two-monitors" in sys.argv:   # the same theme on a computer with two monitors (started below, in its own process)
+    one, two = QGuiApplication.screens()
+    # SDDM says 'primaryScreen' once, when it makes a window. The first of three monitors went away: nobody has it any more.
+    left, right = laad(GEBRUIKERS, SESSIES, primair=False, screen=one)[0], laad(GEBRUIKERS, SESSIES, primair=False, screen=two)[0]
+    wacht(200)
+    klopt(sum(box_on(left, right)) == 1,
+          f"two monitors, SDDM's primary one is gone: the sign-in box is on one of the two that are left ({box_on(left, right)})")
+    left.hide()
+    right.hide()
+    first, second = laad(GEBRUIKERS, SESSIES, screen=one)[0], laad(GEBRUIKERS, SESSIES, primair=False, screen=two)[0]
+    wacht(200)
+    klopt(sum(box_on(first, second)) == 1, f"two monitors: the sign-in box on one, only the wallpaper on the other ({box_on(first, second)})")
+    sys.exit(1 if fouten else 0)
 
 view, sddm, toets = laad(GEBRUIKERS, SESSIES)
 klopt(view.status() == QQuickView.Status.Ready, f"Main.qml laadt ({[e.toString() for e in view.errors()][:2]})")
@@ -369,10 +394,27 @@ if FOTO:
 _v.hide()
 _kept.append(_v)
 
-view4, _, _ = laad(GEBRUIKERS, SESSIES, primair=False)
+# The only monitor was off and on again, or was switched on after the computer. SDDM makes a new window for it, and says
+# 'primaryScreen: no', because its old (or stand-in) screen was still there at that moment. There was only the wallpaper then,
+# and no way to sign in (B188).
+view4, sddm4, _ = laad(GEBRUIKERS, SESSIES, primair=False)
 wacht(200)
-klopt(not view4.rootObject().findChild(QObject, "inlogBlok").property("visible"), "op een tweede scherm alleen de achtergrond")
+for t in "geheim":
+    QTest.keyClick(view4, t)
+QTest.keyClick(view4, Qt.Key.Key_Return)
+wacht()
+klopt(box_on(view4) == [True] and sddm4.pogingen == [("jan", "geheim", 0)],
+      f"the monitor came back, or came later: the sign-in box is there and works (box {box_on(view4)}, {sddm4.pogingen})")
 view4.close()
+with tempfile.TemporaryDirectory() as _tmp:
+    _conf2 = Path(_tmp) / "screens.json"
+    _conf2.write_text(json.dumps({"screens": [
+        {"name": n, "x": x, "y": 0, "width": 1280, "height": 800, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}
+        for n, x in (("DP-1", 0), ("DP-2", 1280))]}), encoding="utf-8")
+    _two = subprocess.run([sys.executable, __file__, "--two-monitors"], capture_output=True, text=True, timeout=60,
+                          env=dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={_conf2}"))
+    print(_two.stdout, end="")
+    klopt(_two.returncode == 0, "two monitors: every check above" + ("" if _two.returncode == 0 else f" ({_two.stderr[-400:]})"))
 
 # Without a photo SDDM gives everyone its own default face (FacesDir/.face.icon), never an empty text. The sign-in
 # screen drew that figure in the red circle, half cut off, instead of your initial as on the lock screen (B027).
