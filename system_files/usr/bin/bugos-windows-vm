@@ -31,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, os.environ.get("BUGOS_PYLIB", "/usr/lib/bugos/python"))
 
 import bugos_windows_vm as vm  # noqa: E402
-from bugos_base import t  # noqa: E402
+from bugos_base import t, thread_run  # noqa: E402
 
 USAGE = __doc__.split("The logic")[0]
 
@@ -109,6 +109,7 @@ def cmd_run_file(path: Path) -> int:
         messages.put(step)
 
     class Worker(QThread):
+        @thread_run(failed=lambda self: result.update(out=(3, [])))
         def run(self) -> None:  # noqa: D102
             result["out"] = vm.run_file(path, report)
 

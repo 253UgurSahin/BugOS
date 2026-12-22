@@ -240,6 +240,7 @@ class Kijker(QThread):
         super().__init__(ouder)
         self.nu_kijken = nu_kijken
 
+    @bugos_ui.thread_run
     def run(self) -> None:
         try:
             self.klaar.emit(*net_toestand(self.nu_kijken))

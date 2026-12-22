@@ -297,6 +297,7 @@ class Zoeker(QThread):
         self.gestopt = False
         self.veranderd = False
 
+    @bugos_ui.thread_run
     def run(self) -> None:
         self.veranderd = self.bib.bijwerken(self.mappen, voortgang=lambda i, n: self.voortgang.emit(i, n),
                                             stop=lambda: self.gestopt)
@@ -314,6 +315,7 @@ class Background(QThread):
         super().__init__(parent)
         self.work = work
 
+    @bugos_ui.thread_run
     def run(self) -> None:
         try:
             self.done.emit(self.work(), None)

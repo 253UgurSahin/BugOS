@@ -18,7 +18,7 @@ from bugos_tasks_kit import (  # noqa: F401  (passed on: the window and the test
     TmCard, TmTable, meter_fraction, meter_kleur, split_number, tm_page, whole_percent,
 )
 from bugos_tasks_kit import stijl as kit_stijl
-from bugos_ui import TAAL, K, Knop, Schuif, label, lijn_icoon, px, schaal_css, t
+from bugos_ui import TAAL, K, Knop, Schuif, label, lijn_icoon, px, schaal_css, t, thread_run
 
 # De breedte van de kolommen Processor en Geheugen (kop en regels gelijk), bij gewone letters.
 KOLOM_PROCESSOR, KOLOM_GEHEUGEN = 90, 96
@@ -50,6 +50,7 @@ class Klusdraad(QThread):
         super().__init__()
         self.werk = werk
 
+    @thread_run(failed=lambda self: self.klaar.emit(None))
     def run(self) -> None:
         try:
             uitkomst = self.werk()
@@ -92,6 +93,7 @@ class Meetdraad(QThread):
         if ja:
             self._wek.set()
 
+    @thread_run
     def run(self) -> None:
         while not self.stoppen:
             if not self.zichtbaar:

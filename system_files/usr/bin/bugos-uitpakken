@@ -327,6 +327,7 @@ class Klus(QThread):
             self._laatst = nu
             self.voortgang.emit(gedaan, naam)
 
+    @bugos_ui.thread_run
     def run(self) -> None:
         try:
             self.uitkomst = self.doe(self)

@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, "/usr/lib/bugos/python")
 
-from bugos_ui import t  # noqa: E402
+from bugos_ui import t, thread_run  # noqa: E402
 import bugos_overstap_bestanden as ob  # noqa: E402
 import bugos_overstap_firefox as ff  # noqa: E402
 import bugos_overstap_logboek as lb  # noqa: E402
@@ -380,6 +380,7 @@ def venster() -> int:
             super().__init__(ouder)
             self.bron, self.i, self.keuze = bron, i, keuze
 
+        @thread_run
         def run(self) -> None:  # noqa: D102
             try:
                 uit = rest_toepassen(self.bron, self.i, self.keuze)
@@ -392,6 +393,7 @@ def venster() -> int:
         """Alles terugdraaien, op de achtergrond (de tijdzone en printers kunnen om je wachtwoord vragen)."""
         klaar = Signal(list)
 
+        @thread_run
         def run(self) -> None:  # noqa: D102
             try:
                 uit = lb.terugdraaien()

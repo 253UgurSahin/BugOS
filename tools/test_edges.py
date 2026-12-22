@@ -416,6 +416,70 @@ for _p in sorted(_vm.BRONNEN.rglob("*.qml")):
 klopt(not _een, f"texts: every text with a count has words for one ('1 file', not '1 files') "
                 f"({len(_een)} without: {'; '.join(_een)})")
 
+# B601: in the image (PySide6 6.11) an error that leaves QThread.run() freezes the whole program for good; this PC goes on.
+# So run() of every thread has @thread_run (bugos_base): the error goes to the journal and the thread ends as usual.
+def _open_runs(sources: dict[str, str]) -> tuple[int, list[str]]:
+    """(how many, which ones are without it): run() of a QThread or QRunnable, also through a class of our own."""
+    def name(node) -> str:
+        node = node.func if isinstance(node, ast.Call) else node
+        return node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else ""
+    classes = [(where, c) for where, text in sources.items() for c in ast.walk(ast.parse(text)) if isinstance(c, ast.ClassDef)]
+    threads, before = {"QThread", "QRunnable"}, 0
+    while len(threads) > before:
+        before = len(threads)
+        threads |= {c.name for _where, c in classes if any(name(b) in threads for b in c.bases)}
+    runs = [(where, c.name, f) for where, c in classes if any(name(b) in threads for b in c.bases)
+            for f in c.body if isinstance(f, ast.FunctionDef) and f.name == "run"]
+    return len(runs), [f"{where}:{f.lineno} {cls}.run" for where, cls, f in runs
+                       if not any(name(d) == "thread_run" for d in f.decorator_list)]
+
+
+klopt(_open_runs({"a": "class A(QtCore.QThread):\n def run(self): pass",
+                  "b": "class B(A):\n def run(self): pass\nclass C(B):\n @base.thread_run\n def run(self): pass\n"
+                       "class D(QRunnable):\n @thread_run(failed=x)\n def run(self): pass\nclass E:\n def run(self): pass"})
+      == (4, ["a:2 A.run", "b:2 B.run"]), "threads: this check finds a run() without @thread_run")
+_programs = {}
+for _p in sorted([*SYSTEM.rglob("*"), *(ROOT / "iso_live").rglob("*")]):
+    if _p.is_file() and not _p.is_symlink() and "__pycache__" not in _p.parts and (
+            _p.suffix == ".py" or re.match(rb"#!.*python", _p.read_bytes()[:60])):
+        _programs[_p.name] = _p.read_text(encoding="utf-8")
+_count, _open = _open_runs(_programs)
+klopt(_count >= 20 and not _open, f"B601: an error in a thread never freezes a program: every run() has @thread_run "
+                                  f"({_count} in {len(_programs)} files; without: {_open})")
+_r = subprocess.run([sys.executable, "-c", """
+import sys
+from PySide6.QtCore import QCoreApplication, QThread, QTimer, Signal
+from bugos_base import thread_run
+app = QCoreApplication([])
+class Job(QThread):
+    done = Signal(str)
+    @thread_run(failed=lambda self: self.done.emit("told"))
+    def run(self):
+        raise ValueError("first")
+class Plain(QThread):
+    @thread_run
+    def run(self):
+        sys.exit("second")
+class Good(QThread):
+    @thread_run
+    def run(self):
+        got.append("good")
+got = []
+jobs = [Job(), Plain(), Good()]
+jobs[0].done.connect(got.append)
+for job in jobs:
+    job.finished.connect(lambda: got.append("finished"))
+    job.finished.connect(lambda: got.count("finished") == 3 and app.quit())
+    job.start()
+QTimer.singleShot(20000, app.quit)
+app.exec()
+print(sorted(got))
+"""], capture_output=True, text=True, timeout=60, env={**os.environ, "PYTHONPATH": str(PYTHON), "QT_QPA_PLATFORM": "offscreen"})
+klopt(_r.stdout.strip() == "['finished', 'finished', 'finished', 'good', 'told']" and "ValueError: first" in _r.stderr
+      and "SystemExit: second" in _r.stderr,
+      f"B601: after an error 'finished' still comes, the window is told, and the error is in the log "
+      f"({_r.stdout.strip() or _r.stderr[-200:]})")
+
 # B060: a button or program the website names in quotes really has that name in BugOS, the installer or BugOS Switch.
 _site = (ROOT / "tools" / "website" / "page.html").read_text(encoding="utf-8")
 _zichtbaar = _html_teken(re.sub(r"<[^>]+>", " ", re.sub(r"<(script|style)\b[\s\S]*?</\1>", " ", _site)))

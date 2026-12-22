@@ -26,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, "/usr/lib/bugos/python")
 
-from bugos_base import computer_folder, computer_id, without_id  # noqa: E402
+from bugos_base import computer_folder, computer_id, thread_run, without_id  # noqa: E402
 from bugos_cloud import folder_label, missing_text  # noqa: E402
 from bugos_ui import CONFIG, platte_tip, t  # noqa: E402
 from bugos_files_acties import dubbele_namen, kent_hoofdletters, vrije_naam  # noqa: E402
@@ -838,6 +838,7 @@ def venster() -> int:
 
         dubbel: dict = {}  # per map: wat niet mee kan omdat de schijf geen hoofdletters kent
 
+        @thread_run(failed=lambda self: self.klaar.emit(False, 0, -1))
         def run(self) -> None:
             try:
                 past, nodig, vrij = ruimte_genoeg(self.schijf, self.mappen, self.doel, self.stop)

@@ -401,6 +401,7 @@ class _Vooraf(QRunnable):
         super().__init__()
         self.pad, self.kenmerk, self.seinen = pad, kenmerk, seinen
 
+    @bugos_ui.thread_run
     def run(self) -> None:
         kijk = QImageReader(str(self.pad))
         if kijk.supportsAnimation() and kijk.imageCount() != 1:
@@ -450,6 +451,7 @@ class _Duim(QRunnable):
         super().__init__()
         self.i, self.pad, self.seinen = i, pad, seinen
 
+    @bugos_ui.thread_run(failed=lambda self: self.seinen.klaar.emit(self.i, str(self.pad), 0, QImage()))
     def run(self) -> None:
         try:
             stempel = self.pad.stat().st_mtime_ns

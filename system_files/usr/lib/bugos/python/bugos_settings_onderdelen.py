@@ -8,7 +8,7 @@ import threading
 from contextlib import contextmanager
 
 from bugos_ui import (K, Chip, FilterList, Knop, Pagina, Rij, Schuif, StreepKnop, Venster, Zoekveld, button_text, kde_instelling,
-                      label, lijn_icoon, ronde_knop, px, schaal_css, schermmaat, t, zoeksleutel)
+                      label, lijn_icoon, ronde_knop, px, schaal_css, schermmaat, t, thread_run, zoeksleutel)
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QBoxLayout, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLayout,
@@ -32,6 +32,7 @@ class Klusje(QRunnable):
         super().__init__()
         self.werk, self.sein, self.place = werk, sein, place
 
+    @thread_run(failed=lambda self: self.sein.klaar.emit(None))
     def run(self) -> None:
         while self.werk is not None:
             try:

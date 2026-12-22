@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 from bugos_ui import t
-from bugos_base import fit_name, real_name
+from bugos_base import fit_name, real_name, thread_run
 from bugos_drives import koppelingen
 from bugos_files_plekken import VERBERG_EXT, thuis, toon_naam, visible_name, zit_in
 from PySide6.QtCore import QStorageInfo, QThread, QUrl, Signal
@@ -1235,6 +1235,7 @@ class Klus(QThread):
         self.bytes_total = total
         self.started = time.monotonic()
 
+    @thread_run(failed=lambda self: self.klaar.emit(0, fout_uitleg(None)))
     def run(self) -> None:
         # Zolang het kopiëren duurt, kan geen enkel venster of programma de bron- of doelschijf dichtzetten (zie
         # houd_vast): anders kon dat tussen twee bestanden, en dan was wat nog niet over was weg (wissen) of half.
@@ -1330,6 +1331,7 @@ class UndoJob(Klus):
         self.failed = 0
         self.back: list[Path] = []   # where it is again
 
+    @thread_run(failed=lambda self: self.klaar.emit(0, fout_uitleg(None)))
     def run(self) -> None:
         # Hold the drives of both sides, like the job itself (houd_vast).
         vast = houd_vast([*self.bronnen, *(existing_parent(was) for was, _now in self.record.placed)])
@@ -1404,6 +1406,7 @@ class Weggooien(QThread):
         super().__init__()
         self.paden = paden
 
+    @thread_run(failed=lambda self: self.klaar.emit(0, fout_uitleg(None)))
     def run(self) -> None:
         # Net als bij Klus: zolang het weggooien duurt, gaat de stick niet dicht (ook niet vanuit een ander venster).
         vast = houd_vast(list(self.paden))

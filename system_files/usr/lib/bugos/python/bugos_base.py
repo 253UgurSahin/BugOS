@@ -5,6 +5,7 @@ Apps halen dit gewoon uit bugos_ui (from bugos_ui import t, start, draai ...).
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import locale
@@ -12,7 +13,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
+import traceback
 from pathlib import Path
 
 
@@ -179,6 +182,46 @@ def draai(*cmd: str, timeout: int = 20) -> tuple[int, str]:
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except (OSError, subprocess.SubprocessError) as e:
         return 127, str(e)
+
+
+def log_error(what: str) -> None:
+    """The error that is being handled, with where it happened, to the journal (journalctl -t bugos-files) and to stderr
+    (for a program that the shell started, stderr is the journal already)."""
+    text = f"{what}\n{traceback.format_exc()}".encode("utf-8", "backslashreplace").decode()
+    try:
+        print(text, file=sys.stderr, flush=True)
+        here = os.fstat(sys.stderr.fileno())
+        if os.environ.get("JOURNAL_STREAM") != f"{here.st_dev}:{here.st_ino}":
+            import syslog
+            syslog.openlog(os.path.basename(sys.argv[0]) or "bugos", 0, syslog.LOG_USER)
+            syslog.syslog(syslog.LOG_ERR, text)
+    except Exception:  # noqa: BLE001  logging never stops anything
+        pass
+
+
+def thread_run(run=None, *, failed=None):
+    """For run() of every QThread and QRunnable (tools/test_edges.py checks that): an error in it goes to the journal, and
+    the thread ends. An error that leaves QThread.run() freezes the whole program for good in PySide6 6.11 (B601).
+
+        @thread_run
+        @thread_run(failed=lambda self: self.done.emit(None))
+
+    The signal 'finished' of the thread comes as always. failed: for a window that waits for another signal."""
+    if run is None:
+        return functools.partial(thread_run, failed=failed)
+
+    @functools.wraps(run)
+    def guarded(self) -> None:
+        try:
+            run(self)
+        except BaseException:  # noqa: BLE001
+            log_error(f"{type(self).__name__}.run went wrong")
+            if failed is not None:
+                try:
+                    failed(self)
+                except BaseException:  # noqa: BLE001  (the window is closed already)
+                    log_error(f"{type(self).__name__}.run went wrong, and nobody could be told")
+    return guarded
 
 
 def kde_notice(file: str, groups: str | list[str], key: str, run=None) -> None:

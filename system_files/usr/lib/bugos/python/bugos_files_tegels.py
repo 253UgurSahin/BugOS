@@ -202,6 +202,7 @@ class VoorbeeldTaak(QRunnable):
         super().__init__()
         self.pad, self.seinen, self.generatie, self.maat = pad, seinen, generatie, maat
 
+    @bugos_ui.thread_run
     def run(self) -> None:
         stamp = file_stamp(self.pad)   # (before reading: written while we read is a change too)
         try:
@@ -222,6 +223,7 @@ class LookAgain(QRunnable):
         super().__init__()
         self.stamps, self.seinen, self.generatie = stamps, seinen, generatie
 
+    @bugos_ui.thread_run(failed=lambda self: self.seinen.changed.emit({}, self.generatie))
     def run(self) -> None:
         now = {pad: file_stamp(pad) for pad in self.stamps}
         try:

@@ -91,6 +91,7 @@ class Zoeker(QThread):
         self.uit: list[str] = []
         self.gestopt = False
 
+    @bugos_ui.thread_run
     def run(self) -> None:
         self.uit = vd.zoek_videos(self.mappen, stop=lambda: self.gestopt)
 

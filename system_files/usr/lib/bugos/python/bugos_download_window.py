@@ -99,6 +99,7 @@ class _Extract(QThread):
         self.path = path
         self.stopping = False
 
+    @bugos_base.thread_run
     def run(self) -> None:
         try:
             result = dl.install_archive(self.path, progress=lambda n, _name: self.progress.emit(n),
