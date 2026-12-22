@@ -406,6 +406,49 @@ finally:
 klopt(len(_said) == 6 and all(v is True for v in _said.values()),
       f"B087: a folder of yours that is read-only can be deleted, put back, moved and removed for good ({_said})")
 
+# B122: cut and paste photos from an SD card with its lock on, or from a CD: they arrive, only the originals cannot go.
+# That is not '0 of 3 moved' (do it again and you have everything twice): they were copied, and the originals stay.
+import errno as _errno  # noqa: E402
+
+_card = docs / "card"
+_card.mkdir()
+for _i in (1, 2, 3):
+    (_card / f"IMG_{_i}.jpg").write_text(f"photo {_i}")
+_real_unlink = os.unlink
+
+
+def _locked_card(path, *a, **k):
+    if Path(os.fspath(path)).parent == _card:
+        raise OSError(_errno.EROFS, "Read-only file system", os.fspath(path))
+    return _real_unlink(path, *a, **k)
+
+
+def _from_card(source: Path) -> tuple:
+    os.unlink = _locked_card
+    try:
+        new, behind = _move_far(source, lambda: None)
+    except OSError as e:
+        new, behind = None, [(source, source.name, f"raised: {e.strerror}")]
+    finally:
+        os.unlink = _real_unlink
+    return new, behind
+
+
+_new122, _behind = _from_card(_card / "IMG_1.jpg")
+_one122 = _ac0.achter_uitleg(_behind, True)
+klopt(_new122 is not None and _new122.read_text() == "photo 1" and (_card / "IMG_1.jpg").exists()
+      and _one122 == "1 bestand is gekopieerd, maar het origineel kon niet weg: de schijf is alleen-lezen.",
+      f"B122: a photo cut from a locked card: copied, the original stays, and that is what the message says ({_one122!r})")
+_new122b, _behind = _from_card(_card)
+_all122 = _ac0.achter_uitleg(_behind + [(_card / "x", "x:y", "een reden")], True)
+klopt(_new122b is not None and sorted(p.name for p in _new122b.iterdir()) == ["IMG_1.jpg", "IMG_2.jpg", "IMG_3.jpg"]
+      and _all122.startswith("3 bestanden zijn gekopieerd, maar de originelen konden niet weg: de schijf is alleen-lezen.")
+      and "1 bestand kon niet mee: 'x:y': een reden" in _all122,
+      f"B122: a whole folder from it too; what really could not go along is still named ({_all122!r})")
+for _p in (_card, _new122b):
+    _sh.rmtree(_p, ignore_errors=True)
+(doel / "IMG_1.jpg").unlink(missing_ok=True)
+
 # 7. prullenbak legen
 b.prullenbak_legen()
 klopt(b.prullenbak_inhoud() == [], "prullenbak legen: leeg")

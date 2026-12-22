@@ -387,21 +387,28 @@ def _reden(nummer: int | None, bron: str) -> str | None:
     return None
 
 
+def fout_uitleg(nummer: int | None) -> str:
+    """Why something failed, in ordinary words."""
+    if nummer == errno.ENOSPC:
+        return t("de schijf is vol", "the drive is full")
+    if nummer in (errno.EIO, errno.ENODEV, errno.ENXIO, errno.ENOENT):
+        return t("de schijf reageert niet meer (is hij eruit gehaald?)", "the drive stopped responding (was it unplugged?)")
+    if nummer in (errno.EACCES, errno.EPERM):
+        return t("geen toestemming", "permission denied")
+    if nummer == errno.EROFS:
+        return t("de schijf is alleen-lezen", "the drive is read-only")
+    return os.strerror(nummer) if nummer else t("er ging iets mis", "something went wrong")
+
+
 def leesbare_fout(nummer: int | None, wat: str) -> str:
     """Een fout in gewone woorden, zonder Python-lijstjes."""
-    if nummer == errno.ENOSPC:
-        uitleg = t("de schijf is vol", "the drive is full")
-    elif nummer in (errno.EIO, errno.ENODEV, errno.ENXIO, errno.ENOENT):
-        uitleg = t("de schijf reageert niet meer (is hij eruit gehaald?)", "the drive stopped responding (was it unplugged?)")
-    elif nummer in (errno.EACCES, errno.EPERM):
-        uitleg = t("geen toestemming", "permission denied")
-    elif nummer == errno.EROFS:
-        uitleg = t("de schijf is alleen-lezen", "the drive is read-only")
-    elif nummer:
-        uitleg = os.strerror(nummer)
-    else:
-        uitleg = t("er ging iets mis", "something went wrong")
+    uitleg = fout_uitleg(nummer)
     return t(f"'{wat}' lukte niet: {uitleg}.", f"'{wat}' did not work: {uitleg}.")
+
+
+class NotDeleted(str):
+    """Why something stayed after a move to another drive, when it did go along: the copy is there, only the original
+    could not be deleted (an SD card with its lock on, a CD)."""
 
 
 # How many bytes a job has copied, for the progress in the window ("1.2 GB of 4.8 GB"). Per thread: the job (Klus)
@@ -771,7 +778,10 @@ def _delete_original(source: Path, seen: dict, keep: set[Path], copy: Path) -> l
         elif _being_written(p):
             why[p] = t("nog open in een ander programma", "still open in another program")
         else:
-            remove(p)
+            try:
+                remove(p)
+            except OSError as e:
+                why[p] = NotDeleted(fout_uitleg(e.errno))
 
     def remove_empty(folder: Path) -> None:
         try:
@@ -1255,6 +1265,16 @@ class Weggooien(QThread):
 
 def achter_uitleg(achter: list[tuple[Path, str, str]], verplaats: bool) -> str:
     """'2 bestanden konden niet mee: ...' in gewone woorden (de eerste paar met de reden)."""
+    copied = [reason for _p, _n, reason in achter if isinstance(reason, NotDeleted)]
+    if copied:
+        n = len(copied)
+        said = (t("1 bestand is gekopieerd, maar het origineel kon niet weg: {reason}.",
+                  "1 file was copied, but the original could not be deleted: {reason}.") if n == 1 else
+                t("{n} bestanden zijn gekopieerd, maar de originelen konden niet weg: {reason}.",
+                  "{n} files were copied, but the originals could not be deleted: {reason}.")).format(
+                      n=n, reason=copied[0])
+        rest = [x for x in achter if not isinstance(x[2], NotDeleted)]
+        return f"{said} {achter_uitleg(rest, verplaats)}" if rest else said
     n = len(achter)
     regels = [f"'{naam}': {reden}" for _p, naam, reden in achter[:3]]
     if n > 3:
