@@ -65,10 +65,21 @@ def _extra_folder(bron: Path, entry) -> Path | None:
         return None
 
 
+def _entries(bron: Path, i: dict) -> list:
+    """The extra folders as Windows wrote them down. A copy that was not finished has no list: then the folders in
+    Extra, which have the names that the user saw on Windows."""
+    if i:
+        return ot._lijst(i.get("extra"))
+    try:
+        return [{"naam": p.name, "map": f"Extra/{p.name}"} for p in sorted((bron / "Extra").iterdir()) if p.is_dir()]
+    except OSError:
+        return []
+
+
 def extra_mappen(bron: Path, i: dict) -> list[tuple[str, Path]]:
     """[(name in your home folder, folder on the stick)] of the extra folders that are on the stick."""
     uit = []
-    for entry in ot._lijst(i.get("extra")):
+    for entry in _entries(bron, i):
         folder = _extra_folder(bron, entry)
         if folder is not None:
             name = ot._dict(entry).get("naam")

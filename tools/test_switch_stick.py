@@ -14,7 +14,9 @@ nep-udisksctl die de 'stick' echt openzet (een map in een tijdelijke map); aan j
   - een stick op slot (BitLocker) of zonder map BugOS-Switch: het venster zegt dat, in plaats van 'steek hem in';
   - bugos-switch.json in elke codering die PowerShell schrijft (UTF-8 met/zonder BOM, UTF-16, cp1252), andere
     hoofdletters, en een stick waar het infobestand ontbreekt (eruit getrokken voordat Windows klaar was);
-  - het venster: stick erin terwijl het open is -> binnen een paar seconden de kaart en het overzicht.
+  - het venster: stick erin terwijl het open is -> binnen een paar seconden de kaart en het overzicht;
+  - a copy that Windows did not finish (no bugos-switch.json, or an empty one): the window says so, before and after the
+    transfer, and what is on the drive still comes along.
 
 Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_switch_stick.py
 """
@@ -22,8 +24,10 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_switch_stick.py
 from __future__ import annotations
 
 import codecs
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -147,6 +151,7 @@ def maak_stick(label: str, info: dict | None = None, map_naam: str = "BugOS-Swit
 
 
 import bugos_drives as bd  # noqa: E402
+import bugos_overstap_bestanden as ob  # noqa: E402
 import bugos_overstap_toepassen as ot  # noqa: E402
 
 ot.OPEN_WACHT = (0.2, 0.2, 0.2, 0.2)   # in de test niet seconden wachten tussen de pogingen
@@ -348,6 +353,16 @@ klopt(ot._op_schijf(_s) == [_s / "BugOS-Switch"] and ot.info(_s / "BugOS-Switch"
 _s = TMP / "lege-map"
 (_s / "BugOS-Switch").mkdir(parents=True)
 klopt(ot._op_schijf(_s) == [], "een lege map BugOS-Switch (zonder infobestand en zonder mappen): niet gevonden")
+# B069: Windows was stopped while it copied the extra folders: those are named after the folders in Extra.
+_s = TMP / "only-extra"
+(_s / "BugOS-Switch" / "Extra" / "Projects").mkdir(parents=True)
+_m = _s / "BugOS-Switch"
+klopt(ot._op_schijf(_s) == [_m] and [o.sleutel for o in ot.onderdelen(_m)] == ["extra"]
+      and [n for n, _p in ob.extra_mappen(_m, ot.info(_m))] == ["Projects"],
+      f"B069: no bugos-switch.json, only a folder in Extra: found, with that folder ({ot.onderdelen(_m)})")
+(_m / "bugos-switch.json").write_text('{"versie": 2, "extra": []}')
+klopt(ob.extra_mappen(_m, ot.info(_m)) == [],
+      "B069: a finished copy: only the extra folders that it names (Extra can hold those of an earlier time)")
 # Beide versies: de nieuwe telt.
 _s = TMP / "beide"
 for _n, _b in ot.MAPPEN:
@@ -358,7 +373,7 @@ klopt(ot._op_schijf(_s) == [_s / "BugOS-Switch"], "BugOS-Switch en het oude BugO
 # ========================================================================== het venster ===
 import bugos_ui  # noqa: E402
 from PySide6.QtCore import QElapsedTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 app = QApplication.instance() or bugos_ui.maak_app("bugos-test", "bugos-test", ["test"])
 bugos_ui.maak_app = lambda *a, **k: app
@@ -420,8 +435,37 @@ klopt(wacht(lambda: "geen map BugOS-Switch" in w.melding.tekst.text() and w.meld
 zet_schijven(None)
 dicht()
 klopt(wacht(lambda: not w.melding.isVisibleTo(w), 8000), "venster: stick eruit, de melding gaat ook weg")
+# B069: Windows writes bugos-switch.json as the very last thing. A stick without it was taken out too early (an empty
+# file is the same: it was not written yet), and that never looks like a complete copy.
+_h = maak_stick("HALF")
+(_h / "bugos-switch.json").write_bytes(b"")
+(_h / "Extra" / "Projects").mkdir(parents=True)
+(_h / "Extra" / "Projects" / "work.txt").write_text("work")
+zet_schijven({"label": "HALF"})
+plan(OPEN)
+klopt(wacht(lambda: "niet compleet" in w.melding.tekst.text() and w.melding.isVisibleTo(w), 12000)
+      and set(w.schakelaars) == {"bestanden", "extra"} and w.knop.isEnabled(),
+      f"B069: window: a copy that was not finished says so, and can be transferred ({w.melding.tekst.text()!r}, "
+      f"{sorted(w.schakelaars)})")
+zet_schijven(None)
+dicht()
+klopt(wacht(lambda: not w.melding.isVisibleTo(w), 8000), "B069: window: the stick is out, and so is that message")
+zet_schijven({"label": "HALF"})
+plan(OPEN)
+wacht(lambda: bool(w.schakelaars), 12000)
+w.begin()
+wacht(lambda: not w.bezig() and w.samenvatting.isVisibleTo(w))
+_l = " | ".join(x.text() for x in w.samenvatting.findChildren(QLabel) if x.text())
+klopt("niet compleet" in _l and w.titel.text() == "Bijna alles staat op BugOS",
+      f"B069: window: after the transfer it still says so ({w.titel.text()} | {_l})")
+klopt((THUIS / "Projects" / "work.txt").is_file() and (THUIS / "Documents" / "brief.txt").is_file(),
+      "B069: window: what is on the drive came along, also the extra folder")
 w.close()
 app.processEvents()
+_err = io.StringIO()
+with contextlib.redirect_stderr(_err):
+    _code = bo.zonder_venster(_h)
+klopt(_code == 2 and "niet compleet" in _err.getvalue(), f"B069: without a window it says so too ({_code})")
 
 print(f"\n{fouten} fout(en)")
 sys.exit(1 if fouten else 0)

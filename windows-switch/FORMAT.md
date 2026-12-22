@@ -88,7 +88,8 @@ Rules:
 ### Checks (2026-12-12)
 
 - `bugos-switch.json` is removed when copying starts and written again at the very end, so a copy that stopped halfway
-  never looks complete.
+  never looks complete. BugOS then says that the copy is not complete, and can still bring over the folders that are on
+  the drive: the six, and every folder in `Extra`. An empty or broken file counts the same.
 - After robocopy, every folder is compared with what should go along (same files, same sizes). A file robocopy left out
   is copied once more by itself; what still fails is named in `copy-log.txt` and its folder goes in `deels`.
 - Making the stick keeps a backup that is on it in a new folder on the PC (`%LOCALAPPDATA%\BugOS Switch\Backup bewaard

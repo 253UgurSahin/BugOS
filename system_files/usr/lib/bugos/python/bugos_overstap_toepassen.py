@@ -96,13 +96,14 @@ def infobestand(map_: Path) -> Path | None:
 
 
 def _op_schijf(schijf: Path) -> list[Path]:
-    """De overstap-map op één schijf: BugOS-Switch, of anders BugOS-Overstap van de oude versie.
-    Staan ze er allebei (beide versies gebruikt), dan alleen de nieuwe: anders staat de stick er twee keer.
+    """The switch folder on one drive: BugOS-Switch, or else BugOS-Overstap of the old version. Are both there (both
+    versions were used), then only the new one: otherwise the stick is in the list twice.
 
-    Zonder infobestand telt de map ook, als er een van de zes mappen (Documents ...) in staat. Windows schrijft
-    bugos-switch.json als allerlaatste: haalde iemand de stick er te vroeg uit (of zonder 'Veilig verwijderen', met
-    de schrijfcache van Windows aan), dan ontbreekt juist dat bestand, en zag BugOS de hele stick niet. Dan doen we
-    wat er als map op staat, zoals bij versie 1 (info() geeft dan {})."""
+    Without an information file the folder counts too, when one of the six folders (Documents ...) or Extra is in it.
+    Windows writes bugos-switch.json as the very last thing: when somebody took the stick out too early (or without
+    'Safely remove', with the write cache of Windows on), exactly that file is missing, and BugOS did not see the whole
+    stick. Then we do what is on it as a folder (info() is {}), and say that the copy is not complete
+    (unfinished_text)."""
     zonder_info: list[Path] = []
     for naam, bestand in MAPPEN:
         try:
@@ -111,7 +112,7 @@ def _op_schijf(schijf: Path) -> list[Path]:
                 continue
             if _naam_in(map_, bestand, is_map=False) is not None:
                 return [map_]
-            if not zonder_info and any((map_ / w).is_dir() for w in KOPPELING):
+            if not zonder_info and any((map_ / w).is_dir() for w in (*KOPPELING, "Extra")):
                 zonder_info.append(map_)
         except OSError:   # een stick die net uitgetrokken wordt
             continue
@@ -263,10 +264,20 @@ def openen_bezig() -> bool:
     return bool(_draad)
 
 
-def stick_melding(gevonden: list[Path] | None = None) -> tuple[str, str]:
-    """Wat het venster zegt als er geen BugOS Switch-map gevonden is, maar er wel een losse schijf in zit: (tekst,
-    soort) voor een Banner, of ('', '') als er niets te zeggen is. Anders bleef het stil 'Steek de USB-schijf in…'
-    zeggen terwijl de schijf er al in zat."""
+def unfinished_text() -> str:
+    """For a stick with a copy that Windows did not finish: bugos-switch.json goes away when the copying starts and is
+    written again at the very end (windows-switch/FORMAT.md). So: it is not there, or empty or broken (info() is {})."""
+    return t("De kopie op deze schijf is niet compleet. Start BugOS Switch nog een keer op je Windows-pc om alles mee "
+             "te nemen.", "The copy on this drive is not complete. Run BugOS Switch on your Windows PC again to get "
+             "everything.")
+
+
+def stick_melding(gevonden: list | None = None, gekozen: Path | None = None) -> tuple[str, str]:
+    """What the window says about the drives: (text, kind) for a Banner, or ('', '') when there is nothing to say. That
+    the copy on the chosen stick is not complete; or, when no BugOS Switch folder was found but there is a loose drive,
+    what is the matter with it. Without that it kept saying 'Plug in the USB drive…' while the drive was in."""
+    if gekozen is not None and not info(gekozen):
+        return unfinished_text(), "let_op"
     if gevonden:
         return "", ""
     with _slot:

@@ -317,10 +317,11 @@ def zonder_venster(bron: Path) -> int:
         print(regel)
     for u in ob.windows_deels_uitslag(i):
         print(u.tekst, file=sys.stderr)
+    if not i:
+        print(ot.unfinished_text(), file=sys.stderr)
     if deels:
         print(deels_uitleg(deels), file=sys.stderr)
-        return 2
-    return 0
+    return 2 if deels or not i else 0
 
 
 # ------------------------------------------------------------------ venster ----
@@ -503,6 +504,7 @@ def venster() -> int:
             self.deels: list[str] = []
             self.second_names = False   # a file of an extra folder became 'name (2)': its name was taken
             self.bron: Path | None = None
+            self.stick_info: dict = {}   # what Windows wrote on the stick that is being transferred
             self.werk: QThread | None = None
             self.schakelaars: dict[str, Schuif] = {}
             self._overzicht_van = None   # (map, tijd van bugos-switch.json): niet elke 3 seconden opnieuw bouwen
@@ -644,16 +646,17 @@ def venster() -> int:
                                 f"From {ot._tekst(i.get('gebruiker'), 60) or '?'} on {ot._tekst(i.get('computer'), 60) or '?'}")))
             self.kiezer.zet(items)
             self.gekozen_veranderd()
-            self.stick_melding(gevonden)
+            self.stick_melding()
             # Zet BugOS een schijf nog open (of komt er nog een poging), dan vaker kijken: dan staat hij er binnen een
             # seconde nadat hij open is, niet pas na de volgende 3 seconden.
             self.timer.setInterval(700 if ot.openen_bezig() else 3000)
 
-        def stick_melding(self, gevonden: list) -> None:
-            """Zit er een schijf in die (nog) niet te lezen is, of zonder map BugOS-Switch? Dan zeggen we dat in de
-            meldingsbalk, in plaats van stil 'Steek de USB-schijf in…'. Alleen onze eigen melding vervangen of weghalen:
-            een melding van het overzetten ('Klaar', 'Gestopt') blijft staan."""
-            tekst, soort = ot.stick_melding(gevonden)
+        def stick_melding(self) -> None:
+            """A drive that cannot be read (yet), one without a BugOS-Switch folder, or a copy that is not complete:
+            say so in the message bar. Only our own message is replaced or removed: one about the transfer ('Done',
+            'Stopped') stays."""
+            gekozen = self.kiezer.gekozen()
+            tekst, soort = ot.stick_melding(list(self.kiezer.kaarten), Path(gekozen) if gekozen else None)
             eigen = getattr(self, "_stick_tekst", "")
             if self.melding.tekst.text() not in ("", eigen):
                 return
@@ -677,6 +680,7 @@ def venster() -> int:
                 self.zet_af(False)
                 self.kop_bij()
                 self.toon_overzicht(Path(gekozen) if gekozen else None)
+                self.stick_melding()
 
         def toon_overzicht(self, bron: Path | None) -> None:
             """Het overzicht van deze schijf: een schuifje per onderdeel (alles aan), en de programma's."""
@@ -798,6 +802,8 @@ def venster() -> int:
                 self.werk.wait(2000)
                 self.werk = None
             alles = []
+            if not self.stick_info:
+                alles.append(ot.Uitslag("bestanden", ot.ZELF, ot.unfinished_text()))
             if "bestanden" in self.keuze:
                 alles.append(ot.Uitslag("bestanden", ot.ZELF if self.deels else ot.GOED,
                                         deels_uitleg(self.deels) if self.deels else
@@ -951,7 +957,7 @@ def venster() -> int:
                                    "switched on?"), "fout")
                 return
             # Het logboek van deze ronde (komt bij een eerdere ronde, als die er nog is): voor 'Alles terugdraaien'.
-            i = info(self.bron)
+            i = self.stick_info = info(self.bron)   # (kept: the stick can be out before we are done)
             lb.ACTIEF = lb.Logboek()
             lb.ACTIEF.begin(ot._tekst(i.get("computer"), 60), ot._tekst(i.get("gebruiker"), 60))
             self.knop.setEnabled(False)
