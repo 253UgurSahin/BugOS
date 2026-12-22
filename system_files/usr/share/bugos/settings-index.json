@@ -301,8 +301,8 @@
     "nl": "Opgeslagen netwerken"
    },
    "description": {
-    "en": "Networks BugOS remembers. You can forget them here.",
-    "nl": "Netwerken die BugOS onthoudt. Hier kun je ze vergeten."
+    "en": "Networks that BugOS remembers",
+    "nl": "Netwerken die BugOS onthoudt"
    }
   },
   {
@@ -559,19 +559,15 @@
    "title": {
     "en": "Mute",
     "nl": "Geluid uit"
-   },
-   "description": {
-    "en": "Everything quiet for a moment",
-    "nl": "Alles even stil"
    }
   },
   {
    "page": "geluid",
-   "anchor": "section-where-does-the-sound-come-from-click-to-choose",
+   "anchor": "section-output",
    "kind": "section",
    "title": {
-    "en": "Where does the sound come from? Click to choose.",
-    "nl": "Waar komt het geluid uit? Klik om te kiezen."
+    "en": "Output",
+    "nl": "Uitvoer"
    }
   },
   {
@@ -609,8 +605,8 @@
     "nl": "Test je microfoon"
    },
    "description": {
-    "en": "Press Test and say something. The bar moves when the microphone hears you.",
-    "nl": "Druk op Testen en zeg iets. De balk beweegt als de microfoon je hoort."
+    "en": "Shows how well the microphone hears you",
+    "nl": "Laat zien hoe goed de microfoon je hoort"
    },
    "section": {
     "en": "Microphone",
@@ -619,11 +615,11 @@
   },
   {
    "page": "geluid",
-   "anchor": "section-what-do-you-talk-into-click-to-choose",
+   "anchor": "section-input",
    "kind": "section",
    "title": {
-    "en": "What do you talk into? Click to choose.",
-    "nl": "Waar praat je in? Klik om te kiezen."
+    "en": "Input",
+    "nl": "Invoer"
    }
   },
   {
