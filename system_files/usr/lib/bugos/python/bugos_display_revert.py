@@ -9,7 +9,8 @@ Who does it:
 
 A monitor often goes away exactly now: the picture is wrong, so you pull its cable. What goes back then follows from what KWin
 remembers (6.8, OutputConfigurationStore):
-- resolution, scale and rotation per monitor, also of one that is away: these go back as soon as that monitor is there;
+- resolution, scale, rotation and HDR per monitor, also of one that is away: these go back as soon as that monitor is
+  there;
 - which screens are on, duplicated, where and in which order per set of monitors: these go back when all of them are there.
 So the program does what it can and waits for the rest.
 
@@ -36,7 +37,7 @@ PROGRAM = "/usr/libexec/bugos-display-revert"
 TRIES = 5                # so often in a row it tries something that KWin refuses
 FIRST, LAST = 2, 64      # seconds between two looks: longer and longer, until a monitor is connected or disconnected
 KEEP = 30 * 86400        # seconds: a monitor that stays away longer is not waited for any more
-PER_MONITOR = ("mode", "rotation", "scale")      # the rest KWin remembers per set of monitors
+PER_MONITOR = ("mode", "rotation", "scale", "hdrAndWcg")      # the rest KWin remembers per set of monitors
 _NAME = re.compile(r"bugos-scherm-terug-[0-9-]+")
 _EXTRA = re.compile(r"monitor\.(?!-)[A-Za-z0-9_-]+\.[A-Za-z0-9-]{1,64}|done\.(?!-)[A-Za-z0-9_-]+")
 

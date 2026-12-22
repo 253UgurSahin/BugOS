@@ -12,7 +12,7 @@ does nothing on a screen that already has number 1.
 
 Also as seen with the real programs of 6.8.4: one step that cannot be done, and kscreen-doctor does nothing at all (still
 with exit code 0). The numbers of the resolutions ('mode.7') run over all the connected screens and are counted again in
-every call. KWin remembers resolution, size and rotation per monitor, and which screens are on, where and in which order
+every call. KWin remembers resolution, size, rotation and HDR per monitor, and which screens are on, where and in which order
 per set of monitors; it does so at once, so a monitor comes back with the last resolution it was given.
 """
 
@@ -28,10 +28,12 @@ PER_SET = ("enabled", "priority", "pos", "replicationSource")     # what KWin re
 
 
 def output(oid: int, name: str, priority: int, enabled: bool = True, x: int = 0, width: int = 1920,
-           height: int = 1080, more: tuple[tuple[int, int, float], ...] = ()) -> dict:
-    """One screen as 'kscreen-doctor -j' gives it. more: the other resolutions it can show (width, height, Hz)."""
+           height: int = 1080, more: tuple[tuple[int, int, float], ...] = (), hdr: bool | None = None) -> dict:
+    """One screen as 'kscreen-doctor -j' gives it. more: the other resolutions it can show (width, height, Hz). hdr: on or
+    off; None: it cannot do HDR, and then -j does not name it."""
     size = {"width": width, "height": height}
-    return {"id": oid, "name": name, "type": 7 if name.startswith("eDP") else 0, "connected": True, "enabled": enabled,
+    color = {} if hdr is None else {"hdr": hdr, "wcg": hdr, "sdr-brightness": 200}
+    return color | {"id": oid, "name": name, "type": 7 if name.startswith("eDP") else 0, "connected": True, "enabled": enabled,
             "priority": priority, "pos": {"x": x, "y": 0}, "scale": 1, "rotation": 1, "currentModeId": "1",
             "preferredModes": ["1"], "replicationSource": 0, "size": size,
             "modes": [{"id": str(i), "name": f"{w}x{h}@{round(hz)}", "refreshRate": hz, "size": {"width": w, "height": h}}
@@ -62,14 +64,15 @@ class Screens:
                        for name, o in self.outputs.items())
 
     def state(self) -> dict[str, tuple]:
-        """Every monitor that is on, by KWin's name for it: resolution, size, rotation, place, what it shows and its place
-        in the order. The others: off."""
+        """Every monitor that is on, by KWin's name for it: resolution, size, rotation, place, what it shows, its place in
+        the order and HDR. The others: off."""
         names = {o["id"]: self.uuids[name] for name, o in self.outputs.items()}
         order, now = self.order(), {}
         for name, o in self.outputs.items():
             m = next((m for m in o["modes"] if m["id"] == o["currentModeId"]), {})
             now[self.uuids[name]] = (m.get("name"), m.get("refreshRate"), o["scale"], o["rotation"], o["pos"]["x"], o["pos"]["y"],
-                                     names.get(o["replicationSource"], ""), order.index(name)) if o["enabled"] else ("off",)
+                                     names.get(o["replicationSource"], ""), order.index(name),
+                                     bool(o.get("hdr") and o.get("wcg"))) if o["enabled"] else ("off",)
         return now
 
     def _remember(self) -> None:
@@ -167,6 +170,9 @@ class Screens:
                 if value[0] != "none" and value[0] not in self.outputs:
                     return f"Output with name or uuid {value[0]} not found.\n"
                 o["replicationSource"] = 0 if value[0] == "none" else self.outputs[value[0]]["id"]
+            elif what == "hdrAndWcg":
+                if "hdr" in o:      # a monitor that cannot do it: not a word, and nothing happens
+                    o["hdr"] = o["wcg"] = value[0] == "enable"
             else:
                 raise ValueError(step)
         return ""

@@ -126,7 +126,8 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
 - [ ] **Gaming, on real hardware** (none of this has run on a real PC yet; see `docs/GAME_MODE.md`):
   - [ ] Settings > Display on an HDR screen: turn **HDR** on, do nothing: after 15 s "Keep this display?" turns it off
         again. Turn it on again and press Keep: it stays on, and **SDR content brightness** appears and changes the
-        brightness of ordinary windows
+        brightness of ordinary windows. Turn it on once more and hold the power button while the question is open: after
+        signing in HDR is off (`journalctl -t bugos-display`: "going back: DP-1 as before")
   - [ ] HDR on and kept: `kscreen-doctor -j` shows both `"hdr": true` and `"wcg": true` for the screen (BugOS switches
         them together, as KDE does), the HDR switch in Settings still reads on after reopening the page, and an HDR
         video or game looks bright and saturated, not washed out. `journalctl -t bugos-display` has an `applied` line

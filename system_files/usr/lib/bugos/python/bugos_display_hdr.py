@@ -84,11 +84,12 @@ def read_screens(json_text: str) -> dict[str, ScreenColor]:
         # "enabled" is only written when the screen can be turned off (Capability::Disable); a screen that cannot,
         # is on.
         enabled = bool(o.get("enabled", True))
-        hdr_capable = isinstance(o.get("hdr"), bool) and isinstance(o.get("wcg"), bool)
+        hdr_on = _c.hdr_state(o)
+        hdr_capable = hdr_on is not None
         nits = _number(o.get("sdr-brightness")) if hdr_capable else None
         vrr = VRR_FROM_NUMBER.get(_number(o.get("vrrPolicy"), -1)) if "vrrPolicy" in o else None
         screens[name] = ScreenColor(name=name, enabled=enabled, hdr_capable=hdr_capable,
-                                    hdr_on=hdr_capable and o.get("hdr") is True and o.get("wcg") is True,
+                                    hdr_on=bool(hdr_on),
                                     sdr_nits=nits,
                                     vrr_capable=vrr is not None, vrr=vrr)
     return screens
@@ -315,6 +316,21 @@ def apply(steps: list[str]) -> Result:
     log(f"kscreen-doctor {' '.join(steps)}: exit 0 but KWin does not report it after 3 reads; "
         f"{describe_raw(doc, names)}" + (f"; said: {said}" if said else ""), warning=True)
     return Result(False, "not_applied")
+
+
+def turn_on(name: str) -> tuple[Result, _c.Wijziging]:
+    """HDR on. A screen can look wrong or stay dark with it, so it has the safety net of a new resolution
+    (bugos_config_scherm.scherm_wijzigen): a timer that turns HDR off again when nobody keeps it, also when Settings is
+    gone by then, the monitor is away or the computer was restarted."""
+    import bugos_display_revert as _revert
+    undo = [hdr_step(name, False), *(line for line in _revert.monitor_lines() if line.startswith(f"monitor.{name}."))]
+    timer = _c.vangnet_aan(undo)
+    result = apply([hdr_step(name, True)])
+    if result.ok:
+        return result, _c.Wijziging(True, undo, timer, True)
+    # Half done, or too late? Off again. Only when that worked the timer stops: otherwise it is the second chance.
+    back = _c.scherm_terug(undo, timer)
+    return result, _c.Wijziging(False, undo, None if back else timer, True, back)
 
 
 def failure_text(reason: str) -> str:

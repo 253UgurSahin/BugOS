@@ -625,17 +625,27 @@ class Keep:
 
 old_dialog = scherm_mod.HoudenDialoog
 scherm_mod.HoudenDialoog = Keep
+# B271: the safety timer of a new resolution also stands behind HDR's question: a fresh one when it opens, and it stops after 'Keep'.
+safety, real_safety = [], (bi.vangnet_opnieuw, bi.vangnet_uit)
+bi.vangnet_opnieuw = lambda unit, lines, seconds: safety.append(("again", unit, lines, seconds)) or "second"
+bi.vangnet_uit = lambda unit: safety.append(("stop", unit)) or True
 page.hdr_switch.click()
 settle()
 check(preview("eDP-1")["hdr"] is True and page.hdr_switch.isChecked() and page.sdr_row.isVisibleTo(page),
       "Display: HDR on applies at once, keeps it after 'Keep', and shows SDR brightness")
+check(safety == [("again", "voorbeeld", ["output.eDP-1.hdrAndWcg.disable"], scherm_mod.TERUG_NA + 15), ("stop", "second")]
+      and page.melding.tekst.text() == "Done. The new display stays.",
+      f"Display: HDR on: its safety timer starts again when the question opens and stops after 'Keep' ({safety}, {page.melding.tekst.text()!r})")
+bi.vangnet_opnieuw, bi.vangnet_uit = real_safety
 Keep.answer = QDialog.DialogCode.Rejected
 page.hdr_switch.click()      # off: no question
 settle()
+check(preview("eDP-1")["hdr"] is False and page.melding.tekst.text() == "Done.", "Display: HDR off: no question")
 page.hdr_switch.click()      # on again, but 'Go back'
 settle()
-check(preview("eDP-1")["hdr"] is False and not page.hdr_switch.isChecked() and "off again" in page.melding.tekst.text(),
-      "Display: HDR on, then 'Go back' (or the 15 s pass): HDR is off again")
+check(preview("eDP-1")["hdr"] is False and not page.hdr_switch.isChecked()
+      and page.melding.tekst.text() == "The display is back as it was.",
+      f"Display: HDR on, then 'Go back' (or the 15 s pass): HDR is off again ({page.melding.tekst.text()!r})")
 Keep.answer = QDialog.DialogCode.Accepted
 page.hdr_switch.click()
 settle()
@@ -655,7 +665,22 @@ settle()
 check(page.melding.tekst.text() == hdr.failure_text("refused") and page.melding.isVisibleTo(page)
       and page.vrr_choices.knoppen["always"].isChecked() and page.beeld_kaart.isEnabled(),
       "Display: a refused change says so in plain words and shows how it really is")
+page.hdr_switch.click()      # off, and then on: refused as well
+settle()
+preview("eDP-1").update(hdr=False, wcg=False)
+page.ververs()
+settle()
+for back, text in ((True, hdr.failure_text("refused")), (False, "That did not work. BugOS puts your screen back as it was in a moment.")):
+    real_back, bi.scherm_terug = bi.scherm_terug, lambda lines, unit, back=back: back
+    page.hdr_switch.click()
+    settle()
+    bi.scherm_terug = real_back
+    check(page.melding.tekst.text() == text and not page.hdr_switch.isChecked() and page.beeld_kaart.isEnabled(),
+          f"Display: HDR on is refused{'' if back else ' and may still come'}: no question, and the page says so ({page.melding.tekst.text()!r})")
 hdr.apply = old_apply
+page.hdr_switch.click()
+settle()
+Keep.answer = QDialog.DialogCode.Accepted
 scherm_mod.HoudenDialoog = old_dialog
 screen_list = bi.beeldschermen()
 page.toon((70, False, 1.25, screen_list, {}))

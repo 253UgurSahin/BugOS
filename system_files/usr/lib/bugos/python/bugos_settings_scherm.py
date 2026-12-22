@@ -913,8 +913,10 @@ class SchermPagina(Blad):
         if k is None or not k.hdr_capable or self.bezig or k.hdr_on == on:
             self.show_color(s)   # the switch back to how it really is
             return
-        # Turning HDR on can make a screen look wrong (or stay dark): then 'Keep this display?', as for a resolution.
-        self.change_color([hdr.hdr_step(s.naam, on)], undo=[hdr.hdr_step(s.naam, False)] if on else None)
+        if on:   # it can make a screen look wrong (or stay dark): then 'Keep this display?', as for a resolution
+            self.change_color(lambda: hdr.turn_on(s.naam), self.after_hdr_on)
+        else:
+            self.change_color(lambda: hdr.apply([hdr.hdr_step(s.naam, False)]))
 
     def set_vrr(self, policy: str) -> None:
         s = self.gekozen_scherm()
@@ -922,31 +924,26 @@ class SchermPagina(Blad):
         if k is None or not k.vrr_capable or self.bezig or k.vrr == policy:
             self.show_color(s)
             return
-        self.change_color([hdr.vrr_step(s.naam, policy)])
+        self.change_color(lambda: hdr.apply([hdr.vrr_step(s.naam, policy)]))
 
-    def change_color(self, steps: list[str], undo: list[str] | None = None) -> None:
+    def change_color(self, work, done=None) -> None:
         self.zet_slot(True)
         self.melding.toon(t("Even geduld…", "One moment…"), seconden=0)
-        op_achtergrond(self, lambda: hdr.apply(steps), lambda r: self.after_color_change(r, undo))
+        op_achtergrond(self, work, done or self.after_color_change)
 
-    def after_color_change(self, r, undo: list[str] | None) -> None:
+    def after_color_change(self, r) -> None:
         if r is None or not r.ok:
             self.melding.toon(hdr.failure_text(r.reason if r is not None else ""), "fout")
-            self.klaar_met_wijzigen()
-            return
-        if undo:
-            self.melding.hide()
-            if run_dialog(HoudenDialoog(self)) != QDialog.DialogCode.Accepted:
-                def undo_done(r2) -> None:
-                    if r2 is not None and r2.ok:
-                        self.melding.toon(t("HDR staat weer uit.", "HDR is off again."), "goed")
-                    else:
-                        self.melding.toon(hdr.failure_text(r2.reason if r2 is not None else ""), "fout")
-                    self.klaar_met_wijzigen()
-                op_achtergrond(self, lambda: hdr.apply(undo), undo_done)
-                return
-        self.melding.toon(t("Klaar.", "Done."), "goed")
+        else:
+            self.melding.toon(t("Klaar.", "Done."), "goed")
         self.klaar_met_wijzigen()
+
+    def after_hdr_on(self, done) -> None:
+        r, w = done or (None, None)
+        if w is None or (not r.ok and w.terug):
+            self.after_color_change(r)   # refused: it says what to look at (the cable, the monitor's own menu)
+        else:
+            self.na_wijzigen(w)          # 'Keep this display?'
 
     def set_sdr(self, percent: int) -> None:
         """The slider: applied while you drag, but one kscreen-doctor at a time (it can take seconds); the last value

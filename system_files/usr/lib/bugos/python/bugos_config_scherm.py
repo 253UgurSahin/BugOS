@@ -464,6 +464,7 @@ class Beeldscherm:
     hoog: int
     kopie_van: int = 0         # id van het scherm dat dit scherm nadoet (0: niets)
     number: int = 0            # KWin's number for this screen, also when it is off (bugos_screen_order)
+    hdr: bool | None = None    # HDR is on or off; None: this monitor cannot do HDR (hdr_state)
     model: str = ""
 
     @property
@@ -481,6 +482,13 @@ def _getal(waarde, standaard: int = 0) -> int:
         return int(waarde)
     except (TypeError, ValueError):
         return standaard
+
+
+def hdr_state(o: dict) -> bool | None:
+    """HDR of one screen of 'kscreen-doctor -j': on (with wide colour gamut, as KDE switches it), off, or None: it cannot
+    do HDR. The keys are only there for what a monitor can do."""
+    hdr, wide = o.get("hdr"), o.get("wcg")
+    return hdr and wide if isinstance(hdr, bool) and isinstance(wide, bool) else None
 
 
 def lees_beeldschermen(json_tekst: str) -> list[Beeldscherm]:
@@ -529,7 +537,7 @@ def lees_beeldschermen(json_tekst: str) -> list[Beeldscherm]:
             voorkeur_id=voorkeur[0] if voorkeur else stand_id, draai=_getal(o.get("rotation"), 1) or 1,
             schaal=schaal_ if schaal_ > 0 else 1.0, x=_getal(pos.get("x")), y=_getal(pos.get("y")),
             breed=_getal(maat.get("width")), hoog=_getal(maat.get("height")),
-            kopie_van=_getal(o.get("replicationSource"))))
+            kopie_van=_getal(o.get("replicationSource")), hdr=hdr_state(o)))
     aan = sorted((s for s in lijst if s.aan), key=lambda s: (s.x, s.y))
     uit = sorted((s for s in lijst if not s.aan), key=lambda s: s.naam)
     if aan:
@@ -608,7 +616,7 @@ _HERSTEL = re.compile(r"output\.(" + _NAAM + r")\.(enable|disable|primary|priori
                       r"mode\.(?:\d{1,5}|\d{2,5}x\d{2,5}@\d{1,3}(?:\.\d{1,4})?)|"
                       r"rotation\.(?:none|left|right|"
                       r"inverted|flipped|flipped90|flipped180|flipped270)|scale\.(\d(?:\.\d{1,4})?)|"
-                      r"position\.-?\d{1,5},-?\d{1,5}|mirror\.(?:" + _NAAM + r"))")
+                      r"position\.-?\d{1,5},-?\d{1,5}|mirror\.(?:" + _NAAM + r")|hdrAndWcg\.(?:enable|disable))")
 
 
 def geldige_stap(stap: str) -> bool:
@@ -681,6 +689,10 @@ def klopt_na(stappen: list[str], lijst: list[Beeldscherm]) -> bool:
             if s.aan != (waarde == "ja"):
                 return False
             continue
+        if soort == "hdrAndWcg":      # KWin keeps it for a screen that is off too
+            if bool(s.hdr) != (waarde == "enable"):
+                return False
+            continue
         if not s.aan:
             if verwacht.get((naam, "aan")) == "nee":
                 continue   # het staat uit: de rest doet er niet toe
@@ -737,6 +749,8 @@ def _voorbeeld_toepassen(stappen: list[str]) -> None:
             o["pos"] = {"x": x, "y": y}
         elif soort == "mirror":
             o["replicationSource"] = 0 if waarde == "none" else outputs.get(waarde, {}).get("id", 0)
+        elif soort == "hdrAndWcg" and hdr_state(o) is not None:
+            o["hdr"] = o["wcg"] = waarde == "enable"
 
 
 def pas_toe(stappen: list[str], herstel: bool = False, nu: list[Beeldscherm] | None = None) -> bool:

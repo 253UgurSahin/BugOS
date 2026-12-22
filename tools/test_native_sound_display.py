@@ -670,6 +670,95 @@ for _lines in ([x for x in _w.herstel if not x.startswith("monitor.")], [x for x
     _opd, _ok = vang(_r.once, antwoord=_doctor(_s4))
     klopt(_ok and _r.finished and _s4.state() == _as_it_was, f"B269: goes back by connector ({len(_lines)} lines, {_ok}, {_r.finished})")
 
+# B271: turning HDR on asks the same question, because a screen can stay dark. So it has the same safety net.
+import bugos_display_hdr as hdr  # noqa: E402
+
+DP1 = "00000002-0000-4000-8000-000000000000"
+
+
+def _with_hdr() -> fake_kscreen.Screens:
+    """The laptop and a monitor that can do HDR."""
+    return fake_kscreen.Screens([dict(o, hdr=False, wcg=False) if o["name"] == "DP-1" else o for o in _with_more(fake_kscreen.starts()[0])])
+
+
+def _hdr_on(screens, answer=None) -> tuple[list, list, tuple]:
+    """HDR on, as the switch does it: (what was started, in that order; what was on the disk before HDR went on; the answer)."""
+    answer, done, kept = answer or _doctor(screens), [], []
+
+    def everything(cmd):
+        done.append(tuple(cmd))
+        if any(str(x).endswith("hdrAndWcg.enable") for x in cmd):
+            kept.append([p.read_text().splitlines() for p in _folder.glob("*")])
+        return answer(cmd)
+
+    old, hdr.RUN = hdr.RUN, lambda *cmd, timeout=0: everything(cmd)
+    try:
+        result = vang(hdr.turn_on, "DP-1", antwoord=everything)[1]
+    except AttributeError as e:      # (before B271)
+        result = (hdr.Result(False, str(e)), bcs.Wijziging(False))
+    finally:
+        hdr.RUN = old
+    return done, kept, result
+
+
+_real_sleep, time.sleep = time.sleep, lambda seconds: None
+_s4 = _with_hdr()
+_as_it_was = _s4.state()
+_opd, _on_disk, (_r, _w) = _hdr_on(_s4)
+_what = [c[0] if c[0] != "kscreen-doctor" else c[1] for c in _opd]
+klopt(_r.ok and _w.gelukt and _w.risico and _s4.state()[DP1][-1] is True and "systemd-run" in _what
+      and _what.index("systemd-run") < _what.index("output.DP-1.hdrAndWcg.enable")
+      and _w.herstel == ["output.DP-1.hdrAndWcg.disable", f"monitor.DP-1.{DP1}"] and _on_disk == [[_w.herstel]],
+      f"B271: HDR on: first the timer, and on the disk what has to go back ({_r}, {_what}, {_w.herstel}, {_on_disk})")
+_opd, _ok = vang(bi.scherm_terug, _w.herstel, _w.vangnet, antwoord=_doctor(_s4))
+klopt(_ok and _s4.state() == _as_it_was and any(c == ("systemctl", "--user", "stop", f"{_w.vangnet}.timer") for c in _opd)
+      and not list(_folder.glob("*")), f"B271: nobody keeps it: HDR is off again, the timer stops ({_ok}, {_s4.state()[DP1]})")
+
+# Settings is gone, or the monitor is: the program of the timer. HDR of another monitor on that connector stays on.
+_got = []
+for _moments in (lambda: [], lambda: [lambda: _s4.plug("DP-1")], lambda: [lambda: _s4.plug("DP-1", "HDMI-A-2")]):
+    _s4 = _with_hdr()
+    _opd, _on_disk, (_r, _w) = _hdr_on(_s4)
+    _run = [c for c in _opd if c[0] == "systemd-run"][-1:]
+    if len(_moments()):
+        _s4.unplug("DP-1")
+    _done = _program(_run[0], _s4, _moments()) if _run else [("no timer",)]
+    _got.append((_s4.state().get(DP1, ("away",))[-1], _s4.state()["00000001-0000-4000-8000-000000000000"][0], len(list(_folder.glob("*")))))
+klopt(_got == [(False, "1920x1080@60", 0)] * 3, f"B271: Settings stopped while it asked, and the cable was pulled: the timer turns HDR off, on "
+                                               f"another connector too ({_got})")
+_s4 = _with_hdr()
+_opd, _on_disk, (_r, _w) = _hdr_on(_s4)
+_s4.unplug("DP-1")
+_other = fake_kscreen.Screens([fake_kscreen.output(3, "DP-1", 1, x=1920, more=(TWIN, SMALL), hdr=True)])
+_seen = []
+
+
+def _look_at_hdr() -> None:
+    _seen.append(_s4.state()["0000000f-0000-4000-8000-000000000000"][-1])
+    del _s4.outputs["DP-1"], _s4.uuids["DP-1"]
+    _s4._connected()
+    _s4.plug("DP-1")
+
+
+_run = [c for c in _opd if c[0] == "systemd-run"][-1:]
+_done = _program(_run[0], _s4, [_another_monitor, _look_at_hdr]) if _run else []
+klopt(_seen == [True] and _s4.state().get(DP1, ("away",))[-1] is False, f"B271: HDR of another monitor on that connector stays on ({_seen}, {_s4.state().get(DP1)})")
+_s4 = _with_hdr()
+_opd, _on_disk, (_r, _w) = _hdr_on(_s4)
+_was_on = _s4.state()[DP1][-1]
+vang(revert.main, [], antwoord=_doctor(_s4))
+klopt(_was_on is True and _s4.state()[DP1][-1] is False and not list(_folder.glob("*")), f"B271: after a restart it is off at the next sign-in ({_was_on}, {_s4.state()[DP1]})")
+_s4 = _with_hdr()
+_opd, _on_disk, (_r, _w) = _hdr_on(_s4, lambda cmd: (0, "applying config failed! no") if "hdrAndWcg.enable" in str(cmd) else _doctor(_s4)(cmd))
+klopt(_r.reason == "refused" and not _w.gelukt and _w.terug and _w.vangnet is None and not list(_folder.glob("*"))
+      and _opd[-1:] and _opd[-1][:3] == ("systemctl", "--user", "stop"), f"B271: the monitor refuses HDR: nothing changed, and the timer stops ({_r}, {_w}, {_opd[-1:]})")
+_s4 = _with_hdr()
+_opd, _on_disk, (_r, _w) = _hdr_on(_s4, lambda cmd: (124, "") if cmd[0] == "kscreen-doctor" else (0, ""))
+klopt(_r.reason == "no_answer" and not _w.gelukt and not _w.terug and _w.vangnet and len(list(_folder.glob("*"))) == 1,
+      f"B271: KWin does not answer: the timer stays, as a second chance ({_r}, {_w})")
+shutil.rmtree(_folder, ignore_errors=True)
+time.sleep = _real_sleep
+
 # KWin refuses: a few tries, and then it stops instead of trying for ever.
 _s4 = fake_kscreen.Screens(_with_more(fake_kscreen.starts()[0]))
 _tries: list = []
