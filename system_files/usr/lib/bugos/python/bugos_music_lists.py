@@ -145,7 +145,7 @@ def read_playlist(path: str | os.PathLike, own: bool = False) -> list[Entry]:
     try:
         text = data.decode("utf-8", "surrogateescape" if own else "strict")
     except UnicodeDecodeError:
-        text = data.decode("latin-1")    # an old .m3u from Windows
+        text = data.decode("cp1252", "replace")    # an old .m3u from Windows
     return parse_playlist(text, path.name, path.parent.absolute())
 
 

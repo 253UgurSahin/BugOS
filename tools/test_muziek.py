@@ -203,6 +203,11 @@ klopt([x.location for x in e] == [str(PL / "sub/a.mp3"), "/muziek/b c.flac", "ht
       f"m3u: relative, file://, a stream; Windows paths and rtsp left out ({[x.location for x in e]})")
 (PL / "oud.m3u").write_bytes("#EXTINF:5,Caf\xe9\nsub/a.mp3\n".encode("latin-1"))
 klopt(ml.read_playlist(PL / "oud.m3u")[0].title == "Café", "an old latin-1 .m3u")
+# B552: such a list is Windows-1252: with a curly quote, a dash or an ellipsis in the name, the song was not found.
+_names = ["Don’t Stop.mp3", "One – Two.mp3", "Wait… what.mp3", "Café.mp3"]
+(PL / "winamp.m3u").write_bytes("\r\n".join(_names).encode("cp1252") + b"\r\nodd \x81.mp3\r\n")
+_read = [os.path.basename(x.location) for x in ml.read_playlist(PL / "winamp.m3u")]
+klopt(_read[:4] == _names and len(_read) == 5, f"B552: an old .m3u from Windows: every name as Windows wrote it ({_read})")
 (PL / "radio.pls").write_text("[playlist]\nFile1=https://s.example/live\nTitle1=Live FM\nFile2=sub/a.mp3\n"
                               "Length2=60\nNumberOfEntries=2\n")
 e = ml.read_playlist(PL / "radio.pls")
