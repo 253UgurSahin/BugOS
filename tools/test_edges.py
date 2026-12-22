@@ -485,5 +485,58 @@ if yaml is not None:
     klopt(_r == (True, {"latest": "sha256:old", "claude-test": "sha256:new"}, ["sha256:new"], False),
           f"B171: another branch gets its own signed tag, and leaves 'latest' alone ({_r})")
 
+# B184: the whole ISO goes to the web host under a temporary name. An upload that was cut leaves a part of that day's ISO there,
+# and 'put -c' went on in that part with the next ISO. The real step runs here, with a stand-in for lftp that does what lftp 4.9
+# does (src/FileCopy.cc): with -c it starts at the size of the file on the host, and does not look at what is in it.
+LFTP = '''#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+here = Path(os.environ["WEB_HOST"])
+for cmd in sys.argv[sys.argv.index("-e") + 1].split(";"):
+    a = cmd.split()
+    if a[:1] == ["cd"]:
+        here /= a[1]
+    elif a[:1] == ["mkdir"]:
+        (here / a[-1]).mkdir(parents=True, exist_ok=True)
+    elif a[:1] == ["rm"]:
+        (here / a[-1]).unlink(missing_ok=True)
+    elif a[:1] == ["mv"]:
+        (here / a[1]).rename(here / a[2])
+    elif a[:1] == ["put"]:
+        names = [x for x in a[1:] if x not in ("-c", "-o")]
+        data, to = Path(names[0]).read_bytes(), here / names[-1]
+        start = to.stat().st_size if "-c" in a and to.exists() else 0
+        with to.open("ab" if start else "wb") as f:
+            f.write(data[start:])
+'''
+
+
+def _upload(left: bytes):
+    """What a visitor finds on the web host after the upload of a new ISO, with 'left' there from an earlier run."""
+    tmp = Path(tempfile.mkdtemp(dir=TMP))
+    for d in ("bin", "uit", "web/download"):
+        (tmp / d).mkdir(parents=True)
+    for name, text in {"sudo": "#!/bin/sh\n", "lftp": LFTP}.items():
+        (tmp / "bin" / name).write_text(text)
+        (tmp / "bin" / name).chmod(0o755)
+    (tmp / "uit" / "BugOS-live-new.iso").write_bytes(b"new ISO " * 100)
+    (tmp / "web" / "download" / "BugOS.iso").write_bytes(b"the ISO of last month")
+    if left:
+        (tmp / "web" / "download" / "BugOS.iso.deel").write_bytes(left)
+    step = next(x for job in yaml.safe_load(iso)["jobs"].values() for x in job["steps"] if x.get("name", "").startswith("Naar je webhost"))
+    env = {**os.environ, "PATH": f"{tmp}/bin:{os.environ['PATH']}", "WEB_HOST": str(tmp / "web"), "SERVER": "host", "GEBRUIKER": "me",
+           "LFTP_PASSWORD": "x", "PROTOCOL": "ftps", "ISO_MAP": "download/", "SOORT": "live", "NAAM": "BugOS-live-new.iso",
+           "DATUM": "20261222", "DIGEST": "sha256:new", "GITHUB_STEP_SUMMARY": str(tmp / "summary")}
+    r = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step["run"]], env=env, cwd=tmp, capture_output=True, text=True)
+    ok = subprocess.run(["sha256sum", "-c", "BugOS.iso.sha256"], cwd=tmp / "web" / "download", capture_output=True).returncode == 0
+    return r.returncode, ok, sorted(x.name for x in (tmp / "web" / "download").iterdir())
+
+
+if yaml is not None:
+    for _what, _left in (("nothing left", b""), ("a part of an older ISO", b"old ISO " * 60), ("a bigger older ISO", b"old ISO " * 200)):
+        _r = _upload(_left)
+        klopt(_r == (0, True, ["BugOS.iso", "BugOS.iso.sha256", "BugOS.txt"]),
+              f"B184: {_what} on the web host: the download is the new ISO, and its checksum is right ({_r})")
+
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)

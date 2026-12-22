@@ -214,9 +214,10 @@ jobs:
           esac
           # Eerst onder een tijdelijke naam, dan in één keer hernoemen: een bezoeker krijgt nooit een half bestand,
           # en het controlegetal komt pas daarna (dan past het nooit bij een oude ISO).
+          # Never 'put -c': that goes on in what an earlier run left there, and that was another ISO (B184).
           lftp -u "$GEBRUIKER" --env-password "$URL" -e "$INST set cmd:fail-exit yes; set net:max-retries 5; set net:timeout 60; \
             mkdir -p -f $ISO_MAP; cd $ISO_MAP; \
-            put -c ${VAST} -o ${VAST}.deel; rm -f ${VAST}; mv ${VAST}.deel ${VAST}; \
+            put ${VAST} -o ${VAST}.deel; rm -f ${VAST}; mv ${VAST}.deel ${VAST}; \
             put ${VAST}.sha256; put ${VAST%.iso}.txt; bye"
           echo "Klaar: ${VAST} staat in ${ISO_MAP} op ${SERVER}"
           echo "### Op je webhost: ${ISO_MAP}${VAST}" >> "$GITHUB_STEP_SUMMARY"
