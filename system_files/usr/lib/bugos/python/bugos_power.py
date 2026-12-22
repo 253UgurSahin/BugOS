@@ -8,15 +8,18 @@ bugos_quick_tiles) and the sleep hook (bugos_sleep, battery health notice).
 |---------------|----------------------------------------------------------|-------------------------------------------|
 | Power mode    | net.hadess.PowerProfiles ActiveProfile (tuned-ppd)       | the same property (busctl set-property)   |
 | Battery health| /sys/class/power_supply/<bat>/{energy,charge}_full[_design], cycle_count | -                           |
-| Charge limit  | UPower Device ChargeThreshold* properties                | UPower Device EnableChargeThreshold(b)    |
+| Charge limit  | charge_control_end_threshold or charge_types in sysfs; UPower Device ChargeThreshold* properties | UPower Device EnableChargeThreshold(b) |
 
 Fedora 44 ships tuned-ppd: the power-profiles-daemon D-Bus service without the powerprofilesctl program, so
 busctl is the normal path and powerprofilesctl is only used where it exists.
 
-The charge limit goes through UPower only. Its polkit action (org.freedesktop.UPower.enable-charging-limit) is
+The charge limit is changed through UPower only. Its polkit action (org.freedesktop.UPower.enable-charging-limit) is
 allow_active=yes, so no password; UPower keeps the choice in /var/lib/upower/charging-threshold-status and applies it
 again at boot. The levels come from hwdb CHARGE_LIMIT (60-upower-battery.hwdb, 75,80 by default). Writing sysfs
 behind UPower's back (or through PowerDevil's helper) would make two writers fight over charge_control_*_threshold.
+Whether the limit is on is read from sysfs: UPower's ChargeThresholdEnabled is only its own note of the switch. It does
+not know a limit that Windows or the BIOS set, nor that the firmware forgot its own during a sleep. After a sleep the
+sleep hook has it written again (charge_limit_after_sleep).
 
 BUGOS_SYS replaces /sys (tests). Diagnostics go to the journal (journalctl -t bugos-power), never to the screen.
 """
@@ -316,28 +319,63 @@ class ChargeLimit:
     paths: list[str] = field(default_factory=list)   # the UPower batteries that support it
 
 
+NO_LIMIT, OWN_LIMIT = 100, 0      # stops_at: charges to the end; a level that the firmware picks
+
+
+def stops_at(battery: Path) -> int | None:
+    """The percentage where this battery stops charging now, by the kernel. NO_LIMIT, OWN_LIMIT, or None when it does not
+    say."""
+    kinds = _read(battery / "charge_types").split()      # 'Fast Standard [Adaptive] Custom'
+    active = next((k[1:-1] for k in kinds if k.startswith("[") and k.endswith("]")), "")
+    end = _int(battery / "charge_control_end_threshold")
+    if end is not None:
+        # Dell: the numbers are always there, and only count while Custom is chosen.
+        used = 1 <= end < NO_LIMIT and (active == "Custom" or "Custom" not in kinds)
+        return end if used else NO_LIMIT
+    if active and {"Long_Life", "[Long_Life]"} & set(kinds):
+        return OWN_LIMIT if active == "Long_Life" else NO_LIMIT
+    return None
+
+
+def _thresholds(battery: Path, r, timeout: int = 5) -> dict | None:
+    """UPower's own numbers for one battery, or None when it has none."""
+    path = upower_path(battery.name)
+    code, out, err = r("busctl", "--system", "get-property", UPOWER, path, UPOWER_DEVICE, *THRESHOLD_PROPS, timeout=timeout)
+    values = parse_threshold(out) if code == 0 else None
+    if values is None and code not in (0, 127):
+        log(f"charge limit: reading {path}: {_fail(('busctl', 'get-property'), code, err)}")
+    return values if values and values["supported"] else None
+
+
 def charge_limit(root: Path | None = None, runner=None) -> ChargeLimit | None:
     """The charge limit of the system batteries, or None without a battery. Unsupported (no UPower, an older UPower,
     or a battery without charge_control_*_threshold): supported=False."""
-    names = [p.name for p in system_batteries(root)]
-    if not names:
+    batteries = system_batteries(root)
+    if not batteries:
         return None
     r = _runner(runner)
-    found = []
-    for name in names:
-        path = upower_path(name)
-        code, out, err = r("busctl", "--system", "get-property", UPOWER, path, UPOWER_DEVICE, *THRESHOLD_PROPS,
-                           timeout=5)
-        values = parse_threshold(out) if code == 0 else None
-        if values is None and code not in (0, 127):
-            log(f"charge limit: reading {path}: {_fail(('busctl', 'get-property'), code, err)}")
-        if values and values["supported"]:
-            found.append((path, values))
+    found = [(b, v) for b in batteries if (v := _thresholds(b, r))]
     if not found:
         return ChargeLimit(False)
+    stops = [stops_at(b) for b, _v in found]
+    on = all(v["enabled"] if stop is None else stop != NO_LIMIT for stop, (_b, v) in zip(stops, found))
     first = found[0][1]
-    return ChargeLimit(True, all(v["enabled"] for _p, v in found), first["start"], first["end"],
-                       [p for p, _v in found])
+    return ChargeLimit(True, on, first["start"], stops[0] if on and stops[0] else first["end"],
+                       [upower_path(b.name) for b, _v in found])
+
+
+def _switch(path: str, on: bool, battery: Path | None, r, timeout: int = 10) -> str:
+    """Have UPower switch the limit of one battery. "" when the battery really does it, otherwise why not, for the journal:
+    UPower also says yes when it could not write everything."""
+    cmd = ("busctl", "--system", "call", UPOWER, path, UPOWER_DEVICE, "EnableChargeThreshold", "b",
+           "true" if on else "false")
+    code, _out, err = r(*cmd, timeout=timeout)
+    if code != 0:
+        return _fail(cmd, code, err)
+    stop = stops_at(battery) if battery is not None else None
+    if stop is not None and (stop != NO_LIMIT) is not on:
+        return f"UPower switched it {'on' if on else 'off'}, but the battery stops at {stop}%"
+    return ""
 
 
 def set_charge_limit(limit: ChargeLimit, on: bool, runner=None) -> bool:
@@ -346,15 +384,27 @@ def set_charge_limit(limit: ChargeLimit, on: bool, runner=None) -> bool:
     if not limit.supported or not limit.paths:
         return False
     r = _runner(runner)
+    batteries = {upower_path(b.name): b for b in system_batteries()}
     ok = True
     for path in limit.paths:
-        cmd = ("busctl", "--system", "call", UPOWER, path, UPOWER_DEVICE, "EnableChargeThreshold", "b",
-               "true" if on else "false")
-        code, _out, err = r(*cmd, timeout=10)
+        error = _switch(path, on, batteries.get(path), r)
         name = path.rsplit("/", 1)[-1]
-        if code == 0:
+        if not error:
             log(f"charge limit {'on' if on else 'off'} ({limit.start}-{limit.end}%) for {name}")
         else:
             ok = False
-            log(f"charge limit: {_fail(cmd, code, err)}", warning=True)
+            log(f"charge limit: {name}: {error}", warning=True)
     return ok
+
+
+def charge_limit_after_sleep(root: Path | None = None, runner=None) -> None:
+    """The sleep hook, after waking up: some firmware forgets the limit during a sleep, and UPower only writes it when it
+    starts. So have it written again where UPower says that it is on and the battery has none."""
+    r = _runner(runner)
+    for battery in system_batteries(root):
+        if stops_at(battery) != NO_LIMIT:
+            continue
+        values = _thresholds(battery, r, timeout=2)
+        if values and values["enabled"]:
+            error = _switch(upower_path(battery.name), True, battery, r, timeout=3)
+            log(f"charge limit of {battery.name} was gone after a sleep: {error or 'on again'}", warning=bool(error))

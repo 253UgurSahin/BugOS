@@ -197,6 +197,73 @@ limit = power.charge_limit(runner=bus)
 check(limit.supported and not limit.enabled and len(limit.paths) == 2,
       "charge limit: two batteries -> on only when both are limited; the switch sets both")
 
+# B272: 'on' is what the battery really does. UPower's ChargeThresholdEnabled is only its own note of the switch: a limit that
+# Windows or the BIOS set holds the battery too, and UPower writes its own only when it starts.
+DELL = "Fast Standard {} {}"      # dell-laptop: the numbers only count while Custom is chosen
+for what, note, files, expected in (
+        ("a limit from Windows or the BIOS", (False, 55, 60), {"charge_control_end_threshold": 60}, (True, 60)),
+        ("on, and the battery has it", (True, 75, 80), {"charge_control_end_threshold": 80}, (True, 80)),
+        ("on, but the firmware forgot it during a sleep", (True, 75, 80), {"charge_control_end_threshold": 100}, (False, 80)),
+        ("off", (False, 75, 80), {"charge_control_end_threshold": 100}, (False, 80)),
+        ("off, and the firmware says 0 for no limit", (False, 75, 80), {"charge_control_end_threshold": 0}, (False, 80)),
+        ("another program set another limit", (True, 75, 80), {"charge_control_end_threshold": 70}, (True, 70)),
+        ("a Dell that does not use its numbers", (False, 50, 90),
+         {"charge_control_end_threshold": 90, "charge_types": DELL.format("[Adaptive]", "Custom")}, (False, 90)),
+        ("a Dell that uses them", (False, 50, 90),
+         {"charge_control_end_threshold": 90, "charge_types": DELL.format("Adaptive", "[Custom]")}, (True, 90)),
+        ("charge_types, on", (False, 0, 0), {"charge_types": "Standard [Long_Life]"}, (True, 0)),
+        ("charge_types, off", (True, 0, 0), {"charge_types": "[Standard] Long_Life"}, (False, 0)),
+        ("the kernel does not say", (True, 75, 80), {}, (True, 80))):
+    clear()
+    battery("BAT0", energy_full=1, energy_full_design=2, **files)
+    limit = power.charge_limit(runner=FakeBus({p0: (0, "b true\nb {}\nu {}\nu {}\n".format(str(note[0]).lower(), *note[1:]), "")}))
+    check(limit is not None and limit.supported and (limit.enabled, limit.end) == expected,
+          f"B272: charge limit, {what}: {'on' if expected[0] else 'off'}, {expected[1]}% ({limit})")
+
+
+class Battery(FakeBus):
+    """UPower with a real battery: EnableChargeThreshold writes what the kernel then says, unless the firmware refuses it."""
+
+    def __init__(self, note: bool, path: Path, refuses: bool = False):
+        super().__init__({})
+        self.note, self.path, self.refuses = note, path, refuses
+
+    def __call__(self, *cmd: str, timeout: int = 10) -> tuple[int, str, str]:
+        super().__call__(*cmd, timeout=timeout)
+        if cmd[0] == "busctl" and cmd[2] == "get-property":
+            return 0, f"b true\nb {str(self.note).lower()}\nu 75\nu 80\n", ""
+        if cmd[0] == "busctl":
+            self.note = cmd[-1] == "true"
+            if not self.refuses:
+                (self.path / "charge_control_end_threshold").write_text("80\n" if self.note else "100\n")
+        return 0, "", ""
+
+
+clear()
+bat0 = battery("BAT0", energy_full=1, energy_full_design=2, charge_control_end_threshold=100)
+power.RUN = bus = Battery(False, bat0)
+check(power.set_charge_limit(power.charge_limit(), True) and power.charge_limit().enabled
+      and power.set_charge_limit(power.charge_limit(), False) and not power.charge_limit().enabled,
+      "B272: charge limit: the switch works, on and off")
+power.RUN = bus = Battery(False, bat0, refuses=True)
+check(not power.set_charge_limit(power.charge_limit(), True) and not power.charge_limit().enabled
+      and any("-p user.warning" in j and "BAT0" in j for j in bus.journal()),
+      f"B272: charge limit: UPower says yes and the battery does not do it: that is a failure ({bus.journal()})")
+# After a sleep the limit is written again when the firmware forgot it, and nothing else is.
+for what, note, end, calls in (("the firmware forgot it", True, 100, [("b", "true")]), ("the battery still has it", True, 80, []),
+                               ("you have no limit", False, 100, []), ("a limit from the BIOS is still there", False, 60, [])):
+    (bat0 / "charge_control_end_threshold").write_text(f"{end}\n")
+    power.RUN = bus = Battery(note, bat0)
+    power.charge_limit_after_sleep()
+    done = [c[-2:] for c in bus.bus() if c[2] == "call"]
+    check(done == calls and (note or end < 100 or not power.charge_limit().enabled) and (end == 100 or not bus.bus()),
+          f"B272: charge limit after a sleep, {what}: {'written again' if calls else 'left alone'} ({bus.bus()})")
+clear()
+power.RUN = bus = Battery(True, bat0)
+power.charge_limit_after_sleep()
+check(bus.cmds == [], "B272: charge limit after a sleep, no battery: nothing is asked")
+power.RUN = power.run
+
 # ============================================================================================ power mode ===
 import bugos_quick_tiles as qt  # noqa: E402
 

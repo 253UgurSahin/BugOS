@@ -10,6 +10,9 @@ after it wakes (also after a failed attempt). 'pre' saves a snapshot to /run/bug
            low-power state
   drain    on battery, slept more than an hour, and the charge dropped faster than DRAIN_S2IDLE / DRAIN_DEEP %/h
 
+After waking up the hook also has the charge limit written again when the firmware forgot it
+(bugos_power.charge_limit_after_sleep).
+
 One line per sleep goes to the journal (journalctl -t bugos-sleep), notice when fine, warning otherwise, and the
 result to /var/lib/bugos/sleep-history.json (the last 20, readable by everyone). Settings > Power reads that file and
 shows one line only when one of the last three sleeps went wrong. A check whose counter this PC does not have is
@@ -319,7 +322,10 @@ def main(argv: list[str]) -> int:
         if argv[0] == "pre":
             pre(action)
         else:
-            post(action)
+            try:
+                post(action)
+            finally:
+                power.charge_limit_after_sleep(sys_root())
     except Exception as e:  # noqa: BLE001
         journal(f"{argv[0]} {action}: {type(e).__name__}: {e}", warning=True)
     return 0

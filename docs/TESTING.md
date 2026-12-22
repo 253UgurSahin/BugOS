@@ -616,9 +616,12 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
       (`busctl get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile`)
 - [ ] **Battery health** matches `upower -i $(upower -e | grep BAT)` (energy-full / energy-full-design); Details
       shows the cycle count when the battery reports one
-- [ ] **Limit charging to 80%** on: plugged in, the battery stops at the limit and the Battery row says "plugged in,
-      charge limit on" (no password asked). On a laptop without support: switched off, greyed, "Not supported on
-      this laptop"
+- [ ] **Charge limit** on: plugged in, the battery stops at the limit and the Battery row says "plugged in, charge limit
+      on" (no password asked); `cat /sys/class/power_supply/BAT*/charge_control_end_threshold` gives the same number. On a
+      laptop without support the row is not there
+- [ ] Charge limit on, then sleep and wake up: the number in `/sys` is still the same (`journalctl -t bugos-power` says
+      "was gone after a sleep: on again" when the firmware had forgotten it). A limit that the BIOS or Windows set: the
+      switch is on, with that percentage, and switching it off really lifts it
 - [ ] Sleep 15 minutes and wake up: `journalctl -t bugos-sleep` has one line (state, duration, battery, residency)
       and `/var/lib/bugos/sleep-history.json` grew; no SELinux denial (`ausearch -m avc -ts recent | grep sleep`).
       A desktop on s2idle: the line has a residency percentage, or no residency when the counter is missing

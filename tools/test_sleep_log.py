@@ -216,6 +216,30 @@ line, e = cycle(8 * 3600)
 check(e["result"] == "ok" and e["battery"] is None and e["residency"] is None and "-p user.notice" in line
       and line.endswith("suspend s2idle 8h00m ok"), f"no suspend_stats, no counter, no battery: ok ({line!r})")
 
+# 5b. B272: some firmware forgets the charge limit during a sleep, and UPower only writes it when it starts. The hook asks
+# UPower to write it again, also when there is no 'pre' to compare with.
+END = SYS / "class" / "power_supply" / "BAT0" / "charge_control_end_threshold"
+CALLS = TMP / "busctl.log"
+(BIN / "busctl").write_text(f"""#!/bin/sh
+echo "$*" >> "{CALLS}"
+case "$*" in *" get-property "*) printf 'b true\\nb true\\nu 75\\nu 80\\n';; *" EnableChargeThreshold b true") echo 80 > "{END}";; esac
+""")
+(BIN / "busctl").chmod(0o755)
+for forgets, with_pre in ((True, True), (True, False), (False, True)):
+    machine()
+    write(END, 80)
+    CALLS.write_text("")
+    if with_pre:
+        hook("pre", "suspend")
+    write(END, 100 if forgets else 80)
+    r = hook("post", "suspend")
+    calls = CALLS.read_text().splitlines()
+    check(r.returncode == 0 and END.read_text() == "80\n" and any("EnableChargeThreshold b true" in c for c in calls) is forgets
+          and (forgets or calls == []) and (with_pre or not r.stderr),
+          f"B272: the charge limit is {'written again' if forgets else 'left alone'} after a sleep"
+          f"{'' if with_pre else ', also without a snapshot'} ({END.read_text().strip()}%, {calls})")
+(BIN / "busctl").unlink()
+
 # 6. No 'pre' (the hook was installed while the PC slept), a broken one, or wrong arguments: nothing, exit 0.
 before = len(history())
 LOG.unlink(missing_ok=True)
