@@ -249,6 +249,25 @@ def maak_7z(pad: Path) -> bool:
 
 HEEFT_7Z = maak_7z(A / "vak.7z")
 
+
+# B082: a RAR (4) with a password, by hand (nothing here makes a RAR). WinRAR's 'store': the file in it is not compressed, only
+# encrypted. In the second one the names are protected too.
+def rar_block(kind: int, flags: int, body: bytes) -> bytes:
+    rest = struct.pack("<BHH", kind, flags, 7 + len(body)) + body
+    return struct.pack("<H", zlib.crc32(rest) & 0xFFFF) + rest
+
+
+def make_rar(path: Path, main_flags: int, files: dict[str, tuple[bytes, int]]) -> None:
+    out = b"Rar!\x1a\x07\x00" + rar_block(0x73, main_flags, b"\0" * 6)
+    for name, (data, flags) in files.items():
+        out += rar_block(0x74, 0x8000 | flags, struct.pack("<IIBIIBBHI", len(data), len(data), 2, zlib.crc32(data), 0x58210000, 29,
+                                                            0x30, len(name), 0x20) + name.encode()) + data
+    path.write_bytes(out + rar_block(0x7b, 0x4000, b""))
+
+
+make_rar(A / "movie.rar", 0, {"movie/readme.txt": (b"about the film\n", 0), "movie/film.mkv": (b"0123456789abcdef", 4)})
+make_rar(A / "movie-names.rar", 0x80, {"film.mkv": (b"0123456789abcdef", 4)})
+
 # B081: two 7z files with a password ('geheim'), made with 7-Zip: 'boek' with four files in it. In the second one the names are
 # protected too.
 (A / "secret.7z").write_bytes(base64.b64decode(
@@ -644,9 +663,23 @@ if up.libarchive() is not None:
     # Without 7-Zip: say that this cannot be opened, and never that the password is wrong.
     echte_seven, up.seven_zip = up.seven_zip, lambda: None
     klopt(soort_fout(lambda: up.uitpakken(A / "secret.7z", nieuwe_map(), "geheim")) == "slot"
-          and soort_fout(lambda: up.lijst(A / "secret-names.7z", "geheim")) == "slot" and not up.can_unlock(A / "secret.7z")
-          and up.can_unlock(A / "boek.zip"), "no 7-Zip: not a wrong password, but a kind that cannot be opened")
+          and soort_fout(lambda: up.lijst(A / "secret-names.7z", "geheim")) == "slot"
+          and all(i.no_key == i.versleuteld for i in up.lijst(A / "secret.7z")),
+          "no 7-Zip: not a wrong password, but a kind that cannot be opened")
     up.seven_zip = echte_seven
+
+    # B082: libarchive gives the encrypted bytes of a RAR as if they were the file. No password opens it here, and that is the answer.
+    items = up.lijst(A / "movie.rar")
+    klopt([(i.naam, i.versleuteld, i.no_key) for i in items] == [("movie/readme.txt", False, False), ("movie/film.mkv", True, True)],
+          f"a RAR with a password: the list says which file ({items})")
+    for ww in (None, "geheim"):
+        d = nieuwe_map()
+        klopt(soort_fout(lambda: up.uitpakken(A / "movie.rar", d, ww)) == "slot" and not list(d.rglob("film.mkv")),
+              f"a RAR with a password ({ww}): no film of encrypted bytes, but why it does not open ({bestanden_in(d)})")
+        klopt(soort_fout(lambda: up.lijst(A / "movie-names.rar", ww)) == "slot", f"and the same when the names are protected ({ww})")
+    d = nieuwe_map()
+    up.uitpakken(A / "movie.rar", d, None, kies={"movie/readme.txt"}, plat=True)
+    klopt(bestanden_in(d) == {"readme.txt": "about the film\n"}, "a file in it without a password comes out")
 
 os.environ["BUGOS_GEEN_LIBARCHIVE"] = "1"
 up._LIB = False
@@ -989,6 +1022,31 @@ if up.libarchive() is not None:
               f"{name} without 7-Zip: no question, but why it does not open ({vragen}, {w.banner.tekst.text()!r})")
         up.seven_zip = echte_seven
         antwoorden.clear()
+
+# B082: a RAR with a password: no question that has no right answer, and nothing that looks like the film.
+if up.libarchive() is not None:
+    for name in ("movie.rar", "movie-names.rar"):
+        waarom = f"'{name}' heeft een wachtwoord. Dit soort archief kan BugOS met een wachtwoord niet openen."
+        vragen.clear()
+        geopend.clear()
+        shutil.copy(A / name, W / name)
+        voor = set(W.iterdir())
+        w.open_pad(str(W / name))
+        wacht(lambda: w.klus is None, 3000)
+        if name == "movie.rar":
+            klopt("met wachtwoord" in w.info.text() and not w.banner.tekst.text(), f"{name}: open ({w.info.text()})")
+            w.open_bestand("movie/film.mkv")
+            klopt(w.banner.tekst.text() == waarom and not geopend, f"{name}: open the film: {w.banner.tekst.text()!r}")
+            w.melding("")
+        w.k_alles.click()
+        w.wacht_op_klus()
+        klopt(not vragen and set(W.iterdir()) == voor and w.banner.tekst.text() == waarom,
+              f"{name}: no question, but why it does not open ({vragen}, {w.banner.tekst.text()!r})")
+        w9 = rk.Uitpakken(["--uitpakken", str(W / name)])
+        w9.show()
+        klopt(wacht(lambda: w9.bezig_stop.text() == "Sluiten", 3000) and w9.isVisible() and w9.banner.tekst.text() == waarom
+              and set(W.iterdir()) == voor and not vragen, f"--uitpakken {name}: the same ({w9.banner.tekst.text()!r})")
+        w9.close()
 
 # Gevaarlijk archief: een waarschuwing, en alleen het veilige deel.
 shutil.copy(A / "kwaad.zip", W / "kwaad.zip")

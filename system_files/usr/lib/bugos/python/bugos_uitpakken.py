@@ -76,6 +76,7 @@ class Item:
     grootte: int = 0
     tijd: float | None = None
     versleuteld: bool = False
+    no_key: bool = False      # versleuteld, and BugOS cannot open it, also not with the right password (a RAR)
     link: str = ""            # een symbolische link: waar hij naar wijst
     harde_link: str = ""      # tar: hetzelfde bestand als dit eerdere item
     uitvoerbaar: bool = False
@@ -241,6 +242,7 @@ def met_mappen(items: list[Item]) -> list[Item]:
 
 ARCHIVE_EOF, ARCHIVE_OK, ARCHIVE_RETRY, ARCHIVE_WARN, ARCHIVE_FAILED, ARCHIVE_FATAL = 1, 0, -10, -20, -25, -30
 AE_IFMT, AE_IFREG, AE_IFLNK, AE_IFDIR = 0o170000, 0o100000, 0o120000, 0o040000
+ARCHIVE_FORMAT_BASE_MASK, ARCHIVE_FORMAT_ZIP = 0xFF0000, 0x50000
 
 _LIB: ctypes.CDLL | None | bool = False
 
@@ -352,7 +354,7 @@ class _Lezer:
         if r < ARCHIVE_WARN:
             fout = self.fout()
             if "passphrase" in fout.lower() or "encrypt" in fout.lower():
-                raise Fout("wachtwoord" if can_unlock(self.pad) else "slot", fout)
+                raise Fout("wachtwoord" if self._opens_with_password() else "slot", fout)
             raise Fout("kapot" if r != ARCHIVE_FATAL or self.lib.archive_format(self.a) else "onbekend", fout)
         e = self.entry
         lib = self.lib
@@ -369,15 +371,21 @@ class _Lezer:
         return Item(naam=naam.rstrip("/"), map=soort == AE_IFDIR,
                     grootte=max(0, lib.archive_entry_size(e)) if lib.archive_entry_size_is_set(e) else 0,
                     tijd=float(lib.archive_entry_mtime(e)) if lib.archive_entry_mtime_is_set(e) else None,
-                    versleuteld=versleuteld,
+                    versleuteld=versleuteld, no_key=versleuteld and not self._opens_with_password(),
                     link=_tekst(lib, "archive_entry_symlink_utf8", "archive_entry_symlink", e, dos) if soort == AE_IFLNK
                     else "",
                     harde_link=harde, uitvoerbaar=bool(lib.archive_entry_perm(e) & 0o111) and soort == AE_IFREG)
+
+    def _opens_with_password(self) -> bool:
+        """Of all the kinds that can have a password, libarchive opens only a zip."""
+        return self.lib.archive_format(self.a) & ARCHIVE_FORMAT_BASE_MASK == ARCHIVE_FORMAT_ZIP
 
     def soort_ok(self) -> bool:
         return (self.lib.archive_entry_filetype(self.entry) & AE_IFMT) in (AE_IFREG, AE_IFDIR, AE_IFLNK) or self.raw
 
     def lees_blokken(self, item: Item):
+        if item.no_key:      # of some RAR files libarchive gives the encrypted bytes, without an error
+            raise Fout("slot", item.naam)
         buf = ctypes.create_string_buffer(BLOK)
         while True:
             n = self.lib.archive_read_data(self.a, buf, BLOK)
@@ -386,7 +394,7 @@ class _Lezer:
             if n < 0:
                 fout = self.fout()
                 if item.versleuteld or "passphrase" in fout.lower() or "decrypt" in fout.lower():
-                    raise Fout("wachtwoord" if can_unlock(self.pad) else "slot", fout)
+                    raise Fout("wachtwoord", fout)
                 raise Fout("kapot", fout)
             yield buf.raw[:n]
 
@@ -415,11 +423,6 @@ def _is_seven(pad: Path) -> bool:
             return f.read(len(SEVEN_MAGIC)) == SEVEN_MAGIC
     except OSError:
         return False
-
-
-def can_unlock(pad: Path) -> bool:
-    """Can this archive be opened by somebody who knows its password?"""
-    return not _is_seven(pad) or seven_zip() is not None
 
 
 def _locked_seven(pad: Path) -> bool:
