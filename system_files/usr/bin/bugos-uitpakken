@@ -879,7 +879,7 @@ class Uitpakken(QWidget):
             knoop = QTreeWidgetItem([p.name, "" if it.map else up.grootte_tekst(it.grootte) if it.grootte or
                                      not self.archief or not up._is_los(self.archief) else "",
                                      datum.tekst(it.tijd)])
-            knoop.setData(0, NAAM, it.naam if not it.map else sleutel)
+            knoop.setData(0, NAAM, sleutel)
             knoop.setData(1, NAAM, it.map)
             knoop.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             if it.versleuteld:

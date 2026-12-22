@@ -80,6 +80,7 @@ maak_zip(A / "los.zip", {"een.txt": b"1", "twee.txt": b"2", "map/drie.txt": b"3"
 maak_zip(A / "zondermap.zip", {"x/y/z.txt": b"z"})
 # Een zip met Windows-scheidingstekens.
 maak_zip(A / "windows.zip", {"docs\\brief.txt": b"brief"})
+maak_zip(A / "windows-setup.zip", {"Tool\\Setup.msi": b"msi", "Tool\\data\\files.dat": b"dat", "readme.txt": b"r"})
 # B120: names that not every drive can have. 140 Russian letters are fine on Windows and 260 bytes on Linux, which has room for 255.
 LONG = "Договор аренды нежилого помещения " * 4
 maak_zip(A / "long.zip", {"a.txt": b"a", f"{LONG}1.pdf": b"first", f"{LONG}2.pdf": b"second", f"{LONG}/in it.txt": b"deep", "z.txt": b"z"})
@@ -529,6 +530,16 @@ def logica(soort: str) -> None:
                                                                                       "photos/2025/b.jpg"},
           f"an ordinary backup: nothing is called unsafe ({r}, {up.unsafe(items)})")
     klopt(len(up.unsafe(up.lijst(A / "kwaad.zip"))) == 3, f"and what is, still is ({up.unsafe(up.lijst(A / 'kwaad.zip'))})")
+
+    # B102: what you choose is what you see in the list: 'photos', also when the archive calls it './photos' or 'docs\\brief.txt'.
+    for archief, gekozen, wil in (("backup.tar.gz", "photos", {"photos", "photos/a.jpg", "photos/2025", "photos/2025/b.jpg"}),
+                                  ("backup.tar.gz", "photos/2025/b.jpg", {"photos", "photos/2025", "photos/2025/b.jpg"}),
+                                  ("backup.tar.gz", "./photos/2025/", {"photos", "photos/2025", "photos/2025/b.jpg"}),
+                                  ("windows.zip", "docs", {"docs", "docs/brief.txt"}), ("windows.zip", "docs/brief.txt", {"docs", "docs/brief.txt"}),
+                                  ("backup.tar.gz", "photo", set())):
+        d = nieuwe_map()
+        up.uitpakken(A / archief, d, kies={gekozen})
+        klopt(set(bestanden_in(d)) == wil, f"{archief}: choose '{gekozen}' ({sorted(bestanden_in(d))})")
 
     # Zip slip: nooit buiten de map.
     d = nieuwe_map()
@@ -1162,6 +1173,30 @@ klopt(not w.banner.tekst.text(), f"an ordinary backup opens without a warning ({
 w.k_alles.click()
 w.wacht_op_klus()
 klopt(w.banner.tekst.text() == "Klaar: 3 bestanden uitgepakt naar 'backup'.", f"and nothing was skipped ({w.banner.tekst.text()!r})")
+# B102: a folder or a file from an archive that writes its names in another way than the list shows them.
+for archief, rij, telt, wil in (("backup.tar.gz", "photos", "2 bestanden gekozen", {"photos", "photos/a.jpg", "photos/2025", "photos/2025/b.jpg"}),
+                                ("backup.tar.gz", "b.jpg", "1 bestand gekozen", {"b.jpg"}),
+                                ("windows.zip", "docs", "1 bestand gekozen", {"docs", "docs/brief.txt"}),
+                                ("long.zip", up.veilige_naam(LONG).name, "1 bestand gekozen", None)):
+    shutil.copy(A / archief, W / archief)
+    w.open_pad(str(W / archief))
+    wacht(lambda: w.klus is None and w.stapel.currentWidget() is w.lijst_rand)
+    w.lijst.clearSelection()
+    zoek_knoop(w, rij).setSelected(True)
+    onderin = w.keus_tekst.text()
+    naar = nieuwe_map()
+    gekozen_map.append(str(naar))
+    w.k_kies.click()
+    w.wacht_op_klus()
+    uit = set(bestanden_in(naar))
+    klopt(onderin.startswith(telt) and (uit == wil if wil else len(uit) == 2),
+          f"{archief}: choose '{rij}' in the list and extract it ({onderin!r}, {sorted(uit)}, {w.banner.tekst.text()!r})")
+w.open_pad(str(A / "windows-setup.zip"))
+wacht(lambda: w.klus is None and w.stapel.currentWidget() is w.lijst_rand)
+geopend.clear()
+w._geactiveerd(zoek_knoop(w, "Setup.msi"))
+klopt(len(geopend) == 1 and Path(geopend[0]).name == "Setup.msi" and (Path(geopend[0]).parent / "data/files.dat").is_file()
+      and not list(Path(geopend[0]).parent.rglob("readme.txt")), f"an installer in a zip with Windows names still gets the files next to it ({geopend})")
 maak_zip(A / "one.zip", {"../x.txt": b"x", "ok.txt": b"ok"})
 w.open_pad(str(A / "one.zip"))
 wacht(lambda: w.klus is None and w.stapel.currentWidget() is w.lijst_rand)

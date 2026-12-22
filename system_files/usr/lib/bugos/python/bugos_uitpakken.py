@@ -137,12 +137,16 @@ NAME_MAX = 255      # bytes
 def _fit(name: str) -> str:
     """A name that is too long for a Linux drive (Windows counts 255 letters, and a Russian letter is 2 bytes): cut, with
     its extension, and with a number that keeps it apart from another long name that starts the same."""
-    raw = os.fsencode(name)
-    if len(raw) <= NAME_MAX:
+    if len(name) * 4 <= NAME_MAX or len(raw := os.fsencode(name)) <= NAME_MAX:      # (a letter is at most 4 bytes)
         return name
     ext = PurePosixPath(name).suffix
     end = os.fsencode(f"~{zlib.crc32(raw):08x}{ext if len(ext) <= 10 else ''}")
     return raw[:NAME_MAX - len(end)].decode("utf-8", "ignore").rstrip() + os.fsdecode(end)
+
+
+def _parts(naam: str) -> list[str]:
+    """The folders and the name in it, as they are extracted: './photos//a.jpg' and 'photos\\a.jpg' are the same."""
+    return [_fit(d) for d in naam.replace("\\", "/").split("/") if d not in ("", ".")]
 
 
 def veilige_naam(naam: str) -> PurePosixPath | None:
@@ -151,21 +155,20 @@ def veilige_naam(naam: str) -> PurePosixPath | None:
     Windows-programma's zetten soms '\\' in een zip: dat wordt '/'. '/etc/passwd' en 'C:/x' worden None, net als
     alles met '..' erin (zoals Windows 'Alles uitpakken' ook doet). Names with control characters are None too. A name
     that is too long becomes shorter (_fit)."""
-    naam = naam.replace("\\", "/")
-    if not naam or naam.startswith("/") or re.match("[A-Za-z]:", naam):
+    if naam.startswith(("/", "\\")) or re.match("[A-Za-z]:", naam):
         return None
-    delen = [d for d in naam.split("/") if d not in ("", ".")]
-    if not delen or any(d == ".." for d in delen):
+    delen = _parts(naam)
+    if not delen or ".." in delen:
         return None
     # No control characters (a new line, NUL, escape): they could add lines to a starter made from this name.
     if any(ord(c) < 0x20 or c == "\x7f" for c in naam):
         return None
-    return PurePosixPath(*map(_fit, delen))
+    return PurePosixPath(*delen)
 
 
 def _is_top(it: Item) -> bool:
     """The entry './' of 'tar czf backup.tar.gz .': the folder itself, so there is nothing to extract."""
-    return it.map and all(d in ("", ".") for d in it.naam.split("/"))
+    return it.map and not _parts(it.naam)
 
 
 def unsafe(items: Iterable[Item]) -> list[str]:
@@ -787,7 +790,7 @@ def botsingen(items: list[Item], doel: Path, strip: int = 0, kies: set[str] | No
             continue
         there = doel / PurePosixPath(*p.parts[strip:])
         if os.path.lexists(there) and not _is_folder(there):
-            uit.append(it.naam)
+            uit.append(str(p))
     return uit
 
 
@@ -804,15 +807,17 @@ def mee_openen(naam: str, items) -> list[str]:
         return [naam]
     ouder = PurePosixPath(naam).parent
     voor = "" if str(ouder) == "." else f"{ouder}/"
-    namen = [it.naam for it in items if not it.map and it.naam.startswith(voor)]
+    namen = [str(p) for it in items if not it.map and (p := veilige_naam(it.naam)) is not None and str(p).startswith(voor)]
     return namen if naam in namen else [naam]
 
 
 def _gekozen(naam: str, kies: set[str] | None) -> bool:
+    """Is this one of kies, or in a folder of kies? Those are names as veilige_naam makes them (and as the list shows
+    them): an archive may write './photos/a.jpg' or 'photos\\a.jpg' (B102)."""
     if kies is None:
         return True
-    naam = naam.replace("\\", "/").strip("/")
-    return any(naam == k or naam.startswith(k.rstrip("/") + "/") for k in kies)
+    delen = _parts(naam)
+    return any("/".join(delen[:i]) in kies for i in range(len(delen), 0, -1))
 
 
 NAME_ERRORS = (errno.EINVAL, errno.EILSEQ)      # how a drive refuses a name (exFAT and FAT: with a ? or : in it)
@@ -853,6 +858,8 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
     written: filled with everything this extraction writes, also when it stops halfway (see remove_written)."""
     archief = Path(pad)
     doel = Path(doel)
+    if kies is not None:
+        kies = {"/".join(_parts(k)) for k in kies}
     try:
         doel.mkdir(parents=True, exist_ok=True)
     except OSError as e:
