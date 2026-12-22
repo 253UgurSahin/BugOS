@@ -427,7 +427,7 @@ else:
                                               "wcg": False, "sdr-brightness": 200}]}))
     fake_ks = W / "bin" / "kscreen-doctor"
     fake_ks.write_text(f"""#!{sys.executable}
-import json, sys
+import json, os, sys
 p = "{state}"
 d = json.load(open(p))
 if sys.argv[1:] == ["-j"]:
@@ -439,7 +439,8 @@ for step in sys.argv[1:]:
         if o["name"] == name and kind == "hdrAndWcg":
             o["hdr"] = o["wcg"] = value == "enable"
     open("{W}/kscreen.log", "a").write(step + "\\n")
-json.dump(d, open(p, "w"))
+open(p + ".new", "w").write(json.dumps(d))   # the test reads it all the time: never half a file
+os.replace(p + ".new", p)
 """)
     fake_ks.chmod(0o755)
     wproc = W / "proc"
