@@ -337,6 +337,15 @@ _m = TMP / "codering" / "kapot" / "BugOS-Switch"
 _m.mkdir(parents=True)
 (_m / "bugos-switch.json").write_bytes(b"")
 klopt(ot.info(_m) == {} and ot._op_schijf(_m.parent) == [_m], "een leeg bugos-switch.json: {} (geen crash), wel gevonden")
+# B072: a broken or made up file is "no information", and never stops the window (which reads it every 3 seconds).
+for _what, _data in (("200,000 brackets", b'{"extra": ' + b"[" * 200_000),
+                     ("a file of 20 MB", b'{"versie": 2, "x": "' + b"x" * 20 * 2**20 + b'"}')):
+    (_m / "bugos-switch.json").write_bytes(_data)
+    try:
+        _i, _error = ot.info(_m), ""
+    except Exception as e:  # noqa: BLE001
+        _i, _error = None, type(e).__name__
+    klopt(_i == {}, f"B072: bugos-switch.json with {_what}: no information ({_error or list(_i or {})})")
 
 # Andere hoofdletters (op NTFS let Linux daarop, Windows niet).
 _s = TMP / "hoofdletters"
@@ -450,9 +459,11 @@ klopt(wacht(lambda: "niet compleet" in w.melding.tekst.text() and w.melding.isVi
 zet_schijven(None)
 dicht()
 klopt(wacht(lambda: not w.melding.isVisibleTo(w), 8000), "B069: window: the stick is out, and so is that message")
+(_h / "bugos-switch.json").write_bytes(b'{"extra": ' + b"[" * 200_000)
 zet_schijven({"label": "HALF"})
 plan(OPEN)
-wacht(lambda: bool(w.schakelaars), 12000)
+klopt(wacht(lambda: bool(w.schakelaars), 12000) and w.knop.isEnabled() and "niet compleet" in w.melding.tekst.text(),
+      f"B072: window: a broken bugos-switch.json: what is on the drive can be transferred ({sorted(w.schakelaars)})")
 w.begin()
 wacht(lambda: not w.bezig() and w.samenvatting.isVisibleTo(w))
 _l = " | ".join(x.text() for x in w.samenvatting.findChildren(QLabel) if x.text())

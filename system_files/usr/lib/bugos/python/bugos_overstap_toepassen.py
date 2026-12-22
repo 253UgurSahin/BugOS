@@ -390,15 +390,22 @@ def lees_tekst(pad: Path) -> str:
         return data.decode("cp1252", errors="replace")
 
 
+# The window reads bugos-switch.json every few seconds. What Windows writes is far under 1 MB (a thousand programs are
+# 0.2 MB), so a larger file is not from BugOS Switch.
+LARGEST_INFO = 4 * 1024 * 1024
+
+
 def info(map_: Path) -> dict:
-    """bugos-switch.json van de stick (of het oude bugos-overstap.json). Kapot, leeg of geen object: {} (dan doen we
-    alleen wat er als map op de stick staat, zoals bij versie 1)."""
+    """bugos-switch.json of the stick (or the old bugos-overstap.json). Broken, empty, far too large or not an object:
+    {} (then we only do what is on the stick as a folder, and say that the copy is not complete)."""
     pad = infobestand(map_)
     if pad is None:
         return {}
     try:
+        if pad.stat().st_size > LARGEST_INFO:
+            return {}
         data = json.loads(lees_tekst(pad))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):   # (RecursionError: thousands of brackets inside each other)
         return {}
     return data if isinstance(data, dict) else {}
 
