@@ -1109,16 +1109,22 @@ def save(src, dst, *, values: dict | None = None, marks: list[Mark] | None = Non
             writer.encrypt(password or "")
 
     dst = Path(dst)
+    real = Path(os.path.realpath(dst))   # a link stays a link
     try:
-        fd, tmp = tempfile.mkstemp(prefix=".bugos-pdf-", suffix=".pdf", dir=str(dst.parent))
+        fd, tmp = tempfile.mkstemp(prefix=".bugos-pdf-", suffix=".pdf", dir=str(real.parent))
         with os.fdopen(fd, "wb") as fh:
             writer.write(fh)
-        if dst.exists():
-            try:
-                os.chmod(tmp, dst.stat().st_mode & 0o777)
-            except OSError:
-                pass
-        os.replace(tmp, dst)
+        try:
+            mode = real.stat().st_mode & 0o777
+        except FileNotFoundError:        # the rights of every new file, not the 0600 of mkstemp
+            mask = os.umask(0o077)
+            os.umask(mask)
+            mode = 0o666 & ~mask
+        try:
+            os.chmod(tmp, mode)
+        except OSError:                  # a disk without rights (a USB stick)
+            pass
+        os.replace(tmp, real)
     except OSError as e:
         try:
             os.unlink(tmp)

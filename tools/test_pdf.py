@@ -1513,6 +1513,25 @@ for _crop, _turn in (((-50, -50, 645, 892), 0), ((-50, 100, 400, 900), 90)):
     _at = (min(x for x, _y in _yellow), min(y for _x, y in _yellow)) if _yellow else None
     klopt(_at is not None and abs(_at[0] - 100) <= 2 and abs(_at[1] - 150) <= 2,
           f"B495: and what you put on it stays where you put it ({_at})")
+
+# B522: who can read the saved PDF, and saving over a link.
+SHARED2, ELSEWHERE = TMP / "gedeeld", TMP / "ergens-anders"
+SHARED2.mkdir()
+ELSEWHERE.mkdir()
+_mask = os.umask(0o002)
+maak_pdf(ELSEWHERE / "echt.pdf", [["x"]])
+(ELSEWHERE / "echt.pdf").chmod(0o640)
+(SHARED2 / "link.pdf").symlink_to(ELSEWHERE / "echt.pdf")
+_before = (ELSEWHERE / "echt.pdf").read_bytes()
+_tick = [pe.Mark(0, "tick", 100, 100, 12, 12)]
+pe.save(ELSEWHERE / "echt.pdf", SHARED2 / "nieuw.pdf", marks=_tick)
+pe.save(SHARED2 / "link.pdf", SHARED2 / "link.pdf", marks=_tick)
+os.umask(_mask)
+klopt((SHARED2 / "nieuw.pdf").stat().st_mode & 0o777 == 0o664,
+      f"B522: a new PDF gets the same rights as every new file ({(SHARED2 / 'nieuw.pdf').stat().st_mode & 0o777:o})")
+klopt((SHARED2 / "link.pdf").is_symlink() and (ELSEWHERE / "echt.pdf").read_bytes() != _before
+      and (ELSEWHERE / "echt.pdf").stat().st_mode & 0o777 == 0o640 and len(list(SHARED2.iterdir()) + list(ELSEWHERE.iterdir())) == 3,
+      "B522: saving over a link: the link stays, the PDF that it points to is saved, with the rights that it had")
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 for _b in list(wf.bladen()):
