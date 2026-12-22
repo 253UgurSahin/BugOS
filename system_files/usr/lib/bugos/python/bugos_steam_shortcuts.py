@@ -23,9 +23,10 @@ under the shortcut's app id, never over a picture that is already there.
 The Steam Flatpak cannot start programs on the host (BugOS never gives it org.freedesktop.Flatpak). Its shortcuts
 run /bin/sh in the sandbox, which writes the shortcut's app id to $XDG_RUNTIME_DIR/bugos-games/requests (the only
 folder shared with it, through a user override BugOS adds while this is on) and waits; bugos-steam-games.path sees
-it and the host starts that game, and only a game BugOS itself added (the app id must be in the state file). When
-the game ends the host writes done/<request> and the shortcut ends, so Steam shows the game as running meanwhile.
-The rpm Steam runs on the host: its shortcuts run the launch command directly.
+it and the host starts that game, and only a game BugOS itself added (the app id must be in the state file). While it
+waits, the script holds a pipe open, done/<request>. A line in it says that the game has ended: then the script ends
+too, so Steam shows the game as running meanwhile. And when the script is gone first, because of Stop in Steam, the
+host ends the game. The rpm Steam runs on the host: its shortcuts run the launch command directly.
 
 Every step goes to the journal: journalctl -t bugos-steam-shortcuts.
 """
@@ -39,6 +40,7 @@ import re
 import select
 import shlex
 import shutil
+import signal
 import sqlite3
 import struct
 import subprocess
@@ -271,14 +273,18 @@ class Game:
         return shortcut_appid(self.key, self.name)
 
 
-# The script a shortcut of the Steam Flatpak runs in the sandbox: ask the host for the game (the app id in
-# requests/), wait until the host took the request (20 s at most), then until the game has ended (done/). No '%' in
-# it: Steam reads %command% and friends in launch options.
-SANDBOX_SCRIPT = ('r="$XDG_RUNTIME_DIR/' + BRIDGE + '"; i=$$; echo "$1" >"$r/requests/.n-$i" && '
-                  'mv -f "$r/requests/.n-$i" "$r/requests/req-$i" || exit 1; n=0; '
-                  'while [ -e "$r/requests/req-$i" ]; do sleep 1; n=$((n+1)); '
-                  'if [ "$n" -ge 20 ]; then rm -f "$r/requests/req-$i"; exit 1; fi; done; '
-                  'while [ ! -e "$r/done/req-$i" ]; do sleep 2; done; rm -f "$r/done/req-$i"')
+# The script a shortcut of the Steam Flatpak runs in the sandbox: make a pipe (done/) and hold it open for as long as the
+# script lives, however it ends; ask the host for the game (the app id in requests/); wait until the host took the
+# request (20 s at most), then for the line in the pipe that says that the game has ended. A request has a number that
+# never comes back, as a process number in the sandbox does. No '%' in it: Steam reads %command% and friends in launch
+# options.
+SANDBOX_SCRIPT = ('r="$XDG_RUNTIME_DIR/' + BRIDGE + '"; read -r i </proc/sys/kernel/random/uuid; '
+                  'q="$r/requests/req-$i"; d="$r/done/req-$i"; mkdir -p "$r/done"; mkfifo "$d" && exec 9<>"$d" && '
+                  'echo "$1" >"$r/requests/.n-$i" && mv -f "$r/requests/.n-$i" "$q" || exit 1; n=0; '
+                  'while [ -e "$q" ]; do sleep 1 9<&-; n=$((n+1)); '
+                  'if [ "$n" -ge 20 ]; then rm -f "$q" "$d"; exit 1; fi; done; read -r n <&9')
+# A request's number. Only digits: a shortcut that an earlier version put in Steam; it has no pipe, and waits for a file.
+REQUEST = re.compile(r"\d{1,10}|[0-9a-f-]{36}")
 
 
 def quoted(path: str) -> str:
@@ -1013,9 +1019,8 @@ def take_requests() -> list[tuple[str, int]]:
                     shutil.rmtree(name, dir_fd=req_fd, ignore_errors=True)
                 except OSError:
                     pass
-                m = re.fullmatch(r"req-(\d{1,10})", name)
-                if m and text.isdigit():
-                    out.append((m.group(1), int(text)))
+                if name.startswith("req-") and REQUEST.fullmatch(name[4:]) and text.isdigit():
+                    out.append((name[4:], int(text)))
                 elif not name.startswith(".n-"):
                     log(f"bridge: ignored {name!r}", warning=True)
         finally:
@@ -1025,20 +1030,112 @@ def take_requests() -> list[tuple[str, int]]:
     return out
 
 
-def mark_done(request: str) -> None:
-    if not request.isdigit():
-        return
+def _done(request: str, use):
+    """use(folder, name) for this request in done/ (never through a symlink the sandbox may have put there)."""
     root_fd = os.open(bridge_dir(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         done_fd = _open_dir(root_fd, "done")
         try:
-            fd = os.open(f"req-{request}", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600,
-                         dir_fd=done_fd)
-            os.close(fd)
+            return use(done_fd, f"req-{request}")
         finally:
             os.close(done_fd)
     finally:
         os.close(root_fd)
+
+
+def mark_done(request: str) -> None:
+    """The game has ended: tell the shortcut in Steam, and leave nothing of this request behind."""
+    def tell(folder: int, name: str) -> None:
+        flags = os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+        if request.isdigit():          # an earlier version: it waits for the file, and takes it away itself
+            os.close(os.open(name, flags | os.O_CREAT | os.O_TRUNC, 0o600, dir_fd=folder))
+            return
+        try:
+            fd = os.open(name, flags | os.O_NONBLOCK, dir_fd=folder)
+            try:
+                os.write(fd, b"\n")
+            finally:
+                os.close(fd)
+        except OSError:
+            pass                       # the shortcut is gone
+        try:
+            os.unlink(name, dir_fd=folder)
+        except OSError:
+            pass
+    if REQUEST.fullmatch(request):
+        _done(request, tell)
+
+
+def shortcut_pipe(request: str) -> int:
+    """The pipe that the shortcut in Steam holds open while it waits. -1: an earlier version has none."""
+    def open_it(folder: int, name: str) -> int:
+        import stat
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=folder)
+        except OSError:
+            return -1
+        if stat.S_ISFIFO(os.fstat(fd).st_mode):
+            return fd
+        os.close(fd)
+        return -1
+    return _done(request, open_it) if REQUEST.fullmatch(request) else -1
+
+
+def shortcut_gone(pipe: int) -> bool:
+    """Is the shortcut in Steam gone already: nobody holds the other side of its pipe?"""
+    try:
+        return pipe >= 0 and os.read(pipe, 1) == b""
+    except BlockingIOError:
+        return False
+
+
+def wait_for_game(pid: int, pipe: int) -> bool:
+    """Sleep until the game has ended (True), or until the shortcut in Steam is gone (False: Stop was pressed)."""
+    waiting, game = select.poll(), os.pidfd_open(pid)
+    try:
+        waiting.register(game, select.POLLIN)
+        if pipe >= 0:
+            waiting.register(pipe, 0)      # wakes up only when nobody holds the other side any more
+        return game in dict(waiting.poll())
+    finally:
+        os.close(game)
+
+
+def _with_children(pid: int) -> list[int]:
+    """This process and everything below it, the top first; also what runs in the sandbox of a Flatpak."""
+    below: dict[int, list[int]] = {}
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            parent = int(stat.read_text(errors="replace").rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            continue                       # ended meanwhile
+        below.setdefault(parent, []).append(int(stat.parent.name))
+    found = [pid]
+    for p in found:                        # it grows while it is read
+        found += below.get(p, [])
+    return found
+
+
+def end_game(pid: int) -> None:
+    """Stop in Steam, for a game that runs outside it: ask the game and everything it started to end, and make what is
+    still there after a while."""
+    left = []
+    for p in _with_children(pid):
+        try:
+            left.append(os.pidfd_open(p))
+        except OSError:
+            continue
+    for sig, seconds in ((signal.SIGTERM, float(os.environ.get("BUGOS_STEAM_STOP", 10))), (signal.SIGKILL, 5)):
+        for fd in left:
+            try:
+                signal.pidfd_send_signal(fd, sig)
+            except OSError:
+                pass
+        limit = time.monotonic() + seconds
+        while left and (rest := limit - time.monotonic()) > 0:
+            for fd in select.select(left, [], [], rest)[0]:      # readable: that process has ended
+                left.remove(fd)
+                os.close(fd)
 
 
 def game_for(appid: int, state: State | None = None) -> dict | None:

@@ -541,6 +541,8 @@ some games in Heroic, Lutris, a Flatpak game such as SuperTuxKart, and a Windows
       game, a Flatpak game, a BugOS Windows game). Each starts; `journalctl --user -u bugos-steam-games` has a line per
       start. A game BugOS did not add cannot be started through the folder (`ls /run/user/$UID/bugos-games/requests`
       stays empty)
+- [ ] Flatpak Steam: press **Stop** in Steam while such a game runs, one of each kind: the game closes (one that does not
+      react, after ten seconds) and Steam shows Play again. Start it again: it keeps running
 - [ ] Turn it off with Steam closed: BugOS's shortcuts are gone, yours are still there;
       `~/.local/share/flatpak/overrides/com.valvesoftware.Steam` no longer has the bugos-games line
 - [ ] Uninstall a game in Heroic, sign out and in: its Steam shortcut is gone

@@ -9,7 +9,8 @@
                                      closed, sync, end
   bugos-steam-shortcuts status       one JSON object for Settings: on, count, pending, steam
   bugos-steam-shortcuts bridge       the Steam Flatpak asked for a game (bugos-steam-games.path): start it on the host
-  bugos-steam-shortcuts run ID REQ   start BugOS's game with this app id and write done/REQ when it ends
+  bugos-steam-shortcuts run ID REQ   start BugOS's game with this app id for request REQ, tell Steam when it ends, and end
+                                     it when Stop is pressed in Steam
 
 What and why: bugos_steam_shortcuts. Everything goes to the journal: journalctl -t bugos-steam-shortcuts.
 """
@@ -54,19 +55,26 @@ def bridge() -> int:
 
 def run(appid: str, request: str) -> int:
     game = ss.game_for(int(appid)) if appid.isdigit() else None
-    code = 1
+    pipe = ss.shortcut_pipe(request)
     try:
         if game is None:
             ss.log(f"run: app id {appid} is not a BugOS shortcut", warning=True)
             return 1
+        if ss.shortcut_gone(pipe):
+            ss.log(f"run: {game['name']}: stopped in Steam before it started")
+            return 0
         cwd = game.get("start_dir") or None
         if cwd and not os.path.isdir(cwd):
             cwd = None
         try:
-            code = subprocess.run(game["command"], cwd=cwd, check=False).returncode
+            child = subprocess.Popen(game["command"], cwd=cwd)
         except OSError as e:
             ss.log(f"run: {game['name']}: {e}", warning=True)
             return 1
+        if not ss.wait_for_game(child.pid, pipe):
+            ss.log(f"run: {game['name']}: stopped in Steam")
+            ss.end_game(child.pid)
+        code = child.wait()
         ss.log(f"run: {game['name']} ended ({code})")
         return code
     finally:

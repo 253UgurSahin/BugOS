@@ -9,7 +9,8 @@
   * apply: nothing is written while Steam runs (a fake /proc), each Steam account gets the shortcuts, art only from
     local files and never over a picture that is there, the Flatpak's entries go through the launch bridge;
   * a change while Steam runs: one user unit sleeps until Steam has closed, then does it and ends;
-  * the bridge: only an app id BugOS added starts a game; anything else in the folder is removed;
+  * the bridge: only an app id BugOS added starts a game; anything else in the folder is removed; Stop in Steam ends the
+    game with everything it started, and a request has a number that never comes back;
   * the Flatpak override: added once, and only BugOS's entry taken out again.
 
 Nothing on the computer changes: everything happens in a temporary HOME.
@@ -137,6 +138,8 @@ for _ in range(50):
         break
     time.sleep(0.1)
 check(len(reqs) == 1 and reqs[0].read_text().strip() == "12345", "launch script: writes the app id to requests/")
+check(len(reqs) == 1 and len(reqs[0].name) > 30 and str(script.pid) not in reqs[0].name.split("-"),
+      f"launch script: its number is not one that comes back, such as its process number ({[r.name for r in reqs]})")
 taken = ss.take_requests()
 check(taken == [(reqs[0].name[4:], 12345)] and not any((run / "requests").iterdir()),
       "bridge: takes the request and empties the folder")
@@ -423,6 +426,90 @@ check(out.returncode == 2, "backend: an unknown command is refused")
 out = subprocess.run([sys.executable, str(BACKEND), "bridge"], capture_output=True, text=True, env=env, timeout=60)
 check(out.returncode == 0 and (run / "done" / "req-77").exists() and not any((run / "requests").iterdir()),
       "backend bridge: an unknown app id starts nothing and ends the waiting shortcut")
+
+# Stop in Steam: Steam ends the launch script (here with SIGKILL, so it cannot say anything), and the desktop then ends
+# the game. The real script and the real backend; systemd-run is a stand-in that starts the command on its own. The game
+# has a helper in a session of its own that does not listen to SIGTERM, as a hanging game has.
+(TMP / "bin" / "systemd-run").write_text(f'''#!/bin/bash
+echo "systemd-run $*" >>"{TMP}/tools.log"
+while [ "$1" != -- ]; do shift; done; shift
+setsid "$@" >/dev/null 2>&1 </dev/null &
+''')
+(TMP / "bin" / "my-game").write_text(f'''#!/bin/bash
+setsid bash -c 'trap "" TERM; echo $$ >"{TMP}/game.pids"; exec sleep 60' &
+trap 'echo asked >>"{TMP}/game.log"; exit 0' TERM
+while [ ! -s "{TMP}/game.pids" ]; do sleep 0.05; done
+echo $$ >>"{TMP}/game.pids"
+echo start >>"{TMP}/game.log"
+while [ ! -e "{TMP}/quit" ]; do sleep 0.1; done
+kill -9 $(head -1 "{TMP}/game.pids")
+''')
+for tool in ("systemd-run", "my-game"):
+    (TMP / "bin" / tool).chmod(0o755)
+mine = ss.Game("windows:my-game", "My game", "windows", [str(TMP / "bin" / "my-game")])
+ss.config_dir().mkdir(parents=True, exist_ok=True)
+ss.on_marker().write_text("1\n")
+ss.save_state(ss.State(files={"x": [mine.appid]}, games={str(mine.appid): {"key": mine.key, "name": mine.name,
+                                                                           "command": mine.command, "start_dir": ""}}))
+for f in (run / "done").iterdir():
+    f.unlink()
+
+
+def until(what, seconds: float = 10) -> bool:
+    limit = time.monotonic() + seconds
+    while not what():
+        if time.monotonic() > limit:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def game_log() -> list[str]:
+    return (TMP / "game.log").read_text().split() if (TMP / "game.log").exists() else []
+
+
+def game_runs() -> bool:
+    return any(Path(f"/proc/{pid}").exists() for pid in (TMP / "game.pids").read_text().split())
+
+
+def play(bridge: bool = True) -> subprocess.Popen:
+    """Press Play in Steam: the script in the sandbox; the path unit then starts the bridge."""
+    if (TMP / "game.pids").exists():
+        (TMP / "game.pids").unlink()
+    starts = game_log().count("start")
+    shortcut = subprocess.Popen(["/bin/sh", "-c", ss.SANDBOX_SCRIPT, "bugos", str(mine.appid)], stderr=subprocess.DEVNULL)
+    until(lambda: any((run / "requests").glob("req-*")))
+    if bridge:
+        subprocess.run([sys.executable, str(BACKEND), "bridge"], env=dict(env, BUGOS_STEAM_STOP="1"), timeout=30, check=False)
+        until(lambda: game_log().count("start") > starts)
+    return shortcut
+
+
+steam = play()
+check(steam.poll() is None and game_runs(), "Play in Steam: the game runs, and Steam sees it as running")
+steam.kill()
+steam.wait()
+check(until(lambda: not game_runs()) and game_log() == ["start", "asked"],
+      f"Stop in Steam: the game is asked to end, and what does not listen goes a little later ({game_log()})")
+check(until(lambda: not any((run / "done").iterdir()), 3), "Stop in Steam: nothing is left in the launch folder")
+steam = play()
+check(steam.poll() is None and game_runs(), "Play again: the game runs, and Steam sees it as running")
+(TMP / "quit").write_text("")
+check(ended(steam, 10) and until(lambda: not game_runs(), 3) and until(lambda: not any((run / "done").iterdir()), 3),
+      "the game ends by itself: Steam sees it end, and nothing is left in the launch folder")
+(TMP / "quit").unlink()
+(TMP / "game.log").unlink()
+steam = play(bridge=False)
+steam.kill()
+steam.wait()
+subprocess.run([sys.executable, str(BACKEND), "bridge"], env=env, timeout=30, check=False)
+time.sleep(1.5)
+check(game_log() == [] and not any((run / "requests").iterdir()) and until(lambda: not any((run / "done").iterdir()), 3),
+      f"Stop before the desktop saw the request: the game does not start ({game_log()})")
+(TMP / "quit").write_text("")
+out = subprocess.run([sys.executable, str(BACKEND), "run", str(mine.appid), "78"], env=env, timeout=30, check=False)
+check(game_log() == ["start"] and (run / "done" / "req-78").exists(),
+      "a shortcut that an earlier version put in Steam (with a process number) still starts its game and hears its end")
 
 # The units and the Console mode hook.
 units = ROOT / "system_files/usr/lib/systemd/user"
