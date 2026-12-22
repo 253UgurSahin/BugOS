@@ -161,8 +161,8 @@ klopt '[ ! -e "$TMP/wineboot-twee" ] && [ "$(ls -d "$TMP"/thuis/.local/share/bug
 # B062: a second Windows program that is opened while BugOS still prepares the Windows folder waits for the first run.
 # It used to move that half-made folder away, and then neither of them started. The fake wineboot is slow like the real
 # one, and fails when its folder is gone.
-SLOW_WINEBOOT='echo begin >>"'"$TMP"'/wineboot-keren"
-mkdir -p "$WINEPREFIX/drive_c/windows/system32" "$WINEPREFIX/drive_c/windows/syswow64"
+SLOW_WINEBOOT='mkdir -p "$WINEPREFIX/drive_c/windows/system32" "$WINEPREFIX/drive_c/windows/syswow64"
+echo begin >>"'"$TMP"'/wineboot-keren"
 sleep "$(cat "'"$TMP"'/wineboot-duur")"
 cd "$WINEPREFIX/drive_c/windows" && touch system32/kernel32.dll syswow64/kernel32.dll "$WINEPREFIX/system.reg"'
 nep wineboot "$SLOW_WINEBOOT"
