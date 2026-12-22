@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from bugos_base import t
 from bugos_recent import with_own_changes
 
 VIDEO_EXT = {".mp4", ".m4v", ".mkv", ".webm", ".avi", ".mov", ".wmv", ".asf", ".flv", ".mpg", ".mpeg", ".m2ts",
@@ -126,25 +127,30 @@ def volgende_in_map(pad: str, stap: int = 1) -> str | None:
 
 # --------------------------------------------------------------------------------------------- ondertitels
 
-TALEN = {"nl": ("Nederlands", "Dutch"), "nld": ("Nederlands", "Dutch"), "dut": ("Nederlands", "Dutch"),
-         "en": ("Engels", "English"), "eng": ("Engels", "English"), "de": ("Duits", "German"),
-         "ger": ("Duits", "German"), "deu": ("Duits", "German"), "fr": ("Frans", "French"),
-         "fre": ("Frans", "French"), "fra": ("Frans", "French"), "es": ("Spaans", "Spanish"),
-         "spa": ("Spaans", "Spanish"), "it": ("Italiaans", "Italian"), "ita": ("Italiaans", "Italian"),
-         "pt": ("Portugees", "Portuguese"), "por": ("Portugees", "Portuguese"), "tr": ("Turks", "Turkish"),
-         "tur": ("Turks", "Turkish"), "ar": ("Arabisch", "Arabic"), "ara": ("Arabisch", "Arabic"),
-         "pl": ("Pools", "Polish"), "pol": ("Pools", "Polish"), "ru": ("Russisch", "Russian"),
-         "rus": ("Russisch", "Russian"), "uk": ("Oekraïens", "Ukrainian"), "ja": ("Japans", "Japanese"),
-         "jpn": ("Japans", "Japanese"), "zh": ("Chinees", "Chinese"), "chi": ("Chinees", "Chinese"),
-         "sv": ("Zweeds", "Swedish"), "da": ("Deens", "Danish"), "no": ("Noors", "Norwegian"),
-         "fi": ("Fins", "Finnish")}
+# The languages of subtitles and of the sound in a film, by their code (ISO 639). Qt knows these names only in English.
+TALEN = {
+    "ar": t("Arabisch", "Arabic"), "bg": t("Bulgaars", "Bulgarian"), "ca": t("Catalaans", "Catalan"),
+    "cs": t("Tsjechisch", "Czech"), "da": t("Deens", "Danish"), "de": t("Duits", "German"), "el": t("Grieks", "Greek"),
+    "en": t("Engels", "English"), "es": t("Spaans", "Spanish"), "et": t("Estisch", "Estonian"),
+    "fa": t("Perzisch", "Persian"), "fi": t("Fins", "Finnish"), "fr": t("Frans", "French"), "he": t("Hebreeuws", "Hebrew"),
+    "hi": t("Hindi", "Hindi"), "hr": t("Kroatisch", "Croatian"), "hu": t("Hongaars", "Hungarian"),
+    "id": t("Indonesisch", "Indonesian"), "is": t("IJslands", "Icelandic"), "it": t("Italiaans", "Italian"),
+    "ja": t("Japans", "Japanese"), "ko": t("Koreaans", "Korean"), "lt": t("Litouws", "Lithuanian"),
+    "lv": t("Lets", "Latvian"), "ms": t("Maleis", "Malay"), "nb": t("Noors", "Norwegian"), "nl": t("Nederlands", "Dutch"),
+    "no": t("Noors", "Norwegian"), "pl": t("Pools", "Polish"), "pt": t("Portugees", "Portuguese"),
+    "ro": t("Roemeens", "Romanian"), "ru": t("Russisch", "Russian"), "sk": t("Slowaaks", "Slovak"),
+    "sl": t("Sloveens", "Slovenian"), "sr": t("Servisch", "Serbian"), "sv": t("Zweeds", "Swedish"),
+    "th": t("Thai", "Thai"), "tr": t("Turks", "Turkish"), "uk": t("Oekraïens", "Ukrainian"),
+    "vi": t("Vietnamees", "Vietnamese"), "zh": t("Chinees", "Chinese")}
+TALEN |= {three: TALEN[two] for three, two in (x.split(":") for x in (
+    "ara:ar bul:bg cat:ca ces:cs cze:cs dan:da deu:de ger:de ell:el gre:el eng:en spa:es est:et fas:fa per:fa fin:fi fra:fr "
+    "fre:fr heb:he hin:hi hrv:hr hun:hu ind:id isl:is ice:is ita:it jpn:ja kor:ko lit:lt lav:lv msa:ms may:ms nob:nb nld:nl "
+    "dut:nl nor:no pol:pl por:pt ron:ro rum:ro rus:ru slk:sk slo:sk slv:sl srp:sr swe:sv tha:th tur:tr ukr:uk vie:vi zho:zh "
+    "chi:zh").split())}
 
 
-def taal_naam(code: str, engels: bool = False) -> str:
-    c = code.lower().split("-")[0].split("_")[0]
-    if c in TALEN:
-        return TALEN[c][1 if engels else 0]
-    return code
+def taal_naam(code: str) -> str:
+    return TALEN.get(code.lower().split("-")[0].split("_")[0], code)
 
 
 def ondertitels_naast(pad: str) -> list[tuple[str, str]]:
@@ -169,24 +175,22 @@ def ondertitels_naast(pad: str) -> list[tuple[str, str]]:
                 continue
             klein = p.stem.casefold()
             if klein == stam:
-                rest = ""                                       # Film.srt
+                titel = ""                                      # Film.srt
             elif klein.startswith((stam + ".", stam + "_", stam + " ")):
-                rest = p.stem[len(video.stem) + 1:]             # Film.nl.srt -> 'nl'
+                titel = _ondertitel_naam(p.stem[len(video.stem) + 1:])     # Film.nl.srt -> 'nl'
             elif map_ != video.parent or alleen:
-                rest = p.stem                                   # in Subs/, of de enige video in de map
+                titel = TALEN.get(klein, p.stem)                # in Subs/, of de enige video in de map
             else:
                 continue
             gezien.add(str(p.resolve()))
-            uit.append((str(p), _ondertitel_naam(rest, p.suffix)))
+            uit.append((str(p), titel))
     # Precies dezelfde naam ('Film.srt') eerst: dat is meestal de goede.
     uit.sort(key=lambda x: x[1] != "")
     return uit
 
 
-def _ondertitel_naam(rest: str, ext: str) -> str:
+def _ondertitel_naam(rest: str) -> str:
     """'nl' -> 'Nederlands'; 'en.forced' -> 'Engels (forced)'; '' -> '' (de app noemt hem dan 'Ondertitels')."""
-    if not rest:
-        return ""
     delen = [d for d in re.split(r"[._ ]+", rest) if d]
     if delen and delen[0].casefold() in TALEN:
         naam = taal_naam(delen[0])

@@ -2012,7 +2012,7 @@ class Muziek(QWidget):
         """Look up stations (in the background): with no text, the popular ones in your country."""
         text = text.strip()
         land_code = ml.country_code(QLocale().name())
-        land = QLocale.territoryToString(QLocale().territory()) if land_code else ""
+        land = QLocale().nativeTerritoryName() if land_code else ""
         self.found_for = text
         if text:
             self.found_title.setText(t(f"Gevonden voor '{text}'", f"Found for '{text}'"))

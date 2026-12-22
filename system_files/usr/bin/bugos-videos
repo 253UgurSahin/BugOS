@@ -1895,16 +1895,14 @@ class Videos(QWidget):
     @staticmethod
     def _taal_code(taal) -> str:
         """QLocale.Language.Dutch -> 'nl'."""
-        if isinstance(taal, QLocale.Language) and taal != QLocale.Language.AnyLanguage:
-            return QLocale(taal).name().split("_")[0]
-        return ""
+        return QLocale.languageToCode(taal) if isinstance(taal, QLocale.Language) else ""
 
     def _spoor_naam(self, md, i: int) -> str:
         titel = md.value(QMediaMetaData.Key.Title)
         taal = md.value(QMediaMetaData.Key.Language)
         naam = ""
         if isinstance(taal, QLocale.Language) and taal != QLocale.Language.AnyLanguage:
-            naam = QLocale.languageToString(taal)
+            naam = vd.TALEN.get(self._taal_code(taal)) or QLocale.languageToString(taal)
         delen = [d for d in (naam, str(titel) if titel else "") if d]
         return " – ".join(delen) or t(f"Spoor {i + 1}", f"Track {i + 1}")
 
@@ -1918,8 +1916,8 @@ class Videos(QWidget):
             if self.ondertitel is not None and not len(self.ondertitel):
                 self.ondertitel = None
                 if not stil:
-                    self.osd_toon(t("Geen ondertitels gevonden in dit bestand.",
-                                    "No subtitles found in this file."), 3000)
+                    self.osd_toon(t("In dit bestand staan geen ondertitels die BugOS kan lezen.",
+                                    "This file has no subtitles that BugOS can read."), 3000)
         if self.ondertitel is not None:
             self.speler.setActiveSubtitleTrack(-1)
             self._ondertitel_klok.start()

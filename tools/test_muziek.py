@@ -700,7 +700,7 @@ v.search_stations = nep_zoek
 v.toon("radio")
 v.wait_for_jobs()
 klopt(v.stapel.currentWidget() is v.p_radio and zoekvragen[-1] == ("", "NL") and v.v_found.topLevelItemCount() == 2
-      and "Populair in" in v.found_title.text() and not v.v_mine.isVisibleTo(v),
+      and v.found_title.text() == "Populair in Nederland" and not v.v_mine.isVisibleTo(v),
       f"the radio page: popular stations in your country ({zoekvragen[-1]}, '{v.found_title.text()}')")
 klopt(v.v_found.topLevelItem(0).text(1) == "Netherlands · pop · 128 kbit/s", "with country, kind and quality")
 v.play_station(v.v_found.topLevelItem(0).data(0, rk.DATA))

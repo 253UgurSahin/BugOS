@@ -98,8 +98,29 @@ E.mkdir()
 (E / "Film 2024 NL.srt").write_text("x")
 klopt([Path(p).name for p, _n in vd.ondertitels_naast(str(E / "film_2024.mp4"))] == ["Film 2024 NL.srt"],
       "staat er maar één video in de map, dan hoort elke ondertitel erbij (andere naam)")
-klopt(vd.taal_naam("nl") == "Nederlands" and vd.taal_naam("ENG", engels=True) == "English" and vd.taal_naam("xx") == "xx",
-      "taalnamen")
+klopt(vd.taal_naam("nl") == "Nederlands" and vd.taal_naam("ENG") == "Engels" and vd.taal_naam("xx") == "xx", "taalnamen")
+(E / "Ice Age.srt").write_text("x")
+(E / "ko.srt").write_text("x")
+klopt([n for _p, n in vd.ondertitels_naast(str(E / "film_2024.mp4"))] == ["Film 2024 NL", "Ice Age", "Koreaans"],
+      "a name that only begins with the code of a language is not a language")
+# B568: the names of languages were always Dutch, also when BugOS is in English.
+IN_ENGLISH = """
+import importlib.machinery, importlib.util, sys, types
+import bugos_videos as vd
+loader = importlib.machinery.SourceFileLoader("videos_app", sys.argv[1])
+app = importlib.util.module_from_spec(importlib.util.spec_from_loader("videos_app", loader))
+loader.exec_module(app)
+subs = vd.ondertitels_naast(sys.argv[2])
+print([n for _p, n in subs], app.Videos._beste_ondertitel(types.SimpleNamespace(ondertitels=subs)).endswith(".en.srt"))
+"""
+(TMP / "english").mkdir()
+for n in ("Film.mkv", "Film.de.srt", "Film.en.srt", "Film.nl.forced.srt"):
+    (TMP / "english" / n).write_text("x")
+_r = subprocess.run([sys.executable, "-c", IN_ENGLISH, str(ROOT / "system_files/usr/bin/bugos-videos"),
+                     str(TMP / "english" / "Film.mkv")], capture_output=True, text=True, timeout=60,
+                    env={**os.environ, "LC_ALL": "en_US.UTF-8", "LANGUAGE": "en", "PYTHONPATH": sys.path[0]})
+klopt(_r.stdout.strip() == "['German', 'English', 'Dutch (forced)'] True",
+      f"B568: in English: subtitles with English names, and yours goes on by itself ({_r.stdout.strip()}{_r.stderr[-300:]})")
 
 # ------------------------------------------------------------------------------------------------ ondertitels lezen
 SRT = ("﻿1\r\n00:00:01,000 --> 00:00:03,500\r\n<i>Hallo</i> daar\r\n{\\an8}tweede regel\r\n\r\n"
@@ -223,10 +244,10 @@ spec = importlib.util.spec_from_loader("bugos_videos_app", lader)
 rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
-from PySide6.QtCore import QEvent, QObject, QRect, Qt, Slot  # noqa: E402
+from PySide6.QtCore import QEvent, QLocale, QObject, QRect, Qt, Slot  # noqa: E402
 from PySide6.QtDBus import QDBusError  # noqa: E402
 from PySide6.QtGui import QAction, QColor, QFont, QImage, QKeyEvent  # noqa: E402
-from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
+from PySide6.QtMultimedia import QMediaMetaData, QMediaPlayer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -436,6 +457,12 @@ koppen = [a.defaultWidget().text() for a in gevangen[0].actions() if hasattr(a, 
 gekozen = [a.text() for a in gevangen[0].actions() if a.isChecked()]
 klopt(koppen == ["ONDERTITELS", "GELUID (TAAL)"] and gekozen == ["Nederlands", "Origineel"],
       f"CC: one small menu with subtitles and audio ({koppen}, {gekozen})")
+_tracks = []
+for _lang in (QLocale.Language.German, QLocale.Language.Korean, QLocale.Language.Latin, QLocale.Language.AnyLanguage):
+    _md = QMediaMetaData()
+    _md.insert(QMediaMetaData.Key.Language, _lang)
+    _tracks.append(v._spoor_naam(_md, 1))
+klopt(_tracks == ["Duits", "Koreaans", "Latin", "Spoor 2"], f"B568: the sound in the film, by its language ({_tracks})")
 # B393: an & in a name is an & in a menu and on a button too (Qt takes a single one as 'the next letter is the Alt key').
 
 
