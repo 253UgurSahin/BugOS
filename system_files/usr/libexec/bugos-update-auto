@@ -9,8 +9,7 @@
 #                                        start the updates that are due.
 #   bugos-update-auto ready              ExecStartPre of the two updates of your own account, as you: the apps that are
 #                                        installed only for you (flatpak-user-update.service, bugos-update-doosjes.service).
-#                                        Wait for a connection. None, or one with a data plan: exit 75, and systemd tries
-#                                        again in half an hour (Restart=on-failure), not only the next night.
+#                                        Wait for a connection without a data plan, however long that takes.
 #
 # Why 'online': the timers are daily. A laptop that sleeps at night has both of them elapsed when it wakes up, so systemd
 # starts the updates in that same second, before Wi-Fi is back. They were skipped then, every morning again (B167).
@@ -70,11 +69,15 @@ case "${1:-} ${2:-}" in
     bugos_default_route
     ;;
 "ready ")
-    # A laptop that just woke up has Wi-Fi again in a few seconds; nm-online sleeps until NetworkManager says so.
-    bugos_online passive || nm-online -q -t 3600
-    bugos_online check && ! metered && exit 0
-    echo "No internet, or a connection with a data plan: trying again in half an hour."
-    exit 75
+    # A laptop that just woke up has Wi-Fi again in a few seconds; nm-online sleeps until NetworkManager has a connection. With a
+    # sign-in page or a data plan it has one already: look again in half an hour.
+    bugos_online passive || nm-online -q -t 43200
+    until bugos_online check && ! metered; do
+        echo "No internet, or a connection with a data plan: looking again in half an hour."
+        sleep "${BUGOS_READY_WAIT:-1800}"
+        bugos_online passive || nm-online -q -t 43200
+    done
+    /usr/bin/bugos-updates mag-vanzelf   # automatic updates may be off by now
     ;;
 "online ")
     /usr/bin/bugos-updates mag-vanzelf || exit 0

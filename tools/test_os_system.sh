@@ -1728,36 +1728,40 @@ klopt '[ "$(cd "$ROOT" && git ls-files -s "${DISPATCHER#"$ROOT/"}" | cut -c1-6)"
     "B167: the dispatcher script is executable (NetworkManager skips one that is not)"
 # B241: apps that are installed only for you (the Store's direct apps, a Flatpak app without an administrator's password) are
 # updated by two services of your own account, with the same gap: at the moment of waking up the one skipped the whole day, and
-# the other ended well without having updated anything. 'ready' waits for the connection; if there is none, or one that they
-# may not use, it fails and systemd tries again in half an hour.
-ready() {  # ready CONNECTIVITY METERED [CONNECTIVITY AFTER WAITING]: may they start?
-    echo "$1" >"$TMP/au-connectivity"; echo "$2" >"$TMP/au-metered"
-    nep nm-online "${3:+echo $3 >\"$TMP/au-connectivity\"}; echo x >>\"$TMP/au-waited\"; [ -n \"${3:-}\" ]"
-    rm -f "$TMP/au-waited"
+# the other ended well without having updated anything. 'ready' waits for a connection that they may use, however long that
+# takes: a try that fails is no answer to a train ride on a phone's connection. (With a start limit of four tries in twelve
+# hours systemd refused the timer too, and those hours only pass while the laptop is awake: no updates for days.)
+nep next-state '# the next line of au-states is how it is from now on: CONNECTIVITY METERED [CHOICE]
+[ -s "'"$TMP"'/au-states" ] || exit 1
+read -r connectivity metered choice <"'"$TMP"'/au-states"; sed -i 1d "'"$TMP"'/au-states"
+echo "$connectivity" >"'"$TMP"'/au-connectivity"; echo "$metered" >"'"$TMP"'/au-metered"; echo "${choice:-0}" >"'"$TMP"'/au-choice"'
+nep nm-online 'echo online >>"'"$TMP"'/au-waited"; [ "$(cat "'"$TMP"'/au-connectivity")" != none ] || next-state'
+nep sleep 'echo "$1" >>"'"$TMP"'/au-waited"; next-state || kill $PPID'   # (nothing comes any more: do not wait for ever)
+ready() {  # ready STATE...: the states one after the other; gives what they waited for, and the code
+    printf '%s\n' "$@" >"$TMP/au-states"; : >"$TMP/au-waited"; "$TMP/bin/next-state"
     draai bugos-update-auto ready
+    echo "$(paste -sd ' ' "$TMP/au-waited"):$code"
 }
-ready full 4; a=$code; waited="$([ -e "$TMP/au-waited" ] && echo yes || echo no)"
-ready none 4 full
-klopt '[ $a -eq 0 ] && [ $waited = no ] && [ $code -eq 0 ]' \
-    "B241: your own apps are updated when there is a connection, and right after waking up as soon as there is one ($a, $code)"
-codes=""
-for state in "none 0" "none 0 portal" "limited 4" "full 1" "full 3" "none 0 full"; do
-    # shellcheck disable=SC2086
-    ready $state; codes+="$code "
-done
-echo 1 >"$TMP/au-metered"; echo none >"$TMP/au-connectivity"
-nep nm-online "echo full >'$TMP/au-connectivity'"; draai bugos-update-auto ready
-klopt '[ "$codes$code" = "75 75 75 75 75 0 75" ]' \
-    "B241: ... no connection, a sign-in page or a phone: they fail, so that systemd tries again later ($codes$code)"
+a="$(ready "full 4")"; b="$(ready "none 0" "full 4")"
+klopt '[ "$a" = ":0" ] && [ "$b" = "online:0" ]' \
+    "B241: your own apps are updated when there is a connection, and right after waking up as soon as there is one ($a, $b)"
+a="$(ready "none 0" "portal 4" "full 4")"; b="$(ready "full 1" "full 3" "full 4")"; c="$(ready "full 1" "none 0" "full 4")"
+klopt '[ "$a" = "online 1800:0" ] && [ "$b" = "1800 1800:0" ] && [ "$c" = "1800 online:0" ]' \
+    "B241: ... a sign-in page or a phone: look again in half an hour, until there is a connection that they may use ($a, $b, $c)"
+a="$(ready "full 1" "full 4 1")"
+klopt '[ "$a" = "1800:1" ]' "B241: ... automatic updates were turned off while they waited: nothing is updated ($a)"
+echo 0 >"$TMP/au-choice"
 for unit in bugos-update-doosjes.service flatpak-user-update.service.d/50-bugos-keuze.conf; do
     klopt 'f="$SD/user/$unit"; [ "$(grep "^ExecCondition=." "$f")" = "ExecCondition=/usr/bin/bugos-updates mag-vanzelf" ] &&
         grep -qx "ExecStartPre=/usr/libexec/bugos-update-auto ready" "$f" && grep -qx "Restart=on-failure" "$f" &&
-        grep -qx "RestartSec=30min" "$f" && grep -qx "StartLimitBurst=4" "$f"' \
-        "B241: ${unit%%.*}: only 'Automatic updates' off skips the day; without a connection it is tried again, not for ever"
+        grep -qx "RestartSec=30min" "$f"' \
+        "B241: ${unit%%.*}: only 'Automatic updates' off skips the day; an update that failed is tried again"
+    klopt 'f="$SD/user/$unit"; ! grep -q "^StartLimit" "$f" && grep -qx "RestartSteps=4" "$f" && grep -qx "RestartMaxDelaySec=1d" "$f"' \
+        "B241: ... with longer and longer pauses, not with a limit that also refuses the timer of the next nights"
 done
 klopt 'grep -qx "ExecCondition=" "$SD/user/flatpak-user-update.service.d/50-bugos-keuze.conf"' \
     "B241: ... the condition of Universal Blue's own unit, which skipped the day, no longer counts"
-rm -f "$TMP/bin/nm-online"
+rm -f "$TMP/bin/nm-online" "$TMP/bin/sleep" "$TMP/bin/next-state"
 for p in nmcli systemctl; do nep "$p" 'exit 0'; done
 nep busctl 'exit 1'
 rm -f "$TMP/bin/bugos-updates" "$TMP/bin/update-auto"

@@ -1,17 +1,13 @@
 [Unit]
 Description=BugOS: update programs installed from a .rpm or .deb (their box), and the Store's direct apps
 ConditionKernelCommandLine=!rd.live.image
-# Mislukt het elke keer (bijv. een kapotte bron van een programma), dan na een paar pogingen stoppen tot morgen,
-# niet elk half uur een zware update de hele dag door (U480).
-StartLimitIntervalSec=12h
-StartLimitBurst=4
 
 [Service]
 Type=oneshot
 # Alleen bij 'Updates vanzelf' (U300), zoals de apps.
 ExecCondition=/usr/bin/bugos-updates mag-vanzelf
-# Not without a connection, or over a phone hotspot (Metered 1 or 3; U089, U473): wait for one, or try again in half an hour.
-# The first line below never fails, so without this a laptop that just woke up counted as done for the day (B241).
+# Not without a connection, or over a phone hotspot (Metered 1 or 3; U089, U473): wait for one that is fine. The first line
+# below never fails, so without this a laptop that just woke up counted as done for the day (B241).
 ExecStartPre=/usr/libexec/bugos-update-auto ready
 # Programma's uit een .rpm/.deb staan in een eigen doosje: zonder dit kregen ze nooit een (veiligheids)update (U465).
 # The Store's direct apps (not from Flathub, e.g. Claude Desktop): a newer version from their maker, checked and
@@ -20,6 +16,11 @@ ExecStart=-/usr/bin/bugos-store-direct update-all
 ExecStart=/usr/bin/bugos-package --bijwerken
 Nice=19
 IOSchedulingClass=idle
-# Mislukt, of geen goede verbinding? Dan een half uur later opnieuw, niet pas morgen (U473).
+# It failed: again in half an hour, not only the next night (U473). Every time (a broken source of a program, say)? Then with
+# longer and longer pauses, not a heavy update every half hour of the day (U480). The timer always starts it. A start limit
+# (four tries in twelve hours) refused the timer too, and those hours only pass while the computer is awake: after one bad
+# evening a laptop got no updates for days (B241).
 Restart=on-failure
 RestartSec=30min
+RestartSteps=4
+RestartMaxDelaySec=1d
