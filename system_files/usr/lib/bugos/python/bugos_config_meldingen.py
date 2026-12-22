@@ -15,6 +15,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -708,17 +709,25 @@ def lees_lpstat(printers_uit: str, standaard_uit: str) -> list[Printer]:
     return lijst
 
 
-def printers() -> list[Printer]:
+def look_for_printers() -> tuple[list[Printer], str]:
+    """The printers, and why CUPS did not answer ('' when it did: without printers there are none)."""
     if _c.VOORBEELD:
         if _c._VB["printers"] is None:
             _c._VB["printers"] = [Printer("HP_LaserJet", "Bugie's HP LaserJet", "klaar", True,
                                           locatie=t("Studeerkamer", "Study")),
                                   Printer("Canon_PIXMA", t("Canon PIXMA (boven)", "Canon PIXMA (upstairs)"), "gestopt",
                                           False, reden="Unable to connect to printer", onbereikbaar=True)]
-        return _c._VB["printers"]
-    if not shutil.which("lpstat"):
-        return []
-    return lees_lpstat(_c.draai("lpstat", "-l", "-p", timeout=8)[1], _c.draai("lpstat", "-d", timeout=8)[1])
+        return _c._VB["printers"], ""
+    code, says = _c.cups_draai("lpstat", "-l", "-p", timeout=8)
+    if code and not re.search(r"^printer |No destinations added", says, re.MULTILINE):
+        why = says.strip() or ("lpstat: no answer in 8 s" if code == 124 else f"lpstat: exit code {code}")
+        print(f"bugos: printing is not available: {why}", file=sys.stderr, flush=True)
+        return [], why
+    return lees_lpstat(says, _c.draai("lpstat", "-d", timeout=8)[1]), ""
+
+
+def printers() -> list[Printer]:
+    return look_for_printers()[0]
 
 
 def _eigen_regels() -> list[str]:

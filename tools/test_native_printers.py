@@ -959,6 +959,42 @@ klopt(not pp.taak_rijen and pp.wacht_rij.titel.text() == "Niets staat te wachten
       "wachtrij: 'Alles annuleren' maakt hem leeg")
 bi._VB.pop("taken", None)
 
+# B508: CUPS does not run or does not answer. lpstat then fails, and BugOS said "No printer yet" and asked you to add
+# one. What this stand-in for lpstat says comes from the real one: with CUPS off, with no printers, and with one.
+_cups_bin = TMP / "cups-bin"
+_cups_bin.mkdir()
+(_cups_bin / "lpstat").write_text("""#!/usr/bin/bash
+read -r cups < "$0.is"
+case "$cups$*" in
+  off*) echo "lpstat: Scheduler is not running." >&2; exit 1;;
+  empty*-p*) echo "lpstat: No destinations added." >&2; exit 1;;
+  on*-p*) printf 'printer Office is idle.  enabled since now\\n\\tDescription: Office printer\\n';;
+esac
+""")
+(_cups_bin / "lpstat").chmod(0o755)
+
+
+def page_when(cups: str, then=pp.ververs) -> tuple:
+    """What the page shows when CUPS is like this: the Printers card, is the queue there, can you add a printer."""
+    (_cups_bin / "lpstat.is").write_text(f"{cups}\n")
+    path, os.environ["PATH"] = os.environ["PATH"], str(_cups_bin)
+    bi.VOORBEELD = False
+    try:
+        then()
+        wacht()
+    finally:
+        bi.VOORBEELD, os.environ["PATH"] = True, path
+    rows = [pp.lijst.lay.itemAt(i).widget() for i in range(pp.lijst.lay.count())]
+    return [r.titel.text() for r in rows], not pp.wacht_kaart.isHidden(), pp.nieuw.isEnabled()
+
+
+_empty, _off = page_when("empty"), page_when("off")
+klopt(_empty == (["Nog geen printer"], True, True) and _off == (["Printen is nu niet beschikbaar"], False, False),
+      f"B508: CUPS does not run: the page says so, and nothing about printers or the queue ({_empty}, {_off})")
+_back = page_when("on", then=pp.lijst.lay.itemAt(0).widget().rechts.click)
+klopt(_back == (["Office printer"], True, True), f"B508: 'Try again' looks again, and all is back ({_back})")
+bi._VB["printers"] = None
+
 # Printerinstellingen (test 27): de HP in de voorbeeldstand.
 bi._VB["printers"] = None
 bi._VB.pop("printer_opties", None)

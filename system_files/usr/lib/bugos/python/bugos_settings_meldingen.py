@@ -816,7 +816,7 @@ class PrintersPagina(Blad):
         self.nieuw.clicked.connect(lambda _c=False: self.toevoegen())
         self.lay.addWidget(sectie_met_knop(t("Printers", "Printers"), self.nieuw))
         self.lijst = self.kaart()
-        self.lijst.voeg(Rij("zoek", t("Printers zoeken…", "Looking for printers…"), ""))    # (CUPS takes a second)
+        self.show_looking()
         self.wacht_kaart = self.kaart(t("Wachtrij", "Queue"))
         self.wacht_rij: Rij | None = None
         self.leeg_knop: Knop | None = None
@@ -835,8 +835,13 @@ class PrintersPagina(Blad):
         self.scanprogramma: str | None = None
         self.beheerder = True
 
+    def show_looking(self) -> None:
+        """The Printers card until CUPS answers, which takes a second or more."""
+        leeg_groep(self.lijst)
+        self.lijst.voeg(Rij("zoek", t("Printers zoeken…", "Looking for printers…"), ""))
+
     def ververs(self) -> None:
-        op_achtergrond(self, lambda: tegelijk(bi.printers, bi.wachtrij, bi.scanprogramma, bi.taken,
+        op_achtergrond(self, lambda: tegelijk(bi.look_for_printers, bi.wachtrij, bi.scanprogramma, bi.taken,
                                               bi.ben_beheerder), self.toon)
         self.find_scanners()
 
@@ -887,7 +892,7 @@ class PrintersPagina(Blad):
     def toon(self, uitkomst) -> None:
         if not uitkomst:
             return
-        printers, wacht, scan, taken, self.beheerder = uitkomst
+        (printers, why), wacht, scan, taken, self.beheerder = uitkomst
         leeg_groep(self.lijst)
         for p in printers:
             rechts = QWidget()
@@ -898,7 +903,16 @@ class PrintersPagina(Blad):
                 rl.addWidget(Chip(t("Standaard", "Default"), "goed"))
             rl.addWidget(meer_knop(lambda x=p: self.menu(x)))
             self.lijst.voeg(Rij("printer", p.omschrijving, printer_staat(p), rechts))
-        if not printers:
+        # CUPS does not run or does not answer: no word about printers or the queue then, and nothing can be added.
+        if why:
+            again = Knop(t("Opnieuw proberen", "Try again"), "gewoon")
+            again.clicked.connect(lambda _c=False: (self.show_looking(), self.ververs()))
+            self.lijst.voeg(Rij("printer", t("Printen is nu niet beschikbaar", "Printing is not available right now"),
+                                "", again))
+        self.nieuw.setEnabled(not why)
+        for w in (self._card_heading(self.wacht_kaart), self.wacht_kaart):
+            w.setVisible(not why)
+        if not printers and not why:
             self.lijst.voeg(Rij("printer", t("Nog geen printer", "No printer yet"),
                                 t("Zet de printer aan en kies 'Printer toevoegen'. De meeste worden vanzelf gevonden.",
                                   "Turn on the printer and choose 'Add a printer'. Most are found by themselves.")))

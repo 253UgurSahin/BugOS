@@ -239,9 +239,39 @@ klopt(d3.printer.currentData() == "Canon_PIXMA" and d3.copies_value() == 3 and d
 d4 = PrintDialog({}, printers_fn=lambda: (_ for _ in ()).throw(OSError("no cups")))
 ready(d4)
 klopt(d4.printer.count() == 1, "window: CUPS not answering: only Save as PDF, no crash")
+# B508: and it says so. It said "There is no printer yet" and asked you to add one, which does not work then either.
+_cups = [None]
+d4b = PrintDialog({"printer": "Canon_PIXMA"}, printers_fn=lambda: _cups[0])
+d4b.show()
+ready(d4b)
+
+
+def no_printers(window: PrintDialog) -> tuple:
+    """What the window says when it has no printers, and the buttons for that."""
+    return (window.no_printer.text() if window.no_printer.isVisible() else "",
+            [b.text() for b in window.findChildren(bugos_ui.Knop) if b.isVisible() and b.text() in
+             ("Printer toevoegen", "Opnieuw proberen")], window.printer.currentText())
+
+
+_off = no_printers(d4b)
+klopt(_off == ("Printen is nu niet beschikbaar. Je kunt het wel opslaan als PDF.", ["Opnieuw proberen"],
+               "Opslaan als PDF"), f"B508: window: CUPS does not answer: it says so, with 'Try again' ({_off})")
 klopt(printer_state(bi.Printer("x", "x", "gestopt", False, gepauzeerd=True)).startswith("Gepauzeerd"),
       "window: a paused printer says how to turn it back on")
-for w in (d2, d3, d4):
+_cups[0] = []
+d4b.try_again.click()
+_asked = d4b.printer.currentText(), d4b.ok_button.isEnabled()
+ready(d4b)
+_none = no_printers(d4b)
+klopt(_asked == ("Printers zoeken…", False) and _none[1:] == (["Printer toevoegen"], "Opslaan als PDF")
+      and _none[0].startswith("Er is nog geen printer."),
+      f"B508: window: CUPS is back, but there are no printers: then you can add one ({_asked}, {_none})")
+_cups[0] = bi.printers()
+d4b.look_for_printers()
+ready(d4b)
+klopt(no_printers(d4b) == ("", [], "Canon PIXMA (boven)"),
+      f"B508: window: and with the printers, the one that the app asked for ({no_printers(d4b)})")
+for w in (d2, d3, d4, d4b):
     w.close()
 
 # B504: CUPS looks around on the network for a second before each answer. The window waited for two answers before it

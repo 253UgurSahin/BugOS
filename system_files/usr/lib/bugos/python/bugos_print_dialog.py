@@ -41,9 +41,11 @@ def default_papers() -> list[tuple[str, str]]:
             ("Legal", t("Legal (VS)", "Legal (US)"))]
 
 
-def _printers():
+def _printers() -> list | None:
+    """The printers, or None when CUPS does not answer."""
     import bugos_config as bi
-    return bi.printers()
+    found, why = bi.look_for_printers()
+    return None if why else found
 
 
 def _options(name: str):
@@ -205,9 +207,7 @@ class PrintDialog(QDialog):
         self.two_sided_row = add(t("Kanten", "Sides"), self.two_sided)
 
         lay.addLayout(grid)
-        self.no_printer = label(t("Er is nog geen printer. Voeg er een toe in Instellingen > Printers, of sla het op "
-                                  "als PDF.", "There is no printer yet. Add one in Settings > Printers, or save it "
-                                  "as a PDF."), "")
+        self.no_printer = label("", "")
         self.no_printer.setWordWrap(True)
         lay.addWidget(self.no_printer)
 
@@ -215,6 +215,9 @@ class PrintDialog(QDialog):
         self.add_printer = Knop(t("Printer toevoegen", "Add a printer"), "stil", "lijn:printer")
         self.add_printer.clicked.connect(self.open_printer_settings)
         buttons.addWidget(self.add_printer)
+        self.try_again = Knop(t("Opnieuw proberen", "Try again"), "stil", "lijn:verversen")
+        self.try_again.clicked.connect(lambda _c=False: self.look_for_printers())
+        buttons.addWidget(self.try_again)
         buttons.addStretch(1)
         self.cancel_button = Knop(t("Annuleren", "Cancel"), "gewoon")
         self.cancel_button.clicked.connect(self.reject)
@@ -228,23 +231,16 @@ class PrintDialog(QDialog):
         lay.addLayout(buttons)
 
         self._answered.connect(self._use_answer)
-        self.printer.addItem(lijn_icoon("zoek", "tekst2", 18, gekozen=None),
-                             t("Printers zoeken…", "Looking for printers…"), "")
-        self._add_pdf()
-        self.no_printer.hide()
-        self.add_printer.hide()
         self._fill_papers(default_papers(), self.req.get("paper") or "A4")
         self._set_initial()
         self.copies_changed()
-        self.printer.setFocus()
         self.printer.currentIndexChanged.connect(lambda _i: self.printer_changed())
         for name, signal in (("paper", self.paper.activated), ("color", self.color.activated),
                              ("two_sided", self.two_sided.clicked)):
             signal.connect(lambda _now, name=name: self.changed.add(name))
         self.pages.currentIndexChanged.connect(lambda _i: self.update_state())
         self.ranges.textChanged.connect(lambda _t: self.ranges_typed())
-        self.show_printer()
-        self._ask(self.printers_fn, self.fill_printers)
+        self.look_for_printers()
 
     # ------------------------------------------------------------------------------------------------ filling
     def thema_veranderd(self) -> None:
@@ -276,8 +272,23 @@ QLabel#fout {{ color: {K['fout']}; }}
         self.printer.addItem(lijn_icoon("document", "tekst2", 18, gekozen=None), t("Opslaan als PDF", "Save as PDF"),
                              PDF)
 
+    def look_for_printers(self) -> None:
+        """Ask CUPS for the printers. Until it answers, the list says so (and has Save as PDF)."""
+        self.printer.blockSignals(True)
+        self.printer.clear()
+        self.printer.addItem(lijn_icoon("zoek", "tekst2", 18, gekozen=None),
+                             t("Printers zoeken…", "Looking for printers…"), "")
+        self._add_pdf()
+        self.printer.blockSignals(False)
+        self.printer.setFocus()
+        for w in (self.no_printer, self.add_printer, self.try_again):
+            w.hide()
+        self.show_printer()
+        self._ask(self.printers_fn, self.fill_printers)
+
     def fill_printers(self, found: list | None) -> None:
-        """The printers are known: the one that the app asked for first, or the default (or only PDF)."""
+        """The printers are known: the one that the app asked for first, or the default. Only PDF when there are none,
+        or when CUPS did not answer (None)."""
         self.printer_list = sorted(found or [], key=lambda p: (not p.standaard, p.omschrijving.lower()))
         wanted = PDF if self.printer.currentData() == PDF else self.req.get("printer")      # (PDF: you were faster)
         self.printer.hidePopup()        # open already? 'Save as PDF' would move away under your mouse
@@ -289,8 +300,14 @@ QLabel#fout {{ color: {K['fout']}; }}
         self._add_pdf()
         self.printer.setCurrentIndex(max(0, self.printer.findData(wanted) if wanted else 0))
         self.printer.blockSignals(False)
+        self.no_printer.setText(
+            t("Printen is nu niet beschikbaar. Je kunt het wel opslaan als PDF.",
+              "Printing is not available right now. You can still save it as a PDF.") if found is None else
+            t("Er is nog geen printer. Voeg er een toe in Instellingen > Printers, of sla het op als PDF.",
+              "There is no printer yet. Add one in Settings > Printers, or save it as a PDF."))
         self.no_printer.setVisible(not self.printer_list)
-        self.add_printer.setVisible(not self.printer_list)
+        self.add_printer.setVisible(found == [])
+        self.try_again.setVisible(found is None)
         self.printer_changed()
 
     def _fill_papers(self, papers: list[tuple[str, str]], paper: str) -> None:
