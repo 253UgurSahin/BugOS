@@ -657,6 +657,19 @@ klopt(wacht(lambda: page.status_row.titel.text() == "2 problems found"),
 _teksten = [r.titel.text() + " · " + r.uitleg.text() for r in page.problemen.findChildren(bugos_ui.Rij)]
 klopt(_teksten == ["Sound · Muted", "Startup · Slow startup"] and page.problemen.isVisibleTo(venster),
       f"page: the problems, with their state ({_teksten})")
+# B293: Copy results works once there are results: not while the first check runs, and not when it gave nothing.
+_first = mod.Instellingen("troubleshoot")
+_fresh = _first.paginas["troubleshoot"]
+_fresh.ververs()
+_can_copy = [(_fresh.laatste == [], _fresh.kopieer.isEnabled())]
+_fresh.toon(None)
+_can_copy.append((_fresh.laatste == [], _fresh.kopieer.isEnabled()))
+_fresh.toon(st.voorbeeld_uitslagen())
+_fresh.copy_results()
+_can_copy.append((_fresh.laatste == [], _fresh.kopieer.isEnabled()))
+klopt(_can_copy == [(True, False), (True, False), (False, True)] and "Muted" in QApplication.clipboard().text(),
+      f"B293: Copy results waits for the first results ({_can_copy})")
+_first.close()
 _unmute = page.knoppen["controle_geluid"]
 klopt([k.text() for k in _unmute] == ["Unmute"] and _unmute[0].property("soort") in ("hoofd", None),
       "page: the problem row has its fix ('Sound · Muted · Unmute')")

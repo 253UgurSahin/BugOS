@@ -174,6 +174,7 @@ class TroubleshootPage(Blad):
         rapport = self.kaart(t("Rapport", "Report"))
         self.kopieer = Knop(t("Resultaten kopiëren", "Copy results"), "stil")
         self.kopieer.clicked.connect(self.copy_results)
+        self.kopieer.setEnabled(False)   # nothing to copy until the first check is done
         self.save_button = Knop(t("Rapport opslaan…", "Save report…"), "rand")
         self.save_button.clicked.connect(self.save_report)
         knoppen = Buttons([self.kopieer, self.save_button])
@@ -210,6 +211,7 @@ class TroubleshootPage(Blad):
             self.status_row.titel.setText(t("Kan niet controleren", "Couldn't check"))
             return
         self.laatste = uitslagen
+        self.kopieer.setEnabled(True)
         problemen = ts.problemen(uitslagen)
         self.status_row.titel.setText(ts.kop(uitslagen))
         ernstig = any(u.stand == ts.PROBLEEM for u in problemen)
