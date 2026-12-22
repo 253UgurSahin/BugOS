@@ -188,7 +188,7 @@ def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[
              link_naar: int | None = None, web_link: str = "", formulier: bool = False, wachtwoord: str = "",
              ingepakt: bool = False, liggend: bool = False, fields: list[dict] | None = None,
              rotate: int = 0, notes: list[dict] | None = None, packed: bool = False, owner: str = "",
-             xfa: bool = False, need_looks: bool = False, rights: bool = False, same: str = "") -> None:
+             xfa: bool = False, need_looks: bool = False, rights: bool = False, same: str = "", crop: tuple | None = None) -> None:
     """paginas: per pagina de regels tekst. hoofdstukken: (titel, pagina vanaf 0). link_naar: een link op pagina 1
     naar die pagina ('Ga naar ...'). web_link: een link naar een website op pagina 1. ingepakt: de inhoud van de
     pagina's met Flate ingepakt.
@@ -202,7 +202,7 @@ def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[
     packed, owner: see _write_packed. xfa: the form is there a second time, as XML (as Adobe LiveCycle makes them).
     need_looks: the program that shows the form has to draw all boxes itself (/NeedAppearances). rights: Adobe Reader may
     save this form ('usage rights': a signature over the file as it is). same: every page is the first one again, as one
-    "stream", or as one "list" of streams."""
+    "stream", or as one "list" of streams. crop: the /CropBox (x0, y0, x1, y1) of every page."""
     b, h = (842, 595) if liggend else (595, 842)
     objs: dict[int, bytes] = {}
     n_pag = len(paginas)
@@ -259,6 +259,8 @@ def maak_pdf(pad, paginas: list[list[str]], titel: str = "", hoofdstukken: list[
         a = annots.get(i)
         annot = (" /Annots [" + " ".join(f"{x} 0 R" for x in a) + "]") if a else ""
         draai = f" /Rotate {rotate}" if rotate else ""
+        if crop:
+            draai += " /CropBox [" + " ".join(str(c) for c in crop) + "]"
         if same:
             cid = pag_ids[0][1]
             if same == "list":

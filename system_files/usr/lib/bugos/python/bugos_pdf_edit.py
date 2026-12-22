@@ -166,9 +166,13 @@ class PageBox:
 
     @classmethod
     def of(cls, page) -> PageBox:
-        box = page.cropbox
-        left, bottom = float(min(box.left, box.right)), float(min(box.bottom, box.top))
-        return cls(left, bottom, abs(float(box.width)), abs(float(box.height)), int(page.get("/Rotate", 0) or 0) % 360)
+        crop, whole = ([float(v) for v in (min(b.left, b.right), min(b.bottom, b.top), max(b.left, b.right), max(b.bottom, b.top))]
+                       for b in (page.cropbox, page.mediabox))
+        # A crop box can stick out of the page; it counts only as far as the page goes (14.11.2).
+        left, bottom, right, top = (f(c, w) for f, c, w in zip((max, max, min, min), crop, whole, strict=True))
+        if right <= left or top <= bottom:
+            left, bottom, right, top = whole
+        return cls(left, bottom, right - left, top - bottom, int(page.get("/Rotate", 0) or 0) % 360)
 
     @property
     def view_size(self) -> tuple[float, float]:

@@ -1497,6 +1497,22 @@ bs = wf.blad()
 klopt([f.name for f in bs.velden] == ["name"] and [(f.signed, f.widgets) for f in bs.signatures] == [(True, [])],
       "B494: a digital signature that is not to be seen is not shown, but still counts when you save")
 
+# B495: a crop box that sticks out of the page counts only as far as the page goes.
+for _crop, _turn in (((-50, -50, 645, 892), 0), ((-50, 100, 400, 900), 90)):
+    maak_pdf(FORM2, [["x"]], crop=_crop, rotate=_turn, fields=[text_box("name", 500, value="Ada")])
+    _af.load(str(FORM2))
+    _size = _af.pagePointSize(0)
+    _sees = pe.PageBox.of(PdfReader(str(FORM2)).pages[0]).view_size
+    klopt(abs(_sees[0] - _size.width()) < 1 and abs(_sees[1] - _size.height()) < 1,
+          f"B495: crop box {_crop}: the page is as big as Qt shows it ({_sees}, {_size.width():.0f} x {_size.height():.0f})")
+    pe.save(FORM2, FILLED, marks=[pe.Mark(0, "highlight", 100, 150, 60, 40)])
+    _af.load(str(FILLED))
+    _img = _af.render(0, _af.pagePointSize(0).toSize())
+    _yellow = [(x, y) for x in range(_img.width()) for y in range(_img.height())
+               if (c := QColor(_img.pixelColor(x, y))).alpha() > 60 and c.blue() < 200 and c.red() > 200]
+    _at = (min(x for x, _y in _yellow), min(y for _x, y in _yellow)) if _yellow else None
+    klopt(_at is not None and abs(_at[0] - 100) <= 2 and abs(_at[1] - 150) <= 2,
+          f"B495: and what you put on it stays where you put it ({_at})")
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 for _b in list(wf.bladen()):
