@@ -2246,9 +2246,13 @@ class PdfLezer(QWidget):
         self.plaats_balk()
 
     def plaats_balk(self) -> None:
-        """Keep the floating page-and-zoom pill at the bottom in the middle of the pages."""
+        """Keep the floating page-and-zoom pill at the bottom in the middle of the pages, with the zoom you see now (with
+        'fit width' it changes with the window)."""
         b = self.blad()
-        if b is None or not self.balk.isVisible():
+        if b is None:
+            return
+        self.k_zoom.setText(pd.zoom_tekst(b.beeld.echte_zoom()))
+        if not self.balk.isVisible():
             return
         self.balk.adjustSize()
         vp = b.beeld.viewport()

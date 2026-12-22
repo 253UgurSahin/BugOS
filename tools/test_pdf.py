@@ -214,6 +214,16 @@ klopt(b.zijbalk.isVisible() and b.zij_stapel.currentWidget() is b.inhoud and b.i
       "links de inhoud van het boek (3 hoofdstukken)")
 klopt(b.beeld.zoomMode() == QPdfView.ZoomMode.FitToWidth and w.k_zoom.text().endswith("%"),
       f"begint op passende breedte ({w.k_zoom.text()})")
+# The zoom in the bar is the one you see, also when the window (and with it the page) changes size (B058).
+klopt(w.k_zoom.text() == pd.zoom_tekst(b.beeld.echte_zoom()),
+      f"fit width: the bar shows the real zoom ({w.k_zoom.text()}, the page is at {pd.zoom_tekst(b.beeld.echte_zoom())})")
+_maat, _voor = w.size(), w.k_zoom.text()
+w.resize(_maat.width() + 260, _maat.height())
+klopt(wacht(lambda: w.k_zoom.text() != _voor) and w.k_zoom.text() == pd.zoom_tekst(b.beeld.echte_zoom()),
+      f"fit width: a wider window, and the zoom in the bar follows ({_voor} -> {w.k_zoom.text()}, "
+      f"the page is at {pd.zoom_tekst(b.beeld.echte_zoom())})")
+w.resize(_maat)
+wacht(lambda: w.size() == _maat and w.k_zoom.text() == _voor)
 
 # Waar de pagina's staan (nodig voor tekst kiezen en links): klopt het met wat je ziet?
 plaat = b.beeld.viewport().grab().toImage()
