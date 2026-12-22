@@ -489,7 +489,9 @@ an Android phone with the KDE Connect app on the same Wi-Fi, and a second PC wit
       the app id from the `app-bugos\x2dcaptures-*.scope`); Cancel turns the switch off again. After choosing a screen,
       sign out and in: no second question (restore token)
 - [ ] `systemctl --user status 'app-bugos\x2dcaptures-*.scope'` shows the recorder; stopping the service ends the scope
-      (BindsTo) and the recorder gets its stop signal (KillSignal) instead of being killed
+      (BindsTo) and the recorder gets its stop signal (KillSignal) instead of being killed. No new recorder starts then,
+      nor at sign-out: `journalctl --user -t bugos-captures` has no `start replay` between the end of one session and
+      the `started` of the next
 - [ ] In game mode, **Win+Alt+G** saves "Clip <date> <time>.mp4" in Videos > Captures and shows "Clip saved" with a
       thumbnail, Open and Show in folder, also with do not disturb on. With replay running, `notify-send test` still
       pops up; `journalctl --user -b | grep 'notifications: .*Inhibit'` says the portal's Inhibit was ignored
