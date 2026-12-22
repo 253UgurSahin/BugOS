@@ -1038,22 +1038,27 @@ class Knipper(StrokeModel):
             return
         for laag in self.lagen:
             laag.hide()
-        # The BugOS file chooser (loaded only here: snipping must start fast). It asks 'Replace?' itself and adds
-        # .png to a name without an extension.
-        import bugos_kiezer as kiezer
         folder = kn.map_schermafbeeldingen()
         try:
             folder.mkdir(parents=True, exist_ok=True)
         except OSError:
             pass
-        pad = kiezer.bewaar_als(None, t("Opslaan als", "Save as"), str(kn.nieuwe_naam(folder)),
-                                t("Afbeelding (*.png *.jpg *.jpeg)", "Image (*.png *.jpg *.jpeg)"))
-        if pad and not pad.lower().endswith((".png", ".jpg", ".jpeg")):
-            pad += ".png"
-        if pad and beeld.save(pad):
-            self.af(beeld, "saved", Path(pad))
+        pad, problem = save_as(None, beeld, kn.nieuwe_naam(folder))
+        if pad is not None:
+            self.af(beeld, "saved", pad)
             return
-        self.toon()      # cancelled (or saving failed): carry on where you were
+        self.toon()      # cancelled, or it did not work: carry on where you were
+        if problem:
+            self.meld(problem)
+
+    def meld(self, tekst: str) -> None:
+        """Say what went wrong, at the bottom of the screen with the selection; above the toolbar when that is there."""
+        toast = self.sel_laag.findChild(rustig.Toast) or rustig.Toast(self.sel_laag)
+        toast.setStyleSheet(bewerker_stijl())
+        toast.toon(tekst, seconden=5, vink=False)
+        bar = self.sel_laag.toolbar.geometry()
+        if toast.geometry().intersects(bar):
+            toast.move(toast.x(), bar.y() - toast.height() - px(8))
 
     def stop(self) -> None:
         self.af(None)
@@ -1397,21 +1402,12 @@ class Bewerker(QWidget):
     def opslaan_als(self) -> None:
         if self.doek.beeld.isNull():
             return
-        begin = str(self.pad) if self.pad else str(kn.map_schermafbeeldingen())
-        # De BugOS-bestandskiezer (pas hier geladen: knippen moet snel starten). Hij vraagt zelf 'Vervangen?' en zet
-        # .png achter een naam zonder soort; .jpeg telt ook als foto (anders werd 'foto.jpeg' 'foto.jpeg.png').
-        import bugos_kiezer as kiezer
-        pad = kiezer.bewaar_als(self, t("Opslaan als", "Save as"), begin,
-                                t("Afbeelding (*.png *.jpg *.jpeg)", "Image (*.png *.jpg *.jpeg)"))
-        if not pad:
-            return
-        if not pad.lower().endswith((".png", ".jpg", ".jpeg")):
-            pad += ".png"
-        if self.doek.samengevoegd().save(pad):
+        pad, problem = save_as(self, self.doek.samengevoegd(), self.pad or kn.map_schermafbeeldingen())
+        if pad is not None:
             self.unsaved = False
-            self.meld(t("Opgeslagen: {n}", "Saved: {n}").format(n=Path(pad).name))
-        else:
-            self.meld(t("Opslaan lukte niet.", "Saving did not work."), vink=False)
+            self.meld(t("Opgeslagen: {n}", "Saved: {n}").format(n=pad.name))
+        elif problem:
+            self.meld(problem, vink=False)
 
     def open_map(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.pad.parent if self.pad else kn.map_schermafbeeldingen())))
@@ -1494,6 +1490,26 @@ def save_snip(beeld: QImage, pad: Path | None = None) -> Path | None:
     except OSError:
         log_error(f"cannot save {pad or 'the snip'}")
         return None
+
+
+def save_as(ouder: QWidget | None, beeld: QImage, begin: Path) -> tuple[Path | None, str]:
+    """'Save as…': the BugOS file chooser, then writing. (the file, "") when it is saved, (None, what went wrong) when
+    that did not work, (None, "") when you cancelled."""
+    # Loaded only here: snipping must start fast. The chooser asks 'Replace?' itself and adds .png to a name without an
+    # extension; .jpeg is a picture as well (or 'photo.jpeg' became 'photo.jpeg.png').
+    import bugos_kiezer as kiezer
+    name = kiezer.bewaar_als(ouder, t("Opslaan als", "Save as"), str(begin),
+                             t("Afbeelding (*.png *.jpg *.jpeg)", "Image (*.png *.jpg *.jpeg)"))
+    if not name:
+        return None, ""
+    pad = Path(name if name.lower().endswith((".png", ".jpg", ".jpeg")) else name + ".png")
+    try:
+        write_picture(beeld, pad)
+    except OSError as e:
+        log_error(f"cannot save {pad}")
+        from bugos_files_acties import fout_uitleg      # (loaded by the chooser)
+        return None, t("Opslaan lukte niet: {reason}.", "Saving did not work: {reason}.").format(reason=fout_uitleg(e.errno))
+    return pad, ""
 
 
 # ================================================================================================ the notification

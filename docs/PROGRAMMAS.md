@@ -379,9 +379,9 @@ as before. What changed (December 2026) is what happens after you let go of the 
   in the photo's own pixels, so the result is sharp at 200 %.
 - **Finish:** Enter, Ctrl+C, a double-click inside or the red **Copy** put it on the clipboard and in a new file in
   Pictures > Screenshots, and close the frozen screen. No editor opens. **Save as…** (Ctrl+S) asks where (cancel it and
-  the frozen screen is back). **Edit** (Ctrl+E) opens the full editor at once, for those who want it. **Esc** stops:
-  nothing saved, nothing copied. 'One screen' selects that screen and still lets you draw; 'Everything' finishes at
-  once.
+  the frozen screen is back; when saving does not work too, with the reason, and a file you wanted to replace is still
+  whole). **Edit** (Ctrl+E) opens the full editor at once, for those who want it. **Esc** stops: nothing saved, nothing
+  copied. 'One screen' selects that screen and still lets you draw; 'Everything' finishes at once.
 - **Then a notification, 'Screenshot'**, with the picture on the card (its `image-path` hint; the shell shows a picture
   file filling the tile), 'Edit' and 'Open folder'. Clicking the card or 'Edit' opens the editor on that file
   (`bugos-knip --bewerk PATH` does the same from the command line). Drawing there saves into that same file and copies

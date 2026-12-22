@@ -872,6 +872,40 @@ klopt(not _bw.isVisible() and not _asked and red_lines(QImage(str(TMP / "elsewhe
 knip.bugos_ui.vraag_ja = _real_question
 _shot.unlink()
 
+# B513: Save as… over a picture that you had, on a full disk: from the frozen screen and from the editor.
+_had = TMP / "had already.png"
+_words = "Opslaan lukte niet: File too large."
+sys.modules["bugos_kiezer"] = types.SimpleNamespace(bewaar_als=lambda *_a, **_k: str(_had))
+_photo = noise(g.width(), g.height())
+for _side, _size in ((100, 8192), (10, 300)):
+    noise(60, 60).save(str(_had))
+    _before = _had.read_bytes()
+    uitkomst.clear()
+    kp = knip.Knipper(_photo, capture)
+    kp.toon()
+    laag = kp.lagen[0]
+    kp.kies_stuk(laag, QRectF(300, g.height() - _side, _side, _side))
+    with_room_for(_size, kp.opslaan_als)
+    _back = bool(kp.lagen) and laag.isVisible()
+    _said = [x for x in laag.findChildren(knip.rustig.Toast) if x.isVisible() and x.tekst.text() == _words] if _back else []
+    klopt(_had.read_bytes() == _before and not uitkomst and len(_said) == 1 and not _said[0].vink.isVisible()
+          and laag.rect().contains(_said[0].geometry()) and not _said[0].geometry().intersects(laag.toolbar.geometry()),
+          f"B513: Save as… of {_side} x {_side} on a full disk: the picture you had stays whole, the frozen screen is back and says "
+          f"so, clear of the toolbar ({[u[1:] for u in uitkomst]}, {_back}, {len(_said)})")
+    kp.opslaan_als()
+    klopt([u[1:] for u in uitkomst] == [("saved", _had)] and QImage(str(_had)).size().toTuple() == (_side, _side),
+          f"B513: ... and with room again it is saved there ({[u[1:] for u in uitkomst]})")
+    noise(60, 60).save(str(_had))
+    _before = _had.read_bytes()
+    _bw = knip.Bewerker()
+    _bw.zet_knipsel(noise(_side, _side), 1.0)
+    knip.toon_bewerker(_bw)
+    with_room_for(_size, _bw.opslaan_als)
+    _label = (_bw.toast.isVisible(), _bw.toast.vink.isVisible(), _bw.melding.text())
+    klopt(_had.read_bytes() == _before and _label == (True, False, _words), f"B513: ... and from the editor {_label}")
+    _bw.close()
+del sys.modules["bugos_kiezer"]
+
 _r = subprocess.run([sys.executable, str(ROOT / "system_files/usr/bin/bugos-knip"), "--bewerk", str(TMP / "weg.png")],
                     capture_output=True, text=True, timeout=60, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
 klopt(_r.returncode == 0 and "cannot open" in _r.stderr,
