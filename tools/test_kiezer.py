@@ -90,6 +90,11 @@ def pas(groot: bool) -> int:
                                keuzes=keuzes, app_naam="LibreOffice Writer", extensie=False, sleutel="layout/portal")),
         ("meer", bk.Opdracht("bewaar_meer", "Bijlagen bewaren", docs, map_vast=True, app_naam="Thunderbird",
                              namen=[f"Bijlage {i}.pdf" for i in range(6)], sleutel="layout/meer")),
+        # B479: the line about damaged names above the list, and in the middle when there is nothing else.
+        ("names", bk.Opdracht("open", t("Kies een foto", "Choose a photo"), docs / "Old photos", map_vast=True, app_naam="LibreOffice Writer",
+                              filters=filters, sleutel="layout/names")),
+        ("only names", bk.Opdracht("open", t("Kies een foto", "Choose a photo"), docs / "Old photos" / "1998", map_vast=True,
+                                   filters=filters, sleutel="layout/only")),
     ]
     for staat, o in staten:
         v = bk.KiesVenster(None, o)
@@ -755,6 +760,83 @@ klopt(gezien.get("soort") == (True, "Hier staat niets van deze soort") and gezie
       f"niets van deze soort: dat zeggen; een andere soort kiezen laat het zien ({gezien.get('soort')})")
 
 
+# B479: a file whose name is not UTF-8 (an old Linux computer, an old zip) is not in the list. The window said "This folder is empty".
+OLD = TMP / "Old photos"
+(OLD / os.fsdecode(b"map \xe9\xe9n") / "sub").mkdir(parents=True)
+for _n479 in (b"caf\xe9.txt", b"map \xe9\xe9n/\xeele.txt"):
+    (OLD / os.fsdecode(_n479)).write_text(ascii(_n479))
+_before479 = sorted(ascii(str(p.relative_to(OLD))) for p in OLD.rglob("*"))
+
+
+def _says479(v) -> dict:
+    page = v.stapel.currentWidget() is v.leeg_vlak
+    return {"page": v.leeg_kop.text() if page else "", "page button": v.leeg_herstel.text() if page and v.leeg_herstel.isVisible() else "",
+            "line": v.damaged_line.tekst.text() if v.damaged_line.isVisible() else "",
+            "line button": v.damaged_line.knop.text() if v.damaged_line.isVisible() and v.damaged_line.knop.isVisible() else ""}
+
+
+def _damaged479(v) -> None:
+    wacht_tot(lambda: v.stapel.currentWidget() is v.leeg_vlak)
+    gezien["alone"] = _says479(v)
+    v.ga_naar(OLD / os.fsdecode(b"map \xe9\xe9n") / "sub")
+    gezien["no way in"] = v.huidig
+    (OLD / "ok.txt").write_text("x")
+    wacht_tot(lambda: _says479(v)["line"] and namen_in_beeld(v) == ["ok.txt"])
+    gezien["with others"] = _says479(v)
+    v.damaged_line.knop.click()
+    wacht_tot(lambda: v.melding.isVisible() and "café.txt" in namen_in_beeld(v))
+    gezien["repaired"] = (v.melding.tekst.text(), v.melding.knop.text(), namen_in_beeld(v), sorted(p.name for p in (OLD / "map één").iterdir()), _says479(v))
+    v.melding.knop.click()
+    wacht_tot(lambda: _says479(v)["line"] and namen_in_beeld(v) == ["ok.txt"])
+    gezien["undone"] = (v.melding.tekst.text(), sorted(ascii(str(p.relative_to(OLD))) for p in OLD.rglob("*") if p.name != "ok.txt"), _says479(v))
+    v.reject()
+
+
+def _folders479(v) -> None:
+    wacht_tot(lambda: v.stapel.currentWidget() is v.leeg_vlak)
+    gezien["folders"] = _says479(v)
+    v.leeg_herstel.click()
+    wacht_tot(lambda: v.melding.isVisible() and namen_in_beeld(v) == ["map één"])
+    gezien["folder"] = (namen_in_beeld(v), sorted(p.name for p in (OLD / "map één").iterdir()))
+    v.reject()
+
+
+tijdens(_damaged479)
+bk.kies_bestand(None, "Damaged names", str(OLD))
+_two479 = "2 items hier hebben een beschadigde naam en worden niet getoond"
+_line479 = {"page": "", "page button": "", "line": _two479 + ".", "line button": "Namen herstellen"}
+klopt(gezien.get("alone") == {"page": _two479, "page button": "Namen herstellen", "line": "", "line button": ""} and gezien.get("no way in") == OLD
+      and gezien.get("with others") == _line479,
+      f"B479: a folder with damaged names is not called empty ({gezien.get('alone')}, {gezien.get('no way in')}, {gezien.get('with others')})")
+klopt(gezien.get("repaired") == ("3 namen hersteld.", "Ongedaan maken", ["café.txt", "map één", "ok.txt"], ["sub", "île.txt"],
+                                 {"page": "", "page button": "", "line": "", "line button": ""}),
+      f"B479: Repair names in the chooser ({gezien.get('repaired')})")
+klopt(gezien.get("undone") == ("Ongedaan gemaakt: 3 namen zijn weer zoals ze waren.", _before479, _line479), f"B479: ... and Undo ({gezien.get('undone')})")
+(OLD / "ok.txt").unlink()
+tijdens(_folders479)
+bk.kies_map(None, "Damaged names", str(OLD))
+klopt(gezien.get("folders") == {"page": "1 item hier heeft een beschadigde naam en wordt niet getoond", "page button": "Naam herstellen", "line": "", "line button": ""}
+      and gezien.get("folder") == (["map één"], ["sub", "île.txt"]) and (OLD / os.fsdecode(b"caf\xe9.txt")).exists(),
+      f"B479: choosing a folder is only about the folders ({gezien.get('folders')}, {gezien.get('folder')})")
+# The window goes away while names are being repaired: that stops, and what is done stays done.
+for _i479 in range(300):
+    (OLD / os.fsdecode(b"foto \xe9 %d.txt" % _i479)).write_text(str(_i479))
+
+
+def _goes479(v) -> None:
+    wacht_tot(lambda: v.damaged.count(OLD) == 301)
+    v.repair_names()
+    v.reject()
+    gezien["goes"] = v.klus.isRunning()
+
+
+tijdens(_goes479)
+bk.kies_bestand(None, "Damaged names", str(OLD))
+klopt(gezien.get("goes") is False and len([p for p in OLD.iterdir() if p.name.startswith("foto")]) == 300,
+      f"B479: closing the window stops a repair ({gezien.get('goes')})")
+shutil.rmtree(OLD)
+
+
 # g. Een USB-stick: in de zijbalk onder Schijven, erin klikken, en eruit halen terwijl je erin staat.
 from bugos_drives import Schijf  # noqa: E402
 
@@ -926,6 +1008,10 @@ def schermtest() -> list[str]:
     lang.mkdir(parents=True, exist_ok=True)
     for i in range(14):
         (THUIS / "Documents" / f"Een bestand met een lange naam {i}.txt").write_text("x")
+    old = THUIS / "Documents" / "Old photos"
+    (old / "1998").mkdir(parents=True)
+    for n in (b"caf\xe9.jpg", b"\xeele.jpg", b"1998/caf\xe9.jpg", b"1998/\xeele.jpg", b"one.jpg", b"two.jpg"):
+        (old / os.fsdecode(n)).write_text("x")
     (TMP / "stick").mkdir(exist_ok=True)
     lopend = []
     for schaal, groot, taal in rondes:
@@ -946,8 +1032,8 @@ def schermtest() -> list[str]:
             continue
         klaar = [r for r in uit_.splitlines() if r.startswith("KLAAR ")]
         regels += [f"{r} ({naam})" for r in uit_.splitlines() if r.startswith("PAS ")]
-        if len(klaar) != 6:
-            regels.append(f"PAS {naam}: niet elke stand gebouwd ({len(klaar)}/6) {fout_.strip()[-300:]}")
+        if len(klaar) != 8:
+            regels.append(f"PAS {naam}: niet elke stand gebouwd ({len(klaar)}/8) {fout_.strip()[-300:]}")
         print(f"      {naam}: " + "; ".join(r[6:] for r in klaar), flush=True)
     return regels
 

@@ -18,7 +18,7 @@ from bugos_ui import vraag_ja as _vraag_ja, vraag_tekst as _vraag_tekst
 from bugos_shell import VraagDialoog
 from bugos_desktop import app_mappen, lees_bureaublad, quarantine_can_start, vertaald
 from bugos_drives import mooie_maat
-from bugos_files_plekken import INFO_ROL, PAD_ROL, is_vast, plekken, thuis
+from bugos_files_plekken import PAD_ROL, is_vast, plekken, thuis
 from bugos_uitpakken import is_archief
 from bugos_files_pin import display_name, is_pinned, on_taskbar, pin_id, pin_to_start, taskbar_app_id, taskbar_command
 from bugos_files_acties import (  # noqa: I001
@@ -826,7 +826,7 @@ class Bewerken:
         n = mislukt = 0
         for i in sel:
             try:
-                terugzetten(Path(i.data(PAD_ROL)), Path(i.data(INFO_ROL)))
+                terugzetten(*self.trash_items[i.row()][:2])
                 n += 1
             except OSError:
                 mislukt += 1

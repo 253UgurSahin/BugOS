@@ -33,7 +33,9 @@ from bugos_ui import (Knop, Melding, Zijbalk, button_text, label, lijn_icoon, na
                       schermmaat, t, vraag_ja, vraag_tekst, zet_label_icoon)
 from bugos_shell import als_dialoog, qt_len
 from bugos_drives import NoAnswer, Schijf, openen_stappen, schijven
-from bugos_files_acties import vrije_naam
+from bugos_base import is_damaged
+from bugos_files_acties import JobRecord, Klus, UndoJob, vrije_naam
+from bugos_files_names import RepairsNames, can_repair, damaged_text, repair_text, undone_text
 from bugos_files_navigeren import kruimel_delen, vul_kruimels
 from bugos_files_onderdelen import DriveWatch, Zoekbalk, stijl
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, plekken, schijf_van, thuis, vastgezet, zit_in
@@ -71,7 +73,7 @@ def kiezer_stijl() -> str:
 
 # ================================================================ het venster ===
 
-class KiesVenster(QDialog):
+class KiesVenster(RepairsNames, QDialog):
     """Het venster zelf. BugOS-apps: exec() (zie kies_bestand). De portal: show() en het signaal 'klaar', zodat
     meer apps tegelijk een venster kunnen hebben en 'Close' van de portal altijd binnenkomt."""
 
@@ -105,6 +107,7 @@ class KiesVenster(QDialog):
         self._weergave_nu = ""           # 'tegels' of 'lijst': wat er nu staat
         self._voorkeur = weergave()      # wat je zelf koos (of ''); één keer lezen, niet bij elke nieuwe maat
         self._dicht = False              # na done(): seinen van het model of de keuze doen dan niets meer
+        self.klus: Klus | None = None    # Repair names, and Undo of that (bugos_files_names)
         titel = o.titel or standaard_titel(o.soort)
         if o.app_naam:
             # Via de portal: de app staat ook in de titel ('Opslaan als – LibreOffice Writer'). Dit venster staat los
@@ -203,6 +206,8 @@ class KiesVenster(QDialog):
             rechts.addWidget(self.wie)
         self.melding = Melding()
         rechts.addWidget(self.melding)
+        rechts.addWidget(self.make_damaged_line())
+        self.damaged.changed.connect(self.ververs_leeg)
 
         # De tegels: dezelfde tekenaar, voorbeeldjes en volgorde als Bestanden. Plus de compacte lijst (RijTekenaar).
         self.model = QFileSystemModel(self)
@@ -248,6 +253,10 @@ class KiesVenster(QDialog):
         self.leeg_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         for w in (self.leeg_beeld, self.leeg_kop, self.leeg_sub):
             ll.addWidget(w)
+        ll.addSpacing(px(8))
+        self.leeg_herstel = Knop("", "rand", "lijn:potlood")
+        self.leeg_herstel.clicked.connect(self.repair_names)
+        ll.addWidget(self.leeg_herstel, 0, Qt.AlignmentFlag.AlignHCenter)
         ll.addStretch(2)
         self.stapel = QStackedWidget()
         self.stapel.addWidget(self.lijst)
@@ -508,6 +517,8 @@ class KiesVenster(QDialog):
             self.melding.toon(t("In '{naam}' mag je niet kijken.", "You may not look in '{naam}'.").format(
                 naam=pad.name or pad), "let_op")
             return False
+        if is_damaged(str(pad)):   # Qt cannot show what is in there; the folder above it says that (like Files, B479)
+            return self.ga_naar(next(p for p in pad.parents if not is_damaged(str(p))), geschiedenis)
         if geschiedenis and pad != self.huidig:
             self.terug_lijst.append(self.huidig)
             self.vooruit_lijst.clear()
@@ -532,6 +543,8 @@ class KiesVenster(QDialog):
         self.terug_knop.setEnabled(bool(self.terug_lijst))
         self.vooruit_knop.setEnabled(bool(self.vooruit_lijst))
         self.omhoog_knop.setEnabled(pad.parent != pad)
+        self.look_names()
+        self.ververs_leeg()
         return True
 
     def terug(self) -> None:
@@ -573,6 +586,8 @@ class KiesVenster(QDialog):
         self.sorteer.verborgen = self.verborgen
         self._zet_modelfilter()
         self.sorteer.invalidate()
+        self.look_names()
+        self.ververs_leeg()
 
     def typ_plek(self) -> None:
         """Ctrl+L: het naamveld met de map waar je bent, om een plek te typen (zoals de adresbalk van Verkenner)."""
@@ -681,6 +696,7 @@ class KiesVenster(QDialog):
     def _map_geladen(self, pad: str) -> None:
         if pad == str(self.huidig):
             self._na_laden()
+            self.look_names(soon=True)
 
     def _na_laden(self) -> None:
         """De map is gelezen (of het duurde langer dan 350 ms: een lege map meldt zich niet altijd)."""
@@ -703,15 +719,18 @@ class KiesVenster(QDialog):
         model, wortel = self.lijst.model(), self.lijst.rootIndex()
         if model is None:
             return
-        if model.rowCount(wortel) or not self._geladen:
+        if model.rowCount(wortel) or not self._geladen or not self.damaged.known():
             self.stapel.setCurrentWidget(self.lijst)
+            self.show_damaged(self._geladen)
             return
         alles = self.model.rowCount(self.model.index(str(self.huidig)))
+        damaged = 0   # files that the model leaves out without a word, when they are the only ones here (B479)
         if self.sorteer.zoek:
             kop = t("Niks gevonden", "Nothing found")
             sub = t("Er staat niks met '{tekst}' in deze map.", "Nothing with '{tekst}' in this folder.").format(
                 tekst=self.zoek.text())
         elif self.o.soort in ("map", "bewaar_meer"):
+            damaged = self.damaged.count(self.huidig)
             kop = t("Hier staan geen mappen meer", "There are no more folders here")
             sub = t("Kies deze map met de knop onderin.", "Choose this folder with the button below.")
         elif alles:
@@ -719,13 +738,28 @@ class KiesVenster(QDialog):
             sub = t("Kies onderin een andere soort, of kijk in een andere map.",
                     "Choose another kind below, or look in another folder.")
         else:
+            damaged = self.damaged.count(self.huidig)
             kop = t("Deze map is leeg", "This folder is empty")
             sub = ""
+        self.show_damaged(not damaged)
+        self.leeg_herstel.setText(repair_text(damaged))
+        self.leeg_herstel.setVisible(damaged > 0 and can_repair(self.huidig))
         zet_label_icoon(self.leeg_beeld, lijn_icoon("map", "tekst3", 48, gekozen=None), 48)
-        self.leeg_kop.setText(kop)
+        self.leeg_kop.setText(damaged_text(damaged) if damaged else kop)
         self.leeg_sub.setText(sub)
         self.leeg_sub.setVisible(bool(sub))
         self.stapel.setCurrentWidget(self.leeg_vlak)
+
+    # ------------------------------------------------------------ damaged names (bugos_files_names)
+    def names_place(self) -> tuple[Path, bool, bool]:
+        return self.huidig, self.verborgen, self.o.soort in ("map", "bewaar_meer")
+
+    def ongedaan(self) -> None:
+        """Undo, in the message after Repair names: the old names back."""
+        job = UndoJob(JobRecord(True, list(self.klus.placed)))
+        self.klus = job
+        job.klaar.connect(lambda _done, error: self.melding.toon(error or undone_text(job), "fout" if error else "goed"))
+        job.start()
 
     # ------------------------------------------------------------ kiezen
     def gekozen(self) -> list[Path]:
@@ -1064,6 +1098,9 @@ class KiesVenster(QDialog):
 
     def done(self, code: int) -> None:  # noqa: N802
         self._dicht = True
+        if self.klus is not None:   # it stops after the name that it is busy with
+            self.klus.stop()
+            self.klus.wait()
         self.apparaten.stop()
         self.laad_klok.stop()
         _laat_voorbeelden_los(self.voorbeelden)   # niet wachten op voorbeeldjes (de app of de portal wacht anders mee)

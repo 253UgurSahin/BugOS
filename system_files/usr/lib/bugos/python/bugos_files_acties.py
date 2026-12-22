@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 from bugos_ui import t
-from bugos_base import fit_name, real_name, thread_run
+from bugos_base import fit_name, is_damaged, real_name, thread_run
 from bugos_drives import koppelingen
 from bugos_files_plekken import VERBERG_EXT, thuis, toon_naam, visible_name, zit_in
 from PySide6.QtCore import QStorageInfo, QThread, QUrl, Signal
@@ -416,6 +416,8 @@ def _reden(nummer: int | None, bron: str) -> str | None:
                  "a special file of a program, which cannot be copied")
     if nummer == errno.ENAMETOOLONG:
         return fout_uitleg(nummer)
+    if nummer in NAAM_FOUTEN and is_damaged(bron):
+        return t("de naam is beschadigd", "the name is damaged")   # (Files has Repair names in that folder)
     if nummer in NAAM_FOUTEN:
         return t("de naam heeft een teken dat deze schijf niet kent (zoals : ? * of \")",
                  "the name has a character this drive does not allow (like : ? * or \")")
@@ -458,8 +460,8 @@ def name_error(e: OSError) -> str:
                  "the name has a character this drive does not allow (like : ? * or \")")
     if e.errno in RECHTEN_FOUTEN:
         return t("je mag hier niets veranderen", "you may not change anything here")
-    if e.errno == errno.ENOSPC:
-        return t("de schijf is vol", "the drive is full")
+    if e.errno in (errno.ENOSPC, errno.EROFS, errno.EIO):
+        return fout_uitleg(e.errno)
     return e.strerror or t("er ging iets mis", "something went wrong")
 
 

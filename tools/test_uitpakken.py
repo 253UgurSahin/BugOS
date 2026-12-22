@@ -826,6 +826,33 @@ def logica(soort: str) -> None:
         klopt(namen == {"project", "project/a.txt", "project/b.txt", "My photos", "My photos/p.jpg"}
               and res.reasons == {"project/photos": NAAR_MAP, "project/gone.txt": WERKT_NIET, "old.txt": WERKT_NIET}
               and sorted(res.overgeslagen) == sorted(res.reasons), f"shortcuts in {fmt} ({namen}, {res})")
+    # B479: names that are not UTF-8, from an old Linux computer. There was no zip at all then, and in a 7z those files had no name: they did
+    # not come out again, without a word. Now they are in it with the letters that they had, each with a name of its own.
+    d = nieuwe_map()
+    old = d / os.fsdecode(b"\xe9t\xe9")
+    for naam in ("caf\udce9.txt", "café.txt", "sub \udce8/\udceele.txt", "sub \udce8/fine.txt", "gone \udce9/x.txt"):
+        (old / naam).parent.mkdir(parents=True, exist_ok=True)
+        (old / naam).write_text(ascii(naam))
+    os.chmod(old / "gone \udce9", 0)
+    (d / "été").mkdir()
+    (d / "été" / "other.txt").write_text("other")
+    want = {"été (2)": "/", "été (2)/caf\xe9 (2).txt": ascii("caf\udce9.txt"), "été (2)/café.txt": ascii("café.txt"), "été (2)/sub è": "/",
+            "été (2)/sub è/île.txt": ascii("sub \udce8/\udceele.txt"), "été (2)/sub è/fine.txt": ascii("sub \udce8/fine.txt"),
+            "été": "/", "été/other.txt": "other"}
+    with as_ordinary_user(d):
+        for fmt, ww in [(f, None) for f in up.pack_formats()] + ([("zip", "geheim")] if up.can_password("zip") else []):
+            res, uit = up.Resultaat(overgeslagen=[]), d / f"out {fmt} {ww}"
+            wat = f"B479: names that are not UTF-8 in {fmt}{' with a password' if ww else ''}"
+            uit.mkdir()
+            try:
+                n = up.inpakken([old, d / "été"], d / "x", fmt=fmt, password=ww, res=res)
+                up.uitpakken(d / "x", uit, ww)
+            except (up.Fout, ValueError) as e:
+                klopt(False, f"{wat}: {e!r}")
+                continue
+            klopt(bestanden_in(uit) == want and n == 5 and res.reasons == {"été (2)/gone é": "geen toestemming om te lezen"},
+                  f"{wat}: everything is in it and comes out ({ascii(bestanden_in(uit))}, {res})")
+    os.chmod(old / "gone \udce9", 0o755)
     d = nieuwe_map()
     shutil.copytree(BOEK, d / "boek")
     (d / "foto.jpg").write_bytes(b"jpg")

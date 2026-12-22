@@ -27,6 +27,7 @@ from bugos_files_acties import (
     KEEP_BOTH, REPLACE, SKIP, JobRecord, UndoJob, achter_uitleg, find_clashes, fout_uitleg, is_real_dir,
     names_with_reasons, prullenbak, same_kind, zelfde_schijf,
 )
+from bugos_files_names import undone_text
 from bugos_files_onderdelen import DROP_ROL
 from bugos_files_plekken import plekken, thuis, vastgezet, zit_in
 from bugos_files_drive import is_drive_level
@@ -578,8 +579,7 @@ class MoveCopy:
             self.melding.toon(achter_uitleg(job.achter, False), "let_op", seconden=0)
             self.sluit_na_klus = False
         elif job.verplaats and all(was.parent == now.parent for was, now in job.record.placed) and job.back:
-            self.melding.toon(t("Ongedaan gemaakt: de naam is weer '{name}'.", "Undone: the name is '{name}' again.").format(
-                name=job.back[0].name), "goed")
+            self.melding.toon(undone_text(job), "goed")
         elif job.verplaats:
             self.melding.toon(t(f"Ongedaan gemaakt: {done} {'ding staat' if done == 1 else 'dingen staan'} weer "
                                 "op de oude plek.",

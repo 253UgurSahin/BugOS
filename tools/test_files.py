@@ -4045,6 +4045,287 @@ _settle(40)
 _narrow = _crumbs()
 klopt(_narrow[0] == "Systeemschijf" and _narrow[-1] == "doc" and "" not in _narrow,
       f"System drive: a shortened path still has a name for each piece ({_narrow})")
+
+# B479: a name that is not UTF-8, from an old Linux computer or an old zip. Qt leaves such a file out of every list without a word, so a
+# folder full of photos said "This folder is empty". Now Files says that they are there, and can give them a name that can be read.
+import bugos_files_names as _names479  # noqa: E402
+from bugos_base import is_damaged, readable_names, visible_name as _visible479  # noqa: E402
+
+
+def _bytes479(*names: bytes) -> list[str]:
+    return [os.fsdecode(n) for n in names]
+
+
+_read479 = {}
+for _why479, _old479, _want479 in (
+        ("an old Linux computer or Windows", (b"caf\xe9.txt", b"\xc9t\xe9 \x96 l\x92\xeele.jpg", b"ok.txt"), ("café.txt", "Été – l’île.jpg")),
+        ("an old zip", (b"Zo\x89.txt", b"Stra\xe1e.txt", b"K\x94ln \x9aber.jpg", b"\x90T\x90"), ("Zoë.txt", "Straße.txt", "Köln Über.jpg", "ÉTÉ")),
+        ("both in one folder", (b"caf\xe9.txt", b"p\xe8re.txt", b"m\x8are.txt"), ("café.txt", "père.txt", "mère.txt")),
+        ("only one letter is wrong", ("Zoë ".encode() + b"caf\xe9.txt",), ("Zoë café.txt",)),
+        ("the name is taken", ("café.txt".encode(), b"caf\xe9.txt", b"p\xe8re", b"p\x8are"), ("café (2).txt", "père", "père (2)")),
+        ("nothing wrong", ("café.txt".encode(), b"ok"), ())):
+    _got479 = readable_names(_bytes479(*_old479))
+    if sorted(_got479.values()) != sorted(_want479) or set(_got479) != {n for n in _bytes479(*_old479) if is_damaged(n)}:
+        _read479[_why479] = {ascii(k): v for k, v in _got479.items()}
+_long479 = readable_names(_bytes479(b"\xe9" * 251 + b".jpg", b"\xe9" * 250 + b"x.jpg"))
+klopt(not _read479 and len(set(_long479.values())) == 2 and all(len(os.fsencode(n)) <= 255 and n.endswith(".jpg") for n in _long479.values()),
+      f"B479: a damaged name gets the letters that it had, a name of its own, and never one that is too long ({_read479}, {[n[-12:] for n in _long479.values()]})")
+klopt(_visible479(_bytes479(b"caf\xe9.txt")[0]) == "caf\ufffd.txt", "B479: on screen, such a letter is a mark and not nothing")
+
+_old_photos = thuis / "Old photos"
+_deep479 = _bytes479(b"Vakantie \xe9t\xe9 1998")[0]
+
+
+def _fill479() -> dict[str, str]:
+    """A folder with two damaged names (a photo and a folder that has more of them) and nothing else."""
+    import shutil
+    shutil.rmtree(_old_photos, ignore_errors=True)
+    (_old_photos / _deep479 / "sub").mkdir(parents=True)
+    for name in _bytes479(b"caf\xe9.jpg", os.fsencode(_deep479) + b"/plage \xe9t\xe9.jpg", os.fsencode(_deep479) + b"/sub/\xeele.jpg",
+                          os.fsencode(_deep479) + b"/fine.jpg"):
+        (_old_photos / name).write_text(ascii(name))
+    return _all479()
+
+
+def _all479() -> dict[str, str]:
+    """Everything in it: the name on the drive and what is in the file."""
+    return {ascii(str(p.relative_to(_old_photos))): p.read_text() if p.is_file() else "" for p in sorted(_old_photos.rglob("*"))}
+
+
+def _count479() -> int:
+    return venster.damaged.count(venster.names_place()[0])
+
+
+def _until479(ready, ms: int = 5000) -> bool:
+    for _ in range(ms // 10):
+        if ready():
+            return True
+        _settle(2)
+        time.sleep(0.01)
+    return ready()
+
+
+def _says479() -> dict:
+    """What the window says about the folder: on the page of an empty folder, in the line above the list, and at the bottom."""
+    empty = venster.stapel.currentWidget() is venster.leeg
+    line = venster.damaged_line
+    return {"page": venster.leeg_kop.text() if empty else "", "repair": empty and not venster.leeg_herstel.isHidden(),
+            "new folder": empty and not venster.leeg_nieuw.isHidden(), "line": "" if line.isHidden() else line.tekst.text(),
+            "line repair": not line.isHidden() and not line.knop.isHidden(), "status": venster.status.text().split("  ·  ")[0]}
+
+
+_two479 = "2 items hier hebben een beschadigde naam en worden niet getoond"
+_all_before = _fill479()
+venster.resize(1100, 700)
+venster.show()
+venster.ga_naar(_old_photos)
+_at_once479 = _says479()
+_until479(lambda: "2" in _says479()["page"])
+_empty479 = _says479()
+klopt(_empty479 == {"page": _two479, "repair": True, "new folder": False, "line": "", "line repair": False, "status": "2 dingen"}
+      and "leeg" not in _at_once479["page"],
+      f"B479: a folder with only damaged names never says that it is empty ({_at_once479}, {_empty479})")
+(_old_photos / "ok.txt").write_text("x")
+_until479(lambda: venster.stapel.currentWidget() is not venster.leeg)
+_mixed479 = _says479()
+(_old_photos / _bytes479(b"nog \xe9\xe9n.jpg")[0]).write_text("x")
+_until479(lambda: "3" in _says479()["line"])
+_three479 = _says479()
+(_old_photos / _bytes479(b"nog \xe9\xe9n.jpg")[0]).unlink()
+_until479(lambda: "2" in _says479()["line"])
+klopt(_mixed479 == {"page": "", "repair": False, "new folder": False, "line": _two479 + ".", "line repair": True, "status": "3 dingen"}
+      and _three479["line"].startswith("3 items") and _three479["status"] == "4 dingen" and _says479() == _mixed479,
+      f"B479: with other files in it there is a line above them, and it follows what happens in the folder ({_mixed479}, {_three479})")
+venster.zoek.setText("vakantie")
+_settle(20)
+_search479 = _says479()
+venster.zoek.clear()
+_hidden479 = _old_photos / _bytes479(b".verborgen \xe9")[0]
+_hidden479.write_text("x")
+_until479(lambda: "3" in _says479()["line"], 700)
+_not_counted = _says479()["line"]
+venster.wissel_verborgen()
+_until479(lambda: "3" in _says479()["line"])
+_counted479 = _says479()["line"]
+venster.wissel_verborgen()
+_hidden479.unlink()
+_until479(lambda: "2" in _says479()["line"])
+klopt(_search479["page"] == "Niks gevonden" and _search479["line"] == _two479 + "." and _search479["status"] == "0 dingen"
+      and _not_counted == _two479 + "." and _counted479.startswith("3 items"),
+      f"B479: the line stays while you search, and a hidden name counts only when hidden files are shown ({_search479}, {_counted479!r})")
+# Repair names: what is damaged here gets a name that can be read, with everything in a folder that had such a name. Undo puts the old
+# names back, byte for byte.
+(_old_photos / "ok.txt").unlink()
+(_old_photos / "café.jpg").write_text("the other one")
+_before479 = _all479()
+_until479(lambda: _count479() == 2)
+venster.repair_names()
+_wait_job()
+_after479, _told479 = _all479(), (venster.melding.tekst.text(), venster.melding.knop.text())
+_until479(lambda: not _says479()["line"] and venster.sorteer.rowCount(venster.lijst.rootIndex()) == 3)
+_repaired479 = _says479()
+_new479 = "Vakantie été 1998"
+klopt(_after479 == {repr("café.jpg").replace("é", "\\xe9"): "the other one", ascii("café (2).jpg"): _all_before[ascii(_bytes479(b"caf\xe9.jpg")[0])],
+                    ascii(_new479): "", ascii(f"{_new479}/fine.jpg"): _all_before[ascii(f"{_deep479}/fine.jpg")],
+                    ascii(f"{_new479}/plage été.jpg"): _all_before[ascii(_bytes479(os.fsencode(_deep479) + b"/plage \xe9t\xe9.jpg")[0])],
+                    ascii(f"{_new479}/sub"): "", ascii(f"{_new479}/sub/île.jpg"): _all_before[ascii(_bytes479(os.fsencode(_deep479) + b"/sub/\xeele.jpg")[0])]}
+      and _told479 == ("4 namen hersteld.", "Ongedaan maken") and _repaired479["line"] == "" and _repaired479["status"] == "3 dingen",
+      f"B479: Repair names gives every damaged name one that can be read, and never one that is taken ({_after479}, {_told479}, {_repaired479})")
+venster.ongedaan()
+_wait_job()
+_undone479 = venster.melding.tekst.text()
+_until479(lambda: "2" in _says479()["line"])
+klopt(_all479() == _before479 and _undone479 == "Ongedaan gemaakt: 4 namen zijn weer zoals ze waren." and _says479()["line"] == _two479 + ".",
+      f"B479: Undo gives every file its old name back, and the line returns ({_undone479!r}, {_says479()['line']!r})")
+(_old_photos / "café.jpg").unlink()
+_until479(lambda: _says479()["page"] == _two479)
+klopt(_all479() == _all_before and _says479()["repair"], f"B479: ... and what is in the files did not change ({_says479()})")
+# What cannot be repaired keeps its name, and Files says why.
+_rename479 = _ac0._hernoem_veilig
+_ac0._hernoem_veilig = lambda old, new: (_ for _ in ()).throw(OSError(_errno.EROFS, "Read-only file system")) if old.name == _bytes479(b"caf\xe9.jpg")[0] else _rename479(old, new)
+venster.repair_names()
+_wait_job()
+_ac0._hernoem_veilig = _rename479
+_failed479 = venster.melding.tekst.text()
+_dirs479 = os.listdir   # a folder in there that you may not look in, and the open folder itself
+_shut479 = []
+for _closed479 in ("sub", _old_photos.name):
+    _fill479()
+    os.listdir = lambda d=".": (_ for _ in ()).throw(PermissionError(_errno.EACCES, "Permission denied")) if Path(d).name == _closed479 else _dirs479(d)
+    _job479 = _names479.RepairNames(_old_photos)
+    _job479.klaar.connect(lambda n, _e: _shut479.append((n, _names479.repaired_text(_job479))))
+    _job479.run()
+    os.listdir = _dirs479
+klopt(_shut479 == [(3, "3 namen hersteld."), (2, "2 namen hersteld. 1 naam kon niet hersteld worden: geen toestemming.")],
+      f"B479: a folder that cannot be read does not stop the repair of the others ({_shut479})")
+_fill479()
+(_old_photos / _bytes479(b"caf\xe9.jpg")[0]).replace(_old_photos / "keep")
+import shutil as _sh479  # noqa: E402
+_sh479.rmtree(_old_photos / _deep479)
+(_old_photos / "keep").replace(_old_photos / _bytes479(b"caf\xe9.jpg")[0])
+venster.ververs()
+_until479(lambda: _says479()["line"].startswith("1 item"))
+klopt(_failed479 == "3 namen hersteld. 1 naam kon niet hersteld worden: de schijf is alleen-lezen." and _says479()["line"].startswith("1 item hier heeft")
+      and _bytes479(b"caf\xe9.jpg")[0] in os.listdir(_old_photos),
+      f"B479: a name that cannot be repaired stays, with the reason ({_failed479!r}, {_says479()['line']!r})")
+_fill479()
+venster.ververs()
+_until479(lambda: _says479()["page"] == _two479)
+_names479.readable_names = lambda _names: 1 / 0   # and something that nobody thought of
+venster.repair_names()
+_wait_job()
+_names479.readable_names = readable_names
+_until479(lambda: _says479()["repair"])
+klopt(venster.melding.tekst.text() == "1 naam kon niet hersteld worden: er ging iets mis." and _says479()["page"] == _two479 and _says479()["repair"],
+      f"B479: an error in the repair itself is not kept quiet ({venster.melding.tekst.text()!r}, {_says479()})")
+if os.geteuid() != 0:   # (root may write everywhere)
+    os.chmod(_old_photos, 0o555)
+    venster.ververs()
+    _settle(20)
+    klopt(_says479()["page"] == _two479 and not _says479()["repair"], f"B479: no button in a folder that you cannot change ({_says479()})")
+    os.chmod(_old_photos, 0o755)
+# Properties counts them, and a folder with such names goes along whole when you copy, move or delete it.
+_box479, _asked479 = b.sys.modules["bugos_files_bewerken"].VraagDialoog, []
+
+
+class _Box479:
+    def __init__(self, _parent, title, text, *_a):
+        _asked479.append((title, text))
+        self.nee = venster.leeg_nieuw
+
+    def exec(self):
+        return 0
+
+
+venster.ga_naar(thuis)
+_until479(lambda: (venster.selecteer(_old_photos), venster.gekozen() == [_old_photos])[1])
+b.sys.modules["bugos_files_bewerken"].VraagDialoog = _Box479
+venster.eigenschappen()
+b.sys.modules["bugos_files_bewerken"].VraagDialoog = _box479
+venster.ververs_staat()
+_whole479 = _ac0.kopieer_een(_old_photos, doel, False)
+_same479 = {ascii(str(p.relative_to(_whole479))): p.read_text() if p.is_file() else "" for p in sorted(_whole479.rglob("*"))}
+_moved479 = _ac0.kopieer_een(_whole479, docs, True)
+_gone479 = _ac0.naar_prullenbak(_moved479)
+_back479 = _ac0.terugzetten(*_gone479)
+_same_back = {ascii(str(p.relative_to(_back479))): p.read_text() if p.is_file() else "" for p in sorted(_back479.rglob("*"))}
+_ac0.delete_tree(_back479)
+klopt(_asked479 and _asked479[0][1].startswith("Map met 2 dingen") and _same479 == _same_back == _all_before,
+      f"B479: Properties counts them, and copy, move, the trash and back lose nothing ({_asked479[:1]})")
+# A drive that cannot keep such a name (exFAT): the rest goes along, and the message says which one stayed and why.
+_copy479, _behind479 = _ac0._kopieer_bestand, []
+
+
+def _as_exfat479(source, target, *a):
+    if is_damaged(target.name):
+        raise OSError(_errno.EINVAL, "Invalid argument", str(target))
+    return _copy479(source, target, *a)
+
+
+_ac0._kopieer_bestand = _as_exfat479
+_part479 = _ac0.kopieer_een(_old_photos / _bytes479(b"caf\xe9.jpg")[0], doel, False, _behind479)
+_ac0._kopieer_bestand = _copy479
+klopt(_part479 is None and _visible479(_ac0.achter_uitleg(_behind479, False)).startswith("1 bestand kon niet mee: 'caf\ufffd.jpg': de naam is beschadigd."),
+      f"B479: a drive that cannot keep a damaged name says that ({ascii(_ac0.achter_uitleg(_behind479, False))})")
+# The columns: the last column can be such a folder. A path with a damaged name in it cannot be shown: the folder above it opens, which
+# has the line. (It showed the folder that was open before, while New folder and Paste went to the other one.)
+(_old_photos / "ok").mkdir()
+(_old_photos / "ok" / _bytes479(b"\xe9\xe9n.txt")[0]).write_text("x")
+venster.zet_weergave("kolommen")
+venster.ga_naar(_old_photos)
+_until479(lambda: _count479() == 2 and venster.sorteer.rowCount(venster.lijst.rootIndex()) == 1)
+venster.kolom_map(str(_old_photos / "ok"))
+_until479(lambda: _count479() == 1)
+_column479 = _says479()
+venster.zet_weergave("tegels")
+_until479(lambda: _count479() == 2)
+venster.ga_naar(_old_photos / _deep479 / "sub")
+_until479(lambda: _says479()["line"] != "")
+klopt(_column479["line"].startswith("1 item hier heeft") and _column479["status"] == "3 dingen" and venster.huidig == _old_photos
+      and _says479()["line"] == _two479 + ".",
+      f"B479: in the columns the line is about the last one, and a path that cannot be shown opens the folder above it ({_column479}, {venster.huidig})")
+# The trash of another program (or of an older system) can have one too: it shows, with a mark in its name, and Restore finds it.
+_alone479 = _old_photos / _bytes479(b"alleen \xe9.txt")[0]
+_alone479.write_text("alone")
+_ac0.naar_prullenbak(_alone479)
+venster.open_prullenbak()
+_rows479 = [venster.bak_model.item(i).text() for i in range(venster.bak_model.rowCount())]
+if "alleen \ufffd.txt" in _rows479:
+    venster.lijst.setCurrentIndex(venster.bak_model.index(_rows479.index("alleen \ufffd.txt"), 0))
+venster.zet_terug()
+klopt(_alone479.exists() and _alone479.read_text() == "alone",
+      f"B479: the trash shows a file with a damaged name and puts it back ({ascii(_rows479)}, {venster.melding.tekst.text()!r})")
+# A network drive that does not answer: the window goes on, and it does not say that the folder is empty as long as it does not know.
+import threading as _thr479  # noqa: E402
+
+_fill479()
+_listdir479, _answers479 = os.listdir, _thr479.Event()
+os.listdir = lambda *a: (_answers479.wait(20), _listdir479(*a))[1]
+venster.ga_naar(thuis)
+_began479 = time.monotonic()
+venster.ga_naar(_old_photos)
+_took479 = time.monotonic() - _began479
+_until479(lambda: _says479()["page"] != "", 500)
+_silent479 = _says479()["page"]
+_answers479.set()
+_until479(lambda: _says479()["page"] == _two479)
+os.listdir = _listdir479
+klopt(_took479 < 2 and _silent479 == "" and _says479()["page"] == _two479,
+      f"B479: a drive that does not answer does not hold up the window ({_took479:.2f} s, {_silent479!r}, {_says479()['page']!r})")
+# Another job waits, and the window that you close in the middle of it goes away when all names are done.
+for _i479 in range(300):
+    (_old_photos / _bytes479(b"foto \xe9 %d.txt" % _i479)[0]).write_text("x")
+venster.ga_naar(_old_photos)
+_until479(lambda: _count479() == 302)
+venster.repair_names()
+venster.repair_names()
+_waits479, _line_away = venster.melding.tekst.text(), venster.damaged_line.isHidden()
+venster.close()
+_open479 = venster.isVisible()
+_until479(lambda: not venster.isVisible())
+klopt(_waits479.startswith("Even wachten") and _line_away and _open479 and not venster.isVisible()
+      and not [n for n in os.listdir(_old_photos) if is_damaged(n)],
+      f"B479: one job at a time, and the window waits for it ({_waits479!r}, {_line_away}, {_open479}, {venster.isVisible()})")
 venster.hide()
 
 venster.close()

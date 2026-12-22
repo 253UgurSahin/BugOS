@@ -19,8 +19,6 @@ from PySide6.QtCore import QStorageInfo, Qt
 
 
 PAD_ROL = int(Qt.ItemDataRole.UserRole) + 1        # = QFileSystemModel.FilePathRole
-INFO_ROL = int(Qt.ItemDataRole.UserRole) + 40     # prullenbak: pad van het .trashinfo-bestand
-HERKOMST_ROL = int(Qt.ItemDataRole.UserRole) + 41  # prullenbak: waar het vandaan kwam
 
 # .jxl (JPEG XL) hoort er ook bij (C-05): dan heet een JPEG XL-foto net als elke andere foto zonder extensie, en
 # krijgt hij een voorbeeldje als Qt hem kan lezen (de kimg_jxl-plug-in uit kf6-kimageformats van KDE). Kan Qt het

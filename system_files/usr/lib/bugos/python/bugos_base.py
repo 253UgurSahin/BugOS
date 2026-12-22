@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 import traceback
+from collections.abc import Iterable
 from pathlib import Path
 
 
@@ -300,7 +301,7 @@ def note_text(text: str) -> str:
 
 
 RICHTING = set("\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")   # LRM, RLM, ALM, LRE…PDF, LRI…PDI
-_MARKS = dict.fromkeys(map(ord, RICHTING), "\ufffd")
+_MARKS = dict.fromkeys([*map(ord, RICHTING), *range(0xDC80, 0xDD00)], "\ufffd")   # (the second part: see is_damaged)
 
 
 def visible_name(name: str) -> str:
@@ -339,6 +340,67 @@ def fit_name(stem: str, ext: str, extra: str = "", limit: int = 255) -> str:
     while stem and len(os.fsencode(f"{stem}{extra}{ext}")) > limit:
         stem = stem[:-1]
     return f"{stem}{extra}{ext}"
+
+
+# A name on a drive is a row of bytes, and nowadays those are UTF-8. An old Linux computer or an old zip wrote one byte for each letter,
+# from the code page of that time. Python keeps such a byte as U+DC80-U+DCFF; Qt leaves the whole file out of its lists (B479).
+_WRONG_BYTE = re.compile("[\udc80-\udcff]")
+_CODE_PAGES = ("cp1252", "cp850")   # Windows and old Linux computers (nearly latin-1); DOS and old zips
+_ONE_LETTER_WORDS, _RARE_LETTERS = set("àèéóáíÀÈÉÓÁ"), set("ŠšŽžŸÿþÞðÐõÕ")
+
+
+def is_damaged(name: str) -> bool:
+    """Is this the name (or the path) of a file that is not UTF-8? Nothing on screen shows such a file."""
+    return not name.isascii() and _WRONG_BYTE.search(name) is not None
+
+
+def _in_code_page(name: str, page: str) -> str:
+    return _WRONG_BYTE.sub(lambda byte: bytes([ord(byte[0]) - 0xDC00]).decode(page, "replace"), name)
+
+
+def _looks_right(name: str, page: str) -> int:
+    """How much the name looks like words when its wrong bytes are letters of this code page. A letter beside letters does; a sign or
+    a capital in the middle of a word does not."""
+    text, points = _in_code_page(name, page), 0
+    for i, (was, now) in enumerate(zip(name, text)):
+        if was == now:
+            continue
+        before, after = text[i - 1:i] if i else "", text[i + 1:i + 2]
+        if now == "\ufffd":   # nothing at all in this code page
+            points -= 3
+        elif not now.isalpha() or now in "ƒªºµ":
+            points -= before.isalpha() and after.isalpha() and now != "’"
+        elif not (before.isalpha() or after.isalpha()):
+            points += now in _ONE_LETTER_WORDS
+        elif now.isupper() and before.isalpha() and (before.islower() or after.islower()):
+            points -= 1
+        elif now.islower() and before.isupper() and after.isupper():
+            points -= 1
+        elif now == "ß":
+            points += 2 if before and before.lower() in "aeiouäöü" and not (after and after in "rndm") else -1
+        else:
+            points += now not in _RARE_LETTERS
+    return points
+
+
+def readable_names(names: Iterable[str]) -> dict[str, str]:
+    """For each damaged name in a folder a name that can be read and that nothing else in that folder has (names: all of them). The
+    names in one folder mostly come from the same computer, so they choose the code page together; only a name that makes no sense in
+    that page, and does in the other one, goes its own way."""
+    names = list(names)
+    points = {name: [_looks_right(name, page) for page in _CODE_PAGES] for name in names if is_damaged(name)}
+    most = sum(second - first for first, second in points.values()) > 0
+    taken, new = set(names), {}
+    for name, own in sorted(points.items()):   # (the same names every time)
+        page = not most if own[most] < 0 < own[not most] else most
+        stem, ext = os.path.splitext(_in_code_page(name, _CODE_PAGES[page]))
+        free, number = fit_name(stem, ext), 1
+        while free in taken:
+            number += 1
+            free = fit_name(stem, ext, f" ({number})")
+        taken.add(free)
+        new[name] = free
+    return new
 
 
 def temp_beside(path: Path, suffix: str = ".bugos-bezig") -> tuple[int, str]:

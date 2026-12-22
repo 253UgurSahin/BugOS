@@ -13,12 +13,12 @@ import getpass
 import os
 from pathlib import Path
 
-from bugos_base import button_text, visible_name
+from bugos_base import button_text, is_damaged, visible_name
 from bugos_ui import lijn_icoon, platte_tip, px, t, zet_label_icoon
 from bugos_drives import NoAnswer, Schijf, andere_plekken, mooie_maat, schijven
 from bugos_files_onderdelen import EXTRA_ROL
-from bugos_files_plekken import (HERKOMST_ROL, INFO_ROL, PAD_ROL, eigen_ruimte, plek_namen, plekken, schijf_van, thuis,
-                                 vastgezet, zet_vast, zit_in)
+from bugos_files_plekken import (PAD_ROL, eigen_ruimte, plek_namen, plekken, schijf_van, thuis, vastgezet, zet_vast,
+                                 zit_in)
 from bugos_files_acties import prullenbak_inhoud
 from bugos_files_drive import (DRIVE, beta_chip, drive_anchor, drive_folders, drive_name, drive_parent, drive_title,
                                is_drive, is_drive_level)
@@ -499,6 +499,10 @@ class Navigeren:
             self.melding.toon(t(f"In '{pad.name or pad}' mag je niet kijken.", f"You may not look in '{pad.name or pad}'."),
                               "let_op")
             return
+        if is_damaged(str(pad)):
+            # Qt cannot show what is in there. The folder above it says that, and has a button to repair the name (B479).
+            self.ga_naar(next(p for p in pad.parents if not is_damaged(str(p))), geschiedenis)
+            return
         andere_plek = not self.in_folder or pad != self.huidig
         if geschiedenis and andere_plek:
             self.terug_lijst.append(self.plek_nu())
@@ -530,6 +534,7 @@ class Navigeren:
         self._kolom_pad = None
         self.bouw_pad()
         self.markeer_zijbalk()
+        self.look_names()
         self.ververs_staat()
 
     def plek_nu(self) -> Path:
@@ -649,12 +654,11 @@ class Navigeren:
             self.wis_melding()   # (C-04)
         self.in_prullenbak, self.in_computer, self.in_drive = True, False, False
         self.bak_model.clear()
-        for bestand, info, herkomst in prullenbak_inhoud():
+        self.trash_items = prullenbak_inhoud()   # (one for each row; Qt cannot keep a damaged name in the row itself)
+        for bestand, _info, herkomst in self.trash_items:
             # De echte naam (zoals Dolphin), niet die in de prullenbak ('Foto (2).jpg', of ingekort) (U086).
-            it = QStandardItem(herkomst.name if herkomst and herkomst.name else bestand.name)
+            it = QStandardItem(visible_name(herkomst.name if herkomst and herkomst.name else bestand.name))
             it.setData(str(bestand), PAD_ROL)
-            it.setData(str(info), INFO_ROL)
-            it.setData(str(herkomst or ""), HERKOMST_ROL)
             it.setToolTip(platte_tip(t(f"Kwam uit: {herkomst.parent if herkomst else '?'}",
                                        f"Came from: {herkomst.parent if herkomst else '?'}")))
             it.setEditable(False)

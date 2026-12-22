@@ -35,7 +35,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
-from bugos_base import fit_name, t, visible_name
+from bugos_base import fit_name, readable_names, t, visible_name
 
 # Wat als archief telt (op de naam). Dubbele eerst: 'x.tar.gz' is een tar, geen los gz-bestand.
 DUBBEL = (".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz4", ".tar.lzma", ".tar.z")
@@ -1207,13 +1207,15 @@ def _unreadable(e: OSError) -> str:
 
 def _alle_bestanden(bronnen: list[Path], res: Resultaat | None = None) -> list[tuple[Path, str]]:
     """(pad op de schijf, naam in de zip) voor alles wat erin moet. Links naar mappen niet volgen (one of bronnen itself
-    is: that stands for the folder). What does not go in is named in res."""
+    is: that stands for the folder). What does not go in is named in res. A name that is not UTF-8 gets the letters that it had: no
+    archive can keep such a name (B479)."""
     uit = []
     res = res or Resultaat(overgeslagen=[])
     dicht: set[str] = set()
+    inside: dict[str, str] = {}      # each folder and its name in the archive
 
-    def closed_folder(e: OSError, b: Path) -> None:
-        naam = str(Path(e.filename).relative_to(b.parent))
+    def closed_folder(e: OSError) -> None:
+        naam = inside[e.filename]
         dicht.add(naam + "/")
         res.skip(naam, _unreadable(e))
 
@@ -1225,23 +1227,26 @@ def _alle_bestanden(bronnen: list[Path], res: Resultaat | None = None) -> list[t
             res.skip(naam, t("een snelkoppeling die niet meer werkt", "a shortcut that no longer works")
                      if e.errno in (errno.ENOENT, errno.ELOOP) and pad.is_symlink() else _unreadable(e))
 
+    top = readable_names(b.name for b in bronnen)
     for b in bronnen:
         if os.path.isdir(b):
-            uit.append((b, b.name + "/"))
-            for wortel, mappen, bestanden in os.walk(b, onerror=lambda e, b=b: closed_folder(e, b)):
+            inside[str(b)] = top.get(b.name, b.name)
+            uit.append((b, inside[str(b)] + "/"))
+            for wortel, mappen, bestanden in os.walk(str(b), onerror=closed_folder):
+                new = readable_names([*mappen, *bestanden])
                 mappen.sort()
-                w = Path(wortel)
                 for m in list(mappen):
-                    naam = str((w / m).relative_to(b.parent))
-                    if os.path.islink(w / m):
+                    pad, naam = os.path.join(wortel, m), f"{inside[wortel]}/{new.get(m, m)}"
+                    if os.path.islink(pad):
                         mappen.remove(m)
                         res.skip(naam, t("een snelkoppeling naar een map", "a shortcut to a folder"))
                         continue
-                    uit.append((w / m, naam + "/"))
+                    inside[pad] = naam
+                    uit.append((Path(pad), naam + "/"))
                 for f in sorted(bestanden):
-                    one_file(w / f, str((w / f).relative_to(b.parent)))
+                    one_file(Path(wortel, f), f"{inside[wortel]}/{new.get(f, f)}")
         else:
-            one_file(b, b.name)
+            one_file(b, top.get(b.name, b.name))
     return [x for x in uit if x[1] not in dicht]      # (not an empty folder in the place of one that could not be read)
 
 

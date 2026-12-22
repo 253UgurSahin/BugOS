@@ -302,6 +302,18 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
             wacht(400)
             venster.lijst.selectAll()
             kijk(app_naam, "alles-gekozen", venster)
+            # Damaged names (B479): in the middle when there is nothing else in the folder, and as a line above the list.
+            old = Path(os.environ["HOME"]) / "Old photos"
+            old.mkdir(exist_ok=True)
+            for n in (b"caf\xe9.jpg", b"\xeele.jpg"):
+                (old / os.fsdecode(n)).write_text("x")
+            venster.ga_naar(old)
+            kijk(app_naam, "damaged-names", venster)
+            assert venster.leeg_herstel.isVisible()
+            (old / "ok.txt").write_text("x")
+            wacht(600)
+            kijk(app_naam, "damaged-names-line", venster)
+            assert venster.damaged_line.isVisible()
         elif app_naam == "backup":
             kijk(app_naam, "begin", venster, True)
             # Een back-up die deels lukte: de gele melding en de balk erbij. De knoppen moeten nog te zien zijn (R03).

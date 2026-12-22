@@ -20,12 +20,13 @@ from bugos_drives import Schijf, mooie_maat, schijven
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, eigen_ruimte, schijf_van, thuis, vrije_ruimte, zit_in
 from bugos_files_drive import DRIVE, drive_icons, is_drive_level
 from bugos_files_appdata import AppDataProxy, is_appdata
-from bugos_files_acties import Klus
+from bugos_files_acties import JobRecord, Klus
 from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden, teken_map
 from bugos_files_onderdelen import DriveWatch, RechtsKlik, ZijbalkTekenaar, stijl
 from bugos_files_navigeren import Navigeren
 from bugos_files_bewerken import Bewerken, eigen_opener, laat_klembord_los
 from bugos_files_move import MoveCopy
+from bugos_files_names import RepairsNames, can_repair, damaged_text, repair_text
 from bugos_files_computer import Computer
 from bugos_files_kolommen import Kolommen, bewaar_weergave, kolom_uitleg, lees_weergave
 from bugos_files_details import Details, details_uitleg
@@ -121,7 +122,7 @@ def leeg_plaatje(icoon: str, map_: bool, dpr: float = 1.0) -> QPixmap:
     return pm
 
 
-class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster):
+class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, RepairsNames, Venster):
     def __init__(self, start: Path | None = None, kies: Path | None = None):
         rechts_w = QWidget()
         super().__init__(t("Bestanden", "Files"), inhoud=rechts_w, maat=(1120, 740), minimum=(940, 560),
@@ -255,6 +256,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
 
         self.melding = Melding()
         rechts.addWidget(self.melding)
+        rechts.addWidget(self.make_damaged_line())   # "2 items here have a damaged name and are not shown" (bugos_files_names)
+        self.damaged.changed.connect(self.ververs_staat)
 
         # het model: de echte bestanden op de schijf
         # (with one extra folder in the home folder: App data, see bugos_files_appdata)
@@ -322,7 +325,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         self.details.viewport().installEventFilter(self)   # dropping files on it (see eventFilter)
         # Zoom (Ctrl + mouse wheel, Ctrl+Plus/Minus/0 and the slider at the bottom right): bugos_files_zoom.
         self.zoom_setup()
-        self.model.directoryLoaded.connect(lambda _p: self.ververs_staat())
+        self.model.directoryLoaded.connect(lambda _p: (self.look_names(soon=True), self.ververs_staat()))
         self.sorteer.rowsInserted.connect(lambda *_: self.ververs_staat())
         self.sorteer.rowsRemoved.connect(lambda *_: self.ververs_staat())
         self.sorteer.layoutChanged.connect(lambda *_: self.ververs_staat())
@@ -344,6 +347,9 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         self.leeg_nieuw = Knop(t("Nieuwe map", "New folder"), "rand", "lijn:map-plus")
         self.leeg_nieuw.clicked.connect(self.nieuwe_map)
         ll.addWidget(self.leeg_nieuw, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.leeg_herstel = Knop("", "rand", "lijn:potlood")   # in its place when all the names here are damaged
+        self.leeg_herstel.clicked.connect(self.repair_names)
+        ll.addWidget(self.leeg_herstel, 0, Qt.AlignmentFlag.AlignHCenter)
         self.leeg.setAcceptDrops(True)  # "Sleep er iets naartoe": dat moet dan ook werken
         self.leeg.installEventFilter(self)
         # Ook in een lege map een menu (Nieuwe map, Nieuw tekstbestand, Plakken): daar staan geen tegels, dus het
@@ -453,6 +459,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
                                   f"{n} USB sticks or drives connected") if n else "")
             self.vrij.setText("")
             self.stapel.setCurrentWidget(self.computer)
+            self.show_damaged(False)
             self.keuzebalk.toon(0)
             self.plaats_keuzebalk()
             return
@@ -460,8 +467,10 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         if model is None:
             return
         aantal = model.rowCount(self.lijst.rootIndex())
+        damaged = self.damaged.count(self.huidig) if self.in_folder else 0   # files that the model leaves out without a word (B479)
         gekozen = len(self.gekozen())
-        if aantal == 0:
+        soort = ""
+        if aantal == 0 and (self.damaged.known() or not self.in_folder):
             soort = "map"
             if self.in_prullenbak:
                 soort = "bak"
@@ -474,19 +483,26 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
                 soort = "zoek"
                 ic, kop, sub = "zoek", t("Niks gevonden", "Nothing found"), \
                     t(f"Er staat niks met '{self.zoek.text()}' in deze map.", f"Nothing with '{self.zoek.text()}' in this folder.")
+            elif damaged:
+                soort = "names"
+                ic, kop, sub = "map", damaged_text(damaged), ""
+                self.leeg_herstel.setText(repair_text(damaged))
             else:
                 ic, kop, sub = "map", t("Deze map is leeg", "This folder is empty"), \
                     t("Sleep er iets naartoe, of maak een nieuwe map.", "Drag something here, or make a new folder.")
-            self.leeg_beeld.setPixmap(leeg_plaatje(ic, soort in ("map", "drive"), self.devicePixelRatioF()))
+            self.leeg_beeld.setPixmap(leeg_plaatje(ic, ic == "map", self.devicePixelRatioF()))
             self.leeg_nieuw.setVisible(soort == "map" and os.access(self.huidig, os.W_OK))
+            self.leeg_herstel.setVisible(soort == "names" and can_repair(self.huidig))
             self.leeg_kop.setText(kop)
             self.leeg_sub.setText(sub)
             self.leeg_sub.setVisible(bool(sub))
             self.stapel.setCurrentWidget(self.leeg)
         else:
             self.stapel.setCurrentWidget(self.weergave())
-        woord = t("ding" if aantal == 1 else "dingen", "item" if aantal == 1 else "items")
-        delen = [f"{aantal} {woord}"]
+        self.show_damaged(self.in_folder and soort != "names")
+        items = aantal + (0 if self.sorteer.zoek else damaged)
+        woord = t("ding" if items == 1 else "dingen", "item" if items == 1 else "items")
+        delen = [f"{items} {woord}"]
         if gekozen:
             delen.append(t(f"{gekozen} gekozen", f"{gekozen} selected"))
         self.vrij.setText("")
@@ -633,6 +649,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         self.sorteer.verborgen = self.verborgen
         self.model.setFilter(filter_)
         self.sorteer.invalidate()
+        self.look_names()
+        self.ververs_staat()
 
     def onder_klik(self, item) -> None:
         """Storage or Trash, at the bottom of the sidebar."""
@@ -692,6 +710,21 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         if nieuw != getattr(self, "_kolom_pad", None):
             self._kolom_pad = nieuw
             self.bouw_pad()
+            self.look_names()
+            self.ververs_staat()
+
+    def names_place(self) -> tuple[Path, bool, bool]:
+        """The line about damaged names is about the folder in the path at the top (see RepairsNames)."""
+        return getattr(self, "_kolom_pad", None) or self.huidig, self.verborgen, False
+
+    def names_repaired(self, job, error: str) -> None:
+        if job.placed:
+            self.last_job, self.laatst_weg = JobRecord(True, list(job.placed)), []   # Undo is about this from now on
+        super().names_repaired(job, error)
+        if self.sluit_na_klus:
+            self.sluit_na_klus = not job.achter and not job.gestopt   # else you can read what did not work
+            if self.sluit_na_klus:
+                QTimer.singleShot(0, self.close)
 
     def gekozen(self) -> list[Path]:
         sel = self.weergave().selectionModel()
