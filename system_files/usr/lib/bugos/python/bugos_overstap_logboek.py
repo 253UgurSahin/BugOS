@@ -82,9 +82,11 @@ class Logboek:
         try:
             d = json.loads(self.bestand.read_text(encoding="utf-8"))
             if isinstance(d, dict) and isinstance(d.get("acties"), list):
+                # A damaged step does not say what to undo. Leave it out: the other steps still count.
+                d["acties"] = [a for a in d["acties"] if isinstance(a, dict) and isinstance(a.get("soort"), str)]
                 self.data = d
                 self.data.setdefault("uitslagen", [])
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             pass
 
     # ---------------------------------------------------------------- schrijven ---
@@ -416,8 +418,8 @@ def terugdraaien(boek: Logboek | None = None) -> list[ot.Uitslag]:
             ok = False
         (instellingen_ok if ok else instellingen_mis).append(naam)
 
-    instelling_acties = sorted([a for a in acties if a.get("soort") == "instelling"],
-                               key=lambda a: volgorde.get(a.get("naam"), 2))
+    instelling_acties = sorted([a for a in acties if a.get("soort") == "instelling" and isinstance(a.get("naam"), str)],
+                               key=lambda a: volgorde.get(a["naam"], 2))
     for a in instelling_acties:
         instelling_terug(a)
 

@@ -823,6 +823,33 @@ klopt(wacht(lambda: not w.bezig() and w.samenvatting.isVisibleTo(w)) and not _lo
 klopt(w.focusWidget() is w.knop, f"B248: window: after an undo the main button has it too ({w.focusWidget()})")
 w.close()
 
+# B249: a damaged list of steps stopped the window, the end of a transfer and undo. Now the steps that make sense count.
+_step = {"soort": "bestand", "pad": str(_los), "grootte": 1}
+for _odd in (5, None, [], {"soort": []}, {"soort": "instelling", "naam": []}, "deep"):
+    _los.write_text("x")
+    lb.pad().write_text("[" * 200_000 if _odd == "deep" else json.dumps(
+        {"computer": "WOONKAMER", "acties": [_step | {"tijd": _los.stat().st_mtime}, _odd]}))
+    _error, _shown = "", False
+    try:
+        bo.venster()
+        w = _gevangen[-1]
+        w.show()
+        _shown = w.terug.isVisibleTo(w)
+        w.close()
+        lb.terugdraaien()
+    except Exception as e:  # noqa: BLE001
+        _error = repr(e)
+    if isinstance(_odd, dict):
+        lb.pad().write_text(json.dumps({"acties": [_odd]}))
+        lb.ACTIEF = lb.Logboek()
+        lb.onthoud("schaal", oud=1.0, scherm="DP-1")
+        lb.ACTIEF = None
+        klopt("DP-1" in lb.pad().read_text(), f"B249: and what a new transfer changes is still written down ({_odd})")
+        lb.pad().unlink()
+    klopt(not _error and _shown == (_odd != "deep") and _los.exists() == (_odd == "deep"),
+          f"B249: a log with a step {str(_odd)[:40]!r}: the window opens, and undo works ({_error[:60]}, {_shown}, "
+          f"{_los.exists()})")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{fouten} fout(en)")
 sys.exit(1 if fouten else 0)
