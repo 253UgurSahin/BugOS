@@ -1526,6 +1526,90 @@ w3, plek, mappen = in_a_row("boek.zip", "los.zip")
 rk.Uitpakken._start_klus, up.lijst = echte_start, lijst_was
 klopt(not mappen and not w3.isVisible() and not gestart, f"Stop while it reads: nothing is extracted ({mappen})")
 
+# B123: where nothing can be written (a CD, a locked card) it asks for another folder: once for the whole row.
+gevraagd: list[str] = []
+kies_map_was = bugos_kiezer.kies_map
+bugos_kiezer.kies_map = lambda _ouder, titel, *_a, **_k: gevraagd.append(titel) or kies_map_was()
+card = nieuwe_map() / "card"
+elders = card.parent / "elders"
+(card / "photos").mkdir(parents=True)
+(card / "photos" / "a.jpg").write_text("a")
+elders.mkdir()
+for naam in ("boek.zip", "los.zip"):
+    shutil.copy(A / naam, card / naam)
+NIET_HIER = "In die map kan niets gezet worden. Kies een andere map."
+
+
+def from_card(*args: str, kies=()):
+    """What Files starts for something on the card, with these answers to the question for a folder."""
+    gestart.clear()
+    gevraagd.clear()
+    gekozen_map[:] = [str(k) for k in kies]
+    venster = rk.Uitpakken([args[0], *(str(card / a) for a in args[1:])])
+    venster.show()
+    wacht(lambda: not venster.isVisible() or venster.bezig_stop.text() == "Sluiten", 8000)
+    return venster, sorted(p.name for p in elders.iterdir())
+
+
+with as_ordinary_user(card.parent):
+    os.chmod(card, 0o555)
+    w3, daar = from_card("--uitpakken", "boek.zip", "los.zip", kies=[elders])
+    klopt(daar == ["boek", "los"] and gevraagd == ["Waar moet de nieuwe map komen?"] and not w3.isVisible()
+          and gestart == [("bugos-files", str(elders / "los"))], f"extract on a locked card: it asks where, once ({daar}, {gevraagd}, {w3.banner.tekst.text()!r})")
+    w3.close()
+    w3, daar = from_card("--uitpakken", "boek.zip", kies=[card, elders])
+    klopt(daar == ["boek", "boek (2)", "los"] and len(gevraagd) == 2, f"the card again: it asks again ({daar}, {gevraagd})")
+    w3.close()
+    w3, daar = from_card("--uitpakken", "boek.zip", "los.zip")
+    klopt(daar == ["boek", "boek (2)", "los"] and len(gevraagd) == 1 and w3.isVisible() and w3.banner.tekst.text() == f"'boek.zip': {NIET_HIER}",
+          f"Cancel: not asked again for the next one, and it still says why ({gevraagd}, {w3.banner.tekst.text()!r})")
+    w3.close()
+    w.open_pad(str(card / "boek.zip"))
+    wacht(lambda: w.klus is None and w.stapel.currentWidget() is w.lijst_rand)
+    gekozen_map[:] = [str(elders)]
+    w.k_alles.click()
+    klopt(wacht(lambda: w.klus is None and w.banner.tekst.text() == "Klaar: 4 bestanden uitgepakt naar 'boek (3)'.") and (elders / "boek (3)").is_dir(),
+          f"the ordinary window asks too ({w.banner.tekst.text()!r})")
+    # The same for Compress.
+    w3, daar = from_card("--inpakken", "photos", kies=[elders])
+    klopt("photos.zip" in daar and gevraagd == ["Waar moet 'photos.zip' komen?"] and not w3.isVisible()
+          and gestart == [("bugos-files", str(elders / "photos.zip"))], f"compress on a locked card: it asks where ({daar}, {gevraagd}, {w3.banner.tekst.text()!r})")
+    w3.close()
+    w3, daar = from_card("--inpakken", "photos")
+    klopt(len(gevraagd) == 1 and w3.isVisible() and w3.banner.tekst.text() == NIET_HIER, f"Cancel: it still says why ({w3.banner.tekst.text()!r})")
+    w3.close()
+    gekozen_map[:] = [str(elders)]
+    w.inpakken([card / "photos"])
+    klopt(wacht(lambda: w.klus is None and w.banner.tekst.text() == "Klaar: 'photos (2).zip' staat in 'elders'."),
+          f"the ordinary window ({w.banner.tekst.text()!r})")
+# A full drive ('... or choose another place'): it asks as well.
+make_target = up.make_target
+up.make_target = lambda archief, items, map_: make_target(archief, items, map_) if map_ == elders else (_ for _ in ()).throw(up.Fout("ruimte"))
+os.chmod(card, 0o755)
+w3, daar = from_card("--uitpakken", "los.zip", kies=[elders])
+up.make_target = make_target
+klopt("los (2)" in daar and len(gevraagd) == 1 and not w3.isVisible(), f"a full drive: it asks where ({daar}, {gevraagd})")
+w3.close()
+# A file that cannot be read to its end is no reason to look for another folder.
+bad = nieuwe_map() / "bad"
+bad.mkdir()
+(bad / "photo.jpg").symlink_to("/proc/self/mem")
+gevraagd.clear()
+for fmt in ("zip", "7z"):
+    w.inpakken([bad], fmt)
+    w.wacht_op_klus()
+    klopt(not gevraagd and w.banner.tekst.text() == "'bad/photo.jpg' is niet te lezen." and os.listdir(bad.parent) == ["bad"],
+          f"{fmt}: a bad file is named, and nothing is asked ({gevraagd}, {w.banner.tekst.text()!r})")
+log = nieuwe_map() / "log.txt"
+log.write_bytes(b"x" * 2_000_000)
+rk.Klus.meld = lambda klus, gedaan, naam: os.truncate(log, 10)
+w.inpakken([log], "tar.gz")
+w.wacht_op_klus()
+rk.Klus.meld = meld
+klopt(not gevraagd and w.banner.tekst.text() == "'log.tar.gz' kon niet gemaakt worden." and os.listdir(log.parent) == ["log.txt"],
+      f"tar.gz: a file that gets shorter while it is read ({gevraagd}, {w.banner.tekst.text()!r})")
+bugos_kiezer.kies_map = kies_map_was
+
 gestart.clear()
 (B / "map").mkdir()
 (B / "map" / "c.txt").write_text("c")

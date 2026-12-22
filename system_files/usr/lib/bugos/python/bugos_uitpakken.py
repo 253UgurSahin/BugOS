@@ -18,6 +18,7 @@ import ctypes
 import ctypes.util
 import errno
 import gzip
+import io
 import lzma
 import os
 import re
@@ -46,7 +47,8 @@ BLOK = 256 * 1024
 
 class Fout(Exception):
     """soort: 'wachtwoord' (nodig of fout), 'kapot', 'ruimte', 'onbekend' (geen archief), 'stop' (je stopte),
-    'schrijven' (de map kan niet beschreven worden), 'slot' (BugOS cannot open it, not even with the right password)."""
+    'schrijven' (de map kan niet beschreven worden), 'slot' (BugOS cannot open it, not even with the right password),
+    'lezen' (packing: the file in detail cannot be read to its end)."""
 
     def __init__(self, soort: str, detail: str = ""):
         super().__init__(f"{soort}: {detail}")
@@ -67,6 +69,7 @@ class Fout(Exception):
             "stop": t("Gestopt.", "Stopped."),
             "schrijven": t("In die map kan niets gezet worden. Kies een andere map.",
                            "Nothing can be put in that folder. Choose another folder."),
+            "lezen": t("'{name}' is niet te lezen.", "'{name}' could not be read.").format(name=self.detail),
         }.get(self.soort, t("Dat lukte niet.", "That did not work."))
 
 
@@ -1150,6 +1153,20 @@ def _alle_bestanden(bronnen: list[Path], res: Resultaat | None = None) -> list[t
     return [x for x in uit if x[1] not in dicht]      # (not an empty folder in the place of one that could not be read)
 
 
+class _Source(io.FileIO):
+    """A file to pack. When it cannot be read to its end, that is not a problem of the place for the archive."""
+
+    def __init__(self, pad: Path, naam: str):
+        super().__init__(pad)
+        self.naam = naam
+
+    def readinto(self, buf) -> int:
+        try:
+            return super().readinto(buf)
+        except OSError as e:
+            raise Fout("lezen", self.naam) from e
+
+
 def _open_each(lijst_: list[tuple[Path, str]], stop, res: Resultaat):
     """Everything from _alle_bestanden with its stat() and, for a file, open to read from. What cannot be opened is left
     out, and named in res."""
@@ -1158,7 +1175,7 @@ def _open_each(lijst_: list[tuple[Path, str]], stop, res: Resultaat):
             raise Fout("stop")
         try:
             st = pad.stat()
-            bron = None if naam.endswith("/") else open(pad, "rb")
+            bron = None if naam.endswith("/") else io.BufferedReader(_Source(pad, naam))
         except OSError as e:
             res.skip(naam.rstrip("/"), _unreadable(e))
             continue
@@ -1188,7 +1205,7 @@ def inpakken(bronnen: list[str | os.PathLike], doel: str | os.PathLike,
         fd, tijdelijk = tempfile.mkstemp(prefix=".bugos-inpak-", suffix=PACK_FORMATS[fmt][0], dir=doel.parent)
         os.close(fd)
     except OSError as e:
-        raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
+        raise _write_error(e) from None
     try:
         if fmt == "7z" or password:
             aantal = _pack_libarchive(inhoud, tijdelijk, fmt, password, voortgang, stop)
@@ -1205,8 +1222,8 @@ def inpakken(bronnen: list[str | os.PathLike], doel: str | os.PathLike,
             os.unlink(tijdelijk)
         except OSError:
             pass
-        if isinstance(e, OSError):
-            raise Fout("ruimte" if e.errno == errno.ENOSPC else "schrijven", str(e)) from None
+        if isinstance(e, OSError) and e.errno:      # (without errno: from tarfile, a file that got shorter)
+            raise _write_error(e) from None
         raise
     return aantal
 

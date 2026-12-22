@@ -500,6 +500,7 @@ class Uitpakken(QWidget):
             self.uitgepakt: list[Path] = []
             self.rij_regels: list[str] = []      # what went wrong or was left out, a line for each archive: shown at the end
             self.rij_soort = "let_op"
+            self.rij_map: Path | None = None     # you chose this one for the archives in a place that cannot be written
             self.meer_dan_een = len(paden) > 1
             QTimer.singleShot(0, self._volgende_uit_rij)
         elif paden:
@@ -1043,7 +1044,7 @@ class Uitpakken(QWidget):
 
     def _uitpakken_mislukt(self, fout: up.Fout) -> None:
         doel, kies, strip, vervang, toon = self.na_klus
-        geannuleerd = False
+        geannuleerd = geen_plek = False
         if fout.soort == "wachtwoord":
             ww = self.vraag_wachtwoord(bool(self.wachtwoord))
             if ww is not None:
@@ -1057,11 +1058,31 @@ class Uitpakken(QWidget):
         if self.kept:
             tekst += " " + t("'{folder}' is blijven staan, want er staan andere bestanden in.",
                              "'{folder}' was kept, because it has other files in it.").format(folder=self.kept)
+        elif kies is None and fout.soort in ("schrijven", "ruimte"):
+            map_ = self.rij_map if self.modus == "uitpakken" else None
+            if map_ in (None, doel):
+                map_ = self._andere_map(tekst, t("Waar moet de nieuwe map komen?", "Where should the new folder go?"))
+            if map_ is not None:
+                if self.modus == "uitpakken":
+                    self.rij_map = map_
+                QTimer.singleShot(0, lambda: self._uitpakken(map_, None, 0, True))
+                return
+            geen_plek = True      # the others in the row have the same problem: do not ask it for each of them
         if self.modus == "uitpakken":
-            self._rij_verder("" if gestopt and not self.kept else tekst, stop=gestopt and not geannuleerd)
+            self._rij_verder("" if gestopt and not self.kept else tekst, stop=geen_plek or gestopt and not geannuleerd)
             return
         self.stapel.setCurrentWidget(self.lijst_rand if self.items else self.leeg)
         self.melding(tekst, "info" if gestopt else "fout", blijf=bool(self.kept) or not gestopt)
+
+    def _andere_map(self, tekst: str, vraag: str) -> Path | None:
+        """tekst says that this folder cannot be used: show it, and ask for another one. None: you chose Cancel."""
+        self.melding(tekst, "fout", blijf=True)
+        import bugos_kiezer as kiezer   # the BugOS file chooser (in the style of Files), not KDE's
+        map_ = kiezer.kies_map(self, vraag)
+        if not map_:
+            return None
+        self.melding("")
+        return Path(map_)
 
     # --------------------------------------------------------------------------------------------- openen en slepen
     def _naar_tijdelijk(self, namen: list[str], plat: bool) -> list[Path]:
@@ -1308,6 +1329,9 @@ class Uitpakken(QWidget):
             self.gemaakt = doel
             weg = up.skipped_text(res)
             tekst = t(f"Klaar: '{doel.name}' staat naast je bestanden.", f"Done: '{doel.name}' is next to your files.")
+            if doel.parent != bronnen[0].parent:
+                tekst = t("Klaar: '{name}' staat in '{folder}'.", "Done: '{name}' is in '{folder}'.").format(
+                    name=doel.name, folder=doel.parent.name or doel.parent)
             if weg:
                 tekst += " " + weg
             soort = "let_op" if weg else "goed"
@@ -1323,10 +1347,16 @@ class Uitpakken(QWidget):
             QTimer.singleShot(0, lambda: self.melding(tekst, soort, blijf=bool(weg)))
 
         def mislukt(fout: up.Fout) -> None:
-            tekst = fout.uitleg(doel.name) if fout.soort in ("stop", "ruimte", "schrijven") else t(
+            tekst = fout.uitleg(doel.name) if fout.soort in ("stop", "ruimte", "schrijven", "lezen") else t(
                 "'{name}' kon niet gemaakt worden.", "'{name}' could not be made.").format(name=doel.name)
             if fout.soort != "stop" and res.overgeslagen:
                 tekst += " " + up.skipped_text(res)
+            if fout.soort in ("schrijven", "ruimte"):
+                map_ = self._andere_map(tekst, t("Waar moet '{name}' komen?", "Where should '{name}' go?").format(
+                    name=doel.name))
+                if map_ is not None:
+                    QTimer.singleShot(0, lambda: self.inpakken(bronnen, fmt, password, up.vrije_naam(map_ / doel.name)))
+                    return
             if self.modus == "inpakken":
                 if fout.soort == "stop":
                     self.close()
