@@ -21,6 +21,7 @@ XDG_CONFIG_HOME. Preview (BUGOS_INSTELLINGEN_VOORBEELD=1): SAMPLE below.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -77,6 +78,9 @@ def log(line: str) -> None:
         pass
 
 
+log_once = functools.cache(log)   # why the page is hidden: Settings asks every second (B332)
+
+
 def program() -> str:
     fake = os.environ.get("BUGOS_HEADSETCONTROL", "")
     if fake and os.access(fake, os.X_OK):
@@ -129,7 +133,7 @@ def present() -> bool:
     if bi.VOORBEELD:
         return True
     if not program():
-        log("no headsetcontrol: the Headset page is hidden")
+        log_once("no headsetcontrol: the Headset page is hidden")
         return False
     return bool(supported_ids() & usb_ids())
 

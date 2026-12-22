@@ -16,6 +16,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -379,6 +380,40 @@ for _gone, _goals in (({"headset", "battery-usage", "console-mode"},
         _v.deleteLater()
     klopt(_landed == {a: (g, g) for a, g in _goals.items()},
           f"B132: without {', '.join(sorted(_gone))}: each word opens the page that comes instead ({_landed})")
+# B332: a Bluetooth stick or a headset that is plugged in while Settings is open: its page comes, at its own place, and
+# what you have open stays as it is. Asked for from the quick menu it is there at once.
+_missing = {"bluetooth", "headset", "console-mode"}
+mod.page_shown = lambda klasse: klasse.sleutel not in _missing and _shown(klasse)
+_v = mod.Instellingen("muis")
+_v.show()
+_v.activateWindow()
+app.processEvents()
+_v.ga_naar("toetsenbord")
+_page, _rebuilt, _parts = _v.open_blad(), [], {}
+_page.ververs = lambda: _rebuilt.append(1)
+_parts["before"] = _v.nav.delen("apparaten") + [k for k in ("console-mode",) if k in _v.nav.delen("apps")]
+_missing -= {"headset", "console-mode"}
+_end = time.monotonic() + 1.6
+while time.monotonic() < _end:
+    app.processEvents()
+    time.sleep(0.01)
+_parts["plugged in"] = _v.nav.delen("apparaten") + [k for k in ("console-mode",) if k in _v.nav.delen("apps")]
+_found = {c.page for c in _v.search_candidates() if c.kind == "page"}
+_calm = _v.huidige() == "toetsenbord" and _v.open_blad() is _page and not _rebuilt and _v.terug_lijst == ["muis"]
+_missing.clear()
+_v.tweede_start(["bluetooth"])
+_row = _v.nav.item(_v.nav.currentRow())
+klopt((_v.huidige(), _row.text(), _row.isHidden()) == ("bluetooth", "Bluetooth", False)
+      and _v.nav.delen("apparaten") == venster.nav.delen("apparaten") == _v.nav.zichtbare_delen(),
+      f"B332: a page that is asked for as soon as its device is there opens ({_v.huidige()}, "
+      f"{_v.nav.delen('apparaten')})")
+klopt("headset" not in _parts["before"] and "console-mode" not in _parts["before"]
+      and _parts["plugged in"] == [k for k in venster.nav.delen("apparaten") if k != "bluetooth"] + ["console-mode"]
+      and {"headset", "console-mode"} <= _found,
+      f"B332: the page of a headset that is plugged in comes in its place, and search finds it ({_parts})")
+klopt(_calm, f"B332: what is open stays open, and is not read again ({_v.terug_lijst}, {_rebuilt})")
+_v.close()
+_v.deleteLater()
 mod.page_shown = _shown
 venster.tweede_start(["updatedetails"])
 app.processEvents()

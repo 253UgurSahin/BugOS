@@ -76,7 +76,7 @@ from bugos_settings_shortcuts import ShortcutsPage  # noqa: E402
 from bugos_settings_taakbalk import TaakbalkPagina  # noqa: E402
 from bugos_settings_troubleshoot import TroubleshootPage  # noqa: E402
 from bugos_settings_zien import MuisPagina, ZienPagina  # noqa: E402
-from PySide6.QtCore import QEvent, QRectF, Qt, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import (  # noqa: E402
     QColor, QFont, QGuiApplication, QIcon, QKeySequence, QLinearGradient, QPainter, QPixmap, QShortcut,
 )
@@ -576,11 +576,26 @@ class Instellingen(Venster):
         self._candidates: list | None = None
         self._jump: search.Jump | None = None
         self._search_opens_start = False   # zoeken() itself opens Home for the results: not leaving search mode
+        self.new_pages = QTimer(self)   # while this is the window you use (changeEvent)
+        self.new_pages.setInterval(1000)
+        self.new_pages.timeout.connect(self.look_for_pages)
         self.pagina_gekozen.connect(lambda _s: self._bezocht())
         # Klik je op het onderdeel dat al open is, dan kijkt de pagina opnieuw (B-07).
         self.nav.opnieuw_gekozen.connect(lambda _rij: self.ga_naar(self.huidige()))
         self.ga_naar(begin)
         self.nav.setFocus()  # niet meteen in het zoekveld
+
+    def look_for_pages(self) -> None:
+        """A page whose device or program came while Settings is open (a Bluetooth stick, a headset, Steam) comes too,
+        at its own place in the sidebar (B332). One whose device went away stays until Settings opens again."""
+        for g in GROEPEN:
+            for klasse in g.paginas if self.nav.delen(g.sleutel) else ():
+                if klasse.sleutel not in self.paginas and page_shown(klasse):
+                    place = sum(k.sleutel in self.paginas for k in g.paginas[:g.paginas.index(klasse)])
+                    page = self.paginas[klasse.sleutel] = klasse(self, uitgesteld=True)
+                    self.stapel.addWidget(page)
+                    self.nav.voeg_deel(page.naam(), page.sleutel, g.sleutel, place)
+                    self._candidates = None   # for search
 
     def _bezocht(self) -> None:
         """Another page is open: remember the one before it for 'Back'."""
@@ -656,6 +671,7 @@ class Instellingen(Venster):
 
     def tweede_start(self, args: list[str]) -> None:
         """Instellingen was al open en wordt opnieuw gestart (bijv. vanuit het snelmenu): naar die pagina (U208)."""
+        self.look_for_pages()
         if any(a in PAGE_WORDS for a in args):
             self.ga_naar(begin_pagina(args))
             if setting_argument(args):
@@ -674,7 +690,9 @@ class Instellingen(Venster):
             return
         if not self.isActiveWindow():
             self._was_weg = True   # een ander venster kreeg de aandacht
+            self.new_pages.stop()
             return
+        self.new_pages.start()
         terug, self._was_weg = getattr(self, "_was_weg", False), False
         if terug and self.huidige() in self.VERVERS_BIJ_TERUGKOMEN:
             ververs = getattr(self.paginas.get(self.huidige()), "ververs", None)

@@ -238,11 +238,13 @@ class Zijbalk(FilterList):
         return it
 
     # ------------------------------------------------------------------------------------- sub-pages ---
-    def voeg_deel(self, tekst: str, sleutel: str, ouder: str) -> QListWidgetItem:
-        """A sub-page under the section 'ouder' (add it right after that section and its earlier sub-pages)."""
+    def voeg_deel(self, tekst: str, sleutel: str, ouder: str, plek: int | None = None) -> QListWidgetItem:
+        """A sub-page under the section 'ouder' (add it right after that section and its earlier sub-pages), or later as
+        number 'plek' of its sub-pages (B332)."""
         if not self._delen:
             self.setItemDelegate(_ZijbalkTekenaar(self))
-        self._delen.setdefault(ouder, []).append(sleutel)
+        delen = self._delen.setdefault(ouder, [])
+        delen.insert(len(delen) if plek is None else plek, sleutel)
         sectie_ = self._item(ouder)
         if sectie_ is not None:
             sectie_.setData(_DELEN, list(self._delen[ouder]))
@@ -250,7 +252,7 @@ class Zijbalk(FilterList):
         it.setData(Qt.ItemDataRole.UserRole, sleutel)
         it.setData(_OUDER, ouder)
         it.setSizeHint(QSize(0, bugos_ui.px(ZIJBALK_DEEL)))
-        self.addItem(it)
+        self.insertItem(self.count() if plek is None else self.row(sectie_) + 1 + plek, it)
         it.setHidden(ouder != self.open_groep)
         return it
 

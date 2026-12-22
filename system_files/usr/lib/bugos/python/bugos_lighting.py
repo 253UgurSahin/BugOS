@@ -33,6 +33,7 @@ Tests: BUGOS_OPENRGB_PORT (a fake SDK server), XDG_CONFIG_HOME, BUGOS_LIGHTING_L
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -106,6 +107,9 @@ def log(line: str) -> None:
         syslog.syslog(syslog.LOG_INFO, line)
     except Exception:  # noqa: BLE001
         pass
+
+
+log_once = functools.cache(log)   # why the page is hidden: Settings asks every second (B332)
 
 
 def port() -> int:
@@ -663,7 +667,7 @@ def present() -> bool:
         return True
     import shutil
     if not shutil.which("openrgb"):
-        log("no openrgb: the Lighting page is hidden")
+        log_once("no openrgb: the Lighting page is hidden")
         return False
     if load().get("enabled") or cached_count() > 0:
         return True
@@ -674,7 +678,7 @@ def present() -> bool:
     except OSError:
         found = False
     if not found:
-        log("no RGB device found by USB id and none seen by OpenRGB: the Lighting page is hidden")
+        log_once("no RGB device found by USB id and none seen by OpenRGB: the Lighting page is hidden")
     return found
 
 

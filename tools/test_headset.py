@@ -168,8 +168,8 @@ check(bh.present(), "present: the headset's dongle is plugged in")
 os.environ["BUGOS_HEADSETCONTROL"] = str(TMP / "missing")
 saved_path = os.environ["PATH"]
 os.environ["PATH"] = str(TMP / "empty")
-check(not bh.present() and "no headsetcontrol" in (TMP / "headset.log").read_text(),
-      "present: without headsetcontrol the page is hidden (logged)")
+check(not bh.present() and not bh.present() and (TMP / "headset.log").read_text().count("no headsetcontrol") == 1,
+      "present: without headsetcontrol the page is hidden (logged once: Settings asks every second, B332)")
 os.environ["PATH"] = saved_path
 os.environ["BUGOS_HEADSETCONTROL"] = str(FAKE)
 
