@@ -101,6 +101,24 @@ _pl.bewaar()
 _pl2 = pd.Plekken(TMP / "plekken.json")
 klopt(_pl2.plek(A) == {"pagina": 3, "zoom": "breedte", "tijd": 10} and _pl2.plek(str(F))["zoom"] == 1.25
       and _pl2.recent() == [F, A], "onthouden waar je was, en de laatst geopende eerst")
+# B299: Settings > Privacy and security > Clear recent files and Remember the files you opened, with a window open.
+KDEGLOBALS = TMP / "thuis/.config/kdeglobals"
+KDEGLOBALS.parent.mkdir(parents=True, exist_ok=True)
+_c = pd.Plekken(TMP / "cleared.json")
+_c.onthoud(A, 3, "breedte", tijd=10)
+_c.bewaar()
+(TMP / "cleared.json").write_text("{}")
+_c.onthoud(F, 0, 1.25, tijd=20)
+_c.bewaar()
+klopt(_c.recent() == [F] and pd.Plekken(TMP / "cleared.json").recent() == [F],
+      f"B299 cleared in Settings: an open window does not bring the old names back ({_c.recent()})")
+KDEGLOBALS.write_text("[RecentDocuments]\nUseRecent=false\n")
+_off = pd.Plekken(TMP / "cleared.json").recent()
+_c.onthoud(A, 3, "breedte", tijd=30)
+_c.bewaar()
+klopt(_off == [] and _c.recent() == [] and (TMP / "cleared.json").read_text() == "{}",
+      f"B299 remembering is off: no list, and nothing in the file ({_off}, {_c.recent()})")
+KDEGLOBALS.unlink()
 (TMP / "rommel.json").write_text('{"x": {"pagina": -3}, "y": {"pagina": 2, "zoom": 99}, "z": 5}')
 klopt(pd.Plekken(TMP / "rommel.json").data == {"y": {"pagina": 2, "zoom": "breedte", "tijd": 0}}
       and pd.Plekken(TMP / "bestaat-niet.json").data == {}, "rommel in het bestand: overslaan")
@@ -913,6 +931,13 @@ _knop = w2.recent_lijst.itemAt(0).widget()
 klopt(_knop.text() in ("boek.pdf", "liggend.pdf", "formulier.pdf"), f"de nieuwste bovenaan ({_knop.text()})")
 _knop.click()
 klopt(w2.tabs.count() == 1, "klik: weer open")
+rk.PLEKKEN.write_text("{}")                 # Clear recent files in Settings (B299)
+w2.blad().zet_melding("")
+KDEGLOBALS.write_text("[RecentDocuments]\nUseRecent=false\n")
+QTest.keyClick(w2, Qt.Key.Key_W, Qt.KeyboardModifier.ControlModifier)
+klopt(w2.stapel.currentWidget() is w2.leeg and w2.recent_kop.isHidden() and w2.recent_lijst.count() == 0,
+      f"B299 remembering is off: the first screen lists no files ({w2.recent_lijst.count()})")
+KDEGLOBALS.unlink()
 w2.close()
 
 print()

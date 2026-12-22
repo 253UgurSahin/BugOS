@@ -1969,6 +1969,7 @@ class PdfLezer(QWidget):
         return w
 
     def _vul_recent(self) -> None:
+        self.plekken.lees()      # Settings > Privacy and security can have emptied it
         while self.recent_lijst.count():
             it = self.recent_lijst.takeAt(0)
             if it.widget() is not None:

@@ -10,6 +10,7 @@ import contextlib
 import errno
 import importlib.machinery
 import importlib.util
+import json
 import os
 import stat
 import sys
@@ -675,6 +676,33 @@ klopt(n1.inst["recent"][:1] == [str(docs / "eol.txt")] and ed.lees_instellingen(
       "File > Recent files: the file you saved is at the top, and remembered")
 n1._recent_bij()
 klopt(n1.recent_menu.actions()[0].text().startswith("eol.txt"), "the recent files menu shows it")
+
+# B299: Settings > Privacy and security > Remember the files you opened, and Clear recent files.
+KDEGLOBALS = THUIS / ".config/kdeglobals"
+
+
+def recent_names(window) -> list[str]:
+    window._recent_bij()
+    return [a.text().split("    ")[0] for a in window.recent_menu.actions() if a.isEnabled() and "    " in a.text()]
+
+
+stored = json.loads(ed.INSTELLINGEN.read_text())
+ed.INSTELLINGEN.write_text(json.dumps(stored | {"recent": []}))      # what Clear does, with this window open
+menu = recent_names(n1)
+n1._deel("regelnummers", n1.inst["regelnummers"])
+klopt(menu == [] and ed.lees_instellingen()["recent"] == [],
+      f"B299 cleared in Settings: gone from the open window, and it does not bring them back ({menu})")
+n1._onthoud_recent(docs / "eol.txt")
+klopt(recent_names(n1) == ["eol.txt"], "B299 a file you open after that is in the list")
+KDEGLOBALS.write_text("[RecentDocuments]\nUseRecent=false\n")
+menu = recent_names(n1)
+n1._onthoud_recent(docs / "Letter to the doctor.txt")
+written = "Letter" in ed.INSTELLINGEN.read_text()
+n1._deel("regelnummers", n1.inst["regelnummers"])
+klopt(menu == [] and recent_names(n1) == [] and not written and json.loads(ed.INSTELLINGEN.read_text())["recent"] == [],
+      f"B299 remembering is off: no list, no new name in the file, and the next save drops the older ones ({menu}, {written})")
+KDEGLOBALS.unlink()
+n1._onthoud_recent(docs / "eol.txt")
 
 # Delete (Del): once, not twice (the action and the text both).
 c = b.textCursor()

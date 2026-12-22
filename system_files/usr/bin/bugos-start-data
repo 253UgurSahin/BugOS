@@ -55,6 +55,7 @@ import bugos_quick_tiles as qt  # noqa: E402
 from bugos_base import visible_name  # noqa: E402
 from bugos_desktop import quarantine_can_start  # noqa: E402
 from bugos_power import system_batteries  # noqa: E402
+from bugos_recent import remembers_recent as recent_onthouden  # noqa: E402
 
 HOME = Path.home()
 
@@ -957,24 +958,6 @@ def map_naam(map_pad: Path) -> str:
             if pad.startswith(thuis.rstrip(os.sep) + os.sep):
                 return visible_name(pad[len(thuis.rstrip(os.sep)) + 1:])
     return visible_name(str(map_pad))
-
-
-def recent_onthouden() -> bool:
-    """Staat 'Onthoud welke bestanden je opende' (Instellingen > Privacy) aan? Uit: het startmenu toont geen
-    recente bestanden, ook niet die nog in een oude lijst stonden (kdeglobals [RecentDocuments] UseRecent)."""
-    pad = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "kdeglobals"
-    groep = ""
-    try:
-        regels = pad.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return True
-    for r in regels:
-        r = r.strip()
-        if r.startswith("["):
-            groep = r
-        elif groep == "[RecentDocuments]" and r.replace(" ", "").lower().startswith("userecent="):
-            return r.split("=", 1)[1].strip().lower() != "false"
-    return True
 
 
 def bestand_icoon(pad: Path) -> str:

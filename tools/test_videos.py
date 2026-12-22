@@ -148,6 +148,24 @@ for i in range(vd.MAX_PLEKKEN + 5):
     pl.onthoud(f"/v/veel{i}.mp4", 20_000, 100_000)
 klopt(len(pl.data) == vd.MAX_PLEKKEN and "/v/veel0.mp4" not in pl.data and f"/v/veel{vd.MAX_PLEKKEN + 4}.mp4" in pl.data,
       f"hoogstens {vd.MAX_PLEKKEN} video's onthouden: de oudste gaan eruit")
+# B299: Settings > Privacy and security > Clear recent files and Remember the files you opened, with a window open.
+KDEGLOBALS = THUIS / ".config/kdeglobals"
+KDEGLOBALS.parent.mkdir(parents=True, exist_ok=True)
+pl = vd.Plekken(TMP / "cleared.json")
+pl.onthoud("/v/a.mp4", 20_000, 100_000)
+pl.bewaar()
+(TMP / "cleared.json").write_text("{}")
+pl.onthoud("/v/b.mp4", 20_000, 100_000)
+pl.bewaar()
+klopt(list(pl.data) == ["/v/b.mp4"] and list(vd.Plekken(TMP / "cleared.json").data) == ["/v/b.mp4"],
+      f"B299 cleared in Settings: an open window does not bring the old names back ({list(pl.data)})")
+KDEGLOBALS.write_text("[RecentDocuments]\nUseRecent=false\n")
+off = list(vd.Plekken(TMP / "cleared.json").data)
+pl.onthoud("/v/a.mp4", 20_000, 100_000)
+pl.bewaar()
+klopt(off == [] and pl.data == {} and json.loads((TMP / "cleared.json").read_text()) == {},
+      f"B299 remembering is off: no list, and nothing in the file ({off}, {list(pl.data)})")
+KDEGLOBALS.unlink()
 (TMP / "kapot.json").write_text("{kapot")
 klopt(vd.Plekken(TMP / "kapot.json").data == {}, "een kapot bestand: gewoon leeg beginnen")
 
@@ -520,6 +538,13 @@ klopt(serie.data(rk.DATA + 2).startswith("Serie · "), f"een video in een submap
 v.zoekveld.setText("afl")
 klopt(not v.plank.isVisibleTo(v), "tijdens zoeken: geen 'Verder kijken'")
 v.zoekveld.setText("")
+KDEGLOBALS.write_text("[RecentDocuments]\nUseRecent=false\n")
+kept = rk.PLEKKEN.read_text()
+v.vul_plank()
+klopt(v.plank.count() == 0 and not v.k_verder.isVisibleTo(v), "B299 remembering is off: no 'Continue watching'")
+KDEGLOBALS.unlink()
+rk.PLEKKEN.write_text(kept)
+v.vul_plank()
 v.open_video(lang)
 klopt(wacht(lambda: v.speler.position() >= 16_000, 5) and v.k_begin.isVisibleTo(v.s_boven)
       and "Verder bij 0:17" in v.osd.text(),

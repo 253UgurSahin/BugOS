@@ -22,6 +22,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from bugos_recent import with_own_changes
+
 VIDEO_EXT = {".mp4", ".m4v", ".mkv", ".webm", ".avi", ".mov", ".wmv", ".asf", ".flv", ".mpg", ".mpeg", ".m2ts",
              ".mts", ".ts", ".vob", ".ogv", ".3gp", ".3g2", ".divx", ".f4v", ".rm", ".rmvb"}
 ONDERTITEL_EXT = {".srt", ".vtt"}
@@ -293,8 +295,8 @@ def lees_json(pad: Path) -> dict:
         return {}
 
 
-def bewaar_json(pad: Path, data: dict) -> None:
-    """Eerst ernaast schrijven, dan in één keer vervangen: nooit een half bestand."""
+def bewaar_json(pad: Path, data: dict) -> bool:
+    """Eerst ernaast schrijven, dan in één keer vervangen: nooit een half bestand. False: niet bewaard."""
     pad = Path(pad)
     try:
         pad.parent.mkdir(parents=True, exist_ok=True)
@@ -302,8 +304,9 @@ def bewaar_json(pad: Path, data: dict) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1)
         os.replace(tmp, pad)
+        return True
     except OSError:
-        pass
+        return False
 
 
 def lees_instellingen(pad: Path) -> dict:
@@ -334,9 +337,14 @@ class Plekken:
         self.pad = Path(pad)
         self.nu = nu
         self.data: dict[str, dict] = {}
-        for k, v in lees_json(self.pad).items():
-            if isinstance(v, dict) and isinstance(v.get("pos"), int) and isinstance(v.get("duur"), int):
-                self.data[k] = v
+        self.changed: set[str] = set()   # by this window, not in the file yet
+        self.lees()
+
+    def lees(self) -> None:
+        """What is in the file now, and what this window changed: Settings can empty the file while the window is open."""
+        stored = {k: v for k, v in lees_json(self.pad).items()
+                  if isinstance(v, dict) and isinstance(v.get("pos"), int) and isinstance(v.get("duur"), int)}
+        self.data = with_own_changes(stored, self.data, self.changed)
 
     @staticmethod
     def bijna_klaar(pos: int, duur: int) -> bool:
@@ -351,16 +359,19 @@ class Plekken:
         if duur <= 0:
             return
         if pos < HERVAT_VANAF_MS or self.bijna_klaar(pos, duur):
-            self.data.pop(pad, None)
+            self.vergeet(pad)
             return
         self.data[pad] = {"pos": int(pos), "duur": int(duur), "tijd": int(self.nu())}
+        self.changed.add(pad)
         if len(self.data) > MAX_PLEKKEN:
             oudste = sorted(self.data, key=lambda k: self.data[k].get("tijd", 0))
             for k in oudste[:len(self.data) - MAX_PLEKKEN]:
-                del self.data[k]
+                self.vergeet(k)
 
     def vergeet(self, pad: str) -> None:
-        self.data.pop(os.path.abspath(pad), None)
+        pad = os.path.abspath(pad)
+        self.data.pop(pad, None)
+        self.changed.add(pad)
 
     def hervat(self, pad: str) -> int:
         """Waar je verder kijkt (ms), of 0 om vooraan te beginnen. Iets terug, zodat je weet waar je was."""
@@ -376,7 +387,9 @@ class Plekken:
         return max(0.0, min(1.0, d["pos"] / d["duur"]))
 
     def bewaar(self) -> None:
-        bewaar_json(self.pad, self.data)
+        self.lees()
+        if bewaar_json(self.pad, self.data):
+            self.changed.clear()
 
 
 def plaatje_naam(pad: str) -> str:

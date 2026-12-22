@@ -290,7 +290,25 @@ OPDRACHTEN.clear()
 _recent_apps = THUIS / ".config/bugos/start-recent-apps"
 _recent_apps.parent.mkdir(parents=True, exist_ok=True)
 _recent_apps.write_text('["/usr/share/applications/firefox.desktop"]')
+OWN = THUIS / ".config/bugos"
+
+
+def own_lists() -> None:
+    """What BugOS's own apps remember: the Text editor in its settings, the PDF reader and Videos where you were."""
+    (OWN / "teksteditor.json").write_text(json.dumps({"zoom": 120, "recent": [f"{THUIS}/Letter to the doctor.txt"]}))
+    (OWN / "pdf-plekken.json").write_text(json.dumps({f"{THUIS}/Invoice.pdf": {"pagina": 2, "zoom": "breedte", "tijd": 5}}))
+    (OWN / "videos-plekken.json").write_text(json.dumps({f"{THUIS}/Talk.mkv": {"pos": 40000, "duur": 120000, "tijd": 5}}))
+
+
+def own_names() -> list[str]:
+    return [f.name for f in OWN.glob("*.json") if str(THUIS) in f.read_text()]
+
+
+own_lists()
 bm.zet_onthoud_recent(False)
+klopt(own_names() == [] and json.loads((OWN / "teksteditor.json").read_text()) == {"zoom": 120, "recent": []},
+      f"B299 recent off: the lists of the Text editor, the PDF reader and Videos are empty too ({own_names()}); the other "
+      "settings of the Text editor stay")
 klopt(_recent_apps.read_text() == "[]" and (THUIS / ".config/bugos/remember-recent").read_text() == "false\n",
       "recent off: Recently used in Start is emptied at once, and bugos-shell is told the switch changed "
       "(~/.config/bugos/remember-recent)")
@@ -305,11 +323,21 @@ flat.write_text("<xbel/>")
 (THUIS / ".local/share/RecentDocuments").mkdir()
 (THUIS / ".local/share/RecentDocuments/brief.desktop").write_text("x")
 _recent_apps.write_text('["/usr/share/applications/firefox.desktop"]')
+own_lists()
 klopt(bm.wis_geschiedenis() and not xbel.exists() and not flat.exists()
       and not list((THUIS / ".local/share/RecentDocuments").iterdir()),
       "wissen: de lijsten weg, ook die van apps uit de Winkel")
 klopt(_recent_apps.read_text() == "[]", "clearing also empties Recently used in Start (start-recent-apps)")
+klopt(own_names() == [], f"B299 clearing also empties the lists of the Text editor, the PDF reader and Videos ({own_names()})")
 klopt(any("DeleteRecentStats" in " ".join(c) for c in OPDRACHTEN), "en KDE vergeet zijn eigen lijst")
+kde_list = THUIS / ".local/share/kactivitymanagerd/resources/database"
+bi.draai = lambda *cmd, **kw: (1, "ServiceUnknown") if "org.kde.ActivityManager" in cmd else nep_draai(*cmd, **kw)
+_none = bm.wis_geschiedenis()
+kde_list.parent.mkdir(parents=True)
+kde_list.write_text("x")
+klopt((_none, bm.wis_geschiedenis()) == (True, False),
+      "B299 clearing: KDE's service does not answer: not cleared when it has a list, no matter when it has none")
+bi.draai = nep_draai
 # Het startmenu volgt de keuze.
 _ld = importlib.machinery.SourceFileLoader("start_data", str(ROOT / "system_files/usr/bin/bugos-start-data"))
 _sp = importlib.util.spec_from_loader("start_data", _ld)

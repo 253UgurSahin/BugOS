@@ -318,11 +318,15 @@ def voeg_opstart_toe(app_id: str) -> bool:
 
 # ================================================================== privacy ===
 
+def _own_config() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos"
+
+
 def _schil_bestand(naam: str, tekst: str) -> bool:
     """Write a small file of bugos-shell in ~/.config/bugos (a temporary file first, then one rename). The shell
     watches that folder and sees the change at once (Shell.qml, instellingen.veranderd)."""
     try:
-        pad = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / naam
+        pad = _own_config() / naam
         pad.parent.mkdir(parents=True, exist_ok=True)
         tijdelijk = pad.with_name(f".{naam}.new")
         tijdelijk.write_text(tekst, encoding="utf-8")
@@ -335,6 +339,22 @@ def _schil_bestand(naam: str, tekst: str) -> bool:
 def _vergeet_recente_apps() -> bool:
     """Empty Recently used in Start (bugos-shell keeps it in ~/.config/bugos/start-recent-apps and re-reads it)."""
     return _schil_bestand("start-recent-apps", "[]")
+
+
+def _forget_in_apps() -> bool:
+    """Empty the lists of BugOS's own apps: File > Recent files of the Text editor (kept with its settings), and where you
+    were in PDFs and videos. An app that is open looks at its file again (bugos_recent)."""
+    ok = True
+    for name in ("pdf-plekken.json", "videos-plekken.json"):
+        if (_own_config() / name).exists():
+            ok = _schil_bestand(name, "{}") and ok
+    try:
+        editor = json.loads((_own_config() / "teksteditor.json").read_text(encoding="utf-8"))
+        if editor.get("recent"):
+            ok = _schil_bestand("teksteditor.json", json.dumps(editor | {"recent": []}, indent=1)) and ok
+    except (OSError, ValueError, AttributeError):
+        pass   # not there, or broken: the app has no list then
+    return ok
 
 
 def onthoud_recent() -> bool:
@@ -361,6 +381,7 @@ def zet_onthoud_recent(aan: bool) -> bool:
     # recording apps straight away, not only the next time Start opens.
     if not aan:
         _vergeet_recente_apps()
+        _forget_in_apps()
     _schil_bestand("remember-recent", ("true" if aan else "false") + "\n")
     return ok
 
@@ -391,12 +412,15 @@ def wis_geschiedenis() -> bool:
             p.unlink(missing_ok=True)
     except OSError:
         ok = False
-    _c.draai("gdbus", "call", "--session", "--dest", "org.kde.ActivityManager", "--object-path",
-             "/ActivityManager/Resources/Scoring", "--method",
-             "org.kde.ActivityManager.ResourcesScoring.DeleteRecentStats", "", "0", "everything", timeout=5)
-    # The apps in Recently used (Start) too: the row says the switch covers them.
-    if not _vergeet_recente_apps():
+    code, answer = _c.draai("gdbus", "call", "--session", "--dest", "org.kde.ActivityManager", "--object-path",
+                            "/ActivityManager/Resources/Scoring", "--method",
+                            "org.kde.ActivityManager.ResourcesScoring.DeleteRecentStats", "", "0", "everything", timeout=5)
+    if code != 0 and (_thuis_data() / "kactivitymanagerd/resources/database").exists():
+        privacy_journal(f"recent files: KDE's activity manager kept its list ({answer.strip()[:200]})", warning=True)
         ok = False
+    # The apps in Recently used (Start) too: the row says the switch covers them.
+    for forget in (_vergeet_recente_apps, _forget_in_apps):
+        ok = forget() and ok
     return ok
 
 

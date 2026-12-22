@@ -38,6 +38,7 @@ import bugos_teksteditor_code as tc  # noqa: E402
 import bugos_teksteditor_session as ts  # noqa: E402
 import bugos_teksteditor_vergelijk as tv  # noqa: E402
 import bugos_ui  # noqa: E402
+from bugos_recent import remembers_recent  # noqa: E402
 from bugos_shell import VraagDialoog  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, start, t,  # noqa: E402
                       uitvoeren, vraag_ja, vraag_tekst)
@@ -94,10 +95,15 @@ def lees_instellingen() -> dict:
         inst["on_start"] = "continue"
     inst["font_size"] = max(0, min(400, inst["font_size"]))
     inst["recent"] = [p for p in inst["recent"] if isinstance(p, str) and p.startswith("/")][:RECENT_MAX]
+    if not remembers_recent():      # Settings > Privacy and security
+        inst["recent"] = []
     return inst
 
 
-def bewaar_instellingen(inst: dict) -> None:
+def bewaar_instellingen(inst: dict, recent: list[str] | None = None) -> None:
+    """`recent`: a new list of files. Without it the list in the file stays as it is: Settings can have emptied it while this
+    window was open."""
+    inst["recent"] = lees_instellingen()["recent"] if recent is None else recent
     try:
         INSTELLINGEN.parent.mkdir(parents=True, exist_ok=True)
         tijdelijk = INSTELLINGEN.with_suffix(".nieuw")
@@ -2844,16 +2850,17 @@ class Teksteditor(QWidget):
         """A setting for every open window, and for the next start."""
         for w in {*keeper().windows, self}:
             w.inst[sleutel] = waarde
-        bewaar_instellingen(self.inst)
+        bewaar_instellingen(self.inst, waarde if sleutel == "recent" else None)
 
     def _onthoud_recent(self, pad: Path | None) -> None:
-        if pad is None:
+        if pad is None or not remembers_recent():
             return
         tekst = str(pad)
-        self._deel("recent", ([tekst] + [p for p in self.inst["recent"] if p != tekst])[:RECENT_MAX])
+        self._deel("recent", ([tekst] + [p for p in lees_instellingen()["recent"] if p != tekst])[:RECENT_MAX])
 
     def _recent_bij(self) -> None:
         """File > Recent files: the last files you opened or saved, newest first."""
+        self.inst["recent"] = lees_instellingen()["recent"]
         m = self.recent_menu
         m.clear()
         thuis = str(Path.home())

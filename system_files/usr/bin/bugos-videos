@@ -1406,6 +1406,7 @@ class Videos(QWidget):
 
     def vul_plank(self) -> None:
         """Verder kijken: de video's waar je middenin zat, de laatst bekeken eerst."""
+        self.plekken.lees()      # Settings > Privacy and security can have emptied it
         self.plank.clear()
         bekend = set(self.videos)
         verder = [p for p in self.plekken.data if p in bekend and os.path.isfile(p)]

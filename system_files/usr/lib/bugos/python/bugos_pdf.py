@@ -15,6 +15,7 @@ import zlib
 from pathlib import Path
 
 from bugos_base import t
+from bugos_recent import with_own_changes
 
 MAX_PLEKKEN = 200          # zoveel bestanden onthoudt de PDF-lezer (de oudste vallen eraf)
 MAX_FORMULIER_LEZEN = 64 * 1024 * 1024   # groter: niet helemaal doorzoeken op een formulier
@@ -219,14 +220,16 @@ class Plekken:
     def __init__(self, pad: Path):
         self.pad = Path(pad)
         self.data: dict[str, dict] = {}
+        self.changed: set[str] = set()   # by this window, not in the file yet
         self.lees()
 
     def lees(self) -> None:
+        """What is in the file now, and what this window changed: Settings can empty the file while the window is open."""
         try:
             data = json.loads(self.pad.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             data = {}
-        self.data = {}
+        stored = {}
         if isinstance(data, dict):
             for k, v in data.items():
                 if isinstance(k, str) and isinstance(v, dict) and type(v.get("pagina")) is int and v["pagina"] >= 0:
@@ -235,14 +238,17 @@ class Plekken:
                                                               and ZOOM_MIN <= zoom <= ZOOM_MAX)):
                         zoom = "breedte"
                     tijd = v.get("tijd") if type(v.get("tijd")) in (int, float) else 0
-                    self.data[k] = {"pagina": v["pagina"], "zoom": zoom, "tijd": tijd}
+                    stored[k] = {"pagina": v["pagina"], "zoom": zoom, "tijd": tijd}
+        self.data = with_own_changes(stored, self.data, self.changed)
 
     def bewaar(self) -> None:
+        self.lees()
         try:
             self.pad.parent.mkdir(parents=True, exist_ok=True)
             nieuw = self.pad.with_suffix(".nieuw")
             nieuw.write_text(json.dumps(self.data, ensure_ascii=False), encoding="utf-8")
             os.replace(nieuw, self.pad)
+            self.changed.clear()
         except OSError:
             pass
 
@@ -254,14 +260,17 @@ class Plekken:
         return self.data.get(self.sleutel(pad))
 
     def onthoud(self, pad: str | os.PathLike, pagina: int, zoom, tijd: float | None = None) -> None:
-        self.data[self.sleutel(pad)] = {"pagina": max(0, int(pagina)), "zoom": zoom,
-                                        "tijd": time.time() if tijd is None else tijd}
+        k = self.sleutel(pad)
+        self.data[k] = {"pagina": max(0, int(pagina)), "zoom": zoom, "tijd": time.time() if tijd is None else tijd}
+        self.changed.add(k)
         if len(self.data) > MAX_PLEKKEN:
             for k, _v in sorted(self.data.items(), key=lambda kv: kv[1]["tijd"])[:len(self.data) - MAX_PLEKKEN]:
-                del self.data[k]
+                self.vergeet(k)
 
     def vergeet(self, pad: str | os.PathLike) -> None:
-        self.data.pop(self.sleutel(pad), None)
+        k = self.sleutel(pad)
+        self.data.pop(k, None)
+        self.changed.add(k)
 
     def recent(self, n: int = 8) -> list[Path]:
         """De laatst geopende PDF's die er nog zijn, nieuwste eerst."""
