@@ -9,7 +9,8 @@
    gpu-screen-recorder, a fake notification server, a fake file manager and tray watcher, and a fake system bus with
    UPower and logind: the probe start, game mode, Win+Alt+G ('Clip saved' with its thumbnail, category
    x-bugos.capture, Open and Show in folder), Win+Alt+R inside the replay session and on its own (tray icon), a full
-   disk and a captures folder that is gone (never 'saved', one message with the reason), battery,
+   disk and a captures folder that is gone (never 'saved', one message with the reason), a recording that goes on
+   when the charger goes out, game mode ends or a setting changes, battery,
    sleep (the logind delay lock only while a recorder runs), a cancelled screen chooser, three quick crashes and
    crashes far apart, the reasons when nothing is saved, the save hook (rename, thumbnail, only files in the folder;
    'Recording saved' with its length when the hook calls back after the recorder is gone), the command line tool,
@@ -523,6 +524,40 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
           and re.fullmatch(r"0:0[1-3]", last_note().get("body", "")) and prop("Recording") is False
           and prop("ReplayActive") is True,
           f"'Recording saved' with its length; the replay buffer keeps running ({last_note()})")
+
+    # ---- the recording you started is yours: the replay buffer pauses or restarts when the recording has ended
+    def record_through(what: str, change, back) -> None:
+        """Start a recording, change something that the replay buffer has to follow, and end the recording."""
+        starts, notes_before = len(argv_lines()), len(notes)
+        ok = call("ToggleRecording") == "started" and wait(lambda: prop("Recording") is True)
+        change()
+        spin(1.2)
+        goes_on = prop("Recording") is True and len(argv_lines()) == starts and len(notes) == notes_before
+        check(ok and goes_on, f"{what} during a recording: it goes on")
+        saved = call("ToggleRecording") == "stopped" and wait(lambda: len(notes) > notes_before)
+        check(saved and last_note().get("title") == "Recording saved" and wait(lambda: back(starts), 5),
+              f"{what}: the replay buffer follows once the recording has ended ({last_note().get('title')})")
+    record_through("the charger out", lambda: set_battery(True), lambda _n: prop("ReplayActive") is False)
+    set_battery(False)
+    wait(lambda: prop("ReplayActive") is True)
+    record_through("game mode off", marker.unlink, lambda _n: prop("ReplayActive") is False)
+    marker.write_text("")
+    wait(lambda: prop("ReplayActive") is True)
+    record_through("another setting", lambda: (settings(cursor=False), call("Reload")),
+                   lambda n: len(argv_lines()) == n + 1 and prop("ReplayActive") is True)
+    check(argv_lines()[-1][argv_lines()[-1].index("-cursor") + 1] == "no", "and it has the new setting then")
+    record_through("Record what happened off", lambda: (settings(replay=False), call("StopReplay")),
+                   lambda _n: prop("ReplayActive") is False)
+    settings(replay=True, cursor=True)
+    check(call("StartReplay") == "ok" and wait(lambda: prop("ReplayActive") is True), "and on again")
+    notes_before = len(notes)
+    call("ToggleRecording")
+    spin(0.3)
+    sleep_signal(True)
+    check(wait(lambda: len(notes) > notes_before) and last_note().get("title") == "Recording saved"
+          and wait(lambda: prop("ReplayActive") is False), "going to sleep does end a recording, and saves it")
+    sleep_signal(False)
+    wait(lambda: prop("ReplayActive") is True)
 
     # ---- a file the recorder could not write is never called saved: one message, with the reason
     def bodies(since: int) -> list[str]:

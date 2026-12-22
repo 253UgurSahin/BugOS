@@ -531,8 +531,10 @@ Settings > Apps and gaming > **Captures**, like the Xbox Game Bar's Captures, Nv
   in › Disk** keeps it on disk instead; a buffer estimated above a quarter of `MemTotal` (scaled to the largest screen,
   so 10 min at Very high on 5120 x 2160 needs about 8 GB) goes to disk by itself, with a journal line. On battery it
   pauses unless **Record on battery power** is on (laptops only). Before sleep it stops and starts again after: a
-  logind delay inhibitor, held only while a recorder runs and let go as soon as it has stopped. Three crashes in a row
-  turn replay off until Settings starts it again; a crash after a minute of recording starts the count afresh.
+  logind delay inhibitor, held only while a recorder runs and let go as soon as it has stopped. A recording you started
+  with Win+Alt+R is not cut short for any of this, only by sleep: the replay buffer pauses, or restarts with new
+  settings, when the recording has ended. Three crashes in a row turn replay off until Settings starts it again; a crash
+  after a minute of recording starts the count afresh.
 - The shortcuts have one name everywhere (this page, Settings › Keyboard, the `.desktop` actions in KDE's shortcut
   settings): **Save a clip** (Win+Alt+G) and **Start or stop recording** (Win+Alt+R).
 - **Capture goes through the screen-cast portal** (`-w portal`, xdg-desktop-portal-kde): the first time, KDE asks

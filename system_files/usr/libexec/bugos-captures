@@ -21,7 +21,8 @@ screencast). Interface org.bugos.Captures1 on /org/bugos/Captures:
 
 The replay buffer follows the settings: 'While game mode is on' watches the game-mode marker, on battery it pauses
 unless 'Record on battery power' is on, and it stops before sleep (a logind delay inhibitor, held only while a
-recorder runs) and starts again after. Three crashes in a row turn it off until Settings starts it again; a crash
+recorder runs) and starts again after. A recording inside it is never cut short for that, only by sleep: the buffer
+pauses or restarts when the recording has ended. Three crashes in a row turn it off until Settings starts it again; a crash
 after a minute of recording starts the count afresh.
 The screen chooser never hangs the service: gpu-screen-recorder waits for the portal's answer without a timeout (and
 ignores SIGINT meanwhile), so a recorder that has no picture after CHOOSER_SECONDS is killed and the call answers
@@ -143,6 +144,10 @@ class Child:
         self.interactive = False  # asked for just now (Settings, a shortcut): the chooser may appear
         self.token_before = False
         self.last_error = ""
+
+    def in_use(self) -> bool:
+        """A recording runs in it (or was just asked for): it must not stop now."""
+        return self.recording or self.asked
 
     def signal(self, sig: int) -> None:
         try:
@@ -426,6 +431,7 @@ class Captures:
             if event == "no-start":
                 child.asked = False
                 self.resolve("failed", "record")
+                self.follow()
 
     def start_timeout(self, child: Child) -> bool:
         """No picture after CHOOSER_SECONDS: the chooser was not answered (hidden, or the portal hangs). The
@@ -585,6 +591,7 @@ class Captures:
             child.signal(signal.SIGRTMIN)
             self.recording_ended(child, None)
             say("recording stopped inside the replay session")
+            self.follow()
 
     def recording_ended(self, child: Child, path: str | None) -> None:
         """Remember a recording that just ended, for the length in 'Recording saved'."""
@@ -596,6 +603,20 @@ class Captures:
         self.restart_timer = 0
         self.evaluate()
         return False
+
+    def follow(self) -> None:
+        """Make the replay buffer match the settings: restart it when it has other ones, start it or stop it."""
+        child = self.child
+        if (child is not None and child.mode == "replay" and not child.stopping and not child.probe and self.wanted()
+                and bc.build_args(self.settings, self.info, "replay") != child.args):
+            if child.in_use():
+                say("settings changed: the replay buffer restarts when the recording has ended")
+                return
+            say("settings changed: restarting the replay buffer")
+            self.restart_after_exit = True
+            self.stop_child()
+        else:
+            self.evaluate()
 
     def evaluate(self, force: bool = False) -> None:
         """Start or stop the replay buffer to match the settings, game mode, power and sleep."""
@@ -609,6 +630,9 @@ class Captures:
                     say(f"replay could not start: {err}", warning=True)
                     self.resolve(err, "replay")
         elif self.child.mode == "replay" and not want and not self.child.probe and not self.child.stopping:
+            if self.child.in_use():
+                say("replay no longer wanted: it stops when the recording has ended")
+                return
             say("replay no longer wanted (settings, game mode, battery or sleep)")
             self.stop_child()
 
@@ -832,8 +856,8 @@ class Captures:
         if self.start_after_exit:            # a start queued behind a stopping buffer: cancelled
             self.start_after_exit = False
             self.resolve("stopped", "replay")
-        if self.child is not None and self.child.mode == "replay":
-            self.stop_child()
+        if self.child is not None and self.child.mode == "replay" and not self.child.in_use():
+            self.stop_child()                # with a recording in it: evaluate() stops it when that has ended
         return "ok"
 
     def m_ChooseScreen(self, invocation) -> str | None:  # noqa: N802
@@ -855,15 +879,7 @@ class Captures:
         say(f"settings {self.describe_settings()}")
         if bc.replay_mode(before) == "off" and bc.replay_mode(self.settings) != "off":
             self.denied = False
-        child = self.child
-        if child is not None and child.mode == "replay" and not child.stopping and not child.probe:
-            new = bc.build_args(self.settings, self.info, "replay")
-            if new != child.args and self.wanted():
-                say("settings changed: restarting the replay buffer")
-                self.restart_after_exit = True
-                self.stop_child()
-                return "ok"
-        self.evaluate()
+        self.follow()
         return "ok"
 
     def m_SaveReplay(self, _invocation) -> str:  # noqa: N802
