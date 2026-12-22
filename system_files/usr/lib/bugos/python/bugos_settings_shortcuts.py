@@ -147,8 +147,8 @@ class KeyCaptureDialog(QDialog):
         if key in MODIFIERS or key == Qt.Key.Key_unknown:
             self._alleen_meta = key in (Qt.Key.Key_Meta, Qt.Key.Key_Super_L, Qt.Key.Key_Super_R) and not (
                 mods & ~Qt.KeyboardModifier.MetaModifier)
-            deel = key_text(int(mods.value)) if hasattr(mods, "value") else ""
-            self.toetsen.setText((deel + "+…") if deel else t("Druk op de nieuwe toetsen…", "Press the new keys…"))
+            held = key_text(int(mods.value) | int(Qt.Key.Key_A)).removesuffix("A")   # 'Win+Ctrl+'
+            self.toetsen.setText(held + "…" if held else t("Druk op de nieuwe toetsen…", "Press the new keys…"))
             return
         self._alleen_meta = False
         new = as_kwin_reports(key, mods)

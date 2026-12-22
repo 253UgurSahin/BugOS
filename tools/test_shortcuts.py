@@ -345,6 +345,14 @@ for what, key, mods, wanted, shown in (
     QTest.keyClick(dialog, key, mods)
     ok(dialog.key == wanted and shown in (dialog.toetsen.text(), None),
        f"recording: {what} as KWin reports it ({dialog.key:#x}, wanted {wanted:#x}; {dialog.toetsen.text()!r})")
+# The window follows the keys that you hold, with the names that they have on it later (B411).
+held = []
+for key in (Qt.Key.Key_Meta, Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_Shift):
+    QTest.keyPress(dialog, key, sum((m for _k, m, _t in held), Mod.NoModifier))   # (Qt adds the key itself)
+    held.append((key, {Qt.Key.Key_Meta: Mod.MetaModifier, Qt.Key.Key_Control: Mod.ControlModifier,
+                       Qt.Key.Key_Alt: Mod.AltModifier, Qt.Key.Key_Shift: Mod.ShiftModifier}[key], dialog.toetsen.text()))
+ok([text for *_x, text in held] == ["Win+…", "Win+Ctrl+…", "Win+Ctrl+Alt+…", "Win+Ctrl+Alt+Shift+…"],
+   f"recording: the window shows the keys that you hold ({[text for *_x, text in held]})")
 QTest.keyPress(dialog, Qt.Key.Key_Meta, Qt.KeyboardModifier.MetaModifier)
 QTest.keyRelease(dialog, Qt.Key.Key_Meta)
 ok(dialog.key == K["Meta"] and dialog.toetsen.text() == "Win", "recording: the Windows key alone, when it is let go")
