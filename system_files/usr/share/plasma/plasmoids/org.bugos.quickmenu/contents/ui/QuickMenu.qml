@@ -48,6 +48,10 @@ Rectangle {
         sourceSize.height: height * 2
     }
 
+    // Who reads the cover of a song from the disk: bugos-shell itself, with limits for a file that turns out to be something else (Photo
+    // in main.cpp, where a cover from the internet is looked at as well: Covers). Plasma does not have that (main.qml).
+    property string photos: "image://photo/"
+
     signal zet(string wat, string waarde)
     signal open(string wat)   // "instellingen" of een pagina: wifi, bluetooth, geluid, meldingen, scherm, energie
     signal klaar()            // close the menu (after bringing a player forward, or Snip)
@@ -612,7 +616,7 @@ Rectangle {
                                     id: hoes
                                     objectName: "mediaHoes"
                                     anchors.fill: parent
-                                    source: snel.media ? snel.media.kunst : ""
+                                    source: snel.media ? snel.media.kunst.replace(/^file:\/\//, snel.photos) : ""
                                     sourceSize.width: 96
                                     sourceSize.height: 96
                                     fillMode: Image.PreserveAspectCrop

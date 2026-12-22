@@ -153,6 +153,7 @@ PlasmoidItem {
             // Wit op een rode (aan) tegel, anders gewoon de tekstkleur (zoals overal).
             color: wit ? "white" : Kirigami.Theme.textColor
         }
+        photos: "file://"
         onZet: (wat, waarde) => root.snelZet(wat, waarde)
         onKlaar: root.expanded = false
         onOpen: wat => {

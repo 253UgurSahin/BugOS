@@ -944,6 +944,36 @@ klopt '[ -f /usr/share/bugos/shell/WindowPreview.qml ] && [ -f /usr/share/bugos/
 # Start tokens (shell/src/activation.h): a program that is already open comes to the front when you start it again or click its
 # notification or tray icon. They need KF6 WindowSystem, which is optional when the shell is built (Containerfile).
 klopt 'grep -qa xdgActivationToken /usr/bin/bugos-shell' "schil: built with start tokens (kf6-kwindowsystem-devel was there)"
+# An app can give the path of its icon, often an SVG. 2 kB of that can ask for a billion shapes, so a process of its own draws it, with a
+# limit (shell/src/svgpainter.h); that needs Qt's SVG plugin. And ../../x is not the name of an icon: KDE's icon loader, which is only
+# here, opened that file, and Qt drew it in the shell itself, however long that took (B638).
+app="$(mktemp -d)"
+printf '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#00ff00"/></svg>' >"$app/green.svg"
+{
+    printf '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="64"><defs><rect id="a0" width="64" height="64" fill="#00ff00"/>'
+    for i in $(seq 9); do printf '<g id="a%d">' "$i"; for _ in $(seq 10); do printf '<use xlink:href="#a%d"/>' $((i - 1)); done; printf '</g>'; done
+    printf '</defs><use xlink:href="#a9"/></svg>'
+} >"$app/billion.svg"
+cat >"$app/icons.qml" <<EOF
+import QtQuick
+Window {
+    visible: true
+    Repeater {
+        model: ["$app/green.svg", "$app/billion.svg", "../../../../../..$app/green", "$app/green.svg"]
+        Image {
+            required property string modelData
+            required property int index
+            source: "image://icon/" + encodeURIComponent(modelData)
+            sourceSize { width: 64; height: 64 }
+            Timer { running: true; interval: 500; onTriggered: parent.grabToImage(r => r.saveToFile("$app/" + parent.index + ".ppm")) }
+        }
+    }
+}
+EOF
+sessie_kde env QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=kde timeout 20 bugos-shell --geen-dbus --qml "$app/icons.qml" --stop-na 3000 >"$app/log" 2>&1
+green() { [ "$(tail -c 3 "$app/$1.ppm" 2>/dev/null | od -An -tu1 | xargs)" = "0 255 0" ]; }
+klopt 'green 0 && green 3 && [ -s "$app/1.ppm" ] && ! green 1 && [ -s "$app/2.ppm" ] && ! green 2' \
+    "shell: the SVG icon of an app is drawn, not one of a billion shapes and not a file by a name with ../ ($(grep -c "too much work" "$app/log") too much work)"
 # The classic desktop when the shell keeps crashing (bugos-schil-of-plasma): KDE's unit and our drop-in together have to allow
 # more starts than the wrapper counts, and its window has to be longer than that many starts that hang until TimeoutSec (B336).
 unit_value() { cat /usr/lib/systemd/user/plasma-plasmashell.service /usr/lib/systemd/user/plasma-plasmashell.service.d/*.conf | sed -n "s/^$1=\([0-9]*\)\(s\|sec\)\?$/\1/p" | tail -n 1; }

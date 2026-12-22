@@ -1,4 +1,5 @@
 #include "plaatjes.h"
+#include "svgpainter.h"
 
 #include <QBuffer>
 #include <QFile>
@@ -6,6 +7,7 @@
 #include <QImageReader>
 #include <QList>
 #include <QMutex>
+#include <QSet>
 
 #include <cerrno>
 #include <fcntl.h>
@@ -61,6 +63,60 @@ bool isPlaatje(const QString &naam)
     return naam.startsWith(QLatin1String("melding:"));
 }
 
+// How many times a JPEG goes over the whole picture (its scans). A photo that becomes sharper while it loads does that about ten times,
+// but a file of 1 MB can do it 100,000 times.
+static int scans(QIODevice &file)
+{
+    char block[64 * 1024];
+    qint64 have = 0, at = 0;
+    const auto next = [&]() -> int {
+        if (at == have) {
+            at = 0;
+            have = file.read(block, sizeof block);
+            if (have <= 0) {
+                have = 0;
+                return -1;
+            }
+        }
+        return uchar(block[at++]);
+    };
+    // From marker (FF and a number) to marker, until the end of the picture. What comes after that is no part of it: a phone puts a
+    // video there. Neither is what is inside a segment: the Exif of a photo has a small JPEG in it.
+    int found = 0;
+    for (int byte = next(); byte >= 0; byte = next()) {
+        if (byte != 0xFF)
+            continue;
+        while (byte == 0xFF)
+            byte = next();
+        if (byte < 0 || byte == 0xD9)
+            break;
+        if (byte < 0xC0 || (byte >= 0xD0 && byte <= 0xD8))
+            continue;   // no segment: an FF in the pixels, something that means nothing, a restart, or the start of the picture
+        found += byte == 0xDA;
+        const int high = next();
+        for (int left = high * 256 + next() - 2; left > 0 && next() >= 0; --left)
+            ;
+    }
+    return found;
+}
+
+Kind kindOf(QIODevice &file)
+{
+    // Only these: the image has readers for some fifty kinds, and among the others are PDF, EPS (that starts Ghostscript, which has no
+    // limit), MNG (loops in loops) and KRA and ORA (a file of 1.5 MB that needs 1.5 GB). Of these the readers have limits of their own.
+    static const QSet<QByteArray> photos{"avci", "avif", "avifs", "bmp", "cur", "gif", "heic", "heif", "hej2", "ico", "jpeg", "jpg", "jxl", "pbm", "pgm",
+                                         "png", "ppm", "tga", "tif", "tiff", "webp", "xbm", "xpm"};
+    const qint64 start = file.pos();
+    const QByteArray kind = QImageReader::imageFormat(&file).toLower();
+    if (kind == "svg")
+        return Kind::Drawing;
+    if (!photos.contains(kind))
+        return Kind::Other;
+    const bool endless = (kind == "jpeg" || kind == "jpg") && scans(file) > 100;
+    file.seek(start);
+    return endless ? Kind::Other : Kind::Photo;
+}
+
 // As much of it as a card shows.
 static QImage small(const QImage &picture)
 {
@@ -77,17 +133,21 @@ QImage uitBytes(const QByteArray &bytes)
     buffer.setData(bytes);
     if (!buffer.open(QIODevice::ReadOnly))
         return QImage();
+    const Kind kind = kindOf(buffer);
+    if (kind == Kind::Drawing)
+        return SvgPainter::draw(bytes, QSize(MAX_MAAT, MAX_MAAT));   // op de grootste maat, anders wordt hij wazig opgeblazen
+    if (kind != Kind::Photo)
+        return QImage();
     QImageReader lezer(&buffer);
     lezer.setAutoTransform(true);   // een foto van een telefoon: rechtop, zoals hij bedoeld is
     // Eerst de maat die het beeld zelf opgeeft: een kleine PNG kan zeggen dat hij 100000 x 100000 is, en dan kost
     // uitpakken gigabytes. Zoiets lezen we niet. Een groot beeld laten we meteen kleiner uitpakken (sneller, minder
-    // geheugen); een SVG juist op de grootste maat, anders wordt hij wazig opgeblazen.
+    // geheugen).
     const QSize maat = lezer.size();
-    const bool svg = lezer.format().startsWith("svg");
     if (maat.isValid()) {
         if (maat.width() > 8192 || maat.height() > 8192)
             return QImage();
-        if (svg || maat.width() > MAX_MAAT || maat.height() > MAX_MAAT)
+        if (maat.width() > MAX_MAAT || maat.height() > MAX_MAAT)
             lezer.setScaledSize(maat.scaled(MAX_MAAT, MAX_MAAT, Qt::KeepAspectRatio));
     }
     return small(lezer.read());
@@ -174,13 +234,18 @@ QImage fromPath(const QString &path, const QSize &size)
     QBuffer buffer(&bytes);
     if (!buffer.open(QIODevice::ReadOnly))
         return QImage();
-    QImageReader lezer(&buffer);
     // As QIcon does: an SVG is drawn at the size asked for, a larger picture is scaled down, a smaller one is kept.
+    const Kind kind = kindOf(buffer);
+    if (kind == Kind::Drawing)
+        return SvgPainter::draw(bytes, size);
+    if (kind != Kind::Photo)
+        return QImage();
+    QImageReader lezer(&buffer);
     const QSize maat = lezer.size();
     if (maat.isValid()) {
         if (maat.width() > 8192 || maat.height() > 8192)
             return QImage();
-        if (lezer.format().startsWith("svg") || maat.width() > size.width() || maat.height() > size.height())
+        if (maat.width() > size.width() || maat.height() > size.height())
             lezer.setScaledSize(maat.scaled(size, Qt::KeepAspectRatio));
     }
     QImage beeld = lezer.read();
@@ -193,7 +258,7 @@ QImage photo(const QString &path, const QSize &size)
 {
     QFile file(path);
     const int fd = size.isEmpty() ? -1 : openFile(path, MAX_PHOTO);
-    if (fd < 0 || !file.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle))
+    if (fd < 0 || !file.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle) || kindOf(file) != Kind::Photo)
         return QImage();
     QImageReader reader(&file);
     reader.setAutoTransform(true);   // a photo that a phone took on its side: upright, as Photos shows it
@@ -204,7 +269,7 @@ QImage photo(const QString &path, const QSize &size)
         // The reader makes it smaller before it turns it.
         const bool onItsSide = reader.transformation() & QImageIOHandler::TransformationRotate90;
         const QSize filling = whole.scaled(onItsSide ? size.transposed() : size, Qt::KeepAspectRatioByExpanding);
-        if (filling.width() < whole.width() || reader.format().startsWith("svg"))
+        if (filling.width() < whole.width())
             reader.setScaledSize(filling);
     }
     return reader.read();

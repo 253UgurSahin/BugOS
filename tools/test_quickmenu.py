@@ -518,6 +518,18 @@ for style in ("Basic", "Fusion"):
                     formatted.append(f"{where or 'menu'}: {it.objectName() or it.parentItem().objectName() or 'a label'}")
     check(not formatted and all(seen.get(w, 0) >= n for w, n in (("", 5), ("outputs", 6), ("keyboard", 2), ("vpn", 1), ("password", 1))),
           f"[{style}] a title or name from outside is shown as it is, never as HTML ({seen}; as HTML: {formatted})")
+
+    # The player also chooses the cover, and a web page does that for a browser. QML reads any kind of picture to the end, however long
+    # that takes. The shell looks first what it is: at a file (its own image://photo/) and at an answer from the internet (B638).
+    covers = {}
+    for photos, art in ((None, "file:///home/a%20b/cover.jpg"), (None, "https://localhost:1/cover.jpg"), ("file://", "file:///home/a%20b/cover.jpg")):
+        if photos:   # Plasma has no image://photo/ (main.qml)
+            q.setProperty("photos", photos)
+        q.setProperty("status", dict(full, media={"naam": "x", "titel": "x", "artiest": "x", "app": "x", "kunst": art, "speelt": True}))
+        wait(50)
+        covers[photos, art] = item("mediaHoes").property("source").toString(QUrl.ComponentFormattingOption.FullyEncoded)
+    check(list(covers.values()) == ["image://photo//home/a%20b/cover.jpg", "https://localhost:1/cover.jpg", "file:///home/a%20b/cover.jpg"],
+          f"[{style}] the cover of what is playing is read by the shell itself ({list(covers.values())})")
     view.close()
 
 # The glue: Plasma and the shell reset the menu when it closes, Escape goes back first; Settings says it is possible.

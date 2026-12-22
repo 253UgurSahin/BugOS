@@ -1,5 +1,6 @@
 #include "instellingen.h"
 #include "kdebestand.h"
+#include "plaatjes.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -110,16 +111,16 @@ bool Instellingen::achtergrondVanBuiten(const QString &pad, QString *fout)
         return mis(QStringLiteral("Het bestand is leeg of te groot"));
     // Alleen een beeld dat de schil ook echt kan tonen. De naam van het nieuwe bestand krijgt de echte soort, niet wat
     // de naam zegt (een .jpg die eigenlijk een PNG is, of helemaal geen beeld).
-    QImageReader lezer(pad);
-    const QByteArray soort = lezer.format().toLower();
+    QFile beeld(pad);
+    const bool photo = beeld.open(QIODevice::ReadOnly) && Plaatjes::kindOf(beeld) == Plaatjes::Kind::Photo;
+    const QByteArray soort = photo ? QImageReader::imageFormat(&beeld).toLower() : QByteArray();
     static const QHash<QByteArray, QString> achtervoegsel{
         {"jpeg", QStringLiteral("jpg")}, {"jpg", QStringLiteral("jpg")}, {"png", QStringLiteral("png")},
         {"webp", QStringLiteral("webp")}, {"bmp", QStringLiteral("bmp")}, {"gif", QStringLiteral("gif")},
         {"tiff", QStringLiteral("tif")}, {"tif", QStringLiteral("tif")}, {"avif", QStringLiteral("avif")},
-        {"heif", QStringLiteral("heic")}, {"heic", QStringLiteral("heic")}, {"jxl", QStringLiteral("jxl")},
-        {"svg", QStringLiteral("svg")}};
+        {"heif", QStringLiteral("heic")}, {"heic", QStringLiteral("heic")}, {"jxl", QStringLiteral("jxl")}};
     const QString achter = achtervoegsel.value(soort);
-    if (soort.isEmpty() || achter.isEmpty() || !lezer.canRead())
+    if (achter.isEmpty())
         return mis(QStringLiteral("Dit is geen beeld dat BugOS als achtergrond kan tonen"));
 
     QString doel = info.absoluteFilePath();

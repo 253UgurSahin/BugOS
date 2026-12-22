@@ -6,6 +6,7 @@
 //   bugos-shell --qml <pad>       een ander QML-bestand (tests, ontwikkelen)
 //   bugos-shell --geen-dbus       zonder de D-Bus-namen (naast een draaiende Plasma, tests)
 //   bugos-shell --stop-na <ms>    na zoveel milliseconden stoppen (de rooktest in CI)
+//   bugos-shell --svg-painter     not for you: the shell starts this itself, to draw the SVG icons of apps (svgpainter.h)
 
 #include "appstarts.h"
 #include "clipboard.h"
@@ -19,8 +20,10 @@
 #include "portaal.h"
 #include "schermkeuze.h"
 #include "schil.h"
+#include "svgpainter.h"
 #include "systeemvak.h"
 
+#include <QBuffer>
 #include <QCommandLineParser>
 #include <QDir>
 #include <QLockFile>
@@ -30,14 +33,24 @@
 #include <QDBusConnection>
 #include <QIcon>
 #include <QMimeDatabase>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QSettings>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQmlNetworkAccessManagerFactory>
 #include <QPainter>
 #include <QQuickImageProvider>
 #include <QTimer>
 
 #include <cstdio>
+
+// An icon of the theme. An app can send anything as the name of its icon, and with a / in it that is no name: KDE's icon loader finds the
+// file /tmp/x.svg with "../../../../tmp/x", and draws it here in the shell (B638).
+static QIcon themeIcon(const QString &name, const QIcon &other = QIcon())
+{
+    return name.contains(QLatin1Char('/')) ? other : QIcon::fromTheme(name, other);
+}
 
 // image://icon/<naam of pad>: een pictogram uit het thema (QIcon::fromTheme), of een bestand.
 // image://icon/bestand:<pad>: het pictogram van een bestand op het bureaublad (een starter: zijn eigen Icon=,
@@ -54,7 +67,7 @@ static QIcon bestandIcoon(const QString &pad, const QSize &maat)
         if (naam.startsWith(QLatin1Char('/')))
             return QIcon(QPixmap::fromImage(Plaatjes::fromPath(naam, maat)));
         if (!naam.isEmpty())
-            return QIcon::fromTheme(naam);
+            return themeIcon(naam);
     }
     static QMimeDatabase soorten;
     const QMimeType soort = soorten.mimeTypeForFile(info);
@@ -139,7 +152,7 @@ public:
             ic = bestand.isNull() ? QIcon::fromTheme(QStringLiteral("application-x-executable"))
                                   : QIcon(QPixmap::fromImage(bestand));
         } else
-            ic = QIcon::fromTheme(id, QIcon::fromTheme(QStringLiteral("application-x-executable")));
+            ic = themeIcon(id, QIcon::fromTheme(QStringLiteral("application-x-executable")));
         // Qt Quick already asks for device pixels (sourceSize times the screen's scale: 20 for 16 at 125 %). QIcon's
         // pixmap(size) would multiply by the scale once more (25 px), and Qt Quick then shrinks that back to 20: soft
         // icons at 125 % and 150 %. Ratio 1.0: exactly the pixels asked for, rendered sharp from the SVG.
@@ -160,6 +173,7 @@ public:
 // image://photo/<path>: a picture file with as many pixels as the screen shows of it (the wallpaper). Image reads a file at
 // sourceSize in the units of the window, so at 150 % it has two thirds of the pixels: blurry. For a provider Qt multiplies by the
 // real scale of the window; QML itself only knows a whole number on Wayland (Screen.devicePixelRatio is 2 at 125 %) (B342).
+// "?..." behind the path means nothing here: with something else there QML reads a file again that has a new picture under its old name.
 class Photo : public QQuickImageProvider
 {
 public:
@@ -170,15 +184,53 @@ public:
 
     QImage requestImage(const QString &id, QSize *size, const QSize &wanted) override
     {
-        const QImage photo = Plaatjes::photo(QUrl::fromPercentEncoding(id.toUtf8()), wanted);
+        const QImage photo = Plaatjes::photo(QUrl::fromPercentEncoding(id.section(QLatin1Char('?'), 0, 0).toUtf8()), wanted);
         if (size)
             *size = photo.size();
         return photo;
     }
 };
 
+// What QML reads from the internet: the cover of what is playing, when the player gives an https address for it (a streaming app; a web
+// page chooses its own). Image reads whatever comes back, so this looks at it first: only a photo, and no answer without an end (B638).
+class Covers : public QNetworkAccessManager
+{
+public:
+    using QNetworkAccessManager::QNetworkAccessManager;
+
+protected:
+    QNetworkReply *createRequest(Operation operation, const QNetworkRequest &request, QIODevice *data) override
+    {
+        constexpr qint64 MOST = 16 * 1024 * 1024;
+        QNetworkRequest limited(request);
+        limited.setTransferTimeout(30 * 1000);
+        QNetworkReply *reply = QNetworkAccessManager::createRequest(operation, limited, data);
+        connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 received) {
+            if (received > MOST)
+                reply->abort();
+        });
+        // This hears before QML does that everything is in (QML connects later). When nothing is left, QML shows no picture.
+        connect(reply, &QNetworkReply::finished, reply, [reply]() {
+            QByteArray all = reply->peek(reply->bytesAvailable());
+            QBuffer file(&all);
+            if (!file.open(QIODevice::ReadOnly) || Plaatjes::kindOf(file) != Plaatjes::Kind::Photo)
+                reply->readAll();
+        });
+        return reply;
+    }
+};
+
+class Internet : public QQmlNetworkAccessManagerFactory
+{
+public:
+    QNetworkAccessManager *create(QObject *parent) override { return new Covers(parent); }
+};
+
 int main(int argc, char *argv[])
 {
+    if (SvgPainter::isPainter(argc, argv))
+        return SvgPainter::run(argc, argv);
+
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("bugos-shell"));
     app.setOrganizationName(QStringLiteral("BugOS"));
@@ -243,7 +295,9 @@ int main(int argc, char *argv[])
             std::fprintf(stderr, "bugos-shell: no systemd user manager on the session bus: app starts are not seen\n");
     }
 
+    Internet internet;
     QQmlApplicationEngine engine;
+    engine.setNetworkAccessManagerFactory(&internet);
     engine.addImageProvider(QStringLiteral("icon"), new Pictogram);   // dezelfde naam als in StartMenu.qml
     engine.addImageProvider(QStringLiteral("vak"), new VakPictogrammen);
     engine.addImageProvider(QStringLiteral("photo"), new Photo);

@@ -43,14 +43,18 @@ Rectangle {
         property string naam: ""
         // A line icon (search, lock, power, pin...) and an app icon (BugOS app icons are line drawings without a tile):
         // its lines in the menu's text colour, so light on dark (bugos-shell, Pictogram in main.cpp). Only pixels in
-        // the ink colour change; a red accent and other apps' own colours stay. Not for file icons (lines on paper).
+        // the ink colour change; a red accent and other apps' own colours stay. Not for file icons (lines on paper), nor for
+        // an app that gives the path of its icon.
         property bool lijn: false
-        source: naam === "" ? "" : (naam.indexOf("/") === 0 ? "file://" + naam.split("/").map(encodeURIComponent).join("/")
-            : "image://icon/" + naam + (lijn ? "?kleur=" + String(menu.tekst).slice(-6) : ""))
+        source: naam === "" ? "" : "image://icon/" + encodeURIComponent(naam)
+            + (lijn && naam.indexOf("/") !== 0 ? "?kleur=" + String(menu.tekst).slice(-6) : "")
         sourceSize.width: width
         sourceSize.height: height
         fillMode: Image.PreserveAspectFit
     }
+    // Who reads a photo: bugos-shell itself, with limits for a file that turns out to be something else (Photo in main.cpp). Plasma does
+    // not have that (main.qml).
+    property string photos: "image://photo/"
 
     signal start(string pad)
     signal openBestand(string pad)
@@ -902,7 +906,8 @@ Rectangle {
                             id: fotoBeeld
                             anchors.fill: parent
                             // With the time behind it a new photo with the same name is really loaded again (U112).
-                            readonly property string photo: avatar.foto === "" ? "" : "file://" + avatar.foto + "?" + (menu.gegevens.gebruiker.foto_tijd || 0)
+                            readonly property string photo: avatar.foto === "" ? "" : menu.photos + avatar.foto.split("/").map(encodeURIComponent).join("/")
+                                                            + "?" + (menu.gegevens.gebruiker.foto_tijd || 0)
                             property bool ready: false   // false for a file that is no picture too: then the letter stays
                             function look() {
                                 ready = photo !== "" && isImageLoaded(photo)

@@ -40,6 +40,15 @@ printf '[Desktop Entry]\nType=Application\nName=Voorbeeld\nIcon=org.example.App\
 # Een klein beeld (het BugOS-pictogram, 32 px) als bytes in GVariant-tekst, voor een pictogram 'bytes' via het portaal.
 BYTES="[byte $(od -An -v -tx1 "$ROOT/branding/png/bugos-icon-32.png" | tr -s ' \n' ' ' | sed 's/^ //; s/ $//; s/ /, 0x/g; s/^/0x/')]"
 export BYTES
+# Two pictures of 8000 x 8000. A photo that becomes sharper while it loads goes over all its pixels ten times, the other one 20,000 times.
+python3 - "$TMP" <<'EOF' || exit 1
+import sys
+part = bytes.fromhex
+for name, times in (("sharper", 10), ("endless", 20000)):
+    with open(f"{sys.argv[1]}/{name}.jpg", "wb") as f:
+        f.write(part("ffd8ffdb004300") + b"\1" * 64 + part("ffc2000b081f401f4001011100ffc4001400") + b"\1" + bytes(16)
+                + part("ffda0008010100000000") * times + part("ffd9"))
+EOF
 
 dbus-run-session -- bash -c '
 fouten=0
@@ -153,6 +162,8 @@ klopt "case \"\$gekozen\" in \"\$XDG_DATA_HOME/wallpapers/bugos-eigen/Vakantie_f
 echo geen-beeld >"$TMP/nep.jpg"
 klopt "! gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell --method org.kde.PlasmaShell.setWallpaper org.kde.image \"{\\\"Image\\\": <\\\"file://\$TMP/nep.jpg\\\">}\" 0 >/dev/null 2>&1 && [ \"\$(head -1 \"\$XDG_CONFIG_HOME/bugos/achtergrond\")\" = \"\$gekozen\" ]" \
     "achtergrond: iets dat geen beeld is, wordt het niet (een fout, de oude blijft)"
+klopt "! gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell --method org.kde.PlasmaShell.setWallpaper org.kde.image \"{\\\"Image\\\": <\\\"file://\$TMP/endless.jpg\\\">}\" 0 >/dev/null 2>&1 && [ \"\$(head -1 \"\$XDG_CONFIG_HOME/bugos/achtergrond\")\" = \"\$gekozen\" ]" \
+    "wallpaper: a JPEG that never ends does not become it"
 klopt "! gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell --method org.kde.PlasmaShell.setWallpaper org.kde.image \"{\\\"Image\\\": <\\\"https://example.org/x.jpg\\\">}\" 0 >/dev/null 2>&1" \
     "achtergrond: nooit iets van internet"
 
@@ -206,6 +217,64 @@ for name in "${names[@]}"; do
 done
 [ "$wrong" -eq 0 ] || { cat "$TMP/icons"; exit 1; }
 echo "OK    B117: a file on the desktop gets its own icon, also with a %, a # or a ? in its name"
+
+# The player chooses the cover of what is playing, and a web page does that for a browser. QML reads whatever comes, to the end, on the one
+# thread that reads every photo: after a JPEG that never ends the desktop showed no wallpaper and no picture in a notification (B638).
+echo "--- covers from the internet"
+cat >"$TMP/web.py" <<'EOF'
+import http.server
+import sys
+
+
+class Web(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        try:
+            if self.path == "/more":   # an answer without an end
+                for _ in range(400):
+                    self.wfile.write(bytes(1 << 20))
+                print("sent 400 MB", flush=True)
+            else:
+                with open(sys.argv[1] + self.path, "rb") as f:
+                    self.wfile.write(f.read())
+        except OSError:
+            print("stopped", flush=True)
+
+
+web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Web)
+print(web.server_port, flush=True)
+web.serve_forever()
+EOF
+python3 "$TMP/web.py" "$TMP" >"$TMP/web" 2>/dev/null & web=$!
+for _ in $(seq 100); do [ -s "$TMP/web" ] && break; sleep 0.05; done
+cat >"$TMP/covers.qml" <<EOF
+import QtQuick
+Window {
+    visible: true
+    Repeater {
+        model: ["http://127.0.0.1:$(head -1 "$TMP/web")/endless.jpg", "http://127.0.0.1:$(head -1 "$TMP/web")/more",
+                "http://127.0.0.1:$(head -1 "$TMP/web")/sharper.jpg", "image://photo/$TMP/sharper.jpg?1234"]
+        Image {
+            required property string modelData
+            required property int index
+            asynchronous: true
+            sourceSize { width: 48; height: 48 }
+            onStatusChanged: console.log("cover " + index + " " + status + " " + implicitWidth)
+            Timer { running: true; interval: 500 * parent.index; onTriggered: parent.source = parent.modelData }
+        }
+    }
+}
+EOF
+QT_QPA_PLATFORM=offscreen timeout 40 "$BIN" --geen-dbus --qml "$TMP/covers.qml" --stop-na 8000 >"$TMP/covers" 2>&1
+kill "$web"; wait "$web" 2>/dev/null
+wrong=""
+grep -qx "qml: cover 0 3 0" "$TMP/covers" || wrong="$wrong; the one that never ends is read"
+grep -qx "qml: cover 1 3 0" "$TMP/covers" && grep -qx stopped "$TMP/web" || wrong="$wrong; the answer without an end goes on"
+grep -qx "qml: cover 2 1 48" "$TMP/covers" || wrong="$wrong; no cover after that"
+grep -qx "qml: cover 3 1 48" "$TMP/covers" || wrong="$wrong; no photo of this computer after that"
+[ -z "$wrong" ] || { echo "FOUT  covers:${wrong#;}"; grep -v Corrupt "$TMP/covers" | head; tail -n +2 "$TMP/web"; exit 1; }
+echo "OK    a cover that never ends is not read, and the next cover and the photos of the desktop come"
 
 # The two ways the menus colour an icon: "?fill=" all of it (on a button in the accent colour, so dark in some contrast themes,
 # B230) and "?kleur=" only its lines. The icon here has pixels in the colour of a line and in red, in turn.

@@ -457,7 +457,7 @@ class FakePhoto(QQuickImageProvider):
         super().__init__(QQuickImageProvider.ImageType.Pixmap)
 
     def requestPixmap(self, id_, size, wanted):  # noqa: N802
-        path = QUrl.fromPercentEncoding(id_.encode())
+        path = QUrl.fromPercentEncoding(id_.partition("?")[0].encode())
         self.asked.append((path, (wanted.width(), wanted.height())))
         return QPixmap(path).scaled(wanted, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
 
@@ -3488,10 +3488,12 @@ _odd_app = [dict(GEGEVENS["apps"][0], icoon=_odd + "start.svg")]
 opdracht.gegevens = dict(GEGEVENS, apps=_odd_app, favorieten=_odd_app)
 QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "start"), Q_ARG("QVariant", None))
 wacht(300)
-_drawn = {i.property("source").toLocalFile() for i in _tree(venster("startVenster").contentItem())
-          if isinstance(i.property("source"), QUrl) and i.property("naam") == _odd + "start.svg"}
-klopt(not _not and _drawn == {_odd + "start.svg"},
-      f"the icon of an app is found whatever its path is: a notification, a menu, the player and Start ({_not}, {_drawn})")
+_not += [] if _odd + "start.svg" in {QUrl.fromPercentEncoding(i.encode()) for i in NepPictogram.asked} else ["start.svg"]
+klopt(not _not, f"the icon of an app is found whatever its path is: a notification, a menu, the player and Start ({_not})")
+# And the shell reads that file (NepPictogram here), not QML: whatever QML opens is read to the end, on the thread of the whole desktop.
+_drawn = {i.property("source").toString() for i in _tree(venster("startVenster").contentItem()) if isinstance(i.property("source"), QUrl)}
+klopt(_drawn and not [u for u in _drawn if u.startswith("file:") and str(ROOT) not in u],
+      f"Start opens no file of an app itself ({[u for u in _drawn if u.startswith('file:')][:3]})")
 QMetaObject.invokeMethod(root, "sluitAlles")
 
 # Your own photo on the account button of Start is round. It was a square: an item with clip cuts to a rectangle (B624). Outside the
@@ -3532,6 +3534,7 @@ for _time, (_name, _w, _h, _colour) in enumerate((("square", 256, 256, "#2060d0"
     QMetaObject.invokeMethod(root, "sluitAlles")
     wacht(50)
 klopt(not _wrong, f"Start: your own photo is round, and a new photo with the same name is shown (U112) ({_wrong[:3]})")
+klopt(str(TMP / "account photo") in {path for path, _ in FakePhoto.asked}, "and it is read as a photo, by the shell itself (B638)")
 opdracht.gegevens = _before
 root.setProperty("gegevens", GEGEVENS)
 meldingen.zet_geschiedenis([], 0)

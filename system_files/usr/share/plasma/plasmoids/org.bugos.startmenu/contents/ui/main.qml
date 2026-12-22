@@ -209,6 +209,7 @@ PlasmoidItem {
             source: naam
             roundToIconSize: false   // de gevraagde maat (46) en niet afronden naar 32
         }
+        photos: "file://"
         onStart: pad => root.voerUit("bugos-start-data --start " + root.aanhalen(pad))
         onOpenBestand: pad => root.voerUit("bugos-start-data --open " + root.aanhalen(pad))
         onAanUit: actie => root.voerUit("bugos-start-data --aan-uit " + root.aanhalen(actie))

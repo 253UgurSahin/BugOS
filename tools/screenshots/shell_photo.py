@@ -428,6 +428,9 @@ class IconProvider(QQuickImageProvider):
         match = re.fullmatch(r"(.*)\?(?:kleur|fill)=([0-9A-Fa-f]{6})", name)
         if match:
             name, line = match.group(1), "#" + match.group(2)
+        name = QUrl.fromPercentEncoding(name.encode())
+        if name.startswith("/"):   # an app that gives the path of its icon
+            return QIcon(name).pixmap(side, side)
         svg = icon_svg(name)
         if svg is not None:
             text = svg.read_text(encoding="utf-8")
@@ -448,13 +451,13 @@ class IconProvider(QQuickImageProvider):
 
 
 class PhotoProvider(QQuickImageProvider):
-    """image://photo/<path>, like bugos-shell's: a picture file (the wallpaper) with the pixels that the screen has."""
+    """image://photo/<path>?<anything>, like bugos-shell's: a picture file (the wallpaper) with the pixels that the screen has."""
 
     def __init__(self):
         super().__init__(QQuickImageProvider.ImageType.Pixmap)
 
     def requestPixmap(self, path, _size, wanted):
-        return QPixmap(QUrl.fromPercentEncoding(path.encode())).scaled(
+        return QPixmap(QUrl.fromPercentEncoding(path.partition("?")[0].encode())).scaled(
             wanted, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
 
 
