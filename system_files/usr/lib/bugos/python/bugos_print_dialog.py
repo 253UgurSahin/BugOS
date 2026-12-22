@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 
 import bugos_print as bp
-from bugos_base import fit_name
+from bugos_base import in_place_of
 from bugos_settings_onderdelen import in_own_thread
 from bugos_ui import K, Knop, label, lijn_icoon, platte_tip, px, ronde_knop, t, zet_label_icoon
 from PySide6.QtCore import Qt
@@ -506,19 +506,14 @@ def print_document(parent: QWidget | None, request: dict, render, dialog_fn=None
     title = str(request.get("title") or "")
     pages = bp.page_list(c, int(request.get("page_count") or 0), int(request.get("current_page") or 0))
     if c.result == "pdf":
-        target = Path(c.pdf_path)
-        part = target.with_name(fit_name(target.name, ".part"))
         try:
-            ok = render(pdf_printer(str(part), c, title), pages) and bp.pdf_complete(part)
-            if ok:
-                part.replace(target)
+            with in_place_of(c.pdf_path) as new:
+                if not (render(pdf_printer(str(new), c, title), pages) and bp.pdf_complete(new)):
+                    raise OSError("the PDF is not complete")
         except OSError:
-            ok = False
-        part.unlink(missing_ok=True)
-        if not ok:
             return "failed", t("Opslaan als PDF lukte niet. Kun je op die plek opslaan?",
                                "Saving as PDF did not work. Can you save in that place?")
-        return "saved", str(target)
+        return "saved", c.pdf_path
     import tempfile
     fd, tmp = tempfile.mkstemp(prefix="bugos-print-", suffix=".pdf",
                                dir=os.environ.get("XDG_RUNTIME_DIR") or None)

@@ -5,6 +5,7 @@ Apps halen dit gewoon uit bugos_ui (from bugos_ui import t, start, draai ...).
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import json
@@ -18,7 +19,7 @@ import sys
 import time
 import traceback
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 
@@ -484,6 +485,27 @@ def temp_beside(path: Path, suffix: str = ".bugos-bezig") -> tuple[int, str]:
     import tempfile
     room = 255 - 8 - len(suffix)   # mkstemp puts 8 characters in between
     return tempfile.mkstemp(prefix=fit_name(f".{path.name}", ".", limit=room), suffix=suffix, dir=path.parent)
+
+
+@contextlib.contextmanager
+def in_place_of(path: str | os.PathLike, suffix: str = ".part") -> Iterator[Path]:
+    """Save a file in one go: gives a new, empty file to write in the block, and puts it in the place of path when the block is done.
+    When the block fails, the file that was there is still whole and the new one is gone. A shortcut stays a shortcut: the file that it
+    points to is the one that changes (B631). It keeps the rights it had."""
+    real = Path(os.path.realpath(path))
+    fd, new = temp_beside(real, suffix)
+    os.close(fd)
+    try:
+        if not real.exists():      # a new file gets the rights that the system gives one, not the 0600 of mkstemp
+            os.unlink(new)
+            os.close(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o666))
+        yield Path(new)
+        with contextlib.suppress(OSError):      # (there was no file, or a drive without rights, like a USB stick)
+            shutil.copymode(real, new)
+        os.replace(new, real)
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(new)
 
 
 def zoeksleutel(tekst: str) -> str:

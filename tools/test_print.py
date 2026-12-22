@@ -158,6 +158,9 @@ klopt(bp.default_pdf_path("Factuur: maart/april", HOME / "Documents").name == "F
       and bp.default_pdf_path("", HOME / "Documents").name == "Document.pdf"
       and bp.default_pdf_path("a.pdf", HOME / "Documents").name == "a.pdf",
       "PDF: ' (2)' when taken, 'Document' without a title, no '.pdf.pdf'")
+(HOME / "Documents/Lost.pdf").symlink_to(TMP / "gone/Lost.pdf")
+klopt(bp.default_pdf_path("Lost", HOME / "Documents").name == "Lost (2).pdf",
+      "B631: PDF: a name that a broken shortcut has is taken too")
 _names = []
 for _i in range(2):      # 120 characters of Japanese are 360 bytes, and a name can be 255 bytes long (B391)
     _names.append(bp.default_pdf_path("日" * 120, HOME / "Documents"))
@@ -691,6 +694,52 @@ _apps = [p.name for p in sorted((ROOT / "system_files/usr/bin").iterdir())
 klopt(_apps == ["bugos-fotos", "bugos-pdf", "bugos-teksteditor"]
       and all((ROOT / "system_files/usr/bin" / a).read_text().count("bugos_print_dialog.print_document(") == 1 for a in _apps),
       f"every own app that prints uses it: {_apps}")
+
+# B631: Save as PDF over a shortcut put the PDF in the place of the shortcut, and the file that it points to stayed as it was.
+_docs631, _real631, _new631 = TMP / "docs", TMP / "shared/Report.pdf", TMP / "new report.pdf"
+_link631 = _docs631 / "Report.pdf"
+_docs631.mkdir()
+_real631.parent.mkdir()
+_link631.symlink_to(_real631)
+draw(bpd.pdf_printer(str(_new631), bp.Choice()), None)
+
+
+def _save631(way: str) -> bool:
+    """Save over the shortcut, in one of the three ways that Print has."""
+    if way == "own app":
+        FakeDialog.answer = bp.Choice(result="pdf", pdf_path=str(_link631))
+        return bpd.print_document(None, {"title": "x"}, draw, FakeDialog) == ("saved", str(_link631))
+    if way == "some pages":
+        return subprocess.run(bp.save_pages_command(bp.Choice(ranges="2-3", pdf_path=str(_link631)), str(_new631)),
+                              check=False).returncode == 0
+    with open(_new631, "rb") as f:
+        return bp.save_pdf(f.fileno(), str(_link631))
+
+
+def _after631(way: str) -> tuple:
+    """Saved?, still a shortcut?, pages in the file it points to, its rights, and everything in the two folders."""
+    return (_save631(way), _link631.is_symlink(), pdf_pages(_real631)[0], oct(_real631.stat().st_mode & 0o777) if _real631.exists() else "",
+            sorted(p.name for p in [*_docs631.iterdir(), *_real631.parent.iterdir()]))
+
+
+_over631, _gone631 = {}, {}
+for _way in ("own app", "some pages", "whole document"):
+    _link631.unlink()
+    _link631.symlink_to(_real631)
+    _real631.write_bytes(b"old")
+    _real631.chmod(0o640)
+    _over631[_way] = _after631(_way)
+    _link631.unlink()
+    _link631.symlink_to(_real631)
+    _real631.unlink(missing_ok=True)      # the shortcut points to nothing now: the file comes there
+    _gone631[_way] = _after631(_way)
+_two631 = ["Report.pdf", "Report.pdf"]
+_mask631 = os.umask(0o022)
+os.umask(_mask631)
+klopt(_over631 == {w: (True, True, k, "0o640", _two631) for w, k in (("own app", n), ("some pages", 2), ("whole document", n))},
+      f"B631: Save as PDF over a shortcut: the file that it points to is the new one, with the rights it had ({_over631})")
+klopt(_gone631 == {w: (True, True, k, oct(0o666 & ~_mask631), _two631) for w, k in (("own app", n), ("some pages", 2), ("whole document", n))},
+      f"B631: ... and when that file is gone it comes there, with the rights of every new file ({_gone631})")
 
 print("== 3. bugos-print (one line of JSON in, one out)")
 fake_choice = TMP / "fake_print.py"

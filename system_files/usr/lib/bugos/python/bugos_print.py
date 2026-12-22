@@ -33,7 +33,7 @@ import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from bugos_base import fit_name
+from bugos_base import fit_name, in_place_of
 
 OK, CANCELLED, OTHER = 0, 1, 2      # the portal's response codes
 
@@ -363,29 +363,23 @@ def default_pdf_path(title: str, folder: Path | None = None) -> Path:
         name = name[:-4]
     p = folder / fit_name(name, ".pdf")
     n = 2
-    while p.exists():
+    while os.path.lexists(p):      # (a broken shortcut has that name too)
         p = folder / fit_name(name, ".pdf", f" ({n})")
         n += 1
     return p
 
 
 def save_pdf(src_fd: int, dst: str) -> bool:
-    """Copy the document (the portal's file descriptor) to dst, via a temporary file next to it."""
-    tmp = Path(dst).with_name(fit_name(Path(dst).name, ".part"))
+    """Copy the document (the portal's file descriptor) to dst, in one go."""
     try:
-        with os.fdopen(os.dup(src_fd), "rb") as f_in, open(tmp, "wb") as f_out:
+        with os.fdopen(os.dup(src_fd), "rb") as f_in, in_place_of(dst) as new, open(new, "wb") as f_out:
             try:
                 f_in.seek(0)
             except OSError:
                 pass
             shutil.copyfileobj(f_in, f_out)
-        os.replace(tmp, dst)
         return True
     except OSError:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
         return False
 
 
@@ -396,7 +390,7 @@ def save_pages_command(c: Choice, src: str) -> list[str]:
 
 
 def save_pages(ranges: str, src: str, dst: str) -> None:
-    """Write only these pages of a PDF ("1-3, 5") to dst, via a temporary file next to it."""
+    """Write only these pages of a PDF ("1-3, 5") to dst, in one go."""
     from pypdf import PdfReader, PdfWriter
     reader, writer = PdfReader(src), PdfWriter()
     pages = page_list(Choice(pages="ranges", ranges=ranges), len(reader.pages))
@@ -404,13 +398,8 @@ def save_pages(ranges: str, src: str, dst: str) -> None:
         raise ValueError(f"no page {ranges!r} in a document of {len(reader.pages)} pages")
     for p in pages:
         writer.add_page(reader.pages[p])
-    tmp = Path(dst).with_name(fit_name(Path(dst).name, ".part"))
-    try:
-        with open(tmp, "wb") as f:
-            writer.write(f)
-        os.replace(tmp, dst)
-    finally:
-        tmp.unlink(missing_ok=True)
+    with in_place_of(dst) as new, open(new, "wb") as f:
+        writer.write(f)
 
 
 def pdf_complete(path: str | Path) -> bool:
