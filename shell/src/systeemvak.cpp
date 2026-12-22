@@ -13,6 +13,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QIcon>
 #include <QTextDocument>
 #include <QTextDocumentFragment>
 #include <QUrl>
@@ -352,13 +353,16 @@ QString Systeemvak::icoonVoor(const QVariantMap &e, bool aandacht) const
     const QString naamSleutel = aandacht ? QStringLiteral("AttentionIconName") : QStringLiteral("IconName");
     const QString pixSleutel = aandacht ? QStringLiteral("AttentionIconPixmap") : QStringLiteral("IconPixmap");
     const QString naam = e.value(naamSleutel).toString();
-    if (!naam.isEmpty()) {
-        // A path from the app: Pictogram (main.cpp) decodes it again, so a % or a ? in it is no longer read as part of the URL.
-        const auto url = [](const QString &name) {
-            return QStringLiteral("image://icon/") + QString::fromLatin1(QUrl::toPercentEncoding(name, "/"));
-        };
-        if (naam.startsWith(QLatin1Char('/')))
+    // A path from the app: Pictogram (main.cpp) decodes it again, so a % or a ? in it is no longer read as part of the URL.
+    const auto url = [](const QString &name) {
+        return QStringLiteral("image://icon/") + QString::fromLatin1(QUrl::toPercentEncoding(name, "/"));
+    };
+    // First the name, when there is such an icon here. An app that brings its own icons (a Flatpak, an AppImage) can send a name or a
+    // path that only it knows, with the picture next to it.
+    if (naam.startsWith(QLatin1Char('/'))) {
+        if (QFileInfo(naam).isFile())
             return url(naam);
+    } else if (!naam.isEmpty()) {
         // Een eigen map met pictogrammen van de app (IconThemePath): daar eerst zoeken.
         const QString map = e.value(QStringLiteral("IconThemePath")).toString();
         if (map.startsWith(QLatin1Char('/')) && QFileInfo(map).isDir()) {
@@ -366,8 +370,11 @@ QString Systeemvak::icoonVoor(const QVariantMap &e, bool aandacht) const
             if (!gevonden.isEmpty())
                 return url(gevonden);
         }
-        return url(naam);
+        if (QIcon::hasThemeIcon(naam))
+            return url(naam);
     }
+    // Neither the name nor a picture: the generic program icon. For attention: nothing, so the app keeps its own icon.
+    const QString none = aandacht ? QString() : url(naam.isEmpty() ? QStringLiteral("application-x-executable") : naam);
     VakPixmaps lijst;
     takeApart(e.value(pixSleutel), "a(iiay)", lijst);
     // Het beste formaat: het kleinste dat minstens 32 px is, anders het grootste.
@@ -386,10 +393,10 @@ QString Systeemvak::icoonVoor(const QVariantMap &e, bool aandacht) const
             beste = &p;
     }
     if (!beste)
-        return aandacht ? QString() : QStringLiteral("image://icon/application-x-executable");
+        return none;
     QImage beeld(beste->breedte, beste->hoogte, QImage::Format_ARGB32);
     if (beeld.isNull())
-        return aandacht ? QString() : QStringLiteral("image://icon/application-x-executable");
+        return none;
     const auto *bron = reinterpret_cast<const quint32 *>(beste->pixels.constData());
     for (int y = 0; y < beste->hoogte; ++y) {
         auto *regel = reinterpret_cast<quint32 *>(beeld.scanLine(y));

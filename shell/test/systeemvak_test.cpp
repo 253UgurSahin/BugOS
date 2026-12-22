@@ -18,6 +18,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QUrl>
@@ -58,12 +59,14 @@ class NepItem : public QObject
     Q_PROPERTY(QString IconName READ iconName)
     Q_PROPERTY(QString IconThemePath READ iconThemePath)
     Q_PROPERTY(VakPixmaps IconPixmap READ iconPixmap)
+    Q_PROPERTY(QString AttentionIconName READ attentionIconName)
     Q_PROPERTY(bool ItemIsMenu READ itemIsMenu)
     Q_PROPERTY(QDBusObjectPath Menu READ menu)
     Q_PROPERTY(VakTooltip ToolTip READ toolTip)
 public:
     QString titel = QStringLiteral("Nep-app");
     QString naam = QStringLiteral("steam");
+    QString state = QStringLiteral("Active"), attention;
     QString themaPad;
     VakPixmaps pixmaps;
     QString menuPad = QStringLiteral("/MenuBar");
@@ -72,9 +75,10 @@ public:
 
     QString id() const { return QStringLiteral("nep"); }
     QString title() const { return titel; }
-    QString status() const { return QStringLiteral("Active"); }
+    QString status() const { return state; }
     QString category() const { return QStringLiteral("ApplicationStatus"); }
     QString iconName() const { return naam; }
+    QString attentionIconName() const { return attention; }
     QString iconThemePath() const { return themaPad; }
     VakPixmaps iconPixmap() const { return pixmaps; }
     bool itemIsMenu() const { return false; }
@@ -342,6 +346,51 @@ int main(int argc, char *argv[])
         oudeBewaard += bewaard(pixelIcons.at(i)) ? 1 : 0;
     klopt(pixelIcons.size() == 6 && pixelIcons.removeDuplicates() == 0 && bewaard(pixelIcons.last()) && oudeBewaard == 0,
           "NewIcon with new pixels: the new picture is shown and the previous ones are freed");
+
+    // An app can send the name of its icon and the picture itself. An app that brings its own icons (a Flatpak, an AppImage) sends a
+    // name that the icon theme of BugOS does not have, and got the generic program icon although its picture was there (B346).
+    QTemporaryDir theme;
+    QDir(theme.path()).mkpath(QStringLiteral("test/22x22/apps"));
+    QFile index(theme.filePath(QStringLiteral("test/index.theme")));
+    index.open(QIODevice::WriteOnly);
+    index.write("[Icon Theme]\nName=Test\nDirectories=22x22/apps\n\n[22x22/apps]\nSize=22\nType=Fixed\n");
+    index.close();
+    QImage(22, 22, QImage::Format_ARGB32).save(theme.filePath(QStringLiteral("test/22x22/apps/steam.png")));
+    QIcon::setThemeSearchPaths({theme.path()});
+    QIcon::setThemeName(QStringLiteral("test"));
+    const auto sends = [&](const QString &name, const QString &folder = QString()) {
+        const QString was = rol(1, Systeemvak::IcoonRol).toString();
+        item2.naam = name;
+        item2.themaPad = folder;
+        appBus.send(QDBusMessage::createSignal(QStringLiteral("/org/ayatana/NotificationItem/pixels"),
+                                               QStringLiteral("org.kde.StatusNotifierItem"), QStringLiteral("NewIcon")));
+        wacht([&] { return rol(1, Systeemvak::IcoonRol).toString() != was; });
+        return rol(1, Systeemvak::IcoonRol).toString();
+    };
+    const QString unknown = sends(QStringLiteral("example-sync-tray")), inSandbox = sends(QStringLiteral("/app/share/icons/example.png"));
+    klopt(unknown.startsWith(QLatin1String("image://vak/")) && inSandbox.startsWith(QLatin1String("image://vak/")),
+          qPrintable(QStringLiteral("a tray icon with a name (or a path) that is not here, and a picture: the picture (%1, %2)").arg(unknown, inSandbox)));
+    const QString known = sends(QStringLiteral("steam")), own = sends(QStringLiteral("bugos-flat"), themaMap.path());
+    klopt(known == QLatin1String("image://icon/steam") && own == QLatin1String("image://icon/") + themaMap.filePath(QStringLiteral("bugos-flat.svg")),
+          qPrintable(QStringLiteral("a name that the icon theme or the app's own folder has goes before the picture (%1, %2)").arg(known, own)));
+    sends(QString());
+    // The same for an app that asks for attention: without an icon for that, it keeps its own.
+    const auto attention = [&](const QString &state, const QString &name) {
+        item1.state = state;
+        item1.attention = name;
+        item1.titel = state + name;
+        appBus.send(QDBusMessage::createSignal(QStringLiteral("/StatusNotifierItem"), QStringLiteral("org.kde.StatusNotifierItem"),
+                                               QStringLiteral("NewStatus")));
+        wacht([&] { return rol(0, Systeemvak::TitelRol).toString() == state + name; });
+        return rol(0, Systeemvak::IcoonRol).toString();
+    };
+    nieuwIcoon(QStringLiteral("example"), QString());
+    const QString alarm = attention(QStringLiteral("NeedsAttention"), QStringLiteral("steam"));
+    const QString none = attention(QStringLiteral("NeedsAttention"), QStringLiteral("example-alarm"));
+    klopt(alarm == QLatin1String("image://icon/steam") && none == QLatin1String("image://icon/example"),
+          qPrintable(QStringLiteral("an app that asks for attention: its icon for that, or else its own (%1, %2)").arg(alarm, none)));
+    attention(QStringLiteral("Active"), QString());
+    nieuwIcoon(QStringLiteral("steam"), QString());
 
     // A tray icon whose size does not match its pixels: 32768 x 32768 overflows a 32-bit width * height * 4 to 0, so
     // 16 bytes looked big enough and the copy read far past them (the shell crashed, and again after each restart,
