@@ -137,6 +137,7 @@ class Beeld(QPdfView):
         if self._drawer is not None:
             self._drawer.pageRendered.connect(self._page_drawn)
         self.blad: Blad | None = None        # filling in and signing: the state lives in the Blad
+        self._wheel = 0                      # Ctrl + wheel: what is not a whole notch yet
         self._sleep: dict | None = None     # dragging a mark (move or resize)
         self._kader: tuple[int, QPointF, QPointF] | None = None   # dragging a highlight on a page without text
         self.kleuren()
@@ -529,8 +530,12 @@ class Beeld(QPdfView):
 
     def wheelEvent(self, e) -> None:  # noqa: N802
         if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            if e.angleDelta().y():
-                self.zoom_vraag.emit(e.angleDelta().y() > 0)
+            # One notch of a wheel is 120. A touchpad and a fine wheel send many small parts: they add up to one step.
+            part = e.angleDelta().y()
+            self._wheel = part if part * self._wheel < 0 else self._wheel + part
+            while abs(self._wheel) >= 120:
+                self._wheel -= 120 if self._wheel > 0 else -120
+                self.zoom_vraag.emit(part > 0)
             e.accept()
             return
         super().wheelEvent(e)

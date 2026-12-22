@@ -1632,6 +1632,23 @@ QTest.qWait(30)
 klopt([*_seen, result_in_view()] == [True, True], "B497: and also when you zoomed in and it is off to the side")
 wf.zoek_dicht()
 
+# B498: Ctrl with two fingers on a touchpad: many small movements, together one step of the wheel.
+wf.zet_zoom(1.0)
+QTest.qWait(50)
+
+
+def swipe(*parts: int) -> int:
+    """Ctrl and these movements of the wheel: the zoom afterwards, in percent."""
+    vp_, at = bs.beeld.viewport(), QPointF(300, 300)
+    for part in parts:
+        QApplication.sendEvent(vp_, QWheelEvent(at, vp_.mapToGlobal(at), QPoint(0, part // 6), QPoint(0, part), Qt.MouseButton.NoButton,
+                                                Qt.KeyboardModifier.ControlModifier, Qt.ScrollPhase.ScrollUpdate, False))
+    return round(bs.beeld.echte_zoom() * 100)
+
+
+_steps = [swipe(*[12] * 9), swipe(12), swipe(*[-12] * 10), swipe(120), swipe(-120), swipe(60, -60, -50)]
+klopt(_steps[0] == 100 and _steps[1] > 100 and _steps[2] == 100 and _steps[3] == _steps[1] and _steps[4:] == [100, 100],
+      f"B498: small movements add up to one step, as one notch of a wheel; the other way starts again ({_steps})")
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 for _b in list(wf.bladen()):
