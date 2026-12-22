@@ -1383,9 +1383,10 @@ _t = _thr.Thread(target=lambda: _klaar_pijp.append(
 
 
 def _probeer_pijp():
+    behind: list = []
     try:
-        acties.kopieer_een(_pijp, _naar, False, [], stop=lambda: False)
-        _klaar_pijp.append("klaar")
+        acties.kopieer_een(_pijp, _naar, False, behind, stop=lambda: False)
+        _klaar_pijp.extend(n for _p, n, _r in behind)
     except (OSError, shutil.Error) as e:
         _klaar_pijp.append(type(e).__name__)
 
@@ -1393,7 +1394,8 @@ def _probeer_pijp():
 _t = _thr.Thread(target=_probeer_pijp, daemon=True)
 _t.start()
 _t.join(3)
-klopt(bool(_klaar_pijp), f"U144: een pijp (FIFO) kopiëren hangt niet, maar geeft meteen een fout ({_klaar_pijp})")
+klopt(_klaar_pijp == ["steam.pipe"],
+      f"U144: copying a pipe (FIFO) does not hang: it is named at once as something that cannot go along ({_klaar_pijp})")
 _filmmap = TMP / "filmmap"
 _filmmap.mkdir()
 (_filmmap / "film.mkv").write_bytes(b"z" * (17 * 1024 * 1024))

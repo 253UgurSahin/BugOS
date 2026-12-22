@@ -257,6 +257,8 @@ def prullenbak_legen() -> int:
 # - een bestand groter dan 4 GB op FAT32;
 # - een snelkoppeling (symlink): die kan zo'n stick niet bewaren;
 # - de rechten (wie mag lezen, chmod): die kan zo'n stick niet onthouden. De inhoud staat er dan gewoon.
+# Nor is one thing in a folder that nobody can copy: a file you may not read, a socket or a pipe of a program. It stays
+# behind with its name and the reason, and the rest is copied.
 NAAM_FOUTEN = (errno.EINVAL, errno.EILSEQ, errno.ENAMETOOLONG)
 RECHTEN_FOUTEN = (errno.EPERM, errno.ENOTSUP, errno.EACCES)
 
@@ -273,6 +275,13 @@ def _foutnummer(tekst: str) -> int | None:
 
 def _reden(nummer: int | None, bron: str) -> str | None:
     """Waarom kon dit ene ding niet mee? None = een echte fout (schijf vol, stick eruit)."""
+    try:
+        mode = os.lstat(bron).st_mode
+    except OSError:
+        mode = 0
+    if mode and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
+        return t("een speciaal bestand van een programma, en dat kan niet gekopieerd worden",
+                 "a special file of a program, which cannot be copied")
     if nummer in NAAM_FOUTEN:
         return t("de naam heeft een teken dat deze schijf niet kent (zoals : ? * of \")",
                  "the name has a character this drive does not allow (like : ? * or \")")
@@ -280,6 +289,8 @@ def _reden(nummer: int | None, bron: str) -> str | None:
         return t("groter dan 4 GB, en dat past niet op deze schijf", "larger than 4 GB, which this drive cannot store")
     if nummer in RECHTEN_FOUTEN and os.path.islink(bron):
         return t("een snelkoppeling, en die kan deze schijf niet bewaren", "a shortcut, which this drive cannot store")
+    if nummer in RECHTEN_FOUTEN and not os.access(bron, os.R_OK | (os.X_OK if stat.S_ISDIR(mode) else 0)):
+        return t("je hebt geen toestemming om het te lezen", "you do not have permission to read it")
     return None
 
 
@@ -289,6 +300,10 @@ def leesbare_fout(nummer: int | None, wat: str) -> str:
         uitleg = t("de schijf is vol", "the drive is full")
     elif nummer in (errno.EIO, errno.ENODEV, errno.ENXIO, errno.ENOENT):
         uitleg = t("de schijf reageert niet meer (is hij eruit gehaald?)", "the drive stopped responding (was it unplugged?)")
+    elif nummer in (errno.EACCES, errno.EPERM):
+        uitleg = t("geen toestemming", "permission denied")
+    elif nummer == errno.EROFS:
+        uitleg = t("de schijf is alleen-lezen", "the drive is read-only")
     elif nummer:
         uitleg = os.strerror(nummer)
     else:
@@ -312,11 +327,10 @@ def _count_bytes(n: int) -> None:
 def _kopieer_bestand(bron: Path, doel: Path, stop=None) -> None:
     """Eén bestand kopiëren met inhoud en datum. Kan de schijf de rechten niet bewaren, dan is dat goed zo.
     stop: dan in stukken, zodat 'Stoppen' ook midden in een grote film werkt (U115)."""
-    # Alleen gewone bestanden in stukken: een 'pijp' (FIFO) zou anders blijven wachten; copyfile geeft dan een
-    # nette fout (U144).
-    if stop is None or bron.is_symlink() or not stat.S_ISREG(os.lstat(bron).st_mode):
+    _no_special_file(bron)
+    if stop is None or bron.is_symlink():
         shutil.copyfile(bron, doel, follow_symlinks=False)
-        if not bron.is_symlink() and stat.S_ISREG(os.lstat(bron).st_mode):
+        if not bron.is_symlink():
             _count_bytes(os.lstat(bron).st_size)
     else:
         with open(bron, "rb") as van, open(doel, "wb") as naar:
@@ -350,9 +364,17 @@ def _kopieer_bestand(bron: Path, doel: Path, stop=None) -> None:
             raise
 
 
+def _no_special_file(source: str | Path) -> None:
+    """Only files and shortcuts can be copied. Not a pipe, a socket or a device: reading one can wait, or go on, for
+    ever (U144). _reden gives the reason for the message."""
+    mode = os.lstat(source).st_mode
+    if not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
+        raise shutil.SpecialFileError(f"'{source}' is not a regular file")
+
+
 def _bekijk_fouten(fouten: list, bron: Path, tijdelijk: Path, achter: list) -> None:
-    """Loop de fouten van copytree na. Wat de schijf alleen niet kan bewaren, komt in 'achter';
-    is er één echte fout bij, dan gaat de hele kopie weg (dat doet de beller)."""
+    """Loop de fouten van copytree na. Wat de schijf alleen niet kan bewaren, of wat niet te kopiëren is, komt in
+    'achter'; is er één echte fout bij, dan gaat de hele kopie weg (dat doet de beller)."""
     for fout in fouten:
         if not (isinstance(fout, tuple) and len(fout) == 3):
             raise KopieFout(errno.EIO, leesbare_fout(None, bron.name))
@@ -365,6 +387,8 @@ def _bekijk_fouten(fouten: list, bron: Path, tijdelijk: Path, achter: list) -> N
                     continue
             except OSError:
                 pass
+        if nummer == errno.ENOENT and not os.path.lexists(van) and bron.is_dir():
+            continue   # deleted while the copy ran (a lock file, a temporary file): there is nothing left to take along
         reden = _reden(nummer, van)
         if reden is None:
             raise KopieFout(nummer or errno.EIO, leesbare_fout(nummer, bron.name))
@@ -436,7 +460,7 @@ def _met_stop(stop):
             raise Gestopt()
         if os.path.isdir(doel):
             doel = os.path.join(doel, os.path.basename(bron))
-        if os.path.islink(bron) or not stat.S_ISREG(os.lstat(bron).st_mode):
+        if os.path.islink(bron):
             return shutil.copy2(bron, doel, **kw)
         _kopieer_bestand(Path(bron), Path(doel), stop)
         return doel

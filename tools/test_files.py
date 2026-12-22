@@ -217,6 +217,80 @@ klopt("staat nog op de oude plek" in _ac0.achter_uitleg([(_film, "opname.mkv", "
       and "staan nog op de oude plek" in _ac0.achter_uitleg([(_film, "opname.mkv", "x")] * 2, True),
       "B076: the message is right for one file and for two")
 
+# B086: one thing in a folder that cannot be copied (a socket or a pipe of a program, a file or folder you may not read)
+# stays behind with its name and the true reason; the rest is copied. What was deleted while it was copied is no error.
+import builtins as _builtins  # noqa: E402
+import socket as _socket  # noqa: E402
+
+_odd = docs / "odd"
+_locked = (_odd / "secret.txt", _odd / "private")
+
+
+def _make_odd() -> None:
+    (_odd / "sub").mkdir(parents=True)
+    (_odd / "private").mkdir()
+    for n in ("a.jpg", "z.jpg", "sub/b.jpg", "secret.txt", "private/x.txt", "gone.lock"):
+        (_odd / n).write_text("photo")
+    os.mkfifo(_odd / "steam.pipe")
+    sock = _socket.socket(_socket.AF_UNIX)
+    sock.bind(str(_odd / "agent.sock"))
+    sock.close()
+    for p in _locked:
+        p.chmod(0)
+
+
+def _gone_first() -> bool:
+    """Used as 'was Stop pressed?': a program deletes its lock file as soon as the copy starts."""
+    (_odd / "gone.lock").unlink(missing_ok=True)
+    return False
+
+
+def _denied(real):
+    """root may read everything: then these calls say no for the locked ones, like they do for an ordinary user."""
+    def call(path=".", *a, **k):
+        if not isinstance(path, int) and Path(os.fspath(path)) in _locked:
+            if real is _real_calls[2]:
+                return False
+            raise PermissionError(13, "Permission denied", os.fspath(path))
+        return real(path, *a, **k)
+    return call
+
+
+_real_calls = (_builtins.open, os.scandir, os.access)
+if os.getuid() == 0:
+    _builtins.open, os.scandir, os.access = map(_denied, _real_calls)
+_make_odd()
+_behind = []
+try:
+    _copy = b.kopieer_een(_odd, doel, verplaats=False, achter=_behind, stop=_gone_first)
+    _said = {n: r for _p, n, r in _behind}
+except OSError as e:
+    _copy, _said = None, {"error": e.strerror or str(e)}
+_there = sorted(str(p.relative_to(_copy)) for p in _copy.rglob("*") if p.is_file()) if _copy else []
+klopt(_there == ["a.jpg", "sub/b.jpg", "z.jpg"] and sorted(_said) == ["odd/agent.sock", "odd/private", "odd/secret.txt",
+                                                                      "odd/steam.pipe"]
+      and all("speciaal bestand" in _said[f"odd/{n}"] for n in ("agent.sock", "steam.pipe"))
+      and all("toestemming" in _said[f"odd/{n}"] for n in ("private", "secret.txt")),
+      f"B086: a folder with a socket, a pipe and things you may not read: the rest is copied, those are named ({_there}, {_said})")
+_alone = {}
+for _n in ("secret.txt", "private", "agent.sock", "steam.pipe"):
+    _behind = []
+    try:
+        _alone[_n] = (b.kopieer_een(_odd / _n, doel, verplaats=False, achter=_behind, stop=lambda: False),
+                      [r for _p, _n2, r in _behind])
+    except OSError as e:
+        _alone[_n] = (e.strerror or str(e), [])
+klopt(all(new is None and len(why) == 1 and ("toestemming" if n in ("secret.txt", "private") else "speciaal bestand") in why[0]
+          for n, (new, why) in _alone.items()), f"B086: one of those on its own: named, with the same reason ({_alone})")
+_moved, _behind = _move_far(_odd, lambda: None)
+for _p in _locked:
+    _p.chmod(0o700)
+klopt(sorted(p.name for p in _odd.iterdir()) == ["agent.sock", "private", "secret.txt", "steam.pipe"]
+      and (_moved / "sub" / "b.jpg").exists() and len(_behind) == 4,
+      f"B086: moved to another drive: only those stay in the old place ({sorted(p.name for p in _odd.iterdir())})")
+_builtins.open, os.scandir, os.access = _real_calls
+_sh.rmtree(_odd)
+
 # 7. prullenbak legen
 b.prullenbak_legen()
 klopt(b.prullenbak_inhoud() == [], "prullenbak legen: leeg")
