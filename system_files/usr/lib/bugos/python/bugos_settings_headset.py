@@ -9,9 +9,8 @@ plugged in (HeadsetPage.shown). Beta until the owner confirms it on real hardwar
 from __future__ import annotations
 
 import bugos_headset as bh
-from bugos_settings_onderdelen import Blad, Keuzes, Regelaar, log_hidden, op_achtergrond, schuifje
+from bugos_settings_onderdelen import Blad, Follow, Keuzes, Regelaar, log_hidden, niets_gekozen, schuifje
 from bugos_ui import Rij, label, t
-from PySide6.QtCore import QTimer
 
 
 def battery_text(h: bh.Headset) -> str:
@@ -79,20 +78,11 @@ class HeadsetPage(Blad):
         for row in self.rows.values():
             self.card.voeg(row)
             row.hide()
-        self.timer = QTimer(self)
-        self.timer.setInterval(self.REFRESH_MS)
-        self.timer.timeout.connect(self.ververs)
-
-    def showEvent(self, e) -> None:  # noqa: N802
-        super().showEvent(e)
-        self.timer.start()
-
-    def hideEvent(self, e) -> None:  # noqa: N802
-        self.timer.stop()
-        super().hideEvent(e)
+        self.follow = Follow(self, bh.read, self.toon, self.sidetone.held)
+        self.follow.timer.setInterval(self.REFRESH_MS)
 
     def ververs(self) -> None:
-        op_achtergrond(self, bh.read, self.toon)
+        self.follow.now()
 
     def toon(self, h: bh.Headset | None) -> None:
         self.headset = h
@@ -116,8 +106,11 @@ class HeadsetPage(Blad):
             self.sidetone.zet(bh.sidetone_percent(int(saved.get("sidetone", 0))))
         if h.can(bh.CHATMIX):
             self.chatmix_value.setText(chatmix_text(h.chatmix) if h.chatmix is not None else "")
-        if h.can(bh.INACTIVE_TIME) and "inactive_time" in saved:
-            self.inactive.zet(int(saved["inactive_time"]))
+        if h.can(bh.INACTIVE_TIME):
+            if "inactive_time" in saved:
+                self.inactive.zet(int(saved["inactive_time"]))
+            else:
+                niets_gekozen(self.inactive)   # not known, or refused just now (B316)
         if h.can(bh.EQUALIZER_PRESET):
             self.preset.zet(int(saved.get("equalizer_preset", 0)))
         if h.can(bh.LIGHTS):
@@ -133,7 +126,8 @@ class HeadsetPage(Blad):
         def done(ok) -> None:
             if not ok:
                 self.melding.toon(t("Opslaan op de headset lukte niet.", "Couldn't save to the headset."), "fout")
-                self.toon(self.headset)   # back to what the headset has
+                if not self.follow.changing:
+                    self.toon(self.headset)   # back to what the headset has
 
-        op_achtergrond(self, lambda: bh.apply(cap, value, h.key), done)
+        self.follow.change(lambda: bh.apply(cap, value, h.key), done)
 

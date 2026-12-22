@@ -94,12 +94,13 @@ class Follow(QObject):
     background, hand the answer to done and read again. What was read before that says how it was: it is not shown."""
 
     EVERY_MS = 3000
+    NOTHING = object()   # not None, which can be an answer: no headset
 
     def __init__(self, page: QWidget, read, show, busy=lambda: False):
         """busy: somebody is dragging a slider of the page: show nothing now, and look again."""
         super().__init__(page)
         self.page, self.read, self.show, self.busy = page, read, show, busy
-        self.shown: object = None    # the answer that the page shows
+        self.shown: object = self.NOTHING    # the answer that the page shows
         self.reading = self.again = False
         self.changing = 0
         self.timer = QTimer(self)
@@ -127,7 +128,7 @@ class Follow(QObject):
             self._start()
 
     def now(self) -> None:
-        self.shown = None
+        self.shown = self.NOTHING
         if self.reading:
             self.again = True
         else:

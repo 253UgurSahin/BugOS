@@ -22,6 +22,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -208,6 +209,7 @@ def settle(rounds: int = 8) -> None:
 
 bi._VB["headset"] = dict(bh.SAMPLE, caps=[bh.SIDETONE, bh.BATTERY, bh.CHATMIX, bh.INACTIVE_TIME], battery=40,
                          charging=True, chatmix=32)
+sh.HeadsetPage.REFRESH_MS = 40   # the page looks again in the middle of everything below
 win = mod.Instellingen("start")
 win.resize(1000, 760)
 win.show()
@@ -241,8 +243,38 @@ page.inactive.knoppen[60].click()
 settle()
 check(page.melding.isVisible() and page.melding.tekst.text() == "Couldn't save to the headset.",
       f"page: a failed change says so ({page.melding.tekst.text()!r})")
+chosen = [m for m, k in page.inactive.knoppen.items() if k.isChecked()]
+check(chosen == [30], f"page: and goes back to what the headset has ({chosen})")
+# B316: the same on a headset for which nothing was chosen before; and a change that takes the headset a while.
+bi._VB["headset"] = dict(bh.SAMPLE, product_id="0aaa")
+page.ververs()
+settle()
+page.inactive.knoppen[60].click()
+settle()
+chosen = [m for m, k in page.inactive.knoppen.items() if k.isChecked()]
+check(chosen == [], f"B316: a refused choice is not shown as chosen when there was none before ({chosen})")
 bi._VB["headset_fail"] = False
-page.toon(None)
+
+
+def slowly(*args) -> bool:
+    time.sleep(0.4)
+    return at_once(*args)
+
+
+at_once, bh.apply = bh.apply, slowly
+page.sidetone.balk.setValue(75)
+page.preset.knoppen[2].click()
+seen, end = set(), time.monotonic() + 1.5
+while time.monotonic() < end:
+    app.processEvents()
+    time.sleep(0.01)
+    seen.add((page.sidetone.getal.text(), page.preset.knoppen[2].isChecked()))
+bh.apply = at_once
+check(seen == {("75%", True)} and bh.choices("1038:0aaa") == {"sidetone": 96, "equalizer_preset": 2},
+      f"B316: what you choose stays while the headset is still working on it ({seen}, {bh.choices('1038:0aaa')})")
+bi._VB["headset"] = None
+page.ververs()
+settle()
 check(page.name_row.titel.text() == "No headset found" and not any(r.isVisibleTo(page) for r in page.rows.values()),
       "page: the headset gone while the page is open: 'No headset found', no rows")
 
