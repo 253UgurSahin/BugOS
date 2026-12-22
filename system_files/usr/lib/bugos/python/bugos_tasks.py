@@ -680,11 +680,18 @@ def _ander_account(groep: str) -> bool:
     return bool(m) and int(m.group(1)) != mijn_uid()
 
 
+def part_of_bugos(p: Proces, soort: str, eenheid: str) -> bool:
+    """Does this process belong to BugOS or to the computer (soort and eenheid: see soort_van)? Then it is not ended
+    here. In a program of yours the name says nothing: gamescope starts an Xwayland of its own next to a game, and
+    that made Steam a part of BugOS that nobody could close."""
+    return (soort == "systeem" or p.pid == os.getpid() or bool(BESCHERMDE_EENHEID.match(eenheid))
+            or (soort != "app" and p.naam[:15] in BESCHERMD_KORT))
+
+
 def groepeer(lijst: list[Proces], procent: dict[int, float], disk: dict[int, float] | None = None) -> list[Taak]:
     """Processes per program (see soort_van). disk: bytes per second per process (-1 when not readable)."""
     disk = disk or {}
     taken: dict[tuple[str, str], Taak] = {}
-    eigen_pid = os.getpid()
     for p in lijst:
         soort, sleutel, eenheid = soort_van(p.groep)
         if soort != "systeem" and _ander_account(p.groep):
@@ -720,8 +727,7 @@ def groepeer(lijst: list[Proces], procent: dict[int, float], disk: dict[int, flo
             taak.eigen = p.eigen
         else:
             taak.eigen = taak.eigen or p.eigen
-        if (p.naam[:15] in BESCHERMD_KORT or p.pid == eigen_pid or soort == "systeem"
-                or BESCHERMDE_EENHEID.match(eenheid)):
+        if part_of_bugos(p, soort, eenheid):
             taak.beschermd = True
     for taak in taken.values():
         taak.staat = "T" if taak.staat == "T" else ""
@@ -823,8 +829,7 @@ def eigenaar_naam(uid: int) -> str:
 def proces_beschermd(p: Proces) -> bool:
     """Mag dit ene proces niet gestopt worden? Dezelfde regels als groepeer() per taak."""
     soort, _sleutel, eenheid = soort_van(p.groep)
-    return (not p.eigen or _ander_account(p.groep) or p.naam[:15] in BESCHERMD_KORT or p.pid == os.getpid()
-            or soort == "systeem" or bool(BESCHERMDE_EENHEID.match(eenheid)))
+    return not p.eigen or _ander_account(p.groep) or part_of_bugos(p, soort, eenheid)
 
 
 @dataclass

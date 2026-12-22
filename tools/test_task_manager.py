@@ -203,6 +203,33 @@ beschermd = {x.pids[0]: x.beschermd for x in bt.groepeer(kern, {})}
 klopt(all(beschermd[p] for p in range(500, 507)),
       "beschermd: sessie-berichtenbus, gebruikersbeheer, toegankelijkheid, dconf en de Flatpak-portalen")
 klopt(not beschermd[507] and not beschermd[508], "niet beschermd: gewone achtergrondhulpjes (ssh-agent, KDE Connect)")
+# B545: in a program of yours a name says nothing. A game that runs in gamescope (bugos-scope) has an X server of its own
+# next to it, also called Xwayland, and that made Steam 'Part of BugOS': no Close, no Force close, no End task. However
+# Steam was started: from Start, as a Flatpak, by KDE, or together with the session.
+_dicht_545 = {}
+for _unit in ("app-steam-4711.scope", "app-flatpak-com.valvesoftware.Steam-4711.scope", "app-steam@3f2a9c.service",
+              "app-steam@autostart.service"):
+    _spel = [bt.Proces(750 + i, naam, 749 + i, 1, 1, True, f"{GEB}/app.slice/{_unit}") for i, naam in enumerate(
+        ("steam", "bugos-scope", "gamescope-wl", "Xwayland", "Game.exe"))]
+    _dicht_545[_unit] = [x.beschermd for x in bt.groepeer(_spel, {})] + [bt.proces_beschermd(p) for p in _spel]
+klopt(all(x == [False] * 6 for x in _dicht_545.values()),
+      f"B545: Steam with a game in gamescope can be closed, and each of its processes too ({_dicht_545})")
+# What is really a part of BugOS stays protected, also with such a name: KWin's own Xwayland, the shell, sound, the
+# password window, the sign-in screen, the recorder of Captures, and Task Manager itself.
+_bugos_545 = [bt.Proces(760, "Xwayland", 1, 1, 1, True, f"{GEB}/session.slice/plasma-kwin_wayland.service"),
+              bt.Proces(761, "bugos-shell", 1, 1, 1, True, f"{GEB}/session.slice/plasma-plasmashell.service"),
+              bt.Proces(762, "pipewire", 1, 1, 1, True, f"{GEB}/session.slice/pipewire.service"),
+              bt.Proces(763, "bugos-wachtwoor", 1, 1, 1, True, f"{GEB}/session.slice/plasma-polkit-agent.service"),
+              bt.Proces(764, "polkit-kde-auth", 1, 1, 1, True,
+                        f"{GEB}/app.slice/app-polkit\\x2dkde\\x2dauthentication\\x2dagent\\x2d1@autostart.service"),
+              bt.Proces(765, "sddm-helper", 1, 1, 1, True, f"/user.slice/user-{os.getuid()}.slice/session-2.scope"),
+              bt.Proces(766, "sddm", 1, 1, 1, False, "/system.slice/sddm.service"),
+              bt.Proces(767, "gpu-screen-reco", 1, 1, 1, True, f"{GEB}/app.slice/app-bugos\\x2dcaptures-9.scope"),
+              bt.Proces(os.getpid(), "bugos-task-mana", 1, 1, 1, True, f"{GEB}/app.slice/app-bugos-task-manager-8.scope")]
+_open_545 = [x.naam for x in bt.groepeer(_bugos_545, {}) if not x.beschermd]
+_open_545 += [p.naam for p in _bugos_545 if not bt.proces_beschermd(p)]
+klopt(not _open_545, f"B545: parts of BugOS stay protected: KWin's Xwayland, the shell, sound, the password window, the "
+                     f"sign-in screen, Captures, Task Manager itself (not protected: {_open_545})")
 # Hulpjes die vanzelf starten en geen venster hebben, staan niet bij 'Open programma's' (gezien in de VM:
 # Geoclue, KDE Connect en de Xwayland-brug stonden er tussen). BugOS Welkom start ook vanzelf, maar is wel een programma.
 _soort = {x.pids[0]: x.soort for x in bt.groepeer([
