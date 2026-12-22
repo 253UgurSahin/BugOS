@@ -251,6 +251,19 @@ async function measureLayout(page: Page) {
   }, { selector: INTERACTIVE, cap: CAP });
 }
 
+// Go through the page as a visitor does, less than a screen at a time, and back to the top: a picture that
+// loads when you come near it is in the screenshot then. (The layout check also scrolls, but the browser
+// draws nothing in between, so nothing loads.)
+async function scrollThrough(page: Page) {
+  await page.evaluate(async () => {
+    for (let y = 0; y < document.documentElement.scrollHeight; y += window.innerHeight * 0.8) {
+      window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });
+      await new Promise((done) => { requestAnimationFrame(() => setTimeout(done, 40)); });
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  });
+}
+
 // The theme the page says it shows: "light" or "dark" from data-theme, data-color-scheme, data-mode or
 // data-bs-theme, or a dark or light class, on <html> or <body>; else its color-scheme; "" when it says none.
 function themeShown() {
@@ -373,7 +386,7 @@ for (const route of ROUTES) {
             incomplete.push(`layout: ${tidy(String(error))}`);
           }
 
-          // After the layout check scrolled the whole page, so lazy pictures are in the screenshot.
+          await scrollThrough(page).catch((error) => { incomplete.push(`scroll: ${tidy(String(error))}`); });
           await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
           const shot = `${route.name}-${viewport.width}-${scheme}.png`;
           try {
