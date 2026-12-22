@@ -153,8 +153,7 @@ def accounts(uids: list[int], ik: int | None = None,
 # die hier (nog) niet staat, krijgt vanzelf de <description> uit zijn eigen .policy-bestand (zie _uit_policy).
 REDENEN: dict[str, Callable[[], str]] = {
     "org.bugos.android": lambda: t("Android-apps klaarzetten of verwijderen", "Set up or remove Android apps"),
-    "org.bugos.login": lambda: t("Inloggen zonder wachtwoord aan- of uitzetten",
-                                 "Sign in without a password (on or off)"),
+    "org.bugos.login": lambda: t("Automatisch inloggen aan- of uitzetten", "Turn automatic sign-in on or off"),
     "org.bugos.printers": lambda: t("Een printer toevoegen of veranderen", "Add or change a printer"),
     "org.bugos.printers.zoeken": lambda: t("Printers met een kabel zoeken", "Look for printers with a cable"),
     "org.bugos.tijd": lambda: t("De klok van deze computer veranderen", "Change the clock of this computer"),

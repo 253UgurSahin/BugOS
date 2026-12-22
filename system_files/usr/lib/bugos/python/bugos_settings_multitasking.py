@@ -103,8 +103,8 @@ class MultitaskingPage(Blad):
             self.assist = schuifje(snap_assist(), lambda on: self.saved(set_snap_assist(on)))
             self.assist_row = beta_row(Rij("snap-suggestions", t("Suggesties tonen bij vastklikken",
                                                                  "Show snap suggestions"),
-                                           t("Als ik een venster vastklik, voorstellen wat ernaast kan",
-                                             "When I snap a window, suggest what I can snap next to it"),
+                                           t("Als je een venster vastklikt, voorstellen wat ernaast kan",
+                                             "When you snap a window, suggest what to snap next to it"),
                                            self.assist), self.sleutel, "show-snap-suggestions")
             g.voeg(self.assist_row)
             self.deps.attach("multitasking-snap-suggestions-snap-windows", self.assist_row)

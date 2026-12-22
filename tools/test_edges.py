@@ -448,8 +448,7 @@ def _english_texts(pad: Path) -> list[tuple[int, str]]:
 _texts = [(f"{_p.name}:{_line}", _t) for _p in sorted(_vm.BRONNEN.rglob("*"))
           if _p.is_file() and not _p.is_symlink() and "__pycache__" not in _p.parts
           and (_p.suffix in (".py", ".qml", ".js", ".sh") or not _p.suffix) for _line, _t in _english_texts(_p)]
-_LATER = ("bugos_settings", "bugos-settings", "bugos_config")    # (their own commits follow)
-_chatty = [f"{_w} {_t[:70]!r}" for _w, _t in _texts if _CHATTY.search(_t) and not _w.startswith(_LATER)]
+_chatty = [f"{_w} {_t[:70]!r}" for _w, _t in _texts if _CHATTY.search(_t)]
 klopt(len(_texts) > 5000 and not _chatty, "texts: short and businesslike, 'sign in' and '…' "
       f"({len(_texts)} texts; {len(_chatty)} are not: {'; '.join(_chatty)})")
 _try = ["I cannot find this file.", "Sadly, that did not work.", "Please try again.", "Done! You can close this.", "Looking...",

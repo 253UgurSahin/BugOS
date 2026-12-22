@@ -143,7 +143,7 @@
   },
   "inloggen": {
    "title": {
-    "en": "Login and password",
+    "en": "Sign-in options",
     "nl": "Inloggen en wachtwoord"
    },
    "keywords": "inloggen aanmelden wachtwoord account gebruiker naam beheerder op slot vergrendelen automatisch inloggen zonder wachtwoord login log in sign in password account user name administrator admin lock screen lock automatic login mensen persoon toevoegen verwijderen kind kinderen gezin gast foto profielfoto plaatje people person add remove family guest picture photo avatar account type standard vingerafdruk vinger aanmeldopties fingerprint finger reader sign-in options windows hello touch id"
@@ -588,8 +588,8 @@
     "nl": "Microfoon uit"
    },
    "description": {
-    "en": "Nobody hears you, not even in a call",
-    "nl": "Niemand hoort je, ook niet in een gesprek"
+    "en": "Also in calls",
+    "nl": "Ook in gesprekken"
    },
    "section": {
     "en": "Microphone",
@@ -605,8 +605,8 @@
     "nl": "Test je microfoon"
    },
    "description": {
-    "en": "Shows how well the microphone hears you",
-    "nl": "Laat zien hoe goed de microfoon je hoort"
+    "en": "Shows the microphone level",
+    "nl": "Toont het niveau van de microfoon"
    },
    "section": {
     "en": "Microphone",
@@ -640,8 +640,8 @@
     "nl": "Nachtlicht"
    },
    "description": {
-    "en": "Warmer light in the evening, easier on your eyes",
-    "nl": "'s Avonds warmer licht, prettiger voor je ogen"
+    "en": "Warmer colours in the evening",
+    "nl": "Warmere kleuren in de avond"
    },
    "keywords": "night color blue light filter warm nachtkleur blauw licht"
   },
@@ -663,8 +663,8 @@
     "nl": "Meer dan één scherm"
    },
    "description": {
-    "en": "Extend gives more room. Duplicate is handy for the TV.",
-    "nl": "Uitbreiden geeft meer ruimte. Hetzelfde beeld is handig voor de tv."
+    "en": "Extend, or the same picture on every screen",
+    "nl": "Uitbreiden, of hetzelfde beeld op elk scherm"
    },
    "section": {
     "en": "Your screens",
@@ -712,20 +712,21 @@
   },
   {
    "page": "scherm",
-   "anchor": "where-is-this-screen",
+   "anchor": "position",
    "kind": "row",
    "title": {
-    "en": "Where is this screen?",
-    "nl": "Waar staat dit scherm?"
+    "en": "Position",
+    "nl": "Positie"
    },
    "description": {
-    "en": "Next to your main screen, so the mouse goes the right way",
-    "nl": "Naast je hoofdscherm, zodat de muis de goede kant op gaat"
+    "en": "Relative to your main screen",
+    "nl": "Ten opzichte van je hoofdscherm"
    },
    "section": {
     "en": "Picture",
     "nl": "Beeld"
-   }
+   },
+   "keywords": "where is this screen arrange waar staat dit scherm"
   },
   {
    "page": "scherm",
@@ -749,8 +750,8 @@
     "nl": "Verversing"
    },
    "description": {
-    "en": "How often per second the picture refreshes. Higher is smoother.",
-    "nl": "Hoe vaak per seconde het beeld ververst. Hoger is vloeiender."
+    "en": "Higher is smoother",
+    "nl": "Hoger is vloeiender"
    },
    "section": {
     "en": "Picture",
@@ -784,8 +785,8 @@
     "nl": "Helderheid van gewone beelden"
    },
    "description": {
-    "en": "How bright windows and ordinary videos are while HDR is on. Not at the brightest: then games no longer see HDR.",
-    "nl": "Hoe fel vensters en gewone video's zijn terwijl HDR aan staat. Niet op het felst: dan zien games geen HDR meer."
+    "en": "Windows and ordinary videos while HDR is on. At the highest setting, games don't see HDR.",
+    "nl": "Vensters en gewone video's terwijl HDR aan staat. Op de hoogste stand zien games geen HDR."
    },
    "section": {
     "en": "Picture",
@@ -801,8 +802,8 @@
     "nl": "Adaptieve synchronisatie (VRR)"
    },
    "description": {
-    "en": "The screen follows the game (FreeSync, G-Sync): less stutter, no tearing. Automatic: only for games in full screen.",
-    "nl": "Het scherm volgt de game (FreeSync, G-Sync): minder haperen, geen scheuren. Automatisch: alleen bij games op volledig scherm."
+    "en": "FreeSync and G-Sync: less stutter and tearing. Automatic: only in full screen.",
+    "nl": "FreeSync en G-Sync: minder haperen en scheuren. Automatisch: alleen op volledig scherm."
    },
    "section": {
     "en": "Picture",
@@ -828,16 +829,17 @@
   },
   {
    "page": "scherm",
-   "anchor": "make-everything-bigger-or-smaller",
+   "anchor": "scale",
    "kind": "row",
    "title": {
-    "en": "Make everything bigger or smaller",
-    "nl": "Alles groter of kleiner"
+    "en": "Scale",
+    "nl": "Schaal"
    },
    "section": {
     "en": "Picture",
     "nl": "Beeld"
-   }
+   },
+   "keywords": "make everything bigger or smaller size dpi zoom alles groter of kleiner grootte"
   },
   {
    "page": "scherm",
@@ -992,29 +994,31 @@
   },
   {
    "page": "energie",
-   "anchor": "screen-off-when-you-do-nothing",
+   "anchor": "turn-off-the-screen-after",
    "kind": "row",
    "title": {
-    "en": "Screen off when you do nothing",
-    "nl": "Scherm uit als je niets doet"
+    "en": "Turn off the screen after",
+    "nl": "Scherm uitschakelen na"
    },
    "section": {
     "en": "Screen off and sleep",
     "nl": "Scherm uit en slapen"
-   }
+   },
+   "keywords": "screen off when you do nothing display timeout scherm uit als je niets doet"
   },
   {
    "page": "energie",
-   "anchor": "sleep-when-you-do-nothing",
+   "anchor": "sleep-after",
    "kind": "row",
    "title": {
-    "en": "Sleep when you do nothing",
-    "nl": "Slaapstand als je niets doet"
+    "en": "Sleep after",
+    "nl": "Slaapstand na"
    },
    "section": {
     "en": "Screen off and sleep",
     "nl": "Scherm uit en slapen"
-   }
+   },
+   "keywords": "sleep when you do nothing suspend timeout slaapstand als je niets doet"
   },
   {
    "page": "energie",
@@ -1078,8 +1082,8 @@
     "nl": "Echt zwart (OLED)"
    },
    "description": {
-    "en": "In dark: everything fully black, also the taskbar, the menus and the BugOS wallpaper (your own photo stays). Looks best on an OLED screen, and saves power there.",
-    "nl": "In donker: alles helemaal zwart, ook de taakbalk, de menu's en de BugOS-achtergrond (je eigen foto blijft). Mooist op een OLED-scherm, en zuiniger."
+    "en": "Black windows, menus and taskbar in dark mode. For OLED screens.",
+    "nl": "Zwarte vensters, menu's en taakbalk in de donkere stand. Voor OLED-schermen."
    },
    "section": {
     "en": "Theme",
@@ -1322,8 +1326,8 @@
     "nl": "Niet storen"
    },
    "description": {
-    "en": "No messages on screen until you turn this off again. You find them in the list later.",
-    "nl": "Geen berichtjes in beeld tot je dit weer uitzet. Je vindt ze later terug in de lijst."
+    "en": "Notifications go straight to the notification center.",
+    "nl": "Meldingen gaan meteen naar het meldingencentrum."
    }
   },
   {
@@ -1335,8 +1339,8 @@
     "nl": "Stil tijdens games en films"
    },
    "description": {
-    "en": "When something fills the whole screen",
-    "nl": "Als iets het hele scherm vult"
+    "en": "When an app fills the whole screen",
+    "nl": "Als een app het hele scherm vult"
    }
   },
   {
@@ -1350,12 +1354,13 @@
   },
   {
    "page": "meldingen",
-   "anchor": "see-what-a-notification-looks-like",
+   "anchor": "test-notification",
    "kind": "row",
    "title": {
-    "en": "See what a notification looks like",
-    "nl": "Zo ziet een melding eruit"
-   }
+    "en": "Test notification",
+    "nl": "Proefmelding"
+   },
+   "keywords": "see what a notification looks like example zo ziet een melding eruit voorbeeld"
   },
   {
    "page": "meldingen",
@@ -1437,16 +1442,17 @@
   },
   {
    "page": "muis",
-   "anchor": "scroll-like-on-a-mac",
+   "anchor": "natural-scrolling",
    "kind": "row",
    "title": {
-    "en": "Scroll like on a Mac",
-    "nl": "Scrollen zoals op een Mac"
+    "en": "Natural scrolling",
+    "nl": "Natuurlijk scrollen"
    },
    "description": {
-    "en": "Wheel towards you goes up. Off: like on Windows.",
-    "nl": "Wieltje naar je toe gaat omhoog. Uit: zoals in Windows."
-   }
+    "en": "Content follows the wheel",
+    "nl": "De inhoud volgt het wieltje"
+   },
+   "keywords": "scroll like on a mac reverse inverted direction scrollen zoals op een mac omgekeerd scrollrichting"
   },
   {
    "page": "muis",
@@ -1547,8 +1553,8 @@
     "nl": "Dubbelklikken om te openen"
    },
    "description": {
-    "en": "Like in Windows. Off: one click opens a file or folder.",
-    "nl": "Zoals in Windows. Uit: één klik opent een bestand of map."
+    "en": "Off: one click opens a file or folder",
+    "nl": "Uit: één klik opent een bestand of map"
    },
    "section": {
     "en": "Clicking",
@@ -1566,37 +1572,39 @@
   },
   {
    "page": "toetsenbord",
-   "anchor": "holding-a-key-repeats-it",
+   "anchor": "repeat-keys",
    "kind": "row",
    "title": {
-    "en": "Holding a key repeats it",
-    "nl": "Toets ingedrukt houden herhaalt hem"
+    "en": "Repeat keys",
+    "nl": "Toetsen herhalen"
    },
    "description": {
-    "en": "Hold down the a and you get aaaaa",
-    "nl": "Houd je de a ingedrukt, dan komt er aaaaa"
+    "en": "Repeats a key while you hold it",
+    "nl": "Herhaalt een toets zolang je hem ingedrukt houdt"
    },
    "section": {
     "en": "Typing",
     "nl": "Typen"
-   }
+   },
+   "keywords": "key repeat holding a key repeats it toets ingedrukt houden herhaalt hem"
   },
   {
    "page": "toetsenbord",
-   "anchor": "wait-before-repeating-starts",
+   "anchor": "repeat-delay",
    "kind": "row",
    "title": {
-    "en": "Wait before repeating starts",
-    "nl": "Wachten voor het herhalen begint"
+    "en": "Repeat delay",
+    "nl": "Herhaalvertraging"
    },
    "description": {
-    "en": "Long: less chance of accidental double letters",
-    "nl": "Lang: minder kans op per ongeluk dubbele letters"
+    "en": "How long you hold a key before it repeats",
+    "nl": "Hoelang je een toets vasthoudt voor hij herhaalt"
    },
    "section": {
     "en": "Typing",
     "nl": "Typen"
-   }
+   },
+   "keywords": "wait before repeating starts wachten voor het herhalen begint"
   },
   {
    "page": "toetsenbord",
@@ -1604,7 +1612,7 @@
    "kind": "row",
    "title": {
     "en": "Repeat speed",
-    "nl": "Snelheid van herhalen"
+    "nl": "Herhaalsnelheid"
    },
    "section": {
     "en": "Typing",
@@ -1633,8 +1641,8 @@
     "nl": "NumLock aan bij het opstarten"
    },
    "description": {
-    "en": "The number pad on the right then types numbers straight away",
-    "nl": "Het cijferblok rechts typt dan meteen cijfers"
+    "en": "The number pad types numbers",
+    "nl": "Het numerieke toetsenblok typt cijfers"
    },
    "section": {
     "en": "Typing",
@@ -1643,11 +1651,11 @@
   },
   {
    "page": "toetsenbord",
-   "anchor": "section-shortcuts-win-the-windows-key",
+   "anchor": "section-shortcuts",
    "kind": "section",
    "title": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1659,8 +1667,8 @@
     "nl": "Startmenu openen"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1672,8 +1680,8 @@
     "nl": "Snelle lijst"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1685,8 +1693,8 @@
     "nl": "Bestanden"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1698,8 +1706,8 @@
     "nl": "Instellingen"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1711,8 +1719,8 @@
     "nl": "Knipprogramma"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1724,8 +1732,8 @@
     "nl": "Emoji"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1737,8 +1745,8 @@
     "nl": "Klembord"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1750,8 +1758,8 @@
     "nl": "Vergrendelen"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1763,8 +1771,8 @@
     "nl": "Terminal"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1776,8 +1784,8 @@
     "nl": "Taakbeheer"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1789,8 +1797,8 @@
     "nl": "Prestatie-overlay"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1802,8 +1810,8 @@
     "nl": "Clip bewaren"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1815,8 +1823,8 @@
     "nl": "Opnemen starten of stoppen"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1828,8 +1836,8 @@
     "nl": "Contrastthema aan of uit"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1841,8 +1849,8 @@
     "nl": "Ander venster"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1854,8 +1862,8 @@
     "nl": "Schermlezer aan of uit"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -1871,8 +1879,8 @@
     "nl": "Alle sneltoetsen bekijken en veranderen"
    },
    "section": {
-    "en": "Shortcuts (Win = the Windows key)",
-    "nl": "Sneltoetsen (Win = de Windows-toets)"
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
    }
   },
   {
@@ -2154,11 +2162,11 @@
   },
   {
    "page": "zien",
-   "anchor": "big-letters",
+   "anchor": "large-text",
    "kind": "row",
    "title": {
-    "en": "Big letters",
-    "nl": "Grote letters"
+    "en": "Large text",
+    "nl": "Grote tekst"
    },
    "description": {
     "en": "In menus, buttons and windows",
@@ -2167,7 +2175,8 @@
    "section": {
     "en": "Vision",
     "nl": "Zien"
-   }
+   },
+   "keywords": "big letters bigger font size grote letters groter lettertype"
   },
   {
    "page": "zien",
@@ -2219,20 +2228,21 @@
   },
   {
    "page": "zien",
-   "anchor": "lost-the-pointer-shake-the-mouse",
+   "anchor": "shake-the-mouse-to-find-the-pointer",
    "kind": "row",
    "title": {
-    "en": "Lost the pointer? Shake the mouse",
-    "nl": "Muisaanwijzer kwijt? Schud de muis"
+    "en": "Shake the mouse to find the pointer",
+    "nl": "Schud de muis om de aanwijzer te vinden"
    },
    "description": {
-    "en": "It grows for a moment so you can find it",
-    "nl": "Dan wordt hij even groot, zodat je hem terugvindt"
+    "en": "The pointer grows for a moment",
+    "nl": "De aanwijzer wordt even groot"
    },
    "section": {
     "en": "Vision",
     "nl": "Zien"
-   }
+   },
+   "keywords": "lost locate cursor muisaanwijzer kwijt zoeken"
   },
   {
    "page": "zien",
@@ -2262,20 +2272,21 @@
   },
   {
    "page": "zien",
-   "anchor": "bring-the-whole-screen-closer",
+   "anchor": "zoom",
    "kind": "row",
    "title": {
-    "en": "Bring the whole screen closer",
-    "nl": "Het hele scherm dichterbij halen"
+    "en": "Zoom",
+    "nl": "Zoom"
    },
    "description": {
-    "en": "Or hold the Windows key and press + or −",
-    "nl": "Of houd de Windows-toets ingedrukt en druk op + of −"
+    "en": "Windows key and + or −",
+    "nl": "Windows-toets en + of −"
    },
    "section": {
     "en": "Magnifier",
     "nl": "Vergrootglas"
-   }
+   },
+   "keywords": "magnifier vergrootglas bring the whole screen closer het hele scherm dichterbij halen"
   },
   {
    "page": "zien",
@@ -2295,8 +2306,8 @@
     "nl": "Kleurfilter"
    },
    "description": {
-    "en": "Tell colours apart more easily, or make everything grey",
-    "nl": "Kleuren makkelijker uit elkaar houden, of alles grijs"
+    "en": "For colour blindness, or greyscale",
+    "nl": "Voor kleurenblindheid, of alles in grijs"
    },
    "section": {
     "en": "Colour filters",
@@ -2313,8 +2324,8 @@
     "nl": "Kleuren omkeren"
    },
    "description": {
-    "en": "Or press Windows key + Ctrl + I",
-    "nl": "Of druk op Windows-toets + Ctrl + I"
+    "en": "Windows key + Ctrl + I",
+    "nl": "Windows-toets + Ctrl + I"
    },
    "section": {
     "en": "Colour filters",
@@ -2357,8 +2368,8 @@
     "nl": "Scherm laten flitsen bij waarschuwingen"
    },
    "description": {
-    "en": "Instead of only a sound",
-    "nl": "In plaats van alleen een geluid"
+    "en": "With the sound of an alert",
+    "nl": "Bij het geluid van een waarschuwing"
    },
    "section": {
     "en": "Hearing",
@@ -2401,8 +2412,8 @@
     "nl": "Plaktoetsen"
    },
    "description": {
-    "en": "Keys one after the other instead of together: first Ctrl, then C",
-    "nl": "Toetsen na elkaar in plaats van tegelijk: eerst Ctrl, dan C"
+    "en": "Press key combinations one key at a time",
+    "nl": "Druk toetscombinaties toets voor toets in"
    },
    "section": {
     "en": "Keyboard and reading aloud",
@@ -2418,8 +2429,8 @@
     "nl": "Langzame toetsen"
    },
    "description": {
-    "en": "A key only counts when you hold it a moment, against accidental presses",
-    "nl": "Een toets telt pas als je hem even vasthoudt, tegen per ongeluk drukken"
+    "en": "A key only counts when you hold it a moment",
+    "nl": "Een toets telt pas als je hem even vasthoudt"
    },
    "section": {
     "en": "Keyboard and reading aloud",
@@ -2576,37 +2587,39 @@
   },
   {
    "page": "tijd",
-   "anchor": "login-screen",
+   "anchor": "sign-in-screen",
    "kind": "row",
    "title": {
-    "en": "Login screen",
+    "en": "Sign-in screen",
     "nl": "Inlogscherm"
    },
    "section": {
     "en": "Keyboard",
     "nl": "Toetsenbord"
-   }
+   },
+   "keywords": "login screen log in"
   },
   {
    "page": "inloggen",
-   "anchor": "log-in-without-a-password",
+   "anchor": "sign-in-automatically",
    "kind": "row",
    "title": {
-    "en": "Log in without a password",
-    "nl": "Inloggen zonder wachtwoord"
+    "en": "Sign in automatically",
+    "nl": "Automatisch inloggen"
    },
    "description": {
-    "en": "Handy at home. Note: anyone who turns on the computer can then reach your files.",
-    "nl": "Handig thuis. Let op: iedereen die de computer aanzet, kan dan bij je bestanden."
-   }
+    "en": "Anyone who turns on the computer can open your files.",
+    "nl": "Iedereen die de computer aanzet, kan bij je bestanden."
+   },
+   "keywords": "log in login without a password automatic login autologin inloggen zonder wachtwoord"
   },
   {
    "page": "inloggen",
-   "anchor": "section-sign-in-options",
+   "anchor": "section-ways-to-sign-in",
    "kind": "section",
    "title": {
-    "en": "Sign-in options",
-    "nl": "Aanmeldopties"
+    "en": "Ways to sign in",
+    "nl": "Manieren om in te loggen"
    }
   },
   {
@@ -2622,8 +2635,8 @@
     "nl": "Ontgrendel het scherm en bevestig wijzigingen met je vinger"
    },
    "section": {
-    "en": "Sign-in options",
-    "nl": "Aanmeldopties"
+    "en": "Ways to sign in",
+    "nl": "Manieren om in te loggen"
    }
   },
   {
@@ -2637,20 +2650,21 @@
   },
   {
    "page": "inloggen",
-   "anchor": "lock-by-itself-when-you-step-away",
+   "anchor": "lock-automatically",
    "kind": "row",
    "title": {
-    "en": "Lock by itself when you step away",
-    "nl": "Vanzelf op slot als je even weg bent"
+    "en": "Lock automatically",
+    "nl": "Automatisch vergrendelen"
    },
    "description": {
-    "en": "Your password is needed after that",
-    "nl": "Daarna is je wachtwoord nodig"
+    "en": "When you don't use the computer",
+    "nl": "Als je de computer niet gebruikt"
    },
    "section": {
     "en": "Screen lock",
     "nl": "Scherm op slot"
-   }
+   },
+   "keywords": "lock by itself when you step away screen timeout vanzelf op slot als je even weg bent"
   },
   {
    "page": "inloggen",
@@ -2667,20 +2681,21 @@
   },
   {
    "page": "inloggen",
-   "anchor": "stepping-away",
+   "anchor": "lock-the-screen",
    "kind": "row",
    "title": {
-    "en": "Stepping away?",
-    "nl": "Even weg?"
+    "en": "Lock the screen",
+    "nl": "Scherm vergrendelen"
    },
    "description": {
-    "en": "Like Windows key + L",
-    "nl": "Zoals Windows-toets + L"
+    "en": "Windows key + L",
+    "nl": "Windows-toets + L"
    },
    "section": {
     "en": "Screen lock",
     "nl": "Scherm op slot"
-   }
+   },
+   "keywords": "stepping away even weg op slot"
   },
   {
    "page": "inloggen",
@@ -2700,8 +2715,8 @@
     "nl": "Iemand toevoegen"
    },
    "description": {
-    "en": "A separate account for someone else, with their own files and settings",
-    "nl": "Een eigen account voor iemand anders, met eigen bestanden en instellingen"
+    "en": "An account with their own files and settings",
+    "nl": "Een account met eigen bestanden en instellingen"
    },
    "section": {
     "en": "Other people",
@@ -2882,8 +2897,8 @@
     "nl": "Recente bestanden wissen"
    },
    "description": {
-    "en": "Only the lists, Recently used in Start too",
-    "nl": "Alleen de lijsten, ook Onlangs gebruikt in Start"
+    "en": "Clears the lists, not the files",
+    "nl": "Wist de lijsten, niet de bestanden"
    },
    "section": {
     "en": "Activity",
@@ -3411,11 +3426,11 @@
   },
   {
    "page": "programmas",
-   "anchor": "section-click-to-choose-another-program",
+   "anchor": "section-links-and-files",
    "kind": "section",
    "title": {
-    "en": "Click … to choose another program",
-    "nl": "Klik op … om een ander programma te kiezen"
+    "en": "Links and files",
+    "nl": "Links en bestanden"
    }
   },
   {
@@ -3427,8 +3442,8 @@
     "nl": "Internet"
    },
    "section": {
-    "en": "Click … to choose another program",
-    "nl": "Klik op … om een ander programma te kiezen"
+    "en": "Links and files",
+    "nl": "Links en bestanden"
    }
   },
   {
@@ -3440,8 +3455,8 @@
     "nl": "E-mail"
    },
    "section": {
-    "en": "Click … to choose another program",
-    "nl": "Klik op … om een ander programma te kiezen"
+    "en": "Links and files",
+    "nl": "Links en bestanden"
    }
   },
   {
@@ -3453,8 +3468,8 @@
     "nl": "Foto's"
    },
    "section": {
-    "en": "Click … to choose another program",
-    "nl": "Klik op … om een ander programma te kiezen"
+    "en": "Links and files",
+    "nl": "Links en bestanden"
    }
   },
   {
@@ -3466,8 +3481,8 @@
     "nl": "Muziek"
    },
    "section": {
-    "en": "Click … to choose another program",
-    "nl": "Klik op … om een ander programma te kiezen"
+    "en": "Links and files",
+    "nl": "Links en bestanden"
    }
   },
   {
@@ -3479,8 +3494,8 @@
     "nl": "Video's"
    },
    "section": {
-    "en": "Click … to choose another program",
-    "nl": "Klik op … om een ander programma te kiezen"
+    "en": "Links and files",
+    "nl": "Links en bestanden"
    }
   },
   {
@@ -3492,8 +3507,8 @@
     "nl": "PDF-bestanden"
    },
    "section": {
-    "en": "Click … to choose another program",
-    "nl": "Klik op … om een ander programma te kiezen"
+    "en": "Links and files",
+    "nl": "Links en bestanden"
    }
   },
   {
@@ -3505,8 +3520,8 @@
     "nl": "Documenten (Word)"
    },
    "section": {
-    "en": "Click … to choose another program",
-    "nl": "Klik op … om een ander programma te kiezen"
+    "en": "Links and files",
+    "nl": "Links en bestanden"
    }
   },
   {
@@ -3518,8 +3533,8 @@
     "nl": "Rekenbladen (Excel)"
    },
    "section": {
-    "en": "Click … to choose another program",
-    "nl": "Klik op … om een ander programma te kiezen"
+    "en": "Links and files",
+    "nl": "Links en bestanden"
    }
   },
   {
@@ -3531,8 +3546,8 @@
     "nl": "Presentaties (PowerPoint)"
    },
    "section": {
-    "en": "Click … to choose another program",
-    "nl": "Klik op … om een ander programma te kiezen"
+    "en": "Links and files",
+    "nl": "Links en bestanden"
    }
   },
   {
@@ -3544,8 +3559,8 @@
     "nl": "Zip-bestanden"
    },
    "section": {
-    "en": "Click … to choose another program",
-    "nl": "Klik op … om een ander programma te kiezen"
+    "en": "Links and files",
+    "nl": "Links en bestanden"
    }
   },
   {
@@ -3557,8 +3572,8 @@
     "nl": "Tekstbestanden"
    },
    "section": {
-    "en": "Click … to choose another program",
-    "nl": "Klik op … om een ander programma te kiezen"
+    "en": "Links and files",
+    "nl": "Links en bestanden"
    }
   },
   {
@@ -3568,10 +3583,6 @@
    "title": {
     "en": "Windows virtual machine",
     "nl": "Windows virtuele machine"
-   },
-   "description": {
-    "en": "Running",
-    "nl": "Actief"
    },
    "keywords": "set up start stop instellen starten stoppen iso"
   },
@@ -3841,8 +3852,8 @@
     "nl": "Lichte stand"
    },
    "description": {
-    "en": "Heavy effects off, so an older computer stays fast.",
-    "nl": "Zware effecten uit, zodat een oudere computer vlot blijft."
+    "en": "Turns off heavy effects on an older computer.",
+    "nl": "Zet zware effecten uit op een oudere computer."
    },
    "section": {
     "en": "Play and work",
@@ -4029,11 +4040,11 @@
   },
   {
    "page": "spelen",
-   "anchor": "no-home-made-keys",
+   "anchor": "no-custom-keys",
    "kind": "row",
    "title": {
-    "en": "No home-made keys",
-    "nl": "Geen zelfgemaakte sleutels"
+    "en": "No custom keys",
+    "nl": "Geen eigen sleutels"
    },
    "section": {
     "en": "Ready for anti-cheat?",
@@ -4624,11 +4635,11 @@
   },
   {
    "page": "updates",
-   "anchor": "section-handy-tools",
+   "anchor": "section-tools",
    "kind": "section",
    "title": {
-    "en": "Handy tools",
-    "nl": "Handige hulpmiddelen"
+    "en": "Tools",
+    "nl": "Hulpmiddelen"
    }
   },
   {
@@ -4640,12 +4651,12 @@
     "nl": "Taakbeheer"
    },
    "description": {
-    "en": "See what your computer does, close a program that is stuck.",
+    "en": "See apps, processes and performance.",
     "nl": "Zien wat je computer doet, een programma sluiten dat vastzit."
    },
    "section": {
-    "en": "Handy tools",
-    "nl": "Handige hulpmiddelen"
+    "en": "Tools",
+    "nl": "Hulpmiddelen"
    }
   },
   {
@@ -4657,12 +4668,12 @@
     "nl": "Back-up"
    },
    "description": {
-    "en": "Your files safe on a USB drive.",
-    "nl": "Je bestanden veilig op een USB-schijf."
+    "en": "A copy of your files on a USB drive.",
+    "nl": "Een kopie van je bestanden op een USB-schijf."
    },
    "section": {
-    "en": "Handy tools",
-    "nl": "Handige hulpmiddelen"
+    "en": "Tools",
+    "nl": "Hulpmiddelen"
    }
   },
   {
@@ -4678,17 +4689,17 @@
     "nl": "Veelvoorkomende problemen vinden en oplossen."
    },
    "section": {
-    "en": "Handy tools",
-    "nl": "Handige hulpmiddelen"
+    "en": "Tools",
+    "nl": "Hulpmiddelen"
    }
   },
   {
    "page": "updates",
-   "anchor": "section-for-advanced-users",
+   "anchor": "section-advanced",
    "kind": "section",
    "title": {
-    "en": "For advanced users",
-    "nl": "Voor gevorderden"
+    "en": "Advanced",
+    "nl": "Geavanceerd"
    }
   },
   {
@@ -4700,12 +4711,12 @@
     "nl": "Updatedetails"
    },
    "description": {
-    "en": "Versions on this computer, when BugOS checked and updated, packages and apps.",
-    "nl": "Versies op deze computer, wanneer BugOS keek en bijwerkte, pakketten en apps."
+    "en": "Versions, history, packages and apps.",
+    "nl": "Versies, geschiedenis, pakketten en apps."
    },
    "section": {
-    "en": "For advanced users",
-    "nl": "Voor gevorderden"
+    "en": "Advanced",
+    "nl": "Geavanceerd"
    }
   },
   {
@@ -4721,8 +4732,8 @@
     "nl": "Alle apparaten, hun stuurprogramma en firmware-updates."
    },
    "section": {
-    "en": "For advanced users",
-    "nl": "Voor gevorderden"
+    "en": "Advanced",
+    "nl": "Geavanceerd"
    }
   },
   {
@@ -4860,8 +4871,8 @@
     "nl": "Suggesties tonen bij vastklikken"
    },
    "description": {
-    "en": "When I snap a window, suggest what I can snap next to it",
-    "nl": "Als ik een venster vastklik, voorstellen wat ernaast kan"
+    "en": "When you snap a window, suggest what to snap next to it",
+    "nl": "Als je een venster vastklikt, voorstellen wat ernaast kan"
    },
    "keywords": "snap assist suggesties voorstellen naast elkaar other windows"
   },
@@ -4892,17 +4903,17 @@
     "nl": "Opslag bekijken"
    },
    "description": {
-    "en": "Your drives, how much space is free and what takes up the most space (in Files)",
-    "nl": "Je schijven, hoeveel ruimte er vrij is en wat de meeste ruimte inneemt (in Bestanden)"
+    "en": "Drives, free space and what takes up the most space",
+    "nl": "Schijven, vrije ruimte en wat de meeste ruimte inneemt"
    }
   },
   {
    "page": "over",
-   "anchor": "section-for-advanced-users",
+   "anchor": "section-advanced",
    "kind": "section",
    "title": {
-    "en": "For advanced users",
-    "nl": "Voor gevorderden"
+    "en": "Advanced",
+    "nl": "Geavanceerd"
    }
   },
   {
@@ -4914,12 +4925,12 @@
     "nl": "Geavanceerde instellingen"
    },
    "description": {
-    "en": "All settings of KDE, the part BugOS runs on. You normally never need to be here.",
-    "nl": "Alle instellingen van KDE, het onderdeel waar BugOS op draait. Hier hoef je normaal niet te zijn."
+    "en": "All settings of KDE",
+    "nl": "Alle instellingen van KDE"
    },
    "section": {
-    "en": "For advanced users",
-    "nl": "Voor gevorderden"
+    "en": "Advanced",
+    "nl": "Geavanceerd"
    }
   },
   {

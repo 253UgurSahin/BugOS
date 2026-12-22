@@ -5246,10 +5246,10 @@ class Winkel(Venster):
             self.meld(t("Overstappen kan hier niet: deze computer haalt zijn updates niet bij BugOS.",
                         "Switching is not possible here: this computer does not get its updates from BugOS."), "fout")
             return
-        uitleg = t(f"BugOS haalt {naam} op (een paar GB) en zet hem klaar. Na het opnieuw opstarten gebruik je hem. Je "
-                   "bestanden en apps blijven. Terug kan altijd: kies bij het opstarten de vorige versie.",
-                   f"BugOS downloads {naam} (a few GB) and prepares it. After a restart you use it. Your files and apps "
-                   "stay. You can always go back: choose the previous version when the computer starts.")
+        uitleg = t("BugOS haalt {naam} op (een paar GB) en gebruikt die na opnieuw opstarten. Je bestanden en apps blijven. "
+                   "Bij het opstarten kun je terug naar de vorige versie.",
+                   "BugOS downloads {naam} (a few GB) and uses it after a restart. Your files and apps stay. "
+                   "You can go back to the previous version when the computer starts.").format(naam=naam)
         if doel == "nvidia" and dr.key_state() == "add":
             uitleg += "\n\n" + t("Secure Boot staat aan. Je voegt daarom ook de sleutel van het stuurprogramma toe, en "
                                  "bevestigt die bij het opnieuw opstarten op een blauw scherm.",

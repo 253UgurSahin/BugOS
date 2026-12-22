@@ -4,8 +4,8 @@
 <policyconfig>
   <vendor>BugOS</vendor>
   <action id="org.bugos.login">
-    <description>Sign in without a password (on or off)</description>
-    <description xml:lang="nl">Inloggen zonder wachtwoord aan- of uitzetten</description>
+    <description>Turn automatic sign-in on or off</description>
+    <description xml:lang="nl">Automatisch inloggen aan- of uitzetten</description>
     <message>Enter your password to change how you sign in</message>
     <message xml:lang="nl">Typ je wachtwoord om te veranderen hoe je inlogt</message>
     <defaults>

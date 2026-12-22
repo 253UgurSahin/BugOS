@@ -58,7 +58,7 @@ class AdvancedPage(Blad):
         self.nothing.hide()
         self.lay.addWidget(self.nothing)
         self.waiting = Groep()
-        self.waiting.voeg(Rij("klok", t("Even kijken welke instellingen er zijn...", "Looking up the settings...")))
+        self.waiting.voeg(Rij("klok", t("Instellingen ophalen…", "Looking up the settings…")))
         self.box_lay.addWidget(self.waiting)
 
     def ververs(self) -> None:

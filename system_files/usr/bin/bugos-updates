@@ -431,11 +431,11 @@ status)
     fi
     if [ "$VORM" = --zin ]; then
         if [ "$MODUS" = hand ]; then
-            t "Updates: je kiest zelf wanneer. BugOS meldt het als er een nieuwe versie is (Instellingen > Updates)." \
-                "Updates: you choose when. BugOS tells you when a new version is available (Settings > Updates)."
+            t "Automatische updates staan uit. Je krijgt een melding als er een update is (Instellingen > Updates)." \
+                "Automatic updates are off. You'll be notified when an update is available (Settings > Updates)."
         else
-            t "Updates gaan vanzelf, stil op de achtergrond (Instellingen > Updates)." \
-                "Updates are automatic, quietly in the background (Settings > Updates)."
+            t "Automatische updates staan aan (Instellingen > Updates)." \
+                "Automatic updates are on (Settings > Updates)."
         fi
     else
         echo "$MODUS"

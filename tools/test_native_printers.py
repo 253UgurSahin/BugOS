@@ -1308,7 +1308,7 @@ wacht()
 klopt(len(pg.rijen) == 11 and list(pg.rijen)[5:10] == ["pdf", "kantoor", "rekenen", "presentaties", "zip"]
       and pg.rijen["kantoor"].uitleg.text() == "LibreOffice Writer" and pg.rijen["zip"].uitleg.text() == "Uitpakken"
       and pg.rijen["presentaties"].uitleg.text() == "LibreOffice Impress"
-      and pg.ander.text() == "Een ander soort bestand...",
+      and pg.ander.text() == "Een ander soort bestand…",
       f"programma's: elf soorten (ook Word, Excel, PowerPoint en zip) en 'Een ander soort bestand...' "
       f"({[(k, r.uitleg.text()) for k, r in pg.rijen.items()]})")
 _keuzes_rij: list = []

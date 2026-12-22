@@ -105,11 +105,11 @@ klopt '[ $code -eq 0 ] && [ "$(cat "$TMP/uit")" = hand ]' "A-15: 'status --kort'
 draai bugos-updates status
 klopt '[ "$(cat "$TMP/uit")" = hand ]' "A-15: 'status' zonder terminal (een programma leest het) geeft nog steeds alleen 'hand'"
 draai bugos-updates status --zin
-klopt 'grep -q "you choose when" "$TMP/uit" && ! grep -qx hand "$TMP/uit"' "A-15: 'status --zin' is een gewone zin, niet het woord 'hand'"
+klopt 'grep -q "Automatic updates are off" "$TMP/uit" && ! grep -qx hand "$TMP/uit"' "A-15: 'status --zin' is een gewone zin, niet het woord 'hand'"
 # Een echte terminal nadoen kan met 'script' (util-linux); zonder dat programma slaan we dit ene stuk over.
 if command -v script >/dev/null 2>&1; then
     HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" LC_ALL=C.UTF-8 script -qec "bash '$TMP/bugos-updates' status" /dev/null >"$TMP/uit" 2>&1
-    klopt 'grep -q "you choose when" "$TMP/uit"' "A-15: 'status' in een terminal is een zin voor mensen"
+    klopt 'grep -q "Automatic updates are off" "$TMP/uit"' "A-15: 'status' in een terminal is een zin voor mensen"
 fi
 draai bugos-updates help
 klopt '[ $code -eq 0 ] && grep -q "Settings > Updates" "$TMP/uit" && ! grep -q "mag-vanzelf" "$TMP/uit"' \
@@ -446,7 +446,7 @@ klopt '[ $code -ne 0 ] && grep -q "Visual Studio Code could not be installed" "$
 nep nmcli 'echo portal'
 rm -f "$TMP/vensters"
 draai bugos-developer aan
-klopt 'grep -qi "log in" "$TMP/vensters" && ! grep -qi "are you online" "$TMP/vensters"' "ontwikkelaar: wifi met inlogpagina -> 'log in'"
+klopt 'grep -q "sign in" "$TMP/vensters" && ! grep -qi "are you online" "$TMP/vensters"' "developer mode: Wi-Fi with a sign-in page -> 'sign in'"
 # U411: mislukt omdat de computer vol is: dat zeggen, niet 'ben je online?'.
 nep flatpak 'echo "error: No space left on device" >&2; exit 1'
 nep nmcli 'echo none'

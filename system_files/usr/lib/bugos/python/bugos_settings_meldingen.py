@@ -265,7 +265,7 @@ class ProgrammasPagina(Blad):
             rij = Rij(ic, t(nl, en), "…", meer_knop(lambda s=sleutel: self.keuzes(s)))
             self.lijst.voeg(rij)
             self.rijen[sleutel] = rij
-        self.ander = Knop(t("Een ander soort bestand...", "Another kind of file..."), "stil", "lijn:map")
+        self.ander = Knop(t("Een ander soort bestand…", "Another kind of file…"), "stil", "lijn:map")
         self.ander.clicked.connect(lambda _c=False: self.kies_bestand())
         self.lay.addWidget(self.ander, 0, Qt.AlignmentFlag.AlignLeft)
 
@@ -447,7 +447,7 @@ class PrinterInstellingen(QDialog):
         knoppen.addWidget(self.annuleer)
         knoppen.addWidget(self.bewaar)
         lay.addLayout(knoppen)
-        self.toon_banner(t("Instellingen ophalen...", "Getting the settings..."), "bezig")
+        self.toon_banner(t("Instellingen ophalen…", "Getting the settings…"), "bezig")
         self.knoppen_bijwerken()
         op_achtergrond(self, lambda: bi.printer_opties(p.naam), self.toon)
 
@@ -523,7 +523,7 @@ class PrinterInstellingen(QDialog):
         wijzigingen = self.wijzigingen()
         self.bezig = True
         self.knoppen_bijwerken()
-        self.toon_banner(t("Bewaren...", "Saving..."), "bezig")
+        self.toon_banner(t("Bewaren…", "Saving…"), "bezig")
 
         def af(soort) -> None:
             self.bezig = False
@@ -781,7 +781,7 @@ class PrinterToevoegen(QDialog):
                 self.toon_status(t(*GEEN_SOFTWARE), "info")
                 return
             items = list(lijst) if alles else \
-                list(lijst) + [("__alle__", t("Een ander merk of model...", "Another brand or model..."))]
+                list(lijst) + [("__alle__", t("Een ander merk of model…", "Another brand or model…"))]
             d = KiesDialoog(self, t("Kies merk en model", "Choose the brand and model"), items, lijst[0][0],
                             t("Typ merk en model, bijvoorbeeld LaserJet 1020", "Type brand and model, for example LaserJet 1020"))
             if alles and hint and d.zoekveld is not None:
@@ -971,7 +971,7 @@ class PrintersPagina(Blad):
             items.append(("aan", t("Verder printen", "Resume printing"), lambda: self.resume(p.naam)))
         elif self.beheerder:
             items.append(("maan", t("Printen pauzeren", "Pause printing"), lambda: self.doe(
-                lambda: bi.pauzeer_printer(p.naam), t("Even geduld...", "One moment..."), t("Gepauzeerd.", "Paused."))))
+                lambda: bi.pauzeer_printer(p.naam), t("Printer pauzeren…", "Pausing the printer…"), t("Gepauzeerd.", "Paused."))))
         items.append(("prullenbak", t("Printer verwijderen", "Remove printer"), lambda: self.verwijder(p)))
         return items
 
@@ -1028,7 +1028,7 @@ class PrintersPagina(Blad):
                           "Remove {naam}? You can add it again later.").format(naam=p.omschrijving),
                         t("Verwijderen", "Remove"), enter_is_nee=True):
             return
-        self.doe(lambda: bi.verwijder_printer(p.naam), t("Printer verwijderen...", "Removing the printer..."),
+        self.doe(lambda: bi.verwijder_printer(p.naam), t("Printer verwijderen…", "Removing the printer…"),
                  t("Printer verwijderd.", "Printer removed."))
 
     def doe(self, werk, bezig: str, klaar: str) -> None:
