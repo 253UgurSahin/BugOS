@@ -677,6 +677,7 @@ LaagVenster {
                         // A cable connection: a screen with a cable, like Windows 11 (bugos-internet), not KDE's RJ45 socket, which is an unclear box this small.
                         if (s.internet === "kabel") return "bugos-internet"
                         if (s.internet === "wifi") return "network-wireless"
+                        if (s.internet === "mobiel") return "network-mobile-100"   // a SIM card, or a phone over Bluetooth
                         if (s.internet === "geen") return s.wifi === true ? "network-wireless-disconnected" : "network-offline"
                         return s.wifi === true ? "network-wireless" : "bugos-internet"
                     }
@@ -696,6 +697,7 @@ LaagVenster {
                         const s = paneel.status, delen = []
                         if (s.internet === "kabel") delen.push(paneel.r.tr("internet via de kabel", "internet over cable"))
                         else if (s.internet === "wifi") delen.push(paneel.r.tr("internet via wifi", "internet over Wi-Fi"))
+                        else if (s.internet === "mobiel") delen.push(paneel.r.tr("mobiel internet", "mobile internet"))
                         else if (s.internet === "geen") delen.push(paneel.r.tr("geen internet", "no internet"))
                         if (typeof s.volume === "number")
                             delen.push(s.stil === true ? paneel.r.tr("geluid uit", "muted") : paneel.r.tr("volume ", "volume ") + s.volume + "%")

@@ -1673,6 +1673,13 @@ wacht(50)
 _thema = ROOT / "system_files/usr/share/icons/BugOS/status/scalable"
 klopt(snelk.property("internetIcoon") == "bugos-internet" and (_thema / "bugos-internet.svg").exists(),
       f"tray: internet over a cable is the screen-with-cable icon of the BugOS icon theme ({snelk.property('internetIcoon')})")
+root.setProperty("trayStatus", {"internet": "mobiel", "wifi": True, "volume": 30, "stil": False, "batterij": None})
+wacht(50)
+klopt(snelk.property("internetIcoon") == "network-mobile-100" and (_thema / "network-mobile-100.svg").exists()
+      and any(w in snelk.property("naam") for w in ("mobiel internet", "mobile internet")),
+      f"tray: internet over a SIM card or a phone has the icon of a mobile signal ({snelk.property('internetIcoon')}, {snelk.property('naam')})")
+root.setProperty("trayStatus", {"internet": "kabel", "wifi": False, "volume": 30, "stil": False, "batterij": None})
+wacht(50)
 # A busy computer: bugos-start-data names what it could not read in time ('late'). The taskbar and the quick menu keep
 # the state they had; they said "no internet" and the sound icon disappeared.
 _bezig = {"internet": None, "wifi": None, "volume": None, "stil": None, "batterij": 41, "laadt": False,

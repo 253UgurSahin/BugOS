@@ -1447,6 +1447,14 @@ def _quick_accessibility() -> dict | None:
     return {"magnifier": _magnifier_file().exists(), **values}
 
 
+def internet_over(connected: set[str]) -> str:
+    """What the internet comes over, from the types of the connected devices (nmcli): "kabel", "wifi", "mobiel" or "geen".
+    A SIM card is gsm or cdma (modem until NetworkManager knows which), a phone over Bluetooth is bt: they said "no
+    internet" (B201). A VPN, a bridge or lo is connected as well, but is not where the internet comes from."""
+    return ("kabel" if "ethernet" in connected else "wifi" if "wifi" in connected
+            else "mobiel" if connected & {"gsm", "cdma", "modem", "bt"} else "geen")
+
+
 def _snel_netwerk() -> dict:
     s: dict = {}
     # Geen wifi in deze computer (een pc aan een kabel)? Dan geen tegel, ook al zegt nmcli 'enabled' (U111).
@@ -1462,8 +1470,7 @@ def _snel_netwerk() -> dict:
     # The Wi-Fi network you are on, for the quick menu's Wi-Fi tile (the active connection's name, no scan).
     s["wifi_naam"] = wifi_netwerk() if "wifi" in verbonden else ""
     # None: (nog) onbekend, dan toont de taakbalk geen 'geen internet'.
-    s["internet"] = ("kabel" if "ethernet" in verbonden else "wifi" if "wifi" in verbonden
-                     else "geen" if apparaten else None)
+    s["internet"] = internet_over(verbonden) if apparaten else None
     return s
 
 
@@ -1546,7 +1553,7 @@ def tray_status() -> dict:
                 delen = regel.split(":")
                 if len(delen) >= 2 and delen[1].startswith("connected"):
                     soorten.add(delen[0])
-            s["internet"] = "kabel" if "ethernet" in soorten else "wifi" if "wifi" in soorten else "geen"
+            s["internet"] = internet_over(soorten)
         (s["volume"], s["stil"]), op_tijd = volume.result()
         late += [] if op_tijd else ["volume", "stil"]
     s["batterij"], s["laadt"] = batterij()

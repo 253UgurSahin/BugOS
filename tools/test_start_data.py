@@ -1402,6 +1402,19 @@ os.environ["PATH"] = f"{NEP}:{schoon_pad()}"
 nep("nmcli", "ethernet:connected")
 nep("wpctl", "Volume: 0.75")
 _answered = (_sd.tray_status(), _sd.snel_status())
+# B201: a SIM card (NetworkManager says gsm or cdma, modem as long as it does not know which) or a phone over Bluetooth (bt)
+# is internet too; the taskbar said "no internet". What only looks connected (a VPN, a bridge of containers, lo) is not.
+_kinds = {}
+for _devices, _kind in (("wifi:disconnected\ngsm:connected", "mobiel"), ("cdma:connected", "mobiel"), ("modem:connected", "mobiel"),
+                        ("bt:connected\nwifi:unavailable", "mobiel"), ("gsm:connected\nwifi:connected", "wifi"),
+                        ("gsm:connected\nethernet:connected", "kabel"), ("gsm:disconnected\nbt:disconnected", "geen"),
+                        ("wifi:disconnected\ntun:connected (externally)\nbridge:connected (externally)\nloopback:connected (externally)", "geen")):
+    nep("nmcli", _devices)
+    _got = (_sd.tray_status()["internet"], _sd.snel_status()["internet"])
+    if _got != (_kind, _kind):
+        _kinds[_devices] = _got
+klopt(not _kinds, f"B201: internet over a SIM card or a phone counts as internet, on the taskbar and in the quick menu (wrong: {_kinds})")
+nep("nmcli", "ethernet:connected")
 _sd.ANSWER_TIME = 0.3
 for _naam in ("nmcli", "wpctl"):
     (NEP / _naam).write_text("#!/usr/bin/bash\nexec sleep 3\n")
