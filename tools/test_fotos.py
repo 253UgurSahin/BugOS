@@ -170,8 +170,21 @@ camera = met_exif(kaal, exif_blok("<", [(0x010F, 2, "Canon"), (0x0110, 2, "Canon
 e = fo.lees_exif(camera)
 klopt(e.heeft_exif and e.camera == "Canon EOS 80D" and e.datum == "2024:07:21 14:03:09" and e.orientatie is None,
       f"EXIF van een camera (Intel-volgorde): datum en camera ({e.camera!r}, {e.datum!r})")
-klopt(fo.met_orientatie(camera, 6) is None,
-      "wel EXIF maar geen stand-getal: dat kan niet zomaar (dan wordt de foto echt gedraaid opgeslagen)")
+# B501: EXIF without that number (a camera without a position sensor): it is added, and nothing else changes. Photos compressed such a
+# photo again, and the date and the camera were gone.
+for _order, _name in (("<", "Intel"), (">", "Motorola")):
+    _old = met_exif(kaal, exif_blok(_order, [(0x010F, 2, "Canon"), (0x0110, 2, "Canon EOS 80D"), (0x0132, 2, "2024:07:22 10:00:00")],
+                                    [(0x9003, 2, "2024:07:21 14:03:09")]))
+    _new = fo.met_orientatie(_old, 6)
+    _e = fo.lees_exif(_new or b"")
+    klopt(_new is not None and _new[_new.index(b"\xff\xdb"):] == kaal[kaal.index(b"\xff\xdb"):] and (_e.camera, _e.datum, _e.orientatie)
+          == ("Canon EOS 80D", "2024:07:21 14:03:09", 6) and hoeken(zoals_getoond(_new)) == verwacht(6),
+          f"B501: EXIF without an orientation ({_name}): the number is added, the rest and the picture stay ({_e.camera!r}, {_e.datum!r})")
+    _again = fo.met_orientatie(_new or b"", 3)
+    klopt(_again is not None and len(_again) == len(_new) and hoeken(zoals_getoond(_again)) == verwacht(3),
+          f"B501: and the next time only the number changes ({_name})")
+_full = met_exif(kaal, exif_blok("<", [(0x010F, 2, "Canon"), (0x9999, 2, "x" * 65400)], [(0x9003, 2, "2024:07:21 14:03:09")]))
+klopt(fo.lees_exif(_full).camera == "Canon" and fo.met_orientatie(_full, 6) is None, "B501: no room left in the EXIF: that cannot be done")
 telefoon = met_exif(kaal, exif_blok(">", [(0x0112, 3, 1), (0x010F, 2, "Fairphone"), (0x0110, 2, "FP5")]))
 nieuw = fo.met_orientatie(telefoon, 8)
 klopt(nieuw is not None and len(nieuw) == len(telefoon) and fo.lees_exif(nieuw).orientatie == 8
@@ -671,12 +684,18 @@ w.start_crop()
 klopt(w.k_crop_replace.isVisible(), "B499: a photo of one picture can be replaced by its crop, as before")
 w.cancel_crop()
 (SCANS / "page.tif").write_bytes(tiff_pages([(255, 0, 0)], 300, 200))
+_needs = (SCANS / "page.tif").stat().st_size
 w.open_pad(str(SCANS / "page.tif"))
 w.draai(1)
 w._draai_klok.stop()
-klopt(w.bewaar_draai() and QImage(str(SCANS / "page.tif")).size().toTuple() == (200, 300)
+klopt(w.bewaar_draai() and zoals_getoond((SCANS / "page.tif").read_bytes()).size().toTuple() == (200, 300)
+      and (SCANS / "page.tif").stat().st_size < _needs + 200,
+      f"B499: a scan of one page is rotated, and does not get larger ({_needs} -> {(SCANS / 'page.tif').stat().st_size} bytes)")
+w.start_crop()
+w.beeld.set_crop((0.0, 0.0, 200.0, 290.0))
+klopt(w.k_crop_replace.isVisible() and w.save_crop(True) and QImage(str(SCANS / "page.tif")).size().toTuple() == (200, 290)
       and (SCANS / "page.tif").stat().st_size < 20000,
-      f"B499: a scan of one page is rotated, and compressed ({(SCANS / 'page.tif').stat().st_size} bytes)")
+      f"B499: a cropped scan is compressed ({(SCANS / 'page.tif').stat().st_size} bytes)")
 
 # B500: another program changes the photo that is open. Photos only followed the folder, which does not change when a program writes in the
 # file itself: it kept showing the old picture, and "Replace original" wrote that old picture back over the new one.
@@ -775,12 +794,65 @@ for _name in ("scan.tif", "drawing.png", "old.bmp"):
         resource.setrlimit(resource.RLIMIT_FSIZE, _limits)
         if not _short:
             _needs = _file.stat().st_size
-            klopt(_gelukt and QImage(str(_file)).size().toTuple() == (200, 300), f"B514: {_name}: with room enough it is rotated")
+            klopt(_gelukt and zoals_getoond(_file.read_bytes()).size().toTuple() == (200, 300),
+                  f"B514: {_name}: with room enough it is rotated")
         elif _gelukt or _file.read_bytes() != _data or "opslaan lukte niet" not in w.banner.tekst.text():
             _not_so[f"{_name}: {_short} of {_needs} bytes do not fit"] = (_gelukt, _file.stat().st_size, w.banner.tekst.text())
         _file.write_bytes(_data)
 klopt(not _not_so and len(list(FULL.iterdir())) == 3,
       f"B514: rotating on a full disk leaves the photo as it was, and says that it was not saved ({_not_so})")
+
+# B501: what the camera or the scanner wrote stays when Photos has to save the picture anew, or only sets the number.
+DETAILS = THUIS / "details"
+DETAILS.mkdir()
+
+
+def scan_page(date: bytes) -> bytes:
+    """A TIFF of one page that says when it was scanned (tag 306, behind the picture)."""
+    data = tiff_pages([(255, 0, 0)])
+    at = struct.unpack("<I", data[4:8])[0]
+    n = struct.unpack("<H", data[at:at + 2])[0]
+    entries = data[at + 2:at + 2 + 12 * n] + struct.pack("<HHII", 306, 2, len(date), at + 2 + 12 * (n + 1) + 4)
+    return data[:at] + struct.pack("<H", n + 1) + entries + bytes(4) + date
+
+
+def webp_with(exif: bytes) -> bytes:
+    """A WebP with this EXIF, as cwebp makes it from a photo."""
+    beside = TMP / "made.webp"
+    zoals_getoond(kaal).save(str(beside), "WEBP", 90)
+    part = beside.read_bytes()[12:]
+    parts = b"VP8X" + struct.pack("<I", 10) + bytes([8, 0, 0, 0, 59, 0, 0, 39, 0, 0]) + part + b"EXIF" + struct.pack("<I", len(exif)) + exif
+    parts += b"\0" * (len(parts) % 2)
+    return b"RIFF" + struct.pack("<I", 4 + len(parts)) + b"WEBP" + parts
+
+
+def turn(name: str, data: bytes, times: int = 1) -> bytes:
+    """What Photos makes of this file when you rotate it."""
+    (DETAILS / name).write_bytes(data)
+    w.open_pad(str(DETAILS / name))
+    for _ in range(times):
+        w.draai(1)
+        w._draai_klok.stop()
+        klopt(w.bewaar_draai(), f"B501: {name}: rotated and saved")
+    return (DETAILS / name).read_bytes()
+
+
+_new = turn("full.jpg", _full)
+_e = fo.lees_exif(_new)
+klopt((_e.camera, _e.datum) == ("Canon", "2024:07:21 14:03:09") and hoeken(zoals_getoond(_new)) == verwacht(6),
+      f"B501: a JPEG that has to be saved anew keeps its date and camera ({_e.camera!r}, {_e.datum!r})")
+_page = scan_page(b"2004:07:15 14:30:00\0")
+_new = turn("scan.tif", _page, 2)
+klopt(_new[8:8 + 60 * 40 * 3] == _page[8:8 + 60 * 40 * 3] and b"2004:07:15 14:30:00" in _new
+      and struct.unpack("<H", _new[struct.unpack("<I", _new[4:8])[0]:][:2]) == (11,) and zoals_getoond(_new).size().toTuple() == (60, 40),
+      "B501: a scan (TIFF) is turned with the same number: the picture and what the scanner wrote stay as they are")
+klopt(zoals_getoond(turn("scan.tif", _page)).size().toTuple() == (40, 60), "B501: a scan (TIFF) is shown turned")
+_tiff = exif_blok("<", [(0x010F, 2, "Canon"), (0x0112, 3, 6)], [(0x9003, 2, "2024:07:21 14:03:09")])[10:]
+_new = turn("photo.webp", webp_with(_tiff))
+_e = fo.lees_exif(_new[_new.find(b"EXIF") + 8:])
+klopt(zoals_getoond(_new).size().toTuple() == (40, 60) and _new.count(b"EXIF") == 1 and (_e.camera, _e.datum, _e.orientatie)
+      == ("Canon", "2024:07:21 14:03:09", 1) and struct.unpack("<I", _new[4:8])[0] == len(_new) - 8,
+      f"B501: a WebP keeps its EXIF, and it is upright now ({_e.camera!r}, {_e.datum!r}, {_e.orientatie})")
 
 # Comparing (the copy sorts before 'a.jpg': 'a (...' < 'a.jpg').
 w.open_pad(str(KNIP / "a.jpg"))

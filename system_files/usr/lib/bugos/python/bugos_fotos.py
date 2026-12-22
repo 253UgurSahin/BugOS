@@ -4,6 +4,7 @@ zonder hem slechter te maken. Zonder Qt, zodat het te testen is.
 Draaien van een JPEG: een JPEG opnieuw opslaan maakt hem (een beetje) slechter en kost de gegevens van de camera
 (datum, plaats). Daarom zet Foto's alleen het 'zo staat hij'-getal (EXIF Orientation) anders: de foto zelf blijft
 precies hetzelfde. Elk programma van nu (ook Windows en telefoons) leest dat getal.
+A scan (TIFF) holds the same number in the same kind of list, so it is turned in the same way.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from bugos_base import fit_name, t, temp_beside
 EXTENSIES = {".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif",
              ".avif", ".jxl", ".tga", ".ppm", ".pgm", ".pbm", ".pnm"}
 JPEG = {".jpg", ".jpeg", ".jpe", ".jfif"}
+TIFF = {".tif", ".tiff"}
 
 
 # ===================================================================================================== de map
@@ -144,13 +146,19 @@ def _lees_ifd(data: bytes, tiff: int, plek: int, orde: str, uit: dict, plekken: 
     return struct.unpack(orde + "I", data[volgende:volgende + 4])[0]
 
 
+def _tiff_stukken(data: bytes):
+    """The TIFF blocks with what is known about a photo, as (begin, end): the EXIF in a JPEG, or the whole file of a TIFF."""
+    if data[:4] in (b"II*\x00", b"MM\x00*"):
+        yield 0, len(data)
+    for soort, begin, lengte in _segmenten(data):
+        if soort == 0xE1 and data[begin:begin + 6] == b"Exif\x00\x00":
+            yield begin + 6, begin + lengte
+
+
 def lees_exif(data: bytes) -> Exif:
-    """De EXIF van een JPEG (alleen wat Foto's nodig heeft). Kapotte EXIF: zo veel als er te lezen is."""
+    """De EXIF van een JPEG of TIFF (alleen wat Foto's nodig heeft). Kapotte EXIF: zo veel als er te lezen is."""
     uit = Exif()
-    for soort, begin, _lengte in _segmenten(data):
-        if soort != 0xE1 or data[begin:begin + 6] != b"Exif\x00\x00":
-            continue
-        tiff = begin + 6
+    for tiff, einde in _tiff_stukken(data):
         kop = data[tiff:tiff + 8]
         if len(kop) < 8 or kop[:2] not in (b"II", b"MM"):
             continue
@@ -172,7 +180,7 @@ def lees_exif(data: bytes) -> Exif:
         uit.datum = str(tags.get(0x9003) or tags.get(0x0132) or "")
         merk, model = str(tags.get(0x010F, "")), str(tags.get(0x0110, ""))
         uit.camera = model if merk and model.lower().startswith(merk.split()[0].lower()) else f"{merk} {model}".strip()
-        uit.extra = {"orde": orde}
+        uit.extra = {"orde": orde, "stuk": (tiff, einde)}
         break
     return uit
 
@@ -197,18 +205,42 @@ def _exif_met_orientatie(orientatie: int) -> bytes:
     return b"\xff\xe1" + struct.pack(">H", len(inhoud) + 2) + inhoud
 
 
-def met_orientatie(data: bytes, orientatie: int) -> bytes | None:
-    """De JPEG met een ander 'zo staat hij'-getal; het beeld zelf blijft precies hetzelfde. None: dat kan zo niet
-    (geen JPEG, of wel EXIF maar zonder dat getal): dan moet de foto echt gedraaid opgeslagen worden."""
-    if not data.startswith(b"\xff\xd8") or not 1 <= orientatie <= 8:
+def _getal_erbij(tiff: bytes, orde: str, orientatie: int) -> bytes | None:
+    """A TIFF block whose first list has no orientation, with a copy of that list at the end that does. Everything else stays
+    where it is, so all that the lists point at is still right. None: the list cannot be read."""
+    try:
+        begin = struct.unpack(orde + "I", tiff[4:8])[0]
+        einde = begin + 2 + 12 * struct.unpack(orde + "H", tiff[begin:begin + 2])[0]
+    except struct.error:
         return None
+    if begin < 8 or einde + 4 > len(tiff):
+        return None
+    regels = [tiff[p:p + 12] for p in range(begin + 2, einde, 12)]
+    regels = [r for r in regels if struct.unpack(orde + "H", r[:2])[0] != 0x0112]
+    regels.append(struct.pack(orde + "HHIHH", 0x0112, 3, 1, orientatie, 0))
+    regels.sort(key=lambda r: struct.unpack(orde + "H", r[:2]))
+    vol = tiff + b"\x00" * (len(tiff) % 2)
+    return tiff[:4] + struct.pack(orde + "I", len(vol)) + vol[8:] + struct.pack(orde + "H", len(regels)) + b"".join(regels) \
+        + tiff[einde:einde + 4]
+
+
+def met_orientatie(data: bytes, orientatie: int) -> bytes | None:
+    """De JPEG of TIFF met een ander 'zo staat hij'-getal; het beeld zelf blijft precies hetzelfde. None: dat kan zo niet
+    (iets anders, of een lijst die kapot of vol is): dan moet de foto echt gedraaid opgeslagen worden."""
     exif = lees_exif(data)
+    if not (data.startswith(b"\xff\xd8") or exif.heeft_exif) or not 1 <= orientatie <= 8:
+        return None
     if exif.orientatie_plek is not None:
         orde = exif.extra.get("orde", ">")
         p = exif.orientatie_plek
         return data[:p] + struct.pack(orde + "H", orientatie) + data[p + 2:]
     if exif.heeft_exif:
-        return None
+        begin, einde = exif.extra["stuk"]
+        nieuw = _getal_erbij(data[begin:einde], exif.extra["orde"], orientatie)
+        if nieuw is None or begin == 0:
+            return nieuw
+        lengte = len(nieuw) + 8               # (the block, 'Exif' and two zeros, and the length itself)
+        return data[:begin - 8] + struct.pack(">H", lengte) + data[begin - 6:begin] + nieuw + data[einde:] if lengte <= 0xFFFF else None
     # Geen EXIF: een nieuw stukje erin, na het JFIF-stuk als dat er is (zo willen de regels het).
     plek = 2
     for soort, begin, lengte in _segmenten(data):
@@ -229,6 +261,34 @@ def moving_png(path: Path) -> bool:
                 return kind == b"acTL"
             f.seek(length + 4, os.SEEK_CUR)
     return False
+
+
+def _webp_parts(data: bytes) -> list[tuple[bytes, bytes]]:
+    """The parts of a WebP file: (kind, contents)."""
+    parts, at = [], 12
+    while data[:4] + data[8:12] == b"RIFFWEBP" and at + 8 <= len(data):
+        length = struct.unpack("<I", data[at + 4:at + 8])[0]
+        parts.append((data[at:at + 4], data[at + 8:at + 8 + length]))
+        at += 8 + length + length % 2
+    return parts
+
+
+def webp_with_exif(new: bytes, old: bytes, width: int, height: int) -> bytes:
+    """A newly saved WebP with the EXIF of the old one (when it was taken, the camera), upright: Qt leaves it out."""
+    exif = dict(_webp_parts(old)).get(b"EXIF", b"")
+    parts = _webp_parts(new)
+    if not exif or not parts:
+        return new
+    known = lees_exif(exif.removeprefix(b"Exif\x00\x00"))
+    if known.orientatie_plek is not None:
+        at = len(exif) - known.extra["stuk"][1] + known.orientatie_plek
+        exif = exif[:at] + struct.pack(known.extra["orde"] + "H", 1) + exif[at + 2:]
+    kind, first = parts[0]
+    flags = parts.pop(0)[1][0] if kind == b"VP8X" else 0x10 if kind == b"VP8L" and first[4] & 0x10 else 0      # (0x10: see-through)
+    size = struct.pack("<I", width - 1)[:3] + struct.pack("<I", height - 1)[:3]
+    parts = [(b"VP8X", bytes([flags | 0x08, 0, 0, 0]) + size), *parts, (b"EXIF", exif)]
+    body = b"".join(kind + struct.pack("<I", len(c)) + c + b"\x00" * (len(c) % 2) for kind, c in parts)
+    return b"RIFF" + struct.pack("<I", 4 + len(body)) + b"WEBP" + body
 
 
 def schrijf_veilig(pad: Path, data: bytes) -> None:

@@ -1207,7 +1207,7 @@ class Fotos(QWidget):
         self._draai_klok.start()
 
     def bewaar_draai(self) -> bool:
-        """De draai in het bestand. Een JPEG: alleen het 'zo staat hij'-getal (zonder kwaliteit te verliezen)."""
+        """De draai in het bestand. Een JPEG of een scan (TIFF): alleen het 'zo staat hij'-getal (zonder iets te verliezen)."""
         k, self.te_draaien = self.te_draaien % 4, 0
         pad = self.pad
         if not k or pad is None:
@@ -1216,7 +1216,8 @@ class Fotos(QWidget):
         zoals_getoond = bestand_kenmerk(pad) == self._kenmerk
         try:
             gedaan = False
-            if photo.suffix.lower() in fo.JPEG:
+            soort = photo.suffix.lower()
+            if soort in fo.JPEG or (soort in fo.TIFF and not more_pictures(photo)):
                 data = photo.read_bytes()
                 nieuw = fo.met_orientatie(data, fo.draai_orientatie(fo.lees_exif(data).orientatie, k))
                 if nieuw is not None:
@@ -1265,7 +1266,12 @@ class Fotos(QWidget):
             schrijver.setCompression(1)   # (LZW: nothing is lost, and a scan does not get a hundred times larger)
         if not schrijver.write(img):
             raise OSError(schrijver.errorString())
-        fo.schrijf_veilig(pad, bytes(buf.data()))
+        data, oud = bytes(buf.data()), pad.read_bytes()      # (Qt leaves out when it was taken and the camera)
+        if soort in ("jpeg", "jpg"):
+            data = fo.with_camera_details(data, fo.camera_details(oud))
+        elif soort == "webp":
+            data = fo.webp_with_exif(data, oud, img.width(), img.height())
+        fo.schrijf_veilig(pad, data)
         return True
 
     # --------------------------------------------------------------------------------------------- cropping
