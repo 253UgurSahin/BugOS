@@ -77,7 +77,7 @@ PERSONAL = {
 for prog, text in PERSONAL.items():
     (BIN / prog).write_text(f"#!/bin/sh\ncat <<'EOF'\n{text}\nEOF\n")
     (BIN / prog).chmod(0o755)
-for real in ("cat", "sh", "zstd", "xdg-user-dir"):
+for real in ("cat", "env", "sh", "zstd", "xdg-user-dir"):
     if shutil.which(real):
         (BIN / real).symlink_to(shutil.which(real))
 # No kscreen-doctor: its file must say 'unavailable'.
@@ -299,6 +299,22 @@ _knop = [k for k in page.melding.findChildren(st.Knop) if k.text() == "Show in f
 if _knop:
     _knop[0].click()
 klopt(_gestart == [("bugos-files", str(HOME / "Documents"))], f"page: Show in folder opens Files there ({_gestart})")
+# B149: "Include system logs" is on, and the question for the administrator's password is closed (pkexec: 126).
+ask, page.ask_report = page.ask_report, lambda: (True, True)
+bugos_kiezer.bewaar_als = lambda *a, **kw: str(HOME / "Documents" / "logs.zip")
+_said = {}
+for code in (126, 0):
+    (BIN / "pkexec").write_text(f"#!/bin/sh\necho 'kernel: a line of the system'\nexit {code}\n")
+    (BIN / "pkexec").chmod(0o755)
+    page.save_report()
+    wacht(lambda: page.save_button.isEnabled())
+    with zipfile.ZipFile(HOME / "Documents" / "logs.zip") as z:
+        _logs = next(z.read(n).decode() for n in z.namelist() if n.endswith("/journal-system.txt"))
+    _said[code] = (page.melding.tekst.text(), _logs.strip())
+page.ask_report = ask
+klopt(_said == {126: ("Report saved without system logs", "Needs an administrator."),
+                0: ("Report saved", "kernel: a line of the system")},
+      f"page: without the administrator it says that the system logs are not in the report ({_said})")
 bugos_kiezer.bewaar_als = lambda *a, **kw: str(TMP / "no-such-folder" / "r.tar.zst")
 REPORT_LOG.write_text("")
 page.save_button.click()

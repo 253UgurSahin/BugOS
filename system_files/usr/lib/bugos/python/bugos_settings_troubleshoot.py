@@ -323,7 +323,7 @@ class TroubleshootPage(Blad):
                 if met_logs:
                     code, uit = ts.draai("pkexec", ts.ROOT_HELPER, "journal", timeout=300)
                     journal = uit if code == 0 else report.NEEDS_ADMIN
-                return report.save(pad, met_apps, checks, journal)
+                return report.save(pad, met_apps, checks, journal)[0], journal == report.NEEDS_ADMIN
             except Exception as e:  # noqa: BLE001  (shown as "Couldn't save the report.")
                 return e
 
@@ -339,6 +339,8 @@ class TroubleshootPage(Blad):
                         warning=True)
             self.melding.toon(t("Kan het rapport niet opslaan.", "Couldn't save the report."), "fout")
             return
-        pad = uitkomst[0]
-        self.melding.toon(t("Rapport opgeslagen", "Report saved"), "goed", knop=t("Weergeven in map", "Show in folder"),
+        pad, no_logs = uitkomst     # no_logs: you asked for the system logs, but the administrator did not come through
+        tekst = (t("Rapport opgeslagen zonder systeemlogboeken", "Report saved without system logs") if no_logs
+                 else t("Rapport opgeslagen", "Report saved"))
+        self.melding.toon(tekst, "info" if no_logs else "goed", knop=t("Weergeven in map", "Show in folder"),
                           actie=lambda: start("bugos-files", str(pad.parent)), seconden=12)
