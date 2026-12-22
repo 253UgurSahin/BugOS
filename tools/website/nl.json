@@ -754,8 +754,8 @@
    "<li><b>8 GB</b> USB-stick</li>"
   ],
   [
-   "BugOS is still in development (version {v}). Try it on a spare computer or in a virtual machine first.",
-   "BugOS is nog in ontwikkeling (versie {v}). Probeer het eerst op een reservecomputer of in een virtuele machine."
+   "BugOS is still in development (version {v}). Install it on a spare computer first. Only have this one? Start BugOS from the USB stick and look around: that changes nothing on your computer.",
+   "BugOS is nog in ontwikkeling (versie {v}). Installeer het eerst op een reservecomputer. Heb je alleen deze? Start BugOS dan vanaf de USB-stick en kijk rond: daarmee verandert er niets aan je computer."
   ],
   [
    "The computer that just works. Free, safe and open, for everyone at home.",
@@ -794,8 +794,8 @@
    "<li><b>Internet</b> om te installeren</li>"
   ],
   [
-   "BugOS {v} · Free · Open code",
-   "BugOS {v} · Gratis · Open code"
+   "BugOS {v} · In development",
+   "BugOS {v} · In ontwikkeling"
   ],
   [
    "Yes, for everyone at home, at school and at non-profits, and it stays that way. The source code is open, so anyone can see how it works and help improve it. Making money with BugOS (selling it, putting it on computers you sell, or using it in a business) is not allowed without permission. There are no ads and you don't need an account.",

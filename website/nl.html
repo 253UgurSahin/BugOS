@@ -36,7 +36,7 @@
 :root {
   --bg: #FFFFFF; --bg2: #F7F5F5; --vlak: #FFFFFF; --vlak2: #FBFAFA;
   --inkt: #0E0F12; --tekst2: #5A5F6B; --tekst3: #696D75; --vaag: #C9C6C6; --lijn: #ECE9E9; --lijn2: #DEDADA;
-  --rood: #DE2F3E; --rood-diep: #B81E33; --knop-rood: #DE2F3E; --knop-rood-hover: #B81E33; --koraal: #FF5C50; --rood-zacht: #FDECEC; --rood-tekst: #C1222F; --groen: #14965A;
+  --rood: #DE2F3E; --rood-diep: #B81E33; --knop-rood: #DE2F3E; --knop-rood-hover: #B81E33; --koraal: #FF5C50; --rood-zacht: #FDECEC; --rood-tekst: #C1222F; --groen: #14965A; --let-op: #C46A09;
   --merk-kop: #16171C; --merk-oog: #FFFFFF;
   --nacht: #050506; --nacht-tekst: #F2F2F4; --nacht-tekst2: #A2A7B1; --nacht-lijn: #202126;
   --f-display: "Funnel Display", "Segoe UI", system-ui, sans-serif;
@@ -53,7 +53,7 @@
   :root:not([data-theme="light"]) {
     --bg: #08080A; --bg2: #0E0E11; --vlak: #131316; --vlak2: #111114;
     --inkt: #F2F2F4; --tekst2: #A2A7B1; --tekst3: #7C818B; --vaag: #34353B; --lijn: #1F2024; --lijn2: #2B2C31;
-    --rood: #F04452; --rood-diep: #D22E3E; --knop-rood: #D22E3E; --knop-rood-hover: #B81E33; --koraal: #FF6A5E; --rood-zacht: #2B1519; --rood-tekst: #FF7C85; --groen: #3FD17F;
+    --rood: #F04452; --rood-diep: #D22E3E; --knop-rood: #D22E3E; --knop-rood-hover: #B81E33; --koraal: #FF6A5E; --rood-zacht: #2B1519; --rood-tekst: #FF7C85; --groen: #3FD17F; --let-op: #F2B544;
     --merk-kop: #F4F2F2; --merk-oog: #16171C;
     --schaduw: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px -12px rgba(0,0,0,.6);
     --schaduw-groot: 0 2px 6px rgba(0,0,0,.4), 0 48px 96px -36px rgba(0,0,0,.85);
@@ -64,7 +64,7 @@
 :root[data-theme="dark"] {
   --bg: #08080A; --bg2: #0E0E11; --vlak: #131316; --vlak2: #111114;
   --inkt: #F2F2F4; --tekst2: #A2A7B1; --tekst3: #7C818B; --vaag: #34353B; --lijn: #1F2024; --lijn2: #2B2C31;
-  --rood: #F04452; --rood-diep: #D22E3E; --knop-rood: #D22E3E; --knop-rood-hover: #B81E33; --koraal: #FF6A5E; --rood-zacht: #2B1519; --rood-tekst: #FF7C85; --groen: #3FD17F;
+  --rood: #F04452; --rood-diep: #D22E3E; --knop-rood: #D22E3E; --knop-rood-hover: #B81E33; --koraal: #FF6A5E; --rood-zacht: #2B1519; --rood-tekst: #FF7C85; --groen: #3FD17F; --let-op: #F2B544;
   --merk-kop: #F4F2F2; --merk-oog: #16171C;
   --schaduw: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px -12px rgba(0,0,0,.6);
   --schaduw-groot: 0 2px 6px rgba(0,0,0,.4), 0 48px 96px -36px rgba(0,0,0,.85);
@@ -498,7 +498,9 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
 .code code { white-space: normal; overflow-wrap: anywhere; flex: 1; min-width: 0; font-size: 1em; }
 .code button { flex: none; border: 1px solid #3A3D46; background: transparent; color: #EDEEF1; border-radius: 10px; padding: 8px 12px; font: 600 14px/1 var(--f-tekst); cursor: pointer; }
 .code button:hover { background: rgba(255,255,255,.06); }
-.let-op { margin-top: clamp(40px, 5vw, 64px); display: flex; gap: 12px; align-items: center; color: #D7DAE0; font-size: 17px; }
+.let-op { margin-top: clamp(40px, 5vw, 64px); display: flex; gap: 12px; align-items: flex-start; max-width: 52rem; color: #D7DAE0; font-size: 17px; text-wrap: pretty; }
+#overstappen .let-op { margin-top: 36px; color: var(--inkt); }
+#overstappen .let-op svg { color: var(--let-op); }
 .optie-kop { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .aanrader { padding: 7px 12px; border-radius: 999px; background: rgba(240,68,82,.16); color: #FFB3BA; font: 600 13px/1 var(--f-tekst); }
 .daarna { margin-top: 20px; color: var(--nacht-tekst2); font-size: 16.5px; }
@@ -509,7 +511,7 @@ details p { color: var(--tekst2); padding: 0 24px 24px; max-width: 46rem; }
 .stap-uit { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 28px 0 clamp(40px, 5vw, 64px); }
 .stap-uit span { color: var(--tekst2); font-size: 16px; }
 
-.let-op svg { width: 18px; height: 18px; flex: none; color: #F2B544; }
+.let-op svg { width: 20px; height: 20px; flex: none; margin-top: 4px; color: #F2B544; }
 
 /* voet */
 .voet-pagina { padding-block: 72px 40px; font-size: 15.5px; color: var(--tekst2); }
@@ -809,7 +811,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
 <section class="held" id="boven">
   <div class="ringen" aria-hidden="true"></div>
   <div class="wrap">
-    <span class="label">BugOS 0.5 · Gratis · Open code</span>
+    <span class="label">BugOS 0.5 · In ontwikkeling</span>
     <h1>De computer die gewoon werkt<span class="stip">.</span></h1>
     <p class="onder">BugOS is een besturingssysteem dat niet stuk kan, zichzelf bijwerkt en niets over je verzamelt. Gemaakt voor Bugie, en net zo fijn voor gamers en ontwikkelaars.</p>
     <div class="knoppen">
@@ -1186,6 +1188,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
       <li class="rv" style="--d:.06s"><span class="nr">5</span><h3>Vanaf de stick starten</h3><p>Laat de stick erin en start de computer opnieuw. Druk bij het opstarten op F12, F11, F9 of Esc (dat verschilt per computer) en kies de stick. Kijk eerst rond: er is nog niets aan je computer veranderd.</p></li>
       <li class="rv" style="--d:.12s"><span class="nr">6</span><h3>BugOS installeren</h3><p>Druk op "BugOS installeren" en kies waar het komt: naast Windows, of in plaats van Windows. Dat laatste verwijdert Windows en alles wat op die schijf staat. Daarna zet BugOS je bestanden met één knop terug.</p></li>
     </ol>
+    <p class="let-op rv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>BugOS is nog in ontwikkeling (versie 0.5). Installeer het eerst op een reservecomputer. Heb je alleen deze? Start BugOS dan vanaf de USB-stick en kijk rond: daarmee verandert er niets aan je computer.</span></p>
     <div class="knoppen stap-uit rv">
       <a class="knop knop-rood" href="https://github.com/253UgurSahin/BugOS/releases/latest/download/BugOS-Switch.zip">Download BugOS Switch</a>
       <span>Gratis, voor Windows 10 en 11. Pak het uit en dubbelklik op "BugOS Switch".</span>
@@ -1337,7 +1340,7 @@ html[data-motion="paused"] [data-depth=""]:hover {
         <figcaption class="live-onder">Vanaf de USB-stick: er is nog niets aan je computer veranderd.</figcaption>
       </figure>
     </div>
-    <p class="let-op"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>BugOS is nog in ontwikkeling (versie 0.5). Probeer het eerst op een reservecomputer of in een virtuele machine.</p>
+    <p class="let-op"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>BugOS is nog in ontwikkeling (versie 0.5). Installeer het eerst op een reservecomputer. Heb je alleen deze? Start BugOS dan vanaf de USB-stick en kijk rond: daarmee verandert er niets aan je computer.</span></p>
     <div class="opties">
       <div class="optie hoofd rv">
         <div class="optie-kop"><svg class="ic" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#DE2F3E"/><path d="M16 26h20M29 19l7 7-7 7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="aanrader">Begin hier</span></div>

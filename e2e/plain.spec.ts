@@ -69,4 +69,15 @@ for (const p of PAGES) {
       await expect(summary.locator('..').getByRole('paragraph')).toContainText('Windows');
     }
   });
+
+  test(`F01-W4 the warning stands above the button, with a way out for one computer (${p.lang})`, async ({ page }) => {
+    await page.goto(p.path);
+    for (const id of ['#overstappen', '#download']) {
+      const warning = page.locator(id).getByText(p.beta);
+      await expect(warning).toBeVisible();
+      await expect(warning).toHaveText(p.onlyOne);
+      const button = page.locator(id).getByRole('link', { name: /BugOS Switch/ }).first();
+      expect((await top(page, warning)).y).toBeLessThan((await top(page, button)).y);
+    }
+  });
 }
