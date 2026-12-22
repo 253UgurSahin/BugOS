@@ -55,6 +55,8 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
     background choice (Paneel.qml glas).
   * Clock and quick menu (taakbalkstijl 'tray'): only a dock has a separate corner piece (Paneel.qml trayBijApps); a
     fixed or floating bar is the whole width and always ends with the clock.
+  * Recently used in Start and Remember the files you opened (kdeglobals [RecentDocuments] UseRecent): off, the shell
+    records no apps and empties the list (Shell.qml rememberRecent), so Start shows nothing under Recently used.
   * Light mode (bugos-light-mode) sets kdeglobals AnimationDurationFactor to 0 and restores the old value when it
     goes off, so Accessibility's Animation effects does nothing while it is on.
   * Contrast themes (bugos-theme contrast): the BugOSContrast* colour scheme replaces light or dark, true black and
@@ -317,6 +319,12 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: f["shell_taskbar"] and f["dark"] and f["true_black"] and not f["contrast"],
         lambda f: t("{link} staat aan: de balk is helemaal zwart.", "{link} is on: the bar is solid black."),
         ("shell_taskbar", "dark", "true_black", "contrast"), disables=True),
+    Dependency(
+        "taskbar-recently-used-privacy", "taakbalk", "section-below-pinned", "privacy", "remember-the-files-you-opened",
+        ("Onthoud welke bestanden je opende", "Remember the files you opened"),
+        "Below Pinned is Recently used, and Privacy does not remember what you open: Start keeps the list empty",
+        lambda f: f["below_pinned"] == "recent" and not f["remember_recent"],
+        lambda f: t("Leeg zolang {link} uit staat.", "Empty while {link} is off."), ("below_pinned", "remember_recent")),
     Dependency(
         "taskbar-all-apps-view", "taakbalk", "section-all-apps", "taakbalk", "section-below-pinned",
         ("Onder Vastgezet", "Below Pinned"),

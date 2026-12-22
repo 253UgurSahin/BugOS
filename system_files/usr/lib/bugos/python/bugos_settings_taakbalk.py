@@ -344,14 +344,14 @@ class TaakbalkPagina(Schakelaars, Blad):
                 self.kaarten[sleutel] = kaart
                 self.start_raster.voeg(kaart)
             below = self.kaarten["below_pinned"]
-            below.segment.gekozen.connect(lambda i, k=below: self.toon_start_weergave(k.waarden[i] == "all"))
+            below.segment.gekozen.connect(lambda i, k=below: self.deps.update(below_pinned=k.waarden[i]))
             self.lay.addWidget(self.start_raster)
         # Settings that affect each other (bugos_settings_dependencies): True black makes the bar solid black whatever
-        # its background; List or Grid is only about All apps.
+        # its background; List or Grid is only about All apps; Recently used is empty when nothing is remembered.
         self.deps = deps.Notes(self)
         self.deps.facts["shell_taskbar"] = eigen or bi.VOORBEELD
         for key, card in (("taskbar-background-true-black", "achtergrond"), ("taskbar-all-apps-view", "all_apps_view"),
-                          ("taskbar-tray-dock", "tray")):
+                          ("taskbar-recently-used-privacy", "below_pinned"), ("taskbar-tray-dock", "tray")):
             kaart = self.kaarten.get(card)
             if kaart is not None and kaart.segment is not None:
                 self.deps.attach(key, layout=kaart.lay, index=2, blocks=[kaart.segment])
@@ -396,21 +396,16 @@ class TaakbalkPagina(Schakelaars, Blad):
             kaart.zet(stand.get(sleutel))
         if getattr(self, "deps", None) is not None and stand.get("stijl") in self.stijlen:
             self.deps.update(taskbar_style=stand["stijl"])
-        if "below_pinned" in self.kaarten:
+        if "below_pinned" in self.kaarten and getattr(self, "deps", None) is not None:
             default = bi.START_MENU_CHOICES["below_pinned"][0]
-            self.toon_start_weergave(stand.get("below_pinned", default) == "all")
-
-    def toon_start_weergave(self, alle_apps: bool) -> None:
-        """List or grid is only about All apps: with Recently used or nothing below Pinned it is greyed out, and a line
-        on it says which choice turns it on, with a link to it (bugos_settings_dependencies)."""
-        if getattr(self, "deps", None) is not None:
-            self.deps.update(below_pinned="all" if alle_apps else "not-all")
+            self.deps.update(below_pinned=stand.get("below_pinned", default))
 
     def thema_veranderd(self) -> None:
         self.deps.refresh()   # True black only counts in dark
 
     def ververs(self) -> None:
         op_achtergrond(self, taakbalk_stand, lambda stand: self.toon_stand(stand or {}))
+        op_achtergrond(self, bi.onthoud_recent, lambda on: self.deps.update(remember_recent=on is not False))
         self.ververs_schakels()
         self.deps.refresh()
 

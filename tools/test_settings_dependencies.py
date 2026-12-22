@@ -300,6 +300,14 @@ def all_apps(on: bool) -> str:
     return "taakbalk"
 
 
+def recent_not_remembered(on: bool) -> str:
+    """Privacy does not remember what you opened: Start has nothing to show under Recently used."""
+    set_switch(page("privacy").recent, not on)
+    page("taakbalk").kaarten["below_pinned"].segment.knoppen[0].click()
+    settle()
+    return "taakbalk"
+
+
 def tray_dock(on: bool) -> str:
     p = page("taakbalk")
     p.stijlen["vast" if on else "dock"].click()
@@ -499,6 +507,7 @@ SCENARIOS = {
     "appearance-true-black-dark": true_black,
     "appearance-true-black-contrast": contrast_theme,
     "taskbar-background-true-black": taskbar_background,
+    "taskbar-recently-used-privacy": recent_not_remembered,
     "taskbar-all-apps-view": all_apps,
     "taskbar-tray-dock": tray_dock,
     "lighting-off": lighting_off,
@@ -573,6 +582,18 @@ for d in deps.DEPENDENCIES:
         settle()
     check(not line.isVisibleTo(p) and (not d.disables or not disabled(p.deps, d.key)),
           f"{d.key}: when the condition ends the line goes" + (" and the row works again" if d.disables else ""))
+
+# B297: only Recently used stays empty; All apps and Nothing are what they say.
+recent_not_remembered(True)
+seen = []
+for button in page("taakbalk").kaarten["below_pinned"].segment.knoppen:
+    button.click()
+    settle()
+    line = page("taakbalk").deps.lines["taskbar-recently-used-privacy"]
+    seen.append(line.plain if line.isVisibleTo(page("taakbalk")) else "")
+check(seen == ["Empty while Remember the files you opened is off.", "", ""],
+      f"Taskbar and Start: Below Pinned says that Recently used stays empty, and only then ({seen})")
+recent_not_remembered(False)
 
 # B257: the same when the page is read again (opened once more): on Never there is nothing to pause.
 for name, scenario in (("power-screen-off-game-mode", screen_off), ("power-sleep-game-mode", sleep)):
