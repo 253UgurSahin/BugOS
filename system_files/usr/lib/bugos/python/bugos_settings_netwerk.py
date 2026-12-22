@@ -8,8 +8,8 @@ import bugos_config as bi
 import bugos_gear as gear
 from bugos_ui import (K, Banner, Groep, Knop, Rij, label, leeg_groep, lijn_icoon, schermmaat, schuifbaar, sectie,
                       sectie_met_knop, t, vraag_tekst)
-from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, log_hidden, meer_knop, op_achtergrond, schuifje,
-                                       tegelijk, run_dialog)
+from bugos_settings_onderdelen import (Blad, Doorloop, Follow, Keuzes, keep_focus, log_hidden, meer_knop,
+                                       op_achtergrond, schuifje, tegelijk, run_dialog)
 from PySide6.QtCore import ClassInfo, QEventLoop, QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QStackedWidget,
@@ -1728,6 +1728,9 @@ class BluetoothPagina(Blad):
         self.lay.addWidget(self.andere)
         self.andere_kop.hide()
         self.andere.hide()
+        self.devices = None   # what the list shows: made again only when that changed
+        self.follow = Follow(self, self.lees, self.toon)
+        self.follow_other = Follow(self, gear.peripheral_batteries, self.toon_andere)
 
     @staticmethod
     def lees() -> tuple:
@@ -1736,8 +1739,8 @@ class BluetoothPagina(Blad):
         return stand.aan, bi.bt_apparaten(stand), heeft, bi.bt_hard_uit()
 
     def ververs(self) -> None:
-        op_achtergrond(self, self.lees, self.toon)
-        op_achtergrond(self, gear.peripheral_batteries, self.toon_andere)
+        self.follow.now()
+        self.follow_other.now()
 
     def toon_andere(self, batterijen) -> None:
         """'Other devices': one row per battery UPower knows that is not a Bluetooth device (those are listed above)."""
@@ -1770,6 +1773,12 @@ class BluetoothPagina(Blad):
         else:
             self.hoofd.zet_uitleg((t(f"Aan · {verbonden} verbonden", f"On · {verbonden} connected") if verbonden
                                    else t("Aan", "On")) if aan else t("Uit", "Off"))
+        if self.devices != (aan, apparaten):
+            self.devices = (aan, apparaten)
+            with keep_focus(self.lijst):
+                self.show_devices(aan, apparaten)
+
+    def show_devices(self, aan: bool, apparaten: list) -> None:
         leeg_groep(self.lijst)
         for a in apparaten:
             batterij = t(f" · batterij {a.batterij}%", f" · battery {a.batterij}%") if a.batterij is not None else ""
@@ -1796,9 +1805,8 @@ class BluetoothPagina(Blad):
                 self.melding.toon(t(*self.HARD_UIT) if hard else
                                   t("Bluetooth aanzetten lukte niet.", "Turning on Bluetooth did not work."),
                                   "let_op" if hard else "fout", seconden=0 if hard else 8)
-            QTimer.singleShot(800, self.ververs)
 
-        op_achtergrond(self, lambda: (bi.zet_bt(aan), bi.bt_hard_uit()), klaar)
+        self.follow.change(lambda: (bi.zet_bt(aan), bi.bt_hard_uit()), klaar)
 
     # ---------------------------------------------------------------- koppelen
     def koppel_nieuw(self) -> None:

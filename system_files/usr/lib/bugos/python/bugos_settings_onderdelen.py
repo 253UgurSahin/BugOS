@@ -90,8 +90,8 @@ class Follow(QObject):
     volume keys. It reads again every few seconds, in the background, while the page is on screen. One read at a time,
     so slow answers do not pile up (B277), and the page hears only of an answer that differs from the last one.
 
-    now(): read at once and show it (the page opens, a button did something). change(work): change something in the
-    background and read again after it. What was read before that says how it was: it is not shown any more."""
+    now(): read at once and show it (the page opens, a button did something). change(work, done): change something in the
+    background, hand the answer to done and read again. What was read before that says how it was: it is not shown."""
 
     EVERY_MS = 3000
 
@@ -123,7 +123,7 @@ class Follow(QObject):
         return not window.isMinimized() and (handle is None or handle.isExposed())
 
     def look(self) -> None:
-        if not self.reading and not self.changing and self.on_screen():
+        if not self.reading and not self.changing and self.on_screen() and QApplication.activeModalWidget() is None:
             self._start()
 
     def now(self) -> None:
@@ -133,13 +133,14 @@ class Follow(QObject):
         else:
             self._start()
 
-    def change(self, work) -> None:
+    def change(self, work, done=lambda _answer: None) -> None:
         self.changing += 1
 
-        def done(_answer) -> None:
+        def changed(answer) -> None:
             self.changing -= 1
+            done(answer)
             self.now()
-        op_achtergrond(self.page, work, done)
+        op_achtergrond(self.page, work, changed)
 
     def _start(self) -> None:
         self.reading, self.again = True, False

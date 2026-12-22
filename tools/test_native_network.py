@@ -1352,6 +1352,47 @@ klopt(not _kde, f"bluetooth: nergens een KDE-venster ({_kde})")
 klopt("bluedevil" not in _bron_pag and "kcm_" not in (PY / "bugos_settings_netwerk.py").read_text(encoding="utf-8")
       and sn.BluetoothPagina.kde == "" and not hasattr(sn, "kde_instelling"),
       "bluetooth: de pagina verwijst niet meer naar KDE (bluedevil, kcm_bluetooth)")
+# B320: headphones that you switch on connect by themselves, and a mouse goes away: the open page shows it.
+
+
+def bt_rows() -> dict:
+    return {r.titel.text(): r for r in (bt.lijst.lay.itemAt(i).widget() for i in range(bt.lijst.lay.count()))
+            if isinstance(r, sn.Rij)}
+
+
+_phones, _was = "AA:BB:CC:DD:EE:01", set(bi._VB["bt_verbonden"])
+bi._VB["bt"] = True
+bi._VB["bt_verbonden"].clear()
+venster.show()
+bt.ververs()
+wacht()
+if hasattr(bt, "follow"):
+    bt.follow.timer.setInterval(30)
+_name = next(a.naam for a in bi.bt_apparaten() if a.adres == _phones)
+_rows = bt_rows()
+wacht_ms(200)
+_same = all(bt_rows()[n] is r for n, r in _rows.items())
+venster.activateWindow()
+_rows[_name].rechts.setFocus()
+wacht()
+bi._VB["bt_verbonden"].add(_phones)
+wacht_ms(200)
+_row = bt_rows()[_name]
+klopt(_row.uitleg.text().startswith("Verbonden") and "1 verbonden" in bt.hoofd.uitleg.text() and _same
+      and _row.rechts.hasFocus(),
+      f"B320: the open page follows a device that connects by itself ({_row.uitleg.text()}, {bt.hoofd.uitleg.text()}); "
+      f"rows stay when nothing changed ({_same}), and so does the keyboard ({_row.rechts.hasFocus()})")
+bi._VB["bt"] = False
+wacht_ms(200)
+klopt(not bt.schakel.isChecked() and bt.hoofd.uitleg.text() == "Uit", "B320: and Bluetooth off in the quick menu")
+bi._VB["bt"] = True
+bi._VB["bt_verbonden"].clear()
+bi._VB["bt_verbonden"].update(_was)
+if hasattr(bt, "follow"):
+    bt.follow.timer.setInterval(3000)
+venster.hide()
+bt.ververs()
+wacht()
 _real_forget, _said = bi.bt_vergeet, {}
 for _answer in ("", "uit", "anders"):
     bi.bt_vergeet = lambda _address, a=_answer: a
