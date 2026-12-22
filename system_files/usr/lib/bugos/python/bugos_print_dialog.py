@@ -16,7 +16,7 @@ import threading
 from pathlib import Path
 
 import bugos_print as bp
-from bugos_base import fit_name
+from bugos_base import fit_name, log_error
 from bugos_ui import K, Knop, label, lijn_icoon, platte_tip, px, ronde_knop, t, zet_label_icoon
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QIntValidator
@@ -260,6 +260,7 @@ QLabel#fout {{ color: {K['fout']}; }}
             try:
                 answer = question()
             except Exception:  # noqa: BLE001
+                log_error("Print window: asking about the printers went wrong")
                 answer = None
             try:
                 self._answered.emit(use, answer)

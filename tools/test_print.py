@@ -10,6 +10,8 @@ dbus-daemon. Without them that part is skipped.
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import resource
@@ -260,9 +262,19 @@ d3 = PrintDialog({"printer": "Canon_PIXMA", "copies": 3, "orientation": "landsca
 ready(d3)
 klopt(d3.printer.currentData() == "Canon_PIXMA" and d3.copies_value() == 3 and d3.orientation.currentData() ==
       "landscape" and d3.color.currentData() is False, "window: what the app suggested is filled in")
-d4 = PrintDialog({}, printers_fn=lambda: (_ for _ in ()).throw(OSError("no cups")))
-ready(d4)
+with contextlib.redirect_stderr(io.StringIO()) as _said:
+    d4 = PrintDialog({}, printers_fn=lambda: (_ for _ in ()).throw(OSError("no cups")))
+    ready(d4)
 klopt(d4.printer.count() == 1, "window: CUPS not answering: only Save as PDF, no crash")
+# B620: a mistake in our own code gave the same window, "Printing is not available right now", and nothing said why.
+_why = [_said.getvalue()]
+with contextlib.redirect_stderr(io.StringIO()) as _said:
+    d4c = PrintDialog({}, options_fn=lambda name: name.no_such_thing)
+    ready(d4c)
+    d4c.close()
+_why.append(_said.getvalue())
+klopt("OSError: no cups" in _why[0] and "AttributeError" in _why[1] and all("Traceback" in x for x in _why),
+      f"B620: window: an unexpected error while it asks CUPS something is in the journal ({[x[-60:] for x in _why]})")
 # B508: and it says so. It said "There is no printer yet" and asked you to add one, which does not work then either.
 _cups = [None]
 d4b = PrintDialog({"printer": "Canon_PIXMA"}, printers_fn=lambda: _cups[0])
