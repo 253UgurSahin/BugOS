@@ -509,17 +509,56 @@ def op_losse_schijf(pad: Path) -> bool:
 
 def ruim_oude_halve_op(doelmap: Path, uren: int = 24) -> None:
     """Een halve kopie die bleef staan (stroom eraf, stick eruit tijdens het kopiëren): na een dag weghalen (U104)."""
-    import time
     try:
         kandidaten = list(doelmap.glob(".*.bugos-bezig"))
     except OSError:
         return
     for p in kandidaten:
+        if not _copy_is_busy(p, uren):
+            ruim_op(p)
+
+
+def _hold(folder: Path) -> int:
+    """Lock the hidden folder of a copy as long as the copy takes, also when that is more than a day: then no other
+    window takes it for an old one (_copy_is_busy). Returns what to close afterwards."""
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    for _ in range(5):
         try:
-            if time.time() - p.lstat().st_mtime > uren * 3600:
-                ruim_op(p)
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            time.sleep(0.05)   # another window is just looking at it
         except OSError:
-            pass
+            break   # a drive without locks (NFS): then the dates in it say that it is busy
+    return fd
+
+
+def _copy_is_busy(half: Path, hours: int) -> bool:
+    """Is a copy still busy with this hidden file or folder? Its job holds a lock on it, or something in it was written
+    lately: that is all we can see of a copy from another computer to the same network drive. The date of the top folder
+    alone says little: it stands still while the job works in a subfolder. In doubt: yes."""
+    def lately(path) -> bool:
+        try:
+            return abs(time.time() - os.lstat(path).st_mtime) < hours * 3600   # abs: the clock of a NAS can be ahead
+        except OSError:
+            return True   # it went away while we looked: somebody is busy with it
+
+    try:
+        fd = os.open(half, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        fd = -1
+    try:
+        if fd >= 0:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        pass
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    return lately(half) or any(lately(os.path.join(root, name)) for root, dirs, files in os.walk(half)
+                               for name in dirs + files)
 
 
 def kopieer_een(bron: Path, doelmap: Path, verplaats: bool, achter: list | None = None,
@@ -548,6 +587,7 @@ def kopieer_een(bron: Path, doelmap: Path, verplaats: bool, achter: list | None 
     tijdelijk = vrije_naam(doelmap / f".{doel.name}.bugos-bezig")
     hier = len(achter)
     seen = _versions(bron) if verplaats else {}   # what we are going to copy: only that is deleted afterwards
+    held = None
     try:
         if bron.is_dir() and not bron.is_symlink():
             # Op een stick die geen hoofdletters kent, zou 'IMG_1.JPG' 'img_1.jpg' overschrijven (en bij
@@ -558,8 +598,10 @@ def kopieer_een(bron: Path, doelmap: Path, verplaats: bool, achter: list | None 
                     overslaan.add(p)
                     rel = os.path.relpath(p, bron)
                     achter.append((p, f"{bron.name}/{rel}", hoofdletter_reden()))
+            tijdelijk.mkdir()
+            held = _hold(tijdelijk)
             try:
-                shutil.copytree(bron, tijdelijk, symlinks=True,
+                shutil.copytree(bron, tijdelijk, symlinks=True, dirs_exist_ok=True,
                                 ignore=(lambda map_, namen: {n for n in namen if Path(map_) / n in overslaan})
                                 if overslaan else None,
                                 **({"copy_function": _met_stop(stop)} if stop else {}))
@@ -582,11 +624,14 @@ def kopieer_een(bron: Path, doelmap: Path, verplaats: bool, achter: list | None 
     except BaseException:
         ruim_op(tijdelijk)
         raise
+    finally:
+        if held is not None:
+            os.close(held)
     if verplaats:  # naar een andere schijf: het origineel pas weg als de kopie helemaal klaar is
         if bij_wegschrijven:
             bij_wegschrijven()
         schrijf_weg(doel)  # ... en echt op de stick staat, niet alleen in het geheugen
-        for p, reason in _delete_original(bron, seen, {p for p, _n, _r in achter[hier:]}):
+        for p, reason in _delete_original(bron, seen, {p for p, _n, _r in achter[hier:]}, doel):
             achter.append((p, bron.name if p == bron else f"{bron.name}/{p.relative_to(bron)}", reason))
     return doel
 
@@ -631,21 +676,25 @@ def _being_written(path: Path) -> bool:
         os.close(fd)
 
 
-def _delete_original(source: Path, seen: dict, keep: set[Path]) -> list[tuple[Path, str]]:
+def _delete_original(source: Path, seen: dict, keep: set[Path], copy: Path) -> list[tuple[Path, str]]:
     """The last step of a move to another drive: delete the original, and only what is still what was copied (seen, from
     _versions). A file that arrived in the meantime, was saved again or is still being written stays: deleting it would
-    lose work that is not in the copy. So does what could not go along (keep), a folder that is not empty, and what is
-    on another drive that is open in this folder: a cloud drive keeps its files.
-    Returns (file, why it stayed), without what is in 'keep'."""
-    busy: set[Path] = set()
+    lose work that is not in the copy. So does a file of which the copy is not there or not complete, what could not go
+    along (keep), a folder that is not empty, and what is on another drive that is open in this folder: a cloud drive
+    keeps its files. Returns (file, why it stayed), without what is in 'keep'."""
+    why: dict[Path, str] = {}
     drives = drives_inside(source)
     keep = keep.union(drives)
 
     def delete(p: Path) -> None:
-        if seen.get(p) != _version(p):
+        version = _version(p)
+        if seen.get(p) != version:
             return
-        if _being_written(p):
-            busy.add(p)
+        arrived = _version(copy / p.relative_to(source))
+        if version and (arrived is None or arrived[0] != version[0]):
+            why[p] = t("niet helemaal gekopieerd", "not copied completely")
+        elif _being_written(p):
+            why[p] = t("nog open in een ander programma", "still open in another program")
         else:
             p.unlink(missing_ok=True)
 
@@ -668,8 +717,7 @@ def _delete_original(source: Path, seen: dict, keep: set[Path]) -> list[tuple[Pa
     else:
         delete(source)
     return [(p, drive_inside_reason()) for p in drives] + [
-        (p, t("nog open in een ander programma", "still open in another program") if p in busy else
-         t("veranderd tijdens het verplaatsen", "changed while it was moved")) for p in left()]
+        (p, why.get(p) or t("veranderd tijdens het verplaatsen", "changed while it was moved")) for p in left()]
 
 
 def _remove_empty(folder: Path) -> None:

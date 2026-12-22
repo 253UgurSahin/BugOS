@@ -12,6 +12,7 @@ import importlib.util
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -214,6 +215,23 @@ _moved, _behind = _move_far(_film, lambda: None)
 klopt(not _film.exists() and _moved.read_text() == "minute one, minute two" and _behind == [],
       "B076: a file that did not change is moved like always")
 _sh.rmtree(_project)
+# ... and before an original is deleted, its copy has to be there, completely.
+_project.mkdir()
+for _n in ("a.txt", "b.txt", "c.txt"):
+    (_project / _n).write_text("version 1")
+
+
+def _lose_copies() -> None:
+    (doel / "project" / "b.txt").unlink()
+    (doel / "project" / "c.txt").write_text("vers")
+
+
+_sh.rmtree(doel / "project", ignore_errors=True)
+_moved, _behind = _move_far(_project, _lose_copies)
+klopt(sorted(p.name for p in _project.glob("*")) == ["b.txt", "c.txt"] and sorted(n for _p, n, _r in _behind)
+      == ["project/b.txt", "project/c.txt"], f"B126: an original is only deleted when its copy is there, completely ({_behind})")
+_sh.rmtree(_project, ignore_errors=True)
+_sh.rmtree(_moved)
 klopt("staat nog op de oude plek" in _ac0.achter_uitleg([(_film, "opname.mkv", "x")], True)
       and "staan nog op de oude plek" in _ac0.achter_uitleg([(_film, "opname.mkv", "x")] * 2, True),
       "B076: the message is right for one file and for two")
@@ -317,6 +335,51 @@ _sh.rmtree = _echt_rmtree
 klopt(mislukt == 1 and [x[0].name for x in b.prullenbak_inhoud()] == ["vast"],
       "prullenbak legen: wat niet weg kan, telt als mislukt en blijft zichtbaar; de rest is weg")
 b.prullenbak_legen()
+
+# B126: every copy first removes the hidden half copies of yesterday (power failure) from its folder. It looked at the date
+# of the top folder only, and so deleted the work of another window that had been busy in one subfolder for a day.
+import threading as _thr126  # noqa: E402
+
+for _n in ("2024/a.mkv", "2025/b.mkv"):
+    (docs / "Films" / _n).parent.mkdir(parents=True, exist_ok=True)
+    (docs / "Films" / _n).write_text("film")
+_old = time.time() - 50 * 3600
+_seen126: list = []
+
+
+def _day_later() -> bool:
+    """Used as 'was Stop pressed?', so while the copy runs: its hidden folder looks two days old, and another window starts a
+    copy to the same folder."""
+    for half in doel.glob(".Films.bugos-bezig"):
+        for p in (*half.rglob("*"), half):
+            os.utime(p, (_old, _old))
+        t_ = _thr126.Thread(target=_ac.ruim_oude_halve_op, args=(doel,))
+        t_.start()
+        t_.join(10)
+        _seen126.append(half.exists())
+    return False
+
+
+try:
+    _copy = b.kopieer_een(docs / "Films", doel, verplaats=False, stop=_day_later)
+    _there = sorted(str(p.relative_to(_copy)) for p in _copy.rglob("*.mkv"))
+except OSError as e:
+    _there = [e.strerror or str(e)]
+klopt(_seen126 and all(_seen126) and _there == ["2024/a.mkv", "2025/b.mkv"],
+      f"B126: the hidden folder of a copy that is still busy is not removed, however old it looks ({_seen126}, {_there})")
+for _name, _date in (("busy", time.time() - 60), ("clock ahead", time.time() + 7200), ("yesterday", _old)):
+    _half = doel / f".{_name}.bugos-bezig"
+    (_half / "2024").mkdir(parents=True)
+    (_half / "2024" / "a.mkv").write_text("half a film")
+    os.utime(_half / "2024" / "a.mkv", (_date, _date))
+    for _p in (_half / "2024", _half):
+        os.utime(_p, (_old, _old))
+_ac.ruim_oude_halve_op(doel)
+_left126 = sorted(p.name for p in doel.glob(".*.bugos-bezig"))
+klopt(_left126 == [".busy.bugos-bezig", ".clock ahead.bugos-bezig"],
+      f"B126: nor one in which something was written lately, by another computer on a network drive ({_left126})")
+for _p in (*doel.glob(".*.bugos-bezig"), docs / "Films", doel / "Films"):
+    _sh.rmtree(_p, ignore_errors=True)
 
 # B119: a cloud or network drive is open in a folder in your home folder (rclone, sshfs, a NAS). Deleting that folder may
 # not delete what is on the drive: not to the trash (Empty trash would walk into it), and never crossing over.
