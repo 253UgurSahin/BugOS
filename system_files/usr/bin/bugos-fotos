@@ -497,8 +497,8 @@ class Fotos(QWidget):
         self._melding_klok = QTimer(self, singleShot=True, interval=6000, timeout=lambda: self.melding(""))
         self.achtergrond_klaar.connect(lambda gelukt: self.melding(
             t("Dit is nu je achtergrond.", "This is your background now.") if gelukt else
-            t("Achtergrond instellen lukte niet. Probeer het in Instellingen > Uiterlijk.",
-              "Setting the background did not work. Try Settings > Appearance."), "goed" if gelukt else "fout"))
+            t("Deze afbeelding kan niet als achtergrond worden ingesteld.",
+              "This picture can't be set as your background."), "goed" if gelukt else "fout"))
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)

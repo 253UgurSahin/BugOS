@@ -1518,12 +1518,30 @@ def set_start_menu_style(**changes: str) -> bool:
         return False
 
 
+def _desktop_can_show(pad: str) -> bool:
+    """Read the picture small, as the desktop does it. A web page with the name of a photo and a download that broke off give
+    an empty desktop (B283). So does one of more than 256 MB in memory, Qt's limit there (Photos reads more); a JPEG is
+    made smaller while it is read."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage, QImageReader
+    reader = QImageReader(pad)
+    size = reader.size()
+    if size.isValid():
+        bits = QImage.toPixelFormat(reader.imageFormat()).bitsPerPixel()
+        if bytes(reader.format().data()) != b"jpeg" and size.width() * size.height() * bits > 256 * 2**20 * 8:
+            return False
+        reader.setScaledSize(size.scaled(256, 256, Qt.AspectRatioMode.KeepAspectRatio))
+    return not reader.read().isNull()
+
+
 def zet_achtergrond(pad: str) -> bool:
     if _c.VOORBEELD:
         return True
     # Een eigen foto eerst kopiëren: van een USB-stick of uit Downloads verdween hij anders zodra de stick eruit
     # ging of je de foto weggooide (U335). BugOS' eigen achtergronden staan in /usr en blijven.
     if not pad.startswith("/usr/"):
+        if not _desktop_can_show(pad):
+            return False
         try:
             eigen = eigen_achtergrond_map()
             eigen.mkdir(parents=True, exist_ok=True)

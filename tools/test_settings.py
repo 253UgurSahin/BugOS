@@ -696,6 +696,14 @@ klopt(not bugos_ui.DONKER and bugos_ui.KLEUREN["licht"]["vlak"] in venster.style
       "B-10: Appearance > Light: Settings itself turns light at once")
 _kdeglobals("BugOSLight")
 _wacht(600)
+# B283: a file that the desktop cannot show does not become your background, and the page says so.
+_set_background, bi.zet_achtergrond = bi.zet_achtergrond, lambda pad: False
+_uiterlijk.zet_achtergrond("/tmp/no-picture.jpg")
+_wacht(800)
+bi.zet_achtergrond = _set_background
+klopt(_uiterlijk.melding.tekst.text() == "Deze afbeelding kan niet als achtergrond worden ingesteld."
+      and _uiterlijk.melding.property("soort") == "fout",
+      f"B283: a picture that can't be your background: the page says so ({_uiterlijk.melding.tekst.text()!r})")
 from PySide6.QtCore import QSize, Qt  # noqa: E402
 from PySide6.QtGui import QResizeEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402

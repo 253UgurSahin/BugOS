@@ -1459,7 +1459,8 @@ class UiterlijkPagina(Schakelaars, Blad):
     def zet_achtergrond(self, pad: str) -> None:
         op_achtergrond(self, lambda: bi.zet_achtergrond(pad), lambda ok: self.melding.toon(
             t("Je achtergrond is veranderd.", "Your background has changed.") if ok else
-            t("Dat lukte niet.", "That did not work."), "goed" if ok else "fout"))
+            t("Deze afbeelding kan niet als achtergrond worden ingesteld.",
+              "This picture can't be set as your background."), "goed" if ok else "fout"))
 
     def kies_foto(self) -> None:
         # De echte map Afbeeldingen (ook als je later een andere taal koos) (U114).

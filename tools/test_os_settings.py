@@ -17,10 +17,12 @@ import os
 import pwd
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
 import tempfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -122,7 +124,18 @@ _weg = [c[-1] for c in opdr if c[:3] == ("nmcli", "connection", "delete")]
 klopt(_weg == ["1234-abcd", "5678-ef01"],
       f"U345/U357: 'Vergeten' gooit elk profiel van dit netwerk weg ('Thuis' en 'Thuis 1'), niet 'Thuis Ouders' ({_weg})")
 _stick = Path(tempfile.mkdtemp(prefix="bugos-stick-"))
-(_stick / "vakantie.jpg").write_bytes(b"jpg")
+
+
+def _photo(path: Path, colour: str = "orange") -> bytes:
+    """A small real picture: a file that is not one is refused (B283)."""
+    from PySide6.QtGui import QColor, QImage
+    img = QImage(64, 36, QImage.Format.Format_RGB32)
+    img.fill(QColor(colour))
+    img.save(str(path), "JPG")
+    return path.read_bytes()
+
+
+_photo(_stick / "vakantie.jpg")
 _oud_data = os.environ.get("XDG_DATA_HOME")
 _data = Path(tempfile.mkdtemp(prefix="bugos-data-"))
 os.environ["XDG_DATA_HOME"] = str(_data)
@@ -133,7 +146,7 @@ klopt(_kopie is not None and any(c[0] == "plasma-apply-wallpaperimage" and c[1] 
       f"U335: een eigen foto (van een stick) wordt eerst gekopieerd, zodat de achtergrond blijft ({opdr})")
 # U343: een andere foto met dezelfde naam krijgt een nieuwe plek (anders ziet Plasma geen verandering); de oude gaat weg.
 (_stick / "ander").mkdir()
-(_stick / "ander" / "vakantie.jpg").write_bytes(b"andere foto")
+_photo(_stick / "ander" / "vakantie.jpg", "teal")
 import time as _tm  # noqa: E402
 _tm.sleep(1.1)
 opdr2, _ = vang(bi.zet_achtergrond, str(_stick / "ander" / "vakantie.jpg"))
@@ -141,14 +154,41 @@ _nu = sorted(_eigen.iterdir())
 klopt(len(_nu) == 1 and opdr2 and opdr2[-1][1] == str(_nu[0]) and str(_nu[0]) != str(_kopie),
       f"U343: een andere foto met dezelfde naam wordt echt de nieuwe achtergrond ({[p.name for p in _nu]})")
 # B391: a photo with a long name is copied too (its name got longer than the 255 bytes a name can have).
-(_stick / ("n" * 251 + ".jpg")).write_bytes(b"long name")
+_long = _photo(_stick / ("n" * 251 + ".jpg"), "navy")
 opdr2, _ = vang(bi.zet_achtergrond, str(_stick / ("n" * 251 + ".jpg")))
-klopt([p.read_bytes() for p in _eigen.iterdir()] == [b"long name"] and opdr2[-1][1].startswith(str(_eigen)),
+klopt([p.read_bytes() for p in _eigen.iterdir()] == [_long] and opdr2[-1][1].startswith(str(_eigen)),
       f"B391: a photo with a name of 255 bytes is copied as well, and stays when the stick is out ({opdr2[-1][1][:60]})")
+# B283: a web page saved as a photo, an empty file, a download that broke off and a picture that is too big for the desktop
+# (Qt's limit there is 256 MB; Photos, which sets the background too, reads more) give an empty desktop: refused, and the
+# photo that you have stays.
+from PySide6.QtGui import QImage as _QImage, QImageReader as _QImageReader  # noqa: E402
+_chosen = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / "achtergrond"
+_kept, _choice = sorted(_eigen.iterdir()), _chosen.read_text()
+(_stick / "party.jpg").write_text("<html><title>Sign in to see this photo</title></html>")
+(_stick / "empty.jpg").touch()
+_QImage(800, 450, _QImage.Format.Format_RGB32).save(str(_stick / "whole.png"))
+(_stick / "half.png").write_bytes((_stick / "whole.png").read_bytes()[:-60])
+
+
+def _chunk(kind: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+_side, _z = 16400, zlib.compressobj(1)
+_rows = b"".join(_z.compress(bytes(_side + 1)) for _ in range(_side)) + _z.flush()
+(_stick / "big.png").write_bytes(b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", struct.pack(">IIBBBBB", _side, _side, 8, 0, 0, 0, 0))
+                                 + _chunk(b"IDAT", _rows) + _chunk(b"IEND", b""))
+_limit = _QImageReader.allocationLimit()
+_QImageReader.setAllocationLimit(1024)   # as in Photos
+_said = {n: vang(bi.zet_achtergrond, str(_stick / n)) for n in ("party.jpg", "empty.jpg", "half.png", "big.png")}
+_QImageReader.setAllocationLimit(_limit)
+klopt(all(v == ([], False) for v in _said.values()) and sorted(_eigen.iterdir()) == _kept
+      and _chosen.read_text() == _choice,
+      f"B283: a file that the desktop cannot show is refused, and the photo that was your background stays ({_said})")
 # U356: de huidige eigen foto via een andere weg (een symlink, zoals /home -> /var/home) nog eens kiezen: hij blijft.
 _echt = Path(tempfile.mkdtemp(prefix="bugos-echt-"))
 (_echt / "wallpapers" / "bugos-eigen").mkdir(parents=True)
-(_echt / "wallpapers" / "bugos-eigen" / "nu-1.jpg").write_bytes(b"jpg")
+_photo(_echt / "wallpapers" / "bugos-eigen" / "nu-1.jpg")
 _link = Path(tempfile.mkdtemp(prefix="bugos-link-")) / "data"
 _link.symlink_to(_echt)
 os.environ["XDG_DATA_HOME"] = str(_echt)
