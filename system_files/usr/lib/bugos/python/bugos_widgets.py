@@ -9,10 +9,10 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Property, QEasingCurve, QEvent, QObject, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
-    QAccessible, QAccessibleAnnouncementEvent, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+    QAccessible, QAccessibleAnnouncementEvent, QAccessibleEvent, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
 )
 from PySide6.QtWidgets import (
-    QAbstractButton, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QAbstractButton, QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListWidget, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
@@ -332,6 +332,30 @@ def announce(widget: QWidget, text: str) -> None:
     if text:
         QTimer.singleShot(0, widget, lambda: widget.isVisible() and QAccessible.updateAccessibility(
             QAccessibleAnnouncementEvent(widget, text)))
+
+
+class FilterList(QListWidget):
+    """A list in which rows can be hidden (what you searched for does not match, a section is folded).
+
+    Qt's own list then tells the screen reader about another row than the one you are on: it counts without the hidden
+    rows, and that number is looked up with them (still so in Qt 6.12). So this list tells it itself (B406)."""
+
+    def currentChanged(self, current, previous) -> None:  # noqa: N802
+        QAbstractItemView.currentChanged(self, current, previous)   # past QListView, which adds only that event
+        if current.isValid() and self.hasFocus():
+            self._tell(QAccessible.Event.Focus, current)
+
+    def selectionChanged(self, selected, deselected) -> None:  # noqa: N802
+        for event, rows in ((QAccessible.Event.SelectionAdd, selected), (QAccessible.Event.SelectionRemove, deselected)):
+            for index in rows.indexes()[:1]:
+                self._tell(event, index)
+        QAbstractItemView.selectionChanged(self, selected, deselected)
+
+    def _tell(self, kind, index) -> None:
+        if QAccessible.isActive():
+            event = QAccessibleEvent(self, kind)
+            event.setChild(index.row())
+            QAccessible.updateAccessibility(event)
 
 
 class Banner(QFrame):

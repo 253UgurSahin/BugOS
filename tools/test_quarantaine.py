@@ -465,6 +465,8 @@ klopt(roep("--terminal", "bestaat-echt-niet-xyz").returncode == 2 and roep("--on
 venster_mod = laad("bugos_quarantaine_app", bq)
 import bugos_ui  # noqa: E402
 import bugos_shell  # noqa: E402  (after bugos_ui)
+import screen_reader  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = bugos_ui.maak_app("bugos-quarantaine", "bugos-quarantaine", ["bugos-quarantaine"])
@@ -627,6 +629,12 @@ def stap_kiezer(w):
     klopt(w.lijst.count() == 1 and not w.knop.isEnabled(), "kiezer: één app in de lijst; eerst kiezen, dan de knop")
     w.zoek.setText("xyz")
     klopt(w.lijst.item(0).isHidden(), "kiezer: zoeken verbergt wat niet past")
+    for _naam in ("Muziek", "Extra", "Editor"):
+        w.lijst.addItem(_naam)
+    w.zoek.setText("t")
+    w.lijst.setCurrentRow(0)
+    _mis = screen_reader.wrong_rows(w.lijst, Qt.Key.Key_Down, Qt.Key.Key_Down, Qt.Key.Key_Up)
+    klopt(not _mis, f"B406: picker: after a search the screen reader hears the app you are on ({_mis})")
     w.zoek.setText("")
     w.lijst.setCurrentRow(0)
     w.knop.click()

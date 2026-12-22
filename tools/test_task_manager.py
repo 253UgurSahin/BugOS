@@ -1097,6 +1097,10 @@ try:
           "search in the bar (advanced view): Processes with the focus in its search field")
     klopt(_seg.isHidden() and not venster.zij.isHidden() and _pos(venster.zij)[1] == 38,
           "advanced view: no segment in the bar, the sidebar right under it")
+    import screen_reader
+    venster.nav.setCurrentRow(0)
+    _wrong = screen_reader.wrong_rows(venster.nav, *[_QtA.Key.Key_Down] * 4, *[_QtA.Key.Key_Up] * 2)
+    klopt(not _wrong, f"B406: advanced view: the screen reader hears the page you are on in the sidebar ({_wrong})")
     venster.ga_naar("programmas")
 
     # Processes: grouped, sorted inside the groups, the groups never move.

@@ -14,14 +14,14 @@ from PySide6.QtGui import (
     QColor, QFont, QIcon, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
 )
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QAbstractItemView, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QListWidgetItem, QProgressBar, QPushButton, QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionViewItem,
     QVBoxLayout, QWidget,
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
 from bugos_ui import DISPLAY, K, icoon, lijn_icoon, name_clear_button, t
-from bugos_widgets import IcoonChip, Kaart, KeuzeKaart, label
+from bugos_widgets import FilterList, IcoonChip, Kaart, KeuzeKaart, label
 
 
 class SchijfKiezer(QWidget):
@@ -205,7 +205,7 @@ class Zoekveld(QLineEdit):
         self.setMinimumHeight(bugos_ui.px(VELD_HOOGTE))
 
 
-class Zijbalk(QListWidget):
+class Zijbalk(FilterList):
     """Navigatie aan de linkerkant (zoals bij Instellingen in Windows).
 
     Sub-pages (Settings, 2026-12): voeg_deel() puts a page under a section. Only the sub-pages of the open section

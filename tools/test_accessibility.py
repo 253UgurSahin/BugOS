@@ -16,7 +16,8 @@ What we check:
   - Live captions: installed or not (flatpak info);
   - the page: every row, rows hidden (and logged) for what the image cannot do, an empty card hidden with its heading,
     and the screen reader's Windows key + Ctrl + Enter (bugos-panel);
-  - messages that appear on their own (toasts, banners, the password window) are said by the screen reader.
+  - messages that appear on their own (toasts, banners, the password window) are said by the screen reader;
+  - in a list with hidden rows (the sidebar, a list you have searched) the screen reader hears the row you are on.
 
 Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_accessibility.py
 """
@@ -455,6 +456,36 @@ ok, why = says(lambda: QTest.keyClick(keys, Qt.Key.Key_E), "E needs Ctrl, Alt or
 check(ok, f"screen reader: and why it did not take a key {why}")
 keys.reject()
 QAccessible.updateAccessibility = real_update
+
+# ------------------------------------------------------ the row that the screen reader hears in a list (B406) ---
+import screen_reader  # noqa: E402
+from bugos_settings_onderdelen import KiesDialoog  # noqa: E402
+from bugos_ui import Zijbalk  # noqa: E402
+
+DOWN, UP = Qt.Key.Key_Down, Qt.Key.Key_Up
+bar = Zijbalk()
+for section, parts in (("System", ("Display", "Sound", "Power")), ("Internet", ("Wi-Fi", "Proxy")),
+                       ("Personal", ("Theme", "Taskbar")), ("Apps", ())):
+    bar.voeg_toe("lijn:computer", section, section)
+    for part in parts:
+        bar.voeg_deel(part, part, section)
+bar.currentRowChanged.connect(lambda row: bar.zet_open(bar.ouder(bar.sleutel(row)) or bar.sleutel(row)))
+bar.resize(260, 500)
+bar.show()
+bar.setCurrentRow(1)
+settle()
+wrong = screen_reader.wrong_rows(bar, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, UP, UP, UP)
+check(not wrong, f"screen reader: in the sidebar it hears the page you are on, with sections folded above it ({wrong})")
+bar.hide()
+pick = KiesDialoog(win, "Time zone", [(n, n) for n in ("Amsterdam", "Berlin", "Bern", "Cairo", "Dublin", "Lisbon", "Baku")],
+                   "Amsterdam", "Search")
+pick.show()
+settle()
+pick.zoekveld.setText("b")
+pick.lijst.setCurrentRow(1)
+wrong = screen_reader.wrong_rows(pick.lijst, DOWN, DOWN, DOWN, DOWN, UP, UP)
+check(not wrong, f"screen reader: in a list you have searched it hears the row you are on ({wrong})")
+pick.reject()
 
 print()
 print("All accessibility checks passed." if not failures else f"{failures} check(s) FAILED.")

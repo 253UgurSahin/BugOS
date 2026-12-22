@@ -6,12 +6,12 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-from bugos_ui import (K, Chip, Knop, Pagina, Rij, Schuif, StreepKnop, Venster, Zoekveld, button_text, kde_instelling, label,
-                      lijn_icoon, ronde_knop, px, schaal_css, schermmaat, t, zoeksleutel)
+from bugos_ui import (K, Chip, FilterList, Knop, Pagina, Rij, Schuif, StreepKnop, Venster, Zoekveld, button_text, kde_instelling,
+                      label, lijn_icoon, ronde_knop, px, schaal_css, schermmaat, t, zoeksleutel)
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QBoxLayout, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLayout,
-    QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget,
+    QLineEdit, QListWidgetItem, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget,
 )
 
 
@@ -903,7 +903,7 @@ class KiesDialoog(QDialog):
             self.zoekveld = Zoekveld(zoek_hint)
             self.zoekveld.textChanged.connect(self.filter)
             lay.addWidget(self.zoekveld)
-        self.lijst = QListWidget()
+        self.lijst = FilterList()
         self.lijst.setObjectName("keuzelijst")
         # Niet hoger dan het scherm (1280x800 bij 150 %: 445 px vrij): de lijst schuift, de knoppen blijven te zien.
         ruimte = schermmaat((0, 9999))[0][1] - px(36) * (3 if zoek_hint else 2) - 110

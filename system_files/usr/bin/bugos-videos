@@ -31,8 +31,8 @@ import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_videos as vd  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
-from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, announce, button_text, label, lijn_icoon,  # noqa: E402
-                      maak_app, start, t, uitvoeren)
+from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, FilterList, Knop, TitleBar, announce, button_text, label,  # noqa: E402
+                      lijn_icoon, maak_app, start, t, uitvoeren)
 from PySide6.QtCore import (QDateTime, QEasingCurve, QEvent, QLocale, QObject, QPoint, QPointF,  # noqa: E402
                             QPropertyAnimation, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl,
                             Signal)
@@ -435,8 +435,8 @@ class PaneelRij(QStyledItemDelegate):
         p.restore()
 
 
-def maak_rooster(horizontaal: bool = False) -> QListWidget:
-    lijst = QListWidget()
+def maak_rooster(horizontaal: bool = False) -> FilterList:
+    lijst = FilterList()
     lijst.setObjectName("plank" if horizontaal else "lijst")
     lijst.setViewMode(QListView.ViewMode.IconMode)
     lijst.setMovement(QListView.Movement.Static)

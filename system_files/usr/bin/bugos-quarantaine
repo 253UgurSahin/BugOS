@@ -692,11 +692,10 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
 def kiezer() -> int:
     """Quarantaine vanuit het startmenu (zonder iets erbij): uitleg, en kiezen welke app je veilig wilt proberen, of een
     programma (.exe, .msi, AppImage) uit je bestanden. Het gekozen ding start in het gewone quarantainevenster."""
-    from bugos_ui import K, Kaart, Knop, TitleBar, label, maak_app, name_clear_button, start, t, uitvoeren
+    from bugos_ui import FilterList, K, Kaart, Knop, TitleBar, label, maak_app, name_clear_button, start, t, uitvoeren
     from PySide6.QtCore import QSize, Qt
     from PySide6.QtGui import QIcon
-    from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout,
-                                   QWidget)
+    from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QListWidgetItem, QVBoxLayout, QWidget
     # De BugOS-bestandskiezer. Zonder 'as kiezer': deze functie heet zelf al kiezer().
     import bugos_kiezer
 
@@ -736,7 +735,7 @@ def kiezer() -> int:
             name_clear_button(self.zoek)
             self.zoek.textChanged.connect(self.filter)
             kaart.lay.addWidget(self.zoek)
-            self.lijst = QListWidget()
+            self.lijst = FilterList()
             self.lijst.setObjectName("applijst")
             self.lijst.setAccessibleName(t("Apps", "Apps"))
             self.lijst.setIconSize(QSize(28, 28))

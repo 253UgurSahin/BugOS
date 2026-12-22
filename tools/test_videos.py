@@ -323,6 +323,12 @@ zichtbaar = [v.lijst.item(i).text() for i in range(v.lijst.count()) if not v.lij
 klopt(sorted(zichtbaar) == ["Aflevering 1", "Aflevering 10", "Aflevering 2"], f"zoeken op 'afl' ({zichtbaar})")
 v.zoekveld.setText("xyz")
 klopt(v.o_stapel.currentWidget() is v.p_leeg and "Niets gevonden" in v.leeg_titel.text(), "niets gevonden: dat staat er")
+import screen_reader  # noqa: E402
+
+v.zoekveld.setText(".mp4")
+v.lijst.setCurrentRow(next(i for i in range(v.lijst.count()) if not v.lijst.item(i).isHidden()))
+_wrong = screen_reader.wrong_rows(v.lijst, Qt.Key.Key_Right, Qt.Key.Key_Right, Qt.Key.Key_Left)
+klopt(not _wrong, f"B406: after a search the screen reader hears the video you are on ({_wrong})")
 v.zoekveld.setText("")
 klopt(v.o_stapel.currentWidget() is v.o_inhoud, "zoekveld leeg: alles weer")
 
