@@ -592,6 +592,20 @@ try:
           and _mem["modified"] == 100_000 * 1024 and _mem["swap_used"] == 1_000_000 * 1024
           and _mem["committed"] == 12_000_000 * 1024 and bt.meminfo()["HugePages_Total"] == 0,
           f"advanced: memory composition (in use, modified, standby, free) adds up to the total ({_mem})")
+    # B561: shared memory (games, browsers, files in /tmp) is in "Cached" of the kernel, but nobody gives it back.
+    _mi = bt.meminfo()
+    _shm = bt.memory_composition({**_mi, **{k: _mi[k] + 400_000_000 for k in ("Cached", "Shmem")},
+                                  **{k: _mi[k] - 400_000_000 for k in ("MemFree", "MemAvailable")}})
+    klopt({k: _shm[k] - _mem[k] for k in ("in_use", "modified", "standby", "cached")}
+          == {"in_use": 400_000_000, "modified": 0, "standby": 0, "cached": 0}
+          and _mem["in_use"] == _m2["geheugen_gebruikt"] and _mem["standby"] + _mem["modified"] + _mem["free"] == _mem["available"]
+          and _mem["cached"] == 6_700_000 * 1024,
+          f"B561: 400 MB of shared memory counts as in use, not as cache, and 'In use' is one number on the page "
+          f"({_shm}, {_m2['geheugen_gebruikt']})")
+    # Right after the start there is more free than the kernel calls available: nothing goes below zero.
+    _new = bt.memory_composition({"MemTotal": 16000, "MemFree": 15000, "MemAvailable": 14800, "Cached": 500, "Dirty": 20})
+    klopt(_new["in_use"] + _new["modified"] + _new["standby"] + _new["free"] == 16000 and min(_new.values()) >= 0,
+          f"B561: also with nearly everything free the parts add up ({_new})")
     _h = {h.naam: h for h in _m2["history"]}
     _hff = _h.get(_ff2.naam) if _ff2 else None
     klopt(_hff is not None and _hff.running and abs(_hff.cpu_time - (500 + 100 + 50 + 5) / bt.CLK_TCK) < 1e-9

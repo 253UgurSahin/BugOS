@@ -156,7 +156,8 @@ def memory_info() -> dict[str, int]:
         if len(parts) >= 2:
             values[parts[0].rstrip(":")] = _int(parts[1]) * 1024
     return {"total": values.get("MemTotal", 0), "available": values.get("MemAvailable", 0),
-            "cached": values.get("Cached", 0) + values.get("SReclaimable", 0),
+            # without shared memory: the kernel counts it as cached, but it is in use
+            "cached": max(values.get("Cached", 0) + values.get("SReclaimable", 0) - values.get("Shmem", 0), 0),
             "swap_total": values.get("SwapTotal", 0), "swap_free": values.get("SwapFree", 0)}
 
 

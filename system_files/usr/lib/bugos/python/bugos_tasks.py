@@ -331,15 +331,15 @@ def meminfo() -> dict[str, int]:
 
 def memory_composition(info: dict[str, int]) -> dict[str, int]:
     """How the memory is used, like the bar in Windows: in use, modified (waiting to be written to disk), standby
-    (cache that is given back when a program needs it) and free. Together they make the total."""
-    totaal = info.get("MemTotal", 0)
-    vrij = info.get("MemFree", 0)
-    gewijzigd = info.get("Dirty", 0) + info.get("Writeback", 0)
-    cache = info.get("Buffers", 0) + info.get("Cached", 0) + info.get("SReclaimable", 0)
-    stand_by = max(cache - gewijzigd, 0)
-    in_gebruik = max(totaal - vrij - stand_by - gewijzigd, 0)
-    return {"total": totaal, "in_use": in_gebruik, "modified": gewijzigd, "standby": stand_by, "free": vrij,
-            "available": info.get("MemAvailable", 0), "cached": cache,
+    (cache that is given back when a program needs it) and free. Together they make the total. In use is everything that
+    the kernel does not call available, as in the rest of Task Manager; that includes shared memory (games, browsers,
+    files in /tmp), although the kernel counts it in Cached too."""
+    totaal, beschikbaar = info.get("MemTotal", 0), info.get("MemAvailable", 0)
+    vrij = min(info.get("MemFree", 0), beschikbaar)
+    gewijzigd = min(info.get("Dirty", 0) + info.get("Writeback", 0), beschikbaar - vrij)
+    cache = info.get("Buffers", 0) + info.get("Cached", 0) + info.get("SReclaimable", 0) - info.get("Shmem", 0)
+    return {"total": totaal, "in_use": max(totaal - beschikbaar, 0), "modified": gewijzigd,
+            "standby": beschikbaar - vrij - gewijzigd, "free": vrij, "available": beschikbaar, "cached": max(cache, 0),
             "committed": info.get("Committed_AS", 0), "commit_limit": info.get("CommitLimit", 0),
             "swap_total": info.get("SwapTotal", 0), "swap_used": max(info.get("SwapTotal", 0) - info.get("SwapFree", 0), 0),
             "shared": info.get("Shmem", 0)}
