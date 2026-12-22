@@ -118,6 +118,8 @@ done
 for u in bugos-first-boot.service rpm-ostreed-automatic.timer bugos-update-apps.timer; do
     klopt '[ "$(systemctl is-enabled "$u" 2>/dev/null)" = enabled ]' "dienst: $u staat aan"
 done
+klopt '[ "$(stat -c "%a %u %g" /usr/lib/NetworkManager/dispatcher.d/90-bugos-updates 2>/dev/null)" = "755 0 0" ] && [ "$(systemctl is-enabled NetworkManager-dispatcher.service 2>/dev/null)" = enabled ]' \
+    "updates: NetworkManager runs dispatcher.d/90-bugos-updates (0755, owned by root), which starts updates that are due when a connection comes up"
 klopt '[ ! -e /usr/lib/systemd/user/flatpak-user-update.timer ] || [ "$(systemctl --global is-enabled flatpak-user-update.timer 2>/dev/null)" != masked ]' \
     "dienst: flatpak-user-update.timer (apps per gebruiker) staat standaard aan, zoals 'Updates vanzelf' (U117)"
 # U087: alleen BugOS werkt de apps bij (anders gaat het door, ook als je 'Updates zelf doen' kiest).

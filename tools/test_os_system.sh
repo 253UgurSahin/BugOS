@@ -1585,6 +1585,125 @@ rm -f "$TMP/bin/nmcli"
 nep skopeo 'exit 1'
 nep pkexec 'exit 0'
 
+# B167: the timers of the automatic updates fire while a laptop sleeps, so systemd starts both updates in the second it
+# wakes up, before Wi-Fi is back, and they were skipped until the next night. bugos-update-auto remembers when each of
+# the two last really worked, and NetworkManager's dispatcher starts the ones that are due when a connection comes up.
+AU="$ROOT/system_files/usr/libexec/bugos-update-auto"
+mkdir -p "$TMP/au-state" "$TMP/au-run"
+sed -e "s|/usr/share/bugos|$ROOT/system_files/usr/share/bugos|g" -e "s|/usr/bin/bugos-updates|$TMP/bin/bugos-updates|g" \
+    -e "s|/var/lib/bugos|$TMP/au-state|g" -e "s|/run/bugos-update|$TMP/au-run|g" "$AU" >"$TMP/bugos-update-auto" 2>/dev/null
+nep bugos-updates 'exit "$(cat "'"$TMP"'/au-choice")"'
+nep nmcli 'cat "'"$TMP"'/au-connectivity"'
+nep busctl 'echo "u $(cat "'"$TMP"'/au-metered")"'
+nep systemctl 'case "$1" in
+is-active) [ "$(cat "'"$TMP"'/au-timers")" = on ];;
+show) echo "@$(( $(date +%s) + $(cat "'"$TMP"'/au-next") ))";;
+start) echo "$*" >>"'"$TMP"'/au-started";;
+esac'
+# au_default: a laptop that just woke up: automatic updates on, a normal connection with internet, both last worked two
+# days ago, and the timers fired (their next time is tonight).
+au_default() {
+    rm -f "$TMP/au-state"/* "$TMP/au-run"/* "$TMP/au-started"
+    echo 0 >"$TMP/au-choice"; echo full >"$TMP/au-connectivity"; echo 4 >"$TMP/au-metered"; echo on >"$TMP/au-timers"
+    echo 50000 >"$TMP/au-next"
+    touch -d '2 days ago' "$TMP/au-state/auto-update-system" "$TMP/au-state/auto-update-apps"
+}
+started() { sed 's/^start --no-block //' "$TMP/au-started" 2>/dev/null | tr ' ' '\n' | grep . | sort | paste -sd ' '; }
+BOTH="bugos-update-apps.service rpm-ostreed-automatic.service"
+au_default
+draai bugos-update-auto online
+klopt '[ "$(started)" = "$BOTH" ]' "B167: a connection comes up and both updates last worked two days ago: both start ($(started))"
+draai bugos-update-auto online
+klopt '[ "$(started)" = "$BOTH" ]' "B167: the connection drops and comes back: an update that keeps failing is not started again each time"
+touch -d '4 hours ago' "$TMP/au-run"/*
+draai bugos-update-auto online
+klopt '[ "$(started | wc -w)" = 4 ]' "B167: some hours later a connection that comes up tries again"
+au_default
+touch -d '21 hours ago' "$TMP/au-state/auto-update-system"; touch -d '1 hour ago' "$TMP/au-state/auto-update-apps"
+draai bugos-update-auto online
+klopt '[ "$(started)" = rpm-ostreed-automatic.service ]' "B167: only what is due: a day ago (nine yesterday, nine today) starts, an hour ago does not ($(started))"
+au_default; echo 1 >"$TMP/au-choice"
+draai bugos-update-auto online
+klopt '[ -z "$(started)" ]' "B167: you do updates yourself: a connection starts nothing"
+for m in 1 3; do
+    au_default; echo $m >"$TMP/au-metered"
+    draai bugos-update-auto online; first="$(started)"
+    echo 4 >"$TMP/au-metered"
+    draai bugos-update-auto online
+    klopt '[ -z "$first" ] && [ "$(started)" = "$BOTH" ]' "B167: a metered connection ($m, a phone) starts nothing, and Wi-Fi after it still does"
+done
+for state in portal limited none; do
+    au_default; echo $state >"$TMP/au-connectivity"
+    draai bugos-update-auto online; first="$(started)"
+    echo full >"$TMP/au-connectivity"
+    draai bugos-update-auto online
+    klopt '[ -z "$first" ] && [ "$(started)" = "$BOTH" ]' "B167: connected without internet ($state): nothing yet, and it starts when the internet works"
+done
+au_default; echo off >"$TMP/au-timers"
+draai bugos-update-auto online
+klopt '[ -z "$(started)" ]' "B167: the timers are off (the installer stick): a connection starts nothing"
+au_default; echo 900 >"$TMP/au-next"
+draai bugos-update-auto online
+klopt '[ -z "$(started)" ]' "B167: the timer itself does it in a quarter of an hour (just started up): left to the timer"
+au_default; rm -f "$TMP/au-state"/*
+draai bugos-update-auto online; first="$(started)"
+touch "$TMP/au-state/eerste-start-klaar"
+draai bugos-update-auto online
+klopt '[ -z "$first" ] && [ "$(started)" = "$BOTH" ]' "B167: a new computer first finishes its first start; an update that never worked yet is due after that"
+# The stamp: only a run that ended well. This is what systemd gives ExecStopPost in each case (measured with systemd 259).
+stamp() {  # stamp NAME SERVICE_RESULT EXIT_STATUS: does 'done' leave a new stamp?
+    rm -f "$TMP/au-state"/*
+    SERVICE_RESULT="$2" EXIT_STATUS="$3" draai bugos-update-auto done "$1"
+    [ -e "$TMP/au-state/auto-update-$1" ]
+}
+au_default
+klopt 'stamp system success 0 && stamp apps success 0' "B167: an update that ended well is remembered"
+klopt '! stamp system exec-condition "" && ! stamp system exit-code 1 && ! stamp system success TERM && ! stamp apps exec-condition ""' \
+    "B177: a skipped, failed or stopped update is not"
+echo limited >"$TMP/au-connectivity"
+klopt '! stamp apps success 0' "B167: 'flatpak update' without internet says there is nothing to update: that is not remembered"
+export BUGOS_PROC_NET="$TMP/net-route"
+draai bugos-update-auto connected; with=$code
+export BUGOS_PROC_NET="$TMP/net-geen"
+draai bugos-update-auto connected
+klopt '[ $with -eq 0 ] && [ $code -ne 0 ]' "B167: the app update is skipped without any connection (codes $with and $code)"
+unset BUGOS_PROC_NET
+klopt 'grep -qx "ExecCondition=/usr/libexec/bugos-update-auto connected" "$SD/system/bugos-update-apps.service" &&
+    grep -qx "ExecStopPost=-/usr/libexec/bugos-update-auto done apps" "$SD/system/bugos-update-apps.service" &&
+    cat "$SD"/system/rpm-ostreed-automatic.service.d/*.conf | grep -qx "ExecStopPost=-/usr/libexec/bugos-update-auto done system"' \
+    "B167: both services say when they ended well"
+DISPATCHER="$ROOT/system_files/usr/lib/NetworkManager/dispatcher.d/90-bugos-updates"
+sed "s|/usr/libexec/bugos-update-auto|$TMP/bin/update-auto|g" "$DISPATCHER" >"$TMP/dispatcher" 2>/dev/null
+nep update-auto 'echo "$*" >>"'"$TMP"'/au-dispatched"'
+for action in up connectivity-change down pre-up dhcp4-change hostname; do draai dispatcher wlan0 $action; done
+klopt '[ "$(cat "$TMP/au-dispatched" 2>/dev/null)" = "$(printf "online\nonline")" ] && bash -n "$DISPATCHER"' \
+    "B167: NetworkManager's 'up' and 'connectivity-change' look for updates that are due, other events do not"
+klopt '[ "$(cd "$ROOT" && git ls-files -s "${DISPATCHER#"$ROOT/"}" | cut -c1-6)" = 100755 ] || { ! git -C "$ROOT" rev-parse >/dev/null 2>&1 && [ -x "$DISPATCHER" ]; }' \
+    "B167: the dispatcher script is executable (NetworkManager skips one that is not)"
+for p in nmcli systemctl; do nep "$p" 'exit 0'; done
+nep busctl 'exit 1'
+rm -f "$TMP/bin/bugos-updates" "$TMP/bin/update-auto"
+
+# rpm-ostree does one thing at a time. Now that the automatic update starts when a connection comes up, it is often busy
+# just when you open Settings and press Update now: 'nu' waits for it (it failed with "Transaction in progress").
+kopie_updates
+nep flatpak 'exit 0'
+nep rpm-ostree 'case "$1" in
+status) n=$(cat "'"$TMP"'/busy"); [ "$n" -gt 0 ] && echo $((n - 1)) >"'"$TMP"'/busy"
+    if [ "$n" -gt 0 ]; then echo "{\"deployments\":[{\"booted\":true,\"timestamp\":2000}],\"transaction\":[\"automatic\",\"rpm-ostree\",\"/\"]}"
+    else echo "{\"deployments\":[{\"booted\":false,\"staged\":true,\"timestamp\":3000},{\"booted\":true,\"timestamp\":2000}],\"transaction\":null}"; fi;;
+upgrade) [ "$(cat "'"$TMP"'/busy")" -gt 0 ] && { echo "error: Transaction in progress: automatic" >&2; exit 1; }; echo "No upgrade available.";;
+esac'
+echo 3 >"$TMP/busy"
+BUGOS_UPDATE_WAIT=0 draai bugos-updates nu
+klopt '[ $code -eq 0 ] && [ "$(tail -n 1 "$TMP/uit")" = bugos-update-klaar ]' \
+    "B167: 'Update now' while the automatic update is running waits for it, and then says that it is ready (code $code)"
+echo 999999 >"$TMP/busy"
+BUGOS_UPDATE_WAIT=0 BUGOS_UPDATE_WAITS=5 draai bugos-updates nu
+klopt '[ $code -ne 0 ] && grep -q "Transaction in progress" "$TMP/uit"' "B167: 'Update now' does not wait forever"
+rm -f "$TMP/bin/flatpak"
+nep rpm-ostree 'exit 0'
+
 # Permissions in the image: build.sh sets every file from system_files to 0644 and then restores 0755 with its
 # 'chmod 0755 <patterns>' lines. Every file that is executable in the repository must match one of those patterns,
 # or it lands in the image as 0644 (the system-sleep hook did: systemd-sleep skips a non-executable hook).

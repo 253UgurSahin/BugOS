@@ -185,6 +185,9 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
       If Discord's call does not show: `dbus-monitor "interface='org.freedesktop.Notifications'"` while it rings, and
       note its app name, desktop-entry hint, title and body
 - [ ] Run `bugos-updates status` in the terminal
+- [ ] A laptop that slept all night (lid closed, on Wi-Fi): open it. A minute later `journalctl -b -u
+      NetworkManager-dispatcher | grep "internet is back"` names both updates, `systemctl status rpm-ostreed-automatic`
+      shows that it ran, and Settings > Updates > Update details says "Last checked for updates: today"
 - [ ] Open **Settings** and search for "wifi"
 - [ ] Open **Troubleshoot** (Start menu, Win+X, or Settings > Updates and system > Troubleshoot) and mute the sound:
       the headline says "1 problem found" and the row says "Sound · Muted" with an **Unmute** button. Unmute: after a

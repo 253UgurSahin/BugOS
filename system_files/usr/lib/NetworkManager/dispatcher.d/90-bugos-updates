@@ -1,0 +1,8 @@
+#!/usr/bin/bash
+# NetworkManager runs this with every change of a connection ($1 the interface, $2 what happened). A connection came up,
+# or the internet turned out to work: start the automatic updates that are due (see bugos-update-auto).
+# NetworkManager skips a script that is not executable, not owned by root, or writable by others: build_files/build.sh
+# sets the mode, tools/test_image.sh checks it in the image.
+case "${2:-}" in
+up | connectivity-change) exec /usr/libexec/bugos-update-auto online ;;
+esac

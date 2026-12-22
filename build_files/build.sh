@@ -29,6 +29,8 @@ chmod 0755 /usr/bin/bugos-* /usr/libexec/bugos-*
 # systemd-sleep runs only executable hooks: a 0644 hook is skipped without a word (no sleep history, no journal line).
 # tools/test_os_system.sh checks that every executable file in system_files is covered by a line here.
 chmod 0755 /usr/lib/systemd/system-sleep/bugos-*
+# NetworkManager's dispatcher likewise skips a script that is not executable (or not owned by root).
+chmod 0755 /usr/lib/NetworkManager/dispatcher.d/90-bugos-updates
 # Console mode (docs/GAME_MODE.md): the vendored gamescope-session scripts and BugOS's os-session-select hook.
 chmod 0755 /usr/bin/gamescope-session-plus /usr/bin/steamos-session-select /usr/lib/os-session-select /usr/share/gamescope-session-plus/gamescope-session-plus
 # De Python-onderdelen van BugOS vooraf vertalen: /usr is straks alleen-lezen, dus anders doet elke app dat bij

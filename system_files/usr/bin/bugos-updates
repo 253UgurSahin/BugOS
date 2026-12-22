@@ -75,6 +75,19 @@ record_history() {
     return 0
 }
 
+# wait_for_rpm_ostree: rpm-ostree does one thing at a time and refuses the next with "Transaction in progress". The
+# automatic update also starts when a connection comes up (bugos-update-auto), so it is often busy just when someone
+# opens Settings and presses 'Update now'. Wait for it, at most an hour; Settings shows its progress meanwhile.
+# (BUGOS_UPDATE_WAIT: seconds between two looks, BUGOS_UPDATE_WAITS: how many looks. For the tests.)
+wait_for_rpm_ostree() {
+    local i
+    for ((i = 0; i < ${BUGOS_UPDATE_WAITS:-1800}; i++)); do
+        rpm-ostree status --json 2>/dev/null | jq -e '.transaction' >/dev/null 2>&1 || return 0
+        [ "$i" -gt 0 ] || echo "rpm-ostree is busy with another update, waiting for it."
+        sleep "${BUGOS_UPDATE_WAIT:-2}"
+    done
+}
+
 # BugOS regelt updates zelf, met twee diensten (zie build_files/build.sh):
 #   rpm-ostreed-automatic.timer  -> het systeem (BugOS zelf)
 #   bugos-update-apps.timer   -> de apps (Flatpak)
@@ -188,6 +201,7 @@ nu)
     # Lukt het systeem niet, dan toch de apps bijwerken, maar wel eerlijk "mislukt" teruggeven
     # (bugos-updatecheck en Instellingen zeggen anders "klaar").
     mislukt=0
+    with_progress system wait_for_rpm_ostree   # (before VOOR: what it set up counts as ready)
     VOOR="$(rpm-ostree status --json 2>/dev/null)"
     # Stond er vóór deze update al een nieuwere versie klaar? (Dan is "No upgrade available" geen "al bij".)
     klaar_voor="$(echo "$VOOR" | jq -r '(.deployments[] | select(.booted) | .timestamp) as $nu

@@ -1,0 +1,85 @@
+#!/usr/bin/bash
+# bugos-update-auto - the two automatic updates (rpm-ostreed-automatic.service for BugOS itself, bugos-update-apps.service
+# for the apps): remember when each of them last really worked, and catch up when a connection comes up.
+#
+#   bugos-update-auto done system|apps   ExecStopPost of the two services: it ended well -> touch the file below.
+#                                        'system' is also "Last checked" in Settings > Updates > Update details.
+#   bugos-update-auto connected          ExecCondition of the app update: is there a connection at all?
+#   bugos-update-auto online             NetworkManager says that a connection came up (dispatcher.d/90-bugos-updates):
+#                                        start the updates that are due.
+#
+# Why 'online': the timers are daily. A laptop that sleeps at night has both of them elapsed when it wakes up, so systemd
+# starts the updates in that same second, before Wi-Fi is back. They were skipped then, every morning again (B167).
+# The services keep their own conditions (metered connection, game mode, "Automatic updates" off).
+
+# shellcheck source=system_files/usr/share/bugos/lib.sh
+. /usr/share/bugos/lib.sh
+
+STATE=/var/lib/bugos      # auto-update-system and auto-update-apps: touched when that update last ended well
+RUN=/run/bugos-update     # tried-system and tried-apps: when 'online' last started it (empty after a restart)
+declare -A UNIT=([system]=rpm-ostreed-automatic [apps]=bugos-update-apps)
+# Due: not since yesterday. 20 hours and not 24, or a laptop that is opened at nine every morning skips every other day.
+DAY=72000
+# An update that keeps failing is not started again by every connection that comes up.
+AGAIN=10800
+# The timer does it by itself within the hour (just after starting up, when it catches up with a missed day): leave it.
+SOON=3600
+
+# age FILE: how many seconds ago it was touched. Not there, or in the future (the clock was wrong): very long ago.
+age() {
+    local touched now
+    touched="$(stat -c %Y "$1" 2>/dev/null || echo 0)"
+    now="$(date +%s)"
+    [ "$touched" -le "$now" ] || touched=0
+    echo $((now - touched))
+}
+
+due() {  # due system|apps
+    local next
+    systemctl is-active --quiet "${UNIT[$1]}.timer" || return 1
+    [ "$(age "$STATE/auto-update-$1")" -ge "$DAY" ] && [ "$(age "$RUN/tried-$1")" -ge "$AGAIN" ] || return 1
+    # A new computer first finishes its first start (its apps, signed updates); the timers and the next connection follow.
+    [ -e "$STATE/auto-update-$1" ] || [ -e "$STATE/eerste-start-klaar" ] || return 1
+    next="$(systemctl show "${UNIT[$1]}.timer" -p NextElapseUSecRealtime --value --timestamp=unix 2>/dev/null)"
+    next="${next#@}"
+    [[ "$next" =~ ^[0-9]+$ ]] || return 0
+    [ $((next - $(date +%s))) -gt "$SOON" ]
+}
+
+metered() {  # NetworkManager: 1 = yes, 3 = probably (a phone)
+    local m
+    m="$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+        org.freedesktop.NetworkManager Metered 2>/dev/null | cut -c 3-)"
+    [ "$m" = 1 ] || [ "$m" = 3 ]
+}
+
+case "${1:-} ${2:-}" in
+"done system" | "done apps")
+    # What systemd says about the run: one that was skipped has the result 'exec-condition' and no status, one that was
+    # stopped halfway the status TERM.
+    [ "${SERVICE_RESULT:-}" = success ] && [ "${EXIT_STATUS:-}" = 0 ] || exit 0
+    # Without the internet 'flatpak update' says "Nothing to update" and ends well. That was no update.
+    if [ "$2" = apps ] && ! bugos_online check; then exit 0; fi
+    mkdir -p "$STATE" && touch "$STATE/auto-update-$2"
+    ;;
+"connected ")
+    bugos_default_route
+    ;;
+"online ")
+    /usr/bin/bugos-updates mag-vanzelf || exit 0
+    # Not counted as tried: the sign-in page of a hotel, a phone. The next event, or the next connection, may be the one.
+    bugos_online passive || exit 0
+    metered && exit 0
+    for name in system apps; do
+        due "$name" || continue
+        mkdir -p "$RUN" && touch "$RUN/tried-$name"
+        echo "The internet is back and the last automatic update ($name) was more than a day ago: starting it."
+        systemctl start --no-block "${UNIT[$name]}.service"
+    done
+    exit 0
+    ;;
+*)
+    echo "Usage: bugos-update-auto done system|apps, connected, or online" >&2
+    exit 2
+    ;;
+esac
