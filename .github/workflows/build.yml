@@ -52,7 +52,7 @@ jobs:
       - name: Shell-scripts nakijken (shellcheck)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
-          shellcheck -x build_files/build.sh \
+          shellcheck -x build_files/updates.sh build_files/build.sh \
             system_files/usr/share/bugos/lib.sh tools/screenshots/*.sh \
             $(grep -l '^#!/usr/bin/bash' system_files/usr/bin/bugos-*)
       - name: Python nakijken
@@ -527,6 +527,20 @@ jobs:
             --out build_files/changes.json --label-out /tmp/changes-label || true
           [ -s /tmp/changes-label ] || echo '{}' >/tmp/changes-label
 
+      # Fedora's updates come in with every build (build_files/updates.sh), but a base image that nobody makes any more is
+      # still a problem: BugOS for Nvidia keeps the kernel and the driver of its base. Universal Blue stopped that one on
+      # 7 November 2026, and nothing here said so (X021).
+      - name: Say how old the base image is
+        env:
+          BASE: ${{ matrix.base }}
+        run: |
+          made="$(skopeo inspect --format '{{.Created}}' "docker://${BASE}")"   # 2026-11-07 04:11:23.5 +0000 UTC
+          days=$(( ($(date +%s) - $(date -u -d "${made%% *}" +%s)) / 86400 ))
+          echo "${BASE}: ${days} days old"
+          if [ "$days" -gt 14 ]; then
+            echo "::warning::${BASE} was made ${days} days ago (${made%% *}). Does Universal Blue still make it?"
+          fi
+
       # What is accepted, and why: .github/containers/registries.d/signed.yaml.
       - name: Accept only signed images
         run: |
@@ -605,4 +619,16 @@ jobs:
           if [ "${TAGS}" != "${TAGS#latest }" ]; then
             sudo skopeo copy --preserve-digests "docker://${REGISTRY}/${{ matrix.image }}@${DIGEST}" \
               "docker://${REGISTRY}/${{ matrix.image }}:latest"
+          fi
+
+      # An update can be kept back for a few days by a package that needs the older version (build_files/updates.sh). All the
+      # others are out now; here the job fails, so that somebody looks at it.
+      - name: Say which security updates of Fedora did not get in
+        run: |
+          left="$(sudo podman run --rm --network none --entrypoint /usr/bin/cat localhost/${{ matrix.image }}:build \
+            /usr/share/bugos/security-updates-left)"
+          if [ -n "$left" ]; then
+            echo "$left"
+            echo "::error::This BugOS does not have the security updates above. Are they in the next one? If not, see what keeps them back."
+            exit 1
           fi

@@ -98,6 +98,13 @@ for m in /usr/lib/modules/*/; do
     echo "LET OP kernel: $(basename "$m") heeft geen vmlinuz; $(find "$m" -name '*.ko*' | wc -l) modules, van: ${van:-?}"
 done
 
+# Fedora's updates came in before anything else (updates.sh, X021): one kernel, and the boot loader that bootupd puts on a
+# computer is the one that is in the image now, not the one of the base image.
+klopt '[ "$(wc -w <<<"$kernels")" = 1 ]' "kernel: there is one ($kernels)"
+klopt '[ -f /usr/share/bugos/security-updates-left ]' "updates: the build brought Fedora's updates ($(wc -l </usr/share/bugos/security-updates-left) lines of security updates did not get in)"
+klopt '[ "$(jq -r ".versions[] | .name + \"/\" + .rpm_evr" /usr/lib/bootupd/updates/EFI.json | sort)" = "$(cd /usr/lib/efi && printf "%s\n" */* | sort)" ]' \
+    "boot loader: bootupd has the versions that are in the image ($(jq -r .version /usr/lib/bootupd/updates/EFI.json))"
+
 # 3. App-starters en hun pictogrammen
 for d in /usr/share/applications/bugos-*.desktop; do
     uit="$(desktop-file-validate "$d" 2>&1 | grep -v -i 'hint:' || true)"

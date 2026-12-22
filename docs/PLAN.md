@@ -54,7 +54,7 @@ The most important idea: **BugOS can't break.**
 ## How does an update reach the user? (the bakery)
 
 1. We change something in this repo.
-2. GitHub bakes a new BugOS when we start it by hand, and by itself once a week (Monday night), so security updates from Fedora come along.
+2. GitHub bakes a new BugOS when we start it by hand, and by itself once a week (Monday night). Every time it first brings the base up to date with Fedora (`build_files/updates.sh`), so security updates come along, also when Universal Blue has not made a new base for weeks.
 3. The user's computer fetches it in the background.
 4. The next time the computer starts, the new version runs.
 5. Problems? Then you pick the previous version in Settings, or in the start-up menu, and everything is back to how it was yesterday. The start-up menu (GRUB) is hidden: hold Shift or press Esc while the computer starts to see it. After a start that did not finish (nobody got to sign in), it shows by itself the next time. `bugos-boot-menu` sets this up once per BugOS version; Settings > Updates > "Show the start-up menu" shows it at every start instead (for people who also start Windows).
@@ -181,6 +181,9 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
   - and installed computers get no updates.
   - (Installing from the "try first" stick does work: BugOS itself is on the stick.)
 - [ ] In **Settings**, set the default branch to `main`. Then the weekly build (with security updates) runs on `main`.
+- [ ] Choose a new **base for BugOS for Nvidia**. Universal Blue stopped `kinoite-nvidia` on 7 November 2026: every build
+  brings Fedora's updates, but this version keeps the kernel and the Nvidia driver of that day, without their security
+  fixes. `kinoite-main:44` was last made on 4 December 2026; the build warns when a base is older than two weeks.
 - [ ] Signing through SignPath, volunteers and a domain name (see above).
 
 ### Next: testing on real computers

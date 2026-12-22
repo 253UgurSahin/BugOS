@@ -88,7 +88,7 @@ chmod 0644 /usr/share/bugos/keys/* 2>/dev/null || true
 #    versie in 'updates'; zo'n los bijgewerkt pakket kan nieuwere bibliotheken nodig hebben dan de basis heeft, zonder
 #    dat rpm dat weet (zie D-09 hieronder: precies zo ging KWrite stuk). De basis is één geheel dat samen getest is:
 #    packages.txt vult aan en werkt niets van de basis stukje voor stukje bij. Nieuwe pakketten mogen wel meenemen
-#    wat ze nodig hebben.
+#    wat ze nodig hebben. (Fedora's updates are in already: updates.sh, before this script.)
 mapfile -t ALLE_PAKKETTEN < <(grep -vE '^\s*(#|$)' /ctx/packages.txt)
 PAKKETTEN=()
 for pakket in "${ALLE_PAKKETTEN[@]}"; do
@@ -306,6 +306,7 @@ fi
 # Plasma en de rest blijven zoals ze zijn; Plasma 6.8 werkt met nieuwere frameworks). Zo blijft het geheel kloppen,
 # zoals bij een Fedora met alle updates. Alleen als het nodig is: zolang het past, blijft de basis precies de basis.
 # Lukt het daarna nog niet, dan stopt de bouw luid: liever geen beeld dan een BugOS waarin niets van tekst opengaat.
+# Now that updates.sh brings everything up to date at once, the parts fit; this stays for a day on which they do not.
 editor_start() {
     local p
     for p in kwrite kate; do

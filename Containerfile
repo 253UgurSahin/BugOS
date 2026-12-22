@@ -15,6 +15,9 @@
 # Overstappen (bijv. naar 45): verander het nummer op die drie plekken, bouw
 # een test-ISO en kijk of thema en menu's nog kloppen (build.sh zegt "LET OP"
 # als een aanpassing niet meer past). Fedora 44 krijgt updates tot 2 juni 2027.
+#
+# The base image itself does not: it stays as it was on the day it was made, and Universal Blue stops making it when it
+# likes (kinoite-nvidia on 7 November 2026). So the 'basis' stage below brings Fedora's updates, in every build (X021).
 
 ARG BASE_IMAGE=ghcr.io/ublue-os/kinoite-main:44
 
@@ -23,14 +26,23 @@ FROM scratch AS ctx
 COPY build_files /
 COPY system_files /system_files
 
+# The base image with all of Fedora's updates (build_files/updates.sh). Everything below starts from this, so what is
+# built here uses the same Qt and ffmpeg as BugOS itself.
+FROM ${BASE_IMAGE} AS basis
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=cache,dst=/var/cache \
+    --mount=type=cache,dst=/var/log \
+    --mount=type=tmpfs,dst=/tmp \
+    /ctx/updates.sh
+
 # De eigen BugOS-schil (bugos-shell, docs/STANDALONE.md) bouwen, in een eigen tussenstap: de compiler en de
-# -devel-pakketten komen zo nooit in BugOS zelf. Tegen precies dezelfde Qt- en layer-shell-qt-versie als in de
-# fundering (niet de nieuwste uit 'updates'), anders zou het programma bibliotheken verwachten die BugOS niet heeft.
+# -devel-pakketten komen zo nooit in BugOS zelf. Tegen precies dezelfde Qt- en layer-shell-qt-versie als in de stap
+# hierboven (ook als Fedora net een nieuwere heeft), anders zou het programma bibliotheken verwachten die BugOS niet heeft.
 # Lukt het bouwen niet, dan gaat de bouw van BugOS gewoon door, zonder bugos-shell: de proefsessie staat dan niet op het
 # inlogscherm (TryExec), en de gewone sessie merkt er niets van. KF6 WindowSystem is optional: it gives the glass
 # taskbar its blur (without it the bar is translucent without blur) and the start tokens that bring an open program to the
 # front (without them it stays behind). tools/test_image.sh checks that it was there.
-FROM ${BASE_IMAGE} AS schil
+FROM basis AS schil
 COPY shell /shell
 RUN mkdir -p /uit && \
     v() { rpm -q --qf '%{VERSION}-%{RELEASE}' "$1"; } && \
@@ -48,10 +60,10 @@ RUN mkdir -p /uit && \
 
 # BugOS's own window decoration (org.bugos.decoration, decoration/ and docs/STANDALONE.md): the title bar KWin draws
 # around every window. Built in its own stage like bugos-shell, so the compiler and the -devel packages never reach
-# BugOS, and against exactly the KDecoration, KCoreAddons and Qt of the base image. Unlike bugos-shell this one is not
+# BugOS, and against exactly the KDecoration, KCoreAddons and Qt of BugOS. Unlike bugos-shell this one is not
 # optional: kwinrc (system_files/etc/xdg/kwinrc) tells KWin to use it, so if it does not build, the build stops here
 # (and build_files/style.sh checks again that the plugin is there and loads).
-FROM ${BASE_IMAGE} AS decoration
+FROM basis AS decoration
 COPY decoration /decoration
 RUN mkdir -p /uit && \
     v() { rpm -q --qf '%{VERSION}-%{RELEASE}' "$1"; } && \
@@ -65,12 +77,12 @@ RUN mkdir -p /uit && \
 # Captures (Settings > Apps and gaming > Captures, /usr/libexec/bugos-captures): gpu-screen-recorder, the recorder
 # behind instant replay (Win+Alt+G) and recording (Win+Alt+R). It is not packaged in Fedora, so it is built here from a
 # pinned tarball (URLs and SHA-256 in build_files/gpu-screen-recorder.sha256) against the ffmpeg, PipeWire and VA-API of
-# the base image; the compiler and -devel packages stay in this stage. Captures is an OS feature, not an extra: when the
+# BugOS; the compiler and -devel packages stay in this stage. Captures is an OS feature, not an extra: when the
 # source cannot be fetched or verified, or the binary does not build or needs a library the base image lacks, the build
 # of BugOS stops here (the last check runs it, as an ordinary user: it refuses root). Capture goes through the
 # xdg-desktop-portal ScreenCast (KDE's screen chooser): no gsr-kms-server and no file capabilities, so nothing in BugOS
 # can grab the screen without asking.
-FROM ${BASE_IMAGE} AS captures
+FROM basis AS captures
 COPY build_files/gpu-screen-recorder.sha256 /gsr.sha256
 RUN set -eu; \
     field() { sed -n "s/^$1=//p" /gsr.sha256; }; \
@@ -102,7 +114,7 @@ RUN set -eu; \
       = "$(field GSR_VERSION)" ]; \
     install -Dm755 /gsr/build/gpu-screen-recorder /uit/gpu-screen-recorder
 
-FROM ${BASE_IMAGE}
+FROM basis
 
 # bugos-shell (als het bouwen lukte; anders is /uit leeg en komt er niets bij).
 COPY --from=schil /uit/ /usr/bin/

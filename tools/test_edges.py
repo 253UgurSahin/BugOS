@@ -16,6 +16,7 @@ from __future__ import annotations
 import configparser
 import importlib
 import ast
+import datetime
 import importlib.machinery
 import importlib.util
 import json
@@ -448,7 +449,7 @@ except ImportError:
     print("(no PyYAML here: the steps that publish are not run)")
 
 
-def _publish(secret: str, cosign: bool = True, owner: str = "253UgurSahin", tags: str = "latest 2026.12.22"):
+def _publish(secret: str, cosign: bool = True, owner: str = "253UgurSahin", tags: str = "latest 2026.12.22", left: str = ""):
     """(did the job succeed, the tags in the registry, the signed digests) of the steps from 'Uploaden' on."""
     tmp = Path(tempfile.mkdtemp(dir=TMP))
     (tmp / "tags").mkdir()
@@ -457,7 +458,8 @@ def _publish(secret: str, cosign: bool = True, owner: str = "253UgurSahin", tags
     (tmp / "tags" / "latest").write_text("sha256:old")
     for name, text in {
         "sudo": 'exec "$@"',
-        "podman": f'''[ "$1" = push ] || {{ cat >/dev/null; exit 0; }}
+        "podman": f'''[ "$1" != run ] || {{ echo "{left}"; exit 0; }}
+            [ "$1" = push ] || {{ cat >/dev/null; exit 0; }}
             while [ $# -gt 0 ]; do [ "$1" = --digestfile ] && f=$2; to=$1; shift; done
             printf sha256:new | tee "$f" >"{tmp}/tags/${{to##*:}}"''',
         "skopeo": f'''[ "$1" = copy ] || exit 1
@@ -507,6 +509,9 @@ if yaml is not None:
     _r = _publish("", owner="somebody")
     klopt(_r == (True, {"latest": "sha256:old"}, [], False),
           f"B171: a fork without the secret builds and publishes nothing ({_r})")
+    _r = _publish("key", left="FEDORA-2026-1 security Important openssl-libs-3.5.6")
+    klopt(_r == (False, {"latest": "sha256:new", "2026.12.22": "sha256:new"}, ["sha256:new"], False),
+          f"X021: a security update that did not get in: computers get the others, and the job fails ({_r})")
     _r = _publish("key", tags="claude-test")
     klopt(_r == (True, {"latest": "sha256:old", "claude-test": "sha256:new"}, ["sha256:new"], False),
           f"B171: another branch gets its own signed tag, and leaves 'latest' alone ({_r})")
@@ -605,6 +610,101 @@ if yaml is not None:
         klopt(_r[:2] == (False, False), f"X020: {_file}: another server than the known one does not get the password ({_r})")
         _r = _sftp(_file, _name, "host ssh-ed25519 AAAAright")
         klopt(_r[:2] == (True, True), f"X020: {_file}: the server that you know gets the files ({_r})")
+
+# X021: the base image is as old as the day it was made (Universal Blue stopped its Nvidia version on 7 November 2026), and BugOS
+# shipped that Fedora: 22 security updates were missing. Now the first stage of the build brings them, and every other stage starts
+# from it: the shell, the title bar and the recorder are built against the same Qt and ffmpeg that BugOS runs them with.
+_recipe = (ROOT / "Containerfile").read_text(encoding="utf-8")
+_stages = {m[2] or "bugos": m[1] for m in re.finditer(r"^FROM (\S+)(?: AS (\S+))?$", _recipe, re.M)}
+_first = _recipe.partition(" AS basis\n")[2].partition("\nFROM ")[0]
+klopt(_stages.pop("ctx", "") == "scratch" and _stages.pop("basis", "") == "${BASE_IMAGE}" and len(_stages) >= 4
+      and set(_stages.values()) == {"basis"} and "/ctx/updates.sh" in _first,
+      f"X021: Containerfile: Fedora's updates come first, and everything is built on that ({_stages})")
+
+
+def _updates(installed: str, left: str = "", upgrade: int = 0, repos: tuple = ("fedora", "fedora-multimedia", "fedora-cisco-openh264")):
+    """(how it ended, what dnf5 upgrade was asked, what did not get in, was the boot loader's list made again, what is left in /boot
+    and of the initramfs) of build_files/updates.sh, with stand-ins for rpm, dnf5 and bootupctl. 'installed': a line 'name version'
+    per package."""
+    code = (ROOT / "build_files" / "updates.sh").read_text(encoding="utf-8")
+    tmp = Path(tempfile.mkdtemp(dir=TMP))
+    places = {"/boot": "boot", "/usr/share/bugos": "share", "/usr/lib/modules/*/initramfs.img": "modules/*/initramfs.img",
+              "/etc/yum.repos.d/*.repo": "repos/*.repo"}
+    paths = set(re.findall(r"(?<![\w.])/[\w./*-]+", re.sub(r"^\s*#.*", "", code, flags=re.M)))
+    if paths != {*places, "/usr/share/bugos/security-updates-left"}:   # it deletes in /boot: never run it here when it names a folder
+        return -1, [], f"other paths than this test knows: {sorted(paths)}", False, []   # that is not in the list
+    for d in ("boot/loader/entries", "modules/7.3.10", "bin", "repos"):
+        (tmp / d).mkdir(parents=True)
+    for repo in repos:
+        (tmp / "repos" / f"{repo}.repo").write_text(f"[{repo}]\nname=x\nenabled=1\n")
+    for f in ("boot/symvers.xz", "modules/7.3.10/initramfs.img"):
+        (tmp / f).touch()
+    (tmp / "installed").write_text(installed)
+    (tmp / "left").write_text(left)
+    for name, text in {
+        "rpm": f"""case "$*" in
+            "-q --qf %{{VERSION}} kmod-nvidia") sed -n 's/^kmod-nvidia //p' "{tmp}/installed" | grep . || {{
+                echo "package kmod-nvidia is not installed"; exit 1; }} ;;
+            "-qa --qf %{{NAME}} %{{VERSION}}\\n") cat "{tmp}/installed" ;;
+            "-qa --qf %{{NAME}},") cut -d" " -f1 "{tmp}/installed" | tr "\\n" "," ;;
+            *) echo "rpm: $*" >&2; exit 9 ;; esac""",
+        "dnf5": f"""case "$1" in
+            upgrade) printf "%s\\n" "$@" >"{tmp}/upgrade"; exit {upgrade} ;;
+            -q) printf "%s\\n" "$@" >"{tmp}/list"; cat "{tmp}/left" ;; esac""",
+            "bootupctl": f'echo "$*" >"{tmp}/bootupctl"'}.items():
+        (tmp / "bin" / name).write_text(f"#!/usr/bin/env bash\n{text}\n")
+        (tmp / "bin" / name).chmod(0o755)
+    for path, here in places.items():
+        code = code.replace(path, f"{tmp}/{here}")
+    r = subprocess.run(["bash", "-c", code], capture_output=True, text=True, env={**os.environ, "PATH": f"{tmp}/bin:{os.environ['PATH']}"})
+    asked, listed = ([x for x in (tmp / f).read_text().splitlines() if x.startswith("--exclude") or x.startswith("--setopt")]
+                     if (tmp / f).exists() else None for f in ("upgrade", "list"))
+    if r.returncode == 0 and asked != listed:
+        return -1, asked, f"the list of what is left was asked with something else: {listed}", False, []
+    said, boot = tmp / "share/security-updates-left", tmp / "bootupctl"
+    return (r.returncode, asked, said.read_text() if said.exists() else None,
+            boot.exists() and boot.read_text() == "backend generate-update-metadata\n",
+            [x.name for d in ("boot", "modules/7.3.10") for x in (tmp / d).iterdir()])
+
+
+if (ROOT / "build_files" / "updates.sh").exists():
+    _plain = "kernel 7.3.6\nqt6-qtbase 6.11.2\nffmpeg-libs 8.1\n"
+    _r = _updates(_plain)
+    klopt(_r == (0, [f"--setopt={x}.includepkgs=kernel,qt6-qtbase,ffmpeg-libs," for x in ("fedora-multimedia", "fedora-cisco-openh264")],
+                 "", True, []),
+          f"X021: everything goes up, the kernel too; the boot loader's list follows, and nothing stays that BugOS does not use ({_r})")
+    _r = _updates("kernel 7.2.15\nkmod-nvidia 620.70\nnvidia-driver 620.70\nqt6-qtbase 6.11.2\n")
+    klopt(_r[0] == 0 and _r[1][:1] == ["--exclude=kernel*,kmod-nvidia,nvidia-driver"],
+          f"X021: with the Nvidia driver, that one and the kernel it is made for stay as they are ({_r})")
+    _r = _updates(_plain, repos=("fedora", "updates"))
+    klopt(_r[0] == 0 and _r[1] == [], f"X021: a base image without those two places works too ({_r})")
+    _missing = "FEDORA-2026-1 security Important openssl-libs-3.5.6\n"
+    _r = _updates(_plain, left=_missing)
+    klopt(_r[0] == 0 and _r[2] == _missing, f"X021: a security update that another package keeps back is written down ({_r})")
+    _r = _updates(_plain, upgrade=1)
+    klopt(_r[0] == 1, f"X021: Fedora's servers do not answer: the build stops ({_r})")
+else:
+    klopt(False, "X021: build_files/updates.sh is there")
+
+
+def _age(made: str) -> str:
+    """What the step about the age of the base image says, with a base that was made on that moment."""
+    tmp = Path(tempfile.mkdtemp(dir=TMP))
+    (tmp / "skopeo").write_text(f"#!/bin/sh\necho '{made}'\n")
+    (tmp / "skopeo").chmod(0o755)
+    step = next(x for x in yaml.safe_load(bouw)["jobs"]["bouwen"]["steps"] if x.get("name") == "Say how old the base image is")
+    r = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step["run"]], capture_output=True, text=True,
+                       env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "BASE": "ghcr.io/ublue-os/kinoite-nvidia:44"})
+    return r.stdout + r.stderr if r.returncode == 0 else f"exit {r.returncode}: {r.stderr}"
+
+
+if yaml is not None and "Say how old the base image is" in bouw:
+    _now = datetime.datetime.now(datetime.timezone.utc)
+    _r = [_age(f"{_now - datetime.timedelta(days=d):%Y-%m-%d %H:%M:%S.5} +0000 UTC") for d in (45, 3)]
+    klopt("::warning::" in _r[0] and "45 days" in _r[0] and "::warning::" not in _r[1] and "3 days old" in _r[1],
+          f"X021: a base image that nobody makes any more is seen ({_r})")
+else:
+    klopt(yaml is None, "X021: build.yml says how old the base image is")
 
 # X023: the build took whatever the registry sent as the base of BugOS, and the ISO whatever was there as BugOS: nothing looked at
 # the signature that Universal Blue and BugOS put on it. Podman does that itself while it fetches, when /etc/containers says so. The

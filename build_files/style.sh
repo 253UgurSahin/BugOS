@@ -416,10 +416,9 @@ if [ -d "$PLYMOUTH_THEMAS" ]; then
     # De map met de echte kernel (vmlinuz), niet zomaar de eerste: een kmod-pakket kan een map voor een andere kernel
     # maken zonder de kernel zelf (zie iso_live/src/build.sh).
     KERNEL="$(find /usr/lib/modules -mindepth 2 -maxdepth 2 -name vmlinuz -printf '%h\n' | xargs -rn1 basename | sort -V | tail -1)"
-    # Eerst naar een tijdelijk bestand: lukt het niet, dan blijft het oude gewoon staan.
-    if dracut --no-hostonly --kver "$KERNEL" --reproducible --zstd --add ostree -f /tmp/initramfs-bugos.img; then
-        install -m0600 /tmp/initramfs-bugos.img "/usr/lib/modules/$KERNEL/initramfs.img"
-    fi
+    # Does this not work, then the build stops: there is no other one (updates.sh), and without it BugOS does not start.
+    dracut --no-hostonly --kver "$KERNEL" --reproducible --zstd --add ostree -f /tmp/initramfs-bugos.img
+    install -m0600 /tmp/initramfs-bugos.img "/usr/lib/modules/$KERNEL/initramfs.img"
     rm -f /tmp/initramfs-bugos.img
 fi
 

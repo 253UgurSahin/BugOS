@@ -1,9 +1,9 @@
 #!/usr/bin/bash
 # BugOS (en de stick met BugOS) helemaal lokaal bouwen, zonder GitHub.
 # =====================================================================
-# Waarom: via GitHub duurt het lang (bouwen, en dan ~6 GB downloaden). Lokaal halen we alleen de fundering
-# (Fedora Kinoite van Universal Blue, ~3 GB) en de extra pakketten op, en bouwen we de rest zelf. Het doet wat
-# build.yml + iso.yml doen:
+# Why: through GitHub it takes long (the build, and then a download of ~6 GB). Here only the base image (Fedora Kinoite
+# from Universal Blue, ~3 GB), Fedora's updates (~1 GB) and the extra packages are downloaded, and the rest is built on
+# this computer. It does what build.yml + iso.yml do:
 #   1. BugOS bouwen uit deze map (Containerfile)                -> localhost/bugos:lokaal
 #   2. BugOS als OCI-map neerzetten (die gaat ingepakt op de stick, zoals iso.yml hem uit GitHub Packages haalt)
 #   3. De live-omgeving bouwen, met BugOS erin                   -> localhost/bugos-live:lokaal
