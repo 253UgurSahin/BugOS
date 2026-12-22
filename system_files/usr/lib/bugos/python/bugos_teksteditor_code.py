@@ -10,7 +10,9 @@ Jip-en-Janneke:
 
 from __future__ import annotations
 
+import itertools
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import bugos_code as bc
@@ -419,18 +421,18 @@ def pijltjes() -> tuple[str, str]:
     return uit[0], uit[1]
 
 
-def bestanden_in(map_: Path, max_aantal: int = 5000) -> list[Path]:
+def each_file(folder: Path) -> Iterator[Path]:
     """Alle bestanden in een map (en de mappen erin), zonder verborgen dingen en zonder .git of node_modules."""
-    uit: list[Path] = []
-    for wortel, mappen, namen in os.walk(map_):
+    for wortel, mappen, namen in os.walk(folder):
         mappen[:] = sorted(m for m in mappen if not m.startswith(".") and m not in VERBORGEN_MAPPEN)
         for n in sorted(namen):
-            if n.startswith("."):
-                continue
-            uit.append(Path(wortel) / n)
-            if len(uit) >= max_aantal:
-                return uit
-    return uit
+            if not n.startswith("."):
+                yield Path(wortel) / n
+
+
+def bestanden_in(map_: Path, max_aantal: int = 5000) -> list[Path]:
+    """The first files of a folder, for a list to choose from."""
+    return list(itertools.islice(each_file(map_), max_aantal))
 
 
 # ===================================================================================================== palet

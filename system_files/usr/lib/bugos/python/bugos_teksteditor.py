@@ -164,7 +164,10 @@ def lees(pad: Path) -> Gelezen:
     if info.st_size > MAX_GROOTTE:
         raise TeGroot(str(info.st_size))
     with open(pad, "rb") as f:
-        data = f.read(MAX_GROOTTE + 1)
+        data = f.read(65536)
+        if b"\x00" in data and not data.startswith(tuple(bom for bom, _c in _BOMS)) and not _lijkt_utf16_zonder_bom(data):
+            raise GeenTekst("NUL")           # (what herken says too, but a photo or a film need not be read to its end)
+        data += f.read(MAX_GROOTTE + 1 - len(data))
     if len(data) > MAX_GROOTTE:
         raise TeGroot(str(len(data)))
     codering, tekst = herken(data)
@@ -424,19 +427,13 @@ def utf16_plek(tekst: str):
     return lambda i: i + bisect.bisect_left(lang, i)
 
 
-def map_voorbeeld(paden: list[Path], pat: re.Pattern) -> list[tuple[Path, int]]:
-    """Replace in a folder, step one: which files have matches, and how many. Files that are not text (a photo),
-    too big or unreadable are skipped."""
-    uit: list[tuple[Path, int]] = []
-    for pad in paden:
-        try:
-            gelezen = lees(pad)
-        except (OSError, ValueError):
-            continue
-        n = len(treffers(pat, gelezen.tekst))
-        if n:
-            uit.append((pad, n))
-    return uit
+def count_in_file(path: Path, pat: re.Pattern) -> int:
+    """Replace in a folder, step one: how many matches a file has. 0 for one that is not text (a photo, a pipe), is too
+    large or cannot be read."""
+    try:
+        return sum(1 for _ in matches(pat, lees(path).tekst)) if path.is_file() else 0
+    except (OSError, ValueError):
+        return 0
 
 
 def vervang_in_bestand(pad: Path, pat: re.Pattern, door: str, patroon: bool) -> int:

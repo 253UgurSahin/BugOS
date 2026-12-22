@@ -27,6 +27,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
@@ -40,7 +41,7 @@ import bugos_teksteditor_vergelijk as tv  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_recent import remembers_recent  # noqa: E402
 from bugos_shell import VraagDialoog  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, Knop, button_text, label, lijn_icoon, maak_app, start, t,  # noqa: E402
+from bugos_ui import (CONFIG, K, Banner, Knop, Voortgang, button_text, label, lijn_icoon, maak_app, start, t,  # noqa: E402
                       uitvoeren, vraag_ja, vraag_tekst)
 from bugos_titlebar import TitleBar, TitleTabBar, fitted_font  # noqa: E402
 from PySide6.QtCore import (QDateTime, QEvent, QFileInfo, QFileSystemWatcher, QLocale, QObject, QPoint, QPointF,  # noqa: E402
@@ -899,6 +900,44 @@ class OverwriteQuestion(VraagDialoog):
         self.save_as.clicked.connect(lambda: self.done(self.SAVE_AS))
         buttons = self.layout().itemAt(self.layout().count() - 1).layout()
         buttons.insertWidget(1, self.save_as)
+
+
+class FileProgress(VraagDialoog):
+    """Work on many files without freezing the window: call step() after every file. After half a second this small window
+    says how far it is, with Cancel; the editor behind it is drawn, but takes no keys and clicks."""
+
+    def __init__(self, parent: QWidget, title: str):
+        super().__init__(parent, title, " ", "")
+        self.ja.hide()
+        self.nee.setDefault(True)
+        self.nee.setFocus()
+        self.bar = Voortgang()
+        self.bar.setAccessibleName(title)
+        self.layout().insertWidget(2, self.bar)
+        self.cancelled = False
+        self.rejected.connect(lambda: setattr(self, "cancelled", True))
+        self._next = time.monotonic() + 0.5
+
+    def step(self, done: int, total: int = 0) -> bool:
+        """done files are ready (of total, if that is known). Go on? False after Cancel."""
+        if self.cancelled or time.monotonic() < self._next:
+            return not self.cancelled
+        n = QLocale().toString(done)
+        if total:
+            self.uitleg.setText(t("{n} van {total} bestanden", "{n} of {total} files").format(
+                n=n, total=QLocale().toString(total)))
+        else:
+            self.uitleg.setText(t("1 bestand", "1 file") if done == 1 else t("{n} bestanden", "{n} files").format(n=n))
+        self.bar.setRange(0, total)
+        self.bar.setValue(done)
+        self.show()
+        QApplication.processEvents()
+        self._next = time.monotonic() + 0.05
+        return not self.cancelled
+
+    def finish(self) -> None:
+        self.hide()
+        self.deleteLater()
 
 
 # ===================================================================================================== zoeken
@@ -2593,16 +2632,17 @@ class Teksteditor(QWidget):
         door, patroon = self.zoekbalk.door.text(), self.zoekbalk.patroon.isChecked()
         open_bladen = {b.pad.resolve(): b for b in self.bladen() if b.pad is not None}
         lijst: list[tuple[Path, int]] = []
-        dicht: list[Path] = []
-        for pad in tc.bestanden_in(kaart):
+        progress = FileProgress(self, t("Vervangen in map", "Replace in folder"))
+        for done, pad in enumerate(tc.each_file(kaart)):
+            if not progress.step(done):
+                break
             blad = open_bladen.get(pad.resolve())
-            if blad is not None:
-                n = len(te.treffers(pat, blad.toPlainText()))
-                if n:
-                    lijst.append((pad, n))
-            else:
-                dicht.append(pad)
-        lijst += te.map_voorbeeld(dicht, pat)
+            n = te.count_in_file(pad, pat) if blad is None else len(te.treffers(pat, blad.toPlainText()))
+            if n:
+                lijst.append((pad, n))
+        progress.finish()
+        if progress.cancelled:
+            return 0
         if not lijst:
             self._teller_bij(0, 0)
             return 0
@@ -2621,7 +2661,11 @@ class Teksteditor(QWidget):
         if not vraag_ja(self, vraag, "\n".join(regels), t("Alles vervangen", "Replace all")):
             return 0
         gedaan, bestanden, mislukt = 0, 0, []
-        for pad, _n in lijst:
+        open_bladen = {b.pad.resolve(): b for b in self.bladen() if b.pad is not None}
+        progress = FileProgress(self, t("Vervangen in map", "Replace in folder"))
+        for done, (pad, _n) in enumerate(lijst):
+            if not progress.step(done, len(lijst)):
+                break
             blad = open_bladen.get(pad.resolve())
             try:
                 if blad is not None:
@@ -2643,6 +2687,7 @@ class Teksteditor(QWidget):
             if n:
                 gedaan += n
                 bestanden += 1
+        progress.finish()
         w = self.stapel.currentWidget()
         if isinstance(w, Blad):
             self._markeer(w)

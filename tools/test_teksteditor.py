@@ -12,6 +12,9 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
+import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -190,7 +193,7 @@ spec = importlib.util.spec_from_loader("teksteditor", lader)
 ed = importlib.util.module_from_spec(spec)
 lader.exec_module(ed)
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from PySide6.QtGui import (QAction, QColor, QFontMetricsF, QGuiApplication, QImage, QInputMethodEvent,  # noqa: E402
                            QTextCursor)
 from PySide6.QtTest import QTest  # noqa: E402
@@ -723,6 +726,91 @@ klopt(w4.vervang_in_map() == 4 and (proj / "a.txt").read_text() == "poes en poes
 klopt("4" in w4.zoekbalk.teller.text() and "3" in w4.zoekbalk.teller.text(), f"in folder: {w4.zoekbalk.teller.text()}")
 w4.blad().undo()
 klopt(w4.blad().tekst() == "een kat\n", "in folder: Ctrl+Z works in the open tab")
+
+# B437: a folder with thousands of files: every file is done, and the window goes on while it takes long.
+many = TMP / "many files"
+many.mkdir()
+for i in range(5050):
+    (many / f"{i:04}.txt").write_text("kat\n" if i in (3, 5040) else "hond\n")
+os.mkfifo(many / "pipe")                                          # (reading this would wait for ever)
+w4.zet_map(many)
+vragen.clear()
+
+
+def _too_long(*_a):
+    raise TimeoutError("in folder: it hangs")
+
+
+signal.signal(signal.SIGALRM, _too_long)
+signal.alarm(40)
+try:
+    _n = w4.vervang_in_map()
+except TimeoutError as e:
+    _n = e
+signal.alarm(0)
+klopt(_n == 2 and (many / "5040.txt").read_text() == "poes\n" and "2 bestanden" in vragen[-1][0],
+      f"in folder: no maximum, the last file of 5,050 is replaced too; a pipe is left alone ({_n}, {vragen[-1:]})")
+
+_seen: list[tuple] = []
+_quick_read = te.lees
+
+
+def _slow_read(path):
+    time.sleep(0.015)
+    return _quick_read(path)
+
+
+def _look() -> None:
+    d = ed.QApplication.activeModalWidget()
+    if d is not None:
+        _seen.append((d.windowTitle(), d.uitleg.text(), [k.text() for k in d.findChildren(ed.Knop) if k.isVisible()]))
+        if sum(_stop_at in x[1] for x in _seen) == 5:
+            d.nee.click()
+
+
+_stop_at = " bestanden"
+te.lees = _slow_read
+(many / "0003.txt").write_text("kat\n")
+_ticks = QTimer()
+_ticks.setInterval(20)
+_ticks.timeout.connect(_look)
+_ticks.start()
+vragen.clear()
+_begin = time.monotonic()
+_n = w4.vervang_in_map()
+_took = time.monotonic() - _begin
+_ticks.stop()
+te.lees = _quick_read
+klopt(_n == 0 and not vragen and len(_seen) == 5 and _took < 10 and _seen[-1][2] == ["Annuleren"]
+      and re.fullmatch(r"[\d.]+ bestanden", _seen[-1][1]) is not None and (many / "0003.txt").read_text() == "kat\n",
+      f"in folder: a window with how far it is; Cancel stops at once, nothing is replaced ({_took:.1f} s, {_seen[-1:]})")
+klopt(ed.QApplication.activeModalWidget() is None and not w4.zoekbalk.teller.text().startswith("Niet"),
+      f"and that window is gone ({w4.zoekbalk.teller.text()!r})")
+
+# The same while it writes: what was done is said, the rest stays as it was.
+for i in range(60):
+    (many / f"{i:04}.txt").write_text("kat\n")
+_real_save = te.bewaar
+
+
+def _slow_save(*a, **k):
+    time.sleep(0.03)
+    return _real_save(*a, **k)
+
+
+te.bewaar = _slow_save
+_stop_at = " van "                                                # (not while it still searches)
+_seen.clear()
+_ticks.start()
+_n = w4.vervang_in_map()
+_ticks.stop()
+te.bewaar = _real_save
+_done = sum((many / f"{i:04}.txt").read_text() == "poes\n" for i in range(60))
+klopt(0 < _n == _done < 60 and w4.zoekbalk.teller.text() == f"{_n} keer vervangen in {_n} bestanden"
+      and _seen[-1][1].endswith(" van 60 bestanden"),
+      f"Cancel while it replaces: it says how many files are done ({_n}, {_done}, {w4.zoekbalk.teller.text()!r}, {_seen[-1:]})")
+shutil.rmtree(many)
+w4.zet_map(proj)
 w4.zoek_dicht()
 
 # Compare two files side by side.
