@@ -320,6 +320,7 @@ klopt(not ai.verwijder("../../etc") and not ai.verwijder("bestaat-niet"), "verwi
 
 # ------------------------------------------------------------------------------------------- het venster
 import bugos_ui  # noqa: E402
+from PySide6.QtCore import QProcess  # noqa: E402
 
 app = bugos_ui.maak_app("bugos-programmas-test", "bugos-programmas-test", ["test"])
 stap = {}
@@ -446,13 +447,14 @@ klopt(r.returncode == 2, "terminal: iets onbekends: de uitleg (code 2)")
 # ============================================================================================= Windows
 import bugos_windows as w  # noqa: E402
 
-nep("wine", r'''echo "wine WINEPREFIX=$WINEPREFIX $*" >>"$NEP_LOG"
+WINE_WITH_LIST = r'''echo "wine WINEPREFIX=$WINEPREFIX $*" >>"$NEP_LOG"
 if [ "$1 $2" = "uninstaller --list" ]; then
     printf '{90160000-008C-0000-1000-0000000FF1CE}|||Notepad++ (64-bit)\nZoom|||Zoom\nkapotte regel\n'
     printf 'Mozilla Firefox 140.0 (x64 nl)|||Mozilla Firefox (x64 nl)\n%s|||Baldur%ss Gate\n' "Baldur's Gate_is1" "'"
     printf 'R&D [beta]; v2|||R&D Tool\n-rf|||Dash\n'
 fi
-''')
+'''
+nep("wine", WINE_WITH_LIST)
 nep("winetricks", r'''echo "winetricks WINEPREFIX=$WINEPREFIX $*" >>"$NEP_LOG"
 [ "$2" = dotnet48 ] && exit 1
 echo "$2" >>"$WINEPREFIX/winetricks.log"
@@ -466,6 +468,14 @@ lijst = w.programmas()
 klopt([p["naam"] for p in lijst] == ["Baldur's Gate", "Dash", "Mozilla Firefox (x64 nl)", "Notepad++ (64-bit)",
                                      "R&D Tool", "Zoom"],
       f"the list from Wine's uninstaller has every program, also with brackets, ' or & in its key ({lijst})")
+# B066: the parts of Wine that 'uninstaller --list' starts keep running for as long as any Windows program does, and hold
+# on to its output. The list does not wait for them.
+nep("wine", 'if [ "$1 $2" = "uninstaller --list" ]; then echo "Zoom|||Zoom" >&2; sleep 8 & fi')
+_start = time.monotonic()
+_l = [p["naam"] for p in w.programmas()]
+_took = time.monotonic() - _start
+klopt(_l == ["Zoom"] and _took < 4, f"B066: the list does not wait for other parts of Wine ({_l}, {_took:.1f} s)")
+nep("wine", WINE_WITH_LIST)
 # The key is one argument for Wine, never a piece of a shell command. Not a key: nothing, or a path in the registry.
 klopt(all(w.verwijder_opdracht(k) == [w.WINE, "uninstaller", "--remove", k] for k in (
           "{90160000-008C-0000-1000-0000000FF1CE}", "Mozilla Firefox 140.0 (x64 nl)", "Baldur's Gate_is1",
@@ -518,10 +528,28 @@ nep("bugos-exe", 'echo "exe $*" >>"$NEP_LOG"\n')
 venster_w, kopie_w = laad("bugos_windows_app", BIN / "bugos-windows")
 
 
+def wait_for(condition, seconds: float = 10) -> bool:
+    end = time.monotonic() + seconds
+    while not condition() and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.02)
+    return condition()
+
+
+def rows(v) -> list:
+    """The rows under 'Your Windows programs', as the window shows them now."""
+    items = [v.programmas.lay.itemAt(i).widget() for i in range(v.programmas.lay.count())]
+    return [r for r in items if isinstance(r, bugos_ui.Rij)]
+
+
+def titles(v) -> list[str]:
+    return [r.titel.text() for r in rows(v)]
+
+
 def stap_windows(v):
     balk(v, "Windows programs", ("Windows-programma's", "Windows programs"))
-    rijen = v.programmas.findChildren(bugos_ui.Rij)
-    namen = [r.findChildren(bugos_ui.QLabel)[1].text() for r in rijen] if rijen else []
+    wait_for(lambda: len(rows(v)) > 1)
+    namen = titles(v)
     klopt(any("Notepad++" in n for n in namen) and any("Zoom" in n for n in namen),
           f"venster: je Windows-programma's ({namen})")
     knoppen = [k for k in v.onderdelen.findChildren(bugos_ui.Knop) if k.text() in ("Toevoegen", "Add")]
@@ -555,6 +583,60 @@ def stap_windows(v):
 
 stap["f"] = stap_windows
 venster_w.venster()
+
+# B066: Wine needs seconds to answer, longer when it has to start. The window does not wait for it: it opens at once, with
+# the programs in Wine's registry files or "Loading…", and takes Wine's own list when that comes. This Wine answers when
+# the file ANSWER is there.
+ANSWER, WINE_LIST = TMP / "wine-answers", TMP / "wine-list"
+nep("wine", f'''if [ "$1 $2" = "uninstaller --list" ]; then
+    for _ in $(seq 160); do [ -e "{ANSWER}" ] && break; sleep 0.05; done
+    cat "{WINE_LIST}"
+fi''')
+
+
+def registry(*names: str) -> None:
+    """Wine's registry file with these programs in 'Programs and Features'."""
+    (w.prefix() / "system.reg").write_text("WINE REGISTRY Version 2\n\n" + "".join(
+        f'[Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\{n}] 1765000000\n"DisplayName"="{n}"\n\n'
+        for n in names))
+
+
+def step_loading(v):
+    klopt(titles(v) in (["Laden…"], ["Loading…"]),
+          f"B066: window: open before Wine has answered, with 'Loading…' and not 'No Windows programs yet' ({titles(v)})")
+    ANSWER.touch()
+    klopt(wait_for(lambda: titles(v) in (["Nog geen Windows-programma's"], ["No Windows programs yet"])),
+          f"B066: window: 'No Windows programs yet' only when Wine says so ({titles(v)})")
+
+
+registry()
+WINE_LIST.write_text("")
+stap["f"] = step_loading
+venster_w.venster()
+
+
+def step_quick_list(v):
+    klopt(titles(v) == ["Alpha"], f"B066: window: the programs in the registry files are there at once ({titles(v)})")
+    ANSWER.touch()
+    klopt(wait_for(lambda: titles(v) == ["Alpha", "Beta"]),
+          f"B066: window: then Wine's own list, with a program that is not in the registry files yet ({titles(v)})")
+    v.ververs()
+    before = rows(v)
+    klopt(wait_for(lambda: not v.poll.isActive()) and rows(v) == before,
+          "B066: window: the same list from Wine changes nothing on screen (the button you are on keeps the focus)")
+    ANSWER.unlink()
+    v.proces, v.removing = QProcess(v), {"sleutel": "Alpha", "naam": "Alpha"}
+    v.verwijderd(0, None)
+    klopt(titles(v) == ["Beta"], f"B066: window: a removed program leaves the list at once ({titles(v)})")
+    ANSWER.touch()
+
+
+ANSWER.unlink(missing_ok=True)
+registry("Alpha")
+WINE_LIST.write_text("Alpha|||Alpha\nBeta|||Beta\n")
+stap["f"] = step_quick_list
+venster_w.venster()
+nep("wine", WINE_WITH_LIST)
 oud = w.opnieuw_beginnen()
 klopt(oud is not None and oud.exists() and (oud / "system.reg").exists() and not w.prefix().exists(),
       "opnieuw beginnen: de oude Windows-map blijft bewaard, er komt een nieuwe")
@@ -634,6 +716,11 @@ fi
     '"DisplayName"="Bug Inno"\n"UninstallString"="\\"C:\\\\Program Files\\\\Bug Inno\\\\unins000.exe\\""\n')
 klopt([p["naam"] for p in w.programmas()] == ["Bug Inno", "Bug Tool"],
       "Windows programs: Wine Mono and Wine Gecko (parts of Wine itself) are not in the list")
+_wine = (NEP / "wine").read_text()
+nep("wine", "exit 1")
+klopt([p["naam"] for p in w.programmas()] == ["Bug Inno", "Bug Tool"],
+      "B066: Wine gives no answer: the list from its registry files, not an empty one")
+(NEP / "wine").write_text(_wine)
 klopt(w.is_msi(MSI_KEY) and not w.is_msi(INNO_KEY) and not w.is_msi("{00000000-0000-0000-0000-000000000000}"),
       "is_msi: 'WindowsInstaller'=1 in the program's registry entry (also under Wow6432Node)")
 klopt(w.verwijder_opdracht(MSI_KEY) == [w.WINE, "msiexec", "/x", MSI_KEY, "/qb"]

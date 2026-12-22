@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -191,21 +192,41 @@ def als_tekst(data: bytes | None) -> str:
 
 
 def draai(*cmd: str, timeout: int = 60) -> tuple[int, str]:
+    """Run a command: (its exit code, what it printed). 127 when it did not start or took longer than the timeout.
+
+    It prints to a file, not to a pipe. The parts of Wine that a command starts keep the other end of a pipe open for as
+    long as any Windows program runs, and whoever reads the pipe waits for all of them."""
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=timeout, env=omgeving())
-        return r.returncode, als_tekst(r.stdout) + als_tekst(r.stderr)
+        with tempfile.TemporaryFile() as uit:
+            r = subprocess.run(cmd, stdout=uit, stderr=uit, timeout=timeout, env=omgeving())
+            # (pread: those parts of Wine share this file's position, and may still print something.)
+            return r.returncode, als_tekst(os.pread(uit.fileno(), os.fstat(uit.fileno()).st_size, 0))
     except (OSError, subprocess.SubprocessError) as e:
         return 127, str(e)
 
 
 # ------------------------------------------------------------------------------------------- programma's
 
-def programmas() -> list[dict]:
-    """De geïnstalleerde Windows-programma's: [{'sleutel', 'naam'}], op naam (wine uninstaller --list schrijft
-    '{GUID}|||Naam' per regel)."""
+def programmas(ask_wine: bool = True) -> list[dict]:
+    """The installed Windows programs: [{'sleutel', 'naam'}], by name. Wine needs a second or more to answer, longer
+    when it has to start: call this in the background. ask_wine=False, or no answer from Wine: what its registry files
+    say, at once."""
     if not is_klaar():
         return []
+    namen = _from_wine() if ask_wine else None
+    if namen is None:
+        namen = programmas_snel()
+    return sorted(({"sleutel": k, "naam": n} for k, n in namen.items() if not n.startswith(VAN_WINE)),
+                  key=lambda p: p["naam"].lower())
+
+
+def _from_wine() -> dict[str, str] | None:
+    """{key: name} of the installed programs from Wine itself ('wine uninstaller --list' prints '{GUID}|||Name' per
+    line), or None when it gives no answer."""
     code, uit = draai(WINE, "uninstaller", "--list", timeout=60)
+    if code != 0:
+        log(f"no list of programs from Wine (code {code}): its registry files are used")
+        return None
     namen = {}
     for regel in uit.splitlines():
         sleutel, scheiding, naam = regel.partition("|||")
@@ -216,8 +237,7 @@ def programmas() -> list[dict]:
     for sleutel, naam in programmas_snel().items():
         if sleutel not in namen and max(sleutel + naam) > "\xff" and _in_wine(sleutel):
             namen[sleutel] = naam
-    return sorted(({"sleutel": k, "naam": n} for k, n in namen.items() if not n.startswith(VAN_WINE)),
-                  key=lambda p: p["naam"].lower())
+    return namen
 
 
 # Parts of Wine itself that Wine lists as programs ("Wine Mono Windows Support", "Wine Gecko"): not something you

@@ -163,9 +163,12 @@ def uninstall(args: list[str]) -> int:
 
 
 def venster() -> int:
+    import queue
+    import threading
+
     from bugos_ui import (Banner, Chip, Groep, Knop, Rij, SchakelRij, TitleBar, label, leeg_groep, maak_app, schuifbaar,
                           sectie, start, t, uitvoeren, vraag_ja)
-    from PySide6.QtCore import QProcess
+    from PySide6.QtCore import QProcess, QTimer
     from PySide6.QtWidgets import QApplication, QHBoxLayout, QVBoxLayout, QWidget
     import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
 
@@ -250,24 +253,62 @@ def venster() -> int:
 
             self.proces: QProcess | None = None
             self.bezig_met = ""
+            # The programs in the window, None as long as they are not known. Wine is asked in the background: it needs
+            # a second or more, longer when it has to start.
+            self.listed: list[dict] | None = None
+            self.question = 0   # counts the questions: only the answer to the last one is used
+            self.answers: queue.Queue = queue.Queue()
+            self.poll = QTimer(self)
+            self.poll.setInterval(100)
+            self.poll.timeout.connect(self.read_answer)
             self.ververs()
 
         # ------------------------------------------------------------------ vullen
         def ververs(self) -> None:
-            klaar = w.is_klaar()
-            bezig = self.proces is not None
+            """Ask Wine for the programs again. Until it answers: the ones already shown, or at first the ones in its
+            registry files."""
+            self.question += 1
+            self.poll.stop()
+            if not w.is_klaar():
+                self.listed = []
+            else:
+                if self.listed is None:
+                    self.listed = w.programmas(ask_wine=False) or None
+
+                def ask(answers=self.answers, question=self.question) -> None:   # (its own thread: no widgets here)
+                    answers.put((question, w.programmas()))
+                threading.Thread(target=ask, daemon=True).start()
+                self.poll.start()
+            self.show_all()
+
+        def read_answer(self) -> None:
+            while not self.answers.empty():
+                question, programs = self.answers.get_nowait()
+                if question == self.question:
+                    self.poll.stop()
+                    if programs != self.listed:
+                        self.listed = programs
+                        self.show_programs()
+
+        def show_programs(self) -> None:
             leeg_groep(self.programmas)
-            lijst = w.programmas() if klaar else []
-            if not lijst:
+            if self.listed is None:
+                self.programmas.voeg(Rij("apps", t("Laden…", "Loading…")))
+            elif not self.listed:
                 self.programmas.voeg(Rij("apps", t("Nog geen Windows-programma's", "No Windows programs yet"),
                                          t("Dubbelklik op een .exe of .msi, of gebruik de knop hieronder.",
                                            "Double-click an .exe or .msi, or use the button below.")))
-            for p in lijst:
+            for p in self.listed or []:
                 weg = Knop(t("Verwijderen", "Remove"), "stil")
                 weg.setAccessibleDescription(p["naam"])
-                weg.setEnabled(not bezig)
+                weg.setEnabled(self.proces is None)
                 weg.clicked.connect(lambda _c=False, p=p: self.verwijder(p))
                 self.programmas.voeg(Rij("computer", p["naam"], "", weg))
+
+        def show_all(self) -> None:
+            klaar = w.is_klaar()
+            bezig = self.proces is not None
+            self.show_programs()
             self.c_knop.setEnabled(klaar)
             leeg_groep(self.onderdelen)
             erop = w.onderdelen_erop() if klaar else set()
@@ -305,7 +346,7 @@ def venster() -> int:
                                "while…"), "bezig")
             self.proces = QProcess(self)
             self.proces.finished.connect(self.onderdeel_klaar)
-            self.ververs()
+            self.show_all()
             self.proces.start(sys.executable, [__file__, "onderdeel", naam])
 
         def onderdeel_klaar(self, code: int, _status) -> None:
@@ -325,18 +366,19 @@ def venster() -> int:
                 return
             # Like Windows: the one uninstall window ('bugos-windows uninstall') asks once, runs the program's own
             # uninstaller (without questions when it can) and tidies Start; this list waits and then reads again.
-            self.verwijder_naam = p["naam"]
+            self.removing = p
             self.proces = QProcess(self)
             self.proces.setProcessEnvironment(self._omgeving())
             self.proces.finished.connect(self.verwijderd)
-            self.ververs()
+            self.show_all()
             self.proces.start(sys.executable, ["-I", os.path.abspath(__file__), "uninstall", p["sleutel"]])
 
         def verwijderd(self, code: int, _status) -> None:
             self.proces.deleteLater()
             self.proces = None
-            naam = getattr(self, "verwijder_naam", "")
+            naam = self.removing["naam"]
             if code == 0:
+                self.listed = [p for p in self.listed or [] if p["sleutel"] != self.removing["sleutel"]]
                 self.melding.zet(t(f"{naam} is verwijderd.", f"{naam} has been uninstalled."), "goed")
             elif code == 1:
                 self.melding.zet(t(f"{naam} staat er nog.", f"{naam} is still installed."), "info")
