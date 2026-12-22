@@ -1674,6 +1674,26 @@ klopt(bs not in wf.bladen() and _printed is True and _af.pageCount() == 4, "B523
 klopt(_image is not None and any(is_colour(_image.pixelColor(x, 842 - 415), BLUE) for x in range(100, 220))
       and wf.banner.tekst.text() == "Naar de printer gestuurd.", "B523: with the answers that you had filled in; and the window says so")
 
+# B524: scrolling through the form past a list.
+maak_pdf(D / "landen.pdf", [["x"]], fields=[
+    {"kind": "choice", "name": "land", "rect": (100, 700, 300, 720), "options": ["Belgie", "Frankrijk", "Nederland", "Spanje"], "value": "Nederland"},
+    *(text_box(f"t{i}", 20 + 24 * i) for i in range(24))])
+wf.open_pad(str(D / "landen.pdf"))
+bs = wf.blad()
+wf.start_bewerken(bs)
+QTest.qWait(50)
+_list, _panel = bs.paneel.editors["land"], bs.paneel.verticalScrollBar()
+_places = []
+for _focus in (False, True):
+    bs.paneel.ensureWidgetVisible(_list)
+    _panel.setValue(0)
+    (_list if _focus else bs.beeld).setFocus()
+    # (Through the window, as the mouse does it: Qt does not pass on an event that a program sends itself.)
+    QTest.wheelEvent(wf.windowHandle(), QPointF(_list.mapTo(wf, _list.rect().center())), QPoint(0, -120))
+    QTest.qWait(20)
+    _places.append(_panel.value())
+klopt(_list.currentText() == "Nederland" and not bs.veranderd and min(_places) > 0,
+      f"B524: the wheel over a list scrolls the form and does not choose another answer ({_list.currentText()}, {_places})")
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 for _b in list(wf.bladen()):

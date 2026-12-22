@@ -1108,6 +1108,9 @@ class FormPaneel(QScrollArea):
                 ed.selectAll()
 
     def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        if e.type() == QEvent.Type.Wheel and isinstance(obj, QComboBox):
+            e.ignore()      # for the panel, which scrolls: the wheel never chooses another answer
+            return True
         if e.type() == QEvent.Type.FocusIn and obj.property("veld"):
             self.blad.toon_veld(obj.property("veld"))
         elif e.type() == QEvent.Type.MouseButtonRelease and obj.property("vink_voor"):
