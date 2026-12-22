@@ -487,28 +487,37 @@ class MuisPagina(Blad):
             g.lay.setContentsMargins(4, 4, 4, 4)
             self.vak_lay.addWidget(g)
             self.kaarten[a.sysnaam] = g
-            if a.touchpad and "aan" in a.kan:
-                g.voeg(Rij("schakelaar", t("Touchpad aan", "Touchpad on"), "",
-                           schuifje(a.aan, lambda aan, x=a: self.zet(x, "aan", aan))))
+            rows = []
             if "snelheid" in a.kan:
                 r = Regelaar(a.snelheid)
                 r.veranderd.connect(lambda w, x=a: self.zet(x, "snelheid", w))
-                g.voeg(Rij("muis", t("Snelheid van de aanwijzer", "Pointer speed"), "", r))
+                rows.append(Rij("muis", t("Snelheid van de aanwijzer", "Pointer speed"), "", r))
             if a.touchpad and "tikken" in a.kan:
-                g.voeg(Rij("vink", t("Tikken om te klikken", "Tap to click"),
-                           t("Een tikje op het touchpad is een klik", "A tap on the touchpad is a click"),
-                           schuifje(a.tikken, lambda aan, x=a: self.zet(x, "tikken", aan))))
+                rows.append(Rij("vink", t("Tikken om te klikken", "Tap to click"),
+                                t("Een tikje op het touchpad is een klik", "A tap on the touchpad is a click"),
+                                schuifje(a.tikken, lambda aan, x=a: self.zet(x, "tikken", aan))))
             if "natuurlijk" in a.kan:
                 # Uit = zoals in Windows (de BugOS-standaard, bugos-invoer). Aan = zoals op een Mac of telefoon: omhoog
                 # vegen schuift de pagina omhoog, je gaat verder naar beneden (U160).
-                g.voeg(Rij("onder", t("Natuurlijk scrollen", "Natural scrolling"),
-                           t("De inhoud volgt je vingers", "Content follows your fingers") if a.touchpad else
-                           t("De inhoud volgt het wieltje", "Content follows the wheel"),
-                           schuifje(a.natuurlijk, lambda aan, x=a: self.zet(x, "natuurlijk", aan))))
+                rows.append(Rij("onder", t("Natuurlijk scrollen", "Natural scrolling"),
+                                t("De inhoud volgt je vingers", "Content follows your fingers") if a.touchpad else
+                                t("De inhoud volgt het wieltje", "Content follows the wheel"),
+                                schuifje(a.natuurlijk, lambda aan, x=a: self.zet(x, "natuurlijk", aan))))
             if "linkshandig" in a.kan:
-                g.voeg(Rij("links", t("Linkshandig", "Left-handed"),
-                           t("Linker- en rechterknop omgewisseld", "Left and right buttons swapped"),
-                           schuifje(a.linkshandig, lambda aan, x=a: self.zet(x, "linkshandig", aan))))
+                rows.append(Rij("links", t("Linkshandig", "Left-handed"),
+                                t("Linker- en rechterknop omgewisseld", "Left and right buttons swapped"),
+                                schuifje(a.linkshandig, lambda aan, x=a: self.zet(x, "linkshandig", aan))))
+            if a.touchpad and "aan" in a.kan:
+                switch = schuifje(a.aan, lambda aan, x=a: self.zet(x, "aan", aan))
+                g.voeg(Rij("schakelaar", t("Touchpad aan", "Touchpad on"), "", switch))
+                if rows:
+                    self.deps = notes = deps.Notes(g)   # (of this touchpad, and gone with its card)
+                    notes.attach("touchpad-off", rows[0])
+                    notes.block_also("touchpad-off", *rows[1:])
+                    notes.update(touchpad_on=a.aan)
+                    switch.toggled.connect(lambda aan, n=notes: n.update(touchpad_on=aan))
+            for row in rows:
+                g.voeg(row)
         if not apparaten:
             g = Groep()
             g.lay.setContentsMargins(4, 4, 4, 4)

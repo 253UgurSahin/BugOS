@@ -391,6 +391,12 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: not f["repeat"],
         lambda f: t("Zet {link} aan om dit te gebruiken.", "Turn on {link} to use this."), ("repeat",),
         disables=True, also=("repeat-speed",)),
+    Dependency(
+        "touchpad-off", "muis", "pointer-speed", "muis", "touchpad-on", ("touchpad", "touchpad"),
+        "this touchpad is off (its other settings are kept for later, and do nothing now)",
+        lambda f: not f["touchpad_on"],
+        lambda f: t("Zet het {link} aan om dit te gebruiken.", "Turn on the {link} to use this."), ("touchpad_on",),
+        disables=True, also=("tap-to-click", "natural-scrolling", "left-handed")),
     # ------------------------------------------------------------------------------ Phone Link, nearby sharing ---
     # The firewall wins over both: on a public zone (or with the Phone Link rule removed) KDE Connect is unreachable.
     Dependency(

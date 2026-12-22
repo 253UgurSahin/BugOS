@@ -356,6 +356,12 @@ def key_repeat(on: bool) -> str:
     return "toetsenbord"
 
 
+def touchpad_off(on: bool) -> str:
+    row = next(r for r in page("muis").findChildren(bugos_ui.Rij) if r.titel.text() == "Touchpad on")
+    set_switch(row.rechts, not on)
+    return "muis"
+
+
 def console_autostart(on: bool) -> str:
     bi._VB["console_autostart"] = on
     page("inloggen")
@@ -553,6 +559,7 @@ SCENARIOS = {
     "lighting-colour-accent": lighting_accent,
     "lighting-colour-effect": lighting_effect,
     "keyboard-repeat": key_repeat,
+    "touchpad-off": touchpad_off,
     "signin-autologin-console": console_autostart,
     "family-dns-connection": family_dns,
     "family-screen-time-console": family_console,
@@ -624,6 +631,7 @@ for d in deps.DEPENDENCIES:
     if win.huidige() != key:
         win.ga_naar(key)
         settle()
+    line = p.deps.lines[d.key]   # (Mouse and touchpad makes its rows again when it is opened)
     check(not line.isVisibleTo(p) and (not d.disables or not disabled(p.deps, d.key)),
           f"{d.key}: when the condition ends the line goes" + (" and the row works again" if d.disables else ""))
 
