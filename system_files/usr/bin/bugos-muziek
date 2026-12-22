@@ -1185,13 +1185,13 @@ class Muziek(QWidget):
         map_ = os.path.abspath(map_)
         if map_ not in self.inst["mappen"]:
             self.inst["mappen"].append(map_)
-            self.bewaar()
+            self._save_change()
             self.zoek_muziek_opnieuw()
 
     def map_weghalen(self, map_: str) -> None:
         if map_ in self.inst["mappen"] and len(self.inst["mappen"]) > 1:
             self.inst["mappen"].remove(map_)
-            self.bewaar()
+            self._save_change()
             self.zoek_muziek_opnieuw()
 
     def zoek_muziek_opnieuw(self) -> None:
@@ -1660,7 +1660,7 @@ class Muziek(QWidget):
         try:
             naam = self.lists.create(naam, paden or [], self._titles)
         except OSError:
-            self.melding(t("De afspeellijst kon niet bewaard worden.", "The playlist could not be saved."), "fout")
+            self._playlist_not_saved()
             return None
         if paden:
             n = len(paden)
@@ -1671,13 +1671,16 @@ class Muziek(QWidget):
         self.fill_playlists()
         return naam
 
+    def _playlist_not_saved(self) -> None:
+        self.melding(t("De afspeellijst kon niet bewaard worden.", "The playlist could not be saved."), "fout")
+
     def add_to_playlist(self, name: str, paden: list[str]) -> None:
         if not paden:
             return
         try:
             n = self.lists.add(name, paden, self._titles)
         except OSError:
-            self.melding(t("De afspeellijst kon niet bewaard worden.", "The playlist could not be saved."), "fout")
+            self._playlist_not_saved()
             return
         self.melding(t(f"{n} nummer(s) in '{name}' gezet.", f"{n} song(s) added to '{name}'."), "goed")
         if self.stapel.currentWidget() is self.p_detail and self.detail_soort == "lijst" and \
@@ -1687,14 +1690,21 @@ class Muziek(QWidget):
     def remove_from_playlist(self, rows: list[int]) -> None:
         if self.detail_soort != "lijst":
             return
-        self.lists.remove(self.detail_sleutel, [self.detail_rows[r] for r in rows if 0 <= r < len(self.detail_rows)],
-                          self._titles)
+        try:
+            self.lists.remove(self.detail_sleutel, [self.detail_rows[r] for r in rows if 0 <= r < len(self.detail_rows)],
+                              self._titles)
+        except OSError:
+            self._playlist_not_saved()
         self._vul_detail()
 
     def move_in_playlist(self, row: int, step: int) -> None:
         if self.detail_soort != "lijst" or not 0 <= row + step < len(self.detail_rows):
             return
-        self.lists.move(self.detail_sleutel, self.detail_rows[row], self.detail_rows[row + step], self._titles)
+        try:
+            self.lists.move(self.detail_sleutel, self.detail_rows[row], self.detail_rows[row + step], self._titles)
+        except OSError:
+            self._playlist_not_saved()
+            return
         self._vul_detail()
         self.v_detail.setCurrentIndex(self.m_detail.index(row + step, 0))
 
@@ -1949,14 +1959,14 @@ class Muziek(QWidget):
     def keep_station(self, st: ml.Station) -> None:
         if not self.is_mine(st):
             self.stations.append(st)
-            self.melding(t(f"'{st.name}' staat nu bij Mijn zenders.", f"'{st.name}' is now in My stations."), "goed")
             self.fill_radio()
-            self.bewaar()
+            if self._save_change():
+                self.melding(t(f"'{st.name}' staat nu bij Mijn zenders.", f"'{st.name}' is now in My stations."), "goed")
 
     def forget_station(self, st: ml.Station) -> None:
         self.stations = [x for x in self.stations if x.url != st.url]
         self.fill_radio()
-        self.bewaar()
+        self._save_change()
 
     def rename_station(self, st: ml.Station) -> None:
         nieuw = vraag_tekst(self, t("Naam wijzigen", "Rename"), t("Nieuwe naam:", "New name:"), st.name,
@@ -1966,7 +1976,7 @@ class Muziek(QWidget):
             self.fill_radio()
             if self.radio is st:
                 self._toon_nu(None)
-            self.bewaar()
+            self._save_change()
 
     def add_station(self) -> None:
         url = vraag_tekst(self, t("Zender toevoegen", "Add station"),
@@ -2070,7 +2080,14 @@ class Muziek(QWidget):
     def _bewaar_later(self) -> None:
         self._bewaar_klok.start()
 
-    def bewaar(self) -> None:
+    def _save_change(self) -> bool:
+        """Save what you just changed. When that fails (a full disk), say so: it is only there until Music closes (B554)."""
+        if self.bewaar():
+            return True
+        self.melding(t("De wijziging kon niet bewaard worden.", "The change could not be saved."), "fout")
+        return False
+
+    def bewaar(self) -> bool:
         data = {k: self.inst[k] for k in mz.STANDAARD}
         data["volume"] = self.volume.waarde
         data["shuffle"] = self.wachtrij.shuffle
@@ -2078,7 +2095,7 @@ class Muziek(QWidget):
         data["positie"] = int(self.speler.position()) if self.wachtrij.huidig and self.radio is None else 0
         data["radio"] = [st.to_dict() for st in self.stations]
         data["wachtrij"] = self.wachtrij.naar_dict()
-        mz.bewaar_json(INSTELLINGEN, data)
+        return mz.bewaar_json(INSTELLINGEN, data)
 
     def closeEvent(self, e) -> None:  # noqa: N802
         self.bewaar()

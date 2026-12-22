@@ -1014,14 +1014,16 @@ def lees_json(pad: Path) -> dict:
         return {}
 
 
-def bewaar_json(pad: Path, data: dict) -> None:
+def bewaar_json(pad: Path, data: dict) -> bool:
+    """False: not saved (a full disk)."""
     try:
         pad.parent.mkdir(parents=True, exist_ok=True)
         nieuw = pad.with_suffix(".nieuw")
         nieuw.write_text(json.dumps(data), encoding="utf-8")   # plain ASCII: see bewaar_index
         os.replace(nieuw, pad)
+        return True
     except OSError:
-        pass
+        return False
 
 
 def lees_instellingen(pad: Path) -> dict:

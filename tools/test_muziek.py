@@ -886,6 +886,43 @@ os._exit(0)
 klopt((_code, _out) == (0, "end start start start"),
       f"B538: a song from Files, or another one you choose, starts at its beginning ({_code}, {_out})")
 
+# B554: the disk is full. 'Remove from playlist' and 'Move down' did nothing without a word, and 'Keep in My stations' said
+# that it worked while nothing was saved.
+_code, _out = own_process("""
+import resource
+for i in range(3):
+    mm.wav(MUSIC / f"{i}.wav", 0.1, {"TIT2": f"Song {i}"})
+songs = [str(MUSIC / f"{i}.wav") for i in range(3)]
+w = rk.Muziek([])
+w.show()
+wait(lambda: w.zoeker is None and w.m_nummers.rowCount() == 3)
+w.lists.create("Party", songs, w._titles)
+w.stations = [rk.ml.Station("Old", "https://example.org/old")]
+w.bewaar()
+w.open_playlist("Party")
+rk.vraag_tekst = lambda *a, **k: "New name"
+rk.vraag_ja = lambda *a, **k: True
+station = rk.ml.Station("One", "https://example.org/one")
+said = []
+_, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+resource.setrlimit(resource.RLIMIT_FSIZE, (0, hard))
+for do in (lambda: w.remove_from_playlist([0]), lambda: w.move_in_playlist(0, 1), lambda: w.keep_station(station),
+           lambda: w.rename_station(station), lambda: w.forget_station(station), lambda: w.map_toevoegen(str(MORE)),
+           lambda: w.map_weghalen(str(MORE))):
+    w.melding("")
+    do()
+    said.append((w.banner.tekst.text(), w.banner_rand.isVisible()))
+resource.setrlimit(resource.RLIMIT_FSIZE, (hard, hard))
+print([said.count(("De afspeellijst kon niet bewaard worden.", True)), said.count(("De wijziging kon niet bewaard worden.", True))],
+      len(w.lists.load("Party")), end=" ")
+w.melding("")
+w.keep_station(station)
+print(w.banner.tekst.text(), flush=True)
+os._exit(0)
+""")
+klopt((_code, _out) == (0, "[2, 5] 3 'New name' staat nu bij Mijn zenders."),
+      f"B554: what cannot be saved is said, for a playlist, a station and a folder ({_code}, {_out})")
+
 # Zonder muziek: uitleg en een knop naar de map Muziek.
 shutil.rmtree(MUZIEK)
 v3 = rk.Muziek([])
