@@ -82,7 +82,8 @@ klopt 'awk -v d="$duur" "BEGIN { exit !(d < 1.5) }"' \
     "donker: bugos-theme is klaar in $duur s, ook met een trage Wine (3 s) en via een pijp zoals Instellingen"
 klopt '! grep -q "wine-begin" "$LOG" && ! grep -q "konsolerc" "$LOG"' \
     "donker: Wine en de Terminal wachten niet vóór het afsluiten (die doen het daarna, los)"
-klopt '[ "$(head -1 "$LOG" | cut -d" " -f2)" = schema-begin ] && na schema-klaar "kwriteconfig6 --file kdeglobals"' \
+# (Kvantum's own file is written next to it, at the same time: that line can be the first one on a busy computer.)
+klopt '[ "$(grep -v "kvantum\.kvconfig" "$LOG" | head -1 | cut -d" " -f2)" = schema-begin ] && na schema-klaar "kwriteconfig6 --file kdeglobals"' \
     "donker: het kleurenschema komt eerst; pas daarna wordt de stijl in kdeglobals geschreven"
 klopt 'na "kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle" "gdbus emit" && [ "$(cat "$K/kdeglobals.KDE.widgetStyle")" = kvantum-dark ]' \
     "donker: daarna de stijl (kvantum-dark) en StyleChanged voor open KDE-programma's (A-01)"
