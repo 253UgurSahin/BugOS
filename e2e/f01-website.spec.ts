@@ -33,7 +33,22 @@ test.afterEach(() => {
   expect(problems).toEqual([]);
 });
 
+// Wait until the page stands still: no scroll and no fade on its way (axe would measure a colour halfway).
+async function settled(page: Page) {
+  await page.evaluate(async () => {
+    const until = performance.now() + 5000;
+    for (let still = 0, y = -1; still < 3 && performance.now() < until;) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const moving = document.getAnimations()
+        .some((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity);
+      still = !moving && window.scrollY === y ? still + 1 : 0;
+      y = window.scrollY;
+    }
+  });
+}
+
 async function expectAccessible(page: Page) {
+  await settled(page);
   const result = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
@@ -41,11 +56,13 @@ async function expectAccessible(page: Page) {
     .toEqual([]);
 }
 
-// Scroll to the bottom in steps, so lazy images load and scroll effects run.
+// Scroll to the bottom in steps, so lazy images load and scroll effects run. 'instant': the page scrolls smoothly, and in
+// newer Chromium scrollTo() gives a promise that ends with the animation. evaluate() then waited half a second per step,
+// 22 seconds for the page, and a busy computer went over the limit of 30.
 async function scrollThrough(page: Page) {
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
   for (let y = 0; y <= height; y += 600) {
-    await page.evaluate((top) => window.scrollTo(0, top), y);
+    await page.evaluate((top) => window.scrollTo({ top, behavior: 'instant' }), y);
     await page.waitForTimeout(40);
   }
   await page.waitForLoadState('networkidle');
@@ -86,6 +103,7 @@ test('F01-H4 after scrolling through the whole page, every revealed part passes 
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
     await page.goto('/');
     await scrollThrough(page);
+    await settled(page);
     const result = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();
