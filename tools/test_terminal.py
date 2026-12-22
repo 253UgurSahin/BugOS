@@ -12,6 +12,7 @@ import os
 import random
 import re
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -380,6 +381,12 @@ klopt(bt.ssh_computer(["ssh", "bug@laptop"]) == "laptop" and bt.ssh_computer(["s
       and bt.ssh_computer(["/usr/bin/ssh", "ssh://me@host.lan:22"]) == "host.lan" and bt.ssh_computer(["ssh"]) is None
       and bt.ssh_computer(["vim", "x"]) is None, "the computer of an ssh command")
 klopt(bt.citeer_paden(["/a b/c'd", "/e"]) == "'/a b/c'\"'\"'d' /e ", "gesleepte bestanden: met aanhalingstekens")
+# B449: quotes do not stop a Ctrl+C or a line end in a name, so these are written as text; the shell makes the same name of it.
+_names = [f"/d/a{chr(c)}b" for c in (*range(1, 0x20), *range(0x7f, 0xa0))] + ["/d/\x03 touch x\r.jpg", "/d/'\\$HOME`id`!\n'é日", "/d/\x01f\x02'"]
+_text = bt.citeer_paden(_names)
+_back = subprocess.run(["bash", "-c", f"printf '%s\\0' {_text}"], capture_output=True, check=False, timeout=20).stdout
+klopt(not re.search(r"[\x00-\x1f\x7f-\x9f]", _text) and _back.decode().split("\0")[:-1] == _names
+      and bt.citeer_paden(["/d/x\ny"]) == "$'/d/x\\x0ay' ", f"names with control characters go to the shell as text ({_text[:60]})")
 env = bt.omgeving({"PATH": "/bin", "KONSOLE_VERSION": "1", "COLUMNS": "80", "TERM": "dumb"})
 klopt(env["TERM"] == "xterm-256color" and env["COLORTERM"] == "truecolor" and "KONSOLE_VERSION" not in env
       and "COLUMNS" not in env and env["PATH"] == "/bin", "omgeving: xterm-256color, ware kleuren, geen Konsole-sporen")
@@ -833,7 +840,16 @@ md = QMimeData()
 md.setUrls([QUrl.fromLocalFile(str(THUIS / "mijn foto.jpg"))])
 v.dropEvent(QDropEvent(QPointF(10, 10), Qt.DropAction.CopyAction, md, Qt.MouseButton.NoButton,
                        Qt.KeyboardModifier.NoModifier))
-klopt(verstuurd == [f"'{THUIS}/mijn foto.jpg' ".encode()], "een bestand erin slepen: het pad, met aanhalingstekens")
+klopt([x.removeprefix(b"\x1b[200~").removesuffix(b"\x1b[201~") for x in verstuurd] == [f"'{THUIS}/mijn foto.jpg' ".encode()],
+      f"een bestand erin slepen: het pad, met aanhalingstekens ({verstuurd})")
+verstuurd.clear()
+md.setUrls([QUrl.fromLocalFile(str(THUIS / "foto\x03  touch it-ran\r.jpg"))])
+_drop = QDropEvent(QPointF(10, 10), Qt.DropAction.CopyAction, md, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+v.scherm.haakjes_plakken, _marks = True, v.scherm.haakjes_plakken
+v.dropEvent(_drop)
+v.scherm.haakjes_plakken = _marks
+klopt(verstuurd == [f"\x1b[200~$'{THUIS}/foto\\x03  touch it-ran\\x0d.jpg' \x1b[201~".encode()],
+      f"a dropped name cannot press Ctrl+C or Enter, and comes in as pasted text (B449) ({verstuurd})")
 v.stuur = echt_stuur
 wacht(0.2)
 QTest.keyClick(v, Qt.Key.Key_U, Qt.KeyboardModifier.ControlModifier)   # de regel weer leeg

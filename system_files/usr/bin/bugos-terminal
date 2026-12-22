@@ -733,7 +733,7 @@ class Veld(QWidget):
         md = e.mimeData()
         paden = [u.toLocalFile() for u in md.urls() if u.isLocalFile()]
         if paden:
-            self.stuur(bt.citeer_paden(paden).encode("utf-8", "replace"))
+            self.plak(bt.citeer_paden(paden))
         elif md.hasText():
             self.plak(md.text())
         e.acceptProposedAction()

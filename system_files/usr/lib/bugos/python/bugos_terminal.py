@@ -1548,9 +1548,17 @@ def tab_naam(map_: str | None, thuis: str, programma: str | None, namen: dict[st
     return os.path.basename(map_.rstrip("/")) or "/"
 
 
+def _quoted(path: str) -> str:
+    """One name for the shell. A name with a control character is written as $'a\\x03b': the shell sees a Ctrl+C or a line
+    end in it as a key you press, also between quotes (B449)."""
+    if not re.search(r"[\x00-\x1f\x7f-\x9f]", path):
+        return shlex.quote(path)
+    return "$'" + re.sub(r"[\x00-\x1f\x7f-\x9f'\\]", lambda m: "".join(f"\\x{b:02x}" for b in m[0].encode()), path) + "'"
+
+
 def citeer_paden(paden: list[str]) -> str:
     """Gesleepte bestanden als tekst voor de shell: met aanhalingstekens waar nodig, en een spatie erachter."""
-    return " ".join(shlex.quote(p) for p in paden) + " "
+    return " ".join(_quoted(p) for p in paden) + " "
 
 
 __all__ = ["Scherm", "Sessie", "Stijl", "Regel", "GEWOON", "PALETTEN", "WARE_KLEUR", "kleur256", "kleur_hex",
