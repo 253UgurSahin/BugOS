@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+import bugos_battery_usage as bu
 import bugos_config as bi
 import bugos_display_hdr as hdr
 import bugos_settings_dependencies as deps
@@ -473,6 +474,8 @@ class SchermPagina(Blad):
         self.helder.veranderd.connect(lambda w: op_achtergrond(self, lambda: bi.zet_helderheid(w), lambda _u: None))
         self.helder_rij = Rij("zon", t("Helderheid", "Brightness"), "", self.helder)
         g.voeg(self.helder_rij)
+        # At once on a laptop (how bright it is follows); a monitor on a PC only when KDE says that it can (B134).
+        self.show_brightness(bi.VOORBEELD or bi.backlight() is not None)
         self.nacht = schuifje(False, lambda aan: (op_achtergrond(self, lambda: bi.zet_nachtlicht(aan), lambda _u: None),
                                                   self.deps.update(night_light=aan)))
         self.nacht_rij = Rij("maan", t("Nachtlicht", "Night light"),
@@ -620,13 +623,7 @@ class SchermPagina(Blad):
         # Zonder schermen (oude vorm, of kscreen-doctor werkt niet): de grens van Qt, zoals vroeger (U397, I13).
         self._schermen = rest[0] if rest else None
         self._color = (rest[1] if len(rest) > 1 else None) or {}
-        self.helder_rij.setVisible(helder is not None)
-        # Kan dit scherm niet feller of donkerder (een pc met een losse monitor, de VM), dan ook de uitleg bovenaan
-        # niet over 'Helderheid' laten beginnen (B-21).
-        if self.sub is not None:
-            self.sub.setText(t(self.uitleg_nl, self.uitleg_en) if helder is not None else
-                             t("Warm licht voor de avond, en hoe groot alles is.",
-                               "Warm light for the evening, and how big everything is."))
+        self.show_brightness(helder is not None)
         if helder is not None:
             self.helder.zet(helder)
         self.nacht.zet_stil(nacht)
@@ -634,6 +631,15 @@ class SchermPagina(Blad):
         self.toon_schermen()
         s = self.gekozen_scherm()
         self.toon_beeld(s, s.schaal if s is not None else schaal)
+
+    def show_brightness(self, there: bool) -> None:
+        """Kan dit scherm niet feller of donkerder (een pc met een losse monitor, de VM), dan is de rij er niet, en begint
+        ook de uitleg bovenaan niet over 'Helderheid' (B-21)."""
+        self.helder_rij.setVisible(there)
+        if self.sub is not None:
+            self.sub.setText(t(self.uitleg_nl, self.uitleg_en) if there else
+                             t("Warm licht voor de avond, en hoe groot alles is.",
+                               "Warm light for the evening, and how big everything is."))
 
     def meer_schermen(self) -> bool:
         return len(self._schermen or []) >= 2
@@ -1132,7 +1138,22 @@ class EnergiePagina(Blad):
                                   "energie", "battery-usage")
         self.usage_row.geklikt.connect(lambda: self.venster.ga_naar("battery-usage"))
         self.batterij_kaart.voeg(self.usage_row)
-        self.usage_row.hide()
+        self.set_laptop(bu.has_battery())
+
+    def set_laptop(self, laptop: bool) -> None:
+        """The battery, what uses it and the lid only on a computer with a battery. A PC without one does not speak
+        about a battery anywhere: not in the line at the top and not on the card 'Best power efficiency' (B-21). From the
+        first moment, not only when everything on the page is read (B134)."""
+        for w in (self.batterij_kaart, self.deksel_rij, self.usage_row):
+            w.setVisible(laptop)
+        if self.sub is not None:
+            self.sub.setText(t(self.uitleg_nl, self.uitleg_en) if laptop else
+                             t("Energiestand, scherm en slaapstand.", "Power mode, screen and sleep."))
+        zuinig = self.profielen.get("power-saver")
+        if zuinig is not None and hasattr(zuinig, "uitleg_label"):
+            tekst = PROFIEL_TEKST["power-saver"][1] if laptop else t("Gebruikt minder stroom", "Uses less power")
+            zuinig.uitleg_label.setText(tekst)
+            zuinig.setAccessibleDescription(tekst)
 
     def ververs(self) -> None:
         op_achtergrond(self, lambda: tegelijk(bi.batterij, bi.energieprofiel, bi.scherm_uit_na, bi.slaap_na,
@@ -1153,8 +1174,7 @@ class EnergiePagina(Blad):
         self.slaap.zet(dichtstbij(bi.SLAAP_KEUZES, slaap))
         self.aanuit.zet(aanuit if aanuit in (bi.KNOP_VRAGEN, bi.KNOP_SLAPEN, bi.KNOP_UIT) else bi.KNOP_VRAGEN)
         self.deksel.zet(deksel if deksel in (bi.KNOP_SLAPEN, bi.KNOP_SCHERM_UIT, bi.KNOP_NIETS) else bi.KNOP_SLAPEN)
-        self.deksel_rij.setVisible(bat is not None)
-        self.usage_row.setVisible(bat is not None)
+        self.set_laptop(bat is not None)
         # Een laptop heeft aparte tijden aan de lader en op de accu; we veranderen alleen die van nu (U454).
         uitleg = t("Even met de muis bewegen en het is terug", "Move the mouse and it is back")
         if bat is not None:
@@ -1167,16 +1187,6 @@ class EnergiePagina(Blad):
                   "Saves power; everything is back as soon as you press a key")
         self.slaap_rij.zet_uitleg(slaap + uitleg[len(t("Even met de muis bewegen en het is terug",
                                                        "Move the mouse and it is back")):])
-        self.batterij_kaart.setVisible(bat is not None)
-        # Een pc zonder batterij: niet over de batterij praten, bovenaan niet en op de kaart 'Zuinig' niet (B-21).
-        if self.sub is not None:
-            self.sub.setText(t(self.uitleg_nl, self.uitleg_en) if bat is not None else
-                             t("Energiestand, scherm en slaapstand.", "Power mode, screen and sleep."))
-        zuinig = self.profielen.get("power-saver")
-        if zuinig is not None and hasattr(zuinig, "uitleg_label"):
-            tekst = PROFIEL_TEKST["power-saver"][1] if bat is not None else t("Gebruikt minder stroom", "Uses less power")
-            zuinig.uitleg_label.setText(tekst)
-            zuinig.setAccessibleDescription(tekst)
         if bat is not None:
             staat = t("vol", "full") if bat.vol else t("wordt opgeladen", "charging") if bat.laadt else \
                 t("aan de lader, laadt niet", "plugged in, not charging") if bat.aan_lader else t("op batterij", "on battery")

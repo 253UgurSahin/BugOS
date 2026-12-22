@@ -790,6 +790,31 @@ os.environ["BUGOS_SYS"] = str(_rf)
 _spook = bi.bt_hardware()
 del os.environ["BUGOS_SYS"]
 klopt(not _spook, "U188: een bluetooth-schakelaar die niet uit staat en geen kaart: geen bluetooth (geen nep-tegel)")
+# B134: a PC without a battery and without a screen that can be dimmed showed 'Battery', 'When you close the laptop' and
+# 'Brightness 70%' until everything on the page was read, and then they went away again. Now they are not there at first
+# either; on a laptop they are.
+from bugos_settings_scherm import EnergiePagina, SchermPagina  # noqa: E402
+
+_first = {}
+for _what in ("pc", "laptop"):
+    _sys134 = TMP / f"sys-b134-{_what}"
+    _sys134.mkdir()
+    if _what == "laptop":
+        (_sys134 / "class" / "power_supply" / "BAT0").mkdir(parents=True)
+        (_sys134 / "class" / "power_supply" / "BAT0" / "type").write_text("Battery\n")
+        (_sys134 / "class" / "backlight" / "panel").mkdir(parents=True)
+        (_sys134 / "class" / "backlight" / "panel" / "max_brightness").write_text("100\n")
+    os.environ["BUGOS_SYS"], bi.VOORBEELD = str(_sys134), False
+    _power, _display = EnergiePagina(venster), SchermPagina(venster)   # built, nothing read yet
+    bi.VOORBEELD = True
+    del os.environ["BUGOS_SYS"]
+    _first[_what] = [w.isVisibleTo(p) for p, w in ((_power, _power.batterij), (_power, _power.deksel_rij),
+                                                    (_power, _power.usage_row), (_display, _display.helder_rij))]
+    _first[_what].append(any(x in _power.sub.text() for x in ("batterij", "battery")))
+    _power.deleteLater()
+    _display.deleteLater()
+klopt(_first == {"pc": [False] * 5, "laptop": [True] * 5},
+      f"B134: battery, lid and brightness are there from the first moment on a laptop, and never on a PC without them ({_first})")
 # U156: een energieprofiel dat niet lukt: de pagina leest opnieuw wat echt aan staat.
 venster.ga_naar("energie")
 wacht()
