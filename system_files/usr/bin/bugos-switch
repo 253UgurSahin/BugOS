@@ -945,6 +945,9 @@ def venster() -> int:
             self.kiezer.setEnabled(True)
             self.overzicht.setEnabled(True)
             self.toon_terug()
+            focus = self.focusWidget()
+            if focus is None or not (focus.isEnabled() and focus.isVisible()):
+                self.knop.setFocus()   # what had the keyboard was switched off for this, or is gone
             if self.sluit_na:
                 QTimer.singleShot(0, self.close)
 

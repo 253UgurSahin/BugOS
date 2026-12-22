@@ -140,9 +140,9 @@ def lijn_rij(icoon: str | None, naam: str, sub: str = "", rechts: QWidget | None
     kol.addWidget(rij.naam)
     rij.sub = label(sub, wrap=True)
     rij.sub.setObjectName("rijsub")
-    rij.sub.setVisible(bool(sub))
     kol.addWidget(rij.sub)
     lay.addLayout(kol, 1)
+    rij.sub.setVisible(bool(sub))
     if rechts is not None:
         lay.addWidget(rechts, 0, Qt.AlignmentFlag.AlignVCenter)
     return rij

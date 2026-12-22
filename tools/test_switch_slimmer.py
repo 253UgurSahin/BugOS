@@ -615,6 +615,22 @@ klopt(all_files(MUSIC) == BOTH and "Je bestanden staan op hun plek. Bestanden me
       "achter de naam." in _l and w.titel.text() == "Alles staat op BugOS",
       f"B245: window: the six folders keep both files, and the summary says why one has (2) ({w.titel.text()} | {_l})")
 w.close()
+# B248: the button with the keyboard is off during a transfer, and afterwards nothing had the keyboard.
+_steps, bo.stappen = bo.stappen, lambda *_a: [("x", ["/usr/bin/false", "/from/", "/to/"])]
+bo.venster()
+w = _gevangen[-1]
+w.show()
+w.knop.setFocus()
+w.knop.click()
+bo.stappen = _steps
+klopt(not w.knop.isEnabled() and wacht(lambda: not w.bezig()) and "Het lukte niet" in w.melding.tekst.text()
+      and w.focusWidget() is w.knop,
+      f"B248: window: after a transfer that failed the button has the keyboard: Enter tries again ({w.focusWidget()})")
+w.knop.click()
+wacht(lambda: not w.bezig() and w.samenvatting.isVisibleTo(w))
+klopt(w.focusWidget() is w.knop and w.knop.text() == "Klaar",
+      f"B248: window: after a transfer 'Done' has the keyboard ({w.focusWidget()})")
+w.close()
 shutil.rmtree(MUSIC)
 put_files(MUSIC, {**MINE, _long: "C"}, 1_600_000_000)
 put_files(SIX / "Music", {_long: "D"}, 1_700_000_000)
@@ -799,10 +815,12 @@ w.show()
 app.processEvents()
 klopt(w.terug.isVisibleTo(w) and "WOONKAMER" in w.terug_tekst.text() and w.terug_knop.isEnabled(),
       f"venster: met een logboek staat 'Alles terugdraaien' er, met wat erin staat ({w.terug_tekst.text()[:70]})")
+w.terug_knop.setFocus()
 w.start_terugdraaien()
 klopt(wacht(lambda: not w.bezig() and w.samenvatting.isVisibleTo(w)) and not _los.exists()
       and "Teruggedraaid" in w.melding.tekst.text() and not w.terug.isVisibleTo(w),
       "venster: terugdraaien zet het bestand in de prullenbak, zegt 'Teruggedraaid', en het blok verdwijnt")
+klopt(w.focusWidget() is w.knop, f"B248: window: after an undo the main button has it too ({w.focusWidget()})")
 w.close()
 
 shutil.rmtree(TMP, ignore_errors=True)

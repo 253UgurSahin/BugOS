@@ -300,9 +300,9 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
                     self.welke.addItem(opties["bewaar"], opties["bewaar"])
                     i = self.welke.count() - 1
                 self.welke.setCurrentIndex(i)
-            self.welke.setVisible(self.welke.count() > 1)
             lay.addSpacing(bugos_ui.px(12))
             lay.addWidget(self.welke)
+            self.welke.setVisible(self.welke.count() > 1)
 
             self.melding = Banner("", "info")
             self.melding.hide()

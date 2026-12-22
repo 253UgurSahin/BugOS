@@ -329,14 +329,16 @@ class WachtwoordVenster(QDialog):
         self.sub = label(sub, "sub")
         teksten.addWidget(self.sub)
         self.systeem = label(systeem_zin, "klein", kopieerbaar=True)
-        self.systeem.setVisible(bool(systeem_zin))
+        if not systeem_zin:
+            self.systeem.hide()
         teksten.addWidget(self.systeem)
         kolom.addLayout(teksten)
         # 2. Bij pkexec: precies welk programma als beheerder start. Zichtbaar (niet in Details) en in een kader,
         #    want hier moet je op letten: 'sh -c ...' of een programma uit /tmp hoort op te vallen.
         self.opdracht = label(t("Programma: {opdracht}", "Program: {opdracht}").format(opdracht=opdracht),
                               "klein", kopieerbaar=True)
-        self.opdracht.setVisible(bool(opdracht))
+        if not opdracht:
+            self.opdracht.hide()
         kolom.addWidget(self.opdracht)
         # 3. Wie geeft toestemming (één account: alleen tonen; meer beheerders: kiezen).
         self.wie = AccountKeuze(accounts, gekozen)
@@ -374,7 +376,8 @@ class WachtwoordVenster(QDialog):
         # Een aan/uit-knopje zoals het oogje: spatie klapt open, Enter blijft 'Toestaan' (zoals VraagDialoog).
         self.details_knop.setAutoDefault(False)
         self.details_knop.toggled.connect(self._details)
-        self.details_knop.setVisible(bool(details))
+        if not details:
+            self.details_knop.hide()
         knoppen.addWidget(self.details_knop)
         knoppen.addStretch(1)
         self.nee = Knop(t("Annuleren", "Cancel"), "stil")

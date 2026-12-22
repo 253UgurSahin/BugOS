@@ -135,7 +135,8 @@ QLabel#details {{ color: {K['tekst2']}; font-family: monospace; }}
         self.reopen_button = Knop(t("Opnieuw openen", "Reopen"), "hoofd", "lijn:opnieuw")
         self.reopen_button.setMinimumWidth(px(140))
         self.reopen_button.clicked.connect(self.reopen)
-        self.reopen_button.setVisible(reopen_command(req) is not None)
+        if reopen_command(req) is None:
+            self.reopen_button.hide()
         buttons.addWidget(self.close_button)
         buttons.addWidget(self.reopen_button)
         lay.addSpacing(px(4))

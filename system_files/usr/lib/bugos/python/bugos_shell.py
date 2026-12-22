@@ -123,10 +123,10 @@ class Rij(QFrame):
         blok.setSpacing(1)
         self.titel = label(titel_tekst, "rij", wrap=False)
         self.uitleg = label(uitleg_tekst, "klein")
-        self.uitleg.setVisible(bool(uitleg_tekst))
         blok.addWidget(self.titel)
         blok.addWidget(self.uitleg)
         lay.addLayout(blok, 1)
+        self.uitleg.setVisible(bool(uitleg_tekst))
         self.rechts = rechts
         if rechts is not None:
             lay.addWidget(rechts, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -784,8 +784,8 @@ class VraagDialoog(QDialog):
         self.kop = label(titel_tekst, "kop2")
         lay.addWidget(self.kop)
         self.uitleg = label(tekst, "klein" if veld else "sub", kopieerbaar=True)
-        self.uitleg.setVisible(bool(tekst))
         lay.addWidget(self.uitleg)
+        self.uitleg.setVisible(bool(tekst))
         self.veld: QLineEdit | None = None
         self.oog: Knop | None = None
         if veld:

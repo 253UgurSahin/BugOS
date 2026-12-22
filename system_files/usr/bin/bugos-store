@@ -993,7 +993,8 @@ class AppKaart(Kaart):
         self.vink.setToolTip(t("Flathub heeft gecontroleerd dat deze app echt van de maker komt.",
                                "Flathub checked that this app really comes from its maker."))
         self.vink.setAccessibleName(t("Geverifieerde maker", "Verified maker"))
-        self.vink.setVisible(bool(winkel.entry_van(app["id"]).get("echt")))
+        if not winkel.entry_van(app["id"]).get("echt"):
+            self.vink.hide()
         kop_rij.addWidget(self.vink)
         # 'Installed' is said by the button now ('Open'); the chip stays for the code that asks for it.
         self.chip = Chip(t("Geïnstalleerd", "Installed"), "goed")
@@ -1230,7 +1231,8 @@ class FlathubKaart(AppKaart):
         maker_rij.addStretch(0)
         blok.addLayout(maker_rij)
         kort = label(kort_in_taal(entry), "klein")
-        kort.setVisible(bool(kort_in_taal(entry)))   # geen lege regel onder de maker
+        if not kort_in_taal(entry):
+            kort.hide()   # no empty line under the maker
         blok.addWidget(kort)
         blok.addStretch(1)
         rij = QHBoxLayout()
@@ -1321,7 +1323,8 @@ class LokaleKaart(Kaart):
         self.weg = Knop(t("Verwijderen", "Remove"), "stil")
         self.weg.setAccessibleDescription(app["naam"])
         self.weg.clicked.connect(lambda: self.winkel.verwijder_lokaal(self.app))
-        self.weg.setVisible(bool(app.get("verwijderbaar")))
+        if not app.get("verwijderbaar"):
+            self.weg.hide()
         rij.addWidget(self.weg)
         self.knop = Knop(t("Openen", "Open"), "rand")
         self.knop.setMinimumWidth(110)
@@ -1699,8 +1702,8 @@ class AndroidBeheer(QObject):
             "Android is ready. Choose an app below: it goes into your start menu, and each app opens in its own "
             "window."), [apk, meer])
         self.chip = Chip(t("Android draait", "Android is running"), "goed")
-        self.chip.setVisible(bool(self.draait))
         kaart.lay.insertWidget(0, self.chip, 0, Qt.AlignmentFlag.AlignLeft)
+        self.chip.setVisible(bool(self.draait))
         return kaart
 
     def ververs_rijen(self) -> None:
@@ -2099,7 +2102,8 @@ class AppPagina(QWidget):
         self.naam = label(naam or app_id.rsplit(".", 1)[-1], "titel")
         kolom.addWidget(self.naam)
         self.kort = label(kort, "sub")
-        self.kort.setVisible(bool(kort))
+        if not kort:
+            self.kort.hide()
         kolom.addWidget(self.kort)
         if entry is not None:
             maker_rij = QHBoxLayout()
@@ -2276,7 +2280,6 @@ class AppPagina(QWidget):
             self.uitleg_label = label(kort_)
             over.lay.addWidget(self.uitleg_label)
             self.lees_meer = Knop(t("Lees meer", "Read more"), "stil", "lijn:onder")
-            self.lees_meer.setVisible(kort_ != uitleg_)
 
             def wissel(_c=False, heel=uitleg_, kort__=kort_) -> None:
                 open_ = self.uitleg_label.text() == kort__
@@ -2284,6 +2287,7 @@ class AppPagina(QWidget):
                 self.lees_meer.setText(t("Minder", "Less") if open_ else t("Lees meer", "Read more"))
             self.lees_meer.clicked.connect(wissel)
             over.lay.addWidget(self.lees_meer, 0, Qt.AlignmentFlag.AlignLeft)
+            self.lees_meer.setVisible(kort_ != uitleg_)
             self.lay.addWidget(over)
 
     def maak_plaatjes(self, adressen: list[str]) -> None:

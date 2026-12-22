@@ -218,9 +218,9 @@ class ClashDialog(VraagDialoog):
         self.both.setDefault(True)
         self.both.setFocus()
         self.for_all = QCheckBox(t(f"Hetzelfde doen voor de volgende {rest}", f"Do the same for the next {rest}"))
-        self.for_all.setVisible(rest > 0)
         lay = self.layout()
         lay.insertWidget(lay.count() - 2, self.for_all)   # under the question, above the buttons
+        self.for_all.setVisible(rest > 0)
 
     def _choose(self, choice: str) -> None:
         self.choice = choice

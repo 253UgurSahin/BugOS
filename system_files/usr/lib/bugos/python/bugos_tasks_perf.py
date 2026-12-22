@@ -683,10 +683,10 @@ class Stapel(QWidget):
         self.huidig: QWidget | None = None
 
     def addWidget(self, w: QWidget) -> None:  # noqa: N802
+        self.lay.addWidget(w)
         w.setVisible(self.huidig is None)
         if self.huidig is None:
             self.huidig = w
-        self.lay.addWidget(w)
 
     def setCurrentWidget(self, w: QWidget) -> None:  # noqa: N802
         for i in range(self.lay.count()):

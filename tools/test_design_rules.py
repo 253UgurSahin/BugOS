@@ -11,7 +11,9 @@ dark, and looked at right after it opens:
   bugos_titlebar.TitleBar);
 - at most one red main button in view ("Red is only for the one button that matters");
 - the app's name top left in the shared style (rol 'appnaam', or the title in the window title bar), for the apps
-  that show one.
+  that show one;
+- no part of the window is shown before it has its place in there: until then it is a window of its own, that Qt makes
+  and throws away again.
 
 And, without starting anything:
 
@@ -32,6 +34,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import weakref
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -113,10 +116,26 @@ def kind(naam: str, programma: str, args: list[str], soort: str) -> None:
 
     sys.path.insert(0, str(PY))
     sys.dont_write_bytecode = True
+    import shiboken6
     import bugos_ui
     # The Store's catalogue from the repo: CI has no BugOS installed, so no /usr/share/bugos/store.json.
     import bugos_apps
     bugos_apps.CATALOGUS = SYS / "usr/share/bugos/store.json"
+
+    windows: list = []   # everything that was shown as a window, and where in the code
+
+    def watch(name: str) -> None:
+        real = getattr(QWidget, name)
+
+        def shown(w, *on):
+            if all(on) and w.isWindow():
+                f = sys._getframe(1)
+                windows.append((weakref.ref(w), f"{Path(f.f_code.co_filename).name}:{f.f_lineno}"))
+            return real(w, *on)
+        setattr(QWidget, name, shown)
+
+    watch("setVisible")
+    watch("show")
 
     def kijk(eigen: QWidget | None = None) -> None:
         app = QApplication.instance()
@@ -126,6 +145,8 @@ def kind(naam: str, programma: str, args: list[str], soort: str) -> None:
         vensters = [w for w in app.topLevelWidgets() if w.isVisible() and w.width() > 50 and w.height() > 50]
         w = eigen if isinstance(eigen, QWidget) else (vensters[0] if vensters else None)
         uit: dict = {"venster": w is not None}
+        uit["loose"] = sorted({place for ref, place in windows
+                               if ref() is not None and shiboken6.isValid(ref()) and not ref().isWindow()})
         if w is not None:
             ringen = [f"{type(x).__name__}#{x.objectName()}" for x in w.findChildren(QWidget)
                       if x.property("ring") is True]
@@ -306,6 +327,8 @@ def vensters() -> None:
                 continue
             klopt(not u["ringen"], f"{wie}: no focus ring when it opens" +
                   (f" (ring on {', '.join(u['ringen'])})" if u["ringen"] else ""))
+            klopt(not u["loose"], f"{wie}: no part of it is a window of its own first" +
+                  (f" (shown before it had a place: {', '.join(u['loose'])})" if u["loose"] else ""))
             if naam != "terminal":   # (the terminal itself is its own colour, like a page of text)
                 klopt(u["hoek_achter"], f"{wie}: the window has the window colour (achter)")
             if soort == "app":

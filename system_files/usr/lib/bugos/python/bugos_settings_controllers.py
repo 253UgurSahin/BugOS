@@ -126,7 +126,8 @@ class TestDialog(QDialog):
         self.vibrate = Knop(t("Trillen", "Vibrate"), "gewoon")
         self.vibrate.clicked.connect(self.do_vibrate)
         # Only for a controller with force feedback (rumble); otherwise the button is not there (why: the journal).
-        self.vibrate.setVisible(c.rumble and (bool(c.device) or bi.VOORBEELD))
+        if not (c.rumble and (c.device or bi.VOORBEELD)):
+            self.vibrate.hide()
         if not c.rumble:
             log_hidden(f"Controllers > {c.name} > Vibrate", "the device reports no FF_RUMBLE")
         buttons.addWidget(self.vibrate)

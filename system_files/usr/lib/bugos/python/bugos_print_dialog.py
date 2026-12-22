@@ -100,10 +100,10 @@ QLabel#fout {{ color: {K['fout']}; }}
         words.setSpacing(px(2))
         words.addWidget(label(t("Afdrukken", "Print"), "kop2"))
         self.doc = label(title, "sub")
-        self.doc.setVisible(bool(title))
         words.addWidget(self.doc)
         head.addLayout(words, 1)
         lay.addLayout(head)
+        self.doc.setVisible(bool(title))
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(px(14))

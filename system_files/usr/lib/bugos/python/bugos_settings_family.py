@@ -290,8 +290,8 @@ class FamilyPage(Blad):
         self.existing_row = Rij("persoon", t("Een bestaand account toevoegen", "Add an existing account"),
                                 t("Een standaardaccount op deze pc", "A standard account on this PC"), klikbaar=True)
         self.existing_row.geklikt.connect(self.add_existing)
-        self.existing_row.setVisible(bool(candidates))
         self.family_card.voeg(self.existing_row)
+        self.existing_row.setVisible(bool(candidates))
 
     def candidates(self) -> list[bi.Persoon]:
         """Standard accounts that are not a child yet (not you, no administrators)."""

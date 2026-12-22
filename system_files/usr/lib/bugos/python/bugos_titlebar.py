@@ -1596,7 +1596,7 @@ class TitleBar(QWidget):
         self._gap.setFixedWidth(px(TITLE_BAR["gap_before_window_buttons"]))
         self._gap.hide()
         rechts.addWidget(self._gap)
-        self.window_buttons = WindowButtons(buttons, spacing=window_button_gap)
+        self.window_buttons = WindowButtons(buttons, self.right_zone, window_button_gap)
         rechts.addWidget(self.window_buttons)
         self.title: TitleLabel | None = None
         self.menu_button: BarButton | None = None

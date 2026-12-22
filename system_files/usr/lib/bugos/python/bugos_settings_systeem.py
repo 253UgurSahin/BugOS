@@ -494,10 +494,10 @@ class UpdatesPagina(Schakelaars, Blad):
         # first lines; the rest behind 'Show all'. No file (a local build): the part is not there.
         self.huidige_notes = ChangesList()
         self.huidige_notes.FIRST = 3
+        self.lay.addWidget(self.huidige_notes)
         notes = current_notes()
         self.huidige_notes.zet(t(f"Nieuw in jouw versie (BugOS {mooie_versie(versie()) or '?'})",
                                  f"What's new in your version (BugOS {mooie_versie(versie()) or '?'})"), notes)
-        self.lay.addWidget(self.huidige_notes)
         self._kleur_terug()
         if bi.VOORBEELD:   # pictures and tests: at once (for real, ververs() asks rpm-ostree in the background)
             self.nieuw, self.vorige = versies()

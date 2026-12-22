@@ -373,8 +373,9 @@ class DriverBeheer(QObject):
             self.winkel.lijst_groep(hlay, dv.group_name(groep), rijen)
             if groep == "system":
                 systeem.append(houder)
-                houder.setVisible(self.systeem_open)
             lay.addWidget(houder)
+            if groep == "system":
+                houder.setVisible(self.systeem_open)
         if systeem:
             aantal = sum(1 for d in self.found if d.group == "system")
             knop = Knop("", "stil")

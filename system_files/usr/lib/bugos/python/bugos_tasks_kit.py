@@ -417,10 +417,10 @@ class HeroCard(TmCard):
             self.titel = label(titel, "", wrap=False)
             self.titel.setObjectName("herotitel")
             self.sub = label(sub, "sub")
-            self.sub.setVisible(bool(sub))
             self.sub.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             kolom.addWidget(self.titel)
             kolom.addWidget(self.sub)
+            self.sub.setVisible(bool(sub))
         boven.addWidget(kop, 1, Qt.AlignmentFlag.AlignTop)
         getal = QVBoxLayout()
         getal.setSpacing(0)
@@ -530,8 +530,8 @@ class SectionHeader(QWidget):
         lay.addLayout(rij)
         self.sub = label(sub, "sub")
         self.sub.setContentsMargins(2, 0, 2, 0)
-        self.sub.setVisible(bool(sub))
         lay.addWidget(self.sub)
+        self.sub.setVisible(bool(sub))
 
     def zet_aantal(self, tekst: str) -> None:
         if self.aantal.text() != tekst:
@@ -753,12 +753,12 @@ class MetricRow(QFrame):
         self.titel = label(naam, "", wrap=False)
         self.titel.setObjectName("taaknaam")
         self.uitleg = label(sub, "klein", wrap=False)
-        self.uitleg.setVisible(bool(sub))
         naam_lay.addWidget(self.titel)
         naam_lay.addWidget(self.uitleg)
         naam_lay.addStretch(1)
         self.naam_vak = QWidget()
         self.naam_vak.setLayout(naam_lay)
+        self.uitleg.setVisible(bool(sub))
         self.naam_vak.setFixedHeight(px(36))   # every row the same height, with or without a second line
         self.naam_breedte = naam_breedte
         self.rechts = rechts
