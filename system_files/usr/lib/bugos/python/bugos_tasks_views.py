@@ -748,32 +748,53 @@ class AdvancedPages:
                           "processes that are not yours keep running."),
                         t("Procesboom beëindigen", "End process tree"), enter_is_nee=True):
             return
-        melding = self.melding_hier()
         if self.draad.voorbeeld:   # (X1) the sample mode never sends a signal
-            melding.toon(t(f"{naam} is beëindigd.", f"{naam} has ended."), "goed", seconden=5)
+            self.melding_hier().toon(t(f"{naam} is beëindigd.", f"{naam} has ended."), "goed", seconden=5)
             return
+        self.end_trees(naam, [(w.pid, w.start) for w in wortels])
+
+    def end_trees(self, naam: str, wanted: list[tuple[int, int]], hard: bool = False) -> None:
+        """End these processes (number, start time) and everything they started; then look which ones are gone and tell
+        that. What stays can be forced from that message."""
+        regels = self.laatste.get("processen", [])
+        wortels = [r for r in regels if (r.pid, r.start) in wanted]
+        processes = {(r.pid, r.start) for w in wortels for r in [w, *bt.descendants(w.pid, regels)] if not r.beschermd}
 
         def werk() -> dict[str, int]:
             totaal: dict[str, int] = {}
             for w in wortels:
-                for uitkomst, n in bt.end_tree(w, regels).items():
+                for uitkomst, n in bt.end_tree(w, regels, hard).items():
                     totaal[uitkomst] = totaal.get(uitkomst, 0) + n
             return totaal
 
         def klaar(uitslag) -> None:
             if not isinstance(uitslag, dict):
-                melding.toon(t("Beëindigen lukte niet. Probeer het opnieuw.", "Ending did not work. Try again."), "fout")
+                self.melding_hier().toon(t("Beëindigen lukte niet. Probeer het opnieuw.",
+                                           "Ending did not work. Try again."), "fout")
                 return
-            gestopt = uitslag.get("klaar", 0)
             overgeslagen = uitslag.get("beschermd", 0) + uitslag.get("mag_niet", 0)
+            self.when_gone(sorted(processes), self.END_SECONDS, lambda left: tell(left, overgeslagen))
+
+        def tell(left: list[tuple[int, int]], overgeslagen: int) -> None:
+            if hard:
+                self.forced(left, t("{naam} is geforceerd gesloten.", "{naam} was force closed.").format(naam=naam))
+                return
+            if left:
+                self.melding_hier().toon(
+                    t("{naam} draait nog. Reageert het niet? Sluit het dan geforceerd.",
+                      "{naam} is still running. Not responding? Then force it to close.").format(naam=naam),
+                    "let_op", knop=t("Geforceerd sluiten", "Force close"),
+                    actie=lambda: self.end_trees(naam, left, hard=True), seconden=60)
+                return
+            gestopt = len(processes)
             tekst = naam + ": " + (t("1 proces gestopt.", "1 process stopped.") if gestopt == 1 else
                                    t("{n} processen gestopt.", "{n} processes stopped.").format(n=gestopt))
             if overgeslagen:
                 tekst += " " + t(f"{overgeslagen} overgeslagen (hoort bij BugOS of is niet van jou).",
                                  f"{overgeslagen} skipped (part of BugOS or not yours).")
-            melding.toon(tekst, "goed" if gestopt else "let_op", seconden=7)
+            self.melding_hier().toon(tekst, "goed" if gestopt else "let_op", seconden=7)
 
-        melding.toon(t("{naam} wordt beëindigd…", "Ending {naam}…").replace("{naam}", naam), seconden=6)
+        self.melding_hier().toon(t("{naam} wordt beëindigd…", "Ending {naam}…").replace("{naam}", naam), seconden=6)
         self.op_achtergrond(werk, klaar)
 
     def zet_prioriteit(self, regel: bt.ProcesRegel, nice: int) -> None:

@@ -994,7 +994,7 @@ try:
     _gestopt: list = []
     tb.Taakbeheer.sluit_vensters = staticmethod(lambda pids: (_tijd.sleep(1.5), True)[1])
     tb.Taakbeheer.heeft_vensters = staticmethod(lambda pids: True)   # never ask the real KWin
-    venster.CLOSE_SECONDS = 0.5   # (so that this one has said its last word before the checks of B541)
+    venster.CLOSE_SECONDS = venster.END_SECONDS = 0.5   # (so that this has said its last word before the next check)
     _oud_stop = tb.bt.stop
     tb.bt.stop = lambda pids, hard=False: _gestopt.append((sorted(pids), hard)) or len(pids)
     begin = _tijd.monotonic()
@@ -1295,6 +1295,35 @@ try:
         tb.Taakbeheer.heeft_vensters = staticmethod(lambda pids: True)
         venster.beeindig_regel(_regels_m[100])
         klopt(_zegt("Kijk dan even in dat venster"), f"B544: its window is still there: look at it ({_balk()})")
+        # B542: End process tree only says 'stopped' about what is gone, and offers Force close for the rest.
+        _signalen_542: list = []
+        _echt_542 = (bt._signaal, _tv.vraag_ja)
+        _tv.vraag_ja = lambda *a, **k: True
+
+        def _boom_542(luistert: set) -> None:
+            """What a signal does here: TERM ends the processes in luistert, KILL ends every process."""
+            def signaal(pid, _start, sig) -> None:
+                _signalen_542.append((pid, sig))
+                if sig == _signal.SIGKILL or pid in luistert:
+                    shutil.rmtree(PROC / str(pid), ignore_errors=True)
+            _firefox()
+            _signalen_542.clear()
+            bt._signaal = signaal
+            venster.melding_hier().hide()
+            venster.beeindig_boom(_ff_taak, venster.hoofdproces(_ff_taak))
+
+        try:
+            _boom_542({100, 101})
+            klopt(_zegt("2 processen gestopt") and _balk()[1] == "", f"B542: a tree that listens: stopped ({_balk()})")
+            _boom_542({101})
+            klopt(_zegt("draait nog") and "gestopt" not in _balk()[0] and _balk()[1] == "Geforceerd sluiten",
+                  f"B542: one process stays: the program still runs, with Force close ({_balk()})")
+            _signalen_542.clear()
+            venster.melding_hier().knop.click()
+            klopt(_zegt("geforceerd gesloten") and _signalen_542 == [(100, _signal.SIGKILL)],
+                  f"B542: Force close ends what was left, and only that ({_balk()}, {_signalen_542})")
+        finally:
+            bt._signaal, _tv.vraag_ja = _echt_542
         # A program without a row on the Overview (a background task while that list is hidden) is not 'closed'.
         _firefox()
         _discord = next(x for x in m["taken"] if x.naam == "Discord")
