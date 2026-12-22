@@ -89,6 +89,12 @@ Item {
         }
         return van
     }
+    // Up (-1) and down (1): the tile in the other row when there are two, and from the last row to "Cancel".
+    function otherRow(tile, step) {
+        const shown = [knopSlaap, knopHerstart, knopUit, knopAfmelden].filter(t => t.visible)
+        const next = shown.indexOf(tile) + step * tiles.columns
+        return next < 0 ? null : shown[next] || knopAnnuleren
+    }
 
     Timer {
         id: aftellen
@@ -119,6 +125,7 @@ Item {
     MouseArea { anchors.fill: parent; onClicked: root.cancelRequested(); Accessible.ignored: true }
 
     ColumnLayout {
+        id: page
         anchors.centerIn: parent
         width: Math.min(root.width - 48, 920)
         spacing: 0
@@ -159,10 +166,15 @@ Item {
             Layout.topMargin: 10
         }
 
-        RowLayout {
+        // In one row, and two by two on a screen that is too narrow for that (a portrait monitor, a turned tablet).
+        GridLayout {
+            id: tiles
+            readonly property real tileWidth: Math.min(168, (page.width + columnSpacing) / columns - columnSpacing)
+            columns: page.width >= 4 * 128 + 3 * columnSpacing ? 4 : 2
+            columnSpacing: 16
+            rowSpacing: 16
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 40
-            spacing: 16
             Tegel {
                 id: knopSlaap
                 objectName: "knop_slaap"
@@ -258,7 +270,7 @@ Item {
         id: tegel
         property string paden: ""   // de lijnen van het icoon (SVG-paden, 24 x 24)
         property bool rood: false
-        implicitWidth: 168
+        implicitWidth: tiles.tileWidth
         implicitHeight: 124
         hoverEnabled: true
         focusPolicy: Qt.StrongFocus
@@ -273,7 +285,8 @@ Item {
         Keys.onEnterPressed: clicked()
         KeyNavigation.left: root.buur(tegel, -1)
         KeyNavigation.right: root.buur(tegel, 1)
-        KeyNavigation.down: knopAnnuleren
+        KeyNavigation.up: root.otherRow(tegel, -1)
+        KeyNavigation.down: root.otherRow(tegel, 1)
         background: Rectangle {
             radius: 18
             color: tegel.rood ? (tegel.hovered || tegel.down ? "#EA3B4B" : "#DE2F3E")

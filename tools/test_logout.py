@@ -21,6 +21,7 @@ from PySide6.QtCore import (
     QPoint,
     QPointF,
     QRect,
+    QRectF,
     Qt,
     QUrl,
     qInstallMessageHandler,
@@ -279,6 +280,25 @@ def main() -> int:
         gevallen.append(g)
         klopt(g.zichtbaar() == ["knop_slaap", "knop_afmelden", "knop_annuleren"], "zonder uitzetrechten: geen 'Uitzetten' en 'Opnieuw opstarten'")
         klopt(g.focus() == "knop_afmelden", "zonder uitzetrechten: 'Afmelden' heeft de focus")
+
+    # A portrait monitor or a turned tablet at 150 % and at 200 %, and a small screen: every button is on the screen (B219).
+    for naam, breed, hoog, verwacht in (("720x1280", 720, 1280, 4), ("540x960", 540, 960, 2), ("853x480", 853, 480, 4)):
+        g = laad(naam, "ShutdownTypeDefault", uit, scherm=QRect(0, 0, breed, hoog))
+        if g:
+            gevallen.append(g)
+            plek = {n: g.knop(n).mapRectToScene(QRectF(0, 0, g.knop(n).width(), g.knop(n).height())) for n in KNOPPEN}
+            klopt(all(QRectF(0, 0, breed, hoog).contains(r) for r in plek.values()) and plek["knop_uit"].width() >= 128
+                  and not any(plek[a].intersects(plek[b]) for a in KNOPPEN for b in KNOPPEN if a < b),
+                  f"{naam}: every button is on the screen ({ {n: r.getRect() for n, r in plek.items()} })")
+            in_rij = sum(plek[n].y() == plek["knop_slaap"].y() for n in KNOPPEN)
+            klopt(in_rij == verwacht, f"{naam}: {verwacht} buttons in a row ({in_rij})")
+            route = []
+            for toets in (Qt.Key.Key_Up, Qt.Key.Key_Right, Qt.Key.Key_Down, Qt.Key.Key_Down):
+                g.toets(toets)
+                route.append(g.focus())
+            klopt(route == (["knop_slaap", "knop_herstart", "knop_afmelden", "knop_annuleren"] if verwacht == 2 else
+                            ["knop_uit", "knop_afmelden", "knop_annuleren", "knop_annuleren"]),
+                  f"{naam}: the arrows go to the button you see there ({route})")
 
     # U088: twee beeldschermen (de greeter maakt per scherm een venster, met één gedeelde QML-motor): doe je iets op
     # het ene scherm, dan stopt het aftellen ook op het andere, en er wordt niets vanzelf uitgezet.
