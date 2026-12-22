@@ -61,6 +61,7 @@ import email.utils
 import fcntl
 import gzip
 import hashlib
+import http.client
 import io
 import json
 import lzma
@@ -287,8 +288,15 @@ def _open(url: str, method: str = "GET", headers: dict | None = None, timeout: i
     except urllib.error.HTTPError as e:
         # The server answered: the address is wrong, gone or refused. Not 'are you online?' but 'cannot be found'.
         raise DirectError("unresolved", f"HTTP {e.code} for {url}") from None
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
         raise DirectError("network", f"{url}: {getattr(e, 'reason', e)}") from None
+
+
+def _check_whole(answer, got: int, url: str) -> None:
+    """Did all of it come? Reading gives no error when a connection ends before the size the server announced."""
+    size = answer.headers.get("Content-Length") or ""
+    if size.isdigit() and got < int(size):
+        raise DirectError("network", f"{url}: the connection ended after {got} of {size} bytes")
 
 
 def fetch(url: str, limit: int = MAX_SMALL) -> bytes:
@@ -296,10 +304,11 @@ def fetch(url: str, limit: int = MAX_SMALL) -> bytes:
     with _open(url) as r:
         try:
             data = r.read(limit + 1)
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, http.client.HTTPException) as e:
             raise DirectError("network", f"{url}: {e}") from None
-    if len(data) > limit:
-        raise DirectError("format", f"{url} is bigger than {limit} bytes")
+        if len(data) > limit:
+            raise DirectError("format", f"{url} is bigger than {limit} bytes")
+        _check_whole(r, len(data), url)
     return data
 
 
@@ -341,10 +350,11 @@ def download(url: str, dest: Path, progress=None, limit: int = MAX_DOWNLOAD, sha
                     f.write(blok)
                     if progress is not None:
                         progress(done, total)
-        except OSError as e:
-            if e.errno == 28:
+        except (OSError, http.client.HTTPException) as e:
+            if getattr(e, "errno", None) == 28:
                 raise DirectError("space", str(e)) from None
             raise DirectError("network", f"{url}: {e}") from None
+        _check_whole(r, done, url)
     if size is not None and done != size:
         raise DirectError("checksum", f"{url}: {done} bytes, expected {size}")
     hexa = digest.hexdigest()

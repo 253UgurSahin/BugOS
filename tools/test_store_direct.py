@@ -281,6 +281,36 @@ check(code_of(lambda: d.fetch(f"{BASE}/to-http")) == "unresolved"
       "https: plain http (also after a redirect) is refused, a 404 is 'unresolved', no server is 'network'")
 
 
+def cut_off(data: bytes, sent: int, chunked: bool = False):
+    """A route whose connection ends after `sent` bytes, while the server said that all of `data` comes."""
+    def route(handler) -> None:
+        handler.send_response(200)
+        handler.send_header(*(("Transfer-Encoding", "chunked") if chunked else ("Content-Length", str(len(data)))))
+        handler.end_headers()
+        if handler.command == "GET":
+            handler.wfile.write((f"{len(data):x}\r\n".encode() if chunked else b"") + data[:sent])
+        handler.close_connection = True
+    return route
+
+
+def outcome(fn) -> str:
+    """Like code_of, but another exception (a crash of the program) is its name instead of the end of this test."""
+    try:
+        return code_of(fn)
+    except Exception as e:  # noqa: BLE001
+        return type(e).__name__
+
+
+# A connection that ends too early (B048) is 'network', whatever way the server announced the size.
+ROUTES["/half"] = cut_off(b"hello" * 100, 40)
+ROUTES["/half-chunked"] = cut_off(b"hello" * 100, 40, chunked=True)
+ROUTES["/not-http"] = lambda handler: handler.wfile.write(b"what?\r\n\r\n")
+_cut = {p: (outcome(lambda p=p: d.fetch(BASE + p)), outcome(lambda p=p: d.download(BASE + p, TMP / "half")))
+        for p in ("/half", "/half-chunked", "/not-http")}
+check(all(x == ("network", "network") for x in _cut.values()),
+      f"https: an answer that stops half-way, or is no answer, is 'network' ({_cut})")
+
+
 # ======================================================================== 4. packages built here ===
 ELF = b"\x7fELF\x02\x01\x01" + b"\x00" * 57
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -947,6 +977,19 @@ check(_p.returncode == 0 and d.installed_state("org.test.JarApp")["version"] == 
       and "org.test.ImgApp" in d.installed_ids() and "updated org.test.JarApp" in _p.stdout,
       f"program: update-all (the daily update) installs a newer version; a maker whose download is gone is skipped "
       f"({_p.returncode}, {_p.stdout.strip()!r})")
+# ---- A connection that ends half-way (B048): half a .jar counted as installed and stayed so, and one such server stopped
+# the updates of every app after it.
+ROUTES["/api/stable"] = json.dumps({"build": 906, "jar": f"{BASE}/launcher/906/Launcher.jar"}).encode()
+ROUTES["/launcher/906/Launcher.jar"] = cut_off(JAR, 40)
+_half = outcome(lambda: d.install(JAR_APP))
+check(_half == "network" and d.installed_state("org.test.JarApp")["version"] == "905",
+      f"install: half a download is not installed, the old version stays ({_half})")
+ROUTES["/api/stable"] = cut_off(ROUTES["/api/stable"], 20, chunked=True)
+ROUTES["/downloads/img-latest-linux.zip"] = (302, {"Location": f"{BASE}/downloads/img-1.2.4-linux.zip"}, b"")
+_p = subprocess.run(CLI + ["update-all"], capture_output=True, text=True, timeout=120)
+check("org.test.JarApp: network" in _p.stderr and "updated org.test.ImgApp" in _p.stdout and "Traceback" not in _p.stderr,
+      f"program: update-all goes on with the next app when a server hangs up ({_p.stdout.strip()!r}, "
+      f"{(_p.stderr.strip().splitlines() or [''])[-1]!r})")
 # ---- An update while the app is open (B042): the running app lost its files, or found those of the new version. It keeps
 # them now, and the update comes the next time. (Not for a .jar or an AppImage: a running program keeps that one file.)
 OPEN_APP = {"id": "org.test.OpenApp", "naam": "Open App", "cat": ["ai"], "nl": "Test.", "en": "Test.",
