@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import zipfile
 import zlib
@@ -863,7 +864,7 @@ rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 rk.up = up
 
-from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl  # noqa: E402
+from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtGui import QDropEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
@@ -1127,6 +1128,102 @@ geopend.clear()
 w._geactiveerd(zoek_knoop(w, "Setup.exe"))
 klopt(len(geopend) == 1 and Path(geopend[0]).stat().st_mode & 0o200 and Path(geopend[0]).parent.stat().st_mode & 0o200
       and not w.banner.tekst.text(), f"a Windows installer opens as before ({geopend}, {w.banner.tekst.text()!r})")
+
+# B110: opening and dragging have the limit also for a file that does not say how big it is (a .gz), and the window works meanwhile.
+(W / "server.log.gz").write_bytes(_gzip.compress(b"GET /\n" * 1_000_000))
+w.open_pad(str(W / "server.log.gz"))
+wacht(lambda: w.klus is None and w.stapel.currentWidget() is w.lijst_rand)
+kopieen = set(rk.tijdelijke_map().iterdir())
+limiet, rk.MAX_SLEPEN = rk.MAX_SLEPEN, 1_000_000
+geopend.clear()
+w.open_bestand("server.log")
+klopt(not geopend and set(rk.tijdelijke_map().iterdir()) == kopieen and w.banner.tekst.text() == "Dat is te groot om zo te doen. Kies 'Uitpakken'.",
+      f"a .gz that turns out bigger than the limit is not opened, and nothing of it stays ({geopend}, {w.banner.tekst.text()!r})")
+rk.MAX_SLEPEN = limiet
+w.open_bestand("server.log")
+klopt(len(geopend) == 1 and Path(geopend[0]).stat().st_size == 6_000_000, f"one that is not bigger opens ({geopend})")
+kopieen = set(rk.tijdelijke_map().iterdir())
+echt_uitpakken = up.uitpakken
+gezien: list = []
+
+
+def endless(*_a, stop=None, **_k):
+    """An extraction that only comes to an end with Stop."""
+    gezien.append(threading.current_thread() is threading.main_thread())
+    eind = time.monotonic() + 4
+    while time.monotonic() < eind and not (stop is not None and stop()):
+        time.sleep(0.01)
+    raise up.Fout("stop")
+
+
+geopend.clear()
+up.uitpakken = endless
+QTimer.singleShot(900, lambda: (gezien.append(w.stapel.currentWidget() is w.bezig and w.bezig_stop.isVisible()), w.bezig_stop.click()))
+begin = time.monotonic()
+w.open_bestand("server.log")
+klopt(gezien == [False, True] and time.monotonic() - begin < 3 and not geopend and set(rk.tijdelijke_map().iterdir()) == kopieen
+      and w.stapel.currentWidget() is w.lijst_rand and w.voet.isVisible() and w.banner.tekst.text() == "Gestopt.",
+      f"opening takes long: the window shows how far it is, and Stop works ({gezien}, {time.monotonic() - begin:.1f} s, {w.banner.tekst.text()!r})")
+
+w9 = rk.Uitpakken([str(W / "server.log.gz")])
+w9.show()
+wacht(lambda: w9.klus is None and w9.stapel.currentWidget() is w9.lijst_rand)
+QTimer.singleShot(200, w9.close)
+begin = time.monotonic()
+w9.open_bestand("server.log")
+klopt(not w9.isVisible() and time.monotonic() - begin < 3 and not geopend and set(rk.tijdelijke_map().iterdir()) == kopieen,
+      f"close the window meanwhile: nothing opens and nothing stays ({time.monotonic() - begin:.1f} s, {geopend})")
+
+# The same for dragging, with a real mouse: let go before it is ready, and it stops.
+gesleept: list = []
+
+
+class NoDrag:
+    def __init__(self, _bron):
+        self.setMimeData = lambda data: gesleept.append([Path(u.toLocalFile()).name for u in data.urls()])
+        self.exec = lambda _acties: None
+
+
+def drag(uitpakken, meanwhile=None) -> float:
+    """Drag 'server.log' out of the window while 'uitpakken' does the work. How long the window was busy with it."""
+    gezien.clear()
+    gesleept.clear()
+    up.uitpakken = uitpakken
+    rij = w.lijst.visualItemRect(zoek_knoop(w, "server.log")).center()
+    plek = [w.lijst.viewport().mapTo(w, rij + QPoint(i * 30, 0)) for i in range(3)]
+    los = lambda: QTest.mouseRelease(w.windowHandle(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, plek[2])  # noqa: E731
+    begin = time.monotonic()
+    QTest.mousePress(w.windowHandle(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, plek[0])
+    if meanwhile is not None:
+        QTimer.singleShot(300, lambda: meanwhile(plek[2], los))
+    QTest.mouseMove(w.windowHandle(), plek[1])
+    QTest.qWait(20)
+    duur = time.monotonic() - begin
+    if QApplication.mouseButtons():
+        los()
+    QTest.qWait(20)
+    return duur
+
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+echte_drag, rk.QDrag = rk.QDrag, NoDrag
+drag(echt_uitpakken)
+klopt(gesleept == [["server.log"]], f"drag a file out ({gesleept})")
+duur = drag(endless, lambda _plek, los: los())
+klopt(gezien == [False] and duur < 2 and not gesleept, f"let go before it is ready: it stops ({gezien}, {duur:.1f} s, {gesleept})")
+
+
+def moment(*a, **k):
+    gezien.append(threading.current_thread() is threading.main_thread())
+    time.sleep(0.6)
+    return echt_uitpakken(*a, **k)
+
+
+drag(moment, lambda plek, _los: QTest.mouseMove(w.windowHandle(), plek))
+klopt(gezien == [False] and gesleept == [["server.log"]] and w.gekozen_namen() == ["server.log"],
+      f"moving the mouse meanwhile changes nothing ({gezien}, {gesleept}, {w.gekozen_namen()})")
+rk.QDrag, up.uitpakken = echte_drag, echt_uitpakken
 
 # Een zip met wachtwoord: BugOS vraagt erom, en nog eens als het fout is.
 if HEEFT_ZIP:

@@ -35,8 +35,8 @@ from bugos_ui import (K, Banner, KeuzeKaart, Knop, SchakelRij, label, lijn_icoon
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_files_plekken import AFBEELDING, SOORTEN  # noqa: E402
 from bugos_files_tegels import teken_papier  # noqa: E402
-from PySide6.QtCore import (QItemSelectionModel, QMimeData, QRectF, QSize, QStandardPaths, Qt, QThread,  # noqa: E402
-                            QTimer, QUrl, Signal)
+from PySide6.QtCore import (QEventLoop, QItemSelectionModel, QMimeData, QRectF, QSize, QStandardPaths, Qt,  # noqa: E402
+                            QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QDrag, QFont, QIcon, QKeySequence, QPainter,  # noqa: E402
                            QPainterPath, QPen, QPixmap)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QDialog,  # noqa: E402
@@ -366,14 +366,23 @@ class Lijst(QTreeWidget):
                           "Double-click to open · drag to a folder to extract"))
 
     def startDrag(self, _acties) -> None:  # noqa: N802
+        # Meanwhile the window works. Let go of the mouse before it is ready, and it stops.
+        los = QTimer(self, interval=100, timeout=lambda: QApplication.mouseButtons() or self.venster.stop_klus())
+        los.start()
         paden = self.venster.pak_uit_voor_slepen()
-        if not paden:
+        los.stop()
+        los.deleteLater()
+        if not paden or not QApplication.mouseButtons():
             return
         data = QMimeData()
         data.setUrls([QUrl.fromLocalFile(str(p)) for p in paden])
         sleep = QDrag(self)
         sleep.setMimeData(data)
         sleep.exec(Qt.DropAction.CopyAction)
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        if self.venster.klus is None:      # (not the same drag again, nor a selection, while it extracts for a drag)
+            super().mouseMoveEvent(e)
 
 
 # ===================================================================================================== het venster
@@ -1085,15 +1094,37 @@ class Uitpakken(QWidget):
         return Path(map_)
 
     # --------------------------------------------------------------------------------------------- openen en slepen
-    def _naar_tijdelijk(self, namen: list[str], plat: bool) -> list[Path]:
+    def _doe_en_wacht(self, doe, grootte: int, toon: bool) -> up.Fout | None:
+        """Do this on a thread, and come back when it is done (None) or went wrong. Meanwhile the window works. toon: when
+        it takes longer than a moment it shows how far it is, with Stop."""
+        lus = QEventLoop(self)
+        uit: list[up.Fout | None] = [up.Fout("stop")]      # (when the window closes)
+
+        def klaar(fout: up.Fout | None) -> None:
+            uit[0] = fout
+            lus.quit()
+
+        kop = t(f"'{self.archief.name}' uitpakken…", f"Extracting '{self.archief.name}'…")
+        klok = QTimer(lus, singleShot=True, interval=400, timeout=lambda: self._toon_bezig(kop, grootte))
+        if toon:
+            klok.start()
+        self._start_klus(doe, lambda _res: klaar(None), klaar)
+        lus.exec()
+        klok.stop()
+        lus.deleteLater()
+        if self.stapel.currentWidget() is self.bezig:
+            self.stapel.setCurrentWidget(self.lijst_rand)
+        return uit[0]
+
+    def _naar_tijdelijk(self, namen: list[str], plat: bool, toon: bool = True) -> list[Path]:
         """De gekozen bestanden uitpakken in een nieuwe tijdelijke map (om te openen of te slepen)."""
         if not self._kan_uitpakken():
             return []
         kies = set(namen)
         grootte = up.totale_grootte(i for i in self.items if up._gekozen(i.naam, kies))
+        te_groot = t("Dat is te groot om zo te doen. Kies 'Uitpakken'.", "That is too big to do this way. Choose 'Extract'.")
         if grootte > MAX_SLEPEN:
-            self.melding(t("Dat is te groot om zo te doen. Kies 'Uitpakken'.",
-                           "That is too big to do this way. Choose 'Extract'."), "let_op")
+            self.melding(te_groot, "let_op")
             return []
         if not self._wachtwoord_vooraf(namen):
             return []
@@ -1101,27 +1132,43 @@ class Uitpakken(QWidget):
         written: dict[str, list[int]] = {}
         remember(doel, None)
         strip = gedeelde_diepte(namen)
+        archief, geteld = self.archief, 0
+
+        def doe(k: Klus):
+            def meld(gedaan: int, naam: str) -> None:
+                nonlocal geteld
+                geteld = gedaan
+                k.meld(gedaan, naam)
+
+            # Counted here too: not every archive says how big a file in it is (a .gz).
+            return up.uitpakken(archief, doel, self.wachtwoord, kies=kies, strip=strip, plat=plat, voortgang=meld,
+                                stop=lambda: k.gestopt or geteld > MAX_SLEPEN, written=written)
+
         self.setCursor(Qt.CursorShape.BusyCursor)
         try:
             for poging in range(3):
-                try:
-                    up.uitpakken(self.archief, doel, self.wachtwoord, kies=kies, strip=strip, plat=plat, written=written)
+                fout = self._doe_en_wacht(doe, grootte, toon)
+                if fout is None:
                     remember(doel, written)
+                    return sorted(doel.iterdir())
+                if fout.soort != "wachtwoord" or poging == 2:
+                    if geteld > MAX_SLEPEN:
+                        self.melding(te_groot, "let_op")
+                    else:
+                        self.melding(fout.uitleg(archief.name), "info" if fout.soort == "stop" else "fout")
                     break
-                except up.Fout as e:
-                    if e.soort != "wachtwoord" or poging == 2:
-                        self.melding(e.uitleg(self.archief.name), "fout")
-                        return []
-                    ww = self.vraag_wachtwoord(bool(self.wachtwoord))
-                    if ww is None:
-                        return []
-                    self.wachtwoord = ww
+                ww = self.vraag_wachtwoord(bool(self.wachtwoord))
+                if ww is None:
+                    break
+                self.wachtwoord = ww
         finally:
             self.unsetCursor()
-        return sorted(doel.iterdir())
+        shutil.rmtree(doel, ignore_errors=True)      # only half of it, and nobody has opened it
+        list_file(doel).unlink(missing_ok=True)
+        return []
 
     def pak_uit_voor_slepen(self) -> list[Path]:
-        return self._naar_tijdelijk(self.gekozen_namen(), plat=False)
+        return self._naar_tijdelijk(self.gekozen_namen(), plat=False, toon=False)
 
     def open_bestand(self, naam: str) -> None:
         namen = up.mee_openen(naam, self.items)
