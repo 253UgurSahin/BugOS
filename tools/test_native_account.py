@@ -1000,8 +1000,8 @@ def _png(name: str, w: int, h: int, bits: int, colour: int) -> str:
 
 
 # 400 megapixels in a small file: read it and Settings takes gigabytes. A JPEG with more than one scan does that too when it is
-# read small, because all of it is unpacked first. (The JPEG is a small one that says that it is large.) A drawing with the name of
-# a photo is refused too: Qt can draw a file of 2 kB for hours. (This one is harmless.)
+# read small, because all of it is unpacked first. (The JPEG is a small one that says that it is large.) A drawing (SVG, PDF, EPS)
+# with the name of a photo is refused too: Qt can draw a file of 2 kB for hours. (These are harmless.)
 _limit = QImageReader.allocationLimit()
 _writer = QImageWriter(str(TMP / "bomb.jpg"), b"jpg")
 _writer.setProgressiveScanWrite(True)
@@ -1010,15 +1010,20 @@ _raw = bytearray((TMP / "bomb.jpg").read_bytes())
 _at = _raw.index(b"\xff\xc2") + 5   # the height and the width, in the start of a JPEG with more than one scan
 _raw[_at:_at + 4] = struct.pack(">HH", 20000, 20000)
 (TMP / "bomb.jpg").write_bytes(_raw)
-(TMP / "drawing.jpg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300"/></svg>')
-_said = []
-for _bomb in (_png("bomb.png", 40000, 10000, 1, 0), str(TMP / "bomb.jpg"), str(TMP / "drawing.jpg")):
+(TMP / "svg.jpg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300"/></svg>')
+(TMP / "pdf.jpg").write_text("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+                             "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
+(TMP / "eps.jpg").write_text("%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 300 300\n0 0 200 200 rectfill\nshowpage\n")
+_png("bomb.png", 40000, 10000, 1, 0)
+_said = {}
+for _name in ("bomb.png", "bomb.jpg", "svg.jpg", "pdf.jpg", "eps.jpg"):
     inl.melding.tekst.setText("")
-    inl.zet_foto(_bomb)
+    inl.zet_foto(str(TMP / _name))
     wacht()
-    _said.append((QImageReader(_bomb).size().toTuple(), inl.melding.tekst.text(), ca._VB_ACCOUNT["foto"] == _photo_b635))
-klopt(_said == [(size, "Dat plaatje kan BugOS niet openen.", True) for size in ((40000, 10000), (20000, 20000), (300, 300))],
-      f"B635: a picture of 400 megapixels and a drawing are refused, and your photo stays ({_said})")
+    if inl.melding.tekst.text() != "Dat plaatje kan BugOS niet openen." or ca._VB_ACCOUNT["foto"] != _photo_b635:
+        _said[_name] = inl.melding.tekst.text()
+    _photo_b635 = ca._VB_ACCOUNT["foto"]
+klopt(not _said, f"B635: a picture of 400 megapixels and a drawing are refused, and your photo stays ({_said})")
 # 100 megapixels is what a phone can make. That takes a moment, so it is not read in the thread of the window.
 _in_window, _square = [], sa.square_photo
 

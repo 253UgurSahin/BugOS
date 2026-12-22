@@ -465,14 +465,14 @@ def square_photo(path: str, side: int, limit: int = 256) -> QImage:
     """The middle of a photo, as a square of `side` pixels, upright: a phone saves a photo as the sensor saw it and writes in
     the file which way to turn it (B635). A JPEG is read small at once, so one of 100 megapixels takes a few MB. Empty when it
     is no picture, or when all its pixels take more than `limit` MB: a file of a few kB can unpack to gigabytes, and Qt's own
-    limit counts only the small picture of a JPEG. A drawing (SVG, PDF) is no photo, whatever its name: Qt can be busy with a
-    small one for hours."""
+    limit counts only the small picture of a JPEG. A drawing (SVG, PDF, EPS) is no photo, whatever its name: Qt, or the
+    Ghostscript that it starts for an EPS, can be busy with a small one for hours."""
     qt_limit = QImageReader.allocationLimit()   # of this whole program: only higher for as long as this takes
     QImageReader.setAllocationLimit(max(qt_limit, limit))
     try:
         reader = QImageReader(path)
         reader.setAutoTransform(True)
-        if bytes(reader.format().data()) in (b"svg", b"svgz", b"pdf"):
+        if bytes(reader.format().data()) in (b"svg", b"svgz", b"pdf", b"eps", b"epsf", b"epsi"):
             return QImage()
         size = reader.size()
         if size.width() * size.height() * 4 > limit * 2**20:
