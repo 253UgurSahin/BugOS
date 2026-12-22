@@ -65,6 +65,7 @@ export HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home/.config" XDG_STATE_HOME="$TMP
     XDG_DATA_HOME="$TMP/home/.local/share" XDG_RUNTIME_DIR="$TMP/run" LANG=en_US.UTF-8 LANGUAGE=en LC_ALL= \
     BUGOS_LIB="$SF/usr/share/bugos/lib.sh" BUGOS_VRAAG="$TMP/bin/bugos-vraag" BUGOS_CONSOLE_LOG="$LOG" \
     BUGOS_CONSOLE_SELF="$CONSOLE" BUGOS_CONSOLE_ROOT_HELPER="$HELPER" BUGOS_SDDM_CONF_DIR="$TMP/sddm" \
+    BUGOS_PLASMALOGIN_CONF_DIR="$TMP/plasmalogin.conf.d" \
     BUGOS_WAYLAND_SESSIONS="$TMP/sessions" BUGOS_INLOGSCHERM="$TMP/bin/bugos-inlogscherm" BUGOS_LOGIN_DEFS="$TMP/login.defs" \
     BUGOS_GAMESCOPE="$TMP/bin/gamescope" BUGOS_CONSOLE_SESSION_CMD="$TMP/bin/fake-session" \
     BUGOS_OS_SESSION_SELECT="$TMP/bin/os-session-select" BUGOS_CONSOLE_SHIM_DIR="$SF/usr/share/bugos/console/shim" \
@@ -271,6 +272,20 @@ fake id 'case "$*" in "-u") echo 0 ;; *) /usr/bin/id "$@" ;; esac'
 sed -i "s|^User=$ME\$|User=someone-else|" "$TMP/sddm/60-bugos-console.conf"
 bash "$TMP/bugos-login" uit "$ME" >/dev/null 2>&1
 klopt '[ -e "$TMP/sddm/60-bugos-console.conf" ]' "bugos-login uit: another user's Start in Console mode stays"
+# B161: one automatic sign-in per computer, and the last choice counts. SDDM would take the 60- file of the other person.
+bash "$TMP/bugos-login" aan "$ME" >/dev/null 2>&1
+klopt '[ ! -e "$TMP/sddm/60-bugos-console.conf" ] && grep -qx "User=$ME" "$TMP/sddm/50-bugos-login.conf"' \
+    "bugos-login aan: another user's Start in Console mode goes, so this user is the one who signs in"
+mkdir -p "$TMP/plasmalogin.conf.d"
+sed -i "s|^User=.*|User=someone-else|" "$TMP/sddm/50-bugos-login.conf"
+cp "$TMP/sddm/50-bugos-login.conf" "$TMP/plasmalogin.conf.d/"
+PKEXEC_UID="$(/usr/bin/id -u)" bash "$HELPER" autostart on >/dev/null 2>&1
+klopt '[ ! -e "$TMP/sddm/50-bugos-login.conf" ] && [ ! -e "$TMP/plasmalogin.conf.d/50-bugos-login.conf" ] && grep -qx "User=$ME" "$TMP/sddm/60-bugos-console.conf"' \
+    "Start in Console mode on: another user's sign-in without a password goes, for both sign-in screens"
+bash "$TMP/bugos-login" aan "$ME" >/dev/null 2>&1
+PKEXEC_UID="$(/usr/bin/id -u)" bash "$HELPER" autostart on >/dev/null 2>&1
+klopt 'grep -qx "User=$ME" "$TMP/sddm/50-bugos-login.conf" && grep -qx "User=$ME" "$TMP/sddm/60-bugos-console.conf"' \
+    "both for the same user: they stay next to each other"
 sed -i "s|^User=someone-else\$|User=$ME|" "$TMP/sddm/60-bugos-console.conf"
 printf '[Autologin]\nUser=%s\nSession=plasma\n' "$ME" >"$TMP/sddm/50-bugos-login.conf"
 bash "$TMP/bugos-login" uit "$ME" >/dev/null 2>&1

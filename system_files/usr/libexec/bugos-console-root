@@ -20,7 +20,9 @@
 #
 # Files in /etc/sddm.conf.d (SDDM reads them in name order; a later file wins per key):
 #   50-bugos-login.conf     passwordless sign-in (bugos-login), Session=plasma
-#   60-bugos-console.conf   Start in Console mode: [Autologin] User= Session=zz-bugos-console.desktop
+#   60-bugos-console.conf   Start in Console mode: [Autologin] User= Session=zz-bugos-console.desktop. One automatic
+#                           sign-in per computer, the last choice counts: autostart on removes the 50- file of someone
+#                           else (Plasma Login's copy too), 'bugos-login aan' this one
 #   zz-bugos-session.conf   the one-shot: [Autologin] User= Session= Relogin=true
 #
 # Why Relogin=true, and why "clear" rewrites the file instead of deleting it (SDDM 0.21 source, src/daemon):
@@ -38,6 +40,7 @@ umask 022
 export PATH
 
 CONF_DIR="${BUGOS_SDDM_CONF_DIR:-/etc/sddm.conf.d}"
+PLASMALOGIN_DIR="${BUGOS_PLASMALOGIN_CONF_DIR:-/etc/plasmalogin.conf.d}"
 SESSIONS="${BUGOS_WAYLAND_SESSIONS:-/usr/share/wayland-sessions}"
 INLOGSCHERM="${BUGOS_INLOGSCHERM:-/usr/bin/bugos-inlogscherm}"
 LOGIN_DEFS="${BUGOS_LOGIN_DEFS:-/etc/login.defs}"
@@ -206,6 +209,12 @@ autostart:on)
 User=$USER_NAME
 Session=$CONSOLE_SESSION
 "
+    for f in "$CONF_DIR/50-bugos-login.conf" "$PLASMALOGIN_DIR/50-bugos-login.conf"; do
+        if [ -f "$f" ] && ! grep -qx "User=$USER_NAME" "$f"; then
+            rm -f "$f"
+            log "root: $f signed someone else in; removed"
+        fi
+    done
     log "root: Start in Console mode on for $USER_NAME"
     echo on
     ;;

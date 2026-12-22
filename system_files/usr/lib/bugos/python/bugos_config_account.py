@@ -327,8 +327,9 @@ class Gebruiker:
 
 # Fedora 44 heeft Plasma Login (plasmalogin); SDDM alleen als Plasma Login er niet is (net als bugos-login).
 PLASMALOGIN = "/usr/lib/plasmalogin"
-PLASMALOGIN_BESTANDEN = ("/etc/plasmalogin.conf", "/etc/plasmalogin.conf.d")
-SDDM_BESTANDEN = ("/etc/sddm.conf", "/etc/sddm.conf.d")
+# In the order in which the sign-in screen reads them (SDDM, ConfigReader.cpp): the file itself comes last.
+PLASMALOGIN_BESTANDEN = ("/etc/plasmalogin.conf.d", "/etc/plasmalogin.conf")
+SDDM_BESTANDEN = ("/etc/sddm.conf.d", "/etc/sddm.conf")
 
 
 def inlog_bestanden() -> tuple[str, ...]:
@@ -337,7 +338,9 @@ def inlog_bestanden() -> tuple[str, ...]:
 
 
 def lees_autologin(teksten: list[str], naam: str) -> bool:
-    """Staat in een bestand van het inlogscherm [Autologin] User=<naam>?"""
+    """Does the sign-in screen sign <naam> in by itself? teksten: its files in the order it reads them; the last
+    [Autologin] User= counts, also an empty one."""
+    wie = ""
     for tekst in teksten:
         groep = ""
         for regel in tekst.splitlines():
@@ -346,9 +349,9 @@ def lees_autologin(teksten: list[str], naam: str) -> bool:
                 groep = regel[1:-1]
             elif groep == "Autologin" and "=" in regel:
                 sleutel, waarde = (x.strip() for x in regel.split("=", 1))
-                if sleutel == "User" and waarde == naam:
-                    return True
-    return False
+                if sleutel == "User":
+                    wie = waarde
+    return bool(naam) and wie == naam
 
 
 # Console mode (bugos-console-root, always in SDDM's folder). The one-shot session switch is a sign-in for the moment

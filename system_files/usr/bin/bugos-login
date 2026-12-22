@@ -17,6 +17,8 @@ else
     MAP=/etc/sddm.conf.d
 fi
 BESTAND="$MAP/50-bugos-login.conf"
+# "Start in Console mode" (bugos-console-root autostart): signs in without a password too, and is read after BESTAND.
+CONSOLE_AUTOSTART=/etc/sddm.conf.d/60-bugos-console.conf
 WAT="${1:-status}"
 GEBRUIKER="${2:-}"
 
@@ -62,15 +64,18 @@ aan)
         mkdir -p /etc/sddm.conf.d
         cp -f "$BESTAND" /etc/sddm.conf.d/50-bugos-login.conf 2>/dev/null || true
     fi
+    # One automatic sign-in per computer, and the last choice counts (bugos-console-root does the same).
+    if [ -f "$CONSOLE_AUTOSTART" ] && ! grep -qx "User=$GEBRUIKER" "$CONSOLE_AUTOSTART"; then
+        rm -f "$CONSOLE_AUTOSTART"
+    fi
     echo aan
     ;;
 uit)
     [ "$(id -u)" -eq 0 ] || { echo "Alleen als beheerder (via pkexec)." >&2; exit 1; }
     # Ook een oud bestand van SDDM weg (van vóór Plasma Login), zodat het nergens meer aan staat.
     rm -f "$BESTAND" /etc/sddm.conf.d/50-bugos-login.conf
-    # "Start in Console mode" (bugos-console-root autostart) also signs this user in without a password: off as well,
-    # so Sign-in options and account removal leave no automatic sign-in behind.
-    CONSOLE_AUTOSTART=/etc/sddm.conf.d/60-bugos-console.conf
+    # "Start in Console mode" also signs this user in without a password: off as well, so Sign-in options leave no
+    # automatic sign-in behind.
     if [ -f "$CONSOLE_AUTOSTART" ] && grep -qx "User=$GEBRUIKER" "$CONSOLE_AUTOSTART"; then
         rm -f "$CONSOLE_AUTOSTART"
     fi

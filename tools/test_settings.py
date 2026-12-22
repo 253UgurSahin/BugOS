@@ -131,6 +131,12 @@ klopt(bi.mooie_zone("Europe/Amsterdam") == "Amsterdam (Europa)"
       and bi.mooie_zone("UTC") == "UTC", "tijd: tijdzones in gewone woorden")
 klopt(bi.lees_autologin(["[General]\nx=1\n", "[Autologin]\nUser=bugie\nSession=plasma\n"], "bugie")
       and not bi.lees_autologin(["[Autologin]\nUser=sanne\n"], "bugie"), "inloggen: 'zonder wachtwoord' uit sddm lezen")
+# B161: the sign-in screen reads its files one after the other, and the last one that has User= counts.
+_bob, _ann = "[Autologin]\nUser=bob\nSession=plasma\n", "[Autologin]\nUser=ann\nSession=zz-bugos-console.desktop\n"
+_last = [bi.lees_autologin(x, "bob") for x in ([_bob, _ann], [_ann, _bob], [_bob, "[Autologin]\nUser=\n"],
+                                               [_bob, "[Autologin]\nRelogin=false\n"])]
+klopt(_last == [False, True, False, True] and bi.lees_autologin([_bob, _ann], "ann"),
+      f"sign-in: only who the sign-in screen really signs in: the last User= counts ({_last})")
 hash_ = bi.versleutel("geheim123")
 klopt(hash_.startswith("$6$") and len(hash_) > 90, "inloggen: wachtwoord versleutelen zoals /etc/shadow")
 # De hash mag nooit op een opdrachtregel staan (dan leest elke gebruiker hem in 'ps').

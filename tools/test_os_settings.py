@@ -328,10 +328,16 @@ wortel = TMP / "login-lees"
 (wortel / "etc" / "sddm.conf.d").mkdir(parents=True)
 (wortel / "etc" / "plasmalogin.conf.d" / "50-bugos-login.conf").write_text(f"[Autologin]\nUser={ik}\nSession=plasma\n")
 acc.PLASMALOGIN = str(wortel / "usr" / "lib" / "plasmalogin")
-acc.PLASMALOGIN_BESTANDEN = (str(wortel / "etc" / "plasmalogin.conf"), str(wortel / "etc" / "plasmalogin.conf.d"))
-acc.SDDM_BESTANDEN = (str(wortel / "etc" / "sddm.conf"), str(wortel / "etc" / "sddm.conf.d"))
+acc.PLASMALOGIN_BESTANDEN = tuple(f"{wortel}{p}" for p in acc.PLASMALOGIN_BESTANDEN)
+acc.SDDM_BESTANDEN = tuple(f"{wortel}{p}" for p in acc.SDDM_BESTANDEN)
 bi.VOORBEELD = False
 zonder_pl = bi.gebruiker().auto_inloggen
+# B161: SDDM reads the folder in the order of the names, and /etc/sddm.conf last (ConfigReader.cpp).
+(wortel / "etc" / "sddm.conf.d" / "50-bugos-login.conf").write_text(f"[Autologin]\nUser={ik}\nSession=plasma\n")
+_order = [bi.gebruiker().auto_inloggen]
+(wortel / "etc" / "sddm.conf").write_text("[Autologin]\nUser=\n")
+_order.append(bi.gebruiker().auto_inloggen)
+klopt(_order == [True, False], f"sign-in: /etc/sddm.conf counts more than the files in its folder ({_order})")
 Path(acc.PLASMALOGIN).mkdir(parents=True)
 met_pl = bi.gebruiker().auto_inloggen
 acc.PLASMALOGIN, acc.PLASMALOGIN_BESTANDEN, acc.SDDM_BESTANDEN, bi.VOORBEELD = oud
