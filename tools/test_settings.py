@@ -790,6 +790,7 @@ klopt(_start.stats["batterij"].isHidden(), "Start: a pc without a battery has no
 # B331: NetworkManager does not answer: that is not 'Off'
 _radio, bi.wifi_radio = bi.wifi_radio, lambda: ""
 _start.ververs()
+QThreadPool.globalInstance().waitForDone(5000)   # (on a busy machine an answer came after the next step)
 _wacht(50)
 bi.wifi_radio = _radio
 klopt(not _start.stats["wifi"].isHidden() and _start.stats["wifi"].waarde.text() == "Reageert niet",
@@ -800,11 +801,11 @@ _start.toon({"wifi": False, "netwerken": [], "heeft_wifi": False, "kabel": ("ver
 klopt(not _start.stats["wifi"].isHidden() and _start.stats["wifi"].waarde.text() == "Kabel",
       "Start: on a cable without Wi-Fi the card says Internet: Kabel")
 _start.zet_voor_jou(False, 2)
-_wacht(50)   # (the old rows go with deleteLater)
+QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)   # (the old rows go with deleteLater)
 klopt([r.titel.text() for r in _start.voor_jou.findChildren(mod.Rij)] == ["Alles in orde"],
       "Start: nothing to do: For you says all is well")
 _start.zet_voor_jou(False, None)
-_wacht(50)   # (the old rows go with deleteLater)
+QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 klopt([r.titel.text() for r in _start.voor_jou.findChildren(mod.Rij)] == ["Nog geen back-up deze week"],
       "Start: never made a backup: For you asks for one")
 # B302: a disk that is almost full needs attention. Home says it with the words of Troubleshoot, and leads there.
@@ -815,9 +816,10 @@ for _name, _free in (("full", 40 * 10**6), ("low", 85 * 10**8), ("fine", 212 * 1
     shutil.disk_usage = lambda _p, free=_free: shutil._ntuple_diskusage(250 * 10**9, 250 * 10**9 - free, free)
     bi.VOORBEELD = False
     _start.ververs()
-    _wacht(300)
+    QThreadPool.globalInstance().waitForDone(5000)
     bi.VOORBEELD = True
     _wacht(50)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     _seen302[_name] = [(r.titel.text(), r.uitleg.text(), [k.text() for k in r.findChildren(mod.Knop)])
                        for r in _start.voor_jou.findChildren(mod.Rij)]
     if _name == "full" and _seen302[_name][0][2]:
