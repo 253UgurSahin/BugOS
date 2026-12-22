@@ -14,11 +14,13 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_edges.py   (rsync moet er
 from __future__ import annotations
 
 import configparser
+import contextlib
 import importlib
 import ast
 import datetime
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import re
@@ -349,6 +351,50 @@ _links = [x for x in _sjabloon if "ladybug" in x.lower() and "left" in x.lower()
 klopt(not _links, f"texts: Start is on the taskbar, which is centred: no text sends you to the bottom left ({_links})")
 klopt(not _mist, "vertalingen: template.json is bij (draai anders: python3 tools/collect-translations.py)"
       + (f"; mist {len(_mist)}: {_mist[:2]}" if _mist else ""))
+
+# B409: what a volunteer translated is never thrown away, a bash text is in the list as the script asks for it, and the ones
+# with a variable in them are counted: those are different every time. The tool works on its own small copy of BugOS here.
+_small = TMP / "translations-tool"
+(_small / "usr").mkdir(parents=True)
+(_small / "usr/app.py").write_text('t("Instellingen", "Settings")\nt("Zoeken", "Search")\n', encoding="utf-8")
+_line = r't "Zeg \"hallo\" voor \$5\nen dag" "Say \"hello\" for \$5\nand bye"'
+(_small / "usr/script.sh").write_text(r'''#!/usr/bin/bash
+LINE
+t "$n is klaar" "$n is ready"
+t \
+    "Open de map $(basename -- "$map")" "Open the folder $(basename -- "$map")"
+sort -t "," "$file"   # not a text
+'''.replace("LINE", _line), encoding="utf-8")
+_asked = subprocess.run(["bash", "-c", "t() { printf %s \"$2\"; }\n" + _line], capture_output=True, text=True).stdout
+_places = _vm.BRONNEN, _vm.DOEL, _vm.ROOT, sys.argv
+_vm.BRONNEN, _vm.DOEL, _vm.ROOT = _small / "usr", _small / "translations", _small
+
+
+def _collect(*args: str) -> tuple[int, str]:
+    sys.argv = ["collect-translations.py", *args]
+    with contextlib.redirect_stdout(io.StringIO()) as said:
+        code = _vm.main()
+    return code, said.getvalue()
+
+
+_collect("de")
+_german = _small / "translations/de.json"
+_has = json.loads(_german.read_text(encoding="utf-8"))
+klopt(set(_has) == {"Settings", "Search", _asked} and _asked == r'Say "hello" for $5\nand bye',
+      f"translations: a text of a bash script is in the list as the script asks for it ({list(_has)})")
+_german.write_text(json.dumps({"Settings": "Einstellungen", "A text of last year": "Ein alter Text", "Never translated": ""}))
+_code, _said = _collect("de")
+_after = json.loads(_german.read_text(encoding="utf-8"))
+klopt(_code == 0 and _after == {"Settings": "Einstellungen", "Search": "", _asked: "", "A text of last year": "Ein alter Text"}
+      and "A text of last year" in _said,
+      f"translations: a translation of a text that is gone stays, and the tool says so ({_after}, {_said!r})")
+klopt("2 in bash" in _said, f"translations: the tool says how many bash texts have a variable in them ({_said!r})")
+_there = sorted(x.name for x in _german.parent.iterdir())
+_answers = [_collect("--help"), _collect("de", "fr"), _collect("German")]
+klopt([c for c, _x in _answers] == [0, 2, 2] and all("collect-translations.py" in x for _c, x in _answers)
+      and sorted(x.name for x in _german.parent.iterdir()) == _there,
+      f"translations: --help is not a language ({[c for c, _x in _answers]}, {sorted(x.name for x in _german.parent.iterdir())})")
+_vm.BRONNEN, _vm.DOEL, _vm.ROOT, sys.argv = _places
 
 # B033: a text with a count also has words for one: '1 file', not '1 files'. Every t("..", "..") whose English text puts
 # a number before one of these plurals sits next to a comparison with 1 (n == 1, n > 1, ...).
