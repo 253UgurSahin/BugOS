@@ -22,7 +22,7 @@ from pathlib import Path
 
 import bugos_config as _c
 from bugos_base import note_text, t
-from bugos_print import PAPERS, clean_sheet
+from bugos_print import PAPERS, PHOTO, clean_sheet
 
 
 # =============================================================== meldingen ===
@@ -851,7 +851,6 @@ class Opties:
     color: bool = True                  # False: by its driver it only prints black and white
 
 
-_FOTO = ("4x6", "Photo4x6", "Card4x6", "100x150mm")
 _GRIJS = ("KGray", "Gray", "Grayscale", "Black", "Mono", "Monochrome", "CMYGray")
 _KLEUR = ("RGB", "CMYK", "Color", "CMY", "RGBW")
 
@@ -860,7 +859,7 @@ def _papier_namen() -> list[tuple[tuple[str, ...], str]]:
     # 'B5' is in CUPS de Japanse maat (JIS); de gewone B5 heet ISOB5 (review R19).
     return [(("A4",), "A4"), (("A5",), "A5"), (("A3",), "A3"), (("A6",), "A6"), (("ISOB5",), "B5"),
             (("Letter",), t("Letter (VS)", "Letter (US)")), (("Legal",), t("Legal (VS)", "Legal (US)")),
-            (_FOTO, t("Foto 10 x 15 cm", "Photo 10 x 15 cm")), (("EnvDL",), t("Envelop DL", "Envelope DL")),
+            (PHOTO, t("Foto 10 x 15 cm", "Photo 10 x 15 cm")), (("EnvDL",), t("Envelop DL", "Envelope DL")),
             (("Env10",), t("Envelop #10", "Envelope #10"))]
 
 

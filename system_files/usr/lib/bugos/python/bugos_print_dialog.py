@@ -361,7 +361,8 @@ QLabel#fout {{ color: {K['fout']}; }}
             own = opts.papier if opts else None
             papers = opts.papieren if opts and opts.papieren else default_papers()
             mine = self.paper.currentData() if is_pdf or "paper" in self.changed else None
-            self._fill_papers(papers, next((k for k in (mine, self.req.get("paper"), own) if k in dict(papers)), "A4"))
+            wanted = *bp.same_paper(mine), *bp.same_paper(self.req.get("paper")), own
+            self._fill_papers(papers, next((k for k in wanted if k in dict(papers)), "A4"))
             self.sheets = opts.sheets if opts else {}
             can_two = bool(opts and opts.zijden is not None)
             if "two_sided" not in self.changed:

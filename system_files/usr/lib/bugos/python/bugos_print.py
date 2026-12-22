@@ -47,6 +47,7 @@ PAPERS = {
     "100x150mm": ("om_small-photo", 100.0, 150.0),
 }
 GTK_TO_PAPER = {v[0]: k for k, v in PAPERS.items() if k not in ("Photo4x6", "Card4x6")}
+PHOTO = ("4x6", "Photo4x6", "Card4x6", "100x150mm")         # the names that printers have for paper of 10 x 15 cm
 DEFAULT_MARGIN_MM = 6.35
 
 
@@ -67,6 +68,22 @@ class Choice:
 
     def as_json(self) -> str:
         return json.dumps(asdict(self), ensure_ascii=False)
+
+
+def same_paper(paper: str | None) -> tuple[str, ...]:
+    """This paper, and the other names that a printer can have for it."""
+    return (paper, *PHOTO) if paper in PHOTO else (paper,) if paper else ()
+
+
+def last_paper(settings: dict, page_setup: dict) -> str:
+    """The paper of an app's last print, by the name that the printer has for it ("" for none). GTK has that name in
+    PPDName, or in "ppd_…" for a paper that it does not know. An app that keeps no page setup sends a new one, with
+    the sheet of your country: that is no choice, so then the settings count, or else the printer's own paper."""
+    paper = _s(page_setup.get("PPDName"))
+    if paper and paper not in ("A4", "Letter"):
+        return paper
+    name = _s(page_setup.get("Name") or settings.get("paper-format")).removeprefix("custom-")
+    return GTK_TO_PAPER.get(name) or name.partition("ppd_")[2]
 
 
 def sheet_of(c: Choice) -> tuple[float, ...]:
@@ -189,7 +206,7 @@ def request_from_portal(app_id: str, title: str, settings: dict, page_setup: dic
         req["two_sided"] = duplex in ("horizontal", "vertical")
     if _s(settings.get("use-color")) in ("true", "false"):
         req["color"] = _s(settings["use-color"]) == "true"
-    paper = GTK_TO_PAPER.get(_s(page_setup.get("Name") or settings.get("paper-format")))
+    paper = last_paper(settings, page_setup)
     if paper:
         req["paper"] = paper
     if options.get("modal") is not None:

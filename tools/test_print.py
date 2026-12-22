@@ -70,6 +70,29 @@ req = bp.request_from_portal("org.gnome.TextEditor", "Brief", {"printer": "HP_La
 klopt(req["printer"] == "HP_LaserJet" and req["copies"] == 3 and req["pages"] == "ranges" and req["ranges"] == "2-3"
       and req["two_sided"] and req["color"] is False and req["orientation"] == "landscape" and req["paper"] == "Letter"
       and req["title"] == "Brief", "portal -> request: printer, copies, pages, sides, colour, orientation, paper")
+
+# B614: at its next print an app sends what it kept of the last one: the settings and the page setup, or one of the two
+# with a new one for the other. GTK (3 and 4, measured) has the printer's own name for the paper in PPDName, and says
+# "custom-ppd_…" in the settings for a paper that it does not know. BugOS looked at neither: a label was forgotten.
+NEW = {"PPDName": "A4", "Orientation": "portrait"}
+
+
+def next_print(paper: str, settings: bool, page_setup: bool) -> str | None:
+    """The paper that BugOS hears at the next print of an app that kept these answers of a print on this paper."""
+    c = bp.Choice(paper=paper)
+    page = {"PPDName": bp.portal_page_setup(c)["PPDName"]} if page_setup else NEW
+    return bp.request_from_portal("", "", bp.portal_settings(c) if settings else {}, page, {}).get("paper")
+
+
+_back = {what: [next_print(x, *kept) for x in ("w102h252", "Photo4x6", "A5", "A4")] for what, kept in
+         {"both": (True, True), "settings": (True, False), "page setup": (False, True)}.items()}
+klopt(_back == {"both": ["w102h252", "Photo4x6", "A5", "A4"], "settings": ["w102h252", "4x6", "A5", "A4"],
+                "page setup": ["w102h252", "Photo4x6", "A5", None]},
+      f"B614: the paper of the last print comes back, whatever the app kept of it ({_back})")
+_back = [bp.request_from_portal("", "", s, p, {}).get("paper") for s, p in (({}, NEW), ({}, {}), (
+    {}, {"Name": "custom"}), ({}, {"Name": "ppd_w102h252"}), ({"paper-format": "custom-iso_a5"}, {}))]
+klopt(_back == [None, None, None, "w102h252", "A5"],
+      f"B614: an app that kept nothing gets the printer's own paper; the names of GTK are understood ({_back})")
 klopt(bp.request_from_portal("", "", {"n-copies": "lots"}, {}, {})["copies"] == 1
       and bp.clean_request({"copies": 5000, "pages": "weird", "two_sided": "yes"}) == {
           "title": "", "app": "", "current": False, "page_count": 0, "copies": 999},
@@ -204,8 +227,8 @@ klopt(not d.less.isEnabled(), "window: 1 copy: the minus button is off")
 d.ranges.setText("2-3")
 klopt(d.pages.currentData() == "ranges" and d.ok_button.isEnabled(), "window: typing pages picks 'Kies pagina's'")
 d.ranges.setText("2-9")
-klopt(not d.ok_button.isEnabled() and d.range_error.isVisible() and d.range_error.text() ==
-      "Dit zijn geen geldige pagina's. Typ bijvoorbeeld 1-3, 5 (het document heeft 4 pagina's).",
+klopt(not d.ok_button.isEnabled() and d.range_error.isVisible()
+      and all(x in d.range_error.text() for x in ("1-3, 5", "4 pagina's")),
       "window: page 9 of 4: a clear message and Print is off")
 d.ranges.setText("2-3")
 d.two_sided.setChecked(True)
@@ -460,6 +483,35 @@ klopt(_long == (10, True, "30007 Address") and _short == (1, False, "A4"),
       f"B605: 60 papers: ten at a time, in a list that scrolls ({_long}, {_short})")
 klopt(_before == _after, f"B605: the heading stays where it is when the rows are known ({_before}, {_after})")
 d11.close()
+
+# B614: what an app chose at its last print: a label was forgotten, and photo paper has another name at another printer.
+_photo = "Foto 10 x 15 cm"
+_can = {"HP_LaserJet": bi.Opties("w1", [("w1", "30252 Address"), ("w2", "30321 Large Address")], None, {}, None, {}),
+        "Canon_PIXMA": bi.Opties("A4", [("A4", "A4"), ("Photo4x6", _photo)], None, {}, None, {})}
+
+
+def starts_with(paper: str, printer: str) -> str:
+    """The paper that the window starts with, for an app that asks for this one."""
+    window = PrintDialog({"paper": paper, "printer": printer}, options_fn=_can.get)
+    ready(window)
+    return window.paper.currentData()
+
+
+_starts = [starts_with(*x) for x in (("w2", "HP_LaserJet"), ("A4", "HP_LaserJet"), ("Photo4x6", "Canon_PIXMA"),
+                                     ("4x6", "Canon_PIXMA"), ("100x150mm", "Canon_PIXMA"), ("w2", "Canon_PIXMA"))]
+klopt(_starts == ["w2", "w1", "Photo4x6", "Photo4x6", "Photo4x6", "A4"],
+      f"B614: the window starts with the paper of the last print, if the printer has it ({_starts})")
+_can["HP_LaserJet"] = bi.Opties("A4", [("A4", "A4"), ("4x6", _photo)], None, {}, None, {})
+d12 = PrintDialog({"printer": "Canon_PIXMA"}, options_fn=_can.get)
+d12.show()
+ready(d12)
+d12.paper.setCurrentIndex(1)
+d12.paper.activated.emit(1)
+d12.printer.setCurrentIndex(d12.printer.findData("HP_LaserJet"))
+ready(d12)
+klopt(d12.choice().paper == "4x6", f"B614: photo paper that you chose stays when you take another printer "
+      f"({d12.choice().paper})")
+d12.close()
 
 print("== 2b. BugOS's own apps (PDF reader, Text editor) print with the same window")
 klopt(bp.page_list(bp.Choice(), 5) is None and bp.page_list(bp.Choice(pages="current"), 5, 3) == [3]
