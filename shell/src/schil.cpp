@@ -283,7 +283,11 @@ bool Schil::laag(QWindow *venster, const QString &soortMetRand, int marge)
         // (bottom <-> top) keeps that room instead of falling back to the window's height.
         const QVariant gegeven = venster->property("bugosRuimte");
         l->setExclusiveZone(gegeven.isValid() ? gegeven.toInt() : venster->height());
-        l->setKeyboardInteractivity(W::KeyboardInteractivityOnDemand);
+        // A click on the taskbar leaves the keyboard with the window you were in. With OnDemand KWin gave it to the
+        // taskbar at every click, and when the bar came back over a full-screen game, and it stayed there after Start or
+        // the calendar closed: what you typed went nowhere (B193). See takeKeyboard().
+        l->setKeyboardInteractivity(venster->property("bugosKeyboard").toBool() ? W::KeyboardInteractivityOnDemand
+                                                                                 : W::KeyboardInteractivityNone);
     } else if (soort == QLatin1String("links") || soort == QLatin1String("rechts")) {
         l->setLayer(W::LayerTop);
         l->setAnchors(W::Anchors(rand | (soort == QLatin1String("links") ? W::AnchorLeft : W::AnchorRight)));
@@ -394,6 +398,21 @@ bool Schil::ruimte(QWindow *venster, int zone)
     Q_UNUSED(venster)
     Q_UNUSED(zone)
     return false;
+#endif
+}
+
+void Schil::takeKeyboard(QWindow *window, bool take)
+{
+#ifdef BUGOS_LAYERSHELL
+    LayerShellQt::Window *l = window && heeftLagen() ? LayerShellQt::Window::get(window) : nullptr;
+    if (!l)
+        return;
+    window->setProperty("bugosKeyboard", take);   // for laag() when the bar moves to the other edge
+    l->setKeyboardInteractivity(take ? LayerShellQt::Window::KeyboardInteractivityOnDemand
+                                     : LayerShellQt::Window::KeyboardInteractivityNone);
+#else
+    Q_UNUSED(window)
+    Q_UNUSED(take)
 #endif
 }
 

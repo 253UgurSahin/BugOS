@@ -47,8 +47,8 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (  # noqa: E402
-    Q_ARG, Property, QAbstractItemModel, QCoreApplication, QEnum, QEvent, QMetaObject, QModelIndex, QObject, QPointF,
-    QRect, QRectF, Qt, QUrl, Signal, Slot, qInstallMessageHandler,
+    Q_ARG, Q_RETURN_ARG, Property, QAbstractItemModel, QCoreApplication, QEnum, QEvent, QMetaObject, QModelIndex,
+    QObject, QPointF, QRect, QRectF, Qt, QUrl, Signal, Slot, qInstallMessageHandler,
 )
 from PySide6.QtGui import QColor, QGuiApplication, QMouseEvent  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression, qmlRegisterType  # noqa: E402
@@ -402,7 +402,7 @@ class TasksModel(QAbstractItemModel):
         self._changed()
 
     def focus_to_panel(self):
-        """The taskbar (a layer surface that takes the keyboard on a click) gets the focus: no window is active."""
+        """The taskbar gets the keyboard (a click on an empty part of it): no window is active."""
         for w in self._windows():
             w["IsActive"] = False
         self._changed()
@@ -823,7 +823,7 @@ check(prop(win, "opened") == ["applications:files.desktop", "applications:store.
       f"starting a pinned app (click or middle click) reports the app for Recently used; windows already open at the "
       f"start do not ({prop(win, 'opened')})")
 
-# Clicking the taskbar gives it keyboard focus, so KWin makes the window inactive before the click arrives. The
+# When the taskbar has the keyboard (after a click on an empty part), KWin made the window inactive before the click. The
 # button of the window that was active last still minimizes it; the next click brings it back (2026-12-13).
 model.calls.clear()
 model.set_active("browser", False)   # (the click above minimized it)
@@ -1629,6 +1629,24 @@ dodge._set_minimized(dodge.rows[-1], True)
 dodge.dataChanged.emit(dodge.index(len(dodge.rows) - 1), dodge.index(len(dodge.rows) - 1))
 wait(50)
 check(task_list.property("windowOverlaps") is False, "Smart hiding: a minimized window does not count")
+# The bar had the keyboard (a click on an empty part) and gives it back with Esc: to the window that was in front (B193).
+dodge.append_window(dodge._window("Letter", "applications:editor.desktop"))
+dodge.activate("Editor")
+dodge.raise_("Letter")
+dodge.focus_to_panel()
+wait(50)
+dodge.calls.clear()
+_given = QMetaObject.invokeMethod(task_list, "activateLast", Q_RETURN_ARG("QVariant"))
+check(_given is True and dodge.calls == ["activate:Editor"],
+      f"the bar gives the keyboard back to the window that had it, not to the one on top ({_given}, {dodge.calls})")
+dodge._set_minimized(dodge.window("Editor"), True)
+wait(50)
+dodge.calls.clear()
+_given = QMetaObject.invokeMethod(task_list, "activateLast", Q_RETURN_ARG("QVariant"))
+check(_given is False and dodge.calls == [], f"a window that was minimized meanwhile stays down ({_given}, {dodge.calls})")
+dodge.rows[:] = [r for r in dodge.rows if r["display"] != "Letter"]
+dodge.layoutChanged.emit()
+wait(50)
 # A window on another virtual desktop must not keep the bar hidden. libtaskmanager only filters when the model is told
 # which desktop and activity are current (filterByVirtualDesktop alone does nothing), as Plasma's task manager does.
 desktops = VirtualDesktopInfo.made[-1]

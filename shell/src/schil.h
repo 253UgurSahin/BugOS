@@ -64,6 +64,9 @@ public:
     // The room the taskbar reserves at its edge (the layer's exclusive zone): the bar's height, plus its margin when
     // it floats, 0 when it hides by itself (windows may then go under it).
     Q_INVOKABLE bool ruimte(QWindow *venster, int zone);
+    // The taskbar takes the keyboard (after a click on an empty part of it, for Tab), or no longer can. KWin does it when
+    // the window draws its next picture; the QML makes sure there is one.
+    Q_INVOKABLE void takeKeyboard(QWindow *window, bool take);
     // Where a window takes the mouse (its input region): a list of Qt.rect in window coordinates; an empty list is
     // the whole window. A floating bar or a dock only takes clicks on itself, a hidden bar only on its thin edge.
     Q_INVOKABLE void invoer(QWindow *venster, const QVariantList &vlakken);

@@ -144,6 +144,7 @@ class NepSchil(QObject):
         self.invoeren: list[tuple[str, list]] = []        # (window, input region rectangles)
         self.vervaagd: list[tuple[str, bool, int]] = []   # (window, blur on, number of rectangles)
         self.volgorde: list[tuple] = []   # laag and ruimte calls in the order they came, for the taskbar
+        self.keyboards: list[tuple[str, bool]] = []       # (window, it takes the keyboard) as the taskbar asked
 
     @Slot()
     def bureaubladKlaar(self):  # noqa: N802
@@ -173,6 +174,10 @@ class NepSchil(QObject):
     def vervaag(self, venster, aan, vlakken, _straal):
         self.vervaagd.append((venster.objectName(), bool(aan), len(vlakken)))
         return False
+
+    @Slot(QObject, bool)
+    def takeKeyboard(self, window, take):  # noqa: N802
+        self.keyboards.append((window.objectName(), bool(take)))
 
     # Het hoofdscherm van KDE (in bugos-shell: QGuiApplication::primaryScreen()).
     main_screen = ""   # a test can choose another one
@@ -954,10 +959,21 @@ QTest.mouseClick(paneel, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifi
                  QPoint(int(paneel.width() * 0.2), int(paneel.height() / 2)))
 wacht()
 klopt(root.property("open") == "" and not start_v.isVisible(), "Start open, click an empty part of the taskbar: it closes")
+# The keyboard stays with the window you were typing in, whatever you click on the taskbar (B193): the bar only takes it
+# when you click an empty part with nothing open, for Tab, and gives it back with Esc.
+klopt(schil.keyboards == [], f"a click on the taskbar does not take the keyboard from your window ({schil.keyboards})")
 QTest.mouseClick(paneel, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
                  QPoint(int(paneel.width() * 0.2), int(paneel.height() / 2)))
 wacht()
-klopt(root.property("open") == "" and not los.isVisible(), "a left click on an empty part with nothing open does nothing")
+klopt(root.property("open") == "" and not los.isVisible() and schil.keyboards == [("paneel", True)],
+      f"a left click on an empty part with nothing open: no menu, and the taskbar takes the keyboard ({schil.keyboards})")
+paneel.requestActivate()
+wacht()
+QTest.keyClick(paneel, Qt.Key.Key_Tab)
+klopt(paneel.findChild(QObject, "startKnop").property("activeFocus") is True, "Tab goes to the first button, Start")
+QTest.keyClick(paneel, Qt.Key.Key_Escape)
+wacht()
+klopt(schil.keyboards == [("paneel", True), ("paneel", False)], f"Esc: the taskbar gives the keyboard back ({schil.keyboards})")
 
 # Aanwijzen: na even wachten verschijnt de uitleg boven de taakbalk (de tooltip van de app), en hij gaat weer weg.
 uitleg_v = venster("uitlegVenster")
@@ -2166,6 +2182,10 @@ klopt("QLockFile" in hoofd_cpp and "setStaleLockTime(0)" in hoofd_cpp and "tryLo
 klopt(shell_qml.count("model: root.schermen") == 1 and "model: root.paneelSchermen" in shell_qml
       and "schermen.filter(s => zelfdeScherm(s, hoofdScherm))" in shell_qml and "u.virtualX === s.virtualX" in shell_qml,
       "een taakbalk en bureaublad per scherm; gespiegelde schermen (zelfde plek) maar één keer")
+_bar_cpp = schil_cpp.split('if (soort == QLatin1String("paneel")) {', 1)[1].split("} else if (", 1)[0]
+klopt("KeyboardInteractivityNone" in _bar_cpp and "KeyboardInteractivityOnDemand" in _bar_cpp
+      and 'property("bugosKeyboard")' in _bar_cpp,
+      "the taskbar's window only takes the keyboard when it asked for it (layer-shell, schil.takeKeyboard)")
 klopt("l->setScreen(venster->screen())" in schil_cpp and "BUGOS_LAYERSHELL_SCHERM" in schil_cpp,
       "de taakbalk zit vast aan zijn eigen scherm (layer-shell 6.6+)")
 klopt("pkill -u" in keuze and "plasmashell" in keuze, "in de nieuwe schil draait er geen Plasma ernaast")

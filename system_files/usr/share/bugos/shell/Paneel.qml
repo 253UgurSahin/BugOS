@@ -158,6 +158,18 @@ LaagVenster {
     readonly property var activeWindow: takenlijst.item ? takenlijst.item.activeWindow : null
     function hasWindow(info) { return takenlijst.item ? takenlijst.item.hasWindow(info) : false }
     function closeWindow(info) { return takenlijst.item ? takenlijst.item.closeWindow(info) : false }
+
+    // The keyboard stays with the window you are typing in, whatever you click on the bar (Schil::laag). Only a click on
+    // an empty part, with nothing open, gives it to the bar, like Windows: Tab and Enter then work the buttons, and Esc
+    // goes back to the window in front.
+    property bool keyboard: false
+    onKeyboardChanged: if (typeof schil.takeKeyboard === "function") schil.takeKeyboard(paneel, keyboard)
+    onActiveWindowChanged: if (activeWindow) keyboard = false
+    function giveKeyboardBack() {
+        if (takenlijst.item)
+            takenlijst.item.activateLast()
+        keyboard = false
+    }
     readonly property bool stapOpzij: volScherm && !gevraagd
     property bool _getoond: false     // set once Component.onCompleted showed the bar (LaagVenster: meteen)
     onStapOpzijChanged: {
@@ -255,6 +267,17 @@ LaagVenster {
     Item {
         id: alles
         anchors.fill: parent
+        focus: true
+        Keys.onEscapePressed: paneel.giveKeyboardBack()
+        // KWin only acts on takeKeyboard when the bar draws a picture, and Qt only draws one when something changed: this
+        // pixel, which nobody can see. Without it the bar took the keyboard much later, in the middle of your typing.
+        Rectangle {
+            objectName: "keyboardPixel"
+            visible: paneel.keyboard
+            width: 1
+            height: 1
+            color: Qt.rgba(0, 0, 0, 1 / 255)
+        }
         // The pointer on the bar or on the strip at the edge (the input region keeps it from the rest of the window).
         HoverHandler { id: muisErop }
 
@@ -335,6 +358,10 @@ LaagVenster {
                         paneel.r.paneelMenu(paneel.screen, mouse.x)
                     else if (paneel.r.open !== "")
                         paneel.r.sluitAlles()
+                    else {
+                        alles.forceActiveFocus()   // Tab begins at the first button
+                        paneel.keyboard = true
+                    }
                 }
             }
 

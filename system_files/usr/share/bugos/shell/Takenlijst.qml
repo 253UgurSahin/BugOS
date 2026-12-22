@@ -214,6 +214,7 @@ Row {
         id: dodgeList
         model: dodgeWindows
         delegate: QtObject {
+            id: windowRow
             required property var model
             required property int index
             readonly property var geometry: model.Geometry
@@ -233,7 +234,12 @@ Row {
                                          && model.SkipTaskbar !== true && String(model.AppName || model.display || "") !== ""
             onGeometryChanged: lijst.dodgeTick++
             onAwayChanged: lijst.dodgeTick++
-            onActiveChanged: lijst.dodgeTick++
+            onActiveChanged: {
+                if (active)
+                    lijst.lastWindow = windowRow
+                lijst.dodgeTick++
+            }
+            Component.onCompleted: if (active) lijst.lastWindow = windowRow
             onFullScreenChanged: lijst.dodgeTick++
             onMaximizedChanged: lijst.dodgeTick++
             onRealChanged: lijst.dodgeTick++
@@ -320,6 +326,15 @@ Row {
         return null
     }
     function hasWindow(info) { return findWindow(info) !== null }
+    // The window that was active last. The bar gives it the keyboard back after it had it itself (Paneel.qml).
+    property QtObject lastWindow: null
+    function activateLast() {
+        const w = lastWindow
+        if (!w || w.away || !w.real)
+            return false
+        dodgeWindows.requestActivate(dodgeWindows.makeModelIndex(w.index))
+        return true
+    }
     function closeWindow(info) {
         const w = findWindow(info)
         if (!w)
@@ -337,9 +352,9 @@ Row {
     property int dropIndex: -1       // where it would land now
     property real dragOffset: 0      // how far the mouse moved since the press
     property bool wasDragged: false  // the press became a drag: the release is not a click
-    // The button whose window was active last. Clicking the taskbar gives it keyboard focus (layer-shell 'on demand'),
-    // so KWin makes the window inactive before the click arrives: IsActive alone is then always false, and a click on
-    // the active app activated it again instead of minimizing it, as Windows does (2026-12-13). This stays on the last
+    // The button whose window was active last. When the taskbar has the keyboard (a click on an empty part, Paneel.qml
+    // 'keyboard') no window is active, so IsActive alone is then always false, and a click on the active app activated
+    // it again instead of minimizing it, as Windows does (2026-12-13). This stays on the last
     // window that really was active; a closed window's button is gone, so this becomes null by itself. inFront() only
     // trusts it (and IsActive) while that app's window is also on top of the others.
     property Item lastActive: null
