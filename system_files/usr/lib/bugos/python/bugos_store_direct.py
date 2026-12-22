@@ -87,6 +87,7 @@ import zlib
 from pathlib import Path, PurePosixPath
 
 import bugos_github_release as gh
+from bugos_desktop import forget_startup
 
 CATALOG = Path("/usr/share/bugos/store.json")
 KEYS = Path("/usr/share/bugos/keys")   # vendor keys in the image (build_files/build.sh)
@@ -1764,6 +1765,7 @@ def uninstall(app_id: str) -> bool:
         starter = desktop_path(app_id)
         if starter.is_file() and not starter.is_symlink() and _read_desktop(starter).get(DESKTOP_KEY) == app_id:
             starter.unlink()
+            forget_startup(starter.name)
             was = True
         map_ = app_dir(app_id)
         if map_.is_symlink():

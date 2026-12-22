@@ -28,6 +28,7 @@ import subprocess
 import syslog
 from pathlib import Path
 
+from bugos_desktop import forget_startup
 from bugos_ui import bestaat, draai, start, t
 
 # De catalogus van de Winkel: de apps die BugOS uitkoos, met een korte uitleg in het Nederlands en Engels.
@@ -146,6 +147,8 @@ def verwijder_nu(opdracht: list[str], timeout: int = 900) -> tuple[int, str]:
                                env={**os.environ, "LC_ALL": "C.UTF-8"})
             if r.returncode != 0:
                 break
+        else:
+            forget_startup(f"{opdracht[2]}.desktop")
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except (OSError, subprocess.SubprocessError) as e:
         return 127, str(e)

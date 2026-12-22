@@ -24,6 +24,7 @@ import tempfile
 from pathlib import Path
 
 from bugos_base import visible_name
+from bugos_desktop import forget_startup
 
 VOORVOEGSEL = "bugos-appimage-"
 SLEUTEL = "X-BugOS-AppImage"
@@ -334,6 +335,7 @@ def verwijder(app_id: str) -> bool:
         for icoon in (apps_map() / "icons").glob(f"{app_id}.*"):
             icoon.unlink(missing_ok=True)
         a["starter"].unlink(missing_ok=True)
+        forget_startup(a["starter"].name)
     return gevonden
 
 

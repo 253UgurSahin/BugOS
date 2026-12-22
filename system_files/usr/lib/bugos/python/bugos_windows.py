@@ -27,7 +27,7 @@ from typing import NamedTuple
 
 # Alleen de vertaalfunctie (geen Qt): de namen en de regel uitleg van de apps van Microsoft 365 in jouw taal.
 from bugos_base import t
-from bugos_desktop import schrijf_veilig, with_window_class
+from bugos_desktop import forget_startup, schrijf_veilig, with_window_class
 
 WINE = os.environ.get("BUGOS_WINE", "wine")
 WINETRICKS = os.environ.get("BUGOS_WINETRICKS", "winetricks")
@@ -886,6 +886,7 @@ def office_app_uit(sleutel: str) -> None:
     """Eén Microsoft 365-app uit het startmenu (alleen een sleutel uit OFFICE: nooit een ander bestand weggooien)."""
     if office_app(sleutel) is not None:
         _starter(sleutel).unlink(missing_ok=True)
+        forget_startup(_starter(sleutel).name)
 
 
 def office_aan(alles: bool = False) -> list[Path]:
@@ -920,7 +921,7 @@ def office_uit() -> None:
     """Alle apps van Microsoft 365 uit het startmenu: ook die je los in de Winkel installeerde. 'Microsoft 365 uit'
     (Welkom, Windows-programma's) betekent: niets meer van Microsoft 365 in het startmenu."""
     for app in OFFICE:
-        _starter(app.sleutel).unlink(missing_ok=True)
+        office_app_uit(app.sleutel)
 
 
 def is_office_installatie(naam: str) -> bool:

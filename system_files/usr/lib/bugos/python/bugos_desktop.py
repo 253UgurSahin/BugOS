@@ -8,7 +8,9 @@ from __future__ import annotations
 import configparser
 import itertools
 import os
+import re
 import shlex
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -138,6 +140,37 @@ MOOIE_OPSTART = {
 }
 
 
+_FLATPAK_ID = re.compile(r"[A-Za-z0-9_][\w-]*(?:\.[\w-]+){2,}(?=/|$)")   # org.example.App, or org.example.App//stable
+
+
+def program_there(entry) -> bool:
+    """Is the program of a startup entry on this computer? The session needs TryExec and the first word of Exec, and
+    skips an entry without them (systemd-xdg-autostart-generator). The first word for an app from Flathub is 'flatpak',
+    which is always there, so for those the app itself counts."""
+    try:
+        words = shlex.split(entry.get("Exec", ""))
+    except ValueError:
+        return True   # we cannot read it: it stays in the list, with its switch
+    test = entry.get("TryExec", "").strip()
+    if not words or shutil.which(words[0]) is None or (test and shutil.which(test) is None):
+        return False
+    if Path(words[0]).name != "flatpak" or "run" not in words:
+        return True
+    app = next((m.group() for m in map(_FLATPAK_ID.match, words[words.index("run") + 1:]) if m), "")
+    roots = (Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "flatpak", Path("/var/lib/flatpak"))
+    return (not app or any((r / "app" / app).is_dir() for r in roots)
+            or any((m / f"{app}.desktop").is_file() for m in app_mappen()))
+
+
+def forget_startup(starter: str) -> None:
+    """An app is removed: it leaves the startup apps too. Its entry has the name of its starter in Start (Add app in
+    Settings > Startup apps copies that, and an app from Flathub that asks the portal gets <id>.desktop)."""
+    try:
+        (config_thuis() / "autostart" / starter).unlink(missing_ok=True)
+    except OSError:
+        pass   # no rights: program_there keeps it out of the list
+
+
 def _taal_nl() -> bool:
     """Is de taal van de gebruiker Nederlands? (Zelfde volgorde als vertaald(): LANGUAGE, LC_ALL, LANG.)"""
     taal = os.environ.get("LANGUAGE", "").split(":")[0] or os.environ.get("LC_ALL") or \
@@ -171,6 +204,9 @@ def opstart_lijst() -> list[Opstart]:
         niet = [x for x in bron.get("NotShowIn", "").split(";") if x]
         if (alleen and "KDE" not in alleen) or "KDE" in niet:
             continue
+        if not program_there(eigen_c["Desktop Entry"] if eigen_c is not None and eigen_c["Desktop Entry"].get("Exec")
+                             else bron):
+            continue   # the app was removed
         verborgen = eigen_c is not None and eigen_c["Desktop Entry"].get("Hidden", "false").lower() == "true"
         if basis is not None and basis["Desktop Entry"].get("Hidden", "false").lower() == "true" and eigen_c is None:
             verborgen = True

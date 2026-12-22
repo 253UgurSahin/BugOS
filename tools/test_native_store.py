@@ -650,12 +650,16 @@ def _ja(self):
 bugos_shell.VraagDialoog.exec = _ja
 w.toon_app("org.voorbeeld.Radio")
 LOG.write_text("")
+_startup = THUIS / ".config/autostart/org.voorbeeld.Radio.desktop"
+_startup.parent.mkdir(parents=True, exist_ok=True)
+_startup.write_text("[Desktop Entry]\nType=Application\nName=Radio\nExec=flatpak run org.voorbeeld.Radio\n")
 w.pagina.weg_knop.click()
 wacht(lambda: w.bezig_met is None and w.proces.state() == w.proces.ProcessState.NotRunning)
 bugos_shell.VraagDialoog.exec = _echt_exec
 klopt(_gevraagd == [("Verwijderen?", "Annuleren", True)] and "uninstall -y org.voorbeeld.Radio" in LOG.read_text()
       and "--delete-data" not in LOG.read_text(),
       f"F4/D11: verwijderen vraagt het eerst met de BugOS-vraag (Enter = Annuleren, met het vinkje) ({_gevraagd})")
+klopt(not _startup.exists(), "B280 an app that you remove in the Store is no startup app any more")
 
 # terug naar de lijst; leeg zoeken; niets gevonden
 w.terug()

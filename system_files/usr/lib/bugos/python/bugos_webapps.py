@@ -21,7 +21,7 @@ import os
 import re
 from pathlib import Path
 
-from bugos_desktop import with_window_class
+from bugos_desktop import forget_startup, with_window_class
 
 WEBAPPS = Path(os.environ.get("BUGOS_WEBAPPS", "/usr/share/bugos/webapps.json"))
 VOORVOEGSEL = "bugos-web-"
@@ -195,6 +195,7 @@ def uit(sleutel: str) -> bool:
         pad.unlink(missing_ok=True)
     except OSError:
         return False
+    forget_startup(pad.name)
     return not pad.exists()
 
 

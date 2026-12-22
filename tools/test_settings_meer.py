@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -105,6 +106,15 @@ for naam_, toets in (("bugos-files.desktop", "Meta+E"), ("bugos-settings.desktop
 
 
 # ------------------------------------------------------------------ 2. opstart-apps
+PROGRAMS = TMP / "bin"            # the programs of the apps below (B280: an app without its program is not in the list)
+PROGRAMS.mkdir()
+for program in ("steam", "dropbox", "mijn", "firefox", "mail", "chat", "tray", "baloo", "polkit", "gnome", "flatpak",
+                "bugos-webapp", "bugos-windows-vm"):
+    (PROGRAMS / program).write_text("#!/bin/sh\nexit 0\n")
+    (PROGRAMS / program).chmod(0o755)
+os.environ["PATH"] = f"{PROGRAMS}:{os.environ['PATH']}"
+
+
 def desktop(pad: Path, naam: str, extra: str = "") -> None:
     pad.write_text(f"[Desktop Entry]\nType=Application\nName={naam}\nName[nl]={naam} NL\nExec={naam.lower()}\n"
                    f"Icon={naam.lower()}\n{extra}", encoding="utf-8")
@@ -198,6 +208,77 @@ klopt(bm.zet_opstart("tray.desktop", False) and startup_state("tray.desktop") ==
 (startup / "tray.desktop").unlink(missing_ok=True)
 (SYSTEEM / "autostart/tray.desktop").unlink()
 (APPS / "applications/tray.desktop").unlink()
+# B280: an app that is gone. The page and Task Manager leave out what the session cannot start, and removing an app takes
+# its startup entry with it.
+def startup_names() -> tuple[set[str], set[str]]:
+    import bugos_desktop
+    return {a.id for a in bm.opstart_apps("nl")}, {a.bestand for a in bugos_desktop.opstart_lijst()}
+
+
+def entry(name: str, run: str, extra: str = "") -> None:
+    (startup / f"{name}.desktop").write_text(f"[Desktop Entry]\nType=Application\nName={name}\nExec={run}\n{extra}")
+
+
+import shutil  # noqa: E402
+exports = THUIS / ".local/share/flatpak/exports/share/applications"
+exports.mkdir(parents=True)
+run = f"{PROGRAMS}/flatpak run --branch=stable --arch=x86_64 --command=discord com.discordapp.Discord @@u %U @@"
+desktop(exports / "com.discordapp.Discord.desktop", "Discord")
+entry("com.discordapp.Discord", run, "X-Flatpak=com.discordapp.Discord\n")
+(THUIS / ".local/share/flatpak/app/org.example.Tool").mkdir(parents=True)      # an app without a starter in Start
+entry("tool", "flatpak run org.example.Tool//stable --tray")
+entry("moved", "/gone/Chat.AppImage")
+entry("tried", "chat", "TryExec=chat-of-long-ago\n")
+entry("empty", "")
+entry("env", "env LANG=C chat --tray")
+here = {"com.discordapp.Discord.desktop", "tool.desktop", "env.desktop"}
+gone = {"moved.desktop", "tried.desktop", "empty.desktop"}
+klopt(all(here <= names and not gone & names for names in startup_names()),
+      f"B280 startup apps: only what is on the computer {[sorted(n & (here | gone)) for n in startup_names()]}")
+(exports / "com.discordapp.Discord.desktop").unlink()                            # flatpak uninstall, in a terminal
+shutil.rmtree(THUIS / ".local/share/flatpak/app/org.example.Tool")
+klopt(all(not {"com.discordapp.Discord.desktop", "tool.desktop"} & names for names in startup_names()),
+      "B280 a Flatpak app that was removed is no startup app any more, in Settings and in Task Manager")
+for left in ("tool", "moved", "tried", "empty", "env"):
+    (startup / f"{left}.desktop").unlink()
+
+import bugos_alle_apps  # noqa: E402
+import bugos_appimage  # noqa: E402
+import bugos_apps  # noqa: E402
+import bugos_download_apps  # noqa: E402
+import bugos_store_direct  # noqa: E402
+import bugos_webapps  # noqa: E402
+import bugos_windows  # noqa: E402
+import bugos_windows_vm  # noqa: E402
+(PROGRAMS / "flatpak").write_text("#!/bin/sh\n[ \"$1\" = uninstall ] && exit 1\nexit 0\n")
+bugos_apps.verwijder_nu(bugos_apps.verwijder_opdracht("com.discordapp.Discord", False))
+klopt((startup / "com.discordapp.Discord.desktop").exists(), "B280 removing failed: the startup entry stays")
+(PROGRAMS / "flatpak").write_text("#!/bin/sh\nexit 0\n")
+bugos_apps.verwijder_nu(bugos_apps.verwijder_opdracht("com.discordapp.Discord", False))
+klopt(not (startup / "com.discordapp.Discord.desktop").exists(), "B280 an app from the Store removed: also out of startup")
+office = bugos_windows.OFFICE[0].sleutel
+word = bugos_windows.OFFICE[1].sleutel
+website = json.loads((ROOT / "system_files/usr/share/bugos/webapps.json").read_text())["apps"][0]["sleutel"]
+for what, starter, extra, remove in (
+        ("an AppImage", own_apps / "bugos-appimage-chat.desktop", f"X-BugOS-AppImage={TMP}/chat.AppImage\n",
+         lambda: bugos_appimage.verwijder("chat")),
+        ("a downloaded program", own_apps / f"{bugos_download_apps.PREFIX}chat.desktop",
+         f"{bugos_download_apps.KEY}={bugos_download_apps.apps_dir()}/chat\n", lambda: bugos_download_apps.remove("chat")),
+        ("an app from its maker", bugos_store_direct.desktop_path("org.example.Chat"), "X-BugOS-Direct=org.example.Chat\n",
+         lambda: bugos_store_direct.uninstall("org.example.Chat")),
+        ("a website", bugos_webapps.starter(website), "", lambda: bugos_webapps.uit(website)),
+        ("a Microsoft 365 app", bugos_windows._starter(office), "", lambda: bugos_windows.office_app_uit(office)),
+        ("all of Microsoft 365", bugos_windows._starter(word), "", bugos_windows.office_uit),
+        ("an older Microsoft 365 app", own_apps / f"{bugos_alle_apps.M365_VOORVOEGSEL}old.desktop", "",
+         lambda: bugos_alle_apps.verwijder({"verwijderbaar": True, "soort": "m365",
+                                            "sleutel": f"{bugos_alle_apps.M365_VOORVOEGSEL}old"})),
+        ("an app in Windows", bugos_windows_vm.launcher_path("chat"), "",
+         lambda: bugos_windows_vm.remove_app("chat", update_menu=False))):
+    desktop(starter, "Chat", extra)
+    added = bm.voeg_opstart_toe(starter.name) and (startup / starter.name).exists()
+    remove()
+    klopt(added and not starter.exists() and not (startup / starter.name).exists(),
+          f"B280 {what} removed: also out of startup ({added}, {starter.exists()}, {(startup / starter.name).exists()})")
 sm = bm.startmenu_apps("nl")
 klopt(("firefox.desktop", "Firefox NL") in sm and not any(i == "org.kde.baloo.desktop" for i, _ in sm),
       "de keuzelijst: apps uit het startmenu (Nederlandse naam), geen verborgen hulpjes")

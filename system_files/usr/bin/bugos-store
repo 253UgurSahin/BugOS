@@ -63,6 +63,7 @@ from bugos_apps import (  # noqa: E402
 from bugos_apps import app_icoon as _app_icoon  # noqa: E402
 from bugos_apps import vraag_verwijderen as _vraag_verwijderen  # noqa: E402
 from bugos_apps import removal_steps, repair_args  # noqa: E402
+from bugos_desktop import forget_startup  # noqa: E402
 
 
 # Apps straight from their maker (bugos_store_direct): the program that installs, updates and removes them, run as a
@@ -4499,6 +4500,8 @@ class Winkel(Venster):
         return t("Installeren… {}%", "Installing… {}%").format(self.voortgang[0])
 
     def klaar_verwijderen(self, code: int, uit: str, app_id: str, naam: str) -> None:
+        if code == 0:
+            forget_startup(f"{app_id}.desktop")
         self.ververs_geinstalleerd()
         self.flatpaks -= {app_id} if code == 0 else set()
         self.installed = self.flatpaks | set(self.systeem) | self.direct_installed

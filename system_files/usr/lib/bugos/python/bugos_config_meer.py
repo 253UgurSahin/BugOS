@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import bugos_config as _c
-from bugos_desktop import schrijf_veilig
+from bugos_desktop import program_there, schrijf_veilig
 
 
 def _thuis_config() -> Path:
@@ -234,6 +234,8 @@ def opstart_apps(taal: str = "nl") -> list[OpstartApp]:
         basis = _lees_desktop(systeem[naam_]) if naam_ in systeem and not _naam(d, taal) else d
         if not _voor_kde(basis) or d.get("Type", basis.get("Type", "Application")) != "Application":
             continue
+        if not program_there(d if d.get("Exec") else basis):
+            continue   # the app was removed
         weergave = _naam(basis, taal) or naam_.removesuffix(".desktop")
         # Only Hidden counts, as in the session (systemd-xdg-autostart-generator) and in Task Manager. GNOME's own
         # X-GNOME-Autostart-enabled=false means nothing here: such an app does start.

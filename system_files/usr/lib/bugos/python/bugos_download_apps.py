@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from bugos_base import t, visible_name
+from bugos_desktop import forget_startup
 
 LIST = Path(os.environ.get("BUGOS_LINUX_DOWNLOADS", "/usr/share/bugos/linux-downloads.txt"))
 CATALOG = Path(os.environ.get("BUGOS_STORE_JSON", "/usr/share/bugos/store.json"))
@@ -776,6 +777,7 @@ def remove(app_id: str) -> bool:
             if old_id == app_id:
                 _delete(old)
         a["starter"].unlink(missing_ok=True)
+        forget_startup(a["starter"].name)
     if found:
         print(f"bugos-download-app: removed {app_id}", file=sys.stderr)
     return found

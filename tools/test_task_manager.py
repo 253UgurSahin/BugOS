@@ -305,6 +305,13 @@ klopt(bt.stop([999999999]) == 0, "stoppen: een proces dat niet bestaat geeft gee
 klopt(bt.leeft([100, 999999]) == [100], "nog open: kijkt in /proc")
 
 # 7. opstarten
+# The programs of the entries below are there: an entry without its program is no startup app (B280).
+_programs = TMP / "programs"
+_programs.mkdir()
+for _p in ("discord", "notities", "chat", "x", "VBoxClient-all", "kdeconnectd", "mijn-spice"):
+    (_programs / _p).write_text("#!/bin/sh\n")
+    (_programs / _p).chmod(0o755)
+os.environ["PATH"] = f"{_programs}:{os.environ['PATH']}"
 etc = TMP / "etc" / "autostart"
 schrijf(etc / "discord.desktop", "[Desktop Entry]\nType=Application\nName=Discord\nIcon=discord\nExec=discord\n")
 schrijf(etc / "intern.desktop", "[Desktop Entry]\nType=Application\nName=Intern\nExec=x\nNoDisplay=true\n")

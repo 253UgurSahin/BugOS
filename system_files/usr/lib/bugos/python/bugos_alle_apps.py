@@ -317,6 +317,7 @@ def verwijder(app: dict) -> bool | None:
         if not sleutel.startswith(M365_VOORVOEGSEL) or "/" in sleutel:
             return False
         (data_map() / "applications" / f"{sleutel}.desktop").unlink(missing_ok=True)
+        bugos_desktop.forget_startup(f"{sleutel}.desktop")
         return True
     if soort == "web":
         # Alleen de starter: je account bij de website blijft. bugos_webapps.uit() controleert de sleutel zelf

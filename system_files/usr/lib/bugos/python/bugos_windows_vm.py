@@ -48,6 +48,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from bugos_desktop import forget_startup
+
 # ----------------------------------------------------------------------------------------------- constants ---
 
 VM_NAME = "bugos-windows"
@@ -1492,6 +1494,7 @@ def remove_app(slug: str, update_menu: bool = True) -> bool:
             p.unlink()
         except OSError:
             pass
+    forget_startup(launcher_path(slug).name)
     if len(cfg["apps"]) != len(before):
         write_config(cfg)
         if update_menu:
