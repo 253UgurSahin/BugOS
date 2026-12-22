@@ -375,7 +375,7 @@ class Muziek(QWidget):
         # session bus. Without a bus (tests) it does nothing.
         self.mpris = bugos_mpris.Mpris(
             "bugos_muziek", appnaam(), "bugos-muziek",
-            {"PlayPause": self.speel_pauze, "Play": self._mpris_speel, "Pause": self.speler.pause, "Stop": self.stop,
+            {"PlayPause": self.speel_pauze, "Play": self._mpris_speel, "Pause": self.pauzeer, "Stop": self.stop,
              "Next": self.volgende, "Previous": self.vorige, "Raise": self._naar_voren},
             positie=self.speler.position, ouder=self)
 
@@ -828,7 +828,7 @@ class Muziek(QWidget):
             self.speel_pauze()
             return
         media = {Qt.Key.Key_MediaTogglePlayPause: self.speel_pauze, Qt.Key.Key_MediaPlay: self.speel_pauze,
-                 Qt.Key.Key_MediaPause: self.speler.pause, Qt.Key.Key_MediaNext: self.volgende,
+                 Qt.Key.Key_MediaPause: self.pauzeer, Qt.Key.Key_MediaNext: self.volgende,
                  Qt.Key.Key_MediaPrevious: self.vorige, Qt.Key.Key_MediaStop: self.stop}
         if k in media:
             if k == Qt.Key.Key_MediaPlay and self.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
@@ -1282,15 +1282,11 @@ class Muziek(QWidget):
 
     def speel_pauze(self) -> None:
         staat = self.speler.playbackState()
-        if self.radio is not None:
-            # Live radio cannot wait for you: stop, and start again from 'now'.
-            if staat == QMediaPlayer.PlaybackState.PlayingState:
-                self.speler.stop()
-            else:
-                self.speler.play()
-            return
         if staat == QMediaPlayer.PlaybackState.PlayingState:
-            self.speler.pause()
+            self.pauzeer()
+            return
+        if self.radio is not None:
+            self.play_station(self.radio)
             return
         if self.speler.source().isEmpty() or self.wachtrij.huidig is None:
             if self.wachtrij.huidig is None and len(self.wachtrij):
@@ -1303,8 +1299,23 @@ class Muziek(QWidget):
             return
         self.speler.play()
 
+    def pauzeer(self) -> None:
+        if self.radio is not None:
+            self._hang_up()      # live radio cannot wait for you: stop, and start again from 'now'
+        else:
+            self.speler.pause()
+
     def stop(self) -> None:
+        if self.radio is not None:
+            self._hang_up()
+        else:
+            self.speler.stop()
+
+    def _hang_up(self) -> None:
+        """Stop the station and close its connection. After only stop(), Qt keeps the old connection for the next
+        play(): that gave old sound, and an error once the station had hung up (B025)."""
         self.speler.stop()
+        self.speler.setSource(QUrl())
 
     def volgende(self) -> None:
         if self.radio is not None:
@@ -1868,7 +1879,7 @@ class Muziek(QWidget):
     def play_station(self, st: ml.Station | None) -> None:
         if st is None:
             return
-        self.speler.stop()
+        self._hang_up()
         self.radio = st
         self.radio_title = ""
         self.tijdbalk.live(True)
@@ -1890,6 +1901,7 @@ class Muziek(QWidget):
             self.jobs.remove(job)
         if self.radio is not st:
             return    # you chose something else in the meantime
+        self.speler.setSource(QUrl())       # the same address again would go on with the old connection
         self.speler.setSource(QUrl(url))
         self.speler.play()
 
@@ -1897,7 +1909,7 @@ class Muziek(QWidget):
         """Back to the queue: the radio stops."""
         if self.radio is None:
             return
-        self.speler.stop()
+        self._hang_up()
         self.radio = None
         self.radio_title = ""
         self.tijdbalk.live(False)

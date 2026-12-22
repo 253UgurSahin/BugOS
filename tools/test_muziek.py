@@ -276,7 +276,7 @@ spec = importlib.util.spec_from_loader("muziek_app", lader)
 rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
-from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl  # noqa: E402
+from PySide6.QtCore import QEventLoop, QMimeData, QPointF, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtGui import QDropEvent  # noqa: E402
 from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -295,11 +295,15 @@ SPEELT = QMediaPlayer.PlaybackState.PlayingState
 
 
 def wacht(voorwaarde, ms: int = 6000) -> bool:
+    # A real event loop, like the app's own app.exec(). QTest.qWait holds Python's lock in PySide 6.11 while it waits;
+    # Qt's audio thread needs that lock to clean up, and then the two waited for each other for ever.
     eind = time.monotonic() + ms / 1000
     while time.monotonic() < eind:
         if voorwaarde():
             return True
-        QTest.qWait(20)
+        lus = QEventLoop()
+        QTimer.singleShot(20, lus.quit)
+        lus.exec()
     return voorwaarde()
 
 
@@ -341,7 +345,7 @@ klopt(v.n_titel.toolTip() == "Drie" and v.windowTitle() == "Drie" and v.m_detail
       "onderin en in de titel: wat er speelt")
 klopt(wacht(lambda: v.speler.position() > 100), f"de tijd loopt ({v.speler.position()} ms)")
 # Vanzelf door naar het volgende nummer.
-klopt(wacht(lambda: v.wachtrij.huidig.endswith("Album A/2.wav"), 5000) and v.speler.playbackState() == SPEELT,
+klopt(wacht(lambda: v.wachtrij.huidig.endswith("Album A/2.wav") and v.speler.playbackState() == SPEELT, 5000),
       "na het einde: vanzelf het volgende")
 v.volgende()
 klopt(v.wachtrij.huidig.endswith("Album A/1.wav"), "volgende")
@@ -537,9 +541,16 @@ mm.wav(STATION / "live.wav", 20.0, {"TIT2": "Op de radio"})
 (STATION / "zender.pls").write_text("[playlist]\nFile1=http://127.0.0.1:{poort}/live.wav\n")
 
 
+opened: list[str] = []     # every time a listener opens the station
+
+
 class Stil(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=str(STATION), **k)
+
+    def do_GET(self):  # noqa: N802
+        opened.append(self.path)
+        super().do_GET()
 
     def log_message(self, *_a):
         pass
@@ -586,9 +597,24 @@ klopt(v.radio_title == "Op de radio" and "Op de radio" in v.n_artiest.text(),
 bezig = v.v_found.topLevelItem(0).font(0).weight() == rk.QFont.Weight.DemiBold
 klopt(bezig, "the station that plays is bold in the list")
 v.speel_pauze()
-klopt(wacht(lambda: v.speler.playbackState() == QMediaPlayer.PlaybackState.StoppedState), "pause: the radio stops")
+klopt(wacht(lambda: v.speler.playbackState() == QMediaPlayer.PlaybackState.StoppedState) and v.speler.source().isEmpty(),
+      "pause: the radio stops, and the connection to the station is closed")
+_n = len(opened)
 v.speel_pauze()
-klopt(wacht(lambda: v.speler.playbackState() == SPEELT), "and plays again")
+# B025: Qt went on with the old connection: old sound, and 'cannot be reached' once the station had hung up.
+klopt(wacht(lambda: v.speler.playbackState() == SPEELT) and wacht(lambda: len(opened) > _n),
+      f"and plays again: the station is opened again, so it is live ({len(opened) - _n}x)")
+_n = len(opened)
+v.play_station(v.radio)
+klopt(wacht(lambda: v.speler.playbackState() == SPEELT) and wacht(lambda: len(opened) > _n),
+      "the same station chosen again: opened again")
+for _naam, _pauze in (("the Pause key", lambda: QTest.keyClick(v, Qt.Key.Key_MediaPause)),
+                      ("Pause in the quick menu (MPRIS)", lambda: v.mpris.doe("Pause"))):
+    _pauze()
+    klopt(wacht(lambda: v.speler.playbackState() == QMediaPlayer.PlaybackState.StoppedState)
+          and v.speler.source().isEmpty(), f"{_naam}: the radio stops, a live station cannot wait")
+    v.mpris.doe("Play")
+    klopt(wacht(lambda: v.speler.playbackState() == SPEELT), f"after {_naam}: Play starts the station again")
 v.keep_station(v.radio)
 klopt(v.is_mine(v.radio) and v.v_mine.topLevelItemCount() == 1 and v.v_found.topLevelItemCount() == 1
       and v.v_mine.isVisibleTo(v), "keep it in My stations")
