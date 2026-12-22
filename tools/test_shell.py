@@ -3426,6 +3426,20 @@ _tegel = _met_eigenschap(_kaart, "plaatje")
 klopt(_kaart.property("picture") is True and _tegel is not None and _tegel.property("plaatje") is True
       and "kleur=" not in _tegel.property("source").toString() and _tegel.property("width") == 40,
       "a notification with a picture file (image-path, the Snipping Tool's screenshot) shows it filling the tile")
+# The picture has the round corners of its tile (radius 10): the four corners have the colour of the card, a little further in and
+# in the middle of every side is the picture (B621).
+for _ in range(50):
+    if _tegel.property("implicitWidth") > 0 and _kaart.property("opacity") == 1:   # the picture is read, the card has faded in
+        break
+    wacht(50)
+wacht(50)
+_grab, _at = meld_v.grabWindow(), _tegel.mapToScene(QPointF(0, 0)).toPoint()
+_corners, _inside, _sides = (
+    {_grab.pixelColor(_at.x() + x, _at.y() + y).name() for x, y in spots}
+    for spots in ([(x, y) for x in (0, 39) for y in (0, 39)], [(x, y) for x in (5, 34) for y in (5, 34)],
+                  [(20, 0), (20, 39), (0, 20), (39, 20)]))
+klopt(_corners == {_kaart.property("color").name()} and _inside == _sides == {"#3a7bd5"},
+      f"the picture on a card has the round corners of its tile (corners {_corners}, inside {_inside}, sides {_sides})")
 # A screenshot of a large screen is over the limits of an icon (4 MB), and reading it takes a moment: not while the shell waits (B345).
 klopt(FakePhoto.asked[-1:] == [(_shot, (80, 80))] and _tegel.property("asynchronous") is True,
       f"the picture file is read as a photo, in the background ({FakePhoto.asked[-1:]})")

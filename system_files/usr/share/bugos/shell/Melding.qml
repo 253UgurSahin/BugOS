@@ -139,6 +139,7 @@ Rectangle {
                 radius: 10
                 color: kaart.o.accentZacht
                 Image {
+                    id: tileImage
                     anchors.centerIn: parent
                     // A picture (melding:<n>, an image-path) fills the tile; an icon sits in it, a line icon in red.
                     readonly property bool plaatje: kaart.picture && unreadable !== kaart.icoon
@@ -153,6 +154,17 @@ Rectangle {
                             : "image://icon/" + encodeURIComponent(kaart.picture && !plaatje ? "image-x-generic" : kaart.icoon)
                               + (plaatje ? "" : "?kleur=" + String(kaart.o.accent).slice(-6))
                     onStatusChanged: if (status === Image.Error && file) unreadable = kaart.icoon
+                }
+                // A picture gets the round corners of the tile: a line in the colour of the card goes around it and covers its
+                // corners. (No mask effect: it draws nothing without a graphics card, and is work for one on every card.)
+                Rectangle {
+                    visible: tileImage.plaatje
+                    anchors.fill: parent
+                    anchors.margins: -border.width
+                    radius: parent.radius + border.width
+                    color: "transparent"
+                    border.width: 5   // the corner of the picture is 4.2 px outside a round corner of 10
+                    border.color: kaart.color
                 }
             }
             ColumnLayout {
