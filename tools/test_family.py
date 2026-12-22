@@ -338,6 +338,15 @@ set_state(systemctl_exit=0)
 helper.main(["set-dns", "off"])
 fam.tick = real_tick
 
+# B156: who may do that. 'auth_admin_keep' remembers the password for some minutes, also for the child who sits at the
+# same window after the parent walked away; so every change asks for it again.
+import xml.etree.ElementTree as ET  # noqa: E402
+actions = {a.get("id"): a for a in ET.parse(ROOT / "system_files/usr/share/polkit-1/actions/org.bugos.family.policy")
+           .getroot().iter("action")}
+allowed = {k: {d.text for d in a.find("defaults")} for k, a in actions.items()}
+check(allowed == {f"org.bugos.family.{x}": {"auth_admin"} for x in ("set-policy", "remove-child", "set-dns")},
+      f"polkit: every Family change asks for an administrator's password, each time again ({allowed})")
+
 # ------------------------------------------------------------------------------------------------- the tick ---
 UIDS = {"anna": 1001, "ben": 1002}
 fam_policy = {"anna": fam.Child("anna", True, [fam.Day(60, 7 * 60, 21 * 60)] * 7)}
