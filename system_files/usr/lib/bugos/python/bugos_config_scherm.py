@@ -41,7 +41,8 @@ def _aangesloten(s: dict, standaard: str) -> bool:
 
 
 def lees_uitgangen(json_tekst: str, standaard: str) -> list[Uitgang]:
-    """Uit: pactl -f json list sinks (en pactl get-default-sink)."""
+    """Uit: pactl -f json list sinks (en pactl get-default-sink). Not auto_null, the "Dummy Output" that PipeWire makes
+    when there is no sound card: it plays nowhere (B310; the quick menu leaves it out, too)."""
     try:
         data = json.loads(json_tekst or "[]")
     except ValueError:
@@ -49,7 +50,8 @@ def lees_uitgangen(json_tekst: str, standaard: str) -> list[Uitgang]:
     if not isinstance(data, list):
         return []
     return [Uitgang(s.get("name", ""), s.get("description") or s.get("name", ""), s.get("name") == standaard)
-            for s in data if isinstance(s, dict) and s.get("name") and _aangesloten(s, standaard)]
+            for s in data if isinstance(s, dict) and s.get("name") not in (None, "", "auto_null")
+            and _aangesloten(s, standaard)]
 
 
 def lees_volume(json_tekst: str, naam: str) -> tuple[int, bool]:

@@ -938,8 +938,17 @@ gp.toon_microfoon(bi.Microfoon(True, 0, False, [], bi.lees_headsets(KAARTEN)))
 _r = rijen_in(gp.mic_lijst)
 klopt(len(_r) == 1 and "Geen microfoon" not in _r[0].titel.text() and isinstance(_r[0].rechts, ss.Knop),
       "I6: alleen een headset op muziek: een knop 'Gebruik voor bellen', niet 'Sluit een headset aan'")
+# B310: without a sound card PipeWire plays into a stand-in ("Dummy Output"). That is no speaker, and has no volume.
+_dummy = json.dumps([{"name": "auto_null", "description": "Dummy Output", "volume": {"mono": {"value_percent": "100%"}}}])
+_opd, _sound = vang(bi.geluid, antwoord=lambda c: (0, "auto_null\n") if c[1] == "get-default-sink" else (0, _dummy))
+gp.toon((*_sound, bi.Microfoon(True, 0, False, [])))
+_r = rijen_in(gp.lijst)
+klopt(_sound[2] == [] and [r.titel.text() for r in _r] == ["Geen luidsprekers gevonden"]
+      and not gp.regelaar.isVisibleTo(gp) and not gp.stil.isVisibleTo(gp),
+      f"B310: no sound card: no speakers found, and no volume to set ({_sound}, {[r.titel.text() for r in _r]})")
 gp.ververs()
 wacht()
+klopt(gp.regelaar.isVisibleTo(gp) and gp.stil.isVisibleTo(gp), "B310: with speakers the volume is there")
 # 13, 14, 16: de microfoon testen (voorbeeldstand: een balk die beweegt, zonder echte microfoon)
 ss.TEST_SECONDEN = 1.5
 bi._VB["mic_stil"] = False

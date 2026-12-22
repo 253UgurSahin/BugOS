@@ -56,7 +56,7 @@ class GeluidPagina(Blad):
             return (*geluid, mic)
         self.follow = Follow(self, lees, self.toon, lambda: self.regelaar.held() or self.mic_regelaar.held())
         self.outputs = self.inputs = None   # what the lists show: made again only when that changed
-        g = self.kaart()
+        self.volume_card = g = self.kaart()
         self.regelaar = Regelaar()
         self.regelaar.veranderd.connect(lambda w: self.follow.change(lambda: bi.zet_volume(w)))
         g.voeg(Rij("geluid", t("Volume", "Volume"), "", self.regelaar))
@@ -112,6 +112,7 @@ class GeluidPagina(Blad):
         if not uitkomst:
             return
         volume, stil, uitgangen, *rest = uitkomst
+        self.volume_card.setVisible(any(u.standaard for u in uitgangen))
         self.regelaar.zet(volume)
         self.stil.zet_stil(stil)
         if uitgangen != self.outputs:
