@@ -47,26 +47,26 @@ UseEndAnimation=false
 SuppressMessages=true
 ProgressBarShowPercentComplete=true
 UseProgressBar=true
-Title=BugOS wordt bijgewerkt / Updating BugOS
-SubTitle=Zet je computer niet uit / Do not turn off your computer
+Title=Updating BugOS / BugOS wordt bijgewerkt
+SubTitle=Do not turn off your computer / Zet je computer niet uit
 
 [system-upgrade]
 SuppressMessages=true
 ProgressBarShowPercentComplete=true
 UseProgressBar=true
-Title=BugOS krijgt een nieuwe versie / Upgrading BugOS
-SubTitle=Zet je computer niet uit / Do not turn off your computer
+Title=Upgrading BugOS / BugOS krijgt een nieuwe versie
+SubTitle=Do not turn off your computer / Zet je computer niet uit
 
 [firmware-upgrade]
 SuppressMessages=true
 ProgressBarShowPercentComplete=true
 UseProgressBar=true
-Title=De firmware wordt bijgewerkt / Updating firmware
-SubTitle=Zet je computer niet uit / Do not turn off your computer
+Title=Updating firmware / De firmware wordt bijgewerkt
+SubTitle=Do not turn off your computer / Zet je computer niet uit
 
 [system-reset]
 SuppressMessages=true
 ProgressBarShowPercentComplete=true
 UseProgressBar=true
-Title=BugOS wordt teruggezet / Resetting BugOS
-SubTitle=Zet je computer niet uit / Do not turn off your computer
+Title=Resetting BugOS / BugOS wordt teruggezet
+SubTitle=Do not turn off your computer / Zet je computer niet uit

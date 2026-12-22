@@ -246,6 +246,12 @@ def test_maker() -> None:
     for pr in problemen:
         print(f"      {pr}")
     klopt(not problemen, "make.py: maakt precies het thema dat in de repo staat")
+    # English first, like the rest of BugOS; the boot screen cannot know your language yet (B029).
+    klopt(make.TITEL[0] == "Your files are locked" and make.UITLEG[0].startswith("Type the password")
+          and make.CAPS == "Caps Lock is on"
+          and all(regel.startswith(("Updating ", "Upgrading ", "Resetting ", "Do not "))
+                  for stand in make.STANDEN_TEKST.values() for regel in stand),
+          f"texts: English first, Dutch under it; the Caps Lock warning too ({make.TITEL[0]!r}, {make.CAPS!r})")
     # The same on a computer that has another font called Inter (B024): fontconfig here says JetBrains Mono is 'Inter'.
     with tempfile.TemporaryDirectory(prefix="bugos-plymouth-font-") as d:
         fonts = Path(d) / "fonts"

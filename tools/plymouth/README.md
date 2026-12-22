@@ -6,15 +6,15 @@ logo with Fedora's spinner and a small BugOS logo at the bottom).
 - **Starting and shutting down:** the BugOS ladybug with "BugOS" under it and three red dots that light up in turn,
   on BugOS black (`#0E0F13`). Same sizes as the splash after signing in (`Splash.qml`), so boot, sign-in and desktop
   look like one thing.
-- **Encrypted disk:** "Je bestanden zijn vergrendeld / Your files are locked", a white password field with a red
-  border (like the BugOS sign-in screen), "Typ het wachtwoord en druk op Enter / Type the password and press
+- **Encrypted disk:** "Your files are locked / Je bestanden zijn vergrendeld", a white password field with a red
+  border (like the BugOS sign-in screen), "Type the password and press Enter / Typ het wachtwoord en druk op
   Enter". Under it Plymouth shows systemd's own English line (which disk), the keyboard layout, and a BugOS warning
-  when Caps Lock is on ("Hoofdletters staan aan (Caps Lock)", the words of the sign-in screen).
+  when Caps Lock is on ("Caps Lock is on", the words of the sign-in screen).
 - **Updating** (rare on BugOS: bootc just restarts into the new version): the logo, a red progress bar and
-  "BugOS wordt bijgewerkt / Updating BugOS".
+  "Updating BugOS / BugOS wordt bijgewerkt".
 
 The boot screen cannot know your language yet (that setting is on the encrypted disk itself), so every text is in
-Dutch and English, Dutch first.
+English and Dutch, English first.
 
 ## Files
 

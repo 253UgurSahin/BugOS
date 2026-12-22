@@ -11,8 +11,8 @@ Wat je ziet (uitleg en plaatjes: tools/plymouth/README.md):
   - Opstarten en uitzetten: het lieveheersbeestje met 'BugOS' eronder en drie rode bolletjes die om de beurt
     oplichten, op het donkere BugOS-zwart. Zelfde maten als het scherm na het inloggen (Splash.qml), zodat
     opstarten, inloggen en bureaublad één geheel zijn.
-  - Versleutelde schijf: 'Je bestanden zijn vergrendeld', een wit wachtwoordveld met een rode rand (zoals het
-    BugOS-inlogscherm) en de uitleg 'Typ het wachtwoord en druk op Enter', in het Nederlands en het Engels.
+  - Versleutelde schijf: 'Your files are locked', een wit wachtwoordveld met een rode rand (zoals het
+    BugOS-inlogscherm) en de uitleg 'Type the password and press Enter', in het Engels en het Nederlands.
 
 Waarom plaatjes (two-step) en geen eigen script-thema: two-step is de module die Fedora zelf gebruikt (bgrt,
 spinner) en zit al in BugOS; een script-thema heeft een extra pakket nodig, en een foutje daarin kan het
@@ -21,7 +21,7 @@ het veld en de bolletjes; wij leveren alleen de plaatjes. Ontbreekt er toch een 
 terug op zijn tekstscherm, dat ook om het wachtwoord vraagt.
 
 Taal: het opstartscherm weet nog niet welke taal je koos (dat staat op de versleutelde schijf zelf). Daarom staat
-alle tekst er in het Nederlands én in het Engels, het Nederlands eerst (zoals t("Nederlands", "English") in BugOS).
+alle tekst er in het Engels én in het Nederlands, het Engels eerst.
 
 Alles wordt getekend met Qt (QPainter), de letters als vormen (QPainterPath): dan hangt het niet af van de
 lettertype-instellingen van de computer waarop je dit draait. Een nieuwere Qt kan randjes nét anders gladmaken;
@@ -108,22 +108,22 @@ DIALOOG_VERTICAAL = 0.42 # box.png met het veld; de zin van systemd en het toets
 TITEL_VERTICAAL = 0.78   # titel en ondertitel bij bijwerken (zeldzaam, zie [updates])
 
 # ------------------------------------------------------------------------------------------------------ teksten ---
-# Nederlands eerst, Engels eronder; B1-woorden zoals in de installer ('Mijn bestanden vergrendelen met een
-# wachtwoord') en op het inlogscherm ('Hoofdletters staan aan (Caps Lock).').
-TITEL = ("Je bestanden zijn vergrendeld", "Your files are locked")
-UITLEG = ("Typ het wachtwoord en druk op Enter", "Type the password and press Enter")
-CAPS = "Hoofdletters staan aan (Caps Lock)"
+# English first, Dutch under it (BugOS is English first). Plain words, the same as in the installer and on the sign-in
+# screen. The Caps Lock warning has room for one line: English, with the name that is on the key.
+TITEL = ("Your files are locked", "Je bestanden zijn vergrendeld")
+UITLEG = ("Type the password and press Enter", "Typ het wachtwoord en druk op Enter")
+CAPS = "Caps Lock is on"
 # Titels van de zeldzame standen (bijwerken met het scherm van Plymouth: op BugOS normaal niet in gebruik, want
 # bootc zet een update klaar en start gewoon opnieuw op). Plymouth tekent ze zelf met een lettertype van het systeem.
 # Alleen gewone tekens (ASCII): dan kan geen enkel lettertype in de initramfs er iets vreemds van maken.
 STANDEN_TEKST = {
-    "updates": ("BugOS wordt bijgewerkt / Updating BugOS", "Zet je computer niet uit / Do not turn off your computer"),
-    "system-upgrade": ("BugOS krijgt een nieuwe versie / Upgrading BugOS",
-                       "Zet je computer niet uit / Do not turn off your computer"),
-    "firmware-upgrade": ("De firmware wordt bijgewerkt / Updating firmware",
-                         "Zet je computer niet uit / Do not turn off your computer"),
-    "system-reset": ("BugOS wordt teruggezet / Resetting BugOS",
-                     "Zet je computer niet uit / Do not turn off your computer"),
+    "updates": ("Updating BugOS / BugOS wordt bijgewerkt", "Do not turn off your computer / Zet je computer niet uit"),
+    "system-upgrade": ("Upgrading BugOS / BugOS krijgt een nieuwe versie",
+                       "Do not turn off your computer / Zet je computer niet uit"),
+    "firmware-upgrade": ("Updating firmware / De firmware wordt bijgewerkt",
+                         "Do not turn off your computer / Zet je computer niet uit"),
+    "system-reset": ("Resetting BugOS / BugOS wordt teruggezet",
+                     "Do not turn off your computer / Zet je computer niet uit"),
 }
 
 
