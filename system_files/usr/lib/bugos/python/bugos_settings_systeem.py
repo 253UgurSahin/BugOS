@@ -23,6 +23,7 @@ import bugos_settings_dependencies as deps
 import bugos_update_details as ud
 import bugos_update_progress as up
 from bugos_base import note_text
+from bugos_hardware import installed_memory
 from bugos_pages import logo_icoon
 from bugos_ui import (K, Chip, Groep, Kaart, Knop, Rij, bestaat, disk_full, draai, label, lijn, sectie, start, t,
                       vraag_ja, zet_label_icoon)
@@ -155,26 +156,6 @@ DIENST_STUK = ("loading sysroot", "rpm-ostreed.service", "org.projectatomic.rpmo
 def dienst_tekst() -> str:
     return t("De updatedienst start niet. Start de computer opnieuw op en probeer het nog eens.",
              "The update service doesn't start. Restart the computer and try again.")
-
-
-# What a computer is sold with. Linux has less than that: a part is for the hardware, often for the graphics.
-MEMORY_SIZES = (1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 192, 256, 384, 512, 768, 1024)
-
-
-def installed_memory() -> int:
-    """The GB of memory in the computer: of its modules (udev reads them from the firmware), else what Linux has, rounded
-    up to a size that exists, or 32 GB looks like 31 (B290). 0 when it is not known."""
-    try:
-        text = (Path(os.environ.get("BUGOS_PROC", "/proc")) / "meminfo").read_text()
-        usable = int(next(r for r in text.splitlines() if r.startswith("MemTotal")).split()[1]) / 1024**2
-    except (OSError, StopIteration, ValueError):
-        return 0
-    try:
-        dmi = (Path(os.environ.get("BUGOS_UDEV_DATA", "/run/udev/data")) / "+dmi:id").read_text(errors="replace")
-    except OSError:
-        dmi = ""
-    modules = sum(int(n) for n in re.findall(r"^E:MEMORY_DEVICE_\d+_SIZE=(\d+)$", dmi, re.M)) / 1024**3
-    return round(modules) if modules >= usable else next((n for n in MEMORY_SIZES if n >= usable), round(usable))
 
 
 def systeem_info() -> list[tuple[str, str]]:

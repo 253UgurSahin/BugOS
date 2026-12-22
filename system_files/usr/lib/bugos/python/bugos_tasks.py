@@ -32,7 +32,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bugos_base import t
+from bugos_base import TAAL, t
 from bugos_desktop import (  # noqa: F401  (doorgeven: Taakbeheer haalt dit uit bugos_tasks)
     _APPS, ALLEEN_UIT, Opstart, app_info, app_mappen, config_thuis, lees_bureaublad, met_hidden, mooie_naam,
     opstart_lijst, schrijf_veilig, systeem_autostart, vertaald, zet_opstart,
@@ -1461,6 +1461,19 @@ def service_action(dienst: Service, actie: str, commands: Commands | None = None
 
 
 # ================================================================ maten ===
+
+def memory_size(n: int | float) -> str:
+    """An amount of memory: '350 MB', '15.5 GB'. Memory counts in units of 1024, as on the box, in Settings > About and in
+    Windows; disks and speeds count in units of 1000 (maat)."""
+    if n < 1024:
+        return maat(n)
+    for eenheid in ("kB", "MB", "GB", "TB"):
+        n /= 1024
+        if n < 1000 or eenheid == "TB":
+            break
+    tekst = f"{n:.1f} {eenheid}" if n < 10 or eenheid in ("GB", "TB") else f"{n:.0f} {eenheid}"
+    return tekst.replace(".", ",") if TAAL == "nl" else tekst
+
 
 def snelheid(n: float) -> str:
     """Hoeveel per seconde, in gewone woorden ('rustig' als er bijna niets gebeurt)."""

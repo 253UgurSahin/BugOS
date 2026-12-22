@@ -283,7 +283,8 @@ class CompositionBar(QWidget):
         if waarden == self.waarden:
             return
         self.waarden = waarden
-        self.setToolTip(platte_tip("\n".join(f"{CompositionBar.naam(d)}: {bt.maat(self.waarden[d])}" for d in self.DELEN)))
+        self.setToolTip(platte_tip("\n".join(f"{CompositionBar.naam(d)}: {bt.memory_size(self.waarden[d])}"
+                                             for d in self.DELEN)))
         self.update()
 
     @staticmethod
@@ -839,7 +840,7 @@ class PerformanceView(QWidget):
                           str(cpu.threads or len(m.get("cores", [])) or ""))
             self.cpu.feit("virtualisatie", t("Virtualisatie", "Virtualization"),
                           t("Aan", "Enabled") if cpu.virtualization else t("Uit", "Disabled"))
-            self.cpu.feit("l3", t("L3-cache", "L3 cache"), bt.maat(cpu.cache_l3) if cpu.cache_l3 else "")
+            self.cpu.feit("l3", t("L3-cache", "L3 cache"), bt.memory_size(cpu.cache_l3) if cpu.cache_l3 else "")
 
     def _geheugen(self, m: dict, nu: float) -> None:
         g = m.get("memory") or {}
@@ -851,26 +852,27 @@ class PerformanceView(QWidget):
         self.geheugen.grafiek.voeg_toe(gebruikt, moment=nu)
         self.tegels["memory"].grafiek.voeg_toe(gebruikt, moment=nu)
         deel = gebruikt / totaal * 100 if totaal else 0
-        self.tegels["memory"].waarde.setText(f"{bt.maat(gebruikt)} · {deel:.0f}%")
-        self.geheugen.held.zet_getal(bt.maat(gebruikt), t(f"van {bt.maat(totaal)} in gebruik",
-                                                          f"of {bt.maat(totaal)} in use") if totaal else "")
-        self.geheugen.apparaat.setText(bt.maat(totaal) if totaal else "")
+        self.tegels["memory"].waarde.setText(f"{bt.memory_size(gebruikt)} · {deel:.0f}%")
+        self.geheugen.held.zet_getal(bt.memory_size(gebruikt), t("van {} in gebruik", "of {} in use").format(
+            bt.memory_size(totaal)) if totaal else "")
+        self.geheugen.apparaat.setText(f"{self.hw.memory} GB" if getattr(self.hw, "memory", 0) else "")
         if g:
             self.geheugen.balk.zet(g)
-        self.geheugen.getal("gebruik", t("In gebruik", "In use"), bt.maat(gebruikt))
-        self.geheugen.getal("beschikbaar", t("Beschikbaar", "Available"), bt.maat(g.get("available", totaal - gebruikt)))
+        self.geheugen.getal("gebruik", t("In gebruik", "In use"), bt.memory_size(gebruikt))
+        self.geheugen.getal("beschikbaar", t("Beschikbaar", "Available"),
+                            bt.memory_size(g.get("available", totaal - gebruikt)))
         self.geheugen.getal("vastgelegd", t("Vastgelegd", "Committed"),
-                            f"{bt.maat(g.get('committed', 0))} / {bt.maat(g.get('commit_limit', 0))}"
+                            f"{bt.memory_size(g.get('committed', 0))} / {bt.memory_size(g.get('commit_limit', 0))}"
                             if g.get("commit_limit") else "–")
-        self.geheugen.getal("cache", t("In cache", "Cached"), bt.maat(g.get("cached", 0)))
+        self.geheugen.getal("cache", t("In cache", "Cached"), bt.memory_size(g.get("cached", 0)))
         self.geheugen.getal("wissel", t("Wisselgeheugen", "Swap"),
-                            f"{bt.maat(g.get('swap_used', 0))} / {bt.maat(g.get('swap_total', 0))}"
+                            f"{bt.memory_size(g.get('swap_used', 0))} / {bt.memory_size(g.get('swap_total', 0))}"
                             if g.get("swap_total") else t("Geen", "None"))
-        self.geheugen.getal("gedeeld", t("Gedeeld", "Shared"), bt.maat(g.get("shared", 0)))
-        self.geheugen.feit("totaal", t("Totaal", "Total"), bt.maat(totaal) if totaal else "")
-        self.geheugen.feit("gewijzigd", t("Gewijzigd", "Modified"), bt.maat(g.get("modified", 0)))
-        self.geheugen.feit("standby", t("Stand-by", "Standby"), bt.maat(g.get("standby", 0)))
-        self.geheugen.feit("vrij", t("Vrij", "Free"), bt.maat(g.get("free", 0)))
+        self.geheugen.getal("gedeeld", t("Gedeeld", "Shared"), bt.memory_size(g.get("shared", 0)))
+        self.geheugen.feit("totaal", t("Totaal", "Total"), bt.memory_size(totaal) if totaal else "")
+        self.geheugen.feit("gewijzigd", t("Gewijzigd", "Modified"), bt.memory_size(g.get("modified", 0)))
+        self.geheugen.feit("standby", t("Stand-by", "Standby"), bt.memory_size(g.get("standby", 0)))
+        self.geheugen.feit("vrij", t("Vrij", "Free"), bt.memory_size(g.get("free", 0)))
 
     def _schijven(self, m: dict, nu: float) -> None:
         schijven = m.get("disks") or {}
@@ -956,12 +958,12 @@ class PerformanceView(QWidget):
             paneel.geheugen.voeg_toe(g.vram_used, moment=nu)
             tegel.waarde.setText(percent(g.busy))
             paneel.held.zet_getal(percent(g.busy))
-            paneel.geheugen_kaart.zet_getal(bt.maat(g.vram_used),
-                                            t(f"van {bt.maat(g.vram_total)}", f"of {bt.maat(g.vram_total)}")
+            paneel.geheugen_kaart.zet_getal(bt.memory_size(g.vram_used),
+                                            t("van {}", "of {}").format(bt.memory_size(g.vram_total))
                                             if g.vram_total else "")
             paneel.getal("gebruik", t("Gebruik", "Utilization"), percent(g.busy))
             paneel.getal("geheugen", t("Eigen videogeheugen", "Dedicated GPU memory"),
-                         f"{bt.maat(g.vram_used)} / {bt.maat(g.vram_total)}" if g.vram_total else "–")
+                         f"{bt.memory_size(g.vram_used)} / {bt.memory_size(g.vram_total)}" if g.vram_total else "–")
             if g.temp is not None or "temperatuur" in paneel._getal:
                 # GPU temperature, as Windows 11 shows it (read-only; tuning lives in Settings > Graphics card).
                 paneel.getal("temperatuur", t("Temperatuur", "GPU temperature"),

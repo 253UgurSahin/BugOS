@@ -148,8 +148,8 @@ def ghz(mhz: float) -> str:
 def memory_info() -> dict[str, int]:
     """total, available, cached, swap_total, swap_free (bytes), from /proc/meminfo."""
     if _sample():
-        return {"total": 16 * 10 ** 9, "available": 9 * 10 ** 9, "cached": 3 * 10 ** 9, "swap_total": 8 * 10 ** 9,
-                "swap_free": 8 * 10 ** 9}
+        return {"total": 16 * 1024 ** 3, "available": 9 * 1024 ** 3, "cached": 3 * 1024 ** 3,
+                "swap_total": 8 * 1024 ** 3, "swap_free": 8 * 1024 ** 3}
     values: dict[str, int] = {}
     for line in _read(_proc() / "meminfo").splitlines():
         parts = line.split()
@@ -159,6 +159,23 @@ def memory_info() -> dict[str, int]:
             # without shared memory: the kernel counts it as cached, but it is in use
             "cached": max(values.get("Cached", 0) + values.get("SReclaimable", 0) - values.get("Shmem", 0), 0),
             "swap_total": values.get("SwapTotal", 0), "swap_free": values.get("SwapFree", 0)}
+
+
+# What a computer is sold with. Linux has less than that: a part is for the hardware, often for the graphics.
+MEMORY_SIZES = (1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 192, 256, 384, 512, 768, 1024)
+
+
+def installed_memory() -> int:
+    """The GB of memory in the computer: of its modules (udev reads them from the firmware), else what Linux has, rounded
+    up to a size that exists, or 32 GB looks like 31 (B290). 0 when it is not known."""
+    if _sample():
+        return 16
+    usable = memory_info()["total"] / 1024 ** 3
+    if not usable:
+        return 0
+    dmi = _read(Path(os.environ.get("BUGOS_UDEV_DATA", "/run/udev/data")) / "+dmi:id")
+    modules = sum(int(n) for n in re.findall(r"^E:MEMORY_DEVICE_\d+_SIZE=(\d+)$", dmi, re.M)) / 1024 ** 3
+    return round(modules) if modules >= usable else next((n for n in MEMORY_SIZES if n >= usable), round(usable))
 
 
 # ================================================================ disk ===
@@ -294,7 +311,7 @@ class Hardware:
     """Everything that does not change while the computer runs: read once."""
     model: str = ""
     cpu: CpuInfo = field(default_factory=CpuInfo)
-    memory_total: int = 0
+    memory: int = 0        # GB, see installed_memory
     disk: DiskInfo = field(default_factory=DiskInfo)
     gpus: list = field(default_factory=list)   # bugos_drivers.GraphicsCard
     version: str = ""
@@ -304,11 +321,11 @@ def hardware() -> Hardware:
     if _sample():
         import bugos_drivers
         return Hardware("Lenovo ThinkPad T14", CpuInfo("Intel Core i5-1235U", 1, 10, 12, 4400.0, 1300.0, 12 * 1024 ** 2, True),
-                        16 * 10 ** 9, DiskInfo("nvme0n1", "Samsung SSD 980", "nvme", 512 * 10 ** 9),
+                        installed_memory(), DiskInfo("nvme0n1", "Samsung SSD 980", "nvme", 512 * 10 ** 9),
                         [bugos_drivers.GraphicsCard("intel", "Iris Xe Graphics", "i915", "0000:00:02.0")], "BugOS 44")
     try:
         import bugos_drivers
         gpus = bugos_drivers.graphics_cards()
     except Exception:   # noqa: BLE001 - a broken /sys entry must never stop Task manager
         gpus = []
-    return Hardware(computer_model(), cpu_info(), memory_info()["total"], disk_info(), gpus, bugos_version())
+    return Hardware(computer_model(), cpu_info(), installed_memory(), disk_info(), gpus, bugos_version())

@@ -125,7 +125,7 @@ def voorbeeld_meting(stap: int) -> dict:
                                  + 0.35 * (r.random() - 0.5)) + piek
         return max(0.0, waarde)
 
-    gb = 10**9
+    gb = 1024**3
     taken = [
         bt.Taak("org.mozilla.firefox", "Firefox", "firefox", "app", "app-org.mozilla.firefox-1.scope",
                 [101, 102, 103], golf(9, 4), int(2.1 * gb), True),
@@ -195,7 +195,7 @@ def voorbeeld_processen(taken: list[bt.Taak]) -> list[bt.ProcesRegel]:
                                          taak.pids[0] if pid != taak.pids[0] else 1, 8, bt.NORMAL_WEIGHT, taak.geheugen // n * 2,
                                          taak.geheugen // n if eigen else -1, taak.disk / n if eigen else -1.0,
                                          f"/usr/bin/{namen.get(pid, taak.naam)}", "", taak.sleutel))
-    mb = 10**6
+    mb = 1024**2
     for pid, naam, uid, eigenaar, hoort_bij, procent, geheugen_ in (
             (1, "systemd", 0, systeem, "", 0.0, 17 * mb),
             (1530, "cupsd", 0, systeem, t("Printers", "Printers"), 0.0, int(9.8 * mb)),
@@ -412,7 +412,7 @@ class Getallen(Meters):
     def zet(self, processor: float, geheugen: int) -> None:
         # The same bar length and number as on Processes, Details and Users (meter_fraction, procent_tekst).
         self.zet_meter(0, meter_fraction("processor", processor), procent_tekst(processor), druk=processor >= 20)
-        self.zet_meter(1, meter_fraction("geheugen", geheugen), bt.maat(geheugen))
+        self.zet_meter(1, meter_fraction("geheugen", geheugen), bt.memory_size(geheugen))
 
 
 class TaakRij(MetricRow):
@@ -463,7 +463,7 @@ class TaakRij(MetricRow):
         self.getallen.zet(taak.processor, taak.geheugen)
         self.info.setText(" · ".join(x for x in (
             t(f"{n} processen", f"{n} processes") if n != 1 else t("1 proces", "1 process"),
-            t(f"{bt.maat(taak.geheugen)} geheugen", f"{bt.maat(taak.geheugen)} memory")) if x))
+            t("{} geheugen", "{} memory").format(bt.memory_size(taak.geheugen))) if x))
         self.k_sluiten.setText(t("Sluiten", "Close") if taak.soort == "app" else t("Beëindigen", "End"))
 
 
@@ -636,7 +636,7 @@ class ProcesModel(QAbstractTableModel):
         if kolom == 4:
             return procent_tekst(r.processor)
         if kolom == 5:
-            return bt.maat(r.geheugen)
+            return bt.memory_size(r.geheugen)
         if kolom == 6:
             return bt.state_text(r.staat)
         if kolom == 7:
@@ -644,9 +644,9 @@ class ProcesModel(QAbstractTableModel):
         if kolom == 8:
             return bt.priority_text(bt.priority_level(r.weight))
         if kolom == 9:
-            return bt.maat(r.rss) if r.rss else ""
+            return bt.memory_size(r.rss) if r.rss else ""
         if kolom == 10:
-            return bt.maat(r.private) if r.private >= 0 else "–"
+            return bt.memory_size(r.private) if r.private >= 0 else "–"
         if kolom == 11:
             return rate_text(r.disk)
         return r.cmdline

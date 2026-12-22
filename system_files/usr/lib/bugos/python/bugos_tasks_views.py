@@ -143,7 +143,7 @@ class ProcessTreeModel(QStandardItemModel):
     def _vul(self, rij: list[QStandardItem], naam: str, sub: str, cpu: float, geheugen: int, disk: float,
              grijs: bool, tip: str) -> None:
         """One row: the name with its second line (sub: the state, the number of processes), then the meters."""
-        teksten = (naam, procent_tekst(cpu), bt.maat(geheugen), rate_text(disk))
+        teksten = (naam, procent_tekst(cpu), bt.memory_size(geheugen), rate_text(disk))
         sorteer = (naam.lower(), cpu, geheugen, disk)
         warmte = (None, meter_fraction("processor", cpu), meter_fraction("geheugen", geheugen),
                   meter_fraction("schijf", disk) if disk >= 0 else None)
@@ -456,7 +456,7 @@ def users_model() -> RowsModel:
         Column(t("Processen", "Processes"), lambda u: str(u.processen), lambda u: u.processen, True),
         Column(t("Processor", "Processor"), lambda u: procent_tekst(u.processor), lambda u: u.processor, True,
                lambda u: meter_fraction("processor", u.processor)),
-        Column(t("Geheugen", "Memory"), lambda u: bt.maat(u.geheugen), lambda u: u.geheugen, True,
+        Column(t("Geheugen", "Memory"), lambda u: bt.memory_size(u.geheugen), lambda u: u.geheugen, True,
                lambda u: meter_fraction("geheugen", u.geheugen)),
         Column(t("Schijf", "Disk"), lambda u: rate_text(u.disk) if u.jij else "–", lambda u: u.disk, True,
                lambda u: meter_fraction("schijf", u.disk) if u.jij else None),
@@ -606,8 +606,8 @@ class AdvancedPages:
         # The whole computer's processor in whole percents, as on the Overview and Performance (whole_percent).
         k["processor"].zet(whole_percent(m.get("processor", 0.0)), m.get("processor", 0.0) / 100)
         gebruikt, totaal = m.get("geheugen_gebruikt", 0), m.get("geheugen_totaal", 0)
-        k["geheugen"].zet(t(f"{bt.maat(gebruikt)} van {bt.maat(totaal)}", f"{bt.maat(gebruikt)} of {bt.maat(totaal)}")
-                          if totaal else bt.maat(gebruikt), gebruikt / totaal if totaal else 0)
+        k["geheugen"].zet(t("{} van {}", "{} of {}").format(bt.memory_size(gebruikt), bt.memory_size(totaal))
+                          if totaal else bt.memory_size(gebruikt), gebruikt / totaal if totaal else 0)
         k["schijf"].zet(bt.snelheid(m.get("schijf", 0.0)), m.get("schijf_bezig", 0.0) / 100)
         binnen, buiten = m.get("binnen", 0.0), m.get("buiten", 0.0)
         # The busiest the internet was: the window keeps it on every measurement, whichever page is shown, so this
@@ -903,7 +903,7 @@ class AdvancedPages:
         if self.laatste is None:
             return
         if self.draad.voorbeeld:
-            regels = [bt.UserUsage(1000, "bugie", "Bugie", 43, 14.0, int(4.1e9), 0.4e6, True)]
+            regels = [bt.UserUsage(1000, "bugie", "Bugie", 43, 14.0, int(4.1 * 1024**3), 0.4e6, True)]
         else:
             regels = bt.users(self.laatste.get("processen", []))
         self.gebruikers_model.zet(regels)
@@ -927,7 +927,7 @@ class AdvancedPages:
             # The same bar lengths as the Overview's rows (meter_fraction).
             rij.meters.zet_meter(0, meter_fraction("processor", u.processor), procent_tekst(u.processor),
                                  u.processor >= 20)
-            rij.meters.zet_meter(1, meter_fraction("geheugen", u.geheugen), bt.maat(u.geheugen))
+            rij.meters.zet_meter(1, meter_fraction("geheugen", u.geheugen), bt.memory_size(u.geheugen))
             rij.meters.zet_meter(2, meter_fraction("schijf", u.disk) if u.jij else 0.0,
                                  rate_text(u.disk) if u.jij else "–")
         self.gebruikers_pagina.kop.zet_aantal(
@@ -1118,10 +1118,10 @@ class ProcessProperties(QDialog):
             (t("Prioriteit", "Priority"), bt.priority_text(bt.priority_level(regel.weight))),
             (t("Threads", "Threads"), str(regel.threads) if regel.threads else ""),
             (t("Processor", "Processor"), procent_tekst(regel.processor)),
-            (t("Geheugen", "Memory"), bt.maat(regel.geheugen) + (f" ({regel.geheugen / totaal * 100:.1f}%)"
-                                                                 if totaal else "")),
-            (t("Geheugen (RSS)", "Memory (RSS)"), bt.maat(regel.rss) if regel.rss else ""),
-            (t("Eigen geheugen", "Private memory"), bt.maat(regel.private) if regel.private >= 0 else ""),
+            (t("Geheugen", "Memory"), bt.memory_size(regel.geheugen)
+             + (f" ({regel.geheugen / totaal * 100:.1f}%)" if totaal else "")),
+            (t("Geheugen (RSS)", "Memory (RSS)"), bt.memory_size(regel.rss) if regel.rss else ""),
+            (t("Eigen geheugen", "Private memory"), bt.memory_size(regel.private) if regel.private >= 0 else ""),
             (t("Schijf", "Disk"), rate_text(regel.disk) if regel.disk >= 0 else ""),
             (t("Programmabestand", "Program file"), str(pad) if pad else ""),
             (t("Opdrachtregel", "Command line"), regel.cmdline),

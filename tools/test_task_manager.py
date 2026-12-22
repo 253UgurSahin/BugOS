@@ -1196,6 +1196,38 @@ try:
     venster.kopieer_specs()
     tb.QApplication.clipboard = _oud_klembord
     klopt(bool(_plak) and "Geheugen:" in _plak[0], f"Performance: Copy puts the details on the clipboard ({_plak})")
+    # B577: memory counts in units of 1024, as on the box, in Settings > About and in Windows. Linux has a little less than
+    # what is in the computer: the hardware keeps a part.
+    _env577 = {k: os.environ.get(k) for k in ("BUGOS_PROC", "BUGOS_UDEV_DATA")}
+    os.environ.update(BUGOS_PROC=str(TMP / "proc577"), BUGOS_UDEV_DATA=str(TMP / "proc577"))
+    _hw577, _seen577 = venster.hw, []
+    for _kb577 in (16_250_116, 32_774_732, 65_703_208):
+        schrijf(TMP / "proc577" / "meminfo", f"MemTotal: {_kb577} kB\nMemFree: 1000 kB\nMemAvailable: {_kb577 // 2} kB\n")
+        venster.hw = venster.perf.hw = tb.bh.hardware()
+        _meting577 = dict(m, geheugen_totaal=_kb577 * 1024, geheugen_gebruikt=_kb577 * 512,
+                          memory=bt.memory_composition(bt.meminfo()))
+        venster.nieuwe_meting(_meting577)
+        venster.perf.bijwerken(_meting577, {})
+        _perf577 = venster.perf.panelen["memory"]
+        _seen577.append((venster.ringen["geheugen"].waarde.text(), _perf577.held.onderschrift.text(),
+                         _perf577.apparaat.text(), dict(venster.specs())["Geheugen"]))
+    venster.hw = venster.perf.hw = _hw577
+    for _k, _w in _env577.items():
+        os.environ.pop(_k) if _w is None else os.environ.update({_k: _w})
+    venster.nieuwe_meting(m)
+    klopt([x[:2] for x in _seen577] == [("7,7 GB van 15,5 GB", "van 15,5 GB in gebruik"),
+                                        ("15,6 GB van 31,3 GB", "van 31,3 GB in gebruik"),
+                                        ("31,3 GB van 62,7 GB", "van 62,7 GB in gebruik")]
+          and [x[2:] for x in _seen577] == [("16 GB",) * 2, ("32 GB",) * 2, ("64 GB",) * 2],
+          f"B577: a computer with 16, 32 or 64 GB of memory has that in Task Manager too ({_seen577})")
+    _maat577 = {a for f in (ROOT / "system_files/usr/lib/bugos/python").glob("bugos_tasks*.py")
+                for a in re.findall(r"\bbt\.maat\(((?:[^()]|\([^()]*\))*)\)", f.read_text())}
+    _maat577 |= set(re.findall(r"\bbt\.maat\(((?:[^()]|\([^()]*\))*)\)",
+                               (ROOT / "system_files/usr/bin/bugos-task-manager").read_text()))
+    klopt([getattr(bt, "memory_size", bt.maat)(n) for n in (0, 350 * 1024**2, 1010 * 1024**2, 8 * 1024**3, 32 * 1024**2, 200 * 1024)]
+          == ["0 bytes", "350 MB", "1,0 GB", "8,0 GB", "32 MB", "200 kB"] and bt.maat(512 * 10**9) == "512 GB"
+          and _maat577 == {"apparaat.size", "h.disk_total", "max(n, 0.0)", "schijf.free", "schijf.size", "vrij"},
+          f"B577: only disks and speeds count in units of 1000 ({sorted(_maat577)})")
     venster.ga_naar("programmas")
     namen = sorted(r.taak.naam for r in venster.rijen.values())
     klopt(namen == ["Discord", "Firefox webbrowser", "Notities"],

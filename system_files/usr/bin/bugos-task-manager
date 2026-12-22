@@ -419,7 +419,7 @@ class Taakbeheer(AdvancedPages, Venster):
         opslag = " · ".join(x for x in (bt.maat(schijf.size) if schijf.size else "", soort, schijf.model) if x)
         return [
             (t("Processor", "Processor"), " · ".join(x for x in (cpu.name, kernen) if x)),
-            (t("Geheugen", "Memory"), bt.maat(hw.memory_total) if hw.memory_total else ""),
+            (t("Geheugen", "Memory"), f"{hw.memory} GB" if hw.memory else ""),
             (t("Videokaart", "Graphics card"), ", ".join(g.full_name for g in hw.gpus)),
             (t("Opslag", "Storage"), opslag),
             (t("Systeem", "System"), hw.version),
@@ -477,19 +477,19 @@ class Taakbeheer(AdvancedPages, Venster):
             (t("Kernen", "Cores"), str(cpu.cores)),
             (t("Logische processors", "Logical processors"), str(cpu.threads)),
             (t("Processorvoeten", "Sockets"), str(cpu.sockets) if cpu.sockets > 1 else ""),
-            (t("L3-cache", "L3 cache"), bt.maat(cpu.cache_l3) if cpu.cache_l3 else ""),
+            (t("L3-cache", "L3 cache"), bt.memory_size(cpu.cache_l3) if cpu.cache_l3 else ""),
             (t("Virtualisatie", "Virtualization"), t("Aan", "On") if cpu.virtualization else t("Uit", "Off")),
             (t("Processen", "Processes"), str(len(m.get("processen", []))) if m.get("processen") else ""),
             (t("Actief sinds", "Up time"), bh.uptime_text(bh.uptime_seconds())),
         ])]
         mem = bh.memory_info()
         nieuw += [self.kaart_geheugen.zet_gegevens([
-            (t("Beschikbaar", "Available"), bt.maat(mem["available"])),
-            (t("In cache", "Cached"), bt.maat(mem["cached"])),
-            (t("Wisselgeheugen", "Swap"), t(f"{bt.maat(mem['swap_total'] - mem['swap_free'])} van {bt.maat(mem['swap_total'])}",
-                                            f"{bt.maat(mem['swap_total'] - mem['swap_free'])} of {bt.maat(mem['swap_total'])}")
+            (t("Beschikbaar", "Available"), bt.memory_size(mem["available"])),
+            (t("In cache", "Cached"), bt.memory_size(mem["cached"])),
+            (t("Wisselgeheugen", "Swap"), t("{} van {}", "{} of {}").format(
+                bt.memory_size(mem["swap_total"] - mem["swap_free"]), bt.memory_size(mem["swap_total"]))
              if mem["swap_total"] else ""),
-            (t("Totaal", "Total"), bt.maat(mem["total"])),
+            (t("Totaal", "Total"), bt.memory_size(mem["total"])),
         ])]
         schijf = self.hw.disk
         try:
@@ -516,7 +516,7 @@ class Taakbeheer(AdvancedPages, Venster):
             versie = bugos_drivers.nvidia_version() if g.driver == "nvidia" else ""
             nieuw += [self.kaart_video.zet_gegevens([
                 (t("Stuurprogramma", "Driver"), " ".join(x for x in (g.driver, versie) if x)),
-                (t("Videogeheugen", "Video memory"), bt.maat(g.memory) if g.memory else ""),
+                (t("Videogeheugen", "Video memory"), bt.memory_size(g.memory) if g.memory else ""),
             ])]
         return nieuw
 
@@ -870,8 +870,8 @@ class Taakbeheer(AdvancedPages, Venster):
                          if temp < 80 else t(f"Je computer is {temp:.0f} °C: warm.", f"Your computer is {temp:.0f} °C: warm."))
         self.held.status.zet(soort, zin, " ".join(extra))
         self.held.zet(m["processor"])
-        self.ringen["geheugen"].zet(t(f"{bt.maat(gebruikt)} van {bt.maat(totaal)}", f"{bt.maat(gebruikt)} of "
-                                      f"{bt.maat(totaal)}"), gebruikt / totaal if totaal else 0)
+        self.ringen["geheugen"].zet(t("{} van {}", "{} of {}").format(bt.memory_size(gebruikt), bt.memory_size(totaal)),
+                                    gebruikt / totaal if totaal else 0)
         try:
             schijf = shutil.disk_usage(Path.home())
             self.ringen["opslag"].zet(t(f"{bt.maat(schijf.free)} vrij", f"{bt.maat(schijf.free)} free"),
@@ -895,8 +895,8 @@ class Taakbeheer(AdvancedPages, Venster):
                                  " · ".join(x for x in ((f"{temp:.0f} °C" if temp else ""),
                                                          (bh.ghz(nu_mhz) if nu_mhz else "")) if x),
                                  m["processor"])
-        self.kaart_geheugen.zet(bt.maat(gebruikt), t(f"in gebruik, van de {bt.maat(totaal)}",
-                                                     f"in use, of {bt.maat(totaal)}"),
+        self.kaart_geheugen.zet(bt.memory_size(gebruikt),
+                                t("in gebruik, van de {}", "in use, of {}").format(bt.memory_size(totaal)),
                                 gebruikt / totaal * 100 if totaal else 0)
         self.kaart_schijf.zet(bt.snelheid(m["schijf"]), t(f"{m['schijf_bezig']:.0f}% van de tijd bezig",
                                                           f"busy {m['schijf_bezig']:.0f}% of the time"), m["schijf"])
