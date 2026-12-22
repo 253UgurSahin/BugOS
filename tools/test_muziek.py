@@ -228,6 +228,16 @@ d = w.naar_dict()
 w2 = mz.Wachtrij.uit_dict(json.loads(json.dumps(d)), bestaat=lambda p: p != "b")
 klopt(w2.items == ["a", "c", "d"] and w2.huidig == (w.huidig if w.huidig != "b" else w2.huidig) and w2.shuffle
       and w2.herhaal == "alles", "onthouden: wat er niet meer is valt weg")
+# B582: songs from before the current one are gone, or that one itself: its number in the queue is another one then.
+_goes_on = {}
+for case, items, order, pos, gone in (("before", "abcde", [0, 1, 2, 3, 4], 3, "ab"), ("itself", "abcde", [0, 1, 2, 3, 4], 2, "abc"),
+                                      ("shuffled", "abcde", [4, 2, 0, 1, 3], 2, "ace"), ("twice in it", "abcb", [0, 1, 2, 3], 3, "a"),
+                                      ("last", "abc", [0, 1, 2], 2, "c"), ("all", "abc", [0, 1, 2], 1, "abc")):
+    w2 = mz.Wachtrij.uit_dict({"items": list(items), "volgorde": order, "pos": pos}, bestaat=lambda p, g=gone: p not in g)
+    _goes_on[case] = (w2.huidig, w2.pos, "".join(w2.items[i] for i in w2.komend()))
+klopt(_goes_on == {"before": ("d", 1, "e"), "itself": ("d", 0, "e"), "shuffled": ("b", 0, "d"), "twice in it": ("b", 2, ""),
+                   "last": ("b", 1, ""), "all": (None, -1, "")},
+      f"B582: Music goes on with this song, or with the first after it that is still there ({_goes_on})")
 klopt(mz.Wachtrij.uit_dict({"items": ["a"], "volgorde": [5], "pos": 0}).items == [] and
       mz.Wachtrij.uit_dict("onzin").items == [], "een kapot bestand met de wachtrij: gewoon leeg")
 
@@ -1186,6 +1196,35 @@ os._exit(0)
 """)
 klopt((_code, _out) == (0, "True 25 True 250"),
       f"B565: a long search shows the songs as they are found, and goes on where it stopped ({_code}, {_out})")
+
+# B582: closed in the middle of a song that is gone now: the next one starts at its beginning.
+_code, _out = own_process("""
+songs = [MUSIC / f"{i}.wav" for i in range(1, 6)]
+for i, p in enumerate(songs, 1):
+    mm.wav(p, 60, {"TIT2": f"Song {i}"})
+w = rk.Muziek([])
+w.show()
+wait(lambda: w.zoeker is None and w.m_nummers.rowCount() == 5)
+for gone in ([0, 1], [2]):          # songs before it; and then the song itself
+    w.speel_lijst([w.nummer(str(p)) for p in songs if p.exists()], [p for p in songs if p.exists()].index(songs[2]))
+    wait(lambda: w.speler.position() > 0)
+    w.speler.setPosition(30_000)
+    wait(lambda: w.speler.position() >= 30_000)
+    w.close()
+    for i in gone:
+        songs[i].unlink()
+    w = rk.Muziek([])
+    w.show()
+    wait(lambda: w.speler.mediaStatus() == QMediaPlayer.MediaStatus.LoadedMedia, 5)
+    w.speel_pauze()
+    wait(lambda: w.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState)
+    wait(lambda: False, 0.5)
+    print(w.nummer(w.wachtrij.huidig).toon_titel, "in the middle" if w.speler.position() >= 30_000 else "at the beginning", end="; ")
+print(flush=True)
+os._exit(0)
+""")
+klopt((_code, _out) == (0, "Song 3 in the middle; Song 4 at the beginning;"),
+      f"B582: the song that is still there goes on, the one after a song that is gone starts at its beginning ({_code}, {_out})")
 
 # B581: at 150% a cover was made for 100% and then enlarged, so it was blurred, and the note of an album without a cover was
 # far from its middle. Here a cover has black and white lines, each one pixel of the screen wide.

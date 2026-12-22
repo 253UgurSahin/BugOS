@@ -975,6 +975,8 @@ class Muziek(QWidget):
     def _drop_gone(self, gone: set[str] | None) -> None:
         """The songs of last time that are not there any more fall out of the queue."""
         if gone:
+            if self.wachtrij.huidig in gone:
+                self._herstel_positie = 0      # that was the place in a song that is gone
             self.wachtrij = mz.Wachtrij.uit_dict(self.wachtrij.naar_dict(), bestaat=lambda p: p not in gone)
 
     def _queue_changed(self) -> None:

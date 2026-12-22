@@ -1043,7 +1043,6 @@ class Wachtrij:
         if not (isinstance(items, list) and all(isinstance(p, str) for p in items) and isinstance(volgorde, list)
                 and sorted(volgorde) == list(range(len(items))) and type(pos) is int):
             return w
-        huidig = items[volgorde[pos]] if 0 <= pos < len(volgorde) else None
         # Wat er niet meer is, valt weg.
         weg = {i for i, p in enumerate(items) if not bestaat(p)}
         nieuw_nr = {}
@@ -1052,10 +1051,8 @@ class Wachtrij:
                 nieuw_nr[i] = len(nieuw_nr)
         w.items = [p for i, p in enumerate(items) if i not in weg]
         w.volgorde = [nieuw_nr[i] for i in volgorde if i not in weg]
-        if huidig is not None and huidig in w.items:
-            w.pos = w.volgorde.index(w.items.index(huidig)) if w.items.count(huidig) == 1 else min(pos, len(w.volgorde) - 1)
-        else:
-            w.pos = min(max(pos, 0), len(w.volgorde) - 1) if w.volgorde else -1
+        # This song, or the first one after it that is still there; the last one when there is none (B582).
+        w.pos = min(sum(i not in weg for i in volgorde[:max(pos, 0)]), len(w.volgorde) - 1)
         return w
 
 
