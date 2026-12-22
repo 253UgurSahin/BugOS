@@ -5,6 +5,7 @@ Wat we testen, met een nep-thuismap in een tijdelijke map en nep-programma's (aa
   - het overzicht noemt de nieuwe onderdelen: andere mappen, lettertypen, e-mail (Thunderbird en Outlook);
   - extra folders go to your home folder under their own name, also one with a no-break space or an emoji in it;
     '.config' never becomes a hidden folder there, and a folder that is not on the stick is named afterwards;
+  - a file of an extra folder whose name is taken gets a second name, 'cv (2).txt', and the same file never comes twice;
   - lettertypen in ~/.local/share/fonts/Van Windows, zonder iets te overschrijven;
   - Thunderbird: het profiel zonder wachtwoorden, cookies en ImapMail; Windows-paden uit prefs.js; een nieuw
     profiles.ini met dat profiel als standaard (Thunderbird nog niet geïnstalleerd: 'installeer hem in de Winkel');
@@ -21,8 +22,11 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_switch_slimmer.py
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -262,6 +266,74 @@ for home in ODD.values():
 lb.ACTIEF.data["acties"] = [a for a in lb.ACTIEF.data["acties"] if not a["pad"].startswith(
     tuple(str(THUIS / home) for home in ODD.values()))]
 
+# B068: an extra folder can hold a file with a name that your home folder already has (D:\Documents beside
+# C:\Documents). Both stay: the new one becomes 'cv (2).txt', like in Files. The same file does not come twice.
+MINE = {"cv.txt": "cv C", "same.txt": "same", "plans/a.txt": "C", "note": "a file", "thing/x.txt": "in a folder"}
+THEIRS = {"cv.txt": "cv D", "same.txt": "same", "plans/a.txt": "D", "note/in.txt": "in a folder", "thing": "a file",
+          "new.txt": "only D"}
+BOTH = {**MINE, "cv (2).txt": "cv D", "plans/a (2).txt": "D", "note (2)/in.txt": "in a folder", "thing (2)": "a file",
+        "new.txt": "only D"}
+
+
+def put_files(folder: Path, files: dict[str, str], when: int) -> None:
+    for name, text in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(text)
+        os.utime(folder / name, (when, when))
+
+
+def all_files(folder: Path) -> dict[str, str]:
+    return {str(p.relative_to(folder)): p.read_text() for p in folder.rglob("*") if p.is_file()}
+
+
+def run_steps(s: Path) -> list[str]:
+    """The copy steps of the extra folders, run like the window does; how each one went."""
+    went = []
+    for _t, cmd in bo.stappen(s, False, True):
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        bo.na_rsync(cmd)
+        went.append(bo.uitslag(r.returncode, cmd, r.stdout))
+    return went
+
+
+CLASH = TMP / "clash" / "BugOS-Switch"
+WORK = THUIS / "Work"
+put_files(CLASH / "Extra" / "Work", THEIRS, 1_700_000_000)
+(CLASH / "bugos-switch.json").write_text(json.dumps({"versie": 2, "extra": [{"naam": "Work", "map": "Extra/Work"}]}))
+put_files(WORK, MINE, 1_600_000_000)
+_went = run_steps(CLASH)
+klopt(all_files(WORK) == BOTH and _went[-1:] == ["goed"],
+      f"B068: a file whose name is taken stays beside the other one as '(2)' ({_went}, {sorted(all_files(WORK))})")
+_undo = {a["pad"] for a in lb.ACTIEF.data["acties"] if a["soort"] == "bestand"}
+klopt({str(WORK / n) for n in set(BOTH) - set(MINE)} == {p for p in _undo if p.startswith(str(WORK))},
+      "B068: undo knows exactly the files that came from the stick")
+_went = run_steps(CLASH)
+klopt(all_files(WORK) == BOTH and _went[-1:] == ["goed"],
+      f"B068: transferring a second time makes no more copies ({_went}, {sorted(all_files(WORK))})")
+_long = "x" * 251 + ".txt"   # as long as a name can be: there is no room for ' (2)'
+put_files(CLASH / "Extra" / "Work", {_long: "D"}, 1_700_000_000)
+put_files(WORK, {_long: "C"}, 1_600_000_000)
+_went = run_steps(CLASH)
+klopt((WORK / _long).read_text() == "C" and _went[-1:] == ["deels"],
+      f"B068: a file that cannot get a second name counts as left behind ({_went})")
+(CLASH / "Extra" / "Work" / _long).unlink()
+
+
+def full_disk(*_a, **_k):
+    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+
+import bugos_files_acties as fa  # noqa: E402
+(WORK / "cv (2).txt").unlink()
+_cmd, _out, _copy = bo.stappen(CLASH, False, True)[-1][1], io.StringIO(), fa.kopieer_een
+fa.kopieer_een = full_disk
+with contextlib.redirect_stdout(_out):
+    _code = ob.main(_cmd[-3:])
+fa.kopieer_een = _copy
+klopt(bo.uitslag(_code, _cmd, _out.getvalue()) == "vol", f"B068: a full disk is told as a full disk ({_code})")
+shutil.rmtree(WORK)
+lb.ACTIEF.data["acties"] = [a for a in lb.ACTIEF.data["acties"] if not a["pad"].startswith(str(WORK))]
+
 u = ob.zet_lettertypen(S, I)
 klopt((ob.lettertypen_map() / "MijnLetter.ttf").is_file() and u[0].soort == ot.GOED and "fc-cache" in log(),
       "lettertypen: in ~/.local/share/fonts/Van Windows, en fc-cache kent ze meteen")
@@ -432,6 +504,24 @@ klopt("Er is niets om over te zetten" in _l, f"B067: window: none of them on the
 w.close()
 for home in ODD.values():
     shutil.rmtree(THUIS / home, ignore_errors=True)
+lb.pad().unlink(missing_ok=True)
+
+# B068: D:\Documents beside C:\Documents, and a folder in it with the name of a file that you have.
+put_files(CLASH / "Documents", {"cv.txt": "cv C"}, 1_600_000_000)
+put_files(CLASH / "Extra" / "Documents", {"cv.txt": "cv D"}, 1_700_000_000)
+put_files(WORK, MINE, 1_600_000_000)
+(CLASH / "bugos-switch.json").write_text(json.dumps({"versie": 2, "mappen": ["Documents"], "extra": [
+    {"naam": "Documents", "map": "Extra/Documents"}, {"naam": "Work", "map": "Extra/Work"}]}))
+w = transfer(CLASH)
+_l = " | ".join(lines(w.samenvatting))
+_cv = [THUIS / "Documents" / "cv.txt", THUIS / "Documents" / "cv (2).txt"]
+klopt([p.read_text() if p.is_file() else None for p in _cv] == ["cv C", "cv D"] and all_files(WORK) == BOTH
+      and "(2) achter de naam" in _l and w.titel.text() == "Alles staat op BugOS",
+      f"B068: window: both files are there, and the summary says why one has (2) ({w.titel.text()} | {_l})")
+w.close()
+shutil.rmtree(WORK)
+for p in _cv:
+    p.unlink(missing_ok=True)
 lb.pad().unlink(missing_ok=True)
 os.environ["BUGOS_SCHIJVEN"] = str(TMP / "geen-schijven")
 

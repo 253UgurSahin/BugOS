@@ -13,10 +13,16 @@ bugos_overstap_logboek), zodat 'Alles terugdraaien' het weer weg kan halen. Nooi
 
 from __future__ import annotations
 
+import errno
+import filecmp
 import os
 import re
 import shutil
+import signal
+import stat
 import subprocess
+import sys
+import time
 import unicodedata
 from pathlib import Path
 
@@ -82,9 +88,96 @@ def extra_missing(bron: Path, i: dict) -> list[ot.Uitslag]:
 
 
 def extra_doel(naam: str) -> Path:
-    """Waar een extra map komt: in je Thuismap, onder dezelfde naam. Bestaat die al, dan komen de bestanden erbij
-    (rsync --ignore-existing: wat er al staat, wordt nooit overschreven)."""
+    """Where an extra folder goes: in your home folder, under the same name. When that one is already there, the files
+    are added to it (rsync --ignore-existing: what is there is never overwritten; see keep_both for the names)."""
     return Path.home() / naam
+
+
+# rsync leaves a file on the stick when something in your home folder already has its name. In an extra folder that can
+# be another file (D:\Documents beside C:\Documents). So an extra folder gets a second step, after rsync: this module
+# as a program (see main), which the window can follow, stop and undo just like rsync.
+
+def keep_both_step(source: Path, target: Path, log: Path) -> list[str]:
+    """The command for that second step, with the source and the target last, like for rsync."""
+    return [sys.executable, str(Path(__file__).resolve()), f"--log-file={log}", f"{source}/", f"{target}/"]
+
+
+def _same_file(new: Path, there: Path) -> bool:
+    """The same file: the same size and exactly the same time (rsync gives its copy the time of the file on the stick),
+    or else the same content."""
+    try:
+        a, b = new.stat(), there.stat()
+        return (stat.S_ISREG(b.st_mode) and a.st_size == b.st_size
+                and (a.st_mtime_ns == b.st_mtime_ns or filecmp.cmp(new, there, shallow=False)))
+    except OSError:
+        return False
+
+
+def keep_both(source: Path, target: Path, put, handled=lambda: None) -> int:
+    """Copy what rsync left on the stick to a free name, like Files does: 'cv (2).txt' when there is another cv.txt.
+    The same file does not come twice. put(kind, path): this new file (">f") or folder ("cd") is there now; handled():
+    one more file looked at. Returns how many could not come along; a full disk is an OSError."""
+    from bugos_files_acties import is_real_dir, kopieer_een
+    left, todo = 0, [(source, target)]
+    while todo:
+        folder, into = todo.pop()
+        try:
+            items = sorted(folder.iterdir())
+        except OSError:
+            left += 1
+            continue
+        for item in items:
+            try:
+                is_folder = is_real_dir(item)
+                if not is_folder and (item.is_symlink() or not item.is_file()):
+                    continue   # (rsync leaves shortcuts and devices as well)
+                there, n = into / item.name, 2
+                while os.path.lexists(there) and not (is_real_dir(there) if is_folder else _same_file(item, there)):
+                    there = into / (f"{item.name} ({n})" if is_folder else f"{item.stem} ({n}){item.suffix}")
+                    n += 1
+                if is_folder:
+                    if not os.path.lexists(there):
+                        there.mkdir()
+                        put("cd", there)
+                    todo.append((item, there))
+                    continue
+                if not os.path.lexists(there):
+                    new = kopieer_een(item, into, False, stop=lambda: False, name=there.name)
+                    if new is None:
+                        left += 1
+                    else:
+                        put(">f", new)
+                handled()
+            except OSError as e:
+                if e.errno in (errno.ENOSPC, errno.EDQUOT):
+                    raise
+                left += 1
+    return left
+
+
+def main(args: list[str]) -> int:
+    """--log-file=<log> <folder on the stick>/ <folder in your home folder>/: keep_both, with the output, the log
+    lines and the exit codes of rsync (23: some files could not come along, 11: the disk is full)."""
+    log, source, target = Path(args[0].removeprefix("--log-file=")), Path(args[1]), Path(args[2])
+    total = sum(len(files) for _path, _folders, files in os.walk(source))
+    count = 0
+
+    def handled() -> None:
+        nonlocal count
+        count += 1
+        if count * 100 // total != (count - 1) * 100 // total:
+            print(f"{count * 100 // total}%", flush=True)
+
+    with open(log, "a", encoding="utf-8", errors="surrogateescape") as lines:
+        def put(kind: str, path: Path) -> None:
+            print(f"{time.strftime('%Y/%m/%d %H:%M:%S')} [{os.getpid()}] {kind}+++++++++ {path.relative_to(target)}",
+                  file=lines, flush=True)
+
+        try:
+            return 23 if keep_both(source, target, put, handled) else 0
+        except OSError:
+            print("No space left on device", flush=True)
+            return 11
 
 
 # ================================================================ lettertypen ===
@@ -344,3 +437,9 @@ def cloud_uitslag(i: dict) -> list[ot.Uitslag]:
                "OneDrive: open it in Firefox at onedrive.live.com.")).format(
                   n=aantal, v=(t(" (bijv. {b})", " (e.g. {b})").format(b=ot._kort(voorbeelden, 3)) if voorbeelden else ""))
     return [ot.Uitslag("bestanden", ZELF, tekst)]
+
+
+if __name__ == "__main__":
+    # 'Stop' in the window: end at once, without a half file (kopieer_een removes it).
+    signal.signal(signal.SIGTERM, lambda *_args: sys.exit(20))
+    sys.exit(main(sys.argv[1:]))

@@ -101,18 +101,21 @@ def stappen(bron: Path, met_bestanden: bool = True, met_extra: bool = False) -> 
                               _rsync(bron / win, gebruikersmap(xdg, win), win)))
     if met_extra:
         for nr, (naam, pad) in enumerate(ob.extra_mappen(bron, info(bron))):
-            lijst.append((t(f"{naam} terugzetten...", f"Restoring {naam}..."),
-                          _rsync(pad, ob.extra_doel(naam), f"extra-{nr}")))
+            tekst, doel = t(f"{naam} terugzetten...", f"Restoring {naam}..."), ob.extra_doel(naam)
+            lijst.append((tekst, _rsync(pad, doel, f"extra-{nr}")))
+            # And then the files that rsync left, because their name is taken: those get a second name.
+            lijst.append((tekst, ob.keep_both_step(pad, doel, rsync_log(f"extra-{nr}-both"))))
     return lijst
 
 
-def na_rsync(cmd: list[str]) -> None:
-    """Na één rsync: de nieuwe bestanden en mappen in het logboek (uit zijn --log-file)."""
+def na_rsync(cmd: list[str]) -> bool:
+    """After one step: its new files and folders go in the undo log (from its --log-file). Were there any?"""
     log = next((c.split("=", 1)[1] for c in cmd if c.startswith("--log-file=")), None)
     if log is None or lb.ACTIEF is None:
-        return
+        return False
     bestanden, mappen = lb.lees_rsync_log(Path(log), Path(cmd[-1].rstrip("/")))
     lb.ACTIEF.bestanden_erbij(bestanden, mappen)
+    return bool(bestanden or mappen)
 
 
 def vrije_naam(pad: Path) -> Path:
@@ -498,6 +501,7 @@ def venster() -> int:
             self.wachtrij: list[tuple[str, list[str]]] = []
             self.nu: list[str] = []
             self.deels: list[str] = []
+            self.second_names = False   # a file of an extra folder became 'name (2)': its name was taken
             self.bron: Path | None = None
             self.werk: QThread | None = None
             self.schakelaars: dict[str, Schuif] = {}
@@ -803,9 +807,12 @@ def venster() -> int:
                 alles += ob.cloud_uitslag(info(self.bron))
             extra = ob.extra_mappen(self.bron, info(self.bron)) if "extra" in self.keuze else []
             if extra:
-                alles.append(ot.Uitslag("extra", ot.GOED, t("Ze staan in je Thuismap: {m}.",
-                                                            "They are in your Home folder: {m}.").format(
-                                            m=ot._kort([n for n, _p in extra]))))
+                tekst = t("Ze staan in je Thuismap: {m}.", "They are in your Home folder: {m}.").format(
+                    m=ot._kort([n for n, _p in extra]))
+                if self.second_names:
+                    tekst += " " + t("Bestanden met een naam die er al was, hebben (2) achter de naam.",
+                                     "Files with a name that was already there have (2) after it.")
+                alles.append(ot.Uitslag("extra", ot.GOED, tekst))
             if "extra" in self.keuze or "extra" not in self.schakelaars:
                 alles += ob.extra_missing(self.bron, info(self.bron))
             alles += uitslagen
@@ -842,8 +849,9 @@ def venster() -> int:
                     self.balk.setValue(int(stuk[:-1]))
 
         def klaar(self, code: int, _s) -> None:
-            # Eerst: wat deze rsync neerzette, in het logboek (ook na stoppen of een fout: dat staat er dan wel).
-            na_rsync(self.nu)
+            # First: what this step put there goes in the undo log (also after a stop or an error: it is there).
+            if na_rsync(self.nu) and self.nu[0] != "rsync":
+                self.second_names = True
             if self.gestopt:
                 # Gestopt: zeg het, en de volgende keer begint gewoon opnieuw (ook als je het venster weer opende) (U241).
                 self.gestopt = False
@@ -854,7 +862,9 @@ def venster() -> int:
                 self.vrij()
                 return
             soort = uitslag(code, self.nu, getattr(self, "uitvoer", ""))
-            if soort == "deels":
+            if soort == "deels" and self.wachtrij and self.wachtrij[0][1][-2:] == self.nu[-2:]:
+                pass   # the next step goes through the same folder again, and says itself what is left
+            elif soort == "deels":
                 self.deels.append(Path(self.nu[-2].rstrip("/")).name)
             elif soort != "goed":
                 self.melding.zet(t("Je computer is vol. Maak eerst ruimte (bijv. de prullenbak leegmaken in Bestanden) "
@@ -932,6 +942,7 @@ def venster() -> int:
             self.keuze = {k for k, s in self.schakelaars.items() if s.isChecked()}
             self.gestopt = False
             self.deels = []
+            self.second_names = False
             self.wachtrij[:] = stappen(self.bron, "bestanden" in self.keuze, "extra" in self.keuze)
             if not self.wachtrij and not (self.keuze & set(NA_DE_BESTANDEN)):
                 # Stick eruit, of alleen het lijstje zonder mappen: niet 'Klaar!' zeggen (U140).
