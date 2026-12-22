@@ -26,6 +26,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QW
 LIJN.setdefault("delen", pl.SHARE_ICON)
 DEVICES_MS = 2000
 TRANSFERS_MS = 500
+UNANNOUNCED_S = 2   # after that a transfer that KDE did not announce is over
 PAIR_TIMEOUT_S = 60
 KILLED = 1   # KJob::KilledJobError: the transfer was cancelled
 
@@ -272,6 +273,7 @@ class SharePicker(QWidget):
             if not ok:
                 send.update(state="failed", why=t("Kan niet versturen", "Couldn't send"))
             else:
+                send["asked"] = time.time()
                 self.transfers_timer.start()   # without the agent Plasma shows the progress; the row says so
             self.show_devices()
         op_achtergrond(self, lambda: pl.share(d.id, self.files), done)
@@ -297,6 +299,7 @@ class SharePicker(QWidget):
     def show_transfers(self, jobs) -> None:
         jobs = [j for j in (jobs or []) if j.get("sending")]
         claimed = {s.get("job") for s in self.sends.values() if s.get("job")}
+        now = time.time()
         for dev_id, send in self.sends.items():
             if send["state"] != "sending":
                 continue
@@ -308,6 +311,11 @@ class SharePicker(QWidget):
                     send["job"] = job["id"]
                     claimed.add(job["id"])
             if job is None:
+                # KDE announces a transfer after half a second. A small file is there before that, without a word (B178).
+                # (Not while something is still being sent: a file can also join a transfer that already runs.)
+                busy = any(not j.get("done") and j["id"] not in claimed for j in jobs)
+                if not send.get("job") and not busy and now - send.get("asked", now) > UNANNOUNCED_S:
+                    send.update(state="sent")
                 continue
             send["percent"] = job.get("percent", 0)
             if job.get("done"):

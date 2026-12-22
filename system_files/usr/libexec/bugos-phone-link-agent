@@ -11,8 +11,9 @@ Started with bugos-phone-link.service (Wants=, PartOf=). It:
     a device is paired;
   * is org.kde.JobViewServer (KDE's job progress, org.kde.JobViewServerV2 / JobViewV3) when nobody else is, as in
     the BugOS shell session: KDE Connect's sends and receives report their progress here, and the Share picker reads
-    them (Transfers) and cancels them (Cancel). Jobs of other apps get a view and are otherwise ignored. In the classic
-    Plasma session plasmashell has that name and shows the progress itself.
+    them (Transfers) and cancels them (Cancel). KDE programs look for it as org.kde.kuiserver (B178); all but KDE Connect
+    are told to keep their own progress window. Jobs of other apps get a view and are otherwise ignored. In the classic
+    Plasma session plasmashell has those names and shows the progress itself.
 
 On the session bus as org.bugos.PhoneLink (/org/bugos/PhoneLink): Transfers() -> s (JSON), TracksTransfers() -> b,
 Cancel(s id) -> b. One line per step in the journal (journalctl -t bugos-phone-link).
@@ -28,6 +29,7 @@ sys.path.insert(0, os.environ.get("BUGOS_PHONE_LINK_PY", "/usr/lib/bugos/python"
 
 NOTIFICATIONS = "org.freedesktop.Notifications"
 JOB_SERVER = "org.kde.JobViewServer"
+KUISERVER = "org.kde.kuiserver"
 
 
 def main() -> int:
@@ -99,10 +101,19 @@ def main() -> int:
                 views.pop(stale, None)
             return dbus.ObjectPath(path)
 
+        @dbus.service.method(KUISERVER, in_signature="", out_signature="b", sender_keyword="sender")
+        def requiresJobTracker(self, sender=None):  # noqa: N802
+            """Does this program have to show the progress itself? KDE Connect does not; the others do, as without us."""
+            try:
+                return str(sender) != str(bus.get_name_owner(pl.SERVICE))
+            except dbus.DBusException:
+                return True
+
     tracking = bus.request_name(JOB_SERVER, dbus.bus.NAME_FLAG_DO_NOT_QUEUE) in (
         dbus.bus.REQUEST_NAME_REPLY_PRIMARY_OWNER, dbus.bus.REQUEST_NAME_REPLY_ALREADY_OWNER)
     if tracking:
         JobServer(bus, "/JobViewServer")
+        bus.request_name(KUISERVER, dbus.bus.NAME_FLAG_DO_NOT_QUEUE)   # after the object: KDE looks once and remembers it
         pl.log("agent: tracking KDE Connect's transfers (org.kde.JobViewServer)")
     else:
         pl.log("agent: another job server runs (Plasma); transfers show there")

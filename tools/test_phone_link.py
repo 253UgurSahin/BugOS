@@ -266,6 +266,7 @@ XML = """<node>
  <method name="Requests"><arg type="as" direction="in"/></method>
  <method name="Reachable"><arg type="s" direction="in"/><arg type="b" direction="in"/></method>
  <method name="Action"><arg type="u" direction="in"/><arg type="s" direction="in"/></method>
+ <method name="Announce"><arg type="s" direction="in"/><arg type="s" direction="out"/></method>
  <method name="State"><arg type="s" direction="out"/></method></interface>
 </node>"""
 INFO = {i.name: i for i in Gio.DBusNodeInfo.new_for_xml(XML).interfaces}
@@ -353,6 +354,24 @@ def method(c, sender, path, iface, name, params, inv):
                          GLib.Variant("(us)", (args[0], args[1])))
     elif name == "State":
         out = GLib.Variant("(s)", (json.dumps({"devices": DEV, "name": state["name"]}),))
+    elif name == "Announce":
+        # What KDE does for every job (KDynamicJobTracker and KUiServerV2JobTracker, 6.32), from KDE Connect's own connection:
+        # look for the job server as org.kde.kuiserver, ask if the program has to show a window of its own, then get a view.
+        def ask(service, iface, member, params=None):
+            return conn.call_sync(service, "/JobViewServer", iface, member, params, None, 0, 5000, None).unpack()[0]
+        try:
+            if "org.kde.JobViewServerV2" not in ask("org.kde.kuiserver", "org.freedesktop.DBus.Introspectable",
+                                                    "Introspect"):
+                answer = "own window: no JobViewServerV2"
+            elif ask("org.kde.kuiserver", "org.kde.kuiserver", "requiresJobTracker"):
+                answer = "own window: requiresJobTracker"
+            else:
+                hints = {"title": GLib.Variant("s", "Sending to Pixel"), "descriptionValue1": GLib.Variant("s", args[0])}
+                answer = ask("org.kde.JobViewServer", "org.kde.JobViewServerV2", "requestView",
+                             GLib.Variant("(sia{sv})", ("org.kde.kdeconnect.daemon", 1, hints)))
+        except GLib.Error as e:
+            answer = "own window: " + e.message
+        out = GLib.Variant("(s)", (answer,))
     inv.return_value(out)
 
 def on_cancel(c, sender, path, iface, signal, params):
@@ -617,11 +636,13 @@ else:
     time.sleep(1)
     check(len(fake_calls("cancelPairing")) == n, "pairing: a phone with Phone Link on goes through")
 
-    code, out = busctl("call", "org.kde.JobViewServer", "/JobViewServer", "org.kde.JobViewServerV2", "requestView",
-                       "sia{sv}", "org.kde.kdeconnect.daemon", "1", "2", "title", "s", "Sending to Pixel",
-                       "descriptionValue1", "s", "a b.jpg")
-    view = pl.unwrap(json.loads(out))[0] if code == 0 else ""
-    if view:
+    # B178: the agent only had the name org.kde.JobViewServer, and KDE looks for org.kde.kuiserver.
+    view = (control("Announce", "s", "a b.jpg") or [""])[0]
+    check(view.startswith("/org/kde/JobViewServer/JobView_"), f"B178: KDE Connect reports its transfers to the agent ({view!r})")
+    code, out = busctl("call", "org.kde.kuiserver", "/JobViewServer", "org.kde.kuiserver", "requiresJobTracker")
+    check(code == 0 and pl.unwrap(json.loads(out)) == [True],
+          f"B178: another KDE app keeps its own progress window: nobody would show it here ({out.strip()!r})")
+    if view.startswith("/"):
         busctl("call", "org.kde.JobViewServer", view, "org.kde.JobViewV3", "update", "a{sv}", "2",
                "processedBytes", "t", "40", "totalBytes", "t", "160")
     jobs = pl.transfers()
@@ -730,6 +751,21 @@ out["progress"] = [row.bar.value(), row.uitleg.text()]
 store["transfers"][0].update(done=True, percent=100)
 picker.refresh_transfers(); settle()
 out["sent"] = row.uitleg.text()
+# B178: a small file is on the phone within half a second, and KDE announces nothing before that.
+picker = ns.SharePicker([str(f)])
+settle()
+row = picker.rows["a1b2c3d4_phone"]
+store["transfers"] = [{"id": "6", "sending": True, "percent": 10, "done": False, "code": 0, "error": "",
+                       "started": time.time() - 60, "file": "film.mov"}]
+row.button.click(); settle()
+picker.refresh_transfers(); settle()
+out["small"] = [row.uitleg.text()]
+picker.sends["a1b2c3d4_phone"]["asked"] = time.time() - 5
+picker.refresh_transfers(); settle()
+out["small"].append(row.uitleg.text())
+store["transfers"] = []
+picker.refresh_transfers(); settle()
+out["small"].append(row.uitleg.text())
 pl.save({"phone_link": False, "nearby": "off"})
 off = ns.SharePicker([str(f)])
 settle()
@@ -775,6 +811,8 @@ check(out.get("picker") == ["a1b2c3d4_phone", "c9d0e1f2_laptop"]
 check(out.get("sending") == ["sending", "Cancel"], f"picker: Send starts, with Cancel ({out.get('sending')})")
 check(out.get("progress") == [40, "Sending… 40%"], f"picker: progress from the agent ({out.get('progress')})")
 check(out.get("sent") == "Sent", f"picker: done ({out.get('sent')!r})")
+check(out.get("small") == ["Sending… 0%", "Sending… 0%", "Sent"],
+      f"B178: picker: a file that KDE never announces is sent, once nothing is being sent any more ({out.get('small')})")
 check("Nearby sharing is off" in out.get("off_rows", []) and out.get("after_turn_on") == "mine",
       f"picker: with both off it says so, and Turn on sets My devices only ({out.get('off_rows')})")
 check(out.get("share_file") is True and out.get("share_folder") is False and out.get("usable") == [str(f_sample)],
