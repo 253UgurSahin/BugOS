@@ -758,7 +758,7 @@ class Videos(QWidget):
         self._melding_klok = QTimer(self, singleShot=True, interval=8000, timeout=lambda: self.melding(""))
         self._onthoud_klok = QTimer(self, interval=30_000, timeout=self.save_place)     # (not more often: it wears an SSD)
         self._ondertitel_klok = QTimer(self, interval=100, timeout=self._ondertitel_bij)
-        self._verberg_klok = QTimer(self, singleShot=True, interval=VERBERG_MS, timeout=self._verberg_balken)
+        self._verberg_klok = QTimer(self, singleShot=True, timeout=self._verberg_balken)
         self._osd_klok = QTimer(self, singleShot=True, timeout=self._osd_weg)
 
         lay = QVBoxLayout(self)
@@ -2155,7 +2155,7 @@ class Videos(QWidget):
         self.doek.zet_omhoog(self.s_onder.height() - bugos_ui.px(24))
         self._verberg_klok.stop()
         if not blijf and self._speelt() and self.speelt_pagina():
-            self._verberg_klok.start()
+            self._verberg_klok.start(VERBERG_MS)
 
     def _verberg_balken(self) -> None:
         """Na een paar seconden zonder muis: alleen het beeld (en geen muispijl), ook in een gewoon venster."""
@@ -2166,7 +2166,7 @@ class Videos(QWidget):
             plek = balk.mapFromGlobal(QCursor.pos())
             kind = balk.childAt(plek)
             if balk.rect().contains(plek) and kind is not None and kind is not balk:
-                self._verberg_klok.start()
+                self._verberg_klok.start(VERBERG_MS)
                 return
         if QApplication.activePopupWidget() is not None:
             return

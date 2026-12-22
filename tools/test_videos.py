@@ -752,6 +752,19 @@ _told = [bars_gone()]
 press(Qt.Key.Key_Space)
 klopt(_told == [True] and v.speler.playbackState() == P.PausedState and v.speelt_pagina(),
       "B643: when they are gone again, space pauses the film, and does not press a button that you do not see")
+# B654: once the mouse had left the film, the buttons went away 0.6 seconds after every move, until you closed Videos.
+v.speler.play()
+wacht(lambda: v.speler.playbackState() == P.PlayingState, 2)
+_stay = []
+for _ in range(2):
+    v._toon_balken()
+    _stay.append(v._verberg_klok.remainingTime())
+    QApplication.sendEvent(v.doek, QEvent(QEvent.Type.Leave))
+_mouse, rk.QCursor = rk.QCursor, type("OnPlay", (), {"pos": staticmethod(lambda: v.k_speel.mapToGlobal(v.k_speel.rect().center()))})
+v._verberg_balken()
+_stay.append(v._verberg_klok.remainingTime())
+rk.QCursor = _mouse
+klopt(v.s_onder.isVisible() and min(_stay) > 2000, f"B654: also after the mouse left the film, the buttons stay 2.5 seconds ({_stay} ms)")
 
 
 
