@@ -1245,7 +1245,7 @@ class Videos(QWidget):
             QPushButton#beeldknop[ring="true"] {{ border: 2px solid rgba(255,255,255,0.8); }}
             QPushButton#beeldknop:disabled {{ background: transparent; }}
             QPushButton#pil, QPushButton#pil_hoofd {{ background: rgba(255,255,255,0.16); color: white; border: none;
-                border-radius: 16px; padding: 8px 16px; font-weight: 600; }}
+                border-radius: 16px; min-height: {bugos_ui.px(32) - 12}px; padding: 6px 16px; font-weight: 600; }}
             QPushButton#pil:hover {{ background: rgba(255,255,255,0.26); }}
             QPushButton#pil_hoofd {{ background: {K['accent']}; color: {K['accent_tekst']}; }}
             QPushButton#pil_hoofd:hover {{ background: {K['knop_hoofd_hover']}; }}

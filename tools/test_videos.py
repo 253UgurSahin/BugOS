@@ -264,7 +264,7 @@ from PySide6.QtGui import QAction, QColor, QFont, QImage, QKeyEvent  # noqa: E40
 from PySide6.QtMultimedia import QMediaMetaData, QMediaPlayer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
-app = QApplication.instance() or QApplication([])
+app = rk.maak_app("bugos-videos", "bugos-videos.desktop", ["test"])
 rk.videomap = lambda: VIDEOS
 gestart: list = []
 rk.start = lambda *cmd: gestart.append(cmd) or True
@@ -967,6 +967,15 @@ klopt(_told == ["'codec' kan niet afgespeeld worden.\nVLC uit de Winkel kan meer
 _pills = v.foutvlak.findChildren(QPushButton)
 klopt(len(_pills) == 2 and all(is_pill(v, b) and b.height() == 32 for b in _pills),
       f"B603: the buttons there have round ends too ({', '.join(b.text() for b in _pills)})")
+# With a font of your own the lines are lower or higher than with Inter. The buttons were then 31 px high, without round
+# ends (Qt leaves those out when a corner is more than half the height), or 34.
+_sizes = {}
+for _px in (10, 13, 14):
+    v.foutvlak.setStyleSheet(f"QPushButton {{ font-size: {_px}px; }}")
+    app.processEvents()
+    _sizes[_px] = [(b.height(), is_pill(v, b)) for b in _pills]
+v.foutvlak.setStyleSheet("")
+klopt(all(x == [(32, True)] * 2 for x in _sizes.values()), f"B603: and are 32 px high with every font ({_sizes})")
 
 # B556: open the same file again. Qt skips the address it has already, so a file that did not play did nothing at all the
 # second time, and a file that was replaced since stayed the old one.
