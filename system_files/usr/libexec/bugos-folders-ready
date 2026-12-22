@@ -1,0 +1,26 @@
+#!/usr/bin/bash
+# bugos-folders-ready - ExecCondition of xdg-user-dirs.service (its drop-in 50-bugos-drives.conf).
+#
+# That service runs before the desktop at every sign-in, and a personal folder (Documents, Pictures ...) that is gone goes back
+# to your home folder. BugOS opens the drives inside the computer a moment later, so with Documents on a second drive that
+# happened after every restart (B243). Exit 1: one of the folders is on a drive that is not open, so do not look yet.
+# bugos-open-drives starts the service again when it has opened the drives.
+
+file="${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs"
+[ -r "$file" ] || exit 0   # a new user: it makes the folders
+# XDG_DOCUMENTS_DIR="$HOME/Documents": a piece of shell script by design, 'xdg-user-dir' reads it like this too.
+# shellcheck source=/dev/null
+. "$file"
+home="$(readlink -m "$HOME")"
+while read -r name; do
+    [ ! -d "${!name}" ] || continue
+    folder="$(readlink -m "${!name}")"   # (it can also be a link in your home folder)
+    [ "${folder%/*}" != "$home" ] || continue
+    # The nearest folder above it that is there. Is that on a drive of the system, then nothing is open at that place.
+    while [ ! -e "$folder" ]; do folder="${folder%/*}"; folder="${folder:-/}"; done
+    if stat -c %d / /run /var "$home" 2>/dev/null | grep -qx "$(stat -c %d "$folder")"; then
+        echo "$name is on a drive that is not open: not looking for folders that are gone."
+        exit 1
+    fi
+done < <(grep -o '^XDG_[A-Z]*_DIR' "$file")
+exit 0

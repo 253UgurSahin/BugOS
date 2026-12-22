@@ -481,6 +481,14 @@ klopt '[ ! -f /usr/share/applications/org.kde.filelight.desktop ] || grep -qx "N
 klopt '! rpm -q firefox >/dev/null 2>&1' "Firefox: geen pakket in het beeld (Firefox komt als Flatpak)"
 
 klopt '! grep -qE "^(TEMPLATES|PUBLICSHARE)=" /etc/xdg/user-dirs.defaults && grep -q "^DOCUMENTS=" /etc/xdg/user-dirs.defaults'     "thuismap: een nieuwe gebruiker krijgt geen lege mappen Templates en Public (zoals Windows)"
+# B243: Fedora starts xdg-user-dirs-update with this unit (and not with its autostart entry), so our condition for it counts; and
+# the condition reads what the real program writes.
+_moved="$(mktemp -d)"
+( export HOME="$_moved" XDG_CONFIG_HOME="$_moved/.config"; xdg-user-dirs-update; /usr/libexec/bugos-folders-ready >/dev/null; echo $?
+    xdg-user-dirs-update --set DOCUMENTS "/run/media/x/My \"Data\"/Documents"; /usr/libexec/bugos-folders-ready >/dev/null; echo $? ) >"$_moved/codes" 2>/dev/null
+klopt '[ "$(systemctl --global is-enabled xdg-user-dirs.service 2>/dev/null)" = enabled ] && grep -qx "X-systemd-skip=true" /etc/xdg/autostart/xdg-user-dirs.desktop && [ "$(paste -sd " " "$_moved/codes")" = "0 1" ]' \
+    "personal folders: one on a drive that is not open yet stays where it is at sign-in ($(paste -sd " " "$_moved/codes"))"
+rm -rf "$_moved"
 
 # 5b. Het startmenu toont alleen programma's met een gewone naam (style.sh: hernoemen en verbergen).
 #     Geen KDE-namen (KFind, Krfb, KCharSelect...), geen hulpjes voor gevorderden.

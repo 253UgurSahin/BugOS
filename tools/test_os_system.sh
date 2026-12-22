@@ -1827,6 +1827,46 @@ rm -rf "$TMP/etc-bugos" "$TMP/var-bugos"
 nep systemctl 'exit 0'
 nep rpm-ostree 'exit 0'
 
+# B243: Documents on a second drive was back in your home folder after every restart. xdg-user-dirs-update runs before the
+# desktop and gives a folder that is gone back to the home folder; BugOS opens the drives after it. So not while a personal
+# folder is on a drive that is not open, and again when the drives are open.
+mkdir -p "$TMP/moved/.config" "$TMP/moved/Documents"
+open="$(mktemp -d -p /dev/shm)"   # an open drive: another one than those of the system and the home folder
+may_look() {  # may_look LINE...: with these lines in user-dirs.dirs, may xdg-user-dirs-update look for folders that are gone?
+    printf '%s\n' "# made by xdg-user-dirs-update" "$@" >"$TMP/moved/.config/user-dirs.dirs"
+    HOME="$TMP/moved" XDG_CONFIG_HOME="$TMP/moved/.config" bash "$ROOT/system_files/usr/libexec/bugos-folders-ready" >"$TMP/uit" 2>&1
+    echo $?
+}
+own='XDG_DOCUMENTS_DIR="$HOME/Documents"'
+a="$(HOME="$TMP/leeg" XDG_CONFIG_HOME="$TMP/leeg/.config" bash "$ROOT/system_files/usr/libexec/bugos-folders-ready" 2>/dev/null; echo $?)"
+b="$(may_look "$own")"; c="$(may_look "$own" 'XDG_MUSIC_DIR="$HOME/Music"')"
+klopt '[ "$a$b$c" = 000 ]' "B243: a new user, or folders in your home, there or not: xdg-user-dirs-update does what it always did ($a$b$c)"
+a="$(may_look "$own" 'XDG_PICTURES_DIR="/run/media/tester/Data/Pictures"')"
+b="$(may_look 'XDG_PICTURES_DIR="/mnt/My \$ drive/Photos 1"' "$own")"
+ln -s /run/media/tester/Data/Videos "$TMP/moved/Videos"; c="$(may_look "$own" 'XDG_VIDEOS_DIR="$HOME/Videos"')"
+klopt '[ "$a$b$c" = 111 ] && grep -q "XDG_VIDEOS_DIR" "$TMP/uit"' \
+    "B243: ... one on a drive that is not open (yet), also through a link: nothing goes back to the home folder ($a$b$c)"
+mkdir "$open/Photos"; a="$(may_look "XDG_PICTURES_DIR=\"$open/Photos\"" "$own")"
+rmdir "$open/Photos"; b="$(may_look "XDG_PICTURES_DIR=\"$open/Photos\"" "$own")"
+klopt '[ "$a$b" = 00 ]' "B243: ... the drive is open: a folder that is really gone does go back ($a$b)"
+rmdir "$open"
+klopt 'grep -qx "ExecCondition=/usr/libexec/bugos-folders-ready" "$SD/user/xdg-user-dirs.service.d/50-bugos-drives.conf"' \
+    "B243: ... its service asks that first"
+nep lsblk 'echo "{\"blockdevices\":[{\"name\":\"sdb\",\"path\":\"/dev/sdb\",\"type\":\"disk\",\"size\":500107862016,\"tran\":\"sata\",\"children\":[
+    {\"name\":\"sdb1\",\"path\":\"/dev/sdb1\",\"type\":\"part\",\"size\":500106813440,\"fstype\":\"$(cat "'"$TMP"'/fstype")\",\"label\":\"Data\",\"mountpoints\":[null]}]}]}"'
+nep udisksctl 'echo "open $3" >>"'"$TMP"'/drives"'
+nep systemctl 'echo "$*" >>"'"$TMP"'/drives"'
+open_drives() {
+    echo "$1" >"$TMP/fstype"; : >"$TMP/drives"
+    HOME="$TMP/moved" PATH="$TMP/bin:$PATH" PYTHONPATH="$ROOT/system_files/usr/lib/bugos/python" \
+        python3 "$ROOT/system_files/usr/bin/bugos-open-drives" 2>/dev/null
+    paste -sd ',' "$TMP/drives"
+}
+a="$(open_drives ntfs)"; b="$(open_drives crypto_LUKS)"
+klopt '[ "$a" = "open /dev/sdb1,--user start --no-block xdg-user-dirs.service" ] && [ -z "$b" ]' \
+    "B243: ... and it is started again when the drives are open ($a; nothing to open: $b)"
+rm -f "$TMP/bin/lsblk" "$TMP/bin/udisksctl"; nep systemctl 'exit 0'
+
 # Permissions in the image: build.sh sets every file from system_files to 0644 and then restores 0755 with its
 # 'chmod 0755 <patterns>' lines. Every file that is executable in the repository must match one of those patterns,
 # or it lands in the image as 0644 (the system-sleep hook did: systemd-sleep skips a non-executable hook).

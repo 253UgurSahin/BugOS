@@ -14,7 +14,12 @@ from bugos_drives import auto_open_stappen, schijven  # noqa: E402
 
 
 def main() -> int:
-    for opdracht in auto_open_stappen(schijven()):
+    stappen = auto_open_stappen(schijven())
+    if stappen:
+        # A personal folder (Documents ...) that is gone goes back to the home folder. Look for those when the drives are open,
+        # see bugos-folders-ready (B243).
+        stappen.append(["systemctl", "--user", "start", "--no-block", "xdg-user-dirs.service"])
+    for opdracht in stappen:
         try:
             subprocess.run(opdracht, capture_output=True, timeout=60)
         except (OSError, subprocess.SubprocessError):
