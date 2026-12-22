@@ -665,15 +665,13 @@ class AdvancedPages:
         boom.setEnabled(not beschermd and hoofd is not None)
         menu.addSeparator()
         prioriteit = menu.addMenu(t("Prioriteit instellen", "Set priority"))
-        if regel is None or regel.beschermd or not regel.eigen:
+        if beschermd or hoofd is None:
             prioriteit.setEnabled(False)
-            if taak is not None and len(taak.pids) > 1 and regel is None:
-                prioriteit.setToolTip(t("Kies eerst één proces van dit programma.", "Choose one process of this program first."))
         else:
-            huidig = bt.priority_level(regel.nice)
-            for niveau, nice in bt.PRIORITIES:
+            huidig = bt.priority_level(bt.current_weight(hoofd))
+            for niveau, _weight in bt.PRIORITIES:
                 actie = prioriteit.addAction(bt.priority_text(niveau),
-                                             lambda n=nice, r=regel: self.zet_prioriteit(r, n))
+                                             lambda n=niveau: self.zet_prioriteit(taak, hoofd, n))
                 actie.setCheckable(True)
                 actie.setChecked(niveau == huidig)
         menu.addSeparator()
@@ -797,42 +795,31 @@ class AdvancedPages:
         self.melding_hier().toon(t("{naam} wordt beëindigd…", "Ending {naam}…").replace("{naam}", naam), seconden=6)
         self.op_achtergrond(werk, klaar)
 
-    def zet_prioriteit(self, regel: bt.ProcesRegel, nice: int) -> None:
-        """Set priority (renice). Lower is allowed for your own processes; higher asks for the administrator."""
-        melding = self.melding_hier()
-        niveau = bt.priority_text(bt.priority_level(nice))
-        if self.draad.voorbeeld:
-            melding.toon(t(f"{regel.naam}: prioriteit {niveau}.", f"{regel.naam}: priority {niveau}."), "goed",
-                         seconden=5)
-            return
-        uitkomst = bt.set_priority(regel, nice)
-        if uitkomst == "klaar":
-            melding.toon(t(f"{regel.naam}: prioriteit {niveau}.", f"{regel.naam}: priority {niveau}."), "goed",
-                         seconden=5)
-        elif uitkomst == "admin":
-            if not vraag_ja(self, t("Hogere prioriteit geven?", "Give a higher priority?"),
-                            t("Een hogere prioriteit mag alleen een beheerder geven. BugOS vraagt zo om het "
-                              "beheerderswachtwoord. Een programma met een hoge prioriteit kan de rest van de "
-                              "computer trager maken.",
-                              "Only an administrator may give a higher priority. BugOS will ask for the administrator "
-                              "password. A program with a high priority can slow down the rest of the computer."),
-                            t("Doorgaan", "Continue"), enter_is_nee=True):
-                return
-            def klaar(ok) -> None:
-                self.melding_hier().toon(
-                    t(f"{regel.naam}: prioriteit {niveau}.", f"{regel.naam}: priority {niveau}.") if ok is True
-                    else t("De prioriteit is niet veranderd.", "The priority was not changed."),
-                    "goed" if ok is True else "fout", seconden=6)
+    def zet_prioriteit(self, taak: bt.Taak | None, regel: bt.ProcesRegel, niveau: str) -> None:
+        """Set priority of a program, or of one of its processes (taak is None)."""
+        regels = [regel] if taak is None else [r for r in (self.laatste or {}).get("processen", [])
+                                               if r.taak == taak.sleutel]
+        naam = regel.naam if taak is None else taak.naam
 
-            self.op_achtergrond(lambda: bt.raise_priority(regel, nice, self.commands), klaar)
-        elif uitkomst == "weg":
-            melding.toon(t(f"{regel.naam} draait al niet meer.", f"{regel.naam} is no longer running."), "goed",
-                         seconden=5)
-        elif uitkomst == "beschermd":
-            melding.toon(t("Dit hoort bij BugOS of is niet van jou: de prioriteit kun je hier niet veranderen.",
-                           "This is part of BugOS or not yours: its priority cannot be changed here."), "fout")
+        def klaar(uitkomst) -> None:
+            melding = self.melding_hier()
+            if uitkomst in ("klaar", "apart"):
+                wie = regel.hoort_bij or naam if uitkomst == "klaar" and taak is None else naam
+                melding.toon(t("{naam}: prioriteit {niveau}.", "{naam}: priority {niveau}.").format(
+                    naam=wie, niveau=bt.priority_text(niveau)), "goed", seconden=5)
+            elif uitkomst == "weg":
+                melding.toon(t("{naam} draait al niet meer.", "{naam} is no longer running.").replace("{naam}", naam),
+                             "goed", seconden=5)
+            elif uitkomst == "beschermd":
+                melding.toon(t("Dit hoort bij BugOS of is niet van jou: de prioriteit kun je hier niet veranderen.",
+                               "This is part of BugOS or not yours: its priority cannot be changed here."), "fout")
+            else:
+                melding.toon(t("Dat lukte niet.", "That did not work."), "fout")
+
+        if self.draad.voorbeeld:   # (X1) the sample mode never changes a program
+            klaar("klaar")
         else:
-            melding.toon(t("De prioriteit is niet veranderd.", "The priority was not changed."), "fout")
+            self.op_achtergrond(lambda: bt.set_priority(regels, niveau, self.commands), klaar)
 
     def open_locatie(self, regel: bt.ProcesRegel | None) -> None:
         """Open file location: Files opens the folder of the program file, with the file chosen."""
@@ -1124,7 +1111,7 @@ class ProcessProperties(QDialog):
             (t("Van", "Owner"), regel.eigenaar),
             (t("Hoort bij", "Part of"), regel.hoort_bij),
             (t("Status", "Status"), bt.state_text(regel.staat)),
-            (t("Prioriteit", "Priority"), f"{bt.priority_text(bt.priority_level(regel.nice))} (nice {regel.nice})"),
+            (t("Prioriteit", "Priority"), bt.priority_text(bt.priority_level(regel.weight))),
             (t("Threads", "Threads"), str(regel.threads) if regel.threads else ""),
             (t("Processor", "Processor"), procent_tekst(regel.processor)),
             (t("Geheugen", "Memory"), bt.maat(regel.geheugen) + (f" ({regel.geheugen / totaal * 100:.1f}%)"

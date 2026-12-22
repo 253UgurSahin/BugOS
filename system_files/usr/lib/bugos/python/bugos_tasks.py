@@ -14,12 +14,14 @@ proces van een ander (root, een ander account) kan niemand hier stoppen: dat wei
 The advanced views (Processes, Performance details, App history, Users, Services) read their data here too: per-core
 processor times, every disk and network adapter on its own, graphics cards (amdgpu through /sys, Nvidia through
 nvidia-smi), disk use per process (/proc/<pid>/io, only readable for your own processes), process trees, priority
-(nice) and the systemd services. Tests point BUGOS_PROC, BUGOS_SYS and BUGOS_SYSTEMCTL at fakes.
+(the weight of a program's systemd unit) and the systemd services. Tests point BUGOS_PROC, BUGOS_SYS and
+BUGOS_SYSTEMCTL at fakes.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import os
 import pwd
 import re
@@ -30,7 +32,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bugos_base import t   # without Qt: bugos-priority-root runs this file as root
+from bugos_base import t
 from bugos_desktop import (  # noqa: F401  (doorgeven: Taakbeheer haalt dit uit bugos_tasks)
     _APPS, ALLEEN_UIT, Opstart, app_info, app_mappen, config_thuis, lees_bureaublad, met_hidden, mooie_naam,
     opstart_lijst, schrijf_veilig, systeem_autostart, vertaald, zet_opstart,
@@ -429,7 +431,6 @@ class Proces:
     start: int = 0      # wanneer hij begon (tikjes na het opstarten): zo herken je een hergebruikt nummer
     staat: str = ""     # R (bezig), S (wacht), Z (zombie: al gestopt) ...
     threads: int = 0    # number of threads (field 20 of stat)
-    nice: int = 0       # priority: -20 (highest) .. 19 (lowest), 0 is normal
     rss: int = 0        # resident memory in bytes (shared pages counted in full)
     private: int = -1   # memory only this process uses (Private_* in smaps_rollup), -1 when not readable
     io_read: int = -1   # bytes read from disk so far (/proc/<pid>/io), -1 when not readable (not yours)
@@ -445,6 +446,11 @@ def _io(map_: Path) -> tuple[int, int]:
         elif regel.startswith("write_bytes:"):
             geschreven = _getal(regel.split(":", 1)[1])
     return (gelezen, geschreven) if gelezen >= 0 and geschreven >= 0 else (-1, -1)
+
+
+def _groep(map_: Path) -> str:
+    """The cgroup of a process, from its folder in /proc ("" when it is gone)."""
+    return next((r[3:].strip() for r in lees(map_ / "cgroup").splitlines() if r.startswith("0::")), "")
 
 
 def processen(pid: int | None = None) -> list[Proces]:
@@ -480,15 +486,11 @@ def processen(pid: int | None = None) -> list[Proces]:
         rss = int(rest[21]) * PAGINA
         if not geheugen_:
             geheugen_ = rss
-        groep = ""
-        for regel in lees(map_ / "cgroup").splitlines():
-            if regel.startswith("0::"):
-                groep = regel[3:].strip()
+        groep = _groep(map_)
         gelezen, geschreven = _io(map_)
         lijst.append(Proces(int(map_.name), naam, int(rest[1]), int(rest[11]) + int(rest[12]), geheugen_, eigen,
                             groep, uid_, int(rest[19]) if rest[19].isdigit() else 0, rest[0],
-                            _getal(rest[17]), int(rest[16]) if rest[16].lstrip("-").isdigit() else 0, rss, prive,
-                            gelezen, geschreven))
+                            _getal(rest[17]), rss, prive, gelezen, geschreven))
     return lijst
 
 
@@ -864,7 +866,7 @@ class ProcesRegel:
     staat: str = ""      # R, S, D, T, Z ... (see STATES)
     ppid: int = 0        # the parent process
     threads: int = 0
-    nice: int = 0        # priority, -20 .. 19 (0 = normal)
+    weight: int = 100    # its priority: the weight of the unit it runs in (100 = normal, see PRIORITIES)
     rss: int = 0         # resident memory, bytes
     private: int = -1    # private memory, bytes (-1: not readable)
     disk: float = -1.0   # bytes per second read + written (-1: not readable, not yours)
@@ -905,6 +907,8 @@ def details(lijst: list[Proces], procent: dict[int, float], taken: list[Taak],
     taak_van = {pid: taak for taak in taken for pid in taak.pids}
     pids_van = {id(taak): set(taak.pids) for taak in taken}
     comm = {p.pid: p.naam for p in lijst}
+    units = {p.groep: unit_path(p.groep) for p in lijst}
+    weights = {unit: unit_weight(unit) for unit in set(units.values())}
     regels = []
     for p in lijst:
         naam = volle_naam(p.pid, p.naam)
@@ -922,7 +926,8 @@ def details(lijst: list[Proces], procent: dict[int, float], taken: list[Taak],
                                   # Het hoofdproces van een programma (zijn ouder hoort er niet bij) heeft de vensters;
                                   # een tabblad van Firefox ('Isolated Web Co') niet.
                                   bool(taak and taak.soort == "app" and p.ppid not in pids_van[id(taak)]),
-                                  p.staat, p.ppid, p.threads, p.nice, p.rss, p.private, disk.get(p.pid, -1.0),
+                                  p.staat, p.ppid, p.threads, weights[units[p.groep]], p.rss, p.private,
+                                  disk.get(p.pid, -1.0),
                                   cmdline(p.pid, p.start), p.groep, taak.sleutel if taak else ""))
     return regels
 
@@ -1035,16 +1040,22 @@ def end_tree(wortel: ProcesRegel, regels: list[ProcesRegel], hard: bool = False)
     return uitslag
 
 
-# Priority levels like Windows, as nice values (lower is more important). 'Realtime' is left out on purpose: one busy
-# realtime process can freeze the whole computer.
-PRIORITIES = (("high", -10), ("above_normal", -5), ("normal", 0), ("below_normal", 5), ("low", 19))
-PRIORITY_HELPER = "/usr/libexec/bugos-priority-root"
-PRIORITY_ROUNDS = 5   # how often set_priority looks for threads that started while it was busy
+# ============================================================ advanced: priority ===
+
+# Priority levels like Windows, as the weight of the systemd unit that a program runs in (cpu.weight). The kernel first
+# divides the processor between the units and only then between the processes in one, so a nice value makes no difference
+# between two programs. These are the kernel's own weights for nice -10, -5, 0, 5 and 19. 'Realtime' is left out on
+# purpose: one busy realtime process can freeze the whole computer.
+PRIORITIES = (("high", 932), ("above_normal", 305), ("normal", 100), ("below_normal", 33), ("low", 2))
+NORMAL_WEIGHT = 100
+PRIORITY_SECONDS = 3.0   # so long systemd may take before "That did not work."
+PRIORITY_ROUNDS = 5      # how often set_priority looks for processes that started while it was busy
+USER_MANAGER = ("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager")
 
 
-def priority_level(nice: int) -> str:
-    """The priority level (see PRIORITIES) closest to a nice value."""
-    return min(PRIORITIES, key=lambda x: (abs(x[1] - nice), x[1]))[0]
+def priority_level(weight: int) -> str:
+    """The priority level (see PRIORITIES) closest to a weight, in proportion: 200 is as far from 100 as from 400."""
+    return min(PRIORITIES, key=lambda x: abs(math.log(x[1] / max(weight, 1))))[0]
 
 
 def priority_text(niveau: str) -> str:
@@ -1053,76 +1064,173 @@ def priority_text(niveau: str) -> str:
             "low": t("Laag", "Low")}.get(niveau, niveau)
 
 
-def renice(pid: int, nice: int) -> None:
-    """Change the priority of one thread (the same as 'renice'). On its own so the tests can replace it."""
-    os.setpriority(os.PRIO_PROCESS, pid, nice)
+def unit_path(groep: str) -> str:
+    """The cgroup of the systemd unit in which a process runs, without what the program itself made below it."""
+    m = re.match(r"(?:/user\.slice/.*?/user@\d+\.service)?(?:/[^/]+\.slice)*/[^/]+\.(?:service|scope)", groep)
+    return m[0] if m else ""
 
 
-def thread_priorities(pid: int) -> dict[int, int]:
-    """The nice value of every thread of a process; empty when the process is gone."""
+def _weight_file(unit: str) -> Path:
+    return sys_map() / "fs" / "cgroup" / unit.lstrip("/") / "cpu.weight"
+
+
+def unit_weight(unit: str) -> int:
+    """How much of the processor a unit (see unit_path) gets next to the others. 0: only what nobody else wants."""
+    tekst = lees(_weight_file(unit)).strip() if unit else ""
+    return int(tekst) if tekst.isdigit() else NORMAL_WEIGHT
+
+
+def current_weight(regel: ProcesRegel) -> int:
+    """The weight that a process has at this moment (regel.weight: at the last measurement)."""
+    return unit_weight(unit_path(_groep(proc() / str(regel.pid)) or regel.groep))
+
+
+@dataclass
+class Place:
+    """Where a process runs."""
+    pid: int
+    ppid: int
+    start: int
+    job: int             # its process group: a shell gives every command one of its own
+    terminal: int        # the terminal it belongs to, 0 without one
+    unit: str            # see unit_path
+
+
+def places() -> dict[int, Place]:
+    """Where every process runs: much faster than processen(), that also reads memory and disk."""
     found = {}
-    try:
-        numbers = sorted(int(x) for x in os.listdir(proc() / str(pid) / "task") if x.isdigit())
-    except OSError:
-        return {}
-    for tid in numbers:
-        stat = lees(proc() / str(pid) / "task" / str(tid) / "stat")
-        fields = stat[stat.rfind(")") + 2:].split()
-        if len(fields) > 16:   # otherwise this thread just stopped
-            found[tid] = int(fields[16])
+    for map_ in proc().iterdir():
+        if not map_.name.isdigit():
+            continue
+        stat = lees(map_ / "stat")
+        rest = stat[stat.rfind(")") + 2:].split()
+        if len(rest) > 19 and rest[0] != "Z":
+            pid = int(map_.name)
+            found[pid] = Place(pid, int(rest[1]), int(rest[19]), int(rest[2]), int(rest[4]), unit_path(_groep(map_)))
     return found
 
 
-def set_priority(regel: ProcesRegel, nice: int) -> str:
-    """Give a process another priority. On Linux a priority belongs to a thread, so every thread gets it, also one that
-    starts meanwhile (that one has the priority of the thread that started it, so this ends by itself). When the
-    program gets a lower priority, a thread that is lower already stays as it is: raising takes an administrator.
-
-    Returns 'klaar', 'weg' (no longer running), 'beschermd' (part of BugOS or not yours: never changed here), 'admin'
-    (a higher priority than now, for which the kernel wants an administrator: see renice_admin_command) or 'fout'."""
-    if regel.beschermd or not regel.eigen:
-        return "beschermd"
-    if nice not in [n for _level, n in PRIORITIES]:
-        return "fout"
-    now = thread_priorities(regel.pid)
-    if not now or not zelfde_proces(regel.pid, regel.start):
-        return "weg"
-    lower = nice >= now.get(regel.pid, regel.nice)
-    done: set[int] = set()
-    for _ in range(PRIORITY_ROUNDS):
-        todo = [tid for tid, n in thread_priorities(regel.pid).items()
-                if tid not in done and (n < nice if lower else n != nice)]
-        if not todo:
+def shares_unit(pid: int, everything: dict[int, Place]) -> bool:
+    """Does this program run in the unit of another one? What you start in a terminal runs in the unit of that terminal
+    (also when it goes on without it), and an app from a .deb in the unit of its box."""
+    unit = {p.pid: p for p in everything.values() if p.unit == everything[pid].unit}
+    owner = min(unit.values(), key=lambda p: (p.start, p.ppid in unit, p.pid))
+    if pid == owner.pid:
+        return False
+    if owner.unit.rsplit("/", 1)[-1].startswith("libpod-"):
+        return True
+    jobs = {p.pid for p in unit.values() if p.terminal and p.job != owner.job}
+    top = pid
+    for _ in unit:
+        if unit[top].ppid not in unit:
             break
-        for tid in todo:
-            try:
-                renice(tid, nice)
-            except ProcessLookupError:
-                pass   # this thread just stopped
-            except PermissionError:
-                return "admin"
-            except OSError:
-                return "fout"
-            done.add(tid)
-    return "klaar"
+        top = unit[top].ppid
+    return pid in jobs or (bool(jobs) and top != owner.pid)
 
 
-def renice_admin_command(regel: ProcesRegel, nice: int) -> list[str]:
-    """A higher priority than now, also back to normal, takes an administrator: pkexec asks for the password, and the
-    helper then runs set_priority as root (the threads are read after the password)."""
-    return ["pkexec", PRIORITY_HELPER, str(int(regel.pid)), str(int(regel.start)), str(int(nice))]
-
-
-def raise_priority(regel: ProcesRegel, nice: int, commands: Commands) -> bool:
-    """Give a process a higher priority through the administrator, and wait for it. What went wrong goes to the
-    journal. Runs on a background thread in the window."""
+def _ask_systemd(commands: Commands, *command: str) -> str:
+    """Ask your own systemd something. "" when it did it, otherwise what it said."""
     try:
-        code, said = commands.run(renice_admin_command(regel, nice), 120)
+        code, said = commands.run(list(command), 15)
     except (OSError, subprocess.SubprocessError) as e:
-        code, said = 1, str(e)
-    if code and not commands.stopped:
-        journal(f"priority {nice} for {regel.naam} ({regel.pid}) failed ({code}): {' '.join(said.split())}")
-    return code == 0
+        return str(e) or type(e).__name__
+    return "" if code == 0 else " ".join(said.split()) or f"exit code {code}"
+
+
+def _wait(ready) -> bool:
+    """Wait until systemd has done what it said yes to."""
+    for _ in range(max(1, round(PRIORITY_SECONDS / 0.05))):
+        if ready():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _keep(unit: str, keep: bool) -> None:
+    """Keep the weight that you chose. uresourced (Fedora) gives a program that plays sound more of the processor, 300,
+    and 100 again when the sound stops, whatever it had. It asks your own systemd, that cannot write a file that is
+    read-only."""
+    try:
+        _weight_file(unit).chmod(0o444 if keep else 0o644)
+    except OSError:
+        pass   # there is no weight yet, or the unit is gone
+
+
+def _has_weight(unit: str, weight: int) -> str:
+    """"" when this unit really has this weight now (and it keeps it), otherwise what went wrong."""
+    if not _wait(lambda: unit_weight(unit) == weight):
+        return f"cpu.weight of {unit} is {unit_weight(unit)}, not {weight}"
+    _keep(unit, True)
+    return ""
+
+
+def _weigh(unit: str, weight: int, commands: Commands) -> str:
+    """Give a unit another weight. "" when that worked, otherwise what went wrong."""
+    _keep(unit, False)
+    return _ask_systemd(commands, systemctl(), "--user", "set-property", "--runtime", unit.rsplit("/", 1)[-1],
+                        f"CPUWeight={'' if weight == NORMAL_WEIGHT else weight}") or _has_weight(unit, weight)
+
+
+def _own_unit(p: Place, naam: str, weight: int, commands: Commands) -> str:
+    """Take a program out of a unit that it shares, into one of its own with this weight. "" when that worked, otherwise
+    what went wrong. The name starts as the old one, so it stays the same program in the list, for the password window
+    and in Settings > Battery."""
+    m = APP_EENHEID.match(p.unit.rsplit("/", 1)[-1])
+    begin = m.string[:m.end("id")] if m else "app-" + re.sub(
+        r"[^A-Za-z0-9_.]", lambda c: "".join(f"\\x{b:02x}" for b in c[0].encode()), naam)
+    unit = f"{begin}-{os.getpid():x}{os.urandom(3).hex()}.scope"
+    call = ("busctl", "--user", "call", *USER_MANAGER)
+    # Delegate: only then systemd takes processes that come later. Only the program itself goes with the first call:
+    # systemd refuses a whole list when one process in it is gone, and a busy program starts and ends them all the time.
+    wrong = _ask_systemd(commands, *call, "StartTransientUnit", "ssa(sv)a(sa(sv))", unit, "fail", "5",
+                         "PIDs", "au", "1", str(p.pid), "CPUWeight", "t", str(weight), "Slice", "s", "app.slice",
+                         "DelegateControllers", "as", "1", "cpu", "CollectMode", "s", "inactive-or-failed", "0")
+    if wrong:
+        return wrong
+    if not _wait(lambda: unit_path(_groep(proc() / str(p.pid))).endswith(f"/{unit}")):
+        return f"systemd made {unit}, but the program is not in it"
+    for _ in range(PRIORITY_ROUNDS):
+        now = places()
+        behind = [d.pid for d in descendants(p.pid, list(now.values())) if d.unit == p.unit]
+        if not behind:
+            break
+        for pid in behind:   # one that ended meanwhile is no error
+            _ask_systemd(commands, *call, "AttachProcessesToUnit", "ssau", unit, "", "1", str(pid))
+    return _has_weight(unit_path(_groep(proc() / str(p.pid))), weight)
+
+
+def set_priority(regels: list[ProcesRegel], niveau: str, commands: Commands) -> str:
+    """Give a program another priority; regels: its rows, or the one process that was chosen. The whole program gets it,
+    so all its rows show the same level. Only what shares the unit of another program (see shares_unit) first gets one of
+    its own, together with everything that it started. What went wrong goes to the journal. Runs on a background thread
+    in the window.
+
+    Returns 'klaar' (the whole program has it), 'apart' (this process and what it started have it), 'weg' (no longer
+    running), 'beschermd' (part of BugOS or not yours: never changed here) or 'fout'."""
+    regels = [r for r in regels if r.eigen and not r.beschermd]
+    if not regels:
+        return "beschermd"
+    weight, everything = dict(PRIORITIES)[niveau], places()
+    chosen = {r.pid: r for r in regels if r.pid in everything and everything[r.pid].start == r.start}
+    if not chosen:
+        return "weg"
+    outcome, wrong = "klaar", []
+    for unit in dict.fromkeys(everything[pid].unit for pid in chosen):
+        here = sorted((p for pid, p in everything.items() if pid in chosen and p.unit == unit),
+                      key=lambda p: (p.start, p.pid))
+        if "/user@" in unit and not shares_unit(here[0].pid, everything):
+            wrong.append(_weigh(unit, weight, commands))
+            continue
+        outcome = "apart"
+        if unit_weight(unit) != weight:
+            wrong += [_own_unit(p, chosen[p.pid].naam, weight, commands) for p in here if p.ppid not in chosen]
+    if not any(wrong):
+        return outcome
+    if not leeft([(r.pid, r.start) for r in chosen.values()]):
+        return "weg"
+    if not commands.stopped:
+        journal(f"priority {niveau} for {regels[0].naam} ({regels[0].pid}) failed: {'; '.join(w for w in wrong if w)}")
+    return "fout"
 
 
 def file_location(pid: int) -> Path | None:

@@ -192,7 +192,7 @@ def voorbeeld_processen(taken: list[bt.Taak]) -> list[bt.ProcesRegel]:
                                          taak.naam, taak.processor / n, taak.geheugen // n, eigen,
                                          taak.beschermd or not eigen, 1000 + pid,
                                          taak.soort == "app" and pid == taak.pids[0], "S",
-                                         taak.pids[0] if pid != taak.pids[0] else 1, 8, 0, taak.geheugen // n * 2,
+                                         taak.pids[0] if pid != taak.pids[0] else 1, 8, bt.NORMAL_WEIGHT, taak.geheugen // n * 2,
                                          taak.geheugen // n if eigen else -1, taak.disk / n if eigen else -1.0,
                                          f"/usr/bin/{namen.get(pid, taak.naam)}", "", taak.sleutel))
     mb = 10**6
@@ -642,7 +642,7 @@ class ProcesModel(QAbstractTableModel):
         if kolom == 7:
             return str(r.threads) if r.threads else ""
         if kolom == 8:
-            return bt.priority_text(bt.priority_level(r.nice))
+            return bt.priority_text(bt.priority_level(r.weight))
         if kolom == 9:
             return bt.maat(r.rss) if r.rss else ""
         if kolom == 10:
@@ -654,7 +654,7 @@ class ProcesModel(QAbstractTableModel):
     @staticmethod
     def sorteer(r: bt.ProcesRegel, kolom: int):
         return (r.naam.lower(), r.pid, r.eigenaar.lower(), r.hoort_bij.lower(), r.processor, r.geheugen,
-                bt.state_text(r.staat).lower(), r.threads, r.nice, r.rss, r.private, r.disk, r.cmdline.lower())[kolom]
+                bt.state_text(r.staat).lower(), r.threads, -r.weight, r.rss, r.private, r.disk, r.cmdline.lower())[kolom]
 
     def data(self, index, rol=Qt.ItemDataRole.DisplayRole):
         if not index.isValid() or not 0 <= index.row() < len(self.regels):

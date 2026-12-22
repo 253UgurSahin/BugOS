@@ -83,6 +83,8 @@ schrijf(TMP / "share" / "applications" / "org.mozilla.firefox.desktop",
         "[Desktop Entry]\nType=Application\nName=Firefox\nName[nl]=Firefox webbrowser\nIcon=org.mozilla.firefox\n")
 schrijf(TMP / "share" / "applications" / "discord.desktop", "[Desktop Entry]\nName=Discord\nIcon=discord\n")
 
+import fake_user_systemd  # noqa: E402
+
 import bugos_memory as bmem  # noqa: E402
 import bugos_tasks as bt  # noqa: E402
 
@@ -482,10 +484,18 @@ PROC2, SYS2 = TMP / "proc2", TMP / "sys2"
 FF2 = f"{GEBRUIKER}/app.slice/app-flatpak-org.mozilla.firefox-999.scope"
 
 
+def _vang(vraag):
+    """What it gives, or what went wrong: a check that fails says so, and the others go on."""
+    try:
+        return vraag()
+    except Exception as e:  # noqa: BLE001
+        return repr(e)
+
+
 def proc2(pid: int, naam: str, groep: str, ppid: int = 1, tijd: int = 10, nice: int = 0, threads: int = 1,
           start: int = 100, io: tuple[int, int] | None = (0, 0), uid: int | None = None, cmd: str = "",
-          staat: str = "S") -> None:
-    velden = [staat, str(ppid), "0", "0", "0", "-1", str(0x00400100), "0", "0", "0", "0", str(tijd), "0", "0", "0",
+          staat: str = "S", job: int = 0, terminal: int = 0) -> None:
+    velden = [staat, str(ppid), str(job), "0", str(terminal), "-1", str(0x00400100), "0", "0", "0", "0", str(tijd), "0", "0", "0",
               str(20 + nice), str(nice), str(threads), "0", str(start), "1000000", "2500"] + ["0"] * 10
     schrijf(PROC2 / str(pid) / "stat", f"{pid} ({naam}) " + " ".join(velden) + "\n")
     schrijf(PROC2 / str(pid) / "task" / str(pid) / "stat", f"{pid} ({naam}) " + " ".join(velden) + "\n")
@@ -535,6 +545,7 @@ proc2(12, "Web Content", FF2, ppid=11, tijd=50, threads=10, io=(0, 0))
 proc2(13, "Socket Process", FF2, ppid=10, tijd=5, threads=4, io=(0, 0))
 proc2(20, "plasmashell", f"{GEBRUIKER}/session.slice/plasma-plasmashell.service", tijd=40, threads=30)
 proc2(30, "NetworkManager", "/system.slice/NetworkManager.service", tijd=7, io=None, uid=4321)
+schrijf(SYS2 / "fs" / "cgroup" / FF2.lstrip("/") / "cpu.weight", "33\n")
 
 _oud_omgeving = {k: os.environ.get(k) for k in ("BUGOS_PROC", "BUGOS_SYS")}
 os.environ.update(BUGOS_PROC=str(PROC2), BUGOS_SYS=str(SYS2))
@@ -544,9 +555,9 @@ bt.time = _types.SimpleNamespace(**{n: getattr(_echte_tijd, n) for n in dir(_ech
 bt.time.monotonic = lambda: _klok[0]
 try:
     _p2 = {p.pid: p for p in bt.processen()}
-    klopt(_p2[10].threads == 40 and _p2[11].nice == 5 and _p2[10].rss == 2500 * bt.PAGINA
+    klopt(_p2[10].threads == 40 and _p2[10].rss == 2500 * bt.PAGINA
           and _p2[10].private == 4000 * 1024 and _p2[10].io_read == 1_000_000 and _p2[30].io_read == -1,
-          "advanced: threads, priority (nice), RSS, private memory and disk counters per process from /proc")
+          "advanced: threads, RSS, private memory and disk counters per process from /proc")
     _meter2 = bt.Meter()
     _m2a = _meter2.meet()
     # Two seconds later: cpu0 busy all the time, cpu1 idle; Firefox read 2 MB; the disk and Wi-Fi moved too.
@@ -570,10 +581,12 @@ try:
     klopt(_r2[10].disk == 1_000_000.0 and _r2[11].disk == 0.0 and _r2[30].disk == -1.0
           and _ff2 is not None and _ff2.disk == 1_000_000.0 and _ff2.threads == 74,
           "advanced: disk use per second per process (-1 when /proc/<pid>/io cannot be read), added up per program")
-    klopt(_r2[10].cmdline == "/app/lib/firefox/firefox --new-window" and _r2[10].threads == 40 and _r2[11].nice == 5
+    klopt(_r2[10].cmdline == "/app/lib/firefox/firefox --new-window" and _r2[10].threads == 40
+          and [getattr(_r2[p], "weight", None) for p in (10, 11, 12, 13, 20, 30)] == [33] * 4 + [100] * 2
           and _r2[11].ppid == 10 and _r2[10].private == 4000 * 1024 and _r2[10].staat == "S"
           and bt.state_text("S") in ("Wacht", "Sleeping") and _m2["threads"] == 40 + 20 + 10 + 4 + 30 + 1,
-          "advanced: Details rows have command line, threads, priority, parent, private memory and state")
+          "advanced: Details rows have command line, threads, parent, private memory, state and the priority of their "
+          "program (the weight of its unit)")
     _mem = _m2["memory"]
     klopt(_mem["in_use"] + _mem["modified"] + _mem["standby"] + _mem["free"] == _mem["total"]
           and _mem["modified"] == 100_000 * 1024 and _mem["swap_used"] == 1_000_000 * 1024
@@ -816,144 +829,135 @@ try:
     finally:
         bt._signaal = _echt_signaal
 
-    # Set priority: your own process lower is fine; higher asks for the administrator; BugOS parts never.
-    _renice: list = []
+    # B607: Set priority. A nice value makes no difference between two programs: each has a unit of its own, and the
+    # kernel first divides the processor between the units. So the unit gets another weight, down and up, without a
+    # password. The stand-in for the user's own systemd does what the real one does (tools/fake_user_systemd.py).
+    _sd = fake_user_systemd.UserSystemd(PROC2, SYS2)
+    _FF_UNIT = FF2.rsplit("/", 1)[-1]
+    _sd.unit(f"app.slice/{_FF_UNIT}")
+    _gezegd_607: list = []
+    _echt_607 = (bt.journal, getattr(bt, "PRIORITY_SECONDS", 0))
+    bt.journal, bt.PRIORITY_SECONDS = _gezegd_607.append, 0.2
 
-    def _nep_renice(pid: int, nice: int) -> None:
-        if nice < _rs[pid].nice:
-            raise PermissionError(pid)
-        _renice.append((pid, nice))
+    def _rijen_607() -> dict:
+        alle = bt.processen()
+        return {r.pid: r for r in bt.details(alle, {}, bt.groepeer(alle, {}))}
 
-    _echt_renice = bt.renice
-    bt.renice = _nep_renice
+    def _zet(pids: list[int], niveau: str, commands=_sd) -> tuple[str, list[str]]:
+        """Set priority on these rows: (how it went, what systemd was asked)."""
+        _sd.calls.clear()
+        _gezegd_607.clear()
+        rijen = _rijen_607()
+        try:
+            uit = bt.set_priority([rijen[p] for p in pids], niveau, commands)
+        except Exception as e:  # noqa: BLE001  (a check that fails says why, and the others go on)
+            uit = repr(e)
+        return uit, list(_sd.calls)
+
+    def _niveaus(*pids: int) -> list[str]:
+        """What the list shows for these processes."""
+        rijen = _rijen_607()
+        return [bt.priority_level(getattr(rijen[p], "weight", 0)) for p in pids]
+
     try:
-        klopt(bt.set_priority(_rs[10], 5) == "klaar" and _renice == [(10, 5)], "priority: lower for your own process")
-        klopt(bt.set_priority(_rs[11], -10) == "admin"
-              and bt.renice_admin_command(_rs[11], -10) == ["pkexec", "/usr/libexec/bugos-priority-root", "11",
-                                                            str(_rs[11].start), "-10"],
-              f"B543: a higher priority asks for the administrator, through the helper that looks at the threads after "
-              f"the password ({bt.renice_admin_command(_rs[11], -10)})")
-        klopt(bt.set_priority(_rs[20], 5) == "beschermd" and bt.set_priority(_rs[30], 5) == "beschermd"
-              and bt.set_priority(_rs[10], 40) == "fout" and bt.set_priority(_dc.replace(_rs[10], start=1), 5) == "weg"
-              and _renice == [(10, 5)],
-              "priority: never for BugOS parts or other people's processes, not out of range, not a reused number")
+        klopt([w for _n, w in bt.PRIORITIES] == [932, 305, 100, 33, 2]
+              and [bt.priority_level(w) for w in (10000, 932, 300, 100, 30, 2, 1, 0)] ==
+              ["high", "high", "above_normal", "normal", "below_normal", "low", "low", "low"],
+              "B607: the levels are the weights that the kernel gives nice -10, -5, 0, 5 and 19; a weight shows as the "
+              "closest level")
+        # One of its processes is chosen: the whole program gets it, so all its rows show the same level.
+        _uit = [(_zet([11], n), _niveaus(10, 11, 12, 13)) for n in ("low", "high", "normal")]
+        klopt([x[0] for x in _uit] == [("klaar", [f"{_FF_UNIT} CPUWeight={w}"]) for w in ("2", "932", "")]
+              and [x[1] for x in _uit] == [[n] * 4 for n in ("low", "high", "normal")],
+              f"B607: a program gets another share of the processor, up and down, without a password; Normal takes it off "
+              f"again ({_uit})")
+        # Fedora's uresourced gives a program that plays sound more, and takes that off again after the sound.
+        _zet([10], "low")
+        _sd.sound(_FF_UNIT)
+        _tijdens = _niveaus(10)
+        _sd.sound(_FF_UNIT, False)
+        _na = _niveaus(10)
+        _sd.sound(_sd.unit("app.slice/app-mpv-1.scope").rsplit("/", 1)[-1])
+        klopt(_tijdens == _na == ["low"] and _sd.weight("app-mpv-1.scope") == 300 and _zet([10], "high")[0] == "klaar"
+              and _niveaus(10) == ["high"],
+              f"B607: a program keeps the priority that you gave it, also when it plays sound; you can still change it "
+              f"({_tijdens}, {_na}, {_niveaus(10)})")
+        klopt(_zet([20], "low") == ("beschermd", []) and _zet([30], "low") == ("beschermd", []),
+              "B607: never for a part of BugOS or for what is not yours")
+        _oude = _dc.replace(_rijen_607()[10], start=1)
+        _sd.calls.clear()
+        klopt(_vang(lambda: bt.set_priority([_oude], "low", _sd)) == "weg" and not _sd.calls,
+              "B607: not for a number that another program has now")
 
+        # What you start in a terminal shares the unit of that terminal: that program gets a unit of its own, with what it
+        # started. Meanwhile one child ends (46) and another one starts (47).
+        _KONS = "app-org.kde.konsole-5a.scope"
+        _kons = _sd.unit(f"app.slice/{_KONS}")
+        for _pid, _naam, _ouder, _start, _job, _tty in (
+                (40, "konsole", 1, 200, 40, 0), (41, "bash", 40, 210, 41, 34816), (42, "make", 41, 220, 42, 34816),
+                (43, "gcc", 42, 230, 42, 34816), (44, "sleep", 41, 225, 44, 34816), (45, "server", 1, 240, 45, 0),
+                (46, "cc1", 43, 235, 42, 34816), (48, "kioworker", 40, 205, 40, 0)):
+            proc2(_pid, _naam, _kons, ppid=_ouder, start=_start, job=_job, terminal=_tty)
+        _sd.meanwhile = [lambda: None, lambda: (
+            shutil.rmtree(PROC2 / "46"), proc2(47, "as", _kons, ppid=43, start=250, job=42, terminal=34816))]
+        _uit, _vragen_607 = _zet([42], "low")
+        _nieuw = (_vragen_607 or ["- -"])[0].split()[1]
+        klopt(_uit == "apart" and re.fullmatch(r"app-org\.kde\.konsole-[0-9a-f]+\.scope", _nieuw) is not None
+              and _vragen_607 == [f"start {_nieuw} 42 2", f"attach {_nieuw} 43", f"attach {_nieuw} 46",
+                                  f"attach {_nieuw} 47"]
+              and _niveaus(42, 43, 47) == ["low"] * 3 and _niveaus(40, 41, 44, 45, 48) == ["normal"] * 5,
+              f"B607: a program in a terminal gets a unit of its own with everything it started, and the rest of the "
+              f"terminal stays as it was ({_uit}, {_vragen_607})")
+        klopt(_rijen_607()[42].groep == f"{GEBRUIKER}/app.slice/{_nieuw}"
+              and [sorted(x.pids) for x in bt.groepeer(bt.processen(), {}) if x.sleutel == "org.kde.konsole"] ==
+              [[40, 41, 42, 43, 44, 45, 47, 48]],
+              "B607: the list still shows it under its terminal, so End task on the terminal finds it")
+        klopt(_zet([43], "high") == ("klaar", [f"{_nieuw} CPUWeight=932"]) and _niveaus(42, 43, 47) == ["high"] * 3,
+              "B607: the next time that unit just gets another weight")
+        klopt(_zet([41], "normal") == ("apart", []) and _niveaus(41, 44) == ["normal"] * 2,
+              "B607: nothing to do for a program that shares a unit with the weight that you choose")
+        _uit = {p: _zet([p], "below_normal") for p in (45, 41, 48)}
+        klopt([_uit[p][0] for p in (45, 41, 48)] == ["apart", "apart", "klaar"]
+              and [x.split()[0] + " " + x.split()[2] for x in _uit[45][1] + _uit[41][1]] == ["start 45", "start 41", "attach 44"]
+              and _uit[48][1] == [f"{_KONS} CPUWeight=33"] and _niveaus(42) == ["high"],
+              f"B607: also a program that left its terminal, or a whole tab; the terminal's own processes belong to the "
+              f"terminal ({_uit})")
+        # The row of a program with several processes: every unit of it, so its rows show one level.
+        _uit = _zet([40, 41, 42, 43, 44, 45, 47, 48], "above_normal")
+        klopt(_uit[0] == "klaar" and len(_uit[1]) == 4 and all(x.endswith(" CPUWeight=305") for x in _uit[1])
+              and set(_niveaus(40, 41, 42, 43, 44, 45, 47, 48)) == {"above_normal"},
+              f"B607: the whole program at once: every unit of it ({_uit})")
+        # A program in a box (an app from a .deb) shares the unit of the box, which does not stand next to the other programs.
+        _box = _sd.unit("user.slice/libpod-0a1b.scope") + "/container"
+        proc2(50, "distrobox-init", _box, start=300, job=50)
+        proc2(51, "gimp", _box, start=310, job=51)
+        _uit = _zet([51], "low")
+        klopt(_uit[0] == "apart" and len(_uit[1]) == 1 and _uit[1][0].startswith("start app-gimp-")
+              and _niveaus(51, 50) == ["low", "normal"],
+              f"B607: a program in a box gets a unit of its own, next to the other programs ({_uit})")
 
-        # B543: on Linux a priority belongs to a thread, not to a program. Every thread changes, also one that starts
-        # meanwhile. A thread that is lower already (the program's own choice, for work in the background) stays as it
-        # is: raising it would ask for a password. A thread that stops meanwhile is no error.
-        def _draad2(pid: int, tid: int, nice: int) -> None:
-            schrijf(PROC2 / str(pid) / "task" / str(tid) / "stat",
-                    f"{tid} (a (worker) 1) S 1 0 0 0 -1 4194560 0 0 0 0 9 0 0 0 {20 + nice} {nice} 4 0 100 0 0 0 0\n")
-
-        def _renice_t(pid: int, nice: int) -> None:
-            if pid == 112:
-                raise ProcessLookupError(pid)
-            _renice.append((pid, nice))
-            _draad2(10, pid, nice)
-            if len(_renice) == 2:
-                _draad2(10, 140, 0)      # started by a thread that did not have the new priority yet
-            if pid == 140:
-                _draad2(10, 141, 0)
-
-        for _tid, _nice in ((10, 0), (110, 0), (111, 0), (112, 0), (113, 15)):
-            _draad2(10, _tid, _nice)
-        _renice.clear()
-        bt.renice = _renice_t
-        klopt(bt.set_priority(_rs[10], 5) == "klaar"
-              and _renice == [(10, 5), (110, 5), (111, 5), (140, 5), (141, 5)],
-              f"B543: a priority goes to every thread, also to one that starts meanwhile, and not to one that is lower "
-              f"already ({_renice})")
-        _renice.clear()
-        for _tid in (110, 111, 113, 140, 141):
-            _sh.rmtree(PROC2 / "10" / "task" / str(_tid), ignore_errors=True)
-        bt.renice = _nep_renice
-        klopt(bt.set_priority(_dc.replace(_rs[10], nice=0), -5) == "admin" and not _renice,
-              f"B543: a higher priority than the program has now asks for the administrator, whatever the list says "
-              f"({_renice})")
+        # It did not work: that is said, and the reason goes to the journal. Systemd says no; there is no such weight.
+        proc2(60, "lost", f"{GEBRUIKER}/app.slice/app-lost-1.scope")
+        _uit = _zet([60], "low")
+        klopt(_uit[0] == "fout" and len(_gezegd_607) == 1 and "Unit app-lost-1.scope not found" in _gezegd_607[0]
+              and "lost (60)" in _gezegd_607[0], f"B607: systemd refuses: the reason is in the journal ({_uit}, {_gezegd_607})")
+        _sd.controller = False
+        _sd.unit("app.slice/app-lost-1.scope")
+        _uit = _zet([60], "low")
+        klopt(_uit[0] == "fout" and len(_gezegd_607) == 1 and "cpu.weight" in _gezegd_607[0],
+              f"B607: systemd says yes but nothing changed: that is not 'done' ({_uit}, {_gezegd_607})")
+        _sd.controller = True
+        proc2(61, "short", _kons, ppid=41, start=260, job=61, terminal=34816)
+        _sd.meanwhile = [lambda: shutil.rmtree(PROC2 / "61")]
+        klopt(_zet([61], "low")[0] == "weg" and not _gezegd_607, f"B607: the program ended meanwhile ({_gezegd_607})")
+        _dicht = bt.Commands()
+        _dicht.stop()
+        klopt(_zet([10], "low", _dicht) == ("fout", []) and not _gezegd_607,
+              f"B546: nothing starts any more for a closed window ({_gezegd_607})")
     finally:
-        bt.renice = _echt_renice
-        _sh.rmtree(PROC2 / "10" / "task", ignore_errors=True)
-        schrijf(PROC2 / "10" / "task" / "10" / "stat", (PROC2 / "10" / "stat").read_text())
-
-    # B543 with a real program of five threads, and the helper that runs as administrator: the same function with the
-    # same checks. The helper gets a /proc with this one program in it, so its place (cgroup) can be anything.
-    PROC3 = TMP / "proc3"
-    HULP_P = ROOT / "system_files" / "usr" / "libexec" / "bugos-priority-root"
-
-    def _nice_echt(pid: int) -> list[int]:
-        return [int(x.read_text().rsplit(")", 1)[1].split()[16]) for x in Path(f"/proc/{pid}/task").glob("*/stat")]
-
-    def _hulp_p(*args, uid: str | None = str(os.getuid()), groep: str = FF2) -> int:
-        env = {k: v for k, v in os.environ.items() if k != "PKEXEC_UID"}
-        env.update({"BUGOS_PYTHON": str(ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"),
-                    "BUGOS_PROC": str(PROC3)}, **({} if uid is None else {"PKEXEC_UID": uid}))
-        schrijf(PROC3 / str(_echt.pid) / "cgroup", f"0::{groep}\n")
-        return subprocess.run([sys.executable, "-I", str(HULP_P), *map(str, args)], capture_output=True, env=env,
-                              timeout=30).returncode
-
-    _echt = subprocess.Popen([sys.executable, "-c", "import threading, time\nfor _ in range(4): threading.Thread("
-                              "target=time.sleep, args=(60,), daemon=True).start()\nprint('up', flush=True)\n"
-                              "time.sleep(60)"], stdout=subprocess.PIPE)
-    try:
-        _echt.stdout.readline()
-        (PROC3 / str(_echt.pid)).mkdir(parents=True)
-        for _naam3 in ("stat", "status", "task"):
-            (PROC3 / str(_echt.pid) / _naam3).symlink_to(f"/proc/{_echt.pid}/{_naam3}")
-        _start_e = int(Path(f"/proc/{_echt.pid}/stat").read_text().rsplit(")", 1)[1].split()[19])
-        os.environ["BUGOS_PROC"] = str(PROC3)
-        _voor_e = _nice_echt(_echt.pid)
-        _uit_e = bt.set_priority(_dc.replace(_rs[10], pid=_echt.pid, start=_start_e), 5)
-        _na_e = _nice_echt(_echt.pid)
-        klopt(len(_voor_e) == 5 and _uit_e == "klaar" and _na_e == [5] * 5,
-              f"B543: Set priority changes every thread of a real program ({_voor_e} -> {_uit_e} {_na_e})")
-        _goed3 = (_echt.pid, _start_e, 19)
-        _nee_p = {"no arguments": _hulp_p(), "an extra argument": _hulp_p(*_goed3, "x"),
-                  "an option": _hulp_p("--help", _start_e, 19), "a value that is not in the menu": _hulp_p(
-                      _echt.pid, _start_e, -20),
-                  "not through pkexec": _hulp_p(*_goed3, uid=None),
-                  "another program with this number": _hulp_p(_echt.pid, _start_e + 1, 19),
-                  "of another account": _hulp_p(*_goed3, uid=str(os.getuid() + 1)),
-                  "a part of BugOS": _hulp_p(*_goed3, groep=f"{GEBRUIKER}/session.slice/plasma-kwin_wayland.service"),
-                  "of the computer": _hulp_p(*_goed3, groep="/system.slice/sddm.service"),
-                  "gone": _hulp_p(2 ** 22 + 1, _start_e, 19)}
-        klopt(list(_nee_p.values()) == [2] * 4 + [1] * 6 and _nice_echt(_echt.pid) == [5] * 5,
-              f"B543: the helper only takes a priority of the menu for one of your own programs, still running "
-              f"({_nee_p})")
-        _ja_p = _hulp_p(*_goed3)
-        klopt(_ja_p == 0 and _nice_echt(_echt.pid) == [19] * 5,
-              f"B543: the helper changes every thread that it finds after the password ({_ja_p}, "
-              f"{_nice_echt(_echt.pid)})")
-    finally:
-        os.environ["BUGOS_PROC"] = str(PROC2)
-        _echt.kill()
-        _echt.wait()
-    klopt(subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(ROOT / 'system_files/usr/lib/bugos/python')!r}); "
-                          "import bugos_tasks; sys.exit('PySide6' in sys.modules)"], timeout=30).returncode == 0,
-          "B543: what the helper runs as administrator does not load Qt")
-    _pol_p = ROOT / "system_files" / "usr" / "share" / "polkit-1" / "actions" / "org.bugos.priority.policy"
-    _pol_t = _pol_p.read_text() if _pol_p.is_file() else ""
-    klopt(_pol_t.count("<action id=") == 1 and '<action id="org.bugos.priority">' in _pol_t
-          and "exec.path\">/usr/libexec/bugos-priority-root<" in _pol_t and _pol_t.count(">auth_admin<") == 3
-          and os.access(HULP_P, os.X_OK),
-          "B543: an administrator's password every time, for this one helper, and the helper can be started")
-    # The way through the administrator: what went wrong goes to the journal; nothing starts once the window is closed.
-    _gezegd_546, _oud_546 = [], (bt.journal, bt.renice_admin_command)
-    bt.journal = _gezegd_546.append
-    try:
-        _cmd_546 = bt.Commands()
-        bt.renice_admin_command = lambda regel, nice: ["sh", "-c", f"echo not allowed >&2; exit {0 if nice == 0 else 126}"]
-        _uit_546 = [bt.raise_priority(_rs[11], n, _cmd_546) for n in (0, -10)]
-        _cmd_546.stop()
-        _uit_546.append(bt.raise_priority(_rs[11], 0, _cmd_546))
-    finally:
-        bt.journal, bt.renice_admin_command = _oud_546
-    klopt(_uit_546 == [True, False, False] and len(_gezegd_546) == 1 and "failed (126): not allowed" in _gezegd_546[0],
-          f"B546: a higher priority through the administrator: done, refused, and not started for a closed window "
-          f"({_uit_546}, {_gezegd_546})")
-    klopt([bt.priority_level(n) for n in (-20, -5, 0, 3, 19)] == ["high", "above_normal", "normal", "below_normal",
-                                                                    "low"],
-          "priority: nice values shown as Windows levels")
+        bt.journal, bt.PRIORITY_SECONDS = _echt_607
+        for _pid in (40, 41, 42, 43, 44, 45, 47, 48, 50, 51, 60):
+            shutil.rmtree(PROC2 / str(_pid), ignore_errors=True)
 
     # Users: per account from 1000 up, yours first.
     _echt_uid = bt.mijn_uid
@@ -1408,11 +1412,12 @@ try:
     _menu_plasma = venster.maak_proces_menu(_plasma, None)
     _menu_een = venster.maak_proces_menu(None, _regels_m[150])
     _prio = next(a.menu() for a in _menu_een.actions() if a.menu() is not None)
-    klopt(_aan(_menu_ff) == [True, True, False, True, True, True]
+    klopt(_aan(_menu_ff) == [True, True, True, True, True, True]
           and _aan(_menu_plasma)[:3] == [False, False, False]
           and _aan(_menu_een) == [True, True, True, True, True, True]
           and len(_prio.actions()) == 5 and [a.isChecked() for a in _prio.actions()] == [False, False, True, False, False],
-          "right-click: six actions; BugOS parts cannot be ended; priority per process, with the current one ticked")
+          "right-click: six actions; BugOS parts cannot be ended; the priority of a program or of one process, with the "
+          "current one ticked")
 
     # End process tree from the window: asks first, then the deepest first (signals are recorded, not sent).
     _gestuurd_w: list = []
@@ -1555,14 +1560,51 @@ try:
         venster.ga_naar("processes")
 
     # Set priority, Open file location, Go to details, Properties.
-    _renice_w: list = []
-    _echt_renice_w = bt.renice
-    bt.renice = lambda pid, nice: _renice_w.append((pid, nice))
+    # B607: Set priority from the menu of a program (every process of it), and of one of its processes.
+    _sd_w = fake_user_systemd.UserSystemd(PROC, TMP / "sys")
+    _ff_unit = FIREFOX.rsplit("/", 1)[-1]
+    _sd_w.unit(f"app.slice/{_ff_unit}")
+    _gezegd_w, _echt_journal_w = [], bt.journal
+    bt.journal = _gezegd_w.append
+    venster.commands.run = _sd_w.run
+
+    def _kies_607(taak, regel, nummer: int) -> list[str]:
+        """Choose one of the five levels in the menu; what systemd was asked."""
+        _sd_w.calls.clear()
+        venster.melding_hier().hide()
+        submenu = next(a.menu() for a in venster.maak_proces_menu(taak, regel).actions() if a.menu() is not None)
+        for actie in submenu.actions()[nummer:nummer + 1]:
+            actie.trigger()
+        _zegt(" ", 1.0)
+        return list(_sd_w.calls)
+
     try:
-        venster.zet_prioriteit(_regels_m[150], 19)
+        _uit = _kies_607(_ff_taak, None, 4)
+        klopt(_uit == [f"{_ff_unit} CPUWeight=2"] and "Firefox webbrowser: prioriteit Laag." in _balk()[0],
+              f"B607: Set priority on a program with several processes ({_uit}, {_balk()})")
+        _uit = _kies_607(None, _regels_m[101], 0)
+        klopt(_uit == [f"{_ff_unit} CPUWeight=932"] and "Firefox webbrowser: prioriteit Hoog." in _balk()[0],
+              f"B607: one of its processes: up as well, no question and no password, and it says that the program has it "
+              f"({_uit}, {_balk()})")
+        _vinkje = [a.isChecked() for a in next(x.menu() for x in venster.maak_proces_menu(_ff_taak, None).actions()
+                                               if x.menu() is not None).actions()]
+        venster.nieuwe_meting(dict(m, processen=bt.details(bt.processen(), {}, m["taken"])))
+        _rij_607 = {r.pid: r for r in venster.laatste["processen"]}
+        _eig_607 = _tv.ProcessProperties(venster, _rij_607[101])
+        klopt(_vinkje == [True, False, False, False, False]
+              and [_tu2.ProcesModel.sorteer(_rij_607[p], 8) for p in (100, 101)] == [-932] * 2
+              and dict(_eig_607.regels)["Prioriteit"] == "Hoog",
+              f"B607: the menu shows at once what the program has now, and so do the Priority column and Properties "
+              f"({_vinkje}, {_rij_607[101]})")
+        _eig_607.deleteLater()
+        _sd_w.places.clear()
+        _uit = _kies_607(None, _regels_m[150], 4)
+        klopt(_balk()[0] == "Dat lukte niet." and len(_gezegd_w) == 1 and "not found" in _gezegd_w[0],
+              f"B607: it did not work: short on the screen, the reason in the journal ({_balk()}, {_gezegd_w})")
     finally:
-        bt.renice = _echt_renice_w
-    klopt(_renice_w == [(150, 19)], f"Set priority (window): renice of that one process ({_renice_w})")
+        del venster.commands.run
+        bt.journal = _echt_journal_w
+        venster.nieuwe_meting(m)
     _gestart: list = []
     _echt_start, _echt_plek = _tv.start, bt.file_location
     _tv.start = lambda *a: _gestart.append(a)
