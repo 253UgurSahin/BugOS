@@ -1046,6 +1046,61 @@ klopt(wifi.melding.isHidden(), "B326: the message goes when that switch is on ag
 wifi.ververs()
 wacht()
 
+# ---- B325: the connection drops, Wi-Fi goes off in the quick menu or with the airplane key: the open page shows it. Only
+# the cable was looked at. It does not search by itself (that disturbs the connection), and the rows keep their place.
+
+
+def wifi_rows() -> dict:
+    return {r.titel.text(): r for r in (wifi.lijst.lay.itemAt(i).widget() for i in range(wifi.lijst.lay.count()))
+            if isinstance(r, sn.Rij)}
+
+
+_real_nets, _nets, _searched = bi.netwerken, bi.netwerken(), []
+bi.netwerken = lambda opnieuw_zoeken=False, zoeken=True: (_searched.append(opnieuw_zoeken or zoeken), list(_nets))[1]
+venster.show()
+wifi.ververs()
+wacht()
+if hasattr(wifi, "follow"):
+    wifi.follow.timer.setInterval(30)
+_searched.clear()
+_before = wifi_rows()
+wacht_ms(150)
+klopt(_searched and not any(_searched) and all(wifi_rows().get(n) is r for n, r in _before.items()),
+      f"B325: the open page looks again, without searching, and nothing is drawn again when nothing changed ({_searched[:3]})")
+venster.activateWindow()
+_row = _before["Home-5G"]
+_row.setFocus()
+wacht()
+_nets = [bi.Netwerk("Buren", 88, True, False), bi.Netwerk("Nieuw", 80, True, False), bi.Netwerk("Home-5G", 30, True, False),
+         bi.Netwerk("Home", 20, True, False)]
+wacht_ms(150)
+_now = wifi_rows()
+klopt(wifi.hoofd.uitleg.text() == "Niet verbonden" and list(_now) == ["Home", "Home-5G", "Buren", "Nieuw"]
+      and _now["Home-5G"].uitleg.text().startswith("Zwak") and "Verbonden" not in _now["Home"].uitleg.text(),
+      f"B325: the connection dropped: said, and the networks keep their place ({wifi.hoofd.uitleg.text()}, {list(_now)})")
+klopt(_now.get("Home-5G") is not None and _now["Home-5G"].hasFocus(), "B325: and the keyboard stays on its row")
+_nets = []
+bi._VB["wifi"] = False
+wacht_ms(150)
+klopt(not wifi.schakel.isChecked() and wifi.hoofd.uitleg.text() == "Uit" and list(wifi_rows()) == ["Wifi staat uit"],
+      f"B325: off in the quick menu: the switch is off here too ({wifi.hoofd.uitleg.text()}, {list(wifi_rows())})")
+wifi.schakel.click()
+wacht()
+_first = list(wifi_rows())
+_nets = _real_nets()
+wacht_ms(150)
+klopt(_first == ["Even zoeken…"] and wifi.hoofd.uitleg.text() == "Verbonden met Home" and list(wifi_rows())[:1] == ["Home"],
+      f"B325: on again: the page waits for the networks and the connection ({_first}, {wifi.hoofd.uitleg.text()})")
+_nets, wifi.searching_until = [], 0
+wacht_ms(150)
+klopt(list(wifi_rows()) == ["Geen netwerken gevonden"], f"B325: and says so when there are none ({list(wifi_rows())})")
+bi.netwerken = _real_nets
+if hasattr(wifi, "follow"):
+    wifi.follow.timer.setInterval(3000)
+venster.hide()
+wifi.ververs()
+wacht()
+
 # ---- opgeslagen netwerken (in de eerste kaart, onder de schakelaar)
 klopt(not wifi.opgeslagen.isHidden() and wifi.opgeslagen.parent() is wifi.hoofd.parent(),
       "opgeslagen: de regel 'Opgeslagen netwerken' staat in de eerste kaart, onder de wifi-schakelaar")

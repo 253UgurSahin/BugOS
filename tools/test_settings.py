@@ -795,15 +795,15 @@ venster.show()
 venster.ga_naar("wifi")
 _klaar_werk()
 _wp = venster.paginas["wifi"]
-klopt(_wp.kabel_klok.isActive() and _wp.kabel_klok.interval() <= 5000,
+klopt(_wp.follow.timer.isActive() and _wp.follow.timer.interval() <= 5000,
       "B-07: zolang Wifi en internet open is, kijkt de pagina om de paar seconden naar de kabel")
 _oud_kabel = bi.kabel
 bi.kabel = lambda: ("los", "enp0s3")
-_wp.kijk_kabel()
+_wp.follow.look()
 _klaar_werk()
 klopt("Niet aangesloten" in _wp.kabel.uitleg.text(), f"B-07: kabel eruit: de regel zegt het vanzelf ({_wp.kabel.uitleg.text()!r})")
 bi.kabel = lambda: ("verbonden", "enp0s3")
-_wp.kijk_kabel()
+_wp.follow.look()
 _klaar_werk()
 klopt("Verbonden" in _wp.kabel.uitleg.text(), "B-07: kabel er weer in: 'Verbonden' komt vanzelf terug")
 bi.kabel = _oud_kabel
@@ -815,7 +815,7 @@ _wp.ververs = _oud_ververs07
 klopt(_ververst07 == [1], "B-07: klik op het onderdeel dat al open is: de pagina kijkt opnieuw")
 venster.ga_naar("start")
 _klaar_werk()
-klopt(not _wp.kabel_klok.isActive(), "B-07: weg van de pagina: niet meer kijken")
+klopt(not _wp.follow.timer.isActive(), "B-07: weg van de pagina: niet meer kijken")
 
 # B-20: de regels op Start volgen wat je verandert.
 _st = venster.paginas["start"]

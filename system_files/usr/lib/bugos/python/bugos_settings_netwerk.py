@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import bugos_config as bi
@@ -609,9 +610,6 @@ class OpgeslagenDialoog(QDialog):
         op_achtergrond(self, lambda: bi.vergeet_opgeslagen(o), klaar)
 
 
-KABEL_KIJKEN_MS = 3000   # zo vaak kijkt de pagina Wifi en internet of de kabel er nog in zit (B-07)
-
-
 class WifiPagina(Blad):
     sleutel, icoon = "wifi", "wifi"
     titel_nl, titel_en = "Wifi en internet", "Wi-Fi and internet"
@@ -636,13 +634,13 @@ class WifiPagina(Blad):
                          self.kabel_knop)
         self.kabel.hide()
         self.kabel_apparaat = ""
-        # De kabel volgt de werkelijkheid vanzelf: zolang deze pagina open is, kijken we om de paar seconden (alleen
-        # 'nmcli device', niet opnieuw naar wifi zoeken). Eerst bleef 'Verbonden met een netwerkkabel' staan nadat je
-        # de kabel eruit trok, tot je een andere pagina opende (B-07).
-        self.kabel_klok = QTimer(self)
-        self.kabel_klok.setInterval(KABEL_KIJKEN_MS)
-        self.kabel_klok.timeout.connect(self.kijk_kabel)
-        self._kabel_bezig = False
+        # The page follows the cable (B-07) and the Wi-Fi connection (B325) while it is open. It searches for networks
+        # only when it opens and when you ask: a search disturbs the connection.
+        self.follow = Follow(self, self.lees, self.toon)
+        self.search = ""              # for the next look: 'auto' (when the last search is old), 'now', or '' (don't)
+        self.searching_until = 0.0    # just turned on: NetworkManager is still searching
+        self.order: list[str] = []    # the networks from top to bottom: each keeps its place while the page is open
+        self.listed = None            # what the rows were made for
         # Opgeslagen netwerken, vlak onder de schakelaar (zoals 'Bekende netwerken beheren' in Windows): daar vergeet je
         # ook een oud netwerk dat nu niet in de buurt is.
         self.opgeslagen = Rij("slot", t("Opgeslagen netwerken", "Saved networks"),
@@ -681,32 +679,16 @@ class WifiPagina(Blad):
 
     def ververs(self, opnieuw: bool = False) -> None:
         self.hoofd.zet_uitleg(t("Even zoeken…", "Searching…"))
-        op_achtergrond(self, lambda: self.lees(opnieuw), self.toon)
+        self.order = []   # the nearest first again
+        self.search = "now" if opnieuw else self.search or "auto"
+        self.follow.now()
 
-    @staticmethod
-    def lees(opnieuw: bool = False) -> tuple:
-        radio, *rest = tegelijk(bi.wifi_radio, lambda: bi.netwerken(opnieuw), bi.kabel, bi.heeft_wifi)
-        return radio == "aan", *rest, radio == "hard"
-
-    def showEvent(self, e) -> None:  # noqa: N802
-        super().showEvent(e)
-        self.kabel_klok.start()
-
-    def hideEvent(self, e) -> None:  # noqa: N802
-        super().hideEvent(e)
-        self.kabel_klok.stop()   # niet kijken als niemand het ziet
-
-    def kijk_kabel(self) -> None:
-        """Alleen de kabel opnieuw lezen (op de achtergrond, nooit twee keer tegelijk)."""
-        if self._kabel_bezig:
-            return
-        self._kabel_bezig = True
-
-        def klaar(kabel) -> None:
-            self._kabel_bezig = False
-            if kabel is not None:
-                self.toon_kabel(kabel)
-        op_achtergrond(self, bi.kabel, klaar)
+    def lees(self) -> tuple:
+        zoek, self.search = self.search, ""
+        radio, netwerken, *rest = tegelijk(bi.wifi_radio, lambda: bi.netwerken(zoek == "now", bool(zoek)), bi.kabel,
+                                           bi.heeft_wifi)
+        searching = radio == "aan" and not netwerken and time.monotonic() < self.searching_until
+        return radio == "aan", netwerken, *rest, radio == "hard", searching
 
     def toon_kabel(self, kabel) -> None:
         """kabel: (stand, apparaat) uit bi.kabel(), of (oud) True = verbonden, False = niet te zien."""
@@ -729,7 +711,8 @@ class WifiPagina(Blad):
         if not uitkomst:
             return
         aan, netwerken, kabel, wifi, *rest = uitkomst
-        hard = bool(rest and rest[0])   # off with a switch or key of the computer: this switch does not help then (B326)
+        # hard: off with a switch or key of the computer, this switch does not help then (B326)
+        hard, searching = (*rest, False, False)[:2]
         self.schakel.zet_stil(aan)
         if not hard and self.melding.tekst.text() == t(*self.HARD_UIT):
             self.melding.hide()
@@ -743,20 +726,38 @@ class WifiPagina(Blad):
                               t("Niet verbonden", "Not connected") if aan else
                               t("Uit met een knop of schakelaar op de computer (vliegtuigstand)",
                                 "Off with a switch or key on the computer (airplane mode)") if hard else t("Uit", "Off"))
+        plek = {naam: i for i, naam in enumerate(self.order)}
+        netwerken = sorted(netwerken, key=lambda n: (not n.verbonden, plek.get(n.naam, len(plek))))
+        self.order = [n.naam for n in netwerken]
+        listed = aan, searching, [(n.naam, n.verbonden, n.beveiligd, n.zakelijk) for n in netwerken]
+        if listed != self.listed:
+            self.listed = listed
+            with keep_focus(self.lijst):
+                self.show_networks(netwerken, aan, searching)
+        for n in netwerken:   # the strength changes all the time: the same row, with another word
+            if self.rijen[n.naam].uitleg.text() != self.network_line(n):
+                self.rijen[n.naam].zet_uitleg(self.network_line(n))
+
+    @staticmethod
+    def network_line(n: bi.Netwerk) -> str:
+        slot = t(" · met wachtwoord", " · with password") if n.beveiligd else t(" · open netwerk", " · open network")
+        return (t("Verbonden · ", "Connected · ") if n.verbonden else "") + sterkte_woord(n.sterkte) + slot
+
+    def show_networks(self, netwerken: list, aan: bool, searching: bool) -> None:
         leeg_groep(self.lijst)
+        self.rijen: dict[str, Rij] = {}
         for n in netwerken:
-            slot = t(" · met wachtwoord", " · with password") if n.beveiligd else t(" · open netwerk", " · open network")
             if n.verbonden:
                 meer = meer_knop(lambda x=n: [("kruis", t("Verbreken", "Disconnect"), lambda: self.verbreek(x)),
                                               ("prullenbak", t("Vergeten", "Forget"), lambda: self.vergeet_wifi(x))])
-                self.lijst.voeg(Rij("vink", n.naam, t("Verbonden · ", "Connected · ") + sterkte_woord(n.sterkte) + slot,
-                                    meer))
+                rij = Rij("vink", n.naam, self.network_line(n), meer)
             else:
-                rij = Rij("slot" if n.beveiligd else "wifi", n.naam, sterkte_woord(n.sterkte) + slot, klikbaar=True,
-                          pijl=False)
+                rij = Rij("slot" if n.beveiligd else "wifi", n.naam, self.network_line(n), klikbaar=True, pijl=False)
                 rij.geklikt.connect(lambda x=n: self.verbind(x))
-                self.lijst.voeg(rij)
-        if not netwerken:
+            self.rijen[n.naam] = self.lijst.voeg(rij)
+        if searching:
+            self.lijst.voeg(Rij("wifi", t("Even zoeken…", "Searching…")))
+        elif not netwerken:
             self.lijst.voeg(Rij("wifi", t("Geen netwerken gevonden", "No networks found") if aan else
                                 t("Wifi staat uit", "Wi-Fi is off"),
                                 t("Zet wifi aan of zoek opnieuw.", "Turn on Wi-Fi or search again.")))
@@ -789,9 +790,9 @@ class WifiPagina(Blad):
             elif not ok:
                 self.melding.toon(t("Kan wifi niet aanzetten.", "Couldn't turn on Wi-Fi.") if aan else
                                   t("Kan wifi niet uitzetten.", "Couldn't turn off Wi-Fi."), "fout")
-            QTimer.singleShot(1500, self.ververs)
+            self.searching_until = time.monotonic() + 10   # the first networks take a few seconds
 
-        op_achtergrond(self, lambda: (bi.zet_wifi(aan), bi.wifi_radio()), klaar)
+        self.follow.change(lambda: (bi.zet_wifi(aan), bi.wifi_radio()), klaar)
 
     def verbind(self, n: bi.Netwerk) -> None:
         if not n.beveiligd:
