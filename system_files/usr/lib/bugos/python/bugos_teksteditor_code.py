@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (QFileSystemModel, QFrame, QGraphicsDropShadowEffe
                                QWidget)
 
 GROOT = 3_000_000          # meer tekens: geen kleurtjes en geen minikaart (dan blijft alles vlot)
+LONG_LINE = 20_000         # characters; a longer line has no colours (every letter would colour all of it again), as in VS Code
 VERBORGEN_MAPPEN = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".ruff_cache", ".cache",
                     "dist", "build", ".idea", ".vscode", "target", ".tox"}
 
@@ -67,6 +68,9 @@ class Kleurder(QSyntaxHighlighter):
 
     def highlightBlock(self, tekst: str) -> None:  # noqa: N802
         staat = max(0, self.previousBlockState())
+        if len(tekst) > LONG_LINE:
+            self.setCurrentBlockState(staat)
+            return
         stukjes, nieuw = bc.kleur_regel(tekst, staat, self.taal)
         qt = te.utf16_plek(tekst)
         for begin, lengte, soort in stukjes:

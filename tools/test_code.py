@@ -193,6 +193,16 @@ w.zet_taal(bc.TALEN["tekst"])
 klopt(b.kleurder is None and not b.kaart_aan(), "gewone tekst: geen kleurtjes en geen minikaart")
 w.zet_taal(py)
 
+# B447: a very long line (a data file is often one line) has no colours, because every letter would colour all of it again. The
+# lines after it have theirs, also inside a comment that began before it.
+(project / "data.js").write_text("let a = 1\n/* begin\n" + '"b": 2, ' * 2600 + '\nend */ let c = "3"\n' + '"b": 2, ' * 2400 + "\n")
+_data = w.open_bestand(project / "data.js")
+QApplication.processEvents()
+_colours = [[(r.start, r.length) for r in _data.document().findBlockByNumber(i).layout().formats()] for i in range(5)]
+klopt(_colours[0] and not _colours[2] and _colours[3][:1] == [(0, 6)] and len(_colours[3]) > 1 and len(_colours[4]) > 1000,
+      f"a line of 20,800 characters has no colours, the others do ({[len(c) for c in _colours]})")
+w.sluit_tab(w.tabs.currentIndex())
+
 # Minikaart uit en aan.
 w.a_kaart.setChecked(False)
 klopt(not b.kaart_aan() and ed.lees_instellingen()["minikaart"] is False, "minikaart uit, en onthouden")
