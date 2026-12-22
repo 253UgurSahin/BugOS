@@ -127,6 +127,9 @@ klopt(vd.Ondertitel.lees(str(O / "oud.srt")).op(1500) == "Één keer café"
 klopt(len(vd.Ondertitel.lees(str(O / "Film.srt"))) == 0, "een bestand zonder ondertitels: leeg, geen fout")
 
 # ------------------------------------------------------------------------------------------------ waar je was
+old_name = {"afspeellijst": [os.fsdecode(b"/films/caf\xe9.mp4"), "/films/café.mp4"]}
+klopt(vd.bewaar_json(TMP / "oud" / "videos.json", old_name) and vd.lees_json(TMP / "oud" / "videos.json") == old_name,
+      "B548: a video whose name is not UTF-8 is saved like any other, and the settings with it")
 klok = [1000.0]
 pl = vd.Plekken(TMP / "plekken.json", nu=lambda: klok[0])
 pl.onthoud("/v/a.mp4", 10_000, 3_600_000)

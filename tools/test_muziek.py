@@ -801,6 +801,33 @@ os._exit(0)
 klopt((_code, _out) == (0, "True ['One', 'Two'] True"),
       f"B537: a folder added while Music looks for music: both are there, and the window never waits ({_code}, {_out})")
 
+# B548: one song whose file name is not UTF-8 ('café.wav' from an old Windows disk or a zip). Writing it down failed, so the
+# library, the settings and the queue were never saved, and in the image the window froze seconds after every start.
+_code, _out = own_process("""
+mm.wav(MUSIC / "good.wav", 0.1, {"TIT2": "Good"})
+os.link(MUSIC / "good.wav", os.fsencode(str(MUSIC)) + b"/caf\\xe9.wav")
+os.link(MUSIC / "good.wav", MUSIC / "café.wav")
+rk.PLAYLISTS.mkdir(parents=True)
+os.close(os.open(os.fsencode(str(rk.PLAYLISTS)) + b"/F\\xeate.m3u8", os.O_CREAT | os.O_WRONLY))
+w = rk.Muziek([])
+w.show()
+wait(lambda: w.zoeker is None and w.m_nummers.rowCount() == 3)
+songs = sorted(n.pad for n in w.bib.alle())
+print("library", rk.index_pad().exists(), end=" ")
+w.voeg_toe(songs)
+w.lists.create("Mix", songs)
+w.lists.add("Mix", songs[:1])
+print("playlist", w.lists.load("Mix") == [*songs, songs[0]], end=" ")
+w.mpris.actief = True
+print("cover", w._mpris_hoes_maak(songs[1]) == "", end=" ")
+w.close()
+w = rk.Muziek([])
+print("queue", w.wachtrij.items == songs, "library", sorted(n.pad for n in w.bib.alle()) == songs, flush=True)
+os._exit(0)
+""")
+klopt((_code, _out) == (0, "library True playlist True cover True queue True library True"),
+      f"B548: a song whose name is not UTF-8: the library, the queue and playlists are kept with it ({_code}, {_out})")
+
 # Zonder muziek: uitleg en een knop naar de map Muziek.
 shutil.rmtree(MUZIEK)
 v3 = rk.Muziek([])

@@ -110,7 +110,7 @@ LIJST_KLEUREN = ("#5E9C95", "#E8843A", "#D84A5B", "#7E6BD6", "#3F8FD2", "#C9A227
 
 def lijst_kleur(naam: str) -> QPixmap:
     """A small rounded square in a colour that belongs to this playlist name (always the same one)."""
-    kleur = QColor(LIJST_KLEUREN[zlib.crc32(naam.encode()) % len(LIJST_KLEUREN)])
+    kleur = QColor(LIJST_KLEUREN[zlib.crc32(os.fsencode(naam)) % len(LIJST_KLEUREN)])
     pm = QPixmap(36, 36)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
@@ -1421,7 +1421,7 @@ class Muziek(QWidget):
         map_ = index_pad().parent / "muziek-hoes"
         naast = mz.hoes_naast(pad)
         data = None if naast is not None else mz.hoes(pad)
-        doel = map_ / f"{zlib.crc32(pad.encode()):08x}.img" if data else None
+        doel = map_ / f"{zlib.crc32(os.fsencode(pad)):08x}.img" if data else None
         try:
             # Only the picture of the song that plays now (a new name for each song: players keep a picture under
             # its address).

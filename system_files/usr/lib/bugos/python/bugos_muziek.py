@@ -694,8 +694,9 @@ class Bibliotheek:
         try:
             self.index.parent.mkdir(parents=True, exist_ok=True)
             nieuw = self.index.with_suffix(".nieuw")
-            nieuw.write_text(json.dumps({"versie": INDEX_VERSIE, "nummers": [asdict(n) for n in self.nummers.values()]},
-                                        ensure_ascii=False), encoding="utf-8")
+            # Plain ASCII (\u00e9): a file name that is not UTF-8 cannot be written any other way (B548).
+            nieuw.write_text(json.dumps({"versie": INDEX_VERSIE, "nummers": [asdict(n) for n in self.nummers.values()]}),
+                             encoding="utf-8")
             os.replace(nieuw, self.index)
         except OSError:
             pass
@@ -1017,7 +1018,7 @@ def bewaar_json(pad: Path, data: dict) -> None:
     try:
         pad.parent.mkdir(parents=True, exist_ok=True)
         nieuw = pad.with_suffix(".nieuw")
-        nieuw.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        nieuw.write_text(json.dumps(data), encoding="utf-8")   # plain ASCII: see bewaar_index
         os.replace(nieuw, pad)
     except OSError:
         pass

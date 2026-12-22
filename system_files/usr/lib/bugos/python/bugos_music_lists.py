@@ -132,8 +132,9 @@ def parse_playlist(text: str, name: str = "", base: Path | None = None) -> list[
     return parse_m3u(text, base)
 
 
-def read_playlist(path: str | os.PathLike) -> list[Entry]:
-    """The entries of a playlist file; relative paths count from the folder the file is in. [] if it cannot be read."""
+def read_playlist(path: str | os.PathLike, own: bool = False) -> list[Entry]:
+    """The entries of a playlist file; relative paths count from the folder the file is in. [] if it cannot be read.
+    own: a file of write_m3u8, always UTF-8 with the bytes of a name that is not UTF-8 as they are."""
     path = Path(path)
     try:
         with open(path, "rb") as f:
@@ -141,7 +142,7 @@ def read_playlist(path: str | os.PathLike) -> list[Entry]:
     except OSError:
         return []
     try:
-        text = data.decode("utf-8")
+        text = data.decode("utf-8", "surrogateescape" if own else "strict")
     except UnicodeDecodeError:
         text = data.decode("latin-1")    # an old .m3u from Windows
     return parse_playlist(text, path.name, path.parent.absolute())
@@ -157,7 +158,8 @@ def write_m3u8(path: str | os.PathLike, entries: Iterable[Entry]) -> None:
         lines.append(e.location)
     path.parent.mkdir(parents=True, exist_ok=True)
     new = path.with_name(fit_name(f".{path.name}", ".new"))
-    new.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # surrogateescape: a song whose file name is not UTF-8 goes in with the bytes it has on the disk (B548).
+    new.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="surrogateescape")
     os.replace(new, path)
 
 
@@ -208,7 +210,7 @@ class Playlists:
 
     def load(self, name: str) -> list[str]:
         """The locations in a playlist, in order (missing songs too: they may be on a USB stick)."""
-        return [e.location for e in read_playlist(self.path(name))]
+        return [e.location for e in read_playlist(self.path(name), own=True)]
 
     def save(self, name: str, locations: Iterable[str], titles: Callable[[str], tuple[str, float]] | None = None) -> None:
         entries = []
