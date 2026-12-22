@@ -590,7 +590,8 @@ LaagVenster {
                             required property string uitleg
                             required property bool heeftMenu
                             // Passief (de app heeft niets te melden): niet tonen, zoals Windows dat in het pijltje stopt.
-                            visible: status !== "Passive"
+                            // No icon: the app has not answered yet.
+                            visible: status !== "Passive" && icoon !== ""
                             naam: uitleg !== "" ? uitleg : titel
                             o: paneel.r.o
                             zweef: paneel.zweefKleur

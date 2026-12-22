@@ -376,7 +376,9 @@ class NepSysteemvak(QAbstractListModel):
         self.items = [{"titel": "Steam", "icoon": "image://icon/steam", "status": "Active", "uitleg": "Steam",
                        "heeftMenu": True, "alleenMenu": False, "sleutel": "a"},
                       {"titel": "Stil", "icoon": "image://icon/x", "status": "Passive", "uitleg": "",
-                       "heeftMenu": False, "alleenMenu": False, "sleutel": "b"}]
+                       "heeftMenu": False, "alleenMenu": False, "sleutel": "b"},
+                      # An app that came just now and has not said anything yet (it can be busy with starting).
+                      {"titel": "", "icoon": "", "status": "", "uitleg": "", "heeftMenu": False, "alleenMenu": False, "sleutel": "c"}]
         self.geactiveerd: list[int] = []
         self.geklikt: list[tuple[str, int]] = []
         self.scrolled: list[tuple[int, int]] = []
@@ -1186,7 +1188,8 @@ from PySide6.QtGui import QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 vak = paneel.findChild(QObject, "systeemvak")
 vak_knop = next((k for k in vak.childItems() if k.property("titel") == "Steam"), None) if vak else None
-klopt(vak_knop is not None and vak_knop.property("visible"), "het systeemvak toont Steam (en de passieve app niet)")
+_seen = [k.property("sleutel") for k in vak.childItems() if k.property("sleutel") and k.isVisible()] if vak else None
+klopt(vak_knop is not None and _seen == ["a"], f"the tray shows Steam, not the passive app and not an app without an icon yet ({_seen})")
 vak_plek = vak_knop.mapToScene(QPointF(vak_knop.width() / 2, vak_knop.height() / 2)).toPoint()
 systeemvak.geactiveerd.clear()
 QTest.mouseClick(paneel, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, vak_plek)

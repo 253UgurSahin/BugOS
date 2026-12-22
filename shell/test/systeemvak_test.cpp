@@ -4,6 +4,7 @@
 //   app 1: KDE-stijl (een dienstnaam), pictogram als naam, een menu met een scheiding, een vinkje, een verborgen regel
 //          en een sneltoets-teken (_Openen)
 //   app 2: Ayatana-stijl (alleen een pad), pictogram als pixels (IconPixmap)
+// "systeemvak-test busy": an app that gives no answer for half a minute; apart, because it takes that long.
 #include "../src/activation.h"
 #include "../src/dbusmenu.h"
 #include "../src/systeemvak.h"
@@ -158,12 +159,14 @@ public:
     QVariantMap properties;
     QVariant layout;
     std::atomic_bool hangs = false;
+    std::atomic_int busy = 0;   // so many seconds before it gives its next answer
     QList<int> clicked;
     QString introspect(const QString &) const override { return QString(); }
     bool handleMessage(const QDBusMessage &message, const QDBusConnection &bus) override
     {
         if (hangs)
             return true;
+        QThread::sleep(busy.exchange(0));
         if (message.member() == QLatin1String("GetAll"))
             return bus.send(message.createReply(properties));
         if (message.member() == QLatin1String("Event"))
@@ -176,11 +179,63 @@ public:
     }
 };
 
+// An app on a connection to the bus of its own, with an icon in the tray.
+static AnyItem *trayApp(const QString &name, const QVariantMap &properties, const QVariant &layout, QThread *thread)
+{
+    auto *it = new AnyItem;
+    it->properties = {{QStringLiteral("Title"), name}, {QStringLiteral("Status"), QStringLiteral("Active")},
+                      {QStringLiteral("IconName"), QStringLiteral("steam")},
+                      {QStringLiteral("Menu"), QVariant::fromValue(QDBusObjectPath("/MenuBar"))}};
+    it->properties.insert(properties);
+    it->layout = layout;
+    QDBusConnection bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, name);
+    bus.registerVirtualObject(QStringLiteral("/"), it, QDBusConnection::SubPath);
+    it->moveToThread(thread);
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.kde.StatusNotifierWatcher"), QStringLiteral("/StatusNotifierWatcher"),
+                                                    QStringLiteral("org.kde.StatusNotifierWatcher"), QStringLiteral("RegisterStatusNotifierItem"));
+    m << bus.baseService();
+    bus.call(m, QDBus::BlockWithGui);
+    return it;
+}
+
+static void newIcon(const QString &name)
+{
+    QDBusConnection(name).send(QDBusMessage::createSignal(QStringLiteral("/StatusNotifierItem"), QStringLiteral("org.kde.StatusNotifierItem"),
+                                                          QStringLiteral("NewIcon")));
+}
+
+// B350: an app that was busy for longer than a question on D-Bus normally waits (25 seconds) lost its icon for good.
+static void busyApp()
+{
+    Systeemvak vak(QDBusConnection::sessionBus());
+    vak.start();
+    QThread thread;
+    thread.start();
+    AnyItem *it = trayApp(QStringLiteral("Backup"), {}, {}, &thread);
+    const auto title = [&] { return vak.data(vak.index(0), Systeemvak::TitelRol).toString(); };
+    klopt(wacht([&] { return title() == QLatin1String("Backup"); }), "an app that copies files has an icon in the tray");
+    it->properties.insert(QStringLiteral("Title"), QStringLiteral("Backup: done"));
+    it->busy = 27;
+    newIcon(QStringLiteral("Backup"));
+    wacht([&] { return vak.rowCount() == 0; }, 26000);
+    klopt(vak.rowCount() == 1, "it gives no answer for 26 seconds: its icon stays");
+    klopt(wacht([&] { return title() == QLatin1String("Backup: done"); }), "and what it says after that is shown");
+    QDBusConnection::disconnectFromBus(QStringLiteral("Backup"));
+    thread.quit();
+    thread.wait();
+    delete it;
+}
+
 int main(int argc, char *argv[])
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QGuiApplication app(argc, argv);
     registreerDbusmenuTypen();
+    if (argc > 1) {
+        busyApp();
+        std::printf("%d failed\n", fouten);
+        return fouten ? 1 : 0;
+    }
 
     QDBusConnection schilBus = QDBusConnection::sessionBus();
     QDBusConnection appBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("nep-app"));
@@ -482,31 +537,16 @@ int main(int argc, char *argv[])
     const QVariantList mixed{QStringLiteral("Open"), pair, QVariant::fromValue(quit), numbers};
     const auto wrongApp = [&](const char *what, const QVariantMap &properties, const QVariant &layout, const QStringList &menuTexts) {
         const int before = vak.rowCount();
-        auto *wrong = new AnyItem;
-        wrong->properties = {{QStringLiteral("Title"), QStringLiteral("Example")}, {QStringLiteral("Status"), QStringLiteral("Active")},
-                             {QStringLiteral("IconName"), QStringLiteral("steam")},
-                             {QStringLiteral("Menu"), QVariant::fromValue(QDBusObjectPath("/MenuBar"))}};
-        wrong->properties.insert(properties);
-        wrong->layout = layout;
+        AnyItem *wrong = trayApp(QStringLiteral("Example"), properties, layout, &appDraad);
         QStringList texts;
-        QString icon;
-        {
-            QDBusConnection wrongBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("wrong-app"));
-            wrongBus.registerVirtualObject(QStringLiteral("/"), wrong, QDBusConnection::SubPath);
-            wrong->moveToThread(&appDraad);
-            QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.kde.StatusNotifierWatcher"), QStringLiteral("/StatusNotifierWatcher"),
-                                                            QStringLiteral("org.kde.StatusNotifierWatcher"), QStringLiteral("RegisterStatusNotifierItem"));
-            m << wrongBus.baseService();
-            wrongBus.call(m, QDBus::BlockWithGui);
-            wacht([&] { return vak.rowCount() == before + 1 && !rol(before, Systeemvak::TitelRol).toString().isEmpty(); });
-            icon = rol(before, Systeemvak::IcoonRol).toString();
-            for (const QVariant &r : menu(before))
-                texts << r.toMap().value(QStringLiteral("tekst")).toString();
-            klopt(rol(before, Systeemvak::TitelRol).toString() == QLatin1String("Example") && !icon.isEmpty() && texts == menuTexts,
-                  qPrintable(QStringLiteral("a tray app with %1: the rest of it still works (icon %2, menu '%3')")
-                                 .arg(QLatin1String(what), icon, texts.join(QLatin1Char('|')))));
-        }
-        QDBusConnection::disconnectFromBus(QStringLiteral("wrong-app"));
+        wacht([&] { return vak.rowCount() == before + 1 && !rol(before, Systeemvak::TitelRol).toString().isEmpty(); });
+        const QString icon = rol(before, Systeemvak::IcoonRol).toString();
+        for (const QVariant &r : menu(before))
+            texts << r.toMap().value(QStringLiteral("tekst")).toString();
+        klopt(rol(before, Systeemvak::TitelRol).toString() == QLatin1String("Example") && !icon.isEmpty() && texts == menuTexts,
+              qPrintable(QStringLiteral("a tray app with %1: the rest of it still works (icon %2, menu '%3')")
+                             .arg(QLatin1String(what), icon, texts.join(QLatin1Char('|')))));
+        QDBusConnection::disconnectFromBus(QStringLiteral("Example"));
         wacht([&] { return vak.rowCount() == before; });
         wrong->deleteLater();
     };
@@ -521,25 +561,11 @@ int main(int argc, char *argv[])
     wrongApp("a menu that is a list of numbers", {}, numbers, {});
     wrongApp("a menu with other things between its items", {}, QVariant::fromValue(AnyMenu<QVariantList>{mixed}), {QStringLiteral("Quit")});
 
-    // Two apps next to each other, each with a connection to the bus of its own: the one on the left can go away.
+    // Two apps next to each other: the one on the left hangs, and then goes away.
     {
         const int before = vak.rowCount();
-        QList<AnyItem *> two;
-        for (const char *name : {"left-app", "right-app"}) {
-            auto *it = new AnyItem;
-            it->properties = {{QStringLiteral("Title"), QString::fromLatin1(name)}, {QStringLiteral("Status"), QStringLiteral("Active")},
-                              {QStringLiteral("IconName"), QStringLiteral("steam")},
-                              {QStringLiteral("Menu"), QVariant::fromValue(QDBusObjectPath("/MenuBar"))}};
-            it->layout = goodMenu;
-            QDBusConnection bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QString::fromLatin1(name));
-            bus.registerVirtualObject(QStringLiteral("/"), it, QDBusConnection::SubPath);
-            it->moveToThread(&appDraad);
-            QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.kde.StatusNotifierWatcher"), QStringLiteral("/StatusNotifierWatcher"),
-                                                            QStringLiteral("org.kde.StatusNotifierWatcher"), QStringLiteral("RegisterStatusNotifierItem"));
-            m << bus.baseService();
-            bus.call(m, QDBus::BlockWithGui);
-            two << it;
-        }
+        const QList<AnyItem *> two{trayApp(QStringLiteral("left-app"), {}, goodMenu, &appDraad),
+                                   trayApp(QStringLiteral("right-app"), {}, goodMenu, &appDraad)};
         wacht([&] { return vak.rowCount() == before + 2 && rol(before + 1, Systeemvak::TitelRol).toString() == QLatin1String("right-app"); });
         // B349: an app that hangs held up the whole shell for three seconds after a right click on its icon.
         two[0]->hangs = true;
@@ -559,8 +585,9 @@ int main(int argc, char *argv[])
         // B347: a menu remembered its app by its place in the row. When the icon on its left goes, that place is of another app.
         const QString right = key(before + 1);
         const bool opened = menu(before + 1).size() == 1;
+        newIcon(QStringLiteral("left-app"));   // the shell asks it for that icon, and is still waiting when it goes
         QDBusConnection::disconnectFromBus(QStringLiteral("left-app"));
-        wacht([&] { return vak.rowCount() == before + 1; });
+        klopt(wacht([&] { return vak.rowCount() == before + 1; }), "an app that stops while the shell waits for its answer: its icon goes at once");
         vak.menuKlik(right, 9);
         klopt(opened && wacht([&] { return two[1]->clicked == QList<int>{9}; }) && two[0]->clicked.isEmpty(),
               "a click in an open menu goes to the app of that menu, also when an icon on its left has gone");

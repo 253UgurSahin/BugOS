@@ -363,6 +363,8 @@ fi
 
 VAK="$(dirname "$BIN")/systeemvak-test"
 if [ -x "$VAK" ]; then
+    # An app that is busy for half a minute: in the background, the result is at the end of this script.
+    dbus-run-session -- "$VAK" busy >"$TMP/busy" 2>&1 & BUSY=$!
     echo "--- het systeemvak (systeemvak-test)"
     dbus-run-session -- "$VAK" 2>&1 | grep -v "fd limit\|XDG_RUNTIME_DIR"
     [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
@@ -453,4 +455,11 @@ if [ -x "$GT" ]; then
     QT_QPA_PLATFORM=offscreen "$GT" || exit 1
 else
     echo "(no gamepads-test next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
+fi
+
+if [ -n "${BUSY:-}" ]; then
+    echo "--- a tray app that is busy for half a minute (systeemvak-test busy)"
+    wait "$BUSY"; busy=$?
+    grep "^OK\|^FOUT" "$TMP/busy"
+    [ "$busy" -eq 0 ] || exit 1
 fi

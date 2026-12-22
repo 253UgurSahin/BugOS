@@ -20,6 +20,7 @@
 #include <QtEndian>
 
 #include <functional>
+#include <limits>
 
 namespace {
 const QString WATCHER = QStringLiteral("org.kde.StatusNotifierWatcher");
@@ -337,12 +338,13 @@ void Systeemvak::haal(const QString &sleutel)
     const Item &it = m_items.at(rij);
     QDBusMessage vraag = QDBusMessage::createMethodCall(it.dienst, it.pad, EIGENSCHAPPEN, QStringLiteral("GetAll"));
     vraag << ITEM;
-    auto *wacht = new QDBusPendingCallWatcher(m_bus.asyncCall(vraag), this);
+    // Without a limit: an app that is busy for a minute answers after that. When it goes away, the bus gives an error at once.
+    auto *wacht = new QDBusPendingCallWatcher(m_bus.asyncCall(vraag, std::numeric_limits<int>::max()), this);
     connect(wacht, &QDBusPendingCallWatcher::finished, this, [this, sleutel](QDBusPendingCallWatcher *w) {
         QDBusPendingReply<QVariantMap> antwoord = *w;
         w->deleteLater();
         if (antwoord.isError()) {
-            // Een app die zich aanmeldde maar niet antwoordt (al weg): niet laten staan.
+            // Een app die zich aanmeldde maar al weg is: niet laten staan.
             eraf(sleutel);
             return;
         }
