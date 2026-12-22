@@ -381,6 +381,8 @@ class PrinterInstellingen(QDialog):
     """Papier, één of twee kanten, kleur of zwart-wit, en (voor een beheerder) de naam. uitkomst na afloop:
     'ok' (bewaard), 'verwijder' (de knop Printer verwijderen), een foutsoort, of '' (Annuleren)."""
 
+    MENU = 10       # more papers than this do not fit in a menu (a label printer has 60): then a list you can search
+
     def __init__(self, ouder: QWidget, p: bi.Printer, beheerder: bool):
         super().__init__(ouder)
         self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
@@ -486,10 +488,18 @@ class PrinterInstellingen(QDialog):
     def kies_papier(self) -> None:
         if self.opties is None:
             return
-        menu_bij(self.papier_knop, [("vink" if k == self.gekozen.get("papier") else "document", tekst,
-                                     (lambda k=k, tekst=tekst: (self.gekozen.__setitem__("papier", k),
-                                                                self.papier_knop.setText(button_text(tekst)))))
-                                    for k, tekst in self.opties.papieren])
+        papers, now = self.opties.papieren, self.gekozen.get("papier")
+
+        def use(k: str) -> None:
+            self.gekozen["papier"] = k
+            self.papier_knop.setText(button_text(dict(papers)[k]))
+        if len(papers) > self.MENU:
+            d = KiesDialoog(self, t("Papierformaat", "Paper size"), papers, now, t("Zoeken", "Search"))
+            if run_dialog(d) == QDialog.DialogCode.Accepted:
+                use(d.gekozen)
+            return
+        menu_bij(self.papier_knop, [("vink" if k == now else "document", tekst, lambda k=k: use(k))
+                                    for k, tekst in papers])
 
     def wijzigingen(self) -> dict[str, str]:
         """Alleen wat je veranderd hebt (zo blijft een keuze die BugOS niet kent, zoals DuplexTumble, staan)."""

@@ -425,6 +425,42 @@ klopt(_rows == {"laser": (False, False, []), "inkjet": (True, True, []), "pdf": 
       f"B536: 'Colour' is only there for a printer that can print in colour ({_rows})")
 d10.close()
 
+# B605: a label printer has 60 papers. The list shows ten of them and scrolls (it was a menu as high as the screen). And
+# such a printer has no colour and no sides: what stays free goes above the buttons, not into the heading.
+_can = {"HP_LaserJet": bi.Opties("w7", [(f"w{n}", f"{30000 + n} Address") for n in range(60)], None, {}, None, {}, {},
+                                 False), "Canon_PIXMA": bi.Opties("A4", _a4, None, {}, None, {})}
+d11 = PrintDialog({"title": "Adres"}, options_fn=_can.get)
+d11.show()
+app.processEvents()
+
+
+def heading(window: PrintDialog) -> int:
+    """Where the name of the document is in the window."""
+    return window.doc.mapTo(window, window.doc.rect().topLeft()).y()
+
+
+def paper_list(window: PrintDialog) -> tuple:
+    """How many papers you see when the list opens, whether it scrolls, and the paper that is chosen."""
+    window.paper.showPopup()
+    until(lambda: False, 0.1)
+    view = window.paper.view()
+    seen = view.viewport().height() // max(1, view.sizeHintForRow(0))
+    window.paper.hidePopup()
+    return min(seen, window.paper.count()), view.verticalScrollBar().maximum() > 0, window.paper.currentText()
+
+
+_before = heading(d11)
+ready(d11)
+_after = heading(d11)
+_long = paper_list(d11)
+d11.printer.setCurrentIndex(1)
+ready(d11)
+_short = paper_list(d11)
+klopt(_long == (10, True, "30007 Address") and _short == (1, False, "A4"),
+      f"B605: 60 papers: ten at a time, in a list that scrolls ({_long}, {_short})")
+klopt(_before == _after, f"B605: the heading stays where it is when the rows are known ({_before}, {_after})")
+d11.close()
+
 print("== 2b. BugOS's own apps (PDF reader, Text editor) print with the same window")
 klopt(bp.page_list(bp.Choice(), 5) is None and bp.page_list(bp.Choice(pages="current"), 5, 3) == [3]
       and bp.page_list(bp.Choice(pages="ranges", ranges="4-9, 1, 2-3"), 5) == [0, 1, 2, 3, 4]

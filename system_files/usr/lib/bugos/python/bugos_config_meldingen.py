@@ -876,6 +876,8 @@ def printer_keuzes(ruw: dict[str, tuple[list[str], str]]) -> Opties | None:
             k = next((n for n in namen if n in gewoon), None)
             if k and len(papieren) < 8:
                 papieren.append((k, tekst))
+        if not papieren:                    # a printer for labels or photos: all it has (printer_opties names them)
+            papieren = [(k, k) for k in keuzes if not k.startswith(("(", "Custom"))]
         if papier and papier not in [k for k, _ in papieren]:
             papieren.append((papier, papier))
     zijden, zijden_waarde = None, {}
@@ -927,19 +929,24 @@ def printer_driver(name: str) -> str:
         cups.close()
 
 
-def driver_paper(driver: str, paper: str) -> tuple[str, tuple[float, ...] | None]:
-    """What the driver file calls this paper, and its size: see sheet_of() in bugos_print (None: it does not say)."""
-    def line(key: str) -> tuple[str, list[float]]:
-        m = re.search(rf'^\*{key}\s+{re.escape(paper)}(?:/([^:]*))?:\s*"([^"]*)"', driver, re.MULTILINE)
-        title, points = m.groups(default="") if m else ("", "")
+def driver_papers(driver: str) -> dict[str, tuple[str, tuple[float, ...] | None]]:
+    """The papers in the driver file: what the maker calls them, and their size: see sheet_of() in bugos_print (None: it
+    does not say)."""
+    lines: dict[str, dict[str, tuple[str, list[float]]]] = {"PaperDimension": {}, "ImageableArea": {}}
+    for key, paper, title, points in re.findall(r'^\*(PaperDimension|ImageableArea)\s+([^\s/:]+)(?:/([^:]*))?:'
+                                                r'\s*"([^"]*)"', driver, re.MULTILINE):
         title = re.sub(r"<([0-9A-Fa-f]{2})>", lambda c: chr(int(c.group(1), 16)), title)    # 'B4 <28>JIS<29>'
-        return schone_tekst(title), [float(x) * 25.4 / 72 for x in re.findall(r"-?\d+\.?\d*", points)]
-    (title, size), (_title, area) = line("PaperDimension"), line("ImageableArea")
-    if len(size) != 2:
-        return title, None
-    w, h = size
-    left, bottom, right, top = area if len(area) == 4 else (0, 0, w, h)
-    return title, clean_sheet([w, h, *(max(0.0, x) for x in (left, h - top, w - right, bottom))])
+        lines[key].setdefault(paper, (schone_tekst(title),
+                                      [float(x) * 25.4 / 72 for x in re.findall(r"-?\d+\.?\d*", points)]))
+    papers: dict[str, tuple[str, tuple[float, ...] | None]] = {}
+    for paper, (title, size) in lines["PaperDimension"].items():
+        area, sheet = lines["ImageableArea"].get(paper, ("", []))[1], None
+        if len(size) == 2:
+            w, h = size
+            left, bottom, right, top = area if len(area) == 4 else (0, 0, w, h)
+            sheet = clean_sheet([w, h, *(max(0.0, x) for x in (left, h - top, w - right, bottom))])
+        papers[paper] = title, sheet
+    return papers
 
 
 def printer_opties(naam: str) -> Opties | None:
@@ -956,11 +963,15 @@ def printer_opties(naam: str) -> Opties | None:
     if opties and (others or opties.kleur is None):
         driver = printer_driver(naam)
         opties.color = opties.kleur is not None or not re.search(r"^\*ColorDevice:\s*False", driver, re.MULTILINE)
-        for k in others:
-            title, sheet = driver_paper(driver, k)
-            opties.papieren = [(p, title or tekst) if p == k else (p, tekst) for p, tekst in opties.papieren]
-            if sheet:
-                opties.sheets[k] = sheet
+        known = {k: v for k, v in driver_papers(driver).items() if k in others}
+        papers: dict[tuple, str] = {}       # (a driver can have the same label twice: one is enough, the chosen one)
+        for k, tekst in opties.papieren:
+            title, sheet = known.get(k, ("", None))
+            same = title or tekst, sheet
+            if same not in papers or k == opties.papier:
+                papers[same] = k
+        opties.papieren = [(k, tekst) for (tekst, _sheet), k in papers.items()]
+        opties.sheets = {k: sheet for (_tekst, sheet), k in papers.items() if sheet}
     return opties
 
 

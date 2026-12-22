@@ -309,6 +309,9 @@ LABELS = """*PPD-Adobe: "4.3"
 *DefaultPaperDimension: w79h252
 *PaperDimension w79h252/30252 Address: "78.96 252.00"
 *PaperDimension w79h252.1/30320 Address: "78.96 252.00"
+*PaperDimension w72h154/11352 Return Address Int: "72 153.6"
+*PaperDimension w162h90/30334 2-1/4 in x 1-1/4 in: "162 90"
+*PaperDimension 30334_2-1_4_in_x_1-1_4_in/30334 2-1/4 in x 1-1/4 in: "162 90"
 *ImageableArea B4.Fullbleed/B4 <28>JIS<29>: "-5 -5 734 1037"
 *PaperDimension B4.Fullbleed/B4 <28>JIS<29>: "729 1032"
 *PaperDimension Torn: "288 432"
@@ -353,7 +356,7 @@ def colour(printer: str, model: str) -> tuple:
 bi.CUPS_SOCKET = str(TMP / "cups.sock")
 _cups = socketserver.UnixStreamServer(bi.CUPS_SOCKET, FakeCups)
 threading.Thread(target=_cups.serve_forever, daemon=True).start()
-_found = papers("Label", "w72h154 *w79h252 w102h252")
+_found = papers("Label", "*w79h252")
 klopt(_found == ([("w79h252", "30252 Address")], {"w79h252": (27.9, 88.9, 1.5, 5.8, 1.0, 1.5)},
                  ["/printers/Label.ppd"]),
       f"B506: a label: the maker's name for it, its size, and the edges where the printer cannot print ({_found})")
@@ -365,6 +368,21 @@ klopt([x[:2] for x in _found] == [([("Torn", "Torn")], {"Torn": (101.6, 152.4, 0
                                   ([("Nope", "Nope")], {}), ([("w79h252", "w79h252")], {})],
       f"B506: a driver that says less, or a printer without one: the name as it is ({_found})")
 klopt(papers("Label", "*A4 Letter 100x150mm")[1:] == ({}, []), "B506: only ordinary papers: nothing more to ask")
+# B605: a printer with none of the ordinary papers. Only the one that it is set to was there, so you could not choose
+# another label. The names and the double one are from the driver of a DYMO LabelWriter 400.
+_found = papers("Label", "w72h154 *w79h252 w79h252.1 w162h90 30334_2-1_4_in_x_1-1_4_in w99h99 (null).Borderless "
+                "Custom.WIDTHxHEIGHT")
+klopt(_found[0] == [("w72h154", "11352 Return Address Int"), ("w79h252", "30252 Address"),
+                    ("w79h252.1", "30320 Address"), ("w162h90", "30334 2-1/4 in x 1-1/4 in"), ("w99h99", "w99h99")]
+      and {k: v[:2] for k, v in _found[1].items()} == {"w72h154": (25.4, 54.2), "w79h252": (27.9, 88.9),
+                                                       "w79h252.1": (27.9, 88.9), "w162h90": (57.2, 31.8)},
+      f"B605: a label printer: every label, in the order and with the names of its maker, each one once ({_found})")
+_found = papers("Label", "w162h90 *30334_2-1_4_in_x_1-1_4_in")[0]
+klopt(_found == [("30334_2-1_4_in_x_1-1_4_in", "30334 2-1/4 in x 1-1/4 in")],
+      f"B605: of a double name the one that the printer is set to stays ({_found})")
+_found = papers("Label", "w72h154 A4 *w79h252 w79h252.1")[0]
+klopt(_found == [("A4", "A4"), ("w79h252", "30252 Address")],
+      f"B605: with an ordinary paper the list stays short: the ordinary ones, and what it is set to ({_found})")
 # B536: does it print in colour at all? CUPS takes that from the driver (ColorDevice). A real choice says more: a driver
 # for a colour LaserJet has "ColorDevice: False". And drivers for colour inkjets have ColorModel with only Gray in it.
 _colour = [colour(*x) for x in (("Laser", ""), ("Laser", "*Gray"), ("Laser", "*RGB Gray"),
@@ -1127,6 +1145,32 @@ so.QMenu = QMenu
 _seen_393.append(QAction(d.papier_knop.text()).iconText())
 klopt(_seen_393 == ["Plain & thin", "Photo & card"] and _menus_393 == [["Plain & thin", "Photo & card"]],
       f"B393: the paper names of a printer keep their & on the button and in the menu ({_seen_393}, {_menus_393})")
+
+# B605: more papers than fit in a menu (all the labels of a label printer): a list that scrolls and that you can search.
+_opt_605 = bi.printer_opties("HP_LaserJet")
+_opt_605.papier, _opt_605.papieren = "w2", [(f"w{n}", f"{30250 + n} Address") for n in range(12)]
+d.toon(_opt_605)
+_lists_605: list = []
+
+
+def label_exec(self) -> int:
+    _lists_605.append((self.windowTitle(), self.lijst.count(), self.lijst.currentItem().text()))
+    self.zoekveld.setText("30259" if len(_lists_605) == 1 else "30251")
+    self.accept() if len(_lists_605) == 1 else self.reject()
+    return self.result()
+
+
+_kies_echt = so.KiesDialoog.exec
+so.KiesDialoog.exec = label_exec
+so.QMenu = Menu393
+d.kies_papier()
+_chosen = [d.papier_knop.text(), d.wijzigingen()]
+d.kies_papier()
+_chosen += [d.papier_knop.text(), d.wijzigingen()]
+so.KiesDialoog.exec, so.QMenu = _kies_echt, QMenu
+klopt(_chosen == ["30259 Address", {"PageSize": "w9"}] * 2 and len(_menus_393) == 1
+      and _lists_605 == [("Papierformaat", 12, "30252 Address"), ("Papierformaat", 12, "30259 Address")],
+      f"B605: many papers: a list with a search field; Cancel changes nothing ({_chosen}, {_lists_605})")
 
 klopt(pp.nieuw.text() == "Printer toevoegen" and pp.nieuw.parent().objectName() == "sectie_met_knop",
       "toevoegen: 'Printer toevoegen' staat rechts naast het kopje (sectie_met_knop, layout D10)")

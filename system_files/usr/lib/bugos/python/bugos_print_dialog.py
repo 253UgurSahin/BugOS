@@ -189,6 +189,7 @@ class PrintDialog(QDialog):
 
         self.paper = QComboBox()
         self.paper.setAccessibleName(t("Papier", "Paper"))
+        self.paper.view().setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         add(t("Papier", "Paper"), self.paper)
 
         self.orientation = QComboBox()
@@ -228,6 +229,7 @@ class PrintDialog(QDialog):
         buttons.addWidget(self.cancel_button)
         buttons.addWidget(self.ok_button)
         lay.addSpacing(px(4))
+        lay.addStretch(1)                       # (rows that a printer does not have leave their room here)
         lay.addLayout(buttons)
 
         self._answered.connect(self._use_answer)
@@ -314,6 +316,10 @@ QLabel#fout {{ color: {K['fout']}; }}
         self.paper.clear()
         for k, name in papers:
             self.paper.addItem(name, k)
+        # A label printer can have 60: then ten at a time, in a list that scrolls, not a menu as high as the screen.
+        self.paper.setStyleSheet("" if len(papers) <= self.paper.maxVisibleItems() else
+                                 "QComboBox { combobox-popup: 0; } QComboBox QAbstractItemView::item "
+                                 f"{{ min-height: {px(26)}px; padding-left: 4px; }}")
         self.paper.setCurrentIndex(max(0, self.paper.findData(paper)))
 
     def _set_initial(self) -> None:
