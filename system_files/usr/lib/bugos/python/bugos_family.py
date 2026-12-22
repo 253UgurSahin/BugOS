@@ -205,7 +205,16 @@ def read_usage(user: str, today: date | None = None) -> dict:
     return {**fresh, **{k: data[k] for k in fresh if k in data}}
 
 
-def today_seconds(user: str) -> int:
+def today_seconds(user: str) -> int | None:
+    """Today's screen time of a child; None when this account may not see it (the folder is for administrators, and a
+    child can open Family itself): that is something else than nothing used yet."""
+    try:
+        if not SAMPLE:
+            usage_path(user).stat()
+    except PermissionError:
+        return None
+    except OSError:
+        return 0
     try:
         return max(0, int(read_usage(user)["seconds"]))
     except (TypeError, ValueError):

@@ -646,6 +646,25 @@ set_state(pkexec_exit=1)
 check(fam.set_dns("cleanbrowsing") == "failed" and fam.set_dns("quad9") == "failed"
       and calls("pkexec")[-1][2:] == ["set-dns", "cleanbrowsing"], "backend: a failure is 'failed'; unknown providers never run")
 
+# B146: the folder with the screen time is for administrators. A child that opens Family may not read it, and "not
+# allowed" is not "nothing used yet".
+
+
+class NotForYou(type(Path())):
+    """A file in a folder that this account may not enter (root, who may run this test, can enter every folder)."""
+
+    def _refuse(self, *_a, **_k):
+        raise PermissionError(13, "Permission denied", str(self))
+    stat = open = read_text = _refuse
+
+
+real_usage_path, fam.usage_path = fam.usage_path, lambda user: NotForYou(real_usage_path(user))
+no_access = fam.today_seconds("anna")
+fam.usage_path = lambda user: TMP / "nothing-counted-yet.json"
+check(no_access is None and fam.today_seconds("anna") == 0,
+      f"screen time: an account that may not read it gets no number, not 0 ({no_access!r})")
+fam.usage_path = real_usage_path
+
 # ------------------------------------------------------------------------------------------------- the page ---
 os.environ["BUGOS_INSTELLINGEN_VOORBEELD"] = "1"
 fam.SAMPLE = True
@@ -683,6 +702,20 @@ check(win.huidige() == "family" and mod.GROEP_VAN["family"].sleutel == "account"
 row = page.child_rows.get("huiswerk")
 check(row is not None and row.titel.text() == "Homework" and "Today 1 h 25 min of " in row.uitleg.text(),
       f"page: each child with today's screen time ({row.uitleg.text() if row else None!r})")
+# B146: opened by the child itself, who may not read the time that was used.
+real_seconds, fam.today_seconds = fam.today_seconds, lambda user: None
+page.ververs()
+settle()
+own = page.child_rows["huiswerk"].uitleg.text()
+fam.today_seconds = real_seconds
+page.ververs()
+settle()
+school, hours_only = fam.Day(120, 7 * 60, 21 * 60), fam.Day(None, 7 * 60, 21 * 60)
+said = [sf.today_text(fam.Child("kid", on, [day] * 7), None, 0)
+        for on, day in ((True, school), (True, fam.Day(90)), (True, hours_only), (True, fam.Day()), (False, school))]
+check(own.startswith("Limit today: ") and "Today" not in own and said == [
+    "Limit today: 2 h · 07:00–21:00", "Limit today: 1 h 30 min", "No limit · 07:00–21:00", "No limit", "No limit"],
+      f"page: the child itself sees its limit and hours, and no used time that is not true ({own!r}, {said})")
 check(page.add_row.isVisibleTo(page) and page.existing_row.isVisibleTo(page) and page.dns_row.isVisibleTo(page),
       "page: Add a child, Add an existing account (Guest is a standard account) and Family-safe DNS")
 

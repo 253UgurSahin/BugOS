@@ -48,16 +48,20 @@ def hours_text(day: fam.Day) -> str:
     return t("Hele dag", "All day") if day.all_day else f"{clock(day.start)}–{clock(day.end)}"
 
 
-def today_text(child: fam.Child, seconds: int, weekday: int) -> str:
-    """'Today 1 h 25 min of 2 h · 07:00–21:00', or just today's screen time when limits are off."""
-    used = duration(seconds)
-    if not child.enabled:
+def today_text(child: fam.Child, seconds: int | None, weekday: int) -> str:
+    """'Today 1 h 25 min of 2 h · 07:00–21:00', or just today's screen time when limits are off. 'seconds' is None for an
+    account that may not see the screen time (the child itself): 'Limit today: 2 h · 07:00–21:00'."""
+    day = child.days[weekday] if child.enabled else fam.Day()
+    used = "" if seconds is None else duration(seconds)
+    limit = None if day.limit is None else duration(day.limit * 60)
+    if used and not child.enabled:
         return t("Vandaag {used} · Geen limieten", "Today {used} · No limits").format(used=used)
-    day = child.days[weekday]
-    if day.limit is None:
-        text = t("Vandaag {used}", "Today {used}").format(used=used)
+    if limit is None:
+        text = t("Vandaag {used}", "Today {used}").format(used=used) if used else limit_text(None)
+    elif used:
+        text = t("Vandaag {used} van {limit}", "Today {used} of {limit}").format(used=used, limit=limit)
     else:
-        text = t("Vandaag {used} van {limit}", "Today {used} of {limit}").format(used=used, limit=duration(day.limit * 60))
+        text = t("Limiet vandaag: {limit}", "Limit today: {limit}").format(limit=limit)
     return text if day.all_day else f"{text} · {hours_text(day)}"
 
 
@@ -249,7 +253,7 @@ class FamilyPage(Blad):
             log_hidden("Family-safe DNS", "systemd-resolved is not this PC's resolver")
         self.deps.update(family_dns=dns_key, dns_bypass=bypass)
 
-    def fill_family(self, usage: dict[str, int] | None = None) -> None:
+    def fill_family(self, usage: dict[str, int | None] | None = None) -> None:
         from datetime import datetime
         leeg_groep(self.family_card)
         self.child_rows = {}
