@@ -1126,6 +1126,8 @@ bugos_drives.TAAL = "en"
 klopt(bugos_drives.mooie_maat(3_200_000_000) == "3.2 GB" and bugos_drives.mooie_maat(64_000_000_000) == "64 GB",
       f"U030: Engels: 3.2 GB (met een punt): {bugos_drives.mooie_maat(3_200_000_000)}")
 bugos_drives.TAAL = "nl"
+_sizes = [bugos_drives.mooie_maat(n) for n in (0, 1, 2, 999, 1000)]
+klopt(_sizes == ["0 bytes", "1 byte", "2 bytes", "999 bytes", "1,0 kB"], f"B392: one byte is '1 byte' ({_sizes})")
 
 # ============================================== U028: "Sleep er iets naartoe": loslaten kopieert het echt ===
 from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl  # noqa: E402

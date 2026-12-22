@@ -1035,6 +1035,7 @@ v4.hide()
 # Apps voor iedereen (Flatpak, systeem) en de rest: samen precies wat er in gebruik is (review 2).
 klopt(bfc.lees_maat("803.9 MB") == 803_900_000 and bfc.lees_maat("1,2 GB") == 1_200_000_000
       and bfc.lees_maat("12 bytes") == 12 and bfc.lees_maat("onzin") == 0, "review 2: maten van flatpak lezen")
+klopt(bfc.lees_maat("1 byte") == 1, "B392: and '1 byte', as flatpak writes it")
 schrijf(BIN / "flatpak", "#!/bin/sh\nprintf 'org.libreoffice.LibreOffice\\t803.9 MB\\norg.kde.Klein\\t12.0 kB\\n'\n")
 (BIN / "flatpak").chmod(0o755)
 klopt(bfc.systeem_apps() == [("org.libreoffice.LibreOffice", 803_900_000), ("org.kde.Klein", 12_000)],

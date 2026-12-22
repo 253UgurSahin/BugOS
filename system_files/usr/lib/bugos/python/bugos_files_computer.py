@@ -340,7 +340,7 @@ def lees_maat(tekst: str) -> int:
         getal = float(delen[0])
     except ValueError:
         return 0
-    keer = {"bytes": 1, "b": 1, "kb": 10**3, "mb": 10**6, "gb": 10**9, "tb": 10**12}.get(delen[1].lower())
+    keer = {"byte": 1, "bytes": 1, "b": 1, "kb": 10**3, "mb": 10**6, "gb": 10**9, "tb": 10**12}.get(delen[1].lower())
     return int(getal * keer) if keer else 0
 
 
