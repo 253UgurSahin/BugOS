@@ -2609,6 +2609,7 @@ class Teksteditor(QWidget):
 
     def _markeer(self, blad: Blad) -> None:
         """Licht alle plekken op (hooguit 2000) en zet '3 van 12' naast het zoekveld ('20.000+' when there are more)."""
+        self._markeer_klok.stop()          # (this is what it waits for; later it would write over "Replaced 3 times")
         if not self.zoekbalk.veld.text():
             blad.zet_kader("zoek", [])
             self._teller_bij(0, -1)
