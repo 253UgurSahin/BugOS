@@ -618,12 +618,16 @@ done
 #     account stack of the sign-in screens (SDDM, Plasma Login, with and without automatic sign-in) and the text console.
 #     A copy in /etc/pam.d when the file is only in /usr/lib/pam.d (as in 4g). Only an explicit time refusal denies: a
 #     missing or unreadable file (or any other pam_time error) is ignored, so it can never lock everyone out.
+#     pam_time refuses without a word, so the line after it (pam_echo) says why; everyone else skips that line (=1).
 for pam_naam in sddm sddm-autologin plasmalogin plasmalogin-autologin login; do
     pam_bestand="/etc/pam.d/$pam_naam"
     if [ ! -f "$pam_bestand" ] && [ -f "/usr/lib/pam.d/$pam_naam" ]; then
         cp "/usr/lib/pam.d/$pam_naam" "$pam_bestand"
     fi
     if [ -f "$pam_bestand" ] && ! grep -q 'bugos-family-time.conf' "$pam_bestand"; then
-        printf 'account    [success=ok perm_denied=bad default=ignore]    pam_time.so conffile=/etc/security/bugos-family-time.conf\n' >>"$pam_bestand"
+        {
+            printf 'account    [success=1 perm_denied=bad default=1]    pam_time.so conffile=/etc/security/bugos-family-time.conf\n'
+            printf 'account    optional    pam_echo.so file=/etc/security/bugos-family-refused.txt\n'
+        } >>"$pam_bestand"
     fi
 done

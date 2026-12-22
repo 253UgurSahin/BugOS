@@ -14,12 +14,13 @@ State (root-owned, /var/lib/bugos/family):
                      administrators read it; no browsing history, nothing but the seconds).
 
 Enforcement (bugos-family.timer runs `bugos-family-root tick` every minute while there is a child, and once at boot
-before the display manager): the seconds a child has an active, unlocked session (logind) count toward today (locked: KWin's lock screen
-really runs; logind's LockedHint alone proves nothing, a session's owner may set it); 5 and 1 minutes before
-the limit or the end of the allowed hours a notification goes into the child's session; at 0 the sessions lock
+before the display manager): the seconds a child has an active, unlocked session (logind) count toward today (locked:
+KWin's lock screen really runs; logind's LockedHint alone proves nothing, a session's owner may set it); 5 and 1 minutes
+before the limit or the end of the allowed hours a notification goes into the child's session; at 0 the sessions lock
 (loginctl lock-session), and a session unlocked again after that ends (loginctl terminate-user). Sign-in outside the
 allowed hours, or after today's limit, is refused by pam_time (the display manager's and login's PAM stacks read
-/etc/security/bugos-family-time.conf, which the tick rewrites from the policy).
+/etc/security/bugos-family-time.conf, which the tick rewrites from the policy); pam_echo gives the reason
+(/etc/security/bugos-family-refused.txt), which the sign-in screen shows.
 
 Family-safe DNS (per PC): a systemd-resolved drop-in (/etc/systemd/resolved.conf.d/60-bugos-family-dns.conf) that
 sends every lookup (Domains=~.) to a family filter resolver over DNS-over-TLS. Changes go through the root helper
@@ -44,6 +45,7 @@ from pathlib import Path
 
 STATE_DIR = Path(os.environ.get("BUGOS_FAMILY_DIR", "/var/lib/bugos/family"))
 TIME_CONF = Path(os.environ.get("BUGOS_FAMILY_TIME_CONF", "/etc/security/bugos-family-time.conf"))
+REFUSED = Path(os.environ.get("BUGOS_FAMILY_REFUSED", "/etc/security/bugos-family-refused.txt"))
 RESOLVED_DROPIN = Path(os.environ.get("BUGOS_FAMILY_RESOLVED", "/etc/systemd/resolved.conf.d/60-bugos-family-dns.conf"))
 RESOLVED_RUN = Path(os.environ.get("BUGOS_FAMILY_RESOLVED_RUN", "/run/systemd/resolve"))
 PROC = Path(os.environ.get("BUGOS_FAMILY_PROC", "/proc"))
@@ -469,7 +471,7 @@ def lock_screen_runs(uid: int) -> bool:
 
 
 def user_language(user: str) -> str:
-    """The child's language for notifications: AccountsService's Language=, else the system's LANG."""
+    """The child's language for notifications: AccountsService's Language=, else the system's LANG. '': the system's."""
     for path, key in ((Path(os.environ.get("BUGOS_FAMILY_ACCOUNTS", "/var/lib/AccountsService/users")) / user,
                        "Language="), (Path(os.environ.get("BUGOS_FAMILY_LOCALE", "/etc/locale.conf")), "LANG=")):
         try:
@@ -492,14 +494,30 @@ def notify(user: str, uid: int, title: str, body: str) -> bool:
     return code == 0
 
 
-def _texts(language: str, minutes: int) -> tuple[str, str]:
-    """(title, body) of a warning, in the child's language."""
+@contextmanager
+def _speaking(language: str):
+    """t() for that language: the tick itself has none."""
     import bugos_base
     saved = bugos_base.TAAL, bugos_base._CATALOGUS
     try:
         bugos_base.TAAL = language
         bugos_base._CATALOGUS = bugos_base._catalogus(language)
-        t = bugos_base.t
+        yield bugos_base.t
+    finally:
+        bugos_base.TAAL, bugos_base._CATALOGUS = saved
+
+
+def _refused_text() -> str:
+    """What the sign-in screen says to a child outside its hours or past its limit, in the language of the computer.
+    pam_time itself says nothing; pam_echo (the line after it) prints this file, so no % in it."""
+    with _speaking(user_language("")) as t:
+        return t("Er is nu geen schermtijd. Je kunt later inloggen.",
+                 "No screen time right now. You can sign in later.").replace("%", "") + "\n"
+
+
+def _texts(language: str, minutes: int) -> tuple[str, str]:
+    """(title, body) of a warning, in the child's language."""
+    with _speaking(language) as t:
         if minutes <= 0:
             return (t("De schermtijd is op", "Screen time is up"),
                     t("De computer gaat op slot. Tot morgen!", "The computer locks now. See you tomorrow!"))
@@ -508,8 +526,6 @@ def _texts(language: str, minutes: int) -> tuple[str, str]:
                     t("Sla je werk op.", "Save your work."))
         return (t("Nog {n} minuten schermtijd", "{n} minutes of screen time left").format(n=minutes),
                 t("Sla je werk op. Daarna gaat de computer op slot.", "Save your work. The computer locks after that."))
-    finally:
-        bugos_base.TAAL, bugos_base._CATALOGUS = saved
 
 
 def _write(path: Path, text: str, mode: int = 0o644, group: str = "") -> bool:
@@ -637,6 +653,8 @@ def tick(now: datetime | None = None, uid_of=None) -> int:
         except OSError as e:
             log(f"tick {user}: could not save the screen time: {e}", warning=True)
     try:
+        if children:
+            _write(REFUSED, _refused_text())
         if _write(TIME_CONF, time_conf_text(children, reached)):
             log(f"tick: sign-in hours updated ({len(children)} child account(s), {len(reached)} at today's limit)")
     except OSError as e:

@@ -33,6 +33,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from datetime import datetime, timedelta
@@ -53,6 +54,7 @@ os.environ.pop("BUGOS_INSTELLINGEN_VOORBEELD", None)
 os.environ.update(HOME=str(TMP / "home"), XDG_CONFIG_HOME=str(TMP / "home/.config"), LC_ALL="en_US.UTF-8",
                   LANGUAGE="en", BUGOS_FAMILY_DIR=str(TMP / "var/family"),
                   BUGOS_FAMILY_TIME_CONF=str(TMP / "etc/security/bugos-family-time.conf"),
+                  BUGOS_FAMILY_REFUSED=str(TMP / "etc/security/bugos-family-refused.txt"),
                   BUGOS_FAMILY_RESOLVED=str(TMP / "etc/resolved.conf.d/60-bugos-family-dns.conf"),
                   BUGOS_FAMILY_RESOLVED_RUN=str(TMP / "run/resolve"), BUGOS_FAMILY_LOG=str(LOG),
                   BUGOS_FAMILY_ACCOUNTS=str(TMP / "accounts"), BUGOS_FAMILY_LOCALE=str(TMP / "locale.conf"),
@@ -213,6 +215,22 @@ check(lines == ["*;*;anna;Mo0700-2100|Tu0700-2100|We0700-2100|Th0700-2100|Fr0700
       f"pam_time: allowed hours per weekday, today refused at the limit, nothing for limits off ({lines})")
 check(fam.time_conf_text({}, {}) == (ROOT / "system_files/etc/security/bugos-family-time.conf").read_text(),
       "pam_time: the shipped file is what the tick writes without children (no rewrite at the first tick)")
+
+# B142: pam_time refuses without a word, and the sign-in screen then said that the password is wrong. The line after it in
+# the PAM files says why; whoever may sign in skips that line. (build_files/style.sh, 4h, here on files of our own.)
+style = (ROOT / "build_files/style.sh").read_text(encoding="utf-8").split("# 4h. Family", 1)[1]
+loop = style[style.index("for pam_naam in"):style.index("\ndone\n") + 6]
+pam_dir = TMP / "pam.d"
+pam_dir.mkdir()
+(pam_dir / "sddm").write_text("account     include       password-auth\n")
+for _ in range(2):       # a second build on top of the first changes nothing
+    subprocess.run(["bash", "-euo", "pipefail", "-c", loop.replace("/etc/pam.d", str(pam_dir))], check=True)
+stack = [x.split() for x in (pam_dir / "sddm").read_text().splitlines()]
+check(len(stack) == 3 and stack[1] == ["account", "[success=1", "perm_denied=bad", "default=1]", "pam_time.so",
+                                       "conffile=/etc/security/bugos-family-time.conf"]
+      and stack[2] == ["account", "optional", "pam_echo.so", "file=/etc/security/bugos-family-refused.txt"]
+      and '"/etc/security/bugos-family-refused.txt"' in (PY / "bugos_family.py").read_text(),
+      f"pam_time: who is refused gets the reason (the next line), everyone else skips it ({stack[1:]})")
 
 # ------------------------------------------------------------------------------------------------- DNS ---
 text = fam.resolved_text("cloudflare")
@@ -393,6 +411,16 @@ check(["loginctl", "lock-session", "3"] in calls() and len(calls("runuser")) == 
 conf_text = Path(os.environ["BUGOS_FAMILY_TIME_CONF"]).read_text()
 check("*;*;anna;!We0000-2400" in conf_text and "*;*;anna;Mo0700-2100|" in conf_text,
       "tick: past the limit sign-in is refused for the rest of the day (pam_time), the hours stay")
+refused, said = Path(os.environ["BUGOS_FAMILY_REFUSED"]), {}
+for lang in ("en_US", "nl_NL"):
+    (TMP / "locale.conf").write_text(f'LANG="{lang}.UTF-8"\n')
+    tick_at(start + timedelta(minutes=60))
+    said[lang] = refused.read_text() if refused.exists() else ""
+(TMP / "locale.conf").unlink()
+check(said == {"en_US": "No screen time right now. You can sign in later.\n",
+               "nl_NL": "Er is nu geen schermtijd. Je kunt later inloggen.\n"}
+      and refused.stat().st_mode & 0o777 == 0o644 and "%" not in "".join(said.values()),
+      f"tick: the reason for the sign-in screen, in the language of the computer (B142; {said})")
 seconds = fam.read_usage("anna", start.date())["seconds"]
 tick_at(start + timedelta(minutes=61))
 check(fam.read_usage("anna", start.date())["seconds"] == seconds and not any(c[:2] == ["loginctl", "terminate-user"]

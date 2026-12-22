@@ -58,6 +58,7 @@ Rectangle {
     readonly property bool eersteKeer: !userModel.lastUser
     property int sessie: sessionModel.lastIndex >= 0 && sessionModel.lastIndex < sessionModel.count ? sessionModel.lastIndex : 0
     property string melding: ""
+    property var said: []      // what PAM said since Enter (onLoginFailed)
     property bool bezig: false
     property date nu: new Date()
     // The keyboard layout as two letters ('NL', 'US') bottom left; empty when SDDM does not say.
@@ -128,6 +129,7 @@ Rectangle {
         bezig = true
         kijk.aan = false
         melding = ""
+        said = []
         sddm.login(naam, wachtwoord.text, sessie)
     }
     function kiesGebruiker(i) {
@@ -152,18 +154,26 @@ Rectangle {
             wachtwoord.forceActiveFocus()
     }
 
+    // SDDM passes on every line that PAM says and ends a refusal with PAM's own word for it ("Authentication failure",
+    // "Permission denied", in the language of the computer) and loginFailed, twice (SDDM 0.21, Display.cpp: slotAuthError
+    // and slotAuthenticationFinished). A line before that word is the reason: screen time (bugos_family.py), an account
+    // that expired. The password can be right then. Without a reason it is the password.
     Connections {
         target: sddm
         function onLoginFailed() {
             root.bezig = false
-            root.melding = root.tr("Het wachtwoord klopt niet. Probeer het nog eens.",
-                                   "That password is not right. Please try again.")
+            root.melding = root.said.slice(0, -1).join("\n")
+                || root.tr("Het wachtwoord klopt niet. Probeer het nog eens.",
+                           "That password is not right. Please try again.")
             wachtwoord.text = ""
             schud.start()
             wachtwoord.forceActiveFocus()
         }
         function onLoginSucceeded() { root.melding = "" }
-        function onInformationMessage(tekst) { root.melding = tekst }
+        function onInformationMessage(tekst) {
+            root.said = root.said.concat([tekst])
+            root.melding = tekst
+        }
     }
 
     Timer { interval: 1000; repeat: true; running: true; triggeredOnStart: true; onTriggered: root.nu = new Date() }

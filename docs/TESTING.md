@@ -629,8 +629,10 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 - [ ] As the child: lock the screen (Windows key + L) for 3 minutes; those minutes do not count. Unlock and run
       `busctl call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session
       SetLockedHint b true`: now they do ("no lock screen runs" in `journalctl -t bugos-family`)
-- [ ] Signing in again as the child that day is refused (SDDM says so), and outside the allowed hours too
-      (`cat /etc/security/bugos-family-time.conf`); the parent can still sign in. Limits off: the child can sign in
+- [ ] Signing in again as the child that day is refused, and outside the allowed hours too
+      (`cat /etc/security/bugos-family-time.conf`): with the right password the sign-in screen says "No screen time
+      right now. You can sign in later.", with a wrong one that the password is not right. The parent can still sign
+      in. Limits off: the child can sign in
 - [ ] Login and password > Other people > the child > **Make administrator**: the question ends with "The screen time
       limits go.", and a second later the child is not on the Family page or in `policy.json` any more
 - [ ] The Family page shows the child's screen time today ("Today 9 min of 10 min"), the same as

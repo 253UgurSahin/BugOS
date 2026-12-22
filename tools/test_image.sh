@@ -247,8 +247,10 @@ klopt '[ -z "$uit" ]' "graphics card: systemd-analyze verify finds no errors in 
 # file in the sign-in screen's account stack, and the file itself without rules (no child accounts yet).
 klopt '[ "$(systemctl is-enabled bugos-family.service 2>/dev/null)" = enabled ] && [ "$(systemctl is-enabled bugos-family.timer 2>/dev/null)" = enabled ]' \
     "family: bugos-family.service and bugos-family.timer are enabled"
-klopt 'grep -q "^account *\\[success=ok perm_denied=bad default=ignore\\] *pam_time.so conffile=/etc/security/bugos-family-time.conf" /etc/pam.d/sddm && [ -f /etc/security/bugos-family-time.conf ] && ! grep -qv "^#" /etc/security/bugos-family-time.conf' \
+klopt 'grep -q "^account *\\[success=1 perm_denied=bad default=1\\] *pam_time.so conffile=/etc/security/bugos-family-time.conf" /etc/pam.d/sddm && [ -f /etc/security/bugos-family-time.conf ] && ! grep -qv "^#" /etc/security/bugos-family-time.conf' \
     "family: the sign-in screen checks the allowed hours (pam_time), no rules until there is a child account"
+klopt '[ "$(grep -h -A1 "^account.*pam_time.so" /etc/pam.d/{sddm,sddm-autologin,login} | grep -c "^account *optional *pam_echo.so file=/etc/security/bugos-family-refused.txt")" = 3 ] && [ -e /usr/lib64/security/pam_echo.so ]' \
+    "family: the line after pam_time says why it refuses (pam_echo)"
 uit="$(systemd-analyze verify /usr/lib/systemd/system/bugos-family.service /usr/lib/systemd/system/bugos-family.timer 2>&1 | grep -v -E 'Failed to (connect|open)|Cannot|not running|IPv6' || true)"
 klopt '[ -z "$uit" ]' "family: systemd-analyze verify finds no errors in bugos-family.service and .timer ${uit:+($uit)}"
 klopt '[ -x /usr/libexec/bugos-family-root ] && { /usr/libexec/bugos-family-root >/dev/null 2>&1; [ $? -eq 2 ]; }' \

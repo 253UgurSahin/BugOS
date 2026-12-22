@@ -5,6 +5,7 @@ SDDM controleert het wachtwoord zelf (PAM); hier staat er een nep-'sddm' voor in
 broncode van SDDM (GreeterApp.cpp, GreeterProxy.h, UserModel, SessionModel). Wat we nagaan:
   - de laatste gebruiker staat klaar, met zijn naam; Enter geeft naam, wachtwoord en sessie aan sddm.login;
   - fout wachtwoord: een melding, het veld leeg; Caps Lock: dat zegt het scherm ook;
+  - refused for another reason (screen time, an account that expired): that reason, not 'the password is not right';
   - een andere gebruiker kiezen (pijltjes), een andere sessie (de proefsessie met de nieuwe schil);
   - geen gebruikerslijst: dan typ je je inlognaam;
   - de knoppen voor slaapstand, opnieuw opstarten en uitzetten alleen als het kan, en ze werken;
@@ -227,6 +228,32 @@ wacht()
 melding = kind("melding").property("text")
 klopt(("klopt niet" in melding or "not right" in melding) and kind("wachtwoord").property("text") == "",
       f"fout wachtwoord: een melding en het veld leeg ({melding!r})")
+
+
+def refused(*said: tuple[str, bool]) -> str:
+    """Type a password, press Enter, and SDDM refuses. said: what the greeter hears, (a line of PAM, does loginFailed come
+    with it); SDDM ends with loginFailed once more (0.21, Display.cpp: slotAuthError, slotAuthenticationFinished)."""
+    QTest.keyClick(view, "x")
+    QTest.keyClick(view, Qt.Key.Key_Return)
+    for line, failed in said:
+        sddm.informationMessage.emit(line)
+        if failed:
+            sddm.loginFailed.emit()
+    sddm.loginFailed.emit()
+    wacht()
+    return kind("melding").property("text")
+
+
+# B142: PAM's own word for a refusal comes last, in the language of the computer. What a PAM module said before it is why:
+# the password can be right then.
+_wrong = refused(("Authenticatiefout", True))
+klopt(_wrong == melding, f"a wrong password as SDDM really tells it: the same message ({_wrong!r})")
+_time = refused(("Er is nu geen schermtijd.", False), ("Toegang geweigerd", True))
+klopt(_time == "Er is nu geen schermtijd." and kind("wachtwoord").property("text") == "",
+      f"B142: outside a child's hours: screen time is the reason, not the password ({_time!r})")
+_expired = refused(("Your account has expired.", True), ("User account has expired", True))
+klopt(_expired == "Your account has expired.", f"B142: any other reason that PAM gives, too ({_expired!r})")
+klopt(refused(("Authentication failure", True)) == melding, "B142: and then a wrong password is a wrong password again")
 toets.zet(True)
 wacht()
 klopt("Caps Lock" in kind("melding").property("text"), "Caps Lock aan: dat zegt het scherm ook")
