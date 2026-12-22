@@ -408,6 +408,61 @@ w.toon()
 _stays = w.melding.isVisibleTo(w)
 w.lijst.kies("aanbevolen")
 klopt(_stays and not w.melding.isVisibleTo(w), "a failure stays when the list is drawn again, and goes with another topic")
+
+# ============================================================== 8. an app that is installed twice ===
+# For everyone and for this user: 'flatpak uninstall -y ID' asks which one, nobody answers, and Remove never worked
+# (B049). This fake flatpak has only that app, and answers like 1.18.6.
+import bugos_apps  # noqa: E402
+
+TWICE, COPIES, CALLS = "org.example.Twice", TMP / "copies.txt", TMP / "calls.txt"
+(NEP / "flatpak").write_text(f'''#!/usr/bin/bash
+copies=($(/usr/bin/cat "{COPIES}"))
+case "$1 $2 $3" in
+    "list --app --columns=application,name,origin")
+        for c in "${{copies[@]}}"; do printf '{TWICE}\\tTwice\\tflathub\\n'; done ;;
+    "list --app --columns=ref,installation")
+        for c in "${{copies[@]}}"; do printf '{TWICE}/x86_64/stable\\t%s\\n' "$c"; done ;;
+    uninstall*)
+        echo "$*" >> "{CALLS}"
+        case "$*" in *--system*) here=system ;; *--user*) here=user ;; *) here="${{copies[*]}}" ;; esac
+        if [ "$here" = "system user" ]; then
+            echo "error: No ref chosen to resolve matches for ‘{TWICE}’"; exit 1
+        elif [ "$here" = "$QUEUE_FAIL" ]; then
+            echo "error: Flatpak system operation Uninstall not allowed for user"; exit 1
+        fi
+        /usr/bin/sed -i "/^$here\$/d" "{COPIES}" ;;
+esac
+''')
+
+
+def remove_twice(remove, refused: str = "") -> tuple:
+    """Remove the app, with its data. (what is still installed, what flatpak was asked, the message)."""
+    os.environ["QUEUE_FAIL"] = refused
+    CALLS.write_text("")
+    said = remove()
+    return COPIES.read_text().split(), CALLS.read_text().splitlines(), said
+
+
+def in_store(start) -> str:
+    start()
+    rust(w)
+    return w.melding.tekst.text()
+
+
+COPIES.write_text("system\nuser\n")
+EACH = [f"uninstall -y --system {TWICE}/x86_64/stable", f"uninstall -y --user {TWICE}/x86_64/stable --delete-data"]
+_app = {"id": TWICE, "naam": "Twice"}
+_refused = remove_twice(lambda: in_store(lambda: w.verwijder(_app, True)), refused="system")
+klopt(_refused == (["system", "user"], EACH[:1], "Removing Twice needs an administrator's password.")
+      and w.queue_item(TWICE).state == "failed",
+      f"installed twice: no administrator's password: nothing was removed, and the Store says why ({_refused})")
+_gone = remove_twice(lambda: in_store(lambda: w.retry_queue_item(w.queue_item(TWICE))))
+klopt(_gone == ([], EACH, "Twice has been removed.") and w.queue[-1].state == "done" and TWICE not in w.flatpaks,
+      f"installed twice: the Store removes both, and the data only with the last ({_gone})")
+COPIES.write_text("system\nuser\n")
+_gone = remove_twice(lambda: bugos_apps.verwijder_nu(bugos_apps.verwijder_opdracht(TWICE, True))[0])
+klopt(_gone == ([], EACH, 0), f"installed twice: Settings > Apps removes both too ({_gone})")
+os.environ.pop("QUEUE_FAIL")
 w.hide()
 
 print(f"\nFailures: {fouten}")

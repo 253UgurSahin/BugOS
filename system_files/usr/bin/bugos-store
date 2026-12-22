@@ -62,7 +62,7 @@ from bugos_apps import (  # noqa: E402
 )
 from bugos_apps import app_icoon as _app_icoon  # noqa: E402
 from bugos_apps import vraag_verwijderen as _vraag_verwijderen  # noqa: E402
-from bugos_apps import repair_args  # noqa: E402
+from bugos_apps import removal_steps, repair_args  # noqa: E402
 
 
 # Apps straight from their maker (bugos_store_direct): the program that installs, updates and removes them, run as a
@@ -581,9 +581,10 @@ def alle_groottes() -> tuple[dict, set[str]]:
     'Could not resolve hostname'): dan geen grootte, en geen melding. De 30 s is de grens voor een trage of
     haperende verbinding; dit draait altijd in een werkdraad, het venster wacht er nooit op."""
     kolommen = "--columns=ref,download-size,installed-size,runtime"
-    code, uit = _draai_c("flatpak", "remote-ls", "--cached", kolommen, "flathub")
+    # --system: that is where the Store installs. With flathub also added for one user, flatpak would ask which one.
+    code, uit = _draai_c("flatpak", "remote-ls", "--cached", "--system", kolommen, "flathub")
     if code != 0 and not gemeten():
-        code, uit = _draai_c("flatpak", "remote-ls", kolommen, "flathub", timeout=30)
+        code, uit = _draai_c("flatpak", "remote-ls", "--system", kolommen, "flathub", timeout=30)
     groottes = lees_groottes(uit) if code == 0 else {}
     code, uit = _draai_c("flatpak", "list", "--runtime", "--columns=ref")
     runtimes = {r.strip() for r in uit.splitlines() if r.strip()} if code == 0 else set()
@@ -2952,6 +2953,7 @@ class QueueItem:
         self.app_id: str = app["id"]
         self.kind = kind          # 'install', 'remove' or 'reinstall' (Repair: flatpak install --reinstall)
         self.args = list(args)    # the arguments for flatpak (or for bugos-store-direct)
+        self.steps: list[list[str]] = []   # what comes after the call that runs now (bugos_apps.removal_steps)
         # Who does the work: flatpak, or bugos-store-direct for an app straight from its maker ('direct') or for a
         # Java version of the Java page ('java', see Winkel.java_app).
         self.tool = "java" if is_java_item(app) else "direct" if direct.is_direct(app) else "flatpak"
@@ -4833,7 +4835,8 @@ class Winkel(Venster):
         else:
             self.meld(t(f"{item.name} wordt verwijderd…", f"Removing {item.name}…"), "bezig", item.app_id)
         self.queue_changed(rebuild=True)
-        self.start_flatpak(item.args)
+        first, *item.steps = removal_steps(item.args) if item.kind == "remove" and item.tool == "flatpak" else [item.args]
+        self.start_flatpak(first)
 
     def cancel_queue_item(self, item: QueueItem) -> None:
         """Cancel: a waiting item leaves the queue. A running install: flatpak gets SIGTERM. That is safe: flatpak
@@ -5413,6 +5416,9 @@ class Winkel(Venster):
     def klaar(self, code: int, _status) -> None:
         """flatpak is done with the running item of the queue: say how it went, and start the next one. A failure
         never stops the queue; it only keeps a Store that you closed open, so you see what went wrong."""
+        if code == 0 and self.current is not None and self.current.steps:   # an app that is installed twice
+            self.start_flatpak(self.current.steps.pop(0))
+            return
         # Alles wat flatpak schreef: wat flatpak_schrijft al las, plus het laatste stukje.
         uit = self._uitvoer + bytes(self.proces.readAll()).decode(errors="ignore")
         self._uitvoer = ""

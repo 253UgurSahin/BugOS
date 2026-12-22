@@ -1163,12 +1163,14 @@ os.environ["BUGOS_TEST_METERED"] = "4"
 LOG.write_text("")
 _g13, _r13 = winkel.alle_groottes()
 _ls13 = [r for r in LOG.read_text().splitlines() if r.startswith("remote-ls")]
-klopt(len(_g13) == 5 and _ls13 == [f"remote-ls --cached {_ls}", f"remote-ls {_ls}"] and _r13,
+# --system: with flathub also added for one user, flatpak asks which of the two, and then no app had a size (B049).
+klopt(len(_g13) == 5 and _ls13 == [f"remote-ls --cached --system {_ls}", f"remote-ls --system {_ls}"] and _r13,
       f"13: geen eigen cache: één keer zonder --cached, en dan zijn de groottes er toch ({len(_g13)}, {_ls13})")
 os.environ["BUGOS_TEST_METERED"] = "1"
 LOG.write_text("")
 _g13m, _ = winkel.alle_groottes()
-klopt(_g13m == {} and [r for r in LOG.read_text().splitlines() if r.startswith("remote-ls")] == [f"remote-ls --cached {_ls}"],
+klopt(_g13m == {} and [r for r in LOG.read_text().splitlines() if r.startswith("remote-ls")]
+      == [f"remote-ls --cached --system {_ls}"],
       "13: op een telefoon-hotspot niet zelf ophalen (dat kost geld): dan gewoon geen grootte")
 os.environ["BUGOS_TEST_METERED"] = "4"
 os.environ["BUGOS_TEST_GEEN_NET"] = "1"

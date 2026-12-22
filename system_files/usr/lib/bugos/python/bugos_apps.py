@@ -112,6 +112,25 @@ def verwijder_opdracht(app_id: str, met_gegevens: bool) -> list[str]:
     return ["uninstall", "-y", app_id] + (["--delete-data"] if met_gegevens else [])
 
 
+def removal_steps(args: list[str]) -> list[list[str]]:
+    """The calls of flatpak that verwijder_opdracht needs, one after the other: usually just that one.
+
+    An app that is installed more than once (for everyone and for you): 'flatpak uninstall -y ID' asks which one,
+    nobody answers, and it fails every time. Then a call for each. First the one for everyone: when that needs a
+    password that you do not have, nothing has changed yet. Your files (--delete-data) go with the last."""
+    _code, out = flatpak_c("list", "--app", "--columns=ref,installation")
+    steps = []
+    for line in out.splitlines():
+        ref, _, where = (part.strip() for part in line.partition("\t"))
+        if ref.split("/")[0] == args[2] and where in ("system", "user"):
+            steps.append([*args[:2], f"--{where}", ref])
+    if len(steps) < 2:
+        return [args]
+    steps.sort(key=lambda step: step[2])   # --system, --user
+    steps[-1] += args[3:]
+    return steps
+
+
 def verwijder_nu(opdracht: list[str], timeout: int = 900) -> tuple[int, str]:
     """Draai 'flatpak <opdracht>' (uit verwijder_opdracht) en wacht: (code, wat flatpak schreef).
 
@@ -122,8 +141,11 @@ def verwijder_nu(opdracht: list[str], timeout: int = 900) -> tuple[int, str]:
     if not opdracht:
         return 1, ""
     try:
-        r = subprocess.run(["flatpak", *opdracht], capture_output=True, text=True, timeout=timeout,
-                           env={**os.environ, "LC_ALL": "C.UTF-8"})
+        for step in removal_steps(opdracht):
+            r = subprocess.run(["flatpak", *step], capture_output=True, text=True, timeout=timeout,
+                               env={**os.environ, "LC_ALL": "C.UTF-8"})
+            if r.returncode != 0:
+                break
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except (OSError, subprocess.SubprocessError) as e:
         return 127, str(e)
