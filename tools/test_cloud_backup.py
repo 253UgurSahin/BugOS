@@ -206,6 +206,23 @@ klopt("vol" in bc.explain("googleapi: Error 403: storageQuotaExceeded", gd)
       and "internet" in bc.explain("dial tcp: lookup graph.microsoft.com: no such host", od)
       and "opnieuw aan" in bc.explain("oauth2: cannot fetch token: 400 Bad Request: invalid_grant", od),
       "errors in plain words: cloud full, no internet, signed out")
+# B182: a file you may not read, with a word in its name (or in the folder it is in) that BugOS looks for. rclone's own lines.
+
+
+def _lines(*lines: tuple[str, str]) -> str:
+    return "\n".join(json.dumps({"level": "error", "msg": msg, **({"object": name} if name else {})}) for msg, name in lines)
+
+
+for _name in ("Taxes/401(k) statement.pdf", "Disk quota 2026.xlsx", "Mail/connection refused.eml"):
+    _why = f"failed to open source object: open /run/media/x/Storage limit/Documents/{_name}: permission denied"
+    _err = bc.error_lines(_lines(("Failed to copy: " + _why, _name), ("Attempt 3/3 failed with 1 errors and: " + _why, "")))
+    _said = bc.explain(_err, gd)
+    klopt(not bc.is_network_error(_err) and _said.startswith("Dat lukte niet.") and f"“{_name}”: permission denied" in _said,
+          f"B182: a word in the name of a file is not the reason: '{_name}' ({_said!r})")
+_err = bc.error_lines(_lines(('failed to open directory "Old quota/x": open /home/x/Documents/Old quota/x: permission denied',
+                              "Old quota/x"), ("Failed to copy: 401 unauthorized", "a")))
+klopt("opnieuw aan" in bc.explain(_err, gd) and "vol" not in bc.explain(_err, gd).split(),
+      f"B182: a real reason still counts, next to such a name ({_err!r})")
 klopt(bc.computer_name() == "woonkamer-pc"
       and bc.target(od, "Pictures", "woonkamer-pc-0a1b2c3d") == "bugos-onedrive:BugOS-backup/woonkamer-pc-0a1b2c3d/Pictures",
       "the cloud folder: BugOS-backup/<computer>-<id>/<English folder name>")

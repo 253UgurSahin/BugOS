@@ -396,8 +396,9 @@ def read_progress(regel: str) -> tuple[int, int] | None:
 
 
 def error_lines(uitvoer: str) -> str:
-    """The error messages in rclone's output (JSON log lines of level error, or plain lines)."""
-    fouten = []
+    """The error messages in rclone's output (JSON log lines of level error, or plain lines). The names of files are between
+    “ ”, so that a word in a name is not taken for the reason of the error (B182, see _reason)."""
+    fouten, namen = [], []
     for regel in uitvoer.splitlines():
         try:
             data = json.loads(regel)
@@ -406,8 +407,21 @@ def error_lines(uitvoer: str) -> str:
                 fouten.append(regel)
             continue
         if isinstance(data, dict) and data.get("level") in ("error", "critical", "fatal"):
-            fouten.append(str(data.get("msg", "")))
+            tekst, naam = str(data.get("msg", "")), str(data.get("object") or "")
+            if naam:
+                namen = [naam, *namen[:19]]
+            # A line without a file of its own ('Attempt 3/3 failed with 1 errors and: ...') repeats one of the last errors.
+            for n in [naam] if naam else sorted(namen, key=len, reverse=True):
+                if n in tekst:   # as a whole path (open /home/you/Documents/Taxes/2026.pdf: ...) or between " "
+                    tekst = re.sub(r"""(?:/[^\n:"]*/|["/])""" + re.escape(n) + r"""(?:"|(?!\w))""",
+                                   lambda _m, n=n: f"“{n}”", tekst)
+            fouten.append(tekst)
     return "\n".join(fouten)
+
+
+def _reason(uitvoer: str) -> str:
+    """The text to look for words in: without the names of files."""
+    return re.sub("“[^”\n]*”", "", uitvoer).lower()
 
 
 NETWORK = ("no such host", "dial tcp", "network is unreachable", "connection refused", "i/o timeout",
@@ -415,13 +429,13 @@ NETWORK = ("no such host", "dial tcp", "network is unreachable", "connection ref
 
 
 def is_network_error(uitvoer: str) -> bool:
-    laag = uitvoer.lower()
+    laag = _reason(uitvoer)
     return any(w.lower() in laag for w in NETWORK)
 
 
 def explain(uitvoer: str, p: Provider | None = None) -> str:
     """rclone's error in plain words."""
-    laag = uitvoer.lower()
+    laag = _reason(uitvoer)
     naam = p.name if p else t("de cloud", "the cloud")
     if is_network_error(uitvoer):
         return t("Geen verbinding met internet. Probeer het opnieuw als je weer online bent.",
