@@ -1280,6 +1280,15 @@ klopt("Docs_\ufffdfdp.zip" in w.banner.tekst.text() and w.sleepvlak.uitleg == "D
       and pack.naam.text().startswith("Docs_\ufffdfdp") and not raw_texts(w) + raw_texts(pack),
       f"B128: a message, the text while you drag, and the window to compress too ({raw_texts(w) + raw_texts(pack)}, "
       f"{ascii(w.sleepvlak.uitleg)})")
+# B395: that window made the name of the new file from what it shows, mark and all.
+_as_is, _shown = pack.target().name, pack.naam.text()
+pack.naam.setText(_shown.replace("Docs", "Papers"))
+_changed = pack.target().name
+_plain = rk.PackDialog(w, [W / "boek.zip"])
+_can = [_plain.ja.isEnabled(), _plain.naam.setText("\ufffd"), _plain.ja.isEnabled()]
+_plain.deleteLater()
+klopt((_as_is, _changed, _can) == ("Docs_\u202efdp (2).zip", "Papers_\u202efdp (2).zip", [True, None, False]),
+      f"B395: the new file has the characters behind the marks in its name, not the marks ({ascii((_as_is, _changed))}, {_can})")
 w.sleepvlak.hide()
 pack.deleteLater()
 w.melding("")

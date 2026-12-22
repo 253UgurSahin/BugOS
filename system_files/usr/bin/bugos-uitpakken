@@ -32,7 +32,7 @@ import bugos_uitpakken as up  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
 from bugos_ui import (K, Banner, KeuzeKaart, Knop, SchakelRij, label, lijn_icoon, maak_app,  # noqa: E402
                       sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
-from bugos_base import fit_name, platte_tip, visible_name  # noqa: E402
+from bugos_base import fit_name, platte_tip, real_name, visible_name  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_files_plekken import AFBEELDING, SOORTEN, TOON_ALTIJD_EXT  # noqa: E402
 from bugos_files_tegels import teken_papier  # noqa: E402
@@ -1485,7 +1485,8 @@ class PackDialog(QDialog):
         lay.addWidget(sectie(t("Naam", "Name")))
         rij = QHBoxLayout()
         rij.setSpacing(8)
-        self.naam = QLineEdit(visible_name(up.stam(up.pack_name(bronnen, "zip").name)))
+        self._own_name = up.stam(up.pack_name(bronnen, "zip").name)
+        self.naam = QLineEdit(visible_name(self._own_name))
         self.naam.setMinimumHeight(bugos_ui.px(36))
         self.naam.setAccessibleName(t("Naam", "Name"))
         self.naam.textChanged.connect(self._check)
@@ -1578,8 +1579,11 @@ class PackDialog(QDialog):
 
     def target(self) -> Path:
         """The new file: the name you typed plus the extension, never over a file that is already there."""
-        naam = self.naam.text().strip()
-        return up.vrije_naam(self.bronnen[0].parent / fit_name(naam, up.PACK_FORMATS[self.fmt()][0]))
+        return up.vrije_naam(self.bronnen[0].parent / fit_name(self._typed(), up.PACK_FORMATS[self.fmt()][0]))
+
+    def _typed(self) -> str:
+        """The name in the box, with the characters that its marks stand for."""
+        return real_name(self.naam.text(), self._own_name).strip()
 
     def _soort_bij(self) -> None:
         fmt = self.fmt()
@@ -1609,7 +1613,7 @@ class PackDialog(QDialog):
         self.ww2.setEchoMode(modus)
 
     def _check(self) -> None:
-        naam = self.naam.text().strip()
+        naam = self._typed()
         goed = bool(naam) and "/" not in naam and naam.strip(".") != ""
         fout = ""
         if self.slot.schuif.isChecked():

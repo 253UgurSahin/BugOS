@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 from bugos_ui import t
-from bugos_base import fit_name
+from bugos_base import fit_name, real_name
 from bugos_drives import koppelingen
 from bugos_files_plekken import VERBERG_EXT, thuis, toon_naam, visible_name, zit_in
 from PySide6.QtCore import QStorageInfo, QThread, QUrl, Signal
@@ -466,12 +466,12 @@ def name_error(e: OSError) -> str:
 def give_new_name(oud: Path, ask) -> tuple[Path | None, str]:
     """Rename, in Files and on the desktop: ask for another name (ask: vraag_tekst) and give it. Returns the new path, and
     what went wrong in plain words ("" when nothing did); no path and no words: cancelled, or the name it had."""
-    now = visible_name(oud.name)   # (as long as the name itself)
+    now = visible_name(oud.name)   # (as long as the name itself; real_name turns the marks back)
     verborgen_ext = not oud.is_dir() and toon_naam(oud.name, False) != now
     nieuw = ask(t("Naam wijzigen", "Rename"), t("Nieuwe naam:", "New name:"), now,
                 ok=t("Naam wijzigen", "Rename"), kies_tot=len(oud.stem) if oud.suffix and not oud.is_dir() else None)
-    nieuw = (nieuw or "").strip()
-    if not nieuw or nieuw == now:
+    nieuw = real_name(nieuw or "", oud.name).strip()
+    if not nieuw or nieuw == oud.name:
         return None, ""
     # De tegel laat 'Recept' zien zonder '.odt': typ je 'Taart', dan wordt het 'Taart.odt', niet een bestand
     # zonder soort (U507).
@@ -486,7 +486,7 @@ def give_new_name(oud: Path, ask) -> tuple[Path | None, str]:
         (1 < len(nieuwe_ext) <= 6 and nieuwe_ext[1:].isalnum() and not nieuwe_ext[1:].isdigit())
     if verborgen_ext and not echte_ext:
         nieuw += oud.suffix
-        if nieuw == now:
+        if nieuw == oud.name:
             return None, ""
     doel = oud.with_name(nieuw)
     # Op een USB-stick (FAT/exFAT) zijn Foto.JPG en Foto.jpg hetzelfde bestand: dan is het

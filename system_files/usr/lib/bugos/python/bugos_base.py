@@ -260,6 +260,22 @@ def visible_name(name: str) -> str:
     return name.translate(_MARKS)
 
 
+def real_name(typed: str, name: str) -> str:
+    """The new name of a file from a box that showed visible_name(name): each mark that was left is again the character it stands
+    for (Hebrew and Arabic names really have them). A mark that was not in the name goes: it stands for nothing (B395)."""
+    if "\ufffd" not in typed:
+        return typed
+    from difflib import SequenceMatcher
+    shown = visible_name(name)
+    start = len(os.path.commonprefix([shown, typed]))   # what comes before the change and after it is the name itself
+    end = len(os.path.commonprefix([shown[start:][::-1], typed[start:][::-1]]))
+    same = [(0, 0, start), (len(shown) - end, len(typed) - end, end)]
+    between = SequenceMatcher(None, shown[start:len(shown) - end], typed[start:len(typed) - end], autojunk=False)
+    same += [(start + a, start + b, size) for a, b, size in between.get_matching_blocks()]
+    own = {b + i: name[a + i] for a, b, size in same for i in range(size)}
+    return "".join(own.get(i, "") if c == "\ufffd" else c for i, c in enumerate(typed))
+
+
 def button_text(name: str) -> str:
     """A name from outside as the text of a button, a menu entry, a tick box, a tab or a label that belongs to a box. Qt takes a
     single & there as 'the next letter is the Alt key' and leaves it out: the folder 'R&D' was 'RD' in a menu (B393)."""

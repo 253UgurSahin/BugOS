@@ -1275,6 +1275,43 @@ _same128 = _rename90(f"{_photos128.name}/{_exe128.name}", "Invoice_\ufffdfdp.exe
 _new128 = _rename90(f"{_photos128.name}/{_exe128.name}", "Bill.exe") if _exe128.exists() else ()
 klopt(_same128 == (0, [], "", "", [("Invoice_\ufffdfdp.exe", len("Invoice_\ufffdfdp"))]) and _new128[1] == ["Bill.exe"],
       f"B128: Rename shows the name with the mark; without a change the file keeps its name ({ascii(_same128)}, {ascii(_new128)})")
+# B395: Hebrew and Arabic names really have such characters. Another name for one of those put the mark itself in the name. A mark that
+# you leave is again the character that it stands for; one that you delete, or that comes from somewhere else, is not in the name.
+_marks395 = {}
+for _p395 in _photos128.iterdir():
+    _p395.unlink()
+venster.ga_naar(_photos128)
+_wait128()
+for _why395, _old395, _typed395, _want395 in (
+        ("text after it", "\u05d3\u05d5\u05d7\u200f 2026.txt", "\u05d3\u05d5\u05d7\ufffd 2027.txt", "\u05d3\u05d5\u05d7\u200f 2027.txt"),
+        ("text before it", "Note 1\u061c.txt", "My note 2\ufffd.txt", "My note 2\u061c.txt"),
+        ("two of them", "\u202bshalom\u202c - 1.txt", "\ufffdalom\ufffd - 22.txt", "\u202balom\u202c - 22.txt"),
+        ("the last of two", "b\u202bb\u202c", "b 2 b\ufffd", "b 2 b\u202c"),
+        ("one deleted", "\u202bshalom\u202c.txt", "shalom\ufffd 2.txt", "shalom\u202c 2.txt"),
+        ("all deleted", "\u202bshalom\u202c.txt", "shalom.txt", "shalom.txt"),
+        ("from somewhere else", "Bill.txt", "Bill\ufffd 2.txt", "Bill 2.txt"),
+        ("really in the name", "Caf\ufffd 1.txt", "Caf\ufffd\ufffd 2.txt", "Caf\ufffd 2.txt"),
+        ("nothing but a mark", "Bill.txt", "\ufffd", "Bill.txt")):
+    for _where395 in ("desktop", "Files"):
+        (_photos128 / _old395).write_text("x")
+        if _where395 == "desktop":
+            _said395 = _rename90(f"{_photos128.name}/{_old395}", _typed395)[2:4]
+        else:
+            venster.ververs()
+            for _ in range(200):
+                venster.selecteer(_photos128 / _old395)
+                _wait128(5)
+                if venster.gekozen() == [_photos128 / _old395]:
+                    break
+            venster.vraag_tekst = lambda *a, **k: _typed395
+            venster.hernoem()
+        _got395 = sorted(p.name for p in _photos128.iterdir())
+        if _got395 != [_want395]:
+            _marks395[f"{_why395}, {_where395}"] = ascii(_got395)
+        for _p395 in _photos128.iterdir():
+            _p395.unlink()
+venster.vraag_tekst = _oud507
+klopt(not _marks395, f"B395: another name keeps the characters behind the marks that you left, and never has a mark ({_marks395})")
 venster.melding.hide()
 venster.ga_naar(_d507)
 _wait128()
