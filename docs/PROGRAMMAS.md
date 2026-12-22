@@ -385,7 +385,9 @@ as before. What changed (December 2026) is what happens after you let go of the 
 - **Then a notification, 'Screenshot'**, with the picture on the card (its `image-path` hint; the shell shows a picture
   file filling the tile), 'Edit' and 'Open folder'. Clicking the card or 'Edit' opens the editor on that file
   (`bugos-knip --bewerk PATH` does the same from the command line). Drawing there saves into that same file and copies
-  it again. Started from 'New' in an open editor, the new snip goes into that editor instead, as before.
+  it again. When that does not work (the disk is full), the picture that was there stays whole and the editor says so;
+  closing it, or 'New', then asks first. Started from 'New' in an open editor, the new snip goes into that editor
+  instead, as before.
 - **How long the process stays** (`Lifetime`): on Wayland the clipboard dies with the program that copied, and a click
   on the notification only reaches a running process. The BugOS shell keeps a card that left the screen in the
   notification centre, where a click still sends `ActionInvoked`, and sends `NotificationClosed` when it leaves the

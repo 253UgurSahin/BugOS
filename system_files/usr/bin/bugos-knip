@@ -32,9 +32,11 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 import bugos_knip as kn  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_base import note_text  # noqa: E402
+from bugos_base import log_error, note_text  # noqa: E402
+from bugos_fotos import schrijf_veilig  # noqa: E402
 from bugos_ui import K, StreepKnop, TitleBar, kleur, lijn_icoon, maak_app, platte_tip, px, start, t  # noqa: E402
-from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal, Slot  # noqa: E402
+from PySide6.QtCore import (QBuffer, QIODevice, QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl,  # noqa: E402
+                            Signal, Slot)
 from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QImage, QKeySequence, QPainter,  # noqa: E402
                            QPainterPath, QPen, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,  # noqa: E402
@@ -1181,6 +1183,7 @@ class Bewerker(QWidget):
         self.setObjectName("bewerker")
         self.setStyleSheet(bewerker_stijl())
         self.pad: Path | None = None
+        self.unsaved = False       # what you see is not in a file: saving did not work
         self.doek = Doek(self)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -1292,11 +1295,13 @@ class Bewerker(QWidget):
         self.doek.setFocus()   # drawing first; Tab reaches the bar
 
     def meld(self, tekst: str, toon: bool = True, vink: bool = True) -> None:
-        """The black label: shown after snipping and after Copy or Save as; after drawing only kept up to date."""
+        """The black label: shown after snipping, after Copy or Save as and when saving did not work; after drawing only
+        kept up to date."""
         self.melding.setText(tekst)
         if toon:
             self.toast.toon(tekst, seconden=5, vink=vink)
         elif self.toast.isVisible():
+            self.toast.vink.setVisible(vink)
             self.toast.adjustSize()
             self.toast.plaats()
 
@@ -1305,12 +1310,21 @@ class Bewerker(QWidget):
         if self.toast.isVisible():
             self.toast.plaats()
 
-    def closeEvent(self, e) -> None:  # noqa: N802
-        # A change is saved and copied 0.4 s after the last stroke (bewaar_klok). Closed sooner, do it now: once the
-        # last window is gone the process may stop (Lifetime), and the stroke would be lost.
-        if self.bewaar_klok.isActive():
+    def may_go(self) -> bool:
+        """This picture goes away (the window closes, or New): save its last change now. If that does not work, ask."""
+        if self.bewaar_klok.isActive():    # (0.4 s after the last stroke)
             self.bewaar_klok.stop()
             self.bewaar_en_kopieer()
+        elif self.unsaved:
+            self.bewaar(self.doek.samengevoegd())
+        return not self.unsaved or bugos_ui.vraag_ja(
+            self, t("Wijzigingen weggooien?", "Discard your changes?"), t("Opslaan lukte niet.", "Saving did not work."),
+            t("Weggooien", "Discard"), t("Terug", "Back"), enter_is_nee=True)
+
+    def closeEvent(self, e) -> None:  # noqa: N802
+        if not self.may_go():
+            e.ignore()
+            return
         super().closeEvent(e)
 
     # ---------------------------------------------------------------- het knipsel
@@ -1330,7 +1344,7 @@ class Bewerker(QWidget):
         scherm = self.screen() or QGuiApplication.primaryScreen()
         dpr = scherm.devicePixelRatio() if scherm else 1.0
         self.doek.zet_beeld(beeld, dpr)
-        self.pad = Path(pad)
+        self.pad, self.unsaved = Path(pad), False
         self.melding.setText(str(self.pad))
         self.toast.setToolTip(platte_tip(str(self.pad)))
         self.map_knop.setVisible(True)
@@ -1358,8 +1372,12 @@ class Bewerker(QWidget):
             return
         beeld = self.doek.samengevoegd()
         QApplication.clipboard().setImage(beeld)
+        self.bewaar(beeld)
+
+    def bewaar(self, beeld: QImage) -> None:
         eerste = self.pad is None
         pad = save_snip(beeld, self.pad)
+        self.unsaved = pad is None
         if pad is not None:
             self.pad = pad
             self.meld(t("Gekopieerd en bewaard in {m}. Plak het waar je wilt.",
@@ -1368,7 +1386,7 @@ class Bewerker(QWidget):
             self.toast.setToolTip(platte_tip(str(self.pad)))
         else:
             self.meld(t("Gekopieerd (bewaren lukte niet; kies Opslaan als…)",
-                        "Copied (saving did not work; choose Save as…)"), toon=eerste)
+                        "Copied (saving did not work; choose Save as…)"), vink=False)
         self.map_knop.setVisible(pad is not None)
 
     def kopieer(self) -> None:
@@ -1390,6 +1408,7 @@ class Bewerker(QWidget):
         if not pad.lower().endswith((".png", ".jpg", ".jpeg")):
             pad += ".png"
         if self.doek.samengevoegd().save(pad):
+            self.unsaved = False
             self.meld(t("Opgeslagen: {n}", "Saved: {n}").format(n=Path(pad).name))
         else:
             self.meld(t("Opslaan lukte niet.", "Saving did not work."), vink=False)
@@ -1413,6 +1432,8 @@ class Bewerker(QWidget):
         self.kies_gereedschap(self.doek.gereedschap)
 
     def nieuw_knipsel(self, seconden: int) -> None:
+        if not self.may_go():
+            return
         self.hide()
         # Even wachten tot dit venster echt weg is (anders staat het op de foto), of zo lang als je koos.
         QTimer.singleShot(max(350, seconden * 1000), lambda: knippen(self))
@@ -1439,16 +1460,39 @@ def ikoonknop(icoon: str, uitleg: str, doe) -> QPushButton:
     return k
 
 
+def write_picture(beeld: QImage, pad: Path) -> None:
+    """Write a picture; the format follows the name (.png, .jpg). OSError: it did not work, and then a picture that was
+    there is still whole and there is no half one (B512). First in memory: Qt also says that it saved a picture when its
+    last bytes did not fit on the disk."""
+    data = QBuffer()
+    data.open(QIODevice.OpenModeFlag.WriteOnly)
+    if not beeld.save(data, pad.suffix[1:]):
+        raise OSError(f"cannot make a {pad.suffix or 'picture'}")
+    real = Path(os.path.realpath(pad))      # (a shortcut stays a shortcut)
+    if real.exists():
+        schrijf_veilig(real, bytes(data.data()))
+        return
+    file = open(real, "xb")
+    try:
+        with file:
+            file.write(bytes(data.data()))
+    except OSError:
+        real.unlink(missing_ok=True)
+        raise
+
+
 def save_snip(beeld: QImage, pad: Path | None = None) -> Path | None:
-    """Write a snip to pad, or (pad None) to a new file in Pictures > Screenshots. The format follows the name (.png,
-    .jpg). Returns the file, or None when writing did not work."""
+    """Write a snip to pad, or (pad None) to a new file in Pictures > Screenshots. Returns the file, or None when writing
+    did not work (write_picture)."""
     try:
         if pad is None:
             folder = kn.map_schermafbeeldingen()
             folder.mkdir(parents=True, exist_ok=True)
             pad = kn.nieuwe_naam(folder)
-        return pad if beeld.save(str(pad)) else None
+        write_picture(beeld, pad)
+        return pad
     except OSError:
+        log_error(f"cannot save {pad or 'the snip'}")
         return None
 
 
@@ -1703,21 +1747,20 @@ def geen_foto(bewerker: Bewerker | None) -> None:
     - Otherwise 'Try again' starts a new Snipping Tool and this program stops. Do not start again here: once the
       question closes no window is open, and then this program stops (Lifetime: Qt reports 'last window closed' for a
       dialog too, checked with Qt 6.12)."""
-    vorig = bewerker if bewerker is not None and bewerker.pad is not None else None
-    if vorig is not None:
-        vorig.show()
+    if bewerker is not None:
+        bewerker.show()
     opnieuw = bugos_ui.vraag_ja(
-        vorig, t("Schermafbeelding lukte niet", "Screenshot did not work"),
+        bewerker, t("Schermafbeelding lukte niet", "Screenshot did not work"),
         t("Het Knipprogramma kon geen foto van je scherm maken. Probeer het nog een keer. Lukt het steeds niet? Start "
           "je computer dan opnieuw op.",
           "The Snipping Tool could not take a picture of your screen. Try again. Does it keep failing? Then restart "
           "your computer."),
         t("Opnieuw proberen", "Try again"), t("Sluiten", "Close"))
-    if opnieuw and vorig is not None:
-        vorig.nieuw_knipsel(0)
+    if opnieuw and bewerker is not None:
+        bewerker.nieuw_knipsel(0)
     elif opnieuw:
         start("bugos-knip")
-    if vorig is None:
+    if bewerker is None:
         QApplication.instance().quit()
 
 
@@ -1749,7 +1792,7 @@ def knippen(bewerker: Bewerker | None) -> None:
     def klaar(beeld: QImage | None, actie: str = "done", pad: Path | None = None) -> None:
         ACTIEF.pop("knipper", None)
         if beeld is None or beeld.isNull():
-            if bewerker is not None and bewerker.pad is not None:
+            if bewerker is not None:
                 bewerker.show()      # stopped after 'New': the previous snip stays
             lifetime().check()
             return

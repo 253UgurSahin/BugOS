@@ -769,6 +769,109 @@ klopt(_pending and QColor(QImage(str(_quick)).pixel(150, 180)).name() == knip.PE
       and QColor(QApplication.clipboard().image().pixel(150, 180)).name() == knip.PEN_KLEUREN[0].lower(),
       "the editor closed within 0.4 s of a stroke: the stroke is in the file and on the clipboard all the same")
 
+# ------------------------------------------------------------------------------------------- the disk is full (B512)
+import resource  # noqa: E402
+
+
+def with_room_for(size: int, work):
+    """What work() gives while no file can grow beyond this many bytes: writing stops half-way then, as on a full disk.
+    (No .pyc files meanwhile: Python can leave half a one behind.)"""
+    room, no_pyc = resource.getrlimit(resource.RLIMIT_FSIZE), sys.dont_write_bytecode
+    sys.stdout.flush()
+    sys.dont_write_bytecode = True
+    resource.setrlimit(resource.RLIMIT_FSIZE, (size, room[1]))
+    try:
+        return work()
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, room)
+        sys.dont_write_bytecode = no_pyc
+
+
+def noise(width: int, height: int) -> QImage:
+    """A picture that cannot be made smaller: 4 bytes for a pixel, also as a PNG."""
+    return QImage(os.urandom(width * height * 4), width, height, QImage.Format.Format_RGB32).copy()
+
+
+def stroke(editor, y: int) -> None:
+    """Draw a red line over the whole width of the picture, y pixels from its top."""
+    canvas, box = editor.doek, editor.doek.vak()
+    scale = box.width() / canvas.beeld.width()
+    ends = [QPoint(int(box.x() + x), int(box.y() + y * scale)) for x in (2, box.width() - 2)]
+    QTest.mousePress(canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, ends[0])
+    QTest.mouseMove(canvas, ends[1])
+    QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, ends[1])
+
+
+def red_lines(picture: QImage, *heights: int) -> list[bool]:
+    return [QColor(picture.pixel(picture.width() // 2, y)).name() == knip.PEN_KLEUREN[0].lower() for y in heights]
+
+
+_asked: list[tuple] = []
+_answer = [False]
+_real_question = knip.bugos_ui.vraag_ja
+knip.bugos_ui.vraag_ja = lambda _parent, *words, **_options: _asked.append(words) or _answer[0]
+_shot = _m / "Schermafbeelding vol.png"
+noise(200, 150).save(str(_shot))
+_before = _shot.read_bytes()
+_bw = knip.bewerk(_shot)
+wacht(50)
+stroke(_bw, 30)
+with_room_for(8192, lambda: wacht(600))
+_label = (_bw.toast.isVisible(), _bw.toast.vink.isVisible(), _bw.melding.text())
+klopt(_shot.read_bytes() == _before and _label == (True, False, "Gekopieerd (bewaren lukte niet; kies Opslaan als…)")
+      and not [p_.name for p_ in _m.iterdir() if p_.name.startswith(".")] and red_lines(QApplication.clipboard().image(), 30) == [True],
+      f"B512: drawing on a full disk: the picture that was there stays whole, and the editor says that it was not saved {_label}")
+stroke(_bw, 70)
+wacht(600)
+klopt(red_lines(QImage(str(_shot)), 30, 70) == [True, True] and _bw.toast.vink.isVisible()
+      and "Gekopieerd en bewaard" in _bw.melding.text(),
+      f"B512: ... and with room again, the next stroke saves them both ({_bw.melding.text()!r})")
+_before = _shot.read_bytes()
+stroke(_bw, 110)
+with_room_for(8192, _bw.close)
+_stays = (_bw.isVisible(), [words[0] for words in _asked])
+with_room_for(8192, lambda: (_bw.nieuw_knipsel(0), wacht(500)))
+_stays += (_bw.isVisible(), "knipper" in knip.ACTIEF, len(_asked))
+klopt(_stays == (True, ["Wijzigingen weggooien?"], True, False, 2) and _shot.read_bytes() == _before,
+      f"B512: closing it, or New, right after a stroke that cannot be saved: it asks first {_stays}")
+_answer[0] = True
+with_room_for(8192, _bw.close)
+klopt(not _bw.isVisible() and len(_asked) == 3 and _shot.read_bytes() == _before, "B512: ... and closes when you say that it may go")
+_bw = knip.bewerk(_shot)
+stroke(_bw, 110)
+with_room_for(8192, lambda: wacht(600))
+_bw.close()
+klopt(not _bw.isVisible() and len(_asked) == 3 and red_lines(QImage(str(_shot)), 110) == [True],
+      "B512: ... and does not ask when it can be saved after all")
+# A new snip: nothing half in Screenshots, and what does not fit is never called saved. (Of a small picture Qt writes the
+# last bytes when it closes the file, and does not look whether that went well.)
+_files = set(_m.iterdir())
+_saved = [with_room_for(size, lambda side=side: knip.save_snip(noise(side, side))) for side, size in ((100, 8192), (10, 300))]
+klopt(_saved == [None, None] and set(_m.iterdir()) == _files, f"B512: a new snip that does not fit leaves nothing behind {_saved}")
+_bw = knip.Bewerker()
+with_room_for(8192, lambda: _bw.zet_knipsel(noise(200, 150), 1.0))
+knip.toon_bewerker(_bw)
+_bw.hide()
+knip.knippen(_bw)
+wacht(50)
+QTest.keyClick(knip.ACTIEF["knipper"].lagen[0], Qt.Key.Key_Escape)
+wacht(30)
+klopt(_bw.isVisible(), "B512: New and then Esc: the snip that could not be saved comes back")
+_asked.clear()
+_bw.close()
+klopt(not _bw.isVisible() and not _asked and len(set(_m.iterdir()) - _files) == 1, "B512: ... and is saved as soon as it can be")
+_bw = knip.bewerk(_shot)
+stroke(_bw, 130)
+with_room_for(8192, lambda: wacht(600))
+sys.modules["bugos_kiezer"] = types.SimpleNamespace(bewaar_als=lambda *_a, **_k: str(TMP / "elsewhere.png"))
+_bw.opslaan_als()
+del sys.modules["bugos_kiezer"]
+with_room_for(8192, _bw.close)
+klopt(not _bw.isVisible() and not _asked and red_lines(QImage(str(TMP / "elsewhere.png")), 130) == [True],
+      "B512: ... or is saved somewhere else with Save as…: closing asks nothing")
+knip.bugos_ui.vraag_ja = _real_question
+_shot.unlink()
+
 _r = subprocess.run([sys.executable, str(ROOT / "system_files/usr/bin/bugos-knip"), "--bewerk", str(TMP / "weg.png")],
                     capture_output=True, text=True, timeout=60, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
 klopt(_r.returncode == 0 and "cannot open" in _r.stderr,
