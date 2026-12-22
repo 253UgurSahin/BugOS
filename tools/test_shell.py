@@ -3364,7 +3364,7 @@ from PySide6.QtQml import QQmlExpression  # noqa: E402
 
 def written(*names) -> dict:
     """{(window, number, text): (letter size, place, inside the window)} of what these windows show; the place is that of
-    the letters, without the room around them."""
+    the letters, without the room around them. A time is always 0:00: the clock goes on while this test runs."""
     out = {}
 
     def walk(item, name, clip):
@@ -3381,7 +3381,7 @@ def written(*names) -> dict:
             top = {128: (item.height() - high) / 2, 64: item.height() - high}.get(down, 0)
             place = item.mapRectToScene(QRectF(left, top, wide, high))
             if place.intersects(clip):
-                out[name, sum(1 for k in out if k[0] == name), str(text)] = (
+                out[name, sum(1 for k in out if k[0] == name), re.sub(r"\d{1,2}:\d\d", "0:00", str(text))] = (
                     item.property("font").pixelSize(), place, whole.adjusted(-1, -1, 1, 1).contains(place))
         for child in item.childItems():
             walk(child, name, clip)
