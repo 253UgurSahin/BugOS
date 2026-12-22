@@ -10,7 +10,8 @@
 # Wat het zegt, komt op stdout, regel voor regel en meteen. De Winkel en het venster Android-apps lezen mee en maken
 # er een voortgangsbalk van (bugos_android.Voortgang). Vaste regels van dit hulpje:
 #   STAP voorbereiden | STAP instellen   waar het hulpje nu is
-#   KLAAR                                gelukt, en echt nagekeken (de configuratie en het Android-systeem staan er)
+#   KLAAR                                gelukt, en echt nagekeken (de configuratie en het Android-systeem staan er;
+#                                        after verwijderen: nothing of it is left)
 #   NIET-KLAAR <reden>                   mislukt; de reden is de laatste ERROR-regel van Waydroid (of leeg)
 #   al-bezig                             er loopt al een klaarzetten of verwijderen (code 4)
 # Daartussen staat wat Waydroid zelf schrijft: '[12:00:01] Downloading https://...-system.zip/download',
@@ -200,8 +201,23 @@ verwijderen() {
     systemctl disable --now waydroid-container.service >/dev/null 2>&1 || true
     firewall remove
     # Alleen de map van Waydroid zelf, nooit iets anders.
-    case "$DATA" in */waydroid) rm -rf --one-file-system "$DATA" ;; esac
-    data_weg
+    local left=0
+    case "$DATA" in
+    */waydroid)
+        # Waydroid leaves its mounts when something still uses them, and rm does not go into a mount. -l: gone from the
+        # folder now, and the space is free as soon as the last program lets go.
+        findmnt -rno TARGET | tac | while IFS= read -r map; do
+            case "$map" in "$DATA"/*) umount -l "$map" ;; esac
+        done
+        rm -rf --one-file-system "$DATA"
+        [ ! -e "$DATA" ] || left=1
+        ;;
+    esac
+    is_klaar || data_weg   # (not the data of an Android that still works)
+    if [ "$left" = 1 ]; then
+        meld "NIET-KLAAR"
+        return 1
+    fi
     meld "KLAAR"
 }
 

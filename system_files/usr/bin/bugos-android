@@ -203,8 +203,9 @@ def cli(args: list[str]) -> int:
                 meld("al-bezig")
                 return 4
             code = root("verwijderen")
-        over = a.eigen_gegevens_weg() if code == 0 else None
-        if over is not None:
+        # 1: a part would not go, but Android no longer works
+        over = a.eigen_gegevens_weg() if code == 0 or (code == 1 and not a.is_klaar()) else None
+        if code == 0 and over is not None:
             meld(f"gegevens-over {over}")
             return 1
         return code

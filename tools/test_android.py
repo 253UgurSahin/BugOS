@@ -264,6 +264,22 @@ elif args[:2] == ["upgrade", "-o"]:
 ''', taal="python")
 nep("systemctl", 'echo "systemctl $*" >> "$NEP_LOG"\n')
 nep("firewall-cmd", 'echo "firewall-cmd $*" >> "$NEP_LOG"\n')
+# Mounts that Waydroid left behind (the file 'mounted'), and that will not go either (the file 'busy'). As the real one,
+# rm --one-file-system does not go into a mount, says so and ends with code 1.
+nep("findmnt", '''echo /
+[ -f "$NEP_STAAT/mounted" ] && printf '%s\n' "$NEP_DATA/rootfs" "$NEP_DATA/rootfs/vendor"
+echo /home
+''')
+nep("umount", '''echo "umount $*" >> "$NEP_LOG"
+[ -f "$NEP_STAAT/busy" ] || /usr/bin/rm -f "$NEP_STAAT/mounted"
+''')
+nep("rm", '''if [ -f "$NEP_STAAT/mounted" ] && [ "${2:-}" = --one-file-system ]; then
+    find "$3" -mindepth 1 -maxdepth 1 ! -name rootfs -exec /usr/bin/rm -rf {} +
+    echo "rm: skipping '$3/rootfs', since it's on a different device" >&2
+    exit 1
+fi
+exec /usr/bin/rm "$@"
+''')
 nep("id", 'if [ "${1:-}" = -u ]; then echo 0; else /usr/bin/id "$@"; fi\n')
 # pkexec: alleen het echte beheerdersdeel, en dan het exemplaar uit deze map. Elke keer staat in het logboek: zo tellen
 # we hoe vaak er om je wachtwoord gevraagd zou zijn.
@@ -491,6 +507,22 @@ r = hulp("verwijderen", PKEXEC_UID=str(os.getuid()))
 klopt(r.returncode == 0 and (ELSEWHERE / "data" / "data").is_dir() and (OWN / "waydroid").is_symlink(),
       "B174: it never follows a link")
 (OWN / "waydroid").unlink()
+# B155: a part of Android that is still mounted goes too, and what cannot go is never called removed.
+hulp("klaarzetten")
+staat("mounted")
+LOG.write_text("")
+r = hulp("verwijderen")
+klopt(r.returncode == 0 and r.stdout.strip() == "KLAAR" and not DATA.exists()
+      and [x for x in log().splitlines() if x.startswith("umount")]
+      == [f"umount -l {DATA}/rootfs/vendor", f"umount -l {DATA}/rootfs"],
+      f"remove: what Waydroid left mounted is let go of, and nothing else is ({r.returncode}, {DATA.exists()}, {log()!r})")
+hulp("klaarzetten")
+staat("mounted")
+staat("busy")
+r = hulp("verwijderen")
+klopt(r.returncode == 1 and r.stdout.strip() == "NIET-KLAAR" and (DATA / "rootfs").exists(),
+      f"remove: a part that will not go: NIET-KLAAR and code 1, never KLAAR ({r.returncode}, {r.stdout.strip()!r})")
+schoon_android()
 
 # ============================================================================ bugos-android (de terminal) ===
 # Een kopie die de modules uit deze map haalt (zoals in test_quarantaine.py); het venster en de Winkel starten deze
@@ -539,6 +571,16 @@ klopt(roep("klaarzetten").returncode == 126, "terminal: geen toestemming: code 1
 r = roep("klaarzetten")
 klopt(r.returncode == 0 and a.is_klaar(), "terminal: daarna lukt het wel")
 klopt(roep("status").stdout.strip() == "uit", "terminal: status")
+staat("mounted")
+staat("busy")
+_starter = THUIS / ".local/share/applications/waydroid.org.voorbeeld.Klok.desktop"
+_starter.parent.mkdir(parents=True, exist_ok=True)
+_starter.write_text("[Desktop Entry]\n")
+r = roep("verwijderen")
+klopt(r.returncode == 1 and not a.is_klaar() and not _starter.exists(),
+      f"terminal: remove that leaves a part behind: code 1, and the apps are out of the start menu ({r.returncode})")
+schoon_android()
+roep("klaarzetten")
 
 # ====================================================================== installeren en verwijderen (echt) ===
 klopt(a.is_apk(str(apk("goed.apk"))) and not a.is_apk(str(apk("nep.apk", echt=False)))
@@ -1105,6 +1147,13 @@ def stap_uit(w):
     w.verwijderen()
     klopt(wacht(lambda: w.proces is None) and w.melding.soort == "goed",
           f"B174: window: nothing left: Android has been removed ({w.melding.tekst.text()!r})")
+    hulp("klaarzetten")
+    staat("mounted")
+    staat("busy")
+    w.verwijderen()
+    klopt(wacht(lambda: w.proces is None) and w.melding.soort == "fout" and w.melding.tekst.text() == "Dat lukte niet.",
+          f"window: a part of Android stays: it does not say that Android has been removed ({w.melding.tekst.text()!r})")
+    schoon_android()
 
 
 a.stop()
