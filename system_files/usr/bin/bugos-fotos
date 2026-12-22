@@ -1339,6 +1339,7 @@ class Fotos(QWidget):
         extra = (self.crop_title, self.crop_size)
         for x in extra:
             x.show()
+        bar.activate()      # (the two rows remember their width: also while the bar itself is not there yet)
         row = self.crop_row.sizeHint().width()
         one = row + bar.spacing() + self.crop_buttons.sizeHint().width() <= room
         bar.setDirection(QBoxLayout.Direction.LeftToRight if one else QBoxLayout.Direction.TopToBottom)

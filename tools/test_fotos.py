@@ -985,6 +985,15 @@ for _size in (4000.0, 90.0, 4000.0):
     QTest.qWait(20)
     _jumps.add(w.cropbar.height())
 klopt(len(_jumps) == 1, f"B531: and the bar does not jump while you drag ({_jumps})")
+_again = {}
+for _width in (480, 560, 940, 1000, 1300):     # (the bar is not there when the window gets another size)
+    w.resize(480, 700)
+    for _size in (480, _width):
+        w.cancel_crop()
+        w.resize(_size, 700)
+        w.start_crop()
+        _again[_width] = cut_off()
+klopt(not any(_again.values()), f"B531: nor when you crop again in a window of another size ({_again})")
 w.cancel_crop()
 w.resize(_before)
 
