@@ -959,6 +959,14 @@ Houder {
     }
 
     // ------------------------------------------------------------------------------------- kalender
+    // The calendar and the notifications above it are two windows, but one panel: Tab goes from one to the other (B203).
+    function tabTo(item, event) {
+        event.accepted = open === "kalender"
+        if (!event.accepted)
+            return   // the notifications on their own: round in that window
+        item.Window.window.requestActivate()
+        item.forceActiveFocus(Qt.TabFocusReason)
+    }
     property LaagVenster kalenderVenster: LaagVenster {
         objectName: "kalenderVenster"
         onCloseRequested: root.sluitAlles()
@@ -977,6 +985,7 @@ Houder {
             kalender.today = new Date()
             kalender.maand = kalender.today.getMonth()
             kalender.jaar = kalender.today.getFullYear()
+            kalender.forceActiveFocus()
         }
 
         Rectangle {
@@ -1010,11 +1019,15 @@ Houder {
                         font.bold: true
                     }
                     PaneelKnop {
+                        id: previousMonth
+                        Keys.onBacktabPressed: event => root.tabTo(allesWissen.visible ? allesWissen : nietStoren, event)
                         naam: root.tr("Vorige maand", "Previous month"); o: root.o; maat: 30
                         onGeklikt: { if (kalender.maand === 0) { kalender.maand = 11; kalender.jaar-- } else kalender.maand-- }
                         Text { anchors.centerIn: parent; text: "‹"; color: root.o.tekst; font.pixelSize: 18 }
                     }
                     PaneelKnop {
+                        id: nextMonth
+                        Keys.onTabPressed: event => root.tabTo(nietStoren, event)
                         naam: root.tr("Volgende maand", "Next month"); o: root.o; maat: 30
                         onGeklikt: { if (kalender.maand === 11) { kalender.maand = 0; kalender.jaar++ } else kalender.maand++ }
                         Text { anchors.centerIn: parent; text: "›"; color: root.o.tekst; font.pixelSize: 18 }
@@ -1074,7 +1087,9 @@ Houder {
             if (!visible)
                 return
             requestActivate()
+            centrumLijst.currentIndex = 0
             centrumLijst.positionViewAtBeginning()
+            centrumKolom.forceActiveFocus()   // the first Tab goes to the first control, not on from where you were last time
         }
 
         // The notification centre (docs/BRAND.md, December 2026, design "A"): the notifications grouped per app, newest
@@ -1147,7 +1162,25 @@ Houder {
                         color: aan ? root.o.accent : root.o.schuifUit
                         Accessible.role: Accessible.CheckBox
                         Accessible.name: root.tr("Niet storen", "Do not disturb")
+                        Accessible.checkable: true
                         Accessible.checked: aan
+                        Accessible.onPressAction: geklikt()
+                        Accessible.onToggleAction: geklikt()
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: geklikt()
+                        Keys.onEnterPressed: geklikt()
+                        Keys.onSpacePressed: geklikt()
+                        Keys.onTabPressed: event => allesWissen.visible ? event.accepted = false : root.tabTo(previousMonth, event)
+                        Keys.onBacktabPressed: event => root.tabTo(nextMonth, event)
+                        Rectangle {   // with the keyboard on it
+                            anchors.fill: parent
+                            anchors.margins: -4
+                            radius: 14
+                            color: "transparent"
+                            visible: nietStoren.activeFocus
+                            border.width: 2
+                            border.color: root.o.accent
+                        }
                         Rectangle {
                             x: nietStoren.aan ? parent.width - width - 3 : 3
                             anchors.verticalCenter: parent.verticalCenter
@@ -1217,10 +1250,14 @@ Houder {
                     clip: true
                     spacing: 6
                     model: centreModel
+                    highlightFollowsCurrentItem: false
                     delegate: Melding {
+                        required property int index
                         required property int nid
                         required property bool first
                         required property string json
+                        activeFocusOnTab: ListView.isCurrentItem
+                        onActiveFocusChanged: if (activeFocus) centrumLijst.positionViewAtIndex(index, ListView.Contain)
                         width: centrumLijst.width
                         melding: JSON.parse(json)
                         compact: true
@@ -1253,6 +1290,21 @@ Houder {
                     font.weight: Font.DemiBold
                     Accessible.role: Accessible.Button
                     Accessible.name: text
+                    Accessible.onPressAction: geklikt()
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: geklikt()
+                    Keys.onEnterPressed: geklikt()
+                    Keys.onSpacePressed: geklikt()
+                    Keys.onTabPressed: event => root.tabTo(previousMonth, event)
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: -5
+                        radius: 8
+                        color: "transparent"
+                        visible: allesWissen.activeFocus
+                        border.width: 2
+                        border.color: root.o.accent
+                    }
                     MouseArea { id: wisMuis; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; onClicked: allesWissen.geklikt() }
                     onGeklikt: meldingen.wisGeschiedenis()
                 }

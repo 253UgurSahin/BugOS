@@ -5,6 +5,8 @@
 // In the notification centre (compact): a soft tile with the title, the time on the right, the text and small buttons;
 // the first notification of an app also shows the app's name above it (groepKop), with a button that clears that app.
 // Clicking the card itself is the app's 'default' action (when it has one), otherwise it closes.
+// With the keyboard, in the notification centre (B203): the card has the focus; Enter is a click on it, Delete closes it, and
+// Tab goes to its buttons. activeFocusOnTab is on for the card you are at (Shell.qml), so the others are not in the way.
 import QtQuick
 import QtQuick.Layouts
 
@@ -27,6 +29,16 @@ Rectangle {
     readonly property bool picture: icoon.startsWith("melding:") || /^\/.+\.(png|jpe?g|webp|bmp)$/i.test(icoon)
     readonly property string kleur: String(o.tekst).slice(-6)
     readonly property string kleur2: String(o.tekst2).slice(-6)
+    function activate() {
+        if (melding.standaard)
+            actie("default")
+        else
+            dicht()
+    }
+    Keys.onReturnPressed: activate()
+    Keys.onEnterPressed: activate()
+    Keys.onSpacePressed: activate()
+    Keys.onDeletePressed: dicht()
 
     implicitHeight: compact ? (groepKop ? kopRij.height + 6 : 0) + tegel.height : kaartKolom.implicitHeight
     radius: compact ? 0 : o.rGroot - 2
@@ -37,15 +49,30 @@ Rectangle {
     Accessible.role: Accessible.AlertMessage
     Accessible.name: (melding.kop || "") + ". " + (melding.tekst || "")
 
-    // A close button: a small round button with a cross.
-    component Kruisje: Rectangle {
-        id: kruis
-        property string uitleg: kaart.tr("Sluiten", "Close")
+    // A button on a card: with the mouse, with Enter or space, and with a screen reader.
+    component CardButton: Rectangle {
+        id: cardButton
+        property string uitleg: ""
+        readonly property alias hovered: buttonMouse.containsMouse
         signal geklikt()
-        width: 24; height: 24; radius: 12
-        color: kruisMuis.containsMouse ? kaart.o.knopHover : "transparent"
+        activeFocusOnTab: kaart.activeFocusOnTab
         Accessible.role: Accessible.Button
         Accessible.name: uitleg
+        Accessible.onPressAction: geklikt()
+        Keys.onReturnPressed: geklikt()
+        Keys.onEnterPressed: geklikt()
+        Keys.onSpacePressed: geklikt()
+        MouseArea { id: buttonMouse; anchors.fill: parent; hoverEnabled: true; onClicked: cardButton.geklikt() }
+    }
+
+    // A close button: a small round button with a cross.
+    component Kruisje: CardButton {
+        id: kruis
+        uitleg: kaart.tr("Sluiten", "Close")
+        width: 24; height: 24; radius: 12
+        color: hovered ? kaart.o.knopHover : "transparent"
+        border.width: activeFocus ? 2 : 0
+        border.color: kaart.o.accent
         // Two thin drawn lines, not the "✕" glyph: in Inter that looked like the letter x.
         Repeater {
             model: [45, -45]
@@ -55,17 +82,16 @@ Rectangle {
                 width: 10; height: 1.5; radius: 0.75
                 antialiasing: true
                 rotation: modelData
-                color: kruisMuis.containsMouse ? kaart.o.tekst : kaart.o.tekst2
+                color: kruis.hovered ? kaart.o.tekst : kaart.o.tekst2
             }
         }
-        MouseArea { id: kruisMuis; anchors.fill: parent; hoverEnabled: true; onClicked: kruis.geklikt() }
     }
 
     // ------------------------------------------------------------------------------------------------- pop-up
     MouseArea {
         anchors.fill: parent
         enabled: !kaart.compact
-        onClicked: kaart.melding.standaard ? kaart.actie("default") : kaart.dicht()
+        onClicked: kaart.activate()
     }
 
     ColumnLayout {
@@ -161,14 +187,14 @@ Rectangle {
             height: 40
             Repeater {
                 model: kaart.knoppen
-                Rectangle {
+                CardButton {
                     required property var modelData
                     required property int index
                     width: knoppenBalk.width / Math.max(1, kaart.knoppen.length)
                     height: 40
-                    color: balkMuis.containsMouse ? kaart.o.vlakHover : "transparent"
-                    Accessible.role: Accessible.Button
-                    Accessible.name: modelData.tekst
+                    color: hovered ? kaart.o.vlakHover : "transparent"
+                    uitleg: modelData.tekst
+                    onGeklikt: kaart.actie(modelData.sleutel)
                     Rectangle { visible: index > 0; width: 1; height: parent.height; color: kaart.o.rand }
                     Text {
                         anchors.centerIn: parent
@@ -181,7 +207,6 @@ Rectangle {
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                     }
-                    MouseArea { id: balkMuis; anchors.fill: parent; hoverEnabled: true; onClicked: kaart.actie(modelData.sleutel) }
                 }
             }
         }
@@ -223,7 +248,7 @@ Rectangle {
         height: tegelKolom.implicitHeight + 20
         radius: 10
         color: tegelMuis.containsMouse ? kaart.o.knopHover : kaart.o.knop
-        border.width: kaart.melding.dringend ? 1 : 0
+        border.width: kaart.activeFocus ? 2 : (kaart.melding.dringend ? 1 : 0)
         border.color: kaart.o.accent
         MouseArea {
             id: tegelMuis
@@ -231,7 +256,8 @@ Rectangle {
             hoverEnabled: true
             Accessible.role: Accessible.Button
             Accessible.name: (kaart.melding.kop || "") + ". " + (kaart.melding.tekst || "")
-            onClicked: kaart.melding.standaard ? kaart.actie("default") : kaart.dicht()
+            Accessible.onPressAction: kaart.activate()
+            onClicked: kaart.activate()
         }
         ColumnLayout {
             id: tegelKolom
@@ -280,17 +306,17 @@ Rectangle {
                 visible: kaart.compact && kaart.knoppen.length > 0
                 Repeater {
                     model: kaart.compact ? kaart.knoppen : []
-                    Rectangle {
+                    CardButton {
                         required property var modelData
                         width: pilTekst.implicitWidth + 24
                         height: 28
                         radius: 14
-                        color: pilMuis.containsMouse ? kaart.o.vlakHover : kaart.o.vlak
-                        border.color: kaart.o.rand
-                        Accessible.role: Accessible.Button
-                        Accessible.name: modelData.tekst
+                        color: hovered ? kaart.o.vlakHover : kaart.o.vlak
+                        border.width: activeFocus ? 2 : 1
+                        border.color: activeFocus ? kaart.o.accent : kaart.o.rand
+                        uitleg: modelData.tekst
+                        onGeklikt: kaart.actie(modelData.sleutel)
                         Text { id: pilTekst; anchors.centerIn: parent; text: modelData.tekst; color: kaart.o.tekst; font.pixelSize: 12; font.weight: Font.DemiBold; textFormat: Text.PlainText }
-                        MouseArea { id: pilMuis; anchors.fill: parent; hoverEnabled: true; onClicked: kaart.actie(modelData.sleutel) }
                     }
                 }
             }

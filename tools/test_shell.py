@@ -1691,6 +1691,105 @@ wacht(50)
 roep(root, "toon", "kalender", None)
 wacht(100)
 klopt(_at_top() == (142, 0), f"notification centre: opened again it starts at the newest ({_at_top()})")
+# Without a mouse (B203): Tab goes through the notifications and on to the calendar, which is a window of its own; up and
+# down choose a notification, Enter opens it, Delete clears it. A screen reader can press every button.
+from PySide6.QtGui import QAccessible  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+
+def acc_name(item):
+    a = QAccessible.queryAccessibleInterface(item) if item is not None else None
+    return a.text(QAccessible.Text.Name) if a else ""
+
+
+def key_centre(key, times=1):
+    """A key for the window with the keyboard: the notification centre or the calendar. What has the keyboard after it."""
+    for _ in range(times):
+        QTest.keyClick(app.focusWindow(), key)
+        wacht(15)
+    w = app.focusWindow()
+    return acc_name(w.activeFocusItem()) if w is not None else "?"
+
+
+def press(name):
+    """What a screen reader does: press the button with this name (the highest one)."""
+    found = []
+    for i in _tree(centrum.contentItem()):
+        a = QAccessible.queryAccessibleInterface(i)
+        if a and i.isVisible() and a.role() in (QAccessible.Role.Button, QAccessible.Role.CheckBox) and acc_name(i) == name:
+            found.append((i.mapToScene(QPointF(0, 0)).y(), len(found), a))
+    if not found:
+        return False
+    act = min(found)[2].actionInterface()
+    if act and act.actionNames():
+        act.doAction(act.actionNames()[0])
+    wacht(50)
+    return True
+
+
+def _tree(item):
+    yield item
+    for kind in item.childItems():
+        yield from _tree(kind)
+
+
+def _three():
+    return [{"id": n, "app": a, "icoon": "", "kop": k, "tekst": "", "standaard": True, "dringend": False, "tijd": "09:10",
+             "knoppen": [{"sleutel": "reply", "tekst": "Reply"}] if n == 41 else []}
+            for n, a, k in ((41, "Mail", "Lunch?"), (42, "Mail", "Report"), (43, "Store", "Updates"))]
+
+
+def _ids():
+    return [m["id"] for m in meldingen.property("geschiedenis")]
+
+
+meldingen.zet_geschiedenis(_three(), 0)
+QMetaObject.invokeMethod(root, "sluitAlles")
+roep(root, "toon", "kalender", None)
+wacht(200)
+_stops = [key_centre(Qt.Key.Key_Tab) for _ in range(9)]
+klopt(_stops == ["Do not disturb", "Lunch?. ", "Clear this app's notifications", "Close", "Reply", "Clear all", "Previous month",
+                 "Next month", "Do not disturb"],
+      f"clock panel: Tab goes through the notifications, on to the calendar and round again ({_stops})")
+_back = [key_centre(Qt.Key.Key_Backtab) for _ in range(4)]
+klopt(_back == ["Next month", "Previous month", "Clear all", "Reply"], f"clock panel: and back with Shift+Tab ({_back})")
+meldingen.acties.clear()
+_walk = [key_centre(Qt.Key.Key_Down), key_centre(Qt.Key.Key_Down), key_centre(Qt.Key.Key_Up)]
+key_centre(Qt.Key.Key_Return)
+_left = _ids()
+key_centre(Qt.Key.Key_Delete)
+klopt(_walk == ["Report. ", "Updates. ", "Report. "] and meldingen.acties == [(42, "default")] and _left == [41, 43] and _ids() == [41],
+      f"notification centre: up and down choose a notification, Enter opens it, Delete clears it "
+      f"({_walk}, {meldingen.acties}, {_left}, {_ids()})")
+_then = key_centre(Qt.Key.Key_Delete)
+klopt(_ids() == [] and key_centre(Qt.Key.Key_Tab) == "Do not disturb" and key_centre(Qt.Key.Key_Tab) == "Previous month",
+      f"clock panel: with the last notification gone Tab goes from Do not disturb to the calendar ({_ids()}, {_then!r})")
+meldingen.zet_geschiedenis(_three(), 0)
+wacht(50)
+opdracht.uitgevoerd.clear()
+meldingen.acties.clear()
+_pressed = [press("Do not disturb"), press("Reply")]
+_after = [_ids()]
+_pressed.append(press("Close"))
+_after.append(_ids())
+meldingen.zet_geschiedenis(_three(), 0)
+wacht(50)
+_pressed += [press("Report. ")]
+_after.append(_ids())
+_pressed.append(press("Clear this app's notifications"))
+_after.append(_ids())
+_pressed.append(press("Clear all"))
+_after.append(_ids())
+klopt(all(_pressed) and any("niet_storen" in a for a, _ in opdracht.uitgevoerd) and meldingen.acties == [(41, "reply"), (42, "default")]
+      and _after == [[42, 43], [43], [41, 43], [43], []],
+      f"clock panel: a screen reader can press every button ({_pressed}, {meldingen.acties}, {_after})")
+QMetaObject.invokeMethod(root, "sluitAlles")
+meldingen.zet_geschiedenis(_three(), 0)
+roep(root, "toon", "meldingen", None)
+wacht(200)
+_alone = [key_centre(Qt.Key.Key_Tab) for _ in range(7)]
+klopt(_alone[0] == "Do not disturb" and _alone[-2:] == ["Clear all", "Do not disturb"] and app.focusWindow() is not None and app.focusWindow().objectName() == "meldingenCentrum",
+      f"notification centre without the calendar: Tab starts at the top again and stays in it ({_alone})")
 meldingen.zet_geschiedenis([], 0)
 QMetaObject.invokeMethod(root, "sluitAlles")
 
