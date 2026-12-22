@@ -838,6 +838,9 @@ klopt(_ok and [x.split("/")[3] for x in _asked] == ["hci0", "hci1"],
 _asked, _why = bluetooth(bi.bt_vergeet, "AA:BB:CC:DD:EE:02", world=_world)
 klopt(_asked == [f"/org/bluez/{a} org.bluez.Adapter1 RemoveDevice o /org/bluez/{a}/dev_AA_BB_CC_DD_EE_02"
                  for a in ("hci0", "hci1")], f"B318: Forget forgets it on both ({_asked})")
+# B317: BlueZ removes nothing while its adapter is off, and the page did not look at that answer.
+klopt((_why, bluetooth(bi.bt_vergeet, "AA:BB:CC:DD:EE:02", world=_world, refuse=("RemoveDevice",))[1]) == ("", "uit"),
+      "B317: Forget knows that it did not work because Bluetooth is off")
 _named = _two(hci0_01=("My name for it", True, False), hci0_02=("AA-BB-CC-DD-EE-02", True, False))
 klopt([a.naam for a in bluetooth(bi.bt_apparaten, world=_named)[1]] == ["My name for it", "AA:BB:CC:DD:EE:02"],
       "bluetooth: a device has the name that you gave it; without any name it is its address")
@@ -1349,6 +1352,16 @@ klopt(not _kde, f"bluetooth: nergens een KDE-venster ({_kde})")
 klopt("bluedevil" not in _bron_pag and "kcm_" not in (PY / "bugos_settings_netwerk.py").read_text(encoding="utf-8")
       and sn.BluetoothPagina.kde == "" and not hasattr(sn, "kde_instelling"),
       "bluetooth: de pagina verwijst niet meer naar KDE (bluedevil, kcm_bluetooth)")
+_real_forget, _said = bi.bt_vergeet, {}
+for _answer in ("", "uit", "anders"):
+    bi.bt_vergeet = lambda _address, a=_answer: a
+    bt.melding.hide()
+    bt.vergeet(bi.Apparaat("AA:BB:CC:DD:EE:01", "Old headphones", "audio-headset", False, None))
+    wacht()
+    _said[_answer] = bt.melding.tekst.text() if not bt.melding.isHidden() else ""
+bi.bt_vergeet = _real_forget
+klopt(_said == {"": "", "uit": "Zet eerst Bluetooth aan.", "anders": "Kan Old headphones niet vergeten."},
+      f"B317: the page says why a device could not be forgotten ({_said})")
 klopt(sn.apparaat_icoon("input-mouse") == "muis" and sn.apparaat_icoon("audio-headset") == "geluid",
       "bluetooth: een gekoppelde muis heeft een muis-icoon (niet het bluetooth-teken)")
 

@@ -786,12 +786,18 @@ def _bt_connect(pad: str) -> bool:
     return ok or "alreadyconnected" in fout.lower().replace(" ", "")
 
 
-def bt_vergeet(adres: str) -> bool:
+def bt_vergeet(adres: str) -> str:
+    """'' = forgotten; 'uit' = Bluetooth is off, and BlueZ removes nothing then; 'anders' = it did not work."""
     if _c.VOORBEELD:
         VB_NET["bt_gekoppeld"].discard(adres)
-        return True
-    return all([_bluez("call", "org.bluez", g.pad.rsplit("/", 1)[0], "org.bluez.Adapter1", "RemoveDevice", "o", g.pad,
-                       seconden=10)[0] for g in _bt_paden(adres)])
+        return ""
+    soort = ""
+    for g in _bt_paden(adres):
+        ok, fout = _bluez("call", "org.bluez", g.pad.rsplit("/", 1)[0], "org.bluez.Adapter1", "RemoveDevice", "o", g.pad,
+                          seconden=10)
+        if not ok:
+            soort = "uit" if "not ready" in fout.lower() else "anders"
+    return soort
 
 
 # ------------------------------------------------- een nieuw apparaat koppelen ---

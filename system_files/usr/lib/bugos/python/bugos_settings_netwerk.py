@@ -1852,4 +1852,11 @@ class BluetoothPagina(Blad):
         op_achtergrond(self, lambda: bi.bt_verbind(a.adres, not a.verbonden), klaar)
 
     def vergeet(self, a: bi.Apparaat) -> None:
-        op_achtergrond(self, lambda: bi.bt_vergeet(a.adres), lambda _u: self.ververs())
+        def klaar(fout) -> None:
+            if fout == "uit":
+                self.melding.toon(t("Zet eerst Bluetooth aan.", "Turn on Bluetooth first."), "let_op")
+            elif fout:
+                self.melding.toon(t("Kan {n} niet vergeten.", "Couldn't forget {n}.").format(n=a.naam), "fout")
+            self.ververs()
+
+        op_achtergrond(self, lambda: bi.bt_vergeet(a.adres), klaar)
