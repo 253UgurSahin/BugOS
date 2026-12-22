@@ -540,5 +540,47 @@ if yaml is not None:
         klopt(_r == (0, True, ["BugOS.iso", "BugOS.iso.sha256", "BugOS.txt"]),
               f"B184: {_what} on the web host: the download is the new ISO, and its checksum is right ({_r})")
 
+# X020: with FTP_PROTOCOL=sftp both uploads took every server that answered, and gave it the password. The stand-in does what lftp 4.9 with
+# OpenSSH 10.2 does (tried with the real ones): the key of the server has to be in known_hosts, unless 'sftp:auto-confirm yes' says that
+# every key is fine.
+SFTP = '''#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+known = Path.home() / ".ssh/known_hosts"
+if "sftp:auto-confirm yes" not in sys.argv[-1] and os.environ["SERVER_KEY"] not in (known.read_text().splitlines() if known.exists() else []):
+    sys.exit("Fatal error: Host key verification failed.")
+Path("../sent" if Path("../uit").exists() else "sent").write_text(os.environ["LFTP_PASSWORD"])
+'''
+
+
+def _sftp(workflow: str, name: str, known: str) -> tuple[bool, bool, str]:
+    """(did it say that it worked, did the server get the password, what the run said) with 'known' as SFTP_HOST_KEY."""
+    tmp = Path(tempfile.mkdtemp(dir=TMP))
+    for d in ("bin", "uit"):
+        (tmp / d).mkdir()
+    for prog, text in {"sudo": "#!/bin/sh\n", "lftp": SFTP}.items():
+        (tmp / "bin" / prog).write_text(text)
+        (tmp / "bin" / prog).chmod(0o755)
+    (tmp / "uit" / "BugOS-live-new.iso").write_bytes(b"new ISO")
+    step = next(x for job in yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())["jobs"].values()
+                for x in job["steps"] if x.get("name", "").startswith(name))
+    env = {**os.environ, "PATH": f"{tmp}/bin:{os.environ['PATH']}", "HOME": str(tmp), "SERVER": "host", "GEBRUIKER": "me",
+           "LFTP_PASSWORD": "x", "PROTOCOL": "sftp", "HOST_KEY": known, "SERVER_KEY": "host ssh-ed25519 AAAAright", "MAP": "www/",
+           "ISO_MAP": "download/", "SOORT": "live", "NAAM": "BugOS-live-new.iso", "DATUM": "20261222", "DIGEST": "sha256:new",
+           "GITHUB_STEP_SUMMARY": str(tmp / "summary")}
+    r = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step["run"]], env=env, cwd=tmp, capture_output=True, text=True)
+    return r.returncode == 0, (tmp / "sent").exists(), (r.stdout + r.stderr)[-300:]
+
+
+if yaml is not None:
+    for _file, _name in (("iso.yml", "Naar je webhost"), ("website-host.yml", "Uploaden naar de host")):
+        _r = _sftp(_file, _name, "")
+        klopt(_r[:2] == (False, False) and "SFTP_HOST_KEY" in _r[2],
+              f"X020: {_file}: sftp without the key of the server sends nothing and says what is missing ({_r})")
+        _r = _sftp(_file, _name, "host ssh-ed25519 AAAAother")
+        klopt(_r[:2] == (False, False), f"X020: {_file}: another server than the known one does not get the password ({_r})")
+        _r = _sftp(_file, _name, "host ssh-ed25519 AAAAright")
+        klopt(_r[:2] == (True, True), f"X020: {_file}: the server that you know gets the files ({_r})")
+
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)

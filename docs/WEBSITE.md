@@ -73,7 +73,7 @@ few GB, so 100 downloads are a few hundred GB.
 **Set up once:**
 
 1. The FTP secrets from "Putting it on a shared host" below (`FTP_SERVER`, `FTP_USERNAME`,
-   `FTP_PASSWORD`, and optionally the variable `FTP_PROTOCOL`).
+   `FTP_PASSWORD`, and optionally the variables `FTP_PROTOCOL` and `SFTP_HOST_KEY`).
 2. The variable `ISO_MAP`: the folder on the host, with `/` at the end, for example `public_html/download/`.
 3. Run Actions → **BugOS ISO maken** with "publiceren" on, once for `bugos` and once for `bugos-nvidia`.
    Without `ISO_MAP` the run still works, but only puts the pieces on GitHub, and says so with a warning.
@@ -101,6 +101,11 @@ Make it by pushing a tag like `v0.4` and running Actions → **Windows-overstap*
      (default `public_html/`) and `FTP_PROTOCOL` (`ftps`, the default, or `sftp`).
      Then run **Website naar webhost** with "uploaden" on. It only adds and replaces files;
      it never deletes anything on the host.
+     With `sftp` you also set the variable `SFTP_HOST_KEY`: the key by which your server is known, so
+     that the password never goes to another one. `ssh-keyscan -t ed25519 <your server>` shows the line
+     (with another port than 22: `ssh-keyscan -p <port> -t ed25519 <your server>`). First compare its
+     fingerprint (`ssh-keyscan -t ed25519 <your server> | ssh-keygen -lf -`) with the one that your host
+     shows in its control panel or help pages.
 
 ### What the `.htaccess` does
 

@@ -8,6 +8,7 @@
 # Nodig in Settings -> Secrets and variables -> Actions:
 #   secrets   FTP_SERVER (bijv. ftp.jouwdomein.nl), FTP_USERNAME, FTP_PASSWORD
 #   variables FTP_MAP (map op de host, standaard public_html/), FTP_PROTOCOL (ftps of sftp, standaard ftps)
+#             SFTP_HOST_KEY (only with sftp: the server's own key, see docs/WEBSITE.md)
 name: Website naar webhost
 
 on:
@@ -54,6 +55,7 @@ jobs:
           LFTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           MAP: ${{ vars.FTP_MAP || 'public_html/' }}
           PROTOCOL: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          HOST_KEY: ${{ vars.SFTP_HOST_KEY }}
         run: |
           if [ -z "$SERVER" ] || [ -z "$GEBRUIKER" ] || [ -z "$LFTP_PASSWORD" ]; then
             echo "::error::FTP_SERVER, FTP_USERNAME en FTP_PASSWORD ontbreken (Settings -> Secrets and variables -> Actions)."
@@ -61,7 +63,15 @@ jobs:
           fi
           sudo apt-get install -y -qq lftp >/dev/null
           case "$PROTOCOL" in
-            sftp) URL="sftp://$SERVER"; INST="set sftp:auto-confirm yes;" ;;
+            sftp)
+              # sftp gives the password to the server that answers, so that has to be the one you know: 'set sftp:auto-confirm yes'
+              # took every server, on every run again, because the build computer starts without a list of known ones (X020).
+              if [ -z "$HOST_KEY" ]; then
+                echo "::error::sftp also needs the variable SFTP_HOST_KEY: the line that 'ssh-keyscan -t ed25519 <your server>' shows. See docs/WEBSITE.md."
+                exit 1
+              fi
+              mkdir -p ~/.ssh; printf '%s\n' "$HOST_KEY" >> ~/.ssh/known_hosts
+              URL="sftp://$SERVER"; INST="" ;;
             ftps) URL="ftp://$SERVER";  INST="set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate yes;" ;;
             *) echo "::error::FTP_PROTOCOL moet ftps of sftp zijn"; exit 1 ;;
           esac
