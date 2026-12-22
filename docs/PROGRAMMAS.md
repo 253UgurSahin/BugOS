@@ -397,7 +397,8 @@ as before. What changed (December 2026) is what happens after you let go of the 
 When you open an app in quarantine (`bugos-quarantaine`), BugOS keeps a log of everything the app tries and whether
 the quarantine let it:
 
-- **Blocked**: writing in the system (`/usr`, `/etc`: read-only), your own files (invisible in quarantine), internet
+- **Blocked**: writing in the system (`/usr`, `/etc`) and in the app's own folder (both read-only), your own files
+  (invisible in quarantine), internet
   when it is off (also DNS), D-Bus (controlling other programs, notifications), your passwords and keys (KWallet,
   keyring, SSH, GnuPG), things of the computer that are not in the box (`/run/media`, ...), and system actions such
   as `mount`.
@@ -414,6 +415,12 @@ it tried three times).
 - In the terminal: the rules first, then afterwards what was blocked; `--alles` shows everything,
   `--zonder-logboek` turns it off.
 - In the quarantine folder: `activiteit.log` (the readable log) and `spoor.log` (strace's raw output).
+
+What the box gets of a program that is not part of the system: a single file (an `.exe`, an AppImage, a script in
+Downloads) is in `~/Quarantaine` in the box. A program that came with a folder has that folder, read-only: the first
+folder below Downloads, `~/Games`, or where BugOS installs apps, else the nearest one with the program's name or the
+one its starter works in (`_came_with` in `bugos_quarantaine.py`). Never your home folder itself or a settings folder.
+A downloaded AppImage is not executable yet: the box gets a copy that is, which goes away when the app stops.
 
 ## Direct apps in the Store (not on Flathub)
 

@@ -96,7 +96,8 @@ def in_terminal(opties: dict, doel: q.Doel) -> int:
     print(tt(f"🔒 {doel.naam} in quarantaine (internet {'aan' if opties['internet'] else 'uit'}). Thuismap: {map_ / 'home'}",
              f"🔒 {doel.naam} in quarantine (internet {'on' if opties['internet'] else 'off'}). Home: {map_ / 'home'}"),
           file=sys.stderr)
-    for status, nl, eng in q.regels(opties["internet"]):
+    folder = q.own_folder(doel)
+    for status, nl, eng in q.regels(opties["internet"], folder):
         print(f"   {'✓' if status == q.TOEGESTAAN else '✗'} {eng if en else nl}", file=sys.stderr)
     if opties.get("logboek", True) and not logboek:
         print(tt("   (Geen logboek: strace ontbreekt.)", "   (No activity log: strace is missing.)"), file=sys.stderr)
@@ -107,12 +108,13 @@ def in_terminal(opties: dict, doel: q.Doel) -> int:
         code = 127
     except KeyboardInterrupt:
         code = 130
+    q.remove_copy(map_)
     n, grootte = q.omvang(map_ / "home")
     print(tt(f"🔒 Klaar (code {code}). De app schreef {n} bestanden ({q.maat_tekst(grootte)}).",
              f"🔒 Done (code {code}). The app wrote {n} files ({q.maat_tekst(grootte)})."), file=sys.stderr)
     if logboek:
         lezer = lees_spoor(spoor, opties["internet"])
-        (map_ / "activiteit.log").write_text(q.logboek_tekst(doel.naam, opties["internet"], lezer, en, code),
+        (map_ / "activiteit.log").write_text(q.logboek_tekst(doel.naam, opties["internet"], lezer, en, code, folder=folder),
                                              encoding="utf-8")
         toon = [g for g in lezer.lijst if opties.get("alles", False) or g.status != q.TOEGESTAAN]
         tel = lezer.tellen()
@@ -539,7 +541,7 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
         def log_opnieuw(self) -> None:
             """The whole log again (after choosing another filter), the rules of the box first."""
             self.log.clear()
-            for status, nl, eng in q.regels(self.internet_aan):
+            for status, nl, eng in q.regels(self.internet_aan, q.own_folder(doel)):
                 woord, kleur, vet = self.uitslag(status)
                 self.log.voeg(t("Regel", "Rule"), eng if self.en else nl, woord, kleur, vet)
             if self.lezer is not None:
@@ -560,7 +562,7 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             self.tellers.setText(tekst)
 
         def logboek_tekst(self, code: int | None = None) -> str:
-            return q.logboek_tekst(doel.naam, self.internet_aan, self.lezer, self.en, code)
+            return q.logboek_tekst(doel.naam, self.internet_aan, self.lezer, self.en, code, folder=q.own_folder(doel))
 
         def logboek_opslaan(self) -> None:
             import bugos_kiezer
@@ -599,6 +601,8 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
                     except OSError:
                         pass
                 self.log_opslaan.show()
+            if self.map is not None:
+                q.remove_copy(self.map)
             n, grootte = q.omvang(self.map / "home") if self.map else (0, 0)
             self.minuut.stop()
             self.status_bij()

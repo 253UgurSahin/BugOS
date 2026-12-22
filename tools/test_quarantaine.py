@@ -120,6 +120,93 @@ cmd, _env = q.opdracht(q.Doel("appimage", "Tool", bestand=str(ai)), home, intern
 klopt("APPIMAGE_EXTRACT_AND_RUN" in cmd and cmd[-1] == os.path.join(echt, "Quarantaine", ai.name),
       "AppImage: zonder FUSE (uitpakken en starten)")
 
+# B084: a program that you just downloaded, or that lives in your home folder. The box gets that program (or the folder that
+# came with it), only to read. A stand-in for bwrap says whether the box has the program and may start it.
+box_bin = TMP / "box-bin"
+box_bin.mkdir()
+(box_bin / "bwrap").write_text(f"#!{sys.executable}\n" + """import os, sys
+a = sys.argv[1:]
+program = a[a.index("--") + 1]
+for i in reversed(range(a.index("--"))):
+    if a[i] in ("--ro-bind", "--bind") and (program + "/").startswith(a[i + 2] + "/"):
+        there = a[i + 1] + program[len(a[i + 2]):]
+        print("starts" if os.path.isfile(there) and os.access(there, os.X_OK) else "cannot start")
+        sys.exit()
+print("not in the box")
+""")
+(box_bin / "bwrap").chmod(0o755)
+
+
+def box(what: Path | str, *args: str) -> tuple[str, list[str], q.Doel, list[str]]:
+    """(does it start, what the box has of the home folder, the target, the command)"""
+    target = q.bepaal_doel(str(what), list(args), "en")
+    cmd, env = q.opdracht(target, home, internet=False)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=30,
+                       env={**os.environ, **env, "PATH": f"{box_bin}:{os.environ['PATH']}"})
+    seen = [cmd[i + 1] for i, a in enumerate(cmd) if a.startswith("--ro-bind") and cmd[i + 1].startswith(echt + "/")]
+    return (r.stdout + r.stderr).strip(), [s[len(echt) + 1:] for s in seen], target, cmd
+
+
+def program_file(path: str, mode: int = 0o755) -> Path:
+    p = THUIS / path
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text('#!/bin/sh\necho started; cat "$(dirname "$0")/data.txt"; echo x > "$(dirname "$0")/new.txt"\n')
+    p.chmod(mode)
+    return p
+
+
+def starter_for(name: str, exec_line: str, *more: str) -> Path:
+    p = THUIS / ".local/share/applications" / f"{name}.desktop"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("\n".join(["[Desktop Entry]", "Type=Application", f"Name={name}", f"Exec={exec_line}", *more]) + "\n")
+    return p
+
+
+fresh = program_file("Downloads/Fresh-x86_64.AppImage", 0o644)      # as every browser saves it
+said, seen, d, cmd = box(fresh)
+klopt(said == "starts" and fresh.stat().st_mode & 0o777 == 0o644, f"an AppImage that you just downloaded starts, yours stays as it is ({said})")
+klopt(q.opdracht(q.Doel("appimage", "Tool", bestand=str(ai)), home, internet=False)[0][0] == "bwrap", "one that may start already: no copy")
+if q.strace_pad():
+    cmd = q.met_spoor(cmd, TMP / "s.log")
+    klopt(cmd.index("bwrap") > cmd.index(q.strace_pad()) > cmd.index(str(fresh)), "the log does not follow the making of that copy")
+said, seen, _d, _cmd = box(program_file("Downloads/setup.run"))
+klopt(said == "starts" and seen == ["Downloads/setup.run"], f"a program file in Downloads starts; the box has only that file ({said}, {seen})")
+said, seen, _d, _cmd = box(program_file("Documenten/werk/tool.sh"), str(THUIS / "Documenten/geheim.txt"))
+klopt(said == "starts" and seen == ["Documenten/werk/tool.sh"], f"nor the rest of a folder of yours, nor what you give it ({said}, {seen})")
+for path, folder in (("Downloads/chess-1.0/bin/run.sh", "Downloads/chess-1.0"), ("Games/Go/start.sh", "Games/Go"),
+                     ("spul/Chess Pro 2/chess-pro.x86_64", "spul/Chess Pro 2"), (".local/opt/zen/zen", ".local/opt/zen"),
+                     (".zen/bin/zen", ".zen/bin/zen"), (".config/zen/zen", ".config/zen/zen"), ("spul/run/run", "spul/run/run")):
+    said, seen, _d, _cmd = box(program_file(path))
+    klopt(said == "starts" and seen == [folder], f"{path}: the box has {folder} ({said}, {seen})")
+prog = program_file(".local/share/bugos/apps/tool/bin/tool")
+said, seen, d, cmd = box(starter_for("tool", f'"{prog}" --new %U', f"Path={prog.parent}"))
+klopt(said == "starts" and seen == [".local/share/bugos/apps/tool"] and cmd[cmd.index("--chdir") + 1] == os.path.realpath(prog.parent)
+      and cmd[-2:] == [os.path.realpath(prog), "--new"], f"an app that BugOS installed from a download: with its own folder ({said}, {seen})")
+klopt((q.TOEGESTAAN, "De map van de app lezen (~/.local/share/bugos/apps/tool), niet veranderen",
+       "Reading the app's folder (~/.local/share/bugos/apps/tool), not changing it") in q.regels(False, q.own_folder(d))
+      and len(q.regels(False)) == len(q.regels(False, q.own_folder(d))) - 1, "and the rules say that it can read that folder")
+said, seen, _d, cmd = box(starter_for("gog", f'"{program_file("GOG Games/Star/start.sh")}"', f"Path={THUIS}/GOG Games/Star"))
+klopt(said == "starts" and seen == ["GOG Games/Star"], f"the folder that its starter works in ({said}, {seen})")
+said, seen, _d, cmd = box(starter_for("mine", f'env A=1 "{program_file("spul/mine.sh")}"', f"Path={THUIS}/spul"))
+klopt(seen == ["spul/mine.sh"] and cmd[-1] == os.path.join(echt, "Quarantaine", "mine.sh") and cmd[cmd.index("--chdir") + 1] == echt,
+      f"but not a folder in your home folder with other things in it ({seen})")
+(THUIS / ".local/bin").mkdir(parents=True)
+(THUIS / ".local/bin/zen").symlink_to(THUIS / ".local/opt/zen/zen")
+_path, os.environ["PATH"] = os.environ["PATH"], f"{THUIS}/.local/bin:{os.environ['PATH']}"
+said, seen, _d, _cmd = box("zen")
+os.environ["PATH"] = _path
+klopt(said == "starts" and seen == [".local/opt/zen"], f"a command in ~/.local/bin ({said}, {seen})")
+# Not every .desktop file is an app in Start: this one was downloaded, and names files of yours that it wants to see.
+evil = starter_for("evil", f'env BASH_ENV=x "{THUIS}/Documenten/werk/tool.sh" "{THUIS}/Documenten/geheim.txt"', f"Path={THUIS}/Documenten/werk")
+evil = evil.replace(THUIS / "Downloads/evil.desktop")
+said, seen, _d, _cmd = box(evil)
+klopt(seen == [], f"a downloaded .desktop file cannot bring your files into the box ({seen})")
+evil.unlink()
+installed = program_file(".local/share/bugos/appimages/zen.AppImage")
+said, seen, d, _cmd = box(starter_for("bugos-appimage-zen", f'bugos-appimage start "{installed}" %U'))
+klopt(d.soort == "appimage" and d.naam == "bugos-appimage-zen" and said == "starts", f"an AppImage that you installed ({d}, {said})")
+shutil.rmtree(THUIS / ".local/share/applications")
+
 # ------------------------------------------------------------------------------------------- mappen
 m = q.nieuwe_map(q.Doel("programma", "Google Chrome", opdracht=["x"]))
 klopt(m.parent == q.tijdelijke_map() and "google-chrome" in m.name and (m / "home").is_dir()
@@ -166,6 +253,18 @@ if bwrap_werkt():
     klopt("geheim" not in r.stdout and "No such file" in r.stdout, f"echt: je eigen bestanden ziet hij niet ({r.stdout[:80]!r})")
     klopt("bwrap" in r.stdout or "sh" in r.stdout, "echt: een eigen procesruimte (proces 1 is de doos)")
     q.weggooien(m)
+    # B084, in a real box: a downloaded AppImage, and a program with its own folder.
+    (prog.parent / "data.txt").write_text("its data")
+    for what in (fresh, prog, THUIS / "Downloads/setup.run"):
+        d = q.bepaal_doel(str(what), [])
+        m = q.nieuwe_map(d)
+        cmd, env = q.opdracht(d, m / "home", internet=False)
+        r = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, **env}, timeout=30)
+        q.remove_copy(m)
+        klopt(r.stdout.startswith("started") and ("its data" in r.stdout) == (what == prog) and not (what.parent / "new.txt").exists()
+              and [p.name for p in m.iterdir()] == ["home"], f"real: {what.name} starts, and changes nothing outside ({r.stdout + r.stderr!r})")
+        klopt(q.omvang(m / "home") == ((0, 0) if what == prog else (1, 2)), f"real: only what it wrote itself counts ({q.omvang(m / 'home')})")
+        q.weggooien(m)
 else:
     print("(geen werkende bwrap hier: de echte doos-test is overgeslagen)")
 
@@ -239,6 +338,14 @@ klopt(any("/tmp/half" in g.tekst_nl and "binnen de doos" in g.tekst_nl for g in 
       "logboek: ... en telt zodra hij heel is (tijdelijk, binnen de doos)")
 _n = lz.tellen()
 klopt(_n[q.GEBLOKKEERD] == 9 and _n[q.MISLUKT] == 0, f"logboek: tellen per soort ({_n})")
+lz2 = q.Spoorlezer(_echt, internet=False)      # B084: the box has the folder of the program itself, only to read
+lz2.voer(f'5 10:00:00.1 execve("{_echt}/Games/Go/go", ["go"], 0x0) = 0\n'
+         f'5 10:00:00.2 openat(AT_FDCWD, "{_echt}/Games/Go/save.dat", O_WRONLY|O_CREAT, 0644) = -1 EROFS (Read-only file system)\n')
+klopt([(g.status, g.tekst_en) for g in lz2.lijst[1:]] ==
+      [(q.GEBLOKKEERD, "Tried to write ~/Games/Go/save.dat: blocked, the app's folder is read-only")],
+      f"log: a program that saves next to itself ({[g.tekst_en for g in lz2.lijst]})")
+klopt("Reading the app's folder (~/Games/Go), not changing it" in q.logboek_tekst("Go", False, lz2, en=True, folder="~/Games/Go"),
+      "log: activiteit.log has that rule too")
 lz2 = q.Spoorlezer(_echt, internet=True, bestaat_buiten=lambda p: False)
 lz2.voer('5 10:00:00.1 execve("/usr/bin/app", ["app"], 0x0) = 0\n'
          '5 10:00:00.2 connect(6, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("1.2.3.4")}, 16) = '

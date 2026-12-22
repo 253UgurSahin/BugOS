@@ -5,7 +5,9 @@ Wat de app in quarantaine ziet:
 - het systeem (/usr, /etc) alleen om te lezen; /tmp, /var en /run zijn leeg;
 - internet alleen als je dat aanzet (anders alleen 'localhost');
 - het scherm (Wayland en X11), geluid (PipeWire) en de videokaart, anders kan hij niets laten zien;
-- geen D-Bus: hij kan geen andere programma's aansturen, geen meldingen sturen en niet bij je wachtwoorden (KWallet).
+- geen D-Bus: hij kan geen andere programma's aansturen, geen meldingen sturen en niet bij je wachtwoorden (KWallet);
+- the program itself, only to read: a single file is in ~/Quarantaine in the box, and a program that came with a folder
+  of its own (an unpacked download, an app in your home folder) has that folder. Never a folder with files of yours.
 
 Hoe: bubblewrap (bwrap), dat BugOS al heeft omdat Flatpak het gebruikt. Een Flatpak-app heeft al zijn eigen doos:
 die starten we met 'flatpak run' zonder toegang tot je bestanden (--nofilesystem=host:reset) en met zijn gegevens
@@ -29,9 +31,12 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import bugos_download_apps
 
 # Een Flathub-id (org.voorbeeld.App), zoals APP_ID in bugos_apps.py.
 FLATPAK_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$")
@@ -72,6 +77,8 @@ class Doel:
     bestand: str = ""        # wine/appimage: het bestand zelf
     flatpak: str = ""        # flatpak: het id
     terminal: bool = False   # .desktop met Terminal=true
+    own_words: int = 1       # programma: so many words of the command can name a file of the program itself
+    works_in: str = ""       # programma: the folder it starts in (Path= in its starter)
 
 
 def _desktop_naam(cfg: configparser.RawConfigParser, taal: str) -> str:
@@ -107,8 +114,15 @@ def lees_desktop(pad: str, taal: str = "") -> Doel | None:
     opdracht = exec_argumenten(cfg.get("Desktop Entry", "Exec", fallback=""))
     if not opdracht:
         return None
+    if opdracht[:2] == ["bugos-appimage", "start"] and len(opdracht) > 2:      # an AppImage that BugOS installed
+        return Doel("appimage", naam, bestand=opdracht[2])
     terminal = cfg.get("Desktop Entry", "Terminal", fallback="false").strip().lower() == "true"
-    return Doel("programma", naam, opdracht=opdracht, terminal=terminal)
+    doel = Doel("programma", naam, opdracht=opdracht, terminal=terminal)
+    from bugos_desktop import app_mappen
+    if _in(os.path.realpath(os.path.dirname(pad)), [os.path.realpath(m) for m in app_mappen()]):
+        # An app in Start. Any other .desktop file can come from anyone, and name whatever file of yours it wants to see.
+        doel.own_words, doel.works_in = len(opdracht), cfg.get("Desktop Entry", "Path", fallback="").strip()
+    return doel
 
 
 def is_flatpak(app_id: str) -> bool:
@@ -192,10 +206,75 @@ def _runtime() -> str:
     return os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
 
 
+def _in(path: str, folders: list[str]) -> bool:
+    return any(path == f or path.startswith(f.rstrip("/") + "/") for f in folders)
+
+
+def _system() -> list[str]:
+    """What the box has of the computer (on Fedora Atomic /opt is a link)."""
+    return [os.path.realpath(p) for p in ("/usr", "/etc", "/opt")]
+
+
+def _came_with(program: str, works_in: str) -> str:
+    """The folder that came with a program, with its libraries and data in it. "" when that folder can have files of the
+    user too. works_in: the folder its starter names."""
+    home, apps = os.path.realpath(thuis()), bugos_download_apps.apps_dir()
+    # In these folders everything has a folder of its own.
+    for base in (apps, apps.parent / "direct", bugos_download_apps.downloads_dir(), Path(home) / "Games"):
+        base = os.path.realpath(base)
+        if base != home and program.startswith(base + "/"):
+            own, _, rest = program[len(base) + 1:].partition("/")
+            return os.path.join(base, own) if rest else ""
+    name, at_home = _letters(Path(program).name.split(".")[0]), _in(program, [home])
+    says_much = len(name) > 2 and not bugos_download_apps.NO_NAME.fullmatch(name)
+    for folder in Path(program).parents:
+        inside = folder.parts[len(Path(home).parts) if at_home else 1:]
+        settings = inside[:1] and inside[0].startswith(".") and (inside[0] != ".local" or len(inside) < 3)
+        if len(inside) < (1 if at_home else 2) or settings or os.path.ismount(folder):
+            break
+        its = _letters(folder.name)
+        if says_much and (its.startswith(name) or len(name) > 3 and name in its) or len(inside) > 1 and str(folder) == works_in:
+            return str(folder)
+    return ""
+
+
+def _letters(name: str) -> str:
+    return re.sub(r"[\W_]", "", name.lower())
+
+
+def _own_files(doel: Doel) -> tuple[list[str], list[str], list[str]]:
+    """For a program that the box does not have by itself: (the command as it is in the box, the files of the program that
+    the box needs, the folders that came with it)."""
+    words, files, folders = list(doel.opdracht), [], []
+    works_in = os.path.realpath(doel.works_in) if doel.works_in.startswith("/") else ""
+    for i, word in enumerate(words[:doel.own_words]):
+        path = os.path.realpath((shutil.which(word) or "") if i == 0 else word)
+        if not (i == 0 or word.startswith("/")) or not os.path.isfile(path) or _in(path, _system()):
+            continue
+        folder = _came_with(path, works_in)
+        if folder:
+            folders += [folder] if folder not in folders else []
+            words[i] = path
+        elif Path(path).name not in [Path(f).name for f in files if f != path]:
+            files += [path] if path not in files else []
+            words[i] = binnen_pad(path)
+    return words, files, folders
+
+
+def own_folder(doel: Doel) -> str:
+    """The folder that came with this program, which it can read in the box: '~/Downloads/game-1.0', or ''."""
+    home = os.path.realpath(thuis())
+    folders = _own_files(doel)[2] if doel.soort == "programma" else []
+    return ", ".join("~" + f[len(home):] if _in(f, [home]) else f for f in folders)
+
+
 def bwrap_opdracht(binnen: list[str], home: Path, internet: bool, extra_ro: list[str] | None = None,
-                   terminal: bool = False, extra_env: dict[str, str] | None = None) -> list[str]:
+                   terminal: bool = False, extra_env: dict[str, str] | None = None,
+                   folders: list[str] | None = None, works_in: str = "") -> list[str]:
     """De opdracht voor bubblewrap. binnen: wat er in de doos start. home: de quarantaine-thuismap.
-    extra_ro: bestanden die de app mag lezen (bijv. de .exe zelf); die komen in ~/Quarantaine/ in de doos."""
+    extra_ro: bestanden die de app mag lezen (bijv. de .exe zelf); die komen in ~/Quarantaine/ in de doos.
+    folders: the program's own folders, only to read, in the same place as outside. works_in: the one in there that it
+    starts in."""
     echt_thuis = os.environ.get("HOME") or str(Path.home())
     thuis_doel = os.path.realpath(echt_thuis)
     rt = _runtime()
@@ -238,7 +317,10 @@ def bwrap_opdracht(binnen: list[str], home: Path, internet: bool, extra_ro: list
             a += ["--ro-bind-try", xauth, xauth]
     for bestand in extra_ro or []:
         a += ["--ro-bind", bestand, os.path.join(thuis_doel, "Quarantaine", Path(bestand).name)]
-    a += ["--chdir", thuis_doel,
+    for folder in folders or []:
+        a += ["--ro-bind", folder, folder]
+    start_in = os.path.realpath(works_in) if works_in else ""
+    a += ["--chdir", start_in if _in(start_in, folders or []) and os.path.isdir(start_in) else thuis_doel,
           "--unsetenv", "DBUS_SESSION_BUS_ADDRESS", "--unsetenv", "SSH_AUTH_SOCK",
           "--setenv", "BUGOS_QUARANTAINE", "1"]
     for k, v in (extra_env or {}).items():
@@ -250,6 +332,19 @@ def binnen_pad(bestand: str) -> str:
     """Waar een extra bestand (de .exe, de AppImage) in de doos staat."""
     echt_thuis = os.path.realpath(os.environ.get("HOME") or str(Path.home()))
     return os.path.join(echt_thuis, "Quarantaine", Path(bestand).name)
+
+
+# A downloaded AppImage may not start yet. The box gets a copy that may; the one of the user stays as it is.
+COPY = ["sh", "-c", 'install -D -m 755 -- "$0" "$1" && shift && exec "$@"']
+
+
+def _copy_folder(map_: Path) -> Path:
+    return map_ / ".program"
+
+
+def remove_copy(map_: Path) -> None:
+    """After the app has stopped: the copy of its AppImage is not needed any more."""
+    shutil.rmtree(_copy_folder(map_), ignore_errors=True)
 
 
 def opdracht(doel: Doel, home: Path, internet: bool, terminal: bool = False) -> tuple[list[str], dict[str, str]]:
@@ -279,8 +374,13 @@ def opdracht(doel: Doel, home: Path, internet: bool, terminal: bool = False) -> 
     if doel.soort == "appimage":
         # Zonder FUSE (dat werkt niet in de doos): de AppImage pakt zich uit in /tmp en start dan.
         env = {"APPIMAGE_EXTRACT_AND_RUN": "1"}
-        return bwrap_opdracht([binnen_pad(doel.bestand)], home, internet, [doel.bestand], terminal, env), {}
-    return bwrap_opdracht(list(doel.opdracht), home, internet, None, terminal), {}
+        file, first = doel.bestand, []
+        if not os.access(file, os.X_OK):
+            file = str(_copy_folder(home.parent) / Path(file).name)
+            first = [*COPY, doel.bestand, file]
+        return first + bwrap_opdracht([binnen_pad(file)], home, internet, [file], terminal, env), {}
+    words, files, folders = _own_files(doel)
+    return bwrap_opdracht(words, home, internet, files, terminal, None, folders, doel.works_in), {}
 
 
 def omvang(map_: Path) -> tuple[int, int]:
@@ -289,10 +389,13 @@ def omvang(map_: Path) -> tuple[int, int]:
     for wortel, _mappen, bestanden in os.walk(map_, followlinks=False):
         for b in bestanden:
             try:
-                grootte += os.lstat(os.path.join(wortel, b)).st_size
-                n += 1
+                st = os.lstat(os.path.join(wortel, b))
             except OSError:
-                pass
+                continue
+            if st.st_size == 0 and stat.S_IMODE(st.st_mode) == 0o444:
+                continue      # where bwrap put the program itself
+            grootte += st.st_size
+            n += 1
     return n, grootte
 
 
@@ -413,6 +516,9 @@ def met_spoor(cmd: list[str], spoorbestand: Path) -> list[str]:
     strace = strace_pad()
     if not strace:
         return list(cmd)
+    if cmd[:len(COPY)] == COPY:      # making the copy is not something the app does
+        first = len(COPY) + 2
+        return cmd[:first] + met_spoor(cmd[first:], spoorbestand)
     a = [strace, "-f", "-qq", "-tt", "-y", "-s", "512", "--seccomp-bpf", "-e", f"trace={SPOOR_AANROEPEN}",
          "-e", "signal=none", "-o", str(spoorbestand)]
     if _kan_kill_on_exit():
@@ -420,14 +526,17 @@ def met_spoor(cmd: list[str], spoorbestand: Path) -> list[str]:
     return a + ["--"] + list(cmd)
 
 
-def regels(internet: bool) -> list[tuple[str, str, str]]:
-    """The rules of the box, before the app even starts: [(status, Dutch, English)]."""
+def regels(internet: bool, folder: str = "") -> list[tuple[str, str, str]]:
+    """The rules of the box, before the app even starts: [(status, Dutch, English)]. folder: see own_folder()."""
     r = [
         (TOEGESTAAN, "Het scherm (Wayland en X11), het geluid (PipeWire) en de videokaart",
          "The screen (Wayland and X11), sound (PipeWire) and the graphics card"),
         (TOEGESTAAN, "Het systeem lezen (/usr, /etc), niet veranderen", "Reading the system (/usr, /etc), not changing it"),
         (TOEGESTAAN, "Schrijven in zijn eigen, lege thuismap", "Writing in its own, empty home folder"),
     ]
+    if folder:
+        r.append((TOEGESTAAN, f"De map van de app lezen ({folder}), niet veranderen",
+                  f"Reading the app's folder ({folder}), not changing it"))
     if internet:
         r.append((TOEGESTAAN, "Internet", "Internet"))
     else:
@@ -738,6 +847,10 @@ class Spoorlezer:
             return self._nieuw(tijd, GEBLOKKEERD, "geheimen",
                                f"Wilde bij je wachtwoorden of sleutels ({geheim}): geblokkeerd",
                                f"Tried to reach your passwords or keys ({geheim}): blocked")
+        if fout == "EROFS" and pad.startswith(self.thuis + "/"):
+            return self._nieuw(tijd, GEBLOKKEERD, "bestanden",
+                               f"Wilde schrijven in {self._toon(pad)}: geblokkeerd, de map van de app is alleen-lezen",
+                               f"Tried to write {self._toon(pad)}: blocked, the app's folder is read-only")
         if fout == "EROFS":
             return self._nieuw(tijd, GEBLOKKEERD, "bestanden",
                                f"Wilde schrijven in {self._toon(pad)}: geblokkeerd, het systeem is alleen-lezen",
@@ -849,13 +962,13 @@ def regel_tekst(g: Gebeurtenis, en: bool = False) -> str:
 
 
 def logboek_tekst(naam: str, internet: bool, lezer: Spoorlezer | None, en: bool = False, code: int | None = None,
-                  uitleg_zonder: str = "") -> str:
+                  uitleg_zonder: str = "", folder: str = "") -> str:
     """The whole activity log as text (activiteit.log): the rules, every attempt, and a count at the end."""
     k = 1 if en else 0
     uit = [f"{'Quarantine' if en else 'Quarantaine'}: {naam}  ({time.strftime('%Y-%m-%d %H:%M:%S')})",
            ("Internet: on" if internet else "Internet: off") if en else ("Internet: aan" if internet else "Internet: uit"),
            "", "Rules of the box:" if en else "Regels van de doos:"]
-    for status, nl, eng in regels(internet):
+    for status, nl, eng in regels(internet, folder):
         uit.append(f"  {status_tekst(status)[k]:<11}  {eng if en else nl}")
     uit.append("")
     if lezer is None:
