@@ -669,7 +669,7 @@ LaagVenster {
                     y: 6
                     width: 48; height: 48
                     sourceSize.width: 96; sourceSize.height: 96
-                    source: "image://icon/bestand:" + pictogram.filePath
+                    source: "image://icon/bestand:" + encodeURIComponent(pictogram.filePath)
                 }
                 Text {
                     anchors.top: plaatje.bottom

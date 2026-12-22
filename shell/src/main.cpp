@@ -118,6 +118,8 @@ public:
                 id.truncate(vraag);
             }
         }
+        // Qt leaves what means something in a URL encoded in the id: a file "50% off" arrives as "50%25 off".
+        id = QUrl::fromPercentEncoding(id.toUtf8());
         // melding:<n>: een beeld dat een melding als bytes meestuurde (het meldingenportaal), uit het geheugen.
         if (Plaatjes::isPlaatje(id)) {
             const QImage beeld = Plaatjes::haal(id);

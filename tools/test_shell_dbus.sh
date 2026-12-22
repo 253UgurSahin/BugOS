@@ -170,6 +170,40 @@ echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]
 '
 
+# The icon of a file on the desktop, asked for as Bureaublad.qml does (B117). Every starter here has the same picture of 32
+# pixels as its icon; a file that is not found gets a general icon of the size that was asked for (48), or none at all.
+echo "--- the icons of files on the desktop"
+mkdir -p "$TMP/desk"
+names=("plain" "100% Orange Juice" "50%20off" "C# notes" "What?wit" "café & co")
+for name in "${names[@]}"; do
+    printf '[Desktop Entry]\nType=Application\nIcon=%s\n' "$ROOT/branding/png/bugos-icon-32.png" >"$TMP/desk/$name.desktop"
+done
+cat >"$TMP/icons.qml" <<EOF
+import QtQuick
+import Qt.labs.folderlistmodel
+Window {
+    visible: true
+    FolderListModel { id: files; folder: "file://$TMP/desk"; nameFilters: ["*.desktop"] }
+    Repeater {
+        model: files
+        Image {
+            required property string filePath
+            required property string fileName
+            source: "image://icon/bestand:" + encodeURIComponent(filePath)
+            sourceSize { width: 48; height: 48 }
+            Component.onCompleted: console.log("icon " + implicitWidth + " " + fileName)
+        }
+    }
+}
+EOF
+QT_QPA_PLATFORM=offscreen timeout 20 "$BIN" --geen-dbus --qml "$TMP/icons.qml" --stop-na 1500 >"$TMP/icons" 2>&1
+wrong=0
+for name in "${names[@]}"; do
+    grep -qxF "qml: icon 32 $name.desktop" "$TMP/icons" || { echo "FOUT  B117: the icon of '$name.desktop'"; wrong=1; }
+done
+[ "$wrong" -eq 0 ] || { cat "$TMP/icons"; exit 1; }
+echo "OK    B117: a file on the desktop gets its own icon, also with a %, a # or a ? in its name"
+
 # De Windows-toets via kglobalaccel (KWin 6.8): de schil meldt 'plasmashell / activate application launcher' aan met de
 # Meta-toets en Alt+F1, en opent het startmenu als kglobalaccel zegt dat hij is ingedrukt (VM-test 2026-11-27).
 NEP="$(dirname "$BIN")/kglobalaccel-nep"

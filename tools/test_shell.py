@@ -448,10 +448,13 @@ class NepPictogram(QQuickImageProvider):
     anders een rood vlakje. melding:<n> (een beeld dat een melding als bytes meestuurde, shell/src/plaatjes.h): een
     getekend rondje, zoals het pictogram van een app."""
 
+    asked: list[str] = []   # every id that the QML asked for
+
     def __init__(self):
         super().__init__(QQuickImageProvider.ImageType.Pixmap)
 
     def requestPixmap(self, id_, maat, gevraagd):  # noqa: N802
+        self.asked.append(id_)
         b, h = max(16, gevraagd.width()), max(16, gevraagd.height())
         if id_.startswith("melding:"):
             pm = QPixmap(b, h)
@@ -1252,6 +1255,14 @@ while pictogrammen is not None and pictogrammen.property("count") < 3 and _t.mon
     wacht(50)
 klopt(pictogrammen is not None and pictogrammen.property("count") == 3,
       f"het bureaublad toont de bestanden uit je bureaubladmap ({pictogrammen.property('count') if pictogrammen else None})")
+# B117: Qt gives a % in a path to the icon provider (Pictogram in main.cpp) as %25, and it opened that: the starter of the
+# game "100% Orange Juice" and a folder "50% off" had a general icon. (The path of this desktop has a # and a %20 in it.
+# tools/test_shell_dbus.sh asks the real provider.)
+_asked117 = {i.removeprefix("bestand:") for i in NepPictogram.asked if i.startswith("bestand:")}
+if "QUrl::fromPercentEncoding(" in (ROOT / "shell/src/main.cpp").read_text():
+    _asked117 = {QUrl.fromPercentEncoding(i.encode()) for i in _asked117}
+klopt(_asked117 == {str(p) for p in BUREAUBLAD.iterdir() if not p.name.startswith(".")},
+      f"B117: every file on the desktop gets its own icon, whatever its path is ({_asked117})")
 if FOTO and bb is not None:
     bb.grabWindow().scaled(960, 600).save(f"{FOTO}/bureaublad.png")
 exe = str(BUREAUBLAD / "Setup.exe")
