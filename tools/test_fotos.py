@@ -675,6 +675,80 @@ klopt(w.bewaar_draai() and QImage(str(SCANS / "page.tif")).size().toTuple() == (
       and (SCANS / "page.tif").stat().st_size < 20000,
       f"B499: a scan of one page is rotated, and compressed ({(SCANS / 'page.tif').stat().st_size} bytes)")
 
+# B500: another program changes the photo that is open. Photos only followed the folder, which does not change when a program writes in the
+# file itself: it kept showing the old picture, and "Replace original" wrote that old picture back over the new one.
+EDITED = THUIS / "edited"
+EDITED.mkdir()
+_edited = EDITED / "holiday.png"
+
+
+def paint(colour: str) -> bytes:
+    """This photo, in one colour, as another program would save it."""
+    beside = TMP / "painted.png"
+    img = QImage(60, 40, QImage.Format.Format_RGB32)
+    img.fill(QColor(colour))
+    img.save(str(beside))
+    return beside.read_bytes()
+
+
+def shown() -> str:
+    return w.beeld.pix.toImage().pixelColor(30, 20).name() if w.beeld.pix is not None else "nothing"
+
+
+def shows(colour: str) -> bool:
+    """Wait for this colour on the screen, three seconds at most."""
+    for _ in range(60):
+        if shown() == colour:
+            return True
+        QTest.qWait(50)
+    return False
+
+
+_edited.write_bytes(paint("#ff0000"))
+w.open_pad(str(_edited))
+QTest.qWait(400)
+_edited.write_bytes(paint("#0000ff"))
+klopt(shows("#0000ff"), f"B500: another program writes in the open photo: Photos shows it ({shown()})")
+_beside = EDITED / ".new.png"
+_beside.write_bytes(paint("#00ff00"))
+os.replace(_beside, _edited)
+klopt(shows("#00ff00"), f"B500: another program puts a new file in its place: Photos shows it ({shown()})")
+_edited.write_bytes(paint("#ff00ff"))
+klopt(shows("#ff00ff"), f"B500: and it still follows the photo after that ({shown()})")
+w.start_crop()
+w.beeld.set_crop((0.0, 0.0, 30.0, 40.0))
+_edited.write_bytes(paint("#0000ff"))
+klopt(shows("#0000ff") and w.beeld.crop is None and "ander programma" in w.banner.tekst.text(),
+      f"B500: also while you crop, and it says why the crop is gone ({w.banner.tekst.text()!r})")
+
+
+def _while_asking(_o, title, *_r, **_k) -> bool:
+    vragen.append(title)
+    _edited.write_bytes(paint("#ff0000"))
+    QTest.qWait(700)      # (long enough for Photos to load it, while the question is open)
+    return True
+
+
+_asks, ft.vraag_ja = ft.vraag_ja, _while_asking
+w.start_crop()
+w.beeld.set_crop((0.0, 0.0, 30.0, 40.0))
+vragen.clear()
+_gelukt = w.save_crop(True)
+ft.vraag_ja = _asks
+klopt(vragen == ["Origineel vervangen?"] and not _gelukt and _edited.read_bytes() == paint("#ff0000") and shows("#ff0000")
+      and "ander programma" in w.banner.tekst.text(),
+      f"B500: changed while the question is open: 'Replace original' does not write the old picture over it ({w.banner.tekst.text()!r})")
+_edited = EDITED / "turned.jpg"
+_edited.write_bytes(jpeg())
+w.open_pad(str(_edited))
+_loaded, _toon = [], w.toon
+w.toon = lambda pad: (_loaded.append(pad), _toon(pad))
+w.draai(1)
+QTest.qWait(1500)
+klopt(not _loaded and w.te_draaien == 0 and hoeken(zoals_getoond(_edited.read_bytes()))[:2] == (40, 60),
+      f"B500: a rotation of Photos itself is no reason to load the photo again ({len(_loaded)} times)")
+del w.toon
+
 # Comparing (the copy sorts before 'a.jpg': 'a (...' < 'a.jpg').
 w.open_pad(str(KNIP / "a.jpg"))
 QTest.keyClick(w, Qt.Key.Key_V)

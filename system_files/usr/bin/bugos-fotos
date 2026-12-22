@@ -481,7 +481,7 @@ class Fotos(QWidget):
         self._syncing = False
         self._duimen: dict[str, tuple[int, QIcon]] = {}
         self._duim_rij: list[int] = []
-        self._eigen_schrijf: set[str] = set()   # net zelf bewaard (draaien): geen 'veranderd van buiten'
+        self._kenmerk: tuple | None = None       # of the file as you see it: another one means that it was changed since
         # The next photo, decoded ahead (see _Vooraf): at most one, a big photo takes some 100 MB in memory.
         self._richting = 1
         self._vooraf: dict[str, tuple[tuple, QImage]] = {}
@@ -494,8 +494,9 @@ class Fotos(QWidget):
 
         self.wachter = QFileSystemWatcher(self)
         self.wachter.directoryChanged.connect(lambda _p: self._map_klok.start())
-        self.wachter.fileChanged.connect(self._bestand_veranderd)
+        self.wachter.fileChanged.connect(lambda _p: self._bestand_klok.start())
         self._map_klok = QTimer(self, singleShot=True, interval=300, timeout=self.herlees_map)
+        self._bestand_klok = QTimer(self, singleShot=True, interval=300, timeout=self._bestand_veranderd)
         self._draai_klok = QTimer(self, singleShot=True, interval=700, timeout=self.bewaar_draai)
         # The thumbnails in the strip are decoded in a thread of their own (see _Duim), not between your clicks.
         self._duim_bezig = False
@@ -841,11 +842,21 @@ class Fotos(QWidget):
         if str(map_) not in self.wachter.directories():
             self.wachter.addPath(str(map_))
 
+    def _volg_foto(self) -> None:
+        """Follow the open photo itself too: the folder does not change when another program writes in the file."""
+        oud = [p for p in self.wachter.files() if p != str(self.pad)]
+        if oud:
+            self.wachter.removePaths(oud)
+        if self.pad is not None and str(self.pad) not in self.wachter.files():   # (a new file in its place ends the old watch)
+            self.wachter.addPath(str(self.pad))
+
     def _toon_leeg(self) -> None:
         self.end_compare()
         self.beeld.set_crop(None)
         self._stop_film()
         self.pad = None
+        self._kenmerk = None
+        self._volg_foto()
         self.beeld_img = None
         self.beeld.zet_beeld(None)
         self.stapel.setCurrentWidget(self.leeg)
@@ -871,6 +882,8 @@ class Fotos(QWidget):
             self.bewaar_draai()
         self._stop_film()
         self.pad = pad
+        self._volg_foto()
+        self._kenmerk = bestand_kenmerk(pad)
         self.te_draaien = 0
         self.stapel.setCurrentWidget(self.beeldvak)
         self.beeld.setFocus()
@@ -1067,17 +1080,28 @@ class Fotos(QWidget):
             self.strook.setCurrentRow(i)
             self.strook.blockSignals(False)
             self._knoppen_bij()
+            self._bestand_veranderd()
         elif self.lijst:
             self.toon(self.lijst[min(oud_plek, len(self.lijst) - 1)])
         else:
             self._toon_leeg()
 
-    def _bestand_veranderd(self, pad_tekst: str) -> None:
-        if pad_tekst in self._eigen_schrijf:
-            self._eigen_schrijf.discard(pad_tekst)
+    def _bestand_veranderd(self) -> None:
+        """Did another program change the photo that you see? Then show it as it is now."""
+        if self.pad is None:
             return
-        if self.pad is not None and str(self.pad) == pad_tekst and self.pad.exists():
-            QTimer.singleShot(200, lambda: self.pad and str(self.pad) == pad_tekst and self._herlaad())
+        if bestand_kenmerk(self.pad) in (None, self._kenmerk):   # (gone: the folder says so too; or saved by Photos itself)
+            self._volg_foto()
+        elif self.beeld.crop is None:
+            self._herlaad()
+        else:
+            self._herlaad_bijsnijden()
+
+    def _herlaad_bijsnijden(self) -> None:
+        """The photo that you are cropping was changed by another program: never save the old picture over the new one."""
+        self._herlaad()
+        self.melding(t("Een ander programma heeft deze foto veranderd. Snijd hem opnieuw bij.",
+                       "Another program changed this photo. Crop it again."), "let_op")
 
     def _herlaad(self) -> None:
         if self.pad is not None:
@@ -1190,13 +1214,13 @@ class Fotos(QWidget):
         if not k or pad is None:
             return True
         photo = Path(os.path.realpath(pad))   # opened through a shortcut: the photo itself, in the format that it has (B477)
+        zoals_getoond = bestand_kenmerk(pad) == self._kenmerk
         try:
             gedaan = False
             if photo.suffix.lower() in fo.JPEG:
                 data = photo.read_bytes()
                 nieuw = fo.met_orientatie(data, fo.draai_orientatie(fo.lees_exif(data).orientatie, k))
                 if nieuw is not None:
-                    self._eigen_schrijf.add(str(pad))
                     fo.schrijf_veilig(photo, nieuw)
                     gedaan = True
             if not gedaan:
@@ -1213,6 +1237,8 @@ class Fotos(QWidget):
             self.melding(t(f"Gedraaid, maar opslaan lukte niet ({e.strerror or e}).",
                            f"Rotated, but saving did not work ({e.strerror or e})."), "fout")
             return False
+        if zoals_getoond:   # (if not, another program changed it meanwhile: then the new picture is still to be shown)
+            self._kenmerk = bestand_kenmerk(pad)
         self._duimen.pop(str(pad), None)
         self._duimen_vragen()
         return True
@@ -1240,7 +1266,6 @@ class Fotos(QWidget):
             if not schrijver.write(img):
                 raise OSError(schrijver.errorString())
             os.chmod(tijdelijk, pad.stat().st_mode & 0o7777)
-            self._eigen_schrijf.add(str(self.pad))
             os.replace(tijdelijk, pad)
         except BaseException:
             try:
@@ -1333,7 +1358,7 @@ class Fotos(QWidget):
     def save_crop(self, replace: bool) -> bool:
         """Save what is inside the crop: as a copy next to it ('Holiday (cropped).jpg'), or in place of the photo.
         A JPEG keeps when it was taken and the camera (not the GPS position, not the old preview inside)."""
-        pad, crop = self.pad, self.beeld.crop
+        pad, crop, kenmerk = self.pad, self.beeld.crop, self._kenmerk
         if pad is None or crop is None or self.beeld.pix is None:
             return False
         img = self.beeld_img if self.beeld_img is not None else self.beeld.pix.toImage()
@@ -1371,9 +1396,11 @@ class Fotos(QWidget):
                     data = fo.with_camera_details(data, fo.camera_details(f.read(256 * 1024)))
             except OSError:
                 pass
+        if replace and bestand_kenmerk(pad) not in (None, kenmerk):   # (also while the question was open)
+            self._herlaad_bijsnijden()
+            return False
         try:
             if replace:
-                self._eigen_schrijf.add(str(pad))
                 fo.schrijf_veilig(pad, data)
                 target = pad
             else:
@@ -1381,7 +1408,6 @@ class Fotos(QWidget):
                 with open(target, "xb") as f:
                     f.write(data)
         except OSError as e:
-            self._eigen_schrijf.discard(str(pad))
             self.melding(t(f"Opslaan lukte niet ({e.strerror or e}).", f"Saving did not work ({e.strerror or e})."),
                          "fout")
             return False
