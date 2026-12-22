@@ -14,6 +14,7 @@ Jip-en-Janneke:
 """
 from __future__ import annotations
 
+import bisect
 import copy
 import itertools
 import json
@@ -52,6 +53,7 @@ PLEKKEN = CONFIG / "pdf-plekken.json"
 STANDAARD = {"zijbalk": True}
 DUIM = 110          # breedte van de plaatjes van de pagina's in de zijbalk
 DUIM_RAND = 7       # room around a page in its picture, for the red line (chosen) and the red dot (still open)
+DUIM_KEEP = 60      # so many pictures stay in memory, the ones near where you are in the list
 PIL_TEKST = "#EDEEF1"  # text and icons on the dark floating pill (page and zoom), in both themes
 HANDTEKENING = CONFIG / "pdf-handtekening.json"   # your drawn signature (mode 600), if you chose to keep it
 # Draw a page with what others put on it: notes, stamps, highlights, pen strokes. Qt leaves that out unless you ask for it.
@@ -119,6 +121,8 @@ class Beeld(QPdfView):
         self._gesleept = False
         self._links: dict[int, list[tuple[QRectF, QUrl, int, QPointF]]] = {}
         self._tekens: dict[int, tuple[str, list]] = {}
+        # vakken(): for which size and zoom, where the pages are then, and where each one starts
+        self._places: tuple[tuple | None, dict[int, QRect], list[int]] = (None, {}, [])
         self._link_model = QPdfLinkModel(self)
         self._link_model.setDocument(doc)
         doc.statusChanged.connect(lambda _s: self.vergeet())
@@ -151,7 +155,9 @@ class Beeld(QPdfView):
         return (scherm.logicalDotsPerInch() if scherm else 96.0) / 72.0
 
     def vakken(self) -> dict[int, QRect]:
-        """Waar elke pagina staat (in punten van het hele document, zonder schuiven), zoals QPdfView ze legt."""
+        """Waar elke pagina staat (in punten van het hele document, zonder schuiven), zoals QPdfView ze legt.
+        Worked out again only for another size, zoom or document: every movement of the mouse asks for it, and a book has
+        thousands of pages."""
         doc = self.document()
         n = doc.pageCount() if doc is not None else 0
         if n <= 0:
@@ -164,6 +170,9 @@ class Beeld(QPdfView):
             paginas = range(eerste, eerste + 1)
         else:
             paginas = range(n)
+        now = (paginas, vw, vh, res, self.zoomMode(), self.zoomFactor())
+        if self._places[0] == now:
+            return self._places[1]
         maten: dict[int, QSize] = {}
         breedst = 0
         for p in paginas:
@@ -187,7 +196,17 @@ class Beeld(QPdfView):
             x = (max(breedst, vw) - maat.width()) // 2
             uit[p] = QRect(x, y, maat.width(), maat.height())
             y += maat.height() + self.pageSpacing()
+        self._places = (now, uit, [v.top() for v in uit.values()])
         return uit
+
+    def _pages_between(self, top: float, bottom: float) -> list[tuple[int, QRect]]:
+        """The pages that have something between these two heights in the whole document, and the one above them."""
+        places = self.vakken()
+        if not places:
+            return []
+        tops, first = self._places[2], next(iter(places))
+        return [(first + i, places[first + i])
+                for i in range(max(0, bisect.bisect_right(tops, top) - 1), bisect.bisect_right(tops, bottom))]
 
     def vak(self, pagina: int) -> QRect | None:
         """Waar de pagina nu op het scherm staat (in het venster, na schuiven)."""
@@ -217,7 +236,7 @@ class Beeld(QPdfView):
 
     def plek_nu(self) -> tuple[int, float] | None:
         y = self.verticalScrollBar().value()
-        for p, v in sorted(self.vakken().items()):
+        for p, v in self._pages_between(y, y + self.viewport().height()):
             if v.bottom() + self.pageSpacing() >= y:
                 return p, max(0.0, (y - v.top()) / max(1, v.height()))
         return None
@@ -263,10 +282,13 @@ class Beeld(QPdfView):
         """Welke pagina en welk punt (in PDF-punten) onder de muis staat. vast: alleen deze pagina (en dan
         binnen de pagina gehouden, voor slepen tot buiten de pagina)."""
         doc = self.document()
-        for p, v in self.vakken().items():
-            if vast >= 0 and p != vast:
-                continue
-            v = v.translated(-self.horizontalScrollBar().value(), -self.verticalScrollBar().value())
+        dx, dy = self.horizontalScrollBar().value(), self.verticalScrollBar().value()
+        if vast >= 0:
+            here = [(vast, self.vakken()[vast])] if vast in self.vakken() else []
+        else:
+            here = self._pages_between(pos.y() + dy, pos.y() + dy)
+        for p, v in here:
+            v = v.translated(-dx, -dy)
             if vast < 0 and not QRectF(v).contains(pos):
                 continue
             pt = doc.pagePointSize(p)
@@ -304,6 +326,7 @@ class Beeld(QPdfView):
 
     def vergeet(self) -> None:
         """Een ander (of opnieuw geladen) document: wat we over de pagina's wisten, klopt niet meer."""
+        self._places = (None, {}, [])
         self._plek = None
         self._drawn.clear()
         self._links.clear()
@@ -549,10 +572,9 @@ class Beeld(QPdfView):
         zicht = QRectF(self.viewport().rect())
         dx, dy = self.horizontalScrollBar().value(), self.verticalScrollBar().value()
         p = QPainter(self.viewport())
-        for nr, v in self.vakken().items():
+        for nr, v in self._pages_between(dy, dy + zicht.height()):
             v = QRectF(v.translated(-dx, -dy))
-            pt = doc.pagePointSize(nr)
-            if not v.intersects(zicht) or pt.width() <= 0:
+            if not v.intersects(zicht) or (pt := doc.pagePointSize(nr)).width() <= 0:
                 continue
             s = v.width() / pt.width()
             p.save()
@@ -1188,6 +1210,7 @@ class Blad(QWidget):
         self.inhoud_model.setDocument(self.doc)
         self._duimen: set[int] = set()
         self._duim_basis: dict[int, tuple[QPixmap, QRectF]] = {}   # each page's picture and where the page is in it
+        self._empty: dict[tuple, QIcon] = {}   # the empty picture of the other ones: one for all pages of a size
         self._open_paginas: set[int] = set()
 
         lay = QVBoxLayout(self)
@@ -1331,6 +1354,7 @@ class Blad(QWidget):
         self.paginas.clear()
         self._duimen.clear()
         self._duim_basis.clear()
+        self._empty.clear()
         self._open_paginas = {f.page for f in self.open_velden()}
         for p in range(self.doc.pageCount()):
             it = QListWidgetItem(self.doc.pageLabel(p) or str(p + 1))
@@ -1351,6 +1375,11 @@ class Blad(QWidget):
             return
         basis = self._duim_basis.get(r)
         dpr = self.devicePixelRatioF()
+        vak = basis[1] if basis is not None else self._duim_vak(self.doc.pagePointSize(r))
+        kind = (*(vak.size() * dpr).toSize().toTuple(), r in self._open_paginas) if basis is None else None
+        if kind in self._empty:
+            it.setIcon(self._empty[kind])
+            return
 
         def maak(gekozen: bool) -> QPixmap:
             pm = QPixmap(self.paginas.iconSize() * dpr)
@@ -1359,10 +1388,8 @@ class Blad(QWidget):
             p = QPainter(pm)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             if basis is None:
-                vak = self._duim_vak(self.doc.pagePointSize(r))
                 p.fillRect(vak, QColor("white"))
             else:
-                vak = basis[1]
                 p.drawPixmap(QPointF(0, 0), basis[0])
             p.setPen(QColor(0, 0, 0, 50))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -1379,6 +1406,8 @@ class Blad(QWidget):
 
         ic = QIcon(maak(False))
         ic.addPixmap(maak(True), QIcon.Mode.Selected)   # not Qt's own pink tint for the chosen page
+        if kind is not None:
+            self._empty[kind] = ic
         it.setIcon(ic)
 
     def vraag_duimen(self) -> None:
@@ -1426,6 +1455,11 @@ class Blad(QWidget):
         p.end()
         self._duim_basis[r] = (vol, vak)
         self._zet_duim(r)
+        while len(self._duim_basis) > DUIM_KEEP:
+            far = max(self._duim_basis, key=lambda x: abs(x - r))
+            del self._duim_basis[far]
+            self._duimen.discard(far)          # it is drawn again when you come back
+            self._zet_duim(far)
 
     def _duim_gekozen(self, rij: int) -> None:
         if rij >= 0 and rij != self.beeld.pageNavigator().currentPage():
@@ -2215,6 +2249,7 @@ class PdfLezer(QWidget):
         for b in self.bladen():
             b.beeld.kleuren()
             b.melding.thema_veranderd()
+            b._empty.clear()
             for r in range(b.paginas.count()):
                 b._zet_duim(r)
             self.tab_bij(b)

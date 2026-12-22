@@ -1532,6 +1532,71 @@ klopt((SHARED2 / "nieuw.pdf").stat().st_mode & 0o777 == 0o664,
 klopt((SHARED2 / "link.pdf").is_symlink() and (ELSEWHERE / "echt.pdf").read_bytes() != _before
       and (ELSEWHERE / "echt.pdf").stat().st_mode & 0o777 == 0o640 and len(list(SHARED2.iterdir()) + list(ELSEWHERE.iterdir())) == 3,
       "B522: saving over a link: the link stays, the PDF that it points to is saved, with the rights that it had")
+
+# B496: a book of many pages: the page list and the mouse do not get slower or bigger with every page.
+BOOK = 300
+maak_pdf(D / "handboek.pdf", [[f"Pagina {i + 1}"] for i in range(BOOK)], fields=[dict(VELDEN[0], page=7)])
+
+
+class CountingDoc:
+    """The document, counting how often the size of a page is asked for."""
+    asked = 0
+
+    def __init__(self, doc):
+        self._doc = doc
+
+    def pagePointSize(self, page):  # noqa: N802
+        CountingDoc.asked += 1
+        return self._doc.pagePointSize(page)
+
+    def __getattr__(self, name):
+        return getattr(self._doc, name)
+
+
+wf.open_pad(str(D / "handboek.pdf"))
+bs = wf.blad()
+wacht(lambda: 0 in bs._duim_basis)
+QTest.qWait(200)
+_icons = {bs.paginas.item(i).icon().cacheKey() for i in range(BOOK)}
+klopt(len(_icons) < 30, f"B496: pages that were not drawn yet share one empty picture ({len(_icons)} pictures for {BOOK} pages)")
+_empty = [bs.paginas.item(i).icon().pixmap(bs.paginas.iconSize(), 1.0).toImage() for i in (BOOK - 1, 7)]
+klopt(_empty[0] != _empty[1] and is_colour(QColor(_empty[0].pixelColor(_empty[0].width() // 2, _empty[0].height() // 2)), (1, 1, 1)),
+      "B496: an empty page is still white, with a red dot when something has to be filled in")
+bs.beeld.document = lambda doc=CountingDoc(bs.doc): doc
+bs.beeld.vakken()
+CountingDoc.asked = 0
+for _x in range(5):
+    muis(bs.beeld.viewport(), QEvent.Type.MouseMove, QPointF(300 + _x, 300), knop=Qt.MouseButton.NoButton)
+klopt(CountingDoc.asked < 50, f"B496: moving the mouse does not measure every page ({CountingDoc.asked} for 5 moves)")
+CountingDoc.asked = 0
+bs.beeld.viewport().repaint()
+klopt(CountingDoc.asked < 20, f"B496: drawing the page neither ({CountingDoc.asked})")
+del bs.beeld.document
+_was = bs.beeld.vakken()[BOOK - 1]
+wf.zet_zoom(2.0)
+_now = bs.beeld.vakken()[BOOK - 1]
+klopt(_now.width() > _was.width() and _now.top() > _was.top(), "B496: another zoom: the pages are measured again")
+wf.resize(wf.width() - 100, wf.height())
+wf.zet_zoom("breedte")
+QTest.qWait(50)
+_wide = bs.beeld.vakken()[0].width()
+wf.resize(wf.width() + 100, wf.height())
+QTest.qWait(50)
+klopt(bs.beeld.vakken()[0].width() > _wide, "B496: and another width too")
+bs.paginas.scrollToTop()
+_bar = bs.paginas.verticalScrollBar()
+for _step in range(1, 26):
+    _bar.setValue(_bar.maximum() * _step // 25)
+    _end = time.monotonic() + 2
+    while bs._zichtbare_duimen() and time.monotonic() < _end:
+        QApplication.processEvents()
+        bs._maak_een_duim()
+klopt(len(bs._duim_basis) <= 60 and len(bs._duimen) == len(bs._duim_basis) and BOOK - 1 in bs._duim_basis
+      and len({bs.paginas.item(i).icon().cacheKey() for i in range(BOOK)}) <= 65,
+      f"B496: after going through the whole list, only the pictures nearby are kept ({len(bs._duim_basis)} of {BOOK})")
+
+for _b in list(wf.bladen()):
+    wf.sluit_blad(_b)
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 for _b in list(wf.bladen()):
