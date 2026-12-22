@@ -819,6 +819,19 @@ for _name in ("scan.tif", "drawing.png", "old.bmp"):
 klopt(not _not_so and len(list(FULL.iterdir())) == 3,
       f"B514: rotating on a full disk leaves the photo as it was, and says that it was not saved ({_not_so})")
 
+# B527: a copy of a crop on a full disk: there is no broken picture left.
+w.open_pad(str(FULL / "drawing.png"))
+w.start_crop()
+w.beeld.set_crop((0.0, 0.0, 250.0, 190.0))
+resource.setrlimit(resource.RLIMIT_FSIZE, (20000, _limits[1]))
+_gelukt = w.save_crop(False)
+resource.setrlimit(resource.RLIMIT_FSIZE, _limits)
+klopt(not _gelukt and len(list(FULL.iterdir())) == 3 and "Opslaan lukte niet" in w.banner.tekst.text() and w.beeld.crop is not None,
+      f"B527: 'Save as copy' on a full disk leaves nothing behind, and you can try again ({[p.name for p in FULL.iterdir()]}, "
+      f"{w.banner.tekst.text()!r})")
+klopt(w.save_crop(False) and w.pad.name == "drawing (bijgesneden).png" and QImage(str(w.pad)).size() == QSize(250, 190),
+      "B527: with room again the copy is saved")
+
 # B501: what the camera or the scanner wrote stays when Photos has to save the picture anew, or only sets the number.
 DETAILS = THUIS / "details"
 DETAILS.mkdir()

@@ -1417,8 +1417,7 @@ class Fotos(QWidget):
                 target = pad
             else:
                 target = fo.cropped_name(pad if soort else pad.with_suffix(".png"))
-                with open(target, "xb") as f:
-                    f.write(data)
+                fo.write_new(target, data)
         except OSError as e:
             self.melding(t(f"Opslaan lukte niet ({e.strerror or e}).", f"Saving did not work ({e.strerror or e})."),
                          "fout")

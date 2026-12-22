@@ -315,6 +315,17 @@ def schrijf_veilig(pad: Path, data: bytes) -> None:
         raise
 
 
+def write_new(path: Path, data: bytes) -> None:
+    """A file that is not there yet, whole or not at all. OSError: there is nothing left of it."""
+    f = open(path, "xb")   # noqa: SIM115 - (when it is there already, it is not ours to remove)
+    try:
+        with f:
+            f.write(data)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+
+
 # ===================================================================================================== zoom
 
 ZOOM_MIN, ZOOM_MAX = 0.02, 32.0
