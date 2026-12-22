@@ -1382,6 +1382,16 @@ LOG.write_text("")
 s = json.loads(draai("--zet", "keep_awake", "uit", env_extra=_awake_env))
 klopt("error" not in s and "stop" not in logboek(), "keep awake: 'off' while it is off does nothing")
 klopt(json.loads(draai("--snel"))["keep_awake"] is None, "keep awake: not offered without a user systemd")
+# B268: without kde-inhibit it is systemd-inhibit, for idle only: a block on 'sleep' also refuses closing the laptop.
+(NEP / "kde-inhibit").unlink()
+nep("systemd-inhibit")
+if not shutil.which("kde-inhibit", path=os.pathsep.join([str(NEP), schoon_pad()])):
+    LOG.write_text("")
+    draai("--zet", "keep_awake", "aan", env_extra=_awake_env)
+    klopt(" -- systemd-inhibit --what=idle --who=BugOS --why=Keep awake --mode=block sleep infinity" in logboek(),
+          f"keep awake: without kde-inhibit it blocks idle, not a sleep that you ask for ({logboek().splitlines()[:1]})")
+    draai("--zet", "keep_awake", "uit", env_extra=_awake_env)
+nep("kde-inhibit")
 
 # Keyboard layout, Project, VPN and hotspot through their own programs.
 (NEP / "gdbus").write_text("#!/usr/bin/bash\n"

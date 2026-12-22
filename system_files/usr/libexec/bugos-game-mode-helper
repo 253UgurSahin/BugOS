@@ -7,8 +7,10 @@ Run by bugos-game-mode-helper.service (a user unit; 'bugos-game-mode aan' starts
   frame go through the compositor (no direct scanout) and changes the colours of a game.
 - The screen staying on: org.freedesktop.ScreenSaver.Inhibit (KDE: no blanking, no screen lock) and
   org.freedesktop.PowerManagement.Inhibit.Inhibit (KDE: no sleep after being idle).
-- A logind inhibitor for sleep and idle, with the name "BugOS game mode" (a 'systemd-inhibit' child). The system-wide
-  updates look for that name (/usr/libexec/bugos-game-mode-wait), and logind drops it when this process ends.
+- A logind inhibitor for idle, with the name "BugOS game mode" (a 'systemd-inhibit' child). KDE keeps the screen on and does
+  not sleep by itself while someone holds one. The system-wide updates look for that name
+  (/usr/libexec/bugos-game-mode-wait), and logind drops it when this process ends. Not for 'sleep': then logind refuses
+  every sleep, also the one you ask for by closing the laptop or pressing the power button, and a laptop in a bag stays on.
 
 Every one of these is tied to this process: KWin and PowerDevil drop an inhibit when the D-Bus connection that asked
 for it goes away, and logind when the inhibitor's file descriptor closes. So there is nothing to undo by hand: when
@@ -57,7 +59,7 @@ class Helper:
         self.bus = QDBusConnection.sessionBus()
         self.why = t("Game-modus staat aan", "Game mode is on")
         self.cookies: dict[str, object] = {}
-        self.sleep_lock: subprocess.Popen | None = None
+        self.idle_lock: subprocess.Popen | None = None
         # Ask again when a service (re)appears: KWin after a restart, or the screen saver that starts later.
         self.watchers = []
         for key, (name, *_rest) in INHIBITS.items():
@@ -76,19 +78,19 @@ class Helper:
         log(f"{key}: held (cookie {self.cookies[key]})")
         return True
 
-    def hold_sleep(self) -> None:
+    def hold_idle(self) -> None:
         tool = shutil.which("systemd-inhibit")
         if not tool:
-            log("sleep: not held (no systemd-inhibit)")
+            log("idle: not held (no systemd-inhibit)")
             return
         try:
-            self.sleep_lock = subprocess.Popen(
-                [tool, "--what=sleep:idle", f"--who={WHO}", f"--why={self.why}", "--mode=block",
+            self.idle_lock = subprocess.Popen(
+                [tool, "--what=idle", f"--who={WHO}", f"--why={self.why}", "--mode=block",
                  "sleep", "infinity"], stdin=subprocess.DEVNULL)
         except OSError as error:
-            log(f"sleep: not held ({error})")
+            log(f"idle: not held ({error})")
             return
-        log("sleep: held")
+        log("idle: held")
 
     def start(self) -> None:
         if not self.bus.isConnected():
@@ -96,16 +98,16 @@ class Helper:
         else:
             for key in INHIBITS:
                 self.inhibit(key)
-        self.hold_sleep()
+        self.hold_idle()
 
     def stop(self) -> None:
         # The inhibits end with our D-Bus connection; the logind one with the child.
-        if self.sleep_lock and self.sleep_lock.poll() is None:
-            self.sleep_lock.terminate()
+        if self.idle_lock and self.idle_lock.poll() is None:
+            self.idle_lock.terminate()
             try:
-                self.sleep_lock.wait(5)
+                self.idle_lock.wait(5)
             except subprocess.TimeoutExpired:
-                self.sleep_lock.kill()
+                self.idle_lock.kill()
 
 
 def main() -> int:

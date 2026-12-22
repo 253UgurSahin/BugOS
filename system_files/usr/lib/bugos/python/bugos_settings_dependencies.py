@@ -26,8 +26,9 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
   * Power limit and the clock: the card boosts only as far as its power limit (power1_cap) lets it; a raised clock
     offset or max clock under a lowered power limit is often not reached.
   * Game mode (bugos-game-mode, docs/GAME_MODE.md): sets the power profile to performance, turns Do not disturb on,
-    holds a KWin Night Light inhibit, an org.freedesktop.ScreenSaver and PowerManagement inhibit and a logind
-    sleep:idle block (so no screen off, no sleep and no automatic lock), and makes the system updates wait.
+    holds a KWin Night Light inhibit, an org.freedesktop.ScreenSaver and PowerManagement inhibit and a logind idle
+    block (so no screen off, no sleep and no lock by itself), and makes the system updates wait. Closing the laptop and the
+    power button still do what Power says, so those two rows have no line.
   * Do not disturb and Quiet during games and movies: the shell's notification service (shell/src/meldingen.cpp) holds
     every popup back while do not disturb is on ([DoNotDisturb] Until, also game mode's); WhenFullscreen only adds
     the time a fullscreen window is active, under the same rules, so with do not disturb on it changes nothing.
@@ -182,7 +183,7 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: f["game_mode"] and bool(f["screen_off"]), _paused, ("screen_off",)),
     _game_mode_entry(
         "power-sleep-game-mode", "energie", "sleep-when-you-do-nothing",
-        "a sleep time while game mode is on (it holds a logind sleep:idle block)",
+        "a sleep time while game mode is on (it holds a power management inhibit and a logind idle block)",
         lambda f: f["game_mode"] and bool(f["sleep"]), _paused, ("sleep",)),
     _game_mode_entry(
         "signin-lock-game-mode", "inloggen", "lock-by-itself-when-you-step-away",

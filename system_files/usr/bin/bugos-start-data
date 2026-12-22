@@ -1394,7 +1394,7 @@ def set_keep_awake(on: bool) -> bool:
     if shutil.which("kde-inhibit"):
         hold = ["kde-inhibit", "--power", "--screenSaver", "sleep", "infinity"]
     else:
-        hold = ["systemd-inhibit", "--what=idle:sleep", "--who=BugOS", "--why=Keep awake", "--mode=block",
+        hold = ["systemd-inhibit", "--what=idle", "--who=BugOS", "--why=Keep awake", "--mode=block",
                 "sleep", "infinity"]
     return run_logged("keep awake", ["systemd-run", "--user", "--collect", "--quiet", f"--unit={KEEP_AWAKE_UNIT}",
                                      "--description=Keep awake (quick menu)", "--", *hold])

@@ -342,18 +342,18 @@ echo '[["sleep","PowerDevil","x","delay",1000,10]]' >"$TMP/inhibitors"
 begin_tijd=$SECONDS
 wacht
 klopt '[ $? -eq 0 ] && [ $((SECONDS - begin_tijd)) -lt 2 ]' "update wait: nobody plays: the update runs at once"
-echo '[["sleep:idle","BugOS game mode","Game mode is on","block",0,10]]' >"$TMP/inhibitors"
+echo '[["idle","BugOS game mode","Game mode is on","block",0,10]]' >"$TMP/inhibitors"
 begin_tijd=$SECONDS
 wacht
 klopt '[ $? -eq 0 ] && [ $((SECONDS - begin_tijd)) -lt 2 ]' "update wait: such an inhibitor of root (not a normal account) does not count"
-echo '[["sleep:idle","BugOS game mode","Game mode is on","block",1000,10]]' >"$TMP/inhibitors"
+echo '[["idle","BugOS game mode","Game mode is on","block",1000,10]]' >"$TMP/inhibitors"
 (sleep 3 && echo '[]' >"$TMP/inhibitors") &
 begin_tijd=$SECONDS
 wacht
 klopt '[ $? -eq 0 ] && [ $((SECONDS - begin_tijd)) -ge 2 ] && grep -q "Game mode is off" "$TMP/wacht"' \
     "update wait: while someone plays the update waits, and runs when game mode is off ($((SECONDS - begin_tijd)) s)"
 wait
-echo '[["sleep:idle","BugOS game mode","Game mode is on","block",1000,10]]' >"$TMP/inhibitors"
+echo '[["idle","BugOS game mode","Game mode is on","block",1000,10]]' >"$TMP/inhibitors"
 begin_tijd=$SECONDS
 wacht 2
 klopt '[ $? -eq 0 ] && [ $((SECONDS - begin_tijd)) -lt 8 ] && grep -q "updating anyway" "$TMP/wacht"' \

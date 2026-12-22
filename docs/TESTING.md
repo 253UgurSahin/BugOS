@@ -693,7 +693,7 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 - [ ] Printer settings (paper, two-sided, black and white) are kept for the next print
 - [ ] Settings > Sound > **Microphone**: choose a USB headset, a webcam and a Bluetooth headset; the bar moves when you talk
 - [ ] Laptop: the keys for brightness and volume show the small on-screen indicator; a nearly empty battery gives a warning
-- [ ] Laptop: closing the lid and the power button do what Settings > Power says
+- [ ] Laptop: closing the lid and the power button do what Settings > Power says, also with a game open and game mode on
 
 **Starting up and sharpness** (a 4K or 5120x2160 screen helps; write down the screen and the graphics card)
 - [ ] Start the computer: **no start-up menu** (GRUB), only the BugOS boot screen. Hold **Shift** (or press **Esc**) right after the computer's own logo: the menu appears, with the previous BugOS version (and Windows or an older BugOS on another disk, if there is one)

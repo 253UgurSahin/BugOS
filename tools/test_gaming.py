@@ -305,9 +305,12 @@ else:
                              "power Inhibit BugOS|Game mode is on"} <= set(lines(calls)))
     check(held, f"helper: asks KWin to hold Night Light off, and the screen saver and power management for an inhibit "
                 f"({lines(calls)})")
+    # B268: only 'idle'. logind refuses every sleep while someone blocks 'sleep' itself, also the one you ask for: closing the
+    # laptop, the power button, Start > Sleep.
     check(wait_for(lambda: bool(lines(TMP / "inhibit.log")))
-          and "--what=sleep:idle --who=BugOS game mode --why=Game mode is on --mode=block" in lines(TMP / "inhibit.log")[0],
-          f"helper: holds a logind inhibitor for sleep and idle named 'BugOS game mode' ({lines(TMP / 'inhibit.log')})")
+          and "--what=idle --who=BugOS game mode --why=Game mode is on --mode=block" in lines(TMP / "inhibit.log")[0],
+          f"helper: holds a logind inhibitor named 'BugOS game mode' for idle, not for a sleep that you ask for "
+          f"({lines(TMP / 'inhibit.log')})")
     time.sleep(1.0)
     check(helper.poll() is None, "helper: keeps running (the inhibits belong to its D-Bus connection)")
     # KWin restarts while game mode is on: then the helper asks again.
@@ -329,7 +332,7 @@ else:
                                           capture_output=True, check=False).returncode != 0, 5),
           f"helper: its logind inhibitor ends with it ({sleeper})")
     log_text = helper.stderr.read()
-    check("night-light: held" in log_text and "sleep: held" in log_text, "helper: says in the journal what it holds")
+    check("night-light: held" in log_text and "idle: held" in log_text, "helper: says in the journal what it holds")
     # No KWin, no screen saver (another desktop, or very early): it still runs and holds what it can.
     calls.unlink()
     kwin.terminate()
@@ -337,7 +340,7 @@ else:
     helper = subprocess.Popen([sys.executable, str(SYSTEM / "usr/libexec/bugos-game-mode-helper")], env=env,
                               stderr=subprocess.PIPE, text=True)
     time.sleep(2.0)
-    check(helper.poll() is None, "helper: without KWin and the screen saver it keeps running (sleep is still held)")
+    check(helper.poll() is None, "helper: without KWin and the screen saver it keeps running (idle is still held)")
     kwin = subprocess.Popen([sys.executable, str(TMP / "fake.py"), str(calls), "kwin"], env=env)
     check(wait_for(lambda: "nightlight inhibit" in lines(calls)), "helper: KWin that appears later gets the inhibit too")
     helper.terminate()

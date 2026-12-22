@@ -14,10 +14,14 @@ is `bugos-game-mode aan|uit|wissel|status`. This page is for the people who work
 | Updates and backups wait | see [Pauses](#pauses) | exactly what was paused starts again |
 | File indexing waits | Baloo suspended over D-Bus (`org.kde.baloo /scheduler suspend`), only when its `state` property (read with `org.freedesktop.DBus.Properties.Get`; `state` is a property, not a method) says it is not suspended yet | resumed, unless you had suspended it yourself; a state that cannot be read is left alone |
 | Night Light off | KWin's own inhibit (`org.kde.KWin.NightLight.inhibit` on `/org/kde/KWin/NightLight`) | ends with the helper |
-| Screen stays on, no sleep | `org.freedesktop.ScreenSaver.Inhibit`, `org.freedesktop.PowerManagement.Inhibit.Inhibit`, and a logind `sleep:idle` block inhibitor named `BugOS game mode` | ends with the helper |
+| Screen stays on, no sleep by itself | `org.freedesktop.ScreenSaver.Inhibit`, `org.freedesktop.PowerManagement.Inhibit.Inhibit`, and a logind `idle` block inhibitor named `BugOS game mode` | ends with the helper |
 
 Night Light matters for more than colour: in KWin 6.8 it makes every frame go through the compositor (no direct
 scanout, KDE bug 530155).
+
+A sleep that you ask for yourself still works: closing the laptop, the power button and Start > Sleep. That is why the logind
+inhibitor is for `idle` only. While anything blocks `sleep`, systemd-logind refuses every request to sleep, also from the
+person who holds the block, and a laptop that you put in a bag with a game open stays on.
 
 ## The helper
 
