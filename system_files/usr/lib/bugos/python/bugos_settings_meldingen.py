@@ -786,7 +786,7 @@ class PrinterToevoegen(QDialog):
             if alles and hint and d.zoekveld is not None:
                 d.zoekveld.setText(" ".join(bi.model_woorden(hint)[:2]))
             if run_dialog(d) != QDialog.DialogCode.Accepted or not d.gekozen:
-                self.toon_status(t(*GEEN_SOFTWARE), "info")
+                self.toon_status(t(*GEEN_SOFTWARE) if alles else "", "info")    # (you did not find it in the full list)
                 return
             if d.gekozen == "__alle__":
                 self.kies_model(uri, basis, naam, hint, alles=True)

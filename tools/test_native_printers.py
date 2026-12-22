@@ -1112,10 +1112,24 @@ kies_exec.__defaults__[0][0] = None
 _usb_rij.rechts.click()
 wacht()
 klopt(_gekozen_lijsten and _gekozen_lijsten[-1] == ["drv:///brlaser.drv/br2300d.ppd", "__alle__"]
-      and dt.status.isVisibleTo(dt) and "geen software" in dt.status.tekst.text() and dt.result() == 0
-      and dt.sluit.isEnabled(),
-      f"model: eerst wat bij 'Brother HL-L2300D' past, dan 'ander merk'; Annuleren = eerlijk 'geen software' "
-      f"({_gekozen_lijsten[-1:]}, {dt.status.tekst.text()[:40]!r})")
+      and not dt.status.isVisibleTo(dt) and dt.uitleg.isVisibleTo(dt) and dt.result() == 0 and dt.sluit.isEnabled(),
+      f"model: eerst wat bij 'Brother HL-L2300D' past, dan 'ander merk'; B509: Cancel only goes back, and does not say "
+      f"that there is no software ({_gekozen_lijsten[-1:]}, {dt.status.tekst.text()[:40]!r})")
+# B509: in the list of all printers you looked for yours and did not find it: then that is what it says.
+_picks = ["__alle__", None]
+
+
+def pick_exec(self):
+    self.gekozen = _picks.pop(0)
+    return QDialog.DialogCode.Accepted if self.gekozen else QDialog.DialogCode.Rejected
+
+
+so.KiesDialoog.exec = pick_exec
+_usb_rij.rechts.click()
+wacht()
+so.KiesDialoog.exec = kies_exec
+klopt(not _picks and dt.status.isVisibleTo(dt) and "geen software" in dt.status.tekst.text() and dt.sluit.isEnabled(),
+      f"B509: Cancel in the list of all printers: BugOS has no software for it ({dt.status.tekst.text()[:40]!r})")
 kies_exec.__defaults__[0][0] = "drv:///brlaser.drv/br2300d.ppd"
 _usb_rij.rechts.click()
 wacht()
