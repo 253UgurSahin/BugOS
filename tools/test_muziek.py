@@ -1208,6 +1208,48 @@ os._exit(0)
 klopt((_code, _out) == (0, "True 25 True 250"),
       f"B565: a long search shows the songs as they are found, and goes on where it stopped ({_code}, {_out})")
 
+# B636: Music could stand still for good the first time that a song stopped. Qt's thread for the sound then needed Python,
+# while the window had Python and waited for Qt. That goes wrong about once in 100 times in the image, and never here. What is
+# always there to see: a thread that needs Python gets a number from it.
+_code, _out = own_process("""
+import ctypes
+api, own, start = ctypes.pythonapi, [], threading.Thread.start
+api.PyThreadState_Get.restype = ctypes.c_void_p
+api.PyThreadState_GetID.argtypes, api.PyThreadState_GetID.restype = [ctypes.c_void_p], ctypes.c_uint64
+threading.Thread.start = lambda self: (own.append(self), start(self))[1]
+
+def foreign():      # how many threads have needed Python so far, without the ones that Python started
+    number = []
+    t = threading.Thread(target=lambda: number.append(api.PyThreadState_GetID(api.PyThreadState_Get())))
+    t.start()
+    t.join()
+    return number[0] - len(own)
+
+def sounds():       # is the thread for the sound there?
+    names = []
+    for p in Path("/proc/self/task").glob("*/comm"):
+        try:
+            names.append(p.read_text())
+        except OSError:
+            pass
+    return any("::Audio" in name for name in names)
+
+mm.wav(MUSIC / "song.wav", 60, {"TIT2": "Song"})
+w = rk.Muziek([])
+w.show()
+wait(lambda: w.zoeker is None and w.m_nummers.rowCount())
+w.speel_lijst([w.nummer(str(MUSIC / "song.wav"))], 0)
+wait(lambda: w.speler.position() > 0)
+before = foreign()
+print(sounds(), end=" ")
+w.speler.stop()
+wait(lambda: not sounds())
+print(sounds(), foreign() - before, flush=True)
+os._exit(0)
+""")
+klopt((_code, _out) == (0, "True False 0"),
+      f"B636: when a song stops, Qt's thread for the sound does not need Python ({_code}, {_out})")
+
 # B582: closed in the middle of a song that is gone now: the next one starts at its beginning.
 _code, _out = own_process("""
 songs = [MUSIC / f"{i}.wav" for i in range(1, 6)]

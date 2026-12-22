@@ -40,7 +40,7 @@ from PySide6.QtCore import (QDateTime, QEasingCurve, QEvent, QLocale, QObject, Q
                             Signal)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QCursor, QFont, QFontMetricsF, QImage,  # noqa: E402
                            QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPixmapCache)
-from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer, QVideoSink  # noqa: E402
+from PySide6.QtMultimedia import QMediaMetaData, QMediaPlayer, QVideoSink  # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame,  # noqa: E402
                                QGraphicsOpacityEffect, QHBoxLayout, QLineEdit, QListView, QListWidget,
                                QListWidgetItem, QMenu, QPushButton, QSizePolicy, QStackedWidget, QStyle,
@@ -746,7 +746,7 @@ class Videos(QWidget):
 
         # De speler. Het beeld tekent Doek zelf, zodat de knoppen erover kunnen liggen.
         self.speler = QMediaPlayer(self)
-        self.audio = QAudioOutput(self)
+        self.audio = sp.audio_output(self)
         self.speler.setAudioOutput(self.audio)
         self.speler.mediaStatusChanged.connect(self._status)
         self.speler.playbackStateChanged.connect(self._speelstand)

@@ -697,6 +697,29 @@ _pakketten = (ROOT / "build_files" / "packages.txt").read_text(encoding="utf-8")
 klopt("steam" in _pakketten or not re.search(r"Steam[^.]{0,30}built in", _zichtbaar),
       "website: it does not say that Steam is built in (it comes from the Store)")
 
+# B636: a player of Qt stops its sound in a thread of its own, and PySide needs Python there the first time. When the window
+# waited for Qt at that moment, both waited for good (see bugos_speler.audio_output). So that is the only place that makes one.
+def _loose_sounds(sources: dict[str, str]) -> list[str]:
+    """Every other place that makes a QAudioOutput, or a class of it."""
+    def own(node, inside: bool, found: list) -> list:
+        for n in ast.iter_child_nodes(node):
+            makes = [n.func] if isinstance(n, ast.Call) else n.bases if isinstance(n, ast.ClassDef) else []
+            if not inside and any(isinstance(m, (ast.Name, ast.Attribute))
+                                  and "QAudioOutput" == (m.id if isinstance(m, ast.Name) else m.attr) for m in makes):
+                found.append(n.lineno)
+            own(n, inside or (isinstance(n, ast.FunctionDef) and n.name == "audio_output"), found)
+        return found
+    return [f"{where}:{line}" for where, text in sources.items() for line in own(ast.parse(text), False, [])]
+
+
+klopt(_loose_sounds({"a": "x = QAudioOutput(self)\nclass Y(QtMultimedia.QAudioOutput): pass\n"
+                          "def audio_output(w):\n return QAudioOutput(w)\ndef f():\n return M.QAudioOutput()\n"})
+      == ["a:1", "a:2", "a:6"], "sound: this check finds a QAudioOutput that is not made by audio_output()")
+_loose = _loose_sounds(_programs)
+klopt("def audio_output(" in _programs["bugos_speler.py"] and not _loose,
+      f"B636: Music and Videos cannot freeze when a sound stops: every QAudioOutput comes from bugos_speler.audio_output "
+      f"(others: {_loose})")
+
 # X002: every action, GitHub's own (actions/*) included, is pinned to a full commit (a tag like @v4 can move)
 los = []
 for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):

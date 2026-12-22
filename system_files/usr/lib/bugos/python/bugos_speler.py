@@ -2,6 +2,7 @@
 
   Tijdbalk(speler)   een schuif met de tijd ervoor en de duur erachter; klik ergens om erheen te gaan
   Volume()           een luidsprekerknop (geluid uit/aan) met een schuif ernaast
+  audio_output(window)       the sound for a QMediaPlayer; never make a QAudioOutput without it
   zet_volume(audio, 0..100)  hoe hard, zoals het oor het hoort (niet rechtlijnig)
   open_file(player, path)    load this file, also when it is the one that was loaded
   Reader(window)             read from a drive without letting the window stand still
@@ -21,6 +22,23 @@ def tijd_tekst(ms: int) -> str:
     u, rest = divmod(s, 3600)
     m, s = divmod(rest, 60)
     return f"{u}:{m:02d}:{s:02d}" if u else f"{m}:{s:02d}"
+
+
+def audio_output(window: QObject):
+    """A QAudioOutput for the player of this window.
+
+    When a sound stops, Qt lets go of this object in a thread of its own, and PySide looks there for a Python version of
+    disconnectNotify(). It needs Python for that. Player.stop() has Python at that moment and can be waiting for Qt: then the
+    window stands still for good (B636). PySide looks only once, so let it do that here."""
+    from PySide6.QtMultimedia import QAudioOutput
+
+    def nothing(_volume: float) -> None:
+        pass
+
+    audio = QAudioOutput(window)
+    audio.volumeChanged.connect(nothing)
+    audio.volumeChanged.disconnect(nothing)
+    return audio
 
 
 def zet_volume(audio, waarde: int) -> None:

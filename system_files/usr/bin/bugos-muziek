@@ -38,7 +38,7 @@ from PySide6.QtCore import (QAbstractTableModel, QBuffer, QEvent, QIODevice, QLo
                             QRect, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath,  # noqa: E402
                            QPixmap, QPixmapCache)
-from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer  # noqa: E402
+from PySide6.QtMultimedia import QMediaMetaData, QMediaPlayer  # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView,  # noqa: E402
                                QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton,
                                QStyle, QStyledItemDelegate, QStyleOptionViewItem,
@@ -395,7 +395,7 @@ class Muziek(QWidget):
 
         # De speler.
         self.speler = QMediaPlayer(self)
-        self.audio = QAudioOutput(self)
+        self.audio = sp.audio_output(self)
         self.speler.setAudioOutput(self.audio)
         self.speler.mediaStatusChanged.connect(self._status)
         self.speler.playbackStateChanged.connect(lambda _s: self._knoppen_bij())
