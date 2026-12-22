@@ -116,6 +116,15 @@ def graphics_cards() -> list[GraphicsCard]:
     return cards
 
 
+def nvidia_supported(device_id: str) -> bool:
+    """Does the driver in BugOS for Nvidia know this Nvidia card? That is Nvidia's open driver: from the GTX 16 and RTX
+    20 (about 2018). Nvidia numbers its cards in order, and the first of those is 0x1e02. Unreadable: assume it does."""
+    try:
+        return int(device_id, 16) >= 0x1E00
+    except ValueError:
+        return True
+
+
 def nvidia_version() -> str:
     """The version of the loaded Nvidia driver ('570.86.16'), or ""."""
     return _read(_sys() / "module" / "nvidia" / "version")
@@ -134,8 +143,8 @@ def image_variant() -> str:
 @dataclass
 class Advice:
     """What the drivers page says about one card. state: 'ok' (the best driver runs), 'switch' (a better BugOS
-    exists: move to target), 'old' (an older Nvidia card the Nvidia driver no longer supports), 'none' (no
-    driver)."""
+    exists: move to target), 'old' (an older Nvidia card that the Nvidia driver does not support, on either BugOS),
+    'none' (no driver)."""
     card: GraphicsCard
     state: str
     target: str = ""     # with 'switch': 'nvidia' or 'main'
@@ -150,11 +159,11 @@ def advice(cards: list[GraphicsCard] | None = None, variant: str | None = None) 
         if c.vendor == "nvidia":
             if c.driver == "nvidia":
                 out.append(Advice(c, "ok"))
-            elif variant != "nvidia":
+            elif variant != "nvidia" and nvidia_supported(c.device_id):
                 out.append(Advice(c, "switch", "nvidia"))
             else:
-                # BugOS for Nvidia, but the Nvidia driver did not take the card: the open Nvidia driver works from
-                # about 2018 (GTX 16, RTX 20 and newer); older cards keep the open driver nouveau.
+                # An older card, or BugOS for Nvidia whose driver did not take the card: it keeps the open driver
+                # nouveau.
                 out.append(Advice(c, "old" if c.driver == "nouveau" else "none"))
         else:
             out.append(Advice(c, "ok" if c.driver else "none"))

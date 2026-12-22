@@ -124,12 +124,14 @@ def device_line(d: dv.Device) -> str:
 
 def no_driver_help(d: dv.Device, variant: str) -> str:
     """What a device without a driver means on Linux, and what to try. The 'yellow exclamation mark' of Windows."""
-    if d.group == "graphics" and d.vendor_id.lower() == "0x10de":
-        if variant != "nvidia":
-            return t("Dit is een videokaart van Nvidia. Het stuurprogramma van Nvidia zit in BugOS voor Nvidia: kies "
-                     "Overstappen bij de videokaart.",
-                     "This is an Nvidia graphics card. The Nvidia driver is in BugOS for Nvidia: choose Switch at the "
-                     "graphics card.")
+    from bugos_drivers import nvidia_supported
+    nvidia = d.group == "graphics" and d.vendor_id.lower() == "0x10de"
+    if nvidia and variant != "nvidia" and nvidia_supported(d.device_id):
+        return t("Dit is een videokaart van Nvidia. Het stuurprogramma van Nvidia zit in BugOS voor Nvidia: kies "
+                 "Overstappen bij de videokaart.",
+                 "This is an Nvidia graphics card. The Nvidia driver is in BugOS for Nvidia: choose Switch at the "
+                 "graphics card.")
+    if nvidia and variant == "nvidia":
         return t("BugOS voor Nvidia heeft het stuurprogramma van Nvidia, maar het nam deze kaart niet. Oudere kaarten "
                  "(van voor ongeveer 2018) werken alleen met het open stuurprogramma nouveau.",
                  "BugOS for Nvidia has the Nvidia driver, but it did not take this card. Older cards (from before "

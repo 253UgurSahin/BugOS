@@ -99,6 +99,20 @@ klopt([x.state for x in dr.advice(kaarten, "nvidia")] == ["ok", "ok"], "BugOS fo
 # --- an old Nvidia card on BugOS for Nvidia: honest, no button
 os.environ["BUGOS_SYS"] = str(nep_sys("nv-oud", [("0x10de", "0x1c82", "nouveau")]))
 klopt([x.state for x in dr.advice(None, "nvidia")] == ["old"], "older Nvidia card on BugOS for Nvidia: 'old', no switch")
+klopt([x.state for x in dr.advice(None, "main")] == ["old"],
+      "older Nvidia card on the normal BugOS: also 'old', no switch to a BugOS that cannot drive it (B040)")
+
+
+def advised(device: str, driver: str = "nouveau") -> str:
+    a = dr.advice([dr.GraphicsCard("nvidia", "", driver, "0000:01:00.0", "0x10de", device)], "main")[0]
+    return f"{a.state} {a.target}".strip()
+
+
+# Nvidia numbers its cards in order: the TITAN V (0x1d81) is the last kind that Nvidia's open driver does not know, the
+# TITAN RTX (0x1e02) the first that it does (GTX 16 and RTX, from about 2018).
+klopt([advised(x) for x in ("0x1287", "0x1b80", "0x1d81", "0x1e02", "0x1f08", "0x2484", "")]
+      == ["old", "old", "old"] + ["switch nvidia"] * 4 and advised("0x1287", "") == "none",
+      "which Nvidia cards get BugOS for Nvidia: from about 2018 (and one whose number cannot be read)")
 
 # --- BugOS for Nvidia without an Nvidia card: the normal BugOS fits better
 os.environ["BUGOS_SYS"] = str(nep_sys("amd-nv", [("0x1002", "0x73bf", "amdgpu")]))
@@ -331,6 +345,25 @@ w.lijst.kies("aanbevolen")
 w.lijst.kies("_drivers")
 wacht(600)
 klopt(driver_buttons() == ["Overstappen"], f"the switch was undone before the restart: 'Switch' again ({driver_buttons()})")
+# An older Nvidia card on the normal BugOS: what the page says is true, and nothing to download (B040).
+os.environ["BUGOS_SYS"] = str(TMP / "nv-oud")
+w.toon()
+wacht()
+texts = [x.text() for h in w.lokaal_kaarten for x in h.findChildren(QLabel) if x.text()]
+klopt("NVIDIA GeForce GTX 1050 Ti" in texts and any(x.startswith("Een oudere Nvidia-kaart: ") for x in texts)
+      and driver_buttons() == [], f"an older Nvidia card: said so, and no 'Switch' ({driver_buttons()})")
+import bugos_devices  # noqa: E402
+import bugos_store_drivers  # noqa: E402
+
+
+def help_without_driver(device: str) -> str:
+    return bugos_store_drivers.no_driver_help(bugos_devices.Device(
+        "graphics", "card", "no_driver", vendor_id="0x10de", device_id=device, bus="pci"), "main")
+
+
+klopt("kies Overstappen" in help_without_driver("0x2484") and "Overstappen" not in help_without_driver("0x1c82")
+      and "Nvidia" not in help_without_driver("0x1c82"),
+      "details of an Nvidia card without a driver: only a card from about 2018 is sent to 'Switch'")
 klopt(w.close() and not w.isVisible(), "nothing is running any more: the Store closes")
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{fouten} fout(en)")
