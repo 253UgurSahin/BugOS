@@ -2153,7 +2153,7 @@ klopt("l->setExclusiveZone(qMax(0, zone))" in (ROOT / "shell/src/schil.cpp").rea
 _hs = root.property("hoofdScherm")
 _hs_naam = _hs.property("name") if _hs is not None else None
 klopt(_hs_naam == QGuiApplication.primaryScreen().name() and "schil.hoofdSchermNaam" in (SHELL / "Shell.qml").read_text()
-      and "QGuiApplication::primaryScreen()" in (ROOT / "shell/src/schil.cpp").read_text(),
+      and "m_outputOrder.names()" in (ROOT / "shell/src/schil.cpp").read_text(),
       f"het hoofdscherm (startmenu, systeemvak, bel) is het hoofdscherm van KDE ({_hs_naam})")
 
 # Drie taakbalken op elkaar en een Windows-toets die niets deed (2026-11): één schil tegelijk, een taakbalk per

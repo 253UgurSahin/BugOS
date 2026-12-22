@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick DBus)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick DBus Network)
 
 add_executable(bugos-shell
     src/main.cpp
@@ -19,6 +19,7 @@ add_executable(bugos-shell
     src/portaal.cpp
     src/schermkeuze.cpp
     src/schil.cpp
+    src/outputorder.cpp
     src/instellingen.cpp
     src/systeemvak.cpp
     src/osd.cpp
@@ -26,7 +27,7 @@ add_executable(bugos-shell
     src/gamepads.cpp
     src/kdeglobaal.cpp
 )
-target_link_libraries(bugos-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
+target_link_libraries(bugos-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus Qt6::Network)
 
 # layer-shell-qt (van KDE, in Kinoite): de taakbalk onderaan met gereserveerde ruimte, menu's erboven. Zonder (een
 # test op een andere computer) bouwt de schil ook, met gewone vensters.
@@ -71,6 +72,9 @@ if(BUGOS_TESTS)
     # Opening a program for the user: it gets the start token of the click.
     add_executable(opdracht-test test/opdracht_test.cpp src/opdracht.cpp src/activation.cpp)
     target_link_libraries(opdracht-test PRIVATE Qt6::Core Qt6::Gui)
+    # Which monitor is the main one, from a stand-in compositor.
+    add_executable(outputorder-test test/outputorder_test.cpp src/outputorder.cpp)
+    target_link_libraries(outputorder-test PRIVATE Qt6::Core Qt6::Network)
     # The wallpaper choice: light, dark and true black (the black Dot only for BugOS's own wallpaper).
     add_executable(instellingen-test test/instellingen_test.cpp src/instellingen.cpp src/kdebestand.cpp)
     target_link_libraries(instellingen-test PRIVATE Qt6::Core Qt6::Gui)

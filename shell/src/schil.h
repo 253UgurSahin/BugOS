@@ -12,6 +12,8 @@
 // (KSplash) dat het bureaublad klaar is.
 #pragma once
 
+#include "outputorder.h"
+
 #include <QDBusContext>
 #include <QElapsedTimer>
 #include <QObject>
@@ -107,6 +109,7 @@ private:
     void naamBinnen();
     void stuurKsplash();
 
+    OutputOrder m_outputOrder;   // which monitor is the main one
     Instellingen *m_instellingen = nullptr;
     bool m_isBureaublad = false;
     bool m_klaarGevraagd = false;   // de QML zei al 'klaar' voordat de naam van ons was

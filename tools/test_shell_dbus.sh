@@ -240,6 +240,15 @@ else
     echo "(no opdracht-test next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
 fi
 
+# Which monitor is the main one (shell/test/outputorder_test.cpp), as KWin tells it: from a stand-in compositor on a socket.
+WT="$(dirname "$BIN")/outputorder-test"
+if [ -x "$WT" ]; then
+    echo "--- the order of the monitors (outputorder-test)"
+    "$WT" || exit 1
+else
+    echo "(no outputorder-test next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
+fi
+
 # The wallpaper choice (shell/test/instellingen_test.cpp): with true black (OLED) the black Dot, but only for BugOS's
 # own wallpaper; your own photo, the light Dot and other packages stay as they are. No D-Bus needed.
 IT="$(dirname "$BIN")/instellingen-test"

@@ -77,7 +77,7 @@ Houder {
     readonly property int menuMarge: 8 + (paneelVerbergt ? paneelRuimte : 0)
     // y (from the top of a screen sh high) of a pop-up of height h next to the bar: above it, or below a top bar.
     function naastPaneel(h, sh) { return paneelBoven ? paneelRuimte + 8 : sh - paneelRuimte - h - 8 }
-    // Het hoofdscherm van KDE (schil.hoofdSchermNaam, uit QGuiApplication::primaryScreen): daar opent de Windows-toets
+    // Het hoofdscherm van KDE (schil.hoofdSchermNaam, from KWin: shell/src/outputorder.h): daar opent de Windows-toets
     // het startmenu, en daar staan het systeemvak en de bel. Het eerste scherm in de lijst was soms een ander scherm,
     // en dan ging het startmenu open waar je niet keek (2026-11).
     readonly property var hoofdScherm: {

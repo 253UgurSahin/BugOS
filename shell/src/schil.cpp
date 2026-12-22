@@ -69,6 +69,10 @@ Schil::Schil(QObject *ouder)
     : QObject(ouder)
 {
     connect(qGuiApp, &QGuiApplication::primaryScreenChanged, this, &Schil::hoofdSchermVeranderd);
+    connect(qGuiApp, &QGuiApplication::screenAdded, this, &Schil::hoofdSchermVeranderd);
+    connect(qGuiApp, &QGuiApplication::screenRemoved, this, &Schil::hoofdSchermVeranderd);
+    connect(&m_outputOrder, &OutputOrder::changed, this, &Schil::hoofdSchermVeranderd);
+    m_outputOrder.start();
     // KWin leaves show-desktop mode by itself (a window is activated, Win+D, an app opens) and says so with this
     // signal: the shell follows it, so 'Show desktop' on the taskbar menu always toggles from the real state.
     QDBusConnection::sessionBus().connect(QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
@@ -125,6 +129,15 @@ void Schil::sneltoetsIngedrukt(const QString &onderdeel, const QString &actie, q
 
 QString Schil::hoofdSchermNaam() const
 {
+    // The first monitor of KWin's order that is there. Qt's own primaryScreen() is only the first one KWin announced: 'Make
+    // main screen' in Settings did nothing for Start, the notifications and the tray (B192).
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    for (const QString &name : m_outputOrder.names()) {
+        for (const QScreen *screen : screens) {
+            if (screen->name() == name)
+                return name;
+        }
+    }
     const QScreen *s = QGuiApplication::primaryScreen();
     return s ? s->name() : QString();
 }
