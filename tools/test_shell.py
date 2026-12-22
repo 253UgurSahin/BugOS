@@ -1387,6 +1387,103 @@ klopt(len(selectie()) == 3, f"desktop: Ctrl+A selects every icon ({selectie()})"
 QTest.mouseClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(110, 500))
 wacht(50)
 klopt(selectie() == [], f"desktop: a click on an empty spot clears the selection ({selectie()})")
+
+
+# B090: the keyboard on the desktop, as in Windows. Only Esc and Ctrl+A did something.
+def toets(key: str, mods=Qt.KeyboardModifier.NoModifier, ms: int = 30) -> list:
+    if len(key) == 1:
+        QTest.keyClick(bb, key, mods)
+    else:
+        QTest.keyClick(bb, getattr(Qt.Key, f"Key_{key}"), mods)
+    wacht(ms)
+    return selectie()
+
+
+def ringen() -> list:
+    """The icons with a focus ring that you can see, and the item that has the keyboard (a screen reader says its name)."""
+    with_ring = [p.property("fileName") for p in pictogrammen.childItems() for o in p.childItems()
+                 if o.objectName() == "bureaubladRing" and o.isVisible()]
+    focus = bb.activeFocusItem()
+    return with_ring + [focus.objectName() if focus is not None else ""]
+
+
+_shift, _ctrl = Qt.KeyboardModifier.ShiftModifier, Qt.KeyboardModifier.ControlModifier
+_boo, _set, _fot = "Boodschappen.txt", "Setup.exe", "Foto's"
+klopt(laat_los(_set, 5, 1) in ("plek", "zelfde") and [indeling()[n] for n in (_fot, _boo, _set)] == [[0, 0], [0, 1], [5, 1]],
+      f"B090: the icons for this test stand in two columns ({indeling()})")
+_loop90 = [toets(k) for k in ("Down", "Down", "Down", "Right", "Left", "Up", "Right", "Home", "End")]
+klopt(_loop90 == [[_fot], [_boo], [_boo], [_set], [_boo], [_fot], [_set], [_fot], [_set]],
+      f"B090: the arrows go to the nearest icon that way, Home and End to the first and the last ({_loop90})")
+klopt(ringen() == [_set, f"pictogram:{_set}"], f"B090: the icon has a focus ring and the keyboard itself ({ringen()})")
+_letters90 = [toets("b"), toets("b"), toets("s", ms=1150), toets("f"), toets("o", ms=1150), toets("x")]
+klopt(_letters90 == [[_boo], [_boo], [_set], [_fot], [_fot], [_fot]],
+      f"B090: letters go to the next name that begins with them ({_letters90})")
+wacht(1100)
+_meer90 = [toets("Home"), toets("Down", _shift), toets("Right", _ctrl), ringen()[:1], toets("Space", _ctrl),
+           toets("Space", _ctrl), toets("Space")]
+klopt(_meer90 == [[_fot], [_boo, _fot], [_boo, _fot], [_set], [_boo, _fot, _set], [_boo, _fot], [_boo, _fot, _set]],
+      f"B090: Shift adds, Ctrl only moves the ring, Space chooses ({_meer90})")
+opdracht.uitgevoerd.clear()
+opdracht.gestart.clear()
+toets("Home")
+toets("Down", _shift)
+toets("Return")
+_open90 = [a[0][1:] for a in opdracht.uitgevoerd]
+opdracht.uitgevoerd.clear()
+toets("Delete", _shift)   # (Windows deletes for good with Shift: that does nothing here)
+_not90 = list(opdracht.gestart) + [a for a in opdracht.uitgevoerd]
+toets("Delete")
+_paths90 = [str(BUREAUBLAD / _fot), str(BUREAUBLAD / _boo)]
+klopt(_open90 == [["--open", p] for p in _paths90] and _not90 == []
+      and "gio" in str(opdracht.gestart + opdracht.uitgevoerd) and all(p in str(opdracht.gestart + opdracht.uitgevoerd)
+                                                                       for p in _paths90[1:]),
+      f"B090: Enter opens and Delete puts in the trash what is chosen ({_open90}, {opdracht.gestart + opdracht.uitgevoerd})")
+toets("End")
+toets("Menu", ms=100)
+_menu90 = ([r.get("tekst", "") for r in los.property("platteRegels").toVariant()], root.property("open"))
+roep(root, "sluitAlles")
+wacht()
+klopt(_menu90[1] == "menu" and _menu90[0][0] in ("Openen", "Open") and any("quarantaine" in x or "quarantine" in x for x in _menu90[0])
+      and any(x in ("Naam wijzigen", "Rename") for x in _menu90[0]), f"B090: the menu key opens the menu of the icon ({_menu90})")
+bb.requestActivate()
+wacht()
+opdracht.uitgevoerd.clear()
+toets("F2")
+toets("F2")   # (the question takes a moment to come: not two of them)
+_f290 = list(opdracht.uitgevoerd)
+klopt(len(_f290) == 1 and _f290[0][0] == ["bugos-files", "--rename", str(BUREAUBLAD / _set)],
+      f"B090: F2 asks for another name, with the question of Files ({_f290})")
+# The file has another name: the icon stays where it is and stays chosen.
+_new90 = BUREAUBLAD / "Installer.exe"
+(BUREAUBLAD / _set).rename(_new90)
+_eind = _t.monotonic() + 3
+while "Installer.exe" not in indeling() and _t.monotonic() < _eind:
+    wacht(50)
+opdracht.klaar.emit(_f290[0][1] if _f290 else "?", 0, json.dumps({"nieuw": [str(_new90)]}))
+wacht(50)
+klopt(indeling().get("Installer.exe") == [5, 1] and selectie() == ["Installer.exe"]
+      and ringen() == ["Installer.exe", "pictogram:Installer.exe"],
+      f"B090: after another name the icon stays in its place, and chosen ({indeling()}, {ringen()})")
+meldingen.eigen.clear()
+opdracht.klaar.emit(_f290[0][1] if _f290 else "?", 0, json.dumps({"nieuw": [], "kop": "a", "tekst": "b"}))
+opdracht.klaar.emit(_f290[0][1] if _f290 else "?", 0, json.dumps({"nieuw": []}))   # Cancel
+klopt([k[:2] for k in meldingen.eigen] == [("a", "b")], f"B090: a name that cannot be used is said ({meldingen.eigen})")
+meldingen.eigen.clear()
+_new90.rename(BUREAUBLAD / _set)
+_eind = _t.monotonic() + 3
+while _set not in indeling() and _t.monotonic() < _eind:
+    wacht(50)
+_weg90 = toets("Home")   # the file that was chosen is gone: the keyboard still works
+QTest.mouseClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(*midden(0, 1)))
+wacht(50)
+klopt(_weg90 == [_fot] and selectie() == [_boo] and ringen() == [f"pictogram:{_boo}"] and toets("Up") == [_fot]
+      and ringen()[:1] == [_fot],
+      f"B090: a click shows no ring, and the arrows go on from there ({_weg90}, {selectie()}, {ringen()})")
+klopt(laat_los(_set, 5, 1) in ("plek", "zelfde"), "B090: (back for the next tests)")
+opdracht.uitgevoerd.clear()
+opdracht.gestart.clear()
+QTest.mouseClick(bb, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(110, 500))
+wacht(50)
 # Settings > Accessibility > Animation effects off (kdeglobals AnimationDurationFactor=0, also Light mode): the shell's
 # own fades and slides take no time; KWin does the same for its effects.
 # The menus' and desktop's opening fade (LaagVenster.qml openAnim) as the probe.

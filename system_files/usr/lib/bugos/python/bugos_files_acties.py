@@ -24,7 +24,7 @@ from pathlib import Path
 
 from bugos_ui import t
 from bugos_drives import koppelingen
-from bugos_files_plekken import thuis, zit_in
+from bugos_files_plekken import VERBERG_EXT, thuis, toon_naam, visible_name, zit_in
 from PySide6.QtCore import QThread, QUrl, Signal
 
 
@@ -414,6 +414,61 @@ def leesbare_fout(nummer: int | None, wat: str) -> str:
     """Een fout in gewone woorden, zonder Python-lijstjes."""
     uitleg = fout_uitleg(nummer)
     return t(f"'{wat}' lukte niet: {uitleg}.", f"'{wat}' did not work: {uitleg}.")
+
+
+def name_error(e: OSError) -> str:
+    """Waarom een naam niet kon, in gewone woorden (niet 'Invalid argument') (U508)."""
+    if e.errno in NAAM_FOUTEN:
+        if e.errno == errno.ENAMETOOLONG:
+            return t("de naam is te lang", "the name is too long")
+        return t("de naam heeft een teken dat deze schijf niet kent (zoals : ? * of \")",
+                 "the name has a character this drive does not allow (like : ? * or \")")
+    if e.errno in RECHTEN_FOUTEN:
+        return t("je mag hier niets veranderen", "you may not change anything here")
+    if e.errno == errno.ENOSPC:
+        return t("de schijf is vol", "the drive is full")
+    return e.strerror or t("er ging iets mis", "something went wrong")
+
+
+def give_new_name(oud: Path, ask) -> tuple[Path | None, str]:
+    """Rename, in Files and on the desktop: ask for another name (ask: vraag_tekst) and give it. Returns the new path, and
+    what went wrong in plain words ("" when nothing did); no path and no words: cancelled, or the name it had."""
+    verborgen_ext = not oud.is_dir() and toon_naam(oud.name, False) != visible_name(oud.name)
+    nieuw = ask(t("Naam wijzigen", "Rename"), t("Nieuwe naam:", "New name:"), oud.name,
+                ok=t("Naam wijzigen", "Rename"), kies_tot=len(oud.stem) if oud.suffix and not oud.is_dir() else None)
+    nieuw = (nieuw or "").strip()
+    if not nieuw or nieuw == oud.name:
+        return None, ""
+    # De tegel laat 'Recept' zien zonder '.odt': typ je 'Taart', dan wordt het 'Taart.odt', niet een bestand
+    # zonder soort (U507).
+    # Eerst controleren, dan pas de extensie erbij: anders werd '..' het verborgen '...odt' (U515).
+    if "/" in nieuw or nieuw.strip(".") == "":
+        return None, t("Een naam mag geen / bevatten en niet alleen uit punten bestaan.",
+                       "A name cannot contain / or be only dots.")
+    # 'Taart v1.2' of 'Brief Dr. Jansen' hebben ook een punt, maar geen echte extensie: dan ook .odt erbij (U515).
+    # Maar een echte andere extensie die je zelf typt (.html, .sh, .json) laten we staan (U527).
+    nieuwe_ext = Path(nieuw).suffix
+    echte_ext = bool(nieuwe_ext) and nieuwe_ext.lower() in VERBERG_EXT or \
+        (1 < len(nieuwe_ext) <= 6 and nieuwe_ext[1:].isalnum() and not nieuwe_ext[1:].isdigit())
+    if verborgen_ext and not echte_ext:
+        nieuw += oud.suffix
+        if nieuw == oud.name:
+            return None, ""
+    doel = oud.with_name(nieuw)
+    # Op een USB-stick (FAT/exFAT) zijn Foto.JPG en Foto.jpg hetzelfde bestand: dan is het
+    # alleen andere hoofdletters, en dat mag gewoon.
+    try:
+        alleen_hoofdletters = nieuw.lower() == oud.name.lower() and doel.exists() and oud.samefile(doel)
+    except OSError:
+        alleen_hoofdletters = False
+    if (doel.exists() or doel.is_symlink()) and not alleen_hoofdletters:  # ook een kapotte snelkoppeling niet overschrijven
+        return None, t(f"Er staat al iets met de naam '{nieuw}'.", f"Something named '{nieuw}' already exists.")
+    try:
+        oud.rename(doel)
+    except OSError as e:
+        reden = name_error(e)
+        return None, t(f"Naam wijzigen lukte niet: {reden}.", f"Rename failed: {reden}.")
+    return doel, ""
 
 
 def with_counts(fout: str, gelukt: int, n_done: int, verplaats: bool) -> str:

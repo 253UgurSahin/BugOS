@@ -670,6 +670,7 @@ Houder {
         toonMenu(scherm, x, -1, regels, r => systeemvak.menuKlik(rij, r.id))
     }
     // Rechtermuisknop op het bureaublad (pad leeg) of op een bestand erop.
+    signal hernoemPictogram(string pad)   // Rename in that menu: Bureaublad.qml does it
     function bureaubladMenu(scherm, x, y, pad) {
         if (pad === "") {
             toonMenu(scherm, x, y, [
@@ -704,9 +705,12 @@ Houder {
         regels.push({ tekst: tr("Tonen in Bestanden", "Show in Files"), icoon: "folder-open",
                       doe: () => opdracht.open(["bugos-files", pad.substring(0, pad.lastIndexOf("/"))], "bugos-files") })
         regels.push({ scheiding: true })
-        regels.push({ tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => opdracht.start(["gio", "trash", pad]) })
+        if (!pad.endsWith(".desktop"))   // (the name you see of a launcher is inside the file)
+            regels.push({ tekst: tr("Naam wijzigen", "Rename"), icoon: "edit-rename", doe: () => hernoemPictogram(pad) })
+        regels.push({ tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => weggooien([pad]) })
         toonMenu(scherm, x, y, regels, r => r.doe())
     }
+    function weggooien(paden) { opdracht.start(["gio", "trash"].concat(paden)) }
     // Right click on one of several selected icons on the desktop (Bureaublad.qml): open them all, show them in Files,
     // or move them all to the trash, like Windows.
     function bureaubladMenuMeer(scherm, x, y, paden) {
@@ -719,7 +723,7 @@ Houder {
             { tekst: tr("Tonen in Bestanden", "Show in Files"), icoon: "folder-open",
               doe: () => opdracht.open(["bugos-files", eerste.substring(0, eerste.lastIndexOf("/"))], "bugos-files") },
             { scheiding: true },
-            { tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => opdracht.start(["gio", "trash"].concat(lijst)) }
+            { tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => weggooien(lijst) }
         ], r => r.doe())
     }
     // Dubbelklik op het bureaublad: een starter start de app, de rest opent met de standaard-app.

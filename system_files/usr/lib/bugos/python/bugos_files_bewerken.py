@@ -8,7 +8,6 @@ en de prullenbak (terugzetten, leegmaken). Dit is een stukje van het venster
 
 from __future__ import annotations
 
-import errno
 import os
 from pathlib import Path
 
@@ -18,11 +17,11 @@ from bugos_ui import vraag_ja as _vraag_ja, vraag_tekst as _vraag_tekst
 from bugos_shell import VraagDialoog
 from bugos_desktop import app_mappen, lees_bureaublad, vertaald
 from bugos_drives import mooie_maat
-from bugos_files_plekken import INFO_ROL, PAD_ROL, VERBERG_EXT, is_vast, plekken, thuis, toon_naam, visible_name
+from bugos_files_plekken import INFO_ROL, PAD_ROL, is_vast, plekken, thuis
 from bugos_uitpakken import is_archief
 from bugos_files_pin import display_name, is_pinned, on_taskbar, pin_id, pin_to_start, taskbar_app_id, taskbar_command
 from bugos_files_acties import (  # noqa: I001
-    NAAM_FOUTEN, RECHTEN_FOUTEN, SKIP, JobRecord, Klus, Weggooien, achter_uitleg, drives_inside, naar_prullenbak,
+    SKIP, JobRecord, Klus, Weggooien, achter_uitleg, drives_inside, give_new_name, naar_prullenbak, name_error,
     open_places, op_losse_schijf, prullenbak_legen, terugzetten, vrije_naam, zelfde_schijf,
 )
 from bugos_files_move import progress_text
@@ -663,17 +662,7 @@ class Bewerken:
         return antwoord.strip() if antwoord is not None else None
 
     def naam_fout(self, e: OSError) -> str:
-        """Waarom een naam niet kon, in gewone woorden (niet 'Invalid argument') (U508)."""
-        if e.errno in NAAM_FOUTEN:
-            if e.errno == errno.ENAMETOOLONG:
-                return t("de naam is te lang", "the name is too long")
-            return t("de naam heeft een teken dat deze schijf niet kent (zoals : ? * of \")",
-                     "the name has a character this drive does not allow (like : ? * or \")")
-        if e.errno in RECHTEN_FOUTEN:
-            return t("je mag hier niets veranderen", "you may not change anything here")
-        if e.errno == errno.ENOSPC:
-            return t("de schijf is vol", "the drive is full")
-        return e.strerror or t("er ging iets mis", "something went wrong")
+        return name_error(e)
 
     def vraag_ja(self, titel: str, tekst: str, ja: str) -> bool:
         """Iets dat je niet ongedaan maakt (wissen, de prullenbak legen): Enter uit gewoonte doet dan niets."""
@@ -686,44 +675,11 @@ class Bewerken:
         paden = self.gekozen()
         if len(paden) != 1 or not self.in_folder:
             return
-        oud = paden[0]
-        verborgen_ext = not oud.is_dir() and toon_naam(oud.name, False) != visible_name(oud.name)
-        nieuw = self.vraag_tekst(t("Naam wijzigen", "Rename"), t("Nieuwe naam:", "New name:"), oud.name,
-                                 ok=t("Naam wijzigen", "Rename"), kies_tot=len(oud.stem) if oud.suffix and not oud.is_dir() else None)
-        if not nieuw or nieuw == oud.name:
-            return
-        # De tegel laat 'Recept' zien zonder '.odt': typ je 'Taart', dan wordt het 'Taart.odt', niet een bestand
-        # zonder soort (U507).
-        # Eerst controleren, dan pas de extensie erbij: anders werd '..' het verborgen '...odt' (U515).
-        if "/" in nieuw or nieuw.strip(".") == "":
-            self.melding.toon(t("Een naam mag geen / bevatten en niet alleen uit punten bestaan.",
-                                "A name cannot contain / or be only dots."), "fout")
-            return
-        # 'Taart v1.2' of 'Brief Dr. Jansen' hebben ook een punt, maar geen echte extensie: dan ook .odt erbij (U515).
-        # Maar een echte andere extensie die je zelf typt (.html, .sh, .json) laten we staan (U527).
-        nieuwe_ext = Path(nieuw).suffix
-        echte_ext = bool(nieuwe_ext) and nieuwe_ext.lower() in VERBERG_EXT or \
-            (1 < len(nieuwe_ext) <= 6 and nieuwe_ext[1:].isalnum() and not nieuwe_ext[1:].isdigit())
-        if verborgen_ext and not echte_ext:
-            nieuw += oud.suffix
-            if nieuw == oud.name:
-                return
-        doel = oud.with_name(nieuw)
-        # Op een USB-stick (FAT/exFAT) zijn Foto.JPG en Foto.jpg hetzelfde bestand: dan is het
-        # alleen andere hoofdletters, en dat mag gewoon.
-        try:
-            alleen_hoofdletters = nieuw.lower() == oud.name.lower() and doel.exists() and oud.samefile(doel)
-        except OSError:
-            alleen_hoofdletters = False
-        if (doel.exists() or doel.is_symlink()) and not alleen_hoofdletters:  # ook een kapotte snelkoppeling niet overschrijven
-            self.melding.toon(t(f"Er staat al iets met de naam '{nieuw}'.", f"Something named '{nieuw}' already exists."), "fout")
-            return
-        try:
-            oud.rename(doel)
-            self.last_job, self.laatst_weg = JobRecord(True, [(oud, doel)]), []   # Undo is about this from now on
-        except OSError as e:
-            reden = self.naam_fout(e)
-            self.melding.toon(t(f"Naam wijzigen lukte niet: {reden}.", f"Rename failed: {reden}."), "fout")
+        nieuw, fout = give_new_name(paden[0], self.vraag_tekst)
+        if nieuw is not None:
+            self.last_job, self.laatst_weg = JobRecord(True, [(paden[0], nieuw)]), []   # Undo is about this from now on
+        elif fout:
+            self.melding.toon(fout, "fout")
 
     def nieuwe_map(self) -> None:
         if not self.in_folder:

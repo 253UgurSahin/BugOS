@@ -8,7 +8,8 @@
 //   slepen: een pictogram naar een andere plek (BugOS onthoudt die), of op een map: erin verplaatsen; with more icons
 //   selected, dragging one of them moves them all (they keep their places relative to each other)
 //   iets uit een ander venster (Bestanden) hierheen slepen: kopiëren, met Shift verplaatsen (zoals in Bestanden)
-//   rechtermuisknop op een pictogram: Openen, Openen in quarantaine (een programma), Tonen in Bestanden, Weggooien
+//   rechtermuisknop op een pictogram: Openen, Openen in quarantaine (een programma), Tonen in Bestanden, Rename, Weggooien
+//   the keyboard: arrows, Home, End and letters choose, Space selects, Enter, Delete, F2 and the menu key (toets)
 //   rechtermuisknop op het bureaublad: Achtergrond wijzigen, Beeldscherm, Pictogrammen op volgorde, Bureaubladmap
 //
 // De plekken staan in ~/.config/bugos/bureaublad-plekken: {"naam": [kolom, rij]}. Een nieuw bestand (of een plek die
@@ -240,6 +241,95 @@ LaagVenster {
     function kiesAlles() {
         pictogrammen.selectie = Object.keys(indeling)
     }
+    function gekozenPaden() {
+        return pictogrammen.selectie.map(n => info[n] ? info[n].pad : "").filter(p => p !== "")
+    }
+    // The menu of the selected icon, of all selected icons, or of the desktop itself.
+    function toonMenu(x, y) {
+        const paden = gekozenPaden()
+        if (paden.length > 1)
+            r.bureaubladMenuMeer(screen, x, y, paden)
+        else
+            r.bureaubladMenu(screen, x, y, paden.length > 0 ? paden[0] : "")
+    }
+    // Another name: Files asks for it (one question at a time). A launcher has its name inside the file: not for that.
+    property var hernoemt: null      // while the question is open: { naam: the file, plekken: where every icon stands }
+    function hernoem(pad) {
+        if (hernoemt !== null || pad.endsWith(".desktop"))
+            return
+        hernoemt = { naam: pad.substring(pad.lastIndexOf("/") + 1), plekken: indeling }
+        opdracht.voerUit(["bugos-files", "--rename", pad], "bureaublad-naam")
+    }
+    // The answer: the file has this name now. The icon stays where it was, and so do the others.
+    function nieuweNaam(was, pad) {
+        const naam = pad.substring(pad.lastIndexOf("/") + 1)
+        const nieuw = Object.assign({}, was.plekken, plekken), cel = nieuw[was.naam]
+        delete nieuw[was.naam]
+        nieuw[naam] = cel
+        plekken = nieuw
+        bewaarPlekken()
+        herindelen()
+        kies(naam, Qt.NoModifier)
+    }
+
+    // The keyboard, as in Windows: the arrows go to the nearest icon that way (the nearest column first, so they reach every
+    // icon), Home and End to the first and the last one, letters to the next name that begins with them. Shift adds it to
+    // the selection; with Ctrl only the focus ring goes there, and Space selects it. Enter opens, Delete puts in the trash,
+    // F2 renames, the menu key (or Shift+F10) opens the menu.
+    function toets(e) {
+        const ctrl = (e.modifiers & Qt.ControlModifier) !== 0, shift = (e.modifiers & Qt.ShiftModifier) !== 0
+        const alle = Array.from({ length: lijst.count }, (_, i) => lijst.itemAt(i))
+                          .sort((a, b) => a.plek[0] - b.plek[0] || a.plek[1] - b.plek[1])
+        const hier = alle.findIndex(p => p.huidig), nu = alle[hier]
+        const kant = { [Qt.Key_Left]: [-1, 0], [Qt.Key_Right]: [1, 0], [Qt.Key_Up]: [0, -1], [Qt.Key_Down]: [0, 1] }[e.key]
+        const paden = gekozenPaden()
+        let naar = null
+        if (kant && nu) {
+            const dk = p => p.plek[0] - nu.plek[0], dr = p => p.plek[1] - nu.plek[1]
+            naar = alle.filter(p => dk(p) * kant[0] + dr(p) * kant[1] > 0)
+                       .sort((a, b) => Math.abs(dk(a)) - Math.abs(dk(b)) || Math.abs(dr(a)) - Math.abs(dr(b)))[0]
+        } else if (kant || e.key === Qt.Key_Home) {
+            naar = alle[0]
+        } else if (e.key === Qt.Key_End) {
+            naar = alle[alle.length - 1]
+        } else if (ctrl && e.key === Qt.Key_A) {
+            kiesAlles()
+        } else if (e.key === Qt.Key_Space && nu && (ctrl || pictogrammen.getypt === "")) {
+            kies(nu.fileName, ctrl ? Qt.ControlModifier : Qt.ShiftModifier)
+        } else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) {
+            if (!e.isAutoRepeat)
+                paden.forEach(p => r.openBestand(p))
+        } else if (e.key === Qt.Key_Delete && !shift) {
+            if (!e.isAutoRepeat && paden.length > 0)
+                r.weggooien(paden)
+        } else if (e.key === Qt.Key_F2) {
+            if (!e.isAutoRepeat && paden.length === 1)
+                hernoem(paden[0])
+        } else if (e.key === Qt.Key_Menu || (shift && e.key === Qt.Key_F10)) {
+            toonMenu(nu ? nu.x + 48 : rand, nu ? nu.y + 50 : bovenRand)
+        } else if (e.text.length === 1 && e.text >= " " && e.text !== "\x7f"
+                   && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+            const vind = (tekst, vanaf) => alle.slice(vanaf).concat(alle.slice(0, vanaf))
+                                               .find(p => p.naam.toLowerCase().startsWith(tekst))
+            const letter = e.text.toLowerCase()
+            pictogrammen.getypt += letter
+            if (pictogrammen.getypt.length > 1)
+                naar = vind(pictogrammen.getypt, Math.max(0, hier))
+            if (!naar) {   // the first letter, or another word: from the next icon on
+                pictogrammen.getypt = letter
+                naar = vind(letter, hier + 1)
+            }
+            typKlok.restart()
+        } else {
+            return false
+        }
+        pictogrammen.toetsen = true
+        if (naar && ctrl)
+            pictogrammen.gekozen = naar.fileName
+        else if (naar)
+            kies(naar.fileName, shift && e.text === "" ? Qt.ShiftModifier : Qt.NoModifier)
+        return true
+    }
     // The icons that the rectangle (in the window) touches.
     function pictogrammenIn(rx, ry, rw, rh) {
         const uit = []
@@ -314,9 +404,13 @@ LaagVenster {
     Connections {
         target: opdracht
         function onKlaar(sleutel, code, uitvoer) {
-            if (!bureaublad.hoofd || (sleutel !== "bureaublad-neerzetten" && sleutel !== "bureaublad-slepen"))
+            const naam = sleutel === "bureaublad-naam", was = bureaublad.hernoemt
+            if (naam)
+                bureaublad.hernoemt = null
+            if (!bureaublad.hoofd || (!naam && sleutel !== "bureaublad-neerzetten" && sleutel !== "bureaublad-slepen"))
                 return
-            let uit = { kop: r.tr("Kopiëren of verplaatsen lukte niet", "Could not copy or move"),
+            let uit = { kop: naam ? r.tr("Naam wijzigen lukte niet", "Could not rename")
+                                  : r.tr("Kopiëren of verplaatsen lukte niet", "Could not copy or move"),
                         tekst: r.tr("Er ging iets mis.", "Something went wrong.") }
             try {
                 uit = JSON.parse(uitvoer)
@@ -325,11 +419,18 @@ LaagVenster {
             }
             if (sleutel === "bureaublad-neerzetten")
                 bureaublad.plaatsNieuwe(uit.nieuw || [])
+            else if (naam && was && uit.nieuw && uit.nieuw.length > 0)
+                bureaublad.nieuweNaam(was, uit.nieuw[0])
             for (const f of uit.fouten || [])
                 console.warn("BugOS-schil: niet gelukt:", f.pad, f.reden)
             if (uit.kop)
                 meldingen.eigenMelding(uit.kop, uit.tekst || "", "bugos-files")
         }
+    }
+
+    Connections {
+        target: bureaublad.r
+        function onHernoemPictogram(pad) { if (bureaublad.hoofd) bureaublad.hernoem(pad) }
     }
 
     // 'Pictogrammen op volgorde zetten' (rechtermuisknop) wist de plekken; Instellingen of een ander venster ook.
@@ -360,7 +461,7 @@ LaagVenster {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onPressed: mouse => {
-            pictogrammen.forceActiveFocus()
+            pictogrammen.klik()
             if (mouse.button !== Qt.LeftButton)
                 return
             selectieVlak.begin = Qt.point(mouse.x, mouse.y)
@@ -441,7 +542,7 @@ LaagVenster {
         }
     }
 
-    Item {
+    FocusScope {
         id: pictogrammen
         objectName: "bureaubladPictogrammen"
         visible: bureaublad.hoofd
@@ -451,16 +552,18 @@ LaagVenster {
         property var selectie: []        // the selected icons (file names)
         property string sleept: ""       // de naam van het pictogram dat je nu sleept
         property var doelCel: null       // de cel onder het pictogram dat je sleept
-        // The keyboard (the desktop takes it when you click it, like Windows): Esc cancels a selection rectangle,
-        // Ctrl+A selects every icon.
+        // The keyboard (the desktop takes it when you click it, like Windows): Esc cancels a selection rectangle, the rest
+        // is in toets().
+        property bool toetsen: false     // the last thing you used was the keyboard: the icon it is at has a focus ring
+        property string getypt: ""       // the letters typed just now
+        Timer { id: typKlok; interval: 1000; onTriggered: pictogrammen.getypt = "" }
+        function klik() {
+            toetsen = false
+            forceActiveFocus()
+        }
         focus: true
         Keys.onEscapePressed: event => { event.accepted = bureaublad.stopSelectie() }
-        Keys.onPressed: event => {
-            if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier)) {
-                bureaublad.kiesAlles()
-                event.accepted = true
-            }
-        }
+        Keys.onPressed: event => { event.accepted = bureaublad.toets(event) }
 
         // The selection rectangle: translucent accent colour with an accent line, like Windows.
         Rectangle {
@@ -515,6 +618,10 @@ LaagVenster {
                 height: 100
                 opacity: pictogrammen.sleept !== "" && pictogram.gekozen ? 0.4 : 1
                 readonly property bool gekozen: pictogrammen.selectie.indexOf(fileName) >= 0
+                // The one the keyboard is at. It has the focus, so a screen reader says its name.
+                readonly property bool huidig: pictogrammen.gekozen === fileName
+                onHuidigChanged: if (huidig) focus = true
+                Component.onCompleted: if (huidig) focus = true
                 // A launcher (.desktop) shows its own name, like KDE's desktop does; without one, the file name. A character
                 // that turns the rest of a name around is shown as a mark (visible_name in bugos_base.py).
                 readonly property string naam: (fileName.endsWith(".desktop")
@@ -522,12 +629,29 @@ LaagVenster {
                                                .replace(/[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, "\ufffd")
                 Accessible.role: Accessible.ListItem
                 Accessible.name: naam
+                Accessible.focusable: true
+                Accessible.selectable: true
+                Accessible.selected: gekozen
 
                 Rectangle {
                     anchors.fill: parent
                     radius: 8
                     color: pictogram.gekozen ? Qt.rgba(0.87, 0.18, 0.24, 0.35)
                                              : (muis.containsMouse && pictogrammen.sleept === "" ? Qt.rgba(1, 1, 1, 0.18) : "transparent")
+                }
+                Rectangle {   // the focus ring: white with a dark edge, for a light and a dark background
+                    objectName: "bureaubladRing"
+                    visible: pictogram.huidig && pictogrammen.toetsen && pictogrammen.activeFocus
+                    anchors { fill: parent; margins: -2 }
+                    radius: 10
+                    color: "transparent"
+                    border { width: 2; color: Qt.rgba(0, 0, 0, 0.7) }
+                    Rectangle {
+                        anchors { fill: parent; margins: 2 }
+                        radius: 8
+                        color: "transparent"
+                        border { width: 2; color: "white" }
+                    }
                 }
                 Image {
                     id: plaatje
@@ -561,7 +685,7 @@ LaagVenster {
                     property point begin: Qt.point(0, 0)
                     property bool bezig: false     // je sleept (verder dan een klein stukje bewogen)
                     onPressed: mouse => {
-                        pictogrammen.forceActiveFocus()
+                        pictogrammen.klik()
                         begin = Qt.point(mouse.x, mouse.y)
                         bezig = false
                         // Like Windows: pressing an icon that is not selected selects it (Shift adds it); Ctrl
@@ -616,14 +740,7 @@ LaagVenster {
                             // A right click on one of several selected icons: the menu for all of them.
                             if (!pictogram.gekozen)
                                 bureaublad.kies(pictogram.fileName, Qt.NoModifier)
-                            const paden = pictogrammen.selectie.map(n => bureaublad.info[n] ? bureaublad.info[n].pad : "")
-                                                               .filter(p => p !== "")
-                            if (paden.length > 1)
-                                bureaublad.r.bureaubladMenuMeer(bureaublad.screen, pictogram.x + mouse.x,
-                                                                pictogram.y + mouse.y, paden)
-                            else
-                                bureaublad.r.bureaubladMenu(bureaublad.screen, pictogram.x + mouse.x,
-                                                            pictogram.y + mouse.y, pictogram.filePath)
+                            bureaublad.toonMenu(pictogram.x + mouse.x, pictogram.y + mouse.y)
                             return
                         }
                         // Ctrl toggles this one; a plain click on one of several selected selects only it.

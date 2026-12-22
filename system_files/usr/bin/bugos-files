@@ -19,12 +19,14 @@ Gebruik:  bugos-files [map of bestand]
           bugos-files computer:/ruimte    (meteen naar 'Wat de meeste ruimte inneemt')
           bugos-files --kies <pad>...     (de map van het eerste pad, met deze dingen gekozen: 'Toon in map')
           bugos-files --eigenschappen <pad>  (hetzelfde, en meteen Eigenschappen)
+          bugos-files --rename <path>     (only the question for another name: F2 and Rename on the desktop)
           bugos-files --dbus              (de dienst org.freedesktop.FileManager1; D-Bus start die zelf)
           bugos-files 'C:\\Users'          (a Windows path, %APPDATA% or shell:downloads: bugos_files_windows_paths)
 """
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -38,7 +40,7 @@ if __name__ == "__main__" and sys.argv[1:2] == ["--dbus"]:
     from bugos_files_dbus import dienst
     sys.exit(dienst(sys.argv))
 
-from bugos_ui import maak_app, uitvoeren  # noqa: E402
+from bugos_ui import maak_app, t, uitvoeren, vraag_tekst  # noqa: E402
 # Alles hieronder woont nu in /usr/lib/bugos/python/bugos_files_*.py (gesorteerd op klus).
 # Ze staan hier ook, zodat bijvoorbeeld 'bestanden.kopieer_een' in de tests blijft werken.
 from bugos_files_plekken import (  # noqa: E402,F401
@@ -47,8 +49,8 @@ from bugos_files_plekken import (  # noqa: E402,F401
     vrije_ruimte, xdg_map, zit_in,
 )
 from bugos_files_acties import (  # noqa: E402,F401
-    Klus, kopieer_een, lees_herkomst, naar_prullenbak, prullenbak, prullenbak_inhoud, prullenbak_legen, ruim_op,
-    terugzetten, vrije_naam, zelfde_schijf,
+    Klus, give_new_name, kopieer_een, lees_herkomst, naar_prullenbak, prullenbak, prullenbak_inhoud, prullenbak_legen,
+    ruim_op, terugzetten, vrije_naam, zelfde_schijf,
 )
 from bugos_files_tegels import (  # noqa: E402,F401
     Seinen, Sorteerder, TegelTekenaar, VoorbeeldTaak, Voorbeelden, freedesktop_voorbeeld, maak_voorbeeld, teken_map,
@@ -96,11 +98,22 @@ def start_level(args: list[str]) -> Path | None:
     return None
 
 
+def rename_one(pad: str) -> int:
+    """F2 and Rename on the desktop (Bureaublad.qml): the question of Files without its window. Says how it went in JSON:
+    {"nieuw": [the new path]}, and "kop" and "tekst" for a message when it did not work."""
+    nieuw, fout = give_new_name(Path(pad), lambda *a, **k: vraag_tekst(None, *a, **k))
+    print(json.dumps({"nieuw": [str(nieuw)] if nieuw else [],
+                      **({"kop": t("Naam wijzigen", "Rename"), "tekst": fout} if fout else {})}), flush=True)
+    return 0
+
+
 def main() -> int:
     # Het startbewijs waarmee dit venster startte (XDG_ACTIVATION_TOKEN, van het startmenu of van de dienst voor
     # 'Toon in map'): Qt gebruikt het zelf als het venster verschijnt; we onthouden het alleen (luister_venster).
     token = os.environ.get("XDG_ACTIVATION_TOKEN", "")
     app = maak_app("bugos-files", "bugos-files", sys.argv)
+    if sys.argv[1:2] == ["--rename"] and len(sys.argv) == 3:
+        return rename_one(sys.argv[2])
     app.aboutToQuit.connect(laat_klembord_los)
     opdracht = lees_opdracht(sys.argv[1:])
     if opdracht is not None:

@@ -1120,6 +1120,48 @@ klopt((_d507 / "Taart.odt").exists() and not (_d507 / "Taart").exists() and _gev
       f"U507: 'Recept' hernoemen naar 'Taart' wordt 'Taart.odt' ({sorted(p.name for p in _d507.iterdir())}, {_gevraagd507})")
 klopt(not (_d507.parent / f"{_d507.name} (2)").exists() and ("punten" in _punt509 or "dots" in _punt509),
       f"U509: een map '.' maakt geen map naast deze ({_punt509!r})")
+# B090: F2 and Rename on the desktop: the same question and the same rules, without the window of Files (bugos-files --rename).
+import contextlib as _ctx90
+import io as _io90
+import json as _json90
+import subprocess as _sp90
+
+
+def _rename90(name: str, answer) -> tuple:
+    """What bugos-files --rename answers about this file when you type this name (None: Cancel), and what it asks."""
+    asked, said = [], _io90.StringIO()
+    b.vraag_tekst = lambda *a, **k: (asked.append((a[3], k.get("kies_tot"))), answer)[1]
+    with _ctx90.redirect_stdout(said):
+        code = b.rename_one(str(_d507 / name))
+    uit = _json90.loads(said.getvalue())
+    return code, [Path(p).name for p in uit["nieuw"]], uit.get("kop", ""), uit.get("tekst", ""), asked
+
+
+(_d507 / "Brief.odt").write_text("letter")
+_all90 = [_rename90(*x) if hasattr(b, "rename_one") else () for x in (
+    ("Taart.odt", "Soep"), ("Soep.odt", None), ("Soep.odt", "Soep"), ("Soep.odt", "Brief"), ("Soep.odt", "a/b"),
+    ("Soep.odt", " Taart.odt "))]
+klopt(_all90[:3] == [(0, ["Soep.odt"], "", "", [("Taart.odt", 5)]), (0, [], "", "", [("Soep.odt", 4)]),
+                     (0, [], "", "", [("Soep.odt", 4)])] and _all90[5:] == [(0, ["Taart.odt"], "", "", [("Soep.odt", 4)])],
+      f"B090: Rename from the desktop: the new name, and nothing when you cancel ({_all90})")
+klopt([x[:3] for x in _all90[3:5]] == [(0, [], "Naam wijzigen")] * 2 and "'Brief.odt'" in _all90[3][3] and "/" in _all90[4][3]
+      and (_d507 / "Brief.odt").read_text() == "letter", f"B090: ... a name that cannot be used is said ({_all90[3:5]})")
+_code90 = """import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("files", sys.argv[1])
+files = importlib.util.module_from_spec(importlib.util.spec_from_loader("files", loader))
+loader.exec_module(files)
+files.vraag_tekst = lambda *a, **k: "Cake"
+files.Bestanden = None   # no window
+sys.argv = ["bugos-files", "--rename", sys.argv[2]]
+sys.exit(files.main())"""
+_run90 = _sp90.run([sys.executable, "-c", _code90, str(ROOT / "system_files/usr/bin/bugos-files"), str(_d507 / "Taart.odt")],
+                   capture_output=True, text=True, timeout=60,
+                   env=dict(os.environ, PYTHONPATH=str(ROOT / "system_files/usr/lib/bugos/python")))
+klopt(_run90.returncode == 0 and _json90.loads(_run90.stdout or "{}") == {"nieuw": [str(_d507 / "Cake.odt")]},
+      f"B090: bugos-files --rename asks without opening a window of Files ({_run90.stdout!r}, {_run90.stderr[-200:]!r})")
+if (_d507 / "Cake.odt").exists():
+    (_d507 / "Cake.odt").rename(_d507 / "Taart.odt")
+(_d507 / "Brief.odt").unlink()
 import errno as _errno508
 klopt("teken" in venster.naam_fout(OSError(_errno508.EINVAL, "Invalid argument")) or
       "character" in venster.naam_fout(OSError(_errno508.EINVAL, "Invalid argument")),
