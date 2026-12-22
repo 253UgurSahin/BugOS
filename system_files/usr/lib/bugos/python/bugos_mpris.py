@@ -83,6 +83,12 @@ class _Speler(QDBusAbstractAdaptor):
     def _een(self) -> float:
         return 1.0
 
+    def _volume(self) -> float:
+        return self.m.staat["Volume"]
+
+    def _set_volume(self, value: float) -> None:
+        self.m.set_volume(max(0.0, min(value, 1.0)))
+
     def _volgende(self) -> bool:
         return self.m.staat["CanGoNext"]
 
@@ -104,7 +110,7 @@ class _Speler(QDBusAbstractAdaptor):
     Rate = Property(float, _een)
     MinimumRate = Property(float, _een)
     MaximumRate = Property(float, _een)
-    Volume = Property(float, _een)
+    Volume = Property(float, _volume, _set_volume)
     CanGoNext = Property(bool, _volgende)
     CanGoPrevious = Property(bool, _vorige)
     CanPlay = Property(bool, _spelen)
@@ -153,17 +159,20 @@ class Mpris(QObject):
     """One player on the session bus as org.mpris.MediaPlayer2.<bus_naam>.
 
     naam: what the desktop shows ('Music'); desktop: the .desktop file without '.desktop' (for its icon);
-    acties: 'PlayPause', 'Next', ... -> a function without arguments; positie: the position in ms (optional)."""
+    acties: 'PlayPause', 'Next', ... -> a function without arguments; positie: the position in ms (optional);
+    set_volume: a function that sets the volume of the player, from 0.0 to 1.0 (optional)."""
 
     def __init__(self, bus_naam: str, naam: str, desktop: str, acties: dict[str, Callable[[], object]],
-                 positie: Callable[[], int] | None = None, ouder: QObject | None = None):
+                 positie: Callable[[], int] | None = None, ouder: QObject | None = None,
+                 set_volume: Callable[[float], object] | None = None):
         super().__init__(ouder)
         self.naam = naam
         self.desktop = desktop
         self.acties = acties
         self.positie = positie or (lambda: 0)
+        self.set_volume = set_volume or (lambda _value: None)
         self.staat: dict = {"PlaybackStatus": "Stopped", "CanGoNext": False, "CanGoPrevious": False,
-                            "CanPlay": False}
+                            "CanPlay": False, "Volume": 1.0}
         self._meta = {"titel": "", "artiest": "", "album": "", "kunst": "", "nummer": 0}
         self._root = _Root(self)
         self._speler = _Speler(self)
@@ -193,7 +202,7 @@ class Mpris(QObject):
 
     def zet(self, status: str | None = None, titel: str | None = None, artiest: str | None = None,
             album: str | None = None, kunst: str | None = None, volgende: bool | None = None,
-            vorige: bool | None = None) -> None:
+            vorige: bool | None = None, volume: float | None = None) -> None:
         """Change what the desktop sees; only what changed goes out (PropertiesChanged)."""
         veranderd: dict = {}
         nieuw = {"titel": titel, "artiest": artiest, "album": album, "kunst": kunst}
@@ -203,7 +212,8 @@ class Mpris(QObject):
                     self._meta[k] = v
             self._meta["nummer"] += 1
             veranderd["Metadata"] = self.metadata()
-        for sleutel, waarde in (("PlaybackStatus", status), ("CanGoNext", volgende), ("CanGoPrevious", vorige)):
+        for sleutel, waarde in (("PlaybackStatus", status), ("CanGoNext", volgende), ("CanGoPrevious", vorige),
+                                ("Volume", volume)):
             if waarde is not None and self.staat[sleutel] != waarde:
                 self.staat[sleutel] = waarde
                 veranderd[sleutel] = waarde

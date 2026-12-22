@@ -392,7 +392,8 @@ class Muziek(QWidget):
             "bugos_muziek", appnaam(), "bugos-muziek",
             {"PlayPause": self.speel_pauze, "Play": self._mpris_speel, "Pause": self.pauzeer, "Stop": self.stop,
              "Next": self.volgende, "Previous": self.vorige, "Raise": self._naar_voren},
-            positie=self.speler.position, ouder=self)
+            positie=self.speler.position, ouder=self,
+            set_volume=lambda value: self.volume.stap(round(100 * value) - self.volume.waarde))    # stap: Mute goes off too
 
         buiten = QVBoxLayout(self)
         buiten.setContentsMargins(0, 0, 0, 0)
@@ -433,6 +434,7 @@ class Muziek(QWidget):
         self.vul_zij_lijsten()
         self.volume.zet(self.inst["volume"])
         sp.zet_volume(self.audio, self.inst["volume"])
+        self.mpris.zet(volume=self.inst["volume"] / 100)
         self.thema_veranderd()
         self.reader.ask(lambda items=self.wachtrij.items: {p for p in items if not os.path.isfile(p)}, self._drop_gone,
                         PATIENCE, later=self._queue_changed)
@@ -1650,6 +1652,7 @@ class Muziek(QWidget):
     def _volume(self, waarde: int, uit: bool) -> None:
         self.audio.setMuted(uit)
         sp.zet_volume(self.audio, waarde)
+        self.mpris.zet(volume=0.0 if uit else waarde / 100)
         self.inst["volume"] = waarde
         self._bewaar_later()
 

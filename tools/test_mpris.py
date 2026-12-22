@@ -4,7 +4,8 @@
   1. bugos_mpris: the properties have the types MPRIS asks for (artist 'as', track id 'o', position 'x'), a call
      (PlayPause) reaches the app, and a change goes out as PropertiesChanged with the signature 'sa{sv}as';
   2. bugos-start-data --snel reads that player for the quick menu's media card, and --zet media sends it a command;
-  3. Music (bugos-muziek) shows up as a player: the song, its cover as a file, playing or paused, and Next works.
+  3. Music (bugos-muziek) shows up as a player: the song, its cover as a file, playing or paused, Next works, and the
+     volume can be read and set.
 
 Runs itself again inside dbus-run-session; without it (no D-Bus here) the test says so and passes.
 """
@@ -188,6 +189,40 @@ gezien: list[str] = []
 wacht(lambda: gezien.append(status()) or gezien[-1] not in ("", voor))
 klopt((gezien[-1] == "Playing") == (voor != "Playing") and gezien[-1] not in ("", voor),
       f"music: play/pause from the desktop plays or pauses ({voor} -> {gezien[-1]})")
+# B576: a remote control (KDE Connect on a phone) always saw 100%, and its slider did nothing.
+def heard() -> float | None:
+    return eigenschappen(naam, "org.mpris.MediaPlayer2.Player").get("Volume", {}).get("data")
+
+
+def remote(value: str) -> None:
+    draai("busctl", "--user", "--", "set-property", naam, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player",
+          "Volume", "d", value)
+
+
+saw = [heard()]
+monitor = subprocess.Popen(["busctl", "--user", "--json=short", "monitor", "--match",
+                            "type=signal,member=PropertiesChanged,path=/org/mpris/MediaPlayer2"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+QTest.qWait(400)
+v.volume.zet(30)
+saw.append(heard())
+remote("0.55")
+saw += [v.volume.waarde, heard()]
+v.volume.wissel()
+saw.append(heard())
+remote("0.55")      # the same as before Mute: you hear it again
+saw += [v.volume.uit, heard()]
+for value in ("-1", "7"):
+    remote(value)
+    saw.append(heard())
+QTest.qWait(400)
+monitor.terminate()
+told = [json.loads(line)["payload"]["data"][1].get("Volume") for line in monitor.communicate(timeout=5)[0].splitlines()
+        if line.strip()]
+klopt(saw == [0.7, 0.3, 55, 0.55, 0, False, 0.55, 0, 1],
+      f"B576: a remote control sees the volume and Mute, and can change it ({saw})")
+klopt([x for x in told if x] == [{"type": "d", "data": n} for n in (0.3, 0.55, 0, 0.55, 0, 1)],
+      f"B576: and hears of every change ({told})")
 v.close()
 QTest.qWait(200)
 klopt(not v.mpris.actief, "music: closing the window takes it off the bus")
