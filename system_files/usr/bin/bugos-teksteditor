@@ -65,6 +65,7 @@ MODI = ("auto", "eenvoudig", "uitgebreid")   # automatic (code or a folder: exte
 ZOOM_STAPPEN = (10, 500)          # zoals Kladblok: van 10 % tot 500 %, per 10 %
 RECENT_MAX = 10
 SESSION_DELAY = 1000              # ms after the last keystroke before the session is written (never lose text)
+SESSION_LATEST = 5000             # ms after the first one, for who types on without such a pause
 SESSION_RETRY = 10000             # ms before the next try when it could not be written (a full disk)
 TEKSTSOORTEN = ("*.txt *.text *.log *.md *.ini *.cfg *.conf *.csv *.json *.xml *.yaml *.yml *.bat *.cmd *.ps1 *.sh "
                 "*.py *.js *.html *.css *.srt")
@@ -1153,9 +1154,10 @@ class Zoekbalk(QFrame):
 class SessionKeeper(QObject):
     """Keeps the tabs of every open window on disk while you type, so you never lose text (like Notepad).
 
-    A second after you stop typing (and when a window closes) it writes the text of each tab that is not simply a
-    file on disk, then session.json with the order of the tabs, the active one, the cursor and so on. The real files
-    are never touched: they only change when you save. One keeper per program, for all its windows."""
+    A second after you stop typing, every few seconds while you type on (and when a window closes) it writes the text of
+    each tab that is not simply a file on disk, then session.json with the order of the tabs, the active one, the cursor
+    and so on. The real files are never touched: they only change when you save. One keeper per program, for all its
+    windows."""
 
     def __init__(self):
         super().__init__()
@@ -1163,10 +1165,9 @@ class SessionKeeper(QObject):
         self.windows: list[Teksteditor] = []
         self.frozen = False        # File > Exit, or the last window closed: the session on disk is final
         self.problem: Exception | None = None    # why the session could not be written the last time
-        self.timer = QTimer(self)
-        self.timer.setSingleShot(True)
-        self.timer.setInterval(SESSION_DELAY)
-        self.timer.timeout.connect(self.save_now)
+        self.cost = 0.0            # seconds, for writing it the last time
+        self.timer = QTimer(self, singleShot=True, interval=SESSION_DELAY, timeout=self.save_now)
+        self.latest = QTimer(self, singleShot=True, timeout=self.save_now)
         self.retry = QTimer(self, singleShot=True, interval=SESSION_RETRY, timeout=self.save_now)
 
     def register(self, window: "Teksteditor") -> None:
@@ -1183,16 +1184,22 @@ class SessionKeeper(QObject):
         return [w for w in self.windows if w is not window and w.isVisible()]
 
     def schedule(self) -> None:
-        if not self.frozen:
-            self.timer.start()
+        if self.frozen:
+            return
+        self.timer.start()
+        if not self.latest.isActive():
+            # (A very large text takes a moment to write: never more than a twentieth of the time, so that you can type on.)
+            self.latest.start(max(SESSION_LATEST, round(self.cost * 20_000)))
 
     def save_now(self) -> bool:
         """Write the session now. False when that did not work (a full disk): the windows with unsaved text say so, and
         the next change, or SESSION_RETRY later, tries again."""
         self.timer.stop()
+        self.latest.stop()
         if self.frozen:
             return True
         self.retry.stop()
+        start = time.monotonic()
         try:
             ts.write_session(self.folder, [w.session_state() for w in self.windows])
             self.problem = None
@@ -1202,6 +1209,7 @@ class SessionKeeper(QObject):
                       file=sys.stderr)
             self.problem = e
             self.retry.start()
+        self.cost = time.monotonic() - start
         for w in self.windows:
             w.show_keep_problem()
         return self.problem is None
@@ -3271,7 +3279,7 @@ def main() -> int:
     # (never two at the same time: they would write the same session, and the last one to close wins)
     app = maak_app("bugos-teksteditor", "bugos-teksteditor.desktop", sys.argv, een_keer=True, never_two=True,
                    files=True)
-    # On logout the session manager asks programs to save: keep the session too (it is never more than a second old).
+    # On logout the session manager asks programs to save: keep the session too (it can be a few seconds old).
     app.commitDataRequest.connect(lambda _m: keeper().save_now())
     vensters = open_windows(sys.argv[1:])
     return uitvoeren(app, vensters[0])

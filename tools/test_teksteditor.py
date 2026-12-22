@@ -1833,6 +1833,30 @@ klopt(stat.S_IMODE(os.stat(ed.keeper().folder).st_mode) == 0o700
       "the session folder is only yours, and no half-written files are left")
 klopt((docs / "notities.txt").read_text() == "regel een\nregel twee\n", "the real file is not touched")
 
+# B463: who types on without a pause of a second has the text on disk too. (Five seconds in real life, less in this test.)
+_real_latest, ed.SESSION_LATEST = getattr(ed, "SESSION_LATEST", None), 300
+_k, _before, _writes, _real_write_session = ed.keeper(), u.tekst(), [], ts.write_session
+_k.save_now()
+ts.write_session = lambda *a: (_writes.append(time.monotonic()), _real_write_session(*a))[1]
+_start = time.monotonic()
+while time.monotonic() - _start < 1.5:
+    u.insertPlainText(".")
+    QTest.qWait(50)
+_on_disk = ts.read_buffer(_k.folder, u.session_id)
+klopt(len(_before) < len(_on_disk) < len(u.tekst()) and 2 <= len(_writes) <= 5,
+      f"typing without a pause: kept every so often, not at every letter ({len(_before)}, {len(_on_disk)} of {len(u.tekst())}, {len(_writes)} times)")
+QTest.qWait(ed.SESSION_DELAY + 400)
+klopt(ts.read_buffer(_k.folder, u.session_id) == u.tekst(), "and the end of it a second after you stop")
+_k.cost = 1.5
+u.insertPlainText(".")
+klopt(hasattr(_k, "latest") and _k.latest.interval() == 30000, "a text that takes long to write: less often, so that you can type on")
+_k.save_now()
+klopt(_k.cost < 1.5 and not _k.latest.isActive() and not _k.timer.isActive(), f"(saved: nothing waits any more, {_k.cost:.3f} s)")
+ts.write_session, ed.SESSION_LATEST = _real_write_session, _real_latest
+u.selectAll()
+u.insertPlainText("Boodschappen\n- melk")
+_k.save_now()
+
 gevraagd.clear()
 n1.close()
 klopt(not n1.isVisible() and not gevraagd, f"closing the window: no question at all ({gevraagd})")
