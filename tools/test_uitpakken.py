@@ -89,8 +89,8 @@ maak_zip(A / "What now?.zip", {"What now?/a.txt": b"a", "What now?/b.txt": b"b"}
 
 @contextlib.contextmanager
 def usb_stick():
-    """The drive answers as exFAT does: EINVAL to a name with one of ? * : " < > |."""
-    echt = {naam: getattr(os, naam) for naam in ("mkdir", "replace")}
+    """The drive answers as exFAT does: EINVAL to a name with one of ? * : " < > |, and EPERM to a link."""
+    echt = {naam: getattr(os, naam) for naam in ("mkdir", "replace", "symlink")}
 
     def as_exfat(naam: str, welk: int):
         def call(*a, **k):
@@ -98,7 +98,10 @@ def usb_stick():
                 raise OSError(errno.EINVAL, "Invalid argument", os.fspath(a[welk]))
             return echt[naam](*a, **k)
         return call
-    os.mkdir, os.replace = as_exfat("mkdir", 0), as_exfat("replace", 1)
+
+    def no_links(_naar, link, *_a, **_k):
+        raise PermissionError(errno.EPERM, "Operation not permitted", os.fspath(link))
+    os.mkdir, os.replace, os.symlink = as_exfat("mkdir", 0), as_exfat("replace", 1), no_links
     try:
         yield
     finally:
@@ -107,6 +110,7 @@ def usb_stick():
 
 
 GEEN_TEKEN = 'de naam heeft een teken dat deze schijf niet kent (zoals : ? * of ")'
+GEEN_LINK = "een snelkoppeling, en die kan deze schijf niet bewaren"
 # Zip slip: namen die buiten de map willen, en een link naar buiten.
 with zipfile.ZipFile(A / "kwaad.zip", "w") as z:
     z.writestr("../buiten.txt", "x")
@@ -459,15 +463,14 @@ def logica(soort: str) -> None:
     d = nieuwe_map()
     (d / "current").write_text("my own file")
     klopt(up.botsingen(items, d) == ["current"], "a file with the name of a link: that is asked")
-    echte_symlink, os.symlink = os.symlink, lambda *_a, **_k: (_ for _ in ()).throw(PermissionError(errno.EPERM, "no links here"))
-    try:
-        up.uitpakken(A / "release.tar.gz", d)
-    except (up.Fout, OSError):
-        pass
-    finally:
-        os.symlink = echte_symlink
+    with usb_stick():
+        r = up.uitpakken(A / "release.tar.gz", d)
     klopt((d / "current").is_file() and (d / "current").read_text() == "my own file" and not list(d.glob(".bugos-uitpak*")),
           "a drive without links: the file with that name stays, and nothing half-done")
+    # B108: and the rest of the archive comes out.
+    klopt(bestanden_in(d) == {"current": "my own file", "notes.txt": "new notes", "second": "new notes", "tool-2.1": "/",
+                              "tool-2.1/run": "#!"} and r.overgeslagen == ["current"] and r.reasons == {"current": GEEN_LINK},
+          f"a drive without links: everything but the link comes out ({bestanden_in(d)}, {r})")
     up.uitpakken(A / "release.tar.gz", d)
     klopt((d / "current").is_symlink() and (d / "second").read_text() == "new notes", "with links: replaced, as you chose")
 
@@ -1122,6 +1125,16 @@ with usb_stick():
 klopt(bestanden_in(W / "strange") == {"a.txt": "a", "z.txt": "z"} and w.banner.tekst.text() ==
       f"Klaar: 2 bestanden uitgepakt naar 'strange'. 2 overgeslagen: {GEEN_TEKEN}.",
       f"a name that the stick cannot have: the rest is there, and the window says why ({w.banner.tekst.text()!r})")
+# B108: a link in an ordinary archive for Linux, on a stick. Never "damaged".
+shutil.copy(A / "release.tar.gz", W / "release.tar.gz")
+w.open_pad(str(W / "release.tar.gz"))
+wacht(lambda: w.klus is None and w.stapel.currentWidget() is w.lijst_rand)
+with usb_stick():
+    w.k_alles.click()
+    w.wacht_op_klus()
+klopt((W / "release/tool-2.1/run").is_file() and w.banner.tekst.text() ==
+      f"Klaar: 3 bestanden uitgepakt naar 'release'. 'current' is overgeslagen: {GEEN_LINK}.",
+      f"a link on a stick: the rest is there, and the window says why ({w.banner.tekst.text()!r})")
 
 # Kapot of geen archief: een melding, terug naar het begin.
 w.open_pad(str(A / "half.zip"))

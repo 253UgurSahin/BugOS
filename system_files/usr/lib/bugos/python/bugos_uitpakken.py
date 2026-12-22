@@ -806,10 +806,13 @@ def _gekozen(naam: str, kies: set[str] | None) -> bool:
 
 
 NAME_ERRORS = (errno.EINVAL, errno.EILSEQ)      # how a drive refuses a name (exFAT and FAT: with a ? or : in it)
+LINK_ERRORS = (errno.EPERM, errno.EACCES, errno.ENOTSUP, errno.ENOSYS)      # and a link (exFAT, FAT and some shares have none)
 
 
-def _refused(e: OSError) -> str:
+def _refused(e: OSError, link: bool = False) -> str:
     """Why this one file cannot be put there, in words for the user. '' = nothing can be written any more (a full disk)."""
+    if link and e.errno in LINK_ERRORS:
+        return t("een snelkoppeling, en die kan deze schijf niet bewaren", "a shortcut, which this drive cannot store")
     if e.errno in NAME_ERRORS:
         return t("de naam heeft een teken dat deze schijf niet kent (zoals : ? * of \")",
                  "the name has a character this drive does not allow (like : ? * or \")")
@@ -932,7 +935,7 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                 # Een symbolische link: alleen als hij binnen de map blijft (en relatief is).
                 if not _link_binnen(doel, doelpad.parent, it.link):
                     res.overgeslagen.append(it.naam)
-                elif why := _in_one_step(lambda temp, to=it.link: os.symlink(to, temp), doelpad):
+                elif why := _in_one_step(lambda temp, to=it.link: os.symlink(to, temp), doelpad, link=True):
                     res.skip(it.naam, why)
                 else:
                     made(doelpad)
@@ -1037,7 +1040,7 @@ def _onthoud(eigen: set[tuple[int, int]], pad: Path) -> None:
     eigen.add((st.st_dev, st.st_ino))
 
 
-def _in_one_step(make: Callable[[Path], object], path: Path) -> str:
+def _in_one_step(make: Callable[[Path], object], path: Path, link: bool = False) -> str:
     """Make a link or a copy under a hidden name and then give it its real name in one step. When it cannot be made (a
     drive without links, a full disk) the file that was there is still there. A folder is never replaced: the rename
     refuses that. '' or why the drive does not take it (_refused)."""
@@ -1047,7 +1050,7 @@ def _in_one_step(make: Callable[[Path], object], path: Path) -> str:
         os.replace(temp, path)
     except OSError as e:
         temp.unlink(missing_ok=True)
-        if why := _refused(e):
+        if why := _refused(e, link):
             return why
         raise _write_error(e) from None
     return ""
