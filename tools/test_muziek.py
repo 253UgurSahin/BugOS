@@ -13,6 +13,7 @@ import json
 import os
 import random
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -716,6 +717,68 @@ v2.map_weghalen(str(extra))
 v2.wacht_op_zoeken()
 klopt(not any(n.titel == "Extra nummer" for n in v2.bib.nummers.values()), "en weer weghalen")
 v2.close()
+
+# ------------------------------------------------------------------------- in a process of its own
+# For bugs that end or freeze the whole program: they must not take this test along. The app is there as `rk`.
+OWN = f"""
+import importlib.machinery, importlib.util, os, sys, threading, time
+from pathlib import Path
+sys.path[:0] = [{str(ROOT / "system_files/usr/lib/bugos/python")!r}, {str(ROOT / "tools")!r}]
+import muziek_maker as mm
+import bugos_muziek as mz
+loader = importlib.machinery.SourceFileLoader("muziek_app", {str(ROOT / "system_files/usr/bin/bugos-muziek")!r})
+rk = importlib.util.module_from_spec(importlib.util.spec_from_loader("muziek_app", loader))
+loader.exec_module(rk)
+from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtMultimedia import QMediaPlayer
+MUSIC, MORE = Path.home() / "Music", Path.home() / "More"
+MUSIC.mkdir(), MORE.mkdir()
+app = rk.maak_app("bugos-muziek", "bugos-muziek.desktop", ["test"])
+
+def wait(until, seconds=10):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not until():
+        loop = QEventLoop()
+        QTimer.singleShot(20, loop.quit)
+        loop.exec()
+    return until()
+"""
+
+
+def own_process(body: str, seconds: int = 60) -> tuple[int, str]:
+    """(exit code, output) of this piece of test; the exit code is -1 when it took too long."""
+    home = Path(tempfile.mkdtemp(prefix="own-", dir=TMP))
+    env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
+           "XDG_CACHE_HOME": str(home / ".cache")}
+    try:
+        r = subprocess.run([sys.executable, "-c", OWN + body], env=env, capture_output=True, text=True, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        return -1, "it took too long"
+    return r.returncode, r.stdout.strip() or r.stderr.strip()[-300:]
+
+
+# B537: 'Add folder' while Music is still looking for music. The search that ran was thrown away together with the new
+# one, and Qt ended the program.
+_code, _out = own_process("""
+mm.wav(MUSIC / "a.wav", 0.1, {"TIT2": "One"})
+mm.wav(MORE / "b.wav", 0.1, {"TIT2": "Two"})
+real = mz.Bibliotheek.bijwerken
+def slow(self, *a, **k):
+    time.sleep(0.5)                  # a large collection
+    return real(self, *a, **k)
+mz.Bibliotheek.bijwerken = slow
+w = rk.Muziek([])
+w.show()
+begin = time.monotonic()
+w.map_toevoegen(str(MORE))
+took = time.monotonic() - begin
+wait(lambda: w.zoeker is None and w.m_nummers.rowCount() == 2)
+print(w.zoeker is None, sorted(n.toon_titel for n in w.m_nummers.rijen), took < 0.3, flush=True)
+w.close()
+os._exit(0)
+""")
+klopt((_code, _out) == (0, "True ['One', 'Two'] True"),
+      f"B537: a folder added while Music looks for music: both are there, and the window never waits ({_code}, {_out})")
 
 # Zonder muziek: uitleg en een knop naar de map Muziek.
 shutil.rmtree(MUZIEK)

@@ -338,6 +338,7 @@ class Muziek(QWidget):
         self.wachtrij.shuffle = self.inst["shuffle"]
         self.wachtrij.herhaal = self.inst["herhaal"]
         self.zoeker: Zoeker | None = None
+        self._search_again = False      # asked while a search runs: the next one starts when that one has ended
         self.albums: list[mz.Album] = []
         self.artiesten: list[tuple[str, list[mz.Nummer]]] = []
         self.detail_soort = ""          # 'album', 'artiest' or 'lijst' (a playlist)
@@ -1136,7 +1137,10 @@ class Muziek(QWidget):
         if z is None:
             return
         z.deleteLater()
-        if z.gestopt:
+        if self._search_again:
+            self._search_again = False
+            self.zoek_muziek()
+        if z.gestopt and not z.veranderd:
             return
         if z.veranderd:
             self.vul_alles()
@@ -1189,11 +1193,13 @@ class Muziek(QWidget):
             self.zoek_muziek_opnieuw()
 
     def zoek_muziek_opnieuw(self) -> None:
-        if self.zoeker is not None:
-            self.zoeker.gestopt = True
-            self.zoeker.wait(5000)
-            self._gezocht()
-        self.zoek_muziek()
+        """Look from the start, in the folders of now. A search that runs is asked to stop, and the new one starts in
+        _gezocht: never two at a time, and the window does not wait for a slow disk (B537)."""
+        if self.zoeker is None:
+            self.zoek_muziek()
+            return
+        self.zoeker.gestopt = True
+        self._search_again = True
 
     def _open_muziekmap(self) -> None:
         m = muziekmap()
@@ -2072,6 +2078,7 @@ class Muziek(QWidget):
 
     def closeEvent(self, e) -> None:  # noqa: N802
         self.bewaar()
+        self._search_again = False
         if self.zoeker is not None:
             self.zoeker.gestopt = True
             self.zoeker.wait(3000)
