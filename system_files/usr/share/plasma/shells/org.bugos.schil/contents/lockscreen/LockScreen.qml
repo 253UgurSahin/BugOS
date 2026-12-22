@@ -105,7 +105,9 @@ Item {
         }
         function onInfoMessageChanged() { if (authenticator.infoMessage) root.melding = authenticator.infoMessage }
         function onErrorMessageChanged() { if (authenticator.errorMessage) root.melding = authenticator.errorMessage }
-        function onPromptForSecretChanged() { veld.forceActiveFocus() }
+        // KDE sends this right after the screen has loaded as well. Only take the keyboard when the field is there: otherwise the
+        // key that should show it never arrives at the screen (Keys.onPressed below) (B189).
+        function onPromptForSecretChanged() { if (root.invoer) veld.forceActiveFocus() }
     }
 
     Timer {
@@ -329,7 +331,9 @@ Item {
         width: Math.min(parent.width - 48, 380)
         spacing: 16
         opacity: root.invoer || root.zonderWachtwoord ? 1 : 0
-        visible: opacity > 0
+        // At once, not with the first frame of the fade: a field that is not on the screen yet takes no keys, and the letters
+        // you typed before that frame were lost (B189).
+        visible: root.invoer || root.zonderWachtwoord || opacity > 0
         enabled: visible
         Behavior on opacity { NumberAnimation { duration: 200 } }
 

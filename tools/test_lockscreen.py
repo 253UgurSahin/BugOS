@@ -143,6 +143,12 @@ if FOTO:
     Path(FOTO).mkdir(parents=True, exist_ok=True)
     view.grabWindow().scaled(960, 600).save(f"{FOTO}/vergrendeld-klok.png")
 
+# KDE's program always sends this signal right after it has loaded the screen (kscreenlocker 6.8, PamAuthenticators), before
+# anybody touched a key. It gave the keyboard to the password field, that is hidden then: no key did anything any more, although
+# the screen says "Press a key or click" (B189).
+auth.promptForSecretChanged.emit()
+wacht(100)
+
 # Een toets: het veld komt, en die eerste letter telt mee.
 QTest.keyClick(view, Qt.Key.Key_F, Qt.KeyboardModifier.NoModifier)
 wacht(400)
@@ -187,6 +193,16 @@ veld.setProperty("text", "half")
 QTest.keyClick(view, Qt.Key.Key_Escape)
 wacht(300)
 klopt(not kind("invoerBlok").property("visible") and veld.property("text") == "", "Escape: terug naar de klok, getypte tekst weg")
+
+# Typing on before the next frame is drawn, on a slow or just woken computer or simply fast: the first key shows the field, and
+# the letters after it went nowhere, because the field only came on the screen (and took keys) with that frame (B189).
+for t in "geheim123":
+    QTest.keyClick(view, t)
+_typed = veld.property("text")
+wacht(300)
+klopt(_typed == "geheim123" == veld.property("text"), f"every letter counts from the first key on, also before the next frame ({_typed!r})")
+QTest.keyClick(view, Qt.Key.Key_Escape)
+wacht(300)
 
 # Goed wachtwoord: Qt.quit (zo ontgrendelt kscreenlocker)
 QTest.keyClick(view, Qt.Key.Key_G)
