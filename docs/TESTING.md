@@ -505,7 +505,7 @@ an Android phone with the KDE Connect app on the same Wi-Fi, and a second PC wit
       "Recording saved", "Stopped because the disk is almost full.", and the file plays to the end. Win+Alt+R again:
       "Not enough free space for captures." (Remove the file `~/fill` afterwards.)
 - [ ] End the recorder by force during a recording (`pkill -KILL -f gpu-screen-recorder`): "The recording stopped and
-      couldn't be saved.", and no file of it stays in Videos > Captures
+      couldn't be saved.", and its file is in the trash, not in Videos > Captures
 - [ ] With 120 fps, Very high, game audio on, microphone off and the cursor on: turn **Record what happened** on, then
       ignore the screen chooser. The switch stays usable and shows "Starting…"; after 90 seconds it turns off with
       "Screen capture wasn't confirmed." Turn it on again and choose the screen: it stays on. Turn it off and at once

@@ -43,6 +43,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = ROOT / "system_files/usr/lib/bugos/python"
@@ -296,7 +297,7 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     folder = home / "Videos/Captures"
     marker = home / ".config/bugos/spelmodus-aan"
     journal = tmp / "journal.log"
-    env = {k: v for k, v in os.environ.items() if k not in ("INVOCATION_ID", "LANGUAGE", "LC_MESSAGES")}
+    env = {k: v for k, v in os.environ.items() if k not in ("INVOCATION_ID", "LANGUAGE", "LC_MESSAGES", "XDG_DATA_HOME")}
     env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), XDG_CACHE_HOME=str(home / ".cache"),
                XDG_RUNTIME_DIR=str(tmp / "run"), LC_ALL="en_US.UTF-8", LANG="en_US.UTF-8",
                PATH=f"{tmp / 'bin'}:{os.environ.get('PATH', '/usr/bin')}", BUGOS_PYTHON=str(PY), BUGOS_GSR=str(gsr),
@@ -969,6 +970,11 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
           f"the same for a recording inside the replay session; the replay buffer starts again ({said})")
     check(unfinished() == [other.name],
           f"B623: a recording that was lost leaves no file that nothing can play ({unfinished()})")
+    trash = home / ".local/share/Trash"
+    binned = sorted((trash / "files").glob("*.mp4"))
+    check(len([p for p in binned if p.name.startswith("Recording ")]) >= 4 and all(p.stat().st_size for p in binned)
+          and all(f"Path={quote(str(folder))}/" in (trash / "info" / f"{p.name}.trashinfo").read_text() for p in binned),
+          f"B623: it is in the trash, where a special tool may still rescue a long recording ({[p.name for p in binned]})")
     settings(replay=False)
     call("StopReplay")
     wait(lambda: prop("ReplayActive") is False)

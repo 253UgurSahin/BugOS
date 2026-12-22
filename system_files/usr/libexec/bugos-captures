@@ -654,7 +654,8 @@ class Captures:
         child.recording, child.since, child.low_space = False, 0.0, False
 
     def clear_away(self, file: Path | None) -> None:
-        """A capture that the recorder could not finish does not stay between the others when nothing can play it."""
+        """A capture that the recorder could not finish does not stay between the others when nothing can play it. It goes to
+        the trash: a special tool can sometimes still rescue a long recording."""
         if file is None or not file.is_file():
             return
         if not bc.never_plays(file):
@@ -662,10 +663,13 @@ class Captures:
             return
         try:
             size = file.stat().st_size
-            file.unlink()
-            say(f"removed, it has no index and nothing can play it: {file} ({size} bytes)")
-        except OSError as e:
-            say(f"cannot remove {file}: {e}", warning=True)
+            if size:
+                Gio.File.new_for_path(str(file)).trash(None)
+            else:
+                file.unlink()
+            say(f"in the trash, it has no index and nothing can play it: {file} ({size} bytes)")
+        except (OSError, GLib.Error) as e:      # (a drive without a trash: it stays)
+            say(f"cannot put {file} in the trash: {e}", warning=True)
 
     def try_later(self, child: Child) -> None:
         """The recorder of the replay buffer stopped by itself or could not start: again after a pause, not for ever."""
