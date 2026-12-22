@@ -134,7 +134,7 @@ rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
 from PySide6.QtCore import QEvent, QModelIndex, QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QColor, QMouseEvent, QWheelEvent  # noqa: E402
+from PySide6.QtGui import QAction, QColor, QMouseEvent, QWheelEvent  # noqa: E402
 from PySide6.QtPdf import QPdfDocument  # noqa: E402
 from PySide6.QtPdfWidgets import QPdfView  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -938,6 +938,18 @@ QTest.keyClick(w2, Qt.Key.Key_W, Qt.KeyboardModifier.ControlModifier)
 klopt(w2.stapel.currentWidget() is w2.leeg and w2.recent_kop.isHidden() and w2.recent_lijst.count() == 0,
       f"B299 remembering is off: the first screen lists no files ({w2.recent_lijst.count()})")
 KDEGLOBALS.unlink()
+# B393: an & in a name is an & on a button too, and in the label of a box of a form (Qt takes a single one as 'the next letter
+# is the Alt key', there because the label belongs to the box).
+RD = D / "R&D.pdf"
+maak_pdf(RD, [["x"]], fields=[{"kind": "text", "name": "who", "rect": (150, 700, 400, 720), "label": "Name & address"}])
+klopt(w2.open_pad(str(RD)), "B393: a form called 'R&D.pdf'")
+w2.blad().melding_knop.click()
+_names_393 = [QAction(x.text()).iconText() for x in w2.blad().paneel.findChildren(QLabel) if x.buddy() is not None]
+klopt(_names_393 == ["Name & address"], f"B393: the panel shows the name of a box with its & ({_names_393})")
+QTest.keyClick(w2, Qt.Key.Key_W, Qt.KeyboardModifier.ControlModifier)
+w2._vul_recent()
+_recent_393 = [QAction(w2.recent_lijst.itemAt(i).widget().text()).iconText() for i in range(w2.recent_lijst.count())]
+klopt("R&D.pdf" in _recent_393, f"B393: the recent files on the start page show it with its & ({_recent_393})")
 w2.close()
 
 print()

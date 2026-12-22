@@ -175,7 +175,7 @@ import gi  # noqa: E402
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 from PySide6.QtCore import QAbstractEventDispatcher, QElapsedTimer, QEventLoop, QItemSelectionModel, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QShortcut  # noqa: E402
+from PySide6.QtGui import QAction, QShortcut  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -987,6 +987,10 @@ klopt(code == 0 and sorted(res.get("uris", [])) == [f"file://{DOCS}/a.txt", f"fi
 klopt(res.get("current_filter") == ("Tekst", [(0, "*.txt")]) and res.get("choices") == [("enc", "l1"), ("ro", "false")]
       and res.get("writable") is True, "OpenFile: current_filter, choices en writable=true (anders alleen-lezen)")
 klopt(bk.laatste_map("org.example.App") == DOCS, "de laatste map is onthouden (per app)")
+_v393 = bk.KiesVenster(None, bk.Opdracht("open", "Open", DOCS, keuzes=[bk.Keuze("a", "Tables & charts", [], "false")]))
+_seen_393 = QAction(_v393.keuze_vakken[0][1].text()).iconText()
+klopt(_seen_393 == "Tables & charts", f"B393: an extra choice of the app keeps the & of its name ({_seen_393!r})")
+_v393.deleteLater()
 
 # 2. Annuleren, en zonder current_folder: de onthouden map
 h, uit = roep("OpenFile", "Annuleren", {})

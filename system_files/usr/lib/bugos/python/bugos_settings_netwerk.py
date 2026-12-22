@@ -7,7 +7,7 @@ from pathlib import Path
 
 import bugos_config as bi
 import bugos_gear as gear
-from bugos_ui import (K, Banner, Groep, Knop, Rij, label, leeg_groep, lijn_icoon, schermmaat, schuifbaar, sectie,
+from bugos_ui import (K, Banner, Groep, Knop, Rij, button_text, label, leeg_groep, lijn_icoon, schermmaat, schuifbaar, sectie,
                       sectie_met_knop, t, vraag_tekst)
 from bugos_settings_onderdelen import (Blad, Doorloop, Follow, Keuzes, keep_focus, log_hidden, meer_knop,
                                        op_achtergrond, schuifje, tegelijk, run_dialog)
@@ -897,8 +897,9 @@ class WifiPagina(Blad):
         naam = d.textValue()   # with a space at the end when it was typed: that is a part of a Wi-Fi name (B328)
         w = QInputDialog(self)
         w.setWindowTitle(t("Wachtwoord", "Password"))
-        w.setLabelText(t(f"Wat is het wachtwoord van '{naam}'?\n(Geen wachtwoord? Laat het leeg.)",
-                         f"What is the password of '{naam}'?\n(No password? Leave it empty.)"))
+        w.setLabelText(t("Wat is het wachtwoord van '{name}'?\n(Geen wachtwoord? Laat het leeg.)",
+                         "What is the password of '{name}'?\n(No password? Leave it empty.)").format(
+                             name=button_text(naam)))   # the text belongs to the box under it
         w.setTextEchoMode(QLineEdit.EchoMode.Password)
         w.setOkButtonText(t("Verbinden", "Connect"))
         w.setCancelButtonText(t("Annuleren", "Cancel"))

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import bugos_config as bi
 import bugos_settings_dependencies as deps
-from bugos_ui import (TAAL, Banner, Chip, Groep, Knop, Rij, label, leeg_groep, px, schermmaat, sectie, sectie_met_knop,
+from bugos_ui import (TAAL, Banner, Chip, Groep, Knop, Rij, button_text, label, leeg_groep, px, schermmaat, sectie, sectie_met_knop,
                       start, t, vraag_ja, vraag_tekst)
 from bugos_widgets import lijn
 from bugos_settings_onderdelen import (Blad, KiesDialoog, Keuzes, Sein, beta_next_to, meer_knop, menu_bij,
@@ -469,7 +469,7 @@ class PrinterInstellingen(QDialog):
             self.toon_banner("")
             self.gekozen = {"papier": opties.papier, "zijden": opties.zijden, "kleur": opties.kleur}
             if opties.papieren:
-                self.papier_knop.setText(dict(opties.papieren).get(opties.papier or "", opties.papier or "…"))
+                self.papier_knop.setText(button_text(dict(opties.papieren).get(opties.papier or "", opties.papier or "…")))
                 self.papier_rij.show()
             if opties.zijden:
                 self.zijden.zet(opties.zijden)
@@ -486,7 +486,7 @@ class PrinterInstellingen(QDialog):
             return
         menu_bij(self.papier_knop, [("vink" if k == self.gekozen.get("papier") else "document", tekst,
                                      (lambda k=k, tekst=tekst: (self.gekozen.__setitem__("papier", k),
-                                                                self.papier_knop.setText(tekst))))
+                                                                self.papier_knop.setText(button_text(tekst)))))
                                     for k, tekst in self.opties.papieren])
 
     def wijzigingen(self) -> dict[str, str]:

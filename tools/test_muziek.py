@@ -284,7 +284,7 @@ rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
 from PySide6.QtCore import QEventLoop, QMimeData, QPointF, Qt, QTimer, QUrl  # noqa: E402
-from PySide6.QtGui import QDropEvent  # noqa: E402
+from PySide6.QtGui import QAction, QDropEvent  # noqa: E402
 from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
@@ -436,7 +436,7 @@ klopt(list(v.nav) == ["nummers", "albums", "artiesten", "radio", "lijsten", "wac
 # The window's own title bar (design step 8): ≡ + "Muziek" over the sidebar, the search field truly centred, the
 # window buttons, a hairline; no old top row.
 from PySide6.QtCore import QPoint  # noqa: E402
-from PySide6.QtWidgets import QWidget  # noqa: E402
+from PySide6.QtWidgets import QMenu, QWidget  # noqa: E402
 import bugos_titlebar  # noqa: E402
 v.resize(1264, 680)
 v.show()
@@ -511,6 +511,23 @@ klopt([a.text() for a in m.actions() if a.text()] == ["Nieuwe afspeellijst…"],
 v.toon("nummers")
 m = v._playlist_menu([paden[0]])
 klopt([a.text() for a in m.actions() if a.text()] == ["Avondlijst", "Nieuwe afspeellijst…"], "'Add to playlist' menu")
+# B393: an & in a name is an & in the menu too (Qt takes a single one as 'the next letter is the Alt key': 'RB').
+v.lists.save("R&B", [paden[0]])
+_menus_393 = [v._playlist_menu([paden[0]])]
+
+
+class Menu393(QMenu):
+    def exec(self, *_a) -> None:
+        _menus_393.append(self)
+
+
+_folders_393, v.inst["mappen"], rk.QMenu = v.inst["mappen"], ["/music/Drum & Bass"], Menu393
+v._mappen_menu()
+v.inst["mappen"], rk.QMenu = _folders_393, QMenu
+_seen_393 = [QAction(x.text()).iconText() for m in _menus_393 for x in m.actions()]
+klopt("R&B" in _seen_393 and "/music/Drum & Bass" in _seen_393,
+      f"B393: a playlist and a folder with an & keep it in the menus ({_seen_393})")
+v.lists.delete("R&B")
 # The queue as a playlist.
 antwoorden[:] = ["Wachtrij van vandaag"]
 v.toon("wachtrij")

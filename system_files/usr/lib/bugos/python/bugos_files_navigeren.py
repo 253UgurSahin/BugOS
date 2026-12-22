@@ -13,7 +13,7 @@ import getpass
 import os
 from pathlib import Path
 
-from bugos_base import visible_name
+from bugos_base import button_text, visible_name
 from bugos_ui import lijn_icoon, platte_tip, px, t
 from bugos_drives import NoAnswer, Schijf, andere_plekken, mooie_maat, schijven
 from bugos_files_onderdelen import EXTRA_ROL
@@ -131,7 +131,7 @@ def vul_kruimels(vak: QFrame, lay: QHBoxLayout, delen: list[tuple[str, Path]], g
         else:
             maxw = kort
         zichtbaar = fm.elidedText(naam, Qt.TextElideMode.ElideMiddle, maxw)
-        k = QPushButton(zichtbaar.replace("&", "&&"))   # een & in een mapnaam is geen sneltoets (U210)
+        k = QPushButton(button_text(zichtbaar))   # een & in een mapnaam is geen sneltoets (U210)
         if zichtbaar != naam:
             k.setToolTip(platte_tip(naam))
         # Een schermlezer hoort de hele naam, ook als hij ingekort is; '…' zegt welke map hij opent (U281).
@@ -300,7 +300,7 @@ def vul_balk_kruimels(lay: QHBoxLayout, delen: list[tuple[str, Path]], ga_naar, 
         from bugos_ui import TITLE_BAR
         fm = QFontMetrics(bar_font(TITLE_BAR["title_weight"] if laatste else 400))
         zichtbaar = fm.elidedText(naam, Qt.TextElideMode.ElideMiddle, int(maxw * TEXT_SCALE))
-        k = TitleCrumb(zichtbaar.replace("&", "&&"))   # an & in a folder name is no shortcut (U210)
+        k = TitleCrumb(button_text(zichtbaar))   # an & in a folder name is no shortcut (U210)
         if zichtbaar != naam:
             k.setToolTip(platte_tip(naam))
         # A screen reader hears the whole name, also when it is shortened; '…' says which folder it opens (U281).

@@ -41,6 +41,7 @@ os.environ.update(LC_ALL="C.UTF-8", LANGUAGE="en", HOME=str(TMP / "home"), XDG_C
 os.environ.pop("BUGOS_INSTELLINGEN_VOORBEELD", None)
 
 from PySide6.QtCore import QThreadPool, Qt  # noqa: E402
+from PySide6.QtGui import QAction  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
 
@@ -219,6 +220,9 @@ ok(kwin_rows == ["Close window", "Maximize window", "Switch between windows", "S
 max_row = next(r for r in page.vak.findChildren(page_mod.Rij) if r.titel.text() == "Maximize window")
 ok(max_row.uitleg.text() == "Default: Win+PgUp" and "Win+PgUp, Win+Up" in [b.text() for b in max_row.findChildren(
     page_mod.Knop)], f"page: keys with 'Win', and the default under a changed shortcut ({max_row.uitleg.text()!r})")
+amp_row = page.rij(sc.Shortcut("kwin", "KWin", "Zoom", "Zoom", "Zoom", [META | 0x26]))   # the & key of an AZERTY keyboard
+amp_seen = QAction(amp_row.findChildren(page_mod.Knop)[0].text()).iconText()
+ok(amp_seen == "Win+&", f"B393: page: a shortcut with the & key shows it ({amp_seen!r})")
 ok(page_mod.key_text(META | K["E"]) == "Win+E" and page_mod.key_text(K["Meta"]) == "Win"
    and page_mod.key_text(CTRL | ALT | K["T"]) == "Ctrl+Alt+T", "key names: Win for the Windows key, like the Keyboard page")
 

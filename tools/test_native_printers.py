@@ -772,7 +772,8 @@ import bugos_settings_meldingen as sm  # noqa: E402
 import bugos_shell  # noqa: E402
 import bugos_ui  # noqa: E402
 from PySide6.QtCore import QThreadPool  # noqa: E402
-from PySide6.QtWidgets import QDialog  # noqa: E402
+from PySide6.QtGui import QAction  # noqa: E402
+from PySide6.QtWidgets import QDialog, QMenu  # noqa: E402
 
 app = mod.maak_app("bugos-settings", "bugos-settings", ["test"])
 kde_open: list = []
@@ -934,6 +935,28 @@ bi._VB.pop("printer_opties", None)
 
 # Printer toevoegen (test 27): de knop opent geen KDE meer maar het eigen venster.
 import bugos_settings_onderdelen as so  # noqa: E402
+
+# B393: an & in a name from outside is an & on a button and in a menu too (Qt takes a single one as 'the next letter is the
+# Alt key'): the paper of a printer here, the apps of Default apps in the same menu.
+_menus_393: list = []
+
+
+class Menu393(QMenu):
+    def exec(self, *_a) -> None:
+        _menus_393.append([QAction(a.text()).iconText() for a in self.actions()])
+        self.actions()[1].trigger()
+
+
+_opt_393 = bi.printer_opties("HP_LaserJet")
+_opt_393.papier, _opt_393.papieren = "a", [("a", "Plain & thin"), ("b", "Photo & card")]
+d.toon(_opt_393)
+_seen_393 = [QAction(d.papier_knop.text()).iconText()]
+so.QMenu = Menu393
+d.kies_papier()
+so.QMenu = QMenu
+_seen_393.append(QAction(d.papier_knop.text()).iconText())
+klopt(_seen_393 == ["Plain & thin", "Photo & card"] and _menus_393 == [["Plain & thin", "Photo & card"]],
+      f"B393: the paper names of a printer keep their & on the button and in the menu ({_seen_393}, {_menus_393})")
 
 klopt(pp.nieuw.text() == "Printer toevoegen" and pp.nieuw.parent().objectName() == "sectie_met_knop",
       "toevoegen: 'Printer toevoegen' staat rechts naast het kopje (sectie_met_knop, layout D10)")

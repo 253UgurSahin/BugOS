@@ -11,7 +11,8 @@ bugos_shortcuts (kglobalaccel over D-Bus).
 from __future__ import annotations
 
 import bugos_shortcuts as sc
-from bugos_ui import Chip, Groep, Knop, Rij, Zoekveld, announce, label, px, sectie, t, vraag_ja, zoeksleutel
+from bugos_ui import (Chip, Groep, Knop, Rij, Zoekveld, announce, button_text, label, px, sectie, t, vraag_ja,
+                      zoeksleutel)
 from bugos_settings_onderdelen import Blad, meer_knop, op_achtergrond, run_dialog
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeySequence
@@ -282,7 +283,7 @@ class ShortcutsPage(Blad):
         rl = QHBoxLayout(rechts)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(6)
-        knop = Knop(keys_text(s.keys) or t("Geen", "None"), "gewoon")
+        knop = Knop(button_text(keys_text(s.keys)) or t("Geen", "None"), "gewoon")   # (AZERTY has a key for &)
         knop.setToolTip(t("Klik en druk op de nieuwe toetsen", "Click and press the new keys"))
         knop.setAccessibleName(t("{name}: {keys}. Veranderen", "{name}: {keys}. Change").format(
             name=s.name, keys=keys_text(s.keys) or t("geen sneltoets", "no shortcut")))

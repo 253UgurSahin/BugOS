@@ -692,6 +692,10 @@ class FakeWindow:
     pass
 
 
+from PySide6.QtGui import QAction  # noqa: E402
+found = page_mod.FoundAppsDialog(None, [{"name": "Tom & Jerry", "path": r"C:\Games\tom.exe"}])
+shown = [QAction(b.text()).iconText() for b in found.boxes]
+check(shown == ["Tom & Jerry"], f"B393: Find apps shows an app name with its & ({shown})")
 page = page_mod.WindowsAppsPage(FakeWindow())
 page.resize(900, 900)
 page.show()

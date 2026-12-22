@@ -31,8 +31,8 @@ import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_videos as vd  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
-from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, announce, label, lijn_icoon, maak_app, start, t,  # noqa: E402
-                      uitvoeren)
+from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, announce, button_text, label, lijn_icoon,  # noqa: E402
+                      maak_app, start, t, uitvoeren)
 from PySide6.QtCore import (QDateTime, QEasingCurve, QEvent, QLocale, QObject, QPoint, QPointF,  # noqa: E402
                             QPropertyAnimation, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl,
                             Signal)
@@ -1537,7 +1537,7 @@ class Videos(QWidget):
 
     def _vul_mappen(self, m: QMenu) -> None:
         for map_ in self.inst["mappen"]:
-            sub = m.addMenu(lijn_icoon("map", "tekst", 18, gekozen=None), map_)
+            sub = m.addMenu(lijn_icoon("map", "tekst", 18, gekozen=None), button_text(map_))
             a = sub.addAction(t("Openen in Bestanden", "Open in Files"))
             a.triggered.connect(lambda _c=False, p=map_: start("bugos-files", p))
             if len(self.inst["mappen"]) > 1:
@@ -1730,7 +1730,7 @@ class Videos(QWidget):
                 # A playlist plays on by itself, like a music player.
                 QTimer.singleShot(0, lambda p=volgende: self.open_video(p))
             elif volgende:
-                self.k_hierna.setText(t(f"Volgende: {vd.toon_naam(volgende)}", f"Next: {vd.toon_naam(volgende)}"))
+                self.k_hierna.setText(t("Volgende: {name}", "Next: {name}").format(name=button_text(vd.toon_naam(volgende))))
                 self.k_hierna.show()
             self._toon_balken(blijf=True)
         self._knoppen_bij()
@@ -1959,7 +1959,7 @@ class Videos(QWidget):
         a.triggered.connect(lambda: self.kies_ondertitel(None))
         groep.addAction(a)
         for pad, naam in self.ondertitels:
-            a = m.addAction(naam or t("Ondertitels", "Subtitles"))
+            a = m.addAction(button_text(naam) or t("Ondertitels", "Subtitles"))
             a.setToolTip(pad)
             a.setCheckable(True)
             a.setChecked(self.ondertitel is not None and self.ondertitel.pad == pad)
@@ -1969,7 +1969,7 @@ class Videos(QWidget):
         if sporen:
             m.addSeparator()
             for i, md in enumerate(sporen):
-                a = m.addAction(self._spoor_naam(md, i))
+                a = m.addAction(button_text(self._spoor_naam(md, i)))
                 a.setCheckable(True)
                 a.setChecked(i == aan_spoor and self.ondertitel is None)
                 a.triggered.connect(lambda _c=False, n=i: self.kies_ondertitel(("spoor", n)))
@@ -1991,7 +1991,7 @@ class Videos(QWidget):
             groep.addAction(a)
             return
         for i, md in enumerate(sporen):
-            a = m.addAction(self._spoor_naam(md, i))
+            a = m.addAction(button_text(self._spoor_naam(md, i)))
             a.setCheckable(True)
             a.setChecked(i == self.speler.activeAudioTrack())
             a.triggered.connect(lambda _c=False, n=i: self.speler.setActiveAudioTrack(n))

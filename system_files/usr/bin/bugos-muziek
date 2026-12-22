@@ -29,8 +29,8 @@ import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
 import bugos_mpris  # noqa: E402
-from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Segment, TitleBar, label, lijn_icoon, maak_app,  # noqa: E402
-                      name_clear_button, ronde_knop, sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
+from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Segment, TitleBar, button_text, label, lijn_icoon,  # noqa: E402
+                      maak_app, name_clear_button, ronde_knop, sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QLocale, QModelIndex, QPoint, QRect, QSize,  # noqa: E402
                             QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap  # noqa: E402
@@ -1149,7 +1149,7 @@ class Muziek(QWidget):
     def _mappen_menu(self) -> None:
         m = QMenu(self)
         for map_ in self.inst["mappen"]:
-            sub = m.addMenu(lijn_icoon("map", "tekst", 18, gekozen=None), map_)
+            sub = m.addMenu(lijn_icoon("map", "tekst", 18, gekozen=None), button_text(map_))
             a = sub.addAction(t("Openen in Bestanden", "Open in Files"))
             a.triggered.connect(lambda _c=False, p=map_: start("bugos-files", p))
             a = sub.addAction(t("Niet meer in Muziek", "Remove from Music"))
@@ -1620,7 +1620,7 @@ class Muziek(QWidget):
             if self.detail_soort == "lijst" and name == self.detail_sleutel and \
                     self.stapel.currentWidget() is self.p_detail:
                 continue    # not into the playlist you are looking at
-            a = m.addAction(name)
+            a = m.addAction(button_text(name))
             a.triggered.connect(lambda _c=False, n=name: self.add_to_playlist(n, paden))
         if m.actions():
             m.addSeparator()

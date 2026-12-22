@@ -29,7 +29,7 @@ import shutil
 import time
 from pathlib import Path
 
-from bugos_ui import (Knop, Melding, Zijbalk, label, lijn_icoon, name_clear_button, px, ronde_knop, schermmaat, t,
+from bugos_ui import (Knop, Melding, Zijbalk, button_text, label, lijn_icoon, name_clear_button, px, ronde_knop, schermmaat, t,
                       vraag_ja, vraag_tekst)
 from bugos_shell import als_dialoog, qt_len
 from bugos_drives import NoAnswer, Schijf, openen_stappen, schijven
@@ -311,7 +311,7 @@ class KiesVenster(QDialog):
             keuze_w.setLayout(keuze_lay)
             for k in self.o.keuzes:
                 if not k.opties:                       # een vinkje
-                    w = QCheckBox(k.tekst)
+                    w = QCheckBox(button_text(k.tekst))
                     w.setChecked(k.gekozen == "true")
                     keuze_lay.addWidget(w)
                 else:

@@ -188,7 +188,8 @@ ed = importlib.util.module_from_spec(spec)
 lader.exec_module(ed)
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtGui import QColor, QFontMetricsF, QGuiApplication, QImage, QInputMethodEvent, QTextCursor  # noqa: E402
+from PySide6.QtGui import (QAction, QColor, QFontMetricsF, QGuiApplication, QImage, QInputMethodEvent,  # noqa: E402
+                           QTextCursor)
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QDialog, QMenu, QMenuBar, QTabBar  # noqa: E402
 
@@ -676,6 +677,14 @@ klopt(n1.inst["recent"][:1] == [str(docs / "eol.txt")] and ed.lees_instellingen(
       "File > Recent files: the file you saved is at the top, and remembered")
 n1._recent_bij()
 klopt(n1.recent_menu.actions()[0].text().startswith("eol.txt"), "the recent files menu shows it")
+# B393: an & in a name is an & in the menu too (Qt takes a single one as 'the next letter is the Alt key': 'RD.txt').
+_recent_393 = list(n1.inst["recent"])
+n1._onthoud_recent(docs / "R&D.txt")
+n1._recent_bij()
+_entry_393 = QAction(n1.recent_menu.actions()[0].text()).iconText()
+klopt(_entry_393.startswith("R&D.txt "), f"B393: the recent files menu shows 'R&D.txt' by its name ({_entry_393!r})")
+n1._deel("recent", _recent_393)
+n1._recent_bij()
 
 # B299: Settings > Privacy and security > Remember the files you opened, and Clear recent files.
 KDEGLOBALS = THUIS / ".config/kdeglobals"

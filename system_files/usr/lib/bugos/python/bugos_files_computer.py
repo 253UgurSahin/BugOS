@@ -28,7 +28,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from bugos_ui import K, Knop, label, lijn, lijn_icoon, lijn_pixmap, platte_tip, px, sectie_met_knop, start, t
+from bugos_ui import K, Knop, button_text, label, lijn, lijn_icoon, lijn_pixmap, platte_tip, px, sectie_met_knop, start, t
 from bugos_desktop import app_info, mooie_naam
 from bugos_drives import koppelingen, mooie_maat
 from bugos_files_plekken import Afgebroken, RUIMTE_SOORTEN, eigen_ruimte, plekken, tel_map, thuis, voorbeeld_ruimte
@@ -975,7 +975,7 @@ class Computer:
         self.ruimte_balk.zet(delen)
         knoppen = []
         for kleur_, tekst, pad in items:
-            k = QPushButton(tekst.replace("&", "&&"))   # (U210)
+            k = QPushButton(button_text(tekst))   # (U210)
             k.setObjectName("legenda")
             k.setIcon(stip_icoon(kleur_, hol=pad == "vrij"))
             k.setIconSize(QSize(12, 12))

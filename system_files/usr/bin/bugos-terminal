@@ -27,6 +27,7 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_terminal as bt  # noqa: E402
 import bugos_ui  # noqa: E402
+from bugos_base import visible_name  # noqa: E402
 from bugos_shell import vraag_ja, vraag_tekst  # noqa: E402
 from bugos_titlebar import TitleBar, TitleTabBar  # noqa: E402
 from bugos_ui import (CONFIG, K, label, lijn_icoon, maak_app, name_clear_button, ronde_knop, start, t,  # noqa: E402
@@ -1582,7 +1583,7 @@ class Terminal(QWidget):
         nu = self.stapel.currentWidget()
         for i, vak in enumerate(self.vakken()):
             v = vak.actief
-            if self.tabs.tabText(i) != v.naam:
+            if self.tabs.tabText(i) != visible_name(v.naam):
                 self.tabs.setTabText(i, v.naam)
             tip = v.map() or ""
             if v.scherm.titel:

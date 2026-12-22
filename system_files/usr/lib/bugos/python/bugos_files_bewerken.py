@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import bugos_phone_link as phone_link
-from bugos_ui import LIJN, lijn_icoon, start, t
+from bugos_ui import LIJN, button_text, lijn_icoon, start, t
 from bugos_ui import vraag_ja as _vraag_ja, vraag_tekst as _vraag_tekst
 from bugos_shell import VraagDialoog
 from bugos_desktop import app_mappen, lees_bureaublad, quarantine_can_start, vertaald
@@ -238,7 +238,7 @@ class Bewerken:
                 apps = openen_met_apps(gekozen[0])
                 sub = m.addMenu(lijn_icoon("apps", "tekst", 18, gekozen=None), t("Openen met", "Open with"))
                 for naam, bestand in apps:
-                    a = sub.addAction(naam)
+                    a = sub.addAction(button_text(naam))
                     a.triggered.connect(lambda _c=False, b=bestand, p=gekozen[0]: self.open_met(b, p))
                 if not apps:
                     geen = sub.addAction(t("Geen andere app gevonden", "No other app found"))

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-from bugos_ui import (K, Chip, Knop, Pagina, Rij, Schuif, StreepKnop, Venster, Zoekveld, kde_instelling, label,
+from bugos_ui import (K, Chip, Knop, Pagina, Rij, Schuif, StreepKnop, Venster, Zoekveld, button_text, kde_instelling, label,
                       lijn_icoon, ronde_knop, px, schaal_css, schermmaat, t, zoeksleutel)
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtWidgets import (
@@ -425,7 +425,7 @@ class Keuzes(QFrame):
         self.knoppen: dict[object, QPushButton] = {}
         for waarde, tekst in opties:
             # Gekozen: zacht rood met rode letters (zoals de zijbalk en de tabjes) en een korte rode streep eronder.
-            k = StreepKnop(tekst, "keus")
+            k = StreepKnop(button_text(tekst), "keus")
             k.clicked.connect(lambda _c=False, w=waarde: self.gekozen.emit(w))
             self.groep.addButton(k)
             self.knoppen[waarde] = k
@@ -516,7 +516,7 @@ def menu_bij(knop: QWidget, items: list[tuple[str, str, object]]) -> None:
     """Een klein menu onder een knop: [(icoon, tekst, actie), ...]."""
     m = QMenu(knop)
     for ic, tekst, actie in items:
-        a = m.addAction(lijn_icoon(ic, "tekst", 18, gekozen=None), tekst)
+        a = m.addAction(lijn_icoon(ic, "tekst", 18, gekozen=None), button_text(tekst))
         a.triggered.connect(lambda _c=False, f=actie: f())
     m.exec(knop.mapToGlobal(knop.rect().bottomLeft()))
 

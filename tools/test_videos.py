@@ -221,9 +221,9 @@ rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
 from PySide6.QtCore import QEvent, Qt  # noqa: E402
-from PySide6.QtGui import QFont, QKeyEvent  # noqa: E402
+from PySide6.QtGui import QAction, QFont, QKeyEvent  # noqa: E402
 from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 rk.videomap = lambda: VIDEOS
@@ -389,6 +389,28 @@ koppen = [a.defaultWidget().text() for a in gevangen[0].actions() if hasattr(a, 
 gekozen = [a.text() for a in gevangen[0].actions() if a.isChecked()]
 klopt(koppen == ["ONDERTITELS", "GELUID (TAAL)"] and gekozen == ["Nederlands", "Origineel"],
       f"CC: one small menu with subtitles and audio ({koppen}, {gekozen})")
+# B393: an & in a name is an & in a menu and on a button too (Qt takes a single one as 'the next letter is the Alt key').
+
+
+class Tracks393:
+    """A video with two sound tracks and one subtitle track, with a title of their own."""
+    subtitleTracks = lambda _self: [1]   # noqa: E731
+    audioTracks = lambda _self: [1, 2]   # noqa: E731
+    activeSubtitleTrack = activeAudioTrack = lambda _self: 0   # noqa: E731
+
+
+_was_393 = (v.speler, v.ondertitels, v.inst["mappen"], v.huidig)
+v.speler, v.ondertitels, v.inst["mappen"] = Tracks393(), [("/x.srt", "Salt & pepper")], ["/videos/Tom & Jerry"]
+v._spoor_naam = lambda md, _i: f"Q&A {md}"
+v._open_menu = lambda m, _k: gevangen.append(m)
+gevangen[:] = [QMenu()]
+v._vul_mappen(gevangen[0])
+v._ondertitel_menu()
+v.speler, v.ondertitels, v.inst["mappen"] = _was_393[:3]
+del v._open_menu, v._spoor_naam
+_seen_393 = [QAction(a.text()).iconText() for m in gevangen for a in m.actions()]
+klopt(all(x in _seen_393 for x in ("/videos/Tom & Jerry", "Salt & pepper", "Q&A 1", "Q&A 2")),
+      f"B393: folders, subtitles and sound tracks keep the & of their name in the menus ({_seen_393})")
 
 v.speler.pause()
 wacht(lambda: v.speler.playbackState() == P.PausedState, 2)
@@ -571,6 +593,12 @@ klopt(wacht(lambda: v.speler.mediaStatus() == S.EndOfMedia, 6) and v.k_hierna.is
       and "Aflevering 2" in v.k_hierna.text(), "aan het eind: een knop 'Volgende: Aflevering 2'")
 v.k_hierna.click()
 klopt(v.huidig == a2 and not v.k_hierna.isVisibleTo(v.s_boven), "de knop speelt aflevering 2")
+v._step = lambda _n: str(VIDEOS / "Serie" / "Tom & Jerry.mkv")   # B393
+v._status(S.EndOfMedia)
+del v._step
+klopt(QAction(v.k_hierna.text()).iconText() == "Volgende: Tom & Jerry",
+      f"B393: the button for the next video keeps the & of its name ({v.k_hierna.text()!r})")
+v.k_hierna.hide()
 toets(v, Qt.Key.Key_N, tekst="n")
 klopt(v.huidig == a10 and not v.a_volgende.isEnabled(), "N: aflevering 10, de laatste (dus geen 'volgende')")
 toets(v, Qt.Key.Key_N, Qt.KeyboardModifier.ShiftModifier, "N")

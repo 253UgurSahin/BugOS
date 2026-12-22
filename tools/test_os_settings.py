@@ -1770,16 +1770,20 @@ _asked518 = []
 _oud518, bi.verbind = bi.verbind, lambda *a, **kw: (_asked518.append((a, kw)), (True, ""))[1]
 from PySide6.QtWidgets import QInputDialog as _QID518
 _oud_exec518, _oud_tv518 = _QID518.exec, _QID518.textValue
-_QID518.exec = lambda self: 1
+_gevraagd518 = []
+_QID518.exec = lambda self: (_gevraagd518.append(self.labelText()), 1)[1]
 _wp518 = venster.paginas["wifi"]
 _teller518 = {"n": 0}
-_QID518.textValue = lambda self: (_teller518.__setitem__("n", _teller518["n"] + 1), "Verstopt" if _teller518["n"] <= 2 else "geheim")[1]
+_QID518.textValue = lambda self: (_teller518.__setitem__("n", _teller518["n"] + 1), "Tom & Jerry" if _teller518["n"] <= 2 else "geheim")[1]
 _wp518.verbind_verborgen()
 wacht()
 _QID518.exec, _QID518.textValue = _oud_exec518, _oud_tv518
 bi.verbind = _oud518
-klopt(_asked518 == [(("Verstopt", "geheim"), {"verborgen": True})] and "Verstopt" in _wp518.melding.tekst.text(),
+klopt(_asked518 == [(("Tom & Jerry", "geheim"), {"verborgen": True})] and "Tom & Jerry" in _wp518.melding.tekst.text(),
       f"U109: 'Ander netwerk…' verbindt met de naam en het wachtwoord die je typt ({_asked518}, {_wp518.melding.tekst.text()})")
+from PySide6.QtGui import QAction as _QAction393
+_vraag393 = _QAction393(_gevraagd518[1]).iconText()   # the text belongs to the box under it: there Qt takes a single & as 'Alt key'
+klopt("'Tom & Jerry'" in _vraag393, f"B393: the question for the password names the network with its & ({_vraag393!r})")
 # U499: bluetooth aan na de vliegtuigstand: eerst wachten tot de kaart er is, dan pas aanzetten.
 _sys499 = Path(tempfile.mkdtemp(prefix="bugos-sys-"))
 (_sys499 / "class" / "bluetooth" / "hci0").mkdir(parents=True)

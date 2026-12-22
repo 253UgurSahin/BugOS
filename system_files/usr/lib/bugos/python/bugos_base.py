@@ -250,6 +250,12 @@ def visible_name(name: str) -> str:
     return name.translate(_MARKS)
 
 
+def button_text(name: str) -> str:
+    """A name from outside as the text of a button, a menu entry, a tick box, a tab or a label that belongs to a box. Qt takes a
+    single & there as 'the next letter is the Alt key' and leaves it out: the folder 'R&D' was 'RD' in a menu (B393)."""
+    return visible_name(name).replace("&", "&&")
+
+
 def fit_name(stem: str, ext: str, extra: str = "", limit: int = 255) -> str:
     """stem + extra + ext as one file name. A name can be 255 bytes long: the stem is cut off when it does not fit."""
     if len(os.fsencode(ext)) > 40:   # an oddly long "extension": part of the name

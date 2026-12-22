@@ -29,7 +29,7 @@ import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_titlebar import DETAIL_LINE, TitleBar, TitleTabBar  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, KeuzeKaart, Knop, label, lijn_icoon, maak_app,  # noqa: E402
+from bugos_ui import (CONFIG, K, Banner, KeuzeKaart, Knop, button_text, label, lijn_icoon, maak_app,  # noqa: E402
                       name_clear_button, ronde_knop, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QEvent, QFileSystemWatcher, QLocale, QMargins, QModelIndex, QPoint, QPointF, QRect,  # noqa: E402
                             QRectF, QSize, QSizeF, QStandardPaths, Qt, QTimer, QUrl, Signal)
@@ -934,7 +934,7 @@ class FormPaneel(QScrollArea):
                 stip = Stip()
                 self.stippen[f.name] = stip
                 kop.addWidget(stip, 0, Qt.AlignmentFlag.AlignVCenter)
-                naam = label(f.label, "veldnaam", wrap=True)
+                naam = label(button_text(f.label), "veldnaam", wrap=True)   # it belongs to the box (setBuddy)
                 naam.setBuddy(ed)
             kop.addWidget(naam, 1)
             if meer_paginas:
@@ -1977,7 +1977,7 @@ class PdfLezer(QWidget):
         recent = self.plekken.recent(6)
         self.recent_kop.setVisible(bool(recent))
         for pad in recent:
-            k = Knop(pad.name, "stil", "lijn:document")
+            k = Knop(button_text(pad.name), "stil", "lijn:document")
             k.setToolTip(str(pad))
             k.clicked.connect(lambda _c=False, p=pad: self.open_pad(str(p)))
             self.recent_lijst.addWidget(k, 0, Qt.AlignmentFlag.AlignHCenter)

@@ -2051,6 +2051,41 @@ from bugos_files_bewerken import openen_met_apps  # noqa: E402
 
 _om = [n for n, _p in openen_met_apps(_c / "brief.txt")]
 klopt("Kladblok" in _om and "Geheim" not in _om, f"C-01: Openen met: de apps voor tekst, zonder verborgen ({_om})")
+# B393: an & in a name is an & on the screen. Qt takes a single one in the text of a menu entry or a button as 'the next letter
+# is the Alt key', so the folder 'R&D' was 'RD' in Move to. QAction.iconText() is the text as Qt shows it.
+from PySide6.QtGui import QAction as _Action393  # noqa: E402
+from PySide6.QtWidgets import QMenu as _Menu393  # noqa: E402
+from bugos_files_navigeren import TitleCrumb as _Kruimel393  # noqa: E402
+from bugos_titlebar import text_width as _tw393  # noqa: E402
+import bugos_files_plekken as _pl393  # noqa: E402
+
+
+def _shown_in(menu) -> list[str]:
+    return [_Action393(a.text()).iconText() for a in menu.actions() if a.text()]
+
+
+_rd = thuis / "R&D"
+_rd.mkdir()
+klopt(_pl393.zet_vast(_rd, True), "B393: a folder with an & in its name is pinned")
+(_apps / "cartoons.desktop").write_text("[Desktop Entry]\nType=Application\nName=Tom & Jerry\nExec=cartoons %f\n")
+(_apps / "mimeinfo.cache").write_text("[MIME Cache]\ntext/plain=kladblok.desktop;cartoons.desktop;\n")
+_m = _Menu393()
+venster.move_copy_menus(_m, [_c / "brief.txt"])
+_in_menus = {a.menu().objectName(): _shown_in(a.menu()) for a in _m.actions() if a.menu()}
+klopt(set(_in_menus) == {"move_to", "copy_to"} and all("R&D" in x for x in _in_menus.values()),
+      f"B393: Move to and Copy to show the folder 'R&D' by its name ({_in_menus})")
+_m = venster.maak_menu(venster.lijst.visualRect(_idx("brief.txt")).center())
+_in_open = next(_shown_in(a.menu()) for a in _m.actions() if a.menu() and a.text() == "Openen met")
+klopt("Tom & Jerry" in _in_open, f"B393: Open with shows the app 'Tom & Jerry' by its name ({_in_open})")
+_was_393 = venster.huidig
+venster.ga_naar(_rd)
+_crumb_393 = venster.findChildren(_Kruimel393)[-1]
+klopt(_Action393(_crumb_393.text()).iconText() == "R&D" and abs(_crumb_393.text_width() - _tw393("R&D", _crumb_393.weight())) < 0.01,
+      f"B393: and so does the path ({_crumb_393.text()!r})")
+venster.ga_naar(_was_393)
+_pl393.zet_vast(_rd, False)
+_rd.rmdir()
+(_apps / "cartoons.desktop").unlink()
 # D-01: een .exe (of .msi/.deb/.rpm) dubbelklikken gaat rechtstreeks naar BugOS' eigen helper, niet via kde-open
 # (KIO weigerde: "het starten van uitvoerbare bestanden is niet toegestaan"). En 'Openen met' noemt die helper, ook al
 # is zijn .desktop-bestand verborgen voor het startmenu.

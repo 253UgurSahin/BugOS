@@ -40,7 +40,7 @@ import bugos_teksteditor_vergelijk as tv  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_recent import remembers_recent  # noqa: E402
 from bugos_shell import VraagDialoog  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, Knop, label, lijn_icoon, maak_app, start, t,  # noqa: E402
+from bugos_ui import (CONFIG, K, Banner, Knop, button_text, label, lijn_icoon, maak_app, start, t,  # noqa: E402
                       uitvoeren, vraag_ja, vraag_tekst)
 from bugos_titlebar import TitleBar, TitleTabBar, fitted_font  # noqa: E402
 from PySide6.QtCore import (QDateTime, QEvent, QFileInfo, QFileSystemWatcher, QLocale, QObject, QPoint, QPointF,  # noqa: E402
@@ -2869,7 +2869,7 @@ class Teksteditor(QWidget):
             plek = str(pad.parent)
             if plek == thuis or plek.startswith(thuis + "/"):
                 plek = "~" + plek[len(thuis):]
-            a = m.addAction(f"{pad.name}    {plek}")
+            a = m.addAction(button_text(f"{pad.name}    {plek}"))
             a.setToolTip(tekst)
             a.triggered.connect(lambda _c=False, p=tekst: self.open_recent(p))
         if self.inst["recent"]:

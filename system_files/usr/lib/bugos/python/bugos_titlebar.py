@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
 )
 
 import bugos_ui  # SCHAAL and the theme via the module: maak_app sets them when the app starts
-from bugos_ui import K, TITLE_BAR, WINDOW_GLYPHS, name_clear_button, px, ring_zichtbaar, t
+from bugos_ui import K, TITLE_BAR, WINDOW_GLYPHS, button_text, name_clear_button, px, ring_zichtbaar, t
 
 # The list of apps that draw their own bar (one desktop id per line). The BugOS KWin decoration reads the same file
 # and leaves out its own bar for these apps; see own_title_bar_active().
@@ -1199,6 +1199,18 @@ class TitleTabBar(QTabBar):
             k.setAttribute(Qt.WidgetAttribute.WA_Hover)
             k.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             k.installEventFilter(self)
+
+    # ------------------------------------------------------------------------------------------ names ---
+    # QTabBar takes a single & in a name as the Alt key of the tab, and leaves it out for a screen reader: it gets button_text.
+    # Everyone who asks for the name gets it as it is drawn.
+    def addTab(self, name: str) -> int:  # noqa: N802
+        return super().addTab(button_text(name))
+
+    def setTabText(self, index: int, name: str) -> None:  # noqa: N802
+        super().setTabText(index, button_text(name))
+
+    def tabText(self, index: int) -> str:  # noqa: N802
+        return super().tabText(index).replace("&&", "&")
 
     # ------------------------------------------------------------------------------------- per-tab state ---
     def tabInserted(self, index: int) -> None:  # noqa: N802

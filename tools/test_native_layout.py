@@ -418,7 +418,7 @@ import importlib.util  # noqa: E402
 import bugos_ui  # noqa: E402
 from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtGui import QColor, QImage  # noqa: E402
+from PySide6.QtGui import QAction, QColor, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QLineEdit, QVBoxLayout, QWidget  # noqa: E402
 
 fouten = 0
@@ -584,6 +584,8 @@ _rijhouder = QWidget()
 _rl = QVBoxLayout(_rijhouder)
 _rl.setContentsMargins(0, 0, 0, 0)
 _rg = Groep()
+_seen_393 = QAction(Keuzes([("a", "Profile R&D")]).knoppen["a"].text()).iconText()
+klopt(_seen_393 == "Profile R&D", f"B393: a choice shows the & of its name, such as a mouse profile ({_seen_393!r})")
 _keuzes = Keuzes([(5, "5 min"), (10, "10 min"), (15, "15 min"), (30, "30 min"), (0, "Never")])
 _rij = Rij("klok", "Sleep when you do nothing", "Saves power.", _keuzes)
 _rg.voeg(_rij)

@@ -186,7 +186,7 @@ def child(theme: str, scale: str, lang: str) -> int:
     sys.dont_write_bytecode = True
     from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
     from PySide6.QtGui import (
-        QColor, QContextMenuEvent, QCursor, QFontMetricsF, QImage, QKeySequence, QMouseEvent, QShortcut, QWindow,
+        QAccessible, QColor, QContextMenuEvent, QCursor, QFontMetricsF, QImage, QKeySequence, QMouseEvent, QShortcut, QWindow,
     )
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import (
@@ -744,6 +744,16 @@ def child(theme: str, scale: str, lang: str) -> int:
           f"{tag} set_glyph: a 13 px glyph and the tab gap before the name")
     tt.set_glyph(0, None)
     check(tt.glyph(0) is None and abs(tt.tile_width(0) - w0) < 0.01, f"{tag} set_glyph(None) takes the glyph away")
+    # B393: an & in the name of a file: the tab keeps it, a screen reader says it, and it is no Alt key that jumps to the tab.
+    named = tb.TitleTabBar()
+    named.addTab("Q&A.txt")
+    named.addTab("two")
+    named.setTabText(1, "R&D.txt")
+    named.set_unsaved(1, True)   # lays the tabs out again
+    spoken = [QAccessible.queryAccessibleInterface(named).child(i).text(QAccessible.Text.Name) for i in (0, 1)]
+    keys = [QKeySequence.mnemonic(QTabBar.tabText(named, i)).toString() for i in (0, 1)]
+    check([named.tabText(i) for i in (0, 1)] == ["Q&A.txt", "R&D.txt"] and spoken == ["Q&A.txt", "R&D.txt"] and keys == ["", ""],
+          f"{tag} an & in a tab's name is shown and spoken, and is no Alt key ({spoken}, {keys})")
     ta = tb.TitleTabBar(close="active")
     ta.addTab("a.pdf")
     ta.addTab("b.pdf")

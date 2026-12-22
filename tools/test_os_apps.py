@@ -1659,7 +1659,8 @@ from bugos_widgets import label as _label  # noqa: E402
 _w = _label("<h1>GRATIS WIFI</h1>")
 klopt(_w.textFormat() == Qt.TextFormat.PlainText, "U210: een naam van buiten (wifi, bestand) wordt geen opmaak")
 _nav = (ROOT / "system_files/usr/lib/bugos/python/bugos_files_navigeren.py").read_text()
-klopt('QPushButton(zichtbaar.replace("&", "&&"))' in _nav, "U210: een & in een mapnaam (R&D) wordt geen sneltoets")
+klopt("QPushButton(button_text(zichtbaar))" in _nav and "TitleCrumb(button_text(zichtbaar))" in _nav
+      and bugos_ui.button_text("R&D") == "R&&D", "U210: een & in een mapnaam (R&D) wordt geen sneltoets")
 klopt(winkel.app_naam({"naam": "Rekenmachine", "naam_en": "Calculator"}) in ("Rekenmachine", "Calculator")
       and "app_naam(app)" in (ROOT / "system_files/usr/bin/bugos-store").read_text().split("def installeer")[1][:400],
       "U209: de Winkel gebruikt overal de naam in jouw taal (ook bij installeren)")
