@@ -14,9 +14,9 @@ const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const THEME_BUTTON = /^(Dark|Light|Donker|Licht)$/;
 const WORDS = {
   '/': { wrong: 'Pretend something goes wrong', back: 'Pick yesterday', again: 'One more time', copy: 'Copy',
-    slider: 'Slide between light and dark' },
+    slider: 'Light or dark' },
   '/nl.html': { wrong: 'Doe alsof er iets misgaat', back: 'Kies gisteren', again: 'Nog een keer', copy: 'Kopieer',
-    slider: 'Schuif tussen licht en donker' },
+    slider: 'Licht of donker' },
 } as const;
 const HOMES = Object.keys(WORDS) as (keyof typeof WORDS)[];
 

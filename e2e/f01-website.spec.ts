@@ -180,7 +180,7 @@ test('F01-E4 keyboard only: Tab reaches the menu, the theme button works with En
 
 test('F01-E5 the light/dark slider works with the arrow keys', async ({ page }) => {
   await page.goto('/');
-  const slider = page.getByRole('slider', { name: 'Slide between light and dark' });
+  const slider = page.getByRole('slider', { name: 'Light or dark' });
   await slider.scrollIntoViewIfNeeded();
   await slider.focus();
   const before = Number(await slider.inputValue());

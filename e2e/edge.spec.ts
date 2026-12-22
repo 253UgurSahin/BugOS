@@ -155,7 +155,7 @@ test.describe('F01 keyboard only', () => {
   test('F01-K2 the light/dark slider: Tab reaches it, the arrow keys, Home and End move it, with a ring', async ({ page }) => {
     await withEvidence(page, 'F01-K2', async () => {
       await page.goto('/');
-      const slider = page.getByRole('slider', { name: 'Slide between light and dark' });
+      const slider = page.getByRole('slider', { name: 'Light or dark' });
       await tabTo(page, slider);
       await expectFocusRing(page);
       await expect(slider).toHaveValue('50');
@@ -355,7 +355,7 @@ test.describe('F01 network, phone and PWA', () => {
       await page.getByRole('button', { name: 'Menu' }).click();
 
       // The slider follows a finger (a drag), not only the keyboard.
-      const slider = page.getByRole('slider', { name: 'Slide between light and dark' });
+      const slider = page.getByRole('slider', { name: 'Light or dark' });
       await slider.scrollIntoViewIfNeeded();
       const box = (await slider.boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -408,6 +408,27 @@ test.describe('F01 screen reader labels', () => {
           const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
           expect(axe.violations.map((v) => `${scheme} ${v.id}: ${v.nodes.map((n) => String(n.target)).join(', ')}`)).toEqual([]);
         }
+      });
+    });
+  }
+
+  // B639: the name of the light/dark slider was only there for a screen reader. Plain rule 4: a field has a label that everybody sees.
+  for (const target of PAGES) {
+    test(`F01-A3 ${target}: every field has a label that you can see, and a screen reader says the same`, async ({ page }) => {
+      await withEvidence(page, `F01-A3-${target.replace(/\W+/g, '') || 'home'}`, async () => {
+        await page.goto(target);
+        const fields = await page.locator('input:not([type=hidden]), select, textarea').all();
+        for (const field of fields) {
+          const label = page.locator(`label[for="${await field.getAttribute('id')}"]`);
+          await label.scrollIntoViewIfNeeded();
+          await expect(label).toBeVisible();
+          const box = (await label.boundingBox())!;
+          expect(box.width * box.height, 'large enough to read').toBeGreaterThan(400);
+          await expect(field).toHaveAccessibleName((await label.innerText()).trim(), { ignoreCase: true });
+          await label.click();
+          await expect(field, 'a click on the label goes to the field').toBeFocused();
+        }
+        if (target !== '/404.html') expect(fields.length).toBeGreaterThan(0);
       });
     });
   }

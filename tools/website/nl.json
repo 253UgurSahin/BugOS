@@ -470,8 +470,8 @@
    "Kies waar je graag naar kijkt. Alles doet mee. Probeer het hieronder."
   ],
   [
-   "<span class=\"label\">Light or dark</span>",
-   "<span class=\"label\">Licht of donker</span>"
+   "<label class=\"label\" for=\"schuif\">Light or dark</label>",
+   "<label class=\"label\" for=\"schuif\">Licht of donker</label>"
   ],
   [
    ">You choose.<",
@@ -492,10 +492,6 @@
   [
    "<span class=\"etiket l\">Light</span><span class=\"etiket r\">Dark</span>",
    "<span class=\"etiket l\">Licht</span><span class=\"etiket r\">Donker</span>"
-  ],
-  [
-   "\"Slide between light and dark\"",
-   "\"Schuif tussen licht en donker\""
   ],
   [
    "<li class=\"rv\">trackers</li><li class=\"rv\" style=\"--d:.08s\">ads</li><li class=\"rv\" style=\"--d:.16s\">accounts</li>",
