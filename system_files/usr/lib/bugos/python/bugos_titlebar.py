@@ -54,6 +54,7 @@ OWN_TITLE_BAR_LIST = Path("/usr/share/bugos/own-title-bar")
 # The KWin decoration plugin that knows about the list. Under any other decoration (Aurorae, Breeze) KWin draws a bar
 # with window buttons itself.
 DECORATION = "org.bugos.decoration"
+OVER_VIDEO = "#FFFFFF"   # text and glyphs of the see-through bar: it lies on a dark strip in every theme (B399)
 
 
 # ============================================================================== who draws the window buttons ===
@@ -539,10 +540,10 @@ class BarButton(QAbstractButton):
         def k(naam: str) -> QColor:
             return _kleur(naam, self)
         if self.overlay:
-            wit = k("accent_tekst")
+            wit = QColor(OVER_VIDEO)
             if self.isDown() or self._hover:
                 if self.kind == "close":
-                    return k("knop_hoofd_druk" if self.isDown() else "knop_hoofd"), wit
+                    return k("knop_hoofd_druk" if self.isDown() else "knop_hoofd"), k("accent_tekst")
                 tegel = QColor(wit)
                 tegel.setAlphaF(0.22 if self.isDown() else 0.14)
                 return tegel, wit
@@ -589,7 +590,7 @@ class BarButton(QAbstractButton):
             p.drawRoundedRect(r.adjusted(lijn / 2, lijn / 2, -lijn / 2, -lijn / 2), straal - lijn / 2,
                               straal - lijn / 2)
         if ring_zichtbaar(self):
-            p.setPen(QPen(_kleur("accent", self), 2))
+            p.setPen(QPen(QColor(OVER_VIDEO) if self.overlay else _kleur("accent", self), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1), straal - 1, straal - 1)
         g = px(self.glyph_px)
@@ -870,7 +871,7 @@ class TitleLabel(QLabel):
 
     def colour(self) -> QColor:
         if self.overlay:
-            return _kleur("accent_tekst", self)
+            return QColor(OVER_VIDEO)
         return _kleur(self.ink if self.active else "tekst3", self)
 
     def sizeHint(self) -> QSize:  # noqa: N802

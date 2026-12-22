@@ -14,7 +14,8 @@
      Easier to see links to it, and the shortcut file exists.
   F. What is open already follows a change of theme: pictures, links and two small windows (B422).
   G. What is really painted, measured in the picture, in every theme: check boxes and radio buttons (B407), and what
-     lies on the accent colour, such as the knob of a switch and the icon of a main button (B397).
+     lies on the accent colour, such as the knob of a switch and the icon of a main button (B397), and the title bar
+     over a video (B399).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -338,7 +339,7 @@ for name in THEMES:
 
 
 import bugos_files_drag as fd  # noqa: E402
-from bugos_titlebar import BarButton  # noqa: E402
+from bugos_titlebar import BarButton, TitleBar  # noqa: E402
 from bugos_welcome_panel import Keuzerondje  # noqa: E402
 from bugos_widgets import Knop, Schuif  # noqa: E402
 from PySide6.QtCore import QRect, QSize, Qt  # noqa: E402
@@ -399,6 +400,43 @@ for name in THEMES:
     bad = {what: round(value, 2) for what, value in seen.items() if value < least[what]}
     check(not bad, f"{name}: you see what lies on the accent colour"
           + (f": not {bad}" if bad else f" (at least {min(v for w, v in seen.items() if 'off' not in w):.1f}:1)"))
+
+# The title bar over a video: a dark strip in every theme, so white in every theme.
+os.environ["BUGOS_TITLEBAR"] = "own"   # (with its own minimize, maximize and close)
+for name in THEMES:
+    set_theme(name)
+    film = QWidget()
+    film.setObjectName("film")
+    film.setStyleSheet("QWidget#film { background: black; }")
+    film.resize(600, 80)
+    bar = TitleBar(film, line=False, overlay=True)
+    back = bar.add_back(lambda: None, "Back")
+    title = bar.set_title("Film", gap=6)
+    film.show()
+    film.activateWindow()
+    app.processEvents()
+    parts = {"Back": back, "the title": title, **{b.accessibleName(): b for b in bar.window_buttons.buttons()}}
+
+
+    def on_the_film() -> list[float]:
+        picture = film.grab().toImage()
+        return [round(mark_on(picture, "#000000", QRect(part.mapTo(film, part.rect().topLeft()), part.size())), 1)
+                for part in parts.values()]
+
+
+    at_rest = on_the_film()
+    for part in (back, *bar.window_buttons.buttons()[:2]):
+        part._hover = True   # (the mouse is on it)
+    under_mouse = on_the_film()
+    back._hover = False
+    back.setFocus()
+    back.setProperty("ring", True)   # (reached with Tab)
+    edge = back.mapTo(film, back.rect().center())
+    ring = ratio(film.grab().toImage().pixelColor(edge.x(), back.mapTo(film, back.rect().topLeft()).y() + 1).name(), "#000000")
+    check(len(parts) == 5 and back.hasFocus() and min(at_rest + under_mouse) >= 12 and ring >= 3,
+          f"{name}: over a video you see {', '.join(parts)} ({at_rest}), also with the mouse on them ({under_mouse}), and the "
+          f"focus ring ({ring:.1f}:1)")
+    film.close()
 
 print()
 print("All good." if not failures else f"{failures} failure(s).")

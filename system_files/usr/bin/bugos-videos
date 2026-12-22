@@ -670,6 +670,11 @@ def beeldknop(icoon: str, tip: str, maat: int = 40, icoon_maat: int = 22) -> QPu
     return k
 
 
+def film_accent() -> str:
+    """The accent colour on the film, which is dark in every theme: white when the accent is a dark colour (Desert)."""
+    return K["accent"] if QColor(K["accent"]).lightness() >= 100 else WIT
+
+
 def zet_icoon(k: QPushButton, icoon: str, kleur: str = WIT) -> None:
     maat = k.iconSize().width()
     k.setIcon(lijn_icoon(icoon, kleur, maat, gekozen=None))
@@ -1221,7 +1226,7 @@ class Videos(QWidget):
             QWidget#doek QSlider#tijdschuif {{ min-height: 22px; }}
             QWidget#doek QSlider#tijdschuif::groove:horizontal {{ height: 4px; background: rgba(255,255,255,0.28);
                 border-radius: 2px; }}
-            QWidget#doek QSlider#tijdschuif::sub-page:horizontal {{ background: {K['accent']}; border-radius: 2px; }}
+            QWidget#doek QSlider#tijdschuif::sub-page:horizontal {{ background: {film_accent()}; border-radius: 2px; }}
             QWidget#doek QSlider#tijdschuif::handle:horizontal {{ background: white; border: none;
                 width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }}
             QWidget#doek QSlider#volumeschuif::groove:horizontal {{ height: 4px; background: rgba(255,255,255,0.28);
@@ -1782,7 +1787,7 @@ class Videos(QWidget):
         self.a_vorige.setText(t("Vorige in de afspeellijst", "Previous in the playlist") if in_lijst
                               else t("Vorige video in de map", "Previous video in the folder"))
         self.k_lijst.setVisible(bool(self.queue))
-        zet_icoon(self.k_lijst, "afspeellijst", K["accent"] if self.paneel.isVisible() else WIT)
+        zet_icoon(self.k_lijst, "afspeellijst", film_accent() if self.paneel.isVisible() else WIT)
         self.a_volgende.setEnabled(volgende)
         self.a_vorige.setEnabled(vorige)
         vol = self.isFullScreen()

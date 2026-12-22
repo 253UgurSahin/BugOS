@@ -599,7 +599,7 @@ klopt(wacht(lambda: v.speler.mediaStatus() == S.EndOfMedia, 6) and v.k_hierna.is
       and "Aflevering 2" in v.k_hierna.text(), "aan het eind: een knop 'Volgende: Aflevering 2'")
 # That button has the accent colour: its words and its icon are clear in every theme (as on "Open another video").
 import bugos_ui  # noqa: E402
-from painted import mark_on  # noqa: E402
+from painted import luminance, mark_on, ratio  # noqa: E402
 from PySide6.QtCore import QRect  # noqa: E402
 from PySide6.QtWidgets import QPushButton  # noqa: E402
 
@@ -612,6 +612,23 @@ for _theme in ("", *bugos_ui.CONTRAST_THEMES):
              mark_on(_other.grab().toImage(), bugos_ui.K["accent"])]
     klopt(min(_seen) >= (6 if _theme else 3.5), f"{_theme or 'light'}: the icon and the words on 'Next' and on 'Open "
           f"another video' are clear ({', '.join(f'{x:.1f}' for x in _seen)}:1)")
+    # On the dark film: how far you are, and the button of the playlist while that is open.
+    _line = v.tijdbalk.schuif
+    _line.blockSignals(True)
+    _line.setValue((_line.minimum() + _line.maximum()) // 2)
+    _line.blockSignals(False)
+    v.queue, _queue = [a1], v.queue
+    v.toggle_panel()
+    app.processEvents()
+    _image = v.grab().toImage()
+    _at = [_line.mapTo(v, QPoint(_line.width() * part // 4, _line.height() // 2)) for part in (1, 3)]
+    _seen_part, _rest = (max((_image.pixelColor(p.x(), p.y() + dy).name() for dy in (-1, 0, 1)), key=luminance) for p in _at)
+    _button = mark_on(_image, "#000000", QRect(v.k_lijst.mapTo(v, QPoint(0, 0)), v.k_lijst.size()))
+    klopt(v.paneel.isVisible() and ratio(_seen_part, _rest) >= 1.5 and _button >= 3,
+          f"{_theme or 'light'}: on the film you see how far you are ({_seen_part} and {_rest}, {ratio(_seen_part, _rest):.1f}:1) "
+          f"and the button of the open playlist ({_button:.1f}:1)")
+    v.toggle_panel()
+    v.queue = _queue
 bugos_ui.zet_thema(False, app, contrast="")
 v.k_hierna.click()
 klopt(v.huidig == a2 and not v.k_hierna.isVisibleTo(v.s_boven), "de knop speelt aflevering 2")
