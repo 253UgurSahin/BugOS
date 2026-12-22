@@ -150,11 +150,14 @@ def kwin_herlees() -> None:
 
 
 def kwin_sneltoets(naam: str) -> bool:
-    """Doe wat een sneltoets van KWin doet (bv. view_zoom_in), zonder dat je de toetsen hoeft te kennen."""
+    """Doe wat een sneltoets van KWin doet (bv. view_zoom_in), zonder dat je de toetsen hoeft te kennen. False when KWin has no
+    such shortcut (the shortcuts of an effect are only there while it is loaded): invokeShortcut itself does not say so (B418)."""
     if VOORBEELD:
         return True
-    return draai("gdbus", "call", "--session", "--dest", "org.kde.kglobalaccel", "--object-path", "/component/kwin",
-                 "--method", "org.kde.kglobalaccel.Component.invokeShortcut", naam, timeout=5)[0] == 0
+    bel = ("gdbus", "call", "--session", "--dest", "org.kde.kglobalaccel", "--object-path", "/component/kwin", "--method")
+    if f"'{naam}'" not in draai(*bel, "org.kde.kglobalaccel.Component.shortcutNames", timeout=5)[1]:
+        return False
+    return draai(*bel, "org.kde.kglobalaccel.Component.invokeShortcut", naam, timeout=5)[0] == 0
 
 
 # ============================================================ onderdelen ===

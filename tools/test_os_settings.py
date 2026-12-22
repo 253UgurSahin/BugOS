@@ -414,6 +414,8 @@ def _kde(work, *args, disk="works", effective="", reader=True):
         ran.append(cmd[0])
         if cmd[0] == "kreadconfig6":
             return 0, effective + "\n"
+        if cmd[0] == "gdbus":
+            return 0, "(true,)\n"   # KWin: the effect is loaded
         if cmd[0] != "kwriteconfig6":
             return 0, ""
         if disk == "works":

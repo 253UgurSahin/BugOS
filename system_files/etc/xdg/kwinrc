@@ -124,6 +124,10 @@ fallapartEnabled=false
 cubeEnabled=false
 sheetEnabled=false
 #
+# Invert the colours (Win+Ctrl+I, and Settings > Accessibility): KWin leaves this effect off, and then its shortcut does not
+# exist. It draws nothing until you use it.
+invertEnabled=true
+#
 # Wat BugOS zelf regelt, staat hier NIET (anders zou een /etc/xdg-waarde die keuzes in de war sturen):
 #   blur, contrast, slidingpopups  bugos-light-mode zet ze uit op een oude of trage computer
 #   zoom, shakecursor              Instellingen > Makkelijker zien (vergrootglas, muis schudden). Shake to find the

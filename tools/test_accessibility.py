@@ -57,7 +57,9 @@ STORE: dict[tuple[str, str, str], str] = {}     # the user's own KDE files
 SYSTEM: dict[tuple[str, str, str], str] = {("kdeglobals", "KDE", "AnimationDurationFactor"): "0.85"}   # /etc/xdg
 CALLS: list[tuple[str, ...]] = []
 FAKE = {"wpctl": "node.features.audio.mono\nnode.restore-default-targets\n", "mono": "false",
-        "kwin": "kwin 6.4.5", "vk": True, "flatpak": 1}
+        "kwin": "kwin 6.4.5", "vk": True, "flatpak": 1,
+        # KWin's effects: a graphics card (without one KWin 6.8 has no /Effects at all), and the effects that are loaded.
+        "gpu": True, "loaded": {"zoom", "systembell"}}
 
 
 def _arg(cmd: list[str], flag: str) -> str:
@@ -97,6 +99,24 @@ def fake_draai(*cmd: str, invoer: str | None = None, timeout: int = 15) -> tuple
         return 0, ""
     if c[0] == "flatpak":
         return FAKE["flatpak"], ""
+    if c[0] == "gdbus" and "--method" in c:
+        method, args = c[c.index("--method") + 1], c[c.index("--method") + 2:]
+        loaded = FAKE["loaded"] if FAKE["gpu"] else set()
+        if method.startswith("org.kde.kwin.Effects."):
+            if not FAKE["gpu"]:
+                return 1, "Error: GDBus.Error:org.freedesktop.DBus.Error.UnknownObject: No such object path '/Effects'\n"
+            what, effect = method.rsplit(".", 1)[1], args[0]
+            if what == "isEffectLoaded":
+                return 0, "(true,)\n" if effect in loaded else "(false,)\n"
+            if what == "loadEffect":     # KWin says true only when it loads the effect now
+                new = effect not in loaded
+                loaded.add(effect)
+                return 0, "(true,)\n" if new else "(false,)\n"
+            if what == "unloadEffect":
+                loaded.discard(effect)
+        if method.endswith(".Component.shortcutNames"):      # an effect that is not loaded has no shortcuts
+            return 0, f"""({["Window Close"] + ["Invert"] * ("invert" in loaded) + ["view_zoom_in"] * ("zoom" in loaded)},)\n"""
+        return 0, "()\n"       # also the answer to invokeShortcut for a shortcut that does not exist
     return 0, ""
 
 
@@ -183,12 +203,33 @@ check(STORE[("kwinrc", "Plugins", "colorblindnesscorrectionEnabled")] == "false"
 
 check(not bz.kwin_effect("invert"), "Invert colours: not offered without KWin's invert effect")
 (effects / "invert.json").touch()
-STORE[("kwinrc", "Plugins", "invertEnabled")] = "false"
+
+
+def invoked(name: str) -> bool:
+    return any(c[-1] == name and "invokeShortcut" in " ".join(c) for c in calls_of("gdbus"))
+
+
+# KWin leaves this effect off. The shortcut belongs to the effect: not loaded, then there is nothing to press (B418).
 CALLS.clear()
 ok = bz.kleuren_omkeren()
-check(ok and bz.kwin_effect("invert") and STORE[("kwinrc", "Plugins", "invertEnabled")] == "true"
-      and any(c[-1] == "Invert" and "invokeShortcut" in " ".join(c) for c in calls_of("gdbus")),
-      "Invert colours: the effect enabled first, then KWin's Invert shortcut (Windows key + Ctrl + I)")
+check(ok and STORE.get(("kwinrc", "Plugins", "invertEnabled")) == "true" and "invert" in FAKE["loaded"] and invoked("Invert"),
+      "Invert colours: the effect is turned on and loaded first, then KWin's Invert shortcut (Windows key + Ctrl + I)")
+CALLS.clear()
+ok = bz.kleuren_omkeren()
+check(ok and invoked("Invert") and not calls_of("kwriteconfig6"), "Invert colours again: only the shortcut, the effect is there")
+check(bz.vergrootglas(1) and invoked("view_zoom_in"), "Magnifier: KWin's own shortcut")
+
+# KWin loads no effects without a graphics card, or when it cannot draw them. Settings may not say that it worked (B418).
+CALLS.clear()
+FAKE["gpu"] = False
+check(bz.kleuren_omkeren() is False and not invoked("Invert"), "no graphics card: Invert colours says that it did not work")
+check(bz.vergrootglas(1) is False, "no graphics card: the Magnifier says that it did not work")
+check(bz.zet_kleurfilter("grijs") is False and bz.kleurfilter() == "uit",
+      f"no graphics card: a colour filter did not work, and it is Off ({bz.kleurfilter()})")
+check(bz.zet_flits(True) is False and not bz.flits(), "no graphics card: the flash for alerts did not work, and it is off")
+FAKE["gpu"] = True
+check(bz.zet_kleurfilter("grijs") is not False and bz.kleurfilter() == "grijs" and bz.zet_kleurfilter("uit") is not False,
+      "with a graphics card: a colour filter works, on and off")
 
 (effects / "plugin.so").touch()
 (effects / "script").mkdir()
@@ -297,6 +338,14 @@ settle()
 check(bi._VB["kleurfilter"] == "deuteranopie" and page.filter_knop.text().startswith("Red-green (green weak"),
       "page: choosing a colour filter saves it and shows its name")
 check("Windows key + Ctrl + Enter" in page.lezer_rij.uitleg.text(), "page: the screen reader names its shortcut")
+bi._VB["kleurfilter"] = "uit"
+real_filter, bi.zet_kleurfilter = bi.zet_kleurfilter, lambda _filter: False
+page.zet_filter("grijs")
+settle()
+check(page.melding.isVisibleTo(page.window()) and page.melding.tekst.text() == "That did not work."
+      and page.filter_knop.text() == "Off", f"page: a colour filter that did not work says so, and the button says Off "
+      f"({page.melding.tekst.text()!r}, {page.filter_knop.text()!r})")
+bi.zet_kleurfilter = real_filter
 
 # What this image cannot do is hidden, and logged; a card with nothing left goes with its heading.
 state = (False, False, True, False, False, False, False, True, False, "zwart", [], "uit", False, False, False, False,

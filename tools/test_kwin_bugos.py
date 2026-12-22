@@ -59,7 +59,8 @@ EFFECTEN = {
 # Wat uit moet (roadmap #5 en de rustige animaties) en wat aan moet.
 MOET_UIT = {"overview", "windowview", "tileseditor", "windowaperture", "eyeonscreen", "fullscreen", "magiclamp",
             "wobblywindows", "glide", "fade", "fallapart", "cube", "sheet"}
-MOET_AAN = {"scale", "squash"}
+# invert: KWin leaves it off, and then the shortcut that Settings > Accessibility names (Win+Ctrl+I) does not exist (B418).
+MOET_AAN = {"scale", "squash", "invert"}
 # Groepen waarin KWin maar één effect tegelijk aanzet (X-KWin-Exclusive-Category): er moet er hooguit één aan staan.
 GROEPEN = {"openen/sluiten": {"scale", "glide", "fade"}, "minimaliseren": {"squash", "magiclamp"},
            "bureaublad tonen": {"windowaperture", "eyeonscreen"}}

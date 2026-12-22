@@ -371,9 +371,19 @@ def kwin_versie() -> tuple[int, int]:
     return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
 
 
-def _effect_dbus(methode: str, naam: str) -> None:
-    _c.draai("gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", "/Effects", "--method",
-             f"org.kde.kwin.Effects.{methode}", naam, timeout=5)
+def _effect_dbus(methode: str, naam: str) -> bool:
+    """Ask KWin's effects something. True only when KWin says true: without a graphics card it has no effects, and no answer."""
+    code, uit = _c.draai("gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", "/Effects", "--method",
+                         f"org.kde.kwin.Effects.{methode}", naam, timeout=5)
+    return code == 0 and uit.strip() == "(true,)"
+
+
+def _load_effect(naam: str) -> bool:
+    """Turn a KWin effect on, now and at every sign-in. False when KWin did not load it, or when it was not saved."""
+    saved = _c.kde_schrijf("kwinrc", "Plugins", f"{naam}Enabled", "true")
+    _c.kwin_herlees()
+    _effect_dbus("loadEffect", naam)   # (KWin also answers false when it was loaded already)
+    return _effect_dbus("isEffectLoaded", naam) and saved
 
 
 # KWin's colour blindness correction effect (Mode in [Effect-colorblindnesscorrection]): 0 protanopia, 1 deuteranopia,
@@ -406,26 +416,27 @@ def kleurfilter() -> str:
 
 
 def zet_kleurfilter(filter_: str) -> bool:
+    """False when it was not saved, or KWin did not load the filter (no graphics card): then it is off again."""
     if _c.VOORBEELD:
         _c._VB["kleurfilter"] = filter_
         return True
     aan = filter_ in KLEURFILTER_MODE
-    saved = not aan or _c.kde_schrijf("kwinrc", f"Effect-{KLEURFILTER}", "Mode", str(KLEURFILTER_MODE[filter_]))
-    saved = _c.kde_schrijf("kwinrc", "Plugins", f"{KLEURFILTER}Enabled", "true" if aan else "false") and saved
-    _c.kwin_herlees()
     if aan:
-        _effect_dbus("loadEffect", KLEURFILTER)
-        _effect_dbus("reconfigureEffect", KLEURFILTER)
-    else:
-        _effect_dbus("unloadEffect", KLEURFILTER)
-    return saved
+        saved = _c.kde_schrijf("kwinrc", f"Effect-{KLEURFILTER}", "Mode", str(KLEURFILTER_MODE[filter_]))
+        if _load_effect(KLEURFILTER) and saved:
+            _effect_dbus("reconfigureEffect", KLEURFILTER)
+            return True
+    saved = _c.kde_schrijf("kwinrc", "Plugins", f"{KLEURFILTER}Enabled", "false")
+    _c.kwin_herlees()
+    _effect_dbus("unloadEffect", KLEURFILTER)
+    return saved and not aan
 
 
 def kleuren_omkeren() -> bool:
-    """Invert the screen's colours, or back (KWin's Invert effect, like Windows key + Ctrl + I)."""
-    if not _c.VOORBEELD and _c.kde_lees("kwinrc", "Plugins", "invertEnabled", "true") != "true":
-        _c.kde_schrijf("kwinrc", "Plugins", "invertEnabled", "true")
-        _c.kwin_herlees()
+    """Invert the screen's colours, or back, with the shortcut of KWin's Invert effect (Windows key + Ctrl + I). That shortcut
+    only exists when the effect is loaded: /etc/xdg/kwinrc turns it on, because KWin itself does not."""
+    if not _c.VOORBEELD and not _effect_dbus("isEffectLoaded", "invert") and not _load_effect("invert"):
+        return False
     return _c.kwin_sneltoets("Invert")
 
 
@@ -446,17 +457,15 @@ def flits() -> bool:
 
 
 def zet_flits(aan: bool) -> bool:
+    """False when it was not saved, or KWin did not load the effect that flashes (no graphics card): then it is off again."""
     if _c.VOORBEELD:
         _c._VB["flits"] = aan
         return True
-    saved = _c.kde_schrijf("kaccessrc", "Bell", "VisibleBell", "true" if aan else "false")
-    if aan:
-        saved = _c.kde_schrijf("kwinrc", "Plugins", f"{FLITS_EFFECT}Enabled", "true") and saved
+    gelukt = not aan or _load_effect(FLITS_EFFECT)
+    saved = _c.kde_schrijf("kaccessrc", "Bell", "VisibleBell", "true" if aan and gelukt else "false")
     _c.kwin_herlees()
-    if aan:
-        _effect_dbus("loadEffect", FLITS_EFFECT)
     _effect_dbus("reconfigureEffect", FLITS_EFFECT)
-    return saved
+    return gelukt and saved
 
 
 MONO = "node.features.audio.mono"
