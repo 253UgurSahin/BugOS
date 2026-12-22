@@ -37,7 +37,7 @@ def maak_venster():
         TITLE_BAR, Banner, Chip, Groep, Kaart, Knop, Rij, SchakelRij, TitleBar, Voortgang, label, pagina, px, schuifbaar,
         sectie, start,
     )
-    from PySide6.QtCore import QProcess, Qt, QUrl
+    from PySide6.QtCore import QProcess, Qt, QTimer, QUrl
     from PySide6.QtGui import QDesktopServices
     from PySide6.QtWidgets import (
         QCheckBox, QGridLayout, QHBoxLayout, QInputDialog, QMenu, QMessageBox, QVBoxLayout, QWidget,
@@ -522,8 +522,11 @@ def maak_venster():
         def stop(self) -> None:
             self.gestopt = True
             self.wachtrij.clear()
-            if self.proces is not None:
-                self.proces.kill()
+            proces = self.proces
+            if proces is not None:
+                proces.terminate()   # not kill: this way rclone removes its half file itself (B179)
+                # Without a connection it can take minutes to say goodbye to the cloud.
+                QTimer.singleShot(5000, lambda: proces.kill() if self.proces is proces else None)
 
         # ------------------------------------------------------------ running rclone
         def draai(self, cmd: list[str]) -> None:

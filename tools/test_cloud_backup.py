@@ -42,7 +42,7 @@ NEP = TMP / "bin" / "rclone"
 NEP.parent.mkdir()
 NEP.write_text(f'''#!{sys.executable}
 """A fake rclone for tools/test_cloud_backup.py."""
-import json, os, shutil, sys, time
+import json, os, shutil, signal, sys, time
 from pathlib import Path
 WOLK = Path({str(WOLK)!r})
 args = sys.argv[1:]
@@ -145,6 +145,11 @@ elif cmd == "copy":
             if nooit_over and d.exists():
                 continue
             d.parent.mkdir(parents=True, exist_ok=True)
+            if os.environ.get("NEP_RCLONE_SLOW"):
+                # As the real one: first to <name>.<hash>.partial, which it removes itself when it is asked to stop.
+                half = d.with_name(d.name + ".17ea6442.partial")
+                signal.signal(signal.SIGTERM, lambda *_a: (half.unlink(missing_ok=True), sys.exit(143)))
+                half.write_bytes(b"half"); time.sleep(30)
             shutil.copy2(f, d)
     print(json.dumps({{"level": "warning", "msg": "Transferred", "stats": {{"bytes": totaal, "totalBytes": totaal}}}}),
           file=sys.stderr)
@@ -208,6 +213,7 @@ _cmd = bc.copy_command(od, HOME / "Documents", "x:y")
 klopt(_cmd[3] == "copy" and "sync" not in _cmd and "--exclude" in _cmd and "*.part" in _cmd,
       "backing up is 'copy' (never deletes in the cloud), half downloads stay home")
 _terug = dict(bc.restore_commands(od, "woonkamer-pc", ["DOCUMENTS"]))["DOCUMENTS"]
+klopt("*.partial" in _cmd, "B179: a half file that rclone left behind does not go to the cloud")
 klopt("--ignore-existing" in _terug and _terug[4].endswith("BugOS-backup/woonkamer-pc/Documents"),
       "restore: never overwrites a file on your computer")
 klopt("OneDrive" in bc.explain('oauth2: "deleted_client" "The OAuth client was deleted."', gd)
@@ -503,6 +509,25 @@ v.stop()
 wacht(v)
 klopt(_stop_te_zien and "Gestopt" in v.melding.tekst.text() and v.slot is None and v.zoekt is None,
       f"backup: you can stop it from the first moment ({v.melding.tekst.text()!r})")
+
+# B179: Stop during a restore killed rclone, and its half file with a strange name stayed in your folder.
+_slow = _doc.parent.parent / "slow" / "Music"
+_slow.mkdir(parents=True)
+(_slow / "song.flac").write_text("a long song")
+os.environ["NEP_RCLONE_SLOW"] = "1"
+v.neem_slot()
+v.begin("terug", bc.restore_commands(od, "slow", ["MUSIC"]))
+_eind = time.monotonic() + 15
+while not (_half := list((HOME / "Music").glob("*.partial"))) and time.monotonic() < _eind:
+    app.processEvents()
+    time.sleep(0.01)
+v.stop()
+wacht(v)
+del os.environ["NEP_RCLONE_SLOW"]
+_left = [x.name for x in (HOME / "Music").glob("song*")]
+klopt(len(_half) == 1 and _left == [] and "Gestopt" in v.melding.tekst.text() and v.slot is None,
+      f"B179: Stop during a restore leaves no half file behind ({_half}, {_left}, {v.melding.tekst.text()!r})")
+shutil.rmtree(_slow.parent)
 
 # A full cloud: said in plain words, and remembered as not done.
 os.environ["NEP_RCLONE_VOL"] = "1"

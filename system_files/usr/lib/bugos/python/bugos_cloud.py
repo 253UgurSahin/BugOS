@@ -67,8 +67,8 @@ FOLDERS = [
 ]
 DEFAULT_FOLDERS = ["DOCUMENTS", "PICTURES", "DESKTOP"]   # videos and music fill a free cloud quickly
 
-# Never worth sending: half-downloaded files and the lock files of office programs.
-EXCLUDE = ["*.part", "*.crdownload", "*.tmp", ".~lock.*#", "~$*", ".Trash-*/**"]
+# Never worth sending: half-downloaded files (*.partial: rclone's own) and the lock files of office programs.
+EXCLUDE = ["*.part", "*.partial", "*.crdownload", "*.tmp", ".~lock.*#", "~$*", ".Trash-*/**"]
 
 
 def folder_label(xdg: str) -> str:
