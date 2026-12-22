@@ -363,7 +363,7 @@ ed = importlib.util.module_from_spec(spec)
 lader.exec_module(ed)
 
 from PySide6.QtCore import Qt, QTimer  # noqa: E402
-from PySide6.QtGui import (QAction, QColor, QFontMetricsF, QGuiApplication, QImage, QInputMethodEvent,  # noqa: E402
+from PySide6.QtGui import (QAccessible, QAction, QColor, QFontMetricsF, QGuiApplication, QImage, QInputMethodEvent,  # noqa: E402
                            QTextCursor)
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QDialog, QMenu, QMenuBar, QTabBar  # noqa: E402
@@ -561,6 +561,12 @@ b2.setPlainText(_many)
 w.zoekbalk.veld.setText("fout")
 QTest.qWait(20)
 klopt(w.zoekbalk.teller.text() == "1 van 20.000+", f"25,000 matches: the counter ({w.zoekbalk.teller.text()})")
+
+
+def read_out(painted) -> str:
+    """What a screen reader finds in a part that the app draws itself: the item that the keyboard is at, else the part."""
+    node = QAccessible.queryAccessibleInterface(painted)
+    return (node.focusChild() or node).text(QAccessible.Text.Name)
 
 
 def _line() -> int:
@@ -1202,6 +1208,34 @@ if _x is not None and _x.isVisible():
     _x.click()
 klopt(_x is not None and w4.inhoud.currentWidget() is w4.splitser and w4.tabs.isVisible(),
       "compare: the × on the compare tab (under the mouse) goes back to the file too")
+# B468: take a change over with the keyboard, and what a screen reader says there.
+w4.vergelijk(proj / "oud.txt")
+_arrows = w4.vergelijker.pijlen
+_heard = [read_out(_arrows)]
+klopt(ed.QApplication.focusWidget() is _arrows, "compare: the keyboard is at the arrows at once")
+for _key in (Qt.Key.Key_Down, Qt.Key.Key_Down, Qt.Key.Key_Up):
+    QTest.keyClick(_arrows, _key)
+    _heard.append(read_out(_arrows))
+_one = ("Verschil 1 van 2. Links: Nieuwe titelbalk laten zien. Rechts: Nieuwe titelbalk laten zien en testen")
+_two = "Verschil {} van {}. Links: Iconen: later. Rechts: Iconen opnieuw tekenen. Bestanden: zoekbalk"
+klopt(_heard == ["2 verschillen", _one, _two.format(2, 2), _one], f"compare: Down and Up go along the changes, each with its texts ({_heard})")
+QTest.keyClick(_arrows, Qt.Key.Key_Return)
+klopt(w4.blad().tekst().split("\n")[1] == "Nieuwe titelbalk laten zien." and _arrows.hasFocus()
+      and read_out(_arrows) == _two.format(1, 1), f"compare: Enter takes it over and goes to the next one ({read_out(_arrows)})")
+QTest.keyClick(_arrows, Qt.Key.Key_Space)
+klopt(w4.blad().tekst() == (proj / "oud.txt").read_text() and read_out(_arrows) == "Geen verschillen", "compare: and Space the last one")
+QTest.keyClick(_arrows, Qt.Key.Key_Return)
+w4.blad().undo()
+w4.blad().undo()
+klopt(w4.verschil_label.text() == "2 verschillen" and w4.blad().tekst().startswith("Vergadering dinsdag\nNieuwe titelbalk laten zien en"),
+      "compare: each one is a step to undo")
+_long = ed.tv.Vergelijker()
+_long.zet(proj / "oud.txt", "a\n\nb\n", w4.blad())
+_long.volgende()
+klopt(len(read_out(_long.pijlen)) < 600 and ed.tv.spoken(["x" * 500]) == "x" * 199 + "…" and ed.tv.spoken(["", " "]) == "lege regel",
+      f"compare: a long change is told in short ({read_out(_long.pijlen)})")
+_long.stop()
+w4.stop_vergelijken()
 klopt(not w4.vergelijk(proj / "bestaat-niet.txt") and w4.inhoud.currentWidget() is w4.splitser,
       "compare with a file that is not there: a message, nothing changes")
 

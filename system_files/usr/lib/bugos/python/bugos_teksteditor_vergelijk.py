@@ -4,7 +4,8 @@ Jip-en-Janneke:
   - Left the other file (an older version, say), right the file you are working on.
   - What is only on the left is light red, what is new on the right light green; inside a changed line the words
     that differ are a little darker.
-  - The arrow in the middle takes that change over from the left, with one click (Ctrl+Z puts it back).
+  - The arrow in the middle takes that change over from the left, with one click (Ctrl+Z puts it back). With the
+    keyboard: Up and Down go along the changes, Enter takes one over.
   - '3 differences' at the top, with up and down to jump from one to the next.
 The comparing itself (which lines, which words) is in bugos_teksteditor.py, without a window.
 """
@@ -15,11 +16,12 @@ import functools
 from collections.abc import Callable
 from pathlib import Path
 
+import bugos_accessible
 import bugos_teksteditor as te
 import bugos_ui
 from bugos_ui import K, label, lijn_icoon, t
 from PySide6.QtCore import QDateTime, QLocale, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import (QColor, QFont, QPainter, QTextBlockFormat, QTextCharFormat, QTextCursor)
+from PySide6.QtGui import (QColor, QFont, QPainter, QPen, QTextBlockFormat, QTextCharFormat, QTextCursor)
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QTextEdit, QVBoxLayout, QWidget
 
 
@@ -39,6 +41,21 @@ def tijd_tekst(pad: Path | None) -> str:
     if dagen == 1:
         return t(f"gisteren {uur}", f"yesterday {uur}")
     return QLocale().toString(moment.date(), QLocale.FormatType.ShortFormat)
+
+
+def count_text(n: int) -> str:
+    if n == 0:
+        return t("Geen verschillen", "No differences")
+    if n == 1:
+        return t("1 verschil", "1 difference")
+    return t("{n} verschillen", "{n} differences").format(n=n)
+
+
+def spoken(lines: list[str]) -> str:
+    """These lines for a screen reader: in short, without an end sign (the next piece starts after it)."""
+    text = " ".join(" ".join(lines[:20]).split())
+    text = text if len(text) <= 200 else text[:199] + "…"
+    return text.rstrip(".") or t("lege regel", "blank line")
 
 
 def _tint(sleutel: str, alfa: int) -> QColor:
@@ -196,7 +213,8 @@ class Vak(QTextEdit):
 
 
 class Pijlen(QWidget):
-    """The strip in the middle: an arrow at each change, to take it over from the left."""
+    """The strip in the middle: an arrow at each change, to take it over from the left. It has the keyboard: Up and Down go
+    along the changes, Enter or Space takes over the one you are at (B468)."""
 
     overnemen = Signal(int)
 
@@ -206,10 +224,49 @@ class Pijlen(QWidget):
         self.setObjectName("pijlen")
         self.setFixedWidth(bugos_ui.px(44))
         self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.vakken: list[tuple[QRectF, int]] = []
         self.onder_muis = -1
         self.setToolTip(t("Deze versie van links overnemen", "Take this version over from the left"))
+        bugos_accessible.items(self)
+
+    # The changes for a screen reader (bugos_accessible).
+    def item_count(self) -> int:
+        return len(self.v.lijst)
+
+    def item_name(self, i: int) -> str:
+        change = self.v.lijst[i]
+        left, right = self.v.links.regels[slice(*change.links)], self.v.rechts.regels[slice(*change.rechts)]
+        said = [t("Verschil {n} van {total}", "Difference {n} of {total}").format(n=i + 1, total=len(self.v.lijst))]
+        if left:
+            said.append(t("Links: {text}", "Left: {text}").format(text=spoken(left)))
+        if right:
+            said.append(t("Rechts: {text}", "Right: {text}").format(text=spoken(right)))
+        return ". ".join(said)
+
+    def item_rect(self, i: int) -> QRect:
+        return next((vak.toAlignedRect() for vak, nr in self.vakken if nr == i), QRect())
+
+    def current_item(self) -> int:
+        return self.v.huidig
+
+    def bij(self) -> None:
+        """Other changes, or you went to another one."""
+        self.setAccessibleName(count_text(len(self.v.lijst)))
+        self.update()
+        bugos_accessible.moved(self)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if e.key() == Qt.Key.Key_Down:
+            self.v.volgende()
+        elif e.key() == Qt.Key.Key_Up:
+            self.v.vorige()
+        elif e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.overnemen.emit(self.v.huidig)
+            self.v.ga_naar(max(0, self.v.huidig))        # (the next one is in its place: show it)
+        else:
+            super().keyPressEvent(e)
 
     def plekken(self) -> list[tuple[QRectF, int]]:
         """The arrows on screen, each with the number of its change."""
@@ -243,6 +300,10 @@ class Pijlen(QWidget):
                 p.drawRoundedRect(vak, 6, 6)
             icoon = lijn_icoon("rechts", "accent" if i == self.v.huidig else "tekst2", 16, gekozen=None)
             icoon.paint(p, vak.adjusted(4, 4, -4, -4).toAlignedRect())
+            if i == self.v.huidig and bugos_ui.ring_zichtbaar(self):
+                p.setPen(QPen(QColor(K["accent"]), 2))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(vak.adjusted(1, 1, -1, -1), 6, 6)
         p.end()
 
     def _bij(self, pos: QPointF) -> int:
@@ -297,6 +358,7 @@ class Vergelijker(QWidget):
             if vak is self.links:
                 self.pijlen = Pijlen(self)
                 self.pijlen.overnemen.connect(self.neem_over)
+                self.setFocusProxy(self.pijlen)        # (while comparing you start there with the keyboard)
                 lay.addWidget(self.pijlen)
         # Scrolling one side scrolls the other one too.
         for a, b in ((self.links, self.rechts), (self.rechts, self.links)):
@@ -371,7 +433,7 @@ class Vergelijker(QWidget):
                   else tijd_tekst(self.blad.pad))
         self.kop_links.setText(f"{naam_l} · {tijd_l}" if tijd_l else naam_l)
         self.kop_rechts.setText(f"{naam_r} · {tijd_r}" if tijd_r else naam_r)
-        self.pijlen.update()
+        self.pijlen.bij()
         self.aantal_veranderd.emit(len(self.lijst))
 
     def neem_over(self, i: int) -> None:
@@ -420,7 +482,7 @@ class Vergelijker(QWidget):
         self.links.setTextCursor(QTextCursor(blok))
         midden = self.links.document().documentLayout().blockBoundingRect(blok).center().y()
         self.links.verticalScrollBar().setValue(round(midden - self.links.viewport().height() / 2))
-        self.pijlen.update()
+        self.pijlen.bij()
 
     def volgende(self) -> None:
         self.ga_naar(self.huidig + 1)

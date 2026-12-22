@@ -35,6 +35,7 @@ def klopt(voorwaarde: bool, wat: str) -> None:
         fouten += 1
 
 
+import bugos_accessible  # noqa: E402
 import bugos_tekens as bt  # noqa: E402
 import bugos_ui  # noqa: E402
 
@@ -131,7 +132,8 @@ klopt(bt.lees_recent() == ["€"], "rare waarden worden overgeslagen")
 cfg.unlink()
 
 # ------------------------------------------------------------------ 5. het venster
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt  # noqa: E402
+from PySide6.QtGui import QAccessible  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -202,6 +204,49 @@ QTest.keyClick(ro, Qt.Key.Key_Right)
 klopt(w.teken == "$", "pijltje rechts: volgend teken")
 QTest.keyClick(ro, Qt.Key.Key_Down)
 klopt(ro.huidig == 2 + ro.kolommen(), "pijltje omlaag: een rij verder")
+# B468: a screen reader hears the character that you are at. Each one is a thing of its own: when only the name of the grid
+# changes, Orca says nothing if the new name looks like the old one (left and right quotation mark).
+_told: list[tuple[str, int, QRect]] = []
+
+
+def _listen(e) -> None:
+    node = e.accessibleInterface()
+    _told.append((node.text(QAccessible.Text.Name), QAccessible.uniqueId(node), node.rect()))
+
+
+_send, bugos_accessible.send = bugos_accessible.send, _listen
+QTest.keyClick(ro, Qt.Key.Key_Home)
+klopt(not _told, "without a screen reader nothing is told")
+QAccessible.setActive(True)
+ro.kies(ro.tekens.index("‘") - 1)
+_told.clear()
+QTest.keyClick(ro, Qt.Key.Key_Right)
+QTest.keyClick(ro, Qt.Key.Key_Right)
+klopt([n for n, _i, _r in _told] == [bt.naam("‘"), bt.naam("’")] and w.naam.text() == bt.naam("’") and _told[0][1] != _told[1][1],
+      f"each arrow key tells a screen reader the character that you are at ({[n for n, _i, _r in _told]})")
+klopt(_told[-1:] and _told[-1][2] == QRect(ro.mapToGlobal(ro.rect_van(ro.huidig).topLeft()), ro.rect_van(ro.huidig).size()),
+      "and where it is, for a magnifier that follows the keyboard")
+_told.clear()
+w.open_bij("valuta")
+_money = _told[-1:]
+w.open_bij("veel")
+klopt([n for n, _i, _r in _money + _told[-1:]] == [bt.naam(bt.GROEP["valuta"].tekens[0]), "Euroteken"] and _money[0][1] != _told[-1][1]
+      and ro.accessibleName() == "Veelgebruikt", f"another group: other characters, under the name of the group ({ro.accessibleName()})")
+w.zoekveld.setFocus()
+_told.clear()
+ro.setFocus()
+QTest.qWait(20)
+klopt([n for n, _i, _r in _told[-1:]] == ["Euroteken"], "and when the keyboard comes to the grid")
+_other = app_mod.Rooster()
+_other.zet(["a", "b"])
+_id = QAccessible.uniqueId(QAccessible.queryAccessibleInterface(_other).child(1))
+klopt(QAccessible.accessibleInterface(_id).isValid(), "a second grid has its own characters")
+_other.deleteLater()
+QApplication.sendPostedEvents(_other, QEvent.Type.DeferredDelete.value)
+klopt(QAccessible.accessibleInterface(_id) is None, "and they go with it")
+QAccessible.setActive(False)
+bugos_accessible.send = _send
+ro.kies(2 + ro.kolommen())
 QTest.keyClick(ro, Qt.Key.Key_End)
 klopt(ro.huidig == len(ro.tekens) - 1, "End: het laatste teken")
 QTest.keyClick(ro, Qt.Key.Key_Home)
@@ -240,7 +285,7 @@ klopt(w.zoekveld.text() == "" and w.groep == "recent" and w.groepen.sleutel(w.gr
 w.zoekveld.setText("zzqqxx")
 w.zoekklok.timeout.emit()
 klopt(ro.tekens == [] and "Niets gevonden" in ro.leeg_tekst and not w.k_kopieer.isEnabled()
-      and w.aantal.text() == "", "niets gevonden: dat zegt hij, en Kopiëren kan niet")
+      and w.aantal.text() == "" and ro.accessibleName() == ro.leeg_tekst, "niets gevonden: dat zegt hij, en Kopiëren kan niet")
 w.zoekveld.setText("€")
 w.zoekklok.timeout.emit()
 klopt(ro.tekens == ["€"], "een geplakt teken zoeken")

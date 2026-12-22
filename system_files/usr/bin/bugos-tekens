@@ -22,6 +22,7 @@ import sys
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
+import bugos_accessible  # noqa: E402
 import bugos_tekens as bt  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
 import bugos_ui  # noqa: E402
@@ -66,6 +67,7 @@ class Rooster(QAbstractScrollArea):
         self.huidig = -1
         self.wijs = -1
         self.emoji = False
+        bugos_accessible.items(self)
 
     # ------------------------------------------------------------------ maten
     def vak(self) -> int:
@@ -110,6 +112,7 @@ class Rooster(QAbstractScrollArea):
     def kies(self, i: int) -> None:
         if not self.tekens:
             self.huidig = -1
+            bugos_accessible.moved(self)
             self.gekozen.emit("")
             return
         i = max(0, min(i, len(self.tekens) - 1))
@@ -122,6 +125,20 @@ class Rooster(QAbstractScrollArea):
             sb.setValue(sb.value() + r.bottom() - self.viewport().height() + bugos_ui.px(4))
         self.gekozen.emit(self.tekens[i])
         self.viewport().update()
+        bugos_accessible.moved(self)
+
+    # The characters for a screen reader (bugos_accessible).
+    def item_count(self) -> int:
+        return len(self.tekens)
+
+    def item_name(self, i: int) -> str:
+        return bt.naam(self.tekens[i], ENGLISH)
+
+    def item_rect(self, i: int) -> QRect:
+        return self.rect_van(i)
+
+    def current_item(self) -> int:
+        return self.huidig
 
     # ------------------------------------------------------------------ tekenen
     def paintEvent(self, _e) -> None:  # noqa: N802
@@ -495,6 +512,7 @@ class Tekens(QWidget):
         n = len(tekens)
         self.aantal.setText("" if not n else t("1 teken", "1 character") if n == 1 else
                             t(f"{n} tekens", f"{n} characters"))
+        self.rooster.setAccessibleName(titel if tekens else leeg)
         self.rooster.zet(tekens, leeg)
 
     def _zoek(self) -> None:

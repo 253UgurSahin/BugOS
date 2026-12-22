@@ -22,10 +22,11 @@ from decimal import Decimal
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
+import bugos_accessible  # noqa: E402
 import bugos_rekenmachine as rm  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_ui import CONFIG, K, Segment, TitleBar, label, maak_app, t, uitvoeren  # noqa: E402
-from PySide6.QtCore import QLocale, QPointF, QRectF, QSize, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtCore import QLocale, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QKeySequence, QLinearGradient, QPainter, QPen  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel,  # noqa: E402
                                QMenu, QSizePolicy, QVBoxLayout, QWidget)
@@ -205,21 +206,66 @@ class Toets(QAbstractButton):
 class Strook(QWidget):
     """The adding-machine strip: earlier sums run like a receipt above the number (step 9 design).
 
-    The newest sits at the bottom, older ones fade out at the top. Click one to go on with its result."""
+    The newest sits at the bottom, older ones fade out at the top. Click one to go on with its result, or go to it with
+    Tab and the arrow keys and press Enter (B468)."""
 
     gekozen = Signal(int)   # index into the history (0 = newest)
     REGEL = 28
+    PAD = 8                 # room for the focus ring next to the text
 
     def __init__(self, geschiedenis: list[tuple[str, Decimal]], getal):
         super().__init__()
         self.geschiedenis = geschiedenis
         self.getal = getal
         self._onder = -1
+        self.huidig = 0     # the sum that you are at with the keyboard
         self.setMouseTracking(True)
         self.setFixedHeight(bugos_ui.px(4 * self.REGEL + 4))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setToolTip(t("Klik op een som om verder te rekenen met de uitkomst", "Click a sum to go on with its result"))
+        bugos_accessible.items(self)
         self.setAccessibleName(t("Rekenstrook", "Adding-machine strip"))
+        self.bij()
+
+    # The sums that you see, for a screen reader (bugos_accessible).
+    def item_count(self) -> int:
+        return min(len(self.geschiedenis), self.height() // bugos_ui.px(self.REGEL))
+
+    def item_name(self, i: int) -> str:
+        som, uitkomst = self.geschiedenis[i]
+        return f"{som.removesuffix(' =')} = {self.getal(uitkomst)}"
+
+    def item_rect(self, i: int) -> QRect:
+        h = bugos_ui.px(self.REGEL)
+        return QRect(0, self.height() - (i + 1) * h, self.width(), h)
+
+    def current_item(self) -> int:
+        return self.huidig if self.geschiedenis else -1
+
+    def bij(self) -> None:
+        """Other sums, or you went to another one."""
+        n = self.item_count()
+        self.huidig = max(0, min(self.huidig, n - 1))
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus if n else Qt.FocusPolicy.NoFocus)
+        self.update()
+        bugos_accessible.moved(self)
+
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        self.huidig = 0
+        super().focusInEvent(e)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        n = len(self.geschiedenis)
+        step = {Qt.Key.Key_Up: 1, Qt.Key.Key_Down: -1, Qt.Key.Key_Home: n, Qt.Key.Key_End: -n}.get(e.key())
+        if step is not None:
+            self.huidig += step
+            self.bij()
+        elif e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space) and n:
+            self.gekozen.emit(self.huidig)
+        else:
+            if e.text():
+                self.window().setFocus()       # (you go on typing: that belongs to the sum)
+            super().keyPressEvent(e)
 
     def _regel_bij(self, y: float) -> int:
         """Which history entry is at height y (-1: none)."""
@@ -252,31 +298,33 @@ class Strook(QWidget):
         f.setFeature(QFont.Tag("tnum"), 1)   # figures of equal width, so the results line up
         streep = QPen(QColor(K["rand_sterk" if not bugos_ui.DONKER else "rand"]), 1, Qt.PenStyle.DashLine)
         streep.setDashPattern([3, 3])
+        breed = self.width() - 2 * bugos_ui.px(self.PAD)
         if not self.geschiedenis:
             p.setFont(f)
             p.setPen(QColor(K["tekst3"]))
-            p.drawText(QRectF(0, self.height() - h, self.width(), h), Qt.AlignmentFlag.AlignVCenter,
+            p.drawText(QRectF(bugos_ui.px(self.PAD), self.height() - h, breed, h), Qt.AlignmentFlag.AlignVCenter,
                        t("Je sommen komen hier te staan.", "Your sums will show up here."))
-        for i, (som, uitkomst) in enumerate(self.geschiedenis):
-            onder = self.height() - i * h
-            if onder <= 0:
-                break
-            vak = QRectF(0, onder - h, self.width(), h)
+
+        def regel(i: int, fel: bool) -> None:
+            som, uitkomst = self.geschiedenis[i]
+            vak = QRectF(bugos_ui.px(self.PAD), self.height() - (i + 1) * h, breed, h)
             p.setPen(streep)
             p.drawLine(vak.bottomLeft() + QPointF(0, -0.5), vak.bottomRight() + QPointF(0, -0.5))
-            fel = i == self._onder
             f.setWeight(QFont.Weight.Normal)
             p.setFont(f)
             p.setPen(QColor(K["tekst"] if fel else K["tekst3"]))
             uit = self.getal(uitkomst)
             fm = QFontMetrics(f)
-            ruimte = max(20, int(self.width() - fm.horizontalAdvance(uit) - bugos_ui.px(24)))
+            ruimte = max(20, int(breed - fm.horizontalAdvance(uit) - bugos_ui.px(24)))
             p.drawText(vak, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                        fm.elidedText(som.removesuffix(" ="), Qt.TextElideMode.ElideLeft, ruimte))
             f.setWeight(QFont.Weight.Medium)
             p.setFont(f)
             p.setPen(QColor(K["tekst"] if fel else K["tekst2"]))
             p.drawText(vak, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, uit)
+
+        for i in range(min(len(self.geschiedenis), -(-self.height() // h))):
+            regel(i, i == self._onder)
         # Older sums fade out at the top, like a receipt running out of the machine.
         verloop = QLinearGradient(0, 0, 0, self.height() * 0.55)
         achter = QColor(K["achter"])
@@ -284,6 +332,14 @@ class Strook(QWidget):
         achter.setAlpha(0)
         verloop.setColorAt(1, achter)
         p.fillRect(QRectF(0, 0, self.width(), self.height() * 0.55), verloop)
+        if self.geschiedenis and bugos_ui.ring_zichtbaar(self):
+            # The one you are at with the keyboard, over the fade: readable at the top too.
+            vak = QRectF(self.item_rect(self.huidig))
+            p.fillRect(vak, QColor(K["achter"]))
+            regel(self.huidig, True)
+            p.setPen(QPen(QColor(K["accent"]), 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(vak.adjusted(1, 1, -1, -1), 6, 6)
 
 
 class Rekenmachine(QWidget):
@@ -328,7 +384,7 @@ class Rekenmachine(QWidget):
         self.strook = Strook(self.geschiedenis, self.getal)
         self.strook.gekozen.connect(self._hist_gekozen)
         sl = QHBoxLayout()
-        sl.setContentsMargins(26, 4, 26, 0)
+        sl.setContentsMargins(26 - bugos_ui.px(Strook.PAD), 4, 26 - bugos_ui.px(Strook.PAD), 0)
         sl.addWidget(self.strook)
         lay.addLayout(sl)
 
@@ -713,12 +769,13 @@ class Rekenmachine(QWidget):
 
     def _hist_bij(self) -> None:
         self.a_wis_strook.setEnabled(bool(self.geschiedenis))
-        self.strook.update()
+        self.strook.bij()
 
     def _hist_gekozen(self, i: int) -> None:
         if 0 <= i < len(self.geschiedenis):
             som, uitkomst = self.geschiedenis[i]
             self.vorige_som, self.uitkomst, self.klaar, self.fout, self.som = som, uitkomst, True, "", ""
+            self.setFocus()
             self.bij()
 
     def wis_geschiedenis(self) -> None:

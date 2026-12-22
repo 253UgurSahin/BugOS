@@ -2937,13 +2937,7 @@ class Teksteditor(QWidget):
             w.setFocus()
 
     def _verschillen_bij(self, n: int) -> None:
-        if n == 0:
-            tekst = t("Geen verschillen", "No differences")
-        elif n == 1:
-            tekst = t("1 verschil", "1 difference")
-        else:
-            tekst = t(f"{n} verschillen", f"{n} differences")
-        self.verschil_label.set_text(tekst)
+        self.verschil_label.set_text(tv.count_text(n))
         self.k_verschil_op.setEnabled(n > 0)
         self.k_verschil_neer.setEnabled(n > 0)
 

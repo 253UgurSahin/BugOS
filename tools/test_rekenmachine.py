@@ -209,6 +209,7 @@ rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtGui import QAccessible  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -286,6 +287,12 @@ klopt(w.boven_regel.text() == "sqr(3)" and w.groot.text() == "9", "after =: x² 
 
 # B435: the keys x², √, |x|, ^, cos and n! on a negative number: the minus goes along.
 _strip = list(w.geschiedenis)
+
+
+def read_out(painted) -> str:
+    """What a screen reader finds in a part that the app draws itself: the item that the keyboard is at, else the part."""
+    node = QAccessible.queryAccessibleInterface(painted)
+    return (node.focusChild() or node).text(QAccessible.Text.Name)
 
 
 def with_keys(*codes: str) -> tuple[str, str]:
@@ -389,6 +396,35 @@ klopt([s for s, _ in w.geschiedenis] == ["6 × 7", "√(9)", "1.246,5 + 1", "1.2
       f"the strip: newest first ({[s for s, _ in w.geschiedenis]})")
 QTest.mouseClick(w.strook, Qt.MouseButton.LeftButton, pos=w.strook.rect().bottomLeft() + QPoint(10, -5))
 klopt(w.groot.text() == "42" and w.klaar, "click the bottom line of the strip: go on with that answer")
+# B468: the same with the keyboard, and the sum that you are at has a name for a screen reader.
+w.activateWindow()
+QTest.qWaitForWindowActive(w)
+w.setFocus()
+for _ in range(20):
+    QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Tab)
+    if w.strook.hasFocus():
+        break
+klopt(w.strook.hasFocus(), "Tab goes to the strip")
+_heard = [read_out(w.strook)]
+_looks = [w.strook.grab().toImage()]
+for _key in (Qt.Key.Key_Up,) * 4 + (Qt.Key.Key_Down, Qt.Key.Key_End, Qt.Key.Key_Home):
+    QTest.keyClick(w.strook, _key)
+    _heard.append(read_out(w.strook))
+    _looks.append(w.strook.grab().toImage())
+klopt(_heard == ["6 × 7 = 42", "√(9) = 3", "1.246,5 + 1 = 1.247,5", "1.234,5 + 3 × 4 = 1.246,5", "1.234,5 + 3 × 4 = 1.246,5",
+                 "1.246,5 + 1 = 1.247,5", "6 × 7 = 42", "1.234,5 + 3 × 4 = 1.246,5"],
+      f"Up and Down, Home and End go along the sums that you see ({_heard})")
+_row = [next((i for i in range(4) if _p.pixelColor(0, int(_p.height() - (i + .5) * _p.devicePixelRatio() * rk.bugos_ui.px(w.strook.REGEL))).name()
+              == rk.QColor(rk.K["accent"]).name()), None) for _p in _looks]
+klopt(_row == [0, 1, 2, 3, 3, 2, 0, 3], f"with a ring around the one you are at, also at the faded top ({_row})")
+QTest.keyClick(w.strook, Qt.Key.Key_Return)
+klopt(w.groot.text() == "1.246,5" and w.klaar and w.hasFocus(), "Enter takes its answer, and the keyboard goes back to the sum")
+w.strook.setFocus()
+QTest.keyClicks(w.strook, "8")
+QTest.keyClicks(QApplication.focusWidget(), "+1")
+QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Return)
+klopt(w.groot.text() == "9" and w.hasFocus(), f"when you type while the strip has the keyboard, that goes to the sum ({w.groot.text()})")
+del w.geschiedenis[0]
 w.strook.gekozen.emit(3)
 klopt(w.groot.text() == "1.246,5" and w.klaar, "an older sum: go on with its answer")
 toetsen("*2")
@@ -405,6 +441,8 @@ QTest.keyClick(w, Qt.Key.Key_H, Qt.KeyboardModifier.ControlModifier)
 klopt(w.strook.isVisible() and rk.lees_instellingen()["strook"], "Ctrl+H again: strip back")
 w.wis_geschiedenis()
 klopt(not w.geschiedenis and not w.a_wis_strook.isEnabled(), "clear the strip")
+klopt(w.strook.focusPolicy() == Qt.FocusPolicy.NoFocus and read_out(w.strook) == "Rekenstrook",
+      f"an empty strip is no stop for Tab ({read_out(w.strook)})")
 
 # Scientific.
 w.soort.knoppen[1].click()
