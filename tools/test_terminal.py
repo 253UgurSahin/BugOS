@@ -346,6 +346,18 @@ klopt(bt.plak("ls\x1b[201~; rm -rf ~\n", True) == b"\x1b[200~ls; rm -rf ~\r\x1b[
       "plakken tussen haakjes: de tekst kan er niet uitbreken")
 klopt(bt.plakken_is_riskant("a\nb", False) and not bt.plakken_is_riskant("a\nb", True)
       and not bt.plakken_is_riskant("een regel\n", False), "meer regels zonder haakjes: eerst vragen")
+# B433: pasted text has no control characters but tab and line ends: an end mark hidden in another one left a whole one
+# behind, and the shell then ran the rest without Enter. A line can also end with CR alone.
+_nested = ("ls\x1b[20\x1b[201~1~\nrm -rf ~\n", "ls\x1b[2\x1b[200~01~\nrm -rf ~\n", "ls\x1b\x1b[200~[201~\n", "ls\x9b201~\nrm\n")
+_inside = [bt.plak(x, True) for x in _nested]
+klopt(all(x.startswith(b"\x1b[200~ls") and x.endswith(b"\r\x1b[201~") and b"\x1b" not in x[1:-6] and b"\x9b" not in x
+          for x in _inside), f"a mark inside a mark does not end the paste ({_inside})")
+_through = [hex(c) for c in (*range(0x20), *range(0x7f, 0xa0)) for h in (True, False)
+            if bt.plak(f"a{chr(c)}b", h).removeprefix(b"\x1b[200~").removesuffix(b"\x1b[201~")
+            != {9: b"a\tb", 10: b"a\rb", 13: b"a\rb"}.get(c, b"ab")]
+klopt(not _through, f"pasting takes out every control character but tab and line ends ({_through})")
+klopt(bt.plakken_is_riskant("a\rb", False) and bt.plakken_is_riskant("a\rb\r", False)
+      and not bt.plakken_is_riskant("a line\r", False), "lines that end with CR alone count too: ask first")
 klopt(bt.muis(0, 4, 2, "druk", True) == b"\x1b[<0;5;3M" and bt.muis(0, 4, 2, "los", True) == b"\x1b[<0;5;3m"
       and bt.muis(65, 0, 0, "druk", True, ctrl=True) == b"\x1b[<81;1;1M", "muis (SGR, zoals htop en vim vragen)")
 klopt(bt.muis(0, 4, 2, "druk", False) == b"\x1b[M %#" and bt.muis(2, 0, 0, "los", False) == b"\x1b[M#!!"
@@ -642,6 +654,10 @@ vragen.clear()
 verstuurd.clear()
 v.plak()
 klopt(vragen and "2 regels" in vragen[0] and not verstuurd, "meer regels plakken: eerst vragen; 'nee' plakt niets")
+vragen.clear()
+QGuiApplication.clipboard().setText("echo een\recho twee\r")
+v.plak()
+klopt(vragen and "2 regels" in vragen[0] and not verstuurd, f"the same when the lines end with CR alone (B433) ({vragen})")
 antwoord["ja"] = True
 v.plak()
 klopt(verstuurd == [b"echo een\recho twee\r"], "'ja' plakt het wel")

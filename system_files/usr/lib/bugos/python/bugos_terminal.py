@@ -1267,21 +1267,31 @@ def toets(naam: str = "", tekst: str = "", shift: bool = False, alt: bool = Fals
     return voor + tekst.encode("utf-8", "replace")
 
 
+# Every control character (C0, DEL and C1) but tab, LF and CR.
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+
+
 def plak(tekst: str, haakjes: bool) -> bytes:
     """Tekst om te plakken: regeleinden worden Enter (\\r). Met haakjes (het programma vroeg erom, bash doet dat)
     komt het tussen ESC [200~ en ESC [201~: dan voert bash niets uit tot jij op Enter drukt. Een ESC [201~ in de
-    tekst zelf gaat eruit, anders kon geplakte tekst daar 'uitbreken'."""
-    tekst = tekst.replace("\r\n", "\r").replace("\n", "\r")
+    tekst zelf gaat eruit, anders kon geplakte tekst daar 'uitbreken'.
+    Control characters go out as well, with ESC among them: what is left of a mark that was hidden in another mark is
+    plain text then, and a Ctrl+C in the text does not press Ctrl+C (B433)."""
+    tekst = tekst.replace("\x1b[201~", "").replace("\x1b[200~", "")
+    tekst = _CONTROL.sub("", tekst).replace("\r\n", "\r").replace("\n", "\r")
     if haakjes:
-        tekst = tekst.replace("\x1b[201~", "").replace("\x1b[200~", "")
         return b"\x1b[200~" + tekst.encode("utf-8", "replace") + b"\x1b[201~"
     return tekst.encode("utf-8", "replace")
 
 
+def pasted_lines(text: str) -> int:
+    """How many lines the shell gets when you paste this text. A CR alone ends a line too."""
+    return len(text.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n").split("\n"))
+
+
 def plakken_is_riskant(tekst: str, haakjes: bool) -> bool:
     """Meer dan één regel plakken zonder haakjes: elke regel wordt meteen uitgevoerd. Dan vragen we het eerst."""
-    regels = tekst.replace("\r\n", "\n").rstrip("\n").split("\n")
-    return not haakjes and len(regels) > 1
+    return not haakjes and pasted_lines(tekst) > 1
 
 
 def muis(knop: int, x: int, y: int, soort: str, sgr: bool, shift: bool = False, alt: bool = False,
@@ -1544,5 +1554,5 @@ def citeer_paden(paden: list[str]) -> str:
 
 
 __all__ = ["Scherm", "Sessie", "Stijl", "Regel", "GEWOON", "PALETTEN", "WARE_KLEUR", "kleur256", "kleur_hex",
-           "breedte", "toets", "plak", "plakken_is_riskant", "muis", "links_in", "kader_lijnen", "blok_vlakken",
-           "standaard_shell", "omgeving", "lees_args", "tab_naam", "ssh_computer", "citeer_paden"]
+           "breedte", "toets", "plak", "pasted_lines", "plakken_is_riskant", "muis", "links_in", "kader_lijnen",
+           "blok_vlakken", "standaard_shell", "omgeving", "lees_args", "tab_naam", "ssh_computer", "citeer_paden"]
