@@ -32,7 +32,7 @@ from pathlib import Path
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 from bugos_ui import (  # noqa: E402
-    TAAL, Banner, Chip, Groep, IcoonChip, Kaart, Knop, Rij, Segment, Venster, bestaat, draai,
+    TAAL, Banner, Chip, Groep, IcoonChip, Kaart, Knop, Rij, Segment, Venster, bestaat, disk_full, draai,
     label, lijn_icoon, maak_app, raster, start, t, uitvoeren, vraag_ja, zoeksleutel,
 )
 import bugos_ui  # noqa: E402
@@ -3003,6 +3003,15 @@ class QueueRij(AppRij):
                               and (item.app_id in w.flatpaks or item.app_id in w.direct_installed))
 
 
+def lijst_fout_tekst(uit: str) -> str:
+    """Why Flathub's list could not be fetched, from what flatpak said."""
+    if disk_full(uit):
+        return t("Ophalen lukte niet: je computer is vol. Maak eerst ruimte en probeer het dan opnieuw.",
+                 "Could not get the list: your computer is full. Make room first and try again.")
+    return t("Ophalen lukte niet. Heb je internet? Probeer het later nog eens.",
+             "Could not get the list. Are you online? Please try again later.")
+
+
 def direct_kwijt_tekst(app: dict) -> str:
     """Why a direct app has 'Open the download page' instead of Install: in plain words, with the vendor's name."""
     return t("De Winkel kan {} nu niet zelf ophalen (de download is er niet of is veranderd). Open de downloadpagina "
@@ -3101,7 +3110,7 @@ class Winkel(Venster):
         self.meer_aantal = 20
         # Een app-pagina die op Flathub's lijst wacht (zie wacht_op_lijst): het id, of None.
         self._wacht_app: str | None = None
-        self.lijst_mislukt = False
+        self.lijst_mislukt = ""   # why fetching the list failed, to show (lijst_fout_tekst); "" when it did not
         # True vanaf het openen tot de Winkel besloten heeft of hij de lijst zelf ververst (ververs_lijst_als_oud):
         # in die anderhalve seconde zegt hij nog niet 'de lijst is er nog niet', want hij komt er misschien zo aan.
         self._lijst_straks = False
@@ -3518,8 +3527,7 @@ class Winkel(Venster):
                 # knop, want op een computer met internet komt de lijst er zo aan. Zelfde zin als op de app-pagina.
                 self.zet_meer_status(t("Alle apps van Flathub worden geladen…", "Loading all apps from Flathub…"))
             elif self.lijst_mislukt:
-                self.zet_meer_status(t("Ophalen lukte niet. Heb je internet? Probeer het later nog eens.",
-                                       "Could not get the list. Are you online? Please try again later."), knop=True)
+                self.zet_meer_status(self.lijst_mislukt, knop=True)
             else:
                 self.zet_meer_status(t("De lijst met alle apps is er nog niet. Die komt vanzelf zodra je computer met "
                                        "internet verbonden is.",
@@ -3617,7 +3625,7 @@ class Winkel(Venster):
 
     def haal_lijst(self) -> None:
         """'Nu ophalen': je vroeg er zelf om, dus ook op een telefoon-hotspot."""
-        self.lijst_mislukt = False
+        self.lijst_mislukt = ""
         self.start_lijst(handmatig=True)
         self.zoek_meer()
 
@@ -3645,7 +3653,7 @@ class Winkel(Venster):
 
     def _lijst_klaar(self, code: int, status) -> None:
         self._lijst_wacht.stop()
-        self.lijst_proces.readAll()
+        uit = bytes(self.lijst_proces.readAll()).decode(errors="replace")
         handmatig, self._lijst_handmatig = self._lijst_handmatig, False
         # Na 2 minuten stopt _lijst_wacht flatpak met kill. Qt geeft dan code 9 (het signaal) en CrashExit (nagegaan
         # met PySide6), dus 'code == 0' zegt al dat het mislukt is; de status is extra zekerheid. Alleen een gewoon
@@ -3658,13 +3666,14 @@ class Winkel(Venster):
                 # een wachtende app-pagina neer, en die moeten het al weten. (Zelfde controle als _index_binnen.)
                 apps = index.get("apps") if isinstance(index, dict) else None
                 if handmatig and not (isinstance(apps, list) and apps):
-                    self.lijst_mislukt = True
+                    self.lijst_mislukt = lijst_fout_tekst(uit)
                 self._index_binnen(index)
             self._index_bezig = True
             op_achtergrond(self, lambda: flathub_index(APPSTREAM, INDEX_MAP, apart=True), binnen)
         else:
             if handmatig:
-                self.lijst_mislukt = True   # alleen als je er zelf om vroeg; stil mislukt is geen melding waard
+                # alleen als je er zelf om vroeg; stil mislukt is geen melding waard
+                self.lijst_mislukt = lijst_fout_tekst(uit)
             # Een app-pagina die op de lijst wachtte, zegt niet langer 'wordt opgehaald…' (wel als het stil
             # mislukte: dan 'de lijst is er nog niet' met 'Nu ophalen', zonder foutmelding).
             self._toon_wachtende()
@@ -3816,8 +3825,7 @@ class Winkel(Venster):
             # Er komt niets vanzelf (geen internet, een telefoon-hotspot, of het ophalen lukte niet): zeg het rustig,
             # met dezelfde zinnen als bij het zoeken, en laat je de lijst zelf ophalen.
             if self.lijst_mislukt:
-                pagina.melding.zet(t("Ophalen lukte niet. Heb je internet? Probeer het later nog eens.",
-                                     "Could not get the list. Are you online? Please try again later."), "fout")
+                pagina.melding.zet(self.lijst_mislukt, "fout")
             else:
                 pagina.melding.zet(t("De lijst met alle apps is er nog niet. Die komt vanzelf zodra je computer met "
                                      "internet verbonden is.",
@@ -5350,7 +5358,7 @@ class Winkel(Venster):
                         "Vraag het aan wie de computer beheert.",
                         f"Installing {naam} needs an administrator's password. "
                         "Ask the person who looks after this computer."), "fout", app_id)
-        elif any(w in uit.lower() for w in ("no space left on device", "not enough disk space", "not enough free space", "not enough space")):
+        elif disk_full(uit):
             # Een volle computer is geen 'heb je internet?' (U411).
             self.meld(t(f"{naam} installeren lukte niet: je computer is vol. Maak eerst ruimte (bijv. de "
                         "prullenbak leegmaken in Bestanden) en probeer het dan opnieuw.",

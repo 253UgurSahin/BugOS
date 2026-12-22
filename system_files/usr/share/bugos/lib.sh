@@ -190,6 +190,13 @@ record_update_check() {
     return 0
 }
 
+# bugos_disk_full <file>: did a program fail because the disk is too full, going by what it said (saved in that file)?
+# flatpak and ostree keep room free and refuse long before 'No space left on device'. The same list as disk_full in
+# bugos_base.py.
+bugos_disk_full() {
+    grep -qiE "no space left on device|not enough (disk |free )?space|insufficient free space|min-free-space.* would be exceeded|disk quota exceeded" "$1"
+}
+
 # bugos_online check|passive: is the computer online? NetworkManager's connectivity 'full' is online; 'none',
 # 'limited' and 'portal' are not. 'unknown' (its connectivity check is off in Settings > Privacy and security, or cannot reach its
 # server) counts as online when there is a default route, so turning the check off never stops update checks.

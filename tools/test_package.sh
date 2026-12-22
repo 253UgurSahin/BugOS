@@ -86,6 +86,10 @@ nep distrobox 'case "$1" in list) exit 0;; create) echo "Error: writing blob: No
 rm -f "$TMP/fouten"
 installeer "$TMP/half.rpm"
 klopt 'grep -qi "vol\|full" "$TMP/fouten" 2>/dev/null && ! grep -qi "internet\|online" "$TMP/fouten"' "U424: doosje maken met een volle computer: dat wordt gezegd"
+nep distrobox 'case "$1" in list) exit 0;; create) echo "Error: writing blob: disk quota exceeded" >&2; exit 1;; esac; exit 0'
+rm -f "$TMP/fouten"
+installeer "$TMP/half.rpm"
+klopt 'grep -qi "vol\|full" "$TMP/fouten" 2>/dev/null && ! grep -qi "internet\|online" "$TMP/fouten"' "making the box: a full disk in other words is recognised too (B038)"
 # D-06: flatpak search zoekt "ongeveer" (voor hello kwam Discord bovenaan). Alleen een app die precies zo heet of
 # waarvan de app-naam op het pakket eindigt, telt; anders geen Winkel-vraag.
 nep flatpak 'if [ "$1" = search ]; then printf "Discord\tcom.discordapp.Discord\nHello Flatpak\torg.example.HelloWorld\n"; fi; exit 0'

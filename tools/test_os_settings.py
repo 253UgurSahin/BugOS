@@ -1078,6 +1078,39 @@ klopt("could not be saved" in _up.melding.tekst.text() or "kon niet bewaard" in 
 _up.klaar_met("nu", 1, "error: Writing objects: No space left on device\n")
 klopt("vol" in _up.melding.tekst.text() and "online" not in _up.melding.tekst.text(),
       f"U411: updaten met een volle computer: dat wordt gezegd ({_up.melding.tekst.text()!r})")
+# A nearly full disk (B038): ostree keeps 3 % of the disk free (15 GB of 500 GB) and refuses with other words than 'No
+# space left on device'. Also for an update this page only followed (from the notification), which has its own path.
+_ostree_full = ("error: Importing: Unencapsulating base: Importing commit: Importing object 02/72459716317b.file: "
+                "Processing content object 0272459716317b: Importing regfile small: Writing content object: "
+                "min-free-space-percent '3%' would be exceeded, at least 4.1 kB requested")
+_up.klaar_met("nu", 1, _ostree_full + "\n")
+klopt("vol" in _up.melding.tekst.text() and "online" not in _up.melding.tekst.text(),
+      f"Update now with too little free space: 'your computer is full' ({_up.melding.tekst.text()!r})")
+_up.extern_klaar({"state": "failed", "tail": [_ostree_full]})
+klopt("vol" in _up.melding.tekst.text() and "online" not in _up.melding.tekst.text(),
+      f"an update this page followed, with too little free space: the same ({_up.melding.tekst.text()!r})")
+# What the programs in the image say: the Python apps (bugos_ui.disk_full) and the scripts (bugos_disk_full in lib.sh)
+# know the same sentences.
+import bugos_ui as _bugos_ui  # noqa: E402
+_FULL = (_ostree_full, "error: Writing content object: min-free-space-size 500MB would be exceeded, at least 4.1 kB requested",
+         "error: Not enough disk space to complete this operation",                           # flatpak
+         "error: Not enough free space in /var: needed 3.1 GB, available 1.2 GB",             # rpm-ostree
+         "error: Insufficient free space for ghcr.io/253ugursahin/bugos (available: 1.2 GB required: 3.1 GB)",   # bootc
+         "Error: writing blob: No space left on device", "write failed: Disk quota exceeded")
+_NOT_FULL = ("error: Unable to connect", "error: While fetching https://example.org/space: [6] Could not resolve host", "")
+
+
+def _script_says_full(text: str) -> bool:
+    said = Path(tempfile.mkdtemp(prefix="bugos-full-")) / "said"
+    said.write_text(text + "\n")
+    return subprocess.run(["bash", "-c", '. "$1"; bugos_disk_full "$2"', "test",
+                           str(ROOT / "system_files/usr/share/bugos/lib.sh"), str(said)],
+                          capture_output=True).returncode == 0
+
+
+_seen = [(t[:60], _bugos_ui.disk_full(t), _script_says_full(t)) for t in _FULL + _NOT_FULL]
+klopt([x[1:] for x in _seen] == [(True, True)] * len(_FULL) + [(False, False)] * len(_NOT_FULL),
+      f"a full disk: the apps and the scripts recognise the same sentences ({_seen})")
 
 # Turning 'Automatic updates' off and then cancelling the password: the switch jumps back on, and the sentence at the
 # top follows it (it kept saying 'You choose when' under a switch that was on, until the page was opened again).

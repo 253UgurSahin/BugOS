@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import locale
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -140,6 +141,18 @@ def draai(*cmd: str, timeout: int = 20) -> tuple[int, str]:
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except (OSError, subprocess.SubprocessError) as e:
         return 127, str(e)
+
+
+# What flatpak, ostree, rpm-ostree, bootc, podman and the kernel say when there is too little room. ostree refuses long
+# before the last byte: flatpak keeps 500 MB free and a system update 3 % of the disk ("min-free-space-percent '3%' would
+# be exceeded"). The scripts have the same list: bugos_disk_full in lib.sh.
+DISK_FULL = re.compile(r"no space left on device|not enough (disk |free )?space|insufficient free space|"
+                       r"min-free-space.* would be exceeded|disk quota exceeded", re.IGNORECASE)
+
+
+def disk_full(output: str) -> bool:
+    """Did a program fail because the disk is too full, going by what it said?"""
+    return DISK_FULL.search(output) is not None
 
 
 def kde_instelling(module: str) -> None:

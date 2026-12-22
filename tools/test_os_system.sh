@@ -374,6 +374,11 @@ nep nmcli 'echo none'
 rm -f "$TMP/vensters"
 draai bugos-developer aan
 klopt 'grep -qi "full" "$TMP/vensters" && ! grep -qi "online" "$TMP/vensters"' "U411: ontwikkelaar: computer vol -> dat wordt gezegd"
+# B038: flatpak and ostree keep room free and refuse earlier, in other words.
+nep flatpak 'echo "error: Writing content object: min-free-space-size 500MB would be exceeded, at least 4.1 kB requested" >&2; exit 1'
+rm -f "$TMP/vensters"
+draai bugos-developer aan
+klopt 'grep -qi "full" "$TMP/vensters" && ! grep -qi "online" "$TMP/vensters"' "developer mode: too little free space -> 'your computer is full'"
 nep nmcli 'echo full'
 # VS Code zoals de Winkel: systeembreed van de flathub van het systeem, met -y en zonder --noninteractive (dan mag KDE
 # om een wachtwoord vragen). Eerst --user zonder flathub voor de gebruiker: dat mislukte altijd.
@@ -1175,6 +1180,17 @@ klopt 'grep -q "bugos-panel taakbalk vastmaken com.google.Chrome.desktop" "$TMP/
     "Browser: Chrome op de taakbalk in plaats van Firefox"
 draai bugos-browser status
 klopt 'grep -qx com.google.Chrome "$TMP/uit" && [ ! -e "$TMP/thuis/.config/bugos/browser.open" ]' "Browser: de keuze is onthouden, er staat niets meer open"
+# Too little free space: say that the computer is full (B038).
+nep notify-send 'echo "$*" >>"'"$TMP"'/browser-says"'
+FAKE_FLATPAK="$(cat "$TMP/bin/flatpak")"
+nep flatpak 'case "$1" in info) exit 1;; install) echo "error: Writing content object: min-free-space-size 500MB would be exceeded, at least 4.1 kB requested" >&2; exit 1;; esac; exit 0'
+rm -f "$TMP/browser-says"
+draai bugos-browser kies com.brave.Browser
+klopt '[ "$code" -ne 0 ] && grep -qi "your computer is full\|je computer is vol" "$TMP/browser-says"' \
+    "Browser: too little free space -> 'your computer is full' ($(tail -n 1 "$TMP/browser-says" 2>/dev/null))"
+nep notify-send 'exit 0'
+printf '%s\n' "$FAKE_FLATPAK" >"$TMP/bin/flatpak"
+rm -f "$TMP/thuis/.config/bugos/browser.open"
 # Zonder internet: onthouden, en bij het volgende inloggen (bugos-browser later) alsnog.
 nep nmcli 'echo none'
 : >"$TMP/flatpak-log"

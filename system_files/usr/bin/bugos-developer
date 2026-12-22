@@ -90,7 +90,7 @@ doosje() {
 # of de stap die mislukte. Nooit 'ben je online?' als NetworkManager zegt dat je online bent.
 waarom() {
     local net reden
-    if grep -qiE "no space left on device|not enough (disk |free )?space|disk quota exceeded" "$LOGBOEK"; then
+    if bugos_disk_full "$LOGBOEK"; then
         t "Je computer is vol. Maak eerst ruimte (bijv. de prullenbak leegmaken in Bestanden) en probeer het dan opnieuw." \
             "Your computer is full. Make room first (for example empty the trash in Files) and try again."
         return

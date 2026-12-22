@@ -57,7 +57,7 @@ STAAT.write_text("org.example.Old\n")
 
 # A fake flatpak. install/uninstall: 'start <id>', a little progress, then 'end <id>'. The installed apps live in
 # installed.txt. QUEUE_FAIL=<id>: installing that app fails. QUEUE_SLOW=<id>: that install takes 20 seconds (to
-# cancel it while it runs).
+# cancel it while it runs). QUEUE_SAYS=<text>: what flatpak says when it fails; fetching Flathub's list fails with it too.
 (NEP / "flatpak").write_text(f'''#!/usr/bin/bash
 case "$1 $2 $3" in
     "list --app --columns=application") /usr/bin/cat "{STAAT}"; exit 0 ;;
@@ -74,7 +74,7 @@ if [ "$1" = install ]; then
     fi
     /usr/bin/sleep 0.4
     if [ "$id" = "$QUEUE_FAIL" ]; then
-        echo "end install $id (failed)" >> "{LOG}"; echo "error: Unable to connect"; exit 1
+        echo "end install $id (failed)" >> "{LOG}"; echo "${{QUEUE_SAYS:-error: Unable to connect}}"; exit 1
     fi
     echo "$id" >> "{STAAT}"
     echo "end install $id" >> "{LOG}"
@@ -88,6 +88,7 @@ if [ "$1" = uninstall ]; then
     echo "end uninstall $id" >> "{LOG}"
     exit 0
 fi
+if [ "$1" = update ] && [ -n "$QUEUE_SAYS" ]; then echo "$QUEUE_SAYS" >&2; exit 1; fi
 exit 0
 ''')
 (NEP / "flatpak").chmod(0o755)
@@ -239,6 +240,28 @@ _b = kaart(w, B)
 klopt(_b.knop.text() == "Try again" and _b.knop.isEnabled() and _b.chip.isVisibleTo(w) and _b.chip.text() == "Failed"
       and kaart(w, A).knop.text() == "Open",
       f"failure: the card says 'Failed' and 'Try again'; the installed app says 'Open' ({_b.knop.text()!r})")
+# Too little free space. flatpak keeps 500 MB free and refuses long before 'No space left on device'; the Store then says
+# that the computer is full, not 'Are you online?' (B038). The text is what flatpak 1.18.6 really says.
+klopt("Are you online?" in w.queue[1].message, f"failure: no connection -> 'Are you online?' ({w.queue[1].message!r})")
+os.environ["QUEUE_SAYS"] = ("error: Failed to install org.kde.Platform: While pulling runtime/org.kde.Platform/x86_64/6.10 from "
+                            "remote flathub: Writing content object: min-free-space-size 500MB would be exceeded, at least "
+                            "4.1 kB requested")
+_b.knop.click()
+klopt(rust(w) and "your computer is full" in w.melding.tekst.text() and "online" not in w.melding.tekst.text(),
+      f"failure: too little free space -> 'your computer is full' ({w.melding.tekst.text()!r})")
+w.zoek.setText("an app the list does not have")
+w.haal_lijst()
+klopt(wacht(lambda: not w.lijst_bezig()) and "your computer is full" in w.meer_status.text()
+      and "online" not in w.meer_status.text(),
+      f"list of all apps: too little free space -> 'your computer is full' ({w.meer_status.text()!r})")
+os.environ.pop("QUEUE_SAYS")
+w.haal_lijst()
+klopt(wacht(lambda: not w.lijst_bezig()) and wacht(lambda: "Are you online?" in w.meer_status.text(), 5000),
+      f"list of all apps: another failure still asks about the connection ({w.meer_status.text()!r})")
+w.zoek.clear()
+w.lijst.setCurrentRow(0)
+even(50)
+_b = kaart(w, B)
 os.environ.pop("QUEUE_FAIL")
 LOG.write_text("")
 _b.knop.click()

@@ -22,7 +22,8 @@ import bugos_hdr_games as hg
 import bugos_settings_dependencies as deps
 import bugos_update_details as ud
 import bugos_update_progress as up
-from bugos_ui import K, Chip, Groep, Kaart, Knop, Rij, bestaat, draai, label, lijn, sectie, start, t, vraag_ja
+from bugos_ui import (K, Chip, Groep, Kaart, Knop, Rij, bestaat, disk_full, draai, label, lijn, sectie, start, t,
+                      vraag_ja)
 from bugos_settings_onderdelen import (Blad, Keuzes, Sein, beta_next_to, beta_row, log_hidden, op_achtergrond,
                                        schuifje, tegelijk)
 from bugos_settings_updates import VOORBEELD_NOTES, ChangesList, UpdateProgress, current_notes
@@ -232,6 +233,11 @@ def update_fout(uit: str, internet: bool | None = None) -> str:
     klein = uit.lower()
     if any(w in klein for w in DIENST_STUK):
         return dienst_tekst()
+    if disk_full(uit):   # Een volle computer is geen 'ben je online?' (U411).
+        return t("Dat lukte niet: je computer is vol. Maak eerst ruimte (bijv. de prullenbak leegmaken in "
+                 "Bestanden) en probeer het dan opnieuw.",
+                 "That did not work: your computer is full. Make room first (for example empty the trash "
+                 "in Files) and try again.")
     # Een netwerkfout in de uitvoer, of NetworkManager zegt 'niet online': dan is het echt het internet.
     if internet is False or (internet is not True and any(w in klein for w in GEEN_INTERNET)):
         return t("Dat lukte niet: je computer is niet online. Maak verbinding met internet en probeer het nog eens.",
@@ -938,12 +944,6 @@ class UpdatesPagina(Schakelaars, Blad):
             # Er loopt al een update (vanzelf, of van een ander account): dat is geen 'ben je online?' (U389).
             self.melding.toon(t("Er loopt al een update. Probeer het over een paar minuten nog eens.",
                                 "An update is already running. Try again in a few minutes."), "let_op", seconden=0)
-        elif code != 0 and any(w in uit.lower() for w in ("no space left on device", "not enough disk space", "not enough free space", "not enough space")):
-            # Een volle computer is geen 'ben je online?' (U411).
-            self.melding.toon(t("Dat lukte niet: je computer is vol. Maak eerst ruimte (bijv. de prullenbak leegmaken in "
-                                "Bestanden) en probeer het dan opnieuw.",
-                                "That did not work: your computer is full. Make room first (for example empty the trash "
-                                "in Files) and try again."), "fout", seconden=0)
         elif code != 0:
             # Meteen wat de uitvoer zegt; daarna nog even vragen of het internet werkt, en dan precies zeggen wat er
             # mis is (B-01): 'niet online' of 'de updateserver kent deze versie niet', niet altijd 'Ben je online?'.
