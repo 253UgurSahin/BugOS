@@ -1477,21 +1477,27 @@ class Teksteditor(QWidget):
         """Het menu van een knop in de statusbalk: boven de knop (onderin het scherm is geen plek)."""
         menu.exec(knop.mapToGlobal(QPoint(0, -menu.sizeHint().height())))
 
-    def _actie(self, menu: QMenu, icoon: str | None, tekst: str, doe, toetsen=(), kan_aan: bool = False) -> QAction:
+    def _actie(self, menu: QMenu, icoon: str | None, tekst: str, doe, toetsen=(), kan_aan: bool = False,
+               edits: bool = False) -> QAction:
+        """edits: it works in the text, so its keys only count while the text has the focus. Del in the list of files or in
+        the compare view must not change a text that you do not look at (B439)."""
         a = QAction(tekst, self)
         if icoon:
             a.setIcon(lijn_icoon(icoon, "tekst", 18))
         if toetsen:
             a.setShortcuts([QKeySequence(k) for k in toetsen])
-            a.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+            a.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut if edits
+                                 else Qt.ShortcutContext.WindowShortcut)
         if kan_aan:
             a.setCheckable(True)
             a.toggled.connect(doe)
         else:
             a.triggered.connect(lambda _c=False: doe())
         menu.addAction(a)
-        self.addAction(a)
+        (self.stapel if edits else self).addAction(a)
         self._acties.append((menu, a))
+        if edits:
+            self._edit_actions.append(a)
         return a
 
     def _submenu(self, titel: str) -> QMenu:
@@ -1530,6 +1536,7 @@ class Teksteditor(QWidget):
         3b: the things you use most first, then the three menus). The extras for code (lines, the explorer,
         compare, all commands) are in Edit and View too."""
         self._acties: list[tuple[QMenu, QAction]] = []
+        self._edit_actions: list[QAction] = []
         self._alt_toetsen: list[QShortcut] = []
         bestand = self.m_bestand = self._submenu(t("&Bestand", "&File"))
         self.a_nieuw = self._actie(bestand, "plus", t("Nieuw tabblad", "New tab"), self.nieuw, ("Ctrl+N", "Ctrl+T"))
@@ -1571,20 +1578,21 @@ class Teksteditor(QWidget):
 
         bewerken = self.m_bewerken = self._submenu(t("Be&werken", "&Edit"))
         bewerken.aboutToShow.connect(self._bewerk_menu_bij)
-        bewerken.aboutToHide.connect(lambda: [a.setEnabled(True) for a in (self.a_knippen, self.a_kopieren,
-                                                                           self.a_plakken, self.a_verwijderen)])
+        bewerken.aboutToHide.connect(self._edit_actions_bij)
         self.a_ongedaan = self._actie(bewerken, "ongedaan", t("Ongedaan maken", "Undo"), lambda: self.blad().undo())
         self.a_ongedaan.setShortcut(QKeySequence("Ctrl+Z"))
         self.a_opnieuw = self._actie(bewerken, "opnieuw", t("Opnieuw", "Redo"), lambda: self.blad().redo(),
                                      ("Ctrl+Y",))
         bewerken.addSeparator()
         # (De sneltoetsen doet het blad zelf; hier staan ze erbij, zodat je ze in het menu ziet.)
-        self.a_knippen = self._actie(bewerken, "schaar", t("Knippen", "Cut"), lambda: self.blad().cut(), ("Ctrl+X",))
+        self.a_knippen = self._actie(bewerken, "schaar", t("Knippen", "Cut"), lambda: self.blad().cut(), ("Ctrl+X",),
+                                     edits=True)
         self.a_kopieren = self._actie(bewerken, "kopieer", t("Kopiëren", "Copy"), lambda: self.blad().copy(),
-                                      ("Ctrl+C",))
+                                      ("Ctrl+C",), edits=True)
         self.a_plakken = self._actie(bewerken, "plak", t("Plakken", "Paste"), lambda: self.blad().paste(),
-                                     ("Ctrl+V",))
-        self.a_verwijderen = self._actie(bewerken, "prullenbak", t("Verwijderen", "Delete"), self.verwijder, ("Del",))
+                                     ("Ctrl+V",), edits=True)
+        self.a_verwijderen = self._actie(bewerken, "prullenbak", t("Verwijderen", "Delete"), self.verwijder, ("Del",),
+                                         edits=True)
         bewerken.addSeparator()
         self._actie(bewerken, "zoek", t("Zoeken…", "Find…"), lambda: self.zoek_open(False), ("Ctrl+F",))
         self._actie(bewerken, None, t("Volgende zoeken", "Find next"), lambda: self.zoek(), ("F3",))
@@ -1596,20 +1604,24 @@ class Teksteditor(QWidget):
         bewerken.addSeparator()
         regel = bewerken.addMenu(lijn_icoon("code", "tekst", 18), t("Regels", "Lines"))
         self._actie(regel, None, t("Commentaar aan of uit", "Toggle comment"), lambda: self.blad().commentaar(),
-                    ("Ctrl+/",))
+                    ("Ctrl+/",), edits=True)
         self._actie(regel, None, t("Regel dupliceren", "Duplicate line"), lambda: self.blad().dupliceer(),
-                    ("Ctrl+D",))
-        self._actie(regel, None, t("Regel omhoog", "Move line up"), lambda: self.blad().verplaats(-1), ("Alt+Up",))
+                    ("Ctrl+D",), edits=True)
+        self._actie(regel, None, t("Regel omhoog", "Move line up"), lambda: self.blad().verplaats(-1), ("Alt+Up",),
+                    edits=True)
         self._actie(regel, None, t("Regel omlaag", "Move line down"), lambda: self.blad().verplaats(1),
-                    ("Alt+Down",))
+                    ("Alt+Down",), edits=True)
         self._actie(regel, None, t("Regel verwijderen", "Delete line"), lambda: self.blad().verwijder_regel(),
-                    ("Ctrl+Shift+K",))
+                    ("Ctrl+Shift+K",), edits=True)
         regel.addSeparator()
-        self._actie(regel, None, t("Verder inspringen", "Indent"), lambda: self.blad().verschuif(1), ("Ctrl+]",))
-        self._actie(regel, None, t("Minder inspringen", "Outdent"), lambda: self.blad().verschuif(-1), ("Ctrl+[",))
+        self._actie(regel, None, t("Verder inspringen", "Indent"), lambda: self.blad().verschuif(1), ("Ctrl+]",),
+                    edits=True)
+        self._actie(regel, None, t("Minder inspringen", "Outdent"), lambda: self.blad().verschuif(-1), ("Ctrl+[",),
+                    edits=True)
         bewerken.addSeparator()
-        self._actie(bewerken, "vink", t("Alles selecteren", "Select all"), lambda: self.blad().selectAll(), ("Ctrl+A",))
-        self._actie(bewerken, "klok", t("Tijd en datum", "Time/Date"), self.tijd_datum, ("F5",))
+        self._actie(bewerken, "vink", t("Alles selecteren", "Select all"), lambda: self.blad().selectAll(), ("Ctrl+A",),
+                    edits=True)
+        self._actie(bewerken, "klok", t("Tijd en datum", "Time/Date"), self.tijd_datum, ("F5",), edits=True)
         bewerken.addSeparator()
         self._actie(bewerken, "letter", t("Lettertype…", "Font…"), self.kies_lettertype)
         esc = QAction(self)
@@ -2802,6 +2814,7 @@ class Teksteditor(QWidget):
             w.show()
         self.a_klaar.setVisible(True)
         self.status.hide()                 # (the status line is about the tab; the design has none here)
+        self._edit_actions_bij()
         self._knoppen_rechts_bij()
         self.vergelijker.setFocus()
         return True
@@ -2818,6 +2831,7 @@ class Teksteditor(QWidget):
         for w in (self.tabs, self.plus):
             w.show()
         self.status.setVisible(bool(self.inst["statusbalk"]))
+        self._edit_actions_bij()
         self._knoppen_rechts_bij()
         w = self.stapel.currentWidget()
         if isinstance(w, Blad):
@@ -2965,10 +2979,16 @@ class Teksteditor(QWidget):
             return None
         return self.open_bestand(pad)
 
+    def _edit_actions_bij(self) -> None:
+        """While comparing, the text itself is out of sight: only Undo, Redo and the arrows change it."""
+        for a in self._edit_actions:
+            a.setEnabled(self.inhoud.currentWidget() is not self.vergelijker)
+
     def _bewerk_menu_bij(self) -> None:
         """Edit: only what can be done now (Cut and Copy with something selected, Paste with something to paste)."""
         w = self.stapel.currentWidget()
-        if not isinstance(w, Blad):
+        if not isinstance(w, Blad) or self.inhoud.currentWidget() is self.vergelijker:
+            self._knoppen_bij()
             return
         keus, lezen = w.textCursor().hasSelection(), w.isReadOnly()
         self.a_knippen.setEnabled(keus and not lezen)

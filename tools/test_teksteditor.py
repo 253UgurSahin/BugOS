@@ -884,6 +884,61 @@ klopt(_x is not None and w4.inhoud.currentWidget() is w4.splitser and w4.tabs.is
       "compare: the × on the compare tab (under the mouse) goes back to the file too")
 klopt(not w4.vergelijk(proj / "bestaat-niet.txt") and w4.inhoud.currentWidget() is w4.splitser,
       "compare with a file that is not there: a message, nothing changes")
+
+# B439: the keys that change the text only do that while the text has the focus: not from the list of files, the find
+# field or the compare view, where you do not look at the text.
+_K, _M = Qt.Key, Qt.KeyboardModifier
+_ctrl, _shift, _alt, _none = _M.ControlModifier, _M.ShiftModifier, _M.AltModifier, _M.NoModifier
+_editing = {"Del": (_K.Key_Delete, _none), "Ctrl+D": (_K.Key_D, _ctrl), "F5": (_K.Key_F5, _none),
+            "Ctrl+/": (_K.Key_Slash, _ctrl), "Alt+Down": (_K.Key_Down, _alt), "Alt+Up": (_K.Key_Up, _alt),
+            "Ctrl+Shift+K": (_K.Key_K, _ctrl | _shift), "Ctrl+]": (_K.Key_BracketRight, _ctrl),
+            "Ctrl+[": (_K.Key_BracketLeft, _ctrl), "Ctrl+X": (_K.Key_X, _ctrl), "Ctrl+V": (_K.Key_V, _ctrl)}
+_b4 = w4.blad()
+_start = "  een\n  twee\n  drie\n"
+
+
+def _changing(where) -> list[str]:
+    """The keys that change the text with the focus there."""
+    out = []
+    for name, (key, mod) in _editing.items():
+        _b4.setPlainText(_start)
+        c = _b4.textCursor()
+        c.setPosition(8)
+        c.setPosition(10, QTextCursor.MoveMode.KeepAnchor)
+        _b4.setTextCursor(c)
+        QGuiApplication.clipboard().setText("PLAK")
+        where.setFocus()
+        QTest.keyClick(ed.QApplication.focusWidget(), key, mod)
+        out += [name] if _b4.tekst() != _start else []
+    return out
+
+
+w4.zet_map(proj)
+klopt(_changing(_b4) == list(_editing), f"in the text all of them work ({_changing(_b4)})")
+klopt(_changing(w4.verkenner.boom) == [], f"in the list of files none ({_changing(w4.verkenner.boom)})")
+w4.zoek_open(True)
+klopt(_changing(w4.zoekbalk.veld) == [], f"in the find field none ({_changing(w4.zoekbalk.veld)})")
+w4.zoek_dicht()
+w4.vergelijk(proj / "oud.txt")
+klopt(_changing(w4.vergelijker) == [] and _changing(w4.vergelijker.links) == [],
+      f"while comparing none ({_changing(w4.vergelijker)}, {_changing(w4.vergelijker.links)})")
+_names = [x[0] for x in w4.opdrachten()]
+w4._bewerk_menu_bij()
+klopt(not any("dupliceren" in x or "Tijd en datum" in x for x in _names) and not w4.a_verwijderen.isEnabled(),
+      "and the Edit menu and the commands do not offer them there")
+w4.m_bewerken.aboutToHide.emit()
+_b4.setPlainText(_start)
+w4.vergelijker.neem_over(0)
+_taken = _b4.tekst()
+for _side in (w4.vergelijker, w4.vergelijker.links, w4.vergelijker.rechts):
+    _side.setFocus()
+    QTest.keyClick(ed.QApplication.focusWidget(), _K.Key_Z, _ctrl)
+    _undone = _b4.tekst()
+    QTest.keyClick(ed.QApplication.focusWidget(), _K.Key_Y, _ctrl)
+    klopt(_taken != _start and _undone == _start and _b4.tekst() == _taken,
+          f"undo and redo do work there, wherever the focus is ({type(_side).__name__}: {_undone!r}, {_b4.tekst()!r})")
+w4.stop_vergelijken()
+klopt(_changing(_b4) == list(_editing) and any("dupliceren" in x[0] for x in w4.opdrachten()), "after comparing they are back")
 for b in w4.bladen():
     b.document().setModified(False)
 w4.close()
