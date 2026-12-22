@@ -11,7 +11,7 @@ import json
 import os
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from bugos_base import TAAL, t   # zonder Qt: bugos-open-drives draait bij elk inloggen (U310)
@@ -68,6 +68,7 @@ class Schijf:
     inhoud: str = ""         # what is on the whole drive: "oud_systeem" (an old Linux/BugOS), "windows", "data", ""
     systeem_naam: str = ""   # with inhoud "oud_systeem": which system it was ("BugOS", "Fedora", "Linux")
     uuid: str = ""           # the filesystem's UUID (for 'open automatically at login')
+    identity: tuple = field(default=(), compare=False, repr=False)   # the whole drive, see _identiteit
 
     @property
     def los(self) -> bool:
@@ -99,11 +100,11 @@ VERBORGEN_FS = {"swap", "LVM2_member", "linux_raid_member", "zfs_member", "squas
 SLOT_FS = {"crypto_LUKS", "BitLocker"}
 # PTTYPE/PTUUID (de indeling van de hele schijf), PARTFLAGS (de 'actief'/opstart-vlag), UUID/PARTUUID/PARTLABEL
 # (om /etc/fstab te herkennen) zijn er voor het veilig wissen van een interne schijf (bugos_files_schijven).
-# Allemaal oude kolommen van lsblk (util-linux 2.2x); Fedora 44 heeft 2.41. ROTA (spinning disk or not) only picks the
-# icon (hard disk or SSD).
+# SERIAL and DISK-SEQ (util-linux 2.39 and newer; Fedora 44 has 2.41) tell one stick from its twin (see _identiteit).
+# ROTA (spinning disk or not) only picks the icon (hard disk or SSD).
 LSBLK = ["lsblk", "-J", "-b", "-o",
-         "NAME,KNAME,PATH,TYPE,SIZE,FSTYPE,FSAVAIL,FSSIZE,LABEL,MODEL,RM,HOTPLUG,TRAN,MOUNTPOINTS,PARTTYPE,"
-         "PTTYPE,PTUUID,PARTFLAGS,UUID,PARTUUID,PARTLABEL,ROTA"]
+         "NAME,KNAME,PATH,TYPE,SIZE,FSTYPE,FSAVAIL,FSSIZE,LABEL,MODEL,SERIAL,DISK-SEQ,RM,HOTPLUG,TRAN,MOUNTPOINTS,"
+         "PARTTYPE,PTTYPE,PTUUID,PARTFLAGS,UUID,PARTUUID,PARTLABEL,ROTA"]
 UDISKS = "/org/freedesktop/UDisks2/block_devices/"
 # Waar udisks een schijf voor jou openzet (udisksctl mount, en bugos-open-drives bij het inloggen). Alleen wat
 # daar open staat, mag BugOS zelf dichtzetten om te wissen; alles wat ergens anders hangt (/mnt via /etc/fstab,
@@ -549,6 +550,26 @@ def rangnaam(nummer: int) -> str:
     return t(f"Schijf {nummer + 2}", f"Drive {nummer + 2}")
 
 
+def _identiteit(st: dict) -> tuple:
+    """How to recognise this whole drive again, whatever is open on it, so that BugOS never touches another drive that got
+    the same name (/dev/sdb) in the meantime: the number that the kernel gives every drive you plug in (DISK-SEQ; an
+    exact copy in the same card reader has another one), the serial number, the size, the partition table (with its own
+    number), and per part its path, type, filesystem, UUID and size. What lsblk does not say counts as empty."""
+    stukken = tuple((a.get("path") or a.get("name") or "", str(a.get("parttype") or "").lower(), a.get("fstype") or "",
+                     str(a.get("uuid") or "").lower(), str(a.get("size") or ""))
+                    for a in st.get("children") or [] if a.get("type") == "part")
+    return (str(st.get("disk-seq") or ""), str(st.get("serial") or ""), str(st.get("size") or ""),
+            str(st.get("ptuuid") or "").lower(), str(st.get("pttype") or "").lower(), st.get("fstype") or "",
+            str(st.get("uuid") or "").lower(), stukken)
+
+
+def same_drive(x: Schijf) -> bool:
+    """Is the drive of this row still the one at its path? A row can be old (an open menu, a question that waits): take a
+    stick out, plug in its twin, and that one gets the same path and looks the same."""
+    return any(_identiteit(st) == x.identity for st in lees_lsblk()
+               if (st.get("path") or f"/dev/{st.get('name')}") == x.station)
+
+
 def schijven(apparaten: list[dict] | None = None) -> list[Schijf]:
     """Alle schijven die je in Bestanden ziet (dus niet de schijf van BugOS zelf).
 
@@ -594,7 +615,7 @@ def schijven(apparaten: list[dict] | None = None) -> list[Schijf]:
                       "extern": t("Externe schijf", "External drive"),
                       "kaart": t("SD-kaart", "SD card")}.get(soort, t("Nieuwe schijf", "New drive")),
                 grootte=grootte_station, nieuw=True, media=media, inhoud="leeg",
-                udisks_deel=udisks_pad(station.get("kname") or naam)))
+                udisks_deel=udisks_pad(station.get("kname") or naam), identity=_identiteit(station)))
             if soort == "intern":
                 rang += 1
             continue
@@ -653,7 +674,8 @@ def schijven(apparaten: list[dict] | None = None) -> list[Schijf]:
                 udisks_deel=udisks_pad(deel.get("kname") or deel.get("name") or ""),
                 udisks_fs=udisks_pad(fs_deel.get("kname") or fs_deel.get("name") or ""),
                 media=media, inhoud="oud_systeem" if deel is hoofd else ("data" if inhoud == "oud_systeem" else inhoud),
-                systeem_naam=systeem_naam if deel is hoofd else "", uuid=str(fs_deel.get("uuid") or "").lower()))
+                systeem_naam=systeem_naam if deel is hoofd else "", uuid=str(fs_deel.get("uuid") or "").lower(),
+                identity=_identiteit(station)))
         if soort == "intern" and len(lijst) > voor:
             rang += 1
     gezien: dict[str, int] = {}

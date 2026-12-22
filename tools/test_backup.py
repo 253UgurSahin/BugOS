@@ -478,6 +478,9 @@ klopt(bb.zelfde_stick("/dev/sdc", _id_c, mag_open=True) and not bb.zelfde_stick(
       and bb.zelfde_stick("/dev/sdd", bb.station_id(_ruw_w[2])),
       "leegmaken: vlak voor het wissen: dezelfde stick, niets meer open, geen andere stick op die plek, "
       "nooit een schijf in de computer")
+_twin = dict(_ruw_w[1], serial="4C5300BB"), dict(_ruw_w[1], **{"disk-seq": 8})
+klopt(not any(bb.zelfde_stick("/dev/sdc", bb.station_id(_st_t), mag_open=True) for _st_t in _twin),
+      "B093: its twin (the same size and brand, another serial number) or an exact copy is not the same stick")
 klopt(not bb.zelfde_stick("/dev/sdg", bb.station_id(_ruw_w[5]), mag_open=True),
       "leegmaken: nooit een stick die het systeem zelf gebruikt (fstab, swap, BugOS draait ervan)")
 _bd8.lees_lsblk, bb.in_gebruik = _echte_lsblk, _echt_in_gebruik

@@ -1134,6 +1134,99 @@ venster.beheer = lambda x, *a, **kw: _klaar.append(x.station)
 venster.neem_in_gebruik(_leeg)
 venster.vraag_tekst, venster.beheer = _oud_vt, _oud_beheer2
 klopt(_klaar == [], f"U369: 'In gebruik nemen' wist geen andere stick die intussen op dezelfde plek zit ({_klaar})")
+# B093: sticks are sold in packs of two or three. Take one out and plug in its twin, and that one has the same place, size
+# and name. Whatever you do with a drive: BugOS only touches the one you chose, also when they are swapped before the
+# click (in an open menu), while the question is open, or while the first one is being closed.
+import bugos_files_schijven as bfs  # noqa: E402
+
+_bin93, _log93, _twin93 = TMP / "bin-b093", TMP / "b093.log", TMP / "b093-twin.json"
+_bin93.mkdir()
+for _p in ("udisksctl", "gdbus", "pkexec"):
+    (_bin93 / _p).write_text(f'#!/bin/sh\necho "{_p} $*" >> "{_log93}"\n'
+                             'if [ "$1" = unmount ] && [ -n "$SWAP93" ]; then cp "$SWAP93" "$BUGOS_LSBLK"; fi\n')
+    (_bin93 / _p).chmod(0o755)
+_was93 = (os.environ["PATH"], nep_bestand.read_text(), venster.vraag_ja, venster.vraag_tekst, bfs.EIGEN_HULP)
+os.environ["PATH"] = f"{_bin93}:{os.environ['PATH']}"
+bfs.EIGEN_HULP = str(_bin93 / "pkexec")   # the helper itself is not on this computer
+
+
+def _stick93(number: int, empty: bool, clone: bool = False) -> str:
+    """One of the sticks. clone: an exact copy of stick 1, also its serial number: only the kernel's own number differs."""
+    what = 1 if clone else number
+    return json.dumps({"blockdevices": [
+        {"name": "sdx", "path": "/dev/sdx", "type": "disk", "size": 16_000_000_000, "rm": True, "hotplug": True,
+         "tran": "usb", "serial": f"4C5300{what}", "disk-seq": number, "children": [] if empty else [
+             {"name": "sdx1", "path": "/dev/sdx1", "type": "part", "size": 16_000_000_000, "fstype": "exfat",
+              "label": "STICK", "uuid": f"0000-{what}", "mountpoints": [str(stick)]}]}]})
+
+
+def _do93(what: str, swap: str = "", clone: bool = False) -> list[str]:
+    """Do this with stick 1, and plug in the other one: "" (not at all), "before", "question" or "closing".
+    Returns what was sent to udisks."""
+    empty = what == "set up"
+    other = _stick93(2, empty, clone)
+    nep_bestand.write_text(_stick93(1, empty))
+    venster.vul_zijbalk()
+    x = venster.lijst_schijven[0]
+    _log93.write_text("")
+    _twin93.write_text(other)
+    os.environ["SWAP93"] = str(_twin93) if swap == "closing" else ""
+
+    def answer(given):
+        if swap == "question":
+            nep_bestand.write_text(other)
+        return given
+
+    venster.vraag_ja = lambda *a, **kw: answer(True)
+    venster.vraag_tekst = lambda *a, **kw: answer("Photos")
+    venster.melding.hide()
+    if swap == "before":
+        nep_bestand.write_text(other)
+    {"erase": venster.leegmaak_schijf, "rename": venster.hernoem_schijf, "repair": venster.repareer_schijf,
+     "make it mine": venster.maak_eigen, "set up": venster.neem_in_gebruik,
+     "safely remove": lambda x: venster.uitwerpen(x.station)}[what](x)
+    clock = time.monotonic()
+    while venster.bezig and time.monotonic() - clock < 10:
+        app.processEvents()
+        time.sleep(0.005)
+    return [c.replace("gdbus call --system --interactive --timeout 3600 --dest org.freedesktop.UDisks2 --object-path "
+                      "/org/freedesktop/UDisks2/block_devices/", "gdbus ").replace("--method org.freedesktop.UDisks2.", "")
+            for c in _log93.read_text().splitlines()]
+
+
+_all93 = ("erase", "rename", "repair", "make it mine", "safely remove", "set up")
+_own93 = {w: _do93(w) for w in _all93}
+klopt(all(any(c.startswith("pkexec" if w == "make it mine" else "udisksctl power-off" if w == "safely remove" else "gdbus")
+              for c in done) for w, done in _own93.items()), f"B093: the stick you chose: everything works ({_own93})")
+_before93 = {(w, clone): _do93(w, "before", clone) for w in _all93 for clone in (False, True)}
+klopt(not any(_before93.values()) and "zit er niet meer in" in venster.melding.tekst.text(),
+      f"B093: its twin was plugged in before the click: nothing happens, and BugOS says so "
+      f"({ {k: v for k, v in _before93.items() if v} }, {venster.melding.tekst.text()!r})")
+_question93 = {(w, clone): _do93(w, "question", clone) for w in ("erase", "rename", "make it mine", "set up")
+               for clone in (False, True)}
+klopt(not any(_question93.values()),
+      f"B093: ... while the question was open: nothing happens ({ {k: v for k, v in _question93.items() if v} })")
+_closing93 = {(w, clone): _do93(w, "closing", clone) for w in ("erase", "rename", "repair") for clone in (False, True)}
+klopt(all(v and not any(c.startswith("gdbus") for c in v) for v in _closing93.values()),
+      f"B093: ... while the first one was being closed: the twin is not erased, renamed or repaired ({_closing93})")
+# A menu or a page of before the swap: the drives on the page are made again, also when the twin looks the same.
+nep_bestand.write_text(_stick93(1, False))
+venster.vul_zijbalk()
+venster.open_computer()
+_rows93 = venster.computer.widget().findChildren(b.SchijfRij)
+nep_bestand.write_text(_stick93(2, False))
+venster.vul_zijbalk()
+klopt(any(x not in _rows93 for x in venster.computer.widget().findChildren(b.SchijfRij)),
+      "B093: Storage shows the twin as a new drive, so its buttons are about that one")
+os.environ["PATH"], _t, venster.vraag_ja, venster.vraag_tekst, bfs.EIGEN_HULP = _was93
+del os.environ["SWAP93"]
+nep_bestand.write_text(_t)
+venster.vul_zijbalk()
+venster.open_computer()
+_lus0 = _QEL()   # the rows made above are really gone by now
+_QT.singleShot(100, _lus0.quit)
+_lus0.exec()
+tegels = [x for x in venster.computer.widget().findChildren(b.SchijfRij) if x.property("systeem") != "true"]
 # U058: exFAT kent hoogstens 11 tekens; "Stick van Bugie" (15) zou het wissen laten mislukken, dus een kortere naam.
 klopt(_stappen and "Stick van Bugie" not in _stappen[0] and "USB-stick" in _stappen[0],
       "U058: leegmaken van een stick met een lange naam (15 tekens) gebruikt een naam die exFAT kent")

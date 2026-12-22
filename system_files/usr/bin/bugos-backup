@@ -225,8 +225,10 @@ def los_station(st: dict) -> bool:
 
 def station_id(st: dict) -> tuple:
     """Waaraan je dezelfde stick herkent: plek, grootte, merk en indeling. Zit er na de vraag een andere stick op
-    dezelfde plek (/dev/sdb), dan klopt dit niet meer en wordt er niets gewist (zoals in Bestanden, U369)."""
-    return (st.get("path"), st.get("size"), (st.get("model") or "").strip(), st.get("ptuuid"))
+    dezelfde plek (/dev/sdb), dan klopt dit niet meer en wordt er niets gewist (zoals in Bestanden, U369). Two of the same
+    kind differ in their serial number, or in the number that the kernel gives every drive you plug in (DISK-SEQ)."""
+    return (st.get("path"), st.get("size"), (st.get("model") or "").strip(), st.get("ptuuid"), st.get("serial"),
+            st.get("disk-seq"))
 
 
 @dataclass

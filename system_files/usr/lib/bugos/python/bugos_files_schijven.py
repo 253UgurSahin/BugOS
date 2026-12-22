@@ -15,10 +15,10 @@ from pathlib import Path
 from bugos_ui import lijn_icoon, platte_tip, start, t
 from bugos_drives import (
     ESP_TYPES, LINUX_BOOT_TYPES, LINUX_FS, LINUX_SYSTEM_TYPES, MAX_NAAM, VERBORGEN_FS, VERBORGEN_TYPES, WINDOWS_TYPES,
-    Schijf, _alle, _is_boot_deel, _plekken_van, dicht_stappen, efi_computer, fstab_noemt, fstab_sleutels,
+    Schijf, _alle, _identiteit, _is_boot_deel, _plekken_van, dicht_stappen, efi_computer, fstab_noemt, fstab_sleutels,
     hernoem_stappen, klaarmaak_stappen, leegmaak_stappen, lees_lsblk, linux_teken, mooie_maat, op_media_plek,
-    openen_stappen, opstart_partuuids, oude_thuismappen, repareer_stappen, schijven, stations_in_gebruik, systeem_plek,
-    udisks_reden, uitwerp_stappen, windows_teken,
+    openen_stappen, opstart_partuuids, oude_thuismappen, repareer_stappen, same_drive, schijven, stations_in_gebruik,
+    systeem_plek, udisks_reden, uitwerp_stappen, windows_teken,
 )
 from bugos_files_plekken import schijf_van, thuis, zit_in
 from bugos_files_onderdelen import SchijfRij
@@ -61,7 +61,7 @@ class Schijven:
             uitleg = self.schijf_uitleg(x)
             rij = SchijfRij(x.icoon, x.naam, uitleg, gebruikt, uitwerpen=x.los)
             if rij.knop is not None:
-                rij.knop.clicked.connect(lambda _c=False, g=x: self.uitwerpen(g.station))
+                rij.knop.clicked.connect(lambda _c=False, g=x: self.uitwerpen(g.station, g))
         elif x.nieuw:
             rij = SchijfRij(x.icoon, x.naam, t("Nog niet in gebruik", "Not in use yet"), None,
                             t("In gebruik nemen", "Set up"), soort_knop="hoofd")
@@ -108,7 +108,7 @@ class Schijven:
             actie("vink", t("In gebruik nemen…", "Set up…"), lambda: self.neem_in_gebruik(x), vrij_spel)
             if x.los:
                 m.addSeparator()
-                actie("uitwerpen", t("Veilig verwijderen", "Safely remove"), lambda: self.uitwerpen(x.station),
+                actie("uitwerpen", t("Veilig verwijderen", "Safely remove"), lambda: self.uitwerpen(x.station, x),
                       vrij_spel)
             return m
         actie("openen", t("Openen", "Open"), lambda: self.open_schijf(x), vrij_spel)
@@ -136,7 +136,7 @@ class Schijven:
         if x.los:
             m.addSeparator()
             # Grijs zolang er op een stuk van deze stick iets bezig is (uitwerpen weigert dat ook, zie uitwerpen).
-            actie("uitwerpen", t("Veilig verwijderen", "Safely remove"), lambda: self.uitwerpen(x.station),
+            actie("uitwerpen", t("Veilig verwijderen", "Safely remove"), lambda: self.uitwerpen(x.station, x),
                   vrij_spel and not self._station_bezig(x.station))
         self._schijven_actie(m, actie)
         return m
@@ -177,6 +177,23 @@ class Schijven:
         repareren)? Voor wissen telt de hele schijf, niet alleen het stuk waarop je klikte."""
         return bool(station) and (station in self.bezig or any(
             s.apparaat in self.bezig for s in self.lijst_schijven if s.station == station))
+
+    def _still_there(self, x: Schijf, erase: bool = False) -> bool:
+        """Before anything is done with a drive: is it still the one of this row (see same_drive)? If not, nothing
+        happens and BugOS says so."""
+        if not same_drive(x):
+            self._gone(x, erase)
+            return False
+        return True
+
+    def _gone(self, x: Schijf, erase: bool = False) -> None:
+        """The drive of this row is not there any more: say so, and show the drives as they are now."""
+        self.melding.toon(t(f"'{x.naam}' zit er niet meer in. Er is niets gewist.",
+                            f"'{x.naam}' is no longer there. Nothing was erased.") if erase else
+                          t(f"'{x.naam}' zit er niet meer in. Er is niets veranderd.",
+                            f"'{x.naam}' is no longer there. Nothing was changed."), "fout")
+        self._zijbalk_sleutels = None
+        self.vul_zijbalk()
 
     def draai_elk(self, opdrachten: list, klaar) -> None:
         """Voer elke opdracht na elkaar uit, ook als er één mislukt (zoveel mogelijk weer openzetten), en roep daarna
@@ -242,8 +259,9 @@ class Schijven:
             self.draai(stappen, klaar, laatste)
 
     def hernoem_schijf(self, x: Schijf) -> None:
-        if self._bezig_met(x):
-            return   # dit stuk of de schijf eronder is bezig (zie _bezig_met): eerst niet om een naam vragen
+        # dit stuk of de schijf eronder is bezig (zie _bezig_met), of zit er niet meer in: eerst niet om een naam vragen
+        if self._bezig_met(x) or not self._still_there(x):
+            return
         maximum = MAX_NAAM.get(x.fs, 15)
         naam = self.vraag_tekst(t("Naam wijzigen", "Rename"),
                                 t(f"Nieuwe naam voor '{x.naam}' (hoogstens {maximum} tekens):",
@@ -254,15 +272,21 @@ class Schijven:
             self.melding.toon(t(f"Die naam is te lang of heeft een /. Hoogstens {maximum} tekens.",
                                 f"That name is too long or has a /. At most {maximum} characters."), "fout")
             return
-        self.beheer(x, hernoem_stappen(x, naam), t(f"Naam wijzigen naar '{naam}'…", f"Renaming to '{naam}'…"),
+        if not self._still_there(x):
+            return
+        stappen: list = hernoem_stappen(x, naam)
+        stappen[-2:-2] = [lambda: same_drive(x)]   # right before the new name: after closing it, that is
+        self.beheer(x, stappen, t(f"Naam wijzigen naar '{naam}'…", f"Renaming to '{naam}'…"),
                     t(f"De naam is nu '{naam}'.", f"The name is now '{naam}'."),
                     t("Naam wijzigen lukte niet. Probeer het nog eens.", "Renaming did not work. Try again."),
                     weer_open=True)
 
     def repareer_schijf(self, x: Schijf) -> None:
-        if self._bezig_met(x):
+        if self._bezig_met(x) or not self._still_there(x):
             return   # dit stuk of de schijf eronder is bezig (zie _bezig_met)
-        self.beheer(x, repareer_stappen(x),
+        stappen: list = repareer_stappen(x)
+        stappen[-2:-2] = [lambda: same_drive(x)]
+        self.beheer(x, stappen,
                     t(f"'{x.naam}' controleren en repareren… Haal hem er niet uit.",
                       f"Checking and repairing '{x.naam}'… Do not unplug it."),
                     t(f"Klaar: '{x.naam}' is gecontroleerd en zo nodig gerepareerd.",
@@ -281,7 +305,7 @@ class Schijven:
         if self._klus_loopt():
             self._wacht_op_klus()
             return
-        if self._bezig_met(x):
+        if self._bezig_met(x) or not self._still_there(x, erase=True):
             return   # dit stuk of de stick is al bezig (zie _bezig_met)
         if not self.vraag_ja(t("Alles wissen?", "Erase everything?"),
                              t(f"Alles op '{x.naam}' wordt gewist. Dit kan niet ongedaan worden.\n\n"
@@ -293,21 +317,19 @@ class Schijven:
         # Zit precies dezelfde schijf er nog in? (Er kan intussen een andere stick in zitten.) En gebruikt het
         # systeem hem niet zelf (BugOS draait ervan)?
         nu = next((s for s in schijven() if s.apparaat == x.apparaat), None)
-        if not x.los or nu is None or los_in_gebruik(x) or (nu.station, nu.grootte, nu.naam, nu.udisks_deel) != (
-                x.station, x.grootte, x.naam, x.udisks_deel):
-            self.melding.toon(t(f"'{x.naam}' zit er niet meer in. Er is niets gewist.",
-                                f"'{x.naam}' is no longer there. Nothing was erased."), "fout")
-            self._zijbalk_sleutels = None
-            self.vul_zijbalk()
+        if not same_drive(x) or not x.los or nu is None or los_in_gebruik(x) or (
+                nu.station, nu.grootte, nu.naam, nu.udisks_deel) != (x.station, x.grootte, x.naam, x.udisks_deel):
+            self._gone(x, erase=True)
             return
         naam = x.naam if len(x.naam) <= MAX_NAAM["exfat"] and "(" not in x.naam else \
             (t("SD-kaart", "SD card") if x.soort == "kaart" else t("USB-stick", "USB stick"))   # (U151)
         stappen: list = leegmaak_stappen(x, naam)
         # Vlak vóór het formatteren (na het dichtzetten) nog één keer: is er intussen toch een kopie of weggooi-klus
-        # begonnen? Dan stopt de rij hier en wordt er niets gewist (draai behandelt een 'nee' als een fout).
+        # begonnen, of zit er een andere stick in? Dan stopt de rij hier en wordt er niets gewist (draai behandelt een
+        # 'nee' als een fout).
         # leegmaak_stappen = de stappen van dicht_stappen, dan formatteren, dan openen.
         voor_wissen = len(dicht_stappen(x))
-        stappen[voor_wissen:voor_wissen] = [lambda: not self._klus_loopt()]
+        stappen[voor_wissen:voor_wissen] = [lambda: not self._klus_loopt() and same_drive(x)]
         self.beheer(x, stappen,
                     t(f"'{x.naam}' leegmaken… Haal hem er niet uit.", f"Erasing '{x.naam}'… Do not unplug it."),
                     t(f"Klaar: '{naam}' is leeg.", f"Done: '{naam}' is empty."),
@@ -340,7 +362,9 @@ class Schijven:
         if st is None or bezwaar(x):
             self.melding.toon(t("Deze schijf kun je hier niet wissen.", "You cannot erase this drive here."), "fout")
             return
-        voor = _identiteit(st)
+        voor = x.identity   # the drive of the row you chose, and only that one
+        if not self._still_there(x, erase=True):
+            return
         delen = [s for s in self.lijst_schijven if s.station == x.station]
         namen = ", ".join(f"'{s.naam}'" for s in delen) or f"'{x.naam}'"
         maat = mooie_maat(int(st.get("size") or 0) or x.grootte)
@@ -469,7 +493,7 @@ class Schijven:
 
     def neem_in_gebruik(self, x: Schijf) -> None:
         """Een nieuwe, lege schijf klaarmaken (zoals Schijfbeheer in Windows), met één vraag: de naam."""
-        if self._bezig_met(x):
+        if self._bezig_met(x) or not self._still_there(x):
             return   # deze schijf is al bezig (zie _bezig_met): niet eerst nog om een naam vragen
         standaard = t("USB-stick", "USB stick") if x.soort == "stick" else t("Opslag", "Storage")
         maximum = MAX_NAAM["exfat"] if x.los else 16   # een losse schijf wordt exFAT
@@ -489,11 +513,9 @@ class Schijven:
         # Zit precies dezelfde lege schijf er nog in? Terwijl je een naam koos, kan er een andere stick op dezelfde
         # plek zijn gekomen: die mag niet gewist worden (zoals bij 'Leegmaken') (U369).
         nu = next((s for s in schijven() if s.station == x.station), None)
-        if nu is None or not nu.nieuw or (nu.grootte, nu.udisks_deel) != (x.grootte, x.udisks_deel):
-            self.melding.toon(t(f"'{x.naam}' zit er niet meer in. Er is niets veranderd.",
-                                f"'{x.naam}' is no longer there. Nothing was changed."), "fout")
-            self._zijbalk_sleutels = None
-            self.vul_zijbalk()
+        if not same_drive(x) or nu is None or not nu.nieuw or (
+                nu.grootte, nu.udisks_deel) != (x.grootte, x.udisks_deel):
+            self._gone(x)
             return
         self.beheer(x, klaarmaak_stappen(x, naam),
                     t(f"'{naam}' klaarmaken… Dit duurt even.", f"Getting '{naam}' ready… This takes a moment."),
@@ -646,12 +668,14 @@ class Schijven:
         if not shutil.which("pkexec") or not os.path.exists(EIGEN_HULP):
             self.melding.toon(t("Dat kan hier niet.", "That is not possible here."), "fout")
             return
+        if not self._still_there(x):
+            return
         if not self.vraag_ja(t("Deze schijf van jou maken?", "Make this drive yours?"),
                              t(f"Dan kun je bestanden op '{x.naam}' zetten. Alleen de bovenste map wordt van jou; wat er "
                                "al op staat, blijft zoals het is. BugOS vraagt het beheerderswachtwoord.",
                                f"Then you can put files on '{x.naam}'. Only the top folder becomes yours; what is "
                                "already on it stays as it is. BugOS asks for the administrator password."),
-                             t("Van mij maken", "Make it mine")):
+                             t("Van mij maken", "Make it mine")) or not self._still_there(x):
             return
         self.beheer(x, [["pkexec", EIGEN_HULP, x.wortel]], t(f"'{x.naam}' van jou maken…", f"Making '{x.naam}' yours…"),
                     t(f"Klaar: '{x.naam}' is van jou. Je kunt er nu bestanden op zetten.",
@@ -677,7 +701,8 @@ class Schijven:
                     self.bezig.discard(x.apparaat)
                     self._zijbalk_sleutels = None
                     self.vul_zijbalk()
-                    self.wis_oud_systeem(self.schijf(x.apparaat) or x, opnieuw=True)
+                    if self._still_there(x, erase=True):
+                        self.wis_oud_systeem(self.schijf(x.apparaat) or x, opnieuw=True)
 
                 self.draai(dicht, open_klaar)
                 return
@@ -691,11 +716,15 @@ class Schijven:
         if hier and hier.los:
             self.uitwerpen(hier.station)
 
-    def uitwerpen(self, station: str) -> None:
-        """Veilig verwijderen: alle delen van de stick dicht, dan de stroom eraf."""
+    def uitwerpen(self, station: str, row: Schijf | None = None) -> None:
+        """Veilig verwijderen: alle delen van de stick dicht, dan de stroom eraf. row: the row or the menu it was chosen
+        in, which can be older than the list."""
         if self._station_bezig(station):
             return   # de stick, of een stuk ervan, is al bezig (openen, naam wijzigen, repareren, leegmaken)
         delen = [x for x in self.lijst_schijven if x.station == station]
+        row = row or (delen[0] if delen else None)
+        if row is not None and not self._still_there(row):
+            return
         naam = delen[0].naam if delen else t("De schijf", "The drive")
         # Loopt er in dit venster nog een kopie (naar of van deze schijf)? Dan niet: tussen twee bestanden is de stick
         # even 'vrij', en dan zei BugOS 'je mag hem eruit halen' terwijl het kopiëren nog bezig was (U386).
@@ -766,19 +795,6 @@ def _station_lsblk(station: str) -> dict | None:
         if (st.get("path") or f"/dev/{st.get('name')}") == station and st.get("type") == "disk":
             return st
     return None
-
-
-def _identiteit(st: dict) -> tuple:
-    """How to recognise this whole drive again, whatever is open on it, so that BugOS never touches another drive that got
-    the same name (/dev/sdb) in the meantime: the number that the kernel gives every drive you plug in (DISK-SEQ; an
-    exact copy in the same card reader has another one), the serial number, the size, the partition table (with its own
-    number), and per part its path, type, filesystem, UUID and size. What lsblk does not say counts as empty."""
-    stukken = tuple((a.get("path") or a.get("name") or "", str(a.get("parttype") or "").lower(), a.get("fstype") or "",
-                     str(a.get("uuid") or "").lower(), str(a.get("size") or ""))
-                    for a in st.get("children") or [] if a.get("type") == "part")
-    return (str(st.get("disk-seq") or ""), str(st.get("serial") or ""), str(st.get("size") or ""),
-            str(st.get("ptuuid") or "").lower(), str(st.get("pttype") or "").lower(), st.get("fstype") or "",
-            str(st.get("uuid") or "").lower(), stukken)
 
 
 def _opstart_vlag(a: dict, tabel: str) -> bool:

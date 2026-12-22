@@ -331,7 +331,7 @@ class Navigeren:
         vast = vastgezet()
         totaal, vrij = eigen_ruimte()
         sleutels = ([f"plek:{p[0]}:{p[1]}" for p in plekken()] + [f"vast:{p}" for p in vast] + [f"systeem|{totaal}"]
-                    + [f"{x.apparaat}|{x.naam}|{x.wortel}|{x.op_slot}|{x.grootte}" for x in lijst])
+                    + [f"{x.apparaat}|{x.naam}|{x.wortel}|{x.op_slot}|{x.grootte}|{x.identity}" for x in lijst])
         if getattr(self, "_zijbalk_sleutels", None) == sleutels:
             return
         self._zijbalk_sleutels = sleutels
