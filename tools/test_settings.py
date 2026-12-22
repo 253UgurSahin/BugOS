@@ -934,6 +934,10 @@ venster.hide()
 import subprocess as _sp  # noqa: E402
 import threading as _th  # noqa: E402
 import time as _tijd  # noqa: E402
+import types  # noqa: E402
+
+import bugos_pages  # noqa: E402
+from PySide6.QtWidgets import QLabel, QWidget  # noqa: E402
 
 _nep01 = Path(tempfile.mkdtemp(prefix="bugos-settings-p01-"))
 for _naam in ("bugos-panel", "bugos-updates", "bugos-game-mode", "bugos-developer", "bugos-light-mode", "hostname"):
@@ -996,6 +1000,36 @@ try:
     _v01.ga_naar("over")
     klopt(not _gui01 and any(k == "Naam van deze computer" for k, _w in _v01.paginas["over"].info),
           f"P01: Over deze computer: de naam van de computer zonder een programma te starten ({_gui01})")
+    # B290: About is right every time you open it, not only the first time; its logo follows light and dark; and memory is
+    # what is in the computer (its modules, else the size it is sold with), not what the hardware leaves of it for Linux.
+    _about = _v01.paginas["over"]
+
+    def _shown(name: str) -> str:
+        row = next(r for r in _about.findChildren(QWidget, "info") if r.findChildren(QLabel)[0].text() == name)
+        return row.findChildren(QLabel)[1].text()
+
+    _statvfs, _seen290 = os.statvfs, []
+    os.environ.update(BUGOS_PROC=str(_nep01), BUGOS_UDEV_DATA=str(_nep01))
+    for _free, _usable, _modules in ((120, 32774732, ()), (20, 12058624, (8, 8)), (5, 16303596, (0,))):
+        os.statvfs = lambda _p, _f=_free: types.SimpleNamespace(f_bavail=_f * 1000**2, f_blocks=500 * 1000**2, f_frsize=1000)
+        (_nep01 / "meminfo").write_text(f"MemTotal:       {_usable} kB\nMemFree:        1000 kB\n")
+        (_nep01 / "+dmi:id").write_text("I:1\nE:MEMORY_ARRAY_NUM_DEVICES=2\n" + "".join(
+            f"E:MEMORY_DEVICE_{n}_SIZE={gb * 1024**3}\n" for n, gb in enumerate(_modules)))
+        _v01.ga_naar("updates")
+        _v01.ga_naar("over")
+        _klaar_werk()
+        _seen290.append((_shown("Opslag"), _shown("Geheugen")))
+    os.statvfs = lambda _p: types.SimpleNamespace(f_bavail=3 * 1000**2, f_blocks=500 * 1000**2, f_frsize=1000)
+    _about.kopieer()
+    _copied = _App.clipboard().text()
+    os.statvfs = _statvfs
+    os.environ.pop("BUGOS_PROC")
+    os.environ.pop("BUGOS_UDEV_DATA")
+    klopt(_seen290 == [("120 GB vrij van 500 GB", "32 GB"), ("20 GB vrij van 500 GB", "16 GB"), ("5 GB vrij van 500 GB", "16 GB")]
+          and "3 GB vrij van 500 GB" in _copied,
+          f"B290: About shows the free space of now and the memory that is in the computer ({_seen290}, {_copied!r})")
+    klopt(any(getattr(x, "_bugos_icoon", (None,))[0] is bugos_pages.logo_icoon for x in _about.findChildren(QLabel)),
+          "B290: About: the logo follows light and dark")
     _v01.close()
 finally:
     _sp.Popen.__init__ = _oud01[2]

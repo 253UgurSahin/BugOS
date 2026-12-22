@@ -22,13 +22,14 @@ import bugos_hdr_games as hg
 import bugos_settings_dependencies as deps
 import bugos_update_details as ud
 import bugos_update_progress as up
+from bugos_pages import logo_icoon
 from bugos_ui import (K, Chip, Groep, Kaart, Knop, Rij, bestaat, disk_full, draai, label, lijn, sectie, start, t,
-                      vraag_ja)
+                      vraag_ja, zet_label_icoon)
 from bugos_settings_onderdelen import (Blad, Keuzes, Sein, beta_next_to, beta_row, log_hidden, op_achtergrond,
                                        schuifje, tegelijk)
 from bugos_settings_updates import VOORBEELD_NOTES, ChangesList, UpdateProgress, current_notes
 from PySide6.QtCore import QProcess, Qt, QTimer
-from PySide6.QtGui import QActionGroup, QPixmap
+from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget
 
 
@@ -156,6 +157,26 @@ def dienst_tekst() -> str:
              "Does it keep happening? Choose Details and include what it says when you ask for help.")
 
 
+# What a computer is sold with. Linux has less than that: a part is for the hardware, often for the graphics.
+MEMORY_SIZES = (1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 192, 256, 384, 512, 768, 1024)
+
+
+def installed_memory() -> int:
+    """The GB of memory in the computer: of its modules (udev reads them from the firmware), else what Linux has, rounded
+    up to a size that exists, or 32 GB looks like 31 (B290). 0 when it is not known."""
+    try:
+        text = (Path(os.environ.get("BUGOS_PROC", "/proc")) / "meminfo").read_text()
+        usable = int(next(r for r in text.splitlines() if r.startswith("MemTotal")).split()[1]) / 1024**2
+    except (OSError, StopIteration, ValueError):
+        return 0
+    try:
+        dmi = (Path(os.environ.get("BUGOS_UDEV_DATA", "/run/udev/data")) / "+dmi:id").read_text(errors="replace")
+    except OSError:
+        dmi = ""
+    modules = sum(int(n) for n in re.findall(r"^E:MEMORY_DEVICE_\d+_SIZE=(\d+)$", dmi, re.M)) / 1024**3
+    return round(modules) if modules >= usable else next((n for n in MEMORY_SIZES if n >= usable), round(usable))
+
+
 def systeem_info() -> list[tuple[str, str]]:
     """Gegevens voor 'Over deze computer', in gewone taal."""
     info: list[tuple[str, str]] = [(t("BugOS-versie", "BugOS version"), versie() or "?")]
@@ -171,18 +192,14 @@ def systeem_info() -> list[tuple[str, str]]:
                 break
     except OSError:
         pass
-    try:
-        kb = int(next(r for r in Path("/proc/meminfo").read_text().splitlines()
-                      if r.startswith("MemTotal")).split()[1])
-        info.append((t("Geheugen", "Memory"), f"{kb / 1024 / 1024:.0f} GB"))
-    except (OSError, StopIteration, ValueError):
-        pass
+    if memory := installed_memory():
+        info.append((t("Geheugen", "Memory"), f"{memory} GB"))
     try:
         st = os.statvfs(str(Path.home()))
         vrij = st.f_bavail * st.f_frsize / 1000**3
         totaal = st.f_blocks * st.f_frsize / 1000**3
-        info.append((t("Opslag", "Storage"),
-                     t(f"{vrij:.0f} GB vrij van {totaal:.0f} GB", f"{vrij:.0f} GB free of {totaal:.0f} GB")))
+        info.append((t("Opslag", "Storage"), t("{vrij} GB vrij van {totaal} GB", "{vrij} GB free of {totaal} GB").format(
+            vrij=round(vrij), totaal=round(totaal))))
     except OSError:
         pass
     # Wat 'hostname' zegt, maar zonder een programma te starten (dit gebeurt terwijl de pagina gebouwd wordt).
@@ -1554,8 +1571,7 @@ class OverPagina(Blad):
     def bouw(self) -> None:
         boven = Kaart(marge=24, ruimte=18, richting="h")
         logo = QLabel()
-        logo.setPixmap(QPixmap("/usr/share/bugos/logo.svg").scaled(
-            56, 56, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        zet_label_icoon(logo, logo_icoon, 56)
         boven.lay.addWidget(logo)
         blok = QVBoxLayout()
         blok.setSpacing(2)
@@ -1571,6 +1587,7 @@ class OverPagina(Blad):
         self.lay.addWidget(boven)
         g = self.kaart()
         self.info = systeem_info()
+        self.values: dict[str, QLabel] = {}
         for sleutel, waarde in self.info:
             # De waarde krijgt de vrije breedte (rechts uitgelijnd): een lange processornaam past op één regel, en
             # breekt alleen af als het echt niet past. Marges zoals een gewone Rij.
@@ -1580,7 +1597,7 @@ class OverPagina(Blad):
             r.setContentsMargins(14, 12, 12, 12)
             r.setSpacing(16)
             r.addWidget(label(sleutel, "klein", wrap=False), 0, Qt.AlignmentFlag.AlignVCenter)
-            w = label(waarde, "kop3", kopieerbaar=True)
+            w = self.values[sleutel] = label(waarde, "kop3", kopieerbaar=True)
             w.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             r.addWidget(w, 1)
             g.voeg(rij)
@@ -1604,7 +1621,15 @@ class OverPagina(Blad):
         meer.geklikt.connect(lambda: self.venster.ga_naar("geavanceerd"))
         g.voeg(meer)
 
+    def ververs(self) -> None:
+        """The free space, and the name of the computer, can have changed since the page was made (B290)."""
+        self.info = systeem_info()
+        for name, value in self.info:
+            if name in self.values:
+                self.values[name].setText(value)
+
     def kopieer(self) -> None:
+        self.ververs()
         QApplication.clipboard().setText("\n".join(f"{k}: {v}" for k, v in self.info))
         self.melding.toon(t("Gekopieerd. Je kunt het nu plakken in een bericht.",
                             "Copied. You can now paste it into a message."), "goed")
