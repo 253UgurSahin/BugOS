@@ -161,7 +161,8 @@ bool Instellingen::appBestaat(const QString &launcher) const
     if (!id.endsWith(QLatin1String(".desktop")))
         return true;   // something else (a file URL): let the task list decide
     id.chop(8);
-    return KdeBestand::app(id).gevonden;
+    const QString file = KdeBestand::desktopFile(id);   // also a Windows program, in Wine's folders (B202)
+    return !file.isEmpty() && KdeBestand::appUitBestand(file).gevonden;
 }
 
 QString Instellingen::desktopNaam(const QString &pad) const

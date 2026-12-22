@@ -650,6 +650,23 @@ _wm.mkdir(parents=True)
 _bt = next((a for a in json.loads(draai())["apps"] if a["naam"] == "Bug Tool"), {})
 klopt(_bt.get("verwijder") == f"wine:{_wm / 'Bug Tool.desktop'}",
       f"app menu: a Windows program can be uninstalled from Start ({_bt.get('verwijder')!r})")
+# B202: Wine names a program after its menu entry, so its id has spaces, and other signs too. It can be pinned to Start.
+_file = _wm / "Bug Tool (x86) & Co.desktop"
+_file.write_text((_wm / "Bug Tool.desktop").read_text().replace("Name=Bug Tool", "Name=Bug Tool Co"), encoding="utf-8")
+_pinned_before = _favb.read_text()
+for _id in ("wine-Programs-Bug Tool-Bug Tool.desktop", "wine-Programs-Bug Tool-Bug Tool (x86) & Co.desktop"):
+    _v = json.loads(draai("--vastzetten", _id))
+_ids = [a["id"] for a in _v["favorieten"]]
+klopt(_ids[-2:] == ["wine-Programs-Bug Tool-Bug Tool.desktop", "wine-Programs-Bug Tool-Bug Tool (x86) & Co.desktop"],
+      f"B202: a Windows program can be pinned to Start ({_ids[-2:]})")
+for _id in ("wine/Programs/x.desktop", "../x.desktop", "a\nb.desktop", "x.desktop\n", ".desktop"):
+    draai("--vastzetten", _id)
+klopt([a["id"] for a in json.loads(draai())["favorieten"]] == _ids and len(json.loads(_favb.read_text())) == len(json.loads(_pinned_before)) + 2,
+      "B202: an id with a folder or a line break in it is not pinned")
+for _id in _ids[-2:]:
+    draai("--losmaken", _id)
+klopt(json.loads(_favb.read_text()) == json.loads(_pinned_before), "B202: and unpinned again")
+_file.unlink()
 LOG.write_text("")
 nep("bugos-windows")
 draai("--verwijder", _bt.get("verwijder", "-"))

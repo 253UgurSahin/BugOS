@@ -45,6 +45,11 @@ App app(const QString &id);
 // The same for a .desktop file at a given path (for example a launcher on the desktop).
 App appUitBestand(const QString &pad);
 
+// The .desktop file of an id with every '-' that may stand for a folder (the desktop entry specification writes '/' as '-'):
+// "wine-Programs-7-Zip-7-Zip File Manager" is wine/Programs/7-Zip/7-Zip File Manager.desktop. Any sign may be in it, except
+// '/'; it never leaves the applications folders. Empty: there is no such file.
+QString desktopFile(const QString &id);
+
 // Een id van een app of een KDE-dienst die we in een pad, een groepsnaam of een opdracht gebruiken: alleen letters,
 // cijfers, punt, liggend streepje en streepje, niet beginnend met een punt of streepje, hoogstens 255 tekens.
 // Zo kan een melding nooit een pad ('../..'), een tweede groep (']') of een optie ('--delete') worden.

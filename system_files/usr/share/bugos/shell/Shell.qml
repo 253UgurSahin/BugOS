@@ -198,6 +198,8 @@ Houder {
         onTriggered: root.appsTel++
     }
     readonly property var appIdVorm: /^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+$/
+    // An id as bugos-start-data gives it. Wine names a program after its menu entry, so with spaces and other signs (B202).
+    readonly property var desktopIdPattern: /^[^\/\x00-\x1f]+\.desktop$/
 
     function leesInstellingen() {
         const id = instellingen.lees("browser").split("\n")[0].trim()
@@ -207,7 +209,7 @@ Houder {
         try {
             const l = tekst !== "" ? JSON.parse(tekst) : null
             if (Array.isArray(l))
-                lijst = l.filter(x => typeof x === "string" && /^applications:[A-Za-z0-9_.+-]+\.desktop$/.test(x))
+                lijst = l.filter(x => typeof x === "string" && x.startsWith("applications:") && desktopIdPattern.test(x.substring(13)))
         } catch (e) {
             console.warn("BugOS-schil: taakbalk-instelling onleesbaar", e)
         }
@@ -419,7 +421,7 @@ Houder {
     // start menu itself, through bugos-start-data, which answers with the new start menu data.
     readonly property var startIds: (gegevens.favorieten || []).map(a => a.id)
     function pinToStart(desktopId, pin) {
-        if (!/^[A-Za-z0-9_.+-]+\.desktop$/.test(desktopId))
+        if (!desktopIdPattern.test(desktopId))
             return
         startData([pin ? "--vastzetten" : "--losmaken", desktopId], "gegevens")
     }

@@ -936,6 +936,25 @@ QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", 1), Q_ARG("QVariant", 
 check(prop(win, "startPins")[-1] == "browser.desktop:false" and model.calls[-1] == "close:browser",
       f"Unpin from Start and Close window ({prop(win, 'startPins')}, {model.calls[-1:]})")
 
+# KDE's task model writes the address of a pinned app as a web address: % # and ? in a name (a Windows program, "100% Orange
+# Juice") have a code there. Without it the button of "C# Tool" was an empty one, and "100%..." could not be unpinned (B202).
+win.setProperty("menus", [])
+task_list.setProperty("launchers", ["applications:100% Orange Juice.desktop", "applications:C# Tool.desktop"])
+wait(100)
+_given = list(model.launcherList)
+_texts = []
+for _i in range(2):
+    click(_i, Qt.MouseButton.RightButton)
+    _texts.append([t for t in menu_texts(_i) if t in ("Losmaken van taakbalk", "Unpin from taskbar", "Vastmaken aan taakbalk", "Pin to taskbar")])
+win.setProperty("taskbarPins", [])
+QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", 0), Q_ARG("QVariant", "los"))
+check(_given == ["applications:100%25 Orange Juice.desktop", "applications:C%23 Tool.desktop"]
+      and all(t and t[0] in ("Losmaken van taakbalk", "Unpin from taskbar") for t in _texts)
+      and prop(win, "taskbarPins") == ["applications:100% Orange Juice.desktop:false"],
+      f"a pinned program with % or # in its name: the task model gets the code, the menu says Unpin ({_given}, {_texts}, {prop(win, 'taskbarPins')})")
+task_list.setProperty("launchers", PINNED)
+wait(100)
+
 # ------------------------------------------------------------------------------------- window previews
 preview = win.findChild(QQuickWindow, "windowPreview")
 

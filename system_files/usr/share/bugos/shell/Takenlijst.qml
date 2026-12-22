@@ -99,7 +99,7 @@ Row {
     function launcherNaam(url) {
         const s = String(url || "")
         if (s.indexOf("applications:") === 0)
-            return s
+            return s.replace(/%(25|23|3F)/gi, decodeURIComponent)
         const i = s.lastIndexOf("/")
         return s.endsWith(".desktop") && i >= 0 ? "applications:" + s.substring(i + 1) : s
     }
@@ -156,7 +156,8 @@ Row {
         sortMode: TaskManager.TasksModel.SortManual
         separateLaunchers: false
         launchInPlace: true
-        launcherList: lijst.launchers
+        // As web addresses, so % # and ? in a name have a code ("C# Tool" was an empty button); launcherNaam takes it out again.
+        launcherList: lijst.launchers.map(l => l.replace(/[%#?]/g, encodeURIComponent))
         // Only the windows of the current virtual desktop and activity. libtaskmanager filters only when the desktop
         // and activity are set (filterBy... alone does nothing), as Plasma's own task manager does.
         filterByVirtualDesktop: true

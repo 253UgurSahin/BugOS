@@ -927,6 +927,23 @@ klopt(opdracht.uitgevoerd[:2] == [(["bugos-start-data", "--losmaken", "org.mozil
                                   (["bugos-start-data", "--vastzetten", "steam.desktop"], "gegevens")]
       and not any("passwd" in " ".join(a) for a, _ in opdracht.uitgevoerd),
       f"Pin to / Unpin from Start go to bugos-start-data; a strange id does not ({opdracht.uitgevoerd})")
+# A Windows program: Wine names it after its menu entry, with spaces and other signs. It was not pinned to Start, and it was
+# off the taskbar again at the next sign-in (B202).
+_wine = "wine-Programs-7-Zip-7-Zip File Manager (x86) & Co.desktop"
+opdracht.uitgevoerd.clear()
+roep(root, "pinToStart", _wine, True)
+roep(root, "zetVast", "applications:" + _wine, True)
+instellingen.veranderd.emit("taakbalk")
+wacht()
+klopt((["bugos-start-data", "--vastzetten", _wine], "gegevens") in opdracht.uitgevoerd and "applications:" + _wine in waarde("launchers"),
+      f"a Windows program can be pinned to Start and stays on the taskbar ({opdracht.uitgevoerd}, {waarde('launchers')})")
+_taakbalk.write_text(json.dumps(["applications:a.desktop", "applications:../x.desktop", "applications:a\nb.desktop", "file:///x.desktop"]))
+instellingen.veranderd.emit("taakbalk")
+wacht()
+klopt(waarde("launchers") == ["applications:a.desktop"], f"a strange line in the saved taskbar is left out ({waarde('launchers')})")
+_taakbalk.write_text("geen json")
+instellingen.veranderd.emit("taakbalk")
+wacht()
 opdracht.klaar.emit("gegevens", 0, json.dumps(GEGEVENS))
 wacht()
 klopt(waarde("startIds") == ["org.mozilla.firefox.desktop"], f"the shell knows what is pinned to Start ({waarde('startIds')})")

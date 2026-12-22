@@ -117,6 +117,25 @@ int main(int argc, char *argv[])
     choose(T + QStringLiteral("/gone.jpg\n"));
     check(picture(true, true).startsWith(black), QStringLiteral("a chosen photo that is gone: the default, in black"));
 
+    // Is the app of a pinned launcher installed? Wine puts each Windows program in folders below applications/, and the id
+    // of such a file has '-' for every '/', with the spaces of its name. It was never found, so it was never on the taskbar (B202).
+    const QString programs = T + QStringLiteral("/data/applications/");
+    for (const QString &file : {QStringLiteral("firefox.desktop"), QStringLiteral("wine/Programs/7-Zip/7-Zip File Manager.desktop"),
+                                QStringLiteral("wine/Programs/100% Orange Juice (x86).desktop")}) {
+        touch(programs + file);
+        QFile f(programs + file);
+        if (f.open(QIODevice::WriteOnly))
+            f.write("[Desktop Entry]\nType=Application\nName=x\n");
+    }
+    touch(T + QStringLiteral("/data/outside.desktop"));
+    auto installed = [&settings](const char *id) { return settings.appBestaat(QStringLiteral("applications:") + QString::fromUtf8(id)); };
+    check(installed("firefox.desktop") && !installed("chrome.desktop"), QStringLiteral("a pinned app: installed or not"));
+    check(installed("wine-Programs-7-Zip-7-Zip File Manager.desktop") && installed("wine-Programs-100% Orange Juice (x86).desktop"),
+          QStringLiteral("a pinned Windows program is found in Wine's folders"));
+    check(!installed("wine-Programs-7-Zip-Other.desktop") && !installed("..-outside.desktop") && !installed("wine-..-..-outside.desktop")
+              && !installed("wine/Programs/7-Zip/7-Zip File Manager.desktop") && !installed(".desktop"),
+          QStringLiteral("one that is gone, or an id that leaves the folder: not found"));
+
     std::printf("\n%d fout(en)\n", failures);
     return failures ? 1 : 0;
 }

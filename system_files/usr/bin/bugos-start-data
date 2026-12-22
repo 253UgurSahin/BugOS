@@ -257,8 +257,11 @@ def quarantaine_kan() -> bool:
 # Een Flatpak-id zoals de Winkel die kent (org.mozilla.firefox): letters, cijfers, _ en -, met punten ertussen.
 # Alleen zo'n id gaat naar 'bugos-store appstream://<id>'; een vreemde waarde in een .desktop-bestand niet.
 APP_ID_VORM = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+$")
-# Een desktop-id zoals het startmenu het doorgeeft (org.mozilla.firefox.desktop): geen mappen, geen spaties.
-DESKTOP_ID_VORM = re.compile(r"^[A-Za-z0-9_.+-]+\.desktop$")
+# A desktop id as Start passes it on (org.mozilla.firefox.desktop): no folders, no control characters. Spaces and other signs
+# are fine: Wine names a program after its menu entry ("wine-Programs-7-Zip-7-Zip File Manager.desktop") (B202).
+DESKTOP_ID_VORM = re.compile(r"^[^/\x00-\x1f]+\.desktop\Z")
+# What bugos-panel takes (KDE's own taskbar): it puts the id in a script.
+PANEL_ID = re.compile(r"^[A-Za-z0-9_.+-]+\.desktop\Z")
 
 
 def desktop_acties(cp: configparser.RawConfigParser, d) -> list[dict]:
@@ -767,7 +770,7 @@ def taakbalk_ids() -> list[str] | None:
 def taakbalk_zet(app_id: str, aan: bool) -> bool:
     """'Vastmaken aan taakbalk' (aan) of 'Losmaken van taakbalk' (uit), via bugos-panel. bugos-panel antwoordt
     met 'ok:<id>,<id>,...' (de nieuwe lijst); die onthouden we, zie taakbalk_ids()."""
-    if not DESKTOP_ID_VORM.match(app_id) or not shutil.which("bugos-panel"):
+    if not PANEL_ID.match(app_id) or not shutil.which("bugos-panel"):
         return False
     # Losmaken: onder elke naam (Firefox kan als firefox.desktop op de taakbalk staan). Vastmaken: deze naam.
     lijst = None

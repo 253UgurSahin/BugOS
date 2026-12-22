@@ -1,6 +1,7 @@
 #include "kdebestand.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QLocale>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -156,6 +157,37 @@ App app(const QString &id)
     if (pad.isEmpty())
         return uit;
     return appUitBestand(pad);
+}
+
+// 'name' in 'folder', or below it: each '-' can be the end of a folder's name.
+static QString fileOrBelow(const QString &folder, const QString &name)
+{
+    const QString whole = folder + QLatin1Char('/') + name;
+    if (QFileInfo(whole).isFile())
+        return whole;
+    if (name.startsWith(QLatin1Char('.')))
+        return QString();   // no hidden folder, and never '..'
+    for (qsizetype i = name.indexOf(QLatin1Char('-')); i > 0; i = name.indexOf(QLatin1Char('-'), i + 1)) {
+        const QString below = folder + QLatin1Char('/') + name.left(i);
+        if (!QFileInfo(below).isDir())
+            continue;
+        const QString found = fileOrBelow(below, name.mid(i + 1));
+        if (!found.isEmpty())
+            return found;
+    }
+    return QString();
+}
+
+QString desktopFile(const QString &id)
+{
+    if (id.isEmpty() || id.startsWith(QLatin1Char('.')) || id.contains(QLatin1Char('/')) || id.contains(QChar::Null))
+        return QString();
+    for (const QString &folder : QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation)) {
+        const QString found = fileOrBelow(folder, id + QStringLiteral(".desktop"));
+        if (!found.isEmpty())
+            return found;
+    }
+    return QString();
 }
 
 App appUitBestand(const QString &pad)
