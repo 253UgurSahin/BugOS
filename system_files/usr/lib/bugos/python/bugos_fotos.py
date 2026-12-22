@@ -218,6 +218,19 @@ def met_orientatie(data: bytes, orientatie: int) -> bytes | None:
     return data[:plek] + _exif_met_orientatie(orientatie) + data[plek:]
 
 
+def moving_png(path: Path) -> bool:
+    """A PNG that moves (APNG): it says so (acTL) before its first picture (IDAT). Qt reads and writes only that one."""
+    with open(path, "rb") as f:
+        if f.read(8) != b"\x89PNG\r\n\x1a\n":
+            return False
+        while len(head := f.read(8)) == 8:
+            length, kind = struct.unpack(">I4s", head)
+            if kind in (b"acTL", b"IDAT"):
+                return kind == b"acTL"
+            f.seek(length + 4, os.SEEK_CUR)
+    return False
+
+
 def schrijf_veilig(pad: Path, data: bytes) -> None:
     """Eerst ernaast, dan in één keer op zijn plek; de rechten blijven. OSError: de oude foto is nog heel."""
     echt = Path(os.path.realpath(pad))

@@ -413,6 +413,15 @@ class _Vooraf(QRunnable):
             self.seinen.klaar.emit(str(self.pad), self.kenmerk, beeld)
 
 
+def more_pictures(pad: Path) -> bool:
+    """Is there more in this file than the picture you see: the pages of a scan (TIFF), a PNG that moves? Qt writes only one picture, so
+    such a file is never written over: that would throw the others away."""
+    try:
+        return QImageReader(str(pad)).imageCount() > 1 or fo.moving_png(pad)
+    except OSError:
+        return False
+
+
 def duim_beeld(pad: Path) -> QImage:
     """The thumbnail for the strip: DUIM * 2 pixels square, from the middle of the photo. A null image when the photo
     cannot be read. Only QImage, so it can run in a thread (JPEG decodes small at once: a few ms, not hundreds)."""
@@ -1212,7 +1221,7 @@ class Fotos(QWidget):
         """Geen JPEG (of een JPEG waarbij het getal niet kan): de foto echt gedraaid opnieuw opslaan."""
         soort = pad.suffix.lower().lstrip(".")
         soort = {"jpe": "jpeg", "jfif": "jpeg", "tif": "tiff"}.get(soort, soort)
-        if soort.encode() not in [bytes(f.data()) for f in QImageWriter.supportedImageFormats()]:
+        if soort.encode() not in [bytes(f.data()) for f in QImageWriter.supportedImageFormats()] or more_pictures(pad):
             return False
         lezer = QImageReader(str(pad))
         lezer.setAutoTransform(True)
@@ -1226,6 +1235,8 @@ class Fotos(QWidget):
             schrijver = QImageWriter(tijdelijk, soort.encode())
             if soort in ("jpeg", "jpg", "webp"):
                 schrijver.setQuality(95)
+            elif soort == "tiff":
+                schrijver.setCompression(1)   # (LZW: nothing is lost, and a scan does not get a hundred times larger)
             if not schrijver.write(img):
                 raise OSError(schrijver.errorString())
             os.chmod(tijdelijk, pad.stat().st_mode & 0o7777)
@@ -1286,6 +1297,7 @@ class Fotos(QWidget):
         self.beeld.crop_ratio = None
         self.beeld.set_crop((0.0, 0.0, float(self.beeld.pix.width()), float(self.beeld.pix.height())))
         self.crop_shapes["vrij"].setChecked(True)
+        self.k_crop_replace.setVisible(not more_pictures(self.pad))
         self.beeld.passend_maken()
         self._knoppen_bij()
         self.beeld.setFocus()
@@ -1331,7 +1343,7 @@ class Fotos(QWidget):
                            "First drag the corners or edges: now the whole photo stays."), "let_op")
             return False
         soort = self._write_format(Path(os.path.realpath(pad)) if replace else pad)   # (of the photo, not of a shortcut to it)
-        if replace and soort is None:
+        if replace and (soort is None or more_pictures(pad)):
             self.melding(t("Dit soort foto kan BugOS niet opslaan. Kies 'Opslaan als kopie' (als PNG).",
                            "BugOS cannot save this kind of photo. Choose 'Save as copy' (as PNG)."), "let_op")
             return False
@@ -1346,6 +1358,8 @@ class Fotos(QWidget):
         writer = QImageWriter(buf, (soort or "png").encode())
         if soort in ("jpeg", "webp"):
             writer.setQuality(95)
+        elif soort == "tiff":
+            writer.setCompression(1)
         if not writer.write(img.copy(x, y, w, h)):
             self.melding(t(f"Opslaan lukte niet ({writer.errorString()}).",
                            f"Saving did not work ({writer.errorString()})."), "fout")

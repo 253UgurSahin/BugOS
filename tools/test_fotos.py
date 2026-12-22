@@ -16,6 +16,7 @@ import struct
 import sys
 import tempfile
 import types
+import zlib
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -606,6 +607,73 @@ w.beeld.set_crop((0.0, 0.0, 10.0, 10.0))
 klopt(w.save_crop(False) and w.pad == LINKS / "b (bijgesneden).png" and not w.pad.is_symlink()
       and QImage(str(REAL / "b.png")).size().toTuple() == (40, 60),
       f"B477: a cropped copy comes next to the shortcut, and the photo stays as it was ({w.pad})")
+
+# B499: a file with more than one picture in it: a scan of three pages (TIFF), a PNG that moves. Photos shows the first one, and rotating
+# or "Replace original" wrote only that one back: the other pages were gone, without a question or a message.
+def tiff_pages(colours: list, wide: int = 60, high: int = 40) -> bytes:
+    """A TIFF with a page in each of these colours, as a scanner makes it (Qt can only write one page)."""
+    out, link = bytearray(b"II*\x00" + bytes(4)), 4        # link: where the place of the next page has to go
+    for colour in colours:
+        dots, strip = bytes(colour) * (wide * high), len(out)
+        out += dots + struct.pack("<3H", 8, 8, 8)
+        bits = strip + len(dots)
+        out[link:link + 4] = struct.pack("<I", len(out))
+        tags = [(256, 3, 1, wide), (257, 3, 1, high), (258, 3, 3, bits), (259, 3, 1, 1), (262, 3, 1, 2), (273, 4, 1, strip),
+                (277, 3, 1, 3), (278, 3, 1, high), (279, 4, 1, len(dots))]
+        out += struct.pack("<H", len(tags)) + b"".join(struct.pack("<HHII", *x) for x in tags)
+        link = len(out)
+        out += bytes(4)
+    return bytes(out)
+
+
+def moving_png() -> bytes:
+    """A PNG with two frames: red, then blue."""
+    def part(kind: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    def frame(n: int) -> bytes:
+        return part(b"fcTL", struct.pack(">5I2H2B", n, 60, 40, 0, 0, 1, 2, 0, 0))
+
+    red, blue = (zlib.compress((b"\x00" + bytes(c) * 60) * 40) for c in ((255, 0, 0), (0, 0, 255)))
+    return (b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">2I5B", 60, 40, 8, 2, 0, 0, 0))
+            + part(b"iCCP", b"none\x00\x00" + zlib.compress(os.urandom(90000)))      # (a long part before it says that it moves)
+            + part(b"acTL", struct.pack(">2I", 2, 0)) + frame(0) + part(b"IDAT", red)
+            + frame(1) + part(b"fdAT", struct.pack(">I", 2) + blue) + part(b"IEND", b""))
+
+
+SCANS = THUIS / "scans"
+SCANS.mkdir()
+for _name, _data in (("contract.tif", tiff_pages([(255, 0, 0), (0, 255, 0), (0, 0, 255)])), ("moving.png", moving_png())):
+    _file = SCANS / _name
+    _file.write_bytes(_data)
+    w.open_pad(str(_file))
+    w.draai(1)
+    w._draai_klok.stop()
+    _gelukt = w.bewaar_draai()
+    klopt(_file.read_bytes() == _data and not _gelukt and w.beeld.pix.size().toTuple() == (40, 60)
+          and "alleen op het scherm" in w.banner.tekst.text(),
+          f"B499: {_name}: rotated on the screen only, and it says so; the file keeps all its pictures ({w.banner.tekst.text()!r})")
+    w.open_pad(str(_file))
+    vragen.clear()
+    w.start_crop()
+    klopt(w.k_crop_copy.isVisible() and not w.k_crop_replace.isVisible(), f"B499: {_name}: a crop can only be saved as a copy")
+    w.beeld.set_crop((0.0, 0.0, 20.0, 10.0))
+    _gelukt = w.save_crop(True)
+    klopt(_file.read_bytes() == _data and not _gelukt and not vragen, f"B499: {_name}: a crop never replaces it ({vragen})")
+    w.beeld.set_crop((0.0, 0.0, 20.0, 10.0))
+    klopt(w.save_crop(False) and w.pad != _file and QImage(str(w.pad)).size().toTuple() == (20, 10) and _file.read_bytes() == _data,
+          f"B499: {_name}: the crop is saved as a copy ({w.pad.name})")
+w.open_pad(str(KNIP / "b.jpg"))
+w.start_crop()
+klopt(w.k_crop_replace.isVisible(), "B499: a photo of one picture can be replaced by its crop, as before")
+w.cancel_crop()
+(SCANS / "page.tif").write_bytes(tiff_pages([(255, 0, 0)], 300, 200))
+w.open_pad(str(SCANS / "page.tif"))
+w.draai(1)
+w._draai_klok.stop()
+klopt(w.bewaar_draai() and QImage(str(SCANS / "page.tif")).size().toTuple() == (200, 300)
+      and (SCANS / "page.tif").stat().st_size < 20000,
+      f"B499: a scan of one page is rotated, and compressed ({(SCANS / 'page.tif').stat().st_size} bytes)")
 
 # Comparing (the copy sorts before 'a.jpg': 'a (...' < 'a.jpg').
 w.open_pad(str(KNIP / "a.jpg"))
