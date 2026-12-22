@@ -725,9 +725,30 @@ venster.ga_naar("bluetooth")
 wacht()
 _btp = venster.paginas["bluetooth"]
 _btp.toon((False, [], False))
-klopt(_btp.schakel.isHidden() and _btp.nieuw.isHidden() and _btp.hoofd_kaart.isHidden(),
-      "U157: the Bluetooth page without Bluetooth: no Bluetooth row, switch or Pair button (hidden)")
+klopt(_btp.schakel.isHidden() and _btp.nieuw.isHidden() and _btp.hoofd_kaart.isHidden() and _btp.sub.isHidden(),
+      "U157: the Bluetooth page without Bluetooth: no Bluetooth row, switch or Pair button, and no 'Click a device to "
+      "connect' (hidden)")
 _btp.toon((False, [], True))
+klopt(not _btp.schakel.isHidden() and not _btp.sub.isHidden(), "with Bluetooth: the switch and the line under the title")
+# B133: without Bluetooth that page was a title with nothing under it. It is not there at all then, unless a mouse or
+# keyboard with its own receiver has a battery to show.
+_sys133 = TMP / "sys-b133"
+(_sys133 / "class" / "power_supply" / "AC").mkdir(parents=True)
+os.environ["BUGOS_SYS"], bi.VOORBEELD = str(_sys133), False
+_page_without = type(_btp).shown()
+_mouse = _sys133 / "class" / "power_supply" / "hidpp_battery_0"
+_mouse.mkdir()
+(_mouse / "scope").write_text("Device\n")
+_page_mouse = type(_btp).shown()
+(_mouse / "scope").write_text("System\n")
+_page_laptop = type(_btp).shown()
+(_sys133 / "class" / "bluetooth" / "hci0").mkdir(parents=True)
+_page_with = type(_btp).shown()
+bi.VOORBEELD = True
+del os.environ["BUGOS_SYS"]
+klopt((_page_without, _page_mouse, _page_laptop, _page_with) == (False, True, False, True),
+      "B133: no Bluetooth page on a computer without Bluetooth; with a wireless mouse's battery or an adapter there is "
+      f"one ({_page_without}, {_page_mouse}, {_page_laptop}, {_page_with})")
 # U165: met de vliegtuigstand uit (hci0 weg, de rfkill-schakelaar niet): wel bluetooth, en weer aan te zetten.
 _rf = TMP / "sys-u165"
 (_rf / "class" / "rfkill" / "rfkill0").mkdir(parents=True)

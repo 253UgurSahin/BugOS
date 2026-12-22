@@ -1699,6 +1699,15 @@ class BluetoothPagina(Blad):
                    "earbuds mouse keyboard phone pair pairing wireless batterij accu andere apparaten headset "
                    "controller gamepad battery of mouse headset controller other devices")
 
+    @staticmethod
+    def shown() -> bool:
+        """Without Bluetooth in this computer the page is not there: it was a title and nothing under it (B133). It
+        stays for a mouse or keyboard with a battery on its own receiver (Other devices)."""
+        if bi.VOORBEELD or bi.bt_hardware() or gear.has_peripheral_battery():
+            return True
+        log_hidden("Bluetooth page", "no Bluetooth adapter in this computer")
+        return False
+
     HARD_UIT = ("Bluetooth staat uit met een knop of schakelaar op de computer (vliegtuigstand). Zet die eerst om.",
                 "Bluetooth is turned off with a switch or key on the computer (airplane mode). Switch it back first.")
 
@@ -1746,8 +1755,8 @@ class BluetoothPagina(Blad):
         hard = bool(rest[1]) if len(rest) > 1 else False
         # No Bluetooth in this computer: no Bluetooth row, switch or Pair button at all (U157; the product standard:
         # hidden, not a 'has no Bluetooth' line). 'Your devices' goes with it (B-21); Other devices stays.
-        for w in (self.hoofd_kaart, self.schakel, self.apparaten_kop, self.nieuw, self.lijst):
-            w.setVisible(heeft)
+        for w in (self.hoofd_kaart, self.schakel, self.apparaten_kop, self.nieuw, self.lijst, self.sub):
+            w.setVisible(heeft)   # (sub: 'Click a device to connect' under the title)
         if not heeft:
             log_hidden("Bluetooth", "no Bluetooth adapter in this computer")
             return

@@ -521,6 +521,17 @@ def peripheral_batteries() -> list[Battery]:
     return sorted(found, key=lambda b: (b.kind, battery_name(b).lower()))
 
 
+def has_peripheral_battery() -> bool:
+    """Is there a mouse, keyboard, headset or controller with a battery? A quick look in /sys (scope=Device), for
+    Settings while it opens; which ones and how full comes from UPower (peripheral_batteries)."""
+    base = Path(os.environ.get("BUGOS_SYS", "/sys")) / "class" / "power_supply"
+    try:
+        return any((p / "scope").read_text(encoding="utf-8").strip() == "Device"
+                   for p in base.iterdir() if (p / "scope").exists())
+    except OSError:
+        return False
+
+
 def battery_for_pointer(sysnaam: str, name: str, batteries: list[Battery]) -> Battery | None:
     """The battery of a KWin pointer: the input device sits under the power_supply's HID device in /sys; or a BlueZ
     device with the same address; or the same vendor:product; or the same name."""
