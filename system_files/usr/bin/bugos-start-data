@@ -52,7 +52,7 @@ sys.path.insert(0, str(_HELPERS) if (_HELPERS / "bugos_quick_tiles.py").exists()
 import bugos_audio_devices as audio  # noqa: E402
 import bugos_brightness as brightness  # noqa: E402
 import bugos_quick_tiles as qt  # noqa: E402
-from bugos_base import visible_name  # noqa: E402
+from bugos_base import kde_write, visible_name  # noqa: E402
 from bugos_desktop import quarantine_can_start  # noqa: E402
 from bugos_power import system_batteries  # noqa: E402
 from bugos_recent import remembers_recent as recent_onthouden  # noqa: E402
@@ -1707,9 +1707,8 @@ def snel_zet(wat: str, waarde: str) -> None:
     elif wat == "stil":
         draai("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1" if aan else "0")
     elif wat == "nachtlicht":
-        # Zoals Instellingen > Scherm (bugos_config_scherm.zet_nachtlicht): met --notify en KWin opnieuw laten lezen.
-        draai("kwriteconfig6", "--file", "kwinrc", "--group", "NightColor", "--key", "Active", "--notify",
-              "true" if aan else "false")
+        # Zoals Instellingen > Scherm (bugos_config_scherm.zet_nachtlicht).
+        kde_write("kwinrc", "NightColor", "Active", "true" if aan else "false")
         draai("gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", "/KWin", "--method",
               "org.kde.KWin.reconfigure")
     elif wat == "verborgen":
@@ -1755,12 +1754,7 @@ def snel_zet(wat: str, waarde: str) -> None:
     elif wat == "media":
         media_zet(waarde)
     elif wat == "niet_storen":
-        if aan:
-            draai("kwriteconfig6", "--file", "plasmanotifyrc", "--group", "DoNotDisturb", "--key", "Until", "--notify",
-                  NIET_STOREN_TOT)
-        else:
-            draai("kwriteconfig6", "--file", "plasmanotifyrc", "--group", "DoNotDisturb", "--key", "Until", "--notify",
-                  "--delete")
+        kde_write("plasmanotifyrc", "DoNotDisturb", "Until", NIET_STOREN_TOT if aan else None)
 
 
 # What went wrong in the last --zet, as one short line for the quick menu (status "error"). The details go to the

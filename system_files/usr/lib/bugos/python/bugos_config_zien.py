@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import bugos_config as _c
-from bugos_base import t
+from bugos_base import kde_notice, t
 
 
 # ======================================================== makkelijker zien ===
@@ -65,7 +65,9 @@ def reset_kde_value(bestand: str, groep: str, sleutel: str) -> bool:
         zonder = ("env", f"XDG_CONFIG_DIRS={leeg}", "kwriteconfig6", "--file", bestand, "--group", groep,
                   "--key", sleutel)
         _c.draai(*zonder, "-", timeout=5)
-        return _c.draai(*zonder, "--notify", "--delete", timeout=5)[0] == 0 and _c.kde_saved(bestand, [groep], sleutel, None)
+        gelukt = _c.draai(*zonder, "--delete", timeout=5)[0] == 0
+    kde_notice(bestand, groep, sleutel, _c.draai)
+    return gelukt and _c.kde_saved(bestand, [groep], sleutel, None)
 
 
 def lees_letter(tekst: str) -> tuple[str, int]:
@@ -211,7 +213,7 @@ def vergrootglas(stap: int) -> bool:
 
 
 # kaccessrc keys. KWin (Wayland) applies the keyboard ones itself (sticky, slow and bounce keys, mouse keys: the
-# numeric keypad moves the pointer) and follows kaccessrc when kwriteconfig6 --notify writes it.
+# numeric keypad moves the pointer) and follows kaccessrc when kde_schrijf writes it.
 TOETSHULP = {"plaktoetsen": ("Keyboard", "StickyKeys"), "langzame_toetsen": ("Keyboard", "SlowKeys"),
              "stuitertoetsen": ("Keyboard", "BounceKeys"), "muistoetsen": ("Mouse", "MouseKeys"),
              "schermlezer": ("ScreenReader", "Enabled")}

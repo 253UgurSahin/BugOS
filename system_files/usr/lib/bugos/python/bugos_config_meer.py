@@ -2,7 +2,7 @@
 onthoudt: recente bestanden, het klembord; de firewall).
 
 Hiermee hoef je voor deze dingen niet meer naar de KDE-instellingen:
-  toetsenbord  -> kcminputrc [Keyboard] KeyRepeat, RepeatDelay, RepeatRate, NumLock (--notify: KWin hoort het)
+  toetsenbord  -> kcminputrc [Keyboard] KeyRepeat, RepeatDelay, RepeatRate, NumLock (kde_schrijf: KWin hoort het)
   opstarten    -> de XDG-autostartmappen: /etc/xdg/autostart en ~/.config/autostart (Hidden=true zet er een uit)
   privacy      -> kdeglobals [RecentDocuments], kactivitymanagerd, gsettings (GTK), klipperrc, firewalld
   privacy and security (2026-12) -> NetworkManager's ConnectivityCheckEnabled (D-Bus), Secure Boot (EFI variable, via

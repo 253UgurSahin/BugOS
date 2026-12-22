@@ -229,9 +229,12 @@ s = json.loads(draai("--zet", "verborgen", ""))
 klopt(s["verborgen"] == [], "snel: alles weer tonen")
 LOG.write_text("")
 nep("kwriteconfig6")
+nep("busctl")
 draai("--zet", "nachtlicht", "aan")
-klopt("kwriteconfig6 --file kwinrc --group NightColor --key Active --notify true" in LOG.read_text(),
-      "snel: Nachtlampje aanzetten gaat via kwriteconfig6 (zoals Instellingen > Scherm)")
+_lines = LOG.read_text().splitlines()
+_at = next((i for i, x in enumerate(_lines) if x == "kwriteconfig6 --file kwinrc --group NightColor --key Active true"), None)
+klopt(_at is not None and _lines[_at + 1].startswith("busctl --user emit /kwinrc org.kde.kconfig.notify ConfigChanged a{saay} 1 NightColor 1 6 "),
+      f"snel: Nachtlampje aanzetten gaat via kwriteconfig6, and KWin hears it (zoals Instellingen > Scherm) ({_lines[:6]})")
 
 # 3. tray-status
 nep("nmcli", "wifi:connected\nethernet:unavailable\nloopback:unmanaged")
@@ -272,8 +275,13 @@ LOG.write_text("")
 _donker = json.loads(draai("--zet", "donker", "aan"))
 klopt(_donker["donker"] is True, "U128: Donker aantikken in het snelmenu toont meteen 'aan' (bugos-theme loopt nog)")
 draai("--zet", "niet_storen", "aan")
-klopt("kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until --notify 2999,12,31,0,0,0" in logboek(),
-      "zet niet storen: dezelfde waarde als Instellingen, met --notify")
+_told = "busctl --user emit /plasmanotifyrc org.kde.kconfig.notify ConfigChanged a{saay} 1 DoNotDisturb 1 5 85 110 116 105 108"
+klopt("kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until 2999,12,31,0,0,0" in logboek() and _told in logboek(),
+      "zet niet storen: dezelfde waarde als Instellingen, and the KDE programs hear it")
+LOG.write_text("")
+draai("--zet", "niet_storen", "uit")
+klopt("kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until --delete" in logboek() and _told in logboek(),
+      "zet niet storen uit: weg, and the KDE programs hear it")
 LOG.write_text("")
 nep("bugos-theme")
 draai("--zet", "donker", "aan")

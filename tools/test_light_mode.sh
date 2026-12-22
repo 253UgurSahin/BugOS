@@ -29,6 +29,7 @@ enable) printf true >"$f";; disable) printf false >"$f";; esac'
 # BUGOS_VRAAG. Zo opent de test nooit een echt venster dat op een klik blijft wachten.
 export BUGOS_VRAAG="$TMP/bin/bugos-vraag"
 for p in qdbus6 notify-send bugos-vraag; do nep "$p" 'exit 0'; done
+nep busctl 'echo "$*" >>"'"$TMP"'/bus-log"'
 
 printf true >"$K/kwinrc.Plugins.blurEnabled"   # zelf ingesteld: wazige effecten aan
 draai() { HOME="$TMP/thuis" XDG_CONFIG_HOME="$TMP/thuis/.config" PATH="$TMP/bin:$PATH" bash "$TMP/lichte-stand" "$1" >/dev/null 2>&1; }
@@ -39,8 +40,9 @@ draai aan   # nog een keer aan mag niets kapot maken
 draai uit
 klopt '[ "$(cat "$K/kwinrc.Plugins.blurEnabled" 2>/dev/null)" = true ]' "uit: je eigen instelling (wazig aan) komt terug"
 klopt '[ ! -e "$K/kdeglobals.KDE.AnimationDurationFactor" ]' "uit: wat niet ingesteld was, is weer niet ingesteld"
-klopt 'grep "AnimationDurationFactor" "$TMP/kw-log" | tail -1 | grep -q -- "--notify"' \
-    "U261: uit: de animaties komen meteen terug (--notify), niet pas na opnieuw inloggen"
+# KConfig's change notice for [KDE] AnimationDurationFactor: once for 'on', once for 'off' (B273).
+klopt '[ "$(grep -c "^--user emit /kdeglobals org.kde.kconfig.notify ConfigChanged a{saay} 1 KDE 1 23 65 110 105 " "$TMP/bus-log")" = 2 ]' \
+    "U261: aan en uit: de animaties veranderen meteen, niet pas na opnieuw inloggen"
 klopt '[ "$(cat "$K/baloofilerc.Basic Settings.Indexing-Enabled")" = false ]' "uit: de zoeker blijft uit, want die had je zelf uitgezet (U056)"
 # En stond hij aan, dan komt hij na 'uit' weer aan.
 printf true >"$K/baloofilerc.Basic Settings.Indexing-Enabled"

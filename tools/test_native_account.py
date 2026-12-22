@@ -612,12 +612,13 @@ def _kxkb(opties: str):
 
 _o11, _u11 = vang(bi.zet_toetsenborden, [_I("us", "intl"), _I("be")], antwoord=_kxkb("caps:escape,grp:alt_shift_toggle"))
 _s11 = [c for c in _o11 if c[0] == "kwriteconfig6"]
+_told11 = [i for i, c in enumerate(_o11) if c[:4] == ("busctl", "--user", "emit", "/kxkbrc")]
 _verwacht11 = [("LayoutList", "us,be"), ("VariantList", "intl,"), ("DisplayNames", ","), ("ResetOldOptions", "true"),
                ("Options", "caps:escape,grp:win_space_toggle")]
 klopt(_u11 and [(c[c.index("--key") + 1], c[-1]) for c in _s11[:-1]] == _verwacht11
-      and not any("--notify" in c for c in _s11[:-1]) and _s11[-1][-3:] == ("Use", "--notify", "true")
+      and _told11 == [_o11.index(_s11[-1]) + 1] and _s11[-1][-2:] == ("Use", "true")
       and all(c[1:5] == ("--file", "kxkbrc", "--group", "Layout") for c in _s11),
-      f"11: twee toetsenborden: eerst alles stil, als laatste Use=true met --notify (KWin past het meteen toe) ({_s11})")
+      f"11: twee toetsenborden: eerst alles stil, als laatste Use=true, and then KWin hears it once (KWin past het meteen toe) ({_o11})")
 _o11b, _u11b = vang(bi.zet_toetsenborden, [_I("be")], antwoord=_kxkb("caps:escape,grp:win_space_toggle"))
 _s11b = {c[c.index("--key") + 1]: c[-1] for c in _o11b if c[0] == "kwriteconfig6"}
 klopt(_u11b and _s11b["Options"] == "caps:escape" and _s11b["LayoutList"] == "be" and _s11b["DisplayNames"] == "",

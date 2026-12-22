@@ -660,8 +660,9 @@ klopt(am == [("firefox", "Firefox", True), ("org.mozilla.thunderbird", "Thunderb
 opd, _, _ = vang_cups(bi.zet_app_meldingen, "firefox", False)
 opd2, _, _ = vang_cups(bi.zet_app_meldingen, "firefox", True)
 opd3, _, ok3 = vang_cups(bi.zet_app_meldingen, "bugos-updates", False)
-klopt(opd == [("kwriteconfig6", "--file", "plasmanotifyrc", "--group", "Applications", "--group", "firefox", "--key",
-               "ShowPopups", "--notify", "false")] and opd2[0][-1] == "--delete" and not opd3 and not ok3,
+klopt([c for c in opd if c[0] != "busctl"] == [("kwriteconfig6", "--file", "plasmanotifyrc", "--group", "Applications", "--group",
+                                                "firefox", "--key", "ShowPopups", "false")]
+      and opd2[0][-1] == "--delete" and not opd3 and not ok3,
       f"test 25: uit = ShowPopups=false (in de lijst blijven ze), aan = weer weg; BugOS zelf niet uit te zetten ({opd})")
 
 # Test 28: in de voorbeeldstand (foto's, tests) draait BugOS niets: geen lpadmin, geen xdg-mime, geen pkexec.

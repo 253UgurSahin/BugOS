@@ -181,13 +181,23 @@ def draai(*cmd: str, timeout: int = 20) -> tuple[int, str]:
         return 127, str(e)
 
 
-def kde_notice(file: str, groups: str | list[str], key: str) -> None:
+def kde_notice(file: str, groups: str | list[str], key: str, run=None) -> None:
     """Tell the KDE programs that run (KWin, PowerDevil, Plasma) that this setting changed, so that they read it again:
     KConfig's change notice. kwriteconfig6 --notify sends one too, but it stops right after that, and then its notice often
-    never arrives. busctl waits until the bus has it."""
+    never arrives (B273). busctl waits until the bus has it. The scripts have the same in lib.sh."""
     group = "\x1d".join([groups] if isinstance(groups, str) else groups)
-    draai("busctl", "--user", "emit", "/" + re.sub(r"[^A-Za-z0-9/]", "_", file), "org.kde.kconfig.notify", "ConfigChanged",
-          "a{saay}", "1", group, "1", str(len(key.encode())), *map(str, key.encode()), timeout=5)
+    (run or draai)("busctl", "--user", "emit", "/" + re.sub(r"[^A-Za-z0-9/]", "_", file), "org.kde.kconfig.notify",
+                   "ConfigChanged", "a{saay}", "1", group, "1", str(len(key.encode())), *map(str, key.encode()), timeout=5)
+
+
+def kde_write(file: str, groups: str | list[str], key: str, value: str | None, run=None) -> bool:
+    """Write one KDE setting (None: take it away) and tell the KDE programs that run. False: kwriteconfig6 could not write it."""
+    groups = [groups] if isinstance(groups, str) else list(groups)
+    cmd = ["kwriteconfig6", "--file", file, *(x for g in groups for x in ("--group", g)), "--key", key]
+    if (run or draai)(*cmd, "--delete" if value is None else value, timeout=5)[0] != 0:
+        return False
+    kde_notice(file, groups, key, run)
+    return True
 
 
 def dbus_reply(bus, message, ms: int):

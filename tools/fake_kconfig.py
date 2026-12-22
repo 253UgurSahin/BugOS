@@ -15,7 +15,6 @@ from pathlib import Path
 
 
 def save(command: tuple[str, ...] | list[str]) -> None:
-    command = [x for x in command if x != "--notify"]
     file = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / command[command.index("--file") + 1]
     group = "".join(f"[{command[i + 1]}]" for i, x in enumerate(command) if x == "--group")
     key, value = command[command.index("--key") + 1], command[-1]

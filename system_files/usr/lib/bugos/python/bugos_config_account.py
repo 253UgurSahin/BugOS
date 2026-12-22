@@ -1080,7 +1080,7 @@ def goede_indeling(ind: Indeling) -> bool:
 
 
 def zet_toetsenborden(lijst: list[Indeling]) -> bool:
-    """Schrijf je toetsenborden in kxkbrc. Eerst alles stil, en als laatste Use=true mét --notify: dan leest KWin
+    """Schrijf je toetsenborden in kxkbrc. Eerst alles stil, en als laatste Use=true met kde_schrijf: dan leest KWin
     de hele groep opnieuw en kun je meteen typen (los herladen via D-Bus doet niets, nagekeken). Met twee of meer:
     wisselen met Windows-toets + spatie. Andere opties (bv. caps:escape uit KDE) blijven staan."""
     if not 1 <= len(lijst) <= MAX_TOETSENBORDEN or not all(goede_indeling(i) for i in lijst):

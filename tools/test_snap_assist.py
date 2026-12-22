@@ -764,15 +764,15 @@ try:
     calls.clear()
     mt.set_snap_assist(False)
     write = next((c for c in calls if c[0] == "kwriteconfig6"), ())
-    check(list(write[1:]) == ["--file", "kwinrc", "--group", "Plugins", "--key", "bugos_snapassistEnabled", "--notify",
-                              "false"] and any("org.kde.KWin.reconfigure" in c for c in calls),
+    check(list(write[1:]) == ["--file", "kwinrc", "--group", "Plugins", "--key", "bugos_snapassistEnabled", "false"]
+          and any("org.kde.KWin.reconfigure" in c for c in calls),
           f"Show snap suggestions off: kwinrc [Plugins] bugos_snapassistEnabled=false, then KWin reconfigures and "
           f"unloads the effect {write}")
     calls.clear()
     mt.set_snap_windows(False)
     write = next((c for c in calls if c[0] == "kwriteconfig6"), ())
-    check(list(write[1:]) == ["--file", "kwinrc", "--group", "Windows", "--key", "ElectricBorderTiling", "--notify",
-                              "false"] and any("org.kde.KWin.reconfigure" in c for c in calls),
+    check(list(write[1:]) == ["--file", "kwinrc", "--group", "Windows", "--key", "ElectricBorderTiling", "false"]
+          and any("org.kde.KWin.reconfigure" in c for c in calls),
           f"Snap windows off: kwinrc [Windows] ElectricBorderTiling=false and a reconfigure {write}")
 finally:
     bi.shutil.which = _which

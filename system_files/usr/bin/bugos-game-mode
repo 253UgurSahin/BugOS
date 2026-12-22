@@ -563,7 +563,7 @@ uit() {
         tot="$(cat "$STOREN_MARKER.tot" 2>/dev/null)"
         if [ -n "$tot" ] && [ "$tot" != "$NIET_STOREN_TOT" ]; then
             if [ "$(niet_storen_tot_status "$tot")" = aan ]; then
-                kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until --notify "$tot" 2>/dev/null
+                kde_write plasmanotifyrc DoNotDisturb Until "$tot"
             else
                 niet_storen_uit   # die tijd is intussen voorbij
             fi

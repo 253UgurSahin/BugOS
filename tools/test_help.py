@@ -547,7 +547,7 @@ _failed = _blurry.repareer and _blurry.repareer()
 bugos_app_scaling._run, bugos_base.draai = _scaling
 echt()
 klopt((_blurry.tekst, _ok.tekst, _repair) == ("Some apps may look blurry", "Sharp", None)
-      and _wrote == [("kwriteconfig6", "--file", "kdeglobals", "--group", "KScreen", "--key", "XwaylandClientsScale", "--notify", "true")],
+      and _wrote == [("kwriteconfig6", "--file", "kdeglobals", "--group", "KScreen", "--key", "XwaylandClientsScale", "true")],
       f"B258 app scaling: blurry when KWin scales the apps, and Fix scaling changes the setting KWin uses ({_blurry.tekst}; {_wrote})")
 klopt(isinstance(_failed, ts.FixFailed) and _failed == "Couldn't change the setting.", f"B258: a repair that did not stick says so ({_failed!r})")
 klopt(ts.controle_videokaart in ts.CONTROLES and ts.ICONEN.get("controle_videokaart") == "lijn:videokaart",

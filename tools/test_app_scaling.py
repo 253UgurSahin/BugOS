@@ -81,7 +81,7 @@ check(sc.apps_scale_themselves(), "XwaylandClientsScale unset: apps scale themse
 NOTICE = "busctl --user emit /kdeglobals org.kde.kconfig.notify ConfigChanged a{saay} 1 KScreen 1 20 " + \
     " ".join(str(b) for b in b"XwaylandClientsScale")
 check(sc.set_apps_scale_themselves(False) and not sc.apps_scale_themselves()
-      and log_lines() == ["kwriteconfig6 --file kdeglobals --group KScreen --key XwaylandClientsScale --notify false", NOTICE],
+      and log_lines() == ["kwriteconfig6 --file kdeglobals --group KScreen --key XwaylandClientsScale false", NOTICE],
       f"Fix scaling for apps off: kdeglobals [KScreen] XwaylandClientsScale=false, and KWin hears it ({log_lines()})")
 check(sc.set_apps_scale_themselves(True) and sc.apps_scale_themselves(), "and on again")
 

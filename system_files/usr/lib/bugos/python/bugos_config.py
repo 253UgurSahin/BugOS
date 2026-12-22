@@ -34,6 +34,8 @@ import os
 import shutil
 import subprocess
 
+from bugos_base import kde_write
+
 VOORBEELD = bool(os.environ.get("BUGOS_INSTELLINGEN_VOORBEELD"))
 
 
@@ -96,15 +98,10 @@ def kde_lees_groepen(bestand: str, groepen: list[str], sleutel: str, standaard: 
 
 
 def kde_schrijf(bestand: str, groepen: str | list[str], sleutel: str, waarde: str | None) -> bool:
-    """Schrijf één KDE-instelling en zeg het tegen de programma's die open staan (--notify).
+    """Schrijf één KDE-instelling en zeg het tegen de programma's die open staan (kde_write).
     waarde None haalt de instelling weg. False: it was not saved."""
     groepen = [groepen] if isinstance(groepen, str) else list(groepen)
-    cmd = ["kwriteconfig6", "--file", bestand]
-    for g in groepen:
-        cmd += ["--group", g]
-    cmd += ["--key", sleutel, "--notify"]
-    cmd += ["--delete"] if waarde is None else [waarde]
-    return draai(*cmd, timeout=5)[0] == 0 and kde_saved(bestand, groepen, sleutel, waarde)
+    return kde_write(bestand, groepen, sleutel, waarde, draai) and kde_saved(bestand, groepen, sleutel, waarde)
 
 
 def _own_entry(file: str, groups: list[str], key: str) -> str | None:

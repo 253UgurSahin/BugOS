@@ -57,7 +57,7 @@ aan() {
         printf 'baloo\taan\n' >>"$VOOR"
     fi
     # Animaties uit, doorzichtige/wazige effecten uit.
-    kwriteconfig6 --file kdeglobals --group KDE --key AnimationDurationFactor --notify 0
+    kde_write kdeglobals KDE AnimationDurationFactor 0
     kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled false
     kwriteconfig6 --file kwinrc --group Plugins --key contrastEnabled false
     kwriteconfig6 --file kwinrc --group Plugins --key slidingpopupsEnabled false
@@ -79,18 +79,15 @@ uit() {
                 continue
             fi
             read -r bestand groep sleutel <<<"$regel"
-            # --notify: dan krijgen ook het paneel en open programma's de animaties meteen terug (U261).
-            if [ "$waarde" = - ]; then
-                kwriteconfig6 --file "$bestand" --group "$groep" --key "$sleutel" --notify --delete
-            else
-                kwriteconfig6 --file "$bestand" --group "$groep" --key "$sleutel" --notify "$waarde"
-            fi
+            # kde_write: dan krijgen ook het paneel en open programma's de animaties meteen terug (U261).
+            [ "$waarde" != - ] || waarde=--delete
+            kde_write "$bestand" "$groep" "$sleutel" "$waarde"
         done <"$VOOR"
     else
         # Lichte stand van vóór deze versie: terug naar de standaard van KDE.
         for regel in "${INSTELLINGEN[@]}"; do
             read -r bestand groep sleutel <<<"$regel"
-            kwriteconfig6 --file "$bestand" --group "$groep" --key "$sleutel" --notify --delete
+            kde_write "$bestand" "$groep" "$sleutel" --delete
         done
     fi
     if [ "$baloo_was" = aan ]; then

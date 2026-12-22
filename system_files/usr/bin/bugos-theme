@@ -72,8 +72,7 @@ stijl_zet() {
     # zijn stijl opnieuw opbouwen; bij dezelfde naam doet dat niets zichtbaars (zie hierboven), maar het kost op een
     # oudere laptop wel seconden processortijd, net terwijl alles van kleur wisselt (bijv. nog eens op Donker klikken).
     [ "$nu" != "$nieuw" ] || return 0
-    kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle --notify "$nieuw" 2>/dev/null ||
-        kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle "$nieuw"
+    kde_write kdeglobals KDE widgetStyle "$nieuw"
     [ "${2:-}" = melden ] || return 0
     # Hetzelfde signaal dat KDE's eigen Instellingen sturen na een andere stijl: KGlobalSettings.notifyChange
     # met 2 (StyleChanged). Elk open KDE-programma leest dan widgetStyle opnieuw. gdbus zit in glib2 (altijd
@@ -146,9 +145,9 @@ oude_namen() {
     schema="$(kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null)"
     case "$schema" in
     BugOSDonker) plasma-apply-colorscheme BugOSDark >/dev/null 2>&1 ||
-        kwriteconfig6 --file kdeglobals --group General --key ColorScheme --notify BugOSDark ;;
+        kde_write kdeglobals General ColorScheme BugOSDark ;;
     BugOSLicht) plasma-apply-colorscheme BugOSLight >/dev/null 2>&1 ||
-        kwriteconfig6 --file kdeglobals --group General --key ColorScheme --notify BugOSLight ;;
+        kde_write kdeglobals General ColorScheme BugOSLight ;;
     esac
     if [ -f "$KVANTUM" ] && [ "$(kreadconfig6 --file "$KVANTUM" --group General --key theme 2>/dev/null)" = BugOSDonker ]; then
         kvantum_zet BugOSDark

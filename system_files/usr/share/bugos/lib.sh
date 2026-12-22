@@ -133,14 +133,29 @@ stroomprofiel_zet() {
     busctl --system set-property "${STROOM[@]}" ActiveProfile s "$1" 2>/dev/null
 }
 
+# Write one KDE setting and tell the KDE programs that run (KWin, Plasma), so that they read it again:
+#   kde_write FILE GROUP KEY VALUE        (--delete in the place of the value takes it away)
+# Not zero: it was not written. The same as kde_write in bugos_base.py. Not 'kwriteconfig6 --notify': that stops right after
+# its notice, which then sometimes never arrives (B273). busctl waits until the bus has it.
+kde_write() {
+    kwriteconfig6 --file "$1" --group "$2" --key "$3" "$4" 2>/dev/null || return
+    local bytes=() byte i
+    for ((i = 0; i < ${#3}; i++)); do
+        printf -v byte '%d' "'${3:i:1}"
+        bytes+=("$byte")
+    done
+    busctl --user emit "/${1//[!A-Za-z0-9]/_}" org.kde.kconfig.notify ConfigChanged "a{saay}" 1 "$2" 1 "${#3}" "${bytes[@]}" \
+        >/dev/null 2>&1 || true   # nobody signed in: nobody to tell
+}
+
 # Niet storen (geen berichtjes in beeld). Eén plek voor alle scripts;
 # Instellingen (bugos_config.py) schrijft precies dezelfde waarde.
 NIET_STOREN_TOT="2999,12,31,0,0,0"
 niet_storen_aan() {
-    kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until --notify "$NIET_STOREN_TOT" 2>/dev/null
+    kde_write plasmanotifyrc DoNotDisturb Until "$NIET_STOREN_TOT"
 }
 niet_storen_uit() {
-    kwriteconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until --notify --delete 2>/dev/null
+    kde_write plasmanotifyrc DoNotDisturb Until --delete
 }
 # Print "aan" als niet storen aanstaat (er staat een tot-tijd die nog niet voorbij is), anders "uit".
 niet_storen_status() {

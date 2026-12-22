@@ -269,19 +269,19 @@ ins = {"taal": "nl-NL", "notatie": "nl-NL", "tijdzone": "W. Europe Standard Time
        "muis": {"linkshandig": True, "snelheid": 15, "scrollregels": 6}, "schaal": 125}
 uit = ot.zet_instellingen(ins)
 L = log()
-klopt("plasma-localerc --group Translations --key LANGUAGE --notify nl:en_US" in L
-      and "--group Formats --key LC_TIME --notify nl_NL.UTF-8" in L,
+klopt("plasma-localerc --group Translations --key LANGUAGE nl:en_US" in L
+      and "--group Formats --key LC_TIME nl_NL.UTF-8" in L,
       "instellingen: taal Nederlands en de notatie nl_NL, via zet_taal en zet_regio (plasma-localerc)")
 SET_ZONE = "pkexec /usr/bin/bugos-tijd zone Europe/Amsterdam"
 klopt(SET_ZONE in L, "settings: the time zone Europe/Amsterdam, set as Settings does (pkexec bugos-tijd)")
 klopt("kxkbrc --group Layout --key LayoutList us,nl" in L and "--key VariantList intl," in L and
-      "--key Use --notify true" in L, "instellingen: toetsenborden us/intl en nl in kxkbrc (zet_toetsenborden)")
+      "--key Use true" in L, "instellingen: toetsenborden us/intl en nl in kxkbrc (zet_toetsenborden)")
 klopt(any(u.soort == ot.ZELF and "0000FFFF" in u.tekst for u in uit),
       "instellingen: het onbekende toetsenbord staat in de lijst: 'kies het zelf'")
 klopt("bugos-theme donker" in L, "instellingen: donker via bugos-theme")
 klopt("InputDevice/event5 org.kde.KWin.InputDevice leftHanded b -- true" in L
       and "pointerAcceleration d -- 0.50" in L and "scrollFactor d 2.00" in L
-      and "kdeglobals --group KDE --key WheelScrollLines --notify 6" in L,
+      and "kdeglobals --group KDE --key WheelScrollLines 6" in L,
       "instellingen: muis linkshandig, sneller (15 -> 75), 6 regels per tikje (KWin en kdeglobals)")
 klopt("kscreen-doctor output" not in L and any(u.soort == ot.NIET and "125 %" in u.tekst and "past niet" in u.tekst
                                                  for u in uit),
@@ -305,14 +305,15 @@ LOG.write_text("")
 _d10 = {"taal": "nl-NL", "notatie": "nl-NL", "tijdzone": "W. Europe Standard Time"}
 uit = ot.zet_instellingen(_d10, met_taal=True, met_notatie=False, met_rest=False)
 L = log()
-klopt("--group Translations --key LANGUAGE --notify nl:en_US" in L and L.rstrip().endswith(
-    "--group Formats --key LC_TIME --notify en_US.UTF-8") and "timedatectl" not in L and "bugos-tijd" not in L
+_last = [x for x in L.splitlines() if x.startswith("kwriteconfig6 ")][-1:]
+klopt("--group Translations --key LANGUAGE nl:en_US" in L and _last and _last[0].endswith(
+    "--group Formats --key LC_TIME en_US.UTF-8") and "timedatectl" not in L and "bugos-tijd" not in L
       and any(u.deel == "notatie" and "Blijft zoals in Verenigde Staten" in u.tekst for u in uit),
       "D-10: taal aan en notatie uit: Nederlands, maar de datum en tijd blijven zoals ze waren (en niets anders)")
 LOG.write_text("")
 uit = ot.zet_instellingen(_d10, met_taal=False, met_notatie=True, met_rest=False)
 L = log()
-klopt("Translations" not in L and "--key LC_TIME --notify nl_NL.UTF-8" in L
+klopt("Translations" not in L and "--key LC_TIME nl_NL.UTF-8" in L
       and any(u.deel == "taal" and u.tekst.startswith("Blijft English (Windows had Nederlands)") for u in uit),
       "D-10: notatie aan en taal uit: alleen de datum en tijd, de taal blijft English")
 LOG.write_text("")

@@ -1179,7 +1179,7 @@ def zet_nachtlicht(aan: bool) -> bool:
     if _c.VOORBEELD:
         _c._VB["nachtlicht"] = aan
         return True
-    # Met --notify (via kde_schrijf), anders ziet KWin het pas na opnieuw inloggen.
+    # Via kde_schrijf, die het tegen KWin zegt: anders ziet KWin het pas na opnieuw inloggen.
     saved = _c.kde_schrijf("kwinrc", "NightColor", "Active", "true" if aan else "false")
     _c.draai("gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", "/KWin", "--method",
           "org.kde.KWin.reconfigure", timeout=5)

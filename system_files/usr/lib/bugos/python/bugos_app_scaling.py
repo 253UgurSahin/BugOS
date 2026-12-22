@@ -121,13 +121,10 @@ def x11_scale() -> float:
 
 def set_apps_scale_themselves(on: bool) -> bool:
     """Write the KWin setting, tell KWin, and check it stuck. True when it worked."""
-    code, _out = _run("kwriteconfig6", "--file", "kdeglobals", "--group", "KScreen", "--key", "XwaylandClientsScale",
-                      "--notify", "true" if on else "false")
-    if code != 0:
+    from bugos_base import kde_write
+    if not kde_write("kdeglobals", "KScreen", "XwaylandClientsScale", "true" if on else "false"):
         log("XwaylandClientsScale: kwriteconfig6 failed", warning=True)
         return False
-    from bugos_base import kde_notice
-    kde_notice("kdeglobals", "KScreen", "XwaylandClientsScale")
     end = time.monotonic() + 1
     while (x11_scale() != 1.0) != on and time.monotonic() < end:   # KWin hears it a moment later (at 100 % nothing changes)
         time.sleep(0.05)

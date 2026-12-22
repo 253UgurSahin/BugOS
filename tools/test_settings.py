@@ -1186,9 +1186,9 @@ try:
     _refused = bi.set_priority_app("--delete", True)
 finally:
     bi.VOORBEELD, bi.draai, bi.kde_lees_groepen = _old_pr
-klopt(any(c[-3:] == ("BugOSPriorityCalls", "--notify", "false") for c in _written)
+klopt(any(c[-2:] == ("BugOSPriorityCalls", "false") for c in _written)
       and any("BugOSPriorityReminders" in c and "--delete" in c for c in _written)
-      and any(c[-3:] == ("ShowPopupsInDndMode", "--notify", "true") and "com.discordapp.Discord" in c
+      and any(c[-2:] == ("ShowPopupsInDndMode", "true") and "com.discordapp.Discord" in c
               for c in _written)
       and _chosen == [("com.discordapp.Discord", "Discord")] and not _refused,
       f"priority: [DoNotDisturb] BugOSPriorityCalls/Reminders and ShowPopupsInDndMode per app ({_written[:3]})")

@@ -383,16 +383,62 @@ os.environ["PATH"] = oud_pad
 os.environ.pop("LANGUAGE")
 
 
-# U009: nachtlicht moet KWin het meteen laten weten (--notify), niet pas na opnieuw inloggen.
+# U009, B273: KWin and the other KDE programs that run hear at once that a setting changed (KConfig's change notice). Not
+# through 'kwriteconfig6 --notify': that stops right after its notice, which then sometimes never arrives. busctl waits until
+# the bus has it.
+def _notice(file: str, group: str, key: str) -> tuple:
+    return ("busctl", "--user", "emit", file, "org.kde.kconfig.notify", "ConfigChanged", "a{saay}", "1", group, "1",
+            str(len(key)), *(str(b) for b in key.encode()))
+
+
 opdr, _ = vang(bi.zet_nachtlicht, True)
-klopt(any(c[0] == "kwriteconfig6" and "--notify" in c and "NightColor" in c and c[-1] == "true" for c in opdr),
-      "U009: nachtlicht aan zegt het meteen tegen KWin (--notify)")
+klopt(opdr[:2] == [("kwriteconfig6", "--file", "kwinrc", "--group", "NightColor", "--key", "Active", "true"),
+                   _notice("/kwinrc", "NightColor", "Active")],
+      f"U009: nachtlicht aan zegt het meteen tegen KWin ({opdr[:2]})")
+opdr, _ = vang(bi.kde_schrijf, "powerdevilrc", ["AC", "SuspendAndShutdown"], "AutoSuspendAction", None)
+klopt(opdr[:2] == [("kwriteconfig6", "--file", "powerdevilrc", "--group", "AC", "--group", "SuspendAndShutdown", "--key",
+                    "AutoSuspendAction", "--delete"), _notice("/powerdevilrc", "AC\x1dSuspendAndShutdown", "AutoSuspendAction")],
+      f"B273: a group in a group, and a setting that goes away ({opdr[:2]})")
+opdr, _ = vang(bi.kde_schrijf, "plasma-localerc", "Formats", "LANG", "nl_NL.UTF-8")
+klopt(opdr[1:2] == [_notice("/plasma_localerc", "Formats", "LANG")], f"B273: a file with a dash: the path KDE listens on ({opdr[1:2]})")
+opdr, _ = vang(bi.kde_schrijf, "kwinrc", "NightColor", "Active", "true", antwoord=lambda c: (2, "") if c[0] == "kwriteconfig6" else (0, ""))
+klopt([c[0] for c in opdr] == ["kwriteconfig6"], f"B273: nothing written: nothing to tell ({opdr})")
+opdr, _ = vang(bi.reset_kde_value, "kdeglobals", "WM", "activeFont")
+klopt(opdr[-1] == _notice("/kdeglobals", "WM", "activeFont"), f"B273: back to the system's value: the programs hear that too ({opdr})")
+
+# The scripts have the same in lib.sh: kde_write FILE GROUP KEY VALUE (or --delete).
+_fakes = TMP / "b273"
+_fakes.mkdir()
+for _name in ("kwriteconfig6", "busctl"):
+    (_fakes / _name).write_text(f'#!/bin/sh\nprintf "%s|" {_name} "$@" >> "{_fakes}/log"\necho >> "{_fakes}/log"\n[ ! -e "{_fakes}/full" ]\n')
+    (_fakes / _name).chmod(0o755)
+
+
+def _in_bash(*args: str) -> tuple[int, list[tuple]]:
+    (_fakes / "log").write_text("")
+    r = subprocess.run(["bash", "-c", f'. "{ROOT}/system_files/usr/share/bugos/lib.sh"; kde_write "$@"', "x", *args],
+                       env={**os.environ, "PATH": f"{_fakes}:/usr/bin:/bin"}, capture_output=True, text=True, timeout=30)
+    return r.returncode, [tuple(x.split("|")[:-1]) for x in (_fakes / "log").read_text().splitlines()]
+
+
+for _file, _group, _key, _value in (("plasmanotifyrc", "DoNotDisturb", "Until", "2999,12,31,0,0,0"), ("plasma-localerc", "Formats", "LANG", None),
+                                    ("kaccessrc", "Mouse Keys", "StickyKeys", "")):
+    _python = vang(bi.kde_schrijf, _file, _group, _key, _value)[0][:2]
+    _code, _bash = _in_bash(_file, _group, _key, "--delete" if _value is None else _value)
+    klopt(_code == 0 and _bash == _python, f"B273: the scripts write and tell exactly the same as Settings ({_bash}, {_python})")
+(_fakes / "full").touch()
+_code, _bash = _in_bash("kwinrc", "NightColor", "Active", "true")
+klopt(_code != 0 and [c[0] for c in _bash] == ["kwriteconfig6"], f"B273: not written: kde_write says so and tells nobody ({_code}, {_bash})")
+_lossy = [f"{p.relative_to(ROOT)}:{n}" for p in (ROOT / "system_files").rglob("*") if p.is_file() and p.suffix != ".pyc"
+          for n, line in enumerate(p.read_bytes().split(b"\n"), 1)
+          if re.search(rb"kwriteconfig6.*--notify|\"--notify\"", line) and not re.search(rb"^\s*#|kwriteconfig6 --notify['`]? ", line)]
+klopt(not _lossy, f"B273: nothing uses kwriteconfig6 --notify any more ({_lossy})")
 
 # B261: 'Sound with a notification' is the switch that KDE's notification library listens to in every KDE app
 # (KNotifications, NotifyByAudio): kdeglobals [Sounds] Enable, on unless it says false.
 _sounds = ("--file", "kdeglobals", "--group", "Sounds", "--key", "Enable")
 _wrote = [next((c for c in vang(bi.zet_meldingsgeluid, _on)[0] if c[0] == "kwriteconfig6"), ()) for _on in (False, True)]
-klopt(_wrote == [("kwriteconfig6", *_sounds, "--notify", x) for x in ("false", "true")],
+klopt(_wrote == [("kwriteconfig6", *_sounds, x) for x in ("false", "true")],
       f"B261: the sound of notifications off and on: kdeglobals [Sounds] Enable ({_wrote})")
 _read = [vang(bi.meldingsgeluid, antwoord=lambda c, v=v: (0, v if c[1:7] == _sounds else c[-1]))[1] for v in ("false\n", "true\n")]
 klopt(_read == [False, True], f"B261: and Settings reads it there ({_read})")
