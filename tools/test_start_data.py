@@ -438,7 +438,7 @@ klopt(_d["gebruiker"]["foto"] == str(_iconen / getpass.getuser()) and _d["gebrui
       f"U112: de foto van de gebruiker, met de tijd erbij ({_d['gebruiker']})")
 klopt(any(r["pad"] == str(_doc) for r in _d["recent"]), f"U113: recente bestanden van een Winkel-app staan erbij ({_d['recent'][:2]})")
 _sm = (ROOT / "system_files/usr/share/plasma/plasmoids/org.bugos.startmenu/contents/ui/StartMenu.qml").read_text()
-klopt("foto_tijd" in _sm and "cache: false" in _sm, "U112: het startmenu laadt een nieuwe foto opnieuw")
+klopt("foto_tijd" in _sm, "U112: the Start menu takes the time into the address of the photo (that a new photo comes: tools/test_shell.py)")
 
 # U072: 'niet storen tot' zoals KDE het echt schrijft (seconden met komma-deel, soms een tijdzone erachter).
 import importlib.machinery  # noqa: E402

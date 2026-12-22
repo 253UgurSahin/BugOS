@@ -899,11 +899,12 @@ Rectangle {
                         id: avatar
                         Layout.leftMargin: 4
                         width: 28; height: 28; radius: 14
-                        color: menu.rood   // solid accent with your initial (step 6)
+                        // Solid accent with your initial (step 6); behind a photo it would give that a pink edge.
+                        color: fotoBeeld.ready ? menu.vlak : menu.rood
                         readonly property string foto: (menu.gegevens.gebruiker && menu.gegevens.gebruiker.foto) ? menu.gegevens.gebruiker.foto : ""
                         Label {
                             anchors.centerIn: parent
-                            visible: fotoBeeld.status !== Image.Ready
+                            visible: !fotoBeeld.ready
                             text: ((menu.gegevens.gebruiker && menu.gegevens.gebruiker.naam) || "?").charAt(0).toUpperCase()
                             textFormat: Text.PlainText
                             color: menu.o.accentTekst
@@ -911,24 +912,41 @@ Rectangle {
                             font.weight: Font.DemiBold
                             font.pixelSize: Math.round(12 * menu.schaal)
                         }
-                        // Eigen foto (als die er is): in een rond venstertje
-                        Item {
+                        // Your own photo, when there is one, in the shape of the circle. It is painted: an item with clip cuts to a
+                        // rectangle (B624), and a mask effect draws nothing on a computer without a graphics card.
+                        Canvas {
+                            id: fotoBeeld
                             anchors.fill: parent
-                            clip: true
-                            visible: fotoBeeld.status === Image.Ready
-                            Image {
-                                id: fotoBeeld
-                                anchors.fill: parent
-                                // De tijd erachter: een nieuwe foto onder dezelfde naam wordt dan echt opnieuw geladen (U112).
-                                source: avatar.foto === "" ? "" : "file://" + avatar.foto + "?" + (menu.gegevens.gebruiker.foto_tijd || 0)
-                                cache: false
-                                fillMode: Image.PreserveAspectCrop
-                                sourceSize.width: 64
-                                sourceSize.height: 64
-                                asynchronous: true
+                            // With the time behind it a new photo with the same name is really loaded again (U112).
+                            readonly property string photo: avatar.foto === "" ? "" : "file://" + avatar.foto + "?" + (menu.gegevens.gebruiker.foto_tijd || 0)
+                            property bool ready: false   // false for a file that is no picture too: then the letter stays
+                            function look() {
+                                ready = photo !== "" && isImageLoaded(photo)
+                                requestPaint()
+                            }
+                            onPhotoChanged: {
+                                if (photo !== "")
+                                    loadImage(photo, Qt.size(64, 64))
+                                look()
+                            }
+                            onImageLoaded: look()
+                            onPaint: {
+                                const c = getContext("2d")
+                                c.reset()
+                                if (!ready)
+                                    return
+                                const all = c.createImageData(photo)
+                                const side = Math.min(all.width, all.height)   // the middle of a photo that is not square
+                                c.drawImage(photo, (all.width - side) / 2, (all.height - side) / 2, side, side, 0, 0, width, height)
+                                // Away with what is outside the circle. Its edge is under the middle of the line around it.
+                                c.globalCompositeOperation = "destination-out"
+                                c.fillRule = Qt.OddEvenFill
+                                c.rect(0, 0, width, height)
+                                c.ellipse(0.5, 0.5, width - 1, height - 1)
+                                c.fill()
                             }
                         }
-                        Rectangle { anchors.fill: parent; radius: 14; color: "transparent"; border.width: 1; border.color: menu.lijnkleur; visible: fotoBeeld.status === Image.Ready }
+                        Rectangle { anchors.fill: parent; radius: 14; color: "transparent"; border.width: 1; border.color: menu.lijnkleur; visible: fotoBeeld.ready }
                     }
                     Label {
                         text: (menu.gegevens.gebruiker && menu.gegevens.gebruiker.naam) || ""

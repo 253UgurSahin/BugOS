@@ -34,7 +34,7 @@ os.environ["QML_XHR_ALLOW_FILE_READ"] = "1"
 from PySide6.QtCore import (  # noqa: E402
     Q_ARG, Q_RETURN_ARG, Property, QAbstractListModel, QMetaObject, QModelIndex, QObject, Qt, QTimer, QUrl, Signal, Slot,
 )
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeyEvent, QPixmap  # noqa: E402
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeyEvent, QPainter, QPixmap  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
 from PySide6.QtQuick import QQuickImageProvider  # noqa: E402
 from PySide6.QtQuickControls2 import QQuickStyle  # noqa: E402
@@ -3493,6 +3493,45 @@ _drawn = {i.property("source").toLocalFile() for i in _tree(venster("startVenste
 klopt(not _not and _drawn == {_odd + "start.svg"},
       f"the icon of an app is found whatever its path is: a notification, a menu, the player and Start ({_not}, {_drawn})")
 QMetaObject.invokeMethod(root, "sluitAlles")
+
+# Your own photo on the account button of Start is round. It was a square: an item with clip cuts to a rectangle (B624). Outside the
+# circle you see what is behind the photo, also with the mouse on the button; inside is the photo, the middle of one that is not square.
+# A new photo has the same file name as the one before, only a later time (U112).
+_wrong = []
+for _time, (_name, _w, _h, _colour) in enumerate((("square", 256, 256, "#2060d0"), ("wide", 300, 200, "#2060d0"),
+                                                  ("high", 200, 300, "#2060d0"), ("new", 256, 256, "#d06020")), 1):
+    _face = QPixmap(_w, _h)
+    _face.fill(QColor("#20c040"))
+    _paint = QPainter(_face)
+    _side = min(_w, _h)
+    _paint.fillRect((_w - _side) // 2, (_h - _side) // 2, _side, _side, QColor(_colour))
+    _paint.end()
+    _face.save(str(TMP / "account photo"), "PNG")
+    opdracht.gegevens = dict(GEGEVENS, gebruiker={"naam": "Bugie", "foto": str(TMP / "account photo"), "foto_tijd": _time})
+    QTest.mouseMove(start_v, QPoint(300, 5))
+    QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "start"), Q_ARG("QVariant", None))
+    wacht(200)
+    _button = next(i for i in _tree(start_v.contentItem()) if i.objectName() == "ikKnop")
+    _avatar = next(i for i in _tree(_button) if i.property("foto"))
+    _at = _avatar.mapToScene(QPointF(0, 0)).toPoint()
+    for _mouse in (False, True):
+        if _mouse:
+            QTest.mouseMove(start_v, _at + QPoint(14, 14))
+        for _ in range(15):   # the photo comes in the background, and the button fades to its colour under the mouse
+            wacht(200)
+            _grab = start_v.grabWindow()
+            _behind = _grab.pixelColor(_at.x() - 2, _at.y() + 14).name()
+            _spots = {(x, y): _grab.pixelColor(_at.x() + x, _at.y() + y).name() for x in range(28) for y in range(28)}
+            _far = {(x, y): ((x - 13.5) ** 2 + (y - 13.5) ** 2) ** 0.5 for x, y in _spots}   # from the middle; the circle ends at 14
+            _outside = sorted({c for k, c in _spots.items() if _far[k] > 15 and not _same(c, _behind)})
+            _in = sorted({c for k, c in _spots.items() if _far[k] < 12 and not _same(c, _colour)})
+            if _button.property("hovered") == _mouse and not _outside and not _in:
+                break
+        else:
+            _wrong.append((_name, "mouse" if _mouse else "", _button.property("hovered"), _behind, _outside[:3], _in[:3]))
+    QMetaObject.invokeMethod(root, "sluitAlles")
+    wacht(50)
+klopt(not _wrong, f"Start: your own photo is round, and a new photo with the same name is shown (U112) ({_wrong[:3]})")
 opdracht.gegevens = _before
 root.setProperty("gegevens", GEGEVENS)
 meldingen.zet_geschiedenis([], 0)
