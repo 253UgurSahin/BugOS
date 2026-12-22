@@ -1661,8 +1661,9 @@ class Videos(QWidget):
         self.foutvlak.hide()
         self.k_hierna.hide()
         self.doek.leeg()
-        self._hervat_naar = 0 if vanaf_begin else self.plekken.hervat(pad)
-        self.k_begin.setVisible(self._hervat_naar > 0)
+        self._hervat_naar = 0
+        place = 0 if vanaf_begin else self.plekken.hervat(pad)
+        self.k_begin.setVisible(place > 0)
         # In the bar over the video: the name, and the folder after it, but only a folder of its own (a series), not
         # just 'Videos': "Aflevering 1 · Serie".
         self.s_map = self._submap(pad)
@@ -1673,9 +1674,9 @@ class Videos(QWidget):
         self.ondertitels = vd.ondertitels_naast(pad)
         self._zet_ondertitel_bestand(self._beste_ondertitel() if self.inst["ondertitels"] else None, stil=True)
         self.speler.setActiveSubtitleTrack(-1)
-        # Eerst de speler in beeld: Qt kan de video al tijdens setSource laden (en dan meldt hij 'Verder bij ...').
         self.toon("speler")
         sp.open_file(self.speler, pad)
+        self._hervat_naar = place       # not before: Qt stops the video of before, and says 'loaded' for that one (B556)
         self.speler.setPlaybackRate(self.inst["snelheid"])
         self.speler.play()
         self._knoppen_bij()

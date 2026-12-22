@@ -756,10 +756,35 @@ klopt(v.plank.count() == 0 and not v.k_verder.isVisibleTo(v), "B299 remembering 
 KDEGLOBALS.unlink()
 rk.PLEKKEN.write_text(kept)
 v.vul_plank()
+def plays_at() -> int:
+    """Where the video that was opened now plays (ms). Until its first picture, Qt still gives the position of before."""
+    wacht(lambda: v.speler.mediaStatus() == S.BufferedMedia, 5)
+    moved = []
+    c = v.speler.positionChanged.connect(moved.append)
+    wacht(lambda: len(moved) > 1, 3)
+    v.speler.disconnect(c)
+    return moved[-1] if moved else -1
+
+
 v.open_video(lang)
-klopt(wacht(lambda: v.speler.position() >= 16_000, 5) and v.k_begin.isVisibleTo(v.s_boven)
-      and "Verder bij 0:17" in v.osd.text(),
-      f"opnieuw openen: verder waar je was, met een knop 'Vanaf het begin' ({v.speler.position()} ms)")
+_at = plays_at()
+klopt(16_000 <= _at < 20_000 and v.k_begin.isVisibleTo(v.s_boven) and "Verder bij 0:17" in v.osd.text(),
+      f"opnieuw openen: verder waar je was, met een knop 'Vanaf het begin' ({_at} ms)")
+# B556: Qt says 'loaded' of the video that it stops too, and that was taken for the new one. The picture said 'Verder bij
+# 0:17', or nothing after a shorter video, and the film began at the beginning.
+maak(TMP / "Long.mp4", 60)
+_at = []
+for other in (VIDEOS / "Film.mp4", TMP / "Long.mp4"):
+    for back in (True, False):
+        v.open_video(str(other))
+        plays_at()
+        if back:
+            v.terug()
+        v.plekken.onthoud(lang, 20_000, 40_000)
+        v.osd.setText("")
+        v.open_video(lang)
+        _at.append((plays_at() // 1000, v.k_begin.isVisibleTo(v.s_boven), v.osd.text()))
+klopt(_at == [(17, True, "Verder bij 0:17")] * 4, f"B556: also with another video before it, a film goes on where you were ({_at})")
 v.k_begin.click()
 klopt(wacht(lambda: v.speler.position() < 1500, 3) and v.plekken.hervat(lang) == 0, "'Vanaf het begin' werkt")
 v.speler.setPosition(25_000)
@@ -914,7 +939,7 @@ wacht(lambda: v.speler.position() > 0)
 v.speler.setPosition(30_000)
 wacht(lambda: v.speler.position() >= 30_000)
 v.open_video(str(copy))
-_there = wacht(lambda: v.speler.position() >= 27_000, 4)
+_there = plays_at() >= 27_000
 v.terug()
 v.open_video(str(copy), vanaf_begin=True)
 klopt((_there, wacht(lambda: 0 < v.speler.position() < 5000, 4)) == (True, True),
