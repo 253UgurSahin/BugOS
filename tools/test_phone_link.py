@@ -791,6 +791,25 @@ out["off_rows"] = [w.text() for w in off.status.findChildren(QLabel) if w.text()
 turn_on = [k for k in off.status.findChildren(sp.Knop) if k.text() == "Turn on"]
 turn_on[0].click(); settle()
 out["after_turn_on"] = pl.load()["nearby"]
+# B324: what "Turn on" answered stays in the window, and the button stays the same one while nothing changes.
+def lines(w):
+    rows = [w.status.lay.itemAt(i).widget() for i in range(w.status.lay.count())]
+    return [r.titel.text() for r in rows if isinstance(r, sp.Rij)]
+really, out["turn_on"], out["button"] = (pl.apply, pl.running), [], []
+for answer in ("failed", "firewall"):
+    pl.save({"phone_link": False, "nearby": "off"})
+    pl.apply = lambda cfg, before=None: (pl.save(cfg), answer)[1]
+    pl.running = (lambda: False) if answer == "failed" else really[1]
+    off = ns.SharePicker([str(f)])
+    settle()
+    button = off.status.findChildren(sp.Knop)[0]
+    button.setFocus()
+    off.refresh(); settle()
+    out["button"].append(off.focusWidget() is button and off.status.findChildren(sp.Knop) == [button])
+    off.status.findChildren(sp.Knop)[0].click(); settle()
+    off.refresh(); settle()
+    out["turn_on"].append(lines(off))
+pl.apply, pl.running = really
 out["share_file"] = fb.share_possible([f])
 out["share_folder"] = fb.share_possible([f, f.parent])
 out["usable"] = ns.usable_files([str(f), str(f.parent), "/nope"])
@@ -837,6 +856,10 @@ check(out.get("small") == ["Sending… 0%", "Sending… 0%", "Sent"],
       f"B178: picker: a file that KDE never announces is sent, once nothing is being sent any more ({out.get('small')})")
 check("Nearby sharing is off" in out.get("off_rows", []) and out.get("after_turn_on") == "mine",
       f"picker: with both off it says so, and Turn on sets My devices only ({out.get('off_rows')})")
+check(out.get("turn_on") == [["Nearby sharing is off", "Couldn't turn on Nearby sharing."],
+                             ["Nearby sharing is on, but the firewall rule couldn't be added."]],
+      f"B324: picker: what went wrong with Turn on stays there ({out.get('turn_on')})")
+check(out.get("button") == [True, True], f"B324: picker: the keyboard stays on Turn on ({out.get('button')})")
 check(out.get("share_file") is True and out.get("share_folder") is False and out.get("usable") == [str(f_sample)],
       "Files: Share for files only (KDE Connect cannot send a folder)")
 menu_code = (PY / "bugos_files_bewerken.py").read_text()

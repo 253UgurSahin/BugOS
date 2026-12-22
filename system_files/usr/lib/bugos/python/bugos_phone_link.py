@@ -722,6 +722,17 @@ def firewall_blocks() -> bool:
 
 # ------------------------------------------------------------------------------------------------ texts ---
 
+def apply_result_text(result: str, on: bool, what: str) -> str:
+    """What to say when apply() did not answer 'ok'."""
+    if result == "firewall":
+        return (t("{w} staat aan, maar de firewallregel kon niet worden toegevoegd.",
+                  "{w} is on, but the firewall rule couldn't be added.") if on
+                else t("{w} staat uit, maar de firewallregel kon niet worden verwijderd.",
+                       "{w} is off, but the firewall rule couldn't be removed.")).format(w=what)
+    return (t("Kan {w} niet aanzetten.", "Couldn't turn on {w}.") if on
+            else t("Kan {w} niet uitzetten.", "Couldn't turn off {w}.")).format(w=what)
+
+
 def kind_name(d: Device) -> str:
     return {"phone": t("Telefoon", "Phone"), "smartphone": t("Telefoon", "Phone"), "tablet": t("Tablet", "Tablet"),
             "laptop": t("Laptop", "Laptop"), "desktop": t("Computer", "Computer"),

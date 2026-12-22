@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 import bugos_phone_link as pl
-from bugos_settings_onderdelen import op_achtergrond
+from bugos_settings_onderdelen import keep_focus, op_achtergrond
 from bugos_ui import LIJN, Groep, Knop, Rij, TitleBar, label, leeg_groep, lijn_icoon, start, t
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
@@ -103,6 +103,8 @@ class SharePicker(QWidget):
         self.cfg = pl.load()
         self.running = False
         self.tracking = False
+        self.turned_on = ""         # what 'Turn on' answered: 'busy', 'ok', 'failed' or 'firewall' (pl.apply)
+        self.status_shown = None    # what the card at the top was made for
         self.found: list = []
         self.sends: dict[str, dict] = {}
         self.rows: dict[str, DeviceRow] = {}
@@ -195,14 +197,20 @@ class SharePicker(QWidget):
                 self.send(d)
 
     def show_status(self) -> None:
-        leeg_groep(self.status)
-        shown = False
-        if not pl.wanted(self.cfg) or not self.running:
-            button = Knop(t("Aanzetten", "Turn on"), "hoofd")
-            button.clicked.connect(self.turn_on)
-            self.status.voeg(Rij("delen", t("Dichtbij delen staat uit", "Nearby sharing is off"), "", button))
-            shown = True
-        self.status.setVisible(shown)
+        on = pl.wanted(self.cfg) and self.running
+        wrong = self.turned_on if self.turned_on == ("firewall" if on else "failed") else ""
+        if (on, wrong) == self.status_shown:
+            return   # the button stays the same one: somebody may be on it with the keyboard (B324)
+        self.status_shown = on, wrong
+        with keep_focus(self.status):
+            leeg_groep(self.status)
+            if not on:
+                button = Knop(t("Aanzetten", "Turn on"), "hoofd")
+                button.clicked.connect(self.turn_on)
+                self.status.voeg(Rij("delen", t("Dichtbij delen staat uit", "Nearby sharing is off"), "", button))
+            if wrong:
+                self.status.voeg(Rij("uitroep", pl.apply_result_text(wrong, True, t("Dichtbij delen", "Nearby sharing"))))
+        self.status.setVisible(bool(not on or wrong))
 
     def show_devices(self) -> None:
         devices = candidates(self.cfg, self.found)
@@ -329,13 +337,14 @@ class SharePicker(QWidget):
         self.show_devices()
 
     def turn_on(self) -> None:
+        if self.turned_on == "busy":
+            return
+        self.turned_on = "busy"
         before = dict(self.cfg)
         cfg = {**before, "nearby": "mine" if before["nearby"] == "off" else before["nearby"]}
 
         def done(result) -> None:
-            if result == "failed":
-                self.status.voeg(Rij("uitroep", t("Kan dichtbij delen niet aanzetten.",
-                                                  "Couldn't turn on Nearby sharing."), ""))
+            self.turned_on = result or "failed"
             self.refresh()
         op_achtergrond(self, lambda: pl.apply(cfg, before if pl.running() else dict(pl.DEFAULTS)), done)
 

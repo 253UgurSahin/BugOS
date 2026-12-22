@@ -48,16 +48,6 @@ def load_state() -> dict:
             "name": pl.this_name() if on else "", "blocked": pl.wanted(cfg) and pl.firewall_blocks()}
 
 
-def apply_result_text(result: str, on: bool, what: str) -> str:
-    if result == "firewall":
-        return (t("{w} staat aan, maar de firewallregel kon niet worden toegevoegd.",
-                  "{w} is on, but the firewall rule couldn't be added.") if on
-                else t("{w} staat uit, maar de firewallregel kon niet worden verwijderd.",
-                       "{w} is off, but the firewall rule couldn't be removed.")).format(w=what)
-    return (t("Kan {w} niet aanzetten.", "Couldn't turn on {w}.") if on
-            else t("Kan {w} niet uitzetten.", "Couldn't turn off {w}.")).format(w=what)
-
-
 class PhoneLinkPage(Blad):
     """Devices > Mobile devices."""
 
@@ -199,7 +189,7 @@ class PhoneLinkPage(Blad):
         def done(result) -> None:
             self.busy = False
             if result != "ok":
-                self.melding.toon(apply_result_text(result or "failed", on, t("Telefoonkoppeling", "Phone Link")),
+                self.melding.toon(pl.apply_result_text(result or "failed", on, t("Telefoonkoppeling", "Phone Link")),
                                   "fout")
             self.ververs()
         op_achtergrond(self, lambda: pl.apply(cfg, before), done)
@@ -354,7 +344,7 @@ class NearbySharingPage(Blad):
         def done(result) -> None:
             self.busy = False
             if result != "ok":
-                self.melding.toon(apply_result_text(result or "failed", mode != "off",
+                self.melding.toon(pl.apply_result_text(result or "failed", mode != "off",
                                                     t("Dichtbij delen", "Nearby sharing")), "fout")
             self.ververs()
         op_achtergrond(self, lambda: pl.apply(cfg, before), done)
