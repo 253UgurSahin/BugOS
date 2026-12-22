@@ -247,6 +247,7 @@ class Widget:
     look: bytes = b""                         # a digital signature: what it looks like, as a PDF of one page
     picture: object = None                    # that page, as big as it was drawn last
     fitted: tuple[str, float] = ("", 0.0)     # the text that was drawn last, and how big its letters could be
+    hidden: bool = False                      # the maker of the form switched it off
     annot: object = field(default=None, repr=False, compare=False)   # while saving: the box in the PDF
 
 
@@ -456,8 +457,8 @@ def read_fields(src, password: str = "") -> list[Field]:
 
 
 def _fields_on(pages, saving: bool = False) -> list[Field]:
-    """The form fields on some pages. saving: each with its place in the PDF, to fill it in. (Reading and saving both go
-    through here, so they agree on what every field and every choice is called.)"""
+    """The form fields on some pages, without the hidden ones. saving: also those, and each with its place in the PDF, to fill
+    it in. (Reading and saving both go through here, so they agree on what every field and every choice is called.)"""
     fields: dict[str, Field] = {}
     ticked: dict[str, str] = {}               # tick boxes: the name of the value
     for nr, page in enumerate(pages):
@@ -484,9 +485,10 @@ def _fields_on(pages, saving: bool = False) -> list[Field]:
             v = _get(f, "/V")
             w = Widget(nr, rect)
             try:
+                w.hidden = bool(int(a.get("/F", 0) or 0) & HIDDEN)
                 w.rotate = (box.rotate - _turned(a)) % 360
                 _dress(w, a)
-            except Exception:   # noqa: BLE001, S110 - a strange line or background: then without
+            except Exception:   # noqa: BLE001, S110 - strange flags, a strange line or background: then without
                 pass
             if ft == "/Btn":
                 states = _states(a)
@@ -540,7 +542,12 @@ def _fields_on(pages, saving: bool = False) -> list[Field]:
         fld = fields[name]
         if len({w.state for w in fld.widgets}) > 1:         # one question with several boxes: one of them can be ticked
             fld.kind, fld.ticks, fld.value = "radio", True, value
-    return sorted(fields.values(), key=lambda f: (f.page, round(f.widgets[0].rect[1]), f.widgets[0].rect[0]))
+    if not saving:
+        for fld in fields.values():
+            fld.widgets = [w for w in fld.widgets if not w.hidden]
+    # (A signature that is not to be seen stays in the list: saving makes it invalid all the same.)
+    return sorted((f for f in fields.values() if f.widgets or f.signed), key=lambda f: (
+        f.page, *((round(f.widgets[0].rect[1]), f.widgets[0].rect[0]) if f.widgets else (0, 0))))
 
 
 def field_at(fields: list[Field], page: int, x: float, y: float) -> tuple[Field, Widget] | None:

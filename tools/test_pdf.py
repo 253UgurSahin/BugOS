@@ -1472,6 +1472,33 @@ for _same in ("stream", "list"):
     _says = [_af.getAllText(i).text().split() for i in range(3)]
     klopt(_says == [["Overeenkomst"], ["Overeenkomst", "Getekend"], ["Overeenkomst"]],
           f"B491: pages that share their contents (one {_same}): only the page that you signed is signed ({_says})")
+
+# B494: fields that the maker of the form switched off: hidden, or not to be seen on the screen.
+maak_pdf(D / "verborgen.pdf", [["x"]], need_looks=True, fields=[
+    text_box("name", 700, value="Ada"), text_box("score", 670, value="AFWIJZEN", flags=2), text_box("code", 640, flags=36),
+    text_box("twice", 610, value="Oud"), text_box("twice", 580, value="Oud", flags=2)])
+wf.open_pad(str(D / "verborgen.pdf"))
+bs = wf.blad()
+wf.start_bewerken(bs)
+klopt([f.name for f in bs.velden] == ["name", "twice"] and set(bs.paneel.editors) == {"name", "twice"}
+      and [len(f.widgets) for f in bs.velden] == [1, 1] and "Alles is ingevuld" in bs.formkant.uitleg.text(),
+      f"B494: hidden fields are not offered and not something to do ({[f.name for f in bs.velden]}, {bs.formkant.uitleg.text()!r})")
+pe.save(bs.bron, FILLED, values={"name": "Eva"}, fields=bs.velden, flatten=True)
+_af.load(str(FILLED))
+klopt(_af.getAllText(0).text().split() == ["x", "Eva", "Oud"], f"B494: 'Flatten' does not put them on the page ({_af.getAllText(0).text()!r})")
+pe.save(bs.bron, FILLED, values={"twice": "Nieuw"}, fields=bs.velden)
+_all = {(str(a.get_object()["/T"]), int(a.get_object()["/F"])): str(a.get_object().get("/V", "")) for a in PdfReader(str(FILLED)).pages[0]["/Annots"]}
+klopt(_all == {("name", 4): "Ada", ("score", 2): "AFWIJZEN", ("code", 36): "", ("twice", 4): "Nieuw", ("twice", 2): "Nieuw"}
+      and [x[1] for x in box_looks(FILLED, "twice")] == ["Nieuw", "Nieuw"],
+      f"B494: they stay in the saved form, hidden, and a hidden box of a field that you filled in gets the answer too ({_all})")
+maak_pdf(D / "onzichtbaar.pdf", [["x"]], fields=[dict(SIGNED, flags=6), VELDEN[0]])
+wf.open_pad(str(D / "onzichtbaar.pdf"))
+bs = wf.blad()
+klopt([f.name for f in bs.velden] == ["name"] and [(f.signed, f.widgets) for f in bs.signatures] == [(True, [])],
+      "B494: a digital signature that is not to be seen is not shown, but still counts when you save")
+
+for _b in list(wf.bladen()):
+    wf.sluit_blad(_b)
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 wf.close()
