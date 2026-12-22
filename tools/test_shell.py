@@ -2025,11 +2025,14 @@ klopt(lijst.property("count") == len(_order), f"notification centre: and it show
 meldingen.zet_geschiedenis([_one(142, "App 120")] + meldingen.property("geschiedenis"), 1)
 wacht(50)
 QMetaObject.invokeMethod(lijst, "positionViewAtBeginning")
-wacht(50)
-_cards = sorted((i for i in lijst.property("contentItem").childItems() if i.property("melding") is not None and i.isVisible()),
-                key=lambda i: i.y())[:3]
-_cards = [((i.property("melding").toVariant() if hasattr(i.property("melding"), "toVariant") else i.property("melding"))["id"],
-           i.property("groepKop")) for i in _cards]
+for _ in range(20):              # on a busy computer the list puts its cards in their places a bit later
+    wacht(50)
+    _cards = sorted((i for i in lijst.property("contentItem").childItems() if i.property("melding") is not None and i.isVisible()),
+                    key=lambda i: i.y())[:3]
+    _cards = [((i.property("melding").toVariant() if hasattr(i.property("melding"), "toVariant") else i.property("melding"))["id"],
+               i.property("groepKop")) for i in _cards]
+    if _cards == [(142, True), (120, False), (141, True)]:
+        break
 klopt(_cards == [(142, True), (120, False), (141, True)],
       f"notification centre: a new one brings the others of its app along to the top ({_cards})")
 lijst.setProperty("contentY", 900.0)
