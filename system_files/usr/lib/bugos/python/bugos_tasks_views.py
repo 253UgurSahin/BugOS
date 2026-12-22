@@ -674,6 +674,11 @@ class AdvancedPages:
                                              lambda n=niveau: self.zet_prioriteit(taak, hoofd, n))
                 actie.setCheckable(True)
                 actie.setChecked(niveau == huidig)
+        if beschermd:   # these three are grey: say why
+            reden = platte_tip(_status_text(True, taak.eigen if taak is not None else regel.eigen, ""))
+            for grijs in (a, boom, prioriteit.menuAction()):
+                grijs.setToolTip(reden)
+            menu.setToolTipsVisible(True)
         menu.addSeparator()
         plek = menu.addAction(t("Bestandslocatie openen", "Open file location"),
                               lambda: self.open_locatie(hoofd))

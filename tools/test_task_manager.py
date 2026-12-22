@@ -1502,6 +1502,33 @@ try:
           "right-click: six actions; BugOS parts cannot be ended; the priority of a program or of one process, with the "
           "current one ticked")
 
+    # B579: what is grey in that menu says why, in a few words, when the mouse rests on it.
+    from PySide6.QtCore import QEvent as _QEvent579, QPoint as _QPoint579  # noqa: E402
+    from PySide6.QtGui import QHelpEvent as _QHelp579  # noqa: E402
+    from PySide6.QtWidgets import QToolTip as _QToolTip579  # noqa: E402
+
+    def _why_grey(menu) -> dict[str, str]:
+        menu.popup(venster.mapToGlobal(_QPoint579(200, 200)))
+        app.processEvents()
+        gezien = {}
+        for a in [a for a in menu.actions() if not a.isSeparator() and not a.isEnabled()]:
+            _QToolTip579.hideText()
+            tot = _tijd.monotonic() + 2
+            while _QToolTip579.text() and _tijd.monotonic() < tot:
+                app.processEvents()
+                _tijd.sleep(0.02)
+            plek = menu.actionGeometry(a).center()
+            app.sendEvent(menu, _QHelp579(_QEvent579.Type.ToolTip, plek, menu.mapToGlobal(plek)))
+            gezien[a.text()] = _QToolTip579.text()
+        menu.close()
+        return gezien
+
+    _grijs = ("Taak beëindigen", "Procesboom beëindigen", "Prioriteit instellen")
+    _why_579 = [_why_grey(venster.maak_proces_menu(_plasma, None)),
+                _why_grey(venster.maak_proces_menu(None, _dc.replace(_regels_m[150], eigen=False, beschermd=True)))]
+    klopt(_why_579 == [dict.fromkeys(_grijs, "Hoort bij BugOS"), dict.fromkeys(_grijs, "Niet van jou")],
+          f"B579: right-click: End task, End process tree and Set priority say why they are grey ({_why_579})")
+
     # End process tree from the window: asks first, then the deepest first (signals are recorded, not sent).
     _gestuurd_w: list = []
     _echt_signaal_w, _echt_vraag = bt._signaal, _tv.vraag_ja
