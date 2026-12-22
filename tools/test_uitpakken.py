@@ -1464,6 +1464,56 @@ klopt(wacht(lambda: w3.bezig_stop.text() == "Sluiten") and w3.isVisible() and w3
 rk.Klus.meld = meld
 w3.close()
 
+
+# B106: one archive that goes wrong never stops the others, and the window says at the end what went wrong.
+def in_a_row(*namen: str):
+    """--uitpakken of these archives (copies in a new folder), until the window is closed or has something to say."""
+    plek = nieuwe_map()
+    for naam in namen:
+        bron = next(m for m in (A, TMP) if (m / naam.split("/")[-1]).is_file())
+        shutil.copy(bron / naam.split("/")[-1], plek / naam.replace("/", "-"))
+    gestart.clear()
+    venster = rk.Uitpakken(["--uitpakken", *(str(plek / n.replace("/", "-")) for n in namen)])
+    venster.show()
+    wacht(lambda: not venster.isVisible() or venster.bezig_stop.text() == "Sluiten", 15000)
+    return venster, plek, {p.name for p in plek.iterdir() if p.is_dir()}
+
+
+w3, plek, mappen = in_a_row("half.zip", "boek.zip", "course.zip", "los.zip")
+klopt(mappen == {"boek", "los"} and (plek / "boek/hoofdstuk/b.txt").is_file() and w3.isVisible() and w3.bezig_kop.text() == "Klaar"
+      and w3.banner.tekst.text() == "'half.zip' is kapot of niet helemaal gedownload. Download het nog eens.\n"
+                                    "'course.zip' is kapot of niet helemaal gedownload. Download het nog eens."
+      and gestart == [("bugos-files", str(plek / "los"))],
+      f"two of four archives are damaged: the other two come out, and the window names them ({mappen}, {w3.banner.tekst.text()!r}, {gestart})")
+w3.close()
+w3, plek, mappen = in_a_row(*(f"{i}/half.zip" for i in range(6)))
+klopt(not mappen and w3.bezig_kop.text() == "Dat lukte niet" and w3.banner.tekst.text().count("kapot") == 3
+      and w3.banner.tekst.text().endswith("\nen nog 3") and not gestart, f"six damaged ones: three names, and how many more ({w3.banner.tekst.text()!r})")
+QTest.qWait(50)
+klopt(w3.banner.height() >= w3.banner.heightForWidth(w3.banner.width()) and w3.bezig_stop.visibleRegion().boundingRect().size() ==
+      w3.bezig_stop.size(), f"and the window has room for all of it ({w3.size()}, {w3.banner.size()})")
+w3.close()
+if HEEFT_ZIP:
+    vragen.clear()
+    antwoorden[:] = [None]
+    w3, plek, mappen = in_a_row("geheim.zip", "los.zip")
+    klopt(mappen == {"los"} and len(vragen) == 1 and not w3.isVisible(), f"Cancel at the password of the first: the second comes out ({mappen})")
+# Stop is for all of them.
+meld = rk.Klus.meld
+rk.Klus.meld = lambda klus, gedaan, naam: (klus.stop(), meld(klus, gedaan, naam))[1]
+w3, plek, mappen = in_a_row("boek.zip", "los.zip")
+klopt(not mappen and not w3.isVisible() and not gestart, f"Stop: the rest does not start any more ({mappen})")
+rk.Klus.meld = meld
+# Also while it is still reading what is in the first one.
+lijst_was = up.lijst
+up.lijst = lambda *a, **k: (w3s[-1].klus.stop(), lijst_was(*a, **k))[1]
+w3s: list = []
+echte_start = rk.Uitpakken._start_klus
+rk.Uitpakken._start_klus = lambda zelf, *a: (w3s.append(zelf), echte_start(zelf, *a))[1]
+w3, plek, mappen = in_a_row("boek.zip", "los.zip")
+rk.Uitpakken._start_klus, up.lijst = echte_start, lijst_was
+klopt(not mappen and not w3.isVisible() and not gestart, f"Stop while it reads: nothing is extracted ({mappen})")
+
 gestart.clear()
 (B / "map").mkdir()
 (B / "map" / "c.txt").write_text("c")

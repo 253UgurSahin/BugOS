@@ -41,7 +41,7 @@ from PySide6.QtGui import (QAction, QColor, QDesktopServices, QDrag, QFont, QIco
                            QPainterPath, QPen, QPixmap)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QDialog,  # noqa: E402
                                QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
-                               QProgressBar, QStackedWidget, QStyle,
+                               QProgressBar, QSizePolicy, QStackedWidget, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
@@ -498,6 +498,8 @@ class Uitpakken(QWidget):
             self.modus = "uitpakken"
             self.wachtrij = [Path(p) for p in paden]
             self.uitgepakt: list[Path] = []
+            self.rij_fouten: list[str] = []      # what went wrong, one line for each archive: shown at the end
+            self.meer_dan_een = len(paden) > 1
             QTimer.singleShot(0, self._volgende_uit_rij)
         elif paden:
             self.open_pad(paden[0])
@@ -1040,6 +1042,7 @@ class Uitpakken(QWidget):
 
     def _uitpakken_mislukt(self, fout: up.Fout) -> None:
         doel, kies, strip, vervang, toon = self.na_klus
+        geannuleerd = False
         if fout.soort == "wachtwoord":
             ww = self.vraag_wachtwoord(bool(self.wachtwoord))
             if ww is not None:
@@ -1047,17 +1050,14 @@ class Uitpakken(QWidget):
                 QTimer.singleShot(0, lambda: self._uitpakken(doel, kies, strip, vervang, toon))
                 return
             fout = up.Fout("stop")
+            geannuleerd = True      # only this archive, not the others in the row
         gestopt = fout.soort == "stop"
         tekst = fout.uitleg(self.archief.name if self.archief else "")
         if self.kept:
             tekst += " " + t("'{folder}' is blijven staan, want er staan andere bestanden in.",
                              "'{folder}' was kept, because it has other files in it.").format(folder=self.kept)
         if self.modus == "uitpakken":
-            if gestopt and not self.kept:
-                self.close()
-                return
-            self.melding(tekst, "info" if gestopt else "fout", blijf=True)
-            self._toon_klaar_scherm(t("Gestopt", "Stopped") if gestopt else "")
+            self._rij_verder("" if gestopt and not self.kept else tekst, stop=gestopt and not geannuleerd)
             return
         self.stapel.setCurrentWidget(self.lijst_rand if self.items else self.leeg)
         self.melding(tekst, "info" if gestopt else "fout", blijf=bool(self.kept) or not gestopt)
@@ -1190,36 +1190,59 @@ class Uitpakken(QWidget):
         self.wachtwoord = None
         self._toon_bezig(t(f"'{pad.name}' lezen…", f"Reading '{pad.name}'…"), 0)
 
+        def lees(k: Klus) -> list[up.Item]:
+            items = up.lijst(pad, self.wachtwoord)
+            if k.gestopt:
+                raise up.Fout("stop")
+            return items
+
         def gelezen(items: list[up.Item]) -> None:
             self.items = items
             self.alles_uitpakken()
-            if self.klus is None and self.stapel.currentWidget() is self.bezig:
-                self.close()       # je klikte Annuleren bij het wachtwoord
+            if self.klus is None:
+                self._rij_verder()       # je klikte Annuleren bij het wachtwoord
 
         def mislukt(fout: up.Fout) -> None:
             if fout.soort == "wachtwoord":
                 ww = self.vraag_wachtwoord(bool(self.wachtwoord))
                 if ww is not None:
                     self.wachtwoord = ww
-                    self._start_klus(lambda _k: up.lijst(pad, ww), gelezen, mislukt)
-                    return
-                self.close()
+                    self._start_klus(lees, gelezen, mislukt)
+                else:
+                    self._rij_verder()
                 return
-            self.melding(fout.uitleg(pad.name), "fout", blijf=True)
-            self._toon_klaar_scherm()
+            gestopt = fout.soort == "stop"
+            self._rij_verder("" if gestopt else fout.uitleg(pad.name), stop=gestopt)
 
-        QTimer.singleShot(0, lambda: self._start_klus(lambda _k: up.lijst(pad), gelezen, mislukt))
+        QTimer.singleShot(0, lambda: self._start_klus(lees, gelezen, mislukt))
 
-    def _klaar_met_rij(self) -> None:
-        if self.uitgepakt:
+    def _rij_verder(self, fout: str = "", stop: bool = False) -> None:
+        """On to the next archive (stop: to none of them). fout: what the window has to say about this one at the end."""
+        if fout:
+            naam = self.archief.name
+            self.rij_fouten.append(f"'{naam}': {fout}" if self.meer_dan_een and naam not in fout else fout)
+        if stop:
+            self._klaar_met_rij(gestopt=True)
+        else:
+            self._volgende_uit_rij()
+
+    def _klaar_met_rij(self, gestopt: bool = False) -> None:
+        if self.uitgepakt and not gestopt:
             start("bugos-files", str(self.uitgepakt[-1]))
-        self.close()
+        if not self.rij_fouten:
+            self.close()
+            return
+        regels = self.rij_fouten[:3]
+        if len(self.rij_fouten) > 3:
+            regels.append(t("en nog {n}", "and {n} more").format(n=len(self.rij_fouten) - 3))
+        self.melding("\n".join(regels), "fout", blijf=True)
+        self._toon_klaar_scherm(t("Gestopt", "Stopped") if gestopt else t("Klaar", "Done") if self.uitgepakt else "")
 
     def _toon_klaar_scherm(self, kop: str = "") -> None:
         """Iets ging mis bij --uitpakken/--inpakken: laat de melding staan met een knop om te sluiten."""
         self.bezig_kop.setText(kop or t("Dat lukte niet", "That did not work"))
-        self.balkje.setRange(0, 1)
-        self.balkje.setValue(0)
+        self.bezig_getal.setText("")
+        self.balkje.hide()
         self.bezig_naam.setText("")
         self.bezig_stop.setText(t("Sluiten", "Close"))
         self.bezig_stop.setEnabled(True)
@@ -1228,6 +1251,11 @@ class Uitpakken(QWidget):
         except (RuntimeError, TypeError):
             pass
         self.bezig_stop.clicked.connect(self.close)
+        # Room for all the lines (the other pages of the stack are bigger, but never shown in this window).
+        self.stapel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        b = self.width()
+        self.resize(b, max(self.height(), self.kop.height() + sum(
+            w.layout().totalHeightForWidth(b) for w in (self.banner_rand, self.bezig))))
 
     # --------------------------------------------------------------------------------------------- inpakken
     def kies_om_in_te_pakken(self) -> None:
