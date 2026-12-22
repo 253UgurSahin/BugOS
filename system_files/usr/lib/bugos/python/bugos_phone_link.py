@@ -673,7 +673,8 @@ def firewall(on: bool) -> str:
 
 def apply(cfg: dict, before: dict | None = None) -> str:
     """Save the settings and make the computer follow them: the daemon (and agent) on or off, the firewall rule, the
-    paired devices. 'ok', 'failed' (the daemon did not start) or 'firewall' (it runs, but the rule failed)."""
+    paired devices. 'ok', 'failed' (the daemon did not start) or 'firewall' (it is on or off as asked, but the rule was
+    not added or not removed)."""
     before = load() if before is None else before
     cfg = save(cfg)
     folder = "custom" if cfg["folder"] else "default"
@@ -692,7 +693,8 @@ def apply(cfg: dict, before: dict | None = None) -> str:
         return result
     if wanted(before) or running():
         systemctl("stop", UNIT)
-        firewall(False)
+        if firewall(False) != "ok":
+            return "firewall"
     return "ok"
 
 

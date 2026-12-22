@@ -592,7 +592,13 @@ else:
     exit_code("pkexec", 126)
     check(pl.apply({"phone_link": True}, dict(pl.DEFAULTS)) == "firewall",
           "apply: the rule was not added: 'firewall' (the page says so)")
+    CALLS.write_text("")
+    check(pl.apply({"phone_link": False}, {"phone_link": True, "nearby": "off", "folder": None}) == "firewall"
+          and calls() == ["systemctl --user stop bugos-phone-link.service", f"pkexec {HELPER} phone-link off"],
+          f"apply: off, and the rule was not removed: 'firewall' too, the ports are still open ({calls()})")
     exit_code("pkexec", None)
+    check(pl.apply({"phone_link": False}, {"phone_link": True, "nearby": "off", "folder": None}) == "ok",
+          "apply: off, and the rule is gone: ok")
 
     print("== the agent: received files, pairing requests, transfers")
     start("notifications")
@@ -728,6 +734,13 @@ out["phones_after_off"] = page.phones.isVisibleTo(page)
 page.switch.click(); settle()
 near = sp.NearbySharingPage(None)
 near.ververs(); settle()
+really, out["firewall"] = pl.apply, []
+pl.apply = lambda cfg, before=None: "firewall"
+for change, where in ((lambda: page.set_on(False), page), (lambda: near.set_mode("off"), near), (lambda: page.set_on(True), page)):
+    change(); settle()
+    out["firewall"].append(where.melding.tekst.text())
+pl.apply = really
+page.ververs(); near.ververs(); settle()
 out["mode"] = pl.load()["nearby"]
 out["name"] = near.name_row.uitleg.text()
 out["folder"] = near.folder_row.uitleg.text()
@@ -799,6 +812,10 @@ check("Beta" in out.get("beta", []) or out.get("page_beta") is True,
 check(out.get("clipboard_off") is False, "Mobile devices: the Shared clipboard switch turns the plugin off")
 check(out.get("phone_link_after_off") is False and out.get("phones_after_off") is False,
       "Mobile devices: Phone Link off hides the phones")
+check(out.get("firewall") == ["Phone Link is off, but the firewall rule couldn't be removed.",
+                              "Nearby sharing is off, but the firewall rule couldn't be removed.",
+                              "Phone Link is on, but the firewall rule couldn't be added."],
+      f"Mobile devices and Nearby sharing: say that the firewall rule stayed or is missing ({out.get('firewall')})")
 check(out.get("mode") == "mine" and out.get("name") == "BugOS-PC" and out.get("folder") == "~/Downloads NL",
       f"Nearby sharing: My devices only, the name, the save folder ({out.get('mode')}, {out.get('name')}, "
       f"{out.get('folder')})")

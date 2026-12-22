@@ -50,8 +50,10 @@ def load_state() -> dict:
 
 def apply_result_text(result: str, on: bool, what: str) -> str:
     if result == "firewall":
-        return t("{w} staat aan, maar de firewallregel kon niet worden toegevoegd.",
-                 "{w} is on, but the firewall rule couldn't be added.").format(w=what)
+        return (t("{w} staat aan, maar de firewallregel kon niet worden toegevoegd.",
+                  "{w} is on, but the firewall rule couldn't be added.") if on
+                else t("{w} staat uit, maar de firewallregel kon niet worden verwijderd.",
+                       "{w} is off, but the firewall rule couldn't be removed.")).format(w=what)
     return (t("Kan {w} niet aanzetten.", "Couldn't turn on {w}.") if on
             else t("Kan {w} niet uitzetten.", "Couldn't turn off {w}.")).format(w=what)
 
