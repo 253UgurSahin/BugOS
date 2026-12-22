@@ -25,6 +25,10 @@ def connect(path: str, timeout: float):
 def call(f, msg: dict) -> dict:
     f.write(json.dumps(msg) + "\n")
     f.flush()
+    return answer(f)
+
+
+def answer(f) -> dict:
     while True:
         line = f.readline()
         if not line:
@@ -35,12 +39,12 @@ def call(f, msg: dict) -> dict:
 
 
 def sync(f) -> None:
-    # guest-sync throws away answers to earlier, unfinished calls.
+    # Answers to earlier calls that were given up on (a slow VM) can still come: throw them away. Ask once and read on:
+    # asking again for each of them left answers in the line that the next call took for its own (B613).
     token = int(time.time() * 1000) % 2_000_000_000
-    while True:
-        reply = call(f, {"execute": "guest-sync", "arguments": {"id": token}})
-        if reply.get("return") == token:
-            return
+    reply = call(f, {"execute": "guest-sync", "arguments": {"id": token}})
+    while reply.get("return") != token:
+        reply = answer(f)
 
 
 def main() -> int:
