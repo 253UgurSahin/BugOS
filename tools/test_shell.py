@@ -1359,6 +1359,13 @@ _teller = paneel.findChild(QObject, "klokTeller")
 klopt(paneel.findChild(QObject, "belKnop") is None and _teller is not None and _teller.property("visible")
       and "2" in klok_knop.property("naam"),
       f"the clock counts the new notifications (no bell on the bar) ({klok_knop.property('naam')})")
+_twee = klok_knop.property("naam")
+meldingen.zet_geschiedenis(meldingen.property("geschiedenis"), 1)
+wacht()
+klopt(_twee.endswith(", 2 new notifications") and klok_knop.property("naam").endswith(", 1 new notification"),
+      f"the clock's name says one notification and two notifications ({klok_knop.property('naam')!r}, {_twee!r})")
+meldingen.zet_geschiedenis(meldingen.property("geschiedenis"), 2)
+wacht()
 centrum = venster("meldingenCentrum")
 QMetaObject.invokeMethod(klok_knop, "geklikt")
 wacht(200)

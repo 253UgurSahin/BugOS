@@ -332,6 +332,12 @@ for _p in sorted(_vm.BRONNEN.rglob("*")):
     if _p.is_file() and "__pycache__" not in _p.parts and (
             _p.suffix == ".py" or _p.read_bytes()[:40].startswith(b"#!/usr/bin/python3")):
         _een += _without_one(_p)
+# The same in QML: tr(nl, en) with a number (%1, or n + " ...") before a plural has a '=== 1' just before it.
+for _p in sorted(_vm.BRONNEN.rglob("*.qml")):
+    _qml = _p.read_text(encoding="utf-8")
+    for _m in re.finditer(rf'\btr\([^\n]*?(?:%\d|\+ ") ?(?:new |more |other )*({_COUNTED}|notifications|windows)\b', _qml):
+        if not re.search(r"=== 1\b|> 1\b", _qml[max(0, _m.start() - 160):_m.start()]):
+            _een.append(f"{_p.name}:{_qml[:_m.start()].count(chr(10)) + 1} {_m.group(0)[-50:]!r}")
 klopt(not _een, f"texts: every text with a count has words for one ('1 file', not '1 files') "
                 f"({len(_een)} without: {'; '.join(_een)})")
 

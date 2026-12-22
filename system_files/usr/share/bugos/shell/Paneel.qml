@@ -688,7 +688,8 @@ LaagVenster {
                     readonly property int nieuw: meldingen.ongelezen
                     readonly property bool stil: paneel.r.snelStatus.niet_storen === true
                     naam: tijd.text + (datum.visible ? " " + datum.text : "")
-                          + (nieuw > 0 ? ", " + paneel.r.tr(nieuw + " nieuwe meldingen", nieuw + " new notifications") : "")
+                          + (nieuw === 1 ? ", " + paneel.r.tr("1 nieuwe melding", "1 new notification")
+                             : nieuw > 1 ? ", " + paneel.r.tr("%1 nieuwe meldingen", "%1 new notifications").arg(nieuw) : "")
                     actief: paneel.r.open === "kalender" && paneel.r.zelfdeScherm(paneel.r.menuScherm, paneel.screen)
                     o: paneel.r.o
                     zweef: paneel.zweefKleur
