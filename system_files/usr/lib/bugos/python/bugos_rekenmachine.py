@@ -377,8 +377,11 @@ def toon_som(som: str, komma: str = ",", punt: str = ".") -> str:
 # ===================================================================================================== typen
 
 def _laatste_getal(som: str) -> str:
-    m = re.search(r"(\d+\.?\d*|\.\d+)$", som)
-    return m.group(1) if m else ""
+    """The number at the end of the sum that you are typing ("" when it ends with something else)."""
+    i = len(som)
+    while i and (som[i - 1].isdigit() or som[i - 1] == "."):     # (from the end: a sum can have a very long number, B467)
+        i -= 1
+    return som[i:]
 
 
 def is_number(som: str) -> bool:

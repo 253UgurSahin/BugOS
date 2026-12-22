@@ -11,6 +11,7 @@ import importlib.util
 import os
 import sys
 import tempfile
+import time
 from decimal import Decimal
 from pathlib import Path
 
@@ -142,6 +143,14 @@ klopt([rm.put(*x) for x in (("", "~5"), ("2+", "~5"), ("2+3", "7"), ("2*~", "7")
 klopt(rm.weg("5+sqrt(") == "5+" and rm.weg("2*pi") == "2*" and rm.weg("12") == "1" and rm.weg("") == "",
       "Backspace: 'sqrt(' en π in één keer")
 klopt(rm.wis_invoer("12+345") == "12+" and rm.wis_invoer("12+") == "12+", "CE: alleen het laatste getal weg")
+# B467: after a long number and + the next key looked for "the last number" at every digit of it (500! ÷ 2: 3 seconds).
+_long = "7" * 1200 + "+"
+_begin = time.monotonic()
+_got = [rm.tik(_long, "5") == _long + "5", rm.tik(_long, ".") == _long + "0."]
+_took = time.monotonic() - _begin
+klopt(all(_got) and _took < .2, f"a key after a very long number is quick ({_took:.2f} s)")
+klopt([rm._laatste_getal(x) for x in ("12+3.45", "12+.5", "12+", "5.", "", "sqrt(9)", "7")] == ["3.45", ".5", "", "5.", "", "", "7"],
+      "and the last number of a sum is still the same")
 klopt(rm.plak("1.234,56") == "1234.56" and rm.plak("3 × 4") == "3*4" and rm.plak("hallo") is None
       and rm.plak("1.234.567") == "1234567" and rm.plak("1,5e+20") is not None and rm.plak("12+3=") == "12+3"
       and rm.plak("3.5", ".") == "3.5", "plakken: Nederlandse getallen, × en =; tekst niet")
