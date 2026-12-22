@@ -13,6 +13,7 @@ import getpass
 import os
 from pathlib import Path
 
+from bugos_base import visible_name
 from bugos_ui import lijn_icoon, platte_tip, px, t
 from bugos_drives import NoAnswer, Schijf, andere_plekken, mooie_maat, schijven
 from bugos_files_onderdelen import EXTRA_ROL
@@ -72,7 +73,7 @@ def kruimel_delen(huidig: Path, hier, drive: bool = False, kort: bool = True) ->
     namen = plek_namen()   # 'Pictures' heet in het pad 'Afbeeldingen', net als in de zijbalk
     for deel in rest:
         p = p / deel
-        delen.append((namen.get(str(p), deel), p))
+        delen.append((namen.get(str(p)) or visible_name(deel), p))
     if kort and len(delen) > 5:
         delen = delen[:1] + [("…", delen[-4][1])] + delen[-3:]
     return delen
@@ -355,8 +356,8 @@ class Navigeren:
         if vast:
             self.zijbalk.voeg_kop(t("Snelle toegang", "Quick access"))
             for pad in vast:
-                item = self.zijbalk.voeg_toe("lijn:map", pad.name or str(pad), f"vast:{pad}")
-                item.setToolTip(str(pad))
+                item = self.zijbalk.voeg_toe("lijn:map", visible_name(pad.name or str(pad)), f"vast:{pad}")
+                item.setToolTip(platte_tip(str(pad)))
         self.zijbalk.voeg_kop(t("Schijven", "Drives"))
         # The drive BugOS itself is on (C: in Windows). 'This computer' (how the space is used) is now 'Storage', at
         # the bottom of the sidebar next to the trash: here are only the drives themselves.
@@ -739,7 +740,7 @@ class Navigeren:
                 naam = hier.naam
         if naam is None and self.huidig != thuis():
             naam = appdata_title(self.huidig) or drive_title(self.huidig)   # 'Settings', 'System', 'Users'
-        return naam or self.huidig.name or "/"
+        return naam or visible_name(self.huidig.name) or "/"
 
     def wis_melding(self) -> None:
         """Naar een andere plek: de melding van de vorige plek weg ('2 dingen gekopieerd' hoort niet bij een andere

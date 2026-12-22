@@ -40,6 +40,7 @@ if __name__ == "__main__" and sys.argv[1:2] == ["--dbus"]:
     from bugos_files_dbus import dienst
     sys.exit(dienst(sys.argv))
 
+from bugos_base import visible_name  # noqa: E402
 from bugos_ui import maak_app, t, uitvoeren, vraag_tekst  # noqa: E402
 # Alles hieronder woont nu in /usr/lib/bugos/python/bugos_files_*.py (gesorteerd op klus).
 # Ze staan hier ook, zodat bijvoorbeeld 'bestanden.kopieer_een' in de tests blijft werken.
@@ -103,7 +104,7 @@ def rename_one(pad: str) -> int:
     {"nieuw": [the new path]}, and "kop" and "tekst" for a message when it did not work."""
     nieuw, fout = give_new_name(Path(pad), lambda *a, **k: vraag_tekst(None, *a, **k))
     print(json.dumps({"nieuw": [str(nieuw)] if nieuw else [],
-                      **({"kop": t("Naam wijzigen", "Rename"), "tekst": fout} if fout else {})}), flush=True)
+                      **({"kop": t("Naam wijzigen", "Rename"), "tekst": visible_name(fout)} if fout else {})}), flush=True)
     return 0
 
 

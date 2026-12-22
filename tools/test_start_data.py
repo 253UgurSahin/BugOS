@@ -465,6 +465,27 @@ klopt(_namen["via /var/home"] == "Documenten" and _namen["via /home"] == "Docume
       and _namen["dieper"] == "Documenten/Werk" and _namen["thuismap"] in ("Thuismap", "Home folder")
       and _namen["buiten"] == "/tmp" and _namen["lijkt erop"].endswith("/testen"),
       f"A-07: recente bestanden tonen 'Documenten', ook als het pad via /var/home loopt ({_namen})")
+# B128: 'Invoice_<U+202E>fdp.exe' looked like 'Invoice_exe.pdf' in Start too: a recent file, a pinned one, and what a starter
+# from outside calls itself. Such a character is shown as a mark; what opens is still that file.
+_turned, _marked = "Invoice_\u202efdp.exe", "Invoice_\ufffdfdp.exe"
+_b128 = TMP / "thuis" / "Photos \u202egpj"
+_b128.mkdir()
+(_b128 / _turned).write_text("x")
+(_b128 / "starter.desktop").write_text(
+    f"[Desktop Entry]\nType=Application\nName={_turned}\nGenericName={_turned}\nComment=About {_turned}\nExec=true\nActions=new;\n\n"
+    f"[Desktop Action new]\nName=New {_turned}\nExec=true\n", encoding="utf-8")
+(_flatpak / "recently-used.xbel").write_text(
+    '<?xml version="1.0"?><xbel version="1.0"><bookmark href="' + (_b128 / _turned).as_uri() +
+    '" added="2026-11-09T10:00:00Z" modified="2026-11-09T10:00:00Z" visited="2026-11-09T10:00:00Z"/></xbel>')
+_rec128 = [r for r in json.loads(draai())["recent"] if r["pad"] == str(_b128 / _turned)]
+klopt([(r["naam"], r["map"]) for r in _rec128] == [(_marked, "Photos \ufffdgpj")],
+      f"B128: a recent file whose name turns itself around has a mark in it ({ascii(_rec128)})")
+_pins128 = [sd.path_pin(str(p)) for p in (_b128, _b128 / _turned, _b128 / "starter.desktop")]
+klopt([p["naam"] for p in _pins128] == ["Photos \ufffdgpj", _marked, _marked]
+      and [Path(p["uitleg"]).name for p in _pins128[1:]] == ["Photos \ufffdgpj", f"About {_marked}"]
+      and [a["naam"] for a in _pins128[2]["acties"]] == [f"New {_marked}"]
+      and [p["pad"] for p in _pins128] == [str(_b128), str(_b128 / _turned), str(_b128 / "starter.desktop")],
+      f"B128: and so has a pinned folder, file or starter ({ascii(_pins128)})")
 
 # A-11 (VM-test): 'Game mode' (twee woorden), 'gamemode' en 'gamen' vinden ook 'Game-modus aan/uit', niet alleen
 # de pagina van Instellingen. Het startmenu zoekt elk woord los in 'zoek', dus elk woord moet erin staan.
@@ -833,6 +854,13 @@ klopt((uit.get("kop"), uit2.get("kop")) == ("Could not pin to Start", "Could not
       f"B205: a pin that could not be saved is not silent ({uit.get('kop')!r}, {uit2.get('kop')!r})")
 klopt("kop" not in json.loads(draai("--vastzetten", "tr.desktop", env_extra=_en)) and "kop" not in json.loads(draai("--losmaken", "tr.desktop", env_extra=_en)),
       "B205: and one that worked says nothing")
+# B128: a name that turns itself around has a mark in it in those messages too.
+(_bb / _turned).write_text("x")
+_drop128 = json.loads(draai("--naar-map", "kopieer", str(_bb / "Map"), f"/not/there/{_turned}", env_extra=_en) or "{}")
+_del128 = _full_drive("--naar-prullenbak", str(_bb / _turned))[1]
+klopt(_drop128.get("tekst") == f"'{_marked}' is no longer there." and str(_del128.get("tekst")).startswith(f"'{_marked}' did not work: "),
+      f"B128: and what did not work on the desktop is said with that mark ({ascii(_drop128)}, {ascii(_del128)})")
+(_bb / _turned).unlink()
 with open(TMP / "elders" / "disk.img", "wb") as _f:   # B112: the disk of a virtual machine, mostly empty
     _f.write(b"x")
     _f.truncate(40 << 20)

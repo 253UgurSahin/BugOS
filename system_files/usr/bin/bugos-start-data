@@ -51,6 +51,7 @@ sys.path.insert(0, str(_HELPERS) if (_HELPERS / "bugos_quick_tiles.py").exists()
 import bugos_audio_devices as audio  # noqa: E402
 import bugos_brightness as brightness  # noqa: E402
 import bugos_quick_tiles as qt  # noqa: E402
+from bugos_base import visible_name  # noqa: E402
 from bugos_desktop import quarantine_can_start  # noqa: E402
 
 HOME = Path.home()
@@ -196,7 +197,8 @@ def lees_desktop(pad: Path, details: dict | None = None) -> dict | None:
         return None
 
     def lokaal(sleutel: str) -> str:
-        return d.get(f"{sleutel}[{TAAL}]") or d.get(sleutel, "")
+        # Marked for the screen: a starter from outside can call itself anything (B128).
+        return visible_name(d.get(f"{sleutel}[{TAAL}]") or d.get(sleutel, ""))
 
     naam = lokaal("Name")
     if not naam:
@@ -285,7 +287,7 @@ def desktop_acties(cp: configparser.RawConfigParser, d) -> list[dict]:
         naam = a.get(f"Name[{TAAL}]") or a.get("Name", "")
         if not naam.strip() or not a.get("Exec", "").strip():
             continue
-        uit.append({"id": actie_id, "naam": naam.strip(), "icoon": a.get("Icon", "")})
+        uit.append({"id": actie_id, "naam": visible_name(naam.strip()), "icoon": a.get("Icon", "")})
     return uit
 
 
@@ -627,10 +629,10 @@ def path_pin(pad: str) -> dict | None:
             return info
     if is_map:
         thuis = os.path.realpath(p) in (os.path.realpath(HOME), str(HOME))
-        naam = t("Thuismap", "Home folder") if thuis else (p.name or pad)
+        naam = t("Thuismap", "Home folder") if thuis else visible_name(p.name or pad)
         icoon, uitleg = ("user-home" if thuis else "folder"), t("Map", "Folder")
     else:
-        naam, icoon = p.name, bestand_icoon(p)
+        naam, icoon = visible_name(p.name), bestand_icoon(p)
         uitleg = map_naam(p.parent)
     return {
         "id": pad, "pad": pad, "naam": naam, "uitleg": uitleg, "icoon": icoon, "groep": "",
@@ -871,8 +873,8 @@ def map_naam(map_pad: Path) -> str:
             if pad == thuis:
                 return t("Thuismap", "Home folder")
             if pad.startswith(thuis.rstrip(os.sep) + os.sep):
-                return pad[len(thuis.rstrip(os.sep)) + 1:]
-    return str(map_pad)
+                return visible_name(pad[len(thuis.rstrip(os.sep)) + 1:])
+    return visible_name(str(map_pad))
 
 
 def recent_onthouden() -> bool:
@@ -930,7 +932,7 @@ def recente_bestanden(max_aantal: int = 8) -> list[dict]:
         if pad in gezien:
             continue
         gezien.add(pad)
-        uit.append({"naam": pad.name, "pad": str(pad), "map": map_naam(pad.parent), "icoon": bestand_icoon(pad)})
+        uit.append({"naam": visible_name(pad.name), "pad": str(pad), "map": map_naam(pad.parent), "icoon": bestand_icoon(pad)})
         if len(uit) >= max_aantal:
             break
     return uit
@@ -1934,8 +1936,8 @@ def naar_map(soort: str, doelmap: str, bronnen: list[str]) -> dict:
         else:
             uit["kop"] = t("Verplaatsen lukte niet", "Could not move") if verplaats else \
                 t("Kopiëren lukte niet", "Could not copy")
-        uit["tekst"] = " ".join(x for x in (with_counts(fout, len(uit["nieuw"]), len(bronnen), verplaats),
-                                            achter_uitleg(achter, verplaats) if achter else "") if x)
+        uit["tekst"] = visible_name(" ".join(x for x in (with_counts(fout, len(uit["nieuw"]), len(bronnen), verplaats),
+                                                         achter_uitleg(achter, verplaats) if achter else "") if x))
         uit["fouten"] += [{"pad": str(pad), "reden": reden} for pad, _naam, reden in achter]
     return uit
 
@@ -1960,7 +1962,7 @@ def to_trash(paths: list[str]) -> dict:
         return {}
     more = len(failed) - 1
     return {"kop": t("Weggooien lukte niet", "Could not delete"),
-            "tekst": t("{} En nog {}.", "{} And {} more.").format(failed[0], more) if more else failed[0]}
+            "tekst": visible_name(t("{} En nog {}.", "{} And {} more.").format(failed[0], more) if more else failed[0])}
 
 
 def main(args: list[str]) -> int:

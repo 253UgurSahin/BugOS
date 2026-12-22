@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
+from bugos_base import visible_name
 from bugos_pages import Zijbalk, Zoekveld, logo_icoon, sectie
 from bugos_ui import LIJN, lijn_icoon, schermmaat, t
 from bugos_widgets import Groep, Knop, Segment, label
@@ -349,7 +350,7 @@ class Melding(QFrame):
         self.setProperty("soort", soort)
         self.style().unpolish(self)
         self.style().polish(self)
-        self.tekst.setText(tekst)
+        self.tekst.setText(visible_name(tekst))
         self.knop.setText(knop)
         self.knop.setVisible(bool(knop))
         self.actie = actie
@@ -772,6 +773,7 @@ class VraagDialoog(QDialog):
     def __init__(self, ouder: QWidget | None, titel_tekst: str, tekst: str, ja: str, nee: str = "",
                  veld: bool = False, waarde: str = "", wachtwoord: bool = False, enter_is_nee: bool = False):
         super().__init__(ouder)
+        titel_tekst, tekst = visible_name(titel_tekst), visible_name(tekst)   # both can have a file name in them (B128)
         self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
         als_dialoog(self)   # alleen een kruisje in de titelbalk (C-07)
         self.setWindowTitle(titel_tekst)

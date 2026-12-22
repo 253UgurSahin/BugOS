@@ -1197,6 +1197,78 @@ klopt(_run90.returncode == 0 and _json90.loads(_run90.stdout or "{}") == {"nieuw
 if (_d507 / "Cake.odt").exists():
     (_d507 / "Cake.odt").rename(_d507 / "Taart.odt")
 (_d507 / "Brief.odt").unlink()
+# B128: the tiles had a mark for a character that turns a name around, but everything else in Files still showed
+# 'Invoice_exe.pdf': the messages and questions, the window title, the path, the sidebar, the columns, Move to and the tips.
+import bugos_files_move as _move128  # noqa: E402
+import bugos_shell as _shell128  # noqa: E402
+from PySide6.QtWidgets import (QAbstractButton as _Button128, QDialog as _Dialog128, QLabel as _Label128,  # noqa: E402
+                               QLineEdit as _Line128, QMenu as _Menu128, QWidget as _Widget128)
+
+_raw128, _step128 = [], ""
+
+
+def _look128(top) -> None:
+    """Every text of this window, question or menu that still has such a character in it goes in _raw128."""
+    texts = []
+    for w in (top, *top.findChildren(_Widget128)):
+        texts += [w.windowTitle(), w.toolTip()]
+        if isinstance(w, (_Label128, _Button128, _Line128)) and w is not venster.pad_invoer:   # (that is the path itself)
+            texts.append(w.text())
+        if isinstance(w, _Menu128):
+            texts += [x for a in w.actions() for x in (a.text(), a.toolTip())]
+    if top is venster:
+        rows = [venster.zijbalk.item(i) for i in range(venster.zijbalk.count())]
+        rows += [venster.bak_model.item(i) for i in range(venster.bak_model.rowCount())] if venster.in_prullenbak else []
+        texts += [x for r in rows for x in (r.toolTip(), "" if venster.in_prullenbak else r.text())]
+    _raw128.extend((_step128, ascii(x)) for x in dict.fromkeys(texts) if set(x) & set(_turned))
+
+
+def _wait128(n: int = 40) -> None:
+    for _ in range(n):
+        app.processEvents()
+        time.sleep(0.002)
+
+
+_photos128 = _d507 / "Photos \u202egpj"
+_exe128, _note128 = _photos128 / "Invoice_\u202efdp.exe", _photos128 / "Note_\u202efdp.txt"
+_photos128.mkdir()
+_exe128.write_text("x")
+_note128.write_text("x")
+_exec128, _shell128.VraagDialoog.exec = _shell128.VraagDialoog.exec, lambda q: (_look128(q), _Dialog128.DialogCode.Rejected)[1]
+venster.ga_naar(_photos128)
+_wait128()
+venster.selecteer(_exe128)
+_wait128()
+_look128(venster)
+for _step128, _do128 in {
+        "columns": lambda: (venster.zet_weergave("kolommen"), venster.selecteer(_exe128)),
+        "tiles": lambda: (venster.zet_weergave("tegels"), venster.selecteer(_exe128)),
+        "rename": venster.hernoem,
+        "properties": venster.eigenschappen,
+        "name taken": lambda: (setattr(venster, "vraag_tekst", lambda *a, **k: _note128.name), venster.hernoem()),
+        "pinned": lambda: venster.zet_snel(_photos128),
+        "menu": lambda: _look128(venster.maak_menu(None, True)),
+        "clash": lambda: _look128(_move128.ClashDialog(venster, _exe128, _exe128)),
+        "gone": lambda: venster.ga_naar(_photos128 / "Old \u202egpj"),
+        "trash": lambda: (venster.weggooien(), venster.klus and venster.klus.wait(5000), _wait128(), venster.open_prullenbak()),
+}.items():
+    _do128()
+    _wait128()
+    _look128(venster)
+_shell128.VraagDialoog.exec, venster.vraag_tekst = _exec128, _oud507
+klopt(not _raw128, f"B128: no text in Files has a name that turns itself around ({_raw128})")
+venster.ongedaan()
+venster.klus and venster.klus.wait(5000)
+venster.zet_snel(_photos128, False)
+_wait128()
+_same128 = _rename90(f"{_photos128.name}/{_exe128.name}", "Invoice_\ufffdfdp.exe") if _exe128.exists() else ()
+_new128 = _rename90(f"{_photos128.name}/{_exe128.name}", "Bill.exe") if _exe128.exists() else ()
+klopt(_same128 == (0, [], "", "", [("Invoice_\ufffdfdp.exe", len("Invoice_\ufffdfdp"))]) and _new128[1] == ["Bill.exe"],
+      f"B128: Rename shows the name with the mark; without a change the file keeps its name ({ascii(_same128)}, {ascii(_new128)})")
+venster.melding.hide()
+venster.ga_naar(_d507)
+_wait128()
+_sh.rmtree(_photos128)
 # B112: the disk of a virtual machine is mostly empty, and those parts take no space. A copy to another drive wrote them out
 # in full: a disk of 20 GB with 1 GB in it did not fit on a drive with 10 GB free.
 _vm112 = Path(tempfile.mkdtemp(prefix="bugos-holes-"))

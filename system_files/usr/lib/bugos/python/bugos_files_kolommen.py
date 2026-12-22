@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from bugos_base import visible_name
 from bugos_drives import mooie_maat
 from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, plek_namen, toon_naam
 from bugos_files_appdata import is_appdata
@@ -127,7 +128,7 @@ class Voorbeeld(QWidget):
         if pm.isNull():
             pm = plaatje(str(pad), px(120), dpr)
         self.beeld.setPixmap(pm)
-        self.naam.setText(pad.name)
+        self.naam.setText(visible_name(pad.name))
         try:
             st = pad.stat()
         except OSError:

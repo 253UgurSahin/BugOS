@@ -474,11 +474,12 @@ def name_error(e: OSError) -> str:
 def give_new_name(oud: Path, ask) -> tuple[Path | None, str]:
     """Rename, in Files and on the desktop: ask for another name (ask: vraag_tekst) and give it. Returns the new path, and
     what went wrong in plain words ("" when nothing did); no path and no words: cancelled, or the name it had."""
-    verborgen_ext = not oud.is_dir() and toon_naam(oud.name, False) != visible_name(oud.name)
-    nieuw = ask(t("Naam wijzigen", "Rename"), t("Nieuwe naam:", "New name:"), oud.name,
+    now = visible_name(oud.name)   # (as long as the name itself)
+    verborgen_ext = not oud.is_dir() and toon_naam(oud.name, False) != now
+    nieuw = ask(t("Naam wijzigen", "Rename"), t("Nieuwe naam:", "New name:"), now,
                 ok=t("Naam wijzigen", "Rename"), kies_tot=len(oud.stem) if oud.suffix and not oud.is_dir() else None)
     nieuw = (nieuw or "").strip()
-    if not nieuw or nieuw == oud.name:
+    if not nieuw or nieuw == now:
         return None, ""
     # De tegel laat 'Recept' zien zonder '.odt': typ je 'Taart', dan wordt het 'Taart.odt', niet een bestand
     # zonder soort (U507).
@@ -493,7 +494,7 @@ def give_new_name(oud: Path, ask) -> tuple[Path | None, str]:
         (1 < len(nieuwe_ext) <= 6 and nieuwe_ext[1:].isalnum() and not nieuwe_ext[1:].isdigit())
     if verborgen_ext and not echte_ext:
         nieuw += oud.suffix
-        if nieuw == oud.name:
+        if nieuw == now:
             return None, ""
     doel = oud.with_name(nieuw)
     # Op een USB-stick (FAT/exFAT) zijn Foto.JPG en Foto.jpg hetzelfde bestand: dan is het

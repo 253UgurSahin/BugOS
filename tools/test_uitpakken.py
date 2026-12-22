@@ -1247,6 +1247,36 @@ klopt(ja_nee_tekst[-1] == f"'{SHOWN}' staat al in die map. Vervangen?" and (TMP 
 klopt(up.skipped_text(up.Resultaat(overgeslagen=[TURNED])) == f"'{SHOWN}' is overgeslagen: niet veilig of geen gewoon bestand."
       and up.Fout("lezen", TURNED).uitleg() == f"'{SHOWN}' is niet te lezen.",
       "B128: and in the messages about what was left out or could not be read")
+# The name of the archive itself, everywhere in the window: the title, the heading, where it goes, what it is doing, a message, the
+# text while you drag it here, and the window to compress.
+from PySide6.QtWidgets import QAbstractButton, QLabel, QLineEdit, QWidget  # noqa: E402
+
+
+def raw_texts(top) -> list[str]:
+    """The texts in this window that still have a character in them that turns a name around."""
+    texts = [x for v in (top, *top.findChildren(QWidget)) for x in (v.windowTitle(), v.toolTip())]
+    texts += [v.text() for v in top.findChildren(QWidget) if isinstance(v, (QLabel, QAbstractButton, QLineEdit))]
+    return [ascii(x) for x in dict.fromkeys(texts) if "\u202e" in x]
+
+
+zip128 = W / "Docs_\u202efdp.zip"
+shutil.copy(W / "invoice.zip", zip128)
+w.open_pad(str(zip128))
+busy = (w.bezig_kop.text(), raw_texts(w))
+wacht(lambda: w.stapel.currentWidget() is w.lijst_rand)
+klopt((w.windowTitle(), w.titel.text(), busy[0]) == ("Docs_\ufffdfdp.zip", "Docs_\ufffdfdp.zip", "'Docs_\ufffdfdp.zip' lezen…")
+      and "Docs_\ufffdfdp" in w.doel_tekst.text() and not raw_texts(w) + busy[1],
+      f"B128: the title and the heading show the name of the archive with the mark ({ascii(w.windowTitle())}, {raw_texts(w) + busy[1]})")
+w.melding(up.Fout("schrijven").uitleg(zip128.name) + f" '{zip128.name}'", "fout")
+w.sleepvlak.toon("Drop to open", zip128.name)
+pack = rk.PackDialog(w, [W / zip128.name])
+klopt("Docs_\ufffdfdp.zip" in w.banner.tekst.text() and w.sleepvlak.uitleg == "Docs_\ufffdfdp.zip"
+      and pack.naam.text().startswith("Docs_\ufffdfdp") and not raw_texts(w) + raw_texts(pack),
+      f"B128: a message, the text while you drag, and the window to compress too ({raw_texts(w) + raw_texts(pack)}, "
+      f"{ascii(w.sleepvlak.uitleg)})")
+w.sleepvlak.hide()
+pack.deleteLater()
+w.melding("")
 w.open_pad(str(W / "boek.zip"))
 wacht(lambda: w.stapel.currentWidget() is w.lijst_rand)
 

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
+from bugos_base import visible_name
 from bugos_ui import K, TINTEN, lijn_icoon, lijn_pixmap, zoeksleutel
 
 
@@ -331,7 +332,7 @@ class Banner(QFrame):
         lay.setContentsMargins(16, 12, 16, 12)
         lay.setSpacing(12)
         self.teken = QLabel()
-        self.tekst = label(tekst)
+        self.tekst = label("")
         lay.addWidget(self.teken, 0, Qt.AlignmentFlag.AlignTop)
         lay.addWidget(self.tekst, 1)
         self.zet(tekst, soort)
@@ -357,6 +358,7 @@ class Banner(QFrame):
     def zet(self, tekst: str, soort: str = "info") -> None:
         self.soort = soort
         self._kleuren()
+        tekst = visible_name(tekst)   # it can have a file name in it (B128)
         self.tekst.setText(tekst)
         self.setVisible(bool(tekst))
         # De schermlezer zegt het ook ('VLC is verwijderd', 'lukte niet'): anders bleef Orca stil (U482).

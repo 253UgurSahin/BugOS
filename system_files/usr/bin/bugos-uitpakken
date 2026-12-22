@@ -32,7 +32,7 @@ import bugos_uitpakken as up  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
 from bugos_ui import (K, Banner, KeuzeKaart, Knop, SchakelRij, label, lijn_icoon, maak_app,  # noqa: E402
                       sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
-from bugos_base import visible_name  # noqa: E402
+from bugos_base import platte_tip, visible_name  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_files_plekken import AFBEELDING, SOORTEN, TOON_ALTIJD_EXT  # noqa: E402
 from bugos_files_tegels import teken_papier  # noqa: E402
@@ -263,7 +263,7 @@ class Sleepvlak(QWidget):
         self.hide()
 
     def toon(self, tekst: str, uitleg: str) -> None:
-        self.tekst, self.uitleg = tekst, uitleg
+        self.tekst, self.uitleg = tekst, visible_name(uitleg)
         self.setGeometry(self.parentWidget().rect())
         self.raise_()
         self.show()
@@ -698,19 +698,19 @@ class Uitpakken(QWidget):
             self.setWindowTitle(appnaam())
             return
         self._plaatjes_bij()
-        self.titel.setText(self.archief.name)
+        self.titel.setText(visible_name(self.archief.name))
         if self.items:
             doel, _strip = up.uitpak_doel(self.archief, self.items)
             ouder = doel.parent
             plek = t("Thuis", "Home") if ouder == Path.home() else ouder.name or str(ouder)
-            self.doel_tekst.setText(t(f"Komt in: {plek} › {doel.name}", f"Goes to: {plek} › {doel.name}"))
-            self.doel_tekst.setToolTip(str(doel))
+            self.doel_tekst.setText(visible_name(t(f"Komt in: {plek} › {doel.name}", f"Goes to: {plek} › {doel.name}")))
+            self.doel_tekst.setToolTip(platte_tip(str(doel)))
             self.k_doel.setVisible(True)
             self.k_doel.setEnabled(heeft)
         else:
             self.doel_tekst.setText("")
             self.k_doel.hide()
-        self.setWindowTitle(self.archief.name)   # the archive alone: the app icon in the title bar says the app
+        self.setWindowTitle(visible_name(self.archief.name))   # the archive alone: the app icon in the title bar says the app
         if self.items:
             n = up.aantal_bestanden(self.items)
             delen = [t(f"{n} bestand", f"{n} file") if n == 1 else t(f"{n} bestanden", f"{n} files")]
@@ -748,7 +748,7 @@ class Uitpakken(QWidget):
         self.k_leeg_open.setFocus()
 
     def _toon_bezig(self, kop: str, totaal: int) -> None:
-        self.bezig_kop.setText(kop)
+        self.bezig_kop.setText(visible_name(kop))
         self.bezig_naam.setText("")
         self.bezig_getal.setText(t(f"0 van {up.grootte_tekst(totaal)}", f"0 of {up.grootte_tekst(totaal)}")
                                  if totaal > 0 else t("Even geduld…", "One moment…"))
@@ -1477,7 +1477,7 @@ class PackDialog(QDialog):
         lay.setSpacing(12)
         lay.addWidget(label(t("Inpakken", "Compress"), "kop2"))
         n = len(bronnen)
-        wat = bronnen[0].name if n == 1 else t(f"{n} onderdelen", f"{n} items")
+        wat = visible_name(bronnen[0].name) if n == 1 else t(f"{n} onderdelen", f"{n} items")
         grootte = up.inpak_grootte(bronnen)
         self.uitleg = label(f"{wat} · {up.grootte_tekst(grootte)}", "sub")
         lay.addWidget(self.uitleg)
@@ -1485,7 +1485,7 @@ class PackDialog(QDialog):
         lay.addWidget(sectie(t("Naam", "Name")))
         rij = QHBoxLayout()
         rij.setSpacing(8)
-        self.naam = QLineEdit(up.stam(up.pack_name(bronnen, "zip").name))
+        self.naam = QLineEdit(visible_name(up.stam(up.pack_name(bronnen, "zip").name)))
         self.naam.setMinimumHeight(bugos_ui.px(36))
         self.naam.setAccessibleName(t("Naam", "Name"))
         self.naam.textChanged.connect(self._check)

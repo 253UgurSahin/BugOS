@@ -227,6 +227,7 @@ def kde_instelling(module: str) -> None:
 def platte_tip(tekst: str) -> str:
     """Een tooltip die precies de tekst toont. Qt maakt van '<h1>…' in een tooltip opmaak: een bestands- of
     schijfnaam van een andermans stick wordt dan vet of groot (U436)."""
+    tekst = visible_name(tekst)
     if "<" not in tekst and "&" not in tekst:
         return tekst
     import html
@@ -239,7 +240,8 @@ _MARKS = dict.fromkeys(map(ord, RICHTING), "\ufffd")
 
 def visible_name(name: str) -> str:
     """A file name for the screen, with a mark for each invisible character that changes the reading direction. With one of
-    those 'Invoice_<U+202E>fdp.exe' looks like 'Invoice_exe.pdf' (B128). Bureaublad.qml has the same list."""
+    those 'Invoice_<U+202E>fdp.exe' looks like 'Invoice_exe.pdf' (B128). Bureaublad.qml has the same list. The messages and
+    questions of BugOS (Melding, Banner, VraagDialoog) and platte_tip do this themselves for their whole text."""
     return name.translate(_MARKS)
 
 
