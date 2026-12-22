@@ -294,10 +294,12 @@ def bwrap_opdracht(binnen: list[str], home: Path, internet: bool, extra_ro: list
             a += ["--ro-bind", f"/{naam}", f"/{naam}"]
     a += ["--ro-bind-try", "/opt", "/opt",
           "--proc", "/proc", "--dev", "/dev", "--dev-bind-try", "/dev/dri", "/dev/dri",
-          "--tmpfs", "/tmp", "--tmpfs", "/var", "--tmpfs", "/run",
-          # De naamserver (resolv.conf wijst daarheen op Fedora), anders werkt internet zonder namen.
-          "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve",
-          "--ro-bind-try", "/run/NetworkManager/resolv.conf", "/run/NetworkManager/resolv.conf"]
+          "--tmpfs", "/tmp", "--tmpfs", "/var", "--tmpfs", "/run"]
+    if internet:
+        # De naamserver (resolv.conf wijst daarheen op Fedora), anders werkt internet zonder namen. Not without internet:
+        # the computer sends every name on to the internet, also one that an app made of something it wants to send out.
+        a += ["--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve",
+              "--ro-bind-try", "/run/NetworkManager/resolv.conf", "/run/NetworkManager/resolv.conf"]
     # Op Fedora Atomic is /home een verwijzing naar var/home: dezelfde verwijzing in de doos.
     if os.path.islink("/home"):
         a += ["--symlink", os.readlink("/home"), "/home"]
@@ -895,6 +897,8 @@ class Spoorlezer:
                                    f"Connected to {('@' if abstract else '') + pad}")
             if abstract and not self._is_dbus(pad):
                 return None   # abstract sockets belong to another network space; X11 then tries the file
+            if pad.startswith("/run/systemd/resolve/") and not self.internet:
+                return self._offline(tijd, "een naam opzoeken (DNS)", "look up a name (DNS)")
             return self._weigering(tijd, pad, "ENOENT" if fout in ("ENOENT", "ECONNREFUSED") else fout, False)
         if "AF_INET" not in args:
             return None
@@ -914,18 +918,21 @@ class Spoorlezer:
                 return self._nieuw(tijd, TOEGESTAAN, "internet", f"Luistert op poort {poort}", f"Listens on port {poort}")
             return self._nieuw(tijd, TOEGESTAAN, "internet", f"Luistert op poort {poort} (alleen binnen de doos)",
                                f"Listens on port {poort} (only inside the box)")
-        if gelukt:
+        if gelukt and (self.internet or poort != 53):      # (a question by UDP 'connects', but nobody is there)
             if lokaal and not self.internet:
                 return self._nieuw(tijd, TOEGESTAAN, "internet", f"Verbond met {doel} (localhost, binnen de doos)",
                                    f"Connected to {doel} (localhost, inside the box)")
             return self._nieuw(tijd, TOEGESTAAN, "internet", f"Maakte verbinding: {wat_nl}", f"Connected: {wat_en}")
         if not self.internet and (not lokaal or poort == 53):
-            return self._nieuw(tijd, GEBLOKKEERD, "internet", f"Wilde internet op: {wat_nl}: geblokkeerd, internet staat uit",
-                               f"Tried to go online: {wat_en}: blocked, internet is off")
+            return self._offline(tijd, wat_nl, wat_en)
         if lokaal:
             return None
         return self._nieuw(tijd, MISLUKT, "internet", f"Probeerde {wat_nl}: lukte niet ({fout})",
                            f"Tried {wat_en}: did not work ({fout})")
+
+    def _offline(self, tijd, nl, en):
+        return self._nieuw(tijd, GEBLOKKEERD, "internet", f"Wilde internet op: {nl}: geblokkeerd, internet staat uit",
+                           f"Tried to go online: {en}: blocked, internet is off")
 
     # ------------------------------------------------------------------ bookkeeping
     def _nieuw(self, tijd, status, soort, nl, en) -> Gebeurtenis | None:

@@ -104,6 +104,11 @@ klopt(not any(a == str(THUIS) or a == echt for i, a in enumerate(cmd) if cmd[i -
 klopt(cmd[cmd.index("--") + 1:] == ["sh"], "doos: de opdracht staat achter --")
 cmd = q.bwrap_opdracht(["sh"], home, internet=True, terminal=True)
 klopt("--unshare-net" not in cmd and "--new-session" not in cmd, "doos: met internet; in de terminal geen eigen sessie (Ctrl+C werkt)")
+# B083: a question to the computer's name server goes out on the internet, whatever the name is. So not with internet off.
+for net in (False, True):
+    cmd = q.bwrap_opdracht(["sh"], home, internet=net)
+    names = [a for i, a in enumerate(cmd) if cmd[i - 1].startswith(("--ro-bind", "--bind")) and a.startswith("/run/") and "resolv" in a]
+    klopt(bool(names) == net, f"internet {'on: the box can' if net else 'off: the box cannot'} have names looked up ({names})")
 d = q.bepaal_doel(str(exe), [])
 cmd, env = q.opdracht(d, home, internet=False)
 ro = [(cmd[i + 1], cmd[i + 2]) for i, a in enumerate(cmd) if a == "--ro-bind" and cmd[i + 1] == str(exe)]
@@ -348,6 +353,14 @@ klopt([(g.status, g.tekst_en) for g in lz2.lijst[1:]] ==
       f"log: a program that saves next to itself ({[g.tekst_en for g in lz2.lijst]})")
 klopt("Reading the app's folder (~/Games/Go), not changing it" in q.logboek_tekst("Go", False, lz2, en=True, folder="~/Games/Go"),
       "log: activiteit.log has that rule too")
+lz2 = q.Spoorlezer(_echt, internet=False, bestaat_buiten=lambda p: True)      # B083
+lz2.voer('5 10:00:00.1 execve("/usr/bin/app", ["app"], 0x0) = 0\n'
+         '5 10:00:00.2 connect(6, {sa_family=AF_UNIX, sun_path="/run/systemd/resolve/io.systemd.Resolve"}, 42) = '
+         '-1 ENOENT (No such file or directory)\n'
+         '5 10:00:00.3 openat(AT_FDCWD, "/etc/resolv.conf", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)\n'
+         '5 10:00:00.4 connect(6, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("127.0.0.1")}, 16) = 0\n')
+klopt([(g.status, g.soort, g.aantal) for g in lz2.lijst[1:]] == [(q.GEBLOKKEERD, "internet", 2)] and "DNS" in lz2.lijst[-1].tekst_en,
+      f"log: a name that an app wants looked up: one line, blocked ({[(g.status, g.tekst_en, g.aantal) for g in lz2.lijst]})")
 lz2 = q.Spoorlezer(_echt, internet=True, bestaat_buiten=lambda p: False)
 lz2.voer('5 10:00:00.1 execve("/usr/bin/app", ["app"], 0x0) = 0\n'
          '5 10:00:00.2 connect(6, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("1.2.3.4")}, 16) = '
