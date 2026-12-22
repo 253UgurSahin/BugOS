@@ -36,6 +36,9 @@ SAMPLE = bool(os.environ.get("BUGOS_INSTELLINGEN_VOORBEELD"))
 ZONE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_+-]{0,63}$")
 SERVICE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$")
 PORT_SPEC = re.compile(r"^([0-9]{1,5})(?:-([0-9]{1,5}))?/(tcp|udp|sctp|dccp)$")
+# The rule at the end of firewalld's zones for a hotspot (nm-shared) and for virtual machines (libvirt): what is for this
+# computer itself, and no service or port of the zone let in, is refused.
+REFUSE_THE_REST = re.compile(r'^rule(?: priority="[0-9]+")? (?:reject|drop)\b')
 
 
 # ------------------------------------------------------------------------------------------------ checks ---
@@ -265,6 +268,9 @@ def zone_from_info(name: str, info: dict[str, list[str]]) -> Zone:
     shipped = shipped_zone(name)
     zone = Zone(name, shipped["short"] if shipped else name, (info.get("target") or ["default"])[0],
                 shipped is not None)
+    rich = [r for r in info.get("rich rules", []) if not REFUSE_THE_REST.match(r)]
+    if zone.target == "ACCEPT" and len(rich) < len(info.get("rich rules", [])):
+        zone.target = "default"   # ACCEPT is then only about what goes through to another computer
     base_services = set(shipped["services"]) if shipped else set()
     base_ports = set(shipped["ports"]) if shipped else set()
     if zone.target == "ACCEPT":
@@ -276,7 +282,6 @@ def zone_from_info(name: str, info: dict[str, list[str]]) -> Zone:
         parsed = parse_port(p)
         if parsed:
             zone.rules.append(Rule("port", p, p in base_ports, p, [parsed]))
-    rich = info.get("rich rules", [])
     if rich:
         zone.rules.append(Rule("rich", str(len(rich)), False))
     return zone

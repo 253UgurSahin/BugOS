@@ -374,6 +374,19 @@ st_drop = fw.Status("running", "drop", {"drop": fw.zone_from_info("drop", {"targ
 check(fw.reach(lst[("udp", 5353)], st_acc) == "allowed" and fw.reach(lst[("tcp", 22)], st_drop) == "blocked"
       and st_acc.zones["trusted"].rules[0].kind == "all" and st_acc.zones["trusted"].rules[0].default,
       "reach: a zone with target ACCEPT lets everything in (one Default 'all' rule), DROP nothing")
+# B306: firewalld's own zones for a hotspot (nm-shared) and for virtual machines (libvirt) say ACCEPT for what goes
+# through this computer to another one, and end with a rule that turns away what is for this computer itself.
+hotspot = fw.zone_from_info("nm-shared", fw.parse_info_zone(
+    "nm-shared (active)\n  target: ACCEPT\n  interfaces: wlp2s0\n  services: dhcp ssh\n  ports: \n  rich rules: \n"
+    "\trule priority=\"32767\" reject\n"))
+st_hot = fw.Status("running", "nm-shared", {"nm-shared": hotspot}, [], st.listeners)
+check(fw.reach(lst[("tcp", 27036)], st_hot) == "blocked" and fw.reach(lst[("tcp", 22)], st_hot) == "allowed"
+      and [r.value for r in hotspot.rules] == ["dhcp", "ssh"],
+      f"B306: a hotspot lets nothing in but its own services ({[(r.kind, r.value) for r in hotspot.rules]})")
+some = fw.zone_from_info("x", {"target": ["ACCEPT"], "rich rules": ['rule service name="ftp" reject',
+                                                                  'rule family="ipv4" source address="10.0.0.9" drop']})
+check([(r.kind, r.value) for r in some.rules] == [("all", ""), ("rich", "2")],
+      "B306: a rule that turns away one service or one address does not close the zone")
 check([x.process for x in fw.users_of(rules[("port", "1025-65535/udp")], st)] == ["steam", "", "kdeconnectd"],
       "the listeners a rule lets in (UDP range: Steam, KDE Connect, mDNS)")
 
