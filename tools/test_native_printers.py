@@ -857,6 +857,13 @@ def nep_exec(self):
 
 bugos_shell.VraagDialoog.exec = nep_exec
 venster = mod.Instellingen("printers")
+# B507: CUPS takes a second or more to answer. In that time the Printers card was an empty strip, and the queue said
+# "Nothing is waiting" before it had looked.
+_loading = venster.paginas["printers"]
+_says = [[r.titel.text() for r in card.findChildren(mod.Rij)]
+         for card in (_loading.lijst, _loading.wacht_kaart, _loading.scanner_kaart)]
+klopt(_says == [["Printers zoeken…"], ["Even kijken…"], ["Scanners zoeken…"]] and _loading.leeg_knop.isHidden(),
+      f"B507: until CUPS has answered, the page says that it is looking ({_says})")
 
 
 def wacht() -> None:

@@ -816,11 +816,12 @@ class PrintersPagina(Blad):
         self.nieuw.clicked.connect(lambda _c=False: self.toevoegen())
         self.lay.addWidget(sectie_met_knop(t("Printers", "Printers"), self.nieuw))
         self.lijst = self.kaart()
+        self.lijst.voeg(Rij("zoek", t("Printers zoeken…", "Looking for printers…"), ""))    # (CUPS takes a second)
         self.wacht_kaart = self.kaart(t("Wachtrij", "Queue"))
         self.wacht_rij: Rij | None = None
         self.leeg_knop: Knop | None = None
         self.taak_rijen: list[Rij] = []
-        self.wachtrij_rijen(0, [])
+        self.wachtrij_rijen(None, [])
         # Scanners (like "Printers & scanners" in Windows): what SANE finds, each with Scan. Finding network scanners
         # takes seconds, so the list fills in on its own, after the printers.
         self.scanner_kaart = self.kaart(t("Scanners", "Scanners"))
@@ -908,14 +909,16 @@ class PrintersPagina(Blad):
                                  t("Opent het scanprogramma", "Opens the scanning app") if scan else
                                  t("Installeer Skanpage uit de Winkel", "Install Skanpage from the Store"))
 
-    def wachtrij_rijen(self, wacht: int, taken: list, namen: dict | None = None) -> None:
-        """De wachtrij: hoeveel er wacht ('Alles annuleren'), en daaronder je eigen documenten, elk met 'Annuleren'."""
+    def wachtrij_rijen(self, wacht: int | None, taken: list, namen: dict | None = None) -> None:
+        """De wachtrij: hoeveel er wacht ('Alles annuleren'), en daaronder je eigen documenten, elk met 'Annuleren'.
+        wacht None: CUPS has not answered yet."""
         leeg_groep(self.wacht_kaart)
         self.leeg_knop = Knop(t("Alles annuleren", "Cancel all"), "gewoon", "lijn:kruis")
         self.leeg_knop.clicked.connect(lambda _c=False: op_achtergrond(self, bi.wachtrij_leegmaken, lambda ok: (
             self.ververs(), None if ok else self.melding.toon(t("Annuleren lukte niet.", "Cancelling did not work."),
                                                               "fout"))))
-        titel = (t("Niets staat te wachten", "Nothing is waiting") if not wacht else
+        titel = (t("Even kijken…", "One moment…") if wacht is None else
+                 t("Niets staat te wachten", "Nothing is waiting") if not wacht else
                  t("1 document staat te wachten", "1 document is waiting") if wacht == 1 else
                  t("{n} documenten staan te wachten", "{n} documents are waiting").format(n=wacht))
         self.wacht_rij = Rij("document", titel, "", self.leeg_knop)
