@@ -790,31 +790,47 @@ os.environ["BUGOS_SYS"] = str(_rf)
 _spook = bi.bt_hardware()
 del os.environ["BUGOS_SYS"]
 klopt(not _spook, "U188: een bluetooth-schakelaar die niet uit staat en geen kaart: geen bluetooth (geen nep-tegel)")
-# B134: a PC without a battery and without a screen that can be dimmed showed 'Battery', 'When you close the laptop' and
-# 'Brightness 70%' until everything on the page was read, and then they went away again. Now they are not there at first
-# either; on a laptop they are.
+# B134: a PC without a battery, Wi-Fi, Bluetooth and a screen that can be dimmed showed 'Battery', 'When you close the
+# laptop', 'Brightness 70%', 'Networks nearby' and 'Pair a controller' until everything on the page was read, and then they
+# went away again. Now they are not there at first either; on a laptop they are. And Home does not say 'All good' before it
+# looked.
+from bugos_settings_controllers import ControllersPage  # noqa: E402
+from bugos_settings_netwerk import WifiPagina  # noqa: E402
 from bugos_settings_scherm import EnergiePagina, SchermPagina  # noqa: E402
 
 _first = {}
 for _what in ("pc", "laptop"):
-    _sys134 = TMP / f"sys-b134-{_what}"
-    _sys134.mkdir()
+    _sys134 = TMP / f"sys-b134-{_what}" / "class"
+    _sys134.mkdir(parents=True)
     if _what == "laptop":
-        (_sys134 / "class" / "power_supply" / "BAT0").mkdir(parents=True)
-        (_sys134 / "class" / "power_supply" / "BAT0" / "type").write_text("Battery\n")
-        (_sys134 / "class" / "backlight" / "panel").mkdir(parents=True)
-        (_sys134 / "class" / "backlight" / "panel" / "max_brightness").write_text("100\n")
-    os.environ["BUGOS_SYS"], bi.VOORBEELD = str(_sys134), False
-    _power, _display = EnergiePagina(venster), SchermPagina(venster)   # built, nothing read yet
+        for _file, _text in (("power_supply/BAT0/type", "Battery"), ("backlight/panel/max_brightness", "100"),
+                             ("net/wlan0/wireless/x", ""), ("bluetooth/hci0/x", "")):
+            (_sys134 / _file).parent.mkdir(parents=True)
+            (_sys134 / _file).write_text(_text + "\n")
+    os.environ["BUGOS_SYS"], bi.VOORBEELD = str(_sys134.parent), False
+    _power, _display, _wifi, _pads, _home = [k(venster) for k in (EnergiePagina, SchermPagina, WifiPagina, ControllersPage,
+                                                                 mod.StartPagina)]   # built, nothing read yet
     bi.VOORBEELD = True
     del os.environ["BUGOS_SYS"]
-    _first[_what] = [w.isVisibleTo(p) for p, w in ((_power, _power.batterij), (_power, _power.deksel_rij),
-                                                    (_power, _power.usage_row), (_display, _display.helder_rij))]
-    _first[_what].append(any(x in _power.sub.text() for x in ("batterij", "battery")))
-    _power.deleteLater()
-    _display.deleteLater()
-klopt(_first == {"pc": [False] * 5, "laptop": [True] * 5},
-      f"B134: battery, lid and brightness are there from the first moment on a laptop, and never on a PC without them ({_first})")
+    _first[_what] = {
+        "battery": _power.batterij.isVisibleTo(_power), "lid": _power.deksel_rij.isVisibleTo(_power),
+        "battery usage": _power.usage_row.isVisibleTo(_power),
+        "battery in the line at the top": any(x in _power.sub.text() for x in ("batterij", "battery")),
+        "brightness": _display.helder_rij.isVisibleTo(_display),
+        "wifi": any(w.isVisibleTo(_wifi) for w in (_wifi.hoofd, _wifi.opgeslagen, _wifi.lijst, _wifi.ander, _wifi.sub)),
+        "pair a controller": _pads.pair_row.isVisibleTo(_pads),
+        "pair in the line without controllers": "Bluetooth" in _pads.empty_row.uitleg.text(),
+        "battery on Home": not _home.stats["batterij"].isHidden()}
+    _all_good = [r.titel.text() for r in _home.voor_jou.findChildren(mod.Rij) if r.isVisibleTo(_home)]
+    _home.toon({"klaar": False, "backup": 1})
+    _then = [r.titel.text() for r in _home.voor_jou.findChildren(mod.Rij) if r.isVisibleTo(_home)]
+    klopt(_all_good == [] and _then == ["Alles in orde"],
+          f"B134: Home says nothing for you until it looked ({_what}: {_all_good}, then {_then})")
+    for _page in (_power, _display, _wifi, _pads, _home):
+        _page.deleteLater()
+klopt(not any(_first["pc"].values()) and all(_first["laptop"].values()),
+      "B134: battery, lid, brightness, Wi-Fi and Bluetooth are there from the first moment on a laptop, and never on a PC "
+      f"without them ({_first})")
 # U156: een energieprofiel dat niet lukt: de pagina leest opnieuw wat echt aan staat.
 venster.ga_naar("energie")
 wacht()

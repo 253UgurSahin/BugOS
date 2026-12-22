@@ -659,6 +659,15 @@ class WifiPagina(Blad):
         onder.addWidget(self.ander)
         onder.addWidget(self.school)
         self.lay.addLayout(onder)
+        self.show_wifi(bi.wifi_hardware())
+
+    def show_wifi(self, there: bool) -> None:
+        """No Wi-Fi in this computer: no Wi-Fi row, switch or list at all (U111; the product standard: hidden, not a 'has
+        no Wi-Fi' line), like Windows 11 on a desktop. 'Networks nearby' goes with it (B-21), and the line under the title;
+        the cable row stays. Also while the page is still reading (B134)."""
+        for w in (self.hoofd, self.schakel, self.buurt_kop, self.zoek_knop, self.lijst, self.ander, self.school,
+                  self.opgeslagen, self.sub):
+            w.setVisible(there)
 
     def ververs(self, opnieuw: bool = False) -> None:
         self.hoofd.zet_uitleg(t("Even zoeken…", "Searching…"))
@@ -708,12 +717,7 @@ class WifiPagina(Blad):
         aan, netwerken, kabel, wifi = uitkomst
         self.schakel.zet_stil(aan)
         self.toon_kabel(kabel)
-        # No Wi-Fi in this computer: no Wi-Fi row, switch or list at all (U111; the product standard: hidden, not a
-        # 'has no Wi-Fi' line), like Windows 11 on a desktop. 'Networks nearby' goes with it (B-21); the cable row
-        # stays.
-        for w in (self.hoofd, self.schakel, self.buurt_kop, self.zoek_knop, self.lijst, self.ander, self.school,
-                  self.opgeslagen):
-            w.setVisible(wifi)
+        self.show_wifi(wifi)
         if not wifi:
             log_hidden("Wi-Fi", "no Wi-Fi adapter in this computer (nmcli)")
             return

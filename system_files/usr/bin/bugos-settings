@@ -38,6 +38,7 @@ from bugos_ui import (  # noqa: E402
     CONFIG, TAAL, K, Groep, Knop, Rij, Venster, bestaat, label, leeg_groep,
     lijn_icoon, maak_app, px, sectie, start, t, uitvoeren, zet_label_icoon, zoeksleutel,
 )
+import bugos_battery_usage as bu  # noqa: E402
 from bugos_settings_account import InloggenPagina, TijdPagina, _foto_icoon  # noqa: E402
 from bugos_kde_modules import (  # noqa: E402
     group_icon, installed_modules, module_argument, open_module, page_for, sample_modules,
@@ -261,6 +262,7 @@ class StartPagina(Blad):
             kaart.geklikt.connect(lambda d=doel: self.venster.ga_naar(d))
             self.stats[sleutel] = kaart
             self.stat_rij.voeg(kaart)
+        self.stats["batterij"].setVisible(bu.has_battery())   # from the first moment, not when all is read (B134)
         self.lay.addWidget(self.stat_rij)
         # For you: what needs your attention, each with one button.
         self.voor_kop = sectie(t("Voor jou", "For you"), wrap=True)
@@ -268,8 +270,10 @@ class StartPagina(Blad):
         self.voor_jou = Groep()
         self.voor_jou.lay.setContentsMargins(4, 4, 4, 4)
         self.lay.addWidget(self.voor_jou)
-        self.gewoon = [self.ik_kaart, self.stat_rij, self.voor_kop, self.voor_jou]
-        self.zet_voor_jou(None, None)
+        # 'For you' only when it is known what there is to say: not 'All good' first and then a warning (B134).
+        self.voor_kop.hide()
+        self.voor_jou.hide()
+        self.gewoon = [self.ik_kaart, self.stat_rij]
         # Search results (the search field is in the top row of the window).
         self.zoek_kop = sectie(t("Gevonden", "Found"), wrap=True)
         self.zoek_kop.hide()
@@ -348,6 +352,10 @@ class StartPagina(Blad):
 
     def zet_voor_jou(self, update: bool | None, backup: int | None) -> None:
         """For you: an update that waits for a restart (red 'Restart'), no backup this week ('Make one now')."""
+        if self.voor_jou not in self.gewoon:
+            self.gewoon += [self.voor_kop, self.voor_jou]
+            for w in (self.voor_kop, self.voor_jou):
+                w.setVisible(self.zoek_kaart.isHidden())   # not while search results are on the page
         leeg_groep(self.voor_jou)
         rijen = 0
         if update:

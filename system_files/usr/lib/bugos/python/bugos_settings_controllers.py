@@ -195,15 +195,14 @@ class ControllersPage(Blad):
         self.found: list[bco.Controller] = []
         self.dialog: TestDialog | None = None
         self.card = self.kaart(t("Je controllers", "Your controllers"))
-        self.empty_row = Rij("spel", t("Geen controllers verbonden", "No controllers connected"),
-                             t("Sluit er een aan met USB of koppel er een via Bluetooth",
-                               "Connect one with USB or pair one over Bluetooth"))
+        self.empty_row = Rij("spel", t("Geen controllers verbonden", "No controllers connected"), "")
         self.card.voeg(self.empty_row)
         self.rows: dict[str, Rij] = {}
         self.pair_row = Rij("bluetooth", t("Een controller koppelen", "Pair a controller"),
                             t("Via Bluetooth", "Over Bluetooth"), klikbaar=True, pijl=True)
         self.pair_row.geklikt.connect(lambda: self.venster.ga_naar("bluetooth"))
         self.card.voeg(self.pair_row)
+        self.show_pairing(self.bluetooth_here())
 
         self.overlay_card = self.kaart(t("In games", "In games"))
         settings = bco.overlay_settings()
@@ -249,6 +248,13 @@ class ControllersPage(Blad):
         except Exception:  # noqa: BLE001
             return False
 
+    def show_pairing(self, bluetooth: bool) -> None:
+        """Without Bluetooth in this computer: only USB (B134)."""
+        self.pair_row.setVisible(bluetooth)
+        self.empty_row.zet_uitleg(t("Sluit er een aan met USB of koppel er een via Bluetooth",
+                                    "Connect one with USB or pair one over Bluetooth") if bluetooth else
+                                  t("Sluit er een aan met USB", "Connect one with USB"))
+
     def show_controllers(self, result) -> None:
         found, bluetooth = result if isinstance(result, tuple) else ([], False)
         self.found = found
@@ -261,7 +267,7 @@ class ControllersPage(Blad):
             row.zet_uitleg(status_text(c))
             row.test_button.setVisible(c.connected and (bool(c.event) or bi.VOORBEELD))
         self.empty_row.setVisible(not found)
-        self.pair_row.setVisible(bluetooth)
+        self.show_pairing(bluetooth)
         if not bluetooth:
             log_hidden("Controllers > Pair a controller", "this PC has no Bluetooth adapter")
 

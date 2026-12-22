@@ -705,6 +705,14 @@ def lees_bt_info(adres: str, naam: str, uitvoer: str) -> Apparaat:
     return Apparaat(adres, naam, soort, verbonden, batterij)
 
 
+def wifi_hardware() -> bool:
+    """Is there a Wi-Fi adapter? A quick look in /sys, for Settings while it opens; heeft_wifi() asks NetworkManager."""
+    if _c.VOORBEELD:
+        return True
+    net = Path(os.environ.get("BUGOS_SYS", "/sys")) / "class" / "net"
+    return any((d / "wireless").exists() or (d / "phy80211").exists() for d in net.glob("*"))
+
+
 def bt_hardware() -> bool:
     """Heeft deze computer bluetooth? Zonder (veel pc's) start bluetoothd niet, en wacht 'bluetoothctl'
     tot zijn tijd op is: dan vragen we het niet eens."""
