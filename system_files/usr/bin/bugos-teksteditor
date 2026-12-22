@@ -3047,7 +3047,8 @@ def open_windows(args: list[str]) -> list[Teksteditor]:
 
 
 def main() -> int:
-    app = maak_app("bugos-teksteditor", "bugos-teksteditor.desktop", sys.argv, een_keer=True)
+    # (never two at the same time: they would write the same session, and the last one to close wins)
+    app = maak_app("bugos-teksteditor", "bugos-teksteditor.desktop", sys.argv, een_keer=True, never_two=True)
     # On logout the session manager asks programs to save: keep the session too (it is never more than a second old).
     app.commitDataRequest.connect(lambda _m: keeper().save_now())
     vensters = open_windows(sys.argv[1:])

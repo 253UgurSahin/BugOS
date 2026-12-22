@@ -1728,14 +1728,15 @@ _rt.mkdir(mode=0o700)
 os.environ["XDG_RUNTIME_DIR"] = str(_rt)
 
 
-def _tweede(naam, args, token=""):
+def _tweede(naam, args, token="", options=None):
     """Een echte tweede start (eigen proces): die wacht op 'ok' van het open venster."""
     import json as _js
     code = ("import sys, os, json; sys.path.insert(0, sys.argv[1]); os.environ['QT_QPA_PLATFORM']='offscreen'\n"
             "from PySide6.QtCore import QCoreApplication; a = QCoreApplication([])\n"
-            "import bugos_ui; print(bugos_ui.al_open(sys.argv[2], json.loads(sys.argv[3])))")
+            "import bugos_ui; print(bugos_ui.al_open(sys.argv[2], json.loads(sys.argv[3]), **json.loads(sys.argv[4])))")
     omg = dict(os.environ, XDG_ACTIVATION_TOKEN=token)
-    p = _sp.Popen([sys.executable, "-c", code, str(ROOT / "system_files/usr/lib/bugos/python"), naam, _js.dumps(args)],
+    p = _sp.Popen([sys.executable, "-c", code, str(ROOT / "system_files/usr/lib/bugos/python"), naam, _js.dumps(args),
+                   _js.dumps(options or {})],
                   stdout=_sp.PIPE, text=True, env=omg)
     wacht(lambda: p.poll() is not None, 15000)
     return p.communicate()[0].strip() == "True"
@@ -1790,7 +1791,51 @@ from PySide6.QtNetwork import QLocalServer as _QLS  # noqa: E402
 _stom = _QLS()
 _stom.listen(bugos_ui._een_naam("test-u220"))
 klopt(not _tweede("test-u220", ["x"]), "U220: een open venster dat niet antwoordt, slikt een nieuwe start niet in")
+# B431: a program that must never run twice (never_two, the Text editor) ends there too: the busy window has the request.
+klopt(_tweede("test-u220", ["x"], options={"never_two": True}),
+      "B431: never_two: the open window has the request but is too busy to answer: no second program")
 _stom.close()
+klopt(not _tweede("test-u220", ["x"], options={"never_two": True}), "B431: never_two and no open window: it starts")
+
+
+# B431: the open window answers first and works after that. The work can take longer than the second start waits (a large
+# file, a message that stays until you press OK): that was a second program.
+class _Slow(_Vak):
+    def tweede_start(self, args):
+        _seen431.append((self.isVisible(), bool(self.windowState() & Qt.WindowState.WindowMinimized)))
+        super().tweede_start(args)
+        _t388.sleep(2.6)
+
+
+_seen431: list = []
+_slow = _Slow()
+bugos_ui.luister("test-b431", _slow)
+_slow.showMinimized()
+wacht(lambda: False, 100)
+_taken = _tweede("test-b431", ["large.txt"])
+klopt(_taken and _slow.gekregen == [["large.txt"]],
+      f"B431: a window that is busy with your file for longer than 2 s: no second program ({_taken}, {_slow.gekregen})")
+klopt(_seen431 == [(True, False)], f"B431: the window comes to the front first, so a message in it is seen ({_seen431})")
+_slow._een_server.close()
+_slow.deleteLater()
+# B431: four files opened at once from Files are four starts at the same moment. Between 'is it open?' and 'I listen now'
+# of the first one, the others wait. (The test is the first one here.)
+import fcntl as _fcntl  # noqa: E402
+
+with open(bugos_ui._een_naam("test-b431-lock") + ".lock", "w") as _slot:
+    _fcntl.flock(_slot, _fcntl.LOCK_EX)
+    _next = _sp.Popen([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import bugos_ui\n"
+                       "bugos_ui.maak_app('test-b431-lock', 'x', ['x', 'second.txt'], een_keer=True); print('own')",
+                       str(ROOT / "system_files/usr/lib/bugos/python")], stdout=_sp.PIPE, text=True)
+    wacht(lambda: _next.poll() is not None, 3000)
+    _first = _Vak()
+    bugos_ui.luister("test-b431-lock", _first)
+wacht(lambda: _next.poll() is not None, 15000)
+_said = _next.communicate()[0].strip()
+klopt(_said == "" and _first.gekregen == [["second.txt"]],
+      f"B431: two starts at the same moment: one program, with both files ({_said!r}, {_first.gekregen})")
+_first._een_server.close()
+_first.deleteLater()
 klopt("server.close()" in (ROOT / "system_files/usr/lib/bugos/python/bugos_ui.py").read_text().split("def uitvoeren")[1],
       "U220: na het sluiten luistert het programma niet meer (een start dan geeft een nieuw venster)")
 # U221: weer openen terwijl het venster wacht om na een klus dicht te gaan: dan blijft het open.

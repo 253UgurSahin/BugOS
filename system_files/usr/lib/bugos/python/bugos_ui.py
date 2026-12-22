@@ -19,6 +19,7 @@ bugos_pages (grotere onderdelen) en bugos_shell (de schil van een app).
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 from collections.abc import Sequence
@@ -626,11 +627,14 @@ def _een_naam(naam: str) -> str:
     return f"bugos-{naam}-{os.getuid()}"
 
 
-def al_open(naam: str, args: Sequence[str]) -> bool:
+def al_open(naam: str, args: Sequence[str], never_two: bool = False) -> bool:
     """Is dit programma al open (voor deze gebruiker)? Dan krijgt dat venster de opdracht (bijv. de pagina) en
     komt het naar voren; geef True terug, dan stopt deze tweede start (U208).
     Alleen als het open venster 'ok' terugzegt: hangt het, of is het net aan het afsluiten, dan gewoon een
-    nieuw venster (U220)."""
+    nieuw venster (U220).
+    never_two: for a program that must not run twice (two Text editors would write the same session). A window that is
+    too busy to answer has the request all the same and does it when it is ready, so this start stops there too. Only
+    when it lets go of the connection (it is closing) does this start go on (B431)."""
     if os.environ.get("BUGOS_MEERDERE"):   # voor tests: elke start een eigen venster
         return False
     from PySide6.QtNetwork import QLocalSocket
@@ -647,8 +651,9 @@ def al_open(naam: str, args: Sequence[str]) -> bool:
     antwoord = b""
     while b"ok" not in antwoord and sok.waitForReadyRead(2000):
         antwoord += bytes(sok.readAll())
+    taken = b"ok" in antwoord or (never_two and sok.state() == QLocalSocket.LocalSocketState.ConnectedState)
     sok.disconnectFromServer()
-    return b"ok" in antwoord
+    return taken
 
 
 def _naar_voren(venster: QWidget, token: str) -> None:
@@ -668,6 +673,21 @@ def _naar_voren(venster: QWidget, token: str) -> None:
         from bugos_base import kwin_script, naar_voren_script
         threading.Thread(target=kwin_script, args=(naar_voren_script(os.getpid()), "bugos-naar-voren"),
                          daemon=True).start()
+
+
+def _start_slot(naam: str):
+    """Use as 'with _start_slot(naam):' round al_open and _begin_luisteren. One start at a time: of four files opened at
+    once from Files, two starts could both see that nothing was open yet, and both went on (B431)."""
+    address = _een_naam(naam)
+    if address.startswith("/") and not os.environ.get("BUGOS_MEERDERE"):
+        import fcntl
+        try:
+            slot = open(address + ".lock", "w")  # noqa: SIM115  (the caller's 'with' closes it, and that lets go)
+            fcntl.flock(slot, fcntl.LOCK_EX)
+            return slot
+        except OSError:
+            pass
+    return contextlib.nullcontext()
 
 
 _VROEG: dict = {}   # naam -> QLocalServer die al luistert terwijl het venster nog gebouwd wordt (U388)
@@ -691,6 +711,7 @@ def luister(naam: str, venster: QWidget) -> None:
     server = _VROEG.pop(naam, None) or _begin_luisteren(naam, venster)
     if server is None:
         return
+    from PySide6.QtCore import QTimer
 
     def nieuw() -> None:
         sok = server.nextPendingConnection()
@@ -707,11 +728,20 @@ def luister(naam: str, venster: QWidget) -> None:
                 bericht = _json.loads(bytes(buffer).split(b"\n", 1)[0].decode() or "{}")
             except ValueError:
                 bericht = {}
+            buffer.clear()
             if isinstance(bericht, list):   # het oude formaat
                 bericht = {"args": bericht}
             if not isinstance(bericht, dict):
                 bericht = {}
+            # Answer first, then work, and not in here: a large file or a message takes longer than the second start
+            # waits, and by the end of it this socket can be gone (B431).
+            sok.write(b"ok")
+            sok.flush()
+            QTimer.singleShot(0, lambda: doe(bericht))
+
+        def doe(bericht: dict) -> None:
             args = [str(a) for a in bericht.get("args") or []]
+            _naar_voren(venster, str(bericht.get("token") or ""))   # (first: a message is then seen too)
             if hasattr(venster, "tweede_start"):
                 try:
                     venster.tweede_start(args)
@@ -721,9 +751,6 @@ def luister(naam: str, venster: QWidget) -> None:
             for vlag in ("sluit_na", "sluit_na_update"):
                 if getattr(venster, vlag, False):
                     setattr(venster, vlag, False)
-            _naar_voren(venster, str(bericht.get("token") or ""))
-            sok.write(b"ok")
-            sok.flush()
 
         sok.readyRead.connect(lees)
         sok.disconnected.connect(sok.deleteLater)
@@ -998,22 +1025,25 @@ def app_identity(desktop_file: str) -> tuple[str, str, str]:
     return desktop_id, entry.get("Icon", desktop_id), t(entry.get("Name[nl]", name), name) if name else ""
 
 
-def maak_app(naam: str, bureaublad_bestand: str, args: Sequence[str], een_keer: bool = False) -> QApplication:
+def maak_app(naam: str, bureaublad_bestand: str, args: Sequence[str], een_keer: bool = False,
+             never_two: bool = False) -> QApplication:
     """Maak de QApplication met de BugOS-stijl (licht of donker, vanzelf).
-    een_keer: is het programma al open, dan komt dat venster naar voren en stopt deze start (U208)."""
+    een_keer: is het programma al open, dan komt dat venster naar voren en stopt deze start (U208).
+    never_two: with een_keer, also when that window is too busy to answer (see al_open)."""
     global DONKER, SCHAAL
     app = QApplication(list(args))
     if een_keer:
         app.setProperty("bugos_een_keer", naam)
-        if al_open(naam, list(args)[1:]):
-            raise SystemExit(0)
-        # Meteen luisteren, nog vóór het venster gebouwd is: een tweede start in die tijd (dubbelklik op het
-        # snelmenu) opende anders een tweede venster (U388). Wat dan binnenkomt, wordt afgehandeld zodra het
-        # venster er is (de tweede start wacht tot 2 s op 'ok').
-        if not os.environ.get("BUGOS_MEERDERE"):
-            vroeg = _begin_luisteren(naam, app)
-            if vroeg is not None:
-                _VROEG[naam] = vroeg
+        with _start_slot(naam):
+            if al_open(naam, list(args)[1:], never_two):
+                raise SystemExit(0)
+            # Meteen luisteren, nog vóór het venster gebouwd is: een tweede start in die tijd (dubbelklik op het
+            # snelmenu) opende anders een tweede venster (U388). Wat dan binnenkomt, wordt afgehandeld zodra het
+            # venster er is (de tweede start wacht tot 2 s op 'ok').
+            if not os.environ.get("BUGOS_MEERDERE"):
+                vroeg = _begin_luisteren(naam, app)
+                if vroeg is not None:
+                    _VROEG[naam] = vroeg
     app.setApplicationName(naam)
     # The app's own icon, from its .desktop file: the title bar (the icon on the left), the taskbar and Alt+Tab show
     # the same tile as the start menu. Never setApplicationDisplayName: Qt would then add " — <name>" to every window

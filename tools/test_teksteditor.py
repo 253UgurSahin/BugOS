@@ -13,8 +13,10 @@ import importlib.util
 import json
 import os
 import stat
+import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -1039,6 +1041,30 @@ klopt(not gevraagd and [(x.pad, x.tekst()) for x in o1.bladen()][-2:] == [(_odd,
 for _b in o1.bladen():
     _b.document().setModified(False)
 o1.close()
+
+# B431: a second start while the open editor is busy (a large file, a message) never becomes a second editor: both would
+# write the same session, and text would be lost. The open editor opens the file as soon as it is ready.
+os.environ.pop("BUGOS_MEERDERE")
+s1 = ed.Teksteditor([])
+s1.show()
+bugos_ui.luister("bugos-teksteditor", s1)
+QTest.qWait(50)
+(docs / "tweede start.txt").write_text("tweede start\n")
+_second = subprocess.Popen([sys.executable, str(ROOT / "system_files/usr/bin/bugos-teksteditor"),
+                            str(docs / "tweede start.txt")], stderr=subprocess.DEVNULL)
+_until = time.monotonic() + 15
+while _second.poll() is None and time.monotonic() < _until:
+    time.sleep(0.05)                                                  # (busy: this program handles no events now)
+_code = _second.poll()
+if _code is None:
+    _second.kill()
+    _second.wait()
+QTest.qWait(200)
+klopt(_code == 0 and s1.blad().pad == docs / "tweede start.txt",
+      f"a busy editor: the second start ends, and its file opens in the open editor ({_code}, {s1.blad().naam()})")
+s1._een_server.close()
+s1.close()
+os.environ["BUGOS_MEERDERE"] = "1"
 
 # A broken session file never stops the Text editor.
 (ed.keeper().folder / "session.json").write_text('{"windows": [{"tabs": [{"id": "../../etc/passwd", "buffer": true}, '
