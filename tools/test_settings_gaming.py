@@ -611,6 +611,10 @@ page = window.paginas["scherm"]
 check(page.hdr_row.isVisibleTo(page) and not page.hdr_switch.isChecked() and not page.sdr_row.isVisibleTo(page)
       and page.vrr_row.isVisibleTo(page) and page.vrr_choices.knoppen["automatic"].isChecked(),
       "Display: an HDR and VRR screen shows HDR (off), adaptive sync (Automatic), no SDR brightness while HDR is off")
+# B274: not proven on real hardware yet (docs/TESTING.md, "Gaming, on real hardware").
+badges = {r.titel.text(): getattr(getattr(r, "badge", None), "text", lambda: "none")() for r in (page.hdr_row, page.sdr_row, page.vrr_row)}
+check(badges == {"HDR": "Beta", "SDR content brightness": "Beta", "Adaptive sync (VRR)": "Beta"},
+      f"Display: HDR, SDR content brightness and Adaptive sync carry the Beta label ({badges})")
 
 
 class Keep:

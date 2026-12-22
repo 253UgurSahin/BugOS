@@ -585,6 +585,9 @@ BETA_ROWS = frozenset({
     "zien/mouse-keys",
     "zien/on-screen-keyboard",
     "telefoon/use-as-a-remote",      # KDE Connect's remote input needs the remote desktop portal on Wayland
+    "scherm/hdr",                    # HDR and variable refresh rate per screen (bugos_display_hdr)
+    "scherm/sdr-content-brightness",
+    "scherm/adaptive-sync-vrr",
     "scherm/fix-scaling-for-apps",   # Advanced scaling (XwaylandClientsScale)
     "scherm/windows-programs",       # Wine text size, and High DPI scaling per Windows program (Apps)
     "console-mode/add-my-other-games-to-steam",   # non-Steam shortcuts for Heroic, Lutris, Flatpak and Windows games

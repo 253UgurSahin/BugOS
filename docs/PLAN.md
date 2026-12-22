@@ -313,8 +313,8 @@ Settings shows a small "Beta" pill next to what is not yet proven on real hardwa
   mouse); Gaming and coding > Turn on with games and the Recent games card (game mode and HDR per game), Performance
   overlay, Let calls through and While you play (game mode 2.0), HDR in games, and the Ready for anti-cheat? card;
   Notifications > the Priority notifications card; Accessibility > Animation effects, Pointer colour, Colour filter, Invert colours,
-  Mono audio, Flash the screen for alerts, Live captions, Bounce keys, Mouse keys and On-screen keyboard; Mobile devices > Use as a remote; Display > Fix scaling for apps and
-  Windows programs (also High DPI scaling in a Windows program's Advanced options); Console mode > Add my other games
+  Mono audio, Flash the screen for alerts, Live captions, Bounce keys, Mouse keys and On-screen keyboard; Mobile devices > Use as a remote; Display > HDR, SDR content
+  brightness, Adaptive sync (VRR), Fix scaling for apps and Windows programs (also High DPI scaling in a Windows program's Advanced options); Console mode > Add my other games
   to Steam; Multitasking > Show snap suggestions (Snap Assist).
 - Shell (no Settings page or row to carry the pill, so the label lives here): the taskbar's live window previews.
 - A row on a page that is Beta itself shows no badge of its own while the page title has one; it gets its own once the

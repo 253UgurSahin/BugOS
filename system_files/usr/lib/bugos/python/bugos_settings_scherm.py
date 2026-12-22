@@ -594,7 +594,7 @@ class SchermPagina(Blad):
                            t("Fellere lichtpunten en rijkere kleuren in games, films en foto's die het ondersteunen.",
                              "Brighter highlights and richer colours in games, videos and photos that support it."),
                            self.hdr_switch)
-        self.beeld_kaart.voeg(self.hdr_row)
+        self.beeld_kaart.voeg(beta_row(self.hdr_row, "scherm", "hdr"))
         # A game with its own HDR setting (Gaming > Recent games) switches this while it runs.
         self.deps.attach("display-hdr-game-profiles", self.hdr_row)
         self.sdr_slider = Regelaar(hdr.nits_to_percent(hdr.SDR_DEFAULT_NITS))
@@ -604,7 +604,7 @@ class SchermPagina(Blad):
                              "zien games geen HDR meer.",
                              "How bright windows and ordinary videos are while HDR is on. Not at the brightest: then "
                              "games no longer see HDR."), self.sdr_slider)
-        self.beeld_kaart.voeg(self.sdr_row)
+        self.beeld_kaart.voeg(beta_row(self.sdr_row, "scherm", "sdr-content-brightness"))
         vrr_title = t("Adaptieve synchronisatie (VRR)", "Adaptive sync (VRR)")
         self.vrr_choices = keuzes_voor([("never", t("Nooit", "Never")), ("automatic", t("Automatisch", "Automatic")),
                                 ("always", t("Altijd", "Always"))], vrr_title, self.set_vrr)
@@ -613,7 +613,7 @@ class SchermPagina(Blad):
                              "alleen bij games op volledig scherm.",
                              "The screen follows the game (FreeSync, G-Sync): less stutter, no tearing. Automatic: only "
                              "for games in full screen."), self.vrr_choices)
-        self.beeld_kaart.voeg(self.vrr_row)
+        self.beeld_kaart.voeg(beta_row(self.vrr_row, "scherm", "adaptive-sync-vrr"))
         for r in (self.hdr_row, self.sdr_row, self.vrr_row):
             r.hide()
 
