@@ -1582,7 +1582,7 @@ class Terminal(QWidget):
         naam = vraag_tekst(self, t("Naam van dit tabblad", "Name of this tab"),
                            t("Leeg laten: de naam volgt weer de map of het programma.",
                              "Leave empty: the name follows the folder or the program again."),
-                           v.eigen_naam or v.naam, t("Opslaan", "Save"))
+                           v.eigen_naam or v.naam, t("Opslaan", "Save"), may_be_empty=True)
         if naam is not None:
             v.eigen_naam = naam.strip()
             self._namen_bij()

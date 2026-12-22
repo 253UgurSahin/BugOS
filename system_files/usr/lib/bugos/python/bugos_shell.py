@@ -778,7 +778,8 @@ class VraagDialoog(QDialog):
     """Een vraag met een kop, een uitleg, eventueel een invoerveld, en twee knoppen: stil 'nee', rood 'ja'."""
 
     def __init__(self, ouder: QWidget | None, titel_tekst: str, tekst: str, ja: str, nee: str = "",
-                 veld: bool = False, waarde: str = "", wachtwoord: bool = False, enter_is_nee: bool = False):
+                 veld: bool = False, waarde: str = "", wachtwoord: bool = False, enter_is_nee: bool = False,
+                 may_be_empty: bool = False):
         super().__init__(ouder)
         titel_tekst, tekst = visible_name(titel_tekst), visible_name(tekst)   # both can have a file name in them (B128)
         self.setModal(True)   # shown with exec(); said here too, for KWin's bar (own-title-bar, test_kwin_bugos)
@@ -829,7 +830,8 @@ class VraagDialoog(QDialog):
         standaard = self.nee if enter_is_nee else self.ja
         standaard.setDefault(True)
         if self.veld is not None:
-            if not wachtwoord:   # een lege naam kan niet; een leeg wachtwoord (open netwerk) mag de pagina zelf weigeren
+            # (no empty names, unless the question says so; an empty password, for an open network, is up to the page)
+            if not wachtwoord and not may_be_empty:
                 self.veld.textChanged.connect(lambda tekst_: self.ja.setEnabled(bool(tekst_.strip())))
                 self.ja.setEnabled(bool(waarde.strip()))
             self.veld.setFocus()
@@ -881,13 +883,14 @@ def qt_len(text: str) -> int:
 
 
 def vraag_tekst(ouder: QWidget | None, titel_tekst: str, vraag: str, tekst: str = "", ok: str = "",
-                wachtwoord: bool = False, kies_tot: int | None = None) -> str | None:
+                wachtwoord: bool = False, kies_tot: int | None = None, may_be_empty: bool = False) -> str | None:
     """Vraag een tekst (een naam, een wifi-wachtwoord). None bij Annuleren.
 
     wachtwoord=True: je ziet bolletjes, met 'Laten zien' eronder. Geef het antwoord nooit door op een opdrachtregel
     (gebruik stdin) en zet het nergens in een log. kies_tot: alleen dat stuk is gekozen (een bestandsnaam zonder
-    '.odt'), zodat je meteen een nieuwe naam typt."""
-    d = VraagDialoog(ouder, titel_tekst, vraag, ok or t("OK", "OK"), veld=True, waarde=tekst, wachtwoord=wachtwoord)
+    '.odt'), zodat je meteen een nieuwe naam typt. may_be_empty: nothing is an answer too."""
+    d = VraagDialoog(ouder, titel_tekst, vraag, ok or t("OK", "OK"), veld=True, waarde=tekst, wachtwoord=wachtwoord,
+                     may_be_empty=may_be_empty)
     if d.veld is not None and tekst:
         if kies_tot is not None and 0 < kies_tot <= len(tekst):
             d.veld.setSelection(0, qt_len(tekst[:kies_tot]))

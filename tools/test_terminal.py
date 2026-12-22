@@ -1093,6 +1093,33 @@ w.nieuw_venster()
 klopt(("bugos-files", v.map()) in gestart and ("bugos-terminal", "--map", v.map()) in gestart,
       "deze map in Bestanden openen; een nieuw venster op dezelfde plek")
 
+# B464: Rename tab says "Leave empty: the name follows the folder or the program again", so an empty name can be saved.
+from PySide6.QtCore import QTimer  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
+
+
+def rename_tab(text: str) -> tuple[bool, str]:
+    """(could you press Save?, the name of the tab), after typing this in the question."""
+    could = []
+
+    def answer():
+        d = QApplication.activeModalWidget()
+        if d is None:
+            QTimer.singleShot(20, answer)
+            return
+        d.findChildren(QLineEdit)[0].setText(text)
+        could.append(d.ja.isEnabled())
+        d.ja.click() if could[0] else d.reject()
+
+    QTimer.singleShot(0, answer)
+    w.geef_naam(0)
+    return could[0], w.tabs.tabText(0)
+
+
+_own = w.tabs.tabText(0)
+_names = [rename_tab("Mijn server"), rename_tab("  "), rename_tab("Nog een"), rename_tab("")]
+klopt(_names == [(True, "Mijn server"), (True, _own), (True, "Nog een"), (True, _own)], f"an empty name brings the automatic one back ({_names})")
+
 # Wissen.
 v.wis()
 klopt(len(v.scherm.geschiedenis) == 0 and not v.balk.isVisible(), "wissen: ook de geschiedenis weg")
