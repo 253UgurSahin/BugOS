@@ -825,12 +825,13 @@ class Uitpakken(QWidget):
         self.stapel.setCurrentWidget(self.lijst_rand)
         self.lijst.setFocus()
         self._balk_bij()
-        overgeslagen = [i.naam for i in items if up.veilige_naam(i.naam) is None]
-        if overgeslagen:
-            self.melding(t(f"Let op: {len(overgeslagen)} bestand(en) in dit archief wijzen naar een plek buiten de map. "
-                           "Die worden niet uitgepakt.",
-                           f"Note: {len(overgeslagen)} file(s) in this archive point outside the folder. "
-                           "They will not be extracted."), "let_op", blijf=True)
+        n = len(up.unsafe(items))
+        if n:
+            self.melding(t("Let op: 1 bestand in dit archief wijst naar een plek buiten de map. Het wordt niet uitgepakt.",
+                           "Note: 1 file in this archive points outside the folder. It will not be extracted.") if n == 1 else
+                         t("Let op: {n} bestanden in dit archief wijzen naar een plek buiten de map. Die worden niet uitgepakt.",
+                           "Note: {n} files in this archive point outside the folder. They will not be extracted.").format(n=n),
+                         "let_op", blijf=True)
         QTimer.singleShot(0, self._program_offer)
 
     def _program_offer(self) -> None:

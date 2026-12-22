@@ -152,7 +152,7 @@ def veilige_naam(naam: str) -> PurePosixPath | None:
     alles met '..' erin (zoals Windows 'Alles uitpakken' ook doet). Names with control characters are None too. A name
     that is too long becomes shorter (_fit)."""
     naam = naam.replace("\\", "/")
-    if not naam or naam.startswith("/") or (len(naam) > 1 and naam[1] == ":"):
+    if not naam or naam.startswith("/") or re.match("[A-Za-z]:", naam):
         return None
     delen = [d for d in naam.split("/") if d not in ("", ".")]
     if not delen or any(d == ".." for d in delen):
@@ -161,6 +161,16 @@ def veilige_naam(naam: str) -> PurePosixPath | None:
     if any(ord(c) < 0x20 or c == "\x7f" for c in naam):
         return None
     return PurePosixPath(*map(_fit, delen))
+
+
+def _is_top(it: Item) -> bool:
+    """The entry './' of 'tar czf backup.tar.gz .': the folder itself, so there is nothing to extract."""
+    return it.map and all(d in ("", ".") for d in it.naam.split("/"))
+
+
+def unsafe(items: Iterable[Item]) -> list[str]:
+    """The names that would get outside the folder (or hold control characters), and that are never extracted."""
+    return [it.naam for it in items if veilige_naam(it.naam) is None and not _is_top(it)]
 
 
 def gemeenschappelijke_map(items: Iterable[Item]) -> str:
@@ -889,7 +899,8 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                 continue
             p = veilige_naam(it.naam)
             if p is None:
-                res.overgeslagen.append(it.naam)
+                if not _is_top(it):
+                    res.overgeslagen.append(it.naam)
                 lezer.sla_over()
                 continue
             delen = p.parts[strip:]

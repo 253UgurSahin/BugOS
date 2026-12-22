@@ -186,6 +186,13 @@ with tarfile.open(A / "kwaad_link.tar", "w") as tf:
     ti.type = tarfile.LNKTYPE
     ti.linkname = "b"
     tf.addfile(ti)
+# An ordinary backup, with the names that 'tar czf backup.tar.gz .' gives (B103).
+with tarfile.open(A / "backup.tar.gz", "w:gz") as tf:
+    for naam, inhoud in (("./", None), ("./notes.txt", b"hello"), ("./photos/", None), ("./photos/a.jpg", b"jpg"),
+                         ("./photos/2025/b.jpg", b"jpg2")):
+        ti = tarfile.TarInfo(naam)
+        ti.type, ti.mode, ti.size = (tarfile.DIRTYPE, 0o755, 0) if inhoud is None else (tarfile.REGTYPE, 0o644, len(inhoud))
+        tf.addfile(ti, io.BytesIO(inhoud or b""))
 # An ordinary release: its files, a link 'current' to the newest one, and a hard link (B077).
 with tarfile.open(A / "release.tar.gz", "w:gz") as tf:
     for naam, inhoud in (("tool-2.1/run", b"#!"), ("notes.txt", b"new notes")):
@@ -378,6 +385,8 @@ klopt(up.veilige_naam("a\nMimeType=x") is None and up.veilige_naam("a\tb") is No
 klopt(up.veilige_naam("../x") is None and up.veilige_naam("/etc/passwd") is None and up.veilige_naam("C:/x") is None
       and up.veilige_naam("a/../../x") is None and str(up.veilige_naam("a\\b.txt")) == "a/b.txt"
       and str(up.veilige_naam("./a//b/")) == "a/b", "gevaarlijke namen worden geweigerd, '\\' wordt '/'")
+klopt(str(up.veilige_naam("1:2 cup pancakes.pdf")) == "1:2 cup pancakes.pdf" and up.veilige_naam("c:x") is None,
+      "B103: '1:' is no drive letter of Windows ('1:2 cup pancakes.pdf', what a Mac makes of '1/2 cup')")
 d = nieuwe_map()
 (d / "boek").mkdir()
 (d / "a.zip").write_text("")
@@ -511,6 +520,15 @@ def logica(soort: str) -> None:
     klopt((d / "hoofdstuk").read_text() == "my own file" and (d / "a.txt").is_file() and (d / "script.sh").is_file()
           and set(r.overgeslagen) == {"boek/hoofdstuk", "boek/hoofdstuk/b.txt"}
           and set(r.reasons.values()) == {"er staat al een bestand met die naam"}, f"a file where a folder should come: it stays ({r})")
+
+    # B103: the entry './' is the folder itself: nothing to extract, and nothing to warn about.
+    d = nieuwe_map()
+    items = up.lijst(A / "backup.tar.gz")
+    r = up.uitpakken(A / "backup.tar.gz", d)
+    klopt(r.overgeslagen == [] and up.unsafe(items) == [] and set(bestanden_in(d)) == {"notes.txt", "photos", "photos/a.jpg", "photos/2025",
+                                                                                      "photos/2025/b.jpg"},
+          f"an ordinary backup: nothing is called unsafe ({r}, {up.unsafe(items)})")
+    klopt(len(up.unsafe(up.lijst(A / "kwaad.zip"))) == 3, f"and what is, still is ({up.unsafe(up.lijst(A / 'kwaad.zip'))})")
 
     # Zip slip: nooit buiten de map.
     d = nieuwe_map()
@@ -1135,6 +1153,20 @@ with usb_stick():
 klopt((W / "release/tool-2.1/run").is_file() and w.banner.tekst.text() ==
       f"Klaar: 3 bestanden uitgepakt naar 'release'. 'current' is overgeslagen: {GEEN_LINK}.",
       f"a link on a stick: the rest is there, and the window says why ({w.banner.tekst.text()!r})")
+
+# B103: no warning for an ordinary backup, and for a file that is not safe the words for one file.
+shutil.copy(A / "backup.tar.gz", W / "backup.tar.gz")
+w.open_pad(str(W / "backup.tar.gz"))
+wacht(lambda: w.klus is None and w.stapel.currentWidget() is w.lijst_rand)
+klopt(not w.banner.tekst.text(), f"an ordinary backup opens without a warning ({w.banner.tekst.text()!r})")
+w.k_alles.click()
+w.wacht_op_klus()
+klopt(w.banner.tekst.text() == "Klaar: 3 bestanden uitgepakt naar 'backup'.", f"and nothing was skipped ({w.banner.tekst.text()!r})")
+maak_zip(A / "one.zip", {"../x.txt": b"x", "ok.txt": b"ok"})
+w.open_pad(str(A / "one.zip"))
+wacht(lambda: w.klus is None and w.stapel.currentWidget() is w.lijst_rand)
+klopt(w.banner.tekst.text() == "Let op: 1 bestand in dit archief wijst naar een plek buiten de map. Het wordt niet uitgepakt.",
+      f"a warning about one file ({w.banner.tekst.text()!r})")
 
 # Kapot of geen archief: een melding, terug naar het begin.
 w.open_pad(str(A / "half.zip"))
