@@ -270,7 +270,9 @@ def at(path: str) -> bool:
 
 
 def loaded(path: str) -> bool:
-    return at(path) and js("document.readyState") == "complete"
+    """The page is there and drawn: Chromium throws away a click on a page that it has not drawn yet."""
+    return at(path) and js("document.readyState === 'complete' && "
+                           "performance.getEntriesByName('first-contentful-paint').length > 0") is True
 
 
 check(until(lambda: loaded("/welcome")), f"the hotel's page opens, and the address says where it is ({window.address.text()})")
