@@ -63,6 +63,10 @@ Item {
     property date nu: new Date()
 
     function toonInvoer() {
+        if (zonderWachtwoord) {   // no password needed any more: the keyboard stays with the Unlock button
+            zonderKnop.forceActiveFocus()
+            return
+        }
         if (!invoer) {
             invoer = true
             authenticator.startAuthenticating()
@@ -75,7 +79,11 @@ Item {
         veld.text = ""
         kijk.aan = false
         melding = ""
-        root.forceActiveFocus()   // otherwise the next key goes nowhere (the field is gone)
+        // Otherwise the next key goes nowhere (the field is gone).
+        if (zonderWachtwoord)
+            zonderKnop.forceActiveFocus()
+        else
+            root.forceActiveFocus()
     }
     function probeer() {
         if (veld.text === "" || wachten.running)
@@ -271,7 +279,7 @@ Item {
         if (!root.invoer) {
             root.toonInvoer()
             // If you start typing straight away, that first letter is not lost.
-            if (event.text.length === 1 && event.text >= " ")
+            if (root.invoer && event.text.length === 1 && event.text >= " ")
                 veld.text += event.text
             event.accepted = true
         }
@@ -508,8 +516,17 @@ Item {
             Layout.preferredHeight: 64
             radius: 32
             color: zonderMuis.containsMouse ? "#C8213A" : root.accent
+            border.width: activeFocus ? 2 : 0
+            border.color: "white"
+            // The only way on, so it has the keyboard as soon as it is there: Enter or space unlocks (B199).
+            activeFocusOnTab: true
+            onVisibleChanged: if (visible) forceActiveFocus()
+            Keys.onReturnPressed: Qt.quit()
+            Keys.onEnterPressed: Qt.quit()
+            Keys.onSpacePressed: Qt.quit()
             Accessible.role: Accessible.Button
             Accessible.name: root.tr("Ontgrendelen", "Unlock")
+            Accessible.onPressAction: Qt.quit()
             Icon { anchors.centerIn: parent; width: 28; height: 28; name: "unlock" }
             MouseArea { id: zonderMuis; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Qt.quit() }
             Tooltip { target: zonderKnop; text: root.tr("Ontgrendelen", "Unlock") }

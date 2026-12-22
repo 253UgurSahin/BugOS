@@ -220,6 +220,32 @@ auth.succeeded.emit()
 wacht(300)
 knop = kind("zonderWachtwoordKnop")
 klopt(knop.property("visible") and not gestopt, "ontgrendeld zonder wachtwoord: eerst de knop 'Ontgrendelen'")
+# That button works without a mouse as well: it has the keyboard, and a screen reader can press it (B199). A letter, Escape or
+# a click next to it does not take the keyboard away from it.
+from PySide6.QtGui import QAccessible, QAccessibleActionInterface  # noqa: E402
+
+_focus = [knop.property("activeFocus")]
+for _key in (Qt.Key.Key_A, Qt.Key.Key_Escape):
+    QTest.keyClick(view, _key)
+    wacht(50)
+    _focus.append(knop.property("activeFocus"))
+QTest.mouseClick(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(40, 40))
+wacht(50)
+_focus.append(knop.property("activeFocus"))
+klopt(_focus == [True] * 4 and not gestopt and veld.property("text") == "",
+      f"after a fingerprint the Unlock button has the keyboard and keeps it ({_focus}, {veld.property('text')!r})")
+_opened = {}
+for _name, _key in (("Enter", Qt.Key.Key_Return), ("Enter on the number pad", Qt.Key.Key_Enter), ("space", Qt.Key.Key_Space)):
+    gestopt.clear()
+    QTest.keyClick(view, _key)
+    wacht(50)
+    _opened[_name] = gestopt == [True]
+gestopt.clear()
+QAccessible.queryAccessibleInterface(knop).actionInterface().doAction(QAccessibleActionInterface.pressAction())
+wacht(50)
+_opened["a screen reader"] = gestopt == [True]
+gestopt.clear()
+klopt(all(_opened.values()), f"Enter, space and a screen reader unlock ({_opened})")
 
 # Slaapstand alleen als het kan
 klopt(not kind("slaapKnop").property("visible"), "geen slaapstand-knop als de computer dat niet kan")
