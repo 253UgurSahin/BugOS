@@ -1078,6 +1078,31 @@ _told = "['De nummers zijn niet bereikbaar. Controleer of de schijf is aangeslot
 klopt((_code, _out) == (0, f"True {_told} True True {_told} True 1 [\"'Song 0' kan niet afgespeeld worden.\"] True {_told}"),
       f"B567: the drive with the music is pulled out: said once, and Music stays at the song ({_code}, {_out})")
 
+# B570: another place in the song, without a mouse.
+_code, _out = own_process("""
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+mm.wav(MUSIC / "song.wav", 60, {"TIT2": "Song"})
+w = rk.Muziek([])
+w.show()
+w.activateWindow()
+w.speel_lijst([w.nummer(str(MUSIC / "song.wav"))], 0)
+wait(lambda: w.speler.position() > 100)
+w.speler.pause()
+bar, places = w.tijdbalk.schuif, []
+for _ in range(60):
+    if app.focusWidget() is not bar:
+        QTest.keyClick(app.focusWidget() or w, Qt.Key.Key_Tab)
+for key in (Qt.Key.Key_Right, Qt.Key.Key_PageUp, Qt.Key.Key_Left, Qt.Key.Key_Home):
+    QTest.keyClick(app.focusWidget(), key)
+    wait(lambda: False, 0.2)
+    places.append(round(w.speler.position() / 1000))
+print(app.focusWidget() is bar, places, flush=True)
+os._exit(0)
+""")
+klopt((_code, _out) == (0, "True [5, 35, 30, 0]"),
+      f"B570: Tab goes to the position in the song, and the arrow keys and Page Up change it ({_code}, {_out})")
+
 # Zonder muziek: uitleg en een knop naar de map Muziek.
 shutil.rmtree(MUZIEK)
 v3 = rk.Muziek([])

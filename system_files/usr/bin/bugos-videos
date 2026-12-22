@@ -468,8 +468,9 @@ class PaneelRij(QStyledItemDelegate):
         p.restore()
 
 
-def maak_rooster(horizontaal: bool = False) -> FilterList:
+def maak_rooster(naam: str, horizontaal: bool = False) -> FilterList:
     lijst = FilterList()
+    lijst.setAccessibleName(naam)
     lijst.setObjectName("plank" if horizontaal else "lijst")
     lijst.setViewMode(QListView.ViewMode.IconMode)
     lijst.setMovement(QListView.Movement.Static)
@@ -834,7 +835,7 @@ class Videos(QWidget):
         ql.addWidget(self.k_q_speel)
         ql.addWidget(self.k_q_wis)
         il.addWidget(self.q_kop)
-        self.q_plank = maak_rooster(horizontaal=True)
+        self.q_plank = maak_rooster(t("Afspeellijst", "Playlist"), horizontaal=True)
         self.q_plank.setObjectName("plank")
         self.q_plank.itemActivated.connect(lambda it: self.open_video(it.data(DATA)))
         self.q_plank.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -843,14 +844,14 @@ class Videos(QWidget):
         # Verder kijken: de video's waar je middenin zat.
         self.k_verder = label(t("Verder kijken", "Continue watching"), "kop3", wrap=False)
         il.addWidget(self.k_verder)
-        self.plank = maak_rooster(horizontaal=True)
+        self.plank = maak_rooster(self.k_verder.text(), horizontaal=True)
         self.plank.itemActivated.connect(lambda it: self.open_video(it.data(DATA)))
         self.plank.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.plank.customContextMenuRequested.connect(lambda punt: self._video_menu(self.plank, punt))
         il.addWidget(self.plank)
         self.k_alles = label(t("Alle video's", "All videos"), "kop3", wrap=False)
         il.addWidget(self.k_alles)
-        self.lijst = maak_rooster()
+        self.lijst = maak_rooster(self.k_alles.text())
         self.lijst.itemActivated.connect(lambda it: self.open_video(it.data(DATA)))
         self.lijst.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.lijst.customContextMenuRequested.connect(lambda punt: self._video_menu(self.lijst, punt))
@@ -1060,6 +1061,7 @@ class Videos(QWidget):
         pl.addLayout(pk)
         self.p_lijst = QListWidget()
         self.p_lijst.setObjectName("plijst")
+        self.p_lijst.setAccessibleName(self.p_titel.text())
         self.p_lijst.setItemDelegate(PaneelRij(self, self.p_lijst))
         self.p_lijst.setMouseTracking(True)
         self.p_lijst.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)

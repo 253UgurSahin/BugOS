@@ -117,6 +117,12 @@ class Schuif(QSlider):
             self.gesprongen.emit(waarde)
         super().mousePressEvent(e)
 
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        before = self.value()
+        super().keyPressEvent(e)
+        if self.value() != before:
+            self.gesprongen.emit(self.value())
+
 
 class Tijdbalk(QWidget):
     """'1:23 ━━━━●──── 4:05' voor een QMediaPlayer. Slepen of klikken gaat naar die plek."""
@@ -136,7 +142,8 @@ class Tijdbalk(QWidget):
         self.schuif.setRange(0, 0)
         self.schuif.setAccessibleName(t("Waar je bent in het nummer", "Position"))
         self.schuif.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.schuif.setPageStep(10000)
+        self.schuif.setSingleStep(5000)
+        self.schuif.setPageStep(30000)
         self.schuif.sliderMoved.connect(lambda v: self.nu.setText(tijd_tekst(v)))
         self.schuif.sliderReleased.connect(lambda: self._ga(self.schuif.value()))
         self.schuif.gesprongen.connect(self._ga)

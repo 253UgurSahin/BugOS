@@ -266,6 +266,7 @@ class NummerModel(QAbstractTableModel):
 def maak_tabel(model: NummerModel) -> QTreeView:
     v = QTreeView()
     v.setObjectName("nummers")
+    v.setAccessibleName(t("Nummers", "Songs"))
     v.setModel(model)
     v.setRootIsDecorated(False)
     v.setUniformRowHeights(True)
@@ -606,6 +607,7 @@ class Muziek(QWidget):
         lay.addLayout(kop)
         self.v_albums = QListWidget()
         self.v_albums.setObjectName("albums")
+        self.v_albums.setAccessibleName(t("Albums", "Albums"))
         self.v_albums.setViewMode(QListView.ViewMode.IconMode)
         self.v_albums.setResizeMode(QListView.ResizeMode.Adjust)
         self.v_albums.setMovement(QListView.Movement.Static)
@@ -632,6 +634,7 @@ class Muziek(QWidget):
         lay.addLayout(self._kop(t("Artiesten", "Artists"), "artiesten"))
         self.v_artiesten = QListWidget()
         self.v_artiesten.setObjectName("artiesten")
+        self.v_artiesten.setAccessibleName(t("Artiesten", "Artists"))
         self.v_artiesten.setIconSize(QSize(20, 20))
         self.v_artiesten.itemActivated.connect(lambda it: self.open_artiest(it.data(DATA)))
         self.v_artiesten.itemClicked.connect(lambda it: self.open_artiest(it.data(DATA)))
@@ -700,6 +703,7 @@ class Muziek(QWidget):
         lay.addLayout(kop)
         self.v_wachtrij = QListWidget()
         self.v_wachtrij.setObjectName("wachtrij")
+        self.v_wachtrij.setAccessibleName(t("Wachtrij", "Play queue"))
         self.v_wachtrij.setIconSize(QSize(16, 16))
         self.v_wachtrij.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.v_wachtrij.itemActivated.connect(self._wachtrij_gekozen)
@@ -798,6 +802,7 @@ class Muziek(QWidget):
         midden.addLayout(knoppen)
         self.tijdbalk = sp.Tijdbalk(self.speler)
         self.tijdbalk.setMinimumWidth(bugos_ui.px(220))
+        self.tijdbalk.schuif.setFocusPolicy(Qt.FocusPolicy.TabFocus)     # (in Videos the arrow keys do this everywhere)
         midden.addWidget(self.tijdbalk)
         lay.addLayout(midden, 2)
         # Right: the queue and the volume.
@@ -916,6 +921,8 @@ class Muziek(QWidget):
                 background: {K['tekst']}; }}
             QSlider#tijdschuif::handle:horizontal, QSlider#volumeschuif::handle:horizontal {{
                 background: {K['tekst']}; border: none; width: 10px; height: 10px; margin: -3px 0; border-radius: 5px; }}
+            QSlider#tijdschuif[ring="true"]::handle:horizontal {{
+                border: 3px solid {K['accent']}; margin: -6px 0; border-radius: 8px; }}
         """)
         self.banner.thema_veranderd()
         if hasattr(self, "zij_lijsten"):
@@ -1734,6 +1741,7 @@ class Muziek(QWidget):
         lay.addWidget(self.lists_empty)
         self.v_lijsten = QListWidget()
         self.v_lijsten.setObjectName("lijsten")
+        self.v_lijsten.setAccessibleName(t("Afspeellijsten", "Playlists"))
         self.v_lijsten.setIconSize(QSize(20, 20))
         self.v_lijsten.itemActivated.connect(lambda it: self.open_playlist(it.data(DATA)))
         self.v_lijsten.itemClicked.connect(lambda it: self.open_playlist(it.data(DATA)))
@@ -1929,11 +1937,12 @@ class Muziek(QWidget):
         self.k_add_station.clicked.connect(self.add_station)
         self.radio_search = QLineEdit()
         self.radio_search.setPlaceholderText(t("Zoek een zender", "Find a station"))
+        self.radio_search.setAccessibleName(self.radio_search.placeholderText())
         self.radio_search.setClearButtonEnabled(True)
         name_clear_button(self.radio_search)
         self.radio_search.setFixedWidth(bugos_ui.px(240))
         self.radio_search.addAction(lijn_icoon("zoek", "tekst3", 16, gekozen=None),
-                                    QLineEdit.ActionPosition.LeadingPosition)
+                                    QLineEdit.ActionPosition.LeadingPosition).setText(t("Zoeken", "Search"))
         self._radio_typing = QTimer(self, singleShot=True, interval=700,
                                     timeout=lambda: self.find_stations(self.radio_search.text()))
         self.radio_search.textChanged.connect(lambda _t: self._radio_typing.start())
@@ -1948,14 +1957,14 @@ class Muziek(QWidget):
         binnen.setSpacing(6)
         self.mine_title = sectie(t("Mijn zenders", "My stations"))
         binnen.addWidget(self.mine_title)
-        self.v_mine = self._station_tree()
+        self.v_mine = self._station_tree(t("Mijn zenders", "My stations"))
         binnen.addWidget(self.v_mine)
         self.found_title = sectie("")
         binnen.addSpacing(6)
         binnen.addWidget(self.found_title)
         self.radio_status = label("", "klein")
         binnen.addWidget(self.radio_status)
-        self.v_found = self._station_tree()
+        self.v_found = self._station_tree(t("Zenders", "Stations"))
         binnen.addWidget(self.v_found, 1)
         note = label(t("Zenders zoeken gaat via radio-browser.info, een gratis lijst van zenders. Alleen wat je zoekt "
                        "gaat erheen.", "Finding stations goes through radio-browser.info, a free list of stations. "
@@ -1965,9 +1974,10 @@ class Muziek(QWidget):
         lay.addLayout(binnen, 1)
         return w
 
-    def _station_tree(self) -> QTreeWidget:
+    def _station_tree(self, name: str) -> QTreeWidget:
         v = QTreeWidget()
         v.setObjectName("zenders")
+        v.setAccessibleName(name)
         v.setColumnCount(2)
         v.setHeaderHidden(True)
         v.setRootIsDecorated(False)

@@ -32,6 +32,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import muziek_maker
+
 ROOT = Path(__file__).resolve().parent.parent
 SYS = ROOT / "system_files"
 PY = SYS / "usr" / "lib" / "bugos" / "python"
@@ -238,6 +240,23 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
                 for what, name in blind:
                     uit["blind"].setdefault(what, []).append(f"{name!r} in {where}")
 
+            pages: dict = {}     # name -> how to go there
+            if naam in ("music", "videos"):
+                w.wacht_op_zoeken()
+            if naam == "music":     # B570: its lists, with something in them
+                import bugos_music_lists as ml
+                w.search_stations = lambda *_a, **_k: [ml.Station("Two FM", "http://127.0.0.1:1/2")]
+                w.stations = [ml.Station("One FM", "http://127.0.0.1:1/1")]
+                songs = list(w.bib.nummers)
+                w.lists.save("Mine", songs, w._titles)
+                w.wachtrij.speel(songs, 0)
+                pages = {page: lambda page=page: w.toon(page) for page in w.nav}
+                pages["an album"] = lambda: w.open_album(0)
+            for page, go in pages.items():
+                go()
+                wacht(150)
+                neem(zoek_gaten(w), f"[{page}] ")
+                uit["paginas"] += 1
             neem(zoek_gaten(w))
             ga_naar = getattr(w, "ga_naar", None)
             paginas = getattr(ga_naar, "__func__", None)
@@ -264,6 +283,10 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
                 bugos_ui.zet_thema(**how)
                 wacht(50)
                 look(theme)
+                for page, go in pages.items():
+                    go()
+                    wacht(30)
+                    look(f"{page}, {theme}")
                 for cls in paginas if naam == "settings" and paginas else ():
                     ga_naar(cls.sleutel)
                     wacht(30)
@@ -303,6 +326,8 @@ def draai_kind(naam: str, programma: str, args: list[str]) -> dict:
     for m in ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"):
         (thuis / m).mkdir()
     (thuis / "Documents" / "Letter.odt").write_bytes(b"")
+    (thuis / "Videos" / "Film.mp4").write_bytes(b"")
+    muziek_maker.wav(thuis / "Music" / "song.wav", 1, {"TIT2": "Song", "TPE1": "Band", "TALB": "Album"})
     scherm = tmp / "screen.json"
     scherm.write_text(json.dumps({"screens": [{"name": "s", "x": 0, "y": 0, "width": 1600, "height": 1000,
                                                "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]}))
