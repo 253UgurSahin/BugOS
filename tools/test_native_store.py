@@ -868,16 +868,18 @@ for _i in range(w.lijst.count()):
     if w.lijst.item(_i) is None or w.lijst.item(_i).isHidden():
         continue
     w.lijst.setCurrentRow(_i)
-    even(50)
-    if _balk.maximum() >= 70:
+    if wacht(lambda: _balk.maximum() >= 70, 2000):   # (a busy computer needs longer than a moment to lay the page out)
         _lang_b009.append(_i)
+    if len(_lang_b009) == 2:
+        break
 if len(_lang_b009) >= 2:
     w.lijst.setCurrentRow(_lang_b009[0])
-    even(50)
+    wacht(lambda: _balk.maximum() >= 70)
     _balk.setValue(70)
     _voor_b009 = _balk.value()
     w.lijst.setCurrentRow(_lang_b009[1])
     even(50)
+    wacht(lambda: _balk.maximum() >= 70)
     _na_b009 = _balk.value()
 else:
     _voor_b009 = _na_b009 = -1
