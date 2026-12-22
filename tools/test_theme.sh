@@ -294,6 +294,32 @@ draai contrast none
 draai zwart uit
 rustig
 
+# ---- 5e. The first sign-in: GTK programs get BugOS's colours at once (B640) ------------------------------------------
+# KDE (kded) writes those colours, colors.css, at sign-in and at every notice of a new colour scheme, but only into a folder that
+# is there. 'busctl' stands in for it here.
+nep busctl '[ "$2 $3 $4 $5 $8" = "emit /kdeglobals org.kde.kconfig.notify ConfigChanged General" ] || exit 0
+[ "$(printf "%b" "$(printf "\\\\x%x" "${@:11}")")" = ColorScheme ] || exit 0
+echo "$EPOCHREALTIME colours-asked" >>"'"$LOG"'"
+for v in 3.0 4.0; do [ ! -d "'"$TMP"'/thuis/.config/gtk-$v" ] || echo "@define-color x #123456;" >"'"$TMP"'/thuis/.config/gtk-$v/colors.css"; done'
+gtk_colours() { [ -s "$TMP/thuis/.config/gtk-3.0/colors.css" ] && [ -s "$TMP/thuis/.config/gtk-4.0/colors.css" ]; }
+rm -rf "$TMP/thuis/.config/gtk-3.0" "$TMP/thuis/.config/gtk-4.0" "$B/gtk-3.0" "$B/gtk-4.0"
+: >"$LOG"
+draai inloggen
+rustig
+klopt 'gtk_layer "" && gtk_colours' \
+    "first sign-in, KDE was too early for the colours of GTK programs: it is asked to write them again, for GTK 3 and 4 (B640)"
+klopt '[ ! -s "$TMP/uit" ]' "first sign-in: nothing strange in the journal ($(head -c 200 "$TMP/uit"))"
+rm -f "$TMP/thuis/.config/gtk-4.0/colors.css"
+: >"$LOG"
+draai inloggen
+rustig
+klopt 'gtk_colours' "KDE wrote the colours of only one of the two: it is asked again"
+: >"$LOG"
+draai inloggen
+rustig
+klopt '! grep -q colours-asked "$LOG"' "the next sign-in: the colours are there, KDE is not asked again"
+rm -f "$TMP/bin/busctl"
+
 # ---- 6. Lukt het kleurenschema niet, dan zegt bugos-theme dat (U342), en het trage deel blijft weg ------------------
 printf BugOSLight >"$K/kdeglobals.General.ColorScheme"
 nep plasma-apply-colorscheme 'exit 1'

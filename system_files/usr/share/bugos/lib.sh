@@ -146,6 +146,12 @@ stroomprofiel_zet() {
 # its notice, which then sometimes never arrives (B273). busctl waits until the bus has it.
 kde_write() {
     kwriteconfig6 --file "$1" --group "$2" --key "$3" "$4" 2>/dev/null || return
+    kde_notice "$1" "$2" "$3"
+}
+
+# Only the notice: the KDE programs that run read this setting again and do what goes with it.
+#   kde_notice FILE GROUP KEY
+kde_notice() {
     local bytes=() byte i
     for ((i = 0; i < ${#3}; i++)); do
         printf -v byte '%d' "'${3:i:1}"

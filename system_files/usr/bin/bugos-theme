@@ -174,7 +174,7 @@ geen_accent() {
 # kleuren (colors.css) en laat de rest van gtk.css staan. Haalt iemand onze regel
 # weg, dan zetten we hem niet terug (dat onthoudt het merkje gtk-<versie>).
 gtk_laag() {
-    local v bron map css kind="" regel="@import 'bugos.css';"
+    local v bron map css kind="" colours=1 regel="@import 'bugos.css';"
     contrast_aan && kind=-contrast   # its own colours on the accent colour (tools/gtk/make.py)
     for v in 3.0 4.0; do
         bron="/usr/share/bugos/gtk/gtk-$v$kind.css"
@@ -188,7 +188,7 @@ gtk_laag() {
             # Alleen vervangen als het nieuwe bestand er helemaal is: bij een volle schijf bleef er anders een leeg
             # gtk.css over, en waren je eigen regels weg (U372).
             if { echo "$regel" && { [ ! -f "$css" ] || cat "$css"; }; } >"$css.bugos" 2>/dev/null &&
-                [ "$(wc -c <"$css.bugos")" -gt "$(wc -c <"$css" 2>/dev/null || echo 0)" ]; then
+                [ "$(wc -c <"$css.bugos")" -gt "$({ wc -c <"$css"; } 2>/dev/null || echo 0)" ]; then
                 mv -f "$css.bugos" "$css"
             else
                 rm -f "$css.bugos"
@@ -198,7 +198,11 @@ gtk_laag() {
         if grep -qxF "$regel" "$css" 2>/dev/null; then
             mkdir -p "$BUGOS_CONFIG" && touch "$BUGOS_CONFIG/gtk-$v"
         fi
+        [ -f "$map/colors.css" ] || colours=0
     done
+    # KDE writes the colours only into a folder that is there, and at the first sign-in of an account it can be earlier than
+    # this. Then have it write them now: without them GTK programs stay blue until the next sign-in (B640).
+    [ "$colours" = 1 ] || kde_notice kdeglobals General ColorScheme
 }
 
 # Flatpak-apps zien /usr/share niet: zet de Kvantum-stijl ook in ~/.config/Kvantum
