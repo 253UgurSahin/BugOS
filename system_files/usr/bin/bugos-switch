@@ -315,7 +315,7 @@ def zonder_venster(bron: Path) -> int:
             return 1
     for regel in afronden(bron):
         print(regel)
-    for u in ob.windows_deels_uitslag(i):
+    for u in ob.windows_deels_uitslag(i) + ob.cloud_uitslag(i):
         print(u.tekst, file=sys.stderr)
     if not i:
         print(ot.unfinished_text(), file=sys.stderr)
@@ -505,6 +505,8 @@ def venster() -> int:
             self.second_names = False   # a file of an extra folder became 'name (2)': its name was taken
             self.bron: Path | None = None
             self.stick_info: dict = {}   # what Windows wrote on the stick that is being transferred
+            self.extra_names: list[str] = []   # its extra folders, and what to say about those that are not on it
+            self.extra_missing: list[ot.Uitslag] = []
             self.werk: QThread | None = None
             self.schakelaars: dict[str, Schuif] = {}
             self._overzicht_van = None   # (map, tijd van bugos-switch.json): niet elke 3 seconden opnieuw bouwen
@@ -808,20 +810,17 @@ def venster() -> int:
                 alles.append(ot.Uitslag("bestanden", ot.ZELF if self.deels else ot.GOED,
                                         deels_uitleg(self.deels) if self.deels else
                                         t("Je bestanden staan op hun plek.", "Your files are in place.")))
-                # Bestanden die alleen in OneDrive stonden (en niet mee wilden): zeg welke en waar ze zijn (E).
-                alles += ob.windows_deels_uitslag(info(self.bron))
-                alles += ob.cloud_uitslag(info(self.bron))
-            extra = ob.extra_mappen(self.bron, info(self.bron)) if "extra" in self.keuze else []
-            if extra:
+            # What did not come along on Windows: files that could not be copied, and files that were only in OneDrive.
+            # That is about every part of the stick (also Thunderbird or an extra folder), so always say it.
+            alles += ob.windows_deels_uitslag(self.stick_info) + ob.cloud_uitslag(self.stick_info)
+            if "extra" in self.keuze and self.extra_names:
                 tekst = t("Ze staan in je Thuismap: {m}.", "They are in your Home folder: {m}.").format(
-                    m=ot._kort([n for n, _p in extra]))
+                    m=ot._kort(self.extra_names))
                 if self.second_names:
                     tekst += " " + t("Bestanden met een naam die er al was, hebben (2) achter de naam.",
                                      "Files with a name that was already there have (2) after it.")
                 alles.append(ot.Uitslag("extra", ot.GOED, tekst))
-            if "extra" in self.keuze or "extra" not in self.schakelaars:
-                alles += ob.extra_missing(self.bron, info(self.bron))
-            alles += uitslagen
+            alles += self.extra_missing + uitslagen
             # De samenvatting ook in het logboek (om later terug te lezen); deze ronde is klaar.
             if lb.ACTIEF is not None:
                 lb.ACTIEF.uitslagen(alles)
@@ -957,7 +956,11 @@ def venster() -> int:
                                    "switched on?"), "fout")
                 return
             # Het logboek van deze ronde (komt bij een eerdere ronde, als die er nog is): voor 'Alles terugdraaien'.
-            i = self.stick_info = info(self.bron)   # (kept: the stick can be out before we are done)
+            # What the summary says about the stick is read now: it can be out before everything is done.
+            i = self.stick_info = info(self.bron)
+            self.extra_names = [n for n, _p in ob.extra_mappen(self.bron, i)]
+            self.extra_missing = ([] if "extra" in self.schakelaars and "extra" not in self.keuze else
+                                  ob.extra_missing(self.bron, i))
             lb.ACTIEF = lb.Logboek()
             lb.ACTIEF.begin(ot._tekst(i.get("computer"), 60), ot._tekst(i.get("gebruiker"), 60))
             self.knop.setEnabled(False)

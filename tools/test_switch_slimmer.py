@@ -474,7 +474,8 @@ w.close()
 
 
 def lines(widget) -> list[str]:
-    return [x.text() for x in widget.findChildren(QLabel) if x.text().strip()]
+    """The texts that you see in there (rows that were taken out are hidden, and go away a little later)."""
+    return [x.text() for x in widget.findChildren(QLabel) if x.text().strip() and x.isVisibleTo(widget)]
 
 
 def transfer(s: Path, only: set[str] | None = None):
@@ -519,6 +520,37 @@ klopt([p.read_text() if p.is_file() else None for p in _cv] == ["cv C", "cv D"] 
       and "(2) achter de naam" in _l and w.titel.text() == "Alles staat op BugOS",
       f"B068: window: both files are there, and the summary says why one has (2) ({w.titel.text()} | {_l})")
 w.close()
+shutil.rmtree(WORK)
+for p in _cv:
+    p.unlink(missing_ok=True)
+lb.pad().unlink(missing_ok=True)
+
+# B070: what Windows wrote down as not (completely) on the stick is in the summary, whatever is switched on.
+_info = json.loads((CLASH / "bugos-switch.json").read_text())
+_info |= {"deels": ["Work", "Thunderbird"], "log": "copy-log.txt",
+          "cloud": {"aantal": 2, "voorbeelden": ["thesis.docx"], "meegenomen": False}}
+(CLASH / "bugos-switch.json").write_text(json.dumps(_info))
+for _only in ({"extra"}, {"bestanden"}):
+    w = transfer(CLASH, _only)
+    _l = " | ".join(lines(w.samenvatting))
+    klopt("uit Work, Thunderbird" in _l and "copy-log.txt" in _l and "thesis.docx" in _l
+          and w.titel.text() == "Bijna alles staat op BugOS",
+          f"B070: window: only {_only} switched on: the summary says what Windows left out ({w.titel.text()} | {_l})")
+    if _only == {"extra"}:
+        w.timer.stop()
+        shutil.move(CLASH, TMP / "stick-is-out")   # the last part (settings, a password) can take longer than that
+        w.afgerond([])
+        app.processEvents()
+        shutil.move(TMP / "stick-is-out", CLASH)
+        _l = " | ".join(lines(w.samenvatting))
+        klopt("copy-log.txt" in _l and "thesis.docx" in _l and "Ze staan in je Thuismap: Documents, Work" in _l,
+              f"B070: window: also when the stick is out before everything is done ({_l})")
+    w.close()
+_err = io.StringIO()
+with contextlib.redirect_stderr(_err):
+    bo.zonder_venster(CLASH)
+klopt("copy-log.txt" in _err.getvalue() and "thesis.docx" in _err.getvalue(),
+      f"B070: without a window it says both too ({_err.getvalue()!r})")
 shutil.rmtree(WORK)
 for p in _cv:
     p.unlink(missing_ok=True)
