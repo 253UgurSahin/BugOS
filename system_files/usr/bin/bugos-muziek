@@ -918,7 +918,7 @@ class Muziek(QWidget):
             QListWidget#zijlijsten::item:selected {{ background: {K['knop_hover']}; color: {K['tekst']}; }}
             QListWidget#zijlijsten[ring="true"]::item:focus {{ border: 2px solid {K['accent']}; padding: 3px 4px; }}
             QFrame#spelerbalk {{ background: {K['achter']}; border: none; }}
-            QPushButton#speelknop {{ background: {K['tekst']}; border: none; border-radius: {bugos_ui.px(18)}px; }}
+            QPushButton#speelknop {{ background: {K['tekst']}; border: none; border-radius: {bugos_ui.px(36) // 2}px; }}
             QPushButton#speelknop:hover {{ background: {K['tekst2']}; }}
             QTreeView#nummers, QListWidget#albums, QListWidget#artiesten, QListWidget#wachtrij, QListWidget#lijsten,
             QTreeWidget#zenders {{

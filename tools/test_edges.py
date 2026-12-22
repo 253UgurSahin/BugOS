@@ -825,6 +825,70 @@ klopt("def audio_output(" in _programs["bugos_speler.py"] and not _loose,
       f"B636: Music and Videos cannot freeze when a sound stops: every QAudioOutput comes from bugos_speler.audio_output "
       f"(others: {_loose})")
 
+# B658: with Large text every size is 1.2 times as large, and each is rounded by itself. A circle of px(36) with a corner of
+# px(18) became 43 and 22: more than half, and then Qt draws no round corners at all. So half of a size is px(36) // 2.
+def _squares(sources: dict[str, str]) -> list[str]:
+    """Corners in a style sheet that are half of a size (a circle, a button with round ends), and with Large text more."""
+    def called(node) -> str:
+        return ast.unparse(node.func).split(".")[-1] if isinstance(node, ast.Call) else ""
+
+    def number(node, names: dict, scale: float):
+        """What this is with letters of this size, or None when it is not made of numbers and px()."""
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return node.value
+        if isinstance(node, ast.Name):
+            return number(names.get(node.id), {}, scale)
+        if called(node) == "px" and node.args:
+            n = number(node.args[0], names, scale)
+            return None if n is None else round(n * scale)
+        if isinstance(node, ast.BinOp):
+            a, b = number(node.left, names, scale), number(node.right, names, scale)
+            if a is not None and b:
+                return {ast.Add: a + b, ast.Sub: a - b, ast.Mult: a * b, ast.FloorDiv: a // b}.get(type(node.op))
+        return None
+
+    def sizes(nodes: list, names: dict, scale: float) -> list:
+        """The smallest side of everything with a size of its own."""
+        out = []
+        for n in nodes:
+            if called(n) in ("setFixedSize", "setFixedHeight", "setMinimumHeight") and n.args:
+                sides = n.args[0].args if called(n.args[0]) == "QSize" else n.args
+                out.append(min((x for x in (number(a, names, scale) for a in sides) if x is not None), default=0))
+        return out
+
+    def rules(sheet: ast.JoinedStr, names: dict, scale: float) -> list[tuple[int, list[int]]]:
+        """(its corner, its own heights) of each rule in a style sheet."""
+        text = "".join(str(x.value) if isinstance(x, ast.Constant) else str(number(x.value, names, scale)) for x in sheet.values)
+        return [tuple([int(n) for n in re.findall(rf"(?<![\w-]){what}: *(\d+)px", rule)]
+                      for what in ("border-radius", "(?:min-|max-)?height")) for rule in re.findall(r"\{([^{}]*)\}", text)]
+
+    out = []
+    for where, text in sources.items():
+        nodes = list(ast.walk(ast.parse(text)))
+        given = [(n.targets[0].id, n.value) for n in nodes if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)]
+        once = [name for name, _v in given]
+        names = {name: v for name, v in given if once.count(name) == 1}
+        fixed, larger = (sizes(nodes, names, scale) for scale in (1, 1.2))
+        for sheet in (n for n in nodes if isinstance(n, ast.JoinedStr)):
+            for (corner, own), (big, own_big) in zip(rules(sheet, names, 1), rules(sheet, names, 1.2)):
+                for size, large in {*zip(fixed + own, larger + own_big)} if corner else ():
+                    if size == 2 * corner[0] and large < 2 * big[0]:
+                        out.append(f"{where}: {corner[0]} of {size} px is {big[0]} of {large}")
+    return out
+
+
+klopt([x.split(":")[0] for x in _squares({
+    "circle": "b.setFixedSize(QSize(px(36), px(36)))\nf'#b {{ border-radius: {px(18)}px }}'",
+    "a name": "d = ui.px(96)\nb.setFixedSize(d, d)\nf'#b {{ border-radius: {ui.px(48)}px }}'",
+    "a sum": "b.setMinimumHeight(px(28) + 8)\nf'#a {{ color: {x} }} #b {{ border-radius: {px(18)}px }}'",
+    "in the sheet": "f'#b {{ border-radius: {px(8)}px; min-height: {px(16)}px }}'",
+    "half": "b.setFixedSize(px(36), px(36))\nf'#b {{ border-radius: {px(36) // 2}px }}'",
+    "right": "b.setFixedHeight(px(30))\nf'#b {{ border-radius: {px(15)}px }}'",
+    "others": "b.setFixedSize(1, 36)\nf'#b {{ border-radius: {px(18)}px }} #c {{ min-height: {px(36)}px }}'",
+})] == ["circle", "a name", "a sum", "in the sheet"], "style: this check finds a circle that is a square with Large text")
+_found = _squares(_programs)
+klopt(not _found, f"B658: what is round is round with Large text too (squares: {_found})")
+
 # X002: every action, GitHub's own (actions/*) included, is pinned to a full commit (a tag like @v4 can move)
 los = []
 for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):

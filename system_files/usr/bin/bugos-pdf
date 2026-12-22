@@ -2272,7 +2272,8 @@ class PdfLezer(QWidget):
         pil_rand = f"1px solid {K['rand_sterk']}" if bugos_ui.DONKER else "none"
         self.setStyleSheet(f"""
             QWidget#pdflezer {{ background: {K['achter']}; }}
-            QFrame#balk {{ background: {pil}; border: {pil_rand}; border-radius: {bugos_ui.px(18)}px; }}
+            QFrame#balk {{ background: {pil}; border: {pil_rand};
+                border-radius: {(bugos_ui.px(28) + 8) // 2}px; }}
             QPushButton#pilknop {{ background: transparent; border: none; border-radius: {bugos_ui.px(14)}px; }}
             QPushButton#pilknop:hover {{ background: rgba(255,255,255,0.12); }}
             QPushButton#pilknop:disabled {{ background: transparent; }}

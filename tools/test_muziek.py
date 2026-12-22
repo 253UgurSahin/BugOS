@@ -1250,6 +1250,20 @@ os._exit(0)
 klopt((_code, _out) == (0, "True False 0"),
       f"B636: when a song stops, Qt's thread for the sound does not need Python ({_code}, {_out})")
 
+# B658: with Large text the big Play button was a black square.
+_code, _out = own_process("""
+import bugos_ui
+from painted import is_pill
+bugos_ui.SCHAAL = 1.2
+w = rk.Muziek([])
+w.show()
+wait(lambda: False, 0.1)
+print(w.k_speel.width(), w.k_speel.height(), is_pill(w, w.k_speel), flush=True)
+w.close()
+os._exit(0)
+""")
+klopt((_code, _out) == (0, "43 43 True"), f"B658: with Large text the big Play button is round too ({_code}, {_out})")
+
 # B582: closed in the middle of a song that is gone now: the next one starts at its beginning.
 _code, _out = own_process("""
 songs = [MUSIC / f"{i}.wav" for i in range(1, 6)]

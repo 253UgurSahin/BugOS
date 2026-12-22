@@ -142,7 +142,7 @@ def colour_button(kl: str) -> QPushButton:
         # min-width and min-height (the box inside margin and border) keep the dot at 24x24: 0 would let a
         # narrow window squeeze the four dots into one sliver.
         f"QPushButton {{ background: {kl}; border: {omlijn}; margin: {px(4)}px; "
-        f"border-radius: {px(8)}px; min-height: {px(16)}px; min-width: {px(16)}px; padding: 0; }}"
+        f"border-radius: {px(16) // 2}px; min-height: {px(16)}px; min-width: {px(16)}px; padding: 0; }}"
         f"QPushButton:checked {{ margin: 0; border: {px(2)}px solid {kl}; border-radius: {px(12)}px; "
         f"min-height: {px(20)}px; min-width: {px(20)}px; "
         f"background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 {kl}, "

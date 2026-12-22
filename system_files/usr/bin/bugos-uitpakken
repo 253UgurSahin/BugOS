@@ -655,7 +655,7 @@ class Uitpakken(QWidget):
             QFrame#voet {{ background: transparent; border: none; }}
             QLabel#tip {{ color: {K['tekst3']}; }}
             QFrame#leegvlak {{ background: transparent; border: 2px dashed {K['rand_sterk']}; border-radius: {r}px; }}
-            QLabel#leegrond {{ background: {K['accent_zacht']}; border-radius: {bugos_ui.px(48)}px; }}
+            QLabel#leegrond {{ background: {K['accent_zacht']}; border-radius: {bugos_ui.px(96) // 2}px; }}
             QLabel#soorten {{ color: {K['tekst3']}; letter-spacing: 1px; }}
             QFrame#bezigkaart {{ background: transparent; border: none; }}
             QProgressBar#voortgang {{ min-height: 8px; max-height: 8px; border-radius: 4px; }}
