@@ -955,6 +955,8 @@ klopt 'grep -aq QmlPath /usr/lib64/libkwin.so.6 && [ -n "$rand" ] && [ -s "/usr/
 #    - Task Manager closes the windows of a program with a KWin script that tells how many there were (bt.sluit_script);
 klopt 'grep -aqw callDBus /usr/lib64/libkwin.so.6 && grep -aqw windowList /usr/lib64/libkwin.so.6 && grep -aqw popupWindow /usr/lib64/libkwin.so.6 && grep -aqw managed /usr/lib64/libkwin.so.6' \
     "kwin: what Task Manager's script to close windows uses is still there (callDBus, windowList, popupWindow, managed)"
+klopt '/usr/libexec/bugos-priority-root >/dev/null 2>&1; [ $? -eq 2 ] && grep -q "<action id=\"org.bugos.priority\">" /usr/share/polkit-1/actions/org.bugos.priority.policy' \
+    "Task Manager: the root helper for a higher priority starts (usage, exit 2) and has its polkit action"
 #    - elk effect in [Plugins] bestaat nog in deze KWin (een verkeerde naam zet stilletjes niets uit), en de
 #      schermvullende overzichten van KDE staan voor een nieuwe gebruiker echt uit.
 onbekend=""

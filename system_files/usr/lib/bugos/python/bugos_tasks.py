@@ -29,12 +29,12 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from bugos_base import t   # without Qt: bugos-priority-root runs this file as root
 from bugos_desktop import (  # noqa: F401  (doorgeven: Taakbeheer haalt dit uit bugos_tasks)
     _APPS, ALLEEN_UIT, Opstart, app_info, app_mappen, config_thuis, lees_bureaublad, met_hidden, mooie_naam,
     opstart_lijst, schrijf_veilig, systeem_autostart, vertaald, zet_opstart,
 )
 from bugos_drives import mooie_maat as maat
-from bugos_ui import t
 
 PF_KTHREAD = 0x00200000  # een stukje van de kernel zelf, geen programma
 PAGINA = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
@@ -430,10 +430,11 @@ def _io(map_: Path) -> tuple[int, int]:
     return (gelezen, geschreven) if gelezen >= 0 and geschreven >= 0 else (-1, -1)
 
 
-def processen() -> list[Proces]:
+def processen(pid: int | None = None) -> list[Proces]:
+    """Every process, or only this one."""
     lijst = []
     mijn = mijn_uid()
-    for map_ in proc().iterdir():
+    for map_ in proc().iterdir() if pid is None else [proc() / str(pid)]:
         if not map_.name.isdigit():
             continue
         stat = lees(map_ / "stat")
@@ -1017,6 +1018,8 @@ def end_tree(wortel: ProcesRegel, regels: list[ProcesRegel], hard: bool = False)
 # Priority levels like Windows, as nice values (lower is more important). 'Realtime' is left out on purpose: one busy
 # realtime process can freeze the whole computer.
 PRIORITIES = (("high", -10), ("above_normal", -5), ("normal", 0), ("below_normal", 5), ("low", 19))
+PRIORITY_HELPER = "/usr/libexec/bugos-priority-root"
+PRIORITY_ROUNDS = 5   # how often set_priority looks for threads that started while it was busy
 
 
 def priority_level(nice: int) -> str:
@@ -1031,35 +1034,63 @@ def priority_text(niveau: str) -> str:
 
 
 def renice(pid: int, nice: int) -> None:
-    """Change the priority of one process (the same as 'renice'). On its own so the tests can replace it."""
+    """Change the priority of one thread (the same as 'renice'). On its own so the tests can replace it."""
     os.setpriority(os.PRIO_PROCESS, pid, nice)
 
 
+def thread_priorities(pid: int) -> dict[int, int]:
+    """The nice value of every thread of a process; empty when the process is gone."""
+    found = {}
+    try:
+        numbers = sorted(int(x) for x in os.listdir(proc() / str(pid) / "task") if x.isdigit())
+    except OSError:
+        return {}
+    for tid in numbers:
+        stat = lees(proc() / str(pid) / "task" / str(tid) / "stat")
+        fields = stat[stat.rfind(")") + 2:].split()
+        if len(fields) > 16:   # otherwise this thread just stopped
+            found[tid] = int(fields[16])
+    return found
+
+
 def set_priority(regel: ProcesRegel, nice: int) -> str:
-    """Give a process another priority. Returns 'klaar', 'weg' (no longer running), 'beschermd' (part of BugOS or
-    not yours: never changed here), 'admin' (a higher priority than before needs the administrator password: see
-    renice_admin_command) or 'fout'."""
+    """Give a process another priority. On Linux a priority belongs to a thread, so every thread gets it, also one that
+    starts meanwhile (that one has the priority of the thread that started it, so this ends by itself). When the
+    program gets a lower priority, a thread that is lower already stays as it is: raising takes an administrator.
+
+    Returns 'klaar', 'weg' (no longer running), 'beschermd' (part of BugOS or not yours: never changed here), 'admin'
+    (a higher priority than now, for which the kernel wants an administrator: see renice_admin_command) or 'fout'."""
     if regel.beschermd or not regel.eigen:
         return "beschermd"
-    if not -20 <= nice <= 19:
+    if nice not in [n for _level, n in PRIORITIES]:
         return "fout"
-    if not zelfde_proces(regel.pid, regel.start):
+    now = thread_priorities(regel.pid)
+    if not now or not zelfde_proces(regel.pid, regel.start):
         return "weg"
-    try:
-        renice(regel.pid, nice)
-    except ProcessLookupError:
-        return "weg"
-    except PermissionError:
-        return "admin" if nice < regel.nice else "fout"
-    except OSError:
-        return "fout"
+    lower = nice >= now.get(regel.pid, regel.nice)
+    done: set[int] = set()
+    for _ in range(PRIORITY_ROUNDS):
+        todo = [tid for tid, n in thread_priorities(regel.pid).items()
+                if tid not in done and (n < nice if lower else n != nice)]
+        if not todo:
+            break
+        for tid in todo:
+            try:
+                renice(tid, nice)
+            except ProcessLookupError:
+                pass   # this thread just stopped
+            except PermissionError:
+                return "admin"
+            except OSError:
+                return "fout"
+            done.add(tid)
     return "klaar"
 
 
 def renice_admin_command(regel: ProcesRegel, nice: int) -> list[str]:
-    """A higher priority than before may only be given by an administrator: renice through pkexec (the BugOS password
-    window asks for the password)."""
-    return ["pkexec", "renice", "-n", str(int(nice)), "-p", str(int(regel.pid))]
+    """A higher priority than now, also back to normal, takes an administrator: pkexec asks for the password, and the
+    helper then runs set_priority as root (the threads are read after the password)."""
+    return ["pkexec", PRIORITY_HELPER, str(int(regel.pid)), str(int(regel.start)), str(int(nice))]
 
 
 def file_location(pid: int) -> Path | None:

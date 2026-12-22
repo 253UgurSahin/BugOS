@@ -1,0 +1,52 @@
+#!/usr/bin/python3 -I
+"""bugos-priority-root - Task Manager > Set priority, the part for which the kernel wants an administrator.
+
+Everyone may lower the priority of their own programs. Raising it, also from Low back to Normal, is up to root. Task
+Manager starts this through pkexec (polkit: org.bugos.priority, an administrator's password every time).
+
+It runs the same function as the window (bugos_tasks.set_priority) with the same checks, as the person who asks: only
+one of your own programs, not a part of BugOS, still the same program (a process number can belong to another one by the
+time the password is typed), and only a priority from the menu. The threads are read here, after the password.
+
+    pkexec /usr/libexec/bugos-priority-root <process number> <start time> <nice value>
+
+Exit codes: 0 done, 1 refused (the reason on stderr), 2 wrong use.
+"""
+
+import dataclasses
+import os
+import re
+import sys
+
+# pkexec starts this with a clean environment, so the BUGOS_* overrides only work in the tests.
+sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
+
+import bugos_tasks as bt  # noqa: E402
+
+REFUSED = {"weg": "it no longer runs, or this number belongs to another program now",
+           "beschermd": "a part of BugOS, or a program of another account",
+           "admin": "the kernel does not allow it"}
+
+
+def refuse(why: str) -> int:
+    print(f"bugos-priority-root: {why}", file=sys.stderr)
+    return 1
+
+
+def main(args: list[str]) -> int:
+    values = [str(nice) for _level, nice in bt.PRIORITIES]
+    if len(args) != 3 or not all(re.fullmatch("[0-9]{1,19}", x) for x in args[:2]) or args[2] not in values:
+        print(f"Usage: bugos-priority-root <process number> <start time> <{' | '.join(values)}>", file=sys.stderr)
+        return 2
+    pid, start, nice = (int(x) for x in args)
+    who = os.environ.get("PKEXEC_UID", "")
+    if not who.isdigit():
+        return refuse("only through pkexec")
+    bt.mijn_uid = lambda: int(who)   # look at the processes as the person who asks, not as root
+    row = next(iter(bt.details(bt.processen(pid), {}, [])), None)
+    outcome = bt.set_priority(dataclasses.replace(row, start=start), nice) if row else "weg"
+    return 0 if outcome == "klaar" else refuse(REFUSED.get(outcome, "it did not work"))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -49,6 +49,7 @@ def proces(pid: int, naam: str, groep: str, tijd: int = 10, rss: int = 1000, pss
     velden = ["S", str(ppid), "0", "0", "0", "-1", str(vlaggen), "0", "0", "0", "0", str(tijd), "0", "0", "0",
               "20", "0", "1", "0", str(start), "1000000", str(rss)] + ["0"] * 10
     schrijf(PROC / str(pid) / "stat", f"{pid} ({naam}) " + " ".join(velden) + "\n")
+    schrijf(PROC / str(pid) / "task" / str(pid) / "stat", f"{pid} ({naam}) " + " ".join(velden) + "\n")
     schrijf(PROC / str(pid) / "cgroup", f"0::{groep}\n")
     if pss_kb:
         schrijf(PROC / str(pid) / "smaps_rollup", f"Rss: {pss_kb * 2} kB\nPss: {pss_kb} kB\n")
@@ -429,6 +430,7 @@ def proc2(pid: int, naam: str, groep: str, ppid: int = 1, tijd: int = 10, nice: 
     velden = [staat, str(ppid), "0", "0", "0", "-1", str(0x00400100), "0", "0", "0", "0", str(tijd), "0", "0", "0",
               str(20 + nice), str(nice), str(threads), "0", str(start), "1000000", "2500"] + ["0"] * 10
     schrijf(PROC2 / str(pid) / "stat", f"{pid} ({naam}) " + " ".join(velden) + "\n")
+    schrijf(PROC2 / str(pid) / "task" / str(pid) / "stat", f"{pid} ({naam}) " + " ".join(velden) + "\n")
     schrijf(PROC2 / str(pid) / "cgroup", f"0::{groep}\n")
     schrijf(PROC2 / str(pid) / "smaps_rollup", "Rss: 10000 kB\nPss: 6000 kB\nPrivate_Clean: 1000 kB\n"
                                                 "Private_Dirty: 3000 kB\n")
@@ -727,14 +729,114 @@ try:
     try:
         klopt(bt.set_priority(_rs[10], 5) == "klaar" and _renice == [(10, 5)], "priority: lower for your own process")
         klopt(bt.set_priority(_rs[11], -10) == "admin"
-              and bt.renice_admin_command(_rs[11], -10) == ["pkexec", "renice", "-n", "-10", "-p", "11"],
-              "priority: higher asks for the administrator (pkexec renice)")
+              and bt.renice_admin_command(_rs[11], -10) == ["pkexec", "/usr/libexec/bugos-priority-root", "11",
+                                                            str(_rs[11].start), "-10"],
+              f"B543: a higher priority asks for the administrator, through the helper that looks at the threads after "
+              f"the password ({bt.renice_admin_command(_rs[11], -10)})")
         klopt(bt.set_priority(_rs[20], 5) == "beschermd" and bt.set_priority(_rs[30], 5) == "beschermd"
               and bt.set_priority(_rs[10], 40) == "fout" and bt.set_priority(_dc.replace(_rs[10], start=1), 5) == "weg"
               and _renice == [(10, 5)],
               "priority: never for BugOS parts or other people's processes, not out of range, not a reused number")
+
+
+        # B543: on Linux a priority belongs to a thread, not to a program. Every thread changes, also one that starts
+        # meanwhile. A thread that is lower already (the program's own choice, for work in the background) stays as it
+        # is: raising it would ask for a password. A thread that stops meanwhile is no error.
+        def _draad2(pid: int, tid: int, nice: int) -> None:
+            schrijf(PROC2 / str(pid) / "task" / str(tid) / "stat",
+                    f"{tid} (a (worker) 1) S 1 0 0 0 -1 4194560 0 0 0 0 9 0 0 0 {20 + nice} {nice} 4 0 100 0 0 0 0\n")
+
+        def _renice_t(pid: int, nice: int) -> None:
+            if pid == 112:
+                raise ProcessLookupError(pid)
+            _renice.append((pid, nice))
+            _draad2(10, pid, nice)
+            if len(_renice) == 2:
+                _draad2(10, 140, 0)      # started by a thread that did not have the new priority yet
+            if pid == 140:
+                _draad2(10, 141, 0)
+
+        for _tid, _nice in ((10, 0), (110, 0), (111, 0), (112, 0), (113, 15)):
+            _draad2(10, _tid, _nice)
+        _renice.clear()
+        bt.renice = _renice_t
+        klopt(bt.set_priority(_rs[10], 5) == "klaar"
+              and _renice == [(10, 5), (110, 5), (111, 5), (140, 5), (141, 5)],
+              f"B543: a priority goes to every thread, also to one that starts meanwhile, and not to one that is lower "
+              f"already ({_renice})")
+        _renice.clear()
+        for _tid in (110, 111, 113, 140, 141):
+            _sh.rmtree(PROC2 / "10" / "task" / str(_tid), ignore_errors=True)
+        bt.renice = _nep_renice
+        klopt(bt.set_priority(_dc.replace(_rs[10], nice=0), -5) == "admin" and not _renice,
+              f"B543: a higher priority than the program has now asks for the administrator, whatever the list says "
+              f"({_renice})")
     finally:
         bt.renice = _echt_renice
+        _sh.rmtree(PROC2 / "10" / "task", ignore_errors=True)
+        schrijf(PROC2 / "10" / "task" / "10" / "stat", (PROC2 / "10" / "stat").read_text())
+
+    # B543 with a real program of five threads, and the helper that runs as administrator: the same function with the
+    # same checks. The helper gets a /proc with this one program in it, so its place (cgroup) can be anything.
+    PROC3 = TMP / "proc3"
+    HULP_P = ROOT / "system_files" / "usr" / "libexec" / "bugos-priority-root"
+
+    def _nice_echt(pid: int) -> list[int]:
+        return [int(x.read_text().rsplit(")", 1)[1].split()[16]) for x in Path(f"/proc/{pid}/task").glob("*/stat")]
+
+    def _hulp_p(*args, uid: str | None = str(os.getuid()), groep: str = FF2) -> int:
+        env = {k: v for k, v in os.environ.items() if k != "PKEXEC_UID"}
+        env.update({"BUGOS_PYTHON": str(ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"),
+                    "BUGOS_PROC": str(PROC3)}, **({} if uid is None else {"PKEXEC_UID": uid}))
+        schrijf(PROC3 / str(_echt.pid) / "cgroup", f"0::{groep}\n")
+        return subprocess.run([sys.executable, "-I", str(HULP_P), *map(str, args)], capture_output=True, env=env,
+                              timeout=30).returncode
+
+    _echt = subprocess.Popen([sys.executable, "-c", "import threading, time\nfor _ in range(4): threading.Thread("
+                              "target=time.sleep, args=(60,), daemon=True).start()\nprint('up', flush=True)\n"
+                              "time.sleep(60)"], stdout=subprocess.PIPE)
+    try:
+        _echt.stdout.readline()
+        (PROC3 / str(_echt.pid)).mkdir(parents=True)
+        for _naam3 in ("stat", "status", "task"):
+            (PROC3 / str(_echt.pid) / _naam3).symlink_to(f"/proc/{_echt.pid}/{_naam3}")
+        _start_e = int(Path(f"/proc/{_echt.pid}/stat").read_text().rsplit(")", 1)[1].split()[19])
+        os.environ["BUGOS_PROC"] = str(PROC3)
+        _voor_e = _nice_echt(_echt.pid)
+        _uit_e = bt.set_priority(_dc.replace(_rs[10], pid=_echt.pid, start=_start_e), 5)
+        _na_e = _nice_echt(_echt.pid)
+        klopt(len(_voor_e) == 5 and _uit_e == "klaar" and _na_e == [5] * 5,
+              f"B543: Set priority changes every thread of a real program ({_voor_e} -> {_uit_e} {_na_e})")
+        _goed3 = (_echt.pid, _start_e, 19)
+        _nee_p = {"no arguments": _hulp_p(), "an extra argument": _hulp_p(*_goed3, "x"),
+                  "an option": _hulp_p("--help", _start_e, 19), "a value that is not in the menu": _hulp_p(
+                      _echt.pid, _start_e, -20),
+                  "not through pkexec": _hulp_p(*_goed3, uid=None),
+                  "another program with this number": _hulp_p(_echt.pid, _start_e + 1, 19),
+                  "of another account": _hulp_p(*_goed3, uid=str(os.getuid() + 1)),
+                  "a part of BugOS": _hulp_p(*_goed3, groep=f"{GEBRUIKER}/session.slice/plasma-kwin_wayland.service"),
+                  "of the computer": _hulp_p(*_goed3, groep="/system.slice/sddm.service"),
+                  "gone": _hulp_p(2 ** 22 + 1, _start_e, 19)}
+        klopt(list(_nee_p.values()) == [2] * 4 + [1] * 6 and _nice_echt(_echt.pid) == [5] * 5,
+              f"B543: the helper only takes a priority of the menu for one of your own programs, still running "
+              f"({_nee_p})")
+        _ja_p = _hulp_p(*_goed3)
+        klopt(_ja_p == 0 and _nice_echt(_echt.pid) == [19] * 5,
+              f"B543: the helper changes every thread that it finds after the password ({_ja_p}, "
+              f"{_nice_echt(_echt.pid)})")
+    finally:
+        os.environ["BUGOS_PROC"] = str(PROC2)
+        _echt.kill()
+        _echt.wait()
+    klopt(subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(ROOT / 'system_files/usr/lib/bugos/python')!r}); "
+                          "import bugos_tasks; sys.exit('PySide6' in sys.modules)"], timeout=30).returncode == 0,
+          "B543: what the helper runs as administrator does not load Qt")
+    _pol_p = ROOT / "system_files" / "usr" / "share" / "polkit-1" / "actions" / "org.bugos.priority.policy"
+    _pol_t = _pol_p.read_text() if _pol_p.is_file() else ""
+    klopt(_pol_t.count("<action id=") == 1 and '<action id="org.bugos.priority">' in _pol_t
+          and "exec.path\">/usr/libexec/bugos-priority-root<" in _pol_t and _pol_t.count(">auth_admin<") == 3
+          and os.access(HULP_P, os.X_OK),
+          "B543: an administrator's password every time, for this one helper, and the helper can be started")
     klopt([bt.priority_level(n) for n in (-20, -5, 0, 3, 19)] == ["high", "above_normal", "normal", "below_normal",
                                                                     "low"],
           "priority: nice values shown as Windows levels")
