@@ -592,14 +592,14 @@ bo.venster()
 w = _gevangen[-1]
 w.show()
 _new = look(w)
-klopt(_new[0] == "Haal alles van je oude pc" and _new[1:] == ("Overzetten", False, [])
-      and getattr(w, "last_time_knop", None) is not None and w.last_time_knop.isVisibleTo(w),
+klopt(_new == ("Haal alles van je oude pc", "Overzetten", False, []) and w.last_time_knop.isVisibleTo(w),
       f"B071: window: opened again: ready for a drive, with a button for how it went ({_new})")
-if hasattr(w, "last_time_knop"):
-    w.last_time_knop.click()
+w.last_time_knop.setFocus()
+w.last_time_knop.click()
 _again = look(w)
-klopt(_again == _done and not w.kiezer.isVisibleTo(w) and not w.last_time_knop.isVisibleTo(w)
-      if hasattr(w, "last_time_knop") else False, f"B071: window: that button opens the same summary ({_again})")
+klopt(_again == _done and not w.kiezer.isVisibleTo(w) and not w.last_time_knop.isVisibleTo(w),
+      f"B071: window: that button opens the same summary ({_again})")
+klopt(w.focusWidget() is w.knop, f"B071: window: and the keyboard is on 'Done' then ({w.focusWidget()})")
 shutil.move(AWAY, CLASH)
 _plug = look(w)
 klopt(_plug == ("Haal alles van je oude pc", "Overzetten", True, []) and w.overzicht.isVisibleTo(w)
@@ -625,6 +625,49 @@ klopt("Kies je vorige profiel" in " ".join(_out[3]) and _out[0] == "Bijna alles 
       f"B071: window: after an undo, what is left to do stays too when the stick is out ({_out})")
 shutil.move(AWAY, CLASH)
 w.close()
+_log = json.loads(lb.pad().read_text(encoding="utf-8"))
+for _rows in (None, 5, ["x"]):
+    lb.pad().write_text(json.dumps(dict(_log, uitslagen=_rows)), encoding="utf-8")
+    try:
+        _n, _error = lb.Logboek().oude_uitslagen(), ""
+    except Exception as e:  # noqa: BLE001
+        _n, _error = None, type(e).__name__
+    klopt(_n == [], f"B071: a damaged list in the log ({_rows}): nothing to show, and no error ({_error or _n})")
+_info = (CLASH / "bugos-switch.json").read_bytes()
+(CLASH / "bugos-switch.json").unlink()
+put_files(TMP / "second" / "BugOS-Switch" / "Documents", {"letter.txt": "letter"}, 1_600_000_000)
+w = transfer(CLASH, {"extra"})
+_done = look(w)
+klopt("niet compleet" in " ".join(_done[3]) and not w.kiezer.isVisibleTo(w),
+      "B071: window: a drive with half a copy: the summary says so")
+os.environ["BUGOS_SCHIJVEN"] = str(TMP / "second")
+_swap = look(w)
+klopt(_swap == _done and w.kiezer.isVisibleTo(w) and w.kiezer_kop.isVisibleTo(w) and len(w.kiezer.kaarten) == 1,
+      f"B071: window: swapped for another drive: the summary stays, and you can choose that drive ({_swap})")
+os.environ["BUGOS_SCHIJVEN"] = str(CLASH.parent)
+look(w)
+next(iter(w.kiezer.kaarten.values())).click()
+_first = look(w)
+klopt(_first == _done and not w.kiezer.isVisibleTo(w),
+      f"B071: window: the first drive again: nothing new, only the summary ({_first})")
+for _how in ("swapped", "out, then in"):
+    if _how == "swapped":
+        os.environ["BUGOS_SCHIJVEN"] = str(TMP / "second")
+        look(w)
+        next(iter(w.kiezer.kaarten.values())).click()
+    else:
+        w = transfer(CLASH, {"extra"})
+        os.environ["BUGOS_SCHIJVEN"] = str(TMP / "nothing")
+        look(w)
+        os.environ["BUGOS_SCHIJVEN"] = str(TMP / "second")
+    _second = look(w)
+    klopt(_second == ("Haal alles van je oude pc", "Overzetten", True, []) and w.overzicht.isVisibleTo(w)
+          and w.melding.isVisibleTo(w) and "niet compleet" in w.melding.tekst.text(),
+          f"B071: window: another drive with half a copy ({_how}): its overview, and it says so again ({_second}, "
+          f"{w.melding.isVisibleTo(w)}, {w.melding.tekst.text()!r})")
+    w.close()
+(CLASH / "bugos-switch.json").write_bytes(_info)
+shutil.rmtree(TMP / "second")
 (CLASH / "Extra" / "Work" / _long).unlink()
 shutil.rmtree(WORK)
 for p in _cv:

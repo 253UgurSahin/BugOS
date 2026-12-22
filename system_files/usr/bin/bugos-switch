@@ -483,7 +483,7 @@ def venster() -> int:
             terug_rij.addWidget(self.terug_knop)
             # The summary of the last transfer again (what you still do yourself), also without the stick.
             self.last_time_knop = rustig.tekst_knop(t("Zo ging het", "How it went"))
-            self.last_time_knop.clicked.connect(lambda: self.toon_af(self.last_time))
+            self.last_time_knop.clicked.connect(self.show_last_time)
             self.last_time: list[ot.Uitslag] = []
             terug_rij.addWidget(self.last_time_knop)
             terug_rij.addStretch(1)
@@ -577,12 +577,22 @@ def venster() -> int:
         def toon_af(self, uitslagen: list, zin: str = "") -> None:
             """The page after a transfer: how it went, and 'Done'. Also to read it again later."""
             self.kop_bij("zelf" if any(u.soort != ot.GOED for u in uitslagen) else "klaar", zin)
-            for x in (self.balk, self.wat, self.kiezer_kop, self.kiezer, self.overzicht_kop, self.overzicht):
+            for x in (self.balk, self.wat, self.overzicht_kop, self.overzicht):
                 x.hide()
+            self.other_drives()
             self.toon_samenvatting(uitslagen)
             self.klaar_kop.hide()   # the big title already says how it went
             self.zet_af(True)
             self.knop.setEnabled(True)
+
+        def other_drives(self) -> None:
+            """On that page you only choose a drive when the one it came from is out and another one is in."""
+            for x in (self.kiezer_kop, self.kiezer):
+                x.setVisible(bool(self.kiezer.kaarten) and self.kiezer.gekozen() is None)
+
+        def show_last_time(self) -> None:
+            self.toon_af(self.last_time)
+            self.knop.setFocus()   # the button that had the keyboard is gone
 
         # ---------------------------------------------------------------- de schijf ---
 
@@ -700,8 +710,11 @@ def venster() -> int:
                     sleutel = (gekozen, ot.infobestand(Path(gekozen)).stat().st_mtime)
                 except (OSError, AttributeError):   # geen infobestand (meer): AttributeError op None
                     sleutel = (gekozen, 0)
-            if sleutel == self._overzicht_van or (sleutel is None and self.af):
-                return   # nothing new; or the stick is out after the transfer: how it went stays on screen
+            if self.af and sleutel in (None, self._overzicht_van):
+                self.other_drives()   # the stick is out after the transfer: how it went stays on screen
+                return
+            if sleutel == self._overzicht_van:
+                return
             self._overzicht_van = sleutel
             self.zet_af(False)
             told = self.samenvatting.isVisibleTo(self)   # after 'Done' or an undo: what you still have to do yourself
@@ -709,6 +722,7 @@ def venster() -> int:
                 self.kop_bij()
             if sleutel is not None and told:
                 self.melding.zet("")   # (that was about the stick before this one)
+                self._stick_tekst = ""
             self.toon_overzicht(Path(gekozen) if gekozen else None)
             self.stick_melding()
 

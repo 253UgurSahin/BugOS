@@ -197,8 +197,10 @@ class Logboek:
         return kop + (": " + ", ".join(delen) if delen else "") + "."
 
     def oude_uitslagen(self) -> list:
+        """How the last transfer went, for 'How it went' in the window."""
+        rows = self.data.get("uitslagen")
         return [ot.Uitslag(ot._tekst(u.get("deel"), 30), ot._tekst(u.get("soort"), 10), ot._tekst(u.get("tekst"), 600))
-                for u in self.data.get("uitslagen", []) if isinstance(u, dict)]
+                for u in (rows if isinstance(rows, list) else []) if isinstance(u, dict)]
 
 
 # Het logboek waar de overstap NU in schrijft. None = niets onthouden (bijvoorbeeld in oude tests, of
