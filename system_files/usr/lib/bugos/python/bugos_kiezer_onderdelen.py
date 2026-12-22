@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from bugos_ui import K, LIJN, lijn_pixmap, px, t
+from bugos_base import fit_name
 from bugos_drives import mooie_maat
 from bugos_files_acties import vrije_naam
 from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, thuis, toon_naam, xdg_map
@@ -190,7 +191,7 @@ def vrije_naam_bij(doel: Path, bezet: set[Path]) -> Path:
     stam, ext = doel.stem, doel.suffix
     i = 2
     while True:
-        kandidaat = doel.with_name(f"{stam} ({i}){ext}")
+        kandidaat = doel.with_name(fit_name(stam, ext, f" ({i})"))
         if kandidaat not in bezet and not kandidaat.exists() and not kandidaat.is_symlink():
             return kandidaat
         i += 1

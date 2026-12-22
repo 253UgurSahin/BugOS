@@ -11,11 +11,10 @@ import os
 import re
 import stat
 import struct
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bugos_base import t
+from bugos_base import fit_name, t, temp_beside
 
 # Wat Foto's opent (als Qt het kan lezen; zie bugos-fotos). Geen .svg of .ico: dat zijn geen foto's.
 EXTENSIES = {".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif",
@@ -223,7 +222,7 @@ def schrijf_veilig(pad: Path, data: bytes) -> None:
     """Eerst ernaast, dan in één keer op zijn plek; de rechten blijven. OSError: de oude foto is nog heel."""
     echt = Path(os.path.realpath(pad))
     oud = echt.stat()
-    fd, tijdelijk = tempfile.mkstemp(prefix=f".{echt.name}.", suffix=".bugos-bezig", dir=echt.parent)
+    fd, tijdelijk = temp_beside(echt)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
@@ -387,8 +386,7 @@ def cropped_name(path: Path) -> Path:
     word = t("bijgesneden", "cropped")
     stem = re.sub(rf" \({re.escape(word)}( \d+)?\)$", "", path.stem)
     for n in range(1, 10000):
-        name = f"{stem} ({word}).{path.suffix.lstrip('.')}" if n == 1 else f"{stem} ({word} {n}).{path.suffix.lstrip('.')}"
-        candidate = path.with_name(name if path.suffix else name.rstrip("."))
+        candidate = path.with_name(fit_name(stem, path.suffix, f" ({word})" if n == 1 else f" ({word} {n})"))
         if not candidate.exists():
             return candidate
     raise FileExistsError(path)

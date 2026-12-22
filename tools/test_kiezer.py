@@ -274,6 +274,10 @@ klopt([p.name for p in (bk.vrije_naam_bij(DOCS / "een.txt", set()),
                         bk.vrije_naam_bij(DOCS / "nieuw.txt", {DOCS / "nieuw.txt"}))]
       == ["een (2).txt", "een (3).txt", "nieuw (2).txt"],
       "vrije namen: nooit een bestaand bestand, en ook niet twee keer dezelfde naam in één vraag")
+_long = DOCS / ("n" * 251 + ".txt")
+klopt([(len(p.name), p.name[-8:]) for p in (bk.vrije_naam_bij(_long, {_long}),
+                                            bk.vrije_naam_bij(_long, {_long, DOCS / ("n" * 247 + " (2).txt")}))]
+      == [(255, " (2).txt"), (255, " (3).txt")], "B391: free names fit (255 bytes) when the file has a long name")
 klopt(bk._map_en_naam(str(DOCS / "a.txt")) == (DOCS, "a.txt") and bk._map_en_naam(str(DOCS)) == (DOCS, "")
       and bk._map_en_naam(str(DOCS / "Nieuw.png")) == (DOCS, "Nieuw.png") and bk._map_en_naam(None) == (None, ""),
       "net als Qt: een pad met een bestandsnaam is die map en die naam")

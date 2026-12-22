@@ -245,6 +245,23 @@ def visible_name(name: str) -> str:
     return name.translate(_MARKS)
 
 
+def fit_name(stem: str, ext: str, extra: str = "", limit: int = 255) -> str:
+    """stem + extra + ext as one file name. A name can be 255 bytes long: the stem is cut off when it does not fit."""
+    if len(os.fsencode(ext)) > 40:   # an oddly long "extension": part of the name
+        stem, ext = stem + ext, ""
+    while stem and len(os.fsencode(f"{stem}{extra}{ext}")) > limit:
+        stem = stem[:-1]
+    return f"{stem}{extra}{ext}"
+
+
+def temp_beside(path: Path, suffix: str = ".bugos-bezig") -> tuple[int, str]:
+    """A new hidden file beside path, to write in first and then put in its place (os.replace): the open file and its name,
+    as mkstemp gives them. The name of path can be 255 bytes long itself, so it is cut off where needed (B391)."""
+    import tempfile
+    room = 255 - 8 - len(suffix)   # mkstemp puts 8 characters in between
+    return tempfile.mkstemp(prefix=fit_name(f".{path.name}", ".", limit=room), suffix=suffix, dir=path.parent)
+
+
 def zoeksleutel(tekst: str) -> str:
     """Tekst om in te zoeken: kleine letters zonder accenten, zodat 'izleyici' 'İzleyici' vindt (Turks), 'istanbul'
     'İstanbul tatil.jpg' en 'cafe' 'café' (ook als de é uit twee tekens bestaat, zoals op een Mac) (U268).

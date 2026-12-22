@@ -31,6 +31,8 @@ import subprocess
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from bugos_base import fit_name
+
 OK, CANCELLED, OTHER = 0, 1, 2      # the portal's response codes
 
 # Paper: (our key, GTK name, width mm, height mm). The key is the CUPS PageSize name.
@@ -313,17 +315,17 @@ def default_pdf_path(title: str, folder: Path | None = None) -> Path:
     name = name[:120]
     if name.lower().endswith(".pdf"):
         name = name[:-4]
-    p = folder / f"{name}.pdf"
+    p = folder / fit_name(name, ".pdf")
     n = 2
     while p.exists():
-        p = folder / f"{name} ({n}).pdf"
+        p = folder / fit_name(name, ".pdf", f" ({n})")
         n += 1
     return p
 
 
 def save_pdf(src_fd: int, dst: str) -> bool:
     """Copy the document (the portal's file descriptor) to dst, via a temporary file next to it."""
-    tmp = f"{dst}.part"
+    tmp = Path(dst).with_name(fit_name(Path(dst).name, ".part"))
     try:
         with os.fdopen(os.dup(src_fd), "rb") as f_in, open(tmp, "wb") as f_out:
             try:

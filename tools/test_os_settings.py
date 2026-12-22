@@ -140,6 +140,11 @@ opdr2, _ = vang(bi.zet_achtergrond, str(_stick / "ander" / "vakantie.jpg"))
 _nu = sorted(_eigen.iterdir())
 klopt(len(_nu) == 1 and opdr2 and opdr2[-1][1] == str(_nu[0]) and str(_nu[0]) != str(_kopie),
       f"U343: een andere foto met dezelfde naam wordt echt de nieuwe achtergrond ({[p.name for p in _nu]})")
+# B391: a photo with a long name is copied too (its name got longer than the 255 bytes a name can have).
+(_stick / ("n" * 251 + ".jpg")).write_bytes(b"long name")
+opdr2, _ = vang(bi.zet_achtergrond, str(_stick / ("n" * 251 + ".jpg")))
+klopt([p.read_bytes() for p in _eigen.iterdir()] == [b"long name"] and opdr2[-1][1].startswith(str(_eigen)),
+      f"B391: a photo with a name of 255 bytes is copied as well, and stays when the stick is out ({opdr2[-1][1][:60]})")
 # U356: de huidige eigen foto via een andere weg (een symlink, zoals /home -> /var/home) nog eens kiezen: hij blijft.
 _echt = Path(tempfile.mkdtemp(prefix="bugos-echt-"))
 (_echt / "wallpapers" / "bugos-eigen").mkdir(parents=True)

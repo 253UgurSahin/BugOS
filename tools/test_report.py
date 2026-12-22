@@ -241,6 +241,14 @@ with zipfile.ZipFile(zdest) as z:
     _znamen = z.namelist()
 klopt(len(_znamen) == len(report.file_list()) and all(n.split("/", 1)[1] in report.file_list() for n in _znamen),
       f"archive (.zip by its name): the same files ({len(_znamen)})")
+# B391: a name can be 255 bytes long, and the temporary name beside it was longer than the name itself.
+_long = HOME / "Documents" / "long names"
+_long.mkdir()
+try:
+    report.write_archive(_long / ("n" * 251 + ".zip"), {"a.txt": "a"})
+except OSError as e:
+    print(e)
+klopt([len(p.name) for p in _long.iterdir()] == [255], "B391: a report with a name of 255 bytes can be saved")
 
 # ======================================================================================================= page ===
 lader = importlib.machinery.SourceFileLoader("instellingen", str(ROOT / "system_files" / "usr" / "bin" / "bugos-settings"))

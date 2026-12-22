@@ -31,7 +31,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from bugos_base import t
+from bugos_base import fit_name, t
 
 UNAVAILABLE = "unavailable"
 NEEDS_ADMIN = "Needs an administrator."
@@ -356,7 +356,7 @@ def write_archive(dest: Path, files: dict[str, str], now: float | None = None) -
     now = time.time() if now is None else now
     folder = time.strftime("bugos-report-%Y%m%d-%H%M", time.localtime(now))
     dest = Path(dest)
-    tmp = dest.with_name(f".{dest.name}.part")
+    tmp = dest.with_name(fit_name(f".{dest.name}", ".part"))
     try:
         if dest.suffix.lower() == ".zip":
             with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:

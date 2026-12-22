@@ -433,6 +433,9 @@ pe.resize(_mt, 100, 20)
 klopt((_mk.w, _mk.h) == (180, 60) and _mt.size == 20.0, "resizing keeps the shape; a text grows its letters")
 klopt(pe.edited_name("/a/contract.pdf", True) == "contract (ondertekend).pdf"
       and pe.edited_name("/a/form.PDF") == "form (ingevuld).PDF", "the name of the new PDF")
+klopt(len(pe.edited_name("/a/" + "n" * 251 + ".pdf", True)) == 255
+      and pe.edited_name("/a/" + "n" * 251 + ".pdf", True).endswith("n (ondertekend).pdf"),
+      "B391: the name of the new PDF fits (255 bytes) when the old one has a long name")
 _st = pe.SignatureStore(TMP / "sig" / "h.json")
 klopt(_st.load() is None and _st.save([[(0, 0), (1, 1)]], 2.5) and _st.load() == ([[(0.0, 0.0), (1.0, 1.0)]], 2.5)
       and (_st.path.stat().st_mode & 0o777) == 0o600, "the signature file: kept, only for you")

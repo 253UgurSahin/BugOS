@@ -14,6 +14,8 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+from bugos_base import fit_name
+
 
 # ================================================================ apps ===
 
@@ -243,7 +245,7 @@ def met_hidden(tekst: str, waarde: str) -> str:
 
 def schrijf_veilig(pad: Path, tekst: str) -> None:
     """Eerst naar een tijdelijk bestand, dan in één keer op zijn plek: nooit een half bestand."""
-    tijdelijk = pad.with_name(f".{pad.name}.bugos-nieuw")
+    tijdelijk = pad.with_name(fit_name(f".{pad.name}", ".bugos-nieuw"))
     try:
         tijdelijk.write_text(tekst, encoding="utf-8")
         os.replace(tijdelijk, pad)

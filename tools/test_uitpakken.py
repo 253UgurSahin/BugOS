@@ -494,6 +494,12 @@ d = nieuwe_map()
 (d / "a.zip").write_text("")
 klopt(up.vrije_naam(d / "boek").name == "boek (2)" and up.vrije_naam(d / "a.zip").name == "a (2).zip"
       and up.vrije_naam(d / "nieuw").name == "nieuw", "een vrije naam: 'boek (2)'")
+_long = d / ("n" * 255)
+_long.mkdir()
+(d / ("n" * 251 + ".zip")).write_text("")
+_names = [up.vrije_naam(_long), up.vrije_naam(d / ("n" * 251 + ".zip")), up.pack_name([_long]), up.pack_name([_long], "tar.gz")]
+klopt([(len(p.name), p.name.lstrip("n")) for p in _names] == [(255, " (2)"), (255, " (2).zip"), (255, " (2).zip"), (255, ".tar.gz")],
+      f"B391: the new names fit (255 bytes) when the old one is long ({[(len(p.name), p.name[-10:]) for p in _names]})")
 klopt(up.grootte_tekst(500) == "500 bytes" and up.grootte_tekst(1536) == "1,5 KB"
       and up.grootte_tekst(5 * 1024 ** 3) == "5,0 GB", "groottes in gewone taal")
 
@@ -2005,6 +2011,9 @@ klopt(d.ja.isEnabled() and d.password() == "abc" and not d.ww_fout.text(), "the 
 d.kaarten["tar.gz"].click()
 klopt(d.password() is None and not d.slot.schuif.isChecked() and d.target().name == "map (2).tar.gz",
       "another format: the password is gone")
+d.naam.setText("n" * 255)
+klopt(len(d.target().name) == 255 and d.target().name.endswith("n.tar.gz"),
+      f"B391: a name of 255 bytes fits with its extension too ('…{d.target().name[-9:]}', {len(d.target().name)})")
 d.naam.setText("a/b")
 klopt(not d.ja.isEnabled(), "a name with '/': not allowed")
 d.close()

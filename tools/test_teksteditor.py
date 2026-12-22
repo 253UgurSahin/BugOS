@@ -6,6 +6,7 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_teksteditor.py
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.machinery
 import importlib.util
 import os
@@ -96,6 +97,12 @@ link.symlink_to(doel)
 uit = te.bewaar(link, "b")
 klopt(link.is_symlink() and doel.read_text() == "b" and uit == doel.resolve(),
       "een snelkoppeling blijft een snelkoppeling; het bestand waar hij naar wijst krijgt de tekst")
+# B391: a name can be 255 bytes long, and the hidden temporary name beside it was longer than the name itself.
+for _naam in ("n" * 230 + ".txt", "n" * 251 + ".txt", "日" * 83 + "ab.txt"):
+    (map_ / _naam).write_text("old")
+    with contextlib.suppress(OSError):
+        te.bewaar(map_ / _naam, "new")
+    klopt((map_ / _naam).read_text() == "new", f"B391: a file with a name of {len(os.fsencode(_naam))} bytes can be saved")
 klopt(not [q for q in map_.iterdir() if q.name.endswith(".bugos-bezig")], "geen tijdelijke bestanden achtergelaten")
 try:
     te.bewaar(map_ / "emoji.txt", "😀", "windows-1252")

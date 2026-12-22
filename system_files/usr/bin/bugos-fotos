@@ -19,7 +19,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tempfile
 import threading
 from pathlib import Path
 
@@ -28,6 +27,7 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 import bugos_fotos as fo  # noqa: E402
 import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
+from bugos_base import temp_beside  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, TitleLabel, label, lijn_icoon, maak_app,  # noqa: E402
                       ronde_knop, start, t, uitvoeren, vraag_ja)
 from bugos_titlebar import text_width  # noqa: E402
@@ -1219,7 +1219,7 @@ class Fotos(QWidget):
         if img.isNull():
             return False
         img = img.transformed(QTransform().rotate(90 * k))
-        fd, tijdelijk = tempfile.mkstemp(prefix=f".{pad.name}.", suffix=".bugos-bezig", dir=pad.parent)
+        fd, tijdelijk = temp_beside(pad)
         os.close(fd)
         try:
             schrijver = QImageWriter(tijdelijk, soort.encode())

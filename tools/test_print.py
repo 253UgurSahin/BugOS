@@ -107,6 +107,15 @@ klopt(bp.default_pdf_path("Factuur: maart/april", HOME / "Documents").name == "F
       and bp.default_pdf_path("", HOME / "Documents").name == "Document.pdf"
       and bp.default_pdf_path("a.pdf", HOME / "Documents").name == "a.pdf",
       "PDF: ' (2)' when taken, 'Document' without a title, no '.pdf.pdf'")
+_names = []
+for _i in range(2):      # 120 characters of Japanese are 360 bytes, and a name can be 255 bytes long (B391)
+    _names.append(bp.default_pdf_path("日" * 120, HOME / "Documents"))
+    try:
+        _names[-1].write_text("x")
+    except OSError as e:
+        print(e)
+klopt([(p.exists(), p.name.lstrip("日")) for p in _names] == [(True, ".pdf"), (True, " (2).pdf")],
+      f"B391: PDF: the name fits too when the title is Japanese ({[p.name[-9:] for p in _names]})")
 src = TMP / "src.pdf"
 src.write_bytes(b"%PDF-1.4 hello")
 fd = os.open(src, os.O_RDONLY)
@@ -116,6 +125,11 @@ klopt(ok and (HOME / "Documents/out.pdf").read_bytes() == b"%PDF-1.4 hello"
       and not (HOME / "Documents/out.pdf.part").exists() and os.lseek(fd, 0, 1) >= 0,
       "save: the whole document (from the start), via a temporary file")
 klopt(not bp.save_pdf(fd, str(TMP / "no/such/dir/x.pdf")), "save: an impossible place: False, nothing left behind")
+# B391: a name can be 255 bytes long, and the temporary name beside it was longer than the name itself.
+LONG = HOME / "Documents" / "long names"
+LONG.mkdir()
+klopt(bp.save_pdf(fd, str(LONG / ("n" * 251 + ".pdf"))) and [len(p.name) for p in LONG.iterdir()] == [255],
+      f"B391: a PDF with a name of 255 bytes can be saved ({[len(p.name) for p in LONG.iterdir()]})")
 os.close(fd)
 klopt(not bp.kde_wanted(), "KDE's print window only if you ask for it")
 (HOME / ".config/bugos/print-kde").touch()
@@ -252,6 +266,10 @@ klopt(what == "saved" and detail.endswith("Documents/Notes.pdf") and doc.pageCou
       and doc.pagePointSize(0).width() > doc.pagePointSize(0).height()
       and not (HOME / "Documents/Notes.pdf.part").exists(),
       "save as PDF: this page, lying down, where you chose")
+FakeDialog.answer = bp.Choice(result="pdf", pdf_path=str(LONG / ("m" * 251 + ".pdf")))
+what, detail = bpd.print_document(None, {"title": "x"}, draw, FakeDialog)
+klopt(what == "saved" and Path(detail).is_file() and len(list(LONG.iterdir())) == 2,
+      f"B391: save as PDF: a name of 255 bytes works too ({what})")
 FakeDialog.answer = bp.Choice(result="pdf", pdf_path=str(TMP / "no/such/folder/x.pdf"))
 what, detail = bpd.print_document(None, {"title": "x"}, draw, FakeDialog)
 klopt(what == "failed" and "Opslaan als PDF lukte niet" in detail, "save in a place that does not exist: said plainly")

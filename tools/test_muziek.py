@@ -212,6 +212,13 @@ klopt(ml.read_playlist(PL / "er-niet.m3u") == [] and ml.is_playlist("x.M3U8") an
 ml.write_m3u8(PL / "uit.m3u8", [ml.Entry("/a b/é.mp3", "Zanger - Lied", 61.6), ml.Entry("/c.mp3")])
 klopt((PL / "uit.m3u8").read_text() == "#EXTM3U\n#EXTINF:62,Zanger - Lied\n/a b/é.mp3\n/c.mp3\n"
       and [x.location for x in ml.read_playlist(PL / "uit.m3u8")] == ["/a b/é.mp3", "/c.mp3"], "write .m3u8 and read back")
+# B391: a name can be 255 bytes long, and the temporary name beside it was longer than the name itself.
+_long = PL / "long names"
+try:
+    ml.write_m3u8(_long / ("n" * 250 + ".m3u8"), [ml.Entry("/c.mp3")])
+except OSError as e:
+    print(e)
+klopt([len(p.name) for p in _long.iterdir()] == [255], "B391: a playlist can be saved as a file with a name of 255 bytes")
 
 lists = ml.Playlists(TMP / "lists")
 klopt(lists.names() == [], "no playlists yet")

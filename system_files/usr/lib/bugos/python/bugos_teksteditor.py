@@ -18,11 +18,10 @@ import errno
 import os
 import re
 import stat
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from bugos_base import t
+from bugos_base import t, temp_beside
 
 MAX_GROOTTE = 64 * 1024 * 1024     # groter: geen gewoon tekstbestand meer (de Teksteditor zou heel traag worden)
 
@@ -185,7 +184,7 @@ def bewaar(pad: Path, tekst: str, codering: str = "utf-8", regeleinde: str = "\n
     except FileNotFoundError:
         oud = None
     try:
-        fd, tijdelijk = tempfile.mkstemp(prefix=f".{echt.name}.", suffix=".bugos-bezig", dir=map_)
+        fd, tijdelijk = temp_beside(echt)
     except PermissionError:
         if oud is None or not os.access(echt, os.W_OK):
             raise

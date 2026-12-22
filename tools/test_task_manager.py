@@ -344,6 +344,15 @@ tekst = (eigen / "discord.desktop").read_text()
 klopt((eigen / "discord.desktop").exists() and "Exec=discord --start-minimized" in tekst and "Hidden=false" in tekst,
       "opstarten weer aan (eigen aangepaste versie): het bestand blijft, met Hidden=false")
 klopt(not list(eigen.glob(".*bugos-nieuw")), "opstarten: geen tijdelijke bestanden achtergebleven")
+# B391: a name can be 255 bytes long, and the temporary name beside it was longer than the name itself.
+_long = eigen / ("n" * 247 + ".desktop")
+schrijf(_long, "[Desktop Entry]\nType=Application\nName=Long\nExec=long\n")
+try:
+    bt.zet_opstart({x.naam: x for x in bt.opstart_lijst()}["Long"], False)
+except OSError as e:
+    print(e)
+klopt("Hidden=true" in _long.read_text(), "B391: a program with a file name of 255 bytes can be switched off too")
+_long.unlink()
 # U075: staat een systeem-programma voor de hele computer uit (Hidden=true), dan kun je hem voor jezelf aanzetten.
 schrijf(etc / "chat.desktop", "[Desktop Entry]\nType=Application\nName=Chat\nExec=chat --stil\nHidden=true\n")
 c = {x.naam: x for x in bt.opstart_lijst()}["Chat"]

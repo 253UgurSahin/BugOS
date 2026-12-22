@@ -6,6 +6,7 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_fotos.py
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.machinery
 import importlib.util
 import os
@@ -195,6 +196,16 @@ fo.schrijf_veilig(MAP / "geheim.jpg", b"y")
 klopt((MAP / "geheim.jpg").read_bytes() == b"y" and stat.S_IMODE((MAP / "geheim.jpg").stat().st_mode) == 0o600
       and not [p for p in MAP.iterdir() if p.name.endswith(".bugos-bezig")], "veilig schrijven houdt de rechten")
 (MAP / "geheim.jpg").unlink()
+# B391: a name can be 255 bytes long, and the hidden temporary name beside it was longer than the name itself.
+LONG = THUIS / "long names"
+LONG.mkdir()
+for _naam in ("n" * 231 + ".jpg", "n" * 251 + ".jpg", "日" * 83 + "ab.jpg"):
+    (LONG / _naam).write_bytes(b"x")
+    with contextlib.suppress(OSError):
+        fo.schrijf_veilig(LONG / _naam, b"y")
+    klopt((LONG / _naam).read_bytes() == b"y", f"B391: a photo with a name of {len(os.fsencode(_naam))} bytes can be saved")
+klopt(len(list(LONG.iterdir())) == 3, "B391: no temporary file left")
+shutil.rmtree(LONG)
 
 lader = importlib.machinery.SourceFileLoader("fotos", str(ROOT / "system_files/usr/bin/bugos-fotos"))
 spec = importlib.util.spec_from_loader("fotos", lader)
@@ -355,6 +366,17 @@ w.toon(MAP / "IMG_0001.jpg")   # naar een andere foto: wat nog bewaard moest wor
 p = QImage(str(MAP / "schets.png"))
 klopt(p.width() == 50 and p.height() == 80 and p.pixelColor(49, 0) == QColor("#ff0000"),
       "een PNG: echt gedraaid opgeslagen (de rode punt is mee rechtsom gedraaid)")
+LONG.mkdir()
+_lang = LONG / ("n" * 251 + ".png")
+shutil.copy(MAP / "schets.png", _lang)
+w.open_pad(str(_lang))
+w.draai(1)
+w._draai_klok.stop()
+_gelukt = w.bewaar_draai()
+p = QImage(str(_lang))
+klopt(_gelukt and (p.width(), p.height()) == (80, 50) and len(list(LONG.iterdir())) == 1,
+      f"B391: a PNG with a name of 255 bytes can be rotated too ({w.banner.tekst.text()!r}, {p.width()} x {p.height()})")
+w.open_pad(str(MAP / "IMG_0001.jpg"))
 # Mag je niet veranderen (alleen als we geen root zijn).
 if os.geteuid() != 0:
     os.chmod(MAP / "IMG_0001.jpg", 0o444)
@@ -473,6 +495,15 @@ _n.write_bytes(b"x")
 klopt(fo.cropped_name(MAP / "IMG_0001.jpg").name == "IMG_0001 (bijgesneden 2).jpg"
       and fo.cropped_name(_n).name == "IMG_0001 (bijgesneden 2).jpg", "crop: a second copy gets number 2")
 _n.unlink()
+_copies = []
+for _i in range(3):
+    with contextlib.suppress(OSError):
+        _copies.append(fo.cropped_name(_lang))
+        _copies[-1].write_bytes(b"x")
+klopt([(len(p.name), p.name[p.name.index(" "):]) for p in _copies if p.exists()]
+      == [(255, " (bijgesneden).png"), (255, " (bijgesneden 2).png"), (255, " (bijgesneden 3).png")],
+      f"B391: crop: a photo with a name of 255 bytes gets copies too ({[p.name[-24:] for p in _copies]})")
+shutil.rmtree(LONG)
 _d = fo.camera_details(camera)
 _nieuw = fo.with_camera_details(jpeg(), _d)
 _e = fo.lees_exif(_nieuw)

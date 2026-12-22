@@ -23,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 from bugos_ui import t
+from bugos_base import fit_name
 from bugos_drives import koppelingen
 from bugos_files_plekken import VERBERG_EXT, thuis, toon_naam, visible_name, zit_in
 from PySide6.QtCore import QStorageInfo, QThread, QUrl, Signal
@@ -153,15 +154,6 @@ def _unmark(copy: Path, name: str) -> None:
                 os.chmod(path, stat.S_IMODE(mode) & ~0o111)
         except OSError:
             pass   # copied to another drive that cannot remember it
-
-
-def fit_name(stem: str, ext: str, extra: str = "", limit: int = 255) -> str:
-    """stem + extra + ext as one file name. A name can be 255 bytes long: the stem is cut off when it does not fit."""
-    if len(os.fsencode(ext)) > 40:   # vreemd lange "extensie": gewoon als deel van de naam zien
-        stem, ext = stem + ext, ""
-    while stem and len(os.fsencode(f"{stem}{extra}{ext}")) > limit:
-        stem = stem[:-1]
-    return f"{stem}{extra}{ext}"
 
 
 def vrije_naam(doel: Path) -> Path:

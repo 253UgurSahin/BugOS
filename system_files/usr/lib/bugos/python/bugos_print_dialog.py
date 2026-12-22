@@ -14,6 +14,7 @@ import subprocess
 from pathlib import Path
 
 import bugos_print as bp
+from bugos_base import fit_name
 from bugos_ui import K, Knop, label, lijn_icoon, px, ronde_knop, t
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIntValidator
@@ -435,7 +436,7 @@ def print_document(parent: QWidget | None, request: dict, render, dialog_fn=None
     pages = bp.page_list(c, int(request.get("page_count") or 0), int(request.get("current_page") or 0))
     if c.result == "pdf":
         target = Path(c.pdf_path)
-        part = target.with_name(target.name + ".part")
+        part = target.with_name(fit_name(target.name, ".part"))
         try:
             ok = render(pdf_printer(str(part), c, title), pages) and part.exists()
             if ok:

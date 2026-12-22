@@ -20,7 +20,7 @@ import bugos_brightness as _brightness
 import bugos_config as _c
 import bugos_power as _power
 import bugos_screen_order as _screen_order
-from bugos_base import t
+from bugos_base import fit_name, t
 
 
 # ================================================================== geluid ===
@@ -1480,7 +1480,7 @@ def zet_achtergrond(pad: str) -> bool:
                 # geen verandering en blijft de oude staan (U343).
                 import time
                 bron = Path(pad)
-                doel = eigen / f"{bron.stem}-{int(time.time())}{bron.suffix}"
+                doel = eigen / fit_name(bron.stem, bron.suffix, f"-{int(time.time())}")
                 shutil.copy2(bron, doel)
                 pad = str(doel)
         except OSError:

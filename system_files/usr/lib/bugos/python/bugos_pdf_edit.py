@@ -23,7 +23,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bugos_base import t
+from bugos_base import fit_name, t
 
 # Field flags (PDF 32000, 12.7.3.1 and the tables for each field type), counted from bit 1.
 FF_READONLY = 1 << 0
@@ -709,7 +709,7 @@ def edited_name(path, signed: bool = False) -> str:
     """'contract.pdf' -> 'contract (signed).pdf' / 'form (filled in).pdf': next to the original, which stays."""
     p = Path(path)
     extra = t("ondertekend", "signed") if signed else t("ingevuld", "filled in")
-    return f"{p.stem} ({extra}){p.suffix or '.pdf'}"
+    return fit_name(p.stem, p.suffix or ".pdf", f" ({extra})")
 
 
 # ===================================================================================================== signature

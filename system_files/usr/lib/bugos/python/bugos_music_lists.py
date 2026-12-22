@@ -22,6 +22,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from bugos_base import fit_name
+
 PLAYLIST_EXT = (".m3u", ".m3u8", ".pls")
 MAX_NAME = 120
 MAX_PLAYLIST_BYTES = 4 * 1024 * 1024
@@ -154,7 +156,7 @@ def write_m3u8(path: str | os.PathLike, entries: Iterable[Entry]) -> None:
             lines.append(f"#EXTINF:{round(e.duration) if e.duration else -1},{e.title.replace(chr(10), ' ')}")
         lines.append(e.location)
     path.parent.mkdir(parents=True, exist_ok=True)
-    new = path.with_name(f".{path.name}.new")
+    new = path.with_name(fit_name(f".{path.name}", ".new"))
     new.write_text("\n".join(lines) + "\n", encoding="utf-8")
     os.replace(new, path)
 
