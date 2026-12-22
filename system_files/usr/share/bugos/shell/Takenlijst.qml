@@ -537,6 +537,14 @@ Row {
             // With names: an open app gets its title next to the icon (a pinned app that is not open stays an icon).
             readonly property bool showsName: lijst.namen && !model.IsLauncher
             readonly property string label: (model.ChildCount || 0) > 1 ? lijst.appName(model) : (model.display || lijst.appName(model))
+            // For a screen reader. One icon for an app: the app. A button per window, or a title that you see: which window,
+            // and of which app when the title does not say so.
+            readonly property string spokenName: {
+                const app = lijst.appName(model)
+                if (lijst.groeperen && !showsName)
+                    return app
+                return label.toLowerCase().includes(app.toLowerCase()) ? label : label + " - " + app
+            }
             readonly property real naturalWidth: showsName
                 ? Math.round(Math.min(lijst.maxNameWidth, lijst.knopBreedte + nameWidth.advanceWidth + 10))
                 : lijst.knopBreedte
@@ -551,7 +559,7 @@ Row {
             hoverEnabled: true
             preventStealing: true
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-            Accessible.name: lijst.appName(model)
+            Accessible.name: spokenName
             Accessible.role: Accessible.Button
             Accessible.description: attention ? lijst.tr("Vraagt aandacht", "Needs attention") : ""
             Accessible.onPressAction: lijst.useButton(knop, false, true)

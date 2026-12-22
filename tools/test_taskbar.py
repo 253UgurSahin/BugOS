@@ -50,7 +50,7 @@ from PySide6.QtCore import (  # noqa: E402
     Q_ARG, Q_RETURN_ARG, Property, QAbstractItemModel, QCoreApplication, QEnum, QEvent, QMetaObject, QModelIndex,
     QObject, QPointF, QRect, QRectF, Qt, QUrl, Signal, Slot, qInstallMessageHandler,
 )
-from PySide6.QtGui import QColor, QGuiApplication, QMouseEvent  # noqa: E402
+from PySide6.QtGui import QAccessible, QColor, QGuiApplication, QMouseEvent  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression, qmlRegisterType  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1642,6 +1642,28 @@ for _scale in (1.5, 1):
     wait(50)
     _letters.append(name_text.property("font").pixelSize())
 check(_letters == [12, 18, 12], f"With name: the names grow with Big letters (B206) ({_letters})")
+
+
+def spoken() -> list[str]:
+    """The names of the buttons for a screen reader, of the apps that are open."""
+    return [QAccessible.queryAccessibleInterface(b).text(QAccessible.Text.Name) for b in buttons()
+            if not model.rows[b.property("index")]["IsLauncher"]]
+
+
+# A button per window: a screen reader said the name of the app for each of them (B225).
+_said = {}
+for _names, _grouped in ((True, False), (False, False), (True, True), (False, True)):
+    task_list.setProperty("namen", _names)
+    task_list.setProperty("groeperen", _grouped)   # (this stand-in for the model keeps its rows as they are)
+    wait(50)
+    _said[_names, _grouped] = spoken()
+task_list.setProperty("namen", True)
+task_list.setProperty("groeperen", False)
+wait(50)
+_windows = ["Steam", "Friends List - steam", "Google Chrome"]
+check(_said == {(True, False): _windows, (False, False): _windows, (True, True): _windows,
+                (False, True): ["steam", "steam", "chrome"]},
+      f"a screen reader: which window it is, and of which app; with one icon for an app only the app ({_said})")
 model.calls.clear()
 click_app("Friends List")
 check(model.calls == ["activate:Friends List"] and model.front() == "Friends List",
