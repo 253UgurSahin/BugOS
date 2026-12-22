@@ -21,6 +21,7 @@ Jip-en-Janneke:
 """
 from __future__ import annotations
 
+import math
 import os
 import sys
 from pathlib import Path
@@ -36,8 +37,8 @@ from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, FilterList, Knop, TitleBar, 
 from PySide6.QtCore import (QDateTime, QEasingCurve, QEvent, QLocale, QObject, QPoint, QPointF,  # noqa: E402
                             QPropertyAnimation, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl,
                             Signal)
-from PySide6.QtGui import (QAction, QActionGroup, QColor, QCursor, QFont, QFontMetricsF, QIcon, QImage,  # noqa: E402
-                           QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap)
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QCursor, QFont, QFontMetricsF, QImage,  # noqa: E402
+                           QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPixmapCache)
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer, QVideoSink  # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame,  # noqa: E402
                                QGraphicsOpacityEffect, QHBoxLayout, QLineEdit, QListView, QListWidget,
@@ -284,11 +285,21 @@ def rond(pm: QPixmap, straal: float = 12) -> QPixmap:
     return uit
 
 
-def voorbeeld(jpg: str, duur: int, voortgang: float | None) -> QPixmap:
+def card_picture(jpg: str, duur: int, voortgang: float | None, dpr: float) -> QPixmap:
+    """voorbeeld() for a card on the screen. Qt's picture cache keeps the last ones (Videos.__init__ sets how much): drawn
+    for every video there is, they took half a megabyte each (B557)."""
+    key = f"video {dpr} {bugos_ui.px(12)} {QApplication.font().family()} {K['accent']} {duur // 1000} {voortgang} {jpg}"
+    pm = QPixmapCache.find(key)
+    if pm is None:
+        pm = voorbeeld(jpg, duur, voortgang, dpr)
+        QPixmapCache.insert(key, pm)
+    return pm
+
+
+def voorbeeld(jpg: str, duur: int, voortgang: float | None, dpr: float) -> QPixmap:
     """Het plaatje in het overzicht: het beeld (of een filmpje als er nog geen is), de duur rechtsonder en een
     rood streepje voor hoe ver je was."""
-    dpr = 2.0
-    pm = QPixmap(int(PB * dpr), int(PH * dpr))
+    pm = QPixmap(math.ceil(PB * dpr), math.ceil(PH * dpr))
     pm.setDevicePixelRatio(dpr)
     pm.fill(QColor("#232327"))
     p = QPainter(pm)
@@ -296,10 +307,11 @@ def voorbeeld(jpg: str, duur: int, voortgang: float | None) -> QPixmap:
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     beeld = QPixmap(jpg) if jpg else QPixmap()
     if not beeld.isNull():
-        b = beeld.scaled(int(PB * dpr), int(PH * dpr), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+        b = beeld.scaled(pm.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                          Qt.TransformationMode.SmoothTransformation)
         b.setDevicePixelRatio(dpr)
-        p.drawPixmap(QPointF((PB - b.width() / dpr) / 2, (PH - b.height() / dpr) / 2), b)
+        # (on whole pixels of the screen: half a pixel shows as a dark line along the edge at 125%)
+        p.drawPixmap(QPointF((pm.width() - b.width()) // 2 / dpr, (pm.height() - b.height()) // 2 / dpr), b)
     else:
         verloop = QLinearGradient(0, 0, PB, PH)
         verloop.setColorAt(0, QColor("#2c2c33"))
@@ -341,6 +353,7 @@ class Kaart(QStyledItemDelegate):
     def paint(self, p: QPainter, opt, index) -> None:
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         r = QRectF(opt.rect).adjusted(4, 2, -4, -2)
         gekozen = bool(opt.state & QStyle.StateFlag.State_Selected)
         onder = bool(opt.state & QStyle.StateFlag.State_MouseOver)
@@ -351,10 +364,8 @@ class Kaart(QStyledItemDelegate):
         bugos_ui.paint_item_ring(p, opt, r, 16)
         x = r.x() + (r.width() - PB) / 2
         y = r.y() + 6
-        icoon = index.data(Qt.ItemDataRole.DecorationRole)
-        if isinstance(icoon, QIcon):
-            pm = icoon.pixmap(QSize(PB, PH), 2.0)
-            p.drawPixmap(QRectF(x, y, PB, PH), pm, QRectF(pm.rect()))
+        pm = card_picture(*index.data(DATA + 3), p.device().devicePixelRatioF() if p.device() else 1.0)
+        p.drawPixmap(QRectF(x, y, PB, PH), pm, QRectF(pm.rect()))
         if onder:
             p.setPen(QPen(QColor(255, 255, 255, 60), 1))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -726,6 +737,8 @@ class Videos(QWidget):
 
         self.maker = Plaatjesmaker(self)
         self.maker.klaar.connect(self._plaatje_klaar)
+        # KB, for the cards that you see and the ones you just saw: a 4K screen full of them takes about 20 MB.
+        QPixmapCache.setCacheLimit(max(QPixmapCache.cacheLimit(), 64 * 1024))
 
         # De speler. Het beeld tekent Doek zelf, zodat de knoppen erover kunnen liggen.
         self.speler = QMediaPlayer(self)
@@ -1472,9 +1485,9 @@ class Videos(QWidget):
     def _zet_plaatje(self, it: QListWidgetItem) -> None:
         pad = it.data(DATA)
         jpg, duur = self.maker.plaatje(pad)
-        it.setIcon(QIcon(voorbeeld(jpg, duur, self.plekken.voortgang(pad))))
         it.setData(DATA + 1, bool(jpg))
         it.setData(DATA + 2, self._meta(pad, duur))
+        it.setData(DATA + 3, (jpg, duur, self.plekken.voortgang(pad)))   # what card_picture() draws
 
     def _items(self):
         for lijst in (self.lijst, self.plank, self.q_plank):

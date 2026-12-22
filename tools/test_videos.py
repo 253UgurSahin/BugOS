@@ -223,9 +223,9 @@ spec = importlib.util.spec_from_loader("bugos_videos_app", lader)
 rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
-from PySide6.QtCore import QEvent, QObject, Qt, Slot  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QRect, Qt, Slot  # noqa: E402
 from PySide6.QtDBus import QDBusError  # noqa: E402
-from PySide6.QtGui import QAction, QFont, QKeyEvent  # noqa: E402
+from PySide6.QtGui import QAction, QColor, QFont, QImage, QKeyEvent  # noqa: E402
 from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
@@ -321,6 +321,43 @@ jpg_k, _d = v.maker.plaatje(str(VIDEOS / "kapot.mp4"))
 klopt(jpg_k == "", "een kapotte video: geen plaatje, en het overzicht loopt niet vast")
 klopt((THUIS / ".cache/bugos/video-plaatjes/duren.json").exists() or wacht(
     lambda: (THUIS / ".cache/bugos/video-plaatjes/duren.json").exists(), 3), "de duren worden bewaard")
+
+
+# B557: a picture of half a megabyte was drawn and kept for every video there is, also for the ones you do not see.
+def on_card(lijst, it) -> QImage:
+    """The picture as you see it on this card."""
+    lijst.scrollToItem(it)
+    app.processEvents()
+    r = lijst.visualItemRect(it)
+    return lijst.viewport().grab(QRect(r.x() + (r.width() - rk.PB) // 2, r.y() + 8, rk.PB, rk.PH)).toImage()
+
+
+def alike(a: QImage, b: QImage) -> bool:
+    """The same colours, at seven places from left to right (away from the badge with the length)."""
+    for i in range(1, 8):
+        x, y = (z.pixelColor(z.width() * i // 8, z.height() * 2 // 5) for z in (a, b))
+        if max(abs(x.red() - y.red()), abs(x.green() - y.green()), abs(x.blue() - y.blue())) > 60:
+            return False
+    return True
+
+
+_same = [alike(on_card(v.lijst, v.lijst.item(i)), QImage(v.maker.plaatje(v.lijst.item(i).data(rk.DATA))[0]))
+         for i in range(v.lijst.count()) if v.maker.plaatje(v.lijst.item(i).data(rk.DATA))[0]]
+klopt(_same == [True] * 5, f"every card shows the picture that was made for it ({_same})")
+_drawn: list = []
+_draw = rk.voorbeeld
+rk.voorbeeld = lambda *a: _drawn.append(a) or _draw(*a)
+_videos, v.videos = v.videos, [str(TMP / "none" / f"{i}.mp4") for i in range(400)]
+for i, _p in enumerate(v.videos):
+    v.maker.duren[vd.plaatje_naam(_p)] = 60_000 * (i + 1)
+v.vul_lijst()
+wacht(lambda: bool(_drawn), 2)
+v.lijst.viewport().repaint()
+klopt(v.lijst.count() == 400 and 0 < len(_drawn) < 60, f"B557: 400 videos: only those you see are drawn ({len(_drawn)})")
+rk.voorbeeld = _draw
+v.maker.stop()
+v.videos = _videos
+v.vul_lijst()
 
 v.zoekveld.setText("afl")
 zichtbaar = [v.lijst.item(i).text() for i in range(v.lijst.count()) if not v.lijst.item(i).isHidden()]
@@ -653,6 +690,9 @@ klopt(plank == [lang] and v.plank.isVisibleTo(v) and v.k_verder.isVisibleTo(v),
       f"bovenaan 'Verder kijken' met die video ({[Path(x).name for x in plank]})")
 meta = v.plank.item(0).data(rk.DATA + 2)
 klopt(meta.startswith("nog "), f"op de kaart: hoeveel er nog over is ({meta!r})")
+_line = on_card(v.plank, v.plank.item(0))
+klopt([_line.pixelColor(rk.PB * n // 4, rk.PH - 2) == QColor(rk.K["accent"]) for n in (1, 3)] == [True, False],
+      "and the line at the bottom of its picture is red up to where you were")
 serie = next(v.lijst.item(i) for i in range(v.lijst.count()) if v.lijst.item(i).text() == "Aflevering 1")
 klopt(serie.data(rk.DATA + 2).startswith("Serie · "), f"een video in een submap: de map op de kaart ({serie.data(rk.DATA + 2)!r})")
 v.zoekveld.setText("afl")
