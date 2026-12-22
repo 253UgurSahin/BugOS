@@ -167,7 +167,7 @@ def aantal_bestanden(items: Iterable[Item]) -> int:
 
 def grootte_tekst(n: int) -> str:
     if n < 1024:
-        return t(f"{n} bytes", f"{n} bytes")
+        return t("1 byte", "1 byte") if n == 1 else t("{n} bytes", "{n} bytes").format(n=n)
     for eenheid in ("KB", "MB", "GB", "TB"):
         n /= 1024
         if n < 1024 or eenheid == "TB":

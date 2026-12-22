@@ -68,10 +68,14 @@ class ChangesList(QWidget):
         if not main:
             bits.append(t("Alleen kleinere verbeteringen achter de schermen.", "Only smaller improvements behind the scenes."))
         elif minor:
-            bits.append(t(f"En {minor} kleinere veranderingen (tests, uitleg).",
-                          f"And {minor} smaller changes (tests, documentation)."))
+            bits.append(t("En 1 kleinere verandering (tests, uitleg).",
+                          "And 1 smaller change (tests, documentation).") if minor == 1 else
+                        t("En {n} kleinere veranderingen (tests, uitleg).",
+                          "And {n} smaller changes (tests, documentation).").format(n=minor))
         if more:
-            bits.append(t(f"Nog {more} veranderingen staan niet in deze lijst.", f"{more} more changes are not in this list."))
+            bits.append(t("Nog 1 verandering staat niet in deze lijst.", "1 more change is not in this list.") if more == 1 else
+                        t("Nog {n} veranderingen staan niet in deze lijst.",
+                          "{n} more changes are not in this list.").format(n=more))
         self.klein.setText(" ".join(bits))
         self.klein.setVisible(bool(bits))
         self.open = False

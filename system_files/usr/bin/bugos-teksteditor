@@ -1836,8 +1836,11 @@ class Teksteditor(QWidget):
                                                                             k=c.positionInBlock() + 1))
         totaal = max(0, blad.document().characterCount() - 1)
         gekozen = abs(c.selectionEnd() - c.selectionStart())
-        self.tekens.setText(t("{k} van {n} tekens", "{k} of {n} characters").format(k=gekozen, n=totaal) if gekozen
-                            else t("{n} tekens", "{n} characters").format(n=totaal))
+        if totaal == 1:
+            tekens = t("1 van 1 teken", "1 of 1 character") if gekozen else t("1 teken", "1 character")
+        else:
+            tekens = t("{k} van {n} tekens", "{k} of {n} characters") if gekozen else t("{n} tekens", "{n} characters")
+        self.tekens.setText(tekens.format(k=gekozen, n=totaal))
         self.taal_knop.setText(blad.taal.naam)
         self._status_gewenst[self.taal_knop] = uit
         for a in self.taal_menu.actions():
@@ -2502,7 +2505,8 @@ class Teksteditor(QWidget):
         w.endEditBlock()
         self._markeer(blad)
         aantal = len(spans)
-        self.zoekbalk.teller.setText(t(f"{aantal} keer vervangen", f"Replaced {aantal} times"))
+        self.zoekbalk.teller.setText(t("1 keer vervangen", "Replaced once") if aantal == 1 else
+                                     t("{n} keer vervangen", "Replaced {n} times").format(n=aantal))
         self.zoekbalk.teller.setStyleSheet(f"color: {K['tekst2']};")
         return aantal
 
@@ -2537,8 +2541,13 @@ class Teksteditor(QWidget):
         regels = [f"{tc.plek_tekst(p, kaart)}/{p.name}".lstrip("/") + f"  ({n})" for p, n in lijst[:12]]
         if len(lijst) > 12:
             regels.append(t(f"en nog {len(lijst) - 12}", f"and {len(lijst) - 12} more"))
-        vraag = (t(f"{totaal} keer vervangen in {len(lijst)} bestanden?",
-                   f"Replace {totaal} times in {len(lijst)} files?"))
+        if totaal == 1:
+            vraag = t("1 keer vervangen in 1 bestand?", "Replace once in 1 file?")
+        elif len(lijst) == 1:
+            vraag = t("{n} keer vervangen in 1 bestand?", "Replace {n} times in 1 file?").format(n=totaal)
+        else:
+            vraag = t("{n} keer vervangen in {files} bestanden?",
+                      "Replace {n} times in {files} files?").format(n=totaal, files=len(lijst))
         if not vraag_ja(self, vraag, "\n".join(regels), t("Alles vervangen", "Replace all")):
             return 0
         gedaan, bestanden, mislukt = 0, 0, []
@@ -2567,8 +2576,14 @@ class Teksteditor(QWidget):
         w = self.stapel.currentWidget()
         if isinstance(w, Blad):
             self._markeer(w)
-        self.zoekbalk.teller.setText(t(f"{gedaan} keer vervangen in {bestanden} bestanden",
-                                       f"Replaced {gedaan} times in {bestanden} files"))
+        if gedaan == 1:
+            uitslag = t("1 keer vervangen in 1 bestand", "Replaced once in 1 file")
+        elif bestanden == 1:
+            uitslag = t("{n} keer vervangen in 1 bestand", "Replaced {n} times in 1 file").format(n=gedaan)
+        else:
+            uitslag = t("{n} keer vervangen in {files} bestanden",
+                        "Replaced {n} times in {files} files").format(n=gedaan, files=bestanden)
+        self.zoekbalk.teller.setText(uitslag)
         self.zoekbalk.teller.setStyleSheet(f"color: {K['tekst2']};")
         if mislukt:
             self._fout(t("Niet alles is vervangen", "Not everything was replaced"),

@@ -237,6 +237,13 @@ _meer = [k for k in page.lijst.findChildren(QPushButton) if k.accessibleName() =
 klopt(set(page.knoppen) == set(sa.VOORBEELD_APPS) and all(k.text() == "Remove" for k in page.knoppen.values())
       and len(_meer) == len(page.apps),
       f"my apps: every app keeps Remove and gets '...' ({len(_meer)} of {len(page.apps)})")
+# No app at all: one short line that is true (it said BugOS adds "only something to open photos and PDFs"; B034).
+_apps = list(page.apps)
+page.toon([])
+app.processEvents()   # the layout shows a new row in the next round
+_leeg = [r.uitleg.text() for r in page.lijst.findChildren(bugos_ui.Rij) if not r.isHidden() and r.titel.text() == "No apps yet"]
+klopt(_leeg == ["Apps you install from the Store appear here."], f"my apps: without apps it says where they come from ({_leeg})")
+page.toon(_apps)
 vlc = next(a for a in page.apps if a["id"] == "org.videolan.VLC")
 d = sa.AppOptionsDialog(page, vlc)
 klopt(list(d.buttons) == ["terminate", "repair", "reset"] and [b.text() for b in d.buttons.values()]

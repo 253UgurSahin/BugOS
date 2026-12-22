@@ -736,11 +736,15 @@ def venster() -> int:
             if rest:
                 knop = actie(t("Winkel openen", "Open the Store"))
                 knop.clicked.connect(lambda: start("bugos-store"))
-                self.programmas.voeg(rij("lijn:zoek", t("Nog {n} andere programma's", "{n} other programs").format(
-                    n=len(rest)), ot._kort(rest, 4) + ". " + t("Zoek ze in de Winkel. Staat er een niet in, dan doet een "
-                                                              "ander programma vaak hetzelfde.", "Look for them in the "
-                                                              "Store. If one is not there, another program often does "
-                                                              "the same."), knop))
+                if len(rest) == 1:
+                    kop_t = t("Nog 1 ander programma", "1 other program")
+                    zoek_t = t("Zoek het in de Winkel. Staat het er niet in, dan doet een ander programma vaak hetzelfde.",
+                               "Look for it in the Store. If it is not there, another program often does the same.")
+                else:
+                    kop_t = t("Nog {n} andere programma's", "{n} other programs").format(n=len(rest))
+                    zoek_t = t("Zoek ze in de Winkel. Staat er een niet in, dan doet een ander programma vaak hetzelfde.",
+                               "Look for them in the Store. If one is not there, another program often does the same.")
+                self.programmas.voeg(rij("lijn:zoek", kop_t, ot._kort(rest, 4) + ". " + zoek_t, knop))
             heeft = bool(lijst or rest)
             for x in (self.prog_kop, self.programmas):
                 x.setVisible(heeft)

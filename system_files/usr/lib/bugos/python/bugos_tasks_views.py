@@ -745,10 +745,11 @@ class AdvancedPages:
         onder = {r.pid for w in wortels for r in bt.descendants(w.pid, regels)} | {w.pid for w in wortels}
         if not vraag_ja(self, t("{naam} en alles wat het startte beëindigen?",
                                 "End {naam} and everything it started?").replace("{naam}", naam),
-                        t(f"Dit stopt {len(onder)} processen. Werk dat niet is opgeslagen, kan verloren gaan. "
-                          "Onderdelen van BugOS en processen die niet van jou zijn, blijven draaien.",
-                          f"This stops {len(onder)} processes. Work that is not saved may be lost. Parts of BugOS "
-                          "and processes that are not yours keep running."),
+                        (t("Dit stopt 1 proces.", "This stops 1 process.") if len(onder) == 1 else
+                         t("Dit stopt {n} processen.", "This stops {n} processes.").format(n=len(onder))) + " " +
+                        t("Werk dat niet is opgeslagen, kan verloren gaan. Onderdelen van BugOS en processen die niet "
+                          "van jou zijn, blijven draaien.", "Work that is not saved may be lost. Parts of BugOS and "
+                          "processes that are not yours keep running."),
                         t("Procesboom beëindigen", "End process tree"), enter_is_nee=True):
             return
         melding = self.melding_hier()
@@ -769,7 +770,8 @@ class AdvancedPages:
                 return
             gestopt = uitslag.get("klaar", 0)
             overgeslagen = uitslag.get("beschermd", 0) + uitslag.get("mag_niet", 0)
-            tekst = t(f"{naam}: {gestopt} processen gestopt.", f"{naam}: {gestopt} processes stopped.")
+            tekst = naam + ": " + (t("1 proces gestopt.", "1 process stopped.") if gestopt == 1 else
+                                   t("{n} processen gestopt.", "{n} processes stopped.").format(n=gestopt))
             if overgeslagen:
                 tekst += " " + t(f"{overgeslagen} overgeslagen (hoort bij BugOS of is niet van jou).",
                                  f"{overgeslagen} skipped (part of BugOS or not yours).")

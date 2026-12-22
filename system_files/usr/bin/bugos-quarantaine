@@ -553,10 +553,10 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
                 self.tellers.setText("")
                 return
             n = self.lezer.tellen()
-            tekst = t(f"{n[q.GEBLOKKEERD]} keer tegengehouden · {n[q.TOEGESTAAN]} toegestaan",
-                      f"{n[q.GEBLOKKEERD]} times blocked · {n[q.TOEGESTAAN]} allowed")
+            tekst = t("Tegengehouden: {0} · toegestaan: {1}",
+                      "Blocked: {0} · allowed: {1}").format(n[q.GEBLOKKEERD], n[q.TOEGESTAAN])
             if n[q.MISLUKT]:
-                tekst += t(f" · {n[q.MISLUKT]} mislukt", f" · {n[q.MISLUKT]} failed")
+                tekst += t(" · mislukt: {0}", " · failed: {0}").format(n[q.MISLUKT])
             self.tellers.setText(tekst)
 
         def logboek_tekst(self, code: int | None = None) -> str:
@@ -602,16 +602,22 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             n, grootte = q.omvang(self.map / "home") if self.map else (0, 0)
             self.minuut.stop()
             self.status_bij()
-            tekst = t(f"De app schreef {n} bestanden ({q.maat_tekst(grootte)}) in zijn quarantainemap.",
-                      f"The app wrote {n} files ({q.maat_tekst(grootte)}) into its quarantine folder.")
+            tekst = (t("De app schreef 1 bestand ({size}) in zijn quarantainemap.",
+                       "The app wrote 1 file ({size}) into its quarantine folder.") if n == 1 else
+                     t("De app schreef {n} bestanden ({size}) in zijn quarantainemap.",
+                       "The app wrote {n} files ({size}) into its quarantine folder.")
+                     ).format(n=n, size=q.maat_tekst(grootte))
             if code not in (0, -1) and not self.gestopt_door_jou:
                 tekst += " " + t(f"Hij stopte met code {code}; wat hij zei, staat in uitvoer.log in de map.",
                                  f"It stopped with code {code}; what it said is in uitvoer.log in the folder.")
             if self.lezer is not None:
                 n_weg = self.lezer.tellen()[q.GEBLOKKEERD]
-                tekst += " " + (t(f"De quarantaine blokkeerde {n_weg} pogingen; zie het logboek.",
-                                  f"The quarantine blocked {n_weg} attempts; see the log.") if n_weg else
-                                t("De quarantaine hoefde niets te blokkeren.", "The quarantine did not have to block anything."))
+                tekst += " " + (t("De quarantaine hoefde niets te blokkeren.",
+                                  "The quarantine did not have to block anything.") if not n_weg else
+                                t("De quarantaine blokkeerde 1 poging; zie het logboek.",
+                                  "The quarantine blocked 1 attempt; see the log.") if n_weg == 1 else
+                                t("De quarantaine blokkeerde {n} pogingen; zie het logboek.",
+                                  "The quarantine blocked {n} attempts; see the log.").format(n=n_weg))
             self.uitleg.setText(tekst)
             self.links.hide()
             self.bekijk.setVisible(self.map is not None)

@@ -344,8 +344,9 @@ QLabel#fout {{ color: {K['fout']}; }}
         self.range_error.setVisible(choose and not ok and not empty)
         n = self.req.get("page_count", 0)
         self.range_error.setText(
-            t(f"Dat begrijp ik niet. Typ bijvoorbeeld 1-3, 5 (het document heeft {n} pagina's).",
-              f"I don't understand that. Type for example 1-3, 5 (the document has {n} pages).") if n else
+            t("Dit document heeft 1 pagina. Typ 1.", "This document has 1 page. Type 1.") if n == 1 else
+            t("Dat begrijp ik niet. Typ bijvoorbeeld 1-3, 5 (het document heeft {n} pagina's).",
+              "I don't understand that. Type for example 1-3, 5 (the document has {n} pages).").format(n=n) if n else
             t("Dat begrijp ik niet. Typ bijvoorbeeld 1-3, 5.", "I don't understand that. Type for example 1-3, 5."))
         self.ok_button.setEnabled(ok and not empty)
 

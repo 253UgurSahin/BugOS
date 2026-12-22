@@ -533,7 +533,8 @@ class Veld(QWidget):
         haakjes = self.scherm.haakjes_plakken
         if bt.plakken_is_riskant(tekst, haakjes):
             aantal = len(tekst.replace("\r\n", "\n").rstrip("\n").split("\n"))
-            if not vraag_ja(self, t(f"{aantal} regels plakken?", f"Paste {aantal} lines?"),
+            if not vraag_ja(self, t("1 regel plakken?", "Paste 1 line?") if aantal == 1 else
+                            t("{n} regels plakken?", "Paste {n} lines?").format(n=aantal),
                             t("In de terminal wordt elke regel meteen uitgevoerd, alsof je na elke regel op Enter "
                               "drukt. Plak alleen iets waarvan je weet wat het doet.",
                               "In the terminal every line runs straight away, as if you press Enter after each "

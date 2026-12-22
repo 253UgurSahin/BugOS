@@ -401,7 +401,8 @@ class HoudenDialoog(QDialog):
         self.klok.start()
 
     def zet_teller(self) -> None:
-        self.teller.setText(t("Terug over {n} seconden", "Going back in {n} seconds").format(n=self.rest))
+        self.teller.setText(t("Terug over 1 seconde", "Going back in 1 second") if self.rest == 1 else
+                            t("Terug over {n} seconden", "Going back in {n} seconds").format(n=self.rest))
 
     def tik(self) -> None:
         self.rest -= 1

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import configparser
 import importlib
+import ast
 import importlib.machinery
 import importlib.util
 import json
@@ -269,6 +270,70 @@ _links = [x for x in _sjabloon if "ladybug" in x.lower() and "left" in x.lower()
 klopt(not _links, f"texts: Start is on the taskbar, which is centred: no text sends you to the bottom left ({_links})")
 klopt(not _mist, "vertalingen: template.json is bij (draai anders: python3 tools/collect-translations.py)"
       + (f"; mist {len(_mist)}: {_mist[:2]}" if _mist else ""))
+
+# B033: a text with a count also has words for one: '1 file', not '1 files'. Every t("..", "..") whose English text puts
+# a number before one of these plurals sits next to a comparison with 1 (n == 1, n > 1, ...).
+_COUNTED = ("albums|apps|attempts|bytes|changes|characters|cores|days|devices|differences|documents|files|folders|fonts|"
+            "games|hours|items|lines|minutes|months|networks|packages|pages|parts|people|photos|pictures|printers|"
+            "problems|processes|programs|reports|results|seconds|shortcuts|songs|things|threads|times|updates|videos|weeks")
+# These numbers are never 1, with the reason.
+_NEVER_ONE = {
+    ("bugos_captures.py", "seconds"): "the shortest choice is 15 seconds",
+    ("bugos_files_move.py", "hours"): "max(2, ...)",
+    ("bugos_files_move.py", "seconds"): "rounded to tens",
+    ("bugos_nearby_share.py", "files"): "one file shows its own name",
+    ("bugos-settings", "days"): "only after 7 days",
+    ("bugos-task-manager", "processes"): "Task Manager itself and its Python child are always there",
+    ("bugos_tasks_views.py", "services"): "a running system has many",
+}
+
+
+def _without_one(pad: Path) -> list[str]:
+    bron = pad.read_text(encoding="utf-8")
+    boom = ast.parse(bron)
+    ouder = {k: n for n in ast.walk(boom) for k in ast.iter_child_nodes(n)}
+
+    def met_een(n) -> bool:
+        """Does this piece of code compare something with 1 (or with 2: n < 2, n >= 2)?"""
+        return any(isinstance(c, ast.Compare) and any(isinstance(x, ast.Constant) and x.value in (1, 2)
+                                                      for x in [c.left, *c.comparators]) for c in ast.walk(n))
+    uit = []
+    for n in ast.walk(boom):
+        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "t" and len(n.args) == 2):
+            continue
+        engels = "".join(x.value if isinstance(x, ast.Constant) else "{}" for x in ast.walk(n.args[1])
+                         if (isinstance(x, ast.Constant) and isinstance(x.value, str) and
+                             not isinstance(ouder.get(x), ast.FormattedValue)) or isinstance(x, ast.FormattedValue))
+        m = re.search(rf"(?<!at most )(?<!At most )(?<!at least )(?<!At least )\{{[^}}]*\}} (?:more |smaller |changed |other |firmware )*"
+                      rf"({_COUNTED})\b", engels)
+        if not m or (pad.name, m.group(1)) in _NEVER_ONE or met_een(n.args[1]):
+            continue
+        # The statement it is in, the 'if's around it, and an 'if' before it in the same block that returns.
+        goed, k = False, n
+        while k in ouder and not goed:
+            p = ouder[k]
+            if isinstance(p, (ast.IfExp, ast.If)):
+                goed = met_een(p.test)
+            for blok in ("body", "orelse"):
+                rij = getattr(p, blok, None)
+                if isinstance(rij, list) and k in rij:
+                    goed = goed or any(isinstance(v, ast.If) and met_een(v.test) and isinstance(v.body[-1], ast.Return)
+                                       for v in rij[:rij.index(k)])
+            if isinstance(p, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                break
+            k = p
+        if not goed:
+            uit.append(f"{pad.name}:{n.lineno} {engels[:60]!r}")
+    return uit
+
+
+_een = []
+for _p in sorted(_vm.BRONNEN.rglob("*")):
+    if _p.is_file() and "__pycache__" not in _p.parts and (
+            _p.suffix == ".py" or _p.read_bytes()[:40].startswith(b"#!/usr/bin/python3")):
+        _een += _without_one(_p)
+klopt(not _een, f"texts: every text with a count has words for one ('1 file', not '1 files') "
+                f"({len(_een)} without: {'; '.join(_een)})")
 
 # X002: every action, GitHub's own (actions/*) included, is pinned to a full commit (a tag like @v4 can move)
 los = []

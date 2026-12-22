@@ -519,7 +519,8 @@ class Gezondheid:
         if self.temperatuur is not None:
             delen.append(f"{self.temperatuur:.0f} °C")
         if self.uren is not None:
-            delen.append(t(f"{self.uren} uur aan geweest", f"powered on for {self.uren} hours"))
+            delen.append(t("1 uur aan geweest", "powered on for 1 hour") if self.uren == 1 else
+                         t("{n} uur aan geweest", "powered on for {n} hours").format(n=self.uren))
         if self.versleten is not None:
             delen.append(t(f"{self.versleten}% versleten", f"{self.versleten}% worn"))
         return " · ".join(delen)

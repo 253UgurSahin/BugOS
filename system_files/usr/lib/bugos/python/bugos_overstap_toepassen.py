@@ -981,7 +981,8 @@ def _muis(ins: dict) -> list[Uitslag]:
             _onthoud("kde", bestand="kdeglobals", groep="KDE", sleutel="WheelScrollLines",
                      oud=bi.kde_lees("kdeglobals", "KDE", "WheelScrollLines", "") or None)
             bi.kde_schrijf("kdeglobals", "KDE", "WheelScrollLines", str(regels))
-        gedaan.append(t("{n} regels per tikje", "{n} lines per notch").format(n=regels))
+        gedaan.append(t("1 regel per tikje", "1 line per notch") if regels == 1 else
+                      t("{n} regels per tikje", "{n} lines per notch").format(n=regels))
     if mislukt:
         return [Uitslag("instellingen", ZELF, t("Muis: niet alles lukte. Kijk in Instellingen > Muis en touchpad.",
                                                 "Mouse: not everything worked. Check Settings > Mouse and touchpad."))]

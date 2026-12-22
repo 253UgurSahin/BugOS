@@ -388,7 +388,9 @@ class Taakbeheer(AdvancedPages, Venster):
         """The short list of what is in this computer (the card at the top of Performance, and Copy)."""
         hw = self.hw
         cpu = hw.cpu
-        kernen = t(f"{cpu.cores} kernen, {cpu.threads} threads", f"{cpu.cores} cores, {cpu.threads} threads")
+        kernen = ", ".join((
+            t("1 kern", "1 core") if cpu.cores == 1 else t("{n} kernen", "{n} cores").format(n=cpu.cores),
+            t("1 thread", "1 thread") if cpu.threads == 1 else t("{n} threads", "{n} threads").format(n=cpu.threads)))
         schijf = hw.disk
         soort = {"nvme": "SSD (NVMe)", "ssd": "SSD", "hdd": t("harde schijf", "hard disk"), "usb": "USB",
                  "mmc": "eMMC"}.get(schijf.kind, "")

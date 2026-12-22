@@ -201,8 +201,10 @@ class ShortcutsPage(Blad):
                 continue
             g = self._kaart(kop)
             for c in deel:
-                aantal = Chip(str(len(c.shortcuts)), "grijs")
-                aantal.setAccessibleName(t("{n} sneltoetsen", "{n} shortcuts").format(n=len(c.shortcuts)))
+                n = len(c.shortcuts)
+                aantal = Chip(str(n), "grijs")
+                aantal.setAccessibleName(t("1 sneltoets", "1 shortcut") if n == 1 else
+                                         t("{n} sneltoetsen", "{n} shortcuts").format(n=n))
                 r = Rij("toetsenbord" if area == "system" else "apps", c.name, "", aantal, klikbaar=True, pijl=True)
                 r.geklikt.connect(lambda cid=c.id: self.open_deel(cid))
                 g.voeg(r)
@@ -303,6 +305,8 @@ class ShortcutsPage(Blad):
                               "goed")
             return
         if vraag_ja(self, t("Alle sneltoetsen terugzetten?", "Reset all shortcuts?"),
+                    t("1 veranderde sneltoets gaat terug naar de standaard.",
+                      "1 changed shortcut goes back to its default.") if len(werk) == 1 else
                     t("{n} veranderde sneltoetsen gaan terug naar de standaard.",
                       "{n} changed shortcuts go back to their defaults.").format(n=len(werk)),
                     t("Terugzetten", "Reset"), enter_is_nee=True):

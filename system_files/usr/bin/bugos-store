@@ -2839,8 +2839,9 @@ class GamePage(QWidget):
         facts = Kaart(marge=20, ruimte=10)
         verdict = games_compat.proton_verdict(game)
         if verdict:
-            proton = t("{} · {} meldingen", "{} · {} reports").format(PROTON_WORD[verdict],
-                                                                     count_text(game.proton["reports"]))
+            reports = game.proton["reports"]
+            proton = (t("{} · {} melding", "{} · {} report") if reports == 1 else
+                      t("{} · {} meldingen", "{} · {} reports")).format(PROTON_WORD[verdict], count_text(reports))
         else:
             proton = t("Te weinig meldingen", "Not enough reports")
         self.proton = label(proton)
