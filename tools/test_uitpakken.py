@@ -632,6 +632,28 @@ def logica(soort: str) -> None:
         klopt(e.soort == "stop" and not (d / "stop.zip").exists() and not list(d.glob(".bugos-inpak*")),
               "inpakken stoppen: geen halve zip")
 
+    # B104: files from before 1980, the first year a zip knows. Everything that comes from /usr on BugOS is of 1 January 1970.
+    d = nieuwe_map()
+    (d / "wallpapers/old").mkdir(parents=True)
+    for naam, wanneer in (("old.jpg", 1), ("new.jpg", 1_700_000_000), ("later.jpg", 5_700_000_000), ("old", 1)):
+        if naam != "old":
+            (d / "wallpapers" / naam).write_text(naam)
+        os.utime(d / "wallpapers" / naam, (wanneer, wanneer))
+    for fmt, ww in [(f, None) for f in up.pack_formats()] + ([("zip", "geheim")] if up.can_password("zip") else []):
+        doel, uit = up.pack_name([d / "wallpapers"], fmt), nieuwe_map()
+        try:
+            up.inpakken([d / "wallpapers"], doel, fmt=fmt, password=ww)
+            up.uitpakken(doel, uit, ww)
+        except (up.Fout, ValueError) as e:
+            klopt(False, f"pack files of 1970 and 2150 as {fmt}: {e!r}")
+            continue
+        klopt(bestanden_in(uit / "wallpapers") == {"later.jpg": "later.jpg", "new.jpg": "new.jpg", "old": "/", "old.jpg": "old.jpg"},
+              f"pack files of 1970 and 2150 as {fmt}{' with a password' if ww else ''} ({bestanden_in(uit)})")
+    d = nieuwe_map()
+    shutil.copytree(BOEK, d / "boek")
+    (d / "foto.jpg").write_bytes(b"jpg")
+    up.inpakken([d / "boek", d / "foto.jpg"], d / "boek.zip")
+
     # Packing as 7z, tar.gz and tar.xz (7z and a password need libarchive).
     met_lib = up.libarchive() is not None
     klopt(up.pack_formats() == (["zip", "7z", "tar.gz", "tar.xz"] if met_lib else ["zip", "tar.gz", "tar.xz"]),
@@ -1213,6 +1235,15 @@ klopt(wacht(lambda: w.stapel.currentWidget() is w.leeg) and w.banner.tekst.text(
 # Een los .gz-bestand.
 w.open_pad(str(A / "rapport.txt.gz"))
 klopt(wacht(lambda: w.stapel.currentWidget() is w.lijst_rand) and namen_in_lijst(w) == ["rapport.txt"], "los .gz-bestand")
+
+# B104: when packing fails, the reason is never that you have to download the new zip again.
+echte_pack, up._pack_zip = up._pack_zip, lambda *_a: 1 // 0
+(W / "x.txt").write_text("x")
+w.inpakken([W / "x.txt"])
+w.wacht_op_klus()
+up._pack_zip = echte_pack
+klopt(w.banner.tekst.text() == "'x.zip' kon niet gemaakt worden." and not (W / "x.zip").exists(),
+      f"packing that fails: {w.banner.tekst.text()!r}")
 
 # Bestanden erop slepen: inpakken als zip.
 sleep = TMP / "sleep"

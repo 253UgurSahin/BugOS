@@ -1180,10 +1180,10 @@ def _pack_zip(lijst_: list[tuple[Path, str]], tijdelijk: str, voortgang, stop) -
         for pad, naam in lijst_:
             if stop is not None and stop():
                 raise Fout("stop")
+            info = zipfile.ZipInfo.from_file(pad, naam, strict_timestamps=False)      # (before 1980 it becomes 1980)
             if naam.endswith("/"):
-                z.writestr(zipfile.ZipInfo.from_file(pad, naam), b"")
+                z.writestr(info, b"")
                 continue
-            info = zipfile.ZipInfo.from_file(pad, naam)
             info.compress_type = zipfile.ZIP_DEFLATED
             with open(pad, "rb") as bron, z.open(info, "w", force_zip64=True) as uit:
                 while True:

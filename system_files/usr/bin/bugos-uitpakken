@@ -331,6 +331,7 @@ class Klus(QThread):
         except up.Fout as e:
             self.fout = e
         except Exception as e:  # noqa: BLE001 - een fout in een archief mag het venster nooit laten vallen
+            print(f"bugos-uitpakken: {e!r}", file=sys.stderr)      # (for the journal)
             self.fout = up.Fout("kapot", repr(e))
 
 
@@ -1281,15 +1282,17 @@ class Uitpakken(QWidget):
                                                         f"Done: '{doel.name}' is next to your files."), "goed"))
 
         def mislukt(fout: up.Fout) -> None:
+            tekst = fout.uitleg(doel.name) if fout.soort in ("stop", "ruimte", "schrijven") else t(
+                "'{name}' kon niet gemaakt worden.", "'{name}' could not be made.").format(name=doel.name)
             if self.modus == "inpakken":
                 if fout.soort == "stop":
                     self.close()
                     return
-                self.melding(fout.uitleg(doel.name), "fout", blijf=True)
+                self.melding(tekst, "fout", blijf=True)
                 self._toon_klaar_scherm()
                 return
             self.stapel.setCurrentWidget(self.lijst_rand if self.items else self.leeg)
-            self.melding(fout.uitleg(doel.name), "info" if fout.soort == "stop" else "fout")
+            self.melding(tekst, "info" if fout.soort == "stop" else "fout")
 
         self._start_klus(doe, klaar, mislukt)
 
