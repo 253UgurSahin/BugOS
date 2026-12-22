@@ -720,6 +720,11 @@ for signal_, text in (("show-info", swipe), ("show-error", "Your account has exp
 klopt(ui.log[1:] == [("info", "Veeg met uw rechter wijsvinger over de lezer"), ("fout", "Je account is verlopen."),
                      ("info", "Something else")],
       f"PAM's lines are in the language of BugOS, and as they are without a translation ({ui.log[1:]})")
+# An empty line stays empty: the "translation" of "" is the header of the catalogue.
+mo_file("fprintd", "nl", "", "Project-Id-Version: fprintd\nContent-Type: text/plain; charset=UTF-8\n")
+gettext._translations.clear()
+NepSessie.alle[0].zend("show-info", "")
+klopt(ui.log[-1] == ("info", ""), f"an empty line of PAM stays empty ({ui.log[-1]})")
 
 # De wachtrij: één tegelijk, MAX_WACHTEND erachter, de rest meteen 'nee'.
 gestart = []

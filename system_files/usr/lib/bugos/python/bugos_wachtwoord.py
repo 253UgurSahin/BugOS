@@ -473,7 +473,7 @@ def polkit_locale(taal: str | None = None, lang: str | None = None) -> str:
 def pam_text(text: str) -> str:
     """What PAM says, in the language of BugOS: polkit's helper runs without a language, so it always speaks English.
     fprintd ('Swipe your right index finger ...') and PAM itself have these sentences in their own translations."""
-    for domain in ("fprintd", "Linux-PAM"):
+    for domain in ("fprintd", "Linux-PAM") if text else ():   # (the translation of "" is the header of the catalogue)
         translated = gettext.translation(domain, languages=[polkit_locale()], fallback=True).gettext(text)
         if translated != text:
             return translated
