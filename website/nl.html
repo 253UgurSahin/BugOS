@@ -373,13 +373,13 @@ code { font-family: var(--f-code); font-size: .9em; }
 .nul .uitleg { color: var(--nacht-tekst2); max-width: 36rem; margin: 30px auto 0; font-size: clamp(18px, 1.5vw, 20px); }
 
 /* overstappen */
-.stappen { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; counter-reset: stap; }
+.stappen { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; counter-reset: stap; }
 .stappen li { background: var(--bg2); border-radius: 24px; box-shadow: var(--tegel-rand); padding: 26px 24px 28px; display: grid; gap: 10px; align-content: start; }
 .stappen .nr { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font: 600 14px/1 var(--f-code); color: var(--tekst2); background: var(--vlak); box-shadow: var(--tegel-rand); margin-bottom: 10px; }
 .stappen li:first-child .nr { background: var(--rood); color: #fff; box-shadow: none; }
 .stappen p { color: var(--tekst2); font-size: 16.5px; }
-@media (max-width: 1100px) { .stappen { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 520px) { .stappen { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .stappen { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .stappen { grid-template-columns: 1fr; } }
 .win-figuur { margin: clamp(56px, 7vw, 88px) auto 0; max-width: 940px; }
 .win-venster { border-radius: 12px; overflow: hidden; background: #FFFFFF; border: 1px solid var(--lijn); box-shadow: var(--schaduw-groot); }
 .win-balk { display: flex; align-items: center; gap: 10px; height: 36px; padding-left: 14px; background: #F3F3F3; color: #1F1F1F; font: 400 13px/1 "Segoe UI", system-ui, sans-serif; border-bottom: 1px solid #E5E5E5; }
@@ -1175,14 +1175,16 @@ html[data-motion="paused"] [data-depth=""]:hover {
   <div class="wrap">
     <div class="kop-blok">
       <span class="label">Overstappen</span>
-      <h2 class="rv">Van Windows naar BugOS in vier stappen.</h2>
+      <h2 class="rv">Van Windows naar BugOS, stap voor stap.</h2>
       <p class="lead rv">Het programmaatje BugOS Switch doet het zware werk op je Windows-computer. Er gebeurt niets tot jij op een knop drukt.</p>
     </div>
     <ol class="stappen">
       <li class="rv"><span class="nr">1</span><h3>Controleren</h3><p>Kan je computer BugOS aan? BugOS Switch kijkt het voor je na.</p></li>
       <li class="rv" style="--d:.06s"><span class="nr">2</span><h3>Kies wat meegaat</h3><p>Bestanden, bladwijzers, achtergrond, instellingen, wifi-namen en printers. Wachtwoorden nooit. Je ziet meteen hoe groot je USB-stick moet zijn.</p></li>
-      <li class="rv" style="--d:.12s"><span class="nr">3</span><h3>USB-stick maken</h3><p>BugOS wordt gedownload, gecontroleerd en op de stick gezet. Daarvan start je straks je computer.</p></li>
-      <li class="rv" style="--d:.18s"><span class="nr">4</span><h3>Bestanden meenemen</h3><p>Een kopie van wat je koos gaat op diezelfde stick. Waar BugOS komt, kies je in het installatieprogramma op de stick.</p></li>
+      <li class="rv" style="--d:.12s"><span class="nr">3</span><h3>USB-stick maken</h3><p>BugOS wordt gedownload, gecontroleerd en op de stick gezet. Wat er op de stick stond, wordt gewist.</p></li>
+      <li class="rv" style="--d:.18s"><span class="nr">4</span><h3>Bestanden meenemen</h3><p>Een kopie van wat je koos gaat op diezelfde stick.</p></li>
+      <li class="rv" style="--d:.06s"><span class="nr">5</span><h3>Vanaf de stick starten</h3><p>Laat de stick erin en start de computer opnieuw. Druk bij het opstarten op F12, F11, F9 of Esc (dat verschilt per computer) en kies de stick. Kijk eerst rond: er is nog niets aan je computer veranderd.</p></li>
+      <li class="rv" style="--d:.12s"><span class="nr">6</span><h3>BugOS installeren</h3><p>Druk op "BugOS installeren" en kies waar het komt: naast Windows, of in plaats van Windows. Daarna zet BugOS je bestanden met één knop terug.</p></li>
     </ol>
     <div class="knoppen stap-uit rv">
       <a class="knop knop-rood" href="https://github.com/253UgurSahin/BugOS/releases/latest/download/BugOS-Switch.zip">Download BugOS Switch</a>

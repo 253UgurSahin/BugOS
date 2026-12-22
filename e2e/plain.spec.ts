@@ -44,4 +44,14 @@ for (const p of PAGES) {
     expect(words.y + words.height).toBeLessThanOrEqual(picture.y);
     await expect(figure.getByText(p.buttons)).toHaveCount(0);
   });
+
+  test(`F01-W2 the steps from Windows go on until BugOS is installed (${p.lang})`, async ({ page }) => {
+    await page.goto(p.path);
+    const section = page.locator('#overstappen');
+    const steps = section.getByRole('list').first().getByRole('listitem');
+    await expect(steps).toHaveCount(6);
+    await expect(steps.nth(4)).toContainText('F12');
+    await expect(steps.last()).toContainText(p.install);
+    await expect(section.getByRole('heading', { level: 2 })).not.toContainText(/four|vier/i);
+  });
 }

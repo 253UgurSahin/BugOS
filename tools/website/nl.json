@@ -502,8 +502,8 @@
    "Je computer is van jou. BugOS verzamelt niets, laat geen reclame zien en vraagt nooit om een account. Deze website gebruikt ook geen cookies."
   ],
   [
-   "From Windows to BugOS in four steps.",
-   "Van Windows naar BugOS in vier stappen."
+   "From Windows to BugOS, step by step.",
+   "Van Windows naar BugOS, stap voor stap."
   ],
   [
    "The little BugOS Switch program does the heavy lifting on your Windows computer. Nothing happens until you press a button.",
@@ -1178,8 +1178,8 @@
    ">BugOS Switch</a> kijkt het voor je na.</p>"
   ],
   [
-   "BugOS is downloaded, checked and put on the stick. You start your computer from it later.",
-   "BugOS wordt gedownload, gecontroleerd en op de stick gezet. Daarvan start je straks je computer."
+   "BugOS is downloaded, checked and put on the stick. What was on the stick is erased.",
+   "BugOS wordt gedownload, gecontroleerd en op de stick gezet. Wat er op de stick stond, wordt gewist."
   ],
   [
    "<h3>Take your files</h3>",
@@ -1190,8 +1190,8 @@
    "Bestanden, bladwijzers, achtergrond, instellingen, wifi-namen en printers. Wachtwoorden nooit. Je ziet meteen hoe groot je USB-stick moet zijn."
   ],
   [
-   "A copy of what you chose goes on that same stick. Where BugOS goes, you choose in the installer on the stick.",
-   "Een kopie van wat je koos gaat op diezelfde stick. Waar BugOS komt, kies je in het installatieprogramma op de stick."
+   "A copy of what you chose goes on that same stick.",
+   "Een kopie van wat je koos gaat op diezelfde stick."
   ],
   [
    "Version 2026.11.27-1",
@@ -1200,6 +1200,22 @@
   [
    "This is an example. BugOS Switch checks your own computer when you open it there.",
    "Dit is een voorbeeld. BugOS Switch kijkt naar je eigen computer als je het daar opent."
+  ],
+  [
+   "<h3>Start from the stick</h3>",
+   "<h3>Vanaf de stick starten</h3>"
+  ],
+  [
+   "Leave the stick in and restart the computer. While it starts, press F12, F11, F9 or Esc (it differs per computer) and choose the stick. Look around first: nothing on your computer has changed yet.",
+   "Laat de stick erin en start de computer opnieuw. Druk bij het opstarten op F12, F11, F9 of Esc (dat verschilt per computer) en kies de stick. Kijk eerst rond: er is nog niets aan je computer veranderd."
+  ],
+  [
+   "<h3>Install BugOS</h3>",
+   "<h3>BugOS installeren</h3>"
+  ],
+  [
+   "Press \"Install BugOS\" and choose where it goes: next to Windows, or in place of Windows. After that, BugOS puts your files back with one button.",
+   "Druk op \"BugOS installeren\" en kies waar het komt: naast Windows, of in plaats van Windows. Daarna zet BugOS je bestanden met één knop terug."
   ]
  ]
 }
