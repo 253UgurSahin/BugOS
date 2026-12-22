@@ -1035,6 +1035,72 @@ klopt(los.isVisible() and [r["tekst"] for r in los.property("platteRegels").toVa
       "rechts klikken op Steam: zijn menu")
 roep(los, "sluit")
 wacht()
+# A menu with more rows than fit on the screen (a tray app with a long menu, More apps with many windows): the arrow keys
+# walked out of view, and it opened in the middle when you had scrolled the time before (B214).
+_long = [{"tekst": f"Game {n}", "aan": True} for n in range(1, 41)]
+roep(los, "openOp", None, 100, 100, _long, None)
+wacht(200)
+
+
+def in_menu(kind=None):
+    """What the menu has: its scrolling list, its rows from top to bottom, or the marked row as (text, in view)."""
+    def walk(item):
+        yield item
+        for c in item.childItems():
+            yield from walk(c)
+    view = next(i for i in walk(los.contentItem()) if i.metaObject().className().startswith("QQuickFlickable"))
+    if kind is None:
+        return view
+    rows = [i for i in walk(view) if i.metaObject().indexOfProperty("index") >= 0 and i.width() > 0]
+    if kind == "rows":
+        return rows
+    top = view.mapFromItem(rows[los.property("gekozen")], QPointF(0, 0)).y()
+    return _long[los.property("gekozen")]["tekst"], top >= 0 and top + rows[0].height() <= view.height()
+
+
+_fit = int(in_menu().height() // in_menu("rows")[0].height())
+_walk = []
+for _key, _times in ((Qt.Key.Key_Down, 1), (Qt.Key.Key_Down, _fit + 4), (Qt.Key.Key_Up, 3), (Qt.Key.Key_Up, _fit + 2),
+                     (Qt.Key.Key_Down, 1)):
+    for _ in range(_times):
+        QTest.keyClick(los, _key)
+    wacht(60)
+    _walk.append(in_menu("marked"))
+klopt(5 < _fit < 30 and [w[0] for w in _walk] == ["Game 1", f"Game {_fit + 5}", f"Game {_fit + 2}", "Game 40", "Game 1"]
+      and all(w[1] for w in _walk) and in_menu().property("contentY") == 0,
+      f"a menu higher than the screen: the arrow keys keep the marked row in view ({_fit} of 40 rows fit; {_walk})")
+# The mouse stays where it is while the rows move under it: it does not take the mark from the arrow keys.
+_middle = QPoint(100, los.height() // 2)
+for _y in (1, 0):
+    QTest.mouseMove(los, _middle + QPoint(0, _y))
+    wacht(60)
+_by_mouse = los.property("gekozen")
+_steps = []
+for _ in range(_fit):
+    QTest.keyClick(los, Qt.Key.Key_Down)
+    wacht(30)
+    _steps.append(los.property("gekozen") - _by_mouse)
+QTest.mouseMove(los, _middle + QPoint(0, 3))
+wacht(60)
+_moved = los.property("gekozen")
+klopt(_by_mouse >= 0 and _steps == list(range(1, _fit + 1)) and in_menu().property("contentY") > 0
+      and _moved != _by_mouse and in_menu("rows")[_moved].contains(in_menu("rows")[_moved].mapFromScene(QPointF(_middle))),
+      f"the mouse marks the row it moves to, not the rows that scroll under it (row {_by_mouse}, then {_steps}, then {_moved})")
+_bar = los.findChild(QObject, "menuScroll")
+_shown = [bool(_bar and _bar.isVisible()), round(_bar.y() / in_menu().height(), 2) if _bar else None]
+roep(los, "sluit")
+wacht()
+roep(los, "openOp", None, 100, 100, _long, None)
+wacht(200)
+klopt(in_menu().property("contentY") == 0 and los.property("gekozen") == -1,
+      f"opened again, it starts at the top ({in_menu().property('contentY')})")
+klopt(_shown[0] and _shown[1] > 0.2 and _bar.isVisible() and _bar.y() < 10, f"a bar at the side says that there is more ({_shown})")
+roep(los, "openOp", None, 100, 100, _long[:3], None)
+wacht()
+klopt(los.isVisible() and not _bar.isVisible(), "no bar in a menu that fits")
+roep(los, "sluit")
+wacht()
+
 # The wheel on the quick menu button: 5 % for each notch (120). A touchpad sends many small events, for the same distance
 # together as much as one notch. Each of them was a whole step, so one small swipe took the volume to about 95 % (B197).
 

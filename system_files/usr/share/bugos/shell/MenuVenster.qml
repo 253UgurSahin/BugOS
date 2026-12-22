@@ -20,6 +20,7 @@ LaagVenster {
     property var platteRegels: []
     property var terug: null
     property int gekozen: -1
+    property var pointer: null           // where the mouse was last in this window, since it opened
     signal dicht()
 
     width: Math.round(280 * schaal)
@@ -44,6 +45,8 @@ LaagVenster {
         kolom.forceLayout()   // de hoogte van de nieuwe regels nu al weten (anders past hij niet boven de taakbalk)
         terug = terugFunctie
         gekozen = -1
+        pointer = null
+        lijst.contentY = 0
         const sb = scherm ? scherm.width : 1280
         const sh = scherm ? scherm.height : 800
         const h = Math.min(kolom.implicitHeight + 12, sh - onderRand - bovenRand - 16)
@@ -76,9 +79,21 @@ LaagVenster {
             const r = platteRegels[i]
             if (!r.scheiding && !r.kopje && r.aan !== false) {
                 gekozen = i
+                // In a menu higher than the screen the marked row stays in view, with the row before and after it.
+                const row = rows.itemAt(i)
+                const top = Math.min(row.y - row.height, Math.max(lijst.contentY, row.y + 2 * row.height - lijst.height))
+                lijst.contentY = Math.max(0, Math.min(top, lijst.contentHeight - lijst.height))
                 return
             }
         }
+    }
+    // The mouse marks the row it moves to, not a row that comes under it: the menu opens there, or the arrow keys scroll it.
+    function follow(area, index) {
+        const place = area.mapToItem(null, area.mouseX, area.mouseY)
+        const moved = pointer !== null && (place.x !== pointer.x || place.y !== pointer.y)
+        pointer = place
+        if (moved)
+            gekozen = index
     }
 
     // Dicht als je ergens anders klikt (het menu verliest de focus). Maar alleen als het sinds het openen echt actief
@@ -116,6 +131,7 @@ LaagVenster {
                 id: kolom
                 width: lijst.width
                 Repeater {
+                    id: rows
                     model: menu.platteRegels
                     delegate: Item {
                         id: regel
@@ -136,8 +152,8 @@ LaagVenster {
                             visible: !regel.modelData.scheiding
                             anchors.fill: parent
                             radius: 6
-                            color: (muis.containsMouse || menu.gekozen === regel.index) && !regel.modelData.kopje
-                                   && regel.modelData.aan !== false ? menu.o.knopHover : "transparent"
+                            color: menu.gekozen === regel.index && !regel.modelData.kopje && regel.modelData.aan !== false
+                                   ? menu.o.knopHover : "transparent"
                         }
                         Image {
                             id: plaatje
@@ -176,12 +192,25 @@ LaagVenster {
                             anchors.fill: parent
                             hoverEnabled: true
                             enabled: !regel.modelData.scheiding
-                            onEntered: menu.gekozen = regel.index
+                            onEntered: menu.follow(muis, regel.index)
+                            onPositionChanged: menu.follow(muis, regel.index)
                             onClicked: menu.kies(regel.index)
                         }
                     }
                 }
             }
+        }
+
+        Rectangle {
+            objectName: "menuScroll"     // more rows than fit: where you are in the menu
+            visible: lijst.contentHeight > lijst.height + 1
+            anchors.right: parent.right
+            anchors.rightMargin: 2
+            y: lijst.y + lijst.visibleArea.yPosition * lijst.height
+            width: 3
+            height: lijst.visibleArea.heightRatio * lijst.height
+            radius: 1.5
+            color: menu.o.tekst2
         }
     }
 }
