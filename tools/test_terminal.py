@@ -503,6 +503,18 @@ for command, key in ((b"sleep 31\r", "c"), (b"sleep 32\r", "\\")):
         pomp(ss, sch, s_max=0.3)
 klopt(stopped == [("sleep", None)] * 2, f"started by a program that ignores Ctrl+C: it still stops a command here ({stopped})")
 ss.stop()
+# B450: a program that the Terminal was started with (an installer, Vim from Start) is running too, for as long as it runs. A
+# shell that waits for you is not.
+(THUIS / "install.sh").write_text("read answer\n")
+seen = []
+for command in (["/bin/sleep", "20"], ["/bin/bash", str(THUIS / "install.sh")], ["/bin/bash", "-c", "read answer; echo"],
+                ["/bin/bash", "--norc", "-i"], ["/bin/bash", "--rcfile", "/dev/null", "-O", "extglob", "-i"], None):
+    ss = bt.Sessie(command, str(THUIS), None, 60, 10)
+    time.sleep(0.3)
+    seen.append((ss.voorgrond(), bool(ss.voorgrond_opdracht())))
+    ss.stop()
+klopt(seen == [("sleep", True), ("bash", True), ("bash", True), (None, False), (None, False), (None, False)],
+      f"a program that the Terminal was started with counts as running, a shell does not ({seen})")
 try:
     bt.Sessie(["/bestaat/niet"], None, None, 40, 5)
     klopt(False, "een programma dat niet bestaat geeft een fout")
@@ -813,6 +825,23 @@ v3 = w.nieuw()
 wacht_op(lambda: v3.sessie is not None and re.search(r"[$#]", v3.scherm.alles()))
 v3.stuur(b"exit\r")
 klopt(wacht_op(lambda: w.tabs.count() == 1), "exit in een tabblad: het tabblad gaat dicht")
+
+# B450: started with a program: closing asks as well.
+w5 = app_mod.Terminal({"map": str(THUIS), "opdracht": ["/bin/bash", str(THUIS / "install.sh")], "hold": True})
+w5.show()
+klopt(wacht_op(lambda: w5.tabs.tabText(0) == "bash"), f"the tab is named after the program ({w5.tabs.tabText(0)})")
+vragen.clear()
+antwoord["ja"] = False
+w5.close()
+klopt(w5.isVisible() and vragen == ["Terminal sluiten?"], f"closing while the installer still runs: asks first ({vragen})")
+w5.veld().stuur(b"yes\r")
+wacht_op(lambda: w5.veld().sessie is None)
+vragen.clear()
+w5.close()
+klopt(not w5.isVisible() and not vragen, f"and not when it is done ({vragen})")
+antwoord["ja"] = True
+w.activateWindow()
+QTest.qWaitForWindowActive(w)
 
 # Klaar met een foutcode: het tabblad blijft, Enter start opnieuw.
 v4 = w.nieuw(opdracht=["/bin/bash", "-c", "exit 4"])

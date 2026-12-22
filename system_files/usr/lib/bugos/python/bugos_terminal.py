@@ -1388,6 +1388,22 @@ def _eigen_terminal() -> None:
             signal.signal(s, signal.SIG_DFL)
 
 
+_SHELLS = {"bash", "sh", "dash", "zsh", "fish", "ksh", "mksh", "tcsh", "csh", "nu", "xonsh", "elvish", "pwsh"}
+
+
+def _waits_for_you(command: list[str]) -> bool:
+    """Is this a shell in which you type commands (zsh -l), and not one that runs a script (bash install.sh, sh -c ...)?"""
+    if os.path.basename(command[0]) not in _SHELLS:
+        return False
+    rest = iter(command[1:])
+    for a in rest:
+        if a in ("--rcfile", "--init-file", "-o", "-O", "+o", "+O"):
+            next(rest, None)                   # (the next word belongs to this option)
+        elif not a.startswith(("-", "+")):
+            return False
+    return True
+
+
 class Sessie:
     """Een programma (meestal de shell) in een pseudo-terminal. lees() geeft wat het programma schreef (b"" als er
     nu niets is, None als het programma klaar is), schrijf() stuurt toetsen."""
@@ -1460,31 +1476,29 @@ class Sessie:
         """De afsluitcode als het programma klaar is, anders None."""
         return self.proces.poll()
 
-    def voorgrond(self) -> str | None:
-        """Het programma dat nu vooraan draait (htop, vim, sudo...), of None als de shell zelf wacht op jou."""
+    def _front(self) -> int:
+        """The number of the program in front, or 0 when the shell waits for you. A program that the Terminal was started
+        with counts too: closing the window would stop an installer half-way (B450)."""
         if self.fd < 0 or self.klaar() is not None:
-            return None
+            return 0
         try:
             groep = os.tcgetpgrp(self.fd)
         except OSError:
-            return None
-        if groep <= 0 or groep == self.pid:
-            return None
+            return 0
+        return 0 if groep == self.pid and _waits_for_you(self.opdracht) else max(groep, 0)
+
+    def voorgrond(self) -> str | None:
+        """Het programma dat nu vooraan draait (htop, vim, sudo...), of None als de shell zelf wacht op jou."""
         try:
-            with open(f"/proc/{groep}/comm", encoding="utf-8", errors="replace") as f:
+            with open(f"/proc/{self._front()}/comm", encoding="utf-8", errors="replace") as f:
                 return f.read().strip() or None
-        except OSError:
+        except OSError:                        # (there is no program 0)
             return None
 
     def voorgrond_opdracht(self) -> list[str]:
         """The whole command line of the program in front (for ssh: which computer), or [] if none."""
-        if self.fd < 0 or self.klaar() is not None:
-            return []
         try:
-            groep = os.tcgetpgrp(self.fd)
-            if groep <= 0 or groep == self.pid:
-                return []
-            with open(f"/proc/{groep}/cmdline", "rb") as f:
+            with open(f"/proc/{self._front()}/cmdline", "rb") as f:
                 return [a.decode("utf-8", "replace") for a in f.read().split(b"\0") if a]
         except OSError:
             return []
