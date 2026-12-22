@@ -411,5 +411,79 @@ klopt('--annotation org.opencontainers.image.created=' in bouw,
 klopt(re.search(r"^permissions:\n  contents: read$", bouw, re.M) is not None,
       "build.yml: standaard alleen leesrechten voor elke job")
 
+# B171: computers with BugOS only accept a signed update. build.yml moved 'latest' first and signed after that, so a signing
+# service that is down for a moment, or a secret that is gone, left every computer with an update it has to refuse. Here the
+# real steps of build.yml run in order, as GitHub does (bash -e -o pipefail), with stand-ins for sudo, podman, skopeo and
+# cosign: 'the registry' is a folder with a file per tag (its digest), and a file per signature.
+try:
+    import yaml  # noqa: PLC0415
+except ImportError:
+    yaml = None
+    print("(no PyYAML here: the steps that publish are not run)")
+
+
+def _publish(secret: str, cosign: bool = True, owner: str = "253UgurSahin", tags: str = "latest 2026.12.22"):
+    """(did the job succeed, the tags in the registry, the signed digests) of the steps from 'Uploaden' on."""
+    tmp = Path(tempfile.mkdtemp(dir=TMP))
+    (tmp / "tags").mkdir()
+    (tmp / "signed").mkdir()
+    (tmp / "bin").mkdir()
+    (tmp / "tags" / "latest").write_text("sha256:old")
+    for name, text in {
+        "sudo": 'exec "$@"',
+        "podman": f'''[ "$1" = push ] || {{ cat >/dev/null; exit 0; }}
+            while [ $# -gt 0 ]; do [ "$1" = --digestfile ] && f=$2; to=$1; shift; done
+            printf sha256:new | tee "$f" >"{tmp}/tags/${{to##*:}}"''',
+        "skopeo": f'''[ "$1" = copy ] || exit 1
+            for a; do from=$to; to=$a; done
+            printf %s "${{from##*@}}" >"{tmp}/tags/${{to##*:}}"''',
+        "cosign": f'''[ "$1" = sign ] || {{ cat >/dev/null; exit 0; }}
+            {"" if cosign else 'echo "Error: 503 Service Unavailable" >&2; exit 1'}
+            for a; do last=$a; done; [ "$(cat "{tmp}/tags/latest")" = sha256:old ] || touch "{tmp}/too-early"
+            touch "{tmp}/signed/${{last##*@}}"'''}.items():
+        (tmp / "bin" / name).write_text("#!/usr/bin/env bash\n" + text + "\n")
+        (tmp / "bin" / name).chmod(0o755)
+    key = "ja" if secret else "nee"
+    env = {"PATH": f"{tmp}/bin:/usr/bin:/bin", "GITHUB_ENV": str(tmp / "env"), "GITHUB_REPOSITORY_OWNER": owner,
+           "HEEFT_SLEUTEL": key, "REGISTRY": f"ghcr.io/{owner.lower()}", "TAGS": tags, "COSIGN_PRIVATE_KEY": secret,
+           "COSIGN_PASSWORD": ""}
+    steps = yaml.safe_load(bouw)["jobs"]["bouwen"]["steps"]
+    first = next(i for i, step in enumerate(steps) if step.get("name", "").startswith("Uploaden"))
+    good = True
+    for step in steps[first:]:
+        known = {"github.event_name": "schedule", "env.HEEFT_SLEUTEL": key}
+        wanted = [re.fullmatch(r"([\w.]+) (==|!=) '([^']*)'", x.strip()).groups() for x in step.get("if", "").split("&&") if x.strip()]
+        if "run" not in step or not all((known[a] == c) == (op == "==") for a, op, c in wanted):
+            continue
+        missing = [x for x in re.findall(r"\$\{?([A-Z_]+)", step["run"]) if x not in {**step.get("env", {}), **os.environ} and
+                   not x.startswith(("GITHUB_", "DIGEST"))]
+        run = step["run"].replace("/tmp/digest", f"{tmp}/digest").replace("${{ matrix.image }}", "bugos")
+        run = re.sub(r"\$\{\{[^}]*\}\}", "x", run)
+        more = dict(x.split("=", 1) for x in (tmp / "env").read_text().splitlines()) if (tmp / "env").exists() else {}
+        r = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", run], env={**env, **more}, capture_output=True, text=True)
+        good = r.returncode == 0 and not missing
+        if not good:
+            break
+    return (good, {t.name: t.read_text() for t in (tmp / "tags").iterdir()}, sorted(x.name for x in (tmp / "signed").iterdir()),
+            (tmp / "too-early").exists())
+
+
+if yaml is not None:
+    _r = _publish("key")
+    klopt(_r == (True, {"latest": "sha256:new", "2026.12.22": "sha256:new"}, ["sha256:new"], False),
+          f"B171: publishing: first the version, then the signature, and only then 'latest', the same image ({_r})")
+    _r = _publish("key", cosign=False)
+    klopt(not _r[0] and _r[1]["latest"] == "sha256:old",
+          f"B171: signing does not work: the job fails and 'latest' stays the BugOS that computers accept ({_r})")
+    _r = _publish("")
+    klopt(_r == (False, {"latest": "sha256:old"}, [], False),
+          f"B171: the secret is gone in BugOS' own repository: the job fails, nothing is published ({_r})")
+    _r = _publish("", owner="somebody")
+    klopt(_r == (True, {"latest": "sha256:old"}, [], False),
+          f"B171: a fork without the secret builds and publishes nothing ({_r})")
+    _r = _publish("key", tags="claude-test")
+    klopt(_r == (True, {"latest": "sha256:old", "claude-test": "sha256:new"}, ["sha256:new"], False),
+          f"B171: another branch gets its own signed tag, and leaves 'latest' alone ({_r})")
+
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)

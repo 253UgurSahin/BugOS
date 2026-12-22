@@ -11,7 +11,7 @@ It uses the same method as Universal Blue and Bazzite: [cosign](https://docs.sig
 
 | Part | Where | What it does |
 |---|---|---|
-| Private key | GitHub secret `SIGNING_SECRET` (and `SIGNING_PASSWORD` if the key has one) | `build.yml` signs every BugOS it pushes. Without the secret it skips this and shows a warning. |
+| Private key | GitHub secret `SIGNING_SECRET` (and `SIGNING_PASSWORD` if the key has one) | `build.yml` pushes a new BugOS under its version number, signs it, and only then makes it `latest`. Without the secret nothing is published, and in this repository the build fails. |
 | Public key | `system_files/etc/pki/containers/bugos.pub` | `build_files/system.sh` (run by `build.sh`) adds a rule to `/etc/containers/policy.json`: images from `ghcr.io/253ugursahin` need this signature. Without the file nothing is checked (as before). |
 | Switching over | `bugos-ondertekend.service` | Runs once on every installed PC: moves it from "no check" to "check the signature" (`rpm-ostree rebase ostree-image-signed:...`). It takes effect at the next restart, like an update. |
 

@@ -549,21 +549,23 @@ jobs:
       - name: Testen in het gebouwde beeld (naam, pictogrammen, diensten, stijl; elk programma laadt)
         run: sudo podman run --rm -v "$PWD:/repo:ro" --entrypoint /usr/bin/bash localhost/${{ matrix.image }}:build /repo/tools/test_image.sh
 
+      # Not 'latest' yet: computers update to that one, and refuse it without a signature (B171). See 'Ondertekenen'.
       - name: Uploaden naar GitHub Packages
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && env.HEEFT_SLEUTEL == 'ja'
         env:
           REGISTRY: ${{ steps.meta.outputs.registry }}
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
-          for tag in ${TAGS}; do
+          for tag in ${TAGS#latest }; do
             sudo podman push --digestfile /tmp/digest localhost/${{ matrix.image }}:build "${REGISTRY}/${{ matrix.image }}:${tag}"
           done
           echo "DIGEST=$(cat /tmp/digest)" >> "$GITHUB_ENV"
 
       # Ondertekenen: computers met BugOS installeren alleen een update met deze handtekening
       # (zie build_files/system.sh, "Ondertekende updates"). De sleutel staat als geheim in GitHub
-      # (SIGNING_SECRET, gemaakt met "cosign generate-key-pair"); zonder dat geheim slaan we dit over.
+      # (SIGNING_SECRET, gemaakt met "cosign generate-key-pair"). Without it nothing is published: a fork can still
+      # build, and in BugOS' own repository the job fails, because then the secret is gone by mistake.
       - name: Ondertekenen hulpmiddel (cosign)
         if: github.event_name != 'pull_request' && env.HEEFT_SLEUTEL == 'ja'
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
@@ -572,11 +574,13 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           REGISTRY: ${{ steps.meta.outputs.registry }}
+          TAGS: ${{ steps.meta.outputs.tags }}
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
           COSIGN_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
           if [ -z "${COSIGN_PRIVATE_KEY}" ]; then
-            echo "::warning::Geen SIGNING_SECRET: deze BugOS is niet ondertekend. Zie docs/ONDERTEKENEN.md."
+            echo "::warning::No SIGNING_SECRET: this BugOS is not signed and not published. See docs/ONDERTEKENEN.md."
+            if [ "${GITHUB_REPOSITORY_OWNER,,}" = 253ugursahin ]; then exit 1; fi
             exit 0
           fi
           echo "${{ secrets.GITHUB_TOKEN }}" | cosign login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -586,3 +590,8 @@ jobs:
           # worden zodra de openbare sleutel in BugOS staat (2026-11-17, nagedaan met een wegwerpsleutel).
           cosign sign -y --new-bundle-format=false --use-signing-config=false \
             --key env://COSIGN_PRIVATE_KEY "${REGISTRY}/${{ matrix.image }}@${DIGEST}"
+          # Signed: now it can be 'latest'. Exactly what was signed, and only on main.
+          if [ "${TAGS}" != "${TAGS#latest }" ]; then
+            sudo skopeo copy --preserve-digests "docker://${REGISTRY}/${{ matrix.image }}@${DIGEST}" \
+              "docker://${REGISTRY}/${{ matrix.image }}:latest"
+          fi
