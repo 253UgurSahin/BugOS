@@ -28,6 +28,7 @@ Het startmenu op de taakbalk (QML) roept dit aan en krijgt JSON terug.
 
 import configparser
 import errno
+import functools
 import getpass
 import json
 import mimetypes
@@ -53,6 +54,7 @@ import bugos_brightness as brightness  # noqa: E402
 import bugos_quick_tiles as qt  # noqa: E402
 from bugos_base import visible_name  # noqa: E402
 from bugos_desktop import quarantine_can_start  # noqa: E402
+from bugos_power import system_batteries  # noqa: E402
 
 HOME = Path.home()
 
@@ -99,6 +101,7 @@ CATEGORIE = [
 
 # De pagina's van BugOS Instellingen, zodat zoeken in het startmenu ze ook vindt.
 # (pagina, nl, en, icoon, extra zoekwoorden)
+# Only the pages with an icon or words of their own here: every other page comes from the index (instellingen_apps).
 INSTELLINGEN = [
     ("wifi", "Wifi en internet", "Wi-Fi and internet", "network-wireless", "wifi wlan internet netwerk wachtwoord network wifi wi-fi wlan internet network wireless password cable ethernet connection"),
     ("bluetooth", "Bluetooth", "Bluetooth", "network-bluetooth", "bluetooth koptelefoon muis toetsenbord headphones bluetooth headphones earbuds mouse keyboard phone pair pairing wireless"),
@@ -118,6 +121,8 @@ INSTELLINGEN = [
     ("spelen", "Gamen en programmeren", "Gaming and coding", "applications-games", "game spel spelen gamen game-modus fps steam ontwikkelaar ontwikkelaarsmodus programmeren code containers lichte stand game mode gaming games fps counter developer developer mode coding programming vscode containers docker light mode old computer"),
     ("updates", "Updates", "Updates", "system-software-update", "updates bijwerken versie terug vorige versie taakbeheer back-up updates update upgrade version roll back rollback previous version task manager backup"),
     ("over", "Over deze computer", "About this computer", "computer", "opslag schijfruimte computernaam over versie processor geheugen systeem info about about this computer version processor cpu memory ram name computer system info information"),
+    # Not in the index: it lists the settings of KDE.
+    ("geavanceerd", "Geavanceerd", "Advanced", "systemsettings", "geavanceerde instellingen alle instellingen kde systeeminstellingen advanced settings all settings kde system settings"),
 ]
 
 
@@ -473,9 +478,21 @@ def alle_apps() -> list[dict]:
 
 
 def instellingen_apps() -> list[dict]:
-    """De pagina's van BugOS Instellingen als 'apps', alleen voor het zoeken."""
+    """De pagina's van BugOS Instellingen als 'apps', alleen voor het zoeken. Those of INSTELLINGEN first, then every other
+    page of the index, so a new page is found without a line here (B212)."""
+    pages, own = list(INSTELLINGEN), {page[0] for page in INSTELLINGEN}
+    for key, page in settings_index()[0].items():
+        try:
+            title = page["title"]
+            if key not in own:
+                pages.append((key, title.get("nl") or title["en"], title["en"], "bugos-settings", page.get("keywords") or ""))
+        except (KeyError, TypeError, AttributeError):
+            continue
+    hidden = hidden_pages()
     uit = []
-    for pagina, nl, en, icoon, zoek in INSTELLINGEN:
+    for pagina, nl, en, icoon, zoek in pages:
+        if pagina in hidden:
+            continue
         naam = t(nl, en)
         uit.append({
             "id": f"instelling-{pagina}",
@@ -497,6 +514,65 @@ def steam_installed() -> bool:
         or Path("/usr/bin/steam").exists()
 
 
+def _in_sys(folder: str) -> list[Path]:
+    """What the kernel lists in a folder of /sys: every Bluetooth adapter, battery, USB device..."""
+    try:
+        return list((Path(os.environ.get("BUGOS_SYS", "/sys")) / folder).iterdir())
+    except OSError:
+        return []
+
+
+def _word(path: Path) -> str:
+    """The text of a small file, without the end of the line; nothing when it is not there."""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def bluetooth_switched_off() -> bool:
+    """Airplane mode, or a key on the computer: the adapter is gone then, but its switch (rfkill) is still there (U165).
+    Only a switch that is really off: some laptops have one without an adapter (U188)."""
+    return any(_word(r / "type") == "bluetooth" and "1" in (_word(r / "soft"), _word(r / "hard"))
+               for r in _in_sys("class/rfkill"))
+
+
+def _usb_device_in(rules: str) -> bool:
+    """Is a USB device plugged in that these udev rules name?"""
+    text = _word(Path(rules)).lower()
+    ids = [(_word(d / "idVendor").lower(), _word(d / "idProduct").lower()) for d in _in_sys("bus/usb/devices")]
+    return any(re.search(rf'{{idvendor}}=="{re.escape(vendor)}".*{{idproduct}}=="{re.escape(product)}"', text)
+               for vendor, product in ids if vendor and product)
+
+
+def _lighting_used() -> bool:
+    """Is Lighting on, or did it find lights before? (Those of a graphics card or of memory have no USB id.)"""
+    try:
+        config = json.loads(_word(Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "bugos/lighting.json") or "{}")
+    except ValueError:
+        config = None
+    found = _word(Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "bugos/lighting-devices")
+    return bool(isinstance(config, dict) and config.get("enabled")) or (found.isdigit() and int(found) > 0)
+
+
+def hidden_pages() -> set[str]:
+    """The pages of Settings that this computer does not have: Start finds neither them nor their settings (B212). Settings
+    decides in the same way (shown() of each page), but its code takes longer to load than all the rest here;
+    tools/test_settings_search.py compares the two."""
+    there = {
+        "console-mode": steam_installed(),
+        "windows-apps": os.path.exists(os.environ.get("BUGOS_KVM_DEVICE", "/dev/kvm")),
+        "battery-usage": bool(system_batteries(Path(os.environ.get("BUGOS_SYS", "/sys")))),
+        # Also for a mouse with a battery on its own receiver.
+        "bluetooth": bool(_in_sys("class/bluetooth")) or bluetooth_switched_off()
+        or any(_word(p / "scope") == "Device" for p in _in_sys("class/power_supply")),
+        "headset": _usb_device_in(os.environ.get("BUGOS_HEADSET_RULES", "/usr/lib/udev/rules.d/70-headsets.rules")),
+        "lighting": _lighting_used() or _usb_device_in(
+            os.environ.get("BUGOS_OPENRGB_RULES", "/usr/lib/udev/rules.d/60-openrgb.rules")),
+    }
+    return {page for page, is_there in there.items() if not is_there}
+
+
 def settings_index_path() -> Path:
     """The index of every single setting (tools/build-settings-index.py): next to this script in the repository,
     /usr/share/bugos when installed."""
@@ -504,20 +580,26 @@ def settings_index_path() -> Path:
     return eigen if eigen.exists() else Path("/usr/share/bugos/settings-index.json")
 
 
+@functools.lru_cache(maxsize=1)
+def settings_index() -> tuple[dict, list]:
+    """The pages and the single settings in the index; nothing when the file is not there or damaged."""
+    try:
+        data = json.loads(settings_index_path().read_text(encoding="utf-8"))
+        pages, entries = data.get("pages"), data.get("settings")
+    except (OSError, ValueError, AttributeError):
+        return {}, []
+    return pages if isinstance(pages, dict) else {}, entries if isinstance(entries, list) else []
+
+
 def instellingen_los() -> list[dict]:
     """Every single setting of BugOS Settings as a search result (like Windows: 'Zero RPM' in Start opens Settings
     on that setting): 'instelling:<page>#<anchor>' opens bugos-settings <page> --setting <anchor>. Only for search,
     after the pages (a page wins from its settings when they score the same). The search words are the title in
     both languages and the setting's extra keywords; the line under it says where it is."""
-    try:
-        data = json.loads(settings_index_path().read_text(encoding="utf-8"))
-        pages, entries = data.get("pages") or {}, data.get("settings") or []
-    except (OSError, ValueError, AttributeError):
-        return []
+    pages, entries = settings_index()
     iconen = {pagina: icoon for pagina, _nl, _en, icoon, _zoek in INSTELLINGEN}
     uit = []
-    # Console mode is only there once Steam is installed (as in Settings): not its settings either.
-    verborgen = set() if steam_installed() else {"console-mode"}
+    verborgen = hidden_pages()
     for e in entries:
         if isinstance(e, dict) and e.get("page") in verborgen:
             continue
@@ -1490,24 +1572,13 @@ def _snel_netwerk() -> dict:
 
 
 def _snel_bluetooth() -> bool | None:
-    s: dict = {}
     # Zonder bluetooth-hardware wacht 'bluetoothctl' tot zijn tijd op is: dan niet vragen (geen tegel).
-    bt_map = Path(os.environ.get("BUGOS_SYS", "/sys")) / "class" / "bluetooth"
-    heeft_bt = bt_map.is_dir() and any(bt_map.iterdir())
+    heeft_bt = bool(_in_sys("class/bluetooth"))
     bt = draai("bluetoothctl", "show") if heeft_bt and shutil.which("bluetoothctl") else ""
-    s["bluetooth"] = None if "Controller" not in bt else ("Powered: yes" in bt)
-    if s["bluetooth"] is None and not heeft_bt:
-        # Uit met de vliegtuigstand (hci0 is dan weg, de rfkill-schakelaar niet): tegel 'uit', zodat je hem weer
-        # aan kunt zetten (U165).
-        rfkill = Path(os.environ.get("BUGOS_SYS", "/sys")) / "class" / "rfkill"
-        try:
-            if any((r / "type").read_text().strip() == "bluetooth" and any(
-                    (r / k).exists() and (r / k).read_text().strip() == "1" for k in ("soft", "hard"))
-                    for r in rfkill.iterdir()):   # alleen een schakelaar die echt uit staat (U188)
-                s["bluetooth"] = False
-        except OSError:
-            pass
-    return s["bluetooth"]
+    if "Controller" in bt:
+        return "Powered: yes" in bt
+    # Uit met de vliegtuigstand: tegel 'uit', zodat je hem weer aan kunt zetten (U165).
+    return False if not heeft_bt and bluetooth_switched_off() else None
 
 
 def _snel_spel() -> bool | None:

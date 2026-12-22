@@ -233,7 +233,9 @@ def build() -> dict:
             key = klasse.sleutel
             if key in SKIP_PAGES:
                 continue
-            pages[key] = {"title": {"en": klasse.titel_en, "nl": klasse.titel_nl}}
+            # With the search words of the page: Start finds the pages with the same words (bugos-start-data).
+            pages[key] = {"title": {"en": klasse.titel_en, "nl": klasse.titel_nl},
+                          "keywords": " ".join(klasse.zoekwoorden.split())}
             window.ga_naar(key)
             _settle(app)
             page = window.paginas[key]

@@ -515,6 +515,25 @@ klopt("verberg org.kde.kate.desktop" in _stijl and "hernoem org.kde.kate.desktop
       and all(f"{m}=bugos-teksteditor.desktop;" in _mime for m in ("text/x-python", "text/x-csrc", "text/javascript"))
       and "text/html=bugos-teksteditor" not in _mime,
       "Kate is verborgen (reserve); code (.py, .c, .js) opent in de Teksteditor, een webpagina niet")
+# B212: the pages of Settings come from the index too; a damaged index costs only the pages in it, never the rest of Start.
+_index = TMP / "settings-index.json"
+_path, sd.settings_index_path = sd.settings_index_path, lambda: _index
+_by_index = {}
+for _text in ('{"pages": {"a": null, "b": {}, "c": {"title": {"en": "C page"}}, "wifi": {"title": {"en": "x"}}}, "settings": [3]}',
+              '{"pages": ["a"], "settings": null}', '[1]', '{', None):
+    _index.unlink(missing_ok=True)
+    if _text is not None:
+        _index.write_text(_text)
+    sd.settings_index.cache_clear()
+    try:
+        _by_index[_text] = [a["pad"] for a in sd.instellingen_apps() if a["pad"] not in {f"instelling:{x[0]}" for x in sd.INSTELLINGEN}] \
+            + sd.instellingen_los() + [sum(a["pad"] == "instelling:wifi" for a in sd.instellingen_apps())]
+    except Exception as e:  # noqa: BLE001
+        _by_index[_text] = f"{type(e).__name__}: {e}"
+sd.settings_index_path = _path
+sd.settings_index.cache_clear()
+klopt(list(_by_index.values()) == [["instelling:c", 1], [1], [1], [1], [1]],
+      f"settings search: a damaged or missing index leaves out only its own pages ({list(_by_index.values())})")
 
 # 6. Het menu van de rechtermuisknop op een app (StartMenu.qml, appMenu).
 def wacht_op(tekst: str) -> bool:

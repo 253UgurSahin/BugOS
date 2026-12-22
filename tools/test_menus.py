@@ -158,6 +158,7 @@ sys.dont_write_bytecode = True
 _sd = importlib.util.module_from_spec(importlib.util.spec_from_loader(_loader.name, _loader))
 _loader.exec_module(_sd)
 _sd.try_exec_ok = lambda program: True   # as with Steam installed: Steam Big Picture and Console mode are in Start too
+_sd.hidden_pages = lambda: set()         # and with a headset, lights and a battery: every page of Settings is there
 _before = _sm.property("gegevens")
 _wrong, _own, _searched = {}, 0, 0
 for _lang, _words in (("en", {"chat": "chat.desktop", "firefox": "firefox.desktop", "photos": "bugos-fotos.desktop",

@@ -498,6 +498,62 @@ for _ in range(50):
 check(log.exists() and "bugos-settings graphics-card --setting zero-rpm" in log.read_text(),
       "start: opening it runs 'bugos-settings graphics-card --setting zero-rpm'")
 
+# B212: Start finds every page by its name, not only the pages of a list of its own. And only the pages that this computer
+# has: the ones Settings itself shows (shown()), here on a computer with everything and on one without the extra hardware.
+SHOWN = """
+import importlib.machinery, importlib.util, json, sys
+sys.path.insert(0, sys.argv[1])
+import bugos_family
+bugos_family.HELPER = "/bin/sh"   # is in the image
+loader = importlib.machinery.SourceFileLoader("settings_app", sys.argv[2])
+mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("settings_app", loader))
+sys.modules["settings_app"] = mod
+loader.exec_module(mod)
+print(json.dumps({k.sleutel: [k.titel_nl, k.titel_en] for k in mod.PAGINAS if mod.page_shown(k)}))
+"""
+for program in ("headsetcontrol", "openrgb", "flatpak", "virsh", "virt-install", "xfreerdp3", "kdeconnectd"):
+    (stub / program).write_text("#!/bin/sh\nexit 0\n")   # these are in the image too
+    (stub / program).chmod(0o755)
+rules = TMP / "usb.rules"
+rules.write_text('SUBSYSTEMS=="usb", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="2202", TAG+="uaccess"\n')
+found: dict[str, tuple[dict, dict, set]] = {}
+for computer in ("everything", "nothing extra"):
+    base = TMP / computer.replace(" ", "-")
+    files = {"sys/module/xpad/initstate": "live"}   # a controller driver, as on every PC
+    if computer == "everything":
+        files.update({"sys/class/power_supply/BAT0/type": "Battery", "sys/class/bluetooth/hci0/uevent": "", "kvm": "",
+                      "sys/bus/usb/devices/1-1/idVendor": "1038", "sys/bus/usb/devices/1-1/idProduct": "2202",
+                      "home/.local/share/flatpak/app/com.valvesoftware.Steam/current": ""})
+    for name, text in {"sys/class/input/uevent": "", "home/.config/x": "", **files}.items():
+        (base / name).parent.mkdir(parents=True, exist_ok=True)
+        (base / name).write_text(text)
+    pc = {**env, "HOME": str(base / "home"), "BUGOS_SYS": str(base / "sys"), "BUGOS_KVM_DEVICE": str(base / "kvm"),
+          "XDG_CONFIG_HOME": str(base / "home/.config"), "XDG_CACHE_HOME": str(base / "home/.cache"),
+          "BUGOS_FLATPAK_SYSTEM": str(base / "no-system-flatpak"), "BUGOS_KDECONNECTD": str(stub / "kdeconnectd"),
+          "BUGOS_HEADSET_RULES": str(rules), "BUGOS_OPENRGB_RULES": str(rules)}
+    del pc["BUGOS_INSTELLINGEN_VOORBEELD"]
+    out = subprocess.run([sys.executable, "-c", SHOWN, str(PY), str(ROOT / "system_files/usr/bin/bugos-settings")],
+                         capture_output=True, text=True, env=pc, timeout=120)
+    if out.returncode:
+        print(out.stderr[-2000:])
+    pages = {key: titles[1] for key, titles in json.loads(out.stdout or "{}").items() if key != "start"}
+    out = subprocess.run([sys.executable, str(start_data)], capture_output=True, text=True, env=pc, timeout=60)
+    places = [(a["pad"].removeprefix("instelling:"), a["naam"]) for a in json.loads(out.stdout or "{}").get("apps", [])
+              if a.get("soort") == "instelling"]
+    found[computer] = pages, {k: v for k, v in places if "#" not in k}, {k.split("#")[0] for k, _v in places if "#" in k}
+for computer, (pages, in_start, with_settings) in found.items():
+    check(len(pages) > 30 and in_start == pages,
+          f"start: on a computer with {computer} Start finds the {len(pages)} pages of Settings by their names "
+          f"(missing: {sorted(set(pages) - set(in_start))}, too many: {sorted(set(in_start) - set(pages))}, "
+          f"another name: {sorted(k for k in pages if in_start.get(k, pages[k]) != pages[k])})")
+    check(with_settings and with_settings <= set(pages),
+          f"start: and there no settings of a page it does not have ({sorted(with_settings - set(pages))})")
+check(len(found["everything"][0]) > len(found["nothing extra"][0]) + 4, "start: the two computers of this test differ")
+by_words = {word: [a["pad"] for a in apps if a.get("soort") == "instelling" and "#" not in a["pad"] and word in a["zoek"]]
+            for word in ("ouderlijk", "undervolt", "airdrop")}
+check(by_words == {"ouderlijk": ["instelling:family"], "undervolt": ["instelling:graphics-card"], "airdrop": ["instelling:nearby"]},
+      f"start: and with the same search words as in Settings ({by_words})")
+
 win.close()
 
 # ---------------------------------------------------------------------------------------- Dutch ---
