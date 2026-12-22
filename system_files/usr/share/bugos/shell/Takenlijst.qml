@@ -460,6 +460,8 @@ Row {
     move: Transition {
         enabled: lijst.layoutAnimations
         NumberAnimation { properties: "x"; duration: lijst.animDuration; easing.type: Easing.OutCubic }
+        // A button that is still fading in: this takes the place of that animation, so it has to finish it.
+        NumberAnimation { properties: "opacity,scale"; to: 1; duration: lijst.animDuration; easing.type: Easing.OutCubic }
     }
     add: Transition {
         enabled: lijst.layoutAnimations

@@ -908,6 +908,25 @@ drag(2, step * 0.3)
 check(not any(c.startswith("move") for c in model.calls) and not any(c.startswith("new:") for c in model.calls),
       f"dragging a little and letting go in the same place changes nothing ({model.calls})")
 
+# A program with a start screen: that window closes while the button of the program itself still fades in. The button stayed
+# faded and small until something else on the taskbar changed (B223).
+model.add_window("start screen", "applications:splash.desktop")
+wait(400)
+_seen = []
+for _after in (20, 60, 110):
+    model.add_window("program", "applications:program.desktop")
+    wait(_after)
+    model.remove_row(model.names().index("start screen"))
+    wait(600)
+    _seen.append([(round(b.opacity(), 2), round(b.scale(), 2)) for b in buttons()])
+    model.remove_row(model.names().index("program"))
+    model.add_window("start screen", "applications:splash.desktop")
+    wait(400)
+model.remove_row(model.names().index("start screen"))
+wait(400)
+check(all(b == (1, 1) for bar in _seen for b in bar) and len(_seen[0]) == 6,
+      f"a new button is there completely, also when another one goes away while it fades in ({_seen})")
+
 # Right-click menu: pin to taskbar / Start.
 click(model.names().index("terminal"), Qt.MouseButton.RightButton)
 menus = prop(win, "menus")
