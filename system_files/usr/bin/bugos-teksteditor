@@ -2019,7 +2019,7 @@ class Teksteditor(QWidget):
                 from PySide6.QtCore import QUrl
                 a = QUrl(a).toLocalFile()
             pad = Path(os.path.abspath(os.path.expanduser(a)))
-            if pad.is_dir():
+            if os.path.isdir(pad):
                 continue
             if self.open_bestand(pad, melden):
                 aantal += 1
@@ -2037,15 +2037,11 @@ class Teksteditor(QWidget):
         if al is not None:
             self.show_tab(al)
             return al
-        if not pad.exists():
-            if not pad.parent.is_dir():
-                if melden:
-                    self._fout(t("Openen lukte niet", "Could not open"), te.fout_uitleg(FileNotFoundError()))
-                return None
-            return self._vervang_leeg(Blad(pad))
         try:
             gelezen = te.lees(pad)
         except (OSError, ValueError) as e:
+            if isinstance(e, FileNotFoundError) and pad.parent.is_dir():
+                return self._vervang_leeg(Blad(pad))       # a new file, with this name
             if melden:
                 self._could_not_open(pad, e)
             return None
@@ -2081,7 +2077,9 @@ class Teksteditor(QWidget):
             # (after this, the second start brings this window forward: put the new one on top again)
             QTimer.singleShot(0, lambda: (nieuw.raise_(), nieuw.activateWindow()))
             return
-        if not self.open_paden(args, melden=True):
+        if paden:
+            self.open_paden(paden, melden=True)
+        else:
             self.nieuw()
 
     def nieuw_venster(self, args: list[str] | tuple = ()) -> "Teksteditor":
@@ -2225,7 +2223,7 @@ class Teksteditor(QWidget):
         except (OSError, UnicodeEncodeError) as e:
             if oud_pad is not None:
                 self._volg(oud_pad)
-            self._fout(t("Opslaan lukte niet", "Could not save"), te.fout_uitleg(e))
+            self._fout(t("Opslaan lukte niet", "Could not save"), te.fout_uitleg(e, saving=True))
             return False
         blad.pad = pad if pad.is_symlink() else echt
         blad.codering = codering

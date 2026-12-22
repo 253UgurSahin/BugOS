@@ -370,8 +370,8 @@ def _fill(f: BinaryIO, data: bytes, size: int) -> None:
     os.fsync(f.fileno())
 
 
-def fout_uitleg(e: BaseException) -> str:
-    """Waarom openen of bewaren niet lukte, in gewone woorden."""
+def fout_uitleg(e: BaseException, saving: bool = False) -> str:
+    """Why opening or saving did not work, in ordinary words."""
     if isinstance(e, TeGroot):
         return t("Dit bestand is te groot voor de Teksteditor (meer dan 64 MB).",
                  "This file is too big for the Text editor (more than 64 MB).")
@@ -384,8 +384,10 @@ def fout_uitleg(e: BaseException) -> str:
         return t("Een paar tekens passen niet in deze codering.", "Some characters do not fit this encoding.")
     if isinstance(e, IsADirectoryError):
         return t("Dit is een map, geen bestand.", "This is a folder, not a file.")
-    if isinstance(e, FileNotFoundError):
+    if isinstance(e, (FileNotFoundError, NotADirectoryError)):
         return t("Het bestand is er niet (meer).", "The file is not there (any more).")
+    if isinstance(e, PermissionError) and not saving:
+        return t("Je hebt geen toestemming om dit bestand te openen.", "You don't have permission to open this file.")
     if isinstance(e, PermissionError):
         return t("Je mag dit bestand niet veranderen. Bewaar het met 'Opslaan als' op een andere plek, zoals "
                  "Documenten.",

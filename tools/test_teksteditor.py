@@ -891,6 +891,44 @@ s1.negeer_buiten()
 klopt(_tt.document().isModified() and _bar() == (False, False), "'Keep my version': that is text that is not saved yet")
 _tt.document().setModified(False)
 s1.sluit_blad(_tt)
+
+# B461: a file that you may not read, and one in a folder that you may not enter: a message about opening, and no sheet that
+# looks like an empty file. (These tests can run as root, who may do everything: so the system calls say no here.)
+(_team / "dicht").mkdir()
+for _name in ("prive.txt", "dicht/verslag.txt"):
+    (_team / _name).write_text("geheim\n")
+_real_stat, _real_read = os.stat, te.open if hasattr(te, "open") else open
+
+
+def _refused(path):
+    raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
+
+
+os.stat = lambda path, *a, **k: _refused(path) if str(path).endswith("dicht/verslag.txt") else _real_stat(path, *a, **k)
+te.open = lambda path, *a, **k: _refused(path) if str(path).endswith("prive.txt") else _real_read(path, *a, **k)
+_count = s1.tabs.count()
+for _name in ("prive.txt", "dicht/verslag.txt"):
+    _said.clear()
+    try:
+        _got = s1.open_paden([str(_team / _name)], melden=True), s1.tabs.count() - _count
+    except OSError as e:
+        _got = repr(e)
+    klopt(_got == (0, 0) and _said == [(f"'{Path(_name).name}' openen lukte niet", "Je hebt geen toestemming om dit bestand te openen.")],
+          f"{_name}: no permission, and no sheet ({_got}, {_said})")
+_said.clear()
+s1.tweede_start([str(_team / "prive.txt")])
+klopt(len(_said) == 1 and s1.tabs.count() == _count, f"a second start with such a file: only the message ({s1.tabs.count() - _count}, {_said})")
+_said.clear()
+klopt(not s1.vergelijk(_team / "prive.txt") and _said[0][1] == "Je hebt geen toestemming om dit bestand te openen.",
+      f"comparing with it: the same ({_said})")
+os.stat = _real_stat
+del te.open
+_said.clear()
+s1.open_paden([str(_team / "a.txt" / "x.txt"), str(_team / "weg" / "x.txt")], melden=True)
+klopt(s1.tabs.count() == _count and [x[1] for x in _said] == ["Het bestand is er niet (meer)."] * 2, f"no such folder: the file is not there ({_said})")
+_nb = s1.open_bestand(_team / "nieuw.txt")
+klopt(_nb is not None and _nb.pad == _team / "nieuw.txt" and s1.tabs.count() == _count + 1, "a name that is not there yet is still a new file")
+s1.sluit_blad(_nb)
 ed.Teksteditor._fout = _real_fout
 
 # B458: no-break spaces, a damaged byte and U+2028 stay what they are, also when you copy, replace or compare. (Qt gives you the
