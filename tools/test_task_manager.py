@@ -69,6 +69,7 @@ schrijf(PROC / "net" / "dev", "Inter-|   Receive\n face |bytes\n"
                               "    lo: 999999 1 0 0 0 0 0 0 999999 1 0 0 0 0 0 0\n"
                               "  eth0: 5000 10 0 0 0 0 0 0 3000 8 0 0 0 0 0 0\n"
                               "docker0: 70000 1 0 0 0 0 0 0 70000 1 0 0 0 0 0 0\n")
+(TMP / "sys" / "class" / "net" / "eth0" / "device").mkdir(parents=True)   # (a real adapter has a device behind it)
 FIREFOX = f"{GEBRUIKER}/app.slice/app-flatpak-org.mozilla.firefox-12345.scope"
 proces(100, "firefox", FIREFOX, tijd=100, pss_kb=200_000)
 proces(101, "Isolated Web Co", FIREFOX, tijd=50, pss_kb=100_000, ppid=100)
@@ -89,7 +90,7 @@ klopt(bt.cpu_tijden() == (1000, 10000), "processor: bezig en totaal uit /proc/st
 klopt(bt.aantal_kernen() == 2, "processor: 2 kernen")
 klopt(bt.geheugen() == (16000000 * 1024, 8000000 * 1024), "geheugen: totaal en beschikbaar")
 klopt(bt.disk_counters() == {"sda": (2000 * 512, 4000 * 512, 120)}, "schijf: alleen hele schijven (geen sda1, geen loop)")
-klopt(bt.netwerk_tellers() == (5000, 3000), "internet: zonder lo en docker")
+klopt(bt.net_counters() == {"eth0": (5000, 3000)}, "internet: zonder lo en docker")
 klopt(bt.temperatuur() is None and bt.videokaart() is None, "temperatuur en videokaart: niet aanwezig, geen fout")
 # U400: acpitz (moederbord) als hwmon0 en de echte processor als hwmon1: de processor telt.
 schrijf(TMP / "sys" / "class" / "hwmon" / "hwmon0" / "name", "acpitz\n")
@@ -495,6 +496,8 @@ schrijf(PROC2 / "meminfo", "MemTotal: 16000000 kB\nMemFree: 2000000 kB\nMemAvail
                            "CommitLimit: 16000000 kB\nHugePages_Total: 0\n")
 schrijf(SYS2 / "class" / "net" / "wlp2s0" / "operstate", "up\n")
 (SYS2 / "class" / "net" / "wlp2s0" / "wireless").mkdir(parents=True)
+(SYS2 / "class" / "net" / "wlp2s0" / "device").mkdir()
+(SYS2 / "class" / "net" / "eth0" / "device").mkdir(parents=True)
 schrijf(SYS2 / "class" / "net" / "eth0" / "operstate", "down\n")   # a cable that is not plugged in
 proc2(10, "firefox", FF2, tijd=300, threads=40, io=(1_000_000, 0), cmd="/app/lib/firefox/firefox --new-window")
 proc2(11, "Isolated Web Co", FF2, ppid=10, tijd=100, threads=20, nice=5, io=(0, 0))
@@ -572,6 +575,31 @@ try:
     klopt(round(_m559["schijf_bezig"]) == 100 and _m559["schijf"] == 40_000 * 512 / 2,
           f"B559: Disk: busy and speed are those of the disk that works now ({_m559['schijf_bezig']:.0f}%, "
           f"{_m559['schijf']:.0f} bytes per second; per disk {_m559['disks']})")
+    # B560: only adapters with a real device count. What goes through a VPN, a bridge or a container goes over a real
+    # adapter too, so it would count twice. A virtual machine, a phone on USB or Bluetooth and a mobile modem are real.
+    _real_560 = ("wlp2s0", "enp1s0", "usb0", "bnep0", "wwan0")
+    _virtual_560 = ("lo", "home", "proton0", "tailscale0", "ppp0", "tun0", "wg0", "docker0", "br-lan", "virbr0", "veth1a2b")
+    for _n in _real_560 + _virtual_560:
+        (SYS2 / "class" / "net" / _n).mkdir(parents=True, exist_ok=True)
+        schrijf(SYS2 / "class" / "net" / _n / "operstate", "up\n" if _n in ("wlp2s0", "enp1s0") else "unknown\n")
+        if _n in _real_560:
+            (SYS2 / "class" / "net" / _n / "device").mkdir(exist_ok=True)
+
+    def adapters_560(each: int) -> None:
+        schrijf(PROC2 / "net" / "dev", "Inter-|   Receive\n face |bytes\n"
+                + "".join(f"{n}: {each} 9 0 0 0 0 0 0 {each // 10} 8 0 0 0 0 0 0\n" for n in _real_560 + _virtual_560))
+
+    adapters_560(5_000_000)
+    _meter560 = bt.Meter()
+    _meter560.meet()
+    _klok[0] += 2.0
+    stat2((9000, 9000), (1000, 17000))
+    adapters_560(6_000_000)
+    _m560 = _meter560.meet()
+    klopt(tuple(_m560["nets"]) == _real_560 and _m560["binnen"] == 500_000 * len(_real_560)
+          and _m560["buiten"] == 50_000 * len(_real_560),
+          f"B560: a VPN, a bridge and a container do not count next to the real adapters ({list(_m560['nets'])}, "
+          f"{_m560['binnen']:.0f} in and {_m560['buiten']:.0f} out per second)")
     klopt(_hff is not None and _hff.naam in _h and not _h[_hff.naam].running
           and _h[_hff.naam].cpu_time == _hff.cpu_time,
           "App history: a program that closed stays in the list, with what it used")

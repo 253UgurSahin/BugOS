@@ -80,7 +80,6 @@ PF_KTHREAD = 0x00200000  # een stukje van de kernel zelf, geen programma
 PAGINA = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
 CLK_TCK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100   # processor 'ticks' per second
 SCHIJF_NAAM = re.compile(r"^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|nvme\d+n\d+|mmcblk\d+)$")
-NIET_NETWERK = ("lo", "veth", "docker", "br-", "virbr", "podman", "tun", "tap", "wg", "vnet")
 APP_EENHEID = re.compile(r"^app-(?:(?:flatpak|gnome|kde|snap|dbus)-)?(?P<id>.+?)(?:@[^.]*)?(?:-[0-9a-fA-F]+)?"
                          r"\.(?:scope|service)$")
 # Hulpjes die bij het inloggen vanzelf starten (…@autostart) en geen venster hebben: geen "programma dat je
@@ -182,23 +181,6 @@ def geheugen() -> tuple[int, int]:
         if len(delen) >= 2 and delen[0] in ("MemTotal:", "MemAvailable:"):
             waarden[delen[0]] = int(delen[1]) * 1024
     return waarden.get("MemTotal:", 0), waarden.get("MemAvailable:", 0)
-
-
-def netwerk_tellers() -> tuple[int, int]:
-    """(ontvangen, verstuurd) in bytes, zonder de interne netwerkjes (lo, docker, vpn ...)."""
-    binnen = buiten = 0
-    for regel in lees(proc() / "net" / "dev").splitlines()[2:]:
-        if ":" not in regel:
-            continue
-        naam, rest = regel.split(":", 1)
-        naam = naam.strip()
-        if naam.startswith(NIET_NETWERK):
-            continue
-        d = rest.split()
-        if len(d) >= 9:
-            binnen += int(d[0])
-            buiten += int(d[8])
-    return binnen, buiten
 
 
 def temperatuur() -> float | None:
@@ -401,17 +383,17 @@ def disk_device(naam: str) -> DiskDevice:
 
 
 def net_counters() -> dict[str, tuple[int, int]]:
-    """Per network adapter: (bytes received, bytes sent), without the internal ones (lo, docker, vpn ...) and without
-    adapters that are switched off or unplugged (operstate down)."""
+    """Per real network adapter (a card, a stick, a phone, a modem, the card of a virtual machine): (bytes received,
+    bytes sent), without adapters that are switched off or unplugged (operstate down). A VPN, a bridge or a container
+    has no device behind it: what goes through that goes over a real adapter too, and would count twice."""
     adapters = {}
     for regel in lees(proc() / "net" / "dev").splitlines()[2:]:
         if ":" not in regel:
             continue
         naam, rest = regel.split(":", 1)
         naam = naam.strip()
-        if naam.startswith(NIET_NETWERK):
-            continue
-        if lees(sys_map() / "class" / "net" / naam / "operstate").strip() == "down":
+        adapter = sys_map() / "class" / "net" / naam
+        if not (adapter / "device").exists() or lees(adapter / "operstate").strip() == "down":
             continue
         d = rest.split()
         if len(d) >= 9:
@@ -565,11 +547,10 @@ class Meter:
     def meet(self) -> dict:
         nu = time.monotonic()
         bezig, totaal = cpu_tijden()
-        binnen, buiten = netwerk_tellers()
         lijst = processen()
         kernen, schijven, adapters = core_times(), disk_counters(), net_counters()
         io = {(p.pid, p.start): p.io_read + p.io_write for p in lijst if p.io_read >= 0}
-        gezien = {"tijd": nu, "bezig": bezig, "totaal": totaal, "binnen": binnen, "buiten": buiten,
+        gezien = {"tijd": nu, "bezig": bezig, "totaal": totaal,
                   "proc": {p.pid: p.tijd for p in lijst}, "cores": kernen, "disks": schijven, "nets": adapters,
                   "io": io}
         v = self.vorige or gezien
@@ -588,13 +569,13 @@ class Meter:
             proc_procent = {p.pid: min(max(p.tijd - v["proc"].get(p.pid, p.tijd), 0) / d_totaal * 100, 100.0)
                             for p in lijst}
             extra = self._extra(v, gezien, dt, lijst)
-            disks = extra["disks"].values()
+            disks, nets = extra["disks"].values(), extra["nets"].values()
             snel = {
                 "processor": min(max((bezig - v["bezig"]) / d_totaal * 100, 0.0), 100.0) if self.vorige else 0.0,
                 # All disks together, and how busy the busiest one is now.
                 "schijf": sum(d["read"] + d["write"] for d in disks),
                 "schijf_bezig": max((d["active"] for d in disks), default=0.0),
-                "binnen": max((binnen - v["binnen"]) / dt, 0.0), "buiten": max((buiten - v["buiten"]) / dt, 0.0),
+                "binnen": sum(n["rx"] for n in nets), "buiten": sum(n["tx"] for n in nets),
             }
         info = meminfo()
         mem_totaal, mem_vrij = info.get("MemTotal", 0), info.get("MemAvailable", 0)
