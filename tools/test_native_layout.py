@@ -164,7 +164,8 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
     the Users, Performance and Services pages slid sideways there, while 1280 x 800 fitted)."""
     from PySide6.QtCore import QEventLoop, QTimer
     from PySide6.QtWidgets import (
-        QAbstractButton, QAbstractItemView, QAbstractScrollArea, QApplication, QLabel, QPushButton, QWidget,
+        QAbstractButton, QAbstractItemView, QAbstractScrollArea, QApplication, QLabel, QLineEdit, QPushButton, QStyle,
+        QStyleOptionFrame, QToolButton, QWidget,
     )
 
     import bugos_ui
@@ -216,6 +217,15 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
                     fout.append(f"tekst afgeknipt {w.text()[:40]!r}")
             elif isinstance(w, QPushButton) and w.text() and w.sizeHint().width() > w.width() + 1:
                 fout.append(f"knop te smal {w.text()[:40]!r} {w.width()}<{w.sizeHint().width()}")
+            elif isinstance(w, QLineEdit) and w.placeholderText() and not w.text():   # (B641)
+                o = QStyleOptionFrame()
+                w.initStyleOption(o)
+                room = w.style().subElementRect(QStyle.SubElement.SE_LineEditContents, o, w).width() - 4   # Qt keeps 2 px free on both sides
+                room -= w.textMargins().left() + w.textMargins().right()
+                room -= sum(b.width() for b in w.findChildren(QToolButton) if b.isVisible() and b.x() < w.width() / 2)
+                need = w.fontMetrics().horizontalAdvance(w.placeholderText())
+                if need > room:
+                    fout.append(f"hint cut off {w.placeholderText()[:40]!r} {room}<{need}")
         return fout
 
     def kijk(app_naam: str, staat: str, venster: QWidget, hoofdknop_in_beeld: bool = False) -> None:
@@ -400,6 +410,7 @@ def schermtest() -> list[tuple[str, list[str], list[str]]]:
     woorden zijn vaak langer) en in het Engels."""
     uit = []
     rondes = [(s, (), s, "en_US.UTF-8") for s in SCALES] + [("1", ("--groot",), "1 grote letters", "en_US.UTF-8")]
+    rondes += [("1", (), "1 nl", "nl_NL.UTF-8")]   # every app with the longer Dutch words
     rondes += [("1", ("--smal",), "1 half scherm nl", "nl_NL.UTF-8"), ("1", ("--smal",), "1 half scherm en", "en_US.UTF-8")]
     # Task Manager at 1000 x 700: with large letters in English and Dutch, and with normal letters in Dutch (longer
     # words). Large letters and a narrow window together made the Users page slide sideways.
