@@ -141,7 +141,11 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
         `cat ~/.config/bugos/game-mode-paused` lists what waits, Night Light stays off (Settings > Display) and the
         screen does not blank. `systemctl list-units 'rpm-ostreed-automatic*'` shows an automatic update waiting
         ("activating") instead of running
-  - [ ] Game mode off: the timers are back (`systemctl --user list-timers`), Night Light comes back, the update runs
+  - [ ] The same while a cloud backup runs (`systemctl --user start --no-block bugos-cloud-backup.service`, with a few
+        large new files): the upload stops at once, and Settings > Apps and gaming > Gaming lists Cloud backup under
+        "While you play" as waiting now
+  - [ ] Game mode off: the timers are back (`systemctl --user list-timers`), Night Light comes back, the update runs, and
+        the backup starts again and finishes
   - [ ] Game mode on, then sign out and in again: game mode still shows on, and `systemctl --user status
         bugos-game-mode-helper` is active again (Night Light still off)
   - [ ] File indexing: suspend it yourself (`balooctl6 suspend`), turn game mode on and off: `balooctl6 status` still

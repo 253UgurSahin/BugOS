@@ -285,7 +285,7 @@ with Real():
     paused = TMP / "config" / "bugos" / "game-mode-paused"
     check(gs.paused_file() == paused and gs.paused_now() == [], "game mode: nothing paused (no state file): no list")
     paused.parent.mkdir(parents=True, exist_ok=True)
-    paused.write_text("timer\tbugos-updatecheck.timer\nfrozen\tbugos-cloud-backup.service\n"
+    paused.write_text("timer\tbugos-updatecheck.timer\nrestart\tbugos-cloud-backup.service\n"
                       "timer\tbugos-cloud-backup.timer\nbaloo\tkde-baloo.service\nodd line\ntimer\tsomething.timer\n")
     check(gs.paused_now() == ["Checking for updates", "Cloud backup", "File indexing (search)"],
           f"game mode: what is paused, in plain words, each once ({gs.paused_now()})")

@@ -28,14 +28,15 @@ person who holds the block, and a laptop that you put in a bag with a game open 
 `bugos-game-mode aan` starts the user service `bugos-game-mode-helper.service`, and `uit` stops it.
 
 - `ExecStartPre=bugos-game-mode pause` pauses what runs now and writes what it paused to
-  `~/.config/bugos/game-mode-paused`. Each line is `<kind>\t<unit>`.
+  `~/.config/bugos/game-mode-paused`. Each line is `<kind>\t<unit>`. What could not be paused is not on the list,
+  because Settings shows the list as what waits right now.
 - `ExecStart=/usr/libexec/bugos-game-mode-helper` is a small PySide6 program that holds the inhibits. Each one belongs
   to its D-Bus connection or, for logind, to its child `systemd-inhibit`. When the process ends for any reason,
   KWin, PowerDevil and logind drop them by themselves. If KWin restarts, the helper asks again.
 - `ExecStopPost=bugos-game-mode restore` brings back exactly what is in the state file. It runs on `uit`, on a
   crash, on logout (`PartOf=graphical-session.target`) and after `RuntimeMaxSec=12h`.
-- If the user manager is already shutting down, a timer cannot be started again. It then stays in the state file,
-  and at the next login `bugos-game-mode-restore.service` restores it. That unit is pulled in by
+- If the user manager is already shutting down, a timer or service cannot be started again. It then stays in the state
+  file, and at the next login `bugos-game-mode-restore.service` restores it. That unit is pulled in by
   `graphical-session.target.d/50-bugos-game-mode.conf`, so it does not need to be enabled.
 
 Game mode itself (full power, Do not disturb, the performance overlay) stays on across a logout, as before. The pauses do
@@ -60,15 +61,14 @@ always restored.
     stays off.
   - They are all `Persistent=true`, so a daily run that fell inside game mode happens right afterwards.
 - **User services**: `bugos-update-doosjes.service`, `flatpak-user-update.service` and `bugos-cloud-backup.service`.
-  - A service that is busy is frozen (`systemctl --user freeze`, the cgroup freezer) and thawed afterwards, so it
-    goes on where it was.
-  - Except a service that holds a lock an interactive tool waits for (`GAME_STOP_SERVICES`):
-    `bugos-update-doosjes.service` runs `bugos-store-direct update-all`, which holds the direct-apps lock for its
-    whole download, and the Store's install and remove of direct apps wait for that lock. Frozen, it would stall the
-    Store's queue for the whole game. It is stopped instead and started again afterwards (kind `restart`); a download
-    that was cut off starts over.
-  - A service that waits to try again (`Restart=on-failure`) is stopped and started again afterwards. Its own
-    `ExecCondition` still decides whether it may run.
+  - One that is busy, that waits for a connection or that waits to try again (`Restart=on-failure`) is stopped and
+    started again afterwards (kind `restart`). Its own `ExecCondition` still decides whether it may run.
+  - Not frozen (`systemctl --user freeze`): these are oneshot services, and systemd refuses to freeze one that works
+    ("Unit has a pending job"), so the download would go on. `bugos-update-doosjes.service` also holds the direct-apps
+    lock for its whole download, and the Store's install and remove of direct apps wait for that lock.
+  - Stopping them halfway does no harm. The cloud backup skips the files that are there already. Flatpak keeps the old
+    version of an app until the new one is complete, and what it has downloaded. A direct app that was cut off is
+    downloaded again.
 - **System-wide updates**: `rpm-ostreed-automatic.service` (the system image, policy `stage`) and
   `bugos-update-apps.service` (Flatpak apps).
   - These belong to the whole computer, so a user cannot stop them. Instead they wait by themselves: the drop-in

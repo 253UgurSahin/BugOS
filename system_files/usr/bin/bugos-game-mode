@@ -316,20 +316,18 @@ scherm_melding() {
 # What runs while you play and only costs bandwidth, disk or CPU. Each of these is a user unit of BugOS or Fedora.
 # - Timers: stopped (not disabled), so nothing new starts; started again afterwards. They are all Persistent, so a
 #   daily run that fell inside game mode happens as soon as the timer is back.
-# - Services: one that is downloading right now is frozen (systemctl freeze: the cgroup freezer) and thawed
-#   afterwards, so it goes on where it was. One that waits to try again (Restart=on-failure) is stopped, and started
-#   again afterwards (its own ExecCondition still decides whether it may run).
+# - Services: one that is downloading right now, or that waits for a connection or to try again (Restart=on-failure),
+#   is stopped, and started again afterwards (its own ExecCondition still decides whether it may run). Not frozen:
+#   they are oneshot services, and systemd refuses to freeze those while they work ("Unit has a pending job"). The
+#   direct apps update also holds a lock that the Store waits for. Stopping halfway does no harm: the backup skips the
+#   files that are there already, Flatpak keeps the old version of an app and what it has downloaded, and a direct
+#   app that was cut off is downloaded again.
 # The system-wide updates (rpm-ostreed-automatic, bugos-update-apps) are not ours to stop: they wait by themselves
 # while someone plays (/usr/libexec/bugos-game-mode-wait, at most 12 hours).
 GAME_TIMERS=(bugos-updatecheck.timer bugos-update-doosjes.timer flatpak-user-update.timer bugos-cloud-backup.timer)
 GAME_SERVICES=(bugos-update-doosjes.service flatpak-user-update.service bugos-cloud-backup.service)
-# Services that are stopped, never frozen, also while busy: they hold a lock that the Store waits for. The direct apps
-# update ('bugos-store-direct update-all') holds the direct-apps lock for its whole download, and an install or
-# removal in the Store waits for that lock, so a frozen one would stall the Store's queue for the whole game. Its
-# timer is Persistent and it is started again afterwards (kind 'restart'); a download that was cut off starts over.
-GAME_STOP_SERVICES=(bugos-update-doosjes.service)
 HELPER=bugos-game-mode-helper.service
-# One line per thing we paused: "<kind>\t<name>". Kinds: timer, frozen, restart, baloo.
+# One line per thing we paused: "<kind>\t<name>". Kinds: timer, restart, baloo.
 PAUSED="$BUGOS_CONFIG/game-mode-paused"
 
 # The file indexer (Baloo). Only when it runs: a call to org.kde.baloo would otherwise start it (D-Bus activation).
@@ -357,31 +355,32 @@ unit_enabled() {
 
 remember() { printf '%s\t%s\n' "$1" "$2" >>"$PAUSED"; }
 
+# Stop a unit that runs now. It is written down first: if this is cut off halfway (a quick 'uit'), nothing that was
+# paused is forgotten. Could it not be stopped? Then it goes on, so it comes off the list again: Settings shows that
+# list as what waits. (124: still stopping after 20 seconds. It does stop.)
+pause_unit() {
+    local rest
+    remember "$1" "$2"
+    timeout 20 systemctl --user stop "$2"
+    case $? in 0 | 124) return ;; esac
+    echo "$2 could not be stopped and goes on during the game" >&2
+    rest="$(grep -vxF "$1"$'\t'"$2" "$PAUSED")"
+    if [ -n "$rest" ]; then printf '%s\n' "$rest" >"$PAUSED"; else rm -f "$PAUSED"; fi
+}
+
 pause() {
-    local unit state sub
+    local unit state
     mkdir -p "$BUGOS_CONFIG"
     exec 8>"$BUGOS_CONFIG/.game-mode-pause.lock"
     flock 8 2>/dev/null || true
     # An older state file stays: what is in it was paused by us and is not running now, so we would not see it below.
-    # Each thing is written down before it is paused: if this is cut off halfway (a quick 'uit'), nothing that was
-    # paused is forgotten. Bringing back something that was not paused after all does no harm.
     for unit in "${GAME_TIMERS[@]}"; do
-        if systemctl --user is-active --quiet "$unit" 2>/dev/null; then
-            remember timer "$unit"
-            timeout 20 systemctl --user stop "$unit" 2>/dev/null
-        fi
+        if systemctl --user is-active --quiet "$unit" 2>/dev/null; then pause_unit timer "$unit"; fi
     done
     for unit in "${GAME_SERVICES[@]}"; do
-        state="" sub=""
-        { read -r state; read -r sub; } < <(systemctl --user show -p ActiveState -p SubState --value "$unit" 2>/dev/null)
-        if [ "$sub" = auto-restart ] || { [[ " ${GAME_STOP_SERVICES[*]} " == *" $unit "* ]] &&
-            { [ "$state" = active ] || [ "$state" = activating ]; }; }; then
-            remember restart "$unit"
-            timeout 20 systemctl --user stop "$unit" 2>/dev/null
-        elif [ "$state" = active ] || [ "$state" = activating ]; then
-            remember frozen "$unit"
-            timeout 20 systemctl --user freeze "$unit" 2>/dev/null
-        fi
+        case "$(systemctl --user show -p ActiveState --value "$unit" 2>/dev/null)" in
+        active | activating) pause_unit restart "$unit" ;;   # also the one that waits to try again
+        esac
     done
     # Only suspend an indexer that we know is not suspended already: one you suspended yourself must stay suspended
     # afterwards, so when its state cannot be read, leave it alone.
@@ -412,12 +411,14 @@ restore() {
                 keep+="$kind"$'\t'"$unit"$'\n'
             fi
             ;;
-        frozen)
-            # Stopped meanwhile (logout) is fine too: then there is nothing left to thaw.
-            timeout 20 systemctl --user thaw "$unit" 2>/dev/null
-            ;;
         restart)
-            timeout 20 systemctl --user start --no-block "$unit" 2>/dev/null
+            # The same: it was stopped halfway, so it waits for the next login. Not when this BugOS does not have it.
+            if ! timeout 20 systemctl --user start --no-block "$unit" 2>/dev/null; then
+                case "$(systemctl --user show -p LoadState --value "$unit" 2>/dev/null)" in
+                not-found | masked) ;;
+                *) keep+="$kind"$'\t'"$unit"$'\n' ;;
+                esac
+            fi
             ;;
         baloo)
             # A new indexer (after logging in again) is not suspended: only resume the one we suspended.
