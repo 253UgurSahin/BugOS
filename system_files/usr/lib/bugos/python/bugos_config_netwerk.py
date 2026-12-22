@@ -136,6 +136,8 @@ def netwerken(opnieuw_zoeken: bool = False, zoeken: bool = True) -> list[Netwerk
 
 def verbind(naam: str, wachtwoord: str = "", bekend: bool = False, verborgen: bool = False) -> tuple[bool, str]:
     """Verbind met een wifi-netwerk. Het wachtwoord gaat via de invoer, niet op de opdrachtregel.
+    A new network goes through BugOS' own helper (bugos_wifi_agent), which saves it for this account alone when it may
+    not save networks for everyone; nmcli asked for an administrator's password then. Gives (connected, what went wrong).
     bekend: het netwerk is al opgeslagen, maar het wachtwoord is veranderd. Dan het opgeslagen netwerk
     starten met --ask: werkt het oude wachtwoord niet, dan vraagt nmcli het nieuwe (en dat lezen we uit de invoer)."""
     if _c.VOORBEELD:
@@ -151,10 +153,9 @@ def verbind(naam: str, wachtwoord: str = "", bekend: bool = False, verborgen: bo
     if wachtwoord and bekend:
         code, uit = _c.draai("nmcli", "--wait", "55", "--ask", "connection", "up", "id", naam, invoer=wachtwoord + "\n",
                              timeout=60)
-    elif wachtwoord:
-        # --wait: nmcli stopt zelf voordat wij hem afbreken (dan weten we waarom het mislukte) (U503).
-        code, uit = _c.draai("nmcli", "--wait", "40", "--ask", "device", "wifi", "connect", naam, invoer=wachtwoord + "\n",
-                             timeout=45)
+    elif wachtwoord or not wifi_uuids(naam):
+        soort = agent_poging("--new", naam, wachtwoord=wachtwoord)
+        return not soort, soort
     else:
         code, uit = _c.draai("nmcli", "--wait", "40", "device", "wifi", "connect", naam, timeout=45)
     return code == 0, uit
@@ -542,6 +543,8 @@ def agent_soort(u: dict) -> str:
             return "opslaan"
         if "PermissionDenied" in fout or "NotAuthorized" in fout or "AccessDenied" in fout:
             return "rechten"
+        if "security.psk:" in melding or "security.wep-key" in melding:
+            return "inloggen"   # too short or too long for a password
         return zakelijk_fout(1, melding)
     if u.get("opnieuw"):
         return "inloggen"
@@ -603,6 +606,17 @@ def lees_eap_log(tekst: str) -> EapUitslag:
     return EapUitslag()
 
 
+def agent_poging(*wat: str, wachtwoord: str) -> str:
+    """Connect with BugOS' own helper (bugos_wifi_agent); the password goes through its stdin. '' = connected, else
+    what went wrong (agent_soort)."""
+    if "\n" in wachtwoord or "\r" in wachtwoord:
+        return "anders"
+    code, uit, _fout = _c.draai_nm("python3", "-I", AGENT, *wat, "45", invoer=wachtwoord, timeout=60)
+    if code in (124, 127):
+        return "traag" if code == 124 else "anders"
+    return agent_soort(lees_agent_uitslag(uit))
+
+
 def verbind_zakelijk(uuid: str, wachtwoord: str = "") -> tuple[bool, str, str, str]:
     """Verbind met een opgeslagen profiel van school of werk. Geeft (gelukt, soort, reden, server).
     wachtwoord '' = het bekende wachtwoord gebruiken; vraagt NetworkManager toch iets, dan is soort 'nodig'."""
@@ -615,16 +629,10 @@ def verbind_zakelijk(uuid: str, wachtwoord: str = "") -> tuple[bool, str, str, s
             return False, "certificaat", "domein", "radius.voorbeeld.nl"
         _c._VB["verbonden"] = naam
         return True, "", "", ""
-    if not uuid or uuid.startswith("-") or "\n" in wachtwoord or "\r" in wachtwoord:
+    if not uuid or uuid.startswith("-"):
         return False, "anders", "", ""
     t0 = int(time.time()) - 2
-    code, uit, fout = _c.draai_nm("python3", "-I", AGENT, uuid, "45", invoer=wachtwoord, timeout=60)
-    if code == 124:
-        return False, "traag", "", ""
-    if code == 127:
-        return False, "anders", "", ""
-    u = lees_agent_uitslag(uit)
-    soort = agent_soort(u)
+    soort = agent_poging(uuid, wachtwoord=wachtwoord)
     if not soort:
         return True, "", "", ""
     if soort == "inloggen":

@@ -10,14 +10,17 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_native_network.py
 
 from __future__ import annotations
 
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import shutil
 import sys
 import tempfile
 import time
+import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,9 +44,10 @@ def klopt(voorwaarde: bool, wat: str) -> None:
         fouten += 1
 
 
-def vang(functie, *args, antwoord=lambda cmd: (0, ""), antwoord_nm=None, **kwargs):
+def vang(functie, *args, antwoord=lambda cmd: (0, ""), antwoord_nm=None, typed=None, **kwargs):
     """Roep functie aan zonder voorbeeldstand; geef [(opdracht, invoer)] en de uitkomst. Vangt bi.draai
-    (antwoord -> (code, uitvoer)) en bi.draai_nm (antwoord_nm -> (code, uitvoer, fouten))."""
+    (antwoord -> (code, uitvoer)) en bi.draai_nm (antwoord_nm -> (code, uitvoer, fouten)). typed: a dict that gets what
+    goes to the input of each bi.draai, before antwoord is called."""
     oud = (bi.VOORBEELD, bi.draai, bi.draai_nm, shutil.which)
     opdrachten: list = []
     if antwoord_nm is None:
@@ -51,7 +55,8 @@ def vang(functie, *args, antwoord=lambda cmd: (0, ""), antwoord_nm=None, **kwarg
             code, uit = antwoord(cmd)
             return code, uit, ""
     bi.VOORBEELD = False
-    bi.draai = lambda *cmd, **kw: (opdrachten.append((cmd, kw.get("invoer"))), antwoord(cmd))[1]
+    bi.draai = lambda *cmd, **kw: (opdrachten.append((cmd, kw.get("invoer"))),
+                                   typed is None or typed.update({cmd: kw.get("invoer")}), antwoord(cmd))[2]
     bi.draai_nm = lambda *cmd, **kw: (opdrachten.append((cmd, kw.get("invoer"))), antwoord_nm(cmd, kw.get("invoer")))[1]
     shutil.which = lambda naam, *a, **k: "/usr/bin/" + naam
     try:
@@ -312,6 +317,321 @@ _bron_agent = (PY / "bugos_wifi_agent.py").read_text(encoding="utf-8")
 klopt("RequestDefault" not in _bron_agent and "UserCanceled" in _bron_agent and "sys.stdin.read()" in _bron_agent
       and ".strip()" not in _bron_agent.split("sys.stdin.read()")[1].split("\n")[0],
       "hulpje: leest het wachtwoord van stdin zonder iets eraf te halen, en zegt 'UserCanceled' op een tweede vraag")
+
+
+
+# Connecting to Wi-Fi, with NetworkManager as nmcli and bugos_wifi_agent meet it, in this process (no D-Bus, no
+# python3-dbus). It does what NetworkManager 1.56.1 does (src/core/devices/wifi/nm-device-wifi.c, nm-agent-manager.c;
+# seen on the real one, too): it takes the stored password first; it asks the program that started the network, and
+# then KDE; a wrong WPA2 password leads to a question with REQUEST_NEW, a wrong WPA3 password of a network that worked
+# before to nothing but failed attempts; a profile for everyone needs an administrator.
+NMI = "org.freedesktop.NetworkManager"
+SECURITY = "802-11-wireless-security"
+
+
+class FakeNM:
+    def __init__(self, *networks, saved=(), administrator=True):
+        """networks: {ssid, psk, sec: wpa2 | wpa3 | wep | open, strength, dead}; saved: {ssid, psk, permissions, ...}."""
+        self.networks, self.administrator = networks, administrator
+        self.profiles, self.n = {}, 0
+        self.sent, self.kde, self.calls = [], [], []      # passwords that went out, KDE's windows, D-Bus calls
+        self.agent, self.receivers, self.events, self.timeout = None, {}, [], None
+        for one in saved:
+            self.add(dict({"connection": {"uuid": "u-" + one["ssid"], "id": one.get("id", one["ssid"]),
+                                          "type": "802-11-wireless", "permissions": one.get("permissions", []),
+                                          "timestamp": one.get("timestamp", 1)},
+                           "802-11-wireless": {"ssid": one["ssid"].encode(), **one.get("wifi", {})}},
+                          **({SECURITY: {"key-mgmt": "wpa-psk", "psk": one["psk"], **one.get("security", {})}}
+                             if "psk" in one else {})))["worked"] = True
+
+    def error(self, name, text):
+        e = sys.modules["dbus"].DBusException(text) if "dbus" in sys.modules else RuntimeError(text)
+        e._dbus_error_name = name
+        return e
+
+    # ---- the profiles
+    def add(self, settings) -> dict:
+        self.n += 1
+        settings = {k: dict(v) for k, v in settings.items()}
+        settings["connection"].setdefault("id", settings["802-11-wireless"]["ssid"].decode("utf-8", "replace"))
+        path = f"/Settings/{self.n}"
+        self.profiles[path] = {"path": path, "settings": settings, "worked": False}
+        return self.profiles[path]
+
+    def saved(self) -> dict:
+        return {p["settings"]["connection"]["uuid"]: p["settings"].get(SECURITY, {}).get("psk", "")
+                for p in self.profiles.values()}
+
+    def may(self, settings) -> bool:
+        """May this account change (or add) this profile without a password? (settings.modify.own / .system)"""
+        return self.administrator or settings["connection"].get("permissions") == [f"user:{bi.login_naam()}:"]
+
+    def network(self, ssid: bytes) -> dict | None:
+        return max((n for n in self.networks if n["ssid"].encode() == ssid), key=lambda n: n.get("strength", 50),
+                   default=None)
+
+    # ---- connecting
+    def ask(self, profile, new: bool) -> str:
+        """The password from the program that started the network, or KDE's window ('' = nobody has one)."""
+        public = {g: {k: v for k, v in d.items() if k not in ("psk", "password", "wep-key0")}
+                  for g, d in profile["settings"].items()}
+        try:
+            answer = self.agent.GetSecrets(public, profile["path"], SECURITY, ["psk"], 0x5 | (0x2 if new else 0))
+            return answer.get(SECURITY, {}).get("psk", "")
+        except Exception as e:  # noqa: BLE001
+            if not str(getattr(e, "_dbus_error_name", "")).endswith("UserCanceled"):
+                self.kde.append(profile["settings"]["connection"]["id"])
+            return ""
+
+    def connect(self, profile, say) -> None:
+        """One activation, start to end; say(state, reason, device reason) as the signals say it."""
+        network = self.network(profile["settings"]["802-11-wireless"]["ssid"])
+        security = profile["settings"].setdefault(SECURITY, {}) if network.get("sec", "wpa2") != "open" else {}
+        password = security.get("psk", security.get("wep-key0", ""))
+        for attempt in range(4):
+            if not password and network.get("sec", "wpa2") != "open":
+                password = self.ask(profile, False)
+                if not password:
+                    return say(4, 9, 7)
+            self.sent.append(password)
+            if network.get("sec", "wpa2") == "open" or password == network["psk"]:
+                if self.may(profile["settings"]) and password:
+                    security["wep-key0" if network.get("sec") == "wep" else "psk"] = password
+                if network.get("dead"):   # no address (DHCP)
+                    return say(4, 5, 5)
+                profile["worked"] = True
+                return say(2, 0, 0)
+            if network.get("sec") == "wpa3" and profile["worked"]:
+                if attempt == 2:
+                    return say(4, 9, 11)
+                continue
+            password = self.ask(profile, True)
+            if not password:
+                return say(4, 9, 7)
+            if self.may(profile["settings"]):
+                security["psk"] = password
+        return say(4, 9, 7)
+
+    # ---- D-Bus, for bugos_wifi_agent
+    def get_object(self, _name, path):
+        return FakeObject(self, str(path))
+
+    def add_signal_receiver(self, function, signal_name, dbus_interface, path_keyword):  # noqa: ARG002
+        self.receivers[dbus_interface] = function
+
+    def say(self, state: int, reason: int, device: int) -> None:
+        if device:
+            self.receivers[NMI + ".Device"](120, 50, device, pad="/Devices/1")
+        self.receivers[NMI + ".Connection.Active"](state, reason, pad="/Active/1")
+
+    def call(self, path: str, method: str, args: tuple):
+        self.calls.append(method)
+        if method == "GetManagedObjects":
+            tree = {"/Devices/1": {NMI + ".Device": {"DeviceType": 2, "State": 30},
+                                   NMI + ".Device.Wireless": {"AccessPoints": []}}}
+            for i, n in enumerate(self.networks):
+                sec = n.get("sec", "wpa2")
+                tree["/Devices/1"][NMI + ".Device.Wireless"]["AccessPoints"] += [] if n.get("hidden") else [f"/AP/{i}"]
+                tree[f"/AP/{i}"] = {NMI + ".AccessPoint": {
+                    "Ssid": n["ssid"].encode(), "Strength": n.get("strength", 50), "Flags": 0 if sec == "open" else 1,
+                    "WpaFlags": 0, "RsnFlags": {"wpa2": 0x188, "wpa3": 0x488}.get(sec, 0)}}
+            return tree
+        if method == "GetPermissions":
+            return {NMI + ".settings.modify.own": "yes",
+                    NMI + ".settings.modify.system": "yes" if self.administrator else "auth"}
+        if method in ("AddAndActivateConnection", "ActivateConnection"):
+            if method == "ActivateConnection":
+                profile = self.profiles[args[0]]
+            else:
+                if not self.may(args[0]):
+                    raise self.error(NMI + ".Settings.PermissionDenied", "Insufficient privileges")
+                password = args[0].get(SECURITY, {}).get("psk", "12345678")
+                if not 8 <= len(password) <= 64:
+                    raise self.error(NMI + ".Settings.Connection.InvalidProperty", SECURITY + ".psk: property is invalid")
+                profile = self.add(args[0])
+                self.last = profile
+            self.events.append(lambda: self.connect(profile, self.say))
+            return (profile["path"], "/Active/1") if method != "ActivateConnection" else "/Active/1"
+        if method == "ListConnections":
+            return list(self.profiles)
+        if method == "GetConnectionByUuid":
+            found = [p for p, x in self.profiles.items() if x["settings"]["connection"]["uuid"] == args[0]]
+            if not found:
+                raise self.error(NMI + ".Settings.InvalidConnection", "No connection with the UUID was found.")
+            return found[0]
+        if method == "Get":
+            return ["/Devices/1"] if args[1] == "Devices" else 1
+        profile = self.profiles.get(path)
+        if method in ("GetSecrets", "ClearSecrets", "Update2", "Delete") and not self.may(profile["settings"]):
+            raise self.error(NMI + ".Settings.PermissionDenied", "Insufficient privileges")
+        if method == "GetSettings":
+            return {g: {k: v for k, v in d.items() if k not in ("psk", "wep-key0")} for g, d in profile["settings"].items()}
+        if method == "GetSecrets":
+            return {args[0]: {k: v for k, v in profile["settings"].get(args[0], {}).items() if k in ("psk", "wep-key0")}}
+        if method == "ClearSecrets":
+            for key in ("psk", "wep-key0"):
+                profile["settings"].get(SECURITY, {}).pop(key, None)
+        if method == "Update2":
+            old = profile["settings"].get(SECURITY, {}).get("psk")
+            profile["settings"] = {k: dict(v) for k, v in args[0].items()}
+            if old and SECURITY in args[0]:
+                profile["settings"][SECURITY].setdefault("psk", old)
+        if method == "Delete":
+            del self.profiles[path]
+        return None
+
+    # ---- the programs that BugOS runs
+    def helper(self, *args, password="") -> dict:
+        """bugos_wifi_agent's own main(), with its arguments, talking to this NetworkManager."""
+        import bugos_wifi_agent
+        d, service, loop, glib_loop = (types.ModuleType(n) for n in ("dbus", "dbus.service", "dbus.mainloop",
+                                                                     "dbus.mainloop.glib"))
+        gi, repository = types.ModuleType("gi"), types.ModuleType("gi.repository")
+
+        class DBusException(Exception):
+            _dbus_error_name = ""
+
+            def get_dbus_name(self):
+                return self._dbus_error_name
+
+            def get_dbus_message(self):
+                return str(self)
+
+        class Object:
+            def __init__(self, bus, _path):
+                bus.agent = self
+
+        class MainLoop:
+            def __init__(self):
+                self.on = True
+
+            def run(loop_self):  # noqa: N805
+                while loop_self.on and self.events:
+                    self.events.pop(0)()
+                if loop_self.on and self.timeout:
+                    self.timeout()
+
+            def quit(self):
+                self.on = False
+        d.DBusException, d.SystemBus, d.ObjectPath, d.UInt32, d.ByteArray = DBusException, lambda: self, str, int, bytes
+        d.Dictionary, d.Boolean = (lambda x=(), signature=None: dict(x)), bool
+        service.Object, service.method = Object, lambda *_a, **_k: lambda f: f
+        glib_loop.DBusGMainLoop = lambda set_as_default: None
+        d.service, d.mainloop, loop.glib, gi.repository = service, loop, glib_loop, repository
+        repository.GLib = types.SimpleNamespace(MainLoop=MainLoop, timeout_add_seconds=lambda _s, f: setattr(self, "timeout", f))
+        modules = {m.__name__: m for m in (d, service, loop, glib_loop, gi, repository)}
+        old = {n: sys.modules.get(n) for n in modules}, sys.stdin
+        sys.modules.update(modules)
+        sys.stdin, out = io.StringIO(password), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                bugos_wifi_agent.main(["bugos_wifi_agent.py", *args])
+        finally:
+            sys.stdin = old[1]
+            for n, m in old[0].items():
+                sys.modules.pop(n) if m is None else sys.modules.update({n: m})
+            self.agent, self.events = None, []
+        return json.loads(out.getvalue())
+
+    def run(self, cmd: tuple, typed) -> tuple[int, str, str]:
+        """What a program does that BugOS starts: (exit code, output, errors)."""
+        if cmd[:3] == ("python3", "-I", bi.AGENT):
+            result = self.helper(*cmd[3:], password=typed or "")
+            return 0 if result["gelukt"] else 1, json.dumps(result) + "\n", ""
+        if cmd[0] != "nmcli":
+            return 0, "", ""
+        by_id = {p["settings"]["connection"][k]: p for p in self.profiles.values() for k in ("uuid", "id")}
+        if "802-11-wireless.ssid" in cmd:
+            return 0, by_id[cmd[-1]]["settings"]["802-11-wireless"]["ssid"].decode().replace("\\", "\\\\").replace(":", "\\:") + "\n", ""
+        if "show" in cmd:
+            fields = {"NAME": "id", "UUID": "uuid", "TYPE": "type"}
+            return 0, "".join(":".join(str(p["settings"]["connection"][fields[f]]) for f in cmd[3].split(",")) + "\n"
+                              for p in self.profiles.values()), ""
+        if "up" not in cmd and "connect" not in cmd:
+            return 0, "", ""
+        name = cmd[cmd.index("up") + 2 if "up" in cmd else cmd.index("connect") + 1]
+        profile = by_id.get(name) if "up" in cmd else next(
+            (p for p in self.profiles.values() if p["settings"]["802-11-wireless"]["ssid"] == name.encode()), None)
+        ask = "--ask" in cmd
+        if profile is None:
+            if self.network(name.encode()) is None or "hidden" in cmd:
+                return 10, "", f"Error: No network with SSID '{name}' found.\n"
+            new = {"connection": {"uuid": f"n-{self.n}", "type": "802-11-wireless"},
+                   "802-11-wireless": {"ssid": name.encode()}}
+            if cmd[-2:] == ("private", "yes"):
+                new["connection"]["permissions"] = [f"user:{bi.login_naam()}:"]
+            if ask:
+                new[SECURITY] = {"key-mgmt": "wpa-psk", "psk": (typed or "").rstrip("\n")}
+            if not self.may(new):
+                return 4, "", "Error: Failed to add/activate new connection: Insufficient privileges\n"
+            profile = self.add(new)
+
+        class Nmcli:
+            """With --ask nmcli gives what stands on its input, each time; without, 'so that another agent may be tried'."""
+            def GetSecrets(self, *_a):  # noqa: N802
+                if ask:
+                    return {SECURITY: {"psk": (typed or "").rstrip("\n")}}
+                raise RuntimeError("NoSecrets")
+        self.agent, end = Nmcli(), []
+        self.connect(profile, lambda state, reason, device: end.append((state, reason, device)))
+        self.agent = None
+        why = {5: "IP configuration could not be reserved (no available address, timeout, etc.)"}.get(
+            end[0][2], "Secrets were required, but not provided")
+        return (0, "", "") if end[0][0] == 2 else (
+            4, f"Password ({SECURITY}.psk):" if ask else "", f"Error: Connection activation failed: {why}.\n")
+
+
+class FakeObject:
+    def __init__(self, nm, path):
+        self.nm, self.path = nm, path
+
+    def __getattr__(self, method):
+        def call(*args, reply_handler=None, error_handler=None, **_k):
+            try:
+                result = self.nm.call(self.path, method, args)
+            except Exception as e:  # noqa: BLE001
+                if error_handler is None:
+                    raise
+                self.nm.events.append(lambda e=e: error_handler(e))
+                return None
+            if reply_handler is None:
+                return result
+            self.nm.events.insert(0, lambda: reply_handler(*(result if isinstance(result, tuple) else (result,))))
+            return None
+        return call
+
+
+def on(nm, function, *args, **kwargs):
+    """Call a function of bugos_config with this NetworkManager under it. Gives (its commands, its answer)."""
+    typed = {}
+    return vang(function, *args, antwoord=lambda cmd: nm.run(cmd, typed.get(cmd))[:2], antwoord_nm=nm.run,
+                typed=typed, **kwargs)
+
+
+# B323: a standard account (a child, a guest) may not save a network for everyone, and may save it for itself.
+_cafe = {"ssid": "Cafe", "psk": "right-password"}
+_own = [f"user:{bi.login_naam()}:"]
+for _who, _permissions in (("a standard account", _own), ("an administrator", None)):
+    for _net, _typed in ((_cafe, "right-password"), ({"ssid": "Hotel", "sec": "open"}, "")):
+        nm = FakeNM(_net, administrator=_who == "an administrator")
+        _cmds, _ok = on(nm, bi.verbind, _net["ssid"], _typed, bekend=not _typed)
+        _saved = [p["settings"]["connection"].get("permissions") for p in nm.profiles.values()]
+        klopt(_ok[0] and _saved == [_permissions] and not any(_typed and _typed in x for c, _i in _cmds for x in c),
+              f"B323: {_who} joins {'a network with a password' if _typed else 'an open network'}: saved for "
+              f"{'itself alone' if _permissions else 'everyone'} ({_ok}, {_saved})")
+nm = FakeNM(_cafe, saved=[{"ssid": "Cafe 2", "psk": "x"}])
+_, _ok = on(nm, bi.verbind, "Cafe", "wrong-password")
+klopt(not _ok[0] and list(nm.saved()) == ["u-Cafe 2"] and nm.sent == ["wrong-password"] and not nm.kde,
+      f"U498/U503: a wrong password of a new network goes out once, and only that new network is forgotten "
+      f"({_ok}, {nm.saved()}, {nm.sent}, KDE: {nm.kde})")
+nm = FakeNM(_cafe)
+klopt(on(nm, bi.verbind, "Cafe", "short")[1] == (False, "inloggen") and not nm.profiles,
+      "a password that is too short is a wrong password (NetworkManager takes 8 to 63 characters)")
+nm = FakeNM({"ssid": "Old", "psk": "12345", "sec": "wep"}, {"ssid": "Old", "psk": "12345", "sec": "wep", "strength": 90})
+klopt(on(nm, bi.verbind, "Old", "12345")[1][0] and nm.sent == ["12345"], "an old WEP network, too, as with nmcli")
+klopt(FakeNM(_cafe).helper("--new", "Gone", password="x")["apparaat_reden"] == 53
+      and FakeNM(_cafe).helper("--new", "Cafe")["zonder"],
+      "a new network that is not in sight, or whose password is not given: said without trying")
 
 # W5: het certificaatbestand van de ICT-afdeling
 _ca = TMP / "Downloads" / "ca.crt"

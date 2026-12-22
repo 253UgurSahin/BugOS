@@ -815,17 +815,8 @@ class WifiPagina(Blad):
                               "goed" if gelukt else "fout")
             self.ververs()
 
-        def probeer():
-            voor = bi.wifi_uuids(n.naam) if not bekend else set()
-            uitkomst = bi.verbind(n.naam, wachtwoord, bekend)
-            if not uitkomst[0] and not bekend and voor is not None and bi.wachtwoord_fout(uitkomst[1] or ""):
-                # nmcli laat het nieuwe profiel staan (met het verkeerde wachtwoord): weg ermee, anders vroeg de
-                # volgende klik niets en zei hij 'misschien is het wachtwoord veranderd' (U498). Alleen het profiel dat
-                # nu nieuw is, en alleen bij een fout wachtwoord (niet buiten bereik of te traag) (U503).
-                bi.vergeet_uuids((bi.wifi_uuids(n.naam) or set()) - voor)
-            return uitkomst
-
-        op_achtergrond(self, probeer, klaar)
+        # A new network whose password was refused is not kept: bugos_wifi_agent sees to that (U498, U503).
+        op_achtergrond(self, lambda: bi.verbind(n.naam, wachtwoord, bekend), klaar)
 
     def verbind_zakelijk(self, n: bi.Netwerk, bekend: bool) -> None:
         """Een netwerk van school of werk: nieuw -> het venster; bekend -> meteen verbinden, en lukt dat niet, dan het
