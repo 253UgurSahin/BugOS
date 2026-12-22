@@ -1020,10 +1020,15 @@ units = ([{{"unit": "pipewire.service", "load": "loaded", "active": "active", "s
           {{"unit": "systemd-journald.service", "load": "loaded", "active": "active", "sub": "running",
            "description": "Journal"}},
           {{"unit": "getty@tty1.service", "load": "loaded", "active": "active", "sub": "running", "description": "TTY"}},
-          {{"unit": "broken.service", "load": "loaded", "active": "failed", "sub": "failed", "description": "Broken"}}])
+          {{"unit": "broken.service", "load": "loaded", "active": "failed", "sub": "failed", "description": "Broken"}},
+          {{"unit": "ntpd.service", "load": "not-found", "active": "inactive", "sub": "dead", "description": "ntpd.service"}},
+          {{"unit": "removed.service", "load": "not-found", "active": "active", "sub": "running", "description": "Removed"}},
+          {{"unit": "nfs-server.service", "load": "masked", "active": "inactive", "sub": "dead",
+           "description": "nfs-server.service"}}])
 files = ([{{"unit_file": "syncthing.service", "state": "enabled"}}] if user else
          [{{"unit_file": "NetworkManager.service", "state": "enabled"}}, {{"unit_file": "sshd.service", "state": "disabled"}},
-          {{"unit_file": "getty@.service", "state": "static"}}, {{"unit_file": "hidden.service", "state": "masked"}}])
+          {{"unit_file": "getty@.service", "state": "static"}}, {{"unit_file": "hidden.service", "state": "masked"}},
+          {{"unit_file": "nfs-server.service", "state": "masked"}}])
 if "list-units" in a:
     rows = units
 elif "list-unit-files" in a:
@@ -1052,9 +1057,11 @@ def _diensten_samen(s: dict) -> tuple:
     return tuple(sorted((d.name, d.active, d.sub, d.user, d.enabled, d.protected, d.description) for d in s.values()))
 
 
-klopt(sorted(_s_json) == ["NetworkManager.service", "broken.service", "getty@tty1.service", "pipewire.service",
-                          "sshd.service", "syncthing.service", "systemd-journald.service"],
-      f"Services: system and user services, installed but not started ones too; no templates, no masked ({sorted(_s_json)})")
+klopt(sorted(_s_json) == ["NetworkManager.service", "broken.service", "getty@tty1.service", "nfs-server.service",
+                          "pipewire.service", "removed.service", "sshd.service", "syncthing.service",
+                          "systemd-journald.service"],
+      f"Services: system and user services, installed but not started ones too; no templates, none that only another "
+      f"service names (B563: ntpd), unless it still runs ({sorted(_s_json)})")
 klopt(_diensten_samen(_s_json) == _diensten_samen(_s_plain),
       "Services: the plain table (older systemd without JSON) gives the same list")
 klopt(_s_json["systemd-journald.service"].protected and _s_json["getty@tty1.service"].protected
@@ -1751,14 +1758,25 @@ try:
     _knoppen_j = [venster.dienst_knoppen[a].isEnabled() for a in ("start", "stop", "restart")]
     _kies_dienst("sshd.service")
     _knoppen_s = [venster.dienst_knoppen[a].isEnabled() for a in ("start", "stop", "restart")]
-    klopt(venster.diensten_model.rowCount() == 7 and _knoppen_nm == [False, True, True]
+    klopt(venster.diensten_model.rowCount() == 9 and _knoppen_nm == [False, True, True]
           and _knoppen_j == [False, False, False] and _knoppen_s == [True, False, False],
           f"Services page: every service; Stop/Restart for a running one, Start for a stopped one, nothing for a "
           f"protected one ({_knoppen_nm}, {_knoppen_j}, {_knoppen_s})")
     venster.diensten_soort.gekozen.emit(2)
     _eigen_d = _df.rowCount()
     venster.diensten_soort.gekozen.emit(0)
-    klopt(_eigen_d == 2 and _df.rowCount() == 7, "Services page: 'Yours' shows only the services of your session")
+    klopt(_eigen_d == 2 and _df.rowCount() == 9, "Services page: 'Yours' shows only the services of your session")
+    # B563: a service that is switched off for good (masked) starts for nobody: Start is grey and says why, also in the menu.
+    _kies_dienst("nfs-server.service")
+    _knoppen_m = {a: (k.isEnabled(), k.toolTip()) for a, k in venster.dienst_knoppen.items()}
+    _plek_m = venster.diensten.visualRect(venster.diensten.currentIndex()).center()
+    venster.diensten_menu(venster.diensten.viewport().mapToGlobal(_plek_m))
+    _menu_m = venster._open_menu
+    _start_m = _menu_m.actions()[0]
+    _menu_m.close()
+    klopt(not any(aan for aan, _tip in _knoppen_m.values()) and "Deze dienst is uitgeschakeld." in _knoppen_m["start"][1]
+          and not _start_m.isEnabled() and "Deze dienst is uitgeschakeld." in _start_m.toolTip() and _menu_m.toolTipsVisible(),
+          f"B563: Services: Start is grey for a service that is disabled, and says so ({_knoppen_m}, {_start_m.toolTip()!r})")
 
     # B540: sorting. The Qt for Python of the image gives Qt a whole number as int or, above 2,147,483,647, as long
     # long, and Qt compares those two wrongly: a program of 3 GB came below one of 50 MB. So every number that a column

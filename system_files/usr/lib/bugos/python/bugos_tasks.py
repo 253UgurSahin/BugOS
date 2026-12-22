@@ -1330,7 +1330,8 @@ def _plain_rows(tekst: str) -> list[list[str]]:
 def services(user: bool = False) -> list[Service]:
     """The systemd services of the computer (user=False) or of your own session (user=True), loaded or not, with
     whether they start by themselves. From `systemctl list-units --output=json` when that works, otherwise from
-    the plain table. Template units (name@.service) cannot run on their own and are left out."""
+    the plain table. Template units (name@.service) cannot run on their own and are left out, and so is a name that only
+    another service mentions (systemd calls that not-found: it is not installed)."""
     basis = ["--user"] if user else []
     gevonden: dict[str, Service] = {}
     code, uit = _systemctl_run(basis + ["list-units", "--type=service", "--all", "--no-pager", "--output=json"])
@@ -1348,9 +1349,10 @@ def services(user: bool = False) -> list[Service]:
                  for d in _plain_rows(uit)]
     for r in rijen:
         naam = str(r.get("unit", ""))
-        if SERVICE_NAME.match(naam) and "@." not in naam:
-            gevonden[naam] = Service(naam, str(r.get("description", "")), str(r.get("load", "")),
-                                     str(r.get("active", "")), str(r.get("sub", "")), user)
+        dienst = Service(naam, str(r.get("description", "")), str(r.get("load", "")), str(r.get("active", "")),
+                         str(r.get("sub", "")), user)
+        if SERVICE_NAME.match(naam) and "@." not in naam and (dienst.load != "not-found" or service_running(dienst)):
+            gevonden[naam] = dienst
     # Whether they start by themselves, and the services that are installed but not loaded (never started).
     code, uit = _systemctl_run(basis + ["list-unit-files", "--type=service", "--no-pager", "--output=json"])
     bestanden: list[dict] | None = None

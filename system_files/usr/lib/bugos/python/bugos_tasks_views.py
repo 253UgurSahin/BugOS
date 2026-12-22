@@ -1025,14 +1025,16 @@ class AdvancedPages:
         d = self.diensten.gekozen()
         loopt = d is not None and bt.service_running(d)
         mag = d is not None and not d.protected
-        self.dienst_knoppen["start"].setEnabled(mag and not loopt)
+        uit = d is not None and d.load == "masked"   # systemd starts it for nobody
+        self.dienst_knoppen["start"].setEnabled(mag and not loopt and not uit)
         self.dienst_knoppen["stop"].setEnabled(mag and loopt)
-        self.dienst_knoppen["restart"].setEnabled(mag and loopt)
+        self.dienst_knoppen["restart"].setEnabled(mag and loopt and not uit)
         tip = (t("Dit hoort bij BugOS of bij de computer zelf: hier niet te starten of te stoppen.",
                  "This is part of BugOS or of the computer itself: it cannot be started or stopped here.")
-               if d is not None and d.protected else "")
+               if d is not None and d.protected else
+               t("Deze dienst is uitgeschakeld.", "This service is disabled.") if uit else "")
         for k in self.dienst_knoppen.values():
-            k.setToolTip(platte_tip(tip))
+            k.setToolTip(platte_tip("" if k.isEnabled() else tip))
 
     def diensten_menu(self, plek) -> None:
         index = self.diensten.indexAt(self.diensten.viewport().mapFromGlobal(plek))
@@ -1046,6 +1048,8 @@ class AdvancedPages:
                              ("restart", t("Opnieuw starten", "Restart"))):
             a = menu.addAction(tekst, lambda x=actie: self.dienst_actie(x))
             a.setEnabled(self.dienst_knoppen[actie].isEnabled())
+            a.setToolTip(self.dienst_knoppen[actie].toolTip())
+        menu.setToolTipsVisible(True)   # why it is grey
         menu.addSeparator()
         menu.addAction(t("Naam kopiëren", "Copy name"), lambda: QApplication.clipboard().setText(d.name))
         menu.popup(plek)
