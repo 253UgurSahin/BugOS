@@ -94,6 +94,7 @@ class NepOpdracht(QObject):
         self.zet_uitvoer = "Enabling output 1\n"
         self.snelzet_wacht = False   # True: the test answers a quick-settings change (--zet) itself
         self.snel_wacht = False      # True: the same for a read of the quick settings (--snel), as on a slow computer
+        self.limited: dict[str, str] = {}   # a command with a time limit (timeout SECONDS ...): its key -> the seconds
 
     def geef_schermen(self):
         self.klaar.emit("schermkeuze-lees", self.schermen_code, self.schermen_json)
@@ -101,6 +102,8 @@ class NepOpdracht(QObject):
     @Slot("QVariantList", str)
     def voerUit(self, argv, sleutel):  # noqa: N802
         argv = [str(a) for a in argv]
+        if argv[0] == "timeout":
+            self.limited[sleutel], argv = argv[1], argv[2:]
         self.uitgevoerd.append((argv, sleutel))
         if argv[0] == "bugos-start-data" and argv[1:2] in (["--start"], ["--open"], ["--actie"], ["--verwijder"], ["--quarantaine"]):
             self.without_token.append(argv)
@@ -2380,6 +2383,22 @@ wacht(50)
 klopt(_waiting == 1 and _after == 2 and reads("--tray") - _before == 2,
       f"taskbar: one read of the status at a time, and one more when a volume key came in between "
       f"({_waiting}, then {_after}, then {reads('--tray') - _before})")
+# B615: on a very slow computer one read took longer than a minute, and then the next one still came on top of it: eleven
+# at once in a virtual machine. Now it waits, however long it takes; a read that hangs is stopped, and that is an answer too.
+from PySide6.QtQml import QQmlExpression  # noqa: E402
+
+_before = reads("--tray")
+for _ in range(3):
+    osd.getoond.emit()
+    wacht(480)
+    QQmlExpression(ctx, root, "runningReads.tray.since = Date.now() - 90000").evaluate()
+_waiting = reads("--tray") - _before
+opdracht.klaar.emit("tray", 124, "")
+wacht(50)
+opdracht.klaar.emit("tray", 0, _tray)
+klopt(_waiting == 1 and reads("--tray") - _before == 2 and opdracht.limited.get("tray", "").isdigit(),
+      f"taskbar: also one read at a time when it takes longer than a minute, and it has a time limit "
+      f"({_waiting}, then {reads('--tray') - _before}; {opdracht.limited})")
 opdracht.snel_wacht = True
 _before = reads("--snel")
 for _ in range(3):   # the quick menu reads every 5 seconds while it is open

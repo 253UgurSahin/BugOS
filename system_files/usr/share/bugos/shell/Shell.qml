@@ -505,17 +505,17 @@ Houder {
     function startData(args, sleutel) { opdracht.voerUit(["bugos-start-data"].concat(args), sleutel || "") }
     // The status that is read again and again (the taskbar's icons, the quick menu): one read of a kind at a time. On a
     // slow or busy computer an answer takes longer than the time between two reads, and a new read on top every time made
-    // it slower still (B277). again: something changed just now (a volume key), so one more read follows the one that
-    // runs. A read without an answer after a minute no longer holds up the next one.
-    property var runningReads: ({})   // key -> { args, since, again }
+    // it slower still (B277, B615). again: something changed just now (a volume key), so one more read follows the one
+    // that runs. A read that hangs is stopped after two minutes: there is always an answer, and then the next one starts.
+    property var runningReads: ({})   // key -> { args, again }
     function readStatus(args, key, again) {
         const running = runningReads[key]
-        if (running && Math.abs(Date.now() - running.since) < 60000) {
+        if (running) {
             running.again = running.again || again
             return
         }
-        runningReads[key] = { args: args, since: Date.now(), again: false }
-        startData(args, key)
+        runningReads[key] = { args: args, again: false }
+        opdracht.voerUit(["timeout", "120", "bugos-start-data"].concat(args), key)
     }
     function readDone(key) {
         const running = runningReads[key]
