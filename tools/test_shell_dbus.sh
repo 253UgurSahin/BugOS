@@ -168,7 +168,7 @@ if [ "$fouten" -ne 0 ]; then
 fi
 echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]
-'
+' || exit 1
 
 # The icon of a file on the desktop, asked for as Bureaublad.qml does (B117). Every starter here has the same picture of 32
 # pixels as its icon; a file that is not found gets a general icon of the size that was asked for (48), or none at all.

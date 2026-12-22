@@ -234,6 +234,30 @@ if "test_game_mode.sh" in _tmp_tests and "test_game_mode.sh" not in _unguarded: 
     klopt(_r.returncode == 1 and _r.stdout.strip() == "FAIL  mktemp failed, nothing run",
           f"shell tests: with no temporary folder, test_game_mode.sh stops before it runs anything ({_r.stdout[-200:]!r})")
 
+# B394: checks that run in a shell of their own are counted there, so the test has to stop on the exit code of that shell. After
+# the first block of test_shell_dbus.sh it did not: 29 checks could fail and the test still ended as if all was well. Here the
+# first block fails (a stand-in for dbus-run-session): nothing may run after it. The other blocks are read.
+with tempfile.TemporaryDirectory() as _d:
+    _stand_in = Path(_d) / "dbus-run-session"
+    _stand_in.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    _stand_in.chmod(0o755)
+    _r = subprocess.run(["bash", str(ROOT / "tools" / "test_shell_dbus.sh"), "/bin/true"], capture_output=True, text=True,
+                        timeout=60, check=False, env={**os.environ, "PATH": f"{_d}:{os.environ['PATH']}"})
+    klopt(_r.returncode == 1 and not _r.stdout,
+          f"B394: test_shell_dbus.sh stops when its first block fails (exit {_r.returncode}, {_r.stdout[:120]!r})")
+_dbus_test = (ROOT / "tools" / "test_shell_dbus.sh").read_text(encoding="utf-8")
+_on_own_bus = re.findall(r"^ *(?:\w+=\w+ )*dbus-run-session -- (?:bash -c '\n(?:.*\n)*? *'|[^\n']*?)( \|\| exit 1)?\n(.*)",
+                         _dbus_test, re.M)
+_result_lost = [n for n, (stops, after) in enumerate(_on_own_bus, 1)
+                if not stops and after.strip() != '[ "${PIPESTATUS[0]}" -eq 0 ] || exit 1']
+klopt(len(_on_own_bus) == len(re.findall(r"^[^#\n]*dbus-run-session -- ", _dbus_test, re.M)) >= 6 and not _result_lost,
+      f"B394: test_shell_dbus.sh stops at a failure in each of its {len(_on_own_bus)} blocks on a bus of their own"
+      + (f"; not in block {_result_lost}" if _result_lost else ""))
+# And a list that Python makes for test_image.sh has Python's own error in it: an empty list means that nothing is wrong.
+_silent = re.findall(r"""^(\w+)="\$\(python3 - <<'EOF'$""", (ROOT / "tools" / "test_image.sh").read_text(encoding="utf-8"), re.M)
+klopt(not _silent, "B394: test_image.sh: a check of which the Python part stops with an error, fails"
+      + (f"; not for {_silent}" if _silent else ""))
+
 # U022: app-namen volgen de taal die je in KDE kiest (LANGUAGE), ook als LANG Engels is
 import configparser as _cp  # noqa: E402
 import bugos_desktop  # noqa: E402

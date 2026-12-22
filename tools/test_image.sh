@@ -44,7 +44,7 @@ klopt '[ -z "$anders" ]' "bestanden: alles uit system_files staat er ongeschonde
 #     nul-bytes tot de nieuwe lengte (/usr/lib/plasmalogin/defaults.conf: inlogscherm met de achtergrond van KDE;
 #     /etc/xdg/kcm-about-distrorc: 'Over deze computer'). Zo'n tekstbestand eindigt op nul-bytes: dat mag nergens
 #     in /etc of in de mappen waar de bouw schrijft. (/etc/selinux heeft echte binaire bestanden met nullen.)
-kapot="$(python3 - <<'EOF'
+kapot="$(python3 - <<'EOF' 2>&1
 import os
 plekken = ["/etc", "/usr/lib/plasmalogin", "/usr/share/kde-settings", "/usr/share/plasma/look-and-feel",
            "/usr/share/plasma/shells", "/usr/share/sddm", "/usr/share/bugos"]
@@ -792,7 +792,7 @@ for app in bugos-task-manager bugos-files bugos-settings bugos-knip; do
 done
 # Geen ander programma (van KDE of een ander pakket) heeft nog een toets die bij BugOS hoort of die naar het programma
 # moet gaan, op geen van beide plekken. Toetsen staan achter X-KDE-Shortcuts= met komma's of een letterlijke \t ertussen.
-bezet="$(python3 - <<'EOF'
+bezet="$(python3 - <<'EOF' 2>&1
 import glob, os
 WINDOWS = {"Meta+R", "Meta+S", "Meta+Up", "Meta+Down", "Print", "Meta+Print", "Shift+Print", "Meta+Shift+S",
            "Meta+Esc", "Meta+.", "Alt+Space", "Alt+F2", "Meta+E", "Meta+I", "Tools"} | {f"Ctrl+F{n}" for n in range(1, 13)}
