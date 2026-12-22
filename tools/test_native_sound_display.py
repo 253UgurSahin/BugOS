@@ -802,6 +802,18 @@ klopt(_set == [[("pactl", f"set-{what}-volume", f"@DEFAULT_{what.upper()}@", p)]
 _loud = json.dumps(VM_BRONNEN).replace('"70%"', '"160%"')   # with 100 % on the other side
 _opd, _m = vang(bi.microfoon, antwoord=lambda c: (0, _loud) if "sources" in c else _pactl()(c))
 klopt(_m.volume == 130, f"B313: a microphone above 100 % is read as it is ({_m.volume})")
+# B314: an output chosen in Settings takes along the apps that were moved to another one by hand, like the quick menu.
+_node = {"type": "PipeWire:Interface:Node"}
+_dump = json.dumps([
+    {"id": 41, **_node, "info": {"props": {"media.class": "Audio/Sink", "node.name": "speakers"}}},
+    {"id": 42, **_node, "info": {"props": {"media.class": "Audio/Sink", "node.name": "headset"}}},
+    {"id": 70, **_node, "info": {"props": {"media.class": "Stream/Output/Audio", "node.name": "Music"}}},
+    {"id": 30, "type": "PipeWire:Interface:Metadata", "props": {"metadata.name": "default"},
+     "metadata": [{"subject": 70, "key": "target.object", "value": "41"}]}])
+_opd, _ = vang(bi.kies_uitgang, "headset", antwoord=lambda c: (0, _dump if c == ("pw-dump",) else ""))
+_opd2, _ = vang(bi.kies_uitgang, "headset", antwoord=lambda c: (1, ""))
+klopt(_opd[1:3] == [("wpctl", "set-default", "42"), ("pw-metadata", "-n", "default", "-d", "70", "target.object")]
+      and _opd2[-1] == ("pactl", "set-default-sink", "headset"), f"B314: the playing apps follow ({_opd}, {_opd2})")
 _opd, _ = vang(bi.zet_microfoon_stil, True)
 klopt(_opd == [("pactl", "set-source-mute", "@DEFAULT_SOURCE@", "1")], "7: microfoon uit: pactl set-source-mute … 1")
 for _naam in ("-d", "a b", "x;y", "@DEFAULT_SOURCE@", ""):

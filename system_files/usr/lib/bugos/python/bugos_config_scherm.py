@@ -16,6 +16,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import bugos_audio_devices as _audio
 import bugos_brightness as _brightness
 import bugos_config as _c
 import bugos_power as _power
@@ -104,7 +105,9 @@ def kies_uitgang(naam: str) -> None:
     if _c.VOORBEELD:
         _c._VB["uitgang"] = naam
         return
-    _c.draai("pactl", "set-default-sink", naam, timeout=5)
+    # The way of the quick menu: apps that were moved to another output by hand come along (B314).
+    if not _audio.set_default_output(naam, lambda *cmd: _c.draai(*cmd, timeout=5)[1]):
+        _c.draai("pactl", "set-default-sink", naam, timeout=5)
 
 
 # --------------------------------------------------------------- microfoon ---

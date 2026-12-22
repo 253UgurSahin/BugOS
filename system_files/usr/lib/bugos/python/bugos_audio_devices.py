@@ -1,11 +1,11 @@
 """Sound outputs for the quick menu: the PipeWire sinks, which one is the default, and switching to another one.
 
-Qt-free; bugos-start-data uses it. The source is `pw-dump` (PipeWire's own JSON of every object), because it has what
-`pactl` does not: the routes of a sound card with their port type and, for HDMI and DisplayPort, the monitor's name
-from its ELD (`device.product.name`). Switching is `wpctl set-default <id>`. WirePlumber then moves every stream that
-follows the default; a stream that was moved by hand earlier (pavucontrol, Plasma's applet) keeps a `target.object`
-in the "default" metadata and would stay behind, so those targets are cleared and the stream follows too (like the
-output list in Windows 11's quick settings).
+Qt-free; bugos-start-data uses it, and Settings > Sound for the switching. The source is `pw-dump` (PipeWire's own
+JSON of every object), because it has what `pactl` does not: the routes of a sound card with their port type and, for
+HDMI and DisplayPort, the monitor's name from its ELD (`device.product.name`). Switching is `wpctl set-default <id>`.
+WirePlumber then moves every stream that follows the default; a stream that was moved by hand earlier (pavucontrol,
+Plasma's applet) keeps a `target.object` in the "default" metadata and would stay behind, so those targets are cleared
+and the stream follows too (like the output list in Windows 11's quick settings).
 """
 
 from __future__ import annotations
@@ -193,10 +193,12 @@ def outputs(run=_run) -> list[dict]:
     return read_outputs(parse_dump(run("pw-dump")))
 
 
-def set_default_output(node_id: int, run=_run) -> bool:
-    """Make node_id the default output and let every playing stream follow it. False when it is not an output."""
+def set_default_output(node: int | str, run=_run) -> bool:
+    """Make this output (its id or its name) the default one and let every playing stream follow it. False when it is
+    not an output."""
     objects = parse_dump(run("pw-dump"))
-    if not any(o["id"] == node_id for o in read_outputs(objects)):
+    node_id = next((o["id"] for o in read_outputs(objects) if node in (o["id"], o["node"])), None)
+    if node_id is None:
         return False
     run("wpctl", "set-default", str(node_id))
     for stream in stream_targets(objects):
