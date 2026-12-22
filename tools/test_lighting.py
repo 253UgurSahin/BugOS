@@ -663,6 +663,62 @@ while len(names()) < 3 and time.monotonic() < deadline:
 check(len(names()) == 3 and page.devices_card.isVisibleTo(page),
       f"page, opened while the server is still looking: every device is in the list in the end ({names()})")
 slow.stop()
+
+# B366: a click on the switch while the administrator password is still asked. Whatever comes last is how it ends.
+ANSWER, SERVER = TMP / "password-answered", TMP / "server-on"
+FLAG = TMP / "page-smbus"
+os.environ.update(PATH=f"{bindir}:{path}", BUGOS_SMBUS_FLAG=str(FLAG))
+
+
+def fake(name: str, body: str) -> None:
+    (bindir / name).write_text(f'#!/bin/sh\necho "{name} $*" >>"{CALLS}"\n{body}\n')
+    (bindir / name).chmod(0o755)
+
+
+fake("pkexec", f'''[ "$2" = smbus-off ] && {{ rm -f "{FLAG}"; exit 0; }}
+n=0; while [ ! -e "{ANSWER}" ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n + 1)); done
+[ "$(cat "{ANSWER}")" = given ] && touch "{FLAG}" || exit 126''')
+fake("systemctl", f'''case "$*" in *"enable --now bugos-openrgb.service") touch "{SERVER}";;
+*"disable --now bugos-openrgb.service") rm -f "{SERVER}";; esac''')
+real_devices, bl.devices = bl.devices, lambda **_how: []
+
+
+def until(condition, seconds: float = 5) -> bool:
+    end = time.monotonic() + seconds
+    while not condition() and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.02)
+    return bool(condition())
+
+
+def clicks(more: int, answer: str) -> dict:
+    """Lighting is off. Turn it on, click so many times more while the password is asked, then answer that."""
+    bl.save(dict(cfg, enabled=False))
+    for f in (ANSWER, SERVER, FLAG):
+        f.unlink(missing_ok=True)
+    CALLS.write_text("")
+    page.ververs()
+    settle()
+    page.master.click()
+    asked = until(lambda: "smbus-on" in CALLS.read_text())
+    for _ in range(more):
+        page.master.click()
+        app.processEvents()
+    ANSWER.write_text(answer)
+    settle()
+    return {"asked": asked, "switch": page.master.isChecked(), "saved": bl.load()["enabled"], "server": SERVER.exists(),
+            "buses": FLAG.exists(), "started": CALLS.read_text().count(" enable --now")}
+
+
+off = {"asked": True, "switch": False, "saved": False, "server": False, "buses": False, "started": 0}
+seen = {answer: clicks(1, answer) for answer in ("given", "cancelled")}
+check(seen == {"given": off, "cancelled": off},
+      f"page: Lighting turned off while the password is asked: nothing starts, and the buses are root's ({seen})")
+seen = clicks(2, "given")
+check(seen["switch"] and seen["saved"] and seen["server"] and seen["buses"],
+      f"page: off and on again while the password is asked: Lighting is on ({seen})")
+bl.devices = real_devices
+os.environ["PATH"] = path
 bi.VOORBEELD = True
 
 win.close()

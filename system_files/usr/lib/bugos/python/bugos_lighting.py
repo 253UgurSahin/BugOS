@@ -574,14 +574,18 @@ def smbus_access(on: bool) -> bool:
     return p.returncode == 0
 
 
-def set_service(on: bool) -> bool:
+def set_service(on: bool, wanted=lambda: True) -> bool:
     """Start the OpenRGB server for this account (and at every sign-in), or stop it. On: first the memory and
-    motherboard buses (an administrator's password); without them USB devices still work. Off: they go back to root."""
+    motherboard buses (an administrator's password); without them USB devices still work. Off: they go back to root.
+    wanted: asked again after the password; no longer wanted by then, nothing is started (turning it off comes next)."""
     if bi.VOORBEELD:
         return True
-    if on and not smbus_access(True):
-        log("memory and motherboard lighting needs the administrator password (SMBus); only USB and graphics card "
-            "lighting is set")
+    if on:
+        if not smbus_access(True):
+            log("memory and motherboard lighting needs the administrator password (SMBus); only USB and graphics card "
+                "lighting is set")
+        if not wanted():
+            return True
     args = ["systemctl", "--user", "enable" if on else "disable", "--now", SERVICE]
     try:
         p = subprocess.run(args, capture_output=True, text=True, timeout=30)

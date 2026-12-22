@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import bugos_lighting as bl
 import bugos_settings_dependencies as deps
-from bugos_settings_onderdelen import Blad, Keuzes, Regelaar, log_hidden, op_achtergrond, schuifje
+from bugos_settings_onderdelen import Blad, Keuzes, Regelaar, in_order, log_hidden, op_achtergrond, schuifje
 from bugos_ui import Knop, Rij, leeg_groep, sectie, t
 from PySide6.QtGui import QColor, QIcon, QPixmap
 
@@ -53,6 +53,7 @@ class LightingPage(Blad):
         self.cfg = bl.load()
         self.devices: list[bl.Controller] | None = None
         self.busy = self.again = False
+        self.click = 0   # of the switch at the top
         self.deps = deps.Notes(self)
 
         g = self.kaart()
@@ -157,27 +158,36 @@ class LightingPage(Blad):
         self.cfg["enabled"] = bool(on)
         bl.save(self.cfg)
         self.show_cfg()
+        self.click += 1
+        click = self.click
 
-        def work():
-            if not bl.set_service(bool(on)):
-                return "service"
-            if not on:
-                return []
-            # bugos-lighting.service sets the saved lighting once the devices are found; here only the list.
-            found = bl.devices(wait=20.0, settled=True)
-            return found if found is not None else "server"
+        def last() -> bool:
+            return click == self.click
 
-        def done(result) -> None:
-            if result in ("service", "server"):
-                self.melding.toon(t("Verlichting starten lukte niet.", "Couldn't start Lighting."), "fout")
-                if result == "service":
-                    self.cfg["enabled"] = not on
-                    bl.save(self.cfg)
-                self.show_cfg()
+        def failed(service: bool) -> None:
+            self.melding.toon(t("Verlichting starten lukte niet.", "Couldn't start Lighting."), "fout")
+            if service:
+                self.cfg["enabled"] = not on
+                bl.save(self.cfg)
+            self.show_cfg()
+
+        def switched(ok) -> None:
+            if not last():
                 return
-            self.show_devices(result if on else None)
+            if not ok:
+                failed(service=True)
+            elif on:
+                # bugos-lighting.service sets the saved lighting once the devices are found; here only the list.
+                op_achtergrond(self, lambda: bl.devices(wait=20.0, settled=True), listed)
+            else:
+                self.show_devices(None)
 
-        op_achtergrond(self, work, done)
+        def listed(found) -> None:
+            if last():
+                self.show_devices(found) if found is not None else failed(service=False)
+
+        # Clicked again while the password is asked: that click waits for this one, and only the last one counts.
+        in_order(self, lambda: not last() or bl.set_service(bool(on), last), switched)
 
     def change(self, **values) -> None:
         self.cfg.update(values)
