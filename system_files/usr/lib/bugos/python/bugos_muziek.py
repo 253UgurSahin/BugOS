@@ -608,24 +608,6 @@ def lees(pad: str | os.PathLike, met_hoes: bool = False) -> tuple[Nummer, bytes 
     return n, plaatje
 
 
-def within_reach(pad: str, folder: str = "") -> bool:
-    """False: the drive with this song is not there (pulled out, or a network drive that is off). It leaves no folder, or an
-    empty one: a mount point. A folder that was renamed or deleted, on a drive that is there, counts too: all its songs
-    are gone. True also when only the song itself is gone. folder: the folder with music that has this song, otherwise the
-    folder it is in. Not for the thread of a window: a drive may not answer (bugos_speler.Reader)."""
-    try:
-        with open(pad, "rb") as f:
-            f.read(1)
-        return True
-    except OSError:
-        pass
-    try:
-        with os.scandir(folder or os.path.dirname(pad)) as items:
-            return next(items, None) is not None
-    except OSError:
-        return False
-
-
 def hoes_naast(pad: str | os.PathLike) -> Path | None:
     """Een plaatje van het album in dezelfde map: cover.jpg, folder.png, Front.jpg..."""
     map_ = Path(pad).parent

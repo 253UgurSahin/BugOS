@@ -71,11 +71,11 @@ for i, p in enumerate(sorted(L.rglob("*"))):
         os.utime(p, (nu - 1000 + i, nu - 1000 + i))
 os.utime(L / "oud.mp4", (nu - 5000, nu - 5000))
 os.utime(L / "nieuw.webm", (nu, nu))
-gevonden = vd.zoek_videos([str(L), str(L / "bestaat-niet")])
+gevonden = vd.together([vd.look_in(str(L)), vd.look_in(str(L / "bestaat-niet"))])
 klopt(len(gevonden) == 5 and gevonden[0].endswith("nieuw.webm") and gevonden[-1].endswith("oud.mp4")
       and not any("geheim" in g for g in gevonden),
       f"zoeken: nieuwste eerst, geen verborgen mappen, een link maar één keer ({[Path(g).name for g in gevonden]})")
-klopt(vd.zoek_videos([str(L)], stop=lambda: True) == [], "zoeken kan stoppen")
+klopt(vd.look_in(str(L), stop=lambda: True) == {}, "zoeken kan stoppen")
 s1 = str(L / "Serie" / "Aflevering 1.mkv")
 klopt([Path(p).name for p in vd.in_map(s1)] == ["Aflevering 1.mkv", "Aflevering 2.mkv", "Aflevering 10.mkv", "link.mp4"],
       "de video's in een map, in de goede volgorde")
@@ -384,7 +384,8 @@ _draw = rk.voorbeeld
 rk.voorbeeld = lambda *a: _drawn.append(a) or _draw(*a)
 _videos, v.videos = v.videos, [str(TMP / "none" / f"{i}.mp4") for i in range(400)]
 for i, _p in enumerate(v.videos):
-    v.maker.duren[vd.plaatje_naam(_p)] = 60_000 * (i + 1)
+    v.maker.seen[_p] = vd.Seen(vd.plaatje_naam(_p), 0, _p)
+    v.maker.duren[v.maker.seen[_p].picture] = 60_000 * (i + 1)
 v.vul_lijst()
 wacht(lambda: bool(_drawn), 2)
 v.lijst.viewport().repaint()
@@ -886,6 +887,7 @@ for new, length in ((VIDEOS / "Lang.mp4", 40), (None, 30)):
     else:
         maak(rec, length)
     v.videos.append(str(rec))
+    v.maker.seen[str(rec)] = vd.look_at(str(rec))                 # as when it was found
     v.maker.duren[vd.plaatje_naam(str(rec))] = length * 1000      # as when its card has its picture
     v.vul_plank()
     _found.append([str(rec) in [v.plank.item(i).data(rk.DATA) for i in range(v.plank.count())]])
@@ -1101,24 +1103,24 @@ klopt(not any(p.endswith("Huisfilm.mkv") for p in v.videos), "en weer weghalen")
 
 # B558: 'Add folder' while Videos is still looking (the first thing you do with a new Videos): the search that ran did not
 # know the folder, and no other one came.
-_real, _busy, _most = vd.zoek_videos, [], []
+_real, _busy, _most = vd.look_in, [], []
 
 
-def _slow(folders, stop=None):
-    _busy.append(1)
-    _most.append(len(_busy))
+def _slow(folder, *a):
+    _busy.append(folder)
+    _most.append(_busy.count(folder))
     time.sleep(0.5)                  # a large disk
-    _busy.pop()
-    return _real(folders, stop)
+    _busy.remove(folder)
+    return _real(folder, *a)
 
 
-vd.zoek_videos = _slow
+vd.look_in = _slow
 v.zoek_videos()
 wacht(lambda: bool(_busy))
 _t = time.monotonic()
 v.map_toevoegen(str(extra))
 _t = time.monotonic() - _t
-wacht(lambda: v.zoeker is None, 5)
+wacht(lambda: not v._searching, 5)
 klopt(any(p.endswith("Huisfilm.mkv") for p in v.videos) and len(v.videos) == 7 and max(_most) == 1 and _t < 0.3,
       f"B558: a folder added while Videos looks for videos: its videos are there ({len(v.videos)}, {_most}, {_t:.1f} s)")
 v.zoek_videos()
@@ -1126,8 +1128,128 @@ wacht(lambda: bool(_busy))
 v.map_weghalen(str(extra))
 v.close()
 app.processEvents()
-klopt(v.zoeker is None, "and no new search when Videos closes meanwhile")
-vd.zoek_videos = _real
+klopt(not v._searching, "and no new search when Videos closes meanwhile")
+vd.look_in = _real
+
+# B663: a network drive that is off does not answer at all: whoever looks at a file on it waits for good. One video of such a
+# drive in the playlist, and Videos had no window. Here in a program of its own, where nothing on the drive answers before
+# answers(): a pipe without a writer does that to Qt, and silent() to Python.
+SILENT_DRIVE = f"""
+import builtins, importlib.machinery, importlib.util, io, json, os, sys, threading, time
+from pathlib import Path
+sys.path.insert(0, {str(ROOT / "system_files/usr/lib/bugos/python")!r})
+NAS, HERE, FILES = Path.home() / "nas", Path.home() / "Videos", Path({str(TMP / "b663")!r})
+FILM, ONE, TWO, GOOD = map(str, (NAS / "Film.mkv", NAS / "Series/1.mkv", NAS / "Series/2.mkv", HERE / "Good.mkv"))
+there = threading.Event()
+
+def silent(real):
+    def ask(path, *a, **k):
+        if not isinstance(path, int) and os.fsdecode(path).startswith(str(NAS)):
+            there.wait()
+        return real(path, *a, **k)
+    return ask
+for name in ("stat", "lstat", "scandir", "listdir", "open", "readlink", "mkdir"):
+    setattr(os, name, silent(getattr(os, name)))
+builtins.open = io.open = silent(open)
+
+def answers(yes=True):
+    there.clear()
+    for f in FILES.rglob("*.*"):
+        to = NAS / f.relative_to(FILES)
+        os.unlink(to)
+        os.link(f, to) if yes else os.mkfifo(to)
+    there.set() if yes else None
+
+loader = importlib.machinery.SourceFileLoader("videos_app", {str(ROOT / "system_files/usr/bin/bugos-videos")!r})
+rk = importlib.util.module_from_spec(importlib.util.spec_from_loader("videos_app", loader))
+loader.exec_module(rk)
+rk.videomap, rk.ANSWER_MS = lambda: HERE, 300
+from PySide6.QtCore import QEventLoop, QTimer
+app = rk.maak_app("bugos-videos", "bugos-videos.desktop", ["test"])
+rk.CONFIG.mkdir(parents=True)
+rk.INSTELLINGEN.write_text(json.dumps(dict(volume=0, mappen=[str(NAS), str(HERE)], afspeellijst=[FILM, ONE])))
+rk.PLEKKEN.write_text(json.dumps({{FILM: dict(pos=20_000, duur=60_000, tijd=1)}}))
+
+def wait(until, seconds=10):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not until():
+        loop = QEventLoop()
+        QTimer.singleShot(20, loop.quit)
+        loop.exec()
+    return bool(until())
+
+def says(w):
+    here = (w.fout_tekst if w.foutvlak.isVisible() else w.osd) if w.speelt_pagina() else w.o_banner.tekst
+    return here.isVisible() and here.text() == rk.out_of_reach()
+
+def plays(w, film):
+    return wait(lambda: w.huidig == film and w.doek.heeft_beeld() and w.speler.position() > 0 and not says(w))
+
+def window(*args):
+    w = rk.Videos(list(args))
+    w.maker._klok.setInterval(300)
+    w.show()
+    return w
+
+answers(False)
+"""
+
+
+def silent_drive(body: str, seconds: int = 60) -> tuple[int, str]:
+    """(exit code, output) of this piece of test; the exit code is -1 when the window stands still."""
+    home = Path(tempfile.mkdtemp(prefix="b663-", dir=TMP))
+    shutil.copytree(TMP / "b663", home / "nas")
+    (home / "Videos").mkdir()
+    shutil.copy(TMP / "b663" / "Series" / "1.mkv", home / "Videos" / "Good.mkv")
+    env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"), "XDG_CACHE_HOME": str(home / ".cache")}
+    try:
+        r = subprocess.run([sys.executable, "-u", "-c", SILENT_DRIVE + body], capture_output=True, text=True,
+                           timeout=seconds, env=env)
+    except subprocess.TimeoutExpired as e:
+        return -1, f"it stands still, after: {(e.stdout or b'').decode().strip()}"
+    return r.returncode, r.stdout.strip() or r.stderr.strip()[-300:]
+
+
+(TMP / "b663" / "Series").mkdir(parents=True)
+maak(TMP / "b663" / "Film.mkv", 60)
+(TMP / "b663" / "Film.nl.srt").write_text("1\n00:00:00,000 --> 00:01:00,000\nHallo\n")
+maak(TMP / "b663" / "Series" / "1.mkv", 20)
+maak(TMP / "b663" / "Series" / "2.mkv", 20)
+
+_code, _out = silent_drive("""
+w = window()                                    # a playlist of last time, and a place in a film
+print(wait(lambda: says(w)), wait(lambda: w.videos == [GOOD] and w.maker.plaatje(GOOD)[0]), w.queue == [FILM, ONE])
+w.open_video(FILM)
+print(wait(lambda: says(w)))
+w.terug()
+answers()
+print(wait(lambda: len(w.videos) == 4 and w.maker.plaatje(FILM)[0]), w.speelt_pagina(), w.speler.source().isEmpty())
+w.open_video(FILM)
+print(plays(w, FILM), wait(lambda: w.speler.position() > 15_000, 3), w.doek.tekst)
+""")
+klopt(_code == 0 and _out.split("\n") == ["True True True", "True", "True False True", "True True Hallo"],
+      f"B663: with a playlist from a network drive that is off Videos opens, with the videos that are there, and says what is wrong; "
+      f"what you went back from does not play later on, and it all works when the drive answers after all ({_code}, {_out!r})")
+_code, _out = silent_drive("""
+w = window(TWO)                                 # from Files
+print(wait(lambda: says(w)))
+w.open_video(GOOD)
+print(plays(w, GOOD))
+w.add_to_queue([TWO])
+w.kies_ondertitel(("bestand", FILM[:-3] + "nl.srt"))
+w.tweede_start([TWO])                           # and once more, or dropped on the window
+print(wait(lambda: says(w)), w.huidig == GOOD)
+answers()
+print(plays(w, TWO), TWO in w.queue)
+w.remove_from_queue(TWO)
+print(w._step(-1) == ONE)                       # the one before it in the folder
+answers(False)
+w.add_to_queue([ONE])
+QTimer.singleShot(500, w.close)
+print(rk.uitvoeren(app, w))
+""")
+klopt(_code == 0 and _out.split("\n") == ["True", "True", "True True", "True True", "True", "0"],
+      f"B663: a film from Files on such a drive opens when it answers, what you chose meanwhile plays, and Videos closes ({_code}, {_out!r})")
 
 # Geen video's: uitleg en een knop naar de map.
 shutil.rmtree(VIDEOS)

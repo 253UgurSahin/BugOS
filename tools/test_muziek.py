@@ -1146,7 +1146,7 @@ print(wait(lambda: w.speler.playbackState() == P.PlayingState) and w.wachtrij.po
 del said[:]
 import threading
 gives_up = threading.Event()        # a network drive that does not answer: said after a while, and not again when it gives up
-mz.within_reach = lambda *_a: not gives_up.wait(20)
+rk.sp.within_reach = lambda *_a: not gives_up.wait(20)
 w._reach_klok.setInterval(200)
 w.speel_lijst([w.nummer(str(MUSIC / "here.wav"))], 0)
 wait(lambda: said, 3)

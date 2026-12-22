@@ -6,15 +6,20 @@
   zet_volume(audio, 0..100)  hoe hard, zoals het oor het hoort (niet rechtlijnig)
   open_file(player, path)    load this file, also when it is the one that was loaded
   Reader(window)             read from a drive without letting the window stand still
+  folder_of(path, folders)   the folder with music or videos that has this file: mostly one for each drive
+  within_reach(path, folder) is the drive with this song or video there? (for a Reader)
 """
 from __future__ import annotations
 
+import os
 import threading
 
 from bugos_base import log_error
 from bugos_ui import K, label, lijn_icoon, platte_tip, ronde_knop, t
 from PySide6.QtCore import QObject, QSize, Qt, QUrl, Signal
 from PySide6.QtWidgets import QHBoxLayout, QSlider, QStyle, QStyleOptionSlider, QWidget
+
+PATIENCE = 0.15     # seconds that a window waits for a drive (Reader): one that works answers much sooner
 
 
 def tijd_tekst(ms: int) -> str:
@@ -107,6 +112,29 @@ class Reader(QObject):
         then(result)
         if later is not None:
             later()
+
+
+def folder_of(pad: str, folders: list[str]) -> str:
+    """The folder with music or videos that you chose and that has this file, or ''."""
+    return next((m for m in folders if pad.startswith(os.path.join(m, ""))), "")
+
+
+def within_reach(pad: str, folder: str = "") -> bool:
+    """False: the drive with this song or video is not there (pulled out, or a network drive that is off). It leaves no
+    folder, or an empty one: a mount point. A folder that was renamed or deleted, on a drive that is there, counts too: all
+    that was in it is gone. True also when only the file itself is gone. folder: the one that folder_of() gives, otherwise
+    the folder the file is in. Not for the thread of a window: a drive may not answer (Reader)."""
+    try:
+        with open(pad, "rb") as f:
+            f.read(1)
+        return True
+    except OSError:
+        pass
+    try:
+        with os.scandir(folder or os.path.dirname(pad)) as items:
+            return next(items, None) is not None
+    except OSError:
+        return False
 
 
 class Schuif(QSlider):

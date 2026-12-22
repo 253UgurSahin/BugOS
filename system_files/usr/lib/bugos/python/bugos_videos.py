@@ -1,7 +1,9 @@
 """De logica van Video's (bugos-videos), zonder Qt: welke bestanden video's zijn, de video's in een map, ondertitels
 (.srt en .vtt) lezen, en onthouden waar je was.
 
-  zoek_videos(mappen)          alle video's in die mappen (verborgen mappen overgeslagen), nieuwste eerst
+  look_in(folder)              the videos in this folder and in the ones in it: {path: Seen(picture, changed, real)}
+  together(folders)            what look_in() found in several folders in one list, the newest first
+  look_at(path)                Seen of one video, or None when it is not there
   in_map(pad)                  de video's naast deze, in de volgorde van Bestanden (aflevering 2 voor aflevering 10)
   volgende_in_map(pad)         de video hierna in dezelfde map (de volgende aflevering), of None
   ondertitels_naast(pad)       [(pad, naam)] van .srt/.vtt-bestanden die bij deze video horen
@@ -9,19 +11,25 @@
   Plekken(json)                waar je was in elke video: .hervat(pad), .onthoud(pad, ms, duur), .voortgang(pad)
   queue_step(queue, cur, step) the video after (or before) this one in your playlist, or None
   clean_queue(paths)           a playlist without missing files and without doubles
+
+What looks at a file can wait for good: a network drive that is off does not answer. So not in the thread of a window
+(bugos_speler.Reader).
 """
 from __future__ import annotations
 
 import bisect
+import contextlib
 import hashlib
 import html
 import json
 import os
 import re
+import stat
 import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 from bugos_base import t
 from bugos_recent import with_own_changes
@@ -81,30 +89,48 @@ def toon_naam(pad: str | os.PathLike) -> str:
 
 # --------------------------------------------------------------------------------------------- bestanden zoeken
 
-def zoek_videos(mappen: list[str], stop=None) -> list[str]:
-    """Alle video's in deze mappen en hun submappen, de nieuwste eerst. Verborgen mappen niet."""
-    gezien: set[str] = set()
-    uit: list[tuple[float, str]] = []
-    for basis in mappen:
-        if not basis or not os.path.isdir(basis):
-            continue
-        for wortel, mapjes, bestanden in os.walk(basis):
-            if stop and stop():
-                return [p for _t, p in sorted(uit, reverse=True)]
-            mapjes[:] = [m for m in mapjes if not m.startswith(".")]
-            for b in bestanden:
-                if b.startswith(".") or not is_video(b):
-                    continue
-                pad = os.path.join(wortel, b)
-                echt = os.path.realpath(pad)
-                if echt in gezien:
-                    continue
-                gezien.add(echt)
-                try:
-                    uit.append((os.path.getmtime(pad), pad))
-                except OSError:
-                    continue
-    return [p for _t, p in sorted(uit, key=lambda x: (-x[0], natuurlijk(x[1])))]
+class Seen(NamedTuple):
+    """What the overview shows of a video, so that it does not have to ask its drive (B663)."""
+    picture: str       # the name of its picture in the cache (plaatje_naam)
+    changed: float     # when, in seconds
+    real: str          # the file itself, when this is a link to it
+
+
+def look_at(pad: str) -> Seen | None:
+    """None: it is not there, or not a file."""
+    try:
+        st = os.stat(pad)
+    except (OSError, ValueError):
+        return None
+    return Seen(plaatje_naam(pad, st), st.st_mtime, os.path.realpath(pad)) if stat.S_ISREG(st.st_mode) else None
+
+
+def look_in(folder: str, found: dict[str, Seen] | None = None, stop=None) -> dict[str, Seen]:
+    """All videos in this folder and in the folders in it, not in hidden ones. Links to a folder are not followed. found
+    gets them one by one: when the drive stops answering halfway, there is something to show."""
+    found = {} if found is None else found
+    todo = [folder]
+    while todo and not (stop and stop()):
+        here = []
+        with contextlib.suppress(OSError), os.scandir(todo.pop(0)) as entries:
+            here = [e for e in entries if not e.name.startswith(".")]
+        for e in here:
+            if is_video(e.name) and (seen := look_at(e.path)):
+                found[e.path] = seen
+            with contextlib.suppress(OSError):
+                if e.is_dir(follow_symlinks=False):
+                    todo.append(e.path)
+    return found
+
+
+def together(folders: list[dict[str, Seen]]) -> list[str]:
+    """The videos of these folders in one list, the newest first. Each once: a folder can be in another one, or have links
+    to it."""
+    one: dict[str, tuple[str, Seen]] = {}
+    for videos in folders:
+        for pad, seen in videos.items():
+            one.setdefault(seen.real, (pad, seen))
+    return [pad for pad, _seen in sorted(one.values(), key=lambda x: (-x[1].changed, natuurlijk(x[0])))]
 
 
 def in_map(pad: str) -> list[str]:
@@ -117,8 +143,9 @@ def in_map(pad: str) -> list[str]:
     return [os.path.join(map_, n) for n in sorted(namen, key=natuurlijk)]
 
 
-def volgende_in_map(pad: str, stap: int = 1) -> str | None:
-    lijst = in_map(pad)
+def volgende_in_map(pad: str, stap: int = 1, lijst: list[str] | None = None) -> str | None:
+    """lijst: what in_map() said about this video; then the drive is not asked."""
+    lijst = in_map(pad) if lijst is None else lijst
     pad = os.path.abspath(pad)
     if pad not in lijst:
         return None
@@ -407,10 +434,10 @@ class Plekken:
             self.changed.clear()
 
 
-def plaatje_naam(pad: str) -> str:
-    """De naam van het voorbeeldplaatje in de cache: verandert als de video verandert."""
+def plaatje_naam(pad: str, st: os.stat_result | None = None) -> str:
+    """De naam van het voorbeeldplaatje in de cache: verandert als de video verandert. st: what its drive said already."""
     try:
-        st = os.stat(pad)
+        st = st or os.stat(pad)
         sleutel = f"{os.path.abspath(pad)}\0{st.st_size}\0{int(st.st_mtime)}"
     except OSError:
         sleutel = os.path.abspath(pad)

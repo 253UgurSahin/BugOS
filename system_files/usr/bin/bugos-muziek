@@ -31,6 +31,7 @@ import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
 import bugos_mpris  # noqa: E402
+from bugos_speler import PATIENCE  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Segment, TitleBar, button_text, for_once, label,  # noqa: E402
                       lijn_icoon, maak_app, name_clear_button, platte_tip, ring_zichtbaar, ronde_knop, sectie, start, t, uitvoeren,
                       vraag_ja, vraag_tekst)
@@ -48,7 +49,6 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLay
 INSTELLINGEN = CONFIG / "muziek.json"
 PLAYLISTS = CONFIG / "playlists"     # one .m3u8 per playlist (bugos_music_lists.Playlists)
 HOES = 152          # the album covers (step 8 design)
-PATIENCE = 0.15     # seconds that the window waits for a drive (sp.Reader): one that works answers much sooner
 DATA = Qt.ItemDataRole.UserRole
 
 
@@ -1026,7 +1026,7 @@ class Muziek(QWidget):
 
     def _folder_of(self, pad: str) -> str:
         """The folder with music that you chose and that has this song: mostly one for each drive."""
-        return next((m for m in self.inst["mappen"] if pad.startswith(os.path.join(m, ""))), "")
+        return sp.folder_of(pad, self.inst["mappen"])
 
     def _next_cover(self, folder: str) -> None:
         """The covers of the albums in this folder, one at a time, for the window has to stay quick. Each folder by itself: a
@@ -1382,7 +1382,7 @@ class Muziek(QWidget):
     def _within_reach(self, pad: str, then) -> None:
         """then(pad, True) when the drive with this song is there, otherwise then(pad, False)."""
         folder = self._folder_of(pad)
-        self.reader.ask(lambda: mz.within_reach(pad, folder), lambda there: then(pad, there), PATIENCE)
+        self.reader.ask(lambda: sp.within_reach(pad, folder), lambda there: then(pad, there), PATIENCE)
 
     def _open_song(self, pad: str, there: bool) -> None:
         """The drive answers, so this song is for Qt now. Not before: when Qt has a file that does not answer, it stands

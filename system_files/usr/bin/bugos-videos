@@ -21,6 +21,7 @@ Jip-en-Janneke:
 """
 from __future__ import annotations
 
+import contextlib
 import math
 import os
 import sys
@@ -33,10 +34,11 @@ import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_videos as vd  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
+from bugos_speler import PATIENCE  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, FilterList, Knop, TitleBar, announce, button_text, for_once,  # noqa: E402
                       label, lijn_icoon, maak_app, platte_tip, start, t, uitvoeren)
 from PySide6.QtCore import (QDateTime, QEasingCurve, QEvent, QLocale, QObject, QPoint, QPointF,  # noqa: E402
-                            QPropertyAnimation, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl,
+                            QPropertyAnimation, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl,
                             Signal)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QCursor, QFont, QFontMetricsF, QImage,  # noqa: E402
                            QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPixmapCache)
@@ -52,6 +54,7 @@ PB, PH = 240, 135          # de plaatjes in het overzicht (16:9)
 DATA = Qt.ItemDataRole.UserRole
 STAP_MS = 10_000           # pijltjes en de spoelknoppen
 VERBERG_MS = 2500          # de knoppen op het beeld gaan weg als de muis zo lang stil is
+ANSWER_MS = 5000           # without an answer from a drive for so long, Videos says so
 WIT = "#ffffff"
 
 
@@ -74,6 +77,11 @@ def video_filter() -> str:
     return t(f"Video's ({soorten});;Alle bestanden (*)", f"Videos ({soorten});;All files (*)")
 
 
+def out_of_reach() -> str:
+    return t("De video's zijn niet bereikbaar. Controleer of de schijf is aangesloten.",
+             "The videos cannot be reached. Check that the drive is connected.")
+
+
 def minuten_tekst(ms: int) -> str:
     m = max(1, round(ms / 60000))
     if m < 60:
@@ -84,32 +92,23 @@ def minuten_tekst(ms: int) -> str:
 
 # ===================================================================================================== achter de schermen
 
-class Zoeker(QThread):
-    """Zoekt de video's in de mappen (kan even duren op een grote schijf)."""
-
-    def __init__(self, mappen: list[str], ouder=None):
-        super().__init__(ouder)
-        self.mappen = list(mappen)
-        self.uit: list[str] = []
-        self.gestopt = False
-
-    @bugos_ui.thread_run
-    def run(self) -> None:
-        self.uit = vd.zoek_videos(self.mappen, stop=lambda: self.gestopt)
-
-
 class Plaatjesmaker(QObject):
     """Maakt de voorbeeldplaatjes: één video tegelijk openen, naar 10% gaan (hoogstens een minuut erin) en dat beeld
-    bewaren in ~/.cache/bugos/video-plaatjes. Ook de duur komt zo mee. Signaal klaar(pad, jpg of '', duur in ms)."""
+    bewaren in ~/.cache/bugos/video-plaatjes. Ook de duur komt zo mee. Signaal klaar(pad, jpg of '', duur in ms).
+    folder_of: the folder with this video that is on one drive with it."""
     klaar = Signal(str, str, int)
 
-    def __init__(self, ouder=None):
+    def __init__(self, reader: sp.Reader, folder_of, ouder=None):
         super().__init__(ouder)
+        self.reader, self.folder_of = reader, folder_of
+        self.seen: dict[str, vd.Seen | None] = {}      # what the drives said about the videos when they were asked last
+        self.silent: set[str] = set()                  # the folders on a drive that does not answer now
         self.map = cache_map()
         self.duren: dict[str, int] = {k: v for k, v in vd.lees_json(self.map / "duren.json").items()
                                       if isinstance(v, int)}
         self.rij: list[str] = []
         self.bezig: str | None = None
+        self._asking = False             # its drive has not answered yet, so Qt does not have it yet
         self.doel = 0
         self.laatste: QImage | None = None
         self.speler: QMediaPlayer | None = None
@@ -120,9 +119,11 @@ class Plaatjesmaker(QObject):
 
     def plaatje(self, pad: str) -> tuple[str, int]:
         """('pad van het plaatje' of '', duur) als hij er al is."""
-        naam = vd.plaatje_naam(pad)
-        jpg = self.map / naam
-        return (str(jpg) if jpg.is_file() else ""), self.duren.get(naam, 0)
+        seen = self.seen.get(pad)
+        if not seen:
+            return "", 0
+        jpg = self.map / seen.picture
+        return (str(jpg) if jpg.is_file() else ""), self.duren.get(seen.picture, 0)
 
     def vraag(self, pad: str) -> None:
         if pad != self.bezig and pad not in self.rij:
@@ -135,7 +136,7 @@ class Plaatjesmaker(QObject):
         if self.speler is not None:
             self.speler.stop()
             self.speler.setSource(QUrl())
-        self.bezig = None
+        self.bezig, self._asking = None, False
         self._klok.stop()
         if self._bewaar_klok.isActive():
             self._bewaar_klok.stop()
@@ -151,22 +152,41 @@ class Plaatjesmaker(QObject):
         self.sink.videoFrameChanged.connect(self._beeld)
 
     def _volgende(self) -> None:
-        if self.bezig is not None or not self.rij:
+        """The next one, as soon as its drive answers: Qt waits for a file on one that does not, and the window with it. Such a
+        drive does not keep back the pictures from another one (B663)."""
+        if self.bezig is not None:
             return
-        if self.speler is None:
-            self._maak_speler()
-        self.bezig = self.rij.pop(0)
+        pad = next((p for p in self.rij if self.folder_of(p) not in self.silent), None)
+        if pad is None:
+            return
+        self.rij.remove(pad)
+        self.bezig, self._asking = pad, True
         self.laatste = None
         self.doel = -1
         self._klok.start()
-        self.speler.setSource(QUrl.fromLocalFile(self.bezig))
+        self.reader.ask(lambda: vd.look_at(pad) if sp.within_reach(pad) else None, lambda seen: self._maak(pad, seen))
+
+    def _maak(self, pad: str, seen: vd.Seen | None) -> None:
+        self.silent.discard(self.folder_of(pad))
+        if not self._asking or pad != self.bezig:      # an answer that came too late
+            self._volgende()
+            return
+        self._asking = False
+        self.seen[pad] = seen
+        if not seen or self.plaatje(pad)[0]:
+            self._klaar(None)
+            return
+        if self.speler is None:
+            self._maak_speler()
+        self._klok.start()
+        self.speler.setSource(QUrl.fromLocalFile(pad))
 
     def _status(self, status) -> None:
-        if self.bezig is None or self.speler is None:
+        if self.bezig is None or self._asking or self.speler is None:
             return
         if status == QMediaPlayer.MediaStatus.LoadedMedia and self.doel < 0:
             duur = max(0, self.speler.duration())
-            self.duren[vd.plaatje_naam(self.bezig)] = duur
+            self.duren[self.seen[self.bezig].picture] = duur
             self.doel = min(duur // 10, 60_000) if duur > 0 else 0
             if self.doel:
                 self.speler.setPosition(self.doel)
@@ -185,29 +205,35 @@ class Plaatjesmaker(QObject):
             self._klaar(img)
 
     def _te_lang(self) -> None:
-        self._klaar(self.laatste)
+        pad = self.bezig
+        if self._asking:
+            self.silent.add(self.folder_of(pad))
+            self.rij.append(pad)
+            self.bezig, self._asking = None, False
+            self._volgende()
+        else:      # Qt has it. Also to let go of it, its drive has to answer.
+            self.reader.ask(lambda: sp.within_reach(pad),
+                            lambda _there: self._klaar(self.laatste) if pad == self.bezig else None)
 
     def _klaar(self, img: QImage | None) -> None:
         pad = self.bezig
-        if pad is None:
+        if pad is None or self._asking:
             return
         self.bezig = None
         self._klok.stop()
-        naam = vd.plaatje_naam(pad)
-        jpg = ""
         if img is not None and not img.isNull():
             try:
                 self.map.mkdir(parents=True, exist_ok=True)
                 klein = img.scaled(PB * 2, PH * 2, Qt.AspectRatioMode.KeepAspectRatio,
                                    Qt.TransformationMode.SmoothTransformation)
-                if klein.save(str(self.map / naam), "JPG", 85):
-                    jpg = str(self.map / naam)
+                klein.save(str(self.map / self.seen[pad].picture), "JPG", 85)
             except OSError:
                 pass
-        self.speler.stop()
-        self.speler.setSource(QUrl())
+        if self.speler is not None:
+            self.speler.stop()
+            self.speler.setSource(QUrl())
         self._bewaar_klok.start()
-        self.klaar.emit(pad, jpg, self.duren.get(naam, 0))
+        self.klaar.emit(pad, *self.plaatje(pad))
         QTimer.singleShot(0, self._volgende)
 
 
@@ -729,17 +755,21 @@ class Videos(QWidget):
             self.inst["mappen"] = [str(videomap())]
         self.plekken = vd.Plekken(PLEKKEN)
         self.huidig: str | None = None
-        self.queue: list[str] = vd.clean_queue(self.inst["afspeellijst"])   # the playlist
+        self.queue: list[str] = vd.clean_queue(self.inst["afspeellijst"], exists=bool)   # the playlist
         self.videos: list[str] = []
-        self.zoeker: Zoeker | None = None
-        self._search_again = False      # asked while a search runs: the next one starts when that one has ended
+        self._found: dict[str, dict[str, vd.Seen]] = {}      # the videos, for each folder
+        self._searching: dict[str, bool] = {}     # the folders where a search runs. True: it has to stop, and to begin again
+        self._folder: list[str] = []              # the videos in the folder of this one
+        self._opening: object | None = None       # what is opened as soon as its drive answers
         self.ondertitels: list[tuple[str, str]] = []     # bestanden naast de video
         self.ondertitel: vd.Ondertitel | None = None      # het gekozen bestand (None: uit of uit de video zelf)
+        self._subtitle_choice: object | None = None       # another one after each choice
         self._hervat_naar = 0
         self._was_maximaal = False
         self.wakker = Wakker()
 
-        self.maker = Plaatjesmaker(self)
+        self.reader = sp.Reader(self)
+        self.maker = Plaatjesmaker(self.reader, lambda p: sp.folder_of(p, self.inst["mappen"]) or os.path.dirname(p), self)
         self.maker.klaar.connect(self._plaatje_klaar)
         # KB, for the cards that you see and the ones you just saw: a 4K screen full of them takes about 20 MB.
         QPixmapCache.setCacheLimit(max(QPixmapCache.cacheLimit(), 64 * 1024))
@@ -775,16 +805,17 @@ class Videos(QWidget):
         self.volume.zet(self.inst["volume"])
         sp.zet_volume(self.audio, self.inst["volume"])
         self.thema_veranderd()
+        self.reader.ask(lambda pads=list(self.queue): {p: vd.look_at(p) for p in pads}, self._queue_seen, PATIENCE,
+                        later=self.fill_queue)
         self.fill_queue()
         QApplication.instance().installEventFilter(self)
 
         paden = [a for a in args if a and not a.startswith("-")]
         self.zoek_videos()
+        self.toon("overzicht")
+        self.lijst.setFocus()       # niet het zoekveld: dat gaf meteen een rode rand
         if paden:
             self.open_paden(paden)
-        else:
-            self.toon("overzicht")
-            self.lijst.setFocus()       # niet het zoekveld: dat gaf meteen een rode rand
 
     # --------------------------------------------------------------------------------------------- opbouw: overzicht
     def _maak_overzicht(self) -> QWidget:
@@ -1286,36 +1317,95 @@ class Videos(QWidget):
         if self.videos:
             self.vul_lijst()
 
+    # --------------------------------------------------------------------------------------------- the drives
+    def _reach(self, work, then, away=None, opens: bool = False, patience: float = PATIENCE) -> None:
+        """then(work()), when the drives that work() looks at have answered. The window never waits for them: a network drive
+        that is off does not answer at all (B663). It says so after a while (away), and goes on when there is an answer after
+        all. opens: a video, so what you choose after this comes instead of it."""
+        if opens:
+            self._opening = object()
+        opening = self._opening
+
+        def wanted() -> bool:
+            return not opens or self._opening is opening
+
+        def silent() -> None:
+            if wanted():
+                away() if away else self.melding(out_of_reach(), "fout")
+
+        def answered(result) -> None:
+            if not clock.isActive():
+                self.melding("")       # it answers after all
+            clock.stop()
+            clock.deleteLater()
+            if wanted():
+                if opens:
+                    self._opening = None
+                then(result)
+
+        clock = QTimer(self, singleShot=True, interval=ANSWER_MS, timeout=silent)
+        clock.start()
+        self.reader.ask(work, answered, patience)
+
     # --------------------------------------------------------------------------------------------- het overzicht
     def zoek_videos(self) -> None:
-        """Look for videos in the folders of now. A search that runs is asked to stop, and the new one starts in _gezocht:
-        never two at a time, and the window does not wait for a slow disk (B558)."""
-        if self.zoeker is not None:
-            self.zoeker.gestopt = True
-            self._search_again = True
-            return
-        self.zoeker = Zoeker(self.inst["mappen"], self)
-        self.zoeker.finished.connect(self._gezocht)
-        self.zoeker.start()
+        """Look for videos in the folders of now, in each by itself: a drive that does not answer does not keep back the videos
+        of another one (B663). A search that runs is asked to stop, and begins again after that: never two at a time in one
+        folder, and the window does not wait for a slow disk (B558)."""
+        for folder in self._searching:
+            self._searching[folder] = True
+        for folder in self.inst["mappen"]:
+            if folder not in self._searching:
+                self._search(folder)
+            elif folder in self.maker.silent:
+                self._folder_silent(folder)
 
-    def _gezocht(self) -> None:
-        z, self.zoeker = self.zoeker, None
-        if z is None:
-            return
-        z.deleteLater()
-        if self._search_again:
-            self._search_again = False
-            self.zoek_videos()
-            return
-        self.videos = z.uit
+    def _search(self, folder: str) -> None:
+        self._searching[folder] = False
+        self._reach(lambda: os.path.isdir(folder), lambda _there: self._look_in(folder),
+                    away=lambda: self._folder_silent(folder), patience=0)
+
+    def _look_in(self, folder: str) -> None:
+        self.maker.silent.discard(folder)
+        searching, found = self._searching, {}
+
+        def ready(_found) -> None:
+            soon.stop()
+            soon.deleteLater()
+            again = searching.pop(folder, None)
+            if again and folder in self.inst["mappen"]:
+                self._search(folder)
+            elif again is not None:
+                self._found[folder] = found
+                self._show_found()
+
+        def so_far() -> None:       # a large folder, or one with a link to a drive that does not answer
+            self._found[folder] = {**self._found.get(folder, {}), **found}
+            self._show_found()
+
+        soon = QTimer(self, singleShot=True, interval=2000, timeout=so_far)
+        soon.start()
+        self.reader.ask(lambda: vd.look_in(folder, found, lambda: searching.get(folder, True)), ready)
+
+    def _show_found(self) -> None:
+        folders = [self._found[m] for m in self.inst["mappen"] if m in self._found]
+        for videos in folders:
+            self.maker.seen.update(videos)
+        self.videos = vd.together(folders)
         self.vul_lijst()
+
+    def _folder_silent(self, folder: str) -> None:
+        self.maker.silent.add(folder)
+        self._leeg_bij()
+        if not self.speelt_pagina():
+            self.melding(out_of_reach(), "fout")
 
     def wacht_op_zoeken(self, ms: int = 20000) -> None:
         """Voor de tests: wacht tot het zoeken klaar is."""
         end = time.monotonic() + ms / 1000
-        while self.zoeker is not None and time.monotonic() < end:
-            self.zoeker.wait(20)
+        while self._searching and time.monotonic() < end:
             QApplication.processEvents()
+            time.sleep(0.01)
 
     def _maak_item(self, pad: str) -> QListWidgetItem:
         it = QListWidgetItem(vd.toon_naam(pad))
@@ -1325,9 +1415,15 @@ class Videos(QWidget):
         return it
 
     def vul_lijst(self) -> None:
+        bar, card = self.lijst.verticalScrollBar(), self.lijst.currentItem()
+        place, card = bar.value(), card.data(DATA) if card else None
         self.lijst.clear()
         for pad in self.videos:
             self.lijst.addItem(self._maak_item(pad))
+        if card in self.videos:      # you stay where you were: a drive can answer when you are choosing already
+            self.lijst.setCurrentRow(self.videos.index(card))
+        self.lijst.doItemsLayout()
+        bar.setValue(place)
         self.vul_plank()
         self.fill_queue()
         n = len(self.videos)
@@ -1378,6 +1474,11 @@ class Videos(QWidget):
         sub = self._submap(pad)
         return f"{appnaam()} › {sub}" if sub else appnaam()
 
+    def _queue_seen(self, seen: dict[str, vd.Seen | None] | None) -> None:
+        """What is not there any more falls out of the playlist of last time."""
+        self.maker.seen.update(seen or {})
+        self.queue = [p for p in self.queue if (seen or {}).get(p, True)]
+
     def _queue_changed(self) -> None:
         self.inst["afspeellijst"] = list(self.queue)
         self.fill_queue()
@@ -1385,7 +1486,10 @@ class Videos(QWidget):
         self.bewaar()
 
     def add_to_queue(self, paden: list[str], next_: bool = False) -> None:
-        nieuw = [p for p in vd.clean_queue(paden) if p not in self.queue]
+        self._reach(lambda: vd.clean_queue(paden), lambda found: self._add_to_queue(found or [], next_))
+
+    def _add_to_queue(self, paden: list[str], next_: bool) -> None:
+        nieuw = [p for p in paden if p not in self.queue]
         if not nieuw:
             return
         if next_ and self.huidig in self.queue:
@@ -1420,7 +1524,7 @@ class Videos(QWidget):
 
     def set_queue(self, paden: list[str]) -> None:
         """Several videos at once (from Files, or a playlist file): they become the playlist; the first plays."""
-        self.queue = vd.clean_queue(paden)
+        self.queue = paden
         self._queue_changed()
         self.play_queue(0)
 
@@ -1460,14 +1564,23 @@ class Videos(QWidget):
             return None
         if self.huidig in self.queue:
             return vd.queue_step(self.queue, self.huidig, step)
-        return vd.volgende_in_map(self.huidig, step)
+        return vd.volgende_in_map(self.huidig, step, self._folder)
+
+    def _look_around(self) -> None:
+        """The videos in the folder of this one, as they are now: the next episode can have come since it was opened."""
+        pad = self.huidig
+
+        def found(videos: list[str] | None) -> None:
+            if pad == self.huidig:
+                self._folder = videos or []
+        self.reader.ask(lambda: vd.in_map(pad), found, PATIENCE, later=self._knoppen_bij)
 
     def vul_plank(self) -> None:
         """Verder kijken: de video's waar je middenin zat, de laatst bekeken eerst."""
         self.plekken.lees()      # Settings > Privacy and security can have emptied it
         self.plank.clear()
         bekend = set(self.videos)
-        verder = [p for p in self.plekken.data if p in bekend and os.path.isfile(p)
+        verder = [p for p in self.plekken.data if p in bekend
                   and self.plekken.voortgang(p, self.maker.plaatje(p)[1]) is not None]
         verder.sort(key=lambda p: -self.plekken.data[p].get("tijd", 0))
         for pad in verder[:12]:
@@ -1494,12 +1607,9 @@ class Videos(QWidget):
         v = self.plekken.voortgang(pad, duur)
         if v is not None and duur > 0:
             delen.append(t(f"nog {minuten_tekst(int(duur * (1 - v)))}", f"{minuten_tekst(int(duur * (1 - v)))} left"))
-        else:
-            try:
-                tijd = QDateTime.fromSecsSinceEpoch(int(os.path.getmtime(pad)))
-                delen.append(QLocale().toString(tijd.date(), t("d MMM yyyy", "MMM d, yyyy")))
-            except OSError:
-                pass
+        elif seen := self.maker.seen.get(pad):
+            tijd = QDateTime.fromSecsSinceEpoch(int(seen.changed))
+            delen.append(QLocale().toString(tijd.date(), t("d MMM yyyy", "MMM d, yyyy")))
         return " · ".join(d for d in delen if d)
 
     def _zet_plaatje(self, it: QListWidgetItem) -> None:
@@ -1547,7 +1657,7 @@ class Videos(QWidget):
     def _leeg_bij(self) -> None:
         zichtbaar = any(not self.lijst.item(i).isHidden() for i in range(self.lijst.count()))
         if not self.videos:
-            self.leeg_titel.setText(t("Nog geen video's", "No videos yet") if self.zoeker is None
+            self.leeg_titel.setText(t("Nog geen video's", "No videos yet") if not self._searching
                                     else t("Video's zoeken…", "Looking for videos…"))
             self.leeg_uitleg.setText(t("Zet video's in je map Video's, of sleep een video hierheen.",
                                        "Put videos in your Videos folder, or drag a video here."))
@@ -1624,15 +1734,16 @@ class Videos(QWidget):
         if map_ in self.inst["mappen"] and len(self.inst["mappen"]) > 1:
             self.inst["mappen"].remove(map_)
             self.bewaar()
+            self._show_found()
             self.zoek_videos()
 
     def _open_videomap(self) -> None:
         m = videomap()
-        try:
-            m.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            pass
-        start("bugos-files", str(m))
+
+        def make() -> None:
+            with contextlib.suppress(OSError):
+                m.mkdir(parents=True, exist_ok=True)
+        self._reach(make, lambda _done: start("bugos-files", str(m)))
 
     def _naar_zoeken(self) -> None:
         self.terug()
@@ -1654,8 +1765,16 @@ class Videos(QWidget):
             self.setWindowTitle(appnaam())
             QTimer.singleShot(0, self._vraag_zichtbare)
 
+    def _folder_or(self, otherwise: Path) -> str:
+        """Where the file chooser begins: the folder of this video, when its drive answers."""
+        there: list[bool] = []
+        if self.huidig:
+            folder = os.path.dirname(self.huidig)
+            self.reader.ask(lambda: os.path.isdir(folder), there.append, PATIENCE)
+        return folder if there and there[0] else str(otherwise)
+
     def kies_bestand(self) -> None:
-        begin = os.path.dirname(self.huidig) if self.huidig else str(videomap())
+        begin = self._folder_or(videomap())
         import bugos_kiezer as kiezer   # the BugOS file chooser (in the style of Files), not KDE's
         pad = kiezer.kies_bestand(self, t("Een video openen", "Open a video"), begin, video_filter())
         if pad:
@@ -1672,27 +1791,53 @@ class Videos(QWidget):
         self.doek.leeg()
         self._hervat_naar = 0
         place = 0 if vanaf_begin else self.plekken.hervat(pad)
-        self.k_begin.setVisible(place > 0)
+        self.k_begin.hide()
         # In the bar over the video: the name, and the folder after it, but only a folder of its own (a series), not
         # just 'Videos': "Aflevering 1 · Serie".
         self.s_map = self._submap(pad)
         self.s_balk.set_title(" · ".join(x for x in (vd.toon_naam(pad), self.s_map) if x))
         self.s_titel.setToolTip(platte_tip(pad))
         self.tijdbalk.leeg()
-        # Ondertitels: een bestand naast de video gaat vanzelf aan (als je ze aan had), het liefst in je eigen taal.
-        self.ondertitels = vd.ondertitels_naast(pad)
-        self._zet_ondertitel_bestand(self._beste_ondertitel() if self.inst["ondertitels"] else None, stil=True)
-        self.speler.setActiveSubtitleTrack(-1)
+        self.speler.setSource(QUrl())      # the video of before stops
+        self.ondertitels, self._folder = [], []
+        self._zet_ondertitel_bestand(None)
         self.toon("speler")
-        sp.open_file(self.speler, pad)
-        self._hervat_naar = place       # not before: Qt stops the video of before, and says 'loaded' for that one (B556)
-        self.speler.setPlaybackRate(self.inst["snelheid"])
-        self.speler.play()
+        folder = sp.folder_of(pad, self.inst["mappen"])
+        self._reach(lambda: (sp.within_reach(pad, folder), vd.look_at(pad)),
+                    lambda film: self._open_film(place, *(film or (False, None))),
+                    away=lambda: self._toon_fout(out_of_reach()), opens=True)
         self._knoppen_bij()
         if self.queue:
             self.fill_queue()
         self._toon_balken()
         self.doek.setFocus()
+
+    def _open_film(self, place: int, there: bool, seen: vd.Seen | None) -> None:
+        """The drive has answered, so this video is for Qt now. Not before: when Qt has a file that does not answer, it stands
+        still at the next one, and the window with it."""
+        if not there:
+            self._toon_fout(out_of_reach())
+            return
+        pad = self.huidig
+        self.foutvlak.hide()
+        self.maker.seen[pad] = seen
+        self.k_begin.setVisible(place > 0)
+        self._look_around()
+        choice = self._subtitle_choice
+        self.reader.ask(lambda: vd.ondertitels_naast(pad), lambda found: self._ondertitels_bekend(pad, choice, found), PATIENCE)
+        self.speler.setActiveSubtitleTrack(-1)
+        sp.open_file(self.speler, pad)
+        self._hervat_naar = place       # not before: Qt stops the video of before, and says 'loaded' for that one (B556)
+        self.speler.setPlaybackRate(self.inst["snelheid"])
+        self.speler.play()
+
+    def _ondertitels_bekend(self, pad: str, choice: object, found: list[tuple[str, str]] | None) -> None:
+        """Ondertitels: een bestand naast de video gaat vanzelf aan (als je ze aan had), het liefst in je eigen taal."""
+        if pad != self.huidig:
+            return
+        self.ondertitels[:0] = found or []
+        if self.inst["ondertitels"] and self._subtitle_choice is choice:      # (you chose nothing in the meantime)
+            self._zet_ondertitel_bestand(self._beste_ondertitel(), stil=True)
 
     def _beste_ondertitel(self) -> str | None:
         if not self.ondertitels:
@@ -1749,6 +1894,7 @@ class Videos(QWidget):
     def terug(self) -> None:
         if not self.speelt_pagina():
             return
+        self._opening = None
         self.speler.pause()
         self.save_place()
         self.vernieuw_voortgang(self.huidig)
@@ -1788,6 +1934,7 @@ class Videos(QWidget):
             if self.huidig:
                 self.plekken.vergeet(self.huidig)
                 self.plekken.bewaar()
+                self._look_around()
             self.k_begin.hide()
             volgende = self._step(1)
             if volgende and self.huidig in self.queue:
@@ -1825,13 +1972,30 @@ class Videos(QWidget):
         elif error != QMediaPlayer.Error.ResourceError:
             said = t("'{name}' kan niet afgespeeld worden.\nHet bestand is misschien beschadigd of niet helemaal "
                      "gedownload.", "'{name}' cannot be played.\nThe file may be damaged or not fully downloaded.")
-        elif os.path.exists(pad):
+        else:
+            folder = sp.folder_of(pad, self.inst["mappen"])
+            self._reach(lambda: (sp.within_reach(pad, folder), os.path.exists(pad)),
+                        lambda found: self._niet_geopend(pad, *(found or (False, False))))
+            return
+        self._toon_fout(said.format(name=vd.toon_naam(pad)))
+
+    def _niet_geopend(self, pad: str, there: bool, exists: bool) -> None:
+        if pad != self.huidig or self._opening:
+            return      # you chose something else in the meantime
+        if not there:
+            said = out_of_reach()
+        elif exists:
             said = t("'{name}' kan niet geopend worden.\nMisschien heb je geen toegang tot dit bestand.",
                      "'{name}' cannot be opened.\nYou may not have permission to open this file.")
         else:
             said = t("'{name}' is niet gevonden.\nMisschien is het bestand verplaatst of verwijderd.",
                      "'{name}' was not found.\nThe file may have been moved or deleted.")
-        self.fout_tekst.setText(said.format(name=vd.toon_naam(pad)))
+        self._toon_fout(said.format(name=vd.toon_naam(pad)))
+
+    def _toon_fout(self, tekst: str) -> None:
+        """In the middle of the player: what is wrong, and what you can do."""
+        self.fout_tekst.setText(tekst)
+        announce(self.fout_tekst, tekst)
         self.foutvlak.adjustSize()
         self.doek.schik()
         self.foutvlak.show()
@@ -1937,17 +2101,25 @@ class Videos(QWidget):
         return " – ".join(delen) or t(f"Spoor {i + 1}", f"Track {i + 1}")
 
     def _zet_ondertitel_bestand(self, pad: str | None, stil: bool = False) -> None:
-        self.ondertitel = None
-        if pad:
-            try:
-                self.ondertitel = vd.Ondertitel.lees(pad)
-            except OSError:
-                self.ondertitel = None
-            if self.ondertitel is not None and not len(self.ondertitel):
-                self.ondertitel = None
+        self._zet_ondertitel(None)
+        chosen = self._subtitle_choice = object()
+
+        def read(ondertitel: vd.Ondertitel | None) -> None:
+            if self._subtitle_choice is not chosen:
+                return      # you chose something else in the meantime
+            if ondertitel is not None and not len(ondertitel):
+                ondertitel = None
                 if not stil:
                     self.osd_toon(t("In dit bestand staan geen ondertitels die BugOS kan lezen.",
                                     "This file has no subtitles that BugOS can read."), 3000)
+            self._zet_ondertitel(ondertitel)
+            if not stil:
+                self.inst["ondertitels"] = ondertitel is not None
+        if pad:
+            self._reach(lambda: vd.Ondertitel.lees(pad), read, away=(lambda: None) if stil else None)
+
+    def _zet_ondertitel(self, ondertitel: vd.Ondertitel | None) -> None:
+        self.ondertitel = ondertitel
         if self.ondertitel is not None:
             self.speler.setActiveSubtitleTrack(-1)
             self._ondertitel_klok.start()
@@ -1970,7 +2142,6 @@ class Videos(QWidget):
             self.inst["ondertitels"] = False
         elif keuze[0] == "bestand":
             self._zet_ondertitel_bestand(keuze[1])
-            self.inst["ondertitels"] = self.ondertitel is not None
         else:
             self._zet_ondertitel_bestand(None)
             self.speler.setActiveSubtitleTrack(keuze[1])
@@ -1992,7 +2163,7 @@ class Videos(QWidget):
         self.osd_toon(t("Ondertitels aan", "Subtitles on"))
 
     def ondertitel_kiezen(self) -> None:
-        begin = os.path.dirname(self.huidig) if self.huidig else str(Path.home())
+        begin = self._folder_or(Path.home())
         import bugos_kiezer as kiezer   # the BugOS file chooser (in the style of Files), not KDE's
         pad = kiezer.kies_bestand(self, t("Ondertitels kiezen", "Choose subtitles"), begin,
                                   t("Ondertitels (*.srt *.vtt);;Alle bestanden (*)",
@@ -2104,6 +2275,8 @@ class Videos(QWidget):
 
     def _meer_menu(self) -> None:
         """'More' in the bottom row while watching: previous / next video, show it in Files, open another one."""
+        if self.huidig:
+            self._look_around()
         self._knoppen_bij()
         m = for_once(QMenu(self))
         m.setObjectName("spelermenu")
@@ -2192,6 +2365,11 @@ class Videos(QWidget):
     def open_paden(self, paden: list[str]) -> None:
         """Dubbelklik in Bestanden (of erop slepen): de eerste video speelt. Een map: de eerste video erin.
         Several videos, or a playlist file (.m3u, .m3u8, .pls): they become the playlist and play one after the other."""
+        self._reach(lambda: self._what_is_in(paden), lambda found: self._open_found(*(found or (False, []))), opens=True)
+
+    @staticmethod
+    def _what_is_in(paden: list[str]) -> tuple[bool, list[str]]:
+        """(True, the videos for the playlist) or (False, the file to open, if there is one)."""
         videos: list[str] = []
         for p in paden:
             p = os.path.abspath(p)
@@ -2201,24 +2379,28 @@ class Videos(QWidget):
                 videos.append(p)
         queue = vd.clean_queue(videos)
         if len(queue) > 1 or (queue and any(ml.is_playlist(p) for p in paden)):
-            self.set_queue(queue)
-            return
+            return True, queue
         for p in paden:
             p = os.path.abspath(p)
             if os.path.isdir(p):
                 lijst = [os.path.join(p, n) for n in sorted(os.listdir(p), key=vd.natuurlijk)
                          if vd.is_video(n) and os.path.isfile(os.path.join(p, n))]
                 if lijst:
-                    self.open_video(lijst[0])
-                    return
+                    return False, lijst[:1]
             elif os.path.isfile(p):
-                if p.lower().endswith((".srt", ".vtt")) and self.huidig:
-                    self.ondertitels.append((p, os.path.basename(p)))
-                    self.kies_ondertitel(("bestand", p))
-                    return
-                self.open_video(p)
-                return
-        self.melding(t("Daar staat geen video in.", "There is no video in there."), "let_op")
+                return False, [p]
+        return False, []
+
+    def _open_found(self, playlist: bool, found: list[str]) -> None:
+        if playlist:
+            self.set_queue(found)
+        elif found and found[0].lower().endswith((".srt", ".vtt")) and self.huidig:
+            self.ondertitels.append((found[0], os.path.basename(found[0])))
+            self.kies_ondertitel(("bestand", found[0]))
+        elif found:
+            self.open_video(found[0])
+        else:
+            self.melding(t("Daar staat geen video in.", "There is no video in there."), "let_op")
 
     def tweede_start(self, args: list[str]) -> None:
         paden = [a for a in args if a and not a.startswith("-")]
@@ -2271,10 +2453,8 @@ class Videos(QWidget):
         self.bewaar()
         self.wakker.uit()
         self.maker.stop()
-        self._search_again = False
-        if self.zoeker is not None:
-            self.zoeker.gestopt = True
-            self.zoeker.wait(3000)
+        self._opening = None
+        self._searching.clear()      # (a search that runs stops at that)
         QApplication.instance().removeEventFilter(self)
         self.speler.stop()
         e.accept()
