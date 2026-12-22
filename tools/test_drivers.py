@@ -264,6 +264,21 @@ os.environ["BUGOS_SYS"] = str(TMP / "nv-main")   # no UEFI at all
 states.append(dr.key_state())
 klopt(states == ["add", "confirm", "", "", ""],
       f"the driver's key: to add, to confirm at the next start, there already, Secure Boot off, no UEFI ({states})")
+# Secure Boot is off now, and the Nvidia driver runs without its key: the key comes first, or turning on Secure Boot stops
+# the driver. Settings > Ready for anti-cheat? asks this (B388).
+RUNS = nep_sys("nv-runs", [("0x10de", "0x2484", "nvidia")])
+(RUNS / "firmware" / "efi").mkdir(parents=True)
+(RUNS / "firmware" / "efi" / "efivars").symlink_to(EFIVARS)
+first = [dr.running_driver_key(RUNS)]
+REQUEST.touch()
+first.append(dr.running_driver_key(RUNS))
+KEYS.write_bytes(b"\x06\0\0\0" + b"Fedora's own key" + KEY.read_bytes())
+first.append(dr.running_driver_key(RUNS))
+REQUEST.unlink()
+KEYS.write_bytes(b"\x06\0\0\0" + b"Fedora's own key")
+first.append(dr.running_driver_key(TMP / "nv-sb"))   # the open driver: Secure Boot has nothing against it
+klopt(first == ["add", "confirm", "there", ""],
+      f"the key before Secure Boot goes on: to add, to confirm, there already, not Nvidia's driver ({first})")
 SECURE_BOOT.write_bytes(b"\x06\0\0\0\x01")
 os.environ["BUGOS_SYS"] = str(TMP / "nv-sb")
 _refused = [x.state for x in dr.advice(None, "nvidia")]

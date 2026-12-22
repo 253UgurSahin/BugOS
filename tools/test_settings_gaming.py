@@ -550,6 +550,56 @@ check(run_check(unsigned)["kernel"].why == "unsigned", "anti-cheat: a kernel wit
 i = run_check(off)["drivers"]
 check(i.state == ac.BAD and "valid signature" in ac.explanation(i), "anti-cheat: an unsigned driver is loaded: not OK")
 
+# BugOS for Nvidia, installed while Secure Boot was off: its driver runs, but nobody added the key of that driver. With
+# Secure Boot on, the kernel refuses it then. So the key comes first, and both rows say so (B388).
+import bugos_drivers as dr  # noqa: E402
+
+nvidia = tree("nvidia")
+nv_card = nvidia / "sys/devices/pci0000:00/0000:01:00.0"
+for name in ("nvidia", "nouveau"):
+    (nvidia / "sys/bus/pci/drivers" / name).mkdir(parents=True)
+nv_card.mkdir(parents=True)
+for name, value in (("class", "0x030000"), ("vendor", "0x10de"), ("device", "0x2484")):   # GeForce RTX 3070
+    (nv_card / name).write_text(value + "\n")
+(nv_card / "driver").symlink_to(nvidia / "sys/bus/pci/drivers/nvidia")
+(nvidia / "sys/class/drm/card0").mkdir(parents=True)
+(nvidia / "sys/class/drm/card0/device").symlink_to(nv_card)
+(nvidia / "proc/sys/kernel/tainted").write_text(f"{1 << 12 | 1 << 13}\n")
+(TMP / "driver-key.der").write_bytes(certificate("ublue kernel", "Universal Blue"))
+dr.NVIDIA_KEY = str(TMP / "driver-key.der")
+nv_request = nvidia / "sys/firmware/efi/efivars" / f"MokNew-{ac.SHIM_GUID}"
+
+
+def about_key(secure_boot: bytes = b"\x00", setup: bytes = b"\x00", keys: tuple = ()) -> list[str]:
+    efivar(nvidia, "SecureBoot", GUID, secure_boot)
+    efivar(nvidia, "SetupMode", GUID, setup)
+    efivar(nvidia, "MokListRT", ac.SHIM_GUID, signature_list(list(keys)))
+    found = run_check(nvidia)
+    return [f"{found[k].state}: {ac.explanation(found[k])}" for k in ("secure_boot", "drivers")]
+
+
+first = about_key()
+check(first[0] == "bad: Add the key of the Nvidia driver first."
+      and first[1] == "bad: The Nvidia driver needs its key before Secure Boot goes on.",
+      f"anti-cheat: the Nvidia driver runs without its key: the key first, then Secure Boot ({first})")
+check(about_key(setup=b"\x01", secure_boot=b"\x01")[0] == first[0], "anti-cheat: in setup mode the key comes first too")
+nv_request.touch()
+waits = about_key()
+check(waits[0] == "bad: Restart first, to confirm the key of the Nvidia driver."
+      and waits[1] == "bad: The key of the Nvidia driver waits for a restart.",
+      f"anti-cheat: the key was asked for: restart first ({waits})")
+nv_request.unlink()
+added = about_key(keys=(certificate("My own key", "Bob"), (TMP / "driver-key.der").read_bytes()))
+(nv_card / "driver").rename(nv_card / "nvidia-driver")
+(nv_card / "driver").symlink_to(nvidia / "sys/bus/pci/drivers/nouveau")
+other = about_key()
+check(all("Turn on Secure Boot in your BIOS/UEFI" in x[0] and "key" not in x[0] for x in (added, other))
+      and added[1] == "bad: Turn on Secure Boot. The key of the Nvidia driver is there already."
+      and "it blocks such drivers" in other[1],
+      f"anti-cheat: with the key there, or with another driver, the advice is Secure Boot ({added}, {other})")
+(nv_card / "driver").rename(nv_card / "nouveau-driver")
+(nv_card / "nvidia-driver").rename(nv_card / "driver")
+
 # Keys: a home-made key and a file hash next to Universal Blue's.
 efivar(good, "MokListRT", ac.SHIM_GUID, signature_list([ublue_key, certificate("My own key", "Bob")], hashes=1))
 i = run_check(good)["keys"]
@@ -736,6 +786,65 @@ check(summary.titel.text() == "Not ready for anti-cheat yet" and games.anticheat
       "Gaming: the anti-cheat checklist (preview: Secure Boot off) with a status per point")
 check("Turn on Secure Boot in your BIOS/UEFI" in games.anticheat_rows["secure_boot"][0].uitleg.text(),
       "Gaming: the advice is on the row")
+# The Nvidia driver needs its key first: the button is on both rows, and does what the Store does (B388).
+import bugos_shell  # noqa: E402
+import bugos_settings_systeem as systeem  # noqa: E402
+from PySide6.QtWidgets import QPushButton  # noqa: E402
+
+
+def key_buttons() -> dict[str, list]:
+    return {k: [b for b in games.anticheat_rows[k][0].findChildren(QPushButton) if b.isVisibleTo(games)] for k in ac.KEYS}
+
+
+def add_key(ends: int, press: str = "secure_boot") -> tuple[str, list[str]]:
+    """Click the button on a row; the root helper (fake: no pkexec here) ends like this. The message, and the texts of the
+    buttons afterwards."""
+    (TMP / "asks-for-key").write_text(f'#!/bin/sh\necho asked >>"{TMP}/asked"\n'
+                                      + (f'touch "{nv_request}"\n' if not ends else "") + f"exit {ends}\n")
+    (TMP / "asks-for-key").chmod(0o755)
+    games.melding.hide()
+    key_buttons()[press][0].click()
+    settle()
+    said = games.melding.tekst.text() if games.melding.isVisibleTo(games) else ""
+    return said, [b.text() for b in key_buttons()[press]]
+
+
+check(not any(key_buttons().values()), "Gaming: no 'Add key' where the driver has nothing to do with it")
+about_key()
+real_check, real_command, real_ask, real_restart = ac.check, dr.KEY_COMMAND, bugos_shell.vraag_ja, systeem.herstart
+ac.check = lambda *a: real_check(*a) if a else list(run_check(nvidia).values())
+check(real_command == ["pkexec", "/usr/libexec/bugos-nvidia-key"], f"Gaming: the key is asked for as root ({real_command})")
+dr.KEY_COMMAND = [str(TMP / "asks-for-key")]
+questions: list[tuple] = []
+restarts: list[int] = []
+bugos_shell.vraag_ja = lambda *a, **kw: questions.append(a[1:]) or len(questions) > 1     # Later, and then Restart now
+systeem.herstart = lambda: restarts.append(1)
+games.ververs()
+settle()
+check({k: [b.text() for b in v] for k, v in key_buttons().items() if v} == {"secure_boot": ["Add key"], "drivers": ["Add key"]}
+      and [key_buttons()[k][0].accessibleDescription() for k in ("secure_boot", "drivers")] == ["Secure Boot", "Only signed drivers"],
+      "Gaming: both rows have 'Add key', and a screen reader says which row it is on")
+said = add_key(126)
+check(said == ("", ["Add key"]) and not questions, f"Gaming: Cancel in the password window: nothing happened ({said})")
+said = add_key(1, "drivers")
+check(said == ("The key could not be added.", ["Add key"]) and not questions, f"Gaming: it did not work: it says so ({said})")
+said = add_key(0)
+check(said == ("", ["Restart"]) and len(questions) == 1 and "Enroll MOK" in questions[0][1] and not restarts,
+      f"Gaming: added: the steps on the blue screen; 'Later' leaves 'Restart' on the row ({said}, {questions})")
+asked = (TMP / "asked").read_text().count("asked")
+key_buttons()["drivers"][0].click()
+settle()
+check(len(questions) == 2 and questions[1] == questions[0] and restarts == [1]
+      and (TMP / "asked").read_text().count("asked") == asked,
+      "Gaming: 'Restart' gives the steps again and restarts, without asking for the key once more")
+games.show_anticheat([ac.Item("secure_boot", ac.BAD, "key_confirm"), ac.Item("drivers", ac.UNKNOWN, "unreadable")])
+key_buttons()["secure_boot"][0].click()
+settle()
+check(len(questions) == 3 and (TMP / "asked").read_text().count("asked") == asked,
+      "Gaming: 'Restart' on Secure Boot also when the row about the drivers cannot say anything")
+nv_request.unlink()
+ac.check, dr.KEY_COMMAND, bugos_shell.vraag_ja, systeem.herstart = real_check, real_command, real_ask, real_restart
+
 games.show_anticheat([ac.Item(k, ac.OK) for k in ("secure_boot", "tpm", "kernel", "drivers", "keys")])
 check(summary.titel.text() == "Ready for anti-cheat", "Gaming: all OK: 'Ready for anti-cheat'")
 games.show_anticheat(None)

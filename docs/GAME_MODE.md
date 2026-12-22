@@ -172,6 +172,8 @@ in `bugos_game_settings.py`):
   Settings' scope. The anti-cheat check has seven points: Secure Boot, TPM 2.0, IOMMU (`/sys/class/iommu`), the
   kernel's signature, kernel lockdown (`/sys/kernel/security/lockdown`), unsigned drivers and home-made keys. A missing
   IOMMU or lockdown `none` is a warning, not a failure: no anti-cheat on Linux documents them as a requirement yet.
+  With Secure Boot off and the Nvidia driver running without its key (the installer only adds that with Secure Boot on),
+  the key comes first: Secure Boot and Only signed drivers then have **Add key**, the same as in Store > Drivers.
 - **Games in gamescope** (only when Steam is installed):
   - **Game render size**: Screen, Quality, Balanced, Performance or Ultra performance. It writes
     `BUGOS_SCOPE_RENDER=<preset>` to `~/.config/environment.d/80-bugos-scope.conf` (and tells the systemd user

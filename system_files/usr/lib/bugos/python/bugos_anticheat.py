@@ -54,7 +54,7 @@ _TRUSTED = re.compile(r"fedora|red hat|universal blue|ublue", re.IGNORECASE)
 class Item:
     key: str                    # one of KEYS
     state: str                  # ok | bad | warn | unknown
-    why: str = ""               # a short code for the text (off, legacy, setup_mode, none, v1, other, ...)
+    why: str = ""               # a short code for the text (off, legacy, setup_mode, none, v1, other, key_add, ...)
     names: list[str] = field(default_factory=list)   # signers or key names, to show
 
 
@@ -409,9 +409,19 @@ def check(sys_root: Path = Path("/sys"), proc_root: Path = Path("/proc"), module
     """All the points (KEYS), in the order the page shows them."""
     if _c.VOORBEELD:
         return [Item(i.key, i.state, i.why, list(i.names)) for i in PREVIEW]
-    sb = check_secure_boot(sys_root)
+    sb, drivers = check_secure_boot(sys_root), check_drivers(proc_root)
+    keys = check_keys(sys_root, sb)
+    if sb.why in ("off", "setup_mode"):
+        # Secure Boot refuses the Nvidia driver of this computer until it has the key of that driver: that comes first. With
+        # Secure Boot off, the kernel never counts that key (load_uefi_certs), so the driver has no valid signature now.
+        import bugos_drivers
+        key = bugos_drivers.running_driver_key(sys_root)
+        if key in ("add", "confirm"):
+            sb.why = "key_" + key
+        if key and drivers.state == BAD:
+            drivers.why = "key_" + key
     return [sb, check_tpm(sys_root), check_iommu(sys_root), check_kernel(modules, release or os.uname().release),
-            check_lockdown(sys_root), check_drivers(proc_root), check_keys(sys_root, sb)]
+            check_lockdown(sys_root), drivers, keys]
 
 
 def verdict(items: list[Item]) -> str:
@@ -457,6 +467,10 @@ def explanation(item: Item) -> str:
             "": t("Staat aan.", "Is on."),
             "off": t("Zet Secure Boot aan in je BIOS/UEFI. BugOS start daarna gewoon: het is ondertekend door Fedora.",
                      "Turn on Secure Boot in your BIOS/UEFI. BugOS still starts afterwards: it is signed by Fedora."),
+            "key_add": t("Voeg eerst de sleutel van het Nvidia-stuurprogramma toe.",
+                         "Add the key of the Nvidia driver first."),
+            "key_confirm": t("Start eerst opnieuw op, voor de sleutel van het Nvidia-stuurprogramma.",
+                             "Restart first, to confirm the key of the Nvidia driver."),
             "setup_mode": t("Secure Boot staat in de instelmodus en controleert dan niets. Kies in je BIOS/UEFI "
                             "'standaardsleutels herstellen' (Restore Factory Keys).",
                             "Secure Boot is in setup mode, so it checks nothing. Choose 'Restore Factory Keys' in "
@@ -504,6 +518,15 @@ def explanation(item: Item) -> str:
         if item.state == OK:
             return t("Er draait geen stuurprogramma zonder geldige handtekening.",
                      "No driver without a valid signature is running.")
+        if w == "key_add":
+            return t("Het Nvidia-stuurprogramma heeft zijn sleutel nodig voordat Secure Boot aan gaat.",
+                     "The Nvidia driver needs its key before Secure Boot goes on.")
+        if w == "key_confirm":
+            return t("De sleutel van het Nvidia-stuurprogramma wacht op opnieuw opstarten.",
+                     "The key of the Nvidia driver waits for a restart.")
+        if w == "key_there":
+            return t("Zet Secure Boot aan. De sleutel van het Nvidia-stuurprogramma is er al.",
+                     "Turn on Secure Boot. The key of the Nvidia driver is there already.")
         return t("Er draait een stuurprogramma zonder geldige handtekening. Anti-cheat weigert dan. Zet Secure Boot aan: "
                  "dat houdt zulke stuurprogramma's tegen.",
                  "A driver without a valid signature is running, so anti-cheat refuses. Turn on Secure Boot: it "

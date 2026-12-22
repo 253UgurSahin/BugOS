@@ -29,7 +29,7 @@ from bugos_settings_onderdelen import (Blad, Keuzes, Sein, beta_next_to, beta_ro
                                        schuifje, tegelijk)
 from bugos_settings_updates import VOORBEELD_NOTES, ChangesList, UpdateProgress, current_notes
 from PySide6.QtCore import QProcess, Qt, QTimer
-from PySide6.QtGui import QActionGroup
+from PySide6.QtGui import QActionGroup, QResizeEvent
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget
 
 
@@ -1527,9 +1527,23 @@ class SpelenPagina(Schakelaars, Blad):
                                        "Secure Boot, TPM, IOMMU, kernel, lockdown and drivers."))
         g.voeg(self.anticheat_summary)
         self.anticheat_rows: dict[str, tuple[StatusRow, Chip]] = {}
+        self.key_buttons: dict[str, Knop] = {}   # only there when the Nvidia driver needs its key before Secure Boot
+        self.key_waits = False                   # the key was asked for, and waits for a restart
         for key in ac.KEYS:
-            chip = Chip("", "grijs")
-            row = StatusRow("info", ac.title(ac.Item(key, ac.UNKNOWN)), "", chip)
+            chip = right = Chip("", "grijs")
+            title = ac.title(ac.Item(key, ac.UNKNOWN))
+            if key in ("secure_boot", "drivers"):
+                button = self.key_buttons[key] = Knop("", "rand")
+                button.setAccessibleDescription(title)
+                button.clicked.connect(lambda _c=False: self.nvidia_key())
+                button.hide()
+                right = QWidget()
+                side = QHBoxLayout(right)
+                side.setContentsMargins(0, 0, 0, 0)
+                side.setSpacing(8)
+                side.addWidget(button)
+                side.addWidget(chip)
+            row = StatusRow("info", title, "", right)
             row.hide()
             g.voeg(row)
             self.anticheat_rows[key] = (row, chip)
@@ -1543,6 +1557,7 @@ class SpelenPagina(Schakelaars, Blad):
         self.anticheat_summary.zet_uitleg(line)
         self.anticheat_summary.zet_icoon({"ready": "vink", "not_ready": "uitroep"}.get(ac.verdict(items), "info")
                                          if items else "info")
+        self.key_waits = any(item.why == "key_confirm" for item in items)
         for item in items:
             row, chip = self.anticheat_rows[item.key]
             row.zet_icoon(self.STATE_ICON[item.state])
@@ -1550,7 +1565,34 @@ class SpelenPagina(Schakelaars, Blad):
             chip.setText(ac.status_word(item))
             chip.soort = self.STATE_CHIP[item.state]
             chip.thema_veranderd()
+            button = self.key_buttons.get(item.key)
+            if button is not None:
+                button.setText(t("Opnieuw opstarten", "Restart") if self.key_waits else t("Sleutel toevoegen", "Add key"))
+                button.setVisible(item.why in ("key_add", "key_confirm"))
+                row.resizeEvent(QResizeEvent(row.size(), row.size()))   # is there room for it next to the text?
             row.show()
+
+    def nvidia_key(self) -> None:
+        """'Add key': ask this computer to trust the key of the Nvidia driver, as root (bugos-nvidia-key; the Store does the
+        same). 'Restart': that was done already."""
+        import bugos_drivers as dr
+        if self.key_waits:
+            self.after_nvidia_key(0)
+            return
+        for button in self.key_buttons.values():
+            button.setEnabled(False)
+        op_achtergrond(self, lambda: draai(*dr.KEY_COMMAND, timeout=900)[0], self.after_nvidia_key)
+
+    def after_nvidia_key(self, code) -> None:
+        for button in self.key_buttons.values():
+            button.setEnabled(True)
+        op_achtergrond(self, ac.check, self.show_anticheat)
+        if code == 0:
+            from bugos_store_drivers import ask_restart
+            if ask_restart(self.window()):
+                herstart()
+        elif code != 126:   # 126 (pkexec): you closed the password window yourself
+            self.melding.toon(t("De sleutel kon niet worden toegevoegd.", "The key could not be added."), "fout")
 
     def ververs(self) -> None:
         self.ververs_schakels()

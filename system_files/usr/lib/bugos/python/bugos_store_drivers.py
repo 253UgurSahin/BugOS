@@ -73,6 +73,13 @@ def key_steps() -> str:
              "type the password bugos and choose Reboot.")
 
 
+def ask_restart(parent) -> bool:
+    """The key was asked for: what to do on the blue screen, and whether to restart now."""
+    from bugos_shell import vraag_ja
+    return vraag_ja(parent, t("Nog één stap na het opnieuw opstarten", "One more step after the restart"), key_steps(),
+                    t("Nu opnieuw opstarten", "Restart now"), t("Later", "Later"))
+
+
 def switch_error(output: str, internet: bool | None = None) -> tuple[str, str]:
     """Why moving to the other BugOS did not work, from what rpm-ostree said and whether the computer is online (None:
     not known). Gives (message, kind)."""

@@ -81,9 +81,9 @@ def pci_name(vendor_id: str, device_id: str, ids_file: Path | None = None) -> st
     return ""
 
 
-def graphics_cards() -> list[GraphicsCard]:
+def graphics_cards(sys_root: Path | None = None) -> list[GraphicsCard]:
     """Every graphics card (PCI class 0x03), once, in the order of /sys/class/drm (card0 first)."""
-    root = _sys() / "class" / "drm"
+    root = (sys_root or _sys()) / "class" / "drm"
     cards: list[GraphicsCard] = []
     seen: set[str] = set()
     try:
@@ -133,8 +133,21 @@ def key_state() -> str:
     """What Secure Boot still wants before it lets the driver of BugOS for Nvidia in: 'add' (its key), 'confirm' (the key
     was asked for, and waits for you at the next start) or "" (nothing, or there is no Secure Boot)."""
     import bugos_anticheat
-    if bugos_anticheat.check_secure_boot(_sys()).state != bugos_anticheat.OK:
-        return ""
+    return _key(_sys()) if bugos_anticheat.check_secure_boot(_sys()).state == bugos_anticheat.OK else ""
+
+
+def running_driver_key(sys_root: Path | None = None) -> str:
+    """The key of the Nvidia driver that runs now, on a computer where Secure Boot is off: 'add' or 'confirm' as in
+    key_state(): with Secure Boot on, the driver would not start any more (the installer only adds the key when Secure Boot
+    is on). 'there': it can go on. "": no Nvidia driver runs."""
+    root = sys_root or _sys()
+    return (_key(root) or "there") if any(c.driver == "nvidia" for c in graphics_cards(root)) else ""
+
+
+def _key(sys_root: Path) -> str:
+    """Does this computer trust the key of the Nvidia driver? As key_state(), whatever Secure Boot says. The key can be
+    added with Secure Boot off too: neither mokutil nor the blue screen at the start (shim) looks at that."""
+    from bugos_anticheat import SHIM_GUID
 
     def read(path: Path) -> bytes:
         try:
@@ -142,7 +155,7 @@ def key_state() -> str:
         except OSError:
             return b""
 
-    efivars = _sys() / "firmware" / "efi" / "efivars"
+    efivars = sys_root / "firmware" / "efi" / "efivars"
     # The keys this computer trusts: the added ones (in more than one part when there are many) and the maker's (db). Each
     # file starts with 4 bytes of attributes.
     trusted = b"".join(read(p)[4:] for name in ("MokListRT*", "db-*") for p in sorted(efivars.glob(name)))
@@ -150,7 +163,7 @@ def key_state() -> str:
     if key and key in trusted:
         return ""
     # A request waits for the next start. (Until then only root can read which key it is for.)
-    return "confirm" if (efivars / f"MokNew-{bugos_anticheat.SHIM_GUID}").exists() else "add"
+    return "confirm" if (efivars / f"MokNew-{SHIM_GUID}").exists() else "add"
 
 
 def nvidia_version() -> str:

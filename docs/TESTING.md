@@ -155,6 +155,10 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
         `notify-send --category=call.incoming Call Test`): it shows; a normal chat message stays quiet
   - [ ] Settings > Gaming and coding > **Ready for anti-cheat?** on the owner's PC (5900X, RX 9070 XT): Secure Boot,
         TPM 2.0, IOMMU, kernel, lockdown and drivers all say OK. If not, follow the advice on the row and check again
+  - [ ] A computer with an Nvidia card and BugOS for Nvidia, installed with Secure Boot off: **Ready for anti-cheat?** has
+        **Add key** on Secure Boot and Only signed drivers. Add key, password, Restart now, the steps on the blue screen:
+        the row then says to turn on Secure Boot. Do that in the BIOS/UEFI: the Nvidia driver still works
+        (`nvidia-smi`), and both rows say OK
   - [ ] With Steam installed: **Steam Big Picture** is in the start menu (also when the start menu had been opened
         before Steam was installed) and opens Steam in Big Picture
   - [ ] Settings > Gaming and coding > **Gamescope for Steam**: Install, as a family member who is not an

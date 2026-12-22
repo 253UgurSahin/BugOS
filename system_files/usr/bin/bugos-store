@@ -5275,8 +5275,7 @@ class Winkel(Venster):
         """Secure Boot refuses the driver of BugOS for Nvidia until this computer trusts its key
         (bugos_drivers.key_state): ask for that as root, and say what to do on the blue screen at the next start."""
         import bugos_drivers as dr
-        from bugos_shell import vraag_ja
-        from bugos_store_drivers import beheer, key_steps
+        from bugos_store_drivers import ask_restart, beheer
 
         def klaar(code: int, _uit: str) -> None:
             self.toon()
@@ -5288,8 +5287,7 @@ class Winkel(Venster):
                             "computer, dan start het stuurprogramma van Nvidia ook zonder.",
                             "The key could not be added. If you turn off Secure Boot in your computer's BIOS (UEFI), the "
                             "Nvidia driver starts without it."), "fout")
-            elif vraag_ja(self, t("Nog één stap na het opnieuw opstarten", "One more step after the restart"),
-                          key_steps(), t("Nu opnieuw opstarten", "Restart now"), t("Later", "Later")):
+            elif ask_restart(self):
                 beheer(self).restart()
         self._driver_run("key", dr.KEY_COMMAND, klaar)
 
