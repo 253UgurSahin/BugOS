@@ -329,6 +329,8 @@ Write down what you see; a photo of the screen helps when something is wrong.
 
 **Graphics card and installing**
 - [ ] Nvidia version on a PC with Secure Boot: after installing, the blue **MOK Manager** screen appears; with the password `bugos` BugOS starts, and games use the Nvidia card (Steam > a game > FPS counter in game mode)
+- [ ] Normal BugOS on a PC with an Nvidia card (GTX 16 or RTX) and Secure Boot: Store > Drivers > **Switch** says that there is a key to add, asks for the password when the download is done, and gives the steps. After the restart the blue **MOK Manager** screen waits for you; with those steps BugOS for Nvidia starts and Drivers says "The Nvidia driver … is working"
+- [ ] The same, but choose **Continue boot** on the blue screen: Drivers says that Secure Boot blocks the driver, and **Add key** gets the blue screen back
 - [ ] Install from a real USB stick: the installer shows a percentage that goes up, and the time it says ("20 to 40 minutes") is about right. Note how long it really took and whether it was a USB 2 or USB 3 stick
 - [ ] The time zone is already right for your language (Dutch: Europe/Amsterdam); after the restart the clock shows the right time
 - [ ] At the end you get a BugOS window with **Restart now**, in the language you chose

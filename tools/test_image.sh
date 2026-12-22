@@ -236,6 +236,9 @@ klopt '[ "$(systemctl --global is-enabled bugos-gpu-notice.service 2>/dev/null)"
 klopt '[ ! -e /usr/share/applications/io.github.ilya_zlobintsev.LACT.desktop ] && [ ! -e /usr/share/metainfo/io.github.ilya_zlobintsev.LACT.metainfo.xml ]' \
     "graphics card: LACT's own menu entry and AppStream data are removed"
 klopt '[ -x /usr/libexec/bugos-gpu-root ]' "graphics card: /usr/libexec/bugos-gpu-root is executable"
+# Moving to BugOS for Nvidia with Secure Boot on (Store > Drivers): the key that the helper adds comes with the base image.
+klopt '(eval "$(grep "^KEY" /usr/libexec/bugos-nvidia-key)" && sha256sum -c --status <<<"$KEY_SHA256  $KEY") && command -v mokutil >/dev/null' \
+    "drivers: mokutil and the key that bugos-nvidia-key adds are in the image, and it is the expected key"
 uit="$(systemd-analyze verify /usr/lib/systemd/system/bugos-gpu-guard.service 2>&1 | grep -v -E 'Failed to (connect|open)|Cannot|not running|IPv6' || true)"
 klopt '[ -z "$uit" ]' "graphics card: systemd-analyze verify finds no errors in bugos-gpu-guard.service ${uit:+($uit)}"
 # Family (Settings > Account and privacy > Family): the screen time unit and timer enabled, pam_time with BugOS's own

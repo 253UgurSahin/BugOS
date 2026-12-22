@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>BugOS</vendor>
+  <!-- Store > Drivers: with Secure Boot on, BugOS for Nvidia can only load its driver when this computer trusts the key it
+       is signed with. /usr/libexec/bugos-nvidia-key asks for that one key. Always a password: from then on the computer
+       loads everything that is signed with it. -->
+  <action id="org.bugos.drivers.key">
+    <description>Add the key of the Nvidia driver</description>
+    <description xml:lang="nl">De sleutel van het stuurprogramma van Nvidia toevoegen</description>
+    <message>Enter an administrator's password to add the key of the Nvidia driver</message>
+    <message xml:lang="nl">Typ het wachtwoord van een beheerder om de sleutel van het stuurprogramma van Nvidia toe te voegen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-nvidia-key</annotate>
+  </action>
+</policyconfig>

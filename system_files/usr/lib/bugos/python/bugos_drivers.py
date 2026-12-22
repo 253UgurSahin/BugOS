@@ -24,6 +24,10 @@ VENDOR_NAMES = {"nvidia": "NVIDIA", "amd": "AMD", "intel": "Intel"}
 # Where BugOS gets its updates (build_files/system.sh). Only these are switched between.
 REGISTRY = "ghcr.io/253ugursahin/"
 IMAGES = {"main": "bugos", "nvidia": "bugos-nvidia"}
+# The key that the drivers in BugOS for Nvidia are signed with (Universal Blue's; it is in every BugOS), and what asks this
+# computer to trust it: root, a password, and you confirm it on a blue screen at the next start.
+NVIDIA_KEY = "/etc/pki/akmods/certs/akmods-ublue.der"
+KEY_COMMAND = ["pkexec", "/usr/libexec/bugos-nvidia-key"]
 
 
 def _sys() -> Path:
@@ -125,6 +129,30 @@ def nvidia_supported(device_id: str) -> bool:
         return True
 
 
+def key_state() -> str:
+    """What Secure Boot still wants before it lets the driver of BugOS for Nvidia in: 'add' (its key), 'confirm' (the key
+    was asked for, and waits for you at the next start) or "" (nothing, or there is no Secure Boot)."""
+    import bugos_anticheat
+    if bugos_anticheat.check_secure_boot(_sys()).state != bugos_anticheat.OK:
+        return ""
+
+    def read(path: Path) -> bytes:
+        try:
+            return path.read_bytes()
+        except OSError:
+            return b""
+
+    efivars = _sys() / "firmware" / "efi" / "efivars"
+    # The keys this computer trusts: the added ones (in more than one part when there are many) and the maker's (db). Each
+    # file starts with 4 bytes of attributes.
+    trusted = b"".join(read(p)[4:] for name in ("MokListRT*", "db-*") for p in sorted(efivars.glob(name)))
+    key = read(Path(NVIDIA_KEY))
+    if key and key in trusted:
+        return ""
+    # A request waits for the next start. (Until then only root can read which key it is for.)
+    return "confirm" if (efivars / f"MokNew-{bugos_anticheat.SHIM_GUID}").exists() else "add"
+
+
 def nvidia_version() -> str:
     """The version of the loaded Nvidia driver ('570.86.16'), or ""."""
     return _read(_sys() / "module" / "nvidia" / "version")
@@ -144,7 +172,7 @@ def image_variant() -> str:
 class Advice:
     """What the drivers page says about one card. state: 'ok' (the best driver runs), 'switch' (a better BugOS
     exists: move to target), 'old' (an older Nvidia card that the Nvidia driver does not support, on either BugOS),
-    'none' (no driver)."""
+    'key' (BugOS for Nvidia, but Secure Boot refuses its driver: key_state()), 'none' (no driver)."""
     card: GraphicsCard
     state: str
     target: str = ""     # with 'switch': 'nvidia' or 'main'
@@ -161,10 +189,10 @@ def advice(cards: list[GraphicsCard] | None = None, variant: str | None = None) 
                 out.append(Advice(c, "ok"))
             elif variant != "nvidia" and nvidia_supported(c.device_id):
                 out.append(Advice(c, "switch", "nvidia"))
-            else:
-                # An older card, or BugOS for Nvidia whose driver did not take the card: it keeps the open driver
-                # nouveau.
+            elif not nvidia_supported(c.device_id):
                 out.append(Advice(c, "old" if c.driver == "nouveau" else "none"))
+            else:   # BugOS for Nvidia, but its driver did not take the card
+                out.append(Advice(c, "key" if key_state() else "none"))
         else:
             out.append(Advice(c, "ok" if c.driver else "none"))
     if variant == "nvidia" and cards and not has_nvidia:

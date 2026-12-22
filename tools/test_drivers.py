@@ -13,7 +13,9 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -233,6 +235,94 @@ w.driver_overstappen("main")   # switch_command gives []: not a BugOS source
 klopt("Overstappen kan hier niet" in w.melding.tekst.text(),
       "Switch without a BugOS update source: says it cannot")
 
+# --- Secure Boot only lets the Nvidia driver in when the computer has its key (B037): added in the Store, confirmed on a
+# blue screen at the next start, as the installer does.
+HELPER = ROOT / "system_files" / "usr" / "libexec" / "bugos-nvidia-key"
+KEY = TMP / "key.der"
+KEY.write_bytes(bytes(range(256)) * 5)
+dr.NVIDIA_KEY = str(KEY)
+SHIM_VAR, EFI_VAR = "605dab50-e046-4300-abb6-3dd810dd8b23", "8be4df61-93ca-11d2-aa0d-00e098032b8c"
+EFIVARS = nep_sys("nv-sb", [("0x10de", "0x2484", "nouveau")]) / "firmware" / "efi" / "efivars"
+EFIVARS.mkdir(parents=True)
+SECURE_BOOT, KEYS, REQUEST = (EFIVARS / f"SecureBoot-{EFI_VAR}", EFIVARS / f"MokListRT-{SHIM_VAR}",
+                              EFIVARS / f"MokNew-{SHIM_VAR}")
+os.environ["BUGOS_SYS"] = str(TMP / "nv-sb")
+SECURE_BOOT.write_bytes(b"\x06\0\0\0\x01")
+KEYS.write_bytes(b"\x06\0\0\0" + b"Fedora's own key")
+states = [dr.key_state()]
+REQUEST.touch()   # what 'mokutil --import' leaves behind; only root can read it until the next start
+states.append(dr.key_state())
+KEYS.write_bytes(b"\x06\0\0\0" + b"Fedora's own key" + KEY.read_bytes() + b"another key")
+states.append(dr.key_state())
+REQUEST.unlink()
+KEYS.write_bytes(b"\x06\0\0\0" + b"Fedora's own key")
+SECURE_BOOT.write_bytes(b"\x06\0\0\0\0")
+states.append(dr.key_state())
+os.environ["BUGOS_SYS"] = str(TMP / "nv-main")   # no UEFI at all
+states.append(dr.key_state())
+klopt(states == ["add", "confirm", "", "", ""],
+      f"the driver's key: to add, to confirm at the next start, there already, Secure Boot off, no UEFI ({states})")
+SECURE_BOOT.write_bytes(b"\x06\0\0\0\x01")
+os.environ["BUGOS_SYS"] = str(TMP / "nv-sb")
+_refused = [x.state for x in dr.advice(None, "nvidia")]
+SECURE_BOOT.write_bytes(b"\x06\0\0\0\0")
+klopt((_refused, [x.state for x in dr.advice(None, "nvidia")]) == (["key"], ["none"]),
+      f"BugOS for Nvidia, and Secure Boot refuses the driver: an RTX 3070 is not called an older card ({_refused})")
+
+# The helper that asks the firmware, as root: one fixed key, checked first; nothing from outside reaches mokutil.
+helper_text = HELPER.read_text(encoding="utf-8") if HELPER.is_file() else ""
+installer = (ROOT / "iso_live" / "src" / "build.sh").read_text(encoding="utf-8")
+pinned = re.findall(r"^KEY_SHA256=([0-9a-f]{64})$", helper_text, re.M)
+klopt(pinned == re.findall(r"^ *SB_SHA256=([0-9a-f]{64})$", installer, re.M) and len(pinned) == 1
+      and "\nKEY=/etc/pki/akmods/certs/akmods-ublue.der\n" in helper_text and os.access(HELPER, os.X_OK),
+      f"bugos-nvidia-key adds the same key as the installer ({pinned})")
+tools_dir = TMP / "key-bin"
+tools_dir.mkdir()
+(tools_dir / "mokutil").write_text(f"""#!/usr/bin/bash
+echo "mokutil $*$([ "$1" = --import ] && printf ' <'; [ "$1" = --import ] && tr '\\n' '/')" >> "{TMP}/mokutil.log"
+[ "$1" = --import ] && [ -e "{TMP}/mokutil-fails" ] && {{ echo "Failed to enroll new keys" >&2; exit 255; }}
+exit 0
+""")
+(tools_dir / "logger").write_text(f"""#!/usr/bin/bash\necho "$*" >> "{TMP}/journal"\n""")
+for program in tools_dir.iterdir():
+    program.chmod(0o755)
+test_helper = TMP / "bugos-nvidia-key"
+import hashlib  # noqa: E402
+
+test_helper.write_text(re.sub(r"^KEY_SHA256=.*$", f"KEY_SHA256={hashlib.sha256(KEY.read_bytes()).hexdigest()}",
+                              re.sub(r"^KEY=.*$", f"KEY={KEY}", helper_text, flags=re.M), flags=re.M))
+
+
+def run_helper(*args: str) -> tuple[int, list[str]]:
+    (TMP / "mokutil.log").write_text("")
+    r = subprocess.run(["bash", str(test_helper), *args], capture_output=True, text=True, timeout=20,
+                       env={**os.environ, "PATH": f"{tools_dir}:{os.environ['PATH']}"})
+    return r.returncode, (TMP / "mokutil.log").read_text().splitlines()
+
+
+said = run_helper()
+klopt(said == (0, ["mokutil --timeout -1", f"mokutil --import {KEY} <bugos/bugos/"]),
+      f"bugos-nvidia-key: the blue screen waits for you, and the password there is 'bugos' ({said})")
+klopt(run_helper("/tmp/another.der") == (2, []) and run_helper("") == (2, []),
+      "bugos-nvidia-key: an argument is refused, and mokutil is not called")
+(TMP / "mokutil-fails").touch()
+said = run_helper()
+klopt(said[0] == 1 and "Failed to enroll new keys" in (TMP / "journal").read_text(),
+      f"bugos-nvidia-key: mokutil fails: exit 1, and why is in the journal ({said[0]})")
+(TMP / "mokutil-fails").unlink()
+good, KEY_BYTES = KEY.read_bytes(), KEY.read_bytes() + b"x"
+KEY.write_bytes(KEY_BYTES)
+changed = run_helper()
+KEY.unlink()
+missing = run_helper()
+KEY.write_bytes(good)
+klopt(changed == (1, []) and missing == (1, []), f"bugos-nvidia-key: another key, or none: refused ({changed}, {missing})")
+policy = (ROOT / "system_files/usr/share/polkit-1/actions/org.bugos.drivers.policy")
+policy_text = policy.read_text(encoding="utf-8") if policy.is_file() else ""
+klopt(policy_text.count("<action id=") == 1 and policy_text.count(">auth_admin<") == 3
+      and ">/usr/libexec/bugos-nvidia-key</annotate>" in policy_text,
+      "polkit: adding the key always asks for an administrator's password")
+
 # --- The switch takes minutes (B041): what it does stays in view, the Store does not close under it, and afterwards it
 # says what went wrong, or that a restart is needed. A fake rpm-ostree whose 'rebase' ends when the test says so.
 fake = TMP / "fake-bin"
@@ -345,6 +435,76 @@ w.lijst.kies("aanbevolen")
 w.lijst.kies("_drivers")
 wacht(600)
 klopt(driver_buttons() == ["Overstappen"], f"the switch was undone before the restart: 'Switch' again ({driver_buttons()})")
+# With Secure Boot on, the Switch adds the key of the driver too, and says what to do on the blue screen (B037).
+def driver_row() -> tuple[str, list[str]]:
+    """The text and the buttons of the graphics card on the Drivers page, as it is built now."""
+    w.lijst.kies("aanbevolen")
+    w.lijst.kies("_drivers")
+    wacht(400)
+    rij = next(r for h in w.lokaal_kaarten for r in h.findChildren(bugos_ui.Rij)
+               if getattr(r, "apparaat", None) is not None and r.apparaat.group == "graphics")
+    return rij.uitleg.text(), [k.text() for k in rij.findChildren(QPushButton)]
+
+
+def key_click(answer: str) -> str:
+    """Click 'Add key'; the root helper (fake: no pkexec here) ends like this. The message afterwards."""
+    (TMP / "key-ends").write_text(answer)
+    driver_row()
+    next(k for h in w.lokaal_kaarten for k in h.findChildren(QPushButton) if k.text() == "Sleutel toevoegen").click()
+    for _ in range(50):
+        if w._driver_proces is None:
+            break
+        wacht(100)
+    return banner()
+
+
+(fake / "bugos-nvidia-key").write_text(f"""#!/usr/bin/bash
+[ "$(cat "{TMP}/key-ends")" = 0 ] && touch "{REQUEST}"
+exit "$(cat "{TMP}/key-ends")"
+""")
+(fake / "bugos-nvidia-key").chmod(0o755)
+real_key_command, bugos_drivers.KEY_COMMAND = bugos_drivers.KEY_COMMAND, [str(fake / "bugos-nvidia-key")]
+klopt(real_key_command == ["pkexec", "/usr/libexec/bugos-nvidia-key"], f"the Store asks through pkexec ({real_key_command})")
+SECURE_BOOT.write_bytes(b"\x06\0\0\0\x01")
+os.environ["BUGOS_SYS"] = str(TMP / "nv-sb")
+questions: list = []
+bugos_shell.vraag_ja = lambda *a, **kw: questions.append(a[1:]) or True
+asked_restart.clear()
+w._drivers_beheer = None
+(TMP / "key-ends").write_text("0")
+switch("0", "Staging deployment...done")
+klopt(len(questions) == 2 and "Secure Boot" in questions[0][1] and "blauw scherm" in questions[0][1],
+      f"Switch with Secure Boot on: the question says that there is a key to add ({questions[0]})")
+klopt(all(x in questions[1][1] for x in ("blauw scherm", "MOK Manager", "Enroll MOK", "Continue", "Yes", "bugos", "Reboot"))
+      and len(asked_restart) == 1,
+      f"... after the download the key is added, with the steps on the blue screen, and 'Restart now' ({questions[1]})")
+text, buttons = driver_row()
+klopt("staat klaar" in text and "Enroll MOK" in text and buttons == ["Opnieuw opstarten"],
+      f"... and the card keeps the steps until the restart ({text!r}, {buttons})")
+REQUEST.unlink()
+text, buttons = driver_row()
+klopt("Secure Boot" in text and buttons == ["Sleutel toevoegen"],
+      f"BugOS for Nvidia waits, but the key was not added: the card has 'Add key' ({text!r}, {buttons})")
+said = key_click("126")
+klopt("niet toegevoegd" in said and driver_row()[1] == ["Sleutel toevoegen"], f"Cancel: said so, and you can try again ({said!r})")
+said = key_click("1")
+klopt("kon niet worden toegevoegd" in said and "Secure Boot uit in het BIOS" in said,
+      f"it cannot be added: what you can do instead ({said!r})")
+
+# Already on BugOS for Nvidia, and the kernel refuses the driver: 'Continue boot' on the blue screen, or Secure Boot
+# turned on later. The same button helps there.
+(TMP / "geen.json").write_text(json.dumps({"variant": "nvidia"}))
+(TMP / "status.json").write_text(json.dumps(deployed(f"{SOURCE}-nvidia:latest")))
+text, buttons = driver_row()
+klopt("Secure Boot" in text and buttons == ["Sleutel toevoegen"],
+      f"BugOS for Nvidia without its driver: Secure Boot is why, with 'Add key' ({text!r}, {buttons})")
+key_click("0")
+text, buttons = driver_row()
+klopt("Enroll MOK" in text and buttons == ["Opnieuw opstarten"], f"... added: the steps, and 'Restart' ({text!r}, {buttons})")
+REQUEST.unlink()
+(TMP / "geen.json").unlink()
+(TMP / "status.json").write_text(json.dumps(deployed(f"{SOURCE}:latest")))
+
 # An older Nvidia card on the normal BugOS: what the page says is true, and nothing to download (B040).
 os.environ["BUGOS_SYS"] = str(TMP / "nv-oud")
 w.toon()

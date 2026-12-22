@@ -4257,6 +4257,10 @@ class Winkel(Venster):
         firmware update. (The message, the message when you close the Store), or ("", "")."""
         if getattr(self, "_driver_proces", None) is not None:
             from bugos_store_drivers import with_name
+            if self._driver_doel == "key":
+                return (t("De sleutel van het stuurprogramma wordt toegevoegd…", "Adding the driver's key…"),
+                        t("Even wachten: de sleutel van het stuurprogramma wordt nog toegevoegd.",
+                          "One moment: the driver's key is still being added."))
             return (with_name(t("{} wordt opgehaald… Dit kan even duren; je kunt gewoon doorwerken.",
                                 "Downloading {}… This can take a while; you can keep working."), self._driver_doel),
                     with_name(t("Even wachten: {} wordt nog opgehaald. Je kunt de Winkel minimaliseren.",
@@ -5222,25 +5226,25 @@ class Winkel(Venster):
             self.meld(t("Overstappen kan hier niet: deze computer haalt zijn updates niet bij BugOS.",
                         "Switching is not possible here: this computer does not get its updates from BugOS."), "fout")
             return
-        if not vraag_ja(self, t(f"Overstappen naar {naam}?", f"Switch to {naam}?"), t(
-                f"BugOS haalt {naam} op (een paar GB) en zet hem klaar. Na het opnieuw opstarten gebruik je hem. Je "
-                "bestanden en apps blijven. Terug kan altijd: kies bij het opstarten de vorige versie.",
-                f"BugOS downloads {naam} (a few GB) and prepares it. After a restart you use it. Your files and apps "
-                "stay. You can always go back: choose the previous version when the computer starts."),
-                t("Overstappen", "Switch")):
+        uitleg = t(f"BugOS haalt {naam} op (een paar GB) en zet hem klaar. Na het opnieuw opstarten gebruik je hem. Je "
+                   "bestanden en apps blijven. Terug kan altijd: kies bij het opstarten de vorige versie.",
+                   f"BugOS downloads {naam} (a few GB) and prepares it. After a restart you use it. Your files and apps "
+                   "stay. You can always go back: choose the previous version when the computer starts.")
+        if doel == "nvidia" and dr.key_state() == "add":
+            uitleg += "\n\n" + t("Secure Boot staat aan. Je voegt daarom ook de sleutel van het stuurprogramma toe, en "
+                                 "bevestigt die bij het opnieuw opstarten op een blauw scherm.",
+                                 "Secure Boot is on, so you also add the driver's key, and confirm it on a blue screen "
+                                 "when the computer restarts.")
+        if not vraag_ja(self, t(f"Overstappen naar {naam}?", f"Switch to {naam}?"), uitleg, t("Overstappen", "Switch")):
             return
-        proces = QProcess(self)
-        proces.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
-        self._driver_proces, self._driver_doel = proces, doel
 
-        def klaar(code: int, _status=None) -> None:
-            if self._driver_proces is not proces:   # already handled (a crash gives errorOccurred and finished)
-                return
-            uit = bytes(proces.readAll()).decode(errors="replace")
-            self._driver_proces = None
+        def klaar(code: int, uit: str) -> None:
             if code == 0:
                 beheer(self).waiting = doel
             self.toon()   # first the page, then the message: toon() can put another one there
+            if code == 0 and doel == "nvidia" and dr.key_state() == "add":
+                self.driver_key()
+                return
             if code == 0:
                 self.meld(waiting_text(doel), "goed")
                 return
@@ -5252,13 +5256,48 @@ class Winkel(Venster):
                     self.meld(*switch_error(uit, internet))
             from bugos_settings_systeem import online
             op_achtergrond(self, online, precies)
+        self._driver_run(doel, opdracht, klaar)
 
+    def driver_key(self) -> None:
+        """Secure Boot refuses the driver of BugOS for Nvidia until this computer trusts its key
+        (bugos_drivers.key_state): ask for that as root, and say what to do on the blue screen at the next start."""
+        import bugos_drivers as dr
+        from bugos_shell import vraag_ja
+        from bugos_store_drivers import beheer, key_steps
+
+        def klaar(code: int, _uit: str) -> None:
+            self.toon()
+            if code in (126, 127):   # pkexec: Cancel, or no permission
+                self.meld(t("De sleutel is niet toegevoegd. Zonder die sleutel start het stuurprogramma van Nvidia niet.",
+                            "The key was not added. Without it the Nvidia driver does not start."), "info")
+            elif code != 0:
+                self.meld(t("De sleutel kon niet worden toegevoegd. Zet je Secure Boot uit in het BIOS (UEFI) van je "
+                            "computer, dan start het stuurprogramma van Nvidia ook zonder.",
+                            "The key could not be added. If you turn off Secure Boot in your computer's BIOS (UEFI), the "
+                            "Nvidia driver starts without it."), "fout")
+            elif vraag_ja(self, t("Nog één stap na het opnieuw opstarten", "One more step after the restart"),
+                          key_steps(), t("Nu opnieuw opstarten", "Restart now"), t("Later", "Later")):
+                beheer(self).restart()
+        self._driver_run("key", dr.KEY_COMMAND, klaar)
+
+    def _driver_run(self, doel: str, opdracht: list[str], daarna) -> None:
+        """Run a program for the Drivers page. What it does stays in view and keeps the Store open (driver_busy);
+        then daarna(exit code, what the program said)."""
+        proces = QProcess(self)
+        proces.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self._driver_proces, self._driver_doel = proces, doel
+
+        def klaar(code: int, _status=None) -> None:
+            if self._driver_proces is not proces:   # already handled (a crash gives errorOccurred and finished)
+                return
+            self._driver_proces = None
+            daarna(code, bytes(proces.readAll()).decode(errors="replace"))
         proces.finished.connect(klaar)
-        # rpm-ostree that does not start at all gives no 'finished'.
+        # A program that does not start at all gives no 'finished'.
         proces.errorOccurred.connect(lambda e: klaar(-1) if e == QProcess.ProcessError.FailedToStart else None)
-        proces.start(opdracht[0], opdracht[1:])
         self.toon()
         self.meld(self.driver_busy()[0], "bezig")
+        proces.start(opdracht[0], opdracht[1:])
 
     def pagina_android(self, lay: QVBoxLayout) -> None:
         """Android-apps (Waydroid): Android klaarzetten met één knop en de voortgang hier op de pagina (één keer je

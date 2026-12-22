@@ -22,6 +22,7 @@ themselves is fast (/sys), so that happens every time the page is built.
 from __future__ import annotations
 
 import bugos_devices as dv
+import bugos_drivers as dr
 import bugos_firmware as fw
 from bugos_settings_onderdelen import Doorloop, op_achtergrond
 from bugos_ui import Chip, Groep, IcoonChip, Kaart, Knop, Rij, disk_full, label, px, start, t
@@ -56,6 +57,20 @@ def waiting_text(variant: str) -> str:
     """The other BugOS is downloaded and starts after a restart."""
     return with_name(t("{} staat klaar. Start je computer opnieuw op om hem te gebruiken.",
                        "{} is ready. Restart your computer to use it."), variant)
+
+
+def key_text() -> str:
+    """Secure Boot refuses the Nvidia driver (bugos_drivers.key_state 'add')."""
+    return t("Secure Boot houdt het stuurprogramma van Nvidia tegen tot je de sleutel ervan toevoegt.",
+             "Secure Boot blocks the Nvidia driver until you add its key.")
+
+
+def key_steps() -> str:
+    """The key was asked for: what to do on the blue screen (shim's MOK Manager, always in English)."""
+    return t("Na het opnieuw opstarten zie je een blauw scherm (MOK Manager). Druk op een toets, kies Enroll MOK, Continue "
+             "en Yes, typ het wachtwoord bugos en kies Reboot.",
+             "After the restart you see a blue screen (MOK Manager). Press a key, choose Enroll MOK, Continue and Yes, "
+             "type the password bugos and choose Reboot.")
 
 
 def switch_error(output: str, internet: bool | None = None) -> tuple[str, str]:
@@ -124,13 +139,15 @@ def device_line(d: dv.Device) -> str:
 
 def no_driver_help(d: dv.Device, variant: str) -> str:
     """What a device without a driver means on Linux, and what to try. The 'yellow exclamation mark' of Windows."""
-    from bugos_drivers import nvidia_supported
     nvidia = d.group == "graphics" and d.vendor_id.lower() == "0x10de"
-    if nvidia and variant != "nvidia" and nvidia_supported(d.device_id):
+    if nvidia and variant != "nvidia" and dr.nvidia_supported(d.device_id):
         return t("Dit is een videokaart van Nvidia. Het stuurprogramma van Nvidia zit in BugOS voor Nvidia: kies "
                  "Overstappen bij de videokaart.",
                  "This is an Nvidia graphics card. The Nvidia driver is in BugOS for Nvidia: choose Switch at the "
                  "graphics card.")
+    if nvidia and dr.nvidia_supported(d.device_id) and dr.key_state():
+        return key_steps() if dr.key_state() == "confirm" else key_text() + " " + t(
+            "Kies Sleutel toevoegen bij de videokaart.", "Choose Add key at the graphics card.")
     if nvidia and variant == "nvidia":
         return t("BugOS voor Nvidia heeft het stuurprogramma van Nvidia, maar het nam deze kaart niet. Oudere kaarten "
                  "(van voor ongeveer 2018) werken alleen met het open stuurprogramma nouveau.",
@@ -278,8 +295,6 @@ class DriverBeheer(QObject):
     def controleer(self, opnieuw: bool = False) -> None:
         """Start what is not known yet (or everything again, 'Check again'): the firmware (fetches new lists from
         the LVFS first) and the BugOS update check."""
-        import bugos_drivers as dr
-
         def waiting_known(variant) -> None:
             if (variant or "") != self.waiting:
                 self.waiting = variant or ""
@@ -319,7 +334,6 @@ class DriverBeheer(QObject):
 
     # ------------------------------------------------------------------------------------------- the page ---
     def bouw(self, lay: QVBoxLayout) -> None:
-        import bugos_drivers as dr
         self.variant = dr.image_variant()
         self.found = dv.devices()
         cards = dr.graphics_cards()
@@ -391,20 +405,21 @@ class DriverBeheer(QObject):
         naam = a.card.full_name if a is not None else d.name
         if a is not None:
             regel = self.advies_tekst(a)
-            if a.state == "switch" and a.target == self.waiting:
-                regel = waiting_text(a.target)
-                knop = Knop(t("Opnieuw opstarten", "Restart"), "hoofd")
-                knop.setAccessibleDescription(naam)
-                knop.clicked.connect(lambda _c=False: self.restart())
-                rechts.addWidget(knop)
+            waits = a.state == "switch" and a.target == self.waiting
+            key = dr.key_state() if a.state == "key" or (waits and a.target == "nvidia") else ""
+            if key == "add":
+                regel = key_text()
+                rechts.addWidget(self.kaart_knop(t("Sleutel toevoegen", "Add key"), naam, self.winkel.driver_key))
+            elif waits or key:
+                regel = waiting_text(a.target) if waits else ""
+                if key:
+                    klaar = with_name(t("{} staat klaar.", "{} is ready."), a.target) + " " if waits else ""
+                    regel = klaar + key_steps()
+                rechts.addWidget(self.kaart_knop(t("Opnieuw opstarten", "Restart"), naam, self.restart))
             elif a.state == "switch":
-                bezig = getattr(self.winkel, "_driver_proces", None) is not None
-                knop = Knop(t("Bezig…", "Working…") if bezig else t("Overstappen", "Switch"),
-                            "hoofd" if a.target == "nvidia" else "rand")
-                knop.setEnabled(not bezig)
-                knop.setAccessibleDescription(naam)
-                knop.clicked.connect(lambda _c=False, doel=a.target: self.winkel.driver_overstappen(doel))
-                rechts.addWidget(knop)
+                rechts.addWidget(self.kaart_knop(t("Overstappen", "Switch"), naam,
+                                                 lambda doel=a.target: self.winkel.driver_overstappen(doel),
+                                                 "hoofd" if a.target == "nvidia" else "rand"))
         rechts.addWidget(status_chip(d.status))
         rij = Rij(icoon, naam, regel, rechts=houder, klikbaar=True)
         if not rij._kan_stapelen():
@@ -416,13 +431,21 @@ class DriverBeheer(QObject):
         rij.geklikt.connect(lambda dev=d: self.toon_apparaat(dev))
         return rij
 
+    def kaart_knop(self, tekst: str, naam: str, doe, soort: str = "hoofd") -> Knop:
+        """The button of a graphics card; 'Working…' while the Store does something for it."""
+        bezig = getattr(self.winkel, "_driver_proces", None) is not None
+        knop = Knop(t("Bezig…", "Working…") if bezig else tekst, soort)
+        knop.setEnabled(not bezig)
+        knop.setAccessibleDescription(naam)
+        knop.clicked.connect(lambda _c=False: doe())
+        return knop
+
     def restart(self) -> None:
         from bugos_settings_systeem import herstart
         herstart()
 
     def advies_tekst(self, a) -> str:
         """The advice for a graphics card (bugos_drivers.advice), the same words as the page had before."""
-        import bugos_drivers as dr
         c = a.card
         if a.state == "ok" and c.vendor == "nvidia":
             versie = dr.nvidia_version()
@@ -444,6 +467,11 @@ class DriverBeheer(QObject):
                      "ongeveer 2018 en nieuwer. Deze werkt met het open stuurprogramma (nouveau).",
                      "An older Nvidia card: the Nvidia driver only works with cards from about 2018 and newer. "
                      "This one works with the open driver (nouveau).")
+        if a.state == "key":
+            return key_text()
+        if c.driver:   # BugOS for Nvidia, a newer card, and yet not Nvidia's driver
+            return t("Deze kaart werkt nu met het open stuurprogramma ({}).",
+                     "This card now works with the open driver ({}).").format(c.driver)
         return t("Er draait geen stuurprogramma voor deze kaart.", "No driver is running for this card.")
 
     def toon_apparaat(self, d: dv.Device) -> None:

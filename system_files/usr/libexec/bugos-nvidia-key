@@ -1,0 +1,33 @@
+#!/usr/bin/bash
+# bugos-nvidia-key - ask this computer to trust the key of the Nvidia driver, so that BugOS for Nvidia can load it with
+# Secure Boot on. For Store > Drivers, when you move to BugOS for Nvidia; the installer does the same
+# (iso_live/src/build.sh). Only through pkexec (polkit: org.bugos.drivers.key).
+#
+#   pkexec /usr/libexec/bugos-nvidia-key
+#
+# No arguments: it is always this one key, and it is checked before it is used. This only asks: the key is added when
+# someone at the computer confirms it on the blue screen (MOK Manager) at the next start, with the password 'bugos' (why
+# that is not a secret: docs/PLAN.md, "Secure Boot key for Nvidia").
+# Exit codes: 0 asked, or the computer has the key already; 1 it did not work (why is in the journal); 2 wrong use.
+set -u
+
+# Universal Blue's key, which signs the drivers in BugOS for Nvidia. Do they have a new one? Then change it here and in
+# iso_live/src/build.sh (tools/test_drivers.py compares the two, tools/test_image.sh looks at the file in the image).
+KEY=/etc/pki/akmods/certs/akmods-ublue.der
+KEY_SHA256=4e5c68474cb133fd8984d9599762cece9100c3e6cd8a9709aeaabd85dd9e70d1
+
+fail() {
+    logger -t bugos-nvidia-key -- "$1"
+    echo "bugos-nvidia-key: $1" >&2
+    exit 1
+}
+
+if [ "$#" -ne 0 ]; then
+    echo "Usage: bugos-nvidia-key" >&2
+    exit 2
+fi
+sha256sum -c --status <<<"$KEY_SHA256  $KEY" || fail "$KEY is missing, or it is not the key that BugOS expects"
+# Without this the blue screen counts down 10 seconds, and then the computer starts without the key (U289).
+mokutil --timeout -1 || true
+said="$(printf 'bugos\nbugos\n' | mokutil --import "$KEY" 2>&1)" || fail "mokutil --import: $said"
+echo "OK"
