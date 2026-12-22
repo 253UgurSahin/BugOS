@@ -35,7 +35,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
-from bugos_base import fit_name, readable_names, t, visible_name
+from bugos_base import fit_name, readable_names, split_ending, t, visible_name
 
 # Wat als archief telt (op de naam). Dubbele eerst: 'x.tar.gz' is een tar, geen los gz-bestand.
 DUBBEL = (".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz4", ".tar.lzma", ".tar.z")
@@ -202,7 +202,7 @@ def vrije_naam(pad: Path) -> Path:
     """'boek' -> 'boek (2)' als 'boek' er al is; 'a.zip' -> 'a (2).zip'."""
     if not pad.exists() and not pad.is_symlink():
         return pad
-    stamnaam, ext = (pad.stem, pad.suffix) if pad.suffix and not pad.is_dir() else (pad.name, "")
+    stamnaam, ext = (pad.name, "") if pad.is_dir() else split_ending(pad.name)
     i = 2
     while True:
         nieuw = pad.with_name(fit_name(stamnaam, ext, f" ({i})"))

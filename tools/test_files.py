@@ -4046,6 +4046,48 @@ _narrow = _crumbs()
 klopt(_narrow[0] == "Systeemschijf" and _narrow[-1] == "doc" and "" not in _narrow,
       f"System drive: a shortened path still has a name for each piece ({_narrow})")
 
+# B626: 'backup.tar.gz' has one ending, as in the Save window (B303): the number goes before all of it. A copy was 'backup.tar (2).gz'.
+import bugos_files_acties as _ac626  # noqa: E402
+import bugos_kiezer_onderdelen as _ko626  # noqa: E402
+import bugos_overstap_bestanden as _ob626  # noqa: E402
+import bugos_uitpakken as _up626  # noqa: E402
+from bugos_base import readable_names as _readable626  # noqa: E402
+
+
+def _folder626(name: str, *files: str) -> Path:
+    folder = TMP / "Two dots" / name
+    folder.mkdir(parents=True)
+    for file in files:
+        (folder / file).write_text(f"{name} {file}")
+    return folder
+
+
+_new626, _old626, _put626, _select626 = _folder626("new", "backup.tar.gz"), _folder626("old", "backup.tar.gz"), [], []
+_free626 = {"copy": _ac626.kopieer_een(_new626 / "backup.tar.gz", _new626, False).name,
+            "keep both": _ac626.kopieer_een(_new626 / "backup.tar.gz", _old626, True).name}
+_ob626.keep_both(_folder626("stick", "backup.tar.gz"), _folder626("home", "backup.tar.gz"), lambda _kind, path: _put626.append(path.name))
+_free626["transfer"] = _put626
+_trash626 = [_ac626.naar_prullenbak(_folder626(name, "backup626.tar.gz") / "backup626.tar.gz") for name in ("one", "two")]
+_free626["trash"] = [file.name for file, _info in _trash626]
+(TMP / "Two dots" / "one" / "backup626.tar.gz").write_text("newer")
+_free626["undo"] = _ac626.terugzetten(*_trash626[0]).name
+_ac626.terugzetten(*_trash626[1])
+_free626["save several"] = _ko626.vrije_naam_bij(TMP / "backup.tar.gz", {TMP / "backup.tar.gz"}).name
+_free626["compress"] = _up626.pack_name([_folder626("pack", "project.tar.gz") / "project"], "tar.gz").name
+_free626["repair names"] = _readable626([os.fsdecode(b"caf\xe9.tar.gz"), "café.tar.gz"])[os.fsdecode(b"caf\xe9.tar.gz")]
+_ac626.give_new_name(_new626 / "backup (2).tar.gz", lambda _title, _ask, name, ok, kies_tot: _select626.append(name[:kies_tot]))
+_free626["rename selects"] = _select626
+klopt(_free626 == {"copy": "backup (2).tar.gz", "keep both": "backup (2).tar.gz", "transfer": ["backup (2).tar.gz"],
+                   "trash": ["backup626.tar.gz", "backup626 (2).tar.gz"], "undo": "backup626 (2).tar.gz",
+                   "save several": "backup (2).tar.gz", "compress": "project (2).tar.gz", "repair names": "café (2).tar.gz",
+                   "rename selects": ["backup (2)"]},
+      f"B626: the number goes before the whole ending, .tar.gz too ({_free626})")
+_others626 = _folder626("others", "photo.JPG", ".bashrc", "A.TAR.XZ", "a.b.tar", "Report")
+(_others626 / "old.tar.gz").mkdir()
+_got626 = [_ac626.vrije_naam(_others626 / name).name for name in ("photo.JPG", ".bashrc", "A.TAR.XZ", "a.b.tar", "Report", "old.tar.gz")]
+klopt(_got626 == ["photo (2).JPG", ".bashrc (2)", "A (2).TAR.XZ", "a.b (2).tar", "Report (2)", "old.tar.gz (2)"],
+      f"B626: other names, hidden ones and folders as always ({_got626})")
+
 # B606: files and folders are "items", in Dutch too, as in Windows.
 import ast as _ast606  # noqa: E402
 import re as _re606  # noqa: E402

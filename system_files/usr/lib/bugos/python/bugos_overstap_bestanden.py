@@ -29,7 +29,7 @@ from pathlib import Path
 
 import bugos_config as bi
 import bugos_overstap_toepassen as ot
-from bugos_base import t
+from bugos_base import split_ending, t
 
 GOED, NIET, ZELF = ot.GOED, ot.NIET, ot.ZELF
 
@@ -163,8 +163,9 @@ def keep_both(source: Path, target: Path, put, handled=lambda: None) -> int:
                 if not is_folder and (item.is_symlink() or not item.is_file()):
                     continue   # (rsync leaves shortcuts and devices as well)
                 there, n = into / item.name, 2
+                stem, ending = (item.name, "") if is_folder else split_ending(item.name)
                 while os.path.lexists(there) and not (there.is_dir() if is_folder else _same_file(item, there)):
-                    there = into / (f"{item.name} ({n})" if is_folder else f"{item.stem} ({n}){item.suffix}")
+                    there = into / f"{stem} ({n}){ending}"
                     n += 1
                 if is_folder:
                     if not os.path.lexists(there):

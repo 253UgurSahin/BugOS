@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 from bugos_ui import t
-from bugos_base import fit_name, is_damaged, real_name, thread_run
+from bugos_base import fit_name, is_damaged, real_name, split_ending, thread_run
 from bugos_drives import koppelingen
 from bugos_files_plekken import VERBERG_EXT, thuis, toon_naam, visible_name, zit_in
 from PySide6.QtCore import QStorageInfo, QThread, QUrl, Signal
@@ -160,7 +160,7 @@ def vrije_naam(doel: Path) -> Path:
     """Bestaat 'doel' al? Dan 'Naam (2).jpg', 'Naam (3).jpg', ... Nooit iets overschrijven."""
     if not doel.exists() and not doel.is_symlink():
         return doel
-    stam, ext = (doel.name, "") if doel.is_dir() else (doel.stem, doel.suffix)
+    stam, ext = (doel.name, "") if doel.is_dir() else split_ending(doel.name)
     longest = max(255, len(os.fsencode(doel.name)))   # a stick from Windows can have longer names than 255 bytes
     i = 2
     while True:
@@ -233,7 +233,7 @@ def naar_prullenbak(pad: Path) -> tuple[Path, Path]:
     bak = prullenbak()
     (bak / "files").mkdir(parents=True, exist_ok=True)
     (bak / "info").mkdir(parents=True, exist_ok=True)
-    stam, ext = (pad.stem, pad.suffix) if pad.is_file() else (pad.name, "")
+    stam, ext = split_ending(pad.name) if pad.is_file() else (pad.name, "")
     naam, i = _prullenbak_naam(stam, ext, ""), 2
     while True:
         info = bak / "info" / f"{naam}.trashinfo"
@@ -471,7 +471,7 @@ def give_new_name(oud: Path, ask) -> tuple[Path | None, str]:
     now = visible_name(oud.name)   # (as long as the name itself; real_name turns the marks back)
     verborgen_ext = not oud.is_dir() and toon_naam(oud.name, False) != now
     nieuw = ask(t("Naam wijzigen", "Rename"), t("Nieuwe naam:", "New name:"), now,
-                ok=t("Naam wijzigen", "Rename"), kies_tot=len(oud.stem) if oud.suffix and not oud.is_dir() else None)
+                ok=t("Naam wijzigen", "Rename"), kies_tot=None if oud.is_dir() else len(split_ending(oud.name)[0]))
     nieuw = real_name(nieuw or "", oud.name).strip()
     if not nieuw or nieuw == oud.name:
         return None, ""

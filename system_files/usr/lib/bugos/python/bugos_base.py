@@ -363,6 +363,13 @@ def fit_name(stem: str, ext: str, extra: str = "", limit: int = 255) -> str:
     return f"{stem}{extra}{ext}"
 
 
+def split_ending(name: str) -> tuple[str, str]:
+    """'Foto.png' -> ('Foto', '.png'), 'backup.tar.gz' -> ('backup', '.tar.gz'), 'Verslag' -> ('Verslag', ''). Only for a file: what
+    comes after a dot in the name of a folder is no ending."""
+    m = re.fullmatch(r"(.+?)((?:\.tar)?\.[^.]+)", name, re.IGNORECASE | re.DOTALL)
+    return (m[1], m[2]) if m else (name, "")
+
+
 # A name on a drive is a row of bytes, and nowadays those are UTF-8. An old Linux computer or an old zip wrote one byte for each letter,
 # from the code page of that time. Python keeps such a byte as U+DC80-U+DCFF; Qt leaves the whole file out of its lists (B479).
 _WRONG_BYTE = re.compile("[\udc80-\udcff]")
@@ -414,7 +421,7 @@ def readable_names(names: Iterable[str]) -> dict[str, str]:
     taken, new = set(names), {}
     for name, own in sorted(points.items()):   # (the same names every time)
         page = not most if own[most] < 0 < own[not most] else most
-        stem, ext = os.path.splitext(_in_code_page(name, _CODE_PAGES[page]))
+        stem, ext = split_ending(_in_code_page(name, _CODE_PAGES[page]))
         free, number = fit_name(stem, ext), 1
         while free in taken:
             number += 1

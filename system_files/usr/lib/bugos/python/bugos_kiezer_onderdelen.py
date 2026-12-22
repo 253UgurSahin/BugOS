@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from bugos_ui import K, LIJN, lijn_pixmap, paint_item_ring, px, t
-from bugos_base import fit_name
+from bugos_base import fit_name, split_ending
 from bugos_drives import mooie_maat
 from bugos_files_acties import vrije_naam
 from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, thuis, toon_naam, xdg_map
@@ -173,12 +173,6 @@ def has_ending(name: str) -> bool:
     return re.search(r"\.(?=[^.]*[A-Za-z])[A-Za-z0-9_+-]+$", name) is not None
 
 
-def split_ending(name: str) -> tuple[str, str]:
-    """'Foto.png' -> ('Foto', '.png'), 'backup.tar.gz' -> ('backup', '.tar.gz'), 'Verslag' -> ('Verslag', '')."""
-    m = re.fullmatch(r"(.+?)((?:\.tar)?\.[^.]+)", name, re.IGNORECASE | re.DOTALL)
-    return (m[1], m[2]) if m else (name, "")
-
-
 def met_extensie(pad: Path, f: Filter | None) -> Path:
     """Opslaan als 'Verslag' met het filter 'PNG (*.png)': dan wordt het 'Verslag.png', zoals in Windows.
 
@@ -200,7 +194,7 @@ def vrije_naam_bij(doel: Path, bezet: set[Path]) -> Path:
     p = vrije_naam(doel)
     if p not in bezet:
         return p
-    stam, ext = doel.stem, doel.suffix
+    stam, ext = split_ending(doel.name)
     i = 2
     while True:
         kandidaat = doel.with_name(fit_name(stam, ext, f" ({i})"))
