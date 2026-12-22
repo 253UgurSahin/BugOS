@@ -67,15 +67,36 @@ LaagVenster {
                && p[0] >= 0 && p[1] >= 0 && p[0] < kolommen && p[1] < rijen
     }
 
-    // Wie staat waar: eerst de bewaarde plekken (die nog in beeld vallen en vrij zijn), dan de rest op de eerste vrije
-    // plek, van boven naar beneden en dan de volgende kolom (zoals Windows).
-    function herindelen() {
-        const namen = [], nieuwInfo = {}
-        for (let i = 0; i < bestanden.count; i++) {
-            const naam = bestanden.get(i, "fileName")
-            namen.push(naam)
-            nieuwInfo[naam] = { pad: bestanden.get(i, "filePath"), map: bestanden.get(i, "fileIsDir") === true }
+    // A launcher (.desktop) shows its own name, like KDE's desktop does; without one, the file name. A character that turns the
+    // rest of a name around is shown as a mark (visible_name in bugos_base.py).
+    function shownName(fileName, filePath) {
+        return (fileName.endsWith(".desktop") ? (instellingen.desktopNaam(filePath) || fileName.slice(0, -8)) : fileName)
+            .replace(/[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, "\ufffd")
+    }
+    // Names in the order of Files: capitals and accents do not matter, and a number is a number (photo 2 before photo 10).
+    function sortKey(name) { return name.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "").split(/(\d+)/) }
+    function compareKeys(a, b) {
+        for (let i = 0; i < a.length && i < b.length; i++) {
+            const d = i % 2 === 1 ? Number(a[i]) - Number(b[i]) : a[i].localeCompare(b[i])
+            if (d !== 0)
+                return d
         }
+        return a.length - b.length
+    }
+
+    // Wie staat waar: eerst de bewaarde plekken (die nog in beeld vallen en vrij zijn), dan de rest op de eerste vrije
+    // plek, van boven naar beneden en dan de volgende kolom (zoals Windows): folders first, then by name.
+    function herindelen() {
+        if (typeof schil === "undefined")   // called later (vraagHerindelen), and this desktop went away with its screen meanwhile
+            return
+        const namen = [], nieuwInfo = {}, keys = {}
+        for (let i = 0; i < bestanden.count; i++) {
+            const naam = bestanden.get(i, "fileName"), pad = bestanden.get(i, "filePath")
+            namen.push(naam)
+            nieuwInfo[naam] = { pad: pad, map: bestanden.get(i, "fileIsDir") === true }
+            keys[naam] = sortKey(shownName(naam, pad))
+        }
+        namen.sort((a, b) => nieuwInfo[b].map - nieuwInfo[a].map || compareKeys(keys[a], keys[b]) || (a < b ? -1 : 1))
         const bezet = {}, uit = {}
         for (const naam of namen) {
             const p = plekken[naam]
@@ -101,13 +122,8 @@ LaagVenster {
         bezetting = bezet
         indeling = uit
     }
-    property bool herindelenGevraagd: false
-    function vraagHerindelen() {
-        if (!herindelenGevraagd) {
-            herindelenGevraagd = true
-            Qt.callLater(() => { herindelenGevraagd = false; herindelen() })
-        }
-    }
+    // Once for everything that changes in one go.
+    function vraagHerindelen() { Qt.callLater(herindelen) }
     onKolommenChanged: vraagHerindelen()
     onRijenChanged: vraagHerindelen()
 
@@ -635,11 +651,7 @@ LaagVenster {
                 readonly property bool huidig: pictogrammen.gekozen === fileName
                 onHuidigChanged: if (huidig) focus = true
                 Component.onCompleted: if (huidig) focus = true
-                // A launcher (.desktop) shows its own name, like KDE's desktop does; without one, the file name. A character
-                // that turns the rest of a name around is shown as a mark (visible_name in bugos_base.py).
-                readonly property string naam: (fileName.endsWith(".desktop")
-                                                ? (instellingen.desktopNaam(filePath) || fileName.slice(0, -8)) : fileName)
-                                               .replace(/[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, "\ufffd")
+                readonly property string naam: bureaublad.shownName(fileName, filePath)
                 Accessible.role: Accessible.ListItem
                 Accessible.name: naam
                 Accessible.focusable: true

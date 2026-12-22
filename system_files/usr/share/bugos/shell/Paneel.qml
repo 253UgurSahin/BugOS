@@ -200,6 +200,8 @@ LaagVenster {
             return
         _doorgeven = true
         Qt.callLater(() => {
+            if (typeof schil === "undefined")   // this bar went away with its screen meanwhile
+                return
             _doorgeven = false
             if (typeof schil.ruimte === "function")
                 schil.ruimte(paneel, ruimte)

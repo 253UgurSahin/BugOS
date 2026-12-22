@@ -790,6 +790,21 @@ if "--two-monitors" in sys.argv:   # the same shell on two monitors (started at 
     wacht(150)
     _main.update({"notification": on("meldingVenster"), "volume": on("osdVenster")})
     klopt(set(_main.values()) == {RIGHT}, f"two monitors: the main one is on the right, and so is what belongs to it ({_main})")
+    # A monitor goes away while its desktop and its taskbar still have something to do: no error in the journal (B221).
+    from PySide6.QtQml import QQmlExpression
+    (BUREAUBLAD / "app.desktop").write_text("[Desktop Entry]\nType=Application\nName=An app\nExec=true\n")
+    for _ in range(60):
+        if len(venster("bureaublad").property("info").toVariant()) == 4:
+            break
+        wacht(50)
+    _before = len(fout_meldingen)
+    QMetaObject.invokeMethod(venster("bureaublad"), "vraagHerindelen")
+    QMetaObject.invokeMethod(venster("paneel"), "geefDoor")
+    QQmlExpression(engine.rootContext(), root, "volgSchermen(schermen.filter(s => s !== hoofdScherm))").evaluate()
+    wacht(150)
+    _new = [w for w in fout_meldingen[_before:] if "Bureaublad.qml" in w or "Paneel.qml" in w]
+    _left = QQmlExpression(engine.rootContext(), root, "schermen.map(s => s.name).join()").evaluate()[0]
+    klopt(_left == LEFT and not _new, f"two monitors: one goes away, with its desktop and its taskbar ({_left}, {_new})")
     sys.stdout.flush()
     os._exit(1 if fouten else 0)
 
@@ -1853,6 +1868,27 @@ roep(los, "kies", i_sorteer)
 wacht(100)
 klopt(plekken_bestand() == {} and indeling().get("Setup.exe") == [0, 2],
       f"... dan staat alles weer op naam, van linksboven ({indeling()})")
+
+# In the order of Files: folders first, then the names you see, capitals and accents no matter, 2 before 10 (B221).
+_sorted = {"apple.txt": "", "Banana.txt": "", "zz.desktop": "[Desktop Entry]\nType=Application\nName=Calculator\nExec=true\n",
+           "\u00e9cole.txt": "", "fiets.txt": "", "photo 2.txt": "", "photo 10.txt": "", "Zebra.txt": ""}
+for _n, _content in _sorted.items():
+    (BUREAUBLAD / _n).write_text(_content)
+(BUREAUBLAD / "Work").mkdir()
+_eind = _t.monotonic() + 3
+while pictogrammen.property("count") < 12 and _t.monotonic() < _eind:
+    wacht(50)
+wacht(50)
+_order = sorted(indeling(), key=lambda n: indeling()[n])
+klopt(_order == ["Foto's", "Work", "apple.txt", "Banana.txt", "Boodschappen.txt", "zz.desktop", "\u00e9cole.txt", "fiets.txt",
+                 "photo 2.txt", "photo 10.txt", "Setup.exe", "Zebra.txt"],
+      f"desktop, sorted by name: the order of Files, by the names you see ({_order})")
+for _n in _sorted:
+    (BUREAUBLAD / _n).unlink()
+(BUREAUBLAD / "Work").rmdir()
+_eind = _t.monotonic() + 3
+while pictogrammen.property("count") > 3 and _t.monotonic() < _eind:
+    wacht(50)
 
 # A launcher on the desktop shows its own name, not its file name (the live installer: "liveinst.desktop").
 (BUREAUBLAD / "liveinst.desktop").write_text("[Desktop Entry]\nType=Application\nName=Install BugOS\nExec=bugos-install\n")
