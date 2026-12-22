@@ -651,6 +651,19 @@ def kind(naam: str):
 wacht(300)
 ernstig = [w for w in fout_meldingen if "Takenlijst.qml" not in w and "image://" not in w]
 klopt(not ernstig, f"geen QML-fouten (behalve de takenlijst zonder KDE hier) ({ernstig[:3]})")
+
+
+# A still desktop draws nothing. KDE's style fades its scroll bar with an Animator, and that one only goes on while its window
+# draws. In Start, closed or not opened yet, it never ended: every window of the shell was drawn again and again, at full speed,
+# for as long as you were signed in (B396).
+def _moving() -> list[str]:
+    """Which transitions are not done yet: the kind of thing that they belong to."""
+    return sorted({x.parent().metaObject().className() for x in engine.findChildren(QObject) + root.findChildren(QObject)
+                   if x.metaObject().className() == "QQuickTransition" and x.property("running")})
+
+
+wacht(900)
+klopt(not _moving(), f"rest: the desktop is there and nothing was opened yet: nothing keeps moving ({_moving()})")
 klopt((["bugos-start-data", "--tray"], "tray") in opdracht.uitgevoerd,
       "de taakbalk vraagt bij het begin de status voor de icoontjes rechts (bugos-start-data --tray)")
 
@@ -3632,15 +3645,6 @@ klopt(_opened == [(["--start", "/usr/share/applications/org.kde.kate.desktop"], 
                   (["--start", "instelling:start"], "bugos-settings"), (["--start", "/home/x/Desktop/Chat.desktop"], "Chat")],
       f"what you open comes to the front: a start token, with the name of the app ({_opened})")
 klopt(not opdracht.without_token, f"nothing in this whole test opened a window without a start token ({opdracht.without_token[:4]})")
-
-# A still desktop draws nothing. KDE's style fades its scroll bar with an Animator, and that one only goes on while its window
-# draws. In Start, closed in the meantime, it never ended: every window of the shell was drawn again and again, at full speed,
-# for as long as you were signed in (B396).
-def _moving() -> list[str]:
-    """Which transitions are not done yet: the kind of thing that they belong to."""
-    return sorted({x.parent().metaObject().className() for x in engine.findChildren(QObject) + root.findChildren(QObject)
-                   if x.metaObject().className() == "QQuickTransition" and x.property("running")})
-
 
 root.setProperty("open", "")
 _sm_stijl.write_text(json.dumps({"below_pinned": "all", "all_apps_view": "list"}))

@@ -13,6 +13,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Templates as T
 
 Rectangle {
     id: menu
@@ -953,11 +954,22 @@ Rectangle {
 
     // ---------------------------------------------------- bouwsteentjes ---
 
-    // The scroll bar of a list: there when more fits than you see, else gone at once. KDE's style fades it out with an Animator,
-    // and that one only goes on while its window draws. With Start closed it never ended, and as long as anything moves, every
-    // window of the shell is drawn again, at full speed (B396).
-    component ListBar: ScrollBar {
-        Component.onCompleted: contentItem.transitions = []
+    // The scroll bar of a list, as in the BugOS apps: there when more fits than you see, else gone at once. Not the one of KDE's
+    // style: that fades out with an Animator, which only goes on while its window draws. In a Start that is closed (or was never
+    // open) it never ended, and as long as anything moves, every window of the shell is drawn again, at full speed (B396).
+    component ListBar: T.ScrollBar {
+        id: bar
+        visible: policy === T.ScrollBar.AlwaysOn
+        hoverEnabled: true
+        horizontalPadding: 2
+        verticalPadding: 4
+        implicitWidth: implicitContentWidth + leftPadding + rightPadding
+        minimumSize: height > 0 ? Math.min(1, 40 / height) : 0
+        contentItem: Rectangle {
+            implicitWidth: 6
+            radius: 3
+            color: bar.hovered || bar.pressed ? menu.o.tekst3 : menu.o.randSterk
+        }
     }
 
     component Kopje: Label {
