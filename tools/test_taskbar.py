@@ -95,7 +95,8 @@ class TasksModel(QAbstractItemModel):
              Qt.ItemDataRole.UserRole + 9: b"StackingOrder", Qt.ItemDataRole.UserRole + 10: b"IsHidden",
              Qt.ItemDataRole.UserRole + 11: b"IsKeepAbove", Qt.ItemDataRole.UserRole + 12: b"Geometry",
              Qt.ItemDataRole.UserRole + 13: b"IsFullScreen", Qt.ItemDataRole.UserRole + 14: b"IsMaximized",
-             Qt.ItemDataRole.UserRole + 15: b"SkipTaskbar", Qt.ItemDataRole.UserRole + 16: b"IsWindow"}
+             Qt.ItemDataRole.UserRole + 15: b"SkipTaskbar", Qt.ItemDataRole.UserRole + 16: b"IsWindow",
+             Qt.ItemDataRole.UserRole + 17: b"IsDemandingAttention"}
     launcherListChanged = Signal()
     last = None   # the model the QML made last (for the test)
     made: list = []   # every model the QML made, in order
@@ -397,7 +398,7 @@ class TasksModel(QAbstractItemModel):
             w["IsActive"] = False
         w = self.window(title)
         self._stack += 1
-        w.update(IsActive=True, IsMinimized=False, StackingOrder=self._stack)
+        w.update(IsActive=True, IsMinimized=False, StackingOrder=self._stack, IsDemandingAttention=False)
         self._keep_above_on_top()
         self._changed()
 
@@ -1768,6 +1769,11 @@ def kids(button, name):
     return [c for c in walk(button) if c.objectName() == name]
 
 
+def described(item) -> str:
+    """What a screen reader says after the name of this button (Accessible.description)."""
+    return QQmlExpression(engine5.contextForObject(item), item, "Accessible.description").evaluate()[0] or ""
+
+
 _b = {model.names()[b.property("index")]: b for b in buttons()}
 _active, _open, _pinned = _b["Inbox"], _b["notes.txt"], _b["store"]
 _ind = lambda b: kids(b, "taskIndicator")[0]  # noqa: E731
@@ -1785,6 +1791,29 @@ check(_ind(_open).isVisible() and _ind(_open).width() == 5 and QColor(_ind(_open
 check(QColor(kids(_active, "taskPlate")[0].property("color")) == QColor(prop(task_list, "actiefVlak"))
       and QColor(kids(_open, "taskPlate")[0].property("color")).alpha() == 0,
       "design: only the app in front has the soft plate")
+
+# A window that wants to come forward (a chat message, a link that opened in the browser behind) gets a mark, as in Windows:
+# a red plate, and the pill in the accent. It goes away when the window comes to the front (B196).
+def attention(title, on=True):
+    model.window(title)["IsDemandingAttention"] = on
+    model._changed()
+    wait(250)   # the colours fade
+
+
+_accent = QColor(prop(task_list, "actiefKleur"))
+attention("notes.txt")
+_plate = QColor(kids(_open, "taskPlate")[0].property("color"))
+check(_plate.alpha() > 40 and _plate.red() > _plate.green() + 60 and QColor(_ind(_open).property("color")) == _accent
+      and _ind(_open).width() == 16,
+      f"a window that asks for attention: a red plate and the pill in the accent ({_plate.name(QColor.NameFormat.HexArgb)})")
+check(described(_open) == "Needs attention" and described(_active) == "",
+      f"a screen reader says it too ({described(_open)!r})")
+model.activate("notes.txt")
+wait(250)
+check(QColor(kids(_open, "taskPlate")[0].property("color")) == QColor(prop(task_list, "actiefVlak")) and described(_open) == "",
+      "it came to the front: the soft plate of the app in front again")
+model.activate("Inbox")
+wait(250)
 
 # A stale menu: the right-click menu of 'Song' stays open while 'notes.txt' (to its left) closes. Close window must
 # close Song, not the app that moved into its old row, and New window must start the right app.
@@ -1856,6 +1885,12 @@ _rows = prop(win, "menus")[_m2]["rows"] if len(prop(win, "menus")) > _m2 else []
 _hidden = [model.names()[b.property("index")] for b in buttons() if not b.isVisible()]
 check([r["tekst"] for r in _rows] == [model.rows[model.names().index(n)]["AppName"] for n in _hidden],
       f"'More apps' lists the apps that did not fit ({[r['tekst'] for r in _rows][:3]}...)")
+attention(_hidden[-1])
+_marked = QColor(kids(_over, "overflowPlate")[0].property("color"))
+attention(_hidden[-1], False)
+_plain = QColor(kids(_over, "overflowPlate")[0].property("color"))
+check(_marked.alpha() > 40 and _marked.red() > _marked.green() + 60 and _plain.alpha() == 0,
+      f"an app behind 'More apps' asks for attention: that button gets the mark ({_marked.name(QColor.NameFormat.HexArgb)})")
 model.calls.clear()
 QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", _m2), Q_ARG("QVariant", "taak"))
 check(bool(_hidden) and model.calls == [f"activate:{_hidden[0]}"] and model.front() == _hidden[0],

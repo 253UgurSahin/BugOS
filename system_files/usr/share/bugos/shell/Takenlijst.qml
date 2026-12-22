@@ -60,6 +60,7 @@ Row {
     property color actiefVlak: "#14000000"   // de knop van het venster dat nu voor is
     property color actiefKleur: "#DE2F3E"    // the pill under the app in front (#FF6B78 on dark)
     property color openKleur: "#8A8F9A"      // the dot under an app that is open (#A3A8B4 on dark)
+    readonly property color attentionPlate: Qt.rgba(actiefKleur.r, actiefKleur.g, actiefKleur.b, 0.3)   // see 'attention'
     property color focusKleur: "#DE2F3E"     // the keyboard focus ring
     property color tekstKleur: "#16171C"
     property bool namen: false               // the window title next to the icon of an open app
@@ -524,6 +525,9 @@ Row {
             // The windows (ids) that the last click minimized, so the next click brings exactly those back.
             property var minimizedByClick: []
             readonly property bool isActive: !!model.IsActive
+            // A window of this app wants to come forward (a chat message, a link that opened in the browser behind): KWin
+            // says so until it is in front. Like Windows: a red plate and the pill in the accent.
+            readonly property bool attention: model.IsDemandingAttention === true && !isActive
             onIsActiveChanged: if (isActive) lijst.lastActive = knop
             Component.onCompleted: if (isActive) lijst.lastActive = knop
             // With names: an open app gets its title next to the icon (a pinned app that is not open stays an icon).
@@ -545,6 +549,7 @@ Row {
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
             Accessible.name: lijst.appName(model)
             Accessible.role: Accessible.Button
+            Accessible.description: attention ? lijst.tr("Vraagt aandacht", "Needs attention") : ""
             Accessible.onPressAction: lijst.useButton(knop, false, true)
             // The keyboard, like PaneelKnop: Tab, Enter or Space (a left click), the Menu key or Shift+F10 (the menu).
             activeFocusOnTab: visible
@@ -635,6 +640,7 @@ Row {
                 anchors.fill: parent
                 radius: lijst.straal
                 color: knop.dragging ? lijst.zweefKleur
+                     : knop.attention && !knop.pressed ? lijst.attentionPlate
                      : knop.pressed || (knop.model.IsActive && !knop.model.IsLauncher) ? lijst.actiefVlak
                      : knop.containsMouse ? lijst.zweefKleur : "transparent"
                 // Keyboard focus: the 2 px ring of PaneelKnop.
@@ -677,17 +683,18 @@ Row {
                 color: lijst.tekstKleur
                 font.pixelSize: 12
             }
-            // The state under the icon: a pill for the app in front, a dot for an open app, nothing for a pinned app
-            // that is not open.
+            // The state under the icon: a pill for the app in front (or one that asks for attention), a dot for an open app,
+            // nothing for a pinned app that is not open.
             Rectangle {
+                readonly property bool pill: knop.isActive || knop.attention
                 objectName: "taskIndicator"
                 visible: !knop.model.IsLauncher
                 x: iconSlot.x + Math.round((iconSlot.width - width) / 2)
                 y: iconSlot.y + iconSlot.height + 4
-                width: knop.model.IsActive ? 16 : 5
+                width: pill ? 16 : 5
                 height: 3
-                radius: knop.model.IsActive ? 2 : 1.5
-                color: knop.model.IsActive ? lijst.actiefKleur : lijst.openKleur
+                radius: pill ? 2 : 1.5
+                color: pill ? lijst.actiefKleur : lijst.openKleur
                 Behavior on width { NumberAnimation { duration: Math.round(120 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)); easing.type: Easing.OutCubic } }
                 Behavior on color { ColorAnimation { duration: Math.round(120 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
             }
@@ -704,17 +711,28 @@ Row {
         hoverEnabled: true
         activeFocusOnTab: visible
         readonly property int hidden: lijst.taskCount - lijst.shownCount
+        readonly property bool attention: {
+            for (let i = lijst.layoutTick < 0 ? 0 : lijst.shownCount; i < lijst.taskCount; i++) {
+                const b = knoppen.itemAt(i)
+                if (b && b.attention)
+                    return true
+            }
+            return false
+        }
         Accessible.role: Accessible.Button
         Accessible.name: lijst.tr("Meer apps", "More apps") + " (" + hidden + ")"
+        Accessible.description: attention ? lijst.tr("Vraagt aandacht", "Needs attention") : ""
         Accessible.onPressAction: lijst.openOverflow()
         Keys.onReturnPressed: lijst.openOverflow()
         Keys.onEnterPressed: lijst.openOverflow()
         Keys.onSpacePressed: lijst.openOverflow()
         onClicked: lijst.openOverflow()
         Rectangle {
+            objectName: "overflowPlate"
             anchors.fill: parent
             radius: lijst.straal
-            color: overflowButton.pressed ? lijst.actiefVlak : overflowButton.containsMouse ? lijst.zweefKleur : "transparent"
+            color: overflowButton.pressed ? lijst.actiefVlak : overflowButton.attention ? lijst.attentionPlate
+                 : overflowButton.containsMouse ? lijst.zweefKleur : "transparent"
             border.width: overflowButton.activeFocus ? 2 : 0
             border.color: lijst.focusKleur
         }
