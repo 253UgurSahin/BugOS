@@ -149,10 +149,12 @@ def _uitpakken(appimage: Path, offset: int, map_: Path, patroon: str) -> None:
         pass
 
 
-def lees_info(appimage: Path) -> dict:
+def lees_info(appimage: Path, file_name: str = "") -> dict:
     """Naam, uitleg, categorie, vensterklasse en pictogram (tijdelijk bestand) uit de AppImage. Lukt het niet, dan
-    de bestandsnaam: 'Krita-5.2.6-x86_64.AppImage' wordt 'Krita'."""
-    naam_bestand = re.split(r"[-_ ]v?\d", appimage.stem, maxsplit=1)[0] or appimage.stem
+    de bestandsnaam: 'Krita-5.2.6-x86_64.AppImage' wordt 'Krita'. file_name: the name the file had, when it is
+    already under a temporary one (installeer)."""
+    stem = Path(file_name or appimage.name).stem
+    naam_bestand = re.split(r"[-_ ]v?\d", stem, maxsplit=1)[0] or stem
     info = {"naam": _schoon(naam_bestand.replace("_", " ").replace("-", " ").strip(), 80) or "Programma",
             "uitleg": "", "categorie": "", "klasse": "", "icoon": None, "id": slug(naam_bestand), "tijdelijk": None}
     # Read without running it: only the squashfs inside, and only when unsquashfs is there.
@@ -226,7 +228,7 @@ def installeer(bron: str | Path) -> tuple[bool, dict | str]:
     if not maak_uitvoerbaar(tijdelijk_doel):
         tijdelijk_doel.unlink(missing_ok=True)
         return False, "mislukt"
-    info = lees_info(tijdelijk_doel)
+    info = lees_info(tijdelijk_doel, bron.name)
     app_id = info["id"]
     doel = doelmap / f"{app_id}.AppImage"
     os.replace(tijdelijk_doel, doel)   # een oudere versie van hetzelfde programma wordt vervangen

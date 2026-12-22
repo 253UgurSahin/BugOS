@@ -23,6 +23,7 @@ import importlib.machinery
 import importlib.util
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -195,6 +196,26 @@ if echt:
     klopt("APPIMAGE_EXTRACT_AND_RUN" not in ai.omgeving(), "met FUSE 2: gewoon starten")
 else:
     print("(no C compiler or squashfs-tools: the test with a real AppImage was skipped)")
+
+
+
+def appimage_header(machine: int = 0x3E) -> bytes:
+    """The 64-byte ELF header of an AppImage of type 2 for a processor (0x3E: x86-64), without sections."""
+    return b"\x7fELF\x02\x01\x01\x00AI\x02" + bytes(5) + struct.pack("<HHI", 2, machine, 1) + bytes(40)
+
+
+# An AppImage whose inside BugOS cannot read (type 1, or DwarFS instead of squashfs) is named after the file you
+# downloaded. It was named after BugOS's own temporary file: each one was called '.nieuw', and the second replaced the
+# first (B036).
+known = {a["id"] for a in ai.lijst()}
+for file_name, inside in (("Paint-1.3.1-x86_64.AppImage", b"DWARFS paint"), ("Photos-2124-x86_64.AppImage", b"DWARFS photos")):
+    (THUIS / "Downloads" / file_name).write_bytes(appimage_header() + inside)
+    ai.installeer(THUIS / "Downloads" / file_name)
+added = [a for a in ai.lijst() if a["id"] not in known]
+klopt([(a["naam"], Path(a["pad"]).read_bytes()[64:]) for a in added] == [("Paint", b"DWARFS paint"), ("Photos", b"DWARFS photos")],
+      f"two AppImages BugOS cannot look into: each keeps its own name, and both stay ({[a['naam'] for a in added]})")
+for a in added:
+    ai.verwijder(a["id"])
 
 klopt(ai.installeer(elf) == (False, "geen-appimage"), "installeren van iets dat geen AppImage is: nee")
 klopt(not ai.verwijder("../../etc") and not ai.verwijder("bestaat-niet"), "verwijderen: alleen een veilige, bekende naam")
