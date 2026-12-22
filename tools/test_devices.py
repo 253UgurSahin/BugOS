@@ -302,6 +302,7 @@ case "$1" in
     if [ -e "{FW}/none" ]; then echo "No updatable devices" >&2; exit 2; fi
     cat "{FW}/updates.json" ;;
   update)
+    while [ -e "{FW}/hold" ]; do sleep 0.05; done
     if [ -e "{FW}/fail" ]; then echo "Decompressing…"; echo "failed to update: Cannot install update when not on AC power unless forced"; exit 1; fi
     echo "Downloading…"; echo "Writing…"; echo "Successfully installed firmware"; exit 0 ;;
 esac
@@ -593,6 +594,24 @@ check(f"update {SYSTEM_ID} --assume-yes --no-reboot-check --no-unreported-check 
 check("Restart the computer to install it" in w.melding.tekst.text(),
       f"UEFI firmware: says a restart installs it ({w.melding.tekst.text()})")
 check(calls()[-2:] == ["get-devices --json", "get-updates --json"], "after an update: the firmware list is read again")
+# Closing the Store during a firmware update took 'Do not turn the computer off' away (B041): it waits now, as it does for
+# an app that is being installed. The message also comes back when you look at another page.
+(FW / "hold").touch()
+sd.beheer(w).firmware_bijwerken(sd.beheer(w).firmware.devices[0])
+wait()
+w.lijst.kies("aanbevolen")
+wait()
+w.lijst.kies("_drivers")
+wait()
+check(w.melding.isVisibleTo(w) and "Updating the firmware of System Firmware" in w.melding.tekst.text(),
+      f"during a firmware update: the message is on the other pages too ({w.melding.tekst.text()!r})")
+check(not w.close() and w.isVisible() and "Do not turn the computer off" in w.melding.tekst.text()
+      and w.melding.tekst.text().startswith("One moment: "),
+      f"during a firmware update: closing the Store waits, and says why ({w.melding.tekst.text()!r})")
+(FW / "hold").unlink()
+wait_for_checks()
+check(w.isVisible() and "Restart the computer to install it" in w.melding.tekst.text(),
+      f"... and then says how it went ({w.melding.tekst.text()!r})")
 (FW / "fail").touch()
 sd.beheer(w).firmware_bijwerken(sd.beheer(w).firmware.devices[-1])
 wait_for_checks()

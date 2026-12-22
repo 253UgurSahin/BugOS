@@ -128,6 +128,22 @@ klopt(dr.switch_reference("ostree-unverified-registry:ghcr.io/ublue-os/kinoite-m
       and dr.switch_reference("", "nvidia") == "" and dr.switch_reference(
           "ostree-image-signed:docker://ghcr.io/253ugursahin/bugos:latest", "kinoite") == "",
       "switch: never from another image, or to something unknown")
+# After the switch, until the restart: the other BugOS is the first deployment, and not the running one (B041).
+SOURCE = "ostree-image-signed:docker://ghcr.io/253ugursahin/bugos"
+
+
+def deployed(*sources: str) -> dict:
+    """What rpm-ostree status says: these sources, in the order they start; the last one is running now."""
+    return {"deployments": [{"booted": i == len(sources) - 1, "staged": i < len(sources) - 1,
+                             "container-image-reference": s} for i, s in enumerate(sources)]}
+
+
+klopt(dr.waiting_variant(deployed(f"{SOURCE}-nvidia:latest", f"{SOURCE}:latest")) == "nvidia"
+      and dr.waiting_variant(deployed(f"{SOURCE}:latest", f"{SOURCE}-nvidia:latest")) == "main",
+      "a switch that waits for a restart: which BugOS comes")
+klopt([dr.waiting_variant(x) for x in (deployed(f"{SOURCE}:latest"), deployed(f"{SOURCE}:latest", f"{SOURCE}:latest"),
+                                       deployed("docker://example.org/other:latest", f"{SOURCE}:latest"), {})] == [""] * 4,
+      "an ordinary update that waits, nothing that waits, or another system: no switch")
 
 # --- no /sys/class/drm (a container): no cards, no crash
 os.environ["BUGOS_SYS"] = str(TMP / "leeg")
@@ -186,6 +202,7 @@ klopt(len(knoppen) == 1, "Store: one 'Switch' button for the Nvidia card")
 gevraagd: list = []
 bugos_shell.vraag_ja = lambda *a, **kw: (gevraagd.append(a[1]), False)[1]
 import bugos_drivers  # noqa: E402,F811
+real_switch_command = bugos_drivers.switch_command
 bugos_drivers.switch_command = lambda doel, status=None: ["true"] if doel == "nvidia" else []
 knoppen[0].click()
 klopt(gevraagd == ["Overstappen naar BugOS voor Nvidia?"] and getattr(w, "_driver_proces", None) is None,
@@ -202,7 +219,119 @@ w.driver_overstappen("main")   # switch_command gives []: not a BugOS source
 klopt("Overstappen kan hier niet" in w.melding.tekst.text(),
       "Switch without a BugOS update source: says it cannot")
 
-w.close()
+# --- The switch takes minutes (B041): what it does stays in view, the Store does not close under it, and afterwards it
+# says what went wrong, or that a restart is needed. A fake rpm-ostree whose 'rebase' ends when the test says so.
+fake = TMP / "fake-bin"
+fake.mkdir()
+(fake / "rpm-ostree").write_text(f"""#!/usr/bin/bash
+if [ "$1" = status ]; then cat "{TMP}/status.json"; exit; fi
+until [ -e "{TMP}/rebase-ends" ]; do sleep 0.05; done
+cat "{TMP}/rebase-says" >&2
+if [ "$(cat "{TMP}/rebase-ends")" = 0 ]; then cp "{TMP}/status-after.json" "{TMP}/status.json"; fi
+exit "$(cat "{TMP}/rebase-ends")"
+""")
+(fake / "nmcli").write_text(f"""#!/usr/bin/bash\ncat "{TMP}/network"\n""")
+for program in fake.iterdir():
+    program.chmod(0o755)
+os.environ["PATH"] = f"{fake}:{os.environ['PATH']}"
+(TMP / "status.json").write_text(json.dumps(deployed(f"{SOURCE}:latest")))
+(TMP / "status-after.json").write_text(json.dumps(deployed(f"{SOURCE}-nvidia:latest", f"{SOURCE}:latest")))
+bugos_drivers.switch_command = real_switch_command
+w._drivers_beheer = None   # nothing waits for a restart (the switch above did)
+
+
+def driver_buttons() -> list[str]:
+    return [k.text() for h in w.lokaal_kaarten for k in h.findChildren(QPushButton)
+            if k.text() in ("Overstappen", "Bezig…", "Opnieuw opstarten")]
+
+
+def banner() -> str:
+    return w.melding.tekst.text() if w.melding.isVisibleTo(w) else ""
+
+
+def switch(ends: str, says: str, network: str = "full") -> str:
+    """Click Switch and let rpm-ostree end like this; gives the message that is on screen afterwards."""
+    (TMP / "rebase-ends").unlink(missing_ok=True)
+    (TMP / "rebase-says").write_text(says)
+    (TMP / "network").write_text(network + "\n")
+    w.lijst.kies("aanbevolen")
+    w.lijst.kies("_drivers")
+    wacht(200)
+    next(k for h in w.lokaal_kaarten for k in h.findChildren(QPushButton) if k.text() == "Overstappen").click()
+    wacht(200)
+    (TMP / "rebase-ends").write_text(ends)
+    for _ in range(50):
+        if w._driver_proces is None:
+            break
+        wacht(100)
+    wacht(400)   # NetworkManager is asked in the background
+    return banner()
+
+
+(TMP / "rebase-ends").unlink(missing_ok=True)
+(TMP / "rebase-says").write_text("")
+w.lijst.kies("aanbevolen")
+w.lijst.kies("_drivers")
+wacht(200)
+next(k for h in w.lokaal_kaarten for k in h.findChildren(QPushButton) if k.text() == "Overstappen").click()
+wacht(200)
+shown = [banner()]
+w.lijst.kies("aanbevolen")
+wacht(100)
+shown.append(banner())
+klopt(all("BugOS voor Nvidia wordt opgehaald" in x for x in shown),
+      f"while it downloads: the message is there, on the other pages too ({shown})")
+w.lijst.kies("_drivers")
+wacht(100)
+klopt(driver_buttons() == ["Bezig…"] and not w.close() and w.isVisible() and banner().startswith("Even wachten: "),
+      f"while it downloads: closing the Store waits, and says why ({banner()!r})")
+(TMP / "rebase-ends").write_text("1")
+for _ in range(50):
+    if w._driver_proces is None:
+        break
+    wacht(100)
+wacht(400)
+klopt(w.isVisible() and "lukte niet" in banner(), f"it failed after you wanted to close: the Store is still open and says so ({banner()!r})")
+said = switch("1", "error: remote error: Get \"https://ghcr.io/v2/\": dial tcp: lookup ghcr.io: no such host", "none")
+klopt("niet online" in said, f"no internet: that is what it says ({said!r})")
+said = switch("1", "error: Importing: Writing content object: min-free-space-percent '3%' would be exceeded, at least 4.1 kB "
+              "requested")
+klopt("je computer is vol" in said, f"too little free space: that is what it says ({said!r})")
+said = switch("1", "error: Transaction in progress: upgrade")
+klopt("Er loopt al een update" in said, f"BugOS is updating itself: that is what it says ({said!r})")
+said = switch("1", "error: rpmostreed OS operation Rebase not allowed for user")
+klopt("geen toestemming" in said, f"Cancel in the password window: no error ({said!r})")
+# rpm-ostree that does not start at all gives no 'finished': the Store would then wait for ever.
+bugos_drivers.switch_command = lambda doel, status=None: [str(TMP / "not-there")]
+w.driver_overstappen("nvidia")
+wacht(200)
+klopt(w._driver_proces is None and "lukte niet" in banner(), f"rpm-ostree does not start: it says so and goes on ({banner()!r})")
+bugos_drivers.switch_command = real_switch_command
+
+said = switch("0", "Staging deployment...done")
+klopt("staat klaar" in said and driver_buttons() == ["Opnieuw opstarten"],
+      f"it worked: a restart is needed, and the card has 'Restart' instead of 'Switch' ({said!r}, {driver_buttons()})")
+w._drivers_beheer = None   # as in a Store that you open later, before the restart
+w.lijst.kies("aanbevolen")
+w.lijst.kies("_drivers")
+wacht(600)
+texts = [x.text() for h in w.lokaal_kaarten for x in h.findChildren(QLabel) if x.text()]
+klopt(driver_buttons() == ["Opnieuw opstarten"] and any("BugOS voor Nvidia staat klaar" in x for x in texts),
+      f"the Store opened again before the restart: still 'Restart' ({driver_buttons()})")
+import bugos_settings_systeem  # noqa: E402
+
+asked_restart: list = []
+bugos_settings_systeem.start = lambda *a: asked_restart.append(a) or True
+next(k for h in w.lokaal_kaarten for k in h.findChildren(QPushButton) if k.text() == "Opnieuw opstarten").click()
+klopt(len(asked_restart) == 1 and "org.kde.LogoutPrompt.promptReboot" in asked_restart[0],
+      f"Restart asks like the start menu does ({asked_restart})")
+
+(TMP / "status.json").write_text(json.dumps(deployed(f"{SOURCE}:latest")))   # undone in Settings > Updates
+w.lijst.kies("aanbevolen")
+w.lijst.kies("_drivers")
+wacht(600)
+klopt(driver_buttons() == ["Overstappen"], f"the switch was undone before the restart: 'Switch' again ({driver_buttons()})")
+klopt(w.close() and not w.isVisible(), "nothing is running any more: the Store closes")
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{fouten} fout(en)")
 sys.exit(1 if fouten else 0)

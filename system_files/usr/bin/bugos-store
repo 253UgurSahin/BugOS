@@ -4157,6 +4157,8 @@ class Winkel(Venster):
         elif self.bezig_met is not None and not getattr(self, "sluit_na", False):   # 'gaat vanzelf dicht' laten staan (U344)
             # Wordt er iets geïnstalleerd? Dan die melding terug (een zoekopdracht zonder uitkomst verving hem) (U333).
             self.melding.zet(self.bezig_tekst(self.naam_van(self.bezig_met)), "bezig")
+        elif self.driver_busy()[0]:
+            self.melding.zet(self.driver_busy()[0], "bezig")
         elif self.melding.soort not in ("goed", "fout") or self.melding_weg:
             # How something went ('VLC is installed', 'Removing Chess did not work') stays when the list is drawn again,
             # but not after a new search or another topic (C-12).
@@ -4229,7 +4231,32 @@ class Winkel(Venster):
             self.meld(tekst_, "bezig", self.bezig_met)
             e.ignore()
             return
+        if self.driver_busy()[1]:
+            # Not closed by itself afterwards: what it says then (restart the computer) is for you to read.
+            self.sluit_na = False
+            self.meld(self.driver_busy()[1], "bezig")
+            e.ignore()
+            return
         super().closeEvent(e)
+
+    def driver_busy(self) -> tuple[str, str]:
+        """What the Drivers page is doing that takes a while and must not be cut off: moving to the other BugOS, or a
+        firmware update. (The message, the message when you close the Store), or ("", "")."""
+        if getattr(self, "_driver_proces", None) is not None:
+            from bugos_store_drivers import with_name
+            return (with_name(t("{} wordt opgehaald… Dit kan even duren; je kunt gewoon doorwerken.",
+                                "Downloading {}… This can take a while; you can keep working."), self._driver_doel),
+                    with_name(t("Even wachten: {} wordt nog opgehaald. Je kunt de Winkel minimaliseren.",
+                                "One moment: {} is still being downloaded. You can minimize the Store."),
+                              self._driver_doel))
+        beheer = getattr(self, "_drivers_beheer", None)
+        if beheer is not None and beheer.fw_proces is not None:
+            return (t("De firmware van {} wordt bijgewerkt… Zet de computer niet uit.",
+                      "Updating the firmware of {}… Do not turn the computer off.").format(beheer.fw_name),
+                    t("Even wachten: de firmware van {} wordt nog bijgewerkt. Zet de computer niet uit.",
+                      "One moment: the firmware of {} is still being updated. Do not turn the computer off.").format(
+                          beheer.fw_name))
+        return "", ""
 
     def bezig_tekst(self, naam: str) -> str:
         """Wat er nu gebeurt: installeren of verwijderen (U472)."""
@@ -5173,7 +5200,8 @@ class Winkel(Venster):
         active after a restart, and the previous one stays in the start screen to go back."""
         import bugos_drivers as dr
         from bugos_shell import vraag_ja
-        naam = t("BugOS voor Nvidia", "BugOS for Nvidia") if doel == "nvidia" else t("de gewone BugOS", "the normal BugOS")
+        from bugos_store_drivers import beheer, switch_error, variant_name, waiting_text
+        naam = variant_name(doel)
         opdracht = dr.switch_command(doel)
         if not opdracht:
             self.meld(t("Overstappen kan hier niet: deze computer haalt zijn updates niet bij BugOS.",
@@ -5187,23 +5215,35 @@ class Winkel(Venster):
                 t("Overstappen", "Switch")):
             return
         proces = QProcess(self)
-        self._driver_proces = proces
+        proces.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self._driver_proces, self._driver_doel = proces, doel
 
         def klaar(code: int, _status=None) -> None:
+            if self._driver_proces is not proces:   # already handled (a crash gives errorOccurred and finished)
+                return
+            uit = bytes(proces.readAll()).decode(errors="replace")
             self._driver_proces = None
             if code == 0:
-                self.meld(t(f"{naam} staat klaar. Start je computer opnieuw op om hem te gebruiken.",
-                            f"{naam} is ready. Restart your computer to use it."), "goed")
-            else:
-                self.meld(t("Overstappen lukte niet. Is er internet? Probeer het straks nog eens.",
-                            "Switching did not work. Is there internet? Try again later."), "fout")
-            self.toon()
+                beheer(self).waiting = doel
+            self.toon()   # first the page, then the message: toon() can put another one there
+            if code == 0:
+                self.meld(waiting_text(doel), "goed")
+                return
+            eerst = switch_error(uit)
+            self.meld(*eerst)
+
+            def precies(internet) -> None:
+                if self.melding.tekst.text() == eerst[0]:   # not over a newer message
+                    self.meld(*switch_error(uit, internet))
+            from bugos_settings_systeem import online
+            op_achtergrond(self, online, precies)
 
         proces.finished.connect(klaar)
-        self.meld(t(f"{naam} wordt opgehaald… Dit kan even duren; je kunt gewoon doorwerken.",
-                    f"Downloading {naam}… This can take a while; you can keep working."), "bezig")
+        # rpm-ostree that does not start at all gives no 'finished'.
+        proces.errorOccurred.connect(lambda e: klaar(-1) if e == QProcess.ProcessError.FailedToStart else None)
         proces.start(opdracht[0], opdracht[1:])
         self.toon()
+        self.meld(self.driver_busy()[0], "bezig")
 
     def pagina_android(self, lay: QVBoxLayout) -> None:
         """Android-apps (Waydroid): Android klaarzetten met één knop en de voortgang hier op de pagina (één keer je

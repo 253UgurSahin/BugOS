@@ -24,7 +24,7 @@ from __future__ import annotations
 import bugos_devices as dv
 import bugos_firmware as fw
 from bugos_settings_onderdelen import Doorloop, op_achtergrond
-from bugos_ui import Chip, Groep, IcoonChip, Kaart, Knop, Rij, label, px, start, t
+from bugos_ui import Chip, Groep, IcoonChip, Kaart, Knop, Rij, disk_full, label, px, start, t
 from PySide6.QtCore import QObject, QProcess, QSize, Qt
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QScrollArea, QVBoxLayout,
                                QWidget)
@@ -40,6 +40,46 @@ KIND_ICONS = {
     "usb_drive": "schijf_extern", "phone": "telefoon", "printer": "printer", "bluetooth": "bluetooth",
     "wifi": "wifi", "network": "kabel", "builtin_screen": "laptop", "screen": "schermen", "disk": "ssd",
 }
+
+
+def variant_name(variant: str) -> str:
+    return t("BugOS voor Nvidia", "BugOS for Nvidia") if variant == "nvidia" else t("de gewone BugOS", "the normal BugOS")
+
+
+def with_name(text: str, variant: str) -> str:
+    """The sentence with the name of that BugOS in it, and a capital ('the normal BugOS' can come first)."""
+    text = text.format(variant_name(variant))
+    return text[0].upper() + text[1:]
+
+
+def waiting_text(variant: str) -> str:
+    """The other BugOS is downloaded and starts after a restart."""
+    return with_name(t("{} staat klaar. Start je computer opnieuw op om hem te gebruiken.",
+                       "{} is ready. Restart your computer to use it."), variant)
+
+
+def switch_error(output: str, internet: bool | None = None) -> tuple[str, str]:
+    """Why moving to the other BugOS did not work, from what rpm-ostree said and whether the computer is online (None:
+    not known). Gives (message, kind)."""
+    if "not allowed for user" in output:   # Cancel in the password window
+        return t("Niets gedaan: er was geen toestemming.", "Nothing done: permission was not given."), "info"
+    if "Transaction in progress" in output:
+        return t("Er loopt al een update. Probeer het over een paar minuten nog eens.",
+                 "An update is already running. Try again in a few minutes."), "fout"
+    if disk_full(output):
+        return t("Overstappen lukte niet: je computer is vol. Maak eerst ruimte (bijv. de prullenbak leegmaken in "
+                 "Bestanden) en probeer het dan opnieuw.",
+                 "Switching did not work: your computer is full. Make room first (for example empty the trash in "
+                 "Files) and try again."), "fout"
+    if internet is None:
+        return t("Overstappen lukte niet. Is er internet? Probeer het straks nog eens.",
+                 "Switching did not work. Is there internet? Try again later."), "fout"
+    if not internet:
+        return t("Overstappen lukte niet: je computer is niet online. Maak verbinding met internet en probeer het nog "
+                 "eens.", "Switching did not work: your computer is not online. Connect to the internet and try "
+                 "again."), "fout"
+    return t("Overstappen lukte niet. Probeer het later nog eens.",
+             "Switching did not work. Please try again later."), "fout"
 
 
 def status_chip(status: str) -> Chip:
@@ -223,6 +263,8 @@ class DriverBeheer(QObject):
         self.os_bezig = False
         self.fw_proces: QProcess | None = None
         self.fw_bijwerken_id = ""
+        self.fw_name = ""              # the device whose firmware is being updated
+        self.waiting = ""              # the other BugOS that waits for a restart (bugos_drivers.waiting_variant)
         self.systeem_open = False
         self._samenvatting: QWidget | None = None
         self._fw_houder: QWidget | None = None
@@ -234,6 +276,14 @@ class DriverBeheer(QObject):
     def controleer(self, opnieuw: bool = False) -> None:
         """Start what is not known yet (or everything again, 'Check again'): the firmware (fetches new lists from
         the LVFS first) and the BugOS update check."""
+        import bugos_drivers as dr
+
+        def waiting_known(variant) -> None:
+            if (variant or "") != self.waiting:
+                self.waiting = variant or ""
+                if self.winkel.lijst.sleutel(self.winkel.lijst.currentRow()) == "_drivers":
+                    self.winkel.toon()   # the card's row: 'Restart' instead of 'Switch', or the other way round
+        op_achtergrond(self, dr.waiting_variant, waiting_known)
         if (self.firmware is None or opnieuw) and not self.fw_bezig:
             self.firmware_lezen(verversen=True)
         if (self.os_staat is None or opnieuw) and not self.os_bezig:
@@ -339,7 +389,13 @@ class DriverBeheer(QObject):
         naam = a.card.full_name if a is not None else d.name
         if a is not None:
             regel = self.advies_tekst(a)
-            if a.state == "switch":
+            if a.state == "switch" and a.target == self.waiting:
+                regel = waiting_text(a.target)
+                knop = Knop(t("Opnieuw opstarten", "Restart"), "hoofd")
+                knop.setAccessibleDescription(naam)
+                knop.clicked.connect(lambda _c=False: self.restart())
+                rechts.addWidget(knop)
+            elif a.state == "switch":
                 bezig = getattr(self.winkel, "_driver_proces", None) is not None
                 knop = Knop(t("Bezig…", "Working…") if bezig else t("Overstappen", "Switch"),
                             "hoofd" if a.target == "nvidia" else "rand")
@@ -357,6 +413,10 @@ class DriverBeheer(QObject):
         rij.setAccessibleDescription(regel)
         rij.geklikt.connect(lambda dev=d: self.toon_apparaat(dev))
         return rij
+
+    def restart(self) -> None:
+        from bugos_settings_systeem import herstart
+        herstart()
 
     def advies_tekst(self, a) -> str:
         """The advice for a graphics card (bugos_drivers.advice), the same words as the page had before."""
@@ -664,6 +724,7 @@ class DriverBeheer(QObject):
         proces.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.fw_proces = proces
         self.fw_bijwerken_id = d.device_id
+        self.fw_name = d.name
 
         def klaar(code: int, _status=None) -> None:
             if self.fw_proces is not proces:   # already handled (a crash gives errorOccurred and finished)
@@ -689,8 +750,7 @@ class DriverBeheer(QObject):
         proces.finished.connect(klaar)
         # fwupdmgr that does not start at all gives no 'finished'.
         proces.errorOccurred.connect(lambda e: klaar(-1) if e == QProcess.ProcessError.FailedToStart else None)
-        self.winkel.meld(t("De firmware van {} wordt bijgewerkt… Zet de computer niet uit.",
-                           "Updating the firmware of {}… Do not turn the computer off.").format(d.name), "bezig")
+        self.winkel.meld(self.winkel.driver_busy()[0], "bezig")
         opdracht = fw.update_command(d.device_id)
         proces.start(opdracht[0], opdracht[1:])
         self.ververs()

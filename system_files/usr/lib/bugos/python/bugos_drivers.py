@@ -164,16 +164,18 @@ def advice(cards: list[GraphicsCard] | None = None, variant: str | None = None) 
     return out
 
 
+def _ostree_status() -> dict:
+    try:
+        out = subprocess.run(["rpm-ostree", "status", "--json"], capture_output=True, text=True, timeout=30)
+        return json.loads(out.stdout or "{}")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+
+
 def booted_reference(status: dict | None = None) -> str:
     """The update source of the running BugOS (rpm-ostree status), e.g.
     'ostree-image-signed:docker://ghcr.io/253ugursahin/bugos:latest'. "" when unknown."""
-    if status is None:
-        try:
-            out = subprocess.run(["rpm-ostree", "status", "--json"], capture_output=True, text=True, timeout=30)
-            status = json.loads(out.stdout or "{}")
-        except (OSError, ValueError, subprocess.SubprocessError):
-            return ""
-    for d in status.get("deployments", []):
+    for d in (_ostree_status() if status is None else status).get("deployments", []):
         if d.get("booted"):
             return d.get("container-image-reference") or ""
     return ""
@@ -189,6 +191,14 @@ def switch_reference(current: str, target: str) -> str:
     if not m:
         return ""
     return f"{m.group('pre')}{IMAGES[target]}{m.group('tag') or ':latest'}"
+
+
+def waiting_variant(status: dict | None = None) -> str:
+    """The other BugOS ('nvidia' or 'main') when this computer was moved to it and it starts after a restart, or ""."""
+    status = _ostree_status() if status is None else status
+    now = booted_reference(status)
+    following = next((d.get("container-image-reference") or "" for d in status.get("deployments", [])), "")
+    return next((v for v in IMAGES if following != now and following == switch_reference(now, v)), "")
 
 
 def switch_command(target: str, status: dict | None = None) -> list[str]:
