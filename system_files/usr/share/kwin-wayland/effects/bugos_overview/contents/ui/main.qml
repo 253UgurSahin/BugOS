@@ -228,7 +228,7 @@ KWin.SceneEffect {
         // The mouse marks the window it moves to, not one that comes under it when the previews move (a search).
         function follow(area, index) {
             const place = area.mapToItem(null, area.mouseX, area.mouseY);
-            const moved = pointer !== null && (place.x !== pointer.x || place.y !== pointer.y);
+            const moved = pointer !== null && Math.abs(place.x - pointer.x) + Math.abs(place.y - pointer.y) > 0.5;
             pointer = place;
             if (moved) {
                 selected = index;

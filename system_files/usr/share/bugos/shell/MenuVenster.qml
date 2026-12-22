@@ -90,7 +90,8 @@ LaagVenster {
     // The mouse marks the row it moves to, not a row that comes under it: the menu opens there, or the arrow keys scroll it.
     function follow(area, index) {
         const place = area.mapToItem(null, area.mouseX, area.mouseY)
-        const moved = pointer !== null && (place.x !== pointer.x || place.y !== pointer.y)
+        // (Half a pixel is no move: while the menu grows as it opens, the same place is not exactly the same number.)
+        const moved = pointer !== null && Math.abs(place.x - pointer.x) + Math.abs(place.y - pointer.y) > 0.5
         pointer = place
         if (moved)
             gekozen = index

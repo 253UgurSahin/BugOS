@@ -1117,12 +1117,14 @@ klopt(_by_mouse >= 0 and _steps == list(range(1, _fit + 1)) and in_menu().proper
       f"the mouse marks the row it moves to, not the rows that scroll under it (row {_by_mouse}, then {_steps}, then {_moved})")
 _bar = los.findChild(QObject, "menuScroll")
 _shown = [bool(_bar and _bar.isVisible()), round(_bar.y() / in_menu().height(), 2) if _bar else None]
-roep(los, "sluit")
-wacht()
-roep(los, "openOp", None, 100, 100, _long, None)
-wacht(200)
-klopt(in_menu().property("contentY") == 0 and los.property("gekozen") == -1,
-      f"opened again, it starts at the top ({in_menu().property('contentY')})")
+_again = []
+for _ in range(6):               # the mouse rests on it all the time: that marks no row, also not while the menu grows
+    roep(los, "sluit")
+    wacht(30)
+    roep(los, "openOp", None, 100, 100, _long, None)
+    wacht(230)
+    _again.append((in_menu().property("contentY"), los.property("gekozen")))
+klopt(_again == [(0, -1)] * 6, f"opened again, it starts at the top, with no row marked ({_again})")
 klopt(_shown[0] and _shown[1] > 0.2 and _bar.isVisible() and _bar.y() < 10, f"a bar at the side says that there is more ({_shown})")
 roep(los, "openOp", None, 100, 100, _long[:3], None)
 wacht()
