@@ -1040,8 +1040,8 @@ def name_clear_button(field) -> None:
 
 # ================================================================ motion ===
 # Soft transitions for the BugOS apps (2026-12, "transitions"): a page that comes into view in a stack (a sidebar or
-# tab switch) fades in instead of popping, the switch (Schuif) already glides, and buttons have a pressed state one
-# step past hover. Only what is cheap: an opacity effect on the new page for a moment, removed again right after.
+# tab switch) fades in instead of popping, the switch (Schuif) glides, and buttons have a pressed state one step past
+# hover. Only what is cheap: an opacity effect on the new page for a moment, removed again right after.
 # Off when KDE's animation speed is 0 (the light mode for slow computers, or someone's own choice), with
 # BUGOS_ANIMATIES=0, and on the offscreen platform (tests and screenshots see the final picture at once).
 # BUGOS_ANIMATIES=1 turns them on anyway (for a preview).
@@ -1064,18 +1064,23 @@ def animatie_factor() -> float:
     return max(0.0, min(factor, 3.0))
 
 
+def motion_time(ms: int) -> int:
+    """How long a movement of ms takes at KDE's animation speed, also when that changed while the program is open (B415).
+    0: no movement, straight to the end."""
+    return round(ms * (_BEWEGING[0] if _BEWEGING else animatie_factor()))
+
+
 def vervaag_in(w: QWidget, duur: int = DUUR_PAGINA) -> None:
     """Fade a widget in from transparent (for a page or a panel that appears). Does nothing without animations."""
     from PySide6.QtCore import QEasingCurve, QPropertyAnimation
     from PySide6.QtWidgets import QGraphicsOpacityEffect
-    factor = _BEWEGING[0] if _BEWEGING else animatie_factor()
-    if factor <= 0 or w.graphicsEffect() is not None:   # someone else's effect (a shadow): leave it alone
+    if not motion_time(duur) or w.graphicsEffect() is not None:   # someone else's effect (a shadow): leave it alone
         return
     effect = QGraphicsOpacityEffect(w)
     effect.setOpacity(0.0)
     w.setGraphicsEffect(effect)
     anim = QPropertyAnimation(effect, b"opacity", effect)
-    anim.setDuration(max(1, round(duur * factor)))
+    anim.setDuration(motion_time(duur))
     anim.setStartValue(0.0)
     anim.setEndValue(1.0)
     anim.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -1090,7 +1095,7 @@ def vervaag_in(w: QWidget, duur: int = DUUR_PAGINA) -> None:
     anim.start()
 
 
-_BEWEGING: list[float] = []   # the animation speed, read once per app (maak_app)
+_BEWEGING: list[float] = []   # the animation speed, read when the app starts and when KDE's settings change
 
 
 class _PaginaOvergang(QObject):
@@ -1324,6 +1329,7 @@ def _volg_systeem(app: QApplication) -> None:
 
     def kijk() -> None:
         bewaak()
+        overgangen_aan(app)
         nu = systeem_donker()
         if nu is not None:
             zet_thema(nu, app, zwart=nu and systeem_zwart(), contrast=systeem_contrast())

@@ -528,12 +528,12 @@ class Schuif(GeenDubbel, QAbstractButton):
         bugos_ui.ring_around(self, bugos_ui.RING_PILL)   # (on its edge you do not see it when the switch is on)
         self._stand = 1.0 if aan else 0.0
         self._anim = QPropertyAnimation(self, b"stand", self)
-        self._anim.setDuration(170)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.toggled.connect(self._beweeg)
 
     def _beweeg(self, aan: bool) -> None:
         self._anim.stop()
+        self._anim.setDuration(bugos_ui.motion_time(170))
         self._anim.setStartValue(self._stand)
         self._anim.setEndValue(1.0 if aan else 0.0)
         self._anim.start()

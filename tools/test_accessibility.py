@@ -572,6 +572,28 @@ heard = [copy.accessibleDescription(), own.accessibleDescription(), switch.acces
 check(heard == ["New title", "Of the report", "New title", "New title"],
       f"screen reader: with another title for a row, its button, switch and slider have that one too ({heard})")
 
+# ------------------------------- "Animation effects" off stops the movement, also in programs that are open (B415) ---
+import bugos_ui  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+os.environ["BUGOS_ANIMATIES"] = "1"   # (a test has none otherwise)
+moves = {}
+for speed in ("1", "0"):
+    (TMP / "home/.config/kdeglobals").write_text(f"[KDE]\nAnimationDurationFactor={speed}\n")
+    QTest.qWait(600)   # an open program looks 0.3 s after the change
+    tried, faded = Schuif(), QWidget()
+    tried.click()
+    places = {tried.stand}
+    for _ in range(20):
+        QTest.qWait(10)
+        places.add(tried.stand)
+    bugos_ui.vervaag_in(faded)
+    moves[speed] = any(0 < place < 1 for place in places), faded.graphicsEffect() is not None
+    check(tried.stand == 1, f"animations: a switch that you click ends as on (speed {speed}: {tried.stand})")
+check(moves["1"] == (True, True), f"animations on: a switch slides and a page fades in ({moves['1']})")
+check(moves["0"] == (False, False), f"animations off: a switch does not slide and a page does not fade in ({moves['0']})")
+del os.environ["BUGOS_ANIMATIES"]
+
 print()
 print("All accessibility checks passed." if not failures else f"{failures} check(s) FAILED.")
 sys.exit(1 if failures else 0)

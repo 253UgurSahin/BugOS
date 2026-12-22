@@ -1634,9 +1634,12 @@ from bugos_widgets import Schuif as _Schuif  # noqa: E402
 
 _s = _Schuif(False)
 _s.show()
+_speed = list(bugos_ui._BEWEGING)
+bugos_ui._BEWEGING[:] = [1.0]   # (a test has no animations otherwise)
 _s.click()
 _s.zet_stil(False)
 wacht(lambda: False, 400)
+bugos_ui._BEWEGING[:] = _speed
 klopt(not _s.isChecked() and _s.property("stand") == 0.0,
       f"U184: een schuifje dat meteen wordt teruggezet, staat ook getekend op 'uit' ({_s.property('stand')})")
 _s.close()

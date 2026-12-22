@@ -1100,7 +1100,6 @@ class Videos(QWidget):
         self._osd_effect = QGraphicsOpacityEffect(self.osd)
         self.osd.setGraphicsEffect(self._osd_effect)
         self._osd_anim = QPropertyAnimation(self._osd_effect, b"opacity", self)
-        self._osd_anim.setDuration(260)
         self._osd_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._osd_anim.finished.connect(lambda: self.osd.hide() if self._osd_effect.opacity() < 0.05 else None)
         self.osd.hide()
@@ -1907,6 +1906,7 @@ class Videos(QWidget):
 
     def _osd_weg(self) -> None:
         self._osd_anim.stop()
+        self._osd_anim.setDuration(bugos_ui.motion_time(260))
         self._osd_anim.setStartValue(self._osd_effect.opacity())
         self._osd_anim.setEndValue(0.0)
         self._osd_anim.start()

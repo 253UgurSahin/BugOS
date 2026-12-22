@@ -534,6 +534,16 @@ v.melding("There is no video in there.", "let_op")
 klopt(v.osd.text() == "There is no video in there." and said == [(True, "There is no video in there.")],
       f"a message on the picture is said by the screen reader as well ({said})")
 rk.announce = real_announce
+import bugos_ui  # noqa: E402
+
+fades = []   # B415: with "Animation effects" on it fades away, with that off it is gone at once
+for speed in (1.0, 0.0):
+    bugos_ui._BEWEGING[:] = [speed]
+    v.osd_toon("+10 s")
+    v._osd_weg()
+    fades.append(v.osd.isVisible())
+klopt(fades == [True, False] and wacht(lambda: not v.osd.isVisible(), 2), f"a message on the picture fades away, or goes at "
+      f"once with animations off ({fades})")
 v.doek.wiel.emit(1)
 klopt(v.volume.waarde == oud_vol, "muiswiel omhoog: harder")
 from PySide6.QtCore import QPointF  # noqa: E402
@@ -913,7 +923,6 @@ app.processEvents()
 klopt(v.k_hierna.height() == v.k_hierna.sizeHint().height() == 32 and is_pill(v, v.k_hierna),
       f"B616: that button has room for its words, and round ends ({v.k_hierna.width()} x {v.k_hierna.height()})")
 # That button has the accent colour: its words and its icon are clear in every theme (as on "Open another video").
-import bugos_ui  # noqa: E402
 from PySide6.QtCore import QRect  # noqa: E402
 from PySide6.QtWidgets import QPushButton  # noqa: E402
 
