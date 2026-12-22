@@ -239,7 +239,7 @@ if os.geteuid() != 0:
         te.bewaar(ro / "a.txt", "b")
         klopt(False, "geen rechten: PermissionError, en het oude bestand is nog heel")
     except PermissionError as e:
-        klopt((ro / "a.txt").read_text() == "a" and "Opslaan als" in te.fout_uitleg(e),
+        klopt((ro / "a.txt").read_text() == "a" and "Opslaan als" in te.fout_uitleg(e, saving=True),
               "geen rechten: PermissionError, en het oude bestand is nog heel")
     os.chmod(ro, 0o755)
 
