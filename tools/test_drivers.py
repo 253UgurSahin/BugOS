@@ -188,6 +188,7 @@ sys.modules["bugos_winkel_drivers"] = winkel
 lader.exec_module(winkel)
 import bugos_shell  # noqa: E402
 import bugos_ui  # noqa: E402
+from bugos_settings_onderdelen import BetaBadge  # noqa: E402
 from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 
@@ -436,6 +437,9 @@ w.lijst.kies("_drivers")
 wacht(600)
 klopt(driver_buttons() == ["Overstappen"], f"the switch was undone before the restart: 'Switch' again ({driver_buttons()})")
 # With Secure Boot on, the Switch adds the key of the driver too, and says what to do on the blue screen (B037).
+betas: dict[str, list[str]] = {}   # what the row says -> its Beta badges
+
+
 def driver_row() -> tuple[str, list[str]]:
     """The text and the buttons of the graphics card on the Drivers page, as it is built now."""
     w.lijst.kies("aanbevolen")
@@ -443,6 +447,7 @@ def driver_row() -> tuple[str, list[str]]:
     wacht(400)
     rij = next(r for h in w.lokaal_kaarten for r in h.findChildren(bugos_ui.Rij)
                if getattr(r, "apparaat", None) is not None and r.apparaat.group == "graphics")
+    betas[rij.uitleg.text()] = [b.text() for b in rij.findChildren(BetaBadge) if b.isVisibleTo(rij)]
     return rij.uitleg.text(), [k.text() for k in rij.findChildren(QPushButton)]
 
 
@@ -504,6 +509,12 @@ klopt("Enroll MOK" in text and buttons == ["Opnieuw opstarten"], f"... added: th
 REQUEST.unlink()
 (TMP / "geen.json").unlink()
 (TMP / "status.json").write_text(json.dumps(deployed(f"{SOURCE}:latest")))
+# Beta until the owner has seen the blue screen work: on the row that wants the key or gives the steps, nowhere else.
+about_key = {text: badges for text, badges in betas.items() if "Secure Boot" in text or "Enroll MOK" in text}
+text, buttons = driver_row()
+klopt(len(about_key) == 3 and all(badges == ["Bèta"] for badges in about_key.values())
+      and buttons == ["Overstappen"] and betas[text] == [],
+      f"the row about the key says 'Beta', the row with 'Switch' does not ({[*about_key.values(), betas[text]]})")
 
 # An older Nvidia card on the normal BugOS: what the page says is true, and nothing to download (B040).
 os.environ["BUGOS_SYS"] = str(TMP / "nv-oud")

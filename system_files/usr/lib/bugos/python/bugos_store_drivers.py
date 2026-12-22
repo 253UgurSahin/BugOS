@@ -24,7 +24,7 @@ from __future__ import annotations
 import bugos_devices as dv
 import bugos_drivers as dr
 import bugos_firmware as fw
-from bugos_settings_onderdelen import Doorloop, op_achtergrond
+from bugos_settings_onderdelen import BetaBadge, Doorloop, op_achtergrond
 from bugos_ui import Chip, Groep, IcoonChip, Kaart, Knop, Rij, disk_full, label, px, start, t
 from PySide6.QtCore import QObject, QProcess, QSize, Qt
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QScrollArea, QVBoxLayout,
@@ -403,6 +403,7 @@ class DriverBeheer(QObject):
         regel = device_line(d)
         a = self.advice.get(d.address) if d.group == "graphics" else None
         naam = a.card.full_name if a is not None else d.name
+        key = ""
         if a is not None:
             regel = self.advies_tekst(a)
             waits = a.state == "switch" and a.target == self.waiting
@@ -422,6 +423,8 @@ class DriverBeheer(QObject):
                                                  "hoofd" if a.target == "nvidia" else "rand"))
         rechts.addWidget(status_chip(d.status))
         rij = Rij(icoon, naam, regel, rechts=houder, klikbaar=True)
+        if key:   # Beta until the owner has seen the blue screen work on a real computer (docs/TESTING.md)
+            rij.add_badge(BetaBadge())
         if not rij._kan_stapelen():
             # Only a chip on the right: Rij does not wrap the title then, and a long name ('Realtek RTL8111/8168/
             # 8211/8411 PCI Express Gigabit Ethernet Controller') made the page scroll sideways in a narrow window.
