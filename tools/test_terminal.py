@@ -976,6 +976,54 @@ vs2.stuur(b"exit\r")
 klopt(wacht_op(lambda: w.vak_van(v).velden() == [v]) and w.tabs.count() == 1 and w.veld() is v,
       "exit in a pane: that pane goes, the tab stays")
 
+
+# B453: Alt+arrow goes to the terminal on that side. When there is none on that side, the key is for the program.
+def _alt(key) -> tuple:
+    """Alt+arrow: the terminal where you are then, and what the programs got."""
+    sent: list = []
+    panes = w.vak_van(w.veld()).velden()
+    for p in panes:
+        p.stuur = lambda data, naar_onder=True: sent.append(data)
+    QTest.keyClick(app_mod.QApplication.focusWidget(), key, Qt.KeyboardModifier.AltModifier)
+    for p in panes:
+        del p.stuur
+    return w.veld(), sent
+
+
+_left, _right = Qt.Key.Key_Left, Qt.Key.Key_Right
+klopt(_alt(_left) == (v, [b"\x1b[1;3D"]) and _alt(_right) == (v, [b"\x1b[1;3C"]), "one terminal: Alt+arrow is for the program")
+vs2 = w.splits()
+vs3 = w.splits()
+_went = [_alt(k) for k in (_left, _left, _left, _right, _right, _right)]
+klopt(_went == [(vs2, []), (v, []), (v, [b"\x1b[1;3D"]), (vs2, []), (vs3, []), (vs3, [b"\x1b[1;3C"])],
+      f"three side by side: Alt+arrow goes one to that side, and past the last one it is for the program ({_went})")
+klopt(_alt(Qt.Key.Key_Up) == (vs3, [b"\x1b[1;3A"]), "Alt+Up is always for the program: nothing stands above")
+
+
+def _in_menu(text: str) -> tuple | None:
+    """Is this in the menu now, can you click it, and its key."""
+    w.menu.aboutToShow.emit()
+    found = next(((a.isEnabled(), a.shortcut().toString()) for a in w.menu.actions() if a.text() == text and a.isVisible()), None)
+    w.menu.aboutToHide.emit()
+    return found
+
+
+klopt((_in_menu("Naar het linkerdeel"), _in_menu("Naar het rechterdeel")) == ((True, "Alt+Left"), (False, "Alt+Right")),
+      f"and it is in the menu, with its key ({_in_menu('Naar het linkerdeel')}, {_in_menu('Naar het rechterdeel')})")
+klopt(_alt(_left) == (vs2, []), "after the menu the keys still work")
+_style = w.inst["cursor"]
+w.menu.aboutToShow.emit()
+w.menu.aboutToHide.emit()          # (the menu closes first, then comes what you chose in it)
+w.cursor_acties["blok"].trigger()
+klopt(w.inst["cursor"] == "blok" and w.a_kopieer.isEnabled() and _alt(_left) == (v, []) and _alt(_right) == (vs2, []),
+      "and after a choice in Settings in the menu too, also Ctrl+Shift+C")
+w.zet("cursor", _style)
+for p in (vs3, vs2):
+    p.setFocus()
+    w.sluit_vak(vragen=False)
+klopt(w.veld() is v and _in_menu("Naar het linkerdeel") is None and _in_menu("Dit deel sluiten") is None,
+      "with one terminal they are not in the menu")
+
 # Slepen van een bestand, map openen, nieuw venster.
 verstuurd.clear()
 v.stuur = lambda data, naar_onder=True: (verstuurd.append(data), echt_stuur(data, naar_onder))[1]

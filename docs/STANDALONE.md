@@ -478,7 +478,8 @@ het glimmende verloop van Fusion, en een zachte kleur onder de muis (`bugos_ui._
   brede tekens en emoji, de DEC-lijntjes). Lijntjes (┌─┐) en blokjes (█▀▄) tekent hij zelf tot de rand van het vakje:
   geen gaatjes in htop, mc of tmux. Tabbladen (Ctrl+Shift+T) die heten naar de map of het programma dat draait,
   een nieuw tabblad in dezelfde map, terugscrollen (10.000 regels, muiswiel of Shift+Page Up), zoeken
-  (Ctrl+Shift+F), groter/kleiner (Ctrl+= en Ctrl+-, ook Ctrl + muiswiel). Kopiëren en plakken zoals Windows
+  (Ctrl+Shift+F), groter/kleiner (Ctrl+= en Ctrl+-, ook Ctrl + muiswiel). Two or more terminals side by side in one
+  tab (Ctrl+Shift+D); Alt+Left and Alt+Right go to the one on that side. Kopiëren en plakken zoals Windows
   Terminal: Ctrl+C kopieert als je iets gekozen hebt (anders gewoon 'stop'), Ctrl+V plakt (niet in vim/nano, die
   hebben Ctrl+V zelf), en ook Ctrl+Shift+C/V. Dubbelklik kiest een woord of pad, driemaal een regel, Alt+slepen een
   blok. Plak je meer regels zonder dat de shell 'tussen haakjes' vraagt, dan vraagt hij eerst (anders voert elke

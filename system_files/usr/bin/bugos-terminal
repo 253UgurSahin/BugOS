@@ -12,8 +12,8 @@ Jip-en-Janneke:
   - Zoeken (Ctrl+Shift+F) in alles wat er voorbij kwam, terugscrollen met het muiswiel of Shift+Page Up.
   - Ctrl+klik op een adres opent het. Sleep een bestand erin: dan staat het pad er (met aanhalingstekens).
   - Groter en kleiner met Ctrl+= en Ctrl+- (of Ctrl + muiswiel).
-  - Two terminals side by side in one tab (Ctrl+Shift+D); click one to type in it. Everything else is in the
-    ≡ menu at the top left, as in every BugOS app.
+  - Two terminals side by side in one tab (Ctrl+Shift+D); click one to type in it, or go to it with Alt+Left and
+    Alt+Right. Everything else is in the ≡ menu at the top left, as in every BugOS app.
 De logica (het scherm, de stuurcodes, toetsen, het proces) staat in bugos_terminal.py.
 """
 from __future__ import annotations
@@ -422,6 +422,10 @@ class Veld(QWidget):
         if ctrl and k in (Qt.Key.Key_Equal, Qt.Key.Key_Plus, Qt.Key.Key_Minus, Qt.Key.Key_0, Qt.Key.Key_Tab,
                           Qt.Key.Key_Backtab):
             return True
+        if mods & ~Qt.KeyboardModifier.KeypadModifier == Qt.KeyboardModifier.AltModifier:
+            # To the terminal beside this one; without one there the key is for the program, as in Windows Terminal (B453).
+            side = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}.get(k)
+            return side is not None and self.venster.pane_beside(side) is not None
         return False
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
@@ -1261,6 +1265,8 @@ class Terminal(QWidget):
                                  self.open_in_bestanden, "map")
         self.a_splits = self._actie(t("Naast elkaar splitsen", "Split side by side"), ["Ctrl+Shift+D"],
                                     lambda: self.splits(), "vergelijken")
+        self.a_left = self._actie(t("Naar het linkerdeel", "Go to left pane"), ["Alt+Left"], lambda: self.to_pane(-1))
+        self.a_right = self._actie(t("Naar het rechterdeel", "Go to right pane"), ["Alt+Right"], lambda: self.to_pane(1))
         self.a_sluit_vak = self._actie(t("Dit deel sluiten", "Close this pane"), [], lambda: self.sluit_vak())
 
         # The ≡ menu (step 3 design): new tab, split, find, letter size and settings first; the rest below.
@@ -1273,7 +1279,7 @@ class Terminal(QWidget):
         for a in (self.a_kopieer, self.a_plak, self.a_alles, self.a_wis):
             m.addAction(a)
         m.addSeparator()
-        for a in (self.a_venster, self.a_sluit_vak, self.a_map, self.a_scherm):
+        for a in (self.a_venster, self.a_left, self.a_right, self.a_sluit_vak, self.a_map, self.a_scherm):
             m.addAction(a)
         m.addSeparator()
         inst = m.addMenu(lijn_icoon("schakelaar", "tekst2", 18), t("Instellingen", "Settings"))
@@ -1333,18 +1339,27 @@ class Terminal(QWidget):
         v = self.veld() if self.tabs.count() else None
         self.a_kopieer.setEnabled(bool(v and v.heeft_selectie()))
         self.a_map.setEnabled(bool(v and v.map()))
-        self.a_sluit_vak.setVisible(bool(v and len(self.vak_van(v).velden()) > 1))
+        split = bool(v and len(self.vak_van(v).velden()) > 1)
+        for a in (self.a_sluit_vak, self.a_left, self.a_right):
+            a.setVisible(split)
+        if split:
+            self.a_left.setEnabled(self.pane_beside(-1) is not None)
+            self.a_right.setEnabled(self.pane_beside(1) is not None)
 
     def _acties_aan(self) -> None:
         """Na een menu: Kopiëren en 'Map openen' weer aan, anders deden hun sneltoetsen niets meer (een uitgezette
         actie reageert ook niet op Ctrl+Shift+C). Zonder iets gekozen kopieert hij gewoon niets."""
         self.a_kopieer.setEnabled(True)
         self.a_map.setEnabled(True)
+        for a in (self.a_left, self.a_right):
+            a.setVisible(True)
+            a.setEnabled(True)
 
     def zet(self, sleutel: str, waarde) -> None:
         self.inst[sleutel] = waarde
         bewaar_instellingen(self.inst)
         self._menu_bij()
+        self._acties_aan()          # (the menu is closed by now, and its keys have to work)
         if sleutel == "kleuren":
             self.thema_veranderd()
         for v in self.velden():
@@ -1457,6 +1472,18 @@ class Terminal(QWidget):
         v.setFocus()
         self._namen_bij()
         return v
+
+    def pane_beside(self, side: int) -> Veld | None:
+        """The terminal on the left (-1) or on the right (1) of the one you are in, or None."""
+        vak = self.stapel.currentWidget()
+        panes = vak.velden()
+        i = panes.index(vak.actief) + (-side if vak.isRightToLeft() else side)
+        return panes[i] if 0 <= i < len(panes) else None
+
+    def to_pane(self, side: int) -> None:
+        v = self.pane_beside(side)
+        if v is not None:
+            v.setFocus()
 
     def sluit_vak(self, vragen: bool = True) -> bool:
         """Close the terminal you are in; with only one in the tab, that is closing the tab."""
