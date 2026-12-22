@@ -91,4 +91,15 @@ for (const p of PAGES) {
       expect(box.y + box.height).toBeLessThanOrEqual(height);
     }
   });
+
+  test(`F01-W6 one download says "start here", the .iso files say what they are for (${p.lang})`, async ({ page }) => {
+    await page.goto(p.path);
+    await expect(page.getByText(p.startHere, { exact: true })).toHaveCount(1);
+    const section = page.locator('#download');
+    for (const name of [/\(\.iso\)$/]) {
+      const links = section.getByRole('link', { name });
+      await expect(links).toHaveCount(2);
+      for (const link of await links.all()) await expect(link.locator('..')).toContainText(p.byHand);
+    }
+  });
 }

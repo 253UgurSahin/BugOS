@@ -726,8 +726,8 @@
    "Vanaf de USB-stick: er is nog niets aan je computer veranderd."
   ],
   [
-   "<h3>BugOS for Nvidia</h3>",
-   "<h3>BugOS voor Nvidia</h3>"
+   "<h3>The same, for Nvidia</h3>",
+   "<h3>Hetzelfde, voor Nvidia</h3>"
   ],
   [
    "<h3>Still on Windows?</h3>",
@@ -1114,24 +1114,24 @@
    "<span class=\"aanrader\">Begin hier</span>"
   ],
   [
-   "BugOS Switch checks your computer, picks the right version, brings your files along and makes the USB stick for you.",
-   "BugOS Switch controleert je computer, kiest de juiste versie, neemt je bestanden mee en maakt de USB-stick voor je."
+   "BugOS Switch checks your computer, picks the right version, brings your files along and makes the USB stick for you. This is all you need.",
+   "BugOS Switch controleert je computer, kiest de juiste versie, neemt je bestanden mee en maakt de USB-stick voor je. Meer heb je niet nodig."
   ],
   [
    "Free, for Windows 10 and 11</small>",
    "Gratis, voor Windows 10 en 11</small>"
   ],
   [
-   "For most computers and laptops. Pick this one unless you have an Nvidia graphics card.",
-   "Voor de meeste computers en laptops. Kies deze, tenzij je een videokaart van Nvidia hebt."
+   "The same BugOS as a file, for when you make the USB stick without BugOS Switch. For most computers and laptops, but not with an Nvidia graphics card.",
+   "Dezelfde BugOS als bestand, voor als je de USB-stick zonder BugOS Switch maakt. Voor de meeste computers en laptops, maar niet met een videokaart van Nvidia."
   ],
   [
    "About 5.6 GB · for 64-bit computers",
    "Ongeveer 5,6 GB · voor 64-bit computers"
   ],
   [
-   "For computers with an Nvidia graphics card (GTX 16 or RTX): the right driver is already in there.",
-   "Voor computers met een videokaart van Nvidia (GTX 16 of RTX): het juiste stuurprogramma zit er al in."
+   "Also without BugOS Switch, for computers with an Nvidia graphics card (GTX 16 or RTX). The right driver is already in there.",
+   "Ook zonder BugOS Switch, voor computers met een videokaart van Nvidia (GTX 16 of RTX). Het juiste stuurprogramma zit er al in."
   ],
   [
    ">Download BugOS for Nvidia (.iso)<",
@@ -1236,6 +1236,10 @@
   [
    "</svg>In English and Dutch</li>",
    "</svg>In het Nederlands en Engels</li>"
+  ],
+  [
+   "<h3>Make the stick yourself</h3>",
+   "<h3>Zelf de stick maken</h3>"
   ]
  ]
 }
