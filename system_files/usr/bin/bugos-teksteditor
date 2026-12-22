@@ -22,6 +22,7 @@ De logica (coderingen, regeleinden, bewaren) staat in bugos_teksteditor.py.
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import os
@@ -2046,10 +2047,13 @@ class Teksteditor(QWidget):
             gelezen = te.lees(pad)
         except (OSError, ValueError) as e:
             if melden:
-                self._fout(t(f"'{pad.name}' openen lukte niet", f"Could not open '{pad.name}'"), te.fout_uitleg(e))
+                self._could_not_open(pad, e)
             return None
         self._onthoud_recent(pad)
         return self._vervang_leeg(Blad(pad, gelezen))
+
+    def _could_not_open(self, path: Path, e: OSError | ValueError) -> None:
+        self._fout(t("'{name}' openen lukte niet", "Could not open '{name}'").format(name=path.name), te.fout_uitleg(e))
 
     def _vervang_leeg(self, blad: Blad) -> Blad:
         """Een leeg, ongebruikt naamloos blad (net gestart) maakt plaats voor het bestand dat je opent."""
@@ -2415,17 +2419,15 @@ class Teksteditor(QWidget):
             if not blad.changed_on_disk():
                 blad.buiten_veranderd = False
                 continue           # het was onze eigen opslag
+            blad.buiten_veranderd = True
             if not blad.document().isModified():
-                self._herlaad(blad)
-            else:
-                blad.buiten_veranderd = True
+                with contextlib.suppress(OSError, ValueError):      # (the bar stays: what you see is not in the file any more)
+                    self._herlaad(blad)
         self._banner_bij()
 
     def _herlaad(self, blad: Blad) -> None:
-        try:
-            gelezen = te.lees(blad.pad)
-        except (OSError, ValueError):
-            return
+        """Put the text of the file in the tab. OSError or ValueError, and nothing changes, when it cannot be read."""
+        gelezen = te.lees(blad.pad)
         plek = blad.textCursor().position()
         schuif = blad.verticalScrollBar().value()
         c = blad.textCursor()
@@ -2483,11 +2485,15 @@ class Teksteditor(QWidget):
         if blad.buiten_weg:
             self.opslaan(blad)     # the file is gone: the button says Save
         else:
-            self._herlaad(blad)
+            try:
+                self._herlaad(blad)
+            except (OSError, ValueError) as e:
+                self._could_not_open(blad.pad, e)
         self._banner_bij()
 
     def negeer_buiten(self) -> None:
         blad = self.blad()
+        blad.document().setModified(True)
         blad.buiten_veranderd = False
         blad.buiten_weg = False
         blad.onthoud_stempel()

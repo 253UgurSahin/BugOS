@@ -867,6 +867,32 @@ klopt(_td.pad.read_bytes() == _names * 3 + "einde \néén 😀!".encode() and _b
       f"the damaged character taken out: the line is gone ({_bar()})")
 s1.sluit_blad(_td)
 
+# B460: Reload when the file cannot be read any more: it says why, and your text and the bar stay.
+_real_fout, _said = ed.Teksteditor._fout, []
+ed.Teksteditor._fout = lambda self, head, text: _said.append((head, text))
+for _name in ("table.txt", "list.txt"):
+    (_team / _name).write_text("een\n")
+_tt = s1.open_bestand(_team / "table.txt")
+_mine(_tt)
+(_team / "table.txt").write_bytes(b"PK\x03\x04" + bytes(range(8)) * 99)      # (another program saved it as something else)
+s1._bekijk_buiten(str(_tt.pad))
+s1.herlaad.click()
+klopt([x[0] for x in _said] == ["'table.txt' openen lukte niet"] and "geen tekstbestand" in _said[0][1]
+      and _tt.tekst() == "mijn een\n" and _bar()[1], f"Reload says why it cannot ({_said}, {_bar()})")
+_tt.document().setModified(False)
+s1.sluit_blad(_tt)
+_said.clear()
+_tt = s1.open_bestand(_team / "list.txt")
+(_team / "list.txt").write_bytes(b"PK\x03\x04" + bytes(range(8)) * 99)
+s1._bekijk_buiten(str(_tt.pad))
+klopt(not _said and _tt.tekst() == "een\n" and "ander programma" in str(_bar()[0]) and _bar()[1],
+      f"a tab without changes, which loads by itself: the bar says that what you see is not in the file ({_said}, {_bar()})")
+s1.negeer_buiten()
+klopt(_tt.document().isModified() and _bar() == (False, False), "'Keep my version': that is text that is not saved yet")
+_tt.document().setModified(False)
+s1.sluit_blad(_tt)
+ed.Teksteditor._fout = _real_fout
+
 # B458: no-break spaces, a damaged byte and U+2028 stay what they are, also when you copy, replace or compare. (Qt gives you the
 # text with ordinary spaces and new lines in their place.)
 _price = "prijs: 10\u00a0000\u202f€ voor foo\nregel\u2028twee\u2029drie \udcff foo\nfoo eind\n"
