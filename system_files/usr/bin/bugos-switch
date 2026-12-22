@@ -345,7 +345,9 @@ def zonder_venster(bron: Path) -> int:
 
 def venster() -> int:
     import bugos_rustig as rustig
-    from bugos_ui import Banner, Knop, SchijfKiezer, Schuif, Voortgang, maak_app, px, schuifbaar, start, uitvoeren
+    from bugos_ui import (
+        Banner, Knop, SchijfKiezer, Schuif, Voortgang, maak_app, px, schijf_info, schuifbaar, start, uitvoeren,
+    )
     from PySide6.QtCore import QProcess, Qt, QThread, QTimer, Signal
     from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QVBoxLayout, QWidget
 
@@ -693,9 +695,10 @@ def venster() -> int:
             gevonden = zoek_overstap()
             for m in gevonden:
                 i = info(m)
-                items.append((str(m), m.parent.name,
-                              t(f"Van {ot._tekst(i.get('gebruiker'), 60) or '?'} op {ot._tekst(i.get('computer'), 60) or '?'}",
-                                f"From {ot._tekst(i.get('gebruiker'), 60) or '?'} on {ot._tekst(i.get('computer'), 60) or '?'}")))
+                who, where = ot._tekst(i.get("gebruiker"), 60), ot._tekst(i.get("computer"), 60)
+                # A copy that was not finished does not say whose it is: then the free space, like any other drive.
+                items.append((str(m), m.parent.name, t("Van {w} op {c}", "From {w} on {c}").format(w=who, c=where)
+                              if who and where else schijf_info(m.parent)))
             self.kiezer.zet(items)
             self.gekozen_veranderd()
             self.stick_melding()

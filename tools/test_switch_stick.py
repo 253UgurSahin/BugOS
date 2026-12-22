@@ -456,6 +456,9 @@ klopt(wacht(lambda: "niet compleet" in w.melding.tekst.text() and w.melding.isVi
       and set(w.schakelaars) == {"bestanden", "extra"} and w.knop.isEnabled(),
       f"B069: window: a copy that was not finished says so, and can be transferred ({w.melding.tekst.text()!r}, "
       f"{sorted(w.schakelaars)})")
+_l = [k._teksten[1].text() for k in w.kiezer.kaarten.values()]
+klopt(len(_l) == 1 and "?" not in _l[0] and " vrij van " in _l[0],
+      f"B246: window: a stick that does not say whose it is shows its free space, no question marks ({_l})")
 zet_schijven(None)
 dicht()
 klopt(wacht(lambda: not w.melding.isVisibleTo(w), 8000), "B069: window: the stick is out, and so is that message")
