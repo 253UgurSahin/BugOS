@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 
 from bugos_ui import lijn_icoon, platte_tip, px, t
-from bugos_drives import Schijf, andere_plekken, mooie_maat, schijven
+from bugos_drives import NoAnswer, Schijf, andere_plekken, mooie_maat, schijven
 from bugos_files_onderdelen import EXTRA_ROL
 from bugos_files_plekken import (HERKOMST_ROL, INFO_ROL, PAD_ROL, eigen_ruimte, plek_namen, plekken, schijf_van, thuis,
                                  vastgezet, zet_vast, zit_in)
@@ -322,11 +322,18 @@ class Navigeren:
     """Zijbalk en navigeren: een stukje van het venster Bestanden."""
 
     # ------------------------------------------------------------ zijbalk
-    def vul_zijbalk(self) -> None:
+    def vul_zijbalk(self, drives: list[Schijf] | None = None) -> None:
         """Vaste plekken, then 'Quick access' (folders you pinned), and 'Drives': the system drive, then USB sticks and
-        other drives, each with its size at the right (so two drives with almost the same name can be told apart)."""
+        other drives, each with its size at the right (so two drives with almost the same name can be told apart).
+
+        drives: what DriveWatch read in the background; without it they are read now."""
+        if drives is None:
+            self.apparaten.skip()
+            drives = schijven()
+        if isinstance(drives, NoAnswer):
+            drives = [x for x in self.lijst_schijven if x.station]
         # Drives, then cloud and network drives that are mounted for you ('Cloud: OneDrive', 'Network: photos').
-        oud, lijst = self.lijst_schijven, schijven() + andere_plekken()
+        oud, lijst = self.lijst_schijven, drives + andere_plekken()
         self.lijst_schijven = lijst
         vast = vastgezet()
         totaal, vrij = eigen_ruimte()

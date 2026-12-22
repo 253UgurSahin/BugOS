@@ -1393,6 +1393,65 @@ nep_bestand.write_text(json.dumps({"blockdevices": []}))
 venster.vul_zijbalk()
 klopt(venster.huidig == thuis and "eruit gehaald" in venster.melding.tekst.text(),
       "stick eruit getrokken: terug naar Thuis, met een melding")
+# B094: lsblk can take seconds (a disk that wakes up, a big stick whose free space is counted). The window does not stand
+# still for it, and when there is no answer the stick you are in is still there.
+_bin94, _list94, _wait94 = TMP / "bin-b094", TMP / "b094.json", TMP / "b094-wait"
+_bin94.mkdir()
+(_bin94 / "lsblk").write_text(f'#!/bin/sh\nlist=$(cat "{_list94}") || exit 1\nsleep "$(cat "{_wait94}")"\necho "$list"\n')
+(_bin94 / "lsblk").chmod(0o755)
+
+
+def _sticks94(*names: str) -> str:
+    return json.dumps({"blockdevices": [
+        {"name": f"sd{c}", "path": f"/dev/sd{c}", "type": "disk", "size": 128_000_000_000, "rm": True, "hotplug": True,
+         "tran": "usb", "children": [{"name": f"sd{c}1", "path": f"/dev/sd{c}1", "type": "part", "size": 128_000_000_000,
+                                      "fstype": "vfat", "label": n, "mountpoints": [str(stick)] if c == "x" else []}]}
+        for c, n in zip("xyz", names, strict=False)]})
+
+
+def _names94(want: list | None = None, seconds: float = 4) -> list:
+    """The drives in the sidebar, once they are these (or after so many seconds)."""
+    till = time.monotonic() + seconds
+    while time.monotonic() < till and [x.naam for x in venster.lijst_schijven] != want:
+        app.processEvents()
+        time.sleep(0.01)
+    return [x.naam for x in venster.lijst_schijven]
+
+
+_old94 = os.environ["PATH"]
+os.environ["PATH"] = f"{_bin94}:{_old94}"
+del os.environ["BUGOS_LSBLK"]
+venster.apparaten.start()   # an earlier test closed this window, and that stops it
+_list94.write_text(_sticks94("STICK"))
+_wait94.write_text("0")
+venster.vul_zijbalk()
+venster.ga_naar(stick / "Foto's")
+_list94.write_text(_sticks94("STICK", "SECOND"))
+_wait94.write_text("1")
+_t94 = time.monotonic()
+venster.apparaten.timeout.emit()   # what happens every 3 seconds
+_t94 = time.monotonic() - _t94
+klopt(_t94 < 0.5 and _names94(["STICK", "SECOND"]) == ["STICK", "SECOND"],
+      f"B094: a slow lsblk does not hold up the window ({_t94:.1f} s), and what is new shows up ({_names94(seconds=0)})")
+_list94.unlink()   # from now on lsblk fails, like when it takes too long
+venster.apparaten.timeout.emit()
+_names94(seconds=0.4)
+venster.vul_zijbalk()
+klopt(venster.huidig == stick / "Foto's" and _names94(seconds=0) == ["STICK", "SECOND"],
+      f"B094: no answer from lsblk: you stay in the stick and the drives stay ({venster.huidig}, {_names94(seconds=0)}, "
+      f"{venster.melding.tekst.text()!r})")
+_list94.write_text(_sticks94("STICK"))
+_wait94.write_text("0.5")
+venster.apparaten.timeout.emit()
+_names94(seconds=0.2)   # lsblk has read the list by now, but is not ready yet
+_wait94.write_text("0")
+_list94.write_text(_sticks94("STICK", "SECOND", "THIRD"))
+venster.vul_zijbalk()
+klopt(_names94(["never"], 0.8) == ["STICK", "SECOND", "THIRD"],
+      f"B094: an answer from before what you just did does not count any more ({_names94(seconds=0)})")
+venster.apparaten.stop()
+os.environ["PATH"] = _old94
+venster.ga_naar(thuis)
 os.environ["BUGOS_LSBLK"] = ""
 venster.vul_zijbalk()
 venster.open_computer()

@@ -369,6 +369,11 @@ def fstab_noemt(a: dict, sleutels: set[str]) -> bool:
     return bool(kandidaten & sleutels)
 
 
+class NoAnswer(list):
+    """The empty list of lsblk when it took too long or failed. That does not mean that there are no drives: a window keeps
+    showing the ones it knows."""
+
+
 def lees_lsblk() -> list[dict]:
     nep = os.environ.get("BUGOS_LSBLK")  # voor tests en foto's: een vast lijstje in plaats van de echte schijven
     try:
@@ -377,7 +382,7 @@ def lees_lsblk() -> list[dict]:
         uit = subprocess.run(LSBLK, capture_output=True, text=True, timeout=4).stdout
         return json.loads(uit).get("blockdevices", [])
     except (OSError, subprocess.SubprocessError, ValueError):
-        return []
+        return NoAnswer()
 
 
 def _plekken_van(a: dict) -> list[str]:
@@ -577,6 +582,8 @@ def schijven(apparaten: list[dict] | None = None) -> list[Schijf]:
     computer, the system drive being the first), 'USB stick', 'External drive', 'SD card', 'CD/DVD'. The size is not in
     the name: Files shows it next to it. A drive with an old system on it is one entry, 'Second drive (old system)'."""
     apparaten = lees_lsblk() if apparaten is None else apparaten
+    if isinstance(apparaten, NoAnswer):
+        return NoAnswer()
     lijst: list[Schijf] = []
     # Filesystems of BugOS itself: named in fstab with a system mount point, or with the UUID of something mounted
     # there. A copy of the system disk has the same UUID; udisks would open it on top of / (fstab_systeem_sleutels).

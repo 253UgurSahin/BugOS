@@ -16,13 +16,13 @@ from bugos_ui import (ActieBalk, K, Knop, Melding, Venster, Zijbalk, label, lijn
 from bugos_titlebar import BarButton, TitleLabel, TitleSearch
 from bugos_files_drag import DragList
 from bugos_files_navigeren import TitleCrumb
-from bugos_drives import Schijf, mooie_maat
+from bugos_drives import Schijf, mooie_maat, schijven
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, eigen_ruimte, schijf_van, thuis, vrije_ruimte, zit_in
 from bugos_files_drive import DRIVE, drive_icons, is_drive_level
 from bugos_files_appdata import AppDataProxy, is_appdata
 from bugos_files_acties import Klus
 from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden, teken_map
-from bugos_files_onderdelen import RechtsKlik, ZijbalkTekenaar, stijl
+from bugos_files_onderdelen import DriveWatch, RechtsKlik, ZijbalkTekenaar, stijl
 from bugos_files_navigeren import Navigeren
 from bugos_files_bewerken import Bewerken, eigen_opener, laat_klembord_los
 from bugos_files_move import MoveCopy
@@ -404,10 +404,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Venster
         wis = QShortcut(QKeySequence("Escape"), self)
         wis.activated.connect(self.escape)
 
+        self.apparaten = DriveWatch(self, schijven, self.vul_zijbalk)
         self.vul_zijbalk()
-        self.apparaten = QTimer(self)
-        self.apparaten.timeout.connect(self.vul_zijbalk)
-        self.apparaten.start(3000)
         self.ga_naar(start or thuis(), geschiedenis=False)
         if kies:
             QTimer.singleShot(400, lambda: self.selecteer(kies))

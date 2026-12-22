@@ -6,6 +6,8 @@ USB-stick of schijf, en de gekleurde stipjes bij de ruimtebalk.
 
 from __future__ import annotations
 
+import threading
+
 from bugos_ui import K, Knop, Zoekveld, label, lijn_icoon, px, ronde_knop, schaal_css, t
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap
@@ -108,6 +110,53 @@ class RechtsKlik(QObject):
             self.doe(ding, punt)
         except RuntimeError:   # het venster ging intussen dicht
             pass
+
+
+class _Drives(QObject):
+    """Brings the drives from the thread that read them to the window."""
+    read = Signal(int, object)
+
+
+class DriveWatch(QTimer):
+    """Which drives are there? Every 3 seconds, so the sidebar follows a USB stick. In the background: lsblk can take seconds
+    (a disk that wakes up, a big stick whose free space is counted), and the window would stand still for that long.
+
+    look() reads the drives and runs in a thread, so it must not know the window; show(drives) puts them in the window."""
+
+    def __init__(self, ouder: QWidget, look, show):
+        super().__init__(ouder)
+        self._look, self._show = look, show
+        self._busy, self._turn = False, 0
+        self._drives = _Drives()
+        self._drives.read.connect(self._ready)
+        self.timeout.connect(self._ask)
+        self.start(3000)
+
+    def skip(self) -> None:
+        """The window reads the drives itself, right now: an answer that is still on its way is older than that."""
+        self._turn += 1
+
+    def _ask(self) -> None:
+        if self._busy:
+            return
+        self._busy = True
+
+        def work(look=self._look, answer=self._drives, turn=self._turn) -> None:
+            drives = None
+            try:
+                drives = look()
+            finally:
+                try:
+                    answer.read.emit(turn, drives)
+                except RuntimeError:   # the app is closing
+                    pass
+
+        threading.Thread(target=work, daemon=True, name="bugos-drives").start()
+
+    def _ready(self, turn: int, drives) -> None:
+        self._busy = False
+        if turn == self._turn and drives is not None and self.isActive():
+            self._show(drives)
 
 
 def stijl() -> str:

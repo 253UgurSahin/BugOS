@@ -634,6 +634,40 @@ klopt("Schijven" in gezien.get("zijbalk", []) and "USB-stick van Bugie" in gezie
       f"zijbalk: de vaste plekken en de USB-stick, geen 'Deze computer' of prullenbak ({gezien.get('zijbalk')})")
 klopt(gezien.get("op_stick", (None,))[0] == STICK and gezien["op_stick"][1] and gezien["op_stick"][2] == ["USB-stick van Bugie"],
       f"USB-stick: erin klikken toont wat erop staat, het pad heet zoals de stick ({gezien.get('op_stick')})")
+# B094: the drives are read every 3 seconds. The window does not wait for that (it can take seconds), and when lsblk gives
+# no answer the stick you are in is still there.
+import bugos_drives as _bd94  # noqa: E402
+
+
+def slow_drives(v) -> None:
+    def slow() -> list:
+        time.sleep(0.8)
+        return [_stick]
+
+    bk.schijven = lambda: []
+    v.vul_zijbalk()
+    bk.schijven = slow
+    begin = time.monotonic()
+    v.apparaten.timeout.emit()
+    gezien["took"] = time.monotonic() - begin
+    gezien["came"] = wacht_tot(lambda: [x.naam for x in v.lijst_schijven] == [_stick.naam])
+    v.ga_naar(STICK)
+    bk.schijven = _bd94.schijven          # the real one; the list is cut off halfway
+    (TMP / "half.json").write_text('{"blockdevices": [{"name": "sdz"')
+    os.environ["BUGOS_LSBLK"] = str(TMP / "half.json")
+    v.vul_zijbalk()
+    gezien["no_answer"] = (v.huidig, [x.naam for x in v.lijst_schijven], v.melding.tekst.text())
+    os.environ["BUGOS_LSBLK"] = ""
+    v.reject()
+
+
+tijdens(slow_drives)
+bk.kies_bestand(None, "USB", str(DOCS))
+bk.schijven = lambda: []
+klopt(gezien.get("took", 9) < 0.4 and gezien.get("came"),
+      f"B094: slow drives do not hold up the window ({gezien.get('took', 9):.1f} s), and show up later")
+klopt(gezien.get("no_answer", (None, []))[:2] == (STICK, [_stick.naam]),
+      f"B094: no answer from lsblk: you stay in the stick ({gezien.get('no_answer')})")
 klopt(gezien.get("eruit", (None, ""))[0] == THUIS and "eruit gehaald" in gezien["eruit"][1],
       f"USB-stick eruit terwijl je erin stond: terug naar Thuis, met een melding ({gezien.get('eruit')})")
 

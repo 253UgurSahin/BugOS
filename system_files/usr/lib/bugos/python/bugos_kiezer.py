@@ -32,10 +32,10 @@ from pathlib import Path
 from bugos_ui import (Knop, Melding, Zijbalk, label, lijn_icoon, name_clear_button, px, ronde_knop, schermmaat, t,
                       vraag_ja, vraag_tekst)
 from bugos_shell import als_dialoog, qt_len
-from bugos_drives import Schijf, openen_stappen, schijven
+from bugos_drives import NoAnswer, Schijf, openen_stappen, schijven
 from bugos_files_acties import vrije_naam
 from bugos_files_navigeren import kruimel_delen, vul_kruimels
-from bugos_files_onderdelen import Zoekbalk, stijl
+from bugos_files_onderdelen import DriveWatch, Zoekbalk, stijl
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, plekken, schijf_van, thuis, vastgezet, zit_in
 from bugos_files_tegels import TegelTekenaar, Voorbeelden
 from bugos_kiezer_onderdelen import (  # noqa: F401  (ook hier te halen: apps en de portal gebruiken bugos_kiezer)
@@ -118,10 +118,8 @@ class KiesVenster(QDialog):
         self.resize(*maat)
         self.setMinimumSize(*minimum)
         self._bouw()
+        self.apparaten = DriveWatch(self, lambda: schijven(), self.vul_zijbalk)   # (the tests replace schijven)
         self.vul_zijbalk()
-        self.apparaten = QTimer(self)    # een USB-stick erin of eruit: de zijbalk volgt (zoals Bestanden, elke 3 s)
-        self.apparaten.timeout.connect(self.vul_zijbalk)
-        self.apparaten.start(3000)
         self.laad_klok = QTimer(self)    # zie ga_naar: een lege map pas na even 'leeg' noemen
         self.laad_klok.setSingleShot(True)
         self.laad_klok.setInterval(350)
@@ -375,10 +373,15 @@ class KiesVenster(QDialog):
         self.ververs_leeg()
 
     # ------------------------------------------------------------ zijbalk
-    def vul_zijbalk(self) -> None:
+    def vul_zijbalk(self, drives: list[Schijf] | None = None) -> None:
         """De vaste plekken, en onder 'Schijven' je USB-sticks en andere schijven. Zonder 'Deze computer' en de
-        prullenbak (daar kies je geen bestand uit), en zonder lege nieuwe schijven (inrichten hoort in Bestanden)."""
-        lijst = [x for x in schijven() if not x.nieuw]
+        prullenbak (daar kies je geen bestand uit), en zonder lege nieuwe schijven (inrichten hoort in Bestanden).
+
+        drives: what DriveWatch read in the background; without it they are read now."""
+        if drives is None:
+            self.apparaten.skip()
+            drives = schijven()
+        lijst = self.lijst_schijven if isinstance(drives, NoAnswer) else [x for x in drives if not x.nieuw]
         vast = vastgezet()   # Quick access from Files (pinned folders)
         sleutels = [f"plek:{p[0]}:{p[1]}" for p in plekken()] + [f"vast:{p}" for p in vast] + \
             [f"{x.apparaat}|{x.naam}|{x.wortel}|{x.op_slot}" for x in lijst]
