@@ -986,7 +986,7 @@ class Zoekbalk(QFrame):
         self.veld.setObjectName("zoekveld")
         self.veld.setPlaceholderText(t("Zoeken", "Find"))
         self.veld.setAccessibleName(t("Zoeken naar", "Find what"))
-        self.veld.textChanged.connect(lambda _t: self.editor.zoek_bijwerken(verplaats=True))
+        self.veld.textChanged.connect(lambda _t: self.editor.search_typed())
         self.veld.returnPressed.connect(lambda: self.editor.zoek(achteruit=bool(
             QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)))
         self.veld.installEventFilter(self)
@@ -1317,6 +1317,9 @@ class Teksteditor(QWidget):
         self.vergelijker.aantal_veranderd.connect(self._verschillen_bij)
         self.inhoud.addWidget(self.vergelijker)
         lay.addWidget(self.inhoud, 1)
+        self._slow: tuple | None = None                  # (the pattern that took too long, on this tab), see _too_slow
+        self._typed_timer = QTimer(self, singleShot=True, interval=300)
+        self._typed_timer.timeout.connect(lambda: self.zoek_bijwerken(verplaats=True))
         self.zoekbalk = Zoekbalk(self)
         self.zoekbalk.setParent(self.midden)
         self.zoekbalk.hide()
@@ -2519,9 +2522,30 @@ class Teksteditor(QWidget):
         """(pattern, text, matches in the Python text, the same matches as Qt positions): all, or only the first so many."""
         pat, _fout = self._patroon()
         tekst = blad.toPlainText()
-        spans = te.treffers(pat, tekst, most)
+        with self._time_limit(tekst):
+            spans = te.treffers(pat, tekst, most)
+        self._slow = None
         qt = te.utf16_plek(tekst)
         return pat, tekst, spans, [(qt(a), qt(b)) for a, b in spans]
+
+    def _time_limit(self, tekst: str):
+        return te.time_limit(tekst, self.zoekbalk.patroon.isChecked())
+
+    def _too_slow(self, blad: Blad, pat: re.Pattern | None) -> None:
+        """This pattern takes too long: say so, and do not try it on this text again by itself (F3 does, B445)."""
+        self._slow = pat, blad
+        blad.zet_kader("zoek", [])
+        self.zoekbalk.teller.setText(t("Dit patroon duurt te lang.", "This pattern takes too long."))
+        self.zoekbalk.teller.setToolTip("")
+        self.zoekbalk.teller.setStyleSheet(f"color: {K['fout']};")
+
+    def search_typed(self) -> None:
+        """Another letter in the find field: search at once. After a pattern that took too long only when you stop typing,
+        or the window would stand still at every letter."""
+        if self._slow is None:
+            self.zoek_bijwerken(verplaats=True)
+        else:
+            self._typed_timer.start()
 
     def zoek(self, achteruit: bool = False, vanaf: int | None = None) -> bool:
         """Zoek het volgende (of vorige); aan het eind verder vanaf het begin, zoals Kladblok met 'Teruglopen'."""
@@ -2535,10 +2559,16 @@ class Teksteditor(QWidget):
         c = blad.textCursor()
         if vanaf is None:
             vanaf = c.selectionStart() if achteruit else c.selectionEnd()
-        plek = te.nearest(pat, tekst, te.python_pos(tekst, vanaf), achteruit, self.zoekbalk.teruglopen.isChecked())
+        try:
+            with self._time_limit(tekst):
+                plek = te.nearest(pat, tekst, te.python_pos(tekst, vanaf), achteruit, self.zoekbalk.teruglopen.isChecked())
+                elsewhere = plek is None and any(te.matches(pat, tekst))
+        except te.TooSlow:
+            self._too_slow(blad, pat)
+            return False
         if plek is None:
             self._markeer(blad)
-            if any(te.matches(pat, tekst)):
+            if elsewhere:
                 # Wrap around is off: stop at the end (or the beginning), and say so.
                 self.zoekbalk.teller.setText(t("Begin bereikt", "Reached the start") if achteruit
                                              else t("Einde bereikt", "Reached the end"))
@@ -2586,7 +2616,13 @@ class Teksteditor(QWidget):
             blad.zet_kader("zoek", [])
             self._teller_bij(0, 0, fout or "?")
             return
-        _pat, _tekst, _spans, plekken = self._treffers(blad, te.MAX_COUNT + 1)
+        try:
+            if self._slow == (pat, blad):
+                raise te.TooSlow
+            _pat, _tekst, _spans, plekken = self._treffers(blad, te.MAX_COUNT + 1)
+        except te.TooSlow:
+            self._too_slow(blad, pat)
+            return
         opmaak = QTextCharFormat()
         vlek = QColor(K["let_op"])          # amber, as in the design: red already means 'error' and 'unsaved'
         vlek.setAlpha(80 if bugos_ui.DONKER else 55)
@@ -2632,12 +2668,18 @@ class Teksteditor(QWidget):
         pat, _fout = self._patroon()
         tekst = blad.toPlainText()
         plek = te.python_pos(tekst, c.selectionStart()), te.python_pos(tekst, c.selectionEnd())
-        if te.nearest(pat, tekst, plek[0], back=False, wrap=False) == plek:       # (what you selected is a match)
-            try:
-                door = te.vervanging(pat, tekst, plek, self.zoekbalk.door.text(), self.zoekbalk.patroon.isChecked())
-            except (re.error, IndexError) as e:
-                self._teller_bij(0, 0, str(e))
-                return
+        door = None
+        try:
+            with self._time_limit(tekst):
+                if te.nearest(pat, tekst, plek[0], back=False, wrap=False) == plek:   # (what you selected is a match)
+                    door = te.vervanging(pat, tekst, plek, self.zoekbalk.door.text(), self.zoekbalk.patroon.isChecked())
+        except (re.error, IndexError) as e:
+            self._teller_bij(0, 0, str(e))
+            return
+        except te.TooSlow:
+            self._too_slow(blad, pat)
+            return
+        if door is not None:
             c.insertText(door)
         self.zoek()
 
@@ -2646,15 +2688,19 @@ class Teksteditor(QWidget):
         blad = self.blad()
         if not self.zoekbalk.veld.text() or blad.isReadOnly():
             return 0
-        pat, tekst, spans, plekken = self._treffers(blad)
-        if pat is None or not spans:
-            self._markeer(blad)
-            return 0
         patroon = self.zoekbalk.patroon.isChecked()
         try:
-            nieuw = [te.vervanging(pat, tekst, s, self.zoekbalk.door.text(), patroon) for s in spans]
+            pat, tekst, spans, plekken = self._treffers(blad)
+            if pat is None or not spans:
+                self._markeer(blad)
+                return 0
+            with self._time_limit(tekst):
+                nieuw = [te.vervanging(pat, tekst, s, self.zoekbalk.door.text(), patroon) for s in spans]
         except (re.error, IndexError) as e:
             self._teller_bij(0, 0, str(e))
+            return 0
+        except te.TooSlow:
+            self._too_slow(blad, self._patroon()[0])
             return 0
         w = QTextCursor(blad.document())
         w.beginEditBlock()
@@ -2684,15 +2730,27 @@ class Teksteditor(QWidget):
         open_bladen = {b.pad.resolve(): b for b in self.bladen() if b.pad is not None}
         lijst: list[tuple[Path, int]] = []
         progress = FileProgress(self, t("Vervangen in map", "Replace in folder"))
+        slow = False
         for done, (pad, real) in enumerate(tc.each_real_file(kaart)):
             if not progress.step(done):
                 break
             blad = open_bladen.get(real)
-            n = te.count_in_file(pad, pat) if blad is None else len(te.treffers(pat, blad.toPlainText()))
+            try:
+                if blad is None:
+                    n = te.count_in_file(pad, pat, patroon)
+                else:
+                    tekst = blad.toPlainText()
+                    with te.time_limit(tekst, patroon):
+                        n = len(te.treffers(pat, tekst))
+            except te.TooSlow:
+                slow = True
+                break
             if n:
                 lijst.append((pad, n))
         progress.finish()
-        if progress.cancelled:
+        if slow:
+            self._too_slow(self.blad(), pat)
+        if slow or progress.cancelled:
             return 0
         if not lijst:
             self._teller_bij(0, 0)
@@ -2724,7 +2782,8 @@ class Teksteditor(QWidget):
                     if blad.isReadOnly():
                         continue
                     tekst = blad.toPlainText()
-                    nieuw, n = te.vervang_in_tekst(pat, tekst, door, patroon)
+                    with te.time_limit(tekst, patroon):
+                        nieuw, n = te.vervang_in_tekst(pat, tekst, door, patroon)
                     if n:
                         c = QTextCursor(blad.document())
                         c.beginEditBlock()
@@ -2736,7 +2795,7 @@ class Teksteditor(QWidget):
                 else:
                     n = te.vervang_in_bestand(pad, pat, door, patroon)
                     written.add(te.file_id(pad))
-            except (OSError, ValueError, re.error, IndexError):
+            except (OSError, ValueError, re.error, IndexError, te.TooSlow):
                 mislukt.append(pad.name)
                 continue
             if n:

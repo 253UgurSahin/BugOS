@@ -177,6 +177,27 @@ try:
 except te.re.error:
     klopt(True, "find: an invalid pattern raises re.error")
 klopt(te.zoek_patroon("(", patroon=False) is not None, "find: '(' without .* is fine")
+# B445: a pattern that Python cannot even make (a number that is too large, too deep) is not valid either.
+for _bad in ("a{99999999999}", "(" * 2000 + ")" * 2000):
+    try:
+        te.zoek_patroon(_bad, patroon=True)
+        klopt(False, f"find: {_bad[:16]} is not valid")
+    except Exception as e:  # noqa: BLE001
+        klopt(isinstance(e, te.re.error), f"find: {_bad[:16]} is not valid ({type(e).__name__})")
+# And one that needs more time than there is, on three lines of text, stops.
+_words = "the quick brown fox jumps over the lazy dog and then it goes home to sleep\n" * 3
+_endless = te.zoek_patroon(r"(\w+\s?)+;", patroon=True)
+signal.signal(signal.SIGALRM, signal.SIG_DFL)
+_begin = time.monotonic()
+try:
+    with te.time_limit(_words):
+        te.treffers(_endless, _words)
+    klopt(False, "a pattern that never ends is stopped")
+except te.TooSlow:
+    klopt(time.monotonic() - _begin < 5, f"a pattern that never ends is stopped ({time.monotonic() - _begin:.1f} s)")
+with te.time_limit(_words):
+    _n = te.treffers(te.zoek_patroon(r"\w+$", patroon=True), _words)
+klopt(len(_n) == 3 and signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0), f"one that is ready in time leaves no timer behind ({_n})")
 pat = te.zoek_patroon(r"(\w+)@(\w+)", patroon=True)
 klopt(te.vervang_in_tekst(pat, "jan@huis piet@werk", r"\2:\1", True) == ("huis:jan werk:piet", 2),
       "replace: groups of a pattern")
@@ -970,6 +991,45 @@ _n = w4.vervang_in_map()
 te.temp_beside = _real_temp
 klopt((site / "one.txt").read_text() == (site / "two.txt").read_text() == "77\n" and _n == 1,
       f"in folder: two names of the same file: also once ({_n}, {(site / 'one.txt').read_text()!r})")
+
+# B445: a pattern that never ends does not stop the window: the bar says so, and it is not tried again by itself.
+_slow = "Dit patroon duurt te lang."
+_b4, _bar4, te.PATTERN_SECONDS = w4.blad(), w4.zoekbalk, 0.3
+_real_text = _b4.tekst()
+_b4.setPlainText(_words)
+_bar4.patroon.setChecked(True)
+_tried: list = []
+_real_matches = te.matches
+te.matches = lambda pat, text: _tried.append(pat.pattern) or _real_matches(pat, text)
+
+
+def _says(do) -> tuple:
+    """What the bar says after that, and how many times it searched."""
+    _tried.clear()
+    _begin = time.monotonic()
+    do()
+    QTest.qWait(400)
+    return _bar4.teller.text(), len(_tried), time.monotonic() - _begin < 3
+
+
+klopt(_says(lambda: _bar4.veld.setText(r"(\w+\s?)+;")) == (_slow, 1, True), f"typed: the bar says it ({_bar4.teller.text()}, {_tried})")
+klopt(_says(lambda: _b4.insertPlainText("x")) == (_slow, 0, True), f"a letter in the text: not tried again ({_tried})")
+klopt(_says(lambda: [_bar4.veld.insert(x) for x in "zonk"]) == (_slow, 1, True),
+      f"more letters in the pattern: tried once, after the last one ({_tried})")
+klopt(_says(w4.zoek) == (_slow, 1, True), f"F3 does try ({_tried})")
+_before = _b4.tekst()
+klopt(_says(w4.vervang_alles)[0] == _slow and _says(w4.vervang_een)[0] == _slow and _b4.tekst() == _before,
+      f"Replace and Replace all: the same, and nothing changes ({_bar4.teller.text()})")
+_b4.setPlainText("kort")
+(site / "words.txt").write_text(_words)
+vragen.clear()
+klopt(_says(w4.vervang_in_map)[0] == _slow and not vragen and (site / "words.txt").read_text() == _words,
+      f"Replace in folder: the same ({_bar4.teller.text()}, {vragen})")
+klopt(_says(lambda: _bar4.veld.setText(r"\w+$"))[0] == "1 van 1" and _says(lambda: _bar4.veld.setText("k"))[1] == 2,
+      f"another pattern: everything as before, at once ({_bar4.teller.text()}, {_tried})")
+te.matches, te.PATTERN_SECONDS = _real_matches, 1.0
+_bar4.patroon.setChecked(False)
+_b4.setPlainText(_real_text)
 w4.zet_map(proj)
 w4.zoekbalk.veld.setText("kat")
 w4.zoek_dicht()

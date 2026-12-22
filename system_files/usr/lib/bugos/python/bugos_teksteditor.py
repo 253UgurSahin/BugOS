@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import bisect
 import codecs
+import contextlib
 import difflib
 import errno
 import hashlib
 import itertools
 import os
 import re
+import signal
 import stat
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -29,6 +31,7 @@ from bugos_base import t, temp_beside
 
 MAX_GROOTTE = 64 * 1024 * 1024     # groter: geen gewoon tekstbestand meer (de Teksteditor zou heel traag worden)
 MAX_COUNT = 20_000                 # the find bar counts no further ("20,000+"); find and replace themselves have no maximum
+PATTERN_SECONDS = 1.0              # how long a pattern may take, see time_limit
 
 # De coderingen die de Teksteditor kent, met de naam die je onderin ziet.
 CODERINGEN = {
@@ -393,7 +396,37 @@ def zoek_patroon(wat: str, hoofdletters: bool = False, heel_woord: bool = False,
     kern = wat if patroon else re.escape(wat)
     if heel_woord:
         kern = rf"(?<!\w)(?:{kern})(?!\w)"
-    return re.compile(kern, re.MULTILINE | (0 if hoofdletters else re.IGNORECASE))
+    try:
+        return re.compile(kern, re.MULTILINE | (0 if hoofdletters else re.IGNORECASE))
+    except (OverflowError, RecursionError) as e:       # (a{99999999999}, or thousands of brackets in each other)
+        raise re.error(str(e)) from None
+
+
+class TooSlow(Exception):
+    """This pattern takes too long on this text."""
+
+
+@contextlib.contextmanager
+def time_limit(text: str, on: bool = True) -> Iterator[None]:
+    """TooSlow when the search in here takes too long: some patterns, like (\\w+\\s?)+; need more time than there is on a few
+    lines of text (B445). Python's re looks at signals while it works, so a timer can stop it. (In the main thread only.)
+    A large text gets more time: a second for every 4 MB."""
+    if not on:
+        yield
+        return
+    busy = True
+
+    def stop(_number: int, _frame: object) -> None:
+        if busy:
+            raise TooSlow
+
+    signal.signal(signal.SIGALRM, stop)
+    signal.setitimer(signal.ITIMER_REAL, PATTERN_SECONDS * (1 + len(text) / 4_000_000))
+    try:
+        yield
+    finally:
+        busy = False
+        signal.setitimer(signal.ITIMER_REAL, 0)
 
 
 def matches(pat: re.Pattern | None, text: str) -> Iterator[tuple[int, int]]:
@@ -477,13 +510,15 @@ def utf16_plek(tekst: str):
     return lambda i: i + bisect.bisect_left(lang, i)
 
 
-def count_in_file(path: Path, pat: re.Pattern) -> int:
+def count_in_file(path: Path, pat: re.Pattern, patroon: bool = False) -> int:
     """Replace in a folder, step one: how many matches a file has. 0 for one that is not text (a photo, a pipe), is too
-    large or cannot be read."""
+    large or cannot be read. TooSlow for a pattern that takes too long."""
     try:
-        return sum(1 for _ in matches(pat, lees(path).tekst)) if path.is_file() else 0
+        tekst = lees(path).tekst if path.is_file() else ""
     except (OSError, ValueError):
         return 0
+    with time_limit(tekst, patroon):
+        return sum(1 for _ in matches(pat, tekst))
 
 
 def file_id(path: Path) -> tuple[int, int]:
@@ -495,7 +530,8 @@ def file_id(path: Path) -> tuple[int, int]:
 def vervang_in_bestand(pad: Path, pat: re.Pattern, door: str, patroon: bool) -> int:
     """Replace in one file on disk, kept in its own encoding and line endings (and saved safely). How many."""
     gelezen = lees(pad)
-    nieuw, n = vervang_in_tekst(pat, gelezen.tekst, door, patroon)
+    with time_limit(gelezen.tekst, patroon):
+        nieuw, n = vervang_in_tekst(pat, gelezen.tekst, door, patroon)
     if n:
         bewaar(pad, nieuw, gelezen.codering, gelezen.regeleinde)
     return n
