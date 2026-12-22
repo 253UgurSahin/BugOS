@@ -439,6 +439,17 @@ enter()
 klopt(w.boven_regel.text() == "2 + 2", "without the strip the sum stays above the answer")
 QTest.keyClick(w, Qt.Key.Key_H, Qt.KeyboardModifier.ControlModifier)
 klopt(w.strook.isVisible() and rk.lees_instellingen()["strook"], "Ctrl+H again: strip back")
+
+# B611: = lets the screen reader say the answer, or what is wrong; what you type is no news.
+_said, _real_announce = [], getattr(rk, "announce", None)
+rk.announce = lambda widget, text: _said.append(text if widget is w.groot else None)
+for _sum in ("12+3", "1000*1,5-2000", "7", "1/0", ""):
+    w.druk("C")
+    toetsen(_sum)
+    _said.append("|")
+    enter()
+klopt(_said == ["|", "15", "|", "-500", "|", "7", "|", "Kan niet delen door nul", "|"], f"= says the answer ({_said})")
+rk.announce = _real_announce
 w.wis_geschiedenis()
 klopt(not w.geschiedenis and not w.a_wis_strook.isEnabled(), "clear the strip")
 klopt(w.strook.focusPolicy() == Qt.FocusPolicy.NoFocus and read_out(w.strook) == "Rekenstrook",

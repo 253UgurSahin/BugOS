@@ -25,7 +25,8 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 import bugos_accessible  # noqa: E402
 import bugos_rekenmachine as rm  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import CONFIG, K, Segment, TitleBar, label, maak_app, platte_tip, t, uitvoeren  # noqa: E402
+from bugos_ui import (CONFIG, K, Segment, TitleBar, announce, label, maak_app, platte_tip, t,  # noqa: E402
+                      uitvoeren)
 from PySide6.QtCore import QLocale, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QKeySequence, QLinearGradient, QPainter, QPen  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel,  # noqa: E402
@@ -700,6 +701,7 @@ class Rekenmachine(QWidget):
             self.fout = e.uitleg()
             self.vorige_som = self.mooi(som) + " ="
             self.bij()
+            announce(self.groot, self.fout)
             return
         self.vorige_som = self.mooi(som)
         self.uitkomst = uitkomst
@@ -709,6 +711,7 @@ class Rekenmachine(QWidget):
             del self.geschiedenis[MAX_GESCHIEDENIS:]
             self._hist_bij()
         self.bij()
+        announce(self.groot, self.getal(uitkomst))
 
     def geheugen_knop(self, code: str, _graden: bool) -> None:
         if code == "MC":
