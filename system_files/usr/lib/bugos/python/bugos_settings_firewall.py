@@ -266,9 +266,11 @@ class FirewallPage(Blad):
                 title = rule_title(r)
                 removable = not r.default and r.kind in ("service", "port")
                 parts = [t("Toegevoegd", "Added")] if removable else []
+                if zone.name not in st.network_zones():
+                    parts.insert(0, t("Alleen vanaf {a}", "Only from {a}").format(a=", ".join(st.sources[zone.name])))
                 if len(zones) > 1:
                     parts.insert(0, zone.short)
-                if r.kind == "service":
+                if r.kind in ("service", "rich"):
                     parts.append(ports_text(r.ports))
                 if r.ports:
                     users = sorted({app_of(x)[0] for x in fw.users_of(r, st)})

@@ -149,20 +149,20 @@ class Status:
     zones: dict[str, Zone] = field(default_factory=dict)
     connections: list[Connection] = field(default_factory=list)
     listeners: list[Listener] = field(default_factory=list)
+    sources: dict[str, list[str]] = field(default_factory=dict)   # zone -> addresses put in it (--add-source)
 
     @property
     def on(self) -> bool:
         return self.state == "running"
 
+    def network_zones(self) -> list[str]:
+        """The zones of the network connections, else the default zone."""
+        return list(dict.fromkeys(c.zone for c in self.connections if c.zone)) \
+            or ([self.default_zone] if self.default_zone else [])
+
     def used_zones(self) -> list[str]:
-        """The zones that apply now: those of the network connections, else the default zone."""
-        out = []
-        for c in self.connections:
-            if c.zone and c.zone not in out:
-                out.append(c.zone)
-        if not out and self.default_zone:
-            out.append(self.default_zone)
-        return out
+        """The zones that apply now: those of the networks, and those for some addresses only."""
+        return list(dict.fromkeys([*self.network_zones(), *self.sources]))
 
 
 # ------------------------------------------------------------------------------------------------ parsing ---
@@ -175,8 +175,9 @@ def parse_port(spec: str) -> tuple[int, int, str] | None:
     return lo, int(m.group(2) or lo), m.group(3)
 
 
-def parse_active_zones(text: str) -> dict[str, list[str]]:
-    """firewall-cmd --get-active-zones -> {zone: [interface, ...]}. Header lines may end in '(default)'/'(active)'."""
+def parse_active_zones(text: str, what: str = "interfaces") -> dict[str, list[str]]:
+    """firewall-cmd --get-active-zones -> {zone: [interface, ...]}, or with what="sources" its addresses. Header lines
+    may end in '(default)'/'(active)'."""
     zones: dict[str, list[str]] = {}
     current = ""
     for line in text.splitlines():
@@ -185,7 +186,7 @@ def parse_active_zones(text: str) -> dict[str, list[str]]:
         if not line[0].isspace():
             current = line.split()[0]
             zones.setdefault(current, [])
-        elif current and line.strip().startswith("interfaces:"):
+        elif current and line.strip().startswith(what + ":"):
             zones[current] += line.split(":", 1)[1].split()
     return zones
 
@@ -263,6 +264,19 @@ def service(name: str, depth: int = 0) -> tuple[str, list[tuple[int, int, str]]]
     return _SERVICES[name]
 
 
+def rich_ports(rule: str) -> list[tuple[int, int, str]]:
+    """The ports on which a rich rule lets others in: a port, a service, or all of them (for an address)."""
+    words = re.sub(r'"[^"]*"', "", rule).split()
+    if "accept" not in words:
+        return []
+    port = re.search(r' port port="([^"]+)" protocol="([^"]+)"', rule)
+    name = re.search(r' service name="([^"]+)"', rule)
+    if port or name:
+        return [p for p in [parse_port(f"{port[1]}/{port[2]}")] if p] if port else service(name[1])[1]
+    other = {"source-port", "forward-port", "protocol", "masquerade", "icmp-block", "icmp-type", "tcp-mss-clamp"}
+    return [] if other & set(words) else [(1, 65535, "tcp"), (1, 65535, "udp")]
+
+
 def zone_from_info(name: str, info: dict[str, list[str]]) -> Zone:
     """The zone as it runs now, each rule marked default (in the shipped file) or added."""
     shipped = shipped_zone(name)
@@ -283,7 +297,7 @@ def zone_from_info(name: str, info: dict[str, list[str]]) -> Zone:
         if parsed:
             zone.rules.append(Rule("port", p, p in base_ports, p, [parsed]))
     if rich:
-        zone.rules.append(Rule("rich", str(len(rich)), False))
+        zone.rules.append(Rule("rich", str(len(rich)), False, ports=[p for r in rich for p in rich_ports(r)]))
     return zone
 
 
@@ -418,6 +432,22 @@ def connections(active: dict[str, list[str]], default_zone: str) -> list[Connect
     return found
 
 
+def zones_now() -> Status:
+    """The zones that apply now with what they let in, of a firewall that is on (its listeners are not read)."""
+    with ThreadPoolExecutor(4) as pool:
+        dz, az = pool.map(lambda q: run("firewall-cmd", q)[1], ("--get-default-zone", "--get-active-zones"))
+        default_zone = dz.strip()
+        result = Status("running", default_zone, connections=connections(parse_active_zones(az), default_zone),
+                        sources={z: a for z, a in parse_active_zones(az, "sources").items() if a})
+        names = [z for z in result.used_zones() if valid_zone(z)]
+        for z, (code, out, err) in zip(names, pool.map(lambda z: run("firewall-cmd", f"--info-zone={z}"), names)):
+            if code == 0:
+                result.zones[z] = zone_from_info(z, parse_info_zone(out))
+            else:
+                log(f"info-zone {z}: exit {code} {_short(err)}", warning=True)
+    return result
+
+
 def status() -> Status:
     """Everything the page shows."""
     if SAMPLE:
@@ -425,22 +455,9 @@ def status() -> Status:
     st = state()
     if st == "missing":
         return Status("missing", listeners=listeners())
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(1) as pool:
         lst = pool.submit(listeners)
-        if st != "running":
-            return Status("stopped", listeners=lst.result())
-        dz = pool.submit(run, "firewall-cmd", "--get-default-zone")
-        az = pool.submit(run, "firewall-cmd", "--get-active-zones")
-        default_zone = dz.result()[1].strip()
-        active = parse_active_zones(az.result()[1])
-        result = Status("running", default_zone, connections=connections(active, default_zone))
-        names = [z for z in result.used_zones() if valid_zone(z)]
-        infos = list(pool.map(lambda z: run("firewall-cmd", f"--info-zone={z}"), names))
-        for z, (code, out, err) in zip(names, infos):
-            if code == 0:
-                result.zones[z] = zone_from_info(z, parse_info_zone(out))
-            else:
-                log(f"info-zone {z}: exit {code} {_short(err)}", warning=True)
+        result = zones_now() if st == "running" else Status("stopped")
         result.listeners = lst.result()
     return result
 
@@ -450,7 +467,8 @@ def open_ports(zone: Zone) -> list[tuple[int, int, str]]:
 
 
 def reach(listener: Listener, st: Status) -> str:
-    """'local' (loopback only), 'allowed' (the network can reach it) or 'blocked' (the firewall stops it)."""
+    """'local' (loopback only), 'allowed' (others can reach it, all or some of them) or 'blocked' (the firewall stops
+    it). What was opened in a zone also counts when the zone turns away the rest (drop, block)."""
     if listener.local:
         return "local"
     if not st.on:
@@ -461,8 +479,6 @@ def reach(listener: Listener, st: Status) -> str:
             continue
         if z.target == "ACCEPT":
             return "allowed"
-        if z.target in ("DROP", "%%REJECT%%", "REJECT"):
-            continue
         if any(lo <= listener.port <= hi and proto == listener.proto for lo, hi, proto in open_ports(z)):
             return "allowed"
     return "blocked"

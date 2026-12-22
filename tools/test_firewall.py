@@ -125,9 +125,11 @@ elif "set-default-zone" in opt:
     st["default"] = opt["set-default-zone"]; save(); print("success")
 elif flags == ["get-active-zones"]:
     for z, d in st["runtime"].items():
-        if d.get("interfaces"):
+        if d.get("interfaces") or d.get("sources"):
             print(z + (" (default)" if z == st["default"] else ""))
-            print("  interfaces: " + " ".join(d["interfaces"]))
+        for k in ("interfaces", "sources"):
+            if d.get(k):
+                print("  " + k + ": " + " ".join(d[k]))
 elif flags == ["get-zones"]:
     print(" ".join(zones))
 elif "info-zone" in opt:
@@ -371,9 +373,29 @@ st_acc = fw.Status("running", "trusted", {"trusted": fw.zone_from_info("trusted"
                    st.listeners)
 st_drop = fw.Status("running", "drop", {"drop": fw.zone_from_info("drop", {"target": ["DROP"], "ports": ["22/tcp"]})},
                     [], st.listeners)
-check(fw.reach(lst[("udp", 5353)], st_acc) == "allowed" and fw.reach(lst[("tcp", 22)], st_drop) == "blocked"
+check(fw.reach(lst[("udp", 5353)], st_acc) == "allowed" and fw.reach(lst[("udp", 5353)], st_drop) == "blocked"
       and st_acc.zones["trusted"].rules[0].kind == "all" and st_acc.zones["trusted"].rules[0].default,
-      "reach: a zone with target ACCEPT lets everything in (one Default 'all' rule), DROP nothing")
+      "reach: a zone with target ACCEPT lets everything in (one Default 'all' rule), DROP nothing that was not opened")
+# B307: what other computers can reach was called "Blocked": a port opened in a zone that turns away the rest, a zone
+# for some addresses (--add-source), and a rich rule.
+check(fw.reach(lst[("tcp", 22)], st_drop) == "allowed", "B307: a port that was opened in the zone drop lets others in")
+_home = base_state()
+_home["runtime"]["trusted"]["sources"] = ["10.0.0.0/24", "10.8.0.0/24"]
+_home["runtime"]["public"].update(ports=[], services=[])
+_home["runtime"]["FedoraWorkstation"].update(ports=[], services=[])
+set_state(_home)
+st_home = fw.status()
+check(fw.reach(lst[("tcp", 27036)], st_home) == "allowed" and "trusted" in st_home.zones,
+      f"B307: some addresses in the zone trusted: they can reach everything ({sorted(st_home.zones)})")
+_rich = {('rule family="ipv4" source address="10.0.0.0/24" port port="27000-27100" protocol="tcp" accept'): [27036],
+         'rule service name="ssh" log prefix="x" accept': [22],
+         'rule family="ipv4" source address="10.0.0.9" accept': [22, 27036],
+         'rule port port="22" protocol="tcp" reject': [], 'rule source-port port="22" protocol="tcp" accept': [],
+         'rule port port="22" protocol="udp" accept': []}
+_in = {r: [p for p in (22, 27036) if fw.reach(lst[("tcp", p)], fw.Status("running", "x", {
+    "x": fw.zone_from_info("x", {"rich rules": [r]})})) == "allowed"] for r in _rich}
+check(_in == _rich, f"B307: a rich rule that lets something in counts, too ({_in})")
+set_state(base_state())
 # B306: firewalld's own zones for a hotspot (nm-shared) and for virtual machines (libvirt) say ACCEPT for what goes
 # through this computer to another one, and end with a rule that turns away what is for this computer itself.
 hotspot = fw.zone_from_info("nm-shared", fw.parse_info_zone(
@@ -730,6 +752,17 @@ page.restore()
 wait()
 check(not any(c.startswith("pkexec") for c in calls()), "Restore defaults: Cancel does nothing")
 sf.vraag_ja = _ask
+
+set_state(_home)
+page.ververs()
+wait()
+_all = page.rule_rows.get(("trusted", "all", ""))
+check(_all is not None and _all.uitleg.text() == "Trusted · Only from 10.0.0.0/24, 10.8.0.0/24"
+      and page.app_rows["Steam"].property("reach") == "allowed",
+      f"B307: the page says from which addresses everything is let in ({_all and _all.uitleg.text()})")
+set_state(base_state())
+page.ververs()
+wait()
 
 shown = []
 sf.ActivityDialog.exec = lambda self: shown.append([r.uitleg.text() for r in self.rows]) or 0

@@ -706,18 +706,7 @@ def firewall_blocks() -> bool:
         import bugos_config as _c
         return bool(_c._VB.get("phone_link_blocked", False))
     import bugos_firewall as fw
-    if fw.state() != "running":
-        return False
-    _c, dz, _e = fw.run("firewall-cmd", "--get-default-zone")
-    _c, az, _e = fw.run("firewall-cmd", "--get-active-zones")
-    default_zone = dz.strip()
-    st = fw.Status("running", default_zone, connections=fw.connections(fw.parse_active_zones(az), default_zone))
-    for z in st.used_zones():
-        if fw.valid_zone(z):
-            code, out, _e = fw.run("firewall-cmd", f"--info-zone={z}")
-            if code == 0:
-                st.zones[z] = fw.zone_from_info(z, fw.parse_info_zone(out))
-    return fw.reach(fw.Listener("tcp", "*", PORT), st) == "blocked"
+    return fw.state() == "running" and fw.reach(fw.Listener("tcp", "*", PORT), fw.zones_now()) == "blocked"
 
 
 # ------------------------------------------------------------------------------------------------ texts ---
