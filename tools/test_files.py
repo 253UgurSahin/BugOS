@@ -235,6 +235,16 @@ _sh.rmtree(_moved)
 klopt("staat nog op de oude plek" in _ac0.achter_uitleg([(_film, "opname.mkv", "x")], True)
       and "staan nog op de oude plek" in _ac0.achter_uitleg([(_film, "opname.mkv", "x")] * 2, True),
       "B076: the message is right for one file and for two")
+# A translator gets the sentences about what stayed behind: the template only has whole texts, no choice inside t().
+_spec_ct = importlib.util.spec_from_loader("collect", importlib.machinery.SourceFileLoader(
+    "collect", str(ROOT / "tools" / "collect-translations.py")))
+_collect = importlib.util.module_from_spec(_spec_ct)
+_spec_ct.loader.exec_module(_collect)
+_missing = {" It is still in its old place.", " They are still in their old place.",
+            "1 item could not be deleted. It is still in the trash.",
+            "{n} items could not be deleted. They are still in the trash."} - _collect.uit_python(Path(_ac0.__file__)) \
+    - _collect.uit_python(Path(_ac0.__file__).with_name("bugos_files_bewerken.py"))
+klopt(not _missing, f"B076, B119: the sentences about what stayed behind can be translated (not: {sorted(_missing)})")
 
 # B086: one thing in a folder that cannot be copied (a socket or a pipe of a program, a file or folder you may not read)
 # stays behind with its name and the true reason; the rest is copied. What was deleted while it was copied is no error.
@@ -3722,6 +3732,16 @@ klopt(not _asked and (_w / "OneDrive" / "wedding.jpg").exists() and "een schijf 
       f"B119: Delete on an open cloud drive's own folder: nothing deleted, no question, the reason ({_asked}, "
       f"{venster.melding.tekst.text()!r})")
 _sh.rmtree(_w / "OneDrive")
+# B119: what Empty trash says about the rest, for one thing and for more.
+venster.vraag_ja = lambda *a, **k: True
+_real_empty119, _said119 = _bew119.prullenbak_legen, []
+for _n119 in (1, 2):
+    _bew119.prullenbak_legen = lambda: _n119
+    venster.leegmaken()
+    _said119.append(venster.melding.tekst.text())
+venster.vraag_ja, _bew119.prullenbak_legen = _old_ja_mv, _real_empty119
+klopt(_said119 == ["1 ding kon niet weg. Het staat nog in de prullenbak.", "2 dingen konden niet weg. Ze staan nog in de prullenbak."],
+      f"B119: Empty trash says how much is still in the trash ({_said119})")
 
 # 5. Right-click > Move to / Copy to: recent and common places, and 'Choose a folder…' (the BugOS folder chooser).
 _settle(40)

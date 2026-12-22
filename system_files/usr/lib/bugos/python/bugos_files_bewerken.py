@@ -852,10 +852,10 @@ class Bewerken:
                 self.grootste_tijd = -1e9   # de prullenbak in 'Wat de meeste ruimte inneemt' opnieuw tellen
                 self.vul_computer()
             if mislukt:
-                self.melding.toon(t(f"{mislukt} {'ding kon' if mislukt == 1 else 'dingen konden'} niet weg. "
-                                    f"{'Het staat' if mislukt == 1 else 'Ze staan'} nog in de prullenbak.",
-                                    f"{mislukt} {'item' if mislukt == 1 else 'items'} could not be deleted. "
-                                    f"{'It is' if mislukt == 1 else 'They are'} still in the trash."), "fout")
+                self.melding.toon((t("1 ding kon niet weg. Het staat nog in de prullenbak.",
+                                     "1 item could not be deleted. It is still in the trash.") if mislukt == 1 else
+                                   t("{n} dingen konden niet weg. Ze staan nog in de prullenbak.",
+                                     "{n} items could not be deleted. They are still in the trash.")).format(n=mislukt), "fout")
             else:
                 self.melding.toon(t("De prullenbak is leeg.", "The trash is empty."), "goed")
 

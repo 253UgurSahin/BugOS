@@ -1461,7 +1461,7 @@ def achter_uitleg(achter: list[tuple[Path, str, str]], verplaats: bool) -> str:
         rest = [x for x in achter if not isinstance(x[2], NotDeleted)]
         return f"{said} {achter_uitleg(rest, verplaats)}" if rest else said
     n, lijst = len(achter), names_with_reasons(achter)
-    plek = t(" Het staat nog op de oude plek." if n == 1 else " Ze staan nog op de oude plek.",
-             " It is still in its old place." if n == 1 else " They are still in their old place.") if verplaats else ""
+    plek = "" if not verplaats else (t(" Het staat nog op de oude plek.", " It is still in its old place.") if n == 1 else
+                                     t(" Ze staan nog op de oude plek.", " They are still in their old place."))
     return t(f"{n} {'bestand kon' if n == 1 else 'bestanden konden'} niet mee: {lijst}. De rest staat er wel.{plek}",
              f"{n} {'file' if n == 1 else 'files'} could not go along: {lijst}. Everything else is there.{plek}")
