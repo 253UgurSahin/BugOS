@@ -456,6 +456,20 @@ int main(int argc, char *argv[])
     const uint dienst = notify(QStringLiteral("Iets"), QString(), QStringLiteral("Dienst"), QString(),
                                {{QStringLiteral("x-kde-appname"), QStringLiteral("kded_stil")}});
     klopt(kaartje(meldingen, dienst).isEmpty(), "de standaard in /etc/xdg geldt ook ([Services][dienst] ShowPopups=false)");
+    // B208: the service itself says whether do not disturb is on, for the bell next to the clock: when it starts, when another
+    // program changes it (the quick menu, Settings, Game mode), and when its time is over.
+    const auto dndOn = [](const Meldingen &m) { return m.property("doNotDisturb").toBool(); };
+    klopt(!dndOn(meldingen), "do not disturb: off without a time in plasmanotifyrc");
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\n");
+    klopt(wacht([&]() { return dndOn(meldingen); }), "do not disturb: another program turns it on: the shell sees it at once");
+    klopt(dndOn(Meldingen()), "do not disturb: still on when you sign in: known from the start");
+    QFile::remove(T + QStringLiteral("/config/plasmanotifyrc"));
+    klopt(wacht([&]() { return !dndOn(meldingen); }), "do not disturb: turned off again (the file is gone)");
+    schrijf(T + QStringLiteral("/config/plasmanotifyrc"),
+            "[DoNotDisturb]\nUntil=" + QDateTime::currentDateTime().addSecs(3).toString(QStringLiteral("yyyy,M,d,H,m,s")).toUtf8() + "\n");
+    const bool startedWithTime = wacht([&]() { return dndOn(meldingen); });
+    klopt(startedWithTime && wacht([&]() { return !dndOn(meldingen); }, 6000),
+          "do not disturb with an end time: off by itself when the time is over");
     // Niet storen, maar deze app mag (ShowPopupsInDndMode=true in /etc/xdg); een andere niet.
     schrijf(T + QStringLiteral("/config/plasmanotifyrc"), "[DoNotDisturb]\nUntil=2999,12,31,0,0,0\n");
     const uint dnd = notify(QStringLiteral("Dnd"), QString(), QStringLiteral("Mag"), QString(),

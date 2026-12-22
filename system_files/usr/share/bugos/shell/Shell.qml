@@ -9,8 +9,8 @@
 //                 en de signalen startmenu() (Meta-toets) en bureaublad()
 //   meldingen     lijst (de kaartjes), sluit(id), actie(id, sleutel): de meldingendienst org.freedesktop.Notifications
 //                 (ook de meldingen van Flatpak-apps via het meldingenportaal); stil en stilDoor (even stil: een app
-//                 deelt je scherm), eigenMelding(kop, tekst, icoon); fullscreen (written here: a fullscreen
-//                 window is active, for Quiet during games and movies)
+//                 deelt je scherm), eigenMelding(kop, tekst, icoon); doNotDisturb (it is on right now); fullscreen
+//                 (written here: a fullscreen window is active, for Quiet during games and movies)
 //   instellingen  lees(naam), bewaar(naam, tekst), veranderd(naam), achtergrondBeeld(donker, zwart), bureaubladMap
 //   systeemvak    een lijst (titel, icoon, status, uitleg, heeftMenu) met activeer/menu/menuKlik/contextMenu/...
 //   osd           icoon, tekst, waarde (-1: alleen tekst), maximum en het sein getoond(): volume, helderheid, ...
@@ -445,6 +445,9 @@ Houder {
     // ------------------------------------------------------------------------------------- gegevens
     property var gegevens: ({ apps: [], favorieten: [], recent: [], gebruiker: { naam: "" }, taakbalk_kan: false })
     property var snelStatus: ({})
+    // Do not disturb, from the notification service itself: right from the start, and also when Settings, Game mode or its end
+    // time changes it. snelStatus only knows what it was when a menu was last open (B208).
+    readonly property bool doNotDisturb: meldingen.doNotDisturb === true
     // Voor de icoontjes rechts op de taakbalk (internet, volume, batterij): bugos-start-data --tray, af en toe.
     property var trayStatus: ({})
 
@@ -1202,7 +1205,7 @@ Houder {
                     Rectangle {
                         id: nietStoren
                         objectName: "nietStorenKnop"
-                        readonly property bool aan: root.snelStatus.niet_storen === true
+                        readonly property bool aan: root.doNotDisturb
                         signal geklikt()
                         implicitWidth: 34; implicitHeight: 20; radius: 10
                         color: aan ? root.o.accent : root.o.schuifUit

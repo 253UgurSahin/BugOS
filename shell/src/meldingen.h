@@ -40,6 +40,7 @@
 #include <QVariantMap>
 
 class QDBusServiceWatcher;
+class QFileSystemWatcher;
 class QTimer;
 
 class Meldingen : public QObject, protected QDBusContext
@@ -55,6 +56,9 @@ class Meldingen : public QObject, protected QDBusContext
     // geen ander programma je meldingen (geschiedenis) uitlezen.)
     Q_PROPERTY(bool stil READ stil NOTIFY stilVeranderd)
     Q_PROPERTY(QString stilDoor READ stilDoor NOTIFY stilVeranderd)
+    // Do not disturb is on right now (see the top), for the bell next to the clock and the switch above the notifications.
+    // The quick menu, Settings and Game mode change it in the file; at its end time it goes off by itself.
+    Q_PROPERTY(bool doNotDisturb READ doNotDisturb NOTIFY doNotDisturbChanged)
     // A fullscreen window (a game, a video) is active on one of the screens. Written by the shell's QML (Shell.qml,
     // from Takenlijst.qml fullscreenActive: only a real, visible window with a size counts). Not on D-Bus either.
     Q_PROPERTY(bool fullscreen READ fullscreen WRITE setFullscreen NOTIFY fullscreenChanged)
@@ -86,6 +90,7 @@ public:
     int ongelezen() const { return m_ongelezen; }
     bool stil() const { return !m_tegenhouders.isEmpty(); }
     QString stilDoor() const;
+    bool doNotDisturb() const { return m_doNotDisturb; }
     bool fullscreen() const { return m_fullscreen; }
     void setFullscreen(bool on);
     // Popups are held for a fullscreen window right now: one is active and "Quiet during games and movies" is on.
@@ -114,6 +119,7 @@ public:
 
     // Hulp voor 'niet storen' (ook voor de test): 'jaar,maand,dag,uur,min,sec[,zone]' of een ISO-tijd.
     static bool tijdInToekomst(const QString &tekst, const QDateTime &nu);
+    static QDateTime readTime(const QString &text);   // the same notation; not valid when it is no time
 
 public Q_SLOTS:
     Q_SCRIPTABLE QStringList GetCapabilities();
@@ -138,6 +144,7 @@ Q_SIGNALS:
     void lijstVeranderd();
     void geschiedenisVeranderd();
     void stilVeranderd();
+    void doNotDisturbChanged();
     void fullscreenChanged();
     // Een knop (of het kaartje zelf: "default") op een kaartje van het portaal of de schil, met het startbewijs (of leeg).
     void andereActie(uint id, const QString &sleutel, const QString &token);
@@ -154,6 +161,7 @@ private:
     void weg(uint id, uint reden);
     void vervallen(uint id);   // een D-Bus-app hoort meteen dat zijn melding 'vervallen' is (geen kaartje)
     bool nietStoren(const QList<KdeBestand::Inhoud> &lagen) const;
+    void readDoNotDisturb();   // the file changed, or the end time came
     void bewaarInGeschiedenis(const QVariantMap &kaartje);
     void registreerApp(const QString &appId);
     void stilVoorbij(const QList<uint> &koekjes);
@@ -175,6 +183,9 @@ private:
     int m_gemist = 0;                          // kaartjes die er niet kwamen omdat het even stil was
     bool m_fullscreen = false;                 // a fullscreen window is active (from the QML)
     QDBusServiceWatcher *m_wachter;
+    QFileSystemWatcher *m_settings;            // plasmanotifyrc, for doNotDisturb
+    QTimer *m_doNotDisturbEnd;
+    bool m_doNotDisturb = false;
     QSet<QString> m_bekendeApps;               // al aangemeld bij Instellingen (Seen), deze sessie
     QSet<uint> m_clicked;                      // clicked, and waiting for KWin's start token
 };

@@ -229,6 +229,14 @@ class NepMeldingen(QObject):
     geschiedenis = Property("QVariantList", lambda self: self._geschiedenis, notify=geschiedenisVeranderd)
     ongelezen = Property(int, lambda self: self._ongelezen, notify=geschiedenisVeranderd)
 
+    doNotDisturbChanged = Signal()
+    _do_not_disturb = False
+    doNotDisturb = Property(bool, lambda self: self._do_not_disturb, notify=doNotDisturbChanged)
+
+    def set_do_not_disturb(self, on):
+        self._do_not_disturb = on
+        self.doNotDisturbChanged.emit()
+
     def zet_geschiedenis(self, lijst, ongelezen):
         self._geschiedenis, self._ongelezen = lijst, ongelezen
         self.geschiedenisVeranderd.emit()
@@ -2072,13 +2080,29 @@ QMetaObject.invokeMethod(root, "snelLezen")
 wacht(50)
 klopt(_waiting == 1 and reads("--snel") - _before == 2,
       f"quick menu: one read at a time as well, and the next one after the answer ({_waiting}, {reads('--snel') - _before})")
-root.setProperty("snelStatus", {"niet_storen": True})
+# B208: the notification service of the shell says whether Do not disturb is on, not the last time that the quick menu asked.
+root.setProperty("snelStatus", {})
+meldingen.set_do_not_disturb(True)
 wacht(50)
 _stil = paneel.findChild(QObject, "klokStil")
+_switch = venster("meldingenCentrum").findChild(QObject, "nietStorenKnop")
 klopt(_stil is not None and _stil.property("visible")
       and "image://icon/notifications-disabled?kleur=" in _stil.property("source").toString()
       and (_thema / "notifications.svg").exists() and (_thema / "notifications-disabled.svg").exists(),
-      f"clock: Do not disturb shows the theme's struck-through bell ({_stil.property('source') if _stil else None})")
+      f"clock: Do not disturb shows the theme's struck-through bell, also before a menu was open "
+      f"({_stil.property('source') if _stil else None})")
+klopt(_switch.property("aan"), "notifications: the Do not disturb switch is on with it")
+opdracht.uitgevoerd.clear()
+_switch.geklikt.emit()
+klopt([a for a, _k in opdracht.uitgevoerd] == [["bugos-start-data", "--zet", "niet_storen", "uit"]],
+      f"notifications: a click on the switch turns it off ({opdracht.uitgevoerd})")
+wacht(100)
+root.setProperty("snelStatus", {"niet_storen": True})
+root.setProperty("snelZetBezig", 0)
+meldingen.set_do_not_disturb(False)
+wacht(50)
+klopt(not _stil.property("visible") and not _switch.property("aan"),
+      "clock: Do not disturb has ended: the bell is gone, also when the quick menu still had it on")
 root.setProperty("snelStatus", {})
 wacht(50)
 stijl = TMP / "config" / "bugos" / "taakbalkstijl"

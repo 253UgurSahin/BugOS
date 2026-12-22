@@ -736,7 +736,7 @@ LaagVenster {
                     objectName: "klok"
                     anchors.verticalCenter: parent.verticalCenter
                     readonly property int nieuw: meldingen.ongelezen
-                    readonly property bool stil: paneel.r.snelStatus.niet_storen === true
+                    readonly property bool stil: paneel.r.doNotDisturb
                     naam: tijd.text + (datum.visible ? " " + datum.text : "")
                           + (nieuw === 1 ? ", " + paneel.r.tr("1 nieuwe melding", "1 new notification")
                              : nieuw > 1 ? ", " + paneel.r.tr("%1 nieuwe meldingen", "%1 new notifications").arg(nieuw) : "")

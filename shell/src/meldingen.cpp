@@ -9,6 +9,8 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusServiceWatcher>
 #include <QDir>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QLocale>
 #include <QPointer>
 #include <QProcess>
@@ -46,6 +48,12 @@ QString bronNaam(Meldingen::Bron bron)
     return QStringLiteral("fdo");
 }
 
+// Your own plasmanotifyrc (KdeBestand::lagen reads the ones of the system under it).
+QString ownSettings()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/plasmanotifyrc");
+}
+
 int plekIn(const QVariantList &lijst, uint id)
 {
     for (int i = 0; i < lijst.size(); ++i) {
@@ -59,8 +67,18 @@ int plekIn(const QVariantList &lijst, uint id)
 Meldingen::Meldingen(QObject *ouder)
     : QObject(ouder)
     , m_wachter(new QDBusServiceWatcher(this))
+    , m_settings(new QFileSystemWatcher(this))
+    , m_doNotDisturbEnd(new QTimer(this))
 {
     m_klok.start();
+    // KConfig writes a new file and renames it over the old one: watch the folder for that, and the file for a write in
+    // place (as KdeGlobaal does).
+    m_settings->addPath(QFileInfo(ownSettings()).absolutePath());
+    connect(m_settings, &QFileSystemWatcher::directoryChanged, this, &Meldingen::readDoNotDisturb);
+    connect(m_settings, &QFileSystemWatcher::fileChanged, this, &Meldingen::readDoNotDisturb);
+    m_doNotDisturbEnd->setSingleShot(true);
+    connect(m_doNotDisturbEnd, &QTimer::timeout, this, &Meldingen::readDoNotDisturb);
+    readDoNotDisturb();
     // Wie meldingen even stil zette en daarna van de bus verdwijnt (gestopt, vastgelopen): dan houdt het stil zijn op.
     // Anders bleven je meldingen stil tot je opnieuw inlogde.
     m_wachter->setConnection(QDBusConnection::sessionBus());
@@ -107,11 +125,11 @@ QString Meldingen::GetServerInformation(QString &vendor, QString &version, QStri
     return QStringLiteral("BugOS");
 }
 
-bool Meldingen::tijdInToekomst(const QString &tekst, const QDateTime &nu)
+QDateTime Meldingen::readTime(const QString &text)
 {
-    const QString t = tekst.trimmed();
+    const QString t = text.trimmed();
     if (t.isEmpty())
-        return false;
+        return QDateTime();
     const QStringList delen = t.split(QLatin1Char(','));
     QDateTime tot;
     if (delen.size() >= 3) {
@@ -127,7 +145,34 @@ bool Meldingen::tijdInToekomst(const QString &tekst, const QDateTime &nu)
     } else {
         tot = QDateTime::fromString(t, Qt::ISODate);
     }
+    return tot;
+}
+
+bool Meldingen::tijdInToekomst(const QString &tekst, const QDateTime &nu)
+{
+    const QDateTime tot = readTime(tekst);
     return tot.isValid() && tot > nu;
+}
+
+void Meldingen::readDoNotDisturb()
+{
+    const QString file = ownSettings();
+    if (QFileInfo::exists(file) && !m_settings->files().contains(file))
+        m_settings->addPath(file);   // a file that was replaced drops out of the watcher
+    const auto lagen = KdeBestand::lagen(QStringLiteral("plasmanotifyrc"));
+    const bool on = nietStoren(lagen);
+    if (on) {
+        // Look again at the end time, and at least once a minute: a timer stands still while the computer sleeps, and the
+        // clock can be set.
+        const QDateTime end = readTime(KdeBestand::waarde(lagen, QStringLiteral("DoNotDisturb"), QStringLiteral("Until")));
+        m_doNotDisturbEnd->start(int(qBound(qint64(100), QDateTime::currentDateTime().msecsTo(end), qint64(60000))));
+    } else {
+        m_doNotDisturbEnd->stop();
+    }
+    if (on == m_doNotDisturb)
+        return;
+    m_doNotDisturb = on;
+    Q_EMIT doNotDisturbChanged();
 }
 
 bool Meldingen::nietStoren(const QList<KdeBestand::Inhoud> &lagen) const
