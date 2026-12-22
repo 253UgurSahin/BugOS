@@ -14,6 +14,7 @@ in het startmenu met zijn eigen naam en pictogram, en je haalt het weer weg in I
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import shutil
@@ -184,12 +185,10 @@ def _extract_file(appimage: Path, offset: int, map_: Path, name: str) -> Path | 
     return None
 
 
-def lees_info(appimage: Path, file_name: str = "") -> dict:
+def lees_info(appimage: Path) -> dict:
     """Naam, uitleg, categorie, vensterklasse en pictogram (tijdelijk bestand) uit de AppImage. Lukt het niet, dan
-    de bestandsnaam: 'Krita-5.2.6-x86_64.AppImage' wordt 'Krita'. file_name: the name the file had, when it is
-    already under a temporary one (installeer)."""
-    stem = Path(file_name or appimage.name).stem
-    naam_bestand = re.split(r"[-_ ]v?\d", stem, maxsplit=1)[0] or stem
+    de bestandsnaam: 'Krita-5.2.6-x86_64.AppImage' wordt 'Krita'."""
+    naam_bestand = re.split(r"[-_ ]v?\d", appimage.stem, maxsplit=1)[0] or appimage.stem
     info = {"naam": _schoon(naam_bestand.replace("_", " ").replace("-", " ").strip(), 80) or "Programma",
             "uitleg": "", "categorie": "", "klasse": "", "icoon": None, "id": slug(naam_bestand), "tijdelijk": None}
     # Read without running it: only the squashfs inside, and only when unsquashfs is there.
@@ -246,46 +245,60 @@ def installeer(bron: str | Path) -> tuple[bool, dict | str]:
     if reason := problem(bron):
         return False, reason
     doelmap = apps_map()
+    tijdelijk_doel = doelmap / f".nieuw-{os.getpid()}.AppImage"
+    verplaatst = False
+    info: dict = {}
+    written: list[tuple[Path, Path]] = []   # (temporary file, its place)
+    # Everything is written under a temporary name first, the program itself last. When the disk turns out to be full,
+    # nothing has changed: the download is still where it was, and so is the version you had.
     try:
+        info = lees_info(bron)
+        app_id = info["id"]
+        doel = doelmap / f"{app_id}.AppImage"
+        icoon_regel = "application-x-executable"
+        oude_iconen: list[Path] = []
+        if info["icoon"] is not None and (ext := _icoon_soort(info["icoon"])):
+            icoon_doel = doelmap / "icons" / f"{app_id}{ext}"
+            icoon_doel.parent.mkdir(parents=True, exist_ok=True)
+            oude_iconen = [oud for oud in icoon_doel.parent.glob(f"{app_id}.*") if oud != icoon_doel]
+            written.append((icoon_doel.with_name(f".nieuw-{app_id}{ext}"), icoon_doel))
+            shutil.copyfile(info["icoon"], written[-1][0])
+            icoon_regel = str(icoon_doel)
+        regels = ["[Desktop Entry]", "Type=Application", f"Name={info['naam']}"]
+        if info["uitleg"]:
+            regels.append(f"Comment={info['uitleg']}")
+        regels += [f"Exec=bugos-appimage start {_exec_pad(doel)} %U", f"Icon={icoon_regel}",
+                   f"Categories={info['categorie'] or 'Utility;'}", "Terminal=false", f"{SLEUTEL}={doel}"]
+        if info["klasse"]:
+            regels.append(f"StartupWMClass={info['klasse']}")
+        starters_map().mkdir(parents=True, exist_ok=True)
+        starter = starters_map() / f"{VOORVOEGSEL}{app_id}.desktop"
+        written.append((starter.with_suffix(".nieuw"), starter))
+        written[-1][0].write_text("\n".join(regels) + "\n")
         doelmap.mkdir(parents=True, exist_ok=True)
-        tijdelijk_doel = doelmap / f".nieuw-{os.getpid()}.AppImage"
         if Path.home() in bron.parents and bron.parent != doelmap:
             shutil.move(str(bron), tijdelijk_doel)
             verplaatst = True
         else:
             shutil.copy2(bron, tijdelijk_doel)
-            verplaatst = False
-    except OSError as e:
-        return False, "geen-ruimte" if getattr(e, "errno", 0) == 28 else "mislukt"
-    if not maak_uitvoerbaar(tijdelijk_doel):
-        tijdelijk_doel.unlink(missing_ok=True)
-        return False, "mislukt"
-    info = lees_info(tijdelijk_doel, bron.name)
-    app_id = info["id"]
-    doel = doelmap / f"{app_id}.AppImage"
-    os.replace(tijdelijk_doel, doel)   # een oudere versie van hetzelfde programma wordt vervangen
-    icoon_regel = "application-x-executable"
-    if info["icoon"] is not None and (ext := _icoon_soort(info["icoon"])):
-        (doelmap / "icons").mkdir(exist_ok=True)
-        for oud in (doelmap / "icons").glob(f"{app_id}.*"):
+        if not maak_uitvoerbaar(tijdelijk_doel):
+            raise PermissionError("cannot make the AppImage executable")
+        os.replace(tijdelijk_doel, doel)   # een oudere versie van hetzelfde programma wordt vervangen
+        for nieuw, plek in written:
+            os.replace(nieuw, plek)
+        for oud in oude_iconen:
             oud.unlink(missing_ok=True)
-        icoon_doel = doelmap / "icons" / f"{app_id}{ext}"
-        shutil.copyfile(info["icoon"], icoon_doel)
-        icoon_regel = str(icoon_doel)
-    if info["tijdelijk"]:
-        shutil.rmtree(info["tijdelijk"], ignore_errors=True)
-    regels = ["[Desktop Entry]", "Type=Application", f"Name={info['naam']}"]
-    if info["uitleg"]:
-        regels.append(f"Comment={info['uitleg']}")
-    regels += [f"Exec=bugos-appimage start {_exec_pad(doel)} %U", f"Icon={icoon_regel}",
-               f"Categories={info['categorie'] or 'Utility;'}", "Terminal=false", f"{SLEUTEL}={doel}"]
-    if info["klasse"]:
-        regels.append(f"StartupWMClass={info['klasse']}")
-    starters_map().mkdir(parents=True, exist_ok=True)
-    starter = starters_map() / f"{VOORVOEGSEL}{app_id}.desktop"
-    nieuw = starter.with_suffix(".nieuw")
-    nieuw.write_text("\n".join(regels) + "\n")
-    os.replace(nieuw, starter)
+    except OSError as e:
+        for nieuw, _plek in written:
+            nieuw.unlink(missing_ok=True)
+        if not verplaatst:
+            tijdelijk_doel.unlink(missing_ok=True)
+        elif tijdelijk_doel.exists():
+            shutil.move(tijdelijk_doel, bron)
+        return False, "geen-ruimte" if e.errno == errno.ENOSPC else "mislukt"
+    finally:
+        if info.get("tijdelijk"):
+            shutil.rmtree(info["tijdelijk"], ignore_errors=True)
     if shutil.which("update-desktop-database"):
         subprocess.run(["update-desktop-database", str(starters_map())], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, check=False)

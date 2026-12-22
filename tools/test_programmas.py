@@ -276,6 +276,44 @@ klopt(ai.installeer(arm) == (False, "other-processor") and arm.is_file(), "an Ap
 klopt(ai.installeer(half) == (False, "incomplete") and half.is_file(), "half a download: refused, and it stays in Downloads")
 klopt([a["id"] for a in ai.lijst()] == known, "neither of them is in the start menu")
 
+
+def disk_full_at(path: Path) -> None:
+    """Writing this file gives the real 'No space left on device'."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)
+    path.symlink_to("/dev/full")
+
+
+def try_install(appimage: Path):
+    try:
+        return ai.installeer(appimage)
+    except OSError as e:
+        return e
+
+
+def left_behind() -> list[str]:
+    return [p.name for folder in (ai.apps_map(), ai.starters_map()) for p in folder.rglob("*") if "nieuw" in p.name]
+
+
+# The disk is full while an AppImage is installed (B044): the download stays where it was, the version you had is still
+# there, and no hidden half copy fills the last of the disk.
+paint = THUIS / "Downloads" / "Paint-1.0.AppImage"
+paint.write_bytes(appimage_header() + b"DWARFS version 1")
+ai.installeer(paint)
+paint = THUIS / "Downloads" / "Paint-2.0.AppImage"
+paint.write_bytes(appimage_header() + b"DWARFS version 2")
+disk_full_at(ai.starters_map() / f"{ai.VOORVOEGSEL}paint.nieuw")
+got = try_install(paint)
+klopt(got == (False, "geen-ruimte"), f"no room for the start menu entry: 'geen-ruimte' ({got!r})")
+klopt(paint.is_file() and (ai.apps_map() / "paint.AppImage").read_bytes().endswith(b"version 1") and not left_behind(),
+      f"... and the new download and the old version are both still there, nothing is left behind ({left_behind()})")
+stick_file = TMP / "Paint-2.0.AppImage"
+stick_file.write_bytes(appimage_header() + b"DWARFS version 2")
+disk_full_at(ai.apps_map() / f".nieuw-{os.getpid()}.AppImage")
+got = try_install(stick_file)
+klopt(got == (False, "geen-ruimte") and stick_file.is_file() and not left_behind(),
+      f"no room for a copy from a USB stick: 'geen-ruimte', and no half copy stays on the disk ({got!r}, {left_behind()})")
+
 klopt(ai.installeer(elf) == (False, "geen-appimage"), "installeren van iets dat geen AppImage is: nee")
 klopt(not ai.verwijder("../../etc") and not ai.verwijder("bestaat-niet"), "verwijderen: alleen een veilige, bekende naam")
 
@@ -350,6 +388,18 @@ if echt:
     shutil.copy2(bron, tweede)
     stap["f"] = step_open_fails
     venster_ai.venster(tweede)
+
+def step_disk_full(w):
+    w.hoofd.click()
+    klopt((w.melding.soort, w.melding.tekst.text()) == ("fout", "Je computer is vol. Maak eerst ruimte en probeer het dan "
+                                                                "nog eens.") and w.hoofd.isEnabled(),
+          f"window: the disk is full: it says so, and you can try again ({w.melding.tekst.text()!r})")
+
+
+disk_full_at(ai.starters_map() / f"{ai.VOORVOEGSEL}paint.nieuw")
+stap["f"] = step_disk_full
+venster_ai.venster(paint)
+ai.verwijder("paint")
 
 for file, reason in ((arm, "andere processor"), (half, "kapot of niet helemaal gedownload")):
     def step_refused(w):
