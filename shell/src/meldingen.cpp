@@ -22,6 +22,7 @@
 #include <QTimeZone>
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace {
@@ -348,8 +349,14 @@ uint Meldingen::plaats(const Kaart &k, uint vervang, Bron bron)
         m_lijst[plek] = kaartje;
     } else {
         m_lijst.append(kaartje);
-        while (m_lijst.size() > MAX_KAARTJES)
-            weg(m_lijst.first().toMap().value(QStringLiteral("id")).toUInt(), 1);
+        while (m_lijst.size() > MAX_KAARTJES) {
+            // The oldest one goes, but not one that waits for you, unless they all do (the last one is the new one).
+            const auto last = std::prev(m_lijst.cend());
+            const auto old = std::find_if(m_lijst.cbegin(), last, [](const QVariant &card) {
+                return !card.toMap().value(QStringLiteral("dringend")).toBool();
+            });
+            weg((old == last ? m_lijst.first() : *old).toMap().value(QStringLiteral("id")).toUInt(), 1);
+        }
     }
 
     delete m_klokken.take(id);

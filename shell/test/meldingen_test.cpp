@@ -507,6 +507,18 @@ int main(int argc, char *argv[])
                                     {app, 0u, icoon, kop, tekst, QStringList(), hints, 5000});
         return a.arguments().value(0).toUInt();
     };
+    // More than five cards at once: the oldest goes, but not one that waits for you (B217).
+    const uint waits = notify(QStringLiteral("Power"), QString(), QStringLiteral("Battery almost empty"), QString(),
+                              {{QStringLiteral("urgency"), QVariant::fromValue(uchar(2))}});
+    QList<uint> many;
+    for (int i = 0; i < 6; ++i)
+        many << notify(QStringLiteral("Chat"), QString(), QStringLiteral("Message %1").arg(i), QString(), {});
+    klopt(!kaartje(meldingen, waits).isEmpty() && kaartje(meldingen, many.at(0)).isEmpty() && kaartje(meldingen, many.at(1)).isEmpty()
+              && !kaartje(meldingen, many.at(2)).isEmpty() && !kaartje(meldingen, many.at(5)).isEmpty() && meldingen.lijst().size() == 5,
+          "six messages after an urgent one: the urgent card stays, the oldest messages go to the notification centre");
+    meldingen.trekIn(waits);
+    for (const uint id : many)
+        meldingen.trekIn(id);
     // Jouw keuze in Instellingen > Meldingen: deze app geen kaartjes (wel in het centrum), die ook niet in het centrum.
     schrijf(T + QStringLiteral("/config/plasmanotifyrc"),
             "[Applications][org.example.Stil]\nShowPopups=false\n\n[Applications][org.example.Weg]\nShowInHistory=false\n");

@@ -3174,6 +3174,33 @@ klopt(len(_names) >= 2 and set(_names) == {_spoken}, f"a screen reader reads a n
 QMetaObject.invokeMethod(root, "sluitAlles")
 meldingen.zet_geschiedenis([], 0)
 
+# Several notifications at once on a small screen: the pile was higher than the screen, and the oldest cards, the urgent one that
+# waits for you too, were above its upper edge (B217). What does not fit waits in the notification centre.
+_long_text = ("Hi, are you coming to the meeting this afternoon? We moved it to three o'clock because the big room is taken. "
+              "Bring the printed plan with you, and tell Sam that he has to be there too. See you later!")
+_five = [{"id": 50 + n, "app": "Chat", "icoon": "", "kop": f"Person {n}", "tekst": _long_text, "standaard": True, "dringend": n == 1,
+          "knoppen": [{"sleutel": "reply", "tekst": "Reply"}, {"sleutel": "read", "tekst": "Mark as read"}]} for n in range(1, 6)]
+_room = meld_v.screen().size().height() - root.property("paneelRuimte") - 2 * meld_v.property("marge")
+
+
+def _pile(cards) -> tuple[list[str], bool]:
+    """Which of these cards you see, and whether all of them are on the screen, next to the taskbar."""
+    meldingen.zet(cards)
+    wacht(300)
+    seen = [i for i in meld_v.contentItem().childItems()[0].childItems() if i.isVisible() and i.property("melding") is not None]
+    names = [(m.toVariant() if hasattr(m, "toVariant") else m)["kop"] for m in (i.property("melding") for i in seen)]
+    return names, 0 < meld_v.height() <= _room and all(i.y() + i.height() <= meld_v.height() for i in seen)
+
+
+_piles = [_pile(_five)]
+meldingen.sluit(55)
+_piles.append(_pile(meldingen._lijst))
+_piles.append(_pile([dict(c, tekst="", knoppen=[]) for c in _five]))
+klopt(_piles == [(["Person 1", "Person 4", "Person 5"], True), (["Person 1", "Person 3", "Person 4"], True),
+                 ([f"Person {n}" for n in range(1, 6)], True)],
+      f"five notifications at once: as many as fit, the urgent one and the newest; close one and the next is there ({_piles}, {_room})")
+meldingen.zet([])
+
 # ------------------------------------------------------------------------------------- true black (OLED)
 # Settings > Appearance > True black: bugos-theme applies the colour scheme BugOSBlack, whose window colour is pure
 # black. The shell follows the system palette: the taskbar, every pop-up and the desktop are then #000000, and the

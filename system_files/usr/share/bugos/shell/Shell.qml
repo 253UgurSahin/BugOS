@@ -1558,6 +1558,7 @@ Houder {
         screen: root.hoofdScherm
         width: Math.round(380 * root.schaal)
         height: Math.max(1, kaartjes.implicitHeight)
+        readonly property real room: (screen ? screen.height : 800) - root.paneelRuimte - 2 * marge
         // KWin closes this window when its monitor goes away. Make a new one a moment later, on a monitor that is left; the
         // cards stayed invisible, and an urgent one, which waits for you, kept every later card away as well (B195).
         property bool closed: false
@@ -1577,11 +1578,24 @@ Houder {
             width: parent.width
             spacing: 8
             Repeater {
+                id: cards
                 model: meldingen.lijst
                 delegate: Melding {
                     id: card
                     required property var modelData
+                    required property int index
                     width: kaartjes.width
+                    // As many cards as fit on the screen: the urgent ones first, then the newest. The others are in the
+                    // notification centre, and come back here when there is room again.
+                    visible: {
+                        let taken = 0
+                        for (let i = 0; i < cards.count; i++) {
+                            const other = cards.itemAt(i)
+                            if (other && (other.modelData.dringend === modelData.dringend ? i > index : other.modelData.dringend))
+                                taken += other.height + kaartjes.spacing
+                        }
+                        return taken === 0 || taken + height <= cardWindow.room
+                    }
                     melding: modelData
                     o: root.o
                     tr: root.tr
