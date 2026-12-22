@@ -9,7 +9,7 @@ Where it reads:
     trigger). One device per controller (a DualSense's touchpad and motion nodes are not joysticks). Steam Input's
     virtual controllers (made by Steam while it runs, under /devices/virtual) are left out: they are the same
     controller again. Why a device is left out goes to the journal.
-  * Bluetooth: the paired devices of BlueZ with the icon input-gaming (bluetoothctl, bugos_config_netwerk), also when
+  * Bluetooth: the paired devices of BlueZ with the icon input-gaming (bugos_config_netwerk), also when
     they are not connected now; matched to the input device by address (its 'uniq').
   * the battery: UPower ('upower --dump': the device with the same native-path as the controller's power_supply, or
     the BlueZ device with its address), else the power_supply in /sys itself.

@@ -1729,9 +1729,14 @@ class BluetoothPagina(Blad):
         self.andere_kop.hide()
         self.andere.hide()
 
+    @staticmethod
+    def lees() -> tuple:
+        heeft = bi.VOORBEELD or bi.bt_hardware()
+        stand = bi.bt_objecten() if heeft else bi.BtStand()
+        return stand.aan, bi.bt_apparaten(stand), heeft, bi.bt_hard_uit()
+
     def ververs(self) -> None:
-        op_achtergrond(self, lambda: tegelijk(bi.bt_aan, bi.bt_apparaten, lambda: bi.VOORBEELD or bi.bt_hardware(),
-                                              bi.bt_hard_uit), self.toon)
+        op_achtergrond(self, self.lees, self.toon)
         op_achtergrond(self, gear.peripheral_batteries, self.toon_andere)
 
     def toon_andere(self, batterijen) -> None:

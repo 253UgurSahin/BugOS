@@ -773,6 +773,75 @@ klopt(bi.lees_bt_objecten("Call failed: Could not activate remote peer 'org.blue
 _o, _st = vang(bi.bt_objecten, antwoord=lambda c: (1, ""))
 klopt(_st == bi.BtStand() and _o and _o[0][0][:4] == ("busctl", "--system", "--json=short", "--timeout=5"),
       f"bluetooth: lezen met busctl; lukt het niet, dan een lege stand ({_o[:1]})")
+# B318: a USB stick with Bluetooth in a computer that has Bluetooth already: two adapters, and BlueZ names the newest one
+# first. Pairing took the first by name (hci0), the list and the switch only the newest (hci1).
+
+
+def _two(on=("hci1", "hci0"), **devices) -> str:
+    """What BlueZ says; devices: hci0_01=(name, paired, connected) is device AA:BB:CC:DD:EE:01 on the adapter hci0."""
+    def put(**values):
+        return {k: {"type": "x", "data": v} for k, v in values.items()}
+    objects = {f"/org/bluez/{a}": {"org.bluez.Adapter1": put(Powered=a in on, PowerState="on" if a in on else "off")}
+               for a in ("hci1", "hci0")}
+    for key, (name, paired, connected) in devices.items():
+        adapter, number = key.split("_")
+        objects[f"/org/bluez/{adapter}/dev_AA_BB_CC_DD_EE_{number}"] = {"org.bluez.Device1": put(
+            Address=f"AA:BB:CC:DD:EE:{number}", Alias=name, Paired=paired, Connected=connected, Icon="audio-headset",
+            Adapter=f"/org/bluez/{adapter}")}
+    return json.dumps({"type": "a{oa{sa{sv}}}", "data": [objects]})
+
+
+def _bluez(world: str, refuse=()):
+    """The answers of busctl: BlueZ's objects, and 'no' for every command that has one of these words."""
+    return lambda c, *_i: ((0, world, "") if "GetManagedObjects" in c else
+                           (1, "", "Call failed: Resource Not Ready") if any(w in x for w in refuse for x in c) else (0, "", ""))
+
+
+def bluetooth(function, *args, world: str, refuse=()):
+    """(what BlueZ was asked, the answer) with these adapters and devices."""
+    answer = _bluez(world, refuse)
+    (_sys318 / "class" / "bluetooth" / "hci0").mkdir(parents=True, exist_ok=True)
+    before, os.environ["BUGOS_SYS"] = os.environ.get("BUGOS_SYS", ""), str(_sys318)
+    asked, result = vang(function, *args, antwoord=lambda c: answer(c)[:2], antwoord_nm=answer)
+    os.environ["BUGOS_SYS"] = before
+    return [" ".join(c[0][c[0].index("org.bluez") + 1:]) for c in asked if "org.bluez" in c[0]
+            and "GetManagedObjects" not in c[0]], result
+
+
+_sys318 = TMP / "sys-b318"
+_world = _two(hci1_01=("Headphones", False, False), hci0_01=("Headphones", True, True), hci0_02=("Mouse", True, False),
+              hci1_02=("Mouse", True, True), hci1_03=("Speaker", False, False), hci0_03=("Speaker", False, False))
+_stand = bi.lees_bt_objecten(_world)
+klopt(_stand.adapter == "/org/bluez/hci1" and [g.pad for g in bi.bt_nieuw(_stand)] ==
+      ["/org/bluez/hci1/dev_AA_BB_CC_DD_EE_03"],
+      f"B318: pairing uses the adapter that BlueZ names first, and offers nothing that is paired already ({_stand.adapter})")
+_asked, _list = bluetooth(bi.bt_apparaten, world=_world)
+klopt([(a.naam, a.verbonden) for a in _list] == [("Headphones", True), ("Mouse", True)],
+      f"B318: the list has the devices of both adapters, each once ({[(a.naam, a.verbonden) for a in _list]})")
+_one_on = _two(on=("hci0",))
+klopt(bi.lees_bt_objecten(_one_on).adapter == "/org/bluez/hci0" and bluetooth(bi.bt_aan, world=_one_on)[1] is True
+      and bluetooth(bi.bt_aan, world=_two(on=()))[1] is False,
+      "B318: Bluetooth is on when one adapter is on, and that is the one to pair with")
+for _on, _word in ((False, "false"), (True, "true")):
+    _asked, _ok = bluetooth(bi.zet_bt, _on, world=_world)
+    klopt(_ok and _asked == [f"/org/bluez/{a} org.bluez.Adapter1 Powered b {_word}" for a in ("hci1", "hci0")],
+          f"B318: the switch sets every adapter ({_asked})")
+klopt(bluetooth(bi.zet_bt, False, world=_world, refuse=("hci0",))[1] is False
+      and bluetooth(bi.zet_bt, True, world=_world, refuse=("hci0",))[1] is True,
+      "B318: off is only off when every adapter is off; on works when one does")
+_asked, _ok = bluetooth(bi.bt_verbind, "AA:BB:CC:DD:EE:01", False, world=_world)
+klopt(_ok and _asked == ["/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01 org.bluez.Device1 Disconnect"],
+      f"B318: Disconnect goes to the adapter that has the device ({_asked})")
+_asked, _ok = bluetooth(bi.bt_verbind, "AA:BB:CC:DD:EE:02", True, world=_world, refuse=("/org/bluez/hci0/",))
+klopt(_ok and [x.split("/")[3] for x in _asked] == ["hci0", "hci1"],
+      f"B318: Connect tries the other adapter when the first one cannot ({_asked})")
+_asked, _why = bluetooth(bi.bt_vergeet, "AA:BB:CC:DD:EE:02", world=_world)
+klopt(_asked == [f"/org/bluez/{a} org.bluez.Adapter1 RemoveDevice o /org/bluez/{a}/dev_AA_BB_CC_DD_EE_02"
+                 for a in ("hci0", "hci1")], f"B318: Forget forgets it on both ({_asked})")
+_named = _two(hci0_01=("My name for it", True, False), hci0_02=("AA-BB-CC-DD-EE-02", True, False))
+klopt([a.naam for a in bluetooth(bi.bt_apparaten, world=_named)[1]] == ["My name for it", "AA:BB:CC:DD:EE:02"],
+      "bluetooth: a device has the name that you gave it; without any name it is its address")
+
 # 5. wat voor apparaat
 _soorten_bt = {i: bi.bt_soort(i) for i in ("audio-headset", "audio-card", "input-mouse", "input-keyboard", "input-gaming",
                                            "phone", "computer", "", "iets-anders")}

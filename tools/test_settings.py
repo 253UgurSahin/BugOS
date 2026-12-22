@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test van BugOS Instellingen: lezen we de uitvoer van nmcli, bluetoothctl, pactl, kscreen-doctor, busctl,
+"""Test van BugOS Instellingen: lezen we de uitvoer van nmcli, BlueZ, pactl, kscreen-doctor, busctl,
 timedatectl, lpstat en de KDE-bestanden goed? En opent het venster met elke pagina (met voorbeeldgegevens,
 er verandert niets aan je computer)?
 
@@ -50,13 +50,27 @@ klopt(not next(n for n in netten if n.naam == "Bibliotheek gratis").beveiligd, "
 klopt(bi.splits_nmcli("a\\\\b:c") == ["a\\b", "c"], "wifi: een \\ in een naam gaat goed")
 
 # 2. bluetooth
-klopt(bi.lees_bt_aan("Controller 00:11 BugOS [default]\n\tPowered: yes\n\tDiscoverable: no\n"), "bluetooth: aan")
-klopt(not bi.lees_bt_aan("Controller 00:11 BugOS\n\tPowered: no\n"), "bluetooth: uit")
-klopt(bi.lees_bt_apparaten("Device AA:BB:CC:DD:EE:01 Koptelefoon van Bugie\nDevice 11:22:33:44:55:66 Muis\n")
-      == [("AA:BB:CC:DD:EE:01", "Koptelefoon van Bugie"), ("11:22:33:44:55:66", "Muis")], "bluetooth: apparaten")
-info = bi.lees_bt_info("AA:BB:CC:DD:EE:01", "Koptelefoon", "\tName: Koptelefoon\n\tIcon: audio-headset\n"
-                       "\tConnected: yes\n\tBattery Percentage: 0x50 (80)\n")
-klopt(info.verbonden and info.soort == "audio-headset" and info.batterij == 80, "bluetooth: verbonden, soort, batterij")
+def bluez(on: bool) -> str:
+    """BlueZ's own list (busctl --json=short), with one adapter, paired headphones and a mouse nearby."""
+    def put(**values):
+        return {k: {"type": "x", "data": v} for k, v in values.items()}
+    return json.dumps({"data": [{
+        "/org/bluez/hci0": {"org.bluez.Adapter1": put(Powered=on)},
+        "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": {
+            "org.bluez.Device1": put(Address="AA:BB:CC:DD:EE:01", Alias="Koptelefoon van Bugie", Icon="audio-headset",
+                                     Paired=True, Connected=on, Adapter="/org/bluez/hci0"),
+            "org.bluez.Battery1": put(Percentage=80)},
+        "/org/bluez/hci0/dev_11_22_33_44_55_66": {
+            "org.bluez.Device1": put(Address="11:22:33:44:55:66", Alias="Muis", Paired=False, Connected=False,
+                                     Adapter="/org/bluez/hci0")}}]})
+
+
+klopt(bi.lees_bt_objecten(bluez(True)).aan and not bi.lees_bt_objecten(bluez(False)).aan, "bluetooth: aan en uit")
+bi.VOORBEELD, _sample = False, bi.VOORBEELD
+info = bi.bt_apparaten(bi.lees_bt_objecten(bluez(True)))
+bi.VOORBEELD = _sample
+klopt(info == [bi.Apparaat("AA:BB:CC:DD:EE:01", "Koptelefoon van Bugie", "audio-headset", True, 80)],
+      f"bluetooth: only what is paired, with its name, kind, battery and whether it is connected ({info})")
 
 # 3. geluid (pactl -f json list sinks)
 sinks = json.dumps([

@@ -1,4 +1,4 @@
-"""BugOS Instellingen: wifi (nmcli) en bluetooth (bluetoothctl).
+"""BugOS Instellingen: wifi (nmcli) en bluetooth (BlueZ, with busctl).
 
 Hoort bij bugos_config (importeer het via daar). draai, VOORBEELD, _VB en de KDE-hulpjes komen via
 bugos_config (_c.draai), zodat een test die bi.draai of bi.VOORBEELD vervangt dat ook hier ziet.
@@ -677,34 +677,6 @@ class Apparaat:
     batterij: int | None
 
 
-def lees_bt_aan(uitvoer: str) -> bool:
-    return any(r.strip() == "Powered: yes" for r in uitvoer.splitlines())
-
-
-def lees_bt_apparaten(uitvoer: str) -> list[tuple[str, str]]:
-    """Uit: bluetoothctl devices Paired -> [(adres, naam)]."""
-    lijst = []
-    for regel in uitvoer.splitlines():
-        m = re.match(r"^Device ([0-9A-F:]{17}) (.+)$", regel.strip())
-        if m:
-            lijst.append((m.group(1), m.group(2)))
-    return lijst
-
-
-def lees_bt_info(adres: str, naam: str, uitvoer: str) -> Apparaat:
-    soort, verbonden, batterij = "", False, None
-    for regel in uitvoer.splitlines():
-        regel = regel.strip()
-        if regel.startswith("Icon:"):
-            soort = regel.split(":", 1)[1].strip()
-        elif regel.startswith("Connected:"):
-            verbonden = regel.endswith("yes")
-        elif regel.startswith("Battery Percentage:"):
-            m = re.search(r"\((\d+)\)", regel)
-            batterij = int(m.group(1)) if m else None
-    return Apparaat(adres, naam, soort, verbonden, batterij)
-
-
 def wifi_hardware() -> bool:
     """Is there a Wi-Fi adapter? A quick look in /sys, for Settings while it opens; heeft_wifi() asks NetworkManager."""
     if _c.VOORBEELD:
@@ -714,8 +686,7 @@ def wifi_hardware() -> bool:
 
 
 def bt_hardware() -> bool:
-    """Heeft deze computer bluetooth? Zonder (veel pc's) start bluetoothd niet, en wacht 'bluetoothctl'
-    tot zijn tijd op is: dan vragen we het niet eens."""
+    """Heeft deze computer bluetooth? Zonder (veel pc's) start bluetoothd niet: dan vragen we het niet eens."""
     sys_ = Path(os.environ.get("BUGOS_SYS", "/sys"))
     try:
         if any((sys_ / "class" / "bluetooth").iterdir()):
@@ -737,30 +708,41 @@ def bt_hardware() -> bool:
 def bt_aan() -> bool:
     if _c.VOORBEELD:
         return _c._VB["bt"]
-    if not bt_hardware():
-        return False
-    return lees_bt_aan(_c.draai("bluetoothctl", "show", timeout=5)[1])
+    return bt_hardware() and bt_objecten().aan
+
+
+def _bluez(*vraag: str, seconden: int = 5) -> tuple[bool, str]:
+    """(gelukt, what BlueZ said) of one busctl call; busctl has a reliable exit code, bluetoothctl does not."""
+    code, _uit, fout = _c.draai_nm("busctl", "--system", f"--timeout={seconden}", *vraag, timeout=seconden + 3)
+    return code == 0, fout.strip()
 
 
 def zet_bt(aan: bool) -> bool:
+    """Every Bluetooth adapter on or off: a computer with Bluetooth and a USB stick with it has two (B318)."""
     if _c.VOORBEELD:
         _c._VB["bt"] = aan
         return True
     if not bt_hardware():
-        return False   # geen bluetooth in deze computer: niet 8 seconden op bluetoothctl wachten (U157)
+        return False   # geen bluetooth in deze computer: niets vragen (U157)
+    adapters = bt_objecten().adapters if not aan else []
     if aan and shutil.which("rfkill"):
         _c.draai("rfkill", "unblock", "bluetooth")
+    if aan:
         # Na de vliegtuigstand komt de bluetooth-kaart pas even later terug: wachten tot hij er is (zoals Help, U290)
         # (U499).
         import time as _tijd
         for _ in range(10):
-            if "Controller" in _c.draai("bluetoothctl", "show", timeout=3)[1]:
+            adapters = bt_objecten().adapters
+            if adapters:
                 break
             _tijd.sleep(0.5)
-    return _c.draai("bluetoothctl", "power", "on" if aan else "off", timeout=8)[0] == 0
+    gelukt = [_bluez("set-property", "org.bluez", a, "org.bluez.Adapter1", "Powered", "b", "true" if aan else "false",
+                     seconden=8)[0] for a in adapters]
+    return any(gelukt) if aan else bool(gelukt) and all(gelukt)
 
 
-def bt_apparaten() -> list[Apparaat]:
+def bt_apparaten(stand: BtStand | None = None) -> list[Apparaat]:
+    """The paired devices of every adapter; one that two adapters know is in the list once."""
     if _c.VOORBEELD:
         lijst = [Apparaat("AA:BB:CC:DD:EE:01", "Bugie's headphones", "audio-headset", False, 80),
                  Apparaat("AA:BB:CC:DD:EE:02", t("Muis", "Mouse"), "input-mouse", False, None),
@@ -771,27 +753,45 @@ def bt_apparaten() -> list[Apparaat]:
         for a in lijst:
             a.verbonden = a.adres in _c._VB["bt_verbonden"]
         return lijst
-    if not bt_hardware():
-        return []
-    code, uit = _c.draai("bluetoothctl", "devices", "Paired", timeout=5)
-    paren = lees_bt_apparaten(uit)
-    if code != 0 or not paren:
-        paren = lees_bt_apparaten(_c.draai("bluetoothctl", "paired-devices", timeout=5)[1])
-    return [lees_bt_info(a, n, _c.draai("bluetoothctl", "info", a, timeout=5)[1]) for a, n in paren]
+    if stand is None:
+        if not bt_hardware():
+            return []
+        stand = bt_objecten()
+    gevonden: dict[str, Apparaat] = {}
+    for g in stand.apparaten:
+        if g.gekoppeld:
+            a = gevonden.setdefault(g.adres, Apparaat(g.adres, g.naam or g.adres, g.soort, False, None))
+            a.verbonden = a.verbonden or g.verbonden
+            a.batterij = g.batterij if a.batterij is None else a.batterij
+    return list(gevonden.values())
+
+
+def _bt_paden(adres: str) -> list[BtGevonden]:
+    """This paired device, as each adapter knows it."""
+    return [g for g in bt_objecten().apparaten if g.adres == adres and g.gekoppeld]
 
 
 def bt_verbind(adres: str, aan: bool) -> bool:
     if _c.VOORBEELD:
         (_c._VB["bt_verbonden"].add if aan else _c._VB["bt_verbonden"].discard)(adres)
         return True
-    return _c.draai("bluetoothctl", "connect" if aan else "disconnect", adres, timeout=20)[0] == 0
+    if aan:
+        return any(_bt_connect(g.pad) for g in _bt_paden(adres))   # the first adapter that can
+    return all(_bluez("call", "org.bluez", g.pad, "org.bluez.Device1", "Disconnect", seconden=20)[0]
+               for g in _bt_paden(adres) if g.verbonden)
+
+
+def _bt_connect(pad: str) -> bool:
+    ok, fout = _bluez("call", "org.bluez", pad, "org.bluez.Device1", "Connect", seconden=20)
+    return ok or "alreadyconnected" in fout.lower().replace(" ", "")
 
 
 def bt_vergeet(adres: str) -> bool:
     if _c.VOORBEELD:
         VB_NET["bt_gekoppeld"].discard(adres)
         return True
-    return _c.draai("bluetoothctl", "remove", adres, timeout=10)[0] == 0
+    return all([_bluez("call", "org.bluez", g.pad.rsplit("/", 1)[0], "org.bluez.Adapter1", "RemoveDevice", "o", g.pad,
+                       seconden=10)[0] for g in _bt_paden(adres)])
 
 
 # ------------------------------------------------- een nieuw apparaat koppelen ---
@@ -812,10 +812,11 @@ class BtGevonden:
 
 @dataclass
 class BtStand:
-    adapter: str = ""        # "" = geen bluetooth (meer)
-    aan: bool = False
+    adapter: str = ""        # the one to search and pair with: the first that is on; "" = geen bluetooth (meer)
+    aan: bool = False        # is there one that is on?
     stroom: str = ""         # PowerState: on, off, off-enabling, on-disabling, off-blocked
-    apparaten: list[BtGevonden] = field(default_factory=list)
+    apparaten: list[BtGevonden] = field(default_factory=list)   # of every adapter
+    adapters: list[str] = field(default_factory=list)           # in BlueZ's order, the newest first
 
 
 VB_BT_GEVONDEN = [   # de voorbeeldstand: wat 'zoeken' vindt
@@ -854,23 +855,20 @@ def lees_bt_objecten(tekst: str) -> BtStand:
         except (KeyError, TypeError):
             return anders
 
-    adapter = next((p for p in sorted(objecten) if isinstance(objecten[p], dict) and "org.bluez.Adapter1" in objecten[p]),
-                   "")
-    if not adapter:
+    adapters = [p for p, i in objecten.items() if isinstance(i, dict) and "org.bluez.Adapter1" in i]
+    if not adapters:
         return BtStand()
-    a = objecten[adapter]
-    stand = BtStand(adapter, bool(waarde(a, "org.bluez.Adapter1", "Powered", False)),
-                    str(waarde(a, "org.bluez.Adapter1", "PowerState", "") or ""))
-    for pad in sorted(objecten):
-        ifaces = objecten[pad]
+    aan = [p for p in adapters if waarde(objecten[p], "org.bluez.Adapter1", "Powered", False)]
+    adapter = (aan or adapters)[0]
+    stand = BtStand(adapter, bool(aan), str(waarde(objecten[adapter], "org.bluez.Adapter1", "PowerState", "") or ""),
+                    adapters=adapters)
+    for pad, ifaces in objecten.items():
         if not isinstance(ifaces, dict) or "org.bluez.Device1" not in ifaces:
             continue
-        if waarde(ifaces, "org.bluez.Device1", "Adapter") != adapter:
-            continue
-        naam = waarde(ifaces, "org.bluez.Device1", "Name")
-        if not naam:
-            alias = str(waarde(ifaces, "org.bluez.Device1", "Alias", "") or "")
-            naam = "" if _ADRES_ALIAS.fullmatch(alias) else alias
+        # The alias is the name, unless somebody gave the device a name of their own; without a name it is the address.
+        naam = str(waarde(ifaces, "org.bluez.Device1", "Alias", "") or "")
+        if not naam or _ADRES_ALIAS.fullmatch(naam):
+            naam = waarde(ifaces, "org.bluez.Device1", "Name")
         rssi = waarde(ifaces, "org.bluez.Device1", "RSSI")
         batterij = waarde(ifaces, "org.bluez.Battery1", "Percentage")
         stand.apparaten.append(BtGevonden(
@@ -895,7 +893,9 @@ def bt_objecten() -> BtStand:
 
 def bt_nieuw(stand: BtStand) -> list[BtGevonden]:
     """De apparaten om te koppelen: nog niet gekoppeld en met een naam, de dichtstbijzijnde eerst."""
-    return sorted((g for g in stand.apparaten if not g.gekoppeld and g.naam),
+    gekoppeld = {g.adres for g in stand.apparaten if g.gekoppeld}
+    return sorted((g for g in stand.apparaten if g.naam and g.adres not in gekoppeld and
+                   g.pad.startswith(stand.adapter + "/")),
                   key=lambda g: (-(g.sterkte if g.sterkte is not None else -999), g.naam.lower()))
 
 
@@ -965,10 +965,7 @@ def bt_vertrouw_en_verbind(pad: str, adres: str = "") -> tuple[bool, bool]:
         return True, True
     if not geldig_bt_pad(pad):
         return False, False
-    vertrouwd = bt_vertrouw(pad, True)
-    code, _uit, fout = _c.draai_nm("busctl", "--system", "--timeout=20", "call", "org.bluez", pad, "org.bluez.Device1",
-                                   "Connect", timeout=25)
-    return vertrouwd, code == 0 or "alreadyconnected" in fout.lower().replace(" ", "")
+    return bt_vertrouw(pad, True), _bt_connect(pad)
 
 
 def bt_hard_uit() -> bool:

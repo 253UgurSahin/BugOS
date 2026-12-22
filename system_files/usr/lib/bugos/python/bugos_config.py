@@ -2,7 +2,7 @@
 
 Elke instelling praat met het gewone gereedschap van Linux/KDE:
   wifi        -> nmcli (NetworkManager)
-  bluetooth   -> bluetoothctl
+  bluetooth   -> BlueZ (busctl)
   geluid      -> pactl (PipeWire)
   scherm      -> kscreen-doctor (grootte), logind (helderheid), KWin (nachtlicht)
   energie     -> power mode: net.hadess.PowerProfiles on D-Bus (tuned-ppd; bugos_power, shared with the quick

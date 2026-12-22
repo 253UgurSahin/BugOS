@@ -240,16 +240,17 @@ else:
 klopt(_pr == "AC", f"U243: lader erin (accu 'Unknown'): de tijden van de lader ({_pr})")
 
 
-# U061: Instellingen vraagt bluetoothctl niets op een computer zonder bluetooth (geen 5 s wachten per vraag).
+# U061: Instellingen vraagt BlueZ niets op een computer zonder bluetooth (geen 5 s wachten per vraag).
+_BLUEZ = ('{"data": [{"/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": {"type": "b", "data": true}}}}]}')
 _sys = Path(tempfile.mkdtemp(prefix="bugos-sys-"))
 os.environ["BUGOS_SYS"] = str(_sys)
 opdr, aan = vang(bi.bt_aan)
 opdr2, lijst = vang(bi.bt_apparaten)
-klopt(aan is False and lijst == [] and not any("bluetoothctl" in c[0] for c in opdr + opdr2),
-      "U061: geen bluetooth-hardware: bluetooth 'uit', geen apparaten, en bluetoothctl niet gevraagd")
+klopt(aan is False and lijst == [] and opdr + opdr2 == [],
+      "U061: geen bluetooth-hardware: bluetooth 'uit', geen apparaten, en BlueZ niet gevraagd")
 (_sys / "class" / "bluetooth" / "hci0").mkdir(parents=True)
-opdr, _ = vang(bi.bt_aan, antwoord=lambda c: (0, "Controller 00:11 X\n\tPowered: yes\n"))
-klopt(any(c[0] == "bluetoothctl" for c in opdr), "U061: met bluetooth-hardware wordt bluetoothctl wel gevraagd")
+opdr, aan = vang(bi.bt_aan, antwoord=lambda c: (0, _BLUEZ))
+klopt(aan is True and any("org.bluez" in c for c in opdr), "U061: met bluetooth-hardware wordt BlueZ wel gevraagd")
 del os.environ["BUGOS_SYS"]
 
 
@@ -842,7 +843,7 @@ _oud_hw = bi.bt_hardware
 bi.bt_hardware = lambda: False
 _opd, _gelukt = vang(bi.zet_bt, True)
 bi.bt_hardware = _oud_hw
-klopt(_gelukt is False and not any(c[0] == "bluetoothctl" for c in _opd), "U157: geen bluetooth: niet aan bluetoothctl vragen")
+klopt(_gelukt is False and _opd == [], "U157: geen bluetooth: niets aan BlueZ vragen")
 venster.ga_naar("bluetooth")
 wacht()
 _btp = venster.paginas["bluetooth"]
@@ -1755,24 +1756,26 @@ wacht()
 _QID518.exec, _QID518.textValue = _oud_exec518, _oud_tv518
 bi.verbind, bi.vergeet_uuids, bi.wifi_uuids = _oud518
 klopt(_weg518 == ["nieuw-9"], f"U518: een verborgen netwerk met een verkeerd wachtwoord blijft niet bewaard ({_weg518})")
-# U499: bluetooth aan na de vliegtuigstand: eerst wachten tot de kaart er is, dan pas 'power on'.
+# U499: bluetooth aan na de vliegtuigstand: eerst wachten tot de kaart er is, dan pas aanzetten.
 _sys499 = Path(tempfile.mkdtemp(prefix="bugos-sys-"))
 (_sys499 / "class" / "bluetooth" / "hci0").mkdir(parents=True)
 _oudsys499 = os.environ.get("BUGOS_SYS")
 os.environ["BUGOS_SYS"] = str(_sys499)
 _n499 = []
 def _antw499(cmd):
-    if cmd[:2] == ("bluetoothctl", "show"):
+    if cmd[-1] == "GetManagedObjects":
         _n499.append(1)
-        return 0, "Controller AA:BB\n" if len(_n499) >= 2 else ""
+        return 0, _BLUEZ if len(_n499) >= 2 else '{"data": [{}]}'
     return 0, ""
+_oud_nm499, bi.draai_nm = bi.draai_nm, lambda *cmd, **kw: (*bi.draai(*cmd, **kw), "")
 _o499, _ = vang(bi.zet_bt, True, antwoord=_antw499)
+bi.draai_nm = _oud_nm499
 if _oudsys499 is None:
     os.environ.pop("BUGOS_SYS", None)
 else:
     os.environ["BUGOS_SYS"] = _oudsys499
-_volg499 = [c[:2] for c in _o499 if c[0] in ("rfkill", "bluetoothctl")]
-klopt(_volg499[:1] == [("rfkill", "unblock")] and _volg499[-1] == ("bluetoothctl", "power") and len(_n499) >= 2,
+_volg499 = [c[:2] if c[0] == "rfkill" else c[-4:] for c in _o499]
+klopt(_volg499[:1] == [("rfkill", "unblock")] and _volg499[-1][1:] == ("Powered", "b", "true") and len(_n499) >= 2,
       f"U499: bluetooth aan wacht tot de kaart terug is ({_volg499})")
 # U474: klok niet vanzelf: 'Klok zelf instellen…' opent het BugOS-venster om de klok te zetten (geen KDE meer).
 _tp474 = venster.paginas["tijd"]
