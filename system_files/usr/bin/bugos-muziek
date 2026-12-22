@@ -35,7 +35,7 @@ from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Segment, TitleBar, but
                       vraag_tekst)
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QLocale, QModelIndex, QPoint, QRect, QRectF, QSize,  # noqa: E402
                             QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
-from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap  # noqa: E402
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPixmap  # noqa: E402
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer  # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView,  # noqa: E402
                                QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton,
@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLay
 INSTELLINGEN = CONFIG / "muziek.json"
 PLAYLISTS = CONFIG / "playlists"     # one .m3u8 per playlist (bugos_music_lists.Playlists)
 HOES = 152          # the album covers (step 8 design)
+PATIENCE = 0.15     # seconds that the window waits for a drive (sp.Reader): one that works answers much sooner
 DATA = Qt.ItemDataRole.UserRole
 
 
@@ -84,16 +85,17 @@ def leeg_hoesje(maat: int, icon: str = "muziek") -> QPixmap:
     return pm
 
 
-def rond_hoesje(data: bytes | None, maat: int) -> QPixmap | None:
-    """Het plaatje uit een muziekbestand, vierkant bijgesneden met ronde hoekjes."""
+def rond_hoesje(data: bytes | None, maat: int) -> QImage | None:
+    """Het plaatje uit een muziekbestand, vierkant bijgesneden met ronde hoekjes. (A QImage: it is made outside the thread
+    of the window, where a QPixmap may not be.)"""
     if not data:
         return None
-    bron = QPixmap()
+    bron = QImage()
     if not bron.loadFromData(data):
         return None
     bron = bron.scaled(maat, maat, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                        Qt.TransformationMode.SmoothTransformation)
-    pm = QPixmap(maat, maat)
+    pm = QImage(maat, maat, QImage.Format.Format_ARGB32_Premultiplied)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -101,7 +103,7 @@ def rond_hoesje(data: bytes | None, maat: int) -> QPixmap | None:
     pad = QPainterPath()
     pad.addRoundedRect(0, 0, maat, maat, maat * 0.08, maat * 0.08)
     p.setClipPath(pad)
-    p.drawPixmap((maat - bron.width()) // 2, (maat - bron.height()) // 2, bron)
+    p.drawImage((maat - bron.width()) // 2, (maat - bron.height()) // 2, bron)
     p.end()
     return pm
 
@@ -338,7 +340,7 @@ class Muziek(QWidget):
             self.inst["mappen"] = [str(muziekmap())]
         self.bib = mz.Bibliotheek(index_pad())
         self.los: dict[str, mz.Nummer] = {}            # nummers van buiten de bibliotheek (dubbelklik in Bestanden)
-        self.wachtrij = mz.Wachtrij.uit_dict(self.inst.get("wachtrij", {}))
+        self.wachtrij = mz.Wachtrij.uit_dict(self.inst.get("wachtrij", {}), bestaat=lambda _p: True)
         self.wachtrij.shuffle = self.inst["shuffle"]
         self.wachtrij.herhaal = self.inst["herhaal"]
         self.zoeker: Zoeker | None = None
@@ -360,9 +362,12 @@ class Muziek(QWidget):
         self.detail_sleutel = None
         self.kop_sub: dict[str, QLabel] = {}     # the small count next to a page title
         self.album_volgorde = 1                  # 0 recent, 1 A–Z, 2 artist
+        self.reader = sp.Reader(self)            # for what has to come from the drives with your music (B566)
         self.hoezen: dict[str, QPixmap | None] = {}   # pad van het eerste nummer -> plaatje (None: geen)
-        self._hoes_rij: list[tuple[str, int]] = []
-        self._hoes_klok = QTimer(self, interval=0, timeout=self._maak_hoes)
+        self._hoes_rij: dict[str, list[str]] = {}     # per folder: the albums (their first song) that wait for their cover
+        self._reading: set[str] = set()          # the covers that are being read, and the folders of _hoes_rij that are busy
+        self._art = ("", "")                     # the song of the picture for the quick menu, and the file of that picture
+        self._opening: tuple[str, bool] | None = None   # the song that waits for its drive, and whether it plays then
         self._fouten = 0
         self._typed = 0.0       # when you typed a letter in a list (eventFilter)
         self._herstel_positie = self.inst["positie"] if self.wachtrij.huidig else 0
@@ -426,6 +431,8 @@ class Muziek(QWidget):
         self.volume.zet(self.inst["volume"])
         sp.zet_volume(self.audio, self.inst["volume"])
         self.thema_veranderd()
+        self.reader.ask(lambda items=self.wachtrij.items: {p for p in items if not os.path.isfile(p)}, self._drop_gone,
+                        PATIENCE, later=self._queue_changed)
         self.vul_alles()
 
         paden = [a for a in args if a and not a.startswith("-")]
@@ -920,8 +927,33 @@ class Muziek(QWidget):
     def nummer(self, pad: str) -> mz.Nummer:
         n = self.bib.nummers.get(pad) or self.los.get(pad)
         if n is None:
-            n = self.los[pad] = mz.lees(pad)[0]
+            self._know([pad])
+            n = self.los.get(pad) or mz.Nummer(pad=pad)
         return n
+
+    def _know(self, paden: list[str]) -> None:
+        """Read the songs that are not known yet, in one go. A song has the name of its file until its drive answers."""
+        new = [p for p in dict.fromkeys(paden) if p not in self.bib.nummers and p not in self.los]
+        if new:
+            self.los.update({p: mz.Nummer(pad=p) for p in new})
+            self.reader.ask(lambda: {p: mz.lees(p)[0] for p in new}, self.los.update, PATIENCE, later=self._known)
+
+    def _known(self) -> None:
+        self.vul_wachtrij()
+        if self.radio is None and getattr(self, "_nu_pad", None):
+            self._toon_nu(self._nu_pad)
+        if self.detail_soort == "lijst" and self.stapel.currentWidget() is self.p_detail:
+            self._vul_detail()
+
+    def _drop_gone(self, gone: set[str] | None) -> None:
+        """The songs of last time that are not there any more fall out of the queue."""
+        if gone:
+            self.wachtrij = mz.Wachtrij.uit_dict(self.wachtrij.naar_dict(), bestaat=lambda p: p not in gone)
+
+    def _queue_changed(self) -> None:
+        self.vul_wachtrij()
+        if self.radio is None and self.wachtrij.huidig != self._nu_pad:
+            self.laad_huidig(spelen=False)
 
     def vul_alles(self) -> None:
         self.albums = self._gesorteerde_albums()
@@ -958,30 +990,46 @@ class Muziek(QWidget):
             pm = self.hoezen.get(sleutel, False)
             it.setIcon(QIcon(pm) if pm else leeg)
             if pm is False:
-                self._hoes_rij.append((sleutel, i))
+                self._hoes_rij.setdefault(self._folder_of(sleutel), []).append(sleutel)
             self.v_albums.addItem(it)
-        if self._hoes_rij:
-            self._hoes_klok.start()
+        for folder in self._hoes_rij:
+            self._next_cover(folder)
         self.kop_sub["albums"].setText(aantal(len(self.albums), ("album", "album"), ("albums", "albums")) + " · " +
                                        aantal(len(self.bib.nummers), ("nummer", "song"), ("nummers", "songs")))
 
-    def _maak_hoes(self) -> None:
-        """Eén plaatje per keer (zo blijft het venster vlot), voor de albums in de lijst."""
-        if not self._hoes_rij:
-            self._hoes_klok.stop()
-            return
-        sleutel, i = self._hoes_rij.pop(0)
-        if sleutel not in self.hoezen:
-            self.hoezen[sleutel] = rond_hoesje(mz.hoes(sleutel), HOES)
-        pm = self.hoezen[sleutel]
-        it = self.v_albums.item(i)
-        if pm and it is not None and it.data(DATA) == i:
-            it.setIcon(QIcon(pm))
+    def _folder_of(self, pad: str) -> str:
+        """The folder with music that you chose and that has this song: mostly one for each drive."""
+        return next((m for m in self.inst["mappen"] if pad.startswith(os.path.join(m, ""))), "")
+
+    def _next_cover(self, folder: str) -> None:
+        """The covers of the albums in this folder, one at a time, for the window has to stay quick. Each folder by itself: a
+        drive that does not answer does not keep back the covers from another one."""
+        while self._hoes_rij.get(folder) and folder not in self._reading:
+            pad = self._hoes_rij[folder].pop(0)
+            if pad not in self.hoezen:
+                self._reading.add(folder)
+                self.reader.ask(lambda: rond_hoesje(mz.hoes(pad), HOES), lambda image: self._cover_read(pad, image, folder))
+
+    def _cover_read(self, pad: str, image: QImage | None, asked: str) -> None:
+        """This cover is read: show it where it is wanted. asked: the entry in _reading, a folder or this song."""
+        self._reading.discard(asked)
+        self.hoezen[pad] = QPixmap.fromImage(image) if image else None
+        if image:
+            for i, a in enumerate(self.albums):
+                if a.nummers[0].pad == pad and (it := self.v_albums.item(i)) is not None:
+                    it.setIcon(QIcon(self.hoezen[pad]))
+            if self.radio is None and pad == getattr(self, "_nu_pad", None):
+                self.n_hoes.setPixmap(self.hoes_van(pad, 48))
+            if self.m_detail.rijen and pad == self.m_detail.rijen[0].pad:
+                self.d_hoes.setPixmap(self.hoes_van(pad, HOES))
+        self._next_cover(asked)
 
     def hoes_van(self, pad: str, maat: int) -> QPixmap:
-        if pad not in self.hoezen:
-            self.hoezen[pad] = rond_hoesje(mz.hoes(pad), HOES)
-        pm = self.hoezen[pad]
+        """The cover of this song; an empty one until its drive answers (_cover_read shows it then)."""
+        if pad not in self.hoezen and pad not in self._reading:
+            self._reading.add(pad)
+            self.reader.ask(lambda: rond_hoesje(mz.hoes(pad), HOES), lambda image: self._cover_read(pad, image, pad), PATIENCE)
+        pm = self.hoezen.get(pad)
         if not pm:
             return leeg_hoesje(maat)
         return pm.scaled(maat, maat, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
@@ -998,6 +1046,7 @@ class Muziek(QWidget):
         self.kop_sub["artiesten"].setText(aantal(len(self.artiesten), ("artiest", "artist"), ("artiesten", "artists")))
 
     def vul_wachtrij(self) -> None:
+        self._know(self.wachtrij.items)
         self.v_wachtrij.clear()
         speelt = lijn_icoon("geluid", "accent", 16, gekozen="accent_tekst")
         leeg = QIcon()
@@ -1097,14 +1146,13 @@ class Muziek(QWidget):
             if not self.lists.exists(self.detail_sleutel):
                 self.toon("lijsten")
                 return
-            locations = self.lists.load(self.detail_sleutel)
-            # Songs that are gone (or on a USB stick that is not in) are not shown; they stay in the file.
-            self.detail_rows = [i for i, loc in enumerate(locations) if os.path.isfile(loc)]
-            nummers = [self.nummer(locations[i]) for i in self.detail_rows]
-            self.d_titel.setText(self.detail_sleutel)
-            delen = []
-            weg = len(locations) - len(self.detail_rows)
-        elif self.detail_soort == "album":
+            name, locations = self.detail_sleutel, self.lists.load(self.detail_sleutel)
+            self._show_playlist(name, locations, [], 0)      # empty until their drives answer
+            self.d_sub.setText("")
+            self.reader.ask(lambda: [i for i, loc in enumerate(locations) if os.path.isfile(loc)],
+                            lambda rows: self._show_playlist(name, locations, rows, len(locations) - len(rows)), PATIENCE)
+            return
+        if self.detail_soort == "album":
             a = next((a for a in self.albums if a.sleutel == self.detail_sleutel), None)
             if a is None:
                 self.toon("albums")
@@ -1123,18 +1171,31 @@ class Muziek(QWidget):
             albums = len({n.album.casefold() for n in nummers if n.album})
             delen = [t(f"{albums} album", f"{albums} album") if albums == 1 else t(f"{albums} albums",
                                                                                    f"{albums} albums")] if albums else []
+        self._show_detail(delen, nummers)
+
+    def _show_playlist(self, name: str, locations: list[str], rows: list[int], weg: int) -> None:
+        """The songs of this playlist that are there (rows). Songs that are gone (or on a USB stick that is not in) are not
+        shown; they stay in the file."""
+        if (self.detail_soort, self.detail_sleutel) != ("lijst", name):
+            return      # another page by now
+        self.detail_rows = rows
+        self._know([locations[i] for i in rows])
+        self.d_titel.setText(name)
+        self._show_detail([], [self.nummer(locations[i]) for i in rows], weg)
+
+    def _show_detail(self, delen: list[str], nummers: list[mz.Nummer], weg: int = 0) -> None:
         n = len(nummers)
         delen.append(t(f"{n} nummer", f"{n} song") if n == 1 else t(f"{n} nummers", f"{n} songs"))
         duur = sum(x.duur for x in nummers)
         if duur:
             delen.append(mz.totaal_tekst(duur))
-        if lijst and weg:
+        if weg:
             delen.append(t(f"{weg} niet gevonden", f"{weg} not found"))
         self.d_sub.setText(" · ".join(delen))
         for k in (self.d_speel, self.d_shuffle, self.d_wachtrij, self.d_lijst):
             k.setEnabled(bool(nummers))
         self.d_hoes.setPixmap(self.hoes_van(nummers[0].pad, HOES) if nummers else leeg_hoesje(HOES))
-        self.m_detail.positions = lijst
+        self.m_detail.positions = self.detail_soort == "lijst"
         self.m_detail.zet(nummers)
         self.m_detail.zet_huidig(self.wachtrij.huidig)
 
@@ -1269,11 +1330,21 @@ class Muziek(QWidget):
             return
         if spelen:
             self._herstel_positie = 0      # the place of last time is for the song that is ready at the start only (B538)
+        self.speler.setSource(QUrl())      # the song of before stops
+        self._opening = (pad, spelen)
+        self.reader.ask(lambda: mz.can_read(pad), lambda _ok: self._open_song(pad), PATIENCE)
+        self._toon_nu(pad)
+        self._bewaar_later()
+
+    def _open_song(self, pad: str) -> None:
+        """The drive answers, so this song is for Qt now. Not before: when Qt has a file that does not answer, it stands
+        still at the next one, or at the radio, and the window with it."""
+        if self._opening is None or self._opening[0] != pad:
+            return      # you chose something else in the meantime
+        (_pad, spelen), self._opening = self._opening, None
         sp.open_file(self.speler, pad)
         if spelen:
             self.speler.play()
-        self._toon_nu(pad)
-        self._bewaar_later()
 
     def _toon_nu(self, pad: str | None) -> None:
         self._nu_pad = pad
@@ -1326,6 +1397,9 @@ class Muziek(QWidget):
         if self.radio is not None:
             self.play_station(self.radio)
             return
+        if self._opening is not None:
+            self._opening = (self._opening[0], True)
+            return
         if self.speler.source().isEmpty() or self.wachtrij.huidig is None:
             if self.wachtrij.huidig is None and len(self.wachtrij):
                 self.wachtrij.pos = 0
@@ -1340,18 +1414,23 @@ class Muziek(QWidget):
     def pauzeer(self) -> None:
         if self.radio is not None:
             self._hang_up()      # live radio cannot wait for you: stop, and start again from 'now'
+        elif self._opening is not None:
+            self._opening = (self._opening[0], False)
         else:
             self.speler.pause()
 
     def stop(self) -> None:
         if self.radio is not None:
             self._hang_up()
+        elif self._opening is not None:
+            self._opening = (self._opening[0], False)
         else:
             self.speler.stop()
 
     def _hang_up(self) -> None:
         """Stop the station and close its connection. After only stop(), Qt keeps the old connection for the next
         play(): that gave old sound, and an error once the station had hung up (B025)."""
+        self._opening = None
         self.speler.stop()
         self.speler.setSource(QUrl())
 
@@ -1435,28 +1514,35 @@ class Muziek(QWidget):
         """The album picture as a file, for MPRIS (a cover.jpg next to it, or the one inside the song, saved once)."""
         if not self.mpris.actief:
             return ""
-        vorig = getattr(self, "_mpris_hoes_van", None)
-        if vorig and vorig[0] == pad:   # play/pause of the same song: do not read the file again
-            return vorig[1]
-        self._mpris_hoes_van = (pad, self._mpris_hoes_maak(pad))
-        return self._mpris_hoes_van[1]
+        if self._art[0] != pad:   # play/pause of the same song: do not read the file again
+            self._art = (pad, "")
+            self.reader.ask(lambda: self._mpris_hoes_maak(pad), lambda file: self._art_read(pad, file), PATIENCE,
+                            later=self._mpris_bij)
+        return self._art[1]
 
-    def _mpris_hoes_maak(self, pad: str) -> str:
-        map_ = index_pad().parent / "muziek-hoes"
-        naast = mz.hoes_naast(pad)
-        data = None if naast is not None else mz.hoes(pad)
-        doel = map_ / f"{zlib.crc32(os.fsencode(pad)):08x}.img" if data else None
+    def _art_read(self, pad: str, file: str) -> None:
+        if self._art[0] != pad:
+            return      # another song by now
+        self._art = (pad, file)
+        # Only the picture of the song that plays now (a new name for each song: players keep a picture under its address).
         try:
-            # Only the picture of the song that plays now (a new name for each song: players keep a picture under
-            # its address).
-            for oud in map_.glob("*.img"):
-                if oud != doel:
+            for oud in (index_pad().parent / "muziek-hoes").glob("*.img"):
+                if str(oud) != file:
                     oud.unlink(missing_ok=True)
-            if naast is not None:
-                return str(naast)
-            if doel is None:
-                return ""
-            map_.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _mpris_hoes_maak(pad: str) -> str:
+        naast = mz.hoes_naast(pad)
+        if naast is not None:
+            return str(naast)
+        data = mz.hoes(pad)
+        if not data:
+            return ""
+        doel = index_pad().parent / "muziek-hoes" / f"{zlib.crc32(os.fsencode(pad)):08x}.img"
+        try:
+            doel.parent.mkdir(parents=True, exist_ok=True)
             if not doel.exists():
                 doel.write_bytes(data)
         except OSError:
@@ -1528,6 +1614,7 @@ class Muziek(QWidget):
 
     def wis_wachtrij(self) -> None:
         if self.radio is None:     # the radio plays on: it is not in the queue
+            self._opening = None
             self.speler.stop()
             self.speler.setSource(QUrl())
         self.wachtrij.wis()
@@ -1547,7 +1634,8 @@ class Muziek(QWidget):
             speelde = self.wachtrij.verwijder(item) or speelde
         if speelde and self.radio is None:
             if self.wachtrij.huidig is not None:
-                self.laad_huidig(spelen=self.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState)
+                self.laad_huidig(spelen=self._opening[1] if self._opening is not None else
+                                 self.speler.playbackState() == QMediaPlayer.PlaybackState.PlayingState)
             else:
                 self.wis_wachtrij()
         self.vul_wachtrij()
@@ -1624,16 +1712,25 @@ class Muziek(QWidget):
         self.v_lijsten.clear()
         ic = lijn_icoon("afspeellijst", "tekst2", 20, gekozen=None)
         names = self.lists.names()
+        songs = {name: self.lists.load(name) for name in names}
         for name in names:
-            n = sum(1 for loc in self.lists.load(name) if os.path.isfile(loc))
-            it = QListWidgetItem(ic, f"{name}   ·   " + (t(f"{n} nummer", f"{n} song") if n == 1
-                                                         else t(f"{n} nummers", f"{n} songs")))
+            it = QListWidgetItem(ic, name)
             it.setData(DATA, name)
             self.v_lijsten.addItem(it)
+        self.reader.ask(lambda: {name: sum(map(os.path.isfile, songs[name])) for name in names}, self._playlist_counts,
+                        PATIENCE)
         self.lists_empty.setVisible(not names)
         self.kop_sub["lijsten"].setText(aantal(len(names), ("afspeellijst", "playlist"), ("afspeellijsten", "playlists"))
                                         if names else "")
         self.vul_zij_lijsten()
+
+    def _playlist_counts(self, counts: dict[str, int]) -> None:
+        for i in range(self.v_lijsten.count()):
+            it = self.v_lijsten.item(i)
+            n = counts.get(it.data(DATA))
+            if n is not None:
+                it.setText(f"{it.data(DATA)}   ·   " + (t(f"{n} nummer", f"{n} song") if n == 1
+                                                        else t(f"{n} nummers", f"{n} songs")))
 
     def open_playlist(self, name: str) -> None:
         if not name or not self.lists.exists(name):
@@ -1646,9 +1743,11 @@ class Muziek(QWidget):
 
     def _titles(self, location: str) -> tuple[str, float]:
         """What the .m3u8 says about a song: 'Artist - Title' and its length (other players show this)."""
-        if not os.path.isfile(location):
-            return "", 0.0
-        n = self.nummer(location)
+        n = self.bib.nummers.get(location) or self.los.get(location)
+        if n is None:
+            if not os.path.isfile(location):
+                return "", 0.0
+            n = self.nummer(location)
         return (f"{n.artiest} - {n.toon_titel}" if n.artiest else n.toon_titel), n.duur
 
     def _playlist_menu(self, paden: list[str], ouder: QWidget | None = None) -> QMenu:
@@ -2067,6 +2166,7 @@ class Muziek(QWidget):
             self.melding(t("Daar staat geen muziek in.", "There is no music in there."), "let_op")
             self.toon("nummers")
             return
+        self._know(bestanden)
         self.speel_lijst([self.nummer(b) for b in bestanden], 0, shuffle=False if len(bestanden) > 1 else None)
         self.toon("wachtrij")
 
@@ -2112,7 +2212,9 @@ class Muziek(QWidget):
         data["volume"] = self.volume.waarde
         data["shuffle"] = self.wachtrij.shuffle
         data["herhaal"] = self.wachtrij.herhaal
-        data["positie"] = int(self.speler.position()) if self.wachtrij.huidig and self.radio is None else 0
+        data["positie"] = 0
+        if self.wachtrij.huidig and self.radio is None:
+            data["positie"] = self._herstel_positie or int(self.speler.position())   # (not there yet: the place of last time)
         data["radio"] = [st.to_dict() for st in self.stations]
         data["wachtrij"] = self.wachtrij.naar_dict()
         return mz.bewaar_json(INSTELLINGEN, data)

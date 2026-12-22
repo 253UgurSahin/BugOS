@@ -582,6 +582,17 @@ def lees(pad: str | os.PathLike, met_hoes: bool = False) -> tuple[Nummer, bytes 
     return n, plaatje
 
 
+def can_read(pad: str | os.PathLike) -> bool:
+    """Is this file there, and does its drive give it? A network drive that is off does not answer at all: not in the thread
+    of a window (bugos_speler.Reader)."""
+    try:
+        with open(pad, "rb") as f:
+            f.read(1)
+        return True
+    except OSError:
+        return False
+
+
 def hoes_naast(pad: str | os.PathLike) -> Path | None:
     """Een plaatje van het album in dezelfde map: cover.jpg, folder.png, Front.jpg..."""
     map_ = Path(pad).parent

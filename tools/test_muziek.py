@@ -398,7 +398,7 @@ for _theme in ("", *bugos_ui.CONTRAST_THEMES):
     klopt(_clear >= (6 if _theme else 3.5), f"{_theme or 'light'}: the play sign on a cover is clear ({_clear:.1f}:1)")
 bugos_ui.zet_thema(False, app, contrast="")
 v.speler.stop()
-klopt(wacht(lambda: not v._hoes_klok.isActive()), "hoesjes geladen")
+klopt(wacht(lambda: not v._reading and not any(v._hoes_rij.values())), "hoesjes geladen")
 v.open_album(0)
 klopt(v.stapel.currentWidget() is v.p_detail and [n.toon_titel for n in v.m_detail.rijen] == ["Drie", "Twee", "Een"]
       and v.d_titel.text() == "Album A" and "3 nummers" in v.d_sub.text(), f"een album: '{v.d_sub.text()}'")
@@ -965,6 +965,69 @@ os._exit(0)
 """)
 klopt((_code, _out) == (0, "[2, 5] 3 'New name' staat nu bij Mijn zenders."),
       f"B554: what cannot be saved is said, for a playlist, a station and a folder ({_code}, {_out})")
+
+# B566: a network drive that is off does not answer at all: whoever looks at a file on it waits for ever. A pipe without a
+# writer does that to Qt, and here to Python. The window has to work, and Music has to end when you close it.
+_code, _out = own_process("""
+from PySide6.QtGui import QImage
+cover = QImage(20, 20, QImage.Format.Format_RGB32)
+cover.fill(0xff2040)
+far, loose = MORE / "far.wav", Path.home() / "loose.wav"
+for path, title, album in (MUSIC / "good.wav", "Good", "Here"), (far, "Far", "There"), (loose, "Loose", ""):
+    mm.wav(path, 60, {"TIT2": title, "TALB": album})
+    cover.save(str(path.parent / "cover.png"))
+w = rk.Muziek([])
+w.show()
+w.map_toevoegen(str(MORE))
+wait(lambda: w.zoeker is None and w.m_nummers.rowCount() == 2)
+w.lists.create("Party", [str(far), str(loose), str(MUSIC / "good.wav")], w._titles)
+w.speel_lijst([w.nummer(str(p)) for p in (far, loose)], 0)
+print(wait(lambda: w.speler.position() > 0), end=" ")
+w.close()
+for p in (far, loose):
+    p.unlink()
+    os.mkfifo(p)
+
+def silent(real):
+    def ask(path, *a, **k):
+        if not isinstance(path, int) and os.fspath(path).startswith((str(MORE), str(loose))):
+            threading.Event().wait()
+        return real(path, *a, **k)
+    return ask
+import builtins, io
+for name in ("stat", "lstat", "scandir", "listdir", "open"):
+    setattr(os, name, silent(getattr(os, name)))
+builtins.open = io.open = silent(open)
+
+slow = []
+def do(name, what):
+    t = time.monotonic()
+    what()
+    if time.monotonic() - t > 1:
+        slow.append(name)
+
+def start():
+    global w
+    w = rk.Muziek([])
+    w.show()
+do("start", start)
+wait(lambda: False, 0.5)
+print(w.n_titel.toolTip(), w.v_wachtrij.count(), end=" ")
+do("play", w.speel_pauze)
+do("next", w.volgende)
+do("playlists", lambda: w.toon("lijsten"))
+do("playlist", lambda: w.open_playlist("Party"))
+do("album", lambda: w.open_album(next(i for i, a in enumerate(w.albums) if a.naam == "There")))
+do("remove", lambda: w.map_weghalen(str(MORE)))
+do("radio", lambda: w.play_station(rk.ml.Station("Radio", "http://127.0.0.1:9/")))
+do("a good song", lambda: w.speel_lijst([w.nummer(str(MUSIC / "good.wav"))], 0))
+print(wait(lambda: w.speler.position() > 0, 5), wait(lambda: w.hoezen.get(str(MUSIC / "good.wav")), 5) is not None, slow,
+      flush=True)
+QTimer.singleShot(100, w.close)
+sys.exit(rk.uitvoeren(app, w))
+""", 40)
+klopt((_code, _out) == (0, "True Far 2 True True []"),
+      f"B566: the music is on a network drive that does not answer: the window of Music works ({_code}, {_out})")
 
 # Zonder muziek: uitleg en een knop naar de map Muziek.
 shutil.rmtree(MUZIEK)
