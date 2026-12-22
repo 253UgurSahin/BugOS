@@ -344,6 +344,38 @@ klopt(bo.uitslag(_code, _cmd, _out.getvalue()) == "vol", f"B068: a full disk is 
 shutil.rmtree(WORK)
 lb.ACTIEF.data["acties"] = [a for a in lb.ACTIEF.data["acties"] if not a["pad"].startswith(str(WORK))]
 
+# B244: an extra folder with the name of a file of yours goes beside that file, as 'Notes (2)', like in Files. The
+# folders after it come along too, and the next time it goes into that same folder.
+NOTES = TMP / "notes" / "BugOS-Switch"
+_full = "n" * 255   # as long as a name can be
+_taken = {"Notes": "Notes (2)", "Gone": "Gone (2)", _full: _full[:251] + " (2)", "Work": "Work"}
+for _n in _taken:
+    put_files(NOTES / "Extra" / _n, {"a.txt": _n}, 1_700_000_000)
+(NOTES / "bugos-switch.json").write_text(json.dumps({"versie": 2, "extra": [
+    {"naam": n, "map": f"Extra/{n}"} for n in _taken]}))
+(THUIS / "Notes").write_text("a file of mine")
+(THUIS / "Gone").symlink_to("not there any more")
+(THUIS / _full).write_text("a file of mine")
+for _time in ("first", "second"):
+    _went = run_steps(NOTES)
+    klopt(set(_went) == {"goed"} and all((THUIS / there / "a.txt").is_file() for there in _taken.values())
+          and (THUIS / "Notes").read_text() == "a file of mine" and (THUIS / "Gone").is_symlink()
+          and not (THUIS / "Notes (3)").exists(),
+          f"B244: an extra folder with the name of a file goes beside it, {_time} time ({_went}, "
+          f"{sorted(p.name[-20:] for p in THUIS.iterdir())})")
+klopt({str(THUIS / there / "a.txt") for there in _taken.values()}
+      <= {a["pad"] for a in lb.ACTIEF.data["acties"] if a["soort"] == "bestand"}, "B244: undo knows the files in there")
+
+
+def tidy_notes() -> None:
+    for there in _taken.values():
+        shutil.rmtree(THUIS / there, ignore_errors=True)
+
+
+tidy_notes()
+lb.ACTIEF.data["acties"] = [a for a in lb.ACTIEF.data["acties"] if not a["pad"].startswith(
+    tuple(str(THUIS / there) for there in _taken.values()))]
+
 u = ob.zet_lettertypen(S, I)
 klopt((ob.lettertypen_map() / "MijnLetter.ttf").is_file() and u[0].soort == ot.GOED and "fc-cache" in log(),
       "lettertypen: in ~/.local/share/fonts/Van Windows, en fc-cache kent ze meteen")
@@ -498,7 +530,7 @@ def transfer(s: Path, only: set[str] | None = None):
     for part, switch in w.schakelaars.items():
         switch.setChecked(only is None or part in only)
     w.begin()
-    wacht(lambda: not w.bezig() and w.samenvatting.isVisibleTo(w))
+    wacht(lambda: not w.bezig() and (w.samenvatting.isVisibleTo(w) or not w.wachtrij))
     return w
 
 
@@ -533,6 +565,16 @@ w.close()
 shutil.rmtree(WORK)
 for p in _cv:
     p.unlink(missing_ok=True)
+lb.pad().unlink(missing_ok=True)
+
+w = transfer(NOTES)
+_l = " | ".join(lines(w.samenvatting)) if w.samenvatting.isVisibleTo(w) else w.melding.tekst.text()
+klopt("Notes (2), Gone (2)" in _l and (THUIS / "Work" / "a.txt").is_file() and w.titel.text() == "Alles staat op BugOS",
+      f"B244: window: the folder with the name of a file is there under its new name, and so are the others ({_l})")
+w.close()
+tidy_notes()
+for _n in ("Notes", "Gone", _full):
+    (THUIS / _n).unlink()
 lb.pad().unlink(missing_ok=True)
 
 # B070: what Windows wrote down as not (completely) on the stick is in the summary, whatever is switched on.

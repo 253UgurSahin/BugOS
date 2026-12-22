@@ -992,7 +992,7 @@ def venster() -> int:
             # Het logboek van deze ronde (komt bij een eerdere ronde, als die er nog is): voor 'Alles terugdraaien'.
             # What the summary says about the stick is read now: it can be out before everything is done.
             i = self.stick_info = info(self.bron)
-            self.extra_names = [n for n, _p in ob.extra_mappen(self.bron, i)]
+            self.extra_names = [ob.extra_doel(n).name for n, _p in ob.extra_mappen(self.bron, i)]
             self.extra_missing = ([] if "extra" in self.schakelaars and "extra" not in self.keuze else
                                   ob.extra_missing(self.bron, i))
             lb.ACTIEF = lb.Logboek()

@@ -100,8 +100,14 @@ def extra_missing(bron: Path, i: dict) -> list[ot.Uitslag]:
 
 def extra_doel(naam: str) -> Path:
     """Where an extra folder goes: in your home folder, under the same name. When that one is already there, the files
-    are added to it (rsync --ignore-existing: what is there is never overwritten; see keep_both for the names)."""
-    return Path.home() / naam
+    are added to it (rsync --ignore-existing: what is there is never overwritten; see keep_both for the names). When it
+    is a file (or a shortcut to nothing), the folder goes beside it, like in Files: 'Notes (2)'."""
+    there, n = Path.home() / naam, 2
+    while os.path.lexists(there) and not there.is_dir():
+        end = f" ({n})"
+        there = Path.home() / (naam.encode()[:255 - len(end)].decode(errors="ignore") + end)
+        n += 1
+    return there
 
 
 # rsync leaves a file on the stick when something in your home folder already has its name. In an extra folder that can
