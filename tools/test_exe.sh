@@ -268,7 +268,15 @@ draai "$TMP/opruimen.bat" >/dev/null
 klopt '[ ! -e "$TMP/wine-gestart" ] && grep -q "Windows-script" "$TMP/dialogen"' ".bat: eerst gevraagd; Nee doet niets"
 rm -f "$TMP/nee"
 draai "$TMP/opruimen.bat" >/dev/null
-klopt 'grep -q "^cmd /c C:.pad.opruimen.bat" "$TMP/wine-gestart"' ".bat: Ja opent het met cmd van Windows"
+klopt 'grep -qxF "start /wait /unix $TMP/opruimen.bat" "$TMP/wine-gestart"' ".bat: Yes runs it"
+# B064: "cmd /c <path>" reads a path only up to a bracket or an &, and then nothing runs. Wine's start gives Windows the
+# whole path, like for every other file.
+nep wine 'printf "[%s]" "$@" >>"'"$TMP"'/wine-gestart"; echo >>"'"$TMP"'/wine-gestart"'
+mkdir -p "$TMP/R&D/Tool (1)" && touch "$TMP/R&D/Tool (1)/start (2).CMD"
+rm -f "$TMP/wine-gestart"
+draai "$TMP/R&D/Tool (1)/start (2).CMD" >/dev/null
+klopt 'grep -qxF "[start][/wait][/unix][$TMP/R&D/Tool (1)/start (2).CMD]" "$TMP/wine-gestart" && ! grep -q "^.cmd" "$TMP/wine-gestart"' \
+    "B064: a script in a folder with brackets and an & in its name: Windows gets its whole path"
 nep wine 'exit 1'
 rm -f "$TMP/bugos-windows"
 : >"$TMP/dialogen"

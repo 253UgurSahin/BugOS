@@ -1059,8 +1059,9 @@ start_en_wacht() {
             WINEDEBUG="$WINE_FOUTEN" wine msiexec /i "$BESTAND" /lie "$MSI_RUN_LOG" 2> >(wine_log) &
         fi
         ;;
-    *.bat | *.cmd) WINEDEBUG="$WINE_FOUTEN" wine cmd /c "$(WINEDEBUG=-all winepath -w "$BESTAND")" 2> >(wine_log) & ;;
-    # .exe, en een Windows-snelkoppeling (.lnk): start opent wat erachter zit.
+    # An .exe, a Windows shortcut (.lnk: start opens what is behind it) and a Windows script (.bat, .cmd). start gives
+    # Windows the whole path of a script, in the quotes that cmd needs; "cmd /c <path>" from here reads it only up to a
+    # bracket or an & ("Tool (1)", "R&D"). The script gets its own folder and a window, like in Windows.
     *)
         if [ "$stil" = 1 ]; then
             WINEDEBUG="$WINE_FOUTEN" wine start /wait /unix "$BESTAND" "${SILENT_ARGS[@]}" 2> >(wine_log) &
