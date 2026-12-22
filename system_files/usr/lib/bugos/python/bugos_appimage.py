@@ -149,6 +149,22 @@ def _uitpakken(appimage: Path, offset: int, map_: Path, patroon: str) -> None:
         pass
 
 
+def _extract_file(appimage: Path, offset: int, map_: Path, name: str) -> Path | None:
+    """One file from the AppImage's squashfs. A link is followed inside it: in the AppDir layout of the AppImage
+    documentation the .desktop file and .DirIcon are links into usr/share. None when the file is not there or a link
+    leads out of the AppImage."""
+    root = map_ / "squashfs-root"
+    for _ in range(8):   # a link to a link; longer than this is a loop
+        _uitpakken(appimage, offset, map_, name)
+        path = root / name
+        if not path.parent.resolve().is_relative_to(root.resolve()):
+            return None
+        if not path.is_symlink():
+            return path if path.is_file() else None
+        name = os.path.normpath(os.path.join(os.path.dirname(name), os.readlink(path)))
+    return None
+
+
 def lees_info(appimage: Path, file_name: str = "") -> dict:
     """Naam, uitleg, categorie, vensterklasse en pictogram (tijdelijk bestand) uit de AppImage. Lukt het niet, dan
     de bestandsnaam: 'Krita-5.2.6-x86_64.AppImage' wordt 'Krita'. file_name: the name the file had, when it is
@@ -167,7 +183,7 @@ def lees_info(appimage: Path, file_name: str = "") -> dict:
     wortel = tijdelijk / "squashfs-root"
     desktops = sorted(wortel.glob("*.desktop")) if wortel.is_dir() else []
     if desktops:
-        d = _lees_desktop(desktops[0])
+        d = _lees_desktop(_extract_file(appimage, offset, tijdelijk, desktops[0].name) or desktops[0])
         taal = (os.environ.get("LANG") or "en")[:2]
         naam = d.get(f"Name[{taal}]") or d.get("Name")
         if naam:
@@ -176,15 +192,9 @@ def lees_info(appimage: Path, file_name: str = "") -> dict:
         info["categorie"] = re.sub(r"[^A-Za-z0-9;-]", "", d.get("Categories", ""))[:200]
         info["klasse"] = re.sub(r"[^A-Za-z0-9._-]", "", d.get("StartupWMClass", ""))[:100]
         info["id"] = slug(desktops[0].stem)
-    # Het pictogram: .DirIcon (vaak een verwijzing naar een .png of .svg in de wortel; die dan ook halen).
-    _uitpakken(appimage, offset, tijdelijk, ".DirIcon")
-    icoon = wortel / ".DirIcon"
-    if icoon.is_symlink():
-        doel = os.readlink(icoon)
-        if "/" not in doel and not doel.startswith("."):
-            _uitpakken(appimage, offset, tijdelijk, doel)
-            icoon = wortel / doel
-    if icoon.is_file() and not icoon.is_symlink() and icoon.stat().st_size < 5_000_000:
+    # Het pictogram: .DirIcon (vaak een verwijzing naar een .png of .svg, in de wortel of in usr/share).
+    icoon = _extract_file(appimage, offset, tijdelijk, ".DirIcon")
+    if icoon is not None and icoon.stat().st_size < 5_000_000:
         info["icoon"] = icoon
     return info
 

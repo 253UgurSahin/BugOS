@@ -191,6 +191,50 @@ if echt:
             break
         time.sleep(0.05)
     klopt("extract=1 args=bestand.png" in log(), f"zonder FUSE 2: uitgepakt starten (APPIMAGE_EXTRACT_AND_RUN=1) ({log()!r})")
+
+    # The AppDir layout of the AppImage documentation, and the one electron-builder makes: the .desktop file and
+    # .DirIcon are links into usr/share. BugOS only looked at the link: a generic icon, and no name (B035).
+    PNG = b"\x89PNG\r\n\x1a\n1111"
+    ICON = "usr/share/icons/hicolor/256x256/apps/notes.png"
+
+    def linked_appimage(name: str, links: dict[str, str], desktop: str) -> Path:
+        """An AppImage in Downloads with the ELF part of the real one: the .desktop file at `desktop`, the icon in
+        usr/share, and these links."""
+        appdir = TMP / f"appdir-{name}"
+        for file, content in ((desktop, b"[Desktop Entry]\nName=Second Notes\nCategories=Office;\nStartupWMClass=notes\n"),
+                              (ICON, PNG)):
+            (appdir / file).parent.mkdir(parents=True, exist_ok=True)
+            (appdir / file).write_bytes(content)
+        for link, target in links.items():
+            (appdir / link).symlink_to(target)
+        subprocess.run(["mksquashfs", str(appdir), str(TMP / f"{name}.squashfs"), "-noappend", "-all-root", "-quiet"],
+                       capture_output=True, check=True)
+        out = THUIS / "Downloads" / f"{name}-1.0-x86_64.AppImage"
+        out.write_bytes(bron.read_bytes()[:ai.squashfs_offset(bron)] + (TMP / f"{name}.squashfs").read_bytes())
+        return out
+
+    def installed_as(appimage: Path) -> tuple[str, str, bytes]:
+        """(name, window class, the icon's bytes; b"" for the generic icon) in its launcher; then removed again."""
+        _ok, got = ai.installeer(appimage)
+        d = ai._lees_desktop(got["starter"])
+        icon = Path(d["Icon"]).read_bytes() if d["Icon"].startswith("/") else b""
+        ai.verwijder(got["id"])
+        return d["Name"], d.get("StartupWMClass", ""), icon
+
+    got = installed_as(linked_appimage("documented", {
+        "notes.desktop": "usr/share/applications/notes.desktop", "notes.png": ICON, ".DirIcon": "notes.png"},
+        "usr/share/applications/notes.desktop"))
+    klopt(got == ("Second Notes", "notes", PNG), f"an AppImage with links into usr/share keeps its name, window class and icon ({got})")
+    got = installed_as(linked_appimage("electron", {"notes.png": ICON, ".DirIcon": ICON}, "notes.desktop"))
+    klopt(got == ("Second Notes", "notes", PNG), f"the layout of electron-builder (.DirIcon -> usr/share/...): its own icon ({got})")
+    # A link that leads out of the AppImage is not followed: not with '..', not with a full path, and not through a
+    # folder that is a link itself (the .desktop file makes BugOS unpack that one first).
+    (TMP / "outside.png").write_bytes(PNG)
+    for name, links in {"dots": {".DirIcon": "../" * 12 + str(TMP / "outside.png").lstrip("/")},
+                        "absolute": {".DirIcon": str(TMP / "outside.png")},
+                        "folder": {"out": str(TMP), "a.desktop": "out", ".DirIcon": "out/outside.png"}}.items():
+        got = installed_as(linked_appimage(name, links, "notes.desktop"))
+        klopt(got[2] == b"", f"an icon link that leaves the AppImage ({name}) is not used ({got})")
     os.environ["BUGOS_LIBFUSE2"] = str(bron)   # een bestand dat bestaat: dan 'is' FUSE 2 er
     ai.LIBFUSE2 = [str(bron)]
     klopt("APPIMAGE_EXTRACT_AND_RUN" not in ai.omgeving(), "met FUSE 2: gewoon starten")
