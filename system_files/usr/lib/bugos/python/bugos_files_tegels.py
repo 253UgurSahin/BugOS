@@ -165,8 +165,18 @@ def maak_voorbeeld(pad: str, maat_px: int = VOORBEELD_MAAT) -> QImage:
     return beeld
 
 
+def file_stamp(pad: str) -> tuple[int, int] | None:
+    """When the file was last written and its size: when these change, its thumbnail is an old one."""
+    try:
+        st = os.stat(pad)
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
 class Seinen(QObject):
-    klaar = Signal(str, QImage, int, int)   # path, thumbnail, generation, the size it was made for
+    klaar = Signal(str, QImage, int, int, object)   # path, thumbnail, generation, size it was made for, file_stamp
+    changed = Signal(object, int)                   # files that were changed since (path: file_stamp), generation
 
 
 class VoorbeeldTaak(QRunnable):
@@ -175,13 +185,30 @@ class VoorbeeldTaak(QRunnable):
         self.pad, self.seinen, self.generatie, self.maat = pad, seinen, generatie, maat
 
     def run(self) -> None:
+        stamp = file_stamp(self.pad)   # (before reading: written while we read is a change too)
         try:
             beeld = maak_voorbeeld(self.pad, self.maat)
         except Exception:  # een kapot bestand mag nooit de app laten vallen
             beeld = QImage()
         try:
-            self.seinen.klaar.emit(self.pad, beeld, self.generatie, self.maat)
+            self.seinen.klaar.emit(self.pad, beeld, self.generatie, self.maat, stamp)
         except RuntimeError:  # het venster is al dicht
+            pass
+
+
+class LookAgain(QRunnable):
+    """Which of these files were changed since their thumbnail was made? (In the background: a drive on the network can
+    take its time.)"""
+
+    def __init__(self, stamps: dict[str, tuple[int, int] | None], seinen: Seinen, generatie: int):
+        super().__init__()
+        self.stamps, self.seinen, self.generatie = stamps, seinen, generatie
+
+    def run(self) -> None:
+        now = {pad: file_stamp(pad) for pad in self.stamps}
+        try:
+            self.seinen.changed.emit({pad: stamp for pad, stamp in now.items() if stamp != self.stamps[pad]}, self.generatie)
+        except RuntimeError:  # the window is closed already
             pass
 
 
@@ -197,12 +224,21 @@ class Voorbeelden(QObject):
         # made at: a smaller one stays on screen until the bigger one is ready, so zooming in never flickers.
         self.maat = VOORBEELD_MAAT
         self.cache_maat: dict[str, int] = {}
+        self.stamps: dict[str, tuple[int, int] | None] = {}   # the file_stamp of the file each one was made of
+        self.drawn: set[str] = set()   # asked for since the last look at their files (_look_again)
+        self.changing: dict[str, tuple[int, int] | None] = {}   # files that were changed at the last look (_changed)
+        self.looking = False           # a look is still busy (one at a time, for a slow drive)
         self.generatie = 0   # na een andere map tellen de oude, nog lopende voorbeeldjes niet meer (U171)
         self.bezig: set[str] = set()
         self.pool = QThreadPool()
         self.pool.setMaxThreadCount(2)
         self.seinen = Seinen()
         self.seinen.klaar.connect(self._klaar)
+        self.seinen.changed.connect(self._changed)
+        self.look = QTimer(self)
+        self.look.setSingleShot(True)
+        self.look.setInterval(500)
+        self.look.timeout.connect(self._look_again)
         self.tik = QTimer(self)
         self.tik.setSingleShot(True)
         self.tik.setInterval(60)
@@ -217,9 +253,40 @@ class Voorbeelden(QObject):
             self.cache.move_to_end(pad)
             if self.cache_maat.get(pad, VOORBEELD_MAAT) < self.maat and self.cache[pad] is not None:
                 self._vraag(pad)   # zoomed in: a sharper one is on its way, this one stays until then
+            self._look_soon(pad)
             return self.cache[pad]
         self._vraag(pad)
         return None
+
+    def _look_soon(self, pad: str) -> None:
+        self.drawn.add(pad)
+        if not self.look.isActive():
+            self.look.start()
+
+    def _look_again(self) -> None:
+        """Half a second after drawing: was one of these files changed (a photo you cropped, a download that was not
+        complete yet)?"""
+        if self.looking:
+            self.look.start()
+            return
+        stamps = {pad: self.stamps.get(pad) for pad in self.drawn if pad in self.cache and pad not in self.bezig}
+        self.drawn.clear()
+        if stamps:
+            self.looking = True
+            self.pool.start(LookAgain(stamps, self.seinen, self.generatie))
+
+    def _changed(self, stamps: dict[str, tuple[int, int] | None], generatie: int) -> None:
+        """A new one as soon as the file stays the same, not all the time during a download or a recording. (The old one
+        stays until then.)"""
+        if generatie != self.generatie:
+            return
+        self.looking = False
+        for pad, stamp in stamps.items():
+            if self.changing.pop(pad, False) == stamp:
+                self._vraag(pad)
+            else:
+                self.changing[pad] = stamp
+                self._look_soon(pad)
 
     def _vraag(self, pad: str) -> None:
         if pad not in self.bezig and self.heeft_voorbeeld(pad):
@@ -236,16 +303,22 @@ class Voorbeelden(QObject):
         groter = maat > self.maat
         self.maat = maat
         while len(self.cache) > cache_max(self.maat):
-            oud, _pm = self.cache.popitem(last=False)
-            self.cache_maat.pop(oud, None)
+            self._drop_oldest()
         if groter:
             self.tik.start()   # draw again: the tiles ask for the sharper ones
 
-    def _klaar(self, pad: str, beeld: QImage, generatie: int = 0, maat: int = VOORBEELD_MAAT) -> None:
+    def _drop_oldest(self) -> None:
+        oud, _pm = self.cache.popitem(last=False)
+        self.cache_maat.pop(oud, None)
+        self.stamps.pop(oud, None)
+
+    def _klaar(self, pad: str, beeld: QImage, generatie: int = 0, maat: int = VOORBEELD_MAAT, stamp=None) -> None:
         self.bezig.discard(pad)
         if generatie != self.generatie:
             return   # van een map waar je al weg bent
-        if beeld.isNull() and self.cache.get(pad) is not None:
+        same_file = stamp == self.stamps.get(pad)
+        self.stamps[pad] = stamp
+        if beeld.isNull() and self.cache.get(pad) is not None and same_file:
             self.cache_maat[pad] = max(maat, self.maat)   # a sharper one did not work out: keep this one, ask no more
             return
         self.cache[pad] = QPixmap.fromImage(beeld) if not beeld.isNull() else None
@@ -254,19 +327,23 @@ class Voorbeelden(QObject):
         self.cache_maat[pad] = maat if beeld.isNull() or max(beeld.width(), beeld.height()) * 1.25 >= maat \
             else max(maat, self.maat)
         while len(self.cache) > cache_max(self.maat):
-            oud, _pm = self.cache.popitem(last=False)
-            self.cache_maat.pop(oud, None)
+            self._drop_oldest()
         self.tik.start()
 
     def vergeet(self) -> None:
         """Naar een andere map: de wachtrij van de oude map weg, zodat de nieuwe meteen voorbeeldjes krijgt (U171)."""
         self.cache.clear()
         self.cache_maat.clear()
+        self.stamps.clear()
+        self.drawn.clear()
+        self.changing.clear()
+        self.looking = False
         self.pool.clear()
         self.bezig.clear()
         self.generatie += 1
 
     def stop(self) -> None:
+        self.look.stop()
         self.pool.clear()
         self.pool.waitForDone(1500)
 

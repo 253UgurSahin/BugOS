@@ -2671,6 +2671,86 @@ _vz.stop()
 _foto.unlink()
 _pdf.unlink()
 
+# B113: crop or turn a photo while its folder is open: the tile kept the old picture until you left the folder. The same for
+# a photo that was still being downloaded when it was drawn for the first time (then it never got one).
+_pics = _c / "Pics"
+_pics.mkdir()
+
+
+def _photo113(path: Path, colour: int, how: str = "replace") -> None:
+    image = _QIz(200, 150, _QIz.Format.Format_RGB32)
+    image.fill(colour)
+    beside = path.with_name(".new.png")
+    image.save(str(beside if how == "replace" else path))
+    if how == "replace":   # how Photos and most programs save
+        os.replace(beside, path)
+
+
+def _tile113(path: Path) -> str:
+    """The colour of its thumbnail, asked for by drawing the tiles."""
+    venster.lijst.viewport().grab()
+    pm = venster.voorbeelden.cache.get(str(path))
+    return "none" if pm is None else {0xFFCC0000: "red", 0xFF0000CC: "blue", 0xFF00CC00: "green"}.get(
+        pm.toImage().pixel(5, 5), "?")
+
+
+def _becomes113(path: Path, want: str, seconds: float = 6.0) -> str:
+    end = _tijd_z.monotonic() + seconds
+    while _tijd_z.monotonic() < end and _tile113(path) != want:
+        app.processEvents()
+        _tijd_z.sleep(0.02)
+    return _tile113(path)
+
+
+_a113, _b113, _c113 = _pics / "a.png", _pics / "b.png", _pics / "c.png"
+_photo113(_a113, 0xCC0000)
+_photo113(_b113, 0xCC0000)
+_c113.write_bytes(_a113.read_bytes()[:60])   # a download that is still running
+venster.ga_naar(_pics)
+_seen113 = [_becomes113(p, "red") for p in (_a113, _b113)] + [_tile113(_c113)]
+_photo113(_a113, 0x0000CC)
+_photo113(_b113, 0x0000CC, "in place")
+_photo113(_c113, 0x00CC00, "in place")
+_now113 = [_becomes113(p, w) for p, w in ((_a113, "blue"), (_b113, "blue"), (_c113, "green"))]
+klopt(_seen113 == ["red", "red", "none"] and _now113 == ["blue", "blue", "green"],
+      f"B113: a photo that was changed gets its new picture, in the folder that is open ({_seen113}, {_now113})")
+_a113.write_text("not a photo any more")
+klopt(_becomes113(_a113, "none") == "none" and _tile113(_b113) == "blue",
+      "B113: ... and what is not a photo any more loses it, the others keep theirs")
+# Looking at the date of the files happens in the background: a drive on the network can take its time.
+_stamp113 = getattr(_tgz, "file_stamp", None)
+_slow113: list = []
+_tgz.file_stamp = lambda pad: (_slow113.append(pad), _tijd_z.sleep(0.4), _stamp113(pad))[2]
+_longest113, _end = 0.0, _tijd_z.monotonic() + 1.5
+while _tijd_z.monotonic() < _end:
+    _t0 = _tijd_z.monotonic()
+    _tile113(_b113)
+    app.processEvents()
+    _longest113 = max(_longest113, _tijd_z.monotonic() - _t0)
+    _tijd_z.sleep(0.01)
+_tgz.file_stamp = _stamp113
+klopt(_slow113 != [] and _longest113 < 0.3 and len(_slow113) <= 6, f"B113: ... without holding up the window ({_longest113:.2f} s, {len(_slow113)} times)")
+# ... and not again and again while a download or a recording is still running (for a film that is a lot of work each time).
+_made113: list = []
+_real113 = _tgz.maak_voorbeeld
+_tgz.maak_voorbeeld = lambda pad, maat=256: (_made113.append(pad), _real113(pad, maat))[1]
+_end = _tijd_z.monotonic() + 2.5
+while _tijd_z.monotonic() < _end:
+    with open(_b113, "ab") as _f:
+        _f.write(b"more")
+    _tile113(_b113)
+    app.processEvents()
+    _tijd_z.sleep(0.03)
+_during113 = len(_made113)
+_photo113(_b113, 0x00CC00, "in place")
+_after113 = _becomes113(_b113, "green")
+_tgz.maak_voorbeeld = _real113
+klopt(_during113 == 0 and _after113 == "green",
+      f"B113: ... a file that is being written all the time gets it when it is ready ({_during113} times during, {_after113})")
+venster.ga_naar(_c)
+venster.voorbeelden.pool.waitForDone(3000)
+_sh.rmtree(_pics)
+
 # ===== Pin to Start / Pin to taskbar (right-click), the same lists as the start menu =====
 import bugos_files_pin as _pin  # noqa: E402
 _favz = thuis / ".config" / "bugos" / "favorieten.json"
