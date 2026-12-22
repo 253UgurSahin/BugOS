@@ -2,16 +2,16 @@
  "_uitleg": "Nederlandse vertaling van de website. Elk paar: [Engels stuk zoals het in de gebouwde pagina staat, Nederlands]. {v} is de versie uit site.json. Langere stukken gaan eerst. Klopt een Engels stuk niet meer, dan stopt build.py en zegt welk.",
  "vertalingen": [
   [
-   "BugOS is a free operating system that can't break, keeps itself up to date and collects nothing about you. Made for Bugie, and just as nice for gamers and developers.",
-   "BugOS is een gratis besturingssysteem dat niet stuk kan, zichzelf bijwerkt en niets over je verzamelt. Gemaakt voor Bugie, en net zo fijn voor gamers en ontwikkelaars."
+   "A free operating system for the computer you already have, in place of Windows or next to it. It can't break, keeps itself up to date and collects nothing about you.",
+   "Een gratis besturingssysteem voor de computer die je al hebt, in plaats van Windows of ernaast. Het kan niet stuk, werkt zichzelf bij en verzamelt niets over je."
   ],
   [
    "content=\"BugOS: the computer that just works\"",
    "content=\"BugOS: de computer die gewoon werkt\""
   ],
   [
-   "Free, can't break and collects nothing about you. For Bugie, gamers and developers.",
-   "Gratis, kan niet stuk en verzamelt niets over je. Voor Bugie, gamers en ontwikkelaars."
+   "Free, can't break and collects nothing about you. In place of Windows, or next to it.",
+   "Gratis, kan niet stuk en verzamelt niets over je. In plaats van Windows, of ernaast."
   ],
   [
    "\"BugOS, back to top\"",
@@ -58,8 +58,8 @@
    "De computer die gewoon werkt<span class=\"stip\">"
   ],
   [
-   "BugOS is an operating system that can't break, keeps itself up to date and collects nothing about you. Made for Bugie, and just as nice for gamers and developers.",
-   "BugOS is een besturingssysteem dat niet stuk kan, zichzelf bijwerkt en niets over je verzamelt. Gemaakt voor Bugie, en net zo fijn voor gamers en ontwikkelaars."
+   "BugOS is an operating system for the computer you already have: in place of Windows, or next to it. It can't break, keeps itself up to date and collects nothing about you. Easy enough for everyone at home, and just as nice for gamers and developers.",
+   "BugOS is een besturingssysteem voor de computer die je al hebt: in plaats van Windows, of ernaast. Het kan niet stuk, werkt zichzelf bij en verzamelt niets over je. Makkelijk genoeg voor iedereen thuis, en net zo fijn voor gamers en ontwikkelaars."
   ],
   [
    ">Read the story<",
@@ -1232,6 +1232,10 @@
   [
    "BugOS Switch puts a copy of what you choose on the USB stick. The originals stay in Windows. They only go away when you give BugOS the whole disk. So check first that everything you want to keep is on the stick or on another drive.",
    "BugOS Switch zet een kopie van wat je kiest op de USB-stick. De originelen blijven in Windows staan. Ze gaan pas weg als je BugOS de hele schijf geeft. Kijk dus eerst na of alles wat je wilt houden op de stick staat, of op een andere schijf."
+  ],
+  [
+   "</svg>In English and Dutch</li>",
+   "</svg>In het Nederlands en Engels</li>"
   ]
  ]
 }

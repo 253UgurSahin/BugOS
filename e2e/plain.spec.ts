@@ -80,4 +80,15 @@ for (const p of PAGES) {
       expect((await top(page, warning)).y).toBeLessThan((await top(page, button)).y);
     }
   });
+
+  test(`F01-W5 the first screen says what BugOS is: in place of Windows, or next to it (${p.lang})`, async ({ page }) => {
+    for (const [width, height] of [[390, 844], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      await page.goto(p.path);
+      const intro = page.locator('main').getByText(p.intro).first();
+      await expect(intro).toBeVisible();
+      const box = await top(page, intro);
+      expect(box.y + box.height).toBeLessThanOrEqual(height);
+    }
+  });
 }
