@@ -15,6 +15,7 @@ Nothing on your computer changes. Usage:  QT_QPA_PLATFORM=offscreen python3 tool
 
 from __future__ import annotations
 
+import datetime
 import importlib.machinery
 import importlib.util
 import json
@@ -228,6 +229,35 @@ old = time.strftime("%Y-%m-%d", time.gmtime(NOW - 9 * 86400))
 bu.prune(folder, NOW)
 check(not (folder / f"{old}.jsonl").exists() and len(list(folder.glob("*.jsonl"))) == 3,
       f"prune: files older than {bu.KEEP_DAYS} days go")
+
+# B276: a day on which the clock changes has 23 or 25 hours. Every half hour of the two weeks around it: the last days are all kept,
+# and what was used just within the last 24 hours and the last 7 days counts. (Written out: no time zone files needed.)
+wrong = []
+for zone, change in (("CET-1CEST,M3.5.0,M10.5.0/3", datetime.datetime(2027, 3, 28)), ("CET-1CEST,M3.5.0,M10.5.0/3", datetime.datetime(2027, 10, 31)),
+                     ("EST5EDT,M3.2.0,M11.1.0", datetime.datetime(2027, 3, 14)), ("EST5EDT,M3.2.0,M11.1.0", datetime.datetime(2027, 11, 7))):
+    os.environ["TZ"] = zone
+    time.tzset()
+    for half_hours in range(0, 14 * 48):
+        now = (change - datetime.timedelta(days=3)).timestamp() + half_hours * 1800
+        today = datetime.date.fromtimestamp(now)
+        for f in folder.glob("*"):
+            f.unlink()
+        for d in range(12):
+            write(folder / f"{today - datetime.timedelta(days=d)}.jsonl", "")
+        for hours, app_ in ((23.9, "day"), (167.9, "week"), (168.1, "too-old")):
+            t = now - hours * 3600
+            with open(folder / f"{datetime.date.fromtimestamp(t)}.jsonl", "a", encoding="utf-8") as out:
+                out.write(json.dumps({"t": int(t), "s": 300, "mwh": {app_: 10.0}}) + "\n")
+        bu.prune(folder, now)
+        kept = sorted(f.stem for f in folder.glob("*"))
+        found = [sorted(u.app for u in bu.usage(h, now)[0]) for h in (24, 168)]
+        if kept != sorted(str(today - datetime.timedelta(days=d)) for d in range(bu.KEEP_DAYS)) or found != [["day"], ["day", "week"]]:
+            wrong.append((time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(now)), kept[0], found))
+os.environ["TZ"] = "UTC"
+time.tzset()
+for f in folder.glob("*"):
+    f.unlink()
+check(not wrong, f"B276: when the clock changes no day of battery use is lost ({len(wrong)} moments wrong, first {wrong[:2]})")
 
 check(bu.main(["sample"]) == 0 and bu.main([]) == 2, "bugos-battery-usage sample")
 

@@ -26,6 +26,7 @@ clock arguments of sample(). Preview: SAMPLE_USAGE.
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -38,7 +39,7 @@ import bugos_config as bi
 GPU_WEIGHT = 3.0         # one GPU-busy second counts as three CPU seconds
 MAX_GAP = 20 * 60        # seconds: a longer gap between two runs is not counted (the timer was held up)
 SUSPEND_SLACK = 30       # seconds of suspend between two runs that still count as awake (clock jitter)
-KEEP_DAYS = 8            # the 7-day view and today
+KEEP_DAYS = 9            # today and what the 7-day view reaches back to: 7 days, 8 in a week in which the clock changes
 SYSTEM = "system"        # the key for what no app used
 USER_HZ = 100            # /proc/stat ticks per second (Linux USER_HZ)
 
@@ -323,8 +324,15 @@ def _compare(prev: dict | None, cur: dict, folder: Path) -> str:
     return "recorded"
 
 
+def last_days(now: float, count: int) -> list[str]:
+    """Today and the days before it, as the files are called. Counted in dates: the day on which the clock changes does not
+    have 24 hours."""
+    today = datetime.date.fromtimestamp(now)
+    return [(today - datetime.timedelta(days=d)).isoformat() for d in range(count)]
+
+
 def prune(folder: Path, now: float) -> None:
-    keep = {time.strftime("%Y-%m-%d", time.localtime(now - d * 86400)) for d in range(KEEP_DAYS)}
+    keep = last_days(now, KEEP_DAYS)
     for f in folder.glob("????-??-??.jsonl"):
         if f.stem not in keep:
             try:
@@ -356,8 +364,7 @@ def usage(hours: int, now: float | None = None) -> tuple[list[Usage], float]:
     else:
         totals = {}
         since = now - hours * 3600
-        days = {time.strftime("%Y-%m-%d", time.localtime(now - d * 86400)) for d in range(hours // 24 + 2)}
-        for day in sorted(days):
+        for day in sorted(last_days(now, hours // 24 + 2)):
             try:
                 lines = (data_dir() / f"{day}.jsonl").read_text(encoding="utf-8").splitlines()
             except OSError:
