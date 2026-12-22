@@ -308,7 +308,7 @@ klopt(bt.leeft([100, 999999]) == [100], "nog open: kijkt in /proc")
 # The programs of the entries below are there: an entry without its program is no startup app (B280).
 _programs = TMP / "programs"
 _programs.mkdir()
-for _p in ("discord", "notities", "chat", "x", "VBoxClient-all", "kdeconnectd", "mijn-spice"):
+for _p in ("discord", "notities", "chat", "x", "VBoxClient-all", "kdeconnectd", "mijn-spice", "long"):
     (_programs / _p).write_text("#!/bin/sh\n")
     (_programs / _p).chmod(0o755)
 os.environ["PATH"] = f"{_programs}:{os.environ['PATH']}"
