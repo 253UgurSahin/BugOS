@@ -63,7 +63,7 @@ def _location(text: str, base: Path | None) -> str | None:
     if re.match(r"^[A-Za-z]:[\\/]", text):
         return None                       # a Windows path (C:\Music\...): not on this computer
     text = text.replace("\\", "/")       # 'Album\song.mp3' from a Windows playlist
-    path = Path(text).expanduser()
+    path = Path.home() / text[2:] if text.startswith("~/") else Path(text)     # ('~Name' is a folder, not a person: B553)
     if not path.is_absolute():
         if base is None:
             return None

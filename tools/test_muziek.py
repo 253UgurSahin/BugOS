@@ -201,6 +201,12 @@ e = ml.read_playlist(PL / "m3u.m3u")
 klopt([x.location for x in e] == [str(PL / "sub/a.mp3"), "/muziek/b c.flac", "http://radio.example/stream.mp3",
                                   str(PL / "sub/a.mp3")] and e[0].title == "Artist - Song A" and e[0].duration == 123,
       f"m3u: relative, file://, a stream; Windows paths and rtsp left out ({[x.location for x in e]})")
+# B553: a folder whose name begins with '~' is not the home of someone with that name: Music did not open at all.
+try:
+    e = [x.location for x in ml.parse_m3u("~Favourites/a.mp3\n~/b.mp3\n", PL)]
+except RuntimeError as error:
+    e = [error]
+klopt(e == [str(PL / "~Favourites/a.mp3"), str(Path.home() / "b.mp3")], f"B553: a playlist with a folder '~Favourites' ({e})")
 (PL / "oud.m3u").write_bytes("#EXTINF:5,Caf\xe9\nsub/a.mp3\n".encode("latin-1"))
 klopt(ml.read_playlist(PL / "oud.m3u")[0].title == "Café", "an old latin-1 .m3u")
 # B552: such a list is Windows-1252: with a curly quote, a dash or an ellipsis in the name, the song was not found.
