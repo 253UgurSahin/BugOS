@@ -14,8 +14,8 @@
      Easier to see links to it, and the shortcut file exists.
   F. What is open already follows a change of theme: pictures, links and two small windows (B422).
   G. What is really painted, measured in the picture, in every theme: check boxes and radio buttons (B407), and what
-     lies on the accent colour, such as the knob of a switch and the icon of a main button (B397), and the title bar
-     over a video (B399).
+     lies on the accent colour, such as the knob of a switch and the icon of a main button (B397), the chosen part of a
+     segmented choice (B677), and the title bar over a video (B399).
   H. The same for the check boxes and radio buttons of KDE's programs (Kvantum) and of Plasma (B602), and for Plasma's
      switch, slider and progress bar (B617).
   I. What BugOS's layer for GTK and GNOME programs paints on the accent colour (B618).
@@ -33,6 +33,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -347,9 +348,9 @@ for name in THEMES:
 import bugos_files_drag as fd  # noqa: E402
 from bugos_titlebar import BarButton, TitleBar  # noqa: E402
 from bugos_welcome_panel import Keuzerondje  # noqa: E402
-from bugos_widgets import Knop, Schuif  # noqa: E402
-from PySide6.QtCore import QRect, QSize, Qt  # noqa: E402
-from PySide6.QtGui import QStandardItem, QStandardItemModel  # noqa: E402
+from bugos_widgets import Knop, Schuif, Segment  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, QSize, Qt  # noqa: E402
+from PySide6.QtGui import QColor, QImage, QStandardItem, QStandardItemModel  # noqa: E402
 from PySide6.QtWidgets import QPushButton  # noqa: E402
 
 photo_icon = runpy.run_path(str(SYSTEM / "usr/bin/bugos-settings"), run_name="settings")["foto_icoon"]
@@ -406,6 +407,56 @@ for name in THEMES:
     bad = {what: round(value, 2) for what, value in seen.items() if value < least[what]}
     check(not bad, f"{name}: you see what lies on the accent colour"
           + (f": not {bad}" if bad else f" (at least {min(v for w, v in seen.items() if 'off' not in w):.1f}:1)"))
+
+
+def clear_change(one: QImage, other: QImage) -> int:
+    """How many pixels of these two pictures differ 3:1 or more."""
+    pairs = Counter((one.pixelColor(x, y).name(), other.pixelColor(x, y).name()) for y in range(one.height()) for x in range(one.width()))
+    return sum(n for (a, b), n in pairs.items() if a != b and ratio(a, b) >= 3)
+
+
+# A segmented choice ('DEG | RAD'). In a contrast theme every surface is the page: which part is chosen? (B677)
+for name in bugos_ui.CONTRAST_THEMES:
+    set_theme(name)
+    page = QColor(bugos_ui.K["achter"]).name()
+    for where in ("a window", "the title bar"):
+        window = QWidget()
+        window.setObjectName("venster")
+        window.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        window.resize(220, 60)
+        group = Segment(["DEG", "RAD"], 0, "Angle")
+        group.setParent(window)
+        if where == "the title bar":
+            group.setProperty("titlebar", "true")
+        group.adjustSize()
+        group.move(20, 14)
+        window.show()
+        window.activateWindow()
+        app.processEvents()
+        chosen, rest = group.knoppen
+
+
+        def place(part: QWidget) -> QRect:
+            return QRect(part.mapTo(window, QPoint(0, 0)), part.size())
+
+
+        picture = window.grab().toImage()
+        surface, other = (picture.pixelColor(place(part).left() + 4, place(part).center().y()).name() for part in (chosen, rest))
+        text = mark_on(picture, surface, place(chosen))
+        edge = min(ratio(picture.pixelColor(x, group.geometry().center().y()).name(), page) for x in (group.x(), group.geometry().right()))
+        check(ratio(surface, other) >= 3 and text >= 6.5 and edge >= 3, f"{name}, {where}: you see which part of a segmented choice is "
+              f"chosen ({ratio(surface, other):.1f}:1), you can read it ({text:.1f}:1) and you see where the choice ends ({edge:.1f}:1)")
+        rings = []
+        for part in (chosen, rest):
+            window.setFocus()
+            app.processEvents()
+            without = window.grab().toImage()
+            part.setFocus(Qt.FocusReason.ShortcutFocusReason)   # (counts as the keyboard, as Tab does)
+            app.processEvents()
+            rings.append(clear_change(window.grab().toImage(), without) / (2 * (part.width() + part.height())))
+        check(min(rings) >= 1.3, f"{name}, {where}: with the keyboard on it you see a ring around the chosen part, and around another part "
+              f"({rings[0]:.1f} and {rings[1]:.1f} px)")
+        window.close()
 
 # The title bar over a video: a dark strip in every theme, so white in every theme.
 os.environ["BUGOS_TITLEBAR"] = "own"   # (with its own minimize, maximize and close)

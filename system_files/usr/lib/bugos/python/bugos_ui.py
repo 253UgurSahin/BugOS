@@ -402,12 +402,14 @@ def _laad_lettertypes() -> None:
 
 
 def _stijlblad(k: dict[str, str]) -> str:
-    # The chosen part of a segmented choice: white on light, a lifted grey on dark (step 3 and 9 designs).
+    # The chosen part of a segmented choice: white on light, a lifted grey on dark (step 3 and 9 designs). A contrast theme has
+    # no surfaces that differ a little: there it has the colours of what you select, like a chosen row (B677).
     licht = k["achter"] == KLEUREN["licht"]["achter"]
-    k = {**k, "segment_gekozen": k["vlak"] if licht else k["knop_hover"],
+    chosen, chosen_text = CONTRAST_SELECTION.get(CONTRAST, ("", k["tekst"]))
+    k = {**k, "segment_gekozen": chosen or (k["vlak"] if licht else k["knop_hover"]), "segment_tekst": chosen_text,
          # In the title bar (canvas step 9) the chosen item stands out clearly from the track on dark: knop_druk is
          # the token nearest the canvas' #34373F on #1F2127 (knop_hover is half that step).
-         "segment_balk": k["vlak"] if licht else k["knop_druk"],
+         "segment_balk": chosen or (k["vlak"] if licht else k["knop_druk"]),
          # The tick of a check box that is on: white, or dark on the light accent colour of a contrast theme.
          "tick": _SHARE / ("tick.svg" if QColor(k["accent_tekst"]).lightness() > 127 else "tick-dark.svg")}
     return schaal_css(f"""
@@ -543,7 +545,7 @@ QFrame#segment {{ background: {k['knop']}; border-radius: 8px; border: none; }}
 QFrame#segment QPushButton {{ background: transparent; border: none; border-radius: 6px; padding: 0 10px;
   min-height: 24px; max-height: 24px; font-size: 12px; font-weight: 500; color: {k['tekst2']}; }}
 QFrame#segment QPushButton:hover:!checked {{ color: {k['tekst']}; }}
-QFrame#segment QPushButton:checked {{ background: {k['segment_gekozen']}; color: {k['tekst']}; font-weight: 600; }}
+QFrame#segment QPushButton:checked {{ background: {k['segment_gekozen']}; color: {k['segment_tekst']}; font-weight: 600; }}
 QFrame#segment QPushButton[ring="true"] {{ border: 2px solid {k['accent']}; padding: 0 8px; min-height: 20px;
   max-height: 20px; }}
 /* A segment in the window title bar (canvas step 9, Task Manager): items padded 12, regular until chosen. */
@@ -630,7 +632,9 @@ QLineEdit, QTextEdit, QPlainTextEdit, QAbstractItemView {{ selection-background-
 QPushButton {{ border: 1px solid {k['rand_sterk']}; }}
 QPushButton[soort="hoofd"] {{ border: 1px solid {k['knop_hoofd']}; }}
 QPushButton[ring="true"], QPushButton[soort="rand"][ring="true"] {{ border: 2px solid {k['accent']}; }}
-QFrame[kaart="true"], QPushButton#tegel, QLineEdit, QComboBox {{ border: 1px solid {k['rand_sterk']}; }}
+QFrame[kaart="true"], QPushButton#tegel, QLineEdit, QComboBox, QFrame#segment {{ border: 1px solid {k['rand_sterk']}; }}
+/* The chosen part with the keyboard on it: a little smaller, so that the ring around it stands free (_ring_corner). */
+QFrame#segment QPushButton:checked[ring="true"] {{ border: 2px solid {k['achter']}; }}
 QCheckBox::indicator:unchecked:enabled, QRadioButton::indicator:unchecked:enabled {{ border-color: {k['rand_sterk']}; }}
 QCheckBox::indicator:unchecked:disabled, QRadioButton::indicator:unchecked:disabled {{ border-color: {k['rand']}; }}
 QSlider::sub-page:horizontal {{ background: {k['accent']}; }}
@@ -868,6 +872,8 @@ def _ring_corner(w: QWidget) -> int | None:
             return 8
         if w.property("kaart") == "true":
             return 12
+        if w.parentWidget() is not None and w.parentWidget().objectName() == "segment":
+            return 6    # (on its edge you do not see it when this part is the chosen one)
     return None
 
 
