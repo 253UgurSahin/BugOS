@@ -396,6 +396,7 @@ meta.read(THEMA / "metadata.desktop")
 klopt(meta["SddmGreeterTheme"].get("QtVersion") == "6" and meta["SddmGreeterTheme"].get("MainScript") == "Main.qml",
       "metadata: Qt 6 (anders start SDDM de Qt 5-versie) en Main.qml")
 conf = (ROOT / "system_files/usr/lib/sddm/sddm.conf.d/50-bugos.conf").read_text()
+klopt("\nFont=Inter," in conf, "50-bugos.conf: the sign-in screen has the BugOS font (Inter), like the lock screen")
 klopt("Current=bugos" in conf and "DisplayServer=wayland" in conf, "SDDM gebruikt het thema 'bugos', op Wayland")
 vangnet = (ROOT / "system_files/usr/lib/systemd/system/sddm.service.d/50-bugos-vangnet.conf").read_text()
 terug = (ROOT / "system_files/usr/lib/systemd/system/bugos-inlogscherm-terug.service").read_text()
