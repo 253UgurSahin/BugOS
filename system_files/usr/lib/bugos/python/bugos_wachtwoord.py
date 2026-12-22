@@ -536,6 +536,7 @@ class Afhandeling:
         if sessie is self.sessie and not self.klaar:
             typed = self.typed
             self._drop_typed()         # PAM is past the finger: the reader is free again
+            self.pam_fout = ""         # and 'Failed to match fingerprint' says nothing about the password
             self.asked = True
             if typed is not None and not echo and is_wachtwoordvraag(str(tekst)):
                 self._answer(typed)    # (another question, a code, never gets the password)

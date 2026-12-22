@@ -685,6 +685,15 @@ klopt(antwoorden == ["ok"] and "claim" not in reader.calls and len(NepSessie.all
       "finger or password: after PAM's own 30 seconds the same conversation takes the password")
 
 
+# B139: a finger that did not match is no reason for a password that is wrong.
+af, ui, antwoorden, reader = finger_request()
+NepSessie.alle[0].zend("show-error", "Failed to match fingerprint")
+NepSessie.alle[0].timed_out()
+af.geef_wachtwoord(FOUT_WW)
+klopt([x for x in ui.log if x[0] == "fout_wachtwoord"] == [("fout_wachtwoord", "")],
+      f"finger or password: after another finger and then a wrong password: 'not right', not 'Failed to match fingerprint' "
+      f"({[x for x in ui.log if x[0].startswith('fout')]})")
+
 # De wachtrij: één tegelijk, MAX_WACHTEND erachter, de rest meteen 'nee'.
 gestart = []
 rij = bw.Wachtrij(gestart.append)
@@ -797,6 +806,36 @@ QTest.keyClicks(w.veld, GOED)
 QTest.keyClick(w.veld, Qt.Key.Key_Return)
 verwerk()
 klopt(antw == ["ok"] and not w.isVisible(), f"window: password + Enter while PAM waits for a finger: allowed at once ({antw})")
+
+# B139: the new conversation asks for the finger again at once. 'Not right' has to stay long enough to read it: until you
+# type, or five seconds.
+FingerSession.reader = FakeReader()
+klopt(getattr(bv.WachtwoordVenster, "ERROR_MS", 0) == 5000, "window: an error can be read for five seconds")
+bv.WachtwoordVenster.ERROR_MS = 400
+w, a, antw = nieuw_venster(sessie=FingerSession)
+for typing in (True, False):
+    QTest.keyClicks(w.veld, FOUT_WW)
+    QTest.keyClick(w.veld, Qt.Key.Key_Return)
+    verwerk(50)
+    at_first, in_red = w.regel.text(), bugos_ui.K["fout"] in w.regel.styleSheet()
+    if typing:
+        QTest.keyClicks(w.veld, "p")
+        later_on = w.regel.text()
+        w.veld.clear()
+    else:
+        verwerk(500)
+        later_on = w.regel.text()
+    klopt("klopt niet" in at_first and in_red and later_on == "Place your finger on the reader",
+          f"window: 'not right' stays until {'you type' if typing else 'some seconds have passed'}, then the line about the "
+          f"finger ({at_first!r}, {later_on!r})")
+QTest.keyClicks(w.veld, FOUT_WW)
+QTest.keyClick(w.veld, Qt.Key.Key_Return)
+verwerk(50)
+NepSessie.alle[-1].timed_out()
+klopt("klopt niet" in w.regel.text() and w.veld.isEnabled(), "window: PAM's question does not take 'not right' away either")
+w.nee.click()
+verwerk()
+bv.WachtwoordVenster.ERROR_MS = 5000
 
 # Geen beheerder: kies er een. Wisselen stopt het oude gesprek en begint er een voor die gebruiker.
 NepSessie.alle.clear()

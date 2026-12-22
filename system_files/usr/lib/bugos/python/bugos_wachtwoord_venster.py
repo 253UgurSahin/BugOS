@@ -287,6 +287,7 @@ class WachtwoordVenster(QDialog):
     toestaan = Signal(str)
     annuleren = Signal()
     account_gekozen = Signal(int)
+    ERROR_MS = 5000               # an error stays this long, or until you type; PAM's 'place your finger' comes after it
 
     def __init__(self, kop: str, sub: str, accounts: list[Account], gekozen: int, systeem_zin: str = "",
                  opdracht: str = "", details: list[tuple[str, str]] | None = None):
@@ -298,6 +299,10 @@ class WachtwoordVenster(QDialog):
         self._weg = False             # True: het venster is klaar (dan geen 'annuleren' meer sturen)
         self._caps = False            # staat Caps Lock aan (lampje of gok)
         self._melding = ("", "")      # (tekst, soort) voor de regel onder het veld: info, fout of bezig
+        self._info = ""               # what PAM said last that is no error, for when an error was there long enough
+        self._error_timer = QTimer(self)
+        self._error_timer.setSingleShot(True)
+        self._error_timer.timeout.connect(self._show_info)
         # When can you type? One rule (_knoppen_bijwerken): from the start, unless a password is being checked (_bezig)
         # or PAM does not work (_kan_niet). Not only after PAM's question: with a finger set up PAM waits for that
         # first, and the password is just as good (Afhandeling.geef_wachtwoord). Allow also needs something typed.
@@ -342,6 +347,7 @@ class WachtwoordVenster(QDialog):
         veld_en_regel.setSpacing(6)
         self.veld = WachtwoordVeld()
         self.veld.textChanged.connect(lambda _tekst: self._knoppen_bijwerken())
+        self.veld.textEdited.connect(lambda _text: self._show_info())
         self.veld.caps.connect(self._caps_bijwerken)
         veld_en_regel.addWidget(self.veld)
         # 5. Eén regel voor meldingen: Caps Lock, fout wachtwoord, een vraag van PAM, 'Even controleren...'.
@@ -418,8 +424,14 @@ class WachtwoordVenster(QDialog):
             self.veld.setFocus()
 
     def toon_info(self, tekst: str) -> None:
-        """Een mededeling van PAM, zoals 'Leg je vinger op de lezer'."""
-        self._zet_melding(" ".join(tekst.split()), "info")
+        """Een mededeling van PAM, zoals 'Leg je vinger op de lezer'. After an error that was only just there: later."""
+        self._info = " ".join(tekst.split())
+        if not self._error_timer.isActive():
+            self._show_info()
+
+    def _show_info(self) -> None:
+        if self._info:
+            self._zet_melding(self._info, "info")
 
     def toon_fout(self, tekst: str) -> None:
         """Een foutmelding van PAM, zoals 'Je account is verlopen'."""
@@ -440,6 +452,7 @@ class WachtwoordVenster(QDialog):
         """Het wachtwoord wordt gecontroleerd. Bij een fout wachtwoord duurt dat ±2 s (pam_faildelay, nagegaan):
         zonder melding lijkt het venster dan vast te zitten."""
         self._bezig = aan
+        self._info = ""
         if aan:
             self._zet_melding(t("Even controleren…", "Checking…"), "bezig")
         elif self._melding[1] == "bezig":
@@ -451,6 +464,7 @@ class WachtwoordVenster(QDialog):
         alleen Annuleren: eindeloos opnieuw proberen helpt niet."""
         self._kan_niet = True
         self._bezig = False
+        self._info = ""
         self.veld.leeg()
         self._zet_melding(t("Je wachtwoord kan nu niet worden gecontroleerd. Probeer het later nog eens.",
                             "Your password cannot be checked right now. Please try again later."), "fout")
@@ -496,6 +510,7 @@ class WachtwoordVenster(QDialog):
         self.veld.leeg()
         self._bezig = False
         self._kan_niet = False
+        self._info = ""
         self._zet_melding("", "")
         self._knoppen_bijwerken()
         self.account_gekozen.emit(uid)
@@ -585,7 +600,9 @@ class WachtwoordVenster(QDialog):
     def _zet_melding(self, tekst: str, soort: str) -> None:
         self._melding = (tekst, soort)
         self._melding_tonen()
+        self._error_timer.stop()
         if tekst and soort == "fout":
+            self._error_timer.start(self.ERROR_MS)
             # De schermlezer zegt het ook ('Dat wachtwoord klopt niet'), zoals Banner.zet (U482).
             try:
                 from PySide6.QtGui import QAccessible, QAccessibleEvent
