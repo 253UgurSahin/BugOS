@@ -27,6 +27,7 @@ from bugos_base import t
 
 CHANGES_FILE = Path(os.environ.get("BUGOS_CHANGES", "/usr/share/bugos/changes.json"))
 HISTORY_FILE = Path(os.environ.get("BUGOS_UPDATE_HISTORY", "/var/lib/bugos/update-history.json"))
+AUTO_CHECKED = Path("/var/lib/bugos/auto-update-system")   # touched when the automatic update ended well
 OSTREE_DEPLOY = Path(os.environ.get("BUGOS_OSTREE_DEPLOY", "/ostree/deploy"))
 
 
@@ -217,12 +218,13 @@ def nice_version(v: str) -> str:
 
 # ================================================================== history ===
 
-def _timer_last(unit: str, run=run, user: bool = False) -> float | None:
-    """When a systemd timer last fired (the automatic update of rpm-ostree), or None."""
-    cmd = ["systemctl", *(["--user"] if user else []), "show", unit, "-p", "LastTriggerUSec", "--timestamp=unix"]
-    code, out = run(cmd, timeout=10)
-    m = re.search(r"LastTriggerUSec=@(\d+)", out or "") if code == 0 else None
-    return float(m.group(1)) if m else None
+def _auto_checked() -> float | None:
+    """When the automatic update of BugOS last really looked (bugos-update-auto done), or None. Not when its timer last
+    fired: without a connection, or on a metered one, the update is skipped then."""
+    try:
+        return AUTO_CHECKED.stat().st_mtime
+    except OSError:
+        return None
 
 
 def _deploy_written(dep: dict) -> float | None:
@@ -234,7 +236,7 @@ def _deploy_written(dep: dict) -> float | None:
         return None
 
 
-def history(status: dict | None = None, run=run) -> dict:
+def history(status: dict | None = None) -> dict:
     """{'last_check': when BugOS last asked for updates, 'last_install': when it last set up a new version,
     'last_install_version'}; a time is seconds since 1970, or None when not known."""
     checks: list[float] = []
@@ -244,7 +246,7 @@ def history(status: dict | None = None, run=run) -> dict:
     rec = _read_json(HISTORY_FILE) or {}
     if isinstance(rec.get("last_check"), (int, float)):
         checks.append(float(rec["last_check"]))
-    auto = _timer_last("rpm-ostreed-automatic.timer", run)
+    auto = _auto_checked()
     if auto:
         checks.append(auto)
     installs: list[tuple[float, str]] = []
@@ -350,7 +352,7 @@ def flatpak_apps(run=run) -> list[dict]:
 def gather(run=run) -> dict:
     """Everything the Update details page shows (slow: run it in the background)."""
     status = read_status(run)
-    return {"deployments": deployments(status), "history": history(status, run),
+    return {"deployments": deployments(status), "history": history(status),
             "changed": changed_packages(status), "packages": rpm_packages(run), "apps": flatpak_apps(run),
             "status_ok": status is not None}
 

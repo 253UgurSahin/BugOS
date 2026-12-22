@@ -426,7 +426,7 @@ inside.mkdir(parents=True)
 ok(ud.deployment_notes(deps[0])["version"] == "2026.12.13" and ud.deployment_notes(deps[2]) is None,
       "downloaded version: its own changes.json is read before the restart")
 
-# History: the user's last check, root's record, the automatic timer, and the newest version's .origin.
+# History: the user's last check, root's record, the automatic update's own mark, and the newest version's .origin.
 ud.HISTORY_FILE = TMP / "update-history.json"
 ud.HISTORY_FILE.write_text(json.dumps({"last_check": 1_800_000_100, "last_install": 1_799_000_000,
                                        "last_install_version": "2026.12.12"}))
@@ -437,8 +437,6 @@ os.utime(origin, (1_799_500_000, 1_799_500_000))
 
 
 def fake_run(cmd, timeout=60):
-    if cmd[0] == "systemctl":
-        return 0, "LastTriggerUSec=@1800000200\n"
     if cmd[0] == "rpm":
         return 0, ("bash\t5.3.0-2.fc44\tx86_64\nkernel\t6.17.7-300.fc44\tx86_64\ngpg-pubkey\tabc-123\t(none)\n"
                    "Bash-completion\t2.16-1.fc44\tnoarch\nbroken line\n")
@@ -450,10 +448,22 @@ def fake_run(cmd, timeout=60):
     return 127, ""
 
 
-h = ud.history(STATUS, fake_run)
+# The timer of the automatic update fired later than any check. That says nothing: without a connection, or on a metered
+# one, the update itself was skipped.
+(TMP / "fake-bin").mkdir()
+(TMP / "fake-bin" / "systemctl").write_text("#!/bin/sh\necho LastTriggerUSec=@1800009999\n")
+(TMP / "fake-bin" / "systemctl").chmod(0o755)
+os.environ["PATH"] = f"{TMP / 'fake-bin'}:{os.environ['PATH']}"
+ud.AUTO_CHECKED = TMP / "auto-update-system"
+h = ud.history(STATUS)
+ok(h["last_check"] == 1_800_000_100, "B177: the timer fired but the automatic update was skipped (no connection, metered): "
+      f"that is not 'Last checked' ({h['last_check']})")
+ud.AUTO_CHECKED.touch()
+os.utime(ud.AUTO_CHECKED, (1_800_000_200, 1_800_000_200))
+h = ud.history(STATUS)
 ok(h["last_check"] == 1_800_000_200 and h["last_install"] == 1_799_500_000 and h["last_install_version"] == "2026.12.13",
       f"history: the newest of every check, and when the newest version was installed ({h})")
-ok(ud.history({"deployments": [STATUS["deployments"][1]]}, lambda c, timeout=0: (1, ""))["last_install"] == 1_799_000_000,
+ok(ud.history({"deployments": [STATUS["deployments"][1]]})["last_install"] == 1_799_000_000,
       "history: with only one version, no install date from its folder (that is the day BugOS was installed)")
 pk = ud.rpm_packages(fake_run)
 ok(pk == [("bash", "5.3.0-2.fc44", "x86_64"), ("Bash-completion", "2.16-1.fc44", "noarch"),
