@@ -16,7 +16,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$(realpath "${1:?pad naar bugos-shell}")"
 TMP="$(mktemp -d)" && [ -d "$TMP" ] || { echo "FAIL  mktemp failed, nothing run"; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-export ROOT BIN TMP
+# A runtime folder of its own. Only one shell runs per folder (bugos-shell.lock), and without a session that folder is
+# /tmp/runtime-root: a second run of this test at the same time held the lock, and the shell of this one stopped at once.
+mkdir -m 700 "$TMP/run"
+export ROOT BIN TMP XDG_RUNTIME_DIR="$TMP/run"
 
 # Nep-programma's die opschrijven wat de schil ze vraagt: kscreen-doctor (Win+P leest de schermen) en kwriteconfig6
 # (Instellingen leert een app kennen die een melding gaf). En een nep-app met een .desktop-bestand (het portaal zoekt
