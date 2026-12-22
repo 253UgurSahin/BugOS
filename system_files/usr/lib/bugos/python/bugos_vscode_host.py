@@ -13,7 +13,7 @@ user settings.json, as a default that the user can change in VS Code like any ot
 
 Rules: only keys that are missing are added (a "host" profile goes into an existing profiles object when it has
 none); an existing value is never changed. settings.json is JSONC (comments, trailing commas): a file that is not
-plain JSON is left untouched, with one line in the journal.
+plain JSON is left untouched, with one line in the journal, and so is one that is read-only. The file keeps its rights.
 
 When: right after the Store installs one of the two apps (bugos-store), and once per account at sign-in for an app
 that is already installed (bugos-vscode-host.service, `/usr/libexec/bugos-vscode-host login`; a marker in
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 
 TAG = "bugos-vscode-host"
@@ -129,10 +130,17 @@ def apply(app_id: str, home: Path | None = None) -> str:
         return status
     if path.is_symlink():   # a settings.json kept elsewhere (dotfiles): write the file it points to
         path = path.resolve()
+    if text is not None and not os.access(path, os.W_OK):
+        log(f"{app_id}: {path} is read-only; left as it is")
+        return "error"
     tmp = path.with_name(path.name + ".bugos-new")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(new_text, encoding="utf-8")
+        tmp.unlink(missing_ok=True)
+        tmp.touch(0o666 if text is None else 0o600)      # (settings can hold keys: not open to others for a moment)
+        tmp.write_text(new_text, encoding="utf-8", errors="backslashreplace")    # (half an emoji: \ud83d, as it was)
+        if text is not None:
+            shutil.copymode(path, tmp)
         os.replace(tmp, path)
     except OSError as e:
         log(f"{app_id}: could not write {path}: {e}", warning=True)

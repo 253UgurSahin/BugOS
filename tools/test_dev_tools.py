@@ -129,6 +129,31 @@ check(vh.apply(CODIUM) == "written" and settings(CODIUM)[vh.DEFAULT_KEY] == "hos
       and (HOME / ".var/app/com.vscodium.codium/config/VSCodium/User/settings.json").is_file(),
       "A: VSCodium gets the same, in its own settings.json")
 
+# B470: settings of extensions can hold keys: the file keeps its rights, also while it is written.
+_seen, _real_replace = [], os.replace
+for _mode in (0o600, 0o640):
+    _path.write_text('{"some.extension.token": "secret"}')
+    _path.chmod(_mode)
+    os.replace = lambda a, b: (_seen.append(oct(os.stat(a).st_mode & 0o777)), _real_replace(a, b))[1]
+    _status = vh.apply(CODE)
+    os.replace = _real_replace
+    _seen.append((_status, oct(_path.stat().st_mode & 0o777)))
+check(_seen == ["0o600", ("written", "0o600"), "0o640", ("written", "0o640")], f"A: settings.json keeps its rights ({_seen})")
+_path.write_text('{"window.title": "\\ud83d ${rootName} é"}')
+try:
+    _status = vh.apply(CODE)
+except ValueError as e:
+    _status = f"{type(e).__name__}: {e}"
+check(_status == "written" and settings(CODE)["window.title"] == "\ud83d ${rootName} é" and "é" in _path.read_text(),
+      f"A: half an emoji in a setting stays what it was ({_status})")
+_path.write_text(_before_text := '{"editor.tabSize": 2}')
+LOG.write_text("")
+_real_access, os.access = os.access, lambda p, mode, **k: not (mode & os.W_OK and Path(p) == _path)
+_status = vh.apply(CODE)
+os.access = _real_access
+check(_status == "error" and _path.read_text() == _before_text and "read-only" in journal(),
+      f"A: a settings.json that you made read-only is left alone ({_status}, {journal()!r})")
+
 _real = TMP / "dotfiles" / "settings.json"
 _real.parent.mkdir()
 _real.write_text('{"editor.tabSize": 2}')
