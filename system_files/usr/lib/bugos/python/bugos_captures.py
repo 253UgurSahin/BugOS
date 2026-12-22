@@ -97,23 +97,14 @@ def _valid(settings: dict) -> dict:
     out = dict(DEFAULTS)
     if not isinstance(settings, dict):
         return out
-    for key in ("replay", "battery", "audio", "mic", "cursor"):
-        if isinstance(settings.get(key), bool):
-            out[key] = settings[key]
-    if settings.get("when") in WHEN:
-        out["when"] = settings["when"]
-    if settings.get("seconds") in SECONDS and not isinstance(settings.get("seconds"), bool):
-        out["seconds"] = settings["seconds"]
-    if settings.get("fps") in FPS and not isinstance(settings.get("fps"), bool):
-        out["fps"] = settings["fps"]
-    if settings.get("quality") in QUALITY:
-        out["quality"] = settings["quality"]
-    if settings.get("codec") in CODECS:
-        out["codec"] = settings["codec"]
-    if settings.get("storage") in STORAGE:
-        out["storage"] = settings["storage"]
+    known = {"when": WHEN, "seconds": SECONDS, "fps": FPS, "quality": QUALITY, "codec": CODECS, "storage": STORAGE,
+             **dict.fromkeys(("replay", "battery", "audio", "mic", "cursor"), (False, True))}
+    for key, values in known.items():
+        value = settings.get(key)
+        if type(value) is type(DEFAULTS[key]) and value in values:
+            out[key] = value
     folder = settings.get("folder")
-    if isinstance(folder, str) and folder.startswith("/"):
+    if isinstance(folder, str) and folder.startswith("/") and "\0" not in folder:
         out["folder"] = folder
     return out
 

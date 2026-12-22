@@ -1037,6 +1037,19 @@ def main() -> int:  # noqa: C901, PLR0915
     bc.settings_path().parent.mkdir(parents=True)
     bc.settings_path().write_text("{broken")
     check(bc.load_settings() == bc.DEFAULTS, "settings: a broken file -> the defaults")
+    # B381: one value of another kind (a damaged file, or one edited by hand) is that setting's default; the rest stays.
+    wrong = []
+    for key in bc.DEFAULTS:
+        for value in (None, 1, 30.0, 1e400, "x", "", ["high"], {"a": 1}, "/a\0b"):
+            bc.settings_path().write_text(json.dumps({**bc.DEFAULTS, "cursor": False, key: value}))
+            expected = {**bc.DEFAULTS, "cursor": False, key: bc.DEFAULTS[key]}
+            try:
+                got = bc.load_settings()
+            except Exception as e:  # noqa: BLE001
+                got = f"{type(e).__name__}: {e}"
+            if json.dumps(got, sort_keys=True) != json.dumps(expected, sort_keys=True):
+                wrong.append((key, value, got if isinstance(got, str) else got[key]))
+    check(not wrong, f"settings: a value of another kind is that setting's default ({wrong})")
     bc.settings_path().write_text(json.dumps({"replay": "yes", "seconds": 45, "fps": True, "quality": "ultra",
                                               "codec": "vp9", "folder": "relative/path", "when": "never",
                                               "mic": True, "extra": 1}))

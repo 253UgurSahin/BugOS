@@ -474,23 +474,26 @@ def config_path() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / "lighting.json"
 
 
+def _valid(data) -> dict:
+    """Every setting with a value of its own kind; anything else (a damaged file, or one edited by hand) is its default."""
+    data = data if isinstance(data, dict) else {}
+    cfg = {key: data[key] if type(data.get(key)) is type(default) else default for key, default in DEFAULTS.items()}
+    if cfg["effect"] not in EFFECTS:
+        cfg["effect"] = DEFAULTS["effect"]
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", cfg["color"]):
+        cfg["color"] = DEFAULTS["color"]
+    cfg["brightness"] = max(0, min(100, cfg["brightness"]))
+    cfg["devices"] = {key: False for key, on in cfg["devices"].items() if on is False}
+    return cfg
+
+
 def load() -> dict:
     if bi.VOORBEELD:
-        return {**DEFAULTS, **bi._VB.setdefault("lighting", {"enabled": True})}
+        return _valid(bi._VB.setdefault("lighting", {"enabled": True}))
     try:
-        data = json.loads(config_path().read_text(encoding="utf-8"))
+        return _valid(json.loads(config_path().read_text(encoding="utf-8")))
     except (OSError, ValueError):
-        data = {}
-    cfg = {**DEFAULTS, **(data if isinstance(data, dict) else {})}
-    if cfg["effect"] not in EFFECTS:
-        cfg["effect"] = "static"
-    try:
-        cfg["brightness"] = max(0, min(100, int(cfg["brightness"])))
-    except (TypeError, ValueError):
-        cfg["brightness"] = 100
-    if not isinstance(cfg.get("devices"), dict):
-        cfg["devices"] = {}
-    return cfg
+        return _valid({})
 
 
 def save(cfg: dict) -> None:

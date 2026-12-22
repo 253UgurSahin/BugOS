@@ -305,6 +305,28 @@ check(bl.main(["apply"]) == 0 and bl.cached_count() == 3 and len(by_device(serve
       "bugos-lighting apply: every device, and the count is cached for the page list")
 check(json.loads(bl.config_path().read_text())["color"] == "#FFFFFF", "the choice is saved in ~/.config/bugos/lighting.json")
 
+# B381: one value of another kind (a damaged file, or one edited by hand) is that setting's default; the rest stays.
+saved, defaults = bl.config_path().read_text(), json.loads(json.dumps(bl.DEFAULTS))
+kept = {"enabled": True, "effect": "breathing", "color": "#00FF00", "accent": True, "brightness": 40, "devices": {"one": False}}
+wrong = []
+for key in defaults:
+    for value in (None, 16711680.5, 1e400, "", "x", ["static"], {"a": 1}, *([] if key == "brightness" else [7])):
+        bl.config_path().write_text(json.dumps({**kept, key: value}))
+        try:
+            got = bl.load()
+            bl.effective_color(got)
+            bl.rgb(got["color"])
+        except Exception as e:  # noqa: BLE001
+            got = f"{type(e).__name__}: {e}"
+        if got != {**kept, key: defaults[key]}:
+            wrong.append((key, value, got if isinstance(got, str) else got[key]))
+check(not wrong, f"lighting.json: a value of another kind is that setting's default ({wrong})")
+bl.config_path().write_text('{"enabled": true}')
+bl.load()["devices"]["one"] = False
+check(bl.load()["devices"] == {} and bl.DEFAULTS == defaults, "lighting.json: what the page changes in one list of devices "
+      "is only that list's")
+bl.config_path().write_text(saved)
+
 
 # ============================================================== a server that is still looking for its devices ===
 def searching(*steps: tuple[float, int]) -> FakeServer:
