@@ -524,7 +524,8 @@ def plaats_script(pid: int, titel: str, app_id: str, modaal: bool) -> str:
     proces dat D-Bus startte, heeft geen startbewijs, en zonder dat zou KWin het venster achter de app laten staan
     (focus stelen voorkomen). keepAbove: zolang de app op ons wacht, raak je het venster niet kwijt achter de app.
     De app vinden we via zijn app-id (Flatpak: 'org.mozilla.firefox' is de desktopFileName in KWin), anders het
-    venster dat actief was (daar klikte je net op 'Openen'). Ons eigen venster: ons proces (pid) en de titel."""
+    venster dat actief was (daar klikte je net op 'Openen'). Ons eigen venster: ons proces (pid) en de titel.
+    Always completely on the app's screen and beside the taskbar (room), also for a small app in a corner."""
     return f"""
 const pid = {int(pid)}, titel = {json.dumps(titel)}, appId = {json.dumps(app_id)};
 let ouder = workspace.activeWindow;
@@ -535,9 +536,12 @@ if (appId !== "" && (!ouder || ouder.desktopFileName !== appId)) {{
 for (const w of workspace.windowList()) {{
     if (w.pid !== pid || !String(w.caption).startsWith(titel)) {{ continue; }}
     if (ouder && ouder !== w && ouder.pid !== pid) {{
-        const o = ouder.frameGeometry, g = w.frameGeometry;
-        w.frameGeometry = {{x: Math.round(o.x + (o.width - g.width) / 2), y: Math.round(o.y + (o.height - g.height) / 2),
-                            width: g.width, height: g.height}};
+        const o = ouder.frameGeometry, g = w.frameGeometry, room = workspace.clientArea(KWin.PlacementArea, ouder);
+        const width = Math.min(g.width, room.width), height = Math.min(g.height, room.height);
+        const inside = (wish, start, last) => Math.round(Math.max(start, Math.min(wish, last)));
+        w.frameGeometry = {{x: inside(o.x + (o.width - width) / 2, room.x, room.x + room.width - width),
+                            y: inside(o.y + (o.height - height) / 2, room.y, room.y + room.height - height),
+                            width: width, height: height}};
     }}
     w.keepAbove = {"true" if modaal else "false"};
     workspace.activeWindow = w;

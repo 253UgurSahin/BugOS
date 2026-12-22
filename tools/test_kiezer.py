@@ -901,6 +901,33 @@ for r in _pas:
 klopt(not _pas, "past op 1280 x 800 bij 75-150 %, ook met grote letters, Engels en Nederlands (geen PAS-regels)")
 
 
+# Where the window of the portal comes: over the middle of the app that asked, and always completely on its screen (B343).
+from PySide6.QtQml import QJSEngine  # noqa: E402
+
+
+def placed(app: tuple, area: tuple, size=(980, 678)) -> tuple:
+    """Run the script for KWin with a pretend workspace: the app at this place, on a screen with this room for windows."""
+    js = QJSEngine()
+    rect = "({x: %d, y: %d, width: %d, height: %d})"
+    js.evaluate("var KWin = {PlacementArea: 0}, app = {pid: 7, normalWindow: true, desktopFileName: 'org.example', caption: 'App', frameGeometry: "
+                + rect % app + "}, me = {pid: 9, caption: 'Open a file', frameGeometry: " + rect % (0, 0, *size) + "};"
+                "var workspace = {activeWindow: app, windowList: () => [app, me], clientArea: (what, w) => w === app ? " + rect % area + " : null};")
+    error = js.evaluate(kp.plaats_script(9, "Open a file", "org.example", True))
+    assert not error.isError(), error.toString()
+    return tuple(js.evaluate(f"me.frameGeometry.{k}").toInt() for k in ("x", "y", "width", "height"))
+
+
+_room, _right = (0, 0, 1920, 1024), (1920, 0, 1280, 744)
+klopt(placed((300, 100, 1200, 800), _room) == (410, 161, 980, 678), f"the file window is over the middle of the app ({placed((300, 100, 1200, 800), _room)})")
+for _what, _app, _area, _want in (("in the top left corner", (0, 0, 400, 300), _room, (0, 0, 980, 678)),
+                                  ("in the bottom right corner", (1520, 700, 400, 300), _room, (940, 346, 980, 678)),
+                                  ("half off the screen", (-600, 900, 1200, 800), _room, (0, 346, 980, 678)),
+                                  ("on the second monitor", (1920, 0, 400, 300), _right, (1920, 0, 980, 678)),
+                                  ("on a small screen", (100, 100, 400, 300), (0, 0, 853, 477), (0, 0, 853, 477))):
+    _got = placed(_app, _area)
+    klopt(_got == _want, f"an app {_what}: the file window is completely on the screen ({_got})")
+
+
 # ===================================================================== 5. de portal op een eigen D-Bus ===
 
 kp.zorg_voor_glib(app)
