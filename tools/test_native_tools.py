@@ -1273,6 +1273,7 @@ tbu.Meetdraad.start = lambda self: None   # niet zelf meten: de test geeft de me
 tv = tm.Taakbeheer()
 _venster_vensters: list = []
 tv.sluit_vensters = lambda pids: (_venster_vensters.append(list(pids)), True)[1]   # nooit echt KWin vragen
+tv.heeft_vensters = lambda pids: True
 tv.resize(1080, 720)
 tv.show()
 verwerk(50)

@@ -880,6 +880,44 @@ tb = importlib.util.module_from_spec(spec)
 sys.modules["taakbeheer"] = tb
 lader.exec_module(tb)
 app = tb.maak_app("bugos-task-manager", "bugos-task-manager", ["test"])
+# B544: the script tells how many windows there were (over D-Bus: a KWin script cannot return anything). KWin 6.8 also
+# lists the hidden helper window of an X11 program in the tray (not managed) and an open menu: those are not windows.
+from PySide6.QtQml import QJSEngine  # noqa: E402
+
+_WINDOWS_544 = """
+var closed = [], told = [];
+function win(name, pid, managed, popupWindow) {
+    return {pid: pid, managed: managed, popupWindow: popupWindow, closeWindow: function() { closed.push(name); }};
+}
+var workspace = {windowList: function() { return [
+    win("editor", 100, true, false), win("its question", 101, true, false), win("a menu of the tray program", 250, true, true),
+    win("a helper of the tray program", 250, false, false), win("another program", 150, true, false)]; }};
+function callDBus() { told.push(Array.prototype.slice.call(arguments)); }
+"""
+
+
+def _script_544(*args) -> tuple:
+    """Run sluit_script(*args) with KWin's window list from above: (names of the closed windows, what it told us)."""
+    js = QJSEngine()
+    js.evaluate(_WINDOWS_544)
+    uit = js.evaluate(bt.sluit_script(*args))
+    if uit.isError():
+        return (uit.toString(),)
+    return js.evaluate("closed").toVariant(), js.evaluate("told").toVariant()
+
+
+try:
+    _dicht_544 = _script_544([100, 101], True, ":1.7", "/answer")
+    _geen_544 = _script_544([250], True, ":1.7", "/answer")
+    _kijk_544 = _script_544([100, 101, 150], False, ":1.7", "/answer")
+except TypeError as _e:
+    _dicht_544 = _geen_544 = _kijk_544 = (str(_e),)
+_plek_544 = [":1.7", "/answer", "org.bugos.KWinAnswer", "Windows"]
+klopt(_dicht_544 == (["editor", "its question"], [[*_plek_544, "2"]]),
+      f"B544: the KWin script closes the windows of these programs and tells how many there were ({_dicht_544})")
+klopt(_geen_544[1:] == ([[*_plek_544, "0"]],) and _kijk_544 == ([], [[*_plek_544, "3"]]),
+      f"B544: a program in the tray has no window, also with a helper window or a menu; only looking closes nothing "
+      f"({_geen_544}, {_kijk_544})")
 venster = tb.Taakbeheer()
 try:
     venster.stop_meten()  # de test geeft zelf de metingen
@@ -955,6 +993,8 @@ try:
     import time as _tijd  # noqa: E402
     _gestopt: list = []
     tb.Taakbeheer.sluit_vensters = staticmethod(lambda pids: (_tijd.sleep(1.5), True)[1])
+    tb.Taakbeheer.heeft_vensters = staticmethod(lambda pids: True)   # never ask the real KWin
+    venster.CLOSE_SECONDS = 0.5   # (so that this one has said its last word before the checks of B541)
     _oud_stop = tb.bt.stop
     tb.bt.stop = lambda pids, hard=False: _gestopt.append((sorted(pids), hard)) or len(pids)
     begin = _tijd.monotonic()
@@ -1231,6 +1271,30 @@ try:
         venster.forceren(_ff_taak)
         _wacht()
         klopt(_gestopt in ([], [([], True)]), f"B541: Force close never touches that other program ({_gestopt})")
+        # B544: a program without a window (Steam or Discord in the tray): KWin has nothing to close, so it is asked to
+        # stop itself; and nobody has to look at a window that is not there.
+        _firefox()
+        tb.Taakbeheer.sluit_vensters = staticmethod(lambda pids: False)
+        _gestopt.clear()
+        venster.ga_naar("processes")
+        venster.sluiten(_ff_taak)
+        klopt(_zegt("draait nog") and "venster" not in _balk()[0] and _balk()[1] == "Geforceerd sluiten"
+              and _gestopt == [([100, 101], False)],
+              f"B544: no window: a request to stop, and the message says nothing about a window ({_balk()}, {_gestopt})")
+        # It had a window, that closed, and it goes on in the tray: also no window to look at.
+        tb.Taakbeheer.sluit_vensters = staticmethod(lambda pids: True)
+        tb.Taakbeheer.heeft_vensters = staticmethod(lambda pids: False)
+        _gestopt.clear()
+        for _hoe, _doe in (("End task on a program", lambda: venster.sluiten(_ff_taak)),
+                           ("End on its main process", lambda: venster.beeindig_regel(_regels_m[100]))):
+            venster.melding_hier().hide()
+            _doe()
+            klopt(_zegt("draait nog") and "venster" not in _balk()[0] and _balk()[1].startswith("Geforceerd")
+                  and not _gestopt, f"B544: {_hoe} that goes on without its window: the message does not send you to a "
+                                    f"window ({_balk()})")
+        tb.Taakbeheer.heeft_vensters = staticmethod(lambda pids: True)
+        venster.beeindig_regel(_regels_m[100])
+        klopt(_zegt("Kijk dan even in dat venster"), f"B544: its window is still there: look at it ({_balk()})")
         # A program without a row on the Overview (a background task while that list is hidden) is not 'closed'.
         _firefox()
         _discord = next(x for x in m["taken"] if x.naam == "Discord")

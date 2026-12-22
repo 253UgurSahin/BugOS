@@ -952,6 +952,9 @@ klopt 'grep -aq TabBoxSwitcher /usr/lib64/libkwin.so.6 && grep -aq WindowThumbna
 #    - het voorbeeld bij vastklikken: KWin leest nog [Outline] QmlPath, en het bestand staat waar kwinrc het zegt;
 rand="$(XDG_CONFIG_HOME="$leeg" kreadconfig6 --file kwinrc --group Outline --key QmlPath 2>/dev/null)"
 klopt 'grep -aq QmlPath /usr/lib64/libkwin.so.6 && [ -n "$rand" ] && [ -s "/usr/share/$rand" ]'     "kwin: het BugOS-voorbeeld bij vastklikken staat klaar (Outline QmlPath=$rand)"
+#    - Task Manager closes the windows of a program with a KWin script that tells how many there were (bt.sluit_script);
+klopt 'grep -aqw callDBus /usr/lib64/libkwin.so.6 && grep -aqw windowList /usr/lib64/libkwin.so.6 && grep -aqw popupWindow /usr/lib64/libkwin.so.6 && grep -aqw managed /usr/lib64/libkwin.so.6' \
+    "kwin: what Task Manager's script to close windows uses is still there (callDBus, windowList, popupWindow, managed)"
 #    - elk effect in [Plugins] bestaat nog in deze KWin (een verkeerde naam zet stilletjes niets uit), en de
 #      schermvullende overzichten van KDE staan voor een nieuwe gebruiker echt uit.
 onbekend=""

@@ -24,11 +24,9 @@ bugos_tasks_views.py and bugos_tasks_perf.py.
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -36,6 +34,7 @@ sys.path.insert(0, "/usr/lib/bugos/python")
 
 import bugos_hardware as bh  # noqa: E402
 import bugos_tasks as bt  # noqa: E402
+from bugos_base import kwin_script  # noqa: E402
 from bugos_tasks_ui import (  # noqa: E402
     DETAILS_ADVANCED, DETAILS_BASIS, GESCHIEDENIS, REGEL_ROL, TUSSENPOOS_MS, Klusdraad, Meetdraad, MeetKaart,
     OpstartRij, Plooi, HeldKaart, ProcesFilter, ProcesModel, ProcesTabel, RingKaart, Status, TOTAAL, TaakRij, stijl,
@@ -47,7 +46,8 @@ from bugos_ui import (  # noqa: E402
     ActieBalk, Knop, Pagina, Schuif, Venster, label, maak_app, px, t,
     uitvoeren, vraag_ja,
 )
-from PySide6.QtCore import QEvent, Qt, QTimer  # noqa: E402
+from PySide6.QtCore import ClassInfo, QCoreApplication, QEvent, QObject, Qt, QTimer, Slot  # noqa: E402
+from PySide6.QtDBus import QDBusConnection  # noqa: E402
 from PySide6.QtGui import QAction, QFontMetrics, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
@@ -79,6 +79,23 @@ def write_settings(data: dict) -> None:
         bt.schrijf_veilig(settings_path(), json.dumps(data, indent=1))
     except OSError:
         pass   # not remembering it is no reason to stop
+
+
+@ClassInfo({"D-Bus Interface": "org.bugos.KWinAnswer"})
+class KwinAnswer(QObject):
+    """How many windows the KWin script (bt.sluit_script) found: a script cannot return anything, it can only call a
+    method on the bus. One object per question, in the thread that asks."""
+
+    def __init__(self):
+        super().__init__()
+        self.count = ""
+        self.path = f"/org/bugos/KWinAnswer/{id(self)}"
+        self.bus = QDBusConnection.sessionBus()
+        self.bus.registerObject(self.path, self, QDBusConnection.RegisterOption.ExportAllSlots)
+
+    @Slot(str)
+    def Windows(self, count: str) -> None:  # noqa: N802 (D-Bus name)
+        self.count = count
 
 
 # ================================================================= venster ===
@@ -1032,24 +1049,41 @@ class Taakbeheer(AdvancedPages, Venster):
         def klaar(vensters) -> None:
             self.melding_hier().toon(t(f"{naam} wordt gesloten…", f"Closing {naam}…") if vensters is True
                                      else t(f"{naam} wordt gestopt…", f"Stopping {naam}…"), seconden=6)
-            self.when_gone(processes, self.CLOSE_SECONDS, lambda left: self.nog_open(sleutel, naam, left))
+            self.when_gone(processes, self.CLOSE_SECONDS,
+                           lambda left: self.nog_open(sleutel, naam, left, vensters is True))
 
         self.melding_hier().toon(t(f"{naam} wordt gesloten…", f"Closing {naam}…"), seconden=6)
         self.op_achtergrond(werk, klaar)
 
-    def nog_open(self, sleutel: str, naam: str, left: list[tuple[int, int]]) -> None:
-        """Hoe het afliep, op de pagina waar je nu bent (melding_hier). left: the processes that still run."""
+    def nog_open(self, sleutel: str, naam: str, left: list[tuple[int, int]], windows: bool) -> None:
+        """Hoe het afliep, op de pagina waar je nu bent (melding_hier). left: the processes that still run. windows:
+        there were windows to close."""
         if not left:
             self.melding_hier().toon(t(f"{naam} is gesloten.", f"{naam} is closed."), "goed", seconden=5)
             return
-        # De knop werkt alleen een minuut: daarna kan een procesnummer al van een ander programma zijn.
-        self.melding_hier().toon(
-            t(f"{naam} is nog open. Vraagt het iets, bijvoorbeeld of je wilt opslaan? Kijk dan even in dat "
-              "venster. Reageert het niet? Sluit het dan geforceerd.",
-              f"{naam} is still open. Is it asking something, for example whether to save? Then look at that "
-              "window. Not responding? Then force it to close."),
-            "let_op", knop=t("Geforceerd sluiten", "Force close"), actie=lambda: self.forceren_sleutel(sleutel, naam),
-            seconden=60)
+
+        def tell(window: bool) -> None:
+            # De knop werkt alleen een minuut: daarna kan een procesnummer al van een ander programma zijn.
+            self.melding_hier().toon(
+                t(f"{naam} is nog open. Vraagt het iets, bijvoorbeeld of je wilt opslaan? Kijk dan even in dat "
+                  "venster. Reageert het niet? Sluit het dan geforceerd.",
+                  f"{naam} is still open. Is it asking something, for example whether to save? Then look at that "
+                  "window. Not responding? Then force it to close.") if window else
+                t("{naam} draait nog. Reageert het niet? Sluit het dan geforceerd.",
+                  "{naam} is still running. Not responding? Then force it to close.").format(naam=naam),
+                "let_op", knop=t("Geforceerd sluiten", "Force close"),
+                actie=lambda: self.forceren_sleutel(sleutel, naam), seconden=60)
+
+        self.if_window(windows, left, tell)
+
+    def if_window(self, windows: bool, left: list[tuple[int, int]], tell) -> None:
+        """tell(True) when these processes, that had windows to close, still have one to look at; tell(False) when they
+        go on without one (in the tray)."""
+        if windows:
+            pids = [pid for pid, _start in left]
+            self.op_achtergrond(lambda: self.heeft_vensters(pids), lambda ja: tell(ja is True))
+        else:
+            tell(False)
 
     def forceren_sleutel(self, sleutel: str, naam: str) -> None:
         """Pas op het moment van klikken kijken welke processen er nu bij dit programma horen."""
@@ -1164,51 +1198,52 @@ class Taakbeheer(AdvancedPages, Venster):
         self.op_achtergrond(werk, klaar)
 
     def nog_bezig(self, regel, venster: bool) -> None:
-        naam, melding = regel.naam, self.melding_hier()
+        naam = regel.naam
         if not bt.zelfde_proces(regel.pid, regel.start):
-            melding.toon(t("{naam} is beëindigd.", "{naam} has ended.").replace("{naam}", naam), "goed", seconden=5)
+            self.melding_hier().toon(t("{naam} is beëindigd.", "{naam} has ended.").replace("{naam}", naam), "goed",
+                                     seconden=5)
             return
-        if venster:
-            tekst = t("{naam} draait nog. Vraagt het iets, bijvoorbeeld of je wilt opslaan? Kijk dan even in dat "
-                      "venster. Reageert het niet? Beëindig het dan geforceerd.",
-                      "{naam} is still running. Is it asking something, for example whether to save? Then look at "
-                      "that window. Not responding? Then force it to end.")
-        else:
-            tekst = t("{naam} draait nog. Reageert het niet? Beëindig het dan geforceerd.",
-                      "{naam} is still running. Not responding? Then force it to end.")
-        # De knop kijkt bij het klikken opnieuw of het nog precies hetzelfde proces is (bt.beeindig doet dat).
-        melding.toon(tekst.replace("{naam}", naam), "let_op", knop=t("Geforceerd beëindigen", "Force end"),
-                     actie=lambda: self.beeindig_regel(regel, hard=True), seconden=60)
+
+        def tell(window: bool) -> None:
+            if window:
+                tekst = t("{naam} draait nog. Vraagt het iets, bijvoorbeeld of je wilt opslaan? Kijk dan even in dat "
+                          "venster. Reageert het niet? Beëindig het dan geforceerd.",
+                          "{naam} is still running. Is it asking something, for example whether to save? Then look at "
+                          "that window. Not responding? Then force it to end.")
+            else:
+                tekst = t("{naam} draait nog. Reageert het niet? Beëindig het dan geforceerd.",
+                          "{naam} is still running. Not responding? Then force it to end.")
+            # De knop kijkt bij het klikken opnieuw of het nog precies hetzelfde proces is (bt.beeindig doet dat).
+            self.melding_hier().toon(tekst.replace("{naam}", naam), "let_op",
+                                     knop=t("Geforceerd beëindigen", "Force end"),
+                                     actie=lambda: self.beeindig_regel(regel, hard=True), seconden=60)
+
+        self.if_window(venster, [(regel.pid, regel.start)], tell)
 
     @staticmethod
-    def sluit_vensters(pids: list[int]) -> bool:
-        """Vraag KWin (die de vensters beheert) om de vensters van deze programma's te sluiten."""
-        if not shutil.which("gdbus"):
-            return False
-        map_ = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
-        naam = f"bugos-sluit-{os.getpid()}-{int(time.time() * 1000)}"
-        script = map_ / f"{naam}.js"
-        bus = ["gdbus", "call", "--session", "--dest", "org.kde.KWin"]
+    def _ask_kwin(pids: list[int], close: bool) -> bool:
+        """Do these processes have a window (and close it)? True as well when KWin does not answer: then they may have
+        one. False without KWin."""
+        answer = KwinAnswer()
         try:
-            script.write_text(bt.sluit_script(pids), encoding="utf-8")
-            uit = subprocess.run(bus + ["--object-path", "/Scripting", "--method",
-                                        "org.kde.kwin.Scripting.loadScript", str(script), naam],
-                                 capture_output=True, text=True, timeout=5).stdout
-            nummer = uit.strip("()\n ,").split(",")[0].strip()
-            if not nummer.lstrip("-").isdigit() or int(nummer) < 0:
+            script = bt.sluit_script(pids, close, answer.bus.baseService(), answer.path)
+            if not kwin_script(script, "bugos-sluit"):
                 return False
-            subprocess.run(bus + ["--object-path", f"/Scripting/Script{nummer}", "--method", "org.kde.kwin.Script.run"],
-                           capture_output=True, timeout=5)
-            subprocess.run(bus + ["--object-path", "/Scripting", "--method", "org.kde.kwin.Scripting.unloadScript",
-                                  naam], capture_output=True, timeout=5)
-            return True
-        except (OSError, subprocess.SubprocessError):
-            return False
+            end = time.monotonic() + 2
+            while not answer.count and time.monotonic() < end:
+                QCoreApplication.processEvents()   # those of this thread: the call from KWin comes in here
+                time.sleep(0.01)
+            return answer.count != "0"
         finally:
-            try:
-                script.unlink()
-            except OSError:
-                pass
+            answer.bus.unregisterObject(answer.path)
+
+    def sluit_vensters(self, pids: list[int]) -> bool:
+        """Vraag KWin (die de vensters beheert) om de vensters van deze programma's te sluiten. False: there is none,
+        so the program itself has to be asked to stop."""
+        return self._ask_kwin(pids, close=True)
+
+    def heeft_vensters(self, pids: list[int]) -> bool:
+        return self._ask_kwin(pids, close=False)
 
     def tweede_start(self, args: list[str]) -> None:
         """Naar de gevraagde pagina, ook als Taakbeheer al open was (U222)."""

@@ -967,12 +967,19 @@ def leeft(processen: list[tuple[int, int]]) -> list[tuple[int, int]]:
     return [(pid, start) for pid, start in processen if zelfde_proces(pid, start)]
 
 
-def sluit_script(pids: list[int]) -> str:
-    """Een KWin-scriptje dat de vensters van deze programma's sluit, net als op het kruisje klikken."""
+def sluit_script(pids: list[int], close: bool = True, service: str = "", path: str = "") -> str:
+    """Een KWin-scriptje dat de vensters van deze programma's sluit, net als op het kruisje klikken (close=False: only
+    look). It tells the object at service and path (Windows) how many windows there were. The helper window that an X11
+    program in the tray keeps (KWin does not manage it) and an open menu are not windows."""
     return ("const pids = new Set(%s);\n"
+            "let windows = 0;\n"
             "for (const w of workspace.windowList()) {\n"
-            "    if (pids.has(w.pid)) { w.closeWindow(); }\n"
-            "}\n") % json.dumps(sorted(pids))
+            "    if (!pids.has(w.pid)) { continue; }\n"
+            "    if (w.managed && !w.popupWindow) { windows += 1; }\n"
+            "    %s\n"
+            "}\n"
+            "callDBus(%s, %s, 'org.bugos.KWinAnswer', 'Windows', String(windows));\n") % (
+                json.dumps(sorted(pids)), "w.closeWindow();" if close else "", json.dumps(service), json.dumps(path))
 
 
 # ============================================================ advanced: process tree and priority ===
