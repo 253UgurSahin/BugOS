@@ -289,6 +289,11 @@ check(rows.charge.isVisibleTo(page) and rows.charge.titel.text() == "Charge limi
       and rows.charge.uitleg.text() == "Limit charging to 80%" and rows.charge_switch.isEnabled()
       and not rows.charge_switch.isChecked(),
       f"page: Charge limit 'Limit charging to 80%', a switch, off ({rows.charge.uitleg.text()!r})")
+# A battery with only charge_types (Long_Life) has a limit that the firmware picks: UPower then says 0 for both numbers.
+own_limit = bsp.charge_text(power.ChargeLimit(True, False, 0, 0))
+check(own_limit == "Limits charging to protect the battery" and
+      bsp.charge_text(power.ChargeLimit(True, False, 55, 60)) == "Limit charging to 60%",
+      f"page: a limit without a percentage is not called 0% ({own_limit!r})")
 check(rows.health.badge is not None and rows.health.badge.text() == "Beta" and rows.charge.badge is not None
       and rows.charge.badge.text() == "Beta" and rows.charge.badge.isVisibleTo(page),
       "page: Battery health and Charge limit carry the Beta badge (BETA_ROWS)")

@@ -51,7 +51,10 @@ def health_text(h: power.Health) -> str:
 
 
 def charge_text(c: power.ChargeLimit) -> str:
-    """The row's line. Only for a battery that supports a charge limit: otherwise the row is hidden."""
+    """The row's line. Only for a battery that supports a charge limit: otherwise the row is hidden. Some laptops choose the
+    limit in their firmware (charge_types); UPower then knows no percentage and says 0."""
+    if not 1 <= c.end <= 100:
+        return t("Beperkt het opladen om de batterij te sparen", "Limits charging to protect the battery")
     return t("Opladen beperken tot {n}%", "Limit charging to {n}%").format(n=c.end)
 
 
