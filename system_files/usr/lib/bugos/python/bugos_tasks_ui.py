@@ -346,8 +346,10 @@ class Plooi(QWidget):
     def deel_in(self, n: int, opnieuw: bool = False) -> None:
         if n == self.kolommen and not opnieuw:
             return
-        while self.rooster.count():
-            self.rooster.takeAt(0)
+        for d in self.delen:
+            # Not takeAt: from Python the old layout item stays alive then, and Qt keeps telling that one that a card
+            # got taller, so the grid never heard it.
+            self.rooster.removeWidget(d)
         zichtbaar = [d for d in self.delen if not self.verstopt(d)]
         for i, d in enumerate(zichtbaar + [d for d in self.delen if self.verstopt(d)]):   # verborgen achteraan
             self.rooster.addWidget(d, i // n, i % n)

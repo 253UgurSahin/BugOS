@@ -1909,6 +1909,29 @@ try:
     klopt(_pf.rowCount() > 0 and all(isinstance(_pf.index(0, k).data(_kit.FRACTION_ROLE), float) for k in (4, 5))
           and venster.tabel.delegate.meters.get(4) == "processor",
           "Details (simple view): processor and memory have the thin bars, as on the Overview")
+
+    # B604: Performance: after a new layout of the cards the grid must still hear that a card got taller or lower. The
+    # card of the internet stands in the second row, where no taller card hides it.
+    venster.show()
+    venster.ga_naar("prestaties")
+    venster.meet_plooi.herschik()
+
+    def _hoogte_604(naam: str) -> tuple[int, int, int]:
+        k = venster.kaart_internet
+        k.zet_apparaat(naam)
+        for _ in range(40):   # a new height travels up through the layouts, one after the other
+            app.processEvents()
+            _tijd.sleep(0.01)
+        return k.height(), k.apparaat.height(), k.apparaat.heightForWidth(k.apparaat.width())
+
+    _kort_604 = _hoogte_604("Ethernet")
+    _lang_604 = _hoogte_604("A network adapter with such a long name that it takes several lines in a card this wide")
+    _weer_604 = _hoogte_604("Ethernet")
+    venster.hide()
+    klopt(_lang_604[2] > _kort_604[2] and _lang_604[1] >= _lang_604[2] and _lang_604[0] > _kort_604[0]
+          and _weer_604 == _kort_604,
+          f"B604: Performance (simple): a card grows with its text and shrinks again (card, name, needed: {_kort_604}, "
+          f"{_lang_604}, {_weer_604})")
     venster.tweede_start(["--services"])
     klopt(venster.is_geavanceerd() and venster.huidige() == "services",
           "bugos-task-manager --services opens the Services page (in the advanced view)")
