@@ -13,6 +13,7 @@ import os
 import struct
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -146,6 +147,50 @@ for what, data, answer in (
     found = wi.problem(write(TMP / "problem.exe", data))
     check(found == answer, f"B065: {what}: {answer or 'nothing wrong'} ({found!r})")
 check(wi.problem(TMP / "missing.exe") == "", "B065: a file that cannot be read: nothing to say")
+
+
+# --- B252: the same for an .msi ---
+def msi(used: int, tables: int = 1, shift: int = 9) -> bytes:
+    """A whole .msi (a compound file) with this many sectors in use. Its tables of sectors come first; the header names
+    109 of them, and a list in a sector of its own (behind the tables) the others."""
+    size, per = 1 << shift, (1 << shift) // 4
+    header = bytearray(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1".ljust(0x4C, b"\0") + b"\xff" * 436)
+    struct.pack_into("<H", header, 0x1E, shift)
+    struct.pack_into("<II", header, 0x2C, tables, 0)
+    struct.pack_into("<II", header, 0x44, tables if tables > 109 else 0xFFFFFFFE, int(tables > 109))
+    struct.pack_into(f"<{min(tables, 109)}I", header, 0x4C, *range(min(tables, 109)))
+    names = list(range(109, tables))
+    body = struct.pack(f"<{tables * per}I", *[0xFFFFFFFE] * used, *[0xFFFFFFFF] * (tables * per - used))
+    if names:
+        body += struct.pack(f"<{per}I", *names, *[0xFFFFFFFF] * (per - 1 - len(names)), 0xFFFFFFFE)
+    return bytes(header).ljust(size, b"\0") + body.ljust(used * size, b"\0")
+
+
+small, big = msi(20), msi(14_000, tables=110)
+for what, data, answer in (
+        ("a whole one", small, ""),
+        ("a whole one with sectors of 4 KB", msi(20, shift=12), ""),
+        ("a whole one of 7 MB", big, ""),
+        ("with something behind it", small + b"signature", ""),
+        ("a last sector that is not full", small[:-500], ""),
+        ("a table that ends with the file", msi(1)[:520], ""),
+        ("an empty file", b"", "empty"),
+        ("a web page", b"<!DOCTYPE html><html><body>404</body></html>", "web-page"),
+        ("a zip file", b"PK\3\4" + b"\0" * 100, "no-program"),
+        ("a Linux program with this name", b"\x7fELF" + b"\0" * 100, "no-program"),
+        ("half of it", small[:len(small) // 2], "cut-off"),
+        ("half of the one of 7 MB", big[:len(big) // 2], "cut-off"),
+        ("without its last sector", big[:-513], "cut-off"),
+        ("only zeros behind its header", small[:512] + b"\0" * 40_000, "cut-off"),
+        ("without one of its tables", big[:512 * 110], "cut-off"),
+        ("without its list of tables", big[:512 * 111], "cut-off"),
+        ("only a header", small[:512], "cut-off"),
+        ("a part of the header", small[:100], "cut-off"),
+        ("a header with nonsense", small[:0x2C] + b"\xff" * 0x20 + small[0x4C:], "cut-off")):
+    began = time.monotonic()
+    found = wi.problem(write(TMP / "Problem.MSI", data))
+    check(found == answer and time.monotonic() - began < 2,
+          f"B252: .msi: {what}: {answer or 'nothing wrong'} ({found!r})")
 
 # --- What an install added ---
 apps = TMP / "data" / "applications"

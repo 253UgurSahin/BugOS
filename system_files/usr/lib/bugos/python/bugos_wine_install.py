@@ -3,7 +3,7 @@ tools/test_wine_install.py).
 
 bugos-exe (bash) asks this module these things through its command line:
 
-    python3 -I bugos_wine_install.py problem <file>   why this .exe cannot run here, or nothing (see problem)
+    python3 -I bugos_wine_install.py problem <file>   why this .exe or .msi cannot run here, or nothing (see problem)
     python3 -I bugos_wine_install.py kind <file>      the installer type: msi, inno, nsis, burn, installshield, other
     python3 -I bugos_wine_install.py silent <file>    the unattended switches for that type, one per line (none: exit 1)
     python3 -I bugos_wine_install.py runner <file>    proton or wine, and the reason on stderr (see runner_for)
@@ -42,6 +42,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import BinaryIO
 
 SCAN = 8 * 1024 * 1024          # how much of an installer is searched for its type (its markers are near the start)
 BLOCK = 1024 * 1024
@@ -160,16 +161,53 @@ def pe_imports(path: str | Path, limit: int = 64 * 1024 * 1024) -> set[str]:
 # ------------------------------------------------------------------------------- a file that cannot run here ---
 
 ARM = (0x1C0, 0x1C2, 0x1C4, 0xAA64)
+COMPOUND_FILE = bytes.fromhex("D0CF11E0A1B11AE1")   # how every .msi begins
+
+
+def _msi_cut_off(f: BinaryIO, size: int, head: bytes) -> bool:
+    """Does this .msi lack a part at its end? It is a "compound file": a header and numbered sectors. Which sectors are
+    in use is in tables, in sectors of their own. The header names the first 109 tables, a chain of sectors the rest."""
+    if len(head) < 512:
+        return True
+    sector = 1 << struct.unpack_from("<H", head, 0x1E)[0]
+    tables, = struct.unpack_from("<I", head, 0x2C)
+    following, = struct.unpack_from("<I", head, 0x44)
+    if sector not in (512, 4096) or not 0 < tables <= size // sector:
+        return True
+
+    def read(number: int) -> bytes:
+        """This sector, or nothing when it is not in the file. The last one may be shorter: the rest is not in use."""
+        f.seek((number + 1) * sector)
+        block = f.read(sector)
+        return block.ljust(sector, b"\xff") if block else b""
+
+    names = list(struct.unpack_from("<109I", head, 0x4C))
+    while len(names) < tables:
+        block = read(following)
+        if not block:
+            return True
+        *more, following = struct.unpack(f"<{sector // 4}I", block)
+        names += more
+    for i in range(tables - 1, -1, -1):
+        block = read(names[i])
+        if not block:
+            return True
+        if used := block.rstrip(b"\xff"):   # a sector that is not in use is FFFFFFFF in its table
+            last = (i * sector + len(used) - 1) // 4
+            return (last + 1) * sector >= size
+    return True
 
 
 def problem(path: str | Path) -> str:
-    """Why this .exe cannot run here, or "" when BugOS sees nothing wrong with it:
+    """Why this .exe or .msi cannot run here, or "" when BugOS sees nothing wrong with it:
 
         empty, web-page, no-program   there is no Windows program in the file
         incomplete                    half a download: a part that the header names is not in the file
         arm, other-cpu                made for another processor
         16-bit                        for MS-DOS or Windows 3.1. DOSBox and Wine's 16-bit part do run many of those: this
                                       only explains why one did not start
+        cut-off                       an .msi without its last part. Wine can install one when it needs nothing from
+                                      that part: this only explains why one was not installed
 
     'incomplete' follows the check of Wine's own loader, so a file that Wine can start is never called broken."""
     def full(size: int, block: int = 512) -> int:
@@ -181,9 +219,12 @@ def problem(path: str | Path) -> str:
             head = f.read(1024)
             if not head:
                 return "empty"
-            if head.startswith((b"\x7fELF", b"#!")):
+            msi = Path(path).suffix.lower() == ".msi"
+            if msi and head.startswith(COMPOUND_FILE):
+                return "cut-off" if _msi_cut_off(f, size, head) else ""
+            if not msi and head.startswith((b"\x7fELF", b"#!")):
                 return ""   # a Linux program with this name: Wine starts it
-            if head[:2] != b"MZ":
+            if msi or head[:2] != b"MZ":
                 return "web-page" if re.search(rb"<(!doctype\s+html|html)\b", head, re.IGNORECASE) else "no-program"
             if len(head) < 64:
                 return "incomplete"

@@ -393,16 +393,17 @@ start_game() {
 
 # A file that can never run here (made for ARM, a web page, half a download): one line about what is wrong with it,
 # before any question or download. A program for MS-DOS or Windows 3.1 (16-bit) often does run, with DOSBox or Wine's
-# 16-bit part: that one only gets its line when it does not start (see below).
+# 16-bit part, and Wine can install an .msi that lacks a part it does not need (cut-off): those only get their line when
+# it did not work (see below).
 PROBLEM=""
-if [[ "${NAAM,,}" == *.exe ]]; then PROBLEM="$(wine_install problem "$BESTAND" 2>/dev/null)"; fi
+case "${NAAM,,}" in *.exe | *.msi) PROBLEM="$(wine_install problem "$BESTAND" 2>/dev/null)" ;; esac
 with_name() { printf '%s' "${1/\{name\}/"\"$TOON\""}"; }
 case "$PROBLEM" in
 empty) WHY="$(t "{name} is leeg. Download het bestand opnieuw." "{name} is empty. Download the file again.")" ;;
 web-page) WHY="$(t "{name} is een webpagina, geen programma. Download het programma opnieuw." \
     "{name} is a web page, not a program. Download the program again.")" ;;
 no-program) WHY="$(t "{name} is geen Windows-programma." "{name} is not a Windows program.")" ;;
-incomplete) WHY="$(t "{name} is niet compleet. Download het bestand opnieuw." \
+incomplete | cut-off) WHY="$(t "{name} is niet compleet. Download het bestand opnieuw." \
     "{name} is incomplete. Download the file again.")" ;;
 arm) WHY="$(t "{name} is gemaakt voor computers met een ARM-processor. Download de versie voor x64." \
     "{name} is made for computers with an ARM processor. Download the x64 version.")" ;;
@@ -410,7 +411,7 @@ other-cpu) WHY="$(t "{name} is gemaakt voor een ander soort computer." \
     "{name} is made for a different type of computer.")" ;;
 *) WHY="" ;;
 esac
-if [ -n "$WHY" ]; then
+if [ -n "$WHY" ] && [ "$PROBLEM" != cut-off ]; then
     journal "$NAAM cannot run here: $PROBLEM"
     fout "$(with_name "$WHY")"
     exit 1
@@ -1222,13 +1223,20 @@ if [ "$CODE" -eq 199 ] || { [ "$CODE" -eq 66 ] && [[ "${NAAM,,}" == *.msi ]]; };
     wine_settle
     exit 0
 fi
-# An .msi that did not work: the errors from its own log in exe.log. And opened alone from inside a zip file (in
-# Archives, ~/.cache/bugos-uitpakken), without the files next to it: many installers need those (MobaXterm's .msi
-# its MobaXterm_installer.dat). Then say what to do.
+# An .msi that did not work: the errors from its own log in exe.log. Is it half a download (cut-off, see above)? Or was
+# it opened alone from inside a zip file (in Archives, ~/.cache/bugos-uitpakken), without the files next to it: many
+# installers need those (MobaXterm's .msi its MobaXterm_installer.dat). Then say what to do.
 if [[ "${NAAM,,}" == *.msi ]] && [ "$CODE" -ne 0 ]; then
     [ -z "$MSI_ERRORS" ] || printf '%s\n' "$MSI_ERRORS" | while IFS= read -r regel; do
         exe_log "  msi: $regel"
     done
+    if [ "$PROBLEM" = cut-off ]; then
+        journal "$NAAM is incomplete and was not installed (code $CODE after ${DUUR}s)"
+        wine_settle
+        fout_kort "$(t "\"$TOON\" is niet geïnstalleerd" "\"$TOON\" was not installed")" "$(with_name "$WHY")" \
+            "$(with_name "$WHY")"
+        exit 1
+    fi
     MAP_ECHT="$(dirname -- "$(realpath -- "$BESTAND" 2>/dev/null)")"
     if [[ "$MAP_ECHT/" == "$(realpath -m -- "${XDG_CACHE_HOME:-$HOME/.cache}/bugos-uitpakken")"/* ]] &&
         [ "$(find "$MAP_ECHT" -mindepth 1 -maxdepth 1 | head -n 2 | wc -l)" -lt 2 ]; then

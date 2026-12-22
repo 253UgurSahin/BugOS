@@ -22,6 +22,18 @@ program() {
     done
 }
 
+# msi FILE...: a small whole .msi with nothing in it: a header, a table of the sectors in use, and one sector. An empty
+# file is no .msi (B252). USED: more sectors in use than there are in the file.
+msi() {
+    local f i
+    for f in "$@"; do
+        { printf '\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1'; head -c 22 /dev/zero; printf '\x09\0'; head -c 12 /dev/zero
+          printf '\x01\0\0\0'; head -c 20 /dev/zero; printf '\xfe\xff\xff\xff\0\0\0\0\0\0\0\0'; head -c 432 /dev/zero | tr '\0' '\377'
+          printf '\xfd\xff\xff\xff'; for ((i = 0; i < ${USED:-1}; i++)); do printf '\xfe\xff\xff\xff'; done
+          head -c $((508 - 4 * ${USED:-1})) /dev/zero | tr '\0' '\377'; head -c 512 /dev/zero; } >"$f"
+    done
+}
+
 sed "s|/usr/share/bugos|$ROOT/system_files/usr/share/bugos|g" "$ROOT/system_files/usr/bin/bugos-exe" >"$TMP/exe"
 # Het BugOS-vraagvenster (bugos-vraag; vraag en fout in lib.sh) is een nep-versie: lib.sh neemt BUGOS_VRAAG. Hij
 # schrijft de soort (vraag, fout) en de tekst op, elk op een eigen regel, en antwoordt zoals het echte venster
@@ -78,7 +90,7 @@ klopt 'grep -qF "Invoice_�fdp.exe" "$TMP/dialogen" && ! grep -qaF $'"'\\xe2\\x
     "B128: a name that turns itself around has a mark in it ($(grep -m1 Invoice "$TMP/dialogen" | cat -v))"
 
 # U082: Annuleren in een installatie is geen "werkt niet op BugOS".
-touch "$TMP/setup.msi"
+msi "$TMP/setup.msi"
 program "$TMP/MijnSpel-setup.exe" "$TMP/spel.exe"
 nep wine 'exit 1602'
 : >"$TMP/dialogen"
@@ -339,6 +351,7 @@ SECTIONS='\x20\0' program "$TMP/half.exe"
 : >"$TMP/empty.exe"
 printf '<!DOCTYPE html>\n<html><body>404 Not Found</body></html>\n' >"$TMP/page.exe"
 printf 'PK\3\4 a zip file' >"$TMP/R&D.exe"
+cp "$TMP/empty.exe" "$TMP/empty.msi"; cp "$TMP/page.exe" "$TMP/page.msi"; cp "$TMP/R&D.exe" "$TMP/zip.msi"   # B252
 while IFS='|' read -r file text; do
     code="$(open_en "$file")"
     klopt '[ "$code" = 1 ] && [ "$(cat "$TMP/dialogen")" = "fout
@@ -351,7 +364,24 @@ half.exe|is incomplete. Download the file again.
 empty.exe|is empty. Download the file again.
 page.exe|is a web page, not a program. Download the program again.
 R&D.exe|is not a Windows program.
+empty.msi|is empty. Download the file again.
+page.msi|is a web page, not a program. Download the program again.
+zip.msi|is not a Windows program.
 LIST
+# B252: half a download of an .msi. Wine can still install one that lacks only a bit at its end, so BugOS lets it try,
+# and says what is wrong when that failed. Not that you cancelled, no Microsoft component, no other folder.
+USED=9 msi "$TMP/half.msi"
+echo 0 >"$TMP/wine-code"
+code="$(open_en half.msi)"
+klopt '[ "$code" = 0 ] && [ ! -s "$TMP/dialogen" ] && grep -q "^msiexec /i $TMP/half.msi " "$TMP/wine-gestart"' \
+    "B252: an .msi without its end starts like any other ($code)"
+for wine_code in 1 5 91; do
+    echo $wine_code >"$TMP/wine-code"
+    code="$(open_en half.msi)"
+    klopt '[ "$code" = 1 ] && [ "$(cat "$TMP/dialogen")" = "fout
+\"half.msi\" is incomplete. Download the file again." ] && [ ! -e "$TMP/umu-started" ] && [ ! -e "$TMP/bugos-windows" ]' \
+        "B252: when it was not installed ($wine_code): one line that says what is wrong with it ($code)"
+done
 # A program for MS-DOS or Windows 3.1 does run (in DOSBox, or with Wine's 16-bit part): BugOS lets it start, and only
 # when it stops right away it says what it is.
 { printf 'MZ'; head -c 98 /dev/zero; } >"$TMP/dos.exe"
@@ -773,7 +803,7 @@ mkdir -p "$TMPDIR" "$XDG_RUNTIME_DIR"
 RUNS="$TMP/msi-cache/bugos/exe.runs"
 # Nothing of finished runs is left: no entry in the run registry, no temporary files, no .msi log of a run.
 niets_over() { [ -z "$(find "$RUNS" "$TMPDIR" "$XDG_RUNTIME_DIR" -mindepth 1 2>/dev/null)" ] && [ -z "$(find "$TMP/msi-cache/bugos" -name 'msi-[0-9]*.log')" ]; }
-touch "$TMP/BugTool-1.2.msi"
+msi "$TMP/BugTool-1.2.msi"
 
 opnieuw
 code="$(draai_en "$TMP/BugTool-1.2.msi")"
@@ -867,7 +897,7 @@ opnieuw
 touch "$TMP/geen-starters"
 U="$TMP/msi-cache/bugos-uitpakken/abc123"
 mkdir -p "$U"
-touch "$U/MobaXterm_installer_26.7.msi"
+msi "$U/MobaXterm_installer_26.7.msi"
 code="$(MSI_CODE=67 MSI_UITKOMST=3 draai_en "$U/MobaXterm_installer_26.7.msi")"
 klopt '[ "$code" = 1 ] && grep -qx "fout" "$TMP/dialogen" && grep -qF "Extract all" "$TMP/dialogen"' \
     ".msi alone from a zip that fails: says to use 'Extract all' in Archives ($code)"
@@ -920,7 +950,8 @@ klopt '[ "$(grep -c "is installed" "$TMP/dialogen")" = 3 ]' \
 
 # Two .msi installs at the same time, one fails: its 'msi:' lines in exe.log come from its own msiexec log.
 opnieuw
-touch "$TMP/geen-starters" "$TMP/Kapot.msi" "$TMP/Goed.msi"
+touch "$TMP/geen-starters"
+msi "$TMP/Kapot.msi" "$TMP/Goed.msi"
 (MSI_CODE=67 MSI_UITKOMST=3 MSI_DUUR=2 draai_en "$TMP/Kapot.msi" >/dev/null) &
 EERSTE=$!
 gestart Kapot.msi
@@ -1040,6 +1071,11 @@ touch "$TMP/geen-starters"
 code="$(WINE_CODE=5 vdraai "$TMP/Old-setup.exe")"
 klopt '[ "$code" = 1 ] && grep -q "^error.\"Old-setup.exe\" was not installed.It is an old program for MS-DOS or Windows 3.1.$" "$TMP/venster" && [ ! -s "$TMP/dialogen" ]' \
     "B065: install window: an old 16-bit installer that does not start: one line that says what it is ($code)"
+vopnieuw
+touch "$TMP/geen-starters"
+code="$(WINE_CODE=91 vdraai "$TMP/half.msi")"
+klopt '[ "$code" = 1 ] && grep -q "^error.\"half.msi\" was not installed.\"half.msi\" is incomplete. Download the file again.$" "$TMP/venster" && [ ! -s "$TMP/dialogen" ]' \
+    "B252: install window: half a download of an .msi: one line that says what is wrong with it ($code)"
 
 # Windows apps in a virtual machine: with the VM set up, a failed install offers "Run in Windows" in its error, and a
 # program that needs Windows itself (needs-windows.txt) is offered the VM before Wine. A fake bugos-windows-vm: ready
