@@ -168,10 +168,11 @@ class SharePicker(QWidget):
     # ---------------------------------------------------------------------------------------------- reading ---
     @staticmethod
     def load() -> dict:
+        since = time.time()
         cfg = pl.load()
         on = pl.running()
         return {"cfg": cfg, "running": on, "devices": pl.devices() if on else [],
-                "tracking": pl.tracks_transfers() if on else False}
+                "tracking": pl.tracks_transfers() if on else False, "since": since}
 
     def refresh(self) -> None:
         op_achtergrond(self, self.load, self.show_data)
@@ -185,9 +186,11 @@ class SharePicker(QWidget):
             d = next((x for x in self.found if x.id == dev_id), None)
             if send["state"] == "pairing" and d is not None and d.paired:
                 self.really_send(d)
-            elif send["state"] == "pairing" and time.time() - send["since"] > PAIR_TIMEOUT_S:
-                send["state"] = "failed"
-                send["why"] = t("Niet gekoppeld", "Not paired")
+            elif send["state"] == "pairing":
+                # KDE Connect stopped asking: the other person said no, or did not answer (B329).
+                refused = d is not None and d.pair_state == pl.PAIR_NONE and data["since"] > send.get("asked", time.time())
+                if refused or time.time() - send["since"] > PAIR_TIMEOUT_S:
+                    self.not_paired(send)
         self.show_status()
         self.show_devices()
         if self.auto_device:
@@ -264,17 +267,29 @@ class SharePicker(QWidget):
 
     # ---------------------------------------------------------------------------------------------- sending ---
     def send(self, d) -> None:
-        self.sends[d.id] = {"state": "pairing" if not d.paired else "sending", "since": time.time(), "job": None,
-                            "percent": 0, "device": d}
+        send = {"state": "pairing" if not d.paired else "sending", "since": time.time(), "job": None, "percent": 0,
+                "device": d}
+        self.sends[d.id] = send
         if not d.paired:
-            op_achtergrond(self, lambda: pl.request_pairing(d.id), lambda _ok: self.refresh())
+            def asked(ok) -> None:
+                if ok:
+                    send["asked"] = time.time()
+                elif send["state"] == "pairing":
+                    self.not_paired(send)
+                self.refresh()
+            op_achtergrond(self, lambda: pl.request_pairing(d.id), asked)
             self.show_devices()
             return
         self.really_send(d)
 
+    @staticmethod
+    def not_paired(send: dict) -> None:
+        send.update(state="failed", why=t("Niet gekoppeld", "Not paired"))
+
     def really_send(self, d) -> None:
         send = self.sends.setdefault(d.id, {"device": d, "job": None, "percent": 0})
         send.update(state="sending", since=time.time(), job=None, percent=0, why="")
+        send.pop("asked", None)
         self.show_devices()
 
         def done(ok) -> None:

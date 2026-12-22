@@ -810,6 +810,21 @@ for answer in ("failed", "firewall"):
     off.refresh(); settle()
     out["turn_on"].append(lines(off))
 pl.apply, pl.running = really
+# B329: the other person says no: KDE Connect stops asking (pairState back to 0). Or it does not take the question at all.
+pl.save({"phone_link": False, "nearby": "everyone"})
+really, out["refused"] = pl.request_pairing, []
+laptop = pl._sample_device("c9d0e1f2_laptop")
+for taken in (True, False):
+    laptop.update(paired=False, pair_state=0)
+    pl.request_pairing = lambda dev_id: (laptop.update(pair_state=int(taken)), taken)[1]
+    picker = ns.SharePicker([str(f)])
+    settle()
+    row = picker.rows["c9d0e1f2_laptop"]
+    for change in (row.button.click, lambda: laptop.update(pair_state=0)):
+        change(); settle()
+        picker.refresh(); settle()
+        out["refused"].append([row.uitleg.text(), row.button.text()])
+pl.request_pairing = really
 out["share_file"] = fb.share_possible([f])
 out["share_folder"] = fb.share_possible([f, f.parent])
 out["usable"] = ns.usable_files([str(f), str(f.parent), "/nope"])
@@ -860,6 +875,9 @@ check(out.get("turn_on") == [["Nearby sharing is off", "Couldn't turn on Nearby 
                              ["Nearby sharing is on, but the firewall rule couldn't be added."]],
       f"B324: picker: what went wrong with Turn on stays there ({out.get('turn_on')})")
 check(out.get("button") == [True, True], f"B324: picker: the keyboard stays on Turn on ({out.get('button')})")
+check([x[1] for x in out.get("refused", [])] == ["Cancel", "Try again", "Try again", "Try again"]
+      and out["refused"][0][0].startswith(("Waiting for", "Confirm code")) and out["refused"][1][0] == "Not paired",
+      f"B329: picker: a refused pairing is told at once, not after a minute ({out.get('refused')})")
 check(out.get("share_file") is True and out.get("share_folder") is False and out.get("usable") == [str(f_sample)],
       "Files: Share for files only (KDE Connect cannot send a folder)")
 menu_code = (PY / "bugos_files_bewerken.py").read_text()
