@@ -38,8 +38,8 @@ from bugos_base import log_error, note_text  # noqa: E402
 from bugos_fotos import schrijf_veilig  # noqa: E402
 from bugos_ui import (K, StreepKnop, TitleBar, kleur, lijn_icoon, luister, maak_app, platte_tip, px, t,  # noqa: E402
                       thread_run)
-from PySide6.QtCore import (QBuffer, QEventLoop, QIODevice, QObject, QPointF, QRect, QRectF, QSize, Qt,  # noqa: E402
-                            QThread, QTimer, QUrl, Signal, Slot)
+from PySide6.QtCore import (QBuffer, QEventLoop, QIODevice, QMimeData, QObject, QPointF, QRect, QRectF,  # noqa: E402
+                            QSize, Qt, QThread, QTimer, QUrl, Signal, Slot)
 from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QImage, QKeySequence, QPainter,  # noqa: E402
                            QPainterPath, QPen, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,  # noqa: E402
@@ -1232,6 +1232,7 @@ class Bewerker(QWidget):
         self.setStyleSheet(bewerker_stijl())
         self.pad: Path | None = None
         self.unsaved = False       # what you see is not in a file: saving did not work
+        self.copied: QMimeData | None = None      # by the last stroke, or as the new snip (copy_picture)
         self.doek = Doek(self)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -1373,8 +1374,11 @@ class Bewerker(QWidget):
         if not self.may_go():
             e.ignore()
             return
+        if self.copied is not None and QApplication.clipboard().mimeData() is self.copied:
+            copy_picture(self.doek.samengevoegd())
         super().closeEvent(e)
         # It is not opened again, and its picture goes now (see Knipper.af).
+        self.copied = None
         self.doek.zet_beeld(QImage(), 1.0)
         if self in BEWERKERS:
             BEWERKERS.remove(self)
@@ -1424,7 +1428,7 @@ class Bewerker(QWidget):
         if self.doek.beeld.isNull():
             return
         beeld = self.doek.samengevoegd()
-        QApplication.clipboard().setImage(beeld)
+        self.copied = copy_picture(beeld, stays=False)
         self.bewaar(beeld)
 
     def bewaar(self, beeld: QImage) -> None:
@@ -1444,7 +1448,7 @@ class Bewerker(QWidget):
 
     def kopieer(self) -> None:
         if not self.doek.beeld.isNull():
-            QApplication.clipboard().setImage(self.doek.samengevoegd())
+            copy_picture(self.doek.samengevoegd())
             self.meld(t("Gekopieerd. Plak het waar je wilt (Ctrl+V).", "Copied. Paste it anywhere (Ctrl+V)."))
 
     def opslaan_als(self) -> None:
@@ -1502,6 +1506,19 @@ def ikoonknop(icoon: str, uitleg: str, doe) -> QPushButton:
     k.setFocusPolicy(Qt.FocusPolicy.TabFocus)      # as tool_button: Tab only, not a mouse click
     k.clicked.connect(doe)
     return k
+
+
+def copy_picture(beeld: QImage, stays: bool = True) -> QMimeData:
+    """A snip on the clipboard. After this program ends the desktop puts it back: the BugOS shell always, but Klipper (the
+    classic desktop) only a picture with this mark, as KDE's own screenshots have; else it puts back an older text (B656).
+    stays: False for each stroke in the editor. Klipper puts every marked one in its list, so twenty strokes would push
+    out all the rest; closing the editor marks the last one."""
+    data = QMimeData()
+    data.setImageData(beeld)
+    if stays:
+        data.setData("x-kde-force-image-copy", b"")
+    QApplication.clipboard().setMimeData(data)
+    return data
 
 
 def write_picture(beeld: QImage, pad: Path) -> None:
@@ -1939,7 +1956,7 @@ def knippen(bewerker: Bewerker | None) -> None:
         if bewerker is not None:
             # 'New' in the editor: the new snip goes into that editor (no notification: it is right there).
             if actie == "saved" and pad is not None and bewerker.open_file(pad):
-                QApplication.clipboard().setImage(beeld)
+                copy_picture(beeld)
             else:
                 bewerker.zet_knipsel(beeld, knipper.fx)
             toon_bewerker(bewerker)
@@ -1950,7 +1967,7 @@ def knippen(bewerker: Bewerker | None) -> None:
             bw.zet_knipsel(beeld, knipper.fx)
             toon_bewerker(bw)
             return
-        QApplication.clipboard().setImage(beeld)
+        copy_picture(beeld)
         if actie == "saved" and pad is not None:
             notices().show(pad, saved_as=True)
         else:

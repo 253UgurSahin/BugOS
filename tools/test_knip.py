@@ -1017,6 +1017,52 @@ _r = subprocess.run([sys.executable, str(ROOT / "system_files/usr/bin/bugos-knip
 klopt(_r.returncode == 0 and "cannot open" in _r.stderr,
       f"bugos-knip --bewerk with a missing file says so and stops ({_r.returncode}, {_r.stderr.strip()[-80:]})")
 
+# ------------------------------------------------------------------------------------------- the snip stays (B656)
+# When this program ends, the classic desktop (Klipper) only keeps a picture that was copied with this mark, as KDE's own
+# screenshots are. It puts each of them in its list of twenty, so a stroke in the editor does not get it: the last does.
+KEEP = "x-kde-force-image-copy"
+
+
+def on_clipboard() -> tuple[bool, list[bool]]:
+    """Does the picture on the clipboard have the mark, and which lines were drawn on it?"""
+    return QApplication.clipboard().mimeData().hasFormat(KEEP), red_lines(QApplication.clipboard().image(), 30, 70)
+
+
+kp = new_snip()
+drag(kp.lagen[0], (100, 100), (200, 150))
+QTest.keyClick(kp.lagen[0], Qt.Key.Key_Return)
+wacht(50)
+_mime = QApplication.clipboard().mimeData()
+klopt(_mime.hasFormat(KEEP) and QApplication.clipboard().image().size().toTuple() == (200, 100),
+      f"B656: a snip is copied with the mark for Klipper ({_mime.formats()})")
+klopt(_mime.data(KEEP).isEmpty() and not (_mime.hasText() or _mime.text() or _mime.hasHtml() or _mime.hasUrls()),
+      "B656: ... and the mark is nothing that a program can paste: it is empty, and there is no text")
+_two = []
+for _name in ("een", "twee"):
+    noise(200, 150).save(str(_m / f"Schermafbeelding {_name}.png"))
+    _two.append(knip.bewerk(_m / f"Schermafbeelding {_name}.png"))
+wacht(50)
+_states = []
+for _editor, _y in zip(_two, (30, 70)):
+    stroke(_editor, _y)
+    wacht(600)
+    _states.append(on_clipboard())
+for _editor in _two:
+    _editor.close()
+    _states.append(on_clipboard())
+klopt(_states == [(False, [True, False]), (False, [False, True]), (False, [False, True]), (True, [False, True])],
+      f"B656: two editors: a stroke is copied without the mark, closing the editor whose picture that is adds it {_states}")
+_bw = knip.bewerk(_m / "Schermafbeelding een.png")
+stroke(_bw, 70)
+wacht(600)
+_bw.kopieer()
+_states = [on_clipboard()]
+QApplication.clipboard().setText("from another program")
+_bw.close()
+klopt(_states == [(True, [True, True])] and QApplication.clipboard().text() == "from another program",
+      f"B656: Copy in the editor adds the mark at once {_states}, and closing it leaves what you copied elsewhere alone "
+      f"({QApplication.clipboard().text()!r})")
+
 # ------------------------------------------------------------------------------------------- how long it stays
 
 
