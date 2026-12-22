@@ -6,7 +6,8 @@
 //   bugos-shell --qml <pad>       een ander QML-bestand (tests, ontwikkelen)
 //   bugos-shell --geen-dbus       zonder de D-Bus-namen (naast een draaiende Plasma, tests)
 //   bugos-shell --stop-na <ms>    na zoveel milliseconden stoppen (de rooktest in CI)
-//   bugos-shell --svg-painter     not for you: the shell starts this itself, to draw the SVG icons of apps (svgpainter.h)
+//   bugos-shell --read-icons      not for you, and --read-photo: the shell starts itself so, for a picture that can be a lot of work
+//                                  (picturereader.h)
 
 #include "appstarts.h"
 #include "clipboard.h"
@@ -16,11 +17,11 @@
 #include "meldingen.h"
 #include "opdracht.h"
 #include "osd.h"
+#include "picturereader.h"
 #include "plaatjes.h"
 #include "portaal.h"
 #include "schermkeuze.h"
 #include "schil.h"
-#include "svgpainter.h"
 #include "systeemvak.h"
 
 #include <QBuffer>
@@ -228,8 +229,8 @@ public:
 
 int main(int argc, char *argv[])
 {
-    if (SvgPainter::isPainter(argc, argv))
-        return SvgPainter::run(argc, argv);
+    if (PictureReader::isReader(argc, argv))
+        return PictureReader::run(argc, argv);
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("bugos-shell"));

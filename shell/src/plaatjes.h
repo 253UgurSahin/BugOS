@@ -26,11 +26,15 @@ constexpr qint64 MAX_PIXELS = 500 * 1000 * 1000;   // would keep us busy for a l
 
 // What is in a file, whatever its name says (a "photo.jpg" can be anything). Quick: nothing is drawn or unpacked yet.
 enum class Kind {
-    Photo,     // one of the kinds of picture that are read in one go, whatever somebody has put in the file
-    Drawing,   // an SVG: that can ask for any amount of work, so only SvgPainter reads it
-    Other,     // no picture, or one that can keep its reader busy for good: PDF, EPS (a program), MNG, KRA, a JPEG that never ends (B638)
+    Photo,   // pixels, that are read in one go, whatever somebody has put in the file: the shell does that itself
+    Heavy,   // can ask for any amount of work: only PictureReader reads it (SVG, TIFF, HEIF, AVIF, JPEG XL, a PNG full of texts) (B638)
+    Other,   // no picture, or a program: never read (PDF, EPS, MNG, KRA, a JPEG that never ends)
 };
 Kind kindOf(QIODevice &file);
+// Reads it, whatever that costs. An icon: all of it, in at most 'size'. A photo: large enough to fill 'size'. A picture that is smaller
+// stays as it is, except an SVG.
+enum class Fit { Icon, Photo };
+QImage read(QIODevice &file, const QSize &size, Fit fit);
 
 // Bewaar een beeld; geeft de naam voor de QML ("melding:7"). Een leeg beeld: een lege naam.
 QString bewaar(const QImage &beeld);
@@ -39,7 +43,7 @@ QImage haal(const QString &naam);
 bool isPlaatje(const QString &naam);
 
 // Bytes (PNG, JPEG, SVG, WebP, ...) als beeld, hoogstens MAX_MAAT groot. Te veel bytes, onleesbaar, of een beeld dat
-// zegt dat het gigantisch is: een leeg beeld (en dan krijgt de melding gewoon het pictogram van de app). On the GUI thread (SvgPainter).
+// zegt dat het gigantisch is: een leeg beeld (en dan krijgt de melding gewoon het pictogram van de app). On the GUI thread.
 QImage uitBytes(const QByteArray &bytes);
 // The raw pixels that an app sends with a notification (the hint image-data): rows of 3 or 4 bytes a pixel, red first, 'stride' bytes
 // from one row to the next.
@@ -56,7 +60,7 @@ QImage fromPixels(const Pixels &pixels);
 QByteArray uitBestand(int fd);
 // An icon from an absolute path that an app gave (a notification's app_icon or image-path, a tray icon's IconName, a
 // menu's icon-name), at most 'size'. Only a regular file of at most MAX_BYTES is read: a pipe, socket or device as the
-// icon would make the shell wait or read forever. Empty when it cannot be read as a picture. On the GUI thread (SvgPainter).
+// icon would make the shell wait or read forever. Empty when it cannot be read as a picture. On the GUI thread.
 QImage fromPath(const QString &path, const QSize &size);
 // A photo that fills 'size' (the wallpaper, the screenshot on a notification): big enough in both directions, so that what you see of
 // it is as sharp as the screen, and no bigger than that. A smaller picture stays as it is. Only a regular file with a photo in it is

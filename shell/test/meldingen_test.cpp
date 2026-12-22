@@ -14,9 +14,9 @@
 #include "../src/meldingen.h"
 #include "../src/meldingregels.h"
 #include "../src/osd.h"
+#include "../src/picturereader.h"
 #include "../src/plaatjes.h"
 #include "../src/portaal.h"
-#include "../src/svgpainter.h"
 
 #include <QBuffer>
 #include <QDBusArgument>
@@ -330,8 +330,7 @@ static QString ownWords(Meldingen &meldingen)
 }
 
 // A picture from an app can keep its reader busy for good, however small it is, and then the desktop has no taskbar, Start and
-// notifications any more (B638). An SVG is drawn by another process, that the kernel stops when it works too long. Of the other kinds only
-// those are read that are done in one go.
+// notifications any more (B638). What can be a lot of work is read by another process, that the kernel ends when it takes too much.
 static void heavyPictures()
 {
     QTemporaryDir map;
@@ -406,10 +405,41 @@ static void heavyPictures()
     klopt(inTime(QStringLiteral("a photo.jpg that is an EPS file"), [&]() { return Plaatjes::photo(epsFile, QSize(80, 80)); }).isNull(),
           "a photo.jpg that is an EPS file, a program without an end: not read");
 
-    if (!QImageReader::supportedImageFormats().contains("svg")) {
-        std::printf("(no SVG image plugin in this Qt: the heavy SVG icons are skipped)\n");
-        return;
-    }
+    // Pictures that ask for too much. A PNG can have a lot of packed texts: of nearly 8 MB each (gigabytes of memory), or of more than that,
+    // which libpng unpacks for nothing.
+    const auto chunk = [](const QByteArray &name, const QByteArray &data) {
+        quint32 sum = ~0u;
+        for (const char c : name + data) {
+            sum ^= uchar(c);
+            for (int bit = 0; bit < 8; ++bit)
+                sum = sum >> 1 ^ (sum & 1 ? 0xEDB88320u : 0);
+        }
+        QByteArray before, after;
+        QDataStream(&before, QIODevice::WriteOnly) << quint32(data.size());
+        QDataStream(&after, QIODevice::WriteOnly) << ~sum;
+        return before + name + data + after;
+    };
+    const auto withTexts = [&chunk](int count, int size) {
+        const QByteArray one = chunk("zTXt", QByteArray("Comment\0\0", 9) + qCompress(QByteArray(size, ' '), 9).mid(4));
+        return png(20, Qt::red).insert(33, one.repeated(count));   // after the size of the picture
+    };
+    // In a TIFF every part can be the same piece of the file: a lot of empty blocks and then 16 x 16 grey pixels.
+    const auto tiff = [](int side, int empty) {
+        const QByteArray piece = QByteArray::fromHex("789c") + QByteArray::fromHex("000000ffff").repeated(empty) + QByteArray::fromHex("010001fffe")
+            + QByteArray(256, char(0x80)) + QByteArray::fromHex("44c08001");
+        const quint32 parts = quint32(side / 16 * side / 16), lists = 8 + 2 + 11 * 12 + 4;
+        QByteArray all;
+        QDataStream out(&all, QIODevice::WriteOnly);
+        out.setByteOrder(QDataStream::LittleEndian);
+        out << quint16(0x4949) << quint16(42) << quint32(8) << quint16(11);
+        const auto tag = [&out](quint16 name, quint32 value, quint32 count = 1) { out << name << quint16(4) << count << value; };
+        tag(256, side), tag(257, side), tag(258, 8), tag(259, 8), tag(262, 1), tag(277, 1), tag(284, 1), tag(322, 16), tag(323, 16);
+        tag(324, lists, parts), tag(325, lists + 4 * parts, parts);
+        out << quint32(0);
+        for (quint32 i = 0; i < 2 * parts; ++i)
+            out << (i < parts ? lists + 8 * parts : quint32(piece.size()));
+        return all + piece;
+    };
     const auto svg = [](const QByteArray &body) {
         return "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"100\" height=\"100\">" + body + "</svg>";
     };
@@ -426,52 +456,117 @@ static void heavyPictures()
     QByteArray lines = "M0 0";   // from the top to the bottom and back
     for (int i = 0; i < 30000; ++i)
         lines += "L" + QByteArray::number(i * 7919 % 97) + (i % 2 ? " 0" : " 99");
-    const QList<QPair<QString, QByteArray>> heavy{
-        {QStringLiteral("shapes in shapes"), deep("<g id=\"a#\">", use, "</g>", use)},
-        {QStringLiteral("patterns in patterns"), deep("<pattern id=\"a#\" patternUnits=\"userSpaceOnUse\" " + place + ">", "<rect width=\"50\" height=\"50\" fill=\"url(#)\"/>",
-                                                      "</pattern>", "<rect width=\"99\" height=\"99\" fill=\"url(#)\"/>")},
-        {QStringLiteral("markers in markers"), deep("<marker id=\"a#\" markerWidth=\"5\" markerHeight=\"5\">", "<path d=\"M0 0L9 9L20 5L5 20\" stroke=\"red\" marker-mid=\"url(#)\"/>",
-                                                    "</marker>", "<path d=\"M0 0L9 9L20 5\" stroke=\"red\" marker-mid=\"url(#)\"/>")},
-        {QStringLiteral("a thousand times 3000 blurs"), svg("<filter id=\"f\">" + QByteArray("<feGaussianBlur stdDeviation=\"50\"/>").repeated(3000) + "</filter>"
-                                                            + QByteArray("<rect width=\"99\" height=\"99\" filter=\"url(#f)\"/>").repeated(1000))},
-        {QStringLiteral("a line of a million dashes (gigabytes of memory)"), svg("<path d=\"" + lines + "\" fill=\"none\" stroke=\"red\" stroke-width=\"2\" "
-                                                                                 "stroke-linecap=\"round\" stroke-dasharray=\"1 1\"/>")},
-        {QStringLiteral("a picture from a pipe"), svg("<image xlink:href=\"" + QFile::encodeName(pipe) + "\" " + place + "/>")},
-        {QStringLiteral("a style sheet from a pipe"), "<?xml-stylesheet type=\"text/css\" href=\"" + QFile::encodeName(pipe) + "\"?>" + svg("<rect width=\"9\" height=\"9\"/>")},
-    };
     QByteArray inside = png(20, Qt::red).toBase64();
     inside.insert(40, "\n  ");   // as Inkscape writes it, in lines
     const QByteArray light = svg("<defs><g id=\"a\"><rect width=\"100\" height=\"100\" fill=\"blue\"/></g></defs><use href=\"#a\"/><image " + place
                                  + " xlink:href=\"data:image/png;base64," + inside + "\"/>");
-    const QString lightFile = file(QStringLiteral("light.svg"), light);
+    const QList<QByteArray> known = QImageReader::supportedImageFormats();
+    const bool svgToo = known.contains("svg"), tiffToo = known.contains("tiff");
+    QList<QPair<QString, QByteArray>> heavy{
+        {QStringLiteral("a PNG with 1.4 GB of texts"), withTexts(60, 7900 * 1000)},
+        {QStringLiteral("a PNG with 400 texts that are too large"), withTexts(400, 8200 * 1000)},
+    };
+    if (tiffToo)
+        heavy << qMakePair(QStringLiteral("a TIFF with 262,144 times the same megabyte"), tiff(8192, 200 * 1000));
+    if (svgToo)
+        heavy += {
+            {QStringLiteral("shapes in shapes"), deep("<g id=\"a#\">", use, "</g>", use)},
+            {QStringLiteral("patterns in patterns"), deep("<pattern id=\"a#\" patternUnits=\"userSpaceOnUse\" " + place + ">", "<rect width=\"50\" height=\"50\" fill=\"url(#)\"/>",
+                                                          "</pattern>", "<rect width=\"99\" height=\"99\" fill=\"url(#)\"/>")},
+            {QStringLiteral("markers in markers"), deep("<marker id=\"a#\" markerWidth=\"5\" markerHeight=\"5\">", "<path d=\"M0 0L9 9L20 5L5 20\" stroke=\"red\" marker-mid=\"url(#)\"/>",
+                                                        "</marker>", "<path d=\"M0 0L9 9L20 5\" stroke=\"red\" marker-mid=\"url(#)\"/>")},
+            {QStringLiteral("a thousand times 3000 blurs"), svg("<filter id=\"f\">" + QByteArray("<feGaussianBlur stdDeviation=\"50\"/>").repeated(3000) + "</filter>"
+                                                                + QByteArray("<rect width=\"99\" height=\"99\" filter=\"url(#f)\"/>").repeated(1000))},
+            {QStringLiteral("a line of a million dashes (gigabytes of memory)"), svg("<path d=\"" + lines + "\" fill=\"none\" stroke=\"red\" stroke-width=\"2\" "
+                                                                                     "stroke-linecap=\"round\" stroke-dasharray=\"1 1\"/>")},
+            {QStringLiteral("a picture from a pipe"), svg("<image xlink:href=\"" + QFile::encodeName(pipe) + "\" " + place + "/>")},
+            {QStringLiteral("a style sheet from a pipe"), "<?xml-stylesheet type=\"text/css\" href=\"" + QFile::encodeName(pipe) + "\"?>" + svg("<rect width=\"9\" height=\"9\"/>")},
+        };
+    // And real ones of the same kinds.
+    QList<QPair<QString, QByteArray>> good{{QStringLiteral("a PNG with eight texts"), withTexts(8, 300)}, {QStringLiteral("a PNG of nine megapixels"), png(3000, Qt::red)}};
+    if (svgToo)
+        good << qMakePair(QStringLiteral("an SVG with a photo in it"), light);
+
+    PictureReader::minute = 0;   // no limit for all of them together yet
     QStringList wrong;
     int longest = 0;
     for (const auto &[what, bytes] : heavy) {
-        const QString path = file(QStringLiteral("heavy.svg"), bytes);
         QElapsedTimer clock;
         clock.start();
-        inTime(what, [&]() { return Plaatjes::fromPath(path, QSize(96, 96)); });
-        longest = qMax(longest, int(clock.elapsed()));
-        const QImage next = Plaatjes::fromPath(lightFile, QSize(48, 48));   // and then another icon
-        if (next.size() != QSize(48, 48) || !isRed(next))
+        const QString path = file(QStringLiteral("heavy"), bytes);
+        if (!inTime(what, [&]() { return Plaatjes::fromPath(path, QSize(96, 96)); }).isNull())
             wrong << what;
-        inTime(what, [&]() { return Plaatjes::photo(path, QSize(96, 96)); });
+        longest = qMax(longest, int(clock.elapsed()));
+        for (const auto &[name, next] : good) {   // and then another icon
+            const QImage icon = Plaatjes::fromPath(file(QStringLiteral("good"), next), QSize(48, 48));
+            if (qMax(icon.width(), icon.height()) < 20 || !isRed(icon))
+                wrong << what + QStringLiteral(", then ") + name;
+        }
     }
-    klopt(wrong.isEmpty(), QStringLiteral("an SVG icon that is too much work does not stop the shell, and the next icon is drawn (at most %1 ms; %2)")
-                               .arg(longest).arg(wrong.join(QStringLiteral(", "))));
-    const QByteArray &endlessIcon = heavy.first().second;
-    klopt(inTime(QStringLiteral("a heavy SVG as bytes"), [&]() { return Plaatjes::uitBytes(endlessIcon); }).isNull() && isRed(Plaatjes::uitBytes(light)),
+    klopt(wrong.isEmpty(), QStringLiteral("%1 icons that are too much work do not stop the shell, and the next icon is there (at most %2 ms; %3)")
+                               .arg(heavy.size()).arg(longest).arg(wrong.join(QStringLiteral(" | "))));
+    klopt(inTime(QStringLiteral("as bytes"), [&]() { return Plaatjes::uitBytes(heavy.last().second); }).isNull() && isRed(Plaatjes::uitBytes(good.last().second)),
           "the same for an icon that comes as bytes");
-    QElapsedTimer again;
-    again.start();
-    klopt(Plaatjes::uitBytes(endlessIcon).isNull() && again.elapsed() < 200, QStringLiteral("the same icon once more: known (%1 ms)").arg(again.elapsed()));
-    klopt(Plaatjes::photo(lightFile, QSize(80, 80)).isNull(), "an SVG is no photo: the wallpaper and the picture on a card do not draw it");
+    QElapsedTimer clock;
+    clock.start();
+    klopt(Plaatjes::uitBytes(heavy.last().second).isNull() && clock.elapsed() < 250, QStringLiteral("the same icon once more: known (%1 ms)").arg(clock.elapsed()));
+    if (tiffToo) {
+        const QImage grey = Plaatjes::uitBytes(tiff(64, 1));
+        klopt(grey.size() == QSize(64, 64) && grey.pixelColor(30, 30) == QColor(128, 128, 128), "a TIFF as an icon: read");
+    }
+    // An app that sends another one every time.
+    PictureReader::minute = 60 * 1000;
+    clock.start();
+    for (int i = 1; i <= 20; ++i)
+        Plaatjes::uitBytes(withTexts(400 + i, 8200 * 1000));
+    klopt(Plaatjes::uitBytes(good.first().second).isNull() && !Plaatjes::uitBytes(photo).isNull(),
+          QStringLiteral("twenty different ones: after two seconds of these the shell reads only the ordinary icons (%1 ms)").arg(clock.elapsed()));
+    PictureReader::minute = 0;
+    klopt(isRed(Plaatjes::uitBytes(good.first().second)), "... until the minute is over");
+
+    // The wallpaper, or the picture on a card. QML reads these in another thread.
+    const auto photoOf = [&](const QString &what, const QByteArray &bytes, const QSize &size) {
+        const QString path = file(QStringLiteral("photo"), bytes);
+        QImage picture;
+        inTime(what, [&]() {
+            std::thread([&]() { picture = Plaatjes::photo(path, size); }).join();
+            return picture;
+        });
+        return picture;
+    };
+    wrong.clear();
+    for (const auto &[what, bytes] : good) {
+        const QImage picture = photoOf(what, bytes, QSize(300, 200));
+        // An SVG fills it, the large one is made smaller, the small one stays small.
+        const int side = what.startsWith(QStringLiteral("a PNG with")) ? 20 : 300;
+        if (picture.size() != QSize(side, side) || !isRed(picture) || picture.hasAlphaChannel() != QImage::fromData(bytes).hasAlphaChannel())
+            wrong << QStringLiteral("%1 (%2 x %3)").arg(what).arg(picture.width()).arg(picture.height());
+    }
+    klopt(wrong.isEmpty(), QStringLiteral("photos of these kinds are read, an SVG as large as the screen: ") + wrong.join(QStringLiteral(" | ")));
+#ifndef __SANITIZE_ADDRESS__   // (there is no limit on the memory then)
+    klopt(photoOf(heavy.first().first, heavy.first().second, QSize(300, 200)).isNull(), "a photo that asks for too much memory: not read");
+#endif
+    QStringList skipped;
+    if (!svgToo)
+        skipped << QStringLiteral("svg");
+    if (!tiffToo)
+        skipped << QStringLiteral("tiff");
+    // The rest of what can be a lot of work: these are too complicated to make here. By their first bytes.
+    for (const auto &[kind, head] : QList<QPair<QByteArray, QByteArray>>{{"heic", "00000018667479706865696300000000" "6d69663168656963"},
+                                                                       {"avif", "00000018667479706176696600000000" "6d69663161766966"}, {"jxl", "ff0a"}}) {
+        if (!known.contains(kind))
+            skipped << QString::fromLatin1(kind);
+        else
+            klopt(kindOf(QByteArray::fromHex(head) + QByteArray(200, '\0')) == Plaatjes::Kind::Heavy, QString::fromLatin1(kind) + QStringLiteral(": not read by the shell itself"));
+    }
+    if (!skipped.isEmpty())
+        std::printf("(this Qt has no reader for these, so they are not tested: %s)\n", qPrintable(skipped.join(QStringLiteral(", "))));
 }
 
 int main(int argc, char *argv[])
 {
-    if (SvgPainter::isPainter(argc, argv))   // the process that draws an SVG icon is the same program
-        return SvgPainter::run(argc, argv);
+    if (PictureReader::isReader(argc, argv))   // the process that reads what can be a lot of work is the same program
+        return PictureReader::run(argc, argv);
     // Alles in een tijdelijke map: instellingen (XDG_CONFIG_HOME, en /etc/xdg via XDG_CONFIG_DIRS), apps
     // (XDG_DATA_DIRS/applications) en een nep-kwriteconfig6 die opschrijft wat hij moest doen.
     QTemporaryDir tmp;

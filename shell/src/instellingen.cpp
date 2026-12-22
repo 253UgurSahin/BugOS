@@ -112,13 +112,14 @@ bool Instellingen::achtergrondVanBuiten(const QString &pad, QString *fout)
     // Alleen een beeld dat de schil ook echt kan tonen. De naam van het nieuwe bestand krijgt de echte soort, niet wat
     // de naam zegt (een .jpg die eigenlijk een PNG is, of helemaal geen beeld).
     QFile beeld(pad);
-    const bool photo = beeld.open(QIODevice::ReadOnly) && Plaatjes::kindOf(beeld) == Plaatjes::Kind::Photo;
-    const QByteArray soort = photo ? QImageReader::imageFormat(&beeld).toLower() : QByteArray();
+    const bool picture = beeld.open(QIODevice::ReadOnly) && Plaatjes::kindOf(beeld) != Plaatjes::Kind::Other;
+    const QByteArray soort = picture ? QImageReader::imageFormat(&beeld).toLower() : QByteArray();
     static const QHash<QByteArray, QString> achtervoegsel{
         {"jpeg", QStringLiteral("jpg")}, {"jpg", QStringLiteral("jpg")}, {"png", QStringLiteral("png")},
         {"webp", QStringLiteral("webp")}, {"bmp", QStringLiteral("bmp")}, {"gif", QStringLiteral("gif")},
         {"tiff", QStringLiteral("tif")}, {"tif", QStringLiteral("tif")}, {"avif", QStringLiteral("avif")},
-        {"heif", QStringLiteral("heic")}, {"heic", QStringLiteral("heic")}, {"jxl", QStringLiteral("jxl")}};
+        {"heif", QStringLiteral("heic")}, {"heic", QStringLiteral("heic")}, {"jxl", QStringLiteral("jxl")},
+        {"svg", QStringLiteral("svg")}};
     const QString achter = achtervoegsel.value(soort);
     if (achter.isEmpty())
         return mis(QStringLiteral("Dit is geen beeld dat BugOS als achtergrond kan tonen"));
@@ -173,13 +174,13 @@ QString Instellingen::desktopNaam(const QString &pad) const
     return KdeBestand::appUitBestand(pad).naam;
 }
 
-QString Instellingen::achtergrondBeeld(bool donker, bool zwart) const
+QString Instellingen::achtergrondBeeld(bool donker, bool zwart, bool own) const
 {
     const QString standaard = qEnvironmentVariable("BUGOS_ACHTERGROND_PAKKET", QStringLiteral("/usr/share/wallpapers/bugos"));
     QString pad = lees(QStringLiteral("achtergrond")).section(QLatin1Char('\n'), 0, 0).trimmed();
     if (pad.startsWith(QLatin1String("file://")))
         pad = pad.mid(7);
-    if (pad.isEmpty() || !QFileInfo::exists(pad))
+    if (own || pad.isEmpty() || !QFileInfo::exists(pad))
         pad = standaard;
     const QFileInfo info(pad);
     // True black only for BugOS's own package (compared without symlinks: /home and /var/home are the same place).

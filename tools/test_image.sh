@@ -945,7 +945,7 @@ klopt '[ -f /usr/share/bugos/shell/WindowPreview.qml ] && [ -f /usr/share/bugos/
 # notification or tray icon. They need KF6 WindowSystem, which is optional when the shell is built (Containerfile).
 klopt 'grep -qa xdgActivationToken /usr/bin/bugos-shell' "schil: built with start tokens (kf6-kwindowsystem-devel was there)"
 # An app can give the path of its icon, often an SVG. 2 kB of that can ask for a billion shapes, so a process of its own draws it, with a
-# limit (shell/src/svgpainter.h); that needs Qt's SVG plugin. And ../../x is not the name of an icon: KDE's icon loader, which is only
+# limit (shell/src/picturereader.h); that needs Qt's SVG plugin. And ../../x is not the name of an icon: KDE's icon loader, which is only
 # here, opened that file, and Qt drew it in the shell itself, however long that took (B638).
 app="$(mktemp -d)"
 printf '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#00ff00"/></svg>' >"$app/green.svg"
@@ -974,6 +974,35 @@ sessie_kde env QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=kde timeout 20 bug
 green() { [ "$(tail -c 3 "$app/$1.ppm" 2>/dev/null | od -An -tu1 | xargs)" = "0 255 0" ]; }
 klopt 'green 0 && green 3 && [ -s "$app/1.ppm" ] && ! green 1 && [ -s "$app/2.ppm" ] && ! green 2' \
     "shell: the SVG icon of an app is drawn, not one of a billion shapes and not a file by a name with ../ ($(grep -c "too much work" "$app/log") too much work)"
+# The same process reads the kinds of photo that can be any amount of work. A phone makes one of these, so it can be your wallpaper.
+QT_QPA_PLATFORM=offscreen python3 - "$app" <<'EOF'
+import sys
+
+from PySide6.QtGui import QColor, QImage
+
+photo = QImage(400, 300, QImage.Format.Format_RGB32)
+photo.fill(QColor(0, 200, 0))
+for kind in ("heic", "avif", "jxl", "tiff"):
+    photo.save(f"{sys.argv[1]}/photo.{kind}")
+EOF
+cat >"$app/photos.qml" <<EOF
+import QtQuick
+Window {
+    visible: true
+    Repeater {
+        model: ["heic", "avif", "jxl", "tiff"]
+        Image {
+            required property string modelData
+            asynchronous: true
+            source: "image://photo/$app/photo." + modelData
+            sourceSize { width: 200; height: 150 }
+            onStatusChanged: if (status !== Image.Loading) console.warn(modelData, status === Image.Ready ? implicitWidth + "x" + implicitHeight : "not read")
+        }
+    }
+}
+EOF
+sessie_kde env QT_ASSUME_STDERR_HAS_CONSOLE=1 QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=kde timeout 30 bugos-shell --geen-dbus --qml "$app/photos.qml" --stop-na 5000 >"$app/log" 2>&1
+klopt '[ "$(grep -c "200x150$" "$app/log")" -eq 4 ]' "shell: a photo that is a HEIC, AVIF, JPEG XL or TIFF file is read, by the process ($(sed -n "s/^qml: //p" "$app/log" | xargs))"
 # The classic desktop when the shell keeps crashing (bugos-schil-of-plasma): KDE's unit and our drop-in together have to allow
 # more starts than the wrapper counts, and its window has to be longer than that many starts that hang until TimeoutSec (B336).
 unit_value() { cat /usr/lib/systemd/user/plasma-plasmashell.service /usr/lib/systemd/user/plasma-plasmashell.service.d/*.conf | sed -n "s/^$1=\([0-9]*\)\(s\|sec\)\?$/\1/p" | tail -n 1; }

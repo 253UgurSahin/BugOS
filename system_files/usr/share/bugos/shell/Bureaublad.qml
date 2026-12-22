@@ -471,6 +471,7 @@ LaagVenster {
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         sourceSize: Qt.size(bureaublad.width, bureaublad.height)   // times the scale of the screen: see Photo in main.cpp
+        onStatusChanged: if (status === Image.Error) bureaublad.r.wallpaperFailed(bureaublad.r.achtergrondBeeld)
     }
 
     // An empty part of the desktop: a click clears the selection (not with Ctrl or Shift), the right button opens the

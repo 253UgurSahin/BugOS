@@ -1,5 +1,5 @@
 #include "plaatjes.h"
-#include "svgpainter.h"
+#include "picturereader.h"
 
 #include <QBuffer>
 #include <QFile>
@@ -100,57 +100,88 @@ static int scans(QIODevice &file)
     return found;
 }
 
+// How many packed texts a PNG has (an icon file can have a PNG in it). Each can unpack to 8 MB, and Qt needs three times that: a file of
+// 1 MB can want 3 GB. A real one has a few.
+static int texts(QIODevice &file)
+{
+    int found = 0;
+    QByteArray block;
+    while (true) {
+        const QByteArray more = file.read(64 * 1024);
+        if (more.isEmpty())
+            return found;
+        block = block.right(3) + more;   // a name can begin in the one before
+        found += block.count("zTXt") + block.count("iTXt");
+    }
+}
+
 Kind kindOf(QIODevice &file)
 {
-    // Only these: the image has readers for some fifty kinds, and among the others are PDF, EPS (that starts Ghostscript, which has no
-    // limit), MNG (loops in loops) and KRA and ORA (a file of 1.5 MB that needs 1.5 GB). Of these the readers have limits of their own.
+    // The image has readers for some fifty kinds. Not on these lists: PDF, EPS (that starts Ghostscript, which has no limit), MNG (loops in
+    // loops), KRA and ORA (a file of 1.5 MB that needs 1.5 GB), and what nobody uses for an icon or a photo. bugos_pictures.py has the
+    // same list (tools/test_edges.py compares them).
     static const QSet<QByteArray> photos{"avci", "avif", "avifs", "bmp", "cur", "gif", "heic", "heif", "hej2", "ico", "jpeg", "jpg", "jxl", "pbm", "pgm",
                                          "png", "ppm", "tga", "tif", "tiff", "webp", "xbm", "xpm"};
+    static const QSet<QByteArray> heavy{"svg", "avci", "avif", "avifs", "heic", "heif", "hej2", "jxl", "tif", "tiff"};
     const qint64 start = file.pos();
     const QByteArray kind = QImageReader::imageFormat(&file).toLower();
-    if (kind == "svg")
-        return Kind::Drawing;
+    if (heavy.contains(kind))
+        return Kind::Heavy;
     if (!photos.contains(kind))
         return Kind::Other;
     const bool endless = (kind == "jpeg" || kind == "jpg") && scans(file) > 100;
+    const bool large = (kind == "png" || kind == "ico" || kind == "cur") && texts(file) > 4;
     file.seek(start);
-    return endless ? Kind::Other : Kind::Photo;
+    return endless ? Kind::Other : large ? Kind::Heavy : Kind::Photo;
 }
 
-// As much of it as a card shows.
-static QImage small(const QImage &picture)
+static QImage atMost(const QSize &size, const QImage &picture)
 {
-    if (picture.width() <= MAX_MAAT && picture.height() <= MAX_MAAT)
+    if (picture.width() <= size.width() && picture.height() <= size.height())
         return picture;
-    return picture.scaled(MAX_MAAT, MAX_MAAT, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    return picture.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+}
+
+QImage read(QIODevice &file, const QSize &size, Fit fit)
+{
+    file.seek(0);
+    QImageReader reader(&file);
+    reader.setAutoTransform(true);   // a photo that a phone took on its side: upright, as Photos shows it
+    const bool drawing = reader.format() == "svg";   // that is sharp at every size
+    // First the size that it says it has: a small PNG can say that it is 100000 x 100000, and unpacking that costs gigabytes. A large
+    // picture becomes smaller while it is unpacked (faster, less memory), before it is turned.
+    const QSize whole = reader.size();
+    if (fit == Fit::Icon ? whole.width() > 8192 || whole.height() > 8192 : qint64(whole.width()) * whole.height() > MAX_PIXELS)
+        return QImage();
+    if (whole.isValid()) {
+        const bool onItsSide = reader.transformation() & QImageIOHandler::TransformationRotate90;
+        const QSize fitting = whole.scaled(onItsSide ? size.transposed() : size, fit == Fit::Icon ? Qt::KeepAspectRatio : Qt::KeepAspectRatioByExpanding);
+        if (drawing || fitting.width() < whole.width())
+            reader.setScaledSize(fitting);
+    }
+    const QImage picture = reader.read();
+    return fit == Fit::Icon ? atMost(size, picture) : picture;
+}
+
+// An icon from bytes that somebody gave us. The desktop waits for it, so here only what is a few ms of work.
+static QImage icon(const QByteArray &bytes, const QSize &size)
+{
+    QBuffer file;
+    file.setData(bytes);
+    const Kind kind = file.open(QIODevice::ReadOnly) ? kindOf(file) : Kind::Other;
+    if (kind == Kind::Other)
+        return QImage();
+    if (kind == Kind::Photo) {
+        const QSize whole = QImageReader(&file).size();
+        if (whole.isValid() && qint64(whole.width()) * whole.height() <= 2048 * 2048)
+            return read(file, size, Fit::Icon);
+    }
+    return PictureReader::icon(bytes, size);
 }
 
 QImage uitBytes(const QByteArray &bytes)
 {
-    if (bytes.isEmpty() || bytes.size() > MAX_BYTES)
-        return QImage();
-    QBuffer buffer;
-    buffer.setData(bytes);
-    if (!buffer.open(QIODevice::ReadOnly))
-        return QImage();
-    const Kind kind = kindOf(buffer);
-    if (kind == Kind::Drawing)
-        return SvgPainter::draw(bytes, QSize(MAX_MAAT, MAX_MAAT));   // op de grootste maat, anders wordt hij wazig opgeblazen
-    if (kind != Kind::Photo)
-        return QImage();
-    QImageReader lezer(&buffer);
-    lezer.setAutoTransform(true);   // een foto van een telefoon: rechtop, zoals hij bedoeld is
-    // Eerst de maat die het beeld zelf opgeeft: een kleine PNG kan zeggen dat hij 100000 x 100000 is, en dan kost
-    // uitpakken gigabytes. Zoiets lezen we niet. Een groot beeld laten we meteen kleiner uitpakken (sneller, minder
-    // geheugen).
-    const QSize maat = lezer.size();
-    if (maat.isValid()) {
-        if (maat.width() > 8192 || maat.height() > 8192)
-            return QImage();
-        if (maat.width() > MAX_MAAT || maat.height() > MAX_MAAT)
-            lezer.setScaledSize(maat.scaled(MAX_MAAT, MAX_MAAT, Qt::KeepAspectRatio));
-    }
-    return small(lezer.read());
+    return bytes.size() > MAX_BYTES ? QImage() : icon(bytes, QSize(MAX_MAAT, MAX_MAAT));   // the largest size, or an SVG would be blurry
 }
 
 QImage fromPixels(const Pixels &p)
@@ -170,7 +201,7 @@ QImage fromPixels(const Pixels &p)
         for (int x = 0; x < p.width; ++x, from += p.channels)
             to[x] = qRgba(from[0], from[1], from[2], alpha ? from[3] : 0xFF);
     }
-    return small(picture);
+    return atMost(QSize(MAX_MAAT, MAX_MAAT), picture);
 }
 
 QByteArray uitBestand(int fd)
@@ -227,52 +258,19 @@ QImage fromPath(const QString &path, const QSize &size)
     const int fd = openFile(path, MAX_BYTES);
     if (fd < 0)
         return QImage();
-    QByteArray bytes = uitBestand(fd);
+    const QByteArray bytes = uitBestand(fd);
     ::close(fd);
-    if (bytes.isEmpty())
-        return QImage();
-    QBuffer buffer(&bytes);
-    if (!buffer.open(QIODevice::ReadOnly))
-        return QImage();
-    // As QIcon does: an SVG is drawn at the size asked for, a larger picture is scaled down, a smaller one is kept.
-    const Kind kind = kindOf(buffer);
-    if (kind == Kind::Drawing)
-        return SvgPainter::draw(bytes, size);
-    if (kind != Kind::Photo)
-        return QImage();
-    QImageReader lezer(&buffer);
-    const QSize maat = lezer.size();
-    if (maat.isValid()) {
-        if (maat.width() > 8192 || maat.height() > 8192)
-            return QImage();
-        if (maat.width() > size.width() || maat.height() > size.height())
-            lezer.setScaledSize(maat.scaled(size, Qt::KeepAspectRatio));
-    }
-    QImage beeld = lezer.read();
-    if (!beeld.isNull() && (beeld.width() > size.width() || beeld.height() > size.height()))
-        beeld = beeld.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    return beeld;
+    return icon(bytes, size);
 }
 
 QImage photo(const QString &path, const QSize &size)
 {
     QFile file(path);
     const int fd = size.isEmpty() ? -1 : openFile(path, MAX_PHOTO);
-    if (fd < 0 || !file.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle) || kindOf(file) != Kind::Photo)
+    if (fd < 0 || !file.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle))
         return QImage();
-    QImageReader reader(&file);
-    reader.setAutoTransform(true);   // a photo that a phone took on its side: upright, as Photos shows it
-    const QSize whole = reader.size();
-    if (qint64(whole.width()) * whole.height() > MAX_PIXELS)
-        return QImage();
-    if (whole.isValid()) {
-        // The reader makes it smaller before it turns it.
-        const bool onItsSide = reader.transformation() & QImageIOHandler::TransformationRotate90;
-        const QSize filling = whole.scaled(onItsSide ? size.transposed() : size, Qt::KeepAspectRatioByExpanding);
-        if (filling.width() < whole.width())
-            reader.setScaledSize(filling);
-    }
-    return reader.read();
+    const Kind kind = kindOf(file);
+    return kind == Kind::Photo ? read(file, size, Fit::Photo) : kind == Kind::Heavy ? PictureReader::photo(fd, size) : QImage();
 }
 
 } // namespace Plaatjes

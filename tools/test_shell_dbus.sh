@@ -41,8 +41,21 @@ printf '[Desktop Entry]\nType=Application\nName=Voorbeeld\nIcon=org.example.App\
 BYTES="[byte $(od -An -v -tx1 "$ROOT/branding/png/bugos-icon-32.png" | tr -s ' \n' ' ' | sed 's/^ //; s/ $//; s/ /, 0x/g; s/^/0x/')]"
 export BYTES
 # Two pictures of 8000 x 8000. A photo that becomes sharper while it loads goes over all its pixels ten times, the other one 20,000 times.
+# And a PNG with eight packed texts (there can be 8 MB in each): the shell does not read that itself, it starts a process for it.
 python3 - "$TMP" <<'EOF' || exit 1
+import struct
 import sys
+import zlib
+
+
+def chunk(name, data):
+    return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+
+with open(f"{sys.argv[1]}/texts.png", "wb") as f:
+    f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0))
+            + chunk(b"zTXt", b"Comment\0\0" + zlib.compress(b"a text")) * 8
+            + chunk(b"IDAT", zlib.compress((b"\0" + b"\xde\x2f\x3e" * 64) * 64)) + chunk(b"IEND", b""))
 part = bytes.fromhex
 for name, times in (("sharper", 10), ("endless", 20000)):
     with open(f"{sys.argv[1]}/{name}.jpg", "wb") as f:
@@ -166,6 +179,8 @@ klopt "! gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaSh
     "wallpaper: a JPEG that never ends does not become it"
 klopt "! gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell --method org.kde.PlasmaShell.setWallpaper org.kde.image \"{\\\"Image\\\": <\\\"https://example.org/x.jpg\\\">}\" 0 >/dev/null 2>&1" \
     "achtergrond: nooit iets van internet"
+klopt "gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell --method org.kde.PlasmaShell.setWallpaper org.kde.image \"{\\\"Image\\\": <\\\"file://\$TMP/texts.png\\\">}\" 0 >/dev/null && grep -q \"/bugos-eigen/texts-.*\\.png\" \"\$XDG_CONFIG_HOME/bugos/achtergrond\"" \
+    "wallpaper: a picture that can be a lot of work does, a process of its own reads it"
 
 # --- Het opstartscherm: zodra de taakbalk er staat, krijgt KSplash de laatste stap (anders bleef het 40 s staan).
 for _ in $(seq 100); do grep -q "string \"desktop\"" "$TMP/ksplash" 2>/dev/null && break; sleep 0.1; done
@@ -254,7 +269,8 @@ Window {
     visible: true
     Repeater {
         model: ["http://127.0.0.1:$(head -1 "$TMP/web")/endless.jpg", "http://127.0.0.1:$(head -1 "$TMP/web")/more",
-                "http://127.0.0.1:$(head -1 "$TMP/web")/sharper.jpg", "image://photo/$TMP/sharper.jpg?1234"]
+                "http://127.0.0.1:$(head -1 "$TMP/web")/sharper.jpg", "image://photo/$TMP/sharper.jpg?1234",
+                "image://photo/$TMP/texts.png", "image://icon/$TMP/texts.png"]
         Image {
             required property string modelData
             required property int index
@@ -273,8 +289,10 @@ grep -qx "qml: cover 0 3 0" "$TMP/covers" || wrong="$wrong; the one that never e
 grep -qx "qml: cover 1 3 0" "$TMP/covers" && grep -qx stopped "$TMP/web" || wrong="$wrong; the answer without an end goes on"
 grep -qx "qml: cover 2 1 48" "$TMP/covers" || wrong="$wrong; no cover after that"
 grep -qx "qml: cover 3 1 48" "$TMP/covers" || wrong="$wrong; no photo of this computer after that"
-[ -z "$wrong" ] || { echo "FOUT  covers:${wrong#;}"; grep -v Corrupt "$TMP/covers" | head; tail -n +2 "$TMP/web"; exit 1; }
+grep -qx "qml: cover 4 1 48" "$TMP/covers" && grep -qx "qml: cover 5 1 48" "$TMP/covers" || wrong="$wrong; not the picture that needs a process of its own"
+[ -z "$wrong" ] || { echo "FOUT  covers:${wrong#;}"; grep -v Corrupt "$TMP/covers" | head -20; tail -n +2 "$TMP/web"; exit 1; }
 echo "OK    a cover that never ends is not read, and the next cover and the photos of the desktop come"
+echo "OK    a picture that can be a lot of work is read by another process, as a photo and as an icon"
 
 # The two ways the menus colour an icon: "?fill=" all of it (on a button in the accent colour, so dark in some contrast themes,
 # B230) and "?kleur=" only its lines. The icon here has pixels in the colour of a line and in red, in turn.

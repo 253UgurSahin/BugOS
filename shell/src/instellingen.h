@@ -26,7 +26,8 @@ public:
     // zwart (dark with true black, Settings > Appearance): BugOS's own Dot comes in a true-black version as well
     // (contents/images_black: the same circles and dot on #000000). Used for the default package and for its dark
     // picture ("Dot (dark)" in Settings); a photo or another package you chose yourself stays exactly as it is.
-    Q_INVOKABLE QString achtergrondBeeld(bool donker, bool zwart = false) const;
+    // own: the BugOS package, whatever you chose (for a file that turns out to be no picture).
+    Q_INVOKABLE QString achtergrondBeeld(bool donker, bool zwart = false, bool own = false) const;
     // Is the app of a pinned launcher ("applications:<id>.desktop") installed? A pinned app that is not (the browser
     // you picked while it is still being installed, or never) stays off the taskbar instead of a blank icon.
     Q_INVOKABLE bool appBestaat(const QString &launcher) const;

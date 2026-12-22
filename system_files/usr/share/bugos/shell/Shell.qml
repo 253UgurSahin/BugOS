@@ -177,7 +177,18 @@ Houder {
     property string achtergrondBeeld: instellingen.achtergrondBeeld(donker, zwart)
     // Light, dark or true black changed: the wallpaper that goes with it. Once, after both have changed (from light
     // straight to true black, donker and zwart change together: the dark picture is not decoded in between).
-    function kiesAchtergrond() { achtergrondBeeld = instellingen.achtergrondBeeld(donker, zwart) }
+    function kiesAchtergrond() {
+        const chosen = instellingen.achtergrondBeeld(donker, zwart)
+        achtergrondBeeld = chosen !== noWallpaper ? chosen : instellingen.achtergrondBeeld(donker, zwart, true)
+    }
+    // The file that you chose is no picture, or no more: BugOS's own wallpaper, as when the file is gone.
+    property string noWallpaper: ""
+    function wallpaperFailed(file) {
+        if (file === noWallpaper || file === instellingen.achtergrondBeeld(donker, zwart, true))
+            return
+        noWallpaper = file
+        kiesAchtergrond()
+    }
     onDonkerChanged: Qt.callLater(kiesAchtergrond)
     onZwartChanged: Qt.callLater(kiesAchtergrond)
 
@@ -218,7 +229,7 @@ Houder {
             console.warn("BugOS-schil: taakbalk-instelling onleesbaar", e)
         }
         vastgezet = lijst
-        achtergrondBeeld = instellingen.achtergrondBeeld(donker, zwart)
+        kiesAchtergrond()
         leesTaakbalkStijl()
         readRecentApps()
         readStartMenu()   // after the list: a list left from before "Recently used" was switched off is cleared

@@ -358,9 +358,11 @@ class NepInstellingen(QObject):
 
     @Slot(bool, result=str)
     @Slot(bool, bool, result=str)
-    def achtergrondBeeld(self, donker, zwart=False):  # noqa: N802
-        self.gevraagd.append((donker, zwart))
-        gekozen = self.lees("achtergrond").strip()
+    @Slot(bool, bool, bool, result=str)
+    def achtergrondBeeld(self, donker, zwart=False, own=False):  # noqa: N802
+        if not own:
+            self.gevraagd.append((donker, zwart))
+        gekozen = "" if own else self.lees("achtergrond").strip()
         if gekozen and Path(gekozen).is_file():
             return gekozen
         pakket = ROOT / "system_files/usr/share/wallpapers/bugos/contents"
@@ -1144,6 +1146,23 @@ for _name in ("Sunset 2.jpg", "Sunset #2.jpg", "What a view?.jpg", "50%20off.jpg
         wacht(50)
     _seen114[_name] = _wall114.property("implicitWidth") > 0
 klopt(all(_seen114.values()), f"B114: every photo you choose is shown on the desktop, whatever its name is ({_seen114})")
+# A file that is no picture (any more), or one that is too much work (B638): BugOS's own wallpaper, as when the file is gone. The file is
+# not tried again and again, and the next one that you choose is shown.
+_page = TMP / "page.jpg"
+_page.write_text("<html></html>")
+_shown = []
+for _file, _setting in ((_page, "achtergrond"), (_page, "taakbalk"), (foto, "achtergrond")):
+    (TMP / "config" / "bugos" / "achtergrond").write_text(f"{_file}\n")
+    instellingen.veranderd.emit(_setting)
+    for _ in range(60):
+        wacht(50)
+        if _wall114.property("progress") == 1.0 and _wall114.property("implicitWidth") > 0:
+            break
+    _shown.append((root.property("achtergrondBeeld").split("/")[-3:], _wall114.property("implicitWidth") > 0))
+_own = ["contents", "images_dark" if root.property("donker") else "images", "3840x2160.jpg"]
+_tried = [path for path, _ in FakePhoto.asked].count(str(_page))
+klopt(_shown == [(_own, True), (_own, True), (str(foto).split("/")[-3:], True)] and _tried == 1,
+      f"a wallpaper that is no picture: the desktop shows BugOS's own ({_shown}, tried {_tried} times)")
 (TMP / "config" / "bugos" / "achtergrond").write_text(str(foto) + "\n")
 instellingen.veranderd.emit("achtergrond")
 wacht()

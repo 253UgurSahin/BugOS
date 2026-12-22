@@ -106,6 +106,8 @@ int main(int argc, char *argv[])
     choose(photo + QStringLiteral("\n"));
     check(picture(true, true) == photo && picture(true, false) == photo && picture(false, true) == photo,
           QStringLiteral("your own photo: exactly that photo, in light, dark and true black"));
+    check(settings.achtergrondBeeld(true, true, true).startsWith(black) && settings.achtergrondBeeld(false, false, true).startsWith(light),
+          QStringLiteral("the shell cannot show that photo: BugOS's own is there too"));
 
     // Your own photo in a folder that happens to be called images_dark, next to an images_black: still your photo.
     const QString other = T + QStringLiteral("/data/wallpapers/other");

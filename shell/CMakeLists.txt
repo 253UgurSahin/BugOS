@@ -17,7 +17,7 @@ add_executable(bugos-shell
     src/notificationsound.cpp
     src/kdebestand.cpp
     src/plaatjes.cpp
-    src/svgpainter.cpp
+    src/picturereader.cpp
     src/portaal.cpp
     src/schermkeuze.cpp
     src/schil.cpp
@@ -70,7 +70,7 @@ if(BUGOS_TESTS)
     target_link_libraries(kglobalaccel-nep PRIVATE Qt6::Core Qt6::DBus)
     # De meldingen: het meldingenportaal (Flatpak-apps), knoppen, pictogrammen, jouw keuze per app, even stil.
     add_executable(meldingen-test test/meldingen_test.cpp src/meldingen.cpp src/meldingregels.cpp
-        src/notificationsound.cpp src/kdebestand.cpp src/plaatjes.cpp src/svgpainter.cpp src/portaal.cpp src/activation.cpp
+        src/notificationsound.cpp src/kdebestand.cpp src/plaatjes.cpp src/picturereader.cpp src/portaal.cpp src/activation.cpp
         src/opdracht.cpp src/osd.cpp)
     target_link_libraries(meldingen-test PRIVATE Qt6::Core Qt6::Gui Qt6::DBus)
     # Opening a program for the user: it gets the start token of the click.
@@ -84,7 +84,7 @@ if(BUGOS_TESTS)
     target_link_libraries(clipboard-test PRIVATE Qt6::Core)
     # The wallpaper choice: light, dark and true black (the black Dot only for BugOS's own wallpaper).
     add_executable(instellingen-test test/instellingen_test.cpp src/instellingen.cpp src/kdebestand.cpp src/plaatjes.cpp
-        src/svgpainter.cpp)
+        src/picturereader.cpp)
     target_link_libraries(instellingen-test PRIVATE Qt6::Core Qt6::Gui)
     # Recently used apps: which systemd units are app starts, and the UnitNew signal from a stand-in user manager.
     add_executable(appstarts-test test/appstarts_test.cpp src/appstarts.cpp)
