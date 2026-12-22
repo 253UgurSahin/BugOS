@@ -21,6 +21,7 @@
 #include <QTimer>
 #include <QTimeZone>
 
+#include <algorithm>
 #include <utility>
 
 namespace {
@@ -265,15 +266,16 @@ uint Meldingen::Notify(const QString &app_name, uint replaces_id, const QString 
 
 uint Meldingen::plaats(const Kaart &k, uint vervang, Bron bron)
 {
-    // Het nummer: dat van het kaartje dat vervangen wordt (als het nog in beeld is), anders een nieuw. Nooit 0: dat
-    // betekent in de specificatie 'geen'.
-    const int plek = vervang != 0 ? plekIn(m_lijst, vervang) : -1;
+    // The number: a notification that is replaced keeps it (the specification), also when its card is gone or you removed it
+    // from the bell, as the app goes on with that number. Only one of the same kind: an app cannot take the place of a
+    // notification of the portal or the shell. A new number is not 0 ('none') and not in use (an app may pick one itself).
     uint id = vervang;
-    if (plek < 0) {
-        id = m_volgende++;
-        if (id == 0)
+    if (vervang == 0 || (known(vervang) && bronVan(vervang) != bron)) {
+        do
             id = m_volgende++;
+        while (id == 0 || known(id));
     }
+    const int plek = plekIn(m_lijst, id);
     const bool fdo = bron == Bron::Fdo;
     // Komt er geen kaartje, terwijl het kaartje dat dit vervangt er nog staat: dat klopt niet meer, dus ook weg.
     // Zonder sein NotificationClosed: de app hoort via vervallen() al dat zijn melding weg is (anders kreeg hij er twee).
@@ -312,8 +314,12 @@ uint Meldingen::plaats(const Kaart &k, uint vervang, Bron bron)
         // Waar het vandaan komt: een knop gaat naar notify-send-apps (D-Bus) of terug naar het portaal of de schil.
         {QStringLiteral("bron"), bronNaam(bron)},
     };
-    if (!k.vluchtig && beleid.bewaren)
+    if (!k.vluchtig && beleid.bewaren) {
         bewaarInGeschiedenis(kaartje);
+    } else if (const int old = plekIn(m_geschiedenis, id); old >= 0) {
+        takeRow(old);   // it replaces that one, also when the bell does not keep the new one
+        Q_EMIT geschiedenisVeranderd();
+    }
 
     // Geen kaartje: deze app staat uit (Instellingen), 'niet storen' staat aan, of het is even stil (scherm delen).
     // Een dringende melding komt er wel door, en een app die bij niet storen mag (/etc/xdg: energie, het
@@ -331,12 +337,13 @@ uint Meldingen::plaats(const Kaart &k, uint vervang, Bron bron)
     if (!tonen) {
         oudeWeg();
         if ((!m_tegenhouders.isEmpty() || volSchermStil) && beleid.kaartje && !k.geenKaartje)
-            ++m_gemist;
+            m_missed.insert(id);
         // De app hoort dat de melding 'vervallen' is, zodat hij niet blijft wachten.
         if (fdo)
             vervallen(id);
         return id;
     }
+    m_missed.remove(id);
     if (plek >= 0) {
         m_lijst[plek] = kaartje;
     } else {
@@ -403,11 +410,16 @@ bool Meldingen::inBeeld(uint id) const
     return plekIn(m_lijst, id) >= 0;
 }
 
+bool Meldingen::known(uint id) const
+{
+    return inBeeld(id) || plekIn(m_geschiedenis, id) >= 0;
+}
+
 void Meldingen::CloseNotification(uint id)
 {
     // Een app mag alleen zijn eigen soort kaartjes sluiten: niet die van het portaal of van de schil (zo kan een
     // programma niet raden en andermans melding wegklikken).
-    if ((plekIn(m_lijst, id) >= 0 || plekIn(m_geschiedenis, id) >= 0) && bronVan(id) != Bron::Fdo)
+    if (known(id) && bronVan(id) != Bron::Fdo)
         return;
     // De app zegt zelf dat de melding niet meer klopt: ook uit het meldingencentrum.
     trekIn(id);
@@ -476,12 +488,20 @@ void Meldingen::bewaarInGeschiedenis(const QVariantMap &kaartje)
     const uint id = kaartje.value(QStringLiteral("id")).toUInt();
     const int i = plekIn(m_geschiedenis, id);
     if (i >= 0)
-        m_geschiedenis.removeAt(i);   // een vervangen melding (replaces_id): de nieuwe bovenaan
+        takeRow(i);   // een vervangen melding (replaces_id): de nieuwe bovenaan
     m_geschiedenis.prepend(kaartje);
     while (m_geschiedenis.size() > MAX_GESCHIEDENIS)
         leftCentre(m_geschiedenis.takeLast().toMap(), 1);
-    ++m_ongelezen;
+    m_ongelezen = qMin(m_ongelezen + 1, int(m_geschiedenis.size()));
     Q_EMIT geschiedenisVeranderd();
+}
+
+// Out of the bell, without telling anyone. The new ones are the first m_ongelezen rows: opening the bell makes all of them seen.
+QVariantMap Meldingen::takeRow(int row)
+{
+    if (row < m_ongelezen)
+        --m_ongelezen;
+    return m_geschiedenis.takeAt(row).toMap();
 }
 
 void Meldingen::uitGeschiedenis(uint id, uint reden)
@@ -489,8 +509,7 @@ void Meldingen::uitGeschiedenis(uint id, uint reden)
     const int i = plekIn(m_geschiedenis, id);
     if (i < 0)
         return;
-    const QVariantMap card = m_geschiedenis.takeAt(i).toMap();
-    m_ongelezen = qMin(m_ongelezen, int(m_geschiedenis.size()));
+    const QVariantMap card = takeRow(i);
     Q_EMIT geschiedenisVeranderd();
     leftCentre(card, reden);
 }
@@ -697,12 +716,14 @@ void Meldingen::setFullscreen(bool on)
 
 void Meldingen::reportMissed()
 {
-    if (!m_tegenhouders.isEmpty() || m_gemist == 0 || fullscreenQuiet())
+    if (!m_tegenhouders.isEmpty() || fullscreenQuiet())
         return;
     // Weer gewoon: zeg in één kaartje hoeveel er binnenkwamen (zoals Plasma). Vluchtig: het meldingencentrum heeft
-    // de meldingen zelf al.
-    const int aantal = m_gemist;
-    m_gemist = 0;
+    // de meldingen zelf al. (Only what is still there: the card says that you find them under the bell.)
+    const QSet<uint> missed = std::exchange(m_missed, {});
+    const auto aantal = std::count_if(missed.begin(), missed.end(), [this](uint id) { return plekIn(m_geschiedenis, id) >= 0; });
+    if (aantal == 0)
+        return;
     Kaart k;
     k.app = QStringLiteral("BugOS");
     k.icoon = QStringLiteral("preferences-desktop-notification-bell");

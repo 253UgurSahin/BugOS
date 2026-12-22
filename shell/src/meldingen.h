@@ -104,8 +104,8 @@ public:
     // Popups are held for a fullscreen window right now: one is active and "Quiet during games and movies" is on.
     bool fullscreenQuiet() const;
 
-    // Een kaartje tonen (en/of bewaren) volgens de regels; geeft zijn nummer. vervang: het nummer van een kaartje dat
-    // nog in beeld is en dat door dit kaartje vervangen wordt (zelfde nummer); anders komt er een nieuw nummer.
+    // Een kaartje tonen (en/of bewaren) volgens de regels; geeft zijn nummer. vervang: the number of the notification that this
+    // one replaces (it keeps that number), or 0.
     uint plaats(const Kaart &kaart, uint vervang, Bron bron);
     // Een melding klopt niet meer (de app trekt hem in): van het scherm en uit het meldingencentrum.
     void trekIn(uint id);
@@ -168,6 +168,8 @@ private:
 
     void weg(uint id, uint reden);
     void vervallen(uint id);   // een D-Bus-app hoort meteen dat zijn melding 'vervallen' is (geen kaartje)
+    bool known(uint id) const;   // on the screen or under the bell
+    QVariantMap takeRow(int row);
     bool waitsInCentre(uint id) const;   // the bell keeps it, with a button or a click that the app waits for
     void leftCentre(const QVariantMap &card, uint reason);   // the app of such a notification hears that it is closed
     bool nietStoren(const QList<KdeBestand::Inhoud> &lagen) const;
@@ -192,7 +194,7 @@ private:
     QHash<uint, Tegenhouder> m_tegenhouders;   // koekje -> wie
     QElapsedTimer m_klok;                      // monotonic, for Tegenhouder::sinds
     uint m_laatsteKoekje = 0;
-    int m_gemist = 0;                          // kaartjes die er niet kwamen omdat het even stil was
+    QSet<uint> m_missed;                       // no card because it was quiet for a moment (Inhibit, a fullscreen window)
     bool m_fullscreen = false;                 // a fullscreen window is active (from the QML)
     QDBusServiceWatcher *m_wachter;
     NotificationSound *m_sound;

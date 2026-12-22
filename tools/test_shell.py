@@ -894,6 +894,22 @@ meld_v.contentItem().childItems()[0].childItems()[0].dicht.emit()
 wacht()
 klopt(meldingen.gesloten == [8], "het kruisje sluit de melding")
 
+
+# A card slides in when it comes on the screen, also when it comes back: an app that updates its notification after you closed
+# the card uses the same number again. One that is on the screen already stays where it is while the list changes.
+def _slides(*ids):
+    meldingen.zet([{"id": i, "app": "", "icoon": "", "kop": f"Step {i}", "tekst": "", "knoppen": [], "standaard": False,
+                    "dringend": False} for i in ids])
+    wacht(20)
+    moving = [c.property("melding")["id"] for c in meld_v.contentItem().childItems()[0].childItems()
+              if c.property("melding") and c.opacity() < 1]
+    wacht(300)
+    return moving
+
+
+_slid = [_slides(61), _slides(61, 62), _slides(62), _slides(61, 62), _slides()]
+klopt(_slid == [[61], [62], [], [61], []], f"a card slides in when it comes, also when it comes back ({_slid})")
+
 # ===================================================================================================== fase 2 ===
 def laatste_invoer(venster_naam: str):
     """The input region a window last asked for (schil.invoer), as a list of (x, y, width, height)."""

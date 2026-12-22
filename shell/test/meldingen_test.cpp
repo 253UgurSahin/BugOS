@@ -1082,6 +1082,94 @@ int main(int argc, char *argv[])
               QStringLiteral("a shell that starts again uses other numbers (%1, %2)").arg(one).arg(other));
     }
 
+    // A program that keeps its notification up to date (replaces_id: the steps of an installation, a download, the song that
+    // plays) has one notification, with one number, also when its card is no longer on the screen.
+    {
+        const auto clear = [&]() {
+            for (const QVariant &card : meldingen.lijst())
+                meldingen.sluit(card.toMap().value(QStringLiteral("id")).toUInt());
+            meldingen.wisGeschiedenis();
+        };
+        const auto send = [&](uint replaces, const QString &text, const QVariantMap &hints = QVariantMap()) {
+            return roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Notify"),
+                        {QStringLiteral("App"), replaces, QString(), text, QString(), QStringList(), hints, 0}).arguments().value(0).toUInt();
+        };
+        const auto heads = [](const QVariantList &cards) {
+            QStringList all;
+            for (const QVariant &card : cards)
+                all << card.toMap().value(QStringLiteral("kop")).toString();
+            return all.join(QStringLiteral(", "));
+        };
+        // The bell, the number of new ones on the clock, and the cards on the screen.
+        const auto state = [&]() {
+            return QStringLiteral("%1 | %2 | %3").arg(heads(meldingen.geschiedenis())).arg(meldingen.ongelezen()).arg(heads(meldingen.lijst()));
+        };
+
+        clear();
+        const uint id = send(0, QStringLiteral("1 of 3"));
+        QList<uint> ids{send(id, QStringLiteral("2 of 3")), send(id, QStringLiteral("3 of 3"))};
+        klopt(ids == QList<uint>({id, id}) && state() == QLatin1String("3 of 3 | 1 | 3 of 3"),
+              QStringLiteral("updated while its card is on the screen: one notification, and one new one (%1)").arg(state()));
+
+        meldingen.sluit(id);
+        ids = {send(id, QStringLiteral("step 2"))};
+        klopt(ids == QList<uint>({id}) && state() == QLatin1String("step 2 | 1 | step 2"),
+              QStringLiteral("updated after you closed its card: the same notification (%1)").arg(state()));
+
+        clear();
+        meldingen.setFullscreen(true);
+        ids = {send(id, QStringLiteral("1 of 3")), send(id, QStringLiteral("2 of 3")), send(id, QStringLiteral("3 of 3"))};
+        const QString during = state();
+        meldingen.setFullscreen(false);
+        klopt(ids == QList<uint>({id, id, id}) && during == QLatin1String("3 of 3 | 1 | "),
+              QStringLiteral("updated during a game: one row under the bell (%1)").arg(during));
+        const QString after = meldingen.lijst().value(0).toMap().value(QStringLiteral("tekst")).toString();
+        klopt(after.startsWith(QLatin1String("Er kwam 1 melding binnen.")),
+              QStringLiteral("and after the game it counts as one (%1)").arg(after));
+
+        // What is not under the bell (an app that withdrew it, one that is only for now) is not there to be found either.
+        clear();
+        meldingen.setFullscreen(true);
+        send(0, QStringLiteral("for now"), {{QStringLiteral("transient"), true}});
+        roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("CloseNotification"), {send(0, QStringLiteral("withdrawn"))});
+        meldingen.setFullscreen(false);
+        klopt(state() == QLatin1String(" | 0 | "), QStringLiteral("a game over and nothing under the bell: no card about it (%1)").arg(state()));
+
+        // The new one takes the place of the old one completely, also when the bell does not keep the new one.
+        clear();
+        send(id, QStringLiteral("Copying"));
+        meldingen.sluit(id);
+        ids = {send(id, QStringLiteral("Copied"), {{QStringLiteral("transient"), true}})};
+        klopt(ids == QList<uint>({id}) && state() == QLatin1String(" | 0 | Copied"),
+              QStringLiteral("replaced by one that is only for now: the old text is gone (%1)").arg(state()));
+
+        // The number of new ones: an update of one that you have seen is new again; removing one that you have seen changes nothing.
+        clear();
+        const uint first = send(0, QStringLiteral("A")), second = send(0, QStringLiteral("B"));
+        send(0, QStringLiteral("C"));
+        meldingen.allesGelezen();
+        send(first, QStringLiteral("A2"));
+        const QString updated = state();
+        meldingen.uitGeschiedenis(second);
+        const QString seenGone = state();
+        meldingen.uitGeschiedenis(first);
+        klopt(updated == QLatin1String("A2, C, B | 1 | A2, B, C") && seenGone == QLatin1String("A2, C | 1 | A2, B, C")
+                  && state() == QLatin1String("C | 0 | A2, B, C"),
+              QStringLiteral("the number of new ones follows (%1; %2; %3)").arg(updated, seenGone, state()));
+
+        // Not the number of a notification of the shell or of the portal, and nobody gets a number that an app uses already.
+        clear();
+        const uint own = meldingen.eigenMelding(QStringLiteral("BugOS"), QString());
+        const uint other = send(own, QStringLiteral("not BugOS"));
+        klopt(other != own && state() == QLatin1String("not BugOS, BugOS | 2 | BugOS, not BugOS"),
+              QStringLiteral("an app cannot take the place of a notification of the shell (%1)").arg(state()));
+        const uint taken = send(other + 2, QStringLiteral("mine"));
+        const uint next = send(0, QStringLiteral("next")), later = send(0, QStringLiteral("later"));
+        klopt(taken == other + 2 && next != taken && later != taken && next != later && !kaartje(meldingen, taken).isEmpty(),
+              QStringLiteral("a number that is in use is not given out (%1; %2, %3)").arg(taken).arg(next).arg(later));
+        clear();
+    }
+
     // Icons from an absolute path that an app gives (a notification's app_icon or image-path, a tray icon's IconName,
     // a menu's icon-name) are loaded on the GUI thread. A pipe as the icon made the shell wait for a writer forever:
     // taskbar, Start and notifications froze. Only a regular file of a sane size is read.

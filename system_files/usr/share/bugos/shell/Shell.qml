@@ -1542,6 +1542,14 @@ Houder {
 
     // ------------------------------------------------------------------------------------- meldingen
     property var cardsShown: []   // ids of the notification cards already on screen (they slide in only once)
+    Connections {
+        target: meldingen
+        // A card that comes back slides in again.
+        function onLijstVeranderd() {
+            const now = meldingen.lijst.map(card => card.id)
+            root.cardsShown = root.cardsShown.filter(id => now.indexOf(id) >= 0)
+        }
+    }
     property LaagVenster meldingVenster: LaagVenster {
         id: cardWindow
         objectName: "meldingVenster"
@@ -1586,7 +1594,7 @@ Houder {
                     Component.onCompleted: {
                         if (root.cardsShown.indexOf(modelData.id) >= 0)
                             return
-                        root.cardsShown = root.cardsShown.concat([modelData.id]).slice(-50)
+                        root.cardsShown = root.cardsShown.concat([modelData.id])
                         slideIn.start()
                     }
                     ParallelAnimation {
