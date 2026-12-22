@@ -396,10 +396,47 @@ _sys = TMP / "sys"
 (_sys / "class" / "rfkill" / "rfkill0" / "type").write_text("bluetooth\n")
 (_sys / "class" / "rfkill" / "rfkill0" / "soft").write_text("1\n")
 (_sys / "class" / "bluetooth").mkdir(parents=True)
-nep({("bluetoothctl", "show"): (1, "No default controller available")})
+import bugos_config  # noqa: E402
+
+_adapters: dict = {}         # what BlueZ says: adapter -> on
+_bluez_answers = True
+
+
+def _bluez(*cmd, **_kw):
+    """BlueZ, asked as Settings asks it."""
+    gedaan.append(cmd)
+    if "set-property" in cmd:
+        _adapters[next(c for c in cmd if c.startswith("/org/bluez/"))] = cmd[-1] == "true"
+    said = {p: {"org.bluez.Adapter1": {"Powered": {"type": "b", "data": on}}} for p, on in _adapters.items()}
+    return (0, json.dumps({"data": [said]})) if _bluez_answers else (1, "")
+
+
+_config_asks = bugos_config.draai, bugos_config.draai_nm, bugos_config.VOORBEELD
+bugos_config.VOORBEELD = False   # not the sample computer
+bugos_config.draai = _bluez
+bugos_config.draai_nm = lambda *cmd, **kw: (*_bluez(*cmd, **kw), "")
+nep({})
 u = ts.controle_bluetooth()
 klopt(u.stand == ts.LET_OP and u.repareer is not None and u.repareer_tekst == "Turn on",
       f"U290 bluetooth: switched off by airplane mode: 'Off' with Turn on ({u.tekst})")
+# B483: a USB stick with Bluetooth in a computer that has Bluetooth: on while one of the two is on; Turn on is for both.
+(_sys / "class" / "bluetooth" / "hci0").mkdir()
+_said = []
+for _on in ((True, False), (False, True), (False, False)):
+    _adapters.clear()
+    _adapters.update({"/org/bluez/hci1": _on[1], "/org/bluez/hci0": _on[0]})   # the newest first, as BlueZ does
+    u = ts.controle_bluetooth()
+    _said.append(u.tekst)
+(u.repareer or (lambda: None))()
+klopt(_said == ["On", "On", "Off"] and _adapters == {"/org/bluez/hci1": True, "/org/bluez/hci0": True},
+      f"B483 bluetooth: on while one of two adapters is on, and Turn on turns on both ({_said}, {_adapters})")
+# And an adapter, but no answer from BlueZ: it said "Off", with a Turn on that could not work.
+_bluez_answers = False
+u = ts.controle_bluetooth()
+klopt((u.stand, u.tekst, u.repareer) == (ts.PROBLEEM, "Not responding", None),
+      f"B483 bluetooth: BlueZ does not answer: 'Not responding' ({u.tekst})")
+bugos_config.draai, bugos_config.draai_nm, bugos_config.VOORBEELD = _config_asks
+(_sys / "class" / "bluetooth" / "hci0").rmdir()
 echt()
 
 # B291: after 'Restart audio' the devices need a moment: the fix waits for one, so the next check does not say too early

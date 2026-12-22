@@ -42,6 +42,25 @@ def nep(naam: str, uitvoer: str = "") -> None:
     pad.chmod(0o755)
 
 
+def bluez(*powered: bool, first: int = 1, meanwhile: str = "") -> None:
+    """A busctl that answers for BlueZ: its adapters hci0, hci1, ... (on or off), the newest first, as BlueZ does.
+    They are there from the first-th question on. meanwhile: what happens during every question (bash)."""
+    adapters = {f"/org/bluez/hci{i}": {"org.bluez.Adapter1": {"Powered": {"type": "b", "data": on}}}
+                for i, on in reversed(list(enumerate(powered)))}
+    (NEP / "busctl").write_text(
+        f"#!/usr/bin/bash\nprintf '%s\\n' \"busctl $*\" >> '{LOG}'\n"
+        f'case "$*" in *org.bluez*GetManagedObjects*) ;; *org.bluez*) exit 0 ;; *) exit 1 ;; esac\n{meanwhile}\n'
+        f"if [ \"$(grep -c GetManagedObjects '{LOG}')\" -lt {first} ]; then echo '{{\"data\":[{{}}]}}'; exit 0; fi\n"
+        f"cat <<'UIT'\n{json.dumps({'type': 'a{oa{sa{sv}}}', 'data': [adapters]})}\nUIT\n")
+    (NEP / "busctl").chmod(0o755)
+
+
+def bluez_power() -> list[str]:
+    """What BlueZ was told since the log was emptied: "hci0 true"."""
+    return [f"{r.split('/org/bluez/')[1].split()[0]} {r.split()[-1]}" for r in logboek().splitlines()
+            if r.startswith("busctl --system set-property org.bluez ")]
+
+
 def schoon_pad() -> str:
     """PATH zonder de echte BugOS-programma's (bugos-*): op BugOS zelf staan die in /usr/bin, en dan zou de
     test die vinden in plaats van zijn eigen nep-versies. Per map een schaduwmap met al het andere."""
@@ -174,11 +193,11 @@ except ValueError:
 klopt(bool(_d414.get("apps")) and bool(_d414.get("favorieten")), "U414: favorieten.json met 'null': het startmenu blijft gevuld")
 
 # 2. snelmenu-status
-# U061: zonder bluetooth-hardware vragen we bluetoothctl niets (die zou 5 s blijven wachten).
+# U061: without a Bluetooth adapter BlueZ is not asked (bluetoothctl waited for it for 5 s).
 # Zonder wifi in de computer (een pc aan een kabel): geen wifi-tegel, ook al zegt nmcli 'enabled' (U111).
 (NEP / "nmcli").write_text("#!/usr/bin/bash\ncase \"$*\" in *TYPE*device*) printf 'ethernet\\nloopback\\n' ;; *) echo enabled ;; esac\n")
 (NEP / "nmcli").chmod(0o755)
-nep("bluetoothctl", "Waiting to connect to bluetoothd...")
+bluez()
 LOG.write_text("")
 s = json.loads(draai("--snel"))
 klopt(s["wifi"] is None, f"U111: snelmenu: geen wifi in de computer: geen wifi-tegel ({s['wifi']})")
@@ -189,10 +208,10 @@ klopt(s["wifi"] is True, f"U123: snelmenu: nmcli antwoordt (nog) niet: de wifi-t
 (NEP / "nmcli").write_text("#!/usr/bin/bash\ncase \"$*\" in *TYPE*device*) printf 'wifi\\nethernet\\n' ;; *) echo enabled ;; esac\n")
 (NEP / "nmcli").chmod(0o755)
 s = json.loads(draai("--snel"))
-klopt(s["bluetooth"] is None and "bluetoothctl" not in LOG.read_text(),
-      "U061: geen bluetooth in de computer: geen tegel, en bluetoothctl wordt niet gevraagd")
+klopt(s["bluetooth"] is None and "org.bluez" not in LOG.read_text(),
+      "U061: geen bluetooth in de computer: geen tegel, en BlueZ wordt niet gevraagd")
 (TMP / "sys" / "class" / "bluetooth" / "hci0").mkdir(parents=True, exist_ok=True)
-nep("bluetoothctl", "Controller 00:11:22:33:44:55 BugOS [default]\n\tPowered: yes")
+bluez(True)
 nep("wpctl", "Volume: 0.40 [MUTED]")
 (NEP / "kreadconfig6").write_text("#!/usr/bin/bash\n"
                                   f"printf '%s\\n' \"kreadconfig6 $*\" >> '{LOG}'\n"
@@ -200,7 +219,19 @@ nep("wpctl", "Volume: 0.40 [MUTED]")
 (NEP / "kreadconfig6").chmod(0o755)
 s = json.loads(draai("--snel"))
 klopt(s["wifi"] is True and s["bluetooth"] is True and s["volume"] == 40 and s["stil"] is True,
-      "snel: wifi, bluetooth, volume 40% en stil uit nmcli, bluetoothctl en wpctl")
+      "snel: wifi, bluetooth, volume 40% en stil uit nmcli, BlueZ en wpctl")
+# B483: a computer with Bluetooth and a USB stick with it has two adapters. bluetoothctl told only about the newest.
+_two = {}
+for _on in ((True, False), (False, True), (False, False)):
+    bluez(*_on)
+    _two[_on] = json.loads(draai("--snel"))["bluetooth"]
+bluez(True, True)
+LOG.write_text("")
+draai("--zet", "bluetooth", "uit")
+klopt(_two == {(True, False): True, (False, True): True, (False, False): False}
+      and sorted(bluez_power()) == ["hci0 false", "hci1 false"],
+      f"B483: quick menu: on while one Bluetooth adapter is on, and Off is for all of them ({_two}, {bluez_power()})")
+bluez(True)
 klopt(s["donker"] is True and s["niet_storen"] is True, "snel: donker (BugOSDark) en niet storen (tot 2999)")
 klopt(s["spel"] is None, "snel: game-modus is 'onbekend' (knop uit) als bugos-game-mode ontbreekt")
 (NEP / "kreadconfig6").write_text("#!/usr/bin/bash\n"
@@ -308,30 +339,26 @@ klopt("bugos-theme donker" in logboek(),
 
 # U504: bluetooth aan in het snelmenu na de vliegtuigstand: eerst wachten tot de kaart er is, dan 'power on'.
 LOG.write_text("")
-(NEP / "bluetoothctl").write_text(f'#!/usr/bin/bash\necho "bluetoothctl $*" >>"{LOG}"\n'
-                                  f'[ "$1" = show ] && [ "$(grep -c "bluetoothctl show" "{LOG}")" -ge 2 ] && echo "Controller AA"\nexit 0\n')
-(NEP / "bluetoothctl").chmod(0o755)
+bluez(False, first=2)
 nep("rfkill")
 draai("--zet", "bluetooth", "aan")
-_volg504 = [r.split()[0] + " " + r.split()[1] for r in logboek().splitlines() if r.startswith(("rfkill", "bluetoothctl"))]
-klopt(_volg504[:1] == ["rfkill unblock"] and "bluetoothctl power" in _volg504
-      and _volg504[:_volg504.index("bluetoothctl power")].count("bluetoothctl show") >= 2,
-      f"U504: bluetooth aan in het snelmenu wacht op de kaart ({_volg504})")
+klopt(logboek().startswith("rfkill unblock bluetooth\n") and logboek().count("GetManagedObjects") >= 2
+      and bluez_power() == ["hci0 true"],
+      f"U504: bluetooth aan in het snelmenu wacht op de kaart ({logboek().splitlines()})")
 # U517: tijdens het wachten klik je 'uit': dan niet daarna alsnog 'aan'.
 _run517 = TMP / "run517"
 _run517.mkdir()
 LOG.write_text("")
-(NEP / "bluetoothctl").write_text(f'#!/usr/bin/bash\necho "bluetoothctl $*" >>"{LOG}"\n'
-                                  f'[ "$1" = show ] && echo nieuwer >"{_run517}/bugos-bt-wens-$(id -u)"\nexit 0\n')
-(NEP / "bluetoothctl").chmod(0o755)
+bluez(False, meanwhile=f'echo nieuwer >"{_run517}/bugos-bt-wens-$(id -u)"')
 draai("--zet", "bluetooth", "aan", env_extra={"XDG_RUNTIME_DIR": str(_run517)})
-klopt("bluetoothctl power on" not in logboek(), "U517: bluetooth: de laatste klik telt (geen 'aan' na een nieuwere klik)")
+klopt("GetManagedObjects" in logboek() and not bluez_power(),
+      "U517: bluetooth: de laatste klik telt (geen 'aan' na een nieuwere klik)")
 # U529: 'uit' terwijl de kaart er nog niet is (vliegtuigstand): blokkeren, zodat BlueZ hem straks niet vanzelf aanzet.
 LOG.write_text("")
-nep("bluetoothctl", "")
+bluez()
 draai("--zet", "bluetooth", "uit", env_extra={"XDG_RUNTIME_DIR": str(_run517)})
 klopt("rfkill block bluetooth" in logboek(), f"U529: bluetooth uit zonder kaart: blokkeren ({logboek().splitlines()})")
-nep("bluetoothctl", "Controller 00:11:22:33:44:55 BugOS [default]\n\tPowered: yes")
+bluez(True)
 # U260: game-modus vanuit het snelmenu wordt niet na 5 s afgebroken (dan bleef 'volle kracht' half aan staan).
 LOG.write_text("")
 (NEP / "bugos-game-mode").write_text(f'#!/usr/bin/bash\n[ "$1" = aan ] && sleep 6\necho "bugos-game-mode $*" >>"{LOG}"\necho uit\n')
@@ -1328,11 +1355,11 @@ draai("--zet", "airplane", "uit", env_extra=_air_env)
 _rfkill_calls = [x for x in logboek().splitlines() if x.startswith("rfkill")]
 klopt(_rfkill_calls == ["rfkill block all", "rfkill unblock wlan"],
       f"airplane mode: off again gives back only the radios that were on (Wi-Fi, not Bluetooth) ({_rfkill_calls})")
-# Bluetooth's switch on but the adapter powered off in BlueZ (bluetoothctl power off): it stays off too.
+# Bluetooth's switch on but the adapter powered off in BlueZ (switched off in Settings): it stays off too.
 _radio(0, "wlan", "phy0", "0")
 _radio(1, "bluetooth", "hci0", "0")
 (TMP / "sys" / "class" / "bluetooth" / "hci0").mkdir(parents=True, exist_ok=True)
-nep("bluetoothctl", "Controller AC:80:0A:00:00:01 (public)\n\tPowered: no")
+bluez(False)
 LOG.write_text("")
 draai("--zet", "airplane", "aan", env_extra=_air_env)
 _radio(0, "wlan", "phy0", "1")
@@ -1343,7 +1370,7 @@ klopt("rfkill unblock wlan" in logboek() and "unblock bluetooth" not in logboek(
 # Both on before: both come back.
 _radio(0, "wlan", "phy0", "0")
 _radio(1, "bluetooth", "hci0", "0")
-nep("bluetoothctl", "Controller AC:80:0A:00:00:01 (public)\n\tPowered: yes")
+bluez(True)
 LOG.write_text("")
 draai("--zet", "airplane", "aan", env_extra=_air_env)
 _radio(0, "wlan", "phy0", "1")
@@ -1354,7 +1381,6 @@ klopt("rfkill unblock wlan" in logboek() and "rfkill unblock bluetooth" in logbo
       f"airplane mode: Wi-Fi and Bluetooth that were both on both come back ({logboek().splitlines()})")
 shutil.rmtree(_rfkill)
 shutil.rmtree(TMP / "sys" / "class" / "bluetooth")
-(NEP / "bluetoothctl").unlink()
 # rfkill fails: a short message, and its error output in the journal.
 (NEP / "rfkill").write_text("#!/usr/bin/bash\necho 'rfkill: cannot open /dev/rfkill: Permission denied' >&2\nexit 1\n")
 JOURNAL.write_text("")
@@ -1618,7 +1644,7 @@ klopt([(x["index"], x["short"], x["name"], x["label"]) for x in _layouts]
       f"name or the short code ({[(x['index'], x['name'], x['label']) for x in _layouts]})")
 
 # The quick menu asks its programs at the same time: with each taking 0.4 s, the whole is far below the sum.
-for _naam in ("nmcli", "wpctl", "kreadconfig6", "bluetoothctl", "busctl"):
+for _naam in ("nmcli", "wpctl", "kreadconfig6", "busctl"):
     (NEP / _naam).write_text("#!/usr/bin/bash\nsleep 0.4\n")
     (NEP / _naam).chmod(0o755)
 (TMP / "sys" / "class" / "bluetooth" / "hci0").mkdir(parents=True, exist_ok=True)

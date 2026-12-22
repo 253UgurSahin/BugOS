@@ -182,28 +182,22 @@ def controle_wifi() -> Uitslag:
 # -------------------------------------------------------------------------------------------- bluetooth ---
 
 def controle_bluetooth() -> Uitslag:
+    """Asked and turned on as in Settings: every adapter, there can be two (B483)."""
+    from bugos_config import bt_hardware, bt_objecten   # through bugos_config, as its docstring asks (U297)
     naam = "Bluetooth"
-    if not bestaat("bluetoothctl"):
-        return not_checked(naam)
-    code, uit = draai("bluetoothctl", "show", timeout=5)
-    if code != 0 or "Controller" not in uit:
-        # Off through airplane mode or an Fn key: no 'Controller', but there is Bluetooth (U290).
-        from bugos_config import bt_hardware   # through bugos_config, as its docstring asks (U297)
-        if not bt_hardware():
-            return Uitslag(naam, OK, t("Geen bluetooth-adapter", "No Bluetooth adapter"))
-    elif "Powered: yes" in uit:
+    if not bt_hardware():   # off through airplane mode or an Fn key counts as Bluetooth (U290)
+        return Uitslag(naam, OK, t("Geen bluetooth-adapter", "No Bluetooth adapter"))
+    stand = bt_objecten()
+    if stand.silent:
+        return Uitslag(naam, PROBLEEM, t("Reageert niet", "Not responding"))
+    if stand.aan:
         return Uitslag(naam, OK, t("Aan", "On"))
     return Uitslag(naam, LET_OP, t("Uit", "Off"), bluetooth_aanzetten, t("Aanzetten", "Turn on"))
 
 
 def bluetooth_aanzetten() -> None:
-    """After 'rfkill unblock' the adapter comes back after a moment: wait, then power it on (U290)."""
-    draai("rfkill", "unblock", "bluetooth")
-    for _ in range(10):
-        if "Controller" in draai("bluetoothctl", "show", timeout=3)[1]:
-            break
-        time.sleep(0.5)
-    draai("bluetoothctl", "power", "on")
+    from bugos_config import zet_bt
+    zet_bt(True)
 
 
 # ------------------------------------------------------------------------------------------------ sound ---

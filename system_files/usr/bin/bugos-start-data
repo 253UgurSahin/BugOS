@@ -1355,7 +1355,7 @@ def snel_status() -> dict:
                                   "sticky_keys": False, "screen_reader": False},
                 "vpn": {"connections": [{"id": "0b6f5a4e-0000-4000-8000-000000000001", "name": "Office",
                                          "active": False}]}}
-    # Each part asks another program (nmcli, bluetoothctl, wpctl, kreadconfig6, busctl). One after the other that
+    # Each part asks another program (nmcli, wpctl, kreadconfig6, busctl). One after the other that
     # added up to half a second or more on an older laptop before the menu showed anything; they do not depend on
     # each other, so they run at the same time and the menu waits only for the slowest.
     from concurrent.futures import ThreadPoolExecutor
@@ -1555,12 +1555,24 @@ def _snel_netwerk() -> dict:
     return s
 
 
+def bt_adapters() -> dict[str, bool]:
+    """The Bluetooth adapters in BlueZ, and which are on. A computer with Bluetooth and a USB stick with it has two;
+    "bluetoothctl show" tells only about the newest (B483). Settings reads the same (bugos_config_netwerk)."""
+    said = draai("busctl", "--system", "--json=short", "call", "org.bluez", "/", "org.freedesktop.DBus.ObjectManager",
+                 "GetManagedObjects")
+    try:
+        return {path: has["org.bluez.Adapter1"]["Powered"]["data"] is True
+                for path, has in json.loads(said)["data"][0].items() if "org.bluez.Adapter1" in has}
+    except (ValueError, LookupError, TypeError, AttributeError):
+        return {}
+
+
 def _snel_bluetooth() -> bool | None:
-    # Zonder bluetooth-hardware wacht 'bluetoothctl' tot zijn tijd op is: dan niet vragen (geen tegel).
+    # Zonder bluetooth-hardware start bluetoothd niet: dan niet vragen (geen tegel).
     heeft_bt = bool(_in_sys("class/bluetooth"))
-    bt = draai("bluetoothctl", "show") if heeft_bt and shutil.which("bluetoothctl") else ""
-    if "Controller" in bt:
-        return "Powered: yes" in bt
+    adapters = bt_adapters() if heeft_bt else {}
+    if adapters:
+        return any(adapters.values())
     # Uit met de vliegtuigstand: tegel 'uit', zodat je hem weer aan kunt zetten (U165).
     return False if not heeft_bt and bluetooth_switched_off() else None
 
@@ -1658,7 +1670,7 @@ def snel_zet(wat: str, waarde: str) -> None:
             draai("rfkill", "unblock", "bluetooth")
             # Na de vliegtuigstand komt de kaart pas even later terug: wachten, zoals Instellingen en Help (U499, U504).
             for _ in range(10):
-                if "Controller" in (draai("bluetoothctl", "show") or ""):
+                if bt_adapters():
                     break
                 time.sleep(0.5)
             try:
@@ -1666,12 +1678,15 @@ def snel_zet(wat: str, waarde: str) -> None:
                     return   # intussen een nieuwere klik
             except OSError:
                 pass
-        if not aan and "Controller" not in (draai("bluetoothctl", "show") or ""):
+        adapters = bt_adapters()
+        if not aan and not adapters:
             # De kaart is er (nog) niet, bijv. net na de vliegtuigstand: 'power off' doet dan niets, en BlueZ zet hem
             # straks vanzelf aan. Dan blokkeren, zodat 'uit' ook echt uit blijft (U529).
             draai("rfkill", "block", "bluetooth")
             return
-        draai("bluetoothctl", "power", "on" if aan else "off")
+        for pad in adapters:
+            draai("busctl", "--system", "set-property", "org.bluez", pad, "org.bluez.Adapter1", "Powered", "b",
+                  "true" if aan else "false")
     elif wat == "spel":
         # Los starten: na 5 s afbreken (draai) liet 'volle kracht' en 'niet storen' half aan staan (U260).
         los_starten("bugos-game-mode", "aan" if aan else "uit")
@@ -1832,15 +1847,10 @@ def set_airplane(on: bool) -> bool:
 
 
 def _bluez_powered() -> bool:
-    """Is the Bluetooth adapter powered on in BlueZ? Asked only when there is one (bluetoothctl waits otherwise)."""
-    bt = Path(os.environ.get("BUGOS_SYS", "/sys")) / "class" / "bluetooth"
-    try:
-        present = bt.is_dir() and any(bt.iterdir())
-    except OSError:
-        present = False
-    if not present or not shutil.which("bluetoothctl"):
+    """Is a Bluetooth adapter powered on in BlueZ? Asked only when there is one."""
+    if not _in_sys("class/bluetooth"):
         return True   # no BlueZ to ask: its switch alone says it was on
-    return "Powered: yes" in draai("bluetoothctl", "show")
+    return any(bt_adapters().values())
 
 
 # ------------------------------------------------------------------ hotspot and VPN ----
