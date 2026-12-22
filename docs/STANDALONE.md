@@ -61,6 +61,7 @@ Wayland-protocollen praat.
 | Win+P: schermkeuze van kscreen (`org.kde.kscreen.osdService`) | BugOS-schermkeuze (`SchermKeuze.qml`), toepassen met kscreen-doctor zoals Instellingen > Scherm | 5 |
 | Achtergrond instellen vanuit een app (`setWallpaper` op /PlasmaShell) | `bugos-shell` kopieert de foto en schrijft `~/.config/bugos/achtergrond` | 5 |
 | Laatste stap van het opstartscherm (KSplash 'desktop', van plasmashell) | `bugos-shell` zodra de taakbalk er staat | 5 |
+| What you copied stays when its app closes (Klipper, in plasmashell) | `bugos-shell`: `shell/src/clipboard.cpp`, over KWin's `ext-data-control-v1`; no history | 5 |
 | Afmelden, opnieuw opstarten, uitzetten (wat je ziet) | Het BugOS-uitzetscherm (`Logout.qml`, was er al) | (al klaar) |
 | 'Toon in map' uit andere apps (Dolphin, via `org.freedesktop.FileManager1`; Flatpak-apps via het portaal) | BugOS Bestanden: `bugos-files --dbus` (`bugos_files_dbus.py`) toont de map met het bestand gekozen, in een open venster met die map of een nieuw; Dolphin's D-Bus-bestand gaat eruit (build.sh 5b), en mappen nooit naar Dolphin (`/etc/xdg/mimeapps.list`) | (los van de schil) |
 | Inlogscherm | Het BugOS-inlogscherm: SDDM met het thema `/usr/share/sddm/themes/bugos` (de standaard sinds 2026-12-07); Plasma Login blijft als reserve | 3 |
@@ -143,6 +144,14 @@ Wayland-protocollen praat.
      `/PlasmaShell`; de schil kopieert de foto (zoals Instellingen) en schrijft `~/.config/bugos/achtergrond`.
    - **Opstartscherm**: KSplash wacht op de stap 'desktop', die van plasmashell kwam. Zonder bleef het BugOS-
      opstartscherm tot systemd het na 40 seconden stopte. Nu stuurt de schil die stap zodra de taakbalk er staat.
+   - **The clipboard** (2026-12-22): on Wayland the clipboard belongs to the program that copied, and it is empty when that
+     program stops. In Plasma Klipper takes it over; here `shell/src/clipboard.cpp` does, in a thread of its own. It reads
+     what you copy at once (files, text, HTML and other text, one picture; 64 MB in all) and keeps it in memory, never on
+     disk, and nothing that is marked as a password. While the program is there, nothing changes. When the clipboard becomes
+     empty, the shell offers what it kept with the mark `application/x-kde-onlyReplaceEmpty`: KWin takes that only when the
+     owner is gone, so a password manager that empties the clipboard after half a minute leaves it empty. One exception, the
+     same as with Klipper: KWin cannot tell this for a program on Xwayland, so what such a program empties comes back.
+     Test: `clipboard-test` (in `tools/test_shell_dbus.sh`).
    - **Taskbar and notifications (2026-12-13, from the owner's test round)**:
      - Drag to reorder: press an app on the taskbar and move the mouse a little (the system's drag distance, 10 px):
        the icon follows the mouse and the others slide aside (150 ms, OutCubic); on release libtaskmanager moves the

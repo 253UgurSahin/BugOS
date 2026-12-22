@@ -8,6 +8,7 @@
 //   bugos-shell --stop-na <ms>    na zoveel milliseconden stoppen (de rooktest in CI)
 
 #include "appstarts.h"
+#include "clipboard.h"
 #include "gamepads.h"
 #include "instellingen.h"
 #include "kdeglobaal.h"
@@ -217,13 +218,15 @@ int main(int argc, char *argv[])
     AppStarts appStarts(QDBusConnection::sessionBus());
     // Game controllers for the controller overlay (the Guide button); the QML turns it on with the setting.
     Gamepads gamepads;
+    Clipboard clipboard;   // what you copied stays when the app that you copied from closes (Klipper in a Plasma session)
     schil.zetInstellingen(&instellingen);   // setWallpaper bewaart de achtergrond zoals Instellingen
     if (!opties.isSet(geenDbus)) {
         // De andere namen van Plasma (het meldingenportaal van Flatpak-apps en de schermkeuze van Win+P) pas als de
         // schil het bureaublad van deze sessie is: als org.kde.plasmashell van ons is (meteen, of iets later als een
         // stoppende Plasma hem nog even had). Draait Plasma (de klassieke sessie, of iemand start bugos-shell met de
         // hand), dan krijgen we die naam nooit, en blijven we van de rest van Plasma af.
-        QObject::connect(&schil, &Schil::bureaubladNaam, &portaal, [&portaal, &schermKeuze]() {
+        QObject::connect(&schil, &Schil::bureaubladNaam, &portaal, [&portaal, &schermKeuze, &clipboard]() {
+            clipboard.start();
             if (!portaal.aanmelden())
                 std::fprintf(stderr, "bugos-shell: het meldingenportaal aanmelden lukte niet\n");
             if (!schermKeuze.aanmelden())

@@ -1,38 +1,17 @@
 #include "outputorder.h"
+#include "waylandwire.h"
 
 #include <QDebug>
 #include <QDeadlineTimer>
 #include <QTimer>
 
-#include <cstring>
+using namespace WaylandWire;
 
 namespace
 {
-// The Wayland wire format: 32-bit words in the byte order of the computer. A message is the object, then size << 16 | opcode,
-// then the arguments; a text is its length with the closing zero, and the bytes, filled up to a whole word.
-constexpr quint32 DISPLAY = 1, REGISTRY = 2, ORDER = 3;   // the objects: wl_display is always 1, the others are ours
-constexpr int HEADER = 8;
+constexpr quint32 REGISTRY = 2, ORDER = 3;   // our objects
 constexpr int FIRST_ANSWER_MS = 300;
 constexpr int RETRY_MS = 2000;
-
-QByteArray word(quint32 value)
-{
-    return QByteArray(reinterpret_cast<const char *>(&value), sizeof value);
-}
-
-quint32 wordAt(const QByteArray &data, qsizetype place)
-{
-    quint32 value = 0;
-    if (place + qsizetype(sizeof value) <= data.size())
-        std::memcpy(&value, data.constData() + place, sizeof value);
-    return value;
-}
-
-QByteArray textAt(const QByteArray &data, qsizetype place)
-{
-    const quint32 length = wordAt(data, place);   // with the closing zero
-    return length > 0 && place + 4 + length <= quint64(data.size()) ? data.mid(place + 4, length - 1) : QByteArray();
-}
 }
 
 OutputOrder::OutputOrder(QObject *parent)
@@ -49,10 +28,9 @@ OutputOrder::OutputOrder(QObject *parent)
 
 void OutputOrder::start()
 {
-    const QString name = qEnvironmentVariable("WAYLAND_DISPLAY");
-    if (name.isEmpty())
+    m_path = socketPath();
+    if (m_path.isEmpty())
         return;
-    m_path = name.startsWith(QLatin1Char('/')) ? name : qEnvironmentVariable("XDG_RUNTIME_DIR") + QLatin1Char('/') + name;
     connectToCompositor();
     const QDeadlineTimer end(FIRST_ANSWER_MS);
     while (m_names.isEmpty() && !end.hasExpired() && m_socket.waitForReadyRead(int(end.remainingTime()))) { }
@@ -69,7 +47,7 @@ void OutputOrder::connectToCompositor()
 
 void OutputOrder::send(quint32 object, quint16 opcode, const QByteArray &body)
 {
-    m_socket.write(word(object) + word(quint32(HEADER + body.size()) << 16 | opcode) + body);
+    m_socket.write(message(object, opcode, body));
 }
 
 void OutputOrder::read()
@@ -94,11 +72,8 @@ void OutputOrder::handle(quint32 object, quint16 opcode, const QByteArray &body)
 {
     if (object == REGISTRY && opcode == 0) {   // global: number, interface, version
         static const QByteArray interface = QByteArrayLiteral("kde_output_order_v1");
-        if (textAt(body, 4) == interface) {
-            QByteArray text = word(quint32(interface.size() + 1)) + interface + '\0';
-            text.append(QByteArray((4 - text.size() % 4) % 4, '\0'));
-            send(REGISTRY, 0, word(wordAt(body, 0)) + text + word(1) + word(ORDER));   // bind, version 1
-        }
+        if (textAt(body, 4) == interface)
+            send(REGISTRY, 0, word(wordAt(body, 0)) + text(interface) + word(1) + word(ORDER));   // bind, version 1
     } else if (object == ORDER && opcode == 0) {   // output: its name, as QScreen::name() has it
         m_next << QString::fromUtf8(textAt(body, 0));
     } else if (object == ORDER && opcode == 1) {   // done

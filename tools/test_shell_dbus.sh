@@ -402,6 +402,18 @@ else
     echo "(no outputorder-test next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
 fi
 
+# What you copied stays when the app that you copied from closes (shell/test/clipboard_test.cpp), from the same kind of
+# stand-in: which formats are kept, passwords, a program that empties the clipboard itself or does not answer.
+CT="$(dirname "$BIN")/clipboard-test"
+if [ -x "$CT" ]; then
+    echo "--- the clipboard (clipboard-test)"
+    "$CT" || exit 1
+    printf 'import QtQuick\nWindow {}\n' >"$TMP/window.qml"
+    dbus-run-session -- "$CT" "$BIN" "$TMP/window.qml" || exit 1
+else
+    echo "(no clipboard-test next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
+fi
+
 # The wallpaper choice (shell/test/instellingen_test.cpp): with true black (OLED) the black Dot, but only for BugOS's
 # own wallpaper; your own photo, the light Dot and other packages stay as they are. No D-Bus needed.
 IT="$(dirname "$BIN")/instellingen-test"
