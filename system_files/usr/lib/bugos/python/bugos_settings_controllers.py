@@ -269,7 +269,7 @@ class ControllersPage(Blad):
             self.rebuild(found)
         for c in found:
             row = self.rows[c.key]
-            row.titel.setText(c.name)
+            row.zet_titel(c.name)
             row.zet_uitleg(status_text(c))
             row.test_button.setVisible(c.connected and (bool(c.event) or bi.VOORBEELD))
         self.empty_row.setVisible(not found)

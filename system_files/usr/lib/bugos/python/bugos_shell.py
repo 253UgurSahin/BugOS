@@ -18,7 +18,7 @@ import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app s
 from bugos_base import platte_tip, visible_name
 from bugos_pages import Zijbalk, Zoekveld, logo_icoon, sectie
 from bugos_ui import LIJN, lijn_icoon, schermmaat, t
-from bugos_widgets import LONG_WORD, Groep, Knop, Segment, announce, label
+from bugos_widgets import LONG_WORD, Groep, Knop, Schuif, Segment, announce, label
 
 
 # ================================================================== schil ===
@@ -133,17 +133,8 @@ class Rij(QFrame):
         self.rechts = rechts
         if rechts is not None:
             lay.addWidget(rechts, 0, Qt.AlignmentFlag.AlignVCenter)
-            # Een schuifje heet zoals de regel; een knop met tekst ("Nu vergrendelen") houdt zijn eigen tekst.
-            if isinstance(rechts, QAbstractButton) and not rechts.accessibleName() and not rechts.text().strip():
-                rechts.setAccessibleName(titel_tekst)
-            # Een schuifbalk (volume, helderheid) heet zoals de regel; keuzeknoppen ("30 min", "Nooit")
-            # krijgen de regel als uitleg, zodat je hoort bij welke regel ze horen.
-            balk = getattr(rechts, "balk", None)
-            if balk is not None and not balk.accessibleName():
-                balk.setAccessibleName(titel_tekst)
-            for knop in getattr(rechts, "knoppen", {}).values():
-                if not knop.accessibleDescription():
-                    knop.setAccessibleDescription(titel_tekst)
+            self._name_right()
+            if getattr(rechts, "knoppen", None):
                 rechts.setAccessibleDescription(uitleg_tekst)
         self.rechts = rechts
         self.pijl = None
@@ -249,6 +240,26 @@ class Rij(QFrame):
             ic = lijn_icoon(naam, "tekst2", 22, gekozen=None) if naam in LIJN else QIcon.fromTheme(naam)
         # Via zet_label_icoon: bij een wissel van licht/donker tekent bugos_ui het opnieuw (A-03).
         bugos_ui.zet_label_icoon(self.icoon, ic, 22)
+
+    def zet_titel(self, tekst: str) -> None:
+        was = self.titel.text()
+        self.titel.setText(tekst)
+        self._name_right(was)
+
+    def _name_right(self, was: str = "") -> None:
+        """For a screen reader: a switch or a slider on the right is called after the row, and a button ("More", "30 min")
+        says of which row it is. was: the title until now. What a page says itself stays."""
+        titel, rechts = self.titel.text(), self.rechts
+        if rechts is None:
+            return
+        switch = rechts if isinstance(rechts, QAbstractButton) and not rechts.text().strip() else None
+        for w in (switch, getattr(rechts, "balk", None)):
+            if w is not None and w.accessibleName() in ("", was):
+                w.setAccessibleName(titel)
+        for knop in (rechts, *rechts.findChildren(QAbstractButton)):
+            if isinstance(knop, QAbstractButton) and not isinstance(knop, Schuif) \
+                    and knop.accessibleDescription() in ("", was) and titel not in (knop.accessibleName() or knop.text()):
+                knop.setAccessibleDescription(titel)
 
     def zet_uitleg(self, tekst: str) -> None:
         self.uitleg.setText(tekst)

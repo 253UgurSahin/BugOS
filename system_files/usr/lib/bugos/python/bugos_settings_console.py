@@ -298,7 +298,7 @@ class ConsoleModePage(Blad):
         self.status_card.setVisible(not state.available)
         self.card.setVisible(state.available)
         if not state.available:
-            self.status_row.titel.setText(reason_text(state.reason))
+            self.status_row.zet_titel(reason_text(state.reason))
             self.store_button.setVisible(state.reason == bc.NO_STEAM)
             return
         self.nvidia_row.setVisible(state.nvidia)

@@ -88,13 +88,13 @@ class HeadsetPage(Blad):
         self.headset = h
         if h is None:
             # Unplugged or switched off while the page is open: say so in the card (a state, not a setting).
-            self.name_row.titel.setText(t("Geen headset gevonden", "No headset found"))
+            self.name_row.zet_titel(t("Geen headset gevonden", "No headset found"))
             self.name_row.uitleg.setText(t("Sluit hem aan of zet hem aan", "Plug it in or switch it on"))
             self.name_row.uitleg.show()
             for row in self.rows.values():
                 row.hide()
             return
-        self.name_row.titel.setText(h.name)
+        self.name_row.zet_titel(h.name)
         self.name_row.uitleg.setText(battery_text(h))
         self.name_row.uitleg.show()
         saved = bh.choices(h.key)

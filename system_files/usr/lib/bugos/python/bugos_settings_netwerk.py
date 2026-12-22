@@ -1505,7 +1505,7 @@ class KoppelDialoog(QDialog):
                 self.rows[g.pad] = self.groep.voeg(rij)
             elif eerder is not None and (eerder.naam, eerder.soort) != (g.naam, g.soort):
                 rij = self.rows[g.pad]
-                rij.titel.setText(g.naam)
+                rij.zet_titel(g.naam)
                 rij.zet_icoon(BT_ICOON.get(soort, "bluetooth"))
                 rij.zet_uitleg(bt_woord(soort))
         self.nothing_yet.setVisible(not nieuw)

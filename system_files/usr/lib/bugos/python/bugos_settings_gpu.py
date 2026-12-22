@@ -507,10 +507,10 @@ class GraphicsCardPage(Blad):
         card = next((c for c in self.cards if c.slot == slot), None)
         self.card = card
         if card is None:
-            self.card_row.titel.setText(t("Geen videokaart gevonden", "No graphics card found"))
+            self.card_row.zet_titel(t("Geen videokaart gevonden", "No graphics card found"))
             self.card_row.zet_uitleg("")
         else:
-            self.card_row.titel.setText(card.full_name)
+            self.card_row.zet_titel(card.full_name)
             detail = [card.driver or t("geen stuurprogramma", "no driver")]   # 'amdgpu', 'nvidia', 'nouveau'…
             if card.memory:
                 detail.append(f"{round(card.memory / 1024 ** 3)} GB")
@@ -561,22 +561,22 @@ class GraphicsCardPage(Blad):
         self.clock.set_step(5)
         self.mclk.set_step(10 if card.is_nvidia else 1)
         if "clock_offset" in limits:
-            self.clock_row.titel.setText(t("Kloksnelheid-offset GPU", "GPU clock offset"))
+            self.clock_row.zet_titel(t("Kloksnelheid-offset GPU", "GPU clock offset"))
             self.clock.set_range(*limits["clock_offset"])
             self.clock.zet(saved.get("clock_offset") or od.sclk_offset or 0)
         elif "max_core_clock" in limits:
-            self.clock_row.titel.setText(t("Max. kloksnelheid GPU", "Max GPU clock"))
+            self.clock_row.zet_titel(t("Max. kloksnelheid GPU", "Max GPU clock"))
             self.clock.set_range(*limits["max_core_clock"])
             self.clock.zet(saved.get("max_core_clock") or (od.sclk[1] if od.sclk else limits["max_core_clock"][1]))
         if "voltage_offset" in limits:
             self.voltage.set_range(*limits["voltage_offset"])
             self.voltage.zet(saved.get("voltage_offset") or od.voltage_offset or 0)
         if "mem_clock_offset" in limits:
-            self.mclk_row.titel.setText(t("Geheugenklok-offset", "Memory clock offset"))
+            self.mclk_row.zet_titel(t("Geheugenklok-offset", "Memory clock offset"))
             self.mclk.set_range(*limits["mem_clock_offset"])
             self.mclk.zet(saved.get("mem_clock_offset") or 0)
         if "max_memory_clock" in limits:
-            self.mclk_row.titel.setText(t("Max. geheugenklok", "Max memory clock"))
+            self.mclk_row.zet_titel(t("Max. geheugenklok", "Max memory clock"))
             self.mclk.set_range(*limits["max_memory_clock"])
             self.mclk.zet(saved.get("max_memory_clock") or (od.mclk[1] if od.mclk else limits["max_memory_clock"][1]))
         self.limits = limits

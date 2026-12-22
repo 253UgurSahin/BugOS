@@ -8,6 +8,8 @@ password field. Then every interactive widget that can be seen is checked:
 - buttons (also icon-only and round ones), switches, check boxes, sliders, combo boxes, text fields, lists and
   custom clickable tiles or rows (anything that takes keyboard focus) have an accessible name: what Orca reads.
   Qt gives a button with text its text as the name; an icon-only button, a slider or a tile needs setAccessibleName;
+- a button on the right of a row says of which row it is, in its name or its description: a list of apps has a button
+  "More" in every row, and hearing "More" eleven times does not help (B410);
 - a custom widget that takes keyboard focus has a role a screen reader understands (not a bare 'client' pane);
 - a card or a row of our own that shows the hand of a link (you can click it) is reached with Tab too (B570);
 - the main window has a visible keyboard focus style: bugos_ui's focus ring is installed (focus_ring_aan), and every
@@ -128,10 +130,12 @@ def mouse_only(w) -> bool:
 
 
 def zoek_gaten(top) -> tuple[list[str], list[str], int]:
-    """(controls without a name, custom widgets with a generic role or without the keyboard, how many controls were
-    checked)."""
+    """(controls without a name or that do not say of which row they are, custom widgets with a generic role or without the
+    keyboard, how many controls were checked)."""
     from PySide6.QtGui import QAccessible
-    from PySide6.QtWidgets import QWidget
+    from PySide6.QtWidgets import QAbstractButton, QWidget
+    from bugos_shell import Rij
+    from bugos_widgets import Schuif
     zonder, rol, geteld = [], [], 0
     for w in top.findChildren(QWidget):
         if not w.isVisibleTo(top) or w.window() is not top:
@@ -145,6 +149,12 @@ def zoek_gaten(top) -> tuple[list[str], list[str], int]:
         naam = iface.text(QAccessible.Text.Name).strip() if iface is not None else ""
         if not naam:
             zonder.append(beschrijf(w))
+        row = w.parentWidget()
+        while row is not None and not isinstance(row, Rij):
+            row = row.parentWidget()
+        if row is not None and isinstance(w, QAbstractButton) and not isinstance(w, Schuif) \
+                and row.titel.text() not in f"{naam}\n{iface.text(QAccessible.Text.Description)}":
+            zonder.append(f"{naam!r} does not say that it is of {row.titel.text()!r}")
         eigen = type(w).__module__ != "PySide6.QtWidgets" and type(w).__name__ not in ROLE_EXCEPTIONS
         if iface is not None and eigen and not w.inherits("QAbstractScrollArea") and \
                 iface.role() in (QAccessible.Role.Client, QAccessible.Role.NoRole, QAccessible.Role.Pane):
@@ -491,7 +501,7 @@ def apps(alleen: list[str]) -> None:
             continue
         totaal += u["geteld"]
         extra = f", {u['paginas']} pages" if u.get("paginas") else ""
-        klopt(not u["zonder"], f"{naam}: every control has an accessible name ({u['geteld']} checked{extra})" +
+        klopt(not u["zonder"], f"{naam}: every control has an accessible name, and says of which row it is ({u['geteld']} checked{extra})" +
               ("".join(f"\n        - {x}" for x in u["zonder"]) if u["zonder"] else ""))
         klopt(not u["rol"], f"{naam}: custom widgets have a role, and what you can click you can reach with Tab" +
               ("".join(f"\n        - {x}" for x in u["rol"]) if u["rol"] else ""))

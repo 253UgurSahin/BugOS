@@ -192,7 +192,7 @@ class TroubleshootPage(Blad):
         self.bezig, self.missed = True, False
         self.before, self.tried = self.tried, {}   # only a check that starts after a fix says something about it
         self.opnieuw.setEnabled(False)
-        self.status_row.titel.setText(t("Controleren…", "Checking…"))
+        self.status_row.zet_titel(t("Controleren…", "Checking…"))
         self.status_row.zet_icoon("handig")
         if bi.VOORBEELD:
             QTimer.singleShot(0, lambda: self.toon(voorbeeld_uitslagen()))
@@ -208,12 +208,12 @@ class TroubleshootPage(Blad):
         self.bezig = False
         self.opnieuw.setEnabled(True)
         if not isinstance(uitslagen, list):
-            self.status_row.titel.setText(t("Kan niet controleren", "Couldn't check"))
+            self.status_row.zet_titel(t("Kan niet controleren", "Couldn't check"))
             return
         self.laatste = uitslagen
         self.kopieer.setEnabled(True)
         problemen = ts.problemen(uitslagen)
-        self.status_row.titel.setText(ts.kop(uitslagen))
+        self.status_row.zet_titel(ts.kop(uitslagen))
         ernstig = any(u.stand == ts.PROBLEEM for u in problemen)
         self.status_row.zet_icoon(lijn_icoon("uitroep" if problemen else "vink",
                                              "fout" if ernstig else "let_op" if problemen else "goed", 22, gekozen=None))

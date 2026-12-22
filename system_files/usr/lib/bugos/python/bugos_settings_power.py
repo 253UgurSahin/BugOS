@@ -262,7 +262,7 @@ class PowerRows:
         if found:
             kind, last, _entry = found
             text = sleep_problem_text(kind, last)
-            here.titel.setText(text)
+            here.zet_titel(text)
             here.details.setAccessibleDescription(text)
         here.setVisible(found is not None)
 

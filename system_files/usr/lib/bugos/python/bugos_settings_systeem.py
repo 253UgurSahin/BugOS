@@ -1545,7 +1545,7 @@ class SpelenPagina(Schakelaars, Blad):
         items = items or []
         head, line = ac.verdict_text(items) if items else (
             t("Controleren lukte niet", "Checking did not work"), t("Probeer het later nog eens.", "Try again later."))
-        self.anticheat_summary.titel.setText(head)
+        self.anticheat_summary.zet_titel(head)
         self.anticheat_summary.zet_uitleg(line)
         self.anticheat_summary.zet_icoon({"ready": "vink", "not_ready": "uitroep"}.get(ac.verdict(items), "info")
                                          if items else "info")

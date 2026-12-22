@@ -551,6 +551,27 @@ wrong = screen_reader.wrong_rows(pick.lijst, DOWN, DOWN, DOWN, DOWN, UP, UP)
 check(not wrong, f"screen reader: in a list you have searched it hears the row you are on ({wrong})")
 pick.reject()
 
+# ------------------------------------------------- what is on the right of a row follows its title (B410) ---
+# (Of which row a button is: tools/test_accessible_names.py looks at that in every window.)
+from PySide6.QtWidgets import QHBoxLayout, QWidget  # noqa: E402
+
+from bugos_settings_onderdelen import Regelaar  # noqa: E402
+from bugos_ui import Knop, Schuif  # noqa: E402
+
+both = QWidget()
+QHBoxLayout(both)
+copy, own = Knop("Copy"), Knop("Details")
+own.setAccessibleDescription("Of the report")
+for button in (copy, own):
+    both.layout().addWidget(button)
+switch, slider = Schuif(), Regelaar(5)
+rows = [Rij("info", "Old title", "", right) for right in (both, switch, slider)]
+for row in rows:
+    row.zet_titel("New title")
+heard = [copy.accessibleDescription(), own.accessibleDescription(), switch.accessibleName(), slider.balk.accessibleName()]
+check(heard == ["New title", "Of the report", "New title", "New title"],
+      f"screen reader: with another title for a row, its button, switch and slider have that one too ({heard})")
+
 print()
 print("All accessibility checks passed." if not failures else f"{failures} check(s) FAILED.")
 sys.exit(1 if failures else 0)

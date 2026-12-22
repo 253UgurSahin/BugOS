@@ -329,7 +329,7 @@ class CapturesPage(Blad):
             code = state["error"]
         self.status_card.setVisible(bool(code))
         if code:
-            self.status_row.titel.setText(problem_text(code))
+            self.status_row.zet_titel(problem_text(code))
         # (Still on from before, e.g. another graphics card: the section stays so you can turn it off.)
         self.show_section(self.replay_section, replay_ok or bool(self.settings["replay"]))
         for g in (self.audio_section, self.video_section, self.keys_section):

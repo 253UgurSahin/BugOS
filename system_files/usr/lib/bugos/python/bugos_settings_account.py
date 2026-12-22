@@ -167,7 +167,7 @@ class TijdPagina(Blad):
         g.voeg(self.zelf_rij)
         self.tik = QTimer(self)
         self.tik.setInterval(20000)
-        self.tik.timeout.connect(lambda: self.klok_rij.titel.setText(nu_tekst()))
+        self.tik.timeout.connect(lambda: self.klok_rij.zet_titel(nu_tekst()))
         self.tik.start()
         zone_knop = Knop(t("Andere tijdzone…", "Other time zone…"), "gewoon")
         zone_knop.clicked.connect(self.kies_zone)
@@ -342,7 +342,7 @@ class TijdPagina(Blad):
             return
         tijd, code = uitkomst
         self.auto.zet_stil(tijd.auto)
-        self.klok_rij.titel.setText(nu_tekst())
+        self.klok_rij.zet_titel(nu_tekst())
         if not tijd.auto:
             uitleg = t("Zelf ingesteld", "Set manually")
         elif tijd.gelijk:
@@ -399,7 +399,7 @@ class TijdPagina(Blad):
             ok, reden = uitkomst if isinstance(uitkomst, tuple) else (False, "fout")
             if ok:
                 self.melding.toon(t("De klok is gezet.", "The clock has been set."), "goed")
-                self.klok_rij.titel.setText(nu_tekst())
+                self.klok_rij.zet_titel(nu_tekst())
             elif reden == "auto":
                 self.melding.toon(t("Zet eerst 'Tijd vanzelf instellen' uit.",
                                     "Turn off 'Set the time automatically' first."), "fout")
@@ -801,7 +801,7 @@ class InloggenPagina(Blad):
             return
         g, slot, slaap = uitkomst[:3]
         self.gebruiker = g
-        self.ik.titel.setText(g.volledige_naam)
+        self.ik.zet_titel(g.volledige_naam)
         self.ik.zet_uitleg(t("Gebruikersnaam: {naam}", "User name: {naam}").format(naam=g.naam) +
                            (t(" · beheerder", " · administrator") if g.beheerder else ""))
         self.ik.zet_icoon(_foto_icoon(getattr(g, "foto", "")) or "persoon")
