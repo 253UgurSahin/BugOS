@@ -1735,6 +1735,32 @@ _af.load(str(TMP / "papier.pdf"))
 _image = _af.render(0, QSize(595, 842))
 klopt(any(QColor(_image.pixelColor(x, y)).lightness() < 100 for x in range(0, 595, 2) for y in range(0, 842, 2)),
       "B533: and the page is on the paper")
+
+# B532: half of a small screen, while you fill in: the page and zoom controls stay over the pages.
+maak_pdf(D / "smal.pdf", [["x"]] * 3, fields=[text_box("naam", 700)])
+wf.open_pad(str(D / "smal.pdf"))
+bs = wf.blad()
+wf.resize(683, 600)
+wf.start_bewerken(bs)
+bs.zet_waarde(bs.velden[0], "Anna")
+
+
+def in_window(widget) -> QRect:
+    return QRect(widget.mapTo(wf, QPoint(0, 0)), widget.size())
+
+
+def bar_fits() -> bool:
+    return in_window(bs.beeld.viewport()).contains(wf.balk.geometry())
+
+
+wacht(bar_fits)
+klopt(bar_fits() and not wf.balk.geometry().intersects(in_window(bs.formkant.k_opslaan)) and wf.pagina_veld.isVisible()
+      and wf.k_zoom.isVisible(), "B532: in a narrow window the page and zoom controls do not cover 'Save as a new PDF'"
+      f" (pages {in_window(bs.beeld.viewport()).getRect()}, controls {wf.balk.geometry().getRect()})")
+wf.resize(1100, 640)
+wacht(lambda: wf.k_vorige.isVisible() and bar_fits())
+klopt(bar_fits() and all(k.isVisible() for k in (wf.k_vorige, wf.k_volgende, wf.k_uit, wf.k_in)),
+      "B532: in a wide window everything is there again")
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 wf.close()

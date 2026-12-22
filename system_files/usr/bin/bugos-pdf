@@ -2068,6 +2068,7 @@ class PdfLezer(QWidget):
         kl = QHBoxLayout(self.balk)
         kl.setContentsMargins(6, 4, 6, 4)
         kl.setSpacing(2)
+        self.balk.setMinimumHeight(bugos_ui.px(28) + 8)     # as high without its buttons (plaats_balk)
 
         def pilknop(icoon: str, tip: str) -> QPushButton:
             k = QPushButton()
@@ -2466,17 +2467,22 @@ class PdfLezer(QWidget):
 
     def plaats_balk(self) -> None:
         """Keep the floating page-and-zoom pill at the bottom in the middle of the pages, with the zoom you see now (with
-        'fit width' it changes with the window)."""
+        'fit width' it changes with the window). Narrow pages: only the page and the zoom; it never covers the panel."""
         b = self.blad()
         if b is None:
             return
         self.k_zoom.setText(pd.zoom_tekst(b.beeld.echte_zoom()))
         if not self.balk.isVisible():
             return
-        self.balk.adjustSize()
         vp = b.beeld.viewport()
         links = vp.mapTo(self, QPoint(0, 0))
-        x = links.x() + max(0, (vp.width() - self.balk.width()) // 2)
+        steps = (self.k_vorige, self.k_volgende, self.k_uit, self.k_in)
+        whole = self.balk.sizeHint().width() + sum(k.width() + self.balk.layout().spacing() for k in steps if k.isHidden())
+        for k in steps:
+            k.setVisible(whole <= vp.width())
+        self.balk.adjustSize()
+        x = links.x() + (vp.width() - self.balk.width()) // 2
+        x = max(0, min(x, links.x() + vp.width() - self.balk.width()))
         y = links.y() + vp.height() - self.balk.height() - bugos_ui.px(16)
         self.balk.move(x, max(0, y))
         self.balk.raise_()
