@@ -1596,6 +1596,19 @@ class Blad(QWidget):
             self.beeld._zet_plek(plek)
             QTimer.singleShot(0, self.beeld, lambda: self.beeld._zet_plek(plek))
 
+    def second_document(self) -> QPdfDocument:
+        """The PDF of this tab once more, on its own: it stays what it is when the tab is closed or loaded again."""
+        doc = QPdfDocument()
+        doc.setPassword(self.wachtwoord)
+        if self.bron.in_memory():
+            kept = QBuffer(doc)
+            kept.setData(self.bron.data())
+            kept.open(QIODevice.OpenModeFlag.ReadOnly)
+            doc.load(kept)
+        else:
+            doc.load(self.bron.path())
+        return doc
+
     def set_outdated(self, on: bool) -> None:
         """There is another PDF on the disk now than the one that you are filling in."""
         if on == self.outdated:
@@ -1967,6 +1980,20 @@ class Zoekbalk(QFrame):
 
 
 # ===================================================================================================== het venster
+
+class OnPaper:
+    """What goes to the printer: the PDF of a tab with your answers, as it is when you print it. The window lives on between two
+    pages, so you can close the tab, change an answer, or get a new version of the file."""
+
+    def __init__(self, blad: Blad):
+        self.doc = blad.second_document()
+        self.velden, self.signatures = blad.velden, blad.signatures
+        self.marks = copy.deepcopy(blad.marks)
+        self._answers = {f.name: blad.waarde(f) for f in blad.velden + blad.signatures}
+
+    def waarde(self, f: pe.Field):
+        return self._answers[f.name]
+
 
 class PdfLezer(QWidget):
     def __init__(self, args: list[str]):
@@ -2828,13 +2855,14 @@ class PdfLezer(QWidget):
             return list(range(van - 1, tot))
         return list(range(n))
 
-    def druk_af(self, b: Blad, printer, paginas: list[int] | None = None, klaar: bool = True) -> bool:
+    def druk_af(self, blad: Blad, printer, paginas: list[int] | None = None, klaar: bool = True) -> bool:
         """Elke pagina als plaatje (300 dpi) op het papier, passend en in het midden.
         paginas: which pages (from 0); None: all, or what Qt's print window chose. klaar: say 'sent' at the end."""
-        n = b.doc.pageCount()
-        paginas = self.welke_paginas(b, printer) if paginas is None else [x for x in paginas if 0 <= x < n]
+        n = blad.doc.pageCount()
+        paginas = self.welke_paginas(blad, printer) if paginas is None else [x for x in paginas if 0 <= x < n]
+        b = OnPaper(blad)
         p = QPainter()
-        if not paginas or not p.begin(printer):
+        if not paginas or b.doc.pageCount() != n or not p.begin(printer):
             self.melding(t("Afdrukken lukte niet. Staat de printer aan?", "Printing did not work. Is the printer on?"),
                          "fout")
             return False
@@ -2862,7 +2890,7 @@ class PdfLezer(QWidget):
         return True
 
     @staticmethod
-    def _teken_bewerkingen(p: QPainter, b: Blad, pagina: int, doel: QRectF) -> None:
+    def _teken_bewerkingen(p: QPainter, b: OnPaper, pagina: int, doel: QRectF) -> None:
         """On paper too: the filled-in fields and what you added (Qt's PDF engine leaves the fields out)."""
         pt = b.doc.pagePointSize(pagina)
         if pt.width() <= 0 or not (b.velden or b.signatures or b.marks):

@@ -133,7 +133,7 @@ spec = importlib.util.spec_from_loader("pdflezer", lader)
 rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
-from PySide6.QtCore import QBuffer, QEvent, QIODevice, QModelIndex, QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QModelIndex, QPoint, QPointF, QSize, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QAction, QColor, QMouseEvent, QWheelEvent  # noqa: E402
 from PySide6.QtPdf import QPdfDocument  # noqa: E402
 from PySide6.QtPdfWidgets import QPdfView  # noqa: E402
@@ -1649,6 +1649,31 @@ def swipe(*parts: int) -> int:
 _steps = [swipe(*[12] * 9), swipe(12), swipe(*[-12] * 10), swipe(120), swipe(-120), swipe(60, -60, -50)]
 klopt(_steps[0] == 100 and _steps[1] > 100 and _steps[2] == 100 and _steps[3] == _steps[1] and _steps[4:] == [100, 100],
       f"B498: small movements add up to one step, as one notch of a wheel; the other way starts again ({_steps})")
+
+# B523: between two pages the window lives on: you close the tab, and the printing goes on with what was in it.
+maak_pdf(D / "lang.pdf", [[f"Pagina {i + 1}"] for i in range(4)],
+         fields=[{"kind": "text", "name": "naam", "rect": (100, 400, 300, 430), "page": 3, "da": "0 0 1 rg /Helv 24 Tf"}])
+wf.open_pad(str(D / "lang.pdf"))
+bs = wf.blad()
+wf.start_bewerken(bs)
+bs.zet_waarde(bs.velden[0], "HHHHHH")
+ja_antwoord = True
+pr = QPrinter(QPrinter.PrinterMode.HighResolution)
+pr.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+pr.setOutputFileName(str(TMP / "lang.pdf"))
+pr.setResolution(100)
+QTimer.singleShot(0, lambda: wf.sluit_blad(bs))
+try:
+    _printed = wf.druk_af(bs, pr)
+except RuntimeError as e:
+    _printed = str(e)[:60]
+_af.load(str(TMP / "lang.pdf"))
+_image = _af.render(3, QSize(595, 842)) if _af.pageCount() == 4 else None
+klopt(bs not in wf.bladen() and _printed is True and _af.pageCount() == 4, "B523: the tab is closed while it prints: every page"
+      f" is printed ({_printed}, {_af.pageCount()} pages)")
+klopt(_image is not None and any(is_colour(_image.pixelColor(x, 842 - 415), BLUE) for x in range(100, 220))
+      and wf.banner.tekst.text() == "Naar de printer gestuurd.", "B523: with the answers that you had filled in; and the window says so")
+
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 for _b in list(wf.bladen()):

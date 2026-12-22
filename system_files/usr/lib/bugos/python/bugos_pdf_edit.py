@@ -112,6 +112,10 @@ class Source:
     def data(self) -> bytes | None:
         return self._data
 
+    def path(self) -> str:
+        """Opens the very file that was opened, also when there is another one with its name now or none at all."""
+        return f"/proc/self/fd/{self._file.fileno()}"
+
     def stream(self):
         """The PDF to read from, at its start."""
         if self._data is not None:
