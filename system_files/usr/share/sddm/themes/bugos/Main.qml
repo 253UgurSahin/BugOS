@@ -315,11 +315,14 @@ Rectangle {
     // ------------------------------------------------------------------------------------- achtergrond
     Image {
         id: achtergrond
+        objectName: "wallpaper"
         anchors.fill: parent
         source: config.background ? "file://" + config.background : ""
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        sourceSize.width: root.width
+        // In pixels of the screen, or it is blurry at 125 % and up; and never more than the picture has.
+        sourceSize: Qt.size(Math.min(3840, Math.ceil(root.width * Screen.devicePixelRatio)),
+                            Math.min(2160, Math.ceil(root.height * Screen.devicePixelRatio)))
     }
     // Zacht vervaagd op het hoofdscherm (zoals matglas). Kan de computer dat niet tekenen, dan blijft de gewone foto.
     MultiEffect {

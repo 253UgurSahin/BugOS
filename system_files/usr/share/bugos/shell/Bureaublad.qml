@@ -467,10 +467,10 @@ LaagVenster {
     function urlVan(pad) { return pad === "" ? "" : "file://" + pad.split("/").map(encodeURIComponent).join("/") }
     Image {
         anchors.fill: parent
-        source: bureaublad.urlVan(bureaublad.r.achtergrondBeeld)
+        source: bureaublad.r.achtergrondBeeld === "" ? "" : "image://photo/" + encodeURIComponent(bureaublad.r.achtergrondBeeld)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        sourceSize.width: bureaublad.width
+        sourceSize: Qt.size(bureaublad.width, bureaublad.height)   // times the scale of the screen: see Photo in main.cpp
     }
 
     // An empty part of the desktop: a click clears the selection (not with Ctrl or Shift), the right button opens the

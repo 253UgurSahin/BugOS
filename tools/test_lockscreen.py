@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -139,6 +140,12 @@ def kind(naam: str):
 wacht(400)
 ernstig = [f for f in fouten_qml if "3840x2160.jpg" not in f]
 klopt(not ernstig, f"geen QML-fouten ({ernstig[:2]})")
+# The wallpaper was read at the width of the window in Qt's units, so at 150 % it was enlarged: blurry (B342).
+_size, _scale = kind("wallpaper").property("sourceSize").toTuple(), view.devicePixelRatio()
+klopt(_size == (round(1280 * _scale), round(800 * _scale)), f"the wallpaper has as many pixels as the screen at {_scale:.0%} ({_size})")
+if "--scaled" in sys.argv:   # the same screen at 150 % (started at the end of this file, in its own process)
+    sys.stdout.flush()
+    os._exit(1 if fouten else 0)
 mo = root.metaObject()
 namen = [mo.property(i).name() for i in range(mo.propertyCount())]
 seinen = [bytes(mo.method(i).methodSignature()).decode() for i in range(mo.methodCount())]
@@ -409,6 +416,10 @@ klopt(meta.get("KPackageStructure") == "Plasma/Shell" and meta.get("X-Plasma-API
 env = (ROOT / "system_files/etc/xdg/plasma-workspace/env/bugos-schil.sh").read_text()
 klopt("export PLASMA_DEFAULT_SHELL=org.bugos.schil" in env and "unset-environment" in env,
       "met het nieuwe bureaublad het BugOS-vergrendelscherm; klassiek haalt het weg (bugos-schil.sh)")
+_scaled = subprocess.run([sys.executable, __file__, "--scaled"], capture_output=True, text=True, timeout=60,
+                         env=dict(os.environ, QT_SCALE_FACTOR="1.5"))
+print(_scaled.stdout, end="")
+klopt(_scaled.returncode == 0, "a screen at 150 %: every check above" + ("" if _scaled.returncode == 0 else f" ({_scaled.stderr[-400:]})"))
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

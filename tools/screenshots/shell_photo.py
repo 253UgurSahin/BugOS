@@ -421,6 +421,17 @@ class IconProvider(QQuickImageProvider):
         return QIcon.fromTheme(name, QIcon.fromTheme("application-x-executable")).pixmap(side, side)
 
 
+class PhotoProvider(QQuickImageProvider):
+    """image://photo/<path>, like bugos-shell's: a picture file (the wallpaper) with the pixels that the screen has."""
+
+    def __init__(self):
+        super().__init__(QQuickImageProvider.ImageType.Pixmap)
+
+    def requestPixmap(self, path, _size, wanted):
+        return QPixmap(QUrl.fromPercentEncoding(path.encode())).scaled(
+            wanted, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
+
+
 app = QGuiApplication(sys.argv)
 # The BugOS icon theme from this repository first (the image can be older), then the Flathub icons above.
 QIcon.setThemeSearchPaths([str(SYS / "usr/share/icons"), str(DATA / "icons"), "/usr/share/icons"])
@@ -441,6 +452,7 @@ app.setPalette(pal)
 engine = QQmlApplicationEngine()
 engine.addImportPath(str(task_list_stand_in()))
 engine.addImageProvider("icon", IconProvider())
+engine.addImageProvider("photo", PhotoProvider())
 parts = {"opdracht": Command(), "schil": Shell(), "meldingen": Notifications(), "instellingen": Settings(),
          "systeemvak": Tray(), "osd": Osd(), "schermkeuze": ScreenChoice()}
 for name, obj in parts.items():

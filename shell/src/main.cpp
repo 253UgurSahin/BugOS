@@ -156,6 +156,26 @@ public:
     }
 };
 
+// image://photo/<path>: a picture file with as many pixels as the screen shows of it (the wallpaper). Image reads a file at
+// sourceSize in the units of the window, so at 150 % it has two thirds of the pixels: blurry. For a provider Qt multiplies by the
+// real scale of the window; QML itself only knows a whole number on Wayland (Screen.devicePixelRatio is 2 at 125 %) (B342).
+class Photo : public QQuickImageProvider
+{
+public:
+    Photo()
+        : QQuickImageProvider(QQuickImageProvider::Image)
+    {
+    }
+
+    QImage requestImage(const QString &id, QSize *size, const QSize &wanted) override
+    {
+        const QImage photo = Plaatjes::photo(QUrl::fromPercentEncoding(id.toUtf8()), wanted);
+        if (size)
+            *size = photo.size();
+        return photo;
+    }
+};
+
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
@@ -223,6 +243,7 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("icon"), new Pictogram);   // dezelfde naam als in StartMenu.qml
     engine.addImageProvider(QStringLiteral("vak"), new VakPictogrammen);
+    engine.addImageProvider(QStringLiteral("photo"), new Photo);
     engine.rootContext()->setContextProperty(QStringLiteral("opdracht"), &opdracht);
     engine.rootContext()->setContextProperty(QStringLiteral("meldingen"), &meldingen);
     engine.rootContext()->setContextProperty(QStringLiteral("schil"), &schil);

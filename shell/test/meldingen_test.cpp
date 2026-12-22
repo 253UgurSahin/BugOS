@@ -1236,7 +1236,7 @@ int main(int argc, char *argv[])
         mkfifo(QFile::encodeName(pijp).constData(), 0600);
         QFile::link(pijp, link);
         // Loads 'pad'; if that still waits after 2 s, a writer opens and closes the pipe so the test can go on.
-        const auto blijftHangen = [&](const QString &pad, QImage &uit) {
+        const auto blijftHangen = [&](const QString &pad, QImage &uit, bool wallpaper = false) {
             std::atomic<bool> klaar{false}, losgemaakt{false};
             std::thread wachter([&]() {
                 QElapsedTimer t;
@@ -1251,7 +1251,7 @@ int main(int argc, char *argv[])
                     QThread::msleep(10);
                 }
             });
-            uit = Plaatjes::fromPath(pad, QSize(32, 32));
+            uit = wallpaper ? Plaatjes::photo(pad, QSize(32, 32)) : Plaatjes::fromPath(pad, QSize(32, 32));
             klaar = true;
             wachter.join();
             return bool(losgemaakt);
@@ -1286,6 +1286,26 @@ int main(int argc, char *argv[])
         } else {
             std::printf("(no SVG image plugin in this Qt: the SVG icon check is skipped)\n");
         }
+
+        // The wallpaper: as many pixels as the screen has, never fewer (blurry) and not many more than that (memory) (B342).
+        QImage wide(400, 200, QImage::Format_RGB32);
+        wide.fill(0xFFDE2F3E);
+        const QString jpg = map.filePath(QStringLiteral("photo of a cat.jpg"));
+        wide.save(jpg);
+        klopt(Plaatjes::photo(jpg, QSize(100, 100)).size() == QSize(200, 100) && Plaatjes::photo(jpg, QSize(200, 50)).size() == QSize(200, 100),
+              "wallpaper: covers the whole screen, in width and in height");
+        klopt(Plaatjes::photo(jpg, QSize(1000, 1000)).size() == wide.size(), "wallpaper: a picture smaller than the screen stays as it is");
+        const QString turned = map.filePath(QStringLiteral("turned.jpg"));
+        QFile flat(jpg), phone(turned);   // the same picture, with an Exif header that says: turn it a quarter (orientation 6)
+        flat.open(QIODevice::ReadOnly);
+        phone.open(QIODevice::WriteOnly);
+        phone.write(flat.readAll().insert(2, QByteArray::fromHex("ffe1002245786966000049492a000800000001001201030001000000060000000000"
+                                                                 "0000")));
+        phone.close();
+        klopt(Plaatjes::photo(turned, QSize(100, 100)).size() == QSize(100, 200), "wallpaper: a photo that a phone took on its side stands upright");
+        QImage none;
+        klopt(!blijftHangen(pijp, none, true) && none.isNull() && Plaatjes::photo(QStringLiteral("/"), QSize(9, 9)).isNull(),
+              "wallpaper: only a regular file is read");
     }
 
     std::printf("%d fout(en).\n", fouten);

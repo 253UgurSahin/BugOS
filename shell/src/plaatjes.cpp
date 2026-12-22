@@ -2,6 +2,7 @@
 
 #include <QBuffer>
 #include <QFile>
+#include <QFileInfo>
 #include <QHash>
 #include <QImageReader>
 #include <QList>
@@ -153,6 +154,23 @@ QImage fromPath(const QString &path, const QSize &size)
     if (!beeld.isNull() && (beeld.width() > size.width() || beeld.height() > size.height()))
         beeld = beeld.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     return beeld;
+}
+
+QImage photo(const QString &path, const QSize &size)
+{
+    if (size.isEmpty() || !QFileInfo(path).isFile())   // a pipe or a device: reading it can wait forever
+        return QImage();
+    QImageReader reader(path);
+    reader.setAutoTransform(true);   // a photo that a phone took on its side: upright, as Photos shows it
+    const QSize whole = reader.size();
+    if (whole.isValid()) {
+        // The reader makes it smaller before it turns it.
+        const bool onItsSide = reader.transformation() & QImageIOHandler::TransformationRotate90;
+        const QSize filling = whole.scaled(onItsSide ? size.transposed() : size, Qt::KeepAspectRatioByExpanding);
+        if (filling.width() < whole.width() || reader.format().startsWith("svg"))
+            reader.setScaledSize(filling);
+    }
+    return reader.read();
 }
 
 } // namespace Plaatjes

@@ -437,6 +437,20 @@ class NepOsd(QObject):
         self.getoond.emit()
 
 
+class FakePhoto(QQuickImageProvider):
+    """image://photo/<path>: a picture file, as big as the pixels it is shown on (Photo in shell/src/main.cpp)."""
+
+    asked: list[tuple[str, tuple[int, int]]] = []   # (path, the size in pixels) that the QML asked for
+
+    def __init__(self):
+        super().__init__(QQuickImageProvider.ImageType.Pixmap)
+
+    def requestPixmap(self, id_, size, wanted):  # noqa: N802
+        path = QUrl.fromPercentEncoding(id_.encode())
+        self.asked.append((path, (wanted.width(), wanted.height())))
+        return QPixmap(path).scaled(wanted, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
+
+
 def kleur_lijnen(pm: QPixmap, kleur: str) -> QPixmap:
     """Like kleurLijnen in shell/src/main.cpp: pixels in the light theme's line colour (#16171C, Breeze #232629) get
     the given colour, with their own transparency."""
@@ -604,6 +618,7 @@ schermkeuze = NepSchermkeuze()
 engine = QQmlApplicationEngine()
 engine.addImageProvider("icon", NepPictogram())
 engine.addImportPath(str(ROOT / "tools" / "qml-style"))
+engine.addImageProvider("photo", FakePhoto())
 ctx = engine.rootContext()
 ctx.setContextProperty("opdracht", opdracht)
 ctx.setContextProperty("schil", schil)
@@ -675,6 +690,14 @@ def venster(naam: str):
             return w
     return kind(naam)
 
+
+# The wallpaper was read at the width of the window in Qt's units, so at 150 % it was enlarged: blurry (B342).
+_scale, _pixels = app.primaryScreen().devicePixelRatio(), app.primaryScreen().size() * app.primaryScreen().devicePixelRatio()
+_asked = sorted({size for _path, size in FakePhoto.asked})
+klopt(_asked == [_pixels.toTuple()], f"the wallpaper has as many pixels as the screen at {_scale:.0%} ({_asked}, {_pixels.toTuple()})")
+if "--scaled" in sys.argv:   # the same shell on a 1920 x 1200 screen at 150 % (started at the end of this file, in its own process)
+    sys.stdout.flush()
+    os._exit(1 if fouten else 0)
 
 if "--small-screen" in sys.argv:   # the same shell on one small screen (started at the end of this file)
     # Start and the notification centre were partly off a small or a narrow screen (B218). Layer-shell decides where a window
@@ -3890,6 +3913,12 @@ for _n, _process in _small_screens.items():
     _out, _err = _process.communicate(timeout=90)
     print(_out, end="")
     klopt(_process.returncode == 0, f"{_n}: every check above" + ("" if _process.returncode == 0 else f" ({_err[-600:]})"))
+(TMP / "scaled.json").write_text(json.dumps({"screens": [
+    {"name": "DP-1", "x": 0, "y": 0, "width": 1920, "height": 1200, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]}))
+_two = subprocess.run([sys.executable, __file__, "--scaled"], capture_output=True, text=True, timeout=90,
+                      env=dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={TMP / 'scaled.json'}", QT_SCALE_FACTOR="1.5", BUGOS_SHELL_FOTO=""))
+print(_two.stdout, end="")
+klopt(_two.returncode == 0, "a screen at 150 %: every check above" + ("" if _two.returncode == 0 else f" ({_two.stderr[-600:]})"))
 
 # Whatever opens a window for the user (an app from Start or the desktop, a page of Settings, a file, Show in Files) goes
 # with a start token: without one KWin leaves the window of a program that is already open behind the others (B191).

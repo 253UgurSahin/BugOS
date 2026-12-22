@@ -233,7 +233,9 @@ Item {
         source: "file:///usr/share/wallpapers/bugos/contents/" + (root.zwart ? "images_black" : "images_dark") + "/3840x2160.jpg"
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        sourceSize.width: root.width
+        // In pixels of the screen, or it is blurry at 125 % and up; and never more than the picture has.
+        sourceSize: Qt.size(Math.min(3840, Math.ceil(root.width * Screen.devicePixelRatio)),
+                            Math.min(2160, Math.ceil(root.height * Screen.devicePixelRatio)))
     }
     // Sharp with only the clock; softly blurred (like frosted glass) once you unlock. If the computer cannot draw
     // the blur, the plain wallpaper stays.

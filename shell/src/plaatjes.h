@@ -35,4 +35,7 @@ QByteArray uitBestand(int fd);
 // menu's icon-name), at most 'size'. Only a regular file of at most MAX_BYTES is read: a pipe, socket or device as the
 // icon would make the shell wait or read forever. Empty when it cannot be read as a picture.
 QImage fromPath(const QString &path, const QSize &size);
+// A photo that fills 'size' (the wallpaper): big enough in both directions, so that what you see of it is as sharp as the screen,
+// and no bigger than that. A smaller picture stays as it is. Only a regular file is read, of any size: call it from a thread.
+QImage photo(const QString &path, const QSize &size);
 }

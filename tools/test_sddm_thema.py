@@ -205,6 +205,12 @@ klopt(view.status() == QQuickView.Status.Ready, f"Main.qml laadt ({[e.toString()
 if view.status() != QQuickView.Status.Ready:
     sys.exit(1)
 root = view.rootObject()
+# The wallpaper was read at the width of the window in Qt's units, so at 150 % it was enlarged: blurry (B342).
+_wallpaper, _scale = root.findChild(QObject, "wallpaper"), view.devicePixelRatio()
+_size = _wallpaper.property("sourceSize").toTuple() if _wallpaper else None
+klopt(_size == (round(1280 * _scale), round(800 * _scale)), f"the wallpaper has as many pixels as the screen at {_scale:.0%} ({_size})")
+if "--scaled" in sys.argv:   # the same theme at 150 % (started below, in its own process)
+    sys.exit(1 if fouten else 0)
 
 
 def zoek(wortel, naam: str):
@@ -531,6 +537,10 @@ with tempfile.TemporaryDirectory() as _tmp:
                           env=dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={_conf2}"))
     print(_two.stdout, end="")
     klopt(_two.returncode == 0, "two monitors: every check above" + ("" if _two.returncode == 0 else f" ({_two.stderr[-400:]})"))
+_scaled = subprocess.run([sys.executable, __file__, "--scaled"], capture_output=True, text=True, timeout=60,
+                         env=dict(os.environ, QT_SCALE_FACTOR="1.5"))
+print(_scaled.stdout, end="")
+klopt(_scaled.returncode == 0, "a screen at 150 %: every check above" + ("" if _scaled.returncode == 0 else f" ({_scaled.stderr[-400:]})"))
 
 # Without a photo SDDM gives everyone its own default face (FacesDir/.face.icon), never an empty text. The sign-in
 # screen drew that figure in the red circle, half cut off, instead of your initial as on the lock screen (B027).
