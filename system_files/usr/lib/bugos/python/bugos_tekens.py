@@ -93,10 +93,27 @@ LANDEN = {"NL": "Nederland", "BE": "België", "SR": "Suriname", "CW": "Curaçao"
           "MX": "Mexico", "BR": "Brazilië", "AR": "Argentinië", "CN": "China", "JP": "Japan", "KR": "Zuid-Korea",
           "IN": "India", "ID": "Indonesië", "PK": "Pakistan", "AU": "Australië", "NZ": "Nieuw-Zeeland",
           "ZA": "Zuid-Afrika", "NG": "Nigeria", "GH": "Ghana", "EU": "Europese Unie", "UN": "Verenigde Naties"}
+COUNTRIES = {"NL": "Netherlands", "BE": "Belgium", "SR": "Suriname", "CW": "Curaçao", "AW": "Aruba", "DE": "Germany",
+             "FR": "France", "GB": "United Kingdom", "IE": "Ireland", "ES": "Spain", "PT": "Portugal", "IT": "Italy",
+             "CH": "Switzerland", "AT": "Austria", "PL": "Poland", "TR": "Türkiye", "MA": "Morocco", "DZ": "Algeria",
+             "TN": "Tunisia", "EG": "Egypt", "SY": "Syria", "IQ": "Iraq", "IR": "Iran", "AF": "Afghanistan",
+             "UA": "Ukraine", "RU": "Russia", "GR": "Greece", "SE": "Sweden", "NO": "Norway", "DK": "Denmark",
+             "FI": "Finland", "US": "United States", "CA": "Canada", "MX": "Mexico", "BR": "Brazil", "AR": "Argentina",
+             "CN": "China", "JP": "Japan", "KR": "South Korea", "IN": "India", "ID": "Indonesia", "PK": "Pakistan",
+             "AU": "Australia", "NZ": "New Zealand", "ZA": "South Africa", "NG": "Nigeria", "GH": "Ghana",
+             "EU": "European Union", "UN": "United Nations"}
+ALSO_CALLED = {"NL": "holland", "GB": "uk great britain", "US": "usa america", "TR": "turkey"}      # (only to find them)
 
 
 def vlag(land: str) -> str:
     return "".join(chr(0x1F1E6 + ord(c) - ord("A")) for c in land.upper())
+
+
+def country(teken: str) -> str:
+    """'🇧🇪' -> 'BE'; for a character that is no flag of a country ''."""
+    if len(teken) == 2 and all(0x1F1E6 <= ord(c) <= 0x1F1FF for c in teken):
+        return "".join(chr(ord(c) - 0x1F1E6 + ord("A")) for c in teken)
+    return ""
 
 
 GROEPEN: list[Groep] = [
@@ -247,15 +264,15 @@ NL_WOORDEN = {
 def naam(teken: str, english: bool = False) -> str:
     """De naam van een teken: Nederlands als we hem kennen, anders de Unicode-naam (met een hoofdletter).
 
-    english=True: always the Unicode name, for an English screen (a flag is 'Flag: BE')."""
+    english=True: always the Unicode name, for an English screen (a flag is 'Flag: Belgium')."""
     if not english and teken in NL_NAMEN:
         return NL_NAMEN[teken]
     kaal = teken.replace(VS16, "")
     if not english and kaal in NL_NAMEN:
         return NL_NAMEN[kaal]
-    if len(kaal) == 2 and all(0x1F1E6 <= ord(c) <= 0x1F1FF for c in kaal):
-        land = "".join(chr(ord(c) - 0x1F1E6 + ord("A")) for c in kaal)
-        return f"Flag: {land}" if english else f"Vlag: {LANDEN.get(land, land)}"
+    land = country(kaal)
+    if land:
+        return f"Flag: {COUNTRIES.get(land, land)}" if english else f"Vlag: {LANDEN.get(land, land)}"
     if len(kaal) == 1 and not english:
         letter = _letter_naam(kaal)
         if letter:
@@ -315,6 +332,9 @@ def _schoon(tekst: str) -> str:
 
 
 def _engels(teken: str) -> str:
+    land = country(teken)
+    if land:
+        return _schoon(f"flag {COUNTRIES.get(land, land)} {ALSO_CALLED.get(land, '')}")
     return " ".join(unicodedata.name(c, "") for c in teken).lower()
 
 

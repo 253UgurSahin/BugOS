@@ -10,6 +10,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import sys
 import tempfile
 import unicodedata
@@ -71,7 +72,7 @@ klopt(bt.naam("🇧🇪") == "Vlag: België" and bt.naam("🏳️‍🌈") == "R
 klopt(bt.naam("⨌") == "Quadruple integral operator",
       f"onbekend: de Unicode-naam met een hoofdletter ({bt.naam('⨌')!r})")
 klopt(bt.naam("€", english=True) == "Euro sign" and bt.naam("é", english=True) == "Latin small letter e with acute"
-      and bt.naam("🇧🇪", english=True) == "Flag: BE", f"English names on an English screen ({bt.naam('€', True)!r})")
+      and bt.naam("🇧🇪", english=True) == "Flag: Belgium", f"English names on an English screen ({bt.naam('🇧🇪', True)!r})")
 klopt(bt.code("€") == "U+20AC" and bt.code("🇳🇱") == "U+1F1F3 U+1F1F1" and bt.html_code("€") == "&#8364;",
       "code en HTML-code")
 
@@ -90,6 +91,15 @@ klopt(z("U+20AC") == ["€"] and z("u+20ac") == ["€"] and z("20ac") == ["€"]
       "op code: U+20AC, 20ac, 0x20AC")
 klopt(z("€") == ["€"] and z("→") == ["→"] and z("€ →") == ["€", "→"], "het teken zelf (geplakt)")
 klopt(z("🇧🇪") and z("belgie") == ["🇧🇪"] and z("België") == ["🇧🇪"], "'belgie' en 'België' vinden de vlag")
+# B456: in English the flags had no name.
+_flags = {"germany": "DE", "Netherlands": "NL", "holland": "NL", "united states": "US", "usa": "US", "uk": "GB", "Curaçao": "CW", "curacao": "CW",
+          "turkey": "TR", "Türkiye": "TR", "south korea": "KR", "flag belgium": "BE", "european union": "EU"}
+_found = {word: z(word) for word in _flags}
+klopt(all([c for c in _found[word] if bt.country(c)][:1] == [bt.vlag(land)] for word, land in _flags.items())
+      and _found["germany"] == [bt.vlag("DE")], f"the flag of a country by its English name ({_found})")
+klopt(set(bt.GROEP["vlaggen"].tekens) <= set(z("flag")) and set(bt.VLAGGEN) == set(bt.LANDEN) == set(bt.COUNTRIES)
+      and not any(re.fullmatch(r"Flag: [A-Z]{2}", bt.naam(bt.vlag(land), english=True)) for land in bt.VLAGGEN),
+      "'flag' finds all of them, and each one has a name in both languages")
 klopt(z("") == [] and z("   ") == [] and z("zzqqxx") == [] and isinstance(z("cafe"), list), "leeg of niets: []")
 klopt("👍" in z("duim omhoog") and "👎" not in z("duim omhoog"), "'duim omhoog' vindt 👍")
 klopt("°" in z("graden") and "℃" in z("graden"), "'graden' vindt ° en ℃")
