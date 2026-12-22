@@ -1231,6 +1231,54 @@ klopt(_holes112 and all(small for _same, small, _count in _sizes112.values()),
 klopt(all(count for _same, _small, count in _sizes112.values()), f"B112: ... and the progress still counts them ({_sizes112})")
 import shutil as _sh112
 _sh112.rmtree(_vm112)
+# B115: the picture in a document (an .odt keeps one of its first page) was unpacked without a look at its size: a document
+# of 300 kB took 600 MB as soon as you opened the folder it is in.
+import struct as _struct115
+import tracemalloc as _mem115
+import zipfile as _zip115
+from PySide6.QtCore import QBuffer as _QBuffer115, QByteArray as _QByteArray115
+from PySide6.QtGui import QImage as _QImage115
+
+
+def _png115(width: int, height: int) -> bytes:
+    picture, data = _QImage115(width, height, _QImage115.Format.Format_Grayscale8), _QByteArray115()
+    picture.fill(0)
+    out = _QBuffer115(data)
+    out.open(_QBuffer115.OpenModeFlag.WriteOnly)
+    picture.save(out, "PNG")
+    return bytes(data)
+
+
+def _open115(name: str, picture: bytes, how: int = _zip115.ZIP_DEFLATED, said: int | None = None) -> tuple[int, int]:
+    """Make this document, and its thumbnail: (how wide that is, how many MB it took). said: the size the file gives itself."""
+    odt = _d507 / name
+    with _zip115.ZipFile(odt, "w", how) as z:
+        z.writestr("Thumbnails/thumbnail.png", picture)
+    if said is not None:
+        raw = bytearray(odt.read_bytes())
+        _struct115.pack_into("<I", raw, raw.rindex(b"PK\x01\x02") + 24, said)
+        odt.write_bytes(raw)
+    _mem115.start()
+    try:
+        try:
+            width = b.maak_voorbeeld(str(odt)).width()
+        except _zip115.BadZipFile:
+            width = 0
+        return width, _mem115.get_traced_memory()[1] >> 20
+    finally:
+        _mem115.stop()
+        odt.unlink()
+
+
+_page115 = _png115(181, 256)
+_docs115 = {"letter.odt": _open115("letter.odt", _page115),
+            "invoice.odt": _open115("invoice.odt", _page115 + bytes(60 << 20)),
+            "bill.odt": _open115("bill.odt", _page115 + bytes(60 << 20), said=1000),   # (the size it gives is a lie)
+            "sums.ods": _open115("sums.ods", _page115 + bytes(60 << 20), _zip115.ZIP_LZMA, 1000),
+            "talk.odp": _open115("talk.odp", _png115(7000, 7000))}
+klopt(_docs115["letter.odt"] == (181, 0), f"B115: the picture of a document is shown ({_docs115})")
+klopt(all(width == 0 and used < 10 for width, used in list(_docs115.values())[1:]),
+      f"B115: ... but not one that is far too large: it would fill the memory ((width, MB): {_docs115})")
 import errno as _errno508
 klopt("teken" in venster.naam_fout(OSError(_errno508.EINVAL, "Invalid argument")) or
       "character" in venster.naam_fout(OSError(_errno508.EINVAL, "Invalid argument")),

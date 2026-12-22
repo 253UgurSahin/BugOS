@@ -20,8 +20,8 @@ from bugos_files_appdata import AppDataProxy
 from bugos_files_drive import system_locked, system_note
 from bugos_files_programs import APP_ICON_ROL, TEKEN_ROL
 from PySide6.QtCore import (
-    QCollator, QLocale, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool, QTimer, QUrl,
-    Signal,
+    QBuffer, QCollator, QLocale, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool,
+    QTimer, QUrl, Signal,
 )
 from PySide6.QtGui import (
     QColor, QFont, QFontMetrics, QIcon, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
@@ -133,6 +133,23 @@ def pdf_of_video_voorbeeld(pad: str, maat: int = VOORBEELD_MAAT) -> QImage:
     return QImage()
 
 
+def document_picture(pad: str) -> QImage:
+    """The picture of the first page that LibreOffice keeps in a document: a few kB, at most 256 pixels. Nothing when it is
+    far larger: a document of 300 kB that somebody made can unpack to gigabytes, and opening its folder is enough."""
+    with zipfile.ZipFile(pad) as z:
+        info = z.getinfo("Thumbnails/thumbnail.png")
+        # (Only the two ways of packing that a document may use, and only as much as we ask for: the size in the file can be
+        # a lie, and then zipfile unpacks all there is.)
+        if info.file_size > 4 * 1024 * 1024 or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            return QImage()
+        data = QBuffer()
+        with z.open(info) as packed:
+            data.setData(packed.read(info.file_size))
+    data.open(QBuffer.OpenModeFlag.ReadOnly)
+    lezer = QImageReader(data)
+    return lezer.read() if max(lezer.size().width(), lezer.size().height()) <= 2048 else QImage()
+
+
 def maak_voorbeeld(pad: str, maat_px: int = VOORBEELD_MAAT) -> QImage:
     """A thumbnail of at most maat_px pixels on its longest side (256 normally; 512 or 1024 for big tiles on a HiDPI
     screen, see bugos_files_zoom)."""
@@ -148,8 +165,9 @@ def maak_voorbeeld(pad: str, maat_px: int = VOORBEELD_MAAT) -> QImage:
             return beeld
     if ext in ODF:
         try:
-            with zipfile.ZipFile(pad) as z:
-                return QImage.fromData(z.read("Thumbnails/thumbnail.png"))
+            beeld = document_picture(pad)
+            if not beeld.isNull():
+                return beeld
         except (OSError, KeyError, zipfile.BadZipFile):
             pass
     beeld = freedesktop_voorbeeld(pad, maat_px)
