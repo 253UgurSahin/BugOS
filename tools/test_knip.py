@@ -261,6 +261,16 @@ laag = kp.lagen[0]
 drag(laag, (100, 100), (300, 250))      # photo (200,200)-(600,500): a snip of 400x300
 QTest.keyClick(laag, Qt.Key.Key_C)        # C: the circle
 klopt(kp.gereedschap == "ellips" and laag.toolbar.gereedschap["ellips"].isChecked(), "C chooses the circle")
+
+
+def names(dots) -> list[tuple[str, str]]:
+    """What a screen reader says of each colour, and its tooltip."""
+    return [(k.accessibleName(), k.toolTip()) for k in dots]
+
+
+_colours = [(n, n) for n in ("Rood", "Zwart", "Blauw", "Geel")]
+klopt(names(laag.toolbar.kleur_knoppen) == _colours,
+      f"B529: on the frozen screen every colour has its name, for a screen reader and as tooltip ({names(laag.toolbar.kleur_knoppen)})")
 laag.toolbar.kleur_knoppen[1].click()    # black
 drag(laag, (120, 120), (220, 200))      # photo (240,240)-(440,400): in the snip (40,40)-(240,200)
 _ell = kp.lijnen[-1] if kp.lijnen else {}
@@ -551,6 +561,7 @@ bw.kies_gereedschap("markeer")
 klopt(bw.gereedschap["markeer"].isChecked() and any(k.isChecked() and k.property("kleur") == knip.PEN_KLEUREN[3]
                                                      for k in bw.kleur_knoppen),
       "markeerstift: geel, en die kleur is gekozen")
+klopt(names(bw.kleur_knoppen) == _colours, f"B529: ... and in the editor ({names(bw.kleur_knoppen)})")
 QTest.mousePress(doek, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, punt(30, 60))
 QTest.mouseMove(doek, punt(200, 60))
 QTest.mouseRelease(doek, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, punt(200, 60))

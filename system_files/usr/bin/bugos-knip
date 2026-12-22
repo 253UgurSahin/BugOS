@@ -46,7 +46,8 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, 
                                QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 DIM = QColor(10, 10, 14, 120)          # het donkere waas over wat je niet kiest
-PEN_KLEUREN = ["#DE2F3E", "#16171C", "#3D7BE0", "#F2C200"]   # red, black, blue, yellow (step 12)
+PEN_KLEUREN = ["#DE2F3E", "#16171C", "#3D7BE0", "#F2C200"]   # (step 12)
+COLOUR_NAMES = dict(zip(PEN_KLEUREN, (t("Rood", "Red"), t("Zwart", "Black"), t("Blauw", "Blue"), t("Geel", "Yellow"))))
 # The drawing tools of both the frozen screen and the editor: (name, icon, label, key). The editor adds the eraser.
 DRAW_TOOLS = (("pen", "potlood", t("Pen", "Pen"), "P"),
               ("markeer", "markeer", t("Markeerstift", "Highlighter"), "H"),
@@ -131,8 +132,8 @@ def colour_button(kl: str) -> QPushButton:
     k.setCheckable(True)
     k.setFixedSize(px(24), px(24))
     k.setCursor(Qt.CursorShape.PointingHandCursor)
-    k.setAccessibleName(t("Kleur", "Colour") + " " + kl)
-    k.setToolTip(t("Kleur", "Colour"))
+    k.setAccessibleName(COLOUR_NAMES[kl])
+    k.setToolTip(platte_tip(COLOUR_NAMES[kl]))
     k.setProperty("kleur", kl)
     k.setFocusPolicy(Qt.FocusPolicy.TabFocus)      # as tool_button: Tab only, not a mouse click
     achter = rustig.achter()
