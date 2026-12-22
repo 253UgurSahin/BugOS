@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import bugos_phone_link as phone_link
-from bugos_ui import LIJN, button_text, lijn_icoon, start, t
+from bugos_ui import LIJN, button_text, for_once, lijn_icoon, start, t
 from bugos_ui import vraag_ja as _vraag_ja, vraag_tekst as _vraag_tekst
 from bugos_shell import VraagDialoog
 from bugos_desktop import app_mappen, lees_bureaublad, quarantine_can_start, vertaald
@@ -177,7 +177,7 @@ class Bewerken:
 
         punt: in de coördinaten van de tegels (viewport), of None (een lege map). toetsenbord: geopend met de
         Menu-toets: dan geldt wat er gekozen is, ook als het punt niet op een tegel valt."""
-        m = QMenu(self)
+        m = for_once(QMenu(self))
 
         def actie(ic: str, tekst: str, doe, aan: bool = True):
             a = m.addAction(lijn_icoon(ic, "tekst", 18, gekozen=None), tekst)

@@ -42,8 +42,8 @@ import bugos_teksteditor_vergelijk as tv  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_recent import remembers_recent  # noqa: E402
 from bugos_shell import VraagDialoog  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, Knop, Voortgang, button_text, label, lijn_icoon, maak_app, platte_tip,  # noqa: E402
-                      start, t, uitvoeren, vraag_ja, vraag_tekst)
+from bugos_ui import (CONFIG, K, Banner, Knop, Voortgang, button_text, for_once, label, lijn_icoon, maak_app,  # noqa: E402
+                      platte_tip, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from bugos_titlebar import TitleBar, TitleTabBar, fitted_font  # noqa: E402
 from PySide6.QtCore import (QDateTime, QEvent, QFileInfo, QFileSystemWatcher, QLocale, QObject, QPoint, QPointF,  # noqa: E402
                             QRect, QRectF, QSize, Qt, QTimer, Signal)
@@ -849,7 +849,7 @@ class Blad(QPlainTextEdit):
 
     def contextMenuEvent(self, e) -> None:  # noqa: N802
         """Ons eigen menu, in gewone woorden (het menu van Qt is Engels en noemt 'Insert Unicode control character')."""
-        menu = QMenu(self)
+        menu = for_once(QMenu(self))
         heeft_keus = self.textCursor().hasSelection()
         alleen_lezen = self.isReadOnly()
 
@@ -2416,7 +2416,7 @@ class Teksteditor(QWidget):
         if i < 0:
             return
         blad = self.tabs.tabData(i)
-        menu = QMenu(self)
+        menu = for_once(QMenu(self))
         menu.addAction(lijn_icoon("kruis", "tekst", 18), t("Sluiten", "Close")).triggered.connect(
             lambda: self.sluit_blad(blad))
         andere = menu.addAction(t("Andere tabbladen sluiten", "Close other tabs"))

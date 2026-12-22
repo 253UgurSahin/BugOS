@@ -7,8 +7,8 @@ from __future__ import annotations
 import threading
 from contextlib import contextmanager
 
-from bugos_ui import (K, Chip, FilterList, Knop, Pagina, Rij, Schuif, StreepKnop, Venster, Zoekveld, button_text, kde_instelling,
-                      label, lijn_icoon, ronde_knop, px, schaal_css, schermmaat, t, thread_run, zoeksleutel)
+from bugos_ui import (K, Chip, FilterList, Knop, Pagina, Rij, Schuif, StreepKnop, Venster, Zoekveld, button_text, for_once,
+                      kde_instelling, label, lijn_icoon, ronde_knop, px, schaal_css, schermmaat, t, thread_run, zoeksleutel)
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QBoxLayout, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLayout,
@@ -566,7 +566,7 @@ def schuifje(aan: bool, omgezet) -> Schuif:
 
 def menu_bij(knop: QWidget, items: list[tuple[str, str, object]]) -> None:
     """Een klein menu onder een knop: [(icoon, tekst, actie), ...]."""
-    m = QMenu(knop)
+    m = for_once(QMenu(knop))
     for ic, tekst, actie in items:
         a = m.addAction(lijn_icoon(ic, "tekst", 18, gekozen=None), button_text(tekst))
         a.triggered.connect(lambda _c=False, f=actie: f())

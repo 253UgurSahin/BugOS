@@ -437,6 +437,13 @@ class Chip(QLabel):
                            f"font-size:{bugos_ui.px(12)}px;font-weight:600;")
 
 
+def for_once(menu: QMenu) -> QMenu:
+    """A menu that is made for one time (a right click, a "…" button) goes away when it closes. Without this a QMenu stays in memory
+    for as long as its parent is there (B420). Not for a part of another menu: that closes and opens again."""
+    menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    return menu
+
+
 def announce(widget: QWidget, text: str) -> None:
     """Let the screen reader say a message that appears by itself, like the result of a button. (Qt on Linux does pass this
     event on, and not an Alert: B405.) After the running code: the message is on the screen by then, or it is not and nobody

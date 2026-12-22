@@ -789,6 +789,22 @@ _seen = [len(_qml_guessed("", x)) for x in (
     "Text { text: model.name }", "Text { text: model.name; textFormat: Text.PlainText }", 'Text { text: root.tr("Weg", "Gone") }',
     "Item { ToolTip.text: model.name }", 'Item { ToolTip.text: open ? root.tr("Dicht", "Close") : root.tr("Open", "Open") }')]
 klopt(_seen == [1, 0, 0, 1, 0], f"texts: and the same in QML ({_seen})")
+# B420: a menu that a function makes for one time, for a right click or a "…" button, goes away when it closes: for_once. A QMenu
+# with a parent stays in memory for as long as that is there: 31 kB for each right click in Files.
+_KEPT = {"bugos-knip.__init__", "bugos-rekenmachine._maak_menu",        # one menu for the whole window
+         "bugos-teksteditor._submenu", "bugos-muziek._playlist_menu",   # a part of another menu
+         "bugos_webview.menu"}                                          # contextMenuEvent throws it away, also when it is empty
+
+
+def _menus_left(name: str, source: str) -> set[str]:
+    calls = [(f, c) for f in ast.walk(ast.parse(source)) if isinstance(f, ast.FunctionDef)
+             and not re.search("WA_DeleteOnClose|deleteLater", ast.unparse(f)) for a in ast.walk(f)
+             if isinstance(a, ast.Assign) and isinstance(a.targets[0], ast.Name) for c in ast.walk(a.value) if isinstance(c, ast.Call)]
+    once = {id(c.args[0]) for _f, c in calls if _name_of(c.func) == "for_once"}
+    return {f"{name}.{f.name}" for f, c in calls if _name_of(c.func) == "QMenu" and id(c) not in once}
+
+
+_left = set()
 _html = []
 for _p in sorted(_vm.BRONNEN.rglob("*")):
     if not _p.is_file() or "__pycache__" in _p.parts:
@@ -796,6 +812,7 @@ for _p in sorted(_vm.BRONNEN.rglob("*")):
     _kop = _p.read_bytes()[:40]
     if _p.suffix == ".py" or _kop.startswith(b"#!/usr/bin/python3"):
         _html += _guessed(_p.name, _p.read_text(encoding="utf-8"))
+        _left |= _menus_left(_p.stem, _p.read_text(encoding="utf-8"))
     elif _p.suffix == ".qml":
         _html += _qml_guessed(_p.name, _p.read_text(encoding="utf-8"))
     elif _p.suffix == ".sh" or _kop.startswith(b"#!/usr/bin/bash"):     # notify-send with a variable, and no note_text
@@ -803,6 +820,8 @@ for _p in sorted(_vm.BRONNEN.rglob("*")):
             r"^[^#\n]*\bnotify-send -(?:\\\n|[^\n])*", _p.read_text(encoding="utf-8"), re.M)
             if re.search(r"(?<!=\")(?<!\\)\$[\w{]", x) and "note_text" not in x]
 klopt(not _html, f"texts: Qt and the notifications take no name from outside for HTML ({len(_html)} may: {'; '.join(_html)})")
+klopt(_left == _KEPT, f"menus: one that a function makes goes away when it closes, with for_once (not: {sorted(_left - _KEPT)}; "
+      f"gone from this test: {sorted(_KEPT - _left)})")
 
 from bugos_base import note_text  # noqa: E402
 _text = '<b>Song</b> & <a href="https://example.org">more</a>\n&lt; \u202e'

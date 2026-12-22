@@ -12,7 +12,7 @@ import os
 import shutil
 from pathlib import Path
 
-from bugos_ui import lijn_icoon, platte_tip, start, t
+from bugos_ui import for_once, lijn_icoon, platte_tip, start, t
 from bugos_drives import (
     ESP_TYPES, LINUX_BOOT_TYPES, LINUX_FS, LINUX_SYSTEM_TYPES, MAX_NAAM, VERBORGEN_FS, VERBORGEN_TYPES, WINDOWS_TYPES,
     Schijf, _alle, _identiteit, _is_boot_deel, _plekken_van, dicht_stappen, efi_computer, fstab_noemt, fstab_sleutels,
@@ -85,7 +85,7 @@ class Schijven:
 
     def schijf_menu(self, x: Schijf) -> QMenu:
         """Alles wat je met een stick of schijf kunt doen, in één rustig menu."""
-        m = QMenu(self)
+        m = for_once(QMenu(self))
 
         def actie(ic: str, tekst: str, doe, aan: bool = True, kleur_: str = "tekst") -> None:
             a = m.addAction(lijn_icoon(ic, kleur_, 18, gekozen=None), tekst)

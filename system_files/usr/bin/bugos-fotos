@@ -27,8 +27,8 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 import bugos_fotos as fo  # noqa: E402
 import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, TitleLabel, label, lijn_icoon, maak_app,  # noqa: E402
-                      platte_tip, ronde_knop, start, t, uitvoeren, vraag_ja)
+from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, TitleLabel, for_once, label, lijn_icoon,  # noqa: E402
+                      maak_app, platte_tip, ronde_knop, start, t, uitvoeren, vraag_ja)
 from bugos_titlebar import text_width  # noqa: E402
 from PySide6.QtCore import (QBuffer, QDateTime, QEvent, QFile, QFileSystemWatcher, QIODevice, QLocale,  # noqa: E402
                             QMimeData, QObject, QPointF, QRectF, QRunnable, QSize, QStandardPaths, Qt, QThreadPool,
@@ -1630,7 +1630,7 @@ class Fotos(QWidget):
             self._melding_klok.start()
 
     def _meer_menu(self) -> None:
-        menu = QMenu(self)
+        menu = for_once(QMenu(self))
         self._vul_menu(menu)
         menu.exec(self.k_meer.mapToGlobal(self.k_meer.rect().bottomLeft()))
 

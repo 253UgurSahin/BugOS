@@ -33,7 +33,7 @@ from bugos_tasks_ui import (
     HEAT_ROLE, REGEL_ROL, SORTEER_ROL, TOTAAL, Plooi, app_icoon, meter_fraction, procent_tekst, rate_text, sort_value,
 )
 from bugos_shell import als_dialoog
-from bugos_ui import K, Knop, Pagina, Segment, label, platte_tip, px, start, t, vraag_ja
+from bugos_ui import K, Knop, Pagina, Segment, for_once, label, platte_tip, px, start, t, vraag_ja
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QShortcut, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
@@ -652,7 +652,7 @@ class AdvancedPages:
 
     def maak_proces_menu(self, taak: bt.Taak | None, regel: bt.ProcesRegel | None) -> QMenu:
         """The right-click menu of a row on the Processes page (or of a process on Details)."""
-        menu = QMenu(self)
+        menu = for_once(QMenu(self))
         beschermd = taak.beschermd or not taak.eigen if taak is not None else regel.beschermd
         hoofd = regel if regel is not None else self.hoofdproces(taak)
         if taak is not None:
@@ -1048,7 +1048,7 @@ class AdvancedPages:
         d = self.diensten.gekozen()
         if d is None:
             return
-        menu = QMenu(self)
+        menu = for_once(QMenu(self))
         for actie, tekst in (("start", t("Starten", "Start")), ("stop", t("Stoppen", "Stop")),
                              ("restart", t("Opnieuw starten", "Restart"))):
             a = menu.addAction(tekst, lambda x=actie: self.dienst_actie(x))

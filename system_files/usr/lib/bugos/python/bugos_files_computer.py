@@ -28,8 +28,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from bugos_ui import (K, Knop, button_text, label, lijn, lijn_icoon, lijn_pixmap, platte_tip, px, sectie_met_knop, start, t,
-                      zet_label_icoon)
+from bugos_ui import (K, Knop, button_text, for_once, label, lijn, lijn_icoon, lijn_pixmap, platte_tip, px, sectie_met_knop,
+                      start, t, zet_label_icoon)
 from bugos_desktop import app_info, mooie_naam
 from bugos_drives import koppelingen, mooie_maat
 from bugos_files_plekken import Afgebroken, RUIMTE_SOORTEN, eigen_ruimte, plekken, tel_map, thuis, voorbeeld_ruimte
@@ -919,7 +919,7 @@ class Computer:
 
     def ruimte_menu(self) -> QMenu:
         """Ruimte maken: de prullenbak leegmaken, of zien wat ruimte inneemt."""
-        m = QMenu(self)
+        m = for_once(QMenu(self))
         zien = m.addAction(lijn_icoon("zoek", "tekst", 18, gekozen=None),
                            t("Zien wat ruimte inneemt", "See what takes up space"))
         zien.triggered.connect(lambda _c=False: self.toon_grootste())

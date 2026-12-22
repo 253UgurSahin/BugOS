@@ -18,7 +18,7 @@ from bugos_drives import (
 )
 from bugos_files_schijven import EIGEN_HULP, kan_eigen_maken
 from bugos_ui import (
-    K, LIJN, TINTEN, Chip, Kaart, Knop, Melding, TitleBar, label, lijn_icoon, pagina, platte_tip, px, ronde_knop,
+    K, LIJN, TINTEN, Chip, Kaart, Knop, Melding, TitleBar, for_once, label, lijn_icoon, pagina, platte_tip, px, ronde_knop,
     schuifbaar, start, t, vraag_ja, vraag_tekst, zet_label_icoon,
 )
 from PySide6.QtCore import QObject, QPointF, QProcess, QRectF, QSize, Qt, QTimer, Signal
@@ -444,7 +444,7 @@ class Schijven(QWidget):
         return a
 
     def station_menu(self, s: bd.Station) -> QMenu:
-        m = QMenu(self)
+        m = for_once(QMenu(self))
         m.setToolTipsVisible(True)
         reden, oud = bd.wis_station_bezwaar(s.ruw)
         if not s.systeem and s.soort != "cd":
@@ -461,7 +461,7 @@ class Schijven(QWidget):
         return m
 
     def deel_menu(self, s: bd.Station, d: bd.Deel) -> QMenu:
-        m = QMenu(self)
+        m = for_once(QMenu(self))
         m.setToolTipsVisible(True)
         beheer = bd.beheer_bezwaar(s.ruw, d.ruw)
         if d.wortel or d.fs:

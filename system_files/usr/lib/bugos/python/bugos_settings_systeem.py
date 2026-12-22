@@ -25,7 +25,7 @@ import bugos_update_progress as up
 from bugos_base import note_text
 from bugos_hardware import installed_memory
 from bugos_pages import logo_icoon
-from bugos_ui import (K, Chip, Groep, Kaart, Knop, Rij, bestaat, disk_full, draai, label, lijn, sectie, start, t,
+from bugos_ui import (K, Chip, Groep, Kaart, Knop, Rij, bestaat, disk_full, draai, for_once, label, lijn, sectie, start, t,
                       vraag_ja, zet_label_icoon)
 from bugos_settings_onderdelen import (Blad, Keuzes, Sein, beta_next_to, beta_row, in_order, log_hidden, op_achtergrond,
                                        schuifje, tegelijk)
@@ -1204,7 +1204,7 @@ class SpelenPagina(Schakelaars, Blad):
 
     def game_menu(self, key: str) -> QMenu:
         """The choices of one game: Game mode, and HDR when a screen can do HDR."""
-        menu = QMenu(self)
+        menu = for_once(QMenu(self))
         choice = gp.profile(self.games_data, key)
         sections = [("game_mode", t("Game-modus", "Game mode"), gp.GAME_MODE_CHOICES, self.GAME_MODE_LABELS)]
         if self.hdr_present:

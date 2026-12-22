@@ -30,7 +30,7 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 import bugos_ui  # noqa: E402
 import bugos_uitpakken as up  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
-from bugos_ui import (K, Banner, KeuzeKaart, Knop, SchakelRij, label, lijn_icoon, maak_app,  # noqa: E402
+from bugos_ui import (K, Banner, KeuzeKaart, Knop, SchakelRij, for_once, label, lijn_icoon, maak_app,  # noqa: E402
                       sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from bugos_base import fit_name, platte_tip, real_name, visible_name  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
@@ -1209,7 +1209,7 @@ class Uitpakken(QWidget):
         knoop = self.lijst.itemAt(punt)
         if knoop is not None and not knoop.isSelected():
             self.lijst.setCurrentItem(knoop)
-        m = QMenu(self)
+        m = for_once(QMenu(self))
         namen = self.gekozen_namen()
         if len(namen) == 1 and knoop is not None and not knoop.data(1, NAAM):
             a = m.addAction(lijn_icoon("openen", "tekst", 18, gekozen=None), t("Openen", "Open"))

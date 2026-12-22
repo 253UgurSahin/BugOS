@@ -1890,7 +1890,7 @@ while not _uit and _k.elapsed() < 10000:
 klopt(_uit == [False] and _teken.exists(), "U141: mislukt het hernoemen of repareren, dan gaat de schijf toch weer open")
 
 # ============================================================== C: bevindingen uit de VM-test (tester C2) ===
-from PySide6.QtCore import QPoint, QPointF  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, QTimer  # noqa: E402
 from PySide6.QtGui import QContextMenuEvent, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -1911,6 +1911,17 @@ def _teksten(m) -> list[str]:
 
 def _idx(naam):
     return venster.sorteer.mapFromSource(venster.model.index(str(_c / naam)))
+
+
+# B420: the menu of a right click goes away when it closes. All of them stayed in memory, for as long as the window was open.
+_there = len(venster.findChildren(_Menu128))
+for _ in range(3):
+    QTimer.singleShot(0, lambda: app.activePopupWidget().close())
+    venster.menu(venster.lijst.visualRect(_idx("brief.txt")).center())
+for _ in range(5):
+    app.processEvents()
+_there = len(venster.findChildren(_Menu128)) - _there
+klopt(_there == 0, f"B420: three right clicks leave no menu in memory ({_there} left)")
 
 
 # C-01: het menu op een tegel en op het lege vlak, zoals in de Verkenner van Windows.

@@ -31,8 +31,8 @@ import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
 import bugos_mpris  # noqa: E402
-from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Segment, TitleBar, button_text, label, lijn_icoon,  # noqa: E402
-                      maak_app, name_clear_button, platte_tip, ring_zichtbaar, ronde_knop, sectie, start, t, uitvoeren,
+from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Segment, TitleBar, button_text, for_once, label,  # noqa: E402
+                      lijn_icoon, maak_app, name_clear_button, platte_tip, ring_zichtbaar, ronde_knop, sectie, start, t, uitvoeren,
                       vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QAbstractTableModel, QBuffer, QEvent, QIODevice, QLocale, QModelIndex, QPoint,  # noqa: E402
                             QRect, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
@@ -1284,7 +1284,7 @@ class Muziek(QWidget):
             QCoreApplication.processEvents()
 
     def _mappen_menu(self) -> None:
-        m = QMenu(self)
+        m = for_once(QMenu(self))
         for map_ in self.inst["mappen"]:
             sub = m.addMenu(lijn_icoon("map", "tekst", 18, gekozen=None), button_text(map_))
             a = sub.addAction(t("Openen in Bestanden", "Open in Files"))
@@ -1718,7 +1718,7 @@ class Muziek(QWidget):
         items = [it.data(DATA) for it in self.v_wachtrij.selectedItems()]
         if not items:
             return
-        m = QMenu(self)
+        m = for_once(QMenu(self))
         a = m.addAction(lijn_icoon("afspelen", "tekst", 18, gekozen=None), t("Afspelen", "Play"))
         a.triggered.connect(lambda: self._wachtrij_gekozen(self.v_wachtrij.currentItem()))
         a = m.addAction(lijn_icoon("kruis", "tekst", 18, gekozen=None), t("Uit de wachtrij halen", "Remove from queue"))
@@ -1731,7 +1731,7 @@ class Muziek(QWidget):
         if not rijen:
             return
         paden = [model.rijen[r].pad for r in rijen]
-        m = QMenu(self)
+        m = for_once(QMenu(self))
         a = m.addAction(lijn_icoon("afspelen", "tekst", 18, gekozen=None), t("Afspelen", "Play"))
         a.triggered.connect(lambda: self.speel_lijst([model.rijen[r] for r in rijen], 0) if len(rijen) > 1
                             else self.speel_lijst(model.rijen, rijen[0]))
@@ -1824,7 +1824,7 @@ class Muziek(QWidget):
         return (f"{n.artiest} - {n.toon_titel}" if n.artiest else n.toon_titel), n.duur
 
     def _playlist_menu(self, paden: list[str], ouder: QWidget | None = None) -> QMenu:
-        m = QMenu(t("Aan afspeellijst toevoegen", "Add to playlist"), ouder or self)
+        m = QMenu(t("Aan afspeellijst toevoegen", "Add to playlist"), ouder) if ouder else for_once(QMenu(self))
         m.setIcon(lijn_icoon("afspeellijst", "tekst", 18, gekozen=None))
         for name in self.lists.names():
             if self.detail_soort == "lijst" and name == self.detail_sleutel and \
@@ -1901,7 +1901,7 @@ class Muziek(QWidget):
         self.v_detail.setCurrentIndex(self.m_detail.index(row + step, 0))
 
     def _playlist_more(self) -> None:
-        m = QMenu(self)
+        m = for_once(QMenu(self))
         a = m.addAction(lijn_icoon("potlood", "tekst", 18, gekozen=None), t("Naam wijzigen…", "Rename…"))
         a.triggered.connect(self.rename_playlist)
         a = m.addAction(lijn_icoon("opslaan", "tekst", 18, gekozen=None), t("Opslaan als bestand…", "Save as file…"))
@@ -2193,7 +2193,7 @@ class Muziek(QWidget):
         if it is None:
             return
         st: ml.Station = it.data(0, DATA)
-        m = QMenu(self)
+        m = for_once(QMenu(self))
         a = m.addAction(lijn_icoon("afspelen", "tekst", 18, gekozen=None), t("Afspelen", "Play"))
         a.triggered.connect(lambda: self.play_station(st))
         if self.is_mine(st):

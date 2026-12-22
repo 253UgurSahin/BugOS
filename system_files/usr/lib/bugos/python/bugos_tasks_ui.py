@@ -18,7 +18,7 @@ from bugos_tasks_kit import (  # noqa: F401  (passed on: the window and the test
     TmCard, TmTable, meter_fraction, meter_kleur, split_number, tm_page, whole_percent,
 )
 from bugos_tasks_kit import stijl as kit_stijl
-from bugos_ui import TAAL, K, Knop, Schuif, label, lijn_icoon, platte_tip, px, schaal_css, t, thread_run
+from bugos_ui import TAAL, K, Knop, Schuif, for_once, label, lijn_icoon, platte_tip, px, schaal_css, t, thread_run
 
 # De breedte van de kolommen Processor en Geheugen (kop en regels gelijk), bij gewone letters.
 KOLOM_PROCESSOR, KOLOM_GEHEUGEN = 90, 96
@@ -840,7 +840,7 @@ class ProcesTabel(TmTable):
         """Right-click on the header (advanced view): switch columns on or off, like Windows."""
         if not self.kiesbaar:
             return
-        menu = QMenu(self)
+        menu = for_once(QMenu(self))
         koppen = ProcesModel.koppen()
         for kolom in range(1, ProcesModel.KOLOMMEN):
             actie = menu.addAction(koppen[kolom])

@@ -41,7 +41,7 @@ import sys
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 # Eerst bugos_ui: die laadt zelf bugos_widgets en bugos_shell (de onderdelen gebruiken elkaar).
-from bugos_ui import IcoonChip, Knop, maak_app, px, schermmaat, t, vrije_ruimte  # noqa: E402
+from bugos_ui import IcoonChip, Knop, for_once, maak_app, px, schermmaat, t, vrije_ruimte  # noqa: E402
 # bugos_ui zelf: DISPLAY (de letter van de kop), TITELBALK en kleur(). Die lezen we pas bij het tekenen, via de module:
 # maak_app en zet_thema (licht/donker) zetten ze daar, en dan tekent het venster meteen met de goede.
 import bugos_ui  # noqa: E402
@@ -217,7 +217,7 @@ class Bericht(QTextEdit):
         QGuiApplication.clipboard().setText(gekozen or self.hele_tekst())
 
     def _menu(self, plek) -> None:
-        menu = QMenu(self)
+        menu = for_once(QMenu(self))
         menu.addAction(t("Kopiëren", "Copy"), self.kopieer)
         menu.exec(self.viewport().mapToGlobal(plek))
 

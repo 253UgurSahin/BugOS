@@ -32,7 +32,7 @@ import bugos_ui  # noqa: E402
 from bugos_base import platte_tip  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_titlebar import DETAIL_LINE, TitleBar, TitleTabBar  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, KeuzeKaart, Knop, button_text, label, lijn_icoon, maak_app,  # noqa: E402
+from bugos_ui import (CONFIG, K, Banner, KeuzeKaart, Knop, button_text, for_once, label, lijn_icoon, maak_app,  # noqa: E402
                       name_clear_button, ronde_knop, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QBuffer, QEvent, QFileSystemWatcher, QIODevice, QLocale, QMargins, QModelIndex,  # noqa: E402
                             QPoint, QPointF, QRect, QRectF, QSize, QSizeF, QStandardPaths, Qt, QTimer, QUrl, Signal)
@@ -2576,7 +2576,7 @@ class PdfLezer(QWidget):
         b = self.blad()
         if b is None:
             return
-        menu = QMenu(self)
+        menu = for_once(QMenu(self))
         stand = b.zoom_stand()
         for naam, waarde in ((t("Passende breedte (Ctrl+0)", "Fit width (Ctrl+0)"), "breedte"),
                              (t("Hele pagina (Ctrl+9)", "Whole page (Ctrl+9)"), "pagina")):

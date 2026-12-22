@@ -30,7 +30,7 @@ import bugos_ui  # noqa: E402
 from bugos_base import visible_name  # noqa: E402
 from bugos_shell import vraag_ja, vraag_tekst  # noqa: E402
 from bugos_titlebar import TitleBar, TitleTabBar  # noqa: E402
-from bugos_ui import (CONFIG, K, label, lijn_icoon, maak_app, name_clear_button, platte_tip, ronde_knop,  # noqa: E402
+from bugos_ui import (CONFIG, K, for_once, label, lijn_icoon, maak_app, name_clear_button, platte_tip, ronde_knop,  # noqa: E402
                       start, t, uitvoeren)
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, QSocketNotifier, Qt, QTimer, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QFontMetricsF,  # noqa: E402
@@ -1389,7 +1389,7 @@ class Terminal(QWidget):
 
     def veld_menu(self, plek) -> None:
         v = self.veld()
-        m = QMenu(self)
+        m = for_once(QMenu(self))
         adres = v.link_onder(plek)
         if adres:
             m.addAction(lijn_icoon("wereld", "tekst2", 18), t("Adres openen", "Open address"),
@@ -1589,7 +1589,7 @@ class Terminal(QWidget):
 
     def _tab_menu(self, plek) -> None:
         i = self.tabs.tabAt(plek)
-        m = QMenu(self)
+        m = for_once(QMenu(self))
         m.addAction(self.a_nieuw)
         m.addAction(self.a_splits)
         if i >= 0:

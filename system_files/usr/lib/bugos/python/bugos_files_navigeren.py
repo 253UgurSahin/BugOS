@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 
 from bugos_base import button_text, is_damaged, visible_name
-from bugos_ui import lijn_icoon, platte_tip, px, t, zet_label_icoon
+from bugos_ui import for_once, lijn_icoon, platte_tip, px, t, zet_label_icoon
 from bugos_drives import NoAnswer, Schijf, andere_plekken, mooie_maat, schijven
 from bugos_files_onderdelen import EXTRA_ROL
 from bugos_files_plekken import (PAD_ROL, eigen_ruimte, plek_namen, plekken, schijf_van, thuis, vastgezet, zet_vast,
@@ -447,7 +447,7 @@ class Navigeren:
     def vast_menu(self, pad: Path):
         """Right-click on a pinned folder in the sidebar: open it, or unpin it."""
         from PySide6.QtWidgets import QMenu
-        m = QMenu(self)
+        m = for_once(QMenu(self))
         a = m.addAction(lijn_icoon("map_open", "tekst", 18, gekozen=None), t("Openen", "Open"))
         a.triggered.connect(lambda _c=False, p=pad: self.ga_naar(p))
         a = m.addAction(lijn_icoon("punaise", "tekst", 18, gekozen=None),
