@@ -2773,6 +2773,23 @@ _start_data_f4 = (ROOT / "system_files/usr/bin/bugos-start-data").read_text()
 klopt('"kiezen": ("qdbus6", "org.kde.LogoutPrompt", "/LogoutPrompt", "promptAll")' in _start_data_f4,
       "bugos-start-data --aan-uit kiezen: Plasma's shut-down screen with every choice")
 
+# A monitor with a notification on it goes away (the dock, a TV that goes off): KWin closes the window of the cards. It has
+# to open again, on a monitor that is left. It stayed 'visible' without a window: with an urgent card, which waits for you,
+# no notification of any program was shown any more until you signed in again (B195).
+meldingen.zet([{"id": 90, "app": "Disks", "icoon": "", "kop": "Disk is failing", "tekst": "", "knoppen": [],
+                "standaard": False, "dringend": True}])
+wacht()
+_cards, _shown = venster("meldingVenster"), []
+_cards.visibleChanged.connect(lambda *_: _shown.append(_cards.isVisible()))
+klopt(_cards.isVisible(), "an urgent notification is on the screen")
+_cards.close()
+wacht(600)
+klopt(_shown == [False, True], f"KWin closes the notifications with their monitor: they open again ({_shown})")
+_cards.close()
+meldingen.zet([])
+wacht(600)
+klopt(not _cards.isVisible(), "no card any more: they stay away")
+
 # The same shell on two monitors, in its own process: offscreen Qt gets its screens when it starts.
 import subprocess  # noqa: E402
 

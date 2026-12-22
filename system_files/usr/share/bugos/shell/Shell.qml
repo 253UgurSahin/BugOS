@@ -1371,13 +1371,26 @@ Houder {
     // ------------------------------------------------------------------------------------- meldingen
     property var cardsShown: []   // ids of the notification cards already on screen (they slide in only once)
     property LaagVenster meldingVenster: LaagVenster {
+        id: cardWindow
         objectName: "meldingVenster"
         soort: "melding"
         marge: 12
         screen: root.hoofdScherm
         width: 380
         height: Math.max(1, kaartjes.implicitHeight)
-        visible: meldingen.lijst.length > 0
+        // KWin closes this window when its monitor goes away. Make a new one a moment later, on a monitor that is left; the
+        // cards stayed invisible, and an urgent one, which waits for you, kept every later card away as well (B195).
+        property bool closed: false
+        visible: meldingen.lijst.length > 0 && !closed
+        onCloseRequested: {
+            closed = true
+            reopen.restart()
+        }
+        Timer {
+            id: reopen
+            interval: 300
+            onTriggered: cardWindow.closed = false
+        }
 
         Column {
             id: kaartjes
