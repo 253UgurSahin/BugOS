@@ -90,6 +90,8 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
   window). Wine writes its stamp `.update-timestamp` with a Windows line end (`\r\n`); until 2026-12-14 BugOS did not
   remove the `\r`, so it "updated Windows programs" at every start. Not while another Windows program runs: waiting for
   the update would stop that program after a minute (`wineserver -k`); the update then waits for a later start.
+  A program that you open during the update waits for it, as during the first preparation (one lock,
+  `exe.prepare.lock`). Both steps stop after 10 minutes when Wine hangs.
 - **Diagnostic log**: `~/.cache/bugos/exe.log` has the last runs (the ones before it are in `exe.log.1`): BugOS's steps
   (Windows folder update, colours, start, exit code, a hang and what you chose) and Wine's error messages, at most about
   1 MB of Wine output per run. Every line starts with the number of its run (`[pid]`), because Windows programs often

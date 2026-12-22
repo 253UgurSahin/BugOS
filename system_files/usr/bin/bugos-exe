@@ -628,11 +628,22 @@ fout_kort() {
 # scherm wil), dan nog één keer gewoon, met scherm: liever een Wine-venster dan geen Windows-programma's.
 # Daarna wachten tot de Wine-achtergronddienst (wineserver) van dat klaarzetten weg is: anders zou het programma
 # straks in die sessie zonder scherm starten en zie je zijn venster niet. Hoogstens een minuut, dan stoppen we hem.
+# A Wine that hangs is stopped after 10 minutes, as with an update (below). --foreground: no process group of its own,
+# so stopping BugOS stops this too.
 wine_klaarzetten() {
-    if ! env -u DISPLAY -u WAYLAND_DISPLAY WINEDEBUG="$WINE_FOUTEN" wineboot --init >/dev/null 2> >(wine_log); then
-        log "wineboot --init without a screen did not work: once more with a screen"
+    local code=0
+    env -u DISPLAY -u WAYLAND_DISPLAY WINEDEBUG="$WINE_FOUTEN" timeout --foreground 600 wineboot --init \
+        >/dev/null 2> >(wine_log) || code=$?
+    if [ "$code" != 0 ]; then
+        log "wineboot --init without a screen did not work ($code): once more with a screen"
         wineserver -k >/dev/null 2>&1
-        WINEDEBUG="$WINE_FOUTEN" wineboot --init >/dev/null 2> >(wine_log) || return
+        code=0
+        WINEDEBUG="$WINE_FOUTEN" timeout --foreground 600 wineboot --init >/dev/null 2> >(wine_log) || code=$?
+    fi
+    if [ "$code" != 0 ]; then
+        log "wineboot --init did not work ($code)"
+        wineserver -k >/dev/null 2>&1   # what still runs would go on in a folder that is thrown away next
+        return "$code"
     fi
     wine_klaar_wachten
     return 0
@@ -684,9 +695,10 @@ wine_draait() {
     ! timeout 2 wineserver -w >/dev/null 2>&1
 }
 
-# One run at a time prepares the Windows folder. A second Windows program that is opened meanwhile waits for the first
-# one, instead of moving its half-made folder away (then neither of them started). The kernel drops a flock when a run
-# is killed. Wine's own processes inherit it, so a folder that Wine is still making stays locked even then.
+# One run at a time prepares or updates the Windows folder. A second Windows program that is opened meanwhile waits for
+# the first one. Without that it moved the half-made folder away (then neither of them started), or it started in the
+# session of the update and was stopped with it a minute later. The kernel drops a flock when a run is killed. Wine's
+# own processes inherit it, so a folder that Wine is still making stays locked even then.
 PREPARE_LOCK="$EXE_LOG_DIR/exe.prepare.lock"
 # Exit code 75: another run has the lock. Any other error (no lock file on a full or read-only disk): go on without
 # it, the preparation itself then says what is wrong.
@@ -712,6 +724,13 @@ prepare_windows_folder() {
         wine_klaarzetten || code=$?
         # A half-made Windows folder does not work later either: away with it, the next start makes it again.
         [ "$code" = 0 ] || rm -rf -- "$WINEPREFIX"
+    elif wine_bijwerken_nodig && ! wine_draait; then
+        # Without a screen, like the first time; if it does not work, Wine does it itself when the program starts.
+        log "Windows folder needs an update (stamp $(head -c 40 "$WINEPREFIX/.update-timestamp" 2>/dev/null | tr -d '\r\n')): wineboot -u"
+        env -u DISPLAY -u WAYLAND_DISPLAY WINEDEBUG="$WINE_FOUTEN" timeout --foreground 600 wineboot -u \
+            >/dev/null 2> >(wine_log)
+        log "wineboot -u done ($?)"
+        wine_klaar_wachten
     fi
     # By hand: a process that Wine left behind may still have the lock file open.
     flock --unlock 9 2>/dev/null
@@ -745,16 +764,38 @@ voortgang_klaar() {
     MELDING_ID=""
 }
 
-if ! wine_compleet || folder_in_progress; then
+# An update does not happen while other Windows programs run: it would then happen in their session, and waiting for it
+# to end would stop them after a minute (wineserver -k). Wine itself also only updates when its background service
+# starts, so the update just waits for a start without other Windows programs.
+# Wine writes its stamp when the update begins. So first look at the stamp, then whether another run is busy with it.
+UPDATE=0
+if wine_compleet && wine_bijwerken_nodig; then
+    if wine_draait && ! folder_in_progress; then
+        log "Windows folder needs an update, but Windows programs are running: not now"
+    else
+        UPDATE=1
+    fi
+fi
+if ! wine_compleet || [ "$UPDATE" = 1 ] || folder_in_progress; then
     WACHT_TITEL="$(t "Even geduld..." "Please wait...")"
-    WACHT_TEKST="$(t "De eerste keer zet BugOS alles klaar voor Windows-programma's. Dit duurt een paar minuten; je kunt intussen gewoon doorwerken." \
-        "The first time, BugOS prepares everything for Windows programs. This takes a few minutes; you can keep working.")"
+    # Another run is busy with a folder that has BugOS's colours (below), so with one that was used before: an update.
+    if wine_compleet && { [ "$UPDATE" = 1 ] || [ -f "$WINEPREFIX/.bugos-kleuren" ]; }; then
+        BUSY_TITLE="$(t "BugOS werkt Windows-programma's bij" "BugOS is updating Windows programs")"
+        BUSY_NOTE="$(t "Na een update van BugOS hoort dit één keer." "This happens once after a BugOS update.")"
+        WACHT_TEKST="$(t "Na een update van BugOS hoort dit één keer. Daarna start \"$TOON\" vanzelf." \
+            "This happens once after a BugOS update. Then \"$TOON\" starts by itself.")"
+    else
+        BUSY_TITLE="$(t "BugOS zet Windows-programma's klaar" "BugOS is preparing Windows programs")"
+        BUSY_NOTE="$(t "De eerste keer duurt dit een paar minuten." "The first time, this takes a few minutes.")"
+        WACHT_TEKST="$(t "De eerste keer zet BugOS alles klaar voor Windows-programma's. Dit duurt een paar minuten; je kunt intussen gewoon doorwerken." \
+            "The first time, BugOS prepares everything for Windows programs. This takes a few minutes; you can keep working.")"
+    fi
     # A BugOS window with a moving bar (bezig_aan, lib.sh), or the install window. Without a screen: the
     # notification, as before.
     if [ -n "$IW_PID" ]; then
-        iw note "$(t "De eerste keer duurt dit een paar minuten." "The first time, this takes a few minutes.")"
+        iw note "$BUSY_NOTE"
     elif [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
-        bezig_aan "$(t "BugOS zet Windows-programma's klaar" "BugOS is preparing Windows programs")\n$WACHT_TEKST"
+        bezig_aan "$BUSY_TITLE\n$WACHT_TEKST"
     else
         voortgang "$WACHT_TITEL" "$WACHT_TEKST"
     fi
@@ -805,28 +846,6 @@ if ! wine_compleet || folder_in_progress; then
         fi
         exit 1
     fi
-fi
-
-# Not while other Windows programs run: the update would then happen in their session, and waiting for it to end would
-# stop them after a minute (wineserver -k). Wine itself also only updates when its background service starts, so the
-# update just waits for a start without other Windows programs.
-if wine_bijwerken_nodig && wine_draait; then
-    log "Windows folder needs an update, but Windows programs are running: not now"
-elif wine_bijwerken_nodig; then
-    if [ -n "$IW_PID" ]; then
-        iw note "$(t "Na een update van BugOS hoort dit één keer." "This happens once after a BugOS update.")"
-    elif [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
-        bezig_aan "$(t "BugOS werkt Windows-programma's bij" "BugOS is updating Windows programs")\n$(t \
-            "Na een update van BugOS hoort dit één keer. Daarna start \"$TOON\" vanzelf." \
-            "This happens once after a BugOS update. Then \"$TOON\" starts by itself.")"
-    fi
-    # Without a screen, like the first time; if it does not work, Wine does it itself when the program starts.
-    log "Windows folder needs an update (stamp $(head -c 40 "$WINEPREFIX/.update-timestamp" 2>/dev/null | tr -d '\r\n')): wineboot -u"
-    env -u DISPLAY -u WAYLAND_DISPLAY WINEDEBUG="$WINE_FOUTEN" timeout 600 wineboot -u >/dev/null 2> >(wine_log)
-    log "wineboot -u done ($?)"
-    wine_klaar_wachten
-    bezig_uit
-    iw note ""
 fi
 
 # BugOS-kleuren in Windows-programma's (licht of donker, zoals de rest). Alleen als

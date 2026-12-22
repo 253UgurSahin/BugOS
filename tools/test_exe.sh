@@ -230,6 +230,19 @@ mv "$TMP/exe.goed" "$TMP/exe"
 klopt '[ "$code" = 1 ] && grep -qx "fout" "$TMP/dialogen" && grep -q "Klaarzetten voor Windows" "$TMP/dialogen" && [ "$(set_aside)" = 0 ] && [ -d "$WINFOLDERS/windows/drive_c" ] && [ "$(wc -l <"$TMP/wineboot-keren")" = 1 ]' \
     "B062: a first run that hangs does not block for ever, and its folder is left alone ($code)"
 stop_first "-$EERSTE"
+# B251: a Wine that hangs while it makes the folder kept you waiting for ever. BugOS stops it after 10 minutes (here a
+# second), also when it tries once more with a screen, and says so.
+new_computer 30
+nep wineboot 'mkdir -p "$WINEPREFIX"; echo begin >>"'"$TMP"'/wineboot-keren"; exec sleep 30'
+nep wineserver 'echo "$*" >>"'"$TMP"'/wineserver"'
+sed -i.goed 's/ 600 wineboot/ 1 wineboot/' "$TMP/exe"
+DISPLAY=:0 HOME="$TMP/thuis" PATH="$TMP/bin:$PATH" LANG=nl_NL.UTF-8 timeout 15 bash "$TMP/exe" "$TMP/spel.exe" \
+    >/dev/null 2>&1
+code=$?
+mv "$TMP/exe.goed" "$TMP/exe"
+klopt '[ "$code" = 1 ] && grep -q "Klaarzetten voor Windows" "$TMP/dialogen" && [ "$(wc -l <"$TMP/wineboot-keren")" = 2 ] && [ "$(grep -cx -- "-k" "$TMP/wineserver")" = 2 ] && [ ! -e "$WINFOLDERS/windows" ]' \
+    "B251: Wine that hangs in the first preparation is stopped, with an error and no half-made folder ($code)"
+rm -f "$TMP/wineserver"
 # Wine that only prepares with a screen: also then the folder is ready (and free for the next run) only when Wine's
 # background service is gone. It writes system.reg at its end, and without that file the folder counts as half made.
 new_computer 0
@@ -427,6 +440,28 @@ if true; then
     DISPLAY=:0 draai "$TMP/spel.exe" >/dev/null
     klopt '[ ! -e "$TMP/wineboot-u" ] && ! grep -qx "bezig" "$TMP/dialogen" && ! grep -qx -- "-k" "$TMP/wineserver" 2>/dev/null && grep -q "programs are running: not now" "$TMP/thuis/.cache/bugos/exe.log"' \
         "Wine update while another Windows program runs: not now (it would be stopped), the program starts"
+    # B251: a second program that you open during the update waits for it. It started in the update's session, and BugOS
+    # stopped it with that session a minute later. The stand-in is slow and writes its stamp soon after it began, like
+    # Wine.
+    nep wineboot 'touch "'"$TMP"'/busy"; echo "update $1" >>"'"$TMP"'/steps"; sleep 1
+stat -c %Y "$BUGOS_WINE_INF" >"$WINEPREFIX/.update-timestamp"; sleep 3; echo updated >>"'"$TMP"'/steps"; rm "'"$TMP"'/busy"'
+    nep wineserver '[ "$1" != -w ] || while [ -e "'"$TMP"'/busy" ]; do sleep 0.1; done'
+    nep wine '[ "$1" != start ] || echo "start ${4##*/}" >>"'"$TMP"'/steps"'
+    for when in "before 0.3" "after 1.6"; do
+        echo 12345 >"$W/.update-timestamp"
+        rm -f "$TMP/steps"
+        : >"$TMP/dialogen"
+        draai "$TMP/spel.exe" >/dev/null &
+        EERSTE=$!
+        for _ in $(seq 50); do [ -s "$TMP/steps" ] && break; sleep 0.1; done
+        sleep "${when#* }"
+        code="$(DISPLAY=:0 draai "$TMP/tweede.exe")"
+        wait "$EERSTE"
+        klopt '[ "$code" = 0 ] && [ "$(head -2 "$TMP/steps" | tr "\n" ,)" = "update -u,updated," ] && [ "$(tail -n +3 "$TMP/steps" | sort | tr "\n" ,)" = "start spel.exe,start tweede.exe," ]' \
+            "B251: a second program during the update, ${when% *} Wine's stamp: waits, then both start ($code, $(tr "\n" , <"$TMP/steps"))"
+        klopt 'grep -q "werkt Windows-programma.s bij" "$TMP/dialogen" && ! grep -q "eerste keer" "$TMP/dialogen"' \
+            "B251: and its busy window says that Windows programs are being updated"
+    done
     nep wineserver 'exit 0'
 fi
 
