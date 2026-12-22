@@ -94,6 +94,16 @@ klopt(html1.read_text() == "mijn eigen aanpassing"
       and (THUIS / "nieuw" / "Documents" / "Bladwijzers-van-Windows (2).html").exists()
       and (THUIS / "nieuw" / "Pictures" / "Windows-achtergrond (2).jpg").exists(),
       "overstap: nog een keer doen overschrijft niets (bladwijzers en achtergrond krijgen '(2)')")
+# B632: the two files that you find in Documents and Pictures have a name in your language.
+import bugos_base  # noqa: E402
+bugos_base.TAAL = "en"
+bo.afronden(WIN)
+bugos_base.TAAL = "nl"
+_new = sorted(p.name for m in ("Documents", "Pictures") for p in (THUIS / "nieuw" / m).iterdir()
+              if p.suffix in (".html", ".jpg") and p.name != "kat.jpg")
+klopt(_new == ["Bladwijzers-van-Windows (2).html", "Bladwijzers-van-Windows.html", "Bookmarks from Windows.html",
+               "Windows wallpaper.jpg", "Windows-achtergrond (2).jpg", "Windows-achtergrond.jpg"],
+      f"B632: in English the bookmarks and the wallpaper of Windows have an English name ({_new})")
 
 # Een stick van de nieuwe Windows-overstap (BugOS-Switch) en een van de oude (BugOS-Overstap,
 # van voor de hernoeming): bugos-switch moet ze allebei vinden en de info lezen (A033).

@@ -145,7 +145,8 @@ def bladwijzers_zetten(bron: Path, i: dict, zonder_firefox: bool = False) -> lis
     mappen = [{"titel": b.naam, "kinderen": k} for b in bronnen if (k := ff.lees_bron(b))]
     kopie = ""
     if mappen:
-        doel = vrije_naam(gebruikersmap("DOCUMENTS", "Documents") / "Bladwijzers-van-Windows.html")
+        doel = vrije_naam(gebruikersmap("DOCUMENTS", "Documents") / t("Bladwijzers-van-Windows.html",
+                                                                              "Bookmarks from Windows.html"))
         doel.parent.mkdir(parents=True, exist_ok=True)
         doel.write_text(ff.bladwijzer_html(mappen, [], []), encoding="utf-8")
         lb.bestand_erbij(doel)
@@ -168,7 +169,7 @@ def achtergrond_zetten(bron: Path) -> list[ot.Uitslag]:
     achtergrond = bron / "achtergrond.jpg"
     if not achtergrond.is_file():
         return []
-    doel = vrije_naam(gebruikersmap("PICTURES", "Pictures") / "Windows-achtergrond.jpg")
+    doel = vrije_naam(gebruikersmap("PICTURES", "Pictures") / t("Windows-achtergrond.jpg", "Windows wallpaper.jpg"))
     doel.parent.mkdir(parents=True, exist_ok=True)
     doel.write_bytes(achtergrond.read_bytes())
     lb.bestand_erbij(doel)
