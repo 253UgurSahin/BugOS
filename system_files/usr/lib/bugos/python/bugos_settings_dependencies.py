@@ -484,6 +484,8 @@ READERS: dict[str, Callable[[], object]] = {
 from PySide6.QtCore import QFileSystemWatcher, QObject, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QLabel, QWidget  # noqa: E402
 
+from bugos_ui import Groep  # noqa: E402
+
 _hub = None
 
 
@@ -572,6 +574,12 @@ class Notes(QObject):
             text_block.insertWidget(2, line)
         else:
             layout.insertWidget(index if index >= 0 else layout.count(), line)
+            card = layout.parentWidget()
+            if isinstance(card, Groep):
+                # A card of rows has no margins of its own: the line starts where the rows' icons do (Rij), with
+                # room around it, and the separator under it comes and goes with it.
+                line.setContentsMargins(14, 10, 12, 6)
+                card.watch(line)
         if blocks is None and row is not None:
             blocks = [w for w in (getattr(row, "icoon", None), getattr(row, "titel", None),
                                   getattr(row, "uitleg", None), getattr(row, "rechts", None),

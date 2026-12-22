@@ -462,6 +462,14 @@ for d in deps.DEPENDENCIES:
     shown = line.isVisibleTo(p) and win.huidige() == d.page
     check(shown and d.link_text() in line.plain and f'href="{d.key}"' in line.text(),
           f"{d.key}: the line shows on {d.page} > {d.anchor} with a link to {d.link_text()} ({line.plain!r})")
+    # A line in a card of its own starts where the rows start, with room above it (B032), not in the card's corner.
+    if shown and isinstance(line.parentWidget(), bugos_ui.Groep):
+        row = next(r for r in line.parentWidget().findChildren(bugos_ui.Rij) if r.isVisibleTo(p))
+        left = line.contentsRect().left() + line.x()
+        icon = row.x() + row.layout().contentsMargins().left()
+        check(left == icon and line.contentsRect().top() >= 8,
+              f"{d.key}: the line starts at the icons of the card, {icon} px in, with room above it (starts at {left}, "
+              f"{line.contentsRect().top()} px down)")
     if d.disables:
         check(disabled(p.deps, d.key) and line.isEnabled(),
               f"{d.key}: the row is disabled while it holds, the line and its link are not")

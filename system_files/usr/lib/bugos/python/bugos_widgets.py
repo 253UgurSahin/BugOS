@@ -505,15 +505,19 @@ class Groep(Kaart):
         super().__init__(marge=0, ruimte=0)
 
     def voeg(self, w: QWidget) -> QWidget:
-        global _WACHT
-        if _WACHT is None:
-            _WACHT = _LijnWacht()
         if self.lay.count():
             self.lay.addWidget(lijn())
         self.lay.addWidget(w)
+        self.watch(w)
+        return w
+
+    def watch(self, w: QWidget) -> None:
+        """Keep the separators right when 'w' shows or hides (a row, or a line of text put in the card's layout)."""
+        global _WACHT
+        if _WACHT is None:
+            _WACHT = _LijnWacht()
         w.installEventFilter(_WACHT)
         self.lijnen_bijwerken()
-        return w
 
     def lijnen_bijwerken(self) -> None:
         eerder = False          # staat er boven dit punt al een zichtbare regel?

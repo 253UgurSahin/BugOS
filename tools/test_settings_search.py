@@ -390,6 +390,33 @@ check(sp.beta_label is None and sp.overlay_row.badge is not None and sp.hdr_game
       f"beta: Gaming and coding: Turn on with games, Recent games, Performance overlay, Let calls through, While you "
       f"play, HDR in games and the "
       f"anti-cheat card carry Beta, the page title not ({len(badges)})")
+# No game played yet: the 'Recent games' heading is hidden, and its Beta badge with it (B031), then both show again.
+def lonely(page) -> list[str]:
+    """Beta badges that show while the heading next to them does not."""
+    return [b.accessibleName() for b in page.findChildren(so.BetaBadge)
+            if b.isVisibleTo(page) and b.parentWidget().objectName() == "beta_rij"
+            and not b.parentWidget().layout().itemAt(0).widget().isVisibleTo(page)]
+
+
+played = sp.games_data
+sp.show_games({"auto": True, "games": {}})
+settle()
+none_shown = not sp.games_title.isVisibleTo(sp) and not lonely(sp) and not sp.games_title.parentWidget().isVisibleTo(sp)
+sp.show_games(played)
+settle()
+check(none_shown and sp.games_title.isVisibleTo(sp) and sp.games_title.parentWidget().isVisibleTo(sp),
+      f"beta: a hidden heading (Recent games, before a game was played) takes its badge along, and brings it back ({none_shown})")
+for key, page_ in list(win.paginas.items()):
+    check(not lonely(page_), f"beta: {key}: no Beta badge without its heading")
+win.ga_naar("spelen")
+settle()
+offs = {}
+for b in sp.findChildren(so.BetaBadge):
+    if b.isVisibleTo(sp) and b.parentWidget().objectName() == "beta_rij":
+        heading = b.parentWidget().layout().itemAt(0).widget()
+        offs[heading.text()] = heading.y() + heading.contentsRect().center().y() - b.geometry().center().y()
+check(len(offs) == 2 and all(abs(o) <= 1 for o in offs.values()),
+      f"beta: the badge is level with the words of its heading, not a few pixels higher ({offs})")
 gp = win.paginas["graphics-card"]
 check(gp.beta_label is not None and gp.beta_label.isVisibleTo(gp)
       and gp.beta_label.parentWidget() is gp.titel.parentWidget(),

@@ -488,9 +488,26 @@ def beta_row(rij, page: str, anchor: str):
     return rij
 
 
+class _BadgeWithLabel(QObject):
+    """Hides and shows the row of a label and its Beta badge together with the label: a heading that is hidden (Recent
+    games, before a game was played) does not leave its badge on the page."""
+
+    def eventFilter(self, w, e):  # noqa: N802
+        if e.type() in (QEvent.Type.ShowToParent, QEvent.Type.HideToParent):
+            row = w.parentWidget()
+            if row is not None and row.objectName() == "beta_rij":
+                row.setVisible(not w.isHidden())
+        return False
+
+
+_BADGE_WITH_LABEL: _BadgeWithLabel | None = None
+
+
 def beta_next_to(w: QWidget, page: str, anchor: str = "") -> QWidget | None:
     """Put the Beta badge after a label in its own layout (a page title, a card heading) when listed. The label moves
-    into a small row with the badge after it; its text, role and place in the page stay the same."""
+    into a small row with the badge after it; its text, role and place in the page stay the same, and the row shows
+    exactly while the label does."""
+    global _BADGE_WITH_LABEL
     lay = w.parentWidget().layout() if w.parentWidget() is not None else None
     if not is_beta(page, anchor) or lay is None or lay.indexOf(w) < 0:
         return None
@@ -501,13 +518,20 @@ def beta_next_to(w: QWidget, page: str, anchor: str = "") -> QWidget | None:
     row = QWidget()
     row.setObjectName("beta_rij")
     h = QHBoxLayout(row)
-    h.setContentsMargins(0, 0, 0, 0)
+    # The room above a card heading (sectie) goes to the row, so the badge is level with the words.
+    m = w.contentsMargins()
+    w.setContentsMargins(m.left(), 0, m.right(), 0)
+    h.setContentsMargins(0, m.top(), 0, m.bottom())
     h.setSpacing(px(10))
     h.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
     badge = BetaBadge()
     h.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
     h.addStretch(1)
     lay.insertWidget(i, row)
+    if _BADGE_WITH_LABEL is None:
+        _BADGE_WITH_LABEL = _BadgeWithLabel()
+    w.installEventFilter(_BADGE_WITH_LABEL)
+    row.setVisible(not w.isHidden())
     return badge
 
 
