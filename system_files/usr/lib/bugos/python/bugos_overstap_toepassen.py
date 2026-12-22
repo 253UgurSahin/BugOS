@@ -53,10 +53,11 @@ KOPPELING = {
     "Downloads": "DOWNLOAD",
 }
 
-# De Windows-mapnamen in je eigen taal, voor de meldingen (U150).
+# The names of the folders on the stick in your own language, for the messages (U150). Windows also writes these in the
+# field `deels`, where 'Lettertypen' stands for your fonts.
 MAP_NAAM = {"Documents": ("Documenten", "Documents"), "Pictures": ("Afbeeldingen", "Pictures"),
             "Music": ("Muziek", "Music"), "Videos": ("Video's", "Videos"), "Desktop": ("Bureaublad", "Desktop"),
-            "Downloads": ("Downloads", "Downloads")}
+            "Downloads": ("Downloads", "Downloads"), "Lettertypen": ("Lettertypen", "Fonts")}
 
 
 def mapnaam(win: str) -> str:

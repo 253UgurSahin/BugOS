@@ -1324,6 +1324,9 @@ _ps = (ROOT / "windows-switch" / "BugOS-Switch.ps1").read_text(encoding="utf-8-s
 klopt("$LASTEXITCODE -ge 16) { throw" in _ps and "(Test-Kopie $bron (Join-Path $doel $m.Naam) $m.Naam) -gt 0" in _ps
       and "deels      = @($script:Deels | Select-Object -Unique)" in _ps,
       "U094: robocopy 8 (een paar bestanden niet) stopt het meenemen niet; bugos-switch.json wordt toch geschreven")
+klopt("$welke = @($deels | ForEach-Object { Get-MapNaam $_ }) -join ', '" in _ps
+      and "'Lettertypen' { T 'Lettertypen' 'Fonts' }" in _ps,
+      "B247: on Windows too, what could not come along has its name in your language, not the one in bugos-switch.json")
 _maak = _ps[_ps.index("$maak.Add_Click"):]
 _gewoon = _ps[_ps.index("$gewoon.Add_Click"):]
 # Sinds 'één stick voor alles' (2026-11-30) komt de stick vóór de bestanden, en weigert de Switch een stick met een

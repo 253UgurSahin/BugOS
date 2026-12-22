@@ -174,6 +174,7 @@ function Get-MapNaam([string] $naam) {
         'Music' { T 'Muziek' 'Music' }
         'Videos' { T "Video's" 'Videos' }
         'Desktop' { T 'Bureaublad' 'Desktop' }
+        'Lettertypen' { T 'Lettertypen' 'Fonts' }
         default { $naam }
     }
 }
@@ -3614,7 +3615,7 @@ $Paginas += {
                     $status.Text = (T "De schijf is vol geraakt: niet alles kon mee. Zet in stap $(Get-StapNr 'kiezen') iets uit en klik nog een keer, of gebruik een grotere stick." "The drive got full: not everything could be copied. Untick something in step $(Get-StapNr 'kiezen') and click again, or use a bigger stick.")
                     $status.ForeColor = $Fout
                 } elseif ($deels.Count -gt 0) {
-                    $welke = $deels -join ', '
+                    $welke = @($deels | ForEach-Object { Get-MapNaam $_ }) -join ', '
                     $status.Text = (T "Klaar, maar een paar bestanden uit $welke konden niet mee (bijv. open in een programma, groter dan 4 GB, of alleen in OneDrive). Sluit je programma's en klik nog een keer: wat er al staat, gaat sneller." "Done, but a few files from $welke could not be copied (e.g. open in a program, larger than 4 GB, or only in OneDrive). Close your programs and click again: what is already there goes faster.") + ' ' + (T 'Welke bestanden het zijn, staat op de stick in BugOS-Switch\copy-log.txt.' 'Which files they are is on the stick, in BugOS-Switch\copy-log.txt.')
                     $status.ForeColor = $LetOp
                 }

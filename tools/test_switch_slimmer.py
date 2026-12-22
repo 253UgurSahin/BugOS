@@ -89,6 +89,7 @@ def log() -> str:
     return LOG.read_text()
 
 
+import bugos_base  # noqa: E402
 import bugos_config as bi  # noqa: E402
 import bugos_overstap_bestanden as ob  # noqa: E402
 import bugos_overstap_firefox as ff  # noqa: E402
@@ -467,6 +468,12 @@ klopt(ob.cloud_uitslag({"cloud": {"aantal": 3, "meegenomen": True}}) == [], "One
 u = ob.windows_deels_uitslag({"deels": ["Pictures", "Thunderbird"], "log": "copy-log.txt"})
 klopt(len(u) == 1 and u[0].soort == ot.ZELF and "Thunderbird" in u[0].tekst and "copy-log.txt" in u[0].tekst,
       f"Windows 'deels': BugOS says which parts did not fully reach the stick, and where the file list is ({u})")
+_said = {}
+for _lang in ("en", "nl"):
+    bugos_base.TAAL = _lang
+    _said[_lang] = ob.windows_deels_uitslag({"deels": ["Pictures", "Lettertypen", "Work"]})[0].tekst
+klopt("from Pictures, Fonts, Work could" in _said["en"] and "uit Afbeeldingen, Lettertypen, Work niet" in _said["nl"],
+      f"B247: every part has its name in your language, the fonts too ({_said})")
 klopt(ob.windows_deels_uitslag({"deels": []}) == [] and ob.windows_deels_uitslag({}) == []
       and ob.windows_deels_uitslag({"deels": "x"}) == [], "Windows 'deels': nothing (or junk) means nothing to say")
 
