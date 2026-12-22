@@ -303,7 +303,7 @@ class ControllersPage(Blad):
         reader = None
         if not bi.VOORBEELD:
             try:
-                reader = bco.Reader(c.device)
+                reader = bco.Reader(c.device, c.letters)
             except OSError as e:
                 bco.log(f"test: cannot open {c.device} ({c.name}): {e}", warning=True)
                 self.melding.toon(t("Kan de controller niet openen.", "Couldn't open the controller."), "fout")

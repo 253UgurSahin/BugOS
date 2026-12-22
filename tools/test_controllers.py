@@ -378,6 +378,31 @@ dialog.reject()
 os.close(writer)
 check(reader.fd == -1, "test: closing the dialog closes the device")
 
+# X and Y. The kernel has one number (0x133) for 'X' and 'the top button', and one (0x134) for 'Y' and 'the left
+# button'. The drivers of Xbox controllers mean the letter, those of Sony and Nintendo the place.
+DEV.mkdir(exist_ok=True)
+for n, (vendor, product, name, first, second) in enumerate((
+        ("045e", "02ea", "Xbox controller over USB", "X", "Y"), ("045e", "0b13", "Xbox controller over Bluetooth", "X", "Y"),
+        ("2dc8", "6006", "8BitDo controller", "X", "Y"),
+        ("054c", "0ce6", "DualSense (triangle, then square)", "Y", "X"),
+        ("057e", "2009", "Switch Pro controller (top, then left)", "Y", "X"))):
+    node = DEV / f"event{40 + n}"
+    os.mkfifo(node)
+    page.found = [bco.Controller("input:xy", name, "usb", True, event=node.name, vendor=vendor, product=product)]
+    with Real():
+        page.open_test("input:xy")
+    writer, dialog, lit = os.open(node, os.O_WRONLY), page.dialog, []
+    for code in (0x133, 0x134):
+        os.write(writer, bco.EVENT.pack(0, 0, bco.EV_KEY, code, 1))
+        dialog.read()
+        lit += dialog.view.pressed_names()
+        os.write(writer, bco.EVENT.pack(0, 0, bco.EV_KEY, code, 0))
+        dialog.read()
+    check(lit == [first, second] and not dialog.view.pressed_names(),
+          f"test: {name}: the button you press is the one that lights up ({', '.join(lit)})")
+    dialog.reject()
+    os.close(writer)
+
 # Real mode: a device that cannot be opened.
 with Real():
     page.found = [bco.Controller("input:gone", "Gone", "usb", True, event="event99")]

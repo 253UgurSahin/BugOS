@@ -38,13 +38,14 @@ TAG = "bugos-controllers"
 # linux/input-event-codes.h
 EV_KEY, EV_ABS, EV_FF, EV_SYN = 0x01, 0x03, 0x15, 0x00
 BTN_JOYSTICK, BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST = 0x120, 0x130, 0x131, 0x133, 0x134
+BTN_X, BTN_Y = BTN_NORTH, BTN_WEST      # the same numbers: which of the two is meant depends on the driver
 BTN_TL, BTN_TR, BTN_TL2, BTN_TR2 = 0x136, 0x137, 0x138, 0x139
 BTN_SELECT, BTN_START, BTN_MODE, BTN_THUMBL, BTN_THUMBR = 0x13A, 0x13B, 0x13C, 0x13D, 0x13E
 BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT = 0x220, 0x221, 0x222, 0x223
 ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_HAT0X, ABS_HAT0Y = 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x10, 0x11
 FF_RUMBLE = 0x50
 BUS_USB, BUS_BLUETOOTH = 0x03, 0x05
-VALVE = "28de"
+VALVE, SONY, NINTENDO = "28de", "054c", "057e"
 
 # The buttons the test view shows, by position (Xbox letters, as Windows and Steam label them).
 BUTTONS = {BTN_SOUTH: "A", BTN_EAST: "B", BTN_WEST: "X", BTN_NORTH: "Y", BTN_TL: "LB", BTN_TR: "RB", BTN_TL2: "LT",
@@ -153,6 +154,13 @@ class Controller:
     @property
     def device(self) -> str:
         return str(dev_input() / self.event) if self.event else ""
+
+    @property
+    def letters(self) -> bool:
+        """Does it report X and Y by their letter (X is BTN_X, so also 'the top button')? The drivers of Xbox
+        controllers do, over USB and over Bluetooth, and so do controllers that follow the HID and Android numbers;
+        those of Sony and Nintendo report the place. SDL, and with it games, tells them apart by the maker as well."""
+        return self.vendor.lower() not in (SONY, NINTENDO)
 
 
 def _power_supply(device_dir: Path) -> tuple[str, int | None, bool]:
@@ -391,10 +399,11 @@ def rumble_effect(strong: int, weak: int, length_ms: int) -> bytearray:
 
 @dataclass
 class PadState:
-    """What the test view draws: the buttons held, the sticks (-1..1) and the triggers (0..1)."""
+    """What the test view draws: the buttons held (by place), the sticks (-1..1) and the triggers (0..1)."""
     ranges: dict[int, tuple[int, int]] = field(default_factory=dict)
     pressed: set[int] = field(default_factory=set)
     axes: dict[int, float] = field(default_factory=dict)
+    letters: bool = False        # Controller.letters
 
     def norm(self, axis: int, value: int) -> float:
         lo, hi = self.ranges.get(axis, (-32768, 32767) if axis not in (ABS_Z, ABS_RZ) else (0, 255))
@@ -407,6 +416,8 @@ class PadState:
     def feed(self, kind: int, code: int, value: int) -> bool:
         """One evdev event. True when something the view shows changed."""
         if kind == EV_KEY:
+            if self.letters:
+                code = {BTN_X: BTN_WEST, BTN_Y: BTN_NORTH}.get(code, code)
             before = code in self.pressed
             (self.pressed.add if value else self.pressed.discard)(code)
             return before != bool(value)
@@ -437,10 +448,10 @@ class Reader:
     """A controller's event node, read without blocking (the test view polls fileno() with a QSocketNotifier).
     Never grabbed: the game and Steam keep getting every press."""
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, letters: bool = False):
         self.path = path
         self.fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
-        self.state = PadState()
+        self.state = PadState(letters=letters)
         import fcntl
         for axis in (ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ):
             buf = bytearray(ABSINFO.size)
