@@ -866,6 +866,36 @@ for p in _cv:
 lb.pad().unlink(missing_ok=True)
 os.environ["BUGOS_SCHIJVEN"] = str(TMP / "geen-schijven")
 
+# B634: a transfer that could not go on kept the title "Transferring…" and its progress bar.
+os.environ["BUGOS_SCHIJVEN"] = str(CLASH.parent)
+nep("rsync", 'echo "rsync: write failed: No space left on device (28)"\nexit 11\n')
+w = transfer(CLASH, {"extra"})
+_full = look(w)
+klopt(_full == ("Nog niet alles staat op BugOS", "Overzetten", True, []) and "computer is vol" in w.melding.tekst.text()
+      and not w.balk.isVisibleTo(w) and w.uitleg.text().startswith("Wat er al staat, blijft staan."),
+      f"B634: window: the computer is full: the title says that not everything is here ({_full}, {w.uitleg.text()!r}, "
+      f"progress bar {w.balk.isVisibleTo(w)})")
+nep("rsync", "exec sleep 30\n")
+w.begin()
+_busy = w.titel.text()
+w.gestopt = True                        # as 'Stop now' does
+w.wachtrij.clear()
+w.proces.terminate()
+wacht(lambda: not w.bezig())
+_stopped = look(w)
+klopt(_busy == "Bezig met overzetten…" and _stopped == _full and "Gestopt" in w.melding.tekst.text(),
+      f"B634: window: and the same after a stop ({_busy}, {_stopped})")
+(NEP / "rsync").unlink()
+w.begin()
+wacht(lambda: not w.bezig() and w.samenvatting.isVisibleTo(w))
+klopt(w.titel.text() == "Bijna alles staat op BugOS", f"B634: window: once more, and then it is done ({w.titel.text()})")
+w.close()
+for p in _cv:
+    p.unlink(missing_ok=True)
+shutil.rmtree(WORK, ignore_errors=True)
+lb.pad().unlink(missing_ok=True)
+os.environ["BUGOS_SCHIJVEN"] = str(TMP / "geen-schijven")
+
 # Een logboek met één bestand: dan staat het blok er, en de knop werkt.
 _los = THUIS / "Documents" / "van-windows.txt"
 _los.write_text("x")

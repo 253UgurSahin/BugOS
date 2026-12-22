@@ -554,7 +554,7 @@ def venster() -> int:
         # ---------------------------------------------------------------- top and style ---
 
         def kop_bij(self, staat: str = "begin", zin: str = "") -> None:
-            """The big title for where we are: begin, busy, done, done with things to do yourself, undone."""
+            """The big title for where we are: begin, busy, stopped halfway, done, done with things to do yourself, undone."""
             titels = {
                 "begin": (t("Haal alles van je oude pc", "Bring everything from your old PC"),
                           t("Steek de USB-schijf in die je met BugOS Switch op je Windows-pc hebt gemaakt.",
@@ -562,6 +562,9 @@ def venster() -> int:
                 "bezig": (t("Bezig met overzetten…", "Transferring…"),
                           t("Je kunt gewoon verder werken. Het venster mag openblijven.",
                             "You can carry on working. Leave this window open.")),
+                "gestopt": (t("Nog niet alles staat op BugOS", "Not everything is on BugOS yet"),
+                            t("Wat er al staat, blijft staan. Kies Overzetten om verder te gaan.",
+                              "What is already here stays. Choose Transfer to go on.")),
                 "klaar": (t("Alles staat op BugOS", "Everything is on BugOS"),
                           t("Hieronder zie je wat er is overgezet.", "Below you see what came along.")),
                 "zelf": (t("Bijna alles staat op BugOS", "Almost everything is on BugOS"),
@@ -917,8 +920,7 @@ def venster() -> int:
                 self.wachtrij.clear()
                 self.melding.zet(t("Gestopt. Wat al teruggezet was, blijft staan.",
                                    "Stopped. What was already restored stays."), "info")
-                self.balk.hide()
-                self.vrij()
+                self.halfway()
                 return
             soort = uitslag(code, self.nu, getattr(self, "uitvoer", ""))
             if soort == "deels" and same_folder_next(self.wachtrij, self.nu):
@@ -934,9 +936,15 @@ def venster() -> int:
                                    "It did not fully work. Is the drive still plugged in? Try again."), "fout")
                 self.wachtrij.clear()
                 self.sluit_na = False  # ook na 'Eerst afmaken': de foutmelding moet je kunnen zien
-                self.vrij()
+                self.halfway()
                 return
             self.volgende()
+
+        def halfway(self) -> None:
+            """Stopped before everything was here."""
+            self.kop_bij("gestopt")
+            self.balk.hide()
+            self.vrij()
 
         def vrij(self) -> None:
             """Klaar (of gestopt): de knoppen doen het weer, en ging het venster dicht, dan nu echt."""
