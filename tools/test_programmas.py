@@ -447,7 +447,9 @@ import bugos_windows as w  # noqa: E402
 
 nep("wine", r'''echo "wine WINEPREFIX=$WINEPREFIX $*" >>"$NEP_LOG"
 if [ "$1 $2" = "uninstaller --list" ]; then
-    printf '{90160000-008C-0000-1000-0000000FF1CE}|||Notepad++ (64-bit)\n-rf|||Kwaadaardig\nZoom|||Zoom\nkapotte regel\n'
+    printf '{90160000-008C-0000-1000-0000000FF1CE}|||Notepad++ (64-bit)\nZoom|||Zoom\nkapotte regel\n'
+    printf 'Mozilla Firefox 140.0 (x64 nl)|||Mozilla Firefox (x64 nl)\n%s|||Baldur%ss Gate\n' "Baldur's Gate_is1" "'"
+    printf 'R&D [beta]; v2|||R&D Tool\n-rf|||Dash\n'
 fi
 ''')
 nep("winetricks", r'''echo "winetricks WINEPREFIX=$WINEPREFIX $*" >>"$NEP_LOG"
@@ -458,10 +460,16 @@ klopt(w.programmas() == [], "nog geen Windows-map: geen programma's (en Wine nie
 (w.prefix() / "drive_c").mkdir(parents=True)
 (w.prefix() / "system.reg").write_text("")
 lijst = w.programmas()
-klopt([p["naam"] for p in lijst] == ["Notepad++ (64-bit)", "Zoom"], f"de lijst uit wine uninstaller ({lijst})")
-klopt(w.verwijder_opdracht("{90160000-008C-0000-1000-0000000FF1CE}")[-2:] == ["--remove", "{90160000-008C-0000-1000-0000000FF1CE}"]
-      and w.verwijder_opdracht("-rf") is None and w.verwijder_opdracht("a;b") is None,
-      "verwijderen: alleen een veilige sleutel (nooit iets dat met - begint)")
+# B063: a program chooses its own key, with any character in it. Each one is in the list: one that was left out could
+# not be removed, and was deleted together with the "last" program.
+klopt([p["naam"] for p in lijst] == ["Baldur's Gate", "Dash", "Mozilla Firefox (x64 nl)", "Notepad++ (64-bit)",
+                                     "R&D Tool", "Zoom"],
+      f"the list from Wine's uninstaller has every program, also with brackets, ' or & in its key ({lijst})")
+# The key is one argument for Wine, never a piece of a shell command. Not a key: nothing, or a path in the registry.
+klopt(all(w.verwijder_opdracht(k) == [w.WINE, "uninstaller", "--remove", k] for k in (
+          "{90160000-008C-0000-1000-0000000FF1CE}", "Mozilla Firefox 140.0 (x64 nl)", "Baldur's Gate_is1",
+          "R&D [beta]; v2", "-rf")) and w.verwijder_opdracht("") is None and w.verwijder_opdracht("a\\b") is None,
+      "remove: any key goes to Wine's uninstaller as one argument; an empty one or a path does not")
 klopt(w.onderdeel_opdracht("rm") is None and w.onderdeel_opdracht("vcrun2022") == [w.WINETRICKS, "-q", "vcrun2022"],
       "onderdelen: alleen de bekende namen gaan naar winetricks, zonder vragen (-q)")
 klopt(w.installeer_onderdeel("vcrun2022") == (True, "") and w.onderdelen_erop() == {"vcrun2022"}
@@ -659,7 +667,7 @@ klopt(npp.exists() and ander.exists(),
 start = time.monotonic()
 klopt(w.verwijder(INNO_KEY, wacht_s=30) and "wine uninstaller --remove " + INNO_KEY in log()
       and time.monotonic() - start < 25, "remove an Inno program: Wine's uninstaller, then it is gone")
-klopt(not w.verwijder("-rf") and not w.verwijder("a;b"), "remove: never an unsafe key")
+klopt(not w.verwijder("") and not w.verwijder("a\\b"), "remove: nothing for an empty key or a path in the registry")
 
 # A program with an ü or ® in its name (review 2026-12): 'wine uninstaller --list' writes names in the Windows ANSI
 # code page (CP1252), on stderr, not in UTF-8. That broke the whole list of My apps and every uninstall afterwards.
@@ -694,6 +702,27 @@ apps = bugos_alle_apps.windows_apps()
 klopt([a["naam"] for a in apps] == ["Bug Tool", "Bügtööl Prö", "Intel® Tool"],
       f"My apps: Windows programs are listed with a non-ASCII program installed ({[a['naam'] for a in apps]})")
 klopt(w.verwijder(MSI_KEY), "remove a program while one with an ü in its name is installed: no crash, it is gone")
+
+# B063: Wine leaves a program with a character above U+00FF in its name or key (Cyrillic, Japanese, a trademark sign) out
+# of its own list (Wine 11, in the image). Those come from the registry files, as long as the running Wine has them.
+ODD_KEY = "\u041f\u0440\u0438\u0432\u0435\u0442 1.0"
+nep("wine", r'''echo "wine $*" >>"$NEP_LOG"
+if [ "$1 $2" = "uninstaller --list" ]; then echo "''' + INNO_KEY + r'''|||Bug Inno"
+elif [ "$1 $2" = "reg query" ]; then
+    case "$3" in *"''' + ODD_KEY + r'''") [ ! -e "$WINEPREFIX/weg-odd" ] ;; *) exit 1 ;; esac
+elif [ "$1 $2 $3" = "uninstaller --remove ''' + ODD_KEY + r'''" ]; then touch "$WINEPREFIX/weg-odd"
+fi
+''')
+(w.prefix() / "system.reg").write_text(
+    "WINE REGISTRY Version 2\n\n"
+    r"[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\x41f\x440\x438\x432\x435\x442 1.0] 1765000000"
+    "\n" r'"DisplayName"="\x41f\x440\x438\x432\x435\x442 \x2122"' "\n")
+_l = w.programmas()
+klopt({p["sleutel"]: p["naam"] for p in _l}
+      == {INNO_KEY: "Bug Inno", ODD_KEY: "\u041f\u0440\u0438\u0432\u0435\u0442 \u2122"},
+      f"Windows programs: also one that Wine's own list leaves out ({_l})")
+klopt(w.verwijder(ODD_KEY, wacht_s=30) and [p["sleutel"] for p in w.programmas()] == [INNO_KEY],
+      "remove such a program: gone from the list at once, also when Wine did not write its registry files yet")
 
 # ------------------------------------------------------------------------ Office documents (2026-12, wave 3) ---
 # Fonts with Microsoft's widths: Carlito (Calibri) and Caladea (Cambria) in the image; Liberation named as a guard.

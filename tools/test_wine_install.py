@@ -166,6 +166,25 @@ reg = r'''WINE REGISTRY Version 2
 "DisplayName"="Msi Tool"
 "WindowsInstaller"=dword:00000001
 
+[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Mozilla Firefox 140.0 (x64 nl)] 1700000000
+"DisplayName"="Mozilla Firefox (x64 nl)"
+"UninstallString"="\"C:\\Program Files\\Bug Tool\\uninst.exe\""
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Baldur's Gate & \[Beta\]_is1] 1700000000
+"DisplayName"="Baldur's Gate"
+"UninstallString"="\"C:\\Program Files\\Bug Tool\\unins000.exe\""
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\x65e5\x672c \xe9\x00e9a \xd83d\xde00] 1700000000
+"DisplayName"=str(2):"\x65e5\x672c \"\xfc\" \xd83d\xde00"
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\/i other.msi] 1700000000
+"DisplayName"="Msi parts"
+"SystemComponent"=dword:00000001
+"WindowsInstaller"=dword:00000001
+
+[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Plain\\Sub key] 1700000000
+"DisplayName"="Not a program"
+
 [Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Wine Mono] 1700000000
 "DisplayName"="Wine Mono Windows Support"
 
@@ -188,11 +207,22 @@ check(w.stil_verwijder_opdracht("Quiet") == [wine, "C:\\Program Files\\Q\\remove
 check(w.stil_verwijder_opdracht("{AC76BA86-0000}") == [wine, "msiexec", "/x", "{AC76BA86-0000}", "/qn",
                                                        "/norestart"],
       "silent uninstall: a Windows Installer program with msiexec /x /qn")
-check(w.stil_verwijder_opdracht("Plain") is None and w.stil_verwijder_opdracht("a;b") is None,
-      "silent uninstall: an unknown uninstaller or an unsafe key: none (its own window)")
+check(w.stil_verwijder_opdracht("Plain") is None and w.stil_verwijder_opdracht("Unknown (x64)") is None
+      and w.stil_verwijder_opdracht("a\\b") is None,
+      "silent uninstall: an unknown uninstaller, program or key: none (its own window)")
+# B063: any character can be in a key. Wine writes [ ] and characters above 127 in its registry files with an escape.
+FIREFOX, GATE, ODD = "Mozilla Firefox 140.0 (x64 nl)", "Baldur's Gate & [Beta]_is1", "\u65e5\u672c \xe9\xe9a \U0001f600"
+check(w.stil_verwijder_opdracht(FIREFOX) == [wine, "C:\\Program Files\\Bug Tool\\uninst.exe", "/S"]
+      and w.stil_verwijder_opdracht(GATE) == [wine, "C:\\Program Files\\Bug Tool\\unins000.exe",
+                                              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+      "silent uninstall: also for a key with brackets, an apostrophe or an &")
 check(w.programmas_snel() == {"BugTool_is1": "Bug Tool", "Nsis Tool": "Nsis Tool", "Quiet": "Quiet One",
-                              "Plain": "Plain", "{AC76BA86-0000}": "Msi Tool"},
+                              "Plain": "Plain", "{AC76BA86-0000}": "Msi Tool", FIREFOX: "Mozilla Firefox (x64 nl)",
+                              GATE: "Baldur's Gate", ODD: "\u65e5\u672c \"\xfc\" \U0001f600"},
       f"the programs from the registry files, without Wine, Mono or system parts ({w.programmas_snel()})")
+# Only a product code goes to msiexec: anything else is a file name (or a switch) for it.
+check(w.is_msi("{AC76BA86-0000}") and not w.is_msi("/i other.msi"),
+      "a Windows Installer program: only by its product code")
 uninstall_starter = write(apps / "wine" / "Programs" / "Bug Tool" / "Uninstall Bug Tool.desktop",
                           "[Desktop Entry]\nName=Uninstall Bug Tool\nExec=wine x\n")
 check(w.sleutel_voor_starter(uninstall_starter) == "BugTool_is1",
@@ -212,6 +242,10 @@ check(gone == ["wine-extension-old.desktop", "x-wine-extension-old.xml"]
 
 # The Windows folder: only removed when no program is left in it.
 check(not w.windows_map_weg() and prefix.is_dir(), "the Windows folder stays while programs are in it")
+write(prefix / "system.reg", "WINE REGISTRY Version 2\n\n" + reg[reg.index("[Software\\\\Microsoft\\\\Windows\\\\"
+      "CurrentVersion\\\\Uninstall\\\\Mozilla"):].split("\n\n")[0] + "\n")
+check(list(w.programmas_snel()) == [FIREFOX] and not w.windows_map_weg() and prefix.is_dir(),
+      f"the Windows folder also stays when the only program left has brackets in its key ({w.programmas_snel()})")
 write(prefix / "system.reg", "WINE REGISTRY Version 2\n")
 check(w.windows_map_weg() and not prefix.exists() and not (apps / "wine-extension-btd.desktop").exists(),
       "the last program gone, asked for: the Windows folder and its file types are removed")

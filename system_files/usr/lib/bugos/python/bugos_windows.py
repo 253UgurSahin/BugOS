@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -139,8 +140,13 @@ OFFICE = [
     # waar mensen hem zoeken. Stond hij op beide pagina's, dan kon je twee Copilots in je startmenu krijgen.
 ]
 OFFICE_VOORVOEGSEL = "bugos-m365-"
-# Een sleutel uit 'wine uninstaller --list': meestal {GUID}, soms een naam ('Notepad++'). Nooit met - beginnen.
-SLEUTEL = re.compile(r"^[A-Za-z0-9{][A-Za-z0-9{}._+ -]{0,127}$")
+# A program's key in 'Programs and Features': a product code ({GUID}), or a name the program chose itself, with any
+# character except a backslash ('Mozilla Firefox 140.0 (x64 nl)', "Baldur's Gate_is1"). Every key counts: a program that
+# BugOS leaves out cannot be removed, and goes with the Windows folder when the "last" program is removed. A key only
+# goes to a command as one argument, never through a shell.
+SLEUTEL = re.compile(r"[^\\\0]{1,255}\Z")
+# Only a product code goes to msiexec: anything else is a file name or a switch for it.
+PRODUCT_CODE = re.compile(r"\{[0-9A-Za-z-]{1,64}\}\Z")
 
 
 def prefix() -> Path:
@@ -199,13 +205,18 @@ def programmas() -> list[dict]:
     if not is_klaar():
         return []
     code, uit = draai(WINE, "uninstaller", "--list", timeout=60)
-    lijst = []
+    namen = {}
     for regel in uit.splitlines():
         sleutel, scheiding, naam = regel.partition("|||")
-        sleutel, naam = sleutel.strip(), naam.strip()
-        if scheiding and naam and SLEUTEL.match(sleutel) and not naam.startswith(VAN_WINE):
-            lijst.append({"sleutel": sleutel, "naam": naam})
-    return sorted(lijst, key=lambda p: p["naam"].lower())
+        if scheiding and naam.strip() and SLEUTEL.match(sleutel):
+            namen[sleutel] = naam.strip()
+    # Wine leaves out a program with a character above U+00FF in its name or key (™, ’, Cyrillic, Japanese): it cannot
+    # print that line. Those come from the registry files, as long as the running Wine still has them.
+    for sleutel, naam in programmas_snel().items():
+        if sleutel not in namen and max(sleutel + naam) > "\xff" and _in_wine(sleutel):
+            namen[sleutel] = naam
+    return sorted(({"sleutel": k, "naam": n} for k, n in namen.items() if not n.startswith(VAN_WINE)),
+                  key=lambda p: p["naam"].lower())
 
 
 # Parts of Wine itself that Wine lists as programs ("Wine Mono Windows Support", "Wine Gecko"): not something you
@@ -213,31 +224,53 @@ def programmas() -> list[dict]:
 VAN_WINE = ("Wine Mono", "Wine Gecko")
 
 
-def _registry_sectie(sleutel: str) -> str | None:
-    """The text of the 'Programs and Features' entry of this program in the registry files of the Windows folder
-    (system.reg for every user, user.reg for you alone), or None. Read as text: this starts no Wine."""
-    kop = re.compile(r"^\[Software\\\\(?:Wow6432Node\\\\)?Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall"
-                     r"\\\\" + re.escape(sleutel) + r"\]", re.IGNORECASE)
+# The header of an entry in 'Programs and Features' in Wine's registry files. A double backslash separates the names of
+# the keys; a single one is an escape (see _unescape).
+_ENTRY = re.compile(r"\[Software\\\\(?:Wow6432Node\\\\)?Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall"
+                    r"\\\\((?:[^\\\]]|\\[^\\])+)\]", re.IGNORECASE)
+_ESCAPE = re.compile(r"\\(?:x([0-9a-f]{1,4})|([0-7]{1,3})|(.))", re.IGNORECASE | re.DOTALL)
+_CONTROL = {"a": "\a", "b": "\b", "t": "\t", "n": "\n", "v": "\v", "f": "\f", "r": "\r", "e": "\x1b"}
+
+
+def _unescape(tekst: str) -> str:
+    """A name or value as Wine writes it in its registry files: \\x65e5 for a character above 127, \\n or an octal
+    number for a control character, and a backslash before \\, ", [ and ]."""
+    def teken(m: re.Match) -> str:
+        if m.group(1) or m.group(2):
+            return chr(int(m.group(1), 16) if m.group(1) else int(m.group(2), 8))
+        return _CONTROL.get(m.group(3), m.group(3))
+    # An emoji is written as its two UTF-16 halves.
+    return _ESCAPE.sub(teken, tekst).encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+
+
+def _entries() -> Iterator[tuple[str, str]]:
+    """(key, text of its entry) for all of 'Programs and Features' in the registry files of the Windows folder
+    (system.reg for every user, user.reg for you alone). Read as text: this starts no Wine."""
     for bestand in ("system.reg", "user.reg"):
         try:
-            regels = (prefix() / bestand).read_text(encoding="utf-8", errors="replace").splitlines()
+            tekst = (prefix() / bestand).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        for i, regel in enumerate(regels):
-            if kop.match(regel):
-                uit = []
-                for vervolg in regels[i + 1:]:
-                    if vervolg.startswith("["):
-                        break
-                    uit.append(vervolg)
-                return "\n".join(uit)
-    return None
+        for blok in tekst.split("\n["):
+            m = _ENTRY.match("[" + blok.lstrip("["))
+            if m is not None:
+                yield _unescape(m.group(1)), blok.partition("\n")[2]
+
+
+def _registry_sectie(sleutel: str) -> str | None:
+    """The text of the 'Programs and Features' entry of this program in the registry files, or None."""
+    return next((tekst for k, tekst in _entries() if k.lower() == sleutel.lower()), None)
 
 
 # Where Windows keeps 'Programs and Features': for every user (64-bit and 32-bit programs) and for you alone.
 _UNINSTALL = ("HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
               "HKLM\\Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
               "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall")
+
+
+def _in_wine(sleutel: str) -> bool:
+    """Does the running Wine still have this entry in 'Programs and Features'?"""
+    return any(draai(WINE, "reg", "query", f"{pad}\\{sleutel}", timeout=30)[0] == 0 for pad in _UNINSTALL)
 
 
 def _windows_installer_live(sleutel: str) -> bool:
@@ -255,7 +288,7 @@ def _windows_installer_live(sleutel: str) -> bool:
 def is_msi(sleutel: str) -> bool:
     """Was this program installed with a Windows Installer package (.msi)? Then 'WindowsInstaller'=1 is in its entry.
     From the registry files; an entry that is not in them yet is asked from the running Wine."""
-    if SLEUTEL.match(sleutel) is None:
+    if PRODUCT_CODE.match(sleutel) is None:
         return False
     sectie = _registry_sectie(sleutel)
     if sectie is None:
@@ -264,7 +297,7 @@ def is_msi(sleutel: str) -> bool:
 
 
 def verwijder_opdracht(sleutel: str) -> list[str] | None:
-    """The command that starts the uninstaller of that Windows program, or None for a key that is not safe.
+    """The command that starts the uninstaller of that Windows program, or None for something that is no key.
 
     An .msi program: 'msiexec /x' with only a progress bar (/qb), and it waits until it is done. Wine's own
     'uninstaller --remove' runs the program's UninstallString, and for an .msi that is 'MsiExec.exe /I{...}': the
@@ -458,10 +491,11 @@ def _draai_en_wacht(sleutel: str, opdracht: list[str], wacht_s: float) -> bool:
 # ------------------------------------------------------------------------------- uninstall like Windows ---
 
 def _reg_waarde(sectie: str, naam: str) -> str | None:
-    """A string value from a registry section as Wine writes it ('"UninstallString"="\\"C:\\\\X\\\\unins000.exe\\""'),
-    unescaped, or None."""
-    m = re.search(r'^"' + re.escape(naam) + r'"="((?:[^"\\]|\\.)*)"\s*$', sectie, re.MULTILINE | re.IGNORECASE)
-    return re.sub(r"\\(.)", r"\1", m.group(1)) if m else None
+    """A string value from a registry section as Wine writes it ('"UninstallString"="\\"C:\\\\X\\\\unins000.exe\\""';
+    str(2): for one with a %variable% in it), unescaped, or None."""
+    m = re.search(r'^"' + re.escape(naam) + r'"=(?:str\(2\):)?"((?:[^"\\]|\\.)*)"\s*$', sectie,
+                  re.MULTILINE | re.IGNORECASE)
+    return _unescape(m.group(1)) if m else None
 
 
 def windows_opdracht(regel: str) -> list[str] | None:
@@ -559,22 +593,12 @@ def log(tekst: str) -> None:
 def programmas_snel() -> dict[str, str]:
     """{key: name} of 'Programs and Features' from the registry files, without starting Wine (a second at most). Wine
     writes those files now and then, so right after an install a program can be missing: for a first look only."""
-    kop = re.compile(r"^\[Software\\\\(?:Wow6432Node\\\\)?Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall"
-                     r"\\\\([^\]\\]+)\]", re.IGNORECASE)
     uit: dict[str, str] = {}
-    for bestand in ("system.reg", "user.reg"):
-        try:
-            tekst = (prefix() / bestand).read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        for blok in tekst.split("\n["):
-            m = kop.match("[" + blok.lstrip("["))
-            if m is None:
-                continue
-            naam = _reg_waarde(blok, "DisplayName")
-            if naam and SLEUTEL.match(m.group(1)) and not naam.startswith(VAN_WINE) \
-                    and not re.search(r'^"SystemComponent"=dword:0*1$', blok, re.MULTILINE):
-                uit[m.group(1)] = naam
+    for sleutel, tekst in _entries():
+        naam = _reg_waarde(tekst, "DisplayName")
+        if naam and not naam.startswith(VAN_WINE) \
+                and not re.search(r'^"SystemComponent"=dword:0*1$', tekst, re.MULTILINE):
+            uit[sleutel] = naam
     return uit
 
 
