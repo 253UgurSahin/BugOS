@@ -771,6 +771,14 @@ import bugos_shell  # noqa: E402
 venster.ga_naar("inloggen")
 wacht()
 inl = venster.paginas["inloggen"]
+# B267: a lock time that is none of the buttons (KDE's own page has 10 minutes): no button is chosen, the row says what it is.
+_locks = {}
+for _minutes in (15, 10, 0):
+    inl.toon((bi.gebruiker(), _minutes, True))
+    _locks[_minutes] = ([k.text() for k in inl.slot.knoppen.values() if k.isChecked()], inl.slot_rij.uitleg.text())
+klopt(_locks == {15: (["15 min"], "Daarna is je wachtwoord nodig"), 10: ([], "Nu: 10 min · Daarna is je wachtwoord nodig"),
+                 0: (["Nooit"], "Daarna is je wachtwoord nodig")},
+      f"B267: the screen locks after 10 minutes: no button is chosen, and the row says so ({_locks})")
 _rijen25 = {r.titel.text(): r.uitleg.text() for r in inl.mensen_rijen}
 klopt(set(_rijen25) == {"Werk", "Huiswerk", "Gast"} and "Bugie" not in _rijen25
       and "Standaard" in _rijen25["Huiswerk"] and "Beheerder" in _rijen25["Werk"] and "inlognaam werk" in _rijen25["Werk"]

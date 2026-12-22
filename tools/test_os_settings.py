@@ -237,8 +237,7 @@ if _oud_sys is None:
     os.environ.pop("BUGOS_SYS", None)
 else:
     os.environ["BUGOS_SYS"] = _oud_sys
-klopt(_pr == "AC" and 600 in bi.SLAAP_KEUZES,
-      f"U243: lader erin (accu 'Unknown'): de tijden van de lader; en 10 min slapen is een keuze ({_pr})")
+klopt(_pr == "AC", f"U243: lader erin (accu 'Unknown'): de tijden van de lader ({_pr})")
 
 
 # U061: Instellingen vraagt bluetoothctl niets op een computer zonder bluetooth (geen 5 s wachten per vraag).
@@ -1701,6 +1700,7 @@ klopt("November 2026" in _uit445["de_DE.UTF-8"] and "9." in _uit445["de_DE.UTF-8
       f"U452: in het Duits de datum zoals Duitsers hem schrijven ({_uit445['de_DE.UTF-8']!r})")
 # U483: de uitleg 'deze tijden gelden nu op de accu' hoort ook de schermlezer, en staat ook bij slapen.
 _ep483 = venster.paginas["energie"]
+klopt(600 in _ep483.slaap.knoppen, "U243: 10 minutes, KDE's own time on the battery, is one of the choices for Sleep")
 _ep483.toon((bi.Batterij(50, False, False, False), None, 300, 600, bi.KNOP_VRAGEN, bi.KNOP_SLAPEN, "Battery"))
 _knop483 = next(iter(_ep483.scherm_uit.knoppen.values()))
 klopt(("accu" in _knop483.accessibleDescription() or "battery" in _knop483.accessibleDescription())

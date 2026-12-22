@@ -13,8 +13,8 @@ import bugos_settings_power as bsp
 import bugos_ui
 from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, px,
                       schermmaat, sectie, t)
-from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, KiesDialoog, Kolommen, Regelaar, beta_row, dichtstbij,
-                                       log_hidden, op_achtergrond, schuifje, tegelijk, run_dialog)
+from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, KiesDialoog, Kolommen, Regelaar, beta_row, log_hidden,
+                                       niets_gekozen, op_achtergrond, schuifje, show_choice, tegelijk, run_dialog)
 from bugos_settings_systeem import Schakelaars
 from bugos_settings_taakbalk import VOORBEELD_STAND, samenvatting, taakbalk_stand
 from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QTimer
@@ -354,13 +354,6 @@ def keuzes_voor(opties: list, titel: str, gekozen) -> Keuzes:
         knop.setAccessibleDescription(titel)
     k.gekozen.connect(gekozen)
     return k
-
-
-def niets_gekozen(k: Keuzes) -> None:
-    k.groep.setExclusive(False)
-    for knop in k.knoppen.values():
-        knop.setChecked(False)
-    k.groep.setExclusive(True)
 
 
 class HoudenDialoog(QDialog):
@@ -767,7 +760,6 @@ class SchermPagina(Blad):
             niets_gekozen(self.vrr_choices)
 
     def toon_grootte(self, schaal: float) -> None:
-        self.grootte.zet(min(bi.SCHALEN, key=lambda w: abs(w - schaal)))
         self.app_scaling.set_visible(True)
         self.app_scaling.scale_seen()
         # Op een klein scherm (1366×768) is 200% maar 683×384: dan past niets meer, ook de knop terug niet. Alleen
@@ -788,7 +780,9 @@ class SchermPagina(Blad):
             grootste = max(w for w in self.grootte.knoppen if w not in te_groot)
             uitleg += ". " + t("Groter dan {p} past niet op dit scherm.",
                                "Bigger than {p} does not fit on this screen.").format(p=f"{grootste:.0%}")
-        self.grootte_rij.zet_uitleg(uitleg)
+        # KWin picks the size of a new screen in steps of 5 %, and KDE's own settings have more sizes than the buttons here.
+        show_choice(self.grootte_rij, self.grootte, next((w for w in bi.SCHALEN if abs(w - schaal) < 0.005), None),
+                    f"{schaal:.0%}", uitleg)
 
     def gekozen_scherm(self):
         schermen = getattr(self, "_schermen", None)
@@ -1068,6 +1062,18 @@ def keuze_kaart(icoon_naam: str, naam: str, uitleg_tekst: str) -> KeuzeKaart:
     return kaart
 
 
+def time_text(seconds: int) -> str:
+    """How long before the screen goes off or the computer sleeps, exactly: '2 min', '1 h 30 min', '90 s'."""
+    return t("{s} s", "{s} s").format(s=seconds) if seconds % 60 else bi.minutes_text(seconds // 60)
+
+
+def action_text(action: int) -> str:
+    """What the power button or the lid does (PowerDevil's numbers), also what has no button here; '' when unknown."""
+    return {bi.KNOP_NIETS: t("Niets", "Nothing"), bi.KNOP_SLAPEN: t("Slapen", "Sleep"), 2: t("Sluimerstand", "Hibernate"),
+            bi.KNOP_UIT: t("Uitzetten", "Shut down"), bi.KNOP_VRAGEN: t("Vragen", "Ask"), 32: t("Vergrendelen", "Lock"),
+            bi.KNOP_SCHERM_UIT: t("Scherm uit", "Screen off"), 128: t("Scherm aan of uit", "Screen on or off")}.get(action, "")
+
+
 class EnergiePagina(Blad):
     sleutel, icoon = "energie", "batterij"
     titel_nl, titel_en = "Energie", "Power"
@@ -1110,6 +1116,7 @@ class EnergiePagina(Blad):
         self.scherm_rij = Rij("computer", t("Scherm uit als je niets doet", "Screen off when you do nothing"),
                               t("Even met de muis bewegen en het is terug", "Move the mouse and it is back"), self.scherm_uit)
         g.voeg(self.scherm_rij)
+        # 10 min: KDE's own time on the battery (U243)
         self.slaap = Keuzes([(600, t("10 min", "10 min")), (900, t("15 min", "15 min")), (1800, t("30 min", "30 min")), (3600, t("1 uur", "1 hour")),
                              (0, t("Nooit", "Never"))])
         self.slaap.gekozen.connect(lambda s: self.save_setting(lambda: bi.zet_slaap_na(s)))
@@ -1124,7 +1131,8 @@ class EnergiePagina(Blad):
         self.aanuit = Keuzes([(bi.KNOP_VRAGEN, t("Vragen", "Ask")), (bi.KNOP_SLAPEN, t("Slapen", "Sleep")),
                               (bi.KNOP_UIT, t("Uitzetten", "Shut down"))])
         self.aanuit.gekozen.connect(lambda w: self.save_setting(lambda: bi.zet_aanuit_knop(w)))
-        g.voeg(Rij("aan", t("Als je op de aan/uit-knop drukt", "When you press the power button"), "", self.aanuit))
+        self.aanuit_rij = Rij("aan", t("Als je op de aan/uit-knop drukt", "When you press the power button"), "", self.aanuit)
+        g.voeg(self.aanuit_rij)
         self.deksel = Keuzes([(bi.KNOP_SLAPEN, t("Slapen", "Sleep")), (bi.KNOP_SCHERM_UIT, t("Scherm uit", "Screen off")),
                               (bi.KNOP_NIETS, t("Niets", "Nothing"))])
         self.deksel.gekozen.connect(lambda w: self.save_setting(lambda: bi.zet_deksel(w)))
@@ -1170,10 +1178,8 @@ class EnergiePagina(Blad):
         power = rest[2] if len(rest) > 2 else None
         if power is not None:
             self.power.show(bat, power)
-        self.scherm_uit.zet(dichtstbij(bi.SCHERM_UIT_KEUZES, scherm_uit))
-        self.slaap.zet(dichtstbij(bi.SLAAP_KEUZES, slaap))
-        self.aanuit.zet(aanuit if aanuit in (bi.KNOP_VRAGEN, bi.KNOP_SLAPEN, bi.KNOP_UIT) else bi.KNOP_VRAGEN)
-        self.deksel.zet(deksel if deksel in (bi.KNOP_SLAPEN, bi.KNOP_SCHERM_UIT, bi.KNOP_NIETS) else bi.KNOP_SLAPEN)
+        show_choice(self.aanuit_rij, self.aanuit, aanuit, action_text(aanuit))
+        show_choice(self.deksel_rij, self.deksel, deksel, action_text(deksel))
         self.set_laptop(bat is not None)
         # Een laptop heeft aparte tijden aan de lader en op de accu; we veranderen alleen die van nu (U454).
         uitleg = t("Even met de muis bewegen en het is terug", "Move the mouse and it is back")
@@ -1181,12 +1187,12 @@ class EnergiePagina(Blad):
             op_accu = stand == "Battery"   # zoals de tijden echt geschreven worden (U462)
             uitleg += " · " + (t("deze tijden gelden nu op de accu", "these times apply on battery now") if op_accu else
                                t("deze tijden gelden nu aan de lader", "these times apply on the charger now"))
-        self.scherm_rij.zet_uitleg(uitleg)
+        show_choice(self.scherm_rij, self.scherm_uit, scherm_uit, time_text(scherm_uit), uitleg)
         # Ook slapen verschilt per stand: daar dezelfde zin (U483).
         sleep_line = t("Zuinig; alles staat er weer zodra je een toets indrukt",
                        "Saves power; everything is back as soon as you press a key")
         sleep_line += uitleg[len(t("Even met de muis bewegen en het is terug", "Move the mouse and it is back")):]
-        self.slaap_rij.zet_uitleg(sleep_line)
+        show_choice(self.slaap_rij, self.slaap, slaap, time_text(slaap), sleep_line)
         if bat is not None:
             staat = t("vol", "full") if bat.vol else t("wordt opgeladen", "charging") if bat.laadt else \
                 t("aan de lader, laadt niet", "plugged in, not charging") if bat.aan_lader else t("op batterij", "on battery")

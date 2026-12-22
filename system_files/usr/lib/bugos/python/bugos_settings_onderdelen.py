@@ -4,8 +4,8 @@ onderdelen (keuzes, schuifbalken, menu's), Blad (een pagina) en de dialogen om i
 
 from __future__ import annotations
 
-from bugos_ui import (K, Chip, Knop, Pagina, Schuif, StreepKnop, Venster, Zoekveld, kde_instelling, label, lijn_icoon,
-                      ronde_knop, px, schaal_css, schermmaat, t, zoeksleutel)
+from bugos_ui import (K, Chip, Knop, Pagina, Rij, Schuif, StreepKnop, Venster, Zoekveld, kde_instelling, label,
+                      lijn_icoon, ronde_knop, px, schaal_css, schermmaat, t, zoeksleutel)
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QBoxLayout, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLayout, QLineEdit,
@@ -335,11 +335,38 @@ class Keuzes(QFrame):
             self.groep.addButton(k)
             self.knoppen[waarde] = k
             lay.addWidget(k)
+        self.now_shown: tuple[Rij, str] | None = None   # show_choice: the row with 'Now: ...', and its line without
+        self.gekozen.connect(self._picked)
+
+    def _picked(self, _waarde: object) -> None:
+        if self.now_shown is not None:
+            (row, line), self.now_shown = self.now_shown, None
+            row.zet_uitleg(line)
 
     def zet(self, waarde: object) -> None:
         k = self.knoppen.get(waarde)
         if k is not None:
             k.setChecked(True)
+
+
+def niets_gekozen(k: Keuzes) -> None:
+    k.groep.setExclusive(False)
+    for knop in k.knoppen.values():
+        knop.setChecked(False)
+    k.groep.setExclusive(True)
+
+
+def show_choice(row: Rij, choices: Keuzes, value: object, words: str, line: str = "") -> None:
+    """Mark the button of this value, and set the line of the row. Set to something that is none of the buttons (KDE's own
+    settings have more): no button is marked, and until you pick one the line starts with what it is: 'Now: 15 min · ...'."""
+    known = value in choices.knoppen
+    if known:
+        choices.zet(value)
+    else:
+        niets_gekozen(choices)
+    now = "" if known or not words else t("Nu: {value}", "Now: {value}").format(value=words)
+    row.zet_uitleg(" · ".join(x for x in (now, line) if x))
+    choices.now_shown = (row, line) if now else None
 
 
 class Regelaar(QWidget):
@@ -918,10 +945,3 @@ class WachtwoordDialoog(QDialog):
     @property
     def huidig_wachtwoord(self) -> str:
         return self.nu.text() if self.nu is not None else ""
-
-
-def dichtstbij(keuzes: tuple, waarde: int) -> int:
-    """De keuze die het dichtst bij de waarde ligt (0 betekent 'nooit' en blijft 0)."""
-    if not waarde:
-        return 0
-    return min((k for k in keuzes if k), key=lambda k: abs(k - waarde))

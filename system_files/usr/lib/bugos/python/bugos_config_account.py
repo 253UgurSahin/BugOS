@@ -535,9 +535,6 @@ def zet_auto_inloggen(aan: bool, naam: str) -> bool:
     return _c.draai("pkexec", "/usr/bin/bugos-login", "aan" if aan else "uit", naam, timeout=120)[0] == 0
 
 
-SLOT_KEUZES = (5, 15, 30, 0)   # minuten; 0 = nooit
-
-
 def slot_na() -> int:
     """Na hoeveel minuten niets doen gaat het scherm op slot (0 = nooit)."""
     if _c.VOORBEELD:

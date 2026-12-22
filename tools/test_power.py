@@ -337,6 +337,39 @@ page.toon((bi.Batterij(80, False, False, True), "balanced", 600, 1800, bi.KNOP_V
 check(page.batterij.uitleg.text() == "80% · plugged in, not charging",
       "page: without the limit it stays 'plugged in, not charging'")
 
+# B267: KDE's own settings have more choices and other times than the buttons here. A value that is none of them: no button is
+# chosen and the row says what it is (it was shown as the nearest button, or as the default).
+
+
+def choices(screen_off: int, sleep_after: int, button: int, lid: int) -> dict:
+    """{row: (the chosen button, the row's line)} with these values set."""
+    page.toon((bi.Batterij(80, False, False, True), "balanced", screen_off, sleep_after, button, lid, "AC", (0, 0), bsp.read()))
+    return {row.titel.text(): ([b.text() for b in c.knoppen.values() if b.isChecked()], row.uitleg.text())
+            for row, c in ((page.scherm_rij, page.scherm_uit), (page.slaap_rij, page.slaap), (page.aanuit_rij, page.aanuit),
+                           (page.deksel_rij, page.deksel))}
+
+
+lines = {k: v[1] for k, v in choices(600, 1800, bi.KNOP_VRAGEN, bi.KNOP_SLAPEN).items()}
+off, idle, button, lid = lines
+got = choices(900, 5400, bi.KNOP_NIETS, bi.KNOP_UIT)
+check(got == {off: ([], "Now: 15 min · " + lines[off]), idle: ([], "Now: 1 h 30 min · " + lines[idle]),
+              button: ([], "Now: Nothing"), lid: ([], "Now: Shut down")},
+      f"page: a time or an action that is none of the buttons: none is chosen, the row says what it is ({got})")
+got = choices(120, 600, 32, 64)
+check(got == {off: ([], "Now: 2 min · " + lines[off]), idle: (["10 min"], lines[idle]), button: ([], "Now: Lock"),
+              lid: (["Screen off"], "")}, f"page: 2 minutes is not 5; one of the buttons: that one, and no such line ({got})")
+got = choices(90, 0, 2, 4)
+check(got == {off: ([], "Now: 90 s · " + lines[off]), idle: (["Never"], lines[idle]), button: ([], "Now: Hibernate"), lid: ([], "")},
+      f"page: Never stays Never; an action nobody knows: no button and no line ({got})")
+choices(120, 1800, bi.KNOP_NIETS, bi.KNOP_SLAPEN)
+page.scherm_uit.knoppen[600].click()
+page.aanuit.knoppen[bi.KNOP_SLAPEN].click()
+got = [page.scherm_rij.uitleg.text(), page.aanuit_rij.uitleg.text()]
+check(got == [lines[off], ""], f"page: once you pick a button, the row does not say 'Now' any more ({got})")
+settle()
+page.ververs()
+settle()
+
 bsp.VOORBEELD = False
 bus = FakeBus({p0: (0, "b true\nb false\nu 75\nu 80\n", "")})
 power.RUN = bus

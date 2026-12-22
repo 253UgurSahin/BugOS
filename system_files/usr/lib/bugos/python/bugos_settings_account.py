@@ -13,7 +13,7 @@ import bugos_settings_dependencies as deps
 from bugos_base import RICHTING
 from bugos_ui import TAAL, Banner, K, Knop, Rij, label, leeg_groep, ronde_pixmap, t, vraag_ja, vraag_tekst
 from bugos_settings_onderdelen import (
-    Blad, Doorloop, Keuzes, KiesDialoog, WachtwoordDialoog, dichtstbij, meer_knop, op_achtergrond, schuifje,
+    Blad, Doorloop, Keuzes, KiesDialoog, WachtwoordDialoog, meer_knop, op_achtergrond, schuifje, show_choice,
     tegelijk, run_dialog)
 from PySide6.QtCore import QDate, QDateTime, QLocale, Qt, QTime, QTimer
 from PySide6.QtGui import QIcon, QImage, QPixmap
@@ -780,7 +780,8 @@ class InloggenPagina(Blad):
                            (t(" · beheerder", " · administrator") if g.beheerder else ""))
         self.ik.zet_icoon(_foto_icoon(getattr(g, "foto", "")) or "persoon")
         self.auto.zet_stil(g.auto_inloggen)
-        self.slot.zet(dichtstbij(bi.SLOT_KEUZES, slot))
+        show_choice(self.slot_rij, self.slot, slot, bi.minutes_text(slot),
+                    t("Daarna is je wachtwoord nodig", "Your password is needed after that"))
         self.deps.update(lock=slot)
         self.slot_slaap.zet_stil(bool(slaap))
         self.alleen_beheerder.setVisible(not g.beheerder)

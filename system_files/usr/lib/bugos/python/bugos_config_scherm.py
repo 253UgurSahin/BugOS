@@ -1244,8 +1244,12 @@ def batterij_tijd() -> tuple[int, int]:
 
 def duur_tekst(seconden: int) -> str:
     """'3 u 20 min', '45 min', '2 u': op 5 minuten afgerond (eerst alles samen, dus nooit '60 min': review I8)."""
-    vijf = max(1, round(seconden / 300))
-    uren, minuten = divmod(vijf * 5, 60)
+    return minutes_text(max(1, round(seconden / 300)) * 5)
+
+
+def minutes_text(minutes: int) -> str:
+    """'45 min', '2 h', '1 h 30 min'."""
+    uren, minuten = divmod(minutes, 60)
     if not uren:
         return t("{m} min", "{m} min").format(m=minuten)
     if not minuten:
@@ -1502,8 +1506,6 @@ def zet_achtergrond(pad: str) -> bool:
 # ======================================================= scherm uit, slapen ===
 
 PROFIELGROEPEN = ("AC", "Battery", "LowBattery")
-SCHERM_UIT_KEUZES = (300, 600, 1800, 0)     # seconden; 0 = nooit
-SLAAP_KEUZES = (600, 900, 1800, 3600, 0)   # 10 min: KDE's eigen tijd op de accu (U243)
 KNOP_VRAGEN, KNOP_SLAPEN, KNOP_UIT, KNOP_NIETS, KNOP_SCHERM_UIT = 16, 1, 8, 0, 64
 
 

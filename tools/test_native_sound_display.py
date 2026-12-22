@@ -872,6 +872,20 @@ wacht()
 klopt(kscreen_vb()["HDMI-A-1"]["scale"] == 1.5 and kscreen_vb()["eDP-1"]["scale"] == 1.25
       and sp.kies.inhoud.knoppen["HDMI-A-1"].isChecked() and sp.grootte.knoppen[1.5].isChecked(),
       "28: de grootte geldt alleen voor het gekozen scherm (de tv 150 %, de laptop blijft 125 %)")
+# B267: KWin picks the size of a new screen in steps of 5 % (13.3 inch full HD: 135 %). No button is chosen then, and the row says
+# the real size; it looked as if 125 % was chosen, and a click on that changed the size.
+_line = sp.grootte_rij.uitleg.text()
+_sizes = {}
+for _scale in (1.35, 1.7, 1.25):
+    kscreen_vb()["HDMI-A-1"]["scale"] = _scale
+    sp.ververs()
+    wacht()
+    _sizes[_scale] = ([k.text() for k in sp.grootte.knoppen.values() if k.isChecked()], sp.grootte_rij.uitleg.text())
+klopt(_sizes == {1.35: ([], f"Nu: 135% · {_line}"), 1.7: ([], f"Nu: 170% · {_line}"), 1.25: (["125%"], _line)},
+      f"B267: a size that is none of the buttons: none is chosen and the row says 135% ({_sizes})")
+kscreen_vb()["HDMI-A-1"]["scale"] = 1.5
+sp.ververs()
+wacht()
 sp.plek.knoppen["links"].click()
 wacht()
 wacht()
