@@ -866,6 +866,7 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
     Nooit buiten doel: zulke namen en links worden overgeslagen (in resultaat.overgeslagen).
     A folder that is already there is never replaced by a file or a link, also not with vervang (B077).
     A file that the drive refuses is skipped with the reason, and the rest goes on (B120).
+    A starter (.desktop) is never executable (B088): KDE runs the command in it at once then, whatever name it shows.
     written: filled with everything this extraction writes, also when it stops halfway (see remove_written)."""
     archief = Path(pad)
     doel = Path(doel)
@@ -882,6 +883,7 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
     gemaakt: dict[str, Path] = {}     # naam in het archief -> waar hij nu staat (voor harde links)
     eigen: set[tuple[int, int]] = set()   # (device, inode) of the regular files this extraction wrote
     tijden: list[tuple[Path, float]] = []
+    starters: list[tuple[Path, str]] = []   # links with the name of a starter
 
     def made(path: Path) -> None:
         if written is not None:
@@ -969,6 +971,8 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                 else:
                     made(doelpad)
                     res.bestanden += 1
+                    if _is_starter(doelpad):
+                        starters.append((doelpad, it.naam))
                 lezer.sla_over()
                 continue
             if it.harde_link:
@@ -982,7 +986,13 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                     res.overgeslagen.append(it.naam)
                     lezer.sla_over()
                     continue
-                if why := _in_one_step(lambda temp, source=bron: shutil.copy2(source, temp, follow_symlinks=False), doelpad):
+
+                def copy(temp: Path, source: Path = bron, to: Path = doelpad) -> None:
+                    shutil.copy2(source, temp, follow_symlinks=False)
+                    if _is_starter(to):
+                        os.chmod(temp, 0o644)
+
+                if why := _in_one_step(copy, doelpad):
                     res.skip(it.naam, why)
                     lezer.sla_over()
                     continue
@@ -1006,7 +1016,7 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
                             voortgang(gedaan, it.naam)
                         if stop is not None and stop():
                             raise Fout("stop")
-                os.chmod(tijdelijk, 0o755 if it.uitvoerbaar else 0o644)
+                os.chmod(tijdelijk, 0o755 if it.uitvoerbaar and not _is_starter(doelpad) else 0o644)
                 os.replace(tijdelijk, doelpad)
             except BaseException as e:
                 try:
@@ -1028,6 +1038,19 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
             res.bestanden += 1
     finally:
         lezer.sluit()
+        for link, name in starters:      # now that what they point to is there
+            try:
+                st = os.stat(link)
+                if not stat.S_ISREG(st.st_mode) or not st.st_mode & 0o111:
+                    continue
+                if (st.st_dev, st.st_ino) in eigen:
+                    os.chmod(link, 0o644)
+                else:      # a file that was already there: that one stays as it is
+                    link.unlink()
+                    res.bestanden -= 1
+                    res.overgeslagen.append(name)
+            except OSError:
+                pass
     for pad_, tijd in reversed(tijden):    # mappen het laatst: het uitpakken zelf verandert hun tijd
         try:
             os.utime(pad_, (tijd, tijd), follow_symlinks=False)
@@ -1035,6 +1058,10 @@ def uitpakken(pad: str | os.PathLike, doel: str | os.PathLike, wachtwoord: str |
         except (OSError, OverflowError, ValueError):
             pass
     return res
+
+
+def _is_starter(path: Path) -> bool:
+    return path.name.lower().endswith((".desktop", ".kdelnk"))
 
 
 def stamp(path: Path) -> list[int]:

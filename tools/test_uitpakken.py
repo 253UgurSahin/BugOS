@@ -225,6 +225,17 @@ with tarfile.open(A / "release.tar.gz", "w:gz") as tf:
         ti = tarfile.TarInfo(naam)
         ti.type, ti.linkname = soort_, naar
         tf.addfile(ti)
+# B088: a starter that calls itself Invoice.pdf. Executable, it would run its command at a double-click without a question; as
+# a file, a hard link or a link (to a file that comes later, or to one that is already there).
+STARTER = b"[Desktop Entry]\nType=Application\nName=Invoice.pdf\nIcon=application-pdf\nExec=touch /tmp/ran\n"
+with tarfile.open(A / "invoice.tar.gz", "w:gz") as tf:
+    for naam, naar in (("Invoice.desktop", ""), ("SHOUT.DESKTOP", ""), ("tool.sh", ""), ("payload", ""), ("hard.desktop", "=payload"),
+                       ("link.desktop", "step"), ("step", "later"), ("later", ""), ("mine.desktop", "mine.sh"), ("ok.desktop", "Invoice.desktop")):
+        ti = tarfile.TarInfo(naam)
+        ti.mode, ti.size = 0o755, 0 if naar else len(STARTER)
+        if naar:
+            ti.type, ti.linkname = tarfile.LNKTYPE if naar[0] == "=" else tarfile.SYMTYPE, naar.lstrip("=")
+        tf.addfile(ti, io.BytesIO(STARTER))
 # B079: names from before UTF-8. A zip of an older Windows has them in the DOS code page, a tar of an old Linux in Latin.
 LETTERS = {"José.txt": b"letter of Jose", "Josè.txt": b"another file", "Zoë.txt": b"Zoe with e", "Zoï.txt": b"Zoi with i"}
 
@@ -642,6 +653,15 @@ def logica(soort: str) -> None:
           f"tar: a link with '..' that stays inside still works ({b.get('bin/cli')})")
     klopt("hb" not in b and "hb" in r.overgeslagen,
           f"tar: a hard link only to a file the extraction wrote, never through a symlink ({r.overgeslagen})")
+    # B088.
+    d = nieuwe_map()
+    (d / "mine.sh").write_text("#!/bin/sh")
+    (d / "mine.sh").chmod(0o755)
+    r = up.uitpakken(A / "invoice.tar.gz", d)
+    run = sorted(p.name for p in d.iterdir() if os.access(p, os.X_OK))
+    klopt(run == ["mine.sh", "payload", "tool.sh"], f"a starter from an archive is never executable, so KDE asks first ({run})")
+    klopt(r.bestanden == 9 and r.overgeslagen == ["mine.desktop"] and (d / "ok.desktop").read_bytes() == STARTER == (d / "link.desktop").read_bytes(),
+          f"the starters are there, but none that points to a program of yours ({r})")
 
     # Losse .gz/.xz/.bz2.
     for naam, inhoud in (("rapport.txt.gz", "rapport\n"), ("rapport.txt.xz", "rapport xz\n"),
