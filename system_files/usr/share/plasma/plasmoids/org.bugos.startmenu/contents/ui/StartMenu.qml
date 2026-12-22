@@ -82,7 +82,8 @@ Rectangle {
         : (["all", "recent", "none"].indexOf(belowPinned) >= 0 ? belowPinned : "recent")
     // All apps as a grid: each row of the list below Pinned holds up to 'columns' apps (A to Z, no letter headers).
     readonly property bool gridRows: shownBelow === "all" && allAppsView === "grid"
-    readonly property int columns: 6   // like Windows 11: more apps per row, smaller tiles (Pinned and the grid)
+    // Pinned and the grid: 6 in a row, like Windows 11, and fewer when the screen is too narrow for that.
+    readonly property int columns: Math.max(1, Math.min(6, Math.floor((implicitWidth - 36) / 96)))
     // The rows below Pinned (the model of the start page): { apps: [one app, or up to 'columns' in the grid], letter }.
     readonly property var belowRows: rowsBelow()
     // In the grid: the column of the marked app in the current row (the arrows move it).
@@ -510,7 +511,8 @@ Rectangle {
         zoekveld.forceActiveFocus()
     }
 
-    implicitWidth: 660
+    property int maxWidth: 660   // the shell sets it: what fits on the screen
+    implicitWidth: Math.min(660, maxWidth)
     // Hoogte van de pop-up (A-05/A-06, VM-test). Vroeger zo hoog als de beginpagina nodig had, met 420 als minimum.
     // In de VM werd de pop-up dan maar ~450 px: 'Recent geopend' viel onder de rand en 'Alle apps' liet ~3 regels zien.
     // Nu, zoals het startmenu van Windows 11, een vaste ruime hoogte die bij beginpagina, 'Alle apps' en zoeken

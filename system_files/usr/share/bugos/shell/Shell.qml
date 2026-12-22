@@ -598,9 +598,18 @@ Houder {
                                     ? trayEinden[menuScherm.name] : -1
     readonly property string trayMenuSoort: (trayEind >= 0 ? "bij" : "rechts") + randSoort
     // The left edge of a menu of this width above the tray: its right edge at the tray's end, never off the screen.
-    function trayMenuLinks(breed) {
+    // 'before': the room that another menu takes on its left.
+    function trayMenuLinks(breed, before = 0) {
         const scherm = menuScherm ? menuScherm.width : 1280
-        return Math.max(8, Math.min(scherm - breed - 8, trayEind - breed))
+        return Math.max(8 + before, Math.min(scherm - breed - 8, (trayEind >= 0 ? trayEind : scherm) - breed))
+    }
+    // The height a menu can have on the screen where it opens, with 8 px free above and below it.
+    readonly property int menuRoom: (menuScherm ? menuScherm.height : 800) - paneelRuimte - 16
+    // The clock opens the notifications above the calendar. On a screen that is too low for both they are next to it.
+    readonly property bool clockBeside: menuRoom - kalenderVenster.height - 12 < 200
+    readonly property int clockWidth: {
+        const wide = (menuScherm ? menuScherm.width : 1280) - 16
+        return Math.min(Math.round(380 * schaal), clockBeside ? Math.floor((wide - 12) / 2) : wide)
     }
     property string open: ""        // "start", "snel", "kalender", "meldingen", "schermkeuze", "controller", "menu" of ""
     property var menuScherm: hoofdScherm
@@ -948,8 +957,8 @@ Houder {
             anchors.fill: parent
             schaal: root.schaal
             contrast: root.contrast
-            maxHoogte: root.menuScherm && root.menuScherm.height > 0
-                       ? Math.max(420, Math.min(720, root.menuScherm.height - root.paneelRuimte - 72)) : 680
+            maxHoogte: Math.min(root.menuRoom, Math.max(420, Math.min(720, root.menuRoom - 56)))
+            maxWidth: (root.menuScherm ? root.menuScherm.width : 1280) - 16
             gegevens: root.gegevens
             nederlands: root.nederlands
             belowPinned: root.startMenuStyle.below_pinned
@@ -1021,10 +1030,10 @@ Houder {
         openAnimation: true
         openOrigin: root.paneelBoven ? Item.TopRight : Item.BottomRight
         soort: root.trayMenuSoort
-        vanLinks: root.trayMenuLinks(width)
+        vanLinks: root.trayMenuLinks(width, root.clockBeside ? width + 12 : 0)
         marge: root.menuMarge
         screen: root.menuScherm
-        width: Math.round(380 * root.schaal)
+        width: root.clockWidth
         height: kalender.implicitHeight + 32
         visible: root.open === "kalender"
         onVisibleChanged: {
@@ -1119,17 +1128,18 @@ Houder {
         onCloseRequested: root.sluitAlles()
         openAnimation: true
         openOrigin: root.paneelBoven ? Item.TopRight : Item.BottomRight
-        soort: root.trayMenuSoort
-        vanLinks: root.trayMenuLinks(width)
-        // Opened from the clock: above the calendar, as in Windows 11 (the bar has no separate bell).
+        // Opened from the clock: above the calendar, as in Windows 11 (the bar has no separate bell), or on its left.
         readonly property bool opKalender: root.open === "kalender"
-        readonly property int kalenderRuimte: opKalender ? root.kalenderVenster.height + 12 : 0
+        readonly property bool beside: opKalender && root.clockBeside
+        soort: beside ? "bij" + root.randSoort : root.trayMenuSoort
+        vanLinks: beside ? root.trayMenuLinks(width, width + 12) - width - 12 : root.trayMenuLinks(width)
+        readonly property int kalenderRuimte: opKalender && !beside ? root.kalenderVenster.height + 12 : 0
         marge: root.menuMarge + kalenderRuimte
         screen: root.menuScherm
-        width: root.kalenderVenster.width
-        height: Math.max(120, Math.min(centrumKolom.implicitHeight + 32,
-                                       (root.menuScherm ? root.menuScherm.height : 800) - root.paneelRuimte - 80
-                                       - kalenderRuimte))
+        width: root.clockWidth
+        // At most to 72 px from the top of the screen; on a low one to 8 px.
+        height: Math.min(centrumKolom.implicitHeight + 32,
+                         Math.max(root.menuRoom - kalenderRuimte - 64, Math.min(240, root.menuRoom - kalenderRuimte)))
         visible: root.open === "meldingen" || opKalender
         onVisibleChanged: {
             if (!visible)

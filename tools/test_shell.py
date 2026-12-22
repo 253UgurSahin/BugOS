@@ -676,6 +676,74 @@ def venster(naam: str):
     return kind(naam)
 
 
+if "--small-screen" in sys.argv:   # the same shell on one small screen (started at the end of this file)
+    # Start and the notification centre were partly off a small or a narrow screen (B218). Layer-shell decides where a window
+    # comes, so that is worked out here as in Schil::laag: next to the room that the taskbar keeps, and to the side of the screen.
+    from PySide6.QtCore import QRectF
+    from PySide6.QtTest import QTest
+
+    SCREEN = app.primaryScreen()
+    _name, _wide, _high = SCREEN.name(), SCREEN.size().width(), SCREEN.size().height()
+
+    def rect(name: str) -> QRectF | None:
+        w = venster(name)
+        if not w.isVisible():
+            return None
+        gap = w.property("marge")
+        x = {"midden": (_wide - w.width()) / 2, "links": min(gap, 8), "bij": w.property("vanLinks"),
+             "rechts": _wide - w.width() - min(gap, 8)}[w.property("soort")]
+        return QRectF(x, _high - root.property("paneelRuimte") - gap - w.height(), w.width(), w.height())
+
+    def below(item):
+        yield item
+        for c in item.childItems():
+            yield from below(c)
+
+    opdracht.gegevens = dict(GEGEVENS, favorieten=[dict(GEGEVENS["apps"][0], id=f"p{i}", naam=f"Pinned app {i}") for i in range(12)])
+    root.setProperty("snelStatus", dict(SNEL, helderheid=60, wifi_naam="A network with a long name"))
+    meldingen.zet_geschiedenis([{"id": n, "app": "Mail", "icoon": "", "kop": f"Message {n}", "tekst": "Some text of a message",
+                                 "standaard": True, "dringend": False, "knoppen": [], "tijd": "11:58"} for n in range(8)], 8)
+    wacht(200)
+    for _letters, _points in (("normal letters", 10), ("Big letters", 12)):
+        kde_globaal.zet(points=_points)
+        wacht(100)
+        _free = QRectF(0, 0, _wide, _high - root.property("paneelRuimte"))
+        _off, _at = {}, {}
+        for _button, _menus in (("startKnop", ["startVenster"]), ("snelKnop", ["snelVenster"]), ("klok", ["kalenderVenster", "meldingenCentrum"])):
+            _b = next(i for i in below(venster("paneel").contentItem()) if i.isVisible() and i.objectName() == _button)
+            QTest.mouseClick(venster("paneel"), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                             _b.mapToScene(_b.boundingRect().center()).toPoint())
+            wacht(250)
+            for _m in _menus:
+                _at[_m] = rect(_m)
+                if _at[_m] is None or not _free.contains(_at[_m]):
+                    _off[_m] = _at[_m] and _at[_m].getRect()
+            if _button == "startKnop":
+                _page = venster("startVenster").contentItem()
+                _tiles = [i.mapRectToScene(QRectF(0, 0, i.width(), i.height())) for i in below(_page) if i.objectName().startswith("tegel")]
+            QMetaObject.invokeMethod(root, "sluitAlles")
+            wacht(50)
+        klopt(not _off, f"{_name}, {_letters}: every menu is on the screen as a whole ({_off or {k: v.getRect() for k, v in _at.items()}})")
+        _calendar, _centre = _at["kalenderVenster"], _at["meldingenCentrum"]
+        klopt(_calendar is not None and _centre is not None and not _calendar.intersects(_centre) and _centre.height() >= 180,
+              f"{_name}, {_letters}: the clock shows the calendar, and the notifications with room for one at least "
+              f"({[r and r.getRect() for r in (_calendar, _centre)]})")
+        klopt(min(t.width() for t in _tiles) >= 88 and max(t.right() for t in _tiles) <= _at["startVenster"].width(),
+              f"{_name}, {_letters}: the tiles of Start are as wide as on a large screen "
+              f"({sum(abs(t.y() - _tiles[0].y()) < 1 for t in _tiles)} in a row, {min(t.width() for t in _tiles):.0f} px)")
+    # A dock with the tray next to the apps: the menus open above the tray, wherever it ends.
+    _off = []
+    for _end in (_wide // 3, _wide * 2 // 3, _wide - 20):
+        root.setProperty("trayEinden", {_name: _end})
+        QMetaObject.invokeMethod(root, "toon", Q_ARG("QVariant", "kalender"), Q_ARG("QVariant", None))
+        wacht(150)
+        _pair = [rect("kalenderVenster"), rect("meldingenCentrum")]
+        if not all(_free.contains(r) for r in _pair) or _pair[0].intersects(_pair[1]):
+            _off.append((_end, [r.getRect() for r in _pair]))
+        QMetaObject.invokeMethod(root, "sluitAlles")
+    klopt(not _off, f"{_name}, a dock: the calendar and the notifications are on the screen, one next to or above the other ({_off})")
+    sys.stdout.flush()
+    os._exit(1 if fouten else 0)
 if "--two-monitors" in sys.argv:   # the same shell on two monitors (started at the end of this file, in its own process)
     # Qt 6.11 puts a window that is shown for the first time on the monitor under its own place (QWindowPrivate::create), and that
     # was 0,0 for every window. So whatever 'screen' the QML asked for, menus and notifications opened on the monitor in the
@@ -3716,6 +3784,18 @@ _two = subprocess.run([sys.executable, __file__, "--two-monitors"], capture_outp
                       env=dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={TMP / 'two-monitors.json'}", BUGOS_SHELL_FOTO=""))
 print(_two.stdout, end="")
 klopt(_two.returncode == 0, "two monitors: every check above" + ("" if _two.returncode == 0 else f" ({_two.stderr[-600:]})"))
+# And on what is left of a 1280x720 screen at 150 % and of a portrait monitor at 200 %.
+_small_screens = {}
+for _n, _w, _h in (("853x480", 853, 480), ("540x960", 540, 960)):
+    (TMP / f"{_n}.json").write_text(json.dumps({"screens": [{"name": _n, "x": 0, "y": 0, "width": _w, "height": _h, "logicalDpi": 96,
+                                                             "logicalBaseDpi": 96, "dpr": 1}]}))
+    _small_screens[_n] = subprocess.Popen(
+        [sys.executable, __file__, "--small-screen"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        env=dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={TMP / _n}.json", BUGOS_SHELL_FOTO=""))
+for _n, _process in _small_screens.items():
+    _out, _err = _process.communicate(timeout=90)
+    print(_out, end="")
+    klopt(_process.returncode == 0, f"{_n}: every check above" + ("" if _process.returncode == 0 else f" ({_err[-600:]})"))
 
 # Whatever opens a window for the user (an app from Start or the desktop, a page of Settings, a file, Show in Files) goes
 # with a start token: without one KWin leaves the window of a program that is already open behind the others (B191).
