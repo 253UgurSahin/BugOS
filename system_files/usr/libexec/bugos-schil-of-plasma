@@ -6,6 +6,11 @@
 # Het vangnet: start de nieuwe schil binnen anderhalve minuut drie keer, dan loopt hij steeds vast. Dan krijg je voor de
 # rest van deze sessie het klassieke bureaublad, en een melding (zodra Plasma meldingen kan tonen). Bij de volgende keer
 # inloggen probeert BugOS het gewoon weer met het nieuwe.
+# The translations (t). Without lib.sh (a broken install) in English: this fallback must never trip itself.
+# shellcheck source=system_files/usr/share/bugos/lib.sh
+if ! . /usr/share/bugos/lib.sh 2>/dev/null; then
+    t() { printf '%s\n' "$2"; }
+fi
 RT="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 STARTS="$RT/bugos-schil-starts"
 NOOD="$RT/bugos-schil-noodstand"
@@ -39,8 +44,8 @@ if [ "${BUGOS_SCHIL:-}" = 1 ] && [ -x "$SHELL_BIN" ] && [ ! -e "$NOOD" ]; then
     (
         sleep 10
         notify-send --app-name=BugOS --icon=bugos-logo \
-            "Het nieuwe BugOS-bureaublad startte niet goed" \
-            "Je hebt nu het klassieke bureaublad. Bij de volgende keer inloggen probeert BugOS het weer. Blijft het gebeuren? Kies dan 'BugOS klassiek' op het inlogscherm." \
+            "$(t "Het BugOS-bureaublad startte niet goed" "The BugOS desktop did not start properly")" \
+            "$(t "Je hebt nu het klassieke bureaublad. Bij de volgende keer inloggen probeert BugOS het weer. Blijft het gebeuren? Kies dan 'BugOS klassiek' op het inlogscherm." "You now have the classic desktop. BugOS tries again the next time you sign in. If this keeps happening, choose 'BugOS classic' on the sign-in screen.")" \
             >/dev/null 2>&1 || true
     ) &
 fi

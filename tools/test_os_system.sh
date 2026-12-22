@@ -1390,10 +1390,37 @@ rm -f "$SCH/rt/"*
 printf '%s\n' 1 2 3 >"$SCH/rt/bugos-schil-starts"
 klopt '[ "$(start_schil)" = bugos-shell ]' "vangnet: oude starts (lang geleden) tellen niet"
 klopt '[ "$(start_schil 0)" = "plasmashell --no-respawn" ]' "klassiek: plasmashell, zoals altijd"
+# B022: the notification about it was always in Dutch, also for someone with an English desktop.
+sed "s|/usr/share/bugos|$ROOT/system_files/usr/share/bugos|g" "$WRAP" >"$SCH/wrap.sh"
+mkdir -p "$SCH/note"
+printf '#!/usr/bin/bash\nexit 0\n' >"$SCH/note/sleep"
+# shellcheck disable=SC2016  # expanded by the fake itself
+printf '#!/usr/bin/bash\nprintf "%%s\\n" "$@" >"$NOTE.new" && mv "$NOTE.new" "$NOTE"\n' >"$SCH/note/notify-send"
+chmod +x "$SCH/note/sleep" "$SCH/note/notify-send"
+crash_note() {   # LANGUAGE [SCRIPT]: what the notification says once the shell has crashed three times
+    rm -f "$SCH/rt/"* "$SCH/note.txt"
+    printf '%s\n' "$(date +%s)" "$(date +%s)" "$(date +%s)" >"$SCH/rt/bugos-schil-starts"
+    env -u LC_ALL -u LC_MESSAGES LANG=en_US.UTF-8 LANGUAGE="$1" NOTE="$SCH/note.txt" BUGOS_SCHIL=1 XDG_RUNTIME_DIR="$SCH/rt" \
+        BUGOS_SHELL_BIN="$SCH/bin/bugos-shell" BUGOS_PLASMA_BIN="$SCH/bin/plasmashell" PATH="$SCH/note:$TMP/bin:$PATH" \
+        bash "${2:-$SCH/wrap.sh}" >/dev/null 2>&1
+    for _ in $(seq 50); do
+        [ -f "$SCH/note.txt" ] && break
+        sleep 0.1
+    done
+    cat "$SCH/note.txt" 2>/dev/null
+}
+NOTE_EN="$(crash_note en_US)"
+NOTE_NL="$(crash_note nl)"
+klopt 'grep -q "did not start properly" <<<"$NOTE_EN" && grep -q "BugOS classic" <<<"$NOTE_EN" && ! grep -qE "bureaublad|klassiek" <<<"$NOTE_EN"' \
+    "crash fallback: the notification is in English on an English desktop ($(tr '\n' ' ' <<<"$NOTE_EN"))"
+klopt 'grep -q "startte niet goed" <<<"$NOTE_NL" && grep -q "BugOS klassiek" <<<"$NOTE_NL"' "crash fallback: and in Dutch on a Dutch one"
+sed "s|/usr/share/bugos/lib.sh|$SCH/no-lib.sh|g" "$WRAP" >"$SCH/wrap-no-lib.sh"
+klopt 'crash_note nl "$SCH/wrap-no-lib.sh" | grep -q "did not start properly"' \
+    "crash fallback: without lib.sh (a broken install) it still says so, in English"
 klopt 'grep -qx "Exec=/usr/bin/bugos-sessie klassiek" "$ROOT/system_files/usr/share/wayland-sessions/z-bugos-klassiek.desktop" && grep -q "Name=BugOS" "$ROOT/build_files/style.sh"' \
     "inlogscherm: 'BugOS' (het nieuwe) en 'BugOS klassiek (Plasma)'"
 if command -v shellcheck >/dev/null 2>&1; then
-    klopt 'shellcheck "$BIN/bugos-schil" "$BIN/bugos-sessie" "$WRAP"' "schil: shellcheck vindt niets"
+    klopt '(cd "$ROOT" && shellcheck -x "$BIN/bugos-schil" "$BIN/bugos-sessie" "$WRAP")' "schil: shellcheck vindt niets"
 fi
 
 # 'Check for updates' (Settings): bugos-updates zoek asks rpm-ostree and the update server, without a password.
