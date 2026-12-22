@@ -81,7 +81,7 @@ def last_paper(settings: dict, page_setup: dict) -> str:
     the sheet of your country: that is no choice, so then the settings count, or else the printer's own paper."""
     paper = _s(page_setup.get("PPDName"))
     if paper and paper not in ("A4", "Letter"):
-        return paper
+        return GTK_TO_PAPER.get(paper, paper)
     name = _s(page_setup.get("Name") or settings.get("paper-format")).removeprefix("custom-")
     return GTK_TO_PAPER.get(name) or name.partition("ppd_")[2]
 

@@ -92,8 +92,9 @@ klopt(_back == {"both": ["w102h252", "Photo4x6", "A5", "A4"], "settings": ["w102
                 "page setup": ["w102h252", "Photo4x6", "A5", None]},
       f"B614: the paper of the last print comes back, whatever the app kept of it ({_back})")
 _back = [bp.request_from_portal("", "", s, p, {}).get("paper") for s, p in (({}, NEW), ({}, {}), (
-    {}, {"Name": "custom"}), ({}, {"Name": "ppd_w102h252"}), ({"paper-format": "custom-iso_a5"}, {}))]
-klopt(_back == [None, None, None, "w102h252", "A5"],
+    {}, {"Name": "custom"}), ({}, {"Name": "ppd_w102h252"}), ({"paper-format": "custom-iso_a5"}, {}),
+    ({}, {"PPDName": "om_small-photo"}))]       # (10 x 15 cm that the app chose itself, in its own page setup)
+klopt(_back == [None, None, None, "w102h252", "A5", "100x150mm"],
       f"B614: an app that kept nothing gets the printer's own paper; the names of GTK are understood ({_back})")
 klopt(bp.request_from_portal("", "", {"n-copies": "lots"}, {}, {})["copies"] == 1
       and bp.clean_request({"copies": 5000, "pages": "weird", "two_sided": "yes"}) == {
