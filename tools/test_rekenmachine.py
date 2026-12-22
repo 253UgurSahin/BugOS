@@ -177,6 +177,30 @@ klopt([uit(s) for s in ("1000000000000000000000000000000001-10^33", "1+10^-33-1"
 klopt(rm.plak("1.234,56") == "1234.56" and rm.plak("3 × 4") == "3*4" and rm.plak("hallo") is None
       and rm.plak("1.234.567") == "1234567" and rm.plak("1,5e+20") is not None and rm.plak("12+3=") == "12+3"
       and rm.plak("3.5", ".") == "3.5", "plakken: Nederlandse getallen, × en =; tekst niet")
+# B455: a pasted number stays the number that you copied, whichever way it was written. What is not one number is not pasted.
+# (the text, its value when the decimal sign of your region is a point, and when it is a comma; None: nothing is pasted)
+PASTED = [
+    ("12.50", "12.5", "12.5"), ("12,50", "12.5", "12.5"), ("0.125", "0.125", "0.125"), ("0,125", "0.125", "0.125"),
+    ("1.234", "1.234", "1234"), ("1,234", "1234", "1.234"), ("1234,567", "1234.567", "1234.567"), (",5", "0.5", "0.5"), ("12.", "12", "12"),
+    ("1,234.56", "1234.56", "1234.56"), ("1.234,56", "1234.56", "1234.56"), ("1,234,567.89", "1234567.89", "1234567.89"),
+    ("1.234.567", "1234567", "1234567"), ("1,234,567", "1234567", "1234567"), ("1,23,456.78", "123456.78", "123456.78"),
+    ("1 234 567", "1234567", "1234567"), ("1\u202f234,56", "1234.56", "1234.56"), ("1\u00a0234.56", "1234.56", "1234.56"),
+    ("1'234.50", "1234.5", "1234.5"), ("1\u2019234,50", "1234.5", "1234.5"),
+    ("12\t13", None, None), ("12\n13", None, None), ("12\r\n13\r\n", None, None), ("12  13", None, None), ("12 13", None, None),
+    ("(1+2)\n(3+4)", None, None), ("5!\n3", None, None), ("1.2.3", None, None), ("1, 2, 3", None, None), ("1.234.56", None, None), ("192.168.1.1", None, None),
+    ("12.50\r\n", "12.5", "12.5"), ("\t12.50\t", "12.5", "12.5"), ("12 +\n13", "25", "25"), ("12\n+ 13 =", "25", "25"), ("2 (3+4)", "14", "14"),
+    ("1,000.5+1", "1001.5", "1001.5"), ("2.000 x 3", "6", "6000"), ("1.5e+20", "150000000000000000000", "150000000000000000000"),
+    ("-1,5e+20", "-150000000000000000000", "-150000000000000000000"), (".5e3", "500", "500"), ("2e-3", "0.002", "0.002"), ("1e9999999", None, None),
+]
+for _text, *_values in PASTED:
+    for _mark, _value in zip(".,", _values):
+        _sum = rm.plak(_text, _mark)
+        klopt(_sum is None if _value is None else _sum is not None and rm.bereken(_sum) == Decimal(_value),
+              f"paste {_text!r} where the decimal sign is {_mark!r}: {_value} ({_sum!r})")
+klopt(uit("sqr(" + rm.plak("1,5e+20") + ")") == "2,25e+40", "a pasted number with an exponent is one number in what you do with it")
+_begin = time.monotonic()
+klopt(rm.plak("1" + " \n" * 200000 + "2") is None and rm.plak("1" * 2000000) is None and time.monotonic() - _begin < 1,
+      f"a very long text on the clipboard costs no time ({time.monotonic() - _begin:.1f} s)")
 
 # ------------------------------------------------------------------------------------------------ het programma
 lader = importlib.machinery.SourceFileLoader("rekenmachine", str(ROOT / "system_files/usr/bin/bugos-rekenmachine"))
@@ -309,6 +333,11 @@ QApplication.clipboard().setText("-5")
 w.plak()
 w.druk("sqr")
 klopt(w.groot.text() == "25", f"a negative number that you paste, too ({w.boven_regel.text()} {w.groot.text()})")
+w.druk("C")
+for _text, _expect in (("1.234,56\r\n", "1.234,56"), ("12\t13", "1.234,56"), ("1,234.56", "1.234,56"), ("0.125", "0,125"), ("1.5e+20", "1,5e+20")):
+    QApplication.clipboard().setText(_text)
+    w.plak()
+    klopt((w.boven_regel.text(), w.groot.text()) == ("", _expect), f"paste {_text!r}: {w.boven_regel.text()!r} {w.groot.text()!r}")
 w.geschiedenis[:] = _strip
 w.druk("C")
 toetsen("8/0")

@@ -604,21 +604,39 @@ def put(som: str, piece: str) -> str:
     return som + (f"({piece})" if som and piece.startswith("-") else piece)
 
 
+# A number as it was written somewhere: digits with points, commas, spaces or ' in them.
+_WRITTEN = re.compile(r"[\d.,]+(?:[ \u00a0\u2009\u202f'’](?=\d)[\d.,]+)*")
+_THOUSANDS = re.compile(r"[1-9]\d{0,2}(?:([., \u00a0\u2009\u202f'’])\d{3})(?:\1\d{3})*|[1-9]\d?(?:,\d\d)+,\d{3}")     # (or India: 1,23,456)
+# Two numbers next to each other, or the ends of two lines or cells with no sign between them.
+_TWO = re.compile(r"[\d.]\s+[\d.]|[\d.)!%a-z]\s*[\t\n\v\f\r\x85\u2028\u2029]\s*[\d.(a-z]")
+
+
+def _written_number(n: str, komma: str) -> str | None:
+    """1,234.56 or 1.234,56 or 1 234,56 as digits with a point; None when it is not one number. The region decides only
+    when it can be both: 1.234."""
+    mark = re.sub(r"\d", "", n)[-1:]
+    whole, point, decimals = n, "", ""
+    if mark in (".", ",") and n.count(mark) == 1 and (mark == komma or not _THOUSANDS.fullmatch(n)):
+        whole, _, decimals = n.partition(mark)
+        point = "."
+    if whole.isdigit() or _THOUSANDS.fullmatch(whole) or (decimals and not whole):
+        return re.sub(r"\D", "", whole) + point + decimals
+    return None
+
+
 def plak(tekst: str, komma: str = ",") -> str | None:
     """Iets geplakt (Ctrl+V): als het een getal of som is, die som; anders None."""
     s = tekst.strip().replace("×", "*").replace("÷", "/").replace("−", "-").replace("π", "pi").replace("√", "sqrt")
-    s = s.replace("x", "*").replace("X", "*").replace(" ", "").replace(" ", "")
-    if komma == ",":
-        if "," in s:
-            s = s.replace(".", "").replace(",", ".")
-        elif re.search(r"\d{1,3}(\.\d{3}){2,}|^\d{1,3}\.\d{3}$", s):
-            s = s.replace(".", "")
-    else:
-        s = s.replace(",", "")
-    if s.endswith("="):
-        s = s[:-1]
-    s = re.sub(r"(\d)[eE]([+-]?\d+)", r"\1*10^(\2)", s)   # 1,5e+20 (zoals de Rekenmachine hem laat zien)
-    if not s or len(s) > 500 or SIGN in s or "[" in s:
+    s = s.replace("x", "*").replace("X", "*")
+    if SIGN in s or "[" in s or len(s) > 2000:
+        return None
+    s = _WRITTEN.sub(lambda m: _written_number(m[0], komma) or "?", s)           # (a ? is in no sum)
+    if _TWO.search(s):
+        return None
+    s = re.sub(r"\s", "", s).removesuffix("=")
+    # 1.5e+20, as the Calculator shows it: one number.
+    s = re.sub(r"(\d+\.?\d*|\.\d+)[eE]([+-]?)(\d+)", lambda m: f"[0{m[1]}E{m[2] or '+'}{m[3]}]", s)
+    if not s or len(s) > 500:
         return None
     if s[0] == "-" and is_number(s):
         s = SIGN + s[1:]
