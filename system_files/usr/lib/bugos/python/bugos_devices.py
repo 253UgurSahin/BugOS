@@ -20,8 +20,8 @@ Each device gets a status:
 Firmware (BIOS/UEFI, SSDs, docks) is in bugos_firmware (fwupd); the BugOS version and its update state are here
 (system_version, os_update_state), because that is where driver updates come from.
 
-Tests: BUGOS_SYS points at a fake /sys, BUGOS_PCI_IDS, BUGOS_USB_IDS and BUGOS_PNP_IDS at small id files,
-BUGOS_IMAGE_INFO at image-info.json.
+Tests: BUGOS_SYS points at a fake /sys, BUGOS_PCI_IDS, BUGOS_USB_IDS, BUGOS_PNP_IDS and BUGOS_FINGERPRINT_LIST at small
+id files, BUGOS_IMAGE_INFO at image-info.json.
 """
 
 from __future__ import annotations
@@ -349,8 +349,25 @@ def _bcd(value: str) -> str:
 
 
 # Makers whose USB devices in a laptop are fingerprint readers (vendor-specific, used by fprintd without a driver):
-# Goodix, Validity, EgisTec, FocalTech, FPC, Synaptics.
-FINGERPRINT_MAKERS = {"27c6", "138a", "1c7a", "2808", "10a5", "06cb"}
+# Goodix, Validity, EgisTec, FocalTech, FPC, Synaptics, Elan.
+FINGERPRINT_MAKERS = {"27c6", "138a", "1c7a", "2808", "10a5", "06cb", "04f3"}
+# The list that comes with libfprint, which fprintd uses: the readers it works with, and after them the ones it does not
+# support (yet).
+FINGERPRINT_LIST = "/usr/lib/udev/hwdb.d/60-autosuspend-libfprint-2.hwdb"
+# USB classes that a program talks to, never a kernel driver: a smart card reader (pcscd) and the 'Billboard' of a USB-C
+# adapter, which only tells what the adapter can do.
+DRIVERLESS_CLASSES = {0x0B, 0x11}
+
+
+@lru_cache(maxsize=4)
+def _fingerprint_readers(path: str) -> frozenset[str] | None:
+    """The fingerprint readers that fprintd works with ('04f3:0c7e'); None when there is no list."""
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    supported = text.partition("# Known unsupported")[0]
+    return frozenset(f"{v}:{p}".lower() for v, p in re.findall(r"^usb:v(\w{4})p(\w{4})", supported, re.M))
 
 
 def _usb_kind(interfaces: list[tuple[int, int, int, str]], device_class: int, name: str, vendor_id: str = "") -> str:
@@ -400,6 +417,7 @@ def _usb_devices() -> list[Device]:
                          key=lambda p: [int(x) for x in re.split(r"[-.]", p.name)])
     except OSError:
         return []
+    readers = _fingerprint_readers(os.environ.get("BUGOS_FINGERPRINT_LIST", FINGERPRINT_LIST))
     out: list[Device] = []
     for entry in entries:
         vendor_id, product_id = _read(entry / "idVendor").lower(), _read(entry / "idProduct").lower()
@@ -422,7 +440,8 @@ def _usb_devices() -> list[Device]:
         vendor_full, ids_name = usb_ids(vendor_id, product_id)
         vendor = short_vendor(vendor_full) or short_vendor(_read(entry / "manufacturer"))
         product = _read(entry / "product")
-        kind = _usb_kind(interfaces, device_class, f"{product} {ids_name}", vendor_id)
+        known_reader = f"{vendor_id}:{product_id}" in (readers or ())
+        kind = "fingerprint" if known_reader else _usb_kind(interfaces, device_class, f"{product} {ids_name}", vendor_id)
         if product or ids_name:
             name = _with_vendor(vendor, product or ids_name)
         elif kind != "other":
@@ -441,7 +460,8 @@ def _usb_devices() -> list[Device]:
             status = "disabled"
         elif drivers:
             status = "ok"
-        elif kind in ("printer", "phone", "fingerprint"):
+        elif (kind in ("printer", "phone") or DRIVERLESS_CLASSES & {c for c, _s, _p, _d in interfaces}
+              or kind == "fingerprint" and (known_reader or readers is None)):
             status = "not_needed"   # used through the print service, the phone connection or an app, not a driver
         else:
             status = "no_driver"

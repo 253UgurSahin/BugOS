@@ -73,6 +73,30 @@ USB_IDS = """# a few lines of the real usb.ids
 C 00  (Defined at Interface level)
 HID 01  Generic Desktop Controls
 """
+LIBFPRINT = """# a few lines of the list that comes with libfprint (60-autosuspend-libfprint-2.hwdb)
+
+# Supported by libfprint driver elanmoc
+usb:v04F3p0C7D*
+usb:v04F3p0C7E*
+ ID_AUTOSUSPEND=1
+ ID_PERSIST=0
+
+# Supported by libfprint driver goodixmoc
+usb:v27C6p609C*
+ ID_AUTOSUSPEND=1
+ ID_PERSIST=0
+
+# Supported by libfprint driver realtek
+usb:v0BDAp5813*
+ ID_AUTOSUSPEND=1
+ ID_PERSIST=0
+
+# Known unsupported devices
+usb:v04F3p0C4C*
+usb:v27C6p5503*
+ ID_AUTOSUSPEND=1
+ ID_PERSIST=0
+"""
 PNP_IDS = "AUO\tAU Optronics\nDEL\tDell Inc.\n"
 
 
@@ -233,10 +257,12 @@ ids.mkdir()
 (ids / "pci.ids").write_text(PCI_IDS)
 (ids / "usb.ids").write_text(USB_IDS)
 (ids / "pnp.ids").write_text(PNP_IDS)
+(ids / "libfprint.hwdb").write_text(LIBFPRINT)
 info = TMP / "image-info.json"
 info.write_text(json.dumps({"naam": "BugOS", "variant": "main", "versie": "44.20261211"}))
 os.environ.update({"BUGOS_PCI_IDS": str(ids / "pci.ids"), "BUGOS_USB_IDS": str(ids / "usb.ids"),
-                   "BUGOS_PNP_IDS": str(ids / "pnp.ids"), "BUGOS_IMAGE_INFO": str(info),
+                   "BUGOS_PNP_IDS": str(ids / "pnp.ids"), "BUGOS_FINGERPRINT_LIST": str(ids / "libfprint.hwdb"),
+                   "BUGOS_IMAGE_INFO": str(info),
                    "BUGOS_SYS": str(fake_sys("laptop")), "LC_ALL": "en_US.UTF-8", "LANG": "en_US.UTF-8"})
 os.environ.pop("LANGUAGE", None)
 
@@ -404,6 +430,25 @@ check(lines.get("Driver version") == "0.8" and lines.get("Device ID") == "8087:0
       "details: driver version, device id and path")
 check("Driver version: built into Linux " in dv.details_text(xhci) and
       "Driver version: part of Linux " in dv.details_text(gpu), "details: a driver without its own version is part of Linux")
+
+# --- Parts that a program talks to, without a kernel driver, were called 'No driver' (B047): the 'Billboard' of a USB-C to
+# HDMI adapter, a smart card reader, and fingerprint readers of a maker that BugOS did not know. A reader that libfprint
+# does not support has no driver, and still says so.
+for port_, (vendor, product, name_, cls) in {
+        "1-1": ("2109", "8817", "USB Billboard Device", "11"), "1-2": ("072f", "90cc", "ACR38 SmartCard Reader", "0b"),
+        "1-3": ("04f3", "0c7e", "ELAN:ARM-M4", "ff"), "1-4": ("0bda", "5813", "Realtek USB2.0 Finger Print Bridge", "ff"),
+        "1-5": ("04f3", "0c4c", "ELAN:ARM-M4", "ff")}.items():
+    part = TMP / "driverless" / "bus" / "usb" / "devices" / port_
+    (part / f"{port_}:1.0").mkdir(parents=True)
+    for file, text in (("idVendor", vendor), ("idProduct", product), ("product", name_), ("bDeviceClass", "00"),
+                       (f"{port_}:1.0/bInterfaceClass", cls)):
+        (part / file).write_text(text + "\n")
+os.environ["BUGOS_SYS"] = str(TMP / "driverless")
+parts = {d.ids: (d.kind, d.status) for d in dv.devices()}
+check(parts == {"2109:8817": ("other", "not_needed"), "072f:90cc": ("card_reader", "not_needed"),
+                "04f3:0c7e": ("fingerprint", "not_needed"), "0bda:5813": ("fingerprint", "not_needed"),
+                "04f3:0c4c": ("fingerprint", "no_driver")},
+      f"a USB-C adapter, a smart card reader and fingerprint readers work without a driver ({parts})")
 
 # --- a computer without /sys (a container): nothing, no crash
 os.environ["BUGOS_SYS"] = str(TMP / "nothing")
