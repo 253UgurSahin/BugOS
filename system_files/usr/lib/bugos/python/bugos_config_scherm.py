@@ -1518,6 +1518,25 @@ def set_start_menu_style(**changes: str) -> bool:
         return False
 
 
+def background_in_use() -> str:
+    """The background of the desktop now: a picture, or BugOS's own package (as bugos_achtergronden() has it)."""
+    own = str(Path(os.environ.get("BUGOS_ACHTERGRONDEN", "/usr/share/wallpapers/bugos/contents")).parent)
+    if _c.VOORBEELD:
+        return _c._VB.get("achtergrond", own)
+    if os.environ.get("BUGOS_SCHIL") == "1":
+        try:
+            config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+            path = (config / "bugos" / "achtergrond").read_text(encoding="utf-8").split("\n", 1)[0].strip()
+        except (OSError, ValueError):
+            path = ""
+    else:   # the classic desktop: KDE's own window can change it too
+        from urllib.parse import unquote
+
+        from bugos_overstap_logboek import lees_achtergrond
+        path = unquote(lees_achtergrond().removeprefix("file://"))
+    return path.rstrip("/") if path and os.path.exists(path) else own
+
+
 def _desktop_can_show(pad: str) -> bool:
     """Read the picture small, as the desktop does it. A web page with the name of a photo and a download that broke off give
     an empty desktop (B283). So does one of more than 256 MB in memory, Qt's limit there (Photos reads more); a JPEG is
@@ -1536,6 +1555,7 @@ def _desktop_can_show(pad: str) -> bool:
 
 def zet_achtergrond(pad: str) -> bool:
     if _c.VOORBEELD:
+        _c._VB["achtergrond"] = pad
         return True
     # Een eigen foto eerst kopiëren: van een USB-stick of uit Downloads verdween hij anders zodra de stick eruit
     # ging of je de foto weggooide (U335). BugOS' eigen achtergronden staan in /usr en blijven.

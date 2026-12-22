@@ -704,6 +704,29 @@ bi.zet_achtergrond = _set_background
 klopt(_uiterlijk.melding.tekst.text() == "Deze afbeelding kan niet als achtergrond worden ingesteld."
       and _uiterlijk.melding.property("soort") == "fout",
       f"B283: a picture that can't be your background: the page says so ({_uiterlijk.melding.tekst.text()!r})")
+
+
+# B284: the picture that is your background is marked, also when you come back; with your own photo none of them is.
+from PySide6.QtWidgets import QPushButton  # noqa: E402
+
+
+def _marked(page) -> list[str]:
+    return [b.accessibleName() for b in page.findChildren(QPushButton) if b.objectName() == "plaatje" and b.isChecked()]
+
+
+_marks = [_marked(_uiterlijk)]
+next(b for b in _uiterlijk.findChildren(QPushButton) if b.accessibleName() == "Stip (donker)").click()
+_wacht(800)
+_marks.append(_marked(_uiterlijk))
+_uiterlijk.zet_achtergrond("/home/me/holiday.jpg")
+_wacht(800)
+_marks.append(_marked(_uiterlijk))
+bi.zet_achtergrond(dict(bi.bugos_achtergronden())["Stip (licht)"])   # changed somewhere else, and you come back
+_uiterlijk.ververs()
+_wacht(800)
+_marks.append(_marked(_uiterlijk))
+klopt(_marks == [["Stip (licht en donker)"], ["Stip (donker)"], [], ["Stip (licht)"]],
+      f"B284: Personalisation marks the background that is in use ({_marks})")
 from PySide6.QtCore import QSize, Qt  # noqa: E402
 from PySide6.QtGui import QResizeEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402

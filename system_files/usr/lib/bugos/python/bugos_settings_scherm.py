@@ -1368,10 +1368,11 @@ class UiterlijkPagina(Schakelaars, Blad):
         # In a Doorloop: when they do not fit next to each other (150 % with big text, or a narrow window), a picture
         # goes to the next line instead of the whole page scrolling sideways (D05). (self.plaatjes: the test checks.)
         self.plaatjes = Doorloop(12)
-        groep2 = QButtonGroup(self)
+        self.backgrounds = QButtonGroup(self)
         for naam, pad in bi.bugos_achtergronden():
             k = QPushButton()
             k.setObjectName("plaatje")
+            k.setProperty("background", pad)
             k.setCheckable(True)
             k.setCursor(Qt.CursorShape.PointingHandCursor)
             k.setToolTip(naam)
@@ -1383,7 +1384,7 @@ class UiterlijkPagina(Schakelaars, Blad):
                                        Qt.TransformationMode.SmoothTransformation))
                 k.setIconSize(PLAATJE)
             k.clicked.connect(lambda _c=False, p=pad: self.zet_achtergrond(p))
-            groep2.addButton(k)
+            self.backgrounds.addButton(k)
             self.plaatjes.addWidget(k)
         self.plus = QPushButton("+")
         self.plus.setObjectName("plaatjeplus")
@@ -1420,7 +1421,15 @@ class UiterlijkPagina(Schakelaars, Blad):
         op_achtergrond(self, bi.donker, lambda d: self.thema[bool(d)].setChecked(True))
         op_achtergrond(self, bi.zwart, lambda z: self.zwart.zet_stil(bool(z)))
         op_achtergrond(self, taakbalk_stand, lambda stand: self.taakbalk_rij.zet_uitleg(samenvatting(stand or {})))
+        op_achtergrond(self, bi.background_in_use, self.mark_background)
         self.ververs_schakels()
+
+    def mark_background(self, now: str | None) -> None:
+        """Mark the picture that is your background: none of them with a photo of your own."""
+        self.backgrounds.setExclusive(False)   # else one always stays marked
+        for button in self.backgrounds.buttons():
+            button.setChecked(button.property("background") == now)
+        self.backgrounds.setExclusive(True)
 
     def thema_veranderd(self) -> None:
         # Ergens anders omgezet (snelmenu, Welkom): de gekozen kaart zegt meteen wat er echt aan staat (A-03).
@@ -1457,10 +1466,13 @@ class UiterlijkPagina(Schakelaars, Blad):
         op_achtergrond(self, lambda: bi.zet_zwart(aan), klaar)
 
     def zet_achtergrond(self, pad: str) -> None:
-        op_achtergrond(self, lambda: bi.zet_achtergrond(pad), lambda ok: self.melding.toon(
-            t("Je achtergrond is veranderd.", "Your background has changed.") if ok else
-            t("Deze afbeelding kan niet als achtergrond worden ingesteld.",
-              "This picture can't be set as your background."), "goed" if ok else "fout"))
+        def done(answer: tuple[bool, str] | None) -> None:
+            ok, now = answer or (False, None)
+            self.mark_background(now)
+            self.melding.toon(t("Je achtergrond is veranderd.", "Your background has changed.") if ok else
+                              t("Deze afbeelding kan niet als achtergrond worden ingesteld.",
+                                "This picture can't be set as your background."), "goed" if ok else "fout")
+        op_achtergrond(self, lambda: (bi.zet_achtergrond(pad), bi.background_in_use()), done)
 
     def kies_foto(self) -> None:
         # De echte map Afbeeldingen (ook als je later een andere taal koos) (U114).

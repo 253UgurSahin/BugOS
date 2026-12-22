@@ -210,6 +210,26 @@ os.environ.pop("BUGOS_SCHIL", None)
 klopt(not any(c[0] == "plasma-apply-wallpaperimage" for c in opdr4)
       and (_conf / "bugos" / "achtergrond").read_text().strip().endswith("3840x2160.jpg"),
       f"schil: in de proefsessie zonder Plasma alleen het bestand ({opdr4})")
+
+
+# B284: which background is in use, for the mark in Settings: what the BugOS desktop reads itself, or KDE's own choice on
+# the classic desktop (there you can also change it outside BugOS).
+def _in_use(shell: str, kept: str, kde: str = "") -> str:
+    os.environ["BUGOS_SCHIL"] = shell
+    (_conf / "bugos" / "achtergrond").write_text(kept)
+    (_conf / "plasma-org.kde.plasma.desktop-appletsrc").write_text(
+        f"[Containments][1][Wallpaper][org.kde.image][General]\nImage={kde}\n")
+    try:
+        return vang(bi.background_in_use)[1]
+    finally:
+        os.environ.pop("BUGOS_SCHIL", None)
+
+
+_own, _package = str(_stick / "whole.png"), "/usr/share/wallpapers/bugos"
+_now = [_in_use("1", _own + "\n"), _in_use("1", ""), _in_use("1", "/gone/photo.jpg\n"), _in_use("1", "", "file://" + _own),
+        _in_use("", "", f"file://{_package}/"), _in_use("", _package, "file://" + _own.replace("whole", "%77hole"))]
+klopt(_now == [_own, _package, _package, _package, _package, _own],
+      f"B284: the background in use: your choice, else BugOS's own; on the classic desktop what KDE has ({_now})")
 if _oud_conf is None:
     os.environ.pop("XDG_CONFIG_HOME", None)
 else:
