@@ -525,7 +525,7 @@ def sample_services() -> list[bt.Service]:
 
 class AdvancedPages:
     """The pages and actions of the advanced view, mixed into the Task Manager window (Taakbeheer). Uses from the
-    window: laatste (the last measurement), draad.voorbeeld, op_achtergrond, ga_naar, sluiten, beeindig_regel,
+    window: laatste (the last measurement), draad.voorbeeld, op_achtergrond, commands, ga_naar, sluiten, beeindig_regel,
     sluit_vensters, tabel/proces_filter/details_zoek (the Details page)."""
 
     # ------------------------------------------------------------ Processes
@@ -818,19 +818,13 @@ class AdvancedPages:
                               "password. A program with a high priority can slow down the rest of the computer."),
                             t("Doorgaan", "Continue"), enter_is_nee=True):
                 return
-            opdracht = bt.renice_admin_command(regel, nice)
+            def klaar(ok) -> None:
+                self.melding_hier().toon(
+                    t(f"{regel.naam}: prioriteit {niveau}.", f"{regel.naam}: priority {niveau}.") if ok is True
+                    else t("De prioriteit is niet veranderd.", "The priority was not changed."),
+                    "goed" if ok is True else "fout", seconden=6)
 
-            def werk() -> bool:
-                import subprocess   # noqa: PLC0415
-                try:
-                    return subprocess.run(opdracht, capture_output=True, timeout=120).returncode == 0
-                except (OSError, subprocess.SubprocessError):
-                    return False
-
-            self.op_achtergrond(werk, lambda ok: melding.toon(
-                t(f"{regel.naam}: prioriteit {niveau}.", f"{regel.naam}: priority {niveau}.") if ok is True
-                else t("De prioriteit is niet veranderd.", "The priority was not changed."),
-                "goed" if ok is True else "fout", seconden=6))
+            self.op_achtergrond(lambda: bt.raise_priority(regel, nice, self.commands), klaar)
         elif uitkomst == "weg":
             melding.toon(t(f"{regel.naam} draait al niet meer.", f"{regel.naam} is no longer running."), "goed",
                          seconden=5)
@@ -1104,7 +1098,7 @@ class AdvancedPages:
                 melding.hide()
             QTimer.singleShot(300, self.laad_diensten)
 
-        self.op_achtergrond(lambda: bt.service_action(d, actie), klaar)
+        self.op_achtergrond(lambda: bt.service_action(d, actie, self.commands), klaar)
 
 
 class ProcessProperties(QDialog):

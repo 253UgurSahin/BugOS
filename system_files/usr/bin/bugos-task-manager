@@ -52,6 +52,7 @@ from PySide6.QtGui import QAction, QFontMetrics, QKeySequence, QShortcut  # noqa
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
+from shiboken6 import isValid  # noqa: E402
 
 # Pages that only exist in the advanced view (going there switches it on).
 ADVANCED_ONLY = {"processes", "history", "users", "services"}
@@ -114,6 +115,7 @@ class Taakbeheer(AdvancedPages, Venster):
         self.laatste: dict | None = None
         self.gekozen: str | None = None
         self.draden: list[Klusdraad] = []  # lopende klusjes (vasthouden, anders ruimt Python ze te vroeg op)
+        self.commands = bt.Commands()      # what can wait for a password in them; stopped when the window closes
         self.statussen: list[Status] = []
 
         self.instellingen = read_settings()
@@ -999,10 +1001,17 @@ class Taakbeheer(AdvancedPages, Venster):
 
     # ------------------------------------------------------------- sluiten
     def op_achtergrond(self, werk, klaar) -> None:
-        """Iets traags (KWin vragen, systemctl) op de achtergrond, zodat het venster nooit vastloopt."""
+        """Iets traags (KWin vragen, systemctl) op de achtergrond, zodat het venster nooit vastloopt. Is the window
+        closed or gone by the time it is ready, then nobody gets the answer."""
         draad = Klusdraad(werk)
         self.draden.append(draad)
-        draad.klaar.connect(lambda uitkomst: (self.draden.remove(draad), klaar(uitkomst)))
+
+        def ready(uitkomst) -> None:
+            self.draden.remove(draad)
+            if not self.commands.stopped and isValid(self):
+                klaar(uitkomst)
+
+        draad.klaar.connect(ready)
         draad.start()
 
     def processes_of(self, sleutel: str) -> list[tuple[int, int]]:
@@ -1259,10 +1268,14 @@ class Taakbeheer(AdvancedPages, Venster):
                     self.ga_naar(pagina)
                     break
 
+    def stop_work(self) -> None:
+        """No more measuring, and what waits for a password or for a service is stopped. Does not wait itself."""
+        self.draad.stop()
+        self.commands.stop()
+
     def closeEvent(self, e) -> None:  # noqa: N802
-        self.stop_meten()
-        for draad in list(self.draden):  # een lopend klusje eerst laten afmaken (hooguit een paar seconden)
-            draad.wait(12000)
+        """The window goes away at once; main() waits for the threads."""
+        self.stop_work()
         super().closeEvent(e)
 
 
@@ -1270,7 +1283,13 @@ def main() -> int:
     app = maak_app("bugos-task-manager", "bugos-task-manager", sys.argv, een_keer=True)   # (U208)
     venster = Taakbeheer()
     venster.tweede_start(sys.argv[1:])
-    return uitvoeren(app, venster)
+    code = uitvoeren(app, venster)
+    # The window is gone (or the session ends). A thread that is thrown away while it runs takes the program down with
+    # an abort, so wait for them; everything they do has a time limit.
+    venster.stop_work()
+    for draad in (venster.draad, *venster.draden):
+        draad.wait()
+    return code
 
 
 if __name__ == "__main__":

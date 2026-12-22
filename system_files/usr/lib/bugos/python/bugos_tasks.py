@@ -25,6 +25,7 @@ import pwd
 import re
 import signal
 import subprocess
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,6 +36,45 @@ from bugos_desktop import (  # noqa: F401  (doorgeven: Taakbeheer haalt dit uit 
     opstart_lijst, schrijf_veilig, systeem_autostart, vertaald, zet_opstart,
 )
 from bugos_drives import mooie_maat as maat
+
+
+
+class Commands:
+    """The commands of a window that can wait for a person (a password) or for a service. They run on its background
+    threads; stop() ends them when the window closes, because nobody waits for the answer any more."""
+
+    def __init__(self) -> None:
+        self.stopped = False
+        self._lock = threading.Lock()
+        self._running: list[subprocess.Popen] = []
+
+    def run(self, command: list[str], timeout: float) -> tuple[int, str]:
+        """(exit code, what it said). Raises OSError or subprocess.SubprocessError, like subprocess.run."""
+        with self._lock:
+            if self.stopped:
+                raise subprocess.SubprocessError("the window is closed")
+            p = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            self._running.append(p)
+        try:
+            out, err = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+            raise
+        finally:
+            with self._lock:
+                self._running.remove(p)
+        return p.returncode, (err or out or "").strip()
+
+    def stop(self) -> None:
+        with self._lock:
+            self.stopped = True
+            for p in self._running:
+                try:
+                    p.terminate()
+                except OSError:
+                    pass   # pkexec with the password already runs as root; it is ready in a moment
+
 
 PF_KTHREAD = 0x00200000  # een stukje van de kernel zelf, geen programma
 PAGINA = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
@@ -1098,6 +1138,18 @@ def renice_admin_command(regel: ProcesRegel, nice: int) -> list[str]:
     return ["pkexec", PRIORITY_HELPER, str(int(regel.pid)), str(int(regel.start)), str(int(nice))]
 
 
+def raise_priority(regel: ProcesRegel, nice: int, commands: Commands) -> bool:
+    """Give a process a higher priority through the administrator, and wait for it. What went wrong goes to the
+    journal. Runs on a background thread in the window."""
+    try:
+        code, said = commands.run(renice_admin_command(regel, nice), 120)
+    except (OSError, subprocess.SubprocessError) as e:
+        code, said = 1, str(e)
+    if code and not commands.stopped:
+        journal(f"priority {nice} for {regel.naam} ({regel.pid}) failed ({code}): {' '.join(said.split())}")
+    return code == 0
+
+
 def file_location(pid: int) -> Path | None:
     """The program file of a process (/proc/<pid>/exe), for 'Open file location'. None when it cannot be seen (not
     yours) or is not on this computer's own disk (a Flatpak app runs from its own box: /app/...)."""
@@ -1302,21 +1354,19 @@ def journal(line: str) -> None:
         pass
 
 
-def service_action(dienst: Service, actie: str) -> tuple[bool, str]:
+def service_action(dienst: Service, actie: str, commands: Commands | None = None) -> tuple[bool, str]:
     """Run Start, Stop or Restart and wait for it (up to a minute: systemctl waits for the service). (ok, a short
     message for the window): '' when the password was not given (the person cancelled). What systemctl said goes to
-    the journal, not on screen. Runs on a background thread in the window."""
+    the journal, not on screen. Runs on a background thread in the window (commands: those of that window)."""
     try:
         opdracht = service_command(dienst, actie)
     except (ValueError, PermissionError):
         return False, t("Dit onderdeel kun je hier niet starten of stoppen.", "This part cannot be started or stopped here.")
     try:
-        r = subprocess.run(opdracht, capture_output=True, text=True, timeout=90)
+        code, uit = (commands or Commands()).run(opdracht, 90)
     except (OSError, subprocess.SubprocessError) as e:
         journal(f"{actie} {dienst.name}: {e}")
         code, uit = 1, ""
-    else:
-        code, uit = r.returncode, (r.stderr or r.stdout or "").strip()
     if code == 0:
         return True, ""
     if uit:

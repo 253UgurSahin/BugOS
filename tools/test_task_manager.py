@@ -864,6 +864,20 @@ try:
           and "exec.path\">/usr/libexec/bugos-priority-root<" in _pol_t and _pol_t.count(">auth_admin<") == 3
           and os.access(HULP_P, os.X_OK),
           "B543: an administrator's password every time, for this one helper, and the helper can be started")
+    # The way through the administrator: what went wrong goes to the journal; nothing starts once the window is closed.
+    _gezegd_546, _oud_546 = [], (bt.journal, bt.renice_admin_command)
+    bt.journal = _gezegd_546.append
+    try:
+        _cmd_546 = bt.Commands()
+        bt.renice_admin_command = lambda regel, nice: ["sh", "-c", f"echo not allowed >&2; exit {0 if nice == 0 else 126}"]
+        _uit_546 = [bt.raise_priority(_rs[11], n, _cmd_546) for n in (0, -10)]
+        _cmd_546.stop()
+        _uit_546.append(bt.raise_priority(_rs[11], 0, _cmd_546))
+    finally:
+        bt.journal, bt.renice_admin_command = _oud_546
+    klopt(_uit_546 == [True, False, False] and len(_gezegd_546) == 1 and "failed (126): not allowed" in _gezegd_546[0],
+          f"B546: a higher priority through the administrator: done, refused, and not started for a closed window "
+          f"({_uit_546}, {_gezegd_546})")
     klopt([bt.priority_level(n) for n in (-20, -5, 0, 3, 19)] == ["high", "above_normal", "normal", "below_normal",
                                                                     "low"],
           "priority: nice values shown as Windows levels")
@@ -1966,8 +1980,83 @@ try:
 finally:
     venster.close()  # stopt ook het meten op de achtergrond
 
+# B583: a job in the background (the list of services) that is ready when the window is gone, or closed: nobody gets the
+# answer. It went to a page that was deleted already: 'Internal C++ object already deleted'.
+import shiboken6 as _shiboken  # noqa: E402
+
+_antwoord_583 = {}
+for _hoe_583, _weg_583 in (("deleted", _shiboken.delete), ("closed", lambda w: w.close())):
+    _w583 = tb.Taakbeheer()
+    _w583.stop_meten()
+    _antwoord_583[_hoe_583] = []
+    _w583.op_achtergrond(lambda: _tijd.sleep(0.2) or "ready", _antwoord_583[_hoe_583].append)
+    _weg_583(_w583)
+    for _ in range(60):
+        app.processEvents()
+        _tijd.sleep(0.01)
+klopt(_antwoord_583 == {"deleted": [], "closed": []},
+      f"B583: an answer for a window that is gone goes nowhere ({_antwoord_583})")
+
+# B546: close the window while a service is being started (systemctl waits for the password) and while a measurement
+# takes long (a graphics card that does not answer). The window goes at once, systemctl is stopped, and the program ends
+# without a crash. It is the real program, in a process of its own.
+_wacht_546 = TMP / "systemctl-waits"
+schrijf(_wacht_546, "#!/bin/sh\ncase \"$*\" in\n"
+                    "  *list-units*json*) echo '[{\"unit\":\"demo.service\",\"load\":\"loaded\",\"active\":\"inactive\"}]';;\n"
+                    "  *list-unit-files*json*) echo '[]';;\n"
+                    f"  *start*) echo $$ >{TMP / 'waiting.pid'}; exec sleep 40;;\nesac\n")
+_wacht_546.chmod(0o755)
+_kind_546 = f'''
+import importlib.machinery, importlib.util, os, sys, time
+sys.path.insert(0, {str(ROOT / "system_files" / "usr" / "lib" / "bugos" / "python")!r})
+loader = importlib.machinery.SourceFileLoader("tm", {str(ROOT / "system_files" / "usr" / "bin" / "bugos-task-manager")!r})
+tm = importlib.util.module_from_spec(importlib.util.spec_from_loader("tm", loader))
+sys.modules["tm"] = tm
+loader.exec_module(tm)
+from PySide6.QtCore import QTimer
+import bugos_tasks_views as views
+views.vraag_ja = lambda *a, **k: True
+real, meet, slow = tm.uitvoeren, tm.bt.Meter.meet, []
+tm.bt.Meter.meet = lambda self: (slow and time.sleep(3.5), meet(self))[1]
+
+def someone(app, window):
+    def start():
+        window.diensten.setCurrentIndex(window.diensten.model().index(0, 0))
+        window.dienst_actie("start")
+        slow.append(True)
+        QTimer.singleShot(2300, close)
+
+    def close():
+        t = time.monotonic()
+        window.close()
+        print("closing:", round(time.monotonic() - t, 1), window.isVisible(), flush=True)
+    window.ga_naar("services")
+    QTimer.singleShot(1500, start)
+    return real(app, window)
+
+tm.uitvoeren = someone
+sys.argv = ["bugos-task-manager"]
+sys.exit(tm.main())
+'''
+_t546 = _tijd.monotonic()
+_p546 = subprocess.run([sys.executable, "-c", _kind_546], capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "BUGOS_SYSTEMCTL": str(_wacht_546), "BUGOS_MEERDERE": "1"})
+_duur_546 = _tijd.monotonic() - _t546
+_dicht_546 = _p546.stdout.split("closing:")[-1].split()
+_pid_546 = (TMP / "waiting.pid").read_text().strip() if (TMP / "waiting.pid").is_file() else ""
+klopt(len(_dicht_546) == 2 and float(_dicht_546[0]) < 0.5 and _dicht_546[1] == "False",
+      f"B546: the window closes at once, also when a service or a measurement keeps you waiting (seconds, still "
+      f"visible: {_dicht_546})")
+klopt(_pid_546.isdigit() and not Path(f"/proc/{_pid_546}").exists(),
+      f"B546: the systemctl that waits for a password stops with the window (process {_pid_546})")
+klopt(_p546.returncode == 0 and "QThread" not in _p546.stderr and _duur_546 < 20,
+      f"B546: then the program ends by itself, without a crash (code {_p546.returncode}, {_duur_546:.0f} s, "
+      f"{[x for x in _p546.stderr.splitlines() if 'QThread' in x or 'Error' in x]})")
+if _pid_546.isdigit() and Path(f"/proc/{_pid_546}/comm").is_file() \
+        and Path(f"/proc/{_pid_546}/comm").read_text().strip() == "sleep":
+    os.kill(int(_pid_546), _signal.SIGKILL)   # (do not leave it behind when the check above fails)
+
 # U311: geminimaliseerd of verborgen meet Taakbeheer niet; weer in beeld meteen wel; stoppen gaat meteen.
-import time as _tijd  # noqa: E402
 import bugos_tasks_ui as _tu  # noqa: E402
 
 _d = _tu.Meetdraad()
