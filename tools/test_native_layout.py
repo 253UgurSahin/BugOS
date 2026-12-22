@@ -430,7 +430,7 @@ import importlib.util  # noqa: E402
 import bugos_ui  # noqa: E402
 from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtGui import QAction, QColor, QImage  # noqa: E402
+from PySide6.QtGui import QAccessible, QAction, QColor, QContextMenuEvent, QImage, QKeySequence  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout, QWidget,
 )
@@ -851,6 +851,74 @@ for _uitleg in ("Sure?", "Your computer restarts with the previous version of Bu
     klopt(_gat <= 24 and _d.uitleg.height() >= _d.uitleg.heightForWidth(_d.uitleg.width()) - 1,
           f"D11: geen lege strook boven de knoppen ({_gat} px) en de uitleg is heel ({len(_uitleg)} tekens)")
     _d.close()
+
+# A long file name has no space in it, and a QLabel breaks between words only: the end of the name (.pdf or .exe) fell off, or
+# the window became as wide as the name (B408). So two names that differ only at the end have to give two pictures.
+_LONG = "Screenshot_20261222_143015_com.google.android.apps.nexuslauncher_edited_final_version_2_for_mum_and_for_dad"
+
+
+def _in_window(widget: QWidget, say) -> QWidget:
+    w_ = QWidget()
+    _column = QVBoxLayout(w_)
+    _column.addWidget(widget)
+    _column.addStretch(1)
+    w_.resize(700, 300)
+    w_.show()
+    verwerk()
+    say(widget)
+    return w_
+
+
+def _toast(name: str) -> QWidget:
+    return _in_window(bugos_shell.Melding(), lambda m: m.toon(f"'{name}' goes to the trash", "goed", knop="Undo", actie=lambda: None))
+
+
+for _where, _make, _wide in (
+        ("the title of a question", lambda n: _V(None, f"Delete '{n}'?", "It is gone afterwards.", "Delete"), px(560)),
+        ("the text of a question", lambda n: _V(None, "Replace?", f"'{n}' already exists.\n\nThe old file will be gone.", "Replace"), px(560)),
+        ("a message with a button", _toast, 700),
+        ("a banner", lambda n: _in_window(bugos_widgets.Banner(), lambda b: b.zet(f"'{n}' cannot be opened", "fout")), 700)):
+    _pictures = []
+    for _end in (".pdf", ".exe"):
+        _w408 = _make(_LONG + _end)
+        _w408.show()
+        verwerk(6)
+        _pictures.append(_w408.grab().toImage())
+        _w408.close()
+    klopt(_pictures[0] != _pictures[1] and _w408.width() <= _wide,
+          f"a long name: {_where} shows its end too, in a window of {_w408.width()} (at most {_wide})")
+    _lab = next(w for w in _w408.findChildren(QLabel) if _LONG in w.text())
+    klopt(_lab.height() == _lab.heightForWidth(_lab.width()), f"a long name: {_where} is as high as its lines")
+    _said = QAccessible.queryAccessibleInterface(_lab).text(QAccessible.Text.Name)
+    klopt(_said == _lab.text() and _said.replace(_LONG, "").isascii(), f"a long name: the screen reader hears {_where} as it is written")
+
+# What you copy out of a question is the name itself, however you copy it.
+_name = "\u062a\u0642\u0631\u064a\u0631_" * 20 + "\U0001f600" * 60 + _LONG + ".pdf"
+_text = f"'{_name}' already exists.\n\nThe old file will be gone."
+_d = _V(None, "Replace?", _text, "Replace")
+_d.show()
+verwerk(6)
+klopt(_d.uitleg.text() == _text and _d.width() <= px(560), "a long name: Arabic, emoji and Latin letters in one name fit too")
+_d.uitleg.setSelection(0, bugos_shell.qt_len(QLabel.text(_d.uitleg)))
+_clip = QApplication.clipboard()
+for _how in ("Ctrl+C", "the menu"):
+    _clip.setText("")
+    if _how == "Ctrl+C":
+        QTest.keySequence(_d.uitleg, QKeySequence.StandardKey.Copy)
+    else:
+        QApplication.sendEvent(_d.uitleg, QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(5, 5), _d.uitleg.mapToGlobal(QPoint(5, 5))))
+        _menu = QApplication.activePopupWidget()
+        next(a for a in _menu.actions() if "Copy" in a.text().replace("&", "")).trigger()
+        _menu.close()
+    verwerk()
+    klopt(_clip.text() == _text, f"a long name: {_how} copies the text as it is ({len(_clip.text())} of {len(_text)} characters)")
+_d.close()
+# A name that fits on a line of its own goes to the next line whole.
+_d = _V(None, "Replace?", "This file is there already, do you want to replace " + "x" * 50 + "?", "Replace")
+_d.show()
+verwerk(6)
+klopt(QLabel.text(_d.uitleg) == _d.uitleg.text(), "a long name: a name that fits on one line is not broken")
+_d.close()
 
 # ----------------------------------------------------------------------------- op het scherm (helper) ---
 _scherm = QApplication.primaryScreen()

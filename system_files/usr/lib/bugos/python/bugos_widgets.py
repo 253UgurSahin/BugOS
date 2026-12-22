@@ -5,18 +5,22 @@ Apps halen ze uit bugos_ui (from bugos_ui import Knop, Kaart ...); dit bestand h
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 
-from PySide6.QtCore import Property, QEasingCurve, QEvent, QObject, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    Property, QEasingCurve, QEvent, QObject, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTextBoundaryFinder, QTimer, Signal,
+)
 from PySide6.QtGui import (
-    QAccessible, QAccessibleAnnouncementEvent, QAccessibleEvent, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+    QAccessible, QAccessibleAnnouncementEvent, QAccessibleEvent, QClipboard, QColor, QFont, QGuiApplication, QIcon, QKeySequence,
+    QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QTextLayout, QTextOption,
 )
 from PySide6.QtWidgets import (
-    QAbstractButton, QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListWidget, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QAbstractButton, QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
-from bugos_base import visible_name
+from bugos_base import t, visible_name
 from bugos_ui import K, TINTEN, lijn_icoon, lijn_pixmap, zoeksleutel
 
 
@@ -33,11 +37,117 @@ def lettertype(punten: int, vet: bool = False) -> QFont:
     return f
 
 
-def label(tekst: str, rol: str = "", wrap: bool = True, kopieerbaar: bool = False, rijk: bool = False) -> QLabel:
-    lab = QLabel(tekst)
+BREAK = "\u200b"   # a line may end here; it takes no room and you do not see it
+LONG_WORD = 240      # a message or a banner does not make its window wider than this for one long word
+
+
+def _units(text: str) -> bytes:
+    """The text as Qt counts it: two bytes for each position, and an emoji is two positions."""
+    return text.encode("utf-16-le", "surrogatepass")
+
+
+class LongWordLabel(QLabel):
+    """A label for a text with a file name in it. A QLabel breaks a line between words only: of a long name without spaces the end
+    (.pdf or .exe) was cut off, or the window became as wide as the name (B408). Here a word that is wider than the label goes on in
+    the next line, with a BREAK where the line is full. text(), the screen reader and what you copy have the text without it.
+
+    narrowest: the label never asks for more room than this for one long word."""
+
+    def __init__(self, narrowest: int):
+        super().__init__()
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setWordWrap(True)
+        self._text = ""
+        self._narrowest = narrowest
+
+    def text(self) -> str:
+        return self._text
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        self._text = text
+        self._fill()
+
+    def _broken(self) -> bool:
+        return super().text() != self._text
+
+    def _filled(self, width: int) -> tuple[str, int]:
+        """The text with its breaks for a label of this width, and how high it is then."""
+        option = QTextOption()
+        option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        parts, height = [], 0.0
+        for part in self._text.split("\n"):
+            units = _units(part)
+            normal = QTextBoundaryFinder(QTextBoundaryFinder.BoundaryType.Line, part)
+            layout = QTextLayout(part, self.font())
+            layout.setTextOption(option)
+            layout.beginLayout()
+            pieces, start = [], 0
+            while (line := layout.createLine()).isValid():
+                line.setLineWidth(width)
+                height += line.height()
+                end = line.textStart() + line.textLength()
+                normal.setPosition(end)
+                if not normal.isAtBoundary():   # in the middle of a word
+                    pieces.append(units[2 * start:2 * end])
+                    start = end
+            layout.endLayout()
+            pieces.append(units[2 * start:])
+            parts.append(BREAK.join(piece.decode("utf-16-le", "surrogatepass") for piece in pieces))
+        return "\n".join(parts), math.ceil(height)
+
+    def _fill(self) -> None:
+        # (before the first time on the screen it has no width and no font of its own yet: resizeEvent comes after that)
+        shown = self._filled(self.width())[0] if self.testAttribute(Qt.WidgetAttribute.WA_WState_Polished) else self._text
+        if shown != super().text():
+            super().setText(shown)
+            self.setAccessibleName(self._text if self._broken() else "")
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fill()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        hint = super().minimumSizeHint()
+        return QSize(self._narrowest if self._broken() else min(hint.width(), self._narrowest), hint.height())
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        self.ensurePolished()
+        shown, height = self._filled(width)
+        return super().heightForWidth(width) if shown == super().text() else height
+
+    def _copy(self, mode: QClipboard.Mode = QClipboard.Mode.Clipboard) -> None:
+        if self.hasSelectedText():
+            QGuiApplication.clipboard().setText(self.selectedText().replace(BREAK, "").replace("\u2029", "\n"), mode)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if self._broken() and event.matches(QKeySequence.StandardKey.Copy):
+            self._copy()
+        else:
+            super().keyPressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        super().mouseReleaseEvent(event)
+        if self._broken() and QGuiApplication.clipboard().supportsSelection():
+            self._copy(QClipboard.Mode.Selection)   # what the middle button pastes
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        if not self._broken():
+            super().contextMenuEvent(event)
+            return
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.addAction(t("Kopiëren", "Copy"), lambda: self._copy()).setEnabled(self.hasSelectedText())
+        menu.addAction(t("Alles selecteren", "Select all"), lambda: self.setSelection(0, len(_units(QLabel.text(self))) // 2))
+        menu.popup(event.globalPos())
+
+
+def label(tekst: str, rol: str = "", wrap: bool = True, kopieerbaar: bool = False, rijk: bool = False, narrowest: int = 0) -> QLabel:
+    """narrowest: this text can have a long file name in it; from this width on it is broken (LongWordLabel)."""
+    lab = LongWordLabel(narrowest) if narrowest else QLabel()
     # Gewone tekst: een naam van buiten (een wifi-netwerk '<h1>GRATIS</h1>', een bestandsnaam) wordt geen opmaak
     # (U210). Alleen waar BugOS zelf opmaak gebruikt: rijk=True.
     lab.setTextFormat(Qt.TextFormat.RichText if rijk else Qt.TextFormat.PlainText)
+    lab.setText(tekst)
     if rol:
         lab.setProperty("rol", rol)
     lab.setWordWrap(wrap)
@@ -369,7 +479,7 @@ class Banner(QFrame):
         lay.setContentsMargins(16, 12, 16, 12)
         lay.setSpacing(12)
         self.teken = QLabel()
-        self.tekst = label("")
+        self.tekst = label("", narrowest=bugos_ui.px(LONG_WORD))
         lay.addWidget(self.teken, 0, Qt.AlignmentFlag.AlignTop)
         lay.addWidget(self.tekst, 1)
         self.zet(tekst, soort, say=False)   # (a text that is there from the start belongs to the page)

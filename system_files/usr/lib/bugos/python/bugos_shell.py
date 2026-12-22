@@ -18,7 +18,7 @@ import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app s
 from bugos_base import platte_tip, visible_name
 from bugos_pages import Zijbalk, Zoekveld, logo_icoon, sectie
 from bugos_ui import LIJN, lijn_icoon, schermmaat, t
-from bugos_widgets import Groep, Knop, Segment, announce, label
+from bugos_widgets import LONG_WORD, Groep, Knop, Segment, announce, label
 
 
 # ================================================================== schil ===
@@ -339,7 +339,7 @@ class Melding(QFrame):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(16, 9, 8, 9)
         lay.setSpacing(12)
-        self.tekst = label("", wrap=True)
+        self.tekst = label("", narrowest=bugos_ui.px(LONG_WORD))
         self.knop = Knop("", "stil")
         self.knop.setMinimumHeight(bugos_ui.px(32))
         lay.addWidget(self.tekst, 1)
@@ -791,9 +791,10 @@ class VraagDialoog(QDialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 22, 24, 20)
         lay.setSpacing(12)
-        self.kop = label(titel_tekst, "kop2")
+        room = self.maximumWidth() - 2 * 24
+        self.kop = label(titel_tekst, "kop2", narrowest=room)
         lay.addWidget(self.kop)
-        self.uitleg = label(tekst, "klein" if veld else "sub", kopieerbaar=True)
+        self.uitleg = label(tekst, "klein" if veld else "sub", kopieerbaar=True, narrowest=room)
         lay.addWidget(self.uitleg)
         self.uitleg.setVisible(bool(tekst))
         self.veld: QLineEdit | None = None
