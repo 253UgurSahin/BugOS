@@ -22,7 +22,8 @@ from bugos_ui import Knop, lijn_icoon, t
 from bugos_shell import VraagDialoog
 from bugos_drives import mooie_maat
 from bugos_files_acties import (
-    KEEP_BOTH, REPLACE, SKIP, JobRecord, UndoJob, find_clashes, is_real_dir, prullenbak, same_kind, zelfde_schijf,
+    KEEP_BOTH, REPLACE, SKIP, JobRecord, UndoJob, achter_uitleg, find_clashes, is_real_dir, prullenbak, same_kind,
+    zelfde_schijf,
 )
 from bugos_files_onderdelen import DROP_ROL
 from bugos_files_plekken import plekken, thuis, vastgezet, zit_in
@@ -537,6 +538,9 @@ class MoveCopy:
         elif job.gestopt:
             self.melding.toon(t(f"Gestopt. {done} {'ding' if done == 1 else 'dingen'} teruggezet.",
                                 f"Stopped. {done} {'item' if done == 1 else 'items'} undone."), "let_op")
+            self.sluit_na_klus = False
+        elif job.achter:   # it changed while it was moved back: the rest is back, this is still where it was
+            self.melding.toon(achter_uitleg(job.achter, False), "let_op", seconden=0)
             self.sluit_na_klus = False
         elif job.verplaats:
             self.melding.toon(t(f"Ongedaan gemaakt: {done} {'ding staat' if done == 1 else 'dingen staan'} weer "

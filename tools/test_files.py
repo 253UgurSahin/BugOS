@@ -158,6 +158,65 @@ klopt(v2 == doel / "verhuis" and (v2 / "a.txt").read_text() == "a" and not (docs
       and not any(p.name.endswith(".bugos-bezig") for p in doel.iterdir()),
       "verplaatsen naar een andere schijf: alles over, origineel weg, geen tijdelijke map over")
 
+
+# B076: only what is still what was copied is deleted from the old place. A file that arrived in the folder while it was
+# moved, a file that was saved again and a file that a program is still writing stay there, and the message names them.
+def _move_far(source: Path, meanwhile) -> tuple:
+    """Move 'source' to 'doel' as if that is another drive; meanwhile() runs during 'Writing to the stick...'."""
+    def far(a, c):
+        if a == source:
+            raise OSError(18, "Invalid cross-device link")
+        return _echt_hv0(a, c)
+
+    behind: list = []
+    flush = _ac0.schrijf_weg
+    _ac0.hernoem_veilig, _ac0.schrijf_weg = far, lambda p: (meanwhile(), flush(p))[1]
+    try:
+        return b.kopieer_een(source, doel, verplaats=True, achter=behind), behind
+    finally:
+        _ac0.hernoem_veilig, _ac0.schrijf_weg = _echt_hv0, flush
+
+
+_project = docs / "project"
+(_project / "sub").mkdir(parents=True)
+(_project / "empty").mkdir()
+for _n in ("a.txt", "report.odt", "sub/b.txt", "recording.mkv"):
+    (_project / _n).write_text("version 1")
+
+
+def _meanwhile() -> None:
+    (_project / "download.pdf").write_text("just downloaded")
+    (_project / "report.odt").write_text("version 2, an hour of work")
+    (_project / "sub" / "new").mkdir()
+    (_project / "sub" / "new" / "c.txt").write_text("new folder")
+
+
+with open(_project / "recording.mkv", "ab"):   # a program that is still recording
+    _moved, _behind = _move_far(_project, _meanwhile)
+_left = {str(p.relative_to(_project)): p.read_text() for p in _project.rglob("*") if p.is_file()}
+klopt(_left == {"download.pdf": "just downloaded", "report.odt": "version 2, an hour of work",
+                "sub/new/c.txt": "new folder", "recording.mkv": "version 1"},
+      f"B076: moving to another drive only deletes what is still what was copied ({_left})")
+klopt(not (_project / "empty").exists() and (_moved / "empty").is_dir() and (_moved / "sub" / "b.txt").read_text() == "version 1",
+      "B076: what did not change is in the new place and gone from the old one, empty folders too")
+klopt(sorted(n for _p, n, _r in _behind) == ["project/download.pdf", "project/recording.mkv", "project/report.odt",
+                                             "project/sub/new/c.txt"]
+      and "ander programma" in dict((n, r) for _p, n, r in _behind).get("project/recording.mkv", ""),
+      f"B076: ... and what stayed is named, with the reason ({_behind})")
+_film = docs / "opname.mkv"
+_film.write_text("minute one")
+_moved, _behind = _move_far(_film, lambda: _film.write_text("minute one, minute two"))
+klopt(_film.exists() and _film.read_text() == "minute one, minute two" and [n for _p, n, _r in _behind] == ["opname.mkv"],
+      f"B076: one file that grew while it was moved stays too, with the message ({_behind})")
+_film.write_text("minute one, minute two")
+_moved, _behind = _move_far(_film, lambda: None)
+klopt(not _film.exists() and _moved.read_text() == "minute one, minute two" and _behind == [],
+      "B076: a file that did not change is moved like always")
+_sh.rmtree(_project)
+klopt("staat nog op de oude plek" in _ac0.achter_uitleg([(_film, "opname.mkv", "x")], True)
+      and "staan nog op de oude plek" in _ac0.achter_uitleg([(_film, "opname.mkv", "x")] * 2, True),
+      "B076: the message is right for one file and for two")
+
 # 7. prullenbak legen
 b.prullenbak_legen()
 klopt(b.prullenbak_inhoud() == [], "prullenbak legen: leeg")
@@ -2557,6 +2616,30 @@ venster.weggooien()
 klopt(venster.last_job is None and venster.laatst_weg, "undo: after a delete, Undo is about the delete")
 venster.ongedaan()
 klopt((_w / "move-me.txt").exists(), "undo: ... and puts the deleted file back")
+# B076: undo of a move from another drive, and a file there is saved again while it is moved back: it stays, and is named.
+_far = _w / "Dest" / "far"
+_far.mkdir()
+(_far / "report.odt").write_text("version 1")
+venster.last_job = _ac_clash.JobRecord(True, [(_w / "far", _far)], [])
+_real_hv, _real_flush = _ac_clash.hernoem_veilig, _ac_clash.schrijf_weg
+
+
+def _other_drive(a, c):
+    if a == _far:
+        raise OSError(18, "Invalid cross-device link")
+    return _real_hv(a, c)
+
+
+_ac_clash.hernoem_veilig = _other_drive
+_ac_clash.schrijf_weg = lambda p: ((_far / "report.odt").write_text("version 2, longer"), _real_flush(p))[1]
+venster.ongedaan()
+_wait_job()
+_ac_clash.hernoem_veilig, _ac_clash.schrijf_weg = _real_hv, _real_flush
+klopt((_far / "report.odt").read_text() == "version 2, longer" and (_w / "far" / "report.odt").read_text() == "version 1"
+      and "far/report.odt" in venster.melding.tekst.text(),
+      f"B076: undo of a move says what stayed because it changed ({venster.melding.tekst.text()!r})")
+_sh.rmtree(_far)
+_sh.rmtree(_w / "far")
 
 # 5. Right-click > Move to / Copy to: recent and common places, and 'Choose a folder…' (the BugOS folder chooser).
 _settle(40)

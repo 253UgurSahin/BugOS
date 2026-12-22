@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import ctypes
 import errno
+import fcntl
 import os
 import re
 import shutil
+import signal
 import stat
 import threading
 import time
@@ -491,6 +493,7 @@ def kopieer_een(bron: Path, doelmap: Path, verplaats: bool, achter: list | None 
     # Alleen wat de schijf niet kan bewaren (zie NAAM_FOUTEN) blijft achter, en dat zeggen we erbij.
     tijdelijk = vrije_naam(doelmap / f".{doel.name}.bugos-bezig")
     hier = len(achter)
+    seen = _versions(bron) if verplaats else {}   # what we are going to copy: only that is deleted afterwards
     try:
         if bron.is_dir() and not bron.is_symlink():
             # Op een stick die geen hoofdletters kent, zou 'IMG_1.JPG' 'img_1.jpg' overschrijven (en bij
@@ -529,37 +532,93 @@ def kopieer_een(bron: Path, doelmap: Path, verplaats: bool, achter: list | None 
         if bij_wegschrijven:
             bij_wegschrijven()
         schrijf_weg(doel)  # ... en echt op de stick staat, niet alleen in het geheugen
-        if bron.is_dir() and not bron.is_symlink():
-            if len(achter) > hier:
-                weg_behalve(bron, [p for p, _n, _r in achter[hier:]])
-            else:
-                shutil.rmtree(bron)
-        else:
-            bron.unlink()
+        for p, reason in _delete_original(bron, seen, {p for p, _n, _r in achter[hier:]}):
+            achter.append((p, bron.name if p == bron else f"{bron.name}/{p.relative_to(bron)}", reason))
     return doel
 
 
-def weg_behalve(map_: Path, bewaar: list[Path]) -> None:
-    """Gooi een verplaatste map weg, maar laat staan wat niet mee kon (en de mappen eromheen)."""
-    def bewaren(p: Path) -> bool:
-        return any(p == b or b in p.parents for b in bewaar)
-
-    for wortel, mappen, bestanden in os.walk(map_, topdown=False):
-        for naam in bestanden + [m for m in mappen if os.path.islink(os.path.join(wortel, m))]:
-            p = Path(wortel) / naam
-            if not bewaren(p):
-                p.unlink(missing_ok=True)
-        for naam in mappen:
-            p = Path(wortel) / naam
-            if not p.is_symlink() and not bewaren(p):
-                try:
-                    p.rmdir()  # alleen als hij leeg is
-                except OSError:
-                    pass
+def _version(path: Path) -> tuple[int, int] | None:
+    """Which version of a file this is: (size, date); saved again, it is another one. None: a folder, or not there. Not
+    the inode: FAT and exFAT make those up, and give a file a new one when Linux has to read it from the drive again."""
     try:
-        map_.rmdir()
+        st = os.lstat(path)
     except OSError:
-        pass
+        return None
+    return None if stat.S_ISDIR(st.st_mode) else (st.st_size, st.st_mtime_ns)
+
+
+def _versions(source: Path) -> dict[Path, tuple[int, int] | None]:
+    """{path: its version} of a file, or of a folder and everything in it."""
+    seen = {source: _version(source)}
+    if is_real_dir(source):
+        for root, dirs, files in os.walk(source):
+            for name in dirs + files:
+                seen[Path(root) / name] = _version(Path(root) / name)
+    return seen
+
+
+def _being_written(path: Path) -> bool:
+    """Does a program have this file open for writing (a recording, a download)? Linux gives out a read lease only when
+    nobody does. No answer (a drive without leases, a file of another user) counts as no."""
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return False
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return False
+    try:
+        fcntl.fcntl(fd, fcntl.F_SETSIG, signal.SIGURG)   # a program that wants in now: a signal that does nothing, not SIGIO
+        fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_RDLCK)
+        fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_UNLCK)
+        return False
+    except OSError as e:
+        return e.errno == errno.EAGAIN
+    finally:
+        os.close(fd)
+
+
+def _delete_original(source: Path, seen: dict, keep: set[Path]) -> list[tuple[Path, str]]:
+    """The last step of a move to another drive: delete the original, and only what is still what was copied (seen, from
+    _versions). A file that arrived in the meantime, was saved again or is still being written stays: deleting it would
+    lose work that is not in the copy. So does what could not go along (keep), and a folder that is not empty.
+    Returns (file, why it stayed), without what is in 'keep'."""
+    busy: set[Path] = set()
+
+    def delete(p: Path) -> None:
+        if seen.get(p) != _version(p):
+            return
+        if _being_written(p):
+            busy.add(p)
+        else:
+            p.unlink(missing_ok=True)
+
+    def left() -> list[Path]:
+        if not is_real_dir(source):
+            return [source] if os.path.lexists(source) else []
+        return [p for root, dirs, files in os.walk(source) for p in (Path(root) / name for name in dirs + files)
+                if not is_real_dir(p) and keep.isdisjoint((p, *p.parents))]
+
+    if is_real_dir(source):
+        for root, dirs, files in os.walk(source, topdown=False):
+            for p in (Path(root) / name for name in files + dirs):
+                if not keep.isdisjoint((p, *p.parents)):
+                    continue
+                if not is_real_dir(p):
+                    delete(p)
+                elif p in seen:
+                    _remove_empty(p)
+        _remove_empty(source)
+    else:
+        delete(source)
+    return [(p, t("nog open in een ander programma", "still open in another program") if p in busy else
+             t("veranderd tijdens het verplaatsen", "changed while it was moved")) for p in left()]
+
+
+def _remove_empty(folder: Path) -> None:
+    try:
+        folder.rmdir()
+    except OSError:
+        pass   # not empty, or not allowed: it stays
 
 
 def ruim_op(pad: Path) -> None:
@@ -1006,6 +1065,7 @@ def achter_uitleg(achter: list[tuple[Path, str, str]], verplaats: bool) -> str:
     if n > 3:
         regels.append(t(f"en nog {n - 3}", f"and {n - 3} more"))
     lijst = "; ".join(regels)
-    plek = t(" Ze staan nog op de oude plek.", " They are still in their old place.") if verplaats else ""
+    plek = t(" Het staat nog op de oude plek." if n == 1 else " Ze staan nog op de oude plek.",
+             " It is still in its old place." if n == 1 else " They are still in their old place.") if verplaats else ""
     return t(f"{n} {'bestand kon' if n == 1 else 'bestanden konden'} niet mee: {lijst}. De rest staat er wel.{plek}",
              f"{n} {'file' if n == 1 else 'files'} could not go along: {lijst}. Everything else is there.{plek}")
