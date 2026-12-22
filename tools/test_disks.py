@@ -970,6 +970,36 @@ klopt(_r == "wrong fs type, bad option, bad superblock on /dev/sda3" and bd.udis
       and bd.udisks_reden("") == "" and len(bd.udisks_reden("Error: " + "x" * 500)) <= 200,
       f"udisks_reden: only the reason itself, nothing when it worked, never endless ({_r!r})")
 
+# ------------------------------------------------------------------------- which drives open without a password (polkit) ---
+print("== Opening a drive in the computer (the real polkit rule)")
+from PySide6.QtQml import QJSEngine  # noqa: E402
+
+_js = QJSEngine()
+_js.evaluate("""var rules = [], polkit = {Result: {YES: "yes"}, addRule: function (f) { rules.push(f); }};
+function ask(id, type, wheel, active) {
+    var action = {id: id, lookup: function (key) { return key === "partition.type" ? type : undefined; }};
+    var subject = {local: true, active: active, isInGroup: function (g) { return g === "wheel" && wheel; }};
+    for (var i = 0; i < rules.length; i++) { var r = rules[i](action, subject); if (r) return r; }
+    return "the password";
+}""")
+_error = _js.evaluate((ROOT / "system_files/usr/share/polkit-1/rules.d/50-bugos-drives.rules").read_text(encoding="utf-8"))
+klopt(not _error.isError(), f"polkit: the rule for drives can be read ({_error.toString()})")
+_mount, _data = "org.freedesktop.udisks2.filesystem-mount-system", "0fc63daf-8483-4772-8e79-3d69d8477de4"
+_asked = {name: _js.evaluate(f"ask({args})").toString() for name, args in {
+    "a drive with files": f"'{_mount}', '{_data}', true, true",
+    "a drive without partitions": f"'{_mount}', undefined, true, true",
+    "an account that is no administrator": f"'{_mount}', '{_data}', false, true",
+    "somebody who is not at the computer": f"'{_mount}', '{_data}', true, false",
+    "formatting": f"'org.freedesktop.udisks2.modify-device-system', '{_data}', true, true",
+}.items()}
+klopt(list(_asked.values()) == ["yes", "yes"] + ["the password"] * 3,
+      f"polkit: an administrator opens a drive in the computer without a password, and nothing more ({_asked})")
+# X018: what is on these starts the computer (or Windows, on another drive): with write access a program is the boss there.
+_asked = {t: _js.evaluate(f"ask('{_mount}', '{t}', true, true)").toString() for t in (
+    "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "C12A7328-F81F-11D2-BA4B-00A0C93EC93B", "0xef",
+    "bc13c2ff-59e6-4262-a352-b275fd6f7172")}
+klopt(set(_asked.values()) == {"the password"}, f"X018: polkit: a partition that starts a computer takes the password ({_asked})")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print()
 print(f"{fouten} failure(s).")

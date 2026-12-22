@@ -1,7 +1,12 @@
 // BugOS: wie de computer beheert (de groep wheel) mag schijven die in de computer zitten
 // openen zonder wachtwoord, net als in Windows. Indelen en formatteren vraagt wel het wachtwoord.
+// So does a partition that starts a computer: EFI (0xef on an old partition table), and the one where other Linux systems
+// keep their kernels (XBOOTLDR). Whoever can write there decides what runs at the next start, for example of Windows on
+// another drive. BugOS's own is in use, and udisks never opens that a second time.
 polkit.addRule(function (action, subject) {
+    var starts = ["c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "0xef", "bc13c2ff-59e6-4262-a352-b275fd6f7172"];
     if (action.id == "org.freedesktop.udisks2.filesystem-mount-system" &&
+        starts.indexOf(String(action.lookup("partition.type")).toLowerCase()) < 0 &&
         subject.local && subject.active && subject.isInGroup("wheel")) {
         return polkit.Result.YES;
     }
