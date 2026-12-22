@@ -527,6 +527,13 @@ jobs:
             --out build_files/changes.json --label-out /tmp/changes-label || true
           [ -s /tmp/changes-label ] || echo '{}' >/tmp/changes-label
 
+      # What is accepted, and why: .github/containers/registries.d/signed.yaml.
+      - name: Accept only signed images
+        run: |
+          sudo cp -r .github/containers/. system_files/etc/pki/containers/bugos.pub /etc/containers/
+          # A fork has its own place (and its own key in bugos.pub).
+          sudo sed -i "s|253ugursahin|${GITHUB_REPOSITORY_OWNER,,}|" /etc/containers/policy.json /etc/containers/registries.d/signed.yaml
+
       - name: Bouwen
         # created: the base image's build time is inherited otherwise, and rpm-ostree uses it as the age of a version.
         # Then every BugOS looked as old as its base, and 'go back to the previous version' found no older version.

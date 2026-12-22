@@ -1,0 +1,14 @@
+# Which images GitHub's build computers accept (X023)
+# ===================================================
+# build.yml and iso.yml put this folder in /etc/containers. Podman and skopeo then check the signature of every image while they
+# fetch it, and policy.json says what they accept: the base image from Universal Blue (ublue-os.pub) and BugOS itself (bugos.pub,
+# from system_files/etc/pki/containers). An image without that signature, or from another place, stops the build: it would be in
+# every BugOS after it. The one exception is Fedora's own small image that the ISO is made in: Fedora does not sign that one.
+#
+# ublue-os.pub is https://github.com/ublue-os/main/blob/main/cosign.pub, the same as in the base image itself
+# (/etc/pki/containers/ublue-os.pub). Does Universal Blue get a new key, then the build stops until the new one is here.
+docker:
+  ghcr.io/ublue-os:
+    use-sigstore-attachments: true
+  ghcr.io/253ugursahin:
+    use-sigstore-attachments: true

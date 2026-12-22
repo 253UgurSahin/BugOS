@@ -110,6 +110,13 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin --authfile /tmp/ghcr-auth.json
           sudo cp /tmp/ghcr-auth.json /run/containers/0/auth.json 2>/dev/null || true
 
+      # What is accepted, and why: .github/containers/registries.d/signed.yaml.
+      - name: Accept only signed images
+        run: |
+          sudo cp -r .github/containers/. system_files/etc/pki/containers/bugos.pub /etc/containers/
+          # A fork has its own place (and its own key in bugos.pub).
+          sudo sed -i "s|253ugursahin|${GITHUB_REPOSITORY_OWNER,,}|" /etc/containers/policy.json /etc/containers/registries.d/signed.yaml
+
       - name: BugOS ophalen
         id: ophalen
         run: |

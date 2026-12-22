@@ -1,0 +1,25 @@
+{
+    "default": [{"type": "reject"}],
+    "transports": {
+        "docker": {
+            "ghcr.io/ublue-os": [
+                {
+                    "type": "sigstoreSigned",
+                    "keyPath": "/etc/containers/ublue-os.pub",
+                    "signedIdentity": {"type": "matchRepository"}
+                }
+            ],
+            "ghcr.io/253ugursahin": [
+                {
+                    "type": "sigstoreSigned",
+                    "keyPath": "/etc/containers/bugos.pub",
+                    "signedIdentity": {"type": "matchRepository"}
+                }
+            ],
+            "quay.io/fedora/fedora": [{"type": "insecureAcceptAnything"}]
+        },
+        "containers-storage": {
+            "": [{"type": "insecureAcceptAnything"}]
+        }
+    }
+}

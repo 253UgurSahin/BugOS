@@ -606,5 +606,50 @@ if yaml is not None:
         _r = _sftp(_file, _name, "host ssh-ed25519 AAAAright")
         klopt(_r[:2] == (True, True), f"X020: {_file}: the server that you know gets the files ({_r})")
 
+# X023: the build took whatever the registry sent as the base of BugOS, and the ISO whatever was there as BugOS: nothing looked at
+# the signature that Universal Blue and BugOS put on it. Podman does that itself while it fetches, when /etc/containers says so. The
+# real step of both workflows runs here with a folder of its own as /etc/containers. (That podman, skopeo and cosign then really
+# refuse an image without the right signature was tried with the versions of GitHub's build computer.)
+def _signed(workflow: str, owner: str) -> list[str]:
+    """What is wrong with what podman accepts in this workflow."""
+    text = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+    for job in yaml.safe_load(text)["jobs"].values():
+        steps = job.get("steps", [])
+        names = [x.get("name", "") for x in steps]
+        fetches = [i for i, x in enumerate(steps) if re.search(r"podman (build|pull)|skopeo copy", x.get("run", ""))]
+        if not fetches:
+            continue
+        if "Accept only signed images" not in names[:fetches[0]]:
+            return [f"'{names[fetches[0]]}' comes before 'Accept only signed images'"]
+        tmp = Path(tempfile.mkdtemp(dir=TMP))
+        for d in ("etc", "bin"):
+            (tmp / d).mkdir()
+        (tmp / "etc" / "policy.json").write_text('{"default": [{"type": "insecureAcceptAnything"}]}')   # Ubuntu's own
+        (tmp / "bin" / "sudo").write_text('#!/bin/sh\nexec "$@"\n')
+        (tmp / "bin" / "sudo").chmod(0o755)
+        run = steps[names.index("Accept only signed images")]["run"].replace("/etc/containers", f"{tmp}/etc")
+        subprocess.run(["bash", "-e", "-o", "pipefail", "-c", run], cwd=ROOT, check=True,
+                       env={**os.environ, "PATH": f"{tmp}/bin:{os.environ['PATH']}", "GITHUB_REPOSITORY_OWNER": owner})
+        policy = json.loads((tmp / "etc" / "policy.json").read_text())
+        wrong = [] if policy["default"] == [{"type": "reject"}] else ["an image that is not named is accepted"]
+        attached = yaml.safe_load((tmp / "etc" / "registries.d" / "signed.yaml").read_text())["docker"]
+        keys = {"ghcr.io/ublue-os": ".github/containers/ublue-os.pub", f"ghcr.io/{owner.lower()}": "system_files/etc/pki/containers/bugos.pub"}
+        for image in [x["base"] for x in job.get("strategy", {}).get("matrix", {}).get("include", [])] + [f"ghcr.io/{owner.lower()}/bugos:latest"]:
+            place = image.rpartition("/")[0]
+            rule = policy["transports"]["docker"].get(place, [{}])
+            key = tmp / "etc" / Path(rule[0].get("keyPath", "none")).name
+            if [x.get("type") for x in rule] != ["sigstoreSigned"] or rule[0]["signedIdentity"] != {"type": "matchRepository"} \
+                    or not key.is_file() or key.read_bytes() != (ROOT / keys[place]).read_bytes() \
+                    or rule[0]["keyPath"] != f"/etc/containers/{key.name}" or attached.get(place) != {"use-sigstore-attachments": True}:
+                wrong.append(f"{image} is not checked with {keys[place]}")
+        return wrong
+    return ["no step that fetches an image"]
+
+
+if yaml is not None:
+    for _file, _owner in (("build.yml", "253UgurSahin"), ("iso.yml", "253UgurSahin"), ("build.yml", "Somebody")):
+        _r = _signed(_file, _owner)
+        klopt(not _r, f"X023: {_file} ({_owner}): only images with the right signature, checked by podman itself" + (f": {_r}" if _r else ""))
+
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)
