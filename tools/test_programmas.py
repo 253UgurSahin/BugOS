@@ -916,15 +916,39 @@ import bugos_ui as _ui  # noqa: E402
 
 klopt(all(s[1] in _ui.LIJN for s in bi.SOORTEN), "Default apps: every row has an existing line icon")
 _xdg: list = []
-_oud_draai, _oud_vb = bi.draai, bi.VOORBEELD
-bi.VOORBEELD = False
+import bugos_config_meldingen as _cm  # noqa: E402
+
+_oud_draai, _oud_vb, _oud_mappen = bi.draai, bi.VOORBEELD, _cm.app_mappen
+_apps = TMP / "default-apps"
+_apps.mkdir()
+_opens = {"org.libreoffice.LibreOffice.desktop": [m for k in ("kantoor", "rekenen", "presentaties") for m in _soorten[k][3]],
+          "bugos-teksteditor.desktop": ["text/plain", "text/html", "text/csv"],
+          "org.example.Sheets.desktop": [_soorten["rekenen"][3][0], "text/csv"],
+          "org.example.Browser.desktop": ["x-scheme-handler/http", "x-scheme-handler/https"]}
+for _app in _opens:
+    (_apps / _app).write_text(f"[Desktop Entry]\nType=Application\nName={_app.split('.')[-2]}\nExec=true %U\n")
+(_apps / "mimeinfo.cache").write_text("[MIME Cache]\n" + "".join(
+    f"{m}={';'.join(a for a, ms in _opens.items() if m in ms)};\n" for m in sorted({m for ms in _opens.values() for m in ms})))
+bi.VOORBEELD, _cm.app_mappen = False, lambda: [_apps]
 bi.draai = lambda *cmd, **kw: (_xdg.append(cmd), (0, ""))[1]
 for _sleutel in ("kantoor", "rekenen", "presentaties"):
     bi.zet_standaard_app(_sleutel, "org.libreoffice.LibreOffice.desktop")
-bi.draai, bi.VOORBEELD = _oud_draai, _oud_vb
-klopt([c[:3] for c in _xdg] == [("xdg-mime", "default", "org.libreoffice.LibreOffice.desktop")] * 3
-      and [c[3:] for c in _xdg] == [tuple(_soorten[k][3]) for k in ("kantoor", "rekenen", "presentaties")],
-      "Default apps: choosing an app writes every file type of the row (xdg-mime default)")
+_alles, _xdg = _xdg, []
+# B289: a row stands for several kinds. The Text editor opens HTML and CSV files, but no web addresses and no Excel files.
+_offered = {k: [a for a, _n in bi.apps_voor(k, "en")] for k in ("internet", "rekenen", "tekst")}
+_ok = (bi.zet_standaard_app("rekenen", "org.example.Sheets.desktop"), bi.zet_standaard_app("internet", "org.example.Browser.desktop"),
+       bi.zet_standaard_app("internet", "bugos-teksteditor.desktop"))
+bi.draai, bi.VOORBEELD, _cm.app_mappen = _oud_draai, _oud_vb, _oud_mappen
+klopt([c[:3] for c in _alles] == [("xdg-mime", "default", "org.libreoffice.LibreOffice.desktop")] * 3
+      and [c[3:] for c in _alles] == [tuple(_soorten[k][3]) for k in ("kantoor", "rekenen", "presentaties")],
+      "Default apps: choosing an app writes every file type of the row that the app opens (xdg-mime default)")
+klopt(_offered == {"internet": ["org.example.Browser.desktop"], "tekst": ["bugos-teksteditor.desktop"],
+                   "rekenen": ["org.libreoffice.LibreOffice.desktop", "org.example.Sheets.desktop"]},
+      f"B289 Default apps: a row offers the apps that open what it is about, not the Text editor for web links ({_offered})")
+klopt(_xdg == [("xdg-mime", "default", "org.example.Sheets.desktop", _soorten["rekenen"][3][0], "text/csv"),
+               ("xdg-mime", "default", "org.example.Browser.desktop", "x-scheme-handler/http", "x-scheme-handler/https"),
+               ("xdg-settings", "set", "default-web-browser", "org.example.Browser.desktop")] and _ok[:2] == (True, True),
+      f"B289 Default apps: only the kinds that an app says it opens are set ({_xdg}, {_ok})")
 bi.VOORBEELD = True
 klopt(bi.apps_voor("presentaties") == [("org.libreoffice.LibreOffice.impress.desktop", "LibreOffice Impress")]
       and bi.standaard_app("presentaties") == "org.libreoffice.LibreOffice.impress.desktop",

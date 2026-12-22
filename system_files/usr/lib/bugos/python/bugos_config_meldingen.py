@@ -236,24 +236,28 @@ def app_naam(desktop_id: str, taalcode: str = "nl", ook_verborgen: bool = False)
     return desktop_id.removesuffix(".desktop") if ook_verborgen else None
 
 
-def apps_voor(sleutel: str, taalcode: str = "nl") -> list[tuple[str, str]]:
-    """[(programma.desktop, naam)] die dit soort bestanden kunnen openen."""
-    if _c.VOORBEELD:
-        return _VB_APPS[sleutel][1]
-    soorten = next(s for s in SOORTEN if s[0] == sleutel)[3]
-    gezien: dict[str, str] = {}
+def _soorten_van(sleutel: str) -> list[str]:
+    return next(s for s in SOORTEN if s[0] == sleutel)[3]
+
+
+def _wat_opent_wat() -> list[dict[str, list[str]]]:
+    """{kind: [app.desktop, ...]} of every folder with apps, as the apps say themselves (mimeinfo.cache)."""
+    uit = []
     for map_ in app_mappen():
         try:
-            cache = lees_mimeinfo((map_ / "mimeinfo.cache").read_text(encoding="utf-8", errors="replace"))
+            uit.append(lees_mimeinfo((map_ / "mimeinfo.cache").read_text(encoding="utf-8", errors="replace")))
         except OSError:
-            continue
-        for soort in soorten:
-            for app in cache.get(soort, []):
-                if app not in gezien:
-                    naam = app_naam(app, taalcode)
-                    if naam:
-                        gezien[app] = naam
-    return sorted(gezien.items(), key=lambda x: x[1].lower())
+            pass
+    return uit
+
+
+def apps_voor(sleutel: str, taalcode: str = "nl") -> list[tuple[str, str]]:
+    """[(programma.desktop, naam)] for a row of Default apps: the apps that open its first kind, which is what the row
+    is about and what it reads back. Not an app for one of the others: the Text editor opens HTML and CSV files, but no
+    web addresses and no Excel files."""
+    if _c.VOORBEELD:
+        return _VB_APPS[sleutel][1]
+    return _apps_voor_mimes(_soorten_van(sleutel)[:1], taalcode)
 
 
 def standaard_app(sleutel: str) -> str:
@@ -262,16 +266,19 @@ def standaard_app(sleutel: str) -> str:
         if _c._VB["apps"] is None:
             _c._VB["apps"] = {k: v[0] for k, v in _VB_APPS.items()}
         return _c._VB["apps"][sleutel]
-    soort = next(s for s in SOORTEN if s[0] == sleutel)[3][0]
-    return _c.draai("xdg-mime", "query", "default", soort, timeout=5)[1].strip()
+    return _c.draai("xdg-mime", "query", "default", _soorten_van(sleutel)[0], timeout=5)[1].strip()
 
 
 def zet_standaard_app(sleutel: str, desktop_id: str) -> bool:
+    """This app for every kind of the row that it opens; the others keep the app they have."""
     if _c.VOORBEELD:
         standaard_app(sleutel)
         _c._VB["apps"][sleutel] = desktop_id
         return True
-    soorten = next(s for s in SOORTEN if s[0] == sleutel)[3]
+    apps, eerste = _wat_opent_wat(), _soorten_van(sleutel)[0]
+    soorten = [s for s in _soorten_van(sleutel) if any(desktop_id in a.get(s, []) for a in apps)]
+    if eerste not in soorten:
+        return False
     goed = _c.draai("xdg-mime", "default", desktop_id, *soorten, timeout=10)[0] == 0
     if sleutel == "internet":
         _c.draai("xdg-settings", "set", "default-web-browser", desktop_id, timeout=10)
@@ -368,11 +375,7 @@ def ouders(mime: str, diepte: int = 3) -> list[str]:
 
 def _apps_voor_mimes(mimes: list[str], taalcode: str) -> list[tuple[str, str]]:
     gezien: dict[str, str] = {}
-    for map_ in app_mappen():
-        try:
-            cache = lees_mimeinfo((map_ / "mimeinfo.cache").read_text(encoding="utf-8", errors="replace"))
-        except OSError:
-            continue
+    for cache in _wat_opent_wat():
         for soort in mimes:
             for app in cache.get(soort, []):
                 if app not in gezien and DESKTOP_RE.match(app):
