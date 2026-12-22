@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, "/usr/lib/bugos/python")
 
+from bugos_base import computer_folder, computer_id, without_id  # noqa: E402
 from bugos_ui import CONFIG, platte_tip, t  # noqa: E402
 from bugos_files_acties import dubbele_namen, kent_hoofdletters, vrije_naam  # noqa: E402
 
@@ -68,22 +69,26 @@ def schrijf_lijstje(doel: Path) -> None:
     """Onthoud bij de back-up dat bijv. 'Afbeeldingen' de map PICTURES is. Dan komt hij bij het
     terugzetten in de juiste map, ook als de nieuwe computer Engels is ('Pictures')."""
     lijstje = {x: m.name for x, s in MAPPEN if (m := gebruikersmap(x, s)).is_dir()}
+    lijstje["computer"] = computer_id()   # whose folder this is (B168)
     try:
         (doel / LIJSTJE).write_text(json.dumps(lijstje, ensure_ascii=False))
     except OSError:
         pass
 
 
-def _soort_van(bron: Path) -> dict[str, str]:
-    """Welke map in de back-up welke soort is ({'Afbeeldingen': 'PICTURES', ...}), uit het lijstje van de back-up."""
+def _lees_lijstje(bron: Path) -> dict:
     try:
         lijstje = json.loads((bron / LIJSTJE).read_text())
     except (OSError, ValueError):
-        lijstje = {}
+        return {}
+    return lijstje if isinstance(lijstje, dict) else {}
+
+
+def _soort_van(bron: Path) -> dict[str, str]:
+    """Welke map in de back-up welke soort is ({'Afbeeldingen': 'PICTURES', ...}), uit het lijstje van de back-up."""
+    lijstje = _lees_lijstje(bron)
     # Het lijstje staat op de stick: alleen de bekende soorten met een gewone mapnaam gebruiken (U097).
     soorten = {x for x, _s in MAPPEN}
-    if not isinstance(lijstje, dict):
-        lijstje = {}
     soort_van = {naam: xdg for xdg, naam in lijstje.items()
                  if xdg in soorten and isinstance(naam, str) and naam and "/" not in naam and naam not in (".", "..")}
     soort_van.update({s: x for x, s in MAPPEN if s not in soort_van})  # oude back-ups: de Engelse namen
@@ -393,7 +398,31 @@ def computernaam() -> str:
 
 
 def backup_doel(schijf: Path) -> Path:
-    return schijf / "BugOS-Backup" / f"{getpass.getuser()}@{computernaam()}"
+    """The folder on that drive for this account on this computer: <user>@<computer>-<id>. Without the id two BugOS
+    computers wrote over each other's files, because every one of them is called 'bugos' (B168). The id is what counts, so
+    another name for the computer does not start a new backup. A folder from before the id stays in use when it is ours."""
+    top, wie, eigen_id = schijf / "BugOS-Backup", getpass.getuser(), computer_id()
+    try:
+        van_ons = sorted(p for p in top.iterdir() if eigen_id and p.name.endswith(f"-{eigen_id}") and p.is_dir())
+    except OSError:
+        van_ons = []
+    oud = top / f"{wie}@{computernaam()}"
+    if van_ons:
+        return van_ons[0]
+    if not eigen_id or (oud.is_dir() and _oude_map_van_ons(oud, eigen_id)):
+        return oud
+    return top / f"{wie}@{computer_folder(computernaam())}"
+
+
+def _oude_map_van_ons(oud: Path, eigen_id: str) -> bool:
+    """Is a folder from before the id (B168) the one of this computer? The first computer that goes on in it puts its id in
+    the list. Without one it is ours when this account made a backup before, and nobody wrote in the folder more than a day
+    after that (a day, because a FAT drive keeps local time, which moves with the time zone)."""
+    van = _lees_lijstje(oud).get("computer")
+    if van:
+        return van == eigen_id
+    laatste = laatste_tijd()
+    return laatste is not None and (backup_tijd(oud) or 0) <= laatste + 86400
 
 
 MAANDEN = (("januari", "January"), ("februari", "February"), ("maart", "March"), ("april", "April"), ("mei", "May"),
@@ -427,8 +456,9 @@ def mooie_naam(bron: Path) -> str:
     oude-laptop'): zo zie je welke van de back-ups op een familiestick van jou is. De delen komen van de stick: die
     tonen we letterlijk (platte_tip in de vraag), en de map is nooit '/' of iets geks (de lijst komt van iterdir)."""
     wie, _, computer = bron.name.partition("@")
+    computer = without_id(computer)
     naam = _volle_naam(wie) if wie == getpass.getuser() else (wie[:1].upper() + wie[1:])
-    if computer and computer != computernaam():
+    if computer and bron != backup_doel(bron.parent.parent):
         kop = t("Back-up van {naam} op {computer}", "Backup of {naam} on {computer}").replace(
             "{naam}", naam).replace("{computer}", computer)
     else:
@@ -468,7 +498,7 @@ def backups_op(schijf: Path) -> list[Path]:
         alle = sorted(p for p in (schijf / "BugOS-Backup").iterdir() if p.is_dir())
     except OSError:
         return []
-    return sorted(alle, key=lambda p: p != eigen)
+    return sorted(alle, key=lambda p: (p != eigen, -(backup_tijd(p) or 0)))   # then the newest one first
 
 
 def rsync_maak(bron: Path, doel: Path, overslaan: list[str] | tuple = ()) -> list[str]:
@@ -578,6 +608,14 @@ def onthoud(schijf: Path) -> None:
         os.replace(tijdelijk, LOG)
     except OSError:
         pass
+
+
+def laatste_tijd() -> int | None:
+    """When this account made its last backup on this computer, or None."""
+    try:
+        return int(json.loads(LOG.read_text())["tijd"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def laatste_backup() -> str:
@@ -1547,14 +1585,15 @@ def venster() -> int:
             self.volgende()
 
         def kies_backup(self, schijf: Path) -> Path | None:
-            """Welke back-up van deze schijf? Die van deze computer meteen; anders laten kiezen, met een gewone naam
-            ('Back-up van Bugie op oude-laptop, 3 maart 10:12') in plaats van 'bugie@oude-laptop' (D-12)."""
+            """Welke back-up van deze schijf? Staat alleen die van deze computer erop, dan die; anders laten kiezen, met een
+            gewone naam ('Back-up van Bugie op oude-laptop, 3 maart 10:12') in plaats van 'bugie@oude-laptop' (D-12)."""
             lijst = backups_op(schijf)
             if not lijst:
                 return None
             bron = lijst[0]
-            if lijst[0] != backup_doel(schijf):   # ook als er maar één is: dan zie je van wie hij is (U434)
-                # Geen back-up van deze computer, wel van andere: laat kiezen.
+            # Also with a backup of this computer: what you look for can be in an older one (B168). It is the first in the
+            # list. Ook als er maar één is, maar niet van deze computer: dan zie je van wie hij is (U434).
+            if len(lijst) > 1 or lijst[0] != backup_doel(schijf):
                 namen = [mooie_naam(p) for p in lijst]
                 # Twee met dezelfde naam (zelfde voornaam, zelfde minuut)? Dan de mapnaam erachter, anders kies je blind.
                 namen = [f"{n} ({p.name})" if namen.count(n) > 1 else n for n, p in zip(namen, lijst)]

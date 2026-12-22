@@ -57,6 +57,7 @@ def maak_venster():
             self.stappen = 0
             self.aanmeld: bc.Provider | None = None
             self.gestopt = False
+            self.zoekt = None                      # while it looks for the folder in the cloud (bc.choose_folder)
             self.slot: bc.Lock | None = None
 
             buiten = QVBoxLayout(self)
@@ -376,14 +377,35 @@ def maak_venster():
             p = bc.provider()
             if p is None or self.proces is not None:
                 return
-            opdrachten = bc.backup_commands(p)
-            if not opdrachten:
+            if not bc.backup_commands(p, ""):
                 self.zeg(t("Kies eerst een map die op deze computer staat.", "First choose a folder that is on this "
                            "computer."), "let_op")
                 return
             if not self.neem_slot():
                 return
-            self.begin("maak", opdrachten)
+            self.klus, self.gestopt, self.fouten = "maak", False, []
+            self.balk.setValue(0)
+            self.zeg(t("Bezig met kijken welke back-ups er in de cloud staan…",
+                       "Checking which backups are in the cloud…"))
+            self.zoekt = bc.choose_folder(p)
+            self.zoek_map(None)
+
+        def zoek_map(self, antwoord: tuple[int, str, str] | None) -> None:
+            """The next step of choosing the folder in the cloud (B168). After the last one: the backup itself."""
+            folder = ""
+            try:
+                if not self.gestopt:
+                    self.draai(self.zoekt.send(antwoord))
+                    self.toon()
+                    return
+            except StopIteration as gevonden:
+                folder, fout = gevonden.value
+                self.fouten = [fout] if fout else []
+            self.zoekt = None
+            if folder:
+                self.begin("maak", bc.backup_commands(bc.provider(), folder))
+            else:
+                self.klaar()
 
         def terugzetten(self) -> None:
             p = bc.provider()
@@ -407,15 +429,15 @@ def maak_venster():
                          "let_op")
                 self.toon()
                 return
-            hier = bc.computer_name()
-            keuze = hier if computers == [hier] else None
-            if keuze is None:
-                begin = computers.index(hier) if hier in computers else 0
+            namen = bc.readable_names(computers)
+            eigen = next((i for i, b in enumerate(computers) if b.ours), None)
+            keuze = namen[eigen or 0]
+            if eigen is None or len(computers) > 1:
                 keuze, ok = QInputDialog.getItem(self, t("Welke back-up?", "Which backup?"),
                                                  t("Van welke computer zet je de back-up terug?",
                                                    "From which computer do you restore the backup?"),
-                                                 computers, begin, False)
-                if not ok:
+                                                 namen, eigen or 0, False)
+                if not ok or keuze not in namen:
                     self.zeg("")
                     self.toon()
                     return
@@ -433,7 +455,7 @@ def maak_venster():
             if not self.neem_slot():
                 self.toon()
                 return
-            self.begin("terug", bc.restore_commands(p, keuze, [x for x, _s in bc.FOLDERS]))
+            self.begin("terug", bc.restore_commands(p, computers[namen.index(keuze)].folder, [x for x, _s in bc.FOLDERS]))
 
         def begin(self, klus: str, opdrachten: list) -> None:
             self.klus = klus
@@ -535,6 +557,8 @@ def maak_venster():
                     self.ruimte_klaar(code, tekst_uit, tekst_fout)
                 elif self.klus == "lijst":
                     self.lijst_klaar(code, tekst_uit, tekst_fout)
+                elif self.zoekt is not None:
+                    self.zoek_map((code, tekst_uit, tekst_fout))
                 elif self.klus in ("maak", "terug"):
                     self.map_klaar(code, tekst_uit, tekst_fout)
 

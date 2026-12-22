@@ -5,6 +5,7 @@ Apps halen dit gewoon uit bugos_ui (from bugos_ui import t, start, draai ...).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import locale
 import os
@@ -58,6 +59,37 @@ def t(nl: str, en: str) -> str:
     if TAAL == "nl":
         return nl
     return _CATALOGUS.get(en, en)
+
+
+# ========================================================= this computer ===
+
+MACHINE_ID = Path("/etc/machine-id")
+
+
+def computer_id() -> str:
+    """Eight characters that no other computer or account has, for the folder of a backup (B168). Made from the machine
+    id, which itself stays on this computer. "" when there is no machine id."""
+    try:
+        machine = MACHINE_ID.read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return ""
+    if not re.fullmatch(r"[0-9a-f]{32}", machine):
+        return ""
+    return hashlib.sha256(f"BugOS backup {machine} {os.getuid()}".encode()).hexdigest()[:8]
+
+
+def computer_folder(name: str) -> str:
+    """The name of this computer's folder in a backup: a name you recognise, with the id behind it. Nothing gives a BugOS
+    computer a name of its own, so most are 'bugos': then its model says which one it is."""
+    if name == "bugos":
+        from bugos_hardware import computer_model
+        name = re.sub(r"[^A-Za-z0-9_.-]+", "-", computer_model())[:40].strip("-.") or name
+    return "-".join(x for x in (name, computer_id()) if x)
+
+
+def without_id(folder: str) -> str:
+    """The part of such a folder name that says something to a person."""
+    return re.sub(r"(?<=.)-[0-9a-f]{8}$", "", folder)
 
 
 # ===================================================== programma's starten ===

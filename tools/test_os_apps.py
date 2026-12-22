@@ -462,6 +462,33 @@ klopt("Klaar" not in w.melding.tekst.text() and "Done" not in w.melding.tekst.te
 w.close()
 bb.zonder_venster(SCHIJF)   # de back-up weer maken voor de tests hierna
 
+# B168: with more than one backup on the drive you choose, also when one of them is of this computer (it is on top): what
+# you look for can be in the folder of before, or in the one of your old computer.
+from PySide6.QtWidgets import QInputDialog as _QID  # noqa: E402
+
+_papa = SCHIJF / "BugOS-Backup" / "papa@old-laptop-0a1b2c3d"
+_asked: list = []
+
+
+def _second(_parent, _title, _text, names, *_a):
+    _asked.append(names)
+    return names[1], True
+
+
+_was_item, _QID.getItem = _QID.getItem, staticmethod(_second)
+w = open_venster(bb)
+_alone = w.kies_backup(SCHIJF)
+(_papa / "Documents").mkdir(parents=True)
+_chosen = w.kies_backup(SCHIJF)
+_QID.getItem = _was_item
+w.close()
+klopt(_alone == bb.backup_doel(SCHIJF) and len(_asked) == 1,
+      "B168: only the backup of this computer on the drive: no question")
+klopt(_chosen == _papa and _asked and "old-laptop" not in _asked[0][0] and "Papa" in _asked[0][1]
+      and "old-laptop," in _asked[0][1] and "0a1b2c3d" not in _asked[0][1],
+      f"B168: more backups on the drive: you choose, this computer's first, with names you know ({_asked})")
+shutil.rmtree(_papa)
+
 # ======================================== U015: Back-up of Overstap sluiten terwijl hij bezig is ===
 # Een nep-rsync die even wacht (zo zien we het venster 'bezig'), daarna doet hij het echt.
 nep_programma("rsync", 'if [ -n "$BUGOS_TEST_VAST" ]; then exec /usr/bin/sleep 60; fi\n'

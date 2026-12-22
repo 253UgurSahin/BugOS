@@ -42,7 +42,7 @@ NEP = TMP / "bin" / "rclone"
 NEP.parent.mkdir()
 NEP.write_text(f'''#!{sys.executable}
 """A fake rclone for tools/test_cloud_backup.py."""
-import json, os, shutil, sys
+import json, os, shutil, sys, time
 from pathlib import Path
 WOLK = Path({str(WOLK)!r})
 args = sys.argv[1:]
@@ -67,6 +67,9 @@ def pad(spec):
         return WOLK / spec.split(":", 1)[0] / spec.split(":", 1)[1]
     return Path(spec)
 cmd = args[0] if args else ""
+if os.environ.get("NEP_RCLONE_GEEN_NET") and cmd != "config":
+    print(json.dumps({{"level": "error", "msg": "dial tcp: lookup graph.microsoft.com: no such host"}}), file=sys.stderr)
+    sys.exit(1)
 if cmd == "config" and args[1] == "create":
     naam, soort = args[2], args[3]
     remotes[naam] = {{"type": soort, "opties": [a for a in args[4:] if "=" in a]}}
@@ -116,7 +119,17 @@ elif cmd == "lsjson":
     p = pad(args[1])
     if not p.is_dir():
         print(json.dumps({{"level": "error", "msg": "directory not found"}}), file=sys.stderr); sys.exit(3)
-    print(json.dumps([{{"Name": x.name, "IsDir": True}} for x in sorted(p.iterdir()) if x.is_dir()]))
+    diep = "--max-depth" in args and args[args.index("--max-depth") + 1] == "2"
+    alles = [x for x in sorted(p.rglob("*") if diep else p.iterdir()) if len(x.relative_to(p).parts) <= 2]
+    print(json.dumps([{{"Path": str(x.relative_to(p)), "Name": x.name, "IsDir": x.is_dir(),
+                       "ModTime": time.strftime("%Y-%m-%dT%H:%M:%S.123456789Z", time.gmtime(x.stat().st_mtime))}}
+                      for x in alles if x.is_dir() or "--dirs-only" not in args]))
+elif cmd == "touch":
+    if os.environ.get("NEP_RCLONE_GEEN_TOUCH"):
+        print(json.dumps({{"level": "error", "msg": "failed to touch (create): not allowed"}}), file=sys.stderr); sys.exit(1)
+    p = pad(args[1])
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.touch()
 elif cmd == "copy":
     bron, doel = pad(args[1]), pad(args[2])
     if not bron.is_dir():
@@ -181,8 +194,9 @@ klopt("vol" in bc.explain("googleapi: Error 403: storageQuotaExceeded", gd)
       and "internet" in bc.explain("dial tcp: lookup graph.microsoft.com: no such host", od)
       and "opnieuw aan" in bc.explain("oauth2: cannot fetch token: 400 Bad Request: invalid_grant", od),
       "errors in plain words: cloud full, no internet, signed out")
-klopt(bc.computer_name() == "woonkamer-pc" and bc.target(od, "Pictures") == "bugos-onedrive:BugOS-backup/woonkamer-pc/Pictures",
-      "the cloud folder: BugOS-backup/<computer>/<English folder name>")
+klopt(bc.computer_name() == "woonkamer-pc"
+      and bc.target(od, "Pictures", "woonkamer-pc-0a1b2c3d") == "bugos-onedrive:BugOS-backup/woonkamer-pc-0a1b2c3d/Pictures",
+      "the cloud folder: BugOS-backup/<computer>-<id>/<English folder name>")
 _cmd = bc.copy_command(od, HOME / "Documents", "x:y")
 klopt(_cmd[3] == "copy" and "sync" not in _cmd and "--exclude" in _cmd and "*.part" in _cmd,
       "backing up is 'copy' (never deletes in the cloud), half downloads stay home")
@@ -204,6 +218,103 @@ with bc.Lock():
     except bc.Busy:
         _tweede = "bezig"
 klopt(_tweede == "bezig", "one backup at a time (a second one is told it is busy)")
+
+# B168: no BugOS computer gets a name of its own when you install it, so they are all 'bugos'. Two computers of one person
+# with the same cloud then wrote to one folder, and the last one won. Each computer has a folder of its own now.
+import bugos_base as _base168  # noqa: E402
+import bugos_hardware as _hw168  # noqa: E402
+
+_was168 = bc.HOSTNAME, bc.SETTINGS, bc.RCLONE_CONF, bc.MAP, bc.LOCK, bc.local_folder, _hw168.computer_model
+bc.HOSTNAME = TMP / "no-hostname"
+_hw168.computer_model = lambda: ""
+
+
+def _computer(name: str, machine: str, last: bool = False, cloud: str = "bugos-onedrive") -> Path:
+    """From here on this is another computer (signed in, and with 'every day' on): its own home, machine id and settings.
+    'last': it made a backup before B168. Gives its Documents folder."""
+    home = TMP / "b168" / name
+    (home / "Documents").mkdir(parents=True, exist_ok=True)
+    (home / "machine-id").write_text(machine + "\n")
+    _base168.MACHINE_ID = home / "machine-id"
+    bc.SETTINGS, bc.MAP = home / "cloud-backup.json", home / "cloud"
+    bc.RCLONE_CONF, bc.LOCK = bc.MAP / "rclone.conf", bc.MAP / "bezig.lock"
+    bc.local_folder = lambda xdg, standard: home / standard
+    if not bc.SETTINGS.exists():
+        bc.MAP.mkdir()
+        bc.RCLONE_CONF.write_text(json.dumps({cloud: {"type": "onedrive"}}))
+        data = {"provider": "onedrive", "folders": ["DOCUMENTS"], "daily": True}
+        if last:
+            data["last"] = {"time": int(time.time()) - 86400, "ok": True, "message": ""}
+        bc.write_settings(data)
+    return home / "Documents"
+
+
+def _in_cloud() -> dict[str, str]:
+    top = WOLK / "bugos-onedrive" / "BugOS-backup"
+    return {p.relative_to(top).parts[0]: p.read_text() for p in sorted(top.rglob("budget.txt"))}
+
+
+_DESKTOP, _LAPTOP = "1f" * 16, "2e" * 16
+(_computer("desktop", _DESKTOP) / "budget.txt").write_text("desktop: two years of accounts")
+_codes = [bc.run_without_window()]
+(_computer("laptop", _LAPTOP) / "budget.txt").write_text("laptop: shopping list")
+_codes += [bc.run_without_window()]
+klopt(_codes == [0, 0] and sorted(_in_cloud().values()) == ["desktop: two years of accounts", "laptop: shopping list"],
+      f"B168: two computers with one cloud: the files of both are kept ({_in_cloud()})")
+klopt(len(_in_cloud()) == 2 and not any(m[:6] in n for m in (_DESKTOP, _LAPTOP) for n in _in_cloud()),
+      "B168: each computer has its own folder in the cloud, without the machine id itself in the name")
+bc.HOSTNAME = TMP / "new-hostname"
+bc.HOSTNAME.write_text("study\n")
+klopt(bc.run_without_window() == 0 and len(_in_cloud()) == 2, "B168: another name for the computer goes on in the same folder")
+bc.HOSTNAME = TMP / "no-hostname"
+shutil.rmtree(WOLK / "bugos-onedrive")
+
+# The folder from before (BugOS-backup/bugos), that two computers both used. The first one that comes along goes on in it.
+_top = WOLK / "bugos-onedrive" / "BugOS-backup"
+_docs = _computer("desktop2", _DESKTOP, last=True)
+(_docs / "budget.txt").write_text("desktop: two years of accounts")
+(_top / "bugos" / "Documents").mkdir(parents=True)
+shutil.copy2(_docs / "budget.txt", _top / "bugos" / "Documents" / "budget.txt")
+klopt(bc.run_without_window() == 0 and list(_in_cloud()) == ["bugos"],
+      f"B168: a computer that made backups before goes on in its old folder, and sends nothing twice ({list(_in_cloud())})")
+(_computer("laptop2", _LAPTOP, last=True) / "budget.txt").write_text("laptop: shopping list")
+klopt(bc.run_without_window() == 0 and _in_cloud().get("bugos") == "desktop: two years of accounts"
+      and sorted(_in_cloud().values()) == ["desktop: two years of accounts", "laptop: shopping list"],
+      f"B168: the second computer that used the old folder no longer writes in it ({_in_cloud()})")
+_r = subprocess.run(bc.list_computers_command(od), capture_output=True, text=True)
+_backups = bc.read_computers(_r.stdout)
+_names = bc.readable_names(_backups)
+klopt([b.folder for b in _backups] == sorted(_in_cloud()) and _names[0].startswith("bugos, vandaag om ")
+      and _names[1].startswith("bugos (deze computer), vandaag om "),
+      f"B168: restore finds the old and the new folder, with names a person knows ({_names})")
+_computer("desktop2", _DESKTOP)
+klopt(bc.run_without_window() == 0 and len(_in_cloud()) == 2 and bc.read_settings().get("folder") == "bugos",
+      "B168: the first computer stays in the old folder")
+klopt(bc.readable_names([bc.CloudBackup("bugos-0a1b2c3d"), bc.CloudBackup("bugos-9f8e7d6c"), bc.CloudBackup("HP-Pavilion-01234567")])
+      == ["bugos (bugos-0a1b2c3d)", "bugos (bugos-9f8e7d6c)", "HP-Pavilion"],
+      "B168: two backups that would look the same are told apart, the others have no code in their name")
+(_computer("new-computer", "3d" * 16) / "budget.txt").write_text("new computer")
+klopt(bc.run_without_window() == 0 and _in_cloud().get("bugos") == "desktop: two years of accounts",
+      "B168: a computer that never made a backup does not take over an old folder")
+
+# When the cloud cannot say whose the old folder is, nothing is written in it.
+shutil.rmtree(WOLK / "bugos-onedrive")
+(_top / "bugos" / "Documents").mkdir(parents=True)
+(_top / "bugos" / "Documents" / "budget.txt").write_text("somebody else")
+(_computer("laptop3", _LAPTOP, last=True) / "budget.txt").write_text("laptop: shopping list")
+os.environ["NEP_RCLONE_GEEN_NET"] = "1"
+_code = bc.run_without_window()
+del os.environ["NEP_RCLONE_GEEN_NET"]
+klopt(_code == 1 and _in_cloud() == {"bugos": "somebody else"}, "B168: no internet: nothing happens, systemd tries again later")
+os.environ["NEP_RCLONE_GEEN_TOUCH"] = "1"
+_code = bc.run_without_window()
+del os.environ["NEP_RCLONE_GEEN_TOUCH"]
+klopt(_code == 0 and _in_cloud().get("bugos") == "somebody else" and "laptop: shopping list" in _in_cloud().values(),
+      f"B168: the old folder cannot be marked as ours: the backup goes to a folder of its own ({_in_cloud()})")
+shutil.rmtree(WOLK / "bugos-onedrive")
+bc.HOSTNAME, bc.SETTINGS, bc.RCLONE_CONF, bc.MAP, bc.LOCK, bc.local_folder, _hw168.computer_model = _was168
+_base168.MACHINE_ID = TMP / "machine-id"
+_base168.MACHINE_ID.write_text("4c" * 16)
 
 # 2. A real rclone (when there is one): the first question really is 'use a web browser?', and BugOS answers it.
 echt = os.environ.get("BUGOS_TEST_RCLONE") or shutil.which("rclone")
@@ -305,10 +416,10 @@ klopt([x for x, c in v.vinkjes.items() if c.isChecked()] == ["DOCUMENTS", "PICTU
 (HOME / "Music" / "lied.mp3").write_bytes(b"x" * 10)
 v.maak()
 wacht(v)
-_doc = WOLK / "bugos-onedrive" / "BugOS-backup" / "woonkamer-pc" / "Documents"
+_folder = bc.computer_folder("woonkamer-pc")   # woonkamer-pc-<id>
+_doc = WOLK / "bugos-onedrive" / "BugOS-backup" / _folder / "Documents"
 klopt((_doc / "brief.txt").read_text() == "Beste Bugie" and (_doc / "werk" / "plan.txt").exists()
-      and (WOLK / "bugos-onedrive/BugOS-backup/woonkamer-pc/Pictures/foto.jpg").exists()
-      and not (WOLK / "bugos-onedrive/BugOS-backup/woonkamer-pc/Music").exists(),
+      and (_doc.parent / "Pictures/foto.jpg").exists() and not (_doc.parent / "Music").exists(),
       "backup: the ticked folders are in the cloud, Music (not ticked) is not")
 klopt(bc.read_settings()["last"]["ok"] and "Laatste back-up: vandaag" in v.wanneer.text() and v.balk.value() == 100,
       f"backup: remembered as done ({v.wanneer.text()!r})")
@@ -319,13 +430,41 @@ klopt((_doc / "brief.txt").exists(), "backup: a file deleted on the computer sta
 
 # Restore: the deleted letter comes back; a file that changed on the computer is not overwritten.
 (HOME / "Documents" / "werk" / "plan.txt").write_text("nieuwer plan")
-QInputDialog.getItem = staticmethod(lambda *a, **k: ("woonkamer-pc", True))
+_vraag168: list = []
+QInputDialog.getItem = staticmethod(lambda _p, _title, _text, namen, begin, *_a: (_vraag168.append(namen), (namen[begin], True))[1])
 v.terugzetten()
 wacht(v)
+klopt(_vraag168 == [], "restore: only the backup of this computer is in the cloud: no question which one")
 klopt((HOME / "Documents" / "brief.txt").read_text() == "Beste Bugie"
       and (HOME / "Documents" / "werk" / "plan.txt").read_text() == "nieuwer plan",
       "restore: what is gone comes back, what is on the computer stays as it is")
 klopt("weer op je computer" in v.melding.tekst.text(), f"restore: says it is done ({v.melding.tekst.text()!r})")
+# B168: more computers in the cloud: you choose, and this computer is the one that is selected.
+(_doc.parent.parent / "bugos" / "Documents").mkdir(parents=True)
+(_doc.parent.parent / "bugos" / "Documents" / "old.txt").write_text("from before")
+v.terugzetten()
+wacht(v)
+klopt(len(_vraag168) == 1 and _vraag168[0][0] == "bugos" and _vraag168[0][1].startswith("woonkamer-pc (deze computer), vandaag om ")
+      and not (HOME / "Documents" / "old.txt").exists(), f"restore: more backups in the cloud: you choose from names ({_vraag168})")
+QInputDialog.getItem = staticmethod(lambda _p, _title, _text, namen, *_a: (namen[0], True))
+v.terugzetten()
+wacht(v)
+klopt((HOME / "Documents" / "old.txt").exists(), "restore: the folder from before can still be restored")
+shutil.rmtree(_doc.parent.parent / "bugos")
+
+# No internet while it looks which folder is ours: said plainly, and stopping then says 'Stopped'.
+os.environ["NEP_RCLONE_GEEN_NET"] = "1"
+v.maak()
+wacht(v)
+del os.environ["NEP_RCLONE_GEEN_NET"]
+klopt("Geen verbinding met internet" in v.melding.tekst.text() and v.slot is None and v.maak_knop.isVisibleTo(v),
+      f"backup: no internet at the start: said plainly ({v.melding.tekst.text()!r})")
+v.maak()
+_stop_te_zien = v.stop_knop.isVisibleTo(v)
+v.stop()
+wacht(v)
+klopt(_stop_te_zien and "Gestopt" in v.melding.tekst.text() and v.slot is None and v.zoekt is None,
+      f"backup: you can stop it from the first moment ({v.melding.tekst.text()!r})")
 
 # A full cloud: said in plain words, and remembered as not done.
 os.environ["NEP_RCLONE_VOL"] = "1"
@@ -339,7 +478,7 @@ klopt("vol" in v.melding.tekst.text() and not bc.read_settings()["last"]["ok"] a
 v.dagelijks.schuif.click()
 klopt(bc.daily_on(), "every day: the switch turns it on")
 (HOME / "Desktop" / "notitie.txt").write_text("x")
-klopt(bc.run_without_window() == 0 and (WOLK / "bugos-onedrive/BugOS-backup/woonkamer-pc/Desktop/notitie.txt").exists()
+klopt(bc.run_without_window() == 0 and (_doc.parent / "Desktop/notitie.txt").exists()
       and bc.read_settings()["last"]["ok"], "every day: the run without a window backs up")
 
 # Signing out: the cloud is forgotten on this computer; the files in the cloud stay.

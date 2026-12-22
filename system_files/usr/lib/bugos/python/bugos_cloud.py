@@ -5,8 +5,8 @@ What it does, in plain words:
     storage); its settings are kept in a file of its own, ~/.config/bugos/cloud/rclone.conf, apart from any rclone
     setup of your own.
   - 'Back up now' (and, if you want, every day by itself) copies the folders you chose to the folder
-    BugOS-backup/<name of this computer>/ in your cloud. Nothing is ever deleted there: a file you throw away on your
-    computer stays in the cloud, like the USB backup.
+    BugOS-backup/<name of this computer>-<id>/ in your cloud. Nothing is ever deleted there: a file you throw away on
+    your computer stays in the cloud, like the USB backup.
   - 'Restore' copies the backup back. A file that is already on your computer is never overwritten.
   - Google Drive: BugOS only asks for access to the files it makes itself (scope drive.file). It cannot see the rest
     of your Drive.
@@ -25,9 +25,10 @@ import shutil
 import subprocess
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
-from bugos_base import t
+from bugos_base import computer_folder, computer_id, t, without_id
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos"
 MAP = CONFIG / "cloud"
@@ -35,6 +36,7 @@ RCLONE_CONF = MAP / "rclone.conf"
 SETTINGS = CONFIG / "cloud-backup.json"
 LOCK = MAP / "bezig.lock"
 TOP = "BugOS-backup"   # the folder in the cloud
+MARK = ".bugos-computer-"   # + the id of a computer: an empty file in the folder it uses (see choose_folder)
 HOSTNAME = Path("/etc/hostname")
 TIMER = "bugos-cloud-backup.timer"
 
@@ -222,8 +224,58 @@ def forget(p: Provider) -> None:
 
 # ------------------------------------------------------------------ backing up
 
-def target(p: Provider, standard: str, computer: str | None = None) -> str:
-    return f"{p.remote}:{TOP}/{computer or computer_name()}/{standard}"
+def target(p: Provider, standard: str, folder: str) -> str:
+    return f"{p.remote}:{TOP}/{folder}/{standard}"
+
+
+@dataclass(frozen=True)
+class CloudBackup:
+    """The folder of one computer in the cloud."""
+    folder: str
+    owner: str = ""              # the id of the computer that put its mark in it; "" when there is none
+    time: float | None = None    # when its last backup began
+
+    @property
+    def ours(self) -> bool:
+        eigen_id = computer_id()
+        return bool(eigen_id) and (self.owner == eigen_id or self.folder.endswith(f"-{eigen_id}"))
+
+
+def choose_folder(p: Provider):
+    """The folder in the cloud this computer backs up to, in steps: a generator that yields an rclone command and wants
+    (code, output, errors) back. In the end it returns (folder, ""), or ("", what went wrong). The window and the daily run
+    both follow it.
+
+    Every BugOS computer is called 'bugos', so two of them with one cloud wrote over each other's files (B168). That is why
+    the folder has the id of the computer in its name. A computer that already made a backup goes on in its old folder, so
+    nothing is sent twice: it puts its mark in there, and another computer that sees that mark takes a folder of its own."""
+    data, eigen_id, own = read_settings(), computer_id(), computer_folder(computer_name())
+    if not eigen_id:
+        return computer_name(), ""
+    folder = str(data.get("folder") or "")
+    marked = folder.endswith(f"-{eigen_id}")   # a folder of our own: no other computer can be in it
+    if not marked:
+        old, folder = folder or computer_name(), own
+        if data.get("last"):
+            code, out, err = yield list_computers_command(p)
+            if code and "directory not found" not in err.lower():
+                return "", _error(code, err)
+            owner = next((b.owner for b in read_computers(out) if b.folder == old), None)
+            marked = owner == eigen_id
+            if marked or (owner == "" and not data.get("folder")):
+                folder = old
+    code, _out, err = yield rclone("touch", f"{p.remote}:{TOP}/{folder}/{MARK}{eigen_id}", "--use-json-log")
+    if code and is_network_error(err):
+        return "", _error(code, err)
+    if code and not marked:
+        folder = own   # an old folder that cannot be marked: the next computer would think that it is free
+    if folder != data.get("folder"):
+        write_settings({**read_settings(), "folder": folder})
+    return folder, ""
+
+
+def _error(code: int, err: str) -> str:
+    return error_lines(err) or err.strip() or f"rclone: exit code {code}"
 
 
 def copy_command(p: Provider, bron: Path, doel: str) -> list[str]:
@@ -237,15 +289,15 @@ def copy_command(p: Provider, bron: Path, doel: str) -> list[str]:
     return cmd
 
 
-def backup_commands(p: Provider, folders: list[str] | None = None) -> list[tuple[str, list[str]]]:
-    """(xdg, command) per chosen folder that exists on this computer."""
+def backup_commands(p: Provider, folder: str, folders: list[str] | None = None) -> list[tuple[str, list[str]]]:
+    """(xdg, command) per chosen folder that exists on this computer. 'folder': where they go (see choose_folder)."""
     uit = []
     for xdg, standaard in FOLDERS:
         if xdg not in (chosen_folders() if folders is None else folders):
             continue
         bron = local_folder(xdg, standaard)
         if bron.is_dir():
-            uit.append((xdg, copy_command(p, bron, target(p, standaard))))
+            uit.append((xdg, copy_command(p, bron, target(p, standaard, folder))))
     return uit
 
 
@@ -264,14 +316,40 @@ def restore_commands(p: Provider, computer: str, folders: list[str]) -> list[tup
 
 
 def list_computers_command(p: Provider) -> list[str]:
-    return rclone("lsjson", f"{p.remote}:{TOP}", "--dirs-only")
+    """The folders of the computers, and what is directly in them: that is where the marks are."""
+    return rclone("lsjson", f"{p.remote}:{TOP}", "--recursive", "--max-depth", "2")
 
 
-def read_computers(uitvoer: str) -> list[str]:
+def read_computers(uitvoer: str) -> list[CloudBackup]:
     try:
-        return sorted(str(x["Name"]) for x in json.loads(uitvoer) if x.get("IsDir") and x.get("Name"))
+        alles = sorted((str(x["Path"]), bool(x.get("IsDir")), str(x.get("ModTime") or "")) for x in json.loads(uitvoer))
     except (ValueError, TypeError, KeyError, AttributeError):
         return []
+    marks: dict[str, tuple[str, float | None]] = {}
+    for pad, is_dir, tijd in alles:
+        folder, _, naam = pad.partition("/")
+        if naam.startswith(MARK) and not is_dir:
+            # Two computers that marked an old folder at the same moment: both see the same first one.
+            marks.setdefault(folder, (naam.removeprefix(MARK), _seconds(tijd)))
+    return [CloudBackup(pad, *marks.get(pad, ())) for pad, is_dir, _tijd in alles if is_dir and "/" not in pad]
+
+
+def _seconds(tijd: str) -> float | None:
+    try:
+        return datetime.fromisoformat(tijd).timestamp()
+    except ValueError:
+        return None
+
+
+def readable_names(backups: list[CloudBackup]) -> list[str]:
+    """What a person reads in the list of backups: 'bugos (this computer), today at 14:05'."""
+    namen = []
+    for b in backups:
+        naam = without_id(b.folder)
+        if b.ours:
+            naam = t("{naam} (deze computer)", "{naam} (this computer)").format(naam=naam)
+        namen.append(f"{naam}, {when_text(b.time)}" if b.time else naam)
+    return [f"{n} ({b.folder})" if namen.count(n) > 1 else n for n, b in zip(namen, backups)]
 
 
 def about_command(p: Provider) -> list[str]:
@@ -367,17 +445,20 @@ def last_text(data: dict | None = None) -> str:
     tijd = laatst.get("time")
     if not isinstance(tijd, (int, float)):
         return t("Nog geen back-up in de cloud", "No backup in the cloud yet")
+    wanneer = when_text(tijd)
+    if laatst.get("ok"):
+        return t(f"Laatste back-up: {wanneer}", f"Last backup: {wanneer}")
+    return t(f"De laatste poging ({wanneer}) lukte niet", f"The last try ({wanneer}) did not work")
+
+
+def when_text(tijd: float) -> str:
+    """'today at 14:05' or '03-11-2026 at 09:12'."""
     lt = time.localtime(tijd)
     nu = time.localtime()
     klok = time.strftime("%H:%M", lt)
     if lt.tm_yday == nu.tm_yday and lt.tm_year == nu.tm_year:
-        wanneer = t(f"vandaag om {klok}", f"today at {klok}")
-    else:
-        datum = time.strftime("%d-%m-%Y", lt)
-        wanneer = t(f"{datum} om {klok}", f"{datum} at {klok}")
-    if laatst.get("ok"):
-        return t(f"Laatste back-up: {wanneer}", f"Last backup: {wanneer}")
-    return t(f"De laatste poging ({wanneer}) lukte niet", f"The last try ({wanneer}) did not work")
+        return t("vandaag om {klok}", "today at {klok}").format(klok=klok)
+    return t("{datum} om {klok}", "{datum} at {klok}").format(datum=time.strftime("%d-%m-%Y", lt), klok=klok)
 
 
 # ------------------------------------------------------------------ one at a time
@@ -438,8 +519,9 @@ def run_without_window() -> int:
         return 0
     try:
         with Lock():
-            fouten, net = [], False
-            for _xdg, cmd in backup_commands(p):
+            folder, fout = _folder_now(p)
+            fouten, net = [fout] if fout else [], is_network_error(fout)
+            for _xdg, cmd in backup_commands(p, folder) if folder else []:
                 try:
                     proces = subprocess.run(cmd, capture_output=True, text=True, timeout=6 * 3600)
                 except (OSError, subprocess.SubprocessError) as e:
@@ -460,6 +542,21 @@ def run_without_window() -> int:
             return 0
     except Busy:
         return 0
+
+
+def _folder_now(p: Provider) -> tuple[str, str]:
+    """choose_folder without a window: every step right away."""
+    stappen, antwoord = choose_folder(p), None
+    while True:
+        try:
+            cmd = stappen.send(antwoord)
+        except StopIteration as klaar:
+            return klaar.value
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            antwoord = (r.returncode, r.stdout, r.stderr)
+        except (OSError, subprocess.SubprocessError) as e:
+            antwoord = (1, "", str(e))
 
 
 def notify(titel: str, tekst: str) -> None:

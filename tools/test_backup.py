@@ -11,6 +11,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -174,7 +175,7 @@ _ik = __import__("getpass").getuser()
 _v434 = bb.terug_vraag(Path(f"/stick/BugOS-Backup/papa@bugos"))
 _eigen434 = bb.terug_vraag(Path(f"/stick/BugOS-Backup/{_ik}@bugos"))
 # D-12: de vraag noemt de back-up met een gewone naam ('Back-up van Papa ...'), de waarschuwing de accountnaam.
-klopt("Papa" in _v434 and "'papa'" in _v434 and "\n\n" not in _eigen434 and "if lijst[0] != backup_doel(schijf):" in (ROOT / "system_files/usr/bin/bugos-backup").read_text(),
+klopt("Papa" in _v434 and "'papa'" in _v434 and "\n\n" not in _eigen434 and "if len(lijst) > 1 or lijst[0] != backup_doel(schijf):" in (ROOT / "system_files/usr/bin/bugos-backup").read_text(),
       "U434: terugzetten van andermans back-up: altijd kiezen, met naam en een waarschuwing")
 
 # U442: een mapnaam als '<h1>x' op de stick wordt in de vraag geen opmaak, en de zinnen zijn te vertalen.
@@ -251,17 +252,21 @@ klopt(_over2 == [_binnen, Path("/run/media/x/Stick")] and bb.alleen_terugzetten(
 bb.LAATSTE_INTERNE.clear()
 
 # U228: de back-upmap heet naar de vaste computernaam, niet naar wat het netwerk de computer noemt.
+import re as _re228  # noqa: E402
 import socket as _so  # noqa: E402
 
 _oud_h, _oud_gh = bb.HOSTNAAM, _so.gethostname
 _so.gethostname = lambda: "dhcp-10-1-2-3.school.lan"
 bb.HOSTNAAM = TMP / "hostname"
 bb.HOSTNAAM.write_text("thuis-pc\n")
-_d1 = bb.backup_doel(SCHIJF).name
+_d1 = bb.backup_doel(TMP / "lege-schijf").name   # (a drive without a backup: B168 finds an own folder by its id)
 bb.HOSTNAAM = TMP / "geen-hostname"
-_d2 = bb.backup_doel(SCHIJF).name
+import bugos_hardware as _hw  # noqa: E402
+_oud_model, _hw.computer_model = _hw.computer_model, lambda: ""
+_d2 = bb.backup_doel(TMP / "lege-schijf").name
+_hw.computer_model = _oud_model
 bb.HOSTNAAM, _so.gethostname = _oud_h, _oud_gh
-klopt(_d1.endswith("@thuis-pc") and _d2.endswith("@bugos"),
+klopt(_re228.fullmatch(r".+@thuis-pc(-[0-9a-f]{8})?", _d1) and _re228.fullmatch(r".+@bugos(-[0-9a-f]{8})?", _d2),
       f"U228: de back-upmap wisselt niet van naam op een ander netwerk ({_d1}, {_d2})")
 
 # U371: terugzetten: heeft de back-up een map met dezelfde naam als een (nieuwer) bestand op de computer, dan blijft dat
@@ -476,6 +481,93 @@ klopt(bb.zelfde_stick("/dev/sdc", _id_c, mag_open=True) and not bb.zelfde_stick(
 klopt(not bb.zelfde_stick("/dev/sdg", bb.station_id(_ruw_w[5]), mag_open=True),
       "leegmaken: nooit een stick die het systeem zelf gebruikt (fstab, swap, BugOS draait ervan)")
 _bd8.lees_lsblk, bb.in_gebruik = _echte_lsblk, _echt_in_gebruik
+
+# B168: no BugOS computer gets a name of its own when you install it, so they are all 'bugos'. Two computers of one person
+# then wrote to one folder on the same drive, and the last one won. Each computer has a folder of its own now.
+import bugos_base as _base168  # noqa: E402
+import bugos_hardware as _hw168  # noqa: E402
+
+_was168 = bb.gebruikersmap, bb.LOG, bb.HOSTNAAM, _hw168.computer_model
+bb.HOSTNAAM = TMP / "no-hostname"
+_hw168.computer_model = lambda: ""
+
+
+def _computer(name: str, machine: str) -> Path:
+    """From here on this is another computer: its own home, machine id and list of backups. Gives its Documents."""
+    home = TMP / "b168" / name
+    (home / "Documents").mkdir(parents=True, exist_ok=True)
+    (home / "machine-id").write_text(machine + "\n")
+    _base168.MACHINE_ID = home / "machine-id"
+    bb.LOG = home / "backup.json"
+    bb.gebruikersmap = lambda xdg, standard: home / standard
+    return home / "Documents"
+
+
+_DESKTOP, _LAPTOP = "1f" * 16, "2e" * 16
+_stick168 = TMP / "stick168"
+_stick168.mkdir()
+(_computer("desktop", _DESKTOP) / "budget.txt").write_text("desktop: two years of accounts")
+_codes = [bb.zonder_venster(_stick168)]
+_a168 = bb.backup_doel(_stick168)
+(_computer("laptop", _LAPTOP) / "budget.txt").write_text("laptop: shopping list")
+_codes.append(bb.zonder_venster(_stick168))
+_b168 = bb.backup_doel(_stick168)
+_texts = sorted(p.read_text() for p in _stick168.rglob("budget.txt"))
+klopt(_codes == [0, 0] and _texts == ["desktop: two years of accounts", "laptop: shopping list"],
+      f"B168: two computers on one drive: the files of both are kept ({_texts})")
+klopt(_a168 != _b168 and not any(m[:6] in p.name for m in (_DESKTOP, _LAPTOP) for p in (_a168, _b168)),
+      f"B168: each computer has its own folder, and the machine id itself is not in the name ({_a168.name}, {_b168.name})")
+bb.HOSTNAAM = TMP / "new-hostname"
+bb.HOSTNAAM.write_text("study\n")
+klopt(bb.backup_doel(_stick168) == _b168, f"B168: another name for the computer goes on in the same folder "
+      f"({bb.backup_doel(_stick168).name})")
+bb.HOSTNAAM = TMP / "no-hostname"
+
+# A person has to recognise them: a computer without a name of its own is called after its model.
+_hw168.computer_model = lambda: 'HP "Pavilion" x360/14'
+_named = bb.backup_doel(TMP / "stick168-new")
+klopt("@HP-Pavilion-x360-14-" in _named.name, f"B168: a computer that has no name gets its model in the folder name ({_named.name})")
+_hw168.computer_model = lambda: ""
+
+# The folder from before (<user>@bugos), with two computers that both used it.
+_old_stick = TMP / "stick168-old"
+_old = _old_stick / "BugOS-Backup" / f"{_ik}@bugos"
+_docs = _computer("desktop", _DESKTOP)
+schrijf(_old / "Documents" / "thrown-away.txt", b"only in the backup")
+shutil.copy2(_docs / "budget.txt", _old / "Documents" / "budget.txt")
+schrijf(_old / bb.LIJSTJE, json.dumps({"DOCUMENTS": "Documents"}).encode())
+_mine = bb.backup_doel(_old_stick)
+_again = bb.ruimte_genoeg(_old_stick, bb.bron_mappen(), _mine)[1]
+klopt(_mine == _old and _again == 0,
+      f"B168: a computer that made backups before goes on in its old folder, and copies nothing twice ({_mine.name}, {_again} bytes)")
+klopt(bb.zonder_venster(_old_stick) == 0, "B168: a backup in the old folder works")
+_computer("laptop", _LAPTOP)
+klopt(bb.zonder_venster(_old_stick) == 0 and (_old / "Documents" / "budget.txt").read_text() == "desktop: two years of accounts"
+      and (bb.backup_doel(_old_stick) / "Documents" / "budget.txt").read_text() == "laptop: shopping list",
+      f"B168: the second computer that used the old folder no longer writes in it ({bb.backup_doel(_old_stick).name})")
+_list = bb.backups_op(_old_stick)
+_names = [bb.mooie_naam(p) for p in _list]
+klopt(_list == [bb.backup_doel(_old_stick), _old] and "bugos" not in _names[0]
+      and _names[1].split(",")[0].endswith((" op bugos", " on bugos")),
+      f"B168: the second computer can still restore from the old folder, and sees which is which ({_names})")
+_computer("desktop", _DESKTOP)
+klopt(bb.backup_doel(_old_stick) == _old and bb.backups_op(_old_stick)[0] == _old,
+      "B168: the first computer stays in the old folder")
+_other_names = [bb.mooie_naam(p) for p in bb.backups_op(_old_stick)]
+klopt(not any(_re.search(r"[0-9a-f]{8}", n) for n in _other_names) and len(set(_other_names)) == 2,
+      f"B168: the names to choose from have no code in them ({_other_names})")
+_computer("new-computer", "3d" * 16)
+klopt(bb.backup_doel(_old_stick) != _old, "B168: a computer that never made a backup does not take over an old folder")
+# An old folder that nobody marked yet, in which another computer wrote days after the last backup of this one.
+_unmarked = TMP / "stick168-unmarked"
+_theirs = _unmarked / "BugOS-Backup" / f"{_ik}@bugos"
+schrijf(_theirs / "Documents" / "budget.txt", b"somebody else")
+schrijf(_theirs / bb.LIJSTJE, json.dumps({"DOCUMENTS": "Documents"}).encode())
+_computer("desktop", _DESKTOP)
+_days = json.loads(bb.LOG.read_text())["tijd"] + 3 * 86400
+os.utime(_theirs / bb.LIJSTJE, (_days, _days))
+klopt(bb.backup_doel(_unmarked) != _theirs, "B168: an old folder that somebody else used after us is not ours")
+bb.gebruikersmap, bb.LOG, bb.HOSTNAAM, _hw168.computer_model = _was168
 
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)
