@@ -824,8 +824,9 @@ def zet_aanwijzer(apparaat: "str | Aanwijzer", wat: str, waarde: bool | int) -> 
     for naam, kan in leden:
         if kan is not None and wat not in kan and naam != sysnaam:
             continue
+        # "--": a pointer slower than normal is a value below zero, and that is not an option of busctl (B398).
         gelukt &= _c.draai("busctl", "--user", "set-property", "org.kde.KWin", f"/org/kde/KWin/InputDevice/{naam}",
-                           "org.kde.KWin.InputDevice", sleutel, soort, tekst, timeout=5)[0] == 0
+                           "org.kde.KWin.InputDevice", sleutel, soort, "--", tekst, timeout=5)[0] == 0
     return gelukt
 
 

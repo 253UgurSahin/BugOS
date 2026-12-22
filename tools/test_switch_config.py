@@ -274,8 +274,8 @@ klopt("kxkbrc --group Layout --key LayoutList us,nl" in L and "--key VariantList
 klopt(any(u.soort == ot.ZELF and "0000FFFF" in u.tekst for u in uit),
       "instellingen: het onbekende toetsenbord staat in de lijst: 'kies het zelf'")
 klopt("bugos-theme donker" in L, "instellingen: donker via bugos-theme")
-klopt("InputDevice/event5 org.kde.KWin.InputDevice leftHanded b true" in L
-      and "pointerAcceleration d 0.50" in L and "scrollFactor d 2.00" in L
+klopt("InputDevice/event5 org.kde.KWin.InputDevice leftHanded b -- true" in L
+      and "pointerAcceleration d -- 0.50" in L and "scrollFactor d 2.00" in L
       and "kdeglobals --group KDE --key WheelScrollLines --notify 6" in L,
       "instellingen: muis linkshandig, sneller (15 -> 75), 6 regels per tikje (KWin en kdeglobals)")
 klopt("kscreen-doctor output" not in L and any(u.soort == ot.NIET and "125 %" in u.tekst and "past niet" in u.tekst

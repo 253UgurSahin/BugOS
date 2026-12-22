@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -206,6 +208,16 @@ calls.clear()
 zien.zet_aanwijzer(razer, "snelheid", 75)
 ok(sorted(c[4].rsplit("/", 1)[1] for c in calls) == ["event7", "event8", "event9"] and calls[0][-1] == "0.50",
    "pointer speed: on all three Razer nodes")
+
+# A pointer slower than normal is a value below zero, and busctl may not take its minus sign for an option (B398). The real
+# busctl reads the command; there is no bus at that address, so all it can say is that it cannot connect.
+calls.clear()
+zien.zet_aanwijzer(bt[0], "snelheid", 25)
+ok(len(calls) == 1 and calls[0][-1] == "-0.50", f"pointer speed 25 %: KWin gets -0.50 ({calls})")
+if shutil.which("busctl"):
+    nowhere = dict(os.environ, DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent/bus", LC_ALL="C")
+    said = subprocess.run(calls[0], env=nowhere, capture_output=True, text=True, timeout=20).stderr.strip()
+    ok("option" not in said and "bus" in said, f"pointer speed 25 %: busctl understands the command ({said!r})")
 
 # aanwijzers() itself: busctl answers like KWin; by sysName (the undo log) the setting also reaches every node.
 busctl_answers = {}
