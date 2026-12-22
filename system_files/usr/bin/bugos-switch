@@ -93,20 +93,26 @@ def _rsync(bron_map: Path, doel: Path, lognaam: str) -> list[str]:
 
 
 def stappen(bron: Path, met_bestanden: bool = True, met_extra: bool = False) -> list[tuple[str, list[str]]]:
-    """De kopieer-opdrachten, met een uitleg per stap. met_extra: ook de extra mappen (onderdeel 'extra')."""
-    lijst = []
+    """The copy commands, with a line for each. met_bestanden: the six folders; met_extra: also the extra ones."""
+    folders = []
     if met_bestanden:
-        for win, xdg in KOPPELING.items():
-            if (bron / win).is_dir():
-                lijst.append((t(f"{mapnaam(win)} terugzetten...", f"Restoring {mapnaam(win)}..."),
-                              _rsync(bron / win, gebruikersmap(xdg, win), win)))
+        folders += [(mapnaam(win), bron / win, gebruikersmap(xdg, win), win) for win, xdg in KOPPELING.items()
+                    if (bron / win).is_dir()]
     if met_extra:
-        for nr, (naam, pad) in enumerate(ob.extra_mappen(bron, info(bron))):
-            tekst, doel = t(f"{naam} terugzetten...", f"Restoring {naam}..."), ob.extra_doel(naam)
-            lijst.append((tekst, _rsync(pad, doel, f"extra-{nr}")))
-            # And then the files that rsync left, because their name is taken: those get a second name.
-            lijst.append((tekst, ob.keep_both_step(pad, doel, rsync_log(f"extra-{nr}-both"))))
+        folders += [(naam, pad, ob.extra_doel(naam), f"extra-{nr}")
+                    for nr, (naam, pad) in enumerate(ob.extra_mappen(bron, info(bron)))]
+    lijst = []
+    for naam, pad, doel, lognaam in folders:
+        tekst = t("Bezig met terugzetten van {naam}…", "Restoring {naam}…").format(naam=naam)
+        lijst.append((tekst, _rsync(pad, doel, lognaam)))
+        # And then the files that rsync left, because their name is taken: those get a second name.
+        lijst.append((tekst, ob.keep_both_step(pad, doel, rsync_log(f"{lognaam}-both"))))
     return lijst
+
+
+def same_folder_next(steps: list, cmd: list[str]) -> bool:
+    """Does the next step go through the same folder again? Then that one says what could not come along."""
+    return bool(steps) and steps[0][1][-2:] == cmd[-2:]
 
 
 def na_rsync(cmd: list[str]) -> bool:
@@ -297,23 +303,33 @@ def deels_uitleg(mappen: list[str]) -> str:
              f"A few files from {', '.join(mappen)} could not be copied. Everything else is there.")
 
 
+def second_names_text() -> str:
+    return t("Bestanden met een naam die er al was, hebben (2) achter de naam.",
+             "Files with a name that was already there have (2) after it.")
+
+
 def zonder_venster(bron: Path) -> int:
     deels = []
     # Ook zonder venster een logboek: dan kan 'Alles terugdraaien' in het venster het later weer weghalen.
     i = info(bron)
     lb.ACTIEF = lb.Logboek()
     lb.ACTIEF.begin(ot._tekst(i.get("computer"), 60), ot._tekst(i.get("gebruiker"), 60))
-    for _, cmd in stappen(bron):
+    steps, second_names = stappen(bron), False
+    while steps:
+        _, cmd = steps.pop(0)
         r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
-        na_rsync(cmd)
+        second_names = (na_rsync(cmd) and cmd[0] != "rsync") or second_names
         sys.stderr.write(r.stderr)
         soort = uitslag(r.returncode, cmd, r.stderr)
         if soort == "deels":
-            deels.append(Path(cmd[-2].rstrip("/")).name)
+            if not same_folder_next(steps, cmd):
+                deels.append(Path(cmd[-2].rstrip("/")).name)
         elif soort != "goed":
             if soort == "vol":
                 print(t("Je computer is vol.", "Your computer is full."), file=sys.stderr)
             return 1
+    if second_names:
+        print(second_names_text())
     for regel in afronden(bron):
         print(regel)
     for u in ob.windows_deels_uitslag(i) + ob.cloud_uitslag(i):
@@ -508,10 +524,11 @@ def venster() -> int:
             self.wachtrij: list[tuple[str, list[str]]] = []
             self.nu: list[str] = []
             self.deels: list[str] = []
-            self.second_names = False   # a file of an extra folder became 'name (2)': its name was taken
+            self.second_names: set[str] = set()   # the parts with a file that became 'name (2)': its name was taken
             self.bron: Path | None = None
             self.stick_info: dict = {}   # what Windows wrote on the stick that is being transferred
             self.extra_names: list[str] = []   # its extra folders, and what to say about those that are not on it
+            self.extra_folders: set[Path] = set()
             self.extra_missing: list[ot.Uitslag] = []
             self.werk: QThread | None = None
             self.schakelaars: dict[str, Schuif] = {}
@@ -850,18 +867,19 @@ def venster() -> int:
             if not self.stick_info:
                 alles.append(ot.Uitslag("bestanden", ot.ZELF, ot.unfinished_text()))
             if "bestanden" in self.keuze or self.deels:
-                alles.append(ot.Uitslag("bestanden", ot.ZELF if self.deels else ot.GOED,
-                                        deels_uitleg(self.deels) if self.deels else
-                                        t("Je bestanden staan op hun plek.", "Your files are in place.")))
+                tekst = (deels_uitleg(self.deels) if self.deels else
+                         t("Je bestanden staan op hun plek.", "Your files are in place."))
+                if "bestanden" in self.second_names:
+                    tekst += " " + second_names_text()
+                alles.append(ot.Uitslag("bestanden", ot.ZELF if self.deels else ot.GOED, tekst))
             # What did not come along on Windows: files that could not be copied, and files that were only in OneDrive.
             # That is about every part of the stick (also Thunderbird or an extra folder), so always say it.
             alles += ob.windows_deels_uitslag(self.stick_info) + ob.cloud_uitslag(self.stick_info)
             if "extra" in self.keuze and self.extra_names:
                 tekst = t("Ze staan in je Thuismap: {m}.", "They are in your Home folder: {m}.").format(
                     m=ot._kort(self.extra_names))
-                if self.second_names:
-                    tekst += " " + t("Bestanden met een naam die er al was, hebben (2) achter de naam.",
-                                     "Files with a name that was already there have (2) after it.")
+                if "extra" in self.second_names:
+                    tekst += " " + second_names_text()
                 alles.append(ot.Uitslag("extra", ot.GOED, tekst))
             alles += self.extra_missing + uitslagen
             # De samenvatting ook in het logboek (om later terug te lezen); deze ronde is klaar.
@@ -890,7 +908,7 @@ def venster() -> int:
         def klaar(self, code: int, _s) -> None:
             # First: what this step put there goes in the undo log (also after a stop or an error: it is there).
             if na_rsync(self.nu) and self.nu[0] != "rsync":
-                self.second_names = True
+                self.second_names.add("extra" if Path(self.nu[-2]) in self.extra_folders else "bestanden")
             if self.gestopt:
                 # Gestopt: zeg het, en de volgende keer begint gewoon opnieuw (ook als je het venster weer opende) (U241).
                 self.gestopt = False
@@ -901,8 +919,8 @@ def venster() -> int:
                 self.vrij()
                 return
             soort = uitslag(code, self.nu, getattr(self, "uitvoer", ""))
-            if soort == "deels" and self.wachtrij and self.wachtrij[0][1][-2:] == self.nu[-2:]:
-                pass   # the next step goes through the same folder again, and says itself what is left
+            if soort == "deels" and same_folder_next(self.wachtrij, self.nu):
+                pass
             elif soort == "deels":
                 self.deels.append(Path(self.nu[-2].rstrip("/")).name)
             elif soort != "goed":
@@ -981,7 +999,7 @@ def venster() -> int:
             self.keuze = {k for k, s in self.schakelaars.items() if s.isChecked()}
             self.gestopt = False
             self.deels = []
-            self.second_names = False
+            self.second_names = set()
             self.wachtrij[:] = stappen(self.bron, "bestanden" in self.keuze, "extra" in self.keuze)
             if not self.wachtrij and not (self.keuze & set(NA_DE_BESTANDEN)):
                 # Stick eruit, of alleen het lijstje zonder mappen: niet 'Klaar!' zeggen (U140).
@@ -992,7 +1010,8 @@ def venster() -> int:
             # Het logboek van deze ronde (komt bij een eerdere ronde, als die er nog is): voor 'Alles terugdraaien'.
             # What the summary says about the stick is read now: it can be out before everything is done.
             i = self.stick_info = info(self.bron)
-            self.extra_names = [ob.extra_doel(n).name for n, _p in ob.extra_mappen(self.bron, i)]
+            extra = ob.extra_mappen(self.bron, i)
+            self.extra_names, self.extra_folders = [ob.extra_doel(n).name for n, _p in extra], {p for _n, p in extra}
             self.extra_missing = ([] if "extra" in self.schakelaars and "extra" not in self.keuze else
                                   ob.extra_missing(self.bron, i))
             lb.ACTIEF = lb.Logboek()

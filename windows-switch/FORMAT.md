@@ -71,9 +71,11 @@ Rules:
 - `extra`: folders the user added on top of the six. Never a whole drive, a Windows or program folder, or a folder
   that is (or contains) one that already goes along. BugOS puts each in the home folder under its `naam`, whatever
   characters are in it; only a dot in front goes, because that would hide the folder on Linux (`.config` becomes
-  `config`). A file whose name is already taken there gets a second name (`cv (2).txt`), and so does an extra folder
-  that has the name of a file in the home folder (`Notes (2)`). An extra folder that is not on the drive is named in
-  the summary.
+  `config`). An extra folder that has the name of a file in the home folder goes beside it (`Notes (2)`). One that is
+  not on the drive is named in the summary.
+- Nothing from the drive replaces a file in BugOS, not in the six folders and not in an extra one: when its name is
+  taken by another file, it gets a second name (`cv (2).txt`). The same file, or one that came along earlier and was
+  changed in BugOS since, does not come again.
 - `lettertypen`: only `.ttf/.otf/.ttc/.otc` from `%LOCALAPPDATA%\Microsoft\Windows\Fonts` (fonts the user
   installed). The fonts of Windows itself are Microsoft's and stay home.
 - `thunderbird_profiel`: like the Firefox profile, never passwords (`logins.json`, `key4.db` ...) or cookies.

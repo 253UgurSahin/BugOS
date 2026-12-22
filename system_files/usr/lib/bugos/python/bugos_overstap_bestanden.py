@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import errno
 import filecmp
+import functools
 import os
 import re
 import shutil
@@ -110,8 +111,8 @@ def extra_doel(naam: str) -> Path:
     return there
 
 
-# rsync leaves a file on the stick when something in your home folder already has its name. In an extra folder that can
-# be another file (D:\Documents beside C:\Documents). So an extra folder gets a second step, after rsync: this module
+# rsync leaves a file on the stick when something in your home folder already has its name. That can be another file (a
+# cv.txt of your own, or D:\Documents beside C:\Documents). So every folder gets a second step, after rsync: this module
 # as a program (see main), which the window can follow, stop and undo just like rsync.
 
 def keep_both_step(source: Path, target: Path, log: Path) -> list[str]:
@@ -119,21 +120,34 @@ def keep_both_step(source: Path, target: Path, log: Path) -> list[str]:
     return [sys.executable, str(Path(__file__).resolve()), f"--log-file={log}", f"{source}/", f"{target}/"]
 
 
+@functools.cache
+def _came_earlier() -> dict[str, tuple]:
+    """What earlier transfers put in your home folder, from the undo log: {path: (size, time) as it was then}."""
+    import bugos_overstap_logboek as lb
+    return {str(a.get("pad")): (a.get("grootte"), a.get("tijd")) for a in lb.Logboek().data["acties"]
+            if a.get("soort") == "bestand"}
+
+
 def _same_file(new: Path, there: Path) -> bool:
     """The same file: the same size and exactly the same time (rsync gives its copy the time of the file on the stick),
-    or else the same content."""
+    or else the same content. Also when it is the one that came along earlier and that you changed since: then you do
+    not get the old one beside it."""
     try:
         a, b = new.stat(), there.stat()
-        return (stat.S_ISREG(b.st_mode) and a.st_size == b.st_size
-                and (a.st_mtime_ns == b.st_mtime_ns or filecmp.cmp(new, there, shallow=False)))
+        if not stat.S_ISREG(b.st_mode):
+            return False
+        return ((a.st_size, a.st_mtime_ns) == (b.st_size, b.st_mtime_ns)
+                or _came_earlier().get(str(there)) == (a.st_size, a.st_mtime)
+                or a.st_size == b.st_size and filecmp.cmp(new, there, shallow=False))
     except OSError:
         return False
 
 
 def keep_both(source: Path, target: Path, put, handled=lambda: None) -> int:
     """Copy what rsync left on the stick to a free name, like Files does: 'cv (2).txt' when there is another cv.txt.
-    The same file does not come twice. put(kind, path): this new file (">f") or folder ("cd") is there now; handled():
-    one more file looked at. Returns how many could not come along; a full disk is an OSError."""
+    The same file does not come twice. A folder of yours that is a link to another place is just that folder.
+    put(kind, path): this new file (">f") or folder ("cd") is there now; handled(): one more file looked at. Returns
+    how many could not come along; a full disk is an OSError."""
     from bugos_files_acties import is_real_dir, kopieer_een
     left, todo = 0, [(source, target)]
     while todo:
@@ -149,7 +163,7 @@ def keep_both(source: Path, target: Path, put, handled=lambda: None) -> int:
                 if not is_folder and (item.is_symlink() or not item.is_file()):
                     continue   # (rsync leaves shortcuts and devices as well)
                 there, n = into / item.name, 2
-                while os.path.lexists(there) and not (is_real_dir(there) if is_folder else _same_file(item, there)):
+                while os.path.lexists(there) and not (there.is_dir() if is_folder else _same_file(item, there)):
                     there = into / (f"{item.name} ({n})" if is_folder else f"{item.stem} ({n}){item.suffix}")
                     n += 1
                 if is_folder:
@@ -195,7 +209,7 @@ def main(args: list[str]) -> int:
         try:
             return 23 if keep_both(source, target, put, handled) else 0
         except OSError:
-            print("No space left on device", flush=True)
+            print("No space left on device", file=sys.stderr, flush=True)
             return 11
 
 

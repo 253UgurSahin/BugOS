@@ -291,10 +291,10 @@ def all_files(folder: Path) -> dict[str, str]:
     return {str(p.relative_to(folder)): p.read_text() for p in folder.rglob("*") if p.is_file()}
 
 
-def run_steps(s: Path) -> list[str]:
-    """The copy steps of the extra folders, run like the window does; how each one went."""
+def run_steps(s: Path, six: bool = False) -> list[str]:
+    """The copy steps of the extra folders (or of the six), run like the window does; how each one went."""
     went = []
-    for _t, cmd in bo.stappen(s, False, True):
+    for _t, cmd in bo.stappen(s, six, not six):
         r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         bo.na_rsync(cmd)
         went.append(bo.uitslag(r.returncode, cmd, r.stdout))
@@ -335,12 +335,13 @@ def full_disk(*_a, **_k):
 
 import bugos_files_acties as fa  # noqa: E402
 (WORK / "cv (2).txt").unlink()
-_cmd, _out, _copy = bo.stappen(CLASH, False, True)[-1][1], io.StringIO(), fa.kopieer_een
+_cmd, _err, _copy = bo.stappen(CLASH, False, True)[-1][1], io.StringIO(), fa.kopieer_een
 fa.kopieer_een = full_disk
-with contextlib.redirect_stdout(_out):
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_err):
     _code = ob.main(_cmd[-3:])
 fa.kopieer_een = _copy
-klopt(bo.uitslag(_code, _cmd, _out.getvalue()) == "vol", f"B068: a full disk is told as a full disk ({_code})")
+klopt(bo.uitslag(_code, _cmd, _err.getvalue()) == "vol",
+      f"B068: a full disk is told as a full disk, on stderr like rsync does ({_code}, {_err.getvalue()!r})")
 shutil.rmtree(WORK)
 lb.ACTIEF.data["acties"] = [a for a in lb.ACTIEF.data["acties"] if not a["pad"].startswith(str(WORK))]
 
@@ -375,6 +376,43 @@ def tidy_notes() -> None:
 tidy_notes()
 lb.ACTIEF.data["acties"] = [a for a in lb.ACTIEF.data["acties"] if not a["pad"].startswith(
     tuple(str(THUIS / there) for there in _taken.values()))]
+
+# B245: the same for the six folders: a file with a name that you have already stayed on the stick, and nothing said so.
+SIX, MUSIC = TMP / "six" / "BugOS-Switch", THUIS / "Music"
+put_files(SIX / "Music", THEIRS, 1_700_000_000)
+(SIX / "bugos-switch.json").write_text(json.dumps({"versie": 2, "mappen": ["Music"]}))
+put_files(MUSIC, MINE, 1_600_000_000)
+for _time in ("first", "second"):
+    _went = run_steps(SIX, True)
+    klopt(all_files(MUSIC) == BOTH and _went[-1:] == ["goed"],
+          f"B245: the six folders keep both files too, {_time} time ({_went}, {sorted(all_files(MUSIC))})")
+_undo = {a["pad"] for a in lb.ACTIEF.data["acties"] if a["soort"] == "bestand" and a["pad"].startswith(str(MUSIC))}
+klopt({str(MUSIC / n) for n in set(BOTH) - set(MINE)} == _undo, "B245: undo knows exactly the files from the stick")
+# What came along earlier and what you changed since is yours now: the old one does not come beside it.
+put_files(CLASH / "Extra" / "Work", THEIRS, 1_700_000_000)
+put_files(WORK, MINE, 1_600_000_000)
+run_steps(CLASH)
+for _folder, _stick, _six in ((MUSIC, SIX, True), (WORK, CLASH, False)):
+    _mine = {**BOTH, "new.txt": "changed since", "cv (2).txt": "changed since, and longer"}
+    put_files(_folder, {n: t for n, t in _mine.items() if BOTH[n] != t}, 1_750_000_000)
+    _went = run_steps(_stick, _six)
+    klopt(all_files(_folder) == _mine and _went[-1:] == ["goed"],
+          f"B245: a file that came along earlier and that you changed does not come again ({_folder.name}, "
+          f"{sorted(set(all_files(_folder)) - set(_mine))})")
+# A folder that is a link to another disk is that folder: the files go in there.
+_disk = TMP / "other disk"
+_disk.mkdir()
+for _folder, _stick, _six in ((MUSIC, SIX / "Music", True), (WORK, CLASH / "Extra" / "Work", False)):
+    (_folder / "linked").symlink_to(_disk)
+    put_files(_stick / "linked", {f"{_folder.name}.txt": "x"}, 1_700_000_000)
+    run_steps(_stick.parent if _six else CLASH, _six)
+    shutil.rmtree(_stick / "linked")
+klopt(sorted(p.name for p in _disk.iterdir()) == ["Music.txt", "Work.txt"]
+      and not (MUSIC / "linked (2)").exists() and not (WORK / "linked (2)").exists(),
+      f"B245: files for a folder that is a link go in the folder behind it ({sorted(p.name for p in _disk.iterdir())})")
+for _folder in (MUSIC, WORK, _disk):
+    shutil.rmtree(_folder)
+lb.ACTIEF.data["acties"] = [a for a in lb.ACTIEF.data["acties"] if not a["pad"].startswith((str(MUSIC), str(WORK)))]
 
 u = ob.zet_lettertypen(S, I)
 klopt((ob.lettertypen_map() / "MijnLetter.ttf").is_file() and u[0].soort == ot.GOED and "fc-cache" in log(),
@@ -561,7 +599,27 @@ _cv = [THUIS / "Documents" / "cv.txt", THUIS / "Documents" / "cv (2).txt"]
 klopt([p.read_text() if p.is_file() else None for p in _cv] == ["cv C", "cv D"] and all_files(WORK) == BOTH
       and "(2) achter de naam" in _l and w.titel.text() == "Alles staat op BugOS",
       f"B068: window: both files are there, and the summary says why one has (2) ({w.titel.text()} | {_l})")
+klopt("Je bestanden staan op hun plek." in lines(w.samenvatting), "B245: window: and only in the row it is about")
 w.close()
+put_files(MUSIC, MINE, 1_600_000_000)
+w = transfer(SIX)
+_l = lines(w.samenvatting)
+klopt(all_files(MUSIC) == BOTH and "Je bestanden staan op hun plek. Bestanden met een naam die er al was, hebben (2) "
+      "achter de naam." in _l and w.titel.text() == "Alles staat op BugOS",
+      f"B245: window: the six folders keep both files, and the summary says why one has (2) ({w.titel.text()} | {_l})")
+w.close()
+shutil.rmtree(MUSIC)
+put_files(MUSIC, {**MINE, _long: "C"}, 1_600_000_000)
+put_files(SIX / "Music", {_long: "D"}, 1_700_000_000)
+_err, _said = io.StringIO(), io.StringIO()
+with contextlib.redirect_stderr(_err), contextlib.redirect_stdout(_said):
+    _code = bo.zonder_venster(SIX)
+klopt(all_files(MUSIC) == {**BOTH, _long: "C"} and _code == 2 and _err.getvalue().count("Muziek") == 1
+      and "(2) achter de naam" in _said.getvalue(),
+      f"B245: without a window too, and what could not come along is named once ({_code}, {_err.getvalue()!r}, "
+      f"{_said.getvalue()!r})")
+shutil.rmtree(MUSIC)
+(SIX / "Music" / _long).unlink()
 shutil.rmtree(WORK)
 for p in _cv:
     p.unlink(missing_ok=True)
