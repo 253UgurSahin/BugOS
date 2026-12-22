@@ -634,6 +634,98 @@ _log = LOG.read_text().splitlines()
 klopt(_log == ["udisksctl unmount -b /dev/sda3"],
       f"Disks: if the old system is still open after closing, the last check stops everything ({_log})")
 NA_DICHT.write_text(json.dumps({"blockdevices": eigenaar(oud_open=None)}))
+
+# B073: the card shows stick A. You pull A out and plug in B: B gets the same name (/dev/sdb), and the window does not
+# read the drives by itself. Nothing on the card of A may touch B. The twin has the same serial number, size and UUIDs as
+# A (a copy of A, in the same card reader): only the number that the kernel gives every drive you plug in is different.
+
+
+def met_stick(label: str, uuid: str, seq: int) -> list:
+    stick = schijf("sdb", [deel("sdb1", "exfat", STICK, 31 * 10**9, "0x7", label=label, start=MiB // S, uuid=uuid)],
+                   32 * 10**9, tran="usb", los=True, tabel="dos", model="Ultra")
+    return eigenaar(stick=False, extra=[{**stick, "disk-seq": seq}])
+
+
+def stick_dicht(lijst: list) -> None:
+    """From now on 'udisksctl unmount' closes the stick, and these are the drives that are there then."""
+    NA_DICHT.write_text(json.dumps({"blockdevices": lijst}).replace(json.dumps([str(STICK)]), "[null]"))
+
+
+STICK_A, STICK_B, TWEELING = met_stick("OLD", "AAAA-1111", 21), met_stick("PHOTOS", "BBBB-2222", 22), \
+    met_stick("OLD", "AAAA-1111", 23)
+_gevraagd: list[str] = []
+
+
+def _vraag(antwoord, wissel=None):
+    """A question that is answered at once; wissel: these drives are there by the time you answer."""
+    def vraag(*_a, **_k):
+        _gevraagd.append("asked")
+        if wissel is not None:
+            zet_lsblk(wissel)
+        return antwoord
+    return vraag
+
+
+ACTIES_B073 = {
+    "erase": lambda s, d: venster.wis_station(s), "format": lambda s, d: venster.formatteer(s, d),
+    "delete": lambda s, d: venster.verwijder(s, d), "new partition": lambda s, d: venster.nieuw_deel(s, MiB, 50 * MiB),
+    "rename": lambda s, d: venster.hernoem(s, d), "repair": lambda s, d: venster.repareer(s, d),
+    "make it mine": lambda s, d: venster.maak_eigen(s, d), "close": lambda s, d: venster.sluit_deel(s, d),
+    "safely remove": lambda s, d: venster.uitwerpen(s)}
+
+
+def na_wissel(wat: str, nu: list, tijdens_vraag: bool = False) -> tuple[int, list[str], str]:
+    """Do one action on the card of stick A while 'nu' is in the computer: (questions, commands, message)."""
+    zet_lsblk(STICK_A)
+    venster.vul()
+    kaart_a = next(s for s in venster.lijst if s.pad == "/dev/sdb")
+    if not tijdens_vraag:
+        zet_lsblk(nu)
+    dv.vraag_formaat = _vraag(("exfat", "EMPTY"), nu if tijdens_vraag else None)
+    dv.vraag_ja, dv.vraag_tekst = (_vraag(x, nu if tijdens_vraag else None) for x in (True, "NEW"))
+    LOG.write_text("")
+    _gevraagd.clear()
+    venster.melding.toon("", "info")
+    ACTIES_B073[wat](kaart_a, kaart_a.delen[0])
+    wacht_tot(lambda: not venster.bezig, 10)
+    return len(_gevraagd), LOG.read_text().splitlines(), venster.melding.tekst.text()
+
+
+_echt_hulp, _echt_ja, _echt_tekst = dv.EIGEN_HULP, dv.vraag_ja, dv.vraag_tekst
+dv.EIGEN_HULP = str(HULP)
+schrijf(BIN / "pkexec", '#!/bin/sh\necho "pkexec $*" >> "$NEP_LOG"\nexit 0\n')
+(BIN / "pkexec").chmod(0o755)
+for _wie_b, _nu_b, _zegt in (("another stick", STICK_B, "has changed"), ("nothing", eigenaar(stick=False), "no longer there"),
+                             ("a copy of it in the same card reader", TWEELING, "has changed")):
+    stick_dicht(_nu_b)
+    _u = {wat: na_wissel(wat, _nu_b) for wat in ACTIES_B073}
+    klopt(all(not vragen and not log and _zegt in tekst for vragen, log, tekst in _u.values()),
+          f"B073: the card of a stick you pulled out, with {_wie_b} in its place: no question, no command, and it says "
+          f"so ({_u})")
+stick_dicht(STICK_B)
+_u = {wat: na_wissel(wat, STICK_B, tijdens_vraag=True) for wat in ACTIES_B073
+      if wat not in ("repair", "close", "safely remove")}
+klopt(all(vragen == 1 and not log and "has changed" in tekst for vragen, log, tekst in _u.values()),
+      f"B073: swapped while the question was open: no command, and it says so ({_u})")
+klopt(next(s for s in venster.lijst if s.pad == "/dev/sdb").delen[0].label == "PHOTOS",
+      "B073: afterwards the window shows the stick that is there now")
+# Swapped while the old one was closing: the check right before the work stops it.
+_u = {wat: na_wissel(wat, STICK_A) for wat in ("erase", "format", "delete", "rename", "repair")}
+klopt(all(log == ["udisksctl unmount -b /dev/sdb1"] for _v, log, _t in _u.values()),
+      f"B073: swapped while the old one was closing: nothing after that ({_u})")
+# And with the same stick still in it, everything works as before.
+stick_dicht(STICK_A)
+_u = {wat: na_wissel(wat, STICK_A) for wat in ACTIES_B073}
+_doet = {"erase": "Block.Format 'dos'", "format": "Block.Format 'exfat'", "delete": "Partition.Delete",
+         "new partition": "CreatePartitionAndFormat", "rename": "Filesystem.SetLabel", "repair": "Filesystem.Repair",
+         "make it mine": f"pkexec {HULP} {STICK}", "close": "udisksctl unmount -b /dev/sdb1",
+         "safely remove": "udisksctl power-off -b /dev/sdb"}
+klopt(all(any(_doet[wat] in r for r in log) for wat, (_v, log, _t) in _u.items()),
+      f"B073: the same stick is still there: every action does its work ({ {k: v[1] for k, v in _u.items()} })")
+dv.EIGEN_HULP, dv.vraag_ja, dv.vraag_tekst = _echt_hulp, _echt_ja, _echt_tekst
+(BIN / "pkexec").unlink()
+zet_lsblk(eigenaar())
+NA_DICHT.write_text(json.dumps({"blockdevices": eigenaar(oud_open=None)}))
 venster.close()
 
 # Files: the old drive's menu, and the erase flow.

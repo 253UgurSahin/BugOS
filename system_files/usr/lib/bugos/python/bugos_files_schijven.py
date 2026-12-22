@@ -769,14 +769,16 @@ def _station_lsblk(station: str) -> dict | None:
 
 
 def _identiteit(st: dict) -> tuple:
-    """Waaraan je deze schijf herkent, los van wat er open staat: grootte, indeling (met haar eigen nummer) en per
-    stuk het pad, de soort, het bestandssysteem, de UUID en de grootte. Zo wordt nooit een andere schijf gewist die
-    intussen dezelfde naam (/dev/sdb) kreeg."""
+    """How to recognise this whole drive again, whatever is open on it, so that BugOS never touches another drive that got
+    the same name (/dev/sdb) in the meantime: the number that the kernel gives every drive you plug in (DISK-SEQ; an
+    exact copy in the same card reader has another one), the serial number, the size, the partition table (with its own
+    number), and per part its path, type, filesystem, UUID and size. What lsblk does not say counts as empty."""
     stukken = tuple((a.get("path") or a.get("name") or "", str(a.get("parttype") or "").lower(), a.get("fstype") or "",
                      str(a.get("uuid") or "").lower(), str(a.get("size") or ""))
                     for a in st.get("children") or [] if a.get("type") == "part")
-    return (str(st.get("size") or ""), str(st.get("ptuuid") or "").lower(), str(st.get("pttype") or "").lower(),
-            st.get("fstype") or "", stukken)
+    return (str(st.get("disk-seq") or ""), str(st.get("serial") or ""), str(st.get("size") or ""),
+            str(st.get("ptuuid") or "").lower(), str(st.get("pttype") or "").lower(), st.get("fstype") or "",
+            str(st.get("uuid") or "").lower(), stukken)
 
 
 def _opstart_vlag(a: dict, tabel: str) -> bool:

@@ -422,6 +422,8 @@ class Schijven(QWidget):
         if not shutil.which("pkexec") or not os.path.exists(bd.GEZONDHEID_HULP):
             self.melding.toon(t("Dat kan hier niet.", "That is not possible here."), "fout")
             return
+        if not self._nog_dezelfde(s):
+            return
         self.melding.toon(t("Het gezondheidsrapport lezen…", "Reading the health report…"), seconden=0)
 
         def klaar(_ok: bool, uitvoer: str) -> None:
@@ -583,6 +585,17 @@ class Schijven(QWidget):
         st = bd.lsblk_station(s.pad)
         return st, (bd.lsblk_deel(st, d.pad) if st is not None and d is not None else None)
 
+    def _nog_dezelfde(self, s: bd.Station) -> bool:
+        """Before anything that a card does: is its drive still there? With another drive on its name by now (see
+        bd.zelfde_station) nothing happens: BugOS says so and shows the drives as they are now."""
+        if bd.zelfde_station(s):
+            return True
+        self.melding.toon(bezwaar_tekst("niet (meer) gevonden") if bd.lsblk_station(s.pad) is None else
+                          t("De schijf is veranderd. Er is niets gedaan.", "The drive has changed. Nothing was done."),
+                          "fout", seconden=12)
+        self.vul()
+        return False
+
     def _eerst_open(self, s: bd.Station, d: bd.Deel | None, daarna) -> bool:
         """A part inside the computer is still closed: BugOS first opens it (to see what is on it), then asks again.
         True if it started opening."""
@@ -599,6 +612,8 @@ class Schijven(QWidget):
 
     # ------------------------------------------------------------------ actions
     def open_deel(self, s: bd.Station, d: bd.Deel) -> None:
+        if not self._nog_dezelfde(s):
+            return
         if d.wortel:
             start("bugos-files", d.wortel)
             return
@@ -615,7 +630,7 @@ class Schijven(QWidget):
             start("bugos-files", nu.wortel)
 
     def sluit_deel(self, s: bd.Station, d: bd.Deel) -> None:
-        if bd.beheer_bezwaar(s.ruw, d.ruw):
+        if bd.beheer_bezwaar(s.ruw, d.ruw) or not self._nog_dezelfde(s):
             return
         self.klus(bd.dicht_stappen(d), t(f"'{d.naam}' sluiten…", f"Closing '{d.naam}'…"),
                   t(f"'{d.naam}' is dicht.", f"'{d.naam}' is closed."),
@@ -623,6 +638,8 @@ class Schijven(QWidget):
                     f"'{d.naam}' is still busy. Close what is open on it and try again."))
 
     def hernoem(self, s: bd.Station, d: bd.Deel) -> None:
+        if not self._nog_dezelfde(s):
+            return
         st, a = self._nu(s, d)
         if st is None or a is None or bd.beheer_bezwaar(st, a):
             return
@@ -635,16 +652,22 @@ class Schijven(QWidget):
                 self.melding.toon(t(f"Hoogstens {maximum} tekens, zonder /.", f"At most {maximum} characters, "
                                     "without /."), "fout")
             return
-        stappen = bd.dicht_stappen(d) + [bd.hernoem_stap(d, naam.strip())] + ([bd.open_stap(d)] if d.wortel else [])
+        if not self._nog_dezelfde(s):   # swapped while you typed the name
+            return
+        stappen = bd.dicht_stappen(d) + [lambda: bd.zelfde_station(s), bd.hernoem_stap(d, naam.strip())] + (
+            [bd.open_stap(d)] if d.wortel else [])
         self.klus(stappen, t("Naam wijzigen…", "Renaming…"), t(f"De naam is nu '{naam.strip()}'.",
                                                                f"The name is now '{naam.strip()}'."),
                   t("Naam wijzigen lukte niet.", "Renaming did not work."))
 
     def repareer(self, s: bd.Station, d: bd.Deel) -> None:
+        if not self._nog_dezelfde(s):
+            return
         st, a = self._nu(s, d)
         if st is None or a is None or bd.beheer_bezwaar(st, a):
             return
-        stappen = bd.dicht_stappen(d) + [bd.repareer_stap(d)] + ([bd.open_stap(d)] if d.wortel else [])
+        stappen = bd.dicht_stappen(d) + [lambda: bd.zelfde_station(s), bd.repareer_stap(d)] + (
+            [bd.open_stap(d)] if d.wortel else [])
         self.klus(stappen, t(f"'{d.naam}' controleren en repareren…", f"Checking and repairing '{d.naam}'…"),
                   t(f"Klaar: '{d.naam}' is gecontroleerd en zo nodig gerepareerd.",
                     f"Done: '{d.naam}' was checked and repaired where needed."),
@@ -655,12 +678,14 @@ class Schijven(QWidget):
         if not d.wortel or not shutil.which("pkexec") or not os.path.exists(EIGEN_HULP):
             self.melding.toon(t("Dat kan hier niet.", "That is not possible here."), "fout")
             return
+        if not self._nog_dezelfde(s):
+            return
         if not vraag_ja(self, t("Deze schijf van jou maken?", "Make this drive yours?"),
                         t(f"Dan kun je bestanden op '{d.naam}' zetten. Alleen de bovenste map wordt van jou; wat er al "
                           "op staat, blijft zoals het is. BugOS vraagt het beheerderswachtwoord.",
                           f"Then you can put files on '{d.naam}'. Only the top folder becomes yours; what is already "
                           "on it stays as it is. BugOS asks for the administrator password."),
-                        t("Van mij maken", "Make it mine")):
+                        t("Van mij maken", "Make it mine")) or not self._nog_dezelfde(s):
             return
         self.klus([["pkexec", EIGEN_HULP, d.wortel]], t("Van jou maken…", "Making it yours…"),
                   t(f"Klaar: '{d.naam}' is van jou.", f"Done: '{d.naam}' is yours."),
@@ -677,7 +702,7 @@ class Schijven(QWidget):
             self.melding.toon(t("Dat kon niet bewaard worden.", "That could not be saved."), "fout")
 
     def uitwerpen(self, s: bd.Station) -> None:
-        if not s.los or s.systeem:
+        if not s.los or s.systeem or not self._nog_dezelfde(s):
             return
         self.klus(bd.uitwerp_stappen(s), t(f"'{s.naam}' veilig verwijderen…", f"Safely removing '{s.naam}'…"),
                   t(f"Je kunt '{s.naam}' er nu veilig uithalen.", f"You can now safely remove '{s.naam}'."),
@@ -692,13 +717,13 @@ class Schijven(QWidget):
         self._deel_wissen(s, d, "verwijderen", opnieuw)
 
     def _deel_wissen(self, s: bd.Station, d: bd.Deel, wat: str, opnieuw: bool) -> None:
-        if self.bezig:
+        if self.bezig or not self._nog_dezelfde(s):
             return
         st, a = self._nu(s, d)
         reden = "niet (meer) gevonden" if st is None or a is None else bd.deel_bezwaar(st, a)
         if "nog dicht" in reden and not opnieuw:
             def nog_eens() -> None:
-                nu_s, nu_d = bd.vind(bd.stations(), d.pad)
+                nu_s, nu_d = bd.vind(bd.stations(), d.pad) if self._nog_dezelfde(s) else (None, None)
                 if nu_s is not None and nu_d is not None:
                     self._deel_wissen(nu_s, nu_d, wat, True)
             if self._eerst_open(s, d, nog_eens):
@@ -706,7 +731,7 @@ class Schijven(QWidget):
         if reden:
             self.melding.toon(bezwaar_tekst(reden), "fout", seconden=12)
             return
-        voor = bd.identiteit(st)
+        voor = bd.identiteit(s.ruw)   # the drive this card shows and the question names: only that one
         inhoud = t(f"'{d.naam}' ({mooie_maat(d.grootte)}, {d.fs_naam}) op {s.naam}",
                    f"'{d.naam}' ({mooie_maat(d.grootte)}, {d.fs_naam}) on {s.naam}")
         if wat == "formatteren":
@@ -749,14 +774,14 @@ class Schijven(QWidget):
                     "That did not work. Something may still be open: close it and try again."))
 
     def nieuw_deel(self, s: bd.Station, begin: int, maat: int) -> None:
-        if self.bezig:
+        if self.bezig or not self._nog_dezelfde(s):
             return
         st, _ = self._nu(s)
         reden = "niet (meer) gevonden" if st is None else bd.nieuw_deel_bezwaar(st)
         if reden:
             self.melding.toon(bezwaar_tekst(reden), "fout")
             return
-        voor = bd.identiteit(st)
+        voor = bd.identiteit(s.ruw)
         keuze = vraag_formaat(self, t("Nieuw deel", "New partition"),
                               t(f"BugOS maakt een nieuw deel van {mooie_maat(maat)} in de vrije ruimte van {s.naam}. "
                                 "Wat er al op de schijf staat, blijft staan.",
@@ -764,7 +789,7 @@ class Schijven(QWidget):
                                 "is already on the drive stays."), t("Maken", "Make"),
                               "exfat" if s.los else "ext4", t("USB-stick", "USB stick") if s.los else "Data",
                               gevaarlijk=False)
-        if keuze is None:
+        if keuze is None or not self._nog_dezelfde(s):
             return
         fs, naam = keuze
 
@@ -778,13 +803,13 @@ class Schijven(QWidget):
                   t("Een nieuw deel maken lukte niet.", "Making a new partition did not work."))
 
     def wis_station(self, s: bd.Station, opnieuw: bool = False) -> None:
-        if self.bezig:
+        if self.bezig or not self._nog_dezelfde(s):
             return
         st, _ = self._nu(s)
         reden, oud = ("niet (meer) gevonden", False) if st is None else bd.wis_station_bezwaar(st)
         if "nog dicht" in reden and not opnieuw:
             def nog_eens() -> None:
-                nu_s = bd.vind(bd.stations(), s.pad)[0]
+                nu_s = bd.vind(bd.stations(), s.pad)[0] if self._nog_dezelfde(s) else None
                 if nu_s is not None:
                     self.wis_station(nu_s, True)
             if self._eerst_open(s, None, nog_eens):
@@ -792,7 +817,7 @@ class Schijven(QWidget):
         if reden:
             self.melding.toon(bezwaar_tekst(reden), "fout", seconden=12)
             return
-        voor = bd.identiteit(st)
+        voor = bd.identiteit(s.ruw)   # the drive this card shows and the question names: only that one
         namen = ", ".join(f"'{d.naam}'" for d in s.delen) or t("niets", "nothing")
         if oud:
             titel_ = t("Het oude systeem wissen?", "Erase the old system?")

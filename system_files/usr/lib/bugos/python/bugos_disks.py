@@ -38,10 +38,11 @@ from bugos_files_schijven import (
 )
 
 # More columns than Files needs: START (where a partition begins, in 512-byte sectors) for the bar with the free space,
-# FSUSED, MODEL, SERIAL and ROTA for the drive itself. All in util-linux 2.39 and newer (Fedora 44 has 2.41).
+# FSUSED, MODEL, SERIAL and ROTA for the drive itself, DISK-SEQ to recognise it again (see identiteit). All in
+# util-linux 2.39 and newer (Fedora 44 has 2.41).
 LSBLK = ["lsblk", "-J", "-b", "-o",
-         "NAME,KNAME,PATH,TYPE,SIZE,START,FSTYPE,FSVER,FSAVAIL,FSSIZE,FSUSED,LABEL,MODEL,SERIAL,ROTA,RM,HOTPLUG,TRAN,"
-         "MOUNTPOINTS,PARTTYPE,PARTTYPENAME,PTTYPE,PTUUID,PARTFLAGS,UUID,PARTUUID,PARTLABEL"]
+         "NAME,KNAME,PATH,TYPE,SIZE,START,FSTYPE,FSVER,FSAVAIL,FSSIZE,FSUSED,LABEL,MODEL,SERIAL,DISK-SEQ,ROTA,RM,HOTPLUG,"
+         "TRAN,MOUNTPOINTS,PARTTYPE,PARTTYPENAME,PTTYPE,PTUUID,PARTFLAGS,UUID,PARTUUID,PARTLABEL"]
 MIN_VRIJ = 16 * 1024 * 1024   # free space smaller than this is not worth a partition (alignment leftovers)
 GPT_DATA_WINDOWS = "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"   # 'basic data': Windows and Mac see it
 GPT_DATA_LINUX = "0fc63daf-8483-4772-8e79-3d69d8477de4"
@@ -398,9 +399,16 @@ def lsblk_deel(st: dict, pad: str) -> dict | None:
 
 
 def identiteit(st: dict) -> tuple:
-    """How to recognise this drive again, whatever is open: size, partition table and per part its path, type,
-    filesystem, UUID and size (bugos_files_schijven._identiteit)."""
+    """How to recognise this drive again, whatever is open: serial number, size, partition table and per part its path,
+    type, filesystem, UUID and size (bugos_files_schijven._identiteit)."""
     return _identiteit(st)
+
+
+def zelfde_station(s: Station) -> bool:
+    """Is the drive that this card shows still the one at its path? A card can be old: pull a stick out, plug in another
+    one, and that one gets the same name (/dev/sdb)."""
+    nu = lsblk_station(s.pad)
+    return nu is not None and identiteit(nu) == identiteit(s.ruw)
 
 
 # ===================================================================== formats ===
@@ -646,4 +654,5 @@ __all__ = [
     "formatteer_stappen", "verwijder_stappen", "nieuw_deel_stappen", "wis_station_stappen", "hernoem_stap",
     "repareer_stap", "uitwerp_stappen", "dicht_stappen", "open_stap", "gezondheid_udisks", "gezondheid_smartctl",
     "gdbus_waarden", "lees_gezondheid", "rapport_opdracht", "mooie_maat", "identiteit", "lsblk_station", "lsblk_deel",
+    "zelfde_station",
 ]
