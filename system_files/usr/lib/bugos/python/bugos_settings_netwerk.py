@@ -619,8 +619,8 @@ class OpgeslagenDialoog(QDialog):
 class WifiPagina(Blad):
     sleutel, icoon = "wifi", "wifi"
     titel_nl, titel_en = "Wifi en internet", "Wi-Fi and internet"
-    uitleg_nl = "Klik op een netwerk om te verbinden. BugOS onthoudt het wachtwoord."
-    uitleg_en = "Click a network to connect. BugOS remembers the password."
+    uitleg_nl = "Netwerken in de buurt, opgeslagen netwerken en de netwerkkabel."
+    uitleg_en = "Networks nearby, saved networks and the network cable."
     zoekwoorden = ("wifi wlan internet netwerk draadloos wachtwoord kabel ethernet verbinding wifi wi-fi wlan "
                    "internet network wireless password cable ethernet connection")
     HARD_UIT = ("Wifi staat uit met een knop of schakelaar op de computer (vliegtuigstand). Zet die eerst om.",
@@ -650,8 +650,7 @@ class WifiPagina(Blad):
         # Opgeslagen netwerken, vlak onder de schakelaar (zoals 'Bekende netwerken beheren' in Windows): daar vergeet je
         # ook een oud netwerk dat nu niet in de buurt is.
         self.opgeslagen = Rij("slot", t("Opgeslagen netwerken", "Saved networks"),
-                              t("Netwerken die BugOS onthoudt. Hier kun je ze vergeten.",
-                                "Networks BugOS remembers. You can forget them here."), klikbaar=True)
+                              t("Netwerken die BugOS onthoudt", "Networks that BugOS remembers"), klikbaar=True)
         self.opgeslagen.geklikt.connect(self.open_opgeslagen)
         g.voeg(self.opgeslagen)
         g.voeg(self.kabel)
@@ -705,8 +704,7 @@ class WifiPagina(Blad):
         teksten = {
             "verbonden": t("Verbonden met een netwerkkabel", "Connected by cable"),
             "bezig": t("Bezig met verbinden…", "Connecting…"),
-            "los": t("Niet aangesloten · steek de netwerkkabel in de computer",
-                     "Not plugged in · plug the network cable into the computer"),
+            "los": t("Niet aangesloten", "Not plugged in"),
             "uit": t("De kabel zit erin, maar is niet verbonden", "Cable plugged in, but not connected"),
         }
         self.kabel.setVisible(stand in teksten)
@@ -776,8 +774,7 @@ class WifiPagina(Blad):
             self.lijst.voeg(Rij("wifi", t("Even zoeken…", "Searching…")))
         elif not netwerken:
             self.lijst.voeg(Rij("wifi", t("Geen netwerken gevonden", "No networks found") if aan else
-                                t("Wifi staat uit", "Wi-Fi is off"),
-                                t("Zet wifi aan of zoek opnieuw.", "Turn on Wi-Fi or search again.")))
+                                t("Wifi staat uit", "Wi-Fi is off")))
 
     def open_opgeslagen(self) -> None:
         d = self.opgeslagen_dialoog = OpgeslagenDialoog(self)
@@ -1387,10 +1384,7 @@ class KoppelDialoog(QDialog):
         self.groep.lay.setContentsMargins(4, 4, 4, 4)
         self.nothing_yet = self.groep.voeg(Rij(
             "bluetooth", t("Nog niets gevonden", "Nothing found yet"),
-            t("Staat het apparaat aan, dichtbij en in koppelstand? Vaak houd je de aan-knop of de bluetooth-knop een paar "
-              "seconden ingedrukt. Op een telefoon open je de bluetooth-instellingen.",
-              "Is the device on, nearby and in pairing mode? Often you hold its power or Bluetooth button for a few "
-              "seconds. On a phone, open its Bluetooth settings.")))
+            t("Staat het apparaat aan, dichtbij en in koppelstand?", "Is the device on, nearby and in pairing mode?")))
         self.groep.hide()
         bl.addWidget(self.groep)
         bl.addStretch(1)
@@ -1674,8 +1668,8 @@ class KoppelDialoog(QDialog):
             # Een telefoon of computer heeft meestal niets om mee te 'verbinden': gekoppeld is dan klaar (N14).
             tekst, soort = t("{naam} is gekoppeld.", "{naam} is paired."), "goed"
         else:
-            tekst, soort = t("{naam} is gekoppeld. Verbinden lukte nog niet: klik erop in de lijst.",
-                             "{naam} is paired. Connecting did not work yet: click it in the list."), "let_op"
+            tekst = t("{naam} is gekoppeld, maar niet verbonden.", "{naam} is paired, but not connected.")
+            soort = "let_op"
         self.klaar.emit(tekst.format(naam=self.naam), soort)
         self.accept()
 
@@ -1733,8 +1727,8 @@ class KoppelDialoog(QDialog):
 class BluetoothPagina(Blad):
     sleutel, icoon = "bluetooth", "bluetooth"
     titel_nl, titel_en = "Bluetooth", "Bluetooth"
-    uitleg_nl = "Koptelefoons, muizen, toetsenborden en telefoons zonder draad. Klik op een apparaat om te verbinden."
-    uitleg_en = "Headphones, mice, keyboards and phones without a cable. Click a device to connect."
+    uitleg_nl = "Koptelefoons, muizen, toetsenborden en andere draadloze apparaten."
+    uitleg_en = "Headphones, mice, keyboards and other wireless devices."
     zoekwoorden = ("bluetooth koptelefoon oortjes muis toetsenbord telefoon koppelen draadloos bluetooth headphones "
                    "earbuds mouse keyboard phone pair pairing wireless batterij accu andere apparaten headset "
                    "controller gamepad battery of mouse headset controller other devices")
@@ -1846,9 +1840,7 @@ class BluetoothPagina(Blad):
                 rij.geklikt.connect(lambda x=a: self.verbind(x))
                 self.lijst.voeg(rij)
         if not apparaten:
-            self.lijst.voeg(Rij("bluetooth", t("Nog niets gekoppeld", "Nothing paired yet"),
-                                t("Kies 'Nieuw apparaat koppelen' en zet je apparaat in koppelstand.",
-                                  "Choose 'Pair a new device' and put your device in pairing mode.")))
+            self.lijst.voeg(Rij("bluetooth", t("Nog niets gekoppeld", "Nothing paired yet")))
 
     def zet_bt(self, aan: bool) -> None:
         def klaar(uitkomst) -> None:

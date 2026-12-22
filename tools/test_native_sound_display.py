@@ -16,6 +16,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1023,6 +1024,27 @@ _teksten = " ".join(w.text() for w in gp.findChildren(ss.QLabel)).lower()
 klopt(len(_rijen) == 3 and len(_chips) == 1 and gp.mic_kaart.isVisibleTo(gp),
       f"12: Geluid: drie microfoons, één 'In gebruik', en de microfoonkaart ({len(_rijen)}, {len(_chips)})")
 klopt("geluidscherm" not in _teksten and "sound screen" not in _teksten, "12: geen regel meer naar het geluidscherm van KDE")
+# B333: the words of an OS: "Output" and "Input", and what there is. No questions, and nothing about where to click.
+_nothing = {"geluid": (0, False, [], bi.Microfoon(True, 0, False, [], bi.lees_headsets(KAARTEN))),
+            "wifi": (True, [], ("los", "enp3s0"), True), "bluetooth": (True, [], True)}
+_texts = {}
+for _key, _empty in _nothing.items():
+    venster.ga_naar(_key)
+    wacht()
+    _page = venster.paginas[_key]
+    for _state in ("read", "nothing there"):
+        if _state != "read":
+            _page.toon(_empty)
+            wacht()
+        _texts[_key, _state] = [w.text() for w in _page.findChildren(ss.QLabel) if w.isVisibleTo(_page)]
+    _page.ververs()
+_teaching = [(k[0], x) for k, xs in _texts.items() for x in xs
+             if re.search(r"\?|\b(Klik|Druk|Kies|Zet|steek|Hier kun je)\b", x)]
+klopt(not _teaching and {"Uitvoer", "Invoer"} <= set(_texts["geluid", "read"]),
+      f"B333: Sound, Wi-Fi and Bluetooth name things and do not explain how to click ({_teaching})")
+venster.ga_naar("geluid")
+wacht()
+_rijen = rijen_in(gp.mic_lijst)
 _klik = [r for r in _rijen if r.property("klikbaar") == "true"]
 _klik[0].geklikt.emit()
 wacht()

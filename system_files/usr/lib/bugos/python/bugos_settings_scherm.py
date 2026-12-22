@@ -44,8 +44,8 @@ def kaart_zonder_kop(lay: QVBoxLayout) -> Groep:
 class GeluidPagina(Blad):
     sleutel, icoon = "geluid", "geluid"
     titel_nl, titel_en = "Geluid", "Sound"
-    uitleg_nl = "Hoe hard, en waar het geluid uit komt."
-    uitleg_en = "How loud, and where the sound comes from."
+    uitleg_nl = "Volume, uitvoer en invoer."
+    uitleg_en = "Volume, output and input."
     zoekwoorden = ("geluid volume luidspreker speaker koptelefoon hdmi tv stil dempen microfoon sound audio volume "
                    "speaker speakers headphones hdmi tv mute silent microphone mic")
     kde = "kcm_pulseaudio"
@@ -61,10 +61,8 @@ class GeluidPagina(Blad):
         self.regelaar.veranderd.connect(lambda w: self.follow.change(lambda: bi.zet_volume(w)))
         g.voeg(Rij("geluid", t("Volume", "Volume"), "", self.regelaar))
         self.stil = schuifje(False, lambda aan: self.follow.change(lambda: bi.zet_stil(aan)))
-        g.voeg(Rij("kruis", t("Geluid uit", "Mute"), t("Alles even stil", "Everything quiet for a moment"),
-                   self.stil))
-        self.lijst = self.kaart(t("Waar komt het geluid uit? Klik om te kiezen.",
-                                  "Where does the sound come from? Click to choose."))
+        g.voeg(Rij("kruis", t("Geluid uit", "Mute"), "", self.stil))
+        self.lijst = self.kaart(t("Uitvoer", "Output"))
         # De microfoon, helemaal in BugOS (niet meer het geluidscherm van KDE). Een eigen kopje 'Microfoon', zodat
         # 'Volume' kort blijft en de regel ook op 150 % past (review I7); zoeken op 'microfoon' komt hier (U166).
         self.lay.addWidget(sectie(t("Microfoon", "Microphone"), wrap=True))
@@ -90,8 +88,8 @@ class GeluidPagina(Blad):
         self.test_knop.clicked.connect(self.test_knop_geklikt)
         tl.addWidget(self.test_knop)
         self.test_rij = Rij(MIC, t("Test je microfoon", "Test your microphone"),
-                            t("Druk op Testen en zeg iets. De balk beweegt als de microfoon je hoort.",
-                              "Press Test and say something. The bar moves when the microphone hears you."), test)
+                            t("Laat zien hoe goed de microfoon je hoort", "Shows how well the microphone hears you"),
+                            test)
         self.mic_kaart.voeg(self.test_rij)
         self._proces = None
         self._test_klok = QTimer(self)        # stopt de test vanzelf
@@ -100,8 +98,7 @@ class GeluidPagina(Blad):
         self._vb_klok = QTimer(self)          # voorbeeldstand: een balk die beweegt, zonder microfoon
         self._vb_klok.setInterval(80)
         self._vb_klok.timeout.connect(self._vb_stukje)
-        self.mic_lijst_kop = sectie(t("Waar praat je in? Klik om te kiezen.", "What do you talk into? Click to choose."),
-                                    wrap=True)   # breekt af op een smalle pagina (B-02)
+        self.mic_lijst_kop = sectie(t("Invoer", "Input"))
         self.lay.addWidget(self.mic_lijst_kop)
         self.mic_lijst = kaart_zonder_kop(self.lay)
 
@@ -174,13 +171,10 @@ class GeluidPagina(Blad):
             for h in m.headsets:
                 knop = Knop(t("Gebruik voor bellen", "Use for calls"), "gewoon")
                 knop.clicked.connect(lambda _c=False, x=h: self.headset_bellen(x))
-                self.mic_lijst.voeg(Rij(MIC, h.omschrijving, t("Nu alleen voor muziek. Zet hem op bellen om ermee te "
-                                                                "praten.", "Now only for music. Switch it to calls to "
-                                                                "talk through it."), knop))
+                self.mic_lijst.voeg(Rij(MIC, h.omschrijving, t("Nu alleen voor muziek", "Only for music now"), knop))
             if not m.ingangen and not m.headsets:
                 self.mic_lijst.voeg(Rij(MIC, t("Geen microfoon gevonden", "No microphone found"),
-                                        t("Sluit een headset of microfoon aan. Een webcam heeft er vaak ook een.",
-                                          "Connect a headset or microphone. A webcam often has one too.")))
+                                        t("Sluit een headset of microfoon aan.", "Connect a headset or microphone.")))
 
     def kies_microfoon(self, ingang) -> None:
         self.stop_test()

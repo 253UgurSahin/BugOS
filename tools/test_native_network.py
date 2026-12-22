@@ -1536,8 +1536,8 @@ kd.rijen["Galaxy Buds2"].geklikt.emit()
 wacht_ms(1100)
 wacht()
 bi.bt_vertrouw_en_verbind = _oud_vv
-klopt(not kd.isVisible() and "Verbinden lukte nog niet" in bt.melding.tekst.text(),
-      f"bluetooth: gekoppeld maar niet verbonden: 'klik erop in de lijst' ({bt.melding.tekst.text()!r})")
+klopt(not kd.isVisible() and bt.melding.tekst.text() == "Galaxy Buds2 is gekoppeld, maar niet verbonden.",
+      f"bluetooth: gekoppeld maar niet verbonden: dat zeggen ({bt.melding.tekst.text()!r})")
 wacht()
 
 # A device that never showed a code (a headset, a controller) and refused: not "the codes did not match", but that it

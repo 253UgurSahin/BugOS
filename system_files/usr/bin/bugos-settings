@@ -479,7 +479,7 @@ class Indeling:
 GROEPEN: list[Indeling] = [
     Indeling("start", StartPagina.icoon, "Start", "Home", "", "", [StartPagina]),
     Indeling("wifi", WifiPagina.icoon, "Wifi en internet", "Wi-Fi and internet",
-             "Klik op een netwerk om te verbinden.", "Click a network to connect.", [WifiPagina]),
+             "Wifi-netwerken en de netwerkkabel.", "Wi-Fi networks and the network cable.", [WifiPagina]),
     # Keyboard and its shortcuts with the other devices (like Windows' Bluetooth & devices; KDE has them under Input
     # Devices), not with the account.
     # Headset and Lighting are only there when such a device is plugged in (their shown()).
