@@ -33,8 +33,9 @@ if [ -z "$BESTAND" ] || [ ! -f "$BESTAND" ]; then
 fi
 
 NAAM="$(basename "$BESTAND")"
+TOON="$(visible_name "$NAAM")"
 # De meldingen lezen \n als nieuwe regel (printf %b): een \ in de bestandsnaam moet dus dubbel.
-TOON="${NAAM//\\/\\\\}"
+TOON="${TOON//\\/\\\\}"
 # Een naam als "<b>…</b>" mag een tekst niet opmaken of verbergen (U251). Het BugOS-vraagvenster (bugos-vraag) toont
 # altijd gewone tekst, maar de meldingen rechtsonder (notify-send) lezen < > wel als opmaak: daarom ‹ › in de naam.
 TOON="${TOON//</‹}"
@@ -916,7 +917,9 @@ draait_al() {
 }
 # A name for in the messages: the same care as TOON (see above).
 als_tekst() {
-    local x="${1//\\/\\\\}"
+    local x
+    x="$(visible_name "$1")"
+    x="${x//\\/\\\\}"
     x="${x//</‹}"
     echo "${x//>/›}"
 }

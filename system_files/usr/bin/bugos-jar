@@ -18,8 +18,9 @@ if [ -z "$BESTAND" ] || [ ! -f "$BESTAND" ]; then
 fi
 BESTAND="$(realpath -- "$BESTAND")"
 NAAM="$(basename "$BESTAND")"
+TOON="$(visible_name "$NAAM")"
 # The windows read \n as a new line (printf %b): a \ in the name must be doubled.
-TOON="${NAAM//\\/\\\\}"
+TOON="${TOON//\\/\\\\}"
 
 # Which Java: BUGOS_JAVA when set (the tests), else the version chosen in the Store (Java page, "Use for .jar files"):
 # ~/.config/bugos/java holds its feature number, and that version lives in ~/.local/share/bugos/java/<feature>/.

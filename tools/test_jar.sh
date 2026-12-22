@@ -33,6 +33,13 @@ nep java 'echo "no main manifest attribute, in $2" >&2; exit 1'
 : >"$TMP/dialogen"
 draai "$JAR" >/dev/null
 klopt 'grep -qx info "$TMP/dialogen" && grep -q "mods" "$TMP/dialogen"' "a mod (no Main-Class): says it is a part, put it in 'mods'"
+# B128: a name with a character that turns it around ('Invoice_<U+202E>fdp.jar' looks like 'Invoice_raj.pdf') has a mark in it.
+TURNED="$TMP/Invoice_"$'\xe2\x80\xae'"fdp.jar"
+touch "$TURNED"
+: >"$TMP/dialogen"
+draai "$TURNED" >/dev/null
+klopt 'grep -qF "Invoice_�fdp.jar" "$TMP/dialogen" && ! grep -qaF $'"'\\xe2\\x80\\xae'"' "$TMP/dialogen"' \
+    "B128: a name that turns itself around has a mark in it ($(grep -m1 Invoice "$TMP/dialogen" | cat -v))"
 
 # 3. Too old Java, broken download, other error: the reason is in the window.
 nep java 'echo "java.lang.UnsupportedClassVersionError: has been compiled by a more recent version" >&2; exit 1'

@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 
 import bugos_config as bi
-from bugos_base import TAAL, t
+from bugos_base import TAAL, t, visible_name
 
 DESKTOP_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*\.desktop$")
 # What an office app opens: the Store knows no app by 'docx' or 'xls', but it does by 'office'.
@@ -267,7 +267,7 @@ class ChooserDialog(QDialog):
         lay.setSpacing(10)
         lay.addWidget(label(title, "kop2"))
         if file_name:
-            lay.addWidget(label(file_name, "klein"))
+            lay.addWidget(label(visible_name(file_name), "klein"))
         self.lijst = QListWidget()
         self.lijst.setObjectName("keuzelijst")
         self.lijst.setAccessibleName(t("Apps", "Apps"))

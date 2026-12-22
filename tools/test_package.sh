@@ -100,6 +100,11 @@ klopt '! grep -q "Klaar\|Done" "$TMP/meldingen" 2>/dev/null && grep -q "niet gel
 # De soort staat vooraan (zie de nep): de vraag 'Wil je ... installeren?' is een vraag, het mislukken een fout.
 klopt 'grep -q "^vraag .*\(installeren?\|install\)" "$TMP/fouten" && grep -q "^fout .*\(niet gelukt\|did not work\)" "$TMP/fouten" && ! grep -q "^vraag .*\(niet gelukt\|did not work\)" "$TMP/fouten"' \
     "BugOS-vraagvenster: 'installeren?' is een vraag (Ja/Nee), het mislukken een fout (rood uitroepteken, Sluiten)"
+# B128: a name with a character that turns it around ('Invoice<U+202E>fdp' looks like 'Invoicepdf') has a mark in that question.
+rm -f "$TMP/fouten"
+installeer "$TMP/Invoice"$'\xe2\x80\xae'"fdp_1.0_amd64.deb"
+klopt 'grep -aqF "\"Invoice�fdp\"" "$TMP/fouten" && ! grep -qaF $'"'\\xe2\\x80\\xae'"' "$TMP/fouten"' \
+    "B128: a name that turns itself around has a mark in it ($(grep -am1 Invoice "$TMP/fouten" | cat -v | cut -c1-80))"
 # U351: een kapot .rpm-bestand: meteen zeggen, niet eerst een doosje maken.
 nep rpm 'exit 1'
 nep distrobox 'echo "$*" >>"'"$TMP"'/doos-log"; exit 0'

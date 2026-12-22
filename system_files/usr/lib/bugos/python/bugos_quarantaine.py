@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import bugos_download_apps
+from bugos_base import visible_name
 
 # Een Flathub-id (org.voorbeeld.App), zoals APP_ID in bugos_apps.py.
 FLATPAK_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$")
@@ -79,6 +80,9 @@ class Doel:
     terminal: bool = False   # .desktop met Terminal=true
     own_words: int = 1       # programma: so many words of the command can name a file of the program itself
     works_in: str = ""       # programma: the folder it starts in (Path= in its starter)
+
+    def __post_init__(self) -> None:
+        self.naam = visible_name(self.naam)   # for the screen: the file or its starter can come from anyone (B128)
 
 
 def _desktop_naam(cfg: configparser.RawConfigParser, taal: str) -> str:

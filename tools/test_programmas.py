@@ -84,7 +84,11 @@ def laad(naam: str, pad: Path):
 
 
 # ============================================================================================= AppImage
+# The windows below are tested in Dutch, and bugos_base reads the language once: at the first import that needs it.
+os.environ["LANG"] = "nl_NL.UTF-8"
 import bugos_appimage as ai  # noqa: E402
+
+os.environ["LANG"] = "en_US.UTF-8"   # the name inside an AppImage is first read in English, further on in Dutch
 
 # A real small AppImage: a C program that only writes down how it was started (any run at all, '--appimage-extract'
 # included, shows up in the log), with 'AI' and type 2 at offset 8 (the kernel does not look there) and a squashfs
@@ -150,6 +154,9 @@ klopt(ai._exec_pad(Path('/a b/c"d$e`f\\g')) == '"/a b/c\\"d\\$e\\`f\\\\g"', "een
 klopt(ai.slug("Org.KDE Krita!") == "org-kde-krita" and ai.slug("../..") == "programma", "veilige namen voor bestanden")
 klopt(ai.lees_info(nep_ai)["naam"] == "nep" and ai.lees_info(TMP / "Krita-5.2.6-x86_64.AppImage")["naam"] == "Krita",
       "zonder iets uit het programma: de naam uit de bestandsnaam (Krita-5.2.6-x86_64 wordt Krita)")
+# B128: 'Invoice<U+202E>fdp.AppImage' looks like 'InvoiceegamIppA.pdf': the character that turns it around is shown as a mark.
+klopt(ai.lees_info(TMP / "Invoice\u202efdp.AppImage")["naam"] == "Invoice\ufffdfdp" and ai._schoon("Notes\u202efdp") == "Notes\ufffdfdp",
+      "B128: a name that turns itself around has a mark in it")
 
 if echt:
     gedownload = TMP / "Tekenen-1.0.AppImage"
@@ -432,6 +439,18 @@ def stap_script(w):
 
 stap["f"] = stap_script
 venster_ai.venster(script)
+
+
+def step_turned(w):
+    texts = [x.text() for x in w.findChildren(bugos_ui.QLabel)]
+    klopt("Invoice_\ufffdfdp.run" in texts and not [x for x in texts if "\u202e" in x],
+          f"B128: window: a name that turns itself around ('Invoice_nur.pdf') has a mark in it ({ascii(texts)})")
+
+
+turned = TMP / "Invoice_\u202efdp.run"
+turned.write_text(script.read_text())
+stap["f"] = step_turned
+venster_ai.venster(turned)
 
 
 def stap_onbekend(w):

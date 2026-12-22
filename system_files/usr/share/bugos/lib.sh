@@ -39,6 +39,14 @@ t() {
     echo "$2"
 }
 
+# visible_name NAME: a file name for the screen, with a mark for each invisible character that changes the reading direction.
+# With one of those 'Invoice_<U+202E>fdp.exe' looks like 'Invoice_exe.pdf' (B128). The same characters as visible_name in
+# bugos_base.py (U+061C, U+200E, U+200F, U+202A-202E, U+2066-2069), by their bytes: so it works in every locale.
+visible_name() {
+    printf '%s' "$1" | LC_ALL=C sed \
+        $'s/\xd8\x9c/\xef\xbf\xbd/g; s/\xe2\x80[\x8e\x8f\xaa-\xae]/\xef\xbf\xbd/g; s/\xe2\x81[\xa6-\xa9]/\xef\xbf\xbd/g'
+}
+
 # Kleine melding rechtsonder in beeld.
 melding() {
     # Met een desktop-entry: anders zet KDE het onder 'overig', en dat komt niet in de meldingengeschiedenis (U323).

@@ -69,6 +69,13 @@ program "$OPMAAK"
 : >"$TMP/dialogen"
 draai "$OPMAAK" >/dev/null
 klopt '! grep -q "<h1>" "$TMP/dialogen" && grep -q "‹h1›Gratis.exe" "$TMP/dialogen"' "U251: een naam met <opmaak> staat er als gewone tekst"
+# B128: U+202E turns the rest of a name around: 'Invoice_<U+202E>fdp.exe' was asked about as 'Invoice_exe.pdf'. Now it has a mark.
+TURNED="$TMP/Invoice_"$'\xe2\x80\xae'"fdp.exe"
+program "$TURNED"
+: >"$TMP/dialogen"
+draai "$TURNED" >/dev/null
+klopt 'grep -qF "Invoice_�fdp.exe" "$TMP/dialogen" && ! grep -qaF $'"'\\xe2\\x80\\xae'"' "$TMP/dialogen"' \
+    "B128: a name that turns itself around has a mark in it ($(grep -m1 Invoice "$TMP/dialogen" | cat -v))"
 
 # U082: Annuleren in een installatie is geen "werkt niet op BugOS".
 touch "$TMP/setup.msi"

@@ -23,6 +23,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from bugos_base import visible_name
+
 VOORVOEGSEL = "bugos-appimage-"
 SLEUTEL = "X-BugOS-AppImage"
 # Waar libfuse.so.2 kan staan (Fedora: fuse-libs). BUGOS_LIBFUSE2 alleen voor de test.
@@ -86,8 +88,9 @@ def slug(tekst: str) -> str:
 
 
 def _schoon(tekst: str, lengte: int = 200) -> str:
-    """Tekst uit het programma zelf: geen nieuwe regels of stuurtekens (die zouden de starter kunnen veranderen)."""
-    return re.sub(r"[\x00-\x1f\x7f]", " ", tekst).strip()[:lengte]
+    """Tekst uit het programma zelf: geen nieuwe regels of stuurtekens (die zouden de starter kunnen veranderen), and a mark
+    for what would turn the text around (B128)."""
+    return visible_name(re.sub(r"[\x00-\x1f\x7f]", " ", tekst).strip()[:lengte])
 
 
 def _lees_desktop(pad: Path) -> dict[str, str]:

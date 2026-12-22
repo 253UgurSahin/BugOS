@@ -131,6 +131,9 @@ NOT = ["code-stable-x64-1797643138.tar.gz.part", "code_1.96.2_amd64.deb.crdownlo
 check(not [n for n in NOT if dl.recognise(n)],
       f"partial downloads, other files and editions the Store does not have are not recognised "
       f"({[n for n in NOT if dl.recognise(n)]})")
+# B128: a character that turns a name around ('Invoice_<U+202E>fdp' looks like 'Invoice_pdf') is shown as a mark.
+check((dl.name_from_archive("Invoice_\u202efdp.zip"), dl._clean("About \u202efdp")) == ("Invoice \ufffdfdp", "About \ufffdfdp"),
+      f"B128: 'Install …' has a mark in such a name ({ascii(dl.name_from_archive('Invoice_' + chr(0x202e) + 'fdp.zip'))})")
 check(dl.kind("a.tar.gz") == "archive" and dl.kind("a.ZIP") == "archive" and dl.kind("a.deb") == "deb"
       and dl.kind("a.rpm") == "rpm" and dl.kind("A.AppImage") == "appimage" and dl.kind("a.exe") == "",
       "file kinds: archives, .deb, .rpm, AppImage")

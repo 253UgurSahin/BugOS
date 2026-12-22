@@ -181,6 +181,10 @@ check(d2.once is None and d2.always.text() == "Set default" and d2.windowTitle()
       "Settings: 'Select a default app for …' with one button, Set default")
 d3 = ow.ChooserDialog(None, "application/x-ms-dos-executable", apps, "", set(), "x.exe", allow_always=False)
 check(d3.always.isHidden() and not d3.once.isHidden(), "what BugOS opens itself: Just once only, no Always")
+# B128: 'Invoice_<U+202E>fdp.exe' looks like 'Invoice_exe.pdf': the character that turns it around is shown as a mark.
+d6 = ow.ChooserDialog(None, "application/x-ms-dos-executable", apps, "", set(), "Invoice_\u202efdp.exe", allow_always=False)
+says = [x.text() for x in d6.findChildren(QLabel)]
+check("Invoice_\ufffdfdp.exe" in says, f"B128: a name that turns itself around has a mark in it ({ascii(says)})")
 
 # B176: not one app for this type. An empty list says nothing; the way on is the Store.
 d4 = ow.ChooserDialog(None, DOCX, [], "", set(), "Letter.docx")

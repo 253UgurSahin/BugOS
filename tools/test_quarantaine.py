@@ -82,6 +82,13 @@ exe = TMP / "Setup.EXE"
 exe.write_text("MZ")
 d = q.bepaal_doel(str(exe), [])
 klopt(d is not None and d.soort == "wine" and d.bestand == str(exe), "een .exe (ook met hoofdletters): Wine")
+# B128: 'Invoice_<U+202E>fdp.exe' looks like 'Invoice_exe.pdf': the name of the window has a mark, it starts the file itself.
+turned = TMP / "Invoice_\u202efdp.exe"
+turned.write_text("MZ")
+(TMP / "outside.desktop").write_text(f"[Desktop Entry]\nType=Application\nName={turned.name}\nExec=true\n", encoding="utf-8")
+d, d2 = q.bepaal_doel(str(turned), []), q.bepaal_doel(str(TMP / "outside.desktop"), [])
+klopt(d.naam == "Invoice_\ufffdfdp.exe" == getattr(d2, "naam", "") and d.bestand == str(turned),
+      f"B128: a name that turns itself around has a mark in it ({ascii(d)}, {ascii(d2)})")
 ai = TMP / "Tool-x86_64.AppImage"
 ai.write_text("x")
 ai.chmod(0o755)

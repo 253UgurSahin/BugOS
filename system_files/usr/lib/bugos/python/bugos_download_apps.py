@@ -32,7 +32,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from bugos_base import t
+from bugos_base import t, visible_name
 
 LIST = Path(os.environ.get("BUGOS_LINUX_DOWNLOADS", "/usr/share/bugos/linux-downloads.txt"))
 CATALOG = Path(os.environ.get("BUGOS_STORE_JSON", "/usr/share/bugos/store.json"))
@@ -239,7 +239,7 @@ def looks_like_program(items) -> bool:
 
 
 def _clean(text: str, n: int = 200) -> str:
-    return re.sub(r"[\x00-\x1f\x7f]", " ", str(text)).strip()[:n]
+    return visible_name(re.sub(r"[\x00-\x1f\x7f]", " ", str(text)).strip()[:n])
 
 
 def _control_chars(text: str) -> bool:

@@ -85,8 +85,9 @@ case "$BESTAND" in
     ;;
 esac
 [ -z "$NAAM" ] && NAAM="$(basename "$BESTAND")"
+TOON="$(visible_name "$NAAM")"
 # De meldingen lezen \n als nieuwe regel (printf %b): een \ in de naam moet dus dubbel.
-TOON="${NAAM//\\/\\\\}"
+TOON="${TOON//\\/\\\\}"
 # Een naam als "<b>…</b>" mag een tekst niet opmaken of verbergen (U251). Het BugOS-vraagvenster (bugos-vraag) toont
 # altijd gewone tekst, maar de meldingen rechtsonder (notify-send) lezen < > wel als opmaak: daarom ‹ › in de naam.
 TOON="${TOON//</‹}"

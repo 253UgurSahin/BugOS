@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 import bugos_appimage as ai  # noqa: E402
+from bugos_base import visible_name  # noqa: E402
 
 GEBRUIK = __doc__.split("De logica")[0]
 
@@ -73,7 +74,7 @@ def venster(pad: Path) -> int:
             kop.addWidget(self.icoon, 0, Qt.AlignmentFlag.AlignTop)
             teksten = QVBoxLayout()
             self.titel = label("", "titel")
-            self.sub = label(pad.name, "sub")
+            self.sub = label(visible_name(pad.name), "sub")
             teksten.addWidget(self.titel)
             teksten.addWidget(self.sub)
             kop.addLayout(teksten, 1)
