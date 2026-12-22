@@ -382,15 +382,21 @@ class Plekken:
         self.data.pop(pad, None)
         self.changed.add(pad)
 
-    def hervat(self, pad: str) -> int:
-        """Waar je verder kijkt (ms), of 0 om vooraan te beginnen. Iets terug, zodat je weet waar je was."""
+    def _place(self, pad: str, duur: int) -> dict | None:
+        """What is remembered of this video. duur: how long the file is (0: not known yet). Another length than it had is
+        another film under the same name, for example a new recording over the old one (B575)."""
         d = self.data.get(os.path.abspath(pad))
+        return d if d and (not duur or abs(duur - d["duur"]) <= 1000) else None
+
+    def hervat(self, pad: str, duur: int = 0) -> int:
+        """Waar je verder kijkt (ms), of 0 om vooraan te beginnen. Iets terug, zodat je weet waar je was."""
+        d = self._place(pad, duur)
         if not d:
             return 0
         return max(0, d["pos"] - 3000)
 
-    def voortgang(self, pad: str) -> float | None:
-        d = self.data.get(os.path.abspath(pad))
+    def voortgang(self, pad: str, duur: int = 0) -> float | None:
+        d = self._place(pad, duur)
         if not d or d["duur"] <= 0:
             return None
         return max(0.0, min(1.0, d["pos"] / d["duur"]))

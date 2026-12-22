@@ -1459,7 +1459,8 @@ class Videos(QWidget):
         self.plekken.lees()      # Settings > Privacy and security can have emptied it
         self.plank.clear()
         bekend = set(self.videos)
-        verder = [p for p in self.plekken.data if p in bekend and os.path.isfile(p)]
+        verder = [p for p in self.plekken.data if p in bekend and os.path.isfile(p)
+                  and self.plekken.voortgang(p, self.maker.plaatje(p)[1]) is not None]
         verder.sort(key=lambda p: -self.plekken.data[p].get("tijd", 0))
         for pad in verder[:12]:
             self.plank.addItem(self._maak_item(pad))
@@ -1482,7 +1483,7 @@ class Videos(QWidget):
 
     def _meta(self, pad: str, duur: int) -> str:
         delen: list[str] = [self._submap(pad)]
-        v = self.plekken.voortgang(pad)
+        v = self.plekken.voortgang(pad, duur)
         if v is not None and duur > 0:
             delen.append(t(f"nog {minuten_tekst(int(duur * (1 - v)))}", f"{minuten_tekst(int(duur * (1 - v)))} left"))
         else:
@@ -1498,7 +1499,7 @@ class Videos(QWidget):
         jpg, duur = self.maker.plaatje(pad)
         it.setData(DATA + 1, bool(jpg))
         it.setData(DATA + 2, self._meta(pad, duur))
-        it.setData(DATA + 3, (jpg, duur, self.plekken.voortgang(pad)))   # what card_picture() draws
+        it.setData(DATA + 3, (jpg, duur, self.plekken.voortgang(pad, duur)))   # what card_picture() draws
 
     def _items(self):
         for lijst in (self.lijst, self.plank, self.q_plank):
@@ -1768,7 +1769,8 @@ class Videos(QWidget):
     def _status(self, status) -> None:
         S = QMediaPlayer.MediaStatus
         if status in (S.LoadedMedia, S.BufferedMedia) and self._hervat_naar:
-            naar, self._hervat_naar = self._hervat_naar, 0
+            self._hervat_naar = 0
+            naar = self.plekken.hervat(self.huidig, self.speler.duration())
             if 0 < naar < self.speler.duration():
                 self.speler.setPosition(naar)
                 self.osd_toon(t(f"Verder bij {sp.tijd_tekst(naar)}", f"Resumed at {sp.tijd_tekst(naar)}"), 2500)

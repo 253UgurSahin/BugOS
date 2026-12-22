@@ -790,6 +790,30 @@ klopt(is_pill(v, v.k_begin) and v.k_begin.height() == 32, "B603: 'From the start
       f"({v.k_begin.width()} x {v.k_begin.height()})")
 v.k_begin.click()
 klopt(wacht(lambda: v.speler.position() < 1500, 3) and v.plekken.hervat(lang) == 0, "'Vanaf het begin' werkt")
+# B575: another film under the same name (a new recording over the old one) started in the middle, where the old one was.
+rec = TMP / "Recording.mp4"
+_found = []
+for new, length in ((VIDEOS / "Lang.mp4", 40), (None, 30)):
+    if new:
+        shutil.copy(new, rec)
+    else:
+        maak(rec, length)
+    v.videos.append(str(rec))
+    v.maker.duren[vd.plaatje_naam(str(rec))] = length * 1000      # as when its card has its picture
+    v.vul_plank()
+    _found.append([str(rec) in [v.plank.item(i).data(rk.DATA) for i in range(v.plank.count())]])
+    v.osd.setText("")
+    v.open_video(str(rec))
+    _found[-1] += [plays_at() < 5000, v.k_begin.isVisibleTo(v.s_boven), v.osd.text()]
+    v.speler.setPosition(20_000)
+    wacht(lambda: v.speler.position() >= 20_000, 3)
+    v.terug()
+    _found[-1].append(str(rec) in [v.plank.item(i).data(rk.DATA) for i in range(v.plank.count())])
+klopt(_found == [[False, True, False, "", True]] * 2, f"B575: another film under the same name starts at its beginning ({_found})")
+v.vergeet(str(rec))
+v.videos = [p for p in v.videos if p != str(rec)]
+v.open_video(lang)
+plays_at()
 v.speler.setPosition(25_000)
 wacht(lambda: v.speler.position() >= 25_000, 3)
 v.close()
