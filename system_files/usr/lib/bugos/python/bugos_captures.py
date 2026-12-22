@@ -423,6 +423,31 @@ def capture_key(path: Path, kind: str) -> tuple[str, str]:
     return kind, f"{m.group(1)} {m.group(2)}" if m else Path(path).name
 
 
+def never_plays(path: Path) -> bool:
+    """Is it certain that nothing can play this capture? The recorder writes the index of an mp4 file (the 'moov' box) when
+    it finishes it, and no player opens a file without one. True for an empty file and for an mp4 without any index; False
+    whenever there is a doubt: one that is cut off inside its index sometimes plays."""
+    try:
+        with open(path, "rb") as f:
+            end, at = os.fstat(f.fileno()).st_size, 0
+            while at < end:
+                f.seek(at)
+                head = f.read(16)
+                size, kind = int.from_bytes(head[:4], "big"), head[4:8]
+                if kind == b"moov" or (at == 0 and kind != b"ftyp"):
+                    return False
+                if size == 0:     # up to the end of the file: the recorder fills this in when it finishes the file
+                    return True
+                if size == 1:     # more than 4 GB
+                    size = int.from_bytes(head[8:], "big")
+                if size < 8:
+                    return False
+                at += size
+            return True
+    except OSError:
+        return False
+
+
 def failure_text(event: str, why: str = "") -> str:
     """'Couldn't save the clip. The disk is full.' for what RecorderOutput found; 'lost': the recorder was gone in the
     middle of a recording (its file has no end, so nothing plays it)."""

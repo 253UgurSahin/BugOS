@@ -149,6 +149,8 @@ def say(line):
     os.write(1, (line + "\n").encode())
 def full():          # the disk has no room: the file 'full' is there
     return os.path.exists(os.path.join(D, "full"))
+# What an mp4 file looks like while it is written: the size of the data is still 0, and there is no index yet.
+UNFINISHED = b"\0\0\0\x18ftypisom\0\0\0\0isommp42" b"\0\0\0\x08free" b"\0\0\0\0mdat" + b"x" * 64
 def make(folder, prefix):
     # As start_recording_create_streams in src/main.cpp of 5.12.3.
     name = os.path.join(folder, "%s_%s.mp4" % (prefix, datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")))
@@ -157,7 +159,8 @@ def make(folder, prefix):
     except OSError:
         say("gsr error: failed to create directory: " + folder)
     try:
-        open(name, "wb").close()
+        with open(name, "wb") as f:
+            f.write(b"" if full() else UNFINISHED)
     except OSError as e:
         say("gsr error: start: could not open '%s': %s" % (name, e.strerror))
         return ""
@@ -202,6 +205,9 @@ if os.path.exists(os.path.join(D, "crash")):
     print("gsr error: the GPU went away", flush=True)
     sys.exit(1)
 ends = lambda: os.path.exists(os.path.join(D, "ends"))   # the screen is no longer shared: it ends in order, with 3
+if not replay:
+    with open(out, "wb") as f:
+        f.write(UNFINISHED)
 while not state["stop"] and not ends():
     time.sleep(0.05)
     if full() and (state["rec"] or not replay):
@@ -209,10 +215,11 @@ while not state["stop"] and not ends():
 if not replay:
     # As gpu-screen-recorder 5.12.3 does at the end of main(): the hook runs detached (double fork) and the recorder
     # exits at once, so the hook calls back after the recorder is gone (here half a second later).
-    with open(out, "wb") as f:
-        f.write(b"" if full() else b"fake mp4")
     if full():
         say("Failed to write trailer")
+    else:
+        with open(out, "wb") as f:
+            f.write(b"fake mp4")
     subprocess.Popen(["sh", "-c", 'sleep 0.5; exec "$0" "$@"', hook, out, "regular"], start_new_session=True)
     os._exit(3 if ends() else 0)
 sys.exit(0)
@@ -649,10 +656,16 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     # ---- a file the recorder could not write is never called saved: one message, with the reason
     def bodies(since: int) -> list[str]:
         return [f"{n['title']}: {n['body']}" for n in notes[since:]]
+
+    def unfinished() -> list[str]:
+        """The files in the captures folder that the recorder never finished."""
+        return sorted(p.name for p in folder.glob("*.mp4") if p.read_bytes() != b"fake mp4")
     recording_seen: list[bool] = []
     conn.signal_subscribe(None, "org.freedesktop.DBus.Properties", "PropertiesChanged", bc.OBJECT_PATH, None,
                           Gio.DBusSignalFlags.NONE,
                           lambda *a: recording_seen.append(a[5].unpack()[1].get("Recording")))
+    other = folder / "Video_from a friend.mp4"          # another program is still busy with this one
+    other.write_bytes(b"\0\0\0\x18ftypisom\0\0\0\0isommp42\0\0\0\0mdat still coming in")
     (fake / "full").write_text("")
     notes_before, saved_before = len(notes), len(saved_signals)
     call("SaveReplay")
@@ -670,6 +683,8 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
           and bodies(notes_before) == ["Captures: Couldn't save the recording. The disk is full."],
           f"a full disk: the recording stops as soon as nothing can be written any more, and says so "
           f"({answer}, {bodies(notes_before)})")
+    check(unfinished() == [other.name], f"B623: and the clip and the recording that nothing can play do not stay in the "
+                                        f"folder; the file of another program does ({unfinished()})")
     (fake / "full").unlink()
     away = folder.rename(tmp / "unplugged")
     folder.write_text("")       # the drive with the folder is gone: nothing can be made there
@@ -911,6 +926,7 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     check(bodies(notes_before) == ["Captures: Couldn't save the recording. The disk is full."]
           and prop("Recording") is False,
           f"a plain recording on a full disk: the same message, never 'Recording saved' ({bodies(notes_before)})")
+    check(unfinished() == [other.name], f"B623: and its file does not stay either ({unfinished()})")
 
     said = fill_up()
     check(said == [ends_early], f"the disk is almost full: a plain recording ends in time too, and says why ({said})")
@@ -937,12 +953,22 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     call("Reload")
     said = [lose_recording() for _ in range(3)]
     check(said == [[lost]] * 3, f"the recorder dies during a recording: one message each time ({said})")
+    notes_before, had = len(notes), set(folder.glob("Recording *.mp4"))
+    call_async("ToggleRecording")
+    wait(lambda: set(folder.glob("Recording *.mp4")) - had, 5)
+    os.kill(int((fake / "pid").read_text()), signal.SIGKILL)       # it dies while it starts
+    wait(lambda: len(notes) > notes_before, 3)
+    spin(0.3)
+    check(len(notes) == notes_before + 1 and unfinished() == [other.name],
+          f"B623: a recorder that dies while it starts leaves no file either ({bodies(notes_before)}, {unfinished()})")
     marker.write_text("")
     check(wait(lambda: prop("ReplayActive") is True, 4) and prop("Error") == "",
           f"three lost recordings do not turn Record what happened off: it starts in game mode ({prop('Error')!r})")
     said = lose_recording()
     check(said == [lost] and wait(lambda: prop("ReplayActive") is True, 6),
           f"the same for a recording inside the replay session; the replay buffer starts again ({said})")
+    check(unfinished() == [other.name],
+          f"B623: a recording that was lost leaves no file that nothing can play ({unfinished()})")
     settings(replay=False)
     call("StopReplay")
     wait(lambda: prop("ReplayActive") is False)
@@ -1082,6 +1108,27 @@ def main() -> int:  # noqa: C901, PLR0915
     bc.settings_path().parent.mkdir(parents=True)
     bc.settings_path().write_text("{broken")
     check(bc.load_settings() == bc.DEFAULTS, "settings: a broken file -> the defaults")
+    # B623: a file that nothing can play is only one without any index; everything else may play, and stays.
+    def box(kind: bytes, data: bytes = b"", size: int | None = None) -> bytes:
+        return (8 + len(data) if size is None else size).to_bytes(4, "big") + kind + data
+    start, data, index = box(b"ftyp", b"isom0000isommp42") + box(b"free"), box(b"mdat", b"d" * 30), box(b"moov", b"i" * 40)
+    big = b"\0\0\0\1mdat" + (16 + 30).to_bytes(8, "big") + b"d" * 30
+    files = {"empty": (b"", True), "the recorder is gone": (start + box(b"mdat", b"d" * 30, 0), True),
+             "ends before the index": (start + data, True), "ends before the index, large": (start + big, True),
+             "ends in the first box": (start[:12], True),
+             "finished": (start + data + index, False), "finished, large": (start + big + index, False),
+             "cut off inside the index": (start + data + index[:20], False),
+             "in pieces, index first": (start + index + box(b"moof", b"m" * 9) + box(b"mdat", b"d" * 30, 0), False),
+             "a broken size": (start + box(b"mdat", b"d" * 30, 5), False), "no mp4": (b"\x1aE\xdf\xa3 a webm file", False),
+             "not there": (None, False)}
+    wrong = []
+    for name, (content, never) in files.items():
+        file = tmp / f"{name}.mp4"
+        if content is not None:
+            file.write_bytes(content)
+        if bc.never_plays(file) is not never:
+            wrong.append(name)
+    check(not wrong, f"B623: nothing plays an mp4 file without an index; with any doubt it stays ({wrong})")
     # B381: one value of another kind (a damaged file, or one edited by hand) is that setting's default; the rest stays.
     wrong = []
     for key in bc.DEFAULTS:

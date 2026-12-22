@@ -143,6 +143,8 @@ class Child:
         self.asked = False        # a recording inside the replay session is asked for, and not yet running
         self.since = 0.0
         self.low_space = False    # the recording was ended because the disk is almost full
+        self.file = output        # the recording that it makes (one inside the replay session: known once it runs)
+        self.others: set[Path] = set()   # files with such a name that were there before
         self.settings: dict = {}  # what it was started with, and the folder it writes to
         self.folder = Path()
         self.said = bc.RecorderOutput(output, broken)
@@ -452,6 +454,8 @@ class Captures:
             self.no_clip("starting")
         elif event in ("no-start", "no-clip", "no-recording"):
             self.notify_failure(event, why)
+            if event == "no-recording" and child.mode == "replay":   # of a plain one the save hook still comes
+                self.clear_away(child.file)
             if event == "no-start":
                 child.asked = False
                 self.resolve("failed", "record")
@@ -538,6 +542,8 @@ class Captures:
             self.recording_ended(child, str(child.output) if child.mode == "record" else None)
             if code not in (0, SCREEN_GONE):   # it did not get to the end of the file
                 self.notify_failure("no-recording" if child.stopping else "lost", "")
+        if code not in (0, SCREEN_GONE):
+            self.clear_away(child.file)
         if child.asked:   # it ended before it said that the recording runs
             self.notify_failure("no-start", "")
             self.resolve("failed", "record")
@@ -605,6 +611,8 @@ class Captures:
         """The recording inside the replay session runs: only now it is shown (the tray, the shell) and answered."""
         if child.asked:
             child.asked, child.recording, child.since = False, True, time.time()
+            made = set(child.folder.glob("Video_*.mp4")) - child.others   # the recorder tells the name only at the end
+            child.file = made.pop() if len(made) == 1 else None
             say("recording started inside the replay session")
             self.resolve("ok", "record")
             self.publish()
@@ -644,6 +652,20 @@ class Captures:
         if child.since:
             self.last_record = (path, child.since, time.time(), child.low_space)
         child.recording, child.since, child.low_space = False, 0.0, False
+
+    def clear_away(self, file: Path | None) -> None:
+        """A capture that the recorder could not finish does not stay between the others when nothing can play it."""
+        if file is None or not file.is_file():
+            return
+        if not bc.never_plays(file):
+            say(f"kept, it may still play: {file}")
+            return
+        try:
+            size = file.stat().st_size
+            file.unlink()
+            say(f"removed, it has no index and nothing can play it: {file} ({size} bytes)")
+        except OSError as e:
+            say(f"cannot remove {file}: {e}", warning=True)
 
     def try_later(self, child: Child) -> None:
         """The recorder of the replay buffer stopped by itself or could not start: again after a pause, not for ever."""
@@ -1026,7 +1048,7 @@ class Captures:
                     warning=True)
                 self.notify_problem("no-space")
                 return "no-space"
-            child.asked = True
+            child.asked, child.file, child.others = True, None, set(child.folder.glob("Video_*.mp4"))
             child.signal(signal.SIGRTMIN)
             GLib.timeout_add_seconds(RECORDING_ANSWER_SECONDS, self.recording_unanswered, child)
             self.pending.append((invocation, "record"))
@@ -1113,6 +1135,7 @@ class Captures:
             return True
         if bc.capture_key(file, kind) in self.broken:
             say(f"not saved, the recorder could not finish it: {path}", warning=True)   # and that was said already
+            self.clear_away(file)
             return True
         thumb = thumbnail if thumbnail and Path(thumbnail).is_file() and bc.inside(
             Path(thumbnail), bc.thumbnail_dir()) else ""
@@ -1122,6 +1145,7 @@ class Captures:
             size = -1
         if size == 0:
             self.notify_failure("no-clip" if kind == "replay" else "no-recording", "")
+            self.clear_away(file)
             return True
         if kind == "replay":
             title = t("Clip bewaard", "Clip saved")
