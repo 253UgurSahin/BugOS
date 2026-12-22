@@ -2108,6 +2108,14 @@ key_centre(Qt.Key.Key_Delete)
 klopt(_walk == ["Report. ", "Updates. ", "Report. "] and meldingen.acties == [(42, "default")] and _left == [41, 43] and _ids() == [41],
       f"notification centre: up and down choose a notification, Enter opens it, Delete clears it "
       f"({_walk}, {meldingen.acties}, {_left}, {_ids()})")
+meldingen.zet_geschiedenis(_three(), 0)
+wacht(50)
+_one_stop = [key_centre(k) for k in (Qt.Key.Key_Tab, Qt.Key.Key_Tab, Qt.Key.Key_Down, Qt.Key.Key_Backtab)]
+klopt(_one_stop[-2:] == ["Report. ", "Do not disturb"],
+      f"notification centre: only the notification you chose is on the way of Tab, also after the arrows ({_one_stop})")
+meldingen.zet_geschiedenis(_three()[:1], 0)
+wacht(50)
+key_centre(Qt.Key.Key_Tab)
 _then = key_centre(Qt.Key.Key_Delete)
 klopt(_ids() == [] and key_centre(Qt.Key.Key_Tab) == "Do not disturb" and key_centre(Qt.Key.Key_Tab) == "Previous month",
       f"clock panel: with the last notification gone Tab goes from Do not disturb to the calendar ({_ids()}, {_then!r})")

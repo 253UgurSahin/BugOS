@@ -1316,7 +1316,7 @@ Houder {
                         required property int nid
                         required property bool first
                         required property string json
-                        activeFocusOnTab: ListView.isCurrentItem
+                        activeFocusOnTab: ListView.isCurrentItem || activeFocus
                         onActiveFocusChanged: if (activeFocus) centrumLijst.positionViewAtIndex(index, ListView.Contain)
                         width: centrumLijst.width
                         melding: JSON.parse(json)

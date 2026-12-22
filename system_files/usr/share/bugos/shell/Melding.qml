@@ -59,7 +59,7 @@ Rectangle {
         property string uitleg: ""
         readonly property alias hovered: buttonMouse.containsMouse
         signal geklikt()
-        activeFocusOnTab: kaart.activeFocusOnTab
+        activeFocusOnTab: kaart.activeFocusOnTab || activeFocus
         Accessible.role: Accessible.Button
         Accessible.name: uitleg
         Accessible.onPressAction: geklikt()
