@@ -120,6 +120,12 @@ def _json(text: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _failed(code: int, out: str) -> bool:
+    """Did fwupdmgr give an error instead of an answer? With --json an error is JSON as well: {"Error": {"Message": ...}}.
+    Exit code 2 is an answer: nothing to do (no devices, no updates)."""
+    return code not in (0, 2) and (not _json(out) or "Error" in _json(out))
+
+
 def _plain(html: str) -> str:
     """The LVFS release notes ('<p>Fixes</p><ul><li>a</li></ul>') as plain text."""
     text = re.sub(r"<li>\s*", "- ", html or "")
@@ -202,15 +208,15 @@ def check(refresh_first: bool = True) -> FirmwareState:
     if refresh_first:
         state.refreshed = refresh()
     code, out, err = _run(["get-devices", "--json"], 60)
-    if code != 0 and not _json(out):
-        state.error = "daemon" if code != 2 else ""
+    if _failed(code, out):
+        state.error = "daemon"
         return state
     state.devices = parse_devices(out)
     code, out, err = _run(["get-updates", "--json"], 60)
-    if code == 0 or _json(out):
+    if not _failed(code, out):
         updates = parse_updates(out)
         state.checked = True
-    elif code == 2 or any(w in (out + err).lower() for w in NOTHING):
+    elif any(w in (out + err).lower() for w in NOTHING):
         updates = {}
         state.checked = True
     else:

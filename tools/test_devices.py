@@ -319,6 +319,13 @@ UPDATES = {"Devices": [
 (FW / "updates.json").write_text(json.dumps(UPDATES, indent=2))
 (BIN / "fwupdmgr").write_text(f"""#!/bin/sh
 printf '%s\\n' "$*" >> "{LOG}"
+# What the real fwupdmgr 2.1.9 says with --json when fwupd does not answer, and when there is no device at all.
+if [ -e "{FW}/dead" ]; then
+  printf '{{\\n  "Error": {{\\n    "Domain": "g-io-error-quark",\\n    "Code": 1,\\n    "Message": "Failed to connect to daemon"\\n  }}\\n}}\\n'; exit 1
+fi
+if [ -e "{FW}/no-devices" ] && [ "$1" != refresh ]; then
+  printf '{{\\n  "Error": {{\\n    "Domain": "FwupdError",\\n    "Code": 9,\\n    "Message": "No detected devices"\\n  }}\\n}}\\n'; exit 2
+fi
 case "$1" in
   refresh)
     if [ -e "{FW}/offline" ]; then echo "Failed to download https://cdn.fwupd.org/downloads/firmware.xml.zst: Could not resolve host" >&2; exit 1; fi
@@ -491,6 +498,15 @@ check(state.checked and not state.updates and state.refreshed is False,
       "no updates (exit 2) and no internet for the refresh: checked, nothing to do, refresh failed")
 (FW / "none").unlink()
 (FW / "offline").unlink()
+# With --json an error is JSON too: it counted as an answer without devices (B050).
+(FW / "dead").touch()
+state = fw.check()
+check(state.error == "daemon" and not state.checked, f"fwupd does not answer: an error, not 'no updates' ({state})")
+(FW / "dead").unlink()
+(FW / "no-devices").touch()
+state = fw.check()
+check(not state.error and state.checked and not state.devices, f"no device with firmware: nothing to do, no error ({state})")
+(FW / "no-devices").unlink()
 check(fw.update_command(SYSTEM_ID)[1:] == ["update", SYSTEM_ID, "--assume-yes", "--no-reboot-check",
                                            "--no-unreported-check", "--no-metadata-check"],
       "update: one device, not interactive, never restarts by itself")
@@ -682,6 +698,13 @@ wait_for_checks()
 texts = page_texts()
 check("All drivers are working" in texts and "BugOS 2026.12.11 is up to date, and so are the drivers." in texts
       and "Firmware: everything is up to date." in texts, "Check again: all drivers working, BugOS and firmware up to date")
+(FW / "dead").touch()
+next(b for h in w.lokaal_kaarten for b in h.findChildren(QPushButton) if b.objectName() == "drivers_opnieuw").click()
+wait_for_checks()
+texts = page_texts()
+check("The firmware service does not answer" in texts and "No firmware to update" not in texts
+      and "Firmware: cannot be checked here." in texts, "Check again when fwupd does not answer: the page says so")
+(FW / "dead").unlink()
 
 # Narrow window (150 % on a small laptop): the page never scrolls sideways.
 w.resize(760, 700)
