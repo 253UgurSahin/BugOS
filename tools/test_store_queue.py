@@ -352,6 +352,41 @@ klopt(w.isVisible() and not w.queue_busy() and "failed" in w.melding.tekst.text(
       f"close: something failed: the Store stays open, so you see what ({w.melding.tekst.text()!r})")
 os.environ.pop("QUEUE_FAIL")
 w.sluit_na = False
+
+# ============================================================== 7. removing fails: the message stays on screen ===
+# Every redraw of the list erased a message that was not green, so 'Removing X did not work.' was gone before you could
+# read it (B046). An Android app while Android itself is not there, and an app straight from its maker.
+import json  # noqa: E402
+
+_starters = THUIS / ".local" / "share" / "applications"
+_starters.mkdir(parents=True, exist_ok=True)
+(_starters / "waydroid.org.example.chess.desktop").write_text(
+    "[Desktop Entry]\nType=Application\nName=Chess\nExec=waydroid app launch org.example.chess\n")
+_claude = next(a for a in CAT["apps"] if a["id"] == "com.anthropic.Claude")
+_direct = THUIS / ".local" / "share" / "bugos" / "direct" / _claude["id"]
+(_direct / "app").mkdir(parents=True)
+(_direct / "state.json").write_text(json.dumps({"id": _claude["id"], "version": "1.0", "exec": "x"}))
+w.direct_installed = winkel.direct.installed_ids() & set(w.direct_apps)
+w.installed |= w.direct_installed
+winkel.vraag_ja = lambda *a, **k: True   # 'Remove Chess?' -> Remove
+winkel.DIRECT_CMD = [sys.executable, "-c", "raise SystemExit(1)"]   # bugos-store-direct cannot remove it
+w.lijst.kies("_mijn")
+w.lokaal_laden()
+klopt(wacht(lambda: any(a["id"] == "android:org.example.chess" for a in w.lokaal)), "My apps: the Android app is there")
+w.verwijder_lokaal(next(a for a in w.lokaal if a["id"] == "android:org.example.chess"))
+wacht(lambda: w.lokaal_bezig is None)
+even(300)   # the list is read again in the background, and then drawn again
+klopt(w.melding.isVisibleTo(w) and w.melding.tekst.text() == "Removing Chess did not work.",
+      f"remove fails (Android app): the message is still there after the redraw ({w.melding.tekst.text()!r})")
+w.verwijder(_claude, False)
+klopt(rust(w) and w.melding.isVisibleTo(w) and "Removing Claude" in w.melding.tekst.text()
+      and "did not work" in w.queue_item(_claude["id"]).message,
+      f"remove fails (app from its maker): the message is there, and Downloads has the reason ({w.melding.tekst.text()!r}, "
+      f"{w.queue_item(_claude['id']).message!r})")
+w.toon()
+_stays = w.melding.isVisibleTo(w)
+w.lijst.kies("aanbevolen")
+klopt(_stays and not w.melding.isVisibleTo(w), "a failure stays when the list is drawn again, and goes with another topic")
 w.hide()
 
 print(f"\nFailures: {fouten}")

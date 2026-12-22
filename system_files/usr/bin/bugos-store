@@ -4157,9 +4157,9 @@ class Winkel(Venster):
         elif self.bezig_met is not None and not getattr(self, "sluit_na", False):   # 'gaat vanzelf dicht' laten staan (U344)
             # Wordt er iets geïnstalleerd? Dan die melding terug (een zoekopdracht zonder uitkomst verving hem) (U333).
             self.melding.zet(self.bezig_tekst(self.naam_van(self.bezig_met)), "bezig")
-        elif self.melding.soort != "goed" or self.melding_weg:
-            # Een melding dat iets gelukt is ('VLC is geïnstalleerd') blijft staan als de lijst opnieuw getekend
-            # wordt (na installeren), maar niet meer na een nieuwe zoekopdracht of een ander onderwerp (C-12).
+        elif self.melding.soort not in ("goed", "fout") or self.melding_weg:
+            # How something went ('VLC is installed', 'Removing Chess did not work') stays when the list is drawn again,
+            # but not after a new search or another topic (C-12).
             self.melding.zet("")
         self.melding_weg = False
         if self.kaarten and self.passende_kolommen() < self.kolommen:
