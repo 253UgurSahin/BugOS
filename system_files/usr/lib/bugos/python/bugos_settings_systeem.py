@@ -549,7 +549,8 @@ class UpdatesPagina(Schakelaars, Blad):
             self.held_klein.setText(t("Je bent helemaal bij", "You're up to date") if self.bij_om else
                                     t("Je gebruikt", "You are using"))
             self.held_versie.setText(f"BugOS {mooie_versie(versie()) or '?'}")
-            self.held_zin.setText(t("Updates gaan vanzelf. Je hoeft niets te doen.",
+            self.held_zin.setText("" if self.auto_onbekend else   # not read yet: say nothing (B135)
+                                  t("Updates gaan vanzelf. Je hoeft niets te doen.",
                                     "Updates happen by themselves. You don't have to do anything.")
                                   if self.auto is not None and self.auto.isChecked() else
                                   t("Jij kiest wanneer. BugOS meldt het als er een update is.",
@@ -688,10 +689,13 @@ class UpdatesPagina(Schakelaars, Blad):
             return
 
         def klaar(aan) -> None:
-            if self.auto_onbekend and aan is not None and not getattr(self, "bezig_keuze", False):
+            first, self.auto_onbekend = self.auto_onbekend, False
+            busy = getattr(self, "bezig_keuze", False)
+            if first and aan is not None and not busy:
                 self.zet_auto(aan)
-            self.auto_onbekend = False
-            if not getattr(self, "bezig_keuze", False):
+            else:
+                self.zet_held()
+            if not busy:
                 self.auto.setEnabled(True)
         op_achtergrond(self, lambda: status_van("bugos-updates") or not bestaat("bugos-updates"), klaar)
 

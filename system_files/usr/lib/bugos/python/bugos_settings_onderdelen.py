@@ -347,20 +347,22 @@ class Regelaar(QWidget):
 
     veranderd = Signal(int)
 
-    def __init__(self, waarde: int = 50):
+    def __init__(self, waarde: int | None = None):
+        """waarde None: not read yet. No number and nothing to drag until zet() says how it is (B135)."""
         super().__init__()
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(12)
         self.balk = QSlider(Qt.Orientation.Horizontal)
         self.balk.setRange(0, 100)
-        self.balk.setValue(waarde)
+        self.balk.setValue(waarde or 0)
+        self.balk.setEnabled(waarde is not None)
         # Smaller mag tot 120 px (was 220): op een half scherm (640 px) hield de schuifbalk de pagina anders breder
         # dan het venster (B-02). Met ruimte genoeg wordt hij gewoon breder (rekfactor 1).
         self.balk.setMinimumWidth(px(120))
         self.balk.setCursor(Qt.CursorShape.PointingHandCursor)
         lay.addWidget(self.balk, 1)
-        self.getal = label(f"{waarde}%", "kop3", wrap=False)
+        self.getal = label("" if waarde is None else f"{waarde}%", "kop3", wrap=False)
         self.getal.setFixedWidth(px(52))   # '100%' past, ook met grote letters (U085)
         self.getal.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         lay.addWidget(self.getal)
@@ -374,6 +376,7 @@ class Regelaar(QWidget):
         self.balk.blockSignals(True)
         self.balk.setValue(waarde)
         self.balk.blockSignals(False)
+        self.balk.setEnabled(True)
         self.getal.setText(f"{waarde}%")
 
 

@@ -51,7 +51,7 @@ class GeluidPagina(Blad):
 
     def bouw(self) -> None:
         g = self.kaart()
-        self.regelaar = Regelaar(50)
+        self.regelaar = Regelaar()
         self.regelaar.veranderd.connect(lambda w: op_achtergrond(self, lambda: bi.zet_volume(w), lambda _u: None))
         g.voeg(Rij("geluid", t("Volume", "Volume"), "", self.regelaar))
         self.stil = schuifje(False, lambda aan: op_achtergrond(self, lambda: bi.zet_stil(aan), lambda _u: None))
@@ -63,7 +63,7 @@ class GeluidPagina(Blad):
         # 'Volume' kort blijft en de regel ook op 150 % past (review I7); zoeken op 'microfoon' komt hier (U166).
         self.lay.addWidget(sectie(t("Microfoon", "Microphone"), wrap=True))
         self.mic_kaart = kaart_zonder_kop(self.lay)
-        self.mic_regelaar = Regelaar(80)
+        self.mic_regelaar = Regelaar()
         self.mic_regelaar.veranderd.connect(
             lambda w: op_achtergrond(self, lambda: bi.zet_microfoon_volume(w), lambda _u: None))
         self.mic_kaart.voeg(Rij(MIC, t("Volume", "Volume"), "", self.mic_regelaar))
@@ -470,7 +470,7 @@ class SchermPagina(Blad):
         self._gekozen = None         # het scherm onder 'Instellen voor' (naam van de aansluiting)
         self._stand_opties = self._kies_opties = None
         g = self.kaart()
-        self.helder = Regelaar(70)
+        self.helder = Regelaar()
         self.helder.veranderd.connect(lambda w: op_achtergrond(self, lambda: bi.zet_helderheid(w), lambda _u: None))
         self.helder_rij = Rij("zon", t("Helderheid", "Brightness"), "", self.helder)
         g.voeg(self.helder_rij)

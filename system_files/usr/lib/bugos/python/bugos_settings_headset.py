@@ -53,7 +53,7 @@ class HeadsetPage(Blad):
         self.card = self.kaart()
         self.name_row = Rij("koptelefoon", "", "")
         self.card.voeg(self.name_row)
-        self.sidetone = Regelaar(0)
+        self.sidetone = Regelaar()
         self.sidetone.veranderd.connect(lambda p: self.change(bh.SIDETONE, bh.sidetone_level(p)))
         self.sidetone_row = Rij("microfoon", t("Meeluisteren", "Sidetone"),
                                 t("Je eigen stem in de headset horen", "Hear your own voice in the headset"), self.sidetone)

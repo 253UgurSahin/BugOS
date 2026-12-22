@@ -411,8 +411,9 @@ class GraphicsCardPage(Blad):
         self.live = QTimer(self)
         self.live.setInterval(2000)
         self.live.timeout.connect(self.show_fan_now)
+        # What this card has is known after ververs(); until then no sliders that go away again (B135).
         for w in (self.upscaling_title, self.upscaling_card, self.curve_box, self.clock_row, self.voltage_row,
-                  self.mclk_row, self.lock_row, self.unlock_row):
+                  self.mclk_row, self.lock_row, self.unlock_row, self.tuning_title, self.tuning_card, self.buttons):
             w.hide()
 
     # ------------------------------------------------------------------------------------------- loading ---

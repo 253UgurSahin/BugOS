@@ -831,6 +831,49 @@ for _what in ("pc", "laptop"):
 klopt(not any(_first["pc"].values()) and all(_first["laptop"].values()),
       "B134: battery, lid, brightness, Wi-Fi and Bluetooth are there from the first moment on a laptop, and never on a PC "
       f"without them ({_first})")
+# B135: nothing made up while a page is still reading. Sound said 50% and 80% before it knew, Display 70%, Updates 'You
+# choose when' while updates are automatic, and Graphics card showed sliders that a card without tuning does not have.
+from bugos_settings_gpu import GraphicsCardPage  # noqa: E402
+from bugos_settings_headset import HeadsetPage  # noqa: E402
+from bugos_settings_scherm import GeluidPagina  # noqa: E402
+
+_sound, _display = GeluidPagina(venster), SchermPagina(venster)
+_sliders = [_sound.regelaar, _sound.mic_regelaar, _display.helder, HeadsetPage(venster).sidetone]
+_before = [(r.getal.text(), r.balk.isEnabled()) for r in _sliders]
+_sound.toon((40, False, [], bi.Microfoon(True, 100, False, [bi.Ingang("mic", "Mic", True)])))
+klopt(_before == [("", False)] * 4 and (_sound.regelaar.getal.text(), _sound.regelaar.balk.value(),
+                                        _sound.mic_regelaar.getal.text()) == ("40%", 40, "100%")
+      and _sound.regelaar.balk.isEnabled(), f"B135: a slider has no number until the real one is known ({_before})")
+
+_real, _lines = (_sys.versies, _sys.kan_terug, _sys.status_van, _sys.bestaat), {}
+try:
+    _sys.versies, _sys.kan_terug, _sys.bestaat = (lambda: (None, None)), (lambda: False), (lambda _program: True)
+    for _is_auto in (True, False):
+        _sys.status_van = lambda _program, a=_is_auto: a
+        bi.VOORBEELD = False
+        _page = _sys.UpdatesPagina(venster)
+        _page.kijk_lopend = _page.zoek = lambda *_a, **_k: None   # no question to a real update server
+        _page.zet_held()
+        _line = _page.held_zin.text()
+        _page.ververs()
+        QThreadPool.globalInstance().waitForDone(3000)
+        app.processEvents()
+        bi.VOORBEELD = True
+        _lines[_is_auto] = (_line, _page.held_zin.text(), _page.auto.isEnabled())
+        _page.deleteLater()
+finally:
+    bi.VOORBEELD = True
+    _sys.versies, _sys.kan_terug, _sys.status_van, _sys.bestaat = _real
+klopt(_lines == {True: ("", "Updates gaan vanzelf. Je hoeft niets te doen.", True),
+                 False: ("", "Jij kiest wanneer. BugOS meldt het als er een update is.", True)},
+      f"B135: Updates says how updates go when it knows, not the opposite first ({_lines})")
+
+_card = GraphicsCardPage(venster)
+klopt(not any(w.isVisibleTo(_card) for w in (_card.tuning_title, _card.tuning_card, _card.buttons)),
+      "B135: Graphics card shows no tuning until it knows that the card can do it")
+for _page in (_sound, _display, _card):
+    _page.deleteLater()
+
 # U156: een energieprofiel dat niet lukt: de pagina leest opnieuw wat echt aan staat.
 venster.ga_naar("energie")
 wacht()
