@@ -43,6 +43,8 @@ fi
 LOG_MAP="${XDG_CACHE_HOME:-$HOME/.cache}/bugos"
 mkdir -p "$LOG_MAP" 2>/dev/null || LOG_MAP="${TMPDIR:-/tmp}"
 LOG="$LOG_MAP/jar.log"
+# A new log for every start, with the one before it in jar.log.1 (as bugos-exe does): some programs write a lot.
+mv -f -- "$LOG" "$LOG.1" 2>/dev/null
 {
     echo "=== $(date '+%F %T') $BESTAND"
 } >>"$LOG" 2>/dev/null || LOG=/dev/null

@@ -49,6 +49,15 @@ draai "$JAR" >/dev/null
 klopt 'grep -q "no display" "$TMP/dialogen" && ! grep -q "B.java" "$TMP/dialogen" && grep -q "jar.log" "$TMP/dialogen"' \
     "another error: Java's own words (without the stack lines) and where the log is"
 
+# The log: a new one for every start, with the one before it in jar.log.1. It grew with every start, and a launcher
+# writes the whole log of the game there (B054).
+export XDG_CACHE_HOME="$TMP/cache"
+nep java 'head -c 300000 /dev/zero | tr "\0" x; echo; echo "start $(cat "'"$TMP"'/start")"; echo "warning" >&2'
+for n in 1 2 3; do echo "$n" >"$TMP/start"; draai "$JAR" >/dev/null; done
+logs="$(cd "$TMP/cache/bugos" && for f in jar.log*; do echo "$f: $(grep -a "^start" "$f" | tr '\n' ' ')$(($(stat -c %s "$f") / 100000))00 kB"; done)"
+klopt '[ "$logs" = "jar.log: start 3 300 kB
+jar.log.1: start 2 300 kB" ] && grep -qx warning "$TMP/cache/bugos/jar.log"' "the log has the last start, and jar.log.1 the one before it (${logs//$'\n'/, })"
+
 # 4. No Java at all, and a file that is not there.
 export BUGOS_JAVA=""
 : >"$TMP/dialogen"
