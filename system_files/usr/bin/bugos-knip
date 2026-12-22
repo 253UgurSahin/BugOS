@@ -1432,7 +1432,7 @@ class Bewerker(QWidget):
             return
         self.hide()
         # Even wachten tot dit venster echt weg is (anders staat het op de foto), of zo lang als je koos.
-        QTimer.singleShot(max(350, seconden * 1000), lambda: knippen(self))
+        snip_in(max(350, seconden * 1000), self)
 
 
 def streepje() -> QFrame:
@@ -1676,6 +1676,11 @@ class Lifetime:
         return any(w.isVisible() and w.windowType() in (Qt.WindowType.Window, Qt.WindowType.Dialog)
                    for w in QApplication.topLevelWidgets())
 
+    def in_use(self) -> bool:
+        """The screen is frozen, a snip is still to come (New > In 3 seconds hides the editor until then: B534), or a
+        window is open."""
+        return "knipper" in ACTIEF or "soon" in ACTIEF or self.windows_open()
+
     def needed(self) -> bool:
         """Still something to keep: the clipboard, or a notification that can be clicked."""
         n = ACTIEF.get("notices")
@@ -1688,8 +1693,8 @@ class Lifetime:
 
     def check(self) -> None:
         """After a window closed, the clipboard changed or a notification was used: stop when nothing needs us."""
-        if ACTIEF.get("knipper") is not None or self.windows_open():
-            self.cap.stop()      # in use: the hour starts when its windows have closed
+        if self.in_use():
+            self.cap.stop()      # the hour starts when its windows have closed
             return
         if self.needed():
             if not self.cap.isActive():
@@ -1698,8 +1703,8 @@ class Lifetime:
         self.app.quit()
 
     def expire(self) -> None:
-        if ACTIEF.get("knipper") is not None or self.windows_open():
-            return       # in use again: window_closed() starts the hour anew when its windows close
+        if self.in_use():
+            return       # window_closed() starts the hour anew when its windows close
         n = ACTIEF.get("notices")
         if n is not None:
             n.close_all()
@@ -1720,7 +1725,9 @@ def notices() -> Notices:
 
 # ======================================================================================================= het geheel
 
-ACTIEF: dict[str, object] = {}   # the frozen screen that is open now (one at a time), the lifetime and the notices
+# One at a time: the frozen screen that is open now ("knipper") and the snip that is still to come ("soon": its timer and
+# the editor that waits for it, or None). And the lifetime and the notices.
+ACTIEF: dict[str, object] = {}
 BEWERKERS: list[Bewerker] = []   # the editor windows of this process (kept here so Python does not delete them)
 
 
@@ -1749,6 +1756,30 @@ def toon_bewerker(bw: Bewerker) -> None:
     bw.raise_()
     bw.activateWindow()
     bw.doek.setFocus()
+
+
+def snip_in(ms: int, bewerker: Bewerker | None = None) -> None:
+    """Take the picture (knippen) after this long. Asked again while one is still to come: the new time counts. The editor
+    that was waiting for the old one gets this snip, or is back at once when this one is for another editor."""
+    if "soon" in ACTIEF:
+        old, waiting = ACTIEF.pop("soon")
+        old.stop()
+        old.deleteLater()
+        if bewerker is None:
+            bewerker = waiting
+        elif waiting is not None and waiting is not bewerker:
+            waiting.show()
+    timer = QTimer(QApplication.instance())
+    timer.setSingleShot(True)
+    timer.timeout.connect(snip_now)
+    ACTIEF["soon"] = (timer, bewerker)
+    timer.start(ms)
+
+
+def snip_now() -> None:
+    timer, bewerker = ACTIEF.pop("soon")
+    timer.deleteLater()
+    knippen(bewerker)
 
 
 def geen_foto(bewerker: Bewerker | None) -> None:
@@ -1849,7 +1880,7 @@ def main(args: list[str]) -> int:
         pad = Path(args[2]).expanduser()
         QTimer.singleShot(0, lambda: bewerk(pad) or lifetime().check())
     else:
-        QTimer.singleShot(seconden * 1000, lambda: knippen(None))
+        snip_in(seconden * 1000)
     code = app.exec()
     ACTIEF.clear()
     return code

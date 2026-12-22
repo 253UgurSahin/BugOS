@@ -974,6 +974,39 @@ klopt(_before <= _lt.CAP_MS - 250 and not _while_open and _lt.cap.isActive()
       f"lifetime: the hour starts anew when its last window closes ({_before} -> {_lt.cap.remainingTime()})")
 _lt.cap.stop()
 
+# B534: New > In 3 seconds hides the editor until the photo. Copying something in another program meanwhile (or an hour that
+# is over) ended the program: no frozen screen, and the editor was gone.
+_quits.clear()
+_lt.clipboard = FakeClipboard(False)
+_bw = knip.bewerk(_file)
+_bw.nieuw_knipsel(1)
+wacht(20)
+_lt.check()
+_lt.expire()
+klopt(not _quits and not _bw.isVisible() and "knipper" not in knip.ACTIEF,
+      "B534: a snip that is still to come keeps the program, also when something is copied elsewhere")
+wacht(1200)
+klopt("knipper" in knip.ACTIEF, "B534: ... and it comes")
+QTest.keyClick(knip.ACTIEF["knipper"].lagen[0], Qt.Key.Key_Escape)
+wacht(30)
+klopt(_bw.isVisible() and "soon" not in knip.ACTIEF, "B534: ... Esc: the editor is back")
+_other = knip.bewerk(_quick)
+_bw.nieuw_knipsel(1)
+_other.nieuw_knipsel(0)
+klopt(_bw.isVisible() and not _other.isVisible(), "B534: New in another editor meanwhile: that one waits now, and the first is back")
+wacht(1200)
+_layers = [w for w in QApplication.topLevelWidgets() if isinstance(w, knip.Laag) and w.isVisible()]
+klopt(len(_layers) == 1, f"B534: ... and there is one frozen screen, not two ({len(_layers)})")
+for laag in _layers:
+    QTest.keyClick(laag, Qt.Key.Key_Escape)
+wacht(30)
+klopt(_bw.isVisible() and _other.isVisible(), "B534: ... Esc: both editors are there")
+_bw.close()
+_other.close()
+_quits.clear()
+_lt.check()
+klopt(_quits == [True], "B534: ... and with nothing to come any more the program can stop")
+
 # --------------------------------------------------------------------- the real D-Bus notifier against a fake service
 # On the private session bus of this test (when dbus-daemon is there): a fake org.freedesktop.Notifications (as strict
 # about types as the BugOS shell, which also uses QtDBus) answers Notify and clicks 'Edit' itself.

@@ -394,7 +394,8 @@ as before. What changed (December 2026) is what happens after you let go of the 
   centre; once the sender has stopped, a click does nothing (the card just goes). So bugos-knip stays, invisibly, while
   it owns the clipboard or its card can still be clicked (until it is used or closed), at most an hour after its last
   window closed (an editor opened later from the card starts that hour again); then it closes its own cards (no dead
-  card is left behind) and stops. Without a notification service it just copies and saves, silently.
+  card is left behind) and stops. It also stays while a snip is still to come (`snip_in`): 'New' in 3 or 10 seconds
+  hides the editor until then. Without a notification service it just copies and saves, silently.
 - Tested: `tools/test_knip.py` (the toolbar and its place, drawing at 200 %, Esc, Done with a fake notifier, the click,
   `--bewerk`, the lifetime, and with `dbus-daemon` the real D-Bus notifier against a fake service on a private bus) and
   `tools/test_shell.py` (the picture on the card).
