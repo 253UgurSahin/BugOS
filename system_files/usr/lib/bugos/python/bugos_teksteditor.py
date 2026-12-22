@@ -436,6 +436,12 @@ def count_in_file(path: Path, pat: re.Pattern) -> int:
         return 0
 
 
+def file_id(path: Path) -> tuple[int, int]:
+    """Which file on which disk this name is."""
+    info = path.stat()
+    return info.st_dev, info.st_ino
+
+
 def vervang_in_bestand(pad: Path, pat: re.Pattern, door: str, patroon: bool) -> int:
     """Replace in one file on disk, kept in its own encoding and line endings (and saved safely). How many."""
     gelezen = lees(pad)

@@ -430,6 +430,21 @@ def each_file(folder: Path) -> Iterator[Path]:
                 yield Path(wortel) / n
 
 
+def each_real_file(folder: Path) -> Iterator[tuple[Path, Path]]:
+    """(name, real path) of the same files, each real file once: a link to a file that comes by itself, or by another
+    link, does not count (B438)."""
+    root, links = folder.resolve(), {}
+    for path in each_file(folder):
+        if path.is_symlink():
+            links.setdefault(path.resolve(), path)
+        else:
+            yield path, root / path.relative_to(folder)
+    for real, path in links.items():
+        parts = real.relative_to(root).parts if real.is_relative_to(root) else (".",)
+        if any(p.startswith(".") for p in parts) or VERBORGEN_MAPPEN.intersection(parts[:-1]):
+            yield path, real                     # outside the folder, or in a part of it that each_file leaves out
+
+
 def bestanden_in(map_: Path, max_aantal: int = 5000) -> list[Path]:
     """The first files of a folder, for a list to choose from."""
     return list(itertools.islice(each_file(map_), max_aantal))

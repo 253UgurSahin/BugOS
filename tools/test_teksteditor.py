@@ -810,7 +810,44 @@ klopt(0 < _n == _done < 60 and w4.zoekbalk.teller.text() == f"{_n} keer vervange
       and _seen[-1][1].endswith(" van 60 bestanden"),
       f"Cancel while it replaces: it says how many files are done ({_n}, {_done}, {w4.zoekbalk.teller.text()!r}, {_seen[-1:]})")
 shutil.rmtree(many)
+
+# B438: a file and the links to it are one file: 10 becomes 100, and not 1000.
+site = TMP / "site"
+(site / ".hidden").mkdir(parents=True)
+(TMP / "outside.txt").write_text("10\n")
+(site / "page-1.txt").write_text("10 en 10\n")
+(site / ".hidden" / "h.txt").write_text("10\n")
+for _name, _to in (("current.txt", "page-1.txt"), ("also.txt", "current.txt"), ("out-1.txt", "../outside.txt"),
+                   ("out-2.txt", str(TMP / "outside.txt")), ("in-hidden.txt", ".hidden/h.txt"), ("broken.txt", "gone.txt")):
+    (site / _name).symlink_to(_to)
+w4.zet_map(site)
+w4.zoekbalk.veld.setText("10")
+w4.zoekbalk.door.setText("100")
+vragen.clear()
+_n = w4.vervang_in_map()
+klopt(_n == 4 and vragen[-1] == ("4 keer vervangen in 3 bestanden?", "in-hidden.txt  (1)\nout-1.txt  (1)\npage-1.txt  (2)")
+      and [(x).read_text() for x in (site / "page-1.txt", TMP / "outside.txt", site / ".hidden/h.txt")] ==
+      ["100 en 100\n", "100\n", "100\n"] and (site / "current.txt").is_symlink(),
+      f"in folder: a file that also has links to it is done once ({_n}, {vragen}, {(site / 'page-1.txt').read_text()!r})")
+# Two names of one file on the disk, in a folder where you may only change the file itself.
+(site / "one.txt").write_text("7\n")
+os.link(site / "one.txt", site / "two.txt")
+w4.zoekbalk.veld.setText("7")
+w4.zoekbalk.door.setText("77")
+_real_temp = te.temp_beside
+
+
+def _no_new_files(_path):
+    raise PermissionError(errno.EACCES, "no new files here")
+
+
+te.temp_beside = _no_new_files
+_n = w4.vervang_in_map()
+te.temp_beside = _real_temp
+klopt((site / "one.txt").read_text() == (site / "two.txt").read_text() == "77\n" and _n == 1,
+      f"in folder: two names of the same file: also once ({_n}, {(site / 'one.txt').read_text()!r})")
 w4.zet_map(proj)
+w4.zoekbalk.veld.setText("kat")
 w4.zoek_dicht()
 
 # Compare two files side by side.

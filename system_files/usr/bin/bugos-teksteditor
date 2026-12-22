@@ -2633,10 +2633,10 @@ class Teksteditor(QWidget):
         open_bladen = {b.pad.resolve(): b for b in self.bladen() if b.pad is not None}
         lijst: list[tuple[Path, int]] = []
         progress = FileProgress(self, t("Vervangen in map", "Replace in folder"))
-        for done, pad in enumerate(tc.each_file(kaart)):
+        for done, (pad, real) in enumerate(tc.each_real_file(kaart)):
             if not progress.step(done):
                 break
-            blad = open_bladen.get(pad.resolve())
+            blad = open_bladen.get(real)
             n = te.count_in_file(pad, pat) if blad is None else len(te.treffers(pat, blad.toPlainText()))
             if n:
                 lijst.append((pad, n))
@@ -2662,6 +2662,7 @@ class Teksteditor(QWidget):
             return 0
         gedaan, bestanden, mislukt = 0, 0, []
         open_bladen = {b.pad.resolve(): b for b in self.bladen() if b.pad is not None}
+        written: set[tuple[int, int]] = set()       # (two names of one file on the disk: once is enough)
         progress = FileProgress(self, t("Vervangen in map", "Replace in folder"))
         for done, (pad, _n) in enumerate(lijst):
             if not progress.step(done, len(lijst)):
@@ -2679,8 +2680,11 @@ class Teksteditor(QWidget):
                         c.select(QTextCursor.SelectionType.Document)
                         c.insertText(nieuw)
                         c.endEditBlock()
+                elif te.file_id(pad) in written:
+                    continue
                 else:
                     n = te.vervang_in_bestand(pad, pat, door, patroon)
+                    written.add(te.file_id(pad))
             except (OSError, ValueError, re.error, IndexError):
                 mislukt.append(pad.name)
                 continue
