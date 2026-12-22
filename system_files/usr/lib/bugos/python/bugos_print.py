@@ -343,6 +343,18 @@ def save_pdf(src_fd: int, dst: str) -> bool:
         return False
 
 
+def pdf_complete(path: str | Path) -> bool:
+    """Is this PDF on the disk up to its last line? Qt does not tell when a write failed (a full disk, a network
+    drive that is gone): the functions that draw all say True, and the end of the file is missing."""
+    try:
+        with open(path, "rb") as f:
+            os.fsync(f.fileno())        # a network drive may refuse only now
+            f.seek(-32, os.SEEK_END)
+            return f.read().rstrip().endswith(b"%%EOF")
+    except OSError:
+        return False
+
+
 def lp_program() -> str:
     """lp, or BUGOS_LP (the tests use a fake one)."""
     return os.environ.get("BUGOS_LP") or "lp"

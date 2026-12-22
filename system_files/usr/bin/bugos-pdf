@@ -2664,7 +2664,10 @@ class PdfLezer(QWidget):
                          maat.width(), maat.height())
             p.drawImage(doel, img)
             self._teken_bewerkingen(p, b, pagina, QRectF(doel))
-        p.end()
+        if not p.end():
+            self.melding(t("Afdrukken lukte niet. Staat de printer aan?", "Printing did not work. Is the printer on?"),
+                         "fout")
+            return False
         if klaar:
             self.melding(t("Naar de printer gestuurd.", "Sent to the printer."), "goed")
         return True

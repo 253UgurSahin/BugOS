@@ -442,7 +442,7 @@ def print_document(parent: QWidget | None, request: dict, render, dialog_fn=None
         target = Path(c.pdf_path)
         part = target.with_name(fit_name(target.name, ".part"))
         try:
-            ok = render(pdf_printer(str(part), c, title), pages) and part.exists()
+            ok = render(pdf_printer(str(part), c, title), pages) and bp.pdf_complete(part)
             if ok:
                 part.replace(target)
         except OSError:
@@ -457,7 +457,7 @@ def print_document(parent: QWidget | None, request: dict, render, dialog_fn=None
                                dir=os.environ.get("XDG_RUNTIME_DIR") or None)
     os.close(fd)
     try:
-        if not render(pdf_printer(tmp, c, title), pages):
+        if not render(pdf_printer(tmp, c, title), pages) or not bp.pdf_complete(tmp):
             return "failed", t("Afdrukken lukte niet: het document kon niet worden klaargemaakt.",
                                "Printing did not work: the document could not be prepared.")
         if not bp.send_to_printer(c, tmp, title, (c.extra or {}).get("ppd")):

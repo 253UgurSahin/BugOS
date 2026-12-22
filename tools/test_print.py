@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import json
 import os
+import resource
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -300,6 +302,32 @@ klopt(what == "saved" and Path(detail).is_file() and len(list(LONG.iterdir())) =
 FakeDialog.answer = bp.Choice(result="pdf", pdf_path=str(TMP / "no/such/folder/x.pdf"))
 what, detail = bpd.print_document(None, {"title": "x"}, draw, FakeDialog)
 klopt(what == "failed" and "Opslaan als PDF lukte niet" in detail, "save in a place that does not exist: said plainly")
+
+
+def print_on_a_full_disk(choice: bp.Choice) -> tuple[str, str]:
+    """print_document while no file can become larger than 3000 bytes: the same write error as a full disk gives, and
+    Qt keeps it to itself (QPainter.end() says True)."""
+    FakeDialog.answer = choice
+    limits, handler = resource.getrlimit(resource.RLIMIT_FSIZE), signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (3000, limits[1]))
+    try:
+        return bpd.print_document(None, {"title": "x"}, draw, FakeDialog)
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+        signal.signal(signal.SIGXFSZ, handler)
+
+
+# B515: the PDF that was cut off took the place of the old one, and the app said "Saved as".
+_old = HOME / "Documents/Notes.pdf"
+_before = _old.read_bytes()
+what, detail = print_on_a_full_disk(bp.Choice(result="pdf", pdf_path=str(_old)))
+klopt(what == "failed" and _old.read_bytes() == _before and not list(_old.parent.glob("*.part")),
+      f"B515: save as PDF on a full disk: it says so, and the old file is still there ({what}, {len(_before)} bytes "
+      f"before, {len(_old.read_bytes())} now)")
+(TMP / "own_lp.args").unlink()
+what, detail = print_on_a_full_disk(bp.Choice(printer="HP_LaserJet"))
+klopt(what == "failed" and not (TMP / "own_lp.args").exists() and not list(TMP.glob("bugos-print-*.pdf")),
+      f"B515: print with no room for the temporary file: no cut off document to the printer ({what})")
 FakeDialog.answer = bp.Choice(printer="HP_LaserJet")
 os.environ["BUGOS_LP"] = "/bin/false"
 what, detail = bpd.print_document(None, {"title": "x"}, draw, FakeDialog)
