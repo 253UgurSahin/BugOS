@@ -557,6 +557,9 @@ ONTWERP = {
     "bugos-exe": ("M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4z", "M13 13h7v7h-7z"),
     "bugos-disks": ("M5 4h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM5 13h14a2 2 0 0 1 2 2v3"
                     "a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM7 7.5h1M7 16.5h1", "M15.5 16.5h2"),
+    # "Open link" (bugos-open-link): a globe. Under the name that KDE and other apps use for a web browser.
+    "internet-web-browser": ("M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0M12 3.5c-2.4 2.4-3.6 5.2-3.6 8.5s1.2 6.1 3.6 8.5"
+                             "c2.4-2.4 3.6-5.2 3.6-8.5s-1.2-6.1-3.6-8.5z", "M5.2 12h13.6"),
 }
 for _naam, (_hoofd, _accent) in ONTWERP.items():
     APPS[_naam] = (_ontwerp(_hoofd, _accent), {})

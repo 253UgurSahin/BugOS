@@ -29,6 +29,7 @@ apps/24/filelight.svg
 apps/24/firewall-config.svg
 apps/24/help-browser.svg
 apps/24/htop.svg
+apps/24/internet-web-browser.svg
 apps/24/kate.svg
 apps/24/kdeconnect.svg
 apps/24/kfind.svg
@@ -87,6 +88,7 @@ apps/24@2x/filelight.svg
 apps/24@2x/firewall-config.svg
 apps/24@2x/help-browser.svg
 apps/24@2x/htop.svg
+apps/24@2x/internet-web-browser.svg
 apps/24@2x/kate.svg
 apps/24@2x/kdeconnect.svg
 apps/24@2x/kfind.svg
@@ -189,6 +191,7 @@ apps/scalable/filelight.svg
 apps/scalable/firewall-config.svg
 apps/scalable/help-browser.svg
 apps/scalable/htop.svg
+apps/scalable/internet-web-browser.svg
 apps/scalable/kate-symbolic.svg
 apps/scalable/kate.svg
 apps/scalable/kdeconnect-symbolic.svg

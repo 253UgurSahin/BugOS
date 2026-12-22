@@ -152,7 +152,11 @@ for d in desktops:
     ini = configparser.ConfigParser(interpolation=None, strict=False)
     ini.read(d, encoding="utf-8")
     icoon = ini.get("Desktop Entry", "Icon", fallback="")
-    if icoon.startswith("bugos") and not list(THEMA.glob(f"*/*/{icoon}.svg")) \
+    # The same rule as tools/test_image.sh 5: also the icon of our own launchers that has another name (B428); an app that
+    # only shows once its Flatpak is there brings its own.
+    own = icoon.startswith("bugos") or (d.name.startswith("bugos-") and not ini.get(
+        "Desktop Entry", "TryExec", fallback="").startswith("/var/lib/flatpak/exports/bin/"))
+    if own and not list(THEMA.glob(f"*/*/{icoon}.svg")) \
             and f"/usr/share/icons/hicolor/scalable/apps/{icoon}.svg" not in BOUW:
         ontbreekt.append(f"{d.name}: {icoon}")
 klopt(not ontbreekt, f"pictogrammen: elk BugOS-app-pictogram bestaat ({len(desktops)} .desktop-bestanden)"
