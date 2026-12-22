@@ -33,12 +33,14 @@ BUGOS_PHONE_LINK_HELPER (the firewall helper's path), DBUS_SESSION_BUS_ADDRESS (
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import shutil
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -580,12 +582,43 @@ def _save_paused(paused: dict[str, list[str]]) -> None:
         log(f"cannot write {paused_path()}: {e}", warning=True)
 
 
+@contextmanager
+def _one_at_a_time():
+    """Settings and the agent sync at the same moment when the daemon starts. The second one waits for the first: together
+    they lost part of the list of plugins to switch on again."""
+    try:
+        config_dir().mkdir(parents=True, exist_ok=True)
+        lock = open(config_dir() / "phone-link.lock", "w")   # noqa: SIM115  (kept open while it is locked)
+    except OSError as e:
+        log(f"no lock: {e}", warning=True)
+        yield
+        return
+    with lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def _switched_on(d: Device) -> list[str]:
+    """The plugins that are switched on for a device. Not 'loaded': a device that is away has nothing loaded, and all of
+    these start when it comes back (B169)."""
+    def on(plugin: str) -> bool:
+        if plugin in d.enabled:
+            return d.enabled[plugin]
+        ok, values = call(device_path(d.id), DEVICE_IFACE, "isPluginEnabled", "s", plugin)
+        return bool(values[0]) if ok and values else plugin in d.loaded
+    return [p for p in d.supported if on(p)]
+
+
 def sync_devices(cfg: dict, found: list[Device] | None = None) -> None:
     """Make the paired devices do what the settings say (see the module docstring). Idempotent: Settings runs it
     after a change, the agent when the daemon starts and when a device is paired."""
     if SAMPLE or not running():
         return
-    found = devices() if found is None else found
+    with _one_at_a_time():
+        _sync(cfg, devices() if found is None else found)
+
+
+def _sync(cfg: dict, found: list[Device]) -> None:
     paused = _load_paused()
     folder = save_folder(cfg)
     for d in found:
@@ -593,13 +626,14 @@ def sync_devices(cfg: dict, found: list[Device] | None = None) -> None:
             continue
         write_incoming_path(d.id, folder)
         if d.phone:
-            if not device_wanted(cfg, d) and d.id not in paused:
-                was_on = [p for p in d.loaded]
+            if not device_wanted(cfg, d):
+                was_on = _switched_on(d)
                 for p in was_on:
                     set_plugin(d.id, p, False)
-                paused[d.id] = was_on
-                log(f"{d.id}: phone paused while Phone Link is off ({len(was_on)} plugins)")
-            elif device_wanted(cfg, d) and d.id in paused:
+                if was_on:
+                    paused[d.id] = sorted({*paused.get(d.id, []), *was_on})
+                    log(f"{d.id}: phone paused while Phone Link is off ({len(was_on)} plugins)")
+            elif d.id in paused:
                 for p in paused.pop(d.id):
                     set_plugin(d.id, p, True)
                 log(f"{d.id}: phone resumed")
@@ -608,7 +642,7 @@ def sync_devices(cfg: dict, found: list[Device] | None = None) -> None:
             if "kdeconnect_share" in d.supported and d.enabled.get("kdeconnect_share", "kdeconnect_share" in d.loaded) \
                     != share_on:
                 set_plugin(d.id, "kdeconnect_share", share_on)
-            for p in d.loaded:
+            for p in _switched_on(d):
                 if p not in NEARBY_PLUGINS:
                     set_plugin(d.id, p, False)
     _save_paused(paused)

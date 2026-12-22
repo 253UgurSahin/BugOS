@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -263,6 +264,7 @@ XML = """<node>
 <interface name="test.Control">
  <method name="Received"><arg type="s" direction="in"/><arg type="s" direction="in"/></method>
  <method name="Requests"><arg type="as" direction="in"/></method>
+ <method name="Reachable"><arg type="s" direction="in"/><arg type="b" direction="in"/></method>
  <method name="Action"><arg type="u" direction="in"/><arg type="s" direction="in"/></method>
  <method name="State"><arg type="s" direction="out"/></method></interface>
 </node>"""
@@ -309,7 +311,8 @@ def method(c, sender, path, iface, name, params, inv):
     elif iface == "org.kde.kdeconnect.device":
         d = DEV[path.rsplit("/", 1)[1]]
         if name == "loadedPlugins":
-            out = GLib.Variant("(as)", ([p for p in d["on"] if p in d["supportedPlugins"]],))
+            # As in the real one: nothing is loaded for a device that is away, also when it is switched on.
+            out = GLib.Variant("(as)", ([p for p in d["on"] if p in d["supportedPlugins"] and d["isReachable"]],))
         elif name == "isPluginEnabled":
             out = GLib.Variant("(b)", (args[0] in d["on"],))
         elif name == "setPluginEnabled":
@@ -338,6 +341,8 @@ def method(c, sender, path, iface, name, params, inv):
     elif name == "Received":
         conn.emit_signal(None, ROOT + "/devices/" + args[0] + "/share", "org.kde.kdeconnect.device.share",
                          "shareReceived", GLib.Variant("(s)", (args[1],)))
+    elif name == "Reachable":
+        DEV[args[0]]["isReachable"] = args[1]
     elif name == "Requests":
         state["requests"] = list(args[0])
         for dev in args[0]:
@@ -515,6 +520,47 @@ else:
     check(sorted(st["pixel_1"]["on"]) == sorted(paused["pixel_1"]) and not pl.paused_path().exists(),
           "Phone Link on again: the phone's plugins come back as they were")
     check(st["desk_1"]["on"] == ["kdeconnect_ping"], "Nearby sharing off: a computer cannot share")
+    # B169: a phone that is away has nothing loaded. BugOS then switched off nothing, wrote down that it was paused, and
+    # when the phone came back it could type, read the clipboard and so on while Phone Link was off.
+    before = sorted(st["pixel_1"]["on"])
+    for how in ("away", "paused by the old version, that switched off nothing"):
+        control("Reachable", "sb", "pixel_1", "false" if how == "away" else "true")
+        if how != "away":
+            pl.paused_path().write_text('{"pixel_1": []}')
+        cfg = pl.save({"phone_link": False, "nearby": "mine"})
+        pl.sync_devices(cfg)
+        control("Reachable", "sb", "pixel_1", "true")
+        still_on = fake_state()["devices"]["pixel_1"]["on"]
+        remembered = sorted(json.loads(pl.paused_path().read_text()).get("pixel_1", []))
+        check(still_on == [] and remembered == before,
+              f"B169: Phone Link off, the phone was {how}: nothing works when it comes back ({still_on})")
+        cfg = pl.save({"phone_link": True, "nearby": "mine"})
+        pl.sync_devices(cfg)
+        check(sorted(fake_state()["devices"]["pixel_1"]["on"]) == before and not pl.paused_path().exists(),
+              f"B169: Phone Link on again: everything comes back ({how})")
+    # Settings and the agent (which starts with the daemon) do this at the same moment: what the first one switched off has
+    # to be in the list, or it never comes back.
+    slow = pl.set_plugin
+    pl.set_plugin = lambda *a: (time.sleep(0.05), slow(*a))[1]
+    cfg = pl.save({"phone_link": False, "nearby": "mine"})
+    both = [threading.Thread(target=pl.sync_devices, args=(cfg,)) for _ in range(2)]
+    both[0].start()
+    wait_for(lambda: len(fake_state()["devices"]["pixel_1"]["on"]) < len(before) - 1)
+    both[1].start()
+    for thread in both:
+        thread.join()
+    pl.set_plugin = slow
+    remembered = sorted(json.loads(pl.paused_path().read_text()).get("pixel_1", [])) if pl.paused_path().exists() else []
+    check(fake_state()["devices"]["pixel_1"]["on"] == [] and remembered == before,
+          f"B169: Settings and the agent at the same time: everything is remembered ({len(remembered)} of {len(before)})")
+    cfg = pl.save({"phone_link": True, "nearby": "mine"})
+    pl.sync_devices(cfg)
+    control("Reachable", "sb", "desk_1", "false")
+    pl.set_plugin("desk_1", "kdeconnect_mousepad", True)
+    pl.sync_devices(cfg)
+    control("Reachable", "sb", "desk_1", "true")
+    check(sorted(fake_state()["devices"]["desk_1"]["on"]) == ["kdeconnect_ping", "kdeconnect_share"],
+          "B169: a computer that is away also only shares when it comes back")
 
     print("== apply with the daemon there")
     CALLS.write_text("")
