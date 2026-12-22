@@ -38,13 +38,14 @@ static bool same(const QColor &a, unsigned b)
     return std::abs(a.red() - t.red()) <= 1 && std::abs(a.green() - t.green()) <= 1 && std::abs(a.blue() - t.blue()) <= 1;
 }
 
-static const Tokens::ColourSet *exactSet(const QColor &titleBar)
+// Both colours: Night sky has the same window colour as true black, and another scheme can have one of these too.
+static const Tokens::ColourSet *exactSet(const QColor &titleBar, const QColor &foreground)
 {
     if (!titleBar.isValid()) {
         return nullptr;
     }
     for (const Tokens::ColourSet *set : Tokens::Themes) {
-        if (same(titleBar, set->achter)) {
+        if (same(titleBar, set->achter) && (!foreground.isValid() || same(foreground, set->tekst))) {
             return set;
         }
     }
@@ -53,11 +54,13 @@ static const Tokens::ColourSet *exactSet(const QColor &titleBar)
 
 const Tokens::ColourSet &tokenSetFor(const QColor &titleBar)
 {
-    if (const Tokens::ColourSet *set = exactSet(titleBar)) {
-        return *set;
-    }
     if (!titleBar.isValid()) {
         return Tokens::Light;
+    }
+    for (const Tokens::ColourSet *set : {&Tokens::Light, &Tokens::Dark, &Tokens::Black}) {
+        if (same(titleBar, set->achter)) {
+            return *set;
+        }
     }
     // Relative luminance (WCAG): light above the middle grey.
     auto lin = [](qreal v) {
@@ -83,7 +86,7 @@ QColor mix(const QColor &a, const QColor &b, qreal t)
 
 Colours coloursForScheme(const QColor &titleBar, const QColor &foreground)
 {
-    if (const Tokens::ColourSet *set = exactSet(titleBar)) {
+    if (const Tokens::ColourSet *set = exactSet(titleBar, foreground)) {
         return coloursFor(*set);
     }
     Colours c = coloursFor(tokenSetFor(titleBar));

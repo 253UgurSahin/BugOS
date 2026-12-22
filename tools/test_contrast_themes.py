@@ -4,7 +4,8 @@
   A. Every text and control colour pair of the four themes (Aquatic, Desert, Dusk, Night sky) meets WCAG AAA: 7:1,
      for normal text, links, disabled text, selected text, the main button, and the status colours.
   B. The generated files are up to date (tools/design/make_contrast.py --check) and the KDE colour schemes carry the
-     same colours (window, view, button, selection, link, tooltip), also checked at 7:1.
+     same colours (window, view, button, selection, link, tooltip), also checked at 7:1. So do the title bars that
+     KWin draws (decoration/src/bugos_tokens.h).
   C. The BugOS apps: BUGOS_THEMA=contrast:<name> and zet_thema(contrast=...) switch the palette and style sheet; true
      black is off under a contrast theme; off again gives the light or dark theme back.
   D. The shell: Design.qml of the Start menu and the quick menu has the four palettes, and Shell.qml reads
@@ -21,6 +22,7 @@ import atexit
 import configparser
 import os
 import shutil
+import re
 import subprocess
 import sys
 import tempfile
@@ -126,6 +128,20 @@ for name, scheme in bugos_ui.CONTRAST_SCHEMES.items():
     kv = SYSTEM / f"usr/share/Kvantum/{scheme}"
     check((kv / f"{scheme}.kvconfig").is_file() and (kv / f"{scheme}.svg").is_file(),
           f"{name}: a Kvantum style {scheme} (KDE and Qt apps follow)")
+
+# The title bars that KWin draws. Without colours of their own they had BugOS's ordinary greys: 3.8:1 in Dusk (B344).
+r = subprocess.run([sys.executable, str(ROOT / "tools/decoration/make.py"), "--check"], capture_output=True, text=True)
+check(r.returncode == 0, f"tools/decoration/make.py --check: the colours of the title bar are up to date ({r.stdout.strip()})")
+_bar = (ROOT / "decoration/src/bugos_tokens.h").read_text(encoding="utf-8")
+for name, scheme in bugos_ui.CONTRAST_SCHEMES.items():
+    _m = re.search(r'ColourSet \w+ = \{"' + scheme + r'", ([^}]+)\}', _bar)
+    _c = [f"#{v.removeprefix('0x')}" for v in _m[1].split(", ")] if _m else []
+    # The order of struct ColourSet: bar, title, buttons, title and buttons of another window, hairline, hover, pressed, close (hover,
+    # pressed), its glyph, line around the window.
+    low = [f"{what} {ratio(_c[a], _c[b]):.1f}" for what, a, b in (
+        ("title", 1, 0), ("buttons", 2, 0), ("another window", 3, 0), ("hover", 1, 5), ("pressed", 1, 6), ("close", 9, 7),
+        ("close pressed", 9, 8), ("line around the window", 10, 0)) if ratio(_c[a], _c[b]) < 7] if _c else ["no colours"]
+    check(not low, f"{name}: the title bar is 7:1 as well ({low})")
 
 # --- C. The BugOS apps --------------------------------------------------------------------------------------------
 from PySide6.QtWidgets import QApplication  # noqa: E402

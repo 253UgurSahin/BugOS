@@ -1,4 +1,4 @@
-// The colours of the BugOS title bar for the active colour scheme (light, dark or true black).
+// The colours of the BugOS title bar for the active colour scheme (light, dark, true black or a contrast theme).
 #pragma once
 
 #include "bugos_tokens.h"
@@ -36,12 +36,12 @@ struct Colours {
 // The colours of one BugOS token set.
 Colours coloursFor(const Tokens::ColourSet &set);
 
-// The BugOS token set that belongs to a colour scheme with this title bar colour: the one whose window colour it is,
-// or else light or dark by brightness (pure black counts as true black).
+// Which of light, dark and true black belongs to a colour scheme with this title bar colour: the one whose window colour it
+// is, or else light or dark by brightness (pure black counts as true black).
 const Tokens::ColourSet &tokenSetFor(const QColor &titleBar);
 
-// The colours for a window whose colour scheme gives this title bar colour and title colour. For the BugOS schemes
-// these are exactly the tokens. For another scheme (say Breeze Dark) the bar and the title keep that scheme's
+// The colours for a window whose colour scheme gives this title bar colour and title colour. For the BugOS schemes, the
+// contrast themes too, these are exactly the tokens. For another scheme (say Breeze Dark) the bar and the title keep that scheme's
 // colours and the rest comes from the nearest BugOS set, so the bar still matches the window. Hover, pressed and the
 // hairline are that scheme's bar mixed with its title colour (the BugOS ones could vanish on its bar).
 Colours coloursForScheme(const QColor &titleBar, const QColor &foreground);

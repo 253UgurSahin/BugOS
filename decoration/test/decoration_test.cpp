@@ -109,7 +109,7 @@ private Q_SLOTS:
     {
         QTest::addColumn<int>("set");
         QTest::addColumn<qreal>("scale");
-        for (int set = 0; set < 3; ++set) {
+        for (int set = 0; set < int(std::size(Tokens::Themes)); ++set) {
             for (qreal scale : {1.0, 1.25, 1.5, 2.0}) {
                 QTest::addRow("%s@%.2f", Tokens::Themes[set]->scheme, scale) << set << scale;
             }
@@ -335,6 +335,44 @@ private Q_SLOTS:
         // The BugOS schemes: exactly the tokens.
         QCOMPARE(coloursForScheme(rgb(Tokens::Black.achter), rgb(Tokens::Black.tekst)), coloursFor(Tokens::Black));
         QCOMPARE(coloursFor(Tokens::Black).outline, rgb(Tokens::Black.outline));
+    }
+
+    // The contrast themes promise 7:1 for everything you read. The bar and the active title came from the theme, but the titles of the
+    // other windows and the window buttons were the grey of light or dark: 3.8:1 in Dusk (B344).
+    void contrastThemes()
+    {
+        auto contrast = [](const QColor &a, const QColor &b) {
+            auto light = [](const QColor &c) {
+                auto lin = [](qreal v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+                return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF()) + 0.05;
+            };
+            return std::max(light(a), light(b)) / std::min(light(a), light(b));
+        };
+        // What KWin gives for [Colors:Header] of these colour schemes.
+        const QList<std::tuple<const char *, QColor, QColor>> themes = {{"BugOSContrastAquatic", rgb(0x202020), rgb(0xFFFFFF)},
+                                                                        {"BugOSContrastDesert", rgb(0xFFFAEF), rgb(0x3D3D3D)},
+                                                                        {"BugOSContrastDusk", rgb(0x2D3236), rgb(0xFFFFFF)},
+                                                                        {"BugOSContrastNightSky", rgb(0x000000), rgb(0xFFFFFF)}};
+        for (const auto &[name, barColour, title] : themes) {
+            const Colours c = coloursForScheme(barColour, title);
+            QCOMPARE(c.bar, barColour);
+            QCOMPARE(c.title, title);
+            const QList<std::tuple<const char *, QColor, QColor>> pairs = {
+                {"title of another window", c.titleInactive, c.bar}, {"window button", c.glyph, c.bar}, {"window button of another window", c.glyphInactive, c.bar},
+                {"window button under the mouse", c.glyphStrong, c.hover}, {"window button pressed", c.glyphStrong, c.pressed},
+                {"close under the mouse", c.closeGlyph, c.close}, {"close pressed", c.closeGlyph, c.closePressed}, {"line around the window", c.outline, c.bar}};
+            for (const auto &[what, front, back] : pairs)
+                QVERIFY2(contrast(front, back) >= 7, qPrintable(QStringLiteral("%1, %2: %3 on %4 is %5:1").arg(QLatin1String(name), QLatin1String(what), front.name(), back.name()).arg(contrast(front, back), 0, 'f', 1)));
+            QCOMPARE(QByteArray(c.scheme), QByteArray(name));
+        }
+        // Night sky has the window colour of true black, and so may a colour scheme of someone else: the title tells them apart.
+        QCOMPARE(QByteArray(coloursForScheme(rgb(0x000000), rgb(Tokens::Black.tekst)).scheme), QByteArray("BugOSBlack"));
+        const Colours other = coloursForScheme(rgb(0x000000), rgb(0x00FF00));
+        QCOMPARE(other.scheme, nullptr);
+        QCOMPARE(other.title, rgb(0x00FF00));
+        QCOMPARE(other.close, rgb(Tokens::Black.knop_hoofd));
+        // A dark scheme that happens to have the window colour of Aquatic does not get its bright blue close button.
+        QCOMPARE(coloursForScheme(rgb(0x202020), rgb(0xE0E0E0)).close, rgb(Tokens::Dark.knop_hoofd));
     }
 
     void ownTitleBarList()

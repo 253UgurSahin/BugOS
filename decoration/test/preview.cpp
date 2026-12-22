@@ -53,6 +53,7 @@ void check(bool ok, const QString &what)
 struct Scheme {
     QString name;
     QColor bar, barInactive, fg, fgInactive, view, viewText;
+    QColor otherTitle;   // [WM] inactiveForeground, the theme's colour for the title of another window; KWin does not give this one
 };
 
 QColor readColour(const QHash<QString, QString> &values, const QString &key)
@@ -96,6 +97,7 @@ Scheme readScheme(const QString &dir, const QString &name)
     }
     s.view = readColour(values, QStringLiteral("[Colors:View]BackgroundNormal"));
     s.viewText = readColour(values, QStringLiteral("[Colors:View]ForegroundNormal"));
+    s.otherTitle = readColour(values, QStringLiteral("[WM]inactiveForeground"));
     return s;
 }
 
@@ -801,6 +803,24 @@ int main(int argc, char **argv)
             img.save(out.filePath(QStringLiteral("switch-to-%1.png").arg(QLatin1String(theme.name))));
             check(near(pixel(img, QPointF(72 + 200, 72 + 4)), BugOS::rgb(theme.tokens->achter)) && near(d.decoration->borderOutline().color(), BugOS::rgb(theme.tokens->outline), 0),
                   QStringLiteral("live switch to %1: bar and outline follow").arg(QLatin1String(theme.name)));
+        }
+        // The contrast themes: everything in their own colours, also in a window that is not active (B344).
+        for (const char *name : {"BugOSContrastNightSky", "BugOSContrastAquatic", "BugOSContrastDesert", "BugOSContrastDusk"}) {
+            const Scheme contrast = readScheme(schemes, QLatin1String(name));
+            d.window->setScheme(contrast);
+            settle(d.decoration);
+            const QPointF minimize = QPointF(72, 72) + buttonOf(d, KDecoration3::DecorationButtonType::Minimize)->geometry().center();
+            const QImage active = render(d, QColor(0x55, 0x55, 0x55), 72);
+            d.window->setActive(false);
+            settle(d.decoration);
+            const QImage inactive = render(d, QColor(0x55, 0x55, 0x55), 72);
+            d.window->setActive(true);
+            active.save(out.filePath(QStringLiteral("switch-to-%1.png").arg(QLatin1String(name))));
+            inactive.save(out.filePath(QStringLiteral("switch-to-%1-inactive.png").arg(QLatin1String(name))));
+            check(near(pixel(active, QPointF(72 + 200, 72 + 4)), contrast.bar) && near(pixel(active, minimize), contrast.fg)
+                      && near(pixel(inactive, minimize), contrast.otherTitle),
+                  QStringLiteral("live switch to %1: the window buttons are %2, and %3 in a window that is not active")
+                      .arg(QLatin1String(name), pixel(active, minimize).name(), pixel(inactive, minimize).name()));
         }
         // Another colour scheme (Breeze Dark-like): the bar takes that scheme's colour.
         Scheme other;

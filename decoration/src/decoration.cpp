@@ -8,7 +8,7 @@
 //  - Every window: 10 px round corners (KWin clips the window to them), a 1 px outline and the canvas shadow (none in
 //    true black: there the outline is the edge). Maximized: square, no outline, no shadow. Tiled: square where the
 //    window touches the edge of the screen.
-//  - The colours follow the window's colour scheme (light, dark or true black) the moment it changes.
+//  - The colours follow the window's colour scheme (light, dark, true black or a contrast theme) the moment it changes.
 //
 // KWin loads this into its own process: a crash here takes the whole desktop down. So: no exceptions, no blocking
 // work, every pointer checked, and buttons only reached through their groups (KDecoration deletes and recreates them
