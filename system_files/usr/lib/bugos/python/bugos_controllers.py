@@ -43,6 +43,7 @@ BTN_TL, BTN_TR, BTN_TL2, BTN_TR2 = 0x136, 0x137, 0x138, 0x139
 BTN_SELECT, BTN_START, BTN_MODE, BTN_THUMBL, BTN_THUMBR = 0x13A, 0x13B, 0x13C, 0x13D, 0x13E
 BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT = 0x220, 0x221, 0x222, 0x223
 ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_HAT0X, ABS_HAT0Y = 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x10, 0x11
+ABS_GAS, ABS_BRAKE = 0x09, 0x0A
 FF_RUMBLE = 0x50
 BUS_USB, BUS_BLUETOOTH = 0x03, 0x05
 VALVE, SONY, NINTENDO = "28de", "054c", "057e"
@@ -400,16 +401,29 @@ def rumble_effect(strong: int, weak: int, length_ms: int) -> bytearray:
 @dataclass
 class PadState:
     """What the test view draws: the buttons held (by place), the sticks (-1..1) and the triggers (0..1)."""
-    ranges: dict[int, tuple[int, int]] = field(default_factory=dict)
+    ranges: dict[int, tuple[int, int]] = field(default_factory=dict)      # of the axes that the controller has
     pressed: set[int] = field(default_factory=set)
     axes: dict[int, float] = field(default_factory=dict)
     letters: bool = False        # Controller.letters
 
+    @property
+    def right_stick(self) -> tuple[int, int]:
+        """The axes of the right stick (x, y). Most drivers: RX and RY, and the triggers on Z and RZ. HID and Android
+        (Xbox controllers over Bluetooth, 8BitDo): Z and RZ, and the triggers on BRAKE and GAS or only as buttons."""
+        z = ABS_Z in self.ranges and ABS_RZ in self.ranges and not (ABS_RX in self.ranges and ABS_RY in self.ranges)
+        return (ABS_Z, ABS_RZ) if z else (ABS_RX, ABS_RY)
+
+    @property
+    def triggers(self) -> tuple[int, int]:
+        """The axes of the triggers (left, right)."""
+        gas = ABS_GAS in self.ranges or ABS_BRAKE in self.ranges or self.right_stick == (ABS_Z, ABS_RZ)
+        return (ABS_BRAKE, ABS_GAS) if gas else (ABS_Z, ABS_RZ)
+
     def norm(self, axis: int, value: int) -> float:
-        lo, hi = self.ranges.get(axis, (-32768, 32767) if axis not in (ABS_Z, ABS_RZ) else (0, 255))
+        lo, hi = self.ranges.get(axis, (-32768, 32767) if axis not in self.triggers else (0, 255))
         if hi <= lo:
             return 0.0
-        if axis in (ABS_Z, ABS_RZ) and lo >= 0:
+        if axis in self.triggers and lo >= 0:
             return max(0.0, min(1.0, (value - lo) / (hi - lo)))
         return max(-1.0, min(1.0, (2 * (value - lo) / (hi - lo)) - 1))
 
@@ -436,10 +450,11 @@ class PadState:
         return False
 
     def stick(self, right: bool) -> tuple[float, float]:
-        return (self.axes.get(ABS_RX if right else ABS_X, 0.0), self.axes.get(ABS_RY if right else ABS_Y, 0.0))
+        x, y = self.right_stick if right else (ABS_X, ABS_Y)
+        return self.axes.get(x, 0.0), self.axes.get(y, 0.0)
 
     def trigger(self, right: bool) -> float:
-        v = self.axes.get(ABS_RZ if right else ABS_Z, 0.0)
+        v = self.axes.get(self.triggers[right], 0.0)
         held = BTN_TR2 if right else BTN_TL2
         return 1.0 if held in self.pressed and v == 0.0 else max(0.0, v)
 
@@ -453,14 +468,14 @@ class Reader:
         self.fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
         self.state = PadState(letters=letters)
         import fcntl
-        for axis in (ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ):
+        for axis in (ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_GAS, ABS_BRAKE):
             buf = bytearray(ABSINFO.size)
             try:
                 fcntl.ioctl(self.fd, eviocgabs(axis), buf)
             except OSError:
                 continue   # not an evdev node with this axis (or a test's FIFO): the usual ranges
             _v, lo, hi, *_ = ABSINFO.unpack(buf)
-            if hi > lo:
+            if hi > lo:    # the kernel answers with zeros for an axis that the controller does not have
                 self.state.ranges[axis] = (lo, hi)
 
     def fileno(self) -> int:

@@ -18,6 +18,7 @@ Usage:  python3 tools/test_controllers.py
 
 from __future__ import annotations
 
+import fcntl
 import importlib.machinery
 import importlib.util
 import json
@@ -237,6 +238,41 @@ check(reader.read() and reader.state.pressed == {bco.BTN_MODE} and reader.state.
 os.close(writer)
 reader.close()
 check(reader.fd == -1, "reader: closed")
+
+# Where the right stick and the triggers are. Most drivers: the stick on RX and RY, the triggers on Z and RZ. HID and
+# Android (Xbox controllers over Bluetooth, 8BitDo): the stick on Z and RZ, the triggers on BRAKE and GAS, or buttons only.
+GAS, BRAKE = 0x09, 0x0A
+STICK, WORD = (0, 255), (0, 65535)
+real_ioctl = fcntl.ioctl
+for name, ranges, stick_right, left_trigger, right_trigger in (
+        ("Xbox controller over USB", {0: (-32768, 32767), 1: (-32768, 32767), 3: (-32768, 32767), 4: (-32768, 32767),
+                                      2: (0, 1023), 5: (0, 1023)}, 3, (bco.EV_ABS, 2, 1023), (bco.EV_ABS, 5, 1023)),
+        ("DualSense", {0: STICK, 1: STICK, 3: STICK, 4: STICK, 2: STICK, 5: STICK},
+         3, (bco.EV_ABS, 2, 255), (bco.EV_ABS, 5, 255)),
+        ("Xbox controller over Bluetooth", {0: WORD, 1: WORD, 2: WORD, 5: WORD, GAS: (0, 1023), BRAKE: (0, 1023)},
+         2, (bco.EV_ABS, BRAKE, 1023), (bco.EV_ABS, GAS, 1023)),
+        ("8BitDo with triggers that are only buttons", {0: STICK, 1: STICK, 2: STICK, 5: STICK},
+         2, (bco.EV_KEY, bco.BTN_TL2, 1), (bco.EV_KEY, bco.BTN_TR2, 1))):
+
+    def axis_info(_fd, request, buf, ranges=ranges):
+        """EVIOCGABS as the kernel answers it: zeros for an axis that the controller does not have."""
+        lo, hi = ranges.get((request & 0xFF) - 0x40, (0, 0))
+        buf[:] = bco.ABSINFO.pack(0, lo, hi, 0, 0, 0)
+
+    fcntl.ioctl = axis_info
+    reader = bco.Reader(str(fifo))
+    fcntl.ioctl = real_ioctl
+    pad = reader.state
+    triggers = {left_trigger[1], right_trigger[1]}
+    for axis, (lo, hi) in ranges.items():            # nothing touched: the sticks in the middle, the triggers out
+        pad.feed(bco.EV_ABS, axis, lo if axis in triggers else (lo + hi + 1) // 2)
+    seen = [[round(v, 1) + 0.0 for v in (*pad.stick(True), pad.trigger(False), pad.trigger(True))]]
+    for event in ((bco.EV_ABS, stick_right, ranges[stick_right][1]), left_trigger, right_trigger):
+        pad.feed(*event)
+        seen.append([round(v, 1) + 0.0 for v in (*pad.stick(True), pad.trigger(False), pad.trigger(True))])
+    check(seen == [[0, 0, 0, 0], [1, 0, 0, 0], [1, 0, 1, 0], [1, 0, 1, 1]],
+          f"pad: {name}: the right stick, the left and the right trigger each move only themselves ({seen})")
+    reader.close()
 
 calls: list[tuple] = []
 
