@@ -254,6 +254,20 @@ _w = _sp2.run([sys.executable, str(ROOT / "system_files/usr/bin/bugos-welcome"),
               env=dict(os.environ, PYTHONPATH=str(_nep_qt), HOME=str(_thuis2), XDG_CONFIG_HOME=str(_thuis2 / ".config")))
 klopt(_r.stdout.strip() == "False" and _w.returncode == 0,
       f"U309/U310: bij elk inloggen geen Qt laden: bugos_drives zonder PySide6 ({_r.stdout.strip()}), Welkom stopt meteen ({_w.returncode})")
+# B026: without a user, KDE's wizard (plasma-setup) makes one before the sign-in screen, in a session of its own system
+# account. Welcome opened there too, on top of the wizard, and set everything for the wrong account.
+_thuis3 = TMP / "setup-thuis"
+_thuis3.mkdir()
+_uid = {}
+for _id in (968, 1000):
+    _w = _sp2.run([sys.executable, "-c", f"import os, runpy, sys; os.getuid = lambda: {_id}; sys.argv[:] = "
+                   f"[{str(ROOT / 'system_files/usr/bin/bugos-welcome')!r}, '--eerste-keer']; "
+                   "runpy.run_path(sys.argv[0], run_name='__main__')"], capture_output=True, text=True,
+                  env=dict(os.environ, PYTHONPATH=f"{_nep_qt}:{ROOT / 'system_files/usr/lib/bugos/python'}",
+                           HOME=str(_thuis3), XDG_CONFIG_HOME=str(_thuis3 / ".config")))
+    _uid[_id] = (_w.returncode, "Qt geladen" in _w.stderr)
+klopt(_uid == {968: (0, False), 1000: (1, True)},
+      f"Welcome: not in the session of a system account (KDE's account wizard), but it does open for a new user ({_uid})")
 
 # U384: komt er tijdens het kopiëren een ander bestand met dezelfde naam (een tweede venster, een download), dan wordt
 # dat niet overschreven: de kopie krijgt een vrije naam.
