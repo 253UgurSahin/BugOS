@@ -1236,9 +1236,10 @@ class Videos(QWidget):
                 font-weight: 700; }}
             QPushButton#cc:hover {{ background: rgba(255,255,255,0.16); }}
             QPushButton#cc[aan="true"] {{ background: rgba(255,255,255,0.18); }}
+            /* 36 and 32 px high: with a corner of more than half of that, Qt makes a square of it. */
             QPushButton#beeldknop, QWidget#doek QPushButton#rond_klein {{ background: transparent; border: none;
-                border-radius: 20px; padding: 0; }}
-            QPushButton#beeldknop {{ border-radius: {bugos_ui.px(23)}px; }}
+                border-radius: 18px; padding: 0; }}
+            QWidget#doek QPushButton#rond_klein {{ border-radius: 16px; }}
             QPushButton#beeldknop:hover, QWidget#doek QPushButton#rond_klein:hover {{
                 background: rgba(255,255,255,0.16); }}
             QPushButton#beeldknop:pressed {{ background: rgba(255,255,255,0.26); }}

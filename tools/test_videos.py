@@ -258,9 +258,9 @@ spec = importlib.util.spec_from_loader("bugos_videos_app", lader)
 rk = importlib.util.module_from_spec(spec)
 lader.exec_module(rk)
 
-from PySide6.QtCore import QEvent, QLocale, QObject, QRect, Qt, Slot  # noqa: E402
+from PySide6.QtCore import QEvent, QLocale, QObject, QPointF, QRect, Qt, Slot  # noqa: E402
 from PySide6.QtDBus import QDBusError  # noqa: E402
-from PySide6.QtGui import QAction, QColor, QFont, QImage, QKeyEvent  # noqa: E402
+from PySide6.QtGui import QAction, QColor, QEnterEvent, QFont, QImage, QKeyEvent, QMouseEvent  # noqa: E402
 from PySide6.QtMultimedia import QMediaMetaData, QMediaPlayer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
@@ -1023,6 +1023,21 @@ for _px in (10, 13, 14):
     _sizes[_px] = [(b.height(), is_pill(v, b)) for b in _pills]
 v.foutvlak.setStyleSheet("")
 klopt(all(x == [(32, True)] * 2 for x in _sizes.values()), f"B603: and are 32 px high with every font ({_sizes})")
+# Under the mouse, the buttons in the bar with only an icon are circles, and the two with a number are pills: five were squares.
+_round = {}
+v._toon_balken(blijf=True)
+v.k_lijst.show()
+app.processEvents()
+for b in (v.k_speel, v.k_terugspoel, v.k_vooruit, v.volume.knop, v.k_lijst, v.k_meer, v.k_vol):
+    _spot = QPointF(b.rect().center())
+    for _event in (QEnterEvent(_spot, _spot, _spot),
+                   QMouseEvent(QEvent.Type.MouseMove, _spot, QPointF(b.mapToGlobal(b.rect().center())), Qt.MouseButton.NoButton,
+                               Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)):
+        QApplication.sendEvent(b, _event)
+    _round[b.accessibleName()] = is_pill(v, b)
+    QApplication.sendEvent(b, QEvent(QEvent.Type.Leave))
+v._knoppen_bij()
+klopt(all(_round.values()), f"B603: the buttons in the bar are round under the mouse ({_round})")
 
 # B556: open the same file again. Qt skips the address it has already, so a file that did not play did nothing at all the
 # second time, and a file that was replaced since stayed the old one.
