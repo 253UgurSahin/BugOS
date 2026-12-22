@@ -54,7 +54,7 @@ from pathlib import Path
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_captures as bc  # noqa: E402
-from bugos_base import note_text, t  # noqa: E402
+from bugos_base import dbus_object, glib_signal, note_text, t  # noqa: E402
 
 import gi  # noqa: E402
 
@@ -186,7 +186,7 @@ class TrayItem:
             flags = (Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT
                      | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION)
             self.conn = Gio.DBusConnection.new_for_address_sync(address, flags, None, None)
-            self.conn.register_object("/StatusNotifierItem", SNI_INFO.interfaces[0], self._call, self._get, None)
+            dbus_object(self.conn, "/StatusNotifierItem", SNI_INFO.interfaces[0], self._call, self._get)
             self.conn.call("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher",
                            "RegisterStatusNotifierItem", GLib.Variant("(s)", (self.conn.get_unique_name(),)),
                            None, Gio.DBusCallFlags.NO_AUTO_START, 3000, None, None)
@@ -1179,7 +1179,7 @@ def main() -> int:
         print(f"bugos-captures: no session bus: {e.message}", file=sys.stderr)
         return 1
     service = Captures(conn, loop)
-    conn.register_object(bc.OBJECT_PATH, INFO.interfaces[0], service.call, service.get_property, None)
+    dbus_object(conn, bc.OBJECT_PATH, INFO.interfaces[0], service.call, service.get_property)
     owned = {"ok": None}
 
     def acquired(*_a):
@@ -1195,7 +1195,7 @@ def main() -> int:
 
     Gio.bus_own_name_on_connection(conn, bc.BUS_NAME, Gio.BusNameOwnerFlags.NONE, acquired, lost)
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, service.shutdown)
+        glib_signal(sig, service.shutdown)
     loop.run()
     if service.child is not None:
         service.child.signal(signal.SIGINT)

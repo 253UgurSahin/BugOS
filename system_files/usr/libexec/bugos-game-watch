@@ -31,6 +31,7 @@ gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
 import bugos_game_profiles as gp  # noqa: E402
+from bugos_base import glib_signal  # noqa: E402
 
 BUSY_SECONDS = float(os.environ.get("BUGOS_GAME_WATCH_BUSY", "3"))
 IDLE_SECONDS = float(os.environ.get("BUGOS_GAME_WATCH_IDLE", "30"))
@@ -175,7 +176,7 @@ def main() -> int:
         return 1
     watcher = Watcher(bus, loop)
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, watcher.shutdown)
+        glib_signal(sig, watcher.shutdown)
     GLib.idle_add(lambda: (watcher.start(), False)[1])
     gp.log(f"watching for games (every {BUSY_SECONDS:g} s while a launcher runs, {IDLE_SECONDS:g} s otherwise)")
     loop.run()

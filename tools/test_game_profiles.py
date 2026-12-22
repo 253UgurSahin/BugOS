@@ -664,7 +664,8 @@ os.replace(p + ".new", p)
     env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(config), "BUGOS_PROC": str(wproc),
            "BUGOS_GAME_MODE_CMD": str(fake_gm), "PATH": f"{W / 'bin'}:{os.environ.get('PATH', '')}",
            "BUGOS_PYTHON": str(PY), "BUGOS_GAME_WATCH_BUSY": "0.3", "BUGOS_GAME_WATCH_IDLE": "0.3",
-           "BUGOS_GAME_GRACE": "1", "BUGOS_GAMES_LOG": str(W / "games.log"), "XDG_CURRENT_DESKTOP": "KDE"}
+           "BUGOS_GAME_GRACE": "1", "BUGOS_GAMES_LOG": str(W / "games.log"), "XDG_CURRENT_DESKTOP": "KDE",
+           "G_ENABLE_DIAGNOSTIC": "1"}
     env.pop("BUGOS_DISPLAY_LOG", None)
     child = subprocess.Popen(["dbus-run-session", "--", py, str(WATCH)], env=env, stdout=subprocess.DEVNULL,
                              stderr=subprocess.PIPE, text=True, start_new_session=True)
@@ -704,6 +705,7 @@ os.replace(p + ".new", p)
             os.killpg(child.pid, 9)
             _out, err = child.communicate()
     check("Traceback" not in (err or ""), f"watcher: no Python error ({(err or '').strip()[-300:]})")
+    check("deprecated" not in (err or ""), "watcher: no warning in the journal about an old name of GLib (B390)")
 
 # --------------------------------------------------------------------------------- 5. the unit and the image ---
 unit = (ROOT / "system_files/usr/lib/systemd/user/bugos-game-watch.service").read_text()
@@ -712,6 +714,7 @@ check("ExecStart=/usr/libexec/bugos-game-watch" in unit and "WantedBy=graphical-
       and "PartOf=graphical-session.target" in unit and "systemctl --global enable bugos-game-watch.service" in build,
       "the user service starts with every desktop session (enabled for every user in build.sh)")
 check(os.access(WATCH, os.X_OK), "bugos-game-watch is executable")
+check("GLib.unix_signal_add" not in WATCH.read_text(), "bugos-game-watch: GLib 2.88 writes a warning for this old name (B390)")
 if shutil.which("systemd-analyze"):
     r = subprocess.run(["systemd-analyze", "verify", "--user", "--man=no",
                         str(ROOT / "system_files/usr/lib/systemd/user/bugos-game-watch.service")],

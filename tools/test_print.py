@@ -768,7 +768,8 @@ else:
                            text=True)
     address = bus.stdout.readline().strip()
     env = {**os.environ, "DBUS_SESSION_BUS_ADDRESS": address, "BUGOS_PRINT_UI": f"{sys.executable} {fake_choice}",
-           "BUGOS_LP": str(FAKE_LP), "KDE_LOG": str(TMP / "kde.log"), "PYTHONDONTWRITEBYTECODE": "1"}
+           "BUGOS_LP": str(FAKE_LP), "KDE_LOG": str(TMP / "kde.log"), "PYTHONDONTWRITEBYTECODE": "1",
+           "G_ENABLE_DIAGNOSTIC": "1"}
     service = subprocess.Popen([GI_PY, str(ROOT / "system_files/usr/libexec/bugos-portal")], env=env,
                                stderr=subprocess.PIPE, text=True)
     kde = subprocess.Popen([GI_PY, str(FAKE_KDE)], env=env)
@@ -863,6 +864,8 @@ else:
     for proc in (service, kde, bus):
         proc.terminate()
         proc.wait(5)
+    noise = [line for line in service.stderr if "deprecated" in line]
+    klopt(not noise, f"bugos-portal: no warning in the journal about an old name of GLib (B390; {noise[:2]})")
 
 print("== 5. in the image")
 SF = ROOT / "system_files"
@@ -871,6 +874,8 @@ service = (SF / "usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.b
 klopt("DBusName=org.freedesktop.impl.portal.desktop.bugosprint" in portal
       and "Interfaces=org.freedesktop.impl.portal.Print;" in portal and "Exec=/usr/libexec/bugos-portal" in service,
       "bugosprint.portal: only Print, served by bugos-portal")
+klopt(".register_object(" not in (SF / "usr/libexec/bugos-portal").read_text(),
+      "bugos-portal: GLib 2.88 writes a warning for this old name (B390)")
 conf = (SF / "etc/xdg-desktop-portal/kde-portals.conf").read_text()
 klopt("org.freedesktop.impl.portal.Print=bugosprint;kde;" in conf.splitlines(), "kde-portals.conf: Print first bugosprint, then kde")
 klopt(os.access(SF / "usr/bin/bugos-print", os.X_OK)

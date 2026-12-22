@@ -25,6 +25,7 @@ import time
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_print as bpr  # noqa: E402
+from bugos_base import dbus_object  # noqa: E402
 
 import gi  # noqa: E402
 
@@ -105,8 +106,7 @@ class PrintJob:
         self.answered = False
         self.request_id = 0
         try:
-            self.request_id = dienst.conn.register_object(self.handle, INFO.lookup_interface(VERZOEK), self._request,
-                                                          None, None)
+            self.request_id = dbus_object(dienst.conn, self.handle, INFO.lookup_interface(VERZOEK), self._request)
         except GLib.Error:
             self.request_id = 0
 
@@ -272,7 +272,7 @@ class Dienst:
         self.print_failures = 0
         self.prepared: dict[int, tuple[bpr.Choice, dict, float, str]] = {}   # token -> (..., app_id)
         self.kde_tokens: set[int] = set()
-        conn.register_object(PAD, INFO.lookup_interface(PRINT), self._print, None, None)
+        dbus_object(conn, PAD, INFO.lookup_interface(PRINT), self._print)
 
     def new_token(self, choice: bpr.Choice, page_setup: dict, app_id: str) -> int:
         now = time.monotonic()

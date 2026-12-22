@@ -257,6 +257,27 @@ def dbus_reply(bus, message, ms: int):
     return pending.reply()
 
 
+def dbus_object(conn, path: str, interface, call, get=None, put=None) -> int:
+    """Put an object on D-Bus (conn: a Gio.DBusConnection). Returns its number, for unregister_object. GLib 2.84 has a new
+    name for this and writes a warning in the journal for the old one; an older GLib (the tests in CI) has only the old."""
+    register = getattr(conn, "register_object_with_closures2", None) or conn.register_object
+    return register(path, interface, call, get, put)
+
+
+def glib_signal(signum: int, handler) -> int:
+    """Handle a signal (SIGTERM and the like) in the GLib loop, between two other events. The new name is
+    GLibUnix.signal_add; the old one gives a warning in the journal, but is the only one in an older GLib."""
+    import gi
+    from gi.repository import GLib
+    try:
+        gi.require_version("GLibUnix", "2.0")
+        from gi.repository import GLibUnix
+        add = GLibUnix.signal_add
+    except (ImportError, ValueError, AttributeError):
+        add = GLib.unix_signal_add
+    return add(GLib.PRIORITY_DEFAULT, signum, handler)
+
+
 def metered() -> bool:
     """A connection with a data plan, such as a phone hotspot? NetworkManager's Metered: 1 = yes, 3 = probably (the same rule
     as the services that update the apps). When it does not know: no."""

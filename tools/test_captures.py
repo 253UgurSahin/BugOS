@@ -296,7 +296,7 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
                BUGOS_CAPTURES_HOOK=str(HOOK), BUGOS_THUMBNAILER=str(thumbnailer), BUGOS_CAPTURES_CONFIRM_MS="200",
                BUGOS_CAPTURES_IDLE="2", BUGOS_CAPTURES_RESTART="1", BUGOS_CAPTURES_LOG=str(journal),
                BUGOS_CAPTURES_STABLE="1", BUGOS_CAPTURES_CHOOSER="2", BUGOS_CAPTURES_SPACE="1",
-               PYTHONPATH=str(tmp / "site"), FAKE_GSR_DIR=str(fake))
+               PYTHONPATH=str(tmp / "site"), FAKE_GSR_DIR=str(fake), G_ENABLE_DIAGNOSTIC="1")
     (tmp / "run").mkdir(mode=0o700)
     # Make bugos_captures in this process look where the service looks.
     for k in ("HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"):
@@ -1006,6 +1006,8 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
           "no hardware encoder: StartReplay says 'unsupported' (the page shows 'Not supported on this graphics card.')")
     service.terminate()
     wait(lambda: service.poll() is not None, 15)
+    noise = [line for line in (tmp / "service.log").read_text().splitlines() if "deprecated" in line]
+    check(not noise, f"no warning in the journal about an old name of GLib (B390; {noise[:3]})")
 
     for fd in pipes:
         try:
@@ -1515,6 +1517,8 @@ def files_part() -> None:  # noqa: PLR0915
     for path in (DAEMON, HOOK, CLI):
         check(os.access(path, os.X_OK) and path.read_text().startswith("#!/usr/bin/python3"),
               f"{path.relative_to(ROOT)} is executable")
+    old_names = [x for x in (".register_object(", "GLib.unix_signal_add") if x in DAEMON.read_text()]
+    check(not old_names, f"bugos-captures: GLib 2.88 writes a warning for these old names (B390; {old_names})")
 
     cf = (ROOT / "Containerfile").read_text()
     stage = re.search(r"^FROM (\S+) AS captures\n(.*?)(?=^FROM )", cf, re.S | re.M)
