@@ -22,6 +22,7 @@ gewone pc.
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import os
 import re
@@ -389,6 +390,17 @@ def voortgang_tekst(v: Voortgang) -> str:
     return ""
 
 
+def disk_full(e: OSError) -> bool:
+    return e.errno in (errno.ENOSPC, errno.EDQUOT)
+
+
+def disk_full_text() -> str:
+    from bugos_base import t
+    return t("Je computer is vol. Maak eerst ruimte (bijvoorbeeld de prullenbak leegmaken in Bestanden) en probeer "
+             "het dan opnieuw.",
+             "Your computer is full. Make room first (for example empty the trash in Files) and try again.")
+
+
 def klaarzet_melding(code: int, v: Voortgang) -> tuple[str, str]:
     """(tekst, soort) na een klaarzetten dat niet lukte: in gewone woorden, met wat je kunt doen. soort is een
     Banner-soort ('let_op' als jij iets kunt doen, 'fout' als het misging, 'info' als er al iets loopt).
@@ -419,10 +431,7 @@ def klaarzet_melding(code: int, v: Voortgang) -> tuple[str, str]:
         return (t("De Android-dienst starten lukte niet. Start de computer opnieuw op en probeer het nog eens.",
                   "Starting the Android service did not work. Restart the computer and try again."), "fout")
     if "no space left" in fout or "not enough space" in fout:
-        return (t("Je computer is vol. Maak eerst ruimte (bijvoorbeeld de prullenbak leegmaken in Bestanden) en probeer "
-                  "het dan opnieuw.",
-                  "Your computer is full. Make room first (for example empty the trash in Files) and try again."),
-                "fout")
+        return disk_full_text(), "fout"
     if "hash doesn't match" in fout:
         return (t("De download was beschadigd. Probeer het nog eens.", "The download was damaged. Please try again."),
                 "fout")
@@ -552,6 +561,8 @@ def installeer(pad: str, pakket: str | None = None, wacht_s: float | None = None
     voor_starters, vorige = _starter_tijden(), []
     code, uit = draai(WAYDROID, "app", "install", str(Path(pad).resolve()), timeout=600)
     klein = uit.lower()
+    if "no space left" in klein:   # Waydroid copies the app to Android's folder first (B183)
+        return False, "schijf-vol"
     if code != 0 or "error" in klein or "failed" in klein or "session is stopped" in klein:
         return False, "mislukt"
     eind = time.monotonic() + (WACHT_S if wacht_s is None else wacht_s)

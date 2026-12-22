@@ -1924,6 +1924,10 @@ class AndroidBeheer(QObject):
                                 "probeer het nog eens.",
                                 "Android did not start, so {} was not installed. Restart the computer and try "
                                 "again."),
+                "schijf-vol": t("{} installeren lukte niet: je computer is vol. Maak eerst ruimte (bijv. de prullenbak "
+                                "leegmaken in Bestanden) en probeer het dan opnieuw.",
+                                "Installing {} failed: your computer is full. Make room first (for example empty the "
+                                "trash in Files) and try again."),
             }.get(laatste, t("Android wilde {} niet installeren. Probeer het nog eens.",
                              "Android would not install {}. Please try again."))
             self.bericht = (tekst_.format(naam), "fout")

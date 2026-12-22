@@ -79,7 +79,7 @@ def klaarzetten() -> int:
 
 
 def catalogus(args: list[str]) -> int:
-    """De lijst met Android-apps bijwerken (bugos_fdroid.ververs). Zegt KLAAR, offline, controle-mislukt of fout.
+    """De lijst met Android-apps bijwerken (bugos_fdroid.ververs). Zegt KLAAR, offline, controle-mislukt, schijf-vol of fout.
     --nu: ook als hij nog vers is."""
     import bugos_fdroid as f
     uitkomst = f.ververs(nu="--nu" in args)
@@ -94,7 +94,7 @@ def haal(pakket: str) -> int:
     deze weg zomaar een andere app neerzetten.
     Wat het zegt: DOWNLOAD <procent> | ANDROID-START | INSTALLEREN | KLAAR <naam>
                   of één van: onbekend | niet-klaar | offline | controle-mislukt | niet-beschikbaar | start-niet |
-                  mislukt."""
+                  schijf-vol | mislukt."""
     import bugos_fdroid as f
     app = f.in_lijst(pakket)
     if app is None:
@@ -129,8 +129,8 @@ def haal(pakket: str) -> int:
     except f.ControleMislukt:
         meld("controle-mislukt")
         return 1
-    except OSError:   # bijvoorbeeld een volle schijf
-        meld("mislukt")
+    except OSError as e:
+        meld("schijf-vol" if a.disk_full(e) else "mislukt")
         return 1
     try:
         if not a.draait():
@@ -146,7 +146,7 @@ def haal(pakket: str) -> int:
         f.onthoud(pakket, keuze)
         meld(f"KLAAR {naam}")
         return 0
-    meld("start-niet" if naam == "start-niet" else "mislukt")
+    meld(naam if naam in ("start-niet", "schijf-vol") else "mislukt")
     return 1
 
 
@@ -448,6 +448,8 @@ def venster(apk: str) -> int:
                 elif laatste == "start-niet":
                     self.toon(t("Android startte niet. Start de computer opnieuw op en probeer het nog eens.",
                                 "Android did not start. Restart the computer and try again."), "fout")
+                elif laatste == "schijf-vol":
+                    self.toon(a.disk_full_text(), "fout")
                 else:
                     self.toon(t("Installeren lukte niet. Misschien is deze app alleen voor telefoons gemaakt.",
                                 "Installing did not work. Maybe this app is made only for phones."), "fout")

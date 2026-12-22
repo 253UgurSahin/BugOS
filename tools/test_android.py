@@ -195,6 +195,9 @@ elif args[:2] == ["app", "install"]:
     if not aan:
         log("WayDroid session is stopped")
         sys.exit(0)
+    if (STAAT / "disk-full").exists():   # it copies the app to Android's folder first, and that fails
+        log("ERROR: [Errno 28] No space left on device")
+        sys.exit(1)
     naam = Path(args[2]).stem
     pakket = "org.voorbeeld." + naam
     try:   # een APK uit de nep-F-Droid zegt in 'nep-manifest' wie hij is
@@ -881,6 +884,7 @@ class Repo(http.server.SimpleHTTPRequestHandler):
     dat wil, zoals bij f-droid.org."""
     vragen: dict[str, int] = {}
     ingepakt = 0
+    cut = ""   # B183: the connection breaks half-way through an app, sent with its 'length' or in pieces ('chunked')
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEB), **kwargs)
@@ -891,6 +895,13 @@ class Repo(http.server.SimpleHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         Repo.vragen[self.path] = Repo.vragen.get(self.path, 0) + 1
         pad = WEB / self.path.lstrip("/")
+        if Repo.cut and self.path.endswith(".apk"):
+            data = pad.read_bytes()
+            self.send_response(200)
+            self.send_header(*(("Transfer-Encoding", "chunked") if Repo.cut == "chunked" else ("Content-Length", str(len(data)))))
+            self.end_headers()
+            self.wfile.write((b"%x\r\n" % len(data) if Repo.cut == "chunked" else b"") + data[:len(data) // 2])
+            return
         if self.path.endswith("/index-v2.json") and "gzip" in (self.headers.get("Accept-Encoding") or "") \
                 and pad.is_file():
             data = gzip.compress(pad.read_bytes())
@@ -1007,6 +1018,17 @@ r = roep("haal", "de.danoeh.antennapod")
 klopt(r.returncode == 1 and r.stdout.strip().splitlines()[-1] == "controle-mislukt"
       and not a.is_geinstalleerd("de.danoeh.antennapod"),
       "haal: een APK die niet klopt met de lijst van F-Droid: niet installeren ('controle-mislukt')")
+# B183: a connection that breaks is not a damaged or changed app, and a full disk is not Android that refuses.
+for Repo.cut in ("length", "chunked"):
+    r = roep("haal", "net.sourceforge.solitaire_cg")
+    klopt(r.returncode == 1 and r.stdout.strip().splitlines()[-1:] == ["offline"] and not r.stderr,
+          f"B183: haal: the connection breaks half-way ({Repo.cut}): 'offline' ({r.stdout.splitlines()[-1:]}, {r.stderr[-90:]!r})")
+Repo.cut = ""
+staat("disk-full")
+r = roep("haal", "net.sourceforge.solitaire_cg")
+klopt(r.returncode == 1 and r.stdout.strip().splitlines()[-1:] == ["schijf-vol"],
+      f"B183: haal: no room to put the app in Android: 'schijf-vol' ({r.stdout.splitlines()[-1:]})")
+(STAAT / "disk-full").unlink()
 r = roep("haal", "com.unciv.app")
 klopt(r.returncode == 1 and r.stdout.strip() == "niet-beschikbaar", "haal: niets voor een pc: 'niet-beschikbaar'")
 r = roep("haal", "com.voorbeeld.vreemd")
@@ -1067,6 +1089,15 @@ lader = importlib.machinery.SourceFileLoader("bugos_android_app", str(BA))
 spec = importlib.util.spec_from_loader("bugos_android_app", lader)
 mod = importlib.util.module_from_spec(spec)
 lader.exec_module(mod)
+# B183: no room for the download itself (/dev/full gives the real error), first for the list and then for the app.
+_mkstemp, _meld, _said = tempfile.mkstemp, mod.meld, []
+for _what in ("the list of F-Droid", "the app"):
+    tempfile.mkstemp, mod.meld = (lambda **_k: (os.open("/dev/full", os.O_WRONLY), str(TMP / "nowhere"))), _said.append
+    _code = mod.haal("net.sourceforge.solitaire_cg")
+    tempfile.mkstemp, mod.meld = _mkstemp, _meld
+    klopt(_code == 1 and _said[-1:] == ["schijf-vol"], f"B183: haal: no room for {_what}: 'schijf-vol' ({_said})")
+    klopt(f.ververs(nu=True) == "KLAAR", "B183: with room again the list is there")
+    _said.clear()
 import bugos_ui  # noqa: E402
 
 app = bugos_ui.maak_app("bugos-android", "bugos-android", ["bugos-android"])
@@ -1128,6 +1159,12 @@ def stap_uit(w):
     klopt(w.aanuit.text() in ("Android stoppen", "Stop Android"), "venster: nu 'Android stoppen'")
     w.aanuit.click()
     klopt(wacht(lambda: w.proces is None) and w.stand == "uit", "venster: Android stoppen")
+    staat("disk-full")
+    w.tweede_start([str(apk("Rekenmachine.apk"))])
+    klopt(wacht(lambda: w.proces is not None and w.klus == "installeer", 5) and wacht(lambda: w.proces is None, 60)
+          and w.melding.soort == "fout" and "computer is vol" in w.melding.tekst.text(),
+          f"B183: window: a full disk: it says so, not that the app is only for phones ({w.melding.tekst.text()!r})")
+    (STAAT / "disk-full").unlink()
     # Een tweede start met een .apk (dubbelklik terwijl het venster open is): dit venster neemt hem over.
     vragen.clear()
     w.tweede_start([str(apk("Rekenmachine.apk"))])
@@ -1330,6 +1367,12 @@ klopt(wacht(lambda: beheer.klus is None and beheer.bericht is not None and behee
       and "klopte niet" in beheer.bericht[0] and "klopte niet" in rij("de.danoeh.antennapod").uitleg.text()
       and rij("de.danoeh.antennapod").erbij.text() == "Installeren",
       f"Winkel: een download die niet klopt: niet geïnstalleerd, en dat staat erbij ({beheer.bericht})")
+staat("disk-full")
+rij("net.sourceforge.solitaire_cg").erbij.click()
+klopt(wacht(lambda: beheer.klus is None and "klopte niet" not in beheer.bericht[0], 60) and beheer.bericht[1] == "fout"
+      and "computer is vol" in beheer.bericht[0] and "computer is vol" in rij("net.sourceforge.solitaire_cg").uitleg.text(),
+      f"B183: Store: a full disk: it says so, at the top and at the app ({beheer.bericht})")
+(STAAT / "disk-full").unlink()
 # Verwijderen, na de vraag.
 vragen.clear()
 rij("org.lichess.mobileV2").weg.click()

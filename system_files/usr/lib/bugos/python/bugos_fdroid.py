@@ -31,8 +31,10 @@ naam van het programma mee, verder niets.
 from __future__ import annotations
 
 import base64
+import errno
 import gzip
 import hashlib
+import http.client
 import io
 import json
 import mmap
@@ -49,7 +51,7 @@ import zipfile
 import zlib
 from pathlib import Path
 
-from bugos_android import PAKKET, data_map
+from bugos_android import PAKKET, data_map, disk_full
 
 # Waar F-Droid zijn apps neerzet (de officiële 'repo'). (Anders: alleen voor de test, met een nagemaakte repo.)
 REPO = os.environ.get("BUGOS_FDROID_REPO", "https://f-droid.org/repo").rstrip("/")
@@ -199,7 +201,7 @@ def _haal_naar(url: str, doel: Path, grootte: int, sha256: str, voortgang=None, 
             while True:
                 try:
                     stuk = bron.read(1 << 16)
-                except (OSError, EOFError, zlib.error) as e:   # verbinding weg, of een afgebroken gzip
+                except (OSError, EOFError, zlib.error, http.client.HTTPException) as e:   # the connection broke
                     raise Offline(f"{url}: {e}") from None
                 if not stuk:
                     break
@@ -211,6 +213,8 @@ def _haal_naar(url: str, doel: Path, grootte: int, sha256: str, voortgang=None, 
                 if voortgang is not None and grootte > 0 and n * 100 // grootte != laatste:
                     laatste = n * 100 // grootte
                     voortgang(laatste)
+        if n < grootte:   # the connection closed before the end: that is not 'damaged or changed' (B183)
+            raise Offline(f"{n} of {grootte} bytes: {url}")
         if n != grootte or h.hexdigest() != sha256:
             raise ControleMislukt(f"klopt niet: {url}")
         os.replace(tmp, doel)
@@ -514,8 +518,8 @@ def _lees_index(werkmap: Path, oud: dict) -> tuple[dict, dict[str, dict] | None]
 
 def ververs(nu: bool = False) -> str:
     """De catalogus bijwerken (in een los proces: bugos-android catalogus). 'KLAAR', 'offline', 'controle-mislukt'
-    (een handtekening, sha256 of grootte klopte niet: niets gebruikt) of 'fout' (schrijven in je cache lukte niet,
-    bijvoorbeeld een volle schijf). nu=False: niets doen zolang hij vers is (is_vers)."""
+    (een handtekening, sha256 of grootte klopte niet: niets gebruikt), 'schijf-vol' of 'fout' (schrijven in je cache
+    lukte niet). nu=False: niets doen zolang hij vers is (is_vers)."""
     oud = lees_catalogus()
     if not nu and is_vers(oud):
         return "KLAAR"
@@ -546,8 +550,8 @@ def ververs(nu: bool = False) -> str:
         return "offline"
     except ControleMislukt:
         return "controle-mislukt"
-    except OSError:
-        return "fout"
+    except OSError as e:
+        return "schijf-vol" if disk_full(e) else "fout"
 
 
 def haal_iconen(cat: dict, map_: Path) -> int:
@@ -616,7 +620,7 @@ def icoon(pakket: str) -> str:
 
 def keuze_van(pakket: str, verversen: bool = True) -> dict | None:
     """Wat BugOS van deze app zou installeren (uit de catalogus). Staat hij er niet in en mag het: eerst de catalogus
-    bijwerken. None: geen APK die hier werkt. Offline/ControleMislukt als bijwerken niet lukte."""
+    bijwerken. None: geen APK die hier werkt. Offline/ControleMislukt als bijwerken niet lukte (volle schijf: OSError)."""
     cat = lees_catalogus()
     if pakket in (cat.get("apps") or {}):
         return cat["apps"][pakket]
@@ -624,6 +628,8 @@ def keuze_van(pakket: str, verversen: bool = True) -> dict | None:
         uitkomst = ververs(nu=not cat or not is_vers(cat) or pakket not in (cat.get("lijst") or []))
         if uitkomst == "offline":
             raise Offline("catalogus")
+        if uitkomst == "schijf-vol":
+            raise OSError(errno.ENOSPC, "catalogus")
         if uitkomst != "KLAAR":
             raise ControleMislukt("catalogus")
         return (lees_catalogus().get("apps") or {}).get(pakket)
