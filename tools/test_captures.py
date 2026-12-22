@@ -130,6 +130,9 @@ if os.path.exists(os.path.join(D, "hang")):
     while True:
         time.sleep(1)
 token = opt("-portal-session-token-filepath")
+if os.path.exists(os.path.join(D, "cancel")) and not os.path.exists(token):
+    time.sleep(0.2)        # no saved permission: the chooser opens, and Cancel is clicked
+    sys.exit(60)
 if token and not os.path.exists(os.path.join(D, "notoken")):
     with open(token, "w") as f:      # the portal's restore token, saved after Start (KDE: 'remember')
         f.write("fake-restore-token")
@@ -561,6 +564,53 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
           and wait(lambda: prop("ReplayActive") is False), "going to sleep does end a recording, and saves it")
     sleep_signal(False)
     wait(lambda: prop("ReplayActive") is True)
+
+    # ---- Settings > Captures > Screen > Change…: what cannot be done now, or is cancelled, changes nothing
+    call("ToggleRecording")
+    starts = len(argv_lines())
+    answer = call("ChooseScreen")
+    check(answer == "busy" and bc.token_path().is_file() and prop("Recording") is True and len(argv_lines()) == starts,
+          f"Change… during a recording: 'A recording is still running.', and it goes on ({answer})")
+    notes_before = len(notes)
+    call("ToggleRecording")
+    wait(lambda: len(notes) > notes_before)
+    (fake / "cancel").write_text("")
+    starts = len(argv_lines())
+    answer = call("ChooseScreen")
+    check(answer == "denied" and wait(lambda: prop("ReplayActive") is True, 5) and len(argv_lines()) == starts + 2
+          and prop("Error") == "", f"Change… and then Cancel in the screen chooser: the screen you had stays "
+                                   f"({answer}, {len(argv_lines()) - starts} starts, Error {prop('Error')!r})")
+    (fake / "cancel").unlink()
+    starts = len(argv_lines())
+    check(call("ChooseScreen") == "ok" and wait(lambda: prop("ReplayActive") is True)
+          and len(argv_lines()) == starts + 1 and bc.token_path().is_file(),
+          "Change… with a choice: the replay buffer runs again, with a new saved permission")
+    marker.unlink()
+    wait(lambda: prop("ReplayActive") is False)
+    spin(0.3)
+    call("ToggleRecording")
+    answer = call("ChooseScreen")
+    check(answer == "busy" and bc.token_path().is_file(),
+          f"Change… during a plain recording: refused, the saved permission stays ({answer})")
+    notes_before = len(notes)
+    call("ToggleRecording")
+    wait(lambda: len(notes) > notes_before)
+    marker.write_text("")
+    check(wait(lambda: prop("ReplayActive") is True), "and the next game is recorded")
+    settings(replay=False)
+    call("StopReplay")
+    wait(lambda: prop("ReplayActive") is False)
+    spin(0.3)
+    settings(replay=True)
+    (fake / "hang").write_text("")             # the screen chooser is open: nobody has answered it yet
+    starts = len(argv_lines())
+    first = call_async("StartReplay")
+    wait(lambda: len(argv_lines()) == starts + 1)
+    (fake / "hang").unlink()
+    second = call_async("ChooseScreen")
+    check(wait(lambda: "answer" in second and "answer" in first, 8) and first["answer"] == second["answer"] == "ok"
+          and len(argv_lines()) == starts + 2,
+          f"Change… while the screen chooser is open: both wait for the new one ({first}, {second})")
 
     # ---- a file the recorder could not write is never called saved: one message, with the reason
     def bodies(since: int) -> list[str]:

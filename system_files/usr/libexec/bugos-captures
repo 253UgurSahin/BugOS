@@ -15,7 +15,8 @@ screencast). Interface org.bugos.Captures1 on /org/bugos/Captures:
                              'saved', 'busy', 'unavailable' or 'failed' (the controller overlay's Screenshot)
   StartReplay() -> s         start the buffer now (Settings, when you turn it on: the chooser appears in context);
                              'ok', 'denied', 'timeout', 'failed', 'unsupported', 'unavailable', 'no-space'
-  StopReplay() -> s, ChooseScreen() -> s (forget the restore token, ask again), Reload() -> s (settings changed)
+  StopReplay() -> s, Reload() -> s (settings changed)
+  ChooseScreen() -> s        ask for the screen again; 'busy' during a recording. Not chosen: the old one stays
   SavedFromHook(s path, s kind, s thumbnail)   from /usr/libexec/bugos-captures-saved; only files in the folder
   properties ReplayActive b, Recording b, RecordingSince x, Supported b, Error s; signals Saved(ss), StateChanged()
 
@@ -238,7 +239,8 @@ class Captures:
         self.denied = False          # the chooser was cancelled: no automatic start until Settings asks again
         self.restart_after_exit = False
         self.record_after_exit = False   # Win+Alt+R while the replay buffer was still stopping
-        self.start_after_exit = False    # StartReplay while the replay buffer was still stopping (off, then on)
+        self.start_after_exit = False    # start the buffer once it is gone (off, then on; another screen)
+        self.old_token = b""             # ChooseScreen: the restore token until another screen is chosen
         self.drop_timer = 0
         self.game_mode = bc.game_mode_marker().exists()
         self.on_battery = False
@@ -451,6 +453,7 @@ class Captures:
         child.started = True
         child.started_at = time.monotonic()
         self.error = ""
+        self.old_token = b""
         say(f"{child.mode} running (pid {child.pid})")
         token = bc.token_path().is_file() and bc.token_path().stat().st_size > 0
         if not token:
@@ -530,7 +533,10 @@ class Captures:
                 result = "failed"
             if result == "denied":
                 say("screen capture was not allowed (chooser cancelled)")
-            if child.mode == "replay" and result != "stopped":
+            again = child.mode == "replay" and (start_next or self.restart_after_exit)
+            if child.mode == "replay" and not again and self.keep_screen():
+                pass
+            elif child.mode == "replay" and result != "stopped":
                 # No automatic start after a cancelled or unanswered chooser (it would ask again and again) until
                 # Settings asks.
                 self.denied = self.denied or result in ("denied", "timeout")
@@ -539,7 +545,7 @@ class Captures:
                 self.notify_failure("no-start", child.said.why)
             elif result == "timeout":
                 self.notify_problem(result)
-            if not (self.start_after_exit and child.mode == "replay"):   # those calls wait for the next start
+            if not again:   # else these calls wait for the next start
                 self.resolve(result, child.mode)
         elif child.mode == "replay" and not child.stopping and code != 0:
             ran = time.monotonic() - child.started_at
@@ -553,21 +559,25 @@ class Captures:
                     warning=True)
             elif not self.restart_timer:
                 self.restart_timer = GLib.timeout_add_seconds(RESTART_SECONDS, self.restart_later)
-        if start_next and self.child is None:
-            err = self.start_child("replay", probe=not self.wanted())
-            if err:
-                self.error = err
-                self.resolve(err, "replay")
         if record_next:
             err = self.start_child("record")
             if err:
                 self.notify_problem(err)
                 self.resolve(err, "record")
+        elif start_next:
+            err = self.start_child("replay", probe=not self.wanted())
+            if err:
+                self.keep_screen()
+                self.error = err
+                self.resolve(err, "replay")
         if self.restart_after_exit:
             self.restart_after_exit = False
             self.evaluate(force=True)
         else:
             self.evaluate()
+        if self.child is None or self.child.mode == "record":
+            self.keep_screen()
+            self.resolve("stopped", "replay")   # no start for them after all
         if self.child is None:
             self.drop_sleep_lock()
         self.publish()
@@ -864,17 +874,37 @@ class Captures:
         return "ok"
 
     def m_ChooseScreen(self, invocation) -> str | None:  # noqa: N802
+        child = self.child
+        if self.record_after_exit or (child is not None and (child.mode == "record" or child.in_use())):
+            return "busy"
         try:
+            self.old_token = bc.token_path().read_bytes()
             bc.token_path().unlink()
-            say("restore token removed: the screen chooser asks again")
-        except FileNotFoundError:
-            pass
-        if self.child is not None and self.child.mode == "replay":
-            self.restart_after_exit = True
+            say("restore token set aside: the screen chooser asks again")
+        except OSError as e:
+            say(f"no restore token to set aside: {e}")
+        if child is not None:
+            self.start_after_exit = True
             self.pending.append((invocation, "replay"))
             self.stop_child()
             return None
-        return self.m_StartReplay(invocation)
+        result = self.m_StartReplay(invocation)
+        if result is not None:
+            self.keep_screen()
+        return result
+
+    def keep_screen(self) -> bool:
+        """No other screen was chosen: the restore token of the old one goes back. False when there is none."""
+        token, self.old_token = self.old_token, b""
+        if not token:
+            return False
+        try:
+            bc.token_path().write_bytes(token)
+        except OSError as e:
+            say(f"cannot put the restore token back: {e}", warning=True)
+            return False
+        say("no other screen was chosen: the restore token is back")
+        return True
 
     def m_Reload(self, _invocation) -> str:  # noqa: N802
         before = self.settings

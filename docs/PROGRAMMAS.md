@@ -538,7 +538,8 @@ Settings > Apps and gaming > **Captures**, like the Xbox Game Bar's Captures, Nv
 - The shortcuts have one name everywhere (this page, Settings › Keyboard, the `.desktop` actions in KDE's shortcut
   settings): **Save a clip** (Win+Alt+G) and **Start or stop recording** (Win+Alt+R).
 - **Capture goes through the screen-cast portal** (`-w portal`, xdg-desktop-portal-kde): the first time, KDE asks
-  which screen. The choice is kept (`~/.config/bugos/captures-portal-token`); **Screen › Change…** asks again. No
+  which screen. The choice is kept (`~/.config/bugos/captures-portal-token`); **Screen › Change…** asks again, and the
+  screen you had stays until you choose another one (cancelled, or refused during a recording: nothing changes). No
   `gsr-kms-server` and no file capabilities are installed. The recorder runs in a scope `app-bugos\x2dcaptures-*`,
   so the portal sees the app id `bugos-captures`.
 - **"Clip saved"** is a notification with the thumbnail (`ffmpegthumbnailer`), **Open** and **Show in folder**. Its
