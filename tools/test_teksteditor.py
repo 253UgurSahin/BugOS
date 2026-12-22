@@ -14,6 +14,7 @@ import json
 import os
 import random
 import re
+import resource
 import shutil
 import signal
 import stat
@@ -124,6 +125,45 @@ for _naam in ("n" * 230 + ".txt", "n" * 251 + ".txt", "日" * 83 + "ab.txt"):
     with contextlib.suppress(OSError):
         te.bewaar(map_ / _naam, "new")
     klopt((map_ / _naam).read_text() == "new", f"B391: a file with a name of {len(os.fsencode(_naam))} bytes can be saved")
+# B459: a file system that has no rights to change (a USB stick, a shared folder on another computer) can still be saved on.
+(map_ / "usb.txt").write_text("old")
+
+
+def _refused(*_a, **_k):
+    raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+
+
+_real_chmod, os.chmod = os.chmod, _refused
+_errors = []
+for _naam in ("usb.txt", "usb new.txt"):
+    try:
+        te.bewaar(map_ / _naam, "new")
+    except OSError as e:
+        _errors.append(e)
+os.chmod = _real_chmod
+klopt(not _errors and (map_ / "usb.txt").read_text() == (map_ / "usb new.txt").read_text() == "new",
+      f"saving where nobody can change rights ({_errors})")
+# And in a folder where you cannot make files the text goes straight into the file. When the disk is full half-way (here: no
+# file can be larger than 5,000 bytes), the old text is back.
+_before = "old line\n" * 300
+(map_ / "shared.txt").write_text(_before)
+_real_temp, te.temp_beside = te.temp_beside, _refused
+_limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+_results = []
+for _room, _new in ((5000, "a new line\n" * 900), (_limit[0], "a new line\n" * 900), (_limit[0], "short\n")):
+    sys.stdout.flush()
+    resource.setrlimit(resource.RLIMIT_FSIZE, (_room, _limit[1]))
+    try:
+        te.bewaar(map_ / "shared.txt", _new)
+        _error = 0
+    except OSError as e:
+        _error = e.errno
+    resource.setrlimit(resource.RLIMIT_FSIZE, _limit)
+    _now = (map_ / "shared.txt").read_text()
+    _results.append((_error, "new" if _now == _new else "old" if _now == _before else f"damaged: {_now[:12]!r}, {len(_now)} bytes"))
+te.temp_beside = _real_temp
+klopt(_results == [(errno.EFBIG, "old"), (0, "new"), (0, "new")],
+      f"straight into the file: the old text is back when it fails half-way; a longer and a shorter text ({_results})")
 klopt(not [q for q in map_.iterdir() if q.name.endswith(".bugos-bezig")], "geen tijdelijke bestanden achtergelaten")
 try:
     te.bewaar(map_ / "emoji.txt", "😀", "windows-1252")

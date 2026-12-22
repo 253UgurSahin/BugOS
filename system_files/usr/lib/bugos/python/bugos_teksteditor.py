@@ -24,9 +24,11 @@ import re
 import signal
 import stat
 import subprocess
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 from bugos_base import t, temp_beside
 
@@ -267,28 +269,24 @@ def bewaar(pad: Path, tekst: str, codering: str = "utf-8", regeleinde: str = "\n
         if oud is None or not os.access(echt, os.W_OK):
             raise
         # Een map waar je niets nieuws mag maken (een gedeelde map), maar dit bestand mag je veranderen.
-        with open(echt, "r+b") as f:
-            f.write(data)
-            f.truncate()
-            f.flush()
-            os.fsync(f.fileno())
+        _write_into(echt, data)
         return echt
     try:
+        if oud is None:      # a new file gets the rights that the system gives one, not the 0600 of mkstemp
+            os.close(fd)
+            os.unlink(tijdelijk)
+            fd = os.open(tijdelijk, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o666)
         with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
         if oud is not None:
-            os.chmod(tijdelijk, stat.S_IMODE(oud.st_mode))
+            with contextlib.suppress(OSError):     # (a USB stick or a network folder can refuse it, B459)
+                os.chmod(tijdelijk, stat.S_IMODE(oud.st_mode))
             try:
                 os.chown(tijdelijk, oud.st_uid, oud.st_gid)
             except OSError:
                 pass   # van een ander: dan wordt het van jou (zoals elke editor)
-        else:
-            # Een nieuw bestand: de gewone rechten (rw-r--r-- met de umask), niet de 0600 van mkstemp.
-            masker = os.umask(0)
-            os.umask(masker)
-            os.chmod(tijdelijk, 0o666 & ~masker)
         os.replace(tijdelijk, echt)
     except BaseException:
         try:
@@ -305,6 +303,31 @@ def bewaar(pad: Path, tekst: str, codering: str = "utf-8", regeleinde: str = "\n
     except OSError:
         pass
     return echt
+
+
+def _write_into(path: Path, data: bytes) -> None:
+    """Write into the file itself, so that it stays the same file. When that fails half-way (the disk is full), the old text
+    is put back (B459)."""
+    with open(path, "rb") as f:
+        size, old = os.fstat(f.fileno()).st_size, f.read(len(data))        # (only what is written over)
+    with open(path, "r+b", buffering=0) as f:
+        try:
+            _fill(f, data, len(data))
+        except OSError:
+            try:
+                _fill(f, old, size)
+            except OSError as e:
+                print(f"bugos-teksteditor: the old text of {path} could not be put back: {e}", file=sys.stderr)
+            raise
+
+
+def _fill(f: BinaryIO, data: bytes, size: int) -> None:
+    f.seek(0)
+    left = memoryview(data)
+    while left:
+        left = left[f.write(left):]
+    f.truncate(size)
+    os.fsync(f.fileno())
 
 
 def fout_uitleg(e: BaseException) -> str:
