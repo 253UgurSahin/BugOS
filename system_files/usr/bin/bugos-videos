@@ -625,7 +625,7 @@ class Doek(QWidget):
     def schik(self) -> None:
         br, hg = self.width(), self.height()
         for w, plek in self.lagen:
-            s = w.sizeHint()
+            s = w.sizeHint().expandedTo(w.minimumSize())     # (the panel for an error has a fixed width)
             if plek == "boven":
                 w.setGeometry(0, 0, br, s.height())
             elif plek == "onder":
@@ -1804,12 +1804,22 @@ class Videos(QWidget):
             self._toon_balken(blijf=True)
         self._knoppen_bij()
 
-    def _fout(self, _fout, tekst: str) -> None:
-        naam = vd.toon_naam(self.huidig) if self.huidig else ""
-        self.fout_tekst.setText(t(f"'{naam}' speelt niet af ({tekst or 'onbekende fout'}).\n"
-                                  "VLC uit de Winkel kan soms meer soorten video aan.",
-                                  f"'{naam}' won't play ({tekst or 'unknown error'}).\n"
-                                  "VLC from the Store can play more kinds of video."))
+    def _fout(self, error, tekst: str) -> None:
+        print(f"bugos-videos: {self.huidig!r} does not play: {error.name}, {tekst}", file=sys.stderr, flush=True)
+        pad = self.huidig or ""
+        if "codec" in tekst:        # Qt: 'Cannot create codec, …'
+            said = t("'{name}' kan niet afgespeeld worden.\nVLC uit de Winkel kan meer soorten video aan.",
+                     "'{name}' cannot be played.\nVLC from the Store can play more kinds of video.")
+        elif error != QMediaPlayer.Error.ResourceError:
+            said = t("'{name}' kan niet afgespeeld worden.\nHet bestand is misschien beschadigd of niet helemaal "
+                     "gedownload.", "'{name}' cannot be played.\nThe file may be damaged or not fully downloaded.")
+        elif os.path.exists(pad):
+            said = t("'{name}' kan niet geopend worden.\nMisschien heb je geen toegang tot dit bestand.",
+                     "'{name}' cannot be opened.\nYou may not have permission to open this file.")
+        else:
+            said = t("'{name}' is niet gevonden.\nMisschien is het bestand verplaatst of verwijderd.",
+                     "'{name}' was not found.\nThe file may have been moved or deleted.")
+        self.fout_tekst.setText(said.format(name=vd.toon_naam(pad)))
         self.foutvlak.adjustSize()
         self.doek.schik()
         self.foutvlak.show()

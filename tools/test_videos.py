@@ -875,8 +875,24 @@ v.clear_queue()
 
 # Kapot.
 v.open_video(str(VIDEOS / "kapot.mp4"))
-klopt(wacht(lambda: v.foutvlak.isVisibleTo(v) and "VLC" in v.fout_tekst.text(), 6) and not v.k_groot.isVisible(),
-      f"een kapotte video: een vlak in het midden met wat je kunt doen ({v.fout_tekst.text()!r})")
+klopt(wacht(lambda: v.foutvlak.isVisibleTo(v), 6) and not v.k_groot.isVisible() and v.fout_tekst.text() ==
+      "'kapot' kan niet afgespeeld worden.\nHet bestand is misschien beschadigd of niet helemaal gedownload.",
+      f"een kapotte video: een vlak in het midden met wat er is ({v.fout_tekst.text()!r})")
+klopt(abs(v.foutvlak.geometry().center().x() - v.doek.rect().center().x()) <= 1,
+      f"and really in the middle ({v.foutvlak.geometry().getRect()} on {v.doek.width()})")
+# B574: that was half in English, and the same for every file: also for one that is gone, VLC was the advice.
+maak(TMP / "codec.avi", 2)
+(TMP / "codec.avi").write_bytes((TMP / "codec.avi").read_bytes().replace(b"FMP4", b"ZZZZ").replace(b"fmp4", b"zzzz"))
+(TMP / "folder.mp4").mkdir()
+_told = []
+for n in ("codec.avi", "gone.mp4", "folder.mp4"):
+    v.open_video(str(TMP / n))
+    wacht(lambda: v.foutvlak.isVisibleTo(v), 6)
+    _told.append(v.fout_tekst.text())
+klopt(_told == ["'codec' kan niet afgespeeld worden.\nVLC uit de Winkel kan meer soorten video aan.",
+                "'gone' is niet gevonden.\nMisschien is het bestand verplaatst of verwijderd.",
+                "'folder' kan niet geopend worden.\nMisschien heb je geen toegang tot dit bestand."],
+      f"B574: a kind of video that BugOS does not know, a file that is gone, one that you may not open ({_told})")
 
 # B556: open the same file again. Qt skips the address it has already, so a file that did not play did nothing at all the
 # second time, and a file that was replaced since stayed the old one.
