@@ -15,7 +15,7 @@ import bugos_phone_link as phone_link
 from bugos_ui import LIJN, lijn_icoon, start, t
 from bugos_ui import vraag_ja as _vraag_ja, vraag_tekst as _vraag_tekst
 from bugos_shell import VraagDialoog
-from bugos_desktop import app_mappen, lees_bureaublad, vertaald
+from bugos_desktop import app_mappen, lees_bureaublad, quarantine_can_start, vertaald
 from bugos_drives import mooie_maat
 from bugos_files_plekken import INFO_ROL, PAD_ROL, is_vast, plekken, thuis
 from bugos_uitpakken import is_archief
@@ -44,7 +44,7 @@ def share_possible(chosen: list[Path]) -> bool:
 # voeren zelf niets blind uit: ze vragen eerst (Winkel-versie, doosje, Wine) en leggen uit als het niet lukt.
 # Op de extensie (hoofdletters tellen niet), want zo herkent ook de gebruiker een installatiebestand.
 # Wat je met de rechtermuisknop 'Openen in quarantaine' kunt (bugos-quarantaine).
-QUARANTAINE_SOORTEN = (".exe", ".msi", ".appimage", ".desktop")
+QUARANTAINE_SOORTEN = (".exe", ".msi", ".appimage")
 
 
 def in_quarantaine_kan(pad: Path) -> bool:
@@ -54,6 +54,9 @@ def in_quarantaine_kan(pad: Path) -> bool:
     import shutil
     if not shutil.which("bugos-quarantaine") or not pad.is_file():
         return False
+    if pad.suffix.lower() == ".desktop":
+        starter = lees_bureaublad(pad)
+        return starter is not None and quarantine_can_start(starter["Desktop Entry"])
     if pad.suffix.lower() in QUARANTAINE_SOORTEN:
         return True
     # Uitvoerbaar is niet genoeg: op een USB-stick (FAT, exFAT) is elk bestand 'uitvoerbaar'. Alleen een echt

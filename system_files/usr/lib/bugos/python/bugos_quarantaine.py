@@ -112,13 +112,13 @@ def lees_desktop(pad: str, taal: str = "") -> Doel | None:
     if flatpak and FLATPAK_ID.match(flatpak):
         return Doel("flatpak", naam, flatpak=flatpak)
     opdracht = exec_argumenten(cfg.get("Desktop Entry", "Exec", fallback=""))
-    if not opdracht:
+    from bugos_desktop import app_mappen, quarantine_can_start
+    if not opdracht or not quarantine_can_start(cfg["Desktop Entry"]):
         return None
     if opdracht[:2] == ["bugos-appimage", "start"] and len(opdracht) > 2:      # an AppImage that BugOS installed
         return Doel("appimage", naam, bestand=opdracht[2])
     terminal = cfg.get("Desktop Entry", "Terminal", fallback="false").strip().lower() == "true"
     doel = Doel("programma", naam, opdracht=opdracht, terminal=terminal)
-    from bugos_desktop import app_mappen
     if _in(os.path.realpath(os.path.dirname(pad)), [os.path.realpath(m) for m in app_mappen()]):
         # An app in Start. Any other .desktop file can come from anyone, and name whatever file of yours it wants to see.
         doel.own_words, doel.works_in = len(opdracht), cfg.get("Desktop Entry", "Path", fallback="").strip()
@@ -163,7 +163,7 @@ def apps_om_te_proberen() -> list[tuple[str, str, str]]:
     """De apps uit het startmenu die je in quarantaine kunt proberen: [(naam, pictogram, pad naar .desktop)], op naam.
     Niet: verborgen starters (NoDisplay, Hidden), geen Type=Application, en de onderdelen van BugOS zelf. Een app die
     in meer mappen staat (eigen map gaat voor), telt één keer."""
-    from bugos_desktop import app_mappen, lees_bureaublad, vertaald
+    from bugos_desktop import app_mappen, lees_bureaublad, quarantine_can_start, vertaald
     gezien: dict[str, tuple[str, str, str]] = {}
     for map_ in app_mappen():
         try:
@@ -179,7 +179,7 @@ def apps_om_te_proberen() -> list[tuple[str, str, str]]:
                 continue
             sec = c["Desktop Entry"]
             if (sec.get("Type", "Application") != "Application" or sec.get("NoDisplay", "").lower() == "true"
-                    or sec.get("Hidden", "").lower() == "true" or not sec.get("Exec", "").strip()):
+                    or sec.get("Hidden", "").lower() == "true" or not quarantine_can_start(sec)):
                 gezien[pad.name] = ("", "", "")
                 continue
             gezien[pad.name] = (vertaald(sec, "Name") or pad.stem, sec.get("Icon", ""), str(pad))

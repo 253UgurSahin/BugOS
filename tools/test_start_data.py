@@ -650,6 +650,14 @@ _wm.mkdir(parents=True)
 _bt = next((a for a in json.loads(draai())["apps"] if a["naam"] == "Bug Tool"), {})
 klopt(_bt.get("verwijder") == f"wine:{_wm / 'Bug Tool.desktop'}",
       f"app menu: a Windows program can be uninstalled from Start ({_bt.get('verwijder')!r})")
+nep("bugos-quarantaine")
+_plain = TMP / "data" / "applications" / "plain.desktop"
+_plain.write_text("[Desktop Entry]\nType=Application\nName=Plain\nExec=plain %f\n")
+_can = {a["naam"]: a["quarantaine"] for a in json.loads(draai())["apps"] if a["naam"] in ("Bug Tool", "Plain")}
+klopt(_can == {"Bug Tool": False, "Plain": True},
+      f"B255: 'Open in quarantine' for an app, not for a Windows program: Wine's folder is not in quarantine ({_can})")
+_plain.unlink()
+(NEP / "bugos-quarantaine").unlink()
 # B202: Wine names a program after its menu entry, so its id has spaces, and other signs too. It can be pinned to Start.
 _file = _wm / "Bug Tool (x86) & Co.desktop"
 _file.write_text((_wm / "Bug Tool.desktop").read_text().replace("Name=Bug Tool", "Name=Bug Tool Co"), encoding="utf-8")

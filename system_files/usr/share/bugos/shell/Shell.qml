@@ -700,14 +700,15 @@ Houder {
             return
         }
         const klein = pad.toLowerCase()
-        const programma = [".exe", ".msi", ".appimage", ".desktop"].some(e => klein.endsWith(e))
+        const desktopId = pad.endsWith(".desktop") ? pad.substring(pad.lastIndexOf("/") + 1) : ""
+        const app = desktopId !== "" ? appWithId(desktopId) : null
         const regels = [{ tekst: tr("Openen", "Open"), icoon: "document-open", doe: () => openBestand(pad) }]
-        if (programma)
+        // Of a shortcut only Start knows if its app can (B255): a game of Steam or a Windows program cannot.
+        if ([".exe", ".msi", ".appimage"].some(e => klein.endsWith(e)) || (app !== null && app.quarantaine === true))
             regels.push({ tekst: tr("Openen in quarantaine", "Open in quarantine"), icoon: "security-medium",
                           doe: () => opdracht.open(["bugos-quarantaine", "--venster", pad], "bugos-quarantaine") })
         // A shortcut to an installed app: pin it to Start or to the taskbar, like Windows.
-        const desktopId = pad.endsWith(".desktop") ? pad.substring(pad.lastIndexOf("/") + 1) : ""
-        if (desktopId !== "" && appWithId(desktopId) !== null) {
+        if (app !== null) {
             const onStart = startIds.indexOf(desktopId) >= 0
             regels.push(onStart
                 ? { tekst: tr("Losmaken van Start", "Unpin from Start"), icoon: "window-unpin", doe: () => pinToStart(desktopId, false) }

@@ -51,6 +51,7 @@ sys.path.insert(0, str(_HELPERS) if (_HELPERS / "bugos_quick_tiles.py").exists()
 import bugos_audio_devices as audio  # noqa: E402
 import bugos_brightness as brightness  # noqa: E402
 import bugos_quick_tiles as qt  # noqa: E402
+from bugos_desktop import quarantine_can_start  # noqa: E402
 
 HOME = Path.home()
 
@@ -228,8 +229,9 @@ def lees_desktop(pad: Path, details: dict | None = None) -> dict | None:
         # Het Flatpak-id ('org.mozilla.firefox') als je de app kunt verwijderen, 'wine:<starter>' for a Windows
         # program (its uninstall window, like Uninstall in Windows' Start), anders leeg.
         "verwijder": flatpak if APP_ID_VORM.match(flatpak) else ("wine:" + str(pad) if wine_starter(pad, d) else ""),
-        # 'Openen in quarantaine' (bugos-quarantaine): voor elke app, behalve de onderdelen van BugOS zelf.
-        "quarantaine": not pad.name.startswith("bugos-") and quarantaine_kan(),
+        # 'Openen in quarantaine' (bugos-quarantaine): voor elke app, behalve de onderdelen van BugOS zelf, and what cannot
+        # start there.
+        "quarantaine": not pad.name.startswith("bugos-") and quarantaine_kan() and quarantine_can_start(d),
     }
 
 

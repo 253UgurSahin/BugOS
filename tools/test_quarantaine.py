@@ -457,6 +457,7 @@ klopt(roep("--terminal", "bestaat-echt-niet-xyz").returncode == 2 and roep("--on
 # ------------------------------------------------------------------------------------------- het venster
 venster_mod = laad("bugos_quarantaine_app", bq)
 import bugos_ui  # noqa: E402
+import bugos_shell  # noqa: E402  (after bugos_ui)
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = bugos_ui.maak_app("bugos-quarantaine", "bugos-quarantaine", ["bugos-quarantaine"])
@@ -580,10 +581,32 @@ _apps.mkdir(parents=True, exist_ok=True)
                                                     "Exec=teken %f\nIcon=applications-graphics\n")
 (_apps / "verborgen.desktop").write_text("[Desktop Entry]\nType=Application\nName=Verborgen\nExec=x\nNoDisplay=true\n")
 (_apps / "bugos-files.desktop").write_text("[Desktop Entry]\nType=Application\nName=Bestanden\nExec=bugos-files\n")
+# B255: the starters BugOS, Wine and Steam make start something that is not in quarantine. They stopped at once there
+# (tried in the image: "wine: chdir to ... No such file or directory", "bwrap: execvp steam: No such file or directory").
+NOT_THERE = {
+    "wine/Programs/Demo/Demo.desktop":
+        'env "WINEPREFIX=/home/x/.local/share/bugos/windows" wine "C:\\\\ProgramData\\\\Start Menu\\\\Demo.lnk"',
+    "bugos-web-mail.desktop": "bugos-webapp https://mail.example.org/",
+    "windows-vm-word.desktop": "bugos-windows-vm run word",
+    "waydroid.org.example.app.desktop": "waydroid app launch org.example.app",
+    "Some Game.desktop": "steam steam://rungameid/440",
+    "own-flatpak-start.desktop": "/usr/bin/flatpak run org.mozilla.firefox --private-window",
+}
+for _name, _exec in NOT_THERE.items():
+    (_apps / _name).parent.mkdir(parents=True, exist_ok=True)
+    (_apps / _name).write_text(f"[Desktop Entry]\nType=Application\nName={Path(_name).stem}\nExec={_exec}\n")
 os.environ["XDG_DATA_DIRS"] = str(TMP / "leeg")
 _lijst = q.apps_om_te_proberen()
 klopt([n for n, _i, _p in _lijst] in (["Tekenen"], ["Teken"]) and _lijst[0][2].endswith("org.voorbeeld.Teken.desktop"),
       f"startmenu: Quarantaine laat de apps kiezen (geen verborgen starters, niet BugOS zelf) ({_lijst})")
+_can = [n for n in NOT_THERE if q.bepaal_doel(str(_apps / n), [], "en") is not None]
+klopt(_can == [], f"B255: a starter of something that is not in quarantine is not started there ({_can})")
+_said: list[str] = []
+bugos_shell.VraagDialoog.exec = lambda d: _said.append(f"{d.windowTitle()} / {d.uitleg.text()} / {d.nee.isHidden()}") or 0
+_code = venster_mod.main(["--venster", str(_apps / "Some Game.desktop")])
+klopt(_code == 2 and _said and "Some Game.desktop" in _said[0] and _said[0].endswith("/ True")
+      and _said[0].startswith(("Kan niet in quarantaine openen", "Can't open in quarantine")),
+      f"B255: opened anyway from an icon: a window says that it does not work there ({_code}, {_said})")
 _starter = (ROOT / "system_files/usr/share/applications/bugos-quarantaine.desktop").read_text()
 klopt("NoDisplay=true" not in _starter and "Name[nl]=Quarantaine" in _starter and "%f" in _starter,
       "startmenu: Quarantaine staat als gewone app in het startmenu")
@@ -626,6 +649,8 @@ elf.chmod(0o755)
 klopt(fb.in_quarantaine_kan(exe) and fb.in_quarantaine_kan(ai) and fb.in_quarantaine_kan(script)
       and fb.in_quarantaine_kan(elf), "Bestanden: 'Openen in quarantaine' bij een .exe, AppImage, script en programma")
 klopt(not fb.in_quarantaine_kan(doc) and not fb.in_quarantaine_kan(TMP), "Bestanden: niet bij een document of map")
+_offered = [n for n in [*NOT_THERE, "org.voorbeeld.Teken.desktop"] if fb.in_quarantaine_kan(_apps / n)]
+klopt(_offered == ["org.voorbeeld.Teken.desktop"], f"B255: Files: 'Open in quarantine' only for a starter that can ({_offered})")
 sd_bron = (BIN / "bugos-start-data").read_text()
 klopt('los_starten("bugos-quarantaine", "--venster", args[1])' in sd_bron and 'args[1].endswith(".desktop")' in sd_bron,
       "startmenu: --quarantaine start alleen een .desktop-bestand, met het venster")

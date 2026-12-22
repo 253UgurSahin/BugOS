@@ -1258,6 +1258,7 @@ roep(root, "bureaubladMenu", None, 300, 200, str(BUREAUBLAD / "org.mozilla.firef
 wacht()
 teksten = [r.get("tekst", "") for r in los.property("platteRegels").toVariant()]
 _los_start = next((i for i, t in enumerate(teksten) if t in ("Losmaken van Start", "Unpin from Start")), -1)
+klopt(any("quarant" in t for t in teksten), f"right click on a shortcut to an app that can: 'Open in quarantine' ({teksten})")
 klopt(_los_start >= 0 and any(t in ("Vastmaken aan taakbalk", "Pin to taskbar") for t in teksten),
       f"right click on an app shortcut on the desktop: Unpin from Start (it is on Start) and Pin to taskbar ({teksten})")
 opdracht.uitgevoerd.clear()
@@ -1269,6 +1270,7 @@ roep(root, "bureaubladMenu", None, 300, 200, str(BUREAUBLAD / "Steam.desktop"))
 wacht()
 teksten = [r.get("tekst", "") for r in los.property("platteRegels").toVariant()]
 klopt(not any("Start" in t for t in teksten), f"a shortcut to an app that is not installed: no Pin to Start ({teksten})")
+klopt(not any("quarant" in t for t in teksten), f"B255: and no 'Open in quarantine', a Steam game cannot start there ({teksten})")
 roep(los, "sluit")
 
 # Slepen op het bureaublad: een plek kiezen (die BugOS onthoudt), in een map zetten, iets van buiten neerzetten.

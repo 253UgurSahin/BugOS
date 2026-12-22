@@ -6,7 +6,9 @@ Hoort bij bugos_tasks (BugOS Taakbeheer): haal het daar uit (import bugos_tasks 
 from __future__ import annotations
 
 import configparser
+import itertools
 import os
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,6 +49,25 @@ def vertaald(sectie: configparser.SectionProxy, sleutel: str) -> str:
         if k in sectie:
             return sectie.get(k, "")
     return ""
+
+
+# What these start is not in quarantine: a browser of Flatpak, the folder of the installed Windows programs, the virtual
+# machine, Android, the games of Steam. (An app of Flatpak itself has X-Flatpak= in its starter, and a box of its own.)
+_NEEDS_THE_COMPUTER = {"flatpak", "wine", "wine64", "waydroid", "steam", "bugos-webapp", "bugos-windows-vm"}
+
+
+def quarantine_can_start(entry) -> bool:
+    """Can this starter (its [Desktop Entry]) start in quarantine (bugos-quarantaine)? 'Open in quarantine' is only there
+    when it can (B255)."""
+    if entry.get("X-Flatpak", "").strip():
+        return True
+    try:
+        words = shlex.split(entry.get("Exec", ""))
+    except ValueError:
+        return False
+    if words and Path(words[0]).name == "env":   # Exec=env "WINEPREFIX=/home/me/x" wine ...
+        words = list(itertools.dropwhile(lambda w: w.startswith("-") or "=" in w, words[1:]))
+    return bool(words) and Path(words[0]).name not in _NEEDS_THE_COMPUTER
 
 
 def app_info(app_id: str) -> tuple[str, str] | None:

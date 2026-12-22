@@ -799,6 +799,19 @@ def kiezer() -> int:
     return uitvoeren(app, Kiezer())
 
 
+def cannot_open(name: str) -> None:
+    """Started from an icon or a menu: say it in a window too."""
+    from bugos_ui import maak_app, t  # noqa: I001  (bugos_shell needs bugos_ui to be there first)
+    from bugos_shell import VraagDialoog
+    from PySide6.QtWidgets import QApplication
+    _app = QApplication.instance() or maak_app("bugos-quarantaine", "bugos-quarantaine", sys.argv)
+    d = VraagDialoog(None, t("Kan niet in quarantaine openen", "Can't open in quarantine"),
+                     t("{name} werkt niet in quarantaine.", "{name} doesn't work in quarantine.").format(name=name),
+                     t("Sluiten", "Close"))
+    d.nee.hide()
+    d.exec()
+
+
 def main(args: list[str]) -> int:
     if args[:1] in (["-h"], ["--help"]):
         print(GEBRUIK)
@@ -828,11 +841,13 @@ def main(args: list[str]) -> int:
         return 2
     opties, wat, rest = gelezen
     doel = q.bepaal_doel(wat, rest, taal())
+    modus = opties["modus"] or ("terminal" if sys.stdin.isatty() and sys.stdout.isatty() else "venster")
     if doel is None:
         print(tt(f"Dit kan ik niet in quarantaine starten: {wat}", f"I cannot start this in quarantine: {wat}"),
               file=sys.stderr)
+        if modus == "venster":
+            cannot_open(Path(wat).name)
         return 2
-    modus = opties["modus"] or ("terminal" if sys.stdin.isatty() and sys.stdout.isatty() else "venster")
     if modus == "terminal":
         return in_terminal(opties, doel)
     return venster_app(opties, doel)
