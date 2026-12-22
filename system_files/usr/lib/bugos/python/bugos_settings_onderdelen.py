@@ -396,8 +396,10 @@ class Kolommen(QWidget):
 
     def _leg(self, k: int) -> None:
         """Leg de zichtbare kaarten neer in k kolommen, even breed."""
-        while self._rooster.count():
-            self._rooster.takeAt(0)        # (de kaarten zelf blijven bestaan; ze komen er zo weer in)
+        # removeWidget, not takeAt: from Python, takeAt leaves the old layout item alive. The card then keeps telling that
+        # one when it changes, and the grid never hears that a line appeared in it (B304: the text was cut off).
+        for w in self._items:
+            self._rooster.removeWidget(w)  # (de kaarten zelf blijven bestaan; ze komen er zo weer in)
         for i in range(max(self._rooster.columnCount(), len(self._items))):
             self._rooster.setColumnStretch(i, 0)
         for i, w in enumerate(self.zichtbaar()):

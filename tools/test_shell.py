@@ -3925,6 +3925,16 @@ for _theme in ("aquatic", "desert", "dusk", "night-sky"):
         _weak.append(("desktop", "the number you drag", round(_much, 1)))
     klopt(_seen > 80 and not _weak, f"{_theme}: every text of the shell is at least 7:1, every icon 4.5:1 "
                                     f"({_seen} of them; too weak: {_weak[:12]})")
+    # B304: the bar has the colour of the theme, solid, whatever you chose as its background, with the lines and marks of it.
+    _own = {kleur(QQmlExpression(engine.rootContext(), root, f"o.{k}").evaluate()[0]): k for k in ("tekst2", "accent", "rand", "vlak")}
+    _bars = {}
+    for _kind in ("vast", "zwevend", "dock"):
+        for _choice in ("translucent", "opaque"):
+            taakbalk(stijl=_kind, achtergrond=_choice)
+            _bars[_kind, _choice] = (*(_own.get(c := kleur(p_(k)), c) for k in ("balkKleur", "randKleur", "actiefKleur", "openKleur")),
+                                     laatste(schil.vervaagd)[1])
+    taakbalk()
+    klopt(set(_bars.values()) == {("vlak", "rand", "accent", "tekst2", False)}, f"{_theme}: the bar has its colours ({_bars})")
 root.setProperty("contrast", "")
 app.setPalette(_theme_palette)
 meldingen.zet_geschiedenis([], 0)

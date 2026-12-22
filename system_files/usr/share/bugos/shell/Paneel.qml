@@ -76,21 +76,23 @@ LaagVenster {
 
     // ------------------------------------------------------------------------- the bar's colour
     // Glass: translucent, with blur behind it where KWin can. A fixed bar is a little more solid than a floating one
-    // (the design: 0.85 and 0.72). Solid: no transparency at all. True black (OLED): #000000, nothing of the
-    // wallpaper shining through, whatever the setting; the line around it (o.rand) keeps its edge visible.
-    readonly property bool glas: stijl.achtergrond === "translucent" && !r.zwart
-    readonly property color balkKleur: r.zwart ? r.o.surface
+    // (the design: 0.85 and 0.72). Solid: no transparency at all. True black (OLED) and a contrast theme: the colour of
+    // that theme, nothing of the wallpaper shining through, whatever the setting; the line around it (o.rand) keeps its
+    // edge visible (Settings says it at 'Background of the bar': bugos_settings_dependencies).
+    readonly property bool ownColour: r.zwart || r.contrast !== ""
+    readonly property bool glas: stijl.achtergrond === "translucent" && !ownColour
+    readonly property color balkKleur: ownColour ? r.o.surface
         : vast ? (r.donker ? Qt.rgba(20 / 255, 21 / 255, 26 / 255, glas ? 0.85 : 1)
                            : Qt.rgba(246 / 255, 245 / 255, 245 / 255, glas ? 0.85 : 1))
                : (r.donker ? Qt.rgba(20 / 255, 21 / 255, 26 / 255, glas ? 0.72 : 1)
                            : Qt.rgba(1, 1, 1, glas ? 0.72 : 1))
     // The line along the bar: on dark a faint white line (the design: 0.15 for a fixed bar, 0.10 around a floating
-    // one), on light and with true black the theme's line.
-    readonly property color randKleur: r.donker && !r.zwart ? Qt.rgba(1, 1, 1, vast ? 0.15 : 0.10) : r.o.rand
+    // one), on light, with true black and with a contrast theme the theme's line.
+    readonly property color randKleur: r.donker && !ownColour ? Qt.rgba(1, 1, 1, vast ? 0.15 : 0.10) : r.o.rand
     // The state under an app (Takenlijst.qml): the pill of the app in front is a lighter red on dark (the design's
-    // #FF6B78; o.accent there is #EA3B4B), the dot of an open app the second text colour (#A3A8B4).
-    readonly property color actiefKleur: r.donker ? "#FF6B78" : r.o.accent
-    readonly property color openKleur: r.donker ? r.o.tekst2 : "#8A8F9A"
+    // #FF6B78; o.accent there is #EA3B4B), the dot of an open app the second text colour (#A3A8B4). A contrast theme: its own.
+    readonly property color actiefKleur: r.donker && r.contrast === "" ? "#FF6B78" : r.o.accent
+    readonly property color openKleur: r.donker || r.contrast !== "" ? r.o.tekst2 : "#8A8F9A"
 
     // The bar's pieces (window coordinates, before sliding away): one for a fixed or floating bar, two for a dock
     // (the apps, and the quick menu and clock in the corner).

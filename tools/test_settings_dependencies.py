@@ -292,6 +292,13 @@ def taskbar_background(on: bool) -> str:
     return "taakbalk"
 
 
+def taskbar_background_contrast(on: bool) -> str:
+    """A contrast theme has its own colour for the bar, and no glass."""
+    contrast_theme(on)
+    page("taakbalk")
+    return "taakbalk"
+
+
 def all_apps(on: bool) -> str:
     p = page("taakbalk")
     below = p.kaarten["below_pinned"]
@@ -507,6 +514,7 @@ SCENARIOS = {
     "appearance-true-black-dark": true_black,
     "appearance-true-black-contrast": contrast_theme,
     "taskbar-background-true-black": taskbar_background,
+    "taskbar-background-contrast": taskbar_background_contrast,
     "taskbar-recently-used-privacy": recent_not_remembered,
     "taskbar-all-apps-view": all_apps,
     "taskbar-tray-dock": tray_dock,
@@ -555,6 +563,11 @@ for d in deps.DEPENDENCIES:
     shown = line.isVisibleTo(p) and win.huidige() == d.page
     check(shown and d.link_text() in line.plain and f'href="{d.key}"' in line.text(),
           f"{d.key}: the line shows on {d.page} > {d.anchor} with a link to {d.link_text()} ({line.plain!r})")
+    # The card grows with the line: nothing in it is cut off (B304, the small cards of Taskbar and Start).
+    if shown:
+        card = line.parentWidget()
+        needs = card.heightForWidth(card.width()) if card.hasHeightForWidth() else card.minimumSizeHint().height()
+        check(card.height() >= needs, f"{d.key}: the card has room for the line ({card.height()} px, it needs {needs})")
     # A line in a card of its own starts where the rows start, with room above it (B032), not in the card's corner.
     if shown and isinstance(line.parentWidget(), bugos_ui.Groep):
         row = next(r for r in line.parentWidget().findChildren(bugos_ui.Rij) if r.isVisibleTo(p))

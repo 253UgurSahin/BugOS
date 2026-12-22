@@ -62,6 +62,7 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
   * Contrast themes (bugos-theme contrast): the BugOSContrast* colour scheme replaces light or dark, true black and
     the accent colour everywhere (KDE, Kvantum, the BugOS apps, the shell); 'licht', 'donker' and 'zwart' are only
     remembered for when the contrast theme is turned off. BugOS has no accent colour setting, so that part has no row.
+    The new desktop's taskbar is then solid, in the theme's own colour, whatever its background choice (Paneel.qml glas).
   * Start in Console mode signs in without a password (60-bugos-console.conf), and Sign-in options counts it as such.
   * Screen time and Console mode: gamescope has no lock screen, so at a child's limit bugos-family-root cannot lock that
     session as it does on the desktop; it ends it bugos_family.CONSOLE_GRACE minutes later.
@@ -319,6 +320,13 @@ DEPENDENCIES: list[Dependency] = [
         lambda f: f["shell_taskbar"] and f["dark"] and f["true_black"] and not f["contrast"],
         lambda f: t("{link} staat aan: de balk is helemaal zwart.", "{link} is on: the bar is solid black."),
         ("shell_taskbar", "dark", "true_black", "contrast"), disables=True),
+    Dependency(
+        "taskbar-background-contrast", "taakbalk", "section-background-of-the-bar", "contrast", "section-contrast-theme",
+        ("Contrastthema", "Contrast theme"),
+        "the new desktop's taskbar with a contrast theme on (the bar is solid, in the colour of the theme)",
+        lambda f: f["shell_taskbar"] and bool(f["contrast"]),
+        lambda f: t("Een {link} staat aan en bepaalt de kleuren.", "A {link} is on and sets the colours."),
+        ("shell_taskbar", "contrast"), disables=True),
     Dependency(
         "taskbar-recently-used-privacy", "taakbalk", "section-below-pinned", "privacy", "remember-the-files-you-opened",
         ("Onthoud welke bestanden je opende", "Remember the files you opened"),
