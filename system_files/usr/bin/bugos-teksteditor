@@ -2425,11 +2425,11 @@ class Teksteditor(QWidget):
         except re.error as e:
             return None, str(e)
 
-    def _treffers(self, blad: Blad) -> tuple[re.Pattern | None, str, list, list]:
-        """(pattern, text, matches in the Python text, the same matches as Qt positions)."""
+    def _treffers(self, blad: Blad, most: int | None = None) -> tuple[re.Pattern | None, str, list, list]:
+        """(pattern, text, matches in the Python text, the same matches as Qt positions): all, or only the first so many."""
         pat, _fout = self._patroon()
         tekst = blad.toPlainText()
-        spans = te.treffers(pat, tekst)
+        spans = te.treffers(pat, tekst, most)
         qt = te.utf16_plek(tekst)
         return pat, tekst, spans, [(qt(a), qt(b)) for a, b in spans]
 
@@ -2440,27 +2440,20 @@ class Teksteditor(QWidget):
                 self.zoek_open(False)
             return False
         blad = self.blad()
-        _pat, _tekst, _spans, plekken = self._treffers(blad)
-        if not plekken:
-            self._markeer(blad)
-            return False
+        pat, _fout = self._patroon()
+        tekst = blad.toPlainText()
         c = blad.textCursor()
-        rond = self.zoekbalk.teruglopen.isChecked()
-        if achteruit:
-            grens = c.selectionStart() if vanaf is None else vanaf
-            voor = [p for p in plekken if p[0] < grens]
-            plek = voor[-1] if voor else (plekken[-1] if rond else None)
-        else:
-            grens = c.selectionEnd() if vanaf is None else vanaf
-            na = [p for p in plekken if p[0] >= grens]
-            plek = na[0] if na else (plekken[0] if rond else None)
+        if vanaf is None:
+            vanaf = c.selectionStart() if achteruit else c.selectionEnd()
+        plek = te.nearest(pat, tekst, te.python_pos(tekst, vanaf), achteruit, self.zoekbalk.teruglopen.isChecked())
         if plek is None:
-            # Wrap around is off: stop at the end (or the beginning), and say so.
             self._markeer(blad)
-            self.zoekbalk.teller.setText(t("Begin bereikt", "Reached the start") if achteruit
-                                         else t("Einde bereikt", "Reached the end"))
+            if any(te.matches(pat, tekst)):
+                # Wrap around is off: stop at the end (or the beginning), and say so.
+                self.zoekbalk.teller.setText(t("Begin bereikt", "Reached the start") if achteruit
+                                             else t("Einde bereikt", "Reached the end"))
             return False
-        a, b = plek
+        a, b = map(te.utf16_plek(tekst), plek)
         c.setPosition(a)
         c.setPosition(b, QTextCursor.MoveMode.KeepAnchor)
         blad.setTextCursor(c)
@@ -2493,7 +2486,7 @@ class Teksteditor(QWidget):
         return klok
 
     def _markeer(self, blad: Blad) -> None:
-        """Licht alle plekken op (hooguit 2000) en zet '3 van 12' naast het zoekveld."""
+        """Licht alle plekken op (hooguit 2000) en zet '3 van 12' naast het zoekveld ('20.000+' when there are more)."""
         if not self.zoekbalk.veld.text():
             blad.zet_kader("zoek", [])
             self._teller_bij(0, -1)
@@ -2503,7 +2496,7 @@ class Teksteditor(QWidget):
             blad.zet_kader("zoek", [])
             self._teller_bij(0, 0, fout or "?")
             return
-        _pat, _tekst, _spans, plekken = self._treffers(blad)
+        _pat, _tekst, _spans, plekken = self._treffers(blad, te.MAX_COUNT + 1)
         opmaak = QTextCharFormat()
         vlek = QColor(K["let_op"])          # amber, as in the design: red already means 'error' and 'unsaved'
         vlek.setAlpha(80 if bugos_ui.DONKER else 55)
@@ -2534,26 +2527,22 @@ class Teksteditor(QWidget):
         elif totaal == 0:
             teller.setText(t("Niet gevonden", "Not found"))
         else:
-            teller.setText(t(f"{nummer or '–'} van {totaal}", f"{nummer or '–'} of {totaal}"))
+            total = QLocale().toString(min(totaal, te.MAX_COUNT)) + ("+" if totaal > te.MAX_COUNT else "")
+            teller.setText(t("{n} van {total}", "{n} of {total}").format(
+                n=QLocale().toString(nummer) if 0 < nummer <= te.MAX_COUNT else "–", total=total))
         if not fout:
             teller.setToolTip("")
         teller.setStyleSheet(f"color: {K['fout'] if fout or totaal == 0 else K['tekst2']};")
-
-    def _keus_is_gezocht(self, blad: Blad) -> bool:
-        c = blad.textCursor()
-        if not c.hasSelection():
-            return False
-        _pat, _tekst, _spans, plekken = self._treffers(blad)
-        return (c.selectionStart(), c.selectionEnd()) in plekken
 
     def vervang_een(self) -> None:
         blad = self.blad()
         if blad.isReadOnly():
             return
-        if self._keus_is_gezocht(blad):
-            pat, tekst, spans, plekken = self._treffers(blad)
-            c = blad.textCursor()
-            plek = spans[plekken.index((c.selectionStart(), c.selectionEnd()))]
+        c = blad.textCursor()
+        pat, _fout = self._patroon()
+        tekst = blad.toPlainText()
+        plek = te.python_pos(tekst, c.selectionStart()), te.python_pos(tekst, c.selectionEnd())
+        if te.nearest(pat, tekst, plek[0], back=False, wrap=False) == plek:       # (what you selected is a match)
             try:
                 door = te.vervanging(pat, tekst, plek, self.zoekbalk.door.text(), self.zoekbalk.patroon.isChecked())
             except (re.error, IndexError) as e:

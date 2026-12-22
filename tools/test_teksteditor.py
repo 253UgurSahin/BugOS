@@ -382,6 +382,38 @@ klopt(b2.textCursor().selectedText() == "kat" and w.zoekbalk.teller.text() == "1
       f"find after an emoji: the right place, UTF-16 ({w.zoekbalk.teller.text()})")
 w.zoek()
 klopt(b2.textCursor().selectedText() == "kat" and w.zoekbalk.teller.text() == "2 van 2", "and the next one")
+
+# B436: more matches than the find bar counts (20,000): it says "20.000+", and everything goes on past them.
+_many = "".join(f"😀 regel {i} fout\n" for i in range(1, 25001))
+b2.setPlainText(_many)
+w.zoekbalk.veld.setText("fout")
+QTest.qWait(20)
+klopt(w.zoekbalk.teller.text() == "1 van 20.000+", f"25,000 matches: the counter ({w.zoekbalk.teller.text()})")
+
+
+def _line() -> int:
+    c = b2.textCursor()
+    return c.blockNumber() + 1 if c.selectedText() == "fout" else 0
+
+
+c = b2.textCursor()
+c.movePosition(QTextCursor.MoveOperation.End)
+b2.setTextCursor(c)
+_went = [(w.zoek(achteruit=True), _line()), (w.zoek(achteruit=True), _line()), (w.zoek(), _line()), (w.zoek(), _line()),
+         (w.zoek(achteruit=True), _line())]
+klopt(_went == [(True, 25000), (True, 24999), (True, 25000), (True, 1), (True, 25000)],
+      f"from the end: back, back, on, on (from the top again), back (from the end again) ({_went})")
+w.zoekbalk.door.setText("goed")
+w.vervang_een()
+klopt(b2.tekst().endswith("😀 regel 24999 fout\n😀 regel 25000 goed\n") and _line() == 1, "Replace works on the last one too")
+_n = w.vervang_alles()
+klopt(_n == 24999 and b2.tekst() == _many.replace("fout", "goed"), f"Replace all takes all of them ({_n})")
+b2.undo()
+klopt(b2.tekst().count("fout") == 24999, "and one Ctrl+Z brings them back")
+b2.setPlainText("fout\n" * 20000)
+w.zoek_bijwerken(verplaats=True)
+klopt(w.zoekbalk.teller.text() == "1 van 20.000", f"exactly 20,000: no plus ({w.zoekbalk.teller.text()})")
+b2.setPlainText("😀 kat en kat")
 klopt(not w.zoekbalk.in_map.isVisible(), "'In folder…' only with a folder open")
 b2.setPlainText("appel\npeer\nAppel\nkers appel\n")
 QTest.keyClick(w, Qt.Key.Key_Escape)

@@ -16,15 +16,18 @@ import bisect
 import difflib
 import errno
 import hashlib
+import itertools
 import os
 import re
 import stat
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 from bugos_base import t, temp_beside
 
 MAX_GROOTTE = 64 * 1024 * 1024     # groter: geen gewoon tekstbestand meer (de Teksteditor zou heel traag worden)
+MAX_COUNT = 20_000                 # the find bar counts no further ("20,000+"); find and replace themselves have no maximum
 
 # De coderingen die de Teksteditor kent, met de naam die je onderin ziet.
 CODERINGEN = {
@@ -340,17 +343,31 @@ def zoek_patroon(wat: str, hoofdletters: bool = False, heel_woord: bool = False,
     return re.compile(kern, re.MULTILINE | (0 if hoofdletters else re.IGNORECASE))
 
 
-def treffers(pat: re.Pattern | None, tekst: str, max_aantal: int = 20000) -> list[tuple[int, int]]:
-    """Every match as (start, end) in the text. Empty matches (a pattern like 'a*') do not count."""
-    uit: list[tuple[int, int]] = []
-    if pat is None:
-        return uit
-    for m in pat.finditer(tekst):
+def matches(pat: re.Pattern | None, text: str) -> Iterator[tuple[int, int]]:
+    """Every match as (start, end) in the text, one by one. Empty matches (a pattern like 'a*') do not count."""
+    for m in pat.finditer(text) if pat is not None else ():
         if m.end() > m.start():
-            uit.append(m.span())
-            if len(uit) >= max_aantal:
-                break
-    return uit
+            yield m.span()
+
+
+def treffers(pat: re.Pattern | None, tekst: str, max_aantal: int | None = None) -> list[tuple[int, int]]:
+    """Every match in a list, or only the first so many."""
+    return list(itertools.islice(matches(pat, tekst), max_aantal))
+
+
+def nearest(pat: re.Pattern | None, text: str, pos: int, back: bool, wrap: bool) -> tuple[int, int] | None:
+    """The match to go to from here: the first one that starts at pos or later, or (back) the last one that starts before
+    it. wrap: when there is none, go on from the other end."""
+    first = last = before = None
+    for spot in matches(pat, text):
+        first, last = first or spot, spot
+        if spot[0] < pos:
+            before = spot
+        elif not back:
+            return spot
+        elif before or not wrap:
+            break
+    return before or (last if wrap else None) if back else (first if wrap else None)
 
 
 def vervanging(pat: re.Pattern, tekst: str, plek: tuple[int, int], door: str, patroon: bool) -> str:
@@ -387,6 +404,11 @@ def split_at(text: str, pos: int) -> tuple[str, str]:
     raw = text.encode("utf-16-le", "surrogatepass")
     return (raw[:2 * pos].decode("utf-16-le", "surrogatepass"),
             raw[2 * pos:].decode("utf-16-le", "surrogatepass"))
+
+
+def python_pos(text: str, pos: int) -> int:
+    """The index in the Python text of a position of Qt (the other way round: utf16_plek)."""
+    return len(split_at(text, pos)[0])
 
 
 def as_positions(text: str) -> str:
