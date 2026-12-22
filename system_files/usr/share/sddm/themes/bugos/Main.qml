@@ -109,7 +109,8 @@ Rectangle {
     }
 
     function fotoUrl(pad) {
-        if (!pad)
+        // No photo: SDDM then gives its own default face (UserModel.cpp: FacesDir/.face.icon). Show the initial instead.
+        if (!pad || pad.endsWith("/.face.icon") && pad.indexOf("/faces/") >= 0)
             return ""
         return pad.indexOf("/") === 0 ? "file://" + pad : pad
     }
@@ -366,6 +367,7 @@ Rectangle {
 
         // Je foto, of de eerste letter van je naam in een rode cirkel. Geen gloed of ringen eromheen.
         Foto {
+            objectName: "foto"
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 80
             Layout.preferredHeight: 80
@@ -557,6 +559,7 @@ Rectangle {
                         border.color: persoon.gekozen ? "white" : (persoon.zweeft ? Qt.rgba(1, 1, 1, 0.5) : "transparent")
                     }
                     Foto {
+                        objectName: "foto-" + persoon.index
                         anchors.centerIn: parent
                         width: 40; height: 40
                         bron: root.fotoUrl(persoon.icon)

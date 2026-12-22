@@ -371,6 +371,25 @@ wacht(200)
 klopt(not view4.rootObject().findChild(QObject, "inlogBlok").property("visible"), "op een tweede scherm alleen de achtergrond")
 view4.close()
 
+# Without a photo SDDM gives everyone its own default face (FacesDir/.face.icon), never an empty text. The sign-in
+# screen drew that figure in the red circle, half cut off, instead of your initial as on the lock screen (B027).
+view5, _s5, _t5 = laad([dict(GEBRUIKERS[0], icon="file:///usr/share/sddm/faces/.face.icon"),
+                        dict(GEBRUIKERS[1], icon="file:///usr/share/sddm/faces/jan.face.icon")], SESSIES)
+wacht(200)
+
+
+def foto(naam: str) -> str:
+    return zoek(view5.rootObject(), naam).property("bron")
+
+
+klopt(foto("foto") == foto("foto-1") == "file:///usr/share/sddm/faces/jan.face.icon" and foto("foto-0") == "",
+      f"your own photo is shown; SDDM's default face is not: then your initial, as on the lock screen ({foto('foto-0')!r})")
+QTest.keyClick(view5, Qt.Key.Key_Up)
+wacht()
+klopt(zoek(view5.rootObject(), "naam").property("text") == "Bugie Lieveheer" and foto("foto") == "",
+      f"the big circle too, after choosing someone without a photo ({foto('foto')!r})")
+view5.close()
+
 # Het thema, de instelling en het vangnet
 meta = configparser.ConfigParser()
 meta.read(THEMA / "metadata.desktop")
