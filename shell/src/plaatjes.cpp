@@ -2,7 +2,6 @@
 
 #include <QBuffer>
 #include <QFile>
-#include <QFileInfo>
 #include <QHash>
 #include <QImageReader>
 #include <QList>
@@ -119,19 +118,30 @@ QByteArray uitBestand(int fd)
     return uit;
 }
 
+// Opens a regular file of at most 'most' bytes. Anything else: -1.
+static int openFile(const QString &path, qint64 most)
+{
+    // Look before opening: opening a pipe for reading waits for a writer (on the GUI thread the whole shell stops),
+    // and opening a device can have side effects. stat follows symlinks, so a link to a pipe is caught as well.
+    const auto fits = [most](const struct stat &info) { return S_ISREG(info.st_mode) && info.st_size > 0 && info.st_size <= most; };
+    const QByteArray naam = QFile::encodeName(path);
+    struct stat info {};
+    if (stat(naam.constData(), &info) != 0 || !fits(info))
+        return -1;
+    // O_NONBLOCK: if the path is swapped for a pipe after the check, open still returns at once. So check the open file too.
+    const int fd = ::open(naam.constData(), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    if (fd >= 0 && (fstat(fd, &info) != 0 || !fits(info))) {
+        ::close(fd);
+        return -1;
+    }
+    return fd;
+}
+
 QImage fromPath(const QString &path, const QSize &size)
 {
     if (!path.startsWith(QLatin1Char('/')) || size.isEmpty())
         return QImage();
-    // Look before opening: opening a pipe for reading waits for a writer (on the GUI thread the whole shell stops),
-    // and opening a device can have side effects. stat follows symlinks, so a link to a pipe is caught as well.
-    const QByteArray naam = QFile::encodeName(path);
-    struct stat info {};
-    if (stat(naam.constData(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0 || info.st_size > MAX_BYTES)
-        return QImage();
-    // O_NONBLOCK: if the path is swapped for a pipe after the check, open still returns at once, and uitBestand checks
-    // the open file itself (fstat) before it reads.
-    const int fd = ::open(naam.constData(), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    const int fd = openFile(path, MAX_BYTES);
     if (fd < 0)
         return QImage();
     QByteArray bytes = uitBestand(fd);
@@ -158,11 +168,15 @@ QImage fromPath(const QString &path, const QSize &size)
 
 QImage photo(const QString &path, const QSize &size)
 {
-    if (size.isEmpty() || !QFileInfo(path).isFile())   // a pipe or a device: reading it can wait forever
+    QFile file(path);
+    const int fd = size.isEmpty() ? -1 : openFile(path, MAX_PHOTO);
+    if (fd < 0 || !file.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle))
         return QImage();
-    QImageReader reader(path);
+    QImageReader reader(&file);
     reader.setAutoTransform(true);   // a photo that a phone took on its side: upright, as Photos shows it
     const QSize whole = reader.size();
+    if (qint64(whole.width()) * whole.height() > MAX_PIXELS)
+        return QImage();
     if (whole.isValid()) {
         // The reader makes it smaller before it turns it.
         const bool onItsSide = reader.transformation() & QImageIOHandler::TransformationRotate90;

@@ -18,6 +18,8 @@ namespace Plaatjes
 constexpr int MAX = 80;                      // meldingencentrum (50) + kaartjes (5) + ruimte
 constexpr qint64 MAX_BYTES = 4 * 1024 * 1024; // een pictogram van meer dan 4 MB lezen we niet
 constexpr int MAX_MAAT = 256;                 // groter dan 256 px hoeft niet (het kaartje toont 32 px)
+constexpr qint64 MAX_PHOTO = 256 * 1024 * 1024;    // a photo or a screenshot on the disk: these two only keep out what
+constexpr qint64 MAX_PIXELS = 500 * 1000 * 1000;   // would keep us busy for a long time
 
 // Bewaar een beeld; geeft de naam voor de QML ("melding:7"). Een leeg beeld: een lege naam.
 QString bewaar(const QImage &beeld);
@@ -35,7 +37,8 @@ QByteArray uitBestand(int fd);
 // menu's icon-name), at most 'size'. Only a regular file of at most MAX_BYTES is read: a pipe, socket or device as the
 // icon would make the shell wait or read forever. Empty when it cannot be read as a picture.
 QImage fromPath(const QString &path, const QSize &size);
-// A photo that fills 'size' (the wallpaper): big enough in both directions, so that what you see of it is as sharp as the screen,
-// and no bigger than that. A smaller picture stays as it is. Only a regular file is read, of any size: call it from a thread.
+// A photo that fills 'size' (the wallpaper, the screenshot on a notification): big enough in both directions, so that what you see of
+// it is as sharp as the screen, and no bigger than that. A smaller picture stays as it is. Only a regular file is read, up to
+// MAX_PHOTO and MAX_PIXELS. That can take a second: call it from a thread.
 QImage photo(const QString &path, const QSize &size);
 }

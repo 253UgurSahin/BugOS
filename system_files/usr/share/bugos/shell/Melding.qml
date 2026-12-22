@@ -141,12 +141,18 @@ Rectangle {
                 Image {
                     anchors.centerIn: parent
                     // A picture (melding:<n>, an image-path) fills the tile; an icon sits in it, a line icon in red.
-                    readonly property bool plaatje: kaart.picture
+                    readonly property bool plaatje: kaart.picture && unreadable !== kaart.icoon
+                    // A picture file can be a screenshot of a large screen: read as a photo, in the background.
+                    readonly property bool file: plaatje && kaart.icoon.startsWith("/")
+                    property string unreadable: ""   // the file that is gone, or no picture after all: a picture icon instead
                     width: plaatje ? 40 : 26; height: width
                     sourceSize.width: width * 2; sourceSize.height: height * 2
                     fillMode: Image.PreserveAspectCrop
-                    source: kaart.icoon === "" ? ""
-                            : "image://icon/" + encodeURIComponent(kaart.icoon) + (plaatje ? "" : "?kleur=" + String(kaart.o.accent).slice(-6))
+                    asynchronous: file
+                    source: kaart.icoon === "" ? "" : file ? "image://photo/" + encodeURIComponent(kaart.icoon)
+                            : "image://icon/" + encodeURIComponent(kaart.picture && !plaatje ? "image-x-generic" : kaart.icoon)
+                              + (plaatje ? "" : "?kleur=" + String(kaart.o.accent).slice(-6))
+                    onStatusChanged: if (status === Image.Error && file) unreadable = kaart.icoon
                 }
             }
             ColumnLayout {

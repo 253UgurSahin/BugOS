@@ -3344,10 +3344,15 @@ wacht(50)
 klopt(meldingen.acties == [(32, "knop0")], "een knop op een portaal-kaartje gaat naar de meldingendienst (die geeft hem door)")
 # The Snipping Tool's 'Screenshot' card names the saved picture in its image-path hint: the picture fills the tile
 # (like an image sent as bytes) and is not recoloured like a line icon.
-meldingen.zet([{"id": 33, "app": "Snipping Tool", "icoon": "/tmp/Screenshot 2026-12-15 101500.png", "kop": "Screenshot",
-                "tekst": "Copied and saved to Screenshots. Click to edit.",
-                "knoppen": [{"sleutel": "edit", "tekst": "Edit"}, {"sleutel": "folder", "tekst": "Open folder"}],
-                "standaard": True, "dringend": False, "bron": "fdo"}])
+_shot = str(TMP / "Screenshot 2026-12-15 101500.png")
+_screen = QPixmap(1600, 900)
+_screen.fill(QColor("#3a7bd5"))
+_screen.save(_shot)
+_card = {"id": 33, "app": "Snipping Tool", "icoon": _shot, "kop": "Screenshot",
+         "tekst": "Copied and saved to Screenshots. Click to edit.",
+         "knoppen": [{"sleutel": "edit", "tekst": "Edit"}, {"sleutel": "folder", "tekst": "Open folder"}],
+         "standaard": True, "dringend": False, "bron": "fdo"}
+meldingen.zet([_card])
 wacht(200)
 
 
@@ -3366,6 +3371,18 @@ _tegel = _met_eigenschap(_kaart, "plaatje")
 klopt(_kaart.property("picture") is True and _tegel is not None and _tegel.property("plaatje") is True
       and "kleur=" not in _tegel.property("source").toString() and _tegel.property("width") == 40,
       "a notification with a picture file (image-path, the Snipping Tool's screenshot) shows it filling the tile")
+# A screenshot of a large screen is over the limits of an icon (4 MB), and reading it takes a moment: not while the shell waits (B345).
+klopt(FakePhoto.asked[-1:] == [(_shot, (80, 80))] and _tegel.property("asynchronous") is True,
+      f"the picture file is read as a photo, in the background ({FakePhoto.asked[-1:]})")
+_seen = []   # a file that is gone, and then the picture again
+for _icon in (str(TMP / "gone.png"), _shot):
+    meldingen.zet([dict(_card, icoon=_icon)])
+    wacht(200)
+    _tegel = _met_eigenschap(meld_v.contentItem().childItems()[0].childItems()[0], "plaatje")
+    _source = _tegel.property("source").toString(QUrl.ComponentFormattingOption.FullyEncoded).partition("?")[0]
+    _seen.append((QUrl.fromPercentEncoding(_source.encode()), _tegel.property("width"), _tegel.property("implicitWidth") > 0))
+klopt(_seen == [("image://icon/image-x-generic", 26, True), ("image://photo/" + _shot, 40, True)],
+      f"a picture file that is gone: the icon of a picture in the tile ({_seen})")
 if FOTO:
     meld_v.grabWindow().save(f"{FOTO}/melding-schermafbeelding.png")
 # The text comes as markup (MeldingRegels::veiligeOpmaak). A screen reader says the text, on the card and under the bell.
@@ -3387,7 +3404,7 @@ meldingen.zet_geschiedenis([dict(_text, icoon=_odd + "app.svg")], 1)
 osd.toon(_odd + "player.svg", "Music", 40)
 roep(los, "openOp", None, 200, 200, [{"tekst": "Open", "icoon": _odd + "menu.svg"}], None)
 wacht(200)
-_asked = {QUrl.fromPercentEncoding(i.partition("?kleur=")[0].encode()) for i in NepPictogram.asked}
+_asked = {QUrl.fromPercentEncoding(i.partition("?kleur=")[0].encode()) for i in NepPictogram.asked} | {path for path, _size in FakePhoto.asked}
 _not = [n for n in ("picture.png", "app.svg", "player.svg", "menu.svg") if _odd + n not in _asked]
 _before = opdracht.gegevens
 _odd_app = [dict(GEGEVENS["apps"][0], icoon=_odd + "start.svg")]

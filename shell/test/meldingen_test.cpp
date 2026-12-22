@@ -37,10 +37,12 @@
 #include <QTemporaryDir>
 #include <QThread>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <fcntl.h>
 #include <functional>
+#include <random>
 #include <sys/stat.h>
 #include <thread>
 #include <sys/mman.h>
@@ -1307,6 +1309,29 @@ int main(int argc, char *argv[])
         QImage none;
         klopt(!blijftHangen(pijp, none, true) && none.isNull() && Plaatjes::photo(QStringLiteral("/"), QSize(9, 9)).isNull(),
               "wallpaper: only a regular file is read");
+
+        // The same for the picture on a notification, for instance a screenshot. The limits of an icon are not for that: a screenshot of
+        // a large screen is more than 4 MB, or more than 8192 pixels wide (B345).
+        const QString shot = map.filePath(QStringLiteral("Screenshot.png"));
+        QImage screens(8640, 1620, QImage::Format_RGB32);
+        screens.fill(0xFFDE2F3E);
+        std::generate_n(reinterpret_cast<quint32 *>(screens.bits()), 8640 * 200, std::mt19937(1));   // a photo: PNG cannot make it smaller
+        screens.save(shot);
+        const QImage card = Plaatjes::photo(shot, QSize(80, 80));
+        klopt(QFileInfo(shot).size() > Plaatjes::MAX_BYTES && card.size() == QSize(426, 80) && card.pixel(200, 40) == 0xFFDE2F3E,
+              QStringLiteral("a screenshot of three screens next to each other: read, as big as a card needs it (%1 x %2)").arg(card.width()).arg(card.height()));
+        QFile padded(shot);
+        padded.resize(Plaatjes::MAX_PHOTO + 1);
+        klopt(Plaatjes::photo(shot, QSize(80, 80)).isNull(), "a picture file over the size limit: not read");
+        QFile small(jpg), says(map.filePath(QStringLiteral("says.jpg")));   // the same picture; its header says 30000 x 20000 (after SOF0)
+        small.open(QIODevice::ReadOnly);
+        says.open(QIODevice::WriteOnly);
+        QByteArray bytes = small.readAll();
+        const qsizetype sof = bytes.indexOf(QByteArray::fromHex("ffc0"));
+        says.write(bytes.replace(sof + 5, 4, QByteArray::fromHex("4e207530")));
+        says.close();
+        klopt(sof > 0 && QImageReader(says.fileName()).size() == QSize(30000, 20000) && Plaatjes::photo(says.fileName(), QSize(80, 80)).isNull(),
+              "a small file that says it is 600 megapixels: not read");
     }
 
     std::printf("%d fout(en).\n", fouten);
