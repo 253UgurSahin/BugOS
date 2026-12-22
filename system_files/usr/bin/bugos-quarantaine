@@ -155,7 +155,7 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
 
     import bugos_rustig as rustig
     import bugos_ui
-    from bugos_ui import Banner, Knop, Schuif, TitleBar, label, maak_app, start, t, uitvoeren
+    from bugos_ui import Banner, Knop, Schuif, TitleBar, label, maak_app, platte_tip, start, t, uitvoeren
     from bugos_ui import K
     from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer
     from PySide6.QtGui import QColor
@@ -188,7 +188,7 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             item.setForeground(0, QColor(K["tekst3"]))
             item.setForeground(1, QColor(K["tekst2"]))
             item.setForeground(2, QColor(kleur))
-            item.setToolTip(1, wat)
+            item.setToolTip(1, platte_tip(wat))
             f = item.font(2)
             f.setPixelSize(bugos_ui.px(12))
             f.setBold(vet)
@@ -267,9 +267,9 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             def schakel(naam: str, uitleg: str, aan: bool) -> QFrame:
                 schuif = Schuif(aan)
                 schuif.setAccessibleName(naam)
-                schuif.setToolTip(uitleg)
+                schuif.setToolTip(platte_tip(uitleg))
                 rij = rustig.lijn_rij(None, naam, "", schuif, hoogte=52)
-                rij.setToolTip(uitleg)
+                rij.setToolTip(platte_tip(uitleg))
                 rij.schuif = schuif
                 return rij
 

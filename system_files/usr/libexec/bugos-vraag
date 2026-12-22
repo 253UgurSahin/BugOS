@@ -319,6 +319,7 @@ class VraagVenster(QDialog):
             balk.setTextVisible(False)
             lay.addWidget(balk)
             self.duur = QLabel("")
+            self.duur.setTextFormat(Qt.TextFormat.PlainText)
             self.duur.setObjectName("klein")
             lay.addWidget(self.duur)
             self._klok = QElapsedTimer()

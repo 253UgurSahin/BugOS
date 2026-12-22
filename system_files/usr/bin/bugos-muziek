@@ -31,8 +31,8 @@ import bugos_ui  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
 import bugos_mpris  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Segment, TitleBar, button_text, label, lijn_icoon,  # noqa: E402
-                      maak_app, name_clear_button, ring_zichtbaar, ronde_knop, sectie, start, t, uitvoeren, vraag_ja,
-                      vraag_tekst)
+                      maak_app, name_clear_button, platte_tip, ring_zichtbaar, ronde_knop, sectie, start, t, uitvoeren,
+                      vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QLocale, QModelIndex, QPoint, QRect, QRectF, QSize,  # noqa: E402
                             QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPixmap  # noqa: E402
@@ -247,7 +247,7 @@ class NummerModel(QAbstractTableModel):
                 return str(n.nummer) if n.nummer else ""
             return (n.toon_titel, n.toon_artiest, n.toon_album, mz.tijd_tekst(n.duur) if n.duur else "")[kol]
         if rol == Qt.ItemDataRole.ToolTipRole and kol == 0:
-            return n.pad
+            return platte_tip(n.pad)
         if rol == Qt.ItemDataRole.DecorationRole and kol == 0 and n.pad == self.huidig:
             return self._speelt
         if rol == Qt.ItemDataRole.FontRole and n.pad == self.huidig:
@@ -992,7 +992,7 @@ class Muziek(QWidget):
         for i, a in enumerate(self.albums):
             it = QListWidgetItem(f"{a.toon_naam}\n{a.toon_artiest}")
             it.setData(DATA, i)
-            it.setToolTip(f"{a.toon_naam} — {a.toon_artiest}")
+            it.setToolTip(platte_tip(f"{a.toon_naam} — {a.toon_artiest}"))
             it.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
             sleutel = a.nummers[0].pad
             pm = self.hoezen.get(sleutel, False)
@@ -1384,7 +1384,7 @@ class Muziek(QWidget):
             self._nu_teksten = (st.name, self.radio_title or t("Radio", "Radio") + (f" · {st.country}"
                                                                                      if st.country else ""))
             self._kort_nu()
-            self.n_titel.setToolTip(st.name)
+            self.n_titel.setToolTip(platte_tip(st.name))
             self.n_hoes.setPixmap(leeg_hoesje(48, "radio"))
             self.setWindowTitle(st.name)   # the station alone: the app icon in the title bar says it is Music
         elif pad is None:
@@ -1400,7 +1400,7 @@ class Muziek(QWidget):
             n = self.nummer(pad)
             self._nu_teksten = (n.toon_titel, f"{n.toon_artiest} · {n.toon_album}" if n.album else n.toon_artiest)
             self._kort_nu()
-            self.n_titel.setToolTip(n.toon_titel)
+            self.n_titel.setToolTip(platte_tip(n.toon_titel))
             self.n_hoes.setPixmap(self.hoes_van(pad, 48))
             self.setWindowTitle(n.toon_titel)   # the song alone: the app icon in the title bar says it is Music
         if self.stapel.currentWidget() is self.p_wachtrij:
@@ -1998,7 +1998,7 @@ class Muziek(QWidget):
         for st in stations:
             it = QTreeWidgetItem([st.name, st.detail])
             it.setData(0, DATA, st)
-            it.setToolTip(0, st.url)
+            it.setToolTip(0, platte_tip(st.url))
             nu = self.radio is not None and self.radio.url == st.url
             it.setIcon(0, speelt if nu else gewoon)
             if nu:

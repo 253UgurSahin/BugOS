@@ -54,7 +54,7 @@ from pathlib import Path
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_captures as bc  # noqa: E402
-from bugos_base import t  # noqa: E402
+from bugos_base import note_text, t  # noqa: E402
 
 import gi  # noqa: E402
 
@@ -813,7 +813,7 @@ class Captures:
         self.conn.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
                        "org.freedesktop.Notifications", "Notify",
                        GLib.Variant("(susssasa{sv}i)", (t("Opnamen", "Captures"), 0, "" if image else "media-record",
-                                                        title, body, actions, hints, 4000)),
+                                                        title, note_text(body), actions, hints, 4000)),
                        GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 5000, None, sent)
 
     def note_action(self, _conn, _sender, _path, _iface, _signal, params) -> None:

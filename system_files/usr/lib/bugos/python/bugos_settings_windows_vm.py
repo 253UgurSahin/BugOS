@@ -24,7 +24,7 @@ import bugos_config as bi
 import bugos_windows_vm as vm
 from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, log_hidden, meer_knop, op_achtergrond, schuifje
 from bugos_settings_onderdelen import run_dialog
-from bugos_ui import LIJN, Knop, Rij, button_text, label, leeg_groep, px, start, t, vraag_ja
+from bugos_ui import LIJN, Knop, Rij, button_text, label, leeg_groep, platte_tip, px, start, t, vraag_ja
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFormLayout, QHBoxLayout, QLineEdit, QProgressBar,
@@ -207,7 +207,7 @@ class FoundAppsDialog(QDialog):
         self.boxes: list[QCheckBox] = []
         for a in found:
             box = QCheckBox(button_text(a["name"]))
-            box.setToolTip(a["path"])
+            box.setToolTip(platte_tip(a["path"]))
             box.setChecked(not vm.is_system_app(a["path"]))
             col.addWidget(box)
             self.boxes.append(box)
@@ -472,7 +472,7 @@ class WindowsAppsPage(Blad):
             rl.addWidget(open_)
             rl.addWidget(more)
             row = Rij(self.app_icon(a["slug"]), a["name"], "", right)
-            row.setToolTip(a.get("path", ""))
+            row.setToolTip(platte_tip(a.get("path", "")))
             self.apps_card.voeg(row)
 
     @staticmethod

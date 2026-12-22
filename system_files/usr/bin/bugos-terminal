@@ -30,8 +30,8 @@ import bugos_ui  # noqa: E402
 from bugos_base import visible_name  # noqa: E402
 from bugos_shell import vraag_ja, vraag_tekst  # noqa: E402
 from bugos_titlebar import TitleBar, TitleTabBar  # noqa: E402
-from bugos_ui import (CONFIG, K, label, lijn_icoon, maak_app, name_clear_button, ronde_knop, start, t,  # noqa: E402
-                      uitvoeren)
+from bugos_ui import (CONFIG, K, label, lijn_icoon, maak_app, name_clear_button, platte_tip, ronde_knop,  # noqa: E402
+                      start, t, uitvoeren)
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, QSocketNotifier, Qt, QTimer, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QFontMetricsF,  # noqa: E402
                            QGuiApplication, QKeySequence, QPainter, QPainterPath, QPen)
@@ -667,7 +667,7 @@ class Veld(QWidget):
         if link != self._link:
             self._link = link
             self.setCursor(Qt.CursorShape.PointingHandCursor if link else Qt.CursorShape.IBeamCursor)
-            self.setToolTip(t(f"Ctrl+klik om te openen: {link[3]}", f"Ctrl+click to open: {link[3]}")
+            self.setToolTip(platte_tip(t("Ctrl+klik om te openen: {link}", "Ctrl+click to open: {link}").format(link=link[3]))
                             if link else "")
             self.update()
 
@@ -1626,7 +1626,7 @@ class Terminal(QWidget):
             tip = v.map() or ""
             if v.scherm.titel:
                 tip = f"{v.scherm.titel}\n{tip}" if tip else v.scherm.titel
-            self.tabs.setTabToolTip(i, tip)
+            self.tabs.setTabToolTip(i, platte_tip(tip))
             bel = vak is not nu and any(x.bel_gehoord for x in vak.velden())
             sleutel = "bel" if bel else "bezig" if any(x.bezig() for x in vak.velden()) else "rust"
             # The prompt before the name (the canvas: tekst2 on the open tab, tekst3 on the others); red while

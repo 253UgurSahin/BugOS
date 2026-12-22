@@ -168,6 +168,7 @@ Item {
                 : root.gestopt ? root.tr("Weet je het zeker? Druk dan op de knop.", "Are you sure? Then press the button.")
                 : root.resterend === 1 ? root.tr("Over 1 seconde gebeurt het vanzelf.", "It happens by itself in 1 second.")
                 : root.tr("Over %1 seconden gebeurt het vanzelf.", "It happens by itself in %1 seconds.").arg(root.resterend)
+            textFormat: Text.PlainText
             font.family: "Inter"
             font.pixelSize: Math.round(17 * root.schaal)
             color: Qt.rgba(1, 1, 1, 0.75)
@@ -258,6 +259,7 @@ Item {
             }
             contentItem: Text {
                 text: knopAnnuleren.text
+                textFormat: Text.PlainText
                 font.family: "Inter"
                 font.pixelSize: Math.round(15 * root.schaal)
                 font.weight: Font.Medium
@@ -322,6 +324,7 @@ Item {
                 Text {
                     width: parent.width
                     text: tegel.text
+                    textFormat: Text.PlainText
                     font.family: "Inter"
                     font.pixelSize: Math.round(15 * root.schaal)
                     font.weight: Font.Medium

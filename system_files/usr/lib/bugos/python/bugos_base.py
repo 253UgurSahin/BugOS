@@ -292,6 +292,13 @@ def platte_tip(tekst: str) -> str:
     return "<qt>" + html.escape(tekst).replace("\n", "<br>") + "</qt>"
 
 
+def note_text(text: str) -> str:
+    """A text for the body of a notification, shown as it is. < > and & are markup there: a download called '<b>x' looked
+    different, and a drive or a phone could put a link in its name (B564). The title is always plain text. lib.sh has the same."""
+    import html
+    return html.escape(visible_name(text), quote=False)
+
+
 RICHTING = set("\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")   # LRM, RLM, ALM, LRE…PDF, LRI…PDI
 _MARKS = dict.fromkeys(map(ord, RICHTING), "\ufffd")
 

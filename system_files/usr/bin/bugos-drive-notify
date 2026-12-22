@@ -26,7 +26,7 @@ OWN_NAME = "org.bugos.DriveNotify"
 def main(argv: list[str]) -> int:
     if os.environ.get("BUGOS_SCHIL") != "1" and "--always" not in argv:
         return 0
-    from bugos_base import t
+    from bugos_base import note_text, t
     from bugos_drive_notify import DEBOUNCE_MS, DriveWatcher, Notifier, open_device
     try:
         import dbus
@@ -58,7 +58,7 @@ def main(argv: list[str]) -> int:
             # desktop-entry: the card belongs to Files (its name and its place in Settings > Notifications).
             hints = {"desktop-entry": dbus.String("bugos-files"), "category": dbus.String("device.added")}
             try:
-                return int(self._service().Notify(t("Bestanden", "Files"), dbus.UInt32(0), icon, title, body,
+                return int(self._service().Notify(t("Bestanden", "Files"), dbus.UInt32(0), icon, title, note_text(body),
                                                   dbus.Array(actions, signature="s"),
                                                   dbus.Dictionary(hints, signature="sv"), dbus.Int32(-1)))
             except dbus.DBusException as e:

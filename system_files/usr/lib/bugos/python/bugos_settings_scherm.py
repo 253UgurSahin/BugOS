@@ -11,8 +11,8 @@ import bugos_display_hdr as hdr
 import bugos_settings_dependencies as deps
 import bugos_settings_power as bsp
 import bugos_ui
-from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, px,
-                      schermmaat, sectie, t, zet_label_icoon)
+from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, platte_tip,
+                      px, schermmaat, sectie, t, zet_label_icoon)
 from bugos_settings_onderdelen import (Blad, Doorloop, Follow, Keuzes, KiesDialoog, Kolommen, Regelaar, beta_row,
                                        in_order, keep_focus, log_hidden, niets_gekozen, op_achtergrond, schuifje, show_choice,
                                        tegelijk, run_dialog)
@@ -1271,7 +1271,7 @@ class ThemaPlaatje(QPushButton):
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(naam)
-        self.setToolTip(naam)
+        self.setToolTip(platte_tip(naam))
         # 88 px: three side by side still fit on a window half the screen wide (640 px, B-02).
         self.setMinimumSize(px(88), px(80))
         self.setMaximumWidth(px(THEMA_KAART_MAX))
@@ -1387,7 +1387,7 @@ class UiterlijkPagina(Schakelaars, Blad):
             bugos_ui.ring_around(k, 12)
             k.setCheckable(True)
             k.setCursor(Qt.CursorShape.PointingHandCursor)
-            k.setToolTip(naam)
+            k.setToolTip(platte_tip(naam))
             k.setAccessibleName(naam)   # een schermlezer hoort welke achtergrond het is
             # Het pakket (licht en donker): laat zijn eigen voorbeeldplaatje zien.
             beeld = QPixmap(str(Path(pad) / "contents" / "screenshot.jpg") if Path(pad).is_dir() else pad)
@@ -1402,7 +1402,7 @@ class UiterlijkPagina(Schakelaars, Blad):
         self.plus.setObjectName("plaatjeplus")
         bugos_ui.ring_around(self.plus, 10)
         self.plus.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.plus.setToolTip(self.eigen.text())
+        self.plus.setToolTip(platte_tip(self.eigen.text()))
         self.plus.setAccessibleName(self.eigen.text())
         self.plus.setFixedSize(PLAATJE.width() + 10, PLAATJE.height() + 10)   # as big as a picture with its edge
         self.plus.clicked.connect(lambda _c=False: self.kies_foto())

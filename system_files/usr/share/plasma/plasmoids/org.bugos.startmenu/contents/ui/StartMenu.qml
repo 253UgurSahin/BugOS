@@ -804,6 +804,7 @@ Rectangle {
                 required property string section
                 width: begin.width - menu.scrollRuimte
                 text: section
+                textFormat: Text.PlainText
                 color: menu.tekst2
                 font.pixelSize: Math.round(12 * menu.schaal)
                 font.weight: Font.DemiBold
@@ -904,6 +905,7 @@ Rectangle {
                             anchors.centerIn: parent
                             visible: fotoBeeld.status !== Image.Ready
                             text: ((menu.gegevens.gebruiker && menu.gegevens.gebruiker.naam) || "?").charAt(0).toUpperCase()
+                            textFormat: Text.PlainText
                             color: menu.o.accentTekst
                             font.family: menu.display
                             font.weight: Font.DemiBold
@@ -975,6 +977,7 @@ Rectangle {
     }
 
     component Kopje: Label {
+        textFormat: Text.PlainText
         color: menu.tekst
         font.pixelSize: Math.round(14 * menu.schaal)
         font.weight: Font.DemiBold
@@ -1003,9 +1006,9 @@ Rectangle {
             id: rij
             spacing: 5
             leftPadding: 10
-            Label { visible: pil.pijlVoor; text: pil.pijl; color: menu.tekst2; font.pixelSize: Math.round(14 * menu.schaal); anchors.verticalCenter: parent.verticalCenter }
-            Label { text: pil.tekst; color: menu.tekst; font.pixelSize: Math.round(12 * menu.schaal); font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
-            Label { visible: !pil.pijlVoor; text: pil.pijl; color: menu.tekst2; font.pixelSize: Math.round(14 * menu.schaal); anchors.verticalCenter: parent.verticalCenter }
+            Label { visible: pil.pijlVoor; text: pil.pijl; textFormat: Text.PlainText; color: menu.tekst2; font.pixelSize: Math.round(14 * menu.schaal); anchors.verticalCenter: parent.verticalCenter }
+            Label { text: pil.tekst; textFormat: Text.PlainText; color: menu.tekst; font.pixelSize: Math.round(12 * menu.schaal); font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
+            Label { visible: !pil.pijlVoor; text: pil.pijl; textFormat: Text.PlainText; color: menu.tekst2; font.pixelSize: Math.round(14 * menu.schaal); anchors.verticalCenter: parent.verticalCenter }
         }
     }
 
@@ -1432,6 +1435,7 @@ Rectangle {
                     }
                     Label {
                         text: aanUitKeuze.modelData.tekst
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                         color: menu.tekst

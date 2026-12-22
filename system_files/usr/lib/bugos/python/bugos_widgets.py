@@ -311,6 +311,7 @@ class Chip(QLabel):
 
     def __init__(self, tekst: str, soort: str = "accent"):
         super().__init__(tekst)
+        self.setTextFormat(Qt.TextFormat.PlainText)
         self.soort = soort
         self.thema_veranderd()
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)

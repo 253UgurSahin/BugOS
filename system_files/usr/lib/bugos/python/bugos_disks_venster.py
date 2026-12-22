@@ -18,8 +18,8 @@ from bugos_drives import (
 )
 from bugos_files_schijven import EIGEN_HULP, kan_eigen_maken
 from bugos_ui import (
-    K, LIJN, TINTEN, Chip, Kaart, Knop, Melding, TitleBar, label, lijn_icoon, pagina, px, ronde_knop, schuifbaar, start,
-    t, vraag_ja, vraag_tekst, zet_label_icoon,
+    K, LIJN, TINTEN, Chip, Kaart, Knop, Melding, TitleBar, label, lijn_icoon, pagina, platte_tip, px, ronde_knop,
+    schuifbaar, start, t, vraag_ja, vraag_tekst, zet_label_icoon,
 )
 from PySide6.QtCore import QObject, QPointF, QProcess, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
@@ -144,7 +144,7 @@ class Balk(QWidget):
             soort, _b, maat, d = self.stukken[i]
             tekst = t(f"Vrije ruimte · {mooie_maat(maat)}", f"Free space · {mooie_maat(maat)}") if soort == "vrij" \
                 else f"{d.naam} · {d.fs_naam} · {mooie_maat(maat)}"
-            self.setToolTip(tekst)
+            self.setToolTip(platte_tip(tekst))
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
         i = self._bij(e.position())
@@ -406,7 +406,7 @@ class Schijven(QWidget):
         kaart = self.cards[s.pad]
         lab = kaart.findChild(QLabel, "gezondheid")
         lab.setText(g.regel if g.staat != "onbekend" else t("Gezondheid: niet bekend", "Health: not known"))
-        lab.setToolTip(g.uitleg)
+        lab.setToolTip(platte_tip(g.uitleg))
         for old in kaart.findChildren(Chip):
             old.hide()
             old.deleteLater()
@@ -445,7 +445,7 @@ class Schijven(QWidget):
         a.triggered.connect(lambda _c=False, f=doe: f())
         a.setEnabled(aan and not self.bezig)
         if tip:
-            a.setToolTip(tip)
+            a.setToolTip(platte_tip(tip))
         return a
 
     def station_menu(self, s: bd.Station) -> QMenu:

@@ -190,10 +190,10 @@ voortgang() {
     local id
     if [ -n "$MELDING_ID" ]; then
         id="$(notify-send --app-name=BugOS --icon=bugos-package --hint=string:desktop-entry:bugos-settings \
-            --print-id --replace-id="$MELDING_ID" "$1" "$2" 2>/dev/null)" || id=""
+            --print-id --replace-id="$MELDING_ID" "$1" "$(note_text "$2")" 2>/dev/null)" || id=""
     else
         id="$(notify-send --app-name=BugOS --icon=bugos-package --hint=string:desktop-entry:bugos-settings \
-            --print-id "$1" "$2" 2>/dev/null)" || id=""
+            --print-id "$1" "$(note_text "$2")" 2>/dev/null)" || id=""
     fi
     if [[ "$id" =~ ^[0-9]+$ ]]; then
         MELDING_ID="$id"

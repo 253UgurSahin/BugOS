@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
 )
 
 import bugos_ui  # SCHAAL and the theme via the module: maak_app sets them when the app starts
-from bugos_ui import K, TITLE_BAR, WINDOW_GLYPHS, button_text, name_clear_button, px, ring_zichtbaar, t
+from bugos_ui import K, TITLE_BAR, WINDOW_GLYPHS, button_text, name_clear_button, platte_tip, px, ring_zichtbaar, t
 
 # The list of apps that draw their own bar (one desktop id per line). The BugOS KWin decoration reads the same file
 # and leaves out its own bar for these apps; see own_title_bar_active().
@@ -511,7 +511,7 @@ class BarButton(QAbstractButton):
         self.rest_ink = naam
 
     def set_tip(self, tip: str) -> None:
-        self.setToolTip(tip)
+        self.setToolTip(platte_tip(tip))
         self.setAccessibleName(tip)
 
     def sizeHint(self) -> QSize:  # noqa: N802 (Qt name)
@@ -607,7 +607,8 @@ class SearchButton(BarButton):
     also when the app sets that later."""
 
     def __init__(self, bar: "TitleBar", field: "TitleSearch"):
-        super().__init__("search", field.toolTip() or t("Zoeken", "Search"), "action")
+        super().__init__("search", "", "action")
+        self.setToolTip(field.toolTip() or t("Zoeken", "Search"))
         self.setObjectName("titlebar_search_button")
         self.field = field
         self.setAccessibleName(field.accessibleName() or t("Zoeken", "Search"))
@@ -843,6 +844,7 @@ class TitleLabel(QLabel):
 
     def __init__(self, text: str = "", parent: QWidget | None = None):
         super().__init__(parent)
+        self.setTextFormat(Qt.TextFormat.PlainText)   # the name of a file or a song
         self.setObjectName("titlebar_title")
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)

@@ -11,7 +11,7 @@ from __future__ import annotations
 import threading
 
 from bugos_base import log_error
-from bugos_ui import K, label, lijn_icoon, ronde_knop, t
+from bugos_ui import K, label, lijn_icoon, platte_tip, ronde_knop, t
 from PySide6.QtCore import QObject, QSize, Qt, QUrl, Signal
 from PySide6.QtWidgets import QHBoxLayout, QSlider, QStyle, QStyleOptionSlider, QWidget
 
@@ -252,7 +252,7 @@ class Volume(QWidget):
         self.knop.setIcon(lijn_icoon("geluid_uit" if stil else "geluid", self.kleur, 20, gekozen=None))
         self.knop.setIconSize(QSize(20, 20))
         self.knop.setToolTip(t("Geluid aan (F7)", "Unmute (F7)") if self.uit else t("Geluid uit (F7)", "Mute (F7)"))
-        self.schuif.setToolTip(t(f"Volume {self.waarde}%", f"Volume {self.waarde}%"))
+        self.schuif.setToolTip(platte_tip(t(f"Volume {self.waarde}%", f"Volume {self.waarde}%")))
 
 
 def schuif_stijl() -> str:

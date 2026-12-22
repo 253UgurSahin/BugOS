@@ -28,7 +28,7 @@ import collections
 import re
 
 import bugos_ui  # DONKER via the module: maak_app sets it when the app starts
-from bugos_ui import K, Kaart, Knop, Pagina, Zoekveld, label, px, schaal_css
+from bugos_ui import K, Kaart, Knop, Pagina, Zoekveld, label, platte_tip, px, schaal_css
 from PySide6.QtCore import QEvent, QModelIndex, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
@@ -564,7 +564,7 @@ class ListToolbar(QWidget):
         buiten.addLayout(self.tweede)
         self.zoek = Zoekveld(hint)
         if tip:
-            self.zoek.setToolTip(tip)
+            self.zoek.setToolTip(platte_tip(tip))
         self.zoek.setAccessibleName(naam or tip or hint)
         self.zoek.setMaximumWidth(px(320))
         self.lay.addWidget(self.zoek, 1)
@@ -623,6 +623,7 @@ class ListToolbar(QWidget):
 def icon_chip(ic: QIcon | None = None, tekst: str = "") -> QLabel:
     """The 28 px tile with an 18 px app icon (or a letter, for a person) of the Overview's rows."""
     chip = QLabel()
+    chip.setTextFormat(Qt.TextFormat.PlainText)
     chip.setFixedSize(px(28), px(28))
     chip.setAlignment(Qt.AlignmentFlag.AlignCenter)
     if tekst:

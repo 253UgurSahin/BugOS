@@ -799,6 +799,7 @@ Rectangle {
                     objectName: "pageTitle"
                     Layout.fillWidth: true
                     text: snel.pageTitle(snel.page)
+                    textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: snel.tekst
                     font.pixelSize: Math.round(snel.o.letterRij * snel.schaal)
@@ -961,6 +962,7 @@ Rectangle {
                 contentItem: Label {
                     id: moreText
                     text: moreButton.link[0]
+                    textFormat: Text.PlainText
                     color: snel.o.accentGekozen
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
@@ -1050,6 +1052,7 @@ Rectangle {
                         Label {
                             text: snel.status.laadt ? snel.tr(batterij.procent + "% · wordt opgeladen", batterij.procent + "% · charging")
                                                     : batterij.procent + "%"
+                            textFormat: Text.PlainText
                             color: snel.tekst2
                             font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
                         }
@@ -1604,6 +1607,7 @@ Rectangle {
             y: snel.rondMaat + 6
             width: parent.width
             text: vak.kortWaarom
+            textFormat: Text.PlainText
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             font.pixelSize: Math.round(12 * snel.schaal)

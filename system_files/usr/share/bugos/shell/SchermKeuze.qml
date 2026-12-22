@@ -248,6 +248,7 @@ LaagVenster {
                     objectName: "schermKeuzeUitleg"
                     Layout.fillWidth: true
                     text: keuze.uitleg
+                    textFormat: Text.PlainText
                     color: keuze.o.tekst2
                     font.pixelSize: Math.round(13 * keuze.r.schaal)
                     wrapMode: Text.WordWrap
@@ -418,6 +419,7 @@ LaagVenster {
             Text {
                 width: parent.width
                 text: tegel.t.kop
+                textFormat: Text.PlainText
                 horizontalAlignment: Text.AlignHCenter
                 color: keuze.o.tekst
                 font.pixelSize: Math.round(13 * keuze.r.schaal)
@@ -427,6 +429,7 @@ LaagVenster {
             Text {
                 width: parent.width
                 text: tegel.t.uitleg
+                textFormat: Text.PlainText
                 horizontalAlignment: Text.AlignHCenter
                 color: keuze.o.tekst2
                 font.pixelSize: Math.round(11 * keuze.r.schaal)

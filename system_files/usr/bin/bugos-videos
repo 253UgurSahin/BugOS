@@ -34,7 +34,7 @@ import bugos_ui  # noqa: E402
 import bugos_videos as vd  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, FilterList, Knop, TitleBar, announce, button_text, label,  # noqa: E402
-                      lijn_icoon, maak_app, start, t, uitvoeren)
+                      lijn_icoon, maak_app, platte_tip, start, t, uitvoeren)
 from PySide6.QtCore import (QDateTime, QEasingCurve, QEvent, QLocale, QObject, QPoint, QPointF,  # noqa: E402
                             QPropertyAnimation, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl,
                             Signal)
@@ -696,7 +696,7 @@ def beeldknop(icoon: str, tip: str, maat: int = 40, icoon_maat: int = 22) -> QPu
     k.setFixedSize(maat, maat)
     k.setIcon(lijn_icoon(icoon, WIT, icoon_maat, gekozen=None))
     k.setIconSize(QSize(icoon_maat, icoon_maat))
-    k.setToolTip(tip)
+    k.setToolTip(platte_tip(tip))
     k.setAccessibleName(tip)
     k.setCursor(Qt.CursorShape.PointingHandCursor)
     k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -1312,7 +1312,7 @@ class Videos(QWidget):
     def _maak_item(self, pad: str) -> QListWidgetItem:
         it = QListWidgetItem(vd.toon_naam(pad))
         it.setData(DATA, pad)
-        it.setToolTip(pad)
+        it.setToolTip(platte_tip(pad))
         self._zet_plaatje(it)
         return it
 
@@ -1346,7 +1346,7 @@ class Videos(QWidget):
         for pad in self.queue:
             it = QListWidgetItem(vd.toon_naam(pad))
             it.setData(DATA, pad)
-            it.setToolTip(pad)
+            it.setToolTip(platte_tip(pad))
             if pad == self.huidig:
                 f = it.font()
                 f.setWeight(QFont.Weight.DemiBold)
@@ -1667,7 +1667,7 @@ class Videos(QWidget):
         # just 'Videos': "Aflevering 1 · Serie".
         self.s_map = self._submap(pad)
         self.s_balk.set_title(" · ".join(x for x in (vd.toon_naam(pad), self.s_map) if x))
-        self.s_titel.setToolTip(pad)
+        self.s_titel.setToolTip(platte_tip(pad))
         self.tijdbalk.leeg()
         # Ondertitels: een bestand naast de video gaat vanzelf aan (als je ze aan had), het liefst in je eigen taal.
         self.ondertitels = vd.ondertitels_naast(pad)
@@ -2013,7 +2013,7 @@ class Videos(QWidget):
         groep.addAction(a)
         for pad, naam in self.ondertitels:
             a = m.addAction(button_text(naam) or t("Ondertitels", "Subtitles"))
-            a.setToolTip(pad)
+            a.setToolTip(platte_tip(pad))
             a.setCheckable(True)
             a.setChecked(self.ondertitel is not None and self.ondertitel.pad == pad)
             a.triggered.connect(lambda _c=False, p=pad: self.kies_ondertitel(("bestand", p)))

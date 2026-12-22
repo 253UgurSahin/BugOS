@@ -226,8 +226,8 @@ remembered_desktop() {
 }
 
 notify_problem() {  # title body: a notification on the desktop (nothing shows it in Console mode: see cmd_message)
-    notify-send --app-name=BugOS --icon=input-gaming --hint=string:desktop-entry:bugos-settings "$1" "$2" \
-        >/dev/null 2>&1 || true
+    notify-send --app-name=BugOS --icon=input-gaming --hint=string:desktop-entry:bugos-settings \
+        "$1" "$(note_text "$2")" >/dev/null 2>&1 || true
 }
 
 # wait_inactive UNIT SECONDS: until the user unit is no longer active (or deactivating).
@@ -748,7 +748,7 @@ cmd_desktop_ready() {
     body="$(reason_text "$reason")"
     log "desktop: telling $ME that Console mode could not start ($reason)"
     choice="$(notify-send --app-name=BugOS --icon=input-gaming --hint=string:desktop-entry:bugos-settings \
-        --action=details="$(t "Details" "Details")" --wait "$title" "$body" 2>/dev/null)"
+        --action=details="$(t "Details" "Details")" --wait "$title" "$(note_text "$body")" 2>/dev/null)"
     if [ "$choice" = details ]; then
         local lines
         # "2026-12-16T10:41:02+01:00 bugos-console[123]: text" -> "10:41:02 text"

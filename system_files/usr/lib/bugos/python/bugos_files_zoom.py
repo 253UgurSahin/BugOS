@@ -16,7 +16,7 @@ import math
 import os
 from pathlib import Path
 
-from bugos_ui import K, px, ronde_knop, t
+from bugos_ui import K, platte_tip, px, ronde_knop, t
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QSlider, QWidget
@@ -209,7 +209,7 @@ QSlider#zoomschuif[ring="true"]::handle:horizontal {{ border: 3px solid {K['acce
         self.groter.setEnabled(i < laatste)
         tip = t(f"Grootte: {zoom_percent(self.value())} (Ctrl + muiswiel, Ctrl+0: normaal)",
                 f"Size: {zoom_percent(self.value())} (Ctrl + mouse wheel, Ctrl+0: normal)")
-        self.schuif.setToolTip(tip)
+        self.schuif.setToolTip(platte_tip(tip))
         self.schuif.setAccessibleDescription(zoom_percent(self.value()))
 
 

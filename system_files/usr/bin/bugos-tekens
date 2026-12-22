@@ -26,8 +26,8 @@ import bugos_accessible  # noqa: E402
 import bugos_tekens as bt  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import (K, Knop, TitleBar, TitleSearch, label, lijn_icoon, maak_app, name_clear_button, t,  # noqa: E402
-                      uitvoeren)
+from bugos_ui import (K, Knop, TitleBar, TitleSearch, label, lijn_icoon, maak_app, name_clear_button,  # noqa: E402
+                      platte_tip, t, uitvoeren)
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPainterPath, QPen, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QFrame, QHBoxLayout, QLabel,  # noqa: E402
@@ -214,7 +214,7 @@ class Rooster(QAbstractScrollArea):
         if e.type() == QEvent.Type.ToolTip:
             i = self.index_bij(e.pos())
             if i >= 0:
-                QToolTip.showText(e.globalPos(), bt.naam(self.tekens[i], ENGLISH), self.viewport(), self.rect_van(i))
+                QToolTip.showText(e.globalPos(), platte_tip(bt.naam(self.tekens[i], ENGLISH)), self.viewport(), self.rect_van(i))
             else:
                 QToolTip.hideText()
             return True
@@ -392,6 +392,7 @@ class Tekens(QWidget):
         il.setContentsMargins(bugos_ui.px(2), bugos_ui.px(10), 0, bugos_ui.px(10))
         il.setSpacing(bugos_ui.px(12))
         self.groot = QLabel()
+        self.groot.setTextFormat(Qt.TextFormat.PlainText)
         self.groot.setObjectName("groot")
         self.groot.setFixedSize(bugos_ui.px(36), bugos_ui.px(36))
         self.groot.setAlignment(Qt.AlignmentFlag.AlignCenter)

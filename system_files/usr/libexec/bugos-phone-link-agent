@@ -34,7 +34,7 @@ KUISERVER = "org.kde.kuiserver"
 
 def main() -> int:
     import bugos_phone_link as pl
-    from bugos_base import t
+    from bugos_base import note_text, t
     try:
         import dbus
         import dbus.bus
@@ -146,7 +146,7 @@ def main() -> int:
             service = dbus.Interface(bus.get_object(NOTIFICATIONS, "/org/freedesktop/Notifications"), NOTIFICATIONS)
             hints = {"category": dbus.String("transfer.complete")}
             return int(service.Notify(t("Telefoonkoppeling", "Phone Link"), dbus.UInt32(0), "document-save", title,
-                                      body, dbus.Array(actions, signature="s"),
+                                      note_text(body), dbus.Array(actions, signature="s"),
                                       dbus.Dictionary(hints, signature="sv"), dbus.Int32(-1)))
         except dbus.DBusException as e:
             pl.log(f"agent: no notification ({e.get_dbus_name()})", warning=True)

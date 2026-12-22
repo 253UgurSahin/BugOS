@@ -41,8 +41,8 @@ import bugos_teksteditor_vergelijk as tv  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_recent import remembers_recent  # noqa: E402
 from bugos_shell import VraagDialoog  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, Knop, Voortgang, button_text, label, lijn_icoon, maak_app, start, t,  # noqa: E402
-                      uitvoeren, vraag_ja, vraag_tekst)
+from bugos_ui import (CONFIG, K, Banner, Knop, Voortgang, button_text, label, lijn_icoon, maak_app, platte_tip,  # noqa: E402
+                      start, t, uitvoeren, vraag_ja, vraag_tekst)
 from bugos_titlebar import TitleBar, TitleTabBar, fitted_font  # noqa: E402
 from PySide6.QtCore import (QDateTime, QEvent, QFileInfo, QFileSystemWatcher, QLocale, QObject, QPoint, QPointF,  # noqa: E402
                             QRect, QRectF, QSize, Qt, QTimer, Signal)
@@ -1043,7 +1043,7 @@ class Zoekbalk(QFrame):
         k = QPushButton(tekst)
         k.setObjectName("zoekschakel")
         k.setCheckable(True)
-        k.setToolTip(tip)
+        k.setToolTip(platte_tip(tip))
         k.setAccessibleName(tip)
         k.setShortcut(QKeySequence(toets))
         k.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1058,7 +1058,7 @@ class Zoekbalk(QFrame):
         k.setIcon(lijn_icoon(icoon, "tekst2", 16, gekozen=None))
         k.setIconSize(QSize(14, 14))
         k.setFixedSize(bugos_ui.px(26), bugos_ui.px(26))
-        k.setToolTip(tip)
+        k.setToolTip(platte_tip(tip))
         k.setAccessibleName(tip)
         k.setCursor(Qt.CursorShape.PointingHandCursor)
         k.clicked.connect(lambda _c=False: doe())
@@ -1067,7 +1067,7 @@ class Zoekbalk(QFrame):
     def _actieknop(self, tekst: str, tip: str, doe) -> QPushButton:
         k = QPushButton(tekst)
         k.setObjectName("zoekactie")
-        k.setToolTip(tip)
+        k.setToolTip(platte_tip(tip))
         k.setCursor(Qt.CursorShape.PointingHandCursor)
         k.clicked.connect(lambda _c=False: doe())
         return k
@@ -1909,8 +1909,9 @@ class Teksteditor(QWidget):
         self.tabs.setTabText(i, blad.naam())
         self._tab_knoppen_bij()
         self.tabs.updateGeometry()
-        self.tabs.setTabToolTip(i, (str(blad.pad) if blad.pad else t("Nog niet opgeslagen", "Not saved yet"))
-                                + ("\n" + t("Niet opgeslagen wijzigingen", "Unsaved changes") if gewijzigd else ""))
+        self.tabs.setTabToolTip(i, platte_tip(
+            (str(blad.pad) if blad.pad else t("Nog niet opgeslagen", "Not saved yet"))
+            + ("\n" + t("Niet opgeslagen wijzigingen", "Unsaved changes") if gewijzigd else "")))
         blad.setAccessibleName(t("Tekst van {naam}", "Text of {naam}").format(naam=blad.naam()))
         if blad is self.stapel.currentWidget():
             self._titel_bij()
@@ -2648,7 +2649,7 @@ class Teksteditor(QWidget):
         teller = self.zoekbalk.teller
         if fout:
             teller.setText(t("Ongeldig patroon", "Invalid pattern"))
-            teller.setToolTip(fout)
+            teller.setToolTip(platte_tip(fout))
         elif totaal < 0:
             teller.setText("")
         elif totaal == 0:
@@ -2907,7 +2908,7 @@ class Teksteditor(QWidget):
         for w in (self.tabs, self.plus):
             w.hide()
         self.vergelijk_naam.setTabText(0, f"{pad.name} ↔ {blad.naam()}")
-        self.vergelijk_naam.setTabToolTip(0, f"{pad}\n↔\n{blad.pad or blad.naam()}")
+        self.vergelijk_naam.setTabToolTip(0, platte_tip(f"{pad}\n↔\n{blad.pad or blad.naam()}"))
         self.vergelijk_naam.show()
         for w in self.vergelijk_knoppen:
             w.show()
@@ -3053,7 +3054,7 @@ class Teksteditor(QWidget):
             if plek == thuis or plek.startswith(thuis + "/"):
                 plek = "~" + plek[len(thuis):]
             a = m.addAction(button_text(f"{pad.name}    {plek}"))
-            a.setToolTip(tekst)
+            a.setToolTip(platte_tip(tekst))
             a.triggered.connect(lambda _c=False, p=tekst: self.open_recent(p))
         if self.inst["recent"]:
             m.addSeparator()

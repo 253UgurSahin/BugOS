@@ -16,7 +16,7 @@ import sys
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 import bugos_cloud as bc  # noqa: E402
-from bugos_base import t  # noqa: E402
+from bugos_base import platte_tip, t  # noqa: E402
 
 AANMELD_STAPPEN = 12   # rclone asks a handful of questions at most; more means something is wrong
 
@@ -308,9 +308,9 @@ def maak_venster():
             if p is None:
                 return
             ja = QMessageBox.question(self, t("Afmelden?", "Sign out?"),
-                                      t(f"BugOS stopt met de back-up naar {p.name}. Wat al in {p.name} staat, blijft "
-                                        "daar gewoon staan.", f"BugOS stops backing up to {p.name}. What is already "
-                                        f"in {p.name} stays there."),
+                                      platte_tip(t("BugOS stopt met de back-up naar {name}. Wat al in {name} staat, blijft "
+                                                   "daar gewoon staan.", "BugOS stops backing up to {name}. What is already "
+                                                   "in {name} stays there.").format(name=p.name)),
                                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                                       QMessageBox.StandardButton.Cancel)
             if ja != QMessageBox.StandardButton.Yes:
@@ -442,10 +442,11 @@ def maak_venster():
                     self.toon()
                     return
             ja = QMessageBox.question(self, t("Terugzetten?", "Restore?"),
-                                      t(f"De back-up van '{keuze}' komt terug in je mappen (Documenten, Afbeeldingen, "
-                                        "…). Wat al op je computer staat, blijft precies zoals het is.",
-                                        f"The backup of '{keuze}' comes back into your folders (Documents, Pictures, "
-                                        "…). What is already on your computer stays exactly as it is."),
+                                      platte_tip(t(
+                                          "De back-up van '{naam}' komt terug in je mappen (Documenten, Afbeeldingen, …). Wat al "
+                                          "op je computer staat, blijft precies zoals het is.",
+                                          "The backup of '{naam}' comes back into your folders (Documents, Pictures, …). What is "
+                                          "already on your computer stays exactly as it is.").format(naam=keuze)),
                                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                                       QMessageBox.StandardButton.Cancel)
             if ja != QMessageBox.StandardButton.Yes:

@@ -33,7 +33,7 @@ sys.path.insert(0, "/usr/lib/bugos/python")
 
 from bugos_ui import (  # noqa: E402
     TAAL, Banner, Chip, Groep, IcoonChip, Kaart, Knop, Rij, Segment, Venster, bestaat, disk_full, draai,
-    label, lijn_icoon, maak_app, raster, start, t, uitvoeren, vraag_ja, zoeksleutel,
+    label, lijn_icoon, maak_app, platte_tip, raster, start, t, uitvoeren, vraag_ja, zoeksleutel,
 )
 import bugos_ui  # noqa: E402
 from bugos_ui import K, TITLE_BAR, lijn_pixmap  # noqa: E402
@@ -793,7 +793,7 @@ class EenRegel(QLabel):
         kort = self.fontMetrics().elidedText(self.volle, Qt.TextElideMode.ElideRight, max(10, self.width()))
         if kort != self.text():
             self.setText(kort)
-        self.setToolTip(self.volle if kort != self.volle else "")
+        self.setToolTip(platte_tip(self.volle) if kort != self.volle else "")
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(self.fontMetrics().horizontalAdvance(self.volle), self.fontMetrics().height())
@@ -2255,7 +2255,7 @@ class AppPagina(QWidget):
             host = ""
         if host:
             knop = Knop(host, "stil", "lijn:wereld")
-            knop.setToolTip(site)
+            knop.setToolTip(platte_tip(site))
             knop.clicked.connect(lambda _c=False, s=site: start("xdg-open", s))
             houder = QWidget()
             hl = QHBoxLayout(houder)
@@ -2765,7 +2765,7 @@ def aligned(button: Knop) -> Knop:
 def link_button(host: str, url: str) -> QWidget:
     """A quiet button with a host name that opens a web page (like 'Website' on an app page)."""
     button = aligned(Knop(host, "stil", "lijn:wereld"))
-    button.setToolTip(url)
+    button.setToolTip(platte_tip(url))
     button.clicked.connect(lambda _c=False, u=url: start("xdg-open", u))
     return button
 

@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 # Eerst bugos_ui: die laadt onderaan zelf bugos_shell (anders een kringetje bij het laden).
 from bugos_ui import TITELBALK, K, IcoonChip, Knop, announce, label, lijn_icoon, px, schermmaat, vrije_ruimte
-from bugos_base import kwin_script, t
+from bugos_base import kwin_script, platte_tip, t
 from bugos_shell import als_dialoog
 from bugos_wachtwoord import Account, caps_lock_aan, is_wachtwoordvraag
 
@@ -201,7 +201,7 @@ class WachtwoordVeld(QLineEdit):
     def _zichtbaar(self, aan: bool) -> None:
         self.setEchoMode(QLineEdit.EchoMode.Normal if aan else QLineEdit.EchoMode.Password)
         tip = t("Wachtwoord verbergen", "Hide password") if aan else t("Wachtwoord laten zien", "Show password")
-        self.oog.setToolTip(tip)
+        self.oog.setToolTip(platte_tip(tip))
         self.oog.setAccessibleName(tip)
 
     def resizeEvent(self, e) -> None:  # noqa: N802

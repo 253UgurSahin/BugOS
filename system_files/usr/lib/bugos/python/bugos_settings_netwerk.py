@@ -7,8 +7,8 @@ from pathlib import Path
 
 import bugos_config as bi
 import bugos_gear as gear
-from bugos_ui import (Banner, Groep, Knop, Rij, button_text, label, leeg_groep, lijn_icoon, schermmaat, schuifbaar, sectie,
-                      sectie_met_knop, t, vraag_tekst, zet_label_icoon)
+from bugos_ui import (Banner, Groep, Knop, Rij, button_text, label, leeg_groep, lijn_icoon, platte_tip, schermmaat,
+                      schuifbaar, sectie, sectie_met_knop, t, vraag_tekst, zet_label_icoon)
 from bugos_settings_onderdelen import (Blad, Doorloop, Follow, Keuzes, keep_focus, log_hidden, meer_knop,
                                        op_achtergrond, schuifje, tegelijk, run_dialog)
 from PySide6.QtCore import ClassInfo, QEventLoop, QObject, Qt, QTimer, Signal, Slot
@@ -213,7 +213,7 @@ class ZakelijkDialoog(QDialog):
         ca_rij.addWidget(self.ca_naam)
         self.ca_weg = Knop("", "stil", "lijn:kruis")
         self.ca_weg.setAccessibleName(t("Certificaatbestand weghalen", "Remove certificate file"))
-        self.ca_weg.setToolTip(self.ca_weg.accessibleName())
+        self.ca_weg.setToolTip(platte_tip(self.ca_weg.accessibleName()))
         self.ca_weg.setAutoDefault(False)
         self.ca_weg.clicked.connect(lambda _c=False: self.zet_ca(""))
         ca_rij.addWidget(self.ca_weg)
@@ -910,9 +910,8 @@ class WifiPagina(Blad):
         naam = d.textValue()   # with a space at the end when it was typed: that is a part of a Wi-Fi name (B328)
         w = QInputDialog(self)
         w.setWindowTitle(t("Wachtwoord", "Password"))
-        w.setLabelText(t("Wat is het wachtwoord van '{name}'?\n(Geen wachtwoord? Laat het leeg.)",
-                         "What is the password of '{name}'?\n(No password? Leave it empty.)").format(
-                             name=button_text(naam)))   # the text belongs to the box under it
+        w.setLabelText(platte_tip(t("Wat is het wachtwoord van '{name}'?\n(Geen wachtwoord? Laat het leeg.)",
+                                    "What is the password of '{name}'?\n(No password? Leave it empty.)").format(name=naam)))
         w.setTextEchoMode(QLineEdit.EchoMode.Password)
         w.setOkButtonText(t("Verbinden", "Connect"))
         w.setCancelButtonText(t("Annuleren", "Cancel"))

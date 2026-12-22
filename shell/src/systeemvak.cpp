@@ -31,6 +31,14 @@ const QString EIGENSCHAPPEN = QStringLiteral("org.freedesktop.DBus.Properties");
 constexpr int MENU_WACHT_MS = 1500;   // an app that gives no answer within this time to a question about its menu has none
 constexpr int MAX_PIXMAP_SIDE = 1024;   // a tray icon picture larger than this per side is not used
 
+// For reading a text with markup: a file that it points to (a style sheet) counts as empty and is never read. The text can be
+// the title of a song, and with /dev/zero as its style sheet the shell took all memory, and the desktop was gone (B564).
+class NoFiles : public QTextDocument
+{
+protected:
+    QVariant loadResource(int, const QUrl &) override { return QByteArray(); }
+};
+
 // 'dienst/pad' of alleen een dienst (dan het standaardpad).
 void splits(const QString &sleutel, QString &dienst, QString &pad)
 {
@@ -436,9 +444,10 @@ void Systeemvak::verwerk(const QString &sleutel, const QVariantMap &e)
     VakTooltip tip;
     takeApart(e.value(QStringLiteral("ToolTip")), "(sa(iiay)ss)", tip);
     // Sommige apps sturen opmaak mee (<b>, <br>, &amp;): de uitleg is gewone tekst (ook voor een schermlezer).
-    const auto gewoon = [](const QString &tekst) {
+    const NoFiles files;
+    const auto gewoon = [&files](const QString &tekst) {
         return Qt::mightBeRichText(tekst) || tekst.contains(QLatin1Char('&'))
-                   ? QTextDocumentFragment::fromHtml(tekst).toPlainText().trimmed()
+                   ? QTextDocumentFragment::fromHtml(tekst, &files).toPlainText().trimmed()
                    : tekst.trimmed();
     };
     const QString kop = gewoon(tip.kop), tekst = gewoon(tip.tekst);

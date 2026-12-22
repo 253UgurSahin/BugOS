@@ -16,7 +16,7 @@ import os
 
 import bugos_config as bi
 import bugos_settings_dependencies as deps
-from bugos_ui import K, Kaart, Rij, Segment, draai, label, px, ring_around, sectie, t
+from bugos_ui import K, Kaart, Rij, Segment, draai, label, platte_tip, px, ring_around, sectie, t
 from bugos_settings_onderdelen import Blad, Kolommen, beta_next_to, in_order, op_achtergrond
 from bugos_settings_systeem import Schakelaars
 from PySide6.QtCore import QRectF, QSize, Qt
@@ -214,7 +214,7 @@ class StijlPlaatje(QPushButton):
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(naam)
-        self.setToolTip(naam)
+        self.setToolTip(platte_tip(naam))
         self.setMinimumSize(px(88), px(84))   # three side by side fit on half a 1280 px screen (B-02)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 

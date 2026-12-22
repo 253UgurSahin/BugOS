@@ -13,7 +13,7 @@ import time
 import bugos_config as bi
 import bugos_update_details as ud
 import bugos_update_progress as up
-from bugos_ui import Knop, Rij, Zoekveld, label, px, t, zoeksleutel
+from bugos_ui import Knop, Rij, Zoekveld, label, platte_tip, px, t, zoeksleutel
 from bugos_settings_onderdelen import Blad, op_achtergrond
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QProgressBar, QTreeWidget,
@@ -277,7 +277,7 @@ class UpdateDetailsPage(Blad):
                 bits.append(t("vastgezet", "pinned"))
             r = Rij("vink" if d["role"] == "current" else "verversen", f"BugOS {ud.nice_version(d['version']) or '?'}",
                     " · ".join(bits))
-            r.setToolTip("\n".join(x for x in (d.get("digest"), d.get("image")) if x))
+            r.setToolTip(platte_tip("\n".join(x for x in (d.get("digest"), d.get("image")) if x)))
             r.uitleg.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             self.versies.voeg(r)
         h = info.get("history") or {}
@@ -324,7 +324,7 @@ class UpdateDetailsPage(Blad):
         for a in apps:
             waar = {"system": t("iedereen", "everyone"), "user": t("alleen jij", "only you")}.get(a["where"], a["where"])
             it = QTreeWidgetItem([a["name"], a["version"] or a["branch"], waar])
-            it.setToolTip(0, a["id"])
+            it.setToolTip(0, platte_tip(a["id"]))
             self.apps.addTopLevelItem(it)
         self.apps_kop.setVisible(bool(apps))
         self.apps.setVisible(bool(apps))

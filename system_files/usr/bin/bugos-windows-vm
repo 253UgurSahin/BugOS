@@ -31,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, os.environ.get("BUGOS_PYLIB", "/usr/lib/bugos/python"))
 
 import bugos_windows_vm as vm  # noqa: E402
-from bugos_base import t, thread_run  # noqa: E402
+from bugos_base import note_text, t, thread_run  # noqa: E402
 
 USAGE = __doc__.split("The logic")[0]
 
@@ -45,7 +45,7 @@ def notify(title: str, body: str = "") -> None:
     if not has_screen() or not shutil.which("notify-send"):
         return
     try:
-        subprocess.run(["notify-send", "-a", t("Windows-apps", "Windows apps"), "-i", "bugos-exe", title, body],
+        subprocess.run(["notify-send", "-a", t("Windows-apps", "Windows apps"), "-i", "bugos-exe", title, note_text(body)],
                        timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         pass

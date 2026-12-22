@@ -33,7 +33,7 @@ from bugos_tasks_ui import (
     HEAT_ROLE, REGEL_ROL, SORTEER_ROL, TOTAAL, Plooi, app_icoon, meter_fraction, procent_tekst, rate_text, sort_value,
 )
 from bugos_shell import als_dialoog
-from bugos_ui import K, Knop, Pagina, Segment, label, px, start, t, vraag_ja
+from bugos_ui import K, Knop, Pagina, Segment, label, platte_tip, px, start, t, vraag_ja
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QShortcut, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
@@ -153,7 +153,7 @@ class ProcessTreeModel(QStandardItemModel):
             self._zet(item, tekst, Qt.ItemDataRole.DisplayRole)
             self._zet(item, sort_value(s), SORTEER_ROL)
             self._zet(item, w, HEAT_ROLE)
-            self._zet(item, tip, Qt.ItemDataRole.ToolTipRole)
+            self._zet(item, platte_tip(tip), Qt.ItemDataRole.ToolTipRole)
             if voorgrond is None:
                 if item.data(Qt.ItemDataRole.ForegroundRole) is not None:
                     item.setData(None, Qt.ItemDataRole.ForegroundRole)
@@ -356,7 +356,7 @@ class RowsModel(QAbstractTableModel):
         if rol == Qt.ItemDataRole.ForegroundRole and self.grijs is not None and self.grijs(rij):
             return QColor(K["tekst2"])
         if rol == Qt.ItemDataRole.ToolTipRole and self.tip is not None:
-            return self.tip(rij)
+            return platte_tip(self.tip(rij))
         if rol == Qt.ItemDataRole.DecorationRole and index.column() == 0 and self.icoon is not None:
             return self.icoon(rij)
         return None
@@ -629,9 +629,9 @@ class AdvancedPages:
             taak is None and regel is not None and not regel.beschermd)
         self.k_taak_beeindigen.setEnabled(mag)
         if taak is not None and (taak.beschermd or not taak.eigen):
-            self.k_taak_beeindigen.setToolTip(protected_reason(taak.eigen))
+            self.k_taak_beeindigen.setToolTip(platte_tip(protected_reason(taak.eigen)))
         elif regel is not None and regel.beschermd:
-            self.k_taak_beeindigen.setToolTip(protected_reason(regel.eigen))
+            self.k_taak_beeindigen.setToolTip(platte_tip(protected_reason(regel.eigen)))
         else:
             self.k_taak_beeindigen.setToolTip("")
 
@@ -1045,7 +1045,7 @@ class AdvancedPages:
                  "This is part of BugOS or of the computer itself: it cannot be started or stopped here.")
                if d is not None and d.protected else "")
         for k in self.dienst_knoppen.values():
-            k.setToolTip(tip)
+            k.setToolTip(platte_tip(tip))
 
     def diensten_menu(self, plek) -> None:
         index = self.diensten.indexAt(self.diensten.viewport().mapFromGlobal(plek))

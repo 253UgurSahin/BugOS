@@ -43,7 +43,7 @@ from bugos_tasks_kit import ListToolbar, SectionHeader, TmCard, tm_page, whole_p
 from bugos_tasks_perf import PerformanceView  # noqa: E402
 from bugos_tasks_views import AdvancedPages  # noqa: E402
 from bugos_ui import (  # noqa: E402
-    ActieBalk, Knop, Pagina, Schuif, Venster, label, maak_app, px, t,
+    ActieBalk, Knop, Pagina, Schuif, Venster, label, maak_app, platte_tip, px, t,
     uitvoeren, vraag_ja,
 )
 from PySide6.QtCore import ClassInfo, QCoreApplication, QEvent, QObject, Qt, QTimer, Slot  # noqa: E402
@@ -640,7 +640,7 @@ class Taakbeheer(AdvancedPages, Venster):
         self.details_balk.toon(1)
         self.details_balk.aantal.setText(QFontMetrics(self.details_balk.aantal.font()).elidedText(
             regel.naam, Qt.TextElideMode.ElideMiddle, px(140)))   # in het midden, zoals in de tabel (D-16)
-        self.details_balk.aantal.setToolTip(f"{regel.naam} · {regel.pid}")
+        self.details_balk.aantal.setToolTip(platte_tip(f"{regel.naam} · {regel.pid}"))
         self.details_balk.knoppen["beeindigen"].setEnabled(not regel.beschermd)
         self.details_balk.knoppen["forceren"].setEnabled(self.mag_forceren(regel))
         self.plaats_balk()
@@ -676,7 +676,7 @@ class Taakbeheer(AdvancedPages, Venster):
                else t("Dit is niet van jou. Dat kun je hier niet beëindigen.",
                       "This is not yours. You cannot end it here."))
         for k in self.details_balk.knoppen.values():
-            k.setToolTip(tip)
+            k.setToolTip(platte_tip(tip))
 
     def _pagina_weg(self, sleutel: str) -> None:
         if sleutel != "details" and hasattr(self, "tabel"):
@@ -807,7 +807,7 @@ class Taakbeheer(AdvancedPages, Venster):
             it = self.nav.item(rij)
             if smal:
                 it.setData(Qt.ItemDataRole.UserRole + 50, it.text())
-                it.setToolTip(it.text())
+                it.setToolTip(platte_tip(it.text()))
                 it.setText("")
             else:
                 naam = it.data(Qt.ItemDataRole.UserRole + 50)

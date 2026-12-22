@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
-from bugos_base import visible_name
+from bugos_base import platte_tip, visible_name
 from bugos_pages import Zijbalk, Zoekveld, logo_icoon, sectie
 from bugos_ui import LIJN, lijn_icoon, schermmaat, t
 from bugos_widgets import Groep, Knop, Segment, announce, label
@@ -62,7 +62,7 @@ def ronde_knop(icoon_naam: str, tip: str, klein: bool = False) -> QPushButton:
     k.setObjectName("rond_klein" if klein else "rond")
     k.setIcon(lijn_icoon(icoon_naam, "tekst2" if klein else "tekst", 20, gekozen=None))
     k.setIconSize(QSize(20, 20))
-    k.setToolTip(tip)
+    k.setToolTip(platte_tip(tip))
     k.setAccessibleName(tip)
     k.setCursor(Qt.CursorShape.PointingHandCursor)
     return k
@@ -82,7 +82,7 @@ def menu_knop(menu: QMenu, tip: str = "") -> QPushButton:
     k.setIcon(lijn_icoon("menu", "tekst", 18, gekozen=None))
     k.setIconSize(QSize(18, 18))
     tip = tip or t("Menu", "Menu")
-    k.setToolTip(tip)
+    k.setToolTip(platte_tip(tip))
     k.setAccessibleName(tip)
     k.setCursor(Qt.CursorShape.PointingHandCursor)
     k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -452,7 +452,7 @@ class ActieBalk(QFrame):
                 # (Taakbeheer: 'Sluiten' of 'Stoppen').
                 naam = k.text() or k.property("volle_tekst") or ""
                 k.setProperty("volle_tekst", naam)
-                k.setToolTip(naam)
+                k.setToolTip(platte_tip(naam))
                 k.setAccessibleName(naam)
                 k.setText("")
             else:
@@ -729,7 +729,7 @@ class Venster(QWidget):
         """Een stille knop onderin de zijbalk, bijvoorbeeld 'Meer instellingen (voor gevorderden)'."""
         k = Knop(tekst, "stil", f"lijn:{icoon_naam}" if icoon_naam else None)
         if tip:
-            k.setToolTip(tip)
+            k.setToolTip(platte_tip(tip))
         k.clicked.connect(lambda _c=False: actie())
         self.onder.addWidget(k)
         return k

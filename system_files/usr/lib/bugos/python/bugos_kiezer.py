@@ -29,8 +29,8 @@ import shutil
 import time
 from pathlib import Path
 
-from bugos_ui import (Knop, Melding, Zijbalk, button_text, label, lijn_icoon, name_clear_button, px, ronde_knop, schermmaat, t,
-                      vraag_ja, vraag_tekst, zet_label_icoon)
+from bugos_ui import (Knop, Melding, Zijbalk, button_text, label, lijn_icoon, name_clear_button, platte_tip, px, ronde_knop,
+                      schermmaat, t, vraag_ja, vraag_tekst, zet_label_icoon)
 from bugos_shell import als_dialoog, qt_len
 from bugos_drives import NoAnswer, Schijf, openen_stappen, schijven
 from bugos_files_acties import vrije_naam
@@ -318,7 +318,7 @@ class KiesVenster(QDialog):
                     w = Keuzelijst()
                     w.setMaximumWidth(px(280))
                     w.setAccessibleName(k.tekst)
-                    w.setToolTip(k.tekst)
+                    w.setToolTip(platte_tip(k.tekst))
                     for sleutel, tekst in k.opties:
                         w.addItem(tekst, sleutel)
                     w.setCurrentIndex(max(0, w.findData(k.gekozen)))
@@ -340,7 +340,7 @@ class KiesVenster(QDialog):
             self.nieuw_knop = Knop(t("Nieuwe map", "New folder"), "gewoon", "lijn:map-plus")
             self.nieuw_knop.setProperty("volle_tekst", self.nieuw_knop.text())
             self.nieuw_knop.setAccessibleName(self.nieuw_knop.text())
-            self.nieuw_knop.setToolTip(self.nieuw_knop.text())
+            self.nieuw_knop.setToolTip(platte_tip(self.nieuw_knop.text()))
             self.nieuw_knop.clicked.connect(self.nieuwe_map)
             knoppen.addWidget(self.nieuw_knop)
         knoppen.addStretch(1)
@@ -396,12 +396,12 @@ class KiesVenster(QDialog):
         if vast:
             self.zijbalk.voeg_kop(t("Snelle toegang", "Quick access"))
             for pad in vast:
-                self.zijbalk.voeg_toe("lijn:map", pad.name or str(pad), f"vast:{pad}").setToolTip(str(pad))
+                self.zijbalk.voeg_toe("lijn:map", pad.name or str(pad), f"vast:{pad}").setToolTip(platte_tip(str(pad)))
         if lijst:
             self.zijbalk.voeg_kop(t("Schijven", "Drives"))
             for x in lijst:
                 item = self.zijbalk.voeg_toe(f"lijn:{'slot' if x.op_slot else x.icoon}", x.naam, f"schijf:{x.apparaat}")
-                item.setToolTip(x.naam)   # de zijbalk is smal: een lange naam ('USB-stick van B…') staat zo heel
+                item.setToolTip(platte_tip(x.naam))   # de zijbalk is smal: een lange naam ('USB-stick van B…') staat zo heel
         self.zijbalk.blockSignals(False)
         if weg and not any(x.wortel == weg.wortel for x in lijst):
             # De stick waar je in stond is eruit (of dicht): terug naar Thuis, en zeggen waarom.
@@ -656,7 +656,7 @@ class KiesVenster(QDialog):
         self.lijst.setResizeMode(QListView.ResizeMode.Adjust)
         self.lijst.setUniformItemSizes(True)
         self.lijst.setWrapping(soort != "lijst")
-        self.weergave_knop.setToolTip(tip)
+        self.weergave_knop.setToolTip(platte_tip(tip))
         self.weergave_knop.setAccessibleName(tip)
         if huidige.isValid():
             self.lijst.scrollTo(huidige)

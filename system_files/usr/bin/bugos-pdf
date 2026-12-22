@@ -476,7 +476,7 @@ class Beeld(QPdfView):
         link = self.link_bij(e.position())
         if link is not None:
             self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
-            self.viewport().setToolTip(link[0].toString() if link[0].isValid() else "")
+            self.viewport().setToolTip(platte_tip(link[0].toString()) if link[0].isValid() else "")
         elif self.op_pagina(e.position()) is not None:
             self.viewport().setCursor(Qt.CursorShape.IBeamCursor)
             note = self.note_at(e.position())
@@ -2077,7 +2077,7 @@ class PdfLezer(QWidget):
             k.setIcon(lijn_icoon(icoon, QColor(PIL_TEKST), 16, gekozen=None))
             k.setIconSize(QSize(16, 16))
             k.setFixedSize(bugos_ui.px(28), bugos_ui.px(28))
-            k.setToolTip(tip)
+            k.setToolTip(platte_tip(tip))
             k.setAccessibleName(tip)
             k.setCursor(Qt.CursorShape.PointingHandCursor)
             return k
@@ -2196,7 +2196,7 @@ class PdfLezer(QWidget):
         self.recent_kop.setVisible(bool(recent))
         for pad in recent:
             k = Knop(button_text(pad.name), "stil", "lijn:document")
-            k.setToolTip(str(pad))
+            k.setToolTip(platte_tip(str(pad)))
             k.clicked.connect(lambda _c=False, p=pad: self.open_pad(str(p)))
             self.recent_lijst.addWidget(k, 0, Qt.AlignmentFlag.AlignHCenter)
 
@@ -2346,7 +2346,7 @@ class PdfLezer(QWidget):
         self.stapel.addWidget(blad)
         i = self.tabs.addTab(blad.naam())
         self.tabs.setTabData(i, blad)
-        self.tabs.setTabToolTip(i, str(pad))
+        self.tabs.setTabToolTip(i, platte_tip(str(pad)))
         self.tabs.setCurrentIndex(i)
         self._tab_gekozen(i)
         self.wachter.addPath(str(pad))
@@ -2464,7 +2464,7 @@ class PdfLezer(QWidget):
         self.k_zoom.setText(pd.zoom_tekst(b.beeld.echte_zoom()))
         titel = b.doc.metaData(QPdfDocument.MetaDataField.Title)
         self.setWindowTitle(b.naam())   # the file alone: the app icon in the title bar says it is the PDF reader
-        self.tabs.setTabToolTip(self.tabs.currentIndex(), f"{titel}\n{b.pad}" if titel else str(b.pad))
+        self.tabs.setTabToolTip(self.tabs.currentIndex(), platte_tip(f"{titel}\n{b.pad}" if titel else str(b.pad)))
         self.plaats_balk()
 
     def plaats_balk(self) -> None:

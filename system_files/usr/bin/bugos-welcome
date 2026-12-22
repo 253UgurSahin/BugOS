@@ -45,6 +45,7 @@ if __name__ == "__main__" and "--steam" in sys.argv:
     sys.exit(bugos_steam_setup.main())
 
 import bugos_ui  # noqa: E402
+from bugos_base import note_text  # noqa: E402
 from bugos_ui import (  # noqa: E402
     CONFIG, Banner, Chip, Groep, IcoonChip, Kaart, KeuzeKaart, Knop, SchakelRij, Tegel, TitleBar, achtergrond_beeld,
     bestaat, draai, label, maak_app, ronde_pixmap, schuifbaar, start, t, uitvoeren,
@@ -649,7 +650,7 @@ class Updates(Pagina):
                     self.mislukt.show()
                     QProcess.startDetached("notify-send", ["-a", "BugOS", "-i", "bugos-logo",
                                                            t("Updatekeuze niet doorgevoerd", "Update choice not saved"),
-                                                           tekst])
+                                                           note_text(tekst)])
                 p.deleteLater()
 
             proces.finished.connect(klaar)

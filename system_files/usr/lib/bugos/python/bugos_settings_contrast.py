@@ -17,7 +17,7 @@ import bugos_settings_dependencies as deps
 import bugos_ui
 from bugos_settings_onderdelen import Blad, Doorloop, op_achtergrond
 from bugos_settings_shortcuts import ShortcutChip, show_keys
-from bugos_ui import (CONTRAST_NAMES, CONTRAST_SELECTION, CONTRAST_THEMES, Knop, Rij, px, t)
+from bugos_ui import (CONTRAST_NAMES, CONTRAST_SELECTION, CONTRAST_THEMES, Knop, Rij, platte_tip, px, t)
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
@@ -42,7 +42,7 @@ class ContrastPreview(QPushButton):
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(theme_name(key))
-        self.setToolTip(theme_name(key))
+        self.setToolTip(platte_tip(theme_name(key)))
         self.setMinimumSize(px(132), px(112))
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 

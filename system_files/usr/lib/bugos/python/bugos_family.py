@@ -506,11 +506,13 @@ def user_language(user: str) -> str:
 
 def notify(user: str, uid: int, title: str, body: str, console: bool = False) -> bool:
     """A notification in the child's session (as that user, on their session bus); in Console mode Steam shows it."""
+    from bugos_base import note_text
     bus = f"/run/user/{uid}"
     show = (CONSOLE, "message") if console else ("notify-send", "--app-name=BugOS", "--urgency=critical",
                                                  "--icon=preferences-system-time")
     code, _out, err = run("runuser", "-u", user, "--", "env", f"DBUS_SESSION_BUS_ADDRESS=unix:path={bus}/bus",
-                          f"XDG_RUNTIME_DIR={bus}", *show, title, body, timeout=30 if console else 15)
+                          f"XDG_RUNTIME_DIR={bus}", *show, title, body if console else note_text(body),
+                          timeout=30 if console else 15)
     if code != 0:
         log(f"notify {user}: exit {code} {' '.join(err.split())[-200:]}", warning=True)
     return code == 0

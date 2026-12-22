@@ -13,7 +13,7 @@ from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 
 import bugos_ui  # DONKER through the module: maak_app sets it only when the app starts
-from bugos_ui import K, announce, label, lijn_icoon, px
+from bugos_ui import K, announce, label, lijn_icoon, platte_tip, px
 
 
 def lijn_kleur() -> str:
@@ -89,7 +89,7 @@ def tekst_knop(tekst: str, tip: str = "", rood: bool = False) -> QPushButton:
     k.setProperty("rood", "true" if rood else "false")
     k.setCursor(Qt.CursorShape.PointingHandCursor)
     if tip:
-        k.setToolTip(tip)
+        k.setToolTip(platte_tip(tip))
     return k
 
 
@@ -162,6 +162,7 @@ class Toast(QFrame):
         bugos_ui.zet_label_icoon(self.vink, lijn_icoon("vink", "#3FD17F", 14, gekozen=None), px(14))
         lay.addWidget(self.vink)
         self.tekst = QLabel()
+        self.tekst.setTextFormat(Qt.TextFormat.PlainText)   # a file name is in it
         self.tekst.setObjectName("toasttekst")
         lay.addWidget(self.tekst)
         self.klok = QTimer(self)

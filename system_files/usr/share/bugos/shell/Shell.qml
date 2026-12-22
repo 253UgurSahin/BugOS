@@ -1083,6 +1083,7 @@ Houder {
                     Text {
                         Layout.fillWidth: true
                         text: Qt.locale().standaloneMonthName(kalender.maand) + " " + kalender.jaar
+                        textFormat: Text.PlainText
                         color: root.o.tekst
                         font.pixelSize: Math.round(16 * root.schaal)
                         font.bold: true
@@ -1105,7 +1106,7 @@ Houder {
                 DayOfWeekRow {
                     Layout.fillWidth: true
                     locale: Qt.locale()
-                    delegate: Text { required property string shortName; text: shortName; color: root.o.tekst2; horizontalAlignment: Text.AlignHCenter; font.pixelSize: Math.round(12 * root.schaal) }
+                    delegate: Text { required property string shortName; text: shortName; textFormat: Text.PlainText; color: root.o.tekst2; horizontalAlignment: Text.AlignHCenter; font.pixelSize: Math.round(12 * root.schaal) }
                 }
                 MonthGrid {
                     Layout.fillWidth: true
@@ -1124,6 +1125,7 @@ Houder {
                         Text {
                             anchors.centerIn: parent
                             text: parent.model.day
+                            textFormat: Text.PlainText
                             color: parent.isToday ? root.o.accentTekst : (parent.model.month === kalender.maand ? root.o.tekst : root.o.tekst3)
                             font.pixelSize: Math.round(13 * root.schaal)
                         }
@@ -1553,6 +1555,7 @@ Houder {
                 Text {
                     visible: osd.waarde >= 0
                     text: osd.waarde
+                    textFormat: Text.PlainText
                     color: root.o.tekst
                     font.pixelSize: Math.round(14 * root.schaal)
                     Layout.preferredWidth: Math.round(30 * root.schaal)

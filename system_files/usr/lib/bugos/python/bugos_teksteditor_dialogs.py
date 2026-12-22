@@ -92,6 +92,7 @@ class FontDialog(QDialog):
         lay.addLayout(grid)
         card = Kaart(marge=16)
         self.sample = QLabel(SAMPLE)
+        self.sample.setTextFormat(Qt.TextFormat.PlainText)
         self.sample.setObjectName("fontvoorbeeld")
         self.sample.setWordWrap(True)
         self.sample.setMinimumHeight(bugos_ui.px(96))

@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import bugos_config as _c
-from bugos_base import t
+from bugos_base import note_text, t
 from bugos_print import PAPERS, clean_sheet
 
 
@@ -109,7 +109,7 @@ def proefmelding_opdracht(titel: str, tekst: str, label_tandwiel: str) -> tuple[
     """notify-send met een eigen 'settings'-actie (het tandwiel). notify-send wacht dan tot de melding weg is (ook uit
     het meldingencentrum), en zegt op stdout welke actie je koos."""
     return ("notify-send", "-a", "BugOS", "-i", "bugos-logo", "--hint=string:desktop-entry:bugos-settings",   # (U323)
-            f"--action={TANDWIEL}={label_tandwiel}", titel, tekst)
+            f"--action={TANDWIEL}={label_tandwiel}", titel, note_text(tekst))
 
 
 def proefmelding(titel: str, tekst: str, label_tandwiel: str = "") -> str | bool:
@@ -119,7 +119,7 @@ def proefmelding(titel: str, tekst: str, label_tandwiel: str = "") -> str | bool
         return "" if label_tandwiel else True
     if not label_tandwiel:
         return _c.draai("notify-send", "-a", "BugOS", "-i", "bugos-logo", "--hint=string:desktop-entry:bugos-settings",
-                        titel, tekst, timeout=5)[0] == 0   # (U323)
+                        titel, note_text(tekst), timeout=5)[0] == 0   # (U323)
     # We wait as long as the notification is under the bell, at most a quarter of an hour. After that, and when Settings
     # closes (--pdeathsig), nobody would hear a click any more: the signal makes notify-send take the notification back.
     code, uit = _c.draai("setpriv", "--pdeathsig", "INT", "timeout", "--signal=INT", "15m",

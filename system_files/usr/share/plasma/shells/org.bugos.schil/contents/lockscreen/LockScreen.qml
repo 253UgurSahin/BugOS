@@ -313,6 +313,7 @@ Item {
         }
         Text {
             text: Qt.formatTime(root.nu, Qt.locale().timeFormat(Locale.ShortFormat))   // 14:05 or 2:05 PM (Formats)
+            textFormat: Text.PlainText
             color: "white"
             font.pixelSize: Math.round(96 * root.schaal)
             font.weight: Font.Light
@@ -320,6 +321,7 @@ Item {
         }
         Text {
             text: grooteKlok.dateText(root.nu)
+            textFormat: Text.PlainText
             color: "white"
             font.pixelSize: Math.round(26 * root.schaal)
             style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.3)
@@ -393,6 +395,7 @@ Item {
                         anchors.centerIn: parent
                         visible: foto.status !== Image.Ready
                         text: (kscreenlocker_userName || "?").charAt(0).toUpperCase()
+                        textFormat: Text.PlainText
                         color: "white"
                         font.pixelSize: 52
                         font.weight: Font.DemiBold

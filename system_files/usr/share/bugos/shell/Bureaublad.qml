@@ -835,6 +835,7 @@ LaagVenster {
                     id: aantalTekst
                     anchors.centerIn: parent
                     text: sleepBeeld.aantal
+                    textFormat: Text.PlainText
                     color: bureaublad.r.o ? bureaublad.r.o.accentTekst : "white"
                     font.pixelSize: Math.round(11 * bureaublad.r.schaal)
                     font.bold: true

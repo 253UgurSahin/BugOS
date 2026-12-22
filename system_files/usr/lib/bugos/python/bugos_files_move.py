@@ -19,7 +19,7 @@ import errno
 import os
 from pathlib import Path
 
-from bugos_base import button_text, visible_name
+from bugos_base import button_text, platte_tip, visible_name
 from bugos_ui import Knop, lijn_icoon, t
 from bugos_shell import VraagDialoog
 from bugos_drives import mooie_maat
@@ -443,7 +443,7 @@ class MoveCopy:
             sub.setObjectName("move_to" if move else "copy_to")
             for icon, name, folder in places:
                 a = sub.addAction(lijn_icoon(icon, "tekst", 18, gekozen=None), button_text(name))
-                a.setToolTip(visible_name(str(folder)))
+                a.setToolTip(platte_tip(str(folder)))
                 # Copying into the folder it is in is fine ('Name (2)'); moving there does nothing.
                 a.setEnabled(can_drop_in(chosen, folder) or (not move and os.access(folder, os.W_OK)))
                 a.triggered.connect(lambda _c=False, f=folder, mv=move, c=list(chosen): self.send_to(c, f, mv))

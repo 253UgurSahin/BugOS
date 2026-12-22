@@ -28,7 +28,7 @@ import bugos_fotos as fo  # noqa: E402
 import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, TitleLabel, label, lijn_icoon, maak_app,  # noqa: E402
-                      ronde_knop, start, t, uitvoeren, vraag_ja)
+                      platte_tip, ronde_knop, start, t, uitvoeren, vraag_ja)
 from bugos_titlebar import text_width  # noqa: E402
 from PySide6.QtCore import (QBuffer, QDateTime, QEvent, QFile, QFileSystemWatcher, QIODevice, QLocale,  # noqa: E402
                             QMimeData, QObject, QPointF, QRectF, QRunnable, QSize, QStandardPaths, Qt, QThreadPool,
@@ -1116,7 +1116,7 @@ class Fotos(QWidget):
         leeg = self._leeg_duim()
         for p in self.lijst:
             item = QListWidgetItem(leeg, "")
-            item.setToolTip(p.name)
+            item.setToolTip(platte_tip(p.name))
             item.setData(Qt.ItemDataRole.AccessibleTextRole, p.name)
             item.setSizeHint(QSize(DUIM + 10, DUIM + 10))
             self.strook.addItem(item)

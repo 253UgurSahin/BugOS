@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Callable
 
 import bugos_download_apps as dl
-from bugos_base import t
+from bugos_base import note_text, t
 
 IN_CLOSE_WRITE = 0x00000008
 IN_MOVED_TO = 0x00000080
@@ -67,7 +67,7 @@ def notify(app: dl.DownloadApp, path: Path) -> None:
                  "notify-send", "--app-name=BugOS", "--icon=bugos-store", "--hint=string:desktop-entry:bugos-store",
                  "--wait", "--action=install=" + t("Installeren", "Install"),
                  "--action=default=" + t("Installeren", "Install"),
-                 t("{} gedownload", "{} downloaded").format(app.display), path.name],
+                 t("{} gedownload", "{} downloaded").format(app.display), note_text(path.name)],
                 capture_output=True, text=True, check=False).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             return

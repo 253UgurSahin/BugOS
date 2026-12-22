@@ -370,6 +370,26 @@ int main(int argc, char *argv[])
                                            QStringLiteral("NewToolTip")));
     klopt(wacht([&] { return rol(0, Systeemvak::UitlegRol).toString() == QLatin1String("Nieuwe titel\n3 nieuwe berichten\nTom & Jerry"); }),
           "NewToolTip: de uitleg zonder opmaak (<b>, <br/>, &amp;)");
+    // The text can be anything, such as the title of a song: a file that it points to is not read. With /dev/zero as its style
+    // sheet the shell took all memory, and the desktop was gone (B564). This style sheet keeps the two spaces in <b>.
+    {
+        QTemporaryDir map;
+        QFile css(map.filePath(QStringLiteral("song.css")));
+        const bool written = css.open(QIODevice::WriteOnly) && css.write("b { white-space: pre; }") > 0;
+        css.close();
+        const auto tooltip = [&](const char *html) {
+            const QString was = rol(0, Systeemvak::UitlegRol).toString();
+            item1.tipTekst = QString::fromLatin1(html).arg(css.fileName());
+            appBus.send(QDBusMessage::createSignal(QStringLiteral("/StatusNotifierItem"), QStringLiteral("org.kde.StatusNotifierItem"),
+                                                   QStringLiteral("NewToolTip")));
+            wacht([&] { return rol(0, Systeemvak::UitlegRol).toString() != was; });
+            return rol(0, Systeemvak::UitlegRol).toString();
+        };
+        const QString link = tooltip("<link rel=\"stylesheet\" type=\"text/css\" href=\"%1\"/><b>One  song</b>");
+        const QString import = tooltip("<style>@import url(\"%1\");</style><b>Two  songs</b>");
+        klopt(written && link == QLatin1String("Nieuwe titel\nOne song") && import == QLatin1String("Nieuwe titel\nTwo songs"),
+              qPrintable(QStringLiteral("a tooltip does not read a file that its text points to (%1; %2)").arg(link.section(u'\n', 1), import.section(u'\n', 1))));
+    }
 
     // IconThemePath: the app's own icon folder. Only the usual places in it are looked at, it is never walked: "/" as
     // the folder made the shell walk the whole disk on the GUI thread (taskbar, Start and notifications froze).

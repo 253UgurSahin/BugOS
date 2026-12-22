@@ -212,6 +212,7 @@ LaagVenster {
                 Text {
                     objectName: "overlayClock"
                     text: Qt.formatTime(overlay.now, Qt.locale().timeFormat(Locale.ShortFormat))
+                    textFormat: Text.PlainText
                     color: overlay.o.tekst
                     font.pixelSize: Math.round(22 * overlay.r.schaal)
                     font.weight: Font.DemiBold
@@ -224,6 +225,7 @@ LaagVenster {
                     text: [typeof pc === "number" ? overlay.tr("Pc ", "PC ") + pc + "%" : "",
                            pad >= 0 ? overlay.tr("Controller ", "Controller ") + pad + "%" : ""]
                           .filter(x => x !== "").join("  ·  ")
+                    textFormat: Text.PlainText
                     visible: text !== ""
                     color: overlay.o.tekst2
                     font.pixelSize: Math.round(13 * overlay.r.schaal)
@@ -272,6 +274,7 @@ LaagVenster {
                             Text {
                                 Layout.fillWidth: true
                                 text: rij.modelData.title
+                                textFormat: Text.PlainText
                                 color: rij.modelData.key === "close" ? overlay.o.fout : overlay.o.tekst
                                 font.pixelSize: Math.round(15 * overlay.r.schaal)
                                 elide: Text.ElideRight
@@ -279,6 +282,7 @@ LaagVenster {
                             Text {
                                 visible: rij.modelData.kind === "slider"
                                 text: visible ? rij.modelData.value + "%" : ""
+                                textFormat: Text.PlainText
                                 color: overlay.o.tekst2
                                 font.pixelSize: Math.round(13 * overlay.r.schaal)
                             }
@@ -286,6 +290,7 @@ LaagVenster {
                                 visible: !!rij.modelData.detail
                                 Layout.maximumWidth: Math.round(120 * overlay.r.schaal)
                                 text: rij.modelData.detail || ""
+                                textFormat: Text.PlainText
                                 color: overlay.o.tekst3
                                 font.pixelSize: Math.round(12 * overlay.r.schaal)
                                 elide: Text.ElideRight

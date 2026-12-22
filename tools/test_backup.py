@@ -181,7 +181,7 @@ klopt("Papa" in _v434 and "'papa'" in _v434 and "\n\n" not in _eigen434 and "if 
 # U442: een mapnaam als '<h1>x' op de stick wordt in de vraag geen opmaak, en de zinnen zijn te vertalen.
 from PySide6.QtGui import QTextDocument as _QTD442
 _d442 = _QTD442()
-_d442.setHtml(bb.terug_vraag(Path("/stick/BugOS-Backup/<h1>papa@bugos")))
+_d442.setHtml(bb.platte_tip(bb.terug_vraag(Path("/stick/BugOS-Backup/<h1>papa@bugos"))))   # (as the question shows it)
 klopt("<h1>papa" in _d442.toPlainText() and 't("De bestanden uit \'{naam}\'' in
       (ROOT / "system_files/usr/bin/bugos-backup").read_text(),
       f"U442: de naam van de back-up wordt letterlijk getoond, en de vraag is te vertalen ({_d442.toPlainText()[:60]!r})")

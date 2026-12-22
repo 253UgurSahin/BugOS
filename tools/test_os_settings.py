@@ -1955,8 +1955,10 @@ _QID518.exec, _QID518.textValue = _oud_exec518, _oud_tv518
 bi.verbind = _oud518
 klopt(_asked518 == [(("Tom & Jerry", "geheim"), {"verborgen": True})] and "Tom & Jerry" in _wp518.melding.tekst.text(),
       f"U109: 'Ander netwerk…' verbindt met de naam en het wachtwoord die je typt ({_asked518}, {_wp518.melding.tekst.text()})")
-from PySide6.QtGui import QAction as _QAction393
-_vraag393 = _QAction393(_gevraagd518[1]).iconText()   # the text belongs to the box under it: there Qt takes a single & as 'Alt key'
+from PySide6.QtGui import QTextDocument as _QTD393
+_vraag393 = _QTD393()
+_vraag393.setHtml(_gevraagd518[1])   # (platte_tip: with an & in it the text is HTML, so that Qt does not take the & as 'Alt key')
+_vraag393 = _vraag393.toPlainText()
 klopt("'Tom & Jerry'" in _vraag393, f"B393: the question for the password names the network with its & ({_vraag393!r})")
 # U499: bluetooth aan na de vliegtuigstand: eerst wachten tot de kaart er is, dan pas aanzetten.
 _sys499 = Path(tempfile.mkdtemp(prefix="bugos-sys-"))

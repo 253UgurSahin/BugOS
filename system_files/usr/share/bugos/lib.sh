@@ -47,10 +47,17 @@ visible_name() {
         $'s/\xd8\x9c/\xef\xbf\xbd/g; s/\xe2\x80[\x8e\x8f\xaa-\xae]/\xef\xbf\xbd/g; s/\xe2\x81[\xa6-\xa9]/\xef\xbf\xbd/g'
 }
 
+# note_text TEXT: a text for the body of a notification, shown as it is: < > and & are markup there (B564). The title is always
+# plain text. The same as note_text in bugos_base.py.
+note_text() {
+    visible_name "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'
+}
+
 # Kleine melding rechtsonder in beeld.
 melding() {
     # Met een desktop-entry: anders zet KDE het onder 'overig', en dat komt niet in de meldingengeschiedenis (U323).
-    notify-send --app-name=BugOS --icon=bugos-logo --hint=string:desktop-entry:bugos-settings "$1" "${2:-}" 2>/dev/null ||
+    notify-send --app-name=BugOS --icon=bugos-logo --hint=string:desktop-entry:bugos-settings \
+        "$1" "$(note_text "${2:-}")" 2>/dev/null ||
         echo "$1: ${2:-}"
 }
 

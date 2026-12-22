@@ -35,7 +35,7 @@ sys.path.insert(0, "/usr/lib/bugos/python")
 
 import bugos_base  # noqa: E402
 import bugos_store_request as store_request  # noqa: E402
-from bugos_base import t  # noqa: E402
+from bugos_base import note_text, t  # noqa: E402
 
 STEAM_ID = "com.valvesoftware.Steam"
 # How many times the helper puts Steam in the Store's queue (over all sign-ins) before it stops by itself. A failure
@@ -212,7 +212,7 @@ def own_scope(command: tuple) -> tuple:
 
 def notify(title: str, body: str) -> None:
     try:
-        subprocess.Popen(["notify-send", "-a", "BugOS", "-i", "steam", title, body],
+        subprocess.Popen(["notify-send", "-a", "BugOS", "-i", "steam", title, note_text(body)],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError:
         pass

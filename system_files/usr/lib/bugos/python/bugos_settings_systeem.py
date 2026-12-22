@@ -22,6 +22,7 @@ import bugos_hdr_games as hg
 import bugos_settings_dependencies as deps
 import bugos_update_details as ud
 import bugos_update_progress as up
+from bugos_base import note_text
 from bugos_pages import logo_icoon
 from bugos_ui import (K, Chip, Groep, Kaart, Knop, Rij, bestaat, disk_full, draai, label, lijn, sectie, start, t,
                       vraag_ja, zet_label_icoon)
@@ -936,7 +937,7 @@ class UpdatesPagina(Schakelaars, Blad):
                         # Je wilde al sluiten: de uitkomst (opnieuw opstarten, updates uit) als melding, dan dicht.
                         start("notify-send", "--app-name=BugOS", "--icon=system-software-update",
                               "--hint=string:desktop-entry:bugos-settings",   # (U323)
-                              t("Instellingen", "Settings"), self.melding.tekst.text())
+                              t("Instellingen", "Settings"), note_text(self.melding.tekst.text()))
                         venster.close()
                     else:
                         venster.sluit_na_update = False   # mislukt: open laten, zodat je de melding ziet

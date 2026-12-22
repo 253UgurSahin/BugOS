@@ -523,6 +523,168 @@ klopt(_r.stdout.strip() == "['finished', 'finished', 'finished', 'good', 'told']
       f"B601: after an error 'finished' still comes, the window is told, and the error is in the log "
       f"({_r.stdout.strip() or _r.stderr[-200:]})")
 
+
+# B478, B564: a text that is not BugOS's own (the name of a file, a radio station or a window, a song, a command line) is
+# shown as it is. In a tooltip, a message box, a label and a Text in QML, Qt looks itself whether it is HTML, and reads what
+# it points to: a radio station with <img src="/dev/zero"> in its name filled the memory, and Music was gone. So a tooltip
+# or a message box gets such a text through platte_tip(), the text of a notification goes through note_text(), and a label
+# or a Text has a text format. Only a text that stands in the call itself can do without.
+def _name_of(n) -> str:
+    """setToolTip for self.list.setToolTip."""
+    return getattr(n, "attr", "") or getattr(n, "id", "")
+
+
+def _own_words(n) -> bool:
+    """Does this text stand in the program itself, or is it made safe?"""
+    if isinstance(n, ast.Call):
+        return _name_of(n.func) in ("platte_tip", "toolTip") or _name_of(n.func) == "t" and all(map(_own_words, n.args))
+    if isinstance(n, ast.IfExp):
+        return _own_words(n.body) and _own_words(n.orelse)
+    if isinstance(n, ast.BoolOp):
+        return all(map(_own_words, n.values))
+    if isinstance(n, ast.BinOp):
+        return _own_words(n.left) and _own_words(n.right)
+    if isinstance(n, ast.Subscript):
+        return isinstance(n.value, ast.Dict) and all(map(_own_words, n.value.values))
+    return isinstance(n, ast.Constant)
+
+
+def _guessed(name: str, source: str) -> list[str]:
+    """The places in a Python program where a text from outside can be taken for HTML."""
+    nodes = [*ast.walk(ast.parse(source))]
+    parent = {k: n for n in nodes for k in ast.iter_child_nodes(n)}
+    texts = []
+
+    def around(n, *kinds):
+        while n in parent and not isinstance(n := parent[n], kinds):
+            pass
+        return n
+
+    def calls(n):
+        return [c for c in ast.walk(n) if isinstance(c, ast.Call)]
+
+    for n in nodes:
+        what = _name_of(getattr(n, "func", n))
+        if isinstance(n, ast.Call) and what in ("setToolTip", "setTabToolTip", "setStatusTip", "setWhatsThis"):
+            texts.append(n.args[-1])
+        elif isinstance(n, ast.Call) and what == "showText" and _name_of(n.func.value) == "QToolTip":
+            texts.append(n.args[1])
+        elif isinstance(n, ast.Call) and _name_of(getattr(n.func, "value", None)) in ("QMessageBox", "QInputDialog"):
+            texts.append(n.args[2])                                     # QMessageBox.question(window, title, text)
+        elif isinstance(n, ast.Call) and what == "setLabelText":
+            texts.append(n.args[0])
+        elif isinstance(n, ast.Call) and what in ("QLabel", "QMessageBox"):
+            made = parent[n].targets[0] if isinstance(parent[n], ast.Assign) else getattr(parent[n], "target", None)
+            inside = around(n, ast.ClassDef if isinstance(made, ast.Attribute) else ast.FunctionDef)
+            later = [c for c in calls(inside) if isinstance(c.func, ast.Attribute) and made is not None
+                     and ast.unparse(c.func.value) == ast.unparse(made)]
+            if "setTextFormat" not in [c.func.attr for c in later]:
+                texts += (n.args[:1] if what == "QLabel" else n.args[2:3]) + [   # QMessageBox(icon, title, text)
+                    c.args[0] for c in later if c.func.attr in ("setText", "setInformativeText")]
+        elif isinstance(n, ast.ClassDef) and "QLabel" in map(_name_of, n.bases):
+            if "setTextFormat" not in [_name_of(c.func) for c in calls(n)]:
+                texts += [c.args[0] for c in calls(n) if c.args and _name_of(c.func) in ("setText", "__init__")]
+        elif what == "ToolTipRole":
+            use = around(n, ast.Call, ast.If)
+            if isinstance(use, ast.Call):                               # item.setData(0, ToolTipRole, text); data() reads it
+                after = use.args.index(n) + 1 if n in use.args else 0
+                texts += [] if _name_of(use.func) == "data" else [use.args[after if after < len(use.args) else -2]] if after else [use]
+            else:                                                       # in data(): if role == ToolTipRole: return text
+                texts += [r.value for x in use.body for r in ast.walk(x) if isinstance(r, ast.Return) and r.value is not None]
+                texts += [] if isinstance(parent[n], ast.Compare) and isinstance(parent[n].ops[0], ast.Eq) else [n]
+        elif what == "Notify" or isinstance(n, ast.Constant) and n.value in ("notify-send", "Notify"):
+            if "note_text" not in [_name_of(c.func) for c in calls(around(n, ast.FunctionDef))]:
+                sent = parent[n]
+                last = (getattr(sent, "elts", None) or getattr(sent, "args", None) or [n])[-1]    # for notify-send: the text
+                last = last.elts[-1] if isinstance(last, ast.List) else last
+                options = str(getattr(last, "value", "")).startswith("-")
+                texts.append(last if getattr(n, "value", "") == "notify-send" and not options else sent)
+    return [f"{name}:{x.lineno} {' '.join(ast.unparse(x).split())[:70]}" for x in texts if not _own_words(x)]
+
+
+def _qml_elements(source: str) -> list[tuple[str, int, dict[str, str]]]:
+    """The elements of a QML file: type, line, and what its own properties are set to. Strings come back as "___", and
+    comments, children and pieces of JavaScript are left out."""
+    def blank(m: re.Match) -> str:
+        x = m.group()
+        return re.sub(r"[^\n]", " ", x) if x[:2] in ("//", "/*") else x[0] + re.sub(r"[^\n]", "_", x[1:-1]) + x[-1]
+
+    text = re.sub(r"""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`"""
+                  r"""|(?<=[=(,:;!&|?\[])\s*/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/""", blank, source)
+    chars, stack, out = [*text], [], []
+    for m in re.finditer(r"[{}]", text):
+        if m.group() == "{":
+            stack.append((re.search(r"((?:\w+\.)*[A-Z]\w*)?\s*$", text[max(0, m.start() - 200):m.start()]).group(1), m.end()))
+            continue
+        kind, start = stack.pop()
+        body = "".join(chars[start:m.start()])
+        chars[start:m.start()] = [""] * (m.start() - start)              # what stands in it is not of its parent
+        marks = [*re.finditer(r"(?:^|[;\n])[ \t]*(?:readonly +|required +)*(?:property +(?!color)[\w.<>]+ +)?([a-z][\w.]*|[A-Z]\w*\.\w+)[ \t]*:",
+                              body)] if kind else []
+        props = {}
+        for x, y in zip(marks, [*marks[1:], None]):
+            value = re.split(r";|\n\s*(?=(?:\w+\.)*[A-Z]\w*\s*\{|(?:function|signal|property|component)\b)",
+                             body[x.end():y.start() if y else len(body)])[0]
+            props[x.group(1)] = " ".join(value.split())
+        out += [(kind, source.count("\n", 0, start) + 1, props)] if kind else []
+    return out
+
+
+def _qml_guessed(name: str, source: str) -> list[str]:
+    """The same for a QML file: a Text or a Label has a textFormat or its text stands there, and a tooltip only has the latter."""
+    def own(x: str | None) -> bool:
+        x = re.sub(r'(?:\w+\.)*tr\("_*", "_*"\)|Math\.round\(\w+\) \+ "_*"', '""', x or "?")
+        while x != (x := re.sub(r'[^?:()]+\? *"_*" *: *("_*")(?=$|\))', r"\1", re.sub(r'\(("_*")\)', r"\1", x))):
+            pass
+        return re.fullmatch(r'"_*"', x) is not None
+
+    elements, out = _qml_elements(source), []
+    for kind, line, props in elements:
+        if kind.split(".")[-1] in ("Text", "Label") and "textFormat" not in props and not own(props.get("text")):
+            out.append(f"{name}:{line} {kind} {props.get('text', '(set elsewhere)')[:60]}")
+        for tip in ("ToolTip.text", *(["toolTipMainText", "toolTipSubText"] if "toolTipTextFormat" not in props else [])):
+            x = props.get(tip, '""')
+            other = [p[x.split(".")[-1]] for _k, _r, p in elements if x.split(".")[-1] in p]     # tip.name: what 'name' is set to
+            if not own(x) and not own(props.get(x)) and not (re.fullmatch(r"[\w.]+", x) and other and all(map(own, other))):
+                out.append(f"{name}:{line} {tip} {x[:60]}")
+    return out
+
+
+_seen = [len(_guessed("", x)) for x in (
+    "w.setToolTip(p.name)", "w.setToolTip(platte_tip(p.name))", "w.setToolTip(t('Weg', 'Gone') if gone else '')",
+    "w.setToolTip(t(f'Weg: {x}', f'Gone: {x}'))", "tabs.setTabToolTip(0, str(path))", "QToolTip.showText(pos, name, w)",
+    "item.setData(0, Qt.ToolTipRole, name)", "put(item, name, Qt.ToolTipRole)", "item.setData(Qt.ToolTipRole, platte_tip(name))",
+    "def data(self, i, role):\n if role == Qt.ToolTipRole:\n  return self.name",
+    "QMessageBox.warning(self, 'Copy', name)", "QMessageBox(QMessageBox.Icon.Warning, 'Copy', name)",
+    "def f():\n x = QLabel(name)", "def f():\n x = QLabel()\n x.setText(name)", "def f():\n x = QLabel(name)\n x.setTextFormat(PLAIN)",
+    "def f():\n run(['notify-send', '-i', 'x', title, name])", "def f():\n run(['notify-send', '-i', 'x', title, note_text(name)])")]
+klopt(_seen == [1, 0, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 0], f"texts: this check finds a name that Qt can take for HTML ({_seen})")
+_seen = [len(_qml_guessed("", x)) for x in (
+    "Text { text: model.name }", "Text { text: model.name; textFormat: Text.PlainText }", 'Text { text: root.tr("Weg", "Gone") }',
+    "Item { ToolTip.text: model.name }", 'Item { ToolTip.text: open ? root.tr("Dicht", "Close") : root.tr("Open", "Open") }')]
+klopt(_seen == [1, 0, 0, 1, 0], f"texts: and the same in QML ({_seen})")
+_html = []
+for _p in sorted(_vm.BRONNEN.rglob("*")):
+    if not _p.is_file() or "__pycache__" in _p.parts:
+        continue
+    _kop = _p.read_bytes()[:40]
+    if _p.suffix == ".py" or _kop.startswith(b"#!/usr/bin/python3"):
+        _html += _guessed(_p.name, _p.read_text(encoding="utf-8"))
+    elif _p.suffix == ".qml":
+        _html += _qml_guessed(_p.name, _p.read_text(encoding="utf-8"))
+    elif _p.suffix == ".sh" or _kop.startswith(b"#!/usr/bin/bash"):     # notify-send with a variable, and no note_text
+        _html += [f"{_p.name}: {' '.join(x.split())[:90]}" for x in re.findall(
+            r"^[^#\n]*\bnotify-send -(?:\\\n|[^\n])*", _p.read_text(encoding="utf-8"), re.M)
+            if re.search(r"(?<!=\")(?<!\\)\$[\w{]", x) and "note_text" not in x]
+klopt(not _html, f"texts: Qt and the notifications take no name from outside for HTML ({len(_html)} may: {'; '.join(_html)})")
+
+from bugos_base import note_text  # noqa: E402
+_text = '<b>Song</b> & <a href="https://example.org">more</a>\n&lt; \u202e'
+_same = {note_text(_text), subprocess.run(["bash", "-c", '. "$1"; note_text "$2"', "x", str(SYSTEM / "usr/share/bugos/lib.sh"), _text],
+                                          capture_output=True, text=True, encoding="utf-8").stdout}
+klopt(_same == {'&lt;b&gt;Song&lt;/b&gt; &amp; &lt;a href="https://example.org"&gt;more&lt;/a&gt;\n&amp;lt; \ufffd'},
+      f"texts: note_text (Python and lib.sh) gives a notification that shows the text as it is ({_same})")
+
 # B060: a button or program the website names in quotes really has that name in BugOS, the installer or BugOS Switch.
 _site = (ROOT / "tools" / "website" / "page.html").read_text(encoding="utf-8")
 _zichtbaar = _html_teken(re.sub(r"<[^>]+>", " ", re.sub(r"<(script|style)\b[\s\S]*?</\1>", " ", _site)))

@@ -504,7 +504,7 @@ def mooie_naam(bron: Path) -> str:
 def terug_vraag(bron: Path) -> str:
     """De vraag voor het terugzetten, met de naam van de back-up. Is hij van een ander account (een gedeelde
     familiestick), dan zeggen we dat erbij: anders kwamen papa's bestanden stil in jouw map (U434).
-    Vaste zinnen (te vertalen) met {naam}/{wie} erin; de naam komt van de stick, dus letterlijk tonen (U442)."""
+    Vaste zinnen (te vertalen) met {naam}/{wie} erin; de naam komt van de stick, dus met platte_tip tonen (U442)."""
     # Met een gewone naam (D-12): 'Back-up van Test, 16 november 13:20' in plaats van 'test@bugos'.
     tekst = t("De bestanden uit '{naam}' komen terug op je computer. Een bestand dat op je computer "
               "ouder is dan in de back-up, wordt vervangen. Nieuwere bestanden op je computer blijven staan.",
@@ -516,7 +516,7 @@ def terug_vraag(bron: Path) -> str:
         tekst += "\n\n" + t("Let op: deze back-up is van '{wie}', niet van jou. Zijn of haar bestanden komen dan in "
                              "jouw map.", "Note: this backup is from '{wie}', not from you. Their files will then "
                              "end up in your folder.").replace("{wie}", wie)
-    return platte_tip(tekst)
+    return tekst
 
 
 def backups_op(schijf: Path) -> list[Path]:
@@ -918,6 +918,7 @@ def venster() -> int:
             getal = QHBoxLayout()
             getal.setSpacing(10)
             self.procent = QLabel("0%")
+            self.procent.setTextFormat(Qt.TextFormat.PlainText)
             self.procent.setObjectName("bezigprocent")
             getal.addWidget(self.procent, 0, Qt.AlignmentFlag.AlignBottom)
             self.nog = label("", "sub", wrap=False)
@@ -1186,13 +1187,13 @@ def venster() -> int:
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Icon.Warning)
             box.setWindowTitle(t("Alles wissen?", "Erase everything?"))
-            box.setText(t(f"Alles op '{naam}' wordt gewist.", f"Everything on '{naam}' will be erased."))
-            box.setInformativeText(
+            box.setText(platte_tip(t("Alles op '{naam}' wordt gewist.", "Everything on '{naam}' will be erased.").format(naam=naam)))
+            box.setInformativeText(platte_tip(
                 (extra + "\n\n" if extra else "") +
-                t(f"Dit kan niet ongedaan worden. Daarna is de stick leeg, heet hij '{t(*BACKUP_NAAM)}' en werkt hij "
-                  "op elke computer (ook Windows en Mac).",
-                  f"This cannot be undone. Afterwards the stick is empty, is called '{t(*BACKUP_NAAM)}' and works "
-                  "on any computer (Windows and Mac too)."))
+                t("Dit kan niet ongedaan worden. Daarna is de stick leeg, heet hij '{naam}' en werkt hij op elke computer "
+                  "(ook Windows en Mac).",
+                  "This cannot be undone. Afterwards the stick is empty, is called '{naam}' and works on any computer "
+                  "(Windows and Mac too).").format(naam=t(*BACKUP_NAAM))))
             wis = box.addButton(t("Alles wissen", "Erase everything"), QMessageBox.ButtonRole.DestructiveRole)
             nee = box.addButton(t("Annuleren", "Cancel"), QMessageBox.ButtonRole.RejectRole)
             box.setDefaultButton(nee)
@@ -1210,10 +1211,12 @@ def venster() -> int:
                 # Er staat niets op, maar we vragen het toch: formatteren is iets wat je zelf kiest.
                 vraag = QMessageBox.question(
                     self, t("Stick klaarmaken?", "Set up the stick?"),
-                    t(f"BugOS maakt '{x.naam}' klaar voor gebruik. Hij heet daarna '{naam}' en werkt ook op Windows "
-                      "en Mac.\n\nEr staat nu niets op. Zit er toch iets op wat je nodig hebt? Kies dan Annuleren.",
-                      f"BugOS gets '{x.naam}' ready to use. It will be called '{naam}' and also works on Windows and "
-                      "Mac.\n\nThere is nothing on it now. If it does have something you need, choose Cancel."),
+                    platte_tip(t(
+                        "BugOS maakt '{stick}' klaar voor gebruik. Hij heet daarna '{naam}' en werkt ook op Windows en Mac.\n\n"
+                        "Er staat nu niets op. Zit er toch iets op wat je nodig hebt? Kies dan Annuleren.",
+                        "BugOS gets '{stick}' ready to use. It will be called '{naam}' and also works on Windows and Mac.\n\n"
+                        "There is nothing on it now. If it does have something you need, choose Cancel.").format(
+                            stick=x.naam, naam=naam)),
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                     QMessageBox.StandardButton.Cancel)
                 if vraag != QMessageBox.StandardButton.Yes:
@@ -1688,7 +1691,7 @@ def venster() -> int:
                 return
             vraag = QMessageBox.question(
                 self, t("Terugzetten?", "Restore?"),
-                terug_vraag(bron),
+                platte_tip(terug_vraag(bron)),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
             if vraag != QMessageBox.StandardButton.Yes:
                 return

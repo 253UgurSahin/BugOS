@@ -25,7 +25,7 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 import bugos_accessible  # noqa: E402
 import bugos_rekenmachine as rm  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import CONFIG, K, Segment, TitleBar, label, maak_app, t, uitvoeren  # noqa: E402
+from bugos_ui import CONFIG, K, Segment, TitleBar, label, maak_app, platte_tip, t, uitvoeren  # noqa: E402
 from PySide6.QtCore import QLocale, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QKeySequence, QLinearGradient, QPainter, QPen  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel,  # noqa: E402
@@ -520,7 +520,7 @@ class Rekenmachine(QWidget):
     def _knop(self, code: str, tekst: str, soort: str, uitleg: str) -> Toets:
         k = Toets(tekst, soort)
         k.setObjectName(soort)
-        k.setToolTip(uitleg)
+        k.setToolTip(platte_tip(uitleg))
         k.setAccessibleName(uitleg)
         k.setFocusPolicy(Qt.FocusPolicy.NoFocus)    # the keyboard stays with the sum
         k.setCursor(Qt.CursorShape.PointingHandCursor)

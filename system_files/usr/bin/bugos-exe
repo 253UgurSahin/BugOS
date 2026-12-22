@@ -747,7 +747,8 @@ MELDING_ID=""
 voortgang() {
     local id
     id="$(notify-send --app-name=BugOS --icon=bugos-logo --hint=string:desktop-entry:bugos-settings \
-        --expire-time=0 --print-id ${MELDING_ID:+--replace-id="$MELDING_ID"} "$1" "$2" 2>/dev/null)" || id=""
+        --expire-time=0 --print-id ${MELDING_ID:+--replace-id="$MELDING_ID"} \
+        "$1" "$(note_text "$2")" 2>/dev/null)" || id=""
     if [[ "$id" =~ ^[0-9]+$ ]]; then
         MELDING_ID="$id"
     elif [ -z "$MELDING_ID" ]; then
@@ -761,7 +762,7 @@ voortgang() {
 voortgang_klaar() {
     [[ "$MELDING_ID" =~ ^[0-9]+$ ]] || return 0
     notify-send --app-name=BugOS --icon=bugos-logo --hint=string:desktop-entry:bugos-settings \
-        --expire-time=5000 --replace-id="$MELDING_ID" "$1" "$2" >/dev/null 2>&1 || true
+        --expire-time=5000 --replace-id="$MELDING_ID" "$1" "$(note_text "$2")" >/dev/null 2>&1 || true
     MELDING_ID=""
 }
 

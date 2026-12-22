@@ -32,7 +32,8 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 import bugos_knip as kn  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
 import bugos_ui  # noqa: E402
-from bugos_ui import K, StreepKnop, TitleBar, kleur, lijn_icoon, maak_app, px, start, t  # noqa: E402
+from bugos_base import note_text  # noqa: E402
+from bugos_ui import K, StreepKnop, TitleBar, kleur, lijn_icoon, maak_app, platte_tip, px, start, t  # noqa: E402
 from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal, Slot  # noqa: E402
 from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QImage, QKeySequence, QPainter,  # noqa: E402
                            QPainterPath, QPen, QPolygonF, QShortcut)
@@ -108,7 +109,7 @@ def tool_button(naam: str, icoon: str, tekst: str, toets: str = "") -> QPushButt
     # Tab reaches it, a mouse click does not take the keyboard focus: Enter then still finishes on the frozen screen
     # (and the editor's canvas keeps its keys).
     k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-    k.setToolTip(f"{tekst} ({toets})" if toets else tekst)
+    k.setToolTip(platte_tip(f"{tekst} ({toets})" if toets else tekst))
     k.setAccessibleName(tekst)
     k.setIcon(lijn_icoon(icoon, "tekst", 16, gekozen=None))
     k.setIconSize(QSize(px(16), px(16)))
@@ -399,6 +400,7 @@ class Balk(QFrame):
         schaduw.setColor(QColor(0, 0, 0, 90))
         self.setGraphicsEffect(schaduw)
         self.uitleg = QLabel(ouder)
+        self.uitleg.setTextFormat(Qt.TextFormat.PlainText)
         self.uitleg.setObjectName("knipuitleg")
         self.uitleg.setStyleSheet(self.styleSheet())
         self.zet_modus("rechthoek")
@@ -1330,7 +1332,7 @@ class Bewerker(QWidget):
         self.doek.zet_beeld(beeld, dpr)
         self.pad = Path(pad)
         self.melding.setText(str(self.pad))
-        self.toast.setToolTip(str(self.pad))
+        self.toast.setToolTip(platte_tip(str(self.pad)))
         self.map_knop.setVisible(True)
         self.knoppen_bijwerken()
         self.fit_to(beeld, dpr)
@@ -1363,7 +1365,7 @@ class Bewerker(QWidget):
             self.meld(t("Gekopieerd en bewaard in {m}. Plak het waar je wilt.",
                         "Copied and saved in {m}. Paste it wherever you like.").format(
                 m=f"{pad.parent.parent.name} › {pad.parent.name}"), toon=eerste)
-            self.toast.setToolTip(str(self.pad))
+            self.toast.setToolTip(platte_tip(str(self.pad)))
         else:
             self.meld(t("Gekopieerd (bewaren lukte niet; kies Opslaan als…)",
                         "Copied (saving did not work; choose Save as…)"), toon=eerste)
@@ -1429,7 +1431,7 @@ def ikoonknop(icoon: str, uitleg: str, doe) -> QPushButton:
     k.setIcon(lijn_icoon(icoon, "tekst", 16, gekozen=None))
     k.setIconSize(QSize(px(16), px(16)))
     k.setFixedSize(px(30), px(30))
-    k.setToolTip(uitleg)
+    k.setToolTip(platte_tip(uitleg))
     k.setAccessibleName(uitleg)
     k.setCursor(Qt.CursorShape.PointingHandCursor)
     k.setFocusPolicy(Qt.FocusPolicy.TabFocus)      # as tool_button: Tab only, not a mouse click
@@ -1509,7 +1511,7 @@ class DesktopNotifier(QObject):
         try:
             note_id = QMetaObject.invokeMethod(
                 service, "Notify", Qt.ConnectionType.DirectConnection, Q_RETURN_ARG("uint"),
-                Q_ARG(str, app_name), Q_ARG("uint", 0), Q_ARG(str, ""), Q_ARG(str, title), Q_ARG(str, body),
+                Q_ARG(str, app_name), Q_ARG("uint", 0), Q_ARG(str, ""), Q_ARG(str, title), Q_ARG(str, note_text(body)),
                 Q_ARG("QStringList", actions), Q_ARG("QVariantMap", hints), Q_ARG(int, -1))
         except (RuntimeError, TypeError) as e:
             print(f"bugos-knip: no notification ({e})", file=sys.stderr)

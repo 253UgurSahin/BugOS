@@ -59,6 +59,7 @@ PlasmoidItem {
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
     toolTipMainText: Qt.formatDate(root.nu, Qt.locale().dateFormat(Locale.LongFormat))
     toolTipSubText: ""
+    toolTipTextFormat: Text.PlainText
 
     compactRepresentation: MouseArea {
         id: knop
@@ -92,6 +93,7 @@ PlasmoidItem {
                 text: Qt.formatTime(root.nu, Qt.locale().timeFormat(root.stand === "seconden" ? Locale.LongFormat
                                                                                             : Locale.ShortFormat)
                                                  .replace(/\s*t+$/, ""))   // the long format ends in a time zone
+                textFormat: Text.PlainText
                 color: Kirigami.Theme.textColor
                 font.pixelSize: 12
             }
@@ -100,6 +102,7 @@ PlasmoidItem {
                 visible: root.stand !== "tijd"
                 Layout.alignment: Qt.AlignRight
                 text: Qt.formatDate(root.nu, Qt.locale().dateFormat(Locale.ShortFormat))
+                textFormat: Text.PlainText
                 color: Kirigami.Theme.textColor
                 font.pixelSize: 12
             }
@@ -115,6 +118,7 @@ PlasmoidItem {
             spacing: Kirigami.Units.smallSpacing
             QQC2.Label {
                 text: Qt.formatDate(root.nu, Qt.locale().dateFormat(Locale.LongFormat))
+                textFormat: Text.PlainText
                 font.pixelSize: 18
                 font.weight: Font.DemiBold
                 color: Kirigami.Theme.textColor

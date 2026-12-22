@@ -218,6 +218,7 @@ Rectangle {
                 anchors.centerIn: parent
                 visible: beeld.status !== Image.Ready
                 text: fo.letter
+                textFormat: Text.PlainText
                 color: "white"
                 font.pixelSize: Math.round(fo.width * 0.42)
                 font.weight: Font.DemiBold
@@ -365,6 +366,7 @@ Rectangle {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: Qt.formatTime(root.nu, Qt.locale().timeFormat(Locale.ShortFormat))   // 14:05 or 2:05 PM (LC_TIME)
+            textFormat: Text.PlainText
             color: "white"
             font.pixelSize: Math.min(128, Math.round(root.height * 0.15))
             font.weight: Font.ExtraLight
@@ -372,6 +374,7 @@ Rectangle {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: parent.dateText(root.nu)
+            textFormat: Text.PlainText
             color: Qt.rgba(1, 1, 1, 0.85)
             font.pixelSize: 19
         }
@@ -644,6 +647,7 @@ Rectangle {
         anchors.leftMargin: sessieKnop.visible ? 12 : 40
         anchors.verticalCenter: sessieKnop.verticalCenter
         text: root.toetsenbord
+        textFormat: Text.PlainText
         color: Qt.rgba(1, 1, 1, 0.75)
         font.pixelSize: 13
         font.weight: Font.DemiBold

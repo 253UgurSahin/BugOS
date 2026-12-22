@@ -7,7 +7,7 @@ friendly, on a blurred version of your wallpaper; dashes on top show how far you
 from __future__ import annotations
 
 import bugos_ui
-from bugos_ui import K, achtergrond_beeld, px, t
+from bugos_ui import K, achtergrond_beeld, platte_tip, px, t
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import QSizePolicy, QWidget
@@ -36,7 +36,7 @@ class Stappenbalk(QWidget):
         tekst = t(f"Stap {self.huidig + 1} van {n}: {self.stappen[self.huidig]}",
                   f"Step {self.huidig + 1} of {n}: {self.stappen[self.huidig]}") if n else ""
         self.setAccessibleName(tekst)
-        self.setToolTip(tekst)
+        self.setToolTip(platte_tip(tekst))
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import bugos_print as bp
 from bugos_base import fit_name
-from bugos_ui import K, Knop, label, lijn_icoon, px, ronde_knop, t, zet_label_icoon
+from bugos_ui import K, Knop, label, lijn_icoon, platte_tip, px, ronde_knop, t, zet_label_icoon
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
@@ -382,7 +382,7 @@ QLabel#fout {{ color: {K['fout']}; }}
         self.where_row.setVisible(is_pdf)
         self.where.setVisible(is_pdf)
         self.where_label.setText(self.pdf_path.name)
-        self.where_label.setToolTip(str(self.pdf_path))
+        self.where_label.setToolTip(platte_tip(str(self.pdf_path)))
         self.ok_button.setText(t("Opslaan", "Save") if is_pdf else t("Afdrukken", "Print"))
         self.ok_button.setIcon(lijn_icoon("opslaan" if is_pdf else "printer", "accent_tekst", 18, gekozen=None))
         self.state.setVisible(not is_pdf)
@@ -444,7 +444,7 @@ QLabel#fout {{ color: {K['fout']}; }}
                 path += ".pdf"
             self.pdf_path = Path(path)
             self.where_label.setText(self.pdf_path.name)
-            self.where_label.setToolTip(str(self.pdf_path))
+            self.where_label.setToolTip(platte_tip(str(self.pdf_path)))
 
     def open_printer_settings(self) -> None:
         try:

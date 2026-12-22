@@ -25,7 +25,7 @@ from bugos_tasks_kit import (
     PAGE_WIDTH, PAGE_MARGINS, HeroCard, StatCard, TmCard, clip_corners, meter_kleur, tabular_figures,
     draw_graph, whole_percent,
 )
-from bugos_ui import K, Knop, Melding, Schuif, label, px, t
+from bugos_ui import K, Knop, Melding, Schuif, label, platte_tip, px, t
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath
 from PySide6.QtWidgets import (
@@ -283,7 +283,7 @@ class CompositionBar(QWidget):
         if waarden == self.waarden:
             return
         self.waarden = waarden
-        self.setToolTip("\n".join(f"{CompositionBar.naam(d)}: {bt.maat(self.waarden[d])}" for d in self.DELEN))
+        self.setToolTip(platte_tip("\n".join(f"{CompositionBar.naam(d)}: {bt.maat(self.waarden[d])}" for d in self.DELEN)))
         self.update()
 
     @staticmethod
@@ -592,7 +592,7 @@ class CpuPanel(Panel):
                 g = DetailGraph("processor", 100.0)
                 g.vlak = True
                 g.setMinimumHeight(px(48))
-                g.setToolTip(t(f"Logische processor {i}", f"Logical processor {i}"))
+                g.setToolTip(platte_tip(t(f"Logische processor {i}", f"Logical processor {i}")))
                 self.kernen_rooster.addWidget(g, i // kolommen, i % kolommen)
                 self.kern_grafieken.append(g)
         for g, w in zip(self.kern_grafieken, waarden):
@@ -887,7 +887,7 @@ class PerformanceView(QWidget):
                 soort = {"nvme": "SSD (NVMe)", "ssd": "SSD", "hdd": "HDD", "usb": "USB", "mmc": "eMMC"}.get(
                     apparaat.kind, "")
                 tegel = self.voeg_toe(sleutel, t(f"Schijf {nummer}", f"Disk {nummer}") + f" ({naam})", "schijf", paneel)
-                tegel.setToolTip(" · ".join(x for x in (apparaat.model, soort) if x))
+                tegel.setToolTip(platte_tip(" · ".join(x for x in (apparaat.model, soort) if x)))
             s = schijven[naam]
             paneel = self.panelen[sleutel]
             paneel.bezig.voeg_toe(s.get("active", 0.0), moment=nu)
@@ -942,7 +942,7 @@ class PerformanceView(QWidget):
                 paneel = GpuPanel(nummer, naam)
                 tegel = self.voeg_toe(sleutel, t(f"Videokaart {nummer}", f"Graphics card {nummer}"), "videokaart",
                                       paneel)
-                tegel.setToolTip(naam)
+                tegel.setToolTip(platte_tip(naam))
             paneel, tegel = self.panelen[sleutel], self.tegels[sleutel]
             paneel.grafiek.voeg_toe(g.busy or 0.0, moment=nu)
             tegel.grafiek.voeg_toe(g.busy or 0.0, moment=nu)

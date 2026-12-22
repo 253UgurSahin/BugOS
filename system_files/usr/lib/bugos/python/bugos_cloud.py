@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from bugos_base import computer_folder, computer_id, metered, t, without_id
+from bugos_base import computer_folder, computer_id, metered, note_text, t, without_id
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos"
 MAP = CONFIG / "cloud"
@@ -611,7 +611,8 @@ def _folder_now(p: Provider) -> tuple[str, str]:
 def notify(titel: str, tekst: str) -> None:
     if shutil.which("notify-send"):
         try:
-            subprocess.run(["notify-send", "-a", t("Cloud-back-up", "Cloud backup"), "-i", "bugos-backup", titel, tekst],
+            subprocess.run(["notify-send", "-a", t("Cloud-back-up", "Cloud backup"), "-i", "bugos-backup", titel,
+                            note_text(tekst)],
                            capture_output=True, timeout=10)
         except (OSError, subprocess.SubprocessError):
             pass

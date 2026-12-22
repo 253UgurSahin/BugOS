@@ -18,7 +18,7 @@ from bugos_tasks_kit import (  # noqa: F401  (passed on: the window and the test
     TmCard, TmTable, meter_fraction, meter_kleur, split_number, tm_page, whole_percent,
 )
 from bugos_tasks_kit import stijl as kit_stijl
-from bugos_ui import TAAL, K, Knop, Schuif, label, lijn_icoon, px, schaal_css, t, thread_run
+from bugos_ui import TAAL, K, Knop, Schuif, label, lijn_icoon, platte_tip, px, schaal_css, t, thread_run
 
 # De breedte van de kolommen Processor en Geheugen (kop en regels gelijk), bij gewone letters.
 KOLOM_PROCESSOR, KOLOM_GEHEUGEN = 90, 96
@@ -676,14 +676,14 @@ class ProcesModel(QAbstractTableModel):
             return f
         if rol == Qt.ItemDataRole.ToolTipRole:
             if kolom == KOLOM_COMMAND and r.cmdline:
-                return r.cmdline
+                return platte_tip(r.cmdline)
             # Op elke kolom (niet alleen de naam): waarom deze regel grijs is (C-17).
             extra = ""
             if r.beschermd:
                 extra = (t(" · hoort bij BugOS: hier niet te beëindigen", " · part of BugOS: cannot be ended here")
                          if r.eigen else t(" · niet van jou: hier niet te beëindigen",
                                            " · not yours: cannot be ended here"))
-            return f"{r.naam} · {r.pid}{extra}"
+            return platte_tip(f"{r.naam} · {r.pid}{extra}")
         return None
 
     def zet(self, regels: list[bt.ProcesRegel]) -> None:

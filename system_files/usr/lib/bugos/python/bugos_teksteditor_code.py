@@ -18,7 +18,7 @@ from pathlib import Path
 import bugos_code as bc
 import bugos_teksteditor as te
 import bugos_ui
-from bugos_ui import K, label, lijn_icoon, t
+from bugos_ui import K, label, lijn_icoon, platte_tip, t
 from PySide6.QtCore import QDir, QFileInfo, QModelIndex, QPersistentModelIndex, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QAbstractFileIconProvider, QColor, QFont, QIcon, QImage, QPainter, QPixmap,
                            QSyntaxHighlighter, QTextCharFormat)
@@ -352,7 +352,7 @@ class Verkenner(QFrame):
         k.setIcon(lijn_icoon(icoon, "tekst2", 16, gekozen=None))
         k.setIconSize(QSize(16, 16))
         k.setFixedSize(bugos_ui.px(28), bugos_ui.px(28))
-        k.setToolTip(tip)
+        k.setToolTip(platte_tip(tip))
         k.setAccessibleName(tip)
         k.setCursor(Qt.CursorShape.PointingHandCursor)
         k.clicked.connect(lambda _c=False: doe())
@@ -368,7 +368,7 @@ class Verkenner(QFrame):
             return
         self.naam.setText(self.map.name or str(self.map))
         self.kop.setText((self.map.name or str(self.map)).upper())
-        self.kop.setToolTip(str(self.map))
+        self.kop.setToolTip(platte_tip(str(self.map)))
         wortel = self.model.setRootPath(str(self.map))
         self.boom.setRootIndex(wortel)
         self.stapel.setCurrentIndex(1)
