@@ -114,14 +114,24 @@ def _on_read_only_drive(path: Path) -> bool:
         return False
 
 
+def fit_name(stem: str, ext: str, extra: str = "", limit: int = 255) -> str:
+    """stem + extra + ext as one file name. A name can be 255 bytes long: the stem is cut off when it does not fit."""
+    if len(os.fsencode(ext)) > 40:   # vreemd lange "extensie": gewoon als deel van de naam zien
+        stem, ext = stem + ext, ""
+    while stem and len(os.fsencode(f"{stem}{extra}{ext}")) > limit:
+        stem = stem[:-1]
+    return f"{stem}{extra}{ext}"
+
+
 def vrije_naam(doel: Path) -> Path:
     """Bestaat 'doel' al? Dan 'Naam (2).jpg', 'Naam (3).jpg', ... Nooit iets overschrijven."""
     if not doel.exists() and not doel.is_symlink():
         return doel
     stam, ext = (doel.name, "") if doel.is_dir() else (doel.stem, doel.suffix)
+    longest = max(255, len(os.fsencode(doel.name)))   # a stick from Windows can have longer names than 255 bytes
     i = 2
     while True:
-        kandidaat = doel.with_name(f"{stam} ({i}){ext}")
+        kandidaat = doel.with_name(fit_name(stam, ext, f" ({i})", longest))
         if not kandidaat.exists() and not kandidaat.is_symlink():
             return kandidaat
         i += 1
@@ -146,11 +156,7 @@ _MAX_NAAM = 255 - len(".trashinfo")
 
 
 def _prullenbak_naam(stam: str, ext: str, achter: str) -> str:
-    if len(ext.encode()) > 40:   # vreemd lange "extensie": gewoon als deel van de naam zien
-        stam, ext = stam + ext, ""
-    while stam and len(f"{stam}{achter}{ext}".encode()) > _MAX_NAAM:
-        stam = stam[:-1]
-    return f"{stam}{achter}{ext}"
+    return fit_name(stam, ext, achter, _MAX_NAAM)
 
 
 def drives_inside(folder: Path, places: list[str] | None = None) -> list[Path]:
@@ -212,7 +218,7 @@ def naar_prullenbak(pad: Path) -> tuple[Path, Path]:
             continue
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write("[Trash Info]\n")
-            f.write(f"Path={urllib.parse.quote(str(pad.absolute()))}\n")
+            f.write(f"Path={urllib.parse.quote(os.fsencode(pad.absolute()))}\n")   # (a name need not be UTF-8)
             f.write(f"DeletionDate={datetime.now().strftime('%Y-%m-%dT%H:%M:%S')}\n")
         doel = bak / "files" / naam
         try:
@@ -225,9 +231,9 @@ def naar_prullenbak(pad: Path) -> tuple[Path, Path]:
 
 def lees_herkomst(info: Path) -> Path | None:
     try:
-        for regel in info.read_text(encoding="utf-8").splitlines():
-            if regel.startswith("Path="):
-                return Path(urllib.parse.unquote(regel[5:].strip()))
+        for regel in info.read_bytes().splitlines():
+            if regel.startswith(b"Path="):
+                return Path(os.fsdecode(urllib.parse.unquote_to_bytes(regel[5:].strip())))
     except OSError:
         pass
     return None
@@ -375,6 +381,8 @@ def _reden(nummer: int | None, bron: str) -> str | None:
     if mode and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
         return t("een speciaal bestand van een programma, en dat kan niet gekopieerd worden",
                  "a special file of a program, which cannot be copied")
+    if nummer == errno.ENAMETOOLONG:
+        return fout_uitleg(nummer)
     if nummer in NAAM_FOUTEN:
         return t("de naam heeft een teken dat deze schijf niet kent (zoals : ? * of \")",
                  "the name has a character this drive does not allow (like : ? * or \")")
@@ -397,6 +405,8 @@ def fout_uitleg(nummer: int | None) -> str:
         return t("geen toestemming", "permission denied")
     if nummer == errno.EROFS:
         return t("de schijf is alleen-lezen", "the drive is read-only")
+    if nummer == errno.ENAMETOOLONG:
+        return t("de naam is te lang voor deze schijf", "the name is too long for this drive")
     return os.strerror(nummer) if nummer else t("er ging iets mis", "something went wrong")
 
 
@@ -654,7 +664,7 @@ def kopieer_een(bron: Path, doelmap: Path, verplaats: bool, achter: list | None 
     # Eerst onder een verborgen tijdelijke naam; pas als alles er is, krijgt hij zijn echte naam.
     # Gaat het mis (schijf vol, stick eruit, venster dicht), dan blijft er geen halve kopie achter.
     # Alleen wat de schijf niet kan bewaren (zie NAAM_FOUTEN) blijft achter, en dat zeggen we erbij.
-    tijdelijk = vrije_naam(doelmap / f".{doel.name}.bugos-bezig")
+    tijdelijk = vrije_naam(doelmap / fit_name(f".{doel.name}", ".bugos-bezig"))
     hier = len(achter)
     seen = _versions(bron) if verplaats else {}   # what we are going to copy: only that is deleted afterwards
     held = None
@@ -944,7 +954,8 @@ def replace_one(source: Path, folder: Path, move: bool, left_behind: list, on_fl
     if is_real_dir(source):
         merge_folder(source, old, move, left_behind, on_flush, stop, placed)
         return old
-    new = kopieer_een(source, folder, move, left_behind, on_flush, stop, name=f".{source.name}.bugos-nieuw")
+    new = kopieer_een(source, folder, move, left_behind, on_flush, stop,
+                      name=fit_name(f".{source.name}", ".bugos-nieuw"))
     if new is None:
         return None   # could not go along (the reason is in 'left_behind'); the old one stays
     try:
@@ -954,7 +965,7 @@ def replace_one(source: Path, folder: Path, move: bool, left_behind: list, on_fl
             if e.errno != errno.EXDEV:
                 raise
             # Another drive (a USB stick): our trash is not there. Aside first, the new one in its place, then away.
-            aside = vrije_naam(folder / f".{source.name}.bugos-oud")
+            aside = vrije_naam(folder / fit_name(f".{source.name}", ".bugos-oud"))
             os.rename(old, aside)
             try:
                 final = hernoem_veilig(new, old)

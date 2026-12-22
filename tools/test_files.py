@@ -449,6 +449,75 @@ for _p in (_card, _new122b):
     _sh.rmtree(_p, ignore_errors=True)
 (doel / "IMG_1.jpg").unlink(missing_ok=True)
 
+# B099: a name may be 255 bytes long (a saved web page, or 82 Chinese characters). The hidden name of a copy that is being
+# made was longer than that, so the copy failed with 'File name too long', while the name itself is fine.
+_long = docs / "long"
+_long.mkdir()
+_names99 = ("a" * 241 + ".pdf", "文" * 82 + ".pdf", "b" * 255, "c" * 251 + ".pdf")
+
+
+def _try99(do) -> object:
+    try:
+        return do()
+    except (OSError, ValueError) as e:
+        return f"{type(e).__name__}: {str(e)[:50]}"
+
+
+_wrong99: list = []
+for _n in _names99:
+    _p = _long / _n
+    _short = (len(_n.encode()), _n[:2])
+    _p.write_text("new")
+    _new = _try99(lambda p=_p: b.kopieer_een(p, doel, False))
+    if _new != doel / _n or _new.read_text() != "new":
+        _wrong99.append((_short, "copy", _new))
+    _new = _try99(lambda p=_p: b.kopieer_een(p, _long, False))   # beside it, like Keep both
+    if not isinstance(_new, Path) or _new == _p or _new.parent != _long or " (2)" not in _new.name or _new.suffix != _p.suffix:
+        _wrong99.append((_short, "a copy beside it", _new))
+    (doel / _n).write_text("old")
+    _new = _try99(lambda p=_p: _ac0.replace_one(p, doel, False, []))
+    if _new != doel / _n or _new.read_text() != "new":
+        _wrong99.append((_short, "replace", _new))
+    (doel / _n).unlink(missing_ok=True)
+    _p.unlink()
+    (_p / "in it").mkdir(parents=True)
+    _new = _try99(lambda p=_p: _move_far(p, lambda: None)[0])
+    if _new != doel / _n or not (_new / "in it").is_dir() or _p.exists():
+        _wrong99.append((_short, "move a folder to another drive", _new))
+klopt(not _wrong99, f"B099: names up to 255 bytes can be copied, replaced and moved ({_wrong99})")
+klopt(not [p for m in (doel, _long) for p in m.iterdir() if "bugos" in p.name],
+      "B099: ... and nothing hidden is left behind")
+
+
+def _too_long(*_a, **_k):
+    raise OSError(_errno.ENAMETOOLONG, "File name too long")
+
+
+# A drive that allows longer names (a stick from Windows) can have a file whose name really does not fit here.
+(_long / "x.txt").write_text("x")
+_was99, _ac0._kopieer_bestand, _behind = _ac0._kopieer_bestand, _too_long, []
+b.kopieer_een(_long / "x.txt", doel, False, _behind)
+_ac0._kopieer_bestand = _was99
+_said99 = (_ac0.achter_uitleg(_behind, False), _ac0.leesbare_fout(_errno.ENAMETOOLONG, "x.txt"))
+klopt(all("de naam is te lang voor deze schijf" in s for s in _said99),
+      f"B099: a name that is really too long: that is the reason, not 'a character' ({_said99})")
+# The same for a name from an old computer that is not UTF-8: measuring its length failed.
+_bytes99 = _long / os.fsdecode(b"caf\xe9.txt")
+(doel / _bytes99.name).write_text("old")
+_bytes99.write_text("new")
+_trashed99: list = []
+_new = _try99(lambda: _ac0.replace_one(_bytes99, doel, False, [], trashed=_trashed99))
+_back99 = _try99(lambda: _ac0.terugzetten(*_trashed99[0])) if _trashed99 else None
+klopt(_new == doel / _bytes99.name and _new.read_text() == "new" and isinstance(_back99, Path)
+      and _back99.name == os.fsdecode(b"caf\xe9 (2).txt") and _back99.read_text() == "old",
+      f"B099: a name that is not UTF-8 can go to the trash and come back ({ascii(_new)}, {ascii(_back99)})")
+for _p in (_new, _back99):
+    if isinstance(_p, Path):
+        _p.unlink(missing_ok=True)
+_sh.rmtree(_long)
+for _n in _names99:
+    _sh.rmtree(doel / _n, ignore_errors=True)
+
 # 7. prullenbak legen
 b.prullenbak_legen()
 klopt(b.prullenbak_inhoud() == [], "prullenbak legen: leeg")
