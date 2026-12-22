@@ -1796,6 +1796,25 @@ klopt(_tweede("test-u220", ["x"], options={"never_two": True}),
       "B431: never_two: the open window has the request but is too busy to answer: no second program")
 _stom.close()
 klopt(not _tweede("test-u220", ["x"], options={"never_two": True}), "B431: never_two and no open window: it starts")
+# B441: 'bugos-teksteditor notes.txt' in a terminal means the file in that folder. The open window runs in another one, so
+# the second start hands the whole name over. For every app that opens files, with its real program as the second start.
+_there = TMP / "there"
+_there.mkdir()
+(_there / "two words.apk").write_text("x")
+_modules = str(ROOT / "system_files/usr/lib/bugos/python")
+for _name in ("teksteditor", "pdf", "fotos", "muziek", "videos", "android"):
+    _window = _Vak()
+    bugos_ui.luister(f"bugos-{_name}", _window)
+    _p441 = _sp.Popen([sys.executable, str(ROOT / "system_files/usr/bin" / f"bugos-{_name}"), "two words.apk",
+                       "file:///else/where.txt"], cwd=_there, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL,
+                      env=dict(os.environ, BUGOS_PYTHON=_modules, PYTHONPATH=_modules))
+    wacht(lambda: _p441.poll() is not None, 15000)
+    if _p441.poll() is None:
+        _p441.kill()
+    klopt(_window.gekregen == [[str(_there / "two words.apk"), "file:///else/where.txt"]] and _p441.wait() == 0,
+          f"B441: {_name}: a second start hands over the whole name of a file ({_window.gekregen}, {_p441.wait()})")
+    _window.close()
+    _window.deleteLater()
 
 
 # B431: the open window answers first and works after that. The work can take longer than the second start waits (a large

@@ -502,7 +502,7 @@ def venster(apk: str) -> int:
 
     # Eén venster: is het al open, dan komt dat naar voren en krijgt het de .apk (tweede_start). Twee vensters met
     # elk een knop 'Android klaarzetten' waren twee keer je wachtwoord.
-    app = QApplication.instance() or maak_app("bugos-android", "bugos-android", sys.argv, een_keer=True)
+    app = QApplication.instance() or maak_app("bugos-android", "bugos-android", sys.argv, een_keer=True, files=True)
     return uitvoeren(app, Android())
 
 

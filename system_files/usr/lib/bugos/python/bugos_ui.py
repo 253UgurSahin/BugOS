@@ -627,14 +627,16 @@ def _een_naam(naam: str) -> str:
     return f"bugos-{naam}-{os.getuid()}"
 
 
-def al_open(naam: str, args: Sequence[str], never_two: bool = False) -> bool:
+def al_open(naam: str, args: Sequence[str], never_two: bool = False, files: bool = False) -> bool:
     """Is dit programma al open (voor deze gebruiker)? Dan krijgt dat venster de opdracht (bijv. de pagina) en
     komt het naar voren; geef True terug, dan stopt deze tweede start (U208).
     Alleen als het open venster 'ok' terugzegt: hangt het, of is het net aan het afsluiten, dan gewoon een
     nieuw venster (U220).
     never_two: for a program that must not run twice (two Text editors would write the same session). A window that is
     too busy to answer has the request all the same and does it when it is ready, so this start stops there too. Only
-    when it lets go of the connection (it is closing) does this start go on (B431)."""
+    when it lets go of the connection (it is closing) does this start go on (B431).
+    files: the arguments are names of files. The open window runs in another folder than the terminal where you typed
+    'notes.txt', so it gets the whole name (B441)."""
     if os.environ.get("BUGOS_MEERDERE"):   # voor tests: elke start een eigen venster
         return False
     from PySide6.QtNetwork import QLocalSocket
@@ -643,6 +645,8 @@ def al_open(naam: str, args: Sequence[str], never_two: bool = False) -> bool:
     if not sok.waitForConnected(300):
         return False
     import json as _json
+    if files:
+        args = [a if not a or a.startswith("-") or "://" in a else os.path.abspath(os.path.expanduser(a)) for a in args]
     # Het startbewijs van Plasma meegeven: zonder dat mag een Wayland-venster niet naar voren komen (U218).
     bericht = {"args": list(args), "token": os.environ.get("XDG_ACTIVATION_TOKEN", "")}
     sok.write(_json.dumps(bericht).encode() + b"\n")
@@ -1026,16 +1030,16 @@ def app_identity(desktop_file: str) -> tuple[str, str, str]:
 
 
 def maak_app(naam: str, bureaublad_bestand: str, args: Sequence[str], een_keer: bool = False,
-             never_two: bool = False) -> QApplication:
+             never_two: bool = False, files: bool = False) -> QApplication:
     """Maak de QApplication met de BugOS-stijl (licht of donker, vanzelf).
     een_keer: is het programma al open, dan komt dat venster naar voren en stopt deze start (U208).
-    never_two: with een_keer, also when that window is too busy to answer (see al_open)."""
+    never_two: with een_keer, also when that window is too busy to answer; files: it opens files (see al_open)."""
     global DONKER, SCHAAL
     app = QApplication(list(args))
     if een_keer:
         app.setProperty("bugos_een_keer", naam)
         with _start_slot(naam):
-            if al_open(naam, list(args)[1:], never_two):
+            if al_open(naam, list(args)[1:], never_two, files):
                 raise SystemExit(0)
             # Meteen luisteren, nog vóór het venster gebouwd is: een tweede start in die tijd (dubbelklik op het
             # snelmenu) opende anders een tweede venster (U388). Wat dan binnenkomt, wordt afgehandeld zodra het

@@ -2075,7 +2075,7 @@ class Muziek(QWidget):
 
 
 def main() -> int:
-    app = maak_app("bugos-muziek", "bugos-muziek.desktop", sys.argv, een_keer=True)
+    app = maak_app("bugos-muziek", "bugos-muziek.desktop", sys.argv, een_keer=True, files=True)
     venster = Muziek(sys.argv[1:])
     return uitvoeren(app, venster)
 
