@@ -463,7 +463,7 @@ end_desktop() {
     done
     # An app with unsaved work can stop KDE's sign-out. Then the one-shot must not stay behind.
     log "switch: the desktop did not sign out within ${SIGNOUT_WAIT}s (an app stopped it); switch cancelled"
-    root_helper session clear || log "switch: could not clear the one-shot"
+    root_helper clear || log "switch: could not clear the one-shot"
     rm -f "$RUN/switching"
     notify_problem "$(t "Kan niet overschakelen naar Consolemodus" "Couldn't switch to Console mode")" "$(reason_text signout)"
     exit 1
@@ -573,7 +573,7 @@ cmd_started() {
     echo 0 >"$STATE/failures"
     log "session: running for ${GRACE}s; start counted as working"
     if [ -n "$(pending_oneshot)" ]; then
-        if root_helper session clear; then
+        if root_helper clear; then
             log "session: one-shot used up"
         else
             log "session: could not clear the one-shot"
@@ -595,7 +595,7 @@ cmd_fallback() {
     log "fallback: next sign-in goes to the desktop (${1:-start-failed})"
     if ! root_helper session desktop "$(remembered_desktop)"; then
         log "fallback: could not write the one-shot; clearing it so the sign-in screen shows"
-        root_helper session clear || log "fallback: could not clear the one-shot either"
+        root_helper clear || log "fallback: could not clear the one-shot either"
     fi
     return 0
 }
@@ -729,7 +729,7 @@ cmd_login_hook() {
     pending="$(pending_oneshot)"
     [ -n "$pending" ] || exit 0
     # Right away, not after a delay: if this desktop fails, the sign-in screen shows instead of signing in again.
-    if root_helper session clear; then
+    if root_helper clear; then
         log "login: desktop session started; one-shot ($pending) used up"
     else
         log "login: desktop session started; could not clear the one-shot ($pending)"

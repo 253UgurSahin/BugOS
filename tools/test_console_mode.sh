@@ -139,14 +139,17 @@ import sys, xml.etree.ElementTree as ET
 acts = {a.get("id"): a for a in ET.parse(sys.argv[1]).getroot().iter("action")}
 def d(a, k): return acts[a].find("defaults/" + k).text
 def ann(a): return {x.get("key"): x.text for x in acts[a].iter("annotate")}
-s, au = "org.bugos.console.session", "org.bugos.console.autostart"
+s, au, c = "org.bugos.console.session", "org.bugos.console.autostart", "org.bugos.console.clear"
 ok = (d(s, "allow_active") == "yes" and d(s, "allow_any") == "no" and d(s, "allow_inactive") == "no"
+      and d(c, "allow_active") == "yes" and d(c, "allow_any") == "no" and d(c, "allow_inactive") == "yes"
+      and ann(c) == {"org.freedesktop.policykit.exec.path": "/usr/libexec/bugos-console-root",
+                     "org.freedesktop.policykit.exec.argv1": "clear"}
       and d(au, "allow_active") == "auth_admin_keep" and d(au, "allow_any") == "auth_admin"
       and ann(s) == {"org.freedesktop.policykit.exec.path": "/usr/libexec/bugos-console-root",
                      "org.freedesktop.policykit.exec.argv1": "session"}
       and ann(au)["org.freedesktop.policykit.exec.argv1"] == "autostart")
 sys.exit(0 if ok else 1)
-EOF' "polkit: switching needs no password in the active session only; Start in Console mode asks an administrator"
+EOF' "polkit: switching needs no password in the active session only (undoing it also in one that is not active); Start in Console mode asks an administrator"
 units_ok() {
     command -v systemd-analyze >/dev/null 2>&1 || return 0
     local d out
@@ -200,7 +203,7 @@ klopt '[ $? = 0 ] && grep -qx "Relogin=false" "$ONESHOT" && ! grep -q "^User=" "
     "boot: a one-shot left from before SDDM started is cleared (no sign-in without a password after a power cut)"
 (unset PKEXEC_UID SUDO_USER; bash "$HELPER" boot >/dev/null 2>&1)
 klopt '[ $? = 0 ] && grep -qx "Relogin=false" "$ONESHOT"' "boot: nothing pending, nothing to do"
-PKEXEC_UID="$(id -u)" bash "$HELPER" session clear >/dev/null 2>&1
+PKEXEC_UID="$(id -u)" bash "$HELPER" clear >/dev/null 2>&1
 klopt 'grep -qx "Relogin=false" "$ONESHOT" && ! grep -q "^User=" "$ONESHOT" && ! grep -q "^Session=" "$ONESHOT"' \
     "clear: the file stays with Relogin=false (SDDM keeps a removed key in memory)"
 # SDDM's automatic sign-in uses a one-shot up as root (pam_exec in sddm-autologin), whatever the user's own units do:
@@ -225,7 +228,7 @@ rc=$?
 (unset PKEXEC_UID SUDO_USER; PAM_TYPE=close_session bash "$HELPER" autologin-used >/dev/null 2>&1)
 klopt '[ "$rc" = 2 ] && grep -qx "Relogin=true" "$ONESHOT" && ! grep -q "signed in once" "$ONESHOT"' \
     "autologin-used: not through pkexec ($rc), and only when a session opens"
-PKEXEC_UID="$(id -u)" bash "$HELPER" session clear >/dev/null 2>&1
+PKEXEC_UID="$(id -u)" bash "$HELPER" clear >/dev/null 2>&1
 echo plasma >"$TMP/screen"
 PKEXEC_UID="$(id -u)" bash "$HELPER" session console >/dev/null 2>&1
 rc=$?
@@ -294,7 +297,7 @@ other_screen = ca.lees_autologin(ca._inlog_teksten(), me)
 sys.exit(0 if on and not oneshot_only and other_screen else 1)
 EOF' "Sign-in options: Start in Console mode shows as signing in automatically (also with Plasma Login's folder), a pending one-shot does not"
 PKEXEC_UID="$(id -u)" bash "$HELPER" autostart off >/dev/null 2>&1
-PKEXEC_UID="$(id -u)" bash "$HELPER" session clear >/dev/null 2>&1
+PKEXEC_UID="$(id -u)" bash "$HELPER" clear >/dev/null 2>&1
 
 # --- 5. Status (what Settings shows) -----------------------------------------------------------------------------------
 status_json() { bash "$CONSOLE" status --json; }
@@ -401,6 +404,24 @@ bash "$CONSOLE" do-switch console >/dev/null 2>&1
 rc=$?
 klopt '[ "$rc" = 1 ] && grep -qx "Relogin=false" "$ONESHOT" && grep -q "Couldn'"'"'t switch to Console mode An app stopped the sign-out." "$TMP/notify.log" && [ "$(status_json | jq .switching)" = false ]' \
     "do-switch console: an app stops the sign-out: one-shot undone, one notification, no switch under way ($rc)"
+# B159: the same, and the person switches to another account meanwhile. This session is then not the active one, and
+# polkit goes by allow_inactive of the action with that first word.
+reset_logs
+cat >"$TMP/allow_inactive.py" <<'EOF'
+import sys, xml.etree.ElementTree as ET
+for a in ET.parse(sys.argv[1]).getroot().iter("action"):
+    if any(x.get("key") == "org.freedesktop.policykit.exec.argv1" and x.text == sys.argv[2] for x in a.iter("annotate")):
+        print(a.find("defaults/allow_inactive").text)
+EOF
+fake pkexec '[ ! -e "'"$TMP"'/inactive" ] || [ "$(python3 "'"$TMP"'/allow_inactive.py" "'"$POL"'" "$2")" = yes ] || exit 127
+touch "'"$TMP"'/inactive"
+PKEXEC_UID="$(id -u)" exec "$@"'
+bash "$CONSOLE" do-switch console >/dev/null 2>&1
+rc=$?
+klopt '[ "$rc" = 1 ] && grep -q "one-shot written: next sign-in of $ME goes to zz-bugos-console.desktop" "$LOG" && grep -qx "Relogin=false" "$ONESHOT" && ! grep -q "could not clear" "$LOG"' \
+    "do-switch console: ... also when another account is on the screen by then: no sign-in without a password stays behind"
+rm -f "$TMP/inactive"
+fake pkexec 'echo "$*" >>"'"$TMP"'/pkexec.log"; PKEXEC_UID="$(id -u)" exec "$@"'
 rm -f "$TMP/session-state"
 
 # --- 7. The Flatpak bridge: shims and the host side ------------------------------------------------------------------------
@@ -552,7 +573,7 @@ klopt '[ $? = 1 ] && [ ! -e "$TMP/session.log" ] && [ "$(cat "$STATE/notice")" =
 bash "$CONSOLE" desktop-ready
 klopt 'grep -q "Install Steam to use Console mode." "$TMP/notify.log"' "desktop: the notice says to install Steam"
 mv "$TMP/steam-away" "$TMP/flatpak/app/com.valvesoftware.Steam"
-PKEXEC_UID="$(id -u)" bash "$HELPER" session clear >/dev/null 2>&1
+PKEXEC_UID="$(id -u)" bash "$HELPER" clear >/dev/null 2>&1
 
 # --- 10. The vendored session with BugOS's Steam session: settings pass through to gamescope and Steam --------------------
 # The vendored main script reads sessions.d/<client> from ~/.config/gamescope-session-plus too: put bugos-steam there,

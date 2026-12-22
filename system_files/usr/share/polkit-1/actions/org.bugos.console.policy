@@ -10,6 +10,9 @@
   that has no password dialog (gamescope), and a user service is counted as the user's graphical session (polkit's
   session monitor falls back to sd_uid_get_display). Inactive and remote sessions may not.
 
+  clear: taking that sign-in back, for the calling user only. An inactive session may do this as well: when an app stops
+  the sign-out and someone switches to another account, a sign-in without a password must not stay behind.
+
   autostart: "Start in Console mode" signs in without a password at every start, so it asks for an administrator.
 -->
 <policyconfig>
@@ -26,6 +29,19 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-console-root</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">session</annotate>
+  </action>
+  <action id="org.bugos.console.clear">
+    <description>Cancel a switch between the desktop and Console mode</description>
+    <description xml:lang="nl">Een wissel tussen het bureaublad en Consolemodus annuleren</description>
+    <message>Switching sessions requires authentication</message>
+    <message xml:lang="nl">Voor het wisselen van sessie is je wachtwoord nodig</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-console-root</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">clear</annotate>
   </action>
   <action id="org.bugos.console.autostart">
     <description>Start the computer in Console mode</description>
