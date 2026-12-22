@@ -36,7 +36,7 @@ public:
 
 public Q_SLOTS:
     Q_SCRIPTABLE void RegisterStatusNotifierItem(const QString &dienst, const QDBusMessage &bericht);
-    Q_SCRIPTABLE void RegisterStatusNotifierHost(const QString &dienst);
+    Q_SCRIPTABLE void RegisterStatusNotifierHost(const QString &dienst, const QDBusMessage &bericht);
 
 Q_SIGNALS:
     Q_SCRIPTABLE void StatusNotifierItemRegistered(const QString &item);
@@ -44,6 +44,9 @@ Q_SIGNALS:
     Q_SCRIPTABLE void StatusNotifierHostRegistered();
 
 private:
+    bool onTheBus(const QString &name) const;
+    void refuse(const QDBusMessage &call);   // with a D-Bus error
+
     QDBusConnection m_bus;
     QDBusServiceWatcher *m_diensten;
     QStringList m_items;

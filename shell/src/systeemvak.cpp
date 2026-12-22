@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>
 #include <QDBusConnectionInterface>
+#include <QDBusError>
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
@@ -130,6 +131,10 @@ void Vakwachter::RegisterStatusNotifierItem(const QString &dienst, const QDBusMe
         naam = bericht.service();
         pad = dienst;
     }
+    if (!onTheBus(naam) || QDBusObjectPath(pad).path().isEmpty()) {
+        refuse(bericht);
+        return;
+    }
     const QString item = naam + pad;
     if (m_items.contains(item))
         return;
@@ -138,13 +143,33 @@ void Vakwachter::RegisterStatusNotifierItem(const QString &dienst, const QDBusMe
     Q_EMIT StatusNotifierItemRegistered(item);
 }
 
-void Vakwachter::RegisterStatusNotifierHost(const QString &dienst)
+void Vakwachter::RegisterStatusNotifierHost(const QString &dienst, const QDBusMessage &bericht)
 {
+    if (!onTheBus(dienst)) {
+        refuse(bericht);
+        return;
+    }
     if (!m_hosts.contains(dienst)) {
         m_hosts.append(dienst);
         m_diensten->addWatchedService(dienst);
     }
     Q_EMIT StatusNotifierHostRegistered();
+}
+
+// The app gives the name itself. addWatchedService makes a match rule of it, and libdbus ends the program when there is a
+// letter in it that D-Bus does not allow. A name that is on the bus now is always a good one.
+bool Vakwachter::onTheBus(const QString &name) const
+{
+    return m_bus.interface()->isServiceRegistered(name).value();
+}
+
+void Vakwachter::refuse(const QDBusMessage &call)
+{
+    const QString name = call.arguments().value(0).toString().left(100);
+    qInfo("tray: \"%s\" is refused: not the name of a program on the bus, or not a path", qPrintable(name));
+    call.setDelayedReply(true);   // this error is the answer
+    m_bus.send(call.createErrorReply(QDBusError::InvalidArgs,
+                                     QStringLiteral("\"%1\" is not the name of a program on the bus, or not a path").arg(name)));
 }
 
 // ========================================================================================= VakPictogrammen ===
@@ -339,9 +364,7 @@ QString Systeemvak::icoonVoor(const QVariantMap &e, bool aandacht) const
         return QStringLiteral("image://icon/") + naam;
     }
     VakPixmaps lijst;
-    const QVariant v = e.value(pixSleutel);
-    if (v.canConvert<QDBusArgument>())
-        v.value<QDBusArgument>() >> lijst;
+    takeApart(e.value(pixSleutel), "a(iiay)", lijst);
     // Het beste formaat: het kleinste dat minstens 32 px is, anders het grootste.
     const VakPixmap *beste = nullptr;
     for (const VakPixmap &p : std::as_const(lijst)) {
@@ -395,9 +418,7 @@ void Systeemvak::verwerk(const QString &sleutel, const QVariantMap &e)
     if (vorig != it.icoon)
         VakPictogrammen::vergeet(vorig);
     VakTooltip tip;
-    const QVariant t = e.value(QStringLiteral("ToolTip"));
-    if (t.canConvert<QDBusArgument>())
-        t.value<QDBusArgument>() >> tip;
+    takeApart(e.value(QStringLiteral("ToolTip")), "(sa(iiay)ss)", tip);
     // Sommige apps sturen opmaak mee (<b>, <br>, &amp;): de uitleg is gewone tekst (ook voor een schermlezer).
     const auto gewoon = [](const QString &tekst) {
         return Qt::mightBeRichText(tekst) || tekst.contains(QLatin1Char('&'))
@@ -522,10 +543,7 @@ QVariantList Systeemvak::menu(int rij)
     if (antwoord.type() != QDBusMessage::ReplyMessage || antwoord.arguments().size() < 2)
         return {};
     MenuOnderdeel wortel;
-    const QVariant laag = antwoord.arguments().at(1);
-    if (!laag.canConvert<QDBusArgument>())
-        return {};
-    laag.value<QDBusArgument>() >> wortel;
+    takeApart(antwoord.arguments().at(1), "(ia{sv}av)", wortel);
     return menuLijst(wortel);
 }
 

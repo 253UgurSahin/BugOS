@@ -13,6 +13,7 @@
 #include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
+#include <QDBusVirtualObject>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -124,6 +125,41 @@ public Q_SLOTS:
             s_heard << QStringLiteral("menu %1").arg(id);
             geklikt << id;
         }
+    }
+};
+
+// A menu whose items have any form, also one that is not a menu item.
+template<typename T>
+struct AnyMenu {
+    T items;
+};
+template<typename T>
+static QDBusArgument &operator<<(QDBusArgument &arg, const AnyMenu<T> &m)
+{
+    arg.beginStructure();
+    arg << 0 << QVariantMap() << m.items;
+    arg.endStructure();
+    return arg;
+}
+template<typename T>
+static const QDBusArgument &operator>>(const QDBusArgument &arg, AnyMenu<T> &) { return arg; }
+
+// A tray app whose answers can have any form, also a wrong one.
+class AnyItem : public QDBusVirtualObject
+{
+public:
+    QVariantMap properties;
+    QVariant layout;
+    QString introspect(const QString &) const override { return QString(); }
+    bool handleMessage(const QDBusMessage &message, const QDBusConnection &bus) override
+    {
+        if (message.member() == QLatin1String("GetAll"))
+            return bus.send(message.createReply(properties));
+        if (message.member() == QLatin1String("AboutToShow"))
+            return bus.send(message.createReply(false));
+        if (message.member() == QLatin1String("GetLayout"))
+            return bus.send(message.createReply({1U, layout}));
+        return false;
     }
 };
 
@@ -341,6 +377,72 @@ int main(int argc, char *argv[])
     if (icoon3b.startsWith(QLatin1String("image://vak/")))
         pictogrammen.requestImage(icoon3b.mid(12), &maat3b, QSize());
     klopt(maat3b == QSize(16, 16), "tray icon with a picture over the size cap: that entry is skipped");
+
+    // B339: an answer in a wrong form was taken apart as if it was right, which reads through a null pointer: one tray app
+    // took the whole desktop away, and again at every start, because its icon stays registered with kded.
+    qDBusRegisterMetaType<QPair<QString, QString>>();
+    qDBusRegisterMetaType<AnyMenu<QStringList>>();
+    qDBusRegisterMetaType<AnyMenu<QVariantList>>();
+    const QVariant numbers = QVariant::fromValue(QList<int>{16, 16, 0});
+    const QVariant pair = QVariant::fromValue(qMakePair(QStringLiteral("Example"), QStringLiteral("running")));
+    MenuOnderdeel quit;
+    quit.id = 9;
+    quit.eigenschappen = {{QStringLiteral("label"), QStringLiteral("Quit")}};
+    const QVariantList mixed{QStringLiteral("Open"), pair, QVariant::fromValue(quit), numbers};
+    const auto wrongApp = [&](const char *what, const QVariantMap &properties, const QVariant &layout, const QStringList &menuTexts) {
+        const int before = vak.rowCount();
+        auto *wrong = new AnyItem;
+        wrong->properties = {{QStringLiteral("Title"), QStringLiteral("Example")}, {QStringLiteral("Status"), QStringLiteral("Active")},
+                             {QStringLiteral("IconName"), QStringLiteral("steam")},
+                             {QStringLiteral("Menu"), QVariant::fromValue(QDBusObjectPath("/MenuBar"))}};
+        wrong->properties.insert(properties);
+        wrong->layout = layout;
+        QStringList texts;
+        QString icon;
+        {
+            QDBusConnection wrongBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("wrong-app"));
+            wrongBus.registerVirtualObject(QStringLiteral("/"), wrong, QDBusConnection::SubPath);
+            wrong->moveToThread(&appDraad);
+            QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.kde.StatusNotifierWatcher"), QStringLiteral("/StatusNotifierWatcher"),
+                                                            QStringLiteral("org.kde.StatusNotifierWatcher"), QStringLiteral("RegisterStatusNotifierItem"));
+            m << wrongBus.baseService();
+            wrongBus.call(m, QDBus::BlockWithGui);
+            wacht([&] { return vak.rowCount() == before + 1 && !rol(before, Systeemvak::TitelRol).toString().isEmpty(); });
+            icon = rol(before, Systeemvak::IcoonRol).toString();
+            for (const QVariant &r : vak.menu(before))
+                texts << r.toMap().value(QStringLiteral("tekst")).toString();
+            klopt(rol(before, Systeemvak::TitelRol).toString() == QLatin1String("Example") && !icon.isEmpty() && texts == menuTexts,
+                  qPrintable(QStringLiteral("a tray app with %1: the rest of it still works (icon %2, menu '%3')")
+                                 .arg(QLatin1String(what), icon, texts.join(QLatin1Char('|')))));
+        }
+        QDBusConnection::disconnectFromBus(QStringLiteral("wrong-app"));
+        wacht([&] { return vak.rowCount() == before; });
+        wrong->deleteLater();
+    };
+    const QVariant goodMenu = QVariant::fromValue(AnyMenu<QVariantList>{{QVariant::fromValue(quit)}});
+    wrongApp("a tooltip that is a list of numbers", {{QStringLiteral("ToolTip"), numbers}}, goodMenu, {QStringLiteral("Quit")});
+    wrongApp("a tooltip that is a pair of texts", {{QStringLiteral("ToolTip"), pair}}, goodMenu, {QStringLiteral("Quit")});
+    wrongApp("a picture that is a list of numbers", {{QStringLiteral("IconName"), QString()}, {QStringLiteral("IconPixmap"), numbers}}, goodMenu,
+             {QStringLiteral("Quit")});
+    wrongApp("a picture that is a pair of texts", {{QStringLiteral("IconName"), QString()}, {QStringLiteral("IconPixmap"), pair}}, goodMenu,
+             {QStringLiteral("Quit")});
+    wrongApp("a menu whose items are texts", {}, QVariant::fromValue(AnyMenu<QStringList>{{QStringLiteral("Open")}}), {});
+    wrongApp("a menu that is a list of numbers", {}, numbers, {});
+    wrongApp("a menu with other things between its items", {}, QVariant::fromValue(AnyMenu<QVariantList>{mixed}), {QStringLiteral("Quit")});
+
+    // Without kded the shell keeps the list of tray icons itself. The name comes from the app; one that D-Bus does not allow
+    // ended the shell. It is refused, like a name that nobody has.
+    const int rows = vak.rowCount();
+    klopt(!meld(QStringLiteral("caf\u00e9.app")), "a tray app with a name that D-Bus does not allow is refused with an error");
+    klopt(!meld(QStringLiteral("org.example.Nobody")), "a tray app with a name that nobody has is refused too");
+    klopt(!meld(QStringLiteral("/not a path")), "and one with a path that D-Bus does not allow");
+    QDBusMessage host = QDBusMessage::createMethodCall(QStringLiteral("org.kde.StatusNotifierWatcher"), QStringLiteral("/StatusNotifierWatcher"),
+                                                       QStringLiteral("org.kde.StatusNotifierWatcher"), QStringLiteral("RegisterStatusNotifierHost"));
+    host << QStringLiteral("h\u00f4te");
+    klopt(appBus.call(host, QDBus::BlockWithGui).type() == QDBusMessage::ErrorMessage, "a tray (a host) with such a name is refused as well");
+    host.setArguments({appBus.baseService()});
+    klopt(appBus.call(host, QDBus::BlockWithGui).type() == QDBusMessage::ReplyMessage && vak.rowCount() == rows,
+          "a tray with a good name is not, and nothing was added to the taskbar");
 
     // De verbinding gaat pas echt dicht als niemand hem meer vasthoudt (ook appBus hier niet).
     appBus = QDBusConnection(QStringLiteral("niets"));

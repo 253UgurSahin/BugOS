@@ -25,6 +25,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusUnixFileDescriptor>
 #include <QDBusVariant>
+#include <QDBusVirtualObject>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -197,6 +198,19 @@ public:
     }
 Q_SIGNALS:
     void StateChanged();
+};
+
+// Another program with the name of Captures, that answers everything with a list of numbers.
+class OtherCaptures : public QDBusVirtualObject
+{
+public:
+    int asked = 0;
+    QString introspect(const QString &) const override { return QString(); }
+    bool handleMessage(const QDBusMessage &message, const QDBusConnection &bus) override
+    {
+        ++asked;
+        return bus.send(message.createReply(QVariant::fromValue(QList<int>{1, 2})));
+    }
 };
 
 // Vangt de seinen op die de schil uitzendt (zoals het portaal en een notify-send-app ze krijgen).
@@ -790,8 +804,19 @@ int main(int argc, char *argv[])
     even(500);
     klopt(meldingen.stil(), "Inhibit without app id while replay is off: kept");
     roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("UnInhibit"), {noIdOff});
-    capturesBus.unregisterService(QStringLiteral("org.bugos.Captures"));
     klopt(!meldingen.stil(), "UnInhibit: popups are back");
+    // B339: an answer in another form was taken apart as if it was right, and that ended the shell.
+    OtherCaptures otherCaptures;
+    capturesBus.unregisterObject(QStringLiteral("/org/bugos/Captures"));
+    capturesBus.registerVirtualObject(QStringLiteral("/org/bugos/Captures"), &otherCaptures);
+    const uint noIdOther = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Inhibit"), {QString(), QStringLiteral("x"), QVariantMap()})
+                               .arguments().value(0).toUInt();
+    wacht([&]() { return otherCaptures.asked > 0; });
+    even(200);
+    klopt(otherCaptures.asked == 1 && meldingen.stil(), "Captures answers in another form than agreed: kept, and the shell runs on");
+    roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("UnInhibit"), {noIdOther});
+    capturesBus.unregisterObject(QStringLiteral("/org/bugos/Captures"));
+    capturesBus.unregisterService(QStringLiteral("org.bugos.Captures"));
 
     // Een kaartje van de schil zelf: een knop gaat niet als D-Bus-sein naar notify-send-apps.
     luister.fdoActies.clear();
@@ -867,6 +892,9 @@ int main(int argc, char *argv[])
             for (const Activation::Answer &a : now)
                 a(token);
         };
+        // The cards of the checks above go first: their six seconds could end in the middle of this one.
+        for (const QVariant &card : meldingen.lijst())
+            meldingen.sluit(card.toMap().value(QStringLiteral("id")).toUInt());
         even();
         luister.volgorde.clear();
         const uint chat = notify(QStringLiteral("Chat"), QString(), QStringLiteral("Anna"), QStringLiteral("Lunch?"),

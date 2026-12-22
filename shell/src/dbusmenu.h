@@ -6,6 +6,8 @@
 //   pictogram:       a(iiay)     = breedte, hoogte, ARGB32-pixels in netwerkvolgorde
 #pragma once
 
+#include "dbusform.h"
+
 #include <QDBusArgument>
 #include <QDBusVariant>
 #include <QList>
@@ -41,13 +43,12 @@ inline const QDBusArgument &operator>>(const QDBusArgument &arg, MenuOnderdeel &
         QDBusVariant v;
         arg >> v;
         const QVariant binnen = v.variant();
+        // An app can put anything between its menu items: only what is one counts.
         MenuOnderdeel kind;
-        if (binnen.canConvert<QDBusArgument>()) {
-            binnen.value<QDBusArgument>() >> kind;
-        } else if (binnen.canConvert<MenuOnderdeel>()) {
-            kind = binnen.value<MenuOnderdeel>();
-        }
-        o.kinderen.append(kind);
+        if (takeApart(binnen, "(ia{sv}av)", kind))
+            o.kinderen.append(kind);
+        else if (binnen.canConvert<MenuOnderdeel>())
+            o.kinderen.append(binnen.value<MenuOnderdeel>());
     }
     arg.endArray();
     arg.endStructure();

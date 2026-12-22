@@ -1,5 +1,6 @@
 #include "portaal.h"
 
+#include "dbusform.h"
 #include "dbusnaam.h"
 #include "kdebestand.h"
 #include "meldingregels.h"
@@ -41,12 +42,7 @@ QString themaNaam(const QStringList &namen)
 QList<QVariantMap> alsKaarten(const QVariant &waarde)
 {
     QList<QVariantMap> uit;
-    if (!waarde.canConvert<QDBusArgument>())
-        return uit;
-    const QDBusArgument arg = waarde.value<QDBusArgument>();
-    if (arg.currentSignature() != QLatin1String("aa{sv}"))
-        return uit;
-    arg >> uit;
+    takeApart(waarde, "aa{sv}", uit);
     return uit;
 }
 } // namespace

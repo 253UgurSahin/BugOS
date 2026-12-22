@@ -6,9 +6,9 @@
 #include "opdracht.h"
 
 #include <QDBusConnection>
-#include <QDBusArgument>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
 #include <QDir>
 #include <QFileInfo>
@@ -583,13 +583,13 @@ void Meldingen::vraagCaptures()
     auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m, 3000), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this, jong, nieuw](QDBusPendingCallWatcher *w) {
         w->deleteLater();
-        const QDBusMessage antwoord = w->reply();
-        if (antwoord.type() != QDBusMessage::ReplyMessage || antwoord.arguments().isEmpty()) {
+        const QDBusPendingReply<QVariantMap> antwoord = *w;   // an error too when the answer has another form
+        if (antwoord.isError()) {
             if (!nieuw.isEmpty())
                 qInfo("notifications: Inhibit without app id kept (Captures not running)");
             return;
         }
-        const QVariantMap p = qdbus_cast<QVariantMap>(antwoord.arguments().first());
+        const QVariantMap p = antwoord.value();
         const bool replay = p.value(QStringLiteral("ReplayActive")).toBool();
         const bool recording = p.value(QStringLiteral("Recording")).toBool();
         QList<uint> weg;
