@@ -34,7 +34,7 @@ MANAGER_PATH = "/net/reactivated/Fprint/Manager"
 MANAGER = "net.reactivated.Fprint.Manager"
 DEVICE = "net.reactivated.Fprint.Device"
 ERROR = "net.reactivated.Fprint.Error."
-CALL_TIMEOUT_MS = 30_000   # Claim and delete can wait for a polkit answer
+CALL_TIMEOUT_MS = 600_000   # Claim, EnrollStart and delete can wait for a password window (B145)
 
 # fprintd's finger names, in the order BugOS suggests them (the first one not set up yet is used).
 FINGERS = [

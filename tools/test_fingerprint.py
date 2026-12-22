@@ -229,6 +229,38 @@ check(calls() == ["Claim ", "Release"] and not finished and not d.isVisible()
       f"Cancel while the password window is open: no scan starts, and the reader is given back ({calls()})")
 set_state(claim_delay_ms=0, fingers=["right-index-finger"])
 
+# B145: how long each call may take. What fprintd may ask your password for (Claim, EnrollStart, delete) waits as long as
+# the other password windows in Settings; reading the reader does not ask anything.
+class RecordingBus:
+    def __init__(self, bus):
+        self.bus, self.limits = bus, {}
+
+    def asyncCall(self, message, ms):      # noqa: N802
+        self.limits[message.member()] = ms
+        return self.bus.asyncCall(message, ms)
+
+    def __getattr__(self, name):
+        return getattr(self.bus, name)
+
+
+real_bus, recorder = fp._bus, RecordingBus(fp._bus())
+fp._bus = lambda: recorder
+set_state(claim_delay_ms=0, fingers=["right-index-finger"], script=["enroll-completed"])
+try:
+    fp.read_state()
+    d = FingerprintDialog(None, "/net/reactivated/Fprint/Device/0", "left-thumb", 3, "press")
+    d.show()
+    wait(lambda: d.done_button.isVisible())
+    wait(lambda: "Release" in recorder.limits)
+    d.close()
+    fp.delete("/net/reactivated/Fprint/Device/0", "left-thumb")
+finally:
+    fp._bus = real_bus
+asks = {m: recorder.limits.get(m, 0) for m in ("Claim", "EnrollStart", "DeleteEnrolledFinger")}
+check(all(ms >= 600_000 for ms in asks.values()) and 0 < recorder.limits["GetDefaultDevice"] <= 5000,
+      f"set up and remove wait 10 minutes for the password window; reading at most 5 s ({recorder.limits})")
+set_state(fingers=["right-index-finger"])
+
 # ============================================================================================== C. the card ===
 import bugos_ui  # noqa: E402
 from bugos_settings_onderdelen import Blad  # noqa: E402
