@@ -104,6 +104,11 @@ charging = NOVA7.replace("BATTERY_AVAILABLE", "BATTERY_CHARGING")
 off = NOVA7.replace('"status": "BATTERY_AVAILABLE",\n        "level": 85', '"status": "BATTERY_UNAVAILABLE",\n        "level": -1')
 check(bh.parse(charging)[0].charging and bh.parse(charging)[0].battery == 85, "JSON: charging")
 check(bh.parse(off)[0].battery is None and bh.parse(off)[0].battery_off, "JSON: switched off (BATTERY_UNAVAILABLE)")
+# B315: other headsets just do not answer when they are off. HeadsetControl then leaves the battery out and says why.
+silent = json.loads(NOVA7)
+del silent["devices"][0]["battery"]
+silent["devices"][0].update(status="partial", errors={"battery": "Battery status request timed out"})
+check(bh.parse(json.dumps(silent))[0].battery_off, "B315: no answer to the battery question: switched off, too")
 quote = NOVA7.replace('"device": "SteelSeries Arctis Nova 7"', '"device": "Logitech G Pro "X" 2"')
 check(len(bh.parse(quote)) == 1 and bh.parse(quote)[0].key == "1038:2202",
       "JSON: an unescaped quote in a name does not lose the headset")

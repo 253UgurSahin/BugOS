@@ -177,6 +177,7 @@ def parse(text: str) -> list[Headset]:
         h = Headset(name or "Headset", _bare(d.get("id_vendor", "")), _bare(d.get("id_product", "")),
                     {c for c in d.get("capabilities") or [] if isinstance(c, str)})
         bat = d.get("battery")
+        errors = d.get("errors") or {}
         if isinstance(bat, dict):
             status = bat.get("status", "")
             try:
@@ -190,9 +191,11 @@ def parse(text: str) -> list[Headset]:
                 h.charging = True
             else:
                 h.battery_off = True   # BATTERY_UNAVAILABLE: switched off or out of range of its dongle
+        elif "battery" in errors:
+            h.battery_off = True   # some headsets do not answer at all when they are off (B315)
         if isinstance(d.get("chatmix"), int):
             h.chatmix = max(0, min(128, d["chatmix"]))
-        for source, message in (d.get("errors") or {}).items():
+        for source, message in errors.items():
             log(f"{h.name}: {source}: {message}")
         out.append(h)
     return out
