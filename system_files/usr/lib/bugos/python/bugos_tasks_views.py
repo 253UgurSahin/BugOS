@@ -675,9 +675,9 @@ class AdvancedPages:
                 actie.setCheckable(True)
                 actie.setChecked(niveau == huidig)
         if beschermd:   # these three are grey: say why
-            reden = platte_tip(_status_text(True, taak.eigen if taak is not None else regel.eigen, ""))
+            reden = _status_text(True, taak.eigen if taak is not None else regel.eigen, "")
             for grijs in (a, boom, prioriteit.menuAction()):
-                grijs.setToolTip(reden)
+                grijs.setToolTip(platte_tip(reden))
             menu.setToolTipsVisible(True)
         menu.addSeparator()
         plek = menu.addAction(t("Bestandslocatie openen", "Open file location"),
