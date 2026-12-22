@@ -3114,6 +3114,9 @@ class Winkel(Venster):
         # True vanaf het openen tot de Winkel besloten heeft of hij de lijst zelf ververst (ververs_lijst_als_oud):
         # in die anderhalve seconde zegt hij nog niet 'de lijst is er nog niet', want hij komt er misschien zo aan.
         self._lijst_straks = False
+        # The list could not be fetched because an app was being installed: it comes when the queue is empty
+        # (_start_next). "auto": an old list, by itself; "asked": you chose 'Get it now'; "": no.
+        self._list_wanted = ""
 
         # Links: de onderwerpen (de zijbalk komt van de schil). Step 10 design: a short list in this order
         # (Explore, Games, Windows programs, Android apps, AI apps, Microsoft 365, My apps). The other subjects stay
@@ -3526,6 +3529,8 @@ class Winkel(Venster):
                 # Het stille verversen bij het openen moet nog beginnen (1,5 s): nog geen 'is er nog niet' met een
                 # knop, want op een computer met internet komt de lijst er zo aan. Zelfde zin als op de app-pagina.
                 self.zet_meer_status(t("Alle apps van Flathub worden geladen…", "Loading all apps from Flathub…"))
+            elif self._list_wanted:
+                self.zet_meer_status(self.list_wanted_text())
             elif self.lijst_mislukt:
                 self.zet_meer_status(self.lijst_mislukt, knop=True)
             else:
@@ -3605,7 +3610,11 @@ class Winkel(Venster):
         """Komt er zo een (nieuwe) lijst van Flathub? Het stille verversen bij het openen moet nog beginnen, flatpak
         haalt hem nu op, of de index wordt er opnieuw van gemaakt. Dan zegt een app-pagina nog niet 'staat niet in
         Flathub' (zie wacht_op_lijst)."""
-        return self._lijst_straks or self.lijst_bezig() or self._index_bezig
+        return self._lijst_straks or self.lijst_bezig() or self._index_bezig or bool(self._list_wanted)
+
+    def list_wanted_text(self) -> str:
+        return t("De lijst met alle apps wordt opgehaald zodra de downloads klaar zijn.",
+                 "The list of all apps is fetched as soon as the downloads are done.")
 
     def ververs_lijst_als_oud(self) -> None:
         """Is Flathub's lijst ouder dan een dag? Dan haalt de Winkel stil een nieuwe (zonder wachtwoord, zonder
@@ -3617,26 +3626,28 @@ class Winkel(Venster):
         self._lijst_straks = False
         if moet is True and self.start_lijst(handmatig=False):
             return   # start_lijst laat het zelf zien ('De lijst wordt opgehaald…')
-        # Geen verversen: de lijst is nog vers, of een telefoon-hotspot, of niet je actieve sessie, of er wordt net
-        # iets geïnstalleerd. Wat tot nu toe 'worden geladen…' zei (de zoekresultaten, een wachtende app-pagina),
-        # zegt nu wat er wél is: de gewone uitkomst, of 'de lijst is er nog niet' met 'Nu ophalen'.
+        # Not now: the list is still fresh, or a phone hotspot, or not your active session, or an app is being installed
+        # (then it comes after that: _list_wanted). What said 'Loading…' until now (the search results, an app page
+        # that waits) says what is true now: the ordinary result, or 'the list is not here yet' with 'Get it now'.
         self.zoek_meer()
         self._toon_wachtende()
 
     def haal_lijst(self) -> None:
         """'Nu ophalen': je vroeg er zelf om, dus ook op een telefoon-hotspot."""
         self.lijst_mislukt = ""
-        self.start_lijst(handmatig=True)
+        if not self.start_lijst(handmatig=True):
+            self._toon_wachtende()   # an app is being installed: an app page that waits says that the list comes later
         self.zoek_meer()
 
     def start_lijst(self, handmatig: bool) -> bool:
         """flatpak update --appstream: alleen Flathub's lijst, geen apps. Nooit tegelijk met installeren of
-        verwijderen (dezelfde map op de computer): die wachten op elkaar."""
-        if self.lijst_bezig() or (not handmatig and (self.proces.state() != QProcess.ProcessState.NotRunning
-                                                      or self._wachtend is not None)):
+        verwijderen (dezelfde map op de computer): die wachten op elkaar. False: not started (yet)."""
+        if self.lijst_bezig() or self._wachtend is not None:
             return False
-        if handmatig and self.proces.state() != QProcess.ProcessState.NotRunning:
+        if self.proces.state() != QProcess.ProcessState.NotRunning:
+            self._list_wanted = "asked" if handmatig else self._list_wanted or "auto"   # _start_next does it
             return False
+        self._list_wanted = ""
         self._lijst_handmatig = handmatig
         omgeving = QProcessEnvironment.systemEnvironment()
         omgeving.insert("LC_ALL", "C.UTF-8")
@@ -3816,6 +3827,8 @@ class Winkel(Venster):
             # De index wordt nog gelezen, of de Winkel kijkt nog of hij de lijst zelf gaat verversen: nog niets te
             # beloven (op een telefoon-hotspot ververst hij niet vanzelf).
             pagina.melding.zet(t("Alle apps van Flathub worden geladen…", "Loading all apps from Flathub…"), "bezig")
+        elif self._list_wanted:
+            pagina.melding.zet(self.list_wanted_text(), "info")
         elif self.lijst_bezig() or self._index_bezig:
             pagina.melding.zet(t("De lijst met alle apps van Flathub wordt opgehaald… Zodra die er is, zie je hier "
                                  "deze app.",
@@ -4778,6 +4791,8 @@ class Winkel(Venster):
             self.queue_changed(rebuild=True)
             if getattr(self, "sluit_na", False):
                 QTimer.singleShot(0, self.close)   # you wanted to close, and everything is done
+            elif self._list_wanted:   # Flathub's list waited for the installs
+                self.start_lijst(handmatig=self._list_wanted == "asked")
             return
         item.state, item.progress, item.message = "running", None, ""
         self.current = item

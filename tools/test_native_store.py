@@ -80,6 +80,7 @@ if [ "$1" = install ]; then
         /usr/bin/sleep 1.5
     fi
     /usr/bin/sleep 0.3
+    while [ -n "$BUGOS_TEST_INSTALL_HOLD" ] && [ -e "$BUGOS_TEST_INSTALL_HOLD" ]; do /usr/bin/sleep 0.05; done
     [ "${{BUGOS_TEST_FLATPAK:-0}}" = 9 ] && echo "error: Not authorized" && exit 1
     [ "${{BUGOS_TEST_FLATPAK:-0}}" = 8 ] && echo "error: No space left on device" && exit 1
     [ "${{BUGOS_TEST_FLATPAK:-0}}" = 7 ] && echo "error: Nothing matches $4 in remote flathub" && exit 1
@@ -1425,6 +1426,58 @@ _zonder = staat16(v)
 klopt(_zonder[0] == "laden" and "is er nog niet" in _zonder[1] and "Nu ophalen" in _zonder[2] and not ververst(),
       f"16f: niet vanzelf verversen: meteen 'is er nog niet' met 'Nu ophalen' ({_zonder[1]!r})")
 v.close()
+
+# 16g. an app is being installed when the list is needed (Steam from Welcome, on a new computer). flatpak does one thing at
+#      a time, so the list comes after it: the Store says that, and then really fetches it. It used to skip the list for
+#      good, and 'Get it now' did nothing and said nothing (B045).
+VLC = next(a for a in CAT["apps"] if a["id"] == "org.videolan.VLC")
+HOLD = TMP / "install-is-busy"
+os.environ["BUGOS_TEST_INSTALL_HOLD"] = str(HOLD)
+os.environ.pop("BUGOS_WINKEL_GEEN_VERVERS", None)
+vers_begin()
+HOLD.touch()
+v = open16(["appstream://org.voorbeeld.Radio"])
+v.installeer(VLC)
+wacht(lambda: v.flathub is not None and not v._lijst_straks, 4000)
+even(50)
+_waits = staat16(v)
+klopt(not ververst() and _waits[0] == "laden" and "zodra de downloads klaar zijn" in _waits[1]
+      and "Nu ophalen" not in _waits[2],
+      f"16g: an app is being installed: the list comes after it, and the page says so ({_waits[1]!r}, {_waits[2]})")
+HOLD.unlink()
+klopt(wacht(lambda: staat16(v)[0] == "flathub", 8000) and "org.videolan.VLC" in v.flatpaks,
+      f"16g: ... after the install the list comes by itself, and the page shows the app ({staat16(v)[0]})")
+v.close()
+
+os.environ["BUGOS_WINKEL_GEEN_VERVERS"] = "1"
+vers_begin()
+HOLD.touch()
+v = open16([])
+wacht(lambda: v.flathub is not None, 3000)
+v.installeer(VLC)
+v.zoek.setText("radio")
+v.zoek_meer()
+_button = v.meer_knop_ophalen.isVisibleTo(v)
+v.meer_knop_ophalen.click()
+even(100)
+klopt(_button and not ververst() and "zodra de downloads klaar zijn" in v.meer_status.text()
+      and not v.meer_knop_ophalen.isVisibleTo(v),
+      f"16g: 'Get it now' during an install: the search says when the list comes ({v.meer_status.text()!r})")
+os.environ["BUGOS_TEST_VERVERS"] = "1"
+HOLD.unlink()
+klopt(wacht(lambda: "Ophalen lukte niet" in v.meer_status.text(), 8000) and ververst(),
+      f"16g: ... it is fetched then, and a failure is said, because you asked for it ({v.meer_status.text()!r})")
+os.environ["BUGOS_TEST_VERVERS"] = "0"
+# A Store that you closed only finishes the install: it does not start with the list then.
+LOG.write_text("")
+HOLD.touch()
+v.installeer(next(a for a in CAT["apps"] if a["id"] == "org.gimp.GIMP"))
+v.haal_lijst()
+_stays = not v.close()
+HOLD.unlink()
+klopt(_stays and wacht(lambda: not v.isVisible(), 5000) and not ververst(),
+      "16g: a Store that you closed closes after the install, without the list")
+os.environ.pop("BUGOS_TEST_INSTALL_HOLD")
 for _weg in ("BUGOS_TEST_LIJST_NAAR", "BUGOS_TEST_LIJST_XML", "BUGOS_TEST_VERVERS_SLAAP"):
     os.environ.pop(_weg, None)
 
