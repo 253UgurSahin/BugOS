@@ -225,6 +225,20 @@ with open(out, "wb") as f:
     f.write(b"\x89PNG fake")
 '''
 
+# Python imports a sitecustomize by itself when it starts (the service gets the folder in PYTHONPATH).
+FAKE_SPACE = '''
+import os
+from types import SimpleNamespace
+real = os.statvfs
+def statvfs(path):
+    try:
+        with open({free!r}) as f:
+            return SimpleNamespace(f_frsize=1, f_bavail=int(f.read()))
+    except (OSError, ValueError):
+        return real(path)
+os.statvfs = statvfs
+'''
+
 NOTIFY_XML = """<node><interface name="org.freedesktop.Notifications">
 <method name="Notify"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="s" direction="in"/>
 <arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="as" direction="in"/>
@@ -267,6 +281,10 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
         (tmp / "bin" / name).write_text(f"#!/bin/sh\necho \"{name} $*\" >> '{tmp}/spawned.log'\n")
     for p in (tmp / "bin").iterdir():
         p.chmod(0o755)
+    # Free space as the service sees it: the number of bytes in this file, or what is really free when it is not there.
+    free = tmp / "free"
+    (tmp / "site").mkdir()
+    (tmp / "site/sitecustomize.py").write_text(FAKE_SPACE.format(free=str(free)))
     folder = home / "Videos/Captures"
     marker = home / ".config/bugos/spelmodus-aan"
     journal = tmp / "journal.log"
@@ -276,8 +294,8 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
                PATH=f"{tmp / 'bin'}:{os.environ.get('PATH', '/usr/bin')}", BUGOS_PYTHON=str(PY), BUGOS_GSR=str(gsr),
                BUGOS_CAPTURES_HOOK=str(HOOK), BUGOS_THUMBNAILER=str(thumbnailer), BUGOS_CAPTURES_CONFIRM_MS="200",
                BUGOS_CAPTURES_IDLE="2", BUGOS_CAPTURES_RESTART="1", BUGOS_CAPTURES_LOG=str(journal),
-               BUGOS_CAPTURES_STABLE="1", BUGOS_CAPTURES_CHOOSER="2",
-               FAKE_GSR_DIR=str(fake))
+               BUGOS_CAPTURES_STABLE="1", BUGOS_CAPTURES_CHOOSER="2", BUGOS_CAPTURES_SPACE="1",
+               PYTHONPATH=str(tmp / "site"), FAKE_GSR_DIR=str(fake))
     (tmp / "run").mkdir(mode=0o700)
     # Make bugos_captures in this process look where the service looks.
     for k in ("HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"):
@@ -657,6 +675,49 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     folder.unlink()
     away.rename(folder)
 
+    # ---- a disk that fills up: a recording ends while its file can still be finished, and none starts without room
+    low = bc.MIN_FREE_BYTES - 1
+    ends_early = "Recording saved: Stopped because the disk is almost full."
+
+    def fill_up() -> list[str]:
+        """Record, and let the free space drop below the limit while the recorder can still write."""
+        notes_before = len(notes)
+        if call("ToggleRecording") != "started" or not wait(lambda: prop("Recording") is True):
+            return ["no recording"]
+        spin(1.5)
+        early = len(notes) > notes_before
+        free.write_text(str(low))
+        wait(lambda: len(notes) > notes_before, 5)
+        spin(0.6)
+        return bodies(notes_before) + (["ended before that"] if early else []) + (
+            ["still recording"] if prop("Recording") else [])
+    said = fill_up()
+    check(said == [ends_early] and prop("ReplayActive") is True,
+          f"the disk is almost full: the recording inside the replay session ends in time, is saved, and says why; "
+          f"the replay buffer goes on ({said})")
+    notes_before, sent = len(notes), len(signals())
+    answer = call("ToggleRecording")
+    wait(lambda: len(notes) > notes_before, 3)
+    check(answer == "no-space" and len(signals()) == sent and prop("Recording") is False
+          and bodies(notes_before) == ["Captures: Not enough free space for captures."],
+          f"and with that little room no recording starts inside the replay session ({answer}, {bodies(notes_before)})")
+    if prop("Recording"):
+        call("ToggleRecording")
+        spin(0.6)
+    notes_before = len(notes)
+    answer = call("SaveReplay")
+    wait(lambda: len(notes) > notes_before, 3)
+    check(answer == "saved" and last_note().get("title") == "Clip saved",
+          f"a clip is small and still fits: it is saved ({answer}, {bodies(notes_before)})")
+    free.write_text("1000000")               # 1 MB
+    notes_before, sent = len(notes), len(signals())
+    answer = call("SaveReplay")
+    wait(lambda: len(notes) > notes_before, 3)
+    check(answer == "no-space" and len(signals()) == sent
+          and bodies(notes_before) == ["No clip saved: Not enough free space for captures."],
+          f"a clip that does not fit is not begun ({answer}, {bodies(notes_before)})")
+    free.unlink()
+
     # ---- battery and sleep
     set_battery(True)
     check(wait(lambda: prop("ReplayActive") is False), "on battery power: the replay buffer pauses")
@@ -836,6 +897,16 @@ def bus_part() -> int:  # noqa: C901, PLR0915  (one long scenario, in order)
     check(bodies(notes_before) == ["Captures: Couldn't save the recording. The disk is full."]
           and prop("Recording") is False,
           f"a plain recording on a full disk: the same message, never 'Recording saved' ({bodies(notes_before)})")
+
+    said = fill_up()
+    check(said == [ends_early], f"the disk is almost full: a plain recording ends in time too, and says why ({said})")
+    notes_before, starts = len(notes), len(argv_lines())
+    answer = call("ToggleRecording")
+    wait(lambda: len(notes) > notes_before, 3)
+    check(answer == "no-space" and len(argv_lines()) == starts
+          and bodies(notes_before) == ["Captures: Not enough free space for captures."],
+          f"and none starts with that little room ({answer}, {bodies(notes_before)})")
+    free.unlink()
 
     # ---- the recorder dies during a recording (a reset of the graphics card): say so, and do not blame the replay
     def lose_recording() -> list[str]:

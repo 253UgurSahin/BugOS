@@ -44,7 +44,9 @@ CODECS = ("auto", "h264", "hevc", "av1")
 WHEN = ("gamemode", "always")
 STORAGE = ("ram", "disk")                     # where the replay buffer lives (-replay-storage)
 HARDWARE_CODECS = ("h264", "hevc", "av1")
-MIN_FREE_BYTES = 1 << 30                     # below 1 GB free: do not start, say so
+# Below 1 GB free no recording starts, and one that runs ends while its file can still be finished: an mp4 only plays
+# with the index that is written at the very end (6 to 9 MB per hour).
+MIN_FREE_BYTES = 1 << 30
 DEFAULTS: dict = {"version": VERSION, "replay": False, "when": "gamemode", "seconds": 30, "battery": False,
                   "audio": True, "mic": False, "fps": 60, "quality": "high", "cursor": True, "codec": "auto",
                   "storage": "ram", "folder": None}
@@ -199,9 +201,10 @@ def free_bytes(folder: Path) -> int | None:
     return st.f_bavail * st.f_frsize
 
 
-def space_ok(folder: Path) -> bool:
+def space_ok(folder: Path, need: int = MIN_FREE_BYTES) -> bool:
+    """Is there room for a recording (or for need bytes)?"""
     free = free_bytes(folder)
-    return free is None or free >= MIN_FREE_BYTES
+    return free is None or free >= need
 
 
 def inside(path: Path, folder: Path) -> bool:

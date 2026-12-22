@@ -560,6 +560,9 @@ Settings > Apps and gaming > **Captures**, like the Xbox Game Bar's Captures, Nv
   (under 1 GB), "Couldn't save the clip. The disk is full." `bugos_captures.RecorderOutput` is the one place that turns
   the recorder's lines into these; a recording counts as running once the recorder says so, and stops at the first write
   that fails for lack of space. Details go to the journal (`journalctl --user -t bugos-captures`).
+- An mp4 only plays with the index that is written at the end, so a recording never runs into a full disk: under the
+  same 1 GB (`MIN_FREE_BYTES`) it ends and is saved ("Recording saved", "Stopped because the disk is almost full."). A
+  clip is only begun when it fits.
 - Tested: `tools/test_captures.py` (arguments, settings, names, `--info` parsing, the service on a private bus with a
   fake recorder and a fake notification server, the save hook, the Settings page), `shell/test/meldingen_test.cpp`
   (the allow-list and the Inhibit filter), `tools/test_sneltoetsen.py` (Win+Alt+G and Win+Alt+R).

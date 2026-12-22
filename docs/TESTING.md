@@ -494,6 +494,9 @@ an Android phone with the KDE Connect app on the same Wi-Fi, and a second PC wit
 - [ ] On battery (laptop) the replay buffer pauses unless **Record on battery power** is on; sleep and wake: the buffer
       stops before sleep and starts again after. `systemd-inhibit --list` shows "Captures" only while a recorder runs
 - [ ] A plain recording (replay off): "Recording saved" says its length ("0:42"), not the file name
+- [ ] Start a recording and fill the disk to under 1 GB free (`fallocate -l <size> ~/fill`): within a few seconds
+      "Recording saved", "Stopped because the disk is almost full.", and the file plays to the end. Win+Alt+R again:
+      "Not enough free space for captures." (Remove the file `~/fill` afterwards.)
 - [ ] With 120 fps, Very high, game audio on, microphone off and the cursor on: turn **Record what happened** on, then
       ignore the screen chooser. The switch stays usable and shows "Starting…"; after 90 seconds it turns off with
       "Screen capture wasn't confirmed." Turn it on again and choose the screen: it stays on. Turn it off and at once

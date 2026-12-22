@@ -10,7 +10,7 @@ screencast). Interface org.bugos.Captures1 on /org/bugos/Captures:
 
   SaveReplay() -> s          save the replay buffer (SIGUSR1); 'off', 'gamemode', 'battery', ... when it is not on
   ToggleRecording() -> s     'started' / 'stopped': SIGRTMIN inside the replay session, else a plain recording;
-                             'failed' when the recorder could not start it
+                             'failed' when the recorder could not start it, 'no-space' without room for it
   TakeScreenshot() -> s      the screen with the active window (Spectacle in the background) to the Captures folder;
                              'saved', 'busy', 'unavailable' or 'failed' (the controller overlay's Screenshot)
   StartReplay() -> s         start the buffer now (Settings, when you turn it on: the chooser appears in context);
@@ -35,7 +35,7 @@ switch off and on asks again), instead of a chooser popping up behind a full-scr
 (bugos-shell, meldingregels.cpp). During a recording a tray icon shows 'Recording 0:42'; clicking it stops.
 What the recorder prints is read in one place (bugos_captures.RecorderOutput): a clip or a recording that could not be
 saved, or a recording that did not start, gives one short message with the reason, and only a recording that really
-runs is shown as one.
+runs is shown as one. A recording ends before the disk is full (bugos_captures.MIN_FREE_BYTES), so that it is saved.
 Everything with numbers (argv, encoder, buffer size, saved bytes, exit codes) goes to the journal:
 journalctl --user -u bugos-captures. Started by D-Bus (Win+Alt+G/R) or at sign-in when replay is on; with nothing
 to do it stops after a minute. Only Gio/GLib, no Qt.
@@ -74,6 +74,7 @@ CHOOSER_SECONDS = float(os.environ.get("BUGOS_CAPTURES_CHOOSER", "90"))
 SPECTACLE = os.environ.get("BUGOS_SPECTACLE", "spectacle")
 SCREENSHOT_SECONDS = 20
 RECORDING_ANSWER_SECONDS = 5    # a recording inside the replay session: the recorder says within a frame how it went
+SPACE_SECONDS = int(os.environ.get("BUGOS_CAPTURES_SPACE", "2"))   # how often a recording looks at the free space
 NEGOTIATED = "pipewire negotiation finished"
 
 XML = """
@@ -141,6 +142,9 @@ class Child:
         self.recording = False
         self.asked = False        # a recording inside the replay session is asked for, and not yet running
         self.since = 0.0
+        self.low_space = False    # the recording was ended because the disk is almost full
+        self.settings: dict = {}  # what it was started with, and the folder it writes to
+        self.folder = Path()
         self.said = bc.RecorderOutput(output, broken)
         self.stopping = False
         self.timed_out = False    # no picture within CHOOSER_SECONDS (the chooser was never answered)
@@ -151,6 +155,10 @@ class Child:
     def in_use(self) -> bool:
         """A recording runs in it (or was just asked for): it must not stop now."""
         return self.recording or self.asked
+
+    def buffered(self) -> float:
+        """How many seconds the replay buffer holds by now."""
+        return min(self.settings["seconds"], time.monotonic() - self.started_at)
 
     def signal(self, sig: int) -> None:
         try:
@@ -253,10 +261,12 @@ class Captures:
         self.broken: set[tuple[str, str]] = set()     # files the recorder could not finish (bc.RecorderOutput)
         self.shooting = False        # a screenshot is being taken (TakeScreenshot)
         # The recording that ended last, for 'Recording saved 4:12': (its file or None inside the replay session,
-        # start, end). The save hook calls back later (after its thumbnail), when the recorder may already be gone.
-        self.last_record: tuple[str | None, float, float] | None = None
+        # start, end, ended for lack of space). The save hook calls back later (after its thumbnail), when the
+        # recorder may already be gone.
+        self.last_record: tuple[str | None, float, float, bool] | None = None
         self.idle_timer = 0
         self.restart_timer = 0
+        self.space_timer = 0
         self.tray = TrayItem(self.tray_clicked)
         self.watch_game_mode()
         self.watch_system()
@@ -314,6 +324,8 @@ class Captures:
             pass
         if self.recording():
             self.tray.show(self.child.since)
+            if not self.space_timer:
+                self.space_timer = GLib.timeout_add_seconds(SPACE_SECONDS, self.check_space)
         else:
             self.tray.hide()
         self.idle_check()
@@ -373,6 +385,7 @@ class Captures:
             return "failed"
         self.child = Child(proc, mode, args, output, probe, self.broken)
         self.child.interactive, self.child.token_before = interactive, token
+        self.child.settings, self.child.folder = self.settings, folder
         self.take_sleep_lock()
         GLib.timeout_add(int(CHOOSER_SECONDS * 1000), self.start_timeout, self.child)
         extra = ""
@@ -603,11 +616,25 @@ class Captures:
             say("recording stopped inside the replay session")
             self.follow()
 
+    def check_space(self) -> bool:
+        """While a recording runs: end it before the disk is full, or the whole file is lost (MIN_FREE_BYTES)."""
+        child = self.child
+        if child is not None and child.recording and not child.stopping:
+            if bc.space_ok(child.folder):
+                return True
+            say(f"less than 1 GB free for {child.folder} ({bc.free_bytes(child.folder)} bytes): ending the recording "
+                "while it can still be saved", warning=True)
+            child.low_space = True
+            self.stop_recording(child)
+            self.publish()
+        self.space_timer = 0
+        return False
+
     def recording_ended(self, child: Child, path: str | None) -> None:
-        """Remember a recording that just ended, for the length in 'Recording saved'."""
+        """Remember a recording that just ended, for the text of 'Recording saved'."""
         if child.since:
-            self.last_record = (path, child.since, time.time())
-        child.recording, child.since = False, 0.0
+            self.last_record = (path, child.since, time.time(), child.low_space)
+        child.recording, child.since, child.low_space = False, 0.0, False
 
     def try_later(self, child: Child) -> None:
         """The recorder of the replay buffer stopped by itself or could not start: again after a pause, not for ever."""
@@ -927,7 +954,14 @@ class Captures:
 
     def m_SaveReplay(self, _invocation) -> str:  # noqa: N802
         if self.replay_active():
-            self.child.signal(signal.SIGUSR1)
+            child = self.child
+            size = bc.estimate_mb({**child.settings, "seconds": child.buffered()}, self.info)
+            if not bc.space_ok(child.folder, size * 1_000_000):
+                say(f"no room for a clip of about {size} MB in {child.folder} ({bc.free_bytes(child.folder)} bytes "
+                    "free)", warning=True)
+                self.no_clip("no-space")
+                return "no-space"
+            child.signal(signal.SIGUSR1)
             return "saved"
         mode = bc.replay_mode(self.settings)
         if not bc.installed():
@@ -977,6 +1011,11 @@ class Captures:
         if child is not None and child.asked:
             return "busy"
         if child is not None and child.mode == "replay" and child.started and not child.stopping:
+            if not bc.space_ok(child.folder):
+                say(f"no recording: less than 1 GB free for {child.folder} ({bc.free_bytes(child.folder)} bytes)",
+                    warning=True)
+                self.notify_problem("no-space")
+                return "no-space"
             child.asked = True
             child.signal(signal.SIGRTMIN)
             GLib.timeout_add_seconds(RECORDING_ANSWER_SECONDS, self.recording_unanswered, child)
@@ -1082,7 +1121,8 @@ class Captures:
             body = file.name
             last, self.last_record = self.last_record, None
             if last is not None and (last[0] is None or Path(last[0]).resolve() == file.resolve()):
-                body = bc.duration_text(last[2] - last[1])
+                body = (t("Gestopt omdat de schijf bijna vol is.", "Stopped because the disk is almost full.")
+                        if last[3] else bc.duration_text(last[2] - last[1]))
         say(f"saved {kind}: {path} ({size} bytes)")
         self.conn.emit_signal(None, bc.OBJECT_PATH, bc.INTERFACE, "Saved", GLib.Variant("(ss)", (path, kind)))
         self.notify(title, body, ["default", t("Openen", "Open"), "open", t("Openen", "Open"),
