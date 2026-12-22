@@ -1191,6 +1191,9 @@ check(card(w, "org.test.AptApp") is not None and winkel.icoon_voor("org.test.Jar
 w.close()
 
 SERVER.shutdown()
+if GPG:   # (the agent that gpg starts by itself stays for as long as its folder is there)
+    subprocess.run(["gpgconf", "--homedir", str(GNUPG), "--kill", "all"], check=False)
+shutil.rmtree(TMP, ignore_errors=True)
 print()
 print("All good." if not failures else f"{failures} failure(s).")
 sys.stdout.flush()
