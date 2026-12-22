@@ -795,10 +795,13 @@ klopt(_m.bereikbaar is False and _m.ingangen == [], "5: pactl list sources mislu
 _opd, _m = vang(bi.microfoon, antwoord=_pactl(standaard="alsa_output.pci-0000_00_03.0.analog-stereo.monitor"))
 klopt(_m.bereikbaar and not any(i.standaard for i in _m.ingangen) and _m.volume == 0,
       "5: de standaard is een 'monitor': geen microfoon gekozen")
-_opd, _ = vang(bi.zet_microfoon_volume, 150)
-_opd2, _ = vang(bi.zet_microfoon_volume, -5)
-klopt(_opd == [("pactl", "set-source-volume", "@DEFAULT_SOURCE@", "100%")] and _opd2[0][-1] == "0%",
-      "6: microfoonvolume 150 wordt 100 %, -5 wordt 0 %")
+_set = [vang(f, p)[0] for f in (bi.zet_microfoon_volume, bi.zet_volume) for p in (120, 200, -5)]
+klopt(_set == [[("pactl", f"set-{what}-volume", f"@DEFAULT_{what.upper()}@", p)] for what in ("source", "sink")
+               for p in ("120%", "150%", "0%")],
+      f"6, B313: a volume above 100 % stays possible, to 150 % as in other mixers; -5 becomes 0 % ({_set})")
+_loud = json.dumps(VM_BRONNEN).replace('"70%"', '"160%"')   # with 100 % on the other side
+_opd, _m = vang(bi.microfoon, antwoord=lambda c: (0, _loud) if "sources" in c else _pactl()(c))
+klopt(_m.volume == 130, f"B313: a microphone above 100 % is read as it is ({_m.volume})")
 _opd, _ = vang(bi.zet_microfoon_stil, True)
 klopt(_opd == [("pactl", "set-source-mute", "@DEFAULT_SOURCE@", "1")], "7: microfoon uit: pactl set-source-mute … 1")
 for _naam in ("-d", "a b", "x;y", "@DEFAULT_SOURCE@", ""):
@@ -1057,6 +1060,14 @@ gp.regelaar.balk.setSliderDown(False)
 wacht_ms(200)
 klopt((_held, gp.regelaar.getal.text()) == ("85%", "10%"),
       f"B311: a slider that you hold stays under the mouse ({_held}, then {gp.regelaar.getal.text()})")
+# B313: another mixer set the volume above 100 %: 100 % is a place on the slider then, so that you can go back to it.
+_outside["volume"] = 130
+wacht_ms(200)
+_loud = _seen()[1], gp.regelaar.balk.value()
+gp.regelaar.balk.setValue(100)
+wacht_ms(400)
+klopt(_loud == ("130%", 130) and _outside["volume"] == 100 and gp.regelaar.balk.maximum() == 100,
+      f"B313: from 130 % back to 100 % ({_loud}, then {_outside['volume']}%)")
 _outside.update(takes=0.15, most=0)
 wacht_ms(100)
 gp.regelaar.balk.setValue(70)

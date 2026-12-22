@@ -500,6 +500,7 @@ class Regelaar(QWidget):
 
     def zet(self, waarde: int) -> None:
         self.balk.blockSignals(True)
+        self.balk.setMaximum(max(100, waarde))   # a volume above 100 %: 100 % is a place on the slider then (B313)
         self.balk.setValue(waarde)
         self.balk.blockSignals(False)
         self.balk.setEnabled(True)

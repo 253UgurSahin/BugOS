@@ -83,11 +83,14 @@ def geluid() -> tuple[int, bool, list[Uitgang] | None]:
     return volume, stil, lees_uitgangen(uit, standaard)
 
 
+LOUDEST = 150   # other mixers go this far; our slider only as far as the volume already is (Regelaar)
+
+
 def zet_volume(procent: int) -> None:
     if _c.VOORBEELD:
         _c._VB["volume"] = procent
         return
-    _c.draai("pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{max(0, min(procent, 100))}%", timeout=5)
+    _c.draai("pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{max(0, min(procent, LOUDEST))}%", timeout=5)
 
 
 def zet_stil(stil: bool) -> None:
@@ -203,14 +206,14 @@ def microfoon() -> Microfoon:
     else:   # de standaard is een 'monitor' of staat er niet bij: niets gekozen
         volume, stil = 0, False
     headsets = lees_headsets(_c.draai("pactl", "-f", "json", "list", "cards", timeout=5)[1]) if code == 0 else []
-    return Microfoon(code == 0, min(volume, 100), stil, ingangen, headsets)
+    return Microfoon(code == 0, volume, stil, ingangen, headsets)
 
 
 def zet_microfoon_volume(procent: int) -> None:
     if _c.VOORBEELD:
         _c._VB["mic_volume"] = procent
         return
-    _c.draai("pactl", "set-source-volume", "@DEFAULT_SOURCE@", f"{max(0, min(procent, 100))}%", timeout=5)
+    _c.draai("pactl", "set-source-volume", "@DEFAULT_SOURCE@", f"{max(0, min(procent, LOUDEST))}%", timeout=5)
 
 
 def zet_microfoon_stil(stil: bool) -> None:
