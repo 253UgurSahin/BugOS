@@ -466,7 +466,11 @@ class UpdatesPagina(Schakelaars, Blad):
                                             "Choose another system or a previous version at every start. Off: hold "
                                             "Shift or press Esc while the computer starts."), "klein"),
                                     self.schakel("bugos-updates", "startup-menu"))):
-            ll.addWidget(lijn())
+            houder = QWidget()
+            blok = QVBoxLayout(houder)
+            blok.setContentsMargins(0, 0, 0, 0)
+            blok.setSpacing(0)
+            blok.addWidget(lijn())
             rij = QHBoxLayout()
             rij.setContentsMargins(0, 10, 0, 10)
             tekst = QVBoxLayout()
@@ -478,7 +482,12 @@ class UpdatesPagina(Schakelaars, Blad):
             rij.addLayout(tekst, 1)
             if rechts is not None:
                 rij.addWidget(rechts)
-            ll.addLayout(rij)
+            blok.addLayout(rij)
+            ll.addWidget(houder)
+            if rechts is self.terug:
+                # Only with a version to go back to: a new installation has none (B131). lees_versies() shows it.
+                self.previous_row = houder
+                houder.setVisible(bi.VOORBEELD)
         ll.addWidget(lijn())
         self.lay.addWidget(lijst)
         # What is new in the version you use (/usr/share/bugos/changes.json, made when the image was built). Only the
@@ -631,12 +640,15 @@ class UpdatesPagina(Schakelaars, Blad):
         if getattr(self, "held_versie", None) is None:
             return
 
-        def klaar(v) -> None:
-            self.nieuw, self.vorige = v if isinstance(v, tuple) else (None, None)
+        def klaar(uitkomst) -> None:
+            (self.nieuw, self.vorige), can_go_back = uitkomst or ((None, None), None)
+            self.previous_row.setVisible(can_go_back is not False)   # not known: the button itself says it (kan_terug)
+            if can_go_back is False:
+                log_hidden("Updates > Previous version kept", "no older version on this computer")
             self.zet_held()
             if self.nieuw and not bi.VOORBEELD:
                 op_achtergrond(self, lambda: nieuw_notes(self.nieuw), self._na_nieuw_notes)
-        op_achtergrond(self, versies, klaar)
+        op_achtergrond(self, lambda: tegelijk(versies, kan_terug), klaar)
 
     def _na_nieuw_notes(self, notes) -> None:
         self.nieuw_notes = notes if isinstance(notes, dict) else None

@@ -556,6 +556,30 @@ from PySide6.QtWidgets import QLabel  # noqa: E402
 _teksten = [w.text() for w in venster.paginas["spelen"].findChildren(QLabel)]
 klopt(any(x in ("Prestatie-overlay", "Performance overlay") for x in _teksten),
       "U017: Settings has the performance overlay choice under Game mode")
+# B131: 'Previous version kept - You can always go back' only when there is a version to go back to. A new installation
+# has one version, and the row was there too; only after a click it said that there is no older version.
+_real = _sys.versies, _sys.kan_terug
+_rows = {}
+try:
+    for _what, _versions, _can in (("new installation", (None, None), False), ("after an update", (None, "44.20261201.0"), True),
+                                   ("the older one chosen at start-up", (None, None), True), ("not known", (None, None), None)):
+        _sys.versies, _sys.kan_terug = (lambda v=_versions: v), (lambda c=_can: c)
+        bi.VOORBEELD = False
+        _page = _sys.UpdatesPagina(venster)
+        _at_first = _page.terug.isVisibleTo(_page)
+        _page.lees_versies()
+        QThreadPool.globalInstance().waitForDone(3000)
+        app.processEvents()
+        bi.VOORBEELD = True
+        _rows[_what] = (_at_first, _page.terug.isVisibleTo(_page),
+                        any("Vorige versie" in r.text() and r.isVisibleTo(_page) for r in _page.findChildren(QLabel)))
+        _page.deleteLater()
+finally:
+    bi.VOORBEELD = True
+    _sys.versies, _sys.kan_terug = _real
+klopt(_rows == {"new installation": (False, False, False), "after an update": (False, True, True),
+                "the older one chosen at start-up": (False, True, True), "not known": (False, True, True)},
+      f"B131: Updates offers 'Go back' only when there is a version to go back to ({_rows})")
 klopt("lukte niet" in mislukt, "U006: 'Nu updaten' mislukt: dat zegt Instellingen ook")
 klopt("opnieuw op" in gelukt and herstart_knop, "U006: 'Nu updaten' gelukt: klaar, met een knop om opnieuw op te starten")
 klopt("toestemming" in geannuleerd, "U006: Annuleren bij het wachtwoord: niets gedaan")
