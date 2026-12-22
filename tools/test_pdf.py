@@ -1772,7 +1772,17 @@ klopt(_name.isVisible() and _name.text() == "PDF-lezer" and _name.shown_text() =
       and in_window(_name).left() == in_window(wf.k_menu).right() + 1 + 8 and 0 <= in_window(wf.plus).left() - in_window(_name).right() < 20,
       f"B521: without a PDF: the name of the app, then '+' ({in_window(wf.k_menu).getRect()}, {in_window(_name).getRect()}, "
       f"{in_window(wf.plus).getRect()})")
-wf.close()
+
+# Put everything away before Python does it, the tabs first. A window that is deleted with a PDF in it closes that PDF when its
+# tab is half gone already, and the signal for the page number then stops the program (exit code 134, on Fedora).
+for _w in (w, w2, wf):
+    for _b in list(_w.bladen()):
+        _w.sluit_blad(_b)
+    _w.close()
+    _w.deleteLater()
+QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+for _d in (_af, _dv, _doc):
+    _d.close()
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
