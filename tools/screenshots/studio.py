@@ -52,6 +52,17 @@ def with_internet() -> str:
     return f"{folder}:{os.environ.get('PATH', '')}"
 
 
+def big_screen() -> str:
+    """The offscreen platform with a screen of 1920 x 1200. Its own screen is 800 x 800 (400 x 400 at 2x), and every
+    BugOS window makes itself small enough for the screen (bugos_ui.pas_in_scherm)."""
+    scale = float(os.environ.get("QT_SCALE_FACTOR") or 1)
+    config = Path(tempfile.mkdtemp(prefix="studio-")) / "screen.json"
+    config.write_text(json.dumps({"screens": [{"name": "Studio", "x": 0, "y": 0, "width": round(1920 * scale),
+                                               "height": round(1200 * scale), "logicalDpi": 96,
+                                               "logicalBaseDpi": 96, "dpr": 1}]}), encoding="utf-8")
+    return f"offscreen:configfile={config}"
+
+
 def program(*names: str) -> str:
     """The first program that exists (new English name first, then the old Dutch one in older images)."""
     for n in names:
@@ -130,7 +141,8 @@ def main() -> int:
         print(f"usage: studio.py <{'|'.join(SCENES)}> <out.png> [arguments for the app]", file=sys.stderr)
         return 2
     name, out, extra = sys.argv[1], Path(sys.argv[2]), sys.argv[3:]
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    if os.environ.get("QT_QPA_PLATFORM", "offscreen") == "offscreen":
+        os.environ["QT_QPA_PLATFORM"] = big_screen()
     os.environ["BUGOS_MEERDERE"] = "1"   # foto's van licht en donker tegelijk: elk een eigen venster (U208)
     programs, args, _env, prepare, state, crop = SCENES[name]
     path = program(*programs)
@@ -153,7 +165,7 @@ def main() -> int:
                 img = img.copy(QRect(*crop))  # real pixels (so already 2x)
             out.parent.mkdir(parents=True, exist_ok=True)
             ok = img.save(str(out))
-            print(f"{name}: {img.width()}x{img.height()} -> {out}" if ok else f"ERROR: {name} not saved")
+            print(f"{name}: {img.width()}x{img.height()} -> {out}" if ok else f"ERROR: {name} not saved", flush=True)
             app.exit(0 if ok else 1)
 
         QTimer.singleShot(WAIT, snap)
@@ -173,7 +185,7 @@ def main() -> int:
             window = max(shown, key=lambda w: w.width() * w.height())
             img = window.grab()
             ok = img.save(str(out))
-            print(f"{name}: {img.width()}x{img.height()} -> {out}" if ok else f"ERROR: {name} not saved")
+            print(f"{name}: {img.width()}x{img.height()} -> {out}" if ok else f"ERROR: {name} not saved", flush=True)
             os._exit(0 if ok else 1)    # a modal dialog would otherwise wait for a click
 
         QTimer.singleShot(WAIT + 500, snap_top)

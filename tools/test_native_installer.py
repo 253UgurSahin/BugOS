@@ -301,6 +301,15 @@ def test_live() -> None:
             os.environ.update(was)
         klopt(photo.installeren.isEnabled() and "ready to install" in photo.chip.text(),
               f"B651: the picture of the live stick shows the normal stick, online ({photo.chip.text()})")
+        # B661: the photo studio has a screen of its own size. On Qt's 800 x 800 every window of BugOS makes itself small.
+        out = TMP / "studio.png"
+        env = {k: v for k, v in os.environ.items() if k != "BUGOS_STICK_MODUS"}
+        subprocess.run([sys.executable, str(ROOT / "tools" / "screenshots" / "studio.py"), "settings", str(out)], timeout=120,
+                       env=env | {"QT_QPA_PLATFORM": "offscreen", "QT_SCALE_FACTOR": "2", "BUGOS_THEMA": "licht",
+                                  "PYTHONPATH": str(PY), "BUGOS_BRON": str(ROOT / "system_files")})
+        from PySide6.QtGui import QImage
+        size = QImage(str(out)).size().toTuple()
+        klopt(size == (2240, 1640), f"B661: the photo studio makes the window of Settings as large as on a normal screen {size}")
     finally:
         os.environ.pop("BUGOS_STICK_MODUS", None)
         (TMP / "conn").write_text("none\n", encoding="utf-8")
