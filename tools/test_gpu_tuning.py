@@ -885,6 +885,49 @@ check(r.stdout.strip() == "ON" and not calls(), "unlock while the live mask has 
 r = run_helper(state, "guard", sysroot=tuned_sys)
 check(r.returncode == 64, "an unknown command: usage, exit 64")
 
+# B364: Turn off gives back the mask that was there before Turn on. People set one to work around a fault of their card.
+real_rpm_ostree = (BIN / "rpm-ostree").read_text()
+fake("rpm-ostree", f'''[ "$1" = kargs ] || exit 1
+if [ $# -eq 1 ]; then cat "{TMP}/kargs"; exit 0; fi
+read -r -a have <"{TMP}/kargs"; shift
+for a in "$@"; do case "$a" in
+  --delete-if-present=*) n=(); for h in "${{have[@]}}"; do [ "$h" = "${{a#*=}}" ] || n+=("$h"); done; have=("${{n[@]}}");;
+  --append-if-missing=*) case " ${{have[*]}} " in *" ${{a#*=}} "*) ;; *) have+=("${{a#*=}}");; esac;;
+esac; done
+echo "${{have[*]}}" >"{TMP}/kargs"''')
+
+
+def masks_after(name: str, live: str, before: str, *steps: str) -> list[str]:
+    """The mask argument of the next start after each step: a command of the helper, or 'by hand:' and another one."""
+    state, root, seen = TMP / ("mask-" + name), fake_sys("mask-" + name, live), []
+    (TMP / "kargs").write_text(f"root=UUID=x {before} quiet\n")
+    for step in steps:
+        if step.startswith("by hand:"):
+            (TMP / "kargs").write_text(f"root=UUID=x {step.partition(':')[2]} quiet\n")
+        else:
+            run_helper(state, step, sysroot=root)
+        words = (TMP / "kargs").read_text().split()
+        seen.append(" ".join(w for w in words if w.startswith("amdgpu.")))
+        if not {"root=UUID=x", "quiet"} <= set(words):
+            seen.append("lost another argument")
+    return seen
+
+
+MASK = "amdgpu.ppfeaturemask="
+seen = {
+    "none": masks_after("none", "0xfff7bfff", "", "unlock", "lock"),
+    "their own": masks_after("own", "0xfff73fff", MASK + "0xFFF73FFF", "unlock", "lock"),
+    "their own, twice": masks_after("twice", "0xfff73fff", MASK + "0xFFF73FFF", "unlock", "lock", "unlock", "lock"),
+    "their own, with overdrive": masks_after("bit", "0xfff77fff", MASK + "0xfff77fff", "lock"),
+    "another one since": masks_after("since", "0xfff7bfff", "", "unlock", "by hand:" + MASK + "0xfff5ffff", "lock"),
+}
+check(seen == {"none": [MASK + "0xfff7ffff", ""], "their own": [MASK + "0xfff77fff", MASK + "0xFFF73FFF"],
+               "their own, twice": [MASK + "0xfff77fff", MASK + "0xFFF73FFF"] * 2,
+               "their own, with overdrive": [MASK + "0xfff73fff"],
+               "another one since": [MASK + "0xfff7ffff", MASK + "0xfff5ffff", MASK + "0xfff5bfff"]},
+      f"lock: the mask argument that was there comes back; of one that somebody else set only overdrive goes ({seen})")
+(BIN / "rpm-ostree").write_text(real_rpm_ostree)
+
 # ============================================================================== policy, units, config ===
 policy = ROOT / "system_files" / "usr" / "share" / "polkit-1" / "actions" / "org.bugos.gpu.policy"
 tree = ET.parse(policy)

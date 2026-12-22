@@ -46,6 +46,7 @@ import bugos_gpu as gpu  # noqa: E402
 
 SLOT = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]")
 KARG = "amdgpu.ppfeaturemask"
+KERNEL_MASK = 0xfff7bfff   # what amdgpu takes without that argument (amdgpu_pp_feature_mask in amdgpu_drv.c)
 
 
 def confirm_seconds() -> float:
@@ -390,10 +391,29 @@ def pending_mask_karg() -> str | None:
     return None
 
 
-def overdrive_asked(on: bool) -> None:
+def set_mask_karg(old: str | None, new: str | None) -> bool:
+    """Another mask argument for the next start, in place of the one that is there. None: no argument."""
+    args = ([f"--delete-if-present={old}"] if old else []) + ([f"--append-if-missing={new}"] if new else [])
+    code, out = run("rpm-ostree", "kargs", *args, timeout=600)
+    if code != 0:
+        gpu.log(f"rpm-ostree kargs {' '.join(args)} failed: {out.strip()[-300:]}", warning=True)
+    return code == 0
+
+
+def mask_without_overdrive(karg: str) -> str | None:
+    """The mask argument for a start without overdrive: the one that unlock() replaced, exactly as it was. Of another one
+    (somebody else set it, or an earlier version of BugOS did) only the overdrive bit goes."""
+    replaced = gpu.read_state().get("overdrive_mask")
+    if isinstance(replaced, dict) and replaced.get("new") == karg:
+        return replaced.get("old")
+    mask = (gpu._int(karg.split("=", 1)[1]) or 0) & ~gpu.OVERDRIVE_BIT
+    return f"{KARG}={mask:#x}" if mask not in (0, KERNEL_MASK) else None
+
+
+def overdrive_asked(on: bool, **more) -> None:
     """Remember what was asked, and in which start: until the next one Settings says that it waits for a restart."""
     state = gpu.read_state()
-    state["overdrive_requested"], state["overdrive_boot"] = on, gpu.boot_id()
+    state.update(overdrive_requested=on, overdrive_boot=gpu.boot_id(), **more)
     gpu.write_state(state)
 
 
@@ -411,30 +431,23 @@ def unlock() -> int:
         overdrive_asked(True)
         say("RESTART")
         return 0
-    new = base | gpu.OVERDRIVE_BIT
-    args = ["rpm-ostree", "kargs"]
-    if karg:
-        args.append(f"--delete-if-present={karg}")
-    args.append(f"--append-if-missing={KARG}={new:#x}")
-    code, out = run(*args, timeout=600)
-    if code != 0:
-        gpu.log(f"unlock: rpm-ostree kargs failed: {out.strip()[-300:]}", warning=True)
+    mask = base | gpu.OVERDRIVE_BIT
+    new = f"{KARG}={mask:#x}"
+    if not set_mask_karg(karg, new):
         return 1
-    overdrive_asked(True)
-    gpu.log(f"unlock: {KARG} {base:#x} -> {new:#x} (restart required; kernel will be tainted)")
+    overdrive_asked(True, overdrive_mask={"old": karg, "new": new})
+    gpu.log(f"unlock: {KARG} {base:#x} -> {mask:#x} (restart required; kernel will be tainted)")
     say("RESTART")
     return 0
 
 
 def lock() -> int:
     karg = pending_mask_karg()
-    if karg:
-        code, out = run("rpm-ostree", "kargs", f"--delete-if-present={karg}", timeout=600)
-        if code != 0:
-            gpu.log(f"lock: rpm-ostree kargs failed: {out.strip()[-300:]}", warning=True)
-            return 1
+    own = mask_without_overdrive(karg) if karg else None
+    if own != karg and not set_mask_karg(karg, own):
+        return 1
     overdrive_asked(False)
-    gpu.log(f"lock: removed {karg or 'nothing'} (restart required)")
+    gpu.log(f"lock: {karg or 'no mask argument'} -> {own or 'none'} (restart required)")
     say("RESTART")
     return 0
 

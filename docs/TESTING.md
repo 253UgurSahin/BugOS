@@ -391,7 +391,8 @@ Write down what you see; a photo of the screen helps when something is wrong.
       while a game runs. Apply again and click nothing: after 15 seconds the old value is back ("Reverted.")
 - [ ] **Advanced tuning > Turn on…**, restart: `cat /proc/cmdline` has `amdgpu.ppfeaturemask=0xfff7ffff` (or your
       mask with bit 14), the Fan curve, GPU clock offset and Voltage offset rows appear. Note `cat /proc/sys/kernel/tainted`
-      and check that Gaming > **Ready for anti-cheat?** still says the drivers are fine
+      and check that Gaming > **Ready for anti-cheat?** still says the drivers are fine. **Turn off** and restart: the
+      argument is gone, or your own mask is back as it was
 - [ ] A PC or laptop with only the graphics inside an AMD processor: no **Advanced tuning** row. Ryzen 6000 or newer:
       **Advanced** holds **Max GPU clock**; lower it, **Apply**, **Keep changes**: a game's clock in MangoHud stays
       under it, `cat /sys/class/drm/card*/device/power_dpm_force_performance_level` says manual, and auto again after
