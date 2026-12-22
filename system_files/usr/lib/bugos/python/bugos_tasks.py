@@ -89,7 +89,8 @@ AUTOSTART_HULPJES = {"geoclue-demo-agent", "org.kde.kdeconnect.daemon", "org.kde
                      "polkit-kde-authentication-agent-1", "powerdevil", "baloo_file", "spice-vdagent",
                      "at-spi-dbus-bus", "pam_kwallet_init", "xdg-user-dirs", "orca-autostart", "vboxclient",
                      "vmware-user", "kxkb2locale1", "org.kde.plasma-fallback-session-restore",
-                     "bugos-panel", "bugos-theme", "bugos-light-mode", "bugos-open-drives"}
+                     "bugos-panel", "bugos-theme", "bugos-light-mode", "bugos-open-drives", "bugos-drive-notify",
+                     "bugos-invoer", "bugos-browser", "bugos-m365-bijwerken", "bugos-verhuis-apps"}
 # BugOS services that run in an app-*.scope without a window: background, not "an app you opened". Captures starts
 # gpu-screen-recorder in app-bugos\x2dcaptures-<n>.scope so that the screen-cast portal knows its app id.
 BACKGROUND_APP_SCOPES = {"bugos-captures"}
@@ -101,7 +102,9 @@ BESCHERMD = {"kwin_wayland", "kwin_x11", "plasmashell", "ksmserver", "kded6", "k
              # Het BugOS-wachtwoordvenster (polkit-agent): zonder dit vraagt niets meer om je wachtwoord.
              "bugos-wachtwoord",
              # Captures (Win+Alt+G): the service and its recorder. Settings > Captures turns them off.
-             "bugos-captures", "gpu-screen-recorder"}
+             "bugos-captures", "gpu-screen-recorder",
+             # The notification when you plug in a drive: starts with the session, and only then.
+             "bugos-drive-notify"}
 # De kernel bewaart een procesnaam (comm) in maximaal 15 tekens: "xdg-desktop-portal-kde" heet daar
 # "xdg-desktop-por". Vergelijk dus op die ingekorte naam, anders herkennen we lange namen nooit.
 BESCHERMD_KORT = {naam[:15] for naam in BESCHERMD}
@@ -110,8 +113,12 @@ BESCHERMD_KORT = {naam[:15] for naam in BESCHERMD}
 # En wat de sessie onder water nodig heeft: de berichtenbus (dbus/dbus-broker, en wat die zelf start:
 # dbus-:<id>-<naam>.service), het gebruikersbeheer (init.scope: systemd --user en (sd-pam)),
 # toegankelijkheid voor schermlezers (at-spi), instellingen (dconf) en de Flatpak-portalen (xdg-*).
+# And every service of BugOS itself, the same ones as on Services. A game that Steam starts through BugOS (see
+# bugos-steam-shortcuts) runs in a unit with such a name too, and is not a part of BugOS.
+BUGOS_UNIT = r"bugos-(?!steam-game-).+"
 BESCHERMDE_EENHEID = re.compile(r"^(plasma-.+\.service|session-[^/]+\.scope|init\.scope|dbus(-broker)?\.service"
-                                r"|dbus-:.+\.service|at-spi-dbus-bus\.service|dconf\.service|xdg-.+\.service)$")
+                                r"|dbus-:.+\.service|at-spi-dbus-bus\.service|dconf\.service|xdg-.+\.service"
+                                rf"|{BUGOS_UNIT}\.service)$")
 BEKENDE_NAMEN = {  # achtergrond: gewone woorden in plaats van programmanamen
     "bugos-kiezer-portal": ("Bestanden kiezen", "Choosing files"),   # de BugOS-bestandskiezer voor apps
     "plasmashell": ("Bureaublad (Plasma)", "Desktop (Plasma)"),
@@ -1193,7 +1200,7 @@ PROTECTED_SERVICE = re.compile(
     r"^(systemd-.*|dbus.*|display-manager|sddm|gdm|polkit|accounts-daemon|user@.*|user-runtime-dir@.*|getty@.*"
     r"|serial-getty@.*|autovt@.*|emergency|rescue|debug-shell|kexec|.*poweroff.*|.*reboot.*|.*halt.*|.*shutdown.*"
     r"|plasma-.*|pipewire.*|wireplumber|xdg-.*|at-spi.*|dconf|rpm-ostreed.*|ostree-.*|bootc-.*|flatpak-system-helper"
-    r"|bugos-.*|dracut-.*|initrd-.*|kmod-static-nodes|ldconfig|auditd|udisks2|upower|rtkit-daemon"
+    rf"|{BUGOS_UNIT}|dracut-.*|initrd-.*|kmod-static-nodes|ldconfig|auditd|udisks2|upower|rtkit-daemon"
     r"|app-.*|dbus-:.*)\.service$")
 
 

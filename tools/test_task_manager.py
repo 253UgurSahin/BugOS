@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -231,6 +232,35 @@ _open_545 = [x.naam for x in bt.groepeer(_bugos_545, {}) if not x.beschermd]
 _open_545 += [p.naam for p in _bugos_545 if not bt.proces_beschermd(p)]
 klopt(not _open_545, f"B545: parts of BugOS stay protected: KWin's Xwayland, the shell, sound, the password window, the "
                      f"sign-in screen, Captures, Task Manager itself (not protected: {_open_545})")
+# B580: every service of BugOS in the session is a part of BugOS here too, as on Services. A game that Steam starts through
+# 'Add my other games to Steam' runs in a unit with such a name as well, and that is a game.
+def _my_unit(unit: str, name: str, slice_: str = "app.slice") -> bt.Proces:
+    return bt.Proces(970, name[:15], 1, 1, 1, True, f"{GEB}/{slice_}/{unit}")
+
+
+_units_580 = {p.name: re.search(r"^ExecStart=[-+!:@]*(\S+)", p.read_text(), re.M)[1].rsplit("/", 1)[-1]
+              for p in sorted((ROOT / "system_files/usr/lib/systemd/user").glob("bugos-*.service")) if "@" not in p.name}
+_loose_580 = [u for u, name in _units_580.items() for s in ("app.slice", "background.slice", "session.slice")
+              for p in [_my_unit(u, name, s)] if not (bt.groepeer([p], {})[0].beschermd and bt.proces_beschermd(p))]
+klopt(len(_units_580) > 15 and not _loose_580,
+      f"B580: Processes protects the same parts of BugOS as Services does ({len(_units_580)} units, not protected: "
+      f"{sorted(set(_loose_580))})")
+_game_580 = _my_unit("bugos-steam-game-1f2e3d.service", "HollowKnight")
+klopt(not bt.groepeer([_game_580], {})[0].beschermd and not bt.proces_beschermd(_game_580)
+      and not bt.PROTECTED_SERVICE.match("bugos-steam-game-1f2e3d.service"),
+      "B580: a game that Steam starts through BugOS is not a part of BugOS: you can end it")
+# What BugOS starts together with the session is no program that you opened, except Welcome (that has a window).
+_start_580 = {}
+for _p in sorted((ROOT / "system_files/etc/xdg/autostart").glob("bugos-*.desktop")):
+    _command = re.search(r"^Exec=(\S+)", _p.read_text(), re.M)[1].rsplit("/", 1)[-1]
+    _unit = f"app-{_p.stem.replace('-', chr(92) + 'x2d')}@autostart.service"
+    _start_580[_p.stem] = (bt.soort_van(f"{GEB}/app.slice/{_unit}")[0], _command)
+klopt(len(_start_580) > 8 and all((kind == "app") == (command == "bugos-welcome")
+                                  for kind, command in _start_580.values()),
+      f"B580: what BugOS starts with the session is in the background, Welcome is a program ({_start_580})")
+_drive_580 = _my_unit(r"app-bugos\x2ddrive\x2dnotify@autostart.service", "bugos-drive-notify")
+klopt(bt.groepeer([_drive_580], {})[0].beschermd and bt.proces_beschermd(_drive_580),
+      "B580: the notifications about drives are a part of BugOS (they stay away until you sign in again)")
 # Hulpjes die vanzelf starten en geen venster hebben, staan niet bij 'Open programma's' (gezien in de VM:
 # Geoclue, KDE Connect en de Xwayland-brug stonden er tussen). BugOS Welkom start ook vanzelf, maar is wel een programma.
 _soort = {x.pids[0]: x.soort for x in bt.groepeer([
