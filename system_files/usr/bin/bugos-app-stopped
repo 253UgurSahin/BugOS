@@ -20,16 +20,17 @@ import uuid
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_crash as bc  # noqa: E402
-from bugos_ui import K, Knop, label, lijn_icoon, maak_app, px, t  # noqa: E402
+from bugos_ui import K, Knop, label, lijn_icoon, maak_app, px, t  # noqa: E402  (before bugos_shell)
+from bugos_shell import als_dialoog  # noqa: E402
 from PySide6.QtCore import QSize, Qt  # noqa: E402
-from PySide6.QtGui import QIcon, QKeySequence, QShortcut  # noqa: E402
+from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
+    QDialog,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QVBoxLayout,
-    QWidget,
 )
 
 PREVIEW = {"name": "Kate", "icon": "org.kde.kate", "desktop": "/usr/share/applications/org.kde.kate.desktop",
@@ -79,16 +80,17 @@ def reopen_command(req: dict) -> list[str] | None:
     return launch
 
 
-class Stopped(QWidget):
+class Stopped(QDialog):   # a dialog: Enter is the main button, Esc closes (B294)
     def __init__(self, req: dict):
         super().__init__()
+        als_dialoog(self)
         self.req = req
         name = str(req.get("name") or t("Het programma", "The program"))
         self.setWindowTitle(t(f"{name} is gestopt", f"{name} stopped working"))
         self.setWindowIcon(app_icon(str(req.get("icon") or "")))
         self.setObjectName("gestopt")
         self.setStyleSheet(f"""
-QWidget#gestopt {{ background: {K['achter']}; }}
+QDialog#gestopt {{ background: {K['achter']}; }}
 QPushButton#meer {{ background: transparent; border: none; color: {K['tekst2']}; padding: 2px 0; text-align: left; }}
 QPushButton#meer:hover {{ color: {K['tekst']}; }}
 QLabel#details {{ color: {K['tekst2']}; font-family: monospace; }}
@@ -120,6 +122,7 @@ QLabel#details {{ color: {K['tekst2']}; font-family: monospace; }}
         self.more.setObjectName("meer")
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.setCheckable(True)
+        self.more.setAutoDefault(False)   # Space opens the details, Enter is still the main button
         self.details = label(details_text(req), "", kopieerbaar=True)
         self.details.setObjectName("details")
         self.details.setWordWrap(True)
@@ -141,8 +144,9 @@ QLabel#details {{ color: {K['tekst2']}; font-family: monospace; }}
         buttons.addWidget(self.reopen_button)
         lay.addSpacing(px(4))
         lay.addLayout(buttons)
-        QShortcut(QKeySequence("Escape"), self, activated=self.close)
-        (self.reopen_button if reopen_command(req) is not None else self.close_button).setDefault(True)
+        main_button = self.reopen_button if reopen_command(req) is not None else self.close_button
+        main_button.setDefault(True)
+        main_button.setFocus()
         self.started: list[list[str]] = []
 
     def toggle_details(self, on: bool) -> None:

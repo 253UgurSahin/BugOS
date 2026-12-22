@@ -256,6 +256,33 @@ klopt(bc.desktop_id_from_unit(unit) == "bugos-fotos" and unit.endswith(".scope")
 w2 = g["Stopped"]({"name": "Ghost", "desktop": "/nope.desktop"})
 klopt(w2.reopen_button.isHidden() and w2.close_button.isDefault(),
       "window: no .desktop file: no Reopen, Close is the default")
+# B294: the keyboard, as in any question: Enter is the main button, but a button with the focus does its own thing.
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+
+def enter(desktop: str, focus: str = "", key=Qt.Key.Key_Return) -> tuple[str, bool, bool]:
+    """What had the focus, whether the app was opened again, and whether the window is still there."""
+    started.clear()
+    window = g["Stopped"]({"name": "Kate", "desktop": desktop})
+    window.show()
+    window.activateWindow()
+    QTest.qWaitForWindowActive(window, 3000)
+    if focus:
+        getattr(window, focus).setFocus()
+    had = app.focusWidget()
+    QTest.keyClick(had or window, key)
+    app.processEvents()
+    result = had.text() if had else "", bool(started), window.isVisible()
+    window.close()
+    return result
+
+
+_keys = [enter(kate_desktop), enter(kate_desktop, "close_button"), enter(kate_desktop, "more"),
+         enter(kate_desktop, "more", Qt.Key.Key_Space), enter(kate_desktop, key=Qt.Key.Key_Escape), enter("/nope.desktop")]
+klopt(_keys == [("Opnieuw openen", True, False), ("Sluiten", False, False), ("Meer weten", True, False),
+                ("Meer weten", False, True), ("Opnieuw openen", False, False), ("Sluiten", False, False)],
+      f"B294: Enter reopens the app, or closes when that is all there is; on Close it closes; Esc closes ({_keys})")
 klopt(g["read_request"](["--request", "{bad"]) is None and g["read_request"](["--preview"])["name"] == "Kate"
       and g["read_request"]([]) is None, "window: a bad request is refused; --preview works")
 
