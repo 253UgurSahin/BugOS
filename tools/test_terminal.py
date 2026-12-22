@@ -170,6 +170,19 @@ for i in range(10):
 klopt(len(s.geschiedenis) == 3 and s.eerste == 6 and s.regel_op(6).tekst().startswith("6"),
       "de geschiedenis heeft een maximum; de oudste regels vallen eraf")
 
+# B465: a program can ask for any number of tabs. (Nine bytes in a file that you show with cat: the window stood still for seconds.)
+s = scherm(80, 3)
+_places = []
+for _codes in (b"\r\x1b[5C\x1b[I", b"\r\x1b[5C\x1b[3I", b"\x1b[99I", b"\x1b[2Z", b"\x1b[Z", b"\x1b[99Z", b"\x1b[3I\x1b[g\x1b[Z\x1b[2I",
+               b"\r\x1b[3g\x1b[I", b"\x1b[Z"):
+    s.voer(_codes)
+    _places.append(s.x)
+klopt(_places == [8, 24, 79, 64, 56, 0, 40, 79, 0], f"tabs forward and back ({_places})")
+s = scherm(80, 3)
+_start = time.monotonic()
+s.voer(b"\x1b[999999I\x1b[999999Z")
+klopt(time.monotonic() - _start < 1 and s.x == 0, f"a million tabs are no work ({time.monotonic() - _start:.2f} s)")
+
 # Het tweede scherm (vim, htop, less).
 s = scherm(20, 3)
 s.voer(b"prompt$ vim\x1b[?1049h\x1b[Hvim-tekst")

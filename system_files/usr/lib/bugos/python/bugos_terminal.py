@@ -470,16 +470,15 @@ class Scherm:
             self._gl = 0
 
     def _tab(self, n: int) -> None:
+        """n tabs forward, or to the last column. (n can be any number that a program sends, so no counting to it.)"""
         self._wrap_wacht = False
-        for _ in range(n):
-            volgende = [t for t in self.tabs if t > self.x and t < self.kolommen]
-            self.x = min(volgende) if volgende else self.kolommen - 1
+        ahead = sorted(t for t in self.tabs if self.x < t < self.kolommen)
+        self.x = ahead[n - 1] if n <= len(ahead) else self.kolommen - 1
 
     def _tab_terug(self, n: int) -> None:
         self._wrap_wacht = False
-        for _ in range(n):
-            vorige = [t for t in self.tabs if t < self.x]
-            self.x = max(vorige) if vorige else 0
+        behind = sorted((t for t in self.tabs if t < self.x), reverse=True)
+        self.x = behind[n - 1] if n <= len(behind) else 0
 
     def _index(self) -> None:
         """Een regel omlaag; onderaan het scrollgebied schuift alles een regel omhoog."""
