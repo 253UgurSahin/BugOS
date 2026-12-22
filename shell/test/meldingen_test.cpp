@@ -525,7 +525,7 @@ int main(int argc, char *argv[])
     luister.gesloten.clear();
     const uint stil = notify(QStringLiteral("Stil"), QString(), QStringLiteral("Psst"), QString(),
                              {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.Stil")}});
-    wacht([&]() { return !luister.gesloten.isEmpty(); });
+    wacht([&]() { return luister.gesloten.contains(qMakePair(stil, 1u)); });   // the ones above can still come in
     klopt(kaartje(meldingen, stil).isEmpty() && !kaartje(meldingen, stil, true).isEmpty()
               && luister.gesloten.contains(qMakePair(stil, 1u)),
           "jouw keuze (ShowPopups=false): geen kaartje, wel in het meldingencentrum; de app hoort 'vervallen'");
@@ -951,6 +951,7 @@ int main(int argc, char *argv[])
         QFile::setPermissions(bin.filePath(QStringLiteral("bugos-network-sign-in")),
                               QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
         Activation::setSource([](const QString &, Activation::Answer then) { then(QStringLiteral("kwin-9")); });
+        wacht([&]() { return luister.volgorde.contains(QStringLiteral("closed %1").arg(without)); });
         luister.fdoActies.clear();
         luister.volgorde.clear();
         const uint hotel = notify(QStringLiteral("Network Management"), QString(), QStringLiteral("Sign in"), QString(), portal);
