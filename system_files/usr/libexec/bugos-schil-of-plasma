@@ -3,9 +3,10 @@
 # BUGOS_SCHIL=1 (zie /etc/xdg/plasma-workspace/env/bugos-schil.sh en bugos-schil), anders het klassieke (Plasma).
 # Gestart door plasma-plasmashell.service (drop-in 50-bugos-schil.conf); bij een crash start systemd het opnieuw.
 #
-# Het vangnet: start de nieuwe schil binnen anderhalve minuut drie keer, dan loopt hij steeds vast. Dan krijg je voor de
-# rest van deze sessie het klassieke bureaublad, en een melding (zodra Plasma meldingen kan tonen). Bij de volgende keer
-# inloggen probeert BugOS het gewoon weer met het nieuwe.
+# The safety net: three starts of the new shell within VENSTER seconds mean that it keeps crashing, or hangs at the start.
+# You then get the classic desktop for the rest of this session, and a notification that says so (as soon as Plasma can show
+# one; it stays until you close it). The next time you sign in, BugOS tries the new shell again.
+# systemd counts starts too, and stops for good at its limit: the drop-in allows more starts than are needed here (B336).
 # The translations (t). Without lib.sh (a broken install) in English: this fallback must never trip itself.
 # shellcheck source=system_files/usr/share/bugos/lib.sh
 if ! . /usr/share/bugos/lib.sh 2>/dev/null; then
@@ -16,7 +17,8 @@ STARTS="$RT/bugos-schil-starts"
 NOOD="$RT/bugos-schil-noodstand"
 SHELL_BIN="${BUGOS_SHELL_BIN:-/usr/bin/bugos-shell}"
 PLASMA_BIN="${BUGOS_PLASMA_BIN:-/usr/bin/plasmashell}"
-VENSTER=90
+# Longer than three starts that hang: systemd stops each one after 40 seconds (TimeoutSec of KDE's unit).
+VENSTER=200
 GRENS=3
 
 if [ "${BUGOS_SCHIL:-}" = 1 ] && [ -x "$SHELL_BIN" ] && [ ! -e "$NOOD" ]; then
@@ -43,7 +45,7 @@ if [ "${BUGOS_SCHIL:-}" = 1 ] && [ -x "$SHELL_BIN" ] && [ ! -e "$NOOD" ]; then
     touch "$NOOD" 2>/dev/null || true
     (
         sleep 10
-        notify-send --app-name=BugOS --icon=bugos-logo \
+        notify-send --app-name=BugOS --icon=bugos-logo --urgency=critical \
             "$(t "Het BugOS-bureaublad startte niet goed" "The BugOS desktop did not start properly")" \
             "$(t "Je hebt nu het klassieke bureaublad. Bij de volgende keer inloggen probeert BugOS het weer. Blijft het gebeuren? Kies dan 'BugOS klassiek' op het inlogscherm." "You now have the classic desktop. BugOS tries again the next time you sign in. If this keeps happening, choose 'BugOS classic' on the sign-in screen.")" \
             >/dev/null 2>&1 || true

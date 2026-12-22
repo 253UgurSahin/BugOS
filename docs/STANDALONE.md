@@ -103,8 +103,10 @@ Wayland-protocollen praat.
    - Terugweg: de sessie **'BugOS klassiek'** op het inlogscherm, de schakelaar **Instellingen > Uiterlijk >
      Het nieuwe BugOS-bureaublad**, of `bugos-schil klassiek`. Een beheerder kan het voor de hele computer kiezen:
      `echo klassiek | sudo tee /etc/bugos/schil`.
-   - Vangnet: start de nieuwe schil binnen anderhalve minuut drie keer (hij loopt steeds vast), dan krijg je voor de rest
-     van die sessie het klassieke bureaublad, met een melding (`bugos-schil-of-plasma`).
+   - Safety net: when the new shell starts three times within 200 seconds (it keeps crashing, or hangs at the start), you get
+     the classic desktop for the rest of that session, with a notification that stays until you close it
+     (`bugos-schil-of-plasma`). The drop-in of the unit makes systemd allow more starts than that, so that it does not give up
+     first.
    - **Bewust niet: de Plasma-pakketten uit het image.** `plasma-workspace` is meer dan Plasma: het bevat ook het
      opstarten van de sessie (startplasma, ksmserver), het afmeldscherm waarin het BugOS-uitzetscherm draait
      (ksmserver-logout-greeter), de takenlijst-bibliotheek die de schil gebruikt (libtaskmanager), het herstellen van

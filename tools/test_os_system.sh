@@ -1451,6 +1451,16 @@ klopt '[ "$(start_schil)" = "plasmashell --no-respawn" ]' "vangnet: en dat blijf
 rm -f "$SCH/rt/"*
 printf '%s\n' 1 2 3 >"$SCH/rt/bugos-schil-starts"
 klopt '[ "$(start_schil)" = bugos-shell ]' "vangnet: oude starts (lang geleden) tellen niet"
+# B336: the classic desktop never came. KDE's unit allows three starts in 60 seconds (StartLimitBurst=3), so systemd gave up
+# before the fourth start, the one that brings it. And a shell that hangs at the start is stopped after 40 seconds each time
+# (TimeoutSec): never three starts within the 90 seconds that were counted. tools/test_image.sh compares with KDE's own unit.
+rm -f "$SCH/rt/"*
+printf '%s\n' $(($(date +%s) - 123)) $(($(date +%s) - 82)) $(($(date +%s) - 41)) >"$SCH/rt/bugos-schil-starts"
+klopt '[ "$(start_schil)" = "plasmashell --no-respawn" ]' "safety net: also for a shell that hangs at every start (stopped after 40 seconds each time)"
+DROPIN="$ROOT/system_files/usr/lib/systemd/user/plasma-plasmashell.service.d/50-bugos-schil.conf"
+limit() { sed -n "s/^$1=\([0-9]*\)$/\1/p" "$2" | tail -n 1; }
+klopt '[ "$(limit StartLimitBurst "$DROPIN")" -gt $(($(limit GRENS "$WRAP") + 1)) ] && [ "$(limit StartLimitIntervalSec "$DROPIN")" -ge "$(limit VENSTER "$WRAP")" ]' \
+    "safety net: systemd allows more starts than it takes to get the classic desktop"
 klopt '[ "$(start_schil 0)" = "plasmashell --no-respawn" ]' "klassiek: plasmashell, zoals altijd"
 # B022: the notification about it was always in Dutch, also for someone with an English desktop.
 sed "s|/usr/share/bugos|$ROOT/system_files/usr/share/bugos|g" "$WRAP" >"$SCH/wrap.sh"
@@ -1476,6 +1486,7 @@ NOTE_NL="$(crash_note nl)"
 klopt 'grep -q "did not start properly" <<<"$NOTE_EN" && grep -q "BugOS classic" <<<"$NOTE_EN" && ! grep -qE "bureaublad|klassiek" <<<"$NOTE_EN"' \
     "crash fallback: the notification is in English on an English desktop ($(tr '\n' ' ' <<<"$NOTE_EN"))"
 klopt 'grep -q "startte niet goed" <<<"$NOTE_NL" && grep -q "BugOS klassiek" <<<"$NOTE_NL"' "crash fallback: and in Dutch on a Dutch one"
+klopt 'grep -qx -- "--urgency=critical" <<<"$NOTE_EN"' "crash fallback: the notification stays until you close it (it is the only thing that says why you have another desktop)"
 sed "s|/usr/share/bugos/lib.sh|$SCH/no-lib.sh|g" "$WRAP" >"$SCH/wrap-no-lib.sh"
 klopt 'crash_note nl "$SCH/wrap-no-lib.sh" | grep -q "did not start properly"' \
     "crash fallback: without lib.sh (a broken install) it still says so, in English"

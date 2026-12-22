@@ -884,6 +884,13 @@ klopt '[ -f /usr/share/bugos/shell/WindowPreview.qml ] && [ -f /usr/share/bugos/
 # Start tokens (shell/src/activation.h): a program that is already open comes to the front when you start it again or click its
 # notification or tray icon. They need KF6 WindowSystem, which is optional when the shell is built (Containerfile).
 klopt 'grep -qa xdgActivationToken /usr/bin/bugos-shell' "schil: built with start tokens (kf6-kwindowsystem-devel was there)"
+# The classic desktop when the shell keeps crashing (bugos-schil-of-plasma): KDE's unit and our drop-in together have to allow
+# more starts than the wrapper counts, and its window has to be longer than that many starts that hang until TimeoutSec (B336).
+unit_value() { cat /usr/lib/systemd/user/plasma-plasmashell.service /usr/lib/systemd/user/plasma-plasmashell.service.d/*.conf | sed -n "s/^$1=\([0-9]*\)\(s\|sec\)\?$/\1/p" | tail -n 1; }
+counted="$(sed -n 's/^GRENS=//p' /usr/libexec/bugos-schil-of-plasma)"
+window="$(sed -n 's/^VENSTER=//p' /usr/libexec/bugos-schil-of-plasma)"
+klopt '[ "$(unit_value StartLimitBurst)" -gt $((counted + 1)) ] && [ "$(unit_value StartLimitIntervalSec)" -ge "$window" ] && [ "$window" -gt $((counted * $(unit_value TimeoutSec))) ]' \
+    "schil: systemd allows the starts that bring the classic desktop (limit $(unit_value StartLimitBurst) in $(unit_value StartLimitIntervalSec) s; counted $counted in $window s; a start that hangs takes $(unit_value TimeoutSec) s)"
 # Quick menu (bugos-start-data --snel / --zet): the sound output list reads pw-dump and switches with wpctl and
 # pw-metadata, the added buttons use rfkill, kde-inhibit under systemd-run, NetworkManager, kscreen-doctor, KWin's
 # keyboard layouts and the power profiles on the system bus (tuned-ppd, there is no powerprofilesctl); ip finds the
