@@ -27,6 +27,7 @@ Het startmenu op de taakbalk (QML) roept dit aan en krijgt JSON terug.
 """
 
 import configparser
+import contextlib
 import errno
 import functools
 import getpass
@@ -35,14 +36,18 @@ import mimetypes
 import os
 import pwd
 import re
+import select
 import shutil
+import signal
 import subprocess
 import sys
 import threading
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
+from collections.abc import Iterable, Iterator
 from datetime import datetime
+from itertools import islice
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -131,18 +136,101 @@ def t(nl: str, en: str) -> str:
     return nl if TAAL == "nl" else en
 
 
+# ------------------------------------------------------- a drive that does not answer ----
+# A network drive whose server is off, or a mount that waits for it (x-systemd.automount), keeps whoever looks at a file on it waiting:
+# minutes, or for good. With one recent file there Start had no apps after signing in (B627). So every path that can be on such a drive
+# goes through look_in_time().
+LOOK_TIME = 2.0   # seconds that a drive gets
+# What is in these folders is on the computer itself.
+OWN_FOLDERS = ("/usr/", "/opt/", "/var/lib/flatpak/", f"{HOME}/.local/share/flatpak/")
+
+
+def look_in_time(looks: list[tuple]) -> Iterator:
+    """Start looking now, look(path) for every (look, path), and give what they return (something for JSON), in the same order.
+    None: no answer within LOOK_TIME.
+
+    Another process looks: a wait in the kernel can hold up the end of a program as well (on a FUSE drive not even SIGKILL ends it)."""
+    until = time.monotonic() + LOOK_TIME
+    read, write = os.pipe()
+    with contextlib.suppress(OSError):   # (no room for another process: then nothing answers)
+        if looks and not os.fork():
+            _look(looks, write)
+    os.close(write)
+    return _in_order(len(looks), read, until)
+
+
+def _look(looks: list[tuple], out: int) -> None:
+    """The process that looks: a line [number, answer] for each. A thread for every folder, and for every link: that can lead to
+    another drive. It never returns."""
+    try:
+        os.closerange(3, out)
+        nowhere = os.open(os.devnull, os.O_RDWR)
+        for fd in range(3):   # whoever reads what this program prints would wait for us
+            os.dup2(nowhere, fd)
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)   # nobody reads the answers any more: stop
+        signal.alarm(10)   # nor does anybody wait this long
+        writing, threads = threading.Lock(), []
+
+        def start(work, *args) -> None:
+            threads.append(threading.Thread(target=work, args=args, daemon=True))
+            threads[-1].start()
+
+        def one(number: int, look, path: str) -> None:
+            try:
+                answer = look(path)
+            except (OSError, ValueError):
+                answer = None
+            line = json.dumps([number, answer]).encode() + b"\n"
+            with writing:
+                os.write(out, line)
+
+        def folder(files: list[tuple]) -> None:
+            for file in files:
+                if os.path.islink(file[2]):
+                    start(one, *file)
+                else:
+                    one(*file)
+
+        folders: dict[str, list] = {}
+        for number, (look, path) in enumerate(looks):
+            folders.setdefault(os.path.dirname(path), []).append((number, look, path))
+        for files in folders.values():
+            start(folder, files)
+        for thread in threads:   # (a folder adds its links before it is done)
+            thread.join()
+    finally:
+        os._exit(0)
+
+
+def _in_order(count: int, read: int, until: float) -> Iterator:
+    """The answers that _look writes, each as soon as those before it are there."""
+    found, rest = {}, b""
+    try:
+        for number in range(count):
+            while number not in found and select.select([read], [], [], max(0, until - time.monotonic()))[0]:
+                data = os.read(read, 1 << 16)
+                if not data:
+                    break
+                *lines, rest = (rest + data).split(b"\n")
+                found.update(map(json.loads, lines))
+            yield found.get(number)
+    finally:
+        os.close(read)
+
+
+def not_answering(paths: Iterable[str]) -> set[str]:
+    """Those of these paths that are on a drive that does not answer."""
+    paths = [p for p in dict.fromkeys(paths) if p.startswith("/") and not p.startswith(OWN_FOLDERS)]
+    return {p for p, there in zip(paths, look_in_time([(os.path.exists, p) for p in paths])) if there is None}
+
+
 def app_mappen() -> list[Path]:
     data_home = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share"))
     data_dirs = os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
     extra = ["/var/lib/flatpak/exports/share", str(HOME / ".local/share/flatpak/exports/share")]
-    mappen = [data_home] + [Path(d) for d in data_dirs + extra]
-    gezien, uit = set(), []
-    for m in mappen:
-        p = (m / "applications")
-        if p.is_dir() and p not in gezien:
-            gezien.add(p)
-            uit.append(p)
-    return uit
+    mappen = dict.fromkeys(Path(d, "applications") for d in [data_home, *data_dirs, *extra])
+    silent = not_answering(str(p) for p in mappen if p.is_symlink())
+    return [p for p in mappen if str(p) not in silent and p.is_dir()]
 
 
 # Programma's die een gewone naam krijgen in het startmenu (Flatpaks kun je bij het bouwen niet aanpassen), met
@@ -174,7 +262,7 @@ def try_exec_ok(try_exec: str) -> bool:
 
 def lees_desktop(pad: Path, details: dict | None = None) -> dict | None:
     """Read one .desktop file for the start menu, or None when it must not be shown. When 'details' is given, it
-    gets the file's TryExec under "try_exec" (also when the file is hidden), so the app cache can check it again."""
+    gets the file's TryExec under "try_exec", and the caller looks whether that program is there (alle_apps)."""
     cp = configparser.RawConfigParser(strict=False, interpolation=None)
     cp.optionxform = str
     try:
@@ -199,7 +287,7 @@ def lees_desktop(pad: Path, details: dict | None = None) -> dict | None:
     try_exec = d.get("TryExec", "").strip()
     if details is not None:
         details["try_exec"] = try_exec
-    if not try_exec_ok(try_exec):
+    elif not try_exec_ok(try_exec):
         return None
 
     def lokaal(sleutel: str) -> str:
@@ -386,9 +474,9 @@ def zoeksleutel(tekst: str) -> str:
 # for its data every time it opens. So we keep what we read, per file, and read a file again only when it changed.
 # The cache is thrown away as a whole when anything else the result depends on changes: the language, the desktop,
 # whether quarantine is possible, or this program itself (after a BugOS update).
-# Each entry is [kenmerk, info, try_exec, try_exec_ok]: a file with TryExec (Steam Big Picture) is shown or hidden by
-# whether another program exists, so that check runs again on every cache hit (version 2).
-APPS_CACHE_VERSIE = 3
+# Each entry is [kenmerk, info, try_exec]: a file with TryExec (Steam Big Picture) is shown or hidden by whether another
+# program exists, and that is looked at on every run (version 2).
+APPS_CACHE_VERSIE = 4
 
 
 def apps_cache_pad() -> Path:
@@ -449,33 +537,40 @@ def _apps_cache_schrijven(waarde: dict) -> None:
 
 def alle_apps() -> list[dict]:
     apps: dict[str, dict] = {}
+    needs: dict[str, str] = {}   # id -> TryExec
     sleutel = _apps_cache_sleutel()
     oud = _apps_cache_lezen(sleutel)
     nieuw: dict[str, list] = {}
-    for map_ in app_mappen():
-        for pad in sorted(map_.rglob("*.desktop")):
-            app_id = str(pad.relative_to(map_)).replace("/", "-")
-            if app_id in apps:
-                continue  # eerste map wint (gebruiker > systeem)
-            kenmerk = _bestand_kenmerk(pad)
-            bewaard = oud.get(str(pad))
-            if (kenmerk is not None and isinstance(bewaard, list) and len(bewaard) == 4 and bewaard[0] == kenmerk
-                    and isinstance(bewaard[2], str) and try_exec_ok(bewaard[2]) == bewaard[3]):
-                info, try_exec = bewaard[1], bewaard[2]
-            else:
-                details: dict = {}
-                info = lees_desktop(pad, details)
-                try_exec = details.get("try_exec", "")
-            if kenmerk is not None:
-                nieuw[str(pad)] = [kenmerk, info, try_exec, try_exec_ok(try_exec)]
-            if info:
-                info["id"] = app_id
-                apps[app_id] = info
-            else:
-                apps[app_id] = {}  # verborgen: ook niet uit een latere map halen
+    files = [(map_, pad) for map_ in app_mappen() for pad in sorted(map_.rglob("*.desktop"))]
+    silent = not_answering(str(pad) for _map, pad in files if pad.is_symlink())
+    for map_, pad in files:
+        app_id = str(pad.relative_to(map_)).replace("/", "-")
+        if app_id in apps or str(pad) in silent:
+            continue  # eerste map wint (gebruiker > systeem)
+        kenmerk = _bestand_kenmerk(pad)
+        bewaard = oud.get(str(pad))
+        if (kenmerk is not None and isinstance(bewaard, list) and len(bewaard) == 3 and bewaard[0] == kenmerk
+                and isinstance(bewaard[2], str)):
+            info, try_exec = bewaard[1:]
+        else:
+            details: dict = {}
+            info = lees_desktop(pad, details)
+            try_exec = details.get("try_exec", "")
+        if kenmerk is not None:
+            nieuw[str(pad)] = [kenmerk, info, try_exec]
+        if info:
+            info["id"] = app_id
+            needs[app_id] = try_exec
+        apps[app_id] = info or {}   # verborgen: ook niet uit een latere map halen
     if nieuw != oud:
         _apps_cache_schrijven({"sleutel": sleutel, "bestanden": nieuw})
-    return sorted((a for a in apps.values() if a), key=lambda a: a["naam"].lower())
+    # All programs and icons with a path at once. An icon that does not answer would hold up the whole shell, which draws it.
+    icons = [x for a in apps.values() if a for x in (a, *a["acties"])]
+    silent = not_answering([*needs.values(), *(x["icoon"] for x in icons)])
+    for x in icons:
+        if x["icoon"] in silent:
+            x["icoon"] = "application-x-executable"
+    return sorted((a for i, a in apps.items() if a and needs[i] not in silent and try_exec_ok(needs[i])), key=lambda a: a["naam"].lower())
 
 
 def instellingen_apps() -> list[dict]:
@@ -697,7 +792,9 @@ def path_pin(pad: str) -> dict | None:
     is not installed right now.
 
     soort 'map' (a folder) or 'bestand' (a file): the start menu opens those with --open (xdg-open), not as an app.
-    A .desktop file outside the app folders (a starter on the desktop) is an app: same tile as in All apps."""
+    A .desktop file outside the app folders (a starter on the desktop) is an app: same tile as in All apps.
+
+    It looks at files, so only through look_in_time()."""
     p = Path(pad)
     try:
         if not p.exists():
@@ -708,6 +805,7 @@ def path_pin(pad: str) -> dict | None:
     if not is_map and p.suffix == ".desktop":
         info = lees_desktop(p)
         if info:
+            os.path.exists(info["icoon"])   # no answer: then the shell does not get it either, which draws it
             info.update(id=pad, pad=pad, vastgezet=True, op_taakbalk=False, verwijder="")
             return info
     if is_map:
@@ -724,13 +822,13 @@ def path_pin(pad: str) -> dict | None:
     }
 
 
-def favorieten(apps: list[dict]) -> list[dict]:
-    ids = favoriet_ids()
+def favorieten(apps: list[dict], ids: list[str], pins: Iterator) -> list[dict]:
+    """The pinned apps, folders and files. ids: favoriet_ids(); pins: path_pin() of the paths among them, in that order."""
     per_id = {a["id"]: a for a in apps}
     uit, gezien = [], set()
     for i in ids:
         if is_pin_path(i):
-            pin = path_pin(i)
+            pin = next(pins)
             if pin is not None and i not in gezien:
                 gezien.add(i)
                 uit.append(pin)
@@ -776,7 +874,7 @@ def favoriet_zet(app_id: str, aan: bool) -> bool:
         if aan:
             if app_id in ids:
                 return True
-            if not os.path.exists(app_id):
+            if not next(look_in_time([(os.path.exists, app_id)])):
                 return False
             return schrijf_json(favorieten_bestand(), ids + [app_id])
         return schrijf_json(favorieten_bestand(), [i for i in ids if i != app_id])
@@ -916,8 +1014,13 @@ def start_actie(pad: str, actie_id: str) -> bool:
 def gegevens() -> dict:
     """Alles voor het startmenu. Per app ook of hij vastgezet is op Start ('vastgezet') en op de taakbalk
     ('op_taakbalk'), zodat het menu van de rechtermuisknop 'Vastmaken' of 'Losmaken' kan zeggen."""
+    # What you pinned or opened, and your photo: looked at while the list of apps is made.
+    ids = favoriet_ids()
+    pins = look_in_time([(path_pin, i) for i in ids if is_pin_path(i)])
+    recent = recent_looks()
+    photos = look_in_time([(user_photo, p) for p in photo_paths()])
     apps = alle_apps()
-    favs = favorieten(apps)
+    favs = favorieten(apps, ids, pins)
     vast = {a["id"] for a in favs}
     taakbalk = taakbalk_ids()
     for a in apps:
@@ -926,11 +1029,11 @@ def gegevens() -> dict:
     return {
         "apps": apps + instellingen_apps() + instellingen_los(),
         "favorieten": favs,
-        "recent": recente_bestanden(),
+        "recent": recente_bestanden(recent),
         # "Remember the files you opened" (Settings > Privacy): off, and bugos-shell keeps no list of the apps you
         # used last either (Start, "Recently used").
         "onthoud_recent": recent_onthouden(),
-        "gebruiker": gebruiker(),
+        "gebruiker": gebruiker(photos),
         # Is er een takenlijst op de taakbalk om apps aan vast te maken (en kan bugos-panel dat)?
         "taakbalk_kan": taakbalk is not None and bool(shutil.which("bugos-panel")),
     }
@@ -971,53 +1074,61 @@ def bestand_icoon(pad: Path) -> str:
     return soort.replace("/", "-") if soort else "text-x-generic"
 
 
-def recente_bestanden(max_aantal: int = 8) -> list[dict]:
+def recent_file(path: str) -> dict | None:
+    pad = Path(path)
+    if not pad.exists():
+        return None
+    return {"naam": visible_name(pad.name), "pad": path, "map": map_naam(pad.parent), "icoon": bestand_icoon(pad)}
+
+
+def recent_looks() -> Iterator:
+    """recent_file() of everything in the lists of recent files, the newest first (look_in_time)."""
     if not recent_onthouden():
-        return []
+        return iter(())
     # Ook die van apps uit de Winkel (Flatpak: LibreOffice, VLC, ...): die schrijven hun lijst in hun eigen map (U113).
     lijsten = [Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / "recently-used.xbel"]
-    lijsten += sorted((HOME / ".var" / "app").glob("*/data/recently-used.xbel"))
-    bookmarks = []
+    with contextlib.suppress(OSError):
+        eigen = sorted(e.path for e in os.scandir(HOME / ".var" / "app"))
+        silent = not_answering(p for p in eigen if os.path.islink(p))
+        lijsten += [Path(p, "data", "recently-used.xbel") for p in eigen if p not in silent]
+    items = set()
     for xbel in lijsten:
         try:
-            bookmarks += list(ET.parse(xbel).getroot().iter("bookmark"))
+            bookmarks = list(ET.parse(xbel).getroot().iter("bookmark"))
         except (OSError, ET.ParseError):
             continue
-    items = []
-    for b in bookmarks:
-        url = urlparse(b.get("href", ""))
-        if url.scheme != "file":
-            continue
-        pad = Path(unquote(url.path))
-        if pad.exists():
-            items.append((b.get("modified") or b.get("visited") or "", pad))
-    items.sort(reverse=True)
-    uit, gezien = [], set()
-    for _, pad in items:
-        if pad in gezien:
-            continue
-        gezien.add(pad)
-        uit.append({"naam": visible_name(pad.name), "pad": str(pad), "map": map_naam(pad.parent), "icoon": bestand_icoon(pad)})
-        if len(uit) >= max_aantal:
-            break
-    return uit
+        for b in bookmarks:
+            url = urlparse(b.get("href", ""))
+            if url.scheme == "file":
+                items.add((b.get("modified") or b.get("visited") or "", str(Path(unquote(url.path)))))
+    mimetypes.init()   # once here, not in every thread that looks
+    return look_in_time([(recent_file, p) for p in dict.fromkeys(p for _, p in sorted(items, reverse=True))])
 
 
-def gebruiker() -> dict:
+def recente_bestanden(found: Iterator | None = None, max_aantal: int = 8) -> list[dict]:
+    return list(islice(filter(None, found or recent_looks()), max_aantal))
+
+
+def photo_paths() -> list[str]:
+    # Eerst die van AccountsService (die verandert Instellingen > Gebruikers), dan een oude ~/.face.icon.
+    kandidaten = [Path(os.environ.get("BUGOS_ACCOUNTS_ICONEN", "/var/lib/AccountsService/icons")) / getpass.getuser(), HOME / ".face.icon"]
+    return [str(k) for k in kandidaten if os.path.lexists(k)]
+
+
+def user_photo(path: str) -> list:
+    return [path, int(os.stat(path).st_mtime)]
+
+
+def gebruiker(photos: Iterator) -> dict:
+    """photos: user_photo() of photo_paths()."""
     naam = getpass.getuser()
     try:
         volledig = pwd.getpwnam(naam).pw_gecos.split(",")[0] or naam
     except KeyError:
         volledig = naam
-    # Eerst die van AccountsService (die verandert Instellingen > Gebruikers), dan een oude ~/.face.icon.
-    kandidaten = [Path(os.environ.get("BUGOS_ACCOUNTS_ICONEN", "/var/lib/AccountsService/icons")) / naam, HOME / ".face.icon"]
-    foto = next((k for k in kandidaten if k.exists()), None)
-    try:
-        tijd = int(foto.stat().st_mtime) if foto else 0
-    except OSError:
-        tijd = 0
+    foto, tijd = next(filter(None, photos), ("", 0))
     # 'tijd': een nieuwe foto heeft dezelfde bestandsnaam; met de tijd erbij laadt het startmenu hem opnieuw (U112).
-    return {"naam": volledig, "foto": str(foto) if foto else "", "foto_tijd": tijd}
+    return {"naam": volledig, "foto": foto, "foto_tijd": tijd}
 
 
 ANSWER_TIME = 5.0   # seconds a program gets to answer

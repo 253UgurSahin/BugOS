@@ -534,6 +534,92 @@ klopt([p["naam"] for p in _pins128] == ["Photos \ufffdgpj", _marked, _marked]
       and [a["naam"] for a in _pins128[2]["acties"]] == [f"New {_marked}"]
       and [p["pad"] for p in _pins128] == [str(_b128), str(_b128 / _turned), str(_b128 / "starter.desktop")],
       f"B128: and so has a pinned folder, file or starter ({ascii(_pins128)})")
+# B627: a network drive whose server is off does not answer: whoever looks at a file on it waits for good. With a recent file or a
+# pinned folder on such a drive Start got no apps at all. The same with a starter that is a link to it, or that has its program or its
+# icon there, and with the photo of the user.
+_nas, _here, _home627 = TMP / "nas", TMP / "thuis627" / "Documenten", TMP / "thuis627"
+_apps627 = _home627 / ".local" / "share" / "applications"
+for _d627 in (_nas / "Photos", _here, _apps627, _home627 / ".config" / "bugos"):
+    _d627.mkdir(parents=True)
+for _f627 in (_nas / "report.odt", _nas / "Photos" / "sea.jpg", _nas / "icon.png", _here / "letter.odt", _here / "icon.png"):
+    _f627.write_text("x")
+for _n627, _more627 in (("Here", f"Icon={_here / 'icon.png'}"),
+                        ("Icon there", f"Icon={_nas / 'icon.png'}\nActions=new;\n[Desktop Action new]\nName=New\nExec=true\n"
+                                       f"Icon={_nas / 'icon.png'}"),
+                        ("Program there", f"TryExec={_nas / 'tool.AppImage'}")):
+    (_apps627 / f"{_n627}.desktop").write_text(f"[Desktop Entry]\nType=Application\nName={_n627}\nExec=true\n{_more627}\n")
+(_nas / "tool.AppImage").write_text("#!/bin/sh\n")
+(_nas / "tool.AppImage").chmod(0o755)
+(_nas / "link.desktop").write_text("[Desktop Entry]\nType=Application\nName=Link\nExec=true\n")
+(_apps627 / "link.desktop").symlink_to(_nas / "link.desktop")
+(_home627 / "NAS").symlink_to(_nas)
+(_nas / "applications").mkdir()
+(_nas / "applications" / "shared.desktop").write_text("[Desktop Entry]\nType=Application\nName=Shared\nExec=true\n")
+(_home627 / "share").mkdir()
+(_home627 / "share" / "applications").symlink_to(_nas / "applications")
+(_nas / "me.png").write_text("x")
+(_home627 / ".face.icon").symlink_to(_nas / "me.png")
+(_home627 / ".local" / "share" / "recently-used.xbel").write_text('<?xml version="1.0"?><xbel version="1.0">' + "".join(
+    f'<bookmark href="{p.as_uri()}" modified="2026-11-0{n}T10:00:00Z"/>'
+    for n, p in ((9, _nas / "report.odt"), (8, _nas / "Photos" / "sea.jpg"), (7, _here / "letter.odt"), (6, _here / "gone.odt")))
+    + "</xbel>")
+_pinned627 = _home627 / ".config" / "bugos" / "favorieten.json"
+_pinned627.write_text(json.dumps([str(_nas / "Photos"), str(_home627 / "NAS"), str(_here), "firefox.desktop"]))
+_silent627 = TMP / "silent.py"      # runs a program for which nothing on that drive answers, also not through a link
+_silent627.write_text(f"""import builtins, io, os, runpy, sys, threading
+readlink = os.readlink
+def silent(real, follows):
+    def ask(path, *a, **k):
+        where = "" if isinstance(path, int) else os.fspath(path)
+        try:
+            where = readlink(where) if follows and where and k.get("follow_symlinks", True) else where
+        except OSError:
+            pass
+        if where.startswith({str(_nas)!r}):
+            threading.Event().wait()
+        return real(path, *a, **k)
+    return ask
+for name in ("lstat", "readlink", "stat", "access", "listdir", "scandir", "open"):
+    setattr(os, name, silent(getattr(os, name), name not in ("lstat", "readlink")))
+builtins.open = io.open = silent(open, True)
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+""")
+
+
+def _start627(*through: str, do: tuple = ()) -> dict | None:
+    """What is in Start; None without an answer."""
+    env = dict(os.environ, HOME=str(_home627), PATH=f"{NEP}:{PAD}", XDG_DATA_DIRS=f"{TMP / 'sys-share'}:{_home627 / 'share'}",
+               LC_ALL="nl_NL.UTF-8", BUGOS_ACCOUNTS_ICONEN=str(TMP / "no-icons"),
+               **{f"XDG_{x}_HOME": str(_home627 / y) for x, y in (("DATA", ".local/share"), ("CONFIG", ".config"), ("CACHE", ".cache"))})
+    try:
+        out = subprocess.run([sys.executable, *through, str(SCRIPT), *do], capture_output=True, text=True, timeout=20, env=env, check=True)
+    except subprocess.TimeoutExpired:
+        return None
+    data = json.loads(out.stdout)
+    return {"recent": [(r["naam"], r["map"], r["icoon"]) for r in data["recent"]], "pinned": [f["naam"] for f in data["favorieten"]],
+            "apps": {a["naam"]: [Path(x["icoon"]).name for x in (a, *a["acties"])] for a in data["apps"]
+                     if a["naam"] in ("Here", "Icon there", "Program there", "Link", "Shared")},
+            "photo": Path(data["gebruiker"]["foto"]).name, **({"said": data["kop"]} if "kop" in data else {})}
+
+
+_letter627, _app627 = ("letter.odt", "Documenten", "application-vnd.oasis.opendocument.text"), "application-x-executable"
+_seen627 = _start627()
+klopt(_seen627 == {"recent": [("report.odt", str(_nas), _letter627[2]), ("sea.jpg", str(_nas / "Photos"), "image-jpeg"), _letter627],
+                   "pinned": ["Photos", "NAS", "Documenten", "Firefox"], "photo": ".face.icon",
+                   "apps": {"Here": ["icon.png"], "Icon there": ["icon.png"] * 2,
+                            **dict.fromkeys(("Link", "Program there", "Shared"), [_app627])}},
+      f"B627: with the drive on, Start has what is on it ({_seen627})")
+_rest627 = {"recent": [_letter627], "pinned": ["Documenten", "Firefox"], "photo": "",
+            "apps": {"Here": ["icon.png"], "Icon there": [_app627] * 2}}
+shutil.rmtree(_home627 / ".cache")
+for _time627 in ("the first time", "with the list of apps from the last time"):
+    _now627 = _start627(str(_silent627))
+    klopt(_now627 == _rest627, f"B627: a drive that does not answer, {_time627}: Start has the rest ({_now627})")
+_now627 = _start627(str(_silent627), do=("--vastzetten", str(_nas / "report.odt")))
+klopt(_now627 == _rest627 | {"said": "Vastmaken aan Start lukte niet"}, f"B627: pinning a file on it says that it did not work ({_now627})")
+_now627 = _start627()
+klopt(_now627 == _seen627, f"B627: when the drive answers again, everything is back ({_now627})")
 
 # A-11 (VM-test): 'Game mode' (twee woorden), 'gamemode' en 'gamen' vinden ook 'Game-modus aan/uit', niet alleen
 # de pagina van Instellingen. Het startmenu zoekt elk woord los in 'zoek', dus elk woord moet erin staan.
