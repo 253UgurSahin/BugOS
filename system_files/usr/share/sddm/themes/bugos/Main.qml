@@ -375,15 +375,18 @@ Rectangle {
     }
 
     // ------------------------------------------------------------------------------------- het inlogvak
+    // As wide as the screen allows, with everything in the middle: a long name or a row of many people does not push the
+    // password field aside. A message under the field does not move it either.
     ColumnLayout {
         id: blok
         objectName: "inlogBlok"
+        readonly property real fieldWidth: Math.min(width, 300)
         visible: root.hoofd
         onVisibleChanged: if (visible) root.focusField()   // the box came to this monitor
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: Math.round(root.height * 0.13)
-        width: Math.min(parent.width - 48, 300)
+        anchors.verticalCenterOffset: Math.round(root.height * 0.13) + (meldingTekst.visible ? (meldingTekst.height + spacing) / 2 : 0)
+        width: parent.width - 48
         spacing: 12
 
         // Je foto, of de eerste letter van je naam in een rode cirkel. Geen gloed of ringen eromheen.
@@ -399,7 +402,9 @@ Rectangle {
             objectName: "naam"
             visible: userModel.count > 0
             Layout.alignment: Qt.AlignHCenter
+            Layout.maximumWidth: blok.width
             Layout.bottomMargin: 6
+            elide: Text.ElideRight
             text: root.gebruikerEchteNaam || root.gebruikerNaam
             color: "white"
             font.pixelSize: 20
@@ -410,7 +415,8 @@ Rectangle {
         // Geen lijst met gebruikers (verborgen of te veel): dan typ je je inlognaam.
         Rectangle {
             visible: userModel.count === 0
-            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: blok.fieldWidth
             Layout.preferredHeight: 44
             radius: 22
             color: Qt.rgba(1, 1, 1, naamVeld.activeFocus ? 0.26 : 0.2)
@@ -437,7 +443,8 @@ Rectangle {
         // Het wachtwoordveld: een pil met het oog, Caps Lock en de pijl om in te loggen.
         Rectangle {
             id: veldVlak
-            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: blok.fieldWidth
             Layout.preferredHeight: 44
             radius: 22
             color: Qt.rgba(1, 1, 1, wachtwoord.activeFocus ? 0.26 : 0.2)
@@ -528,8 +535,10 @@ Rectangle {
         }
 
         Text {
+            id: meldingTekst
             objectName: "melding"
-            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: blok.fieldWidth
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             visible: text !== ""
@@ -548,10 +557,11 @@ Rectangle {
         }
 
         // Meer mensen op deze computer: hun foto's; klik om te wisselen (of pijltje omhoog en omlaag).
-        Row {
+        Grid {
             id: gebruikersRij
             objectName: "gebruikersRij"
             visible: userModel.count > 1
+            columns: Math.min(userModel.count, Math.floor((Math.min(blok.width, 620) + spacing) / (48 + spacing)))
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 8
             spacing: 14

@@ -333,12 +333,15 @@ Item {
     }
 
     // ------------------------------------------------------------------------------------- name and password
+    // As wide as the screen allows, with everything in the middle: a long name does not push the password field aside. A
+    // message under the field does not move it either.
     ColumnLayout {
         id: blok
         objectName: "invoerBlok"
+        readonly property real fieldWidth: Math.min(width, 380)
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: -20
-        width: Math.min(parent.width - 48, 380)
+        anchors.verticalCenterOffset: -20 + (meldingTekst.visible ? (meldingTekst.height + spacing) / 2 : 0)
+        width: parent.width - 48
         spacing: 16
         opacity: root.invoer || root.zonderWachtwoord ? 1 : 0
         // At once, not with the first frame of the fade: a field that is not on the screen yet takes no keys, and the letters
@@ -411,6 +414,8 @@ Item {
         }
         Text {
             Layout.alignment: Qt.AlignHCenter
+            Layout.maximumWidth: blok.width
+            elide: Text.ElideRight
             text: kscreenlocker_userName || ""
             color: "white"
             font.pixelSize: Math.round(28 * root.schaal)
@@ -422,7 +427,8 @@ Item {
         Rectangle {
             id: veldVlak
             visible: !root.zonderWachtwoord
-            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: blok.fieldWidth
             Layout.preferredHeight: Math.round(52 * root.schaal)
             radius: height / 2
             color: Qt.rgba(1, 1, 1, 0.92)
@@ -537,7 +543,8 @@ Item {
         Text {
             id: meldingTekst
             objectName: "melding"
-            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: blok.fieldWidth
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             text: {

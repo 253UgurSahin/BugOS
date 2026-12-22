@@ -30,7 +30,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (  # noqa: E402
-    Property, QAbstractListModel, QDate, QDateTime, QLocale, QModelIndex, QObject, QPoint, Qt, QTime, QUrl, Signal, Slot,
+    Property, QAbstractListModel, QDate, QDateTime, QLocale, QModelIndex, QObject, QPoint, Qt, QRectF, QTime, QUrl, Signal, Slot,
 )
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtQuick import QQuickView  # noqa: E402
@@ -510,6 +510,55 @@ wacht()
 klopt(zoek(view5.rootObject(), "naam").property("text") == "Bugie Lieveheer" and foto("foto") == "",
       f"the big circle too, after choosing someone without a photo ({foto('foto')!r})")
 view5.close()
+
+# A long name or a row of many people made the sign-in box wider, and then the password field was not in the middle any more,
+# or partly off a small screen (B216).
+LONG_NAME = "Maria-Francesca van der Bergen-Hoogendoorn de la Cruz Rodriguez"
+
+
+def people(n: int, name: str = "Person") -> list[dict]:
+    return [{"name": f"user{i}", "realName": f"{name} {i}", "icon": "", "needsPassword": True, "homeDir": f"/home/user{i}"}
+            for i in range(n)]
+
+
+def place(view, item) -> QRectF:
+    return item.mapRectToItem(view.rootObject(), QRectF(0, 0, item.width(), item.height()))
+
+
+_wrong, _field_moves = {}, {}
+for _what, _users in (("2 people", people(2)), ("6 people", people(6)), ("9 people", people(9)), ("24 people", people(24)),
+                      ("a long name", people(1, LONG_NAME))):
+    _view, _sddm, _ = laad(_users, SESSIES, laatste_gebruiker="user0")
+    _root = _view.rootObject()
+    for _size in ((1280, 800), (1024, 600), (540, 960)):
+        _view.resize(*_size)
+        wacht(120)
+        _screen = QRectF(20, 20, _size[0] - 40, _size[1] - 40)
+        _field, _name = place(_view, zoek(_root, "wachtwoord").parentItem()), place(_view, zoek(_root, "naam"))
+        _faces = [place(_view, zoek(_root, f"gebruiker-{i}")) for i in range(len(_users))] if len(_users) > 1 else []
+        _row = _faces[0].united(_faces[-1]) if _faces else _field
+        for _part, _rect in (("the field", _field), ("the name", _name), ("the people", _row)):
+            if not _screen.contains(_rect):
+                _wrong[f"{_what}, {_size[0]}x{_size[1]}: {_part} is off the screen"] = _rect.getRect()
+            elif _part != "the people" and abs(_rect.center().x() - _size[0] / 2) > 1:
+                _wrong[f"{_what}, {_size[0]}x{_size[1]}: {_part} is not in the middle"] = round(_rect.center().x() - _size[0] / 2)
+        if any(a.intersects(b) for i, a in enumerate(_faces) for b in [*_faces[i + 1:], _field, _name]):
+            _wrong[f"{_what}, {_size[0]}x{_size[1]}: people over each other"] = [f.getRect() for f in _faces[:3]]
+    # A message under the field does not move the field while you type in it.
+    _sddm.loginFailed.emit()
+    kde_keyboard.press_caps_lock()
+    wacht(600)
+    _after = place(_view, zoek(_root, "wachtwoord").parentItem())
+    if not zoek(_root, "melding").property("visible") or abs(_after.y() - _field.y()) > 1:
+        _field_moves[_what] = _after.y() - _field.y()
+    kde_keyboard.press_caps_lock()
+    if FOTO:
+        _view.resize(1024, 600)
+        wacht()
+        _view.grabWindow().save(f"{FOTO}/signin-{_what.replace(' ', '-')}.png")
+    _view.close()
+klopt(not _wrong, f"a long name or many people: the password field stays in the middle and everything on the screen ({_wrong})")
+klopt(not _field_moves, f"a message does not move the password field ({_field_moves})")
 
 # Het thema, de instelling en het vangnet
 meta = configparser.ConfigParser()

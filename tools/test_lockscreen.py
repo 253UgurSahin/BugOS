@@ -204,6 +204,47 @@ kde_keyboard.press_caps_lock()
 wacht(100)
 klopt("Caps Lock" not in kind("melding").property("text"), "Caps Lock is off again: that line is gone")
 
+# A long name made the block wider, and then the password field was not in the middle any more, or partly off a small screen.
+# And a message under the field pushed the field up while you typed in it (B216).
+from PySide6.QtCore import QRectF  # noqa: E402
+
+LONG_NAME = "Maria-Francesca van der Bergen-Hoogendoorn de la Cruz Rodriguez"
+
+
+def place(item) -> QRectF:
+    return item.mapRectToItem(root, QRectF(0, 0, item.width(), item.height()))
+
+
+def shown_name():
+    """The text with the name in the block: the only one with that text."""
+    return next(i for i in kind("invoerBlok").childItems() if i.property("text") == ctx.contextProperty("kscreenlocker_userName"))
+
+
+_wrong, _moves = {}, {}
+for _who in ("bugie", LONG_NAME):
+    ctx.setContextProperty("kscreenlocker_userName", _who)
+    for _size in ((1280, 800), (1024, 600), (540, 960)):
+        view.resize(*_size)
+        wacht(150)
+        _before = place(veld.parentItem())
+        for _part, _rect in (("the field", _before), ("the name", place(shown_name()))):
+            if not QRectF(20, 20, _size[0] - 40, _size[1] - 40).contains(_rect):
+                _wrong[f"{_who[:5]}, {_size[0]}x{_size[1]}: {_part} is off the screen"] = _rect.getRect()
+            elif abs(_rect.center().x() - _size[0] / 2) > 1:
+                _wrong[f"{_who[:5]}, {_size[0]}x{_size[1]}: {_part} is not in the middle"] = round(_rect.center().x() - _size[0] / 2)
+        kde_keyboard.press_caps_lock()
+        wacht(100)
+        if not kind("melding").property("visible") or abs(place(veld.parentItem()).y() - _before.y()) > 1:
+            _moves[f"{_who[:5]}, {_size[0]}x{_size[1]}"] = place(veld.parentItem()).y() - _before.y()
+        if FOTO and _size[0] == 1024:
+            view.grabWindow().save(f"{FOTO}/lock-{_who[:5]}.png")
+        kde_keyboard.press_caps_lock()
+view.resize(1280, 800)
+ctx.setContextProperty("kscreenlocker_userName", "bugie")
+wacht(100)
+klopt(not _wrong, f"a long name: the password field stays in the middle, and all of it is on the screen ({_wrong})")
+klopt(not _moves, f"a message does not move the password field ({_moves})")
+
 # Escape verbergt en wist
 veld.setProperty("text", "half")
 QTest.keyClick(view, Qt.Key.Key_Escape)
