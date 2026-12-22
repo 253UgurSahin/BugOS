@@ -277,7 +277,8 @@ def lp_command(c: Choice, path: str, title: str = "", ppd: dict | None = None,
                page_count: int = 0, apply_ranges: bool = False) -> list[str]:
     """The lp command for this choice. ppd: the printer's own names, as bugos_config.printer_keuzes found them
     ({'two_sided': {'een': 'None', 'twee': 'DuplexNoTumble'}, 'color': {'kleur': 'RGB', 'zw': 'Gray'}}); without
-    them the standard IPP names, which every CUPS printer understands.
+    them the standard IPP names, which every CUPS printer understands, and only for what was chosen: a printer that is
+    set to two sides stays so when the window has nothing to choose there.
     apply_ranges: let CUPS pick the pages, for a document that was finished before you chose them (other documents
     have only those pages already)."""
     cmd = ["lp", "-d", c.printer, "-n", str(c.copies), "-o", "collate=true"]
@@ -287,8 +288,8 @@ def lp_command(c: Choice, path: str, title: str = "", ppd: dict | None = None,
     sides = ppd.get("two_sided") or {}
     if sides:
         cmd += ["-o", f"Duplex={sides['twee'] if c.two_sided else sides['een']}"]
-    else:
-        cmd += ["-o", "sides=two-sided-long-edge" if c.two_sided else "sides=one-sided"]
+    elif c.two_sided:
+        cmd += ["-o", "sides=two-sided-long-edge"]
     colors = ppd.get("color") or {}
     if colors:
         cmd += ["-o", f"ColorModel={colors['kleur'] if c.color else colors['zw']}"]

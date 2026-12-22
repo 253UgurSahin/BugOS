@@ -239,7 +239,9 @@ class PrintDialog(QDialog):
         self.copies_changed()
         self.printer.setFocus()
         self.printer.currentIndexChanged.connect(lambda _i: self.printer_changed())
-        self.paper.activated.connect(lambda _i: self.changed.add("paper"))
+        for name, signal in (("paper", self.paper.activated), ("color", self.color.activated),
+                             ("two_sided", self.two_sided.clicked)):
+            signal.connect(lambda _now, name=name: self.changed.add(name))
         self.pages.currentIndexChanged.connect(lambda _i: self.update_state())
         self.ranges.textChanged.connect(lambda _t: self.ranges_typed())
         self.show_printer()
@@ -326,7 +328,8 @@ QLabel#fout {{ color: {K['fout']}; }}
             self.show_printer()
 
     def show_printer(self) -> None:
-        """The rows as the chosen printer has them. Until that is known they stay as they were."""
+        """The rows as the chosen printer has them. Until that is known they stay as they were. Paper, colour and sides
+        start as the printer is set to in Settings, unless the app asked for something else or you changed it here."""
         is_pdf = self.printer.currentData() == PDF
         p = self.current_printer()
         self.copies_row.setVisible(not is_pdf)
@@ -340,6 +343,11 @@ QLabel#fout {{ color: {K['fout']}; }}
             mine = self.paper.currentData() if is_pdf or "paper" in self.changed else None
             self._fill_papers(papers, next((k for k in (mine, self.req.get("paper"), own) if k in papers), "A4"))
             can_two = bool(opts and opts.zijden is not None)
+            if "two_sided" not in self.changed:
+                self.two_sided.setChecked(self.req.get("two_sided", bool(opts and opts.zijden == "twee")))
+            if "color" not in self.changed:
+                gray = bool(opts and opts.kleur == "zw")
+                self.color.setCurrentIndex(self.color.findData(self.req.get("color", not gray)))
             self.ppd = {}
             if can_two:
                 self.ppd["two_sided"] = dict(opts.zijden_waarde)

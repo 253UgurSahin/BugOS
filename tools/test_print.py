@@ -279,6 +279,49 @@ klopt(not _words and _first == ("Opslaan als PDF", "", True) and looks(d6) == _f
 for w in (d5, d6):
     w.close()
 
+# B505: Settings says of the printer's sides and colour "These choices are used every time", but this window always
+# started with one side and colour, and sent that to the printer.
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+
+def sides_and_colour(window: PrintDialog) -> tuple:
+    """What the window shows, and what goes to lp."""
+    ready(window)
+    choice = window.choice()
+    command = bp.lp_command(choice, "x.pdf", "", choice.extra.get("ppd"))
+    return (window.two_sided.isChecked(), window.color.currentData(),
+            [x for x in command if x.startswith(("Duplex=", "ColorModel=", "sides=", "print-color-mode="))])
+
+
+bi.printer_opties("HP_LaserJet")
+bi.zet_printer_opties("HP_LaserJet", {"Duplex": "DuplexNoTumble", "ColorModel": "Gray"})
+d7 = PrintDialog({"title": "Brief"})
+d7.show()
+_own = sides_and_colour(d7)
+klopt(_own == (True, False, ["Duplex=DuplexNoTumble", "ColorModel=Gray"]),
+      f"B505: the window starts with the sides and the colour that the printer is set to ({_own})")
+d7.printer.setCurrentIndex(1)
+_other = sides_and_colour(d7)
+klopt(_other == (False, True, ["ColorModel=RGB"]),
+      f"B505: another printer: its own settings, and nothing about sides when there is nothing to choose ({_other})")
+d7.printer.setCurrentIndex(0)
+d7.two_sided.click()
+QTest.keyClick(d7.color, Qt.Key.Key_Up)
+d7.printer.setCurrentIndex(1)
+ready(d7)
+d7.printer.setCurrentIndex(0)
+_mine = sides_and_colour(d7)
+klopt(_mine == (False, True, ["Duplex=None", "ColorModel=RGB"]),
+      f"B505: what you choose yourself stays, also after a look at another printer ({_mine})")
+d8 = PrintDialog({"title": "Brief", "two_sided": False, "color": True})
+_asked = sides_and_colour(d8)
+klopt(_asked == (False, True, ["Duplex=None", "ColorModel=RGB"]),
+      f"B505: an app that asks for one side and colour gets that ({_asked})")
+bi.zet_printer_opties("HP_LaserJet", {"Duplex": "None", "ColorModel": "RGB"})
+for w in (d7, d8):
+    w.close()
+
 print("== 2b. BugOS's own apps (PDF reader, Text editor) print with the same window")
 klopt(bp.page_list(bp.Choice(), 5) is None and bp.page_list(bp.Choice(pages="current"), 5, 3) == [3]
       and bp.page_list(bp.Choice(pages="ranges", ranges="4-9, 1, 2-3"), 5) == [0, 1, 2, 3, 4]
