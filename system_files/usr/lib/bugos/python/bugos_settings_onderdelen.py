@@ -91,6 +91,24 @@ class Klusje(QRunnable):
             return 0
 
 
+def _start(job: Klusje) -> None:
+    """These jobs wait for other programs, and need no processor for that. Qt runs as many as the processor has threads: with two
+    of them, looking for updates and for networks kept every other page empty (B423)."""
+    pool = QThreadPool.globalInstance()
+    pool.setMaxThreadCount(max(16, pool.maxThreadCount()))
+    pool.start(job)
+
+
+def still_reading(page: QWidget) -> bool:
+    """Is there work in the background for this page, or for a part of it, that is not ready yet?"""
+    for owner, _done, _work in list(answers().asked.values()):
+        while owner is not None and owner is not page and isValid(owner):
+            owner = owner.parent()
+        if owner is page:
+            return True
+    return False
+
+
 def run_dialog(dialog: QDialog) -> int:
     """exec() a dialog made for one question, and delete it once the caller is done with it (when control is back
     in the event loop). A closed dialog with a parent otherwise stays in memory, hidden, for as long as Settings is
@@ -107,7 +125,7 @@ def op_achtergrond(ouder: QObject, werk, klaar) -> None:
     in a moment: in_order. Something that takes minutes: in_own_thread.)"""
     if getattr(ouder, "_reading", False):
         klaar = ouder.busy_with("read", klaar)
-    QThreadPool.globalInstance().start(Klusje(answers().expect(ouder, klaar, werk)))
+    _start(Klusje(answers().expect(ouder, klaar, werk)))
 
 
 def in_order(ouder: QObject, werk, klaar) -> None:
@@ -121,7 +139,7 @@ def in_order(ouder: QObject, werk, klaar) -> None:
             _waiting[place].append(number)
             return
         _waiting[place] = []
-    QThreadPool.globalInstance().start(Klusje(number, place))
+    _start(Klusje(number, place))
 
 
 def in_own_thread(ouder: QObject, werk, klaar) -> None:

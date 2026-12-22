@@ -358,6 +358,7 @@ class Jump:
     TICK = 60        # ms
     TRIES = 50       # 3 s: a page that loads in the background (Mouse: the gaming mouse rows)
     HIDDEN = 16      # 1 s: there, but hidden (this computer does not have it), also after opening its expander
+    WAIT = 500       # 30 s: the page is still reading what this computer has
     FOLLOW = 10      # ticks after it is found
 
     def __init__(self, window, page_key: str, entry: dict):
@@ -367,6 +368,7 @@ class Jump:
         self.flash: Flash | None = None
         self.tries = 0
         self.hidden = 0
+        self.waited = 0
         self.follow = 0
         self.position: int | None = None
         self.timer = QTimer(window)
@@ -380,6 +382,7 @@ class Jump:
 
     def step(self) -> None:
         import shiboken6   # noqa: PLC0415
+        from bugos_settings_onderdelen import still_reading   # noqa: PLC0415
         page = self.window.paginas.get(self.page_key)
         if page is None or self.window.huidige() != self.page_key:
             self.stop()   # you went somewhere else
@@ -394,6 +397,11 @@ class Jump:
             return
         widget = find_widget(page, self.entry)
         if widget is None or not reveal(page, widget):
+            if still_reading(page):   # its answer can bring the setting: nobody can say yet that it is not here (B423)
+                self.waited += 1
+                if self.waited >= self.WAIT:
+                    self.stop()
+                return
             self.tries += 1
             self.hidden += widget is not None
             if self.tries >= self.TRIES or self.hidden >= self.HIDDEN:

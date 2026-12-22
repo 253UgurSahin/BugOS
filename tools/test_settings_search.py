@@ -510,6 +510,39 @@ bi._VB["gpu_overdrive"] = True
 gpu.ververs()
 settle()
 
+# B423: a page that is still reading: nobody can say yet that the setting is not on this computer.
+class Slow:
+    """The Graphics card page takes this long to read what the computer has."""
+
+    def __init__(self, seconds: float):
+        self.page, self.seconds = type(gpu), seconds
+        self.real = self.page.__dict__["load"]
+
+    def __enter__(self):
+        self.page.load = staticmethod(lambda *a: (time.sleep(self.seconds), self.real.__func__(*a))[1])
+
+    def __exit__(self, *_):
+        self.page.load = self.real
+
+
+said = []
+for there in (True, False):
+    bi._VB["gpu_overdrive"] = there
+    win3 = mod.Instellingen("start")
+    win3.show()
+    settle()
+    gpu3 = win3.paginas["graphics-card"]
+    with Slow(1.5):
+        win3.ga_naar_instelling("graphics-card", "zero-rpm")
+        QTest.qWait(1300)
+        said.append(gpu3.melding.isVisible() and gpu3.melding.tekst.text())
+        settle(300 if there else 1400)
+    said.append(gpu3.melding.tekst.text() if gpu3.melding.isVisible() else in_view(gpu3, gpu3.zero_rpm_row) and flashed(gpu3.zero_rpm_row))
+    win3.close()
+bi._VB["gpu_overdrive"] = True
+check(said == [False, True, False, "Zero RPM isn't available on this computer."],
+      f"open: a page that takes a moment: the setting shows when the page has it, and only then 'not available' ({said})")
+
 # A jump by an old name (a Start menu that was open during the update, someone's own shortcut) opens the page (B296).
 win.ga_naar("start")
 win.ga_naar_instelling("inloggen", "log-in-without-a-password")

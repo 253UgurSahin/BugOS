@@ -1032,6 +1032,23 @@ _log424 = _log424.getvalue()
 klopt(_heard424 == [None, None, None, None, "saved"] and _log424.count("_Page424.read") == 1 and _log424.count("ValueError: no such thing") == 1
       and "Traceback" in _log424, f"B424: an error in the background: the page goes on, the journal has it ({_heard424}, {_log424!r})")
 
+# B423: this work waits for other programs (an update server, a scan for networks) and needs no processor for that. On a computer
+# with two processor threads those two kept every other page empty for as long as they took.
+_pool423, _go423, _heard423 = QThreadPool.globalInstance(), _th424.Event(), []
+_was423 = _pool423.maxThreadCount()
+_pool423.setMaxThreadCount(2)
+for _ in range(10):
+    _so424.op_achtergrond(venster, lambda: _go423.wait(5), lambda _answer: _heard423.append("slow"))
+_so424.op_achtergrond(venster, lambda: None, lambda _answer: _heard423.append("next"))
+_so424.in_order(venster, lambda: None, lambda _answer: _heard423.append("saved"))
+_wacht(300)
+_first423 = sorted(_heard423)
+_go423.set()
+_wacht(100)
+_pool423.setMaxThreadCount(max(_was423, _pool423.maxThreadCount()))
+klopt(_first423 == ["next", "saved"] and _heard423.count("slow") == 10,
+      f"B423: slow work in the background does not keep the next page waiting, also with two processor threads ({_first423})")
+
 # B-05: het tandwiel op de proefmelding opent niet de technische meldingenpagina van KDE: de melding heeft een eigen
 # 'settings'-actie (dan stuurt Plasma die terug), en dan opent Instellingen zijn eigen pagina Meldingen.
 _opd05 = bi.proefmelding_opdracht("Hallo", "Tekst", "Meldingen instellen")
