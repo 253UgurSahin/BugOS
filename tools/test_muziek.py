@@ -1029,6 +1029,55 @@ sys.exit(rk.uitvoeren(app, w))
 klopt((_code, _out) == (0, "True Far 2 True True []"),
       f"B566: the music is on a network drive that does not answer: the window of Music works ({_code}, {_out})")
 
+# B567: the drive with your music is pulled out. Music ran through the whole queue, with a message for every song, and Play did
+# nothing when the drive was back. A drive that is away leaves no folder, or an empty one (a mount point).
+_code, _out = own_process("""
+for i in range(40):
+    mm.wav(MORE / f"{i:02}.wav", 0.3, {"TIT2": f"Song {i}"})
+mm.wav(MUSIC / "here.wav", 0.3, {"TIT2": "Here"})
+away = MORE.with_name("away")
+w = rk.Muziek([])
+w.show()
+w.map_toevoegen(str(MORE))
+wait(lambda: w.zoeker is None and w.m_nummers.rowCount() == 41)
+said, tell = [], w.melding
+w.melding = lambda text, *a: (said.append(text), tell(text, *a))
+P = QMediaPlayer.PlaybackState
+for empty in (False, True):
+    w.speel_lijst([w.nummer(str(p)) for p in sorted(MORE.iterdir())], 0)
+    wait(lambda: w.wachtrij.pos == 2)
+    del said[:]
+    MORE.rename(away)
+    if empty:
+        MORE.mkdir()
+        w._fout(None, "Input/output error")     # Qt was reading this song
+    wait(lambda: said)
+    wait(lambda: False, 1)
+    place = w.wachtrij.pos
+    if empty:
+        MORE.rmdir()
+    away.rename(MORE)
+    w.speel_pauze()
+    print(place < 6, said, w.wachtrij.pos == place and wait(lambda: w.speler.playbackState() == P.PlayingState), end=" ")
+del said[:]
+(MORE / "00.wav").unlink()          # only this song is gone: the next one
+w.speel_lijst([w.nummer(str(MORE / "00.wav")), w.nummer(str(MUSIC / "here.wav"))], 0)
+print(wait(lambda: w.speler.playbackState() == P.PlayingState) and w.wachtrij.pos, said, end=" ")
+del said[:]
+import threading
+gives_up = threading.Event()        # a network drive that does not answer: said after a while, and not again when it gives up
+mz.within_reach = lambda *_a: not gives_up.wait(20)
+w._reach_klok.setInterval(200)
+w.speel_lijst([w.nummer(str(MUSIC / "here.wav"))], 0)
+wait(lambda: said, 3)
+gives_up.set()
+print(wait(lambda: w._opening is None, 3), said, flush=True)
+os._exit(0)
+""")
+_told = "['De nummers zijn niet bereikbaar. Controleer of de schijf is aangesloten.']"
+klopt((_code, _out) == (0, f"True {_told} True True {_told} True 1 [\"'Song 0' kan niet afgespeeld worden.\"] True {_told}"),
+      f"B567: the drive with the music is pulled out: said once, and Music stays at the song ({_code}, {_out})")
+
 # Zonder muziek: uitleg en een knop naar de map Muziek.
 shutil.rmtree(MUZIEK)
 v3 = rk.Muziek([])

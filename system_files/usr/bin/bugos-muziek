@@ -368,6 +368,7 @@ class Muziek(QWidget):
         self._reading: set[str] = set()          # the covers that are being read, and the folders of _hoes_rij that are busy
         self._art = ("", "")                     # the song of the picture for the quick menu, and the file of that picture
         self._opening: tuple[str, bool] | None = None   # the song that waits for its drive, and whether it plays then
+        self._reach_klok = QTimer(self, singleShot=True, interval=5000, timeout=self._no_answer)
         self._fouten = 0
         self._typed = 0.0       # when you typed a letter in a list (eventFilter)
         self._herstel_positie = self.inst["positie"] if self.wachtrij.huidig else 0
@@ -1332,19 +1333,40 @@ class Muziek(QWidget):
             self._herstel_positie = 0      # the place of last time is for the song that is ready at the start only (B538)
         self.speler.setSource(QUrl())      # the song of before stops
         self._opening = (pad, spelen)
-        self.reader.ask(lambda: mz.can_read(pad), lambda _ok: self._open_song(pad), PATIENCE)
+        self._reach_klok.start()
+        self._within_reach(pad, self._open_song)
         self._toon_nu(pad)
         self._bewaar_later()
 
-    def _open_song(self, pad: str) -> None:
+    def _within_reach(self, pad: str, then) -> None:
+        """then(pad, True) when the drive with this song is there, otherwise then(pad, False)."""
+        folder = self._folder_of(pad)
+        self.reader.ask(lambda: mz.within_reach(pad, folder), lambda there: then(pad, there), PATIENCE)
+
+    def _open_song(self, pad: str, there: bool) -> None:
         """The drive answers, so this song is for Qt now. Not before: when Qt has a file that does not answer, it stands
         still at the next one, or at the radio, and the window with it."""
         if self._opening is None or self._opening[0] != pad:
             return      # you chose something else in the meantime
         (_pad, spelen), self._opening = self._opening, None
-        sp.open_file(self.speler, pad)
-        if spelen:
-            self.speler.play()
+        said = not self._reach_klok.isActive()
+        self._reach_klok.stop()
+        if there:
+            sp.open_file(self.speler, pad)
+            if spelen:
+                self.speler.play()
+        elif spelen and not said:
+            self._out_of_reach()
+
+    def _no_answer(self) -> None:
+        if self._opening is not None and self._opening[1]:
+            self._out_of_reach()
+
+    def _out_of_reach(self) -> None:
+        """The drive with this song is not there. Music stays at this song, and Play tries it again: the next songs are mostly
+        on that drive too (B567)."""
+        self.melding(t("De nummers zijn niet bereikbaar. Controleer of de schijf is aangesloten.",
+                       "The songs cannot be reached. Check that the drive is connected."), "fout")
 
     def _toon_nu(self, pad: str | None) -> None:
         self._nu_pad = pad
@@ -1399,6 +1421,7 @@ class Muziek(QWidget):
             return
         if self._opening is not None:
             self._opening = (self._opening[0], True)
+            self._reach_klok.start()
             return
         if self.speler.source().isEmpty() or self.wachtrij.huidig is None:
             if self.wachtrij.huidig is None and len(self.wachtrij):
@@ -1591,8 +1614,17 @@ class Muziek(QWidget):
                            "another station."), "fout")
             self.speler.stop()
             return
-        pad = self.wachtrij.huidig
-        naam = self.nummer(pad).toon_titel if pad else ""
+        if self.wachtrij.huidig:
+            self._within_reach(self.wachtrij.huidig, self._did_not_play)
+
+    def _did_not_play(self, pad: str, there: bool) -> None:
+        if pad != self.wachtrij.huidig or self.radio is not None or self._opening is not None:
+            return      # you chose something else in the meantime
+        if not there:
+            self.speler.setSource(QUrl())
+            self._out_of_reach()
+            return
+        naam = self.nummer(pad).toon_titel
         self.melding(t(f"'{naam}' kan niet afgespeeld worden.", f"'{naam}' cannot be played."), "fout")
         self._fouten += 1
         # Naar het volgende nummer, maar niet eindeloos als niets wil spelen.
