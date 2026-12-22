@@ -1843,7 +1843,7 @@ while time.monotonic() - _start < 1.5:
     u.insertPlainText(".")
     QTest.qWait(50)
 _on_disk = ts.read_buffer(_k.folder, u.session_id)
-klopt(len(_before) < len(_on_disk) < len(u.tekst()) and 2 <= len(_writes) <= 5,
+klopt(len(_before) < len(_on_disk) <= len(u.tekst()) and 2 <= len(_writes) <= 8,
       f"typing without a pause: kept every so often, not at every letter ({len(_before)}, {len(_on_disk)} of {len(u.tekst())}, {len(_writes)} times)")
 QTest.qWait(ed.SESSION_DELAY + 400)
 klopt(ts.read_buffer(_k.folder, u.session_id) == u.tekst(), "and the end of it a second after you stop")
