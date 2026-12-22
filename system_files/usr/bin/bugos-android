@@ -203,8 +203,10 @@ def cli(args: list[str]) -> int:
                 meld("al-bezig")
                 return 4
             code = root("verwijderen")
-        if code == 0:
-            a.eigen_gegevens_weg()
+        over = a.eigen_gegevens_weg() if code == 0 else None
+        if over is not None:
+            meld(f"gegevens-over {over}")
+            return 1
         return code
     print(GEBRUIK, file=sys.stderr)
     return 2
@@ -450,6 +452,10 @@ def venster(apk: str) -> int:
                                 "Installing did not work. Maybe this app is made only for phones."), "fout")
             elif klus == "verwijderen" and code == 0:
                 self.toon(t("Android is van de computer.", "Android has been removed."), "goed")
+            elif klus == "verwijderen" and laatste.startswith("gegevens-over "):
+                self.toon(t("Android is van de computer, maar niet alle gegevens van de apps zijn weg: {map}",
+                            "Android has been removed, but some app data is still in {map}").format(
+                                map=laatste.partition(" ")[2]), "let_op")
             elif klus == "verwijderen" and code == 4:
                 self.toon(t("Android wordt nu ergens anders klaargezet. Probeer het daarna nog eens.",
                             "Android is being set up somewhere else right now. Try again after that."), "let_op")

@@ -181,12 +181,27 @@ klaarzetten() {
     meld "KLAAR"
 }
 
+# The apps' own data is in the home folder of who asked (pkexec says who), but it belongs to Android's own user numbers, so
+# removing it takes root (B174). First go there, then look whose folder it is: no link can point root at something else.
+data_weg() {
+    local home
+    home="$(getent passwd "${PKEXEC_UID:-none}" | cut -d: -f6)"
+    [ -n "$home" ] || return 0
+    (
+        cd -P -- "$home/.local/share" 2>/dev/null || exit 0
+        if [ "$(stat -c %u .)" = "$PKEXEC_UID" ] && [ ! -L waydroid ]; then
+            rm -rf --one-file-system -- waydroid
+        fi
+    )
+}
+
 verwijderen() {
     slot
     systemctl disable --now waydroid-container.service >/dev/null 2>&1 || true
     firewall remove
     # Alleen de map van Waydroid zelf, nooit iets anders.
     case "$DATA" in */waydroid) rm -rf --one-file-system "$DATA" ;; esac
+    data_weg
     meld "KLAAR"
 }
 

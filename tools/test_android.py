@@ -90,7 +90,8 @@ os.environ.update({
     "PATH": f"{NEP}:{os.environ.get('PATH', '/usr/bin:/bin')}",
 })
 for _weg in ("LANGUAGE", "BUGOS_FDROID_URL", "BUGOS_INSTELLINGEN_VOORBEELD", "BUGOS_WINKEL_VOORBEELD",
-             "BUGOS_WINKEL_GEEN_VERVERS", "PYTHONUNBUFFERED", "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"):
+             "BUGOS_WINKEL_GEEN_VERVERS", "PYTHONUNBUFFERED", "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY",
+             "PKEXEC_UID"):
     os.environ.pop(_weg, None)
 
 fouten = 0
@@ -455,6 +456,33 @@ r = hulp("iets")
 klopt(r.returncode == 2, "beheerdersdeel: een onbekende opdracht doet niets (code 2)")
 r = hulp("verwijderen", BUGOS_WAYDROID_DATA=str(THUIS))
 klopt(THUIS.exists() and r.returncode == 0, "verwijderen gooit alleen een map die 'waydroid' heet weg, nooit iets anders")
+# B174: the data of the apps is in your home folder, but it belongs to Android's own user numbers, so only the part that runs
+# as root can remove it. (getent is a stand-in: the home folder of this test, never the one of who runs it.)
+nep("getent", '[ "$1" = passwd ] && echo "you:x:$2:$2::$HOME:/bin/bash"\n')
+OWN = THUIS / ".local" / "share"
+ELSEWHERE = TMP / "other-drive" / "waydroid"
+
+
+def app_data(folder: Path) -> Path:
+    """The data of an app, as Waydroid keeps it in <folder>."""
+    (folder / "data" / "data" / "org.example.bank").mkdir(parents=True)
+    (folder / "data" / "data" / "org.example.bank" / "accounts.db").write_text("x")
+    return folder
+
+
+app_data(OWN / "waydroid")
+r = hulp("verwijderen", PKEXEC_UID=str(os.getuid() + 1))
+klopt((OWN / "waydroid").exists(), "B174: a folder that is not of who asked stays")
+r = hulp("verwijderen", PKEXEC_UID=str(os.getuid()))
+klopt(r.returncode == 0 and not (OWN / "waydroid").exists() and OWN.is_dir(),
+      f"B174: the part that runs as root removes the data of the apps in your home folder ({r.stderr[-80:]!r})")
+shutil.rmtree(OWN / "waydroid", ignore_errors=True)
+app_data(ELSEWHERE)
+(OWN / "waydroid").symlink_to(ELSEWHERE)
+r = hulp("verwijderen", PKEXEC_UID=str(os.getuid()))
+klopt(r.returncode == 0 and (ELSEWHERE / "data" / "data").is_dir() and (OWN / "waydroid").is_symlink(),
+      "B174: it never follows a link")
+(OWN / "waydroid").unlink()
 
 # ============================================================================ bugos-android (de terminal) ===
 # Een kopie die de modules uit deze map haalt (zoals in test_quarantaine.py); het venster en de Winkel starten deze
@@ -956,6 +984,12 @@ a.eigen_gegevens_weg()
 klopt(not (THUIS / ".local" / "share" / "waydroid").exists() and (apps_map / "firefox.desktop").exists()
       and not list(apps_map.glob("waydroid.*")) and not f.cache_map().exists() and not f.eigen_pad().exists(),
       "je eigen Android-gegevens, de Android-starters en wat BugOS over Android bewaarde weg; de rest blijft")
+# B174: is something left (here a link to another drive, that BugOS leaves alone), then it says where.
+(OWN / "waydroid").symlink_to(ELSEWHERE)
+r = roep("verwijderen")
+klopt(r.returncode == 1 and r.stdout.strip().splitlines()[-1] == f"gegevens-over {ELSEWHERE}",
+      f"B174: terminal: data of the apps that is left is named, code 1 ({r.returncode}, {r.stdout[-90:]!r})")
+hulp("klaarzetten")   # Android again, for the window
 for _f in STAAT.glob("app.*"):
     _f.unlink()
 
@@ -1038,6 +1072,12 @@ def stap_uit(w):
           and not DATA.exists() and "systemctl disable --now waydroid-container.service" in log()
           and "--remove-interface=waydroid0" in log(),
           "venster: verwijderen vraagt eerst, en dan zijn Android, de dienst en de firewall-regel weg")
+    klopt(str(ELSEWHERE) in w.melding.tekst.text() and w.melding.soort == "let_op",
+          f"B174: window: data that is left: it says where, not only that Android is gone ({w.melding.tekst.text()!r})")
+    (OWN / "waydroid").unlink()
+    w.verwijderen()
+    klopt(wacht(lambda: w.proces is None) and w.melding.soort == "goed",
+          f"B174: window: nothing left: Android has been removed ({w.melding.tekst.text()!r})")
 
 
 a.stop()

@@ -586,9 +586,11 @@ def open_app(pakket: str) -> bool:
         return False
 
 
-def eigen_gegevens_weg(thuis: Path | None = None) -> None:
+def eigen_gegevens_weg(thuis: Path | None = None) -> Path | None:
     """Na verwijderen: de Android-gegevens van jou, de starters van de Android-apps in je startmenu, en wat BugOS zelf
-    over Android bewaarde (welke apps het installeerde, de lijst van F-Droid en zijn pictogrammen)."""
+    over Android bewaarde (welke apps het installeerde, de lijst van F-Droid en zijn pictogrammen).
+    The data of the apps belongs to Android's own user numbers: bugos-android-root removes it (B174). Gives the folder when
+    something of it is still there."""
     thuis = thuis or Path.home()
     data = Path(os.environ.get("XDG_DATA_HOME") or thuis / ".local" / "share")
     cache = Path(os.environ.get("XDG_CACHE_HOME") or thuis / ".cache")
@@ -600,3 +602,4 @@ def eigen_gegevens_weg(thuis: Path | None = None) -> None:
     # Een eigen kopie van Waydroid's starter (oudere Waydroid schreef die) zou de verborgen starter van BugOS
     # (/usr/share/applications/Waydroid.desktop) weer zichtbaar maken.
     (data / "applications" / "Waydroid.desktop").unlink(missing_ok=True)
+    return (data / "waydroid").resolve() if (data / "waydroid").exists() else None
