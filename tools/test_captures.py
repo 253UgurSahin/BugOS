@@ -1478,8 +1478,11 @@ def files_part() -> None:  # noqa: PLR0915
               f"{path.relative_to(ROOT)} is executable")
 
     cf = (ROOT / "Containerfile").read_text()
-    stage = re.search(r"^FROM \$\{BASE_IMAGE\} AS captures\n(.*?)(?=^FROM )", cf, re.S | re.M)
-    body = stage.group(1) if stage else ""
+    stage = re.search(r"^FROM (\S+) AS captures\n(.*?)(?=^FROM )", cf, re.S | re.M)
+    body = stage.group(2) if stage else ""
+    image = re.findall(r"^FROM (\S+)$", cf, re.M)[-1:]
+    check(stage is not None and image == [stage.group(1)],
+          f"Containerfile: the recorder is built on what BugOS itself is made from, so with the same ffmpeg ({image})")
     check(stage is not None and "sha256sum -c" in body and body.count("exit 1") >= 2 and "|| echo" not in body
           and all("grep -vxFf" in x for x in body.splitlines() if "|| true" in x) and "set -eu" in body,
           "Containerfile: a 'captures' stage that verifies the sha256 and fails loudly (no '|| echo'; '|| true' only "
