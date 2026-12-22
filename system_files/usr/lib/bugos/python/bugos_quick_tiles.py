@@ -20,6 +20,8 @@ import re
 import tempfile
 from pathlib import Path
 
+import bugos_screen_order
+
 # The standard buttons, in the order the menu shows them (Wi-Fi and Bluetooth are the two large tiles).
 DEFAULT_TILES = ("wifi", "bluetooth", "niet_storen", "donker", "nachtlicht", "spel")
 # The order the old "verborgen" list was written in (kept as it was, for the old reader and the tests).
@@ -233,11 +235,9 @@ def connected_outputs(kscreen_json: str) -> list[dict]:
         pos = o.get("pos") if isinstance(o.get("pos"), dict) else {}
         screens.append({"id": o.get("id"), "name": str(o["name"]), "enabled": bool(o.get("enabled")),
                         "x": int(pos.get("x", 0) or 0), "y": int(pos.get("y", 0) or 0), "width": width,
-                        "priority": int(o.get("priority") or 99), "mirror": o.get("replicationSource") or 0})
-    # The main screen first (priority 1), like Settings > Display. libkscreen numbers only the enabled screens again
-    # when a change is applied, so after "Second screen only" the PC screen (disabled) keeps priority 1 and the
-    # second screen gets priority 1 too: on a tie the disabled one is the PC screen.
-    return sorted(screens, key=lambda s: (s["priority"], s["enabled"]))
+                        "priority": bugos_screen_order.number(o), "mirror": o.get("replicationSource") or 0})
+    # The main screen first, like Settings > Display; it is also the PC screen while it is off ("Second screen only").
+    return sorted(screens, key=lambda s: bugos_screen_order.with_all_on(s["priority"], s["enabled"]))
 
 
 def project_mode(screens: list[dict]) -> str | None:
@@ -261,14 +261,17 @@ def project_args(screens: list[dict], mode: str) -> list[str]:
         return []
     main, others = screens[0], screens[1:]
     m = main["name"]
+    names = [s["name"] for s in screens]     # in this order: the main screen stays the main screen
     if mode == "pc":
-        return [f"output.{m}.enable"] + [f"output.{s['name']}.disable" for s in others]
+        return [f"output.{m}.enable"] + [f"output.{s['name']}.disable" for s in others] \
+            + bugos_screen_order.steps(names, {m})
     if mode == "second":
         return [f"output.{s['name']}.enable" for s in others] + [f"output.{s['name']}.mirror.none" for s in others] \
-            + [f"output.{m}.disable"]
+            + [f"output.{m}.disable"] + bugos_screen_order.steps(names, set(names) - {m})
     if mode == "duplicate":
         return [f"output.{m}.enable"] + [a for s in others for a in (f"output.{s['name']}.enable",
-                                                                       f"output.{s['name']}.mirror.{m}")]
+                                                                       f"output.{s['name']}.mirror.{m}")] \
+            + bugos_screen_order.steps(names, names)
     # Extend: the other screens to the right of the main one, side by side, unless they already sit apart.
     args = [f"output.{m}.enable", f"output.{m}.mirror.none"]
     x = main["x"] + max(main["width"], 1)
@@ -278,7 +281,7 @@ def project_args(screens: list[dict], mode: str) -> list[str]:
         if not apart:
             args.append(f"output.{s['name']}.position.{x},{main['y']}")
             x += max(s["width"], 1)
-    return args
+    return args + bugos_screen_order.steps(names, names)
 
 
 # ------------------------------------------------------------------ NetworkManager ----

@@ -2,10 +2,11 @@
 // staan, en de stappen voor kscreen-doctor maken.
 //
 // Dezelfde regels als Instellingen > Scherm (system_files/usr/lib/bugos/python/bugos_config_scherm.py:
-// lees_beeldschermen, schermnummers, schermstand, _hoofd, _aanzet_stand, _logische_maat, stappen_uitbreiden,
-// stappen_kopie, stappen_alleen). Zo doen Win+P en Instellingen precies hetzelfde, en geldt wat daar getest en in de VM
-// nagekeken is (kscreen-doctor 6.8: output.<naam>.enable|disable|primary|mode.<id>|position.<x>,<y>|mirror.<naam|none>)
-// hier ook. Verander je daar iets, verander het dan hier ook (tools/test_shell.py vergelijkt een paar gevallen).
+// lees_beeldschermen, schermnummers, schermstand, _with_all_on, _aanzet_stand, _logische_maat, stappen_uitbreiden,
+// stappen_kopie, stappen_alleen) en bugos_screen_order.py. Zo doen Win+P en Instellingen precies hetzelfde, en geldt wat
+// daar getest en in de VM nagekeken is (kscreen-doctor 6.8: output.<naam>.enable|disable|priority.<n>|mode.<id>|
+// position.<x>,<y>|mirror.<naam|none>) hier ook. Verander je daar iets, verander het dan hier ook (tools/test_shell.py
+// vergelijkt een paar gevallen).
 //
 // Geen Qt-dingen hierin (.pragma library): tools/test_shell.py laadt dit bestand ook los in een QJSEngine.
 .pragma library
@@ -13,7 +14,7 @@
 // kscreen-doctor splitst op '.', dus een punt kan niet in de naam van een scherm; en nooit iets dat op een optie lijkt.
 var NAAM = /^(?!-)[A-Za-z0-9_-]+$/
 // Elke stap die Win+P mag maken (een strengere versie van _STAP in bugos_config_scherm.py: alleen wat hier nodig is).
-var STAP = /^output\.(?!-)[A-Za-z0-9_-]+\.(enable|disable|primary|mode\.\d{1,5}|position\.-?\d{1,5},-?\d{1,5}|mirror\.(?!-)[A-Za-z0-9_-]+)$/
+var STAP = /^output\.(?!-)[A-Za-z0-9_-]+\.(enable|disable|priority\.\d{1,3}|mode\.\d{1,5}|position\.-?\d{1,5},-?\d{1,5}|mirror\.(?!-)[A-Za-z0-9_-]+)$/
 var GEKANTELD = [2, 8, 32, 128]   // op zijn kant gedraaid: breedte en hoogte wisselen
 
 function getal(w, standaard) {
@@ -35,7 +36,7 @@ function rond(x) {
 
 // 'kscreen-doctor -j' -> de aangesloten schermen: eerst die aan staan (van links naar rechts), dan de rest (op naam).
 // Elk scherm: {id, naam, soort ('ingebouwd' | 'hdmi' | 'anders'), aan, hoofd, standId, standen [{id, breed, hoog, hz}],
-// voorkeurId, draai, schaal, x, y, breed, hoog, kopieVan}. Onleesbaar: een lege lijst.
+// voorkeurId, draai, schaal, x, y, breed, hoog, kopieVan, number}. Onleesbaar: een lege lijst.
 function leesSchermen(tekst) {
     var data
     try {
@@ -77,7 +78,7 @@ function leesSchermen(tekst) {
         var pos = o.pos || {}, grootte = o.size || {}
         lijst.push({
             id: getal(o.id), naam: naam, soort: soort, aan: !!o.enabled,
-            hoofd: !!o.enabled && o.priority === 1, standId: standId, standen: standen,
+            hoofd: false, standId: standId, standen: standen, number: screenNumber(o),
             voorkeurId: voorkeur.length > 0 ? voorkeur[0] : standId, draai: getal(o.rotation, 1) || 1,
             schaal: schaal, x: getal(pos.x), y: getal(pos.y), breed: getal(grootte.width), hoog: getal(grootte.height),
             kopieVan: getal(o.replicationSource)
@@ -87,9 +88,34 @@ function leesSchermen(tekst) {
         .sort(function (a, b) { return a.x - b.x || a.y - b.y })
     var uit = lijst.filter(function (s) { return !s.aan })
         .sort(function (a, b) { return a.naam < b.naam ? -1 : a.naam > b.naam ? 1 : 0 })
-    if (aan.length > 0 && !aan.some(function (s) { return s.hoofd }))
-        aan[0].hoofd = true
+    if (aan.length > 0)
+        withAllOn(aan)[0].hoofd = true
     return aan.concat(uit)
+}
+
+// The number of a screen from 'kscreen-doctor -j'. The lowest one is the main screen: KWin counts from 0 until the screens
+// are changed for the first time, and from 1 after that. Without a number: last (bugos_screen_order.py).
+function screenNumber(o) {
+    var n = parseInt(o.priority, 10)
+    return isNaN(n) || n < 0 ? 4294967296 : n
+}
+
+// Every screen, the main one first: the order that KWin has with all of them on. After a change only the screens that are
+// on are numbered again: with the same number, the one that is off was first ('Only screen 2').
+function withAllOn(lijst) {
+    return lijst.slice().sort(function (a, b) {
+        return a.number - b.number || (a.aan ? 1 : 0) - (b.aan ? 1 : 0) || lijst.indexOf(a) - lijst.indexOf(b)
+    })
+}
+
+// The steps that give the screens this order, the main one first; isOn(screen) says which ones are on after the change.
+// One after the other to the end: bugos_screen_order.py says why '.primary' or 1, 2, 3 is not enough.
+function orderSteps(schermen, isOn) {
+    return schermen.map(function (s, i) { return "output." + s.naam + ".priority." + (isOn(s) ? 100 : i + 1) })
+}
+
+function everyScreen() {
+    return true
 }
 
 // Het nummer dat je ziet ('Alleen scherm 1'): vast per scherm, het ingebouwde eerst, dan op aansluiting. Niet op plek:
@@ -178,25 +204,17 @@ function overlappen(rechthoeken) {
     return false
 }
 
-// Het hoofdscherm: dat met 'hoofd' dat aan staat, anders het eerste dat aan staat, anders het eerste.
-function hoofd(lijst) {
-    for (var i = 0; i < lijst.length; ++i) {
-        if (lijst[i].hoofd && lijst[i].aan)
-            return lijst[i]
-    }
-    for (var j = 0; j < lijst.length; ++j) {
-        if (lijst[j].aan)
-            return lijst[j]
-    }
-    return lijst.length > 0 ? lijst[0] : null
+// Elk scherm aan, niets nadoen. Lagen ze over elkaar (of stond er een uit, of deed er een na), dan naast elkaar: het
+// hoofdscherm links, de rest rechts ervan (stappen_uitbreiden).
+function stappenUitbreiden(lijst) {
+    return sideBySide(lijst, withAllOn(lijst)[0], false).concat(orderSteps(withAllOn(lijst), everyScreen))
 }
 
-// Elk scherm aan, niets nadoen. Lagen ze over elkaar (of stond er een uit, of deed er een na), dan naast elkaar: het
-// hoofdscherm links, de rest rechts ervan (stappen_uitbreiden). herschik: altijd opnieuw naast elkaar zetten (Win+P
-// 'tweede' bij drie schermen: scherm 1 gaat uit, en de rest moet dan bij 0,0 beginnen in plaats van rechts van het
-// gat dat scherm 1 achterlaat).
-function stappenUitbreiden(lijst, herschik) {
-    var stappen = [], maten = {}, opnieuw = !!herschik
+// Deze schermen aan en naast elkaar, 'links' helemaal links. herschik: altijd opnieuw naast elkaar zetten (Win+P 'tweede'
+// bij drie schermen: scherm 1 gaat uit, en de rest moet dan bij 0,0 beginnen in plaats van rechts van het gat dat scherm 1
+// achterlaat).
+function sideBySide(lijst, links, herschik) {
+    var stappen = [], maten = {}, opnieuw = herschik
     for (var i = 0; i < lijst.length; ++i) {
         var s = lijst[i]
         stappen.push("output." + s.naam + ".enable", "output." + s.naam + ".mirror.none")
@@ -221,8 +239,7 @@ function stappenUitbreiden(lijst, herschik) {
         opnieuw = overlappen(rechthoeken)
     }
     if (opnieuw) {
-        var h = hoofd(lijst)
-        var volgorde = [h].concat(lijst.filter(function (x) { return x !== h }))
+        var volgorde = [links].concat(lijst.filter(function (x) { return x !== links }))
         var x = 0
         for (var k = 0; k < volgorde.length; ++k) {
             var maat = maten[volgorde[k].naam]
@@ -237,7 +254,7 @@ function stappenUitbreiden(lijst, herschik) {
 
 // Overal hetzelfde beeld: elk scherm doet het hoofdscherm na (stappen_kopie).
 function stappenKopie(lijst) {
-    var h = hoofd(lijst)
+    var h = withAllOn(lijst)[0]
     var stappen = []
     for (var i = 0; i < lijst.length; ++i) {
         var s = lijst[i]
@@ -246,10 +263,10 @@ function stappenKopie(lijst) {
             stappen.push("output." + s.naam + ".mode." + aanzetStand(s))
         stappen.push("output." + s.naam + ".mirror." + (s === h ? "none" : h.naam))
     }
-    return stappen
+    return stappen.concat(orderSteps(withAllOn(lijst), everyScreen))
 }
 
-// Alleen dit scherm aan (de rest uit), en het wordt het hoofdscherm (stappen_alleen).
+// Alleen dit scherm aan (de rest uit). Het hoofdscherm van daarvoor is dat weer zodra het aan gaat (stappen_alleen).
 function stappenAlleen(lijst, naam) {
     var s = null
     for (var i = 0; i < lijst.length; ++i) {
@@ -266,8 +283,7 @@ function stappenAlleen(lijst, naam) {
         if (lijst[j].naam !== naam)
             stappen.push("output." + lijst[j].naam + ".disable")
     }
-    stappen.push("output." + naam + ".primary")
-    return stappen
+    return stappen.concat(orderSteps(withAllOn(lijst), function (x) { return x === s }))
 }
 
 // De stappen voor een tegel. Bij drie of meer schermen is 'tweede': alle andere schermen aan (naast elkaar), scherm 1
@@ -286,17 +302,15 @@ function stappenVoor(tegel, lijst) {
     if (tegel === "tweede") {
         if (lijst.length === 2)
             return stappenAlleen(lijst, volgorde[1].naam)
-        var anderen = lijst.filter(function (s) { return s.naam !== eerste.naam })
-        // Het nieuwe hoofdscherm vooraan, zodat het links komt te staan.
-        var nieuwHoofd = volgorde[1]
-        var rest = anderen.filter(function (s) { return s !== nieuwHoofd })
-        var kopie = [nieuwHoofd].concat(rest).map(function (s) {
-            var c = Object.assign({}, s)
-            c.hoofd = s === nieuwHoofd
-            return c
-        })
-        return stappenUitbreiden(kopie, true).concat(["output." + eerste.naam + ".disable",
-                                                       "output." + nieuwHoofd.naam + ".primary"])
+        // The main screen stays the main one if it stays on; if it is screen 1, screen 2 takes over until it is on again.
+        // The main one comes on the left.
+        var order = withAllOn(lijst)
+        var links = order[0] === eerste ? volgorde[1] : order[0]
+        var anderen = [links].concat(lijst.filter(function (s) { return s !== eerste && s !== links }))
+        if (order[0] === eerste)
+            order = [eerste].concat(anderen)
+        return sideBySide(anderen, links, true).concat(["output." + eerste.naam + ".disable"],
+                                                       orderSteps(order, function (s) { return s !== eerste }))
     }
     return []
 }

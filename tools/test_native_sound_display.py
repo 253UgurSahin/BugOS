@@ -37,6 +37,9 @@ sys.dont_write_bytecode = True
 import bugos_config as bi  # noqa: E402
 import bugos_config_scherm as bcs  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "tools"))
+import fake_kscreen  # noqa: E402
+
 bcs.HERLEES_WACHT = 0   # niet echt wachten tussen twee keer kijken
 fouten = 0
 
@@ -145,7 +148,7 @@ for _stap in ("output.X.scale.0.1", "output.-X.enable", "output.a b.enable", "ou
     klopt(not bi.geldige_stap(_stap), f"23: geen geldige stap: {_stap!r}")
 for _stap in ("output.HDMI-A-1.mode.12", "output.eDP-1.rotation.left", "output.eDP-1.scale.1.25", "output.eDP-1.scale.2",
               "output.DP-2.position.-1920,0", "output.HDMI-A-1.mirror.eDP-1", "output.HDMI-A-1.mirror.none",
-              "output.eDP-1.primary", "output.eDP-1.disable"):
+              "output.eDP-1.primary", "output.eDP-1.priority.100", "output.eDP-1.disable"):
     klopt(bi.geldige_stap(_stap), f"23: geldige stap: {_stap!r}")
 _opd, _ok = vang(bi.pas_toe, ["output.Virtual-1.mode.12", "output.Virtual-1.scale.0.1"])
 klopt(_ok is False and _opd == [], "23: pas_toe met één stap die niet mag: niets gedraaid")
@@ -232,7 +235,7 @@ klopt(bi.stand_voor(_s, 1920, 1080) == "13" and bi.stand_voor(_s, 1920, 1200, 75
 _h = bi.stappen_herstel(_vm)
 klopt(_h == ["output.Virtual-1.enable", "output.Virtual-1.mode.12", "output.Virtual-1.rotation.none",
              "output.Virtual-1.scale.1.25", "output.Virtual-1.position.0,0", "output.Virtual-1.mirror.none",
-             "output.Virtual-1.primary"] and all(bi.geldige_herstel(x) for x in _h), f"22: herstel-stappen voor de VM ({_h})")
+             "output.Virtual-1.priority.100"] and all(bi.geldige_herstel(x) for x in _h), f"22: herstel-stappen voor de VM ({_h})")
 _110 = copy.deepcopy(VM_KSCREEN)
 _110["outputs"][0]["scale"] = 1.1
 _h110 = bi.stappen_herstel(bi.lees_beeldschermen(ks(_110)))
@@ -328,16 +331,17 @@ klopt([s.naam for s in _lu] == ["HDMI-A-1", "eDP-1"] and _lu[0].hoofd and not _l
 # 21: de stappen, precies
 klopt(bi.stappen_alleen(_l2, "HDMI-A-1") == ["output.HDMI-A-1.enable", "output.HDMI-A-1.mirror.none",
                                               "output.HDMI-A-1.position.0,0", "output.eDP-1.disable",
-                                              "output.HDMI-A-1.primary"],
+                                              "output.eDP-1.priority.1", "output.HDMI-A-1.priority.100"],
       f"21: alleen de tv ({bi.stappen_alleen(_l2, 'HDMI-A-1')})")
+_order2 = ["output.eDP-1.priority.100", "output.HDMI-A-1.priority.100"]   # the laptop first (bugos_screen_order.steps)
 klopt(bi.stappen_kopie(_l2) == ["output.eDP-1.enable", "output.eDP-1.mirror.none", "output.HDMI-A-1.enable",
-                                "output.HDMI-A-1.mirror.eDP-1"], f"21: hetzelfde beeld ({bi.stappen_kopie(_l2)})")
+                                "output.HDMI-A-1.mirror.eDP-1"] + _order2, f"21: hetzelfde beeld ({bi.stappen_kopie(_l2)})")
 klopt(bi.stappen_uitbreiden(_l2) == ["output.eDP-1.enable", "output.eDP-1.mirror.none", "output.HDMI-A-1.enable",
-                                     "output.HDMI-A-1.mirror.none"],
+                                     "output.HDMI-A-1.mirror.none"] + _order2,
       "21: uitbreiden terwijl ze al netjes naast elkaar staan: geen nieuwe plekken")
 _over = bi.lees_beeldschermen(ks(twee(**{"HDMI-A-1": {"pos": {"x": 0, "y": 0}, "replicationSource": 1}})))
-klopt(bi.stappen_uitbreiden(_over)[-2:] == ["output.eDP-1.position.0,0", "output.HDMI-A-1.position.1536,0"],
-      f"21: uitbreiden na 'hetzelfde beeld': de tv rechts naast de laptop ({bi.stappen_uitbreiden(_over)[-2:]})")
+klopt(bi.stappen_uitbreiden(_over)[-4:] == ["output.eDP-1.position.0,0", "output.HDMI-A-1.position.1536,0"] + _order2,
+      f"21: uitbreiden na 'hetzelfde beeld': de tv rechts naast de laptop ({bi.stappen_uitbreiden(_over)[-4:]})")
 _plek = {k: bi.stappen_plek(_l2, "HDMI-A-1", k) for k in ("rechts", "links", "boven", "onder")}
 klopt(_plek["links"] == ["output.eDP-1.position.1920,0", "output.HDMI-A-1.position.0,0"]
       and _plek["rechts"] == ["output.eDP-1.position.0,0", "output.HDMI-A-1.position.1536,0"]
@@ -379,7 +383,7 @@ klopt(_w.gelukt and _staat["outputs"][1]["pos"]["x"] == 1024, "I4: andere resolu
 _uit = bi.lees_beeldschermen(ks(twee(**{"HDMI-A-1": {"enabled": False, "currentModeId": "", "size": {"width": 0, "height": 0}}})))
 _u = bi.stappen_uitbreiden(_uit)
 klopt(_u == ["output.eDP-1.enable", "output.eDP-1.mirror.none", "output.HDMI-A-1.enable", "output.HDMI-A-1.mirror.none",
-             "output.HDMI-A-1.mode.12", "output.eDP-1.position.0,0", "output.HDMI-A-1.position.1536,0"],
+             "output.HDMI-A-1.mode.12", "output.eDP-1.position.0,0", "output.HDMI-A-1.position.1536,0"] + _order2,
       f"I5: de tv weer aan met zijn aanbevolen stand (4K), rechts van de laptop ({_u})")
 _geen = bi.lees_beeldschermen(ks(twee(**{"HDMI-A-1": {"enabled": False, "currentModeId": "", "modes": [],
                                                        "preferredModes": [], "size": {"width": 0, "height": 0}}})))
@@ -390,8 +394,78 @@ _staat = twee(**{"HDMI-A-1": {"enabled": False}})
 _opd, _w = vang(bi.scherm_wijzigen, bi.stappen_uitbreiden(bi.lees_beeldschermen(ks(_staat))), antwoord=ks_fake(_staat))
 klopt(_w.gelukt and _w.risico and _staat["outputs"][1]["enabled"], "I5: 'Uitbreiden' na 'Alleen 1' lukt (met vangnet)")
 _h2 = bi.stappen_herstel(_uit)
-klopt(_h2[-2:] == ["output.HDMI-A-1.disable", "output.eDP-1.primary"] and all(bi.geldige_herstel(x) for x in _h2),
-      f"22: terugzetten met een scherm dat uit staat: dat gaat weer uit, en het hoofdscherm blijft ({_h2[-2:]})")
+klopt(_h2[-3:] == ["output.HDMI-A-1.disable", "output.eDP-1.priority.100", "output.HDMI-A-1.priority.2"]
+      and all(bi.geldige_herstel(x) for x in _h2),
+      f"22: terugzetten met een scherm dat uit staat: dat gaat weer uit, en het hoofdscherm blijft ({_h2[-3:]})")
+
+
+# B207: which screen is the main one. KWin counts from 0 until the screens are changed for the first time.
+_new = fake_kscreen.Screens([fake_kscreen.output(1, "eDP-1", 0), fake_kscreen.output(2, "HDMI-A-1", 1, x=1920)])
+klopt([(s.naam, s.hoofd) for s in bi.lees_beeldschermen(_new.json())] == [("eDP-1", True), ("HDMI-A-1", False)],
+      f"B207: screens that were never changed (0 and 1): the one with 0 is the main one, and only that one "
+      f"({[(s.naam, s.hoofd) for s in bi.lees_beeldschermen(_new.json())]})")
+_none = [{k: v for k, v in o.items() if k != "priority"} for o in fake_kscreen.starts()[0]]
+klopt([s.hoofd for s in bi.lees_beeldschermen(ks({"outputs": _none}))] == [True, False],
+      "B207: without numbers the first screen is the main one")
+
+
+def _doctor(screens):
+    """The answers of kscreen-doctor for these screens."""
+    def answer(cmd):
+        if cmd[0] != "kscreen-doctor":
+            return 0, ""
+        if cmd[1:] == ("-j",):
+            return 0, screens.json()
+        screens.apply(list(cmd[1:]))
+        return 0, ""
+    return answer
+
+
+_opd, _w = vang(bi.scherm_wijzigen, bi.stappen_hoofd(bi.lees_beeldschermen(_new.json()), "HDMI-A-1"), antwoord=_doctor(_new))
+klopt(_w.gelukt and not _w.risico and _new.order() == ["HDMI-A-1", "eDP-1"]
+      and sum(1 for c in _opd if c[:1] == ("kscreen-doctor",) and c[1:] != ("-j",)) == 1,
+      f"B207: 'Make main screen' works the first time, with one call and no safety net ({_w.gelukt}, {_new.order()})")
+_wrong = []
+for _start in fake_kscreen.starts():
+    for _name in [o["name"] for o in _start]:
+        for _off in [None] + [o["name"] for o in _start if o["name"] != _name]:
+            _s3 = fake_kscreen.Screens(_start)
+            if _off:
+                _s3.apply(bi.stappen_alleen(bi.lees_beeldschermen(_s3.json()), _name) if len(_start) == 2
+                          else [f"output.{_off}.disable"])
+            _opd, _ok = vang(bi.pas_toe, bi.stappen_hoofd(bi.lees_beeldschermen(_s3.json()), _name), antwoord=_doctor(_s3))
+            _s3.apply([f"output.{o['name']}.enable" for o in _start])
+            if not _ok or _s3.order()[0] != _name:
+                _wrong.append((_start, _name, _off, _s3.order()))
+klopt(not _wrong, f"B207: any screen can become the main one, also while another one is off ({len(_wrong)} wrong: {_wrong[:1]})")
+
+
+def _choice_steps(text, choice):
+    lijst = bi.lees_beeldschermen(text)
+    if choice == "uitbreiden":
+        return bi.stappen_uitbreiden(lijst)
+    if choice == "kopie":
+        return bi.stappen_kopie(lijst)
+    name = sorted(s.naam for s in lijst)[choice % len(lijst)]
+    return bi.stappen_alleen(lijst, name)
+
+
+_moved = fake_kscreen.main_screen_moves(_choice_steps, ["uitbreiden", "kopie", 0, 1, 2])
+klopt(not _moved, f"B207: extend, duplicate and one screen only, two after each other: the main screen stays the main one "
+                  f"({len(_moved)} wrong: {_moved[:2]})")
+# Put back what was there (also what the timer of systemd does, in one call): the same screens on, the same order.
+_wrong = []
+for _start in fake_kscreen.starts():
+    for _first in ("uitbreiden", 0, 1):
+        for _second in ("uitbreiden", "kopie", 0, 1):
+            _s3 = fake_kscreen.Screens(_start)
+            _s3.apply(_choice_steps(_s3.json(), _first))
+            _before, _back = _s3.order(), bi.stappen_herstel(bi.lees_beeldschermen(_s3.json()))
+            _s3.apply(_choice_steps(_s3.json(), _second))
+            _opd, _ok = vang(bi.pas_toe, _back, True, antwoord=_doctor(_s3))
+            if not _ok or _s3.order() != _before:
+                _wrong.append((_start, _first, _second, _before, _s3.order()))
+klopt(not _wrong, f"B207: put back in one call: the same screens, in the same order ({len(_wrong)} wrong: {_wrong[:1]})")
 
 
 # =========================================================================================== energie ===

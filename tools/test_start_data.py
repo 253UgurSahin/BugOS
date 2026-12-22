@@ -1419,11 +1419,14 @@ for _name in ("gdbus", "kscreen-doctor", "nmcli", "busctl", "systemctl", "system
 _s2 = _qt.connected_outputs(json.dumps(_ks))
 klopt([x["name"] for x in _s2] == ["DP-1", "HDMI-A-1"] and _s2[0]["width"] == 4096,
       f"Project: the connected screens, main one first, with their logical width ({_s2})")
-klopt(_qt.project_args(_s2, "pc") == ["output.DP-1.enable", "output.HDMI-A-1.disable"]
-      and _qt.project_args(_s2, "second") == ["output.HDMI-A-1.enable", "output.HDMI-A-1.mirror.none", "output.DP-1.disable"],
+klopt(_qt.project_args(_s2, "pc") == ["output.DP-1.enable", "output.HDMI-A-1.disable",
+                                      "output.DP-1.priority.100", "output.HDMI-A-1.priority.2"]
+      and _qt.project_args(_s2, "second") == ["output.HDMI-A-1.enable", "output.HDMI-A-1.mirror.none", "output.DP-1.disable",
+                                              "output.DP-1.priority.1", "output.HDMI-A-1.priority.100"],
       "Project: PC screen only and Second screen only")
 _same_place = [dict(x, x=0, y=0, mirror=0) for x in _s2]
-klopt(_qt.project_mode(_same_place) == "duplicate" and _qt.project_args(_same_place, "extend")[-1] == "output.HDMI-A-1.position.4096,0",
+klopt(_qt.project_mode(_same_place) == "duplicate" and _qt.project_args(_same_place, "extend")[-3:]
+      == ["output.HDMI-A-1.position.4096,0", "output.DP-1.priority.100", "output.HDMI-A-1.priority.100"],
       f"Project: from Duplicate, Extend puts the second screen to the right of the main one ({_qt.project_args(_same_place, 'extend')})")
 klopt(_qt.project_mode([dict(_s2[0], enabled=False), _s2[1]]) == "second" and _qt.project_mode(_s2[:1]) is None
       and _qt.project_args(_s2, "rm") == [],
@@ -1439,9 +1442,35 @@ for _ids in ((1, 2), (2, 1)):
     _tie["outputs"].sort(key=lambda o: o["id"])   # kscreen-doctor lists them by id
     _tied = _qt.connected_outputs(json.dumps(_tie))
     klopt([x["name"] for x in _tied] == ["DP-1", "HDMI-A-1"] and _qt.project_mode(_tied) == "second"
-          and _qt.project_args(_tied, "pc") == ["output.DP-1.enable", "output.HDMI-A-1.disable"],
+          and _qt.project_args(_tied, "pc") == ["output.DP-1.enable", "output.HDMI-A-1.disable",
+                                                "output.DP-1.priority.100", "output.HDMI-A-1.priority.2"],
           f"Project: after Second screen only it still reads 'Second screen only', and PC screen only goes back to "
           f"DP-1 (ids {_ids}) ({[x['name'] for x in _tied]}, {_qt.project_mode(_tied)})")
+
+# B207: KWin counts from 0 until the screens are changed for the first time, and the main screen stays the main one.
+sys.path.insert(0, str(ROOT / "tools"))
+import fake_kscreen  # noqa: E402
+
+_new = fake_kscreen.Screens([fake_kscreen.output(1, "HDMI-A-1", 1, x=1920), fake_kscreen.output(2, "eDP-1", 0)])
+klopt([x["name"] for x in _qt.connected_outputs(_new.json())] == ["eDP-1", "HDMI-A-1"],
+      f"Project: B207: screens that were never changed (0 and 1): the one with 0 is the PC screen "
+      f"({[x['name'] for x in _qt.connected_outputs(_new.json())]})")
+_moved = fake_kscreen.main_screen_moves(lambda text, mode: _qt.project_args(_qt.connected_outputs(text), mode),
+                                        ["pc", "duplicate", "extend", "second"])
+klopt(not _moved, f"Project: B207: two choices after each other: the main screen stays the main one "
+                  f"({len(_moved)} wrong: {_moved[:2]})")
+_wrong = []
+for _start in fake_kscreen.starts():
+    for _first in ("pc", "second", "duplicate", "extend"):
+        for _mode in ("pc", "second", "extend"):
+            _s3 = fake_kscreen.Screens(_start)
+            _main = _s3.order()[0]
+            for _m in (_first, _mode):
+                _s3.apply(_qt.project_args(_qt.connected_outputs(_s3.json()), _m))
+            _now = _qt.project_mode(_qt.connected_outputs(_s3.json()))
+            if _now != _mode or (_mode == "pc") != (_s3.order() == [_main]) or (_mode == "second") != (_main not in _s3.order()):
+                _wrong.append((_start, _first, _mode, _now, _s3.order()))
+klopt(not _wrong, f"Project: B207: 'PC screen only' is the main screen, from every state ({len(_wrong)} wrong: {_wrong[:1]})")
 
 # Keyboard layout: a name with a single quote is printed in double quotes by gdbus (GVariant text); it stays in the
 # list, so the numbers match KWin's.

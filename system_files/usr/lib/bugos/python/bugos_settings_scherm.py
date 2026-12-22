@@ -826,7 +826,7 @@ class SchermPagina(Blad):
     def maak_hoofd(self) -> None:
         s = self.gekozen_scherm()
         if s is not None and not s.hoofd:
-            self.verander(bi.stappen_hoofd(s.naam))
+            self.verander(bi.stappen_hoofd(self._schermen, s.naam))
 
     def zet_plek(self, kant: str) -> None:
         s = self.gekozen_scherm()

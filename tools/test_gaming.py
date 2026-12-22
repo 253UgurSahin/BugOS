@@ -81,6 +81,9 @@ main = bs.pick_screen(DOC)
 check(main is not None and (main.name, main.width, main.height, round(main.refresh), main.hdr, main.vrr)
       == ("DP-1", 5120, 2160, 165, True, True),
       f"scope: the main screen (priority 1), its current mode, HDR on, VRR automatic = on ({main})")
+never = {"outputs": [dict(SIDE, priority=1), dict(OLED, priority=0)]}
+check(bs.pick_screen(never).name == "DP-1",
+      f"scope: B207: screens that were never changed count from 0: the one with 0 is the main one ({bs.pick_screen(never).name})")
 side = bs.pick_screen(DOC, "HDMI-A-1")
 check(side is not None and (side.width, side.height, side.hdr, side.vrr) == (1080, 1920, False, False),
       f"scope: --output picks that screen; turned a quarter: width and height swap; VRR 'never' is off ({side})")

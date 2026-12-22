@@ -2782,7 +2782,7 @@ opdracht.uitgevoerd.clear()
 toets(Qt.Key.Key_1)
 klopt(not skv.isVisible() and zet_stappen() == [["output.eDP-1.enable", "output.eDP-1.mirror.none",
                                                   "output.eDP-1.position.0,0", "output.HDMI-A-1.disable",
-                                                  "output.eDP-1.primary"]],
+                                                  "output.eDP-1.priority.100", "output.HDMI-A-1.priority.2"]],
       f"Win+P, 1: alleen scherm 1 aan, de tv uit (zoals Instellingen) ({zet_stappen()})")
 # Hetzelfde beeld, met Enter op de tegel.
 opdracht.uitgevoerd.clear()
@@ -2791,7 +2791,7 @@ wacht(100)
 toets(Qt.Key.Key_Left)   # van 'uitbreiden' (2) naar 'hetzelfde beeld' (1)
 toets(Qt.Key.Key_Return)
 klopt(zet_stappen() == [["output.eDP-1.enable", "output.eDP-1.mirror.none", "output.HDMI-A-1.enable",
-                         "output.HDMI-A-1.mirror.eDP-1"]],
+                         "output.HDMI-A-1.mirror.eDP-1", "output.eDP-1.priority.100", "output.HDMI-A-1.priority.100"]],
       f"Win+P: hetzelfde beeld (de tv doet het ingebouwde scherm na) ({zet_stappen()})")
 # Wat nu al geldt, nog een keer kiezen: niets doen.
 opdracht.uitgevoerd.clear()
@@ -2842,7 +2842,8 @@ klopt(not skv.isVisible() and zet_stappen() == [], "Win+P, 1 vóór de schermen 
 opdracht.geef_schermen()
 wacht(100)
 klopt(zet_stappen() == [["output.eDP-1.enable", "output.eDP-1.mode.1", "output.eDP-1.mirror.none",
-                         "output.eDP-1.position.0,0", "output.HDMI-A-1.disable", "output.eDP-1.primary"]],
+                         "output.eDP-1.position.0,0", "output.HDMI-A-1.disable", "output.eDP-1.priority.100",
+                         "output.HDMI-A-1.priority.2"]],
       f"Win+P, 1 blind: zodra de schermen gelezen zijn, gaat het ingebouwde scherm weer aan ({zet_stappen()})")
 opdracht.schermen_wacht = False
 # 'Meer instellingen' gaat naar Instellingen > Scherm (niet naar KDE Systeeminstellingen).
@@ -2915,9 +2916,40 @@ for naam, tekst in gevallen.items():
 klopt(not verschil, f"Win+P en Instellingen > Scherm maken dezelfde stappen ({len(gevallen)} gevallen) {verschil[:2]}")
 # Scherm 2 is (zoals in Instellingen: het ingebouwde eerst, dan op aansluiting) DP-1, en wordt het nieuwe hoofdscherm.
 drie = jsroep("stappenVoor", "tweede", jsroep("leesSchermen", gevallen["drie"])).toVariant()
-klopt(drie[-2:] == ["output.eDP-1.disable", "output.DP-1.primary"]
+klopt(drie[-4:] == ["output.eDP-1.disable", "output.eDP-1.priority.1", "output.DP-1.priority.100", "output.HDMI-A-1.priority.100"]
       and "output.DP-1.position.0,0" in drie and "output.HDMI-A-1.position.2560,0" in drie,
       f"Win+P bij drie schermen: 'alleen de andere' zet scherm 1 uit en de rest naast elkaar vanaf 0,0 ({drie})")
+drie = jsroep("stappenVoor", "tweede", jsroep("leesSchermen", kscreen(dict(LAPTOP, priority=2), dict(TV, priority=1), DRIE))).toVariant()
+klopt(drie[-4:] == ["output.eDP-1.disable", "output.HDMI-A-1.priority.100", "output.eDP-1.priority.2", "output.DP-1.priority.100"]
+      and "output.HDMI-A-1.position.0,0" in drie and "output.DP-1.position.1920,0" in drie,
+      f"Win+P: B207: three screens and the TV is the main one: with screen 1 off the TV is still the main one ({drie})")
+# B207: KWin counts from 0 until the screens are changed for the first time, and the main screen stays the main one.
+sys.path.insert(0, str(ROOT / "tools"))
+import fake_kscreen  # noqa: E402
+
+_new = fake_kscreen.Screens([fake_kscreen.output(1, "HDMI-A-1", 1, x=1920), fake_kscreen.output(2, "eDP-1", 0)])
+_read = jsroep("leesSchermen", _new.json()).toVariant()
+klopt([(s["naam"], s["hoofd"]) for s in _read] == [("eDP-1", True), ("HDMI-A-1", False)],
+      f"Win+P: B207: screens that were never changed (0 and 1): the one with 0 is the main one, and only that one "
+      f"({[(s['naam'], s['hoofd']) for s in _read]})")
+_moved = fake_kscreen.main_screen_moves(
+    lambda text, tile: jsroep("stappenVoor", tile, jsroep("leesSchermen", text)).toVariant(),
+    ["eerste", "kopie", "uitbreiden", "tweede"])
+klopt(not _moved, f"Win+P: B207: two choices after each other: the main screen stays the main one "
+                  f"({len(_moved)} wrong: {_moved[:2]})")
+if bi is not None:   # Settings gives the same steps in all those states, also after a choice
+    _different = []
+    for _start in fake_kscreen.starts():
+        for _tile in ("eerste", "kopie", "uitbreiden", "tweede"):
+            _s3 = fake_kscreen.Screens(_start)
+            _s3.apply(jsroep("stappenVoor", _tile, jsroep("leesSchermen", _s3.json())).toVariant())
+            _py, _js = bi.lees_beeldschermen(_s3.json()), jsroep("leesSchermen", _s3.json())
+            _pairs = [(bi.stappen_uitbreiden(_py), jsroep("stappenUitbreiden", _js)), (bi.stappen_kopie(_py), jsroep("stappenKopie", _js))]
+            _pairs += [(bi.stappen_alleen(_py, s.naam), jsroep("stappenAlleen", _js, s.naam)) for s in _py]
+            _different += [(_tile, a, b.toVariant()) for a, b in _pairs if a != b.toVariant()]
+            if [(s.naam, s.hoofd) for s in _py] != [(s["naam"], s["hoofd"]) for s in _js.toVariant()]:
+                _different.append((_tile, [(s.naam, s.hoofd) for s in _py]))
+    klopt(not _different, f"Win+P: B207: the same steps as Settings after a choice too ({len(_different)}: {_different[:1]})")
 klopt(not jsroep("geldigeStappen", ["output.eDP-1.enable", "--help"]).toBool()
       and not jsroep("geldigeStappen", ["output.a.b.enable"]).toBool()
       and not jsroep("geldigeStappen", []).toBool(),

@@ -19,6 +19,7 @@ from pathlib import Path
 import bugos_brightness as _brightness
 import bugos_config as _c
 import bugos_power as _power
+import bugos_screen_order as _screen_order
 from bugos_base import t
 
 
@@ -452,6 +453,7 @@ class Beeldscherm:
     breed: int                 # echte beeldpunten, na het draaien
     hoog: int
     kopie_van: int = 0         # id van het scherm dat dit scherm nadoet (0: niets)
+    number: int = 0            # KWin's number for this screen, also when it is off (bugos_screen_order)
     model: str = ""
 
     @property
@@ -513,15 +515,15 @@ def lees_beeldschermen(json_tekst: str) -> list[Beeldscherm]:
             schaal_ = 1.0
         lijst.append(Beeldscherm(
             id=_getal(o.get("id")), naam=naam, soort=soort_naam, aan=bool(o.get("enabled")),
-            hoofd=bool(o.get("enabled")) and o.get("priority") == 1, stand_id=stand_id, standen=standen,
+            hoofd=False, stand_id=stand_id, standen=standen, number=_screen_order.number(o),
             voorkeur_id=voorkeur[0] if voorkeur else stand_id, draai=_getal(o.get("rotation"), 1) or 1,
             schaal=schaal_ if schaal_ > 0 else 1.0, x=_getal(pos.get("x")), y=_getal(pos.get("y")),
             breed=_getal(maat.get("width")), hoog=_getal(maat.get("height")),
             kopie_van=_getal(o.get("replicationSource"))))
     aan = sorted((s for s in lijst if s.aan), key=lambda s: (s.x, s.y))
     uit = sorted((s for s in lijst if not s.aan), key=lambda s: s.naam)
-    if aan and not any(s.hoofd for s in aan):
-        aan[0].hoofd = True
+    if aan:
+        min(aan, key=lambda s: s.number).hoofd = True
     return aan + uit
 
 
@@ -586,12 +588,14 @@ def grootste_schaal(s: Beeldscherm) -> float:
 
 # Een stap voor kscreen-doctor die BugOS zelf maakt uit wat je kiest: alleen deze waarden.
 _NAAM = r"(?!-)[A-Za-z0-9_-]+"   # kscreen-doctor splitst op '.', dus een punt kan niet in de naam
-_STAP = re.compile(r"output\.(" + _NAAM + r")\.(enable|disable|primary|mode\.\d{1,4}|rotation\.(?:none|left|right|"
+_STAP = re.compile(r"output\.(" + _NAAM + r")\.(enable|disable|primary|priority\.\d{1,3}|mode\.\d{1,4}|"
+                   r"rotation\.(?:none|left|right|"
                    r"inverted|flipped|flipped90|flipped180|flipped270)|scale\.(?:1|1\.25|1\.5|1\.75|2)|"
                    r"position\.-?\d{1,5},-?\d{1,5}|mirror\.(?:" + _NAAM + r"))")
 # Een stap om terug te zetten wat er stond: die waarden komen uit kscreen-doctor -j zelf (een grootte van 110 % uit
 # KDE kan dus ook), maar nog steeds niets geks (I2).
-_HERSTEL = re.compile(r"output\.(" + _NAAM + r")\.(enable|disable|primary|mode\.\d{1,5}|rotation\.(?:none|left|right|"
+_HERSTEL = re.compile(r"output\.(" + _NAAM + r")\.(enable|disable|primary|priority\.\d{1,3}|mode\.\d{1,5}|"
+                      r"rotation\.(?:none|left|right|"
                       r"inverted|flipped|flipped90|flipped180|flipped270)|scale\.(\d(?:\.\d{1,4})?)|"
                       r"position\.-?\d{1,5},-?\d{1,5}|mirror\.(?:" + _NAAM + r"))")
 
@@ -634,10 +638,15 @@ def klopt_na(stappen: list[str], lijst: list[Beeldscherm]) -> bool:
     per_naam = {s.naam: s for s in lijst}
     id_van = {s.naam: s.id for s in lijst}
     verwacht = _verwacht(stappen)
+    numbers: list[int] = []
     for (naam, soort), waarde in verwacht.items():
         s = per_naam.get(naam)
         if s is None:
             return False
+        if soort == "priority":
+            if s.aan:
+                numbers.append(s.number)   # these steps are in the wanted order; the numbers themselves are KWin's
+            continue
         if soort == "aan":
             if s.aan != (waarde == "ja"):
                 return False
@@ -658,7 +667,7 @@ def klopt_na(stappen: list[str], lijst: list[Beeldscherm]) -> bool:
             return False
         if soort == "mirror" and s.kopie_van != (0 if waarde == "none" else id_van.get(waarde, -1)):
             return False
-    return True
+    return numbers == sorted(numbers)
 
 
 def _voorbeeld_toepassen(stappen: list[str]) -> None:
@@ -675,6 +684,11 @@ def _voorbeeld_toepassen(stappen: list[str]) -> None:
             o["priority"] = 1
             for i, ander in enumerate(x for x in outputs.values() if x is not o):
                 ander["priority"] = i + 2
+        elif soort == "priority":
+            o["priority"] = int(waarde)
+            on = [x for x in outputs.values() if x["enabled"]]
+            for i, x in enumerate(sorted(on, key=lambda x: (x["priority"], x is o)), 1):
+                x["priority"] = i
         elif soort == "mode":
             m = next((m for m in o["modes"] if m["id"] == waarde), None)
             if m is not None:
@@ -794,6 +808,17 @@ def _hoofd(lijst: list[Beeldscherm]) -> Beeldscherm | None:
     return next((s for s in lijst if s.hoofd and s.aan), next((s for s in lijst if s.aan), lijst[0] if lijst else None))
 
 
+def _with_all_on(lijst: list[Beeldscherm]) -> list[Beeldscherm]:
+    """Every screen, the main one first: also when that one is off now ('Only screen 2')."""
+    return sorted(lijst, key=lambda s: _screen_order.with_all_on(s.number, s.aan))
+
+
+def _order_steps(lijst: list[Beeldscherm], on: set[str], first: str = "") -> list[str]:
+    """The screens in the order they have ('first' in front): the main screen stays the main screen."""
+    names = [s.naam for s in _with_all_on(lijst)]
+    return _screen_order.steps(sorted(names, key=lambda naam: naam != first), on)
+
+
 def _aanzet_stand(s: Beeldscherm) -> str:
     """De stand voor een scherm dat aan gaat: die van nu als die bestaat, anders de aanbevolen, anders de grootste.
     (Of KWin bij een scherm dat uit staat nog een stand en maat geeft, weet niemand zeker: I5.)"""
@@ -846,30 +871,30 @@ def stappen_uitbreiden(lijst: list[Beeldscherm]) -> list[str]:
         rechthoeken = [(s.x, s.y, *maten[s.naam]) for s in lijst if maten[s.naam]]
         opnieuw = _overlappen(rechthoeken)
     if opnieuw:
-        hoofd = _hoofd(lijst)
+        hoofd = _with_all_on(lijst)[0]
         x = 0
         for s in [hoofd] + [s for s in lijst if s is not hoofd]:
             if maten.get(s.naam) is None:
                 continue   # geen stand bekend: aanzetten zonder plek (klopt_na kijkt er dan ook niet naar)
             stappen.append(f"output.{s.naam}.position.{x},0")
             x += maten[s.naam][0]
-    return stappen
+    return stappen + _order_steps(lijst, {s.naam for s in lijst})
 
 
 def stappen_kopie(lijst: list[Beeldscherm]) -> list[str]:
     """Overal hetzelfde beeld: elk scherm doet het hoofdscherm na."""
-    hoofd = _hoofd(lijst)
+    hoofd = next(iter(_with_all_on(lijst)), None)
     stappen: list[str] = []
     for s in lijst:
         stappen.append(f"output.{s.naam}.enable")
         if not s.aan and _aanzet_stand(s):
             stappen.append(f"output.{s.naam}.mode.{_aanzet_stand(s)}")
         stappen.append(f"output.{s.naam}.mirror." + ("none" if s is hoofd else hoofd.naam))
-    return stappen
+    return stappen + _order_steps(lijst, {s.naam for s in lijst})
 
 
 def stappen_alleen(lijst: list[Beeldscherm], naam: str) -> list[str]:
-    """Alleen dit scherm aan (de rest uit), en het wordt het hoofdscherm."""
+    """Alleen dit scherm aan (de rest uit). Het hoofdscherm van daarvoor is dat weer zodra het aan gaat."""
     s = next((x for x in lijst if x.naam == naam), None)
     if s is None:
         return []
@@ -878,11 +903,12 @@ def stappen_alleen(lijst: list[Beeldscherm], naam: str) -> list[str]:
         stappen.append(f"output.{naam}.mode.{_aanzet_stand(s)}")
     stappen += [f"output.{naam}.mirror.none", f"output.{naam}.position.0,0"]
     stappen += [f"output.{x.naam}.disable" for x in lijst if x.naam != naam]
-    return stappen + [f"output.{naam}.primary"]
+    return stappen + _order_steps(lijst, {naam})
 
 
-def stappen_hoofd(naam: str) -> list[str]:
-    return [f"output.{naam}.primary"]
+def stappen_hoofd(lijst: list[Beeldscherm], naam: str) -> list[str]:
+    """Dit scherm wordt het hoofdscherm; de rest houdt zijn volgorde."""
+    return _order_steps(lijst, {s.naam for s in lijst if s.aan}, first=naam)
 
 
 def stappen_stand(naam: str, stand_id: str) -> list[str]:
@@ -1003,10 +1029,7 @@ def stappen_herstel(lijst: list[Beeldscherm]) -> list[str]:
         stappen.append(f"output.{s.naam}.position.{s.x},{s.y}")
         stappen.append(f"output.{s.naam}.mirror.{id_naar_naam.get(s.kopie_van, 'none') if s.kopie_van else 'none'}")
     stappen += [f"output.{s.naam}.disable" for s in lijst if not s.aan]
-    hoofd = _hoofd(lijst)
-    if hoofd is not None:
-        stappen.append(f"output.{hoofd.naam}.primary")
-    return stappen
+    return stappen + _order_steps(lijst, {s.naam for s in lijst if s.aan})
 
 
 # ---------------------------------------------------------------- vangnet ---

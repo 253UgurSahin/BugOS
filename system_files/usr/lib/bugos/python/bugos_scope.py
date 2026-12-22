@@ -22,6 +22,8 @@ import math
 import shlex
 from dataclasses import dataclass, field
 
+import bugos_screen_order
+
 # kscreen-doctor -j (libkscreen ConfigSerializer): "vrrPolicy" is KScreen::Output::VrrPolicy (Never 0, Always 1,
 # Automatic 2) and is only there when the screen can do VRR; "hdr" is only there when it can do HDR.
 # "rotation" is KScreen::Output::Rotation: None 1, Left 2, Inverted 4, Right 8.
@@ -70,7 +72,7 @@ def _number(value, default: float = 0.0) -> float:
 
 
 def screens(doc: dict) -> list[Screen]:
-    """kscreen-doctor -j -> the screens that are on, the main screen (priority 1) first."""
+    """kscreen-doctor -j -> the screens that are on, the main screen first."""
     found: list[tuple[int, Screen]] = []
     outputs = doc.get("outputs") if isinstance(doc, dict) else None
     for o in outputs if isinstance(outputs, list) else []:
@@ -86,10 +88,10 @@ def screens(doc: dict) -> list[Screen]:
             continue
         if o.get("rotation") in QUARTER_TURN:
             width, height = height, width
-        priority = int(_number(o.get("priority"), 99)) or 99
-        found.append((priority, Screen(name=str(o.get("name") or ""), width=width, height=height,
-                                       refresh=_number(mode.get("refreshRate")), hdr=o.get("hdr") is True and o.get("wcg") is not False,
-                                       vrr=o.get("vrrPolicy") in VRR_ON)))
+        found.append((bugos_screen_order.number(o),
+                      Screen(name=str(o.get("name") or ""), width=width, height=height,
+                             refresh=_number(mode.get("refreshRate")), hdr=o.get("hdr") is True and o.get("wcg") is not False,
+                             vrr=o.get("vrrPolicy") in VRR_ON)))
     found.sort(key=lambda p: p[0])
     return [s for _p, s in found]
 
