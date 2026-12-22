@@ -68,8 +68,9 @@ from bugos_settings_phone import NearbySharingPage, PhoneLinkPage  # noqa: E402
 # Doorloop staat in bugos_settings_onderdelen, zodat de pagina's hem ook kunnen gebruiken (Uiterlijk, D05); hier
 # blijft hij onder dezelfde naam te vinden (de test kijkt naar inst.Doorloop).
 from bugos_settings_onderdelen import (  # noqa: E402,F401  (KiesDialoog en WachtwoordDialoog: voor de test)
-    Blad, Doorloop, KiesDialoog, Kolommen, Regelaar, WachtwoordDialoog, op_achtergrond, stijl, tegelijk,
+    Blad, Doorloop, Follow, KiesDialoog, Kolommen, Regelaar, WachtwoordDialoog, op_achtergrond, stijl, tegelijk,
 )
+from bugos_settings_outside import BATTERY, NETWORK, Outside  # noqa: E402
 from bugos_settings_scherm import EnergiePagina, GeluidPagina, SchermPagina, UiterlijkPagina  # noqa: E402
 from bugos_settings_systeem import OverPagina, SpelenPagina, UpdatesPagina, herstart, versie  # noqa: E402
 from bugos_settings_updates import UpdateDetailsPage  # noqa: E402
@@ -293,6 +294,8 @@ class StartPagina(Blad):
         self.zoek_kaart.lay.setContentsMargins(4, 4, 4, 4)
         self.zoek_kaart.hide()
         self.lay.addWidget(self.zoek_kaart)
+        self.network = Follow(self, self.read_network, self.toon, wake=Outside(signals=NETWORK))
+        self.battery = Follow(self, self.read_battery, self.toon, wake=Outside(signals=BATTERY))
 
     @staticmethod
     def account_uitleg(ik) -> str:
@@ -302,24 +305,28 @@ class StartPagina(Blad):
         return f"{soort} · BugOS {v}" if v else soort
 
     def ververs(self) -> None:
-        # Two jobs, each asking everything at once: a card fills in as soon as its own answer is there. 'netwerken'
-        # does not scan again (that takes seconds): the network you are connected to, NetworkManager always knows.
+        # Three jobs, each asking everything at once: a card fills in as soon as its own answer is there.
         def info():
-            ik, accu, accu_tijd, vrij, klaar, backup, storage = tegelijk(
-                bi.gebruiker, bi.batterij, bi.batterij_tijd, opslag_vrij, update_klaar, dagen_sinds_backup, storage_check)
-            return {"ik": ik, "accu": accu, "accu_tijd": accu_tijd, "vrij": vrij, "klaar": klaar, "backup": backup,
-                    "storage": storage}
-
-        def netwerk():
-            radio, netwerken, heeft_wifi, kabel = tegelijk(bi.wifi_radio, lambda: bi.netwerken(zoeken=False),
-                                                           bi.heeft_wifi, bi.kabel)
-            return {"wifi": radio == "aan" if radio else None,   # None: NetworkManager does not answer (B331)
-                    "netwerken": netwerken or [], "heeft_wifi": heeft_wifi, "kabel": kabel}
+            ik, vrij, klaar, backup, storage = tegelijk(bi.gebruiker, opslag_vrij, update_klaar, dagen_sinds_backup, storage_check)
+            return {"ik": ik, "vrij": vrij, "klaar": klaar, "backup": backup, "storage": storage}
         op_achtergrond(self, info, self.toon)
-        op_achtergrond(self, netwerk, self.toon)
+        self.battery.now()
+        self.network.now()
+
+    @staticmethod
+    def read_battery() -> dict:
+        accu, accu_tijd = tegelijk(bi.batterij, bi.batterij_tijd)
+        return {"accu": accu, "accu_tijd": accu_tijd}
+
+    @staticmethod
+    def read_network() -> dict:
+        """'netwerken' does not scan again (that takes seconds): the network you are connected to, NetworkManager always knows."""
+        radio, netwerken, heeft_wifi, kabel = tegelijk(bi.wifi_radio, lambda: bi.netwerken(zoeken=False), bi.heeft_wifi, bi.kabel)
+        return {"wifi": radio == "aan" if radio else None,   # None: NetworkManager does not answer (B331)
+                "netwerken": netwerken or [], "heeft_wifi": heeft_wifi, "kabel": kabel}
 
     def toon(self, s) -> None:
-        """s: what ververs() read; one of its two parts."""
+        """s: what was read; one of the three parts."""
         if not s:
             return
         if "wifi" in s:

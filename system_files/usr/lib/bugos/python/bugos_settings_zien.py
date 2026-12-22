@@ -8,8 +8,9 @@ import bugos_config as bi
 import bugos_gear as gear
 import bugos_settings_dependencies as deps
 from bugos_ui import Groep, Knop, Rij, bestaat, label, px, schermmaat, sectie, start, t
-from bugos_settings_onderdelen import (Blad, Doorloop, Keuzes, Regelaar, beta_row, in_order, log_hidden, menu_bij,
+from bugos_settings_onderdelen import (Blad, Doorloop, Follow, Keuzes, Regelaar, beta_row, in_order, log_hidden, menu_bij,
                                        op_achtergrond, schuifje, tegelijk, run_dialog)
+from bugos_settings_outside import Outside
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QScrollArea, QSlider, QVBoxLayout, QWidget
 
@@ -169,12 +170,17 @@ class ZienPagina(Blad):
                              t("Leest voor wat op het scherm staat · Windows-toets + Ctrl + Enter",
                                "Reads aloud what is on the screen · Windows key + Ctrl + Enter"), self.lezer)
         g3.voeg(self.lezer_rij)
+        # The quick menu has these four too. (The screen reader is a service of your session.)
+        self.quick = Follow(self, lambda: tegelijk(bi.grote_tekst, bi.grote_aanwijzer, lambda: bi.toetshulp("plaktoetsen"),
+                                                   lambda: bi.toetshulp("schermlezer")), self.show_quick,
+                            wake=Outside(["kdeglobals", "kcminputrc", "kaccessrc",
+                                          "systemd/user/graphical-session.target.wants/orca.service"]))
 
     def ververs(self) -> None:
+        self.quick.now()
+
         def lees():
-            return tegelijk(bi.grote_tekst, bi.grote_aanwijzer, bi.schud_aanwijzer,
-                            lambda: bi.toetshulp("plaktoetsen"), lambda: bi.toetshulp("langzame_toetsen"),
-                            lambda: bi.toetshulp("schermlezer"), bi.kan_schermlezer,
+            return tegelijk(bi.schud_aanwijzer, lambda: bi.toetshulp("langzame_toetsen"), bi.kan_schermlezer,
                             bi.animaties, bi.kan_aanwijzer_kleur, bi.aanwijzer_kleur, bi.kleurfilters, bi.kleurfilter,
                             lambda: bi.kwin_effect("invert"), bi.kan_mono, bi.mono, bi.kan_flits, bi.flits,
                             bi.live_captions, lambda: bi.VOORBEELD or bestaat("bugos-store"),
@@ -182,16 +188,17 @@ class ZienPagina(Blad):
                             bi.schermtoetsenbord_keuzes, bi.schermtoetsenbord)
         op_achtergrond(self, lees, self.toon)
 
+    def show_quick(self, answer) -> None:
+        for switch, on in zip((self.tekst, self.aanwijzer, self.plak, self.lezer), answer or ()):
+            switch.zet_stil(bool(on))
+
     def toon(self, uitkomst) -> None:
         if not uitkomst:
             return
-        (tekst, aanwijzer, schud, plak, langzaam, lezer, kan_lezer, animaties, kan_kleur, kleur, filters, filter_nu,
-         kan_omkeren, kan_mono, mono, kan_flits, flits, captions, winkel, stuiter, muistoetsen, osk_keuzes,
-         osk) = uitkomst
-        for schuif, aan in ((self.tekst, tekst), (self.aanwijzer, aanwijzer), (self.schud, schud), (self.plak, plak),
-                            (self.langzaam, langzaam), (self.lezer, lezer), (self.animaties, animaties),
-                            (self.mono, mono), (self.flits, flits), (self.stuiter, stuiter),
-                            (self.muistoetsen, muistoetsen)):
+        (schud, langzaam, kan_lezer, animaties, kan_kleur, kleur, filters, filter_nu, kan_omkeren, kan_mono, mono, kan_flits,
+         flits, captions, winkel, stuiter, muistoetsen, osk_keuzes, osk) = uitkomst
+        for schuif, aan in ((self.schud, schud), (self.langzaam, langzaam), (self.animaties, animaties), (self.mono, mono),
+                            (self.flits, flits), (self.stuiter, stuiter), (self.muistoetsen, muistoetsen)):
             schuif.zet_stil(bool(aan))
         self.osk.knoppen["touch"].setVisible("touch" in osk_keuzes)
         self.osk.zet(osk if osk in osk_keuzes else "never")
@@ -228,7 +235,7 @@ class ZienPagina(Blad):
                 self.ververs()
             elif tekst:
                 self.melding.toon(tekst, "goed")
-        in_order(self, lambda: werk(aan), klaar)
+        self.quick.change(lambda: werk(aan), klaar)
 
     def kies_filter(self) -> None:
         menu_bij(self.filter_knop, [("vink" if k == self.filter_nu else "palet", filter_name(k),

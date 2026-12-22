@@ -16,6 +16,7 @@ from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, labe
 from bugos_settings_onderdelen import (Blad, Doorloop, Follow, Keuzes, KiesDialoog, Kolommen, Regelaar, beta_row,
                                        in_order, keep_focus, log_hidden, niets_gekozen, op_achtergrond, schuifje, show_choice,
                                        tegelijk, run_dialog)
+from bugos_settings_outside import BATTERY, BRIGHTNESS, POWER_MODE, SCREENS, Outside
 from bugos_settings_systeem import Schakelaars
 from bugos_settings_taakbalk import VOORBEELD_STAND, samenvatting, taakbalk_stand
 from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QTimer
@@ -478,12 +479,12 @@ class SchermPagina(Blad):
         self._stand_opties = self._kies_opties = None
         g = self.kaart()
         self.helder = Regelaar()
-        self.helder.veranderd.connect(lambda w: in_order(self, lambda: bi.zet_helderheid(w), lambda _u: None))
+        self.helder.veranderd.connect(lambda w: self.light.change(lambda: bi.zet_helderheid(w)))
         self.helder_rij = Rij("zon", t("Helderheid", "Brightness"), "", self.helder)
         g.voeg(self.helder_rij)
         # At once on a laptop (how bright it is follows); a monitor on a PC only when KDE says that it can (B134).
         self.show_brightness(bi.VOORBEELD or bi.backlight() is not None)
-        self.nacht = schuifje(False, lambda aan: (self.save_setting(lambda: bi.zet_nachtlicht(aan)),
+        self.nacht = schuifje(False, lambda aan: (self.night.change(lambda: bi.zet_nachtlicht(aan), self.saved),
                                                   self.deps.update(night_light=aan)))
         self.nacht_rij = Rij("maan", t("Nachtlicht", "Night light"),
                              t("'s Avonds warmer licht, prettiger voor je ogen",
@@ -570,6 +571,13 @@ class SchermPagina(Blad):
         self.beeld_kaart.voeg(self.uit_rij)
         for r in (self.hoofd_rij, self.plek_rij, self.resolutie_rij, self.hz_rij, self.draai_rij, self.uit_rij):
             r.hide()
+        # The quick menu, the keys for brightness (without PowerDevil only the lamp itself tells), and whoever else changes
+        # something about the screens.
+        lamp = [folder / "brightness" for folder in [bi.backlight()] if folder is not None]
+        self.light = Follow(self, bi.helderheid, self.show_light, self.helder.held, Outside(lamp, BRIGHTNESS))
+        self.night = Follow(self, bi.nachtlicht, self.show_night_light, wake=Outside(["kwinrc"]))
+        self.screens = Follow(self, self.read_screens, self.show_screens,
+                              lambda: self.bezig or self._sdr_busy or self.sdr_slider.held(), Outside([SCREENS]))
         # Een tv in- of uitpluggen terwijl de pagina open is: meteen bijwerken.
         from PySide6.QtGui import QGuiApplication
         app = QGuiApplication.instance()
@@ -616,25 +624,33 @@ class SchermPagina(Blad):
             self.ververs()
 
     def ververs(self) -> None:
-        def lees():
-            # één keer kscreen-doctor (de grootte staat erin); de rest tegelijk (zie tegelijk)
-            schermen, helder, nacht, kleur = tegelijk(bi.beeldschermen, bi.helderheid, bi.nachtlicht, hdr.read)
-            hoofd = next((s for s in schermen or [] if s.hoofd), None)
-            return helder, nacht, hoofd.schaal if hoofd else bi.schaal(), schermen, kleur
-        op_achtergrond(self, lees, self.toon)
+        self.light.now()
+        self.night.now()
+        self.screens.now()
 
-    def toon(self, uitkomst) -> None:
-        if not uitkomst:
+    @staticmethod
+    def read_screens() -> tuple:
+        # één keer kscreen-doctor (de grootte staat erin)
+        schermen, kleur = tegelijk(bi.beeldschermen, hdr.read)
+        hoofd = next((s for s in schermen or [] if s.hoofd), None)
+        return hoofd.schaal if hoofd else bi.schaal(), schermen, kleur
+
+    def show_light(self, percent: int | None) -> None:
+        self.show_brightness(percent is not None)
+        if percent is not None:
+            self.helder.zet(percent)
+
+    def show_night_light(self, on: bool | None) -> None:
+        if on is not None:
+            self.nacht.zet_stil(on)
+            self.deps.update(night_light=on)
+
+    def show_screens(self, answer) -> None:
+        if not answer:
             return
-        helder, nacht, schaal, *rest = uitkomst
-        # Zonder schermen (oude vorm, of kscreen-doctor werkt niet): de grens van Qt, zoals vroeger (U397, I13).
-        self._schermen = rest[0] if rest else None
-        self._color = (rest[1] if len(rest) > 1 else None) or {}
-        self.show_brightness(helder is not None)
-        if helder is not None:
-            self.helder.zet(helder)
-        self.nacht.zet_stil(nacht)
-        self.deps.update(night_light=bool(nacht))
+        # Zonder schermen (kscreen-doctor werkt niet): de grens van Qt, zoals vroeger (U397, I13).
+        schaal, self._schermen, kleur = answer
+        self._color = kleur or {}
         self.toon_schermen()
         s = self.gekozen_scherm()
         self.toon_beeld(s, s.schaal if s is not None else schaal)
@@ -889,14 +905,12 @@ class SchermPagina(Blad):
                 self.app_scaling.scale_seen()
                 self.melding.toon(t("Klaar. Sommige programma's worden pas groter als je ze opnieuw opent.",
                                     "Done. Some programs only change after you open them again."), "goed")
-                if per_scherm:
-                    self.ververs()   # de andere schermen schoven mee (I4)
-            else:   # mislukt: opnieuw lezen, dan staat de echte grootte weer gekozen
+            else:
                 self.melding.toon(t("Dat lukte niet. Probeer een andere grootte.",
                                     "That did not work. Try another size."), "fout")
-                self.ververs()
-        # Eén scherm: precies zoals vroeger (alle schermen). Meer: alleen het gekozen scherm.
-        in_order(self, (lambda: bi.zet_schaal(waarde, s.naam)) if per_scherm else (lambda: bi.zet_schaal(waarde)), klaar)
+        # Eén scherm: precies zoals vroeger (alle schermen). Meer: alleen het gekozen scherm. Read again after it: the
+        # other screens moved along (I4), and after a failure the real size is chosen again.
+        self.screens.change((lambda: bi.zet_schaal(waarde, s.naam)) if per_scherm else (lambda: bi.zet_schaal(waarde)), klaar)
 
     # ---------------------------------------------------------- HDR and adaptive sync ---
 
@@ -965,7 +979,7 @@ class SchermPagina(Blad):
             return
         if r is None or not r.ok:
             self.melding.toon(hdr.failure_text(r.reason if r is not None else ""), "fout")
-            self.ververs()
+        self.screens.now()
 
     def zet_slot(self, dicht: bool) -> None:
         self.bezig = dicht
@@ -1160,6 +1174,8 @@ class EnergiePagina(Blad):
         self.usage_row.geklikt.connect(lambda: self.venster.ga_naar("battery-usage"))
         self.batterij_kaart.voeg(self.usage_row)
         self.set_laptop(bu.has_battery())
+        # The quick menu, game mode, the charger. The times are other ones on the battery (U454).
+        self.follow = Follow(self, self.read_all, self.toon, wake=Outside(signals=BATTERY + POWER_MODE))
 
     def set_laptop(self, laptop: bool) -> None:
         """The battery, what uses it and the lid only on a computer with a battery. A PC without one does not speak
@@ -1176,11 +1192,16 @@ class EnergiePagina(Blad):
             zuinig.uitleg_label.setText(tekst)
             zuinig.setAccessibleDescription(tekst)
 
+    @staticmethod
+    def read_all() -> tuple:
+        return tegelijk(bi.batterij, bi.energieprofiel, bi.scherm_uit_na, bi.slaap_na, bi.aanuit_knop, bi.deksel,
+                        bi.tijden_profiel, bi.batterij_tijd, bsp.read, bi.can_sleep)
+
     def ververs(self) -> None:
-        op_achtergrond(self, lambda: tegelijk(bi.batterij, bi.energieprofiel, bi.scherm_uit_na, bi.slaap_na,
-                                              bi.aanuit_knop, bi.deksel, bi.tijden_profiel, bi.batterij_tijd,
-                                              bsp.read, bi.can_sleep),
-                       self.toon)
+        self.follow.now()
+
+    def save_setting(self, work) -> None:
+        self.follow.change(work, self.saved)
 
     def toon(self, uitkomst) -> None:
         if not uitkomst:
@@ -1238,11 +1259,11 @@ class EnergiePagina(Blad):
             log_hidden("Power > Sleep", "this PC cannot sleep (CanSuspend of logind)")
 
     def zet_profiel(self, profiel: str) -> None:
-        # Daarna opnieuw lezen: lukte het niet, dan staat de keuze weer op wat echt aan staat (U156).
-        in_order(self, lambda: bi.zet_energieprofiel(profiel), lambda ok: (self.ververs(), self.melding.toon(
+        # Daarna leest hij opnieuw: lukte het niet, dan staat de keuze weer op wat echt aan staat (U156).
+        self.follow.change(lambda: bi.zet_energieprofiel(profiel), lambda ok: self.melding.toon(
             t("Energiestand: {mode}", "Power mode: {mode}").format(mode=PROFIEL_TEKST[profiel][0]) if ok else
             t("De energiestand kon niet worden gewijzigd.", "Couldn't change the power mode."),
-            "goed" if ok else "fout")))
+            "goed" if ok else "fout"))
 
 
 # ============================================================= uiterlijk ===

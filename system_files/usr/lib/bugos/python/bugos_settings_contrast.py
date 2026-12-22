@@ -15,7 +15,8 @@ from __future__ import annotations
 import bugos_config as bi
 import bugos_settings_dependencies as deps
 import bugos_ui
-from bugos_settings_onderdelen import Blad, Doorloop, op_achtergrond
+from bugos_settings_onderdelen import Blad, Doorloop, Follow, op_achtergrond
+from bugos_settings_outside import Outside
 from bugos_settings_shortcuts import ShortcutChip, show_keys
 from bugos_ui import (CONTRAST_NAMES, CONTRAST_SELECTION, CONTRAST_THEMES, Knop, Rij, platte_tip, px, t)
 from PySide6.QtCore import QRectF, QSize, Qt
@@ -140,10 +141,14 @@ class ContrastPage(Blad):
                     t("Zet het laatste contrastthema aan of uit", "Turns the last contrast theme on or off"),
                     self.shortcut))
         self.chosen = ""
+        # The keyboard shortcut. Not while another one is chosen here that is still to be applied.
+        self.follow = Follow(self, bi.contrast, self.show_current, lambda: self.chosen != self.current,
+                             Outside(["bugos/contrast"]))
         self.ververs()
 
     def ververs(self) -> None:
-        op_achtergrond(self, bi.contrast, self.show_current)
+        self.chosen = self.current
+        self.follow.now()
         show_keys(self, {SHORTCUT: self.shortcut.show_keys})
 
     def show_current(self, key) -> None:

@@ -17,7 +17,8 @@ import bugos_family as fam
 import bugos_settings_dependencies as deps
 from bugos_settings_account import PersoonDialoog, _foto_icoon, reden_tekst
 from bugos_settings_onderdelen import (
-    Blad, KiesDialoog, in_order, log_hidden, menu_bij, meer_knop, op_achtergrond, schuifje, run_dialog)
+    Blad, Follow, KiesDialoog, in_order, log_hidden, menu_bij, meer_knop, op_achtergrond, schuifje, run_dialog)
+from bugos_settings_outside import NETWORK, Outside
 from bugos_ui import Groep, Knop, Rij, label, leeg_groep, px, schermmaat, t, vraag_ja
 from PySide6.QtCore import Qt, QTime, QTimer
 from PySide6.QtWidgets import QDialog, QGridLayout, QHBoxLayout, QTimeEdit, QVBoxLayout, QWidget
@@ -227,22 +228,25 @@ class FamilyPage(Blad):
                                   "Changes need an administrator's password."), "klein")
         self.admin_note.hide()
         self.lay.addWidget(self.admin_note)
+        self.connection = Follow(self, lambda: fam.dns_bypass() if fam.dns_available() else "",
+                                 lambda name: self.deps.update(dns_bypass=name or ""), wake=Outside(signals=NETWORK))   # a VPN
 
     # ---- reading
     def ververs(self) -> None:
+        self.connection.now()
+
         def read():
             children = fam.load_policy()
             usage = {u: fam.today_seconds(u) for u in children}
             available = fam.dns_available()
-            return (children, usage, bi.mensen(), bi.gebruiker(), available,
-                    fam.dns_provider() if available else "off", fam.dns_bypass() if available else "",
+            return (children, usage, bi.mensen(), bi.gebruiker(), available, fam.dns_provider() if available else "off",
                     not bc.availability()[0])
         op_achtergrond(self, read, self.show_state)
 
     def show_state(self, result) -> None:
         if not result:
             return
-        children, usage, people, me, available, dns_key, bypass, console_mode = result
+        children, usage, people, me, available, dns_key, console_mode = result
         self.people = list(people or [])
         # A removed account, or a child who is an administrator now: bugos-account-cleanup drops it in a moment.
         can_be = {p.naam for p in self.people if not p.beheerder}
@@ -256,7 +260,7 @@ class FamilyPage(Blad):
             w.setVisible(available)
         if not available:
             log_hidden("Family-safe DNS", "systemd-resolved is not this PC's resolver")
-        self.deps.update(family_dns=dns_key, dns_bypass=bypass, console_mode=console_mode)
+        self.deps.update(family_dns=dns_key, console_mode=console_mode)
 
     def fill_family(self, usage: dict[str, int | None] | None = None) -> None:
         from datetime import datetime

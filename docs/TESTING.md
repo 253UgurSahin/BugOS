@@ -636,6 +636,9 @@ owner's Corsair K95 RGB Platinum XT and Razer Basilisk V3 X HyperSpeed)
 **Power, battery and sleep** (a laptop; the charge limit needs one that UPower supports, e.g. ThinkPad, ASUS, Framework)
 - [ ] Settings > Power and the quick menu show the same power mode; changing it in one shows in the other at once
       (`busctl get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile`)
+- [ ] An open Settings page moves along with what you change next to it, within a second: Display with the brightness (quick
+      menu and keyboard keys), Night light and Windows key + P; Notifications with Do not disturb; Power and Home with the
+      charger going in and out; Accessibility with its four buttons in the quick menu; Firewall with a VPN
 - [ ] In a virtual machine: Settings > Power has Sleep on **Never** until you choose a time; choose 10 min, touch nothing, and it
       sleeps after 10 minutes
 - [ ] **Battery health** matches `upower -i $(upower -e | grep BAT)` (energy-full / energy-full-design); Details

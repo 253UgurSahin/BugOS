@@ -409,8 +409,8 @@ check(page.melding.tekst.text() == "That did not work." and osk_row()[1] == ["Al
 bi.zet_schermtoetsenbord = real_osk
 
 # What this image cannot do is hidden, and logged; a card with nothing left goes with its heading.
-state = (False, False, True, False, False, False, False, True, False, "zwart", [], "uit", False, False, False, False,
-         False, False, False, False, False, (), "never")
+state = (True, False, False, True, False, "zwart", [], "uit", False, False, False, False, False, False, False, False, False, (),
+         "never")
 page.toon(state)
 settle()
 titles = shown()

@@ -124,8 +124,9 @@ def tegelijk(*werk) -> tuple:
 
 class Follow(QObject):
     """Keeps an open page up with what happens outside it: a headset that is plugged in, a connection that drops, the
-    volume keys. It reads again every few seconds, in the background, while the page is on screen. One read at a time,
-    so slow answers do not pile up (B277), and the page hears only of an answer that differs from the last one.
+    volume keys. It reads again in the background while the page is on screen: every few seconds, or with a wake only after
+    that says that something changed. One read at a time, so slow answers do not pile up (B277), and the page hears only of
+    an answer that differs from the last one.
 
     now(): read at once and show it (the page opens, a button did something). change(work, done): change something in the
     background, hand the answer to done and read again. What was read before that says how it was: it is not shown."""
@@ -133,16 +134,21 @@ class Follow(QObject):
     EVERY_MS = 3000
     NOTHING = object()   # not None, which can be an answer: no headset
 
-    def __init__(self, page: QWidget, read, show, busy=lambda: False):
-        """busy: somebody is dragging a slider of the page: show nothing now, and look again."""
+    def __init__(self, page: QWidget, read, show, busy=lambda: False, wake: QObject | None = None):
+        """busy: somebody is dragging a slider of the page: show nothing now, and look again.
+        wake: an Outside (bugos_settings_outside), for what tells by itself that it changed (B600)."""
         super().__init__(page)
-        self.page, self.read, self.show, self.busy = page, read, show, busy
+        self.page, self.read, self.show, self.busy, self.wake = page, read, show, busy, wake
         self.shown: object = self.NOTHING    # the answer that the page shows
         self.reading = self.again = False
+        self.due = False                     # woken, and not read since
         self.changing = 0
         self.timer = QTimer(self)
         self.timer.setInterval(self.EVERY_MS)
         self.timer.timeout.connect(self.look)
+        if wake is not None:
+            wake.setParent(self)
+            wake.changed.connect(self.woken)
         page.installEventFilter(self)
         if page.isVisible():
             self.timer.start()
@@ -158,9 +164,19 @@ class Follow(QObject):
         # On Wayland a window does not hear that it is minimised, but it is no longer exposed.
         window = self.page.window()
         handle = window.windowHandle()
-        return not window.isMinimized() and (handle is None or handle.isExposed())
+        return self.page.isVisible() and not window.isMinimized() and (handle is None or handle.isExposed())
+
+    def held(self) -> bool:
+        """Not now: a slider that is dragged, or a menu of a row, which goes away with its row."""
+        return self.busy() or QApplication.activePopupWidget() is not None
+
+    def woken(self) -> None:
+        self.due = True
+        self.look()
 
     def look(self) -> None:
+        if self.wake is not None and (not self.due or self.held()):
+            return
         if not self.reading and not self.changing and self.on_screen() and QApplication.activeModalWidget() is None:
             self._start()
 
@@ -181,17 +197,23 @@ class Follow(QObject):
         in_order(self, work, changed)
 
     def _start(self) -> None:
-        self.reading, self.again = True, False
+        self.reading, self.again, self.due = True, False, False
         op_achtergrond(self, self.read, self._answered)
 
     def _answered(self, answer) -> None:
         self.reading = False
-        if self.again and not self.changing:
+        if self.changing:   # how it was: changed() reads again
+            return
+        if self.again:
             self._start()
-        elif not self.changing and answer != self.shown and not self.busy() \
-                and QApplication.activePopupWidget() is None:   # a menu of a row goes away with its row
-            self.shown = answer
-            self.show(answer)
+        elif self.held():
+            self.due = True
+        else:
+            if answer != self.shown:
+                self.shown = answer
+                self.show(answer)
+            if self.due:   # it changed again while it was read
+                self.look()
 
 
 @contextmanager

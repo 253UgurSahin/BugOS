@@ -1005,7 +1005,8 @@ venster.ga_naar("scherm")
 wacht()
 sp = venster.paginas["scherm"]
 klopt(sp._schermen is not None and sp.grens() == 1.5, f"P2: met de schermen van kscreen: grens uit de echte beeldpunten ({sp.grens()})")
-sp.toon((None, False, 1.0))
+sp.show_light(None)
+sp.show_screens((1.0, None, {}))
 _aan = {w: k.isEnabled() for w, k in sp.grootte.knoppen.items()}
 klopt(sp._schermen is None and _aan[1.0] and not _aan[1.5] and not _aan[2.0],
       f"30/U397: oude vorm: de schermen zijn vergeten en de grens is die van Qt ({_aan})")

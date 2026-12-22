@@ -975,7 +975,7 @@ _bp = venster.paginas["bluetooth"]
 _bp.toon((False, [], False, False))
 klopt(_bp.apparaten_kop.isHidden(), "B-21: zonder bluetooth geen leeg kopje 'Jouw apparaten'")
 _sp21 = venster.paginas["scherm"]
-_sp21.toon((None, False, 1.0))
+_sp21.show_light(None)
 klopt(not _sp21.sub.text().startswith("Helderheid"), f"B-21: zonder helderheid begint de uitleg er niet mee ({_sp21.sub.text()!r})")
 _ep = venster.paginas["energie"]
 _ep.toon((None, "balanced", 600, 1800, bi.KNOP_VRAGEN, bi.KNOP_SLAPEN))

@@ -1181,16 +1181,16 @@ for _page in (_sound, _display, _card):
 venster.ga_naar("energie")
 wacht()
 _ep = venster.paginas["energie"]
-_gelezen: list = []
-_ep.ververs = lambda: _gelezen.append(1)
 _oud_ez = bi.zet_energieprofiel
 bi.zet_energieprofiel = lambda p: False
-_ep.zet_profiel("performance")
+_ep.profielen["performance"].click()
+_gekozen = _ep.profielen["performance"].isChecked()
 wacht()
 wacht()
 bi.zet_energieprofiel = _oud_ez
-del _ep.ververs
-klopt(_gelezen, "U156: energieprofiel lukt niet: de keuze springt terug naar wat echt aan staat")
+_staat = [p for p, kaart in _ep.profielen.items() if kaart.isChecked()]
+klopt(_gekozen and _staat == [bi.energieprofiel()] != ["performance"],
+      f"U156: energieprofiel lukt niet: de keuze springt terug naar wat echt aan staat ({_staat})")
 # U158: de wachtrij telt alleen je eigen documenten, en leegmaken vraagt CUPS alleen om die (cancel -u jij).
 import getpass as _gp  # noqa: E402
 
@@ -1292,8 +1292,10 @@ tp, sp = venster.paginas["tijd"], venster.paginas["scherm"]
 gelezen: list = []
 oud_auto, oud_schaal, oud_zone = bi.zet_tijd_auto, bi.zet_schaal, bi.zet_tijdzone
 oud_kies, oud_tzset = sa.KiesDialoog, time.tzset
-tp.ververs, sp.ververs = (lambda: gelezen.append("tijd")), (lambda: gelezen.append("scherm"))
+tp.ververs = lambda: gelezen.append("tijd")
 bi.zet_tijd_auto, bi.zet_schaal = (lambda aan: False), (lambda w: False)
+_schaal = next(w for w, k in sp.grootte.knoppen.items() if k.isChecked())
+sp.grootte.zet(1.5)
 tp.zet_auto(True)
 _ss = sys.modules["bugos_settings_scherm"]
 _oud_gg = _ss.groot_genoeg
@@ -1302,7 +1304,9 @@ sp.zet_grootte(1.5)
 _ss.groot_genoeg = _oud_gg
 wacht()
 wacht()
-klopt("tijd" in gelezen and "scherm" in gelezen, f"U070: mislukt: tijd en schermgrootte worden opnieuw gelezen ({gelezen})")
+_gekozen = [w for w, k in sp.grootte.knoppen.items() if k.isChecked()]
+klopt("tijd" in gelezen and _gekozen == [_schaal] != [1.5],
+      f"U070: mislukt: tijd en schermgrootte worden opnieuw gelezen ({gelezen}, {_gekozen})")
 
 
 class NepKies:
@@ -1320,7 +1324,7 @@ wacht()
 klopt(tz == [1], "U068: na een gelukte nieuwe tijdzone leest Instellingen de tijdzone opnieuw (time.tzset)")
 bi.zet_tijd_auto, bi.zet_schaal, bi.zet_tijdzone = oud_auto, oud_schaal, oud_zone
 sa.KiesDialoog, time.tzset = oud_kies, oud_tzset
-del tp.ververs, sp.ververs
+del tp.ververs
 
 
 # U025: het snelmenu start Instellingen via bugos-start-data --start instelling:<pagina> (los van Plasma).
@@ -2020,7 +2024,7 @@ klopt(_na480 == [1] and "update --user" in _log480 and "startDetached" not in
       f"U475/U480: 'Nu updaten' werkt je eigen apps bij en wacht daarop ({_log480.strip()!r})")
 # U397: op een klein scherm (hier 800×600) worden groottes waarbij niets meer past, niet aangeboden.
 _sp2 = venster.paginas["scherm"]
-_sp2.toon((None, False, 1.0))
+_sp2.show_screens((1.0, None, {}))
 _aan = {w: k.isEnabled() for w, k in _sp2.grootte.knoppen.items()}
 klopt(_aan[1.0] and not _aan[2.0] and not _aan[1.5], f"U397: op een klein scherm geen 150-200% (dan past niets meer) ({_aan})")
 # B-03: en dat staat er ook: de regel zegt waarom, en elke grijze knop heeft een tip (eerst gebeurde er gewoon niets).

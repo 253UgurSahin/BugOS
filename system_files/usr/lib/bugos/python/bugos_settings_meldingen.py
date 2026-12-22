@@ -10,8 +10,9 @@ import bugos_settings_dependencies as deps
 from bugos_ui import (TAAL, Banner, Chip, Groep, Knop, Rij, button_text, label, leeg_groep, px, schermmaat, sectie, sectie_met_knop,
                       start, t, vraag_ja, vraag_tekst)
 from bugos_widgets import lijn
-from bugos_settings_onderdelen import (Blad, KiesDialoog, Keuzes, Sein, beta_next_to, in_order, meer_knop, menu_bij,
+from bugos_settings_onderdelen import (Blad, Follow, KiesDialoog, Keuzes, Sein, beta_next_to, in_order, meer_knop, menu_bij,
                                        op_achtergrond, schuifje, tegelijk, run_dialog)
+from bugos_settings_outside import Outside
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
@@ -50,7 +51,8 @@ class MeldingenPagina(Blad):
 
     def bouw(self) -> None:
         g = self.kaart()
-        self.storen = schuifje(False, lambda aan: (self.zet(bi.zet_niet_storen, aan), self.deps.update(dnd=aan)))
+        self.storen = schuifje(False, self.set_dnd)
+        self.dnd = Follow(self, bi.niet_storen, self.show_dnd, wake=Outside(["plasmanotifyrc"]))   # the quick menu, game mode
         self.storen_rij = Rij("maan", t("Niet storen", "Do not disturb"),
                               t("Geen berichtjes in beeld tot je dit weer uitzet. Je vindt ze later terug in de lijst.",
                                 "No messages on screen until you turn this off again. You find them in the list "
@@ -202,20 +204,16 @@ class MeldingenPagina(Blad):
         venster.activateWindow()
 
     def ververs(self) -> None:
-        op_achtergrond(self, lambda: tegelijk(bi.niet_storen, bi.stil_bij_games, bi.meldingsgeluid,
-                                              lambda: bi.app_meldingen(TAAL), bi.priority_calls,
-                                              bi.priority_reminders), self.toon)
+        self.dnd.now()
+        op_achtergrond(self, lambda: tegelijk(bi.stil_bij_games, bi.meldingsgeluid, lambda: bi.app_meldingen(TAAL),
+                                              bi.priority_calls, bi.priority_reminders), self.toon)
 
     def toon(self, uitkomst) -> None:
         if not uitkomst:
             return
-        for schuif, aan in zip((self.storen, self.games, self.geluidje), uitkomst[:3]):
+        games, sound, apps, calls, reminders = uitkomst
+        for schuif, aan in ((self.games, games), (self.geluidje, sound), (self.calls, calls), (self.reminders, reminders)):
             schuif.zet_stil(bool(aan))
-        self.deps.update(dnd=bool(uitkomst[0]))
-        apps = uitkomst[3] or []
-        if len(uitkomst) > 5:
-            self.calls.zet_stil(bool(uitkomst[4]))
-            self.reminders.zet_stil(bool(uitkomst[5]))
         self.known_apps = list(apps)
         op_achtergrond(self, lambda: bi.priority_apps(apps), self.show_priority_apps)
         leeg_groep(self.apps)
@@ -232,6 +230,15 @@ class MeldingenPagina(Blad):
     @staticmethod
     def app_uitleg(aan: bool) -> str:
         return "" if aan else t("Uit · je vindt ze nog wel in de lijst", "Off · you still find them in the list")
+
+    def set_dnd(self, on: bool) -> None:
+        self.dnd.change(lambda: bi.zet_niet_storen(on), self.saved)
+        self.deps.update(dnd=on)
+
+    def show_dnd(self, on: bool | None) -> None:
+        if on is not None:
+            self.storen.zet_stil(on)
+            self.deps.update(dnd=on)
 
     def zet_app(self, app: str, aan: bool) -> None:
         self.save_setting(lambda: bi.zet_app_meldingen(app, aan))

@@ -708,6 +708,7 @@ Keep.answer = QDialog.DialogCode.Accepted
 page.hdr_switch.click()
 settle()
 page.sdr_slider.balk.setValue(50)
+page.sdr_slider.wacht.stop()   # its time is over
 page.sdr_slider.wacht.timeout.emit()
 settle()
 check(preview("eDP-1")["sdr-brightness"] == hdr.percent_to_nits(50) == 280,
@@ -741,11 +742,11 @@ settle()
 Keep.answer = QDialog.DialogCode.Accepted
 scherm_mod.HoudenDialoog = old_dialog
 screen_list = bi.beeldschermen()
-page.toon((70, False, 1.25, screen_list, {}))
+page.show_screens((1.25, screen_list, {}))
 check(not page.hdr_row.isVisibleTo(page) and not page.vrr_row.isVisibleTo(page) and not page.sdr_row.isVisibleTo(page),
       "Display: a screen without HDR or VRR shows neither")
-page.toon((70, False, 1.25, screen_list))
-check(not page.hdr_row.isVisibleTo(page), "Display: the old answer without colour data still works (nothing extra)")
+page.show_screens((1.25, screen_list, None))
+check(not page.hdr_row.isVisibleTo(page), "Display: an answer without colour data still works (nothing extra)")
 
 window.ga_naar("spelen")
 settle()

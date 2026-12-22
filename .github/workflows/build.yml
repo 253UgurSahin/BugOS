@@ -152,6 +152,10 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings_search.py
       - name: Test settings that affect each other (every registry entry shows its line, disables, links to the other)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings_dependencies.py
+      - name: Test that an open Settings page follows the quick menu, the keys and the charger (two private D-Buses, fake programs)
+        run: |
+          sudo apt-get install -y -qq dbus libglib2.0-bin >/dev/null
+          QT_QPA_PLATFORM=offscreen python3 tools/test_settings_follow.py
       - name: Test HDR and adaptive sync on Display, HDR in games and the anti-cheat check (fake /sys trees)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings_gaming.py
       - name: Test the window title bar (sizes, centred zones, crisp glyphs, hover and close, drag, light/dark/black, Settings)

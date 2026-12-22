@@ -18,7 +18,8 @@ import bugos_config as bi
 import bugos_firewall as fw
 from bugos_base import TAAL
 from bugos_report import can_read_system_journal
-from bugos_settings_onderdelen import Blad, op_achtergrond, schuifje, run_dialog
+from bugos_settings_onderdelen import Blad, Follow, keep_focus, op_achtergrond, schuifje, run_dialog
+from bugos_settings_outside import NETWORK, Outside
 from bugos_settings_power import ListDialog, when
 from bugos_ui import Chip, Knop, Rij, leeg_groep, t, vraag_ja
 from PySide6.QtCore import Qt
@@ -230,13 +231,14 @@ class FirewallPage(Blad):
         self.lay.addWidget(buttons)
         for w in (self.networks_card, self.networks_head, self.allowed_card, self.allowed_head, self.restore_button):
             w.hide()
+        self.follow = Follow(self, fw.status, self.show_status, wake=Outside(signals=NETWORK))   # a VPN, a hotspot, a network
 
     def _heading(self, card) -> QWidget:
         return self.lay.itemAt(self.lay.indexOf(card) - 1).widget()
 
     # ---- reading
     def ververs(self) -> None:
-        op_achtergrond(self, fw.status, self.show_status)
+        self.follow.now()
 
     def show_status(self, st: fw.Status | None) -> None:
         if st is None:
@@ -269,7 +271,8 @@ class FirewallPage(Blad):
         for w in (self.networks_card, self.networks_head):
             w.setVisible(on and bool(st.connections))
 
-        self.show_rules(st)
+        with keep_focus(self.allowed_card):
+            self.show_rules(st)
         self.show_apps(st)
 
     def show_rules(self, st: fw.Status) -> None:
@@ -354,8 +357,7 @@ class FirewallPage(Blad):
             else:
                 self.melding.toon(t("De firewall staat aan." if on else "De firewall staat uit.",
                                     "The firewall is on." if on else "The firewall is off."), "goed")
-            self.ververs()
-        op_achtergrond(self, lambda: bi.zet_firewall(on), done)
+        self.follow.change(lambda: bi.zet_firewall(on), done)
 
     def remove(self, zone: str, rule: fw.Rule, name: str) -> None:
         if not vraag_ja(self, t("{name} verwijderen?", "Remove {name}?").format(name=name),
@@ -370,8 +372,7 @@ class FirewallPage(Blad):
             elif result != "cancelled":
                 self.melding.toon(t("Kan {name} niet verwijderen.", "Couldn't remove {name}.").format(name=name),
                                   "fout")
-            self.ververs()
-        op_achtergrond(self, lambda: fw.remove_rule(zone, rule.kind, rule.value), done)
+        self.follow.change(lambda: fw.remove_rule(zone, rule.kind, rule.value), done)
 
     def restore(self) -> None:
         text = t("Dit verwijdert elke firewallregel die jij of apps hebben toegevoegd.",
@@ -391,8 +392,7 @@ class FirewallPage(Blad):
             elif result != "cancelled":
                 self.melding.toon(t("Kan de standaardinstellingen niet herstellen.", "Couldn't restore defaults."),
                                   "fout")
-            self.ververs()
-        op_achtergrond(self, fw.restore_defaults, done)
+        self.follow.change(fw.restore_defaults, done)
 
     def details(self) -> None:
         def show(changes) -> None:

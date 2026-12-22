@@ -28,7 +28,9 @@ def save(command: tuple[str, ...] | list[str]) -> None:
     if value != "--delete":
         kept.insert(0, f"{key}={value}")
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text("\n".join(lines[:start] + kept + lines[end:]) + "\n", encoding="utf-8")
+    fresh = file.with_name(file.name + ".new")   # KDE puts a new file in place of the old one; it does not write in it
+    fresh.write_text("\n".join(lines[:start] + kept + lines[end:]) + "\n", encoding="utf-8")
+    fresh.replace(file)
 
 
 if __name__ == "__main__":
