@@ -7,9 +7,11 @@
 //   clipboard-test <bugos-shell> <file.qml>     the shell starts it, on a D-Bus of its own (tools/test_shell_dbus.sh)
 #include "../src/clipboard.h"
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QImage>
 #include <QProcess>
 #include <QSocketNotifier>
 #include <QTemporaryDir>
@@ -493,7 +495,7 @@ int main(int argc, char *argv[])
           "text, HTML, RTF and one picture are kept, the text is asked for once: " + show(kwin.asked));
     kwin.close();
     kept();
-    check(kwin.onClipboard() == QList<QByteArray>{"UTF8_STRING", UTF8, "text/html", "text/rtf", "image/png", "image/svg+xml", MARK}
+    check(kwin.onClipboard() == QList<QByteArray>{"UTF8_STRING", UTF8, "text/html", "text/rtf", "image/png", "image/svg+xml", "image/bmp", MARK}
               && paste("UTF8_STRING") == "bold é" && paste("text/html") == "<b>bold é</b>" && paste("image/png") == "PNG",
           "... and offered in the order of the program: " + show(kwin.onClipboard()));
     kwin.asked.clear();
@@ -514,6 +516,52 @@ int main(int argc, char *argv[])
     kwin.close();
     kept();
     check(paste("STRING") == "caf\xe9", "a program that has only the old name for text");
+
+    // --- a picture in a Windows program (under Wine): that asks for a bitmap (B665)
+    QImage drawn(4000, 3000, QImage::Format_RGB32);
+    drawn.fill(Qt::red);
+    for (int x = 0; x < drawn.width(); ++x)
+        drawn.setPixelColor(x, x * 3 / 4, Qt::blue);
+    QByteArray png;
+    QBuffer out(&png);
+    drawn.save(&out, "PNG");
+    kwin.copy({{{"image/png", png}, {"text/html", "<img>"}}});
+    read();
+    kwin.close();
+    kept();
+    QElapsedTimer clock;
+    clock.start();
+    const bool same = QImage::fromData(paste("image/bmp"), "BMP") == drawn;
+    const qint64 once = clock.restart();
+    check(kwin.onClipboard() == QList<QByteArray>{"image/png", "text/html", "image/bmp", MARK} && same && paste("image/png") == png,
+          "a picture is there as a bitmap too: " + show(kwin.onClipboard()));
+    clock.restart();
+    for (int i = 0; i < 20 && same; ++i) {   // each looks at the first bytes only
+        int end = -1;
+        kwin.paste("image/bmp", &end);
+        pollfd p{end, POLLIN, 0};
+        ::poll(&p, 1, 3000);
+        ::close(end);
+    }
+    check(same && clock.elapsed() < 5 * once, QStringLiteral("... made once, however often a program asks for it (%1 ms, then twenty times in %2 ms)").arg(once).arg(clock.elapsed()));
+    // What is not a PNG, whatever its name says (an SVG can be work without an end), one that says it has 600 megapixels, and one with a lot
+    // of packed texts: each can take 8 MB, and Qt unpacks them all.
+    const QByteArray notPng = "P6\n1 1\n255\nabc", huge = QByteArray::fromHex("89504e470d0a1a0a0000000d494844520000753000004e20080200000040f79cde"
+                                                                               "0000001149444154789c63601805a360140c77000003e80001b3a6d346");
+    QByteArray fullOfTexts = png;
+    fullOfTexts.insert(33, QByteArray::fromHex("0000000c7a545874610000789c4b020000630063b8d9258f").repeated(5));
+    for (const QByteArray &bytes : {QByteArray("PNG"), notPng, huge, fullOfTexts}) {
+        kwin.copy({{{"image/png", bytes}, {UTF8, "text"}}});
+        read();
+        kwin.close();
+        kept();
+        check(paste("image/bmp").isEmpty() && paste("image/png") == bytes && paste() == "text", "a PNG that is not read: there is no bitmap, and the rest is there");
+    }
+    kwin.copy({{{"image/bmp", "its own bitmap"}}});
+    read();
+    kwin.close();
+    kept();
+    check(kwin.onClipboard() == QList<QByteArray>{"image/bmp", MARK} && paste("image/bmp") == "its own bitmap", "a program that has only a bitmap: " + show(kwin.onClipboard()));
 
     // --- what stays empty
     kwin.copy(words("code 1234"));

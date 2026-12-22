@@ -80,8 +80,8 @@ if(BUGOS_TESTS)
     add_executable(outputorder-test test/outputorder_test.cpp src/outputorder.cpp)
     target_link_libraries(outputorder-test PRIVATE Qt6::Core Qt6::Network)
     # What you copied stays when its app closes, from the same kind of stand-in.
-    add_executable(clipboard-test test/clipboard_test.cpp src/clipboard.cpp)
-    target_link_libraries(clipboard-test PRIVATE Qt6::Core)
+    add_executable(clipboard-test test/clipboard_test.cpp src/clipboard.cpp src/plaatjes.cpp src/picturereader.cpp)
+    target_link_libraries(clipboard-test PRIVATE Qt6::Core Qt6::Gui)
     # The wallpaper choice: light, dark and true black (the black Dot only for BugOS's own wallpaper).
     add_executable(instellingen-test test/instellingen_test.cpp src/instellingen.cpp src/kdebestand.cpp src/plaatjes.cpp
         src/picturereader.cpp)

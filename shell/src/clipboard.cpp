@@ -1,11 +1,14 @@
 #include "clipboard.h"
+#include "plaatjes.h"
 #include "waylandwire.h"
 
+#include <QBuffer>
 #include <QByteArrayList>
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QHash>
+#include <QImage>
 #include <QSocketNotifier>
 #include <QTimer>
 
@@ -25,6 +28,7 @@ namespace
 const QByteArray MANAGER = QByteArrayLiteral("ext_data_control_manager_v1");
 const QByteArray SEAT = QByteArrayLiteral("wl_seat");
 const QByteArray ONLY_WHEN_EMPTY = QByteArrayLiteral("application/x-kde-onlyReplaceEmpty");
+const QByteArray PNG = QByteArrayLiteral("image/png"), BITMAP = QByteArrayLiteral("image/bmp");
 // What is marked with one of these is a password: the mark of programs on Linux, and those of Windows programs (their own
 // names for the clipboard, which Wine passes on).
 const QByteArrayList PASSWORD{"x-kde-passwordManagerHint", "ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"};
@@ -75,6 +79,18 @@ QList<Question> questions(const QByteArrayList &offered)
     // The same text again, in another character set.
     texts.removeIf([](const Question &q) { return q.ask.toLower().startsWith("text/plain") || q.ask.toLower() == "string"; });
     return files + QList<Question>{plain} + texts + drawings;
+}
+
+// The kept picture for a program that does not know PNG. A 4K screen takes 0.1 to 0.2 seconds and 25 MB. Empty when it is no PNG, or one
+// that can be a lot of work (Plaatjes::Kind).
+QByteArray bitmap(const QByteArray &png)
+{
+    QByteArray made;
+    QBuffer in, out(&made);
+    in.setData(png);
+    if (!in.open(QIODevice::ReadOnly) || Plaatjes::kindOf(in) != Plaatjes::Kind::Photo || !QImage::fromData(png, "PNG").save(&out, "BMP"))
+        qInfo("clipboard: there is no bitmap of this picture: it is not read");
+    return made;
 }
 
 // Gives what was kept to a program that pastes, as fast as that program reads.
@@ -345,11 +361,14 @@ private:
             const QByteArray name = textAt(body, 0);
             if (!offer->contains(name))   // KWin has two names of X11 for text/plain
                 offer->append(name);
-        } else if (auto source = m_sources.constFind(object); source != m_sources.constEnd()) {
+        } else if (auto source = m_sources.find(object); source != m_sources.end()) {
             if (opcode == 1) {
                 cancelled(object);
             } else if (!m_fds.isEmpty()) {   // send: some program pastes this format
-                new Paste(source->value(textAt(body, 0)), m_fds.takeFirst(), m_limits.pasteMs, this);
+                const QByteArray name = textAt(body, 0);
+                if (name == BITMAP && !source->contains(name))   // made once: a program can ask for it a thousand times
+                    source->insert(name, bitmap(source->value(PNG)));
+                new Paste(source->value(name), m_fds.takeFirst(), m_limits.pasteMs, this);
             }
         }
     }
@@ -477,6 +496,8 @@ private:
             if (m_kept.contains(name))
                 send(m_source, 0, text(name));   // offer
         }
+        if (m_kept.contains(PNG))   // a Windows program asks for a bitmap
+            send(m_source, 0, text(BITMAP));
         send(m_source, 0, text(ONLY_WHEN_EMPTY));
         send(m_device, 0, word(m_source));   // set_selection
         QHash<QByteArray, QByteArray> all = m_kept;

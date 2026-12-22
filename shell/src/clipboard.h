@@ -4,7 +4,8 @@
 // the clipboard is empty. In a Plasma session Klipper takes it over at that moment, but Klipper is a part of plasmashell and
 // this shell runs instead of it. So the shell does it here, in the same way (ext-data-control-v1 of KWin):
 //  - What is copied (Ctrl+C, not the selection of the middle mouse button) is read at once and kept in memory, never on disk.
-//    What is marked as a password is not read at all.
+//    What is marked as a password is not read at all. Of a picture only the PNG is kept; a bitmap, for Windows programs, is
+//    offered with it and made when somebody asks for it.
 //  - While the owner is there, the clipboard stays the owner's: a paste still asks the owner.
 //  - When the clipboard becomes empty, the shell offers what it kept, marked with application/x-kde-onlyReplaceEmpty. KWin
 //    takes an offer with that mark only when the owner is gone. When the owner is still there, it emptied the clipboard on
