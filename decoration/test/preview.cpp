@@ -109,6 +109,9 @@ struct WindowState {
     bool maximizedH = false;
     bool maximizedV = false;
     bool modal = false;
+    bool closeable = true;
+    bool maximizeable = true;
+    bool minimizeable = true;
     Qt::Edges edges;
     qreal width = 558;
     qreal height = 120;
@@ -155,6 +158,21 @@ public:
         s.scheme = scheme;
         Q_EMIT window()->paletteChanged(palette());
     }
+    void setCloseable(bool can)
+    {
+        s.closeable = can;
+        Q_EMIT window()->closeableChanged(can);
+    }
+    void setMaximizeable(bool can)
+    {
+        s.maximizeable = can;
+        Q_EMIT window()->maximizeableChanged(can);
+    }
+    void setMinimizeable(bool can)
+    {
+        s.minimizeable = can;
+        Q_EMIT window()->minimizeableChanged(can);
+    }
     void setCaption(const QString &c)
     {
         s.caption = c;
@@ -172,9 +190,9 @@ public:
     bool isKeepAbove() const override { return false; }
     bool isKeepBelow() const override { return false; }
     bool isExcludedFromCapture() const override { return false; }
-    bool isCloseable() const override { return true; }
-    bool isMaximizeable() const override { return true; }
-    bool isMinimizeable() const override { return true; }
+    bool isCloseable() const override { return s.closeable; }
+    bool isMaximizeable() const override { return s.maximizeable; }
+    bool isMinimizeable() const override { return s.minimizeable; }
     bool providesContextHelp() const override { return false; }
     bool isModal() const override { return s.modal; }
     bool isShadeable() const override { return false; }
@@ -854,6 +872,48 @@ int main(int argc, char **argv)
                   QStringLiteral("another colour scheme: the hairline shows on its bar"));
         }
         delete d.decoration;
+    }
+
+    // A window can change what it can do while it is open: a dialog that fixes its size, a game that becomes resizable. The
+    // buttons then take the same places as in a window that was like that from the start (B352).
+    {
+        using T = KDecoration3::DecorationButtonType;
+        WindowState st;
+        st.scheme = themes[0].scheme;
+        const auto places = [](const Deco &d) {
+            QStringList all;
+            for (const auto &[name, type] : {std::pair("minimize", T::Minimize), std::pair("maximize", T::Maximize), std::pair("close", T::Close)}) {
+                const auto *b = buttonOf(d, type);
+                if (b && b->isVisible()) {
+                    const QRectF g = b->geometry();
+                    all << QStringLiteral("%1 %2,%3 %4x%5").arg(QLatin1String(name)).arg(g.x()).arg(g.y()).arg(g.width()).arg(g.height());
+                }
+            }
+            return all.join(QLatin1String("; "));
+        };
+        for (int can = 0; can < 8; ++can) {   // every combination of close, maximize and minimize
+            WindowState other = st;
+            other.closeable = can & 1;
+            other.maximizeable = can & 2;
+            other.minimizeable = can & 4;
+            Deco like = create(other);
+            Deco d = create(st);
+            const QString all = places(d);
+            d.window->setCloseable(other.closeable);
+            d.window->setMaximizeable(other.maximizeable);
+            d.window->setMinimizeable(other.minimizeable);
+            settle(d.decoration);
+            const QString now = places(d);
+            check(now == places(like), QStringLiteral("a window that changes what it can do: its buttons move (%1; expected %2)").arg(now, places(like)));
+            check(can == 0 || now.endsWith(QLatin1String(" 520,6 32x26")), QStringLiteral("the last one stands at the edge (%1)").arg(now));
+            like.window->setCloseable(true);
+            like.window->setMaximizeable(true);
+            like.window->setMinimizeable(true);
+            settle(like.decoration);
+            check(places(like) == all, QStringLiteral("and back: every button is there again (%1; expected %2)").arg(places(like), all));
+            delete like.decoration;
+            delete d.decoration;
+        }
     }
 
     // KWin reconfigures (System Settings): other buttons, a border, a large title font. KDecoration deletes and

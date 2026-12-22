@@ -141,6 +141,12 @@ bool Decoration::init()
     connect(c, &KDecoration3::DecoratedWindow::shadedChanged, this, &Decoration::updateBorders);
     connect(c, &KDecoration3::DecoratedWindow::nextScaleChanged, this, &Decoration::updateBorders);
     connect(c, &KDecoration3::DecoratedWindow::widthChanged, this, &Decoration::updateButtons);
+    // What a window can do changes while it is open (a dialog that fixes its size): a button comes or goes, and the others
+    // move. Soon and not now, because the buttons hear it from the same signals.
+    for (const auto can : {&KDecoration3::DecoratedWindow::closeableChanged, &KDecoration3::DecoratedWindow::maximizeableChanged,
+                           &KDecoration3::DecoratedWindow::minimizeableChanged, &KDecoration3::DecoratedWindow::shadeableChanged}) {
+        connect(c, can, this, &Decoration::updateButtonsSoon);
+    }
     // The borders KWin has applied (borderLeft() and the like read those): the corners and the buttons follow them.
     connect(this, &KDecoration3::Decoration::bordersChanged, this, &Decoration::updateFrame);
     connect(this, &KDecoration3::Decoration::bordersChanged, this, &Decoration::updateButtons);
@@ -404,7 +410,12 @@ void Decoration::updateButtons()
         const qreal y = top ? 0 : buttonTop;
         if (right) {
             const qreal edge = (edges & Qt::RightEdge) ? width : width - snap(Tokens::PadRight);
-            group->setPos(QPointF(snap(edge - group->geometry().width()), y));
+            // (Not the width of the group: that has the room next to a last button that is not shown.)
+            qreal row = -gap;
+            for (const Button *button : std::as_const(shown)) {
+                row += button->size().width() + gap;
+            }
+            group->setPos(QPointF(snap(edge - row), y));
         } else {
             const qreal start = (edges & Qt::LeftEdge) ? 0 : snap(Tokens::PadLeftTitleOnly - (Tokens::ButtonWidth - 4 - Tokens::AppIcon) / 2);
             group->setPos(QPointF(start, y));
