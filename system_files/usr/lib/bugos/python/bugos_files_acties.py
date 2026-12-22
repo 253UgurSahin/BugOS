@@ -1445,6 +1445,13 @@ def names_with_reasons(achter: list[tuple[Path, str, str]]) -> str:
     return "; ".join(regels)
 
 
+def moved_text(n: int, moved: bool) -> str:
+    """'3 items moved' or '1 item copied': a piece of the message about a job."""
+    if moved:
+        return (t("1 item verplaatst", "1 item moved") if n == 1 else t("{n} items verplaatst", "{n} items moved")).format(n=n)
+    return (t("1 item gekopieerd", "1 item copied") if n == 1 else t("{n} items gekopieerd", "{n} items copied")).format(n=n)
+
+
 def achter_uitleg(achter: list[tuple[Path, str, str]], verplaats: bool) -> str:
     """'2 bestanden konden niet mee: ...' in gewone woorden (de eerste paar met de reden)."""
     copied = [reason for _p, _n, reason in achter if isinstance(reason, NotDeleted)]

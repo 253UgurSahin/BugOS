@@ -1063,7 +1063,7 @@ klopt(wacht_tot(lambda: not venster.grootste_bezig and venster.grootste is not N
 verwerk(30)
 _teksten = [x.text() for x in venster.grootste_kaart.findChildren(QLabel)]
 _knop_apps = [k for k in venster.grootste_kop.findChildren(QPushButton) if "Apps verwijderen" in k.text()]
-klopt(any(x.startswith("Er staat niets groots in je eigen mappen") for x in _teksten) and _knop_apps,
+klopt(any(x.startswith("Niets groots in je eigen mappen") for x in _teksten) and _knop_apps,
       f"review 2: niets groots in je eigen mappen: dat staat er, met 'Apps verwijderen die je niet gebruikt' ({_teksten[:2]})")
 if _knop_apps:
     _knop_apps[0].click()

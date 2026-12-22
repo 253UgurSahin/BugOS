@@ -23,7 +23,7 @@ from bugos_uitpakken import is_archief
 from bugos_files_pin import display_name, is_pinned, on_taskbar, pin_id, pin_to_start, taskbar_app_id, taskbar_command
 from bugos_files_acties import (  # noqa: I001
     SKIP, JobRecord, Klus, Weggooien, achter_uitleg, drives_inside, give_new_name, is_program, naar_prullenbak,
-    name_error, open_places, op_losse_schijf, prullenbak_legen, terugzetten, vrije_naam, zelfde_schijf,
+    moved_text, name_error, open_places, op_losse_schijf, prullenbak_legen, terugzetten, vrije_naam, zelfde_schijf,
 )
 from bugos_files_move import progress_text
 from bugos_files_drive import drive_title, is_drive_level
@@ -437,8 +437,8 @@ class Bewerken:
         if pad.is_dir():
             try:
                 n = sum(1 for _ in os.scandir(pad))
-                regels.insert(0, t(f"Map met {n} {'ding' if n == 1 else 'dingen'}",
-                                   f"Folder with {n} {'item' if n == 1 else 'items'}"))
+                regels.insert(0, t("Map met 1 item", "Folder with 1 item") if n == 1 else
+                              t("Map met {n} items", "Folder with {n} items").format(n=n))
             except OSError:
                 regels.insert(0, t("Map", "Folder"))
         else:
@@ -479,8 +479,9 @@ class Bewerken:
         data.setData("x-special/gnome-copied-files", "\n".join(regels).encode())
         zet_op_klembord(data)
         n = len(paden)
-        self.melding.toon(t(f"{n} {'ding' if n == 1 else 'dingen'} {'geknipt' if knip else 'gekopieerd'}. Ga naar een map en kies Plakken.",
-                            f"{n} {'item' if n == 1 else 'items'} {'cut' if knip else 'copied'}. Go to a folder and choose Paste."))
+        what = moved_text(n, False) if not knip else (
+            t("1 item geknipt", "1 item cut") if n == 1 else t("{n} items geknipt", "{n} items cut")).format(n=n)
+        self.melding.toon(t("{what}. Ga naar een map en kies Plakken.", "{what}. Go to a folder and choose Paste.").format(what=what))
 
     def kopieer(self) -> None:
         self._naar_klembord(False)
@@ -619,10 +620,9 @@ class Bewerken:
             self.last_job = JobRecord(knip, placed, trashed)
             self.laatst_weg = []
         if gestopt:
-            self.melding.toon(t(f"Gestopt. {gelukt} {'ding' if gelukt == 1 else 'dingen'} {'verplaatst' if knip else 'gekopieerd'}; "
-                                "wat half was, is weggehaald.",
-                                f"Stopped. {gelukt} {'item' if gelukt == 1 else 'items'} {'moved' if knip else 'copied'}; "
-                                "what was half done has been removed.") + (f" {fout}" if fout else ""), "let_op", seconden=0)
+            self.melding.toon(t("Gestopt. {what}; wat half was, is weggehaald.",
+                                "Stopped. {what}; what was half done has been removed.").format(what=moved_text(gelukt, knip))
+                              + (f" {fout}" if fout else ""), "let_op", seconden=0)
         elif fout:
             # Wilde je al sluiten (en liep je weg), dan blijft de fout staan tot je hem ziet.
             self.melding.toon(t(f"Niet alles lukte: {fout}", f"Not everything worked: {fout}"), "fout",
@@ -636,8 +636,7 @@ class Bewerken:
             if skipped:
                 extra += t(f" {skipped} overgeslagen.", f" {skipped} skipped.")
             can_undo = bool(placed or trashed)   # something to undo: with a button, like after deleting
-            self.melding.toon(t(f"Klaar: {gelukt} {'ding' if gelukt == 1 else 'dingen'} {'verplaatst' if knip else 'gekopieerd'}.",
-                                f"Done: {gelukt} {'item' if gelukt == 1 else 'items'} {'moved' if knip else 'copied'}.") + extra,
+            self.melding.toon(t("Klaar: {what}.", "Done: {what}.").format(what=moved_text(gelukt, knip)) + extra,
                               "let_op" if hernoemd else "goed", knop=t("Ongedaan maken", "Undo") if can_undo else "",
                               actie=self.ongedaan if can_undo else None,
                               seconden=12 if hernoemd else 10 if can_undo else 4)
@@ -775,7 +774,8 @@ class Bewerken:
             self.melding.toon(t(f"Niet alles kon weg: {fout}", f"Not everything could be deleted: {fout}"), "fout")
         elif weg:
             n = len(weg)
-            self.melding.toon(t(f"{n} {'ding' if n == 1 else 'dingen'} naar de prullenbak.", f"{n} {'item' if n == 1 else 'items'} moved to the trash."),
+            self.melding.toon((t("1 item naar de prullenbak.", "1 item moved to the trash.") if n == 1 else
+                               t("{n} items naar de prullenbak.", "{n} items moved to the trash.")).format(n=n),
                               knop=t("Ongedaan maken", "Undo"), actie=self.ongedaan, seconden=10)
 
     def _weg_klaar(self, n: int, fout: str, in_bak: int = 0) -> None:
@@ -789,7 +789,8 @@ class Bewerken:
             self.melding.toon(t(f"{n} weggegooid, {in_bak} naar de prullenbak.", f"{n} deleted, {in_bak} moved to the trash."),
                               knop=t("Ongedaan maken", "Undo"), actie=self.ongedaan, seconden=10)
         else:
-            self.melding.toon(t(f"{n} {'ding' if n == 1 else 'dingen'} weggegooid.", f"{n} {'item' if n == 1 else 'items'} deleted."), "goed")
+            self.melding.toon((t("1 item weggegooid.", "1 item deleted.") if n == 1 else
+                               t("{n} items weggegooid.", "{n} items deleted.")).format(n=n), "goed")
         if not fout:
             if self.sluit_na_klus:
                 QTimer.singleShot(0, self.close)
@@ -811,10 +812,10 @@ class Bewerken:
                 mislukt += 1
         self.laatst_weg = []
         if mislukt:
-            self.melding.toon(t(f"{mislukt} {'ding kon' if mislukt == 1 else 'dingen konden'} niet terug. "
-                                "Kijk in de prullenbak.",
-                                f"{mislukt} {'item' if mislukt == 1 else 'items'} could not be restored. "
-                                "Look in the trash."), "fout")
+            self.melding.toon((t("1 item kon niet terug. Kijk in de prullenbak.",
+                                 "1 item could not be restored. Look in the trash.") if mislukt == 1 else
+                               t("{n} items konden niet terug. Kijk in de prullenbak.",
+                                 "{n} items could not be restored. Look in the trash.")).format(n=mislukt), "fout")
         else:
             self.melding.toon(t("Teruggezet.", "Restored."), "goed")
 
@@ -837,7 +838,8 @@ class Bewerken:
                                 f"{n} restored, {mislukt} could not be restored "
                                 "(does the original place still exist, and may you write there?)."), "fout")
         elif n:
-            self.melding.toon(t(f"{n} {'ding' if n == 1 else 'dingen'} teruggezet.", f"{n} {'item' if n == 1 else 'items'} restored."), "goed")
+            self.melding.toon((t("1 item teruggezet.", "1 item restored.") if n == 1 else
+                               t("{n} items teruggezet.", "{n} items restored.")).format(n=n), "goed")
 
     def leegmaken(self) -> None:
         if self.vraag_ja(t("Prullenbak leegmaken?", "Empty the trash?"),
@@ -852,9 +854,9 @@ class Bewerken:
                 self.grootste_tijd = -1e9   # de prullenbak in 'Wat de meeste ruimte inneemt' opnieuw tellen
                 self.vul_computer()
             if mislukt:
-                self.melding.toon((t("1 ding kon niet weg. Het staat nog in de prullenbak.",
+                self.melding.toon((t("1 item kon niet weg. Het staat nog in de prullenbak.",
                                      "1 item could not be deleted. It is still in the trash.") if mislukt == 1 else
-                                   t("{n} dingen konden niet weg. Ze staan nog in de prullenbak.",
+                                   t("{n} items konden niet weg. Ze staan nog in de prullenbak.",
                                      "{n} items could not be deleted. They are still in the trash.")).format(n=mislukt), "fout")
             else:
                 self.melding.toon(t("De prullenbak is leeg.", "The trash is empty."), "goed")

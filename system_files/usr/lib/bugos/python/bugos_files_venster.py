@@ -501,8 +501,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
             self.stapel.setCurrentWidget(self.weergave())
         self.show_damaged(self.in_folder and soort != "names")
         items = aantal + (0 if self.sorteer.zoek else damaged)
-        woord = t("ding" if items == 1 else "dingen", "item" if items == 1 else "items")
-        delen = [f"{items} {woord}"]
+        delen = [t("1 item", "1 item") if items == 1 else t("{n} items", "{n} items").format(n=items)]
         if gekozen:
             delen.append(t(f"{gekozen} gekozen", f"{gekozen} selected"))
         self.vrij.setText("")

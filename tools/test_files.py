@@ -2210,7 +2210,7 @@ klopt(venster.titel.isVisible() and _titel_x == _kruimel_x,
       f"Trash: its name starts where the folder names' text starts, so it does not jump ({_titel_x} vs {_kruimel_x})")
 venster.ga_naar(_c)
 # C-04: een melding van de ene map staat niet meer in de volgende.
-venster.melding.toon("2 dingen gekopieerd.")
+venster.melding.toon("2 items gekopieerd.")
 venster.ga_naar(_c / "Map A")
 klopt(venster.melding.isHidden(), "C-04: naar een andere map: de melding van de vorige map is weg")
 venster.melding.toon("Iets")
@@ -3812,7 +3812,7 @@ for _n119 in (1, 2):
     venster.leegmaken()
     _said119.append(venster.melding.tekst.text())
 venster.vraag_ja, _bew119.prullenbak_legen = _old_ja_mv, _real_empty119
-klopt(_said119 == ["1 ding kon niet weg. Het staat nog in de prullenbak.", "2 dingen konden niet weg. Ze staan nog in de prullenbak."],
+klopt(_said119 == ["1 item kon niet weg. Het staat nog in de prullenbak.", "2 items konden niet weg. Ze staan nog in de prullenbak."],
       f"B119: Empty trash says how much is still in the trash ({_said119})")
 
 # 5. Right-click > Move to / Copy to: recent and common places, and 'Choose a folder…' (the BugOS folder chooser).
@@ -4046,6 +4046,49 @@ _narrow = _crumbs()
 klopt(_narrow[0] == "Systeemschijf" and _narrow[-1] == "doc" and "" not in _narrow,
       f"System drive: a shortened path still has a name for each piece ({_narrow})")
 
+# B606: files and folders are "items", in Dutch too, as in Windows.
+import ast as _ast606  # noqa: E402
+import re as _re606  # noqa: E402
+
+_things606 = [f"{p.name}:{n.lineno}" for p in sorted((ROOT / "system_files/usr/lib/bugos/python").glob("bugos_files*.py"))
+              for n in _ast606.walk(_ast606.parse(p.read_text(encoding="utf-8")))
+              if isinstance(n, _ast606.Call) and getattr(n.func, "id", "") == "t" and _re606.search(r"\bding(en)?\b", _ast606.unparse(n.args[0]))]
+klopt(not _things606, f"B606: Files calls files and folders 'items' ({_things606})")
+
+
+def _told606(n: int) -> list[str]:
+    """What the window says after a job with this many items: the clipboard, copy, move, stopped, delete, undo."""
+    job = _types.SimpleNamespace(gestopt=False, achter=[], delete_for_good=False, verplaats=True, back=[], hernoemd=0,
+                                 record=_types.SimpleNamespace(placed=[]))
+    halt = _types.SimpleNamespace(gestopt=True, hernoemd=0, verplaats=True)
+    gone = [(_w / f"gone-{i}", _w / f"gone-{i}.trashinfo") for i in range(n)]
+    said = []
+    for do in (lambda: venster._naar_klembord(False), lambda: venster._naar_klembord(True), lambda: venster._klus_klaar(n, "", False, klus=job),
+               lambda: venster._klus_klaar(n, "", True, klus=job), lambda: venster._klus_klaar(n, "", True, klus=halt),
+               lambda: venster._weg_klaar(n, ""), lambda: venster._undo_done(n, "", halt), lambda: venster._undo_done(n, "", job),
+               lambda: (setattr(venster, "laatst_weg", gone), venster.ongedaan())):
+        do()
+        said.append(venster.melding.tekst.text())
+    return said
+
+
+_old_chosen606 = venster.gekozen
+_said606 = []
+for _n606 in (1, 2):
+    venster.gekozen = lambda n=_n606: [_w / f"file-{i}.txt" for i in range(n)]
+    _said606.append(_told606(_n606))
+venster.gekozen = _old_chosen606
+QApplication.clipboard().clear()
+klopt(_said606 == [
+    ["1 item gekopieerd. Ga naar een map en kies Plakken.", "1 item geknipt. Ga naar een map en kies Plakken.",
+     "Klaar: 1 item gekopieerd.", "Klaar: 1 item verplaatst.", "Gestopt. 1 item verplaatst; wat half was, is weggehaald.",
+     "1 item weggegooid.", "Gestopt. 1 item teruggezet.", "Ongedaan gemaakt: 1 item staat weer op de oude plek.",
+     "1 item kon niet terug. Kijk in de prullenbak."],
+    ["2 items gekopieerd. Ga naar een map en kies Plakken.", "2 items geknipt. Ga naar een map en kies Plakken.",
+     "Klaar: 2 items gekopieerd.", "Klaar: 2 items verplaatst.", "Gestopt. 2 items verplaatst; wat half was, is weggehaald.",
+     "2 items weggegooid.", "Gestopt. 2 items teruggezet.", "Ongedaan gemaakt: 2 items staan weer op de oude plek.",
+     "2 items konden niet terug. Kijk in de prullenbak."]], f"B606: the words for one and for more ({_said606})")
+
 # B479: a name that is not UTF-8, from an old Linux computer or an old zip. Qt leaves such a file out of every list without a word, so a
 # folder full of photos said "This folder is empty". Now Files says that they are there, and can give them a name that can be read.
 import bugos_files_names as _names479  # noqa: E402
@@ -4122,7 +4165,7 @@ venster.ga_naar(_old_photos)
 _at_once479 = _says479()
 _until479(lambda: "2" in _says479()["page"])
 _empty479 = _says479()
-klopt(_empty479 == {"page": _two479, "repair": True, "new folder": False, "line": "", "line repair": False, "status": "2 dingen"}
+klopt(_empty479 == {"page": _two479, "repair": True, "new folder": False, "line": "", "line repair": False, "status": "2 items"}
       and "leeg" not in _at_once479["page"],
       f"B479: a folder with only damaged names never says that it is empty ({_at_once479}, {_empty479})")
 (_old_photos / "ok.txt").write_text("x")
@@ -4133,8 +4176,8 @@ _until479(lambda: "3" in _says479()["line"])
 _three479 = _says479()
 (_old_photos / _bytes479(b"nog \xe9\xe9n.jpg")[0]).unlink()
 _until479(lambda: "2" in _says479()["line"])
-klopt(_mixed479 == {"page": "", "repair": False, "new folder": False, "line": _two479 + ".", "line repair": True, "status": "3 dingen"}
-      and _three479["line"].startswith("3 items") and _three479["status"] == "4 dingen" and _says479() == _mixed479,
+klopt(_mixed479 == {"page": "", "repair": False, "new folder": False, "line": _two479 + ".", "line repair": True, "status": "3 items"}
+      and _three479["line"].startswith("3 items") and _three479["status"] == "4 items" and _says479() == _mixed479,
       f"B479: with other files in it there is a line above them, and it follows what happens in the folder ({_mixed479}, {_three479})")
 venster.zoek.setText("vakantie")
 _settle(20)
@@ -4150,7 +4193,7 @@ _counted479 = _says479()["line"]
 venster.wissel_verborgen()
 _hidden479.unlink()
 _until479(lambda: "2" in _says479()["line"])
-klopt(_search479["page"] == "Niks gevonden" and _search479["line"] == _two479 + "." and _search479["status"] == "0 dingen"
+klopt(_search479["page"] == "Niks gevonden" and _search479["line"] == _two479 + "." and _search479["status"] == "0 items"
       and _not_counted == _two479 + "." and _counted479.startswith("3 items"),
       f"B479: the line stays while you search, and a hidden name counts only when hidden files are shown ({_search479}, {_counted479!r})")
 # Repair names: what is damaged here gets a name that can be read, with everything in a folder that had such a name. Undo puts the old
@@ -4169,7 +4212,7 @@ klopt(_after479 == {repr("café.jpg").replace("é", "\\xe9"): "the other one", a
                     ascii(_new479): "", ascii(f"{_new479}/fine.jpg"): _all_before[ascii(f"{_deep479}/fine.jpg")],
                     ascii(f"{_new479}/plage été.jpg"): _all_before[ascii(_bytes479(os.fsencode(_deep479) + b"/plage \xe9t\xe9.jpg")[0])],
                     ascii(f"{_new479}/sub"): "", ascii(f"{_new479}/sub/île.jpg"): _all_before[ascii(_bytes479(os.fsencode(_deep479) + b"/sub/\xeele.jpg")[0])]}
-      and _told479 == ("4 namen hersteld.", "Ongedaan maken") and _repaired479["line"] == "" and _repaired479["status"] == "3 dingen",
+      and _told479 == ("4 namen hersteld.", "Ongedaan maken") and _repaired479["line"] == "" and _repaired479["status"] == "3 items",
       f"B479: Repair names gives every damaged name one that can be read, and never one that is taken ({_after479}, {_told479}, {_repaired479})")
 venster.ongedaan()
 _wait_job()
@@ -4250,7 +4293,7 @@ _gone479 = _ac0.naar_prullenbak(_moved479)
 _back479 = _ac0.terugzetten(*_gone479)
 _same_back = {ascii(str(p.relative_to(_back479))): p.read_text() if p.is_file() else "" for p in sorted(_back479.rglob("*"))}
 _ac0.delete_tree(_back479)
-klopt(_asked479 and _asked479[0][1].startswith("Map met 2 dingen") and _same479 == _same_back == _all_before,
+klopt(_asked479 and _asked479[0][1].startswith("Map met 2 items") and _same479 == _same_back == _all_before,
       f"B479: Properties counts them, and copy, move, the trash and back lose nothing ({_asked479[:1]})")
 # A drive that cannot keep such a name (exFAT): the rest goes along, and the message says which one stayed and why.
 _copy479, _behind479 = _ac0._kopieer_bestand, []
@@ -4281,7 +4324,7 @@ venster.zet_weergave("tegels")
 _until479(lambda: _count479() == 2)
 venster.ga_naar(_old_photos / _deep479 / "sub")
 _until479(lambda: _says479()["line"] != "")
-klopt(_column479["line"].startswith("1 item hier heeft") and _column479["status"] == "3 dingen" and venster.huidig == _old_photos
+klopt(_column479["line"].startswith("1 item hier heeft") and _column479["status"] == "3 items" and venster.huidig == _old_photos
       and _says479()["line"] == _two479 + ".",
       f"B479: in the columns the line is about the last one, and a path that cannot be shown opens the folder above it ({_column479}, {venster.huidig})")
 # The trash of another program (or of an older system) can have one too: it shows, with a mark in its name, and Restore finds it.

@@ -747,7 +747,7 @@ class Navigeren:
         return naam or visible_name(self.huidig.name) or "/"
 
     def wis_melding(self) -> None:
-        """Naar een andere plek: de melding van de vorige plek weg ('2 dingen gekopieerd' hoort niet bij een andere
+        """Naar een andere plek: de melding van de vorige plek weg ('2 items gekopieerd' hoort niet bij een andere
         map, C-04). Behalve als er nog iets loopt (kopiëren met een knop 'Stoppen', een schijf die bezig is): die
         melding moet je blijven zien."""
         if (self.klus is not None and self.klus.isRunning()) or self.bezig:

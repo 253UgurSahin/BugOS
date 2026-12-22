@@ -566,8 +566,8 @@ class MoveCopy:
                               seconden=0 if self.sluit_na_klus else 12)
             self.sluit_na_klus = False
         elif job.gestopt:
-            self.melding.toon(t(f"Gestopt. {done} {'ding' if done == 1 else 'dingen'} teruggezet.",
-                                f"Stopped. {done} {'item' if done == 1 else 'items'} undone."), "let_op")
+            self.melding.toon((t("Gestopt. 1 item teruggezet.", "Stopped. 1 item undone.") if done == 1 else
+                               t("Gestopt. {n} items teruggezet.", "Stopped. {n} items undone.")).format(n=done), "let_op")
             self.sluit_na_klus = False
         elif job.achter and job.delete_for_good:   # changed or made since: only the rest of the copy is gone
             n = len(job.achter)
@@ -581,10 +581,10 @@ class MoveCopy:
         elif job.verplaats and all(was.parent == now.parent for was, now in job.record.placed) and job.back:
             self.melding.toon(undone_text(job), "goed")
         elif job.verplaats:
-            self.melding.toon(t(f"Ongedaan gemaakt: {done} {'ding staat' if done == 1 else 'dingen staan'} weer "
-                                "op de oude plek.",
-                                f"Undone: {done} {'item is' if done == 1 else 'items are'} back in the old place."),
-                              "goed")
+            self.melding.toon((t("Ongedaan gemaakt: 1 item staat weer op de oude plek.",
+                                 "Undone: 1 item is back in the old place.") if done == 1 else
+                               t("Ongedaan gemaakt: {n} items staan weer op de oude plek.",
+                                 "Undone: {n} items are back in the old place.")).format(n=done), "goed")
         elif job.delete_for_good:
             self.melding.toon(t(f"Ongedaan gemaakt: {done} {'kopie' if done == 1 else 'kopieën'} weggegooid.",
                                 f"Undone: {done} {'copy' if done == 1 else 'copies'} deleted."), "goed")

@@ -271,11 +271,6 @@ class Schijven(QWidget):
             if item.widget():
                 item.widget().deleteLater()
         self.lijst = bd.stations()
-        self.lay.addWidget(label(t("Alle schijven in en aan je computer: hoe ze zijn ingedeeld, hoe gezond ze zijn, en "
-                                   "wat je ermee kunt. De schijf waar BugOS op staat, kun je alleen bekijken.",
-                                   "All drives in and on your computer: how they are split up, how healthy they are, "
-                                   "and what you can do with them. The drive BugOS is on can only be looked at."),
-                             "sub"))
         if not self.lijst:
             self.lay.addWidget(label(t("BugOS ziet geen schijven.", "BugOS sees no drives."), "sub"))
         self.cards = {s.pad: self.kaart(s) for s in self.lijst}
@@ -476,8 +471,7 @@ class Schijven(QWidget):
             self._actie(m, "uitwerpen", t("Sluiten", "Close"), lambda: self.sluit_deel(s, d), not beheer)
         if s.systeem:
             m.addSeparator()
-            uitleg = m.addAction(t("BugOS draait van deze schijf: alleen bekijken", "BugOS runs from this drive: "
-                                   "look only"))
+            uitleg = m.addAction(t("BugOS draait van deze schijf: alleen bekijken", "BugOS runs from this drive: view only"))
             uitleg.setEnabled(False)
             return m
         m.addSeparator()

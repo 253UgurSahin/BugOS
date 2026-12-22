@@ -65,22 +65,20 @@ class Ruimtegebruik:
 def _uitleg(soort: str) -> str:
     """De uitleg onder een regel: wat het is, en waar je er iets aan doet."""
     return {
-        "prullenbak": t("Wat je weggooide. Leegmaken geeft de ruimte terug.",
-                        "What you threw away. Emptying it gives the space back."),
-        "app": t("Gegevens van deze app, zoals games of downloads in de app. Ruim op in de app zelf, of verwijder de "
-                 "app in de Winkel.", "Data of this app, like games or downloads inside the app. Clean up inside the "
-                 "app itself, or remove the app in the Store."),
-        "wees": t("Deze app is niet meer geïnstalleerd; zijn gegevens zijn achtergebleven. Klik om de map te zien.",
-                  "This app is no longer installed; its data stayed behind. Click to see the folder."),
-        "apps": t("Verwijder apps die je niet gebruikt in de Winkel.", "Remove apps you do not use in the Store."),
-        "wine": t("Windows-programma's die je hebt geïnstalleerd, met hun bestanden.",
-                  "Windows programs you installed, with their files."),
-        "cache": t("Apps bewaren hier dingen om sneller te zijn. Ze maken het zelf weer aan als het nodig is.",
-                   "Apps keep things here to be faster. They make it again when needed."),
-        "systeemapp": t("Een app voor alle accounts op deze computer. Gebruik je hem niet? Verwijder hem in de Winkel.",
-                        "An app for all accounts on this computer. Not using it? Remove it in the Store."),
-        "systeem": t("BugOS zelf, apps die voor alle accounts zijn geïnstalleerd, en de bestanden van andere accounts.",
-                     "BugOS itself, apps installed for all accounts, and the files of other accounts."),
+        "prullenbak": t("Verwijderde bestanden. De ruimte komt vrij als je de prullenbak leegmaakt.",
+                        "Deleted files. Emptying the trash frees up the space."),
+        "app": t("Gegevens van deze app. Ruim op in de app, of verwijder de app in de Winkel.",
+                 "Data of this app. Clean up in the app, or remove the app in the Store."),
+        "wees": t("Gegevens van een app die niet meer geïnstalleerd is. Klik om de map te openen.",
+                  "Data of an app that is no longer installed. Click to open the folder."),
+        "apps": t("Je kunt apps verwijderen in de Winkel.", "You can remove apps in the Store."),
+        "wine": t("Geïnstalleerde Windows-programma's en hun bestanden.", "Installed Windows programs and their files."),
+        "cache": t("Tijdelijke bestanden die apps sneller maken. Apps maken ze opnieuw aan als dat nodig is.",
+                   "Temporary files that make apps faster. Apps make them again when needed."),
+        "systeemapp": t("Een app voor alle accounts. Je kunt hem verwijderen in de Winkel.",
+                        "An app for all accounts. You can remove it in the Store."),
+        "systeem": t("BugOS, apps voor alle accounts en de bestanden van andere accounts.",
+                     "BugOS, apps for all accounts and the files of other accounts."),
     }.get(soort, "")
 
 
@@ -89,21 +87,19 @@ def bekende_data() -> dict[str, tuple[str, str, str]]:
     'Instellingen en gegevens van apps': nooit een kale mapnaam met 'verwijder de app in de Winkel'.
     naam -> (naam, uitleg, icoon)"""
     virtueel = (t("Virtuele computers", "Virtual computers"),
-                t("Computers die in een venster draaien. Verwijder wat je niet meer gebruikt in de app waarmee je ze "
-                  "maakte.", "Computers that run in a window. Remove what you no longer use in the app you made them "
-                  "with."), "computer")
+                t("Verwijder virtuele computers in de app die ze maakte.",
+                  "Remove virtual computers in the app that made them."), "computer")
     return {
         "containers": (t("Boxen (containers)", "Boxes (containers)"),
-                       t("Programma's in een eigen box, bijvoorbeeld van Distrobox of Podman. Ruim op met het programma "
-                         "waarmee je ze maakte.", "Programs in their own box, for example from Distrobox or Podman. "
-                         "Clean up with the program you made them with."), "apps"),
+                       t("Bijvoorbeeld van Distrobox of Podman. Verwijder ze met dat programma.",
+                         "From Distrobox or Podman, for example. Remove them with that program."), "apps"),
         "baloo": (t("Zoeklijst van je bestanden", "Search index of your files"),
-                  t("Hiermee vindt BugOS je bestanden snel. BugOS maakt hem vanzelf opnieuw.",
-                    "With this BugOS finds your files quickly. BugOS makes it again by itself."), "zoek"),
-        "Steam": ("Steam", t("Games en gegevens van Steam. Verwijder games die je niet meer speelt in Steam zelf.",
-                             "Games and data of Steam. Remove games you no longer play in Steam itself."), "spel"),
-        "lutris": ("Lutris", t("Games van Lutris. Verwijder games die je niet meer speelt in Lutris zelf.",
-                               "Games of Lutris. Remove games you no longer play in Lutris itself."), "spel"),
+                  t("Maakt zoeken in je bestanden sneller. BugOS maakt hem opnieuw aan als dat nodig is.",
+                    "Makes searching your files faster. BugOS makes it again when needed."), "zoek"),
+        "Steam": ("Steam", t("Games en gegevens van Steam. Verwijder games in Steam.",
+                             "Games and data of Steam. Remove games in Steam."), "spel"),
+        "lutris": ("Lutris", t("Games van Lutris. Verwijder games in Lutris.",
+                               "Games of Lutris. Remove games in Lutris."), "spel"),
         "libvirt": virtueel,
         "gnome-boxes": virtueel,
     }
@@ -654,8 +650,7 @@ class Computer:
 
         # --- the drives: BugOS first (the C: of Windows), then the others (D:, the old Windows drive, USB sticks)
         schijven_knop = Knop(t("Schijven beheren", "Manage disks"), "stil", "lijn:schijven")
-        schijven_knop.setToolTip(t("Opent Schijven: alle schijven met hun indeling, gezondheid en meer mogelijkheden",
-                                   "Opens Disks: every drive with its partitions, health and more options"))
+        schijven_knop.setToolTip(t("Indeling, gezondheid en formatteren", "Partitions, health and formatting"))
         schijven_knop.clicked.connect(lambda _c=False: start("bugos-disks"))
         lay.addWidget(sectie_met_knop(t("Schijven", "Drives"), schijven_knop))
         lijst_kaart = QFrame()
@@ -717,8 +712,7 @@ class Computer:
         # --- wat de meeste ruimte inneemt (één telling voor deze lijst én de balk hierboven)
         lay.addSpacing(10)
         apps_knop = Knop(t("Apps verwijderen die je niet gebruikt", "Remove apps you do not use"), "stil")
-        apps_knop.setToolTip(t("Opent de Winkel bij Mijn apps, waar je apps verwijdert",
-                               "Opens the Store at My apps, where you remove apps"))
+        apps_knop.setToolTip(t("Opent Mijn apps in de Winkel", "Opens My apps in the Store"))
         # Meteen naar 'Mijn apps' (C-09e): daar staan de apps die je kunt verwijderen, niet bij 'Aanbevolen'.
         apps_knop.clicked.connect(lambda _c=False: start("bugos-store", "--mijn-apps"))
         self.grootste_kop = sectie_met_knop(t("Wat de meeste ruimte inneemt", "What takes up the most space"),
@@ -817,7 +811,7 @@ class Computer:
                 tekst = t("Tellen lukte niet. Probeer het later nog eens: Ruimte maken > Zien wat ruimte inneemt.",
                           "Counting did not work. Try again later: Free up space > See what takes up space.")
             else:
-                tekst = t("Bezig met tellen… Dit duurt soms een minuutje.", "Counting… This sometimes takes a minute.")
+                tekst = t("Bezig met tellen… Dit kan een minuut duren.", "Counting… This can take a minute.")
             bezig = label(tekst, "klein")
             bezig.setContentsMargins(14, 12, 14, 12)
             lay.addWidget(bezig)
@@ -829,10 +823,8 @@ class Computer:
         eigen_groot = [r for r in lijst if r.soort not in ("systeem", "systeemapp")]
         if not eigen_groot:
             # Niets groots in je eigen mappen: zeg waar de ruimte dan wel zit (geen doodlopende weg, review 2).
-            niets = label(t("Er staat niets groots in je eigen mappen. De ruimte gaat naar BugOS en de apps zelf: "
-                            "verwijder apps die je niet gebruikt in de Winkel.",
-                            "There is nothing big in your own folders. The space goes to BugOS and the apps "
-                            "themselves: remove apps you do not use in the Store."), "klein")
+            niets = label(t("Niets groots in je eigen mappen. BugOS en de apps gebruiken de meeste ruimte.",
+                            "Nothing large in your own folders. BugOS and the apps use most of the space."), "klein")
             niets.setContentsMargins(14, 12, 14, 12)
             lay.addWidget(niets)
         alles = getattr(self, "grootste_alles", False)
@@ -987,12 +979,8 @@ class Computer:
             else:
                 k.setEnabled(False)
                 if pad == "rest":
-                    k.setToolTip(platte_tip(t("BugOS zelf, de apps, tijdelijke bestanden, instellingen en alles wat "
-                                              "niet in de mappen hiernaast staat. Wat precies: zie 'Wat de meeste "
-                                              "ruimte inneemt'.",
-                                              "BugOS itself, the apps, temporary files, settings and everything not "
-                                              "in the folders next to it. What exactly: see 'What takes up the most "
-                                              "space'.")))
+                    k.setToolTip(t("BugOS, apps, tijdelijke bestanden, instellingen en andere bestanden",
+                                   "BugOS, apps, temporary files, settings and other files"))
             knoppen.append(k)
         self.legenda.zet(knoppen)
 

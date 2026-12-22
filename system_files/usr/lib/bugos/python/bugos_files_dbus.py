@@ -426,10 +426,10 @@ def kies_in_venster(venster, paden: list[str], eigenschappen: bool = False) -> N
         if weg:
             n = len(weg)
             venster.melding.toon(
-                t(f"'{weg[0]}' staat hier niet (meer). Misschien is het verplaatst of weggegooid." if n == 1 else
-                  f"{n} dingen staan hier niet (meer). Misschien zijn ze verplaatst of weggegooid.",
-                  f"'{weg[0]}' is not here (any more). Maybe it was moved or deleted." if n == 1 else
-                  f"{n} items are not here (any more). Maybe they were moved or deleted."), "let_op")
+                (t("'{name}' staat hier niet (meer). Misschien is het verplaatst of weggegooid.",
+                   "'{name}' is not here (any more). Maybe it was moved or deleted.") if n == 1 else
+                 t("{n} items staan hier niet (meer). Misschien zijn ze verplaatst of weggegooid.",
+                   "{n} items are not here (any more). Maybe they were moved or deleted.")).format(n=n, name=weg[0]), "let_op")
         if eigenschappen and len(gevonden) == 1 and not weg:
             # Na het antwoord aan de dienst: Eigenschappen is een vraagvenster dat wacht tot je het sluit.
             QTimer.singleShot(0, venster.eigenschappen)
