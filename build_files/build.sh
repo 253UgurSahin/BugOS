@@ -536,6 +536,13 @@ update-desktop-database /usr/share/applications || true
 #     ooit niet meer in het beeld zit. tools/test_image.sh controleert dit.
 rm -f /usr/share/dbus-1/services/org.kde.dolphin.FileManager1.service /usr/lib/systemd/user/plasma-dolphin.service
 
+# 5c. TGA pictures (games, older programs) in Photos and Files. Two Qt plugins read them and Qt asks its own first, but that one
+#     (libqtga.so, qt6-qtimageformats) knows neither version 1 nor compressed pictures: those "cannot be opened". KDE's plugin
+#     (kimg_tga.so, kf6-kimageformats) reads them all, so Qt's own goes (B518; tools/test_image.sh, 6b).
+if [ -e /usr/lib64/qt6/plugins/imageformats/kimg_tga.so ]; then
+    rm -f /usr/lib64/qt6/plugins/imageformats/libqtga.so
+fi
+
 # 6. Diensten aanzetten.
 systemctl enable bugos-first-boot.service
 # Het vangnet voor de standaard-apps: zonder internet bij de eerste start later nog eens (zie de timer zelf).

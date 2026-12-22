@@ -630,6 +630,31 @@ klopt '[ -z "$eisen" ]' "teksteditor: alle eisen van kate-libs en kwrite zijn ve
 # Alleen de echte KDE Frameworks (versie 6.x, zoals kf6-kconfig): kf6-kirigami-addons e.d. hebben een eigen nummering.
 kf6_versies="$(rpm -qa --qf '%{NAME} %{VERSION}\n' 'kf6-*' | awk '$2 ~ /^6\./ {print $2}' | sort -u | paste -sd, -)"
 klopt '[ -n "$kf6_versies" ] && [[ "$kf6_versies" != *,* ]]' "KDE Frameworks: één versie voor alle kf6-pakketten ($kf6_versies)"
+
+# 6b. B518: Photos says that it opens TGA pictures (games, older programs), so every common kind of TGA has to open (build.sh, 5c).
+tga="$(python3 - <<'EOF' 2>&1
+from PySide6.QtCore import QBuffer, QCoreApplication
+from PySide6.QtGui import QImageReader
+app = QCoreApplication([])
+size = (4).to_bytes(2, "little") + (3).to_bytes(2, "little")
+kinds = {   # type and bits per pixel, and 4 x 3 pixels in the colour #102030
+    "ordinary": (2, 24, b"\x30\x20\x10" * 12),
+    "with transparency": (2, 32, b"\x30\x20\x10\xff" * 12),
+    "compressed": (10, 24, b"\x83\x30\x20\x10" * 3),
+}
+wrong = []
+for name, (kind, bits, pixels) in kinds.items():
+    for version, end in (1, b""), (2, bytes(8) + b"TRUEVISION-XFILE.\0"):
+        buf = QBuffer()
+        buf.setData(bytes([0, 0, kind]) + bytes(9) + size + bytes([bits, 0x28 if bits == 32 else 0x20]) + pixels + end)
+        buf.open(QBuffer.OpenModeFlag.ReadOnly)
+        colour = QImageReader(buf, b"tga").read().pixelColor(1, 1)
+        if colour.name() != "#102030":
+            wrong.append(f"version {version}, {name}: {colour.name() if colour.isValid() else 'does not open'}")
+print("; ".join(wrong))
+EOF
+)"
+klopt '[ -z "$tga" ]' "pictures: a TGA of version 1 and 2 opens, compressed or not ${tga:+($tga)}"
 uit="$(python3 - <<'EOF' 2>&1
 import importlib, importlib.machinery, importlib.util, sys
 from pathlib import Path
