@@ -85,15 +85,17 @@ public:
     Q_INVOKABLE bool activeer(int rij, int x, int y);        // false: deze app wil alleen zijn menu
     Q_INVOKABLE void secundair(int rij, int x, int y);       // middelste knop
     Q_INVOKABLE void scroll(int rij, int stappen);
-    Q_INVOKABLE QVariantList menu(int rij);                  // het menu, of leeg (dan contextMenu)
-    Q_INVOKABLE void contextMenu(int rij, int x, int y);     // de app tekent zijn eigen menu
-    Q_INVOKABLE void menuKlik(int rij, int id);
+    // The menu of an app, by its key (SleutelRol): while a menu is open, its icon can get another place in the row.
+    Q_INVOKABLE void askMenu(const QString &sleutel);        // the answer is menuReady; the shell never waits for an app
+    Q_INVOKABLE void contextMenu(const QString &sleutel, int x, int y);   // de app tekent zijn eigen menu
+    Q_INVOKABLE void menuKlik(const QString &sleutel, int id);
 
     // Voor de test: een menu-onderdeel zoals de QML het krijgt.
     static QVariantList menuLijst(const MenuOnderdeel &wortel);
 
 Q_SIGNALS:
     void aantalVeranderd();
+    void menuReady(const QString &sleutel, const QVariantList &regels);   // no rows: contextMenu
 
 private Q_SLOTS:
     void erbij(const QString &sleutel);

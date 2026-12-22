@@ -21,9 +21,11 @@
 #include <QIcon>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTimer>
 #include <QUrl>
 #include <QtEndian>
 
+#include <atomic>
 #include <cstdio>
 #include <functional>
 #include <sys/stat.h>
@@ -149,17 +151,23 @@ static QDBusArgument &operator<<(QDBusArgument &arg, const AnyMenu<T> &m)
 template<typename T>
 static const QDBusArgument &operator>>(const QDBusArgument &arg, AnyMenu<T> &) { return arg; }
 
-// A tray app whose answers can have any form, also a wrong one.
+// A tray app whose answers can have any form, also a wrong one, or that gives none.
 class AnyItem : public QDBusVirtualObject
 {
 public:
     QVariantMap properties;
     QVariant layout;
+    std::atomic_bool hangs = false;
+    QList<int> clicked;
     QString introspect(const QString &) const override { return QString(); }
     bool handleMessage(const QDBusMessage &message, const QDBusConnection &bus) override
     {
+        if (hangs)
+            return true;
         if (message.member() == QLatin1String("GetAll"))
             return bus.send(message.createReply(properties));
+        if (message.member() == QLatin1String("Event"))
+            clicked << message.arguments().value(0).toInt();
         if (message.member() == QLatin1String("AboutToShow"))
             return bus.send(message.createReply(false));
         if (message.member() == QLatin1String("GetLayout"))
@@ -191,8 +199,7 @@ int main(int argc, char *argv[])
     for (int i = 0; i < 16 * 16; ++i)
         px[i] = qToBigEndian<quint32>(0xFFDE2F3E);   // BugOS-rood, ondoorzichtig
     item2.pixmaps << p;
-    // De nep-apps op een eigen draad, zoals echte apps eigen programma's zijn: de schil vraagt een menu met een
-    // blokkerende aanroep, en op dezelfde draad zou de app dan nooit kunnen antwoorden.
+    // The fake apps have a thread of their own, as real apps are programs of their own.
     QThread appDraad;
     item1.moveToThread(&appDraad);
     menu1.moveToThread(&appDraad);
@@ -236,7 +243,25 @@ int main(int argc, char *argv[])
     const QImage beeld = pictogrammen.requestImage(icoon2.mid(12), &maat, QSize());
     klopt(maat == QSize(16, 16) && beeld.pixel(3, 3) == 0xFFDE2F3E, "app 2: de pixels komen goed over (ARGB, netwerkvolgorde)");
 
-    const QVariantList m = vak.menu(0);
+    // The menu of the app on this row, as the QML asks for it.
+    const auto key = [&](int rij) { return rol(rij, Systeemvak::SleutelRol).toString(); };
+    const auto menu = [&](int rij) {
+        const QString asked = key(rij);
+        QVariantList rows;
+        bool answered = false;
+        const auto answer = QObject::connect(&vak, &Systeemvak::menuReady, &vak, [&](const QString &sleutel, const QVariantList &regels) {
+            if (sleutel == asked) {
+                rows = regels;
+                answered = true;
+            }
+        });
+        vak.askMenu(asked);
+        if (!wacht([&] { return answered; }))
+            klopt(false, qPrintable(QStringLiteral("no answer about the menu of %1").arg(asked)));
+        QObject::disconnect(answer);
+        return rows;
+    };
+    const QVariantList m = menu(0);
     QStringList teksten;
     for (const QVariant &r : m)
         teksten << r.toMap().value(QStringLiteral("tekst")).toString();
@@ -251,9 +276,9 @@ int main(int argc, char *argv[])
     const QVariantList sub = m.size() == 5 ? m.at(4).toMap().value(QStringLiteral("kinderen")).toList() : QVariantList();
     klopt(sub.size() == 1 && sub.at(0).toMap().value(QStringLiteral("tekst")).toString() == QLatin1String("Over_app"),
           "het menu: een submenu, en __ blijft één _");
-    klopt(vak.menu(1).isEmpty(), "app zonder menu: leeg (dan vraagt de schil de app zelf om zijn menu)");
+    klopt(menu(1).isEmpty(), "app zonder menu: leeg (dan vraagt de schil de app zelf om zijn menu)");
 
-    vak.menuKlik(0, 3);
+    vak.menuKlik(key(0), 3);
     klopt(wacht([&] { return menu1.geklikt == QList<int>{3}; }), "een klik in het menu gaat naar de app (Event clicked)");
     klopt(vak.activeer(0, 10, 10) && wacht([&] { return item1.geactiveerd == 1; }), "klikken op het pictogram: Activate");
     klopt(s_heard == QStringList({QStringLiteral("menu 3"), QStringLiteral("Activate")}), "without a start token the app is not given one");
@@ -266,8 +291,8 @@ int main(int argc, char *argv[])
         s_heard.clear();
         vak.activeer(0, 10, 10);
         vak.secundair(0, 10, 10);
-        vak.contextMenu(0, 10, 10);
-        vak.menuKlik(0, 3);
+        vak.contextMenu(key(0), 10, 10);
+        vak.menuKlik(key(0), 3);
         for (int i = 0; i < answers.size(); ++i)
             answers.at(i)(QStringLiteral("t%1").arg(i + 1));
         wacht([&] { return s_heard.size() >= 8; });
@@ -475,7 +500,7 @@ int main(int argc, char *argv[])
             wrongBus.call(m, QDBus::BlockWithGui);
             wacht([&] { return vak.rowCount() == before + 1 && !rol(before, Systeemvak::TitelRol).toString().isEmpty(); });
             icon = rol(before, Systeemvak::IcoonRol).toString();
-            for (const QVariant &r : vak.menu(before))
+            for (const QVariant &r : menu(before))
                 texts << r.toMap().value(QStringLiteral("tekst")).toString();
             klopt(rol(before, Systeemvak::TitelRol).toString() == QLatin1String("Example") && !icon.isEmpty() && texts == menuTexts,
                   qPrintable(QStringLiteral("a tray app with %1: the rest of it still works (icon %2, menu '%3')")
@@ -495,6 +520,60 @@ int main(int argc, char *argv[])
     wrongApp("a menu whose items are texts", {}, QVariant::fromValue(AnyMenu<QStringList>{{QStringLiteral("Open")}}), {});
     wrongApp("a menu that is a list of numbers", {}, numbers, {});
     wrongApp("a menu with other things between its items", {}, QVariant::fromValue(AnyMenu<QVariantList>{mixed}), {QStringLiteral("Quit")});
+
+    // Two apps next to each other, each with a connection to the bus of its own: the one on the left can go away.
+    {
+        const int before = vak.rowCount();
+        QList<AnyItem *> two;
+        for (const char *name : {"left-app", "right-app"}) {
+            auto *it = new AnyItem;
+            it->properties = {{QStringLiteral("Title"), QString::fromLatin1(name)}, {QStringLiteral("Status"), QStringLiteral("Active")},
+                              {QStringLiteral("IconName"), QStringLiteral("steam")},
+                              {QStringLiteral("Menu"), QVariant::fromValue(QDBusObjectPath("/MenuBar"))}};
+            it->layout = goodMenu;
+            QDBusConnection bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QString::fromLatin1(name));
+            bus.registerVirtualObject(QStringLiteral("/"), it, QDBusConnection::SubPath);
+            it->moveToThread(&appDraad);
+            QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.kde.StatusNotifierWatcher"), QStringLiteral("/StatusNotifierWatcher"),
+                                                            QStringLiteral("org.kde.StatusNotifierWatcher"), QStringLiteral("RegisterStatusNotifierItem"));
+            m << bus.baseService();
+            bus.call(m, QDBus::BlockWithGui);
+            two << it;
+        }
+        wacht([&] { return vak.rowCount() == before + 2 && rol(before + 1, Systeemvak::TitelRol).toString() == QLatin1String("right-app"); });
+        // B349: an app that hangs held up the whole shell for three seconds after a right click on its icon.
+        two[0]->hangs = true;
+        QElapsedTimer clock, sinceLast;
+        qint64 longest = 0;
+        QTimer heartbeat;
+        QObject::connect(&heartbeat, &QTimer::timeout, &vak, [&] { longest = qMax(longest, sinceLast.restart()); });
+        heartbeat.start(20);
+        clock.start();
+        sinceLast.start();
+        const QVariantList none = menu(before);
+        const qint64 took = clock.elapsed();
+        longest = qMax(longest, sinceLast.elapsed());
+        klopt(none.isEmpty() && took > 1000 && longest < 500,
+              qPrintable(QStringLiteral("an app that hangs: no menu after %1 ms, and the shell goes on in the meantime (it stood still for %2 ms at most)")
+                             .arg(took).arg(longest)));
+        // B347: a menu remembered its app by its place in the row. When the icon on its left goes, that place is of another app.
+        const QString right = key(before + 1);
+        const bool opened = menu(before + 1).size() == 1;
+        QDBusConnection::disconnectFromBus(QStringLiteral("left-app"));
+        wacht([&] { return vak.rowCount() == before + 1; });
+        vak.menuKlik(right, 9);
+        klopt(opened && wacht([&] { return two[1]->clicked == QList<int>{9}; }) && two[0]->clicked.isEmpty(),
+              "a click in an open menu goes to the app of that menu, also when an icon on its left has gone");
+        QDBusConnection::disconnectFromBus(QStringLiteral("right-app"));
+        wacht([&] { return vak.rowCount() == before; });
+        s_heard.clear();
+        vak.menuKlik(right, 9);
+        vak.contextMenu(right, 10, 10);
+        wacht([] { return !s_heard.isEmpty(); }, 300);
+        klopt(s_heard.isEmpty(), "a click in the menu of an app that has stopped goes nowhere");
+        for (AnyItem *it : two)
+            it->deleteLater();
+    }
 
     // Without kded the shell keeps the list of tray icons itself. The name comes from the app; one that D-Bus does not allow
     // ended the shell. It is refused, like a name that nobody has.

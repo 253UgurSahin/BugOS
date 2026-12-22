@@ -19,13 +19,15 @@
 #include <QUrl>
 #include <QtEndian>
 
+#include <functional>
+
 namespace {
 const QString WATCHER = QStringLiteral("org.kde.StatusNotifierWatcher");
 const QString WATCHER_PAD = QStringLiteral("/StatusNotifierWatcher");
 const QString ITEM = QStringLiteral("org.kde.StatusNotifierItem");
 const QString MENU = QStringLiteral("com.canonical.dbusmenu");
 const QString EIGENSCHAPPEN = QStringLiteral("org.freedesktop.DBus.Properties");
-constexpr int MENU_WACHT_MS = 1500;   // een app die niet antwoordt, houdt de schil hooguit zo lang op
+constexpr int MENU_WACHT_MS = 1500;   // an app that gives no answer within this time to a question about its menu has none
 constexpr int MAX_PIXMAP_SIDE = 1024;   // a tray icon picture larger than this per side is not used
 
 // 'dienst/pad' of alleen een dienst (dan het standaardpad).
@@ -505,9 +507,10 @@ void Systeemvak::scroll(int rij, int stappen)
     m_bus.call(m, QDBus::NoBlock);
 }
 
-void Systeemvak::contextMenu(int rij, int x, int y)
+void Systeemvak::contextMenu(const QString &sleutel, int x, int y)
 {
-    if (rij < 0 || rij >= m_items.size())
+    const int rij = rijVan(sleutel);
+    if (rij < 0)
         return;
     const Item &it = m_items.at(rij);
     QDBusMessage m = QDBusMessage::createMethodCall(it.dienst, it.pad, ITEM, QStringLiteral("ContextMenu"));
@@ -538,30 +541,39 @@ QVariantList Systeemvak::menuLijst(const MenuOnderdeel &wortel)
     return uit;
 }
 
-QVariantList Systeemvak::menu(int rij)
+void Systeemvak::askMenu(const QString &sleutel)
 {
-    if (rij < 0 || rij >= m_items.size())
-        return {};
-    const Item &it = m_items.at(rij);
-    if (it.menuPad.isEmpty())
-        return {};
+    const int rij = rijVan(sleutel);
+    if (rij < 0)
+        return;
+    const Item it = m_items.at(rij);   // by value: when the app answers, it may be gone or on another row
+    if (it.menuPad.isEmpty()) {
+        Q_EMIT menuReady(sleutel, {});
+        return;
+    }
+    const auto ask = [this, it](const QString &what, const QVariantList &arguments, const std::function<void(const QDBusMessage &)> &then) {
+        QDBusMessage vraag = QDBusMessage::createMethodCall(it.dienst, it.menuPad, MENU, what);
+        vraag.setArguments(arguments);
+        auto *wacht = new QDBusPendingCallWatcher(m_bus.asyncCall(vraag, MENU_WACHT_MS), this);
+        connect(wacht, &QDBusPendingCallWatcher::finished, this, [then](QDBusPendingCallWatcher *w) {
+            w->deleteLater();
+            then(w->reply());
+        });
+    };
     // AboutToShow: sommige apps vullen hun menu pas op dat moment.
-    QDBusMessage voor = QDBusMessage::createMethodCall(it.dienst, it.menuPad, MENU, QStringLiteral("AboutToShow"));
-    voor << 0;
-    m_bus.call(voor, QDBus::Block, MENU_WACHT_MS);
-    QDBusMessage vraag = QDBusMessage::createMethodCall(it.dienst, it.menuPad, MENU, QStringLiteral("GetLayout"));
-    vraag << 0 << -1 << QStringList();
-    const QDBusMessage antwoord = m_bus.call(vraag, QDBus::Block, MENU_WACHT_MS);
-    if (antwoord.type() != QDBusMessage::ReplyMessage || antwoord.arguments().size() < 2)
-        return {};
-    MenuOnderdeel wortel;
-    takeApart(antwoord.arguments().at(1), "(ia{sv}av)", wortel);
-    return menuLijst(wortel);
+    ask(QStringLiteral("AboutToShow"), {QVariant(0)}, [this, sleutel, ask](const QDBusMessage &) {
+        ask(QStringLiteral("GetLayout"), {QVariant(0), QVariant(-1), QStringList()}, [this, sleutel](const QDBusMessage &antwoord) {
+            MenuOnderdeel wortel;
+            takeApart(antwoord.arguments().value(1), "(ia{sv}av)", wortel);
+            Q_EMIT menuReady(sleutel, menuLijst(wortel));
+        });
+    });
 }
 
-void Systeemvak::menuKlik(int rij, int id)
+void Systeemvak::menuKlik(const QString &sleutel, int id)
 {
-    if (rij < 0 || rij >= m_items.size())
+    const int rij = rijVan(sleutel);
+    if (rij < 0)
         return;
     const Item &it = m_items.at(rij);
     if (it.menuPad.isEmpty())

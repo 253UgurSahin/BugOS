@@ -12,7 +12,8 @@
 //                 deelt je scherm), eigenMelding(kop, tekst, icoon); doNotDisturb (it is on right now); fullscreen
 //                 (written here: a fullscreen window is active, for Quiet during games and movies)
 //   instellingen  lees(naam), bewaar(naam, tekst), veranderd(naam), achtergrondBeeld(donker, zwart), bureaubladMap
-//   systeemvak    een lijst (titel, icoon, status, uitleg, heeftMenu) met activeer/menu/menuKlik/contextMenu/...
+//   systeemvak    a list (sleutel, titel, icoon, status, uitleg, heeftMenu) with activeer/secundair/scroll, and the menu of
+//                 an app by its key: askMenu(sleutel), then the signal menuReady(sleutel, rows), menuKlik and contextMenu
 //   osd           icoon, tekst, waarde (-1: alleen tekst), maximum en het sein getoond(): volume, helderheid, ...
 //   schermkeuze   de seinen tonen() en verbergen(): Win+P (SchermKeuze.qml)
 //   gamepads      the controller overlay's input (shell/src/gamepads.h): enabled, holdMode, grab(on), the signals
@@ -642,6 +643,7 @@ Houder {
         startData(["--aan-uit", "kiezen"])
     }
     function sluitAlles() {
+        trayMenuAsked = null
         uitlegBij("", 0, null, null)
         windowPreview.hide()
         open = ""
@@ -712,14 +714,24 @@ Houder {
         ], r => r.doe())
     }
     // Rechtermuisknop op een pictogram in het systeemvak (of links, als de app alleen een menu heeft).
-    function vakMenu(scherm, x, rij) {
-        const regels = systeemvak.menu(rij)
-        if (regels.length === 0) {
-            // Geen menu via D-Bus: de app tekent zijn eigen menu.
-            systeemvak.contextMenu(rij, x, paneelBoven ? paneelRuimte : (scherm ? scherm.height : 800) - paneelRuimte)
-            return
+    property var trayMenuAsked: null   // { sleutel, scherm, x }: whose menu is on its way; anything else that opens or closes ends it
+    function vakMenu(scherm, x, sleutel) {
+        trayMenuAsked = { sleutel: sleutel, scherm: scherm, x: x }
+        systeemvak.askMenu(sleutel)
+    }
+    Connections {
+        target: systeemvak
+        function onMenuReady(sleutel, regels) {
+            const asked = root.trayMenuAsked
+            if (asked === null || asked.sleutel !== sleutel)
+                return
+            root.trayMenuAsked = null
+            if (regels.length > 0)
+                root.toonMenu(asked.scherm, asked.x, -1, regels, r => systeemvak.menuKlik(sleutel, r.id))
+            else   // Geen menu via D-Bus: de app tekent zijn eigen menu.
+                systeemvak.contextMenu(sleutel, asked.x, root.paneelBoven ? root.paneelRuimte
+                                                                          : (asked.scherm ? asked.scherm.height : 800) - root.paneelRuimte)
         }
-        toonMenu(scherm, x, -1, regels, r => systeemvak.menuKlik(rij, r.id))
     }
     // Rechtermuisknop op het bureaublad (pad leeg) of op een bestand erop.
     signal hernoemPictogram(string pad)   // Rename in that menu: Bureaublad.qml does it

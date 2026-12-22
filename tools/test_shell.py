@@ -365,6 +365,7 @@ class NepInstellingen(QObject):
 
 
 class NepSysteemvak(QAbstractListModel):
+    menuReady = Signal(str, "QVariantList")
     ROLLEN = {Qt.ItemDataRole.UserRole + 1: b"titel", Qt.ItemDataRole.UserRole + 2: b"icoon",
               Qt.ItemDataRole.UserRole + 3: b"status", Qt.ItemDataRole.UserRole + 4: b"uitleg",
               Qt.ItemDataRole.UserRole + 5: b"heeftMenu", Qt.ItemDataRole.UserRole + 6: b"alleenMenu",
@@ -377,8 +378,10 @@ class NepSysteemvak(QAbstractListModel):
                       {"titel": "Stil", "icoon": "image://icon/x", "status": "Passive", "uitleg": "",
                        "heeftMenu": False, "alleenMenu": False, "sleutel": "b"}]
         self.geactiveerd: list[int] = []
-        self.geklikt: list[tuple[int, int]] = []
+        self.geklikt: list[tuple[str, int]] = []
         self.scrolled: list[tuple[int, int]] = []
+        self.own_menus: list[str] = []   # the apps that were asked to draw their own menu
+        self.slow = False                # True: the app gives its menu later (answer)
 
     def rowCount(self, _ouder=QModelIndex()):  # noqa: N802
         return len(self.items)
@@ -403,21 +406,24 @@ class NepSysteemvak(QAbstractListModel):
     def scroll(self, row, steps):
         self.scrolled.append((row, steps))
 
-    @Slot(int, result="QVariantList")
-    def menu(self, rij):
-        if rij != 0:
-            return []
-        return [{"id": 1, "tekst": "Openen", "aan": True, "scheiding": False, "kinderen": []},
-                {"id": 0, "tekst": "", "aan": True, "scheiding": True, "kinderen": []},
-                {"id": 9, "tekst": "Stoppen", "aan": True, "scheiding": False, "kinderen": []}]
+    @Slot(str)
+    def askMenu(self, key):  # noqa: N802
+        if not self.slow:
+            self.answer(key)
 
-    @Slot(int, int, int)
-    def contextMenu(self, *_a):  # noqa: N802
-        pass
+    def answer(self, key):
+        self.menuReady.emit(key, [] if key != "a" else [
+            {"id": 1, "tekst": "Openen", "aan": True, "scheiding": False, "kinderen": []},
+            {"id": 0, "tekst": "", "aan": True, "scheiding": True, "kinderen": []},
+            {"id": 9, "tekst": "Stoppen", "aan": True, "scheiding": False, "kinderen": []}])
 
-    @Slot(int, int)
-    def menuKlik(self, rij, id_):  # noqa: N802
-        self.geklikt.append((rij, id_))
+    @Slot(str, int, int)
+    def contextMenu(self, key, _x, _y):  # noqa: N802
+        self.own_menus.append(key)
+
+    @Slot(str, int)
+    def menuKlik(self, key, id_):  # noqa: N802
+        self.geklikt.append((key, id_))
 
 
 class NepOsd(QObject):
@@ -1138,7 +1144,7 @@ instellingen.veranderd.emit("achtergrond")
 wacht()
 
 # Het systeemvak
-klopt(roep(root, "vakMenu", None, 900, 0), "het systeemvak: menu opvragen")
+klopt(roep(root, "vakMenu", None, 900, "a"), "het systeemvak: menu opvragen")
 wacht()
 los = venster("losMenu")
 regels = los.property("platteRegels").toVariant()
@@ -1150,7 +1156,29 @@ if FOTO:
     los.grabWindow().save(f"{FOTO}/vakmenu.png")
 roep(los, "kies", 2)
 wacht()
-klopt(systeemvak.geklikt == [(0, 9)] and not los.isVisible(), "een keuze in het menu gaat naar de app; het menu gaat dicht")
+klopt(systeemvak.geklikt == [("a", 9)] and not los.isVisible(), "een keuze in het menu gaat naar de app; het menu gaat dicht")
+# The menu comes when the app answers. Nothing else opened in the meantime: then it opens as late as it is. Start open: Start stays.
+systeemvak.slow, _late = True, []
+for _what in ("", "start"):
+    roep(root, "vakMenu", None, 900, "a")
+    wacht()
+    _late.append(los.isVisible())
+    if _what:
+        roep(root, "toon", _what, None)
+    systeemvak.answer("b")   # of an app that was asked before
+    systeemvak.answer("a")
+    wacht()
+    _late += [los.isVisible(), root.property("open")]
+    roep(root, "sluitAlles")
+    wacht()
+systeemvak.answer("a")
+wacht()
+klopt(_late == [False, True, "menu", False, False, "start"] and not los.isVisible(),
+      f"the menu of a tray app that is slow opens when its answer comes, not over something you opened since ({_late})")
+systeemvak.slow = False
+roep(root, "vakMenu", None, 900, "b")
+wacht()
+klopt(systeemvak.own_menus == ["b"] and not los.isVisible(), f"a tray app without a menu for the shell draws its own ({systeemvak.own_menus})")
 
 # Klikken met de muis op een pictogram in het systeemvak: links opent de app (Activate), rechts zijn menu.
 from PySide6.QtCore import QPoint, QPointF  # noqa: E402

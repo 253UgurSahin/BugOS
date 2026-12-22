@@ -583,6 +583,7 @@ LaagVenster {
                         delegate: PaneelKnop {
                             id: vakKnop
                             required property int index
+                            required property string sleutel
                             required property string titel
                             required property string icoon
                             required property string status
@@ -609,12 +610,12 @@ LaagVenster {
                                 const x = paneel.plekVan(vakKnop, 0)
                                 const y = paneel.vakY()
                                 if (!systeemvak.activeer(vakKnop.index, x, y))
-                                    paneel.r.vakMenu(paneel.screen, x, vakKnop.index)
+                                    paneel.r.vakMenu(paneel.screen, x, vakKnop.sleutel)
                             }
                             onMenuRequested: {
                                 vakKnop.aanwijzen(false)
                                 paneel.r.sluitAlles()
-                                paneel.r.vakMenu(paneel.screen, paneel.plekVan(vakKnop, 0), vakKnop.index)
+                                paneel.r.vakMenu(paneel.screen, paneel.plekVan(vakKnop, 0), vakKnop.sleutel)
                             }
                             Image {
                                 anchors.centerIn: parent
