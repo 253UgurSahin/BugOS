@@ -26,6 +26,17 @@ Item {
     // 'Grote letters' (KDE: 10 punten gewoon, 12 groot): de letters hier groeien mee (U067).
     readonly property real schaal: Qt.application.font.pointSize > 0
         ? Math.min(1.5, Math.max(1, Qt.application.font.pointSize / 10)) : 1
+    // Every animation here takes ms(its usual time): with Animation effects off (Settings > Accessibility) nothing shrinks or
+    // fades. KDE's Kirigami knows that setting; without Kirigami (outside Plasma) the times stay as usual.
+    readonly property QtObject animations: {
+        try {
+            return Qt.createQmlObject("import QtQuick; import org.kde.kirigami as Kirigami;"
+                + "QtObject { readonly property real factor: Kirigami.Units.longDuration / 200 }", root)
+        } catch (e) {
+            return null
+        }
+    }
+    function ms(time) { return Math.round(time * (animations ? animations.factor : 1)) }
     // Zo groot als het scherm: met screenGeometry (oud) of zonder (nieuw).
     width: typeof screenGeometry !== "undefined" ? screenGeometry.width : Screen.width
     height: typeof screenGeometry !== "undefined" ? screenGeometry.height : Screen.height
@@ -276,7 +287,7 @@ Item {
         focusPolicy: Qt.StrongFocus
         Accessible.name: text
         scale: down ? 0.96 : 1
-        Behavior on scale { NumberAnimation { duration: 90 } }
+        Behavior on scale { NumberAnimation { duration: root.ms(90) } }
         // Zodra de gebruiker iets doet (aanwijzen, focus, een toets), stopt het aftellen.
         onHoveredChanged: if (hovered) root.stopAftellen()
         onFocusChanged: root.stopAftellen()
@@ -293,7 +304,7 @@ Item {
                               : Qt.rgba(1, 1, 1, tegel.hovered || tegel.down ? 0.14 : 0.08)
             border.width: tegel.activeFocus ? 2 : 0
             border.color: "white"
-            Behavior on color { ColorAnimation { duration: 120 } }
+            Behavior on color { ColorAnimation { duration: root.ms(120) } }
         }
         contentItem: Item {
             Column {

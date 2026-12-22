@@ -13,8 +13,8 @@
 // Same look as the BugOS login screen (/usr/share/sddm/themes/bugos/Main.qml): icons instead of text buttons, drawn
 // from the line paths of the BugOS icon theme with QtQuick.Shapes; blur and round pictures with QtQuick.Effects.
 // If this file fails to load, kscreenlocker falls back to its own emergency screen: you are never locked out. Only
-// modules from Qt Quick itself (KDE's only in Keyboard.qml, which this screen can do without), so it can be tested
-// outside the greeter (tools/test_lockscreen.py).
+// modules from Qt Quick itself (KDE's only in Keyboard.qml and Animations.qml, which this screen can do without), so it
+// can be tested outside the greeter (tools/test_lockscreen.py).
 // Try it without really locking:
 //   /usr/libexec/kscreenlocker_greet --testing --shell org.bugos.schil
 import QtQuick
@@ -63,6 +63,10 @@ Item {
     property bool zonderWachtwoord: false   // unlocked without a password (e.g. fingerprint): one more click
     property date nu: new Date()
     Loader { id: keyboardState; source: "Keyboard.qml" }
+    // Every animation here takes ms(its usual time): with Animation effects off (Settings > Accessibility) nothing fades,
+    // slides or shakes.
+    Loader { id: animations; source: "Animations.qml" }
+    function ms(time) { return Math.round(time * (animations.item ? animations.item.factor : 1)) }
 
     function toonInvoer() {
         if (zonderWachtwoord) {   // no password needed any more: the keyboard stays with the Unlock button
@@ -212,7 +216,7 @@ Item {
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         Keys.onSpacePressed: clicked()
-        Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on color { ColorAnimation { duration: root.ms(120) } }
         Icon { anchors.centerIn: parent; width: 22; height: 22; name: button.icon }
         MouseArea {
             id: mouse
@@ -244,7 +248,7 @@ Item {
         source: wallpaper
         visible: opacity > 0 && wallpaper.status === Image.Ready
         opacity: root.invoer || root.zonderWachtwoord ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 250 } }
+        Behavior on opacity { NumberAnimation { duration: root.ms(250) } }
         blurEnabled: true
         blur: 0.85
         blurMax: 48
@@ -254,7 +258,7 @@ Item {
         anchors.fill: parent
         color: "black"
         opacity: root.invoer || root.zonderWachtwoord ? 0.4 : 0.2
-        Behavior on opacity { NumberAnimation { duration: 250 } }
+        Behavior on opacity { NumberAnimation { duration: root.ms(250) } }
     }
     // A little darker at the bottom, so the clock and the buttons stand out.
     Rectangle {
@@ -300,7 +304,7 @@ Item {
         anchors.bottomMargin: Math.round(parent.height * 0.1)
         opacity: root.invoer || root.zonderWachtwoord ? 0 : 1
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 200 } }
+        Behavior on opacity { NumberAnimation { duration: root.ms(200) } }
         // The long date of the region without its year and the words and commas around that, the same as on the sign-in screen
         // (dateText in the Main.qml of the SDDM theme): "Tuesday, December 22", "dinsdag 22 december".
         function dateText(day) {
@@ -357,7 +361,7 @@ Item {
         // you typed before that frame were lost (B189).
         visible: root.invoer || root.zonderWachtwoord || opacity > 0
         enabled: visible
-        Behavior on opacity { NumberAnimation { duration: 200 } }
+        Behavior on opacity { NumberAnimation { duration: root.ms(200) } }
 
         // Your picture (or the first letter of your name), with a soft glow in the BugOS colour.
         Item {
@@ -515,7 +519,7 @@ Item {
                 anchors.rightMargin: 7
                 width: 38; height: 38; radius: 19
                 color: veld.text !== "" ? (gaanMuis.containsMouse ? "#C8213A" : root.accent) : "#D5D0D0"
-                Behavior on color { ColorAnimation { duration: 150 } }
+                Behavior on color { ColorAnimation { duration: root.ms(150) } }
                 Accessible.role: Accessible.Button
                 Accessible.name: root.tr("Ontgrendelen", "Unlock")
                 Accessible.onPressAction: root.probeer()
@@ -525,10 +529,10 @@ Item {
 
             SequentialAnimation {
                 id: schud
-                NumberAnimation { target: schuif; property: "x"; to: -12; duration: 50 }
-                NumberAnimation { target: schuif; property: "x"; to: 12; duration: 70 }
-                NumberAnimation { target: schuif; property: "x"; to: -8; duration: 60 }
-                NumberAnimation { target: schuif; property: "x"; to: 0; duration: 50 }
+                NumberAnimation { target: schuif; property: "x"; to: -12; duration: root.ms(50) }
+                NumberAnimation { target: schuif; property: "x"; to: 12; duration: root.ms(70) }
+                NumberAnimation { target: schuif; property: "x"; to: -8; duration: root.ms(60) }
+                NumberAnimation { target: schuif; property: "x"; to: 0; duration: root.ms(50) }
             }
         }
 

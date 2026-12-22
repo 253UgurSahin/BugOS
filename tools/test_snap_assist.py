@@ -65,6 +65,8 @@ from PySide6.QtQml import (  # noqa: E402
 from PySide6.QtQuick import QQuickItem, QQuickWindow  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
+import fake_units_qml  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "system_files" / "usr" / "share" / "kwin-wayland" / "effects" / "bugos_snapassist"
 MAIN = PACKAGE / "contents" / "ui" / "main.qml"
@@ -392,7 +394,8 @@ QtObject {
     "org/kde/kwin/WindowThumbnail.qml": "import QtQuick\nRectangle { property var client; property var wId; color: \"#FFFFFF\"; radius: 6 }\n",
     "org/kde/kwin/DesktopBackground.qml": "import QtQuick\nRectangle { property string outputName; property string activity; "
                                           "property var desktop; color: \"#DE2F3E\" }\n",
-    "org/kde/kirigami/qmldir": "module org.kde.kirigami\nIcon 2.0 Icon.qml\n",
+    "org/kde/kirigami/qmldir": "module org.kde.kirigami\nIcon 2.0 Icon.qml\n" + fake_units_qml.QMLDIR,
+    "org/kde/kirigami/Units.qml": fake_units_qml.UNITS,
     "org/kde/kirigami/Icon.qml": "import QtQuick\nItem { property var source; property color color; property bool isMask }\n",
 }
 
@@ -798,6 +801,16 @@ for points in (10, 15, 10):
 check(sizes[0] == sizes[2] and len(sizes[0]) == 1 and min(sizes[1]) >= 1.4 * max(sizes[0]),
       f"Big letters: the names of the windows grow ({sizes})")
 reset()
+
+# Settings > Accessibility > Animation effects off: the cards are there at once (B227).
+fades = {}
+for on in (True, False):
+    fake_units_qml.animations(engine, on)
+    fades[on] = fake_units_qml.on_the_way(lambda: round(find("snapAssistZone").opacity(), 2) if find("snapAssistZone") else 0,
+                                          lambda: snap(files, "left"), 700)
+    reset()
+fake_units_qml.animations(engine, True)
+check(len(fades[True]) > 2 and not fades[False], f"Animation effects: Snap Assist fades in, with the effects off not ({fades})")
 
 serious = [w for w in warnings if "main.qml" in w]
 check(not serious, f"no QML warnings from Snap Assist {serious[:3]}")

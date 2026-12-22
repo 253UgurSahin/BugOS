@@ -148,7 +148,8 @@ KWin.SceneEffect {
         property var pointer: null       // where the mouse was last
         opacity: 0
         Component.onCompleted: opacity = 1
-        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        // 160 ms, and nothing with Animation effects off (Settings > Accessibility): longDuration follows that setting.
+        Behavior on opacity { NumberAnimation { duration: Math.round(Kirigami.Units.longDuration * 0.8); easing.type: Easing.OutCubic } }
 
         function close() { effect.visible = false }
         function activate(window) {

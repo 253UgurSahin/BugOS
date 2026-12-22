@@ -60,6 +60,8 @@ from PySide6.QtQml import (  # noqa: E402
 from PySide6.QtQuick import QQuickItem, QQuickWindow  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
+import fake_units_qml  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "system_files" / "usr" / "share" / "kwin-wayland" / "effects" / "bugos_overview"
 MAIN = PACKAGE / "contents" / "ui" / "main.qml"
@@ -378,7 +380,8 @@ Item {
                 radius: width / 2; color: "#16171C"; opacity: 0.25 }
 }
 """,
-    "org/kde/kirigami/qmldir": "module org.kde.kirigami\nIcon 2.0 Icon.qml\n",
+    "org/kde/kirigami/qmldir": "module org.kde.kirigami\nIcon 2.0 Icon.qml\n" + fake_units_qml.QMLDIR,
+    "org/kde/kirigami/Units.qml": fake_units_qml.UNITS,
     "org/kde/kirigami/Icon.qml": """import QtQuick
 Item {
     id: icon
@@ -778,6 +781,18 @@ letters(10)
 WINDOWS.set([])
 check({"Settings", "Search for a window", "No open windows"} <= set(normal) and set(big) == set(normal)
       and all(big[t] >= 1.4 * normal[t] for t in normal), f"Big letters: every text of the overview grows ({normal} -> {big})")
+
+# Settings > Accessibility > Animation effects off: the overview is there at once (B227).
+WINDOWS.set(sample())
+fades = {}
+for on in (True, False):
+    fake_units_qml.animations(engine, on)
+    fades[on] = fake_units_qml.on_the_way(lambda: round(find("overviewView").opacity(), 2) if find("overviewView") else 0,
+                                          lambda: fire(LOG.shortcuts["Overview"][1]))
+    QTest.keyClick(view_window(), Qt.Key.Key_Escape)
+    closed()
+fake_units_qml.animations(engine, True)
+check(len(fades[True]) > 2 and not fades[False], f"Animation effects: the overview fades in, with the effects off not ({fades})")
 
 if PHOTO:
     shot.save(PHOTO)

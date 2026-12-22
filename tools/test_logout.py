@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import (
@@ -29,6 +30,8 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QFontDatabase, QGuiApplication
 from PySide6.QtQuick import QQuickItem, QQuickView
 from PySide6.QtTest import QTest
+
+import fake_units_qml
 
 ROOT = Path(__file__).resolve().parent.parent
 QML = ROOT / "system_files/usr/share/bugos/logout/Logout.qml"
@@ -66,10 +69,12 @@ class Geval:
     """Eén keer het scherm laden, met de gegevens die de greeter meegeeft."""
 
     def __init__(self, naam: str, sdtype: str, *, maysd: bool = True, can_logout: bool = True,
-                 scherm: QRect | None = SCHERM, update: bool | None = None) -> None:
+                 scherm: QRect | None = SCHERM, update: bool | None = None, units: Path | None = None) -> None:
         self.naam = naam
         self.gezien: list[str] = []
         self.view = v = QQuickView()
+        if units is not None:
+            fake_units_qml.add_to(v.engine(), units)
         ctx = v.rootContext()
         ctx.setContextProperty("sdtype", SHUTDOWN_TYPE[sdtype])
         ctx.setContextProperty("ShutdownType", SHUTDOWN_TYPE)
@@ -360,6 +365,22 @@ def main() -> int:
             klopt(nu == (kleur, dekking), f"{naam}: the background behind the tiles is {kleur} at {dekking} ({nu})")
             g.view.close()
     app.setPalette(QPalette())
+
+    # Settings > Accessibility > Animation effects off: a tile does not shrink bit by bit when you press it (B227).
+    with tempfile.TemporaryDirectory(prefix="bugos-logout-") as folder:
+        g = laad("animations", "ShutdownTypeDefault", None, units=Path(folder))
+        if g:
+            tile, on_the_way = g.knop("knop_uit"), {}
+            for on in (True, False):
+                fake_units_qml.animations(g.view.engine(), on)
+                on_the_way[on] = fake_units_qml.on_the_way(lambda: round(tile.scale(), 3), lambda: QTest.mousePress(
+                    g.view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, g.midden("knop_uit")), 200)
+                QTest.mouseMove(g.view, QPoint(10, 10))
+                QTest.mouseRelease(g.view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(10, 10))
+                QTest.qWait(200)
+            klopt(bool(on_the_way[True]) and not on_the_way[False] and g.pak() == [],
+                  f"Animation effects: a tile shrinks while you press it, with the effects off at once ({on_the_way})")
+            g.view.close()
 
     klopt(not qt_meldingen, "geen QML-waarschuwingen tijdens de hele test")
 

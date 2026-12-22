@@ -37,6 +37,7 @@ from PySide6.QtQuick import QQuickView  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 import fake_keyboard_qml  # noqa: E402
+import fake_units_qml  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PAKKET = ROOT / "system_files" / "usr" / "share" / "plasma" / "shells" / "org.bugos.schil"
@@ -102,6 +103,7 @@ view.engine().quit.connect(lambda: gestopt.append(True))
 _folder = tempfile.TemporaryDirectory(prefix="bugos-lock-")
 kde_keyboard = fake_keyboard_qml.Keyboard(Path(_folder.name) / "qml")
 kde_keyboard.add_to(view.engine())
+fake_units_qml.add_to(view.engine(), Path(_folder.name) / "qml")
 ctx = view.rootContext()
 ctx.setContextProperty("authenticator", auth)
 ctx.setContextProperty("kscreenlocker_userName", "bugie")
@@ -316,6 +318,20 @@ veld.setProperty("text", "half")
 QTest.keyClick(view, Qt.Key.Key_Escape)
 wacht(300)
 klopt(not kind("invoerBlok").property("visible") and veld.property("text") == "", "Escape: terug naar de klok, getypte tekst weg")
+
+# Settings > Accessibility > Animation effects off: nothing fades, and the field does not shake (B227).
+_moves = {}
+for _on in (True, False):
+    fake_units_qml.animations(view.engine(), _on)
+    _moves[_on] = [
+        fake_units_qml.on_the_way(lambda: round(kind("invoerBlok").opacity(), 2), lambda: QTest.keyClick(view, Qt.Key.Key_F)),
+        fake_units_qml.on_the_way(lambda: round(place(veld.parentItem()).x()), lambda: auth.failed.emit(0, None))]
+    wacht(3300)   # (after a wrong password the field waits)
+    _moves[_on].append(fake_units_qml.on_the_way(lambda: round(kind("grooteKlok").opacity(), 2),
+                                                 lambda: QTest.keyClick(view, Qt.Key.Key_Escape)))
+fake_units_qml.animations(view.engine(), True)
+klopt(all(_moves[True]) and not any(_moves[False]),
+      f"Animation effects: the password and the clock fade and a wrong password shakes; with the effects off not ({_moves})")
 
 # Typing on before the next frame is drawn, on a slow or just woken computer or simply fast: the first key shows the field, and
 # the letters after it went nowhere, because the field only came on the screen (and took keys) with that frame (B189).

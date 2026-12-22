@@ -468,7 +468,8 @@ KWin.SceneEffect {
             clip: true
             opacity: 0
             Component.onCompleted: opacity = 1
-            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            // 150 ms, and nothing with Animation effects off (Settings > Accessibility): longDuration follows that setting.
+            Behavior on opacity { NumberAnimation { duration: Math.round(Kirigami.Units.longDuration * 0.75); easing.type: Easing.OutCubic } }
 
             KWin.DesktopBackground {
                 x: -freePart.x
