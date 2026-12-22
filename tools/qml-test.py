@@ -244,7 +244,7 @@ def main() -> int:
         klopt(kind(start, "zoekLijst").property("count") == 1, "startmenu: zoeken op 'fire' vindt Firefox")
         kind(start, "zoekveld").setProperty("text", "")
         app.processEvents()
-        klopt(bool(wortel.property("datumTekst")), "startmenu: de datum staat erbij")
+        klopt(kind(start, "accountName").property("text") == "Bugie", "startmenu: your name is at the bottom")
         test_app_menu(app, start)
         views.append((STARTMENU, start))
 

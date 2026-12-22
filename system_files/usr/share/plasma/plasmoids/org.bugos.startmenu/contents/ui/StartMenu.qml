@@ -96,7 +96,6 @@ Rectangle {
     // Room for the scroll bar on the right, so it never covers the last tile or a row's highlight.
     readonly property int scrollRuimte: begin.contentHeight > begin.height + 1 ? 12 : 0
     property string zoekTekst: zoeksleutel(zoekveld.text.trim())
-    property string datumTekst: datum()
 
     function tr(nl, en) { return nederlands ? nl : en }
     // Mark an icon from icoonTekenaar as a line icon (only the Image of bugos-shell has 'lijn'; Kirigami.Icon in
@@ -106,20 +105,6 @@ Rectangle {
     // Precies dezelfde regel als bugos-start-data (U280): NFKD, kleine letters, accenten weg, ß wordt ss, ς wordt σ
     function zoeksleutel(t) {
         return String(t).normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").replace(/ς/g, "σ")
-    }
-    function groet() {
-        const uur = new Date().getHours()
-        if (uur < 6) return tr("Goedenacht", "Good night")
-        if (uur < 12) return tr("Goedemorgen", "Good morning")
-        if (uur < 18) return tr("Goedemiddag", "Good afternoon")
-        return tr("Goedenavond", "Good evening")
-    }
-    function voornaam() {
-        const n = (gegevens.gebruiker && gegevens.gebruiker.naam) ? gegevens.gebruiker.naam : ""
-        return n.split(" ")[0]
-    }
-    function datum() {
-        return new Date().toLocaleDateString(Qt.locale(nederlands ? "nl_NL" : Qt.locale().name), "dddd d MMMM")
     }
     // Zoeken vindt apps én de pagina's van Instellingen (soort "instelling").
     // Best first (Enter opens the first): the name starts with it, then the words of the name do, then it is somewhere in the
@@ -501,7 +486,6 @@ Rectangle {
         aanUitMenu.close()
         zoekveld.text = ""
         allAppsOpened = false
-        datumTekst = datum()
         // Elke keer bovenaan beginnen: anders bleef de beginpagina gescrold staan en was de bovenste rij
         // vastgezette apps half weg ('LibreOffice Writer' afgeknipt) (A-05, VM-test).
         begin.currentIndex = -1
@@ -949,6 +933,7 @@ Rectangle {
                         Rectangle { anchors.fill: parent; radius: 14; color: "transparent"; border.width: 1; border.color: menu.lijnkleur; visible: fotoBeeld.ready }
                     }
                     Label {
+                        objectName: "accountName"
                         text: (menu.gegevens.gebruiker && menu.gegevens.gebruiker.naam) || ""
                         textFormat: Text.PlainText
                         color: menu.tekst
