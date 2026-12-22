@@ -34,7 +34,8 @@ FIX = ROOT / "tools" / "fixtures" / "anticheat"
 sys.path.insert(0, str(ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"))
 TMP = Path(tempfile.mkdtemp(prefix="bugos-gaming-test-"))
 os.environ.update(BUGOS_INSTELLINGEN_VOORBEELD="1", LC_ALL="en_US.UTF-8", HOME=str(TMP), BUGOS_SYS=str(TMP / "sys"),
-                  XDG_CONFIG_HOME=str(TMP / "config"), BUGOS_DISPLAY_LOG=str(TMP / "display.log"))
+                  XDG_CONFIG_HOME=str(TMP / "config"), BUGOS_DISPLAY_LOG=str(TMP / "display.log"),
+                  BUGOS_LETTERS=str(ROOT / "system_files" / "usr" / "share" / "fonts" / "bugos"))
 os.environ.pop("BUGOS_VB_HDR", None)
 os.environ.pop("BUGOS_VB_SCHERMEN", None)
 
@@ -605,6 +606,9 @@ efivar(good, "MokListRT", ac.SHIM_GUID, signature_list([ublue_key, certificate("
 i = run_check(good)["keys"]
 check(i.state == ac.WARN and "My own key" in ac.explanation(i) and "ublue" not in " ".join(i.names)
       and any("fingerprint" in n for n in i.names), f"anti-cheat: a home-made key and a file hash are named ({i.names})")
+said = [ac.explanation(i), ac.explanation(ac.Item("keys", ac.WARN, "own", ["My own key"]))]
+check(said == ["Anti-cheat may not trust these keys: My own key, 1 file fingerprint.", "Anti-cheat may not trust this key: My own key."],
+      f"anti-cheat: one key and more than one have their own words ({said})")
 check(ac.verdict(list(run_check(good).values())) == "unsure", "anti-cheat: a warning makes the verdict 'probably ready'")
 (good / "sys" / "firmware" / "efi" / "efivars" / f"MokListRT-{ac.SHIM_GUID}").unlink()
 check(run_check(good)["keys"].state == ac.UNKNOWN, "anti-cheat: key list not readable and no mokutil: unknown")
@@ -852,6 +856,34 @@ check(summary.titel.text() == "Checking did not work", "Gaming: the check itself
 from PySide6.QtWidgets import QLabel  # noqa: E402
 texts = " ".join(w.text() for w in games.findChildren(QLabel))
 check("Valorant" in texts, "Gaming: the page says which games never work")
+
+# B389: a description is one line, not an explanation: every state of this card, in a window of 1200 pixels, in both languages.
+import bugos_base  # noqa: E402
+from bugos_ui import Rij  # noqa: E402
+
+STATES = {"secure_boot": {ac.OK: ("",), ac.BAD: ("off", "key_add", "key_confirm", "setup_mode", "legacy", "unsupported")},
+          "tpm": {ac.OK: ("",), ac.BAD: ("none", "v1")}, "iommu": {ac.OK: ("",), ac.WARN: ("none",)},
+          "kernel": {ac.OK: ("fedora",), ac.BAD: ("unsigned", "other"), ac.UNKNOWN: ("unreadable",)},
+          "lockdown": {ac.OK: ("integrity", "confidentiality"), ac.WARN: ("none",), ac.UNKNOWN: ("missing",)},
+          "drivers": {ac.OK: ("",), ac.BAD: ("unsigned", "key_add", "key_confirm", "key_there")},
+          "keys": {ac.OK: ("",), ac.WARN: ("own",), ac.UNKNOWN: ("no_secure_boot",)}}
+never_row = next(r for r in games.findChildren(Rij) if r.titel.text() == "Games that never work")
+window_size = window.size()
+window.resize(1200, 900)
+window.show()      # (without it the page is not laid out)
+long_ones: list[str] = []
+for bugos_base.TAAL in ("nl", "en"):
+    never_row.zet_uitleg(ac.never_text())
+    for key, states in STATES.items():
+        for item in [ac.Item(key, state, why, ["DKMS module signing key"]) for state, whys in states.items() for why in whys]:
+            games.show_anticheat([item])
+            settle()
+            for w in (summary.uitleg, games.anticheat_rows[key][0].uitleg, never_row.uitleg):
+                if w.heightForWidth(w.width()) > 1.5 * w.fontMetrics().lineSpacing() and w.text() not in long_ones:
+                    long_ones.append(w.text())
+window.hide()
+window.resize(window_size)
+check(not long_ones, f"Gaming: Ready for anti-cheat: every description takes one line ({len(long_ones)} take more: {long_ones})")
 
 # Game mode 2.0 and gamescope on the same page (wired together in the integration of the gaming work).
 from PySide6.QtWidgets import QApplication as _QApp  # noqa: E402

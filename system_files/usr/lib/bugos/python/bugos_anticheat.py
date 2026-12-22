@@ -378,9 +378,11 @@ def check_keys(sys_root: Path, secure_boot: Item) -> Item:
         else:
             names, others = _mokutil_names(out), 0
     own = [n for n in names if not _TRUSTED.search(n)]
-    if own or others:
-        return Item("keys", WARN, "own", own + [t("{n} vingerafdruk(ken) van bestanden", "{n} file fingerprint(s)")
-                                              .format(n=others)] * bool(others))
+    if others:
+        own.append(t("1 vingerafdruk van een bestand", "1 file fingerprint") if others == 1 else
+                   t("{n} vingerafdrukken van bestanden", "{n} file fingerprints").format(n=others))
+    if own:
+        return Item("keys", WARN, "own", own)
     return Item("keys", OK, "", names)
 
 
@@ -452,8 +454,9 @@ def status_word(item: Item) -> str:
 
 
 def explanation(item: Item) -> str:
-    """What we found and, when it is not right, what to do: in plain words."""
-    names = ", ".join(dict.fromkeys(friendly(n) for n in item.names))
+    """What we found and, when it is not right, what to do: in one line."""
+    own = list(dict.fromkeys(friendly(n) for n in item.names))
+    names = ", ".join(own)
     k, w = item.key, item.why
     if item.state == UNKNOWN:
         if k == "keys" and w == "no_secure_boot":
@@ -471,8 +474,8 @@ def explanation(item: Item) -> str:
                          "Add the key of the Nvidia driver first."),
             "key_confirm": t("Start eerst opnieuw op, voor de sleutel van het Nvidia-stuurprogramma.",
                              "Restart first, to confirm the key of the Nvidia driver."),
-            "setup_mode": t("Secure Boot staat in de instelmodus en controleert dan niets. Kies in je BIOS/UEFI "
-                            "'standaardsleutels herstellen' (Restore Factory Keys).",
+            "setup_mode": t("Secure Boot staat in de instelmodus en controleert niets. Kies 'Restore Factory Keys' in "
+                            "je BIOS/UEFI.",
                             "Secure Boot is in setup mode, so it checks nothing. Choose 'Restore Factory Keys' in "
                             "your BIOS/UEFI."),
             "legacy": t("Je pc start in de oude BIOS-stand (Legacy of CSM). Secure Boot werkt alleen in de UEFI-stand.",
@@ -485,41 +488,35 @@ def explanation(item: Item) -> str:
             "": t("Aanwezig.", "Present."),
             "none": t("Geen TPM gevonden. Zet hem aan in je BIOS/UEFI: bij AMD heet hij fTPM, bij Intel PTT.",
                       "No TPM found. Turn it on in your BIOS/UEFI: on AMD it is called fTPM, on Intel PTT."),
-            "v1": t("Je pc heeft een oudere TPM 1.2. Kijk in je BIOS/UEFI of je fTPM (AMD) of PTT (Intel) kunt "
-                    "kiezen: dat is TPM 2.0.",
+            "v1": t("Je pc heeft een oudere TPM 1.2. Kijk of je BIOS/UEFI fTPM (AMD) of PTT (Intel) heeft: dat is "
+                    "TPM 2.0.",
                     "Your PC has an older TPM 1.2. See whether your BIOS/UEFI offers fTPM (AMD) or PTT (Intel): that "
                     "is TPM 2.0."),
         }.get(w, "")
     if k == "iommu":
         if item.state == OK:
             return t("Staat aan: {n}.", "Is on: {n}.").format(n=", ".join(item.names))
-        return t("Geen IOMMU gevonden. Sommige anti-cheat vraagt erom, tegen valsspelen via hardware. Zet hem aan in "
-                 "je BIOS/UEFI: bij AMD heet hij IOMMU of AMD-Vi (zet ook SVM aan), bij Intel VT-d.",
-                 "No IOMMU found. Some anti-cheat asks for it, against cheating through hardware. Turn it on in your "
-                 "BIOS/UEFI: on AMD it is called IOMMU or AMD-Vi (turn on SVM too), on Intel VT-d.")
+        return t("Geen IOMMU gevonden. Zet hem aan in je BIOS/UEFI: bij AMD IOMMU (AMD-Vi) en SVM, bij Intel VT-d.",
+                 "No IOMMU found. Turn it on in your BIOS/UEFI: on AMD IOMMU (AMD-Vi) and SVM, on Intel VT-d.")
     if k == "lockdown":
         if item.state == OK:
             return t("Staat aan ({n}): ook een beheerder kan de draaiende kernel niet aanpassen.",
                      "Is on ({n}): not even an administrator can change the running kernel.").format(n=w)
-        return t("Staat uit. Dat gaat vanzelf aan als BugOS met Secure Boot start. Staat Secure Boot al aan, dan "
-                 "is de kernel gestart met lockdown=none: vraag eerst hulp.",
-                 "Is off. It turns on by itself when BugOS starts with Secure Boot. If Secure Boot is on already, "
-                 "the kernel was started with lockdown=none: ask for help first.")
+        return t("Staat uit. Gaat samen met Secure Boot aan.", "Is off. It turns on together with Secure Boot.")
     if k == "kernel":
         if item.state == OK:
             return t("Ondertekend door: {n}.", "Signed by: {n}.").format(n=names)
         if w == "unsigned":
             return t("De kernel die nu draait is niet ondertekend. Start BugOS opnieuw op met zijn eigen kernel.",
                      "The running kernel is not signed. Restart BugOS with its own kernel.")
-        return t("De kernel die nu draait is ondertekend door {n}, niet door Fedora. Start BugOS opnieuw op met zijn "
-                 "eigen kernel.", "The running kernel is signed by {n}, not by Fedora. Restart BugOS with its own "
-                 "kernel.").format(n=names)
+        return t("Ondertekend door {n}, niet door Fedora. Start BugOS met zijn eigen kernel.",
+                 "The running kernel is signed by {n}, not by Fedora. Restart BugOS with its own kernel.").format(n=names)
     if k == "drivers":
         if item.state == OK:
             return t("Er draait geen stuurprogramma zonder geldige handtekening.",
                      "No driver without a valid signature is running.")
         if w == "key_add":
-            return t("Het Nvidia-stuurprogramma heeft zijn sleutel nodig voordat Secure Boot aan gaat.",
+            return t("Het Nvidia-stuurprogramma heeft zijn sleutel nodig vóór Secure Boot.",
                      "The Nvidia driver needs its key before Secure Boot goes on.")
         if w == "key_confirm":
             return t("De sleutel van het Nvidia-stuurprogramma wacht op opnieuw opstarten.",
@@ -527,8 +524,7 @@ def explanation(item: Item) -> str:
         if w == "key_there":
             return t("Zet Secure Boot aan. De sleutel van het Nvidia-stuurprogramma is er al.",
                      "Turn on Secure Boot. The key of the Nvidia driver is there already.")
-        return t("Er draait een stuurprogramma zonder geldige handtekening. Anti-cheat weigert dan. Zet Secure Boot aan: "
-                 "dat houdt zulke stuurprogramma's tegen.",
+        return t("Er draait een stuurprogramma zonder geldige handtekening. Zet Secure Boot aan: dat houdt die tegen.",
                  "A driver without a valid signature is running, so anti-cheat refuses. Turn on Secure Boot: it "
                  "blocks such drivers.")
     if k == "keys":
@@ -536,10 +532,10 @@ def explanation(item: Item) -> str:
             return (t("Alleen sleutels van Fedora en Universal Blue: {n}.",
                       "Only keys from Fedora and Universal Blue: {n}.").format(n=names) if names
                     else t("Geen extra sleutels.", "No extra keys."))
-        return t("Er staat een Secure Boot-sleutel die niet van Fedora of Universal Blue komt: {n}. Anti-cheat "
-                 "vertrouwt deze pc dan misschien niet. Haal hem niet zomaar weg: vraag eerst hulp.",
-                 "A Secure Boot key that does not come from Fedora or Universal Blue is enrolled: {n}. Anti-cheat "
-                 "may not trust this PC. Do not just remove it: ask for help first.").format(n=names)
+        return (t("Anti-cheat vertrouwt deze sleutel misschien niet: {n}.", "Anti-cheat may not trust this key: {n}.")
+                if len(own) == 1 else
+                t("Anti-cheat vertrouwt deze sleutels misschien niet: {n}.", "Anti-cheat may not trust these keys: {n}.")
+                ).format(n=names)
     return ""
 
 
@@ -564,11 +560,5 @@ def verdict_text(items: list[Item]) -> tuple[str, str]:
 
 def never_text() -> str:
     """Honest: some games block Linux on purpose, whatever this PC does."""
-    return t("Sommige games werken nooit op Linux, ook als alles hierboven in orde is: de makers houden Linux bewust "
-             "tegen, vaak met anti-cheat in de kernel van Windows. Bijvoorbeeld Valorant en League of Legends "
-             "(Vanguard), Call of Duty, Battlefield 6, EA Sports FC, Apex Legends, Rainbow Six Siege, GTA Online, PUBG "
-             "en Destiny 2. Kijk vóór je een game koopt op areweanticheatyet.com.",
-             "Some games never work on Linux, even when everything above is OK: their makers block Linux on purpose, "
-             "often with anti-cheat inside the Windows kernel. For example Valorant and League of Legends (Vanguard), "
-             "Call of Duty, Battlefield 6, EA Sports FC, Apex Legends, Rainbow Six Siege, GTA Online, PUBG and "
-             "Destiny 2. Before you buy a game, check it on areweanticheatyet.com.")
+    return t("De makers houden Linux tegen: Valorant, Call of Duty, Battlefield 6 en meer. Zie areweanticheatyet.com.",
+             "Their makers block Linux: Valorant, Call of Duty, Battlefield 6 and more. See areweanticheatyet.com.")
