@@ -1304,9 +1304,11 @@ class Service:
 SERVICE_NAME = re.compile(r"^[A-Za-z0-9:_.\\@-]+\.service$")
 # Services Task Manager never touches: stopping them takes the desktop, the sign-in, the sound, updates or the
 # computer itself down, and starting some of them (poweroff, reboot, emergency) does exactly what their name says.
+# Updates at the next start and a new check of all file labels (selinux-autorelabel) end in a restart too.
 PROTECTED_SERVICE = re.compile(
     r"^(systemd-.*|dbus.*|display-manager|sddm|gdm|polkit|accounts-daemon|user@.*|user-runtime-dir@.*|getty@.*"
-    r"|serial-getty@.*|autovt@.*|emergency|rescue|debug-shell|kexec|.*poweroff.*|.*reboot.*|.*halt.*|.*shutdown.*"
+    r"|serial-getty@.*|autovt@.*|emergency|rescue|debug-shell|.*kexec.*|.*poweroff.*|.*reboot.*|.*halt.*|.*shutdown.*"
+    r"|selinux-autorelabel.*|system-update-.*|.*offline-(?:transaction|update).*"
     r"|plasma-.*|pipewire.*|wireplumber|xdg-.*|at-spi.*|dconf|rpm-ostreed.*|ostree-.*|bootc-.*|flatpak-system-helper"
     rf"|{BUGOS_UNIT}|dracut-.*|initrd-.*|kmod-static-nodes|ldconfig|auditd|udisks2|upower|rtkit-daemon"
     r"|app-.*|dbus-:.*)\.service$")

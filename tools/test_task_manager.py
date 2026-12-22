@@ -1073,6 +1073,23 @@ for _dienst, _actie in ((_s_json["systemd-journald.service"], "stop"), (_s_json[
         _fouten_cmd.append(type(_e).__name__)
 klopt(_fouten_cmd == ["PermissionError", "PermissionError", "ValueError", "ValueError", "PermissionError"],
       f"Services: protected services, odd actions and odd names are refused ({_fouten_cmd})")
+# B547: these end in a restart of the computer (all of them are in the image; the last one is the program behind a
+# restart with kexec). Services never starts them. What you may well want to start or stop stays possible.
+def _can_547(name: str) -> bool:
+    try:
+        return bool(bt.service_command(bt.Service(name + ".service", "", "loaded", "inactive", "dead"), "start"))
+    except PermissionError:
+        return False
+
+
+_restart_547 = [x for x in ("selinux-autorelabel", "selinux-autorelabel-mark", "dnf5-offline-transaction",
+                            "dnf5-offline-transaction-cleanup", "packagekit-offline-update", "system-update-cleanup",
+                            "systemd-reboot", "plymouth-kexec") if _can_547(x)]
+_normal_547 = [x for x in ("cups", "NetworkManager", "sshd", "chronyd", "libvirt-guests", "tailscaled", "dnf-makecache",
+                           "bluetooth", "docker") if not _can_547(x)]
+klopt(not _restart_547 and not _normal_547,
+      f"B547: Services does not start what restarts the computer (still possible: {_restart_547}; not possible any more: "
+      f"{_normal_547})")
 _log.write_text("")
 _ok1 = bt.service_action(_s_json["NetworkManager.service"], "restart")
 _ok2 = bt.service_action(_s_json["broken.service"], "start")
