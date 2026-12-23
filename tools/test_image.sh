@@ -875,6 +875,7 @@ if [ -n "${T:-}" ] && [ -f "$T/tools/test_sneltoetsen.py" ]; then
         grep -qE '^FOUT|Error' "$T/test_sneltoetsen.log" || tail -n 15 "$T/test_sneltoetsen.log" | sed 's/^/      | /'
     fi
 fi
+klopt '[ "$(systemd-analyze cat-config sysctl.d | sed -nE "s/^kernel\.sysrq *= *//p" | tail -1)" = 0 ]' "shortcuts: the kernel leaves Alt + PrtSc to the desktop (B745)"
 # <<< sneltoetsen
 # --- Vraagvenster (bugos-vraag): de vragen van de scripts in een BugOS-venster, niet meer in KDE's kdialog ---------
 # Met de Python en PySide6 van het beeld zelf. In de bouwcontainer is er geen scherm (geen WAYLAND_DISPLAY of DISPLAY):

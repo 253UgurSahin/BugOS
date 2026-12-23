@@ -865,6 +865,12 @@ klopt(CONTRAST_KEY not in _kde_defaults and CONTRAST_KEY not in _kde_bestanden a
       "H3: Alt+Shift+Print is not a KDE default (Spectacle has Print, Shift+Print, Meta+Print ...), and step 8 leaves it")
 klopt(("contrast", ("Contrastthema aan of uit", "Contrast theme on or off"), "Alt + Shift + PrtSc")
       in bugos_config_meer.SNELTOETSEN, "H4: Settings > Keyboard lists the contrast theme shortcut")
+# With SysRq on (Fedora: 16) the kernel keeps Alt + PrtSc to itself until Alt is let go, and then passes it on without Shift. So the
+# shortcut did nothing when Shift went up before Alt (B745). A later file of the same folder wins from systemd's 50-default.conf.
+_sysctl = sorted((ROOT / "system_files/usr/lib/sysctl.d").glob("*.conf"))
+_sysrq = [f.name for f in _sysctl if re.search(r"^kernel\.sysrq *= *0$", lees(f), re.M)]
+klopt(len(_sysrq) == 1 and _sysrq[0] > "50-default.conf",
+      f"H5: the kernel does not keep Alt + PrtSc to itself: Alt + Shift + PrtSc works whichever key goes up first (B745) ({_sysrq})")
 
 
 # --- E. Het gebouwde beeld en de bouw ------------------------------------------------------------------------------
