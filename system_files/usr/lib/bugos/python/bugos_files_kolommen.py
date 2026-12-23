@@ -400,6 +400,27 @@ class Kolommen(QColumnView):
         self.behind = self.sliding.isActive()
         self.sliding.start(self.style().styleHint(QStyle.StyleHint.SH_Widget_Animation_Duration, None, self) + 20)
 
+    def rowsAboutToBeRemoved(self, parent: QModelIndex, first: int, last: int) -> None:  # noqa: N802
+        """The row that you are on goes away, or a folder on the way to it: a search, or another program. For the row itself Qt goes on to the one
+        next to it. But when a folder goes, it does not see that you were in there (the column showed the top of the computer, "/"), and in a folder
+        that is empty now you were nowhere. Nothing is chosen then: Delete may not take a folder that you did not choose."""
+        at, root = self.currentIndex(), self.rootIndex()
+        while at.isValid() and at != root and at.parent() != parent:
+            at = at.parent()
+        if at.isValid() and at != root and first <= at.row() <= last:
+            if last - first + 1 == self.model().rowCount(parent):
+                at = parent
+            if at == root:
+                QTimer.singleShot(0, self, self._only_first_column)
+            elif at != self.currentIndex():
+                self.selectionModel().setCurrentIndex(at, QItemSelectionModel.SelectionFlag.Clear)
+            self.map_gekozen.emit(parent.data(PAD_ROL) or "")
+        super().rowsAboutToBeRemoved(parent, first, last)
+
+    def _only_first_column(self) -> None:
+        if self.rootIndex().isValid() and not self.currentIndex().isValid():
+            self.setRootIndex(self.rootIndex())
+
     def _slide_on(self) -> None:
         if self.behind:
             self.behind = False
