@@ -218,32 +218,9 @@ def blind_stops(top) -> tuple[list[tuple[str, str]], list]:
     from PySide6.QtCore import QPoint, QRect, Qt
     from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QApplication, QLineEdit,
                                    QPlainTextEdit, QScrollArea, QTabBar, QTextEdit, QTreeView, QWidget)
-    blind, looked = [], []
-    if top.focusPolicy() & Qt.FocusPolicy.TabFocus:     # B704: the window itself, and nothing can show that
-        blind.append(("the window itself", type(top).__name__))
-    top.activateWindow()
-    QApplication.processEvents()
-    for w in top.findChildren(QWidget):
-        if not shiboken6.isValid(w) or w.window() is not top or not w.focusPolicy() & Qt.FocusPolicy.TabFocus \
-                or w.focusProxy() is not None or not w.isEnabled() or not w.isVisible() \
-                or isinstance(w, (QLineEdit, QPlainTextEdit, QTextEdit)) or type(w).__name__ in ROLE_EXCEPTIONS \
-                or isinstance(w, QAbstractItemView) and (w.model() is None or not w.model().rowCount()) \
-                or isinstance(w, QTabBar) and not w.count():
-            continue
-        around = w.parentWidget()
-        while around is not None and around is not top:
-            if isinstance(around, QScrollArea) and around.widget() is not None and around.widget().isAncestorOf(w):
-                around.ensureWidgetVisible(w)
-            around = around.parentWidget()
-        if w.visibleRegion().isEmpty():
-            continue
-        if QApplication.focusWidget() is not None:
-            QApplication.focusWidget().clearFocus()
-        w.setFocus(Qt.FocusReason.ShortcutFocusReason)   # (counts as the keyboard, as Tab does)
-        QApplication.processEvents()
-        if QApplication.focusWidget() is not w:
-            continue
-        looked.append(w)
+
+    def fault(w) -> tuple[str, str] | None:
+        """What is wrong with how w shows that the keyboard is on it now; None when it is clear."""
         spot = QRect(w.mapTo(top, QPoint(0, 0)), w.size()).adjusted(-8, -8, 8, 8) & top.rect()
         with_focus, size = top.grab(spot).toImage(), w.size()
         w.clearFocus()
@@ -264,12 +241,47 @@ def blind_stops(top) -> tuple[list[tuple[str, str]], list]:
             row = (row & area.rect()).translated(area.mapTo(top, QPoint(0, 0)) - spot.topLeft())
             on_it = clear_change(with_focus.copy(row), without.copy(row))
             if on_it < row.width() + row.height() or change - on_it > 60:
-                blind.append((f"{what}: not on the row that you are on ({on_it} there, {change - on_it} elsewhere)", name))
-                continue
+                return f"{what}: not on the row that you are on ({on_it} there, {change - on_it} elsewhere)", name
         if w.size() != size:
-            blind.append((what + " changes size", name))
-        elif change < (60 if whole else 1.3 * 2 * (w.width() + w.height())):
-            blind.append((what, name))
+            return what + " changes size", name
+        if change < (60 if whole else 1.3 * 2 * (w.width() + w.height())):
+            return what, name
+        return None
+
+    blind, looked = [], []
+    if top.focusPolicy() & Qt.FocusPolicy.TabFocus:     # B704: the window itself, and nothing can show that
+        blind.append(("the window itself", type(top).__name__))
+    top.activateWindow()
+    QApplication.processEvents()
+    for w in top.findChildren(QWidget):
+        if not shiboken6.isValid(w) or w.window() is not top or not w.focusPolicy() & Qt.FocusPolicy.TabFocus \
+                or w.focusProxy() is not None or not w.isEnabled() or not w.isVisible() \
+                or isinstance(w, (QLineEdit, QPlainTextEdit, QTextEdit)) or type(w).__name__ in ROLE_EXCEPTIONS \
+                or isinstance(w, QAbstractItemView) and (w.model() is None or not w.model().rowCount()) \
+                or isinstance(w, QTabBar) and not w.count():
+            continue
+        around = w.parentWidget()
+        while around is not None and around is not top:
+            if isinstance(around, QScrollArea) and around.widget() is not None and around.widget().isAncestorOf(w):
+                around.ensureWidgetVisible(w)
+            around = around.parentWidget()
+        if w.visibleRegion().isEmpty():
+            continue
+        found = None
+        for attempt in range(3):       # (up to three times: a number that changes between the two pictures is not a fault)
+            if QApplication.focusWidget() is not None:
+                QApplication.focusWidget().clearFocus()
+            w.setFocus(Qt.FocusReason.ShortcutFocusReason)   # (counts as the keyboard, as Tab does)
+            QApplication.processEvents()
+            if QApplication.focusWidget() is not w:
+                break
+            if not attempt:
+                looked.append(w)
+            found = fault(w)
+            if found is None:
+                break
+        if found is not None:
+            blind.append(found)
     return blind, looked
 
 
