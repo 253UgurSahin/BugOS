@@ -77,7 +77,7 @@
     {"id": "com.heroicgameslauncher.hgl", "naam": "Heroic", "cat": ["gamen", "aanbevolen"], "nl": "Je games van Epic, GOG en Amazon.", "en": "Your games from Epic, GOG and Amazon."},
     {"id": "net.lutris.Lutris", "naam": "Lutris", "cat": ["gamen"], "nl": "Alle andere games op één plek.", "en": "All other games in one place."},
     {"id": "io.itch.itch", "naam": "itch", "cat": ["gamen"], "nl": "Indiegames van itch.io kopen, downloaden en spelen.", "en": "Buy, download and play indie games from itch.io."},
-    {"id": "com.mojang.Minecraft", "naam": "Minecraft Launcher", "cat": ["gamen"], "nl": "Minecraft spelen (Java Edition), met het officiële startprogramma en je Microsoft-account.", "en": "Play Minecraft (Java Edition) with the official launcher and your Microsoft account."},
+    {"id": "com.mojang.Minecraft", "naam": "Minecraft Launcher", "cat": ["gamen"], "nl": "De officiële Minecraft (Java Edition), met je Microsoft-account.", "en": "Play Minecraft (Java Edition) with the official launcher and your Microsoft account."},
     {"id": "org.prismlauncher.PrismLauncher", "naam": "Prism Launcher", "cat": ["gamen"], "nl": "Minecraft spelen (Java Edition).", "en": "Play Minecraft (Java Edition)."},
     {"id": "org.vinegarhq.Sober", "naam": "Sober (Roblox)", "cat": ["gamen"], "nl": "Roblox spelen (niet van Roblox zelf).", "en": "Play Roblox (not made by Roblox)."},
     {"id": "io.mrarm.mcpelauncher", "naam": "Bedrock Launcher", "cat": ["gamen"], "nl": "Minecraft Bedrock spelen, met het spel van Google Play (niet van Microsoft).", "en": "Play Minecraft Bedrock with the game from Google Play (not made by Microsoft)."},

@@ -19,7 +19,8 @@ Wat we nagaan:
     T-FIT in tools/test_native_layout.py, dat de Winkel alleen bij 'Aanbevolen' in het Engels bekijkt);
   - the same in half of that screen (640 px, the Windows key and the left arrow), also with Large text, and in the narrowest
     window that shows the whole sidebar (B669);
-  - every page of the Store says what it is in one line, in both languages (CLAUDE.md, B057).
+  - every page of the Store says what it is in one line, in both languages (CLAUDE.md, B057);
+  - on the cards you can read what an app does and where it comes from, at every size (B700).
 
 Er verandert niets aan je computer: alles gebeurt in een tijdelijke map, zonder internet en zonder flatpak.
 Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_store_catalogus.py
@@ -197,6 +198,7 @@ def pas() -> int:
 
     rijen = {v.lijst.sleutel(i): i for i in range(v.lijst.count())}
     onderwerpen = [c["id"] for c in v.cat["categorieen"]] + ["_google", "_mijn"]
+    cards, cut, origin = 0, [], []   # B700
     for width, sleutel in [(w, s) for w in widths for s in onderwerpen]:
         v.resize(width, v.height())
         if sleutel not in rijen:
@@ -205,6 +207,11 @@ def pas() -> int:
         v.lijst.setCurrentRow(rijen[sleutel])
         # Ook onderaan kijken: een kaart die te breed is, valt soms pas op als hij in beeld komt.
         kijk(sleutel)
+        for card in v.kaarten:
+            what, *where = card.findChildren(winkel.EenRegel)
+            cards += 1
+            cut += [x.text() for x in [what] if x.text() != x.volle]
+            origin += [x.text() for x in where if x.text() != x.volle]
         balk = v.scroll.verticalScrollBar()
         balk.setValue(balk.maximum())
         kijk(sleutel + "@onder")
@@ -216,6 +223,7 @@ def pas() -> int:
         if sleutel == "_google" and width == widths[0]:
             web = [r for k in v.lokaal_kaarten for r in k.findChildren(winkel.AppRij)]
             print(f"GOOGLE {len(web)} websites, {len(v.kaarten)} cards, {v.kolommen} columns", flush=True)
+    print("CUT", json.dumps([cards, cut, origin]), flush=True)
     # Search results with web apps above the cards (searching 'google' finds the web apps and Chrome, Earth Pro).
     v.zoek.setText("google")
     wacht(400)
@@ -895,6 +903,15 @@ w.zoek.setText("")
 w.close()
 
 # ======================================================== past alles op 1280 x 800, 75-150 %, Nederlands en Engels ===
+
+def readable(lines: list[str], what: str) -> None:
+    """B700: with three cards next to each other nearly every description was cut after a few words ("Email and calen…")."""
+    cards, cut, origin = json.loads(next((r[4:] for r in lines if r.startswith("CUT ")), "[0, [], []]"))
+    klopt(cards > 100 and not cut and not origin,
+          f"B700: {what}: what an app does and where it comes from can be read on its card ({len(cut)} of {cards} "
+          f"descriptions cut) {cut[:3]} {origin[:2]}")
+
+
 for _taal in TALEN:
     for _schaal in SCALES:
         _regels = kind(_schaal, _taal)
@@ -911,6 +928,7 @@ for _taal in TALEN:
         klopt(not _pas and _ai.startswith(_verwacht) and "KLAAR" in _regels,
               f"{int(float(_schaal) * 100)} %, {_taal[:2]}: elk onderwerp en Mijn apps past op 1280 x 800 (niets "
               f"schuift opzij of is afgeknipt), en de pagina AI is compleet ({_ai[3:] or '-'}) {_pas[:4]}")
+        readable(_regels, f"{int(float(_schaal) * 100)} %, {_taal[:2]}")
         if _schaal == "1":
             _long = {r.split(" ", 2)[2]: r.split(" ", 2)[1] for r in _regels if r.startswith("LONG ")}   # text: page
             klopt(not _long, f"{_taal[:2]}: every page says what it is in one line ({len(_long)} texts take more: "
@@ -921,6 +939,7 @@ for _taal in TALEN:
         klopt(not _pas and "KLAAR" in _regels,
               f"B669: {_taal[:2]}: every topic and My apps fit in half of the screen{' with Large text' if len(_extra) > 1 else ''} "
               f"and in the narrowest window with the whole sidebar ({len(_pas)}) {_pas[:4]}")
+        readable(_regels, f"{_taal[:2]}, half of the screen{' with Large text' if len(_extra) > 1 else ''}")
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

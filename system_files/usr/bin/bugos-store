@@ -22,6 +22,7 @@ Alles gebeurt in de Winkel zelf; er gaat geen ander programma open.
   bugos-store <x>.flatpak           -> uitleg: geen losse app-bestanden
 """
 
+import bisect
 import json
 import os
 import re
@@ -768,17 +769,19 @@ def ring_icoon(procent: int | None, maat: int = 16) -> QIcon:
 
 
 class EenRegel(QLabel):
-    """One line of explanation under a name: too long ends in '…' instead of making the card wider or taller.
-    The whole text stays in the tooltip and for the screen reader."""
+    """One line of explanation under a name (lines=3: at most three): too long ends in '…' instead of making the card
+    wider or taller. The whole text stays in the tooltip and for the screen reader."""
 
-    def __init__(self, tekst_: str, rol: str = "klein"):
+    def __init__(self, tekst_: str, rol: str = "klein", lines: int = 1):
         super().__init__()
         self.volle = tekst_
+        self.lines = lines
         self.setTextFormat(Qt.TextFormat.PlainText)   # text from outside never becomes markup (U210)
         self.setProperty("rol", rol)
         self.setAccessibleName(tekst_)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.setMinimumWidth(40)
+        self.setWordWrap(lines > 1)
         self._kort()
 
     def zet(self, tekst_: str) -> None:
@@ -789,8 +792,23 @@ class EenRegel(QLabel):
             self.updateGeometry()
             self._kort()
 
+    def _height(self, text: str, width: int) -> int:
+        return self.fontMetrics().boundingRect(0, 0, max(10, width), 9999, Qt.TextFlag.TextWordWrap, text).height()
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        if self.lines == 1:
+            return super().heightForWidth(width)
+        return min(self._height(self.volle, width), self._height("\n" * (self.lines - 1), width))
+
     def _kort(self) -> None:
-        kort = self.fontMetrics().elidedText(self.volle, Qt.TextElideMode.ElideRight, max(10, self.width()))
+        if self.lines == 1:
+            kort = self.fontMetrics().elidedText(self.volle, Qt.TextElideMode.ElideRight, max(10, self.width()))
+        else:
+            kort, room = self.volle, self.heightForWidth(self.width())
+            if self._height(kort, self.width()) > room:
+                fits = bisect.bisect_left(range(len(kort)), True,
+                                          key=lambda n: self._height(kort[:n + 1] + "…", self.width()) > room)
+                kort = kort[:fits].rstrip(" .,") + "…"
         if kort != self.text():
             self.setText(kort)
         self.setToolTip(platte_tip(self.volle) if kort != self.volle else "")
@@ -1003,15 +1021,15 @@ class AppKaart(Kaart):
         kop_rij.addStretch(1)
         blok.addStretch(1)
         blok.addLayout(kop_rij)
-        blok.addWidget(EenRegel(tekst(app)))
+        blok.addWidget(EenRegel(tekst(app), lines=3))
         # A website in its own window (store.json 'web': a wrapper such as ZapZap for WhatsApp): said on the card,
         # in the same words as the web apps of Microsoft 365 and AI on the web (web_uitleg).
         if app.get("web"):
-            blok.addWidget(EenRegel(web_app_tekst(), "klein"))
+            blok.addWidget(EenRegel(web_app_tekst(), lines=2))
         # An app straight from its maker (or built in): one more small line that says where it comes from.
         self.bron: EenRegel | None = None
         if direct.is_direct(app) or direct.is_builtin(app):
-            self.bron = EenRegel("", "klein")
+            self.bron = EenRegel("", lines=2)
             blok.addWidget(self.bron)
         blok.addStretch(1)
         self.lay.addLayout(blok, 1)
@@ -4241,8 +4259,10 @@ class Winkel(Venster):
 
     def passende_kolommen(self) -> int:
         """How many cards fit next to each other: as wide as the widest card really is (with 'Remove' and 'Open',
-        large text), not a fixed 330 (U482). All cards count: one long name can make a card wider."""
-        breed = max([280] + [k.minimumSizeHint().width() + 16 for k in self.kaarten])
+        large text), not a fixed 330 (U482). All cards count: one long name can make a card wider. Never so narrow that
+        the descriptions no longer fit (B700): 100 px for the icon and the margins, the rest for the words and the
+        button."""
+        breed = max([100 + bugos_ui.px(328)] + [k.minimumSizeHint().width() + 16 for k in self.kaarten])
         return max(1, min(3, self.ruimte_rechts() // breed))
 
     def closeEvent(self, e) -> None:  # noqa: N802
