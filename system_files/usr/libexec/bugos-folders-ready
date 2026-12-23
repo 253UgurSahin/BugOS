@@ -11,8 +11,19 @@ file="${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs"
 # XDG_DOCUMENTS_DIR="$HOME/Documents": a piece of shell script by design, 'xdg-user-dir' reads it like this too.
 # shellcheck source=/dev/null
 . "$file"
-home="$(readlink -m "$HOME")"
+names=() folders=()
 while read -r name; do
+    names+=("$name")
+    folders+=("${!name}")
+done < <(grep -o '^XDG_[A-Z]*_DIR' "$file")
+# The desktop waits for that service, and a network drive that is off gives no answer at all: at most two seconds for all folders
+# together (B740).
+if ! read -r -t 2 _ < <(stat -L -- "${folders[@]}" >/dev/null 2>&1; echo); then
+    echo "A personal folder is on a drive that does not answer: not looking for folders that are gone."
+    exit 1
+fi
+home="$(readlink -m "$HOME")"
+for name in "${names[@]}"; do
     [ ! -d "${!name}" ] || continue
     folder="$(readlink -m "${!name}")"   # (it can also be a link in your home folder)
     [ "${folder%/*}" != "$home" ] || continue
@@ -22,5 +33,5 @@ while read -r name; do
         echo "$name is on a drive that is not open: not looking for folders that are gone."
         exit 1
     fi
-done < <(grep -o '^XDG_[A-Z]*_DIR' "$file")
+done
 exit 0

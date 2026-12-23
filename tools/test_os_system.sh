@@ -1973,7 +1973,13 @@ klopt '[ "$a$b$c" = 111 ] && grep -q "XDG_VIDEOS_DIR" "$TMP/uit"' \
 mkdir "$open/Photos"; a="$(may_look "XDG_PICTURES_DIR=\"$open/Photos\"" "$own")"
 rmdir "$open/Photos"; b="$(may_look "XDG_PICTURES_DIR=\"$open/Photos\"" "$own")"
 klopt '[ "$a$b" = 00 ]' "B243: ... the drive is open: a folder that is really gone does go back ($a$b)"
-rmdir "$open"
+# B740: and one on a network drive that is off. Whoever looks at it waits, minutes or for good, and the desktop waits for this service.
+mkdir "$open/Photos"
+nep stat 'case " $* " in *" '"$open"'/Photos "*) exec sleep 9 ;; esac; exec /usr/bin/stat "$@"'
+SECONDS=0; a="$(PATH="$TMP/bin:$PATH" may_look "$own" "XDG_PICTURES_DIR=\"$open/Photos\"" 'XDG_MUSIC_DIR="$HOME/Music"')"; took=$SECONDS
+klopt '[ "$a" = 1 ] && [ "$took" -lt 5 ] && grep -q "does not answer" "$TMP/uit"' \
+    "B740: a personal folder on a drive that does not answer: the desktop comes ($a, after $took seconds: $(cat "$TMP/uit"))"
+rm -f "$TMP/bin/stat"; rmdir "$open/Photos" "$open"
 klopt 'grep -qx "ExecCondition=/usr/libexec/bugos-folders-ready" "$SD/user/xdg-user-dirs.service.d/50-bugos-drives.conf"' \
     "B243: ... its service asks that first"
 nep lsblk 'echo "{\"blockdevices\":[{\"name\":\"sdb\",\"path\":\"/dev/sdb\",\"type\":\"disk\",\"size\":500107862016,\"tran\":\"sata\",\"children\":[
