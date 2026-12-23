@@ -203,6 +203,8 @@ def pas(schaal: str, letters: float = 1.0, teksten: bool = False, smal: bool = F
         for w in venster.findChildren(QWidget):
             if not w.isVisible():
                 continue
+            if isinstance(w, bugos_ui.Knop) and w.height() < bugos_ui.px(40 if w.property("groot") else 32):
+                fout.append(f"button lower than its round ends {w.text()[:40]!r} {w.height()}")   # (B738: square corners)
             if w.visibleRegion().isEmpty():
                 # Een rode hoofdknop (Back-up maken, Volgende) hoort altijd in beeld, niet pas na schuiven (R03).
                 if hoofdknop_in_beeld and isinstance(w, QPushButton) and w.property("soort") == "hoofd":
@@ -516,6 +518,24 @@ _plain = _box.findChildren(QPushButton)
 klopt(len(_plain) == 2 and all(b.height() == 32 and is_pill(_box, b) for b in _plain), "B603: the buttons in a question window "
       f"of Qt itself are 32 px high too, with round ends ({', '.join(f'{b.width()} x {b.height()}' for b in _plain)})")
 _box.close()
+# B738: with Large text a button is higher, and its corners were not.
+for _letters in LETTERS.values():
+    bugos_ui.SCHAAL = _letters
+    app.setStyleSheet(bugos_ui._stijlblad(K))
+    _box = QMessageBox(QMessageBox.Icon.Question, "Stop?", "Stop the backup?", QMessageBox.StandardButton.Yes)
+    _own = [Knop("Install", "hoofd"), Knop("Install", "gewoon", "lijn:plus"), Knop("Install", "hoofd", groot=True)]
+    _page = QWidget()
+    _column = QVBoxLayout(_page)
+    for _b in _own:
+        _column.addWidget(_b)
+    _page.show(), _box.show()
+    verwerk()
+    _all = [(_page, b) for b in _own] + [(_box, b) for b in _box.findChildren(QPushButton)]
+    klopt(len(_all) == 4 and all(is_pill(w, b) for w, b in _all),
+          f"B738: letters x {_letters}: buttons have round ends ({[(b.height(), is_pill(w, b)) for w, b in _all]})")
+    _page.close(), _box.close()
+bugos_ui.SCHAAL = 1.0
+app.setStyleSheet(css)
 klopt("padding: 6px 16px; font-size: 13px" in css and "padding: 5px 15px" in css,
       "P01: buttons have 6 px 16 px inner space (5 px 15 px with the red focus ring), so the size does not jump")
 klopt('QPushButton[groot="true"] { padding: 10px 22px;' in css, "P02: the big button has 10 px 22 px inner space")

@@ -503,7 +503,7 @@ QFrame[kaart="true"] {{ background: {k['vlak']}; border: 1px solid {k['rand']}; 
 QFrame[kaart="accent"] {{ background: {k['accent_zacht']}; border: 1px solid {k['accent_lijn']}; border-radius: 12px; }}
 QFrame#lijn {{ background: {k['rand']}; max-height: 1px; min-height: 1px; border: none; }}
 
-QPushButton {{ background: {k['knop']}; color: {k['tekst']}; border: 1px solid transparent; border-radius: 16px;
+QPushButton {{ background: {k['knop']}; color: {k['tekst']}; border: 1px solid transparent; border-radius: {px(32) // 2}px;
   padding: 6px 16px; font-size: 13px; font-weight: 600; }}
 QPushButton:hover {{ background: {k['knop_hover']}; }}
 QPushButton:pressed {{ background: {k['knop_druk']}; }}
@@ -521,12 +521,12 @@ QPushButton[soort="rand"] {{ background: transparent; border: 1px solid {k['rand
 QPushButton[soort="rand"]:hover {{ background: {k['knop']}; }}
 QPushButton[soort="rand"]:pressed {{ background: {k['knop_hover']}; }}
 QPushButton[soort="rand"][ring="true"] {{ border: 2px solid {k['accent']}; padding: 5px 15px; }}
-QPushButton[groot="true"] {{ padding: 10px 22px; font-size: 14px; border-radius: 20px; }}
+QPushButton[groot="true"] {{ padding: 10px 22px; font-size: 14px; border-radius: {px(40) // 2}px; }}
 QPushButton[groot="true"][ring="true"] {{ padding: 9px 21px; }}
 QPushButton[klein="true"] {{ padding: 4px 8px; }}
 QPushButton[klein="true"][ring="true"] {{ padding: 3px 7px; }}
 /* Qt's own question windows: 32 px high, as Knop. On a lower button Qt leaves the round corners out. */
-QDialogButtonBox QPushButton, QColorDialog QPushButton {{ min-height: 18px; }}
+QDialogButtonBox QPushButton, QColorDialog QPushButton {{ min-height: {px(32) - 14}px; }}
 
 QPushButton#tegel {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 12px; padding: 0; text-align: left; }}
 QPushButton#tegel:hover {{ background: {k['vlak_hover']}; border: 1px solid {k['rand_sterk']}; }}
@@ -958,10 +958,10 @@ def _ring_corner(w: QWidget) -> int | None:
     if isinstance(w, QScrollArea):
         return 8    # text that scrolls (a page or a list with stops of its own has ClickFocus)
     if isinstance(w, QPushButton) and w.property("soort") == "hoofd":
-        return 20   # a pill, 32 or 40 px high
+        return RING_PILL
     if CONTRAST:    # every control has an outline there already: a ring in its place hardly changes anything
         if isinstance(w, QPushButton) and w.property("soort") is not None:
-            return 20
+            return RING_PILL
         if isinstance(w, QComboBox):
             return 8
         if w.property("kaart") == "true":

@@ -83,8 +83,8 @@ def ringed_rows(view: QAbstractItemView) -> list[int]:
 
 
 def is_pill(window: QWidget, button: QWidget) -> bool:
-    """A filled button with round ends: its four corners show what is behind it, the middle of its sides does not.
-    (Qt draws square corners when a style sheet asks for a corner of more than half the height.)"""
+    """A filled button with round ends: its four corners show what is behind it, the middle of its sides does not, and its ends are
+    half circles. (Qt draws square corners when a style sheet asks for a corner of more than half the height.)"""
     def far(a: QColor, b: QColor) -> int:
         return max(abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue()))
 
@@ -96,4 +96,14 @@ def is_pill(window: QWidget, button: QWidget) -> bool:
             corner, behind = picture.pixelColor(x, y), picture.pixelColor(x + out, y + away)
             if far(corner, side) <= far(corner, behind):
                 return False
-    return True
+    # Half a circle as high as the button (inside its edge, which can be see-through): its fourth row begins this far from the left.
+    behind = picture.pixelColor(box.left() - 1, box.top() - 1)
+
+    def filled(x: int, y: int) -> bool:
+        colour = picture.pixelColor(box.left() + x, box.top() + y)
+        return far(colour, side) < far(colour, behind)
+
+    edge = next((y for y in range(4) if filled(box.width() // 2, y)), 0)
+    half = box.height() / 2 - edge
+    begins = next((x for x in range(box.width()) if filled(x, edge + 3)), 0)
+    return abs(begins - edge - (half - (half ** 2 - (half - 3.5) ** 2) ** 0.5)) <= 1.6
