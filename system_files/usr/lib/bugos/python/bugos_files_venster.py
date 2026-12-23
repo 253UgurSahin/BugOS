@@ -426,7 +426,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         self.ga_naar(start or thuis(), geschiedenis=False)
         self.stapel.currentWidget().setFocus()   # (else the keyboard is in the sidebar; Qt gives it to the files when they are there)
         if kies:
-            QTimer.singleShot(400, lambda: self.selecteer(kies))
+            QTimer.singleShot(400, lambda: self.choose_soon(kies))
 
     def thema_veranderd(self) -> None:
         # Het eigen stijlblad opnieuw maken bij een wissel van licht/donker (A-03; bugos_ui.zet_thema). De tegels
@@ -758,17 +758,31 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
                 paden = [p for p in paden if os.path.dirname(p) == kolom]
         return [Path(p) for p in dict.fromkeys(paden)]
 
-    def selecteer(self, pad: Path) -> None:
+    def selecteer(self, pad: Path) -> bool:
+        """Choose this one, when it is in the list."""
         if not self.in_folder:
-            return
+            return False
         # A delayed choice (after New folder / New text file) must not land in a folder you went to meanwhile.
         if not zit_in(pad.parent, self.huidig):   # (a shortcut is here, wherever it points to)
-            return
+            return False
         self.sorteer.leads_to(str(pad))
         idx = self.sorteer.mapFromSource(self.model.index(str(pad)))
+        if self.weergave() is not self.kolommen and idx.parent() != self.lijst.rootIndex():
+            return False   # (you went up meanwhile: it would be chosen where you do not see it)
         if idx.isValid():
             self.weergave().setCurrentIndex(idx)
             self.weergave().scrollTo(idx)
+        return idx.isValid()
+
+    def choose_soon(self, path: Path, tries: int = 30) -> None:
+        """Choose this one as soon as it is in the list: you just made it, or gave it another name. Not when you chose something else meanwhile."""
+        before = self.gekozen()
+
+        def look(left: int) -> None:
+            if self.gekozen() in ([], before) and not self.selecteer(path) and left:
+                QTimer.singleShot(100, self, lambda: look(left - 1))
+
+        look(tries)
 
     def geactiveerd(self, index) -> None:
         """Dubbelklik, Enter, of (met KDE's 'enkele klik') één klik."""

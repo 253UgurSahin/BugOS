@@ -5612,6 +5612,44 @@ _fv.bewaar_weergave("tegels")
 klopt(_seen720 == {"tegels": [True, "Art", "Cats"], "details": [True, "Art", "Cats"], "kolommen": [True, "Art", "Cats"], "the trash": [True]},
       f"B720: when Files opens the keyboard is in the files, in every view and in the trash ({_seen720})")
 
+# B730: a file with another name was no longer chosen, so F2 or Delete right after it did nothing. In every view, read by Qt and by Files itself.
+_d730, _seen730 = TMP / "B730", {}
+_drive730 = SilentDrive(TMP / "B730 nas", TMP / "B730 proc")
+for _who730 in ("Qt reads", "Files reads"):
+    if _who730 == "Files reads":
+        _drive730.start()
+        _drive730.mount()
+        _drive730.on.set()
+    for _mode730 in ("tegels", "details", "kolommen"):
+        _sh.rmtree(_d730, ignore_errors=True)
+        (_d730 / "Trip").mkdir(parents=True)
+        for _name730 in ("a.txt", "b.txt", "c.txt"):
+            (_d730 / "Trip" / _name730).write_text("x")
+        _fv.bewaar_weergave(_mode730)
+        _w730 = b.Bestanden(_d730 if _mode730 == "kolommen" else _d730 / "Trip", None)
+        _w730.show()
+        if _mode730 == "kolommen":
+            _until479(lambda: (_w730.selecteer(_d730 / "Trip"), _w730.gekozen() == [_d730 / "Trip"])[1])
+        _until479(lambda: _w730.sorteer.rowCount(_w730.sorteer.mapFromSource(_w730.model.index(str(_d730 / "Trip")))) == 3)
+        _until479(lambda: (_w730.selecteer(_d730 / "Trip" / "b.txt"), [p.name for p in _w730.gekozen()] == ["b.txt"])[1])
+        _seen730[_who730, _mode730] = []
+        for _new730 in ("z.txt", "a new name.txt"):
+            _w730.vraag_tekst = lambda *_a, _new=_new730, **_k: _new
+            _w730.hernoem()
+            _until479(lambda: _w730.model.index(str(_d730 / "Trip" / "b.txt")).data() is None and
+                      [p.name for p in _w730.gekozen()] == [_new730], 2500)
+            _seen730[_who730, _mode730].append([p.name for p in _w730.gekozen()])
+        if _mode730 != "kolommen":   # you go up while Files still looks for it: nothing may be chosen that you do not see
+            _w730.ga_naar(_d730)
+            _until479(lambda: _w730.sorteer.rowCount(_w730.lijst.rootIndex()) == 1)
+            _w730.choose_soon(_d730 / "Trip" / "a new name.txt", 0)
+            _seen730[_who730, _mode730] += _w730.gekozen()
+        _w730.close()
+_drive730.stop()
+_fv.bewaar_weergave("tegels")
+klopt(all(x == [["z.txt"], ["a new name.txt"]] for x in _seen730.values()),
+      f"B730: what you gave another name stays chosen, in every view, and nothing in a folder that you left ({_seen730})")
+
 # Another job waits, and the window that you close in the middle of it goes away when all names are done.
 for _i479 in range(300):
     (_old_photos / _bytes479(b"foto \xe9 %d.txt" % _i479)[0]).write_text("x")

@@ -490,7 +490,7 @@ class Navigeren(WaitsForDrives):
             return
         if is_file(pad):   # (Files was started with a file on a drive that was asleep: nothing could say yet what it is)
             self.ga_naar(pad.parent, geschiedenis)
-            QTimer.singleShot(400, lambda: self.selecteer(pad))
+            QTimer.singleShot(400, lambda: self.choose_soon(pad))
             return
         if not is_folder(pad):
             # Open voor een ander account (snel wisselen: de schijf hangt onder /run/media/<die naam>) (U387).
@@ -836,7 +836,7 @@ class Navigeren(WaitsForDrives):
             self.ga_naar(pad)
         else:
             self.ga_naar(pad.parent)
-            QTimer.singleShot(300, lambda: self.selecteer(pad))
+            QTimer.singleShot(300, lambda: self.choose_soon(pad))
         self.bouw_pad()
         self.weergave().setFocus()
 

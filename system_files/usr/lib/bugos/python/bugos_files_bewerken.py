@@ -693,6 +693,7 @@ class Bewerken(WaitsForDrives):
         nieuw, fout = give_new_name(paden[0], self.vraag_tekst)
         if nieuw is not None:
             self.last_job, self.laatst_weg = JobRecord(True, [(paden[0], nieuw)]), []   # Undo is about this from now on
+            self.choose_soon(nieuw)
         elif fout:
             self.melding.toon(fout, "fout")
 
@@ -711,7 +712,7 @@ class Bewerken(WaitsForDrives):
         try:
             doel.mkdir()
             self.last_job, self.laatst_weg = JobRecord(False, made=doel), []
-            QTimer.singleShot(300, lambda: self.selecteer(doel))
+            self.choose_soon(doel)
         except OSError as e:
             reden = self.naam_fout(e)
             self.melding.toon(t(f"De map maken lukte niet: {reden}.", f"Could not make the folder: {reden}."), "fout")
@@ -740,7 +741,7 @@ class Bewerken(WaitsForDrives):
             with open(doel, "x", encoding="utf-8"):
                 pass
             self.last_job, self.laatst_weg = JobRecord(False, made=doel), []
-            QTimer.singleShot(300, lambda: self.selecteer(doel))
+            self.choose_soon(doel)
         except OSError as e:
             reden = self.naam_fout(e)
             self.melding.toon(t(f"Het bestand maken lukte niet: {reden}.", f"Could not make the file: {reden}."),
