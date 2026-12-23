@@ -3,11 +3,14 @@
 #include "picturereader.h"
 
 #include <QBuffer>
+#include <QCache>
 #include <QFile>
+#include <QGuiApplication>
 #include <QHash>
 #include <QImageReader>
 #include <QList>
 #include <QMutex>
+#include <QPalette>
 #include <QSet>
 
 #include <cerrno>
@@ -126,7 +129,7 @@ Kind kindOf(QIODevice &file)
     // same list (tools/test_edges.py compares them).
     static const QSet<QByteArray> photos{"avci", "avif", "avifs", "bmp", "cur", "gif", "heic", "heif", "hej2", "ico", "jpeg", "jpg", "jxl", "pbm", "pgm",
                                          "png", "ppm", "tga", "tif", "tiff", "webp", "xbm", "xpm"};
-    static const QSet<QByteArray> heavy{"svg", "avci", "avif", "avifs", "heic", "heif", "hej2", "jxl", "tif", "tiff"};
+    static const QSet<QByteArray> heavy{"svg", "svgz", "avci", "avif", "avifs", "heic", "heif", "hej2", "jxl", "tif", "tiff"};
     const qint64 start = file.pos();
     const QByteArray kind = QImageReader::imageFormat(&file).toLower();
     if (heavy.contains(kind))
@@ -151,7 +154,7 @@ QImage read(QIODevice &file, const QSize &size, Fit fit)
     file.seek(0);
     QImageReader reader(&file);
     reader.setAutoTransform(true);   // a photo that a phone took on its side: upright, as Photos shows it
-    const bool drawing = reader.format() == "svg";   // that is sharp at every size
+    const bool drawing = reader.format().startsWith("svg");   // (or svgz) that is sharp at every size
     // First the size that it says it has: a small PNG can say that it is 100000 x 100000, and unpacking that costs gigabytes. A large
     // picture becomes smaller while it is unpacked (faster, less memory), before it is turned.
     const QSize whole = reader.size();
@@ -314,6 +317,25 @@ static int openFile(const QString &path, qint64 most, int patience)
     return file ? file->take() : -1;
 }
 
+// The icons of KDE and its apps say which parts have a colour of the theme, in a style sheet with this name. KDE's own icon loader puts the
+// colours in it that are in use now, or a black icon would stay black on a dark taskbar. The last one counts, so this goes at the end of it.
+static QByteArray inColours(QByteArray svg, const QByteArray &colours)
+{
+    const qsizetype name = svg.indexOf("\"current-color-scheme\""), start = name < 0 ? -1 : svg.lastIndexOf('<', name);
+    const qsizetype text = start < 0 ? -1 : svg.indexOf('>', name), end = text < 0 ? -1 : svg.indexOf("</style", text);
+    return end < 0 || svg.at(text - 1) == '/' || svg.mid(start, 6) != "<style" ? svg : svg.insert(end, colours);
+}
+
+static QByteArray coloursNow()
+{
+    const QPalette palette = QGuiApplication::palette();
+    QByteArray sheet;
+    for (const auto &[part, role] : {std::pair("Text", QPalette::WindowText), std::pair("Background", QPalette::Window), std::pair("Highlight", QPalette::Highlight),
+                                     std::pair("HighlightedText", QPalette::HighlightedText), std::pair("Accent", QPalette::Highlight)})
+        sheet += QByteArray(".ColorScheme-") + part + "{color:" + palette.color(role).name().toLatin1() + "}";
+    return sheet;
+}
+
 QImage fromPath(const QString &path, const QSize &size)
 {
     if (!path.startsWith(QLatin1Char('/')) || size.isEmpty())
@@ -321,9 +343,37 @@ QImage fromPath(const QString &path, const QSize &size)
     const int fd = openFile(path, MAX_BYTES, Drives::PATIENCE);
     if (fd < 0)
         return QImage();
-    const QByteArray bytes = uitBestand(fd);
+    // Start shows a hundred icons each time that it opens, and a button on the taskbar draws its own again with every window that opens:
+    // the same file is not read again. (Flatpak gives all its files the same date, but the kernel also knows when it wrote them.)
+    static QCache<QByteArray, QImage> known(32 * 1024);   // kB: a thousand icons of 48 pixels at 200 %
+    const QByteArray colours = coloursNow();
+    struct stat info {};
+    fstat(fd, &info);
+    const qint64 facts[]{qint64(info.st_dev), qint64(info.st_ino), info.st_size, info.st_ctim.tv_sec, info.st_ctim.tv_nsec, size.width(), size.height()};
+    const QByteArray key = QByteArray(reinterpret_cast<const char *>(facts), sizeof facts) + colours;
+    const QImage *const before = known.object(key);
+    const QImage picture = before ? *before : icon(inColours(uitBestand(fd), colours), size);
     ::close(fd);
-    return icon(bytes, size);
+    if (!before && !picture.isNull())
+        known.insert(key, new QImage(picture), picture.sizeInBytes() / 1024 + 1);
+    return picture;
+}
+
+bool isHarmless(const QString &path)
+{
+    const std::optional<mode_t> kind = Drives::ask(path, [name = QFile::encodeName(path)] {
+        struct stat info {};
+        return ::stat(name.constData(), &info) == 0 ? mode_t(info.st_mode & S_IFMT) : mode_t(0);
+    });
+    if (kind != mode_t(S_IFREG))
+        return kind == mode_t(0) || kind == mode_t(S_IFDIR);
+    QFile file(path);
+    const int fd = openFile(path, MAX_PHOTO, Drives::PATIENCE);
+    if (fd < 0 || !file.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle))
+        return ::access(QFile::encodeName(path).constData(), R_OK) != 0;   // one that nobody can open is no work
+    // Qt takes a file for a drawing because of its name; any other one that it does not know it leaves alone.
+    const bool unknown = QImageReader::imageFormat(&file).isEmpty() && !path.contains(QLatin1String(".svg"), Qt::CaseInsensitive);
+    return unknown || kindOf(file) == Kind::Photo || !fromPath(path, QSize(48, 48)).isNull();
 }
 
 QImage photo(const QString &path, const QSize &size, int patience)

@@ -5,6 +5,7 @@
 #include "kdebestand.h"
 #include "meldingregels.h"
 #include "plaatjes.h"
+#include "themeicons.h"
 
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -12,7 +13,6 @@
 #include <QDBusMetaType>
 #include <QDBusUnixFileDescriptor>
 #include <QDBusVariant>
-#include <QIcon>
 #include <QRegularExpression>
 
 namespace
@@ -30,7 +30,7 @@ QString themaNaam(const QStringList &namen)
     for (const QString &naam : namen) {
         if (!vorm.match(naam).hasMatch())
             continue;
-        if (QIcon::hasThemeIcon(naam))
+        if (ThemeIcons::exists(naam))
             return naam;
         if (eerste.isEmpty())
             eerste = naam;

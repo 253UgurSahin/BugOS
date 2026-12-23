@@ -1469,7 +1469,7 @@ import bugos_picture_reader as _reader  # noqa: E402
 _shell = (ROOT / "shell" / "src" / "plaatjes.cpp").read_text(encoding="utf-8")
 _kinds = {n: set(re.findall(r'"(\w+)"', k)) for n, k in re.findall(r"QSet<QByteArray> (\w+)\{(.*?)\};", _shell, re.S)}
 _scans = re.findall(r"\bscans\(\w+\) > (\d+)", _shell)
-klopt(_kinds.get("photos") == _reader.PIXELS and _kinds.get("heavy", set()) - _reader.PIXELS <= {"svg"} and _scans == [str(_reader.SCANS)],
+klopt(_kinds.get("photos") == _reader.PIXELS and _kinds.get("heavy", set()) - _reader.PIXELS == _reader.DRAWINGS and _scans == [str(_reader.SCANS)],
       f"B637: the shell and our programs read the same kinds of pictures (shell: {_kinds}, {_scans}; programs: {sorted(_reader.PIXELS)}, {_reader.SCANS})")
 
 print(f"{fouten} fout(en).")

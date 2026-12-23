@@ -61,8 +61,11 @@ QByteArray uitBestand(int fd);
 // An icon from an absolute path that an app gave (a notification's app_icon or image-path, a tray icon's IconName, a
 // menu's icon-name), at most 'size'. Only a regular file of at most MAX_BYTES is read: a pipe, socket or device as the
 // icon would make the shell wait or read forever. Empty when it cannot be read as a picture, or when its drive does not answer in time.
-// On the GUI thread.
+// A drawing that follows the colours of the theme has those of now. On the GUI thread.
 QImage fromPath(const QString &path, const QSize &size);
+// Can KDE's code read this file as an icon, here and now? (Its task list does that itself with a launcher that names a file.) No, when that
+// can hold up the desktop: a drawing that never ends, a pipe, or a file on a drive that does not answer. Yes when there is no such file.
+bool isHarmless(const QString &path);
 // A photo that fills 'size' (the wallpaper, the screenshot on a notification): big enough in both directions, so that what you see of
 // it is as sharp as the screen, and no bigger than that. A smaller picture stays as it is. Only a regular file with a photo in it is
 // read, up to MAX_PHOTO and MAX_PIXELS. That can take a second: call it from a thread. patience: how many ms a drive gets that can be

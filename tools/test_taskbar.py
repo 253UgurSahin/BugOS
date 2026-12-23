@@ -637,6 +637,14 @@ class FakeShell(QObject):
         return False
 
 
+class FakeIcons(QObject):
+    """Stand-in for bugos-shell's 'themeIcons' (shell/src/themeicons.h): the icon in the list goes in, one that is safe to draw comes out."""
+
+    @Slot("QVariant", str, result="QVariant")
+    def safe(self, icon, launcher):
+        return f"{icon} of {launcher}"
+
+
 stand_ins = Path(tempfile.mkdtemp(prefix="bugos-taskbar-"))
 (stand_ins / "org/kde/kirigami").mkdir(parents=True)
 (stand_ins / "org/kde/kirigami/qmldir").write_text("module org.kde.kirigami\nIcon 2.0 Icon.qml\n")
@@ -657,10 +665,11 @@ qmlRegisterType(TasksModel, "org.kde.taskmanager", 0, 1, "TasksModel")
 qmlRegisterType(ScreencastingRequest, "org.kde.taskmanager", 0, 1, "ScreencastingRequest")
 qmlRegisterType(VirtualDesktopInfo, "org.kde.taskmanager", 0, 1, "VirtualDesktopInfo")
 qmlRegisterType(ActivityInfo, "org.kde.taskmanager", 0, 1, "ActivityInfo")
-fake_shell = FakeShell()
+fake_shell, fake_icons = FakeShell(), FakeIcons()
 engine = QQmlApplicationEngine()
 engine.addImportPath(str(stand_ins))
 engine.rootContext().setContextProperty("schil", fake_shell)
+engine.rootContext().setContextProperty("themeIcons", fake_icons)
 warnings: list[str] = []
 engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
 
@@ -1169,6 +1178,12 @@ check(preview.isVisible() and prop(preview, "liveThumbnails") is False and len(b
       and all(i.property("item") is not None for i in big_icons),
       "without kpipewire: the cards show the app icon large, the live pictures are off "
       f"(liveThumbnails={prop(preview, 'liveThumbnails')}, {len(big_icons)} icons)")
+# An app brings its own icon, and Kirigami would read that file here, on the thread of the whole desktop: a hostile one stopped it for good
+# (B694). So no icon on the taskbar and in the preview comes straight from KDE's list.
+drawn = [prop(i, "source") for part in (task_list, preview.contentItem()) for i in walk(part) if i.property("roundToIconSize") is not None]
+raw = [s for s in drawn if not str(s).startswith("app of applications:")]
+check(not raw and drawn.count(f"app of {BROWSER}") == 5,   # its button, and two on each of its two cards
+      f"every icon on the taskbar and in the preview goes through themeIcons ({len(drawn)} icons, not these: {raw})")
 if os.environ.get("BUGOS_SHELL_FOTO"):
     preview.grabWindow().save(os.path.join(os.environ["BUGOS_SHELL_FOTO"], "window-preview-icons.png"))
 pipewire_warnings = [w for w in warnings if "LiveThumbnail.qml" in w]

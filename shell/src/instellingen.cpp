@@ -12,6 +12,7 @@
 #include <QImageReader>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
 #include <QThread>
 
@@ -189,7 +190,15 @@ bool Instellingen::appBestaat(const QString &launcher) const
         return true;   // something else (a file URL): let the task list decide
     id.chop(8);
     const QString file = KdeBestand::desktopFile(id);   // also a Windows program, in Wine's folders (B202)
-    return !file.isEmpty() && KdeBestand::appInTime(file).gevonden;
+    const KdeBestand::App app = file.isEmpty() ? KdeBestand::App() : KdeBestand::appInTime(file);
+    if (!app.gevonden || !app.icoon.startsWith(QLatin1Char('/')) || Plaatjes::isHarmless(app.icoon))
+        return app.gevonden;
+    static QSet<QString> told;
+    if (!told.contains(id)) {
+        told << id;
+        qWarning("bugos-shell: %s is not on the taskbar: its icon (%s) cannot be read", qPrintable(id), qPrintable(app.icoon));
+    }
+    return false;
 }
 
 // The picture of a wallpaper: that file itself, or the largest one in a package.

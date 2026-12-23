@@ -31,7 +31,8 @@ public:
     // own: the BugOS package, whatever you chose (for a file that turns out to be no picture).
     Q_INVOKABLE QString achtergrondBeeld(bool donker, bool zwart = false, bool own = false) const;
     // Is the app of a pinned launcher ("applications:<id>.desktop") installed? A pinned app that is not (the browser
-    // you picked while it is still being installed, or never) stays off the taskbar instead of a blank icon.
+    // you picked while it is still being installed, or never) stays off the taskbar instead of a blank icon. So does one with an icon that
+    // would hold up the whole desktop: KDE's task list reads that itself when the launcher names a file (B694).
     Q_INVOKABLE bool appBestaat(const QString &launcher) const;
     // Een achtergrond die van buiten de schil komt (setWallpaper: een app vroeg het via het achtergrondportaal en jij
     // zei 'Toestaan'). Precies zoals Instellingen > Uiterlijk (bugos_config_scherm.zet_achtergrond): eerst een kopie in

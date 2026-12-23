@@ -8,20 +8,24 @@
 // Uses the real Dot from the repository (BUGOS_ACHTERGROND_PAKKET, as tools/test_shell_dbus.sh sets it) and a
 // temporary ~/.config/bugos. Nothing on your computer changes. No D-Bus needed.
 //
-// Also: which pinned apps are installed.
+// Also: which pinned apps are installed, and have an icon that KDE's task list can read.
 //
 // Usage: instellingen-test <path to the BugOS wallpaper package>
 #include "../src/instellingen.h"
+#include "../src/picturereader.h"
+#include "hostile.h"
 #include "silentdrive.h"
 
-#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QImageReader>
 #include <QTemporaryDir>
 #include <QTimer>
 
 #include <cstdio>
+#include <sys/stat.h>
 
 static int failures = 0;
 static void check(bool good, const QString &what)
@@ -42,6 +46,8 @@ static void touch(const QString &path)
 
 int main(int argc, char *argv[])
 {
+    if (PictureReader::isReader(argc, argv))   // the process that reads what can be a lot of work is the same program
+        return PictureReader::run(argc, argv);
     if (argc < 2) {
         std::fprintf(stderr, "Usage: instellingen-test <wallpaper package>\n");
         return 2;
@@ -52,7 +58,8 @@ int main(int argc, char *argv[])
     qputenv("XDG_DATA_HOME", (T + QStringLiteral("/data")).toUtf8());
     const QString package = QFileInfo(QString::fromLocal8Bit(argv[1])).canonicalFilePath();
     qputenv("BUGOS_ACHTERGROND_PAKKET", package.toUtf8());
-    QCoreApplication app(argc, argv);
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QGuiApplication app(argc, argv);
 
     Instellingen settings;
     const QString dark = package + QStringLiteral("/contents/images_dark/");
@@ -141,6 +148,40 @@ int main(int argc, char *argv[])
     check(!installed("wine-Programs-7-Zip-Other.desktop") && !installed("..-outside.desktop") && !installed("wine-..-..-outside.desktop")
               && !installed("wine/Programs/7-Zip/7-Zip File Manager.desktop") && !installed(".desktop"),
           QStringLiteral("one that is gone, or an id that leaves the folder: not found"));
+
+    // The icon in a launcher can be a file. KDE's task list reads that itself, on the thread of the desktop: with one that never ends there
+    // was no taskbar any more, at every sign-in (B694).
+    {
+        const QString icons = T + QStringLiteral("/icons/");
+        QDir().mkpath(icons);
+        QImage picture(48, 48, QImage::Format_RGB32);
+        picture.fill(Qt::green);
+        picture.save(icons + QStringLiteral("photo.png"));
+        for (const auto &[name, text] : {std::pair("drawing.svg", svg("lime")), std::pair("endless.svg", hostile()), std::pair("endless.png", hostile()),
+                                         std::pair("document.png", QByteArray("%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 9 9\n{} loop\n")), std::pair("text.png", QByteArray("no icon"))}) {
+            QFile f(icons + QLatin1String(name));
+            if (f.open(QIODevice::WriteOnly))
+                f.write(text);
+        }
+        mkfifo(QFile::encodeName(icons + QStringLiteral("pipe.svg")).constData(), 0600);
+        QStringList shown;
+        const qint64 ms = took("icons that are files", [&] {
+            for (const QString name : {QStringLiteral("photo.png"), QStringLiteral("drawing.svg"), QStringLiteral("text.png"), QStringLiteral("gone.svg"), QString(), QStringLiteral("endless.svg"),
+                                       QStringLiteral("endless.png"), QStringLiteral("document.png"), QStringLiteral("pipe.svg")}) {
+                const QString app = QStringLiteral("icon-") + QString(name).replace(QLatin1Char('.'), QLatin1Char('-'));
+                QFile f(programs + app + QStringLiteral(".desktop"));
+                if (f.open(QIODevice::WriteOnly))
+                    f.write("[Desktop Entry]\nType=Application\nName=x\nIcon=" + (icons + name).toUtf8() + "\n");
+                f.close();
+                if (settings.appBestaat(QStringLiteral("applications:") + app + QStringLiteral(".desktop")))
+                    shown << name;
+            }
+        });
+        QStringList right{QStringLiteral("photo.png"), QStringLiteral("drawing.svg"), QStringLiteral("text.png"), QStringLiteral("gone.svg"), QString()};
+        if (!QImageReader::supportedImageFormats().contains("eps"))
+            right << QStringLiteral("document.png");   // a program too; without KDE's reader for it nobody starts that
+        check(shown == right && ms < 15000, QStringLiteral("a pinned app with an icon that never ends, or a pipe, is not on the taskbar; any other one is (%1; %2 ms)").arg(shown.join(QStringLiteral(", "))).arg(ms));
+    }
 
     // What is on a network drive that is off: the wallpaper you chose, a photo that an app wants to make that, and the launcher of a pinned
     // app. Whoever asks that drive something waits, sometimes for good: no taskbar at sign-in (B679).

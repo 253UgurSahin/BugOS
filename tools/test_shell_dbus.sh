@@ -245,6 +245,72 @@ done
 [ "$wrong" -eq 0 ] || { cat "$TMP/icons"; exit 1; }
 echo "OK    B117: a file on the desktop gets its own icon, also with a %, a # or a ? in the name of that"
 
+# An app puts its icon into the icon theme itself (a Flatpak in a folder that it exports), and everything asks for it by name: Start, the
+# tray, a notification, a file of a kind that the app knows. The icon loaders of KDE and Qt read that file on the thread that asks, here the
+# one of the whole desktop: with a small one that asks for minutes of work there was no taskbar and no Start any more (B694).
+THEME="$(dirname "$BIN")/libicontheme.so"
+if [ -e "$THEME" ]; then
+    echo "--- the icons that apps bring into the icon theme"
+    python3 - "$TMP/exports/share" <<'EOF' || exit 1
+import sys
+from pathlib import Path
+
+share = Path(sys.argv[1])
+hicolor = share / "icons/hicolor"
+places = ("scalable/apps", "scalable/mimetypes")
+for place in places:
+    (hicolor / place).mkdir(parents=True)
+(hicolor / "index.theme").write_text(f"[Icon Theme]\nName=Hicolor\nDirectories={','.join(places)}\n"
+                                     + "".join(f"[{place}]\nSize=48\nMinSize=1\nMaxSize=512\nType=Scalable\n" for place in places))
+(share / "mime/packages").mkdir(parents=True)
+# A square; behind it a billion shapes, for a new Qt, and a thousand times 4000 lines that cross each other, for an older one.
+square = '<rect id="a0" width="64" height="64" fill="#00ff00"/>'
+shapes = "".join(f'<g id="a{i}">' + f'<use xlink:href="#a{i - 1}"/>' * 10 + "</g>" for i in range(1, 10))
+lines = "".join(f"L{i * 7919 % 97} {i % 2 * 99}" for i in range(4000))
+shapes += f'<g id="b"><path d="M0 0{lines}" fill="none" stroke="blue" stroke-width="9"/></g>'
+heavy = f'<defs>{square}{shapes}</defs>' + '<use xlink:href="#b"/>' * 1000 + '<use xlink:href="#a9"/>'
+for app, body in (("good", ""), ("evil", heavy)):
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="64">{body}{square}</svg>'
+    (hicolor / f"scalable/apps/org.x.{app}.svg").write_text(svg)
+    (hicolor / f"scalable/mimetypes/application-x-{app}.svg").write_text(svg)
+    (share / f"mime/packages/org.x.{app}.xml").write_text(
+        '<?xml version="1.0"?><mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">'
+        f'<mime-type type="application/x-{app}"><comment>x</comment><glob pattern="*.{app}"/></mime-type></mime-info>')
+EOF
+    asked=(org.x.good org.x.evil org.x.evil.svg org.x.evil-nothere type:application/x-evil org.x.good.svg org.x.good-nothere type:application/x-good)
+    cat >"$TMP/theme.qml" <<EOF
+import QtQuick
+Window {
+    visible: true
+    Row {
+        Repeater {
+            model: [$(printf '"%s", ' "${asked[@]}")]
+            Image {
+                id: icon
+                required property string modelData
+                required property int index
+                source: "image://icon/" + encodeURIComponent(modelData)
+                sourceSize { width: 32; height: 32 }
+                Timer { running: true; interval: 200; onTriggered: icon.grabToImage(r => r.saveToFile("$TMP/theme" + icon.index + ".ppm")) }
+            }
+        }
+    }
+}
+EOF
+    XDG_DATA_DIRS="$TMP/exports/share:/usr/local/share:/usr/share" QT_QPA_PLATFORM=offscreen \
+        timeout 25 env LD_PRELOAD="$THEME" "$BIN" --geen-dbus --qml "$TMP/theme.qml" --stop-na 1500 >"$TMP/theme" 2>&1 && wrong="" || wrong="; the shell stands still"
+    for i in "${!asked[@]}"; do
+        colour="$(tail -c 3 "$TMP/theme$i.ppm" 2>/dev/null | od -An -tu1 | xargs)"   # of the last pixel
+        [[ ${asked[i]} != *good* || $colour = "0 255 0" ]] || wrong="$wrong; ${asked[i]} does not have its icon ('$colour')"
+    done
+    [ -z "$wrong" ] || { echo "FOUT  B694:${wrong#;}"; head -20 "$TMP/theme"; exit 1; }
+    echo "OK    an icon that an app brought into the theme is drawn, by each of its names; one that never ends does not stop the desktop"
+    # These rules from close by (shell/test/themeicons_test.cpp).
+    QT_QPA_PLATFORM=offscreen "$(dirname "$BIN")/themeicons-test" || exit 1
+else
+    echo "(no libicontheme.so next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
+fi
+
 # A shortcut on the desktop to a network drive that is off (B679): whoever asks what it is waits, sometimes for good. No icon showed, and
 # as soon as a file arrived the shell stood still: no taskbar, no Start. Here the drive is a folder of silentdrive.cpp.
 SILENT="$(dirname "$BIN")/libsilentdrive.so"

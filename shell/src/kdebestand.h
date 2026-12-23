@@ -47,6 +47,8 @@ App app(const QString &id);
 // when that does not answer; appInTime does not: then it is not found (drives.h).
 App appUitBestand(const QString &pad);
 App appInTime(const QString &path);
+// The app of a button on the taskbar, as KDE's list of tasks writes that: applications:org.mozilla.firefox.desktop, or the address of a file.
+App launcher(const QString &address);
 
 // The .desktop file of an id with every '-' that may stand for a folder (the desktop entry specification writes '/' as '-'):
 // "wine-Programs-7-Zip-7-Zip File Manager" is wine/Programs/7-Zip/7-Zip File Manager.desktop. Any sign may be in it, except

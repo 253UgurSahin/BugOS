@@ -6,7 +6,7 @@
 // its size or in the number of its parts: 4000 lines are two seconds of work in one SVG and 10 ms in a real icon. So another process reads
 // it, and the kernel ends that process when it works too long or wants too much memory. It is then a file that is no picture.
 //
-// Not for the icons of the theme (QIcon::fromTheme): these are of BugOS itself, or of an app that you installed.
+// Also for the icons that apps bring into the icon theme (themeicons.h). Not for those of BugOS itself.
 #pragma once
 
 #include <QImage>

@@ -27,6 +27,7 @@ add_executable(bugos-shell
     src/desktopfiles.cpp
     src/instellingen.cpp
     src/systeemvak.cpp
+    src/themeicons.cpp
     src/osd.cpp
     src/appstarts.cpp
     src/gamepads.cpp
@@ -68,7 +69,15 @@ if(BUGOS_TESTS)
     # A drive that does not answer, also for a program that is started with it (LD_PRELOAD).
     add_library(silentdrive SHARED test/silentdrive.cpp)
     target_link_libraries(silentdrive PRIVATE ${CMAKE_DL_LIBS})
-    add_executable(systeemvak-test test/systeemvak_test.cpp src/systeemvak.cpp src/activation.cpp src/drives.cpp)
+    # An icon theme, for the shell on a computer without KDE.
+    add_library(icontheme SHARED test/icontheme.cpp)
+    target_link_libraries(icontheme PRIVATE Qt6::Core Qt6::Gui)
+    # The icons that apps bring into the icon theme: whose is it, and which file.
+    add_executable(themeicons-test test/themeicons_test.cpp src/themeicons.cpp src/kdebestand.cpp src/plaatjes.cpp src/picturereader.cpp
+        src/drives.cpp)
+    target_link_libraries(themeicons-test PRIVATE silentdrive Qt6::Core Qt6::Gui)
+    add_executable(systeemvak-test test/systeemvak_test.cpp src/systeemvak.cpp src/activation.cpp src/drives.cpp src/themeicons.cpp
+        src/kdebestand.cpp src/plaatjes.cpp src/picturereader.cpp)
     target_link_libraries(systeemvak-test PRIVATE silentdrive Qt6::Core Qt6::Gui Qt6::Quick Qt6::DBus)
     # Een nagemaakte kglobalaccel: meldt de schil de Windows-toets aan, en opent hij dan het startmenu?
     add_executable(kglobalaccel-nep test/kglobalaccel_nep.cpp)
@@ -76,7 +85,7 @@ if(BUGOS_TESTS)
     # De meldingen: het meldingenportaal (Flatpak-apps), knoppen, pictogrammen, jouw keuze per app, even stil.
     add_executable(meldingen-test test/meldingen_test.cpp src/meldingen.cpp src/meldingregels.cpp
         src/notificationsound.cpp src/kdebestand.cpp src/plaatjes.cpp src/picturereader.cpp src/portaal.cpp src/activation.cpp
-        src/opdracht.cpp src/osd.cpp src/drives.cpp)
+        src/opdracht.cpp src/osd.cpp src/drives.cpp src/themeicons.cpp)
     target_link_libraries(meldingen-test PRIVATE silentdrive Qt6::Core Qt6::Gui Qt6::DBus)
     # Opening a program for the user: it gets the start token of the click.
     add_executable(opdracht-test test/opdracht_test.cpp src/opdracht.cpp src/activation.cpp)

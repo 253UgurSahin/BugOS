@@ -24,6 +24,7 @@
 #include "schermkeuze.h"
 #include "schil.h"
 #include "systeemvak.h"
+#include "themeicons.h"
 
 #include <QBuffer>
 #include <QCommandLineParser>
@@ -44,21 +45,6 @@
 #include <QTimer>
 
 #include <cstdio>
-
-// An icon of the theme. An app can send anything as the name of its icon, and with a / in it that is no name: KDE's icon loader finds the
-// file /tmp/x.svg with "../../../../tmp/x", and draws it here in the shell (B638).
-static QIcon themeIcon(const QString &name, const QIcon &other = QIcon())
-{
-    return name.contains(QLatin1Char('/')) ? other : QIcon::fromTheme(name, other);
-}
-
-// image://icon/<naam of pad>: een pictogram uit het thema (QIcon::fromTheme), of een bestand.
-// image://icon/type:<kind>: that of a kind of file (application/pdf), for the files on the desktop (desktopfiles.h).
-static QIcon typeIcon(const QString &type)
-{
-    const QMimeType kind = QMimeDatabase().mimeTypeForName(type);
-    return QIcon::fromTheme(kind.iconName(), QIcon::fromTheme(kind.genericIconName(), QIcon::fromTheme(QStringLiteral("text-x-generic"))));
-}
 
 // Line icons (BugOS and Breeze) draw their strokes in the light theme's text colour; KDE's icon loader recolours them
 // only when the KDE platform theme is loaded, and a QML Image keeps a loaded picture under its URL, so after switching
@@ -88,6 +74,8 @@ static void kleurLijnen(QPixmap &pm, const QColor &doel)
     pm = QPixmap::fromImage(beeld);
 }
 
+// image://icon/<name or path>: an icon of the theme (themeicons.h), or a file.
+// image://icon/type:<kind>: that of a kind of file (application/pdf), for the files on the desktop (desktopfiles.h).
 class Pictogram : public QQuickImageProvider
 {
 public:
@@ -127,21 +115,20 @@ public:
                 *maat = pm.size();
             return pm;
         }
-        QIcon ic;
-        if (id.startsWith(QLatin1String("type:")))
-            ic = typeIcon(id.mid(5));
-        else if (id.startsWith(QLatin1Char('/'))) {
+        QPixmap pm;
+        QStringList names{id, QStringLiteral("application-x-executable")};   // the first one that there is
+        if (id.startsWith(QLatin1String("type:"))) {
+            const QMimeType kind = QMimeDatabase().mimeTypeForName(id.mid(5));
+            names = {kind.iconName(), kind.genericIconName(), QStringLiteral("text-x-generic")};
+        } else if (id.startsWith(QLatin1Char('/'))) {
             // A path from an app: only a regular file is read (Plaatjes::fromPath). Never QIcon(path) or
             // QIcon::fromTheme(path): both open whatever is there, and a pipe makes the whole shell wait.
-            const QImage bestand = Plaatjes::fromPath(id, QSize(b, h));
-            ic = bestand.isNull() ? QIcon::fromTheme(QStringLiteral("application-x-executable"))
-                                  : QIcon(QPixmap::fromImage(bestand));
-        } else
-            ic = themeIcon(id, QIcon::fromTheme(QStringLiteral("application-x-executable")));
-        // Qt Quick already asks for device pixels (sourceSize times the screen's scale: 20 for 16 at 125 %). QIcon's
-        // pixmap(size) would multiply by the scale once more (25 px), and Qt Quick then shrinks that back to 20: soft
-        // icons at 125 % and 150 %. Ratio 1.0: exactly the pixels asked for, rendered sharp from the SVG.
-        QPixmap pm = ic.pixmap(QSize(b, h), 1.0);
+            pm = QPixmap::fromImage(Plaatjes::fromPath(id, QSize(b, h)));
+        }
+        for (const QString &name : std::as_const(names)) {
+            if (pm.isNull())
+                pm = ThemeIcons::pixmap(name, QSize(b, h));
+        }
         if (fill.isValid() && !pm.isNull()) {
             QPainter verf(&pm);
             verf.setCompositionMode(QPainter::CompositionMode_SourceIn);
@@ -258,6 +245,7 @@ int main(int argc, char *argv[])
     // Game controllers for the controller overlay (the Guide button); the QML turns it on with the setting.
     Gamepads gamepads;
     Clipboard clipboard;   // what you copied stays when the app that you copied from closes (Klipper in a Plasma session)
+    ThemeIcons themeIcons;
     schil.zetInstellingen(&instellingen);   // setWallpaper bewaart de achtergrond zoals Instellingen
     if (!opties.isSet(geenDbus)) {
         // De andere namen van Plasma (het meldingenportaal van Flatpak-apps en de schermkeuze van Win+P) pas als de
@@ -299,6 +287,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("schermkeuze"), &schermKeuze);
     engine.rootContext()->setContextProperty(QStringLiteral("appStarts"), &appStarts);
     engine.rootContext()->setContextProperty(QStringLiteral("gamepads"), &gamepads);
+    engine.rootContext()->setContextProperty(QStringLiteral("themeIcons"), &themeIcons);
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      []() { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.load(QUrl::fromLocalFile(opties.value(qmlOptie)));

@@ -674,7 +674,7 @@ Row {
                     anchors.centerIn: parent
                     width: Math.min(lijst.icoonMaat, iconSlot.size)
                     height: width
-                    source: knop.model.decoration
+                    source: lijst.iconOf(knop.model)
                     roundToIconSize: false
                     // Pressing shrinks the icon a little, as in Windows 11; it springs back on release.
                     scale: knop.pressed && !knop.dragging && lijst.dragIndex < 0 ? 0.86 : 1
@@ -912,6 +912,12 @@ Row {
         previewButton = null
     }
 
+    // The icon of an app, for Kirigami.Icon. That reads the file of the app itself, here on the thread of the whole desktop, and a hostile one
+    // stops it for good: so the shell reads that one, with a limit (shell/src/themeicons.h, B694).
+    function iconOf(model) {
+        return typeof themeIcons !== "undefined" ? themeIcons.safe(model.decoration, String(model.LauncherUrlWithoutIcon || "")) : model.decoration
+    }
+
     // What the preview shows for a button: the app and one entry per window, or null for a pinned app without windows.
     // A grouped task (an app with more windows) has the windows as its children (TasksModel.makeModelIndex(row, i)).
     function previewFor(button) {
@@ -927,7 +933,7 @@ Row {
         } else {
             windows.push(windowEntry(button.model, row, -1))
         }
-        return windows.length > 0 ? { appName: appName(button.model), icon: button.model.decoration, windows: windows }
+        return windows.length > 0 ? { appName: appName(button.model), icon: iconOf(button.model), windows: windows }
                                   : null
     }
     function windowEntry(m, row, child) {

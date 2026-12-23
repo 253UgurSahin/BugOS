@@ -6,6 +6,7 @@
 #include <QLocale>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QUrl>
 
 namespace
 {
@@ -197,6 +198,15 @@ QString desktopFile(const QString &id)
             return found;
     }
     return QString();
+}
+
+App launcher(const QString &address)
+{
+    if (!address.endsWith(QLatin1String(".desktop")))
+        return App();
+    // By its name it can also be a Windows program, in Wine's folders (B202).
+    const QString file = address.startsWith(QLatin1String("applications:")) ? desktopFile(address.mid(13, address.size() - 21)) : QUrl(address).toLocalFile();
+    return file.isEmpty() ? App() : appInTime(file);
 }
 
 App appUitBestand(const QString &pad)

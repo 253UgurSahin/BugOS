@@ -33,7 +33,7 @@ struct Most {
 // 64 megapixels. That leaves enough for a computer that is a lot slower.
 constexpr Most FOR_ICON{{0, 500 * 1000}, 512 * 1024 * 1024, 3000}, FOR_PHOTO{{10, 0}, 1024 * 1024 * 1024, 20 * 1000};
 constexpr int IDLE = 30 * 1000;   // ms
-constexpr int QUICK = 100;        // ms: so long an icon that is all right can take, when the process has to start or the computer is busy
+constexpr int QUICK = 100;        // ms of work, that an ordinary icon never needs
 constexpr int PATIENCE = 2000;    // ms
 
 struct Question {
@@ -41,6 +41,7 @@ struct Question {
 };
 struct Answer {
     qint32 width, height, alpha;   // and then the pixels, 4 bytes each; nothing read: 0 x 0
+    qint32 work;                   // ms
 };
 
 class Process : public QProcess
@@ -62,7 +63,8 @@ public:
     }
 
     enum class Result { Read, Failed, TooMuch };   // Read: also when there was no picture in it
-    Result answer(QImage &picture, int wait)
+    // work: how many ms of the processor it took. (Of a process that was ended nobody knows: then the time that we waited.)
+    Result answer(QImage &picture, int wait, qint64 *work = nullptr)
     {
         QElapsedTimer clock;
         clock.start();
@@ -80,6 +82,8 @@ public:
             picture = QImage(answer.width, answer.height, answer.alpha ? QImage::Format_ARGB32_Premultiplied : QImage::Format_RGB32);
             good = !picture.isNull() && get(picture.bits(), picture.sizeInBytes());
         }
+        if (work)
+            *work = good ? answer.work : clock.elapsed();
         if (good)
             return Result::Read;
         picture = QImage();
@@ -106,9 +110,11 @@ public:
 
     QImage read(const QByteArray &bytes, const QSize &size)
     {
-        // A tray icon or an app on the desktop is read again and again: when that is too much work, it is so only once. And an app can
-        // send another one every time: for slow icons together the desktop waits two seconds in a minute. After that there are none.
-        const QByteArray icon = QCryptographicHash::hash(bytes, QCryptographicHash::Sha1) + QByteArray::number(size.width()) + 'x' + QByteArray::number(size.height());
+        // A tray icon or an app on the desktop is read again and again, in more than one size: when that is too much work, it is so only
+        // once. And an app can send another one every time: for slow icons together the desktop waits two seconds in a minute. After that
+        // there are none. What counts is the work, not the clock: on a busy computer, or in a session that has a hundred apps, nobody
+        // loses an ordinary icon.
+        const QByteArray icon = QCryptographicHash::hash(bytes, QCryptographicHash::Sha1);
         if (m_minute.hasExpired(PictureReader::minute)) {
             m_minute.start();
             m_waited = 0;
@@ -121,12 +127,11 @@ public:
         const Question question{size.width(), size.height(), qint32(bytes.size())};
         m_process.write(reinterpret_cast<const char *>(&question), sizeof question);
         m_process.write(bytes);
-        QElapsedTimer clock;
-        clock.start();
         QImage picture;
-        const Process::Result result = m_process.answer(picture, FOR_ICON.wait);
-        if (clock.elapsed() > QUICK) {
-            m_waited += clock.elapsed() - QUICK;
+        qint64 work = 0;
+        const Process::Result result = m_process.answer(picture, FOR_ICON.wait, &work);
+        if (work > QUICK) {
+            m_waited += work - QUICK;
             if (picture.isNull() && result != Process::Result::Failed) {   // (Failed: it can be the computer that is busy)
                 if (m_tooMuch.size() >= 100)
                     m_tooMuch.clear();
@@ -177,14 +182,24 @@ void answer(QIODevice &file, const QSize &size, Plaatjes::Fit fit, const Most &m
 {
     // This clock runs only while the process works (SIGPROF ends it): on a busy computer a picture comes later, but it comes.
     const itimerval work{{0, 0}, most.work}, none{};
+    itimerval left{};
     setitimer(ITIMER_PROF, &work, nullptr);
+    const QByteArray kind = QImageReader::imageFormat(&file);
+    // An .svgz is packed, and only Qt can look in it: what it uses then is not there, because nothing opens as long as Qt reads it.
+    rlimit files{};
+    getrlimit(RLIMIT_NOFILE, &files);
+    const rlimit closed{0, files.rlim_max};
+    if (kind == "svgz")
+        setrlimit(RLIMIT_NOFILE, &closed);
     QImage picture;
-    if (QImageReader::imageFormat(&file) != "svg" || needsNothingElse(file.readAll())) {
+    if (kind != "svg" || needsNothingElse(file.readAll())) {
         picture = Plaatjes::read(file, size, fit);
         picture.convertTo(picture.hasAlphaChannel() ? QImage::Format_ARGB32_Premultiplied : QImage::Format_RGB32);
     }
-    setitimer(ITIMER_PROF, &none, nullptr);
-    const Answer answer{picture.width(), picture.height(), picture.hasAlphaChannel()};
+    setrlimit(RLIMIT_NOFILE, &files);
+    setitimer(ITIMER_PROF, &none, &left);
+    const qint64 used = (most.work.tv_sec - left.it_value.tv_sec) * 1000 + (most.work.tv_usec - left.it_value.tv_usec) / 1000;
+    const Answer answer{picture.width(), picture.height(), picture.hasAlphaChannel(), qint32(used)};
     std::fwrite(&answer, sizeof answer, 1, stdout);
     for (int y = 0; y < picture.height(); ++y)
         std::fwrite(picture.constScanLine(y), 4, size_t(picture.width()), stdout);

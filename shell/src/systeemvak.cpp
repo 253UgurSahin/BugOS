@@ -2,6 +2,7 @@
 
 #include "activation.h"
 #include "drives.h"
+#include "themeicons.h"
 
 #include <QCoreApplication>
 #include <QDBusConnectionInterface>
@@ -14,7 +15,6 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
-#include <QIcon>
 #include <QTextDocument>
 #include <QTextDocumentFragment>
 #include <QUrl>
@@ -383,7 +383,7 @@ QString Systeemvak::icoonVoor(const QVariantMap &e, bool aandacht) const
             if (!gevonden.isEmpty())
                 return url(gevonden);
         }
-        if (QIcon::hasThemeIcon(naam))
+        if (ThemeIcons::exists(naam))
             return url(naam);
     }
     // Neither the name nor a picture: the generic program icon. For attention: nothing, so the app keeps its own icon.
