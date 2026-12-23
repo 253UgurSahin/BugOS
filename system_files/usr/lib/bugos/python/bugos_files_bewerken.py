@@ -303,18 +303,20 @@ class Bewerken(WaitsForDrives):
             m.addSeparator()
             actie("meer", t("Eigenschappen", "Properties"), self.eigenschappen, len(gekozen) == 1)
         else:
-            actie("map-plus", t("Nieuwe map", "New folder"), self.nieuwe_map)
-            actie("document", t("Nieuw tekstbestand", "New text file"), self.nieuw_tekstbestand)
+            # An empty spot: about the folder that is open, or the one of the column that you clicked in.
+            folder = Path(weergave is self.kolommen and punt is not None and self.kolommen.folder_at(punt) or self.here)
+            actie("map-plus", t("Nieuwe map", "New folder"), lambda: self.nieuwe_map(folder))
+            actie("document", t("Nieuw tekstbestand", "New text file"), lambda: self.nieuw_tekstbestand(folder))
             if self.klembord_heeft_bestanden():   # alleen als er iets te plakken is (zoals de knop bovenin)
                 m.addSeparator()
-                actie("plak", t("Plakken", "Paste"), self.plak)
-            if is_folder(self.huidig):   # like Windows' "Open in Terminal": a terminal in the folder you are in
+                actie("plak", t("Plakken", "Paste"), lambda: self.plak(folder))
+            if is_folder(folder):   # like Windows' "Open in Terminal": a terminal in the folder you are in
                 m.addSeparator()
-                self.terminal_actie(actie, self.huidig)
-                actie("kopieer", t("Pad kopiëren", "Copy as path"), lambda p=self.huidig: self.kopieer_pad([p]))
-            if self.kan_vast(self.huidig):   # right-click on the empty area: pin the folder you are in
+                self.terminal_actie(actie, folder)
+                actie("kopieer", t("Pad kopiëren", "Copy as path"), lambda: self.kopieer_pad([folder]))
+            if self.kan_vast(folder):   # right-click on the empty area: pin the folder you are in
                 m.addSeparator()
-                self.snel_actie(actie, self.huidig)
+                self.snel_actie(actie, folder)
             m.addSeparator()
             sub = m.addMenu(lijn_icoon("onder", "tekst", 18, gekozen=None), t("Sorteren op", "Sort by"))
             for sleutel, tekst_ in (("naam", t("Naam", "Name")), ("datum", t("Gewijzigd", "Date modified")),
@@ -520,7 +522,8 @@ class Bewerken(WaitsForDrives):
         # dan geen 'Plakken' meer dat niets doet (U120).
         return any(True for _ in self._to_paste())
 
-    def plak(self) -> None:
+    def plak(self, folder: Path | None = None) -> None:
+        """folder: else it goes to the one that you are in. (So do a new folder and a new text file.)"""
         if not self.in_folder or not self.klembord_heeft_bestanden():
             return
         if self.klus and self.klus.isRunning():
@@ -534,7 +537,7 @@ class Bewerken(WaitsForDrives):
             bytes(data.data("x-special/gnome-copied-files")).startswith(b"cut")
         if not bronnen:
             return
-        self._start_klus(bronnen, self.huidig, knip)
+        self._start_klus(bronnen, folder or self.here, knip)
 
     def _start_klus(self, bronnen: list[Path], doelmap: Path, knip: bool, klembord: bool = True) -> None:
         """Kopiëren of verplaatsen op de achtergrond, met een melding per stap (klembord: het kwam van Plakken).
@@ -697,8 +700,9 @@ class Bewerken(WaitsForDrives):
         elif fout:
             self.melding.toon(fout, "fout")
 
-    def nieuwe_map(self) -> None:
-        if not self.in_folder or self.not_answering([self.huidig]):
+    def nieuwe_map(self, folder: Path | None = None) -> None:
+        folder = folder or self.here
+        if not self.in_folder or self.not_answering([folder]):
             return
         naam = self.vraag_tekst(t("Nieuwe map", "New folder"), t("Naam van de map:", "Folder name:"),
                                 t("Nieuwe map", "New folder"), ok=t("Maken", "Make"))
@@ -708,7 +712,7 @@ class Bewerken(WaitsForDrives):
             self.melding.toon(t("Een naam mag geen / bevatten en niet alleen uit punten bestaan.",
                                 "A name cannot contain / or be only dots."), "fout")
             return
-        doel = vrije_naam(self.huidig / naam)
+        doel = vrije_naam(folder / naam)
         try:
             doel.mkdir()
             self.last_job, self.laatst_weg = JobRecord(False, made=doel), []
@@ -717,12 +721,13 @@ class Bewerken(WaitsForDrives):
             reden = self.naam_fout(e)
             self.melding.toon(t(f"De map maken lukte niet: {reden}.", f"Could not make the folder: {reden}."), "fout")
 
-    def nieuw_tekstbestand(self) -> None:
+    def nieuw_tekstbestand(self, folder: Path | None = None) -> None:
         """Een leeg tekstbestand, zoals Nieuw > Tekstdocument in Windows (C-02). Eerst de naam, met 'Nieuw
         tekstbestand' al gekozen (zonder .txt), zodat je meteen een eigen naam typt; Annuleren maakt niets. Typ je
         geen soort, dan komt er .txt achter (de tegel laat .txt niet zien). Bestaat de naam al, dan '(2)' erachter:
         nooit een bestaand bestand leegmaken."""
-        if not self.in_folder or self.not_answering([self.huidig]):
+        folder = folder or self.here
+        if not self.in_folder or self.not_answering([folder]):
             return
         standaard = t("Nieuw tekstbestand", "New text file")
         naam = self.vraag_tekst(t("Nieuw tekstbestand", "New text file"), t("Naam van het bestand:", "File name:"),
@@ -735,7 +740,7 @@ class Bewerken(WaitsForDrives):
             return
         if not Path(naam).suffix:
             naam += ".txt"
-        doel = vrije_naam(self.huidig / naam)
+        doel = vrije_naam(folder / naam)
         try:
             # 'x': alleen maken als hij er nog niet is (ook als er intussen iets met die naam kwam).
             with open(doel, "x", encoding="utf-8"):

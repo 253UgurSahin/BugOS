@@ -4469,7 +4469,7 @@ venster.zet_weergave("tegels")
 _until479(lambda: _count479() == 2)
 venster.ga_naar(_old_photos / _deep479 / "sub")
 _until479(lambda: _says479()["line"] != "")
-klopt(_column479["line"].startswith("1 item hier heeft") and _column479["status"] == "3 items" and venster.huidig == _old_photos
+klopt(_column479["line"].startswith("1 item hier heeft") and _column479["status"] == "1 item" and venster.huidig == _old_photos
       and _says479()["line"] == _two479 + ".",
       f"B479: in the columns the line is about the last one, and a path that cannot be shown opens the folder above it ({_column479}, {venster.huidig})")
 # The trash of another program (or of an older system) can have one too: it shows, with a mark in its name, and Restore finds it.
@@ -5611,6 +5611,73 @@ for _mode720 in ("tegels", "details", "kolommen", "the trash"):
 _fv.bewaar_weergave("tegels")
 klopt(_seen720 == {"tegels": [True, "Art", "Cats"], "details": [True, "Art", "Cats"], "kolommen": [True, "Art", "Cats"], "the trash": [True]},
       f"B720: when Files opens the keyboard is in the files, in every view and in the trash ({_seen720})")
+
+# B729: in the columns, what you made or pasted went to the first folder and not to the one in the path at the top. Also Ctrl+L, a new window and the line
+# at the bottom were about the first one. The menu of an empty spot is about the column that you click in.
+_d729 = TMP / "B729"
+_opened729 = []
+
+
+def _columns729(do) -> object:
+    """What this does in a window with 'Books' open, and 'Old' in the column next to it."""
+    _sh.rmtree(_d729, ignore_errors=True)
+    (_d729 / "Books" / "Old").mkdir(parents=True)
+    (_d729 / "Books" / "bread.txt").write_text("x")
+    w = b.Bestanden(_d729, None)
+    w.vraag_tekst = lambda *_a, **_k: "New"
+    w.resize(1200, 700)
+    w.show()
+    for folder in (_d729 / "Books", _d729 / "Books" / "Old"):
+        _until479(lambda: (w.selecteer(folder), w.gekozen() == [folder])[1])
+    _until479(lambda: not w.kolommen.sliding.isActive() and len(w.kolommen.open_columns()) == 3)
+    before = set(_d729.rglob("*"))
+    seen = do(w)
+    if seen is None:
+        _until479(lambda: set(_d729.rglob("*")) != before)
+        _wait_job()
+        seen = [str(p.relative_to(_d729)) for p in set(_d729.rglob("*")) - before]
+        _until479(lambda: w.gekozen() == [_d729 / seen[0]], 1500)
+        seen += [p.name for p in w.gekozen()]
+    w.close()
+    return seen
+
+
+def _menu729(w, number: int) -> None:
+    spot = w.kolommen.open_columns()[number].viewport()
+    menu = w.maak_menu(spot.mapTo(w.kolommen.viewport(), QPoint(40, spot.height() - 60)))
+    next(a for a in menu.actions() if a.text() == "Nieuwe map").trigger()
+
+
+def _paste729(w) -> None:
+    data = _QMDmv()
+    data.setUrls([_QUmv.fromLocalFile(str(_d729 / "Books" / "bread.txt"))])
+    QApplication.clipboard().setMimeData(data)
+    w.plak()
+
+
+def _typed729(w) -> str:
+    w.start_path_edit()
+    return str(Path(w.pad_invoer.text()).relative_to(_d729))
+
+
+def _window729(w) -> str:
+    before, _fv.start = _fv.start, lambda *command: _opened729.append(command) or True
+    w.nieuw_venster()
+    _fv.start = before
+    return str(Path(_opened729[-1][1]).relative_to(_d729))
+
+
+_fv.bewaar_weergave("kolommen")
+_seen729 = {name: _columns729(do) for name, do in {
+    "new folder": lambda w: w.nieuwe_map(), "new text file": lambda w: w.nieuw_tekstbestand(), "paste": _paste729,
+    "menu of the first column": lambda w: _menu729(w, 0), "menu of the second column": lambda w: _menu729(w, 1), "Ctrl+L": _typed729,
+    "new window": _window729, "the line at the bottom": lambda w: w.status.text()}.items()}
+QApplication.clipboard().clear()   # (Qt deletes what is on it after Python has ended)
+_fv.bewaar_weergave("tegels")
+klopt(_seen729 == {"new folder": ["Books/Old/New", "New"], "new text file": ["Books/Old/New.txt", "New.txt"], "paste": ["Books/Old/bread.txt", "Old"],
+                   "menu of the first column": ["New", "New"], "menu of the second column": ["Books/New", "New"], "Ctrl+L": "Books/Old",
+                   "new window": "Books/Old", "the line at the bottom": "2 items  ·  1 gekozen"},
+      f"B729: in the columns everything is about the folder in the path at the top, and a menu about its own column ({_seen729})")
 
 # B730: a file with another name was no longer chosen, so F2 or Delete right after it did nothing. In every view, read by Qt and by Files itself.
 _d730, _seen730 = TMP / "B730", {}

@@ -391,6 +391,12 @@ class Navigeren(WaitsForDrives):
         new folder, search or drop into the open folder itself."""
         return not (self.in_prullenbak or self.in_computer or getattr(self, "in_drive", False))
 
+    @property
+    def here(self) -> Path:
+        """The folder in the path at the top: what you make or paste goes there. In the columns that is the folder you are in, and not always the
+        one of the first column (huidig)."""
+        return getattr(self, "_kolom_pad", None) or self.huidig
+
     def markeer_zijbalk(self) -> None:
         self.zijbalk.clearSelection()
         self.bak_lijst.clearSelection()
@@ -772,7 +778,7 @@ class Navigeren(WaitsForDrives):
         System drive level the field starts empty (it is not a folder on disk)."""
         if self.in_prullenbak or self.in_computer:
             return
-        self.pad_invoer.setText("" if self.in_drive else str(self.huidig))
+        self.pad_invoer.setText("" if self.in_drive else str(self.here))
         self.pad_vak.hide()
         self.pad_invoer.show()
         self.pad_invoer.setFocus(Qt.FocusReason.ShortcutFocusReason)
@@ -797,7 +803,7 @@ class Navigeren(WaitsForDrives):
         tekst = self.pad_invoer.text()
         if tekst.strip().startswith("file://"):
             tekst = QUrl(tekst.strip()).toLocalFile() or tekst
-        basis = self.huidig if not self.in_drive else thuis() if is_appdata(self.drive_level) else Path("/")
+        basis = self.here if not self.in_drive else thuis() if is_appdata(self.drive_level) else Path("/")
         if not is_there(basis / os.path.expanduser(tekst)):   # (a name can begin or end with a space)
             tekst = tekst.strip()
         if not tekst:
@@ -877,9 +883,7 @@ class Navigeren(WaitsForDrives):
         self.zoek.setVisible(in_map)   # (search filters the open folder; the drive level has three folders)
         self.ververs_plak()
         self.leeg_knop.setVisible(self.in_prullenbak)
-        # In the columns: the folder you clicked into (kolom_map), otherwise the folder that is open.
-        toon = getattr(self, "_kolom_pad", None) if in_map and self.weergave() is self.kolommen else None
-        toon = toon or self.huidig
+        toon = self.here if in_map else self.huidig
         hier = schijf_van(toon, self.lijst_schijven) if in_map else None
         self.uitwerp_knop.setVisible(bool(hier and hier.los))
         self.terug_knop.setEnabled(bool(self.terug_lijst))

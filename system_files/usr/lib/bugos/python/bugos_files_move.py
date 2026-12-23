@@ -458,7 +458,7 @@ class MoveCopy(WaitsForDrives):
         import bugos_kiezer
         title = t("Verplaatsen naar", "Move to") if move else t("Kopiëren naar", "Copy to")
         button = t("Hierheen verplaatsen", "Move here") if move else t("Hierheen kopiëren", "Copy here")
-        chosen = bugos_kiezer.kies_map(self, title, self.huidig, sleutel="bugos-files/move-copy-to", knop=button)
+        chosen = bugos_kiezer.kies_map(self, title, self.here, sleutel="bugos-files/move-copy-to", knop=button)
         self.focus_terug()
         return Path(chosen) if chosen else None
 

@@ -446,7 +446,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
 
     def nieuw_venster(self) -> None:
         """Ctrl+N: another Files window on the same folder, like Windows."""
-        if not start("bugos-files", str(self.huidig if self.in_folder else thuis())):
+        if not start("bugos-files", str(self.here if self.in_folder else thuis())):
             self.melding.toon(t("Een nieuw venster openen lukte niet.", "Could not open a new window."), "fout")
 
     def showEvent(self, e) -> None:  # noqa: N802
@@ -478,7 +478,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
             return
         aantal = model.rowCount(self.lijst.rootIndex())
         damaged = self.damaged.count(self.huidig) if self.in_folder else 0   # files that the model leaves out without a word (B479)
-        gekozen = len(self.gekozen())
+        chosen = self.gekozen()
+        gekozen = len(chosen)
         loading = self.in_folder and self.model.folders.loading(self.huidig)
         slow = loading and self.model.folders.loading(self.huidig, slow=True)
         soort = ""
@@ -515,6 +516,11 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         else:
             self.stapel.setCurrentWidget(self.weergave())
         self.show_damaged(self.in_folder and soort != "names")
+        if self.weergave() is self.kolommen:
+            # The items that what you chose is one of; else those of the folder in the path at the top.
+            folder = chosen[0].parent if chosen else self.here
+            aantal = model.rowCount(self.sorteer.mapFromSource(self.model.index(str(folder))))
+            damaged, loading = self.damaged.count(folder), self.model.folders.loading(folder)
         items = aantal + (0 if self.sorteer.zoek else damaged)
         delen = [] if loading else [t("1 item", "1 item") if items == 1 else t("{n} items", "{n} items").format(n=items)]
         if gekozen:
@@ -524,8 +530,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
             vrij = mooie_maat(eigen_ruimte()[1])   # the same number as the sidebar's tip on System drive
             self.vrij.setText(t(f"Nog {vrij} vrij", f"{vrij} free"))
         elif not self.in_prullenbak:
-            hier = schijf_van(self.huidig, self.lijst_schijven)
-            vrij = mooie_maat(hier.vrij) if hier and hier.vrij is not None else vrije_ruimte(self.huidig)
+            hier = schijf_van(self.here, self.lijst_schijven)
+            vrij = mooie_maat(hier.vrij) if hier and hier.vrij is not None else vrije_ruimte(self.here)
             if vrij:
                 self.vrij.setText(t(f"Nog {vrij} vrij", f"{vrij} free"))
         self.status.setText("  ·  ".join(delen))
@@ -661,7 +667,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
 
     def wissel_verborgen(self) -> None:
         self.verborgen = not self.verborgen
-        self.sorteer.show_hidden(self.verborgen, str(self.names_place()[0]))
+        self.sorteer.show_hidden(self.verborgen, str(self.here))
         self.look_names()
         self.ververs_staat()
 
@@ -722,14 +728,14 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         nieuw = None if pad == self.huidig else pad
         if nieuw != getattr(self, "_kolom_pad", None):
             self._kolom_pad = nieuw
-            QTimer.singleShot(0, self, lambda: self.sorteer.leads_to(str(self.names_place()[0])))   # (not while the columns are busy)
+            QTimer.singleShot(0, self, lambda: self.sorteer.leads_to(str(self.here)))   # (not while the columns are busy)
             self.bouw_pad()
             self.look_names()
             self.ververs_staat()
 
     def names_place(self) -> tuple[Path, bool, bool]:
         """The line about damaged names is about the folder in the path at the top (see RepairsNames)."""
-        return getattr(self, "_kolom_pad", None) or self.huidig, self.verborgen, False
+        return self.here, self.verborgen, False
 
     def names_repaired(self, job, error: str) -> None:
         if job.placed:

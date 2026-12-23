@@ -570,6 +570,10 @@ class Kolommen(QColumnView):
         if self.apply_column_width():
             self.relayout_columns()
 
+    def folder_at(self, point: QPoint) -> str:
+        """The folder of the column at this place in the view. "": there is no column."""
+        return next((k.rootIndex().data(PAD_ROL) or "" for k in self.open_columns() if isinstance(k, Column) and k.geometry().contains(point)), "")
+
     def open_columns(self) -> list[QAbstractItemView]:
         """The columns Qt shows now, from left to right (with the preview at the end). Not the ones Qt has closed
         (hidden, deleted later) or the preview when it is not in use."""
