@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
 )
 
 import bugos_ui  # SCHAAL and the theme via the module: maak_app sets them when the app starts
-from bugos_ui import K, TITLE_BAR, WINDOW_GLYPHS, button_text, name_clear_button, platte_tip, px, ring_zichtbaar, t
+from bugos_ui import K, TITLE_BAR, WINDOW_GLYPHS, button_text, name_clear_button, platte_tip, px, ring_zichtbaar, selection_css, t
 
 # The list of apps that draw their own bar (one desktop id per line). The BugOS KWin decoration reads the same file
 # and leaves out its own bar for these apps; see own_title_bar_active().
@@ -1082,7 +1082,7 @@ class TitleSearch(QLineEdit):
         self.setStyleSheet(
             f"QLineEdit#titlebar_search {{ background: {self.field_colour(self)}; border: 1px solid {kl['rand']}; "
             f"border-radius: {straal}px; padding: 0 {rechts}px 0 {links}px; font-size: {f.pixelSize()}px; "
-            f"font-weight: 400; color: {kl['tekst']}; selection-background-color: {kl['accent']}; }}"
+            f"font-weight: 400; color: {kl['tekst']}; {selection_css(k=kl)} }}"
             f"QLineEdit#titlebar_search:focus {{ border: 2px solid {kl['accent']}; "
             f"padding: 0 {rechts - 1}px 0 {links - 1}px; }}")
 

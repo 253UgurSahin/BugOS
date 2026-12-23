@@ -186,7 +186,8 @@ def clear_change(one, other) -> int:
     from PySide6.QtGui import QImage
     if one.size() != other.size():
         return one.width() * one.height()
-    a, b = (memoryview(x.convertToFormat(QImage.Format.Format_RGB32).constBits()).cast("I") for x in (one, other))
+    rgb = [x.convertToFormat(QImage.Format.Format_RGB32) for x in (one, other)]       # (kept: constBits() does not keep its picture)
+    a, b = (memoryview(x.constBits()).cast("I") for x in rgb)
     pairs = collections.Counter(p for p in zip(a, b) if p[0] != p[1])
     count = 0
     for (x, y), n in pairs.items():

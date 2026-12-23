@@ -2327,7 +2327,7 @@ class PdfLezer(QWidget):
             QLabel[rol="pil"] {{ color: {PIL_TEKST}; font-size: 12px; padding-right: 4px; }}
             QLineEdit#paginaveld {{ background: transparent; border: 1px solid transparent; border-radius: 6px;
                 color: {PIL_TEKST}; font-size: 12px; padding: 1px 2px; min-height: 0;
-                selection-background-color: {K['accent']}; }}
+                {bugos_ui.selection_css(k={**K, 'tekst': PIL_TEKST, 'achter': pil})} }}
             QLineEdit#paginaveld:hover {{ border-color: rgba(255,255,255,0.18); }}
             QLineEdit#paginaveld:focus {{ background: rgba(255,255,255,0.10); border-color: {K['accent']}; }}
             QPushButton#zoomknop {{ background: transparent; border: none; border-radius: {bugos_ui.px(14)}px;

@@ -25,6 +25,7 @@
   M. You can read the example text in an empty field ("e.g. 1-3, 5"), and it is quieter than what you type (B693).
   N. You see which row of a list or a sidebar is chosen, and you can read what is on it: every list of the apps (B696).
   O. You see which tool, view, option or tab is on, with the ring of the keyboard on it too (B701).
+  P. You can read and see the text that you select, and what Find and Compare point out in a text (B719).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -417,7 +418,8 @@ for name in THEMES:
 
 def pairs(one: QImage, other: QImage) -> Counter:
     """The two colours that these pictures have in the same spot, and how often."""
-    a, b = (memoryview(x.convertToFormat(QImage.Format.Format_RGB32).constBits()).cast("I") for x in (one, other))
+    rgb = [x.convertToFormat(QImage.Format.Format_RGB32) for x in (one, other)]       # (kept: constBits() does not keep its picture)
+    a, b = (memoryview(x.constBits()).cast("I") for x in rgb)
     return Counter({(f"#{p & 0xFFFFFF:06x}", f"#{q & 0xFFFFFF:06x}"): n for (p, q), n in Counter(zip(a, b)).items()})
 
 
@@ -1031,7 +1033,7 @@ from bugos_files_links import FILE, FOLDER, KIND_ROL  # noqa: E402
 from bugos_files_plekken import PAD_ROL  # noqa: E402
 from PySide6.QtGui import QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QAbstractItemView, QListView, QListWidget, QListWidgetItem, QTableWidget, QTableWidgetItem, QTreeView, QTreeWidget, QTreeWidgetItem,
+    QAbstractItemView, QFrame, QListView, QListWidget, QListWidgetItem, QTableWidget, QTableWidgetItem, QTreeView, QTreeWidget, QTreeWidgetItem,
 )
 
 APPS = {name: runpy.run_path(str(SYSTEM / f"usr/bin/bugos-{name}"), run_name=name)
@@ -1527,6 +1529,136 @@ for path in [*sorted((ROOT / "system_files/usr/lib/bugos/python").glob("*.py")),
                   + [n for n, body in re.findall(r"^class (\w+)\(.*?:\n(.*?)(?=^\S|\Z)", text, re.M | re.S) if "self.setCheckable(True)" in body]})
 missing = sorted(f"{look} ({where})" for look, where in looks.items() if look not in on_here | OTHER_SWITCHES)
 check(len(looks) >= 15 and not missing, f"every button that can be on, with a look of its own ({len(looks)}), is in the table"
+      + (f": not {missing}" if missing else ""))
+
+# --- P. Text that you select, and words that Find or Compare points out (B719) ----------------------------------------
+# A field with colours of its own for that: the soft colour of light and dark is a bright one in a contrast theme (letters of the page on
+# it cannot be read), and a tint can hardly be seen there.
+import bugos_files_venster  # noqa: E402
+import bugos_teksteditor_vergelijk  # noqa: E402
+
+EDITOR, READER = APPS["teksteditor"]["Teksteditor"], APPS["pdf"]["PdfLezer"]
+
+
+def text_field(kind: type, name: str = "", sheet: str = ""):
+    part = kind()
+    part.setObjectName(name)
+    return styled(part, sheet)
+
+
+def path_field() -> QLineEdit:
+    me = MagicMock()
+    bugos_files_venster.Bestanden.stijl_pad_invoer(me)
+    return text_field(QLineEdit, "pad_invoer", me.pad_invoer.setStyleSheet.call_args[0][0])
+
+
+def page_number() -> QLineEdit:
+    part = text_field(QLineEdit, "paginaveld")
+    part.pill = text_field(QFrame, "balk", sheet_of(READER))        # (it has no surface of its own: white letters on the dark bar)
+    part.setParent(part.pill)
+    return part
+
+
+FIELDS = {
+    "field": lambda: text_field(QLineEdit), "large field": lambda: text_field(QPlainTextEdit), "text with a layout": lambda: text_field(QTextEdit),
+    "Text Editor": lambda: styled(APPS["teksteditor"]["Blad"](), sheet_of(EDITOR)),
+    "Compare in Text Editor": lambda: styled(bugos_teksteditor_vergelijk.Vak("rechts"), sheet_of(EDITOR)),
+    "search field in a title bar": lambda: bugos_titlebar.TitleSearch("Search"), "path in Files": path_field, "page number of a PDF": page_number,
+}
+
+
+def select(part) -> None:
+    if isinstance(part, QLineEdit):
+        part.setSelection(4, 3)
+        return
+    cursor = part.textCursor()
+    cursor.setPosition(4)
+    cursor.setPosition(7, cursor.MoveMode.KeepAnchor)
+    part.setTextCursor(cursor)
+
+
+def selected_by_find(part) -> None:
+    select(part)
+    part.clearFocus()       # (the keyboard is in the field of Find then)
+
+
+def found(part) -> None:
+    me = MagicMock(_slow=None)
+    me._patroon.return_value = (re.compile("HHH"), None)
+    me._treffers.return_value = (None, "", [], [(4, 7)])
+    EDITOR._markeer(me, part)
+
+
+def changed(part) -> None:
+    part.zet(["one HHH two"], {0}, lambda _nr: [(4, 7)])
+
+
+def new_line(part) -> QRect:
+    part.zet(["one HHH two"], {0}, lambda _nr: [])
+    row = part._blok_vak(part.document().firstBlock()).toRect()
+    return QRect(part.nummers.x(), row.top() + 2, part.nummers.width(), row.height() - 4)       # (of its number)
+
+
+MARKS = {**{f"selected in {what}": (make, select) for what, make in FIELDS.items()},
+         "the place where Find is": (FIELDS["Text Editor"], selected_by_find), "found by Find": (FIELDS["Text Editor"], found),
+         "changed, in Compare": (FIELDS["Compare in Text Editor"], changed), "number of a new line": (FIELDS["Compare in Text Editor"], new_line)}
+
+
+def place_of(part, at: int) -> QRect:
+    """Where the cursor stands in its window, in front of this letter."""
+    if isinstance(part, QLineEdit):
+        part.setCursorPosition(at)
+        return part.cursorRect().translated(part.pos() if part.parentWidget() else QPoint())
+    cursor = part.textCursor()
+    cursor.setPosition(at)
+    part.setTextCursor(cursor)
+    return part.cursorRect().translated(part.viewport().pos())
+
+
+def marked(part, how) -> tuple[str, str, float]:
+    """The surface that HHH gets in 'one HHH two', the one it had, and the contrast of its letters with the new one."""
+    window = part.window()
+    for each in (part, window):
+        each.resize(260, 80)
+    if isinstance(part, bugos_teksteditor_vergelijk.Vak):
+        part.zet(["one HHH two"], set(), lambda _nr: [])
+    else:
+        (part.setText if isinstance(part, QLineEdit) else part.setPlainText)("one HHH two")
+    window.show()
+    app.processEvents()
+    start, end = place_of(part, 4), place_of(part, 7)
+    word = QRect(QPoint(start.center().x() + 2, start.top() + 2), QPoint(end.center().x() - 3, end.bottom() - 2))
+    before = window.grab().toImage()
+    place = how(part) or word
+    app.processEvents()
+    after = window.grab().toImage()
+    window.close()
+    was, now = (pixels(picture, place).most_common(1)[0][0] for picture in (before, after))
+    return now, was, max(ratio(colour, now) for colour in pixels(after, place))
+
+
+for name in THEMES:
+    set_theme(name)
+    strong = name in bugos_ui.CONTRAST_THEMES
+    seen = {what: marked(make(), how) for what, (make, how) in MARKS.items()}
+    # (White on the red of a selection is 4.0:1 in the dark themes.)
+    pale = {what: f"{clear:.1f}:1" for what, (_now, _was, clear) in seen.items() if clear < (7 if strong else 3.9)}
+    check(not pale, f"{name}: you can read the text that you select in {len(FIELDS)} kinds of field, and what Find and Compare point out"
+          + (f": not {pale}" if pale else ""))
+    weak = {what: f"{ratio(now, was):.1f}:1" for what, (now, was, _clear) in seen.items() if ratio(now, was) < (3 if strong else 1.1)}
+    check(not weak, f"{name}: and you see where it is" + (f": not {weak}" if weak else ""))
+    here, others = (QColor(seen[what][0]) for what in ("the place where Find is", "found by Find"))
+    apart = max(abs(one - other) for one, other in zip(here.getRgb(), others.getRgb()))
+    check(apart >= (60 if strong else 30), f"{name}: the place where Find is has another colour than the other places ({here.name()}, {others.name()})")
+
+# A new field with a colour of its own for selected text has to join the table above.
+looks = {}
+for path in [*sorted((ROOT / "system_files/usr/lib/bugos/python").glob("*.py")), *sorted((ROOT / "system_files/usr/bin").glob("bugos-*"))]:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    looks.update({field: path.name for field, body in re.findall(r"#(\w+) \{\{((?:(?!\}\}).)*)", text, re.S)
+                  if re.search(r"selection-background-color: (?!transparent)|selection_css\(", body)})
+missing = sorted(f"#{field} ({where})" for field, where in looks.items() if field not in {make().objectName() for make in FIELDS.values()})
+check(len(looks) >= 3 and not missing, f"every field with a colour of its own for selected text ({', '.join(sorted(looks))}) is in the table"
       + (f": not {missing}" if missing else ""))
 
 print()

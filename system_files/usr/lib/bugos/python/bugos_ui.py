@@ -420,6 +420,14 @@ def chosen_css(surface: str, text: str = "tekst", edge: str = "") -> str:
     return f"background: {k[surface]}; color: {k[text]};" + (f" border-color: {k[surface if CONTRAST else edge]};" if edge else "")
 
 
+def selection_css(surface: str = "accent", text: str = "accent_tekst", k: dict[str, str] = K) -> str:
+    """The colours of text that you select, for a field with a style sheet of its own: these two in light and dark, those of the theme
+    itself in a contrast theme (B719). k: as in row_colors."""
+    if CONTRAST:
+        k, surface, text = row_colors(True, k), "knop", "tekst"
+    return f"selection-background-color: {k[surface]}; selection-color: {k[text]};"
+
+
 def row_ring_css(up: int, side: int, *lists: str, button: bool = False) -> str:
     """The style rules for the keyboard's ring on the row that you are on, inside its edge: a row with this padding does not move. On the
     chosen row of a contrast theme the accent colour hardly shows: there the ring has the colour of the text, with some of the surface

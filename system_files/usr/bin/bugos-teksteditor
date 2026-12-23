@@ -1869,7 +1869,7 @@ class Teksteditor(QWidget):
         self.setStyleSheet(f"""
             QWidget#teksteditor {{ background: {K['vlak']}; }}
             QPlainTextEdit#blad {{ background: {K['vlak']}; color: {K['tekst']}; border: none;
-                selection-background-color: {K['accent_lijn']}; selection-color: {K['tekst']}; padding: 0; }}
+                {bugos_ui.selection_css('accent_lijn', 'tekst')} padding: 0; }}
             QFrame#status {{ background: {K['achter']}; border: none; border-top: 1px solid {K['rand']};
                 min-height: {bugos_ui.px(26)}px; max-height: {bugos_ui.px(26)}px; }}
             QLabel[rol="status"] {{ color: {K['tekst3']}; font-size: {klein}px;
@@ -1907,7 +1907,7 @@ class Teksteditor(QWidget):
             QListWidget#paletlijst::item:hover:!selected {{ background: {K['knop']}; }}
             QWidget#vergelijker {{ background: {K['vlak']}; }}
             QPlainTextEdit#vergelijkvak {{ background: {K['vlak']}; color: {K['tekst']}; border: none;
-                selection-background-color: {K['accent_lijn']}; selection-color: {K['tekst']}; }}
+                {bugos_ui.selection_css('accent_lijn', 'tekst')} }}
             QLabel#vergelijkkop {{ color: {K['tekst3']}; font-size: 12px;
                 padding: {bugos_ui.px(8)}px {bugos_ui.px(14)}px; border-bottom: 1px solid {K['rand']}; }}
             QWidget#pijlen {{ background: {K['achter']}; border-left: 1px solid {K['rand']};
@@ -2908,10 +2908,8 @@ class Teksteditor(QWidget):
         except te.TooSlow:
             self._too_slow(blad, pat)
             return
-        opmaak = QTextCharFormat()
-        vlek = QColor(K["let_op"])          # amber, as in the design: red already means 'error' and 'unsaved'
-        vlek.setAlpha(80 if bugos_ui.DONKER else 55)
-        opmaak.setBackground(vlek)
+        # Amber, as in the design: red already means 'error' and 'unsaved'. (In Desert amber looks too much like the selected place.)
+        opmaak = tv.mark("tekst" if bugos_ui.CONTRAST else "let_op", 80 if bugos_ui.DONKER else 55)
         kader = []
         huidig = blad.textCursor()
         nummer = 0

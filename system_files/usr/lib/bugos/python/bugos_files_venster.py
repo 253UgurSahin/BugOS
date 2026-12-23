@@ -440,8 +440,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         self.pad_invoer.setFont(f)
         self.pad_invoer.setStyleSheet(
             f"QLineEdit#pad_invoer {{ background: {TitleSearch.field_colour()}; border: 1px solid {K['rand']}; "
-            f"border-radius: {px(6)}px; padding: 0 {px(9)}px; font-size: {f.pixelSize()}px; color: {K['tekst']}; "
-            f"selection-background-color: {K['accent']}; }}"
+            f"border-radius: {px(6)}px; padding: 0 {px(9)}px; font-size: {f.pixelSize()}px; color: {K['tekst']}; }}"
             f"QLineEdit#pad_invoer:focus {{ border: 2px solid {K['accent']}; padding: 0 {px(9) - 1}px; }}")
 
     def nieuw_venster(self) -> None:

@@ -86,6 +86,15 @@ def _tint(sleutel: str, alfa: int) -> QColor:
     return c
 
 
+def mark(key: str, alpha: int) -> QTextCharFormat:
+    """A tint under words. In a contrast theme, where you hardly see a tint: the colour itself, with letters in that of the page (B719)."""
+    look = QTextCharFormat()
+    if bugos_ui.CONTRAST:
+        look.setForeground(QColor(K["vlak"]))
+    look.setBackground(_tint(key, 255 if bugos_ui.CONTRAST else alpha))
+    return look
+
+
 class Vak(QTextEdit):
     """One side: read-only, with line numbers and the changed lines tinted. (A QTextEdit, not a QPlainTextEdit: only
     this one keeps the roomy line height of the design.)"""
@@ -172,9 +181,7 @@ class Vak(QTextEdit):
             qt = te.utf16_plek(blok.text())
             for a, b in self.woorden(nr):
                 w = QTextEdit.ExtraSelection()
-                f = QTextCharFormat()
-                f.setBackground(_tint("goed" if groen else "fout", 70 if bugos_ui.DONKER else 50))
-                w.format = f
+                w.format = mark("goed" if groen else "fout", 70 if bugos_ui.DONKER else 50)
                 cur = QTextCursor(blok)
                 cur.setPosition(blok.position() + qt(a))
                 cur.setPosition(blok.position() + qt(b), QTextCursor.MoveMode.KeepAnchor)
@@ -228,9 +235,11 @@ class Vak(QTextEdit):
             if vak.top() > e.rect().bottom():
                 break
             nr = blok.blockNumber()
-            if nr in self.veranderd:
-                p.fillRect(QRectF(0, vak.top(), self.nummers.width(), vak.height()), self.regel_tint())
-            p.setPen(QColor(kleur if nr in self.veranderd else K["tekst3"]))
+            pen = K["tekst3"]
+            if nr in self.veranderd:          # (in a contrast theme the number has that colour as its surface: see mark)
+                pen, back = (K["vlak"], QColor(kleur)) if bugos_ui.CONTRAST else (kleur, self.regel_tint())
+                p.fillRect(QRectF(0, vak.top(), self.nummers.width(), vak.height()), back)
+            p.setPen(QColor(pen))
             p.drawText(QRectF(0, vak.top(), rechts, vak.height()),
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, str(nr + 1))
             blok = blok.next()
