@@ -5341,6 +5341,7 @@ def _look708(name: str, height: int = 700) -> tuple:
     _until479(lambda: side.naam.text() == name and side.naam.isVisible())
     column = w.kolommen.open_columns()[-1]
     w.keuzebalk.hide()
+    w.plaats_keuzebalk()   # (and the room for it)
     _settle()
     picture, at = on_screen(w), QRect(column.mapTo(w, QPoint(0, 0)), column.size())
     under = side.info.mapTo(w, QPoint(0, side.info.height())).y() + 2
@@ -5371,6 +5372,53 @@ bugos_ui.SCHAAL = 1.0
 app.setStyleSheet(bugos_ui._stijlblad(bugos_ui.K))
 klopt([look[1:] for look in (_low708, *_large708)] == [("Vertical", True, True), ("", True, True), ("Vertical", True, True)],
       f"B708: ... and in a low window, or with large letters, you can scroll to its end ({_low708}, {_large708})")
+
+# B732: in the columns the bar with Open, Copy, Cut, Rename and Delete lay over the last files, also over the one that you had just clicked, and over
+# the last lines of the preview in a low window. The tiles and the list make room for it.
+_d732 = TMP / "B732"
+_d732.mkdir()
+for _n732 in range(60):
+    (_d732 / f"{_n732 + 10}.txt").write_text("x")
+
+
+def _over732(mode: str) -> tuple:
+    """Click the last file that you see, and go to the last one of all: does the bar lie over them, or over the end of the preview?"""
+    w = b.Bestanden(_d732, None)
+    w.setMinimumHeight(0)
+    w.resize(940, 420)
+    w.show()
+    w.zet_weergave(mode)
+    _until479(lambda: w.sorteer.rowCount(w.weergave().rootIndex()) == 60)
+    _settle()
+    view = w.kolommen.open_columns()[0] if mode == "kolommen" else w.weergave()
+    rows = [view.model().index(row, 0, view.rootIndex()) for row in range(60)]
+
+    def place(widget, rect: QRect) -> QRect:
+        return QRect(widget.mapTo(w, rect.topLeft()), rect.size())
+
+    def free(at) -> bool:
+        return not w.keuzebalk.isHidden() and not place(view.viewport(), view.visualRect(at)).intersects(w.keuzebalk.geometry())
+
+    clicked = [at for at in rows if view.viewport().rect().contains(view.visualRect(at))][-1]
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, view.visualRect(clicked).topLeft() + QPoint(40, 12))
+    stays = _until479(lambda: free(clicked)) and [p.name for p in w.gekozen()] == [Path(clicked.data(PAD_ROL)).name]
+    view.scrollTo(rows[-1])
+    _settle()
+    last, end = free(rows[-1]), True
+    if mode == "kolommen":
+        side = w.kolommen.voorbeeld
+        side.verticalScrollBar().setValue(side.verticalScrollBar().maximum())
+        end = not place(side.info, side.info.rect()).intersects(w.keuzebalk.geometry())
+    QTest.keyClick(w.windowHandle(), Qt.Key.Key_Escape)      # nothing chosen: no bar, and no room for it
+    _until479(w.keuzebalk.isHidden)
+    all_ = view.viewport().height() if mode == "kolommen" else 0
+    w.close()
+    return stays, last, end, all_
+
+
+_over = {mode: _over732(mode) for mode in ("tegels", "details", "kolommen")}
+klopt({look[:3] for look in _over.values()} == {(True, True, True)} and _over["kolommen"][3] > 300,
+      f"B732: the bar of buttons lies over no file, and not over the preview ({_over})")
 
 # Another job waits, and the window that you close in the middle of it goes away when all names are done.
 for _i479 in range(300):

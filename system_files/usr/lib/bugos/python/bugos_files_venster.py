@@ -539,11 +539,12 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         self.plaats_keuzebalk()
 
     def plaats_keuzebalk(self) -> None:
-        """Midden onderin over de tegels; de tegels schuiven op zodat er niets onder verdwijnt."""
+        """In the middle at the bottom; every view makes room for it, so that it never covers a file."""
         balk = self.keuzebalk
         onder = balk.sizeHint().height() + 28 if not balk.isHidden() else 0
-        if self.lijst.viewportMargins().bottom() != onder:
-            self.lijst.setViewportMargins(0, 0, 0, onder)
+        for view in (self.lijst, self.kolommen):
+            if view.viewportMargins().bottom() != onder:
+                view.setViewportMargins(0, 0, 0, onder)
         self.details.zet_onder(onder)
         balk.plaats(QRect(self.stapel.mapTo(self, QPoint(0, 0)), self.stapel.size()))
 
