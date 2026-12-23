@@ -144,7 +144,7 @@ class Plaatjesmaker(QObject):
 
     def _maak_speler(self) -> None:
         # Pas bij het eerste plaatje: een leeg overzicht hoeft geen videospeler.
-        self.speler = QMediaPlayer(self)
+        self.speler = sp.Player(self)
         self.sink = QVideoSink(self)
         self.speler.setVideoSink(self.sink)
         self.speler.mediaStatusChanged.connect(self._status)
@@ -205,15 +205,13 @@ class Plaatjesmaker(QObject):
             self._klaar(img)
 
     def _te_lang(self) -> None:
-        pad = self.bezig
         if self._asking:
-            self.silent.add(self.folder_of(pad))
-            self.rij.append(pad)
+            self.silent.add(self.folder_of(self.bezig))
+            self.rij.append(self.bezig)
             self.bezig, self._asking = None, False
             self._volgende()
-        else:      # Qt has it. Also to let go of it, its drive has to answer.
-            self.reader.ask(lambda: sp.within_reach(pad),
-                            lambda _there: self._klaar(self.laatste) if pad == self.bezig else None)
+        else:
+            self._klaar(self.laatste)
 
     def _klaar(self, img: QImage | None) -> None:
         pad = self.bezig
@@ -761,6 +759,7 @@ class Videos(QWidget):
         self._searching: dict[str, bool] = {}     # the folders where a search runs. True: it has to stop, and to begin again
         self._folder: list[str] = []              # the videos in the folder of this one
         self._opening: object | None = None       # what is opened as soon as its drive answers
+        self._silent: list[QTimer] = []           # the questions to a drive that has not answered in time (_reach)
         self.ondertitels: list[tuple[str, str]] = []     # bestanden naast de video
         self.ondertitel: vd.Ondertitel | None = None      # het gekozen bestand (None: uit of uit de video zelf)
         self._subtitle_choice: object | None = None       # another one after each choice
@@ -775,7 +774,7 @@ class Videos(QWidget):
         QPixmapCache.setCacheLimit(max(QPixmapCache.cacheLimit(), 64 * 1024))
 
         # De speler. Het beeld tekent Doek zelf, zodat de knoppen erover kunnen liggen.
-        self.speler = QMediaPlayer(self)
+        self.speler = sp.Player(self)
         self.audio = sp.audio_output(self)
         self.speler.setAudioOutput(self.audio)
         self.speler.mediaStatusChanged.connect(self._status)
@@ -784,6 +783,7 @@ class Videos(QWidget):
         self.speler.tracksChanged.connect(self._sporen_bekend)
         self.speler.positionChanged.connect(self._tijd_bij)
         self.speler.durationChanged.connect(lambda _d: self._tijd_bij(self.speler.position()))
+        self.speler.silent.connect(lambda: self.melding(out_of_reach(), "fout"))
 
         self._melding_klok = QTimer(self, singleShot=True, interval=8000, timeout=lambda: self.melding(""))
         self._onthoud_klok = QTimer(self, interval=30_000, timeout=self.save_place)     # (not more often: it wears an SSD)
@@ -1331,11 +1331,14 @@ class Videos(QWidget):
 
         def silent() -> None:
             if wanted():
+                self._silent.append(clock)
                 away() if away else self.melding(out_of_reach(), "fout")
 
         def answered(result) -> None:
-            if not clock.isActive():
-                self.melding("")       # it answers after all
+            if clock in self._silent:
+                self._silent.remove(clock)
+                if not self._silent and self.o_banner.tekst.text() == out_of_reach():
+                    self.melding("")       # they all answer after all
             clock.stop()
             clock.deleteLater()
             if wanted():
@@ -2447,6 +2450,9 @@ class Videos(QWidget):
         data = {k: self.inst[k] for k in vd.STANDAARD}
         data["volume"] = self.volume.waarde
         vd.bewaar_json(INSTELLINGEN, data)
+
+    def cannot_stop(self) -> bool:
+        return sp.cannot_stop(self)
 
     def closeEvent(self, e) -> None:  # noqa: N802
         self.save_place()

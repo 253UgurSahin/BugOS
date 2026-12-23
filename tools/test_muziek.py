@@ -1109,6 +1109,82 @@ sys.exit(rk.uitvoeren(app, w))
 klopt((_code, _out) == (0, "True Far 2 True True []"),
       f"B566: the music is on a network drive that does not answer: the window of Music works ({_code}, {_out})")
 
+# B667: the drive stops answering while a song plays from it. At the next song, at the radio and at the end Qt waited for that
+# drive, for good, and the window with it. A pipe with only the first seconds of the song does that to Qt, and `there` to Python
+# (that reads the whole song: what it takes from the pipe, Qt does not get).
+_code, _out = own_process("""
+import builtins, fcntl, io, json
+from PySide6.QtCore import QThread
+from PySide6.QtMultimedia import QAudioOutput
+there, whole, open_it = threading.Event(), {}, os.open
+
+def silent(real):
+    def ask(path, *a, **k):
+        if not isinstance(path, int) and os.fspath(path).startswith(str(MORE)):
+            there.wait()
+            path = whole.get(os.fspath(path), path)
+        return real(path, *a, **k)
+    return ask
+for name in ("stat", "lstat", "scandir", "listdir", "open"):
+    setattr(os, name, silent(getattr(os, name)))
+builtins.open = io.open = silent(open)
+there.set()
+
+def plays_half(song):
+    whole[song] = song.replace("More", "Whole")
+    os.rename(song, whole[song])
+    os.mkfifo(song)
+    pipe = open_it(song, os.O_RDWR)
+    fcntl.fcntl(pipe, fcntl.F_SETPIPE_SZ, 1 << 18)
+    os.write(pipe, open(song, "rb").read(72_000))           # 4.5 seconds
+    w.speel_lijst([w.nummer(p) for p in (song, two, three, good)], 0)
+    print(wait(lambda: w.speler.position() > 1000), end=" ")
+    there.clear()
+    return pipe
+MORE.with_name("Whole").mkdir()
+good, one, two, three, four = (str(p) for p in (MUSIC / "Good.wav", *(MORE / f"{n}.wav" for n in ("One", "Two", "Three", "Four"))))
+for song in (good, one, two, three, four):
+    mm.wav(Path(song), 60, {"TIT2": Path(song).stem})
+w = rk.Muziek([])
+w.show()
+w.map_toevoegen(str(MORE))
+wait(lambda: w.zoeker is None and w.m_nummers.rowCount() == 5)
+w.speler._still.setInterval(300)      # (that long without anything new, and it says so)
+pipe = plays_half(one)
+print(wait(lambda: w.banner_rand.isVisible()), w.banner.tekst.text() == "De nummers zijn niet bereikbaar. Controleer of de schijf is "
+      "aangesloten.", end=" ")
+slow = []
+for _ in range(3):                    # two more songs on that drive, and then the good one
+    slow.append(waited(w.volgende) > 1)
+    wait(lambda: False, 0.3)
+print(slow, wait(lambda: w.speler.position() > 200), Path(w.speler.source().toLocalFile()).stem, w.mpris.positie() > 200)
+print(len(w.speler.aside), [p.audioOutput() for p in w.speler.aside], len(w.findChildren(QAudioOutput)), end=" ")
+there.set()
+os.close(pipe)                        # (the drive answers, and the song ends there)
+print(wait(lambda: not w.speler.aside), w.speler.playbackState().name, wait(lambda: len(w.findChildren(QMediaPlayer)) == 1))
+
+pipe = plays_half(four)                # and once more, and now Music closes
+w.zoek_muziek()                       # (it looks for songs there too)
+order, leave, stop = [], os._exit, QThread.wait
+def wait_for(thread, *a):
+    order.append("window " + ("there" if w.isVisible() else "away"))
+    return stop(thread, 100)
+rk.QThread.wait = wait_for
+w._een_server = type("Name", (), dict(close=lambda self: order.append("name")))()
+w.mpris.stop = lambda: order.append("media keys")
+def the_end(code):
+    saved = json.loads(rk.INSTELLINGEN.read_text())
+    print(sorted(set(order[:2])), order[2], saved["positie"] > 0, saved["wachtrij"]["items"][0] == four, flush=True)
+    leave(code)
+os._exit = the_end
+QTimer.singleShot(100, w.close)
+sys.exit(rk.uitvoeren(app, w))
+""", 60)
+klopt(_code == 0 and _out.split("\n") == [
+          "True True True [False, False, False] True Good True", "1 [None] 1 True PlayingState True",
+          "True ['media keys', 'name'] window away True True"],
+      f"B667: the drive stops answering while a song plays: Music says so and goes on with the next song, and closes ({_code}, {_out!r})")
+
 # B567: the drive with your music is pulled out. Music ran through the whole queue, with a message for every song, and Play did
 # nothing when the drive was back. A drive that is away leaves no folder, or an empty one (a mount point).
 _code, _out = own_process("""

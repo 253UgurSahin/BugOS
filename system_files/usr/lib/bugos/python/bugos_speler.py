@@ -2,6 +2,8 @@
 
   Tijdbalk(speler)   een schuif met de tijd ervoor en de duur erachter; klik ergens om erheen te gaan
   Volume()           een luidsprekerknop (geluid uit/aan) met een schuif ernaast
+  Player(window)             a QMediaPlayer that the window never waits for; never make one without it
+  cannot_stop(window)        does something of this window wait for a drive? Then the program ends without it
   audio_output(window)       the sound for a QMediaPlayer; never make a QAudioOutput without it
   zet_volume(audio, 0..100)  hoe hard, zoals het oor het hoort (niet rechtlijnig)
   open_file(player, path)    load this file, also when it is the one that was loaded
@@ -11,12 +13,15 @@
 """
 from __future__ import annotations
 
+import contextlib
+import mmap
 import os
 import threading
 
 from bugos_base import log_error
 from bugos_ui import K, label, lijn_icoon, platte_tip, ronde_knop, t
-from PySide6.QtCore import QObject, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtMultimedia import QAudioBufferOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import QHBoxLayout, QSlider, QStyle, QStyleOptionSlider, QWidget
 
 PATIENCE = 0.15     # seconds that a window waits for a drive (Reader): one that works answers much sooner
@@ -124,17 +129,132 @@ def within_reach(pad: str, folder: str = "") -> bool:
     folder, or an empty one: a mount point. A folder that was renamed or deleted, on a drive that is there, counts too: all
     that was in it is gone. True also when only the file itself is gone. folder: the one that folder_of() gives, otherwise
     the folder the file is in. Not for the thread of a window: a drive may not answer (Reader)."""
-    try:
-        with open(pad, "rb") as f:
-            f.read(1)
-        return True
-    except OSError:
-        pass
+    # From the drive itself. The computer remembers a file that plays, and with a folder shared by Windows also that it may open
+    # it: that says nothing about a drive that has stopped (B667). (0: not all file systems can read past that memory.)
+    block = mmap.mmap(-1, mmap.PAGESIZE)
+    for direct in (os.O_DIRECT, 0):
+        with contextlib.suppress(OSError):
+            file = os.open(pad, os.O_RDONLY | direct)
+            try:
+                os.preadv(file, [block], 0)
+                return True
+            finally:
+                os.close(file)
     try:
         with os.scandir(folder or os.path.dirname(pad)) as items:
             return next(items, None) is not None
     except OSError:
         return False
+
+
+class Player(QObject):
+    """The QMediaPlayer of a window; what is not here is as Qt has it. When the drive of its file stops answering, Qt waits
+    for that drive at stop(), at the next file and when the player goes, and the window with it, for good (B667). Then that
+    player is put aside until its drive answers, without sound and picture, and this one goes on with a new one."""
+    silent = Signal()          # it plays, but for some seconds nothing came: its drive does not answer
+    mediaStatusChanged = Signal(QMediaPlayer.MediaStatus)
+    playbackStateChanged = Signal(QMediaPlayer.PlaybackState)
+    errorOccurred = Signal(QMediaPlayer.Error, str)
+    seekableChanged = Signal(bool)
+    durationChanged = Signal("qlonglong")
+    positionChanged = Signal("qlonglong")
+    tracksChanged = Signal()
+    metaDataChanged = Signal()
+
+    def __init__(self, window: QObject):
+        super().__init__(window)
+        self.player: QMediaPlayer | None = None
+        self.aside: list[QMediaPlayer] = []      # they still wait for their drive
+        self.reader = Reader(self)
+        self._sound = self._picture = None
+        self._still = QTimer(self, singleShot=True, interval=5000, timeout=self._stands_still)
+        for signal in (self.positionChanged, self.playbackStateChanged, self.mediaStatusChanged):
+            signal.connect(self._goes_on)
+        self._new()
+
+    def __getattr__(self, name: str):
+        """For the player of the moment that it is called: MPRIS keeps position()."""
+        found = getattr(self.player, name)
+        return found if isinstance(found, type) else lambda *args: getattr(self.player, name)(*args)
+
+    def _new(self) -> None:
+        self.player = QMediaPlayer(self)
+        self.player.setAudioOutput(self._sound)
+        self.player.setVideoSink(self._picture)
+        for signal in ("mediaStatusChanged", "playbackStateChanged", "errorOccurred", "seekableChanged", "durationChanged",
+                       "positionChanged", "tracksChanged", "metaDataChanged"):
+            getattr(self.player, signal).connect(getattr(self, signal))
+
+    def setAudioOutput(self, sound) -> None:  # noqa: N802
+        self._sound = sound
+        self.player.setAudioOutput(sound)
+
+    def setVideoSink(self, picture) -> None:  # noqa: N802
+        self._picture = picture
+        self.player.setVideoSink(picture)
+
+    def setSource(self, url: QUrl) -> None:  # noqa: N802
+        self._let_go()
+        self.player.setSource(url)
+
+    def stop(self) -> None:
+        self._let_go()
+        self.player.stop()
+
+    def _goes_on(self, _what) -> None:
+        if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState \
+                or self.player.mediaStatus() == QMediaPlayer.MediaStatus.LoadingMedia:
+            self._still.start()
+        else:
+            self._still.stop()
+
+    def _stands_still(self) -> None:
+        path, answered = self.player.source().toLocalFile(), []
+        if path:
+            self.reader.ask(lambda: within_reach(path), answered.append, PATIENCE)
+            if not answered:
+                self.silent.emit()
+
+    def _let_go(self) -> None:
+        """When the drive answers, Qt can let go of the file it has. Otherwise a new player takes over."""
+        old, path, answered = self.player, self.player.source().toLocalFile(), []
+
+        def answer(_there: bool) -> None:
+            answered.append(True)
+            if old in self.aside:      # after all; and what Qt was reading itself is there a moment later
+                QTimer.singleShot(1000, old, gone)
+
+        def gone() -> None:
+            self.aside.remove(old)
+            old.setSource(QUrl())
+            old.deleteLater()
+
+        if not path:
+            return
+        self.reader.ask(lambda: within_reach(path), answer, PATIENCE)
+        if answered:
+            return
+        self.aside.append(old)
+        old.disconnect(self)
+        old.pause()
+        # No sound and no picture. But something has to take them: Qt stops reading for a player that shows nothing, and waits.
+        old.setVideoSink(QVideoSink(old))
+        old.setAudioBufferOutput(QAudioBufferOutput(old))
+        old.setAudioOutput(None)
+        self._new()
+        self.playbackStateChanged.emit(self.player.playbackState())
+        self.mediaStatusChanged.emit(self.player.mediaStatus())
+        self.seekableChanged.emit(False)
+        self.durationChanged.emit(0)
+        self.positionChanged.emit(0)
+        self.tracksChanged.emit()
+        self.metaDataChanged.emit()
+
+
+def cannot_stop(window: QObject) -> bool:
+    """Something of this window still waits for a drive that does not answer, a player or a search. At the end of the program Qt
+    would wait for it, for good (see bugos_ui.uitvoeren)."""
+    return any(p.aside for p in window.findChildren(Player)) or any(x.isRunning() for x in window.findChildren(QThread))
 
 
 class Schuif(QSlider):

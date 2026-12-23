@@ -35,8 +35,8 @@ from bugos_speler import PATIENCE  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Segment, TitleBar, button_text, for_once, label,  # noqa: E402
                       lijn_icoon, maak_app, name_clear_button, platte_tip, ring_zichtbaar, ronde_knop, sectie, start, t, uitvoeren,
                       vraag_ja, vraag_tekst)
-from PySide6.QtCore import (QAbstractTableModel, QBuffer, QEvent, QIODevice, QLocale, QModelIndex, QPoint,  # noqa: E402
-                            QRect, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
+from PySide6.QtCore import (QAbstractTableModel, QBuffer, QDeadlineTimer, QEvent, QIODevice, QLocale,  # noqa: E402
+                            QModelIndex, QPoint, QRect, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath,  # noqa: E402
                            QPixmap, QPixmapCache)
 from PySide6.QtMultimedia import QMediaMetaData, QMediaPlayer  # noqa: E402
@@ -394,7 +394,7 @@ class Muziek(QWidget):
         self._melding_klok = QTimer(self, singleShot=True, interval=8000, timeout=lambda: self.melding(""))
 
         # De speler.
-        self.speler = QMediaPlayer(self)
+        self.speler = sp.Player(self)
         self.audio = sp.audio_output(self)
         self.speler.setAudioOutput(self.audio)
         self.speler.mediaStatusChanged.connect(self._status)
@@ -402,6 +402,7 @@ class Muziek(QWidget):
         self.speler.errorOccurred.connect(self._fout)
         self.speler.durationChanged.connect(self._duur_bekend)
         self.speler.metaDataChanged.connect(self._radio_meta)
+        self.speler.silent.connect(self._out_of_reach)
         # What plays, for the desktop (the quick menu's media card, and Plasma's own media controls): MPRIS on the
         # session bus. Without a bus (tests) it does nothing.
         self.mpris = bugos_mpris.Mpris(
@@ -2294,16 +2295,25 @@ class Muziek(QWidget):
         data["wachtrij"] = self.wachtrij.naar_dict()
         return mz.bewaar_json(INSTELLINGEN, data)
 
+    def cannot_stop(self) -> bool:
+        return sp.cannot_stop(self)
+
     def closeEvent(self, e) -> None:  # noqa: N802
         self.bewaar()
-        self._search_again = False
+        self._bewaar_klok.stop()
+        self.mpris.stop()
+        if (server := getattr(self, "_een_server", None)) is not None:
+            server.close()      # who starts Music from now on, gets a window of its own
+        self._opening, self._search_again = None, False
         if self.zoeker is not None:
             self.zoeker.gestopt = True
-            self.zoeker.wait(3000)
-        for job in self.findChildren(Background):   # also a job whose answer came but whose thread still ends
-            job.wait(3000)
         self.speler.stop()
-        self.mpris.stop()
+        # The window goes first: a search needs a moment to stop, and on a drive that does not answer it never does (B667).
+        self.hide()
+        QApplication.processEvents()
+        deadline = QDeadlineTimer(3000)
+        for thread in self.findChildren(QThread):   # also a job whose answer came but whose thread still ends
+            thread.wait(deadline)
         e.accept()
 
 

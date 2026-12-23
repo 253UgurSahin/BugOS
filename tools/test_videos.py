@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -972,6 +973,26 @@ klopt(v.huidig == film, "nog een keer starten met een video (dubbelklik in Besta
 
 # The playlist.
 v.terug()
+_drives, _wait, rk.ANSWER_MS = [threading.Event(), threading.Event()], rk.ANSWER_MS, 20
+for drive in _drives:
+    v._reach(drive.wait, lambda _done: None)
+_told = [wacht(lambda: v.o_banner.tekst.text() == rk.out_of_reach(), 2)]
+wacht(lambda: False, 0.1)
+for drive in _drives:                    # one drive answers after all, and then the other one
+    drive.set()
+    wacht(lambda: False, 0.1)
+    _told.append(v.o_banner.isVisible())
+_drives = threading.Event()
+v._reach(_drives.wait, lambda _done: None)
+wacht(lambda: v.o_banner.isVisible(), 2)
+v.melding("Bewaard.", "goed")
+_drives.set()
+wacht(lambda: False, 0.1)
+_told.append(v.o_banner.tekst.text())
+v.melding("")
+rk.ANSWER_MS = _wait
+klopt(_told == [True, True, False, "Bewaard."],
+      f"B663: the message about a drive goes when they all answer after all, and another message stays ({_told})")
 klopt(not v.q_kop.isVisibleTo(v.o_inhoud) and not v.k_lijst.isVisibleTo(v.s_onder), "no playlist: nothing about it")
 v.add_to_queue([film, a10])
 klopt(v.queue == [film, a10] and v.q_kop.isVisibleTo(v.o_inhoud) and v.q_plank.count() == 2
@@ -1140,12 +1161,13 @@ from pathlib import Path
 sys.path.insert(0, {str(ROOT / "system_files/usr/lib/bugos/python")!r})
 NAS, HERE, FILES = Path.home() / "nas", Path.home() / "Videos", Path({str(TMP / "b663")!r})
 FILM, ONE, TWO, GOOD = map(str, (NAS / "Film.mkv", NAS / "Series/1.mkv", NAS / "Series/2.mkv", HERE / "Good.mkv"))
-there = threading.Event()
+there, whole, open_it = threading.Event(), {{}}, os.open      # (whole: the film behind a pipe, see B667)
 
 def silent(real):
     def ask(path, *a, **k):
         if not isinstance(path, int) and os.fsdecode(path).startswith(str(NAS)):
             there.wait()
+            path = whole.get(os.fsdecode(path), path)
         return real(path, *a, **k)
     return ask
 for name in ("stat", "lstat", "scandir", "listdir", "open", "readlink", "mkdir"):
@@ -1246,10 +1268,75 @@ print(w._step(-1) == ONE)                       # the one before it in the folde
 answers(False)
 w.add_to_queue([ONE])
 QTimer.singleShot(500, w.close)
-print(rk.uitvoeren(app, w))
+sys.exit(rk.uitvoeren(app, w))
 """)
-klopt(_code == 0 and _out.split("\n") == ["True", "True", "True True", "True True", "True", "0"],
+klopt(_code == 0 and _out.split("\n") == ["True", "True", "True True", "True True", "True"],
       f"B663: a film from Files on such a drive opens when it answers, what you chose meanwhile plays, and Videos closes ({_code}, {_out!r})")
+
+# B667: the drive stops answering while a film plays from it, or while Qt has it for its small picture. At the next film and at
+# the end Qt waited for that drive, for good, and the window with it. A pipe with only the first seconds does that to Qt.
+_code, _out = silent_drive("""
+import fcntl
+from PySide6.QtMultimedia import QAudioOutput
+NEW, leave = str(HERE / "New.mkv"), os._exit
+
+def plays_half(film):
+    whole[film] = str(FILES / Path(film).relative_to(NAS))
+    os.unlink(film)
+    os.mkfifo(film)
+    pipe = open_it(film, os.O_RDWR)
+    fcntl.fcntl(pipe, fcntl.F_SETPIPE_SZ, 1 << 18)
+    data = open(film, "rb").read()
+    os.write(pipe, data[:len(data) // 7])
+    return pipe
+
+def goes_on(film, pipe):
+    os.unlink(film)
+    os.link(whole.pop(film), film)
+    there.set()
+    os.close(pipe)
+answers()
+w = window()
+w.speler._still.setInterval(300)           # (that long without anything new, and it says so)
+wait(lambda: len(w.videos) == 4 and all(w.maker.plaatje(film)[0] for film in w.videos))
+pipe = plays_half(ONE)
+w.open_video(ONE)
+print(plays(w, ONE), end=" ")
+there.clear()
+print(wait(lambda: says(w)), end=" ")
+slow = []
+for film in (TWO, FILM, GOOD):
+    start = time.monotonic()
+    w.open_video(film)
+    slow.append(time.monotonic() - start > 1)
+    wait(lambda: False, 0.3)
+print(slow, plays(w, GOOD), len(w.speler.aside), [p.audioOutput() for p in w.speler.aside], len(w.findChildren(QAudioOutput)), end=" ")
+goes_on(ONE, pipe)
+print(wait(lambda: not w.speler.aside), w.speler.playbackState().name)
+
+w.terug()                                  # the small picture of one that stops, and then of a good one
+os.utime(TWO, (1, 1))
+os.link(GOOD, NEW)
+os.utime(NEW, (2, 2))
+pipe, real = plays_half(TWO), w.maker.speler.setSource
+w.maker.speler.setSource = lambda url: (real(url), url.toLocalFile() == TWO and there.clear())
+w.maker.vraag(TWO), w.maker.vraag(NEW)
+print(wait(lambda: not there.is_set()), wait(lambda: w.maker.plaatje(NEW)[0]), len(w.maker.speler.aside), end=" ")
+goes_on(TWO, pipe)
+print(wait(lambda: not w.maker.speler.aside))
+
+rk.vd.HERVAT_VANAF_MS = 500                # and it closes
+pipe = plays_half(FILM)
+w.plekken.vergeet(FILM)
+w.open_video(FILM)
+wait(lambda: w.speler.position() > 1000)
+there.clear()
+os._exit = lambda code: (print(w.isVisible(), rk.vd.lees_json(rk.PLEKKEN)[FILM]["pos"] > 1000, flush=True), leave(code))
+QTimer.singleShot(100, w.close)
+sys.exit(rk.uitvoeren(app, w))
+""")
+klopt(_code == 0 and _out.split("\n") == ["True True [False, False, False] True 1 [None] 1 True PlayingState", "True True 1 True", "False True"],
+      f"B667: the drive stops answering while a film plays: Videos says so, opens the next one, and closes ({_code}, {_out!r})")
 
 # Geen video's: uitleg en een knop naar de map.
 shutil.rmtree(VIDEOS)

@@ -889,26 +889,35 @@ klopt("steam" in _pakketten or not re.search(r"Steam[^.]{0,30}built in", _zichtb
 
 # B636: a player of Qt stops its sound in a thread of its own, and PySide needs Python there the first time. When the window
 # waited for Qt at that moment, both waited for good (see bugos_speler.audio_output). So that is the only place that makes one.
-def _loose_sounds(sources: dict[str, str]) -> list[str]:
-    """Every other place that makes a QAudioOutput, or a class of it."""
+def _made_elsewhere(sources: dict[str, str], made: str, maker: str) -> list[str]:
+    """Every other place than `maker` (a function or a class) that makes a `made`, or a class of it."""
     def own(node, inside: bool, found: list) -> list:
         for n in ast.iter_child_nodes(node):
             makes = [n.func] if isinstance(n, ast.Call) else n.bases if isinstance(n, ast.ClassDef) else []
             if not inside and any(isinstance(m, (ast.Name, ast.Attribute))
-                                  and "QAudioOutput" == (m.id if isinstance(m, ast.Name) else m.attr) for m in makes):
+                                  and made == (m.id if isinstance(m, ast.Name) else m.attr) for m in makes):
                 found.append(n.lineno)
-            own(n, inside or (isinstance(n, ast.FunctionDef) and n.name == "audio_output"), found)
+            own(n, inside or (isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name == maker), found)
         return found
     return [f"{where}:{line}" for where, text in sources.items() for line in own(ast.parse(text), False, [])]
 
 
-klopt(_loose_sounds({"a": "x = QAudioOutput(self)\nclass Y(QtMultimedia.QAudioOutput): pass\n"
-                          "def audio_output(w):\n return QAudioOutput(w)\ndef f():\n return M.QAudioOutput()\n"})
+klopt(_made_elsewhere({"a": "x = QAudioOutput(self)\nclass Y(QtMultimedia.QAudioOutput): pass\n"
+                            "def audio_output(w):\n return QAudioOutput(w)\ndef f():\n return M.QAudioOutput()\n"},
+                      "QAudioOutput", "audio_output")
       == ["a:1", "a:2", "a:6"], "sound: this check finds a QAudioOutput that is not made by audio_output()")
-_loose = _loose_sounds(_programs)
+_loose = _made_elsewhere(_programs, "QAudioOutput", "audio_output")
 klopt("def audio_output(" in _programs["bugos_speler.py"] and not _loose,
       f"B636: Music and Videos cannot freeze when a sound stops: every QAudioOutput comes from bugos_speler.audio_output "
       f"(others: {_loose})")
+
+# B667: a QMediaPlayer waits for a drive that has stopped answering, for good, and the window with it. bugos_speler.Player does
+# not, so that is the only one that makes a QMediaPlayer.
+_loose = _made_elsewhere(_programs, "QMediaPlayer", "Player")
+klopt(_made_elsewhere({"a": "class Player(Q):\n def f(s):\n  s.p = QMediaPlayer(s)\nx = QMediaPlayer(self)\n"}, "QMediaPlayer", "Player")
+      == ["a:4"] and "class Player(" in _programs["bugos_speler.py"] and not _loose,
+      f"B667: Music and Videos do not wait for a drive that stops while something plays from it: every QMediaPlayer is in a "
+      f"bugos_speler.Player (others: {_loose})")
 
 # B658: with Large text every size is 1.2 times as large, and each is rounded by itself. A circle of px(36) with a corner of
 # px(18) became 43 and 22: more than half, and then Qt draws no round corners at all. So half of a size is px(36) // 2.

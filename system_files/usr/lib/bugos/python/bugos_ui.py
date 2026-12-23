@@ -1426,6 +1426,11 @@ def uitvoeren(app: QApplication, venster: QWidget) -> int:
     if server is not None:
         server.close()   # wie nu start, krijgt een eigen venster in plaats van niets (U220)
     venster.hide()
+    if getattr(venster, "cannot_stop", None) and venster.cannot_stop():
+        # Something of it waits for a drive that does not answer, and Qt would wait for that here, for good (B667). What has
+        # to be saved is saved by now: closeEvent() did that.
+        _sys.stdout.flush()
+        os._exit(code)
     venster.deleteLater()
     del venster
     import gc
