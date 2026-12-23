@@ -364,7 +364,7 @@ _MARKS = dict.fromkeys([*map(ord, RICHTING), *range(0xDC80, 0xDD00)], "\ufffd") 
 
 def visible_name(name: str) -> str:
     """A file name for the screen, with a mark for each invisible character that changes the reading direction. With one of
-    those 'Invoice_<U+202E>fdp.exe' looks like 'Invoice_exe.pdf' (B128). Bureaublad.qml has the same list. The messages and
+    those 'Invoice_<U+202E>fdp.exe' looks like 'Invoice_exe.pdf' (B128). Shell.qml has the same list. The messages and
     questions of BugOS (Melding, Banner, VraagDialoog) and platte_tip do this themselves for their whole text."""
     return name.translate(_MARKS)
 

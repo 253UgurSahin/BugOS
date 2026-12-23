@@ -29,7 +29,7 @@ Classes:
 | `bugos-shell` (C++) | Qt6 Core, Gui, Qml, Quick, DBus | `qt6-qtbase`, `qt6-qtdeclarative` | a |
 | Taskbar on a layer, reserved space (`BUGOS_LAYERSHELL`) | layer-shell-qt ≥ 6.6 for per-screen layers | `layer-shell-qt` | a |
 | Glass taskbar blur (`BUGOS_BLUR`, optional) | KF6 WindowSystem | `kf6-kwindowsystem` | a |
-| Shell QML: `QtQuick.Shapes`, `QtQuick.Effects`, `Qt.labs.folderlistmodel` | Qt Declarative | `qt6-qtdeclarative` | a |
+| Shell QML: `QtQuick.Shapes`, `QtQuick.Effects` | Qt Declarative | `qt6-qtdeclarative` | a |
 | Task list (`Takenlijst.qml`, `import org.kde.taskmanager`) | libtaskmanager QML from plasma-workspace | `plasma-workspace` *(verify subpackage)* | a |
 | `org.kde.kirigami` (shell, plasmoids) | Kirigami | `kf6-kirigami` | a |
 | Live window previews (`LiveThumbnail.qml`, `org.kde.pipewire`) | kpipewire | `kpipewire` | a |

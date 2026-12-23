@@ -202,6 +202,8 @@ actions/16/pan-up-symbolic.svg
 actions/16/pan-up.svg
 actions/16/process-stop-symbolic.svg
 actions/16/process-stop.svg
+actions/16/remove-link-symbolic.svg
+actions/16/remove-link.svg
 actions/16/search-symbolic.svg
 actions/16/search.svg
 actions/16/settings-configure-symbolic.svg
@@ -508,6 +510,8 @@ actions/22/pan-up-symbolic.svg
 actions/22/pan-up.svg
 actions/22/process-stop-symbolic.svg
 actions/22/process-stop.svg
+actions/22/remove-link-symbolic.svg
+actions/22/remove-link.svg
 actions/22/search-symbolic.svg
 actions/22/search.svg
 actions/22/settings-configure-symbolic.svg
@@ -814,6 +818,8 @@ actions/scalable/pan-up-symbolic.svg
 actions/scalable/pan-up.svg
 actions/scalable/process-stop-symbolic.svg
 actions/scalable/process-stop.svg
+actions/scalable/remove-link-symbolic.svg
+actions/scalable/remove-link.svg
 actions/scalable/search-symbolic.svg
 actions/scalable/search.svg
 actions/scalable/settings-configure-symbolic.svg

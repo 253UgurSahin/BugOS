@@ -23,6 +23,8 @@ add_executable(bugos-shell
     src/schil.cpp
     src/outputorder.cpp
     src/clipboard.cpp
+    src/drives.cpp
+    src/desktopfiles.cpp
     src/instellingen.cpp
     src/systeemvak.cpp
     src/osd.cpp
@@ -63,6 +65,9 @@ install(TARGETS bugos-shell RUNTIME DESTINATION bin)
 # De test van het systeemvak (tools/test_shell_dbus.sh): alleen met -DBUGOS_TESTS=ON, niet in BugOS zelf.
 option(BUGOS_TESTS "Testprogramma's bouwen" OFF)
 if(BUGOS_TESTS)
+    # A drive that does not answer, also for a program that is started with it (LD_PRELOAD).
+    add_library(silentdrive SHARED test/silentdrive.cpp)
+    target_link_libraries(silentdrive PRIVATE ${CMAKE_DL_LIBS})
     add_executable(systeemvak-test test/systeemvak_test.cpp src/systeemvak.cpp src/activation.cpp)
     target_link_libraries(systeemvak-test PRIVATE Qt6::Core Qt6::Gui Qt6::Quick Qt6::DBus)
     # Een nagemaakte kglobalaccel: meldt de schil de Windows-toets aan, en opent hij dan het startmenu?
@@ -86,6 +91,9 @@ if(BUGOS_TESTS)
     add_executable(instellingen-test test/instellingen_test.cpp src/instellingen.cpp src/kdebestand.cpp src/plaatjes.cpp
         src/picturereader.cpp)
     target_link_libraries(instellingen-test PRIVATE Qt6::Core Qt6::Gui)
+    # What is in the desktop folder, also with a drive that does not answer.
+    add_executable(desktopfiles-test test/desktopfiles_test.cpp src/desktopfiles.cpp src/drives.cpp src/kdebestand.cpp)
+    target_link_libraries(desktopfiles-test PRIVATE silentdrive Qt6::Core)
     # Recently used apps: which systemd units are app starts, and the UnitNew signal from a stand-in user manager.
     add_executable(appstarts-test test/appstarts_test.cpp src/appstarts.cpp)
     target_link_libraries(appstarts-test PRIVATE Qt6::Core Qt6::DBus)

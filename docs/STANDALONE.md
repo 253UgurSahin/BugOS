@@ -45,7 +45,7 @@ Wayland-protocollen praat.
 | Meta-toets opent het startmenu | `org.kde.plasmashell /PlasmaShell activateLauncherMenu`, door `bugos-shell` zelf | 1 |
 | Systeemvak (StatusNotifierItem: Steam, Discord ...) | Eigen systeemvak: host, en zelf de watcher als kded er niet is; menu's via dbusmenu | 2 |
 | Window previews when you hover an app on the taskbar (Plasma's task manager tooltips) | `bugos-shell`: `WindowPreview.qml`, a card per window with a live picture (`LiveThumbnail.qml`: KWin's screencast protocol and kpipewire) | 5 |
-| Pictogrammen op het bureaublad | Eigen bureaublad: je bureaubladmap als pictogrammen, met een menu; select like Windows (a rectangle in the accent colour, Ctrl/Shift to add, Esc cancels, Ctrl+A) and move or delete several at once | 2 |
+| Pictogrammen op het bureaublad | Eigen bureaublad: je bureaubladmap als pictogrammen (`shell/src/desktopfiles.h`, which never waits for a network drive), met een menu; select like Windows (a rectangle in the accent colour, Ctrl/Shift to add, Esc cancels, Ctrl+A) and move or delete several at once | 2 |
 | Meerdere schermen | Taakbalk en bureaublad per scherm; menu's op het scherm waar je klikte | 2 |
 | Rechtermuisknopmenu's van de taakbalk | Start (Win+X), an app (New window, Pin to / Unpin from taskbar, Pin to / Unpin from Start, Close), an empty spot, the desktop (an app shortcut: Pin to Start, Pin to taskbar) | 2 |
 | Vastgezette apps op de taakbalk | `~/.config/bugos/taakbalk`, from the start menu, the task list and the desktop; drag an app on the taskbar to reorder it (Windows 11: the others slide aside), the new order is saved there | 2 |

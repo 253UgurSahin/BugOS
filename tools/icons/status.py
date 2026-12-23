@@ -278,6 +278,7 @@ ACTIES: list[tuple[list[str], str]] = [
     (["window-keep-above"], "boven-houden"), (["window-keep-below"], "onder-houden"),
     (["transform-move"], "verplaats"), (["transform-scale"], "schaal"),
     (["configure-shortcuts"], "sneltoetsen"), (["document-close"], "sluit-document"), (["go-jump"], "spring"),
+    (["remove-link"], "link-off"),   # a button in KDE's programs, and the sign on a broken shortcut on the desktop
     (["arrow-left-double"], "dubbel-links"), (["arrow-right-double"], "dubbel-rechts"),
 ]
 

@@ -126,6 +126,7 @@ KNOPPEN: dict[str, callable] = {
     "sneltoetsen": l("toetsenbord"),
     "sluit-document": lambda r: Stuk(_doc_rand() + _p("M9.5 12.5L14.5 17.5M14.5 12.5L9.5 17.5")),
     "spring": p("M4.5 18.5C4.5 12 8.5 8 15 8H19.5", "M16 4.5L19.5 8L16 11.5"),
+    "link-off": p("M9 17H7A5 5 0 0 1 7 7H9M15 7H17A5 5 0 0 1 17 17H15", "M5 20L19 4"),   # as in Files (bugos_files_links.py)
     "dubbel-links": p("M11.5 6L5.5 12L11.5 18", "M18.5 6L12.5 12L18.5 18"),
     "dubbel-rechts": p("M12.5 6L18.5 12L12.5 18", "M5.5 6L11.5 12L5.5 18"),
 }

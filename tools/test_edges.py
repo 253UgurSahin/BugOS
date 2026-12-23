@@ -1456,5 +1456,11 @@ for _f in sorted((ROOT / "system_files" / "usr").rglob("*")):
             _r.append(f"{_f.relative_to(ROOT)}:{_n.lineno}")   # (the two left out: from the bus itself, and a connection to one program)
 klopt(not _r, "X027: programs only take a signal from the program that should send it" + (f": {_r}" if _r else ""))
 
+# B679: the shell (C++) and the apps (Python) agree on which drives are over the network: such a drive can keep whoever asks it something waiting.
+from bugos_network_mounts import NETWORK_FS  # noqa: E402
+_cpp = re.search(r"QSet<QByteArray> network\{(.*?)\}", (ROOT / "shell/src/drives.cpp").read_text(encoding="utf-8"), re.S)
+_r = NETWORK_FS ^ set(re.findall(r'"([^"]+)"', _cpp[1]))
+klopt(not _r, "B679: the shell knows the same network drives as the apps" + (f": not in both: {sorted(_r)}" if _r else ""))
+
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)

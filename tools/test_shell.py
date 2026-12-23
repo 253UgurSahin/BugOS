@@ -32,7 +32,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["QML_XHR_ALLOW_FILE_READ"] = "1"
 
 from PySide6.QtCore import (  # noqa: E402
-    Q_ARG, Q_RETURN_ARG, Property, QAbstractListModel, QMetaObject, QModelIndex, QObject, Qt, QTimer, QUrl, Signal, Slot,
+    Q_ARG, Q_RETURN_ARG, Property, QAbstractListModel, QFileSystemWatcher, QMetaObject, QModelIndex, QObject, Qt, QTimer, QUrl, Signal, Slot,
 )
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeyEvent, QPainter, QPixmap  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
@@ -343,15 +343,6 @@ class NepInstellingen(QObject):
     def appBestaat(self, launcher):  # noqa: N802
         return launcher not in self.ontbreekt
 
-    # Like the real one: the Name= of a .desktop file (no translations needed here).
-    @Slot(str, result=str)
-    def desktopNaam(self, pad):  # noqa: N802
-        try:
-            regels = Path(pad).read_text(encoding="utf-8").splitlines()
-        except OSError:
-            return ""
-        return next((r[5:] for r in regels if r.startswith("Name=")), "")
-
     # Like the real one (shell/test/instellingen_test.cpp tests that one): your own photo stays; otherwise the Dot in
     # light, dark, or with true black (zwart, only in dark) its true-black version. Remembers how it was asked.
     gevraagd: list[tuple[bool, bool]] = []
@@ -367,6 +358,74 @@ class NepInstellingen(QObject):
             return gekozen
         pakket = ROOT / "system_files/usr/share/wallpapers/bugos/contents"
         return str(pakket / ("images_black" if donker and zwart else "images_dark" if donker else "images") / "3840x2160.jpg")
+
+
+class FakeDesktopFiles(QAbstractListModel):
+    """What is on the desktop (shell/src/desktopfiles.h; shell/test/desktopfiles_test.cpp tests the real one). marks: which name has which
+    mark, and icons: which name has which icon."""
+    changed = Signal()
+    ROLES = ("fileName", "filePath", "fileIsDir", "likeFolder", "title", "icon", "mark", "target")
+
+    def __init__(self, folder: Path):
+        super().__init__()
+        self.folder, self.rows, self.reads = folder, [], 0
+        self.marks: dict[str, str] = {}
+        self.icons: dict[str, str] = {}
+        self._watcher = QFileSystemWatcher([str(folder)])
+        self._watcher.directoryChanged.connect(self.look)
+        self.look()
+
+    count = Property(int, lambda self: len(self.rows), notify=changed)
+
+    def _row(self, path: Path) -> dict:
+        name, mark = path.name, self.marks.get(path.name, "")
+        title = re.search(r"^Name=(.*)", path.read_text(), re.M) if name.endswith(".desktop") else None
+        folder = path.is_dir() or mark != "" and "." not in name
+        kind = "folder" if folder else "type:text/plain" if name.endswith(".txt") else "type:application/octet-stream"
+        return dict(zip(self.ROLES, (name, str(path), path.is_dir(), folder, title[1] if title else "", self.icons.get(name, kind), mark,
+                                     os.path.normpath(self.folder / os.readlink(path)) if path.is_symlink() else ""), strict=True))
+
+    def look(self, *_):
+        rows = sorted((self._row(p) for p in self.folder.iterdir() if not p.name.startswith(".")),
+                      key=lambda r: (not r["likeFolder"], r["fileName"].lower()))
+        for i in reversed([i for i, r in enumerate(self.rows) if r["fileName"] not in [r["fileName"] for r in rows]]):
+            self.beginRemoveRows(QModelIndex(), i, i)
+            del self.rows[i]
+            self.endRemoveRows()
+        for i, row in enumerate(rows):
+            was = next((n for n, r in enumerate(self.rows) if r["fileName"] == row["fileName"]), -1)
+            if was < 0:
+                self.beginInsertRows(QModelIndex(), i, i)
+                self.rows.insert(i, row)
+                self.endInsertRows()
+            elif was > i:   # (it is a folder now)
+                self.beginMoveRows(QModelIndex(), was, was, QModelIndex(), i)
+                self.rows.insert(i, self.rows.pop(was))
+                self.endMoveRows()
+            self.rows[i] = row
+            self.dataChanged.emit(self.index(i), self.index(i))
+        self.changed.emit()
+
+    def rowCount(self, _parent=QModelIndex()):  # noqa: N802
+        return len(self.rows)
+
+    def roleNames(self):  # noqa: N802
+        return {Qt.ItemDataRole.UserRole + 1 + i: name.encode() for i, name in enumerate(self.ROLES)}
+
+    def data(self, index, role):
+        return self.rows[index.row()][self.ROLES[role - Qt.ItemDataRole.UserRole - 1]]
+
+    @Slot(int, str, result="QVariant")
+    def get(self, row, role):
+        return self.rows[row][role]
+
+    @Slot(str, result=str)
+    def markOf(self, path):  # noqa: N802
+        return next((r["mark"] for r in self.rows if r["filePath"] == path), "")
+
+    @Slot()
+    def read(self):
+        self.reads += 1
 
 
 class NepSysteemvak(QAbstractListModel):
@@ -637,6 +696,10 @@ ctx.setContextProperty("opdracht", opdracht)
 ctx.setContextProperty("schil", schil)
 ctx.setContextProperty("meldingen", meldingen)
 ctx.setContextProperty("instellingen", instellingen)
+desktop_files = FakeDesktopFiles(BUREAUBLAD)
+desktop_files.icons["Boodschappen.txt"] = "/games/100% Orange #1? & co/a b.png"   # (B117)
+desktop_files.look()
+ctx.setContextProperty("desktopFiles", desktop_files)
 ctx.setContextProperty("systeemvak", systeemvak)
 ctx.setContextProperty("osd", osd)
 ctx.setContextProperty("schermkeuze", schermkeuze)
@@ -1551,13 +1614,12 @@ while pictogrammen is not None and pictogrammen.property("count") < 3 and _t.mon
 klopt(pictogrammen is not None and pictogrammen.property("count") == 3,
       f"het bureaublad toont de bestanden uit je bureaubladmap ({pictogrammen.property('count') if pictogrammen else None})")
 # B117: Qt gives a % in a path to the icon provider (Pictogram in main.cpp) as %25, and it opened that: the starter of the
-# game "100% Orange Juice" and a folder "50% off" had a general icon. (The path of this desktop has a # and a %20 in it.
-# tools/test_shell_dbus.sh asks the real provider.)
-_asked117 = {i.removeprefix("bestand:") for i in NepPictogram.asked if i.startswith("bestand:")}
+# game "100% Orange Juice" had a general icon. (tools/test_shell_dbus.sh asks the real provider.)
+_asked117 = set(NepPictogram.asked)
 if "QUrl::fromPercentEncoding(" in (ROOT / "shell/src/main.cpp").read_text():
     _asked117 = {QUrl.fromPercentEncoding(i.encode()) for i in _asked117}
-klopt(_asked117 == {str(p) for p in BUREAUBLAD.iterdir() if not p.name.startswith(".")},
-      f"B117: every file on the desktop gets its own icon, whatever its path is ({_asked117})")
+_icons117 = {r["icon"] for r in desktop_files.rows}
+klopt(len(_icons117) == 3 and _icons117 <= _asked117, f"B117: every file on the desktop gets its own icon, whatever the path of that is ({_icons117})")
 if FOTO and bb is not None:
     bb.grabWindow().scaled(960, 600).save(f"{FOTO}/bureaublad.png")
 exe = str(BUREAUBLAD / "Setup.exe")
@@ -2012,6 +2074,76 @@ _named = next((i.property("naam") for i in pictogrammen.childItems() if i.object
 klopt(_named == "Invoice_" + "\ufffd" * 12 + "fdp.exe",
       f"desktop: a character that turns a name around is shown as a mark ({ascii(_named)})")
 _turned.unlink()
+_eind = _t.monotonic() + 3
+while pictogrammen.property("count") > 3 and _t.monotonic() < _eind:
+    wacht(50)
+# B679: a shortcut to a drive that does not answer, and one that leads nowhere, have the sign and the words of Files; the list itself is
+# DesktopFiles (shell/test/desktopfiles_test.cpp). Such a folder stands where it stood and nothing can be dropped in it, and opening it
+# says at once why that does not work.
+from PySide6.QtGui import QAccessible  # noqa: E402
+from PySide6.QtQml import QQmlExpression  # noqa: E402
+for _n679, _to679 in (("Holiday", "nas/Holiday"), ("Report.odt", "../gone/Report.odt")):
+    (BUREAUBLAD / _n679).symlink_to(_to679)
+_eind = _t.monotonic() + 3
+while pictogrammen.property("count") < 5 and _t.monotonic() < _eind:
+    wacht(50)
+
+
+def _item679(name: str) -> dict:
+    """The icon of this file: its sign, how dark the drawing on that is, and what a screen reader says."""
+    item = next(i for i in pictogrammen.childItems() if i.objectName() == f"pictogram:{name}")
+    sign = next(i for i in item.childItems() if i.objectName() == "bureaubladTeken")
+    middle, picture = sign.mapToScene(QPointF(sign.width() / 2, sign.height() / 2)).toPoint(), bb.grabWindow()
+    drawing = next(i for i in sign.childItems() if i.metaObject().className().startswith("QQuickImage"))
+    return {"sign": sign.isVisible(), "icon": QUrl(drawing.property("source")).toString().removeprefix("image://icon/"),
+            "dark": min(picture.pixelColor(middle.x() + x, middle.y() + y).lightness() for x in range(-5, 6) for y in range(-5, 6)),
+            "words": QAccessible.queryAccessibleInterface(item).text(QAccessible.Text.Description),
+            "at": item.mapToScene(QPointF(item.width() / 2, 40)).toPoint(), "below": round(item.y() + item.height())}
+
+
+_plain679 = {n: _item679(n) for n in ("Holiday", "Foto's", "Setup.exe")}
+desktop_files.marks = {"Holiday": "silent", "Report.odt": "nowhere"}
+desktop_files.look()
+wacht(200)
+_silent679, _nowhere679 = _item679("Holiday"), _item679("Report.odt")
+_red679, _amber679 = (QQmlExpression(ctx, root, f"String(o.{c})").evaluate()[0] for c in ("fout", "letOp"))
+if FOTO:
+    bb.grabWindow().save(f"{FOTO}/bureaublad-tekens.png")
+klopt(not any(i["sign"] or i["words"] for i in _plain679.values()), f"B679: an ordinary file or folder has no sign ({_plain679})")
+klopt(_silent679["sign"] and _silent679["icon"] == f"dialog-close?fill={_red679[1:]}" and _silent679["dark"] < 60
+      and _silent679["words"] == "Drive not responding",
+      f"B679: a drive that does not answer: a red cross, and 'Drive not responding' ({_silent679})")
+klopt(_nowhere679["sign"] and _nowhere679["icon"] == f"remove-link?fill={_amber679[1:]}" and _nowhere679["dark"] < 60
+      and (ROOT / "system_files/usr/share/icons/BugOS/actions/22/remove-link.svg").is_file()
+      and _nowhere679["words"] == f"Broken shortcut to {TMP / 'gone' / 'Report.odt'}", f"B679: a shortcut that leads nowhere: a broken link, and where to ({_nowhere679})")
+_after679 = indeling()
+klopt(_after679["Foto's"] == [0, 0] and _after679["Holiday"] == [0, 1] and laat_los("Report.odt", *_after679["Holiday"]) == "plek"
+      and laat_los("Report.odt", 2, 2) == "plek", f"B679: it stands with the folders, and nothing goes in a folder on such a drive ({_after679})")
+_silent679, _nowhere679 = _item679("Holiday"), _item679("Report.odt")
+QTest.mouseMove(bb, _silent679["at"])
+wacht(800)
+_tip679 = (uitleg_v.isVisible(), uitleg_tekst.property("text"), schil.plekken[-1][1])
+QTest.mouseMove(bb, _nowhere679["at"])
+wacht(100)
+_tips679 = [_tip679, (uitleg_v.isVisible(), uitleg_tekst.property("text"), schil.plekken[-1][1])]
+QTest.mouseMove(bb, _plain679["Setup.exe"]["at"])
+wacht(300)
+klopt(_tips679 == [(True, i["words"], i["below"]) for i in (_silent679, _nowhere679)] and not uitleg_v.isVisible(),
+      f"B679: point at it, and those words are below it ({_tips679})")
+opdracht.uitgevoerd.clear()
+meldingen.eigen.clear()
+desktop_files.reads = 0
+for _n679 in ("Holiday", "Report.odt", "Foto's"):
+    roep(root, "openBestand", str(BUREAUBLAD / _n679))
+wacht()
+klopt([m[:2] for m in meldingen.eigen] == [("Could not open", "'Holiday' is on a drive that is not responding.")] and desktop_files.reads == 1
+      and [o[0] for o in opdracht.uitgevoerd if "--open" in o[0]] == [["bugos-start-data", "--open", str(BUREAUBLAD / n)] for n in ("Report.odt", "Foto's")],
+      f"B679: opening what is on that drive says so at once, and looks again; the helper opens the rest ({meldingen.eigen}, {opdracht.uitgevoerd})")
+meldingen.eigen.clear()
+opdracht.uitgevoerd.clear()
+desktop_files.marks.clear()
+for _n679 in ("Holiday", "Report.odt"):
+    (BUREAUBLAD / _n679).unlink()
 _eind = _t.monotonic() + 3
 while pictogrammen.property("count") > 3 and _t.monotonic() < _eind:
     wacht(50)
@@ -3928,12 +4060,12 @@ def every_text() -> dict:
     """What the shell shows in every part of it that has text, one menu after the other."""
     root.sluitAlles()
     meldingen.zet_geschiedenis([_card], 1)
-    roep(root, "uitlegBij", "Files, two windows", 300, None, None)
+    roep(root, "uitlegBij", "Files, two windows", 300, None, None, None)
     wacht(700)
     osd.toon("audio-volume-high", "", 40)
     wacht(150)
     out = written("paneel", "bureaublad", "meldingVenster", "osdVenster", "uitlegVenster")
-    roep(root, "uitlegBij", "", 0, None, None)
+    roep(root, "uitlegBij", "", 0, None, None, None)
     roep(root, "toon", "kalender", None)
     wacht(250)
     out |= written("kalenderVenster", "meldingenCentrum")

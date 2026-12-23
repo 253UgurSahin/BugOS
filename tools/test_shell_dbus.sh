@@ -199,39 +199,93 @@ echo "$fouten fout(en)."
 [ "$fouten" -eq 0 ]
 ' || exit 1
 
-# The icon of a file on the desktop, asked for as Bureaublad.qml does (B117). Every starter here has the same picture of 32
-# pixels as its icon; a file that is not found gets a general icon of the size that was asked for (48), or none at all.
+# The icon of a file on the desktop, asked for as Bureaublad.qml does (B117). Every starter here has a picture of 32 pixels as its icon;
+# one that is not found gets a general icon of the size that was asked for (48), or none at all.
 echo "--- the icons of files on the desktop"
-mkdir -p "$TMP/desk"
+mkdir -p "$TMP/desk/Desktop" "$TMP/pictures"
 names=("plain" "100% Orange Juice" "50%20off" "C# notes" "What?fill=ffffff" "café & co")
 for name in "${names[@]}"; do
-    printf '[Desktop Entry]\nType=Application\nIcon=%s\n' "$ROOT/branding/png/bugos-icon-32.png" >"$TMP/desk/$name.desktop"
+    cp "$ROOT/branding/png/bugos-icon-32.png" "$TMP/pictures/$name.png"
+    printf '[Desktop Entry]\nType=Application\nIcon=%s\n' "$TMP/pictures/$name.png" >"$TMP/desk/Desktop/$name.desktop"
 done
 cat >"$TMP/icons.qml" <<EOF
 import QtQuick
-import Qt.labs.folderlistmodel
 Window {
     visible: true
-    FolderListModel { id: files; folder: "file://$TMP/desk"; nameFilters: ["*.desktop"] }
     Repeater {
-        model: files
+        model: desktopFiles
         Image {
-            required property string filePath
+            required property string icon
             required property string fileName
-            source: "image://icon/bestand:" + encodeURIComponent(filePath)
+            source: "image://icon/" + encodeURIComponent(icon)
             sourceSize { width: 48; height: 48 }
             Component.onCompleted: console.log("icon " + implicitWidth + " " + fileName)
         }
     }
 }
 EOF
-QT_QPA_PLATFORM=offscreen timeout 20 "$BIN" --geen-dbus --qml "$TMP/icons.qml" --stop-na 1500 >"$TMP/icons" 2>&1
+HOME="$TMP/desk" XDG_CONFIG_HOME="$TMP/desk" QT_QPA_PLATFORM=offscreen \
+    timeout 20 "$BIN" --geen-dbus --qml "$TMP/icons.qml" --stop-na 1500 >"$TMP/icons" 2>&1
 wrong=0
 for name in "${names[@]}"; do
     grep -qxF "qml: icon 32 $name.desktop" "$TMP/icons" || { echo "FOUT  B117: the icon of '$name.desktop'"; wrong=1; }
 done
 [ "$wrong" -eq 0 ] || { cat "$TMP/icons"; exit 1; }
-echo "OK    B117: a file on the desktop gets its own icon, also with a %, a # or a ? in its name"
+echo "OK    B117: a file on the desktop gets its own icon, also with a %, a # or a ? in the name of that"
+
+# A shortcut on the desktop to a network drive that is off (B679): whoever asks what it is waits, sometimes for good. No icon showed, and
+# as soon as a file arrived the shell stood still: no taskbar, no Start. Here the drive is a folder of silentdrive.cpp.
+SILENT="$(dirname "$BIN")/libsilentdrive.so"
+if [ -e "$SILENT" ]; then
+    echo "--- the desktop with a drive that does not answer"
+    mkdir -p "$TMP/home/Desktop/Steam games" "$TMP/home/config" "$TMP/nas/photos" "$TMP/proc/self"
+    echo x >"$TMP/home/Desktop/notes.txt"
+    ln -s "$TMP/nas/photos" "$TMP/home/Desktop/Holiday photos"
+    echo "90 25 0:77 / $TMP/nas rw,nosuid,nodev shared:9 - fuse.sshfs you@nas:/ rw,user_id=1000" >"$TMP/proc/self/mountinfo"
+    : >"$TMP/nas.off"
+    cat >"$TMP/desktop.qml" <<EOF
+import QtQuick
+import "file://$ROOT/system_files/usr/share/bugos/shell"
+Bureaublad {
+    id: desktop
+    hoofd: true
+    r: QtObject {
+        property var o: null
+        property bool donker: false
+        property bool paneelBoven: false
+        property int paneelRuimte: 48
+        property real schaal: 1
+        property string achtergrondBeeld: ""
+        signal hernoemPictogram(string pad)
+        function tr(nl, en) { return en }
+        function visibleText(text) { return text }
+    }
+    property int seen: 0
+    Timer {
+        interval: 100; running: true; repeat: true
+        onTriggered: console.log("desktop " + (++desktop.seen) + ": " + Object.keys(desktop.indeling).sort().join(", ") + ".")
+    }
+}
+EOF
+    HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home/config" BUGOS_PROC="$TMP/proc" SILENT_DRIVE="$TMP/nas" LD_PRELOAD="$SILENT" \
+        QT_QPA_PLATFORM=offscreen "$BIN" --geen-dbus --qml "$TMP/desktop.qml" --stop-na 6000 >"$TMP/desktop" 2>&1 & pid=$!
+    says() { for _ in $(seq 50); do grep -q "^qml: desktop [0-9]*: $1\.\$" "$TMP/desktop" && return 0; sleep 0.1; done; return 1; }
+    wrong=""
+    says "Holiday photos, Steam games, notes.txt" || wrong="$wrong; the icons do not show"
+    echo x >"$TMP/home/Desktop/download.iso"
+    says "Holiday photos, Steam games, download.iso, notes.txt" || wrong="$wrong; no icon for a file that arrives"
+    count="$(grep -c "^qml: desktop" "$TMP/desktop")"
+    sleep 1
+    [ "$(grep -c "^qml: desktop" "$TMP/desktop")" -gt "$count" ] || wrong="$wrong; the shell stands still"
+    rm "$TMP/nas.off"
+    wait "$pid" || wrong="$wrong; it did not stop by itself"
+    [ -z "$wrong" ] || { echo "FOUT  B679:${wrong#;}"; grep -v "^qml: desktop" "$TMP/desktop" | head; grep "^qml: desktop" "$TMP/desktop" | tail -2; exit 1; }
+    echo "OK    a shortcut to a drive that does not answer: every icon is there, also of a file that arrives, and the shell goes on"
+    # What is on the desktop from close by (shell/test/desktopfiles_test.cpp).
+    QT_QPA_PLATFORM=offscreen "$(dirname "$BIN")/desktopfiles-test" || exit 1
+else
+    echo "(no libsilentdrive.so next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
+fi
 
 # The player chooses the cover of what is playing, and a web page does that for a browser. QML reads whatever comes, to the end, on the one
 # thread that reads every photo: after a JPEG that never ends the desktop showed no wallpaper and no picture in a notification (B638).

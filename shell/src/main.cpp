@@ -11,6 +11,7 @@
 
 #include "appstarts.h"
 #include "clipboard.h"
+#include "desktopfiles.h"
 #include "gamepads.h"
 #include "instellingen.h"
 #include "kdeglobaal.h"
@@ -29,14 +30,12 @@
 #include <QDir>
 #include <QLockFile>
 #include <QStandardPaths>
-#include <QFileInfo>
 #include <QGuiApplication>
 #include <QDBusConnection>
 #include <QIcon>
 #include <QMimeDatabase>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
-#include <QSettings>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlNetworkAccessManagerFactory>
@@ -54,26 +53,11 @@ static QIcon themeIcon(const QString &name, const QIcon &other = QIcon())
 }
 
 // image://icon/<naam of pad>: een pictogram uit het thema (QIcon::fromTheme), of een bestand.
-// image://icon/bestand:<pad>: het pictogram van een bestand op het bureaublad (een starter: zijn eigen Icon=,
-// een map: een map, anders het pictogram van de soort bestand).
-static QIcon bestandIcoon(const QString &pad, const QSize &maat)
+// image://icon/type:<kind>: that of a kind of file (application/pdf), for the files on the desktop (desktopfiles.h).
+static QIcon typeIcon(const QString &type)
 {
-    const QFileInfo info(pad);
-    if (info.isDir())
-        return QIcon::fromTheme(QStringLiteral("folder"));
-    // Only a regular file is read (a pipe named *.desktop would make QSettings wait for a writer).
-    if (pad.endsWith(QLatin1String(".desktop")) && info.isFile() && info.size() <= Plaatjes::MAX_BYTES) {
-        QSettings starter(pad, QSettings::IniFormat);
-        const QString naam = starter.value(QStringLiteral("Desktop Entry/Icon")).toString();
-        if (naam.startsWith(QLatin1Char('/')))
-            return QIcon(QPixmap::fromImage(Plaatjes::fromPath(naam, maat)));
-        if (!naam.isEmpty())
-            return themeIcon(naam);
-    }
-    static QMimeDatabase soorten;
-    const QMimeType soort = soorten.mimeTypeForFile(info);
-    return QIcon::fromTheme(soort.iconName(), QIcon::fromTheme(soort.genericIconName(),
-                                                               QIcon::fromTheme(QStringLiteral("text-x-generic"))));
+    const QMimeType kind = QMimeDatabase().mimeTypeForName(type);
+    return QIcon::fromTheme(kind.iconName(), QIcon::fromTheme(kind.genericIconName(), QIcon::fromTheme(QStringLiteral("text-x-generic"))));
 }
 
 // Line icons (BugOS and Breeze) draw their strokes in the light theme's text colour; KDE's icon loader recolours them
@@ -144,8 +128,8 @@ public:
             return pm;
         }
         QIcon ic;
-        if (id.startsWith(QLatin1String("bestand:")))
-            ic = bestandIcoon(id.mid(8), QSize(b, h));
+        if (id.startsWith(QLatin1String("type:")))
+            ic = typeIcon(id.mid(5));
         else if (id.startsWith(QLatin1Char('/'))) {
             // A path from an app: only a regular file is read (Plaatjes::fromPath). Never QIcon(path) or
             // QIcon::fromTheme(path): both open whatever is there, and a pipe makes the whole shell wait.
@@ -262,6 +246,7 @@ int main(int argc, char *argv[])
     Meldingen meldingen;
     Schil schil;
     Instellingen instellingen;
+    DesktopFiles desktopFiles(instellingen.bureaubladMap());
     KdeGlobaal kdeGlobaal;   // SingleClick and AnimationDurationFactor from kdeglobals, live
     Osd osd;
     Systeemvak systeemvak(QDBusConnection::sessionBus());
@@ -306,6 +291,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("meldingen"), &meldingen);
     engine.rootContext()->setContextProperty(QStringLiteral("schil"), &schil);
     engine.rootContext()->setContextProperty(QStringLiteral("instellingen"), &instellingen);
+    engine.rootContext()->setContextProperty(QStringLiteral("desktopFiles"), &desktopFiles);
     engine.rootContext()->setContextProperty(QStringLiteral("kdeGlobaal"), &kdeGlobaal);
     engine.rootContext()->setContextProperty(QStringLiteral("systeemvak"), &systeemvak);
     engine.rootContext()->setContextProperty(QStringLiteral("osd"), &osd);

@@ -11,12 +11,12 @@
 //   rechtermuisknop op een pictogram: Openen, Openen in quarantaine (een programma), Tonen in Bestanden, Rename, Weggooien
 //   the keyboard: arrows, Home, End and letters choose, Space selects, Enter, Delete, F2 and the menu key (toets)
 //   rechtermuisknop op het bureaublad: Achtergrond wijzigen, Beeldscherm, Pictogrammen op volgorde, Bureaubladmap
+//   a shortcut that leads nowhere, or to a drive that does not answer, has the same sign as in Files (markWords)
 //
 // De plekken staan in ~/.config/bugos/bureaublad-plekken: {"naam": [kolom, rij]}. Een nieuw bestand (of een plek die
 // na een kleiner scherm buiten beeld valt) komt op de eerste vrije plek, van linksboven naar beneden.
 import QtQuick
 import QtQuick.Window
-import Qt.labs.folderlistmodel
 
 LaagVenster {
     id: bureaublad
@@ -46,7 +46,7 @@ LaagVenster {
     property var plekken: ({})      // bewaard: naam -> [kolom, rij]
     property var indeling: ({})     // waar elk pictogram nu staat: naam -> [kolom, rij]
     property var bezetting: ({})    // "kolom,rij" -> naam
-    property var info: ({})         // naam -> { pad, map }
+    property var info: ({})         // naam -> { pad, map (you can drop something in it), likeFolder (it is sorted as one) }
 
     function leesPlekken() {
         let p = {}
@@ -67,11 +67,24 @@ LaagVenster {
                && p[0] >= 0 && p[1] >= 0 && p[0] < kolommen && p[1] < rijen
     }
 
-    // A launcher (.desktop) shows its own name, like KDE's desktop does; without one, the file name. A character that turns the
-    // rest of a name around is shown as a mark (visible_name in bugos_base.py).
-    function shownName(fileName, filePath) {
-        return (fileName.endsWith(".desktop") ? (instellingen.desktopNaam(filePath) || fileName.slice(0, -8)) : fileName)
-            .replace(/[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, "\ufffd")
+    // The files in your desktop folder, on the main screen only. The shell reads them (shell/src/desktopfiles.h) in a thread: nothing here
+    // waits for a drive.
+    readonly property var bestanden: hoofd && typeof desktopFiles !== "undefined" ? desktopFiles : null
+    onBestandenChanged: herindelen()
+    Connections {
+        target: bureaublad.bestanden
+        function onChanged() { bureaublad.herindelen() }
+    }
+
+    // A launcher (.desktop) shows its own name (title), like KDE's desktop does; without one, the file name.
+    function shownName(fileName, title) {
+        return r.visibleText(title || (fileName.endsWith(".desktop") ? fileName.slice(0, -8) : fileName))
+    }
+    // What the sign on an icon means, in the words of Files (bugos_files_links.py); "": it has none.
+    function markWords(mark, target) {
+        return mark === "silent" ? r.tr("Schijf reageert niet", "Drive not responding")
+             : mark === "nowhere" ? r.visibleText(r.tr("Kapotte snelkoppeling naar {target}", "Broken shortcut to {target}").replace("{target}", () => target))
+             : ""
     }
     // Names in the order of Files: capitals and accents do not matter, and a number is a number (photo 2 before photo 10).
     function sortKey(name) { return name.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "").split(/(\d+)/) }
@@ -90,13 +103,13 @@ LaagVenster {
         if (typeof schil === "undefined")   // called later (vraagHerindelen), and this desktop went away with its screen meanwhile
             return
         const namen = [], nieuwInfo = {}, keys = {}
-        for (let i = 0; i < bestanden.count; i++) {
-            const naam = bestanden.get(i, "fileName"), pad = bestanden.get(i, "filePath")
+        for (let i = 0; bestanden !== null && i < bestanden.count; i++) {
+            const naam = bestanden.get(i, "fileName")
             namen.push(naam)
-            nieuwInfo[naam] = { pad: pad, map: bestanden.get(i, "fileIsDir") === true }
-            keys[naam] = sortKey(shownName(naam, pad))
+            nieuwInfo[naam] = { pad: bestanden.get(i, "filePath"), map: bestanden.get(i, "fileIsDir"), likeFolder: bestanden.get(i, "likeFolder") }
+            keys[naam] = sortKey(shownName(naam, bestanden.get(i, "title")))
         }
-        namen.sort((a, b) => nieuwInfo[b].map - nieuwInfo[a].map || compareKeys(keys[a], keys[b]) || (a < b ? -1 : 1))
+        namen.sort((a, b) => nieuwInfo[b].likeFolder - nieuwInfo[a].likeFolder || compareKeys(keys[a], keys[b]) || (a < b ? -1 : 1))
         const bezet = {}, uit = {}
         for (const naam of namen) {
             const p = plekken[naam]
@@ -463,8 +476,6 @@ LaagVenster {
     Component.onCompleted: leesPlekken()
 
     // ------------------------------------------------------------------------------------- wat je ziet
-    // A path as a URL: a name can have a # or a ? in it, or %20.
-    function urlVan(pad) { return pad === "" ? "" : "file://" + pad.split("/").map(encodeURIComponent).join("/") }
     Image {
         anchors.fill: parent
         source: bureaublad.r.achtergrondBeeld === "" ? "" : "image://photo/" + encodeURIComponent(bureaublad.r.achtergrondBeeld)
@@ -514,28 +525,6 @@ LaagVenster {
             if (mouse.button === Qt.RightButton)
                 bureaublad.r.bureaubladMenu(bureaublad.screen, mouse.x, mouse.y, "")
         }
-    }
-
-    FolderListModel {
-        id: bestanden
-        // Qt (6.12) takes the path in this URL for a URL once more, so a %, a # or a ? has to be in it twice. Not yet when it
-        // starts: then it looks for the folder itself, and shows the home folder when it does not see it.
-        property bool begonnen: false
-        Component.onCompleted: begonnen = true
-        folder: {
-            const pad = instellingen.bureaubladMap
-            return !bureaublad.hoofd ? ""
-                 : bureaublad.urlVan(begonnen ? pad.replace(/[%#?]/g, c => encodeURIComponent(c)) : pad)
-        }
-        showDirsFirst: true
-        showHidden: false
-        sortField: FolderListModel.Name
-        onCountChanged: bureaublad.vraagHerindelen()
-        onStatusChanged: bureaublad.vraagHerindelen()
-        onRowsInserted: bureaublad.vraagHerindelen()
-        onRowsRemoved: bureaublad.vraagHerindelen()
-        onModelReset: bureaublad.vraagHerindelen()
-        onDataChanged: bureaublad.vraagHerindelen()   // een andere naam op dezelfde plek in de lijst
     }
 
     // Iets uit een ander venster (Bestanden, een stick) hierheen gesleept.
@@ -633,13 +622,16 @@ LaagVenster {
 
         Repeater {
             id: lijst
-            model: bestanden
+            model: bureaublad.bestanden
             delegate: Item {
                 id: pictogram
                 required property int index
                 required property string fileName
                 required property string filePath
-                required property bool fileIsDir
+                required property string title
+                required property string icon
+                required property string mark
+                required property string target
                 objectName: "pictogram:" + fileName
                 readonly property var plek: bureaublad.indeling[fileName] || [0, 0]
                 x: bureaublad.rand + plek[0] * bureaublad.celB
@@ -652,9 +644,15 @@ LaagVenster {
                 readonly property bool huidig: pictogrammen.gekozen === fileName
                 onHuidigChanged: if (huidig) focus = true
                 Component.onCompleted: if (huidig) focus = true
-                readonly property string naam: bureaublad.shownName(fileName, filePath)
+                readonly property string naam: bureaublad.shownName(fileName, title)
+                readonly property string markWords: bureaublad.markWords(mark, target)
+                // Those words below it, when you point at it.
+                readonly property string tooltip: muis.containsMouse && !muis.pressed ? markWords : ""
+                onTooltipChanged: bureaublad.r.uitlegBij(tooltip, x + width / 2, bureaublad.screen, pictogram, y + height)
+                Component.onDestruction: if (tooltip !== "") bureaublad.r.uitlegBij("", 0, null, pictogram)
                 Accessible.role: Accessible.ListItem
                 Accessible.name: naam
+                Accessible.description: markWords
                 Accessible.focusable: true
                 Accessible.selectable: true
                 Accessible.selected: gekozen
@@ -685,7 +683,25 @@ LaagVenster {
                     y: 6
                     width: 48; height: 48
                     sourceSize.width: 96; sourceSize.height: 96
-                    source: "image://icon/bestand:" + encodeURIComponent(pictogram.filePath)
+                    source: "image://icon/" + encodeURIComponent(pictogram.icon)
+                }
+                Rectangle {   // the sign: a round badge on the bottom right, as in Files
+                    objectName: "bureaubladTeken"
+                    readonly property color signColour: pictogram.mark === "silent" ? (bureaublad.r.o ? bureaublad.r.o.fout : "#C8213A")
+                                                                                    : (bureaublad.r.o ? bureaublad.r.o.letOp : "#8F5600")
+                    visible: pictogram.mark !== ""
+                    anchors { right: plaatje.right; bottom: plaatje.bottom; margins: -4 }
+                    width: 22; height: 22
+                    radius: 11
+                    color: bureaublad.r.o ? bureaublad.r.o.vlak : "white"
+                    border { width: 1; color: bureaublad.r.o ? bureaublad.r.o.randSterk : "#D5D0D0" }
+                    Image {
+                        anchors.centerIn: parent
+                        width: 15; height: 15
+                        sourceSize.width: 30; sourceSize.height: 30
+                        source: ({ silent: "image://icon/dialog-close?fill=", nowhere: "image://icon/remove-link?fill=" })[pictogram.mark]
+                                    ?.concat(String(parent.signColour).substring(1)) ?? ""
+                    }
                 }
                 Text {
                     anchors.top: plaatje.bottom

@@ -12,6 +12,8 @@
 //                 deelt je scherm), eigenMelding(kop, tekst, icoon); doNotDisturb (it is on right now); fullscreen
 //                 (written here: a fullscreen window is active, for Quiet during games and movies)
 //   instellingen  lees(naam), bewaar(naam, tekst), veranderd(naam), achtergrondBeeld(donker, zwart), bureaubladMap
+//   desktopFiles  a list of what is in your desktop folder (shell/src/desktopfiles.h): count, get(row, role) and changed(); read() looks
+//                 again, markOf(path): "silent" when its drive does not answer
 //   systeemvak    a list (sleutel, titel, icoon, status, uitleg, heeftMenu) with activeer/secundair/scroll, and the menu of
 //                 an app by its key: askMenu(sleutel), then the signal menuReady(sleutel, rows), menuKlik and contextMenu
 //   osd           icoon, tekst, waarde (-1: alleen tekst), maximum en het sein getoond(): volume, helderheid, ...
@@ -664,11 +666,12 @@ Houder {
     // ------------------------------------------------------------------------------------- uitleg (tooltip)
     // Wijs je een knop op de taakbalk even aan (een app in het systeemvak, de klok, het snelmenu), dan verschijnt
     // erboven wat het is. Van de ene knop naar de volgende: meteen de nieuwe uitleg (zoals Windows).
+    // y: just below something on the desktop instead, y pixels from the top of the screen.
     // bron: de knop die het vraagt. Qt meldt 'de muis is op de nieuwe knop' vóór 'de muis is van de oude af': dat
     // laatste haalt de uitleg alleen weg als hij nog van die oude knop is (anders verdween de nieuwe meteen weer).
-    property var uitleg: null          // wat in beeld is: { tekst, x, scherm, bron }
+    property var uitleg: null          // wat in beeld is: { tekst, x, scherm, bron, y }
     property var uitlegWacht: null     // wat na even wachten in beeld komt
-    function uitlegBij(tekst, x, scherm, bron) {
+    function uitlegBij(tekst, x, scherm, bron, y) {
         if (tekst === "" || open !== "") {
             if (bron && uitlegWacht !== null && uitlegWacht.bron !== bron)
                 return
@@ -677,7 +680,7 @@ Houder {
             uitlegWeg.restart()
             return
         }
-        uitlegWacht = { tekst: tekst, x: x, scherm: scherm || hoofdScherm, bron: bron || null }
+        uitlegWacht = { tekst: tekst, x: x, scherm: scherm || hoofdScherm, bron: bron || null, y: y }
         uitlegWeg.stop()
         if (uitleg !== null)
             uitleg = uitlegWacht
@@ -801,8 +804,17 @@ Houder {
             { tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => deleteFiles(lijst) }
         ], r => r.doe())
     }
+    // A character that turns the rest of a name around is shown as a mark (visible_name in bugos_base.py).
+    function visibleText(text) { return text.replace(/[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, "\ufffd") }
     // Dubbelklik op het bureaublad: een starter start de app, de rest opent met de standaard-app.
     function openBestand(pad) {
+        if (typeof desktopFiles !== "undefined" && desktopFiles.markOf(pad) === "silent") {   // (in the words of Files)
+            desktopFiles.read()   // that drive can be back by now: then the sign goes
+            meldingen.eigenMelding(tr("Openen lukte niet", "Could not open"),
+                                   visibleText(tr("'{name}' staat op een schijf die niet reageert.", "'{name}' is on a drive that is not responding.")
+                                               .replace("{name}", () => pad.substring(pad.lastIndexOf("/") + 1))), "bugos-files")
+            return
+        }
         openData([pad.endsWith(".desktop") ? "--start" : "--open", pad])
     }
 
@@ -1417,7 +1429,7 @@ Houder {
             const sb = screen ? screen.width : 1280
             const sh = screen ? screen.height : 800
             schil.plaats(uitlegVenster, Math.round(Math.max(8, Math.min(root.uitleg.x - width / 2, sb - width - 8))),
-                         root.naastPaneel(height, sh))
+                         root.uitleg.y > 0 ? Math.round(Math.min(root.uitleg.y, sh - height - 8)) : root.naastPaneel(height, sh))
         }
         onWidthChanged: zetNeer()
         onHeightChanged: zetNeer()
