@@ -64,7 +64,7 @@ def check(ok: bool, text: str) -> None:
 
 
 import bugos_ui  # noqa: E402
-from painted import luminance, mark_on, pixels, ratio  # noqa: E402
+from painted import is_red, luminance, mark_on, pixels, ratio  # noqa: E402
 
 # --- A. WCAG AAA ------------------------------------------------------------------------------------------------
 SURFACES = ("achter", "zijbalk", "vlak", "vlak_hover", "knop", "knop_hover", "knop_druk", "accent_zacht")
@@ -1227,7 +1227,7 @@ class Sections(QWidget):
 LISTS = {
     "sidebar": sidebar, "sidebar with sub-pages": lambda: sidebar(sub_pages=True), "sidebar of only icons": lambda: sidebar(True, True),
     "places in Files": lambda: sidebar(extra=True), "list to choose from": lambda: listed("keuzelijst"),
-    "tree": lambda: listed("", kind=QTreeWidget), "table": lambda: listed("", kind=QTableWidget),
+    "tree": lambda: listed("", kind=bugos_ui.TreeList), "table": lambda: listed("", kind=QTableWidget),
     "files as tiles": lambda: pictures(files(QListView(), bugos_files_tegels.TegelTekenaar(NO_PICTURES, {}, {}))),
     "files in columns": lambda: files(QListView(), bugos_files_kolommen.RijTekenaar(NO_PICTURES)),
     "files in a list": lambda: files(bugos_files_details.Details()),
@@ -1236,18 +1236,22 @@ LISTS = {
     "programs in Task Manager": programs, "commands in Text Editor": commands,
     "files in Text Editor": lambda: listed("boom", sheet_of(APPS["teksteditor"]["Teksteditor"]), bugos_teksteditor_code.Boom),
     "songs": songs, "albums": albums, "playlists in the sidebar": of_music("zijlijsten"), "playlists": of_music("lijsten"),
-    "artists": of_music("artiesten"), "play queue": of_music("wachtrij"), "radio stations": of_music("zenders", QTreeWidget, 2),
+    "artists": of_music("artiesten"), "play queue": of_music("wachtrij"),
+    "radio stations": of_music("zenders", APPS["muziek"]["StationTree"], 2),
     "pages of Music": lambda: Sections("nummers", "radio"), "pages of Music as icons": lambda: Sections("lijsten", "radio", folds=(True,)),
     "Playlists in the sidebar of Music": lambda: Sections("lijsten", "radio", folds=(True, False)),
     "videos": videos, "photos at the bottom": photos,
-    "contents of a PDF": lambda: listed("inhoud", sheet_of(APPS["pdf"]["PdfLezer"]), QTreeView),
+    "contents of a PDF": lambda: listed("inhoud", sheet_of(APPS["pdf"]["PdfLezer"]), bugos_ui.Tree),
     "files in an archive": lambda: listed("lijst", sheet_of(APPS["uitpakken"]["Uitpakken"]), lambda: APPS["uitpakken"]["Lijst"](MagicMock()), 3),
     "apps in Quarantine": apps_to_try,
 }
+# Each row of these has one surface that goes from end to end. (Qt gives the arrow in front of a row one of its own.)
+TREES = {"tree", "files in a list", "programs in Task Manager", "files in Text Editor", "songs", "radio stations", "contents of a PDF",
+         "files in an archive"}
 # These have no ring on the row that you are on.
 NO_RING = {
-    "contents of a PDF", "files in an archive", "files in Text Editor",     # (nor around the list)
-    "albums", "photos at the bottom",                                   # (a line around the chosen one, which goes along with the keyboard)
+    "table",                                                            # (BugOS has none: a frame around it, for another program)
+    "albums",                                                           # (a line around the chosen one, which goes along with the keyboard)
     "commands in Text Editor",                                          # (the keyboard stays in the field above it)
 }
 # What shows the chosen one in another way.
@@ -1316,7 +1320,7 @@ def pieces(picture: QImage, row: QRect, back: str, least: float) -> list[QRect]:
 for name in THEMES:
     set_theme(name)
     strong = name in bugos_ui.CONTRAST_THEMES
-    seen, lost, no_ring = {}, [], []
+    seen, lost, no_ring, loose, corners = {}, [], [], [], []
     for kind, make in LISTS.items():
         (first, last), rows, ring = chosen_rows(make)
         for on, off, row in ((first, last, rows[0]), (last, first, rows[1])):
@@ -1332,14 +1336,27 @@ for name in THEMES:
                               for shot, under, limit in ((on, surface, least), (off, back, least + 0.5)))
                 if clear < was / 3:
                     lost.append(f"{kind}, {piece.left() - row.left()} to {piece.right() - row.left()} px")
-        if kind not in NO_RING and clear_change(ring, first) < 1.8 * (rows[0].width() + rows[0].height()):
+        around = rows[0].adjusted(-6, -6, 6, 6) & first.rect()
+        on_it = clear_change(ring.copy(around), first.copy(around))
+        if kind not in NO_RING and on_it < 1.8 * (rows[0].width() + rows[0].height()):
             no_ring.append(kind)
+        if kind not in NO_RING and clear_change(ring, first) - on_it > 60:
+            loose.append(kind)
+        front = pixels(first, QRect(rows[0].topLeft(), QSize(24, rows[0].height())))
+        surface = pixels(first, rows[0]).most_common(1)[0][0]
+        corner = QRect(rows[0].topLeft(), QSize(2, 2))
+        if kind in TREES and (first.copy(corner) != last.copy(corner)
+                              or not strong and any(is_red(QColor(colour)) and ratio(colour, surface) > 1.5 for colour in front)):
+            corners.append(kind)
     if not strong:
         del seen["Playlists in the sidebar of Music"]   # (a small heading: its words get darker)
     weak = {kind: much for kind, much in seen.items() if much < 1.5}
     check(not weak, f"{name}: you see which row is chosen in each of {len(seen)} kinds of list" + (f": not {weak}" if weak else ""))
     check(not lost, f"{name}: you can read the words, icons and numbers on it" + (f": not {lost}" if lost else ""))
-    check(not no_ring, f"{name}: with the keyboard you see a ring on it or around the list" + (f": not {no_ring}" if no_ring else ""))
+    check(not no_ring, f"{name}: with the keyboard you see a ring on it" + (f": not {no_ring}" if no_ring else ""))
+    check(not loose, f"{name}: and not around the list" + (f": {loose}" if loose else ""))
+    check(not corners, f"{name}: the surface of a chosen row has round ends, with no other one in front of it (B710)" +
+          (f": not {corners}" if corners else ""))
 
 check(bugos_ui._SURFACES <= set(bugos_ui.K), "the names of the surfaces are colours of the palette (row_colors)")
 # A new list with a look of its own has to join the table above.
@@ -1349,7 +1366,7 @@ for path in [*sorted((ROOT / "system_files/usr/lib/bugos/python").glob("*.py")),
     looks.update({look: path.name for look in [f"#{n}" for n in re.findall(r"(?<!QMenu)#(\w+)::item:selected", text)]
                   + re.findall(r"class (\w+)\(QStyledItemDelegate\)", text)})
 missing = sorted(f"{look} ({where})" for look, where in looks.items() if look not in listed_here | OTHER_LISTS)
-check(len(looks) >= 25 and not missing, f"every list with a look of its own ({len(looks)} rules and painters) is in the table"
+check(len(looks) >= 20 and not missing, f"every list with a look of its own ({len(looks)} rules and painters) is in the table"
       + (f": not {missing}" if missing else ""))
 
 # --- O. A small choice that is on: a tool, a view, an option (B701) ----------------------------------------------------

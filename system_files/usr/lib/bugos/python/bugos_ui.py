@@ -648,10 +648,14 @@ QHeaderView::section:hover {{ color: {k['tekst']}; }}
 QHeaderView::down-arrow, QHeaderView::up-arrow {{ width: 10px; height: 10px; subcontrol-position: center right;
   right: 6px; }}
 QTreeView, QTableView {{ background: {k['vlak']}; border: none; alternate-background-color: {k['vlak']}; }}
-QTreeView[ring="true"], QTableView[ring="true"] {{ border: 2px solid {k['accent']}; }}
 QTreeView::item, QTableView::item {{ padding: 4px 2px; border: none; }}
-QTreeView::item:hover, QTableView::item:hover {{ background: {k['vlak_hover']}; }}
-QTreeView::item:selected, QTableView::item:selected {{ {chosen_css('accent_zacht')} }}
+QTableView[ring="true"] {{ border: 2px solid {k['accent']}; }}
+QTableView::item:hover {{ background: {k['vlak_hover']}; }}
+QTableView::item:selected {{ {chosen_css('accent_zacht')} }}
+/* A tree paints the surfaces of its rows and the keyboard's ring itself (Tree and TreeList in bugos_widgets). */
+QTreeView {{ selection-background-color: transparent; outline: 0; }}
+QTreeView::item {{ padding: 6px 7px; }}
+QTreeView::item:selected {{ color: {row_colors(True)['tekst']}; }}
 
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px 2px; }}
 QScrollBar::handle:vertical {{ background: {k['rand_sterk']}; border-radius: 3px; min-height: 40px; }}
@@ -703,6 +707,7 @@ def _contrast_stijlblad(k: dict[str, str]) -> str:
     return schaal_css(f"""
 QLineEdit, QTextEdit, QPlainTextEdit, QAbstractItemView {{ selection-background-color: {sel};
   selection-color: {sel_tekst}; }}
+QTreeView {{ selection-background-color: transparent; }}
 QPushButton {{ border: 1px solid {k['rand_sterk']}; }}
 QPushButton[soort="hoofd"] {{ border: 1px solid {k['knop_hoofd']}; }}
 QPushButton[ring="true"], QPushButton[soort="rand"][ring="true"] {{ border: 2px solid {k['accent']}; }}
@@ -1883,8 +1888,8 @@ def icoon(naam: str) -> QIcon:
 # Pas hier, onderaan: deze bestanden gebruiken zelf de kleuren en iconen hierboven.
 
 from bugos_widgets import (  # noqa: E402, F401  (doorgeven: apps halen dit uit bugos_ui)
-    Banner, Chip, DropDown, FilterList, Groep, IcoonChip, Kaart, KeuzeKaart, Knop, SchakelRij, Schakelaar, Schuif, Segment,
-    StreepKnop, Tegel,
+    Banner, Chip, DropDown, FilterList, Groep, IcoonChip, Kaart, KeuzeKaart, Knop, RowRing, SchakelRij, Schakelaar, Schuif, Segment,
+    StreepKnop, Tegel, Tree, TreeList,
     announce, for_once, gewone_knop, hoofdknop, label, lettertype, lijn, titel, uitleg, wit_icoon,
 )
 from bugos_pages import (  # noqa: E402, F401

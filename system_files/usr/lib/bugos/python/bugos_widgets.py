@@ -9,16 +9,16 @@ import math
 from collections.abc import Callable
 
 from PySide6.QtCore import (
-    Property, QCoreApplication, QEasingCurve, QEvent, QObject, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTextBoundaryFinder, QTimer,
-    Signal,
+    Property, QCoreApplication, QEasingCurve, QEvent, QModelIndex, QObject, QPersistentModelIndex, QPointF, QPropertyAnimation, QRect, QRectF,
+    QSize, Qt, QTextBoundaryFinder, QTimer, Signal,
 )
 from PySide6.QtGui import (
-    QAccessible, QAccessibleAnnouncementEvent, QAccessibleEvent, QClipboard, QColor, QFont, QGuiApplication, QIcon, QKeySequence,
+    QAccessible, QAccessibleAnnouncementEvent, QAccessibleEvent, QClipboard, QColor, QCursor, QFont, QGuiApplication, QIcon, QKeySequence,
     QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QTextLayout, QTextOption,
 )
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QScrollArea,
-    QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
+    QSizePolicy, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeView, QTreeWidget, QVBoxLayout, QWidget,
 )
 
 import bugos_pictures
@@ -568,6 +568,96 @@ class FilterList(QListWidget):
             event = QAccessibleEvent(self, kind)
             event.setChild(index.row())
             QAccessible.updateAccessibility(event)
+
+
+class RowRing:
+    """For a tree or a list with columns, before QTreeView or QTreeWidget: the keyboard's ring is around the whole row that you are on (B710).
+    Qt itself draws a frame around one cell, or around the row, but then also after a click (setAllColumnsShowFocus, B683)."""
+
+    row_corner = 8.0
+
+    def row_place(self, row: QRect) -> QRectF:
+        """The surface of a row, with the ring on its edge. row: what drawRow gets."""
+        columns = self.header()
+        left = min((columns.sectionViewportPosition(k) for k in range(columns.count()) if not columns.isSectionHidden(k)), default=0)
+        return QRectF(left + 2, row.top() + 1, columns.length() - 4, row.height() - 2)
+
+    def row_chosen(self, index: QModelIndex) -> bool:
+        chosen = self.selectionModel()
+        return chosen is not None and chosen.isRowSelected(index.row(), index.parent())
+
+    def drawRow(self, p: QPainter, option, index: QModelIndex) -> None:  # noqa: N802
+        super().drawRow(p, option, index)
+        if not self.hasFocus() or index.siblingAtColumn(0) != self.currentIndex().siblingAtColumn(0):
+            return
+        here = QStyleOptionViewItem(option)
+        here.state |= QStyle.StateFlag.State_HasFocus
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        bugos_ui.paint_item_ring(p, here, self.row_place(option.rect), self.row_corner, chosen=self.row_chosen(index))
+        p.restore()
+
+    def currentChanged(self, current: QModelIndex, previous: QModelIndex) -> None:  # noqa: N802
+        super().currentChanged(current, previous)
+        for index in (current, previous):      # (Qt paints only one cell again)
+            self.paint_row_again(index)
+
+    def paint_row_again(self, index: QModelIndex) -> None:
+        at = self.visualRect(index)
+        self.viewport().update(0, at.top(), self.viewport().width(), at.height())
+
+
+class Rows(RowRing):
+    """The same, and every row has one surface from end to end: a calm one under the mouse, and the one that says it is chosen. (Qt gives the
+    arrow in front of a row and each of its cells a surface of its own: round corners then show what lies behind them.)"""
+
+    chosen_surface = "accent_zacht"
+
+    def __init__(self, *args) -> None:
+        super().__init__(*args)
+        self.setMouseTracking(True)
+        self._pointed = QPersistentModelIndex()
+
+    def paint_surface(self, p: QPainter, place: QRectF, index: QModelIndex, chosen: bool) -> None:
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(bugos_ui.row_colors(chosen)[self.chosen_surface if chosen else "knop"]))
+        p.drawRoundedRect(place, self.row_corner, self.row_corner)
+
+    def drawRow(self, p: QPainter, option, index: QModelIndex) -> None:  # noqa: N802
+        chosen = self.row_chosen(index)
+        if chosen or index.siblingAtColumn(0) == self._pointed:
+            p.save()
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            self.paint_surface(p, self.row_place(option.rect), index, chosen)
+            p.restore()
+        super().drawRow(p, option, index)
+
+    def viewportEvent(self, e: QEvent) -> bool:  # noqa: N802
+        if e.type() == QEvent.Type.MouseMove:
+            self._point_at(self.indexAt(e.position().toPoint()))
+        elif e.type() == QEvent.Type.Leave:
+            self._point_at(QModelIndex())
+        return super().viewportEvent(e)
+
+    def scrollContentsBy(self, dx: int, dy: int) -> None:  # noqa: N802
+        super().scrollContentsBy(dx, dy)
+        if self._pointed.isValid():      # (the wheel: another row under the same mouse)
+            self._point_at(self.indexAt(self.viewport().mapFromGlobal(QCursor.pos())))
+
+    def _point_at(self, index: QModelIndex) -> None:
+        index = index.siblingAtColumn(0)
+        if index != self._pointed:
+            before, self._pointed = self._pointed, QPersistentModelIndex(index)
+            for row in (before, self._pointed):
+                self.paint_row_again(QModelIndex(row))
+
+
+class Tree(Rows, QTreeView):
+    """BugOS's QTreeView: a list with columns, or one with folders that open."""
+
+
+class TreeList(Rows, QTreeWidget):
+    """BugOS's QTreeWidget."""
 
 
 class Banner(QFrame):

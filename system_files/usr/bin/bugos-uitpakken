@@ -33,7 +33,7 @@ import bugos_ui  # noqa: E402
 import bugos_files_silent as silent  # noqa: E402
 import bugos_uitpakken as up  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
-from bugos_ui import (K, Banner, KeuzeKaart, Knop, SchakelRij, for_once, label, lijn_icoon, maak_app,  # noqa: E402
+from bugos_ui import (K, Banner, KeuzeKaart, Knop, SchakelRij, TreeList, for_once, label, lijn_icoon, maak_app,  # noqa: E402
                       sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from bugos_base import fit_name, platte_tip, real_name, visible_name  # noqa: E402
 from bugos_reader import PATIENCE, Reader  # noqa: E402
@@ -48,8 +48,7 @@ from PySide6.QtGui import (QAction, QColor, QDesktopServices, QDrag, QFont, QIco
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QDialog,  # noqa: E402
                                QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
                                QProgressBar, QSizePolicy, QStackedWidget, QStyle,
-                               QStyledItemDelegate, QStyleOptionViewItem, QTreeWidget, QTreeWidgetItem,
-                               QVBoxLayout, QWidget)
+                               QStyledItemDelegate, QStyleOptionViewItem, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 NAAM = Qt.ItemDataRole.UserRole
 SOORT = Qt.ItemDataRole.UserRole + 1     # de tweede, grijze regel onder de naam ('PDF-document', 'Map · 3 items')
@@ -373,7 +372,7 @@ class Klus(QThread):
             self.fout = up.Fout("kapot", repr(e))
 
 
-class Lijst(QTreeWidget):
+class Lijst(TreeList):
     """De bestanden in het archief. Slepen naar buiten = die bestanden uitpakken."""
 
     def __init__(self, venster: "Uitpakken"):
@@ -687,9 +686,6 @@ class Uitpakken(QWidget):
             QFrame#balk {{ background: transparent; border: none; }}
             QTreeWidget#lijst {{ background: transparent; border: none; outline: none; }}
             QTreeWidget#lijst::item {{ padding: 0 4px; border: none; border-bottom: 1px solid {lijn}; }}
-            QTreeWidget#lijst::item:hover, QTreeWidget#lijst::branch:hover {{ background: {K['knop']}; }}
-            QTreeWidget#lijst::item:selected, QTreeWidget#lijst::branch:selected {{
-                {bugos_ui.chosen_css('accent_zacht')} }}
             QTreeWidget#lijst::branch {{ background: transparent; }}
             QTreeWidget#lijst::branch:has-children:closed {{ image: url("{dicht}"); }}
             QTreeWidget#lijst::branch:has-children:open {{ image: url("{open_}"); }}

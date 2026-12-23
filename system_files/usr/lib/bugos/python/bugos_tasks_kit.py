@@ -29,7 +29,7 @@ import re
 
 import bugos_ui  # DONKER via the module: maak_app sets it when the app starts
 from bugos_ui import K, Kaart, Knop, Pagina, Plooi, Zoekveld, label, platte_tip, px, schaal_css
-from PySide6.QtCore import QEvent, QModelIndex, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QSizePolicy, QStyle, QStyledItemDelegate, QTreeView, QVBoxLayout,
@@ -123,7 +123,6 @@ QLabel[sterk="true"] {{ color: {K['tekst']}; }}
 QTreeView#processen {{ background: transparent; border: 2px solid transparent; border-radius: 12px; padding: 0;
   font-size: 13px; selection-background-color: transparent; selection-color: {K['tekst']}; outline: 0;
   show-decoration-selected: 1; }}
-QTreeView#processen[ring="true"] {{ border: 2px solid {K['accent']}; }}
 QTreeView#processen::item {{ height: {rij}px; padding: 0; border: none; background: transparent; }}
 QTreeView#processen::item:hover, QTreeView#processen::item:selected {{ background: transparent;
   color: {K['tekst']}; }}
@@ -958,17 +957,17 @@ class TmHeader(QHeaderView):
         p.restore()
 
 
-class TmTable(QTreeView):
+class TmTable(bugos_ui.Tree):
     """A table in the look of the Overview list: rows on the page background, a calm grey under the mouse, the
     chosen row a card (the surface colour, a 1 px edge, 12 px corners), and an empty state inside the list area.
     The cells are drawn by TableDelegate."""
+
+    row_corner = 12.0
 
     def __init__(self, meters: dict[int, str] | None = None, naam_kolom: int = 0):
         super().__init__()
         self.setObjectName("processen")
         self.setHeader(TmHeader())
-        self.setMouseTracking(True)
-        self._hover = QModelIndex()
         self.delegate = TableDelegate(self, meters or {}, naam_kolom)
         self.setItemDelegate(self.delegate)
         self.setFont(tabular_figures(self.font()))
@@ -1057,22 +1056,10 @@ class TmTable(QTreeView):
         self.leeg.setGeometry(v.adjusted(px(24), px(28), -px(24), 0))
 
     def eventFilter(self, obj, e) -> bool:  # noqa: N802
-        if obj is self.viewport():
-            if e.type() == QEvent.Type.Resize:
-                self._plaats_leeg()
-                self.fit_columns()   # also when only the vertical scroll bar came or went
-            elif e.type() == QEvent.Type.Leave and self._hover.isValid():
-                self._hover = QModelIndex()
-                self.viewport().update()
+        if obj is self.viewport() and e.type() == QEvent.Type.Resize:
+            self._plaats_leeg()
+            self.fit_columns()   # also when only the vertical scroll bar came or went
         return super().eventFilter(obj, e)
-
-    def mouseMoveEvent(self, e) -> None:  # noqa: N802
-        index = self.indexAt(e.position().toPoint())
-        index = index.siblingAtColumn(0) if index.isValid() else QModelIndex()
-        if index != self._hover:
-            self._hover = index
-            self.viewport().update()
-        super().mouseMoveEvent(e)
 
     def drawBranches(self, p, rect, index) -> None:  # noqa: N802
         """No tree lines: only a small chevron before a row that has rows under it (a program with its processes),
@@ -1081,7 +1068,7 @@ class TmTable(QTreeView):
             return
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(QColor(bugos_ui.row_colors(self.is_chosen(index))["tekst2"]), 1.5)
+        pen = QPen(QColor(bugos_ui.row_colors(self.row_chosen(index))["tekst2"]), 1.5)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         p.setPen(pen)
@@ -1093,29 +1080,16 @@ class TmTable(QTreeView):
             p.drawPolyline([QPointF(x - 2, y - 4), QPointF(x + 2, y), QPointF(x - 2, y + 4)])
         p.restore()
 
-    def is_chosen(self, index) -> bool:
-        sel = self.selectionModel()
-        return sel is not None and sel.isRowSelected(index.row(), index.parent())
+    def row_place(self, row: QRect) -> QRectF:
+        return QRectF(0.5, row.top() + 1.5, self.viewport().width() - 1.0, row.height() - 3.0)
 
-    def drawRow(self, p, option, index) -> None:  # noqa: N802
-        eerste = index.siblingAtColumn(0)
-        if eerste.data(GROUP_HEADER_ROLE) is None:
-            gekozen = self.is_chosen(index)
-            onder_muis = self._hover.isValid() and self._hover == eerste
-            if gekozen or onder_muis:
-                r = QRectF(0.5, option.rect.top() + 1.5, self.viewport().width() - 1.0, option.rect.height() - 3.0)
-                p.save()
-                p.setRenderHint(QPainter.RenderHint.Antialiasing)
-                if gekozen:
-                    k = bugos_ui.row_colors(True)
-                    p.setPen(QPen(QColor(k["rand"]), 1))
-                    p.setBrush(QColor(k["vlak"]))
-                else:
-                    p.setPen(Qt.PenStyle.NoPen)
-                    p.setBrush(QColor(K["knop"]))
-                p.drawRoundedRect(r, 12, 12)
-                p.restore()
-        super().drawRow(p, option, index)
+    def paint_surface(self, p, place: QRectF, index, chosen: bool) -> None:
+        if index.siblingAtColumn(0).data(GROUP_HEADER_ROLE) is not None:
+            return
+        k = bugos_ui.row_colors(chosen)
+        p.setPen(QPen(QColor(k["rand"]), 1) if chosen else Qt.PenStyle.NoPen)
+        p.setBrush(QColor(k["vlak" if chosen else "knop"]))
+        p.drawRoundedRect(place, self.row_corner, self.row_corner)
 
 
 class TableDelegate(QStyledItemDelegate):

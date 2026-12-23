@@ -752,8 +752,8 @@ def kies_in_backup(ouder, bron: Path) -> Path | None:
     Geeft het gekozen pad, of None (Annuleren)."""
     from bugos_files_links import waiting_text
     from bugos_files_tree import FileTree
-    from bugos_ui import Knop, label
-    from PySide6.QtWidgets import QDialog, QHBoxLayout, QTreeView, QVBoxLayout
+    from bugos_ui import Knop, Tree, label
+    from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout
 
     dlg = QDialog(ouder)
     dlg.setObjectName("venster")
@@ -767,7 +767,7 @@ def kies_in_backup(ouder, bron: Path) -> Path | None:
                           "Choose what to restore from '{naam}'. It goes to the same place on your computer; if "
                           "something with that name is already there, it gets a (2) after it. Nothing is "
                           "overwritten.").replace("{naam}", asked(bron, mooie_naam, bron.name)), wrap=True))
-    boom = QTreeView()
+    boom = Tree()
     boom.setAccessibleName(t("Bestanden en mappen in de back-up", "Files and folders in the backup"))
     lay.addWidget(boom, 1)
     no_drive = label("", "klein", narrowest=200)   # (a backup can be on a network drive)

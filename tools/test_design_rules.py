@@ -328,6 +328,12 @@ def statisch() -> None:
     # B683: with this Qt draws a red frame of its own around the current row, always: also after a click and when nothing is chosen.
     framed = [f.name for f in bronnen() if "setAllColumnsShowFocus(True)" in f.read_text(encoding="utf-8")]
     klopt(not framed, "focus ring: no list has Qt's own frame around a row" + (f" ({', '.join(framed)})" if framed else ""))
+    # B710: Qt draws the ring of a tree around one cell and gives the arrow in front of a row a surface of its own.
+    own = {"Tree", "TreeList", "Details", "LogLijst"}     # (the last one is a log: you choose nothing in it)
+    bare = [f"{f.name}: {made or name}" for f in bronnen()
+            for made, name in re.findall(r"= (QTree(?:View|Widget))\(|class (\w+)\([^)]*\bQTree(?:View|Widget)\)", f.read_text(encoding="utf-8"))
+            if name not in own]
+    klopt(not bare, "focus ring: a tree or a list with columns is a bugos_ui.Tree or TreeList" + (f" ({', '.join(bare)})" if bare else ""))
 
 
 def vensters() -> None:

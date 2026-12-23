@@ -21,10 +21,10 @@ import bugos_teksteditor as te
 import bugos_ui
 from bugos_files_tree import FileTree
 from bugos_ui import K, label, lijn_icoon, platte_tip, t
-from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QModelIndex, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPixmap, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
-                               QPushButton, QStackedWidget, QTreeView, QVBoxLayout, QWidget)
+                               QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 GROOT = 3_000_000          # meer tekens: geen kleurtjes en geen minikaart (dan blijft alles vlot)
 LONG_LINE = 20_000         # characters; a longer line has no colours (every letter would colour all of it again), as in VS Code
@@ -238,43 +238,21 @@ def vierkantje(kleur: QColor) -> QIcon:
     return icoon
 
 
-class Boom(QTreeView):
-    """De bestandenboom. De kleur onder de gekozen regel (en onder de muis) tekenen we zelf, als één afgerond
-    vlak over de hele regel; Qt zelf tekent het inspringvak los, met een naadje ertussen."""
+class Boom(bugos_ui.Tree):
+    """The files in the explorer. Its surface under the mouse is half as strong as that of the file you have open."""
+
+    chosen_surface = "knop"
 
     def __init__(self):
         super().__init__()
-        self.setMouseTracking(True)
-        self.onder_muis = QModelIndex()
+        self.row_corner = bugos_ui.px(6)
 
-    def mouseMoveEvent(self, e) -> None:  # noqa: N802
-        idx = self.indexAt(e.position().toPoint())
-        if idx != self.onder_muis:
-            self.onder_muis = QPersistentModelIndex(idx)
-            self.viewport().update()
-        super().mouseMoveEvent(e)
+    def row_place(self, row: QRect) -> QRectF:
+        return QRectF(bugos_ui.px(6), row.top() + 1, self.viewport().width() - 2 * bugos_ui.px(6), row.height() - 2)
 
-    def leaveEvent(self, e) -> None:  # noqa: N802
-        self.onder_muis = QModelIndex()
-        self.viewport().update()
-        super().leaveEvent(e)
-
-    def drawRow(self, p: QPainter, opt, idx) -> None:  # noqa: N802
-        gekozen = self.selectionModel() is not None and self.selectionModel().isSelected(idx)
-        kleur = QColor(bugos_ui.row_colors(gekozen)["knop"]) if gekozen or idx == self.onder_muis else None
-        if kleur is not None and not gekozen:
-            kleur.setAlpha(120)            # hover: half as strong as the chosen row
-        if kleur is not None:
-            r = QRectF(opt.rect).adjusted(0, 1, 0, -1)
-            r.setLeft(self.viewport().rect().left() + bugos_ui.px(6))
-            r.setRight(self.viewport().rect().right() - bugos_ui.px(6))
-            p.save()
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(kleur)
-            p.drawRoundedRect(r, bugos_ui.px(6), bugos_ui.px(6))
-            p.restore()
-        super().drawRow(p, opt, idx)
+    def paint_surface(self, p: QPainter, place: QRectF, index: QModelIndex, chosen: bool) -> None:
+        p.setOpacity(1 if chosen else 0.5)
+        super().paint_surface(p, place, index, chosen)
 
 
 class Verkenner(QFrame):

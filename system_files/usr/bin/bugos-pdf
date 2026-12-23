@@ -37,7 +37,7 @@ from bugos_reader import PATIENCE, Reader  # noqa: E402
 from bugos_settings_onderdelen import in_own_thread  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_titlebar import DETAIL_LINE, TitleBar, TitleTabBar  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, DropDown, KeuzeKaart, Knop, button_text, for_once, label, lijn_icoon, maak_app,  # noqa: E402
+from bugos_ui import (CONFIG, K, Banner, DropDown, KeuzeKaart, Knop, Tree, button_text, for_once, label, lijn_icoon, maak_app,  # noqa: E402
                       name_clear_button, ronde_knop, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QBuffer, QEvent, QFileSystemWatcher, QIODevice, QLocale, QMargins, QModelIndex,  # noqa: E402
                             QPoint, QPointF, QRect, QRectF, QSize, QSizeF, QStandardPaths, Qt, QTimer, QUrl, Signal)
@@ -49,7 +49,7 @@ from PySide6.QtPdfWidgets import QPdfView  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,  # noqa: E402
                                QFrame, QGraphicsDropShadowEffect, QGridLayout, QHBoxLayout, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter,
-                               QStackedWidget, QTreeView, QVBoxLayout, QWidget)
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 # Print in the title bar (24 grid, design step 9).
 GLYPH_AFDRUKKEN = '<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z"/>'
@@ -1317,7 +1317,7 @@ class Blad(QWidget):
         self.k_paginas.clicked.connect(lambda: self.toon_zijbalk_deel("paginas"))
         lay.addLayout(keuze)
         self.zij_stapel = QStackedWidget()
-        self.inhoud = QTreeView()
+        self.inhoud = Tree()
         self.inhoud.setObjectName("inhoud")
         self.inhoud.setHeaderHidden(True)
         self.inhoud.setModel(self.inhoud_model)
@@ -2343,10 +2343,9 @@ class PdfLezer(QWidget):
             QPushButton#handtekeningvak:checked {{ {bugos_ui.chosen_css('accent_zacht', 'tekst2', 'accent')} }}
             QFrame#zijbalk {{ background: {K['zijbalk']}; border: none; border-right: 1px solid {K['rand']}; }}
             QTreeView#inhoud, QListWidget#paginas {{ background: transparent; border: none; }}
-            QTreeView#inhoud::item {{ padding: 5px 2px; border-radius: 6px; }}
-            QTreeView#inhoud::item:hover {{ background: {K['knop']}; }}
-            QTreeView#inhoud::item:selected {{ {bugos_ui.chosen_css('accent_zacht')} }}
-            QListWidget#paginas::item {{ border: none; padding: 2px; color: {K['tekst3']}; font-size: 11px; }}
+            QTreeView#inhoud::item {{ padding: 5px 2px; }}
+            QListWidget#paginas::item {{ border: 2px solid transparent; border-radius: 8px; color: {K['tekst3']}; font-size: 11px; }}
+            QListWidget#paginas[ring="true"]::item:focus {{ border-color: {K['accent']}; }}
             QListWidget#paginas::item:selected {{ background: transparent; color: {K['tekst']}; }}
             QListWidget#paginas::item:hover:!selected {{ background: transparent; color: {K['tekst']}; }}
             QPushButton#zijkeuze {{ background: transparent; border: 1px solid transparent; border-radius: 8px;

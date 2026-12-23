@@ -36,7 +36,7 @@ import bugos_mpris  # noqa: E402
 from bugos_pages import ZIJBALK_FOLDED  # noqa: E402
 from bugos_settings_onderdelen import Doorloop  # noqa: E402
 from bugos_speler import PATIENCE  # noqa: E402
-from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Plooi, Segment, TitleBar, button_text, for_once, label,  # noqa: E402
+from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Plooi, Segment, TitleBar, Tree, TreeList, button_text, for_once, label,  # noqa: E402
                       lijn_icoon, maak_app, name_clear_button, platte_tip, ring_zichtbaar, ronde_knop, sectie, start, t, uitvoeren,
                       vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QAbstractTableModel, QBuffer, QDeadlineTimer, QEvent, QIODevice, QLocale,  # noqa: E402
@@ -47,8 +47,7 @@ from PySide6.QtMultimedia import QMediaMetaData, QMediaPlayer  # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView,  # noqa: E402
                                QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton,
                                QStyle, QStyledItemDelegate, QStyleOptionViewItem,
-                               QSizePolicy, QStackedWidget, QTreeView, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
-                               QWidget)
+                               QSizePolicy, QStackedWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 INSTELLINGEN = CONFIG / "muziek.json"
 PLAYLISTS = CONFIG / "playlists"     # one .m3u8 per playlist (bugos_music_lists.Playlists)
@@ -284,8 +283,9 @@ class NummerModel(QAbstractTableModel):
         return None
 
 
-def maak_tabel(model: NummerModel) -> QTreeView:
-    v = QTreeView()
+def maak_tabel(model: NummerModel) -> Tree:
+    v = Tree()
+    v.chosen_surface = "knop_hover"
     v.setObjectName("nummers")
     v.setAccessibleName(t("Nummers", "Songs"))
     v.setModel(model)
@@ -311,8 +311,10 @@ def maak_tabel(model: NummerModel) -> QTreeView:
     return v
 
 
-class StationTree(QTreeWidget):
+class StationTree(TreeList):
     """Radio stations: the name, and next to it where they are and what they play. Both have room in a narrow window too."""
+
+    chosen_surface = "knop_hover"
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         self.setColumnWidth(0, min(bugos_ui.px(300), e.size().width() * 3 // 5))
@@ -969,14 +971,11 @@ class Muziek(QWidget):
             QTreeView#nummers, QListWidget#albums, QListWidget#artiesten, QListWidget#wachtrij, QListWidget#lijsten,
             QTreeWidget#zenders {{
                 background: {K['vlak']}; border: none; }}
-            QTreeView#nummers[ring="true"], QTreeWidget#zenders[ring="true"] {{ border: 2px solid {K['accent']}; }}
-            QTreeView#nummers::item {{ padding: 5px 4px; }}
-            QTreeView#nummers::item:selected, QListWidget#wachtrij::item:selected,
-            QListWidget#artiesten::item:selected {{ {bugos_ui.chosen_css('knop_hover')} }}
-            QListWidget#artiesten::item, QListWidget#wachtrij::item, QListWidget#lijsten::item {{ padding: 7px 12px; }}
-            {bugos_ui.row_ring_css(7, 12, 'QListWidget#artiesten', 'QListWidget#wachtrij', 'QListWidget#lijsten')}
-            QListWidget#lijsten::item:selected, QTreeWidget#zenders::item:selected {{
+            QTreeView#nummers::item {{ padding: 5px 7px; }}
+            QListWidget#artiesten::item, QListWidget#wachtrij::item, QListWidget#lijsten::item {{ padding: 7px 12px; border-radius: 8px; }}
+            QListWidget#artiesten::item:selected, QListWidget#wachtrij::item:selected, QListWidget#lijsten::item:selected {{
                 {bugos_ui.chosen_css('knop_hover')} }}
+            {bugos_ui.row_ring_css(7, 12, 'QListWidget#artiesten', 'QListWidget#wachtrij', 'QListWidget#lijsten')}
             QTreeWidget#zenders::item {{ padding: 6px 4px; }}
             QLabel#radio_note {{ color: {K['tekst3']}; }}
             QLabel#ntitel {{ font-weight: 600; }}
@@ -1794,7 +1793,7 @@ class Muziek(QWidget):
         a.triggered.connect(lambda: self.verwijder_uit_wachtrij(items))
         m.exec(self.v_wachtrij.viewport().mapToGlobal(punt))
 
-    def _nummer_menu(self, view: QTreeView, punt) -> None:
+    def _nummer_menu(self, view: Tree, punt) -> None:
         model: NummerModel = view.model()
         rijen = sorted({i.row() for i in view.selectionModel().selectedRows()})
         if not rijen:
@@ -2079,7 +2078,7 @@ class Muziek(QWidget):
         lay.addLayout(binnen, 1)
         return w
 
-    def _station_tree(self, name: str) -> QTreeWidget:
+    def _station_tree(self, name: str) -> StationTree:
         v = StationTree()
         v.setObjectName("zenders")
         v.setAccessibleName(name)
@@ -2095,7 +2094,7 @@ class Muziek(QWidget):
         v.customContextMenuRequested.connect(lambda p, v=v: self._station_menu(v, p))
         return v
 
-    def _fill_station_tree(self, v: QTreeWidget, stations: list[ml.Station]) -> None:
+    def _fill_station_tree(self, v: StationTree, stations: list[ml.Station]) -> None:
         v.clear()
         gewoon = lijn_icoon("radio", "tekst2", 18, gekozen=None)
         speelt = lijn_icoon("geluid", "accent", 18, gekozen=None)
@@ -2260,7 +2259,7 @@ class Muziek(QWidget):
         self.keep_station(st)
         self.play_station(st)
 
-    def _station_menu(self, v: QTreeWidget, punt) -> None:
+    def _station_menu(self, v: StationTree, punt) -> None:
         it = v.itemAt(punt)
         if it is None:
             return

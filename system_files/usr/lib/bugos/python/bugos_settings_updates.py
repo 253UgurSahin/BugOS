@@ -13,11 +13,11 @@ import time
 import bugos_config as bi
 import bugos_update_details as ud
 import bugos_update_progress as up
-from bugos_ui import Knop, Rij, Zoekveld, label, platte_tip, px, t, zoeksleutel
+from bugos_ui import Knop, Rij, TreeList, Zoekveld, label, platte_tip, px, t, zoeksleutel
 from bugos_settings_onderdelen import Blad, op_achtergrond
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QProgressBar, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QProgressBar, QTreeWidgetItem, QVBoxLayout,
+                               QWidget)
 
 
 # ======================================================== what is new ===
@@ -217,8 +217,8 @@ class UpdateDetailsPage(Blad):
         self.lay.addWidget(kop)
         return kop
 
-    def _lijst(self, koppen: list[str]) -> QTreeWidget:
-        lijst = QTreeWidget()
+    def _lijst(self, koppen: list[str]) -> TreeList:
+        lijst = TreeList()
         lijst.setHeaderLabels(koppen)
         lijst.setRootIsDecorated(False)
         lijst.setUniformRowHeights(True)
@@ -233,7 +233,7 @@ class UpdateDetailsPage(Blad):
         return lijst
 
     @staticmethod
-    def _filter(lijst: QTreeWidget, tekst: str, niets) -> None:
+    def _filter(lijst: TreeList, tekst: str, niets) -> None:
         woorden = zoeksleutel(tekst).split()
         gezien = 0
         for i in range(lijst.topLevelItemCount()):
@@ -329,7 +329,7 @@ class UpdateDetailsPage(Blad):
         self._hoogte(self.pakketten)
 
     @staticmethod
-    def _hoogte(lijst: QTreeWidget) -> None:
+    def _hoogte(lijst: TreeList) -> None:
         """As high as its rows (a few apps: no empty white block), at most px(320); then it scrolls."""
         rij = lijst.sizeHintForRow(0) if lijst.topLevelItemCount() else px(24)
         hoog = lijst.header().sizeHint().height() + max(rij, px(20)) * max(1, lijst.topLevelItemCount()) + 2 * lijst.frameWidth() + 4
