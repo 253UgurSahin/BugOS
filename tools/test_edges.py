@@ -659,6 +659,22 @@ klopt(_signals_of_windows("x", "def a(self):\n def w():\n  self.done.emit(1)\n t
 _loose = set().union(*(_signals_of_windows(Path(n).stem, x) for n, x in _programs.items()))
 klopt(_loose == _MAIN, f"B424: a thread does not use a signal of a window that can go (these do: {sorted(_loose - _MAIN)}; "
                        f"gone from this test: {sorted(_MAIN - _loose)})")
+# B672, B688: bugos_base has the one way to write a number with decimals (number) and the size of a file (size_text). Memory counts in
+# units of 1024 (bugos_tasks.memory_size); what a log says stays as it is.
+_own_ways = {
+    "a decimal sign": r"""replace\(["']\.["'], ?(?:["'],|t\()""",
+    "a row of units": r"""["'][kK]B["'],? ?["']MB["']|["']MB["'],? ?["'][GT]B["']|["']MB["'], \d+\)""",
+    "a language as text": r"""\bt\("nl", "en"\) == "nl\"""",
+}
+_found = {what: sorted(name for name, text in _programs.items() if re.search(way, text)) for what, way in _own_ways.items()}
+klopt(_found == {"a decimal sign": ["bugos_base.py"], "a row of units": ["bugos_base.py", "bugos_tasks.py"], "a language as text": []},
+      f"B672/B688: one way to write numbers and sizes ({_found})")
+_points = {name for name, text in _programs.items() if re.search(r"\{[^{}]*:\.[1-9]f\}", text)}
+_not_shown = {"bugos_memory.py", "bugos_power.py", "bugos_sleep.py", "bugos_troubleshoot.py",       # for the journal
+              "bugos-start-data", "bugos_config_zien.py", "bugos_overstap_toepassen.py", "bugos_network_sign_in.py", "bugos_pdf_edit.py",
+              "bugos_tasks_perf.py"}      # for another program, a file or a style sheet
+klopt(_points == _not_shown, f"B672: every number with decimals that you see goes through number() (these too: {sorted(_points - _not_shown)}; "
+                             f"gone from this test: {sorted(_not_shown - _points)})")
 _r = subprocess.run([sys.executable, "-c", """
 import sys
 from PySide6.QtCore import QCoreApplication, QThread, QTimer, Signal

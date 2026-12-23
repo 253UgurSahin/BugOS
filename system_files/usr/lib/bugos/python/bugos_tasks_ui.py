@@ -19,7 +19,7 @@ from bugos_tasks_kit import (  # noqa: F401  (passed on: the window and the test
 )
 from bugos_tasks_kit import stijl as kit_stijl
 from bugos_ui import (  # noqa: F401  (Plooi: the window and the pages take it from here)
-    TAAL, K, Knop, Plooi, Schuif, for_once, label, lijn_icoon, platte_tip, px, schaal_css, t, thread_run,
+    K, Knop, Plooi, Schuif, for_once, label, lijn_icoon, number, platte_tip, px, schaal_css, t, thread_run,
 )
 
 # De breedte van de kolommen Processor en Geheugen (kop en regels gelijk), bij gewone letters.
@@ -497,8 +497,7 @@ def procent_tekst(p: float) -> str:
     """0,7% in het Nederlands, 0.7% in het Engels (zoals de maten: 9,8 MB)."""
     if p < 0.05:
         return "0%"
-    tekst = f"{p:.1f}%" if p < 10 else f"{p:.0f}%"
-    return tekst.replace(".", ",") if TAAL == "nl" else tekst
+    return f"{number(p, 1 if p < 9.95 else 0)}%"
 
 
 def rate_text(n: float) -> str:
@@ -508,8 +507,7 @@ def rate_text(n: float) -> str:
     mb = n / 1e6
     if mb < 0.05:
         return "0 MB/s"
-    tekst = f"{mb:.1f} MB/s" if mb < 10 else f"{mb:.0f} MB/s"
-    return tekst.replace(".", ",") if TAAL == "nl" else tekst
+    return f"{number(mb, 1 if mb < 9.95 else 0)} MB/s"
 
 
 def sort_value(waarde: float | str) -> float | str:

@@ -513,7 +513,7 @@ def wait(condition, ms: int = 5000) -> bool:
     return condition()
 
 
-def download(name: str, size: int = 348 * 1024 * 1024) -> Path:
+def download(name: str, size: int = 348_000_000) -> Path:
     p = DL / name
     with open(p, "wb") as f:
         f.truncate(size)

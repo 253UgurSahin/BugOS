@@ -14,18 +14,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bugos_base import TAAL, t   # zonder Qt: bugos-open-drives draait bij elk inloggen (U310)
-
-
-def mooie_maat(n: int | float) -> str:
-    for eenheid in ("bytes", "kB", "MB", "GB", "TB"):
-        if n < 1000 or eenheid == "TB":
-            if eenheid == "bytes":
-                return t("1 byte", "1 byte") if int(n) == 1 else t("{n} bytes", "{n} bytes").format(n=int(n))
-            tekst = f"{n:.1f} {eenheid}" if n < 10 else f"{n:.0f} {eenheid}"
-            return tekst.replace(".", ",") if TAAL == "nl" else tekst  # 3,2 GB in het Nederlands, 3.2 GB in het Engels
-        n /= 1000
-    return ""
+from bugos_base import size_text as mooie_maat   # noqa: F401  (many take it from here)
+from bugos_base import t   # zonder Qt: bugos-open-drives draait bij elk inloggen (U310)
 
 
 def udisks_reden(uitvoer: str) -> str:

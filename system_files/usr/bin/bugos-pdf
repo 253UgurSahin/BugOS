@@ -38,7 +38,7 @@ from bugos_settings_onderdelen import in_own_thread  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_titlebar import DETAIL_LINE, TitleBar, TitleTabBar  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, DropDown, KeuzeKaart, Knop, Tree, button_text, for_once, label, lijn_icoon, maak_app,  # noqa: E402
-                      name_clear_button, ronde_knop, start, t, uitvoeren, vraag_ja, vraag_tekst)
+                      name_clear_button, ronde_knop, size_text, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QBuffer, QEvent, QFileSystemWatcher, QIODevice, QLocale, QMargins, QModelIndex,  # noqa: E402
                             QPoint, QPointF, QRect, QRectF, QSize, QSizeF, QStandardPaths, Qt, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence,  # noqa: E402
@@ -2935,7 +2935,7 @@ class PdfLezer(QWidget):
                  (t("PDF-versie", "PDF version"), pd.pdf_versie(b.bron.path())),
                  (t("Formulier", "Form"), t("ja", "yes") if b.formulier else ""),
                  (t("Beveiligd", "Protected"), t("met een wachtwoord", "with a password") if b.wachtwoord else ""),
-                 (t("Grootte", "Size"), pd.grootte_tekst(b.bron.size())),
+                 (t("Grootte", "Size"), size_text(b.bron.size())),
                  (t("Map", "Folder"), str(b.pad.parent))]
         r = 0
         for naam, waarde in rijen:

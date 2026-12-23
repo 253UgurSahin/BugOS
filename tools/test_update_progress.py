@@ -275,8 +275,7 @@ ok(d["percent"] is None and d["time"] == "Running for less than a minute" and d[
       f"setting up: a busy bar (we cannot tell how far), no time left ({d})")
 ok("almost done" in up.describe({"step": "download", "started": 10, "eta": 20, "percent": 99}, now=100)["time"],
       "almost done: no 'about less than a minute left'")
-ok(up.nice_size(1_100_000_000) == "1.1 GB" and up.nice_size(412_000_000) == "412 MB" and up.nice_duration(3900) == "1 h 5 min",
-      "sizes and durations read like people say them")
+ok(up.nice_duration(3900) == "1 h 5 min", "durations read like people say them")
 
 # ========================================================= state file ===
 state_path = TMP / "run" / "progress.json"

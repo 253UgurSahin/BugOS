@@ -18,7 +18,7 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bugos_base import TAAL
+from bugos_base import number
 
 
 def _sample() -> bool:
@@ -139,8 +139,7 @@ def uptime_text(seconds: int) -> str:
 def ghz(mhz: float) -> str:
     if not mhz:
         return "–"
-    tekst = f"{mhz / 1000:.2f} GHz"
-    return tekst.replace(".", ",") if TAAL == "nl" else tekst   # 3,90 GHz in Dutch, 3.90 GHz in English
+    return f"{number(mhz / 1000, 2)} GHz"
 
 
 # ================================================================ memory ===

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import bugos_battery_usage as bu
 import bugos_pictures
-from bugos_base import TAAL
+from bugos_base import number
 from bugos_settings_onderdelen import Blad, Keuzes, op_achtergrond
 from bugos_ui import Rij, label, leeg_groep, sectie, t
 from PySide6.QtGui import QIcon
@@ -38,9 +38,7 @@ def percent_text(p: float) -> str:
 
 
 def total_text(mwh: float) -> str:
-    n = f"{mwh / 1000:.1f}"
-    return t("Geschat, {n} Wh op de batterij", "Estimated, {n} Wh on battery").format(
-        n=n.replace(".", ",") if TAAL == "nl" else n)
+    return t("Geschat, {n} Wh op de batterij", "Estimated, {n} Wh on battery").format(n=number(mwh / 1000))
 
 
 class BatteryUsagePage(Blad):

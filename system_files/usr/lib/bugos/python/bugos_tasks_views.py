@@ -33,7 +33,7 @@ from bugos_tasks_ui import (
     HEAT_ROLE, REGEL_ROL, SORTEER_ROL, TOTAAL, Plooi, app_icoon, meter_fraction, procent_tekst, rate_text, sort_value,
 )
 from bugos_shell import als_dialoog
-from bugos_ui import K, Knop, Pagina, Segment, for_once, label, platte_tip, px, start, t, vraag_ja
+from bugos_ui import K, Knop, Pagina, Segment, for_once, label, number, platte_tip, px, start, t, vraag_ja
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QShortcut, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
@@ -1126,7 +1126,7 @@ class ProcessProperties(QDialog):
             (t("Threads", "Threads"), str(regel.threads) if regel.threads else ""),
             (t("Processor", "Processor"), procent_tekst(regel.processor)),
             (t("Geheugen", "Memory"), bt.memory_size(regel.geheugen)
-             + (f" ({regel.geheugen / totaal * 100:.1f}%)" if totaal else "")),
+             + (f" ({number(regel.geheugen / totaal * 100)}%)" if totaal else "")),
             (t("Geheugen (RSS)", "Memory (RSS)"), bt.memory_size(regel.rss) if regel.rss else ""),
             (t("Eigen geheugen", "Private memory"), bt.memory_size(regel.private) if regel.private >= 0 else ""),
             (t("Schijf", "Disk"), rate_text(regel.disk) if regel.disk >= 0 else ""),

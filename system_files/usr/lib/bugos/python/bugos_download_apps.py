@@ -32,7 +32,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from bugos_base import t, visible_name
+from bugos_base import size_text, t, visible_name   # noqa: F401  (size_text: the window takes it from here)
 from bugos_desktop import forget_startup
 
 LIST = Path(os.environ.get("BUGOS_LINUX_DOWNLOADS", "/usr/share/bugos/linux-downloads.txt"))
@@ -173,19 +173,6 @@ def installed_desktop(app_id: str) -> Path | None:
     except (ImportError, OSError, ValueError):
         pass
     return None
-
-
-def size_text(n: int) -> str:
-    """'348 MB', '1.2 GB' (with a comma in Dutch)."""
-    value, unit = float(n), "B"
-    for unit in ("KB", "MB", "GB", "TB"):
-        value /= 1024
-        if value < 1024 or unit == "TB":
-            break
-    text = f"{value:.1f}" if value < 10 else f"{value:.0f}"
-    if text.endswith(".0"):
-        text = text[:-2]
-    return (text.replace(".", ",") if t("nl", "en") == "nl" else text) + f" {unit}"
 
 
 # ============================================================================== a program in an archive ===

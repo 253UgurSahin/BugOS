@@ -15,7 +15,7 @@ import zlib
 from pathlib import Path
 
 import bugos_files_silent as silent
-from bugos_base import t
+from bugos_base import number, t
 from bugos_recent import with_own_changes
 
 MAX_PLEKKEN = 200          # zoveel bestanden onthoudt de PDF-lezer (de oudste vallen eraf)
@@ -113,19 +113,7 @@ def papier_naam(breedte_pt: float, hoogte_pt: float) -> str:
         if abs(korte - b) <= 3 and abs(lange - h) <= 3:
             return f"{naam}, " + (t("staand", "portrait") if staand else t("liggend", "landscape"))
     cm = (breedte_pt / 72 * 2.54, hoogte_pt / 72 * 2.54)
-    tekst = f"{cm[0]:.1f} × {cm[1]:.1f} cm"
-    return tekst.replace(".", ",") if t("nl", "en") == "nl" else tekst
-
-
-def grootte_tekst(n: int) -> str:
-    if n < 1024:
-        return t("1 byte", "1 byte") if n == 1 else t("{n} bytes", "{n} bytes").format(n=n)
-    for eenheid in ("KB", "MB", "GB"):
-        n /= 1024
-        if n < 1024 or eenheid == "GB":
-            tekst = f"{n:.1f}" if n < 100 else f"{n:.0f}"
-            return (tekst.replace(".", ",") if t("nl", "en") == "nl" else tekst) + f" {eenheid}"
-    return ""
+    return f"{number(cm[0])} × {number(cm[1])} cm"
 
 
 def schone_tekst(tekst: str) -> str:
@@ -214,7 +202,7 @@ def zoom_stap(nu: float, erin: bool) -> float:
 
 
 def zoom_tekst(zoom: float) -> str:
-    return f"{round(zoom * 100)} %" if t("nl", "en") == "nl" else f"{round(zoom * 100)}%"
+    return t("{n} %", "{n}%").format(n=round(zoom * 100))
 
 
 # ===================================================================================================== onthouden

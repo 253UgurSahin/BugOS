@@ -52,6 +52,7 @@ def klopt(voorwaarde: bool, wat: str) -> None:
         fouten += 1
 
 
+import bugos_base  # noqa: E402
 import bugos_uitpakken as up  # noqa: E402
 
 # ------------------------------------------------------------------------------------------------ de archieven
@@ -500,8 +501,6 @@ _long.mkdir()
 _names = [up.vrije_naam(_long), up.vrije_naam(d / ("n" * 251 + ".zip")), up.pack_name([_long]), up.pack_name([_long], "tar.gz")]
 klopt([(len(p.name), p.name.lstrip("n")) for p in _names] == [(255, " (2)"), (255, " (2).zip"), (255, " (2).zip"), (255, ".tar.gz")],
       f"B391: the new names fit (255 bytes) when the old one is long ({[(len(p.name), p.name[-10:]) for p in _names]})")
-klopt(up.grootte_tekst(500) == "500 bytes" and up.grootte_tekst(1536) == "1,5 KB"
-      and up.grootte_tekst(5 * 1024 ** 3) == "5,0 GB", "groottes in gewone taal")
 
 
 # ------------------------------------------------------------------------------------------------ de logica
@@ -1158,7 +1157,7 @@ klopt(w.keus_tekst.text().startswith("1 bestand gekozen"), f"iets gekozen: '{w.k
 w.lijst.clearSelection()
 w._toon_bezig("x", 2000)
 w._voortgang(500, "boek/a.txt")
-klopt(w.bezig_getal.text() == "500 bytes van 2,0 KB · 25 %" or "25 %" in w.bezig_getal.text(),
+klopt(w.bezig_getal.text() == "500 bytes van 2,0 kB · 25 %",
       f"bezig: '{w.bezig_getal.text()}'")
 w.stapel.setCurrentWidget(w.lijst)
 w._balk_bij()
@@ -2099,7 +2098,7 @@ while w9.klus is not None and time.monotonic() - _began < 10:
     time.sleep(0.01)
 _all = up.inpak_grootte([B / "map"])
 klopt(_took < 0.3 and _longest < 0.3 and (B / "counted.zip").exists()
-      and _seen[:2] == [("Even geduld…", 0), (f"0 van {up.grootte_tekst(_all)}", 1000)],
+      and _seen[:2] == [("Even geduld…", 0), (f"0 van {bugos_base.size_text(_all)}", 1000)],
       f"B735: packing it: the window goes on, and the bar runs when it knows how much there is ({_took:.1f} s, {_longest:.1f} s, {_seen})")
 w9.close()
 up._alle_bestanden = _walk

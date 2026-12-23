@@ -185,7 +185,7 @@ nep distrobox 'echo "distrobox $*" >>"'"$TMP"'/doos-log"; case "$1" in list) [ -
 nep apt-get 'exit 0'
 rm -f "$TMP/gevraagd" "$TMP/meldingen" "$TMP/doos-log" "$TMP/laag" "$TMP/doos-er"
 LANG=nl_NL.UTF-8 installeer "$TMP/eigen_1.0_amd64.deb" >/dev/null 2>&1
-if command -v jq >/dev/null 2>&1; then mb_ok='grep -q "ongeveer 287 MB" "$TMP/gevraagd"'; else mb_ok=true; fi
+if command -v jq >/dev/null 2>&1; then mb_ok='grep -q "ongeveer 300 MB" "$TMP/gevraagd"'; else mb_ok=true; fi
 klopt 'grep -q "5 tot 15 minuten" "$TMP/gevraagd" 2>/dev/null && eval "$mb_ok"' "D-07: vooraf: de eerste keer duurt minuten, en hoeveel MB er gedownload wordt"
 klopt 'grep -q "stap 1 van 3.*ophalen" "$TMP/meldingen" && grep -q "stap 2 van 3.*klaarzetten" "$TMP/meldingen" && grep -q "stap 3 van 3.*installeren" "$TMP/meldingen" && grep -q -- "--replace-id=42 Klaar" "$TMP/meldingen"' \
     "D-07: echte stappen (ophalen, klaarzetten, installeren) in één melding die wordt bijgewerkt"

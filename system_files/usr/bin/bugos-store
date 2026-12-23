@@ -34,7 +34,7 @@ sys.path.insert(0, "/usr/lib/bugos/python")
 
 from bugos_ui import (  # noqa: E402
     TAAL, Banner, Chip, Groep, IcoonChip, Kaart, Knop, Rij, Segment, Venster, bestaat, disk_full, draai,
-    label, lijn_icoon, maak_app, platte_tip, raster, start, t, uitvoeren, vraag_ja, zoeksleutel,
+    label, lijn_icoon, maak_app, platte_tip, raster, size_text, start, t, uitvoeren, vraag_ja, zoeksleutel,
 )
 import bugos_ui  # noqa: E402
 from bugos_ui import K, TITLE_BAR, lijn_pixmap  # noqa: E402
@@ -553,13 +553,6 @@ def lees_groottes(uit: str) -> dict[str, tuple[int | None, int | None, str]]:
         groottes[delen[0].strip()] = (grootte_bytes(delen[1]), grootte_bytes(delen[2]),
                                       delen[3].strip() if len(delen) > 3 else "")
     return groottes
-
-
-def grootte_tekst(n: int) -> str:
-    if n >= 1000**3:
-        uit = f"{n / 1e9:.1f} GB"
-        return uit.replace(".", ",") if TAAL == "nl" else uit   # 1,2 GB, zoals Back-up (U237)
-    return f"{max(1, round(n / 1e6))} MB"
 
 
 def _draai_c(*cmd: str, timeout: int = 20) -> tuple[int, str]:
@@ -3936,10 +3929,10 @@ class Winkel(Venster):
                 onderdeel = max((r[0] or 0, r[1] or 0)) if r else 0
         if not grootte:
             return ""
-        uit = t("Ongeveer {}", "About {}").format(grootte_tekst(grootte))
+        uit = t("Ongeveer {}", "About {}").format(size_text(grootte))
         if onderdeel and not er_al:
             uit += t(" (plus eenmalig een gedeeld onderdeel van ongeveer {})",
-                     " (plus, once, a shared part of about {})").format(grootte_tekst(onderdeel))
+                     " (plus, once, a shared part of about {})").format(size_text(onderdeel))
         return uit
 
     def ververs_alles(self) -> None:

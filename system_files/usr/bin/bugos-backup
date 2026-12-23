@@ -815,7 +815,7 @@ def kies_in_backup(ouder, bron: Path) -> Path | None:
 def venster() -> int:
     from bugos_ui import (
         K, Banner, Chip, IcoonChip, Knop, Plooi, SchijfKiezer, TitleBar, Voortgang, label, lijn, maak_app,
-        pagina, schijf_info, schuifbaar, sectie, start, uitvoeren,
+        pagina, schijf_info, schuifbaar, sectie, size_text, start, uitvoeren,
     )
     import re
     import threading
@@ -874,14 +874,6 @@ def venster() -> int:
             r.addWidget(label(naam, "kop3", wrap=False), 1)
             kaarten.append(kaart)
         return Plooi(kaarten, 3, ruimte=10)
-
-    def gb_tekst(n: float) -> str:
-        """Bytes as '3,2 GB' or '450 MB' (with a decimal comma in Dutch)."""
-        if n >= 1024 ** 3:
-            tekst_ = f"{n / 1024 ** 3:.1f} GB"
-        else:
-            tekst_ = f"{max(1, round(n / 1024 ** 2))} MB"
-        return tekst_.replace(".", ",") if t("nl", "en") == "nl" else tekst_
 
     VOORTGANG_RE = re.compile(r"([\d.,]+)\s+(\d{1,3})%")
 
@@ -1412,7 +1404,7 @@ def venster() -> int:
                 if int(pct) >= 1 and klaar_b:
                     totaal_b = klaar_b * 100 / int(pct)
                     self.bezig_vlak.stap(getattr(self, "stap_nr", 1),
-                                         t("{a} van {b}", "{a} of {b}").format(a=gb_tekst(klaar_b), b=gb_tekst(totaal_b)))
+                                         t("{a} van {b}", "{a} of {b}").format(a=size_text(klaar_b, exact=True), b=size_text(totaal_b, exact=True)))
 
         def klaar_met_een(self, code: int, _status) -> None:
             if self.gestopt:
@@ -1661,9 +1653,8 @@ def venster() -> int:
                 self.stop(False)
                 return
             if not past:
-                self.melding.zet(t(f"Te weinig ruimte op de schijf: nodig {nodig / 1024**3:.1f} GB, vrij {vrij / 1024**3:.1f} GB".replace(".", ",") + ".",
-                                   f"Not enough space on the drive: need {nodig / 1024**3:.1f} GB, free {vrij / 1024**3:.1f} GB."),
-                                 "fout")
+                self.melding.zet(t("Te weinig ruimte op de schijf: nodig {need}, vrij {free}.", "Not enough space on the drive: need {need}, free {free}.").format(
+                    need=size_text(nodig, exact=True), free=size_text(vrij, exact=True)), "fout")
                 self.balk.hide()
                 self.stop(False)
                 return

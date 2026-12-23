@@ -256,7 +256,7 @@ download_mb() {
     local bytes
     bytes="$(timeout 20 skopeo inspect "docker://$1" 2>/dev/null | jq -r '[.LayersData[]?.Size // 0] | add // empty' 2>/dev/null)"
     if [[ "$bytes" =~ ^[0-9]+$ ]] && [ "$bytes" -gt 0 ]; then
-        echo $(((bytes + 1048575) / 1048576))
+        echo $(((bytes + 999999) / 1000000))
     fi
 }
 

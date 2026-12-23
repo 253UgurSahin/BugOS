@@ -25,7 +25,7 @@ from bugos_tasks_kit import (
     PAGE_WIDTH, PAGE_MARGINS, HeroCard, StatCard, TmCard, clip_corners, meter_kleur, tabular_figures,
     draw_graph, whole_percent,
 )
-from bugos_ui import TAAL, K, Knop, Melding, Plooi, Schuif, label, platte_tip, px, t
+from bugos_ui import K, Knop, Melding, Plooi, Schuif, label, number, platte_tip, px, t
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath
 from PySide6.QtWidgets import (
@@ -45,8 +45,7 @@ def tile_speed(n: float) -> str:
     """A speed in a tile: from kB up ('0.5 kB/s'). '512 bytes/s' twice was wider than the column of tiles."""
     if n >= 1000:
         return per_second(n)
-    number = f"{max(n, 0.0) / 1000:.1f}".removesuffix(".0")
-    return (number.replace(".", ",") if TAAL == "nl" else number) + " kB/s"
+    return f"{number(round(max(n, 0.0) / 1000, 1), None)} kB/s"
 
 
 def percent(n: float | None) -> str:

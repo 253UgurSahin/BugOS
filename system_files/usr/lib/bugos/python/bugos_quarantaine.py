@@ -406,14 +406,6 @@ def omvang(map_: Path) -> tuple[int, int]:
     return n, grootte
 
 
-def maat_tekst(b: int) -> str:
-    for eenheid in ("B", "KB", "MB", "GB"):
-        if b < 1000 or eenheid == "GB":
-            return f"{b:.0f} {eenheid}" if eenheid == "B" else f"{b:.1f} {eenheid}"
-        b /= 1000
-    return f"{b:.1f} GB"
-
-
 def weggooien(map_: Path) -> None:
     """De quarantainemap weg. Alleen binnen onze eigen mappen, nooit iets anders."""
     map_ = Path(map_)

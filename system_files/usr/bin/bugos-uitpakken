@@ -34,7 +34,7 @@ import bugos_files_silent as silent  # noqa: E402
 import bugos_uitpakken as up  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
 from bugos_ui import (K, Banner, KeuzeKaart, Knop, SchakelRij, TreeList, for_once, label, lijn_icoon, maak_app,  # noqa: E402
-                      sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
+                      sectie, size_text, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from bugos_base import fit_name, platte_tip, real_name, visible_name  # noqa: E402
 from bugos_reader import PATIENCE, Reader  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
@@ -764,7 +764,7 @@ class Uitpakken(QWidget):
             delen = [t(f"{n} bestand", f"{n} file") if n == 1 else t(f"{n} bestanden", f"{n} files")]
             grootte = up.totale_grootte(self.items)
             if grootte:
-                delen.append(t(f"uitgepakt {up.grootte_tekst(grootte)}", f"{up.grootte_tekst(grootte)} extracted"))
+                delen.append(t(f"uitgepakt {size_text(grootte)}", f"{size_text(grootte)} extracted"))
             if up.heeft_wachtwoord(self.items):
                 delen.append(t("met wachtwoord", "password protected"))
             self.info.setText(" · ".join(delen))
@@ -782,7 +782,7 @@ class Uitpakken(QWidget):
             kies = set(namen)
             gekozen = [i for i in self.items if up._gekozen(i.naam, kies)]
             n = up.aantal_bestanden(gekozen)
-            grootte = up.grootte_tekst(up.totale_grootte(gekozen))
+            grootte = size_text(up.totale_grootte(gekozen))
             self.keus_tekst.setText(t(f"{n} bestand gekozen · {grootte}", f"{n} file selected · {grootte}") if n == 1
                                     else t(f"{n} bestanden gekozen · {grootte}", f"{n} files selected · {grootte}"))
         else:
@@ -806,7 +806,7 @@ class Uitpakken(QWidget):
 
     def _so_much(self, totaal: int) -> None:
         self.totaal = totaal
-        self.bezig_getal.setText(t(f"0 van {up.grootte_tekst(totaal)}", f"0 of {up.grootte_tekst(totaal)}")
+        self.bezig_getal.setText(t(f"0 van {size_text(totaal)}", f"0 of {size_text(totaal)}")
                                  if totaal > 0 else t("Even geduld…", "One moment…"))
         self.balkje.setRange(0, 1000 if totaal > 0 else 0)   # 0..0: heen en weer (we weten niet hoeveel)
         self.balkje.setValue(0)
@@ -815,8 +815,8 @@ class Uitpakken(QWidget):
         if self.totaal > 0:
             self.balkje.setValue(min(1000, int(gedaan * 1000 / self.totaal)))
             procent = min(100, int(gedaan * 100 / self.totaal))
-            self.bezig_getal.setText(t(f"{up.grootte_tekst(gedaan)} van {up.grootte_tekst(self.totaal)} · {procent} %",
-                                       f"{up.grootte_tekst(gedaan)} of {up.grootte_tekst(self.totaal)} · {procent}%"))
+            self.bezig_getal.setText(t(f"{size_text(gedaan)} van {size_text(self.totaal)} · {procent} %",
+                                       f"{size_text(gedaan)} of {size_text(self.totaal)} · {procent}%"))
         metrics = self.bezig_naam.fontMetrics()
         self.bezig_naam.setText(metrics.elidedText(visible_name(naam), Qt.TextElideMode.ElideMiddle,
                                                    max(100, self.bezig_naam.width())))
@@ -1038,7 +1038,7 @@ class Uitpakken(QWidget):
             if sleutel in knopen:
                 continue
             ouder = knopen.get(str(p.parent)) if len(p.parts) > 1 else None
-            knoop = QTreeWidgetItem([visible_name(p.name), "" if it.map else up.grootte_tekst(it.grootte) if it.grootte or
+            knoop = QTreeWidgetItem([visible_name(p.name), "" if it.map else size_text(it.grootte) if it.grootte or
                                      not self.archief or not up._is_los(self.archief) else "",
                                      datum.tekst(it.tijd)])
             knoop.setData(0, NAAM, sleutel)
@@ -1656,7 +1656,7 @@ class PackDialog(QDialog):
         lay.addWidget(self.uitleg)
         # A folder with a lot in it takes a while to count (B735).
         Reader(self).ask(lambda: up.inpak_grootte(bronnen), lambda size: size is not None and self.uitleg.setText(
-            f"{wat} · {up.grootte_tekst(size)}"), PATIENCE)
+            f"{wat} · {size_text(size)}"), PATIENCE)
 
         lay.addWidget(sectie(t("Naam", "Name")))
         rij = QHBoxLayout()

@@ -371,17 +371,6 @@ def volgende_zoom(nu: float, erin: bool) -> float:
 
 # ===================================================================================================== tekst
 
-def grootte_tekst(n: int) -> str:
-    if n < 1024:
-        return t("1 byte", "1 byte") if n == 1 else t("{n} bytes", "{n} bytes").format(n=n)
-    for eenheid in ("KB", "MB", "GB"):
-        n /= 1024
-        if n < 1024 or eenheid == "GB":
-            tekst = f"{n:.1f}" if n < 100 else f"{n:.0f}"
-            return (tekst.replace(".", ",") if t("nl", "en") == "nl" else tekst) + f" {eenheid}"
-    return ""
-
-
 def exif_datum(datum: str) -> tuple[int, int, int, int, int] | None:
     """'2024:07:21 14:03:09' -> (2024, 7, 21, 14, 3). None als het geen geldige datum is."""
     m = re.match(r"^(\d{4})[:-](\d{2})[:-](\d{2})[ T](\d{2}):(\d{2})", datum or "")

@@ -74,8 +74,6 @@ klopt(fo.passend(4000, 3000, 800, 600) == 0.2 and fo.passend(400, 300, 800, 600)
       and fo.passend(400, 300, 800, 600, groter_mag=True) == 2.0, "passend: kleiner maken, niet opblazen")
 klopt(fo.volgende_zoom(1.0, True) == 1.25 and fo.volgende_zoom(1.0, False) == 0.75 and fo.volgende_zoom(0.4, True) == 0.5
       and fo.volgende_zoom(32, True) == 32 and fo.volgende_zoom(0.05, False) <= 0.05, "zoomstappen")
-klopt(fo.grootte_tekst(500) == "500 bytes" and fo.grootte_tekst(39833) == "38,9 KB"
-      and fo.grootte_tekst(5 * 1024 * 1024) == "5,0 MB", "grootte in gewone woorden (Nederlandse komma)")
 klopt(fo.exif_datum("2024:07:21 14:03:09") == (2024, 7, 21, 14, 3) and fo.exif_datum("0000:00:00 00:00:00") is None
       and fo.exif_datum("") is None, "de datum uit EXIF; een lege (0000:00:00) telt niet")
 

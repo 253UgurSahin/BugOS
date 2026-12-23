@@ -40,8 +40,8 @@ _SHARE = Path(__file__).resolve().parents[3] / "share/bugos"   # /usr/share/bugo
 
 import bugos_pictures  # noqa: E402
 from bugos_base import (  # noqa: E402, F401  (doorgeven: apps halen dit uit bugos_ui)
-    _CATALOGUS, TAAL, VERTALINGEN, _catalogus, _taal, bestaat, button_text, disk_full, draai, kde_instelling, open_folder, platte_tip,
-    start, t, thread_run, zoeksleutel,
+    _CATALOGUS, TAAL, VERTALINGEN, _catalogus, _taal, bestaat, button_text, disk_full, draai, kde_instelling, number, open_folder,
+    platte_tip, size_text, start, t, thread_run, zoeksleutel,
 )
 
 

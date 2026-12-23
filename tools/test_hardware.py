@@ -51,6 +51,7 @@ schrijf(PROC / "meminfo", "MemTotal:       16303596 kB\nMemFree:  1000000 kB\nMe
                           "Cached:  3000000 kB\nShmem: 200000 kB\nSReclaimable:  500000 kB\n"
                           "SwapTotal: 8000000 kB\nSwapFree: 6000000 kB\n")
 
+import bugos_base  # noqa: E402
 import bugos_hardware as bh  # noqa: E402
 
 c = bh.cpu_info()
@@ -59,10 +60,9 @@ klopt(c.name == "AMD Ryzen 5 5600X" and c.cores == 4 and c.threads == 8 and c.so
 klopt(c.max_mhz == 4650 and c.cache_l3 == 32 * 1024 ** 2 and c.virtualization, "processor: max speed, L3 cache, virtualisation")
 klopt(abs(bh.cpu_speed_mhz() - 3775) < 1 and bh.ghz(3775) == "3.77 GHz" or bh.ghz(3775) == "3.78 GHz",
       f"speed: the average of the cores ({bh.cpu_speed_mhz()})")
-_taal = bh.TAAL
-bh.TAAL = "nl"
+_taal, bugos_base.TAAL = bugos_base.TAAL, "nl"
 klopt(bh.ghz(3900) == "3,90 GHz", f"speed in Dutch with a decimal comma ({bh.ghz(3900)})")
-bh.TAAL = _taal
+bugos_base.TAAL = _taal
 klopt(bh.uptime_text(bh.uptime_seconds()) == "1:02:03:04", "up time like Windows: d:hh:mm:ss")
 m = bh.memory_info()
 klopt(m["total"] == 16303596 * 1024 and m["cached"] == 3300000 * 1024 and m["swap_total"] - m["swap_free"] == 2000000 * 1024,

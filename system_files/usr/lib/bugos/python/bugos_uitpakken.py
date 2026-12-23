@@ -255,17 +255,6 @@ def aantal_bestanden(items: Iterable[Item]) -> int:
     return sum(1 for it in items if not it.map)
 
 
-def grootte_tekst(n: int) -> str:
-    if n < 1024:
-        return t("1 byte", "1 byte") if n == 1 else t("{n} bytes", "{n} bytes").format(n=n)
-    for eenheid in ("KB", "MB", "GB", "TB"):
-        n /= 1024
-        if n < 1024 or eenheid == "TB":
-            tekst = f"{n:.1f}" if n < 100 else f"{n:.0f}"
-            return (tekst.replace(".", ",") if t("nl", "en") == "nl" else tekst) + f" {eenheid}"
-    return ""
-
-
 def met_mappen(items: list[Item]) -> list[Item]:
     """Een zip hoeft zijn mappen niet apart te noemen ('a/b/c.txt' zonder 'a/' en 'a/b/'): die komen erbij, zodat
     je ze in de lijst kunt openklappen."""

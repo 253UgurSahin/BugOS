@@ -3339,7 +3339,6 @@ import time as _time_mv  # noqa: E402
 import warnings as _warn_mv  # noqa: E402
 
 import bugos_base as _base_mv  # noqa: E402
-import bugos_drives as _drives_mv  # noqa: E402
 import bugos_files_move as _mv  # noqa: E402
 from bugos_files_onderdelen import DROP_ROL  # noqa: E402
 from PySide6.QtCore import QMimeData as _QMDmv, QPoint as _QPmv, QPointF as _QPFmv, QUrl as _QUmv  # noqa: E402
@@ -3951,11 +3950,11 @@ klopt((_w / "Dest").exists() and "zichzelf" in venster.melding.tekst.text(), "mo
 klopt(_mv.progress_text(True, 2, 120, 1_200_000_000, 4_800_000_000, 10)
       == "Bezig met verplaatsen: 3 van 120 · 1,2 GB van 4,8 GB · nog ongeveer 30 seconden",
       f"progress: '{_mv.progress_text(True, 2, 120, 1_200_000_000, 4_800_000_000, 10)}'")
-_base_mv.TAAL = _drives_mv.TAAL = "en"
+_base_mv.TAAL = "en"
 _en = _mv.progress_text(True, 2, 120, 1_200_000_000, 4_800_000_000, 40)
 _en_early = _mv.progress_text(False, 0, 3, 1_000_000, 4_800_000_000, 1)
 _en_rename = _mv.progress_text(True, 0, 3)
-_base_mv.TAAL = _drives_mv.TAAL = "nl"
+_base_mv.TAAL = "nl"
 klopt(_en == "Moving 3 of 120 · 1.2 GB of 4.8 GB · about 2 minutes left" and _en_early == "Copying 1 of 3 · 1.0 MB of 4.8 GB"
       and _en_rename == "Moving 1 of 3…",
       f"progress (English): with the time left after a few seconds, without bytes for a rename ({_en!r}, {_en_early!r})")

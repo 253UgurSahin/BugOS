@@ -59,7 +59,7 @@ import threading
 import time
 from pathlib import Path
 
-from bugos_base import t
+from bugos_base import size_text, t
 
 STATE_FILE = Path("/run/bugos-update/progress.json")
 
@@ -483,16 +483,6 @@ def running(path: Path | None = None) -> dict | None:
 
 # ============================================================ in plain words ===
 
-def nice_size(n: float) -> str:
-    """412000000 -> '412 MB', 1100000000 -> '1.1 GB' (powers of 1000, like rpm-ostree and Files)."""
-    n = float(n or 0)
-    for unit, power in (("GB", 3), ("MB", 2), ("kB", 1)):
-        if n >= 1000 ** power:
-            v = n / 1000 ** power
-            return f"{v:.1f} {unit}" if v < 10 else f"{v:.0f} {unit}"
-    return f"{n:.0f} B"
-
-
 def nice_duration(seconds: float) -> str:
     seconds = max(0, int(seconds))
     if seconds < 60:
@@ -530,10 +520,10 @@ def describe(s: dict, now: float | None = None, steps: int = 4) -> dict:
         # Bytes, not 'part 6 of 17': how the download is cut up is a detail for the journal.
         if s.get("bytes_total"):
             done = s.get("bytes_done", 0) + (s.get("current_size") or 0) * float(s.get("fraction") or 0)
-            detail = t(f"{nice_size(done)} van {nice_size(s['bytes_total'])}",
-                       f"{nice_size(done)} of {nice_size(s['bytes_total'])}")
+            detail = t(f"{size_text(done)} van {size_text(s['bytes_total'])}",
+                       f"{size_text(done)} of {size_text(s['bytes_total'])}")
         elif s.get("bytes_received"):
-            detail = t(f"{nice_size(s['bytes_received'])} gedownload", f"{nice_size(s['bytes_received'])} downloaded")
+            detail = t(f"{size_text(s['bytes_received'])} gedownload", f"{size_text(s['bytes_received'])} downloaded")
     elif step == "apps" and s.get("item"):
         detail = s["item"]
     elif step == "install":

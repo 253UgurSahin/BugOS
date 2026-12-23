@@ -30,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bugos_base import bestaat, start, t
+from bugos_base import bestaat, number, start, t
 from bugos_base import draai as _draai
 
 ROOT_HELPER = "/usr/libexec/bugos-troubleshoot-root"
@@ -470,14 +470,6 @@ def resume_printers(printers: list[str]) -> FixFailed | None:
 
 # ---------------------------------------------------------------------------------------------- storage ---
 
-def _gb(vrij_gb: float, tekst: str, nl: str, decimalen: int = 1) -> str:
-    """'{gb}' in tekst as a number; a decimal comma in Dutch, as everywhere in BugOS (U237)."""
-    getal = f"{vrij_gb:.{decimalen}f}"
-    if tekst == nl:
-        getal = getal.replace(".", ",")
-    return tekst.format(gb=getal)
-
-
 def controle_opslag() -> Uitslag:
     naam = t("Opslag", "Storage")
     try:
@@ -491,15 +483,12 @@ def controle_opslag() -> Uitslag:
     kijken = lambda: start("bugos-files", "computer:/ruimte")   # noqa: E731
     vrijmaken = [(t("Ruimte vrijmaken", "Free up space"), free_up_space)]
     if vrij_gb < 2 or gebruik.free / gebruik.total < 0.03:
-        nl = "Bijna vol: nog {gb} GB vrij"
-        return Uitslag(naam, PROBLEEM, _gb(vrij_gb, t(nl, "Almost full: {gb} GB free"), nl), kijken,
+        return Uitslag(naam, PROBLEEM, t("Bijna vol: nog {gb} GB vrij", "Almost full: {gb} GB free").format(gb=number(vrij_gb)), kijken,
                        t("Laat zien wat ruimte inneemt", "Show what takes up space"), acties=vrijmaken)
     if vrij_gb < 10:
-        nl = "Weinig ruimte: nog {gb} GB vrij"
-        return Uitslag(naam, LET_OP, _gb(vrij_gb, t(nl, "Low on space: {gb} GB free"), nl), kijken,
+        return Uitslag(naam, LET_OP, t("Weinig ruimte: nog {gb} GB vrij", "Low on space: {gb} GB free").format(gb=number(vrij_gb)), kijken,
                        t("Laat zien wat ruimte inneemt", "Show what takes up space"), acties=vrijmaken)
-    nl = "{gb} GB vrij"
-    return Uitslag(naam, OK, _gb(vrij_gb, t(nl, "{gb} GB free"), nl, 0))
+    return Uitslag(naam, OK, t("{gb} GB vrij", "{gb} GB free").format(gb=number(vrij_gb, 0)))
 
 
 def _map_grootte(pad: Path) -> int:

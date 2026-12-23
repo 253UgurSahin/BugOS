@@ -615,7 +615,7 @@ w = open_venster(bb)
 w.maak_backup()
 w.close()
 klopt(wacht(lambda: not w.isVisible() and not w.druk(), 8000), "U014: sluiten tijdens het tellen: stopt netjes")
-bb.ruimte_genoeg = lambda *a, **k: (False, 5 * 1024**3, 1024**3)
+bb.ruimte_genoeg = lambda *a, **k: (False, 5 * 10**9, 10**9)
 w = open_venster(bb)
 w.maak_backup()
 klopt(wacht(lambda: "Te weinig ruimte" in w.melding.tekst.text()) and wacht(lambda: w.maak.isEnabled()),
@@ -1125,15 +1125,32 @@ vb.close()
 os.chdir(oude_map)
 
 # ============================================================ U030: 3,2 GB in het Nederlands, 3.2 GB in het Engels ===
+import bugos_base  # noqa: E402
 import bugos_drives  # noqa: E402
 
 klopt(bugos_drives.mooie_maat(3_200_000_000) == "3,2 GB", "U030: Nederlands: 3,2 GB (met een komma)")
-bugos_drives.TAAL = "en"
+bugos_base.TAAL = "en"
 klopt(bugos_drives.mooie_maat(3_200_000_000) == "3.2 GB" and bugos_drives.mooie_maat(64_000_000_000) == "64 GB",
       f"U030: Engels: 3.2 GB (met een punt): {bugos_drives.mooie_maat(3_200_000_000)}")
-bugos_drives.TAAL = "nl"
+bugos_base.TAAL = "nl"
 _sizes = [bugos_drives.mooie_maat(n) for n in (0, 1, 2, 999, 1000)]
 klopt(_sizes == ["0 bytes", "1 byte", "2 bytes", "999 bytes", "1,0 kB"], f"B392: one byte is '1 byte' ({_sizes})")
+
+# B672: the decimal sign goes with the language of the texts. B688: one way to write the size of a file, for every program (test_edges.py
+# finds a program that has its own).
+_texts = bugos_base._CATALOGUS
+_numbers = {}
+for _name, _lang, _found in (("nl", "nl", {}), ("en", "en", {}), ("de", "de", {"Open": "Öffnen"}), ("ja", "ja", {"Open": "開く"}), ("de, no translation", "de", {})):
+    bugos_base.TAAL, bugos_base._CATALOGUS = _lang, _found
+    _numbers[_name] = [bugos_base.number(3.25), bugos_base.number(3.25, 2), bugos_base.number(12, 0), bugos_base.number(1.5, None), bugos_base.number(2.0, None)]
+bugos_base.TAAL, bugos_base._CATALOGUS = "nl", _texts
+_comma, _point = ["3,2", "3,25", "12", "1,5", "2"], ["3.2", "3.25", "12", "1.5", "2"]
+klopt(_numbers == {"nl": _comma, "en": _point, "de": _comma, "ja": _point, "de, no translation": _point}, f"B672: numbers in the language of the texts ({_numbers})")
+_sizes = [bugos_base.size_text(n) for n in (1500, 9949, 9950, 999_499, 999_500, 1_000_000, 12_300_000, 999_600_000, 64_000_000_000, 2 * 10**12, 1500 * 10**12)]
+klopt(_sizes == ["1,5 kB", "9,9 kB", "10 kB", "999 kB", "1,0 MB", "1,0 MB", "12 MB", "1,0 GB", "64 GB", "2,0 TB", "1500 TB"],
+      f"B688: the unit goes with the number that you see ({_sizes})")
+_sizes = [bugos_base.size_text(n, exact=True) for n in (999, 12_300, 12_300_000, 12_340_000_000, 999_960_000_000)]
+klopt(_sizes == ["999 bytes", "12 kB", "12,3 MB", "12,3 GB", "1,0 TB"], f"B688: with a decimal for two sizes next to each other ({_sizes})")
 
 # ============================================== U028: "Sleep er iets naartoe": loslaten kopieert het echt ===
 from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl  # noqa: E402
@@ -1275,8 +1292,6 @@ vb.close()
 
 # ================================================= U019: het vertaal-sjabloon komt waar de apps kijken ===
 import json  # noqa: E402
-
-import bugos_base  # noqa: E402
 
 lader = importlib.machinery.SourceFileLoader("verzamel", str(ROOT / "tools" / "collect-translations.py"))
 spec = importlib.util.spec_from_loader("verzamel", lader)

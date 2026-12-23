@@ -32,7 +32,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bugos_base import TAAL, t
+from bugos_base import number, t
 from bugos_desktop import (  # noqa: F401  (doorgeven: Taakbeheer haalt dit uit bugos_tasks)
     _APPS, ALLEEN_UIT, Opstart, app_info, app_mappen, config_thuis, lees_bureaublad, met_hidden, mooie_naam,
     opstart_lijst, schrijf_veilig, systeem_autostart, vertaald, zet_opstart,
@@ -1467,12 +1467,13 @@ def memory_size(n: int | float) -> str:
     Windows; disks and speeds count in units of 1000 (maat)."""
     if n < 1024:
         return maat(n)
-    for eenheid in ("kB", "MB", "GB", "TB"):
+    decimals, unit = 0, ""
+    for unit in ("kB", "MB", "GB", "TB"):
         n /= 1024
-        if n < 1000 or eenheid == "TB":
+        decimals = 1 if n < 9.95 or unit in ("GB", "TB") else 0
+        if round(n, decimals) < 1000:
             break
-    tekst = f"{n:.1f} {eenheid}" if n < 10 or eenheid in ("GB", "TB") else f"{n:.0f} {eenheid}"
-    return tekst.replace(".", ",") if TAAL == "nl" else tekst
+    return f"{number(n, decimals)} {unit}"
 
 
 def snelheid(n: float) -> str:

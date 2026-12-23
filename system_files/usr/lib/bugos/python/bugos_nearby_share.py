@@ -22,7 +22,7 @@ import bugos_files_silent as silent
 import bugos_phone_link as pl
 from bugos_files_links import silent_text
 from bugos_settings_onderdelen import keep_focus, op_achtergrond
-from bugos_ui import LIJN, Groep, Knop, Rij, TitleBar, label, leeg_groep, lijn_icoon, start, t, zet_label_icoon
+from bugos_ui import LIJN, Groep, Knop, Rij, TitleBar, label, leeg_groep, lijn_icoon, size_text, start, t, zet_label_icoon
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
@@ -32,13 +32,6 @@ TRANSFERS_MS = 500
 UNANNOUNCED_S = 2   # after that a transfer that KDE did not announce is over
 PAIR_TIMEOUT_S = 60
 KILLED = 1   # KJob::KilledJobError: the transfer was cancelled
-
-
-def size_text(n: int) -> str:
-    for unit, step in (("GB", 10**9), ("MB", 10**6), ("kB", 10**3)):
-        if n >= step:
-            return f"{n / step:.1f} {unit}".replace(".0 ", " ")
-    return f"{n} B"
 
 
 def usable_files(paths: list[str]) -> list[str]:

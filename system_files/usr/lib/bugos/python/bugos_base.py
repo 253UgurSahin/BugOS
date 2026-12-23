@@ -104,6 +104,34 @@ def t(nl: str, en: str) -> str:
     return _CATALOGUS.get(en, en)
 
 
+# =============================================================== numbers ===
+
+# The languages with a decimal point. (The others that a translation can add have a comma.)
+_POINT = {"en", "he", "hi", "ja", "ko", "ms", "th", "zh"}
+
+
+def number(value: float, decimals: int | None = 1) -> str:
+    """'3,2' in Dutch, '3.2' in English: the decimal sign of the language that the texts are in (B672). None: no more decimals
+    than it needs."""
+    text = f"{value:g}" if decimals is None else f"{value:.{decimals}f}"
+    return text.replace(".", ",") if TAAL == "nl" or _CATALOGUS and TAAL not in _POINT else text
+
+
+def size_text(n: float, exact: bool = False) -> str:
+    """'1 byte', '350 MB', '3.2 GB': the size of a file or a drive, in units of 1000 as on its box (B688; memory counts in units of
+    1024: bugos_tasks.memory_size). exact: a decimal from MB up for a large number too, for a copy that goes on or two sizes side by
+    side."""
+    if n < 1000:
+        return t("1 byte", "1 byte") if int(n) == 1 else t("{n} bytes", "{n} bytes").format(n=int(n))
+    decimals, unit = 0, ""
+    for unit in ("kB", "MB", "GB", "TB"):
+        n /= 1000
+        decimals = 1 if n < 9.95 or exact and unit != "kB" else 0
+        if round(n, decimals) < 1000:       # (999.6 kB is 1.0 MB)
+            break
+    return f"{number(n, decimals)} {unit}"
+
+
 # ========================================================= this computer ===
 
 MACHINE_ID = Path("/etc/machine-id")

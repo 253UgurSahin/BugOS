@@ -41,7 +41,7 @@ from bugos_base import visible_name  # noqa: E402
 from bugos_files_links import silent_text, waiting_text  # noqa: E402
 from bugos_reader import PATIENCE, Reader  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, TitleLabel, for_once, label, lijn_icoon,  # noqa: E402
-                      maak_app, platte_tip, ronde_knop, schuifbaar, start, t, uitvoeren, vraag_ja)
+                      maak_app, platte_tip, ronde_knop, schuifbaar, size_text, start, t, uitvoeren, vraag_ja)
 from bugos_titlebar import text_width  # noqa: E402
 from PySide6.QtCore import (QBuffer, QDateTime, QEvent, QFile, QFileSystemWatcher, QIODevice, QLocale,  # noqa: E402
                             QMimeData, QObject, QPointF, QRectF, QRunnable, QSize, QStandardPaths, Qt, QThreadPool,
@@ -1716,7 +1716,7 @@ class Fotos(QWidget):
                 h = self.beeld_img.height() if self.beeld_img is not None else self.beeld.pix.height()
                 waarden["maat"] = f"{b} × {h}"
             if self.facts.mark:
-                waarden["grootte"] = fo.grootte_tekst(self.facts.mark[1])
+                waarden["grootte"] = size_text(self.facts.mark[1])
                 d = fo.exif_datum(self.facts.exif.datum)
                 if d:
                     dt = QDateTime.fromString(f"{d[0]:04d}-{d[1]:02d}-{d[2]:02d} {d[3]:02d}:{d[4]:02d}", "yyyy-MM-dd HH:mm")

@@ -421,8 +421,6 @@ _g = winkel.lees_groottes("app/x.y.Z/x86_64/stable\t5.5 MB\t12.3 MB\torg.gnome
 klopt(_g == {"app/x.y.Z/x86_64/stable": (5_500_000, 12_300_000, "org.gnome.Platform/x86_64/49"),
              "runtime/org.gnome.Platform/x86_64/49": (418_800_000, 1_100_000_000, "")},
       f"F3: remote-ls lezen, ook het gedeelde onderdeel ({_g})")
-klopt(winkel.grootte_tekst(1_200_000_000) == "1,2 GB" and winkel.grootte_tekst(12_300_000) == "12 MB"
-      and winkel.grootte_tekst(300_000) == "1 MB", "F3: groottes in het Nederlands met een komma (U237)")
 
 # ============================================================== 7. links en bestanden ===
 o = winkel.opdracht_uit

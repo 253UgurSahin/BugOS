@@ -31,13 +31,14 @@ from pathlib import Path
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
+import bugos_base  # noqa: E402
 import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_videos as vd  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
 from bugos_speler import PATIENCE  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, FilterList, Knop, TitleBar, announce, button_text, for_once,  # noqa: E402
-                      label, lijn_icoon, maak_app, platte_tip, start, t, uitvoeren)
+                      label, lijn_icoon, maak_app, number, platte_tip, start, t, uitvoeren)
 from PySide6.QtCore import (QDateTime, QEasingCurve, QEvent, QLocale, QObject, QPoint, QPointF,  # noqa: E402
                             QPropertyAnimation, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl,
                             Signal)
@@ -1869,7 +1870,7 @@ class Videos(QWidget):
     def _beste_ondertitel(self) -> str | None:
         if not self.ondertitels:
             return None
-        eigen = vd.taal_naam(t("nl", "en"))
+        eigen = vd.taal_naam(bugos_base.TAAL)
         for pad, naam in self.ondertitels:
             if naam.startswith(eigen) and "(" not in naam:
                 return pad
@@ -2063,7 +2064,7 @@ class Videos(QWidget):
             self.k_ondertitel.style().unpolish(self.k_ondertitel)
             self.k_ondertitel.style().polish(self.k_ondertitel)
         snel = self.inst["snelheid"]
-        self.k_snelheid.setText(f"{snel:g}".replace(".", t(",", ".")) + "×")
+        self.k_snelheid.setText(number(snel, None) + "×")
         stil = not speelt and heeft and not self.foutvlak.isVisible() and \
             self.speler.mediaStatus() not in (QMediaPlayer.MediaStatus.LoadingMedia,
                                               QMediaPlayer.MediaStatus.NoMedia)
@@ -2106,7 +2107,7 @@ class Videos(QWidget):
     def _sporen_bekend(self) -> None:
         # Een mkv met eigen ondertitels en geen bestand ernaast: die van de video in je eigen taal, als je ze aan had.
         if self.ondertitel is None and self.inst["ondertitels"] and self.speler.activeSubtitleTrack() < 0:
-            eigen = t("nl", "en")
+            eigen = bugos_base.TAAL
             for i, md in enumerate(self.speler.subtitleTracks()):
                 if self._taal_code(md.value(QMediaMetaData.Key.Language)) == eigen:
                     self.speler.setActiveSubtitleTrack(i)
@@ -2275,7 +2276,7 @@ class Videos(QWidget):
     def zet_snelheid(self, snelheid: float) -> None:
         self.inst["snelheid"] = snelheid
         self.speler.setPlaybackRate(snelheid)
-        tekst = f"{snelheid:g}".replace(".", t(",", "."))
+        tekst = number(snelheid, None)
         self.osd_toon(t(f"Snelheid {tekst}×", f"Speed {tekst}×"))
         self._knoppen_bij()
 
@@ -2288,7 +2289,7 @@ class Videos(QWidget):
     def _snelheden(self, m: QMenu) -> None:
         groep = QActionGroup(m)
         for s in vd.SNELHEDEN:
-            tekst = t("Gewoon", "Normal") if s == 1.0 else f"{s:g}".replace(".", t(",", ".")) + "×"
+            tekst = t("Gewoon", "Normal") if s == 1.0 else number(s, None) + "×"
             a = m.addAction(tekst)
             a.setCheckable(True)
             a.setChecked(s == self.inst["snelheid"])

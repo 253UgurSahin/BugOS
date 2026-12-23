@@ -42,6 +42,7 @@ os.environ.update(BUGOS_INSTELLINGEN_VOORBEELD="1", LC_ALL="en_US.UTF-8", LANG="
 os.environ.pop("LANGUAGE", None)
 JOURNAL = TMP / "journal.log"
 
+import bugos_base  # noqa: E402
 import bugos_troubleshoot as ts  # noqa: E402
 
 lader = importlib.machinery.SourceFileLoader("bugos_help", str(ROOT / "system_files" / "usr" / "bin" / "bugos-help"))
@@ -453,7 +454,7 @@ echt()
 # ===================================================================================================== storage ===
 _oud_du = ts.shutil.disk_usage
 ts.shutil.disk_usage = lambda p: namedtuple("du", "total used free")(500 * 1000**3, 0, int(1.5 * 1000**3))
-ts.t = lambda nl, en: nl
+_language, bugos_base.TAAL = bugos_base.TAAL, "nl"
 u = ts.controle_opslag()
 klopt("1,5 GB" in u.tekst and u.stand == ts.PROBLEEM, f"U237 storage: Dutch writes 1,5 GB with a comma ({u.tekst})")
 import bugos_drives  # noqa: E402
@@ -462,7 +463,7 @@ ts.shutil.disk_usage = lambda p: namedtuple("du", "total used free")(120 * 1000*
 u13 = ts.controle_opslag()
 ts.shutil.disk_usage = lambda p: namedtuple("du", "total used free")(120 * 1000**3, 0, 9_540_000_000)
 u13b = ts.controle_opslag()
-ts.t = ECHT[3]
+bugos_base.TAAL = _language
 klopt("49 GB vrij" in u13.tekst and bugos_drives.mooie_maat(49_300_000_000) == "49 GB" and "9,5 GB vrij" in u13b.tekst,
       f"D-13 storage: free space counted like Files (49 GB, not 46; 9,5 GB) ({u13.tekst} | {u13b.tekst})")
 klopt(u13b.stand == ts.LET_OP and [a[1] for a in u13b.acties] == [ts.free_up_space],
@@ -566,7 +567,6 @@ klopt(all(isinstance(x, ts.FixFailed) for x in _said[126])
       f"Start service and Reset to default: a failure is told, and the exit code is in the journal ({_said})")
 # B258: App scaling looks at the setting KWin uses (kdeglobals [KScreen]), and Fix scaling changes that one.
 import bugos_app_scaling  # noqa: E402
-import bugos_base  # noqa: E402
 
 _scaling = (bugos_app_scaling._run, bugos_base.draai)
 bugos_app_scaling._run = lambda *cmd, timeout=10: nep_draai(*cmd)

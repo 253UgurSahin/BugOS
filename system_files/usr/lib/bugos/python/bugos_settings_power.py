@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 import bugos_config as bi
 import bugos_power as power
 import bugos_sleep as sleep
-from bugos_base import TAAL
+from bugos_base import number
 from bugos_settings_onderdelen import beta_row, log_hidden, schuifje, run_dialog
 from bugos_ui import Groep, Knop, Rij, label, px, schermmaat, t
 from PySide6.QtCore import QDateTime, QLocale, Qt
@@ -87,11 +87,6 @@ def chemistry(tech: str) -> str:
              "LiFe": t("Lithium-ijzerfosfaat", "Lithium iron phosphate"),
              "NiMH": t("Nikkel-metaalhydride", "Nickel-metal hydride")}
     return ", ".join(names.get(x.strip(), x.strip()) for x in tech.split(","))
-
-
-def number(value: float, decimals: int = 1) -> str:
-    text = f"{value:.{decimals}f}"
-    return text.replace(".", ",") if TAAL == "nl" else text
 
 
 def capacity(value: float, unit: str) -> str:
