@@ -1411,9 +1411,9 @@ def heeft_naam() -> bool:
                          None).unpack()[0]
 
 
-def start_main(extra: dict) -> subprocess.Popen:
-    env = dict(os.environ, BUGOS_PYTHON=str(PY), BUGOS_KIEZER_STIL_MS="1500", **extra)
-    return subprocess.Popen([sys.executable, str(STARTPUNT)], env=env)
+def start_main(extra: dict, **more) -> subprocess.Popen:
+    env = {**os.environ, "BUGOS_PYTHON": str(PY), "BUGOS_KIEZER_STIL_MS": "1500", **extra}
+    return subprocess.Popen([sys.executable, str(STARTPUNT)], env=env, **more)
 
 
 def stopt(proces: subprocess.Popen) -> int | None:
@@ -1441,6 +1441,43 @@ klopt(wacht_tot(lambda: "antwoord" in uit, 10000) and uit["antwoord"][0] == 0
       and uit["antwoord"][1].get("uris") == [f"file://{DOCS}/a.txt"] and uit["antwoord"][1].get("writable") is True,
       f"main(): een gekozen bestand komt als uri terug, writable ({uit})")
 stopt(proces)
+
+# B699: xdg-desktop-portal asks for this service when it starts, at every sign-in, and waits for it; so does every app that
+# needs xdg-desktop-portal. So the name comes at once, and Qt and the window only with the first question.
+def has_qt(p: subprocess.Popen) -> bool:
+    return "libQt6Widgets" in Path(f"/proc/{p.pid}/maps").read_text()
+
+
+proces = start_main({"BUGOS_KIEZER_PROEF": "annuleer"})
+wacht_tot(heeft_naam, 15000)
+light = not has_qt(proces)
+_h, one = roep("OpenFile", "First", {})
+even(60)   # the second one comes while the window is being loaded
+_h, two = roep("OpenFile", "Second", {})
+both = wacht_tot(lambda: "antwoord" in one and "antwoord" in two, 15000)
+klopt(light and both and one["antwoord"] == two["antwoord"] == (1, {}) and has_qt(proces),
+      f"B699: the service has its name before it loads a window ({light}), and the questions that come meanwhile get their answer "
+      f"({one}, {two})")
+code = stopt(proces)
+klopt(code == 0, f"B699: ... and then it stops by itself as before (code {code})")
+
+broken = TMP / "broken-python"
+broken.mkdir()
+for f in PY.iterdir():
+    if f.name not in ("bugos_kiezer.py", "__pycache__"):
+        (broken / f.name).symlink_to(f)
+(broken / "bugos_kiezer.py").write_text("raise ImportError('for the test')\n")
+proces = start_main({"BUGOS_PYTHON": str(broken)}, stderr=subprocess.DEVNULL)
+wacht_tot(heeft_naam, 15000)
+kde_vragen.clear()
+h, uit = roep("OpenFile", "Broken", {})
+even(60)
+_h2, uit2 = roep("SaveFile", "Broken too", {})
+klopt(wacht_tot(lambda: "antwoord" in uit and "antwoord" in uit2, 15000) and uit["antwoord"][0] == uit2["antwoord"][0] == 0
+      and [m for m, _p in kde_vragen] == ["OpenFile", "SaveFile"],
+      f"our window does not load (after an update): these questions go to KDE's portal ({uit}, {uit2})")
+code = stopt(proces)
+klopt(code == 0, f"... and it stops by itself too (code {code})")
 
 # Zonder scherm (geen Wayland, geen X, geen offscreen): Qt zou het hele proces stoppen. Dan alleen Gio, alles naar KDE.
 zonder = {k: "" for k in ("WAYLAND_DISPLAY", "DISPLAY")}

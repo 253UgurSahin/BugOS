@@ -14,9 +14,11 @@ Hoe het werkt (nagegaan in de VM: Fedora 44, Qt 6.11, PyGObject 3.56, GLib 2.88,
   - op het pad 'handle' zetten we een Request-object neer. Roept de portal daar Close() aan (de app trekt de vraag in),
     dan gaat het venster dicht en antwoorden we 2, zoals xdg-desktop-portal-gtk doet;
   - lukt ons venster niet (een fout na een update), dan geven we die ene vraag door aan KDE's portal: liever KDE dan
-    niets. Laadt Qt of de kiezer helemaal niet, dan geven we alles door (alleen Gio, zie _alleen_doorgeven);
+    niets. Laadt Qt of de kiezer helemaal niet, dan geven we alles door (alleen Gio, zie main);
   - valt dit proces om, dan krijgt de app 2 (zoals Annuleren) en start D-Bus ons de volgende keer gewoon opnieuw;
-  - tien minuten niets gevraagd: stoppen (geheugen terug op een computer met 4 GB). D-Bus start ons vanzelf weer.
+  - tien minuten niets gevraagd: stoppen (geheugen terug op een computer met 4 GB). D-Bus start ons vanzelf weer;
+  - the name comes first, Qt and the window with the first question (B699): xdg-desktop-portal starts us at every
+    sign-in and waits until we have our name, and so does every app that needs xdg-desktop-portal.
 
 Waarom Gio en niet QtDBus: het antwoord moet precies (ua{sv}) zijn met daarin (sa(us)) en a(ss), en de vraag komt met
 a(sa(us)) binnen; dat lukt met PySide6 niet netjes (zie de waarschuwing in bugos_settings_netwerk.py).
@@ -253,9 +255,10 @@ class Dienst:
     """De D-Bus-kant: vragen aannemen, een venster openen, antwoorden als het dicht is.
 
     stop: wat 'stoppen' is na een stille tijd (app.quit met Qt, lus.quit zonder). alleen_kde: geen eigen venster,
-    alles doorgeven aan KDE (als Qt of de kiezer niet laadt)."""
+    alles doorgeven aan KDE (als Qt of de kiezer niet laadt). begin: called with the first question when Qt is not
+    loaded yet; that question and those after it wait in 'first' for go_on()."""
 
-    def __init__(self, maak_venster=None, stop=None, alleen_kde: bool = False, maak_app_venster=None):
+    def __init__(self, maak_venster=None, stop=None, alleen_kde: bool = False, maak_app_venster=None, begin=None):
         self.verbinding = None
         self.vragen: dict[str, Vraag] = {}
         self.doorgegeven = 0             # vragen die nu bij KDE liggen (dan nog niet stoppen)
@@ -263,6 +266,8 @@ class Dienst:
         self.maak_app_venster = maak_app_venster or _app_venster
         self.stop = stop
         self.alleen_kde = alleen_kde
+        self.begin = begin
+        self.first: list = []
         self._stil_bron = 0
         self.wacht_stil()
 
@@ -273,7 +278,7 @@ class Dienst:
         registreer(verbinding, PAD, _info()[2], self._roep_app)
 
     # -------------------------------------------------- stil stoppen
-    # Een GLib-klok (geen QTimer): die loopt met Qt (Qt draait de GLib-lus) en zonder Qt (_alleen_doorgeven).
+    # Een GLib-klok (geen QTimer): die loopt met Qt (Qt draait de GLib-lus) en zonder Qt.
     def wacht_stil(self) -> None:
         self._stop_stil()
         self._stil_bron = GLib.timeout_add(stil_ms(), self._stil)
@@ -296,10 +301,29 @@ class Dienst:
         if not self.vragen and not self.doorgegeven:
             self.wacht_stil()
 
+    # -------------------------------------------------- the first question
+    def _later(self, ask, *question) -> bool:
+        """Qt is not there yet: this question waits for go_on()."""
+        if self.begin is None:
+            return False
+        self._stop_stil()
+        self.first.append((ask, question))
+        if len(self.first) == 1:   # only the first one: the next may come when the loop runs again, before go_on()
+            self.begin()
+        return True
+
+    def go_on(self) -> None:
+        """Qt is there, or will not come (alleen_kde): the questions that waited for it."""
+        self.begin, first, self.first = None, self.first, []
+        for ask, question in first:
+            ask(*question)
+
     # -------------------------------------------------- binnenkomend
     def _roep(self, verbinding, _afzender, _pad, _iface, methode, params, inv) -> None:
         if methode not in ("OpenFile", "SaveFile", "SaveFiles"):
             inv.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", methode)
+            return
+        if self._later(self._roep, verbinding, _afzender, _pad, _iface, methode, params, inv):
             return
         try:
             handle = params.get_child_value(0).get_string()
@@ -366,6 +390,8 @@ class Dienst:
             return
         if methode != "ChooseApplication":
             inv.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", methode)
+            return
+        if self._later(self._roep_app, verbinding, _afzender, _pad, _iface, methode, params, inv):
             return
         try:
             handle = params.get_child_value(0).get_string()
@@ -595,42 +621,50 @@ def _scherm_er() -> bool:
     return bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
 
 
-def _alleen_doorgeven() -> int:
-    """Noodstand zonder Qt: alleen Gio, en elke vraag naar KDE's portal. Zo krijgt een app nooit 'niets' omdat
-    onze kiezer na een update niet laadt (xdg-desktop-portal zelf probeert geen andere portal meer, nagegaan)."""
-    lus = GLib.MainLoop()
-    dienst = Dienst(stop=lus.quit, alleen_kde=True)
-    eigenaar = Gio.bus_own_name(Gio.BusType.SESSION, NAAM, Gio.BusNameOwnerFlags.NONE,
-                                lambda verbinding, _naam: dienst.start(verbinding), None, lambda *_a: lus.quit())
-    lus.run()
-    Gio.bus_unown_name(eigenaar)
-    return 0
-
-
-def main() -> int:
-    if Gio is None:
-        print("bugos-kiezer-portal: PyGObject (gi) ontbreekt; kan niet starten.", file=sys.stderr)
-        return 1
-    if not _scherm_er():
-        print("bugos-kiezer-portal: geen scherm; alles gaat naar KDE.", file=sys.stderr)
-        return _alleen_doorgeven()
+def _load():
+    """Qt, the look of BugOS and the window. None when that does not work (after an update)."""
     try:
         from bugos_ui import maak_app
         import bugos_kiezer  # noqa: F401  (nu al: laadt het niet, dan liever meteen de noodstand)
+        # Eigen naam (bugos-kiezer): de taakbalk ziet zo een eigen venster, niet 'Bestanden'.
+        app = maak_app("bugos-kiezer", "bugos-kiezer", sys.argv)
     except Exception:  # noqa: BLE001
         traceback.print_exc()
-        return _alleen_doorgeven()
-    # Eigen naam (bugos-kiezer): de taakbalk ziet zo een eigen venster, niet 'Bestanden'.
-    app = maak_app("bugos-kiezer", "bugos-kiezer", sys.argv)
+        return None
     app.setQuitOnLastWindowClosed(False)   # in de VM gezien: anders stopte het proces na elk venster
     zorg_voor_glib(app)
-    dienst = Dienst(stop=app.quit)
+    return app
 
-    def naam_weg(_verbinding, _naam) -> None:
-        app.quit()   # een ander nam de naam over (of de bus is weg): stoppen, niet half blijven hangen
 
+def main() -> int:
+    """The name at once, with nothing but Gio; Qt and the window with the first question (B699). Without a screen, or when
+    our window does not load, every question goes to KDE's portal: an app never gets 'nothing' (xdg-desktop-portal
+    itself does not try another portal, nagegaan)."""
+    if Gio is None:
+        print("bugos-kiezer-portal: PyGObject (gi) ontbreekt; kan niet starten.", file=sys.stderr)
+        return 1
+    lus = GLib.MainLoop()
+    dienst = Dienst(stop=lus.quit)
+    if _scherm_er():
+        dienst.begin = lus.quit
+    else:
+        print("bugos-kiezer-portal: geen scherm; alles gaat naar KDE.", file=sys.stderr)
+        dienst.alleen_kde = True
+    # Another program took the name (or the bus is gone): stop, do not stay half alive.
+    gone: list = []
     eigenaar = Gio.bus_own_name(Gio.BusType.SESSION, NAAM, Gio.BusNameOwnerFlags.NONE,
-                                lambda verbinding, _naam: dienst.start(verbinding), None, naam_weg)
-    code = app.exec()
+                                lambda verbinding, _naam: dienst.start(verbinding), None,
+                                lambda *_a: (gone.append(True), dienst.stop()))
+    lus.run()
+    code = 0
+    if dienst.first and not gone:
+        app = _load()
+        GLib.idle_add(dienst.go_on)
+        if app is None:
+            dienst.alleen_kde = True
+            lus.run()
+        else:
+            dienst.stop = app.quit
+            code = app.exec()
     Gio.bus_unown_name(eigenaar)
     return code
