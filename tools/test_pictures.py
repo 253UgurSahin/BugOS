@@ -13,6 +13,7 @@ import gzip
 import json
 import os
 import re
+import resource
 import subprocess
 import sys
 import tempfile
@@ -260,7 +261,9 @@ check([i.size().toTuple() for i in few] == [(8, 20), (64, 64), (64, 64)] and [le
       f"one of the same kind that asks for little is read; a text as long as a library stays where it is ({[len(i.text('0')) for i in few]})")
 of_a_program = [Path(f"/proc/{p.pid}/{n}").read_text() for p in bp.free for n in ("limits", "oom_score_adj")]
 limits = [re.search(rf"Max {what} size +(\d+)", text)[1] for text in of_a_program[::2] for what in ("data", "core file")]
-check(limits and int(limits[0]) <= 1 << 30 and limits[1] == "1" and of_a_program[1].strip() == "1000",
+# (1 is the kernel's sign for: no report either. Where no program may leave a core file, as in the containers of GitHub, it stays 0.)
+core = ("1",) if resource.getrlimit(resource.RLIMIT_CORE)[1] else ("0", "1")
+check(limits and int(limits[0]) <= 1 << 30 and limits[1] in core and of_a_program[1].strip() == "1000",
       f"what reads for us has a limit on its memory, goes first when the computer has none left, and that is no crash ({limits}, {of_a_program[1::2]})")
 
 quiet = subprocess.Popen([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import bugos_picture_reader as r\n"
