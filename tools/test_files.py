@@ -5717,6 +5717,27 @@ _fv.bewaar_weergave("tegels")
 klopt(all(x == [["z.txt"], ["a new name.txt"]] for x in _seen730.values()),
       f"B730: what you gave another name stays chosen, in every view, and nothing in a folder that you left ({_seen730})")
 
+# B742: "Show in folder" of a browser chose the file while the folder was still being read, and the files that came after it pushed it off the screen.
+_d742, _seen742 = TMP / "B742", {}
+_d742.mkdir()
+for _i742 in range(300):
+    (_d742 / f"file {_i742:03}.txt").write_text("x")
+for _mode742 in ("tegels", "details", "kolommen"):
+    _fv.bewaar_weergave(_mode742)
+    _w742 = b.Bestanden(_d742, None)
+    _w742.resize(1000, 700)
+    _w742.show()
+    b.kies_in_venster(_w742, [str(_d742 / "file 270.txt")])
+    _until479(lambda: _w742.sorteer.rowCount(_w742.lijst.rootIndex()) == 300)
+    _settle(60)
+    _until479(lambda: False, 700)
+    _at742 = _w742.weergave().currentIndex()
+    _list742 = _w742.weergave() if _mode742 != "kolommen" else next(c for c in _w742.kolommen.open_columns() if c.rootIndex() == _at742.parent())
+    _seen742[_mode742] = ([p.name for p in _w742.gekozen()], _list742.viewport().rect().contains(_list742.visualRect(_at742).center()))
+    _w742.close()
+_fv.bewaar_weergave("tegels")
+klopt(all(x == (["file 270.txt"], True) for x in _seen742.values()), f"B742: Show in folder: the file is chosen and on the screen ({_seen742})")
+
 # Another job waits, and the window that you close in the middle of it goes away when all names are done.
 for _i479 in range(300):
     (_old_photos / _bytes479(b"foto \xe9 %d.txt" % _i479)[0]).write_text("x")

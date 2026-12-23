@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
 
 from bugos_ui import (ActieBalk, K, Knop, Melding, Venster, Zijbalk, label, lijn_pixmap, px, start, t)
@@ -135,6 +136,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         self.terug_lijst: list[Path] = []
         self.vooruit_lijst: list[Path] = []
         self.huidig = thuis()
+        self._for_you: tuple = (0.0, [])   # see keep_in_sight
         self.in_prullenbak = False
         self.klus: Klus | None = None
         self.sluit_na_klus = False
@@ -332,6 +334,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         self.zoom_setup()
         self.model.directoryLoaded.connect(lambda _p: (self.look_names(soon=True), self.ververs_staat()))
         self.model.directoryLoaded.connect(self.look_if_there, Qt.ConnectionType.QueuedConnection)
+        self.model.directoryLoaded.connect(self.keep_in_sight, Qt.ConnectionType.QueuedConnection)
         self.model.folders.slow.connect(self.ververs_staat)
         self.model.not_for_qt.connect(lambda p: self.ga_naar(Path(p)), Qt.ConnectionType.QueuedConnection)
         self.sorteer.rowsInserted.connect(lambda *_: self.ververs_staat())
@@ -778,7 +781,24 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         if idx.isValid():
             self.weergave().setCurrentIndex(idx)
             self.weergave().scrollTo(idx)
+            self.chosen_for_you()
         return idx.isValid()
+
+    def chosen_for_you(self) -> None:
+        self._for_you = time.monotonic(), self.gekozen()
+
+    def keep_in_sight(self, folder: str) -> None:
+        """This folder was read. What was chosen for you while that was still going on can be off the screen by now: other files came in front of it.
+        (Once: after that you may scroll.)"""
+        when, chosen = self._for_you
+        if not chosen or str(chosen[0].parent) != folder:
+            return
+        self._for_you = 0.0, []
+        if time.monotonic() - when < 10 and self.gekozen() == chosen:
+            view = self.weergave()
+            for part in [view] if view is not self.kolommen else [view, *view.kolom_lijsten()]:
+                if part is view or part.rootIndex() == view.currentIndex().parent():
+                    part.scrollTo(view.currentIndex())
 
     def choose_soon(self, path: Path, tries: int = 30) -> None:
         """Choose this one as soon as it is in the list: you just made it, or gave it another name. Not when you chose something else meanwhile."""

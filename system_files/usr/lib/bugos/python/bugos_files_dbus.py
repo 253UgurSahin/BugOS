@@ -417,6 +417,7 @@ def kies_in_venster(venster, paden: list[str], eigenschappen: bool = False) -> N
             for idx in gevonden[1:]:
                 sel.select(idx, vlag)
             view.scrollTo(gevonden[0], QAbstractItemView.ScrollHint.PositionAtCenter)
+            venster.chosen_for_you()
             view.setFocus(Qt.FocusReason.OtherFocusReason)   # de keuze in de echte kleur, niet grijs
         elif sel is not None:
             # Niets van wat de app vroeg, staat er (nog): dan ook niets gekozen laten. Anders leek het vorige
