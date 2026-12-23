@@ -2326,7 +2326,7 @@ steps: without a working sound server press Restart audio; or with Wi-Fi blocked
 expected: a message that it did not work
 actual: the button said Working…, the page looked again, and the same problem was back with the same button and no word
 evidence: tools/test_help.py
-fixed in: 4b61ce2
+fixed in: 4b61ce2 aa7106c
 
 ## B292 [medium] [fixed] Advanced listed KDE pages made for phones, and a Login Screen page that does nothing
 case: SET-15   screen: Settings, Advanced; the search field of Settings   build: c96c04b0   browser: BugOS 2026.12.21 (Qt 6.11, offscreen)
@@ -4944,12 +4944,22 @@ actual: about once in 50 to 150 times, and more often on a busy computer, the wi
 evidence: tools/test_muziek.py, tools/test_edges.py; review/media/repro/B636.py
 fixed in: 4e4b135
 
-## B638 [medium] [fixed] A small picture from an app could stop the whole desktop
-case: CPP24   screen: notifications, the tray, menus, the desktop, the sign-in screen   build: 9a699736   browser: BugOS 2026.12.21 (Qt 6.11, KWin 6.8.4)
-steps: run notify-send --icon=/tmp/app.svg Anna Hi, with an SVG of 2 kB that refers to itself nine deep; or a JPEG XL of 10 kB with a hundred layers
-expected: the message comes, without that picture, and the desktop works on
-actual: no taskbar, no Start and no notification any more; as a photo it stopped all other photos, and on the sign-in screen the wallpaper
-evidence: shell/test/meldingen_test.cpp, tools/test_shell_dbus.sh, tools/test_sddm_thema.py, tools/test_lockscreen.py, review/cpp/repro/B638.sh
+## B637 [high] [fixed] A small picture could keep the processor busy, fill the memory or stop a window for good
+
+case: E-HOSTILE   screen: Files, the Open window, Photos, Music, Settings, the Store, Task Manager, Quarantine, "App stopped"   build: 0a48864f   browser: Qt 6.11.3, KWin 6.8.4
+steps: 1. Put an SVG of 2 kB with a thousand million shapes in a folder and open that folder in Files. 2. Install an app whose icon is such a file and open Settings > Apps.
+expected: that one picture keeps its ordinary icon, and everything else works on.
+actual: 1. A processor was busy for good, no file got a preview any more, and Files never ended after you closed it. 2. Settings, the Store, Task Manager, Open with and "App stopped" stood still for good. Other kinds asked for all memory (a PNG of 770 kB: 2.3 GB).
+evidence: tools/test_pictures.py (it also fails when a program reads a picture from outside in another way), tools/hostile_pictures.py, and the real programs in the real KWin before and after.
+fixed in: 3fb6e8d 3f94e9c d752b35
+
+## B638 [high] [fixed] A small picture from an app could stop the whole desktop
+
+case: CPP24   screen: notifications, the tray, menus, the desktop, the sign-in screen   build: 9a699736   browser: Qt 6.11, KWin 6.8.4
+steps: run notify-send --icon=/tmp/app.svg Anna Hi, with an SVG of 2 kB that refers to itself nine deep; or a JPEG XL of 10 kB with a hundred layers.
+expected: the message comes, without that picture, and the desktop works on.
+actual: no taskbar, no Start and no notification any more; as a photo it stopped all other photos, and on the sign-in screen the wallpaper.
+evidence: shell/test/meldingen_test.cpp, tools/test_shell_dbus.sh, tools/test_sddm_thema.py, tools/test_lockscreen.py.
 fixed in: 35d7a04 ffceb20 c620999 b8cbb48 36293c6
 
 ## B639 [high] [fixed] Website: the slider for light and dark has no label that you can see
@@ -5141,7 +5151,7 @@ steps: compare the desktop, Start and the quick menu on the page with BugOS itse
 expected: BugOS as you get it.
 actual: Start with a greeting, other corners and another taskbar: the scripts that make the pictures no longer fitted the desktop. The picture of Welcome was stretched by a tenth.
 evidence: tools/test_screenshots.py makes all of them in CI now, and tools/website/build.py stops when a picture has another size than the page says.
-fixed in: 41cc555 0e0ac49
+fixed in: 41cc555 0e0ac49 0969630
 
 ## B662 [low] [fixed] "All apps" in Start is not in the middle of its button
 
@@ -5228,6 +5238,15 @@ actual: "Eén bestand of map terugzetten" had 233 of the 257 px that it needs (1
 evidence: tools/test_native_layout.py looks at seven apps in half a screen, with three sizes of letters, in both languages.
 fixed in: 0b6cdca
 
+## B672 [low] [fixed] A point in Dutch: 1.5 GB, 0.5%
+
+case: E-NUMBERS   screen: Nearby share, Quarantine, the progress of an update, Task Manager's details   build: 0a48864f   browser: Qt 6.11.3
+steps: choose Dutch and receive a file with Nearby share, or look at the details of a process.
+expected: a comma, as in the other programs. A language that a translation adds has its own sign.
+actual: a point there, and in every other language than Dutch and English a point everywhere. Videos only knew Dutch and English subtitles as your own language.
+evidence: tools/test_os_apps.py, tools/test_edges.py.
+fixed in: f7d4235 7b177d7
+
 ## B673 [medium] [fixed] Task Manager does not fit in half a laptop screen
 
 case: E-HALF   screen: Task Manager, every page   build: 0a48864f   browser: -
@@ -5279,6 +5298,15 @@ actual: "↓ 512 bytes/s  ↑ 512 bytes/s" made the network tile 252 px wide in 
 evidence: tools/test_task_manager.py: seven speeds.
 fixed in: 7e16ca9
 
+## B679 [high] [fixed] The desktop stands still for good with a shortcut to a network drive that is off
+
+case: E-SILENT-desktop   screen: the desktop, the taskbar, notifications, the wallpaper   build: 0a48864f   browser: Qt 6.11.3, KWin 6.8.4
+steps: 1. Put a shortcut to a folder on a network drive on the desktop. 2. Turn that drive off and sign in. 3. Let a download arrive on the desktop.
+expected: the shortcut says that its drive does not respond, and everything else works on.
+actual: no icon showed, and after the download there was no taskbar, no Start and no notification any more. The wallpaper, a pinned app, the picture of a notification and an icon in the tray on such a drive did the same.
+evidence: shell/test/desktopfiles_test.cpp, meldingen_test.cpp, systeemvak_test.cpp and instellingen_test.cpp with shell/test/silentdrive.cpp as the drive; tools/test_shell.py, tools/test_shell_dbus.sh, tools/test_start_data.py.
+fixed in: e997828 ab9e64b ebd0b21
+
 ## B680 [high] [fixed] The Open and Save window never came with its last folder on a network drive that is off, and the other apps got no window either
 case: found next to B630   screen: Open and Save window (apps from the Store, by way of the portal, and BugOS's own programs)   build: f6ae599   browser: BugOS source (Qt 6.12, offscreen)
 steps: 1. In an app from the Store, open a file from a folder on a network drive. 2. Switch that drive off. 3. Choose Open in that app again, and then in another app.
@@ -5311,6 +5339,15 @@ actual: The first row of the folder had a square red frame with a red tint, thou
 evidence: tools/test_files.py "B683", tools/test_muziek.py "B683" and tools/test_design_rules.py "own frame" (all fail before); repro/NEW_ring_in_views.py and repro/NEW_music_focus_frame.py; pictures in dark and light
 fixed in: 4e441d4
 
+## B684 [high] [fixed] The Text editor never opens again when a file of the last time is on a network drive that is off
+
+case: E-SILENT-editor   screen: Text editor   build: 0a48864f   browser: Qt 6.11.3
+steps: 1. Open a file on a network drive in the Text editor and close the window. 2. Turn the drive off. 3. Open the Text editor.
+expected: the window opens, with your other files, and says about this one that its drive does not respond.
+actual: there was never a window. With the file already open, the window stood still for good at the next look for changes, with the text that you had not saved.
+evidence: tools/test_teksteditor.py with tools/fake_silent_drive.py.
+fixed in: 2bb9275 3975a83 d9b4dcb
+
 ## B685 [low] [fixed] Website: at 320 px with wide letters the Dutch page slides sideways
 
 case: F01-X9   screen: S02-home-nl   build: the branch after B652   browser: Chromium, 320 px wide
@@ -5328,6 +5365,24 @@ expected: the window that you worked in has the keyboard again, as in Windows.
 actual: no window had it, until you clicked in one. Alt+F4 asked to shut down.
 evidence: with the real KWin: "nothing has the keyboard" before, the window you used last after; tools/test_kwin_bugos.py checks the setting.
 fixed in: 68ec892
+
+## B687 [low] [fixed] A quiet button has grey words next to a black icon
+
+case: E-QUIET   screen: every program: Remove, Add a printer, Check again, Cloud backup   build: 0a48864f   browser: Qt 6.11.3
+steps: look at Add a printer on the page Printers, or at Cloud backup in Backup.
+expected: icon and words in one colour, lined up with the text above them.
+actual: grey words, a black icon, and in Backup the button began 18 px further to the right than the text.
+evidence: tools/test_contrast_themes.py (Q).
+fixed in: 651a9c8
+
+## B688 [low] [fixed] The same file has another size in every program
+
+case: E-SIZES   screen: Photos, the PDF reader, Archives, Quarantine, Backup, downloads, the Store   build: 0a48864f   browser: Qt 6.11.3
+steps: look at the size of one photo in Files, in Photos and in Archives.
+expected: the same number.
+actual: 40 kB, 38.9 KB and 40.0 KB: some counted in units of 1024, some in units of 1000, each with a function of its own.
+evidence: tools/test_os_apps.py, tools/test_edges.py.
+fixed in: f7d4235
 
 ## B689 [medium] [fixed] A screen reader says only the value of a drop-down list, not what the list is for
 case: UIL14   screen: Quarantine (which one, what to show), Font, Open and Save > File type and Encoding, the password window, a PDF form   build: 17448b7e   browser: BugOS 2026.12.21 (Qt 6.11 and 6.12, offscreen)
@@ -5370,6 +5425,15 @@ actual: 3.4:1 in light, 2.6:1 in Desert, and 1.7:1 when the field is off
 evidence: tools/test_contrast_themes.py
 fixed in: 9c8ddb3
 
+## B694 [high] [fixed] An icon that an app brings along could stop the desktop for good
+
+case: E-HOSTILE-icon   screen: Start, the taskbar and its previews, the tray, notifications, the desktop   build: 0a48864f   browser: KWin 6.8.4, the icon loader of KDE
+steps: 1. Install an app (a Flatpak without any permission) whose icon is an SVG of 2 kB with a thousand million shapes. 2. Open Start, or pin the app.
+expected: the app has the icon of any other program, and everything works on.
+actual: the taskbar, Start and the notifications stood still for good; with the app pinned also after every new sign-in. A name of 2 kB full of dashes cost half a minute.
+evidence: shell/test/themeicons_test.cpp, shell/test/instellingen_test.cpp, and 13 places in the real KWin with an ordinary and a hostile icon: 11 failed before, none now. What stays is in security.md: KWin itself reads the icon of an app with KDE's own code.
+fixed in: 8db2f78
+
 ## B695 [low] [fixed] After a menu, a drop-down list or a dialog you could not see where the keyboard was
 case: found while fixing   screen: every BugOS program   build: e0025a83   browser: BugOS 2026.12.21 (Qt 6.11, KWin)
 steps: go with Tab to a button that opens a menu, open it with the space bar and close it with Esc; do the same with a drop-down list and with a dialog
@@ -5377,6 +5441,14 @@ expected: the ring is around the same button or list again
 actual: the keyboard was there again, but the ring was gone until you pressed Tab once more; so it was in all nine ways that were tried, and after another window had been in front
 evidence: tools/test_native_layout.py
 fixed in: bc10732
+
+## B696 [medium] [fixed] With a contrast theme you hardly see which row of a list or a sidebar is chosen
+case: UIL02   screen: every app with a list or a sidebar (Settings, Files, Task Manager, Music, Videos, PDF reader, Text Editor, Archives, Quarantine)   build: 4e441d47   browser: BugOS 2026.12.21 (Qt 6.11, offscreen)
+steps: turn on a contrast theme (Settings > Easier to see), open Files and click on a file, or look which page of Settings is open
+expected: the chosen row has the theme's selection colours, as in Windows
+actual: its surface is 1.0 to 1.3:1 with the rows around it, and the ring of the keyboard hardly shows on it
+evidence: tools/test_contrast_themes.py
+fixed in: ebaab77
 
 ## B697 [low] [fixed] A link of a Windows program that you removed still opens Windows
 
@@ -5414,6 +5486,22 @@ actual: three cards next to each other with one line each: "Email and calen…",
 evidence: tools/test_store_catalogus.py, the B700 lines: every topic at 75 to 150 %, in half of the screen and with Large text, in both languages; 0 of 273 cut now.
 fixed in: 42bbb53
 
+## B701 [low] [fixed] With a contrast theme you do not see which tool, view, option or tab is on
+case: UIL02   screen: title bars (open tab, view of Files, Details in Photos), Text Editor > Find, Photos > Crop, PDF reader > Fill in and sign, Capture, Music   build: ebaab775   browser: BugOS 2026.12.21 (Qt 6.11, offscreen)
+steps: turn on a contrast theme and open two files in Text Editor, press Ctrl+F and click Aa; then walk through the tools of the PDF reader with Tab, also in light and dark
+expected: you see which tab is open and what is on, and where the keyboard is
+actual: open tab, options and tools that are on look (nearly) like the others: 1.0 to 1.3:1. The ring of the keyboard does not show on a chosen tool of the PDF reader, on Contents, Pages, the signature and the shapes of Crop, in any theme
+evidence: tools/test_contrast_themes.py
+fixed in: ab8affa
+
+## B702 [medium] [fixed] The columns view of Files did not work with only the keyboard, and Right and Enter opened "/"
+case: found next to B683   screen: Files (columns view)   build: 0f98ae5   browser: BugOS source (Qt 6.12, offscreen)
+steps: 1. Open Files in a folder and choose the columns view. 2. Press Tab until you are in the files. 3. Press Down, Right and Enter. 4. Click a folder, press Right, Right and quickly Down. 5. Press Enter on a file, and Enter on a folder and then Down.
+expected: Tab brings you to the first row with the ring. Down and Up go through the column, Right goes into a folder, Left goes back, and Enter opens the row that you are on. After a folder opens the arrows go on there.
+actual: No ring and Down did nothing. Right chose the top of the whole computer, "/", and Enter opened that. Quick keys came back in the old column, Enter opened a file twice, and after Enter on a folder, Alt+Up or Alt+Left no key worked any more until a click. Tab skipped the bar with Open, Copy and Delete.
+evidence: tools/test_files.py "B702" (seven checks, all fail before), also in the real image (Qt 6.11.3); repro/NEW_columns_keys.py; pictures in light, dark and two contrast themes
+fixed in: d143d9e
+
 ## B703 [low] [fixed] Every live picture of a window writes a warning to the journal
 
 case: E-TASKBAR-preview   screen: taskbar, the picture above an app that you point at   build: published image 2026.12.21   browser: -
@@ -5449,6 +5537,22 @@ actual: the window stood still for good: it made the folder itself first. On Cap
 evidence: tools/test_muziek.py, tools/test_captures.py and tools/test_phone_link.py, the B706 lines, with a drive that does not answer.
 fixed in: 9224963
 
+## B707 [medium] [fixed] In the columns view of Files the folder that you are in goes away (a search, or another program), and the next column shows "/"
+case: Files, columns   screen: Files, View > Columns   build: d143d9e   browser: BugOS source (Qt 6.12, offscreen)
+steps: 1. Open a folder in Files and choose Columns. 2. Click a folder, then a file in it. 3. Remove or rename that folder with another program (or type something in the search box that does not match it). 4. Press Down, then Enter. Also: remove the last file of a folder in the columns, then press an arrow key, and Delete.
+expected: You are on the row next to the folder that went away, or on the folder that is empty now; the columns, the preview and the path at the top follow; nothing is chosen until you choose it.
+actual: The second column showed the top of the computer ("/") with the old preview beside it, and Enter opened "/"; the path at the top kept the name of the removed folder. After the last file went away no row was current, the arrows did nothing, and the folder itself counted as chosen: one more Delete put it in the trash.
+evidence: tools/test_files.py, block B707 (7 checks, all fail on d143d9e); repro/NEW_columns_keys.py REPO DIR "click:Trips click:a.txt rm:Trips/a.txt rm:Trips/b.txt Delete wait"
+fixed in: c3dfba2
+
+## B708 [low] [fixed] The preview beside the columns of Files stands on a hard white strip, with two scroll bars that have nothing to scroll
+case: Files, columns   screen: Files, View > Columns, the preview at the right   build: d143d9e   browser: BugOS source (Qt 6.12, offscreen)
+steps: 1. Open a folder in Files and choose Columns. 2. Click a file. 3. Look at the column with the preview, in the light and in the dark theme. 4. Do the same with a file with a long name without spaces, and with Large text.
+expected: The preview stands on the page, without scroll bars as long as it fits, and the whole name is readable.
+actual: The preview stood on a strip of the colour of a list (white in the light theme), with a scroll bar at the side and one at the bottom that had nothing to scroll. A long name without spaces was cut off at both ends, and "3.0 kB" broke off between the number and the unit.
+evidence: tools/test_files.py, block B708 (3 checks: light, dark, two contrast themes, a long name, a low window, large letters; all fail before), pictures before and after
+fixed in: 7b207b2
+
 ## B709 [low] [fixed] A snip is lost when Pictures is on a drive that does not answer
 
 case: E-DRIVE-off   screen: Snipping tool   build: published image 2026.12.21   browser: -
@@ -5456,7 +5560,43 @@ steps: have your Pictures folder on a network drive, turn that drive off, press 
 expected: the snip is on the clipboard, and you hear that it could not be saved.
 actual: the tool stood still for good while it saved. Nothing could be pasted, there was no message, and the next Print Screen did nothing.
 evidence: tools/test_knip.py, the B709 lines, with a drive that does not answer: 1.5 s for the first snip, nothing for the next one.
-fixed in: a9be3b3
+fixed in: a9be3b3 2ef27ca
+
+## B710 [medium] [fixed] In the list of an archive, the contents of a PDF and the folders of the Text editor you do not see where the keyboard is
+
+case: E-KEYBOARD   screen: Archives, the PDF reader, the Text editor, Music, Backup, Settings > Update details, Task Manager   build: 0a48864f   browser: Qt 6.11.3
+steps: open an archive, press Tab until its list has the keyboard, and go up and down. The same in the contents of a PDF, and in the open folder of the Text editor.
+expected: the ring for the keyboard is around the row that you are on, as docs/BRAND.md says.
+actual: nothing showed where you were. In the other lists the ring was around the whole list. In front of the chosen chapter of a PDF stood a red block with square corners.
+evidence: tools/test_accessible_names.py opens every program with a file now and compares the pictures; tools/test_contrast_themes.py section N; a rule in tools/test_design_rules.py for every new list.
+fixed in: 39bbba2
+
+## B711 [low] [fixed] On the desktop you hardly see in a contrast theme which icon is chosen
+
+case: E-CONTRAST-7   screen: the desktop   build: 0a48864f   browser: Qt 6.11.3
+steps: choose the contrast theme Desert and click an icon on the desktop.
+expected: you see clearly which icon is chosen, and you can read every name.
+actual: a soft red shade over the wallpaper, and white names with a dark edge on a light wallpaper.
+evidence: tools/test_shell.py.
+fixed in: 66113ff
+
+## B712 [medium] [fixed] Some places that you reach with Tab show nothing at all
+
+case: E-KEYBOARD-2   screen: the Store, the PDF reader, Photos, Compare in the Text editor, Task Manager > Performance   build: 0a48864f   browser: Qt 6.11.3
+steps: go through these windows with only the Tab key, with a file open; in the Store on the page of one subject.
+expected: you always see where you are, and nothing moves because of it.
+actual: nothing to be seen on the sidebar of the Store, the pages of a PDF and the buttons on its dark bar, the photo, the strip of arrows in Compare, and in a contrast theme on the chosen tile of Performance. "Open" on a card of the Store became 2 px bigger. The search field and the list of commands in the Text editor had no name for a screen reader.
+evidence: tools/test_accessible_names.py: 2471 places in 37 windows.
+fixed in: c6a156e
+
+## B713 [low] [fixed] You hardly see your own signature in the PDF reader in the dark themes
+
+case: E-CONTRAST-8   screen: the PDF reader, Sign   build: 0a48864f   browser: Qt 6.11.3
+steps: choose Dark mode, draw a signature and open Sign again.
+expected: you see your signature in the list.
+actual: dark blue ink on a dark surface, 1.2:1.
+evidence: tools/test_contrast_themes.py (O).
+fixed in: eaeb81e
 
 ## B714 [low] [fixed] A click on the notification of a screenshot that is gone does nothing
 
@@ -5466,6 +5606,256 @@ expected: a short message why nothing opens.
 actual: nothing at all.
 evidence: tools/test_knip.py, the B714 lines: gone, no picture, and on a drive that does not answer.
 fixed in: 57e0c14
+
+## B715 [medium] [fixed] With Files open, its list keeps the colours of the theme before when light and dark change
+
+case: E-THEME   screen: Files, the list and the columns   build: 0a48864f   browser: Qt 6.11.3
+steps: open Files with the list view, and choose Dark mode in the quick menu.
+expected: the whole window is dark.
+actual: the headings of the list and the lines between the columns stayed white.
+evidence: tools/test_files.py goes from light to dark, back and to a contrast theme with the window open; 31 states of all programs compared in the built image.
+fixed in: 6bec33f
+
+## B716 [medium] [fixed] Beside the columns of Files a photo that takes longer than 0.3 s to read never came
+case: found with B702   screen: Files (columns view, the preview beside the columns)   build: 2ef27ca   browser: BugOS source (Qt 6.12, offscreen)
+steps: 1. Open a folder with a big photo in Files (a HEIC of a phone, or a photo on a slow drive) and choose the columns view. 2. Click the photo and wait.
+expected: The icon of the file first, and the photo as soon as it is read.
+actual: The icon stayed for good. The columns stopped the reading of the new photo instead of that of the photo that you left.
+evidence: tools/test_files.py "B716" (fails before); repro/NEW_columns_slow_photo.py (a photo that takes 1 s, after 3 s still the icon)
+fixed in: 1673398
+
+## B717 [low] [fixed] Settings > Taskbar has three cards with nothing to choose, and Keep awake is only in the quick menu
+
+case: E-WORDS-taskbar   screen: Settings > Taskbar, Settings > Power   build: 0a48864f   browser: -
+steps: open Settings > Taskbar and read the cards "Pin apps", "Quick menu" and, on the classic desktop, "Several screens". Then look for Keep awake in Settings.
+expected: a page of Settings shows what you can choose; a switch of the quick menu is in Settings too.
+actual: three cards only explained something, and Keep awake could not be found in Settings.
+evidence: tools/test_settings.py, tools/test_quickmenu.py.
+fixed in: cf2a083
+
+## B718 [low] [fixed] The cards on Settings > Taskbar stand under each other, each as wide as the page
+
+case: E-LAYOUT   screen: Settings > Taskbar   build: 0a48864f   browser: -
+steps: open Settings > Taskbar in a window of 1280 px.
+expected: two cards next to each other, as on the other pages.
+actual: eleven cards under each other with a small choice in each: more than two screens to scroll.
+evidence: tools/test_settings.py.
+fixed in: 1b1711e
+
+## B719 [medium] [fixed] Text Editor, contrast themes: you could not read the text that you select, nor the word that Find has found
+case: UIL02   screen: Text Editor, with a contrast theme (Settings > Easier to see > Contrast themes)   build: 676b7b14   browser: BugOS 2026.12.21 (Qt 6.11, offscreen)
+steps: Turn on a contrast theme, open a text in Text Editor and select a word. Or press Ctrl+F and type a word that is in the text. Or compare two files.
+expected: You can read the selected text (7:1) and see where it is (3:1), also for what Find has found and for what differs in Compare.
+actual: White letters on a bright surface: 1.4:1 in Aquatic and Dusk, 1.5:1 in Desert, 1.8:1 in Night sky. The other found words, the changed words and the numbers of changed lines had a tint of 1.2:1 to 2.7:1. In Night sky selected text in the search field of a title bar and in the path of Files was 6.4:1; the selected page number of the PDF reader could hardly be seen in Desert (1.4:1).
+evidence: tools/test_contrast_themes.py
+fixed in: 453c128
+
+## B720 [medium] [fixed] Files opens with the keyboard in the sidebar
+
+case: E-KEYBOARD-files   screen: Files, the Open window   build: 0a48864f   browser: Qt 6.11.3
+steps: open Files and press the first letter of a file, or an arrow.
+expected: the keyboard is in the files, as in every other file manager; the first arrow chooses the first file.
+actual: nothing happened until you clicked in the files. After that the first arrow went to the second file, also in the Open window.
+evidence: tools/test_files.py, tools/test_kiezer.py.
+fixed in: c1e594d
+
+## B721 [low] [fixed] A word that Find points out in the Terminal cannot be read in the contrast themes
+
+case: E-CONTRAST-9   screen: the Terminal   build: 0a48864f   browser: Qt 6.11.3
+steps: choose the contrast theme Aquatic, open the Terminal, press Ctrl+Shift+F and look for a word.
+expected: you can read the word, and see which one Find is at. So with the text that you select.
+actual: 1.2:1 for a found word, and 1.1:1 for a selection in a light terminal.
+evidence: tools/test_terminal.py: 6 themes and 3 colours of the terminal.
+fixed in: 6ca60ac
+
+## B722 [low] [fixed] In a low window the details of a photo lie over each other
+
+case: E-SMALL   screen: Photos, Details   build: 0a48864f   browser: -
+steps: open Details in a window of 480 px high, with a photo with a long name.
+expected: everything can be read.
+actual: the lines lay over each other and over the buttons, and the end of the name was cut off.
+evidence: tools/test_fotos.py.
+fixed in: 47f9f53
+
+## B723 [medium] [fixed] The PDF reader does not open with a PDF on a network drive that is off
+
+case: E-SILENT-pdf   screen: PDF reader   build: 0a48864f   browser: Qt 6.11.3
+steps: open a PDF on a network drive, turn the drive off and go to the next page; or open the PDF reader with the drive off.
+expected: the window works on and says that the drive does not respond.
+actual: the window never came, also when only a PDF of the last time was on that drive. With the PDF open the window stood still for good, and closing never ended.
+evidence: tools/test_pdf.py with tools/fake_silent_drive.py.
+fixed in: 0641563
+
+## B724 [medium] [fixed] Photos does not open with a photo on a network drive that is off
+
+case: E-SILENT-photos   screen: Photos   build: 0a48864f   browser: Qt 6.11.3
+steps: open a photo on a network drive with the drive off; or turn it off with the photo open and go to the next one.
+expected: the window is there and says that the drive does not respond.
+actual: the window never came; with a photo open it stood still for good at the next photo, a rotation, a crop or a delete.
+evidence: tools/test_fotos.py with tools/fake_silent_drive.py.
+fixed in: 5372000
+
+## B725 [medium] [fixed] Music does not open with a song on a network drive that is off
+
+case: E-SILENT-music   screen: Music   build: 0a48864f   browser: Qt 6.11.3
+steps: double-click a song, a folder or a playlist on a network drive that is off.
+expected: the window is there and says that the songs cannot be reached.
+actual: there was never a window, and with Music open the window stood still for good.
+evidence: tools/test_muziek.py with tools/fake_silent_drive.py.
+fixed in: 15886ae
+
+## B726 [medium] [fixed] Archives does not open with an archive on a network drive that is off
+
+case: E-SILENT-archives   screen: Archives   build: 0a48864f   browser: Qt 6.11.3
+steps: open an archive on a network drive that is off; or turn the drive off while you extract, and choose Stop.
+expected: the window is there, says that the drive does not respond, and Stop works.
+actual: the window never came. With the archive open it stood still at the first click on a file, and Stop and closing waited for the drive. A drive that went away halfway made the archive "damaged".
+evidence: tools/test_uitpakken.py with tools/fake_silent_drive.py.
+fixed in: ef4acc0
+
+## B727 [medium] [fixed] Files goes on showing the files of a folder that is gone
+
+case: E-GONE   screen: Files, the Open and Save windows   build: 0a48864f   browser: Qt 6.11.3
+steps: open a folder in Files, and rename or delete that folder in another program.
+expected: Files goes to the folder above it and says that the folder does not exist any more.
+actual: Files went on showing the files that had been in it, and the Open and Save windows too; with a network drive in the list it said "This folder is empty".
+evidence: tools/test_files.py, tools/test_kiezer.py.
+fixed in: c99da9c
+
+## B728 [medium] [fixed] A hidden folder stays in the list after you leave it, and Ctrl+H brings you to the top of the computer
+
+case: E-HIDDEN   screen: Files, the Open and Save windows   build: 0a48864f   browser: Qt 6.11.3
+steps: 1. Go to a hidden folder (App data > Settings) and back. 2. Go there in the columns view and press Ctrl+H twice.
+expected: 1. The hidden folder is not in the list. 2. You stay in the folder.
+actual: 1. It stayed in the list for as long as the window was open, and Ctrl+H did not hide it. 2. You were at "/"; with a network drive in the list of drives an error.
+evidence: tools/test_files.py, tools/test_kiezer.py. With 10,000 files Ctrl+H takes 0.1 s, was 1 to 2 s.
+fixed in: c6d9d3f
+
+## B729 [medium] [fixed] In the columns view a new folder and what you paste come in another folder than the one you are in
+
+case: E-COLUMNS   screen: Files, columns   build: 0a48864f   browser: Qt 6.11.3
+steps: open the columns view, go two folders deeper and choose New folder, or paste.
+expected: it comes in the folder that the path at the top shows.
+actual: it came in the folder of the first column. Move to, Copy to, a new window, Ctrl+L and the line at the bottom were about that folder too.
+evidence: tools/test_files.py.
+fixed in: 175f2f0
+
+## B730 [low] [fixed] After a rename nothing is chosen any more
+
+case: E-RENAME   screen: Files   build: 0a48864f   browser: Qt 6.11.3
+steps: 1. Rename a file and press F2 or Delete. 2. Choose New folder and go up at once.
+expected: 1. The file is still the chosen one. 2. Nothing is chosen.
+actual: 1. Nothing was chosen, so the key did nothing. 2. The new folder was chosen where you did not see it, and Delete would have taken it.
+evidence: tools/test_files.py.
+fixed in: 4dc82c1
+
+## B731 [low] [fixed] Quarantine does not open when one of your apps is on a network drive that is off
+
+case: E-SILENT-quarantine   screen: Quarantine; the lists of apps in Task Manager, the Store, Settings and Files   build: 0a48864f   browser: Qt 6.11.3
+steps: put a shortcut to a starter on a network drive in the folder with your own starters, turn the drive off and open Quarantine.
+expected: the window opens, without that app.
+actual: the window never came.
+evidence: tools/test_quarantaine.py with tools/fake_silent_drive.py.
+fixed in: 5825a7d
+
+## B732 [medium] [fixed] In the columns view the bar of buttons lies over the last files
+
+case: E-COLUMNS-2   screen: Files, columns   build: 0a48864f   browser: Qt 6.11.3
+steps: open a folder with more files than fit in the columns view, go to the end and click the last file.
+expected: you see the file that you clicked.
+actual: the bar with Open, Copy, Cut, Rename and Delete lay over it, and over the last lines of the preview in a low window.
+evidence: tools/test_files.py.
+fixed in: 8556be8
+
+## B733 [medium] [fixed] Backup does not open with a network drive in /media that is off
+
+case: E-SILENT-backup   screen: Backup   build: 0a48864f   browser: Qt 6.11.3
+steps: mount a network drive in /media (from /etc/fstab), turn it off and open Backup; or turn it off during a backup and choose Stop.
+expected: the window is there; that drive is not in the list until it answers; Stop works.
+actual: the window never came, or stood still for good as soon as the drive went off. Stop and closing waited for the drive.
+evidence: tools/test_backup.py with tools/fake_silent_drive.py.
+fixed in: cee9647
+
+## B734 [medium] [fixed] BugOS Switch does not open with a network drive in /media that is off
+
+case: E-SILENT-switch   screen: BugOS Switch, the last page of Welcome   build: 0a48864f   browser: Qt 6.11.3
+steps: mount a network drive in /media, turn it off and open BugOS Switch.
+expected: the window is there, and finds the stick with your files.
+actual: the window never came.
+evidence: tools/test_switch_stick.py with tools/fake_silent_drive.py.
+fixed in: 9562fc9
+
+## B735 [low] [fixed] Compress on a big folder shows nothing for seconds, or a minute
+
+case: E-BIG   screen: Archives   build: 0a48864f   browser: Qt 6.11.3
+steps: choose Compress on a folder with 31,000 files.
+expected: the window is there at once and counts in the background.
+actual: the files were counted in the thread of the window, twice: 3.5 s on a fast disk, a minute on a slow one, with nothing on the screen.
+evidence: tools/test_uitpakken.py.
+fixed in: f34e161
+
+## B736 [medium] [fixed] Installing a big AppImage from a USB stick freezes its window
+
+case: E-APPIMAGE   screen: the window for a downloaded program   build: 0a48864f   browser: Qt 6.11.3
+steps: open an AppImage of 1 GB on a USB stick and choose Install, or Just open.
+expected: the window says how far it is, and Cancel stops it.
+actual: the window stood still until the copy was there, a minute or more. What an install that was cut off left behind stayed, and a program from a stick with FAT ran from a copy in the memory that nobody took away.
+evidence: tools/test_programmas.py.
+fixed in: 2df05ff
+
+## B737 [low] [fixed] Android apps and Share do not open with a file on a network drive that is off
+
+case: E-SILENT-share   screen: Android apps, Share   build: 0a48864f   browser: Qt 6.11.3
+steps: choose Share, or open an .apk, on a network drive that is off.
+expected: the window is there and says that the drive does not respond.
+actual: there was never a window; Android apps stood still for good when it was open already.
+evidence: tools/test_phone_link.py, tools/test_android.py with tools/fake_silent_drive.py.
+fixed in: d714639
+
+## B738 [low] [fixed] With Large text the buttons are not round any more
+
+case: E-LARGE   screen: every program   build: 0a48864f   browser: -
+steps: turn on Large text and look at a button, also in a question window.
+expected: buttons with round ends, that grow with their letters.
+actual: straight pieces at the sides, and a ring for the keyboard of another shape. The buttons in a question window did not grow.
+evidence: tools/test_native_layout.py.
+fixed in: 2195b51
+
+## B739 [low] [fixed] Startup apps stays empty when a starter is on a network drive that is off, and Settings does not end
+
+case: E-SILENT-settings   screen: Settings > Startup apps; Open with, notifications, the firewall   build: 0a48864f   browser: Qt 6.11.3
+steps: put a shortcut to a starter on a network drive in the folder with your own starters, turn the drive off and open Settings > Startup apps.
+expected: the page shows the other apps.
+actual: the page stayed empty, and Settings stayed behind after you closed it.
+evidence: tools/test_settings_meer.py with tools/fake_silent_drive.py; all 42 pages opened with the drive off.
+fixed in: a4baa78
+
+## B740 [high] [fixed] After signing in the desktop does not come when Documents is on a network drive that is off
+
+case: E-SILENT-signin   screen: signing in   build: 0a48864f   browser: systemd 259
+steps: let Documents (or Music, Pictures, Desktop) be a folder on a network drive, turn the drive off and sign in.
+expected: the desktop comes.
+actual: nothing came, or only after minutes: a service that has to end before the desktop starts waited for that drive.
+evidence: tools/test_os_system.sh, and the services with a real systemd: the next one starts after 2 s, before not within 15 s.
+fixed in: 4505129
+
+## B741 [low] [fixed] An open page of Settings jumps when light and dark change
+
+case: E-THEME-2   screen: Settings, Welcome, Windows programs, Cloud backup, the PDF reader   build: 35672cda   browser: Qt 6.11.3
+steps: open a page of Settings and choose Dark mode in the quick menu.
+expected: only the colours change.
+actual: every card got 2 px higher, and a text that just fitted went on in a second line.
+evidence: tools/test_contrast_themes.py, tools/test_pdf.py.
+fixed in: 78c25e3
+
+## B742 [low] [fixed] Show in folder in a browser opens a folder in which you see nothing chosen
+
+case: E-SHOW   screen: Files   build: 0a48864f   browser: Qt 6.11.3
+steps: choose Show in folder on a download, with a few thousand files in Downloads.
+expected: the file is chosen and you see it.
+actual: it was chosen while the folder was still being read; the files that came in front of it pushed it off the screen.
+evidence: tools/test_files.py; nine cases with 10,000 files, all in sight.
+fixed in: b0907aa
 
 ## To check
 - test_native_layout "T-FIT 1.25" failed once with 4 tests running at the same time (Task Manager's status text measured while it refreshed); it passes on its own and in CI (one test at a time).
