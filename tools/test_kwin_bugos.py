@@ -132,9 +132,12 @@ def test_kwinrc() -> dict[str, dict[str, str]]:
     namen = {k[:-len("Enabled")] for k in plug if k.endswith("Enabled")}
     klopt(all(k.endswith("Enabled") for k in plug), "kwinrc: elke sleutel in [Plugins] eindigt op Enabled")
     klopt(all(v in ("true", "false") for v in plug.values()), "kwinrc: [Plugins] alleen true of false")
-    # BugOS's own QML effects: the overview and Snap Assist.
+    # BugOS's own QML effects: the overview and Snap Assist. KWin only looks in kwin/effects for them. They were in
+    # kwin-wayland/effects, and Win+W, Win+Tab and Snap Assist did nothing on any computer (B748).
     eigen = {n for n in ("bugos_overview", "bugos_snapassist")
-             if (SYSTEM / "usr/share/kwin-wayland/effects" / n / "metadata.json").is_file()}
+             if (SYSTEM / "usr/share/kwin/effects" / n / "metadata.json").is_file()}
+    klopt(len(eigen) == 2 and not (SYSTEM / "usr/share/kwin-wayland").exists(),
+          f"the overview and Snap Assist are in the folder where KWin looks for effects ({sorted(eigen)}) (B748)")
     klopt(namen <= EFFECTEN | eigen, f"kwinrc: alleen effecten die KWin 6.8 heeft, of BugOS's own effects (onbekend: {sorted(namen - EFFECTEN - eigen)})")
     klopt(plug.get("bugos_snapassistEnabled") == "true" and "bugos_snapassist" in eigen,
           "kwinrc: BugOS Snap Assist is on by default (Settings > Multitasking > Show snap suggestions)")

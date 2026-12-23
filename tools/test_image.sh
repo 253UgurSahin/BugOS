@@ -215,14 +215,18 @@ klopt '[ -f /usr/share/kwin/tabbox/bugos/contents/ui/main.qml ] &&
     [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group TabBox --key LayoutName)" = bugos ]' \
     "Alt+Tab: KWin uses the BugOS window switcher"
 # The overview: BugOS's own instead of KDE's.
-klopt '[ -f /usr/share/kwin-wayland/effects/bugos_overview/contents/ui/main.qml ] &&
+klopt '[ -f /usr/share/kwin/effects/bugos_overview/contents/ui/main.qml ] &&
     [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group Plugins --key overviewEnabled)" = false ] &&
     [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group Plugins --key bugos_overviewEnabled)" = true ]' \
     "overview: KWin uses the BugOS overview, KDE's is off"
 # Snap Assist: the free half suggests the other windows (Settings > Multitasking).
-klopt '[ -f /usr/share/kwin-wayland/effects/bugos_snapassist/contents/ui/main.qml ] &&
+klopt '[ -f /usr/share/kwin/effects/bugos_snapassist/contents/ui/main.qml ] &&
     [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group Plugins --key bugos_snapassistEnabled)" = true ]' \
     "Snap Assist: the BugOS effect is installed and on by default"
+# KDE finds both itself. They were in a folder where KWin never looks, and Win+W and Win+Tab did nothing (B748).
+klopt 'HOME="$(mktemp -d)" kpackagetool6 -t KWin/Effect -g -s bugos_overview >/dev/null 2>&1 &&
+    HOME="$(mktemp -d)" kpackagetool6 -t KWin/Effect -g -s bugos_snapassist >/dev/null 2>&1' \
+    "overview and Snap Assist: KWin finds the two effects of BugOS (kpackagetool6)"
 # KDE System Settings: 'systemsettings' opens BugOS Settings; KDE's app is kept aside, modules open with kcmshell6.
 klopt '[ "$(readlink -f /usr/bin/systemsettings)" = /usr/libexec/bugos-systemsettings ] &&
     [ -x /usr/libexec/bugos-systemsettings ] && [ -x /usr/libexec/kde-systemsettings ]' \

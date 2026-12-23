@@ -13,8 +13,8 @@ same look from these parts:
 | Window title bar: BugOS's own KWin decoration `org.bugos.decoration` (C++, follows light/dark/true black and the contrast themes by itself) | `decoration/` (tokens: `decoration/src/bugos_tokens.h`) | `python3 tools/decoration/make.py` (from `TITLE_BAR`, `WINDOW_GLYPHS`, `KLEUREN`/`ZWART`); built in the Containerfile; tests: `decoration-test` and `decoration-preview` (CI job "decoration"), set in `system_files/etc/xdg/kwinrc` |
 | Window title bars "BugOS" / "BugOSDark" / "BugOSBlack" (Aurorae, the fallback) | `system_files/usr/share/aurorae/themes` | `python3 tools/aurorae/make.py`; test: `tools/test_aurorae.py` |
 | Alt+Tab window switcher | `system_files/usr/share/kwin/tabbox/bugos` | hand-written QML; test: `tools/test_kwin_bugos.py` |
-| Overview (all windows, Meta+W / Meta+Tab) | `system_files/usr/share/kwin-wayland/effects/bugos_overview` | hand-written QML (a KWin effect); test: `tools/test_overview.py` |
-| Snap Assist (the other windows in the free half after a snap) | `system_files/usr/share/kwin-wayland/effects/bugos_snapassist` | hand-written QML (a KWin effect); test: `tools/test_snap_assist.py` |
+| Overview (all windows, Meta+W / Meta+Tab) | `system_files/usr/share/kwin/effects/bugos_overview` | hand-written QML (a KWin effect); test: `tools/test_overview.py` |
+| Snap Assist (the other windows in the free half after a snap) | `system_files/usr/share/kwin/effects/bugos_snapassist` | hand-written QML (a KWin effect); test: `tools/test_snap_assist.py` |
 | GTK layer `bugos.css` (GTK 3 and 4, also libadwaita) | `system_files/usr/share/bugos/gtk` | `python3 tools/gtk/make.py`; test: `xvfb-run -a python3 tools/gtk/preview.py` |
 | Terminal (Konsole) "BugOS" / "BugOSDark" / "BugOSBlack" | `system_files/usr/share/konsole` | `python3 tools/konsole/make.py` |
 | Windows programs (Wine system colors) | `system_files/usr/share/bugos/wine` (`licht`, `donker`, `zwart`) | `python3 tools/wine/make.py` |

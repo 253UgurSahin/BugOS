@@ -77,8 +77,8 @@ APPS = [
 # The QML files of the shell, its menus and the screens around a session.
 QML_DIRS = [SYS / "usr/share/bugos/shell", SYS / "usr/share/bugos/logout",
             SYS / "usr/share/plasma/plasmoids", SYS / "usr/share/plasma/shells/org.bugos.schil",
-            SYS / "usr/share/kwin/tabbox/bugos", SYS / "usr/share/kwin-wayland/effects/bugos_overview",
-            SYS / "usr/share/kwin-wayland/effects/bugos_snapassist",
+            SYS / "usr/share/kwin/tabbox/bugos", SYS / "usr/share/kwin/effects/bugos_overview",
+            SYS / "usr/share/kwin/effects/bugos_snapassist",
             SYS / "usr/share/sddm/themes/bugos"]
 
 # Focusable widgets drawn by hand whose generic role is right, with the reason. Anything else that takes focus says

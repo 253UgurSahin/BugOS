@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test of BugOS Snap Assist (system_files/usr/share/kwin-wayland/effects/bugos_snapassist) and its two settings
+"""Test of BugOS Snap Assist (system_files/usr/share/kwin/effects/bugos_snapassist) and its two settings
 (Settings > Updates and system > Multitasking: Snap windows, Show snap suggestions).
 
 KWin is not here, so stand-ins take the place of its QML types, with the same names and shape as KWin 6.8
@@ -68,7 +68,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 import fake_units_qml  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = ROOT / "system_files" / "usr" / "share" / "kwin-wayland" / "effects" / "bugos_snapassist"
+PACKAGE = ROOT / "system_files" / "usr" / "share" / "kwin" / "effects" / "bugos_snapassist"
 MAIN = PACKAGE / "contents" / "ui" / "main.qml"
 KWINRC = ROOT / "system_files" / "etc" / "xdg" / "kwinrc"
 PY = ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"

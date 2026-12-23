@@ -296,7 +296,7 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
   (`Tile.manage`, what Meta+arrow does); a quarter layout then fills one part after another. Escape, a click outside
   the cards, another window becoming active or a window going fullscreen dismisses it; it never shows over a
   fullscreen window, for a window that is not active or just opened, or right after a desktop or screen change. A KWin
-  effect in QML (`/usr/share/kwin-wayland/effects/bugos_snapassist`, `[Plugins] bugos_snapassistEnabled=true` in
+  effect in QML (`/usr/share/kwin/effects/bugos_snapassist`, `[Plugins] bugos_snapassistEnabled=true` in
   `/etc/xdg/kwinrc`), because only KWin knows quick tiles and can grab the keyboard without a window. Settings >
   Updates and system > **Multitasking** (new page, where Windows 11 has it): Snap windows (KWin's
   `ElectricBorderTiling`) and Show snap suggestions (beta), which is disabled with a line while Snap windows is off.

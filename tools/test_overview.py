@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test of the BugOS overview (system_files/usr/share/kwin-wayland/effects/bugos_overview), KDE's Overview replaced.
+"""Test of the BugOS overview (system_files/usr/share/kwin/effects/bugos_overview), KDE's Overview replaced.
 
 KWin is not here, so stand-ins take the place of its QML types, with the same names and shape as KWin Plasma/6.5
 (src/scripting/scripting.cpp, scriptedquicksceneeffect.h, windowmodel.h, shortcuthandler.h, gesturehandler.h,
@@ -63,7 +63,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 import fake_units_qml  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = ROOT / "system_files" / "usr" / "share" / "kwin-wayland" / "effects" / "bugos_overview"
+PACKAGE = ROOT / "system_files" / "usr" / "share" / "kwin" / "effects" / "bugos_overview"
 MAIN = PACKAGE / "contents" / "ui" / "main.qml"
 PHOTO = os.environ.get("BUGOS_OVERVIEW_FOTO", "")
 SCREEN = "eDP-1"

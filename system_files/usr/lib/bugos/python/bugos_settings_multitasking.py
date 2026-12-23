@@ -6,7 +6,7 @@
                            keeps working either way (KWin's shortcuts).
   Show snap suggestions    BugOS Snap Assist (Beta): after you snap a window, the free part of the screen shows your
                            other windows to put next to it. The KWin effect bugos_snapassist
-                           (/usr/share/kwin-wayland/effects/bugos_snapassist); on and off through kwinrc [Plugins]
+                           (/usr/share/kwin/effects/bugos_snapassist); on and off through kwinrc [Plugins]
                            bugos_snapassistEnabled, and a KWin reconfigure loads or unloads it at once. The effect
                            itself stays away while Snap windows is off (KWin's Options.electricBorderTiling), so the row
                            is disabled then, with a line naming Snap windows (bugos_settings_dependencies).
@@ -31,7 +31,7 @@ LIJN.setdefault("snap-suggestions", '<rect x="3" y="4.5" width="18" height="15" 
                                     '<rect x="13.5" y="13" width="5" height="4" rx="1"/>')
 
 EFFECT = "bugos_snapassist"
-EFFECT_DIRS = (Path("/usr/share/kwin-wayland/effects"), Path("/usr/share/kwin/effects"))
+EFFECT_DIRS = (Path("/usr/share/kwin/effects"),)
 
 
 # ---------------------------------------------------------------------------------------------- backend ---

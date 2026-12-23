@@ -67,7 +67,7 @@ Wayland-protocollen praat.
 | Inlogscherm | Het BugOS-inlogscherm: SDDM met het thema `/usr/share/sddm/themes/bugos` (de standaard sinds 2026-12-07); Plasma Login blijft als reserve | 3 |
 | Window title bars (KWin's Breeze decoration) | BugOS's own KWin decoration `org.bugos.decoration` (`decoration/`, the title bar of the design canvas); the Aurorae themes `BugOS`/`BugOSDark`/`BugOSBlack` and Breeze stay as fallbacks | 3 |
 | Alt+Tab window switcher (KWin's default layout) | BugOS's own switcher: `/usr/share/kwin/tabbox/bugos` | 3 |
-| Overview (KWin's Overview effect: Meta+W, four fingers up) | BugOS's own overview: the QML KWin effect `/usr/share/kwin-wayland/effects/bugos_overview`; KDE's Overview is off | 3 |
+| Overview (KWin's Overview effect: Meta+W, four fingers up) | BugOS's own overview: the QML KWin effect `/usr/share/kwin/effects/bugos_overview`; KDE's Overview is off | 3 |
 | KDE System Settings (`systemsettings`) | BugOS Settings > Updates and system > Advanced: every KDE module in plain groups, with search; `/usr/bin/systemsettings` opens BugOS (`/usr/libexec/bugos-systemsettings`) | 3 |
 | Sessie (startplasma, ksmserver) | Blijft voorlopig: onzichtbaar loodgieterswerk; pas nodig als plasma-workspace uit het image gaat | 4 |
 | Takenlijst (libtaskmanager uit plasma-workspace) | Eigen Wayland-client (plasma-window-management) | 4 |
@@ -316,7 +316,7 @@ KWin's public formats (an Aurorae theme and a window switcher package); everythi
   preview), a red ring around the chosen window, the close cross under the mouse, arrow keys and Delete like Windows 11.
   Light and dark through Kirigami.Theme, large text grows with it. Only QtQuick, Kirigami and KWin. Checked in a nested
   KWin 6.8.3 (Fedora 44) with real windows; test: `tools/test_kwin_bugos.py`.
-- **Overview**: a KWin effect written in QML (`/usr/share/kwin-wayland/effects/bugos_overview`, `X-Plasma-API`
+- **Overview**: a KWin effect written in QML (`/usr/share/kwin/effects/bugos_overview`, `X-Plasma-API`
   `declarativescript`), on by default; `/etc/xdg/kwinrc` switches KDE's Overview off and this one on (`[Plugins]`). It opens with KDE's own "Overview" shortcut (the action has the same name, so Meta+W or a key someone set
   keeps working), with Meta+Tab (like Task View in Windows) and with four fingers up on the touchpad (four down
   closes it). Per screen: the wallpaper, dimmed; a search field that takes what you type; the windows of that screen
@@ -325,15 +325,15 @@ KWin's public formats (an Aurorae theme and a window switcher package); everythi
   closes one; Escape (after clearing the search) or a click next to the windows closes the overview. Windows that keep
   out of Alt+Tab are not shown. Test: `tools/test_overview.py`, with stand-ins for KWin's types (same names and shape
   as KWin Plasma/6.5).
-- **Snap Assist** (Beta): a KWin effect written in QML (`/usr/share/kwin-wayland/effects/bugos_snapassist`), on by
+- **Snap Assist** (Beta): a KWin effect written in QML (`/usr/share/kwin/effects/bugos_snapassist`), on by
   default (`[Plugins] bugos_snapassistEnabled=true`). After a window goes into a quick tile (KWin's
   `quickTileModeChanged`: a drag to an edge or corner, or Meta+arrow), the free part of that screen's quick tile layout
   shows a card per other window; the chosen one goes into the free tile with `Tile.manage()`. It covers the screens with
   the wallpaper and every window drawn live in place, so nothing jumps, and it stays away while a fullscreen window is
   on any screen. Settings > Updates and system > Multitasking turns it off (and Snap windows, KWin's
   `ElectricBorderTiling`). Test: `tools/test_snap_assist.py`, with stand-ins for KWin's types (KWin 6.8).
-- **Not yet tested on a real computer**: all three inside a real KWin session (the tests use stand-ins and a drawing of the
-  Aurorae layout). If the title bar looks wrong, Settings > Updates and system > Advanced > Window Decorations brings
+- **Not yet tested on a real computer**. Tested in KWin 6.8.4 on a virtual machine (December 2026): the title bar, Alt+Tab,
+  the overview and Snap Assist, also with the screen locked. If the title bar looks wrong, Settings > Updates and system > Advanced > Window Decorations brings
   back Breeze; for Alt+Tab, Advanced > Task Switcher; for the overview, Advanced > Desktop Effects (turn Overview back
   on).
 
