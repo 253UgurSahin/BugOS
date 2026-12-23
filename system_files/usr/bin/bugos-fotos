@@ -778,8 +778,7 @@ class Fotos(QWidget):
             QPushButton#vorm {{ background: transparent; border: 1px solid {K['rand']}; border-radius: 8px;
                 padding: 4px 12px; color: {K['tekst2']}; font-weight: 600; }}
             QPushButton#vorm:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
-            QPushButton#vorm:checked {{ background: {K['accent_zacht']}; color: {K['accent_gekozen']};
-                border-color: {K['accent_lijn']}; }}
+            QPushButton#vorm:checked {{ {bugos_ui.chosen_css('accent_zacht', 'accent_gekozen', 'accent_lijn')} }}
             QPushButton#pijl {{ background: rgba(28, 30, 36, 0.72); border: 1px solid rgba(255, 255, 255, 0.10);
                 border-radius: {bugos_ui.px(22)}px; }}
             QPushButton#pijl:hover {{ background: rgba(48, 51, 60, 0.9); }}
@@ -1257,6 +1256,7 @@ class Fotos(QWidget):
         for key, nl, en, _ratio in fo.CROP_RATIOS:
             b = QPushButton(t(nl, en))
             b.setObjectName("vorm")
+            bugos_ui.ring_around(b, 8)
             b.setCheckable(True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setToolTip(t("De vorm van wat je overhoudt", "The shape of what you keep"))

@@ -1607,11 +1607,9 @@ class Muziek(QWidget):
                                                                                    "Play (space)"))
         self.k_speel.setAccessibleName(self.k_speel.toolTip())
         self.k_shuffle.setChecked(self.wachtrij.shuffle)
-        self.k_shuffle.setIcon(lijn_icoon("shuffle", "accent" if self.wachtrij.shuffle else "tekst2", 20, gekozen=None))
         h = self.wachtrij.herhaal
         self.k_herhaal.setChecked(h != "uit")
-        self.k_herhaal.setIcon(lijn_icoon("herhaal_een" if h == "een" else "herhaal",
-                                          "tekst2" if h == "uit" else "accent", 20, gekozen=None))
+        self.k_herhaal.setIcon(lijn_icoon("herhaal_een" if h == "een" else "herhaal", "tekst2", 20, row_button=True))
         self.k_herhaal.setToolTip({"uit": t("Herhalen: uit (Ctrl+T)", "Repeat: off (Ctrl+T)"),
                                    "alles": t("Herhalen: alles (Ctrl+T)", "Repeat: all (Ctrl+T)"),
                                    "een": t("Herhalen: dit nummer (Ctrl+T)", "Repeat: this song (Ctrl+T)")}[h])

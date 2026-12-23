@@ -1028,8 +1028,9 @@ class Zoekbalk(QFrame):
         # Wrap around (on, like Notepad): at the end, go on from the beginning.
         self.teruglopen = self._schakel("", t("Teruglopen: aan het eind verder vanaf het begin",
                                               "Wrap around: at the end, go on from the beginning"), "Alt+A")
+        self.teruglopen.setIcon(lijn_icoon("herhaal", "tekst3", 14, gekozen="accent_gekozen", row_button=True))
+        self.teruglopen.setIconSize(QSize(14, 14))
         self.teruglopen.setChecked(True)
-        self.teruglopen.toggled.connect(lambda _a: self._wrap_icoon())
         for k in (self.hoofdletters, self.heel_woord, self.patroon, self.teruglopen):
             vl.addWidget(k)
         rij1.addWidget(self.vak, 1)
@@ -1116,13 +1117,7 @@ class Zoekbalk(QFrame):
         self.raise_()
         self.editor.zoekbalk_plek()
 
-    def _wrap_icoon(self) -> None:
-        aan = self.teruglopen.isChecked()
-        self.teruglopen.setIcon(lijn_icoon("herhaal", "accent_gekozen" if aan else "tekst3", 14, gekozen=None))
-        self.teruglopen.setIconSize(QSize(14, 14))
-
     def thema_veranderd(self) -> None:
-        self._wrap_icoon()
         for k in (self.vorige, self.volgende, self.dicht):
             k.setIcon(lijn_icoon(k.property("icoon"), "tekst2", 16, gekozen=None))
         self.setStyleSheet(f"""
@@ -1140,7 +1135,7 @@ class Zoekbalk(QFrame):
                 min-height: {bugos_ui.px(20)}px; max-height: {bugos_ui.px(20)}px; color: {K['tekst3']};
                 font-size: 12px; font-weight: 600; }}
             QPushButton#zoekschakel:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
-            QPushButton#zoekschakel:checked {{ background: {K['accent_zacht']}; color: {K['accent_gekozen']}; }}
+            QPushButton#zoekschakel:checked {{ {bugos_ui.chosen_css('accent_zacht', 'accent_gekozen')} }}
             QPushButton#zoekknopje {{ background: transparent; border: none; border-radius: 6px; padding: 0; }}
             QPushButton#zoekknopje:hover {{ background: {K['knop']}; }}
             QPushButton#zoekactie {{ background: {K['vlak']}; color: {K['tekst']}; border: 1px solid {K['rand_sterk']};

@@ -403,19 +403,21 @@ def systeem_donker() -> bool | None:
     return r * 299 + g * 587 + b * 114 < 128000
 
 
-def row_colors(chosen: bool) -> dict[str, str]:
+def row_colors(chosen: bool, k: dict[str, str] = K) -> dict[str, str]:
     """K for what paints the rows of a list. The soft surface of a chosen row is (nearly) the page in a contrast theme: there the row has
-    the theme's selection colours, one for every surface and the other for all that lies on it (B696)."""
+    the theme's selection colours, one for every surface and the other for all that lies on it (B696). k: the colours around it, if they
+    are not those of the app (the title bar of a dark terminal, the photo viewer): there it has their text colour as its surface."""
     if not (chosen and CONTRAST):
-        return K
-    surface, text = CONTRAST_SELECTION[CONTRAST]
-    return {name: surface if name in _SURFACES else text for name in K}
+        return k
+    surface, text = CONTRAST_SELECTION[CONTRAST] if k is K else (k["tekst"], k["achter"])
+    return {name: surface if name in _SURFACES else text for name in k}
 
 
-def chosen_css(surface: str, text: str = "tekst") -> str:
-    """The same in a style sheet: 'background: ...; color: ...;' of the chosen row."""
+def chosen_css(surface: str, text: str = "tekst", edge: str = "") -> str:
+    """The same in a style sheet: 'background: ...; color: ...;' of the chosen row, or of a button that is on. edge: the colour of its
+    border too."""
     k = row_colors(True)
-    return f"background: {k[surface]}; color: {k[text]};"
+    return f"background: {k[surface]}; color: {k[text]};" + (f" border-color: {k[surface if CONTRAST else edge]};" if edge else "")
 
 
 def row_ring_css(up: int, side: int, *lists: str, button: bool = False) -> str:
@@ -700,6 +702,8 @@ QFrame[kaart="true"], QPushButton#tegel, QPushButton#keuze, QLineEdit, QComboBox
   border: 1px solid {k['rand_sterk']}; }}
 /* The chosen part with the keyboard on it: a little smaller, so that the ring around it stands free (_ring_corner). */
 QFrame#segment QPushButton:checked[ring="true"] {{ border: 2px solid {k['achter']}; }}
+/* A round button that is on (Shuffle, Compare side by side): in light and dark only its icon has another colour. */
+QPushButton#rond_klein:checked:enabled {{ {chosen_css('knop')} }}
 /* The entry of a menu or of an open list that you are on: the soft surface of light and dark is the page's colour here (B691). */
 QMenu::item, QComboBox QAbstractItemView::item {{ border: 2px solid transparent; }}
 QMenu::item {{ padding: 5px 20px 5px 8px; }}
@@ -956,6 +960,8 @@ def _ring_corner(w: QWidget) -> int | None:
             return 12
         if w.parentWidget() is not None and w.parentWidget().objectName() == "segment":
             return 6    # (on its edge you do not see it when this part is the chosen one)
+        if w.objectName() == "rond_klein" and w.isCheckable():
+            return RING_PILL
     return None
 
 
@@ -980,15 +986,21 @@ def ring_zichtbaar(w: QWidget) -> bool:
     return w.hasFocus() and w.property("ring") is True
 
 
+def paint_ring(p: QPainter, r: QRectF, corner: float, color: QColor, inside: bool = False) -> None:
+    """The focus ring in the painter of a control: on its edge, or 3 px inside it (on the surface of what is chosen, see row_ring_css)."""
+    edge = 4 if inside else 1
+    p.setPen(QPen(color, 2))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRoundedRect(r.adjusted(edge, edge, -edge, -edge), corner - edge, corner - edge)
+
+
 def paint_item_ring(p: QPainter, option, r: QRectF, corner: float, color: QColor | None = None, chosen: bool = False) -> None:
     """In the painter of a list: the focus ring on the item you are on, when you came with the keyboard. color: for a list
     that is dark in every theme. chosen: this item has the surface of a chosen row (see row_ring_css)."""
     lijst = option.widget
     if option.state & QStyle.StateFlag.State_HasFocus and lijst is not None and lijst.property("ring") is True:
-        inside = 4 if chosen and CONTRAST else 1
-        p.setPen(QPen(color or QColor(K["accent"] if inside == 1 else row_colors(True)["tekst"]), 2))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(r.adjusted(inside, inside, -inside, -inside), corner - inside, corner - inside)
+        inside = bool(chosen and CONTRAST)
+        paint_ring(p, r, corner, color or QColor(row_colors(True)["tekst"] if inside else K["accent"]), inside)
 
 
 class FocusRing(QWidget):
@@ -1774,11 +1786,11 @@ class _LijnTekenaar(QIconEngine):
 
     def _pixmap(self, size: QSize, mode: QIcon.Mode, state: QIcon.State, schaal: float = 1.0) -> QPixmap:
         # De gekozen stand (in een lijst) in 'gekozen'; zonder 'gekozen' gewoon de normale kleur.
-        chosen = mode == QIcon.Mode.Selected or (self.row_button and state == QIcon.State.On)
+        off = mode == QIcon.Mode.Disabled
+        chosen = mode == QIcon.Mode.Selected or (self.row_button and state == QIcon.State.On and not off)
         kleur_ = self.gekozen if (chosen and self.gekozen is not None) else self.kleur_
         if chosen and isinstance(kleur_, str) and kleur_ in K:
             kleur_ = row_colors(True)[kleur_]
-        off = mode == QIcon.Mode.Disabled
         if off and isinstance(kleur_, str) and kleur_ in K:
             kleur_, off = "text_off", False   # the grey of the words next to it (B675)
         n = max(1, round(min(size.width(), size.height()) * schaal))

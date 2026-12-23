@@ -153,6 +153,12 @@ def _tokens(w: QWidget | None = None) -> dict[str, str]:
 bar_tokens = _tokens
 
 
+def _on_tokens(w: QWidget) -> dict[str, str]:
+    """The same for a part of the bar that is on: the open tab, a view that you chose, the open menu. Its soft tile is (nearly) the bar's
+    own colour in a contrast theme (B701)."""
+    return bugos_ui.row_colors(True, _tokens(w))
+
+
 def _kleur(naam: str | QColor, w: QWidget | dict[str, str] | None = None) -> QColor:
     """A colour: a token name (looked up for widget w, see _tokens, or in a token dict w), a #hex or a QColor."""
     if isinstance(naam, QColor):
@@ -541,6 +547,10 @@ class BarButton(QAbstractButton):
         w = self.window()
         return w is None or w.isActiveWindow()
 
+    def _strong(self) -> bool:
+        """It is on, and has a tile that stands out from the bar (a contrast theme)."""
+        return bool(bugos_ui.CONTRAST) and self.isEnabled() and not self.overlay and (self.lit or self.isChecked())
+
     def colours(self) -> tuple[QColor | None, QColor]:
         """(tile colour or None, glyph colour) for the state the button is in now."""
         actief = self._window_active()
@@ -563,6 +573,9 @@ class BarButton(QAbstractButton):
             return k("knop_hoofd_druk" if self.isDown() else "knop_hoofd"), k("accent_tekst")
         if self.kind == "step" and not (self.isDown() or self._hover):
             return None, k("tekst2" if actief else "tekst3")
+        if self._strong():
+            on = _on_tokens(self)
+            return QColor(on["knop"]), QColor(on["tekst"])
         if self.isDown():
             return k("knop_druk"), k("tekst")
         if self._hover:
@@ -571,7 +584,8 @@ class BarButton(QAbstractButton):
             # The open ≡ menu (step 2: knop_hover); a chosen toggle such as Files' grid view (step 3: knop).
             return k("knop_hover" if self.kind == "menu" else "knop"), k("tekst")
         if self.soft_on is not None:
-            return None, _meng(k("tekst3"), k(self.soft_on), 0.8)
+            under = _on_tokens(self) if self.soft_on == "knop" else _tokens(self)     # (knop: on the open tab)
+            return None, _meng(QColor(under["tekst3"]), QColor(under[self.soft_on]), 0.8)
         if not actief:
             return None, k("tekst3")
         if self.rest_ink is not None:
@@ -598,9 +612,8 @@ class BarButton(QAbstractButton):
             p.drawRoundedRect(r.adjusted(lijn / 2, lijn / 2, -lijn / 2, -lijn / 2), straal - lijn / 2,
                               straal - lijn / 2)
         if ring_zichtbaar(self):
-            p.setPen(QPen(QColor(OVER_VIDEO) if self.overlay else _kleur("accent", self), 2))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), straal - 1, straal - 1)
+            on = self._strong()
+            bugos_ui.paint_ring(p, r, straal, inkt if on else QColor(OVER_VIDEO) if self.overlay else _kleur("accent", self), on)
         g = px(self.glyph_px)
         vak = QRectF((r.width() - g) / 2, (r.height() - g) / 2, g, g)
         lijn = TITLE_BAR["glyph_line"] if self.line is None else self.line
@@ -1375,28 +1388,27 @@ class TitleTabBar(QTabBar):
         r = self.tile_rect(i, QRectF(opt.rect))
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        tegel = _kleur("knop" if open_ else "vlak_hover", self)
+        on = _on_tokens(self)     # (the open tab)
+        tegel = QColor(on["knop"]) if open_ else _kleur("vlak_hover", self)
         if open_ or i == self._onder:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(tegel)
             p.drawRoundedRect(r, self.radius, self.radius)
         if open_ and ring_zichtbaar(self):
-            p.setPen(QPen(_kleur("accent", self), 2))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), self.radius - 1, self.radius - 1)
+            bugos_ui.paint_ring(p, r, self.radius, QColor(on["accent"]), inside=bool(bugos_ui.CONTRAST))
         x = r.x() + px(TITLE_BAR["tab_pad"])
         if self.is_unsaved(i):
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_kleur("accent_gekozen" if _is_dark(self) else "accent", self))
+            p.setBrush(QColor((on if open_ else _tokens(self))["accent_gekozen" if _is_dark(self) else "accent"]))
             d = px(6)
             p.drawEllipse(QRectF(x, r.center().y() - d / 2, d, d))
             x += d + px(TITLE_BAR["tab_gap"])
-        inkt = _kleur("tekst" if open_ else self.ink_inactive, self)
+        inkt = QColor(on["tekst"]) if open_ else _kleur(self.ink_inactive, self)
         if self.glyph(i):
             g = px(13)
             paint_glyph(p, self.glyph(i), QRectF(x, r.y() + (r.height() - g) / 2, g, g),
                         _kleur(self._state(i).get("glyph_colour") or ("tekst2" if open_ else self.ink_inactive),
-                               self),
+                               on if open_ else self),
                         TITLE_BAR["glyph_line"] * bugos_ui.SCHAAL)
         draw_text(p, self.label_rect(i, QRectF(opt.rect)), self.tabText(i), inkt,
                   TITLE_BAR["title_weight"] if open_ else 400)

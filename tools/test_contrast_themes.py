@@ -24,6 +24,7 @@
   L. You see which entry of a menu or of an open list you are on, also in the menus of KDE's programs (B691, B692).
   M. You can read the example text in an empty field ("e.g. 1-3, 5"), and it is quieter than what you type (B693).
   N. You see which row of a list or a sidebar is chosen, and you can read what is on it: every list of the apps (B696).
+  O. You see which tool, view, option or tab is on, with the ring of the keyboard on it too (B701).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -676,6 +677,13 @@ def checked(part):
     return part
 
 
+def round_and_on() -> QPushButton:
+    """As Shuffle in Music, which is turned off while the radio plays."""
+    button = bugos_shell.ronde_knop("kopieer", "Copy", klein=True)
+    button.setCheckable(True)
+    return checked(button)
+
+
 def styled(part, sheet: str):
     part.setStyleSheet(sheet)
     return part
@@ -724,7 +732,7 @@ KINDS = {
     "quiet button": lambda: Knop("Text", "stil"), "outlined button": lambda: Knop("Text", "rand"),
     "text link": lambda: named("tekstlink"), "button of an action bar": lambda: named("balkknop"),
     "round button": lambda: bugos_shell.ronde_knop("kopieer", "Copy"), "small round button": lambda: bugos_shell.ronde_knop("kopieer", "Copy", True),
-    "menu button": lambda: bugos_shell.menu_knop(QMenu()), "switch": lambda: Schuif(False), "switch that is on": lambda: Schuif(True),
+    "small round button that is on": round_and_on, "menu button": lambda: bugos_shell.menu_knop(QMenu()), "switch": lambda: Schuif(False), "switch that is on": lambda: Schuif(True),
     "segmented choice": lambda: Segment(["Glass", "Solid"], 0, "Background"), "segmented choice in the title bar": title_choice,
     "choices of a row": choices, "check box": lambda: QCheckBox("Text"), "check box that is on": lambda: checked(QCheckBox("Text")),
     "radio button": lambda: QRadioButton("Text"), "radio button that is on": lambda: checked(QRadioButton("Text")),
@@ -1321,6 +1329,204 @@ for path in [*sorted((ROOT / "system_files/usr/lib/bugos/python").glob("*.py")),
                   + re.findall(r"class (\w+)\(QStyledItemDelegate\)", text)})
 missing = sorted(f"{look} ({where})" for look, where in looks.items() if look not in listed_here | OTHER_LISTS)
 check(len(looks) >= 25 and not missing, f"every list with a look of its own ({len(looks)} rules and painters) is in the table"
+      + (f": not {missing}" if missing else ""))
+
+# --- O. A small choice that is on: a tool, a view, an option (B701) ----------------------------------------------------
+# Light and dark give it a soft surface or another colour. In a contrast theme those are (nearly) what the other choices have: there it
+# has the theme's selection colours, as a chosen row has (N), or a line that the others do not have.
+import bugos_rustig  # noqa: E402
+import bugos_settings_contrast  # noqa: E402
+import bugos_settings_scherm  # noqa: E402
+import bugos_settings_taakbalk  # noqa: E402
+import bugos_titlebar  # noqa: E402
+from PySide6.QtGui import QCursor  # noqa: E402
+
+APPS["knip"] = runpy.run_path(str(SYSTEM / "usr/bin/bugos-knip"), run_name="knip")
+QCursor.setPos(3000, 3000)      # (a title bar button under the mouse looks pointed at)
+
+
+def on_off(name: str, sheet: str) -> QPushButton:
+    """A button with this name that can be on, for a rule in this style sheet."""
+    button = QPushButton("Text")
+    button.setObjectName(name)
+    button.setCheckable(True)
+    button.sheet = sheet
+    return button
+
+
+def wallpaper() -> QPushButton:
+    button = on_off("plaatje", settings_parts.stijl())
+    bugos_ui.ring_around(button, 12)
+    return button
+
+
+def out_of(bar: QWidget, button: QPushButton, sheet: str) -> QPushButton:
+    """This button without the bar that it comes from, and the style sheet of its window."""
+    button.setParent(None)
+    button.sheet = sheet
+    return button
+
+
+def search_option(name: str) -> QPushButton:
+    bar = APPS["teksteditor"]["Zoekbalk"](MagicMock())
+    return out_of(bar, getattr(bar, name), bar.styleSheet())
+
+
+def crop_shape() -> QPushButton:
+    me = MagicMock()
+    bar = APPS["fotos"]["Fotos"]._make_crop_bar(me)
+    return out_of(bar, me.crop_shapes["4:3"], sheet_of(APPS["fotos"]["Fotos"]))
+
+
+def pdf_part_of_sidebar() -> QPushButton:
+    me = MagicMock(inhoud_model=QStandardItemModel(), **{"doc.pageCount.return_value": 1})
+    bar = APPS["pdf"]["Blad"]._maak_zijbalk(me)
+    return out_of(bar, me.k_inhoud, sheet_of(APPS["pdf"]["PdfLezer"]))
+
+
+def pdf_tool() -> QPushButton:
+    bar = APPS["pdf"]["Bewerkbalk"](MagicMock())
+    return out_of(bar, bar.knoppen["text"], sheet_of(APPS["pdf"]["PdfLezer"]))
+
+
+def signature() -> QPushButton:
+    button = APPS["pdf"]["HandtekeningVak"](SimpleNamespace(handtekening=None))
+    button.setMinimumWidth(230)
+    button.sheet = sheet_of(APPS["pdf"]["PdfLezer"])
+    return button
+
+
+def capture_tool() -> QPushButton:
+    button = APPS["knip"]["tool_button"]("pen", "potlood", "Pen", "P")
+    button.sheet = APPS["knip"]["bewerker_stijl"]()
+    return button
+
+
+def bar_button(kind: str) -> bugos_titlebar.BarButton:
+    button = bugos_titlebar.BarButton("search", "Text", kind)
+    button.setCheckable(True)
+    return button
+
+
+class Tab(bugos_titlebar.TitleTabBar):
+    """The first of two tabs in a title bar."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        for text in ("Two.txt", "Three.txt"):
+            self.addTab(text)
+
+    def setChecked(self, on: bool) -> None:  # noqa: N802
+        self.setCurrentIndex(0 if on else 1)
+
+
+def in_player(name: str) -> QPushButton:
+    """Shuffle, repeat or the play queue, from the bar at the bottom of Music."""
+    music, me = APPS["muziek"]["Muziek"], MagicMock(nav={}, radio=None)
+    me.bar = music._maak_spelerbalk(me)
+    button = me.nav[name] if name in me.nav else getattr(me, name)
+    button.sheet = sheet_of(music)
+
+    def follow(on: bool) -> None:
+        me.wachtrij.shuffle, me.wachtrij.herhaal = on, "alles" if on else "uit"
+        music.toon(me, "wachtrij" if on else "nummers")
+        music._knoppen_bij(me)
+    button.toggled.connect(follow)
+    follow(False)
+    return button
+
+
+SWITCHES = {
+    "Match case in Text Editor": lambda: search_option("hoofdletters"),
+    "Wrap around in Text Editor": lambda: search_option("teruglopen"),
+    "shape of Crop in Photos": crop_shape, "tool of the PDF reader": pdf_tool, "signature in the PDF reader": signature,
+    "Contents of the PDF reader": pdf_part_of_sidebar, "tool of Capture": capture_tool,
+    "view of Files": lambda: bar_button("action"), "open menu in a title bar": lambda: bar_button("menu"),
+    "open tab in a title bar": Tab,
+    "Shuffle in Music": lambda: in_player("k_shuffle"), "Repeat in Music": lambda: in_player("k_herhaal"),
+    "Play queue in Music": lambda: in_player("wachtrij"),
+    "background": wallpaper, "card": KINDS["card to choose"], "light or dark": lambda: bugos_settings_scherm.ThemaPlaatje("licht", "Light"),
+    "shape of the taskbar": lambda: bugos_settings_taakbalk.StijlPlaatje("dock", "Dock"),
+    "contrast theme": lambda: bugos_settings_contrast.ContrastPreview("desert"),
+}
+# What shows that it is on in another way.
+OTHER_SWITCHES = {
+    "#nav", "#navsectie",       # the sidebar of Music: see N
+    "#segment", "Schuif",       # a segmented choice and a switch: see G
+    "#keus", "#teksttab", "StreepKnop",     # a line under the word
+    "#appmenu",                 # the menu itself is open
+}
+on_here: set[str] = set()
+
+
+def switched(make, on: bool, keyboard: bool = False) -> tuple[QImage, QRect]:
+    """A picture of this button in a window, and where it is."""
+    window = QWidget()
+    window.setObjectName("venster")
+    window.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+    button = make()
+    button.setParent(window)
+    window.setStyleSheet(getattr(button, "sheet", ""))
+    button.setChecked(on)
+    button.move(10, 10)
+    button.resize((button.layout() or button).sizeHint().expandedTo(QSize(26, 20)))
+    window.resize(button.width() + 20, button.height() + 20)
+    window.show()
+    window.activateWindow()
+    window.setFocus()
+    app.processEvents()
+    if keyboard:
+        button.setFocus(Qt.FocusReason.ShortcutFocusReason)     # (counts as the keyboard, as Tab does)
+        app.processEvents()
+    picture, place = window.grab().toImage(), button.geometry()
+    if isinstance(button, QTabBar):
+        place = button.tabRect(0).translated(button.pos())
+    on_here.update({f"#{button.objectName()}", type(button).__name__, *(str(p, "ascii") for p in button.dynamicPropertyNames())})
+    button.setParent(None)
+    window.close()
+    return picture, place
+
+
+for name in THEMES:
+    set_theme(name)
+    strong = name in bugos_ui.CONTRAST_THEMES
+    seen, words, no_ring = {}, {}, []
+    for kind, make in SWITCHES.items():
+        (on, place), (off, place_off) = switched(make, True), switched(make, False)
+        size = place.width() + place.height()
+        clear = sum(n for (a, b), n in pairs(on, off).items() if a != b and ratio(a, b) >= (4.5 if strong else 1.05))
+        seen[kind] = round(clear / size, 1)
+        if kind not in ("background", "light or dark", "shape of the taskbar", "contrast theme"):   # (these are pictures)
+            back = pixels(on, place.adjusted(4, 4, -4, -4)).most_common(1)[0][0]
+            words[kind] = round(max(ratio(colour, back) for colour in pixels(on, place.adjusted(6, 6, -6, -6))), 1)
+        for state, plain, before in ((True, on, place), (False, off, place_off)):
+            ring, there = switched(make, state, keyboard=True)
+            if make().focusPolicy() & Qt.FocusPolicy.TabFocus and (there != before or clear_change(ring, plain) < 2.4 * size):
+                no_ring.append(f"{kind}, {'on' if state else 'off'}")
+    if strong:      # (a dark terminal in Desert, a light one in the others)
+        own = bugos_ui.thema_kleuren(not bugos_ui.contrast_is_dark(name), False)
+        bar = bugos_titlebar.TitleBar()
+        bar.set_palette(own)
+        menu = bugos_titlebar.BarButton("menu", "Menu", "menu", bar)
+        menu.set_lit(True)
+        tile, ink = (c.name() for c in menu.colours())
+        check(ratio(tile, own["achter"]) >= 4.5 and ratio(ink, tile) >= 6.5,
+              f"{name}: also in a title bar with other colours ({ratio(tile, own['achter']):.1f}:1, {ratio(ink, tile):.1f}:1)")
+    weak = {kind: much for kind, much in seen.items() if much < (1.5 if strong else 0.5)}
+    check(not weak, f"{name}: you see which one is on in each of {len(seen)} small choices" + (f": not {weak}" if weak else ""))
+    pale = {kind: much for kind, much in words.items() if much < (6.5 if strong else 3)}
+    check(not pale, f"{name}: you can read what is on it" + (f": not {pale}" if pale else ""))
+    check(not no_ring, f"{name}: with the keyboard you see a ring on it" + (f": not {no_ring}" if no_ring else ""))
+
+# A new one with a look of its own has to join the table above.
+looks = {}
+for path in [*sorted((ROOT / "system_files/usr/lib/bugos/python").glob("*.py")), *sorted((ROOT / "system_files/usr/bin").glob("bugos-*"))]:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    looks.update({look: path.name for look in [f"#{n}" for n in re.findall(r"#(\w+)(?:\[[^]]*\])?(?: QPushButton)?:checked", text)]
+                  + re.findall(r'\[(\w+)="true"\]:checked', text)
+                  + [n for n, body in re.findall(r"^class (\w+)\(.*?:\n(.*?)(?=^\S|\Z)", text, re.M | re.S) if "self.setCheckable(True)" in body]})
+missing = sorted(f"{look} ({where})" for look, where in looks.items() if look not in on_here | OTHER_SWITCHES)
+check(len(looks) >= 15 and not missing, f"every button that can be on, with a look of its own ({len(looks)}), is in the table"
       + (f": not {missing}" if missing else ""))
 
 print()

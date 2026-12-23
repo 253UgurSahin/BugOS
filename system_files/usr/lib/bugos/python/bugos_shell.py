@@ -62,7 +62,7 @@ def ronde_knop(icoon_naam: str, tip: str, klein: bool = False) -> QPushButton:
     """Een rond knopje met alleen een icoontje (terug, vooruit, meer…)."""
     k = QPushButton()
     k.setObjectName("rond_klein" if klein else "rond")
-    k.setIcon(lijn_icoon(icoon_naam, "tekst2" if klein else "tekst", 20, gekozen=None))
+    k.setIcon(lijn_icoon(icoon_naam, "tekst2" if klein else "tekst", 20, row_button=True))     # (red while it is on)
     k.setIconSize(QSize(20, 20))
     k.setToolTip(platte_tip(tip))
     k.setAccessibleName(tip)

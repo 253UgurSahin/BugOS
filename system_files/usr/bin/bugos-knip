@@ -78,16 +78,27 @@ def bewerker_stijl() -> str:
     """The editor bar (step 12): quiet tool buttons, the chosen one on a light grey; the red 'New' pill. The toolbar
     on the frozen screen uses the same rules, plus its own card and the red 'Copy' pill."""
     lijn = rustig.lijn_kleur()
+
+    def tool_size(edge: int) -> str:
+        """34x30, with a ring in it that takes this much on every side."""
+        w, h = px(34) - 2 * edge, px(30) - 2 * edge
+        return f"min-width: {w}px; max-width: {w}px; min-height: {h}px; max-height: {h}px;"
+
+    # On the chosen tool of a contrast theme the ring lies 3 px inside its edge, as on a row of a list (row_ring_css).
+    strong_ring = (f'QPushButton#keus:checked[ring="true"] {{ border-color: {bugos_ui.row_colors(True)["tekst"]}; margin: 3px; '
+                   f'background-clip: margin; {tool_size(5)} }}' if bugos_ui.CONTRAST else "")
     return rustig.stijl() + f"""
 QWidget#bewerker {{ background: {rustig.achter()}; }}
 QPushButton#tekstknop[rol="opslaanals"] {{ padding: 0 {px(10)}px; font-size: {px(12.5)}px; color: {K['tekst']}; }}
 QPushButton#keus, QPushButton#rond {{ background: transparent; border: none; border-radius: {px(8)}px;
-    padding: 0; min-height: {px(30)}px; max-height: {px(30)}px; }}
-QPushButton#keus {{ min-width: {px(34)}px; max-width: {px(34)}px; }}
-QPushButton#rond {{ min-width: {px(30)}px; max-width: {px(30)}px; }}
+    padding: 0; }}
+QPushButton#keus {{ {tool_size(0)} }}
+QPushButton#rond {{ min-width: {px(30)}px; max-width: {px(30)}px; min-height: {px(30)}px; max-height: {px(30)}px; }}
 QPushButton#keus:hover, QPushButton#rond:hover {{ background: {K['knop']}; }}
-QPushButton#keus:checked {{ background: {K['knop_hover'] if bugos_ui.DONKER else K['knop']}; }}
-QPushButton#keus[ring="true"], QPushButton#rond[ring="true"] {{ border: 2px solid {K['accent']}; }}
+QPushButton#keus:checked {{ {bugos_ui.chosen_css('knop_hover' if bugos_ui.DONKER else 'knop')} }}
+QPushButton#keus[ring="true"] {{ border: 2px solid {K['accent']}; {tool_size(2)} }}
+{strong_ring}
+QPushButton#rond[ring="true"] {{ border: 2px solid {K['accent']}; }}
 QFrame#nieuwpil {{ background: {K['knop_hoofd']}; border: none; border-radius: {px(15)}px; }}
 QFrame#nieuwpil:hover {{ background: {K['knop_hoofd_hover']}; }}
 QFrame#nieuwpil QPushButton {{ background: transparent; border: none; min-height: 0; min-width: 0; padding: 0 2px;
@@ -120,7 +131,7 @@ def tool_button(naam: str, icoon: str, tekst: str, toets: str = "") -> QPushButt
     k.setFocusPolicy(Qt.FocusPolicy.TabFocus)
     k.setToolTip(platte_tip(f"{tekst} ({toets})" if toets else tekst))
     k.setAccessibleName(tekst)
-    k.setIcon(lijn_icoon(icoon, "tekst", 16, gekozen=None))
+    k.setIcon(lijn_icoon(icoon, "tekst", 16, gekozen=None, row_button=True))
     k.setIconSize(QSize(px(16), px(16)))
     return k
 
