@@ -153,8 +153,10 @@ LaagVenster {
                             visible: !regel.modelData.scheiding
                             anchors.fill: parent
                             radius: 6
-                            color: menu.gekozen === regel.index && !regel.modelData.kopje && regel.modelData.aan !== false
-                                   ? menu.o.knopHover : "transparent"
+                            readonly property bool here: menu.gekozen === regel.index && !regel.modelData.kopje && regel.modelData.aan !== false
+                            color: here ? menu.o.knopHover : "transparent"
+                            border.width: here && menu.o.contrast !== "" ? 2 : 0   // that surface hardly shows in a contrast theme (B691)
+                            border.color: menu.o.accent
                         }
                         Image {
                             id: plaatje

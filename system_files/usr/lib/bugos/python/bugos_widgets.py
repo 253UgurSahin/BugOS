@@ -17,7 +17,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QScrollArea,
-    QSizePolicy, QStyle, QVBoxLayout, QWidget,
+    QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
@@ -471,6 +471,10 @@ class DropDown(QComboBox):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        # Qt paints the rows of an open list as a menu of its own, which hardly showed the row that you are on. With this delegate the
+        # style sheet gives them the look of BugOS's menus (B692).
+        self.setItemDelegate(QStyledItemDelegate(self))
+        self.setIconSize(QSize(bugos_ui.px(16), bugos_ui.px(16)))
         self._name = QLabel("", self)   # heard, never seen
         self._name.hide()
 

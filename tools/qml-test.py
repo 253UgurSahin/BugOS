@@ -208,9 +208,36 @@ def test_app_menu(app: QGuiApplication, start: QQuickView) -> None:
     app.processEvents()
     klopt(popup.property("visible") is True and kind(start, "appMenuLijst").property("currentIndex") == 0,
           "app-menu: de Menu-toets opent het menu van de gemarkeerde app, met 'Openen' gemarkeerd")
+    # In a contrast theme the soft surface of the entry that you are on is nearly the colour of the menu: a line around it too (B691).
+    def lines(name: str) -> list[float]:
+        """How thick the line around each entry of this menu is."""
+        from PySide6.QtQml import QQmlExpression
+        out = []
+        for entry in kind(start, name).property("contentItem").childItems():
+            if (back := entry.property("background")) is not None:
+                parts = [back, *back.childItems()]
+                out.append(max(QQmlExpression(start.rootContext(), i, "border.width").evaluate()[0] for i in parts if i.property("radius")))
+        return out
+
+    seen = {}
+    for theme in ("", "aquatic", "desert", "dusk", "night-sky"):
+        wortel.setProperty("contrast", theme)
+        app.processEvents()
+        seen[theme] = lines("appMenuLijst")
+    klopt(seen[""] == [0] * 6 and all(seen[theme] == [2, 0, 0, 0, 0, 0] for theme in seen if theme),
+          f"app-menu: the entry that you are on has a line around it in a contrast theme ({seen})")
     QTest.keyClick(start, Qt.Key.Key_Escape)
     app.processEvents()
     klopt(popup.property("visible") is False and not gestart, "app-menu: Esc sluit het menu (en start niets)")
+    roep(wortel, "toonAanUitMenu", True)
+    app.processEvents()
+    seen = [lines("aanUitLijst")]
+    wortel.setProperty("contrast", "")
+    app.processEvents()
+    seen.append(lines("aanUitLijst"))
+    klopt(len(seen[0]) >= 3 and seen[0].count(2) == 1 and not any(seen[1]), f"power menu: the same ({seen})")
+    QTest.keyClick(start, Qt.Key.Key_Escape)
+    app.processEvents()
     QMetaObject.invokeMethod(wortel, "terugNaarBegin")
     app.processEvents()
 

@@ -494,8 +494,11 @@ QLineEdit:focus {{ border: 2px solid {k['accent']}; padding: 5px 9px; }}
 QComboBox {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 8px; padding: 6px 10px; font-size: 13px; }}
 QComboBox[ring="true"], QComboBox:editable:focus {{ border: 2px solid {k['accent']}; padding: 5px 9px; }}
 QComboBox::drop-down {{ border: none; width: 28px; }}
-QComboBox QAbstractItemView {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 10px;
-  selection-background-color: {k['accent_zacht']}; selection-color: {k['tekst']}; padding: 4px; }}
+/* An open list: its rows look like the entries of a menu (B692). */
+QComboBox QAbstractItemView {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 10px; padding: 4px;
+  outline: 0; }}
+QComboBox QAbstractItemView::item {{ padding: 7px 5px; border-radius: 6px; color: {k['tekst']}; }}
+QComboBox QAbstractItemView::item:selected {{ background: {k['knop']}; color: {k['tekst']}; }}
 
 /* A list to choose from, in a dialog (Open with, Add an app). */
 QListWidget#keuzelijst {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 12px; padding: 6px;
@@ -649,6 +652,12 @@ QFrame[kaart="true"], QPushButton#tegel, QPushButton#keuze, QLineEdit, QComboBox
   border: 1px solid {k['rand_sterk']}; }}
 /* The chosen part with the keyboard on it: a little smaller, so that the ring around it stands free (_ring_corner). */
 QFrame#segment QPushButton:checked[ring="true"] {{ border: 2px solid {k['achter']}; }}
+/* The entry of a menu or of an open list that you are on: the soft surface of light and dark is the page's colour here (B691). */
+QMenu::item, QComboBox QAbstractItemView::item {{ border: 2px solid transparent; }}
+QMenu::item {{ padding: 5px 20px 5px 8px; }}
+QComboBox QAbstractItemView::item {{ padding: 5px 3px; }}
+QMenu::item:selected, QComboBox QAbstractItemView::item:selected {{ border-color: {k['accent']}; }}
+QMenu#spelermenu::item:selected {{ border-color: white; }}   /* over a film: dark in every theme */
 /* What is off has a grey outline, and the chosen part of a segmented choice a grey surface. */
 QPushButton:disabled, QPushButton[soort="hoofd"]:disabled, QPushButton[soort="rand"]:disabled, QPushButton#tegel:disabled,
 QPushButton#keuze:disabled, QLineEdit:disabled, QComboBox:disabled, QFrame#segment:disabled {{ border-color: {k['rand']}; }}

@@ -21,6 +21,7 @@
   I. What BugOS's layer for GTK and GNOME programs paints on the accent colour (B618).
   J. What is off looks off, in every theme: each kind of control that BugOS has, on and off next to each other (B675).
   K. A drop-down list has an arrow, a long value does not lie under it, and the wheel is for the page around it (B676).
+  L. You see which entry of a menu or of an open list you are on, also in the menus of KDE's programs (B691, B692).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -899,6 +900,81 @@ for page in (QScrollArea(), QTabWidget()):
     values.append(part.currentText())
     page.close()
 check(values == ["A4", "Letter"], f"the wheel over a list chooses the next value, but on a page that scrolls it is for the page ({values})")
+
+# --- L. The entry of a menu or of an open list that you are on (B691, B692) -------------------------------------------
+# Light and dark give it a soft surface. In a contrast theme that surface is (nearly) the page: there it has an outline.
+FILM_MENU = "".join(re.findall(r"QMenu#spelermenu[^{}]*\{\{[^{}]*\}\}", (SYSTEM / "usr/bin/bugos-videos").read_text(encoding="utf-8")))
+FILM_MENU = FILM_MENU.replace("{{", "{").replace("}}", "}")   # the menus over a film are dark in every theme
+check(FILM_MENU.count("{") >= 4, "the look of the menus over a film in Videos is found")
+
+
+def rows_of(kind: str, at: int) -> tuple[QImage, list[QRect]]:
+    """A picture of this menu or of this list when it is open, while you are on this entry, and the places of its entries."""
+    icon = bugos_ui.lijn_icoon("map", "tekst2", 16, gekozen=None) if "icons" in kind else QIcon()
+    around = styled(QWidget(), FILM_MENU)
+    part = QMenu(around) if "menu" in kind else drop_down()
+    if isinstance(part, QMenu):
+        part.setObjectName("spelermenu" if "film" in kind else "")
+        for text in ("Open", "Copy", "Rename"):
+            part.addAction(icon, text)
+        part.popup(QPoint(0, 0))
+        part.setActiveAction(part.actions()[at])
+        window, rows = part, [part.actionGeometry(action) for action in part.actions()]
+    else:
+        part.clear()
+        for text in ("Open", "Copy", "Rename"):
+            part.addItem(icon, text)
+        part.setEditable("type" in kind)
+        part.setCurrentIndex(at)
+        part.resize(180, 34)
+        part.show()
+        part.showPopup()
+        view = part.view()
+        window = view.window()
+        rows = [view.visualRect(part.model().index(i, 0)) for i in range(3)]
+        rows = [QRect(view.viewport().mapTo(window, r.topLeft()), r.size()) for r in rows]
+    app.processEvents()
+    picture = window.grab().toImage()
+    window.close()
+    part.close()
+    return picture, rows
+
+
+def mark(on: QImage, off: QImage, row: QRect, back: str) -> tuple[float, float]:
+    """How well the entry that you are on stands out: its surface, and the weakest side of the line around it."""
+    sides = []
+    for x, y, dx, dy in ((row.center().x(), row.top(), 0, 1), (row.center().x(), row.bottom(), 0, -1),
+                         (row.left(), row.center().y(), 1, 0), (row.right(), row.center().y(), -1, 0)):
+        spots = [(x + n * dx, y + n * dy) for n in range(2)]
+        sides.append(min(ratio(on.pixelColor(*spot).name(), off.pixelColor(*spot).name()) for spot in spots))
+    return ratio(pixels(on, row.adjusted(4, 4, -4, -4)).most_common(1)[0][0], back), min(sides)
+
+
+for name in THEMES:
+    set_theme(name)
+    soft, line, moved = {}, {}, []
+    for kind in ("menu", "menu with icons", "menu over a film", "list", "list with icons", "list to type in"):
+        (on, rows), (off, places) = rows_of(kind, 0), rows_of(kind, 1)
+        back = pixels(off, places[0].adjusted(4, 4, -4, -4)).most_common(1)[0][0]
+        soft[kind], line[kind] = mark(on, off, rows[0], back)
+        words = [[(x, y) for y in range(places[0].top() + 4, places[0].bottom() - 3) for x in range(places[0].left() + 4, places[0].right() - 3)
+                  if ratio(picture.pixelColor(x, y).name(), back) >= 3] for picture in (on, off)]
+        starts = [(min(x for x, _y in spots), min(y for _x, y in spots)) for spots in words]
+        if rows != places or max(abs(a - b) for a, b in zip(*starts)) > 1:   # (a colour of its own: the soft edge of a letter can differ)
+            moved.append(kind)
+    best = line if name in bugos_ui.CONTRAST_THEMES else soft
+    least = 4.5 if name in bugos_ui.CONTRAST_THEMES else 1.1
+    check(min(best.values()) >= least, f"{name}: you see which entry of a menu or of an open list you are on ("
+          + ", ".join(f"{kind} {much:.2f}" for kind, much in best.items()) + f":1, at least {least})")
+    check(not moved, f"{name}: nothing in it moves when you are on it" + (f": not {moved}" if moved else ""))
+    # The menus of KDE's programs, drawn by Kvantum.
+    style, scheme = KDE_STYLES[name]
+    kde = QSvgRenderer(str(SYSTEM / f"usr/share/Kvantum/{style}/{style}.svg"))
+    card = QColor(bugos_ui.K["vlak"]).name()
+    seen = {part: max(ratio(c, card) for c in pixels(drawn(card, (kde, f"{element}-{state}-{side}", 8))))
+            for element in ("menuitem", "rmenuitem", "menubaritem", "rmenubaritem") for state in ("focused", "pressed", "toggled")
+            for side in ("top", "bottom", "left", "right") for part in (f"{element} {state} {side}",)}
+    check(min(seen.values()) >= least, f"{name}, KDE's programs: the same ({min(seen.values()):.2f}:1)")
 
 print()
 print("All good." if not failures else f"{failures} failure(s).")

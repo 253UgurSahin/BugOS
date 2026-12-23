@@ -1061,7 +1061,7 @@ Rectangle {
         background: Rectangle {
             radius: menu.o.rKaart
             color: tegel.hovered || tegel.activeFocus || tegel.gemarkeerd || (appMenu.visible && menu.appMenuApp === tegel.app) ? menu.zweef : "transparent"
-            border.width: tegel.ring || tegel.activeFocus ? 2 : 0   // ook met het toetsenbord goed te zien (U135)
+            border.width: tegel.ring || tegel.activeFocus || (menu.contrast !== "" && tegel.gemarkeerd) ? 2 : 0   // (U135, B691)
             border.color: menu.rood
         }
         contentItem: ColumnLayout {
@@ -1123,7 +1123,7 @@ Rectangle {
             radius: menu.o.rKnop
             color: regel.hovered || regel.gemarkeerd || regel.activeFocus || (appMenu.visible && menu.appMenuApp === regel.app)
                 ? menu.zweef : "transparent"
-            border.width: regel.ring || regel.activeFocus ? 2 : 0
+            border.width: regel.ring || regel.activeFocus || (menu.contrast !== "" && regel.gemarkeerd) ? 2 : 0   // (B691)
             border.color: menu.rood
         }
         contentItem: RowLayout {
@@ -1331,6 +1331,8 @@ Rectangle {
                         height: appMenu.regelHoogte
                         radius: menu.o.rKnop - 4
                         color: keuze.ListView.isCurrentItem || keuze.pressed ? menu.zweef : "transparent"
+                        border.width: menu.contrast !== "" && keuze.ListView.isCurrentItem ? 2 : 0   // (B691)
+                        border.color: menu.o.accent
                     }
                 }
                 contentItem: Item {
@@ -1432,6 +1434,8 @@ Rectangle {
                 background: Rectangle {
                     radius: menu.o.rKnop - 2
                     color: aanUitKeuze.ListView.isCurrentItem || aanUitKeuze.pressed ? menu.zweef : "transparent"
+                    border.width: menu.contrast !== "" && aanUitKeuze.ListView.isCurrentItem ? 2 : 0   // (B691)
+                    border.color: menu.o.accent
                 }
                 contentItem: RowLayout {
                     spacing: 10

@@ -62,8 +62,8 @@ def maak_svg(k: dict) -> str:
     # Menu: kaart met haarlijn en 12 px hoeken; regels met 8 px wijs-tint.
     menu = {"normal": (k["vlak"], k["rand"] if not donker else k["rand_sterk"], 1)}
     kader_set(svg, "menu", "rmenu", menu, 6, KNOP, KNOP)
-    mregel = {"normal": (None, None, 0), "focused": (k["knop"] if not donker else k["knop"], None, 0),
-              "pressed": (k["knop"], None, 0), "toggled": (k["knop"], None, 0), "disabled": (None, None, 0)}
+    here = (k["knop"], k["menu_ring"], 2)
+    mregel = {"normal": (None, None, 0), "focused": here, "pressed": here, "toggled": here, "disabled": (None, None, 0)}
     kader_set(svg, "menuitem", "rmenuitem", mregel, 3, 8, 8)
     kader_set(svg, "menubaritem", "rmenubaritem", mregel, 3, 8, 8)
     negenvlak(svg, "menubar", "normal", 2, 0, k["achter"])

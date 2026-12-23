@@ -89,6 +89,8 @@ def palet(thema: str) -> dict:
     k["vink_vlak"] = k["accent"]
     # The edge of an empty check box or radio button, as in the BugOS apps: you must see it on a card (3:1, B602).
     k["box"], k["box_hover"], k["box_off"] = k["tekst3"], k["tekst"], k["rand_sterk"]
+    # The entry of a menu that you are on has a soft surface. Only a contrast theme has an outline too: that surface is its page's colour (B691).
+    k["menu_ring"] = None
     # Standaardknop: het accent als dunne laag over de knop (licht #EFD7D9, donker #4D2D35 in rust).
     k["standaard_tint"] = k["accent"] + ("33" if donker else "1F")
     return k

@@ -4030,7 +4030,26 @@ def letters_and_icons(name: str) -> list:
     return out
 
 
+def menu_outlines() -> dict:
+    """The menu of an app in the tray while you are on Quit: of each entry how thick the line around it is, and how well you see it."""
+    roep(root, "vakMenu", None, 900, "a")
+    wacht()
+    los.setProperty("gekozen", 2)
+    wacht()
+    out, todo = {}, [los.contentItem()]
+    while todo:
+        i = todo.pop()
+        todo.extend(i.childItems())
+        if i.property("here") is not None and i.isVisible():
+            thick, line, under = (QQmlExpression(engine.rootContext(), i, e).evaluate()[0] for e in ("border.width", "border.color", "color"))
+            out[i.parentItem().property("modelData")["tekst"]] = (thick, round(strength(QColor(line), QColor(under)), 1) if thick else 0)
+    roep(los, "sluit")
+    wacht()
+    return out
+
+
 _theme_palette = app.palette()
+klopt((_lines := menu_outlines()) == {"Openen": (0, 0), "Stoppen": (0, 0)}, f"the entry of a menu that you are on has no line around it ({_lines})")
 for _theme in ("aquatic", "desert", "dusk", "night-sky"):
     root.setProperty("contrast", _theme)
     app.setPalette(palet(*(kleur(QQmlExpression(engine.rootContext(), root, f"o.{k}").evaluate()[0]) for k in ("achter", "tekst"))))
@@ -4063,6 +4082,10 @@ for _theme in ("aquatic", "desert", "dusk", "night-sky"):
         _weak.append(("desktop", "the number you drag", round(_much, 1)))
     klopt(_seen > 80 and not _weak, f"{_theme}: every text of the shell is at least 7:1, every icon 4.5:1 "
                                     f"({_seen} of them; too weak: {_weak[:12]})")
+    # B691: that soft surface is nearly the colour of the menu here, so the entry that you are on has a line around it too.
+    _lines = menu_outlines()
+    klopt(_lines.pop("Openen") == (0, 0) and _lines["Stoppen"][0] == 2 and _lines["Stoppen"][1] >= 4.5,
+          f"{_theme}: a menu shows the entry that you are on with a line around it (thick, contrast: {_lines})")
     # B304: the bar has the colour of the theme, solid, whatever you chose as its background, with the lines and marks of it.
     _own = {kleur(QQmlExpression(engine.rootContext(), root, f"o.{k}").evaluate()[0]): k for k in ("tekst2", "accent", "rand", "vlak")}
     _bars = {}
