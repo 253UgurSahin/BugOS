@@ -141,6 +141,10 @@ def test_kwinrc() -> dict[str, dict[str, str]]:
     klopt(namen <= EFFECTEN | eigen, f"kwinrc: alleen effecten die KWin 6.8 heeft, of BugOS's own effects (onbekend: {sorted(namen - EFFECTEN - eigen)})")
     klopt(plug.get("bugos_snapassistEnabled") == "true" and "bugos_snapassist" in eigen,
           "kwinrc: BugOS Snap Assist is on by default (Settings > Multitasking > Show snap suggestions)")
+    # KWin loads no effect in QML or JavaScript when it draws without a graphics card, unless it is asked to (B749).
+    drop_in = SYSTEM / "usr/lib/systemd/user/plasma-kwin_wayland.service.d/50-bugos-effects.conf"
+    klopt(drop_in.is_file() and "[Service]\nEnvironment=KWIN_EFFECTS_FORCE_ANIMATIONS=1\n" in drop_in.read_text(),
+          "the overview and Snap Assist also work without a graphics card, in a virtual machine (B749)")
     uit = {n for n in namen if plug[n + "Enabled"] == "false"}
     aan = {n for n in namen if plug[n + "Enabled"] == "true"}
     klopt(MOET_UIT <= uit, f"kwinrc: uit: Overzicht, Vensters presenteren, tegel-editor, vliegende vensters, "
