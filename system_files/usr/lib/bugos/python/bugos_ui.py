@@ -25,7 +25,7 @@ import re
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QGuiApplication, QIcon, QIconEngine, QPainter, QPalette, QPen,
                            QPixmap)
 from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QCheckBox, QComboBox, QLabel, QPushButton, QRadioButton,
@@ -860,6 +860,9 @@ def luister(naam: str, venster: QObject, on_start: Callable[[list[str], str], bo
 # Style sheets ask for [ring="true"] instead of :focus (text fields keep :focus: you type in them, so their focus
 # always shows, as with :focus-visible), and widgets that paint themselves ask ring_zichtbaar(self).
 #
+# Qt also clears that mark when the focus comes back by itself: a menu, a drop-down list or a dialog closes, or you come
+# back from another window. The control that had the ring when you left gets it back then (B695).
+#
 # The red main button (soort='hoofd') gets its ring as a see-through layer around the button, with a small gap, like the
 # round buttons in the menus: a border on the button itself was a dark line right on the red. Not a QGraphicsEffect:
 # painting after drawSource() in a Python effect crashes PySide when the window is grabbed. The same layer for every
@@ -1006,13 +1009,22 @@ class _FocusRingWacht(QObject):
 
     def focus_veranderd(self, oud, nieuw) -> None:
         import shiboken6
-        if oud is not None and shiboken6.isValid(oud):
+        if oud is not None and not shiboken6.isValid(oud):
+            oud = None
+        other = oud is None or nieuw is None or not shiboken6.isValid(nieuw) or oud.window() is not nieuw.window()
+        if oud is not None:
+            back = other and oud.property("ring") is True
+            oud.setProperty("ring_back", back)
+            if back:      # but a window that closes now begins without a ring the next time
+                QTimer.singleShot(0, oud, lambda: oud.window().isVisible() or oud.setProperty("ring_back", False))
             _zet_ring(oud, False)
         if self.ring is not None and (not shiboken6.isValid(self.ring) or self.ring.knop is not nieuw):
             self._weg()
         if nieuw is None or not shiboken6.isValid(nieuw):
             return
         venster = nieuw.window()
+        if other and nieuw.property("ring_back") is True:
+            venster.setAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange)
         aan = venster is not None and venster.testAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange)
         _zet_ring(nieuw, aan)
         corner = _ring_corner(nieuw)

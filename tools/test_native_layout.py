@@ -463,7 +463,7 @@ from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt, QTimer  # noqa: E4
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtGui import QAccessible, QAction, QColor, QContextMenuEvent, QImage, QKeySequence  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QComboBox, QDialog, QLabel, QLineEdit, QListWidget, QMenu, QMessageBox, QPushButton, QVBoxLayout, QWidget,
 )
 from painted import is_pill  # noqa: E402
 
@@ -1481,6 +1481,97 @@ verwerk()
 klopt(QApplication.focusWidget() is _g1 and _g1.property("ring") is not True and _g2.property("ring") is not True,
       "focus ring: a click takes the ring away and gives none")
 _gw.close()
+
+# B695: after a menu, a drop-down list or a question that you used with the keyboard, you are back where you were: the ring is
+# there again. Qt clears its mark when the focus comes back by itself, so you did not see where you were until the next Tab.
+_mw = QWidget()
+_ml = QVBoxLayout(_mw)
+_m_first, _m_open, _m_ask = bugos_ui.Knop("First"), bugos_ui.Knop("More", "hoofd"), bugos_ui.Knop("Ask")
+_m_drop, _m_list, _m_menu = QComboBox(), QListWidget(), QMenu(_mw)
+_m_drop.addItems(["One", "Two", "Three"])
+_m_list.addItems(["One", "Two", "Three"])
+_m_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+for _w in (_m_first, _m_open, _m_drop, _m_list, _m_ask):
+    _ml.addWidget(_w)
+for _name in ("A", "B", "C"):
+    _m_menu.addAction(_name)
+
+
+def _question() -> None:
+    dialog = QDialog(_mw)
+    inside = QHBoxLayout(dialog)
+    for name in ("Yes", "No"):
+        button = bugos_ui.Knop(name)
+        button.clicked.connect(dialog.accept)
+        inside.addWidget(button)
+    dialog.exec()
+
+
+_m_open.clicked.connect(lambda: _m_menu.exec(_m_open.mapToGlobal(QPoint(0, 40))))
+_m_list.customContextMenuRequested.connect(lambda at: _m_menu.exec(_m_list.viewport().mapToGlobal(at)))
+_m_ask.clicked.connect(_question)
+_mw.show()
+_mw.activateWindow()
+verwerk()
+
+
+def _after(w: QWidget, how: str, *keys) -> tuple[bool, bool]:
+    """Open what this control opens, and press these keys in there. (Were you in there and are you back, has the control the ring
+    then?)"""
+    inside = []
+
+    def press() -> None:
+        for key in keys:
+            on = QApplication.activePopupWidget() or QApplication.activeModalWidget()
+            inside.append(on is not None)
+            QTest.keyClick(on and on.focusWidget() or on or w, key)
+
+    QTimer.singleShot(50, press)
+    if how == "menu key":
+        QApplication.sendEvent(w, QContextMenuEvent(QContextMenuEvent.Reason.Keyboard, QPoint(5, 5), w.mapToGlobal(QPoint(5, 5))))
+    elif how == "mouse":
+        QTest.mouseClick(w, Qt.MouseButton.LeftButton)
+    else:
+        QTest.keyClick(w, Qt.Key.Key_Space)
+    QTest.qWait(150)
+    if not _mw.isActiveWindow():     # (a window manager does this)
+        _mw.activateWindow()
+        verwerk()
+    return len(inside) == len(keys) and all(inside) and QApplication.focusWidget() is w, w.property("ring") is True
+
+
+_K = Qt.Key
+_ways = [("a menu, Esc", _m_open, "keyboard", _K.Key_Down, _K.Key_Escape),
+         ("a menu, Enter", _m_open, "keyboard", _K.Key_Down, _K.Key_Return),
+         ("a drop-down list", _m_drop, "keyboard", _K.Key_Down, _K.Key_Return),
+         ("the menu of a row", _m_list, "menu key", _K.Key_Down, _K.Key_Return),
+         ("a question", _m_ask, "keyboard", _K.Key_Tab, _K.Key_Space)]
+_seen = {}
+for _what, _w, *_way in _ways:
+    _m_first.setFocus()
+    while QApplication.focusWidget() is not _w:
+        QTest.keyClick(QApplication.focusWidget(), _K.Key_Tab)
+    _seen[_what] = _after(_w, *_way)
+klopt(set(_seen.values()) == {(True, True)}, f"B695: after a menu, a drop-down list or a question you see where you are ({_seen})")
+_m_first.setFocus()
+_seen = [_after(_m_open, "mouse", _K.Key_Down, _K.Key_Escape)]
+QTest.keyClick(_m_open, _K.Key_Tab)
+_seen.append((_after(_m_drop, "keyboard", _K.Key_Down, _K.Key_Return)))
+QTest.mouseClick(_m_first, Qt.MouseButton.LeftButton)
+_seen.append((QApplication.focusWidget() is _m_first, any(w.property("ring") is True for w in (_m_first, _m_drop))))
+klopt(_seen == [(True, False), (True, True), (True, False)],
+      f"B695: and with the mouse there is none, before and after it ({_seen})")
+_after(_m_open, "mouse", _K.Key_Escape)
+QTest.keyClick(_m_open, _K.Key_Tab)
+_seen = [_m_drop.hasFocus() and _m_drop.property("ring") is True]
+_mw.close()
+verwerk()
+_mw.show()
+_mw.activateWindow()
+verwerk()
+_seen += [_m_drop.hasFocus(), _m_drop.property("ring") is True]
+klopt(_seen == [True, True, False], f"B695: a window that you closed and open again does not begin with a ring ({_seen})")
+_mw.close()
 
 print(f"\n{fouten} fout(en).")
 sys.exit(1 if fouten else 0)
