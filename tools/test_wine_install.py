@@ -334,6 +334,20 @@ check(gone == ["wine-extension-gone.desktop", "wine-extension-part.desktop"],
 for file in types.values():
     file.unlink(missing_ok=True)
 
+# B697: the same for the links that a program opens ('discord:'), as Wine 11 writes them.
+link = f'[Desktop Entry]\nType=Application\nMimeType=x-scheme-handler/%s;\nExec=env "WINEPREFIX={prefix}" wine start %%u\n'
+links = {name: write(apps / f"wine-protocol-{name}.desktop", link % name) for name in ("bugtool", "only-below", "gone-away")}
+elsewhere = write(apps / "wine-protocol-elsewhere.desktop", (link % "elsewhere").replace(str(prefix), "/elsewhere"))
+with (prefix / "system.reg").open("a", encoding="utf-8") as system:
+    system.write("[Software\\\\Classes\\\\BugTool] 1700000000\n\n[Software\\\\Classes\\\\only-below\\\\shell\\\\open\\\\command] 1700000000\n\n")
+gone = sorted(p.name for p in w.associaties_opruimen())
+check(gone == ["wine-protocol-gone-away.desktop"] and elsewhere.exists(),
+      f"B697: after an uninstall the links of a program that is gone open nothing any more, those of others stay ({gone})")
+gone = sorted(p.name for p in w.associaties_opruimen(alles=True))
+check(gone == ["wine-protocol-bugtool.desktop", "wine-protocol-only-below.desktop"] and elsewhere.exists(),
+      f"B697: and all of them when the Windows folder goes ({gone})")
+elsewhere.unlink()
+
 # File types that an older BugOS took away come back with the next install, when their program is still there. Wine
 # makes no starter again that it has a note of: those notes go, and Wine's menu builder runs. This Wine writes down what
 # it is asked.

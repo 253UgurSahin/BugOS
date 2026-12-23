@@ -385,9 +385,10 @@ def key_for_starter(starter: str | Path) -> str | None:
 
 def association_files(since: float) -> list[str]:
     """The file associations Wine wrote since this time: its 'wine-extension-*.desktop' starters and the MIME types
-    that go with them."""
+    that go with them, and those for links ('wine-protocol-*.desktop')."""
     out = []
     for folder, pattern in ((data_dir() / "applications", "wine-extension-*.desktop"),
+                            (data_dir() / "applications", "wine-protocol-*.desktop"),
                             (data_dir() / "mime" / "packages", "x-wine-extension-*.xml")):
         try:
             out += [str(p) for p in folder.glob(pattern) if p.stat().st_mtime >= since]

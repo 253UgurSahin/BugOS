@@ -683,7 +683,8 @@ def associaties_opruimen(alles: bool = False) -> list[Path]:
     """Wine's file associations (applications/wine-extension-*.desktop and mime/packages/x-wine-extension-*.xml) of
     BugOS's Windows folder whose program is gone: Wine leaves them behind, and 'Open with' keeps offering a removed
     program. A file type's ProgID ('/ProgIDOpen Notepad++_file') that is no longer in the registry files means it is
-    gone. alles=True: all of them (the Windows folder itself is gone). Returns what was removed."""
+    gone. The same for the links that a program opens (wine-protocol-discord.desktop: 'discord' is a file type there).
+    alles=True: all of them (the Windows folder itself is gone). Returns what was removed."""
     from bugos_desktop import lees_bureaublad
     known: set[str] = set()
     for bestand in ("system.reg", "user.reg"):
@@ -696,15 +697,18 @@ def associaties_opruimen(alles: bool = False) -> list[Path]:
         return []   # no registry to check against: keep everything
     eigen = os.path.realpath(prefix())
     weg = []
-    for starter in sorted((data_map() / "applications").glob("wine-extension-*.desktop")):
+    for starter in sorted((data_map() / "applications").glob("wine-*.desktop")):
+        kind, _, soort = starter.stem.removeprefix("wine-").partition("-")
+        if kind not in ("extension", "protocol"):
+            continue
         c = lees_bureaublad(starter)
         regel = c["Desktop Entry"].get("Exec", "") if c is not None else ""
         if f"WINEPREFIX={eigen}" not in regel.replace('"', "") and f"WINEPREFIX={prefix()}" not in regel.replace('"', ""):
             continue
         m = _OPENS.search(regel.replace("\\\\", "\\"))
-        if not alles and (m is None or re.sub(r"\\(.)", r"\1", m.group(1) or m.group(2)).lower() in known):
+        opens = soort if kind == "protocol" else re.sub(r"\\(.)", r"\1", m.group(1) or m.group(2)) if m else None
+        if not alles and (opens is None or opens.lower() in known):
             continue
-        soort = starter.name[len("wine-extension-"):-len(".desktop")]
         for pad in (starter, data_map() / "mime" / "packages" / f"x-wine-extension-{soort}.xml"):
             try:
                 pad.unlink()
