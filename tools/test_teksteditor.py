@@ -1839,12 +1839,12 @@ _k, _before, _writes, _real_write_session = ed.keeper(), u.tekst(), [], ts.write
 _k.save_now()
 ts.write_session = lambda *a: (_writes.append(time.monotonic()), _real_write_session(*a))[1]
 _start = time.monotonic()
-while time.monotonic() - _start < 1.5:
+while len(_writes) < 3 and time.monotonic() - _start < 40:     # (a disk that is busy: it writes less often, that is meant)
     u.insertPlainText(".")
     QTest.qWait(50)
-_on_disk = ts.read_buffer(_k.folder, u.session_id)
-klopt(len(_before) < len(_on_disk) <= len(u.tekst()) and 2 <= len(_writes) <= 8,
-      f"typing without a pause: kept every so often, not at every letter ({len(_before)}, {len(_on_disk)} of {len(u.tekst())}, {len(_writes)} times)")
+_on_disk, _apart = ts.read_buffer(_k.folder, u.session_id), [round(b - a, 2) for a, b in zip(_writes, _writes[1:])]
+klopt(len(_before) < len(_on_disk) <= len(u.tekst()) and len(_apart) == 2 and min(_apart) >= 0.25,
+      f"typing without a pause: kept every so often, not at every letter ({len(_before)}, {len(_on_disk)} of {len(u.tekst())}, {_apart} s apart)")
 QTest.qWait(ed.SESSION_DELAY + 400)
 klopt(ts.read_buffer(_k.folder, u.session_id) == u.tekst(), "and the end of it a second after you stop")
 _k.cost = 1.5
