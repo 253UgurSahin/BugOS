@@ -15,7 +15,7 @@ from bugos_files_plekken import AFBEELDING, PAD_ROL, plek_namen, toon_naam
 from bugos_files_kolommen import teken_blaadje
 from bugos_files_drive import system_locked
 from bugos_files_links import FILE, folder_look, item_kind
-from bugos_files_tegels import Voorbeelden, is_drop_target, paint_drop_target, paint_mark, teken_map, teken_slot
+from bugos_files_tegels import FileList, Voorbeelden, is_drop_target, paint_drop_target, paint_mark, teken_map, teken_slot
 from bugos_ui import K, paint_item_ring, px, row_colors, schaal_css, t
 from PySide6.QtCore import QModelIndex, QRectF, QSize, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath
@@ -138,7 +138,7 @@ class DetailTekenaar(QStyledItemDelegate):
         p.restore()
 
 
-class Details(QTreeView):
+class Details(FileList, QTreeView):
     """The list view. sorteer_gevraagd: a click on a column heading, with the Sorteerder key of that column.
     menu_gevraagd is not needed: the window follows this view's viewport with RechtsKlik, like the tiles."""
 

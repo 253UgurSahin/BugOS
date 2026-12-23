@@ -5589,6 +5589,29 @@ _moment727 = _away727(lambda: (_sh.rmtree(_d727 / "Trip" / "Rome"), _settle(), (
 klopt(_stays727 == ["Rome", 1, "Rome"] and _moment727 == ("Rome", ["new.txt"], ""),
       f"B727: ... but not when its drive is only silent, or when it is written anew ({_stays727}, {_moment727})")
 
+# B720: Files opened with the keyboard in the sidebar, so the arrows and the first letter of a name did nothing. And the first arrow key chooses the
+# first file, not the second.
+_d720, _seen720 = TMP / "B720", {}
+for _name720 in ("Art", "Books", "Cats"):
+    (_d720 / _name720).mkdir(parents=True)
+for _mode720 in ("tegels", "details", "kolommen", "the trash"):
+    _fv.bewaar_weergave(_mode720 if _mode720 != "the trash" else "tegels")
+    _w720 = b.Bestanden(_d720, None)
+    if _mode720 == "the trash":
+        _w720.open_prullenbak(geschiedenis=False)
+    _w720.show()
+    _w720.activateWindow()
+    _until479(lambda: _w720.isActiveWindow() and _w720.sorteer.rowCount(_w720.lijst.rootIndex()) == 3, 2000)
+    _seen720[_mode720] = [_w720.weergave().isAncestorOf(QApplication.focusWidget()) or _w720.weergave() is QApplication.focusWidget()]
+    for _key720 in (Qt.Key.Key_Down, Qt.Key.Key_End) if _mode720 != "the trash" else ():
+        _w720.weergave().selectionModel().clear()
+        QTest.keyClick(_w720.windowHandle(), _key720)
+        _seen720[_mode720] += [p.name for p in _w720.gekozen()]
+    _w720.close()
+_fv.bewaar_weergave("tegels")
+klopt(_seen720 == {"tegels": [True, "Art", "Cats"], "details": [True, "Art", "Cats"], "kolommen": [True, "Art", "Cats"], "the trash": [True]},
+      f"B720: when Files opens the keyboard is in the files, in every view and in the trash ({_seen720})")
+
 # Another job waits, and the window that you close in the middle of it goes away when all names are done.
 for _i479 in range(300):
     (_old_photos / _bytes479(b"foto \xe9 %d.txt" % _i479)[0]).write_text("x")

@@ -15,7 +15,7 @@ import os
 
 from bugos_files_plekken import PAD_ROL
 from bugos_files_links import folder_look, item_kind
-from bugos_files_tegels import paint_mark, teken_map, teken_papier
+from bugos_files_tegels import FileList, paint_mark, teken_map, teken_papier
 from bugos_ui import K
 from PySide6.QtCore import QPoint, QRectF, Qt
 from PySide6.QtGui import QColor, QDrag, QFont, QPainter, QPixmap
@@ -115,7 +115,7 @@ def start_drag(view: QAbstractItemView, supported) -> None:
     drag.exec(supported, default)
 
 
-class DragList(QListView):
+class DragList(FileList, QListView):
     """A QListView (the tiles, a column) that drags with the Files picture."""
 
     def startDrag(self, supported) -> None:  # noqa: N802

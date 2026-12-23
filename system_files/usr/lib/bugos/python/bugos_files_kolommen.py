@@ -27,7 +27,6 @@ from bugos_files_silent import ask, no_answer
 from bugos_files_tegels import Voorbeelden, paint_mark, teken_map, teken_papier, teken_slot
 from bugos_ui import K, label, lijn_pixmap, paint_item_ring, px, row_colors, schaal_css, t
 from PySide6.QtCore import (
-    QEvent,
     QItemSelectionModel,
     QLocale,
     QMimeType,
@@ -43,7 +42,6 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor,
-    QFocusEvent,
     QFont,
     QFontMetrics,
     QImage,
@@ -312,12 +310,8 @@ class Column(DragList):
         if model is self.view.selectionModel():
             self.view.give_keys(self)
 
-    def focusInEvent(self, e) -> None:  # noqa: N802
-        # With Tab you come in on the first row, as in the tiles, and here that row opens in the next column. So only with the keyboard,
-        # and not when another folder opens.
-        if self.view.opening or not self.window().testAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange):
-            e = QFocusEvent(QEvent.Type.FocusIn, Qt.FocusReason.MouseFocusReason)
-        super().focusInEvent(e)
+    def on_no_file(self) -> bool:
+        return self.view.opening or super().on_no_file()   # (the first row would open in the next column)
 
     def hideEvent(self, e) -> None:  # noqa: N802
         super().hideEvent(e)

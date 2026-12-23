@@ -25,11 +25,11 @@ from bugos_files_links import FILE, KIND_ROL, NOWHERE, SILENT, broken_name, fold
 from bugos_files_programs import APP_ICON_ROL, TEKEN_ROL
 from bugos_files_silent import drive_of
 from PySide6.QtCore import (
-    QCollator, QLocale, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool,
+    QCollator, QEvent, QItemSelectionModel, QLocale, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool,
     QTimer, QUrl, Signal,
 )
 from PySide6.QtGui import (
-    QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+    QColor, QFocusEvent, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
 )
 from PySide6.QtWidgets import QFileSystemModel, QStyle, QStyledItemDelegate
 
@@ -756,6 +756,22 @@ class TegelTekenaar(QStyledItemDelegate):
 def _hidden_way(path: str) -> frozenset[str]:
     """What is hidden on the way to this one, with itself: '~/.config/app' has '~/.config'."""
     return frozenset(str(p) for p in (Path(path), *Path(path).parents) if p.name.startswith("."))
+
+
+class FileList:
+    """For a view with files. When it gets the keys, Qt puts you on the first file, also when there is no ring that shows it (a window that opens):
+    the first arrow key then went to the second one. So only with the ring; else you are on no file, and that key goes to the first."""
+
+    def on_no_file(self) -> bool:
+        return not self.window().testAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange)
+
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        super().focusInEvent(QFocusEvent(QEvent.Type.FocusIn, Qt.FocusReason.MouseFocusReason) if self.on_no_file() else e)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if e.key() in (Qt.Key.Key_End, Qt.Key.Key_PageDown) and not self.currentIndex().isValid():   # (Qt: the first one with every key)
+            self.selectionModel().setCurrentIndex(self.model().index(0, 0, self.rootIndex()), QItemSelectionModel.SelectionFlag.NoUpdate)
+        super().keyPressEvent(e)
 
 
 class Sorteerder(QSortFilterProxyModel):

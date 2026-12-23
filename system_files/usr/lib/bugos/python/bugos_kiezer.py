@@ -35,6 +35,7 @@ from bugos_shell import als_dialoog, qt_len
 from bugos_drives import NoAnswer, Schijf, openen_stappen, schijven
 from bugos_base import is_damaged
 from bugos_files_acties import JobRecord, Klus, UndoJob, vrije_naam
+from bugos_files_drag import DragList
 from bugos_files_links import folder_look, gone_text, item_kind, nowhere_text, row_kind, target_of, why_nowhere
 from bugos_files_names import RepairsNames, can_repair, damaged_text, repair_text, undone_text
 from bugos_files_navigeren import kruimel_delen, vul_kruimels
@@ -231,7 +232,7 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         bijzonder = bijzondere_mappen()
         self.tegel_tekenaar = TegelTekenaar(self.voorbeelden, bijzonder)
         self.rij_tekenaar = RijTekenaar(self.voorbeelden, bijzonder, self.info_van)
-        self.lijst = QListView()
+        self.lijst = DragList()
         self.lijst.setObjectName("tegels")
         self.lijst.setAccessibleName(t("Bestanden en mappen", "Files and folders"))
         self.lijst.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

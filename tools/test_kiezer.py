@@ -522,6 +522,23 @@ klopt(gezien.get("B727") == (True, True, "De map 'Rome' bestaat niet (meer)."),
 shutil.rmtree(DOWN / "B727")
 
 
+# B720: the first arrow key chose the second file: Qt had put you on the first one, and nothing showed that.
+def first_arrow(v) -> None:
+    wacht_tot(lambda: namen_in_beeld(v) == ["a.txt", "b.txt"])
+    QTest.keyClick(v.windowHandle(), Qt.Key.Key_Down)
+    gezien["B720"] = [p.name for p in v.gekozen()]
+    v.reject()
+
+
+(DOWN / "B720").mkdir()
+for naam in ("a.txt", "b.txt"):
+    (DOWN / "B720" / naam).write_text("x")
+tijdens(first_arrow)
+bk.kies_bestand(None, "First", str(DOWN / "B720"))
+klopt(gezien.get("B720") == ["a.txt"], f"B720: the first arrow key chooses the first file ({gezien.get('B720')})")
+shutil.rmtree(DOWN / "B720")
+
+
 # d. Opslaan: de naam met de stam gekozen, de extensie van het filter erachter, 'Vervangen?' (nee, dan ja).
 gevraagd: list = []
 bk.vraag_ja = lambda *a, **k: gevraagd.append(a[1]) or len(gevraagd) > 1

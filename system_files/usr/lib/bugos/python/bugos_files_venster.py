@@ -424,6 +424,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         if start and drive_of(start):
             self.ga_naar(thuis(), geschiedenis=False)   # (there until that drive answers)
         self.ga_naar(start or thuis(), geschiedenis=False)
+        self.stapel.currentWidget().setFocus()   # (else the keyboard is in the sidebar; Qt gives it to the files when they are there)
         if kies:
             QTimer.singleShot(400, lambda: self.selecteer(kies))
 
