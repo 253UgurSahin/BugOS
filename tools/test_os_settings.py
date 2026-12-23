@@ -1801,7 +1801,7 @@ write_progress()
 _up.melding.hide()
 _up.kijk_lopend()
 klopt(_up.extern and not _up.voortgang.isHidden() and not _up.nu.isEnabled() and not _up.terug.isEnabled()
-      and _up.voortgang.detail.text() == "34% · 412 MB van 1.2 GB"
+      and _up.voortgang.detail.text() == "34% · 412 MB van 1,2 GB"
       and "nog ongeveer 3 min" in _up.voortgang.tijd.text(),
       f"pick up: a running update shows its progress, the buttons wait ({_up.voortgang.detail.text()!r}, {_up.voortgang.tijd.text()!r})")
 write_progress(step="install", percent=100)
