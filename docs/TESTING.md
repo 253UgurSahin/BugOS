@@ -36,9 +36,15 @@ virtual PC on GitHub, set up exactly like the USB installer leaves it. Then it c
 1. the first start switches to signed updates by itself (`bugos-ondertekend`) and gets the newest version;
 2. after a restart the newest version runs, signed; the update check finds nothing new;
 3. "Go back to the previous version" works, and BugOS does not undo it on its own;
-4. the update check then offers the new version, and "Update now" brings it back.
+4. the update check then offers the new version, and "Update now" brings it back;
+5. after every restart the desktop of the account that was there comes back, with its files and its theme, and nothing
+   crashed in the new version.
 
-It takes about an hour. A green check mark means an installed PC really updates itself. The logs are under **Artifacts**.
+To try a trial build before it goes to everyone, start from the version that is out now (`from_tag`, for example
+`2026.12.21`) and fill in the tag of the trial build as `to_tag`: the name of its branch.
+
+It takes about half an hour. A green check mark means an installed PC really updates itself. The logs and pictures of the
+screen are under **Artifacts**.
 
 ## Building and testing on your own computer (without GitHub)
 

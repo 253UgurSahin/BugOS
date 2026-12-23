@@ -10,7 +10,12 @@
 #   4. "Go back to the previous version" (bugos-updates terug), restart: the old version runs again, and
 #      bugos-ondertekend does not undo that. The update check now finds the new version.
 #   5. "Update now" (bugos-updates nu), restart: the newest version runs again.
-# The VM is driven through the QEMU guest agent (tools/vm_agent.py): no SSH, no user account needed.
+# The old version also gets an account with a letter and another theme than a new account has. After every restart its
+# desktop has to come back by itself, with both, and in the new version nothing may crash. Pictures of the screen go
+# with the logs.
+# to_tag: the build to update to. 'latest', or the tag of a trial build (the name of its branch), to know before a
+# release that the computers that are out there go over to it well.
+# The VM is driven through the QEMU guest agent (tools/vm_agent.py): no SSH.
 name: BugOS update test
 
 on:
@@ -26,6 +31,10 @@ on:
         description: "Older build to start from (a date tag such as 2026.12.09)"
         required: true
         default: "2026.12.09"
+      to_tag:
+        description: "Build to update to (latest, or the tag of a trial build)"
+        required: true
+        default: latest
 
 permissions:
   contents: read
@@ -47,18 +56,21 @@ jobs:
         env:
           VARIANT: ${{ inputs.variant }}
           FROM_TAG: ${{ inputs.from_tag }}
+          TO_TAG: ${{ inputs.to_tag }}
         run: |
-          [[ "$FROM_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "::error::Not a valid tag: $FROM_TAG"; exit 1; }
+          for tag in "$FROM_TAG" "$TO_TAG"; do
+            [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "::error::Not a valid tag: $tag"; exit 1; }
+          done
           [ "$FROM_TAG" != latest ] || { echo "::error::Start from an older build, not latest"; exit 1; }
           REPO="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${VARIANT}"
           OLD_DIGEST="$(skopeo inspect --format '{{.Digest}}' "docker://${REPO}:${FROM_TAG}")"
-          NEW_DIGEST="$(skopeo inspect --format '{{.Digest}}' "docker://${REPO}:latest")"
+          NEW_DIGEST="$(skopeo inspect --format '{{.Digest}}' "docker://${REPO}:${TO_TAG}")"
           echo "old ${REPO}:${FROM_TAG} = ${OLD_DIGEST}"
-          echo "new ${REPO}:latest = ${NEW_DIGEST}"
-          [ "$OLD_DIGEST" != "$NEW_DIGEST" ] || { echo "::error::${FROM_TAG} is the same as latest: pick an older build"; exit 1; }
+          echo "new ${REPO}:${TO_TAG} = ${NEW_DIGEST}"
+          [ "$OLD_DIGEST" != "$NEW_DIGEST" ] || { echo "::error::${FROM_TAG} is the same as ${TO_TAG}: pick an older build"; exit 1; }
           {
-            echo "repo=${REPO}"
             echo "old=${REPO}:${FROM_TAG}"
+            echo "new=${REPO}:${TO_TAG}"
             echo "old_digest=${OLD_DIGEST}"
             echo "new_digest=${NEW_DIGEST}"
           } >> "$GITHUB_OUTPUT"
@@ -78,28 +90,28 @@ jobs:
         run: sudo podman pull "$OLD"
 
       # bootc install from the old image itself, onto a disk file. --target-imgref: the disk holds the old version,
-      # but updates come from ':latest' without a signature check, exactly like after the USB installer (its
+      # but updates come from the new one's tag without a signature check, exactly like after the USB installer (its
       # kickstart runs 'bootc switch --mutate-in-place --transport registry ...:latest').
       # enforcing=0 (only in this test VM): SELinux confines the QEMU guest agent, so with SELinux enforcing the
       # test could not run rpm-ostree or systemctl through it. The update path itself does not depend on it.
       - name: Install the old version on a virtual disk
         env:
           OLD: ${{ steps.names.outputs.old }}
-          REPO: ${{ steps.names.outputs.repo }}
+          NEW: ${{ steps.names.outputs.new }}
         run: |
           mkdir -p "$RUNNER_TEMP/vm"
           truncate -s 40G "$RUNNER_TEMP/vm/disk.raw"
           sudo podman run --rm --privileged --pid=host --security-opt label=type:unconfined_t \
             -v /var/lib/containers:/var/lib/containers -v /dev:/dev -v "$RUNNER_TEMP/vm":/output \
             "$OLD" bootc install to-disk --via-loopback --generic-image --filesystem btrfs --karg enforcing=0 \
-              --target-transport registry --target-imgref "$REPO:latest" /output/disk.raw
+              --target-transport registry --target-imgref "$NEW" /output/disk.raw
           sudo chown "$(id -u):$(id -g)" "$RUNNER_TEMP/vm/disk.raw"
           sudo podman rmi "$OLD" || true
           df -h /
 
       - name: Update, restart, go back, update again
         env:
-          REPO: ${{ steps.names.outputs.repo }}
+          NEW: ${{ steps.names.outputs.new }}
           OLD_DIGEST: ${{ steps.names.outputs.old_digest }}
           NEW_DIGEST: ${{ steps.names.outputs.new_digest }}
         run: |
@@ -107,12 +119,14 @@ jobs:
           DISK="$RUNNER_TEMP/vm/disk.raw"
           LOGS="$RUNNER_TEMP/logs"; mkdir -p "$LOGS"
           SOCK="$RUNNER_TEMP/qga.sock"
+          MONITOR="$RUNNER_TEMP/monitor.sock"
           qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m 8192 \
             -drive "file=$DISK,if=virtio,format=raw" \
             -nic user,model=virtio-net-pci \
             -chardev "socket,path=$SOCK,server=on,wait=off,id=qga0" \
             -device virtio-serial -device virtserialport,chardev=qga0,name=org.qemu.guest_agent.0 \
-            -display none -serial "file:$LOGS/serial.log" \
+            -device virtio-vga,xres=1280,yres=800 -device virtio-keyboard-pci -device virtio-tablet-pci \
+            -monitor "unix:$MONITOR,server,nowait" -display none -serial "file:$LOGS/serial.log" \
             -daemonize -pidfile "$RUNNER_TEMP/qemu.pid"
 
           FAILS=0
@@ -164,24 +178,74 @@ jobs:
                 cat /run/bugos-test/notify.log 2>/dev/null; true'
           }
           save_logs() {
-            vm 'rpm-ostree status -v; journalctl -b -u bugos-ondertekend -u rpm-ostreed --no-pager | tail -200' > "$LOGS/vm-$1.log" 2>&1 || true
+            vm 'rpm-ostree status -v; journalctl -b -u bugos-ondertekend -u rpm-ostreed --no-pager | tail -200
+                echo "== warnings and errors since the start"; journalctl -b -p warning --no-pager -o short-monotonic | tail -400' \
+              > "$LOGS/vm-$1.log" 2>&1 || true
+          }
+          # monitor COMMAND: one command for QEMU itself (a picture of the screen, a key).
+          monitor() {
+            python3 - "$MONITOR" "$1" <<'PY'
+          import socket, sys
+          s = socket.socket(socket.AF_UNIX); s.settimeout(20); s.connect(sys.argv[1])
+          def answer():
+              data = b""
+              while not data.rstrip().endswith(b"(qemu)"):
+                  data += s.recv(65536)
+          answer(); s.sendall(sys.argv[2].encode() + b"\n"); answer()
+          PY
+          }
+          picture() { monitor "screendump $LOGS/$1.png -f png" || echo "no picture: $1"; }
+          # An account as at home, made in the old version. BugOS signs it in by itself, with its own setting for that.
+          make_account() {
+            vm 'useradd -m -G wheel -c "Sam Tester" sam && echo "sam:only-for-this-test" | chpasswd
+                touch /etc/plasma-setup-done; rm -f /etc/sddm.conf.d/99-plasma-setup.conf
+                bugos-login aan sam
+                install -d -o sam -g sam /home/sam/Documents
+                echo "Dear reader" > /home/sam/Documents/letter.txt; chown sam:sam /home/sam/Documents/letter.txt
+                loginctl terminate-user plasma-setup 2>/dev/null; systemctl restart sddm'
+          }
+          as_sam() { vm "runuser -u sam -- env XDG_RUNTIME_DIR=/run/user/\$(id -u sam) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/\$(id -u sam)/bus $1"; }
+          # desktop STEP old|new: the desktop of the account comes by itself and stays, with its files and settings.
+          desktop() {
+            local crashed
+            for _ in $(seq 60); do
+              [ "$(vm --timeout 60 'systemctl --user -M sam@ is-active plasma-plasmashell.service')" = active ] && break
+              sleep 5
+            done
+            sleep 60   # everything that starts with the desktop has started, and a shell that stops has stopped
+            picture "desktop-$1"
+            check "step $1: the desktop of the account is there" \
+              [ "$(vm 'systemctl --user -M sam@ is-active plasma-plasmashell.service')" = active ]
+            check "step $1: and it did not have to start twice" \
+              [ "$(vm 'systemctl --user -M sam@ show -p NRestarts --value plasma-plasmashell.service')" = 0 ]
+            check "step $1: the letter is still there" [ "$(vm 'cat /home/sam/Documents/letter.txt')" = "Dear reader" ]
+            check "step $1: the theme is still the one that was chosen ($THEME)" [ "$(as_sam 'bugos-theme status')" = "$THEME" ]
+            echo "services that failed: $(vm '{ systemctl --failed --no-legend --plain; systemctl --user -M sam@ --failed --no-legend --plain; } | cut -d" " -f1 | paste -sd" "')"
+            crashed="$(vm 'coredumpctl list -q --no-legend --no-pager --since "$(uptime -s)" 2>/dev/null')"
+            echo "programs that crashed since the start: ${crashed:-none}"
+            if [ "$2" = new ]; then check "step $1: nothing crashed" [ -z "$crashed" ]; fi
           }
 
-          echo "== 1. First boot: the old version, updates from :latest"
+          echo "== 1. First boot: the old version, updates from $NEW"
           wait_agent
           vm rpm-ostree status
           check "first boot runs the old version" [ "$(booted container-image-reference-digest)" = "$OLD_DIGEST" ]
-          check "updates come from :latest, not yet signed" \
-            [ "$(booted container-image-reference)" = "ostree-unverified-registry:$REPO:latest" ]
+          check "updates come from $NEW, not yet signed" \
+            [ "$(booted container-image-reference)" = "ostree-unverified-registry:$NEW" ]
           # Updates by hand during the test: the nightly automatic update must not get in the way.
           vm bugos-updates hand
+          make_account
+          for _ in $(seq 60); do as_sam "busctl --user status org.kde.KWin" >/dev/null 2>&1 && break; sleep 5; done
+          if [ "$(as_sam 'bugos-theme status')" = donker ]; then THEME=licht; else THEME=donker; fi   # light or dark
+          as_sam "bugos-theme $THEME" || fail "the old version could not change the theme"
+          desktop 1 old
 
           echo "== 2. bugos-ondertekend switches to signed updates by itself"
           wait_signed_service
           vm journalctl -b -u bugos-ondertekend --no-pager | tail -20
           NEXT="$(status | jq -r '.deployments[0] | select(.booted | not) | ."container-image-reference" // empty')"
           check "the switch to signed updates is ready for the next start ($NEXT)" \
-            [ "$NEXT" = "ostree-image-signed:docker://$REPO:latest" ]
+            [ "$NEXT" = "ostree-image-signed:docker://$NEW" ]
           save_logs 1
 
           echo "== 3. Restart: the newest version, signed"
@@ -190,7 +254,7 @@ jobs:
           vm rpm-ostree status
           check "after the restart the newest version runs" [ "$(booted container-image-reference-digest)" = "$NEW_DIGEST" ]
           check "and it is checked against the BugOS signature" \
-            [ "$(booted container-image-reference)" = "ostree-image-signed:docker://$REPO:latest" ]
+            [ "$(booted container-image-reference)" = "ostree-image-signed:docker://$NEW" ]
           check "bugos-ondertekend marked itself done" vm test -f /var/lib/bugos/ondertekend
           wait_signed_service
           CHECK="$(run_update_check)"; echo "$CHECK"
@@ -198,6 +262,8 @@ jobs:
           NOW="$(vm --timeout 3600 bugos-updates nu 2>&1)"; RC=$?; echo "$NOW" | tail -15
           check "'Update now' works when there is nothing new" [ "$RC" = 0 ]
           check "and stages nothing" [ "$(status | jq -r '.deployments[0].booted')" = true ]
+          desktop 3 new
+          monitor "sendkey meta_l-tab"; sleep 8; picture overview-3; monitor "sendkey esc"
           save_logs 3
 
           echo "== 4. Go back to the previous version"
@@ -212,6 +278,7 @@ jobs:
           check "bugos-ondertekend does not undo going back" [ "$(status | jq -r '.deployments[0].booted')" = true ]
           CHECK="$(run_update_check)"; echo "$CHECK"
           check "the update check offers the new version" bash -c 'grep -Eq "(A new|Er is een nieuwe) BugOS" <<<"$1"' _ "$CHECK"
+          desktop 4 old
           save_logs 4
 
           echo "== 5. Update now, restart: the newest version again"
@@ -223,6 +290,7 @@ jobs:
           wait_agent
           vm rpm-ostree status
           check "after the restart the newest version runs again" [ "$(booted container-image-reference-digest)" = "$NEW_DIGEST" ]
+          desktop 5 new
           save_logs 5
 
           kill "$(cat "$RUNNER_TEMP/qemu.pid")" 2>/dev/null || true
