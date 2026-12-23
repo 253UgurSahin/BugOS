@@ -851,9 +851,11 @@ class Klaar(Pagina):
     def kijk_stick(self) -> None:
         """Zit er een schijf van BugOS Switch in? Dan een melding bovenaan (van wie en van welke computer)."""
         try:
+            import bugos_files_silent as silent
             import bugos_overstap_toepassen as ot
             gevonden = ot.zoek_overstap()
-            i = ot.info(gevonden[0]) if gevonden else {}
+            i = silent.ask(gevonden[0], ot.info) if gevonden else {}
+            i = i if isinstance(i, dict) else {}   # (it is on a network drive that went off just now)
         except Exception:  # noqa: BLE001  Welkom mag hier nooit door stoppen
             gevonden, i = [], {}
         if not gevonden:

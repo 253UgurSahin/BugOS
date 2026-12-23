@@ -25,6 +25,7 @@ windows-switch/FORMAT.md; het werk zelf in bugos_overstap_toepassen en bugos_ove
   bugos-switch --zet <map>    -> zonder venster (bestanden, bladwijzers en achtergrond, zoals versie 1)
 """
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -33,6 +34,7 @@ sys.path.insert(0, "/usr/lib/bugos/python")
 
 from bugos_ui import t, thread_run  # noqa: E402
 import bugos_config as bi  # noqa: E402
+import bugos_files_silent as silent  # noqa: E402
 import bugos_overstap_bestanden as ob  # noqa: E402
 import bugos_overstap_firefox as ff  # noqa: E402
 import bugos_overstap_logboek as lb  # noqa: E402
@@ -286,11 +288,7 @@ def uitslag(code: int, cmd: list[str], uitvoer: str = "") -> str:
         return "vol"
     if code in GOED:
         return "goed"
-    try:
-        weg = not Path(cmd[-2]).exists()
-    except OSError:   # een stick die eruit is, kan ook een leesfout geven
-        weg = True
-    if weg:
+    if not isinstance(silent.ask(cmd[-2], patience=silent.ANSWER), os.stat_result):   # (or a stick that is out: an error)
         return "weg"
     return "deels" if code in DEELS else "fout"
 
@@ -533,6 +531,8 @@ def venster() -> int:
             self.extra_folders: set[Path] = set()
             self.extra_missing: list[ot.Uitslag] = []
             self.werk: QThread | None = None
+            self.known: dict[Path, tuple[dict, str, float] | None] = {}   # (see look)
+            self.read: dict[Path, tuple[list, object]] = {}               # (see toon_overzicht)
             self.schakelaars: dict[str, Schuif] = {}
             self._overzicht_van = None   # (map, tijd van bugos-switch.json): niet elke 3 seconden opnieuw bouwen
             self.keuze: set[str] = set()
@@ -696,11 +696,11 @@ def venster() -> int:
             items = []
             gevonden = zoek_overstap()
             for m in gevonden:
-                i = info(m)
+                i, room, _written = self.look(m) or ({}, "", 0)
                 who, where = ot._tekst(i.get("gebruiker"), 60), ot._tekst(i.get("computer"), 60)
                 # A copy that was not finished does not say whose it is: then the free space, like any other drive.
                 items.append((str(m), m.parent.name, t("Van {w} op {c}", "From {w} on {c}").format(w=who, c=where)
-                              if who and where else schijf_info(m.parent)))
+                              if who and where else room))
             self.kiezer.zet(items)
             self.gekozen_veranderd()
             self.stick_melding()
@@ -708,12 +708,22 @@ def venster() -> int:
             # seconde nadat hij open is, niet pas na de volgende 3 seconden.
             self.timer.setInterval(700 if ot.openen_bezig() else 3000)
 
+        def look(self, map_: Path) -> tuple[dict, str, float] | None:
+            """What Windows wrote on this drive, how much room there is, and when it was written: asked every few seconds. None: the
+            drive does not answer yet."""
+            def ask(map_: Path) -> tuple[dict, str, float]:
+                there = ot.infobestand(map_)
+                return info(map_), schijf_info(map_.parent), there.stat().st_mtime if there is not None else 0
+
+            return silent.latest(self.known, map_, ask)
+
         def stick_melding(self) -> None:
             """A drive that cannot be read (yet), one without a BugOS-Switch folder, or a copy that is not complete:
             say so in the message bar. Only our own message is replaced or removed: one about the transfer ('Done',
             'Stopped') stays."""
             gekozen = self.kiezer.gekozen()
-            tekst, soort = ot.stick_melding(list(self.kiezer.kaarten), Path(gekozen) if gekozen else None)
+            known = self.look(Path(gekozen)) if gekozen else None
+            tekst, soort = ot.stick_melding(list(self.kiezer.kaarten), *((Path(gekozen), known[0]) if known else ()))
             eigen = getattr(self, "_stick_tekst", "")
             if self.melding.tekst.text() not in ("", eigen):
                 return
@@ -726,12 +736,7 @@ def venster() -> int:
             self.knop.setEnabled(self.af or gekozen is not None)
             if self.bezig():
                 return
-            sleutel = None
-            if gekozen:
-                try:
-                    sleutel = (gekozen, ot.infobestand(Path(gekozen)).stat().st_mtime)
-                except (OSError, AttributeError):   # geen infobestand (meer): AttributeError op None
-                    sleutel = (gekozen, 0)
+            sleutel = (gekozen, (self.look(Path(gekozen)) or (0,))[-1]) if gekozen else None
             if self.af and sleutel in (None, self._overzicht_van):
                 self.other_drives()   # the stick is out after the transfer: how it went stays on screen
                 return
@@ -756,7 +761,17 @@ def venster() -> int:
             if bron is not None:   # (the stick is out: what you still have to do yourself stays)
                 for x in (self.klaar_kop, self.samenvatting):
                     x.hide()
-            delen = ot.onderdelen(bron) if bron is not None else []
+            delen, programs = [], None
+            if bron is not None:
+                def read(b: Path) -> None:
+                    self.read[b] = ot.onderdelen(b), info(b).get("programmas")
+
+                if bron not in self.read:
+                    silent.ask(bron, read, silent.ANSWER)
+                if bron in self.read:
+                    delen, programs = self.read.pop(bron)
+                else:
+                    self._overzicht_van = None   # (the drive does not answer yet: the next time that ververs() looks)
             for o in delen:
                 # Bijna alles staat aan; taal en notatie die anders zijn dan nu niet (D-10).
                 schuif = Schuif(o.aan)
@@ -769,7 +784,7 @@ def venster() -> int:
             self.wat.setVisible(bron is None and not self.samenvatting.isVisibleTo(self))
             self.kiezer_kop.setVisible(True)
             self.kiezer.setVisible(True)
-            self.toon_programmas(info(bron).get("programmas") if bron is not None else None)
+            self.toon_programmas(programs)
 
         def toon_programmas(self, programmas) -> None:
             # Welke Winkel-apps er al zijn (Flatpak): die krijgen 'Openen' in plaats van 'In de Winkel'.
@@ -852,7 +867,7 @@ def venster() -> int:
                     return
                 # Alleen wat aan staat (D-10).
                 self.melding.zet(bezig_tekst(rest), "bezig")
-                self.werk = Werk(self, self.bron, info(self.bron), rest)
+                self.werk = Werk(self, self.bron, self.stick_info, rest)
                 self.werk.klaar.connect(self.afgerond)
                 self.werk.start()
                 return
@@ -987,7 +1002,13 @@ def venster() -> int:
             # Nooit stilletjes midden in het overzetten stoppen: vraag het, en sluit pas als het klaar is.
             e.ignore()
             if self.sluit_na:
-                return  # al gevraagd; we wachten
+                # Al gevraagd; we wachten. Not for a drive that does not answer, though: that can be for good (see cannot_stop).
+                if self.bron is not None and silent.no_answer(silent.ask(self.bron, patience=silent.ANSWER)):
+                    self.gestopt = True
+                    self.wachtrij.clear()
+                    self.proces.kill()
+                    super().closeEvent(e)
+                return
             self.sluit_na = True
             if self.proces.state() == QProcess.ProcessState.NotRunning:
                 # De instellingen, wifi en printers: kort, en misschien wacht er een wachtwoordvraag. Niet afbreken.
@@ -1002,6 +1023,10 @@ def venster() -> int:
                 self.melding.zet(t("Even wachten: het venster gaat vanzelf dicht als het klaar is.",
                                    "One moment: the window closes by itself when it is done."), "bezig")
 
+        def cannot_stop(self) -> bool:
+            """(See bugos_ui.uitvoeren.)"""
+            return self.bezig()
+
         def begin(self) -> None:
             gekozen = self.kiezer.gekozen()
             if not gekozen or self.bezig():
@@ -1013,7 +1038,15 @@ def venster() -> int:
             self.gestopt = False
             self.deels = []
             self.second_names = set()
-            self.wachtrij[:] = stappen(self.bron, "bestanden" in self.keuze, "extra" in self.keuze)
+            def read(b: Path) -> tuple:
+                i = info(b)
+                return (stappen(b, "bestanden" in self.keuze, "extra" in self.keuze), i, ob.extra_mappen(b, i),
+                        [] if "extra" in self.schakelaars and "extra" not in self.keuze else ob.extra_missing(b, i))
+
+            found = silent.ask(self.bron, read, silent.ANSWER)
+            if not isinstance(found, tuple):   # (it does not answer, or it is out)
+                self.keuze, found = set(), ([], {}, [], [])
+            self.wachtrij[:], i, extra, self.extra_missing = found
             if not self.wachtrij and not (self.keuze & set(NA_DE_BESTANDEN)):
                 # Stick eruit, of alleen het lijstje zonder mappen: niet 'Klaar!' zeggen (U140).
                 self.melding.zet(t("Er is niets om over te zetten. Zit de schijf er nog in, en staat er iets aan?",
@@ -1022,11 +1055,8 @@ def venster() -> int:
                 return
             # Het logboek van deze ronde (komt bij een eerdere ronde, als die er nog is): voor 'Alles terugdraaien'.
             # What the summary says about the stick is read now: it can be out before everything is done.
-            i = self.stick_info = info(self.bron)
-            extra = ob.extra_mappen(self.bron, i)
+            self.stick_info = i
             self.extra_names, self.extra_folders = [ob.extra_doel(n).name for n, _p in extra], {p for _n, p in extra}
-            self.extra_missing = ([] if "extra" in self.schakelaars and "extra" not in self.keuze else
-                                  ob.extra_missing(self.bron, i))
             lb.ACTIEF = lb.Logboek()
             lb.ACTIEF.begin(ot._tekst(i.get("computer"), 60), ot._tekst(i.get("gebruiker"), 60))
             self.knop.setEnabled(False)

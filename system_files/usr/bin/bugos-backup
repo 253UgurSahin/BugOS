@@ -64,9 +64,6 @@ def bron_mappen() -> list[Path]:
     return [p for p in (gebruikersmap(x, s) for x, s in MAPPEN) if here(p)]
 
 
-ANSWER = 1.5   # seconds that a drive gets for something you just asked for in the window
-
-
 def asked(path: Path, work, otherwise=None, patience: float = 0.0):
     """work(path), or otherwise when its drive does not answer: one over the network can be off (B733). patience: so many seconds
     in all, since it stopped answering. Without it as few as a window can wait without anybody noticing."""
@@ -164,7 +161,7 @@ def een_terug_doel(bron: Path, ding: Path, thuis: Path) -> Path | None:
     if not rel.parts or rel.parts[0].startswith(".") or rel.parts[0] == LIJSTJE:
         return None
     doel = _doelmap(rel.parts[0], _soort_van(bron), thuis).joinpath(*rel.parts[1:])
-    return asked(doel, vrije_naam, None, ANSWER)
+    return asked(doel, vrije_naam, None, silent.ANSWER)
 
 
 def _no_programs(ding: Path) -> list[str]:
@@ -691,7 +688,7 @@ def uitslag(code: int, cmd: list[str], uitvoer: str = "") -> str:
     if code in GOED:
         return "goed"
     # (een stick die eruit is, kan ook een leesfout geven)
-    if asked(Path(cmd[-2]), os.stat, patience=ANSWER) is None:
+    if asked(Path(cmd[-2]), os.stat, patience=silent.ANSWER) is None:
         return "weg"
     return "deels" if code in DEELS else "fout"
 
@@ -1694,7 +1691,7 @@ def venster() -> int:
             """Welke back-up van deze schijf? Staat alleen die van deze computer erop, dan die; anders laten kiezen, met een
             gewone naam ('Back-up van Bugie op oude-laptop, 3 maart 10:12') in plaats van 'bugie@oude-laptop' (D-12)."""
             lijst, namen, eigen = asked(schijf, lambda s: (alle := backups_op(s), [mooie_naam(p) for p in alle], backup_doel(s)),
-                                        ([], [], None), ANSWER)
+                                        ([], [], None), silent.ANSWER)
             if not lijst:
                 self.no_drive()
                 return None
@@ -1729,7 +1726,7 @@ def venster() -> int:
             if ding is None:
                 return
             doel, cmd = asked(bron, lambda b: ((doel := een_terug_doel(b, ding, Path.home())), een_terug_opdracht(ding, doel))
-                              if ding.exists() else (None, None), (None, None), 2 * ANSWER)
+                              if ding.exists() else (None, None), (None, None), 2 * silent.ANSWER)
             if doel is None:
                 self.melding.zet(t("Dat kan niet terug: kies een bestand of map in de back-up. Zit de schijf er nog in?",
                                    "That cannot be restored: choose a file or folder in the backup. Is the drive "
@@ -1753,7 +1750,7 @@ def venster() -> int:
             bron = self.kies_backup(schijf)
             if bron is None:
                 return
-            question = asked(bron, terug_vraag, None, ANSWER)
+            question = asked(bron, terug_vraag, None, silent.ANSWER)
             if question is None:
                 self.no_drive()
                 return
@@ -1763,7 +1760,7 @@ def venster() -> int:
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
             if vraag != QMessageBox.StandardButton.Yes:
                 return
-            opdrachten = asked(bron, lambda b: terug_opdrachten(b, Path.home()), None, ANSWER)
+            opdrachten = asked(bron, lambda b: terug_opdrachten(b, Path.home()), None, silent.ANSWER)
             if not opdrachten:
                 # De schijf is weg (eruit getrokken tijdens de vraag), of er staat niets in: niet 'Klaar!' zeggen (U140).
                 self.melding.zet(t("Er is niets om terug te zetten. Zit de schijf er nog in?",

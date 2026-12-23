@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import bugos_config as bi
+import bugos_files_silent as silent
 from bugos_base import t
 
 # Waar de gegevens van BugOS staan: /usr/share/bugos. Uit de plek van dit bestand (/usr/lib/bugos/python/..), zodat
@@ -273,11 +274,12 @@ def unfinished_text() -> str:
              "everything.")
 
 
-def stick_melding(gevonden: list | None = None, gekozen: Path | None = None) -> tuple[str, str]:
+def stick_melding(gevonden: list | None = None, gekozen: Path | None = None, i: dict | None = None) -> tuple[str, str]:
     """What the window says about the drives: (text, kind) for a Banner, or ('', '') when there is nothing to say. That
     the copy on the chosen stick is not complete; or, when no BugOS Switch folder was found but there is a loose drive,
-    what is the matter with it. Without that it kept saying 'Plug in the USB drive…' while the drive was in."""
-    if gekozen is not None and not info(gekozen):
+    what is the matter with it. Without that it kept saying 'Plug in the USB drive…' while the drive was in.
+    i: what info() says about the chosen stick, when you have it."""
+    if gekozen is not None and not (info(gekozen) if i is None else i):
         return unfinished_text(), "let_op"
     if gevonden:
         return "", ""
@@ -337,36 +339,38 @@ def _open_plekken() -> list[Path]:
         return []
 
 
+_FOUND: dict[Path, list[Path] | None] = {}   # (see silent.latest)
+
+
 def zoek_overstap(openen: bool = True) -> list[Path]:
     """Zoek op alle aangesloten schijven naar de map BugOS-Switch (of de oude BugOS-Overstap).
     openen: een stick die er net in zit, eerst openzetten (KDE doet dat niet vanzelf, U139), op de achtergrond: de
-    volgende keer kijken ziet hem open. Welkom kijkt ook."""
-    if os.environ.get("BUGOS_SCHIJVEN"):  # voor tests en screenshots
-        return [m for p in os.environ["BUGOS_SCHIJVEN"].split(":") for m in _op_schijf(Path(p))]
-    if openen:
-        stick_openen_op_achtergrond()
-    try:
-        gebruiker = getpass.getuser()
-    except (KeyError, OSError):
-        gebruiker = ""
+    volgende keer kijken ziet hem open. Welkom kijkt ook. The window never waits for a network drive in /media that is
+    off (B734)."""
     plekken: list[Path] = []
-    for basis in ([Path("/run/media") / gebruiker, Path("/media") / gebruiker] if gebruiker else []) + [Path("/media")]:
+    if os.environ.get("BUGOS_SCHIJVEN"):  # voor tests en screenshots
+        plekken = [Path(p) for p in os.environ["BUGOS_SCHIJVEN"].split(":")]
+    else:
+        if openen:
+            stick_openen_op_achtergrond()
         try:
-            if basis.is_dir():
-                plekken.extend(basis.iterdir())
-        except OSError:
-            continue
-    plekken.extend(_open_plekken())
+            gebruiker = getpass.getuser()
+        except (KeyError, OSError):
+            gebruiker = ""
+        for basis in ([Path("/run/media") / gebruiker, Path("/media") / gebruiker] if gebruiker else []) + [Path("/media")]:
+            try:
+                if basis.is_dir():
+                    plekken.extend(basis.iterdir())
+            except OSError:
+                continue
+        plekken.extend(_open_plekken())
     gevonden = []
     gezien: set[Path] = set()
     for schijf in plekken:
-        for map_ in _op_schijf(schijf):
+        for map_ in silent.latest(_FOUND, schijf, _op_schijf) or ():
             # Op Fedora is /media een koppeling naar /run/media: dan vonden we dezelfde stick twee keer (VM-test
             # 2026-11-16). En een stick die in mountinfo staat, staat er ook zo. Het echte pad telt, één keer.
-            try:
-                echt = map_.resolve()
-            except OSError:
-                continue
+            echt = silent.real(map_)
             if echt not in gezien:
                 gezien.add(echt)
                 gevonden.append(map_)

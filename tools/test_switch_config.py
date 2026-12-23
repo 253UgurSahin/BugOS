@@ -198,8 +198,10 @@ for _basis in (TMP / "run-media", _link):
         _gevonden.extend(ot._op_schijf(_s))
 klopt(len({p.resolve() for p in _gevonden}) == 1 and len(_gevonden) == 2,
       "stick: via /media en /run/media dezelfde map (voorwaarde voor de volgende controle)")
-klopt("echt = map_.resolve()" in (ROOT / "system_files/usr/lib/bugos/python/bugos_overstap_toepassen.py").read_text(encoding="utf-8"),
-      "stick: zoek_overstap telt het echte pad één keer (niet twee keer dezelfde stick)")
+os.environ["BUGOS_SCHIJVEN"] = f"{_echt}:{_link / 'STICK'}"
+klopt(ot.zoek_overstap() == [_echt / "BugOS-Switch"],
+      f"stick: zoek_overstap telt het echte pad één keer (niet twee keer dezelfde stick) ({ot.zoek_overstap()})")
+os.environ.pop("BUGOS_SCHIJVEN")
 if _oud_schijven is not None:
     os.environ["BUGOS_SCHIJVEN"] = _oud_schijven
 klopt(ot.land_van("nl-NL") == "NL" and ot.land_van("nl") == "" and ot.regio_code("nl-BE") == "nl_BE"

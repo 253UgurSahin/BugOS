@@ -482,5 +482,109 @@ with contextlib.redirect_stderr(_err):
     _code = bo.zonder_venster(_h)
 klopt(_code == 2 and "niet compleet" in _err.getvalue(), f"B069: without a window it says so too ({_code})")
 
+# B734: with a network drive in /media that was off, the window never came: it looked at every drive itself. Here the folder of BugOS Switch is
+# on that drive, so the window has everything to ask it.
+import bugos_files_silent as silent  # noqa: E402
+from fake_silent_drive import SilentDrive  # noqa: E402
+
+_nas = TMP / "nas"
+_there = _nas / "BugOS-Switch"
+(_there / "Documents").mkdir(parents=True)
+(_there / "Documents" / "from the nas.txt").write_text("x")
+(_there / "bugos-switch.json").write_text(json.dumps({"versie": 2, "gebruiker": "Kim", "computer": "ATTIC", "programmas": ["Mozilla Firefox"]}))
+_stick = maak_stick("STICK734", GELEZEN)
+_welcome = laad("bugos_welcome_stick", "bugos-welcome")
+os.environ["BUGOS_SCHIJVEN"] = f"{_nas}:{_stick.parent}"
+_drive = SilentDrive(_nas, TMP / "proc734")
+_drive.start()
+_drive.mount()
+_sleeps, silent.SLEEPS = silent.SLEEPS, 1.0
+
+
+def off() -> None:
+    _drive.questions.clear()
+    _drive.on.clear()
+
+
+def on_again() -> None:
+    _drive.on.set()
+    wacht(lambda: not silent._open)
+
+
+def cards() -> list[str]:
+    """The drives in the window, '*' for the chosen one."""
+    return [Path(k).parent.name + (" *" if card.isChecked() else "") for k, card in w.kiezer.kaarten.items()]
+
+
+def look() -> list[str]:
+    w.ververs()
+    return cards()
+
+
+_began = time.monotonic()
+bo.venster()
+w = _gevangen[-1]
+w.timer.stop()   # (the test looks itself)
+w.show()
+_first, _took = cards(), time.monotonic() - _began
+klopt((_first, _drive.questions) == (["STICK734 *"], []) and "bestanden" in w.schakelaars and _took < 2,
+      f"B734: the window comes with a drive that does not answer, and shows the others ({_first}, asked {_drive.questions}, {_took:.1f} s)")
+_hello = _welcome.Klaar()
+_hello.kijk_stick()
+klopt("José" in _hello.stick.tekst.text() and not _drive.questions,
+      f"B734: Welcome looks for the stick too ({_hello.stick.tekst.text()[:60]!r}, asked {_drive.questions})")
+on_again()
+klopt(look() == ["nas", "STICK734 *"] and [k._teksten[1].text() for k in w.kiezer.kaarten.values()][0] == "Van Kim op ATTIC",
+      f"B734: the drive is in the list when it answers ({cards()})")
+
+# Busy for a moment: it stays the chosen one, with its overview. Silent for longer: it goes, as a stick that you take out.
+_parts = ot.onderdelen
+
+
+def _then_off(bron, i=None):
+    _drive.on.clear()   # (it goes off while the overview is read)
+    return _parts(bron, i)
+
+
+ot.onderdelen = _then_off
+_drive.questions.clear()
+w.kiezer.kaarten[str(_there)].click()
+_none = (cards(), sorted(w.schakelaars))
+ot.onderdelen = _parts
+on_again()
+look()
+klopt(_none == (["nas *", "STICK734"], []) and "bestanden" in w.schakelaars and not _drive.questions,
+      f"B734: the overview of a drive that went off comes when it is back ({_none}, {sorted(w.schakelaars)}, asked {_drive.questions})")
+off()
+_busy = look()
+wacht(lambda: silent.silent_for(_nas) > silent.SLEEPS)
+klopt((_busy, look(), _drive.questions) == (["nas *", "STICK734"], ["STICK734"], []),
+      f"B734: a drive that is only busy stays the chosen one ({_busy}, later {cards()}, asked {_drive.questions})")
+
+# Transfer with a drive that is off, and one that goes off while its files are copied: then the window can be closed.
+on_again()
+look()
+w.kiezer.kaarten[str(_there)].click()
+off()
+w.begin()
+klopt("niets om over te zetten" in w.melding.tekst.text() and not w.bezig() and not _drive.questions,
+      f"B734: Transfer with a drive that is off ({w.melding.tekst.text()!r}, asked {_drive.questions})")
+on_again()
+(NEP / "rsync").write_text("#!/bin/sh\ntrap '' TERM\necho x > \"$0.busy\"\nwhile :; do sleep 0.1; done\n")   # (it waits for the drive)
+(NEP / "rsync").chmod(0o755)
+w.begin()
+wacht((NEP / "rsync.busy").exists)
+off()
+w.vraag_stoppen = lambda: True
+w.close()
+_stopping = (w.isVisible(), w.melding.tekst.text(), w.cannot_stop())
+w.close()
+klopt(_stopping == (True, "Bezig met stoppen…", True) and not w.isVisible() and wacht(lambda: not w.bezig(), 5000) and not _drive.questions,
+      f"B734: closing a second time while rsync waits for the drive ({_stopping}, {w.isVisible()}, busy {w.bezig()}, asked {_drive.questions})")
+(NEP / "rsync").unlink()
+_drive.stop()
+silent.SLEEPS = _sleeps
+os.environ.pop("BUGOS_SCHIJVEN")
+
 print(f"\n{fouten} fout(en)")
 sys.exit(1 if fouten else 0)
