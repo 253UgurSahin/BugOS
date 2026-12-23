@@ -57,6 +57,12 @@ BorderSizeAuto=false
 LayoutName=bugos
 HighlightWindows=false
 
+# =================================================================== more than one screen
+# When you close a window, the window that you used before it gets the keyboard, also when that one is on another screen,
+# as in Windows. KDE only looks on the same screen: after the last window on it was closed, what you typed went nowhere.
+[Windows]
+SeparateScreenFocus=false
+
 # =================================================================== vastklikken: het voorbeeld aan de rand
 # Sleep je een venster naar een rand of hoek (of druk je Win+pijltje), dan laat KWin eerst zien waar het venster
 # komt. Dat voorbeeld is van BugOS: een zacht rood vlak met afgeronde hoeken, zoals de rest van BugOS

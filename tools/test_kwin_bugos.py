@@ -121,6 +121,8 @@ def test_kwinrc() -> dict[str, dict[str, str]]:
     tab = g.get("TabBox", {})
     klopt(tab.get("LayoutName") == "bugos", f"kwinrc: [TabBox] LayoutName=bugos ({tab.get('LayoutName')})")
     klopt(tab.get("HighlightWindows") == "false", "kwinrc: [TabBox] HighlightWindows=false (geen flitsende vensters)")
+    klopt(g.get("Windows", {}).get("SeparateScreenFocus") == "false",
+          "B686: kwinrc: after you close the last window on one of two screens, the window that you used before it has the keyboard")
     qml = g.get("Outline", {}).get("QmlPath", "")
     klopt(qml == "kwin/outline/bugos/outline.qml" and (SYSTEM / "usr/share" / qml).is_file(),
           f"kwinrc: [Outline] QmlPath wijst naar een bestand in /usr/share ({qml})")
