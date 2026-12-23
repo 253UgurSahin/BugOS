@@ -5051,7 +5051,7 @@ klopt(venster.model.files is venster.model.qt and _looks630() == _by_qt630, "B63
 
 # B683: in the list Qt drew a red frame around the first row when nothing was chosen, and around a row that you clicked. The ring is there
 # with the keyboard only, around the item that you are on, and it is the same in every view.
-from painted import is_red, on_screen, ringed_rows  # noqa: E402
+from painted import is_red, on_screen, pixels, ringed_rows  # noqa: E402
 
 _d683 = TMP / "B683"
 (_d683 / "a folder").mkdir(parents=True)
@@ -5308,6 +5308,61 @@ for _next716 in ("Trips", "c.txt", "b.png"):
     klopt(_read716 == ["a.png stopped"] and (_next716 != "b.png" or _until479(lambda: _seen716() == "#0000cc")),
           f"B716: go on to {_next716}, and the reading of the photo before it stops ({_read716}, {_seen716()})")
 _w716.close()
+
+# B708: the preview beside the columns stood on a strip of its own colour (hard white in the light theme), with two scroll bars that had nothing
+# to scroll, and a long name without spaces was cut off at both ends.
+import bugos_ui  # noqa: E402
+from PySide6.QtWidgets import QLabel, QScrollBar  # noqa: E402
+
+_d708, _long708 = TMP / "B708", "an_extra_long_file_name_that_never_fits_in_one_column_2026-12-23.txt"
+_d708.mkdir()
+for _n708 in ("b.txt", _long708):
+    (_d708 / _n708).write_text("x" * 3000)
+
+
+def _look708(name: str, height: int = 700) -> tuple:
+    """The preview of this file in a new window: is it all one surface, which scroll bars are there, is its name whole, and can you get to the end?"""
+    w = b.Bestanden(_d708, None)
+    w.setMinimumHeight(0)
+    w.resize(940, height)
+    w.show()
+    w.zet_weergave("kolommen")
+    _until479(lambda: w.sorteer.rowCount(w.kolommen.rootIndex()) == 2)
+    w.selecteer(_d708 / name)
+    side = w.kolommen.voorbeeld
+    _until479(lambda: side.naam.text() == name and side.naam.isVisible())
+    column = w.kolommen.open_columns()[-1]
+    w.keuzebalk.hide()
+    _settle()
+    picture, at = on_screen(w), QRect(column.mapTo(w, QPoint(0, 0)), column.size())
+    under = side.info.mapTo(w, QPoint(0, side.info.height())).y() + 2
+    around = pixels(picture, QRect(at.left(), under, at.width() + 40, at.bottom() - under))
+    room = min(side.naam.width(), column.width() - side.naam.mapTo(column, QPoint(0, 0)).x())
+    whole = all(side.naam.fontMetrics().horizontalAdvance(line) <= room for line in QLabel.text(side.naam).split("\u200b"))
+    bars = [bar for bar in column.findChildren(QScrollBar) if bar.isVisible()]
+    for bar in bars:
+        bar.setValue(bar.maximum())
+    end = side.info.mapTo(column, QPoint(0, side.info.height())).y() <= column.height()
+    w.close()
+    return len(around), " ".join(bar.orientation().name for bar in bars), whole, end
+
+
+_themes708 = {}
+for _dark708, _contrast708 in ((False, ""), (True, ""), (True, "aquatic"), (False, "desert")):
+    bugos_ui.zet_thema(_dark708, app, contrast=_contrast708)
+    _themes708[_contrast708 or ("dark" if _dark708 else "light")] = _look708("b.txt")
+bugos_ui.zet_thema(False, app, contrast="")
+klopt(set(_themes708.values()) == {(1, "", True, True)},
+      f"B708: the preview beside the columns stands on the page itself, without scroll bars ({_themes708})")
+_name708, _low708 = _look708(_long708), _look708(_long708, 330)
+klopt(_name708 == (1, "", True, True), f"B708: a long name goes on in the next line there ({_name708})")
+bugos_ui.SCHAAL = 1.5
+app.setStyleSheet(bugos_ui._stijlblad(bugos_ui.K))
+_large708 = _look708("b.txt", 560), _look708(_long708, 560)
+bugos_ui.SCHAAL = 1.0
+app.setStyleSheet(bugos_ui._stijlblad(bugos_ui.K))
+klopt([look[1:] for look in (_low708, *_large708)] == [("Vertical", True, True), ("", True, True), ("Vertical", True, True)],
+      f"B708: ... and in a low window, or with large letters, you can scroll to its end ({_low708}, {_large708})")
 
 # Another job waits, and the window that you close in the middle of it goes away when all names are done.
 for _i479 in range(300):

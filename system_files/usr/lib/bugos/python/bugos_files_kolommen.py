@@ -57,6 +57,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QColumnView,
     QLabel,
+    QScrollArea,
     QSizePolicy,
     QStyle,
     QStyledItemDelegate,
@@ -94,28 +95,31 @@ def bewaar_weergave(weergave: str) -> None:
         pass   # not kept: the next window starts with the tiles, nothing worse
 
 
-class Voorbeeld(QWidget):
-    """The last column: a picture of the chosen file (the photo itself, or its icon), its name, kind, size and date."""
+class Voorbeeld(QScrollArea):
+    """The last column: a picture of the chosen file (the photo itself, or its icon), its name, kind, size and date. It scrolls when the window
+    is too low for that (with large letters)."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.setObjectName("kolom_voorbeeld")
-        lay = QVBoxLayout(self)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        inside = QWidget()
+        lay = QVBoxLayout(inside)
         lay.setContentsMargins(px(16), px(20), px(16), px(16))
         lay.setSpacing(px(6))
         self.beeld = QLabel()
         self.beeld.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.beeld.setFixedSize(px(200), px(150))
-        self.naam = label("", "kop3")
-        self.naam.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.naam.setWordWrap(True)
-        self.info = label("", "sub")
-        self.info.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.info.setWordWrap(True)
+        self.naam, self.info = label("", "kop3", narrowest=px(200)), label("", "sub", narrowest=px(200))
+        for words in (self.naam, self.info):
+            words.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(self.beeld, 0, Qt.AlignmentFlag.AlignHCenter)
         lay.addWidget(self.naam)
         lay.addWidget(self.info)
         lay.addStretch(1)
+        self.setWidgetResizable(True)
+        self.setWidget(inside)
+        inside.setAutoFillBackground(False)   # (setWidget switches it on, and in an item view that is the white of a list)
         self.setMinimumWidth(px(240))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.pad, self.kind = Path(), FILE
@@ -150,7 +154,7 @@ class Voorbeeld(QWidget):
         mime = ask(pad, mime_of)
         soort = mime.comment() if isinstance(mime, QMimeType) else ""
         datum = QLocale().toString(_datum(st.st_mtime), QLocale.FormatType.LongFormat)
-        self.info.setText(f"{soort} · {mooie_maat(st.st_size)}\n{datum}")
+        self.info.setText(f"{soort}\n{mooie_maat(st.st_size)}\n{datum}")
 
 
 def _datum(tijd: float):
@@ -161,10 +165,8 @@ def _datum(tijd: float):
 def stijl() -> str:
     """The columns: one calm surface, a thin line between the columns, no frame."""
     return schaal_css(f"""
-QColumnView#kolommen {{ background: transparent; border: none; outline: 0; }}
-QColumnView#kolommen QListView {{ background: transparent; border: none; border-right: 1px solid {K['rand']};
-    outline: 0; padding: 4px 4px; }}
-QWidget#kolom_voorbeeld {{ background: transparent; }}
+QColumnView#kolommen, QColumnView#kolommen QAbstractScrollArea {{ background: transparent; border: none; outline: 0; }}
+QColumnView#kolommen QListView {{ border-right: 1px solid {K['rand']}; padding: 4px 4px; }}
 """)
 
 
@@ -366,6 +368,12 @@ class Kolommen(QColumnView):
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
         self.voorbeeld = Voorbeeld()
         self.setPreviewWidget(self.voorbeeld)
+        # The column that Qt makes for it always shows its scroll bar, and leaves it as high as it was first. Here it fills the column.
+        inside = self.voorbeeld.parentWidget()
+        inside.parentWidget().setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        fill = QVBoxLayout(inside)
+        fill.setContentsMargins(0, 0, 0, 0)
+        fill.addWidget(self.voorbeeld)
         self.updatePreviewWidget.connect(self._voorbeeld)
 
     def setSelectionModel(self, model) -> None:  # noqa: N802
