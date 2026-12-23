@@ -521,7 +521,11 @@ stat -c %Y "$INF" >"$W/.update-timestamp"
 G="$TMP/games"
 export BUGOS_GAMES_DIR="$G"
 nep umu-run 'echo "$* | $WINEPREFIX | $GAMEID | ${PROTON_USE_WINED3D-} | $PWD" >>"'"$TMP"'/umu"
-if [ "$1" = createprefix ]; then mkdir -p "$WINEPREFIX/drive_c"; mkdir -p "$HOME/.local/share/umu"; exit 0; fi
+if [ "$1" = createprefix ]; then
+    # The real one takes minutes: the window that says so is there long before it ends, also on a busy computer.
+    [ -z "${DISPLAY:-}" ] || for _i in $(seq 200); do grep -qx bezig "'"$TMP"'/dialogen" && break; sleep 0.05; done
+    mkdir -p "$WINEPREFIX/drive_c"; mkdir -p "$HOME/.local/share/umu"; exit 0
+fi
 [ -f "'"$TMP"'/umu-faalt" ] && exit 1; exit 0'
 nep vulkaninfo 'echo "deviceType = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU"'
 nep bugos-files 'echo "$*" >"'"$TMP"'/files"'
