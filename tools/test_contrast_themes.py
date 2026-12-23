@@ -2,7 +2,7 @@
 """Contrast themes (Settings > Easier to see > Contrast themes): WCAG AAA and every part that follows them.
 
   A. Every text and control colour pair of the four themes (Aquatic, Desert, Dusk, Night sky) meets WCAG AAA: 7:1,
-     for normal text, links, disabled text, selected text, the main button, and the status colours.
+     for normal text, quiet text, links, selected text, the main button, and the status colours. (What is off: J.)
   B. The generated files are up to date (tools/design/make_contrast.py --check) and the KDE colour schemes carry the
      same colours (window, view, button, selection, link, tooltip), also checked at 7:1. So do the title bars that
      KWin draws (decoration/src/bugos_tokens.h).
@@ -19,6 +19,7 @@
   H. The same for the check boxes and radio buttons of KDE's programs (Kvantum) and of Plasma (B602), and for Plasma's
      switch, slider and progress bar (B617).
   I. What BugOS's layer for GTK and GNOME programs paints on the accent colour (B618).
+  J. What is off looks off, in every theme: each kind of control that BugOS has, on and off next to each other (B675).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -409,10 +410,15 @@ for name in THEMES:
           + (f": not {bad}" if bad else f" (at least {min(v for w, v in seen.items() if 'off' not in w):.1f}:1)"))
 
 
+def pairs(one: QImage, other: QImage) -> Counter:
+    """The two colours that these pictures have in the same spot, and how often."""
+    a, b = (memoryview(x.convertToFormat(QImage.Format.Format_RGB32).constBits()).cast("I") for x in (one, other))
+    return Counter({(f"#{p & 0xFFFFFF:06x}", f"#{q & 0xFFFFFF:06x}"): n for (p, q), n in Counter(zip(a, b)).items()})
+
+
 def clear_change(one: QImage, other: QImage) -> int:
     """How many pixels of these two pictures differ 3:1 or more."""
-    pairs = Counter((one.pixelColor(x, y).name(), other.pixelColor(x, y).name()) for y in range(one.height()) for x in range(one.width()))
-    return sum(n for (a, b), n in pairs.items() if a != b and ratio(a, b) >= 3)
+    return sum(n for (a, b), n in pairs(one, other).items() if a != b and ratio(a, b) >= 3)
 
 
 # A segmented choice ('DEG | RAD'). In a contrast theme every surface is the page: which part is chosen? (B677)
@@ -637,6 +643,222 @@ for name, (_style, scheme) in KDE_STYLES.items():
         starts = {shown(c) for c in re.findall(r"linear-gradient\(to right, ([^,]+),", css)}
         check(starts == {accent if contrast else "#FF5C50"}, f"{name}, GTK {version[0]}: a filled switch and slider start in "
               f"{' and '.join(sorted(starts))} (the accent is {accent})")
+
+# --- J. What is off looks off (B675) ----------------------------------------------------------------------------------
+# A kind of control with a colour of its own needs a rule of its own for "off": without one it looked the same on and off.
+import bugos_pages  # noqa: E402
+import bugos_settings_onderdelen as settings_parts  # noqa: E402
+import bugos_shell  # noqa: E402
+import bugos_titlebar  # noqa: E402
+import bugos_widgets  # noqa: E402
+from PySide6.QtCore import QTime  # noqa: E402
+from PySide6.QtGui import QIcon  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QLineEdit, QMenu, QSlider, QTabBar, QTimeEdit, QVBoxLayout,
+)
+
+
+def named(name: str) -> QPushButton:
+    button = QPushButton("Text")
+    button.setObjectName(name)
+    if name == "tekstlink":
+        bugos_ui.ring_around(button, 4)
+    button.setIcon(bugos_ui.lijn_icoon("kopieer", "tekst", 18, gekozen=None))
+    return button
+
+
+def checked(part):
+    part.setChecked(True)
+    return part
+
+
+def styled(part, sheet: str):
+    part.setStyleSheet(sheet)
+    return part
+
+
+def choices(chosen: str = "never") -> settings_parts.Keuzes:
+    part = settings_parts.Keuzes([("never", "Never"), ("always", "Always")])
+    part.zet(chosen)
+    return styled(part, settings_parts.stijl())   # (every page of Settings has it)
+
+
+def title_choice() -> Segment:
+    part = Segment(["Standard", "Scientific"], 0, "Kind")
+    part.setProperty("titlebar", "true")
+    return part
+
+
+def drop_down() -> QComboBox:
+    part = QComboBox()
+    part.addItems(["A4", "Letter"])
+    return part
+
+
+class MenuEntry(QMenu):
+    """A menu with one entry: that is what is turned off."""
+
+    def __init__(self):
+        super().__init__()
+        self.setStyleSheet("QMenu { border: none; }")   # (the outline of a menu is not its entry)
+        self.addAction(bugos_ui.lijn_icoon("kopieer", "tekst2", 16, gekozen=None), "Text")
+
+    def setEnabled(self, on: bool) -> None:  # noqa: N802 (Qt name)
+        self.actions()[0].setEnabled(on)
+
+
+def card() -> bugos_widgets.KeuzeKaart:
+    inside = QWidget()
+    lines = QVBoxLayout(inside)
+    lines.addWidget(bugos_widgets.label("Dark", "kop3"))
+    lines.addWidget(bugos_widgets.label("Easy on the eyes", "klein"))
+    return bugos_widgets.KeuzeKaart(inside)
+
+
+KINDS = {
+    "button": lambda: Knop("Text", "gewoon", "lijn:kopieer"), "main button": lambda: Knop("Text", "hoofd", "lijn:kopieer"),
+    "quiet button": lambda: Knop("Text", "stil"), "outlined button": lambda: Knop("Text", "rand"),
+    "text link": lambda: named("tekstlink"), "button of an action bar": lambda: named("balkknop"),
+    "round button": lambda: bugos_shell.ronde_knop("kopieer", "Copy"), "small round button": lambda: bugos_shell.ronde_knop("kopieer", "Copy", True),
+    "menu button": lambda: bugos_shell.menu_knop(QMenu()), "switch": lambda: Schuif(False), "switch that is on": lambda: Schuif(True),
+    "segmented choice": lambda: Segment(["Glass", "Solid"], 0, "Background"), "segmented choice in the title bar": title_choice,
+    "choices of a row": choices, "check box": lambda: QCheckBox("Text"), "check box that is on": lambda: checked(QCheckBox("Text")),
+    "radio button": lambda: QRadioButton("Text"), "radio button that is on": lambda: checked(QRadioButton("Text")),
+    "slider": lambda: QSlider(Qt.Orientation.Horizontal), "slider with its number": lambda: settings_parts.Regelaar(50),
+    "text field": lambda: QLineEdit("Text"), "search field": lambda: bugos_pages.Zoekveld("Search"),
+    "drop-down list": drop_down, "time": lambda: QTimeEdit(QTime(9, 30)),
+    "tile": lambda: bugos_widgets.Tegel("lijn:map", "Files", "Your folders", lambda: None),
+    "card to choose": card, "card that is chosen": lambda: checked(card()),
+    "row": lambda: bugos_shell.Rij("map", "Title", "Line", klikbaar=True),
+    "icon and arrow of a row": lambda: bugos_shell.Rij("map", "", klikbaar=True), "entry of a menu": MenuEntry,
+    "text button": lambda: styled(rustig.tekst_knop("Undo everything"), rustig.stijl()),
+    "red text button": lambda: styled(rustig.tekst_knop("Undo everything", rood=True), rustig.stijl()),
+    "icon in the title bar": lambda: BarButton("search", "Search"),
+}
+WITHOUT_WORDS = {"switch", "switch that is on", "slider", "icon in the title bar"}   # as faint as they like
+# What BugOS never turns off, so it has no look for that. Turn one of these off, and it needs a rule and a place in KINDS.
+NEVER_OFF = {
+    "TitleSearch", "SearchButton", "TitleTabBar", "teksttab",   # the search field and the tabs of a window
+    "plaatje", "plaatjeplus", "stijlplaatje", "themaplaatje",   # pictures to choose from (Appearance, Taskbar)
+    "meer", "nav", "navsectie", "kruimel", "groepknop", "statusknop", "zijkeuze",   # moving about in a window
+    "zoomknop",                                                 # says how large, and says nothing while there is no picture
+    "zoekschakel", "zoekactie", "vorm", "toastknop", "kopieerpil",   # Text Editor's search bar, Photos, Capture
+    "spoelknop", "cc", "snelknop", "pil", "pil_hoofd",          # over the film in Videos
+    "platteknop",                                               # Stop in Backup
+}
+
+
+def on_and_off(make, keyboard: bool = False) -> tuple[QImage, QImage]:
+    """This control in a window, and the same after it is turned off. keyboard: while the keyboard is on it."""
+    window = QWidget()
+    window.setObjectName("venster")
+    window.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+    part = make()
+    part.setParent(window)
+    part.move(10, 10)
+    part.resize(part.sizeHint().expandedTo(QSize(20 if isinstance(part, QAbstractButton) and not part.layout() else 180, 20)))
+    window.resize(part.width() + 20, part.height() + 20)
+    window.show()
+    window.activateWindow()
+    app.processEvents()
+    window.setFocus()
+    app.processEvents()
+    stop = next((w for w in (part, *part.findChildren(QWidget)) if w.focusPolicy() & Qt.FocusPolicy.TabFocus), None)
+    if keyboard and stop is not None:
+        stop.setFocus(Qt.FocusReason.ShortcutFocusReason)   # (counts as the keyboard, as Tab does)
+        app.processEvents()
+    on = window.grab().toImage()
+    part.setEnabled(False)
+    for _ in range(2):   # (the ring goes when the focus does)
+        app.processEvents()
+    off = window.grab().toImage()
+    for w in (part, *part.findChildren(QWidget)):
+        covered.update({type(w).__name__, f"#{w.objectName()}", f"soort {w.property('soort')}"})
+    window.close()
+    return on, off
+
+
+def far(one: str, other: str) -> int:
+    """The largest step in red, green or blue between two colours."""
+    return max(abs(int(one[i:i + 2], 16) - int(other[i:i + 2], 16)) for i in (1, 3, 5))
+
+
+def buttons_with_a_colour(text: str) -> set[str]:
+    """The names of the buttons that this file gives a text colour of their own."""
+    rules = re.findall(r'(?:^|[\n}"])\s*([^\n{}"]*QPushButton#\w+[^\n{}]*)\{\{(.*?)\}\}', text, re.S)
+    return {n for sel, body in rules if ":" not in sel and re.search(r"(?<![-\w])color:", body) for n in re.findall(r"QPushButton#(\w+)", sel)}
+
+
+CHOSEN = {"switch": (lambda: Schuif(True), lambda: Schuif(False)), "check box": (KINDS["check box that is on"], KINDS["check box"]),
+          "radio button": (KINDS["radio button that is on"], KINDS["radio button"]), "card": (KINDS["card that is chosen"], card),
+          "segmented choice": tuple(lambda i=i: Segment(["One", "Two"], i, "Kind") for i in (0, 1)),
+          "choices of a row": (choices, lambda: choices("always"))}
+covered: set[str] = set()
+for name in THEMES:
+    set_theme(name)
+    k = bugos_ui.K
+    page = QColor(k["achter"]).name()
+    grey, places = k["text_off"], {surface: k[surface] for surface in ("achter", "vlak", "knop")}
+    readable, apart = min(ratio(grey, c) for c in places.values()), min(ratio(grey, k[c]) for c in ("tekst", "tekst2"))
+    check(readable >= (4.5 if THEMES[name][2] else 2.6) and apart >= 1.5, f"{name}: the grey of what is off is readable on a page, a card "
+          f"and a button ({readable:.1f}:1), and not like the text of what is on ({apart:.1f}:1)")
+    same, faint, ring_left = {}, {}, []
+    for kind, make in KINDS.items():
+        on, off = on_and_off(make)
+        clear = {pair: n for pair, n in pairs(on, off).items() if ratio(pair[0], page) >= 3}    # what you see of it when it is on
+        stays = sum(n for pair, n in clear.items() if ratio(*pair) < 1.3 and far(*pair) < 40) / sum(clear.values())
+        if stays > 1 / 3:   # (the knob of a switch and of a slider is white in both)
+            same[kind] = f"{stays:.0%}"
+        left = sorted((ratio(b, page) for (_a, b), n in pairs(on, off).items() for _ in range(n)), reverse=True)[12]   # (a word has more pixels)
+        if left < (1.3 if kind in WITHOUT_WORDS else 2.5):
+            faint[kind] = f"{left:.1f}:1"
+        with_ring, without = on_and_off(make, keyboard=True)
+        if without != off or (with_ring == on and kind != "entry of a menu"):   # (a menu has no ring, but a line that lights up)
+            ring_left.append(kind)
+    check(not same, f"{name}: each of {len(KINDS)} kinds of control looks off when it is off"
+          + (f": not {same} (how much of it stays the same)" if same else ""))
+    check(not faint, f"{name}: you can still read what is off" + (f": not {faint}" if faint else ""))
+    check(not ring_left, f"{name}: the ring of the keyboard goes when the control with it is turned off" + (f": not {ring_left}" if ring_left else ""))
+    seen = {what: sum(n for (a, b), n in pairs(*(on_and_off(make)[1] for make in both)).items() if ratio(a, b) >= 1.1)
+            for what, both in CHOSEN.items()}
+    check(min(seen.values()) >= 100, f"{name}: of what is off you still see which one is chosen"
+          + (f": not {({w: n for w, n in seen.items() if n < 100})} (pixels)" if min(seen.values()) < 100 else ""))
+    # An icon with a colour of its own, white over a film or on a dark pill: Qt made it as light as it was, or white.
+    film, white = QColor("#14151A"), bugos_ui.lijn_icoon("terug", "#FFFFFF", 18, gekozen=None)
+    clearest = []
+    for mode in (QIcon.Mode.Normal, QIcon.Mode.Disabled):
+        shot = QImage(24, 24, QImage.Format.Format_RGB32)
+        shot.fill(film)
+        painter = QPainter(shot)
+        white.paint(painter, QRect(3, 3, 18, 18), Qt.AlignmentFlag.AlignCenter, mode)
+        painter.end()
+        clearest.append(max(ratio(c, film.name()) for c, _ in pairs(shot, shot)))
+    check(2.5 <= clearest[1] <= clearest[0] / 2, f"{name}: a white icon over a film is grey when it is off, and still to be seen "
+          f"({clearest[0]:.1f}:1 on, {clearest[1]:.1f}:1 off)")
+
+# A new kind of button or field has to join the table above.
+CONTROLS = (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QLineEdit, QTabBar)
+kit = {module.__name__: module for module in (bugos_widgets, bugos_pages, bugos_shell, bugos_titlebar, settings_parts, rustig)}
+classes = {n for module in kit.values() for n, c in vars(module).items()
+           if isinstance(c, type) and c.__module__ == module.__name__ and issubclass(c, CONTROLS)}
+missing = sorted(classes - covered - NEVER_OFF)
+check(len(classes) >= 10 and not missing, f"every kind of control of BugOS's own ({len(classes)} classes) is in the table" + (f": not {missing}" if missing else ""))
+missing, names, kinds, other_grey = [], set(), set(), []
+OTHER_GREY = ("#legenda", "#spelermenu", '[bezig="true"]', "#segment")   # a legend, over a film, a Store button that counts, on the grey itself
+for path in [*sorted((ROOT / "system_files/usr/lib/bugos/python").glob("*.py")), *sorted((ROOT / "system_files/usr/bin").glob("bugos-*"))]:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    kinds |= set(re.findall(r'QPushButton\[soort="(\w+)"\]', text))
+    other_grey += [f"{sel.strip()} ({path.name})" for sel, body in re.findall(r"([^\n{}]*:disabled) *\{\{(.*?)\}\}", text, re.S)
+                   if re.search(r"(?<![-\w])color:(?!.*text_off)", body) and not any(name in sel for name in OTHER_GREY)]
+    for button in buttons_with_a_colour(text) - NEVER_OFF:
+        names.add(button)
+        if f"#{button}" not in covered and (path.stem in kit or path.stem == "bugos_ui" or f"QPushButton#{button}:disabled" not in text):
+            missing.append(f"{button} ({path.name})")
+check(len(names) >= 5 and not missing, f"every button with a text colour of its own ({', '.join(sorted(names))}) has one for off"
+      + (f": not {missing}" if missing else ""))
+check(not other_grey, "every rule for off gives the same grey, text_off" + (f": not {other_grey}" if other_grey else ""))
+missing = sorted(kinds - {c.removeprefix("soort ") for c in covered})
+check(len(kinds) >= 3 and not missing, f"every kind of button in the style sheet ({', '.join(sorted(kinds))}) is in the table" + (f": not {missing}" if missing else ""))
 
 print()
 print("All good." if not failures else f"{failures} failure(s).")

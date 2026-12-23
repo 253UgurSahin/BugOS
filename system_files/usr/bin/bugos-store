@@ -3413,6 +3413,7 @@ class Winkel(Venster):
             QFrame#appkaart QPushButton[soort="rand"] {{ background: {K['knop']}; border: none; color: {K['tekst']}; }}
             QFrame#appkaart QPushButton[soort="rand"]:hover {{ background: {K['knop_hover']}; }}
             QFrame#appkaart QPushButton[soort="rand"][ring="true"] {{ border: 2px solid {K['accent']}; }}
+            QFrame#appkaart QPushButton[soort="rand"]:disabled {{ color: {K['text_off']}; }}
             QFrame#appkaart QPushButton[bezig="true"]:disabled {{ background: {K['accent_zacht']}; color: {K['accent']};
                                                                  border: none; }}
             QLabel#heldstip {{ background: {K['accent']}; border-radius: 3px; }}

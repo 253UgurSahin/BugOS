@@ -305,7 +305,8 @@ QPushButton#keus {{ background: transparent; border: none; border-radius: 9px; p
 QPushButton#keus:hover {{ color: {K['tekst']}; }}
 QPushButton#keus:checked {{ background: {K['accent_zacht']}; color: {K['accent_gekozen']}; }}
 QPushButton#keus[ring="true"] {{ border: 2px solid {K['accent']}; padding: 6px 12px; }}
-QPushButton#keus:disabled {{ color: {K['tekst3']}; }}
+QPushButton#keus:disabled {{ color: {K['text_off']}; }}
+QPushButton#keus:checked:disabled {{ background: {K['knop_hover']}; }}
 QFrame#melding {{ border: 1px solid {K['rand']}; }}
 QFrame#keuzes {{ background: {K['knop']}; border-radius: 10px; }}
 QPushButton#plaatje {{ background: transparent; border: 2px solid transparent; border-radius: 12px; padding: 3px; }}

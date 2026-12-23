@@ -42,8 +42,8 @@ def stijl() -> str:
         QPushButton#tekstknop {{ background: transparent; border: none; padding: 4px 2px; min-height: 0;
             font-size: {px(13)}px; font-weight: 500; color: {K['tekst2']}; }}
         QPushButton#tekstknop:hover {{ color: {K['tekst']}; text-decoration: underline; }}
-        QPushButton#tekstknop:disabled {{ color: {K['tekst3']}; }}
         QPushButton#tekstknop[rood="true"] {{ color: {K['accent_gekozen']}; }}
+        QPushButton#tekstknop:disabled {{ color: {K['text_off']}; }}
         QFrame#toast {{ background: #16171C; border-radius: {px(17)}px; }}
         QLabel#toasttekst {{ color: #FFFFFF; font-size: {px(12)}px; background: transparent; }}
     """ + TekstTabs.stijl()

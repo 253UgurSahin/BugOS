@@ -19,7 +19,7 @@ import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app s
 from bugos_base import platte_tip, visible_name
 from bugos_pages import ZIJBALK_FOLDED, Zijbalk, Zoekveld, logo_icoon, sectie
 from bugos_ui import LIJN, lijn_icoon, schermmaat, t
-from bugos_widgets import LONG_WORD, Groep, Knop, Schuif, Segment, announce, label
+from bugos_widgets import LONG_WORD, Groep, IconLabel, Knop, Schuif, Segment, announce, label
 
 
 # ================================================================== schil ===
@@ -118,7 +118,7 @@ class Rij(QFrame):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 8, 12, 8)
         lay.setSpacing(14)
-        self.icoon = QLabel()
+        self.icoon = IconLabel()
         self.icoon.setFixedSize(24, 24)
         self.icoon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.zet_icoon(icoon_naam)
@@ -142,7 +142,7 @@ class Rij(QFrame):
         if pijl is None:
             pijl = klikbaar and rechts is None
         if pijl:
-            self.pijl = QLabel()
+            self.pijl = IconLabel()
             bugos_ui.zet_label_icoon(self.pijl, lijn_icoon("rechts", "tekst3", 16, gekozen=None), 16)
             lay.addWidget(self.pijl, 0, Qt.AlignmentFlag.AlignVCenter)
         self._gestapeld = False

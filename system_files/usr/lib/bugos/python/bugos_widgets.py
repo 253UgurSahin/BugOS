@@ -16,7 +16,8 @@ from PySide6.QtGui import (
     QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QTextLayout, QTextOption,
 )
 from PySide6.QtWidgets import (
-    QAbstractButton, QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QAbstractButton, QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QSizePolicy, QStyle,
+    QVBoxLayout, QWidget,
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
@@ -156,6 +157,22 @@ def label(tekst: str, rol: str = "", wrap: bool = True, kopieerbaar: bool = Fals
     return lab
 
 
+class IconLabel(QLabel):
+    """A label with an icon (bugos_ui.zet_label_icoon) that goes grey with the words next to it. The grey picture that Qt makes for
+    a label that is off is as light as the icon was on a dark window (B675)."""
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        icon, size = getattr(self, "_bugos_icoon", (None, 0))
+        if self.isEnabled() or icon is None:
+            super().paintEvent(e)
+            return
+        size = size if isinstance(size, QSize) else QSize(size, size)
+        box = QStyle.alignedRect(self.layoutDirection(), self.alignment(), size, self.contentsRect())
+        p = QPainter(self)
+        (icon() if callable(icon) else icon).paint(p, box, Qt.AlignmentFlag.AlignCenter, QIcon.Mode.Disabled)
+        p.end()
+
+
 def titel(tekst: str, punten: int = 0) -> QLabel:
     """Grote kop (in de BugOS-letter). 'punten' blijft voor oude code."""
     rol = "titel" if punten == 0 or punten >= 20 else ("kop2" if punten >= 14 else "kop3")
@@ -237,7 +254,7 @@ class StreepKnop(QPushButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(K["accent"]))
+        p.setBrush(QColor(K["accent" if self.isEnabled() else "text_off"]))
         b, h = self.STREEP
         b = min(b, max(8, self.width() - 16))
         p.drawRoundedRect(QRectF((self.width() - b) / 2, self.height() - h - 2, b, h), h / 2, h / 2)
@@ -365,6 +382,9 @@ class IcoonChip(QWidget):
         m = self.icoon_maat
         x = (self.width() - m) / 2
         dpr = self.devicePixelRatioF()
+        off = not self.isEnabled()
+        if off and not self.neutraal:
+            p.setOpacity(0.4)
         if self.vol and not self.neutraal:
             verloop = QLinearGradient(0, 0, 0, r.height())
             verloop.setColorAt(0, self.tint.lighter(118))
@@ -387,11 +407,10 @@ class IcoonChip(QWidget):
                 achter.setAlphaF(0.22 if bugos_ui.DONKER else 0.13)
                 p.fillPath(pad, achter)
             if self.lijn:
-                glyph = QColor(K["tekst2"]) if self.neutraal else self.tint
+                glyph = QColor(K["text_off" if off else "tekst2"]) if self.neutraal else self.tint
                 p.drawPixmap(QRectF(x, x, m, m), lijn_pixmap(self.lijn, glyph, int(m * dpr), 2.0), QRectF())
             else:
-                self.icoon.paint(p, int(x), int(x), m, m)
-
+                self.icoon.paint(p, int(x), int(x), m, m, mode=QIcon.Mode.Disabled if off else QIcon.Mode.Normal)
 
     def _teken(self, p: QPainter, r: QRectF) -> None:
         """Strakke eigen tekens: vinkje, uitroepteken of kruis (wit)."""

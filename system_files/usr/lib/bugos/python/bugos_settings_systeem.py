@@ -663,7 +663,8 @@ class UpdatesPagina(Schakelaars, Blad):
         """'Go back' is red text, not a red button (step 11 design: one red button per screen)."""
         if getattr(self, "terug", None) is not None:
             self.terug.setStyleSheet(f"QPushButton#rodetekst {{ color: {K['accent']}; background: transparent; }}"
-                                     f" QPushButton#rodetekst:hover {{ background: {K['knop']}; }}")
+                                     f" QPushButton#rodetekst:hover {{ background: {K['knop']}; }}"
+                                     f" QPushButton#rodetekst:disabled {{ color: {K['text_off']}; }}")
 
     auto_onbekend = False   # 'Updates vanzelf' nog niet gelezen
 

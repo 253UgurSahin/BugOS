@@ -103,6 +103,8 @@ Dark is made for deep-black screens (OLED, mini-LED) as much as for ordinary one
 - **Clear steps up**, each one a little lighter: the page (`#0B0B0D`), a card or list (`#16171A`), a card under the
   mouse (`#1D1E22`); a button (`#222327`), under the mouse (`#2C2D32`) and pressed (`#36373D`). Every button has the
   same three states in every app: rest, hover, pressed.
+- **One grey for what is off** (`text_off`: `#676C75` on dark, `#8E919D` on light): the words and the icon of every
+  button, row, field and menu entry that you cannot use now. A contrast theme uses the grey of its outlines for it.
 - **Neutral greys.** The old dark greys had a blue cast that looked purple on an OLED; the surfaces are now neutral.
 - **Text always readable:** normal and secondary text reach WCAG AA (4.5:1) on every surface; the soft red of what you
   chose is a little richer (`#3B141B`), with red text on it that still reaches 4.5:1.

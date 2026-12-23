@@ -70,7 +70,7 @@ class ContrastPreview(QPushButton):
         regel = (r.height() - 16) / 5
         x, y, w = r.left() + 10, r.top() + 8, r.width() - 20
         for kleur, tekst in ((k["tekst"], t("Tekst", "Text")), (k["accent"], t("Koppeling", "Hyperlink")),
-                             (k["tekst3"], t("Uitgeschakeld", "Disabled"))):
+                             (k["text_off"], t("Uitgeschakeld", "Disabled"))):
             p.setPen(QColor(kleur))
             p.drawText(QRectF(x, y, w, regel), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, tekst)
             y += regel

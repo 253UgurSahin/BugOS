@@ -29,7 +29,7 @@ from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRect, QRectF, Q
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QGuiApplication, QIcon, QIconEngine, QPainter, QPalette, QPen,
                            QPixmap)
 from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QCheckBox, QComboBox, QLabel, QPushButton, QRadioButton,
-                               QScrollArea, QSplitter, QStyle, QStyleOption, QWidget)
+                               QScrollArea, QSplitter, QStyle, QWidget)
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "bugos"
 _SHARE = Path(__file__).resolve().parents[3] / "share/bugos"   # /usr/share/bugos (or the one of this repository)
@@ -54,6 +54,9 @@ KLEUREN = {
         "achter": "#F6F5F5", "zijbalk": "#F6F5F5", "vlak": "#FFFFFF", "vlak_hover": "#FBF9F9",
         "rand": "#E6E2E2", "rand_sterk": "#D5D0D0", "tekst": "#16171C", "tekst2": "#5D6270",
         "tekst3": "#6B7080", "accent": "#DE2F3E", "accent_hover": "#C82434", "accent_tekst": "#FFFFFF",
+        # The words and the icon of every control that is off, always the same grey. It is lighter than tekst3, or a quiet button
+        # (tekst2) looks the same on and off (B675). In a contrast theme it is also the grey of the outline, as in Windows.
+        "text_off": "#8E919D",
         "accent_zacht": "#FDE9E9", "accent_lijn": "#F3B7BB", "goed": "#0E7A48", "goed_zacht": "#E3F5EC",
         "let_op": "#8F5600", "let_op_zacht": "#FFF3DC", "fout": "#C8213A", "fout_zacht": "#FDE8EA",
         "schaduw": "rgba(22,23,28,0.06)", "knop": "#F1EEEE", "knop_hover": "#E8E4E4", "schuif_uit": "#8E8888",
@@ -71,6 +74,7 @@ KLEUREN = {
         "achter": "#0B0B0D", "zijbalk": "#0B0B0D", "vlak": "#16171A", "vlak_hover": "#1D1E22",
         "rand": "#26272C", "rand_sterk": "#3A3B42", "tekst": "#EDEEF1", "tekst2": "#A3A8B4",
         "tekst3": "#868C98", "accent": "#EA3B4B", "accent_hover": "#F25262", "accent_tekst": "#FFFFFF",
+        "text_off": "#676C75",
         "accent_zacht": "#3B141B", "accent_lijn": "#6E2230", "goed": "#3FD17F", "goed_zacht": "#0F2A1C",
         "let_op": "#F2B544", "let_op_zacht": "#2F2612", "fout": "#FF6B70", "fout_zacht": "#3A1418",
         "schaduw": "rgba(0,0,0,0.5)", "knop": "#222327", "knop_hover": "#2C2D32", "schuif_uit": "#6E7079",
@@ -91,6 +95,7 @@ ZWART = {
     "rand": "#202125", "rand_sterk": "#33343B", "knop": "#1A1B1F", "knop_hover": "#24252A",
     "accent_zacht": "#300E14", "accent_lijn": "#5E1C28", "goed_zacht": "#0A2215", "fout_zacht": "#300F13",
     "schaduw": "rgba(0,0,0,0.6)", "map_voor": "#45474F", "map_achter": "#34363D", "knop_druk": "#2F3036",
+    "text_off": "#646972",
 }
 
 
@@ -104,6 +109,7 @@ CONTRAST_THEMES = {
     "aquatic": {
         "achter": "#202020", "zijbalk": "#202020", "vlak": "#202020", "vlak_hover": "#2C2C2C", "rand": "#A6A6A6",
         "rand_sterk": "#FFFFFF", "tekst": "#FFFFFF", "tekst2": "#FFFFFF", "tekst3": "#CFCFCF", "accent": "#75E9FC",
+        "text_off": "#A6A6A6",
         "accent_hover": "#A3F1FD", "accent_tekst": "#202020", "accent_zacht": "#163A42", "accent_lijn": "#75E9FC",
         "goed": "#7DF0A0", "goed_zacht": "#173322", "let_op": "#FFE070", "let_op_zacht": "#3A3315", "fout": "#FFA8AC",
         "fout_zacht": "#40201F", "schaduw": "rgba(0,0,0,0)", "knop": "#202020", "knop_hover": "#2C2C2C",
@@ -114,6 +120,7 @@ CONTRAST_THEMES = {
     "desert": {
         "achter": "#FFFAEF", "zijbalk": "#FFFAEF", "vlak": "#FFFAEF", "vlak_hover": "#F7F0E2", "rand": "#676767",
         "rand_sterk": "#3D3D3D", "tekst": "#3D3D3D", "tekst2": "#3D3D3D", "tekst3": "#474747", "accent": "#164B5E",
+        "text_off": "#676767",
         "accent_hover": "#0F3644", "accent_tekst": "#FFFAEF", "accent_zacht": "#EAF2F3", "accent_lijn": "#1C5E75",
         "goed": "#174A24", "goed_zacht": "#E6F2E6", "let_op": "#6B4200", "let_op_zacht": "#FBEFD2", "fout": "#8E1B1B",
         "fout_zacht": "#F9E3DE", "schaduw": "rgba(0,0,0,0)", "knop": "#FFFAEF", "knop_hover": "#F7F0E2",
@@ -124,6 +131,7 @@ CONTRAST_THEMES = {
     "dusk": {
         "achter": "#2D3236", "zijbalk": "#2D3236", "vlak": "#2D3236", "vlak_hover": "#373D42", "rand": "#A6A6A6",
         "rand_sterk": "#B6F6F0", "tekst": "#FFFFFF", "tekst2": "#FFFFFF", "tekst3": "#DCDCDC", "accent": "#70EBDE",
+        "text_off": "#A6A6A6",
         "accent_hover": "#9CF2E9", "accent_tekst": "#212D3B", "accent_zacht": "#1E3E41", "accent_lijn": "#70EBDE",
         "goed": "#8EF0A8", "goed_zacht": "#24402F", "let_op": "#FFE27A", "let_op_zacht": "#46402A", "fout": "#FFB0B3",
         "fout_zacht": "#4A2E31", "schaduw": "rgba(0,0,0,0)", "knop": "#2D3236", "knop_hover": "#373D42",
@@ -134,6 +142,7 @@ CONTRAST_THEMES = {
     "night-sky": {
         "achter": "#000000", "zijbalk": "#000000", "vlak": "#000000", "vlak_hover": "#161616", "rand": "#A6A6A6",
         "rand_sterk": "#FFEE32", "tekst": "#FFFFFF", "tekst2": "#FFFFFF", "tekst3": "#C4C4C4", "accent": "#A6A6FF",
+        "text_off": "#A6A6A6",
         "accent_hover": "#C2C2FF", "accent_tekst": "#000000", "accent_zacht": "#1F1A33", "accent_lijn": "#D6B4FD",
         "goed": "#6FF08F", "goed_zacht": "#0E2A16", "let_op": "#FFEE32", "let_op_zacht": "#2E2A08", "fout": "#FF9EA3",
         "fout_zacht": "#331214", "schaduw": "rgba(0,0,0,0)", "knop": "#000000", "knop_hover": "#161616",
@@ -415,6 +424,8 @@ def _stijlblad(k: dict[str, str]) -> str:
     return schaal_css(f"""
 * {{ outline: 0; }}
 QWidget {{ color: {k['tekst']}; font-size: 13px; }}
+/* What is off: one grey for everything (B675). What has a text colour of its own needs a rule of its own, after that colour. */
+QWidget:disabled {{ color: {k['text_off']}; }}
 QWidget#venster, QWidget#pagina, QScrollArea, QScrollArea > QWidget > QWidget#pagina {{ background: {k['achter']}; }}
 QScrollArea {{ border: none; }}
 QLabel {{ background: transparent; }}
@@ -428,8 +439,7 @@ QLabel[rol="sub"] {{ color: {k['tekst2']}; font-size: 13px; }}
 QLabel[rol="klein"] {{ color: {k['tekst2']}; font-size: 12px; }}
 QLabel[rol="fout"] {{ color: {k['fout']}; font-size: 12px; }}
 QLabel[rol="sectie"] {{ color: {k['tekst2']}; font-size: 12px; font-weight: 600; }}
-/* A row that does nothing right now (another setting overrides it, bugos_settings_dependencies): its texts greyed. */
-QLabel[rol="rij"]:disabled, QLabel[rol="klein"]:disabled {{ color: {k['tekst3']}; }}
+QLabel[rol="sub"]:disabled, QLabel[rol="klein"]:disabled, QLabel[rol="sectie"]:disabled {{ color: {k['text_off']}; }}
 /* The app's name at the top left, after the ≡ menu: the same in every app
    (Venster, the quiet pattern, the media apps). */
 QLabel[rol="appnaam"], QLabel#appnaam_klein {{ font-family: "{DISPLAY}"; font-size: 16px; font-weight: 600; letter-spacing: -0.2px; }}
@@ -443,15 +453,15 @@ QPushButton {{ background: {k['knop']}; color: {k['tekst']}; border: 1px solid t
 QPushButton:hover {{ background: {k['knop_hover']}; }}
 QPushButton:pressed {{ background: {k['knop_druk']}; }}
 QPushButton[ring="true"] {{ border: 2px solid {k['accent']}; padding: 5px 15px; }}
-QPushButton:disabled {{ color: {k['tekst3']}; }}
 QPushButton[soort="hoofd"] {{ background: {k['knop_hoofd']}; color: {k['accent_tekst']}; }}
 QPushButton[soort="hoofd"]:hover {{ background: {k['knop_hoofd_hover']}; }}
 QPushButton[soort="hoofd"]:pressed {{ background: {k['knop_hoofd_druk']}; }}
 QPushButton[soort="hoofd"][ring="true"] {{ border: 2px solid transparent; }}
-QPushButton[soort="hoofd"]:disabled {{ background: {k['knop']}; color: {k['tekst3']}; }}
+QPushButton[soort="hoofd"]:disabled {{ background: {k['knop']}; color: {k['text_off']}; }}
 QPushButton[soort="stil"] {{ background: transparent; color: {k['tekst2']}; }}
 QPushButton[soort="stil"]:hover {{ background: {k['knop']}; color: {k['tekst']}; }}
 QPushButton[soort="stil"]:pressed {{ background: {k['knop_hover']}; color: {k['tekst']}; }}
+QPushButton[soort="stil"]:disabled {{ color: {k['text_off']}; }}
 QPushButton[soort="rand"] {{ background: transparent; border: 1px solid {k['rand_sterk']}; }}
 QPushButton[soort="rand"]:hover {{ background: {k['knop']}; }}
 QPushButton[soort="rand"]:pressed {{ background: {k['knop_hover']}; }}
@@ -470,10 +480,12 @@ QPushButton#tegel[ring="true"] {{ border: 2px solid {k['accent']}; }}
 QPushButton#keuze {{ background: {k['vlak']}; border: 2px solid {k['rand']}; border-radius: 12px; padding: 0; text-align: left; }}
 QPushButton#keuze:hover {{ border: 2px solid {k['rand_sterk']}; }}
 QPushButton#keuze:checked {{ border: 2px solid {k['accent']}; background: {k['vlak']}; }}
+QPushButton#keuze:checked:disabled {{ border: 2px solid {k['text_off']}; }}
 
 QPushButton#tekstlink {{ background: transparent; border: none; padding: 2px 0; color: {k['accent_gekozen']};
   font-size: 13px; }}
 QPushButton#tekstlink:hover {{ text-decoration: underline; }}
+QPushButton#tekstlink:disabled {{ color: {k['text_off']}; }}
 
 QLineEdit {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 8px; padding: 6px 10px;
   font-size: 13px; selection-background-color: {k['accent']}; }}
@@ -546,6 +558,7 @@ QFrame#segment QPushButton {{ background: transparent; border: none; border-radi
   min-height: 24px; max-height: 24px; font-size: 12px; font-weight: 500; color: {k['tekst2']}; }}
 QFrame#segment QPushButton:hover:!checked {{ color: {k['tekst']}; }}
 QFrame#segment QPushButton:checked {{ background: {k['segment_gekozen']}; color: {k['segment_tekst']}; font-weight: 600; }}
+QFrame#segment QPushButton:disabled {{ color: {k['text_off']}; }}
 QFrame#segment QPushButton[ring="true"] {{ border: 2px solid {k['accent']}; padding: 0 8px; min-height: 20px;
   max-height: 20px; }}
 /* A segment in the window title bar (canvas step 9, Task Manager): items padded 12, regular until chosen. */
@@ -561,6 +574,7 @@ QPushButton#balkknop {{ background: transparent; border: none; border-radius: 8p
   font-size: 13px; font-weight: 600; color: {k['tekst']}; }}
 QPushButton#balkknop:hover {{ background: {k['knop']}; }}
 QPushButton#balkknop:pressed {{ background: {k['knop_hover']}; }}
+QPushButton#balkknop:disabled {{ color: {k['text_off']}; }}
 QPushButton#balkknop[ring="true"] {{ background: {k['knop']}; border: 2px solid {k['accent']}; padding: 7px 12px; }}
 QFrame#streep {{ background: {k['rand']}; min-width: 1px; max-width: 1px; border: none; }}
 
@@ -589,14 +603,13 @@ QScrollBar::handle:horizontal:hover {{ background: {k['tekst3']}; }}
 QMenu {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 10px; padding: 5px; }}
 QMenu::item {{ padding: 7px 22px 7px 10px; border-radius: 6px; color: {k['tekst']}; }}
 QMenu::item:selected {{ background: {k['knop']}; }}
-QMenu::item:disabled {{ color: {k['tekst3']}; }}
+QMenu::item:disabled {{ color: {k['text_off']}; }}
 QMenu::icon {{ padding-left: 8px; }}
 QMenu::separator {{ height: 1px; background: {k['rand']}; margin: 6px 8px; }}
 /* D-16: de tooltip volgt het thema (donker vlak in donker, licht in licht), met een rand zodat hij loskomt van wat
    eronder ligt. Eerst was hij omgekeerd (de tekstkleur als achtergrond): een fel licht vlak in het donkere thema. */
 QToolTip {{ background: {k['vlak']}; color: {k['tekst']}; border: 1px solid {k['rand_sterk']}; border-radius: 6px; padding: 5px 9px; }}
 QCheckBox, QRadioButton {{ spacing: 10px; font-size: 13px; }}
-QCheckBox:disabled, QRadioButton:disabled {{ color: {k['tekst3']}; }}
 /* The box and the circle: 18 px, as in the KDE apps (tools/kvantum/svg_theme.py). Fusion draws them a little darker than
    the window: on a dark window nothing was left of an empty one (B407). */
 QCheckBox::indicator, QRadioButton::indicator {{ width: 16px; height: 16px; border: 1px solid {k['tekst3']}; border-radius: 6px;
@@ -607,9 +620,9 @@ QCheckBox::indicator:checked {{ border-color: {k['accent']}; background: {k['acc
 QRadioButton::indicator:checked {{ border-color: {k['accent']}; background: qradialgradient(cx:0.5, cy:0.5, radius:0.5,
   fx:0.5, fy:0.5, stop:0 {k['accent_tekst']}, stop:0.36 {k['accent_tekst']}, stop:0.46 {k['accent']}, stop:1 {k['accent']}); }}
 QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{ border-color: {k['rand_sterk']}; background: {k['achter']}; }}
-QCheckBox::indicator:checked:disabled {{ border-color: {k['tekst3']}; background: {k['tekst3']}; }}
-QRadioButton::indicator:checked:disabled {{ border-color: {k['tekst3']}; background: qradialgradient(cx:0.5, cy:0.5, radius:0.5,
-  fx:0.5, fy:0.5, stop:0 {k['vlak']}, stop:0.36 {k['vlak']}, stop:0.46 {k['tekst3']}, stop:1 {k['tekst3']}); }}
+QCheckBox::indicator:checked:disabled {{ border-color: {k['text_off']}; background: {k['text_off']}; }}
+QRadioButton::indicator:checked:disabled {{ border-color: {k['text_off']}; background: qradialgradient(cx:0.5, cy:0.5, radius:0.5,
+  fx:0.5, fy:0.5, stop:0 {k['vlak']}, stop:0.36 {k['vlak']}, stop:0.46 {k['text_off']}, stop:1 {k['text_off']}); }}
 QSlider {{ min-height: 28px; }}
 QSlider::groove:horizontal {{ height: 6px; border-radius: 3px; background: {k['schuif_uit']}; }}
 QSlider::sub-page:horizontal {{ height: 6px; border-radius: 3px;
@@ -632,13 +645,21 @@ QLineEdit, QTextEdit, QPlainTextEdit, QAbstractItemView {{ selection-background-
 QPushButton {{ border: 1px solid {k['rand_sterk']}; }}
 QPushButton[soort="hoofd"] {{ border: 1px solid {k['knop_hoofd']}; }}
 QPushButton[ring="true"], QPushButton[soort="rand"][ring="true"] {{ border: 2px solid {k['accent']}; }}
-QFrame[kaart="true"], QPushButton#tegel, QLineEdit, QComboBox, QFrame#segment {{ border: 1px solid {k['rand_sterk']}; }}
+QFrame[kaart="true"], QPushButton#tegel, QPushButton#keuze, QLineEdit, QComboBox, QFrame#segment {{
+  border: 1px solid {k['rand_sterk']}; }}
 /* The chosen part with the keyboard on it: a little smaller, so that the ring around it stands free (_ring_corner). */
 QFrame#segment QPushButton:checked[ring="true"] {{ border: 2px solid {k['achter']}; }}
+/* What is off has a grey outline, and the chosen part of a segmented choice a grey surface. */
+QPushButton:disabled, QPushButton[soort="hoofd"]:disabled, QPushButton[soort="rand"]:disabled, QPushButton#tegel:disabled,
+QPushButton#keuze:disabled, QLineEdit:disabled, QComboBox:disabled, QFrame#segment:disabled {{ border-color: {k['rand']}; }}
+QFrame#segment QPushButton:checked:disabled, QFrame#segment[titlebar="true"] QPushButton:checked:disabled {{
+  background: {k['rand']}; color: {k['achter']}; }}
 QCheckBox::indicator:unchecked:enabled, QRadioButton::indicator:unchecked:enabled {{ border-color: {k['rand_sterk']}; }}
 QCheckBox::indicator:unchecked:disabled, QRadioButton::indicator:unchecked:disabled {{ border-color: {k['rand']}; }}
 QSlider::sub-page:horizontal {{ background: {k['accent']}; }}
 QSlider::handle:horizontal {{ background: {k['tekst']}; border: 2px solid {k['achter']}; }}
+QSlider::groove:horizontal:disabled, QSlider::sub-page:horizontal:disabled, QSlider::handle:horizontal:disabled {{
+  background: {k['rand']}; }}
 """)
 
 
@@ -658,8 +679,8 @@ def _palet(k: dict[str, str]) -> QPalette:
         rollen[QPalette.ColorRole.Highlight], rollen[QPalette.ColorRole.HighlightedText] = CONTRAST_SELECTION[CONTRAST]
     for rol, kleur in rollen.items():
         p.setColor(rol, QColor(kleur))
-    p.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(k["tekst3"]))
-    p.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor(k["tekst3"]))
+    p.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(k["text_off"]))
+    p.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor(k["text_off"]))
     return p
 
 
@@ -1682,21 +1703,26 @@ class _LijnTekenaar(QIconEngine):
     def _pixmap(self, size: QSize, mode: QIcon.Mode, schaal: float = 1.0) -> QPixmap:
         # De gekozen stand (in een lijst) in 'gekozen'; zonder 'gekozen' gewoon de normale kleur.
         kleur_ = self.gekozen if (mode == QIcon.Mode.Selected and self.gekozen is not None) else self.kleur_
-        if mode == QIcon.Mode.Disabled and kleur_ == "accent_tekst":
-            kleur_, mode = "tekst3", QIcon.Mode.Normal   # a main button that is off is grey: the colour of its words
+        off = mode == QIcon.Mode.Disabled
+        if off and isinstance(kleur_, str) and kleur_ in K:
+            kleur_, off = "text_off", False   # the grey of the words next to it (B675)
         n = max(1, round(min(size.width(), size.height()) * schaal))
         echt = QColor(K.get(kleur_, kleur_) if isinstance(kleur_, str) else kleur_).name()
-        sleutel = (self.naam, echt, n, mode == QIcon.Mode.Disabled)
+        sleutel = (self.naam, echt, n, off)
         pm = _LIJN_CACHE.get(sleutel)
         if pm is None:
             if len(_LIJN_CACHE) > 2000:   # nooit onbeperkt groeien (veel maten bij inzoomen)
                 _LIJN_CACHE.clear()
             pm = lijn_pixmap(self.naam, echt, n)
-            if mode == QIcon.Mode.Disabled:
-                # Uitgeschakeld: zoals Qt dat met een gewoon icoon doet (grijzer), via de stijl van de app.
-                app = QApplication.instance()
-                if app is not None and app.style() is not None:
-                    pm = app.style().generatedIconPixmap(QIcon.Mode.Disabled, pm, QStyleOption())
+            if off:
+                # A fixed colour lies on a film, a photo or a dark pill. Qt's own grey for "off" is white there in the light theme:
+                # just as if it were on (B675). So the same colour, faint.
+                clear, pm = pm, QPixmap(n, n)
+                pm.fill(Qt.GlobalColor.transparent)
+                p = QPainter(pm)
+                p.setOpacity(0.4)
+                p.drawPixmap(0, 0, clear)
+                p.end()
             _LIJN_CACHE[sleutel] = pm
         pm = QPixmap(pm)   # een kopie: de beeldpuntverhouding hieronder mag de bewaarde niet veranderen
         pm.setDevicePixelRatio(schaal)

@@ -215,7 +215,6 @@ def stijl() -> str:
     """The window's style sheet: the design kit, and what only Task Manager's own widgets need."""
     return kit_stijl() + schaal_css(f"""
 QFrame#rij[gekozen="true"], QFrame#rij[gekozen="true"]:hover {{ background: {K['knop_hover']}; }}
-QPushButton#balkknop:disabled {{ color: {K['tekst3']}; }}
 """)
 
 

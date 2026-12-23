@@ -62,7 +62,7 @@ def contrast(a: str, b: str) -> float:
 for thema in THEMA_NAMEN:
     k = kleuren_voor(thema)
     pairs = [(t, s, 4.5) for t in ("tekst", "tekst2") for s in ("achter", "vlak", "vlak_hover", "knop", "knop_hover")]
-    # tekst3 on a button is only the text of a disabled button, which WCAG does not count
+    # (tekst3 is for a page and a card, not for a button. WCAG does not count what is off, text_off: tools/test_contrast_themes.py)
     pairs += [("tekst3", s, 4.5) for s in ("achter", "vlak", "vlak_hover")]
     pairs += [("tekst", "knop_druk", 4.5), ("tekst", "accent_zacht", 4.5), ("accent_gekozen", "accent_zacht", 4.5),
               ("accent_tekst", "knop_hoofd", 4.5), ("accent_tekst", "knop_hoofd_hover", 4.5),
