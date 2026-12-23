@@ -13,12 +13,14 @@ from pathlib import Path
 
 import bugos_tasks as bt
 from bugos_tasks_kit import (  # noqa: F401  (passed on: the window and the tests take these from here)
-    DOT_ROLE, FRACTION_ROLE, GESCHIEDENIS, GROUP_HEADER_ROLE, PAGE_MARGINS, PAGE_WIDTH, SUB_ROLE, TOTAAL, Balkje,
+    DOT_ROLE, FRACTION_ROLE, GESCHIEDENIS, GROUP_HEADER_ROLE, PAGE_MARGINS, PAGE_WIDTH, SUB_ROLE, TIGHT, TOTAAL, Balkje,
     FactList, Grafiek, HeroCard, ListToolbar, Meters, MetricRow, Ring, SectionHeader, StatCard, Stip, TableDelegate,
     TmCard, TmTable, meter_fraction, meter_kleur, split_number, tm_page, whole_percent,
 )
 from bugos_tasks_kit import stijl as kit_stijl
-from bugos_ui import TAAL, K, Knop, Schuif, for_once, label, lijn_icoon, platte_tip, px, schaal_css, t, thread_run
+from bugos_ui import (  # noqa: F401  (Plooi: the window and the pages take it from here)
+    TAAL, K, Knop, Plooi, Schuif, for_once, label, lijn_icoon, platte_tip, px, schaal_css, t, thread_run,
+)
 
 # De breedte van de kolommen Processor en Geheugen (kop en regels gelijk), bij gewone letters.
 KOLOM_PROCESSOR, KOLOM_GEHEUGEN = 90, 96
@@ -26,16 +28,17 @@ KOLOM_PROCESSOR, KOLOM_GEHEUGEN = 90, 96
 # Advanced view, columns 6-12: status, threads, priority, resident memory, private memory, disk, command line.
 # Processor, memory and disk have a thin bar next to the number (KOLOM_METER wide). The command line takes the rest.
 KOLOM_METER = 112
+KOLOM_NUMBER = 90      # the same column with only its number (a very narrow window)
 KOLOM_DETAILS = (None, 78, 96, 160, KOLOM_METER, KOLOM_METER, 100, 84, 130, 90, 90, KOLOM_METER, None)
 DETAILS_BASIS = (0, 1, 2, 3, 4, 5)                        # the simple view: always these six
 DETAILS_ADVANCED = (0, 1, 2, 4, 5, 6, 7, 11, 12)          # the advanced view, until you choose yourself
 KOLOM_COMMAND = 12
 from PySide6.QtCore import (  # noqa: E402
-    QAbstractTableModel, QEvent, QModelIndex, QSize, QSortFilterProxyModel, Qt, QThread, Signal,
+    QAbstractTableModel, QModelIndex, QSize, QSortFilterProxyModel, Qt, QThread, Signal,
 )
 from PySide6.QtGui import QColor, QFont, QIcon  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QAbstractItemView, QGridLayout, QHBoxLayout, QHeaderView, QLayout, QMenu, QVBoxLayout, QWidget,
+    QAbstractItemView, QHBoxLayout, QHeaderView, QMenu, QVBoxLayout, QWidget,
 )
 
 TUSSENPOOS_MS = 2000   # elke 2 seconden meten
@@ -317,87 +320,34 @@ class HeldKaart(HeroCard):
         self.grafiek.voeg_toe(procent)
 
 
-class Plooi(QWidget):
-    """Kaarten of blokjes naast elkaar, net zoveel als er passen (hoogstens 'hoogstens' per rij). Bij 150 % of met
-    'Grote letters' gaan ze naar een volgende rij in plaats van dat de pagina opzij schuift (R13).
-    bij_kolom(deel, kolom) hoort na elke nieuwe indeling (bijv. om een scheidingsstreep links te verbergen).
-    keuzes: welke aantallen per rij mogen (bijv. (4, 2, 1): vier getallen worden twee rijen van twee, nooit 3 + 1)."""
+class OverviewTop(Plooi):
+    """The top of the overview: the big card with the four rings next to it (3 on a row). In a narrow window, or with
+    large letters, the rings go under the card: two on a row, or one."""
 
-    def __init__(self, delen: list[QWidget], hoogstens: int, ruimte: int = 14, bij_kolom=None,
-                 keuzes: tuple[int, ...] | None = None):
-        super().__init__()
-        self.delen, self.hoogstens, self.ruimte, self.bij_kolom = list(delen), hoogstens, ruimte, bij_kolom
-        self.keuzes = tuple(sorted(set(keuzes or range(1, hoogstens + 1)) | {1}, reverse=True))
-        self.rooster = QGridLayout(self)
-        self.rooster.setContentsMargins(0, 0, 0, 0)
-        self.rooster.setSpacing(ruimte)
-        # De breedte bepaalt dit vlak zelf (minimumSizeHint): anders hield de indeling van nu de pagina breed.
-        self.rooster.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
-        self.kolommen = 0
-        self.deel_in(self.keuzes[0])
+    COLUMNS = {3: (10, 4, 4), 2: (1, 1, 0), 1: (1, 0, 0)}   # how the width is shared: the big card 5 parts, the rings 4
 
-    @staticmethod
-    def verstopt(d: QWidget) -> bool:
-        """Is dit deel echt verborgen (iemand riep hide(), zoals bij de videokaart)? Niet: 'nog nergens geplaatst'.
-        Een widget zonder ouder zegt isHidden() tot een layout hem opneemt; dan kreeg het eerste blokje bij het
-        bouwen nooit zijn indeling (de streep links bleef staan)."""
-        return d.isHidden() and d.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide)
+    def __init__(self, big: QWidget, rings: list[QWidget]):
+        super().__init__([big, *rings], 3, ruimte=16)
 
     def nodig(self, n: int) -> int:
-        """Hoe breed het minstens is met n naast elkaar: per kolom het breedste deel, plus de ruimte ertussen."""
-        breed = [max(d.minimumSizeHint().width(), d.minimumWidth()) for d in self.delen if not self.verstopt(d)]
-        return sum(max(breed[k::n], default=0) for k in range(n)) + (n - 1) * self.ruimte
-
-    def past(self) -> int:
-        """Hoeveel er naast elkaar passen. Naar méér per rij pas met wat speling: de getallen veranderen elke twee
-        seconden een beetje van breedte, en dan moet de indeling niet heen en weer springen."""
-        return next((k for k in self.keuzes
-                     if self.nodig(k) + (12 if k > self.kolommen else 0) <= self.width()), 1)
+        big, *rings = (d.minimumSizeHint().width() for d in self.delen)
+        across = min(n, 2)
+        width = sum(max(rings[k::across]) for k in range(across)) + (across - 1) * self.ruimte
+        return big + self.ruimte + width if n == 3 else max(big, width)
 
     def deel_in(self, n: int, opnieuw: bool = False) -> None:
         if n == self.kolommen and not opnieuw:
             return
         for d in self.delen:
-            # Not takeAt: from Python the old layout item stays alive then, and Qt keeps telling that one that a card
-            # got taller, so the grid never heard it.
             self.rooster.removeWidget(d)
-        zichtbaar = [d for d in self.delen if not self.verstopt(d)]
-        for i, d in enumerate(zichtbaar + [d for d in self.delen if self.verstopt(d)]):   # verborgen achteraan
-            self.rooster.addWidget(d, i // n, i % n)
-            if self.bij_kolom and i < len(zichtbaar):
-                self.bij_kolom(d, i % n)
-        for k in range(self.hoogstens):
-            self.rooster.setColumnStretch(k, 1 if k < n else 0)
+        big, *rings = self.delen
+        self.rooster.addWidget(big, 0, 0, *((2, 1) if n == 3 else (1, n)))
+        for i, ring in enumerate(rings):
+            self.rooster.addWidget(ring, *((i // 2, 1 + i % 2) if n == 3 else (1 + i // n, i % n)))
+        for k, share in enumerate(self.COLUMNS[n]):
+            self.rooster.setColumnStretch(k, share)
         self.kolommen = n
         self.updateGeometry()
-
-    def herschik(self) -> None:
-        """Opnieuw indelen, na het tonen of verbergen van een deel."""
-        self.deel_in(self.past() if self.width() > 1 else self.keuzes[0], opnieuw=True)
-
-    def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.nodig(1), self.rooster.minimumSize().height())
-
-    def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.nodig(self.kolommen or 1), self.rooster.sizeHint().height())
-
-    def resizeEvent(self, e) -> None:  # noqa: N802
-        super().resizeEvent(e)
-        self.deel_in(self.past())
-
-    def bijwerken(self) -> None:
-        """Na nieuwe getallen (ze kunnen breder zijn geworden)."""
-        if self.width() > 1:
-            self.deel_in(self.past())
-
-    def event(self, e) -> bool:  # noqa: D102
-        # A card's text changed (a longer number): its new minimum width is known only once the layouts have been
-        # recalculated, which is when this widget gets its LayoutRequest. Check the number per row again then;
-        # otherwise four cards stayed side by side, with their numbers cut off, until the window was resized.
-        klaar = super().event(e)
-        if e.type() == QEvent.Type.LayoutRequest:
-            self.bijwerken()
-        return klaar
 
 
 class Getallen(Meters):
@@ -767,9 +717,9 @@ class ProcesTabel(TmTable):
     the dense list of every process."""
 
     # Which columns go first when the advanced view does not fit: priority, private memory, resident memory,
-    # threads, status, part of, owner, disk, number. Name, processor, memory and the command line stay.
-    FIT_ADVANCED = (8, 10, 9, 7, 6, 3, 2, 11, 1)
-    FIT_SIMPLE = (3, 2)
+    # threads, status, part of, owner, disk, command line, number. Name, processor and memory stay.
+    FIT_ADVANCED = (8, 10, 9, 7, 6, 3, 2, 11, KOLOM_COMMAND, TIGHT, 1)
+    FIT_SIMPLE = (3, 2, TIGHT, 1)
 
     def __init__(self, model: QSortFilterProxyModel):
         super().__init__({4: "processor", 5: "geheugen", 11: "schijf"})
@@ -796,6 +746,7 @@ class ProcesTabel(TmTable):
         self.kiesbaar = False                            # the advanced view: columns can be chosen
         self.kolommen_gekozen = None                     # called with the new tuple after a choice (to remember it)
         self.fit_order = self.FIT_SIMPLE
+        self.tight_widths = {0: 140, 4: KOLOM_NUMBER, 5: KOLOM_NUMBER, 11: KOLOM_NUMBER}
         self.set_widths({k: w for k, w in enumerate(KOLOM_DETAILS) if w and k != KOLOM_COMMAND},
                         {0: 160, KOLOM_COMMAND: 140})
         self.setMinimumHeight(px(150))   # 1280x800 bij 150 %: dan past de pagina nog zonder te schuiven
@@ -817,7 +768,7 @@ class ProcesTabel(TmTable):
         kop = self.header()
         command = KOLOM_COMMAND in self.kolommen and not self.isColumnHidden(KOLOM_COMMAND)
         if command:
-            vast = sum(px(self.fixed_widths[k]) for k in self.fixed_widths if not self.isColumnHidden(k))
+            vast = sum(kop.sectionSize(k) for k in self.fixed_widths if not self.isColumnHidden(k))
             rest = (self.viewport().width() if self.isVisible() else px(900)) - vast
             naam = max(px(self.flex_min[0]), min(px(300), int(rest * 0.42)))
             if kop.sectionResizeMode(0) != QHeaderView.ResizeMode.Fixed:

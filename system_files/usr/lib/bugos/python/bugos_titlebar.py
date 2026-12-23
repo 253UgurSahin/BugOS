@@ -1917,11 +1917,17 @@ class TitleBar(QWidget):
 
     def _between(self, b: int, h: int, centre_w: int) -> None:
         """Place the centre zone in the free room between the left zone (at its natural width) and the right zone.
-        When even that is too narrow (a window with a fixed minimum below the bar's), a long title gets '…'."""
+        When even that is too narrow (a window with a fixed minimum below the bar's), a long title gets '…'. Narrower
+        still (KWin puts a window in half of a small screen, with large letters), a short title gives way too: the
+        parts in the middle cannot do with less."""
         right_w = self.right_zone.sizeHint().width()
         right_x = b - self.pad_right - right_w
-        left_w = min(self.left_zone.sizeHint().width(), max(0, right_x - centre_w - self.pad_left))
-        left_w = max(left_w, min(self.left_zone.minimumSizeHint().width(), right_x - self.pad_left))
+        room = max(0, right_x - self.pad_left)
+        least = self.left_zone.minimumSizeHint().width()
+        if self.title is not None and least + centre_w > room:
+            least = max(0, least - self.title.minimumSizeHint().width())
+        left_w = min(self.left_zone.sizeHint().width(), max(0, room - centre_w))
+        left_w = max(left_w, min(least, room))
         left_x = self.pad_left + left_w
         self.left_zone.setGeometry(self.pad_left, 0, max(0, left_w), h)
         self.right_zone.setGeometry(right_x, 0, max(0, right_w), h)

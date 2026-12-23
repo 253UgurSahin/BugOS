@@ -25,14 +25,15 @@ from bugos_tasks_kit import (
     PAGE_WIDTH, PAGE_MARGINS, HeroCard, StatCard, TmCard, clip_corners, meter_kleur, tabular_figures,
     draw_graph, whole_percent,
 )
-from bugos_ui import K, Knop, Melding, Schuif, label, platte_tip, px, t
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from bugos_ui import K, Knop, Melding, Plooi, Schuif, label, platte_tip, px, t
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+    QBoxLayout, QFrame, QGridLayout, QHBoxLayout, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 VENSTER_S = 60.0   # every graph shows the last 60 seconds
+NO_LIMIT = 16777215   # Qt's QWIDGETSIZE_MAX, which PySide6 does not have
 
 
 def per_second(n: float) -> str:
@@ -320,7 +321,10 @@ class CompositionBar(QWidget):
 
 class PerfTile(QFrame):
     """One part in the left column, like a row on the Overview: the name, the number of now (15 px semibold) and a
-    small line in the meter colour along the bottom. The chosen tile becomes a card."""
+    small line in the meter colour along the bottom. The chosen tile becomes a card. Above the cards (a narrow
+    window) it is small: no line, a long name on two lines."""
+
+    LEAST = 150   # as narrow as a tile may get when they stand next to each other
 
     gekozen = Signal(str)
 
@@ -328,6 +332,8 @@ class PerfTile(QFrame):
                  minimum_schaal: float = 1.0):
         super().__init__()
         self.sleutel = sleutel
+        self.small = False
+        self.numbers: tuple[str, ...] = ("–",)
         self.setObjectName("tegel")
         self.setProperty("gekozen", "false")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -336,22 +342,39 @@ class PerfTile(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        tekst = QVBoxLayout()
+        tekst = self.tekst = QVBoxLayout()
         tekst.setContentsMargins(16, 12, 16, 4)
         tekst.setSpacing(1)
         self.naam = label(naam, "klein", wrap=False)
-        self.waarde = label("–", "", wrap=False)
+        self.waarde = label(self.numbers[0], "", wrap=False)
         self.waarde.setObjectName("ringwaarde")
         self.waarde.setFont(tabular_figures(self.waarde.font()))
         for w in (self.naam, self.waarde):
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             tekst.addWidget(w)
+        tekst.addStretch(1)   # next to a taller tile: the name and the number stay together at the top
         lay.addLayout(tekst)
         self.grafiek = DetailGraph(kleur, maximum, lijnen, minimum_schaal, klein=True)
         self.grafiek.hoek = 15
         self.grafiek.setFixedHeight(px(TILE_GRAPH_HEIGHT))
         self.grafiek.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         lay.addWidget(self.grafiek)
+
+    def set_numbers(self, *numbers: str) -> None:
+        """The number of now. Two of them (received and sent) stand under each other in a small tile."""
+        self.numbers = numbers
+        self.waarde.setText(("\n" if self.small else "  ").join(numbers))
+
+    def set_small(self, small: bool) -> None:
+        if small == self.small:
+            return
+        self.small = small
+        self.grafiek.setVisible(not small)
+        self.naam.setWordWrap(small)
+        top, bottom = (10, 10) if small else (12, 4)
+        self.tekst.setContentsMargins(16, top, 16, bottom)
+        self.set_numbers(*self.numbers)
+        self.updateGeometry()
 
     def kies(self, aan: bool) -> None:
         self.setProperty("gekozen", "true" if aan else "false")
@@ -370,8 +393,12 @@ class PerfTile(QFrame):
             return
         super().keyPressEvent(e)
 
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        hint = super().minimumSizeHint()
+        return QSize(max(hint.width(), px(self.LEAST)), hint.height())
+
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(px(210), px(92))
+        return self.minimumSizeHint() if self.small else QSize(px(210), px(92))
 
 
 # ================================================================ the panels on the right ===
@@ -704,7 +731,12 @@ class Stapel(QWidget):
 
 class PerformanceView(QWidget):
     """The Performance details: the column of tiles on the left, the chosen part's cards on the right, with the
-    margins and the greatest width of the Overview."""
+    margins and the greatest width of the Overview. Too narrow for both (half a laptop screen, large letters), the
+    tiles stand above the cards, small and as many next to each other as fit."""
+
+    TILES = 232          # the width of the column of tiles
+    CARDS_LEAST = 310    # the room that the cards need next to it (with their scroll bar)
+    TILES_HIGH = 0.4     # above the cards: at most this part of the page; more tiles than that scroll
 
     def __init__(self):
         super().__init__()
@@ -724,22 +756,24 @@ class PerformanceView(QWidget):
         hoofd.addWidget(self.terug, 0, Qt.AlignmentFlag.AlignLeft)
         self.melding = Melding()   # how an 'End task' went, when you came here meanwhile
         hoofd.addWidget(self.melding)
-        rij = QHBoxLayout()
+        rij = self.rij = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         rij.setSpacing(px(20))
         hoofd.addLayout(rij, 1)
+        self.above = False
         self.links = QWidget()
         self.links.setObjectName("pagina")
-        self.tegels_lay = QVBoxLayout(self.links)
-        self.tegels_lay.setContentsMargins(0, 0, 0, onder_m)
-        self.tegels_lay.setSpacing(px(4))
-        self.tegels_lay.addStretch(1)
-        links_rol = QScrollArea()
+        links_lay = self.links_lay = QVBoxLayout(self.links)
+        links_lay.setContentsMargins(0, 0, 0, onder_m)
+        self.tiles = Plooi([], 4, ruimte=px(4))
+        links_lay.addWidget(self.tiles)
+        links_lay.addStretch(1)
+        links_rol = self.links_rol = QScrollArea()
         links_rol.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         links_rol.setWidget(self.links)
         links_rol.setWidgetResizable(True)
         links_rol.setFrameShape(QFrame.Shape.NoFrame)
         links_rol.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        links_rol.setFixedWidth(px(232))
+        links_rol.setFixedWidth(px(self.TILES))
         rij.addWidget(links_rol)
         self.stapel = Stapel()
         rechts = QWidget()
@@ -753,6 +787,8 @@ class PerformanceView(QWidget):
         rechts_rol.setFrameShape(QFrame.Shape.NoFrame)
         rechts_rol.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         rij.addWidget(rechts_rol, 1)
+        for part in (self.links, rechts):
+            part.installEventFilter(self)
         self.tegels: dict[str, PerfTile] = {}
         self.panelen: dict[str, Panel] = {}
         self.gekozen = ""
@@ -768,17 +804,49 @@ class PerformanceView(QWidget):
                  lijnen: int = 1, minimum_schaal: float = 1.0) -> PerfTile:
         tegel = PerfTile(sleutel, naam, kleur, maximum, lijnen, minimum_schaal)
         tegel.gekozen.connect(self.kies)
-        # Always in the order of Windows (processor, memory, disks by number, adapters, graphics cards), also for a part
-        # that appears later (a USB disk plugged in).
-        def rang(s: str, p: Panel) -> tuple[int, int]:
-            return tile_rank(s), getattr(p, "nummer", 0)
-
-        plek = sum(1 for s, p in self.panelen.items() if rang(s, p) <= rang(sleutel, paneel))
-        self.tegels_lay.insertWidget(plek, tegel)
+        tegel.set_small(self.above)
         self.tegels[sleutel] = tegel
         self.stapel.addWidget(paneel)
         self.panelen[sleutel] = paneel
+        self._place_tiles()
         return tegel
+
+    def _place_tiles(self) -> None:
+        self.tiles.delen = [self.tegels[s] for s in self.volgorde()]
+        self.tiles.herschik()
+
+    def fit(self) -> None:
+        """The tiles next to the cards, or above them when there is no room for both."""
+        links_m, _boven, rechts_m, onder_m = PAGE_MARGINS
+        room = min(self.width(), PAGE_WIDTH) - links_m - rechts_m
+        panel = self.stapel.currentWidget()
+        cards = max(px(self.CARDS_LEAST), panel.minimumSizeHint().width() if panel is not None else 0)
+        above = room < px(self.TILES) + self.rij.spacing() + cards
+        if above != self.above:
+            self.above = above
+            ways = QBoxLayout.Direction
+            self.rij.setDirection(ways.TopToBottom if above else ways.LeftToRight)
+            self.links_lay.setContentsMargins(0, 0, 0, 0 if above else onder_m)
+            for tile in self.tegels.values():
+                tile.set_small(above)
+            self.links_rol.setMinimumSize(0, 0)
+            self.links_rol.setMaximumSize(NO_LIMIT, NO_LIMIT)
+            if not above:
+                self.links_rol.setFixedWidth(px(self.TILES))
+        if above:
+            links = self.links
+            high = links.heightForWidth(room) if links.hasHeightForWidth() else links.sizeHint().height()
+            self.links_rol.setFixedHeight(min(high, int(self.height() * self.TILES_HIGH)))
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.fit()
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        # A name or a number of another length: the tiles can need another height, and the cards another width.
+        if e.type() == QEvent.Type.LayoutRequest:
+            self.fit()
+        return super().eventFilter(obj, e)
 
     def weg(self, sleutel: str) -> None:
         """A part that is gone (a USB disk pulled out, an adapter switched off)."""
@@ -787,6 +855,8 @@ class PerformanceView(QWidget):
             if w is not None:
                 w.setParent(None)
                 w.deleteLater()
+        if tegel is not None:
+            self._place_tiles()
         if self.gekozen == sleutel:
             self.kies("cpu")
 
@@ -797,10 +867,12 @@ class PerformanceView(QWidget):
         self.stapel.setCurrentWidget(self.panelen[sleutel])
         for s, tegel in self.tegels.items():
             tegel.kies(s == sleutel)
+        self.fit()
 
     def volgorde(self) -> list[str]:
-        """The keys of the tiles, top to bottom."""
-        return sorted(self.tegels, key=lambda s: self.tegels_lay.indexOf(self.tegels[s]))
+        """The keys of the tiles, first to last: always in the order of Windows (processor, memory, disks by number,
+        adapters, graphics cards), also for a part that appears later (a USB disk plugged in)."""
+        return sorted(self.tegels, key=lambda s: (tile_rank(s), getattr(self.panelen[s], "nummer", 0)))
 
     # ------------------------------------------------------------ measurements
     def bijwerken(self, m: dict, extra: dict | None = None) -> None:
@@ -818,7 +890,7 @@ class PerformanceView(QWidget):
         self.cpu.grafiek.voeg_toe(procent, moment=nu)
         self.tegels["cpu"].grafiek.voeg_toe(procent, moment=nu)
         snelheid = extra.get("speed", "")
-        self.tegels["cpu"].waarde.setText(" · ".join(x for x in (percent(procent), snelheid) if x))
+        self.tegels["cpu"].set_numbers(" · ".join(x for x in (percent(procent), snelheid) if x))
         self.cpu.held.zet_getal(percent(procent), " · ".join(x for x in (t("in gebruik", "in use"), snelheid) if x))
         if m.get("cores"):
             self.cpu.zet_kernen(m["cores"], nu)
@@ -852,7 +924,7 @@ class PerformanceView(QWidget):
         self.geheugen.grafiek.voeg_toe(gebruikt, moment=nu)
         self.tegels["memory"].grafiek.voeg_toe(gebruikt, moment=nu)
         deel = gebruikt / totaal * 100 if totaal else 0
-        self.tegels["memory"].waarde.setText(f"{bt.memory_size(gebruikt)} · {deel:.0f}%")
+        self.tegels["memory"].set_numbers(f"{bt.memory_size(gebruikt)} · {deel:.0f}%")
         self.geheugen.held.zet_getal(bt.memory_size(gebruikt), t("van {} in gebruik", "of {} in use").format(
             bt.memory_size(totaal)) if totaal else "")
         self.geheugen.apparaat.setText(f"{self.hw.memory} GB" if getattr(self.hw, "memory", 0) else "")
@@ -901,7 +973,7 @@ class PerformanceView(QWidget):
             paneel.snelheid.voeg_toe(s.get("read", 0.0), s.get("write", 0.0), moment=nu)
             tegel = self.tegels[sleutel]
             tegel.grafiek.voeg_toe(s.get("active", 0.0), moment=nu)
-            tegel.waarde.setText(f"{percent(s.get('active', 0.0))}")
+            tegel.set_numbers(percent(s.get("active", 0.0)))
             paneel.held.zet_getal(percent(s.get("active", 0.0)))
             paneel.snelheid_kaart.zet_getal(per_second(s.get("read", 0.0)),
                                             t(f"gelezen · {per_second(s.get('write', 0.0))} geschreven",
@@ -925,7 +997,7 @@ class PerformanceView(QWidget):
             paneel, tegel = self.panelen[sleutel], self.tegels[sleutel]
             paneel.grafiek.voeg_toe(a.get("rx", 0.0), a.get("tx", 0.0), moment=nu)
             tegel.grafiek.voeg_toe(a.get("rx", 0.0), a.get("tx", 0.0), moment=nu)
-            tegel.waarde.setText(f"↓ {per_second(a.get('rx', 0.0))}  ↑ {per_second(a.get('tx', 0.0))}")
+            tegel.set_numbers(f"↓ {per_second(a.get('rx', 0.0))}", f"↑ {per_second(a.get('tx', 0.0))}")
             paneel.held.zet_getal(per_second(a.get("rx", 0.0)),
                                   t(f"ontvangen · {per_second(a.get('tx', 0.0))} verzonden",
                                     f"received · {per_second(a.get('tx', 0.0))} sent"))
@@ -956,7 +1028,7 @@ class PerformanceView(QWidget):
             if g.vram_total:
                 paneel.geheugen.maximum = float(g.vram_total)
             paneel.geheugen.voeg_toe(g.vram_used, moment=nu)
-            tegel.waarde.setText(percent(g.busy))
+            tegel.set_numbers(percent(g.busy))
             paneel.held.zet_getal(percent(g.busy))
             paneel.geheugen_kaart.zet_getal(bt.memory_size(g.vram_used),
                                             t("van {}", "of {}").format(bt.memory_size(g.vram_total))

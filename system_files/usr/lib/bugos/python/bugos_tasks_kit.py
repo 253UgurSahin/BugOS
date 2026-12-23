@@ -28,7 +28,7 @@ import collections
 import re
 
 import bugos_ui  # DONKER via the module: maak_app sets it when the app starts
-from bugos_ui import K, Kaart, Knop, Pagina, Zoekveld, label, platte_tip, px, schaal_css
+from bugos_ui import K, Kaart, Knop, Pagina, Plooi, Zoekveld, label, platte_tip, px, schaal_css
 from PySide6.QtCore import QEvent, QModelIndex, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
@@ -54,6 +54,8 @@ HEADER_RIGHT_PAD = 18
 TOTAAL = {"geheugen": 0}   # the memory of the whole computer (set by every measurement; for the memory bars)
 # A disk bar is full at this many bytes per second (reading and writing together).
 DISK_FULL = 20e6
+# In the fit_order of a table: from here on the columns make do with their tight_widths.
+TIGHT = -1
 
 
 def meter_fraction(meter: str, value: float) -> float:
@@ -508,7 +510,8 @@ class FactList(QWidget):
 
 class SectionHeader(QWidget):
     """'Open programs  5 programs ........ Show background (4)': a heading (14 px semibold), a small count, and one
-    quiet action on the right; optionally a line of explanation under it (instead of a loose grey sentence)."""
+    quiet action on the right; optionally a line of explanation under it (instead of a loose grey sentence). No room
+    for all three (large letters in a narrow window): the count goes."""
 
     def __init__(self, titel: str, aantal: str = "", actie: QWidget | None = None, sub: str = "", boven: int = 10):
         super().__init__()
@@ -536,82 +539,127 @@ class SectionHeader(QWidget):
     def zet_aantal(self, tekst: str) -> None:
         if self.aantal.text() != tekst:
             self.aantal.setText(tekst)
+            self.fit()
+
+    def _count_width(self) -> int:
+        return self.aantal.sizeHint().width() + self.rechts.spacing()
+
+    def _line_width(self) -> int:
+        """What the heading and the action need, without the count."""
+        return self.rechts.minimumSize().width() - (0 if self.aantal.isHidden() else self._count_width())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        sub = 0 if self.sub.isHidden() else self.sub.minimumSizeHint().width()
+        return QSize(max(self._line_width(), sub), super().minimumSizeHint().height())
+
+    def fit(self) -> None:
+        if self.width() > 1:
+            self.aantal.setVisible(self._line_width() + self._count_width() <= self.width())
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.fit()
 
 
 class ListToolbar(QWidget):
     """Above a list: search on the left (8 px field, at most 320 px), then filters, and the buttons on the right,
     all in the same quiet outlined style (one treatment for every action).
 
-    When the buttons do not fit next to the search field and the filters (longer Dutch words, large letters, a
-    narrow window), they go on a second line, on the right, instead of squeezing the search field to 'Sea…' and
-    making the page slide sideways (two_lines); wide enough again, they come back up."""
+    When that does not fit on one line (longer Dutch words, large letters, a narrow window), the buttons go on a line
+    of their own, on the right, instead of squeezing the search field to 'Sea…' and making the page slide sideways.
+    Narrower still, the filters go under the search field and the buttons take more lines. Wide enough again, they
+    come back up."""
 
-    SEARCH_MIN = 200   # the narrowest the search field may get before the buttons go to the second line
+    SEARCH_MIN = 200   # the narrowest the search field may get before the buttons go to the next line
+    GAP = 12
 
     def __init__(self, hint: str, tip: str = "", naam: str = "", filters: list[QWidget] | None = None):
         super().__init__()
         buiten = QVBoxLayout(self)
         buiten.setContentsMargins(0, 0, 0, 0)
         buiten.setSpacing(px(8))
-        self.lay = QHBoxLayout()
-        self.lay.setContentsMargins(0, 0, 0, 0)
-        self.lay.setSpacing(12)
-        self.tweede = QHBoxLayout()
-        self.tweede.setContentsMargins(0, 0, 0, 0)
-        self.tweede.setSpacing(12)
-        self.tweede.addStretch(1)
-        buiten.addLayout(self.lay)
-        buiten.addLayout(self.tweede)
         self.zoek = Zoekveld(hint)
         if tip:
             self.zoek.setToolTip(platte_tip(tip))
         self.zoek.setAccessibleName(naam or tip or hint)
         self.zoek.setMaximumWidth(px(320))
-        self.lay.addWidget(self.zoek, 1)
         self.filters = list(filters or [])
-        for f in self.filters:
-            self.lay.addWidget(f)
-        self.lay.addStretch(0)
         self.knoppen: list[Knop] = []
-        self.two_lines = False
+        self.rows: list[QHBoxLayout] = []           # each: what is on the left, a stretch, the buttons
+        self.lines: list[list[QWidget]] = []        # what is on each line now
+        self._place([[self.zoek, *self.filters]])
+
+    @property
+    def two_lines(self) -> bool:
+        return len(self.lines) > 1
 
     def knop(self, tekst: str, icoon: str = "") -> Knop:
         k = Knop(tekst, "rand", f"lijn:{icoon}" if icoon else None)
         self.knoppen.append(k)
-        (self.tweede if self.two_lines else self.lay).addWidget(k)
+        self._place([*self.lines[:-1], [*self.lines[-1], k]])
         return k
 
-    def _first_line(self) -> int:
-        """The least width of the search field and the filters."""
-        ruimte = self.lay.spacing()
-        return max(self.zoek.minimumSizeHint().width(), px(self.SEARCH_MIN)) \
-            + sum(ruimte + f.sizeHint().width() for f in self.filters if not f.isHidden())
+    def _row(self, i: int) -> QHBoxLayout:
+        while len(self.rows) <= i:
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(self.GAP)
+            row.addStretch(0)
+            self.layout().addLayout(row)
+            self.rows.append(row)
+        return self.rows[i]
 
-    def _buttons(self) -> int:
-        zichtbaar = [k for k in self.knoppen if not k.isHidden()]
-        return sum(k.sizeHint().width() for k in zichtbaar) + self.lay.spacing() * max(len(zichtbaar) - 1, 0)
+    def _place(self, lines: list[list[QWidget]]) -> None:
+        if lines == self.lines:
+            return
+        for row, line in zip(self.rows, self.lines):
+            for w in line:
+                row.removeWidget(w)
+        self.lines = lines
+        for i, line in enumerate(lines):
+            row, left = self._row(i), 0
+            for w in line:
+                if w in self.knoppen:
+                    row.addWidget(w)
+                else:
+                    row.insertWidget(left, w, 1 if w is self.zoek else 0)
+                    left += 1
+        self.updateGeometry()
+
+    def _width(self, parts: list[QWidget]) -> int:
+        """The least width of these parts next to each other."""
+        return sum(max(w.minimumSizeHint().width(), px(self.SEARCH_MIN)) if w is self.zoek else w.sizeHint().width()
+                   for w in parts) + self.GAP * max(len(parts) - 1, 0)
+
+    @staticmethod
+    def _shown(parts: list[QWidget]) -> list[QWidget]:
+        return [w for w in parts if not Plooi.verstopt(w)]
 
     def one_line_width(self) -> int:
-        knoppen = self._buttons()
-        return self._first_line() + (self.lay.spacing() + knoppen if knoppen else 0)
+        return self._width([self.zoek, *self._shown(self.filters), *self._shown(self.knoppen)])
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        hint = super().minimumSizeHint()
-        return QSize(max(self.zoek.minimumSizeHint().width()
-                         + sum(self.lay.spacing() + f.sizeHint().width() for f in self.filters if not f.isHidden()),
-                         self._buttons()), hint.height())
+        filters = self._shown(self.filters)
+        return QSize(max(self.zoek.minimumSizeHint().width(), self._width(filters),
+                         *(self._width([k]) for k in self._shown(self.knoppen))), super().minimumSizeHint().height())
+
+    def _share(self, width: int) -> list[list[QWidget]]:
+        """The parts over as few lines as they need in this width."""
+        filters, buttons = self._shown(self.filters), self._shown(self.knoppen)
+        top = [self.zoek, *filters]
+        if self._width(top + buttons) <= width:
+            return [top + buttons]
+        above = [top] if self._width(top) <= width else [[self.zoek], filters]
+        for lines in range(1, len(buttons) + 1):
+            each = -(-len(buttons) // lines)   # as many on every line
+            below = [buttons[i:i + each] for i in range(0, len(buttons), each)]
+            if all(self._width(line) <= width for line in below):
+                break
+        return [*above, *(below if buttons else [])]
 
     def fit(self) -> None:
-        if self.width() <= 1 or not self.knoppen:
-            return
-        twee = self.width() < self.one_line_width()
-        if twee == self.two_lines:
-            return
-        self.two_lines = twee
-        for k in self.knoppen:
-            (self.lay if twee else self.tweede).removeWidget(k)
-            (self.tweede if twee else self.lay).addWidget(k)
-        self.updateGeometry()
+        if self.width() > 1:
+            self._place(self._share(self.width()))
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
@@ -931,10 +979,12 @@ class TmTable(QTreeView):
         self.leeg.hide()
         self.viewport().installEventFilter(self)
         # Never a scroll bar to slide sideways: when the columns do not fit, the least important go (fit_order), the
-        # flexible ones (Name, Command line) take what is left and elide.
+        # flexible ones (Name, Command line) take what is left and elide. At TIGHT in fit_order nothing goes: the
+        # columns that are left get their tight width (a number without its bar), before the ones after it go too.
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.fixed_widths: dict[int, int] = {}   # column -> width at normal letters
         self.flex_min: dict[int, int] = {}       # a flexible column -> the least it needs (normal letters)
+        self.tight_widths: dict[int, int] = {}   # what a column can do with (a flexible one: the least it needs)
         self.fit_order: tuple[int, ...] = ()     # the columns that go first when it is narrow, in this order
         self.always_hidden: set[int] = set()     # columns that never show (Services: the description)
 
@@ -955,9 +1005,9 @@ class TmTable(QTreeView):
         """Whether a column is switched on (Details: the columns you chose)."""
         return kolom not in self.always_hidden
 
-    def needed_width(self, kolommen) -> int:
-        return sum(px(self.fixed_widths[k]) if k in self.fixed_widths else px(self.flex_min.get(k, 160))
-                   for k in kolommen)
+    def needed_width(self, kolommen, tight: bool = False) -> int:
+        widths = {**self.flex_min, **self.fixed_widths, **(self.tight_widths if tight else {})}
+        return sum(px(widths.get(k, 160)) for k in kolommen)
 
     def fit_columns(self) -> None:
         """Hide the columns in fit_order (first to last) until the rest fits the width of the list."""
@@ -968,15 +1018,22 @@ class TmTable(QTreeView):
         breed = self.viewport().width() if self.isVisible() else 1 << 20
         aan = [k for k in range(model.columnCount()) if self.column_chosen(k)]
         weg: set[int] = set()
+        tight = False
         for kolom in self.fit_order:
-            if self.needed_width([k for k in aan if k not in weg]) <= breed:
+            if self.needed_width([k for k in aan if k not in weg], tight) <= breed:
                 break
-            if kolom in aan:
+            if kolom == TIGHT:
+                tight = True
+            elif kolom in aan:
                 weg.add(kolom)
         for kolom in range(model.columnCount()):
             verborgen = kolom not in aan or kolom in weg
             if self.isColumnHidden(kolom) != verborgen:
                 self.setColumnHidden(kolom, verborgen)
+            if kolom in self.fixed_widths and not verborgen:
+                width = self.needed_width([kolom], tight)
+                if self.header().sectionSize(kolom) != width:
+                    self.header().resizeSection(kolom, width)
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)

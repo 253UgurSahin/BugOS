@@ -9,13 +9,13 @@ import os
 import shutil
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QAccessible, QActionGroup, QColor, QFont, QIcon, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen,
     QPixmap,
 )
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QAbstractItemView, QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
     QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QStyle, QStyledItemDelegate, QStyleOptionViewItem,
     QVBoxLayout, QWidget,
 )
@@ -638,6 +638,89 @@ def raster(kolommen: int = 3, ruimte: int = 12) -> tuple[QWidget, QGridLayout]:
     g.setHorizontalSpacing(ruimte)
     g.setVerticalSpacing(ruimte)
     return w, g
+
+
+class Plooi(QWidget):
+    """Cards next to each other, as many as fit (at most 'hoogstens' on a row). At 150 % or with Large text they go to
+    the next row, instead of a page that slides sideways (R13).
+    bij_kolom(deel, kolom) is called after every new arrangement (to hide a dividing line at the left, for example).
+    keuzes: how many there may be on a row (with (4, 2, 1) four numbers become two rows of two, never 3 + 1)."""
+
+    def __init__(self, delen: list[QWidget], hoogstens: int, ruimte: int = 14, bij_kolom=None,
+                 keuzes: tuple[int, ...] | None = None):
+        super().__init__()
+        self.delen, self.hoogstens, self.ruimte, self.bij_kolom = list(delen), hoogstens, ruimte, bij_kolom
+        self.keuzes = tuple(sorted(set(keuzes or range(1, hoogstens + 1)) | {1}, reverse=True))
+        self.rooster = QGridLayout(self)
+        self.rooster.setContentsMargins(0, 0, 0, 0)
+        self.rooster.setSpacing(ruimte)
+        # This widget tells its own width (minimumSizeHint): otherwise the arrangement of now kept the page wide.
+        self.rooster.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        self.kolommen = 0
+        self.deel_in(self.keuzes[0])
+
+    @staticmethod
+    def verstopt(d: QWidget) -> bool:
+        """Is this card really hidden (somebody called hide(), as for the graphics card)? Not: 'has no place yet'. A
+        widget without a parent says isHidden() until a layout takes it; the first card then never got its arrangement
+        while it was built (the line at its left stayed)."""
+        return d.isHidden() and d.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide)
+
+    def nodig(self, n: int) -> int:
+        """The least width with n next to each other: the widest card of every column, and the space between them."""
+        breed = [max(d.minimumSizeHint().width(), d.minimumWidth()) for d in self.delen if not self.verstopt(d)]
+        return sum(max(breed[k::n], default=0) for k in range(n)) + (n - 1) * self.ruimte
+
+    def past(self) -> int:
+        """How many fit next to each other. More on a row only with some room to spare: the numbers change a little in
+        width every two seconds, and then the arrangement must not jump back and forth."""
+        return next((k for k in self.keuzes
+                     if self.nodig(k) + (12 if k > self.kolommen else 0) <= self.width()), 1)
+
+    def deel_in(self, n: int, opnieuw: bool = False) -> None:
+        if n == self.kolommen and not opnieuw:
+            return
+        for d in self.delen:
+            # Not takeAt: from Python the old layout item stays alive then, and Qt keeps telling that one that a card
+            # got taller, so the grid never heard it.
+            self.rooster.removeWidget(d)
+        zichtbaar = [d for d in self.delen if not self.verstopt(d)]
+        for i, d in enumerate(zichtbaar + [d for d in self.delen if self.verstopt(d)]):   # the hidden ones last
+            self.rooster.addWidget(d, i // n, i % n)
+            if self.bij_kolom and i < len(zichtbaar):
+                self.bij_kolom(d, i % n)
+        for k in range(self.hoogstens):
+            self.rooster.setColumnStretch(k, 1 if k < n else 0)
+        self.kolommen = n
+        self.updateGeometry()
+
+    def herschik(self) -> None:
+        """Arrange again, after a card was shown or hidden."""
+        self.deel_in(self.past() if self.width() > 1 else self.keuzes[0], opnieuw=True)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.nodig(1), self.rooster.minimumSize().height())
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.nodig(self.kolommen or 1), self.rooster.sizeHint().height())
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.deel_in(self.past())
+
+    def bijwerken(self) -> None:
+        """After new numbers (they can be wider now)."""
+        if self.width() > 1:
+            self.deel_in(self.past())
+
+    def event(self, e) -> bool:  # noqa: D102
+        # A card's text changed (a longer number): its new minimum width is known only once the layouts have been
+        # recalculated, which is when this widget gets its LayoutRequest. Check the number per row again then;
+        # otherwise four cards stayed side by side, with their numbers cut off, until the window was resized.
+        klaar = super().event(e)
+        if e.type() == QEvent.Type.LayoutRequest:
+            self.bijwerken()
+        return klaar
 
 
 def kader(*widgets: QWidget) -> QWidget:

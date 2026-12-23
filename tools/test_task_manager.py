@@ -2213,6 +2213,80 @@ try:
           and not _knop_smal and _balk.minimumSizeHint().width() < _balk.one_line_width(),
           f"List toolbar: too narrow for one line, the buttons go to a second line (search field {_zoek_breed} px, "
           f"cut off: {_knop_smal})")
+    # B673: half a laptop screen (640 px, or 1366 / 2): every part does with the room that is left.
+    # The toolbar: the filters under the search field, the buttons over more lines; wide again, all on one line.
+    _parts673 = [_balk.zoek, *_balk.filters, *_balk.knoppen]
+    _seen673 = []
+    for _w in (_balk._width(_balk.knoppen) - 10, _balk.minimumSizeHint().width(), _balk.one_line_width() + 20):
+        _breedte(_balk, _w)
+        _balk.layout().activate()
+        _seen673.append(([len(line) for line in _balk.lines],
+                         all(w.width() >= (_px(_kit.ListToolbar.SEARCH_MIN) if w is _balk.zoek and _w > _px(200)
+                                           else w.minimumSizeHint().width() if w is _balk.zoek else w.sizeHint().width())
+                             and w.mapTo(_balk, w.rect().topRight()).x() < _w for w in _parts673),
+                         [w for line in _balk.lines for w in line] == _parts673))
+    klopt([x[0] for x in _seen673] == [[2, 2, 2], [1, 1, 1, 1, 1, 1], [6]] and all(x[1] and x[2] for x in _seen673),
+          f"B673: List toolbar: narrower still, the buttons take more lines and the filters go under the search field, in "
+          f"the same order, nothing cut off; wide again, one line ({_seen673})")
+    # The heading of a list: no room for the heading, the count and the action together: the count goes.
+    from bugos_ui import Knop  # noqa: E402
+    _head673 = _kit.SectionHeader("Open programs", "12 programs", Knop("Show background (4)", "stil"))
+    _head673.setParent(_houder)
+    _head673.show()
+    _all673 = _head673._line_width() + _head673._count_width()
+    _counts673 = []
+    for _w in (_all673 + 5, _all673 - 5, _head673.minimumSizeHint().width(), _all673 + 5):
+        _breedte(_head673, _w)
+        _head673.layout().activate()
+        _counts673.append((_head673.aantal.isVisible(), _head673.titel.width() >= _head673.titel.sizeHint().width()))
+    klopt(_counts673 == [(True, True), (False, True), (False, True), (True, True)],
+          f"B673: the heading of a list keeps its words; the count goes when there is no room ({_counts673})")
+    # Details: at its narrowest the numbers go without their bars before the last columns go, and the names stay readable.
+    _table673 = _tu2.ProcesTabel(venster.proces_filter)
+    _table673.zet_kolommen(_tu2.DETAILS_ADVANCED, True)
+    _table673.setParent(_houder)
+    _table673.show()
+    _seen673 = {}
+    for _w in (1100, 700, 510, 430, 1100):
+        _breedte(_table673, _px(_w), 400)
+        _kop = _table673.header()
+        _seen673.setdefault(_w, []).append(
+            ([k for k in range(13) if not _table673.isColumnHidden(k)], _kop.sectionSize(4) == _px(_tu2.KOLOM_METER),
+             _kop.sectionSize(0) >= _px(140), _table673.horizontalScrollBar().maximum() == 0))
+    klopt(_seen673 == {1100: [([0, 1, 2, 4, 5, 6, 7, 11, 12], True, True, True)] * 2, 700: [([0, 1, 4, 5, 12], True, True, True)],
+                       510: [([0, 1, 4, 5], True, True, True)], 430: [([0, 1, 4, 5], False, True, True)]},
+          f"B673: Details in a narrow window: columns step aside, at last the bars of the numbers, never the names "
+          f"({_seen673})")
+    # Overview: the four rings next to the big card, under it, and one on a row.
+    _top673 = _tu2.OverviewTop(_tu2.HeldKaart(), [_tu2.RingKaart("geheugen", n) for n in ("Memory", "Storage", "Internet", "Disk")])
+    _top673.setParent(_houder)
+    _top673.show()
+    _seen673 = []
+    for _w in (_top673.nodig(3) + 20, _top673.nodig(3) - 5, _top673.nodig(2) - 5, _top673.nodig(3) + 20):
+        _breedte(_top673, _w, 700)
+        _top673.layout().activate()
+        _seen673.append((_top673.kolommen, _top673.delen[1].y() > _top673.delen[0].geometry().bottom(),
+                         max(d.geometry().right() for d in _top673.delen) < _top673.width()))
+    klopt(_seen673 == [(3, False, True), (2, True, True), (1, True, True), (3, False, True)],
+          f"B673: Overview: the four rings next to the big card, or under it in twos or one by one ({_seen673})")
+    # Performance: too narrow for the tiles next to the cards: small tiles above them, in the same order.
+    _view673 = _tp.PerformanceView()
+    _view673.setParent(_houder)
+    _view673.show()
+    _view673.bijwerken(dict(_tu2.voorbeeld_meting(3), disks={"nvme0n1": {}, "sdb": {}}), {})
+    _view673.bijwerken(dict(_tu2.voorbeeld_meting(4), disks={"nvme0n1": {}, "sda": {}, "sdb": {}}), {})
+    _seen673 = []
+    for _w in (900, 560, 500, 900):
+        _breedte(_view673, _px(_w), 700)
+        _wacht()
+        _tiles = [_view673.tegels[s] for s in _view673.volgorde()]
+        _spots = [(t.mapTo(_view673, t.rect().topLeft()).y(), t.mapTo(_view673, t.rect().topLeft()).x()) for t in _tiles]
+        _seen673.append((_view673.above, _view673.tiles.kolommen, _spots == sorted(_spots),
+                         _view673.stapel.width() >= _view673.panelen["cpu"].minimumSizeHint().width(),
+                         all(t.waarde.width() >= t.waarde.sizeHint().width() for t in _tiles)))
+    klopt([x[:2] for x in _seen673] == [(False, 1), (True, 3), (True, 2), (False, 1)] and all(all(x[2:]) for x in _seen673),
+          f"B673: Performance: the tiles next to the cards, or small and above them in a narrow window, always in the same "
+          f"order (also a disk that came later), nothing cut off ({_seen673})")
     _houder.close()
     _houder.deleteLater()
     app.processEvents()

@@ -26,7 +26,7 @@ from dataclasses import dataclass
 
 import bugos_tasks as bt
 from bugos_tasks_kit import (
-    GROUP_HEADER_ROLE, DOT_ROLE, SUB_ROLE, ListToolbar, MetricRow, StatCard, TmCard, TmTable, tm_page,
+    GROUP_HEADER_ROLE, DOT_ROLE, SUB_ROLE, TIGHT, ListToolbar, MetricRow, StatCard, TmCard, TmTable, tm_page,
     whole_percent,
 )
 from bugos_tasks_ui import (
@@ -420,7 +420,8 @@ class Table(TmTable):
     menu_gevraagd = Signal(object)
 
     def __init__(self, model, breedtes: dict[int, int], naam: str, sorteer: tuple[int, Qt.SortOrder],
-                 meters: dict[int, str] | None = None, fit_order: tuple[int, ...] = (), verborgen: tuple[int, ...] = ()):
+                 meters: dict[int, str] | None = None, fit_order: tuple[int, ...] = (), verborgen: tuple[int, ...] = (),
+                 tight: dict[int, int] | None = None):
         super().__init__(meters)
         self.setModel(model)
         self.setRootIsDecorated(False)
@@ -439,6 +440,7 @@ class Table(TmTable):
         kop.setSectionsMovable(False)
         # Too narrow for every column: the ones in fit_order go first, never a scroll bar to slide sideways.
         self.fit_order = fit_order
+        self.tight_widths = tight or {}
         self.always_hidden = set(verborgen)
         self.set_widths(breedtes, {0: 200})
         self.setMinimumHeight(px(150))
@@ -473,7 +475,7 @@ class HistoryModel(RowsModel):
             Column(t("Naam", "Name"), lambda h: h.naam, lambda h: h.naam.lower()),
             Column(t("Processortijd", "Processor time"), lambda h: duration_text(h.cpu_time), lambda h: h.cpu_time,
                    True, lambda h: h.cpu_time / self.top_cpu),
-            Column(t("Schijf (gelezen en geschreven)", "Disk (read and written)"), lambda h: bt.maat(h.disk_total),
+            Column(t("Schijf", "Disk"), lambda h: bt.maat(h.disk_total),
                    lambda h: h.disk_total, True, lambda h: h.disk_total / self.top_disk),
             Column(t("Nu", "Now"), lambda h: t("Draait", "Running") if h.running else t("Gesloten", "Closed"),
                    lambda h: h.running, stip=lambda h: "goed" if h.running else "uit"),
@@ -871,9 +873,9 @@ class AdvancedPages:
         self.geschiedenis_model = history_model()
         self.geschiedenis_filter = RowsFilter((0,))
         self.geschiedenis_filter.setSourceModel(self.geschiedenis_model)
-        self.geschiedenis = Table(self.geschiedenis_filter, {1: 180, 2: 210, 3: 120}, t("Appgeschiedenis", "App history"),
+        self.geschiedenis = Table(self.geschiedenis_filter, {1: 180, 2: 180, 3: 120}, t("Appgeschiedenis", "App history"),
                                   (1, Qt.SortOrder.DescendingOrder), meters={1: "processor", 2: "schijf"},
-                                  fit_order=(3,))
+                                  fit_order=(3, TIGHT, 2), tight={0: 150, 1: 125, 2: 125})
         p.lay.addWidget(self.geschiedenis, 1)
         p.ververs = self.vul_geschiedenis
         return p

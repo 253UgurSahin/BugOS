@@ -1169,6 +1169,21 @@ def child(theme: str, scale: str, lang: str) -> int:
     check(wgroup.width() == px(200) and gx >= px(8) + px(28) and gx + wgroup.width() <= knop_x,
           f"{tag} centre='window' at the minimum width ({ww.width()}): the group is whole, between ≡ and the buttons "
           f"({gx}..{gx + wgroup.width()}, buttons at {knop_x})")
+    # B673: KWin puts a window in half of the screen without looking at its smallest size (Task Manager with large
+    # letters: the tabs next to its name were cut off). The name gives way, the group and the buttons stay whole.
+    ww.setMinimumSize(0, 0)
+    ww.layout().setSizeConstraint(QVBoxLayout.SizeConstraint.SetNoConstraint)
+    named = []
+    whole = px(8) + px(28) + px(6) + px(200) + wbar.right_zone.sizeHint().width() + px(6)   # all but the name
+    for width in (whole + px(10), whole, px(800)):
+        ww.resize(width, 300)
+        wait(30)
+        gx = wgroup.mapTo(ww, QPoint(0, 0)).x()
+        ends = wbar.right_zone.mapTo(ww, QPoint(0, 0)).x()
+        named.append((ww.width() == width, wgroup.width() == px(200) and gx + px(200) <= ends,
+                      wbar.title.width() >= wbar.title.sizeHint().width()))
+    check(named == [(True, True, False), (True, True, False), (True, True, True)],
+          f"{tag} B673: a window that is narrower than its bar needs: the name gives way to what is in the middle ({named})")
     ww.close()
 
     # remove_menu (Archives' progress window): no ≡, and the name alone at 14 px, the title-only pattern.

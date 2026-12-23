@@ -37,7 +37,8 @@ import bugos_tasks as bt  # noqa: E402
 from bugos_base import kwin_script  # noqa: E402
 from bugos_tasks_ui import (  # noqa: E402
     DETAILS_ADVANCED, DETAILS_BASIS, GESCHIEDENIS, REGEL_ROL, TUSSENPOOS_MS, Klusdraad, Meetdraad, MeetKaart,
-    OpstartRij, Plooi, HeldKaart, ProcesFilter, ProcesModel, ProcesTabel, RingKaart, Status, TOTAAL, TaakRij, stijl,
+    OpstartRij, OverviewTop, Plooi, HeldKaart, ProcesFilter, ProcesModel, ProcesTabel, RingKaart, Status, TOTAAL, TaakRij,
+    stijl,
 )
 from bugos_tasks_kit import ListToolbar, SectionHeader, TmCard, tm_page, whole_percent  # noqa: E402
 from bugos_tasks_perf import PerformanceView  # noqa: E402
@@ -50,7 +51,7 @@ from PySide6.QtCore import ClassInfo, QCoreApplication, QEvent, QObject, Qt, QTi
 from PySide6.QtDBus import QDBusConnection  # noqa: E402
 from PySide6.QtGui import QAction, QFontMetrics, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
+    QApplication, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
 from shiboken6 import isValid  # noqa: E402
 
@@ -261,7 +262,6 @@ class Taakbeheer(AdvancedPages, Venster):
         write_settings(self.instellingen)
 
     def _pagina_gekozen(self, sleutel: str) -> None:
-        self.boven_passend()
         if sleutel in ADVANCED_ONLY and not self._geavanceerd:
             self.zet_geavanceerd(True)
         if hasattr(self, "draad"):
@@ -328,24 +328,15 @@ class Taakbeheer(AdvancedPages, Venster):
         open programs with bars (step 9 design)."""
         p = tm_page()
         self.programmas = p
-        boven = QHBoxLayout()
-        boven.setSpacing(16)
         self.held = HeldKaart()
         self.statussen.append(self.held.status)
-        boven.addWidget(self.held, 5)
-        ringen = QGridLayout()
-        ringen.setSpacing(16)
         self.ringen = {
             "geheugen": RingKaart("geheugen", t("Geheugen", "Memory")),
             "opslag": RingKaart("opslag", t("Opslag", "Storage")),
             "internet": RingKaart("internet", t("Internet", "Internet")),
             "videokaart": RingKaart("schijf", t("Schijf", "Disk")),
         }
-        for i, kaart in enumerate(self.ringen.values()):
-            ringen.addWidget(kaart, i // 2, i % 2)
-        boven.addLayout(ringen, 4)
-        p.lay.addLayout(boven)
-        self._boven, self._ringen_rooster = boven, ringen
+        p.lay.addWidget(OverviewTop(self.held, list(self.ringen.values())))
         # Short names for the four numbers (older code and tests still read 'kort').
         self.kort = {"processor": self.held.procent, "geheugen": self.ringen["geheugen"].waarde,
                      "schijf": self.ringen["videokaart"].waarde, "internet": self.ringen["internet"].waarde}
@@ -765,26 +756,8 @@ class Taakbeheer(AdvancedPages, Venster):
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
         self.zij_passend()
-        self.boven_passend()
         if hasattr(self, "details_balk"):
             self.plaats_balk()
-
-    def boven_passend(self) -> None:
-        """The overview's top row (the sentence card and the four rings) side by side when there is room; in a narrow
-        window (large letters, the sidebar next to it) the rings go under the card instead of sliding sideways.
-        Measured, not guessed: side by side the page needs a width; when the page has less, stack, and go back to side
-        by side once the page has that width again."""
-        if not hasattr(self, "_boven"):
-            return
-        ruimte = self.programmas.viewport().width()
-        naast = QBoxLayout.Direction.LeftToRight
-        if self._boven.direction() == naast:
-            nodig = self.programmas.widget().minimumSizeHint().width()
-            if nodig > ruimte:
-                self._boven_breed = nodig
-                self._boven.setDirection(QBoxLayout.Direction.TopToBottom)
-        elif ruimte >= getattr(self, "_boven_breed", 0):
-            self._boven.setDirection(naast)
 
     def zij_passend(self) -> None:
         """Advanced view in a narrow window: the sidebar folds to its icons (names as tooltips), like Task Manager in
@@ -796,7 +769,6 @@ class Taakbeheer(AdvancedPages, Venster):
             else 0
         smal = self._geavanceerd and self.width() - breed < max(pagina, px(760))
         self.fold_sidebar(smal, 204)
-        self.boven_passend()
 
     def zoeken(self) -> None:
         """Search (the button in the title bar, Ctrl+F): the search field of the process list, Processes in the
@@ -833,8 +805,6 @@ class Taakbeheer(AdvancedPages, Venster):
     # ------------------------------------------------------------ metingen
     def nieuwe_meting(self, m: dict) -> None:
         self.laatste = m
-        # New numbers can make the cards wider (a long speed, a big size): check the overview still fits.
-        QTimer.singleShot(0, self.boven_passend)
         self.processor_geschiedenis = (self.processor_geschiedenis + [m["processor"]])[-GESCHIEDENIS:]
         taken = m["taken"]
         # De vorige uitslag gaat mee: 'druk' blijft staan tot het echt rustiger is (hysterese, C-15).
