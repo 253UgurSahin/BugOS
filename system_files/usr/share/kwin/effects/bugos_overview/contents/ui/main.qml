@@ -21,6 +21,7 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
 import org.kde.kwin as KWin
+import org.kde.plasma.workspace.dbus as DBus
 
 KWin.SceneEffect {
     id: effect
@@ -118,6 +119,15 @@ KWin.SceneEffect {
         text: effect.tr("Overzicht aan/uit (zoals Taakweergave)", "Toggle Overview (like Task View)")
         sequence: "Meta+Tab"
         onActivated: effect.toggle()
+    }
+    // Close just before the screen locks, as KDE's own overview does. Else its last picture, with your windows in it, stays on the
+    // screen in place of the lock screen (B750).
+    DBus.SignalWatcher {
+        busType: DBus.BusType.Session
+        service: "org.kde.screensaver"
+        path: "/ScreenSaver"
+        iface: "org.kde.screensaver"
+        function dbusAboutToLock() { effect.visible = false }
     }
     KWin.SwipeGestureHandler {
         direction: KWin.SwipeGestureHandler.Up

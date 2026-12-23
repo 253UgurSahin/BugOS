@@ -65,6 +65,7 @@ from PySide6.QtQml import (  # noqa: E402
 from PySide6.QtQuick import QQuickItem, QQuickWindow  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
+import fake_dbus_qml  # noqa: E402
 import fake_units_qml  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -430,6 +431,7 @@ for rel, text in STAND_INS.items():
     (stand_ins / rel).write_text(text, encoding="utf-8")
 engine = QQmlEngine()
 engine.addImportPath(str(stand_ins))
+fake_dbus_qml.add_to(engine, stand_ins)
 warnings: list[str] = []
 engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
 
@@ -616,6 +618,11 @@ check(showing(), "snapped again: it shows")
 key(Qt.Key_Escape)
 check(wait(lambda: not effect.property("visible")) and ws.activeWindow is files and not MANAGED[1:],
       "Escape dismisses it; Files stays active and no other window moves")
+reset()
+snap(files, "left")
+shown = showing()
+fake_dbus_qml.about_to_lock(engine)
+check(shown and wait(lambda: not effect.property("visible")), "the screen locks: the assist goes away (B750)")
 
 # 4. A click: on a card it chooses that window; outside the cards it only dismisses.
 reset()

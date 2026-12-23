@@ -1068,6 +1068,10 @@ klopt '[ -z "$onbekend" ]' "kwin: alle effecten uit kwinrc bestaan in deze KWin$
 klopt 'grep -aq KWIN_EFFECTS_FORCE_ANIMATIONS /usr/lib64/libkwin.so.6 && [ -f /usr/lib/systemd/user/plasma-kwin_wayland.service ] &&
     grep -qx "Environment=KWIN_EFFECTS_FORCE_ANIMATIONS=1" /usr/lib/systemd/user/plasma-kwin_wayland.service.d/50-bugos-effects.conf' \
     "kwin: the overview and Snap Assist also work without a graphics card"
+# They close when the screen locks: that needs Plasma's D-Bus types for QML and the signal of KDE's screen locker (B750).
+klopt 'grep -q "/SignalWatcher " /usr/lib64/qt6/qml/org/kde/plasma/workspace/dbus/dbusplugin.qmltypes &&
+    grep -aq "signal name=\"AboutToLock\"" /usr/lib64/libKScreenLocker.so.6' \
+    "kwin: the overview and Snap Assist hear that the screen locks"
 # Settings > Accessibility only shows a setting when this KWin has the effect for it. When Settings looks in the wrong place,
 # the settings are gone without a word (B417).
 klopt 'PYTHONPATH=/usr/lib/bugos/python python3 -c "import sys, bugos_config as bi; sys.exit(not all(map(bi.kwin_effect, (\"colorblindnesscorrection\", \"invert\", \"systembell\"))))"' \

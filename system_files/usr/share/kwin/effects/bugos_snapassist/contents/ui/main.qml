@@ -41,6 +41,7 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
 import org.kde.kwin as KWin
+import org.kde.plasma.workspace.dbus as DBus
 
 KWin.SceneEffect {
     id: effect
@@ -337,6 +338,14 @@ KWin.SceneEffect {
                 }
             }
         }
+    }
+    // Close just before the screen locks: the last picture of an effect stays on the screen (B750).
+    DBus.SignalWatcher {
+        busType: DBus.BusType.Session
+        service: "org.kde.screensaver"
+        path: "/ScreenSaver"
+        iface: "org.kde.screensaver"
+        function dbusAboutToLock() { effect.dismiss() }
     }
     Connections {
         target: KWin.Workspace

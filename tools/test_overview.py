@@ -60,6 +60,7 @@ from PySide6.QtQml import (  # noqa: E402
 from PySide6.QtQuick import QQuickItem, QQuickWindow  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
+import fake_dbus_qml  # noqa: E402
 import fake_units_qml  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -483,6 +484,7 @@ for rel, text in STAND_INS.items():
     (stand_ins / rel).write_text(text, encoding="utf-8")
 engine = QQmlEngine()
 engine.addImportPath(str(stand_ins))
+fake_dbus_qml.add_to(engine, stand_ins)
 warnings: list[str] = []
 engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
 
@@ -620,6 +622,9 @@ QTest.keyClick(win, Qt.Key_Escape)
 check(wait(lambda: len(cards()) == 7) and effect.property("visible"), "Escape first clears the search")
 QTest.keyClick(win, Qt.Key_Escape)
 check(closed(), "then Escape closes the overview")
+open_overview()
+fake_dbus_qml.about_to_lock(engine)
+check(closed(), "the screen locks: the overview closes, or its picture stays on the screen instead of the lock screen (B750)")
 
 # 4. Mouse.
 win = open_overview()
