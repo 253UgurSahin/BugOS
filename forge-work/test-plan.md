@@ -1,78 +1,132 @@
 # Test plan: BugOS
 
-Build: 4ea7dcc  Date: 2026-12-21  Profile: static (website) + bootc OS image (shell, Settings, apps)  PWA: no
-Runs against: http://localhost:8080, the website as `python3 -m http.server 8080 --directory website` serves it from this folder; the OS parts in their own test harnesses (offscreen Qt, a private D-Bus session with fakes for kglobalaccel, KWin and polkit). scope.py: exit 0
+Build: 4232e4b  Date: 2026-12-23  Profile: static (website) + bootc OS image (shell, Settings, apps)  PWA: no
+Runs against: http://localhost:8080, the website of this folder; the OS parts in their own test harnesses, in the image itself (built from this branch the way build.yml does it), and in a virtual computer. scope.py: exit 0
 Served: python3 -m http.server 8080 on http://localhost:8080, from this folder (website/), branch ccr-868b04ff-9pisl5 (theirs: main); no service worker
 
-Level: 4 (Thorough)
+Level: 5 (Exhaustive)
 
 ## How to run
 
-- Unit and integration tests, on the host: each `tools/test_*.py` with `QT_QPA_PLATFORM=offscreen python3 tools/<name>.py`,
-  the shell's C++ tests and D-Bus checks with `cmake -S shell -B build -DBUGOS_TESTS=ON && cmake --build build && bash tools/test_shell_dbus.sh build/bugos-shell`,
-  `bash tools/test_os_system.sh`. CI runs the same list (.github/workflows/build.yml, 137 commands).
-- End to end, the website at the Served address: `cd e2e && FORGE_BASE_URL=http://localhost:8080 npx playwright test --project=chromium`.
+- Unit and integration tests, on the host: the list of the job `controle` in .github/workflows/build.yml, 148 commands. One of them:
+  `QT_QPA_PLATFORM=offscreen python3 tools/<name>.py`; the system scripts: `bash tools/test_os_system.sh`; the shell:
+  `cmake -S shell -B build -DBUGOS_TESTS=ON && cmake --build build && bash tools/test_shell_dbus.sh build/bugos-shell`.
+- The image: `bash tools/test_image.sh` inside a finished build (`build_files/build.sh`, then `bootc container lint`).
+- End to end, the website at the Served address, every spec three times:
+  `cd e2e && FORGE_BASE_URL=http://localhost:8080 npx playwright test --project=chromium --repeat-each=3`.
   The site has no accounts, so nothing is skipped for a missing password.
-- The walk (every route of `forge-work/test/routes.json` at 390, 768 and 1440 px, light and dark):
-  `cd e2e && FORGE_BASE_URL=http://localhost:8080 FORGE_INIT_SCRIPT=forge-work/test/theme.js FORGE_ROUND=r2 npx playwright test --project=walk`, then
-  `python3 ../forge-check/walkcheck.py forge-work/test/walk.json`.
-- Memory: the leak loops in tools/test_task_manager.py, test_download_apps.py, test_phone_link.py, test_settings.py and
-  test_native_store.py (each drives the code thousands of times and counts what stays).
+- The walk (every route of forge-work/test/routes.json at 390, 768 and 1440 px, light and dark):
+  `cd e2e && FORGE_BASE_URL=http://localhost:8080 FORGE_INIT_SCRIPT=forge-work/test/theme.js FORGE_ROUND=r2 npx playwright test --project=walk`,
+  then `python3 ../forge-check/walkcheck.py forge-work/test/walk.json`.
+- Every repaired bug has a test that failed before the repair; its commit is behind "fixed in:" in forge-work/bugs.md.
 
 ## Cases
 
+### The website (F01: read about BugOS and download it)
+
 | case | flow | type | steps | expected | auto | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| W01-H1 | website: read and download | happy | open /, follow Download, switch to Dutch | the page, the ISO link, nl.html | e2e | pass |
-| W01-E1 | | edge: keyboard only, phone width | Tab to Menu, Enter, Tab, Escape | focus moves into the menu, Escape closes it and returns to Menu | e2e (edge.spec) | fail B001, fixed, pass |
-| W01-E2 | | edge: screen reader names | read the header links' names | the language link is named after what it shows | e2e (edge.spec) | fail B002, fixed, pass |
-| W01-E3 | | edge: tap targets | measure every link at 390 px | 24 px or more | e2e (edge.spec) | fail B003, fixed, pass |
-| W01-E4 | | edge: slow 3G, offline after load, 200% zoom, reduced motion | | readable, no broken layout, no motion | e2e (edge.spec) | pass |
-| W01-N1 | | negative: unknown page | open /nope | a 404 page with a way home | e2e | pass |
-| W01-S1 | | speed budget | LCP and transfer per page | within the default budget | e2e | pass (slowest LCP 276 ms) |
-| P-01 | Settings: privacy and keyboard | promise | Privacy > Clipboard; Keyboard > Win + V | a clipboard history that works | unit | fail B004, fixed (hidden where it does not exist), pass |
-| P-02 | Settings: keyboard shortcuts | promise | press each shortcut listed | each listed shortcut does what it says | unit + D-Bus | fail B005, fixed, pass |
-| P-03 | Accessibility: Animation effects off | promise | open Start, quick menu, a notification | no animation | unit | fail B006, fixed, pass |
-| P-04 | Accessibility: Double-click to open off | promise | click a desktop file once | it opens | unit | fail B007, fixed, pass |
-| P-05 | Formats: 12-hour time | promise | pick English (United States) | taskbar and lock screen show 2:05 PM | unit | fail B008, fixed, pass |
-| P-06 | Display > Theme | promise | look at the tiles | only choices that work | unit | fail B009, fixed, pass |
-| P-07 | Taskbar style: Dock | promise | read the caption with the clock next to the apps | the caption matches the layout | unit | fail B010, fixed, pass |
-| P-08 | Developer mode on | promise | open VS Code's terminal right after setup | a host shell | unit (test_os_system.sh) | fail B011, fixed, pass |
-| P-09 | Drivers, Dutch | promise | read the hint | it names the page as it is called | unit | fail B012, fixed, pass |
-| P-10 | Files: C:\Program Files\<name> | edge | type the path | an honest "not found" (no Programs folders by name) | unit | pass (by design) |
-| L-01 | Task Manager App history, hours open | leak | 3000 short helper processes | history stays small, totals right | unit | fail B013, fixed, pass |
-| L-02 | Downloads watcher, a long session | leak | 5000 cycles, many files | memory list capped | unit | fail B014, fixed, pass |
-| L-03 | Phone Link, a day of transfers | leak | 8640 transfers | finished ones forgotten | unit | fail B015, fixed, pass |
-| L-04 | Settings, every page in turn | leak | 1000 icon calls, 42 pages per round | icon painters flat | unit | fail B016, fixed, pass |
-| L-05 | Questions in any app | leak | 20 questions | dialogs deleted | unit | fail B017, fixed, pass |
-| L-06 | Store, many app pages | leak | 200 screenshots | at most 32 kept | unit | fail B018, fixed, pass |
-| L-07 | Settings dialogs | leak | 100 openings | dialogs deleted | unit | fail B019, fixed, pass |
-| L-09 | Taskbar, a long session | leak | open and close 300 windows | only open windows remembered | unit | fail B020, fixed, pass |
-| L-10 | System tray, an app that redraws its icon | leak | 5 new pictures, then the app stops | old pictures freed | unit (C++) | fail B021, fixed, pass |
-| L-11 | Shell under AddressSanitizer, LeakSanitizer and UBSan | leak | all C++ tests, and the shell driven for 240 s (notifications, tray, launcher, OSD, Win+P) | no leak, no undefined behaviour | manual | pass (one test read past a string, fixed: 0c3ddaa) |
-| L-08 | Game watch, Task Manager window, Files, polkit agent | leak | 600 to 9000 cycles each | flat | manual (scratch harness) | pass |
-| C-01 | the whole CI list | regression | 137 commands of build.yml | all pass | unit | pass, except where this machine lacks QtPdf or Plymouth's tools (below) |
+| F01-H1 | read and download | happy | open / in light | loads, no console error, accessibility scan clean | e2e | pass |
+| F01-H2 | | happy | the same in dark | scan clean | e2e | pass |
+| F01-H3 | | happy | load every image, lazy ones too | all load, each has a text or is decorative | e2e | pass |
+| F01-H4 | | happy | scroll through the whole page | every revealed part passes the scan | e2e | pass |
+| F01-E1 | | edge | follow every link inside the page | the part exists | e2e | pass |
+| F01-E2 | | edge | the light and dark button, then reload | switches, swaps the pictures, is remembered | e2e | pass |
+| F01-E3 | | edge: phone, 390 px | open and close the menu | no sideways scrolling | e2e | pass |
+| F01-E4 | | edge: keyboard | Tab, Enter, Space | menu, theme button and questions work | e2e | pass |
+| F01-E5 | | edge | the light and dark slider with the arrow keys | moves | e2e | pass |
+| F01-E6 | | edge | "pretend something goes wrong", then "Pick yesterday" | undone | e2e | pass |
+| F01-E7 | | edge | full motion, scroll through | no errors | e2e | pass |
+| F01-E8 | | edge: 1.5 s per request | open / | text before the fonts, nothing jumps | e2e | pass |
+| F01-E10 | | edge: phone | menu open, drag the slider | fits, not covered, drags | e2e | pass |
+| F01-N1 | | negative | storage blocked | page and theme button still work | e2e | pass |
+| F01-N2 | | negative | open a page that does not exist | a 404, not the home page | e2e | pass |
+| F01-N3 | | negative | run a script that is not ours | the Content-Security-Policy blocks it | e2e | pass |
+| F01-L1 | | language | / and /nl.html | English is the default, the two link to each other | e2e | pass |
+| F01-L2 | | language | /nl.html in light and dark | scan clean, the demo speaks Dutch | e2e | pass |
+| F01-L3 | | language | images and links of /nl.html | all load, all lead somewhere | e2e | pass |
+| F01-S1 | | hosting | 404 page, robots.txt, manifest | there | e2e | pass |
+| F01-K1 to K6 | | keyboard only | switch, slider, demo, phone menu, questions, Tab through the whole page at 390 and 1440 px and back | every stop visible, in view and ringed, no trap | e2e | pass |
+| F01-P1 | | PWA | look for a service worker | none, the manifest opens in the browser | e2e | pass |
+| F01-A1 to A3 | | screen reader | /, /nl.html, /404.html: names, labels, opened states | each name holds the visible label; scan clean | e2e | pass |
+| F01-X1 | | level 5: every state | menu open, demo broken, question open, on / and /nl.html, 390 and 1440 px, light and dark | accessible and fits | e2e | pass |
+| F01-X2 | | level 5: hostile input | hostile and oversized values in the address and in the browser storage (the site has no form) | ignored | e2e | pass |
+| F01-X3 | | level 5: two tabs | choose light in one, dark in the other | the last choice counts, neither breaks | e2e | pass |
+| F01-X4 | | level 5: time | Auckland, New York, Amsterdam; both changes of summer time; midnight | the page says the same | e2e | pass |
+| F01-X5 | | level 5: slow network | 0, 400 and 2000 ms per request | works before the pictures are in | e2e | pass |
+| F01-X6 | | level 5: offline halfway | cut the connection | what you were looking at stays and works | e2e | pass |
+| F01-X7, X8 | | level 5: no scripts | light and dark | every text and picture there; only the pictures of your theme are downloaded | e2e | pass |
+| F01-X9 | | level 5: widths | 14 widths from 320 to 1280 px, also with wide text spacing | nothing falls off the screen | e2e | fail B685, fixed, pass |
+| F01-X10 | | level 5: forced colours | Windows high contrast | controls keep outline and state | e2e | pass |
+| F01-W1 to W10 | | plain walk, English and Dutch | the ten things a first-time visitor stumbled over (what the picture of BugOS Switch is, the steps from Windows, what happens to your files, the way back, which download, which file to open) | clear without help | e2e | fail B644 to B655, fixed, pass |
+
+The specs above are 89 cases and ran three times: 267 passed, 0 failed, 0 skipped, in 10.8 minutes.
+
+### The operating system
+
+Every area was read line by line by someone who had not written it, driven in its harness, and tried with hostile, odd, very large and
+missing input. "Image" = the finished image with its own Python 3.14, Qt 6.11.3, KWin 6.8.4 and systemd 259. "VM" = that image, installed
+on a virtual disk and started. The numbers are the bugs that came out, all repaired.
+
+| case | flow | type | what was done | auto | result |
+| --- | --- | --- | --- | --- | --- |
+| C-01 | the whole CI list | regression | 148 commands of build.yml | unit | pass, here and on GitHub (all 142 steps, commit c09658d) |
+| C-02 | the image builds | regression | build.sh, `bootc container lint` | manual | pass: exit 0; lint 14 passed, 1 skipped, 3 warnings |
+| C-03 | the image is right | regression | tools/test_image.sh inside it | manual | on GitHub (commit c09658d) 474 good and 1 not: the limit on core files in test_pictures, that GitHub's container does not allow; no fault in BugOS, the test is right now (062caaa). The checks for B748 to B752 came later: good in the trial image, and they fail in the one before the repairs |
+| C-04 | the tests with the image's own Qt and Python | regression | test_shell, test_pdf, test_fotos, test_uitpakken, test_programmas, test_kiezer, test_terminal, test_plymouth, test_pictures, test_accessible_names, test_design_rules, test_print, test_teksteditor | unit | pass: 12 of 13 whole; five checks of test_shell do not fit there (two expect a computer without KDE, three read Qt's own flag for a movement that has ended), no fault in BugOS |
+| C-05 | the workflow on GitHub | regression | build.yml, by hand, on this branch | manual | c09658d: all 142 checks and the build good, the test in the image stopped on the point of C-03. Started again on 062caaa; what it says is in the Actions list of the project |
+| V-01 | start the computer | VM | boot, sign-in screen, wrong and right password, desktop; sign out, and a new account for the first time | manual | fail B743, fixed, pass |
+| V-02 | the desktop | VM | Start, quick menu, notifications, the keys that Settings lists (not the three for games: overlay, clip, recording), windows left and right, the overview, a second desktop, lock and unlock, light and dark, a contrast theme | manual | fail B744 to B746, B748 to B752, fixed, pass |
+| V-03 | the apps | VM | Files, Settings, Store, Task Manager, Text editor, Photos, PDF reader, Snipping tool | manual | pass |
+| V-04 | what runs in the background | VM | failed units, errors in the journal, the portal at the first try | manual | pass, apart from what belongs to this virtual computer: no start-up partition of its own (bootloader-update, grub-boot-success), a network certificate that it does not know (rpm-ostreed-automatic), and time limits because every instruction is imitated (tuned, kde-baloo, plasma-ksplash, orca). bugos-shell crashed once, inside Mesa's drawing on QEMU's newest imitated processor; not with an ordinary one |
+| O-01 | Files, the file window, Archives, Backup | area | copy, move, undo, search, pins, columns, archives with hostile names, a full disk, a disk that goes away | unit + image | fail, 58 bugs, fixed, pass |
+| O-02 | Text editor, Calculator, Terminal, Snipping tool, Start | area | 100 MB files, every encoding, every undo path, tabs, recordings | unit + image | fail, 48 bugs, fixed, pass |
+| O-03 | PDF reader and Print | area | fill in, sign, protect, combine, white ink, broken files | unit + image | fail, 51 bugs, fixed, pass |
+| O-04 | Photos, Music, Videos, recording | area | broken and hostile media, half screens, no sound card | unit + image | fail, 48 bugs, fixed, pass |
+| O-05 | Settings and the library of every window | area | every page and row in both languages, light, dark and contrast, 100 to 200 %, keyboard only, names for a screen reader | unit + image | fail, 79 bugs, fixed, pass |
+| O-06 | taskbar, Start, quick menu, notifications, desktop, overview, Alt+Tab, title bar | area | the QML and the C++ behind it, with a real KWin; AddressSanitizer, LeakSanitizer and UBSan | unit + image + VM | fail, 74 bugs, fixed, pass |
+| O-07 | accounts, sign-in, family, fingerprint, encryption | area | every path of the password window, wrong and hostile answers | unit + image | fail, 31 bugs, fixed, pass |
+| O-08 | network, sharing, phone, firewall, cloud backup | area | fake and hostile peers, lost connections, a network drive that is switched off | unit + image | fail, 32 bugs, fixed, pass |
+| O-09 | displays, HDR, night light, sound, battery, power | area | the maths, every combination that rules another out, monitors that come and go | unit + image | fail, 24 bugs, fixed, pass |
+| O-10 | games, controllers, Windows programs, Steam and the other launchers | area | fake launchers, broken configuration, Wine in the image | unit + image | fail, 36 bugs, fixed, pass |
+| O-11 | Store, app permissions, updates | area | thousands of apps, no network, a full disk, a broken source | unit + image | fail, 23 bugs, fixed, pass |
+| O-12 | system scripts, services, first start, uninstalling, reset | area | systemd units, polkit helpers with 1400 hostile argument lists, the live system | unit + image + VM | fail, 17 bugs, fixed, pass |
+| O-13 | BugOS Switch (the Windows tool) and bringing files over | area | the helpers and the import on Linux; PowerShell only read | unit | fail, 22 bugs, fixed, pass; part not done, see below |
+| O-14 | a network drive or a phone that does not answer | promise | a stand-in for a silent drive: every program, every page of Settings and what runs at sign-in | unit | fail B606, B630, B684, B723 to B740, fixed, pass |
+| O-15 | every open window follows light, dark and contrast | promise | 31 states of the apps, switched while open | unit | fail B715, B741, fixed, pass |
+| O-16 | speed | budget | Files with 10,000 files: 3.0 s before, 2.4 s now, hidden files on and off 2.2 s before, 0.1 s now; Settings 0.45 s with a silent network drive | manual | fail B728, B684, fixed, pass |
 
 auto: `e2e` (a Playwright spec), `unit` (the repo's own test scripts) or `manual`. result: `pass`, `fail B003` or `skipped: why`.
 
+O-01 to O-13 hold 543 of the 711 bugs. The others: 16 on the website, and 152 found while whole programs ran, in the real image, in the
+virtual computer and while repairing.
+
 ## Not tested
 
-- The OS on real hardware or in a VM: the image was not built (no build without the owner's go). Every OS case ran in its test harness with fakes for KWin, kglobalaccel, polkit and PAM.
-- test_edges, test_accessible_names, test_design_rules, test_teksteditor, test_print and test_pdf: this machine has no QtPdf; CI runs them.
-- test_plymouth: needs Plymouth's tools; CI runs it.
-- Memory on Python 3.14 (Fedora 44): measured on 3.12 with PySide6 6.12; one 3.12-only growth (interned /proc paths) is flat on 3.13 and later.
-- The shell with real KWin windows, LayerShellQt, PipeWire thumbnails and GPU textures: the test model and Qt 6.12 offscreen stood in (Fedora ships Qt 6.10).
-- Notifications: whether the shell's popups follow "Big letters" and "Mute notification sounds" was not traced.
-- above level 4: every route in every state, hostile input on every field, two tabs at once, time zones and summer time, each spec run three times.
+- Real hardware. The computers here have no graphics card, sound card, Wi-Fi, Bluetooth or battery, and the virtual computer runs without
+  KVM (every instruction is imitated). So not seen: games on a real graphics card, HDR and adaptive sync, Nvidia with Secure Boot (B037,
+  B158, B388), sleep and wake up, a monitor that is unplugged, controllers, a fingerprint reader, a Bluetooth headset, a Wi-Fi network, a
+  touchpad, a label printer, a full installation on a disk (B185). Their code ran against stand-ins. The "Beta" labels stay until the owner
+  has seen these work.
+- A real NAS and a real phone: a stand-in for a drive that does not answer took their place. KDE Connect with a phone, a real Android.
+- Real accounts: OneDrive, Google Drive, Steam, Heroic, Lutris. A recording onto a disk that runs full while it goes on.
+- BugOS Switch on Windows itself, and the warning that Windows shows for a program without a known maker. The review of
+  windows-switch/BugOS-Switch.ps1, of what Switch takes along of a browser, and of the app for the Windows virtual machine stopped halfway:
+  the model that did it refused to go on, by its own safety rules. Open leads: security.md, "Not checked".
+- iso.yml and website-host.yml on GitHub: they publish, so they were read and tried in parts (the upload with the real lftp and OpenSSH).
+- The voice of a screen reader (Orca): the names that it reads are tested in every window, how it sounds is not.
+- Colour filters, inverted colours and the flash for a notification on a real screen: only their switches.
+- The shell itself is not run by test_shell.py inside the finished image on GitHub, only on the host: five of its checks expect a computer without KDE or another Qt (C-04).
+- Google's own client number for BugOS (rclone's shared one is being retired): needs an account of the owner.
 
 ## Result
 
-Cases: 30 run, 30 passed after the fixes (21 failed first), 0 skipped.
-Bugs (the counts `../forge-check/bugs.py` prints): 0 critical, 1 high, 13 medium, 7 low;
-0 open, 21 fixed, 0 wontfix.
+Cases: 89 of the website (e2e, three times each) and 25 of the operating system (C-01 to C-05, V-01 to V-04, O-01 to O-16); 0 fail now, 0 skipped
+Bugs (the counts `../forge-check/bugs.py` prints): 12 critical, 73 high, 346 medium, 301 low;
+0 open, 732 fixed, 0 wontfix (21 of them from the round of 21 December; 711 new, B022 to B752).
 `python3 ../forge-check/bugs.py forge-work/bugs.md`: exit 0.
 The walk, round r2: 3 routes, 18 pages; findings left: 0 high, 0 medium, 0 low.
-Slowest page: S01-home at 390 px, LCP 276 ms; budget: the default; speed measured on the static files as served.
-Screenshots: shotcheck.py r1 r2: no layout change; the only pixels that moved are the footer language link (B003).
+Slowest page: /nl.html at 1440 px, light: largest text or picture after 300 ms, nothing jumps (0), 367 kB in 10 requests; budget: the default; speed measured on the static files as served.
+Screenshots: shotcheck.py r1 r2: the first 2400 px of 18 pages: 12 changed (the home pages, on purpose: B644 to B655, B661), 6 the same (404)
 `python3 ../forge-check/walkcheck.py forge-work/test/walk.json`: exit 0.
-Fixes you can see: 1 on the website, B003 in forge-work/test/shots/r1 and r2 (S01-home-390-light: 0.01%, box x 0 y 31749 w 390 h 59, on the footer language link); B001 and B002 change focus and names, not pixels, and their specs are the proof. The OS fixes (B004 to B012) show in the OS after the next update; their tests are the proof until then.
+Fixes you can see: changed.py on S01-home-390-light 36.40 %, S02-home-nl-390-dark 33.85 %, S01-home-1440-light 26.08 %: VISIBLE CHANGE; pictures in forge-work/test/shots/r1 (before) and r2 (after). What changed in BugOS itself shows after the next update.

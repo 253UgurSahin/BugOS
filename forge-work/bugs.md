@@ -2406,7 +2406,7 @@ steps: sign in to Cloud backup and let it make a backup; open Settings
 expected: All good: your files are backed up
 actual: No backup this week. You have not made a backup yet., every time you open Settings
 evidence: tools/test_settings.py
-fixed in: 5cda4b3
+fixed in: 5cda4b3 0968044
 
 ## B302 [low] [fixed] Home in Settings said 'All good' while the disk was full
 case: SET-25   screen: Settings, Home, For you   build: c96c04b0   browser: BugOS 2026.12.21 (Qt 6.11, offscreen)
@@ -5675,7 +5675,7 @@ steps: open Details in a window of 480 px high, with a photo with a long name.
 expected: everything can be read.
 actual: the lines lay over each other and over the buttons, and the end of the name was cut off.
 evidence: tools/test_fotos.py.
-fixed in: 47f9f53
+fixed in: 47f9f53 b270699
 
 ## B723 [medium] [fixed] The PDF reader does not open with a PDF on a network drive that is off
 
@@ -5857,10 +5857,113 @@ actual: it was chosen while the folder was still being read; the files that came
 evidence: tools/test_files.py; nine cases with 10,000 files, all in sight.
 fixed in: b0907aa
 
+## B743 [high] [fixed] After the build brought Fedora's updates, SELinux did not know the home folders any more
+
+case: V-04   screen: signing in to a new account; found in a virtual computer   build: 66113ff2 (this branch only, never published)   browser: Fedora 44, selinux-policy-targeted 44.13
+steps: build the image with build_files/updates.sh and look what label SELinux gives a home folder: matchpathcon /var/home/sam
+expected: user_home_dir_t, as in the base image. The rules of the new package are the ones in use.
+actual: default_t: with SELinux on, the sign-in screen may not write in the folder of a new account. The update of the package put its own list of places back, without what the base image had changed in it, and its new rules stayed in a folder that never reaches a computer.
+evidence: tools/test_edges.py (six cases), two checks in tools/test_image.sh, and updates.sh on the real base image: 375 packages updated, the right labels, 1274 of 1274 files with rules are the new ones. The build now stops when SELinux does not know the home folders.
+fixed in: a31acbf
+
+## B744 [low] [fixed] A PDF that is open keeps a light area next to its pages when you choose the dark theme
+
+case: V-02   screen: the PDF reader; found in a virtual computer   build: 66113ff2   browser: Qt 6.11.3, Plasma 6.8.4
+steps: open a PDF in the light theme and choose Dark mode in the quick menu.
+expected: the area next to the pages gets dark too.
+actual: it stayed light grey. KDE puts its own style in the open programs as well; when BugOS puts its own back, Qt gives the view the colours of before the change.
+evidence: tools/test_pdf.py.
+fixed in: 1fa5904
+
+## B745 [medium] [fixed] Alt + Shift + PrtSc does nothing when you let go of Shift first
+
+case: V-02   screen: the desktop, the shortcut that turns the contrast theme on and off; found in a virtual computer   build: 66113ff2   browser: Fedora 44, kernel 7.3.10
+steps: press Alt + Shift + PrtSc and let go of PrtSc, Shift and then Alt.
+expected: the contrast theme goes on, or off again.
+actual: nothing. The kernel keeps Alt + PrtSc to itself (an emergency key) until Alt goes up and then passes it on without Shift. Letting go of Alt first worked.
+evidence: tools/test_sneltoetsen.py H5, a check in tools/test_image.sh, and the same keys in the virtual computer before and after the setting.
+fixed in: 14da271
+
+## B746 [high] [fixed] Show desktop (Win + D) gives a black screen
+
+case: V-02   screen: the desktop; found in a virtual computer   build: 66113ff2   browser: Fedora 44, KWin 6.8.4
+steps: open a few windows and press Win + D.
+expected: the windows go away and you see the wallpaper, your icons and the taskbar. Alt + F4 on the desktop asks what to do.
+actual: a black screen without a taskbar. KWin hides every window that is not a desktop or a taskbar, and the shell did not say that it is one. The desktop did not listen to the keyboard either.
+evidence: tools/test_shell_dbus.sh, tools/test_shell.py, tools/test_kwin_bugos.py, and Win + D in the virtual computer before and after.
+fixed in: a3c4dcd
+
+## B747 [low] [fixed] On the Keyboard page the last letter of the hint in the test field is cut off in Dutch
+
+case: E-FIT-1   screen: Settings > Keyboard, the field to try the repeat of a key   build: 66113ff2   browser: Qt 6.12.1 and BugOS's own letters, as on GitHub
+steps: open Settings > Keyboard in Dutch on a computer that only has BugOS's own Inter.
+expected: "Houd hier een toets ingedrukt" fits in its field.
+actual: the text is two pixels wider than its room, so the last letter was cut.
+evidence: tools/test_native_layout.py with the letters and the Qt of GitHub.
+fixed in: c09658d
+
+## B748 [high] [fixed] The overview of your windows and the suggestions after a snap never work
+
+case: V-02   screen: the desktop, Win + W and Win + Tab, four fingers up, a window against the left or right edge; found in a virtual computer   build: 0a48864f   browser: Fedora 44, KWin 6.8.4
+steps: open two windows and press Win + W. Press Win + Left.
+expected: all open windows side by side, with search. After the snap: your other windows as suggestions for the other half.
+actual: nothing, on every computer. Both parts were in a folder where KWin never looks (kwin-wayland/effects). The tests loaded the files themselves, and the check of the image only asked whether they were there.
+evidence: tools/test_kwin_bugos.py, a check in tools/test_image.sh with KDE's own kpackagetool6, and both in the virtual computer before and after.
+fixed in: 020bd58
+
+## B749 [medium] [fixed] Without a graphics card there is no overview and there are no suggestions after a snap
+
+case: V-02   screen: the desktop in a virtual computer   build: 66113ff2   browser: Fedora 44, KWin 6.8.4
+steps: start BugOS in a virtual computer without a graphics card and press Win + W.
+expected: the overview opens.
+actual: nothing. KWin leaves out every effect that is written in QML or JavaScript when the processor draws the screen: 9 effects instead of 25.
+evidence: tools/test_kwin_bugos.py, a check in tools/test_image.sh, and the virtual computer before and after.
+fixed in: d566ae8
+
+## B750 [high] [fixed] With the overview open, a locked screen keeps showing your windows
+
+case: V-02   screen: the lock screen; found in a virtual computer   build: 66113ff2, after B748   browser: Fedora 44, KWin 6.8.4
+steps: open the overview with Win + W and lock the screen with Win + L.
+expected: the lock screen.
+actual: the last picture of the overview stayed, with the contents of your windows, also after the screen had been off. The computer was locked, but anyone who walked by could read along, and you did not see where to type your password. It never reached a computer: before B748 the overview did not open.
+evidence: tools/test_overview.py, tools/test_snap_assist.py, a check in tools/test_image.sh, and Win + L in the virtual computer before and after.
+fixed in: ee70bf2
+
+## B751 [medium] [fixed] Win + Tab goes to another window instead of opening the overview
+
+case: V-02   screen: the desktop, the keyboard; found in a virtual computer   build: 66113ff2, after B748   browser: Fedora 44, KWin 6.8.4
+steps: press Win + Tab.
+expected: the overview, as in Windows.
+actual: the same as Alt + Tab. KDE's own switcher asks for both keys, and KWin gives a key to the first that asks.
+evidence: tools/test_sneltoetsen.py, two checks in tools/test_image.sh, and the key in the virtual computer before and after.
+fixed in: 9904049
+
+## B752 [medium] [fixed] Hold Win + Tab a moment and the overview opens and closes again and again
+
+case: V-02   screen: the overview; found in a virtual computer   build: 66113ff2, after B751   browser: Fedora 44, KWin 6.8.4
+steps: press Win + Tab and hold the keys for a second or longer.
+expected: the overview opens and stays.
+actual: KWin repeats the shortcut while the keys are down, and every repeat opened or closed the overview.
+evidence: tools/test_overview.py; in the virtual computer held for 3 seconds and then pressed six times: right every time.
+fixed in: 0cce177
+
 ## To check
-- test_native_layout "T-FIT 1.25" failed once with 4 tests running at the same time (Task Manager's status text measured while it refreshed); it passes on its own and in CI (one test at a time).
-- Files drag image: a generic folder or paper drawing, not the item's own icon or thumbnail (cosmetic).
-- Files address bar: C:\Program Files\<name> says it does not exist; Programs has no folders by name (by design, tested in test_files_windows.py).
-- Website, dark first load: also fetches the 8 light screenshots (26 requests, 1.36 MB against 18 and 0.87 MB in light); within budget.
-- Website footer: the language link loses its underline (.voet-pagina a overrides .talen a); as before this run.
-- Notifications: whether the shell's popups follow "Big letters" and NotificationSoundsMuted was not traced.
+Seen in this round, small, and not repaired yet:
+- Photos writes "57 %" with a space in English.
+- Store: Enter on a row of the list on the left while you are searching does nothing.
+- Files: the page of an empty folder has no name for a screen reader; while you drag you see a general folder or paper, not the picture of the file itself.
+- Files, columns view: you cannot drop files in a column (so designed).
+- Task Manager, Performance: a disk that is plugged in later comes last with the Tab key.
+- Music: the country of a radio station is in English, also in Dutch.
+- The sentence about a network drive that does not answer comes late in a few rare places.
+- Settings can say "That did not work" on a very slow computer after a change of theme that did work.
+- Opening Start or a notification while the desktop is shown (Win + D) brings the windows back. KWin does that itself, in Plasma too.
+- Shut down, Restart and Sign out in Start do nothing on a computer so slow that KDE's own question needs more than 3 seconds. KDE sets that limit.
+- Sign out in the first seconds after signing in, while a service of the session is still starting, does nothing, and after that not at all in this
+  session: KDE refuses it (seen on a very slow computer only; there the starting takes minutes).
+- Sign-in screen: with the mouse on the picture of a person, the name in the small label lies over the edge of the password field.
+- Win + Shift + Tab still goes back through the windows, as Alt + Shift + Tab does.
+- Website: the language links in the footer have no underline, as the other links there.
+Ideas, not faults:
+- The keyboard on the screen (plasma-keyboard) takes 114 MB, also without a touch screen.
+- The signs on the taskbar for backups and phones start a small program every 20 seconds; the shell could look by itself.
