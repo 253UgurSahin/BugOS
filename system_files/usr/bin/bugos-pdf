@@ -155,6 +155,11 @@ class Beeld(QPdfView):
         self.setPalette(pal)
         self.viewport().update()
 
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.StyleChange:   # with another style Qt gives back the palette of before kleuren() (B744)
+            self.kleuren()
+
     # --------------------------------------------------------------------------------------------- waar staat wat
     def schermresolutie(self) -> float:
         scherm = QGuiApplication.primaryScreen()

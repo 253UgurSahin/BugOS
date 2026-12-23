@@ -1793,6 +1793,20 @@ for _dark in (False, True, False, _dark741):
     _bars741.append(wf.balk.geometry().getRect())
 klopt(len(set(_bars741)) == 1 and wf.balk.height() == 36, f"B741: the page and zoom controls do not jump when the theme changes ({_bars741})")
 
+# B744: the area next to the pages has the colour of the theme, also after KDE put its own style in the app while the theme changed
+# (BugOS puts Fusion back then, and Qt gives every part the palette again that it had before).
+_next744 = {}
+for _dark in (not _dark741, _dark741):
+    bugos_ui.zet_thema(_dark, app, contrast="")
+    QTest.qWait(50)
+    _now744 = wf.bladen()[0].beeld.viewport().grab().toImage().pixelColor(3, 3).name()
+    app.setStyle("Windows")
+    bugos_ui.zet_thema(_dark, app, contrast="")
+    QTest.qWait(50)
+    _next744["dark" if _dark else "light"] = (_now744, wf.bladen()[0].beeld.viewport().grab().toImage().pixelColor(3, 3).name())
+klopt(all(x == y for x, y in _next744.values()) and QColor(_next744["dark"][1]).lightness() < 60 < 200 < QColor(_next744["light"][1]).lightness(),
+      f"B744: the area next to the pages follows the theme, also when KDE changes the style of the app ({_next744})")
+
 # B521: without a PDF the bar at the top says which app it is, where the tabs are otherwise.
 klopt(not wf.titlebar.title.isVisible() and wf.tabs.isVisible(), "B521: with a PDF: the tabs")
 for _b in list(wf.bladen()):
