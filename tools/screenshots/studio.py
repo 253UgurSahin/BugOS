@@ -175,10 +175,8 @@ SCENES = {
     "switch": (SWITCH, [], {"BUGOS_SCHIJVEN": fake_drives}, None, None, None),
     # The stick that people download: it takes BugOS from the internet (tools/test_native_installer.py, B651).
     "live": (LIVE, [], {"BUGOS_STICK_MODUS": "online", "PATH": with_internet}, None, None, None),
-    # Files needs a home folder with example files: studio.sh starts it through explorer.sh.
-    "files": (FILES, [], {"BUGOS_RUIMTE": SPACE}, None, None, None),
-    "files-home": (FILES, ["~/Pictures/Holiday by the sea"],
-                   {"BUGOS_LSBLK": str(Path(__file__).with_name("no-drives.json")), "BUGOS_RUIMTE": SPACE}, None, None, None),
+    "files": (FILES, ["~/Pictures/Holiday by the sea"],
+              {"BUGOS_LSBLK": str(Path(__file__).with_name("no-drives.json")), "BUGOS_RUIMTE": SPACE}, None, None, None),
     "text": (TEXT, ["~/Documents/Weekend plan.txt", "~/Documents/garden_planner.py"], {}, None, None, None),
     "photos": (PHOTOS, ["~/Pictures/Holiday by the sea"], {}, None, None, None),
     "pdf": (PDF, ["~/Documents/Energy bill November.pdf"], {}, None, None, None),

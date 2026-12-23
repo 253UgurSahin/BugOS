@@ -71,11 +71,11 @@ echo "== The apps"
 # shellcheck disable=SC2016  # runs inside the container: $s and $th expand there
 # BugOS's own apps open the files of an English example home (sample_home.py: pictures, music, videos, documents).
 run "$IMAGE" 'python3 /repo/tools/screenshots/sample_home.py /tmp/home >/dev/null && export HOME=/tmp/home
-for s in welcome help help-crop settings power-crop store backup switch text photos pdf music videos archives \
+for s in welcome help help-crop settings power-crop store backup switch files text photos pdf music videos archives \
          calculator tasks chars print stopped; do
     for th in licht donker; do
-        name=$s-$([ $th = licht ] && echo light || echo dark)
-        case $s in *-crop) name=${s%-crop}-$([ $th = licht ] && echo light || echo dark)-crop;; esac
+        color=$([ $th = licht ] && echo light || echo dark)
+        case $s in *-crop) name=${s%-crop}-$color-crop;; files) name=explorer-$color;; *) name=$s-$color;; esac
         BUGOS_THEMA=$th timeout 90 python3 /repo/tools/screenshots/studio.py $s /out/$name.png 2>&1 | grep -E "^(ERROR|[a-z-]+: [0-9]+x)" || true
     done
 done'
@@ -85,23 +85,6 @@ echo "== The desktop with Start open, and Start and the quick menu by themselves
 run "$IMAGE" 'for th in light dark; do
     python3 /repo/tools/screenshots/shell_photo.py $th /out --app /out/store-$th.png 2>&1 | grep -E "^(Saved|QML:|Traceback|[A-Za-z]*Error)" || true
 done'
-to_webp   # Files shows a few of these
-
-echo "== Files (the file manager), in a home folder with example files (see explorer.sh)"
-for th in licht donker; do
-    name=explorer-$([ $th = licht ] && echo light || echo dark)
-    # explorer.sh starts "the program" as user bugie; here that program is the studio.
-    # tr: a checkout on Windows can have CRLF line endings, which bash does not accept.
-    # shellcheck disable=SC2016  # runs inside the container
-    run "$IMAGE" 'chmod 777 /out
-        tr -d "\r" < /repo/tools/screenshots/explorer.sh | sed "s#^REPO=.*#REPO=/repo#" > /tmp/explorer.sh
-        cat > /tmp/studio-files <<"EOF"
-#!/usr/bin/bash
-exec python3 /repo/tools/screenshots/studio.py files "$BUGOS_STUDIO_UIT" "$@"
-EOF
-        chmod 755 /tmp/studio-files
-        BUGOS_LSBLK=/repo/tools/screenshots/no-drives.json BUGOS_THEMA='"$th"' BUGOS_STUDIO_UIT=/out/'"$name"'.png timeout 120 bash /tmp/explorer.sh '"$th"' Pictures /tmp/studio-files 2>&1 | grep -E "^(ERROR|files:|Traceback)" || true'
-done
 
 echo "== The live stick"
 run "$LIVE_IMAGE" 'BUGOS_THEMA=donker timeout 90 python3 /repo/tools/screenshots/studio.py live /out/live.png 2>&1 | grep -E "^(ERROR|live:)" || true'

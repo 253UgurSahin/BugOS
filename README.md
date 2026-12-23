@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/banner.webp" width="900" alt="BugOS: the computer that just works. A laptop showing the BugOS desktop on a dark background.">
+  <img src="docs/images/banner.webp" width="900" alt="BugOS: the computer that just works. Below it a laptop with the BugOS desktop.">
 </p>
 
 <p align="center">
@@ -81,7 +81,7 @@ Did something go wrong after an update? Then you go back to yesterday's version 
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="website/assets/explorer-dark.webp">
-        <img src="website/assets/explorer-light.webp" alt="Files, the BugOS file manager, showing the Pictures folder">
+        <img src="website/assets/explorer-light.webp" alt="Files, the BugOS file manager, showing a folder with holiday photos">
       </picture>
       <p align="center"><b>Files</b>: your photos and documents, just like in Windows</p>
     </td>

@@ -78,8 +78,8 @@
    ">Gebouwd op Universal Blue, Fedora en KDE</li>"
   ],
   [
-   "The BugOS desktop: the start menu with a 'Good morning' greeting, pinned apps and recently opened files, in front of the BugOS Store, with the taskbar below, on the red Dot wallpaper.",
-   "Het BugOS-bureaublad: het startmenu met de groet 'Good morning', vastgezette apps en recent geopende bestanden, voor de BugOS Winkel, met de taakbalk eronder, op de rode Dot-achtergrond."
+   "The BugOS desktop: the start menu with a search box, pinned apps, recommended files and the apps you used last, in front of the BugOS Store, with the taskbar below, on the red Dot wallpaper.",
+   "Het BugOS-bureaublad: het startmenu met een zoekvak, vastgezette apps, aanbevolen bestanden en de apps die je het laatst gebruikte, voor de BugOS Winkel, met de taakbalk eronder, op de rode Dot-achtergrond."
   ],
   [
    "<b>Updated yesterday</b><small>Nothing for you to do.</small>",
@@ -190,8 +190,8 @@
    "BugOS gooit nooit zomaar iets weg. Ook niet tijdens een back-up of een update."
   ],
   [
-   "BugOS Welcome, step 3 of 6: Light or dark? Two big cards to choose from.",
-   "BugOS Welkom, stap 3 van 6: Licht of donker? Twee grote kaarten om uit te kiezen."
+   "BugOS Welcome, step 4 of 7: Light or dark? Two big cards to choose from.",
+   "BugOS Welkom, stap 4 van 7: Licht of donker? Twee grote kaarten om uit te kiezen."
   ],
   [
    "An example: BugOS Welcome, the first time you turn on BugOS.",
@@ -222,8 +222,8 @@
    ">Automatische updates<"
   ],
   [
-   "Settings, Updates: the 'Automatic updates' switch is on.",
-   "Instellingen, Updates: de schakelaar 'Automatische updates' staat aan."
+   "Settings, Updates: BugOS 2026.12.9 is ready, with a Restart now button and a list of what is new. The 'Automatic updates' switch is on.",
+   "Instellingen, Updates: BugOS 2026.12.9 staat klaar, met een knop om opnieuw op te starten en een lijst van wat er nieuw is. De schakelaar 'Automatische updates' staat aan."
   ],
   [
    "<h3>The printer is acting up.</h3>",
@@ -238,8 +238,8 @@
    ">Hulp met één klik<"
   ],
   [
-   "Troubleshoot in Settings: No problems found, with every troubleshooter (internet, Wi-Fi, Bluetooth, sound, printer, storage, updates and more) and its state.",
-   "Probleemoplossing in Instellingen: Geen problemen gevonden, met elke probleemoplosser (internet, wifi, bluetooth, geluid, printer, opslag, updates en meer) en de stand ervan."
+   "Troubleshoot in Settings: 2 problems found. The sound is muted, with an Unmute button next to it, and the computer starts slowly. The troubleshooters are below, with internet and Wi-Fi first.",
+   "Probleemoplossing in Instellingen: 2 problemen gevonden. Het geluid staat uit, met een knop ernaast om het weer aan te zetten, en de computer start traag op. Daaronder staan de probleemoplossers, met internet en wifi vooraan."
   ],
   [
    "<h3>The holiday photos.</h3>",
@@ -266,8 +266,8 @@
    ">De BugOS Winkel<"
   ],
   [
-   "The BugOS Store with recommended apps: Firefox, LibreOffice, VLC and Steam are installed, Spotify has an Install button.",
-   "De BugOS Winkel met aanbevolen apps: Firefox, LibreOffice, VLC en Steam zijn geïnstalleerd, Spotify heeft een knop Installeren."
+   "The BugOS Store with popular apps: LibreOffice, VLC and Steam are installed, Thunderbird, OBS Studio and Spotify have an Install button.",
+   "De BugOS Winkel met populaire apps: LibreOffice, VLC en Steam zijn geïnstalleerd, Thunderbird, OBS Studio en Spotify hebben een knop Installeren."
   ],
   [
    "<h3>Time to game.</h3>",
@@ -398,8 +398,8 @@
    "Open het startmenu en typ wat je zoekt: een app of een instelling."
   ],
   [
-   "The start menu: a greeting, a search box for apps and settings, pinned apps, recently opened files, and buttons to lock, sign out, restart and shut down.",
-   "Het startmenu: een groet, een zoekvak voor apps en instellingen, vastgezette apps, recent geopende bestanden, en knoppen om te vergrendelen, af te melden, opnieuw op te starten en uit te zetten."
+   "The start menu: a search box for apps and settings, pinned apps, recommended files, the apps you used last, and at the bottom your name, a lock button and a power button.",
+   "Het startmenu: een zoekvak voor apps en instellingen, vastgezette apps, aanbevolen bestanden, de apps die je het laatst gebruikte, en onderaan je naam, een knop om te vergrendelen en een aan-uitknop."
   ],
   [
    "<h3>Windows programs</h3>",
@@ -430,20 +430,20 @@
    "Neem je documenten, foto's, bladwijzers en zelfs je achtergrond mee uit Windows."
   ],
   [
-   "Your files from Windows: documents, bookmarks and wallpaper, put back from the USB stick with one button.",
-   "Je bestanden uit Windows: documenten, bladwijzers en achtergrond, met één knop teruggezet van de USB-stick."
+   "Switch: bring everything from your old PC. The USB stick with your files is chosen, and there is one button, Transfer.",
+   "Overstap: haal alles van je oude pc. De USB-stick met je bestanden is gekozen, en er is één knop om alles over te zetten."
   ],
   [
    "<h3>Settings in plain words</h3>",
    "<h3>Instellingen in gewone woorden</h3>"
   ],
   [
-   "Everything in one place, in everyday words. The switches you use most are right at the top.",
-   "Alles op één plek, in woorden van elke dag. De schakelaars die je het meest gebruikt staan bovenaan."
+   "Everything in one place, in everyday words. The first page shows what needs your attention.",
+   "Alles op één plek, in woorden van elke dag. De eerste pagina laat zien wat je aandacht nodig heeft."
   ],
   [
-   "Settings: ten groups in the sidebar, switches for night light and dark, a volume slider and a list of all settings with a short explanation each.",
-   "Instellingen: tien groepen in de zijbalk, schakelaars voor nachtlicht en donker, een volumeschuif en een lijst van alle instellingen met elk een korte uitleg."
+   "Settings: your account, cards for Wi-Fi, battery, storage and updates, and two suggestions: restart for an update, and make a backup. All groups of settings are in the sidebar.",
+   "Instellingen: je account, kaarten voor wifi, accu, opslag en updates, en twee suggesties: opnieuw opstarten voor een update, en een back-up maken. Alle groepen instellingen staan in de zijbalk."
   ],
   [
    "<h3>In your language</h3>",
