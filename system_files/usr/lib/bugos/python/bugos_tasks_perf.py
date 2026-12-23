@@ -25,7 +25,7 @@ from bugos_tasks_kit import (
     PAGE_WIDTH, PAGE_MARGINS, HeroCard, StatCard, TmCard, clip_corners, meter_kleur, tabular_figures,
     draw_graph, whole_percent,
 )
-from bugos_ui import K, Knop, Melding, Plooi, Schuif, label, platte_tip, px, t
+from bugos_ui import TAAL, K, Knop, Melding, Plooi, Schuif, label, platte_tip, px, t
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath
 from PySide6.QtWidgets import (
@@ -39,6 +39,14 @@ NO_LIMIT = 16777215   # Qt's QWIDGETSIZE_MAX, which PySide6 does not have
 def per_second(n: float) -> str:
     """'1.2 MB/s', '512 bytes/s' (numbers, also when it is quiet: this is the advanced view)."""
     return bt.maat(max(n, 0.0)) + "/s"
+
+
+def tile_speed(n: float) -> str:
+    """A speed in a tile: from kB up ('0.5 kB/s'). '512 bytes/s' twice was wider than the column of tiles."""
+    if n >= 1000:
+        return per_second(n)
+    number = f"{max(n, 0.0) / 1000:.1f}".removesuffix(".0")
+    return (number.replace(".", ",") if TAAL == "nl" else number) + " kB/s"
 
 
 def percent(n: float | None) -> str:
@@ -997,7 +1005,7 @@ class PerformanceView(QWidget):
             paneel, tegel = self.panelen[sleutel], self.tegels[sleutel]
             paneel.grafiek.voeg_toe(a.get("rx", 0.0), a.get("tx", 0.0), moment=nu)
             tegel.grafiek.voeg_toe(a.get("rx", 0.0), a.get("tx", 0.0), moment=nu)
-            tegel.set_numbers(f"↓ {per_second(a.get('rx', 0.0))}", f"↑ {per_second(a.get('tx', 0.0))}")
+            tegel.set_numbers(f"↓ {tile_speed(a.get('rx', 0.0))}", f"↑ {tile_speed(a.get('tx', 0.0))}")
             paneel.held.zet_getal(per_second(a.get("rx", 0.0)),
                                   t(f"ontvangen · {per_second(a.get('tx', 0.0))} verzonden",
                                     f"received · {per_second(a.get('tx', 0.0))} sent"))

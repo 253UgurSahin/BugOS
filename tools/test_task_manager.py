@@ -2287,6 +2287,16 @@ try:
     klopt([x[:2] for x in _seen673] == [(False, 1), (True, 3), (True, 2), (False, 1)] and all(all(x[2:]) for x in _seen673),
           f"B673: Performance: the tiles next to the cards, or small and above them in a narrow window, always in the same "
           f"order (also a disk that came later), nothing cut off ({_seen673})")
+    # B678: a quiet network ('512 bytes/s' twice) made every tile wider than their column: all were cut off.
+    _wide678 = {}
+    for _n in (0.0, 1.0, 512.0, 999.0, 1500.0, 999_900.0, 123_456_789.0):
+        _view673.bijwerken(dict(_tu2.voorbeeld_meting(5), nets={"wlp2s0": {"rx": _n, "tx": _n}}), {})
+        _wacht()
+        _tile = next(t for s, t in _view673.tegels.items() if s.startswith("net:"))
+        _wide678[_tile.waarde.text()] = (_tile.width() <= _px(_tp.PerformanceView.TILES), _tile.waarde.width()
+                                         >= _tile.waarde.sizeHint().width())
+    klopt(all(a and b for a, b in _wide678.values()) and "↓ 0,5 kB/s  ↑ 0,5 kB/s" in _wide678 and "↓ 0 kB/s  ↑ 0 kB/s" in _wide678,
+          f"B678: Performance: the network's tile fits the column of tiles at every speed ({_wide678})")
     _houder.close()
     _houder.deleteLater()
     app.processEvents()
