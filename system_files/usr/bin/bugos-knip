@@ -1392,7 +1392,9 @@ class Bewerker(QWidget):
 
     def open_file(self, pad: Path) -> bool:
         """An existing picture (the 'Screenshot' notification, bugos-knip --bewerk): drawing on it saves into that same
-        file and copies it again. Opening alone changes nothing. False when it is not a picture."""
+        file and copies it again. Opening alone changes nothing. False when there is no picture to open."""
+        if no_answer(ask(pad, patience=ANSWER)):      # a drive that is off: this window would wait for it
+            return False
         beeld = bugos_pictures.read(pad, drawings=False)
         if beeld.isNull():
             return False

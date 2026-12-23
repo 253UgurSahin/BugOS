@@ -1086,7 +1086,8 @@ klopt(_label == (True, False, "Gekopieerd (bewaren lukte niet; kies Opslaan alsâ
 _notifier.cards.clear()
 timed(lambda: knip.bewerk(_there / "weg.png"))
 _said = [card[2] for card in _notifier.cards]
-klopt(_said == ["'weg.png' staat op een schijf die niet reageert."] and _times[-1] < 0.5, f"B714: ... and a click on its card ({_said})")
+klopt(_said == ["'weg.png' staat op een schijf die niet reageert."] and _times[-1] < 0.5 and not _nas.questions,
+      f"B714: ... and a click on its card ({_said}, {_nas.questions})")
 _begin: list[str] = []
 _elsewhere = [str(TMP / "nas" / "zelf.png"), str(TMP / "hier.png")]
 sys.modules["bugos_kiezer"] = types.SimpleNamespace(bewaar_als=lambda _p, _t, begin, *_a, **_k: _begin.append(begin) or _elsewhere[0])
