@@ -1936,7 +1936,7 @@ class _NepTeller:
 _bw = open_venster(bb)
 _bw.teller = _NepTeller()
 _bw.sluit_na = False   # weer geopend: luister() zette dit terug
-_bw.geteld(SCHIJF, [], False, 5 * 1024**3, 0)
+_bw.geteld(_bw.teller, False, 5 * 1024**3, 0)
 _tk = _bw.melding.tekst.text()
 klopt("ruimte" not in _tk and "Gestopt" in _tk and _bw.isVisible(),
       f"U234: tellen gestopt en Back-up weer geopend: geen valse 'te weinig ruimte' ({_tk!r})")

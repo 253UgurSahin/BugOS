@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, "/usr/lib/bugos/python")
 
+import bugos_files_silent as silent  # noqa: E402
 from bugos_base import computer_folder, computer_id, thread_run, without_id  # noqa: E402
 from bugos_cloud import folder_label, missing_text  # noqa: E402
 from bugos_ui import CONFIG, platte_tip, t  # noqa: E402
@@ -60,7 +61,24 @@ def gebruikersmap(xdg: str, standaard: str) -> Path:
 
 
 def bron_mappen() -> list[Path]:
-    return [p for p in (gebruikersmap(x, s) for x, s in MAPPEN) if p.is_dir()]
+    return [p for p in (gebruikersmap(x, s) for x, s in MAPPEN) if here(p)]
+
+
+ANSWER = 1.5   # seconds that a drive gets for something you just asked for in the window
+
+
+def asked(path: Path, work, otherwise=None, patience: float = 0.0):
+    """work(path), or otherwise when its drive does not answer: one over the network can be off (B733). patience: so many seconds
+    in all, since it stopped answering. Without it as few as a window can wait without anybody noticing."""
+    if patience:
+        silent.answers_within(path, patience - silent.silent_for(path))
+    found = silent.ask(path, work, patience or None)
+    return otherwise if found is None or isinstance(found, OSError) else found
+
+
+def here(folder: Path) -> bool:
+    """Is this folder of yours here? Not for the window itself: a drive that sleeps gets the time to wake up."""
+    return asked(folder, Path.is_dir, False, silent.SLEEPS)
 
 
 def missing_folders(doel: Path) -> list[str]:
@@ -69,7 +87,7 @@ def missing_folders(doel: Path) -> list[str]:
     eerder, thuis, weg = _lees_lijstje(doel), Path.home(), []
     for xdg, standaard in MAPPEN:
         m = gebruikersmap(xdg, standaard)
-        if not m.is_dir() and (xdg in eerder or m.is_symlink() or thuis not in m.parents):
+        if (xdg in eerder or m.is_symlink() or thuis not in m.parents) and not here(m):
             weg.append(folder_label(xdg))
     return weg
 
@@ -82,7 +100,7 @@ def schrijf_lijstje(doel: Path) -> None:
     terugzetten in de juiste map, ook als de nieuwe computer Engels is ('Pictures')."""
     # What an earlier backup put there stays in the list, also when that folder is not here now (B172).
     lijstje = {x: naam for x, naam in _lees_lijstje(doel).items() if x in dict(MAPPEN) and isinstance(naam, str)}
-    lijstje.update({x: m.name for x, s in MAPPEN if (m := gebruikersmap(x, s)).is_dir()})
+    lijstje.update({x: m.name for x, s in MAPPEN if here(m := gebruikersmap(x, s))})
     lijstje["computer"] = computer_id()   # whose folder this is (B168)
     try:
         (doel / LIJSTJE).write_text(json.dumps(lijstje, ensure_ascii=False))
@@ -146,7 +164,7 @@ def een_terug_doel(bron: Path, ding: Path, thuis: Path) -> Path | None:
     if not rel.parts or rel.parts[0].startswith(".") or rel.parts[0] == LIJSTJE:
         return None
     doel = _doelmap(rel.parts[0], _soort_van(bron), thuis).joinpath(*rel.parts[1:])
-    return vrije_naam(doel)
+    return asked(doel, vrije_naam, None, ANSWER)
 
 
 def _no_programs(ding: Path) -> list[str]:
@@ -171,7 +189,7 @@ def een_terug_opdracht(ding: Path, doel: Path) -> list[str]:
 def schijven() -> list[Path]:
     """Alle aangesloten USB-schijven en losse schijven waarop je mag schrijven."""
     if os.environ.get("BUGOS_SCHIJVEN"):  # voor tests en screenshots
-        return [Path(p) for p in os.environ["BUGOS_SCHIJVEN"].split(":") if Path(p).is_dir()]
+        return [Path(p) for p in os.environ["BUGOS_SCHIJVEN"].split(":") if silent.is_folder(p)]
     # Een stick die er net in zit, is nog dicht (KDE opent hem niet vanzelf): eerst openzetten (U139).
     try:
         import bugos_drives
@@ -349,6 +367,7 @@ def zelfde_stick(station: str, voor: tuple, mag_open: bool = False) -> bool:
 # De naam die een stick krijgt na het klaarmaken of leegmaken. exFAT: hoogstens 11 tekens (zo staat het in
 # bugos_drives.MAX_NAAM: udisks weigert een langere naam, en dan mislukt het formatteren).
 BACKUP_NAAM = ("Back-up", "Backup")
+SEEN: dict[Path, Path | None] = {}   # (see schijven_in)
 
 
 def schijven_in(basissen, is_koppel=os.path.ismount) -> list[Path]:
@@ -368,13 +387,8 @@ def schijven_in(basissen, is_koppel=os.path.ismount) -> list[Path]:
         except OSError:
             continue
         for p in kandidaten:
-            try:
-                if not (p.is_dir() and os.access(p, os.W_OK) and is_koppel(p)):
-                    continue
-                echt = p.resolve()
-            except OSError:   # een stick die net uitgetrokken wordt
-                continue
-            if echt not in gezien:
+            echt = silent.latest(SEEN, p, lambda p: p.resolve() if p.is_dir() and os.access(p, os.W_OK) and is_koppel(p) else None)
+            if echt is not None and echt not in gezien:   # (None too: een stick die net uitgetrokken wordt)
                 gezien.add(echt)
                 gevonden.append(p)
     return gevonden
@@ -382,10 +396,7 @@ def schijven_in(basissen, is_koppel=os.path.ismount) -> list[Path]:
 
 def _echt(pad) -> str:
     """Het echte pad (zonder koppelingen zoals /media -> run/media), om plekken te vergelijken (D-11)."""
-    try:
-        return str(Path(pad).resolve())
-    except (OSError, RuntimeError):
-        return str(pad)
+    return str(silent.real(pad))
 
 
 LAATSTE_INTERNE: set[str] = set()   # de schijven in de computer, van de laatste keer kijken
@@ -404,7 +415,7 @@ def zonder_interne(paden: list[Path], interne: set[str]) -> list[Path]:
     Staat er al een back-up op een schijf in de computer (van vroeger)? Dan blijft hij, om terug te zetten (U231)."""
     # Vergelijken op het echte pad: /media/<jij>/X is dezelfde schijf als /run/media/<jij>/X (D-11).
     echt_intern = {_echt(i) for i in interne}
-    return [p for p in paden if _echt(p) not in echt_intern or backups_op(p)]
+    return [p for p in paden if _echt(p) not in echt_intern or asked(p, backups_op)]
 
 
 def alleen_terugzetten(schijf: Path) -> bool:
@@ -679,13 +690,13 @@ def uitslag(code: int, cmd: list[str], uitvoer: str = "") -> str:
         return "alleen-lezen"
     if code in GOED:
         return "goed"
-    try:
-        weg = not Path(cmd[-2]).exists()
-    except OSError:   # een stick die eruit is, kan ook een leesfout geven
-        weg = True
-    if weg:
+    # (een stick die eruit is, kan ook een leesfout geven)
+    if asked(Path(cmd[-2]), os.stat, patience=ANSWER) is None:
         return "weg"
     return "deels" if code in DEELS else "fout"
+
+NO_DRIVE = t("De schijf reageert niet. Zit hij er nog in? Probeer het opnieuw.",
+             "The drive does not respond. Is it still plugged in? Try again.")
 
 ALLEEN_LEZEN = t("Op deze schijf kan niets geschreven worden (hij is beveiligd tegen schrijven, of er zit een fout op). "
                  "Kies een andere schijf, of kijk hem na op een andere computer.",
@@ -742,9 +753,10 @@ def kies_in_backup(ouder, bron: Path) -> Path | None:
     gewone 'Openen'-dialoog: die kiest óf een bestand óf een map, en laat je overal heen bladeren, ook buiten de
     back-up). Alleen de back-up zelf is te zien; het lijstje van BugOS en verborgen bestanden niet.
     Geeft het gekozen pad, of None (Annuleren)."""
+    from bugos_files_links import waiting_text
+    from bugos_files_tree import FileTree
     from bugos_ui import Knop, label
-    from PySide6.QtCore import QDir, QSortFilterProxyModel
-    from PySide6.QtWidgets import QDialog, QFileSystemModel, QHBoxLayout, QTreeView, QVBoxLayout
+    from PySide6.QtWidgets import QDialog, QHBoxLayout, QTreeView, QVBoxLayout
 
     dlg = QDialog(ouder)
     dlg.setObjectName("venster")
@@ -757,29 +769,22 @@ def kies_in_backup(ouder, bron: Path) -> Path | None:
                           "iets met die naam, dan krijgt het een (2) erachter. Er wordt niets overschreven.",
                           "Choose what to restore from '{naam}'. It goes to the same place on your computer; if "
                           "something with that name is already there, it gets a (2) after it. Nothing is "
-                          "overwritten.").replace("{naam}", mooie_naam(bron)), wrap=True))
-    model = QFileSystemModel(dlg)
-    model.setFilter(QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot)   # zonder verborgen bestanden
-    model.setRootPath(str(bron))
-
-    class Zonder(QSortFilterProxyModel):
-        """Het lijstje van BugOS (bugos-mappen.json) hoort bij de back-up, niet bij je bestanden: niet tonen."""
-
-        def filterAcceptsRow(self, rij, ouder_index):  # noqa: N802
-            index = self.sourceModel().index(rij, 0, ouder_index)
-            return not (self.sourceModel().fileName(index) == LIJSTJE
-                        and Path(self.sourceModel().filePath(index)).parent == bron)
-
-    proxy = Zonder(dlg)
-    proxy.setSourceModel(model)
+                          "overwritten.").replace("{naam}", asked(bron, mooie_naam, bron.name)), wrap=True))
     boom = QTreeView()
-    boom.setModel(proxy)
-    boom.setRootIndex(proxy.mapFromSource(model.index(str(bron))))
-    for kolom in (1, 2, 3):   # alleen de naam: grootte, soort en datum maken het druk
-        boom.hideColumn(kolom)
-    boom.setHeaderHidden(True)
     boom.setAccessibleName(t("Bestanden en mappen in de back-up", "Files and folders in the backup"))
     lay.addWidget(boom, 1)
+    no_drive = label("", "klein", narrowest=200)   # (a backup can be on a network drive)
+    no_drive.hide()
+    lay.addWidget(no_drive)
+    # Het lijstje van BugOS (bugos-mappen.json) hoort bij de back-up, niet bij je bestanden: niet tonen.
+    model = FileTree(boom, leave_out=lambda path: path == str(bron / LIJSTJE))
+
+    def trouble(text: str) -> None:
+        no_drive.setText(text if text in ("", waiting_text()) else NO_DRIVE)
+        no_drive.setVisible(bool(text))
+
+    model.trouble.connect(trouble)
+    model.open(bron)
     rij = QHBoxLayout()
     rij.addStretch(1)
     annuleer = Knop(t("Annuleren", "Cancel"), "rand")
@@ -792,7 +797,7 @@ def kies_in_backup(ouder, bron: Path) -> Path | None:
 
     def keuze() -> Path | None:
         index = boom.currentIndex()
-        return Path(model.filePath(proxy.mapToSource(index))) if index.isValid() else None
+        return Path(model.filePath(index)) if index.isValid() else None
 
     boom.selectionModel().currentChanged.connect(lambda *_: kies.setEnabled(keuze() is not None))
 
@@ -804,9 +809,8 @@ def kies_in_backup(ouder, bron: Path) -> Path | None:
 
     kies.clicked.connect(klaar)
     annuleer.clicked.connect(dlg.reject)
-    dlg.kies, dlg.boom, dlg.model, dlg.proxy = kies, boom, model, proxy   # voor de test
+    dlg.kies, dlg.boom, dlg.model, dlg.no_drive = kies, boom, model, no_drive   # voor de test
     dlg.exec()
-    # Netjes opruimen: QFileSystemModel kijkt op de achtergrond naar de map; dat stopt met het venster.
     dlg.deleteLater()
     return gekozen[0] if gekozen else None
 
@@ -831,20 +835,30 @@ def venster() -> int:
 
         klaar = Signal(bool, object, object)  # past, nodig, vrij (object: getallen boven de 2 GB)
 
-        def __init__(self, schijf: Path, mappen: list[Path], doel: Path):
+        def __init__(self, schijf: Path):
             super().__init__()
-            self.schijf, self.mappen, self.doel = schijf, mappen, doel
-            self.stop = threading.Event()
+            self.schijf, self.stop = schijf, threading.Event()
+            self.doel: Path | None = None       # the folder of this backup, when it could be made
+            self.mappen: list[Path] = []
+            self.missing: list[str] = []        # the names of your folders that cannot go along
 
         dubbel: dict = {}  # per map: wat niet mee kan omdat de schijf geen hoofdletters kent
 
         @thread_run(failed=lambda self: self.klaar.emit(False, 0, -1))
         def run(self) -> None:
             try:
-                past, nodig, vrij = ruimte_genoeg(self.schijf, self.mappen, self.doel, self.stop)
-                self.dubbel = dubbel_op_schijf(self.schijf, self.mappen, self.doel)
+                doel, self.mappen = backup_doel(self.schijf), bron_mappen()
+                past, nodig, vrij = ruimte_genoeg(self.schijf, self.mappen, doel, self.stop)
+                self.dubbel = dubbel_op_schijf(self.schijf, self.mappen, doel)
             except OSError:  # de schijf is er intussen uit
                 past, nodig, vrij = False, 0, -1
+            if past and not self.stop.is_set():
+                try:
+                    doel.mkdir(parents=True, exist_ok=True)
+                    schrijf_lijstje(doel)
+                    self.missing, self.doel = missing_folders(doel), doel
+                except OSError:
+                    pass   # (geteld() says it)
             self.klaar.emit(past, nodig, vrij)
 
     def wat_mee_gaat() -> QWidget:
@@ -1099,10 +1113,12 @@ def venster() -> int:
             self.wachtrij: list[list[str]] = []
             self.nu: list[str] = []     # de opdracht die nu loopt
             self.deels: list[str] = []  # mappen waarvan een paar bestanden niet mee konden
-            self.proces = QProcess(self)
-            self.proces.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
-            self.proces.readyReadStandardOutput.connect(self.lees)
-            self.proces.finished.connect(self.klaar_met_een)
+            self.proces = self.new_process()
+            self.left: list = []        # what still waits for a drive that does not answer: the window went on without it
+            self.stopping = QTimer(self)
+            self.stopping.setSingleShot(True)
+            self.stopping.timeout.connect(self.leave_it)
+            self.known: dict[Path, tuple[str, bool] | None] = {}   # per drive: its line, and whether there is a backup on it
             self.stand: dict = {"klus": "", "schijf": None}
             self.sluit_na = False  # het venster ging dicht tijdens het kopiëren: sluiten zodra het klaar is
             self.gestopt = False   # de gebruiker koos 'Nu stoppen'
@@ -1147,7 +1163,7 @@ def venster() -> int:
                 return
             s = self.gekozen()
             self.maak.setEnabled(s is not None and not alleen_terugzetten(s))
-            self.terugzetten.setEnabled(s is not None and bool(backups_op(s)))
+            self.terugzetten.setEnabled((self.known.get(s) or ("", False))[1])
             self.een_terug.setEnabled(self.terugzetten.isEnabled())
             # Leegmaken alleen voor een stick, externe schijf of SD-kaart die het systeem niet zelf gebruikt.
             self.wis_gekozen.setVisible(s is not None and gekozen_stick(s, LAATSTE_LIJST) is not None)
@@ -1158,10 +1174,13 @@ def venster() -> int:
                 return
             items = []
             for s in schijven():
-                extra = schijf_info(s)
+                known = silent.latest(self.known, s, lambda s: (schijf_info(s), bool(backups_op(s))))
+                if known is None:   # (it went away just now)
+                    continue
+                extra, has_backup = known
                 if alleen_terugzetten(s):
                     extra += t("  ·  zit in de computer: alleen terugzetten", "  ·  inside the computer: restore only")
-                elif backups_op(s):
+                elif has_backup:
                     extra += t("  ·  heeft al een back-up", "  ·  already has a backup")
                 items.append((str(s), s.name, extra))
             self.kiezer.zet(items)
@@ -1471,12 +1490,13 @@ def venster() -> int:
 
         def stop(self, gelukt: bool) -> None:
             self.stap_nr = 0
+            self.stopping.stop()
             self.balk.setValue(100 if gelukt else self.balk.value())
             # Back to choosing a drive, where the outcome ('Done! …' or what went wrong) is said.
             self.views.setCurrentIndex(0)
             self.knoppen_rij.show()
             self.kiezer.setEnabled(True)
-            self.knoppen()
+            self.ververs_schijven()
             if self.sluit_na:
                 QTimer.singleShot(0, self.close)
 
@@ -1518,7 +1538,7 @@ def venster() -> int:
                 # Nog aan het tellen (er is nog niets gekopieerd): stop het tellen, en sluit daarna.
                 e.ignore()
                 self.sluit_na = True
-                self.teller.stop.set()
+                self.stop_nu()
                 return
             if self.proces.state() == QProcess.ProcessState.NotRunning:
                 super().closeEvent(e)
@@ -1529,10 +1549,7 @@ def venster() -> int:
                 return  # al gevraagd; we wachten
             self.sluit_na = True
             if self.vraag_stoppen():
-                self.gestopt = True
-                self.wachtrij.clear()
-                self.melding.zet(t("Bezig met stoppen…", "Stopping…"), "bezig")
-                self.proces.terminate()  # rsync ruimt zijn halve bestand zelf op
+                self.stop_nu()
             else:
                 self.melding.zet(t("Even wachten: het venster gaat vanzelf dicht als het klaar is.",
                                    "One moment: the window closes by itself when it is done."), "bezig")
@@ -1545,13 +1562,43 @@ def venster() -> int:
             """'Stop' in the busy view: what was already copied stays (as 'Stop now' when you close the window)."""
             if self.teller is not None and self.teller.isRunning():
                 self.teller.stop.set()   # still counting: geteld() then says 'Stopped. Nothing was copied.'
+            elif self.proces.state() != QProcess.ProcessState.NotRunning:
+                self.gestopt = True
+                self.wachtrij.clear()
+                self.proces.terminate()  # rsync ruimt zijn halve bestand zelf op
+            else:
                 return
-            if self.proces.state() == QProcess.ProcessState.NotRunning:
-                return
-            self.gestopt = True
-            self.wachtrij.clear()
             self.melding.zet(t("Bezig met stoppen…", "Stopping…"), "bezig")
-            self.proces.terminate()  # rsync ruimt zijn halve bestand zelf op
+            if not self.stopping.isActive():
+                self.stopping.start(round(silent.SLEEPS * 1000))
+
+        def leave_it(self) -> None:
+            """What waits for a drive that does not answer cannot stop either: the window goes on without it (B733)."""
+            if self.teller is not None and self.teller.isRunning():
+                self.left.append(self.teller)
+                self.teller = None
+            elif self.proces.state() != QProcess.ProcessState.NotRunning:
+                self.proces.blockSignals(True)
+                self.proces.kill()
+                self.left.append(self.proces)
+                self.proces = self.new_process()
+            else:
+                return
+            self.gestopt = False
+            self.no_drive()
+            self.balk.hide()
+            self.stop(False)
+
+        def new_process(self) -> QProcess:
+            proces = QProcess(self)
+            proces.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+            proces.readyReadStandardOutput.connect(self.lees)
+            proces.finished.connect(self.klaar_met_een)
+            return proces
+
+        def cannot_stop(self) -> bool:
+            """(See bugos_ui.uitvoeren.)"""
+            return any(x.isRunning() if isinstance(x, QThread) else x.state() != QProcess.ProcessState.NotRunning for x in self.left)
 
         def zet_menu(self) -> None:
             """The ≡ menu: the same actions as the buttons, enabled when the buttons are."""
@@ -1594,17 +1641,17 @@ def venster() -> int:
                 return
             if self.druk():
                 return
-            mappen = bron_mappen()
             self.stand["klus"] = "maak"   # (the busy view says 'To your USB drive' while it counts)
             self.bezig(t("Even kijken of alles op de schijf past…", "Checking whether everything fits on the drive…"))
-            self.teller = Teller(schijf, mappen, backup_doel(schijf))
-            self.teller.klaar.connect(lambda past, nodig, vrij: self.geteld(schijf, mappen, past, nodig, vrij))
+            self.teller = Teller(schijf)
+            self.teller.klaar.connect(lambda past, nodig, vrij, teller=self.teller: self.geteld(teller, past, nodig, vrij))
             self.teller.start()
 
-        def geteld(self, schijf: Path, mappen: list[Path], past: bool, nodig: int, vrij: int) -> None:
-            if self.teller is not None:
-                self.teller.wait()  # de draad is net klaar; even netjes afsluiten
-            if self.sluit_na or (self.teller is not None and self.teller.stop.is_set()):
+        def geteld(self, teller: Teller, past: bool, nodig: int, vrij: int) -> None:
+            teller.wait()  # de draad is net klaar; even netjes afsluiten
+            if teller is not self.teller:
+                return   # (it comes too late: see leave_it)
+            if self.sluit_na or teller.stop.is_set():
                 # Het venster ging dicht tijdens het tellen (en werd misschien weer geopend): niets doen, en zeker
                 # geen 'te weinig ruimte' van een tellen dat halverwege stopte (U234).
                 self.melding.zet(t("Gestopt. Er is niets gekopieerd.", "Stopped. Nothing was copied."), "info")
@@ -1612,8 +1659,7 @@ def venster() -> int:
                 self.stop(False)
                 return
             if vrij < 0:
-                self.melding.zet(t("De schijf reageert niet. Zit hij er nog in? Probeer het opnieuw.",
-                                   "The drive does not respond. Is it still plugged in? Try again."), "fout")
+                self.no_drive()
                 self.balk.hide()
                 self.stop(False)
                 return
@@ -1624,10 +1670,8 @@ def venster() -> int:
                 self.balk.hide()
                 self.stop(False)
                 return
-            doel = backup_doel(schijf)
-            try:
-                doel.mkdir(parents=True, exist_ok=True)
-            except OSError:
+            doel = teller.doel
+            if doel is None:
                 # Stick eruit, alleen-lezen geworden, of de map is van een ander account: niet eeuwig 'controleren' (U211).
                 self.melding.zet(t("De schijf reageert niet (of je mag er niet op schrijven). Zit hij er nog in?",
                                    "The drive does not respond (or you may not write to it). Is it still plugged in?"),
@@ -1635,26 +1679,29 @@ def venster() -> int:
                 self.balk.hide()
                 self.stop(False)
                 return
-            schrijf_lijstje(doel)
-            self.stand.update(klus="maak", schijf=schijf)
-            dubbel = self.teller.dubbel if self.teller is not None else {}
-            self.wachtrij[:] = [rsync_maak(m, doel, dubbel.get(m, ())) for m in mappen] + [wegschrijven(doel)]
+            self.stand.update(klus="maak", schijf=teller.schijf)
+            dubbel = teller.dubbel
+            self.wachtrij[:] = [rsync_maak(m, doel, dubbel.get(m, ())) for m in teller.mappen] + [wegschrijven(doel)]
             self.bezig(t("Bezig met kopiëren… Haal de schijf er niet uit.", "Copying… Do not unplug the drive."))
             self.deels = [m.name for m in dubbel]  # die gaan niet mee: dat zeggen we straks
-            self.missing = missing_folders(doel)
+            self.missing = teller.missing
             self.volgende()
+
+        def no_drive(self) -> None:
+            self.melding.zet(NO_DRIVE, "fout")
 
         def kies_backup(self, schijf: Path) -> Path | None:
             """Welke back-up van deze schijf? Staat alleen die van deze computer erop, dan die; anders laten kiezen, met een
             gewone naam ('Back-up van Bugie op oude-laptop, 3 maart 10:12') in plaats van 'bugie@oude-laptop' (D-12)."""
-            lijst = backups_op(schijf)
+            lijst, namen, eigen = asked(schijf, lambda s: (alle := backups_op(s), [mooie_naam(p) for p in alle], backup_doel(s)),
+                                        ([], [], None), ANSWER)
             if not lijst:
+                self.no_drive()
                 return None
             bron = lijst[0]
             # Also with a backup of this computer: what you look for can be in an older one (B168). It is the first in the
             # list. Ook als er maar één is, maar niet van deze computer: dan zie je van wie hij is (U434).
-            if len(lijst) > 1 or lijst[0] != backup_doel(schijf):
-                namen = [mooie_naam(p) for p in lijst]
+            if len(lijst) > 1 or lijst[0] != eigen:
                 # Twee met dezelfde naam (zelfde voornaam, zelfde minuut)? Dan de mapnaam erachter, anders kies je blind.
                 namen = [f"{n} ({p.name})" if namen.count(n) > 1 else n for n, p in zip(namen, lijst)]
                 keuze, ok = QInputDialog.getItem(
@@ -1681,8 +1728,9 @@ def venster() -> int:
             ding = kies_in_backup(self, bron)
             if ding is None:
                 return
-            doel = een_terug_doel(bron, ding, Path.home())
-            if doel is None or not ding.exists():
+            doel, cmd = asked(bron, lambda b: ((doel := een_terug_doel(b, ding, Path.home())), een_terug_opdracht(ding, doel))
+                              if ding.exists() else (None, None), (None, None), 2 * ANSWER)
+            if doel is None:
                 self.melding.zet(t("Dat kan niet terug: kies een bestand of map in de back-up. Zit de schijf er nog in?",
                                    "That cannot be restored: choose a file or folder in the backup. Is the drive "
                                    "still plugged in?"), "fout")
@@ -1694,7 +1742,7 @@ def venster() -> int:
                                    "Your computer is full, or you may not write there."), "fout")
                 return
             self.stand.update(klus="een", schijf=schijf, doel=doel)
-            self.wachtrij[:] = [een_terug_opdracht(ding, doel)]
+            self.wachtrij[:] = [cmd]
             self.bezig(t("Bezig met terugzetten van {naam}…", "Restoring {naam}…").replace("{naam}", ding.name))
             self.volgende()
 
@@ -1705,13 +1753,17 @@ def venster() -> int:
             bron = self.kies_backup(schijf)
             if bron is None:
                 return
+            question = asked(bron, terug_vraag, None, ANSWER)
+            if question is None:
+                self.no_drive()
+                return
             vraag = QMessageBox.question(
                 self, t("Terugzetten?", "Restore?"),
-                platte_tip(terug_vraag(bron)),
+                platte_tip(question),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
             if vraag != QMessageBox.StandardButton.Yes:
                 return
-            opdrachten = terug_opdrachten(bron, Path.home())
+            opdrachten = asked(bron, lambda b: terug_opdrachten(b, Path.home()), None, ANSWER)
             if not opdrachten:
                 # De schijf is weg (eruit getrokken tijdens de vraag), of er staat niets in: niet 'Klaar!' zeggen (U140).
                 self.melding.zet(t("Er is niets om terug te zetten. Zit de schijf er nog in?",

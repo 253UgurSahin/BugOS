@@ -145,6 +145,16 @@ def ask(path: str | Path, work: Callable | None = None, patience: float | None =
     return answer[0]
 
 
+def latest(answers: dict, path: str | Path, work: Callable):
+    """work(path) for a list that is made again and again, or None: an error, or a drive that does not answer. Such a drive keeps its last
+    answer (in answers) for ten seconds: it can be busy, and what you chose may not go away for that."""
+    found = ask(path, work)
+    if found is None and 0 < silent_for(path) < SLEEPS:
+        return answers.get(path)
+    answers[path] = None if isinstance(found, OSError) else found
+    return answers[path]
+
+
 def no_answer(found) -> bool:
     """Is this what ask() says about something on a drive that does not respond?"""
     return found is None or isinstance(found, OSError) and found.errno in GONE

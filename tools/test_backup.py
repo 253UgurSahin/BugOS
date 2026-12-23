@@ -185,8 +185,8 @@ _ik = __import__("getpass").getuser()
 _v434 = bb.terug_vraag(Path(f"/stick/BugOS-Backup/papa@bugos"))
 _eigen434 = bb.terug_vraag(Path(f"/stick/BugOS-Backup/{_ik}@bugos"))
 # D-12: de vraag noemt de back-up met een gewone naam ('Back-up van Papa ...'), de waarschuwing de accountnaam.
-klopt("Papa" in _v434 and "'papa'" in _v434 and "\n\n" not in _eigen434 and "if len(lijst) > 1 or lijst[0] != backup_doel(schijf):" in (ROOT / "system_files/usr/bin/bugos-backup").read_text(),
-      "U434: terugzetten van andermans back-up: altijd kiezen, met naam en een waarschuwing")
+klopt("Papa" in _v434 and "'papa'" in _v434 and "\n\n" not in _eigen434,
+      "U434: terugzetten van andermans back-up: met naam en een waarschuwing (that you always choose: see the window, below)")
 
 # U442: een mapnaam als '<h1>x' op de stick wordt in de vraag geen opmaak, en de zinnen zijn te vertalen.
 from PySide6.QtGui import QTextDocument as _QTD442
@@ -412,19 +412,22 @@ _zag12: dict = {}
 
 
 def _kies_auto(poging: int = 0) -> None:
-    """Wacht tot het venstertje er is en de map geladen is (QFileSystemModel leest op de achtergrond), en kies dan."""
+    """Wacht tot het venstertje er is en de map geladen is (dat gebeurt op de achtergrond), en kies dan."""
     dlg = _QA12.activeModalWidget()
     if dlg is None or not hasattr(dlg, "boom"):
         if poging < 200:
             _QT12.singleShot(50, lambda: _kies_auto(poging + 1))
         return
     wortel = dlg.boom.rootIndex()
-    namen = sorted(dlg.proxy.index(r, 0, wortel).data() for r in range(dlg.proxy.rowCount(wortel)))
+    namen = sorted(dlg.model.index(r, 0, wortel).data() for r in range(dlg.model.rowCount(wortel)))
     if namen != ["Documents"] and poging < 200:
         _QT12.singleShot(50, lambda: _kies_auto(poging + 1))
         return
     _zag12["namen"] = namen
-    dlg.boom.setCurrentIndex(dlg.proxy.mapFromSource(dlg.model.index(str(_eigen12 / "Documents" / "los.txt"))))
+    if not dlg.kies.isEnabled() and poging < 200:
+        dlg.model.choose(_eigen12 / "Documents" / "los.txt")
+        _QT12.singleShot(50, lambda: _kies_auto(poging + 1))
+        return
     dlg.kies.click()
 
 
@@ -658,6 +661,220 @@ _pictures[0].symlink_to(TMP / "not-there")
 _r = _backup172()
 klopt("Afbeeldingen" in _r[1], f"B172: a link to a folder that is not there counts as gone too ({_r})")
 bb.gebruikersmap = _was168[0]
+
+# B733: with a network drive in /media that was off, Back-up never came: its window looked at every drive itself.
+import time  # noqa: E402
+
+import bugos_files_silent as _silent733  # noqa: E402
+import bugos_ui as _bu733  # noqa: E402
+from bugos_files_links import waiting_text as _waiting_text733  # noqa: E402
+from fake_silent_drive import SilentDrive  # noqa: E402
+from PySide6.QtWidgets import QInputDialog as _QID733  # noqa: E402
+from PySide6.QtWidgets import QMessageBox as _QMB733  # noqa: E402
+
+_media733, _home733, _config733 = TMP / "media733", THUIS / "b733", TMP / "config733"
+_nas733, _stick733 = _media733 / "nas", _media733 / "stick"
+for _f733 in (_stick733 / "x.txt", _home733 / "Documents" / "letter.txt", _nas733 / "home" / "Pictures" / "cat.jpg"):
+    schrijf(_f733, b"x")
+_was733 = (bb.gebruikersmap, bb.LOG, bb.schijven, bb._volle_naam, _bu733.uitvoeren, _bu733.maak_app, _silent733.SLEEPS, _QMB733.question)
+bb.gebruikersmap = lambda xdg, standard: (_nas733 / "home" if xdg == "PICTURES" else _home733) / standard
+bb.LOG, bb._volle_naam = _config733 / "backup.json", lambda user: "Sam"
+bb.schijven = lambda: bb.schijven_in((_media733,), lambda p: True)
+_silent733.SLEEPS = 0.8
+_shown733: list = []
+_bu733.maak_app = lambda *a, **k: _app12
+_bu733.uitvoeren = lambda app, window: _shown733.append(window) or 0
+_drive733 = SilentDrive(_nas733, TMP / "proc733")
+_drive733.start()
+_drive733.mount()
+_off733 = "De schijf reageert niet. Zit hij er nog in? Probeer het opnieuw."
+_not_along733 = "Niet gevonden, dus niet meegenomen: Afbeeldingen. De rest staat veilig op de schijf. Je mag hem er nu uithalen."
+
+
+def _until733(done, seconds: float = 8.0) -> bool:
+    end = time.monotonic() + seconds
+    while not done() and time.monotonic() < end:
+        _app12.processEvents()
+        time.sleep(0.01)
+    return bool(done())
+
+
+def _off_now733() -> None:
+    _drive733.questions.clear()
+    _drive733.on.clear()
+
+
+def _on_again733() -> None:
+    _drive733.on.set()
+    _until733(lambda: not _silent733._open)
+
+
+def _cards733() -> list[str]:
+    """The drives that you can choose from, '*' for the chosen one."""
+    return [Path(k).name + (" *" if card.isChecked() else "") for k, card in _w733.kiezer.kaarten.items()]
+
+
+def _look733() -> list[str]:
+    _w733.ververs_schijven()
+    return _cards733()
+
+
+def _choose733(drive: Path) -> None:
+    _w733.kiezer.kaarten[str(drive)].click()
+
+
+_began733 = time.monotonic()
+bb.venster()
+_took733 = time.monotonic() - _began733
+_w733 = _shown733[0]
+_w733.timer.stop()   # (the test looks itself)
+_w733.show()
+_first733 = _cards733()
+klopt((_first733, _drive733.questions) == (["stick *"], []) and _took733 < 2,
+      f"B733: the window comes with a drive that does not answer, and shows the others ({_first733}, asked {_drive733.questions}, {_took733:.1f} s)")
+_on_again733()
+klopt(_look733() == ["nas", "stick *"], f"B733: the drive is in the list when it answers ({_cards733()})")
+
+# The one that you chose is busy for a moment: it stays chosen. When it stays silent it goes, as a stick that you take out.
+_choose733(_nas733)
+_off_now733()
+_busy733 = _look733()
+_until733(lambda: _silent733.silent_for(_nas733) > _silent733.SLEEPS)
+_gone733 = _look733()
+klopt((_busy733, _gone733, _drive733.questions) == (["nas *", "stick"], ["stick"], []),
+      f"B733: a drive that is only busy stays the chosen one ({_busy733}, later {_gone733}, asked {_drive733.questions})")
+
+# Pictures on a drive that sleeps: it goes along. On one that is off: the rest does, and the window says so.
+_on_again733()
+_look733()
+_choose733(_stick733)
+_off_now733()
+_QT12.singleShot(400, _drive733.on.set)
+_w733.maak.click()
+_until733(lambda: not _w733.druk() and _w733.views.currentIndex() == 0)
+_mine733 = bb.backup_doel(_stick733)
+klopt((_mine733 / "Pictures" / "cat.jpg").is_file() and _w733.melding.tekst.text().startswith("Klaar.") and not _drive733.questions,
+      f"B733: Pictures on a drive that has to wake up goes along ({_w733.melding.tekst.text()!r}, asked {_drive733.questions})")
+klopt(_w733.terugzetten.isEnabled(), "B733: and then you can restore from that drive")
+_off_now733()
+_w733.maak.click()
+_until733(lambda: not _w733.druk() and _w733.views.currentIndex() == 0)
+klopt(_w733.melding.tekst.text() == _not_along733 and not _drive733.questions,
+      f"B733: Pictures on a drive that is off: the rest goes along, and it says so ({_w733.melding.tekst.text()!r}, asked {_drive733.questions})")
+_on_again733()
+
+# The backup itself is on the drive: every step that asks it something.
+_look733()
+_choose733(_nas733)
+_w733.maak.click()
+_until733(lambda: not _w733.druk() and _w733.views.currentIndex() == 0)
+_theirs733 = bb.backup_doel(_nas733)
+_asked733: list[str] = []
+
+
+def _question733(_window, _title, text, *_a):
+    _asked733.append(text)
+    if len(_asked733) > 1:
+        _off_now733()   # (off while the question is on the screen)
+    return _QMB733.StandardButton.Yes
+
+
+_QMB733.question = _question733
+_off_now733()
+_w733.zet_terug()
+_one733 = (_w733.melding.tekst.text(), len(_asked733), list(_drive733.questions))
+_on_again733()
+_asked733.append("")
+_w733.zet_terug()
+_two733 = (_w733.melding.tekst.text(), len(_asked733), list(_drive733.questions))
+_on_again733()
+klopt(_one733 == (_off733, 0, []) and _two733 == ("Er is niets om terug te zetten. Zit de schijf er nog in?", 2, []) and not _w733.druk(),
+      f"B733: Restore with a drive that is off, or that goes off while it asks ({_one733}, {_two733})")
+_off_now733()
+_w733.zet_een_terug()
+klopt((_w733.melding.tekst.text(), _drive733.questions, _w733.druk()) == (_off733, [], False),
+      f"B733: Restore one file with a drive that is off ({_w733.melding.tekst.text()!r}, asked {_drive733.questions})")
+_on_again733()
+
+# U434: a backup of somebody else is never restored without a question, also when it is the only one on the drive. (Your own is.)
+_papa733 = _media733 / "papas stick"
+schrijf(_papa733 / "BugOS-Backup" / "papa@old-laptop" / "Documents" / "tax.txt", b"x")
+_choices733: list = []
+_get_item733 = _QID733.getItem
+_QID733.getItem = lambda _w, _title, _text, items, *_a: (_choices733.append(list(items)), ("", False))[1]
+_which733 = (_w733.kies_backup(_papa733), _w733.kies_backup(_nas733))
+_QID733.getItem = _get_item733
+klopt(_which733 == (None, _theirs733) and len(_choices733) == 1 and _choices733[0][0].startswith("Back-up van Papa op old-laptop, "),
+      f"U434: you choose a backup of somebody else yourself, also when it is the only one ({_which733}, {_choices733})")
+shutil.rmtree(_papa733)
+
+# The small window to choose one file: it is there at once, and says why it is empty.
+_seen733: list = []
+
+
+def _small733() -> None:
+    small = _QA12.activeModalWidget()
+    says = lambda: small.no_drive.text() if small.no_drive.isVisible() else ""   # noqa: E731
+    names = lambda: [small.boom.model().index(r, 0, small.boom.rootIndex()).data()   # noqa: E731
+                     for r in range(small.boom.model().rowCount(small.boom.rootIndex()))]
+    _until733(says)
+    _seen733.append((says(), names(), list(_drive733.questions)))
+    _drive733.on.set()
+    _until733(names)
+    _seen733.append((says(), names(), list(_drive733.questions)))
+    small.reject()
+
+
+_off_now733()
+_QT12.singleShot(0, _small733)
+_none733 = bb.kies_in_backup(_w733, _theirs733)
+klopt(_seen733 == [(_waiting_text733(), [], []), ("", ["Documents", "Pictures"], [])] and _none733 is None,
+      f"B733: choosing one file waits for the drive without standing still ({_seen733})")
+_drive733.error = 112   # (EHOSTDOWN: the drive says itself that it is gone)
+_QT12.singleShot(0, lambda: (_seen733.append(_QA12.activeModalWidget().no_drive.text()), _QA12.activeModalWidget().reject()))
+bb.kies_in_backup(_w733, _theirs733)
+_drive733.error = 0
+klopt(_seen733[-1] == _off733, f"B733: a drive that is gone: it says so ({_seen733[-1]!r})")
+
+# The drive goes off while the window counts, or while rsync copies: Stop works, and so does closing the window.
+_on_again733()
+_look733()
+_choose733(_nas733)
+_count733 = bb.ruimte_genoeg
+bb.ruimte_genoeg = lambda *a: (_drive733.on.clear(), _count733(*a))[1]
+_w733.maak.click()
+_until733(lambda: _silent733.silent_for(_nas733) or not _drive733.on.is_set())
+_w733.bezig_vlak.stoppen.click()
+_stopping733 = _w733.melding.tekst.text()
+_until733(lambda: _w733.views.currentIndex() == 0, 4)
+_after733 = (_w733.melding.tekst.text(), _w733.druk(), _w733.cannot_stop())
+klopt((_stopping733, _after733) == ("Bezig met stoppen…", (_off733, False, True)),
+      f"B733: Stop while it counts on a drive that went off: the window goes on without it ({_stopping733!r}, {_after733})")
+bb.ruimte_genoeg = _count733
+_on_again733()
+_until733(lambda: not _w733.cannot_stop())
+klopt(not _w733.cannot_stop() and _w733.melding.tekst.text() == _off733 and not _w733.druk(),
+      f"B733: and nothing starts by itself when the drive is back ({_w733.melding.tekst.text()!r})")
+
+_deaf733 = TMP / "deaf733"   # (an rsync that waits for the drive hears nobody)
+schrijf(_deaf733 / "rsync", b"#!/bin/sh\ntrap '' TERM\necho x > \"$0.busy\"\nwhile :; do sleep 0.1; done\n")
+(_deaf733 / "rsync").chmod(0o755)
+_path733, os.environ["PATH"] = os.environ["PATH"], f"{_deaf733}:{os.environ['PATH']}"
+_look733()
+_choose733(_stick733)
+_w733.maak.click()
+_until733((_deaf733 / "rsync.busy").exists)
+_w733.vraag_stoppen = lambda: True
+_w733.close()
+_open733 = _w733.isVisible()
+_until733(lambda: not _w733.isVisible(), 4)
+os.environ["PATH"] = _path733
+klopt((_open733, _w733.isVisible()) == (True, False), f"B733: closing while rsync waits for a drive that went off ({_open733}, {_w733.isVisible()})")
+_until733(lambda: not _w733.cannot_stop())
+_drive733.stop()
+_w733.deleteLater()
+_app12.processEvents()
+bb.gebruikersmap, bb.LOG, bb.schijven, bb._volle_naam, _bu733.uitvoeren, _bu733.maak_app, _silent733.SLEEPS, _QMB733.question = _was733
 
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)
