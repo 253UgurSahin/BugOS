@@ -5979,8 +5979,8 @@ fixed in: 6787c0e
 case: C-03   screen: the cover of a song, a picture that a program gives as bytes   build: 062caaa   browser: the finished image of BugOS for Nvidia on GitHub (Qt 6.11.3, KImageFormats 6.33)
 steps: read a TGA from its bytes, so without a name, where Qt finds its plugin for cursors before the one for TGA.
 expected: the picture.
-actual: nothing. The file starts with the same four bytes as a cursor, so Qt called it a cursor of 256 x 256 without a picture. On a real computer the plugins stand in the order of their names, and there it went well; in the test of the Nvidia image it did not, and that build stopped.
-evidence: tools/test_pictures.py, with either plugin first: failing before, good after; also inside the image with the newest plugins.
+actual: nothing. The file starts with the same four bytes as a cursor, so Qt called it a cursor of 256 x 256 without a picture. On a real computer the plugins stand in the order of their names, and there it went well. On the build machines of GitHub the order differs from one to the next: it stopped BugOS for Nvidia, and after that also ordinary BugOS on main (dfa5b6f), so that update was not published.
+evidence: tools/test_pictures.py, with either plugin first: failing before, good after. Inside the image with the newest plugins and in random orders: 2 of 8 orders wrong before, 0 of 24 after, and the whole test good in 6 orders.
 fixed in: 9d51439
 
 ## To check
