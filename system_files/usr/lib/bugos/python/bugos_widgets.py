@@ -698,10 +698,20 @@ _WACHT: _LijnWacht | None = None
 
 class Groep(Kaart):
     """Een kaart met regels onder elkaar, gescheiden door dunne lijntjes. Een lijntje staat er alleen tussen twee
-    regels die je ziet: een verborgen regel (bijv. 'Kabel' zonder kabel) laat geen lege strook met een streep achter."""
+    regels die je ziet: een verborgen regel (bijv. 'Kabel' zonder kabel) laat geen lege strook met een streep achter.
+    Without a row to see (the page still waits for its data) there is no card yet: it was a thin line (B698)."""
 
     def __init__(self):
-        super().__init__(marge=0, ruimte=0)
+        super().__init__("", marge=0, ruimte=0)
+
+    def event(self, e) -> bool:
+        if e.type() == QEvent.Type.LayoutRequest:   # something came, went, or was hidden
+            row = any(not w.isHidden() for i in range(self.lay.count()) if (w := self.lay.itemAt(i).widget()) is not None)
+            if row != (self.property("kaart") == "true"):
+                self.setProperty("kaart", "true" if row else "")
+                self.style().unpolish(self)
+                self.style().polish(self)
+        return super().event(e)
 
     def voeg(self, w: QWidget) -> QWidget:
         if self.lay.count():

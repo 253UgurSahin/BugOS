@@ -1141,6 +1141,26 @@ klopt("batterij" not in _ep.sub.text().lower() and "atterij" not in _ep.profiele
 _bron21 = (ROOT / "system_files/usr/lib/bugos/python/bugos_settings_meldingen.py").read_text(encoding="utf-8")
 klopt("op dezelfde wifi" not in _bron21 and "hetzelfde netwerk" in _bron21, "B-21: de printerteksten vragen naar 'hetzelfde netwerk', niet 'dezelfde wifi'")
 
+# B698: a card whose rows are not there yet (the page has asked, the answer is on its way) was a thin line under its heading.
+from bugos_ui import Groep as _Card  # noqa: E402
+
+
+def _colours(widget) -> int:
+    picture = widget.grab().toImage()
+    return len({picture.pixel(x, y) for x in range(picture.width()) for y in range(picture.height())})
+
+
+_card = _Card()
+_card.resize(200, 20)
+_empty = _colours(_card)
+_row = _card.voeg(mod.Rij("info", "Row", ""))
+_card.resize(200, 60)
+_row.hide()
+_hidden = _colours(_card)
+_row.show()
+klopt(_empty == _hidden == 1 and _colours(_card) > 3,
+      f"B698: a card without a row to see paints nothing ({_empty}, {_hidden}), with a row it is there ({_colours(_card)} colours)")
+
 # B-22: in het menu bij een beheerder hetzelfde woord als in de lijst: 'Standaard'.
 _inl = venster.paginas["inloggen"]
 _beheerder = next((p for p in bi.mensen() if p.beheerder), None)
