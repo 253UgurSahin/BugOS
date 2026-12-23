@@ -558,6 +558,7 @@ w2.show()
 _store_on_start[0] = w2.tweede_start
 k = Clock(lambda k: wait(lambda: False, 150))   # every 'sleep' lets the Store work a little
 outcome = ss.run(k.sleep, k.clock)
+wait(lambda: [i.state for i in w2.queue if i.app_id == STEAM] == ["done"], 10000)   # on a busy computer flatpak is still closing
 check(outcome == "started" and STEAM in w2.flatpaks and f"end install {STEAM}" in LOG.read_text()
       and [i.state for i in w2.queue if i.app_id == STEAM] == ["done"] and silently_started(),
       f"end to end: helper -> Store queue -> installed -> Steam set up silently ({outcome}, "
