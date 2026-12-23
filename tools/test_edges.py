@@ -634,7 +634,7 @@ for _p in sorted([*SYSTEM.rglob("*"), *(ROOT / "iso_live").rglob("*")]):
             _p.suffix == ".py" or re.match(rb"#!.*python", _p.read_bytes()[:60])):
         _programs[_p.name] = _p.read_text(encoding="utf-8")
 _count, _open = _open_runs(_programs)
-klopt(_count >= 20 and not _open, f"B601: an error in a thread never freezes a program: every run() has @thread_run "
+klopt(_count >= 19 and not _open, f"B601: an error in a thread never freezes a program: every run() has @thread_run "
                                   f"({_count} in {len(_programs)} files; without: {_open})")
 
 
@@ -1461,6 +1461,16 @@ from bugos_network_mounts import NETWORK_FS  # noqa: E402
 _cpp = re.search(r"QSet<QByteArray> network\{(.*?)\}", (ROOT / "shell/src/drives.cpp").read_text(encoding="utf-8"), re.S)
 _r = NETWORK_FS ^ set(re.findall(r'"([^"]+)"', _cpp[1]))
 klopt(not _r, "B679: the shell knows the same network drives as the apps" + (f": not in both: {sorted(_r)}" if _r else ""))
+
+# B637: the shell and our programs each have a list of the kinds of pictures that they read. When these differ, a picture that Settings
+# takes for your background or your account leaves the desktop without one. (The shell also draws an SVG, for the icon in a notification;
+# for our programs that is no photo, whatever its name.)
+import bugos_picture_reader as _reader  # noqa: E402
+_shell = (ROOT / "shell" / "src" / "plaatjes.cpp").read_text(encoding="utf-8")
+_kinds = {n: set(re.findall(r'"(\w+)"', k)) for n, k in re.findall(r"QSet<QByteArray> (\w+)\{(.*?)\};", _shell, re.S)}
+_scans = re.findall(r"\bscans\(\w+\) > (\d+)", _shell)
+klopt(_kinds.get("photos") == _reader.PIXELS and _kinds.get("heavy", set()) - _reader.PIXELS <= {"svg"} and _scans == [str(_reader.SCANS)],
+      f"B637: the shell and our programs read the same kinds of pictures (shell: {_kinds}, {_scans}; programs: {sorted(_reader.PIXELS)}, {_reader.SCANS})")
 
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)

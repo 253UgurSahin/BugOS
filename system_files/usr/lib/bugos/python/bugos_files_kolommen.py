@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import bugos_pictures
 from bugos_base import visible_name
 from bugos_drives import mooie_maat
 from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, plek_namen, toon_naam
@@ -41,7 +42,7 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetrics,
-    QImageReader,
+    QImage,
     QPainter,
     QPainterPath,
     QPen,
@@ -112,30 +113,34 @@ class Voorbeeld(QWidget):
         lay.addStretch(1)
         self.setMinimumWidth(px(240))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.pad, self.kind = Path(), FILE
+        self.room = QSize()   # for the picture, in pixels of the screen
+        self.pictures = bugos_pictures.Viewer(self._read, self)
+        self.pictures.there.connect(self._show_picture)
+
+    def _read(self, pad: str, stopped) -> QImage:
+        return bugos_pictures.read(pad, self.room.width(), self.room.height(), bugos_pictures.FIT, stopped=stopped)
+
+    def _show_picture(self, _there: str = "") -> None:
+        """The photo itself; its paper when that takes longer than a moment, until it is there."""
+        # Read at the screen's own pixel ratio (at least 2, as before): sharp on a HiDPI screen, also at 250 or 300%.
+        dpr = max(2.0, self.devicePixelRatioF())
+        self.room = self.beeld.size() * dpr
+        beeld = self.pictures.get(self.pad) if self.kind == FILE and self.pad.suffix.lower() in BEELDEN else None
+        if beeld:
+            pm = QPixmap.fromImage(beeld)
+            pm.setDevicePixelRatio(dpr)
+        else:
+            pm = plaatje(str(self.pad), px(120), dpr, self.kind)
+        self.beeld.setPixmap(pm)
 
     def toon(self, pad: Path, kind: str = FILE) -> None:
         st = ask(pad) if kind == FILE else None
-        if kind == FILE and no_answer(st):
-            kind = SILENT
-        pm = QPixmap()
-        # Read at the screen's own pixel ratio (at least 2, as before): sharp on a HiDPI screen, also at 250 or 300%.
-        dpr = max(2.0, self.devicePixelRatioF())
-        if pad.suffix.lower() in BEELDEN and kind == FILE:
-            lezer = QImageReader(str(pad))
-            lezer.setAutoTransform(True)
-            maat = lezer.size()
-            if maat.isValid() and maat.width() > 0 and maat.height() > 0:
-                lezer.setScaledSize(maat.scaled(self.beeld.size() * dpr, Qt.AspectRatioMode.KeepAspectRatio))
-            beeld = lezer.read()
-            if not beeld.isNull():
-                pm = QPixmap.fromImage(beeld)
-                pm.setDevicePixelRatio(dpr)
-        if pm.isNull():
-            pm = plaatje(str(pad), px(120), dpr, kind)
-        self.beeld.setPixmap(pm)
+        self.pad, self.kind = pad, SILENT if kind == FILE and no_answer(st) else kind
+        self._show_picture()
         self.naam.setText(visible_name(pad.name))
         if not isinstance(st, os.stat_result):
-            self.info.setText(mark_words(pad, kind))
+            self.info.setText(mark_words(pad, self.kind))
             return
         mime = ask(pad, mime_of)
         soort = mime.comment() if isinstance(mime, QMimeType) else ""
@@ -331,6 +336,7 @@ class Kolommen(QColumnView):
     def _huidig(self, index: QModelIndex, _vorige: QModelIndex | None = None) -> None:
         pad = index.data(PAD_ROL) or ""
         self.tekenaar.pad_nu = pad
+        self.voorbeeld.pictures.stop()   # (another file, or another folder)
         self._ververs_kolommen()
         if pad and not is_appdata(pad):   # App data is opened as its own level (double-click), not here
             self.map_gekozen.emit(pad if item_kind(index) == FOLDER else os.path.dirname(pad))

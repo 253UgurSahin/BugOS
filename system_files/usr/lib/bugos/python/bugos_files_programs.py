@@ -411,9 +411,11 @@ def app_icon(item: ProgramItem):
     """The app's icon: a file named in Icon=, the icon theme (Flatpak exports its icons there), the app's own
     export folder, or the generic program icon. A null QIcon when there is none at all."""
     from PySide6.QtGui import QIcon
+
+    import bugos_pictures
     naam = item.icon
-    if naam.startswith("/"):
-        return QIcon(naam) if Path(naam).is_file() else QIcon()
+    if "/" in naam:
+        return bugos_pictures.icon(naam)
     if naam and QIcon.hasThemeIcon(naam):
         return QIcon.fromTheme(naam)
     for d in item.icon_dirs:
@@ -423,7 +425,7 @@ def app_icon(item: ProgramItem):
             kandidaten.append(hicolor / maat / "apps" / f"{naam}.png")
         bestand = next((k for k in kandidaten if k.is_file()), None)
         if bestand is not None:
-            return QIcon(str(bestand))
+            return bugos_pictures.icon(bestand)
     return QIcon.fromTheme("application-x-executable")
 
 

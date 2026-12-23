@@ -16,6 +16,7 @@ from pathlib import Path
 
 import bugos_config as bi
 import bugos_firewall as fw
+import bugos_pictures
 from bugos_base import TAAL
 from bugos_report import can_read_system_journal
 from bugos_settings_onderdelen import Blad, Follow, keep_focus, op_achtergrond, schuifje, run_dialog
@@ -92,7 +93,7 @@ def app_of(x: fw.Listener) -> tuple[str, str | QIcon]:
     if m:
         entry = _desktop(m.group(1))
         if entry:
-            ic = QIcon.fromTheme(entry["icon"]) if entry["icon"] else QIcon()
+            ic = bugos_pictures.icon(entry["icon"])
             known = known_process(x.process)
             return entry["name"], ic if not ic.isNull() else (known[1] if known else "apps")
     known = known_process(x.process)

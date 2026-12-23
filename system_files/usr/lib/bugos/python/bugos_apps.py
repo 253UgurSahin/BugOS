@@ -194,13 +194,14 @@ def vraag_verwijderen(ouder, naam: str) -> bool | None:
 
 def app_icoon(app_id: str):
     """Het pictogram van een app: uit Flathub's lijst, uit BugOS zelf (store-icons) of uit het thema."""
-    from PySide6.QtGui import QIcon, QPixmap
+    from PySide6.QtGui import QIcon
 
+    import bugos_pictures
     for map_ in ICOON_MAPPEN:
         for ext in (".png", ".svg"):
             bestand = map_ / f"{app_id}{ext}"
             if bestand.is_file():
-                return QIcon(str(bestand)) if ext == ".svg" else QIcon(QPixmap(str(bestand)))
+                return bugos_pictures.icon(bestand)
     if QIcon.hasThemeIcon(app_id):
         return QIcon.fromTheme(app_id)
     return QIcon.fromTheme(THEMA_NAMEN.get(app_id, app_id), QIcon.fromTheme("application-x-executable"))

@@ -41,6 +41,8 @@ from bugos_ui import K, TITLE_BAR, lijn_pixmap  # noqa: E402
 from bugos_settings_onderdelen import Doorloop, op_achtergrond  # noqa: E402
 import bugos_alle_apps as alle  # noqa: E402
 import bugos_games_compat as games_compat  # noqa: E402
+import bugos_picture_reader  # noqa: E402
+import bugos_pictures  # noqa: E402
 import bugos_store_direct as direct  # noqa: E402
 import bugos_vscode_host as vscode_host  # noqa: E402
 import bugos_store_request as store_request  # noqa: E402
@@ -82,7 +84,7 @@ def icoon_voor(app_id: str) -> QIcon:
         state = direct.installed_state(app_id) if direct.is_direct(entry) else None
         pad = (state or {}).get("icon", "")
         if pad.startswith("/") and Path(pad).is_file():
-            return QIcon(pad)
+            return bugos_pictures.icon(pad)
         naam = (entry.get("direct") or entry.get("builtin") or entry.get("java") or {}).get("icon", "")
         if naam and QIcon.hasThemeIcon(naam):
             return QIcon.fromTheme(naam)
@@ -651,7 +653,7 @@ def flathub_icoon(e: dict, maat: int) -> QPixmap:
         for sub in ("128x128", "64x64"):
             bestand = APPSTREAM / "active" / "icons" / sub / e["icoon"]
             if bestand.is_file():
-                pm = QPixmap(str(bestand))
+                pm = QPixmap.fromImage(bugos_pictures.read(bestand, limit=3))
                 if not pm.isNull():
                     return pm.scaled(maat, maat, Qt.AspectRatioMode.KeepAspectRatio,
                                      Qt.TransformationMode.SmoothTransformation)
@@ -659,7 +661,7 @@ def flathub_icoon(e: dict, maat: int) -> QPixmap:
         for ext in (".png", ".svg"):
             bestand = map_ / f"{e['id']}{ext}"
             if bestand.is_file():
-                return QIcon(str(bestand)).pixmap(QSize(maat, maat))
+                return bugos_pictures.icon(bestand).pixmap(QSize(maat, maat))
     if QIcon.hasThemeIcon(e["id"]):
         return QIcon.fromTheme(e["id"]).pixmap(QSize(maat, maat))
     return QPixmap()
@@ -1320,12 +1322,7 @@ class LokaleKaart(Kaart):
         self.winkel = winkel
         self.setMinimumHeight(88)
         plaatje = QLabel()
-        icoon = app.get("icoon") or ""
-        if icoon.startswith("/") and Path(icoon).is_file():
-            ic = QIcon(icoon)
-        else:
-            ic = QIcon.fromTheme(icoon, QIcon.fromTheme("application-x-executable"))
-        plaatje.setPixmap(ic.pixmap(QSize(44, 44)))
+        plaatje.setPixmap(app_qicon(app.get("icoon")).pixmap(QSize(44, 44)))
         plaatje.setFixedSize(48, 48)
         self.lay.addWidget(plaatje, 0, Qt.AlignmentFlag.AlignTop)
         blok = QVBoxLayout()
@@ -1370,9 +1367,7 @@ def app_qicon(icoon_) -> QIcon:
     icoon_ = icoon_ or ""
     if icoon_.startswith("lijn:"):
         return lijn_icoon(icoon_[5:], "tekst2", 22, gekozen=None)
-    if icoon_.startswith("/") and Path(icoon_).is_file():
-        return QIcon(icoon_)
-    return QIcon.fromTheme(icoon_, QIcon.fromTheme("application-x-executable"))
+    return bugos_pictures.icon(icoon_) or QIcon.fromTheme("application-x-executable")
 
 
 def web_app_tekst() -> str:
@@ -3766,8 +3761,7 @@ class Winkel(Venster):
         try:
             from PySide6.QtNetwork import QNetworkReply
             if antwoord.error() == QNetworkReply.NetworkError.NoError:
-                data = bytes(antwoord.read(PLAATJE_MAX_BYTES))
-                beeld.loadFromData(data)
+                beeld = QPixmap.fromImage(bugos_pictures.read(bytes(antwoord.read(PLAATJE_MAX_BYTES)), limit=3))
         finally:
             antwoord.deleteLater()
         self._plaatjes[adres] = beeld if not beeld.isNull() else None
@@ -6358,6 +6352,7 @@ def main() -> int:
     args = absolute_args(sys.argv[1:])
     catalogus = lees_catalogus()
     app = maak_app("bugos-store", "bugos-store", [sys.argv[0]] + args, een_keer=True)   # (U208)
+    bugos_picture_reader.prepare()   # for the icons of the apps, in a moment
     return uitvoeren(app, Winkel(catalogus, opdracht=args))
 
 

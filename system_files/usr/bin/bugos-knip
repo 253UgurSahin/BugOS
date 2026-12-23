@@ -33,6 +33,7 @@ from pathlib import Path
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_knip as kn  # noqa: E402
+import bugos_pictures  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_base import log_error, note_text  # noqa: E402
@@ -1392,7 +1393,7 @@ class Bewerker(QWidget):
     def open_file(self, pad: Path) -> bool:
         """An existing picture (the 'Screenshot' notification, bugos-knip --bewerk): drawing on it saves into that same
         file and copies it again. Opening alone changes nothing. False when it is not a picture."""
-        beeld = QImage(str(pad))
+        beeld = bugos_pictures.read(pad, drawings=False)
         if beeld.isNull():
             return False
         scherm = self.screen() or QGuiApplication.primaryScreen()

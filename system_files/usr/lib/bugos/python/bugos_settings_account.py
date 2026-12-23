@@ -9,6 +9,7 @@ from datetime import datetime
 
 import bugos_config as bi
 import bugos_family as fam
+import bugos_pictures
 import bugos_settings_dependencies as deps
 from bugos_base import RICHTING
 from bugos_ui import TAAL, Banner, Knop, Rij, label, leeg_groep, ronde_pixmap, t, vraag_ja, vraag_tekst
@@ -16,7 +17,7 @@ from bugos_settings_onderdelen import (
     Blad, Doorloop, Keuzes, KiesDialoog, WachtwoordDialoog, in_order, meer_knop, op_achtergrond, schuifje, show_choice,
     tegelijk, run_dialog)
 from PySide6.QtCore import QDate, QDateTime, QLocale, Qt, QTime, QTimer
-from PySide6.QtGui import QIcon, QImage, QImageReader, QPixmap
+from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
     QDateEdit, QDialog, QGridLayout, QHBoxLayout, QLineEdit, QTimeEdit, QVBoxLayout, QWidget,
 )
@@ -459,29 +460,15 @@ class TijdPagina(Blad):
 
 # ================================================== inloggen en wachtwoord ===
 
-def square_photo(path: str, side: int, limit: int = 256) -> QImage:
+def square_photo(path: str, side: int, limit: int = 256, seconds: float = bugos_pictures.LIMIT) -> QImage:
     """The middle of a photo, as a square of `side` pixels, upright: a phone saves a photo as the sensor saw it and writes in
     the file which way to turn it (B635). A JPEG is read small at once, so one of 100 megapixels takes a few MB. Empty when it
     is no picture, or when all its pixels take more than `limit` MB: a file of a few kB can unpack to gigabytes, and Qt's own
-    limit counts only the small picture of a JPEG. A drawing (SVG, PDF, EPS) is no photo, whatever its name: Qt, or the
-    Ghostscript that it starts for an EPS, can be busy with a small one for hours."""
-    qt_limit = QImageReader.allocationLimit()   # of this whole program: only higher for as long as this takes
-    QImageReader.setAllocationLimit(max(qt_limit, limit))
-    try:
-        reader = QImageReader(path)
-        reader.setAutoTransform(True)
-        if bytes(reader.format().data()) in (b"svg", b"svgz", b"pdf", b"eps", b"epsf", b"epsi"):
-            return QImage()
-        size = reader.size()
-        if size.width() * size.height() * 4 > limit * 2**20:
-            return QImage()
-        if min(size.width(), size.height()) > side:
-            reader.setScaledSize(size.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatioByExpanding))
-        image = reader.read()
-    finally:
-        QImageReader.setAllocationLimit(qt_limit)
-    if image.isNull():
-        return image
+    limit counts only the small picture of a JPEG."""
+    found = bugos_pictures.look(path, side, side, bugos_pictures.FILL, drawings=False, limit=seconds, most=limit)
+    image = found.image
+    if image.isNull() or found.width * found.height * 4 > limit * 2**20:
+        return QImage()
     part = min(image.width(), image.height())
     image = image.copy((image.width() - part) // 2, (image.height() - part) // 2, part, part)
     return image.scaled(side, side, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
@@ -489,7 +476,7 @@ def square_photo(path: str, side: int, limit: int = 256) -> QImage:
 
 def _foto_icoon(pad: str, maat: int = 22) -> QIcon | None:
     """Een foto als rond icoontje (scherp op elk scherm), of None als het plaatje niet te openen is."""
-    beeld = square_photo(pad, maat * 3) if pad else QImage()
+    beeld = square_photo(pad, maat * 3, 256, 1) if pad else QImage()   # (the window waits, and it can be the photo of somebody else)
     if beeld.isNull():
         return None
     pix = QPixmap.fromImage(beeld)

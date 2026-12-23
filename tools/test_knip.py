@@ -54,6 +54,7 @@ def klopt(voorwaarde: bool, wat: str) -> None:
 
 
 import bugos_knip as kn  # noqa: E402
+import hostile_pictures as hostile  # noqa: E402
 
 # ------------------------------------------------------------------------------------------------ de logica
 klopt(kn.factor(2560, 1600, 1280, 800) == (2.0, 2.0) and kn.factor(10, 10, 0, 0) == (1.0, 1.0),
@@ -867,6 +868,8 @@ _gone = "is niet gevonden.\nHet bestand is misschien verplaatst of verwijderd."
 klopt(_said == [("Openen lukte niet", f"'{_name}' {_why}", []) for _name, _why in (
           ("bestaat-niet.png", _gone), ("tekst.png", "is geen afbeelding."), ("weg.png", _gone))] and not _told.pending,
       f"B714: ... and you hear why, also after a click on the card of a snip that is gone ({_said})")
+(TMP / "drawing.png").write_bytes(hostile.svg(1))
+klopt(knip.bewerk(TMP / "drawing.png") is None, "B637: nor of a drawing with the name of a picture, which can keep it busy for good")
 
 # Closed right after drawing (sooner than the 0.4 s save): the stroke is saved and copied all the same.
 _quick = TMP / "quick.png"

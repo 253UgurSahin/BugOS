@@ -20,6 +20,7 @@ import stat
 import struct
 import sys
 import tempfile
+import time
 import types
 import zlib
 from pathlib import Path
@@ -46,6 +47,7 @@ def klopt(voorwaarde: bool, wat: str) -> None:
 
 import bugos_files_tegels as tiles  # noqa: E402
 import bugos_fotos as fo  # noqa: E402
+import hostile_pictures as hostile  # noqa: E402
 from PySide6.QtCore import QLocale, QPoint, QPointF, QSize, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QColorSpace, QImage, QImageReader, QPainter, QTransform  # noqa: E402
 
@@ -95,8 +97,8 @@ def jpeg(b: int = 60, h: int = 40, kwaliteit: int = 92) -> bytes:
 
 
 def zoals_getoond(data: bytes) -> QImage:
-    # Through a file, not a QBuffer made in Python: the app decodes photos in threads, and Qt reading through a
-    # Python QBuffer at the same moment can deadlock on the GIL (see Fotos._draden_stil).
+    # Through a file, not a QBuffer made in Python: Qt then waits for Python while it holds the lock of its image plug-ins, and
+    # another thread that reads a photo waits for that lock.
     tijdelijk = TMP / "zoals-getoond.bin"
     tijdelijk.write_bytes(data)
     r = QImageReader(str(tijdelijk))
@@ -269,6 +271,13 @@ def nep_prullenbak(pad: Path) -> bool:
 
 
 ft.naar_prullenbak = nep_prullenbak
+ft.Fotos.MOMENT, MOMENT = 60, ft.Fotos.MOMENT    # (how fast this computer is does not matter here, only for B637)
+
+
+def read_ahead(pad: Path) -> QImage | None:
+    """This photo, when Photos has read it already (or is busy with it)."""
+    job = w.photos._jobs.get(str(pad))
+    return job.result[0].image if job is not None and job.done.wait(60) else None
 
 w = ft.Fotos([])
 w.show()
@@ -338,15 +347,11 @@ klopt(w.beeld.pix is not None and w.beeld.pas and w.k_zoom.text() == "100 %",
       f"een kleine foto: passend, niet opgeblazen ({w.k_zoom.text()})")
 klopt(w.beeld.pijl_links.isVisible() and w.beeld.pijl_rechts.isVisible(), "pijlen links en rechts")
 # The next photo is decoded ahead in a thread, and the arrow key uses that (unless the file changed since).
-for _ in range(60):
-    QTest.qWait(50)
-    if str(MAP / "IMG_0010.jpg") in w._vooraf:
-        break
-_vooruit = w._vooraf.get(str(MAP / "IMG_0010.jpg"))
-klopt(_vooruit is not None and not _vooruit[1].isNull(), "the next photo is decoded ahead while you look at this one")
+_vooruit = read_ahead(MAP / "IMG_0010.jpg")
+klopt(_vooruit is not None and not _vooruit.isNull(), "the next photo is decoded ahead while you look at this one")
 QTest.keyClick(w, Qt.Key.Key_Right)
 klopt(w.pad.name == "IMG_0010.jpg" and w.strook.currentRow() == 2, "pijl rechts: de volgende (ook in de strook)")
-klopt((_vooruit is not None and w.beeld_img is _vooruit[1]),
+klopt((_vooruit is not None and w.beeld_img is _vooruit),
       "the arrow key shows the photo decoded ahead (no decoding at that moment)")
 QTest.keyClick(w, Qt.Key.Key_End)
 klopt(w.pad.name == "schets.png" and not w.beeld.pijl_rechts.isVisible(), "End: de laatste, en geen pijl meer naar rechts")
@@ -910,11 +915,7 @@ for _n in ("a.jpg", "b.jpg", "c.png"):
     wide_photo(_n)
 w.open_pad(str(WIDE / "a.jpg"))
 klopt(rich(w.beeld.pix.toImage()) and rich(w.beeld.grab().toImage()), "B502: wide colours are right on the screen")
-for _ in range(60):
-    if str(WIDE / "b.jpg") in w._vooraf:
-        break
-    QTest.qWait(50)
-klopt(str(WIDE / "b.jpg") in w._vooraf, "B502: (the next photo is decoded ahead)")
+klopt(bool(read_ahead(WIDE / "b.jpg")), "B502: (the next photo is decoded ahead)")
 w.stap(1)
 klopt(w.pad == WIDE / "b.jpg" and rich(w.beeld.pix.toImage()), "B502: and for the next photo, which was decoded ahead")
 klopt(rich(ft.duim_beeld(WIDE / "a.jpg")) and rich(ft.duim_beeld(WIDE / "c.png")), "B502: and in the strip")
@@ -1026,6 +1027,78 @@ w.toggle_compare()
 w.start_crop()
 klopt(w.pad2 is None and w.beeld.crop is not None, "cropping stops comparing first")
 w.cancel_crop()
+
+# B637: a small file can ask for minutes of work. The window goes on while it is read, and does not wait for it when you do.
+SLOW = TMP / "slow"
+SLOW.mkdir()
+for _n, _data in (("a.jpg", hostile.jpeg(40)), ("b.jpg", jpeg()), ("c.jpg", hostile.jpeg(300)), ("d.jpg", hostile.svg(1)), ("e.jpg", hostile.pdf())):
+    (SLOW / _n).write_bytes(_data)
+ft.Fotos.MOMENT = MOMENT
+
+
+def seconds(what, *args) -> float:
+    start = time.monotonic()
+    what(*args)
+    return time.monotonic() - start
+
+
+_took = [seconds(w.open_pad, str(SLOW / "a.jpg"))]
+_said = w.beeld.melding, w.beeld.pix, w.k_rechts.isEnabled(), w.k_compare.isEnabled(), w.k_weg.isEnabled()
+_took.append(seconds(QTest.keyClick, w, Qt.Key.Key_Right))
+klopt(max(_took) < 1.5 and _said == ("Laden…", None, False, False, True) and w.pad.name == "b.jpg" and w.beeld.pix is not None,
+      f"B637: a photo that takes seconds does not stop the window, and the next one is there at once ({_took}, {_said}, {w.beeld.melding})")
+w.toggle_compare()
+_took = [seconds(w.show_second, SLOW / "a.jpg")]
+_said = w.beeld2.melding, w.beeld2.pix
+for _ in range(600):
+    if w.beeld2.pix is not None:
+        break
+    QTest.qWait(50)
+klopt(_took[0] < 1.5 and _said == ("Laden…", None) and w.beeld2.pix is not None and w.beeld2.pix.width() == 7900,
+      f"B637: and when you wait for it, it comes ({_took}, {_said}, {w.beeld2.melding})")
+w.toggle_compare()
+_odd = {}
+for _n in ("c.jpg", "d.jpg", "e.jpg"):
+    _took = seconds(w.open_pad, str(SLOW / _n))
+    if _took > 1.5 or w.beeld.pix is not None or "kan niet geopend worden" not in w.beeld.melding:
+        _odd[_n] = _took, w.beeld.melding
+klopt(not _odd, f"B637: a photo that asks for a hundred times the work, a drawing and a PDF cannot be opened ({_odd})")
+_w = ft.Fotos([str(SLOW / "a.jpg")])
+_w.show()
+_took = seconds(_w.close)
+klopt(_w.opening and _took < 1.5, f"B637: and closing the window does not wait for a slow photo ({_took:.2f} s)")
+ft.Fotos.MOMENT = 60
+
+
+def memory() -> int:
+    """The most that this program has had until now (MB)."""
+    return int(re.search(r"VmHWM:\s+(\d+)", Path("/proc/self/status").read_text())[1]) >> 10
+
+
+Path("/proc/self/clear_refs").write_text("5")   # (count from here)
+_before = memory()
+(SLOW / "texts.png").write_bytes(hostile.png())
+w.open_pad(str(SLOW / "texts.png"))
+klopt("kan niet geopend worden" in w.beeld.melding and memory() - _before < 150,
+      f"B637: a small file that unpacks to gigabytes cannot be opened, and does not fill our memory ({w.beeld.melding}, {memory() - _before} MB)")
+# A drawing is only opened when its name says that it is one. It stays out of the photos of the folder, as before.
+(SLOW / "red.svg").write_bytes(hostile.svg(1))
+w.open_pad(str(SLOW / "red.svg"))
+klopt(w.beeld.pix is not None and w.beeld.pix.size().toTuple() == (100, 100) and SLOW / "b.jpg" in w.lijst and SLOW / "red.svg" not in fo.fotos_in_map(SLOW, w.extensies),
+      f"B637: an SVG that you open is shown ({w.beeld.melding}, {[p.name for p in w.lijst]})")
+# One that moves: a program reads its frames, and goes away with it.
+(SLOW / "film.gif").write_bytes(hostile.gif(3, 60))
+w.open_pad(str(SLOW / "film.gif"))
+_colours = []
+for _ in range(500):
+    _colours.append(w.beeld.pix.toImage().pixelColor(3, 3).name())
+    if len(set(_colours)) == 3 and _colours[-1] == _colours[0]:
+        break
+    QTest.qWait(20)
+_reads, _buttons = w.film._program, (w.k_rechts.isEnabled(), w.k_crop.isEnabled(), w.beeld_img)
+_took = seconds(w.open_pad, str(SLOW / "b.jpg"))
+klopt(set(_colours) == {"#ff0000", "#00ff00", "#0000ff"} and _buttons == (False, False, None) and w.film is None and _took < 1.5 and _reads.wait(5) is not None,
+      f"B637: a GIF moves, and stops when you go on to the next photo ({sorted(set(_colours))}, {_buttons}, {_took:.2f} s)")
 
 # Printing goes through the BugOS Print window, like the PDF reader and the Text editor (B059: it was Qt's own).
 import bugos_print as bp  # noqa: E402

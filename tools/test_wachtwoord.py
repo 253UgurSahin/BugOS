@@ -445,6 +445,24 @@ klopt([a.naam for a in lijst] == ["bugie", "anne", "bram", "root"],
 klopt(lijst[0].volle_naam == "Bugie de Vries" and lijst[0].ik and lijst[1].volle_naam == "Anne"
       and lijst[3].volle_naam == "Beheerder (root)" and lijst[1].foto.endswith("/anne") and not lijst[0].foto,
       "accounts: volle naam uit GECOS (anders de inlognaam), 'Beheerder (root)', foto van AccountsService")
+# B637: the photo of an account can be any file. The window shows the letter when it takes long, or is no photo, and does not wait for it.
+from PySide6.QtGui import QImage  # noqa: E402
+import hostile_pictures as hostile  # noqa: E402
+_wide = QImage(600, 400, QImage.Format.Format_RGB32)
+_wide.fill(0xff3366)
+_wide.save(str(TMP / "iconen" / "wide"), "PNG")
+(TMP / "iconen" / "slow").write_bytes(hostile.jpeg(100))
+(TMP / "iconen" / "drawing").write_bytes(hostile.svg(1))
+_face, _faces = bv.Gezicht(32), {}
+for _who in ("wide", "slow", "drawing", ""):
+    _start = time.monotonic()
+    _face.zet(bw.Account(1, _who, _who or "Zoë", str(TMP / "iconen" / _who) if _who else "", False))
+    _took = time.monotonic() - _start
+    _there = wacht_tot(lambda: not _face.beeld.isNull(), 10000 if _who == "wide" else 100)
+    _faces[_who] = _there, _took < 2, _face.beeld.size().toTuple(), _face.letter
+_face.fotos.close()
+klopt(_faces == {"wide": (True, True, (96, 96), "W"), "slow": (False, True, (0, 0), "S"), "drawing": (False, True, (0, 0), "D"), "": (False, True, (0, 0), "Z")},
+      f"B637: the photo of an account is shown, or its letter; the window never waits for it ({_faces})")
 
 # Elke org.bugos.*-actie uit de eigen polkit-regels: een eigen kop in gewone woorden, in het Nederlands én Engels
 # precies de <description> uit de .policy (dezelfde zin), en nooit de melding van polkitd eronder.

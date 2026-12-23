@@ -34,6 +34,7 @@ from pathlib import Path
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 import bugos_config as bi  # noqa: E402
+import bugos_picture_reader  # noqa: E402
 from bugos_ui import (  # noqa: E402
     CONFIG, TAAL, K, Groep, Knop, Rij, Venster, bestaat, label, leeg_groep,
     lijn_icoon, maak_app, px, ring_around, sectie, start, t, uitvoeren, zet_label_icoon, zoeksleutel,
@@ -875,6 +876,8 @@ def main() -> int:
     if args is None:
         return 0
     app = maak_app("bugos-settings", "bugos-settings", [sys.argv[0], *args], een_keer=True)   # (U208)
+    if next(bi.fotomap().glob("*"), None):
+        bugos_picture_reader.prepare()   # for the photo of your account, in a moment
     venster = Instellingen(begin_pagina(args))
     if setting_argument(args):
         venster.ga_naar_instelling(begin_pagina(args), setting_argument(args))

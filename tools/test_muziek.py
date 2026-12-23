@@ -33,6 +33,7 @@ os.environ.update(HOME=str(THUIS), XDG_CONFIG_HOME=str(THUIS / ".config"), XDG_C
 sys.path.insert(0, str(ROOT / "system_files/usr/lib/bugos/python"))
 sys.path.insert(0, str(ROOT / "tools"))
 
+import hostile_pictures as hostile  # noqa: E402
 import muziek_maker as mm  # noqa: E402
 
 fouten = 0
@@ -1415,6 +1416,10 @@ os._exit(0)
 """)
 klopt((_code, _out) == (0, "Song 3 in the middle; Song 4 at the beginning;"),
       f"B582: the song that is still there goes on, the one after a song that is gone starts at its beginning ({_code}, {_out})")
+
+# B637: Qt looks at what is in a cover: a drawing in a song can keep a processor busy for good.
+klopt(rk.small_cover(hostile.svg(1), 48) is None and rk.small_cover(hostile.jpeg(300, 640), 48) is None
+      and QImage.fromData(rk.small_cover(hostile.jpeg(3, 640), 48)).width() == 48, "B637: the cover of an album is a photo, and not a drawing or a slow one")
 
 # B581: at 150% a cover was made for 100% and then enlarged, so it was blurred, and the note of an album without a cover was
 # far from its middle. Here a cover has black and white lines, each one pixel of the screen wide.

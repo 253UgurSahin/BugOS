@@ -20,6 +20,7 @@ import uuid
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_crash as bc  # noqa: E402
+import bugos_pictures  # noqa: E402
 from bugos_ui import (K, Knop, label, lijn_icoon, maak_app, px, ring_around, t,  # noqa: E402  (before bugos_shell)
                       zet_label_icoon)
 from bugos_shell import als_dialoog  # noqa: E402
@@ -39,9 +40,7 @@ PREVIEW = {"name": "Kate", "icon": "org.kde.kate", "desktop": "/usr/share/applic
 
 
 def app_icon(name: str) -> QIcon:
-    if name and os.path.isabs(name) and os.path.exists(name):
-        return QIcon(name)
-    icon = QIcon.fromTheme(name) if name else QIcon()
+    icon = bugos_pictures.icon(name)
     return icon if not icon.isNull() else lijn_icoon("apps", "accent", 28, gekozen=None)
 
 

@@ -566,6 +566,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
             return
         self.apparaten.stop()
         self.voorbeelden.stop()
+        self.kolommen.voorbeeld.pictures.close()
         self.stop_tellen()   # het tellen van dit venster stoppen (andere vensters tellen gewoon door)
         QThreadPool.globalInstance().waitForDone(2000)
         laat_klembord_los()

@@ -78,8 +78,10 @@ def code(text: str) -> str:
 
 
 # ------------------------------------------------------------------------- 1. every program goes through maak_app
+# (bugos_picture_reader has no window, and nothing of QtWidgets: it needs the fonts, for the letters in an SVG.)
 own_app = [f"{p.relative_to(ROOT)}" for p, t in TEXT.items()
-           if p.name != "bugos_ui.py" and re.search(r"\bQ(Gui)?Application\(", code(t))]
+           if p.name != "bugos_ui.py" and re.search(r"\bQ(Gui)?Application\(", code(t))
+           and not (p.name == "bugos_picture_reader.py" and "QtWidgets" not in t)]
 check(not own_app, f"every program with windows makes its app with bugos_ui.maak_app (own QApplication: {own_app})")
 display = [f"{p.relative_to(ROOT)}" for p, t in TEXT.items() if "setApplicationDisplayName(" in code(t)]
 check(not display, f"nobody sets an application display name (Qt would add ' — <name>' to every title) {display}")

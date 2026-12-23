@@ -13,6 +13,7 @@ import threading
 import zipfile
 from pathlib import Path
 
+import bugos_pictures
 import bugos_ui
 from bugos_base import platte_tip
 from bugos_drives import mooie_maat
@@ -24,11 +25,11 @@ from bugos_files_links import FILE, KIND_ROL, NOWHERE, SILENT, broken_name, fold
 from bugos_files_programs import APP_ICON_ROL, TEKEN_ROL
 from bugos_files_silent import drive_of
 from PySide6.QtCore import (
-    QBuffer, QCollator, QLocale, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool,
+    QCollator, QLocale, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool,
     QTimer, QUrl, Signal,
 )
 from PySide6.QtGui import (
-    QColor, QFont, QFontMetrics, QIcon, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+    QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
 )
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate
 
@@ -45,7 +46,7 @@ def _thumb_plek(pad: str) -> tuple[str, str, Path]:
 THUMB_MAPPEN = (("xx-large", 1024), ("x-large", 512), ("large", 256), ("normal", 128))
 
 
-def freedesktop_voorbeeld(pad: str, minimaal: int = 0) -> QImage:
+def freedesktop_voorbeeld(pad: str, minimaal: int = 0, stopped: threading.Event = bugos_pictures.NEVER) -> QImage:
     """Heeft KDE of een ander programma al een voorbeeldje gemaakt? Gebruik dat (als het bij deze versie
     van het bestand hoort: Thumb::MTime).
 
@@ -61,7 +62,7 @@ def freedesktop_voorbeeld(pad: str, minimaal: int = 0) -> QImage:
     for maat, _px in THUMB_MAPPEN:
         p = cache / maat / naam
         if p.exists():
-            beeld = QImage(str(p))
+            beeld = bugos_pictures.read(p, stopped=stopped)
             oud = beeld.text("Thumb::MTime")
             if beeld.isNull() or (oud and mtime and oud != mtime):
                 continue
@@ -108,36 +109,29 @@ def cache_max(maat: int) -> int:
         else CACHE_MAX
 
 
-def _met_programma(cmd: list[str], uit: Path) -> QImage:
+def _met_programma(cmd: list[str], uit: Path, stopped: threading.Event) -> QImage:
     """Een voorbeeld laten maken door een ander programma (pdftoppm, ffmpegthumbnailer) als het er is."""
-    import shutil
-    import subprocess
-    if not shutil.which(cmd[0]):
-        return QImage()
-    try:
-        subprocess.run(cmd, capture_output=True, timeout=15)
-    except (OSError, subprocess.SubprocessError):
-        return QImage()
-    beeld = QImage(str(uit))
+    bugos_pictures.run(cmd, stopped=stopped)
+    beeld = bugos_pictures.read(uit, stopped=stopped)
     uit.unlink(missing_ok=True)
     return beeld
 
 
-def pdf_of_video_voorbeeld(pad: str, maat: int = VOORBEELD_MAAT) -> QImage:
+def pdf_of_video_voorbeeld(pad: str, maat: int = VOORBEELD_MAAT, stopped: threading.Event = bugos_pictures.NEVER) -> QImage:
     """PDF's en video's: zelf een voorbeeld maken (Bestanden vulde ~/.cache/thumbnails niet zelf) (U172)."""
     import tempfile
     ext = Path(pad).suffix.lower()
     with tempfile.TemporaryDirectory(prefix="bugos-voorbeeld-") as map_:
         if ext == ".pdf":
             return _met_programma(["pdftoppm", "-png", "-singlefile", "-f", "1", "-l", "1", "-scale-to",
-                                   str(maat), pad, str(Path(map_) / "v")], Path(map_) / "v.png")
+                                   str(maat), pad, str(Path(map_) / "v")], Path(map_) / "v.png", stopped)
         if ext in (".mp4", ".mkv", ".webm", ".mov", ".avi"):
             return _met_programma(["ffmpegthumbnailer", "-i", pad, "-o", str(Path(map_) / "v.png"), "-s",
-                                   str(maat)], Path(map_) / "v.png")
+                                   str(maat)], Path(map_) / "v.png", stopped)
     return QImage()
 
 
-def document_picture(pad: str) -> QImage:
+def document_picture(pad: str, stopped: threading.Event) -> QImage:
     """The picture of the first page that LibreOffice keeps in a document: a few kB, at most 256 pixels. Nothing when it is
     far larger: a document of 300 kB that somebody made can unpack to gigabytes, and opening its folder is enough."""
     with zipfile.ZipFile(pad) as z:
@@ -146,38 +140,31 @@ def document_picture(pad: str) -> QImage:
         # a lie, and then zipfile unpacks all there is.)
         if info.file_size > 4 * 1024 * 1024 or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
             return QImage()
-        data = QBuffer()
         with z.open(info) as packed:
-            data.setData(packed.read(info.file_size))
-    data.open(QBuffer.OpenModeFlag.ReadOnly)
-    lezer = QImageReader(data)
-    return lezer.read() if max(lezer.size().width(), lezer.size().height()) <= 2048 else QImage()
+            data = packed.read(info.file_size)
+    found = bugos_pictures.look(data, stopped=stopped)
+    return found.image if max(found.width, found.height) <= 2048 else QImage()
 
 
-def maak_voorbeeld(pad: str, maat_px: int = VOORBEELD_MAAT) -> QImage:
+def maak_voorbeeld(pad: str, maat_px: int = VOORBEELD_MAAT, stopped: threading.Event = bugos_pictures.NEVER) -> QImage:
     """A thumbnail of at most maat_px pixels on its longest side (256 normally; 512 or 1024 for big tiles on a HiDPI
-    screen, see bugos_files_zoom)."""
+    screen, see bugos_files_zoom). stopped: nobody waits for it any more."""
     ext = Path(pad).suffix.lower()
     if ext in AFBEELDING:
-        lezer = QImageReader(pad)
-        lezer.setAutoTransform(True)
-        maat = lezer.size()
-        if maat.isValid() and (maat.width() > maat_px or maat.height() > maat_px):
-            lezer.setScaledSize(maat.scaled(QSize(maat_px, maat_px), Qt.AspectRatioMode.KeepAspectRatio))
-        beeld = lezer.read()
+        beeld = bugos_pictures.read(pad, maat_px, maat_px, stopped=stopped)
         if not beeld.isNull():
             return beeld
     if ext in ODF:
         try:
-            beeld = document_picture(pad)
+            beeld = document_picture(pad, stopped)
             if not beeld.isNull():
                 return beeld
         except (OSError, KeyError, zipfile.BadZipFile):
             pass
-    beeld = freedesktop_voorbeeld(pad, maat_px)
+    beeld = freedesktop_voorbeeld(pad, maat_px, stopped)
     if beeld.isNull() or max(beeld.width(), beeld.height()) * 1.25 < maat_px:
         # None, or only a small one (blurry when blown up): make one of the right size, if we can.
-        nieuw = pdf_of_video_voorbeeld(pad, maat_px)
+        nieuw = pdf_of_video_voorbeeld(pad, maat_px, stopped)
         if not nieuw.isNull():
             bewaar_voorbeeld(pad, nieuw)
             beeld = nieuw
@@ -202,15 +189,16 @@ class Seinen(QObject):
 
 
 class VoorbeeldTaak(QRunnable):
-    def __init__(self, pad: str, seinen: Seinen, generatie: int = 0, maat: int = VOORBEELD_MAAT):
+    def __init__(self, pad: str, seinen: Seinen, generatie: int = 0, maat: int = VOORBEELD_MAAT,
+                 stopped: threading.Event = bugos_pictures.NEVER):
         super().__init__()
-        self.pad, self.seinen, self.generatie, self.maat = pad, seinen, generatie, maat
+        self.pad, self.seinen, self.generatie, self.maat, self.stopped = pad, seinen, generatie, maat, stopped
 
     @bugos_ui.thread_run
     def run(self) -> None:
         stamp = file_stamp(self.pad)   # (before reading: written while we read is a change too)
         try:
-            beeld = maak_voorbeeld(self.pad, self.maat)
+            beeld = maak_voorbeeld(self.pad, self.maat, self.stopped)
         except Exception:  # een kapot bestand mag nooit de app laten vallen
             beeld = QImage()
         try:
@@ -283,10 +271,13 @@ class Voorbeelden(QObject):
         self.changing: dict[str, tuple[int, int] | None] = {}   # files that were changed at the last look (_changed)
         self.looking = False           # a look is still busy (one at a time, for a slow drive)
         self.generatie = 0   # na een andere map tellen de oude, nog lopende voorbeeldjes niet meer (U171)
+        self.stopped = threading.Event()   # ... and what is busy with one of them stops at once (B637)
         self.bezig: set[str] = set()
         self.pool = QThreadPool()
         self.pool.setMaxThreadCount(2)
         self.away = AwayPool()   # (the others never wait for a drive that can be silent)
+        self.drawings = QThreadPool()   # SVG files: one that takes seconds does not keep the photos waiting
+        self.drawings.setMaxThreadCount(1)
         self.seinen = Seinen()
         self.seinen.klaar.connect(self._klaar)
         self.seinen.changed.connect(self._changed)
@@ -348,10 +339,12 @@ class Voorbeelden(QObject):
             self.bezig.add(pad)
             # Nieuwste vraag eerst: wat je nu ziet (na snel schuiven) wacht niet achter alles wat je voorbij schoof (U512).
             self.volgnummer = getattr(self, "volgnummer", 0) + 1
-            self._pool_for(pad).start(VoorbeeldTaak(pad, self.seinen, self.generatie, self.maat), self.volgnummer)
+            self._pool_for(pad).start(VoorbeeldTaak(pad, self.seinen, self.generatie, self.maat, self.stopped), self.volgnummer)
 
     def _pool_for(self, *paths: str) -> QThreadPool | AwayPool:
-        return self.away if any(map(drive_of, paths)) else self.pool
+        if any(map(drive_of, paths)):
+            return self.away
+        return self.drawings if all(path.lower().endswith(".svg") for path in paths) else self.pool
 
     def zet_maat(self, maat: int) -> None:
         """The size thumbnails are made at from now on (bugos_files_zoom: thumbnail_bucket). Bigger: the ones on
@@ -396,16 +389,23 @@ class Voorbeelden(QObject):
         self.drawn.clear()
         self.changing.clear()
         self.looking = False
-        self.pool.clear()
-        self.away.clear()
+        self.let_go()
+        self.stopped = threading.Event()
         self.bezig.clear()
         self.generatie += 1
 
+    def let_go(self) -> bool:
+        """Nobody waits for these previews any more. Is a thread of a QThreadPool still busy, for a moment?"""
+        self.stopped.set()
+        for pool in (self.pool, self.drawings, self.away):
+            pool.clear()
+        return any(pool.activeThreadCount() for pool in (self.pool, self.drawings))
+
     def stop(self) -> None:
         self.look.stop()
-        self.away.clear()
-        self.pool.clear()
-        self.pool.waitForDone(1500)
+        self.let_go()
+        for pool in (self.pool, self.drawings):
+            pool.waitForDone(1500)
 
 
 # ================================================================ tekenen ===

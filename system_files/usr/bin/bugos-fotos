@@ -24,7 +24,13 @@ from pathlib import Path
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
+import bugos_picture_reader  # noqa: E402
+
+if __name__ == "__main__":
+    bugos_picture_reader.prepare()   # (before Qt is here: then the photo does not have to wait for it)
+
 import bugos_fotos as fo  # noqa: E402
+import bugos_pictures  # noqa: E402
 import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, TitleLabel, for_once, label, lijn_icoon,  # noqa: E402
@@ -34,7 +40,7 @@ from PySide6.QtCore import (QBuffer, QDateTime, QEvent, QFile, QFileSystemWatche
                             QMimeData, QObject, QPointF, QRectF, QRunnable, QSize, QStandardPaths, Qt, QThreadPool,
                             QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QColorSpace, QIcon, QImage, QImageReader, QImageWriter,  # noqa: E402
-                           QKeySequence, QMovie, QPainter, QPen, QPixmap, QTransform)
+                           QKeySequence, QPainter, QPen, QPixmap, QTransform)
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QFrame, QGraphicsOpacityEffect,  # noqa: E402
                                QHBoxLayout, QListWidget, QListWidgetItem, QMenu, QPushButton, QStackedWidget,
                                QVBoxLayout, QWidget)
@@ -42,6 +48,7 @@ from PySide6.QtWidgets import (QApplication, QBoxLayout, QButtonGroup, QFrame, Q
 INSTELLINGEN = CONFIG / "fotos.json"
 STANDAARD = {"strook": True, "info": False}
 DUIM = 64   # de plaatjes in de strook onderin
+MOST = 1024   # MB for the pixels of a photo: one of 250 megapixels
 
 
 def podium_kleur() -> QColor:
@@ -400,51 +407,27 @@ def in_screen_colours(img: QImage) -> QImage:
     return img if right.isNull() else right
 
 
-class _VoorafSeinen(QObject):
-    klaar = Signal(str, object, object, object)   # path, kenmerk, QImage, the same in the colours of the screen
-
-
-class _Vooraf(QRunnable):
-    """Decode the next photo in a thread of its own while you look at this one, so the arrow key shows it at once.
-    (A 24-megapixel photo takes a few hundred ms to decode on an older laptop.) Animations are left to QMovie."""
-
-    def __init__(self, pad: Path, kenmerk: tuple, seinen: _VoorafSeinen):
-        super().__init__()
-        self.pad, self.kenmerk, self.seinen = pad, kenmerk, seinen
-
-    @bugos_ui.thread_run
-    def run(self) -> None:
-        kijk = QImageReader(str(self.pad))
-        if kijk.supportsAnimation() and kijk.imageCount() != 1:
-            return
-        lezer = QImageReader(str(self.pad))
-        lezer.setAutoTransform(True)
-        beeld = lezer.read()
-        if not beeld.isNull():
-            self.seinen.klaar.emit(str(self.pad), self.kenmerk, beeld, in_screen_colours(beeld))
+def whole_photo(pad: str, stopped: threading.Event) -> tuple[bugos_pictures.Found, QImage]:
+    """This photo, and the same in the colours of the screen (bugos_pictures.Viewer calls this in a thread: a photo of 24
+    megapixels takes a few hundred ms on an older laptop, and one that somebody made for it takes minutes)."""
+    found = bugos_pictures.look(pad, limit=60, most=MOST, stopped=stopped)
+    return found, in_screen_colours(found.image)
 
 
 def more_pictures(pad: Path) -> bool:
     """Is there more in this file than the picture you see: the pages of a scan (TIFF), a PNG that moves? Qt writes only one picture, so
     such a file is never written over: that would throw the others away."""
     try:
-        return QImageReader(str(pad)).imageCount() > 1 or fo.moving_png(pad)
+        return fo.moving_png(pad) or bugos_pictures.look(pad, how=bugos_pictures.FACTS).many != 1
     except OSError:
         return False
 
 
-def duim_beeld(pad: Path) -> QImage:
+def duim_beeld(pad: Path, stopped: threading.Event = bugos_pictures.NEVER) -> QImage:
     """The thumbnail for the strip: DUIM * 2 pixels square, from the middle of the photo. A null image when the photo
     cannot be read. Only QImage, so it can run in a thread (JPEG decodes small at once: a few ms, not hundreds)."""
-    lezer = QImageReader(str(pad))
-    lezer.setAutoTransform(True)
-    maat = lezer.size()
     doel = DUIM * 2
-    if maat.isValid() and maat.width() > 0 and maat.height() > 0:
-        f = max(doel / maat.width(), doel / maat.height())
-        if f < 1:
-            lezer.setScaledSize(QSize(max(1, round(maat.width() * f)), max(1, round(maat.height() * f))))
-    img = lezer.read()
+    img = bugos_pictures.read(pad, doel, doel, bugos_pictures.FILL, most=MOST, stopped=stopped)
     if img.isNull():
         return img
     img = img.scaled(doel, doel, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
@@ -458,9 +441,9 @@ class _DuimSeinen(QObject):
 
 
 class _Duim(QRunnable):
-    def __init__(self, i: int, pad: Path, seinen: _DuimSeinen):
+    def __init__(self, i: int, pad: Path, seinen: _DuimSeinen, stopped: threading.Event):
         super().__init__()
-        self.i, self.pad, self.seinen = i, pad, seinen
+        self.i, self.pad, self.seinen, self.stopped = i, pad, seinen, stopped
 
     @bugos_ui.thread_run(failed=lambda self: self.seinen.klaar.emit(self.i, str(self.pad), 0, QImage()))
     def run(self) -> None:
@@ -468,10 +451,11 @@ class _Duim(QRunnable):
             stempel = self.pad.stat().st_mtime_ns
         except OSError:
             stempel = 0
-        self.seinen.klaar.emit(self.i, str(self.pad), stempel, duim_beeld(self.pad))
+        self.seinen.klaar.emit(self.i, str(self.pad), stempel, duim_beeld(self.pad, self.stopped))
 
 
 class Fotos(QWidget):
+    MOMENT = 0.5   # seconds that the window waits for a photo; after that it says that it is loading, and goes on
     achtergrond_klaar = Signal(bool)   # uit de draad die de achtergrond instelt (signalen gaan veilig over)
 
     def __init__(self, args: list[str]):
@@ -482,11 +466,10 @@ class Fotos(QWidget):
         self.resize(*bugos_ui.schermmaat((bugos_ui.px(1100), bugos_ui.px(760)))[0])
         self.setMinimumSize(480, 360)
         self.setAcceptDrops(True)
-        QImageReader.setAllocationLimit(1024)   # MB: een foto van 100 megapixel gaat nog, een 'bom' niet
 
         self.lijst: list[Path] = []
         self.pad: Path | None = None
-        self.film: QMovie | None = None
+        self.film: bugos_pictures.Film | None = None
         self.beeld_img: QImage | None = None
         self.te_draaien = 0                      # kwartslagen rechtsom die nog bewaard moeten worden
         self.pad2: Path | None = None            # comparing: the photo on the right; None: not comparing
@@ -494,14 +477,15 @@ class Fotos(QWidget):
         self._duimen: dict[str, tuple[int, QIcon]] = {}
         self._duim_rij: list[int] = []
         self._kenmerk: tuple | None = None       # of the file as you see it: another one means that it was changed since
-        # The next photo, decoded ahead (see _Vooraf): at most one, a big photo takes some 100 MB in memory.
+        # The photo that you look at, and the next one while you do (the way you go), so that the arrow key shows it at once.
         self._richting = 1
-        self._vooraf: dict[str, tuple[tuple, QImage, QImage]] = {}
-        self._vooraf_bezig: set[str] = set()
-        self._vooraf_pool = QThreadPool(self)
-        self._vooraf_pool.setMaxThreadCount(1)
-        self._vooraf_seinen = _VoorafSeinen(self)
-        self._vooraf_seinen.klaar.connect(self._vooraf_klaar)
+        self.opening = False                     # it takes longer than a moment: _photo_there shows it
+        self.photos = bugos_pictures.Viewer(whole_photo, self)
+        self.photos.there.connect(self._photo_there)
+        self.second = bugos_pictures.Viewer(whole_photo, self)     # (comparing: the one on the right)
+        self.second.there.connect(self._second_there)
+        if args:
+            self.photos.ahead(args[0])           # (while we make the rest of the window)
         self.was_gemaximaliseerd = False
 
         self.wachter = QFileSystemWatcher(self)
@@ -516,6 +500,7 @@ class Fotos(QWidget):
         self._duim_pool.setMaxThreadCount(1)
         self._duim_seinen = _DuimSeinen(self)
         self._duim_seinen.klaar.connect(self._duim_binnen)
+        self._duim_stopped = threading.Event()   # the window closes
         self._melding_klok = QTimer(self, singleShot=True, interval=6000, timeout=lambda: self.melding(""))
         self.achtergrond_klaar.connect(lambda gelukt: self.melding(
             t("Dit is nu je achtergrond.", "This is your background now.") if gelukt else
@@ -883,7 +868,7 @@ class Fotos(QWidget):
 
     def _stop_film(self) -> None:
         if self.film is not None:
-            self.film.stop()
+            self.film.close()
             self.film.deleteLater()
             self.film = None
 
@@ -904,31 +889,24 @@ class Fotos(QWidget):
         melding = ""
         pix = None
         self.beeld_img = None
-        kijk = QImageReader(str(pad))
-        if kijk.supportsAnimation() and kijk.imageCount() != 1:
-            film = QMovie(str(pad))
-            if film.isValid() and film.frameCount() != 1:
-                self.film = film
-                film.frameChanged.connect(lambda _n: self.beeld.zet_frame(film.currentPixmap()))
-                film.start()
-                pix = film.currentPixmap()
-        if self.film is None:
-            bewaard = self._vooraf.pop(str(pad), None)
-            if bewaard is not None and bewaard[0] == bestand_kenmerk(pad):
-                _kenmerk, img, screen = bewaard   # decoded ahead (and unchanged since)
+        self.opening = False
+        photo = self.photos.get(pad, self.MOMENT)
+        if photo is None:
+            self.opening = True
+            melding = t("Laden…", "Loading…")
+        elif not photo or photo[0].image.isNull():
+            melding = t(f"'{pad.name}' kan niet geopend worden. Misschien is de foto kapot, of kent BugOS dit soort "
+                        "foto nog niet.",
+                        f"'{pad.name}' cannot be opened. Maybe the photo is damaged, or BugOS does not know this kind "
+                        "of photo yet.")
+        else:
+            found, screen = photo
+            pix = QPixmap.fromImage(screen)
+            if found.moves:
+                self.film = bugos_pictures.Film(pad, MOST, self)
+                self.film.frame.connect(lambda img: self.beeld.zet_frame(QPixmap.fromImage(in_screen_colours(img))))
             else:
-                lezer = QImageReader(str(pad))
-                lezer.setAutoTransform(True)
-                img = lezer.read()
-                screen = in_screen_colours(img)
-            if img.isNull():
-                melding = t(f"'{pad.name}' kan niet geopend worden. Misschien is de foto kapot, of kent BugOS dit soort "
-                            "foto nog niet.",
-                            f"'{pad.name}' cannot be opened. Maybe the photo is damaged, or BugOS does not know this kind "
-                            "of photo yet.")
-            else:
-                self.beeld_img = img
-                pix = QPixmap.fromImage(screen)
+                self.beeld_img = found.image
         self.beeld.zet_beeld(pix, melding)
         self.setWindowTitle(pad.name)   # the photo alone: the app icon in the title bar says it is Photos
         self.naam.set_text(pad.name)
@@ -942,44 +920,16 @@ class Fotos(QWidget):
         self._duimen_vragen()
         self._info_bij()
         self._knoppen_bij()
-        if i >= 0:
-            self._vooraf_vragen(i + self._richting)
+        i += self._richting if i >= 0 else 0
+        self.photos.ahead(self.lijst[i] if 0 <= i < len(self.lijst) else None)
 
-    def _draden_stil(self) -> None:
-        """Wait until no photo is being decoded in a thread (ahead or for the strip).
+    def _photo_there(self, pad: str) -> None:
+        if self.opening and pad == str(self.pad):
+            self.toon(self.pad)
 
-        Needed before reading or writing an image through a QBuffer (or QFile) made in Python: Qt then holds the lock
-        of its image plug-ins while it calls back into Python for the data (and so waits for the GIL), while a thread
-        that asks QImageReader.size() holds the GIL and waits for that lock. Both wait forever. Paths are safe: Qt
-        opens the file itself."""
-        for pool in (self._vooraf_pool, self._duim_pool):
-            pool.clear()
-            pool.waitForDone()
-        self._vooraf_bezig.clear()
-        if self._duim_bezig:
-            self._duim_bezig = False
-            QTimer.singleShot(0, self._duimen_vragen)
-
-    def _vooraf_vragen(self, i: int) -> None:
-        """Decode photo i ahead (the one the arrow key goes to next); forget any other one decoded ahead."""
-        pad = self.lijst[i] if 0 <= i < len(self.lijst) else None
-        for oud in [k for k in self._vooraf if pad is None or k != str(pad)]:
-            del self._vooraf[oud]
-        if pad is None or str(pad) in self._vooraf_bezig:
-            return
-        kenmerk = bestand_kenmerk(pad)
-        bewaard = self._vooraf.get(str(pad))
-        if kenmerk is None or (bewaard is not None and bewaard[0] == kenmerk):
-            return
-        self._vooraf_bezig.add(str(pad))
-        self._vooraf_pool.start(_Vooraf(pad, kenmerk, self._vooraf_seinen))
-
-    def _vooraf_klaar(self, pad: str, kenmerk: tuple, beeld: QImage, screen: QImage) -> None:
-        self._vooraf_bezig.discard(pad)
-        i = self.huidige_plek()
-        # Only keep it when it is still the photo the arrow key goes to next.
-        if 0 <= i + self._richting < len(self.lijst) and str(self.lijst[i + self._richting]) == pad:
-            self._vooraf = {pad: (kenmerk, beeld, screen)}
+    def _second_there(self, pad: str) -> None:
+        if pad == str(self.pad2):
+            self.show_second(self.pad2)
 
     def huidige_plek(self) -> int:
         return fo.plek_in(self.lijst, self.pad) if self.pad else -1
@@ -1021,7 +971,7 @@ class Fotos(QWidget):
         self.k_links.setEnabled(kan_draaien)
         self.k_rechts.setEnabled(kan_draaien)
         self.k_crop.setEnabled(kan_draaien)
-        self.k_compare.setEnabled(heeft and len(self.lijst) > 1)
+        self.k_compare.setEnabled(heeft and not self.opening and len(self.lijst) > 1)
         self.k_compare.setChecked(self.pad2 is not None)
         self.k_weg.setEnabled(heeft)
         self.k_vol.setEnabled(heeft)
@@ -1178,7 +1128,7 @@ class Fotos(QWidget):
             if i >= len(self.lijst):
                 continue
             self._duim_bezig = True
-            self._duim_pool.start(_Duim(i, self.lijst[i], self._duim_seinen))
+            self._duim_pool.start(_Duim(i, self.lijst[i], self._duim_seinen, self._duim_stopped))
 
     def _duim_binnen(self, i: int, pad: str, stempel: int, img: QImage) -> None:
         self._duim_bezig = False
@@ -1265,14 +1215,11 @@ class Fotos(QWidget):
         soort = {"jpe": "jpeg", "jfif": "jpeg", "tif": "tiff"}.get(soort, soort)
         if soort.encode() not in [bytes(f.data()) for f in QImageWriter.supportedImageFormats()] or more_pictures(pad):
             return False
-        lezer = QImageReader(str(pad))
-        lezer.setAutoTransform(True)
-        img = lezer.read()
+        img = bugos_pictures.read(pad, limit=60, most=MOST)
         if img.isNull():
             return False
         img = img.transformed(QTransform().rotate(90 * k))
         # First in memory: Qt also says that it wrote the picture when the disk was full (B514).
-        self._draden_stil()   # (before image I/O on a QBuffer made in Python: see _draden_stil)
         buf = QBuffer()
         buf.open(QIODevice.OpenModeFlag.WriteOnly)
         schrijver = QImageWriter(buf, soort.encode())
@@ -1416,7 +1363,6 @@ class Fotos(QWidget):
                                       f"'{pad.name}' becomes the cropped photo. What you cut off is gone."),
                                     t("Vervangen", "Replace")):
             return False
-        self._draden_stil()   # (before image I/O on a QBuffer made in Python: see _draden_stil)
         buf = QBuffer()
         buf.open(QIODevice.OpenModeFlag.WriteOnly)
         writer = QImageWriter(buf, (soort or "png").encode())
@@ -1476,18 +1422,12 @@ class Fotos(QWidget):
         f.hide()
         return f
 
-    def _load(self, pad: Path) -> QImage | None:
-        lezer = QImageReader(str(pad))
-        lezer.setAutoTransform(True)
-        img = lezer.read()
-        return None if img.isNull() else in_screen_colours(img)
-
     def toggle_compare(self) -> None:
         if self.pad2 is not None:
             self.end_compare()
             return
         i = self.huidige_plek()
-        if self.pad is None or len(self.lijst) < 2 or i < 0 or self.beeld.crop is not None:
+        if self.pad is None or self.opening or len(self.lijst) < 2 or i < 0 or self.beeld.crop is not None:
             self._knoppen_bij()
             return
         self.show_second(self.lijst[i + 1] if i + 1 < len(self.lijst) else self.lijst[i - 1])
@@ -1496,8 +1436,8 @@ class Fotos(QWidget):
     def show_second(self, pad: Path) -> None:
         """Comparing: this photo on the right (the arrow keys and the strip pick another one)."""
         self.pad2 = pad
-        img = self._load(pad)
-        self.beeld2.zet_beeld(QPixmap.fromImage(img) if img is not None else None,
+        photo = self.second.get(pad, self.MOMENT)
+        self.beeld2.zet_beeld(QPixmap.fromImage(photo[1]) if photo else None, t("Laden…", "Loading…") if photo is None else
                               t(f"'{pad.name}' kan niet geopend worden.", f"'{pad.name}' cannot be opened."))
         self.beeld2.donker = self.beeld.donker
         self._sync_view(self.beeld, self.beeld2)
@@ -1515,6 +1455,7 @@ class Fotos(QWidget):
         if self.pad2 is None:
             return
         self.pad2 = None
+        self.second.stop()
         self.beeld2.hide()
         self.beeld2.zet_beeld(None)
         i = self.huidige_plek()
@@ -1788,9 +1729,11 @@ class Fotos(QWidget):
             self._draai_klok.stop()
             self.bewaar_draai()
         self._stop_film()
-        for pool in (self._vooraf_pool, self._duim_pool):
-            pool.clear()
-            pool.waitForDone(3000)
+        self.photos.close()
+        self.second.close()
+        self._duim_stopped.set()
+        self._duim_pool.clear()
+        self._duim_pool.waitForDone(3000)
         e.accept()
 
 

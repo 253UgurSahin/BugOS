@@ -1563,17 +1563,12 @@ def background_in_use() -> str:
 def _desktop_can_show(pad: str) -> bool:
     """Read the picture small, as the desktop does it. A web page with the name of a photo and a download that broke off give
     an empty desktop (B283). So does one of more than 256 MB in memory, Qt's limit there (Photos reads more); a JPEG is
-    made smaller while it is read."""
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QImage, QImageReader
-    reader = QImageReader(pad)
-    size = reader.size()
-    if size.isValid():
-        bits = QImage.toPixelFormat(reader.imageFormat()).bitsPerPixel()
-        if bytes(reader.format().data()) != b"jpeg" and size.width() * size.height() * bits > 256 * 2**20 * 8:
-            return False
-        reader.setScaledSize(size.scaled(256, 256, Qt.AspectRatioMode.KeepAspectRatio))
-    return not reader.read().isNull()
+    made smaller while it is read. The desktop also stops after 10 seconds of work, at 1 GB of memory, 500 megapixels and
+    256 MB on the disk (B638); less here, for when the computer is busy then."""
+    import bugos_pictures
+    found = bugos_pictures.look(pad, 256, 256, drawings=False, limit=5, memory=900)
+    return (not found.image.isNull() and (found.kind in ("jpeg", "jpg") or found.megabytes <= bugos_pictures.MOST)
+            and found.width * found.height <= 500e6 and os.path.getsize(pad) <= 256 * 2**20)
 
 
 def zet_achtergrond(pad: str) -> bool:
@@ -1583,20 +1578,32 @@ def zet_achtergrond(pad: str) -> bool:
     # Een eigen foto eerst kopiëren: van een USB-stick of uit Downloads verdween hij anders zodra de stick eruit
     # ging of je de foto weggooide (U335). BugOS' eigen achtergronden staan in /usr en blijven.
     if not pad.startswith("/usr/"):
-        if not _desktop_can_show(pad):
+        drawing = None
+        if pad.lower().endswith((".svg", ".svgz")):   # drawn once: the desktop gets its pixels, as many as the largest screens have (B637)
+            import bugos_pictures
+            drawing = bugos_pictures.read(pad, 3840, 3840, bugos_pictures.ICON)
+            if drawing.isNull():
+                return False
+        elif not _desktop_can_show(pad):
             return False
         try:
             eigen = eigen_achtergrond_map()
             eigen.mkdir(parents=True, exist_ok=True)
-            if Path(pad).resolve().parent != eigen.resolve():
+            if drawing is not None or Path(pad).resolve().parent != eigen.resolve():
                 # Elke keer een nieuwe naam: anders ziet Plasma bij een andere foto met dezelfde naam (IMG_0001.jpg)
                 # geen verandering en blijft de oude staan (U343).
                 import time
                 bron = Path(pad)
-                doel = eigen / fit_name(bron.stem, bron.suffix, f"-{int(time.time())}")
-                shutil.copy2(bron, doel)
+                doel = eigen / fit_name(bron.stem, ".png" if drawing else bron.suffix, f"-{int(time.time())}")
+                if drawing is None:
+                    shutil.copy2(bron, doel)
+                elif not drawing.save(str(doel)) or not _desktop_can_show(str(doel)):   # (Qt does not see that a disk is full)
+                    doel.unlink(missing_ok=True)
+                    return False
                 pad = str(doel)
         except OSError:
+            if drawing is not None:
+                return False
             pass   # kopiëren lukt niet (vol?): dan het origineel gebruiken
     # De eigen BugOS-schil (bugos-shell, docs/STANDALONE.md) leest de achtergrond uit ~/.config/bugos/achtergrond.
     # Altijd bewaren, ook in de gewone sessie: dan klopt hij ook in de proefsessie met de nieuwe schil.

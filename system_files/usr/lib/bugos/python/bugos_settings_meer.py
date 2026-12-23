@@ -7,13 +7,13 @@ staan in bugos_config_meer.
 from __future__ import annotations
 
 import bugos_config as bi
+import bugos_pictures
 import bugos_settings_dependencies as deps
 from bugos_ui import TAAL, Chip, Knop, Rij, label, leeg_groep, name_clear_button, px, t, vraag_ja
 from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, in_order, log_hidden, op_achtergrond, schuifje, tegelijk
 from bugos_settings_onderdelen import run_dialog
 from bugos_settings_shortcuts import ShortcutChip, show_keys
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QLineEdit
 
 
@@ -126,7 +126,7 @@ class OpstartenPagina(Blad):
             return
         leeg_groep(self.lijst)
         for a in apps:
-            ic = QIcon.fromTheme(a.icoon) if a.icoon else QIcon()
+            ic = bugos_pictures.icon(a.icoon)
             rij = Rij(ic if not ic.isNull() else "apps", a.naam,
                       t("Start als je inlogt", "Starts when you sign in") if a.aan else
                       t("Uit", "Off"),

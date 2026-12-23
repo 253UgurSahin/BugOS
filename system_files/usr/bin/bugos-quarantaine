@@ -699,6 +699,7 @@ def kiezer() -> int:
     from PySide6.QtCore import QSize, Qt
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QListWidgetItem, QVBoxLayout, QWidget
+    import bugos_pictures
     # De BugOS-bestandskiezer. Zonder 'as kiezer': deze functie heet zelf al kiezer().
     import bugos_kiezer
 
@@ -745,9 +746,7 @@ def kiezer() -> int:
             self.lijst.itemDoubleClicked.connect(lambda _i: self.proberen())
             self.lijst.currentItemChanged.connect(lambda *_: self.knop.setEnabled(self.lijst.currentItem() is not None))
             for naam, icoon, pad in q.apps_om_te_proberen():
-                item = QListWidgetItem(QIcon.fromTheme(icoon, QIcon.fromTheme("application-x-executable"))
-                                       if icoon and not icoon.startswith("/") else QIcon(icoon) if icoon
-                                       else QIcon.fromTheme("application-x-executable"), naam)
+                item = QListWidgetItem(bugos_pictures.icon(icoon) or QIcon.fromTheme("application-x-executable"), naam)
                 item.setData(Qt.ItemDataRole.UserRole, pad)
                 self.lijst.addItem(item)
             kaart.lay.addWidget(self.lijst, 1)

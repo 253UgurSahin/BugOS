@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 
 import bugos_config as bi
+import bugos_pictures
 from bugos_base import TAAL, t, visible_name
 
 DESKTOP_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*\.desktop$")
@@ -234,10 +235,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QHBoxLayout, QListWid
 
 
 def _icon(desktop_id: str) -> QIcon:
-    name = desktop_icon(desktop_id)
-    if name.startswith("/") and Path(name).is_file():
-        return QIcon(name)
-    icon = QIcon.fromTheme(name) if name else QIcon()
+    icon = bugos_pictures.icon(desktop_icon(desktop_id))
     return icon if not icon.isNull() else QIcon.fromTheme("application-x-executable")
 
 

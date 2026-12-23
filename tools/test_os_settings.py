@@ -17,6 +17,7 @@ import json
 import os
 import pwd
 import re
+import resource
 import shutil
 import struct
 import subprocess
@@ -209,6 +210,30 @@ _QImageReader.setAllocationLimit(_limit)
 klopt(all(v == ([], False) for v in _said.values()) and sorted(_eigen.iterdir()) == _kept
       and _chosen.read_text() == _choice,
       f"B283: a file that the desktop cannot show is refused, and the photo that was your background stays ({_said})")
+# B637: an SVG becomes a PNG, large enough for every screen: then it is drawn only once. One that asks for hours of work is refused in
+# time, and so is a photo that is really an SVG, or a PNG that unpacks to gigabytes.
+import bugos_pictures as _pictures  # noqa: E402
+import hostile_pictures as _hostile  # noqa: E402
+_kept, _choice, _read = sorted(_eigen.iterdir()), _chosen.read_text(), _pictures.read
+_pictures.read = lambda *a, **k: _read(*a, **{**k, "limit": 1})
+for _n, _d in (("hours.svg", _hostile.svg()), ("really-svg.jpg", _hostile.svg(1)), ("gigabytes.png", _hostile.png()), ("good.svg", _hostile.svg(1))):
+    (_stick / _n).write_bytes(_d)
+_start = time.monotonic()
+_said = {n: vang(bi.zet_achtergrond, str(_stick / n)) for n in ("hours.svg", "really-svg.jpg", "gigabytes.png")}
+_took, _pictures.read = time.monotonic() - _start, _read
+klopt(all(v == ([], False) for v in _said.values()) and _took < 8 and _pictures.LIMIT <= 10 and sorted(_eigen.iterdir()) == _kept
+      and _chosen.read_text() == _choice, f"B637: a picture that asks for hours or gigabytes is refused in time, and your background stays ({_took:.1f} s, {_said})")
+_limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+resource.setrlimit(resource.RLIMIT_FSIZE, (1000, _limits[1]))   # (as on a full disk: Qt does not say so)
+_said = vang(bi.zet_achtergrond, str(_stick / "good.svg"))
+resource.setrlimit(resource.RLIMIT_FSIZE, _limits)
+klopt(_said == ([], False) and sorted(_eigen.iterdir()) == _kept, f"B637: nor does a full disk take your background away ({_said})")
+opdr2, _said = vang(bi.zet_achtergrond, str(_stick / "good.svg"))
+_nu = sorted(_eigen.iterdir())
+_drawn = _QImage(str(_nu[0]))
+klopt(_said and len(_nu) == 1 and re.fullmatch(r"good-\d+\.png", _nu[0].name) and opdr2[-1][1] == str(_nu[0]) == _chosen.read_text().strip()
+      and _drawn.size().toTuple() == (3840, 3840) and _drawn.pixelColor(1900, 1900).name() == "#ff0000" and _drawn.pixelColor(1940, 1940).alpha() == 0,
+      f"B637: an SVG can be your background: the desktop gets its pixels ({_nu}, {_drawn.size().toTuple()}, {opdr2})")
 # U356: de huidige eigen foto via een andere weg (een symlink, zoals /home -> /var/home) nog eens kiezen: hij blijft.
 _echt = Path(tempfile.mkdtemp(prefix="bugos-echt-"))
 (_echt / "wallpapers" / "bugos-eigen").mkdir(parents=True)

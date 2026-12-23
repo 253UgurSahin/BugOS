@@ -39,6 +39,7 @@ sys.dont_write_bytecode = True
 import bugos_config as bi  # noqa: E402
 import bugos_config_account as ca  # noqa: E402
 import fake_kconfig  # noqa: E402
+import hostile_pictures as hostile  # noqa: E402
 
 fouten = 0
 
@@ -1014,15 +1015,16 @@ _raw[_at:_at + 4] = struct.pack(">HH", 20000, 20000)
                              "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
 (TMP / "eps.jpg").write_text("%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 300 300\n0 0 200 200 rectfill\nshowpage\n")
 _png("bomb.png", 40000, 10000, 1, 0)
+(TMP / "scans.jpg").write_bytes(hostile.jpeg(300, 640))   # (B637: a JPEG that goes over its pixels 300 times)
 _said = {}
-for _name in ("bomb.png", "bomb.jpg", "svg.jpg", "pdf.jpg", "eps.jpg"):
+for _name in ("bomb.png", "bomb.jpg", "scans.jpg", "svg.jpg", "pdf.jpg", "eps.jpg"):
     inl.melding.tekst.setText("")
     inl.zet_foto(str(TMP / _name))
     wacht()
     if inl.melding.tekst.text() != "Dat plaatje kan BugOS niet openen." or ca._VB_ACCOUNT["foto"] != _photo_b635:
         _said[_name] = inl.melding.tekst.text()
     _photo_b635 = ca._VB_ACCOUNT["foto"]
-klopt(not _said, f"B635: a picture of 400 megapixels and a drawing are refused, and your photo stays ({_said})")
+klopt(not _said, f"B635: a picture of 400 megapixels, a slow one and a drawing are refused, and your photo stays ({_said})")
 # 100 megapixels is what a phone can make. That takes a moment, so it is not read in the thread of the window.
 _in_window, _square = [], sa.square_photo
 
@@ -1049,6 +1051,10 @@ sa.square_photo = _square
 klopt(_said == [("huge.jpg", 256, 256, True), ("huge.png", 256, 256, True)] and QImageReader.allocationLimit() == _limit,
       f"B635: a photo of 100 megapixels becomes your photo ({_said}, limit of Qt after that: {QImageReader.allocationLimit()})")
 klopt(_in_window == [False, False], f"B635: the window goes on while a photo is read ({_in_window})")
+(TMP / "slow").write_bytes(hostile.jpeg(100))   # (somebody else can give an account any photo: this one is 6 seconds of work)
+_start = time.monotonic()
+_icon = sa._foto_icoon(str(TMP / "slow"))
+klopt(_icon is None and time.monotonic() - _start < 3, f"B637: nor does the window wait for the photo of somebody else ({time.monotonic() - _start:.1f} s)")
 inl.weg_foto()
 wacht()
 _bron_e = (PY / "bugos_settings_account.py").read_text(encoding="utf-8")

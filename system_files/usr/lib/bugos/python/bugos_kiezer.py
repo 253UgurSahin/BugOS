@@ -64,11 +64,7 @@ _OUDE_VOORBEELDEN: list[Voorbeelden] = []
 
 
 def _laat_voorbeelden_los(v: Voorbeelden) -> None:
-    v.pool.clear()   # wat nog moest beginnen, hoeft niet meer
-    v.away.clear()
-    _OUDE_VOORBEELDEN[:] = [o for o in _OUDE_VOORBEELDEN if o.pool.activeThreadCount() > 0]
-    if v.pool.activeThreadCount() > 0:
-        _OUDE_VOORBEELDEN.append(v)
+    _OUDE_VOORBEELDEN[:] = [o for o in [*_OUDE_VOORBEELDEN, v] if o.let_go()]
 
 
 def kiezer_stijl() -> str:

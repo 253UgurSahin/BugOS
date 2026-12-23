@@ -27,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_muziek as mz  # noqa: E402
+import bugos_pictures  # noqa: E402
 import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
@@ -79,8 +80,8 @@ def index_pad() -> Path:
 def small_cover(data: bytes | None, maat: int) -> bytes | None:
     """The cover from a song, as a square of at most this size and as a small file: the covers of all albums stay in memory.
     (With a QImage: it is made outside the thread of the window, where a QPixmap may not be.)"""
-    bron = QImage()
-    if not data or not bron.loadFromData(data):
+    bron = bugos_pictures.read(data, maat, maat, bugos_pictures.FILL) if data else QImage()
+    if bron.isNull():
         return None
     maat = min(maat, bron.width(), bron.height())
     bron = bron.scaled(maat, maat, Qt.AspectRatioMode.KeepAspectRatioByExpanding,

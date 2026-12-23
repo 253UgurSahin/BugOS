@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import os
 import threading
-from pathlib import Path
 
+import bugos_pictures
 import bugos_tasks as bt
 from bugos_tasks_kit import (  # noqa: F401  (passed on: the window and the tests take these from here)
     DOT_ROLE, FRACTION_ROLE, GESCHIEDENIS, GROUP_HEADER_ROLE, PAGE_MARGINS, PAGE_WIDTH, SUB_ROLE, TIGHT, TOTAAL, Balkje,
@@ -219,9 +219,7 @@ QFrame#rij[gekozen="true"], QFrame#rij[gekozen="true"]:hover {{ background: {K['
 
 
 def app_icoon(naam: str, soort: str) -> QIcon:
-    if naam and Path(naam).is_absolute():
-        return QIcon(naam)
-    ic = QIcon.fromTheme(naam) if naam else QIcon()
+    ic = bugos_pictures.icon(naam)
     if ic.isNull():
         ic = lijn_icoon("apps" if soort == "app" else "schakelaar", "tekst3", 22, gekozen=None)
     return ic

@@ -18,6 +18,7 @@ from __future__ import annotations
 import os
 import threading
 
+import bugos_pictures
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath
 from PySide6.QtWidgets import (
@@ -66,29 +67,31 @@ class Gezicht(QWidget):
     """De foto van een account (rond), of de eerste letter van de naam op een rondje, zoals op het inlogscherm.
     Tekent met de kleuren van nu (K), dus licht/donker gaat vanzelf mee."""
 
-    # Een foto van AccountsService is klein; een reusachtig bestand laden we niet (dat zou het venster ophouden).
-    MAX_FOTO = 4 * 1024 * 1024
-
     def __init__(self, maat: int):
         super().__init__()
         self.maat = maat
         self.setFixedSize(maat, maat)
         self.letter = "?"
+        self.foto = ""
         self.beeld = QImage()
+        self.fotos = bugos_pictures.Viewer(self._lees, self)
+        self.fotos.there.connect(self._toon)
 
     def zet(self, account: Account | None) -> None:
         self.letter = (account.volle_naam[:1] if account and account.volle_naam else "?").upper()
-        self.beeld = QImage()
-        if account and account.foto:
-            try:
-                past = os.path.getsize(account.foto) <= self.MAX_FOTO
-            except OSError:
-                past = False
-            beeld = QImage(account.foto) if past else QImage()
-            if not beeld.isNull():
-                # Vierkant uit het midden, dan rond tekenen (zoals de foto's in Instellingen > Account).
-                zijde = min(beeld.width(), beeld.height())
-                self.beeld = beeld.copy((beeld.width() - zijde) // 2, (beeld.height() - zijde) // 2, zijde, zijde)
+        self.foto = account.foto if account else ""
+        self._toon()
+
+    def _lees(self, foto: str, stopped: threading.Event) -> QImage:
+        zijde = self.maat * 3   # (scherp op elk scherm)
+        beeld = bugos_pictures.read(foto, zijde, zijde, bugos_pictures.FILL, stopped=stopped)
+        # Vierkant uit het midden, dan rond tekenen (zoals de foto's in Instellingen > Account).
+        zijde = min(beeld.width(), beeld.height())
+        return beeld.copy((beeld.width() - zijde) // 2, (beeld.height() - zijde) // 2, zijde, zijde)
+
+    def _toon(self, _there: str = "") -> None:
+        """The photo; until it is there, or when there is none, the letter."""
+        self.beeld = (self.fotos.get(self.foto) if self.foto else None) or QImage()
         self.update()
 
     def paintEvent(self, _e) -> None:  # noqa: N802

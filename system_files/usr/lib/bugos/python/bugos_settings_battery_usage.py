@@ -9,6 +9,7 @@ confirms it on a real laptop.
 from __future__ import annotations
 
 import bugos_battery_usage as bu
+import bugos_pictures
 from bugos_base import TAAL
 from bugos_settings_onderdelen import Blad, Keuzes, op_achtergrond
 from bugos_ui import Rij, label, leeg_groep, sectie, t
@@ -28,7 +29,7 @@ def app_name_icon(app: str) -> tuple[str, str | QIcon]:
         found = None
     if found is None:
         return app.rsplit(".", 1)[-1] or app, "apps"
-    icon = QIcon.fromTheme(found.icon) if found.icon and "/" not in found.icon else QIcon(found.icon or "")
+    icon = bugos_pictures.icon(found.icon)
     return found.name, icon if not icon.isNull() else "apps"
 
 

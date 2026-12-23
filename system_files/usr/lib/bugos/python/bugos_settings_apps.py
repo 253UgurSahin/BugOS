@@ -101,18 +101,20 @@ def andere_apps() -> list[dict]:
 
 def app_icoon(app: dict):
     """Het pictogram: van de Winkel, van de AppImage zelf, of het Windows-teken."""
-    from PySide6.QtGui import QIcon, QPixmap
+    from PySide6.QtGui import QIcon
+
+    import bugos_pictures
     if app.get("soort") in ("appimage", "download"):
         icoon = app.get("icoon") or ""
         if icoon.startswith("/") and Path(icoon).is_file():
-            return QIcon(QPixmap(icoon)) if not icoon.endswith(".svg") else QIcon(icoon)
+            return bugos_pictures.icon(icoon)
         return QIcon.fromTheme("application-x-executable")
     if app.get("soort") in ("windows", "windows-vm"):
         if app.get("soort") == "windows-vm":
             import bugos_windows_vm
             icoon = bugos_windows_vm.icon_path(app["sleutel"])
             if icoon.is_file():
-                return QIcon(QPixmap(str(icoon)))
+                return bugos_pictures.icon(icoon)
         return QIcon.fromTheme("bugos-exe", QIcon.fromTheme("application-x-ms-dos-executable"))
     return bugos_apps.app_icoon(app["id"])
 

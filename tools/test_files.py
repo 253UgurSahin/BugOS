@@ -7,9 +7,11 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_files.py
 
 from __future__ import annotations
 
+import ast
 import importlib.machinery
 import importlib.util
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -3081,7 +3083,7 @@ klopt(_slow113 != [] and _longest113 < 0.3 and len(_slow113) <= 6, f"B113: ... w
 # ... and not again and again while a download or a recording is still running (for a film that is a lot of work each time).
 _made113: list = []
 _real113 = _tgz.maak_voorbeeld
-_tgz.maak_voorbeeld = lambda pad, maat=256: (_made113.append(pad), _real113(pad, maat))[1]
+_tgz.maak_voorbeeld = lambda pad, *rest: (_made113.append(pad), _real113(pad, *rest))[1]
 _end = _tijd_z.monotonic() + 2.5
 while _tijd_z.monotonic() < _end:
     with open(_b113, "ab") as _f:
@@ -3098,6 +3100,89 @@ klopt(_during113 == 0 and _after113 == "green",
 venster.ga_naar(_c)
 venster.voorbeelden.pool.waitForDone(3000)
 _sh.rmtree(_pics)
+
+# B637: an SVG of 2 kB kept the processor busy for good as soon as you opened its folder, no other photo there or anywhere else got a
+# preview, and the program stayed after its window was closed. (In a program of its own: this one has to go on when that happens.)
+_hostile = r"""
+import os, sys, time
+from pathlib import Path
+sys.path[:0] = sys.argv[1:3]
+folder = Path(sys.argv[3])
+os.environ.update(XDG_CACHE_HOME=str(folder / "cache"), PATH=str(folder / "bin") + ":" + os.environ["PATH"])
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+import bugos_files_kolommen, bugos_files_tegels as tiles, hostile_pictures
+
+def ours():     # this program, and what it started: (number, name, seconds on the processor)
+    found = []
+    for p in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            name, rest = p.read_text().split("(", 1)[1].rsplit(")", 1)
+        except OSError:
+            continue
+        rest = rest.split()
+        if rest[0] != "Z" and str(os.getpid()) in (p.parent.name, rest[1]):
+            found.append((int(p.parent.name), name, (int(rest[11]) + int(rest[12])) / os.sysconf("SC_CLK_TCK")))
+    return found
+
+def wait(ready, seconds):
+    end = time.monotonic() + seconds
+    while not ready() and time.monotonic() < end:
+        QTest.qWait(20)
+    return ready()
+
+def timed(what):
+    start = time.monotonic(); what(); return round(time.monotonic() - start, 2)
+
+said = {}
+photo, slow = str(folder / "photo.png"), [str(folder / f"{n}.svg") for n in "abc"]
+for path in slow:
+    Path(path).write_bytes(hostile_pictures.svg())
+previews = tiles.Voorbeelden()
+for path in (*slow, photo):
+    previews.pixmap(path)
+said["photo"] = wait(lambda: previews.cache.get(photo) is not None, 10)
+said["ordinary drawing"] = tiles.maak_voorbeeld(str(folder / "good.svg")).size().toTuple()
+previews.vergeet()
+QTest.qWait(500)
+before = sum(s for _pid, _name, s in ours()); QTest.qWait(1000)
+said["busy"] = round(sum(s for _pid, _name, s in ours()) - before, 1)
+column = bugos_files_kolommen.Voorbeeld()
+column.show()
+said["column view"] = timed(lambda: column.toon(Path(slow[0]))), timed(lambda: column.toon(Path(photo)))
+said["the next photo"] = wait(lambda: column.beeld.pixmap().toImage().pixelColor(5, 5).name() == "#cc0000", 10)
+column.toon(Path(slow[1]))
+said["closing it"] = timed(column.pictures.close)
+previews.pixmap(slow[0]); previews.pixmap(str(folder / "book.pdf"))
+said["a page of a PDF"] = wait(lambda: any(name == "sleep" for _pid, name, _s in ours()), 10)
+said["closing"] = timed(previews.stop)
+said["still there"] = [name for _pid, name, _s in ours() if name == "sleep"]
+print(said, flush=True)
+del previews, column
+"""
+_h637 = TMP / "hostile"
+(_h637 / "bin").mkdir(parents=True)
+(_h637 / "bin" / "pdftoppm").write_text("#!/bin/sh\nexec sleep 60\n")
+(_h637 / "bin" / "pdftoppm").chmod(0o755)
+(_h637 / "book.pdf").write_text("%PDF")
+(_h637 / "good.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="red"/></svg>')
+_photo113(_h637 / "photo.png", 0xCC0000)
+_t0, _said637 = _tijd_z.monotonic(), {}
+try:
+    _run637 = subprocess.run([sys.executable, "-c", _hostile, str(ROOT / "system_files/usr/lib/bugos/python"), str(ROOT / "tools"), str(_h637)],
+                             capture_output=True, text=True, timeout=60)
+    _said637 = ast.literal_eval(_run637.stdout.strip().rpartition("\n")[2] or repr(_run637.stderr[-900:]))
+except subprocess.TimeoutExpired:
+    _said637 = "the program never ended"
+_ok637 = isinstance(_said637, dict)
+klopt(_ok637 and _said637["photo"] and _said637["ordinary drawing"] == (24, 24),
+      f"B637: next to a drawing that asks for a thousand million shapes, the other files get their preview ({_said637})")
+klopt(_ok637 and _said637["busy"] < 0.4, "B637: when you leave the folder, nothing goes on with it")
+klopt(_ok637 and max(_said637["column view"]) < 1.5 and _said637["the next photo"] and _said637["closing it"] < 1.5,
+      "B637: beside the columns too: the window goes on, and the next photo is there")
+klopt(_ok637 and _said637["a page of a PDF"] and _said637["closing"] < 1.5 and not _said637["still there"],
+      "B637: closing waits for no preview, and stops the program that makes one")
 
 # ===== Pin to Start / Pin to taskbar (right-click), the same lists as the start menu =====
 import bugos_files_pin as _pin  # noqa: E402
@@ -4889,6 +4974,43 @@ _ac0.QStorageInfo = _storage630
 klopt(_other630 == {"nas": _silent630, "Tunes": _silent630, "Folder": _folder630} and _other_no630 == _said_it630
       and set(_slow_open630) <= {_waiting630} and _slowly630 == (True, ["Live", "song.txt"], "", True) and _holes630 == (False, []) and not _questions630,
       f"B630: also by another path; a slow drive only takes longer ({_other630}, {_other_no630}, {_slow_open630}, {_slowly630}, {_holes630}, {_questions630})")
+
+# B637: the pictures on such a drive have their own threads, an SVG too, and the picture beside the columns goes on when the drive stops
+# answering just after it said that the file is there.
+import bugos_files_kolommen  # noqa: E402
+
+_on630.clear()
+_mute630._heard.clear()   # (it said nothing for a while)
+_here637, _there637 = [_l630 / n for n in ("photo.png", "drawing.svg")], [_nas630 / "music" / n for n in ("a.png", "b.svg", "c.png")]
+_photo113(_here637[0], 0xCC0000)
+_here637[1].write_text((_h637 / "good.svg").read_text())
+_asked637, _beside637, _ask_real637 = _tgz.Voorbeelden(), bugos_files_kolommen.Voorbeeld(), bugos_files_kolommen.ask
+_beside637.show()
+_seen637 = []
+
+
+def _look637(path: Path) -> None:
+    began = time.monotonic()
+    _beside637.toon(path)
+    _seen637.append((time.monotonic() - began < 0.9, _until479(lambda: _beside637.beeld.pixmap().toImage().pixelColor(5, 5).name() == "#cc0000", 1500)))
+
+
+for _path637 in (*_there637, *_here637):
+    _asked637._vraag(str(_path637))
+_look637(_there637[0])
+bugos_files_kolommen.ask = lambda path, work=None: (work or _drive630._real["stat"])(_here637[0])
+_look637(_there637[0])
+bugos_files_kolommen.ask = _ask_real637
+_look637(_here637[0])
+_came637 = _until479(lambda: all(_asked637.cache.get(str(p)) for p in _here637), 5000)
+_began630 = time.monotonic()
+_asked637.stop()
+_beside637.pictures.close()
+_ended637 = time.monotonic() - _began630 < 1.5
+klopt(_came637 and _seen637 == [(True, False)] * 2 + [(True, True)] and _ended637 and _asked637.away._threads and not _questions630,
+      f"B637: pictures on a drive that does not answer keep no others waiting ({_came637}, {_seen637}, {_ended637}, {_questions630})")
+_on630.set()
+klopt(_until479(lambda: not _asked637.away._threads, 3000), "B637: ... and their threads end when it answers")
 
 # Qt reads the folders again when no such drive is open. When one is opened in the folder that you look at, Files takes over by itself.
 _drive630.mount(False)
