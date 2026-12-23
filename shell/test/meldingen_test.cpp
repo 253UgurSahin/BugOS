@@ -468,8 +468,11 @@ static void heavyPictures()
     };
     if (tiffToo)
         heavy << qMakePair(QStringLiteral("a TIFF with 262,144 times the same megabyte"), tiff(8192, 200 * 1000));
-    if (svgToo)
-        heavy += {
+    // Too much work for Qt 6.11. An older one stops a few shapes deep and does not know patterns, markers and filters (6.7): then there is
+    // a picture at once, and that is as good.
+    QList<QPair<QString, QByteArray>> newer;
+    if (svgToo) {
+        newer = {
             {QStringLiteral("shapes in shapes"), deep("<g id=\"a#\">", use, "</g>", use)},
             {QStringLiteral("patterns in patterns"), deep("<pattern id=\"a#\" patternUnits=\"userSpaceOnUse\" " + place + ">", "<rect width=\"50\" height=\"50\" fill=\"url(#)\"/>",
                                                           "</pattern>", "<rect width=\"99\" height=\"99\" fill=\"url(#)\"/>")},
@@ -477,26 +480,31 @@ static void heavyPictures()
                                                         "</marker>", "<path d=\"M0 0L9 9L20 5\" stroke=\"red\" marker-mid=\"url(#)\"/>")},
             {QStringLiteral("a thousand times 3000 blurs"), svg("<filter id=\"f\">" + QByteArray("<feGaussianBlur stdDeviation=\"50\"/>").repeated(3000) + "</filter>"
                                                                 + QByteArray("<rect width=\"99\" height=\"99\" filter=\"url(#f)\"/>").repeated(1000))},
+        };
+        heavy += {
             {QStringLiteral("a line of a million dashes (gigabytes of memory)"), svg("<path d=\"" + lines + "\" fill=\"none\" stroke=\"red\" stroke-width=\"2\" "
                                                                                      "stroke-linecap=\"round\" stroke-dasharray=\"1 1\"/>")},
             {QStringLiteral("a picture from a pipe"), svg("<image xlink:href=\"" + QFile::encodeName(pipe) + "\" " + place + "/>")},
             {QStringLiteral("a style sheet from a pipe"), "<?xml-stylesheet type=\"text/css\" href=\"" + QFile::encodeName(pipe) + "\"?>" + svg("<rect width=\"9\" height=\"9\"/>")},
         };
+    }
     // And real ones of the same kinds.
     QList<QPair<QString, QByteArray>> good{{QStringLiteral("a PNG with eight texts"), withTexts(8, 300)}, {QStringLiteral("a PNG of nine megapixels"), png(3000, Qt::red)}};
     if (svgToo)
         good << qMakePair(QStringLiteral("an SVG with a photo in it"), light);
 
     PictureReader::minute = 0;   // no limit for all of them together yet
-    QStringList wrong;
+    QStringList wrong, drawn;
     int longest = 0;
-    for (const auto &[what, bytes] : heavy) {
+    for (const auto &[what, bytes] : heavy + newer) {
         QElapsedTimer clock;
         clock.start();
         const QString path = file(QStringLiteral("heavy"), bytes);
         if (!inTime(what, [&]() { return Plaatjes::fromPath(path, QSize(96, 96)); }).isNull())
-            wrong << what;
+            (newer.contains(qMakePair(what, bytes)) ? drawn : wrong) << what;
         longest = qMax(longest, int(clock.elapsed()));
+        if (what.endsWith(QStringLiteral("from a pipe")) && clock.elapsed() > 2500)   // refused for what it says, not after waiting for the pipe
+            wrong << what + QStringLiteral(" (%1 ms)").arg(clock.elapsed());
         for (const auto &[name, next] : good) {   // and then another icon
             const QImage icon = Plaatjes::fromPath(file(QStringLiteral("good"), next), QSize(48, 48));
             if (qMax(icon.width(), icon.height()) < 20 || !isRed(icon))
@@ -504,12 +512,15 @@ static void heavyPictures()
         }
     }
     klopt(wrong.isEmpty(), QStringLiteral("%1 icons that are too much work do not stop the shell, and the next icon is there (at most %2 ms; %3)")
-                               .arg(heavy.size()).arg(longest).arg(wrong.join(QStringLiteral(" | "))));
-    klopt(inTime(QStringLiteral("as bytes"), [&]() { return Plaatjes::uitBytes(heavy.last().second); }).isNull() && isRed(Plaatjes::uitBytes(good.last().second)),
+                               .arg(heavy.size() + newer.size()).arg(longest).arg(wrong.join(QStringLiteral(" | "))));
+    if (!drawn.isEmpty())
+        std::printf("(this Qt draws these at once: %s)\n", qPrintable(drawn.join(QStringLiteral(", "))));
+    const QByteArray &large = heavy.at(1).second;   // the reader works on this one until its time is over
+    klopt(inTime(QStringLiteral("as bytes"), [&]() { return Plaatjes::uitBytes(large); }).isNull() && isRed(Plaatjes::uitBytes(good.last().second)),
           "the same for an icon that comes as bytes");
     QElapsedTimer clock;
     clock.start();
-    klopt(Plaatjes::uitBytes(heavy.last().second).isNull() && clock.elapsed() < 250, QStringLiteral("the same icon once more: known (%1 ms)").arg(clock.elapsed()));
+    klopt(Plaatjes::uitBytes(large).isNull() && clock.elapsed() < 250, QStringLiteral("the same icon once more: known (%1 ms)").arg(clock.elapsed()));
     if (tiffToo) {
         const QImage grey = Plaatjes::uitBytes(tiff(64, 1));
         klopt(grey.size() == QSize(64, 64) && grey.pixelColor(30, 30) == QColor(128, 128, 128), "a TIFF as an icon: read");
