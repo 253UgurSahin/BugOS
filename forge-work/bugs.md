@@ -6000,6 +6000,7 @@ Seen in this round, small, and not repaired yet:
 - Sign-in screen: with the mouse on the picture of a person, the name in the small label lies over the edge of the password field.
 - Win + Shift + Tab still goes back through the windows, as Alt + Shift + Tab does.
 - Website: the language links in the footer have no underline, as the other links there.
+- With an AMD processor the service mcelog, which only knows Intel, fails at every start. Nobody sees it; `systemctl --failed` names it.
 Ideas, not faults:
 - The keyboard on the screen (plasma-keyboard) takes 114 MB, also without a touch screen.
 - The signs on the taskbar for backups and phones start a small program every 20 seconds; the shell could look by itself.

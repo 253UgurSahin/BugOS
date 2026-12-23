@@ -1,6 +1,6 @@
 # Test plan: BugOS
 
-Build: 9d51439  Date: 2026-12-23  Profile: static (website) + bootc OS image (shell, Settings, apps)  PWA: no
+Build: 4718c74  Date: 2026-12-23  Profile: static (website) + bootc OS image (shell, Settings, apps)  PWA: no
 Runs against: http://localhost:8080, the website of this folder; the OS parts in their own test harnesses, in the image itself (built from this branch the way build.yml does it), and in a virtual computer. scope.py: exit 0
 Served: python3 -m http.server 8080 on http://localhost:8080, from this folder (website/), branch ccr-868b04ff-9pisl5 (theirs: main); no service worker
 
@@ -75,7 +75,7 @@ on a virtual disk and started. The numbers are the bugs that came out, all repai
 | C-03 | the image is right | regression | tools/test_image.sh inside it | manual | pass for BugOS, on GitHub (commit 062caaa): 481 good, 0 not. BugOS for Nvidia: 481 good, fail B756, fixed |
 | C-04 | the tests with the image's own Qt and Python | regression | test_shell, test_pdf, test_fotos, test_uitpakken, test_programmas, test_kiezer, test_terminal, test_plymouth, test_pictures, test_accessible_names, test_design_rules, test_print, test_teksteditor | unit | pass: 12 of 13 whole; five checks of test_shell do not fit there (two expect a computer without KDE, three read Qt's own flag for a movement that has ended), no fault in BugOS |
 | C-05 | the workflow on GitHub | regression | build.yml, by hand, on this branch | manual | fail B753, B754 (the list of changes that this workflow makes), fixed. 062caaa: all 142 checks good, and for BugOS also the build, the test in the image and the signature; BugOS for Nvidia stopped on the point of C-03 (B756) |
-| C-06 | an installed BugOS goes over to this build | regression | update-test.yml on GitHub: 2026.12.21 to the trial build | manual | fail B755 (the first start of a new installation), fixed. The update itself, first round: signed, installed, started, and the desktop and the files of the account were there; the second round, with going back and updating again, runs now |
+| C-06 | an installed BugOS goes over to this build | regression | update-test.yml on GitHub: 2026.12.21 to the trial build | manual | pass, 2026.12.21 to 062caaa: signed, updated, back to the old version, updated again; after each of the four starts the desktop, the files and the theme of the account were there, and nothing crashed in the new version. On the way: fail B755 (Power mode while an update starts together with the computer), fixed |
 | V-01 | start the computer | VM | boot, sign-in screen, wrong and right password, desktop; sign out, and a new account for the first time | manual | fail B743, fixed, pass |
 | V-02 | the desktop | VM | Start, quick menu, notifications, the keys that Settings lists (not the three for games: overlay, clip, recording), windows left and right, the overview, a second desktop, lock and unlock, light and dark, a contrast theme | manual | fail B744 to B746, B748 to B752, fixed, pass |
 | V-03 | the apps | VM | Files, Settings, Store, Task Manager, Text editor, Photos, PDF reader, Snipping tool | manual | pass |
