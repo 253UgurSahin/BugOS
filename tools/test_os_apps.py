@@ -17,6 +17,7 @@ import sys
 import tempfile
 import warnings
 from pathlib import Path
+from unittest.mock import MagicMock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "system_files" / "usr" / "lib" / "bugos" / "python"))
@@ -1077,6 +1078,7 @@ class NepVenster(Bewerken):
     def __init__(self, gekozen: Path, nieuw: str):
         self.in_prullenbak, self._gekozen, self._nieuw, self.melding = False, gekozen, nieuw, NepMelding()
         self.in_folder = True   # a real folder is open (Files' in_folder: not the trash, Storage or System drive)
+        self.choose_soon = MagicMock()
 
     def gekozen(self):
         return [self._gekozen]
@@ -1095,6 +1097,7 @@ nv = NepVenster(FAT / "Foto.JPG", "Foto.jpg")
 nv.hernoem()
 klopt(hernoemd == [("Foto.JPG", "Foto.jpg")] and not any("al iets" in x for x in nv.melding.teksten),
       f"U029: alleen hoofdletters anders op een stick: de naam wordt gewoon gewijzigd {nv.melding.teksten}")
+nv.choose_soon.assert_called_once_with(FAT / "Foto.jpg")     # (B730: it stays the chosen one)
 (FAT / "Brief.txt").write_text("een")
 (FAT / "brief.txt").write_text("twee")  # echt twee bestanden (op een gewone schijf kan dat)
 hernoemd.clear()
