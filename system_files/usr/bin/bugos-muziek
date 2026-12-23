@@ -1514,7 +1514,7 @@ class Muziek(QWidget):
         lists.setIconSize(QSize(18, 18))
         for k, (name, tip) in self.side_buttons.items():
             k.setText("" if on else name)
-            k.setToolTip(platte_tip(k.accessibleName()) if on else tip)
+            k.setToolTip(platte_tip(k.accessibleName() if on else tip))
         lists.style().unpolish(lists)
         lists.style().polish(lists)
         self.k_plus.setVisible(not on)
