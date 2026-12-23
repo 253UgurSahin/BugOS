@@ -59,7 +59,7 @@ class ToetsenbordPagina(Blad):
         self.proef.setAccessibleName(t("Uitproberen", "Try it"))
         self.proef.setClearButtonEnabled(True)
         name_clear_button(self.proef)
-        self.proef.setMinimumWidth(px(212))   # room for the whole hint (B641)
+        self.proef.setMinimumWidth(px(220))   # room for the whole hint (B641)
         g.voeg(Rij("potlood", t("Uitproberen", "Try it"), "", self.proef))
         self.numlock = schuifje(False, lambda aan: self.zet("numlock", aan))
         g.voeg(Rij("getal", t("NumLock aan bij het opstarten", "Num Lock on at startup"),
