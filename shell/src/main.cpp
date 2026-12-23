@@ -190,8 +190,9 @@ protected:
         QNetworkRequest limited(request);
         limited.setTransferTimeout(30 * 1000);
         QNetworkReply *reply = QNetworkAccessManager::createRequest(operation, limited, data);
-        connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 received) {
-            if (received > MOST)
+        reply->setReadBufferSize(2 * MOST);   // it waits there until the next lines have looked, however fast it comes
+        connect(reply, &QNetworkReply::readyRead, reply, [reply]() {
+            if (reply->bytesAvailable() > MOST)
                 reply->abort();
         });
         // This hears before QML does that everything is in (QML connects later). When nothing is left, QML shows no picture.
