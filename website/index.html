@@ -426,6 +426,11 @@ code { font-family: var(--f-code); font-size: .9em; }
 .specs thead th { font: 500 12.5px/1 var(--f-code); letter-spacing: .12em; text-transform: uppercase; color: var(--tekst3); padding-top: 0; }
 .specs tbody th { font-weight: 600; }
 .specs td { color: var(--tekst2); }
+@media (max-width: 345px) {   /* three columns, also with wide letter spacing */
+  .specs { font-size: 15px; }
+  .specs th, .specs td { padding-right: 8px; }
+  .specs th:last-child, .specs td:last-child { padding-right: 0; }
+}
 .vragen h2 { font-size: clamp(32px, 3.7vw, 48px); }
 .vragen-lijst { margin-top: 28px; display: grid; gap: 10px; }
 details { border-radius: 20px; background: var(--vlak); box-shadow: var(--tegel-rand); transition: box-shadow .3s; }
