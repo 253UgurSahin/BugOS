@@ -26,7 +26,7 @@ os.environ["LC_ALL"] = "C.UTF-8"
 
 from PySide6.QtCore import QDir, QItemSelectionModel, Qt  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
-from PySide6.QtWidgets import QApplication, QFileSystemModel, QListView  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFileSystemModel, QListView, QTreeView  # noqa: E402
 
 app = QApplication.instance() or QApplication(sys.argv)
 
@@ -81,7 +81,7 @@ select_all(details)
 rows = drag.dragged_rows(details)
 check(len(rows) == 41 and rows[0].data(Qt.ItemDataRole.DisplayRole) == "file05.txt",
       f"list: one entry per selected row, the grabbed item first ({len(rows)})")
-check(type(details).startDrag is not type(details).__mro__[1].startDrag, "list: Details draws its own drag picture")
+check(type(details).startDrag is not QTreeView.startDrag, "list: Details draws its own drag picture")
 
 tiles = drag.DragList()
 tiles.setModel(model)
