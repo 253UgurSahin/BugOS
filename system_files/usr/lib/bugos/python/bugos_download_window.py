@@ -33,6 +33,7 @@ from pathlib import Path
 
 import bugos_base
 import bugos_download_apps as dl
+import bugos_files_silent as silent
 import bugos_store_request as store_request
 from bugos_ui import IcoonChip, Knop, TitleBar, label, t
 from PySide6.QtCore import QFile, Qt, QThread, QTimer, Signal
@@ -68,7 +69,7 @@ def fallback_command(fallback: str, path: Path) -> list[str]:
 
 def delete_download(path: Path) -> bool:
     """The download to the trash (like Delete in Files); where there is no trash (a USB stick), removed."""
-    if not path.is_file():
+    if not silent.is_file(path):
         return False
     try:
         moved = QFile.moveToTrash(str(path))
@@ -137,10 +138,8 @@ class DownloadWindow(QWidget):
         self.total = 0
         self._waited = 0
         self._ended = False
-        try:
-            self.size = self.path.stat().st_size
-        except OSError:
-            self.size = 0
+        found = silent.ask(self.path)
+        self.size = found.st_size if isinstance(found, os.stat_result) else 0
         self.setWindowTitle(t("App installeren", "Install app"))
         self.setMinimumWidth(480)
         outer = QVBoxLayout(self)
@@ -250,7 +249,7 @@ class DownloadWindow(QWidget):
         self.bar.hide()
         self._texts(t("{} is al geïnstalleerd", "{} is already installed").format(self.name) if already else
                     t("{} is geïnstalleerd", "{} is installed").format(self.name), "")
-        if self.path.is_file():
+        if silent.is_file(self.path):
             size = f" ({dl.size_text(self.size)})" if self.size else ""
             self.check.setText(t("De download verwijderen{}", "Delete the download{}").format(size))
             self.check.setChecked(True)
@@ -385,13 +384,17 @@ class DownloadWindow(QWidget):
     def closeEvent(self, e) -> None:  # noqa: N802
         if self.mode == "working" and self.thread is not None and self.thread.isRunning():
             self.thread.stopping = True   # the extraction stops and cleans up; nothing half-installed stays
-            self.thread.wait(10000)
+            self.thread.wait(1000 if silent.silent([self.path], patience=silent.PATIENCE) else 10000)
         if not self._ended:
             # Closing the window while the Store installs: the Store goes on, the window just goes.
             self._ended = True
             self.timer.stop()
             self.finished.emit("cancel")
         super().closeEvent(e)
+
+    def cannot_stop(self) -> bool:
+        """It still waits for a drive that does not answer (see bugos_ui.uitvoeren)."""
+        return self.thread is not None and self.thread.isRunning()
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
         if e.key() == Qt.Key.Key_Escape and self.mode != "working":
@@ -400,11 +403,15 @@ class DownloadWindow(QWidget):
         super().keyPressEvent(e)
 
 
+def known_app(path: Path) -> dl.DownloadApp | None:
+    """The known app that this file is the download of. The name says that: a drive that can be silent is only asked about such a file."""
+    app = dl.recognise(path)
+    return app if app is not None and silent.is_file(path) else None
+
+
 def offer_for(path: Path) -> dl.DownloadApp | None:
     """The known app to offer for this file, or None (also when the file came through the window already)."""
-    if already_offered() or not path.is_file():
-        return None
-    return dl.recognise(path)
+    return None if already_offered() else known_app(path)
 
 
 def run_fallback(fallback: str, path: Path) -> int:
@@ -428,7 +435,7 @@ def main(argv: list[str]) -> int:
         print("Usage: bugos-download-app [--ask] <file>", file=sys.stderr)
         return 2
     path = Path(args[0]).absolute()
-    app = dl.recognise(path) if path.is_file() else None
+    app = known_app(path)
     fallback = fallback_for(path)
     if app is None:
         if ask:

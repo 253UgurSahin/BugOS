@@ -189,13 +189,14 @@ def answers_within(path: str | Path, seconds: float, itself: bool = False) -> bo
         return _changed.wait_for(lambda: not silent_for(path, itself), seconds)
 
 
-def silent(paths: Iterable[Path], itself: bool = False) -> list[Path]:
+def silent(paths: Iterable[Path], itself: bool = False, patience: float | None = None) -> list[Path]:
     """Those that are on a drive that does not respond now. Each drive is asked once."""
     drives: dict[str, list[Path]] = {}
     for path in paths:
         if place := drive_of(path, itself):
             drives.setdefault(place, []).append(path)
-    return [path for group in drives.values() if no_answer(ask(group[0], os.lstat if itself else None, itself=itself)) for path in group]
+    return [path for group in drives.values() if no_answer(ask(group[0], os.lstat if itself else None, patience, itself))
+            for path in group]
 
 
 # The questions of the window. When the drive does not answer, it is no folder and no file to do something with, but nothing says that it

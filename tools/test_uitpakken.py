@@ -715,7 +715,7 @@ def logica(soort: str) -> None:
 
     # Kapot of geen archief: een fout die je begrijpt.
     for naam, verwacht in (("half.zip", ("kapot",)), ("geen.zip", ("onbekend", "kapot")),
-                           ("bestaat-niet.zip", ("kapot",))):
+                           ("bestaat-niet.zip", ("weg",))):
         try:
             items = up.lijst(A / naam)
             up.uitpakken(A / naam, nieuwe_map())
@@ -2116,6 +2116,212 @@ klopt(sorted(up.mee_openen("MobaXterm/MobaXterm_installer_26.7.msi", moba)) == [
 klopt(up.mee_openen("lees mij.txt", moba) == ["lees mij.txt"] and up.mee_openen("anders/Setup.EXE", moba) == ["anders/Setup.EXE"]
       and len(up.mee_openen("los.msi", moba)) == len([i for i in moba if not i.map]),
       "open a text file: that file alone; an installer at the top: the whole archive; also .EXE in capitals")
+
+# B726: a network drive that is off. The window never came with an archive on it, and when the drive went off meanwhile, it stood still for
+# good at the first click, and Stop did nothing.
+import bugos_files_silent as silent  # noqa: E402
+from fake_silent_drive import SilentDrive  # noqa: E402
+
+NAS = TMP / "nas"
+(NAS / "folder").mkdir(parents=True)
+(NAS / "folder" / "note.txt").write_text("hello")
+shutil.copy(A / "boek.zip", NAS / "boek.zip")
+drive = SilentDrive(NAS, TMP / "proc726")
+drive.start()
+drive.mount()
+silent.SLEEPS, _sleeps = 0.8, silent.SLEEPS
+WAITS = "Wachten op de schijf…"
+
+
+def until(ready, for_: float = 6) -> bool:
+    end = time.monotonic() + for_
+    while not ready() and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)   # (the threads go on: QTest.qWait keeps them waiting)
+    return bool(ready())
+
+
+def off() -> None:
+    until(lambda: False, 0.1)   # (what it is busy with is ready first)
+    drive.on.clear()
+    drive.questions.clear()
+
+
+def back() -> None:
+    drive.on.set()
+    until(lambda: not any(silent.silent_for(NAS / n) for n in ("boek.zip", "folder")))
+
+
+def silent_words(name: str) -> str:
+    return f"'{name}' staat op een schijf die niet reageert."
+
+
+def says(win) -> str:
+    return "" if win.banner_rand.isHidden() else win.banner.tekst.text()
+
+
+def page(win) -> str:
+    return {win.leeg: "empty", win.lijst_rand: "list", win.bezig: "busy"}[win.stapel.currentWidget()]
+
+
+def seconds(do, *a) -> float:
+    began = time.monotonic()
+    do(*a)
+    return time.monotonic() - began
+
+
+off()
+_offer: list = []
+_took = seconds(lambda: _offer.append(rk.download_offer([str(NAS / "boek.zip")])))
+klopt(_offer == [None] and _took < 1.5 and not drive.questions, f"B726: no question to the drive before the window is there ({_offer}, {_took:.1f} s, "
+      f"asked {drive.questions})")
+_began = time.monotonic()
+w = rk.Uitpakken([str(NAS / "boek.zip")])
+w.show()
+_took, _first = time.monotonic() - _began, (page(w), w.bezig_kop.text(), w.bezig_naam.text(), w.bezig_stop.isVisible(), says(w))
+klopt(_took < 1.5 and _first == ("busy", "'boek.zip' lezen…", WAITS, True, "") and until(lambda: says(w) == silent_words("boek.zip"))
+      and page(w) == "empty" and not drive.questions,
+      f"B726: the window comes with an archive on a drive that does not answer, and says so ({_took:.1f} s, {_first}, {page(w)}, {says(w)!r}, "
+      f"asked {drive.questions})")
+back()
+klopt(until(lambda: page(w) == "list" and w.klus is None) and namen_in_lijst(w) and not says(w) and w.titel.text() == "boek.zip" and w.k_alles.isEnabled(),
+      f"B726: and the archive is there by itself when the drive answers ({page(w)}, {w.titel.text()!r}, {says(w)!r})")
+
+# It goes off while you look at it.
+off()
+_took = [seconds(w.lijst.selectAll), seconds(w.lijst.clearSelection)]
+klopt(max(_took) < 0.5 and not drive.questions and not silent.silent_for(NAS) and w.doel_tekst.text().endswith("› boek"),
+      f"B726: choosing files asks the drive nothing ({_took}, {w.doel_tekst.text()!r}, asked {drive.questions})")
+bugos_kiezer.kies_map = lambda *_a, **_k: str(NAS / "folder")
+w.lijst.topLevelItem(0).setSelected(True)
+_took = seconds(w.gekozen_uitpakken)
+klopt(_took < 2 and page(w) == "list" and says(w) == silent_words("folder") and w.klus is None and not drive.questions,
+      f"B726: extracting some of it to that drive: it says why not ({_took:.1f} s, {page(w)}, {says(w)!r}, asked {drive.questions})")
+w.melding("")
+_took = seconds(w.alles_uitpakken)
+_first = until(lambda: page(w) == "busy" and w.bezig_naam.text() == WAITS)
+_began = time.monotonic()
+w.bezig_stop.click()
+klopt(_took < 1.5 and _first and until(lambda: page(w) == "list") and time.monotonic() - _began < 4 and says(w) == silent_words("boek.zip")
+      and w.klus is None and w.cannot_stop() and w.k_alles.isEnabled() and not drive.questions,
+      f"B726: extract all: it says what it waits for, and Stop works ({_took:.1f} s, {_first}, {page(w)}, {says(w)!r}, asked {drive.questions})")
+back()
+klopt(until(lambda: not w.cannot_stop()) and sorted(p.name for p in NAS.iterdir()) == ["boek.zip", "folder"],
+      f"B726: and when the drive is back nothing of it is there ({sorted(p.name for p in NAS.iterdir())})")
+w.melding("")
+w.alles_uitpakken()
+klopt(until(lambda: w.klus is None) and (NAS / "boek" / "a.txt").exists() and says(w).startswith("Klaar"), f"B726: extract it now ({says(w)!r})")
+
+# Another archive, while this one is open: you go on with the one that you have.
+off()
+w.open_pad(str(NAS / "other.zip"))
+_first = page(w), w.k_alles.isVisible(), w._kan_uitpakken()
+klopt(_first == ("busy", False, False) and until(lambda: page(w) == "list") and says(w) == silent_words("other.zip") and w.titel.text() == "boek.zip"
+      and w._waits is None and not drive.questions,
+      f"B726: another archive on it: the one that you have stays ({_first}, {page(w)}, {says(w)!r}, {w.titel.text()!r})")
+w.close()
+
+# Stop, and close, while it waits.
+back()
+off()
+w = rk.Uitpakken([str(NAS / "boek.zip")])
+w.show()
+w.bezig_stop.click()
+_first = page(w), says(w), w._waits
+back()
+klopt(_first == ("empty", "Gestopt.", None) and not until(lambda: page(w) != "empty", 0.3), f"B726: Stop while it waits ({_first}, {page(w)})")
+w.open_pad(str(NAS / "boek.zip"))
+until(lambda: page(w) == "list" and w.klus is None)
+off()
+w.alles_uitpakken()
+until(lambda: w.bezig_naam.text() == WAITS)
+_took = seconds(w.close)
+klopt(_took < 2.5 and not w.isVisible() and w.cannot_stop() and not drive.questions,
+      f"B726: closing the window does not wait for the drive ({_took:.1f} s, asked {drive.questions})")
+back()
+until(lambda: not w.cannot_stop())
+for _p in NAS.glob("boek*/"):
+    shutil.rmtree(_p)
+
+# From Files: a row of archives, and packing.
+R = TMP / "row"
+R.mkdir()
+shutil.copy(A / "los.zip", R / "los.zip")
+off()
+gestart.clear()
+w = rk.Uitpakken(["--uitpakken", str(NAS / "boek.zip"), str(R / "los.zip")])
+w.show()
+_first = until(lambda: w.bezig_naam.text() == WAITS)
+klopt(_first and until(lambda: w.bezig_stop.text() == "Sluiten") and says(w) == silent_words("boek.zip") and (R / "los" / "een.txt").exists()
+      and gestart == [("bugos-files", str(R / "los"))] and not drive.questions,
+      f"B726: --uitpakken: it says which archive did not go, and does the others ({says(w)!r}, {gestart}, asked {drive.questions})")
+w.close()
+back()
+off()
+w = rk.Uitpakken(["--uitpakken", str(NAS / "boek.zip"), str(R / "los.zip")])
+w.show()
+until(lambda: w.bezig_naam.text() == WAITS)
+w.bezig_stop.click()
+klopt(until(lambda: not w.isVisible()) and w.wachtrij, f"B726: Stop there stops all of it ({w.wachtrij})")
+back()
+off()
+w = rk.Uitpakken(["--inpakken", str(NAS / "folder")])
+w.show()
+_first = until(lambda: w.bezig_naam.text() == WAITS)
+klopt(_first and until(lambda: w.bezig_stop.text() == "Sluiten") and says(w) == silent_words("folder") and not drive.questions,
+      f"B726: --inpakken: it says why not ({_first}, {says(w)!r}, asked {drive.questions})")
+back()
+klopt(not until(lambda: (NAS / "folder.zip").exists(), 0.5), "B726: and it does not begin by itself long after that")
+w.close()
+dialogen.clear()
+rk.PackDialog.exec = lambda d: nep_exec(d, lambda d_: kies(d_, "zip", "packed"))
+off()
+w = rk.Uitpakken(["--inpakken-als", str(NAS / "folder")])
+w.show()
+_first = until(lambda: w.bezig_naam.text() == WAITS) and not dialogen
+back()
+klopt(_first and until(lambda: not w.isVisible()) and len(dialogen) == 1 and (NAS / "packed.zip").exists() and not drive.questions,
+      f"B726: --inpakken-als: the questions come when the drive answers ({_first}, {len(dialogen)}, asked {drive.questions})")
+
+# Choosing another one in the meantime: what waits does not open behind that window, and does so when you chose nothing.
+off()
+w = rk.Uitpakken([str(NAS / "boek.zip")])
+w.show()
+_seen = []
+bugos_kiezer.kies_bestand = lambda *_a, **_k: (back(), until(lambda: page(w) == "list", 0.4), _seen.append(page(w)), "")[-1]
+w.openen()
+klopt(_seen == ["busy"] and until(lambda: page(w) == "list" and w.klus is None), f"B726: 'Open archive', and Cancel ({_seen}, {page(w)})")
+w.close()
+
+# Dropping it on the window, and a drive that says itself that it is gone.
+w = rk.Uitpakken([])
+w.show()
+off()
+_data = QMimeData()
+_data.setUrls([QUrl.fromLocalFile(str(NAS / "boek.zip"))])
+_took = seconds(w.dropEvent, QDropEvent(QPointF(9, 9), Qt.DropAction.CopyAction, _data, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+_first = page(w), w.bezig_kop.text()
+back()
+klopt(_took < 1.5 and _first == ("busy", "'boek.zip' lezen…") and until(lambda: page(w) == "list" and w.klus is None) and not drive.questions,
+      f"B726: an archive that you drop on the window opens, and is not packed ({_took:.1f} s, {_first}, {page(w)}, asked {drive.questions})")
+
+
+def gone(*_a, **_k):
+    drive.error = errno.EHOSTDOWN
+    raise up.Fout("kapot", "Input/output error")
+
+
+_real, up.uitpakken = up.uitpakken, gone
+w.alles_uitpakken()
+klopt(until(lambda: w.klus is None and page(w) == "list") and says(w) == silent_words("boek.zip"),
+      f"B726: a drive that goes away halfway: the archive is not 'damaged' ({says(w)!r})")
+up.uitpakken = _real
+w.open_pad(str(NAS / "boek.zip"))
+klopt(page(w) == "list" and says(w) == silent_words("boek.zip") and w._waits is None, f"B726: and it says so at once ({says(w)!r})")
+drive.error = 0
+w.close()
+drive.stop()
+silent.SLEEPS = _sleeps
 
 shutil.rmtree(TMP, ignore_errors=True)
 print()

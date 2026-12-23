@@ -46,7 +46,7 @@ BLOK = 256 * 1024
 
 
 class Fout(Exception):
-    """soort: 'wachtwoord' (nodig of fout), 'kapot', 'ruimte', 'onbekend' (geen archief), 'stop' (je stopte),
+    """soort: 'wachtwoord' (nodig of fout), 'kapot', 'weg' (it is not there), 'ruimte', 'onbekend' (geen archief), 'stop' (je stopte),
     'schrijven' (de map kan niet beschreven worden), 'slot' (BugOS cannot open it, not even with the right password),
     'lezen' (packing: the file in detail cannot be read to its end), 'groot' (packing: more than FAT can have in one file)."""
 
@@ -63,6 +63,7 @@ class Fout(Exception):
                       "{name} has a password. BugOS can't open this type of archive with a password.").format(name=naam),
             "kapot": t(f"{naam} is kapot of niet helemaal gedownload. Download het nog eens.",
                        f"{naam} is damaged or not fully downloaded. Download it again."),
+            "weg": t("{name} is er niet (meer).", "{name} is not there (any more).").format(name=naam),
             "ruimte": t("Er is niet genoeg ruimte op de schijf. Maak ruimte vrij, of kies een andere plek.",
                         "There is not enough space on the disk. Free up some space, or choose another place."),
             "onbekend": t(f"{naam} is geen archief dat BugOS kan openen.", f"{naam} is not an archive BugOS can open."),
@@ -211,16 +212,19 @@ def vrije_naam(pad: Path) -> Path:
         i += 1
 
 
+def target_name(archief: Path, items: list[Item]) -> tuple[str, int]:
+    """The name of the new folder for 'Extract all', and how many folders come off the top (see uitpak_doel)."""
+    boven = gemeenschappelijke_map(items)
+    return (boven, 1) if boven else (stam(archief), 0)
+
+
 def uitpak_doel(archief: Path, items: list[Item], map_: Path | None = None) -> tuple[Path, int]:
     """Waar 'Alles uitpakken' de bestanden zet, en hoeveel mappen van boven eraf gaan.
 
     Zoals Windows: een nieuwe map met de naam van het archief, naast het archief. Maar zit alles al in één map met
     die naam (of een andere), dan niet 'boek/boek/...': dan wordt die ene map de nieuwe map."""
-    plek = map_ if map_ is not None else archief.parent
-    boven = gemeenschappelijke_map(items)
-    if boven:
-        return vrije_naam(plek / boven), 1
-    return vrije_naam(plek / stam(archief)), 0
+    naam, strip = target_name(archief, items)
+    return vrije_naam((map_ if map_ is not None else archief.parent) / naam), strip
 
 
 def make_target(archief: Path, items: list[Item], map_: Path | None = None) -> tuple[Path, int]:
@@ -388,7 +392,7 @@ class _Lezer:
             fout = self.fout()
             self.sluit()
             if not os.path.exists(pad):
-                raise Fout("kapot", "weg")
+                raise Fout("weg")
             raise Fout("onbekend", fout)
 
     def fout(self) -> str:
@@ -623,7 +627,7 @@ class _PyLezer:
                 # Begint als een zip, maar het eind (de inhoudsopgave) ontbreekt: half gedownload.
                 raise Fout("kapot" if begin == b"PK\x03\x04" else "onbekend", "")
         except FileNotFoundError:
-            raise Fout("kapot", "weg") from None
+            raise Fout("weg") from None
         except (OSError, zipfile.BadZipFile, tarfile.TarError, EOFError) as e:
             raise Fout("kapot", str(e)) from None
         self.i = -1
@@ -701,7 +705,7 @@ class _PyLos:
             with self.open(pad) as f:
                 f.read(1)
         except FileNotFoundError:
-            raise Fout("kapot", "weg") from None
+            raise Fout("weg") from None
         except (OSError, EOFError, lzma.LZMAError, zlib.error) as e:
             raise Fout("onbekend", str(e)) from None
         self.klaar = False

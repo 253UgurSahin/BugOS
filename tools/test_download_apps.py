@@ -710,6 +710,45 @@ check(ran == [["bugos-uitpakken", str(code)]] and os.environ.get("BUGOS_DOWNLOAD
 check(dw.offer_for(code) is None, "and with BUGOS_DOWNLOAD_OFFERED=1 nothing asks again")
 os.environ.pop("BUGOS_DOWNLOAD_OFFERED")
 
+# B726: the download is on a network drive that is off. This question comes before there is a window.
+from fake_silent_drive import SilentDrive  # noqa: E402
+
+NAS = TMP / "nas"
+NAS.mkdir()
+shutil.copy(code, NAS / code.name)
+drive = SilentDrive(NAS, TMP / "proc726")
+drive.start()
+drive.mount()
+drive.on.clear()
+began = time.monotonic()
+nothing = dw.offer_for(NAS / code.name)
+took = time.monotonic() - began
+drive.on.set()
+time.sleep(0.2)
+there = dw.offer_for(NAS / code.name)
+check(nothing is None and took < 1.5 and not drive.questions and there is not None and dw.offer_for(NAS / "discord-0.0.76.deb") is None,
+      f"B726: a download on a drive that does not answer: no offer, and nothing waits for it ({took:.1f} s, asked {drive.questions}, {there})")
+
+
+def held(*_a, **_k):
+    drive.on.wait(30)
+    raise dl.InstallError("stopped")
+
+
+_install, dl.install_archive = dl.install_archive, held
+window = dw.DownloadWindow(NAS / code.name, None, "extract", "Tool")
+window.install()
+drive.on.clear()
+began = time.monotonic()
+window.close()
+took = time.monotonic() - began
+check(took < 2.5 and window.cannot_stop() and not drive.questions,
+      f"B726: nor does closing it while it installs from there ({took:.1f} s, asked {drive.questions})")
+drive.on.set()
+window.thread.wait(5000)
+dl.install_archive = _install
+drive.stop()
+
 # ===================================================================================== bugos-uitpakken ===
 loader = importlib.machinery.SourceFileLoader("uitpakken_app", str(SYS / "usr/bin/bugos-uitpakken"))
 spec = importlib.util.spec_from_loader("uitpakken_app", loader)
