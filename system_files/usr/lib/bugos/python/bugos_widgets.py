@@ -16,8 +16,8 @@ from PySide6.QtGui import (
     QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QTextLayout, QTextOption,
 )
 from PySide6.QtWidgets import (
-    QAbstractButton, QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QSizePolicy, QStyle,
-    QVBoxLayout, QWidget,
+    QAbstractButton, QAbstractItemView, QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QScrollArea,
+    QSizePolicy, QStyle, QVBoxLayout, QWidget,
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
@@ -461,6 +461,37 @@ def for_once(menu: QMenu) -> QMenu:
     for as long as its parent is there (B420). Not for a part of another menu: that closes and opens again."""
     menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     return menu
+
+
+class DropDown(QComboBox):
+    """A drop-down list ("Paper", "File type"). The style sheet gives the place of the arrow a size of its own, and then Qt draws
+    no arrow there: without one it looked like a text field, and you did not know that you could choose (B676)."""
+
+    def initStyleOption(self, option) -> None:  # noqa: N802 (Qt name)
+        """What is painted: a value that does not fit ends in "…". (Qt cuts it off.)"""
+        super().initStyleOption(option)
+        room = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option, QStyle.SubControl.SC_ComboBoxEditField, self).width()
+        if not option.currentIcon.isNull():
+            room -= option.iconSize.width() + 4
+        option.currentText = self.fontMetrics().elidedText(option.currentText, Qt.TextElideMode.ElideRight, room - 2)
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        super().paintEvent(e)
+        size = bugos_ui.px(16)
+        p = QPainter(self)
+        lijn_icoon("onder", "tekst2", gekozen=None).paint(p, self.width() - size - 12, (self.height() - size) // 2, size, size,
+                                                          mode=QIcon.Mode.Normal if self.isEnabled() else QIcon.Mode.Disabled)
+        p.end()
+
+    def wheelEvent(self, e) -> None:  # noqa: N802
+        """On a page that scrolls the wheel is for the page: it does not choose something else on its way."""
+        around = self.parentWidget()
+        while around is not None and not isinstance(around, QScrollArea) and not around.isWindow():
+            around = around.parentWidget()
+        if isinstance(around, QScrollArea):
+            e.ignore()
+        else:
+            super().wheelEvent(e)
 
 
 def announce(widget: QWidget, text: str) -> None:

@@ -20,6 +20,7 @@
      switch, slider and progress bar (B617).
   I. What BugOS's layer for GTK and GNOME programs paints on the accent colour (B618).
   J. What is off looks off, in every theme: each kind of control that BugOS has, on and off next to each other (B675).
+  K. A drop-down list has an arrow, a long value does not lie under it, and the wheel is for the page around it (B676).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -689,9 +690,9 @@ def title_choice() -> Segment:
     return part
 
 
-def drop_down() -> QComboBox:
-    part = QComboBox()
-    part.addItems(["A4", "Letter"])
+def drop_down(*rows: str) -> bugos_widgets.DropDown:
+    part = bugos_widgets.DropDown()
+    part.addItems(rows or ("A4", "Letter"))
     return part
 
 
@@ -859,6 +860,45 @@ check(len(names) >= 5 and not missing, f"every button with a text colour of its 
 check(not other_grey, "every rule for off gives the same grey, text_off" + (f": not {other_grey}" if other_grey else ""))
 missing = sorted(kinds - {c.removeprefix("soort ") for c in covered})
 check(len(kinds) >= 3 and not missing, f"every kind of button in the style sheet ({', '.join(sorted(kinds))}) is in the table" + (f": not {missing}" if missing else ""))
+
+# --- K. The arrow of a drop-down list (B676) --------------------------------------------------------------------------
+from PySide6.QtCore import QPointF  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QScrollArea, QStyleOptionComboBox, QTabWidget  # noqa: E402
+
+for name in THEMES:
+    set_theme(name)
+    arrows, clear, shown = [], [], []
+    for letters in (1.0, 1.2, 1.5):   # normal, Large text, and the largest that BugOS goes along with
+        bugos_ui.SCHAAL = letters
+        app.setStyleSheet(bugos_ui._stijlblad(bugos_ui.K))
+        pictures = []
+        for text in ("", "A4 (210 x 297 mm)"):
+            part = drop_down(text)
+            part.resize(120, part.sizeHint().height())
+            part.show()
+            app.processEvents()
+            pictures.append(part.grab().toImage())
+            option = QStyleOptionComboBox()
+            part.initStyleOption(option)
+            part.close()
+        place = QRect(120 - 14 - bugos_ui.px(16), 4, bugos_ui.px(16) + 4, part.height() - 8)
+        arrows.append(mark_on(pictures[0], pictures[0].pixelColor(20, part.height() // 2).name(), place))
+        clear.append(pictures[0].copy(place) == pictures[1].copy(place) and pictures[0] != pictures[1])
+        shown.append((option.currentText, part.currentText()))
+    check(min(arrows) >= 4.5, f"{name}: a drop-down list has an arrow, also with Large text ({min(arrows):.1f}:1)")
+    check(all(clear) and all(cut.endswith("…") and whole == "A4 (210 x 297 mm)" for cut, whole in shown),
+          f"{name}: a value that does not fit ends in …, and never lies under the arrow ({[cut for cut, _ in shown]})")
+bugos_ui.SCHAAL = 1.0
+values = []
+for page in (QScrollArea(), QTabWidget()):
+    part = drop_down()
+    page.setWidget(part) if isinstance(page, QScrollArea) else page.addTab(part, "")
+    page.show()
+    QTest.wheelEvent(page.windowHandle(), QPointF(part.mapTo(page, part.rect().center())), QPoint(0, -120))
+    values.append(part.currentText())
+    page.close()
+check(values == ["A4", "Letter"], f"the wheel over a list chooses the next value, but on a page that scrolls it is for the page ({values})")
 
 print()
 print("All good." if not failures else f"{failures} failure(s).")

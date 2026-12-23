@@ -155,12 +155,12 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
 
     import bugos_rustig as rustig
     import bugos_ui
-    from bugos_ui import Banner, Knop, Schuif, TitleBar, label, maak_app, platte_tip, start, t, uitvoeren
+    from bugos_ui import Banner, DropDown, Knop, Schuif, TitleBar, label, maak_app, platte_tip, start, t, uitvoeren
     from bugos_ui import K
     from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer
     from PySide6.QtGui import QColor
-    from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFrame, QHBoxLayout, QHeaderView,
-                                   QMenu, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+    from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView, QMenu,
+                                   QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
     class LogLijst(QTreeWidget):
         """The activity log as a calm list (step 12 design): time, what the app tried, and whether it was allowed.
@@ -290,7 +290,7 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             self.volgen.schuif.setEnabled(heeft_strace)
             self.keuze.voeg(self.volgen)
             lay.addWidget(self.keuze)
-            self.welke = QComboBox()
+            self.welke = DropDown()
             self.welke.addItem(t("Nieuwe, lege quarantaine", "New, empty quarantine"), "")
             for p in q.bewaarde(q.slug(doel.naam)):
                 self.welke.addItem(t(f"Verder met bewaard: {p.name}", f"Continue saved: {p.name}"), p.name)
@@ -346,7 +346,7 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             self.log_opslaan.clicked.connect(self.logboek_opslaan)
             self.log_opslaan.hide()
             log_kop.addWidget(self.log_opslaan)
-            self.filter = QComboBox()
+            self.filter = DropDown()
             self.filter.addItem(t("Tegengehouden", "Blocked"), "geblokkeerd")
             self.filter.addItem(t("Alles behalve lezen", "Everything but reading"), "belangrijk")
             self.filter.addItem(t("Alles", "Everything"), "alles")

@@ -32,7 +32,7 @@ from bugos_base import platte_tip  # noqa: E402
 from bugos_settings_onderdelen import in_own_thread  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_titlebar import DETAIL_LINE, TitleBar, TitleTabBar  # noqa: E402
-from bugos_ui import (CONFIG, K, Banner, KeuzeKaart, Knop, button_text, for_once, label, lijn_icoon, maak_app,  # noqa: E402
+from bugos_ui import (CONFIG, K, Banner, DropDown, KeuzeKaart, Knop, button_text, for_once, label, lijn_icoon, maak_app,  # noqa: E402
                       name_clear_button, ronde_knop, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QBuffer, QEvent, QFileSystemWatcher, QIODevice, QLocale, QMargins, QModelIndex,  # noqa: E402
                             QPoint, QPointF, QRect, QRectF, QSize, QSizeF, QStandardPaths, Qt, QTimer, QUrl, Signal)
@@ -1038,7 +1038,7 @@ class FormPaneel(QScrollArea):
             ed = QCheckBox()
             ed.toggled.connect(lambda aan, f=f: self._gezet(f, aan))
         elif f.kind in ("choice", "radio"):
-            ed = QComboBox()
+            ed = DropDown()
             ed.addItem("", "")
             keuzes = f.options if f.kind == "choice" else [(w.state, w.state) for w in f.widgets if w.state]
             for e, s in dict(keuzes).items():

@@ -17,12 +17,11 @@ from pathlib import Path
 import bugos_print as bp
 from bugos_base import in_place_of
 from bugos_settings_onderdelen import in_own_thread
-from bugos_ui import K, Knop, label, lijn_icoon, platte_tip, px, ronde_knop, t, zet_label_icoon
+from bugos_ui import K, DropDown, Knop, label, lijn_icoon, platte_tip, px, ronde_knop, t, zet_label_icoon
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QDialog,
     QGridLayout,
     QHBoxLayout,
@@ -122,7 +121,7 @@ class PrintDialog(QDialog):
             row += 1
             return lab
 
-        self.printer = QComboBox()
+        self.printer = DropDown()
         self.printer.setAccessibleName(t("Printer", "Printer"))
         add(t("Printer", "Printer"), self.printer)
         self.state = label("", "klein")
@@ -167,7 +166,7 @@ class PrintDialog(QDialog):
         pl = QHBoxLayout(pages)
         pl.setContentsMargins(0, 0, 0, 0)
         pl.setSpacing(px(8))
-        self.pages = QComboBox()
+        self.pages = DropDown()
         self.pages.addItem(t("Alle pagina's", "All pages"), "all")
         if self.req.get("current"):
             self.pages.addItem(t("Deze pagina", "This page"), "current")
@@ -185,18 +184,18 @@ class PrintDialog(QDialog):
         grid.addWidget(self.range_error, row, 1)
         row += 1
 
-        self.paper = QComboBox()
+        self.paper = DropDown()
         self.paper.setAccessibleName(t("Papier", "Paper"))
         self.paper.view().setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         add(t("Papier", "Paper"), self.paper)
 
-        self.orientation = QComboBox()
+        self.orientation = DropDown()
         self.orientation.addItem(t("Staand", "Portrait"), "portrait")
         self.orientation.addItem(t("Liggend", "Landscape"), "landscape")
         self.orientation.setAccessibleName(t("Richting", "Orientation"))
         add(t("Richting", "Orientation"), self.orientation)
 
-        self.color = QComboBox()
+        self.color = DropDown()
         self.color.addItem(t("Kleur", "Colour"), True)
         self.color.addItem(t("Zwart-wit", "Black and white"), False)
         self.color.setAccessibleName(t("Kleur", "Colour"))

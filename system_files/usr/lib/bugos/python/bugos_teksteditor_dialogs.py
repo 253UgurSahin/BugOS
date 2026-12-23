@@ -12,11 +12,11 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QFontDatabase, QIntValidator
-from PySide6.QtWidgets import QComboBox, QDialog, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 import bugos_ui
 from bugos_shell import Rij, als_dialoog
-from bugos_ui import Groep, Kaart, Knop, Schuif, Segment, label, t
+from bugos_ui import DropDown, Groep, Kaart, Knop, Schuif, Segment, label, t
 
 SIZES = (8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72)
 DEFAULT_SIZE = 11          # points; the editor's own 15 px is about 11 pt, like Notepad's default
@@ -68,17 +68,17 @@ class FontDialog(QDialog):
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(6)
-        self.family = QComboBox()
+        self.family = DropDown()
         self.family.setAccessibleName(t("Lettertype", "Font family"))
         self.family.addItem(t("Standaard ({naam})", "Default ({naam})").format(naam=default_family), "")
         for fam in QFontDatabase.families():
             if not fam.startswith(".") and not QFontDatabase.isPrivateFamily(fam):
                 self.family.addItem(fam, fam)
-        self.style_box = QComboBox()
+        self.style_box = DropDown()
         self.style_box.setAccessibleName(t("Stijl", "Style"))
-        self.size = QComboBox()
+        self.size = DropDown()
         self.size.setEditable(True)
-        self.size.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.size.setInsertPolicy(DropDown.InsertPolicy.NoInsert)
         self.size.lineEdit().setValidator(QIntValidator(4, 400, self))
         self.size.setAccessibleName(t("Grootte in punten", "Size in points"))
         for n in SIZES:

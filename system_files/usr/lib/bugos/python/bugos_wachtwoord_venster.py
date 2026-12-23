@@ -21,12 +21,11 @@ import threading
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout,
-    QWidget,
+    QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 # Eerst bugos_ui: die laadt onderaan zelf bugos_shell (anders een kringetje bij het laden).
-from bugos_ui import TITELBALK, K, IcoonChip, Knop, announce, label, lijn_icoon, px, schermmaat, vrije_ruimte
+from bugos_ui import TITELBALK, K, DropDown, IcoonChip, Knop, announce, label, lijn_icoon, px, schermmaat, vrije_ruimte
 from bugos_base import kwin_script, platte_tip, t
 from bugos_shell import als_dialoog
 from bugos_wachtwoord import Account, caps_lock_aan, is_wachtwoordvraag
@@ -113,19 +112,6 @@ class Gezicht(QWidget):
         p.end()
 
 
-class Keuzelijst(QComboBox):
-    """Een keuzelijstje met een pijltje (een BugOS-lijnicoon). Het stijlblad van BugOS geeft QComboBox::drop-down
-    een eigen maat, en dan tekent Qt zelf geen pijltje meer: zonder pijltje zag het lijstje eruit als een gewoon
-    vakje en wist je niet dat je kon kiezen."""
-
-    def paintEvent(self, e) -> None:  # noqa: N802
-        super().paintEvent(e)
-        p = QPainter(self)
-        m = px(16)
-        lijn_icoon("onder", "tekst2", gekozen=None).paint(p, self.width() - m - 12, (self.height() - m) // 2, m, m)
-        p.end()
-
-
 class AccountKeuze(QWidget):
     """Wie geeft toestemming: één account (alleen tonen), of meer beheerders (kiezen in een lijstje).
     Alleen de accounts die polkitd noemde; je kunt hier nooit zelf een naam typen."""
@@ -140,14 +126,14 @@ class AccountKeuze(QWidget):
         lay.setSpacing(10)
         self.gezicht = Gezicht(px(32))
         lay.addWidget(self.gezicht, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.combo: QComboBox | None = None
+        self.combo: DropDown | None = None
         self.naam = None
         huidig = next((a for a in accounts if a.uid == gekozen), accounts[0] if accounts else None)
         if len(accounts) == 1:
             self.naam = label(naam_van(accounts[0]), "rij")
             lay.addWidget(self.naam, 1)
         else:
-            self.combo = Keuzelijst()
+            self.combo = DropDown()
             self.combo.setAccessibleName(t("Wie geeft toestemming", "Who gives permission"))
             self.combo.setMinimumHeight(px(36))
             self.combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)

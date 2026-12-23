@@ -848,8 +848,18 @@ def _menus_left(name: str, source: str) -> set[str]:
     return {f"{name}.{f.name}" for f, c in calls if _name_of(c.func) == "QMenu" and id(c) not in once}
 
 
+# B676: BugOS's style sheet gives the arrow of a drop-down list a place of its own size, and there Qt draws none. So every such list
+# is a DropDown (bugos_widgets), which draws the arrow.
+def _without_arrow(name: str, source: str) -> list[str]:
+    own = ("QComboBox", "QFontComboBox")
+    return [f"{name}:{n.lineno}" for n in ast.walk(ast.parse(source))
+            if isinstance(n, ast.Call) and _name_of(n.func) in own
+            or isinstance(n, ast.ClassDef) and n.name != "DropDown" and any(_name_of(b) in own for b in n.bases)]
+
+
 _left = set()
 _html = []
+_lists = []
 for _p in sorted(_vm.BRONNEN.rglob("*")):
     if not _p.is_file() or "__pycache__" in _p.parts:
         continue
@@ -857,6 +867,7 @@ for _p in sorted(_vm.BRONNEN.rglob("*")):
     if _p.suffix == ".py" or _kop.startswith(b"#!/usr/bin/python3"):
         _html += _guessed(_p.name, _p.read_text(encoding="utf-8"))
         _left |= _menus_left(_p.stem, _p.read_text(encoding="utf-8"))
+        _lists += _without_arrow(_p.name, _p.read_text(encoding="utf-8"))
     elif _p.suffix == ".qml":
         _html += _qml_guessed(_p.name, _p.read_text(encoding="utf-8"))
     elif _p.suffix == ".sh" or _kop.startswith(b"#!/usr/bin/bash"):     # notify-send with a variable, and no note_text
@@ -866,6 +877,7 @@ for _p in sorted(_vm.BRONNEN.rglob("*")):
 klopt(not _html, f"texts: Qt and the notifications take no name from outside for HTML ({len(_html)} may: {'; '.join(_html)})")
 klopt(_left == _KEPT, f"menus: one that a function makes goes away when it closes, with for_once (not: {sorted(_left - _KEPT)}; "
       f"gone from this test: {sorted(_KEPT - _left)})")
+klopt(not _lists, f"drop-down lists: each is a DropDown, which draws its arrow (not: {', '.join(_lists) or '-'})")
 
 from bugos_base import note_text  # noqa: E402
 _text = '<b>Song</b> & <a href="https://example.org">more</a>\n&lt; \u202e'

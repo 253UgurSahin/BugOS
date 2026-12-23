@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from bugos_ui import K, LIJN, lijn_pixmap, paint_item_ring, px, t
+from bugos_ui import K, LIJN, DropDown, lijn_pixmap, paint_item_ring, px, t
 from bugos_base import fit_name, split_ending
 from bugos_drives import mooie_maat
 from bugos_files_acties import vrije_naam
@@ -320,7 +320,7 @@ def krimp(lijst: QComboBox) -> QComboBox:
     return lijst
 
 
-class Keuzelijst(QComboBox):
+class Keuzelijst(DropDown):
     """Een keuzelijst ('Soort bestand', 'Codering') die zo breed wil zijn als zijn langste regel (tot zijn maximum),
     maar op een smal scherm mag krimpen tot acht tekens (zie krimp).
 
