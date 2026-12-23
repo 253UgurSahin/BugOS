@@ -1109,6 +1109,22 @@ klopt(_kol.kolommen == 3 and _kaartjes[2].x() < _kaartjes[3].x() and _kaartjes[0
       "B-02: een verborgen kaart (geen wifi) laat geen gat achter: de andere drie schuiven op")
 klopt(_kol.minimumSizeHint().width() == 120, "B-02: Kolommen wordt zo smal als de breedste kaart (dan onder elkaar)")
 _kol.hide()
+# B718: with 11 or 13 cards (Taskbar) they all stood under each other, because a row was not full.
+_rows718 = {}
+for _n in (3, 4, 5, 11, 13):
+    _long = inst.Kolommen(12)
+    for _i in range(_n):
+        _kj = QWidget()
+        _kj.setMinimumWidth(120)
+        _long.voeg(_kj)
+    _long.show()
+    for _breed in (260, 400, 530):
+        _long.resize(_breed, 300)
+        verwerk()
+        _rows718.setdefault(_n, []).append(_long.kolommen)
+    _long.hide()
+klopt(_rows718 == {3: [2, 3, 3], 4: [2, 2, 4], 5: [2, 3, 3], 11: [2, 3, 4], 13: [2, 3, 4]},
+      f"B718: a long list of cards has as many next to each other as fit, and never one alone under one row ({_rows718})")
 # B-02: een rij keuzes loopt door naar een tweede regel in plaats van de pagina breder te maken.
 _kz = Keuzes([(1, "5 min"), (2, "10 min"), (3, "30 min"), (4, "1 hour"), (0, "Never")])
 klopt(isinstance(_kz.layout(), inst.Doorloop) and _kz.minimumSizeHint().width() < _kz.sizeHint().width() // 2

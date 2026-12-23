@@ -285,6 +285,7 @@ class TaakbalkPagina(Schakelaars, Blad):
             self.stijlen[stijl] = plaatje
             kolom.addWidget(plaatje)
             kolom.addWidget(label(f"<b>{t(*naam)}</b> · {t(*uitleg)}", "klein", rijk=True))
+            kolom.addStretch(1)   # the words begin at the same height, also when one of the three needs two lines
             rij.addLayout(kolom, 1)
         self.stijl_kaart.lay.addLayout(rij)
         self.lay.addWidget(self.stijl_kaart)

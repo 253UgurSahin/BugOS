@@ -461,14 +461,14 @@ class Kolommen(QWidget):
         return max((max(w.minimumSizeHint().width(), w.minimumWidth()) for w in self.zichtbaar()), default=0)
 
     def _aantal(self, breed: int) -> int:
-        """Hoeveel kaarten passen er naast elkaar in deze breedte? Bij vier nooit drie (dan staat er één alleen)."""
+        """How many cards fit next to each other in this width? Of four never three (then one is alone under them)."""
         n = len(self.zichtbaar())
         if n <= 1:
             return 1
         nodig, ruimte = self._smalst(), self._rooster.spacing()
         for k in range(n, 0, -1):
-            if k > 1 and n > 3 and n % k:
-                continue      # 4 kaarten: 4 of 2 naast elkaar, niet 3 + 1
+            if 3 < n < 2 * k and n % k == 1:
+                continue      # 4 cards: 4 or 2 next to each other, not 3 + 1 (in a long list one may be alone, B718)
             if k == 1 or k * nodig + (k - 1) * ruimte <= breed:
                 return k
         return 1
