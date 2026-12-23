@@ -43,8 +43,10 @@ struct App {
 };
 // id: de naam van het bestand zonder .desktop (org.mozilla.firefox). Een id die niet geldig is: niet gevonden.
 App app(const QString &id);
-// The same for a .desktop file at a given path (for example a launcher on the desktop).
+// The same for a .desktop file at a given path (for example a launcher on the desktop). It waits for the drive with that file, for good
+// when that does not answer; appInTime does not: then it is not found (drives.h).
 App appUitBestand(const QString &pad);
+App appInTime(const QString &path);
 
 // The .desktop file of an id with every '-' that may stand for a folder (the desktop entry specification writes '/' as '-'):
 // "wine-Programs-7-Zip-7-Zip File Manager" is wine/Programs/7-Zip/7-Zip File Manager.desktop. Any sign may be in it, except

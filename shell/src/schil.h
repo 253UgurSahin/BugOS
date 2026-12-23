@@ -15,7 +15,9 @@
 #include "outputorder.h"
 
 #include <QDBusContext>
+#include <QDBusMessage>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QObject>
 #include <QVariantList>
 #include <QVariantMap>
@@ -120,4 +122,5 @@ private:
     bool m_bureaubladGetoond = false;   // show-desktop mode, as KWin last reported it (or this shell asked for it)
     QString m_laatsteAchtergrond;   // het portaal vraagt het per scherm: dezelfde foto kort na elkaar maar één keer
     QElapsedTimer m_achtergrondKlok;
+    QHash<QString, QList<QDBusMessage>> m_wallpaperCalls;   // whoever waits for this photo to be the wallpaper
 };

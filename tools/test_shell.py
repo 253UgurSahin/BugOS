@@ -309,6 +309,7 @@ class NepSchermkeuze(QObject):
 
 class NepInstellingen(QObject):
     veranderd = Signal(str)
+    driveAnswers = Signal()
 
     def __init__(self, map_: Path, bureaublad: Path):
         super().__init__()
@@ -1226,6 +1227,23 @@ _own = ["contents", "images_dark" if root.property("donker") else "images", "384
 _tried = [path for path, _ in FakePhoto.asked].count(str(_page))
 klopt(_shown == [(_own, True), (_own, True), (str(foto).split("/")[-3:], True)] and _tried == 1,
       f"a wallpaper that is no picture: the desktop shows BugOS's own ({_shown}, tried {_tried} times)")
+# Your wallpaper or a pinned app can be on a network drive that was off, or asleep (B679): both come when it answers.
+(TMP / "config" / "bugos" / "achtergrond").write_text(f"{_page}\n")
+instellingen.ontbreekt = {root.property("launchers").toVariant()[0]}
+instellingen.veranderd.emit("achtergrond")
+root.setProperty("appsTel", root.property("appsTel") + 1)
+wacht()
+_drive = lambda: (Path(root.property("achtergrondBeeld")).name, len(root.property("zichtbareLaunchers").toVariant()))  # noqa: E731
+_silent = _drive()
+_page.write_bytes(foto.read_bytes())
+instellingen.ontbreekt = set()
+instellingen.driveAnswers.emit()
+for _ in range(60):
+    wacht(50)
+    if _wall114.property("progress") == 1.0:
+        break
+klopt(_silent[0] == "3840x2160.jpg" and _drive() == (_page.name, _silent[1] + 1) and _wall114.property("implicitWidth") > 0,
+      f"a drive that did not answer does now: your wallpaper, and the pinned app ({_silent}, then {_drive()})")
 (TMP / "config" / "bugos" / "achtergrond").write_text(str(foto) + "\n")
 instellingen.veranderd.emit("achtergrond")
 wacht()

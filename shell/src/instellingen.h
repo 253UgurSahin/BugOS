@@ -5,6 +5,8 @@
 #include <QObject>
 #include <QString>
 
+#include <functional>
+
 class QFileSystemWatcher;
 
 class Instellingen : public QObject
@@ -34,9 +36,11 @@ public:
     // Een achtergrond die van buiten de schil komt (setWallpaper: een app vroeg het via het achtergrondportaal en jij
     // zei 'Toestaan'). Precies zoals Instellingen > Uiterlijk (bugos_config_scherm.zet_achtergrond): eerst een kopie in
     // ~/.local/share/wallpapers/bugos-eigen (een foto in Downloads of op een USB-stick kan weg), dan het pad in
-    // ~/.config/bugos/achtergrond, dan de oude eigen kopieën weg. Geen beeld, te groot, of het lukt niet: false, en
-    // waarom in 'fout'.
-    bool achtergrondVanBuiten(const QString &pad, QString *fout = nullptr);
+    // ~/.config/bugos/achtergrond, dan de oude eigen kopieën weg.
+    // In a thread: the photo can be on a slow drive, or on one that does not answer, and the desktop goes on. 'done' hears "" when it is
+    // your wallpaper, or why it is not: no picture, too large, no answer for photoPatience ms (less than the 25 s that D-Bus waits).
+    void achtergrondVanBuiten(const QString &pad, const std::function<void(const QString &error)> &done);
+    static int photoPatience;
     // De map met je eigen achtergronden (dezelfde als in Instellingen).
     static QString eigenAchtergrondMap();
 
@@ -45,6 +49,7 @@ public:
 
 Q_SIGNALS:
     void veranderd(const QString &naam);
+    void driveAnswers();   // a drive did not, and does now: your wallpaper or a pinned app can be there
 
 private:
     void kijkOpnieuw();

@@ -17,6 +17,7 @@
 #include "../src/picturereader.h"
 #include "../src/plaatjes.h"
 #include "../src/portaal.h"
+#include "silentdrive.h"
 
 #include <QBuffer>
 #include <QDBusArgument>
@@ -1687,6 +1688,78 @@ int main(int argc, char *argv[])
     }
 
     heavyPictures();
+
+    // A picture on a network drive that is off: whoever asks that drive something waits, sometimes for good (B679). The desktop itself
+    // reads an icon, and one other thread every photo: the wallpaper, a cover, the screenshot on a card.
+    {
+        const SilentDrive nas(T);
+        const QString icon = nas.path + QStringLiteral("/an icon.png"), cover = nas.path + QStringLiteral("/cover.jpg");
+        const QString drawing = nas.path + QStringLiteral("/drawing.svg"), here = T + QStringLiteral("/here.png");
+        QImage red(200, 100, QImage::Format_RGB32);
+        red.fill(0xFFDE2F3E);
+        for (const QString &file : {icon, cover, here})
+            red.save(file);
+        schrijf(drawing, "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'><rect width='20' height='10' fill='#DE2F3E'/></svg>");
+        schrijf(nas.path + QStringLiteral("/Far.desktop"), "[Desktop Entry]\nType=Application\nName=Far away\nIcon=far\nExec=x\n");
+        QFile::link(nas.path + QStringLiteral("/Far.desktop"), T + QStringLiteral("/share/applications/org.example.Far.desktop"));
+        const auto size = [](const QImage &picture) {
+            return picture.isNull() ? QStringLiteral("none") : QStringLiteral("%1 x %2").arg(picture.width()).arg(picture.height());
+        };
+        const auto notify = [&]() {
+            const uint id = roep(appBus, FDO, FDO_PAD, FDO, QStringLiteral("Notify"),
+                                 {QString(), 0u, QUrl::fromLocalFile(icon).toString(QUrl::FullyEncoded), QStringLiteral("New"), QString(), QStringList(),
+                                  QVariantMap{{QStringLiteral("image-path"), QUrl::fromLocalFile(cover).toString()},
+                                              {QStringLiteral("desktop-entry"), QStringLiteral("org.example.Far")}}, 0})
+                                .arguments().value(0).toUInt();
+            const QVariantMap card = kaartje(meldingen, id);
+            return card.value(QStringLiteral("kop")).toString() + QStringLiteral(" | ") + card.value(QStringLiteral("app")).toString()
+                + QStringLiteral(" | ") + QFileInfo(card.value(QStringLiteral("icoon")).toString()).fileName();
+        };
+        const QString good = notify();
+        QStringList read{size(Plaatjes::fromPath(icon, QSize(32, 32))), size(Plaatjes::photo(cover, QSize(50, 50)))};
+        const bool svg = QImageReader::supportedImageFormats().contains("svg");
+        klopt(read == QStringList({QStringLiteral("32 x 16"), QStringLiteral("100 x 50")}) && good == QLatin1String("New | Far away | cover.jpg")
+                  && (!svg || Plaatjes::photo(drawing, QSize(50, 50)).size() == QSize(100, 50)),
+              QStringLiteral("pictures on a network drive: an icon, a photo, a drawing, and a notification with one (%1; %2)")
+                  .arg(read.join(QStringLiteral(", ")), good));
+
+        nas.silent(true);
+        read.clear();
+        const qint64 first = took("the icon of an app", [&] { read << size(Plaatjes::fromPath(icon, QSize(32, 32))); });
+        const qint64 second = took("another icon", [&] { read << size(Plaatjes::fromPath(drawing, QSize(32, 32))); });
+        klopt(read.count(QStringLiteral("none")) == 2 && first < 1000 && second < 100,
+              QStringLiteral("the drive does not answer: no icon, and the desktop goes on (%1 ms, the next one %2 ms)").arg(first).arg(second));
+        QString card;
+        const qint64 third = took("a notification with a picture", [&] { card = notify(); });
+        klopt(card == QLatin1String("New |  | an icon.png") && third < 1000,
+              QStringLiteral("a notification with pictures there, of an app whose launcher is there: it comes (%1; %2 ms)").arg(card).arg(third));
+        nas.silent(false);
+        klopt(notify() == good, "the drive answers again: with its picture");
+
+        nas.silent(true);
+        QImage next;
+        const qint64 photo = took("a photo", [&] {
+            read = {size(Plaatjes::photo(cover, QSize(50, 50), 300)), size(Plaatjes::photo(drawing, QSize(50, 50), 300))};
+            next = Plaatjes::photo(here, QSize(50, 50));
+        });
+        klopt(read.count(QStringLiteral("none")) == 2 && next.size() == QSize(100, 50) && photo < 2000,
+              QStringLiteral("a photo there does not hold up the photo after it (%1 ms)").arg(photo));
+        nas.silent(false);
+        // It can go off in the middle of a file too. What comes after that is for nobody, and nothing stays open.
+        const auto open = [] { return QDir(QStringLiteral("/proc/self/fd")).entryList(QDir::Files | QDir::System).size(); };
+        const qsizetype before = open();
+        for (const QString &file : {icon, cover}) {
+            nas.silent(true, ".stuck");
+            const qint64 ms = took("reading a picture", [&] {
+                read = {size(file == icon ? Plaatjes::fromPath(file, QSize(32, 32)) : Plaatjes::photo(file, QSize(50, 50), 300))};
+                next = Plaatjes::photo(here, QSize(50, 50));
+            });
+            nas.silent(false, ".stuck");
+            klopt(read.value(0) == QLatin1String("none") && next.size() == QSize(100, 50) && ms < 1000 && wacht([&] { return open() == before; }),
+                  QStringLiteral("a drive that goes off while %1 is read (%2 ms; %3 files open before, %4 now)").arg(QFileInfo(file).fileName()).arg(ms).arg(before).arg(open()));
+        }
+        QFile::remove(T + QStringLiteral("/share/applications/org.example.Far.desktop"));
+    }
 
     std::printf("%d fout(en).\n", fouten);
     return fouten == 0 ? 0 : 1;

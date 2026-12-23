@@ -1,19 +1,22 @@
 #include "drives.h"
 
 #include <QByteArrayList>
+#include <QDir>
 #include <QFile>
 #include <QHash>
+#include <QObject>
 #include <QSet>
 
 #include <cerrno>
 #include <chrono>
 #include <climits>
 #include <condition_variable>
+#include <iterator>
 #include <mutex>
 #include <system_error>
 #include <thread>
-#include <vector>
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace
@@ -26,7 +29,7 @@ struct State {
     QHash<QByteArray, QByteArray> places;        // where drives are open that can be silent, each with its number
     Clock::time_point looked;                    // when that was read
     QHash<QByteArray, Clock::time_point> open;   // the drives that did not answer in time, and since when
-    std::vector<std::weak_ptr<const std::function<void()>>> listeners;
+    QHash<QObject *, std::function<void()>> listeners;
 };
 
 // It is never deleted: a thread that waits for a drive can come back at the very end.
@@ -66,35 +69,12 @@ bool canBeSilent(const QByteArray &kind, const QByteArray &place)
     return true;
 }
 
-QHash<QByteArray, QByteArray> places()
-{
-    State &s = state();
-    const std::lock_guard lock(s.lock);
-    if (s.looked != Clock::time_point() && Clock::now() - s.looked < std::chrono::seconds(1))
-        return s.places;
-    s.looked = Clock::now();
-    s.places.clear();
-    // Each line: number, parent, number of the drive, root, place, options, zero or more other fields, "-", kind, source, options.
-    QFile list(qEnvironmentVariable("BUGOS_PROC", QStringLiteral("/proc")) + QStringLiteral("/self/mountinfo"));
-    if (list.open(QIODevice::ReadOnly)) {
-        for (const QByteArray &line : list.readAll().split('\n')) {
-            const QByteArrayList fields = line.split(' ');
-            const qsizetype end = fields.indexOf("-", 6);
-            if (end > 0 && end + 1 < fields.size() && canBeSilent(fields.at(end + 1), plain(fields.at(4))))
-                s.places.insert(plain(fields.at(4)), fields.at(2));
-        }
-    }
-    return s.places;
-}
-
 struct Place {
     QByteArray path, drive, number;
 };
 
-Place placeOf(const QString &path)
+Place placeOf(const QByteArray &whole, const QHash<QByteArray, QByteArray> &near)
 {
-    const QHash<QByteArray, QByteArray> near = places();
-    const QByteArray whole = QFile::encodeName(path);
     if (near.isEmpty())
         return {whole, QByteArray(), QByteArray()};
     QByteArray here;   // ("" is /)
@@ -126,6 +106,36 @@ Place placeOf(const QString &path)
         left = QByteArray(target, size).split('/') + left;
     }
     return {here.isEmpty() ? QByteArray("/") : here, QByteArray(), QByteArray()};
+}
+
+QHash<QByteArray, QByteArray> places()
+{
+    State &s = state();
+    const std::lock_guard lock(s.lock);
+    if (s.looked != Clock::time_point() && Clock::now() - s.looked < std::chrono::seconds(1))
+        return s.places;
+    s.looked = Clock::now();
+    s.places.clear();
+    // Each line: number, parent, number of the drive, root, place, options, zero or more other fields, "-", kind, source, options.
+    QFile list(qEnvironmentVariable("BUGOS_PROC", QStringLiteral("/proc")) + QStringLiteral("/self/mountinfo"));
+    if (list.open(QIODevice::ReadOnly)) {
+        for (const QByteArray &line : list.readAll().split('\n')) {
+            const QByteArrayList fields = line.split(' ');
+            const qsizetype end = fields.indexOf("-", 6);
+            if (end > 0 && end + 1 < fields.size() && canBeSilent(fields.at(end + 1), plain(fields.at(4))))
+                s.places.insert(plain(fields.at(4)), fields.at(2));
+        }
+    }
+    // Not the drive with your home folder, nor one on the way to that (autofs has /home, NFS /home/you).
+    const QByteArray home = placeOf(QFile::encodeName(QDir::homePath()), s.places).path + '/';
+    for (auto it = s.places.begin(); it != s.places.end();)
+        it = home.startsWith(it.key() + '/') ? s.places.erase(it) : std::next(it);
+    return s.places;
+}
+
+Place placeOf(const QString &path)
+{
+    return placeOf(QFile::encodeName(path), places());
 }
 
 // That drive with its number: another one can come in its place.
@@ -165,20 +175,15 @@ bool inTime(const QString &path, const std::function<void()> &work, int patience
     const auto done = std::make_shared<bool>(false);
     const auto asking = [&s, drive, work, done] {
         work();
-        std::vector<Listener> tell;
         {
             const std::lock_guard guard(s.lock);
             *done = true;
             if (s.open.remove(drive)) {
-                for (const auto &listener : s.listeners) {
-                    if (Listener one = listener.lock())
-                        tell.push_back(std::move(one));
-                }
+                for (auto it = s.listeners.cbegin(); it != s.listeners.cend(); ++it)
+                    QMetaObject::invokeMethod(it.key(), it.value(), Qt::QueuedConnection);
             }
         }
         s.answered.notify_all();
-        for (const Listener &one : tell)
-            (*one)();
     };
     try {
         std::thread(asking).detach();
@@ -190,6 +195,24 @@ bool inTime(const QString &path, const std::function<void()> &work, int patience
     if (!s.open.contains(drive))
         s.open.insert(drive, Clock::now());
     return false;
+}
+
+static bool isThere(const QString &path, mode_t kind)
+{
+    return ask(path, [name = QFile::encodeName(path), kind] {
+        struct stat info {};
+        return ::stat(name.constData(), &info) == 0 && (info.st_mode & S_IFMT) == kind;
+    }).value_or(false);
+}
+
+bool isFile(const QString &path)
+{
+    return isThere(path, S_IFREG);
+}
+
+bool isFolder(const QString &path)
+{
+    return isThere(path, S_IFDIR);
 }
 
 qint64 silentFor(const QString &path)
@@ -218,15 +241,15 @@ bool isGone(int error)
     }
 }
 
-Listener listen(std::function<void()> tell)
+void listen(QObject *who, const std::function<void()> &tell)
 {
-    const auto listener = std::make_shared<const std::function<void()>>(std::move(tell));
     State &s = state();
+    QObject::connect(who, &QObject::destroyed, [&s, who] {
+        const std::lock_guard lock(s.lock);
+        s.listeners.remove(who);
+    });
     const std::lock_guard lock(s.lock);
-    for (auto it = s.listeners.begin(); it != s.listeners.end();)
-        it = it->expired() ? s.listeners.erase(it) : it + 1;
-    s.listeners.push_back(listener);
-    return listener;
+    s.listeners.insert(who, tell);
 }
 
 } // namespace Drives

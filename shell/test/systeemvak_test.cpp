@@ -8,6 +8,7 @@
 #include "../src/activation.h"
 #include "../src/dbusmenu.h"
 #include "../src/systeemvak.h"
+#include "silentdrive.h"
 
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -482,6 +483,26 @@ int main(int argc, char *argv[])
     const QString known = sends(QStringLiteral("steam")), own = sends(QStringLiteral("bugos-flat"), themaMap.path());
     klopt(known == QLatin1String("image://icon/steam") && own == QLatin1String("image://icon/") + themaMap.filePath(QStringLiteral("bugos-flat.svg")),
           qPrintable(QStringLiteral("a name that the icon theme or the app's own folder has goes before the picture (%1, %2)").arg(known, own)));
+    // The icon can be on a network drive that is off (an AppImage that is there): the picture then, and the desktop does not wait (B679).
+    {
+        QTemporaryDir folder;
+        const SilentDrive nas(folder.path());
+        QDir(nas.path).mkpath(QStringLiteral("icons"));
+        QImage picture(22, 22, QImage::Format_ARGB32);
+        picture.save(nas.path + QStringLiteral("/app.png"));
+        picture.save(nas.path + QStringLiteral("/icons/bugos-far.png"));
+        nas.silent(true);
+        QStringList off, on;
+        const qint64 ms = took("a tray icon", [&] {
+            off << sends(nas.path + QStringLiteral("/app.png")) << sends(QStringLiteral("bugos-far"), nas.path + QStringLiteral("/icons"));
+        });
+        nas.silent(false);
+        on << sends(nas.path + QStringLiteral("/app.png")) << sends(QStringLiteral("bugos-far"), nas.path + QStringLiteral("/icons"));
+        klopt(off.filter(QStringLiteral("image://vak/")).size() == 2 && ms < 1500
+                  && on == QStringList{QStringLiteral("image://icon/%1/app.png").arg(nas.path), QStringLiteral("image://icon/%1/icons/bugos-far.png").arg(nas.path)},
+              qPrintable(QStringLiteral("a tray icon on a drive that does not answer: the picture that the app sent (%1 ms), and its icon when the drive answers (%2; %3)")
+                             .arg(ms).arg(off.join(QStringLiteral(", ")), on.join(QStringLiteral(", ")))));
+    }
     sends(QString());
     // The same for an app that asks for attention: without an icon for that, it keeps its own.
     const auto attention = [&](const QString &state, const QString &name) {

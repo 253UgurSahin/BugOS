@@ -1,4 +1,5 @@
 #include "desktopfiles.h"
+#include "drives.h"
 #include "kdebestand.h"
 
 #include <QDir>
@@ -86,6 +87,11 @@ static Answer lookAt(const QString &path, const File &old)
         const KdeBestand::App launcher = KdeBestand::appUitBestand(path);
         file.title = launcher.naam;
         file.icon = launcher.icoon;
+        // Its own picture can be on such a drive as well. Not there now: the icon of any program, and the next look asks again.
+        if (file.icon.startsWith(QLatin1Char('/')) && !Drives::isFile(file.icon)) {
+            file.icon = QStringLiteral("application-x-executable");
+            file.time = 0;
+        }
     }
     if (file.icon.isEmpty())
         file.icon = QStringLiteral("type:") + typeOf(path, file.name);
@@ -187,17 +193,14 @@ DesktopFiles::DesktopFiles(const QString &folder, QObject *parent)
     if (m_mounts.open(QIODevice::ReadOnly)) {
         auto *opened = new QSocketNotifier(m_mounts.handle(), QSocketNotifier::Exception, this);
         connect(opened, &QSocketNotifier::activated, this, [this] {
-            // A stick, a network drive: only a shortcut leads there.
-            if (std::any_of(m_files.cbegin(), m_files.cend(), [](const File &file) { return !file.target.isEmpty(); }))
+            // A stick, a network drive: only a shortcut leads there, or a launcher with its picture there.
+            if (std::any_of(m_files.cbegin(), m_files.cend(), [](const File &file) {
+                    return !file.target.isEmpty() || (file.kind == File::Regular && file.time == 0);
+                }))
                 somethingChanged();
         });
     }
-    // (The thread that hears the drive is another one, and it can come when this is gone.)
-    m_back = Drives::listen([shared = m_shared] {
-        const std::lock_guard lock(shared->lock);
-        if (shared->model)
-            QMetaObject::invokeMethod(shared->model, [model = shared->model] { model->read(5000); }, Qt::QueuedConnection);
-    });
+    Drives::listen(this, [this] { read(5000); });
     for (QTimer *timer : {&m_pause, &m_late, &m_retry})
         timer->setSingleShot(true);
     connect(&m_pause, &QTimer::timeout, this, [this] { read(); });

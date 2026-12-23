@@ -7,8 +7,6 @@
 // and it becomes what it is when the drive is back. Only what is new, gone or different changes, so the other icons stay as they are.
 #pragma once
 
-#include "drives.h"
-
 #include <QAbstractListModel>
 #include <QFile>
 #include <QHash>
@@ -71,7 +69,6 @@ private:
     const QString m_folder;
     QList<File> m_files;
     std::shared_ptr<Shared> m_shared;
-    Drives::Listener m_back;
     QFile m_mounts;           // the kernel's list of drives, which says when it changes
     QTimer m_pause;           // at once, but not all the time during a big copy
     QTimer m_late;            // a second without an answer: that drive does not respond

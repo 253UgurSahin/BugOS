@@ -11,12 +11,15 @@
 #include <optional>
 #include <utility>
 
+class QObject;
+
 namespace Drives
 {
 constexpr int PATIENCE = 150;   // as long as the desktop waits, in ms; a drive that works has its answer within a few
 
 // Where a path leads to, through every shortcut on the way, and the place of the drive that can be silent and that this is on ("": any
-// other drive). Such a drive is asked nothing for it: what comes after its place stays as it is written.
+// other drive). Such a drive is asked nothing for it: what comes after its place stays as it is written. The drive with your home folder
+// is never one of them: the shell can do nothing without it, and what is slow there should not look as if it is gone.
 struct Way {
     QString path, drive;
 };
@@ -38,11 +41,14 @@ auto ask(const QString &path, Work work, int patience = PATIENCE) -> std::option
     return std::move(*answer);
 }
 
+// Is there a file, or a folder, with this path? false as well when its drive does not answer in time.
+bool isFile(const QString &path);
+bool isFolder(const QString &path);
+
 // For how many ms the drive of this path does not answer by now; 0 when it does, as far as we know.
 qint64 silentFor(const QString &path);
 // Is this errno how a drive says itself that it is gone: no connection, no answer in time, another drive now?
 bool isGone(int error);
-// tell() when a drive answers that did not, in the thread that heard it, for as long as you keep what this gives.
-using Listener = std::shared_ptr<const std::function<void()>>;
-[[nodiscard]] Listener listen(std::function<void()> tell);
+// tell() when a drive answers that did not: in the thread of 'who', for as long as that lives.
+void listen(QObject *who, const std::function<void()> &tell);
 }

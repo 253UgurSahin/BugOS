@@ -2,6 +2,7 @@
 
 #include "activation.h"
 #include "dbusform.h"
+#include "drives.h"
 #include "meldingregels.h"
 #include "notificationsound.h"
 #include "opdracht.h"
@@ -82,13 +83,13 @@ int plekIn(const QVariantList &lijst, uint id)
 }
 
 // An icon or a picture as an app names it: a name, a path, or the address of a file. In an address a space is %20, but not every app
-// writes it like that.
+// writes it like that: then the path is what is written there.
 QString nameOrPath(const QString &icon)
 {
     if (!icon.startsWith(QLatin1String("file://")))
         return icon;
-    const QString path = QUrl(icon).toLocalFile();
-    return QFileInfo(path).isFile() ? path : icon.mid(7);
+    const QString path = QUrl(icon).toLocalFile(), written = icon.mid(7);
+    return !Drives::isFile(path) && Drives::isFile(written) ? written : path;
 }
 
 // What the app wants on the card besides its own icon: who wrote the message, the cover of the song. In the order of the specification:
@@ -107,7 +108,7 @@ QString pictureOf(const QVariantMap &hints, bool hasIcon)
     for (const QString &hint : {QStringLiteral("image-path"), QStringLiteral("image_path")}) {
         const QVariant value = hints.value(hint);
         const QString picture = value.metaType() == QMetaType::fromType<QString>() ? nameOrPath(value.toString()) : QString();
-        if (!picture.isEmpty() && (!picture.startsWith(QLatin1Char('/')) || QFileInfo(picture).isFile()))
+        if (!picture.isEmpty() && (!picture.startsWith(QLatin1Char('/')) || Drives::isFile(picture)))
             return MeldingRegels::bugosIcoon(picture);
     }
     return hasIcon ? QString() : pixels(QStringLiteral("icon_data"));

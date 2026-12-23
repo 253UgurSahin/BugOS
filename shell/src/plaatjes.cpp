@@ -1,4 +1,5 @@
 #include "plaatjes.h"
+#include "drives.h"
 #include "picturereader.h"
 
 #include <QBuffer>
@@ -11,8 +12,11 @@
 
 #include <cerrno>
 #include <fcntl.h>
+#include <optional>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 
 namespace
 {
@@ -233,12 +237,11 @@ QByteArray uitBestand(int fd)
 }
 
 // Opens a regular file of at most 'most' bytes. Anything else: -1.
-static int openFile(const QString &path, qint64 most)
+static int openHere(const QByteArray &naam, qint64 most)
 {
     // Look before opening: opening a pipe for reading waits for a writer (on the GUI thread the whole shell stops),
     // and opening a device can have side effects. stat follows symlinks, so a link to a pipe is caught as well.
     const auto fits = [most](const struct stat &info) { return S_ISREG(info.st_mode) && info.st_size > 0 && info.st_size <= most; };
-    const QByteArray naam = QFile::encodeName(path);
     struct stat info {};
     if (stat(naam.constData(), &info) != 0 || !fits(info))
         return -1;
@@ -251,11 +254,71 @@ static int openFile(const QString &path, qint64 most)
     return fd;
 }
 
+// An open file that closes itself: a drive can answer when nobody waits for it any longer.
+class Open
+{
+public:
+    explicit Open(int fd = -1)
+        : m_fd(fd)
+    {
+    }
+    Open(Open &&other) noexcept
+        : m_fd(other.take())
+    {
+    }
+    Open &operator=(Open &&other) noexcept
+    {
+        std::swap(m_fd, other.m_fd);
+        return *this;
+    }
+    ~Open()
+    {
+        if (m_fd >= 0)
+            ::close(m_fd);
+    }
+    int take() { return std::exchange(m_fd, -1); }
+    int fd() const { return m_fd; }
+
+private:
+    int m_fd;
+};
+
+// All of it as a file in memory.
+static Open copyOf(const Open &file, qint64 most)
+{
+    Open copy(file.fd() < 0 ? -1 : ::memfd_create("picture", MFD_CLOEXEC));
+    QByteArray block(256 * 1024, Qt::Uninitialized);
+    for (qint64 left = most; copy.fd() >= 0 && left > 0;) {
+        const ssize_t size = ::read(file.fd(), block.data(), size_t(qMin<qint64>(left, block.size())));
+        if (size == 0)
+            break;
+        if (size > 0 && ::write(copy.fd(), block.constData(), size_t(size)) == size)
+            left -= size;
+        else if (size > 0 || errno != EINTR)
+            return Open();
+    }
+    if (copy.fd() >= 0)
+        ::lseek(copy.fd(), 0, SEEK_SET);
+    return copy;
+}
+
+// The same, for a path that somebody else chose. It can be on a drive that does not answer, and whoever reads there waits too: from such a
+// drive it comes as a copy in memory. -1 as well when that is not there after 'patience' ms.
+static int openFile(const QString &path, qint64 most, int patience)
+{
+    const bool far = !Drives::follow(path).drive.isEmpty();
+    std::optional<Open> file = Drives::ask(path, [name = QFile::encodeName(path), most, far] {
+        Open here(openHere(name, most));
+        return far ? copyOf(here, most) : std::move(here);
+    }, patience);
+    return file ? file->take() : -1;
+}
+
 QImage fromPath(const QString &path, const QSize &size)
 {
     if (!path.startsWith(QLatin1Char('/')) || size.isEmpty())
         return QImage();
-    const int fd = openFile(path, MAX_BYTES);
+    const int fd = openFile(path, MAX_BYTES, Drives::PATIENCE);
     if (fd < 0)
         return QImage();
     const QByteArray bytes = uitBestand(fd);
@@ -263,10 +326,10 @@ QImage fromPath(const QString &path, const QSize &size)
     return icon(bytes, size);
 }
 
-QImage photo(const QString &path, const QSize &size)
+QImage photo(const QString &path, const QSize &size, int patience)
 {
     QFile file(path);
-    const int fd = size.isEmpty() ? -1 : openFile(path, MAX_PHOTO);
+    const int fd = size.isEmpty() ? -1 : openFile(path, MAX_PHOTO, patience);
     if (fd < 0 || !file.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle))
         return QImage();
     const Kind kind = kindOf(file);

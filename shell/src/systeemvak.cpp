@@ -1,6 +1,7 @@
 #include "systeemvak.h"
 
 #include "activation.h"
+#include "drives.h"
 
 #include <QCoreApplication>
 #include <QDBusConnectionInterface>
@@ -66,9 +67,9 @@ QString zonderSneltoets(QString label)
 // comes from the app and is never walked: "/" would walk the whole disk on the GUI thread. Only a regular file counts.
 QString iconInThemePath(const QString &folder, const QString &name)
 {
-    if (name.contains(QLatin1Char('/')) || name.startsWith(QLatin1Char('.')))
-        return QString();
     const QDir dir(folder);
+    if (name.contains(QLatin1Char('/')) || name.startsWith(QLatin1Char('.')) || !dir.exists())
+        return QString();
     static const QStringList suffixes{QStringLiteral(".svg"), QStringLiteral(".png")};
     QStringList candidates;
     for (const QString &suffix : suffixes)
@@ -372,13 +373,13 @@ QString Systeemvak::icoonVoor(const QVariantMap &e, bool aandacht) const
     // First the name, when there is such an icon here. An app that brings its own icons (a Flatpak, an AppImage) can send a name or a
     // path that only it knows, with the picture next to it.
     if (naam.startsWith(QLatin1Char('/'))) {
-        if (QFileInfo(naam).isFile())
+        if (Drives::isFile(naam))
             return url(naam);
     } else if (!naam.isEmpty()) {
         // Een eigen map met pictogrammen van de app (IconThemePath): daar eerst zoeken.
         const QString map = e.value(QStringLiteral("IconThemePath")).toString();
-        if (map.startsWith(QLatin1Char('/')) && QFileInfo(map).isDir()) {
-            const QString gevonden = iconInThemePath(map, naam);
+        if (map.startsWith(QLatin1Char('/'))) {
+            const QString gevonden = Drives::ask(map, [map, naam] { return iconInThemePath(map, naam); }).value_or(QString());
             if (!gevonden.isEmpty())
                 return url(gevonden);
         }

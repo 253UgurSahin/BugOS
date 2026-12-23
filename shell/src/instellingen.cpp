@@ -1,4 +1,5 @@
 #include "instellingen.h"
+#include "drives.h"
 #include "kdebestand.h"
 #include "plaatjes.h"
 
@@ -12,6 +13,9 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QThread>
+
+#include <memory>
 
 Instellingen::Instellingen(QObject *ouder)
     : QObject(ouder)
@@ -36,6 +40,7 @@ Instellingen::Instellingen(QObject *ouder)
         kijkOpnieuw();
     });
     kijkOpnieuw();
+    Drives::listen(this, [this] { Q_EMIT driveAnswers(); });
 }
 
 QString Instellingen::map() const
@@ -96,13 +101,17 @@ QString Instellingen::eigenAchtergrondMap()
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/wallpapers/bugos-eigen");
 }
 
-bool Instellingen::achtergrondVanBuiten(const QString &pad, QString *fout)
+namespace
 {
-    auto mis = [fout](const QString &waarom) {
-        if (fout)
-            *fout = waarom;
-        return false;
-    };
+struct Copy {
+    QString path;    // of the picture in your own folder, or where it is when that is BugOS's own
+    QString error;   // why there is none
+};
+
+// Your own copy of this photo in 'map'. Only with these copies of the two: it can still be at it when nobody waits for it any more.
+Copy ownCopy(const QString &pad, const QString &map)
+{
+    const auto mis = [](const QString &waarom) { return Copy{QString(), waarom}; };
     const QFileInfo info(pad);
     if (!info.isFile() || !info.isReadable())
         return mis(QStringLiteral("Het bestand is er niet (of is niet te lezen)"));
@@ -127,7 +136,6 @@ bool Instellingen::achtergrondVanBuiten(const QString &pad, QString *fout)
     QString doel = info.absoluteFilePath();
     // BugOS' eigen achtergronden staan in /usr en blijven daar: niet kopiëren (zoals Instellingen).
     if (!doel.startsWith(QLatin1String("/usr/"))) {
-        const QString map = eigenAchtergrondMap();
         QDir().mkpath(map);
         if (info.canonicalPath() != QFileInfo(map).canonicalFilePath()) {
             // Een veilige naam: alleen letters, cijfers, . _ en -, met de tijd erachter. Elke keer een nieuwe naam,
@@ -143,16 +151,33 @@ bool Instellingen::achtergrondVanBuiten(const QString &pad, QString *fout)
                 return mis(QStringLiteral("Kopiëren lukte niet (is de schijf vol?)"));
         }
     }
-    if (!bewaar(QStringLiteral("achtergrond"), doel + QLatin1Char('\n')))
-        return mis(QStringLiteral("De keuze bewaren lukte niet"));
-    // Pas nu (het is gelukt) de oude eigen kopieën weg, zoals Instellingen: anders groeit die map bij elke foto.
-    const QDir eigen(eigenAchtergrondMap());
-    const QString nieuw = QFileInfo(doel).canonicalFilePath();
-    for (const QFileInfo &oud : eigen.entryInfoList(QDir::Files)) {
-        if (oud.canonicalFilePath() != nieuw)
-            QFile::remove(oud.absoluteFilePath());
-    }
-    return true;
+    return Copy{doel, QString()};
+}
+} // namespace
+
+int Instellingen::photoPatience = 20'000;
+
+void Instellingen::achtergrondVanBuiten(const QString &pad, const std::function<void(const QString &error)> &done)
+{
+    const auto copy = std::make_shared<Copy>();
+    QThread *thread = QThread::create([copy, pad, map = eigenAchtergrondMap(), patience = photoPatience] {
+        *copy = Drives::ask(pad, [pad, map] { return ownCopy(pad, map); }, patience)
+                    .value_or(Copy{QString(), QStringLiteral("The drive with this photo does not answer")});
+    });
+    connect(thread, &QThread::finished, this, [this, copy, done] {
+        // (Gone again when another photo came in between: that one is the newest.)
+        if (copy->error.isEmpty() && !(QFile::exists(copy->path) && bewaar(QStringLiteral("achtergrond"), copy->path + QLatin1Char('\n'))))
+            copy->error = QStringLiteral("De keuze bewaren lukte niet");
+        // Pas nu (het is gelukt) de oude eigen kopieën weg, zoals Instellingen: anders groeit die map bij elke foto.
+        const QString nieuw = QFileInfo(copy->path).canonicalFilePath();
+        for (const QFileInfo &oud : QDir(eigenAchtergrondMap()).entryInfoList(QDir::Files)) {
+            if (copy->error.isEmpty() && oud.canonicalFilePath() != nieuw)
+                QFile::remove(oud.absoluteFilePath());
+        }
+        done(copy->error);
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start();
 }
 
 bool Instellingen::appBestaat(const QString &launcher) const
@@ -164,17 +189,12 @@ bool Instellingen::appBestaat(const QString &launcher) const
         return true;   // something else (a file URL): let the task list decide
     id.chop(8);
     const QString file = KdeBestand::desktopFile(id);   // also a Windows program, in Wine's folders (B202)
-    return !file.isEmpty() && KdeBestand::appUitBestand(file).gevonden;
+    return !file.isEmpty() && KdeBestand::appInTime(file).gevonden;
 }
 
-QString Instellingen::achtergrondBeeld(bool donker, bool zwart, bool own) const
+// The picture of a wallpaper: that file itself, or the largest one in a package.
+static QString pictureOf(const QString &pad, const QString &standaard, bool donker, bool zwart)
 {
-    const QString standaard = qEnvironmentVariable("BUGOS_ACHTERGROND_PAKKET", QStringLiteral("/usr/share/wallpapers/bugos"));
-    QString pad = lees(QStringLiteral("achtergrond")).section(QLatin1Char('\n'), 0, 0).trimmed();
-    if (pad.startsWith(QLatin1String("file://")))
-        pad = pad.mid(7);
-    if (own || pad.isEmpty() || !QFileInfo::exists(pad))
-        pad = standaard;
     const QFileInfo info(pad);
     // True black only for BugOS's own package (compared without symlinks: /home and /var/home are the same place).
     const QString standaardEcht = QFileInfo(standaard).canonicalFilePath();
@@ -205,4 +225,17 @@ QString Instellingen::achtergrondBeeld(bool donker, bool zwart, bool own) const
             return beelden.first().absoluteFilePath();   // QDir::Size: de grootste eerst
     }
     return QString();
+}
+
+QString Instellingen::achtergrondBeeld(bool donker, bool zwart, bool own) const
+{
+    const QString standaard = qEnvironmentVariable("BUGOS_ACHTERGROND_PAKKET", QStringLiteral("/usr/share/wallpapers/bugos"));
+    QString pad = lees(QStringLiteral("achtergrond")).section(QLatin1Char('\n'), 0, 0).trimmed();
+    if (pad.startsWith(QLatin1String("file://")))
+        pad = pad.mid(7);
+    // What you chose, or BugOS's own when that is gone, when there is no picture in it, or when its drive does not answer.
+    QString picture;
+    if (!own && !pad.isEmpty())
+        picture = Drives::ask(pad, [=] { return pictureOf(pad, standaard, donker, zwart); }).value_or(QString());
+    return picture.isEmpty() ? pictureOf(standaard, standaard, donker, zwart) : picture;
 }

@@ -6,6 +6,7 @@
 //   SILENT_DRIVE=<folder>   that drive (its real path, without a shortcut in it)
 //   <folder>.off            as long as this file is there, the drive does not answer
 //   <folder>.gone           as long as this one is there, it says at once that there is no connection
+//   <folder>.stuck          ... it answers about everything, but whoever reads in a file waits: it went off in the middle of that
 #include <atomic>
 #include <cerrno>
 #include <climits>
@@ -76,6 +77,25 @@ static bool ask(int folder, const char *path, bool follow)
     }
     errno = before;
     return true;
+}
+
+// The same for reading in an open file.
+static void askFile(int fd)
+{
+    const char *drive = std::getenv("SILENT_DRIVE");
+    if (!drive || !*drive || !isThere(drive, ".stuck"))
+        return;
+    char link[64], name[PATH_MAX] = "";
+    std::snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    const long n = syscall(SYS_readlinkat, AT_FDCWD, link, name, sizeof name - 1);
+    name[n > 0 ? n : 0] = '\0';
+    if (!startsWith(name, drive))
+        return;
+    ++waiting;
+    const timespec pause{0, 5'000'000};
+    while (isThere(drive, ".stuck"))
+        nanosleep(&pause, nullptr);
+    --waiting;
 }
 
 // The function with this name in the library behind this one.
@@ -161,6 +181,25 @@ int inotify_add_watch(int fd, const char *path, uint32_t events) noexcept
 {
     static const auto next = real(&inotify_add_watch, "inotify_add_watch");
     return ask(AT_FDCWD, path, !(events & IN_DONT_FOLLOW)) ? next(fd, path, events) : -1;
+}
+
+ssize_t read(int fd, void *to, size_t size)
+{
+    static const auto next = real(&read, "read");
+    askFile(fd);
+    return next(fd, to, size);
+}
+ssize_t pread(int fd, void *to, size_t size, off_t from)
+{
+    static const auto next = real(&pread, "pread");
+    askFile(fd);
+    return next(fd, to, size, from);
+}
+ssize_t pread64(int fd, void *to, size_t size, off64_t from)
+{
+    static const auto next = real(&pread64, "pread64");
+    askFile(fd);
+    return next(fd, to, size, from);
 }
 
 #define OPEN(name, parameters, folder, ...)                                   \

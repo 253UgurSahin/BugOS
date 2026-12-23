@@ -181,6 +181,18 @@ klopt "! gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaSh
     "achtergrond: nooit iets van internet"
 klopt "gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell --method org.kde.PlasmaShell.setWallpaper org.kde.image \"{\\\"Image\\\": <\\\"file://\$TMP/texts.png\\\">}\" 0 >/dev/null && grep -q \"/bugos-eigen/texts-.*\\.png\" \"\$XDG_CONFIG_HOME/bugos/achtergrond\"" \
     "wallpaper: a picture that can be a lot of work does, a process of its own reads it"
+# The portal asks it for every monitor: whoever asks while the photo is being copied gets the same answer.
+rm -f "$XDG_DATA_HOME/wallpapers/bugos-eigen/"*
+asked=""
+for monitor in 0 1; do
+    gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell --method org.kde.PlasmaShell.setWallpaper org.kde.image \
+        "{\"Image\": <\"file://$TMP/Vakantie%20foto.jpg\">}" "$monitor" >/dev/null & asked="$asked $!"
+done
+answers=""
+for monitor in $asked; do wait "$monitor"; answers="$answers$?"; done
+copies="$(find "$XDG_DATA_HOME/wallpapers/bugos-eigen" -type f | wc -l)"
+klopt "[ \"\$answers\" = 00 ] && [ \"\$copies\" -eq 1 ] && grep -q \"/bugos-eigen/Vakantie_foto-.*\\.jpg\" \"\$XDG_CONFIG_HOME/bugos/achtergrond\"" \
+    "wallpaper: asked for two monitors at once: both get their answer, and there is one copy ($answers, $copies)"
 
 # --- Het opstartscherm: zodra de taakbalk er staat, krijgt KSplash de laatste stap (anders bleef het 40 s staan).
 for _ in $(seq 100); do grep -q "string \"desktop\"" "$TMP/ksplash" 2>/dev/null && break; sleep 0.1; done

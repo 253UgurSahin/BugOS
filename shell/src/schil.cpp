@@ -218,13 +218,27 @@ void Schil::setWallpaper(const QString &wallpaperPlugin, const QVariantMap &para
     // Het portaal vraagt het voor elk scherm apart, vlak na elkaar, met dezelfde foto: één keer kopiëren is genoeg.
     if (pad == m_laatsteAchtergrond && m_achtergrondKlok.isValid() && m_achtergrondKlok.elapsed() < 10000)
         return;
-    QString waarom;
-    if (!m_instellingen || !m_instellingen->achtergrondVanBuiten(pad, &waarom)) {
-        fout(waarom.isEmpty() ? QStringLiteral("De achtergrond bewaren lukte niet") : waarom);
+    if (!m_instellingen) {
+        fout(QStringLiteral("De achtergrond bewaren lukte niet"));
         return;
     }
-    m_laatsteAchtergrond = pad;
-    m_achtergrondKlok.start();
+    // The answer comes when the photo is copied, or not.
+    const bool first = !m_wallpaperCalls.contains(pad);
+    QList<QDBusMessage> &calls = m_wallpaperCalls[pad];
+    if (calledFromDBus()) {
+        setDelayedReply(true);
+        calls << message();
+    }
+    if (!first)
+        return;
+    m_instellingen->achtergrondVanBuiten(pad, [this, pad](const QString &error) {
+        for (const QDBusMessage &call : m_wallpaperCalls.take(pad))
+            QDBusConnection::sessionBus().send(error.isEmpty() ? call.createReply() : call.createErrorReply(QDBusError::NotSupported, error));
+        if (error.isEmpty()) {
+            m_laatsteAchtergrond = pad;
+            m_achtergrondKlok.start();
+        }
+    });
 }
 
 void Schil::activateLauncherMenu()

@@ -401,6 +401,11 @@ Houder {
             else if (naam === "controller-overlay")
                 root.controllerSettings = root.readControllerSettings()
         }
+        function onDriveAnswers() {
+            root.noWallpaper = ""
+            root.kiesAchtergrond()
+            root.appsTel++
+        }
     }
 
     // Vastmaken aan / losmaken van de taakbalk (startmenu en rechtermuisknop op een app).

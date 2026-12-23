@@ -1,4 +1,5 @@
 #include "kdebestand.h"
+#include "drives.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -154,23 +155,30 @@ App app(const QString &id)
         return uit;
     // ApplicationsLocation: ~/.local/share/applications en <elke map uit XDG_DATA_DIRS>/applications. In een
     // BugOS-sessie staan daar ook de mappen van Flatpak (/var/lib/flatpak/exports/share): zo vinden we Firefox.
-    const QString pad = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, id + QStringLiteral(".desktop"));
-    if (pad.isEmpty())
-        return uit;
-    return appUitBestand(pad);
+    for (const QString &folder : QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation)) {
+        const QString path = folder + QLatin1Char('/') + id + QStringLiteral(".desktop");
+        if (Drives::isFile(path))
+            return appInTime(path);
+    }
+    return uit;
+}
+
+App appInTime(const QString &path)
+{
+    return Drives::ask(path, [path] { return appUitBestand(path); }).value_or(App());
 }
 
 // 'name' in 'folder', or below it: each '-' can be the end of a folder's name.
 static QString fileOrBelow(const QString &folder, const QString &name)
 {
     const QString whole = folder + QLatin1Char('/') + name;
-    if (QFileInfo(whole).isFile())
+    if (Drives::isFile(whole))
         return whole;
     if (name.startsWith(QLatin1Char('.')))
         return QString();   // no hidden folder, and never '..'
     for (qsizetype i = name.indexOf(QLatin1Char('-')); i > 0; i = name.indexOf(QLatin1Char('-'), i + 1)) {
         const QString below = folder + QLatin1Char('/') + name.left(i);
-        if (!QFileInfo(below).isDir())
+        if (!Drives::isFolder(below))
             continue;
         const QString found = fileOrBelow(below, name.mid(i + 1));
         if (!found.isEmpty())

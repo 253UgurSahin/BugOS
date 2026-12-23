@@ -147,11 +147,27 @@ int main(int argc, char *argv[])
               && drive(T + QStringLiteral("/round/x")).isEmpty() && clock.elapsed() < 100,
           QStringLiteral("a path leads to that drive also through other shortcuts, and nobody asks the drive for that (%1)").arg(far.path));
 
+    const QByteArray home = qgetenv("HOME");
+    qputenv("HOME", (T + QStringLiteral("/direct/you")).toUtf8());
+    mounts(line(nas, "autofs") + line(nas + QStringLiteral("/you"), "nfs4") + line(nas + QStringLiteral("/you/films"), "cifs") + line(T + QStringLiteral("/a b/c"), "fuse.sshfs"));
+    const QString sticks = drive(T + QStringLiteral("/a b/c/d"));   // (the first question, with a drive that does not answer: it is not asked)
+    QFile::remove(off);
+    check(drive(nas + QStringLiteral("/you/letter.odt")).isEmpty() && drive(nas + QStringLiteral("/you/films/a.mkv")) == QLatin1String("/nas/you/films")
+              && sticks == QLatin1String("/a b/c"),
+          QStringLiteral("the drive with your home folder is none of them: nothing works without it, so it gets the time that it needs"));
+    write(off);
+    qputenv("HOME", home);
+    mounts(system + line(nas, "nfs4") + line(T + QStringLiteral("/a b/c"), "fuse.sshfs"));
+
     // --------------------------------------------------------------------------------- a question that gets no answer
     const auto there = [](const QString &path) { return Drives::ask(path, [path] { return QFileInfo::exists(path); }); };
     int heard = 0;
     std::atomic<int> told{0};
-    const Drives::Listener listener = Drives::listen([&told] { ++told; });
+    Drives::listen(&app, [&told] { ++told; });
+    {
+        QObject closed;
+        Drives::listen(&closed, [&told] { told += 100; });
+    }
     clock.restart();
     const auto first = there(nas + QStringLiteral("/photos"));
     const qint64 took = clock.restart();
@@ -179,7 +195,9 @@ int main(int argc, char *argv[])
     write(desk + QStringLiteral("empty"), "");
     write(desk + QStringLiteral(".hidden"));
     write(desk + QStringLiteral("game.desktop"), "[Desktop Entry]\nType=Application\nName=My game\nIcon=my-game\n");
-    write(desk + QStringLiteral("100% Orange #1? & co.desktop"), "[Desktop Entry]\nName=Orange\nIcon=/opt/a b/100%.png\n");
+    const QString orange = T + QStringLiteral("/a b/100%.png");
+    write(orange);
+    write(desk + QStringLiteral("100% Orange #1? & co.desktop"), "[Desktop Entry]\nName=Orange\nIcon=" + orange.toUtf8() + "\n");
     write(desk + QStringLiteral("plain.desktop"), "[Desktop Entry]\nType=Application\n");
     write(desk + QStringLiteral("large.desktop"), "[Desktop Entry]\nType=Application\nName=Large\n#" + QByteArray(2 * 1024 * 1024, 'x') + "\n");
     mkfifo(QFile::encodeName(T + QStringLiteral("/pipe")).constData(), 0600);
@@ -216,7 +234,7 @@ int main(int argc, char *argv[])
               && of(*files, "link.desktop", "title") == QLatin1String("My game") && of(*files, "plain.desktop", "title").isEmpty()
               && of(*files, "plain.desktop", "icon") == QLatin1String("type:application/x-desktop") && of(*files, "notes.txt", "title").isEmpty()
               && of(*files, "large.desktop", "title").isEmpty() && of(*files, "large.desktop", "icon") == QLatin1String("type:application/x-desktop")
-              && of(*files, "100% Orange #1? & co.desktop", "icon") == QLatin1String("/opt/a b/100%.png"),
+              && of(*files, "100% Orange #1? & co.desktop", "icon") == orange,
           QStringLiteral("a launcher, and a shortcut to one: its own name and icon, and none of a file of 2 MB (%1, %2)").arg(of(*files, "game.desktop", "title"), of(*files, "game.desktop", "icon")));
     check(of(*files, "notes.txt", "icon") == QLatin1String("type:text/plain") && of(*files, "scan", "icon") == QLatin1String("type:image/png")
               && of(*files, "Budget.ods", "icon") == QLatin1String("type:application/vnd.oasis.opendocument.spreadsheet")
@@ -325,6 +343,18 @@ int main(int argc, char *argv[])
     good = becomes(*files, more.arg(QString())) && good;   // (nobody says that it is back)
     check(good, QStringLiteral("a drive that says itself that there is no connection: the same mark, at once, and it goes by itself too"));
     DesktopFiles::retry = 30'000;
+    // A launcher that is here, with its own picture there. A picture that is nowhere gives the same icon, and that is what QML keeps.
+    const QString picture = nas + QStringLiteral("/a picture.png"), general = QStringLiteral("application-x-executable");
+    write(picture);
+    pass(1100);   // (what is known of the drives is a second old at most)
+    write(off);
+    write(desk + QStringLiteral("zoo.desktop"), "[Desktop Entry]\nType=Application\nName=Zoo\nIcon=" + picture.toUtf8() + "\n");
+    good = until([&] { return of(*files, "zoo.desktop", "icon") == general; });
+    QFile::remove(off);
+    good = until([&] { return of(*files, "zoo.desktop", "icon") == picture; }) && good;
+    check(good && of(*files, "zoo.desktop", "title") == QLatin1String("Zoo"),
+          QStringLiteral("a launcher whose own picture is there: the general icon until the drive answers, then its picture (%1)").arg(of(*files, "zoo.desktop", "icon")));
+    QFile::remove(desk + QStringLiteral("zoo.desktop"));
 
     // --------------------------------------------------------------------------------- the folder itself
     ::unlink(broken.constData());   // (Qt cannot take it away at the end)

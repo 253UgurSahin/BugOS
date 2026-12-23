@@ -12,12 +12,14 @@
 //
 // Usage: instellingen-test <path to the BugOS wallpaper package>
 #include "../src/instellingen.h"
+#include "silentdrive.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QTimer>
 
 #include <cstdio>
 
@@ -139,6 +141,82 @@ int main(int argc, char *argv[])
     check(!installed("wine-Programs-7-Zip-Other.desktop") && !installed("..-outside.desktop") && !installed("wine-..-..-outside.desktop")
               && !installed("wine/Programs/7-Zip/7-Zip File Manager.desktop") && !installed(".desktop"),
           QStringLiteral("one that is gone, or an id that leaves the folder: not found"));
+
+    // What is on a network drive that is off: the wallpaper you chose, a photo that an app wants to make that, and the launcher of a pinned
+    // app. Whoever asks that drive something waits, sometimes for good: no taskbar at sign-in (B679).
+    {
+        const SilentDrive nas(T);
+        const QString beach = nas.path + QStringLiteral("/beach.jpg");
+        QFile::copy(light + QStringLiteral("3840x2160.jpg"), beach);
+        QDir().mkpath(nas.path + QStringLiteral("/programs"));
+        for (const char *file : {"/Far.desktop", "/programs/Game.desktop"}) {
+            QFile f(nas.path + QLatin1String(file));
+            if (f.open(QIODevice::WriteOnly))
+                f.write("[Desktop Entry]\nType=Application\nName=x\n");
+        }
+        QFile::link(nas.path + QStringLiteral("/Far.desktop"), programs + QStringLiteral("far.desktop"));
+        QFile::link(nas.path + QStringLiteral("/programs"), programs + QStringLiteral("wine/NAS"));
+        choose(beach + QLatin1Char('\n'));
+        const auto state = [&] {
+            return QStringList{picture(false, false), QString::number(installed("far.desktop")), QString::number(installed("wine-NAS-Game.desktop"))};
+        };
+        const QStringList there{beach, QStringLiteral("1"), QStringLiteral("1")};
+        check(state() == there, QStringLiteral("a wallpaper and two pinned apps on a network drive (%1)").arg(state().join(QStringLiteral(", "))));
+
+        int told = 0;
+        QObject::connect(&settings, &Instellingen::driveAnswers, [&told] { ++told; });
+        nas.silent(true);
+        QStringList off;
+        const qint64 ms = took("the wallpaper and the pinned apps", [&] { off = state(); });
+        check(off.value(0).startsWith(light) && off.mid(1) == QStringList{QStringLiteral("0"), QStringLiteral("0")} && installed("firefox.desktop") && ms < 1000,
+              QStringLiteral("it does not answer: the wallpaper of BugOS, and the taskbar without those two (%1; %2 ms)").arg(off.join(QStringLiteral(", "))).arg(ms));
+        const int before = told;
+        nas.silent(false);
+        for (int i = 0; i < 100 && told == 0; ++i)
+            QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
+        check(state() == there && before == 0 && told == 1, QStringLiteral("it answers again: the shell hears that, and everything is as you chose it"));
+
+        // An app asks for a photo that is there. The desktop goes on, also while a slow drive takes its time.
+        qint64 longest = 0;
+        const auto fromApp = [&](const QString &photo, int answersAfter) {
+            QString said = QStringLiteral("nothing yet");
+            bool done = false;
+            longest = took("a photo from an app as the wallpaper", [&] {
+                settings.achtergrondVanBuiten(photo, [&](const QString &error) {
+                    said = error;
+                    done = true;
+                });
+            });
+            QTimer::singleShot(answersAfter, &settings, [&] { QFile::remove(nas.path + QStringLiteral(".off")); });
+            took("the answer to that app", [&] {
+                while (!done)
+                    QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
+            });
+            return said;
+        };
+        const auto copies = [] { return QDir(Instellingen::eigenAchtergrondMap()).entryList(QDir::Files); };
+        const auto isCopy = [&](const QString &name) {
+            const QString own = picture(false, false);
+            return own.startsWith(Instellingen::eigenAchtergrondMap() + name) && QFileInfo(own).size() == QFileInfo(beach).size() && copies().size() == 1;
+        };
+        nas.silent(true);
+        QString said = fromApp(beach, 700);
+        check(said.isEmpty() && longest < 100 && isCopy(QStringLiteral("/beach-")),
+              QStringLiteral("a photo from an app as the wallpaper, on a slow drive: the desktop goes on, and it is copied as always (%1; %2 ms)").arg(said).arg(longest));
+        Instellingen::photoPatience = 300;
+        nas.silent(true);
+        choose(beach + QLatin1Char('\n'));
+        said = fromApp(beach, 600);
+        check(!said.isEmpty() && longest < 100 && QFile::exists(nas.path + QStringLiteral(".off")) && settings.lees(QStringLiteral("achtergrond")).startsWith(beach),
+              QStringLiteral("the drive does not answer: the app hears it, and your wallpaper stays (%1; %2 ms)").arg(said).arg(longest));
+        nas.silent(false);
+        const QString desert = T + QStringLiteral("/desert.jpg");
+        QFile::copy(beach, desert);
+        said = fromApp(desert, 0);
+        check(said.isEmpty() && isCopy(QStringLiteral("/desert-")), QStringLiteral("then a photo of this computer: it, and nothing stays behind of the other (%1; %2)").arg(copies().join(QStringLiteral(", ")), said));
+        said = fromApp(T + QStringLiteral("/nowhere.jpg"), 0);
+        check(!said.isEmpty() && isCopy(QStringLiteral("/desert-")), QStringLiteral("and one that is not there: the app hears it (%1)").arg(said));
+    }
 
     std::printf("\n%d fout(en)\n", failures);
     return failures ? 1 : 0;
