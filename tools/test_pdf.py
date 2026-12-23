@@ -1782,6 +1782,16 @@ wf.resize(1100, 640)
 wacht(lambda: wf.k_vorige.isVisible() and bar_fits())
 klopt(bar_fits() and all(k.isVisible() for k in (wf.k_vorige, wf.k_volgende, wf.k_uit, wf.k_in)),
       "B532: in a wide window everything is there again")
+# B741: those controls stay where they are and as high as they were when the theme changes: in the dark theme they have an edge.
+import bugos_ui  # noqa: E402
+
+_dark741, _bars741 = bugos_ui.DONKER, []
+for _dark in (False, True, False, _dark741):
+    bugos_ui.zet_thema(_dark, app, contrast="")
+    QTest.qWait(50)
+    wf.plaats_balk()
+    _bars741.append(wf.balk.geometry().getRect())
+klopt(len(set(_bars741)) == 1 and wf.balk.height() == 36, f"B741: the page and zoom controls do not jump when the theme changes ({_bars741})")
 
 # B521: without a PDF the bar at the top says which app it is, where the tabs are otherwise.
 klopt(not wf.titlebar.title.isVisible() and wf.tabs.isVisible(), "B521: with a PDF: the tabs")

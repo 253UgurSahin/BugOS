@@ -2139,7 +2139,7 @@ class PdfLezer(QWidget):
         self.balk = QFrame(self)
         self.balk.setObjectName("balk")
         kl = QHBoxLayout(self.balk)
-        kl.setContentsMargins(6, 4, 6, 4)
+        kl.setContentsMargins(5, 3, 5, 3)       # and 1 px of its edge (thema_veranderd)
         kl.setSpacing(2)
         self.balk.setMinimumHeight(bugos_ui.px(28) + 8)     # as high without its buttons (plaats_balk)
 
@@ -2313,9 +2313,10 @@ class PdfLezer(QWidget):
         self._actie(("Ctrl+S",), self._met_blad(lambda b: self.bewaar_bewerkingen(b) if b.bewerken else None))
 
     def thema_veranderd(self) -> None:
-        # The pill is dark in both themes; in the dark theme a little lighter, with an edge, so it stays apart.
+        # The pill is dark in both themes; in the dark theme a little lighter, with an edge, so it stays apart. (In light the edge has the colour of
+        # the pill: without one the pill was 2 px lower, and it jumped when the theme changed.)
         pil = "rgba(43,46,54,0.96)" if bugos_ui.DONKER else "rgba(22,23,28,0.88)"
-        pil_rand = f"1px solid {K['rand_sterk']}" if bugos_ui.DONKER else "none"
+        pil_rand = f"1px solid {K['rand_sterk'] if bugos_ui.DONKER else pil}"
         self.setStyleSheet(f"""
             QWidget#pdflezer {{ background: {K['achter']}; }}
             QFrame#balk {{ background: {pil}; border: {pil_rand};

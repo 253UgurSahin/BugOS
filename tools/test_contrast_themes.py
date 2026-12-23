@@ -242,6 +242,8 @@ check("tools/test_contrast_themes.py" in workflow, "CI runs this test")
 # --- F. What is open already follows a change of theme (B422) -------------------------------------------------------
 import runpy  # noqa: E402
 
+from PySide6.QtWidgets import QVBoxLayout, QWidget  # noqa: E402
+
 import bugos_files_computer as fc  # noqa: E402
 import bugos_files_onderdelen as fo  # noqa: E402
 import bugos_print_dialog as pd  # noqa: E402
@@ -273,7 +275,24 @@ def print_window():
     return window
 
 
+def card_with_rows():
+    """A card whose row comes when it is on the screen already, as on every page that waits for its data (B741)."""
+    window = QWidget()
+    lay = QVBoxLayout(window)
+    card = bugos_ui.Groep()
+    lay.addWidget(card)
+    lay.addStretch(1)
+    window.resize(420, 200)
+    window.show()
+    app.processEvents()
+    for name in ("One", "Two"):
+        card.voeg(bugos_ui.Rij("map", name, "A text of the row"))
+    app.processEvents()
+    return window
+
+
 for what, make in (
+        ("a card with rows", card_with_rows),
         ("a line about another setting, with its link", dependency_line),
         ("the icon on the card of a power mode", lambda: keuze_kaart("batterij", "Best power efficiency", "Longer battery life")),
         ("the icon of a row in Quarantine and Switch", lambda: rustig.lijn_rij("map", "Name", "Text")),
@@ -295,7 +314,7 @@ for what, make in (
           f" (light to dark {pictures[0] == pictures[1]}, dark to light {pictures[2] == pictures[3]})")
 
 # --- G. What is really painted, in every theme ----------------------------------------------------------------------
-from PySide6.QtWidgets import QCheckBox, QRadioButton, QStyle, QStyleOptionButton, QWidget  # noqa: E402
+from PySide6.QtWidgets import QCheckBox, QRadioButton, QStyle, QStyleOptionButton  # noqa: E402
 
 THEMES = {"light": (False, False, ""), "dark": (True, False, ""), "true black": (True, True, ""),
           **{name: (bugos_ui.contrast_is_dark(name), False, name) for name in bugos_ui.CONTRAST_THEMES}}

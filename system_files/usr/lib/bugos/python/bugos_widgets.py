@@ -9,7 +9,8 @@ import math
 from collections.abc import Callable
 
 from PySide6.QtCore import (
-    Property, QEasingCurve, QEvent, QObject, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTextBoundaryFinder, QTimer, Signal,
+    Property, QCoreApplication, QEasingCurve, QEvent, QObject, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTextBoundaryFinder, QTimer,
+    Signal,
 )
 from PySide6.QtGui import (
     QAccessible, QAccessibleAnnouncementEvent, QAccessibleEvent, QClipboard, QColor, QFont, QGuiApplication, QIcon, QKeySequence,
@@ -753,6 +754,8 @@ class Groep(Kaart):
                 self.setProperty("kaart", "true" if row else "")
                 self.style().unpolish(self)
                 self.style().polish(self)
+                # Room for the border, as every card has. Without this Qt gives it at the first change of theme: the open page jumped (B741).
+                QCoreApplication.sendEvent(self, QEvent(QEvent.Type.StyleChange))
         return super().event(e)
 
     def voeg(self, w: QWidget) -> QWidget:
