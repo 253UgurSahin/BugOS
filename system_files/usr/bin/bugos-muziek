@@ -640,7 +640,7 @@ class Muziek(QWidget):
         self.v_nummers.activated.connect(lambda i: self.speel_lijst(self.m_nummers.rijen, i.row()))
         self.v_nummers.customContextMenuRequested.connect(lambda p: self._nummer_menu(self.v_nummers, p))
         self.geen_treffers = label("", "klein")
-        self.geen_treffers.setContentsMargins(20, 0, 0, 0)
+        self.geen_treffers.setContentsMargins(24, 0, 24, 0)
         self.geen_treffers.hide()
         lay.addWidget(self.geen_treffers)
         lay.addWidget(self.v_nummers, 1)
@@ -769,7 +769,7 @@ class Muziek(QWidget):
         self.v_wachtrij.customContextMenuRequested.connect(self._wachtrij_menu)
         self.wachtrij_leeg = label(t("De wachtrij is leeg. Dubbelklik op een nummer of album om het af te spelen.",
                                      "The queue is empty. Double-click a song or album to play it."), "klein")
-        self.wachtrij_leeg.setContentsMargins(20, 0, 20, 0)
+        self.wachtrij_leeg.setContentsMargins(24, 0, 24, 0)
         lay.addWidget(self.wachtrij_leeg)
         lay.addWidget(self.v_wachtrij, 1)
         return w
@@ -1845,7 +1845,7 @@ class Muziek(QWidget):
                                    "en kies 'Aan afspeellijst toevoegen'.",
                                    "No playlists yet. Make one, or right-click a song and choose 'Add to playlist'."),
                                  "klein")
-        self.lists_empty.setContentsMargins(20, 0, 20, 8)
+        self.lists_empty.setContentsMargins(24, 0, 24, 8)
         lay.addWidget(self.lists_empty)
         self.v_lijsten = QListWidget()
         self.v_lijsten.setObjectName("lijsten")
@@ -2073,6 +2073,7 @@ class Muziek(QWidget):
         binnen.addSpacing(6)
         binnen.addWidget(self.found_title)
         self.radio_status = label("", "klein")
+        self.radio_status.setContentsMargins(4, 0, 4, 0)       # (as the headings)
         binnen.addWidget(self.radio_status)
         self.v_found = self._station_tree(t("Zenders", "Stations"))
         binnen.addWidget(self.v_found, 1)
@@ -2080,6 +2081,7 @@ class Muziek(QWidget):
                        "gaat erheen.", "Finding stations goes through radio-browser.info, a free list of stations. "
                        "Only what you search for is sent there."), "klein")
         note.setObjectName("radio_note")
+        note.setContentsMargins(4, 0, 4, 0)
         binnen.addWidget(note)
         lay.addLayout(binnen, 1)
         return w

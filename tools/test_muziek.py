@@ -1556,6 +1556,29 @@ os._exit(0)
 klopt((_code, _out) == (0, "0 [] {(64, 6, True, True, True, True, 'The Long')} {(True, True, True, False, True, False)}"),
       f"B670: Music fits in half of a laptop screen: nothing is cut off, and the sidebar shows its icons, with their names ({_code}, {_out})")
 
+# B704: the texts under a title, such as "The queue is empty", began 4 px to the left of it.
+_code, _out = own_process("""
+from PySide6.QtCore import QPoint
+from PySide6.QtWidgets import QLabel
+mm.wav(MUSIC / "a.wav", 0.1, {"TIT2": "One"})
+w = rk.Muziek([])
+w.search_stations = lambda text, country: []
+w.show()
+wait(lambda: w.zoeker is None and w.m_nummers.rowCount() == 1)
+w.zoekveld.setText("nothing has this name")
+begins = {}
+for page in ("nummers", "wachtrij", "lijsten", "radio"):
+    w.toon(page)
+    wait(lambda: not w.jobs and not wait(lambda: False, 0.05))
+    here = w.stapel.currentWidget()
+    begins[page] = [x.mapTo(here, QPoint(0, 0)).x() + x.contentsMargins().left() for x in here.findChildren(QLabel)
+                    if x.isVisible() and x.text() and x.mapTo(here, QPoint(0, 0)).x() < 30]
+print(begins, flush=True)
+os._exit(0)
+""")
+klopt((_code, _out) == (0, "{'nummers': [24, 24], 'wachtrij': [24, 24], 'lijsten': [24, 24], 'radio': [24, 24, 24, 24]}"),
+      f"B704: the texts on a page of Music begin where its title begins ({_code}, {_out})")
+
 # Zonder muziek: uitleg en een knop naar de map Muziek.
 shutil.rmtree(MUZIEK)
 v3 = rk.Muziek([])
