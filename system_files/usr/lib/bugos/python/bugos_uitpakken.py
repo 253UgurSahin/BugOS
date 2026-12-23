@@ -1205,7 +1205,8 @@ def _unreadable(e: OSError) -> str:
             t("niet te lezen", "could not be read"))
 
 
-def _alle_bestanden(bronnen: list[Path], res: Resultaat | None = None) -> list[tuple[Path, str]]:
+def _alle_bestanden(bronnen: list[Path], res: Resultaat | None = None,
+                    stop: Callable[[], bool] | None = None) -> list[tuple[Path, str]]:
     """(pad op de schijf, naam in de zip) voor alles wat erin moet. Links naar mappen niet volgen (one of bronnen itself
     is: that stands for the folder). What does not go in is named in res. A name that is not UTF-8 gets the letters that it had: no
     archive can keep such a name (B479)."""
@@ -1233,6 +1234,8 @@ def _alle_bestanden(bronnen: list[Path], res: Resultaat | None = None) -> list[t
             inside[str(b)] = top.get(b.name, b.name)
             uit.append((b, inside[str(b)] + "/"))
             for wortel, mappen, bestanden in os.walk(str(b), onerror=closed_folder):
+                if stop is not None and stop():
+                    raise Fout("stop")
                 new = readable_names([*mappen, *bestanden])
                 mappen.sort()
                 for m in list(mappen):
@@ -1291,11 +1294,13 @@ def _old_rests(folder: Path, now: float) -> None:
 
 def inpakken(bronnen: list[str | os.PathLike], doel: str | os.PathLike,
              voortgang: Callable[[int, str], None] | None = None, stop: Callable[[], bool] | None = None,
-             fmt: str = "zip", password: str | None = None, res: Resultaat | None = None) -> int:
+             fmt: str = "zip", password: str | None = None, res: Resultaat | None = None,
+             counted: Callable[[int], None] | None = None) -> int:
     """Bestanden en mappen samen in één archief (eerst ernaast, dan in één keer). Geeft het aantal bestanden.
 
     fmt: a key of PACK_FORMATS. password: only for a zip (see can_password); it goes straight to libarchive and is
-    never written anywhere else. res: gets what was left out, and why (see skipped_text)."""
+    never written anywhere else. res: gets what was left out, and why (see skipped_text). counted: hears how many bytes
+    there are to pack, before it starts."""
     if fmt not in PACK_FORMATS:
         raise ValueError(fmt)
     if password and not can_password(fmt):
@@ -1303,9 +1308,12 @@ def inpakken(bronnen: list[str | os.PathLike], doel: str | os.PathLike,
     bronnen = [Path(b) for b in bronnen]
     doel = Path(doel)
     res = res or Resultaat(overgeslagen=[])
-    lijst_ = _alle_bestanden(bronnen, res)
+    lijst_ = _alle_bestanden(bronnen, res, stop)
     if not lijst_:
         raise Fout("onbekend", "niets")
+    size = _size(lijst_)
+    if counted is not None:
+        counted(size)
     inhoud = _open_each(lijst_, stop, res)
     try:
         fd, tijdelijk = tempfile.mkstemp(prefix=".bugos-inpak-", suffix=PACK_FORMATS[fmt][0], dir=doel.parent)
@@ -1315,7 +1323,7 @@ def inpakken(bronnen: list[str | os.PathLike], doel: str | os.PathLike,
     try:
         _old_rests(doel.parent, os.stat(tijdelijk).st_mtime)
         if fmt == "7z" or password:
-            with _room_for_7z(doel.parent, inpak_grootte(bronnen)) if fmt == "7z" else contextlib.nullcontext():
+            with _room_for_7z(doel.parent, size) if fmt == "7z" else contextlib.nullcontext():
                 aantal = _pack_libarchive(inhoud, tijdelijk, fmt, password, voortgang, stop)
         elif fmt.startswith("tar."):
             aantal = _pack_tar(inhoud, tijdelijk, fmt, voortgang, stop)
@@ -1515,12 +1523,14 @@ def _pack_libarchive(inhoud, tijdelijk: str, fmt: str, password: str | None, voo
     return aantal
 
 
-def inpak_grootte(bronnen: list[str | os.PathLike]) -> int:
+def _size(files: list[tuple[Path, str]]) -> int:
     totaal = 0
-    for pad, naam in _alle_bestanden([Path(b) for b in bronnen]):
+    for pad, naam in files:
         if not naam.endswith("/"):
-            try:
+            with contextlib.suppress(OSError):
                 totaal += pad.stat().st_size
-            except OSError:
-                pass
     return totaal
+
+
+def inpak_grootte(bronnen: list[str | os.PathLike]) -> int:
+    return _size(_alle_bestanden([Path(b) for b in bronnen]))

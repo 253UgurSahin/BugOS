@@ -2068,6 +2068,44 @@ if HEEFT_ZIP:
     klopt(wacht(lambda: not w5.isVisible(), 8000) and not (B / "boek (2)").exists(),
           "--uitpakken met wachtwoord, geannuleerd: niets gemaakt, dicht")
 
+# B735: "Compress" on a folder with a lot in it. The window counted all of it before it showed anything, twice, and stood
+# still meanwhile: 3.5 s for 31,000 files on a fast disk, a minute on a slow one.
+_walk = up._alle_bestanden
+
+
+def slow_walk(*a, **k):
+    time.sleep(1)
+    return _walk(*a, **k)
+
+
+up._alle_bestanden = slow_walk
+_began = time.monotonic()
+d = rk.PackDialog(None, [B / "map"])
+_took, _first = time.monotonic() - _began, d.uitleg.text()
+klopt(_took < 0.6 and _first == "map" and wacht(lambda: d.uitleg.text().startswith("map · ")),
+      f"B735: the dialog of a big folder is there at once, and says how much it is when that is known ({_took:.1f} s, {_first!r}, {d.uitleg.text()!r})")
+d.close()
+w9 = rk.Uitpakken([])
+w9.show()
+_seen: list[tuple[str, int]] = []
+_so_much = w9._so_much
+w9._so_much = lambda n: (_so_much(n), _seen.append((w9.bezig_getal.text(), w9.balkje.maximum())))
+_began = time.monotonic()
+w9.inpakken([B / "map"], doel=B / "counted.zip")
+_took, _longest, _last = time.monotonic() - _began, 0.0, time.monotonic()
+while w9.klus is not None and time.monotonic() - _began < 10:
+    QApplication.processEvents()
+    _longest, _last = max(_longest, time.monotonic() - _last), time.monotonic()
+    time.sleep(0.01)
+_all = up.inpak_grootte([B / "map"])
+klopt(_took < 0.3 and _longest < 0.3 and (B / "counted.zip").exists()
+      and _seen[:2] == [("Even geduld…", 0), (f"0 van {up.grootte_tekst(_all)}", 1000)],
+      f"B735: packing it: the window goes on, and the bar runs when it knows how much there is ({_took:.1f} s, {_longest:.1f} s, {_seen})")
+w9.close()
+up._alle_bestanden = _walk
+klopt(soort_fout(lambda: up.inpakken([B / "map"], B / "stopped.zip", stop=lambda: True)) == "stop" and not list(B.glob("*stopped*"))
+      and soort_fout(lambda: up._alle_bestanden([B / "map"], stop=lambda: True)) == "stop", "B735: Stop works while it still counts")
+
 # A Windows installer opened from an archive brings the files of its folder (MobaXterm: the .msi needs its .dat).
 moba = [up.Item("MobaXterm/", map=True), up.Item("MobaXterm/MobaXterm_installer_26.7.msi"),
         up.Item("MobaXterm/MobaXterm_installer.dat"), up.Item("MobaXterm/data/x.cab"), up.Item("lees mij.txt"),

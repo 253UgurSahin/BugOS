@@ -33,6 +33,7 @@ import bugos_rustig as rustig  # noqa: E402
 from bugos_ui import (K, Banner, KeuzeKaart, Knop, SchakelRij, for_once, label, lijn_icoon, maak_app,  # noqa: E402
                       sectie, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from bugos_base import fit_name, platte_tip, real_name, visible_name  # noqa: E402
+from bugos_reader import PATIENCE, Reader  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_files_plekken import AFBEELDING, SOORTEN, TOON_ALTIJD_EXT  # noqa: E402
 from bugos_files_tegels import teken_papier  # noqa: E402
@@ -308,6 +309,7 @@ class Klus(QThread):
     """Lezen, uitpakken of inpakken zonder dat het venster vastloopt. De uitkomst (of de fout) gaat pas naar het
     venster als de klus helemaal klaar is: dan kan het venster meteen een nieuwe klus beginnen."""
     voortgang = Signal(object, str)     # gedaan (bytes), naam
+    counted = Signal(object)            # how many bytes there are, when that is not known beforehand
 
     def __init__(self, doe, klaar, mislukt, ouder=None):
         super().__init__(ouder)
@@ -753,15 +755,18 @@ class Uitpakken(QWidget):
     def _toon_bezig(self, kop: str, totaal: int) -> None:
         self.bezig_kop.setText(visible_name(kop))
         self.bezig_naam.setText("")
-        self.bezig_getal.setText(t(f"0 van {up.grootte_tekst(totaal)}", f"0 of {up.grootte_tekst(totaal)}")
-                                 if totaal > 0 else t("Even geduld…", "One moment…"))
+        self._so_much(totaal)
         self._plaatjes_bij()
         self.voet.hide()
-        self.totaal = totaal
-        self.balkje.setRange(0, 1000 if totaal > 0 else 0)   # 0..0: heen en weer (we weten niet hoeveel)
-        self.balkje.setValue(0)
         self.bezig_stop.setEnabled(True)
         self.stapel.setCurrentWidget(self.bezig)
+
+    def _so_much(self, totaal: int) -> None:
+        self.totaal = totaal
+        self.bezig_getal.setText(t(f"0 van {up.grootte_tekst(totaal)}", f"0 of {up.grootte_tekst(totaal)}")
+                                 if totaal > 0 else t("Even geduld…", "One moment…"))
+        self.balkje.setRange(0, 1000 if totaal > 0 else 0)   # 0..0: heen en weer (we weten niet hoeveel)
+        self.balkje.setValue(0)
 
     def _voortgang(self, gedaan: int, naam: str) -> None:
         if self.totaal > 0:
@@ -776,6 +781,7 @@ class Uitpakken(QWidget):
     def _start_klus(self, doe, klaar, mislukt) -> None:
         self.klus = Klus(doe, klaar, mislukt, self)
         self.klus.voortgang.connect(self._voortgang)
+        self.klus.counted.connect(self._so_much)
         self.klus.finished.connect(self._klus_weg)
         self._balk_bij()
         self.klus.start()
@@ -1369,13 +1375,13 @@ class Uitpakken(QWidget):
                 self._toon_klaar_scherm()
             return
         doel = doel or up.pack_name(bronnen, fmt)
-        totaal = up.inpak_grootte(bronnen)
-        self._toon_bezig(t(f"Inpakken in '{doel.name}'…", f"Compressing into '{doel.name}'…"), totaal)
+        self._toon_bezig(t(f"Inpakken in '{doel.name}'…", f"Compressing into '{doel.name}'…"), 0)
 
         res = up.Resultaat(overgeslagen=[])
 
         def doe(k: Klus):
-            return up.inpakken(bronnen, doel, voortgang=k.meld, stop=lambda: k.gestopt, fmt=fmt, password=password, res=res)
+            return up.inpakken(bronnen, doel, voortgang=k.meld, stop=lambda: k.gestopt, fmt=fmt, password=password, res=res,
+                               counted=k.counted.emit)
 
         def klaar(_aantal: int) -> None:
             self.gemaakt = doel
@@ -1481,9 +1487,11 @@ class PackDialog(QDialog):
         lay.addWidget(label(t("Inpakken", "Compress"), "kop2"))
         n = len(bronnen)
         wat = visible_name(bronnen[0].name) if n == 1 else t(f"{n} onderdelen", f"{n} items")
-        grootte = up.inpak_grootte(bronnen)
-        self.uitleg = label(f"{wat} · {up.grootte_tekst(grootte)}", "sub")
+        self.uitleg = label(wat, "sub")
         lay.addWidget(self.uitleg)
+        # A folder with a lot in it takes a while to count (B735).
+        Reader(self).ask(lambda: up.inpak_grootte(bronnen), lambda size: size is not None and self.uitleg.setText(
+            f"{wat} · {up.grootte_tekst(size)}"), PATIENCE)
 
         lay.addWidget(sectie(t("Naam", "Name")))
         rij = QHBoxLayout()
