@@ -919,11 +919,12 @@ def ring_zichtbaar(w: QWidget) -> bool:
     return w.hasFocus() and w.property("ring") is True
 
 
-def paint_item_ring(p: QPainter, option, r: QRectF, corner: float) -> None:
-    """In the painter of a list: the focus ring on the item you are on, when you came with the keyboard."""
+def paint_item_ring(p: QPainter, option, r: QRectF, corner: float, color: QColor | None = None) -> None:
+    """In the painter of a list: the focus ring on the item you are on, when you came with the keyboard. color: for a list
+    that is dark in every theme."""
     lijst = option.widget
     if option.state & QStyle.StateFlag.State_HasFocus and lijst is not None and lijst.property("ring") is True:
-        p.setPen(QPen(QColor(K["accent"]), 2))
+        p.setPen(QPen(color or QColor(K["accent"]), 2))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(r.adjusted(1, 1, -1, -1), corner - 1, corner - 1)
 

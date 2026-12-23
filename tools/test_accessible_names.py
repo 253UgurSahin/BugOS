@@ -11,11 +11,13 @@ password field. Then every interactive widget that can be seen is checked:
 - a button on the right of a row says of which row it is, in its name or its description: a list of apps has a button
   "More" in every row, and hearing "More" eleven times does not help (B410);
 - a custom widget that takes keyboard focus has a role a screen reader understands (not a bare 'client' pane);
-- a card or a row of our own that shows the hand of a link (you can click it) is reached with Tab too (B570);
+- a card or a row of our own that shows the hand of a link (you can click it) is reached with Tab too (B570), and so is
+  a list where you choose something (B664);
 - the main window has a visible keyboard focus style: bugos_ui's focus ring is installed (focus_ring_aan), and every
   place you reach with Tab really looks different with the keyboard on it, in light, in dark and in a contrast theme
   (B400: a chosen card, a switch that is on, the sidebar and more looked the same). A page is no such place.
-  Videos is looked at with a film open too, and every place in its player must have been looked at (B643).
+  Videos is looked at with a film open too, and every place in its player must have been looked at (B643), with its
+  playlist, opened with the keyboard (B664).
 
 And, statically, the QML of the BugOS shell and its menus: an item that is clicked through a MouseArea (a button
 made by hand) says what it is (Accessible.name and Accessible.role on the MouseArea or the item around it), so the
@@ -118,10 +120,15 @@ def beschrijf(w) -> str:
 
 
 def mouse_only(w) -> bool:
-    """Is this a card or a row of our own that you can click (it shows the hand), but that Tab does not reach? Buttons
-    and sliders are not looked at here: the keys of the calculator and the zoom buttons have a key of their own."""
+    """Is this a card or a row of our own that you can click (it shows the hand), or a list where you choose something, but
+    that Tab does not reach? Buttons and sliders are not looked at here: the keys of the calculator and the zoom buttons
+    have a key of their own."""
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QAbstractButton, QAbstractSlider
+    from PySide6.QtWidgets import QAbstractButton, QAbstractItemView, QAbstractSlider, QHeaderView
+    if isinstance(w, QAbstractItemView) and not isinstance(w, QHeaderView):
+        return w.model() is not None and w.model().rowCount() > 0 and w.isEnabled() \
+            and w.selectionMode() != QAbstractItemView.SelectionMode.NoSelection \
+            and not w.focusPolicy() & Qt.FocusPolicy.TabFocus
     if type(w).__module__ == "PySide6.QtWidgets" or isinstance(w, (QAbstractButton, QAbstractSlider)) \
             or not w.testAttribute(Qt.WidgetAttribute.WA_SetCursor) \
             or w.cursor().shape() != Qt.CursorShape.PointingHandCursor:
@@ -234,6 +241,7 @@ def blind_stops(top) -> tuple[list[tuple[str, str]], list]:
 def kind(naam: str, programma: str, args: list[str]) -> None:
     """Start one program offscreen, look at its windows (for Settings: every page) and print the gaps as JSON."""
     from PySide6.QtCore import QEventLoop, Qt, QTimer
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QDialog, QWidget
 
     sys.path.insert(0, str(PY))
@@ -294,8 +302,12 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
                     w.k_hierna.setText("Next: Film 2")
                     w.k_hierna.show()
                     w.k_begin.show()
-                    if not w.paneel.isVisible():
+                    if w.paneel.isVisible():
                         w.toggle_panel()
+                    w.activateWindow()
+                    w.doek.setFocus()
+                    QTest.keyClick(w.doek, Qt.Key.Key_P)
+                    uit["playlist"] = w.p_lijst.count() if w.p_lijst.hasFocus() and w.p_lijst.currentRow() == 0 else 0
                     w.doek.schik()
                     w._toon_balken(blijf=True)
 
@@ -377,7 +389,8 @@ def draai_kind(naam: str, programma: str, args: list[str]) -> dict:
     for m in ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"):
         (thuis / m).mkdir()
     (thuis / "Documents" / "Letter.odt").write_bytes(b"")
-    (thuis / "Videos" / "Film.mp4").write_bytes(b"")
+    for film in ("Film.mp4", "Film 2.mp4"):
+        (thuis / "Videos" / film).write_bytes(b"")
     muziek_maker.wav(thuis / "Music" / "song.wav", 1, {"TIT2": "Song", "TPE1": "Band", "TALB": "Album"})
     if naam == "task-manager-simple":
         (thuis / ".config" / "bugos").mkdir()
@@ -509,8 +522,8 @@ def apps(alleen: list[str]) -> None:
         klopt(not u["blind"], f"{naam}: every place you reach with Tab shows that you are there ({u['stops']} looked at)" +
               "".join(f"\n        - {what}, {len(where)}x: {'; '.join(where[:3])}" for what, where in u["blind"].items()))
         if "missed" in u:
-            klopt(not u["missed"], f"{naam}: and every control of its player was looked at" +
-                  "".join(f"\n        - {x}" for x in u["missed"]))
+            klopt(not u["missed"] and u["playlist"] == 2, f"{naam}: and every control of its player was looked at, and P "
+                  f"brings you to its playlist ({u['playlist']} videos)" + "".join(f"\n        - {x}" for x in u["missed"]))
     print(f"\n{totaal} controls checked in {len(APPS)} windows.")
 
 

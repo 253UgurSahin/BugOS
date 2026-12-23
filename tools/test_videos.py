@@ -9,8 +9,10 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_videos.py      (ffmpeg no
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import resource
@@ -261,7 +263,8 @@ lader.exec_module(rk)
 
 from PySide6.QtCore import QEvent, QLocale, QObject, QPointF, QRect, Qt, Slot  # noqa: E402
 from PySide6.QtDBus import QDBusError  # noqa: E402
-from PySide6.QtGui import QAction, QColor, QEnterEvent, QFont, QImage, QKeyEvent, QMouseEvent  # noqa: E402
+from PySide6.QtGui import (QAccessible, QAction, QColor, QEnterEvent, QFont, QImage, QKeyEvent,  # noqa: E402
+                           QMouseEvent)
 from PySide6.QtMultimedia import QMediaMetaData, QMediaPlayer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
@@ -1021,10 +1024,78 @@ v.speler.setPosition(v.speler.duration() - 200)
 klopt(wacht(lambda: v.huidig == a10, 8) and not v.k_hierna.isVisibleTo(v.s_boven),
       "at the end: the next one in the playlist plays by itself")
 klopt(not v.a_volgende.isEnabled(), "the last one: no 'next'")
-v.p_lijst.itemDoubleClicked.emit(v.p_lijst.item(0))
-klopt(v.huidig == a1, "double-click in the panel: that video")
+_opened, _open = [], v.open_video
+v.open_video = lambda pad, *a: (_opened.append(pad), _open(pad, *a))
+_spot = v.p_lijst.visualItemRect(v.p_lijst.item(0)).center()
+with contextlib.redirect_stderr(io.StringIO()) as _said:
+    QTest.mouseClick(v.p_lijst.viewport(), Qt.MouseButton.LeftButton, pos=_spot)
+    QTest.mouseDClick(v.p_lijst.viewport(), Qt.MouseButton.LeftButton, pos=_spot)
+    app.processEvents()
+del v.open_video
+klopt(v.huidig == a1 and _opened == [a1] and not _said.getvalue(),
+      f"double-click in the panel: that video, once ({[Path(p).name for p in _opened]}, {_said.getvalue()[-90:]!r})")
 toets(v, Qt.Key.Key_P, tekst="p")
 klopt(not v.paneel.isVisibleTo(v), "P again: the panel goes away")
+# B664: that list without a mouse. The arrows went to the volume, so you could look at it, but not choose a video in it.
+v.activateWindow()
+v.doek.setFocus()
+v.wissel_vol_scherm()
+_volume = v.volume.waarde
+press(Qt.Key.Key_P)
+_row = [v.p_lijst.currentRow()]
+_told = [QApplication.focusWidget() is v.p_lijst, v.p_lijst.property("ring") is True]
+for k in (Qt.Key.Key_Down, Qt.Key.Key_End, Qt.Key.Key_Down, Qt.Key.Key_Up):
+    press(k)
+    _row.append(v.p_lijst.currentRow())
+klopt(_told == [True, True] and _row == [0, 1, 2, 2, 1] and v.volume.waarde == _volume,
+      f"B664: with P you are in the playlist, at the video that plays, and the arrows go along the videos ({_told}, {_row})")
+wacht(lambda: v.speler.playbackState() == P.PlayingState, 5)
+press(Qt.Key.Key_Space)
+press(Qt.Key.Key_M)
+klopt(v.speler.playbackState() == P.PausedState and v.volume.uit and QApplication.focusWidget() is v.p_lijst
+      and v.p_lijst.currentRow() == 1, "B664: the other keys are still for the film")
+press(Qt.Key.Key_M)
+press(Qt.Key.Key_Return)
+klopt(v.huidig == film and QApplication.focusWidget() is v.p_lijst and v.p_lijst.currentRow() == 1,
+      f"B664: Enter plays that video, and you can go on in the list ({Path(v.huidig).name}, {v.p_lijst.currentRow()})")
+_lines = QAccessible.queryAccessibleInterface(v.p_lijst)
+_lines = [[_lines.child(i).text(kind) for kind in (QAccessible.Text.Name, QAccessible.Text.Description)] for i in range(3)]
+_wrong = screen_reader.wrong_rows(v.p_lijst, Qt.Key.Key_Down, Qt.Key.Key_Up)
+klopt(_lines == [["Aflevering 1", "Video's › Serie"], ["Film", "Speelt nu"], ["Aflevering 10", "Hierna"]] and not _wrong,
+      f"B664: a screen reader hears the video you are on, and which one plays now or is next ({_lines}, {_wrong})")
+v.move_in_queue(film, 1)
+_row = [v.p_lijst.currentRow()]
+v.remove_from_queue(film)
+_row.append(v.p_lijst.currentRow())
+v.add_to_queue([film])
+wacht(lambda: v.queue == [a1, a10, film], 2)
+v.move_in_queue(film, -1)
+klopt(_row == [2, 1] and v.queue == [a1, film, a10] and QApplication.focusWidget() is v.p_lijst,
+      f"B664: when the playlist changes, you stay at the video where you were, or at the one that took its place ({_row})")
+v.terug()
+v.lijst.setFocus()
+v.open_video(a2)
+_told = [QApplication.focusWidget() is v.doek]
+v.p_lijst.setCurrentRow(-1)              # (as when Videos has just started)
+for _ in range(2):
+    press(Qt.Key.Key_P)
+_told += [QApplication.focusWidget() is v.p_lijst, v.p_lijst.currentRow() == 0]
+klopt(_told == [True] * 3, "B664: a video from the overview: the keys are for that video; and when it is not in the "
+      f"playlist, P brings you to the first one there ({_told})")
+v.wissel_vol_scherm()
+_told = []
+for _ in range(2):
+    press(Qt.Key.Key_Escape)
+    _told.append((v.paneel.isVisibleTo(v), v.isFullScreen(), QApplication.focusWidget() is v.doek))
+klopt(_told == [(False, True, True), (False, False, True)],
+      f"B664: Esc closes the playlist, and only the next one leaves full screen ({_told})")
+QTest.mouseClick(v.k_lijst, Qt.MouseButton.LeftButton)
+press(Qt.Key.Key_Down)
+_told = [v.paneel.isVisibleTo(v), v.volume.waarde < _volume]
+press(Qt.Key.Key_Escape)
+klopt(_told == [True, True] and not v.paneel.isVisibleTo(v),
+      f"B664: opened with the mouse, the arrows are still for the volume, and Esc closes it too ({_told})")
+v.volume.zet(_volume)
 v.remove_from_queue(a10)
 v.clear_queue()
 klopt(v.queue == [] and not v.k_lijst.isVisibleTo(v.s_onder), "clear the playlist")

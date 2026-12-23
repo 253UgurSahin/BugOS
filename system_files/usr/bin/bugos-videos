@@ -17,7 +17,8 @@ Jip-en-Janneke:
     (langzamer, sneller), Backspace (terug naar het overzicht), Ctrl+O (een video openen).
   - Terwijl er een video speelt gaat het scherm niet uit en niet op slot.
   - Playlist: right-click a video and choose 'Add to playlist', or open several videos at once. They play one after
-    the other; the list is on the overview and, while watching, behind the list button (P).
+    the other; the list is on the overview and, while watching, behind the list button (P). In that list the arrows
+    and Enter choose a video, and Esc closes it.
 """
 from __future__ import annotations
 
@@ -439,6 +440,7 @@ class PaneelRij(QStyledItemDelegate):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(255, 255, 255, 18 if nu else 10))
             p.drawRoundedRect(r, 10, 10)
+        bugos_ui.paint_item_ring(p, opt, r, 10, QColor(255, 255, 255, 204))
         vak = QRectF(r.x() + 8, r.y() + (r.height() - self.HG) / 2, self.BR, self.HG)
         jpg, duur = v.maker.plaatje(pad)
         beeld = QPixmap(jpg) if jpg else QPixmap()
@@ -490,6 +492,19 @@ class PaneelRij(QStyledItemDelegate):
         p.drawText(QRectF(x, midden + 1, breed, fm2.height()), Qt.AlignmentFlag.AlignLeft,
                    fm2.elidedText(v.paneel_regel(pad), Qt.TextElideMode.ElideRight, breed))
         p.restore()
+
+
+class PlaylistRows(QListWidget):
+    """The list in that panel. The arrows and Enter are for the list, all other keys for the video, as always (B664)."""
+    KEYS = (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown, Qt.Key.Key_Home, Qt.Key.Key_End,
+            Qt.Key.Key_Return, Qt.Key.Key_Enter)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if e.key() in self.KEYS:
+            super().keyPressEvent(e)
+            e.accept()        # (also at the last video: Down is not for the volume there)
+        else:
+            e.ignore()
 
 
 def maak_rooster(naam: str, horizontaal: bool = False) -> FilterList:
@@ -1067,7 +1082,7 @@ class Videos(QWidget):
         self.k_snelheid.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.k_snelheid.clicked.connect(self._snelheid_menu)
         self.k_lijst = beeldknop("afspeellijst", t("Afspeellijst (P)", "Playlist (P)"), 36, 20)
-        self.k_lijst.clicked.connect(self.toggle_panel)
+        self.k_lijst.clicked.connect(lambda: self.toggle_panel(self.k_lijst.hasFocus()))
         self.k_vol = beeldknop("vol_scherm", t("Volledig scherm (F)", "Full screen (F)"), 36, 20)
         self.k_vol.clicked.connect(self.wissel_vol_scherm)
         for k in (self.k_ondertitel, self.k_snelheid, self.k_lijst, self.k_meer, self.k_vol):
@@ -1091,15 +1106,14 @@ class Videos(QWidget):
         self.p_aantal.setObjectName("paantal")
         pk.addWidget(self.p_aantal)
         pl.addLayout(pk)
-        self.p_lijst = QListWidget()
+        self.p_lijst = PlaylistRows()
         self.p_lijst.setObjectName("plijst")
         self.p_lijst.setAccessibleName(self.p_titel.text())
         self.p_lijst.setItemDelegate(PaneelRij(self, self.p_lijst))
         self.p_lijst.setMouseTracking(True)
         self.p_lijst.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        self.p_lijst.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.p_lijst.itemActivated.connect(lambda it: self.open_video(it.data(DATA)))
-        self.p_lijst.itemDoubleClicked.connect(lambda it: self.open_video(it.data(DATA)))
+        self.p_lijst.setFocusPolicy(Qt.FocusPolicy.TabFocus)      # (a click leaves the arrows to the video)
+        self.p_lijst.itemActivated.connect(lambda it: self.open_video(it.data(DATA)))      # Enter, or a double click
         self.p_lijst.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.p_lijst.customContextMenuRequested.connect(self._panel_menu)
         pl.addWidget(self.p_lijst, 1)
@@ -1216,7 +1230,7 @@ class Videos(QWidget):
             Qt.Key.Key_Right: lambda: self.spring(STAP_MS), Qt.Key.Key_L: lambda: self.spring(STAP_MS),
             Qt.Key.Key_Up: lambda: self.zet_volume_stap(5), Qt.Key.Key_Down: lambda: self.zet_volume_stap(-5),
             Qt.Key.Key_F: self.wissel_vol_scherm, Qt.Key.Key_M: self.volume.wissel,
-            Qt.Key.Key_C: self.wissel_ondertitels, Qt.Key.Key_N: self.volgende, Qt.Key.Key_P: self.toggle_panel,
+            Qt.Key.Key_C: self.wissel_ondertitels, Qt.Key.Key_N: self.volgende, Qt.Key.Key_P: lambda: self.toggle_panel(True),
             Qt.Key.Key_BracketLeft: lambda: self.zet_snelheid_stap(-1),
             Qt.Key.Key_BracketRight: lambda: self.zet_snelheid_stap(1),
             Qt.Key.Key_Home: lambda: self.speler.setPosition(0),
@@ -1224,7 +1238,9 @@ class Videos(QWidget):
             Qt.Key.Key_Backspace: self.terug,
         }
         if k == Qt.Key.Key_Escape:
-            if self.isFullScreen():
+            if self.paneel.isVisible():
+                self.toggle_panel()
+            elif self.isFullScreen():
                 self.wissel_vol_scherm()
             return
         if shift and k == Qt.Key.Key_N:
@@ -1449,10 +1465,13 @@ class Videos(QWidget):
             self.k_alles.setVisible(self.plank.count() > 0 and not self.zoekveld.text().strip())
         else:
             self.k_alles.setVisible(zichtbaar)
+        was, row = self.p_lijst.currentItem(), self.p_lijst.currentRow()
+        on = was.data(DATA) if was is not None and self.p_lijst.hasFocus() else self.huidig
         self.p_lijst.clear()
         for pad in self.queue:
             it = QListWidgetItem(vd.toon_naam(pad))
             it.setData(DATA, pad)
+            it.setData(Qt.ItemDataRole.AccessibleDescriptionRole, self.paneel_regel(pad))
             it.setToolTip(platte_tip(pad))
             if pad == self.huidig:
                 f = it.font()
@@ -1461,10 +1480,9 @@ class Videos(QWidget):
             self.p_lijst.addItem(it)
             if not self.maker.plaatje(pad)[0]:
                 self.maker.vraag(pad)
-        if self.huidig in self.queue:
-            self.p_lijst.scrollToItem(self.p_lijst.item(self.queue.index(self.huidig)))
-        if not self.queue and self.paneel.isVisible():
-            self.paneel.hide()
+        self.p_lijst.setCurrentRow(self.queue.index(on) if on in self.queue else max(0, min(row, n - 1)))
+        if not self.queue:
+            self._hide_panel()
         self.p_aantal.setText(t(f"{n} video's" if n != 1 else "1 video", f"{n} videos" if n != 1 else "1 video"))
         QTimer.singleShot(0, self._vraag_zichtbare)
 
@@ -1531,16 +1549,24 @@ class Videos(QWidget):
         self._queue_changed()
         self.play_queue(0)
 
-    def toggle_panel(self) -> None:
+    def toggle_panel(self, keyboard: bool = False) -> None:
+        """keyboard: you are in the list then. With the mouse, the arrows stay for the video."""
         if self.paneel.isVisible() or not self.queue:
-            self.paneel.hide()
+            self._hide_panel()
         else:
             self.fill_queue()
             self.paneel.show()
             self.paneel.raise_()
             self.doek.schik()
+            if keyboard:
+                self.p_lijst.setFocus(Qt.FocusReason.ShortcutFocusReason)
         self._knoppen_bij()
         self._toon_balken()
+
+    def _hide_panel(self) -> None:
+        if self.p_lijst.hasFocus():
+            self.doek.setFocus()
+        self.paneel.hide()
 
     def _panel_menu(self, punt) -> None:
         it = self.p_lijst.itemAt(punt)
@@ -1784,6 +1810,7 @@ class Videos(QWidget):
             self.open_video(pad)
 
     def open_video(self, pad: str, vanaf_begin: bool = False) -> None:
+        in_list = self.p_lijst.hasFocus()      # you chose it in the playlist, with Enter: you can go on there
         pad = os.path.abspath(pad)
         if self.huidig:
             self.onthoud()
@@ -1805,6 +1832,7 @@ class Videos(QWidget):
         self.ondertitels, self._folder = [], []
         self._zet_ondertitel_bestand(None)
         self.toon("speler")
+        (self.p_lijst if in_list else self.doek).setFocus()
         folder = sp.folder_of(pad, self.inst["mappen"])
         self._reach(lambda: (sp.within_reach(pad, folder), vd.look_at(pad)),
                     lambda film: self._open_film(place, *(film or (False, None))),
@@ -1813,7 +1841,6 @@ class Videos(QWidget):
         if self.queue:
             self.fill_queue()
         self._toon_balken()
-        self.doek.setFocus()
 
     def _open_film(self, place: int, there: bool, seen: vd.Seen | None) -> None:
         """The drive has answered, so this video is for Qt now. Not before: when Qt has a file that does not answer, it stands
